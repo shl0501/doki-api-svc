@@ -1,5 +1,9 @@
 """ERD v2 — 피드 제거, 쇼츠·세션 신설, 채팅 로그 통합, 테이블명 정정
 
+주의: post·post_media·post_like·video_chatting_history의 행 데이터는 영구 삭제된다
+(video_chatting_history → chatting_history 데이터 이관은 수행하지 않음 — 의도된 결정).
+downgrade는 스키마만 복원하며 데이터는 돌아오지 않는다.
+
 Revision ID: 009_erd_v2
 Revises: 008_character_handle
 Create Date: 2026-07-07
@@ -117,6 +121,7 @@ def upgrade() -> None:
             "is_online", sa.Boolean(), nullable=False, server_default=sa.text("false")
         ),
     )
+    # 기존 행은 마이그레이션 시점 now()로 백필됨 — 커서 페이지네이션 구현 시 id 타이브레이커 필수
     op.add_column(
         "chatting_history",
         sa.Column(
@@ -164,6 +169,12 @@ def upgrade() -> None:
     )
 
     # ── 제약 보강 ──
+    # 중복 팔로우 정리 (제약 추가 전 선행 — 없으면 populated DB에서 실패)
+    op.execute(
+        "DELETE FROM character_follow a USING character_follow b "
+        "WHERE a.id > b.id AND a.member_id = b.member_id "
+        "AND a.character_id = b.character_id"
+    )
     op.create_unique_constraint(
         "uq_character_follow_member_character",
         "character_follow",
