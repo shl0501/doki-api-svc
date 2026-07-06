@@ -13,6 +13,7 @@ from app.models.gallery.gallery_media import GalleryMedia
 from app.models.media.media import Media
 from app.models.media.file_store import FileStore
 from app.models.media.voice import Voice
+from app.models.member.auth_session import AuthSession
 from app.models.member.member import Member
 from app.models.member.member_auth import MemberAuth
 from app.models.member.member_character import MemberCharacter
@@ -25,6 +26,7 @@ from app.models.shorts.shorts_like import ShortsLike
 from app.models.video.video_chatting import VideoChatting
 
 __all__ = [
+    "AuthSession",
     "Character",
     "CharacterFollow",
     "CharacterMedia",

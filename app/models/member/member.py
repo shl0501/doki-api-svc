@@ -12,6 +12,7 @@ if TYPE_CHECKING:
     from app.models.chatting.chatting_room import ChattingRoom
     from app.models.credit.credit_history import CreditHistory
     from app.models.gallery.gallery_like import GalleryLike
+    from app.models.member.auth_session import AuthSession
     from app.models.member.member_auth import MemberAuth
     from app.models.member.member_character import MemberCharacter
     from app.models.member.member_device import MemberDevice
@@ -75,6 +76,10 @@ class Member(Base):
         cascade="all, delete-orphan",
     )
     shorts_likes: Mapped[list["ShortsLike"]] = relationship(
+        back_populates="member",
+        cascade="all, delete-orphan",
+    )
+    auth_sessions: Mapped[list["AuthSession"]] = relationship(
         back_populates="member",
         cascade="all, delete-orphan",
     )

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Optional
 
-from sqlalchemy import BigInteger, ForeignKey, Integer, String, Text
+from sqlalchemy import BigInteger, Boolean, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -32,6 +32,9 @@ class Character(Base):
     handle: Mapped[Optional[str]] = mapped_column(String(100), unique=True)
     total_follower: Mapped[Optional[int]] = mapped_column(Integer)
     introduce: Mapped[Optional[str]] = mapped_column(Text)
+    is_online: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
 
     voice: Mapped["Voice"] = relationship(back_populates="characters")
     media_links: Mapped[list["CharacterMedia"]] = relationship(
