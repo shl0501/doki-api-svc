@@ -257,7 +257,7 @@ a { color: var(--accent); }
 
 <!-- ═══════ 2. 캐릭터 ═══════ -->
 <h2><span class="section-no">2</span>캐릭터 Character</h2>
-<p class="section-sub">탐색(스와이프)·프로필·팔로우의 원천. character에 <code>is_online</code>, character_media에 프로필 고정 슬롯용 <code>role</code>·<code>sort_order</code>를 추가합니다.</p>
+<p class="section-sub">탐색(스와이프)·프로필·팔로우의 원천. character에 <code>is_online</code>을 추가하고, character_media는 기존 <code>usage_type</code>·<code>content_order</code> 컬럼을 프로필 고정 슬롯 규약으로 재사용합니다(스키마 변경 없음).</p>
 
 <div class="erd-grid">
   <div class="tbl is-changed">
@@ -284,16 +284,16 @@ a { color: var(--accent); }
     <p class="tnote"><strong>UNIQUE(member_id, character_id)</strong> — 중복 팔로우 방지. 피드 <code>filter=following</code>의 조인 키.</p>
   </div>
 
-  <div class="tbl is-changed">
-    <div class="tname">character_media <span class="status s-new">컬럼 추가</span></div>
+  <div class="tbl">
+    <div class="tname">character_media <span class="status s-keep">유지 (값 규약)</span></div>
     <ul class="cols">
       <li class="pk"><span class="cname">id</span><span class="ctype">BIGINT PK</span></li>
       <li class="fk"><span class="cname">character_id</span><span class="ctype">FK → character.id</span></li>
       <li class="fk"><span class="cname">media_id</span><span class="ctype">FK → media.id</span></li>
-      <li class="added"><span class="cname">role</span><span class="ctype">VARCHAR(30) — 'avatar'|'banner'|'profile_video'</span></li>
-      <li class="added"><span class="cname">sort_order</span><span class="ctype">INT</span></li>
+      <li><span class="cname">usage_type</span><span class="ctype">VARCHAR(100) NOT NULL — 'avatar'|'banner'|'profile_video'</span></li>
+      <li><span class="cname">content_order</span><span class="ctype">INT — 슬롯 내 정렬</span></li>
     </ul>
-    <p class="tnote"><strong>프로필 고정 슬롯</strong> — 원형 프로필 이미지(avatar)·배경 사진(banner). 게시글형 사진첩은 gallery(§7) 담당.</p>
+    <p class="tnote"><strong>프로필 고정 슬롯</strong> — 기존 usage_type·content_order 재사용(스키마 변경 없음). 원형 프로필 이미지(avatar)·배경 사진(banner). 게시글형 사진첩은 gallery(§7) 담당.</p>
   </div>
 </div>
 
@@ -507,13 +507,13 @@ a { color: var(--accent); }
     </ul>
     <p class="tnote">게시글 단위 — 캐릭터 정체성을 강화하는 사진 묶음.</p>
   </div>
-  <div class="tbl is-changed">
-    <div class="tname">gallery_media <span class="status s-new">컬럼 추가</span></div>
+  <div class="tbl">
+    <div class="tname">gallery_media <span class="status s-keep">유지</span></div>
     <ul class="cols">
       <li class="pk"><span class="cname">id</span><span class="ctype">BIGINT PK</span></li>
       <li class="fk"><span class="cname">gallery_id</span><span class="ctype">FK → gallery.id</span></li>
       <li class="fk"><span class="cname">media_id</span><span class="ctype">FK → media.id</span></li>
-      <li class="added"><span class="cname">sort_order</span><span class="ctype">INT — 게시글 내 사진 순서</span></li>
+      <li><span class="cname">content_order</span><span class="ctype">INT — 게시글 내 사진 순서(기존 컬럼)</span></li>
     </ul>
   </div>
   <div class="tbl">
@@ -544,8 +544,8 @@ a { color: var(--accent); }
     <tr><td><code>POST /calls/{id}/end</code> (통화 종료)</td><td>video_chatting</td><td>video_chatting(ended_at), chatting_history(call_end 마커)</td></tr>
     <tr><td><code>GET /conversations</code></td><td>chatting_room(+last_chatting), video_chatting(status='requested')</td><td>—</td></tr>
     <tr><td><code>GET /conversations/{id}/messages</code></td><td>chatting_history(created_at 커서, 마커 포함)</td><td>—</td></tr>
-    <tr><td><code>GET /characters·/{id}·/search</code></td><td>character, character_media(role) → media → file_store</td><td>—</td></tr>
-    <tr><td><code>GET /characters/{id}/gallery</code></td><td>gallery, gallery_media(sort_order), gallery_like</td><td>—</td></tr>
+    <tr><td><code>GET /characters·/{id}·/search</code></td><td>character, character_media(usage_type) → media → file_store</td><td>—</td></tr>
+    <tr><td><code>GET /characters/{id}/gallery</code></td><td>gallery, gallery_media(content_order), gallery_like</td><td>—</td></tr>
     <tr><td><code>POST·DELETE /gallery/{id}/like</code></td><td>—</td><td>gallery_like</td></tr>
     <tr><td><code>POST·DELETE /characters/{id}/follow</code></td><td>—</td><td>character_follow, character.total_follower</td></tr>
     <tr><td><code>GET /members/me/following</code></td><td>character_follow → character</td><td>—</td></tr>
@@ -570,7 +570,7 @@ a { color: var(--accent); }
     <tr><td><code>chatting_history.sender_type</code></td><td>'user' | 'character' | 'system'</td><td>메시지 방향, 'system' = 통화 마커</td></tr>
     <tr><td><code>chatting_history.message_type</code></td><td>'text' | 'call_start' | 'call_end'</td><td>클라이언트가 통화 구분선 렌더링에 사용</td></tr>
     <tr><td><code>video_chatting.status</code></td><td>'requested' | 'active' | 'ended' | 'declined'</td><td>수신 통화 배너·통화 상태</td></tr>
-    <tr><td><code>character_media.role</code></td><td>'avatar' | 'banner' | 'profile_video'</td><td>프로필 고정 슬롯 구분</td></tr>
+    <tr><td><code>character_media.usage_type</code></td><td>'avatar' | 'banner' | 'profile_video'</td><td>프로필 고정 슬롯 구분 (기존 컬럼 재사용)</td></tr>
   </tbody>
 </table>
 </div>

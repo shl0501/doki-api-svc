@@ -8,6 +8,7 @@
 
 - **v1** (2026-07-07): 이관 27개 테이블 + API 갭 보완 (A안). 피드·숏츠를 post.type으로 통합.
 - **v2** (2026-07-07): **제품 계획 변경 반영.** 제공 콘텐츠가 프로필·쇼츠·탐색(스와이프)·영상통화·채팅으로 확정되어 피드가 제외됨. 채팅과 영상통화는 하나의 로그를 공유. 프로필은 배경/아이콘 + 인스타그램 게시글형 갤러리.
+- **v2.1** (2026-07-07, 코드 반영 중 정정): character_media·gallery_media는 기존 usage_type·content_order 재사용(신규 컬럼 불필요). 테이블명 오타 vedio_chatting → video_chatting을 마이그레이션 009에서 정정. 캐릭터 프로필 응답 post_count → gallery_count.
 
 ## 배경
 
@@ -71,9 +72,9 @@ backend2에는 구 백엔드에서 이관한 27개 테이블의 SQLAlchemy 모�
 | chatting_history | `message_type` 값 규약 'text'\|'call_start'\|'call_end', `sender_type`에 'system' 추가, `video_chatting_id BIGINT FK NULL` 추가, `created_at TIMESTAMPTZ` 추가 | 채팅+통화 공용 로그. 통화 시작/종료 시 서버가 시스템 행 삽입 → 단일 쿼리로 시간순 로그 완성 |
 | video_chatting | `status VARCHAR(20)` — 'requested'\|'active'\|'ended'\|'declined' 추가 | 세션 기록(started_at/ended_at)은 유지 — 마커 행의 시간 원천, 수신 통화 배너 |
 | character | `is_online BOOLEAN DEFAULT false` 추가 | 목록·프로필 online 표시 |
-| character_media | `role VARCHAR(30)` — 'avatar'\|'banner'\|'profile_video', `sort_order INT` 추가 | 프로필 고정 슬롯 (원형 아이콘·배경 사진) |
+| character_media | 스키마 변경 없음 — 기존 usage_type('avatar'\|'banner'\|'profile_video' 값 규약)·content_order 재사용 | 프로필 고정 슬롯 |
 | gallery | `caption TEXT`, `created_at TIMESTAMPTZ` 추가 | 인스타그램 게시글형 사진첩으로 정식 편입 (v1 미사용 → v2 프로필 하단 갤러리) |
-| gallery_media | `sort_order INT` 추가 | 게시글 내 사진 순서 (캐러셀) |
+| gallery_media | 스키마 변경 없음 — 기존 content_order 재사용 | 게시글 내 사진 순서 |
 
 ### 값 규약
 
@@ -81,7 +82,7 @@ backend2에는 구 백엔드에서 이관한 27개 테이블의 SQLAlchemy 모�
 - `chatting_history.sender_type`: 'user' | 'character' | 'system'
 - `chatting_history.message_type`: 'text' | 'call_start' | 'call_end'
 - `video_chatting.status`: 'requested' | 'active' | 'ended' | 'declined'
-- `character_media.role`: 'avatar' | 'banner' | 'profile_video'
+- `character_media.usage_type`: 'avatar' | 'banner' | 'profile_video'
 
 ### 유지 (변경 없음)
 
