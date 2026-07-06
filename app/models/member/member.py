@@ -17,7 +17,6 @@ if TYPE_CHECKING:
     from app.models.member.member_device import MemberDevice
     from app.models.member.member_social_auth import MemberSocialAuth
     from app.models.credit.payment import Payment
-    from app.models.post.post_like import PostLike
     from app.models.credit.user_credit import UserCredit
     from app.models.video.video_chatting import VideoChatting
 
@@ -43,10 +42,6 @@ class Member(Base):
         cascade="all, delete-orphan",
     )
     gallery_likes: Mapped[list["GalleryLike"]] = relationship(
-        back_populates="member",
-        cascade="all, delete-orphan",
-    )
-    post_likes: Mapped[list["PostLike"]] = relationship(
         back_populates="member",
         cascade="all, delete-orphan",
     )

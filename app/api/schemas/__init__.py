@@ -1,4 +1,3 @@
-from app.api.schemas.post import FileItem, MediaItem, PostItem, PostListResponse
 from app.api.schemas.auth import (
     AppleAuthRequest,
     GoogleAuthRequest,
@@ -7,6 +6,5 @@ from app.api.schemas.auth import (
 )
 
 __all__ = [
-    "FileItem", "MediaItem", "PostItem", "PostListResponse",
     "AppleAuthRequest", "GoogleAuthRequest", "MemberResponse", "GoogleAuthResponse",
 ]

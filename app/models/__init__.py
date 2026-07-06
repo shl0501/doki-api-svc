@@ -19,9 +19,6 @@ from app.models.member.member_character import MemberCharacter
 from app.models.member.member_device import MemberDevice
 from app.models.member.member_social_auth import MemberSocialAuth
 from app.models.credit.payment import Payment
-from app.models.post.post import Post
-from app.models.post.post_like import PostLike
-from app.models.post.post_media import PostMedia
 from app.models.credit.user_credit import UserCredit
 from app.models.video.video_chatting import VideoChatting
 from app.models.video.video_chatting_history import VideoChattingHistory
@@ -47,9 +44,6 @@ __all__ = [
     "MemberDevice",
     "MemberSocialAuth",
     "Payment",
-    "Post",
-    "PostLike",
-    "PostMedia",
     "UserCredit",
     "VideoChatting",
     "VideoChattingHistory",

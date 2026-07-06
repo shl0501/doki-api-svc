@@ -13,7 +13,6 @@ if TYPE_CHECKING:
     from app.models.chatting.chatting_room import ChattingRoom
     from app.models.gallery.gallery import Gallery
     from app.models.member.member_character import MemberCharacter
-    from app.models.post.post import Post
     from app.models.video.video_chatting import VideoChatting
     from app.models.media.voice import Voice
 
@@ -35,10 +34,6 @@ class Character(Base):
 
     voice: Mapped["Voice"] = relationship(back_populates="characters")
     media_links: Mapped[list["CharacterMedia"]] = relationship(
-        back_populates="character",
-        cascade="all, delete-orphan",
-    )
-    posts: Mapped[list["Post"]] = relationship(
         back_populates="character",
         cascade="all, delete-orphan",
     )

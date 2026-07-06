@@ -12,7 +12,6 @@ if TYPE_CHECKING:
     from app.models.chatting.chatting_media import ChattingMedia
     from app.models.media.file_store import FileStore
     from app.models.gallery.gallery_media import GalleryMedia
-    from app.models.post.post_media import PostMedia
 
 
 class Media(Base):
@@ -27,9 +26,6 @@ class Media(Base):
         cascade="all, delete-orphan",
     )
     character_media_links: Mapped[list["CharacterMedia"]] = relationship(
-        back_populates="media",
-    )
-    post_media_links: Mapped[list["PostMedia"]] = relationship(
         back_populates="media",
     )
     gallery_media_links: Mapped[list["GalleryMedia"]] = relationship(
