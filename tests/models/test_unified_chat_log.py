@@ -1,4 +1,8 @@
+import pytest
+from sqlalchemy.exc import IntegrityError
+
 from app.models.character.character import Character
+from app.models.character.character_follow import CharacterFollow
 from app.models.chatting.chatting_history import ChattingHistory
 from app.models.chatting.chatting_room import ChattingRoom
 from app.models.member.member import Member
@@ -53,3 +57,36 @@ async def test_text_message_has_created_at(db):
 def test_video_chatting_history_removed():
     import app.models as models
     assert not hasattr(models, "VideoChattingHistory")
+
+
+async def test_deleting_call_session_preserves_marker(db):
+    room = await _make_room(db)
+    call = VideoChatting(
+        id=77, member_character_id=1, member_id=1, character_id=1, status="ended"
+    )
+    db.add(call)
+    await db.flush()
+    marker = ChattingHistory(
+        id=100,
+        chatting_room_id=room.id,
+        sender_type="system",
+        message_type="call_start",
+        video_chatting_id=77,
+    )
+    db.add(marker)
+    await db.flush()
+
+    await db.delete(call)
+    await db.flush()
+    await db.refresh(marker)
+    assert marker.video_chatting_id is None
+
+
+async def test_character_follow_unique_per_member(db):
+    await _make_room(db)  # member 1, character 1 생성됨
+    db.add(CharacterFollow(id=1, member_id=1, character_id=1))
+    await db.flush()
+
+    db.add(CharacterFollow(id=2, member_id=1, character_id=1))
+    with pytest.raises(IntegrityError):
+        await db.flush()

@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Optional
 
-from sqlalchemy import BigInteger, DateTime, ForeignKey, String, Text
+from sqlalchemy import BigInteger, DateTime, ForeignKey, Index, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.sql import func
 
@@ -24,6 +24,9 @@ class ChattingHistory(Base):
     """
 
     __tablename__ = "chatting_history"
+    __table_args__ = (
+        Index("ix_chatting_history_room_created", "chatting_room_id", "created_at"),
+    )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     chatting_room_id: Mapped[int] = mapped_column(
@@ -34,7 +37,7 @@ class ChattingHistory(Base):
     )
     video_chatting_id: Mapped[Optional[int]] = mapped_column(
         BigInteger,
-        ForeignKey("vedio_chatting.id", ondelete="SET NULL"),
+        ForeignKey("video_chatting.id", ondelete="SET NULL"),
         index=True,
     )
     content: Mapped[Optional[str]] = mapped_column(Text)
@@ -45,7 +48,6 @@ class ChattingHistory(Base):
         server_default=func.now(),
         default=lambda: datetime.now(timezone.utc),
         nullable=False,
-        index=True,
     )
 
     chatting_room: Mapped["ChattingRoom"] = relationship(

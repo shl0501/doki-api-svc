@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 
 
 class VideoChatting(Base):
-    __tablename__ = "vedio_chatting"
+    __tablename__ = "video_chatting"
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     member_character_id: Mapped[int] = mapped_column(
