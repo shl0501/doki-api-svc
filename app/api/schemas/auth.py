@@ -1,0 +1,23 @@
+from typing import Optional
+
+from pydantic import BaseModel, Field
+
+
+class AppleAuthRequest(BaseModel):
+    id_token: str = Field(min_length=10, max_length=8192)
+
+
+class GoogleAuthRequest(BaseModel):
+    id_token: str = Field(min_length=10, max_length=8192)
+
+
+class MemberResponse(BaseModel):
+    id: int
+    email: Optional[str]
+    nickname: Optional[str]
+
+
+class GoogleAuthResponse(BaseModel):
+    access_token: str
+    is_new_user: bool
+    member: MemberResponse
