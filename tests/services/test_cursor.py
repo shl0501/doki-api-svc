@@ -1,7 +1,7 @@
 import pytest
 from fastapi import HTTPException
 
-from app.services.post.cursor import decode_cursor, encode_cursor
+from app.services.common.cursor import decode_cursor, encode_cursor
 
 
 def test_encode_returns_string():
