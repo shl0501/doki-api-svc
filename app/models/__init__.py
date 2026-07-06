@@ -20,6 +20,8 @@ from app.models.member.member_device import MemberDevice
 from app.models.member.member_social_auth import MemberSocialAuth
 from app.models.credit.payment import Payment
 from app.models.credit.user_credit import UserCredit
+from app.models.shorts.shorts import Shorts
+from app.models.shorts.shorts_like import ShortsLike
 from app.models.video.video_chatting import VideoChatting
 
 __all__ = [
@@ -43,6 +45,8 @@ __all__ = [
     "MemberDevice",
     "MemberSocialAuth",
     "Payment",
+    "Shorts",
+    "ShortsLike",
     "UserCredit",
     "VideoChatting",
     "Voice",

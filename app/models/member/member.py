@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     from app.models.member.member_social_auth import MemberSocialAuth
     from app.models.credit.payment import Payment
     from app.models.credit.user_credit import UserCredit
+    from app.models.shorts.shorts_like import ShortsLike
     from app.models.video.video_chatting import VideoChatting
 
 
@@ -70,6 +71,10 @@ class Member(Base):
         cascade="all, delete-orphan",
     )
     video_chattings: Mapped[list["VideoChatting"]] = relationship(
+        back_populates="member",
+        cascade="all, delete-orphan",
+    )
+    shorts_likes: Mapped[list["ShortsLike"]] = relationship(
         back_populates="member",
         cascade="all, delete-orphan",
     )

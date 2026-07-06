@@ -12,6 +12,7 @@ if TYPE_CHECKING:
     from app.models.chatting.chatting_media import ChattingMedia
     from app.models.media.file_store import FileStore
     from app.models.gallery.gallery_media import GalleryMedia
+    from app.models.shorts.shorts import Shorts
 
 
 class Media(Base):
@@ -32,5 +33,8 @@ class Media(Base):
         back_populates="media",
     )
     chatting_media_links: Mapped[list["ChattingMedia"]] = relationship(
+        back_populates="media",
+    )
+    shorts_links: Mapped[list["Shorts"]] = relationship(
         back_populates="media",
     )
