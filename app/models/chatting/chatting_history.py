@@ -1,18 +1,28 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Optional
 
-from sqlalchemy import BigInteger, ForeignKey, String, Text
+from sqlalchemy import BigInteger, DateTime, ForeignKey, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.sql import func
 
 from app.db.base import Base
 
 if TYPE_CHECKING:
     from app.models.chatting.chatting_media import ChattingMedia
     from app.models.chatting.chatting_room import ChattingRoom
+    from app.models.video.video_chatting import VideoChatting
 
 
 class ChattingHistory(Base):
+    """채팅·영상통화 공용 로그.
+
+    sender_type: 'user' | 'character' | 'system'
+    message_type: 'text' | 'call_start' | 'call_end'
+    통화 마커 행은 video_chatting_id로 세션과 연결된다.
+    """
+
     __tablename__ = "chatting_history"
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
@@ -22,13 +32,28 @@ class ChattingHistory(Base):
         nullable=False,
         index=True,
     )
+    video_chatting_id: Mapped[Optional[int]] = mapped_column(
+        BigInteger,
+        ForeignKey("vedio_chatting.id", ondelete="SET NULL"),
+        index=True,
+    )
     content: Mapped[Optional[str]] = mapped_column(Text)
     sender_type: Mapped[Optional[str]] = mapped_column(String(50))
     message_type: Mapped[Optional[str]] = mapped_column(String(50))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+        index=True,
+    )
 
     chatting_room: Mapped["ChattingRoom"] = relationship(
         back_populates="histories",
         foreign_keys=[chatting_room_id],
+    )
+    video_chatting: Mapped[Optional["VideoChatting"]] = relationship(
+        back_populates="log_entries",
     )
     media_links: Mapped[list["ChattingMedia"]] = relationship(
         back_populates="chatting_history",

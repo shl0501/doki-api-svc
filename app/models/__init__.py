@@ -21,7 +21,6 @@ from app.models.member.member_social_auth import MemberSocialAuth
 from app.models.credit.payment import Payment
 from app.models.credit.user_credit import UserCredit
 from app.models.video.video_chatting import VideoChatting
-from app.models.video.video_chatting_history import VideoChattingHistory
 
 __all__ = [
     "Character",
@@ -46,6 +45,5 @@ __all__ = [
     "Payment",
     "UserCredit",
     "VideoChatting",
-    "VideoChattingHistory",
     "Voice",
 ]
