@@ -323,7 +323,7 @@ a { color: var(--accent); }
       <li><span class="cname">sender_type</span><span class="ctype">VARCHAR(50) — 'user'|'character'|<strong>'system'</strong></span></li>
       <li><span class="cname">message_type</span><span class="ctype">VARCHAR(50) — 'text'|<strong>'call_start'|'call_end'</strong></span></li>
       <li class="added"><span class="cname">video_chatting_id</span><span class="ctype">FK → video_chatting.id · NULL</span></li>
-      <li class="added"><span class="cname">created_at</span><span class="ctype">TIMESTAMPTZ · idx</span></li>
+      <li class="added"><span class="cname">created_at</span><span class="ctype">TIMESTAMPTZ · 복합 idx(chatting_room_id, created_at)</span></li>
     </ul>
     <p class="tnote"><strong>채팅+영상통화 공용 로그.</strong> 통화 중 대화도 여기에 기록. 마커 행은 video_chatting_id로 세션과 연결. created_at 없이는 커서 페이지네이션 불가.</p>
   </div>
