@@ -1,0 +1,590 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>dokilabs 데이터베이스 ERD</title>
+<style>
+:root {
+  --bg: #F7F8FA;
+  --surface: #FFFFFF;
+  --ink: #1B1E26;
+  --ink-2: #5A6070;
+  --border: #E3E6EC;
+  --accent: #5B54D9;
+  --accent-soft: #EEEDFB;
+  --code-bg: #F1F2F6;
+  --new: #B4372F;     --new-bg: #FBEAE8;
+  --keep: #15803D;    --keep-bg: #E9F6EE;
+  --hold: #B45309;    --hold-bg: #FBF1E2;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #16181E;
+    --surface: #1D2027;
+    --ink: #E7E9F0;
+    --ink-2: #9AA0B0;
+    --border: #2C303A;
+    --accent: #8B85F0;
+    --accent-soft: #2A2846;
+    --code-bg: #14161C;
+    --new: #F08A7E;   --new-bg: #3B211D;
+    --keep: #5DC98A;  --keep-bg: #16321F;
+    --hold: #E5B36A;  --hold-bg: #3A2B14;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #16181E;
+  --surface: #1D2027;
+  --ink: #E7E9F0;
+  --ink-2: #9AA0B0;
+  --border: #2C303A;
+  --accent: #8B85F0;
+  --accent-soft: #2A2846;
+  --code-bg: #14161C;
+  --new: #F08A7E;   --new-bg: #3B211D;
+  --keep: #5DC98A;  --keep-bg: #16321F;
+  --hold: #E5B36A;  --hold-bg: #3A2B14;
+}
+:root[data-theme="light"] {
+  --bg: #F7F8FA;
+  --surface: #FFFFFF;
+  --ink: #1B1E26;
+  --ink-2: #5A6070;
+  --border: #E3E6EC;
+  --accent: #5B54D9;
+  --accent-soft: #EEEDFB;
+  --code-bg: #F1F2F6;
+  --new: #B4372F;   --new-bg: #FBEAE8;
+  --keep: #15803D;  --keep-bg: #E9F6EE;
+  --hold: #B45309;  --hold-bg: #FBF1E2;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 15px;
+  line-height: 1.65;
+  -webkit-font-smoothing: antialiased;
+}
+.wrap { max-width: 1080px; margin: 0 auto; padding: 48px 24px 96px; }
+
+header.doc { border-bottom: 1px solid var(--border); padding-bottom: 28px; margin-bottom: 36px; }
+.eyebrow {
+  font-size: 11px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase;
+  color: var(--accent); margin: 0 0 10px;
+}
+h1 { font-size: 30px; font-weight: 800; letter-spacing: -0.02em; margin: 0 0 10px; text-wrap: balance; }
+.lede { color: var(--ink-2); max-width: 62ch; margin: 0; }
+.meta-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+.meta-chip {
+  font-size: 12px; font-weight: 600; color: var(--ink-2);
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 999px; padding: 4px 12px;
+}
+.meta-chip code { color: var(--ink); background: none; padding: 0; }
+
+h2 { font-size: 21px; font-weight: 800; letter-spacing: -0.01em; margin: 56px 0 6px; text-wrap: balance; }
+h2 .section-no { color: var(--accent); margin-right: 8px; }
+.section-sub { color: var(--ink-2); font-size: 14px; margin: 0 0 20px; max-width: 72ch; }
+p { margin: 0 0 12px; }
+code {
+  font-family: ui-monospace, "Cascadia Code", Consolas, "SF Mono", Menlo, monospace;
+  font-size: 13px; background: var(--code-bg); border-radius: 5px; padding: 2px 6px;
+}
+
+.status {
+  display: inline-block; font-size: 11px; font-weight: 700;
+  border-radius: 999px; padding: 3px 10px; white-space: nowrap; vertical-align: middle;
+}
+.s-new  { color: var(--new);  background: var(--new-bg); }
+.s-keep { color: var(--keep); background: var(--keep-bg); }
+.s-hold { color: var(--hold); background: var(--hold-bg); }
+
+/* ── ERD 테이블 카드 ── */
+.erd-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; }
+.tbl {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+  overflow: hidden; font-size: 13px; break-inside: avoid;
+}
+.tbl.is-new { border: 2px solid var(--new); }
+.tbl.is-changed { border-color: var(--new); }
+.tname {
+  display: flex; align-items: center; gap: 8px;
+  font-family: ui-monospace, Consolas, monospace; font-weight: 700; font-size: 13.5px;
+  padding: 9px 14px; background: var(--code-bg); border-bottom: 1px solid var(--border);
+}
+.tname .status { margin-left: auto; }
+.cols { list-style: none; margin: 0; padding: 8px 0; }
+.cols li {
+  display: flex; gap: 10px; padding: 2px 14px;
+  font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; line-height: 1.7;
+}
+.cols .cname { min-width: 158px; font-weight: 600; }
+.cols .ctype { color: var(--ink-2); }
+.cols li.pk .cname::before { content: "🔑 "; font-size: 10px; }
+.cols li.fk .cname::before { content: "⤷ "; color: var(--accent); font-weight: 700; }
+.cols li.added { background: var(--new-bg); }
+.cols li.added .cname { color: var(--new); }
+.cols li.added .cname::after { content: " ✚"; }
+.tnote {
+  font-size: 12px; color: var(--ink-2); padding: 8px 14px 10px;
+  border-top: 1px dashed var(--border); margin: 0;
+}
+.tnote strong { color: var(--ink); }
+
+/* ── 요약/매핑 테이블 ── */
+.table-scroll { overflow-x: auto; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; min-width: 620px; font-size: 13.5px; }
+th {
+  text-align: left; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--ink-2); padding: 10px 14px; border-bottom: 1px solid var(--border);
+  background: var(--code-bg); white-space: nowrap;
+}
+td { padding: 9px 14px; border-bottom: 1px solid var(--border); vertical-align: top; }
+tr:last-child td { border-bottom: none; }
+td code { background: none; padding: 0; font-weight: 600; }
+
+ul.plain { margin: 8px 0 0; padding-left: 20px; font-size: 13.5px; color: var(--ink-2); }
+ul.plain li { margin-bottom: 4px; }
+ul.plain strong, ul.plain code { color: var(--ink); }
+
+footer.doc {
+  margin-top: 64px; padding-top: 20px; border-top: 1px solid var(--border);
+  font-size: 12.5px; color: var(--ink-2);
+}
+a { color: var(--accent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="doc">
+  <p class="eyebrow">Database Design · To-Be ERD v2</p>
+  <h1>dokilabs 데이터베이스 ERD</h1>
+  <p class="lede">
+    제품 v1의 제공 콘텐츠는 <strong>프로필 · 쇼츠 · 탐색(스와이프) · 영상통화 · 채팅</strong>입니다.
+    구 백엔드에서 이관한 27개 테이블을 출발점으로 이 콘텐츠에 맞게 보완한 to-be 스키마입니다.
+    피드 제외로 <strong>post 3종과 video_chatting_history를 삭제</strong>하고(통화 로그는 채팅 로그와 통합),
+    <strong>신규 3개(auth_session·shorts·shorts_like)</strong>를 더해 총 26개 테이블입니다.
+  </p>
+  <div class="meta-row">
+    <span class="meta-chip">테이블 26개 = 이관 27 − 삭제 4 + 신규 3</span>
+    <span class="meta-chip">DB: PostgreSQL · SQLAlchemy 2.x</span>
+    <span class="meta-chip">설계 스펙: <code>docs/superpowers/specs/2026-07-07-erd-design.md</code> (v2)</span>
+    <span class="meta-chip">개정: 2026-07-07</span>
+  </div>
+  <div class="meta-row">
+    <span class="status s-new">✚ 신규 / 변경</span>
+    <span class="status s-keep">유지 (명세 커버)</span>
+    <span class="status s-hold">유지 (v1 미사용)</span>
+  </div>
+</header>
+
+<!-- ═══════ 1. 회원 ═══════ -->
+<h2><span class="section-no">1</span>회원 Member</h2>
+<p class="section-sub">게스트는 별도 테이블 없이 <code>member.status='guest'</code> 값 규약으로 식별합니다. 게스트→회원 전환 시 같은 member id를 유지해 대화·좋아요 데이터가 보존됩니다.</p>
+
+<div class="erd-grid">
+  <div class="tbl is-changed">
+    <div class="tname">member <span class="status s-new">규약 변경</span></div>
+    <ul class="cols">
+      <li class="pk"><span class="cname">id</span><span class="ctype">BIGINT PK</span></li>
+      <li><span class="cname">nickname</span><span class="ctype">VARCHAR(255)</span></li>
+      <li><span class="cname">status</span><span class="ctype">VARCHAR(50) — 'active'|'guest'|'deleted'</span></li>
+    </ul>
+    <p class="tnote"><strong>status 값 규약이 게스트 식별의 원천.</strong> 스키마 변경은 없음.</p>
+  </div>
+
+  <div class="tbl is-new">
+    <div class="tname">auth_session <span class="status s-new">✚ 신규</span></div>
+    <ul class="cols">
+      <li class="pk"><span class="cname">id</span><span class="ctype">BIGINT PK</span></li>
+      <li class="fk"><span class="cname">member_id</span><span class="ctype">FK → member.id · CASCADE · idx</span></li>
+      <li class="added"><span class="cname">refresh_token_hash</span><span class="ctype">VARCHAR(255)</span></li>
+      <li class="added"><span class="cname">expires_at</span><span class="ctype">TIMESTAMPTZ</span></li>
+      <li class="added"><span class="cname">created_at</span><span class="ctype">TIMESTAMPTZ</span></li>
+    </ul>
+    <p class="tnote"><code>POST /auth/refresh</code> 대응. 토큰은 <strong>해시만 저장</strong>(원문 금지). 게스트 세션도 동일 테이블 사용.</p>
+  </div>
+
+  <div class="tbl">
+    <div class="tname">member_social_auth <span class="status s-keep">유지</span></div>
+    <ul class="cols">
+      <li class="pk"><span class="cname">id</span><span class="ctype">BIGINT PK</span></li>
+      <li class="fk"><span class="cname">member_id</span><span class="ctype">FK → member.id</span></li>
+      <li><span class="cname">social_account</span><span class="ctype">VARCHAR(255) — 이메일</span></li>
+      <li><span class="cname">social_type</span><span class="ctype">VARCHAR(50) NOT NULL — 'apple'|'google'</span></li>
+    </ul>
+    <p class="tnote">소셜 로그인 연결. <code>POST /auth/apple·google</code>의 회원 조회 키.</p>
+  </div>
+
+  <div class="tbl">
+    <div class="tname">member_device <span class="status s-keep">유지</span></div>
+    <ul class="cols">
+      <li class="pk"><span class="cname">id</span><span class="ctype">BIGINT PK</span></li>
+      <li class="fk"><span class="cname">member_id</span><span class="ctype">FK → member.id</span></li>
+      <li><span class="cname">fcm_token</span><span class="ctype">VARCHAR(512)</span></li>
+      <li><span class="cname">device_type</span><span class="ctype">VARCHAR(50)</span></li>
+    </ul>
+    <p class="tnote">푸시 토큰 + <strong>게스트 기기 식별에 재사용</strong> (<code>POST /auth/guest</code>).</p>
+  </div>
+
+  <div class="tbl">
+    <div class="tname">member_auth <span class="status s-hold">v1 미사용</span></div>
+    <ul class="cols">
+      <li class="pk"><span class="cname">id</span><span class="ctype">BIGINT PK</span></li>
+      <li class="fk"><span class="cname">member_id</span><span class="ctype">FK → member.id</span></li>
+      <li><span class="cname">username</span><span class="ctype">VARCHAR(255)</span></li>
+      <li><span class="cname">password</span><span class="ctype">VARCHAR(255) NOT NULL</span></li>
+    </ul>
+    <p class="tnote">로컬 로그인용. v1 API는 소셜 로그인만 사용 — 변경 없이 유지.</p>
+  </div>
+
+  <div class="tbl">
+    <div class="tname">member_character <span class="status s-keep">유지</span></div>
+    <ul class="cols">
+      <li class="pk"><span class="cname">id</span><span class="ctype">BIGINT PK</span></li>
+      <li class="fk"><span class="cname">member_id</span><span class="ctype">FK → member.id</span></li>
+      <li class="fk"><span class="cname">character_id</span><span class="ctype">FK → character.id</span></li>
+    </ul>
+    <p class="tnote">회원-캐릭터 관계 앵커. chatting_room·video_chatting의 부모.</p>
+  </div>
+</div>
+
+<!-- ═══════ 2. 캐릭터 ═══════ -->
+<h2><span class="section-no">2</span>캐릭터 Character</h2>
+<p class="section-sub">탐색(스와이프)·프로필·팔로우의 원천. character에 <code>is_online</code>, character_media에 프로필 고정 슬롯용 <code>role</code>·<code>sort_order</code>를 추가합니다.</p>
+
+<div class="erd-grid">
+  <div class="tbl is-changed">
+    <div class="tname">character <span class="status s-new">컬럼 추가</span></div>
+    <ul class="cols">
+      <li class="pk"><span class="cname">id</span><span class="ctype">BIGINT PK</span></li>
+      <li class="fk"><span class="cname">voice_id</span><span class="ctype">FK → voice.id · NOT NULL · idx</span></li>
+      <li><span class="cname">name</span><span class="ctype">VARCHAR(255)</span></li>
+      <li><span class="cname">handle</span><span class="ctype">VARCHAR(100) UNIQUE</span></li>
+      <li><span class="cname">total_follower</span><span class="ctype">INT — 비정규 카운트</span></li>
+      <li><span class="cname">introduce</span><span class="ctype">TEXT</span></li>
+      <li class="added"><span class="cname">is_online</span><span class="ctype">BOOLEAN DEFAULT false</span></li>
+    </ul>
+    <p class="tnote"><code>total_follower</code>는 character_follow 집계의 캐시 — 팔로우/언팔로우 시 함께 갱신.</p>
+  </div>
+
+  <div class="tbl">
+    <div class="tname">character_follow <span class="status s-keep">유지</span></div>
+    <ul class="cols">
+      <li class="pk"><span class="cname">id</span><span class="ctype">BIGINT PK</span></li>
+      <li class="fk"><span class="cname">member_id</span><span class="ctype">FK → member.id</span></li>
+      <li class="fk"><span class="cname">character_id</span><span class="ctype">FK → character.id</span></li>
+    </ul>
+    <p class="tnote"><strong>UNIQUE(member_id, character_id)</strong> — 중복 팔로우 방지. 피드 <code>filter=following</code>의 조인 키.</p>
+  </div>
+
+  <div class="tbl is-changed">
+    <div class="tname">character_media <span class="status s-new">컬럼 추가</span></div>
+    <ul class="cols">
+      <li class="pk"><span class="cname">id</span><span class="ctype">BIGINT PK</span></li>
+      <li class="fk"><span class="cname">character_id</span><span class="ctype">FK → character.id</span></li>
+      <li class="fk"><span class="cname">media_id</span><span class="ctype">FK → media.id</span></li>
+      <li class="added"><span class="cname">role</span><span class="ctype">VARCHAR(30) — 'avatar'|'banner'|'profile_video'</span></li>
+      <li class="added"><span class="cname">sort_order</span><span class="ctype">INT</span></li>
+    </ul>
+    <p class="tnote"><strong>프로필 고정 슬롯</strong> — 원형 프로필 이미지(avatar)·배경 사진(banner). 게시글형 사진첩은 gallery(§7) 담당.</p>
+  </div>
+</div>
+
+<!-- ═══════ 3. 채팅 · 영상통화 ═══════ -->
+<h2><span class="section-no">3</span>채팅 · 영상통화 Chatting / Video</h2>
+<p class="section-sub"><strong>채팅과 영상통화는 chatting_history 하나의 로그를 공유합니다.</strong> 통화 시작/종료 시 서버가 시스템 메시지 행(message_type='call_start'|'call_end')을 삽입하고, 클라이언트는 이를 "------- 12:45 통화 시작 -------" 구분선으로 렌더링합니다. 단일 테이블이므로 시간순 커서 페이지네이션이 한 번의 쿼리로 끝납니다. 이에 따라 <strong>video_chatting_history는 삭제</strong>되었습니다.</p>
+
+<div class="erd-grid">
+  <div class="tbl">
+    <div class="tname">chatting_room <span class="status s-keep">유지</span></div>
+    <ul class="cols">
+      <li class="pk"><span class="cname">id</span><span class="ctype">BIGINT PK</span></li>
+      <li class="fk"><span class="cname">member_character_id</span><span class="ctype">FK → member_character.id · CASCADE</span></li>
+      <li class="fk"><span class="cname">member_id</span><span class="ctype">FK → member.id · CASCADE</span></li>
+      <li class="fk"><span class="cname">character_id</span><span class="ctype">FK → character.id · CASCADE</span></li>
+      <li class="fk"><span class="cname">last_chatting_id</span><span class="ctype">FK → chatting_history.id · SET NULL</span></li>
+    </ul>
+    <p class="tnote"><code>GET /conversations</code>의 원천 — preview는 last_chatting, 정렬은 그 created_at.</p>
+  </div>
+
+  <div class="tbl is-changed">
+    <div class="tname">chatting_history <span class="status s-new">통합 로그</span></div>
+    <ul class="cols">
+      <li class="pk"><span class="cname">id</span><span class="ctype">BIGINT PK</span></li>
+      <li class="fk"><span class="cname">chatting_room_id</span><span class="ctype">FK → chatting_room.id</span></li>
+      <li><span class="cname">content</span><span class="ctype">TEXT</span></li>
+      <li><span class="cname">sender_type</span><span class="ctype">VARCHAR(50) — 'user'|'character'|<strong>'system'</strong></span></li>
+      <li><span class="cname">message_type</span><span class="ctype">VARCHAR(50) — 'text'|<strong>'call_start'|'call_end'</strong></span></li>
+      <li class="added"><span class="cname">video_chatting_id</span><span class="ctype">FK → video_chatting.id · NULL</span></li>
+      <li class="added"><span class="cname">created_at</span><span class="ctype">TIMESTAMPTZ · idx</span></li>
+    </ul>
+    <p class="tnote"><strong>채팅+영상통화 공용 로그.</strong> 통화 중 대화도 여기에 기록. 마커 행은 video_chatting_id로 세션과 연결. created_at 없이는 커서 페이지네이션 불가.</p>
+  </div>
+
+  <div class="tbl">
+    <div class="tname">chatting_media <span class="status s-keep">유지</span></div>
+    <ul class="cols">
+      <li class="pk"><span class="cname">id</span><span class="ctype">BIGINT PK</span></li>
+      <li class="fk"><span class="cname">chatting_history_id</span><span class="ctype">FK → chatting_history.id</span></li>
+      <li class="fk"><span class="cname">media_id</span><span class="ctype">FK → media.id</span></li>
+    </ul>
+    <p class="tnote">응답 영상·TTS 음성 등 메시지 미디어 연결.</p>
+  </div>
+
+  <div class="tbl is-changed">
+    <div class="tname">video_chatting <span class="status s-new">컬럼 추가</span></div>
+    <ul class="cols">
+      <li class="pk"><span class="cname">id</span><span class="ctype">BIGINT PK</span></li>
+      <li class="fk"><span class="cname">member_character_id</span><span class="ctype">FK → member_character.id</span></li>
+      <li class="fk"><span class="cname">member_id</span><span class="ctype">FK → member.id</span></li>
+      <li class="fk"><span class="cname">character_id</span><span class="ctype">FK → character.id</span></li>
+      <li><span class="cname">started_at</span><span class="ctype">TIMESTAMPTZ</span></li>
+      <li><span class="cname">ended_at</span><span class="ctype">TIMESTAMPTZ</span></li>
+      <li class="added"><span class="cname">status</span><span class="ctype">VARCHAR(20) — 'requested'|'active'|'ended'|'declined'</span></li>
+    </ul>
+    <p class="tnote"><code>status='requested'</code>가 대화 목록의 <strong>수신 통화 배너(urgent)</strong> 원천. started_at/ended_at이 마커 행의 시간 원천. <strong>video_chatting_history는 삭제</strong> — 통화 자막도 chatting_history에 기록.</p>
+  </div>
+</div>
+
+<!-- ═══════ 4. 쇼츠 ═══════ -->
+<h2><span class="section-no">4</span>쇼츠 Shorts</h2>
+<p class="section-sub">캐릭터 영상을 인스타그램 릴스처럼 연속 재생하는 탭. 피드가 제품 범위에서 빠지면서 <strong>post·post_like·post_media는 삭제</strong>하고 쇼츠 전용 테이블로 재정의했습니다.</p>
+
+<div class="erd-grid">
+  <div class="tbl is-new">
+    <div class="tname">shorts <span class="status s-new">✚ 신규</span></div>
+    <ul class="cols">
+      <li class="pk"><span class="cname">id</span><span class="ctype">BIGINT PK</span></li>
+      <li class="fk"><span class="cname">character_id</span><span class="ctype">FK → character.id · idx</span></li>
+      <li class="added"><span class="cname">caption</span><span class="ctype">TEXT</span></li>
+      <li class="added"><span class="cname">sound</span><span class="ctype">VARCHAR(255) — 사운드명</span></li>
+      <li class="fk"><span class="cname">media_id</span><span class="ctype">FK → media.id — 영상 1개</span></li>
+      <li class="added"><span class="cname">like_count</span><span class="ctype">INT DEFAULT 0 — 비정규 카운트</span></li>
+      <li class="added"><span class="cname">comment_count</span><span class="ctype">INT DEFAULT 0</span></li>
+      <li class="added"><span class="cname">created_at</span><span class="ctype">TIMESTAMPTZ</span></li>
+    </ul>
+    <p class="tnote"><code>comment_count</code>는 집계값만 — <strong>댓글 테이블은 2차 범위</strong>. like_count는 shorts_like 집계의 캐시.</p>
+  </div>
+
+  <div class="tbl is-new">
+    <div class="tname">shorts_like <span class="status s-new">✚ 신규</span></div>
+    <ul class="cols">
+      <li class="pk"><span class="cname">id</span><span class="ctype">BIGINT PK</span></li>
+      <li class="fk"><span class="cname">member_id</span><span class="ctype">FK → member.id</span></li>
+      <li class="fk"><span class="cname">shorts_id</span><span class="ctype">FK → shorts.id</span></li>
+    </ul>
+    <p class="tnote"><strong>UNIQUE(member_id, shorts_id)</strong> — 중복 좋아요 방지.</p>
+  </div>
+</div>
+
+<!-- ═══════ 5. 크레딧 · 결제 ═══════ -->
+<h2><span class="section-no">5</span>크레딧 · 결제 Credit / Payment</h2>
+<p class="section-sub">변경 없음 — API 명세(잔액·패키지·구매·내역·차감) 커버가 확인된 도메인입니다. 잔액의 단일 진실 원천은 서버의 이 테이블들입니다.</p>
+
+<div class="erd-grid">
+  <div class="tbl">
+    <div class="tname">user_credit <span class="status s-keep">유지</span></div>
+    <ul class="cols">
+      <li class="pk"><span class="cname">id</span><span class="ctype">BIGINT PK</span></li>
+      <li class="fk"><span class="cname">user_id</span><span class="ctype">FK → member.id · CASCADE</span></li>
+      <li><span class="cname">paid_credit</span><span class="ctype">INT</span></li>
+      <li><span class="cname">free_credit</span><span class="ctype">INT</span></li>
+      <li><span class="cname">total_credit</span><span class="ctype">INT</span></li>
+    </ul>
+    <p class="tnote"><code>GET /members/me/credits</code>의 원천. 유료/무료 분리 관리.</p>
+  </div>
+
+  <div class="tbl">
+    <div class="tname">credit_lot <span class="status s-keep">유지</span></div>
+    <ul class="cols">
+      <li class="pk"><span class="cname">id</span><span class="ctype">BIGINT PK</span></li>
+      <li class="fk"><span class="cname">user_credit_id</span><span class="ctype">FK → user_credit.id</span></li>
+      <li><span class="cname">credit_type</span><span class="ctype">VARCHAR(50)</span></li>
+      <li><span class="cname">initial_amount</span><span class="ctype">INT</span></li>
+      <li><span class="cname">remaining_amount</span><span class="ctype">INT</span></li>
+      <li><span class="cname">expires_at</span><span class="ctype">TIMESTAMPTZ</span></li>
+    </ul>
+    <p class="tnote">적립 단위(로트)별 만료 관리 — 선입선출 차감의 기반.</p>
+  </div>
+
+  <div class="tbl">
+    <div class="tname">credit_history <span class="status s-keep">유지</span></div>
+    <ul class="cols">
+      <li class="pk"><span class="cname">id</span><span class="ctype">BIGINT PK</span></li>
+      <li class="fk"><span class="cname">member_id</span><span class="ctype">FK → member.id</span></li>
+      <li class="fk"><span class="cname">user_credit_id</span><span class="ctype">FK → user_credit.id</span></li>
+      <li><span class="cname">transaction_type</span><span class="ctype">VARCHAR(50) — 충전|차감</span></li>
+      <li><span class="cname">change_amount</span><span class="ctype">INT</span></li>
+      <li><span class="cname">paid_amount / free_amount</span><span class="ctype">INT</span></li>
+      <li><span class="cname">paid_balance_after / free_balance_after</span><span class="ctype">INT</span></li>
+    </ul>
+    <p class="tnote">채팅·통화 차감 기록 포함 — <code>GET /me/payments</code>의 사용 내역 원천.</p>
+  </div>
+
+  <div class="tbl">
+    <div class="tname">credit_package <span class="status s-keep">유지</span></div>
+    <ul class="cols">
+      <li class="pk"><span class="cname">id</span><span class="ctype">BIGINT PK</span></li>
+      <li><span class="cname">paid_credit</span><span class="ctype">INT</span></li>
+      <li><span class="cname">bonus_credit</span><span class="ctype">INT</span></li>
+      <li><span class="cname">price</span><span class="ctype">INT — 원화</span></li>
+    </ul>
+    <p class="tnote"><code>GET /credits/packages</code>의 원천.</p>
+  </div>
+
+  <div class="tbl">
+    <div class="tname">payment <span class="status s-keep">유지</span></div>
+    <ul class="cols">
+      <li class="pk"><span class="cname">id</span><span class="ctype">BIGINT PK</span></li>
+      <li class="fk"><span class="cname">member_id</span><span class="ctype">FK → member.id</span></li>
+      <li class="fk"><span class="cname">credit_package_id</span><span class="ctype">FK → credit_package.id</span></li>
+      <li><span class="cname">order_no</span><span class="ctype">VARCHAR(100)</span></li>
+      <li><span class="cname">provider</span><span class="ctype">VARCHAR(50) — 'apple_iap'</span></li>
+      <li><span class="cname">provider_payment_id</span><span class="ctype">VARCHAR(255) — IAP 트랜잭션 ID</span></li>
+      <li><span class="cname">status / currency / amount</span><span class="ctype">VARCHAR / VARCHAR / INT</span></li>
+    </ul>
+    <p class="tnote"><strong>provider_payment_id UNIQUE 권장</strong> — 중복 영수증 409 판정의 근거.</p>
+  </div>
+</div>
+
+<!-- ═══════ 6. 미디어 ═══════ -->
+<h2><span class="section-no">6</span>미디어 Media</h2>
+<p class="section-sub">변경 없음. media(논리 단위) → file_store(variant별 물리 파일)의 2계층 구조입니다.</p>
+
+<div class="erd-grid">
+  <div class="tbl">
+    <div class="tname">media <span class="status s-keep">유지</span></div>
+    <ul class="cols">
+      <li class="pk"><span class="cname">id</span><span class="ctype">BIGINT PK</span></li>
+      <li><span class="cname">media_type</span><span class="ctype">VARCHAR(50) NOT NULL — 'image'|'video'|'audio'</span></li>
+      <li><span class="cname">status</span><span class="ctype">VARCHAR(50)</span></li>
+    </ul>
+    <p class="tnote">character_media·chatting_media·gallery_media·shorts(media_id)가 참조하는 허브.</p>
+  </div>
+
+  <div class="tbl">
+    <div class="tname">file_store <span class="status s-keep">유지</span></div>
+    <ul class="cols">
+      <li class="pk"><span class="cname">id</span><span class="ctype">BIGINT PK</span></li>
+      <li class="fk"><span class="cname">media_id</span><span class="ctype">FK → media.id</span></li>
+      <li><span class="cname">variant_type</span><span class="ctype">VARCHAR(50) — 원본|썸네일 등</span></li>
+      <li><span class="cname">key</span><span class="ctype">VARCHAR — 스토리지 경로</span></li>
+      <li><span class="cname">size_byte</span><span class="ctype">BIGINT NOT NULL</span></li>
+      <li><span class="cname">width / height / length</span><span class="ctype">INT — 이미지/영상 메타</span></li>
+    </ul>
+    <p class="tnote"><code>/videos/{filename}</code>·<code>/audio/{filename}</code> 서빙의 물리 파일 원천.</p>
+  </div>
+
+  <div class="tbl">
+    <div class="tname">voice <span class="status s-keep">유지</span></div>
+    <ul class="cols">
+      <li class="pk"><span class="cname">id</span><span class="ctype">BIGINT PK</span></li>
+      <li><span class="cname">description</span><span class="ctype">TEXT</span></li>
+    </ul>
+    <p class="tnote">캐릭터 TTS 보이스. character.voice_id가 참조.</p>
+  </div>
+</div>
+
+<!-- ═══════ 7. 프로필 갤러리 ═══════ -->
+<h2><span class="section-no">7</span>프로필 갤러리 Gallery</h2>
+<p class="section-sub">프로필 탭에서 아래로 스와이프하면 나오는 <strong>인스타그램 게시글형 사진첩</strong>. v1에서 용도 미확정이던 gallery 도메인이 정식 편입되었습니다. gallery 1건 = 게시글 1개, gallery_media = 게시글 내 사진들(캐러셀). 프로필 상단의 고정 슬롯(원형 아이콘·배경 사진)은 character_media(§2)가 담당합니다.</p>
+
+<div class="erd-grid">
+  <div class="tbl is-changed">
+    <div class="tname">gallery <span class="status s-new">컬럼 추가</span></div>
+    <ul class="cols">
+      <li class="pk"><span class="cname">id</span><span class="ctype">BIGINT PK</span></li>
+      <li class="fk"><span class="cname">character_id</span><span class="ctype">FK → character.id · idx</span></li>
+      <li class="added"><span class="cname">caption</span><span class="ctype">TEXT NULL</span></li>
+      <li class="added"><span class="cname">created_at</span><span class="ctype">TIMESTAMPTZ</span></li>
+    </ul>
+    <p class="tnote">게시글 단위 — 캐릭터 정체성을 강화하는 사진 묶음.</p>
+  </div>
+  <div class="tbl is-changed">
+    <div class="tname">gallery_media <span class="status s-new">컬럼 추가</span></div>
+    <ul class="cols">
+      <li class="pk"><span class="cname">id</span><span class="ctype">BIGINT PK</span></li>
+      <li class="fk"><span class="cname">gallery_id</span><span class="ctype">FK → gallery.id</span></li>
+      <li class="fk"><span class="cname">media_id</span><span class="ctype">FK → media.id</span></li>
+      <li class="added"><span class="cname">sort_order</span><span class="ctype">INT — 게시글 내 사진 순서</span></li>
+    </ul>
+  </div>
+  <div class="tbl">
+    <div class="tname">gallery_like <span class="status s-keep">유지</span></div>
+    <ul class="cols">
+      <li class="pk"><span class="cname">id</span><span class="ctype">BIGINT PK</span></li>
+      <li class="fk"><span class="cname">member_id</span><span class="ctype">FK → member.id</span></li>
+      <li class="fk"><span class="cname">gallery_id</span><span class="ctype">FK → gallery.id</span></li>
+    </ul>
+    <p class="tnote"><strong>UNIQUE(member_id, gallery_id)</strong> — 게시글 좋아요.</p>
+  </div>
+</div>
+
+<!-- ═══════ 8. API ↔ 테이블 매핑 ═══════ -->
+<h2><span class="section-no">8</span>API ↔ 테이블 매핑</h2>
+<p class="section-sub"><code>docs/api-spec.html</code>의 엔드포인트가 읽고 쓰는 테이블 요약입니다.</p>
+
+<div class="table-scroll">
+<table>
+  <thead><tr><th>엔드포인트</th><th>읽기</th><th>쓰기</th></tr></thead>
+  <tbody>
+    <tr><td><code>POST /auth/apple·google</code></td><td>member_social_auth</td><td>member, member_social_auth, auth_session</td></tr>
+    <tr><td><code>POST /auth/guest</code></td><td>member_device</td><td>member(status='guest'), member_device, auth_session</td></tr>
+    <tr><td><code>POST /auth/refresh</code></td><td>auth_session</td><td>auth_session (로테이션)</td></tr>
+    <tr><td><code>GET /members/me</code></td><td>member, user_credit, character_follow</td><td>—</td></tr>
+    <tr><td><code>POST /api/chat</code></td><td>chatting_room, character</td><td>chatting_history, chatting_media, credit_history(차감), user_credit</td></tr>
+    <tr><td><code>POST /conversations/{id}/calls</code> (통화 시작)</td><td>chatting_room</td><td>video_chatting(status='active'), chatting_history(call_start 마커)</td></tr>
+    <tr><td><code>POST /calls/{id}/end</code> (통화 종료)</td><td>video_chatting</td><td>video_chatting(ended_at), chatting_history(call_end 마커)</td></tr>
+    <tr><td><code>GET /conversations</code></td><td>chatting_room(+last_chatting), video_chatting(status='requested')</td><td>—</td></tr>
+    <tr><td><code>GET /conversations/{id}/messages</code></td><td>chatting_history(created_at 커서, 마커 포함)</td><td>—</td></tr>
+    <tr><td><code>GET /characters·/{id}·/search</code></td><td>character, character_media(role) → media → file_store</td><td>—</td></tr>
+    <tr><td><code>GET /characters/{id}/gallery</code></td><td>gallery, gallery_media(sort_order), gallery_like</td><td>—</td></tr>
+    <tr><td><code>POST·DELETE /gallery/{id}/like</code></td><td>—</td><td>gallery_like</td></tr>
+    <tr><td><code>POST·DELETE /characters/{id}/follow</code></td><td>—</td><td>character_follow, character.total_follower</td></tr>
+    <tr><td><code>GET /members/me/following</code></td><td>character_follow → character</td><td>—</td></tr>
+    <tr><td><code>GET /shorts</code></td><td>shorts, media → file_store, shorts_like</td><td>—</td></tr>
+    <tr><td><code>POST·DELETE /shorts/{id}/like</code></td><td>—</td><td>shorts_like, shorts.like_count</td></tr>
+    <tr><td><code>GET /credits/packages</code></td><td>credit_package</td><td>—</td></tr>
+    <tr><td><code>POST /credits/purchase</code></td><td>payment(중복 영수증 검사)</td><td>payment, credit_lot, user_credit, credit_history</td></tr>
+    <tr><td><code>GET /members/me/credits</code></td><td>user_credit</td><td>—</td></tr>
+    <tr><td><code>GET /members/me/payments</code></td><td>payment, credit_history</td><td>—</td></tr>
+  </tbody>
+</table>
+</div>
+
+<!-- ═══════ 9. 값 규약 ═══════ -->
+<h2><span class="section-no">9</span>값 규약 및 2차 범위</h2>
+
+<div class="table-scroll">
+<table>
+  <thead><tr><th>컬럼</th><th>허용 값</th><th>용도</th></tr></thead>
+  <tbody>
+    <tr><td><code>member.status</code></td><td>'active' | 'guest' | 'deleted'</td><td>게스트 식별, 탈퇴 소프트 삭제</td></tr>
+    <tr><td><code>chatting_history.sender_type</code></td><td>'user' | 'character' | 'system'</td><td>메시지 방향, 'system' = 통화 마커</td></tr>
+    <tr><td><code>chatting_history.message_type</code></td><td>'text' | 'call_start' | 'call_end'</td><td>클라이언트가 통화 구분선 렌더링에 사용</td></tr>
+    <tr><td><code>video_chatting.status</code></td><td>'requested' | 'active' | 'ended' | 'declined'</td><td>수신 통화 배너·통화 상태</td></tr>
+    <tr><td><code>character_media.role</code></td><td>'avatar' | 'banner' | 'profile_video'</td><td>프로필 고정 슬롯 구분</td></tr>
+  </tbody>
+</table>
+</div>
+
+<ul class="plain" style="margin-top:16px">
+  <li><strong>삭제된 이관 테이블</strong>: post·post_like·post_media(피드 제외, 쇼츠는 전용 테이블), video_chatting_history(통화 로그를 chatting_history로 통합).</li>
+  <li><strong>2차 범위(이번 ERD 제외)</strong>: 댓글 테이블(현재는 shorts.comment_count 집계값만), 출석 체크, 알림(notification).</li>
+  <li><strong>이 문서는 설계 문서</strong>이며 코드(SQLAlchemy 모델·alembic 마이그레이션) 반영은 별도 작업입니다.</li>
+</ul>
+
+<footer class="doc">
+  근거: 이관 모델 <code>app/models/</code> 27개 테이블 + 제품 v1 콘텐츠 계획(프로필·쇼츠·탐색·영상통화·채팅) + <code>docs/api-spec.html</code> · 설계 결정 기록 <code>docs/superpowers/specs/2026-07-07-erd-design.md</code> (v2) · 개정 2026-07-07
+</footer>
+
+</div>
+</body>
+</html>

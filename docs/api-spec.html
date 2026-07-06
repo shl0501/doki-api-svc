@@ -1,0 +1,873 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>dokilabs 백엔드 API 명세서</title>
+<style>
+:root {
+  --bg: #F7F8FA;
+  --surface: #FFFFFF;
+  --ink: #1B1E26;
+  --ink-2: #5A6070;
+  --border: #E3E6EC;
+  --accent: #5B54D9;
+  --accent-soft: #EEEDFB;
+  --code-bg: #F1F2F6;
+  --get: #0E7490;    --get-bg: #E6F4F7;
+  --post: #15803D;   --post-bg: #E9F6EE;
+  --delete: #B91C1C; --delete-bg: #FBEAEA;
+  --patch: #B45309;  --patch-bg: #FBF1E2;
+  --done: #15803D;   --done-bg: #E9F6EE;
+  --new: #5B54D9;    --new-bg: #EEEDFB;
+  --warn: #B45309;   --warn-bg: #FBF1E2;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #16181E;
+    --surface: #1D2027;
+    --ink: #E7E9F0;
+    --ink-2: #9AA0B0;
+    --border: #2C303A;
+    --accent: #8B85F0;
+    --accent-soft: #2A2846;
+    --code-bg: #14161C;
+    --get: #4FC3DB;    --get-bg: #12333B;
+    --post: #5DC98A;   --post-bg: #16321F;
+    --delete: #F08A8A; --delete-bg: #3B1D1D;
+    --patch: #E5B36A;  --patch-bg: #3A2B14;
+    --done: #5DC98A;   --done-bg: #16321F;
+    --new: #8B85F0;    --new-bg: #2A2846;
+    --warn: #E5B36A;   --warn-bg: #3A2B14;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #16181E;
+  --surface: #1D2027;
+  --ink: #E7E9F0;
+  --ink-2: #9AA0B0;
+  --border: #2C303A;
+  --accent: #8B85F0;
+  --accent-soft: #2A2846;
+  --code-bg: #14161C;
+  --get: #4FC3DB;    --get-bg: #12333B;
+  --post: #5DC98A;   --post-bg: #16321F;
+  --delete: #F08A8A; --delete-bg: #3B1D1D;
+  --patch: #E5B36A;  --patch-bg: #3A2B14;
+  --done: #5DC98A;   --done-bg: #16321F;
+  --new: #8B85F0;    --new-bg: #2A2846;
+  --warn: #E5B36A;   --warn-bg: #3A2B14;
+}
+:root[data-theme="light"] {
+  --bg: #F7F8FA;
+  --surface: #FFFFFF;
+  --ink: #1B1E26;
+  --ink-2: #5A6070;
+  --border: #E3E6EC;
+  --accent: #5B54D9;
+  --accent-soft: #EEEDFB;
+  --code-bg: #F1F2F6;
+  --get: #0E7490;    --get-bg: #E6F4F7;
+  --post: #15803D;   --post-bg: #E9F6EE;
+  --delete: #B91C1C; --delete-bg: #FBEAEA;
+  --patch: #B45309;  --patch-bg: #FBF1E2;
+  --done: #15803D;   --done-bg: #E9F6EE;
+  --new: #5B54D9;    --new-bg: #EEEDFB;
+  --warn: #B45309;   --warn-bg: #FBF1E2;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 15px;
+  line-height: 1.65;
+  -webkit-font-smoothing: antialiased;
+}
+.wrap { max-width: 880px; margin: 0 auto; padding: 48px 24px 96px; }
+
+/* ── 헤더 ── */
+header.doc { border-bottom: 1px solid var(--border); padding-bottom: 28px; margin-bottom: 36px; }
+.eyebrow {
+  font-size: 11px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase;
+  color: var(--accent); margin: 0 0 10px;
+}
+h1 { font-size: 30px; font-weight: 800; letter-spacing: -0.02em; margin: 0 0 10px; text-wrap: balance; }
+.lede { color: var(--ink-2); max-width: 62ch; margin: 0; }
+.meta-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+.meta-chip {
+  font-size: 12px; font-weight: 600; color: var(--ink-2);
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 999px; padding: 4px 12px;
+}
+.meta-chip code { color: var(--ink); background: none; padding: 0; }
+
+/* ── 타이포 ── */
+h2 { font-size: 21px; font-weight: 800; letter-spacing: -0.01em; margin: 56px 0 6px; text-wrap: balance; }
+h2 .section-no { color: var(--accent); margin-right: 8px; }
+.section-sub { color: var(--ink-2); font-size: 14px; margin: 0 0 20px; max-width: 68ch; }
+h3 { font-size: 16px; font-weight: 700; margin: 28px 0 8px; }
+p { margin: 0 0 12px; }
+code, pre {
+  font-family: ui-monospace, "Cascadia Code", Consolas, "SF Mono", Menlo, monospace;
+  font-size: 13px;
+}
+code { background: var(--code-bg); border-radius: 5px; padding: 2px 6px; }
+pre {
+  background: var(--code-bg); border: 1px solid var(--border); border-radius: 10px;
+  padding: 14px 16px; overflow-x: auto; line-height: 1.6; margin: 10px 0 0;
+}
+pre code { background: none; padding: 0; }
+.c { color: var(--ink-2); } /* JSON 주석 */
+
+/* ── 배지 ── */
+.badge {
+  display: inline-block; font-family: ui-monospace, Consolas, monospace;
+  font-size: 11.5px; font-weight: 700; letter-spacing: 0.04em;
+  border-radius: 6px; padding: 3px 8px; vertical-align: middle;
+}
+.m-get    { color: var(--get);    background: var(--get-bg); }
+.m-post   { color: var(--post);   background: var(--post-bg); }
+.m-delete { color: var(--delete); background: var(--delete-bg); }
+.m-patch  { color: var(--patch);  background: var(--patch-bg); }
+.status {
+  display: inline-block; font-size: 11px; font-weight: 700;
+  border-radius: 999px; padding: 3px 10px; white-space: nowrap;
+}
+.s-done { color: var(--done); background: var(--done-bg); }
+.s-new  { color: var(--new);  background: var(--new-bg); }
+.s-warn { color: var(--warn); background: var(--warn-bg); }
+.s-crit { color: var(--delete); background: var(--delete-bg); }
+
+/* ── 요약 테이블 ── */
+.table-scroll { overflow-x: auto; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; min-width: 640px; font-size: 13.5px; }
+th {
+  text-align: left; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--ink-2); padding: 10px 14px; border-bottom: 1px solid var(--border);
+  background: var(--code-bg); white-space: nowrap;
+}
+td { padding: 9px 14px; border-bottom: 1px solid var(--border); vertical-align: top; }
+tr:last-child td { border-bottom: none; }
+td code { background: none; padding: 0; font-weight: 600; white-space: nowrap; }
+td.num { font-variant-numeric: tabular-nums; }
+.domain-row td {
+  background: var(--code-bg); font-size: 11px; font-weight: 700;
+  letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-2);
+}
+
+/* ── 엔드포인트 카드 ── */
+.endpoint {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
+  padding: 20px 22px; margin: 16px 0;
+}
+.ep-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.ep-path { font-family: ui-monospace, Consolas, monospace; font-size: 14.5px; font-weight: 700; }
+.ep-head .status { margin-left: auto; }
+.ep-desc { color: var(--ink-2); font-size: 13.5px; margin: 8px 0 0; }
+.ep-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 14px; }
+@media (max-width: 680px) { .ep-grid { grid-template-columns: 1fr; } }
+.ep-block-label {
+  font-size: 11px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase;
+  color: var(--ink-2); margin: 0;
+}
+.ep-note { font-size: 13px; color: var(--ink-2); margin: 12px 0 0; }
+.ep-note strong { color: var(--ink); }
+ul.plain { margin: 8px 0 0; padding-left: 20px; font-size: 13.5px; color: var(--ink-2); }
+ul.plain li { margin-bottom: 4px; }
+ul.plain strong, ul.plain code { color: var(--ink); }
+
+/* ── 이슈 카드 ── */
+.issue {
+  display: grid; grid-template-columns: 26px 1fr; gap: 12px;
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 12px; padding: 16px 18px; margin: 12px 0;
+}
+.issue-mark {
+  width: 24px; height: 24px; border-radius: 7px; background: var(--warn-bg); color: var(--warn);
+  font-size: 12px; font-weight: 800; display: flex; align-items: center; justify-content: center;
+  font-variant-numeric: tabular-nums;
+}
+.issue h3 { margin: 0 0 4px; font-size: 14.5px; }
+.issue p { font-size: 13.5px; color: var(--ink-2); margin: 0; }
+.issue p strong, .issue code { color: var(--ink); }
+
+footer.doc {
+  margin-top: 64px; padding-top: 20px; border-top: 1px solid var(--border);
+  font-size: 12.5px; color: var(--ink-2);
+}
+a { color: var(--accent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+
+<header class="doc">
+  <p class="eyebrow">Backend API Specification · v1 Draft</p>
+  <h1>dokilabs 백엔드 API 명세서</h1>
+  <p class="lede">
+    <code>frontend2/IOS</code>(SwiftUI 앱) 코드를 분석해 도출한 백엔드 API 명세입니다.
+    제품 v1의 제공 콘텐츠는 <strong>프로필 · 쇼츠 · 탐색(스와이프) · 영상통화 · 채팅</strong>입니다
+    (피드는 범위에서 제외, 영상통화와 채팅은 하나의 로그를 공유).
+    현재 <strong>인증 및 채팅 API는 이미 클라이언트에 연동</strong>되어 있고
+    나머지 화면은 <code>SampleData</code> 하드코딩 상태라 신규 API가 필요합니다.
+    특히 크레딧 충전·좋아요·검색 등 <strong>서버가 소유해야 할 상태가 클라이언트 로컬에서 처리되고 있어</strong>
+    해당 항목을 §2에 별도로 정리했습니다.
+  </p>
+  <div class="meta-row">
+    <span class="meta-chip">Base URL: <code>APIBaseURL</code> (xcconfig 주입)</span>
+    <span class="meta-chip">인증: <code>Bearer access_token</code></span>
+    <span class="meta-chip">에러 포맷: FastAPI <code>detail</code> 규약</span>
+    <span class="meta-chip">분석일: 2026-07-06 · 개정: 2026-07-07 (콘텐츠 계획 변경)</span>
+  </div>
+</header>
+
+<!-- ════════════════ 0. 공통 규약 ════════════════ -->
+<h2><span class="section-no">0</span>공통 규약</h2>
+<p class="section-sub">클라이언트 코드(<code>AuthAPI.swift</code>, <code>ChatAPI.swift</code>)가 이미 전제하고 있는 계약입니다. 백엔드는 이를 반드시 준수해야 합니다.</p>
+
+<div class="endpoint">
+  <h3 style="margin-top:0">에러 응답 형식</h3>
+  <p class="ep-desc">클라이언트는 모든 비 2xx 응답에서 아래 두 형태의 <code>detail</code>을 파싱합니다 (FastAPI 기본 규약과 동일).</p>
+  <div class="ep-grid">
+    <div>
+      <p class="ep-block-label">일반 오류</p>
+      <pre><code>{
+  "detail": "Authentication failed"
+}</code></pre>
+    </div>
+    <div>
+      <p class="ep-block-label">검증 오류 (422)</p>
+      <pre><code>{
+  "detail": [
+    { "msg": "field required" }
+  ]
+}</code></pre>
+    </div>
+  </div>
+  <ul class="plain">
+    <li>상태코드별 클라이언트 처리: <strong>401</strong> 인증 실패 안내, <strong>422</strong> 요청 형식 오류 안내, <strong>502</strong> LLM/TTS 실패 안내.</li>
+    <li>모든 요청·응답 본문은 <code>application/json</code>, 필드 네이밍은 <strong>snake_case</strong>.</li>
+    <li>미디어 URL은 절대 URL 또는 Base URL 기준 상대 경로 모두 허용 — 클라이언트가 <code>resolveMediaURL</code>로 처리.</li>
+  </ul>
+</div>
+
+<!-- ════════════════ 1. 요약 ════════════════ -->
+<h2><span class="section-no">1</span>엔드포인트 요약</h2>
+<p class="section-sub">상태: <span class="status s-done">연동됨</span> 클라이언트가 이미 호출 중 · <span class="status s-new">신규</span> SampleData 대체용 제안 · <span class="status s-warn">개선</span> 기존 계약의 보완 필요.</p>
+
+<div class="table-scroll">
+<table>
+  <thead><tr><th>메서드</th><th>경로</th><th>설명</th><th>사용 화면</th><th>상태</th></tr></thead>
+  <tbody>
+    <tr class="domain-row"><td colspan="5">인증 Auth</td></tr>
+    <tr><td><span class="badge m-post">POST</span></td><td><code>/api/v1/auth/apple</code></td><td>Apple ID 토큰 교환</td><td>로그인</td><td><span class="status s-done">연동됨</span></td></tr>
+    <tr><td><span class="badge m-post">POST</span></td><td><code>/api/v1/auth/google</code></td><td>Google ID 토큰 교환</td><td>로그인</td><td><span class="status s-done">연동됨</span></td></tr>
+    <tr><td><span class="badge m-post">POST</span></td><td><code>/api/v1/auth/refresh</code></td><td>액세스 토큰 갱신</td><td>전역</td><td><span class="status s-new">신규</span></td></tr>
+    <tr><td><span class="badge m-post">POST</span></td><td><code>/api/v1/auth/guest</code></td><td>게스트 토큰 발급 (현재 로컬 플래그)</td><td>로그인</td><td><span class="status s-new">신규</span></td></tr>
+    <tr><td><span class="badge m-get">GET</span></td><td><code>/api/v1/members/me</code></td><td>내 프로필 조회</td><td>설정(프로필)</td><td><span class="status s-new">신규</span></td></tr>
+    <tr class="domain-row"><td colspan="5">채팅 · 영상통화 Chat</td></tr>
+    <tr><td><span class="badge m-post">POST</span></td><td><code>/api/chat</code></td><td>메시지 전송 → 답변+영상+음성</td><td>채팅방, 영상통화</td><td><span class="status s-warn">개선</span></td></tr>
+    <tr><td><span class="badge m-get">GET</span></td><td><code>/api/videos</code></td><td>응답 영상 메타데이터 목록</td><td>영상통화</td><td><span class="status s-done">연동됨</span></td></tr>
+    <tr><td><span class="badge m-get">GET</span></td><td><code>/videos/{filename}</code></td><td>영상 파일 서빙</td><td>영상통화</td><td><span class="status s-done">연동됨</span></td></tr>
+    <tr><td><span class="badge m-get">GET</span></td><td><code>/audio/{filename}</code></td><td>TTS 음성 파일 서빙</td><td>채팅방, 영상통화</td><td><span class="status s-done">연동됨</span></td></tr>
+    <tr><td><span class="badge m-get">GET</span></td><td><code>/api/v1/conversations</code></td><td>대화 목록 (미리보기·수신 통화)</td><td>대화 탭</td><td><span class="status s-new">신규</span></td></tr>
+    <tr><td><span class="badge m-get">GET</span></td><td><code>/api/v1/conversations/{character_id}/messages</code></td><td>통합 로그 (채팅+통화 마커)</td><td>채팅방, 영상통화</td><td><span class="status s-new">신규</span></td></tr>
+    <tr><td><span class="badge m-post">POST</span></td><td><code>/api/v1/conversations/{character_id}/calls</code></td><td>영상통화 시작 (call_start 마커 기록)</td><td>영상통화</td><td><span class="status s-new">신규</span></td></tr>
+    <tr><td><span class="badge m-post">POST</span></td><td><code>/api/v1/calls/{id}/end</code></td><td>영상통화 종료 (call_end 마커 기록)</td><td>영상통화</td><td><span class="status s-new">신규</span></td></tr>
+    <tr class="domain-row"><td colspan="5">캐릭터 Characters</td></tr>
+    <tr><td><span class="badge m-get">GET</span></td><td><code>/api/v1/characters</code></td><td>캐릭터 목록 (스와이프·탐색)</td><td>탐색, 스와이프</td><td><span class="status s-new">신규</span></td></tr>
+    <tr><td><span class="badge m-get">GET</span></td><td><code>/api/v1/characters/{id}</code></td><td>캐릭터 프로필 상세</td><td>프로필</td><td><span class="status s-new">신규</span></td></tr>
+    <tr><td><span class="badge m-get">GET</span></td><td><code>/api/v1/characters/search</code></td><td>캐릭터 검색</td><td>검색</td><td><span class="status s-new">신규</span></td></tr>
+    <tr><td><span class="badge m-post">POST</span></td><td><code>/api/v1/characters/{id}/follow</code></td><td>팔로우</td><td>프로필, 설정</td><td><span class="status s-new">신규</span></td></tr>
+    <tr><td><span class="badge m-delete">DELETE</span></td><td><code>/api/v1/characters/{id}/follow</code></td><td>언팔로우</td><td>프로필, 설정</td><td><span class="status s-new">신규</span></td></tr>
+    <tr><td><span class="badge m-get">GET</span></td><td><code>/api/v1/members/me/following</code></td><td>팔로잉 목록</td><td>설정, 팔로잉 전체보기</td><td><span class="status s-new">신규</span></td></tr>
+    <tr><td><span class="badge m-get">GET</span></td><td><code>/api/v1/characters/{id}/gallery</code></td><td>프로필 갤러리 (인스타형 게시글)</td><td>프로필</td><td><span class="status s-new">신규</span></td></tr>
+    <tr><td><span class="badge m-post">POST</span></td><td><code>/api/v1/gallery/{id}/like</code></td><td>갤러리 게시글 좋아요</td><td>프로필</td><td><span class="status s-new">신규</span></td></tr>
+    <tr><td><span class="badge m-delete">DELETE</span></td><td><code>/api/v1/gallery/{id}/like</code></td><td>갤러리 좋아요 취소</td><td>프로필</td><td><span class="status s-new">신규</span></td></tr>
+    <tr class="domain-row"><td colspan="5">쇼츠 Shorts — 피드는 제품 범위에서 제외됨</td></tr>
+    <tr><td><span class="badge m-get">GET</span></td><td><code>/api/v1/shorts</code></td><td>숏츠 목록 (연속 재생 피드)</td><td>숏츠</td><td><span class="status s-new">신규</span></td></tr>
+    <tr><td><span class="badge m-post">POST</span></td><td><code>/api/v1/shorts/{id}/like</code></td><td>숏츠 좋아요</td><td>숏츠</td><td><span class="status s-new">신규</span></td></tr>
+    <tr><td><span class="badge m-delete">DELETE</span></td><td><code>/api/v1/shorts/{id}/like</code></td><td>숏츠 좋아요 취소</td><td>숏츠</td><td><span class="status s-new">신규</span></td></tr>
+    <tr class="domain-row"><td colspan="5">크레딧 · 결제 Credits</td></tr>
+    <tr><td><span class="badge m-get">GET</span></td><td><code>/api/v1/members/me/credits</code></td><td>크레딧 잔액</td><td>설정</td><td><span class="status s-new">신규</span></td></tr>
+    <tr><td><span class="badge m-get">GET</span></td><td><code>/api/v1/credits/packages</code></td><td>충전 패키지 목록</td><td>설정</td><td><span class="status s-new">신규</span></td></tr>
+    <tr><td><span class="badge m-post">POST</span></td><td><code>/api/v1/credits/purchase</code></td><td>충전 (IAP 영수증 검증)</td><td>설정</td><td><span class="status s-new">신규</span></td></tr>
+    <tr><td><span class="badge m-get">GET</span></td><td><code>/api/v1/members/me/payments</code></td><td>결제·사용 내역</td><td>설정 &gt; 결제 내역</td><td><span class="status s-new">신규</span></td></tr>
+  </tbody>
+</table>
+</div>
+
+<!-- ════════════════ 2. 서버 이전 대상 ════════════════ -->
+<h2><span class="section-no">2</span>서버로 이전해야 하는 클라이언트 로직</h2>
+<p class="section-sub">
+  현재 프론트엔드는 서버가 소유해야 할 <strong>상태와 비즈니스 로직을 클라이언트 로컬에서 처리</strong>하고 있습니다.
+  데모 단계에서는 동작하지만, 이대로 출시하면 데이터가 기기 안에서만 존재하거나(재설치 시 소실)
+  클라이언트 조작으로 우회 가능한 항목들입니다. 아래 표의 대체 API가 §4–§7에 명세되어 있습니다.
+</p>
+
+<div class="table-scroll">
+<table>
+  <thead><tr><th>항목</th><th>현재 클라이언트 구현 (코드 근거)</th><th>서버 책임이어야 하는 이유</th><th>대체 API</th></tr></thead>
+  <tbody>
+    <tr>
+      <td><strong>크레딧 잔액·충전</strong><br><span class="status s-crit">심각</span></td>
+      <td>충전 버튼이 <code>creditBalance += package.credits</code>로 로컬 가산 (<code>SettingsView.swift</code>). 잔액 초기값도 <code>SampleData.creditBalance</code> 하드코딩.</td>
+      <td><strong>결제 검증 없이 재화가 생성</strong>됩니다. 잔액은 서버가 단일 진실 원천이어야 하며, 클라이언트가 보낸 잔액·가산 요청을 신뢰해서는 안 됩니다. 충전은 반드시 IAP 영수증 검증 후 서버가 적립해야 합니다.</td>
+      <td><span class="badge m-post">POST</span> <code>/credits/purchase</code><br><span class="badge m-get">GET</span> <code>/members/me/credits</code></td>
+    </tr>
+    <tr>
+      <td><strong>좋아요 상태·집계</strong><br><span class="status s-warn">높음</span></td>
+      <td>숏츠: <code>likedIDs</code> 로컬 Set 토글. (피드 화면의 <code>posts[index].liked.toggle()</code>+<code>likes+1</code> 클라 계산 코드도 있으나 피드는 제품 범위에서 제외됨)</td>
+      <td>좋아요가 기기 메모리에만 존재해 앱 재시작 시 소실되고, 서버 집계·랭킹에 반영되지 않습니다. 서버가 좋아요를 저장하고 <code>like_count</code>·<code>liked</code>를 응답으로 내려줘야 합니다.</td>
+      <td><span class="badge m-post">POST</span>/<span class="badge m-delete">DELETE</span> <code>/shorts/{id}/like</code>, <code>/gallery/{id}/like</code></td>
+    </tr>
+    <tr>
+      <td><strong>게스트 세션</strong><br><span class="status s-warn">높음</span></td>
+      <td><code>TokenStore.isGuest</code> 로컬 플래그만 세팅 (<code>AuthManager.continueAsGuest</code>). 서버 호출 없음.</td>
+      <td>서버가 게스트를 식별할 수 없어 무료 사용량 제한, 어뷰징 차단, 게스트→회원 전환 추적이 불가능합니다. 게스트 토큰 발급 또는 <code>/api/chat</code> 인증 필수화 중 정책 결정이 필요합니다.</td>
+      <td><span class="badge m-post">POST</span> <code>/auth/guest</code> (제안)</td>
+    </tr>
+    <tr>
+      <td><strong>대화 히스토리</strong><br><span class="status s-warn">높음</span></td>
+      <td>채팅방·영상통화의 <code>messages</code>가 <code>@State</code> 메모리 상태. 초기값은 <code>SampleData.initialChatMessages</code>.</td>
+      <td>화면을 벗어나면 대화가 사라지고 LLM이 문맥을 이어갈 수 없습니다. <code>/api/chat</code> 처리 시 서버가 메시지를 저장하고 히스토리 조회 API로 복원해야 합니다.</td>
+      <td><span class="badge m-get">GET</span> <code>/conversations/{id}/messages</code></td>
+    </tr>
+    <tr>
+      <td><strong>캐릭터 검색</strong><br><span class="status s-warn">중간</span></td>
+      <td><code>SearchResultsView</code>가 <code>SampleData.characters</code>를 <code>localizedCaseInsensitiveContains</code>로 로컬 필터. 결과가 없으면 전체 목록을 그대로 노출.</td>
+      <td>검색 대상이 하드코딩 4종에 갇혀 있습니다. 캐릭터가 서버 데이터가 되는 순간 검색(이름·세계관·키워드 매칭, 랭킹)도 서버 책임입니다.</td>
+      <td><span class="badge m-get">GET</span> <code>/characters/search</code></td>
+    </tr>
+    <tr>
+      <td><strong>수신 영상통화 이벤트</strong><br><span class="status s-warn">중간</span></td>
+      <td>“영상통화를 요청했어요” 배너가 <code>SampleData.chatRows</code>의 <code>urgent</code> 플래그 하드코딩. 닫기도 로컬 상태.</td>
+      <td>캐릭터 발신 통화는 서버가 발생시키는 이벤트입니다. 대화 목록 API의 <code>urgent</code> 필드와 APNs 푸시로 전달하고, 수락·거절도 서버에 기록되어야 합니다.</td>
+      <td><span class="badge m-get">GET</span> <code>/conversations</code> + APNs</td>
+    </tr>
+    <tr>
+      <td><strong>세션 유효성 판단</strong><br><span class="status s-warn">중간</span></td>
+      <td><code>AuthManager.bootstrap()</code>이 Keychain에 토큰이 존재하기만 하면 로그인 상태로 간주. 서버 검증 없음.</td>
+      <td>만료·폐기된 토큰으로도 로그인 화면을 통과합니다. 앱 시작 시 <code>/members/me</code> 호출로 토큰을 검증하고 401이면 재로그인으로 보내야 합니다.</td>
+      <td><span class="badge m-get">GET</span> <code>/members/me</code></td>
+    </tr>
+  </tbody>
+</table>
+</div>
+
+<p class="ep-note" style="margin-top:12px">
+  참고 — <strong>최근 검색어</strong>(<code>SearchView.recents</code>)는 개인 기기 편의 기능이므로 클라이언트 로컬 유지가 타당합니다.
+  다만 기기 간 동기화가 요구사항이 되면 서버 저장으로 승격합니다. 입력값 공백 검증처럼 양쪽 모두에서 수행해야 하는 로직은 이 표에서 제외했습니다
+  (클라이언트 검증은 UX용이며, <strong>서버는 항상 자체 검증</strong>을 해야 합니다).
+</p>
+
+<!-- ════════════════ 3. 인증 ════════════════ -->
+<h2><span class="section-no">3</span>인증 Auth</h2>
+<p class="section-sub">소셜 로그인(Apple·Google)의 ID 토큰을 서버 액세스 토큰으로 교환합니다. 게스트 모드는 현재 클라이언트 로컬 플래그(<code>TokenStore.isGuest</code>)뿐이라 서버가 게스트를 식별할 수 없습니다 — §2 참고.</p>
+
+<div class="endpoint">
+  <div class="ep-head">
+    <span class="badge m-post">POST</span>
+    <span class="ep-path">/api/v1/auth/apple &nbsp;·&nbsp; /api/v1/auth/google</span>
+    <span class="status s-done">연동됨</span>
+  </div>
+  <p class="ep-desc">Apple/Google SDK가 발급한 <code>id_token</code>을 검증하고 회원을 생성(최초) 또는 조회한 뒤 액세스 토큰을 발급합니다. 클라이언트 타임아웃 15초.</p>
+  <div class="ep-grid">
+    <div>
+      <p class="ep-block-label">Request Body</p>
+      <pre><code>{
+  "id_token": "eyJhbGciOi..."  <span class="c">// OIDC ID 토큰</span>
+}</code></pre>
+    </div>
+    <div>
+      <p class="ep-block-label">Response 200</p>
+      <pre><code>{
+  "access_token": "eyJ...",
+  "is_new_user": true,
+  "member": {
+    "id": 42,
+    "email": "user@example.com",  <span class="c">// nullable</span>
+    "nickname": "재원"            <span class="c">// nullable</span>
+  }
+}</code></pre>
+    </div>
+  </div>
+  <p class="ep-note"><strong>에러</strong> — 401 <code>{"detail": "Authentication failed"}</code> (토큰 검증 실패 시 이 문자열을 사용하면 클라이언트가 한국어로 치환), 422 요청 형식 오류.</p>
+</div>
+
+<div class="endpoint">
+  <div class="ep-head">
+    <span class="badge m-post">POST</span>
+    <span class="ep-path">/api/v1/auth/refresh</span>
+    <span class="status s-new">신규</span>
+  </div>
+  <p class="ep-desc">현재 클라이언트는 <code>access_token</code>을 Keychain에 영구 저장하고 만료 처리를 하지 않습니다. 토큰 수명 정책과 함께 갱신 엔드포인트가 필요합니다.</p>
+  <div class="ep-grid">
+    <div>
+      <p class="ep-block-label">Request Body</p>
+      <pre><code>{
+  "refresh_token": "def50200..."
+}</code></pre>
+    </div>
+    <div>
+      <p class="ep-block-label">Response 200</p>
+      <pre><code>{
+  "access_token": "eyJ...",
+  "refresh_token": "def50200...",
+  "expires_in": 3600
+}</code></pre>
+    </div>
+  </div>
+</div>
+
+<div class="endpoint">
+  <div class="ep-head">
+    <span class="badge m-get">GET</span>
+    <span class="ep-path">/api/v1/members/me</span>
+    <span class="status s-new">신규</span>
+  </div>
+  <p class="ep-desc">설정(프로필) 화면의 닉네임·이메일 표시용. 현재는 로그인 응답의 <code>member</code>를 캐시해 쓰지만, 앱 재실행 시 최신 상태 동기화를 위해 필요합니다. <code>Authorization: Bearer</code> 필수.</p>
+  <div class="ep-grid">
+    <div>
+      <p class="ep-block-label">Response 200</p>
+      <pre><code>{
+  "id": 42,
+  "email": "user@example.com",
+  "nickname": "재원",
+  "credit_balance": 2400,
+  "following_count": 7
+}</code></pre>
+    </div>
+    <div>
+      <p class="ep-block-label">비고</p>
+      <ul class="plain" style="margin-top:6px">
+        <li>401 시 클라이언트는 재로그인 플로우로 유도. 현재 <code>bootstrap()</code>은 토큰 존재만 확인하고 서버 검증을 하지 않으므로(§2), 앱 시작 시 이 API로 세션을 검증해야 합니다.</li>
+        <li>회원 탈퇴용 <span class="badge m-delete">DELETE</span> <code>/api/v1/members/me</code>도 스토어 심사 대비 권장.</li>
+        <li><span class="badge m-post">POST</span> <code>/api/v1/auth/guest</code> — 기기 식별자 기반 게스트 토큰 발급. 서버가 게스트 사용량 제한과 회원 전환을 추적할 수 있게 합니다.</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<!-- ════════════════ 3. 채팅 ════════════════ -->
+<h2><span class="section-no">4</span>채팅 · 영상통화 Chat</h2>
+<p class="section-sub">핵심 기능. 사용자가 메시지를 보내면 LLM 답변 텍스트, 감정에 맞는 캐릭터 영상, TTS 음성을 한 번에 돌려줍니다. 채팅방과 영상통화 화면이 동일 API를 사용하며, 영상통화 진입 시 <code>"안녕"</code> 인사 메시지를 자동 전송합니다.</p>
+
+<div class="endpoint">
+  <div class="ep-head">
+    <span class="badge m-post">POST</span>
+    <span class="ep-path">/api/chat</span>
+    <span class="status s-warn">개선</span>
+  </div>
+  <p class="ep-desc">메시지 전송. 클라이언트 타임아웃 60초. 현재 계약은 아래와 같고, <strong>회색 표시 필드는 개선 제안</strong>입니다(§8 참고).</p>
+  <div class="ep-grid">
+    <div>
+      <p class="ep-block-label">Request Body</p>
+      <pre><code>{
+  "message": "오늘 뭐 했어?",
+  <span class="c">"character_id": "vivian",  // 제안: 캐릭터 구분</span>
+  <span class="c">"session_type": "chat"     // 제안: chat | call</span>
+}</code></pre>
+      <p class="ep-block-label" style="margin-top:14px">Errors</p>
+      <ul class="plain" style="margin-top:6px">
+        <li><strong>422</strong> — 메시지 형식 오류</li>
+        <li><strong>502</strong> — LLM 응답 또는 TTS 변환 실패</li>
+      </ul>
+    </div>
+    <div>
+      <p class="ep-block-label">Response 200</p>
+      <pre><code>{
+  "reply": "오늘 하루 종일 네 생각했지",
+  "reason": "다정한 인사에 대한 응답",
+  "video": {
+    "id": "v_smile_01",
+    "filename": "smile_01.mp4",
+    "url": "/videos/smile_01.mp4",
+    "description": "미소 지으며 응시"
+  },
+  "audio": {
+    "url": "/audio/tts_8f3a.mp3",
+    "format": "mp3",
+    "duration_sec": 4.2,
+    "data": ""  <span class="c">// base64 인라인 (옵션)</span>
+  }
+}</code></pre>
+    </div>
+  </div>
+  <p class="ep-note"><strong>재생 순서</strong> — 클라이언트는 <code>video.url</code> 재생 시작 시점에 맞춰 <code>reply</code> 자막 표시와 <code>audio.url</code> 재생을 동기화합니다. 영상·음성 URL은 상대 경로면 Base URL에 결합됩니다.</p>
+</div>
+
+<div class="endpoint">
+  <div class="ep-head">
+    <span class="badge m-get">GET</span>
+    <span class="ep-path">/api/videos</span>
+    <span class="status s-done">연동됨</span>
+  </div>
+  <p class="ep-desc">캐릭터 응답 영상 풀의 메타데이터 목록. 감정 태그와 트리거 키워드로 영상 선택 로직을 구성합니다.</p>
+  <div class="ep-grid">
+    <div>
+      <p class="ep-block-label">Response 200</p>
+      <pre><code>[
+  {
+    "id": "v_smile_01",
+    "filename": "smile_01.mp4",
+    "description": "미소 지으며 응시",
+    "emotions": ["happy", "warm"],
+    "triggers": ["인사", "칭찬"]
+  }
+]</code></pre>
+    </div>
+    <div>
+      <p class="ep-block-label">미디어 서빙</p>
+      <ul class="plain" style="margin-top:6px">
+        <li><span class="badge m-get">GET</span> <code>/videos/{filename}</code> — <code>video/mp4</code></li>
+        <li><span class="badge m-get">GET</span> <code>/audio/{filename}</code> — <code>audio/mpeg</code></li>
+        <li>스트리밍을 위해 <strong>Range 요청</strong> 지원 필수 (AVPlayer 사용).</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<div class="endpoint">
+  <div class="ep-head">
+    <span class="badge m-get">GET</span>
+    <span class="ep-path">/api/v1/conversations</span>
+    <span class="status s-new">신규</span>
+  </div>
+  <p class="ep-desc">대화 탭의 최근 대화 목록. 현재 <code>SampleData.chatRows</code> 하드코딩. <code>urgent</code>는 수신 영상통화 배너 표시에 사용됩니다.</p>
+  <div class="ep-grid">
+    <div>
+      <p class="ep-block-label">Response 200</p>
+      <pre><code>{
+  "conversations": [
+    {
+      "character_id": "vivian",
+      "character_name": "Vivian",
+      "preview": "영상통화를 요청했어요",
+      "last_message_at": "2026-07-06T13:58:00Z",
+      "urgent": true  <span class="c">// 수신 통화 배너</span>
+    }
+  ]
+}</code></pre>
+    </div>
+    <div>
+      <p class="ep-block-label">Query</p>
+      <ul class="plain" style="margin-top:6px">
+        <li><code>limit</code> (기본 20), <code>cursor</code> 페이지네이션</li>
+        <li>표시 시간(“방금”, “1시간”)은 클라이언트가 <code>last_message_at</code>로부터 계산</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<div class="endpoint">
+  <div class="ep-head">
+    <span class="badge m-get">GET</span>
+    <span class="ep-path">/api/v1/conversations/{character_id}/messages</span>
+    <span class="status s-new">신규</span>
+  </div>
+  <p class="ep-desc"><strong>채팅과 영상통화가 공유하는 통합 로그.</strong> 통화 시작/종료는 서버가 삽입한 시스템 메시지로 내려오며, 클라이언트는 이를 "------- 12:45 통화 시작 -------" 구분선으로 렌더링합니다. 현재는 앱 재시작 시 대화가 사라지므로 <code>/api/chat</code> 처리 시 서버가 메시지를 저장해야 합니다.</p>
+  <div class="ep-grid">
+    <div>
+      <p class="ep-block-label">Response 200</p>
+      <pre><code>{
+  "messages": [
+    {
+      "id": 1024,
+      "role": "user",          <span class="c">// user | character | system</span>
+      "message_type": "text",  <span class="c">// text | call_start | call_end</span>
+      "text": "미안, 지금 왔어.",
+      "created_at": "2026-07-07T12:40:12Z"
+    },
+    {
+      "id": 1025,
+      "role": "system",
+      "message_type": "call_start",
+      "call_id": 77,           <span class="c">// 통화 세션 참조</span>
+      "text": null,
+      "created_at": "2026-07-07T12:45:00Z"
+    }
+  ],
+  "next_cursor": "b2Zmc2V0OjQw"
+}</code></pre>
+    </div>
+    <div>
+      <p class="ep-block-label">Query · 규약</p>
+      <ul class="plain" style="margin-top:6px">
+        <li><code>limit</code> (기본 30), <code>cursor</code> — 최신부터 역순 페이지네이션</li>
+        <li>구분선 문구("12:45 통화 시작")는 클라이언트가 <code>message_type</code>+<code>created_at</code>으로 조립 — 서버는 마커만 내려줌</li>
+        <li>통화 중 주고받은 대화도 같은 로그에 기록되어 채팅방과 영상통화 화면이 동일 API 사용</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<div class="endpoint">
+  <div class="ep-head">
+    <span class="badge m-post">POST</span>
+    <span class="ep-path">/api/v1/conversations/{character_id}/calls &nbsp;·&nbsp; /api/v1/calls/{id}/end</span>
+    <span class="status s-new">신규</span>
+  </div>
+  <p class="ep-desc">영상통화 라이프사이클. 시작 시 통화 세션을 생성하고 로그에 <code>call_start</code> 마커를, 종료 시 <code>ended_at</code> 기록과 함께 <code>call_end</code> 마커를 삽입합니다.</p>
+  <div class="ep-grid">
+    <div>
+      <p class="ep-block-label">POST …/calls → Response 201</p>
+      <pre><code>{
+  "call_id": 77,
+  "status": "active",
+  "started_at": "2026-07-07T12:45:00Z"
+}</code></pre>
+    </div>
+    <div>
+      <p class="ep-block-label">POST /calls/{id}/end → Response 200</p>
+      <pre><code>{
+  "call_id": 77,
+  "status": "ended",
+  "started_at": "2026-07-07T12:45:00Z",
+  "ended_at": "2026-07-07T12:58:30Z"
+}</code></pre>
+    </div>
+  </div>
+  <p class="ep-note"><strong>비고</strong> — 통화 중 메시지는 기존 <code>POST /api/chat</code>을 그대로 사용(같은 로그에 기록). 캐릭터 발신 통화(수신 배너)는 서버가 <code>status='requested'</code> 세션을 만들고 APNs로 알립니다.</p>
+</div>
+
+<!-- ════════════════ 4. 캐릭터 ════════════════ -->
+<h2><span class="section-no">5</span>캐릭터 Characters</h2>
+<p class="section-sub">탐색(스와이프)·프로필·검색·팔로잉 화면의 데이터 원천. 현재 <code>SampleData.characters</code> 4종(Iris·Vivian·Noir·Rin) 하드코딩.</p>
+
+<div class="endpoint">
+  <div class="ep-head">
+    <span class="badge m-get">GET</span>
+    <span class="ep-path">/api/v1/characters</span>
+    <span class="status s-new">신규</span>
+  </div>
+  <p class="ep-desc">캐릭터 카드 목록. 스와이프 탐색과 검색 결과, 대화 상단 레일에서 공용으로 사용합니다.</p>
+  <div class="ep-grid">
+    <div>
+      <p class="ep-block-label">Response 200</p>
+      <pre><code>{
+  "characters": [
+    {
+      "id": "vivian",
+      "name": "Vivian",
+      "handle": "vivian_ai",
+      "description": "장난기 가득한 미소로...",
+      "follower_count": 18000,
+      "post_count": 312,
+      "online": false,
+      "avatar_url": "/media/vivian/avatar.png",   <span class="c">// 원형 프로필</span>
+      "banner_url": "/media/vivian/banner.png",   <span class="c">// 프로필 배경</span>
+      "profile_video_url": "/media/vivian/intro.mp4"
+    }
+  ]
+}</code></pre>
+    </div>
+    <div>
+      <p class="ep-block-label">비고</p>
+      <ul class="plain" style="margin-top:6px">
+        <li>팔로워 수는 정수로 내려주고 “1.8만” 축약 표기는 클라이언트 처리.</li>
+        <li>현재 UI의 <code>hue</code>(플레이스홀더 그라데이션)는 <code>avatar_url</code> 제공 시 불필요.</li>
+        <li><span class="badge m-get">GET</span> <code>/api/v1/characters/{id}</code> — 프로필 화면용 상세(총 좋아요 수, 소개 전문, 피드 미리보기 포함).</li>
+        <li><span class="badge m-get">GET</span> <code>/api/v1/characters/search?q={키워드}</code> — 이름·세계관·키워드 검색. 현재는 하드코딩 4종을 로컬 필터링(§2)하므로 매칭·랭킹을 서버로 이전. 최근 검색어는 클라이언트 로컬 저장 유지.</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<div class="endpoint">
+  <div class="ep-head">
+    <span class="badge m-post">POST</span>
+    <span class="badge m-delete">DELETE</span>
+    <span class="ep-path">/api/v1/characters/{id}/follow</span>
+    <span class="status s-new">신규</span>
+  </div>
+  <p class="ep-desc">팔로우/언팔로우 토글. 피드의 “팔로우” 필터와 설정 화면 팔로잉 목록의 기반 데이터입니다. <code>Authorization: Bearer</code> 필수.</p>
+  <div class="ep-grid">
+    <div>
+      <p class="ep-block-label">Response 200</p>
+      <pre><code>{
+  "character_id": "vivian",
+  "following": true,
+  "follower_count": 18001
+}</code></pre>
+    </div>
+    <div>
+      <p class="ep-block-label">팔로잉 목록</p>
+      <ul class="plain" style="margin-top:6px">
+        <li><span class="badge m-get">GET</span> <code>/api/v1/members/me/following</code> → 캐릭터 카드 배열 (위와 동일 스키마 + <code>online</code> 상태).</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<div class="endpoint">
+  <div class="ep-head">
+    <span class="badge m-get">GET</span>
+    <span class="ep-path">/api/v1/characters/{id}/gallery</span>
+    <span class="status s-new">신규</span>
+  </div>
+  <p class="ep-desc">프로필 탭에서 아래로 스와이프하면 나오는 <strong>인스타그램 게시글형 사진첩</strong>. 게시글 1건 = 사진 여러 장(캐러셀)으로 캐릭터 정체성을 강화합니다.</p>
+  <div class="ep-grid">
+    <div>
+      <p class="ep-block-label">Response 200</p>
+      <pre><code>{
+  "items": [
+    {
+      "id": 31,
+      "caption": "오늘의 나 🌙",
+      "photos": [
+        "/media/vivian/g31-1.png",
+        "/media/vivian/g31-2.png"
+      ],                <span class="c">// sort_order 순</span>
+      "like_count": 245,
+      "liked": false,
+      "created_at": "2026-07-05T20:00:00Z"
+    }
+  ],
+  "next_cursor": "..."
+}</code></pre>
+    </div>
+    <div>
+      <p class="ep-block-label">좋아요 · 비고</p>
+      <ul class="plain" style="margin-top:6px">
+        <li><span class="badge m-post">POST</span>/<span class="badge m-delete">DELETE</span> <code>/api/v1/gallery/{id}/like</code> → <code>{"liked", "like_count"}</code></li>
+        <li>프로필 상단의 원형 아이콘·배경 사진은 캐릭터 응답의 <code>avatar_url</code>·<code>banner_url</code>로 제공 (갤러리와 별개 슬롯).</li>
+        <li><code>limit</code>·<code>cursor</code> 페이지네이션 — 무한 스크롤 그리드.</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<!-- ════════════════ 6. 쇼츠 ════════════════ -->
+<h2><span class="section-no">6</span>쇼츠 Shorts</h2>
+<p class="section-sub">캐릭터 영상을 인스타그램 릴스처럼 연속 재생하는 탭. <strong>피드는 제품 범위에서 제외</strong>되어 게시물 API는 쇼츠만 남습니다. 현재 <code>shortItems</code>(9개) 하드코딩, 좋아요는 로컬 토글.</p>
+
+<div class="endpoint">
+  <div class="ep-head">
+    <span class="badge m-get">GET</span>
+    <span class="ep-path">/api/v1/shorts</span>
+    <span class="status s-new">신규</span>
+  </div>
+  <p class="ep-desc">세로형 숏폼 영상 목록. 무한 스크롤을 위한 커서 페이지네이션 필요.</p>
+  <div class="ep-grid">
+    <div>
+      <p class="ep-block-label">Response 200</p>
+      <pre><code>{
+  "shorts": [
+    {
+      "id": 2,
+      "character_id": "vivian",
+      "character_name": "Vivian",
+      "handle": "vivian_ai",
+      "caption": "오늘 하루도 수고했어 🌙",
+      "sound": "Vivian · Midnight Mood",
+      "video_url": "/media/shorts/h3.mp4",
+      "like_count": 18700,
+      "comment_count": 512,
+      "liked": false
+    }
+  ],
+  "next_cursor": "..."
+}</code></pre>
+    </div>
+    <div>
+      <p class="ep-block-label">비고</p>
+      <ul class="plain" style="margin-top:6px">
+        <li>좋아요: <span class="badge m-post">POST</span> / <span class="badge m-delete">DELETE</span> <code>/api/v1/shorts/{id}/like</code> → <code>{"liked", "like_count"}</code>. <strong>서버 응답이 단일 진실</strong> — 현재는 <code>likedIDs</code> 로컬 Set으로만 관리되어 앱 재시작 시 소실(§2). 비로그인(게스트) 좋아요는 401.</li>
+        <li>UI에 댓글 수·공유 버튼이 있으나 상세 화면은 미구현 — 댓글 API는 2차 범위로 보류.</li>
+        <li>영상은 Range 지원 필수, 셀룰러 대비 720p 이하 인코딩 권장.</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<!-- ════════════════ 6. 크레딧 ════════════════ -->
+<h2><span class="section-no">7</span>크레딧 · 결제 Credits</h2>
+<p class="section-sub">설정 화면의 크레딧 잔액·충전 패키지·결제 내역. 현재 잔액(2,400)과 패키지 4종이 하드코딩이며 <strong>“충전” 버튼이 결제 검증 없이 로컬 가산만 수행</strong>합니다(§2 심각 항목). 재화의 발행·차감·조회는 전부 서버 책임으로 이전해야 하며, iOS이므로 실결제는 StoreKit IAP 영수증 검증 방식을 전제합니다.</p>
+
+<div class="endpoint">
+  <div class="ep-head">
+    <span class="badge m-get">GET</span>
+    <span class="ep-path">/api/v1/credits/packages</span>
+    <span class="status s-new">신규</span>
+  </div>
+  <div class="ep-grid">
+    <div>
+      <p class="ep-block-label">Response 200</p>
+      <pre><code>{
+  "packages": [
+    {
+      "id": "credits_300",
+      "credits": 300,
+      "price_display": "3,300원",
+      "product_id": "com.dokilabs.credits.300",
+      "badge": "인기"  <span class="c">// nullable</span>
+    }
+  ]
+}</code></pre>
+    </div>
+    <div>
+      <p class="ep-block-label">잔액 · 구매 · 내역</p>
+      <ul class="plain" style="margin-top:6px">
+        <li><span class="badge m-get">GET</span> <code>/api/v1/members/me/credits</code> → <code>{"balance": 2400}</code></li>
+        <li><span class="badge m-post">POST</span> <code>/api/v1/credits/purchase</code> — Body <code>{"product_id", "transaction_receipt"}</code> → App Store 영수증 검증 후 서버가 적립하고 <code>{"balance": 2700, "credited": 300}</code> 반환. 중복 영수증은 409. <strong>클라이언트가 보낸 크레딧 수량·잔액은 절대 신뢰하지 않습니다.</strong></li>
+        <li>채팅·통화 크레딧 차감도 서버가 <code>/api/chat</code> 처리 시점에 수행하고, 잔액 부족 시 <strong>402</strong> <code>{"detail": "Insufficient credits"}</code>를 반환합니다.</li>
+        <li><span class="badge m-get">GET</span> <code>/api/v1/members/me/payments</code> → 충전·사용(채팅/통화 차감) 내역 배열. “결제 내역” 메뉴용.</li>
+        <li>무료 크레딧(출석 체크) 메뉴가 있어 <span class="badge m-post">POST</span> <code>/api/v1/credits/daily-check-in</code>을 2차 범위로 검토.</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<!-- ════════════════ 7. 이슈 ════════════════ -->
+<h2><span class="section-no">8</span>기존 계약의 개선 필요 사항</h2>
+<p class="section-sub">프론트엔드 코드에서 확인된, 백엔드 설계 시 함께 결정해야 할 사항입니다.</p>
+
+<div class="issue">
+  <div class="issue-mark">1</div>
+  <div>
+    <h3>/api/chat에 인증 헤더가 없음</h3>
+    <p><code>ChatAPI.send</code>는 <code>Authorization</code> 헤더를 붙이지 않습니다. 크레딧 차감·대화 저장을 하려면 <strong>Bearer 토큰 필수화</strong>가 필요하고, 게스트 허용 여부(무료 체험 횟수 등) 정책을 정해야 합니다. 프론트 수정 필요.</p>
+  </div>
+</div>
+<div class="issue">
+  <div class="issue-mark">2</div>
+  <div>
+    <h3>캐릭터 컨텍스트 부재</h3>
+    <p>요청 본문이 <code>{"message"}</code>뿐이라 어떤 캐릭터와 대화 중인지 서버가 알 수 없습니다. UI는 캐릭터 4종을 구분하므로 <code>character_id</code> 필드 추가가 필수입니다. 필드 추가는 하위 호환이므로 기존 클라이언트를 깨지 않습니다.</p>
+  </div>
+</div>
+<div class="issue">
+  <div class="issue-mark">3</div>
+  <div>
+    <h3>API 버전 체계 불일치</h3>
+    <p>인증은 <code>/api/v1/...</code>, 채팅은 <code>/api/chat</code>·<code>/api/videos</code>로 프리픽스가 다릅니다. 신규 API는 <code>/api/v1</code>로 통일하고, 채팅도 <code>/api/v1/chat</code> 별칭을 추가한 뒤 점진 이전을 권장합니다.</p>
+  </div>
+</div>
+<div class="issue">
+  <div class="issue-mark">4</div>
+  <div>
+    <h3>토큰 수명 관리 없음</h3>
+    <p>클라이언트는 액세스 토큰을 Keychain에 저장만 하고 만료·갱신 개념이 없습니다. 장수명 토큰으로 갈지, <code>refresh</code> 엔드포인트(§3)를 도입할지 결정이 필요합니다. 401 수신 시 재로그인 처리도 프론트에 추가돼야 합니다.</p>
+  </div>
+</div>
+<div class="issue">
+  <div class="issue-mark">5</div>
+  <div>
+    <h3>audio.data 필드의 용도 불명확</h3>
+    <p><code>ChatAudio.data</code>(문자열)가 스키마에 있으나 실제 재생은 <code>audio.url</code>만 사용합니다. base64 인라인 전송 계획이 없다면 빈 문자열 고정 혹은 스키마 제거를 권장합니다 — 단, 현재 클라이언트는 <strong>필수 필드로 디코딩</strong>하므로 제거 시 프론트 수정이 먼저입니다.</p>
+  </div>
+</div>
+
+<footer class="doc">
+  분석 대상: <code>frontend2/IOS/dokilabs</code> — Services(AuthAPI·ChatAPI·AuthManager·TokenStore), Models(Models.swift SampleData), Views(탐색·피드·숏츠·대화·채팅방·영상통화·검색·설정) · 작성 2026-07-06
+</footer>
+
+</div>
+
+</body>
+</html>
