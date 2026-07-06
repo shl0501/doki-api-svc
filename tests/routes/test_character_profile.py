@@ -1,9 +1,7 @@
-from datetime import datetime, timezone
-
 from app.models.character.character import Character
 from app.models.character.character_follow import CharacterFollow
+from app.models.gallery.gallery import Gallery
 from app.models.member.member import Member
-from app.models.post.post import Post
 from app.services.auth import create_access_token
 
 
@@ -33,19 +31,11 @@ async def _make_member(db, member_id: int):
     return m
 
 
-async def _make_post(db, post_id: int, character_id: int):
-    p = Post(
-        id=post_id,
-        character_id=character_id,
-        content="test",
-        visibility="public",
-        likes=0,
-        created_at=datetime.now(timezone.utc),
-        updated_at=datetime.now(timezone.utc),
-    )
-    db.add(p)
+async def _make_gallery(db, gallery_id: int, character_id: int):
+    g = Gallery(id=gallery_id, character_id=character_id)
+    db.add(g)
     await db.flush()
-    return p
+    return g
 
 
 async def _make_follow(db, follow_id: int, member_id: int, character_id: int):
@@ -63,8 +53,8 @@ def _auth_headers(member_id: int) -> dict:
 class TestGetCharacterProfile:
     async def test_returns_profile_without_auth(self, client, db):
         await _make_character(db, 1, name="Vivian", handle="vivian_ai", total_follower=18000)
-        await _make_post(db, 10, character_id=1)
-        await _make_post(db, 20, character_id=1)
+        await _make_gallery(db, 10, character_id=1)
+        await _make_gallery(db, 20, character_id=1)
 
         response = await client.get("/api/v1/characters/1")
 
@@ -74,7 +64,7 @@ class TestGetCharacterProfile:
         assert data["name"] == "Vivian"
         assert data["handle"] == "vivian_ai"
         assert data["total_follower"] == 18000
-        assert data["post_count"] == 2
+        assert data["gallery_count"] == 2
         assert data["is_following"] is None
 
     async def test_returns_404_for_missing_character(self, client, db):

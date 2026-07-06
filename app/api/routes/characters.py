@@ -27,6 +27,6 @@ async def get_character(
         handle=result.character.handle,
         introduce=result.character.introduce,
         total_follower=result.character.total_follower,
-        post_count=result.post_count,
+        gallery_count=result.gallery_count,
         is_following=result.is_following,
     )

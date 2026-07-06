@@ -7,5 +7,5 @@ class CharacterProfileResponse(BaseModel):
     handle: str | None
     introduce: str | None
     total_follower: int | None
-    post_count: int
+    gallery_count: int
     is_following: bool | None

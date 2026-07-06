@@ -5,13 +5,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.character.character import Character
 from app.models.character.character_follow import CharacterFollow
-from app.models.post.post import Post
+from app.models.gallery.gallery import Gallery
 
 
 @dataclass
 class CharacterProfileResult:
     character: Character
-    post_count: int
+    gallery_count: int
     is_following: bool | None
 
 
@@ -24,11 +24,8 @@ async def get_character_profile(
     if not character:
         return None
 
-    post_count = await db.scalar(
-        select(func.count(Post.id)).where(
-            Post.character_id == character_id,
-            Post.visibility == "public",
-        )
+    gallery_count = await db.scalar(
+        select(func.count(Gallery.id)).where(Gallery.character_id == character_id)
     )
 
     is_following = None
@@ -44,6 +41,6 @@ async def get_character_profile(
 
     return CharacterProfileResult(
         character=character,
-        post_count=post_count or 0,
+        gallery_count=gallery_count or 0,
         is_following=is_following,
     )
