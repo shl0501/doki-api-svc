@@ -47,3 +47,21 @@ async def test_following_list(client, db):
     r = await client.get("/api/v1/members/me/following", headers=_auth(1))
     assert r.status_code == 200
     assert [c["id"] for c in r.json()["characters"]] == [10]
+
+
+async def test_unfollow_null_counter_returns_zero(client, db):
+    db.add(Member(id=1, status="active"))
+    db.add(Character(id=10, voice_id=9, name="V"))  # total_follower = NULL
+    await db.flush()
+    r = await client.delete("/api/v1/characters/10/follow", headers=_auth(1))
+    assert r.status_code == 200
+    assert r.json()["follower_count"] == 0
+
+
+async def test_follow_null_counter_starts_at_one(client, db):
+    db.add(Member(id=1, status="active"))
+    db.add(Character(id=10, voice_id=9, name="V"))  # total_follower = NULL
+    await db.flush()
+    r = await client.post("/api/v1/characters/10/follow", headers=_auth(1))
+    assert r.status_code == 200
+    assert r.json()["follower_count"] == 1

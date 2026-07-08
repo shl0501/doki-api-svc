@@ -1,4 +1,4 @@
-from sqlalchemy import select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.character.character import Character
@@ -8,9 +8,9 @@ from app.models.character.character_follow import CharacterFollow
 async def follow(db: AsyncSession, *, member_id: int, character_id: int) -> int | None:
     """팔로우 (멱등). 갱신된 follower_count 반환, 캐릭터 없으면 None.
 
-    total_follower는 character_follow row 존재 여부와 별개로 이미 값을 가질 수 있는
-    캐시 카운터이므로(예: 레거시 데이터), 매번 전체 COUNT로 덮어쓰지 않고 실제로
-    row가 추가/삭제될 때만 델타(+1/-1)를 적용한다.
+    total_follower 캐시 갱신은 read-modify-write 드리프트와 NULL→None 반환(500)을
+    피하기 위해 원자적 UPDATE + coalesce로 처리한다. 멱등 가드(행 없을 때만 삽입/증가)
+    덕에 정상 흐름에선 카운터가 음수로 가지 않는다.
     """
     character = await db.get(Character, character_id)
     if character is None:
@@ -23,9 +23,14 @@ async def follow(db: AsyncSession, *, member_id: int, character_id: int) -> int 
     )
     if exists is None:
         db.add(CharacterFollow(member_id=member_id, character_id=character_id))
-        character.total_follower = int(character.total_follower or 0) + 1
         await db.flush()
-    return character.total_follower
+        await db.execute(
+            update(Character)
+            .where(Character.id == character_id)
+            .values(total_follower=func.coalesce(Character.total_follower, 0) + 1)
+        )
+        await db.flush()
+    return await _follower_count(db, character_id)
 
 
 async def unfollow(db: AsyncSession, *, member_id: int, character_id: int) -> int | None:
@@ -40,9 +45,20 @@ async def unfollow(db: AsyncSession, *, member_id: int, character_id: int) -> in
     )
     if row is not None:
         await db.delete(row)
-        character.total_follower = max(0, int(character.total_follower or 0) - 1)
         await db.flush()
-    return character.total_follower
+        await db.execute(
+            update(Character)
+            .where(Character.id == character_id)
+            .values(total_follower=func.coalesce(Character.total_follower, 0) - 1)
+        )
+        await db.flush()
+    return await _follower_count(db, character_id)
+
+
+async def _follower_count(db: AsyncSession, character_id: int) -> int:
+    # 원자적 UPDATE 후 ORM 객체가 stale이므로 재조회 + coalesce.
+    val = await db.scalar(select(Character.total_follower).where(Character.id == character_id))
+    return int(val or 0)
 
 
 async def list_following(db: AsyncSession, member_id: int) -> list[Character]:
