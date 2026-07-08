@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 
-from sqlalchemy import BigInteger, DateTime, ForeignKey, Integer, String
+from sqlalchemy import BigInteger, DateTime, ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.sql import func
 
@@ -18,11 +18,7 @@ class AuthSession(Base):
 
     __tablename__ = "auth_session"
 
-    # sqlite에서는 선언 타입이 정확히 "INTEGER"여야 rowid alias로 자동증가한다
-    # (BIGINT는 해당 안 됨). 운영 DB(Postgres 등)는 BigInteger 그대로 유지.
-    id: Mapped[int] = mapped_column(
-        BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True
-    )
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     member_id: Mapped[int] = mapped_column(
         BigInteger,
         ForeignKey("member.id", ondelete="CASCADE"),
