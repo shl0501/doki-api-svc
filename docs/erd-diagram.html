@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>dokilabs ERD 다이어그램</title>
+<style>
+:root {
+  --bg: #F7F8FA;
+  --surface: #FFFFFF;
+  --ink: #1B1E26;
+  --ink-2: #5A6070;
+  --border: #E3E6EC;
+  --accent: #5B54D9;
+  --code-bg: #F1F2F6;
+  --new: #B4372F;
+  --edge: #B9BFCC;
+  --edge-hl: #5B54D9;
+  --d-member: #5B54D9;
+  --d-character: #0E7490;
+  --d-chat: #15803D;
+  --d-shorts: #C2417B;
+  --d-gallery: #B45309;
+  --d-media: #64748B;
+  --d-credit: #2563EB;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #16181E; --surface: #1D2027; --ink: #E7E9F0; --ink-2: #9AA0B0;
+    --border: #2C303A; --accent: #8B85F0; --code-bg: #14161C;
+    --new: #F08A7E; --edge: #3A4050; --edge-hl: #8B85F0;
+    --d-member: #8B85F0; --d-character: #4FC3DB; --d-chat: #5DC98A;
+    --d-shorts: #E87FB4; --d-gallery: #E5B36A; --d-media: #94A3B8; --d-credit: #7CA9F5;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #16181E; --surface: #1D2027; --ink: #E7E9F0; --ink-2: #9AA0B0;
+  --border: #2C303A; --accent: #8B85F0; --code-bg: #14161C;
+  --new: #F08A7E; --edge: #3A4050; --edge-hl: #8B85F0;
+  --d-member: #8B85F0; --d-character: #4FC3DB; --d-chat: #5DC98A;
+  --d-shorts: #E87FB4; --d-gallery: #E5B36A; --d-media: #94A3B8; --d-credit: #7CA9F5;
+}
+:root[data-theme="light"] {
+  --bg: #F7F8FA; --surface: #FFFFFF; --ink: #1B1E26; --ink-2: #5A6070;
+  --border: #E3E6EC; --accent: #5B54D9; --code-bg: #F1F2F6;
+  --new: #B4372F; --edge: #B9BFCC; --edge-hl: #5B54D9;
+  --d-member: #5B54D9; --d-character: #0E7490; --d-chat: #15803D;
+  --d-shorts: #C2417B; --d-gallery: #B45309; --d-media: #64748B; --d-credit: #2563EB;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--bg); color: var(--ink);
+  font-family: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 15px; line-height: 1.6; -webkit-font-smoothing: antialiased;
+}
+.wrap { max-width: 1280px; margin: 0 auto; padding: 40px 24px 24px; }
+.eyebrow { font-size: 11px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); margin: 0 0 8px; }
+h1 { font-size: 26px; font-weight: 800; letter-spacing: -.02em; margin: 0 0 8px; }
+.lede { color: var(--ink-2); font-size: 13.5px; max-width: 70ch; margin: 0 0 14px; }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; font-size: 12px; color: var(--ink-2); margin-bottom: 14px; }
+.legend .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; vertical-align: 0; }
+.legend .swatch-new { display: inline-block; width: 12px; height: 12px; border: 2px solid var(--new); border-radius: 3px; margin-right: 5px; vertical-align: -2px; }
+.legend code { font-family: ui-monospace, Consolas, monospace; font-size: 11.5px; background: var(--code-bg); border-radius: 4px; padding: 1px 5px; }
+
+.viewport { overflow: auto; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
+#canvas { position: relative; width: 1900px; height: 1470px;
+  background-image: radial-gradient(var(--border) 1px, transparent 1px);
+  background-size: 26px 26px; }
+#edges { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#edges path { fill: none; stroke: var(--edge); stroke-width: 1.4; transition: stroke .12s, stroke-width .12s; }
+#edges path.enew { stroke: var(--new); stroke-dasharray: 5 4; }
+#edges path.hl { stroke: var(--edge-hl); stroke-width: 2.4; stroke-dasharray: none; }
+
+.tbox {
+  position: absolute; width: 212px; background: var(--surface);
+  border: 1.5px solid var(--border); border-radius: 10px;
+  box-shadow: 0 1px 4px rgba(0,0,0,.06); font-size: 11px;
+  transition: box-shadow .12s, border-color .12s;
+}
+.tbox.newt { border-color: var(--new); border-width: 2px; }
+.tbox:hover { box-shadow: 0 4px 14px rgba(0,0,0,.14); z-index: 5; }
+.tbox.dim { opacity: .25; }
+.thead {
+  display: flex; align-items: center; gap: 6px;
+  font-family: ui-monospace, Consolas, monospace; font-weight: 700; font-size: 12px;
+  padding: 6px 10px; background: var(--code-bg);
+  border-bottom: 1px solid var(--border); border-radius: 9px 9px 0 0;
+}
+.thead .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.thead .nb { margin-left: auto; font-size: 9px; font-weight: 700; color: var(--new); letter-spacing: .04em; }
+.tbox ul { list-style: none; margin: 0; padding: 5px 0; }
+.tbox li {
+  display: flex; gap: 8px; padding: 0 10px; line-height: 1.55;
+  font-family: ui-monospace, Consolas, monospace; white-space: nowrap;
+}
+.tbox li .cn { font-weight: 600; }
+.tbox li .ct { color: var(--ink-2); margin-left: auto; font-size: 10px; }
+.tbox li.pk .cn::before { content: "\1F511 "; font-size: 8px; }
+.tbox li.fk .cn { color: var(--accent); }
+.tbox li.fk .cn::before { content: "\2937 "; font-weight: 700; }
+.tbox li.new .cn { color: var(--new); }
+.tbox li.new .cn::after { content: " \271A"; font-size: 9px; }
+footer { font-size: 12px; color: var(--ink-2); padding: 14px 4px 30px; max-width: 1280px; margin: 0 auto; }
+footer code { font-family: ui-monospace, Consolas, monospace; font-size: 11.5px; background: var(--code-bg); border-radius: 4px; padding: 1px 5px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <p class="eyebrow">Database Design · ERD Diagram v2.1</p>
+  <h1>dokilabs ERD 다이어그램</h1>
+  <p class="lede">
+    테이블 26개 · FK 관계 38개. 화살표는 자식 → 부모(참조 대상) 방향입니다.
+    <strong>테이블에 마우스를 올리면</strong> 해당 테이블의 관계선만 강조됩니다. 컬럼 상세는 <code>docs/erd.html</code> 참고.
+  </p>
+  <div class="legend">
+    <span><span class="dot" style="background:var(--d-member)"></span>회원</span>
+    <span><span class="dot" style="background:var(--d-character)"></span>캐릭터</span>
+    <span><span class="dot" style="background:var(--d-chat)"></span>채팅·영상통화</span>
+    <span><span class="dot" style="background:var(--d-shorts)"></span>쇼츠</span>
+    <span><span class="dot" style="background:var(--d-gallery)"></span>갤러리</span>
+    <span><span class="dot" style="background:var(--d-media)"></span>미디어</span>
+    <span><span class="dot" style="background:var(--d-credit)"></span>크레딧·결제</span>
+    <span><span class="swatch-new"></span>v2 신규/변경</span>
+    <span><code>🔑</code> PK · <code>⤷</code> FK · <code>✚</code> 신규 컬럼</span>
+  </div>
+</div>
+
+<div class="wrap" style="padding-top:0">
+<div class="viewport">
+  <div id="canvas"><svg id="edges"></svg></div>
+</div>
+</div>
+
+<footer>
+  근거: <code>app/models/</code> (alembic 009 반영 완료 스키마) · 설계 스펙 <code>docs/superpowers/specs/2026-07-07-erd-design.md</code> v2.1 · 점선 빨간 선 = v2에서 신설된 관계
+</footer>
+
+<script>
+(function () {
+  "use strict";
+
+  // ── 테이블 정의: [id, x, y, domain, isNew, cols] ─ col: [name, type, cls]
+  var T = [
+    ["member", 290, 300, "member", 0, [
+      ["id", "PK", "pk"], ["nickname", "VC255", ""], ["status", "active|guest|deleted", ""]]],
+    ["member_auth", 30, 60, "member", 0, [
+      ["id", "PK", "pk"], ["member_id", "FK", "fk"], ["username", "VC255", ""], ["password", "VC255", ""]]],
+    ["member_social_auth", 30, 210, "member", 0, [
+      ["id", "PK", "pk"], ["member_id", "FK", "fk"], ["social_account", "VC255", ""], ["social_type", "apple|google", ""]]],
+    ["member_device", 30, 380, "member", 0, [
+      ["id", "PK", "pk"], ["member_id", "FK", "fk"], ["fcm_token", "VC512", ""], ["device_type", "VC50", ""]]],
+    ["auth_session", 30, 550, "member", 1, [
+      ["id", "PK", "pk"], ["member_id", "FK", "fk"], ["refresh_token_hash", "U·idx", "new"],
+      ["expires_at", "TSTZ·idx", "new"], ["created_at", "TSTZ", "new"]]],
+    ["member_character", 560, 60, "member", 0, [
+      ["id", "PK", "pk"], ["member_id", "FK", "fk"], ["character_id", "FK", "fk"]]],
+    ["character_follow", 560, 250, "character", 0, [
+      ["id", "PK", "pk"], ["member_id", "FK", "fk"], ["character_id", "FK", "fk"], ["UQ(member,character)", "", "new"]]],
+    ["character", 820, 180, "character", 0, [
+      ["id", "PK", "pk"], ["voice_id", "FK", "fk"], ["name", "VC255", ""], ["handle", "U", ""],
+      ["total_follower", "INT", ""], ["introduce", "TEXT", ""], ["is_online", "BOOL", "new"]]],
+    ["voice", 1090, 20, "media", 0, [
+      ["id", "PK", "pk"], ["description", "TEXT", ""]]],
+    ["character_media", 1090, 150, "character", 0, [
+      ["id", "PK", "pk"], ["character_id", "FK", "fk"], ["media_id", "FK", "fk"],
+      ["usage_type", "avatar|banner|…", ""], ["content_order", "INT", ""]]],
+    ["media", 1360, 260, "media", 0, [
+      ["id", "PK", "pk"], ["media_type", "img|video|audio", ""], ["status", "VC50", ""]]],
+    ["file_store", 1630, 240, "media", 0, [
+      ["id", "PK", "pk"], ["media_id", "FK", "fk"], ["variant_type", "VC50", ""],
+      ["key", "path", ""], ["size_byte", "BIGINT", ""], ["w/h/length", "INT", ""]]],
+    ["shorts", 1090, 400, "shorts", 1, [
+      ["id", "PK", "pk"], ["character_id", "FK", "fk"], ["media_id", "FK", "fk"],
+      ["caption", "TEXT", "new"], ["sound", "VC255", "new"],
+      ["like_count", "INT=0", "new"], ["comment_count", "INT=0", "new"], ["created_at", "TSTZ", "new"]]],
+    ["shorts_like", 820, 480, "shorts", 1, [
+      ["id", "PK", "pk"], ["member_id", "FK", "fk"], ["shorts_id", "FK", "fk"], ["UQ(member,shorts)", "", "new"]]],
+    ["gallery", 1090, 660, "gallery", 0, [
+      ["id", "PK", "pk"], ["character_id", "FK", "fk"], ["caption", "TEXT", "new"], ["created_at", "TSTZ", "new"]]],
+    ["gallery_media", 1360, 640, "gallery", 0, [
+      ["id", "PK", "pk"], ["gallery_id", "FK", "fk"], ["media_id", "FK", "fk"], ["content_order", "INT", ""]]],
+    ["gallery_like", 1360, 800, "gallery", 0, [
+      ["id", "PK", "pk"], ["member_id", "FK", "fk"], ["gallery_id", "FK", "fk"]]],
+    ["chatting_room", 560, 640, "chat", 0, [
+      ["id", "PK", "pk"], ["member_character_id", "FK", "fk"], ["member_id", "FK", "fk"],
+      ["character_id", "FK", "fk"], ["last_chatting_id", "FK", "fk"]]],
+    ["chatting_history", 820, 850, "chat", 1, [
+      ["id", "PK", "pk"], ["chatting_room_id", "FK", "fk"], ["video_chatting_id", "FK NULL", "new"],
+      ["content", "TEXT", ""], ["sender_type", "user|character|system", ""],
+      ["message_type", "text|call_start|call_end", ""], ["created_at", "TSTZ", "new"]]],
+    ["chatting_media", 1090, 900, "chat", 0, [
+      ["id", "PK", "pk"], ["chatting_history_id", "FK", "fk"], ["media_id", "FK", "fk"]]],
+    ["video_chatting", 560, 1090, "chat", 0, [
+      ["id", "PK", "pk"], ["member_character_id", "FK", "fk"], ["member_id", "FK", "fk"],
+      ["character_id", "FK", "fk"], ["started_at / ended_at", "TSTZ", ""],
+      ["status", "requested|active|…", "new"]]],
+    ["user_credit", 30, 780, "credit", 0, [
+      ["id", "PK", "pk"], ["user_id", "FK", "fk"], ["paid_credit", "INT", ""],
+      ["free_credit", "INT", ""], ["total_credit", "INT", ""]]],
+    ["credit_lot", 30, 1120, "credit", 0, [
+      ["id", "PK", "pk"], ["user_credit_id", "FK", "fk"], ["credit_type", "VC50", ""],
+      ["initial/remaining", "INT", ""], ["expires_at", "TSTZ", ""]]],
+    ["credit_history", 290, 950, "credit", 0, [
+      ["id", "PK", "pk"], ["member_id", "FK", "fk"], ["user_credit_id", "FK", "fk"],
+      ["transaction_type", "충전|차감", ""], ["change_amount", "INT", ""], ["balances_after", "INT", ""]]],
+    ["payment", 290, 1180, "credit", 0, [
+      ["id", "PK", "pk"], ["member_id", "FK", "fk"], ["credit_package_id", "FK", "fk"],
+      ["order_no", "VC100", ""], ["provider", "apple_iap", ""],
+      ["provider_payment_id", "U 권장", ""], ["status / amount", "", ""]]],
+    ["credit_package", 560, 1290, "credit", 0, [
+      ["id", "PK", "pk"], ["paid_credit", "INT", ""], ["bonus_credit", "INT", ""], ["price", "INT(원)", ""]]]
+  ];
+
+  // ── FK 엣지: [자식, 부모, isNew] ──
+  var E = [
+    ["member_auth", "member", 0], ["member_social_auth", "member", 0],
+    ["member_device", "member", 0], ["auth_session", "member", 1],
+    ["member_character", "member", 0], ["member_character", "character", 0],
+    ["character", "voice", 0],
+    ["character_follow", "member", 0], ["character_follow", "character", 0],
+    ["character_media", "character", 0], ["character_media", "media", 0],
+    ["chatting_room", "member_character", 0], ["chatting_room", "member", 0],
+    ["chatting_room", "character", 0], ["chatting_room", "chatting_history", 0],
+    ["chatting_history", "chatting_room", 0], ["chatting_history", "video_chatting", 1],
+    ["chatting_media", "chatting_history", 0], ["chatting_media", "media", 0],
+    ["video_chatting", "member_character", 0], ["video_chatting", "member", 0],
+    ["video_chatting", "character", 0],
+    ["shorts", "character", 1], ["shorts", "media", 1],
+    ["shorts_like", "member", 1], ["shorts_like", "shorts", 1],
+    ["gallery", "character", 0],
+    ["gallery_media", "gallery", 0], ["gallery_media", "media", 0],
+    ["gallery_like", "member", 0], ["gallery_like", "gallery", 0],
+    ["user_credit", "member", 0], ["credit_lot", "user_credit", 0],
+    ["credit_history", "member", 0], ["credit_history", "user_credit", 0],
+    ["payment", "member", 0], ["payment", "credit_package", 0],
+    ["file_store", "media", 0]
+  ];
+
+  var canvas = document.getElementById("canvas");
+  var svg = document.getElementById("edges");
+  var NS = "http://www.w3.org/2000/svg";
+  var boxes = {};
+
+  // ── 박스 렌더 ──
+  T.forEach(function (t) {
+    var id = t[0], x = t[1], y = t[2], dom = t[3], isNew = t[4], cols = t[5];
+    var el = document.createElement("div");
+    el.className = "tbox" + (isNew ? " newt" : "");
+    el.style.left = x + "px";
+    el.style.top = y + "px";
+    el.dataset.id = id;
+    var head = document.createElement("div");
+    head.className = "thead";
+    head.innerHTML = '<span class="dot" style="background:var(--d-' + dom + ')"></span>' + id +
+      (isNew ? '<span class="nb">NEW</span>' : "");
+    el.appendChild(head);
+    var ul = document.createElement("ul");
+    cols.forEach(function (c) {
+      var li = document.createElement("li");
+      li.className = c[2];
+      li.innerHTML = '<span class="cn">' + c[0] + '</span>' + (c[1] ? '<span class="ct">' + c[1] + "</span>" : "");
+      ul.appendChild(li);
+    });
+    el.appendChild(ul);
+    canvas.appendChild(el);
+    boxes[id] = el;
+  });
+
+  // ── 엣지 렌더 (박스 실측 후) ──
+  var defs = document.createElementNS(NS, "defs");
+  defs.innerHTML =
+    '<marker id="arr" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse">' +
+    '<path d="M0,0.8 L7.2,4 L0,7.2 Z" fill="context-stroke"></path></marker>';
+  svg.appendChild(defs);
+
+  function rect(id) {
+    var el = boxes[id];
+    return { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight,
+             cx: el.offsetLeft + el.offsetWidth / 2, cy: el.offsetTop + el.offsetHeight / 2 };
+  }
+
+  var edgesByTable = {};
+  E.forEach(function (e) {
+    var s = rect(e[0]), t = rect(e[1]);
+    var dx = t.cx - s.cx, dy = t.cy - s.cy;
+    var p1, p2, c1, c2;
+    if (Math.abs(dx) > Math.abs(dy)) {
+      var sx = dx > 0 ? s.x + s.w : s.x;
+      var tx = dx > 0 ? t.x : t.x + t.w;
+      p1 = [sx, s.cy]; p2 = [tx, t.cy];
+      var k = Math.min(Math.max(Math.abs(tx - sx) / 2, 36), 110) * (dx > 0 ? 1 : -1);
+      c1 = [sx + k, s.cy]; c2 = [tx - k, t.cy];
+    } else {
+      var sy = dy > 0 ? s.y + s.h : s.y;
+      var ty = dy > 0 ? t.y : t.y + t.h;
+      p1 = [s.cx, sy]; p2 = [t.cx, ty];
+      var k2 = Math.min(Math.max(Math.abs(ty - sy) / 2, 36), 110) * (dy > 0 ? 1 : -1);
+      c1 = [s.cx, sy + k2]; c2 = [t.cx, ty - k2];
+    }
+    var path = document.createElementNS(NS, "path");
+    path.setAttribute("d", "M" + p1 + " C" + c1 + " " + c2 + " " + p2);
+    path.setAttribute("marker-end", "url(#arr)");
+    if (e[2]) path.classList.add("enew");
+    svg.appendChild(path);
+    [e[0], e[1]].forEach(function (id) {
+      (edgesByTable[id] = edgesByTable[id] || []).push(path);
+    });
+  });
+
+  // ── 호버 강조 ──
+  var neighbors = {};
+  E.forEach(function (e) {
+    (neighbors[e[0]] = neighbors[e[0]] || {})[e[1]] = 1;
+    (neighbors[e[1]] = neighbors[e[1]] || {})[e[0]] = 1;
+  });
+  Object.keys(boxes).forEach(function (id) {
+    var el = boxes[id];
+    el.addEventListener("mouseenter", function () {
+      (edgesByTable[id] || []).forEach(function (p) { p.classList.add("hl"); });
+      Object.keys(boxes).forEach(function (other) {
+        if (other !== id && !(neighbors[id] && neighbors[id][other])) boxes[other].classList.add("dim");
+      });
+    });
+    el.addEventListener("mouseleave", function () {
+      (edgesByTable[id] || []).forEach(function (p) { p.classList.remove("hl"); });
+      Object.keys(boxes).forEach(function (other) { boxes[other].classList.remove("dim"); });
+    });
+  });
+})();
+</script>
+</body>
+</html>
