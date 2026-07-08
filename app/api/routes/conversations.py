@@ -1,0 +1,78 @@
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Query, status
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import get_required_member_id
+from app.api.schemas.conversation import (
+    CallResponse,
+    ConversationListResponse,
+    ConversationRow,
+    MessageItem,
+    MessageListResponse,
+)
+from app.db.session import get_db
+from app.services.conversation import end_call, list_conversations, list_messages, start_call
+
+router = APIRouter(prefix="/api/v1", tags=["conversations"])
+
+_ROLE = {"user": "user", "character": "character", "system": "system"}
+
+
+@router.get("/conversations", response_model=ConversationListResponse)
+async def conversations(
+    db: AsyncSession = Depends(get_db),
+    member_id: int = Depends(get_required_member_id),
+):
+    rows = await list_conversations(db, member_id)
+    return ConversationListResponse(conversations=[ConversationRow(**r) for r in rows])
+
+
+@router.get("/conversations/{character_id}/messages", response_model=MessageListResponse)
+async def messages(
+    character_id: int,
+    limit: Annotated[int, Query(ge=1, le=100)] = 30,
+    db: AsyncSession = Depends(get_db),
+    member_id: int = Depends(get_required_member_id),
+):
+    rows = await list_messages(db, member_id=member_id, character_id=character_id, limit=limit)
+    items = [
+        MessageItem(
+            id=m.id,
+            role=m.sender_type,
+            message_type=m.message_type,
+            content=m.content,
+            call_id=m.video_chatting_id,
+            created_at=m.created_at,
+        )
+        for m in rows
+    ]
+    return MessageListResponse(messages=items, next_cursor=None)
+
+
+@router.post(
+    "/conversations/{character_id}/calls",
+    response_model=CallResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def start(
+    character_id: int,
+    db: AsyncSession = Depends(get_db),
+    member_id: int = Depends(get_required_member_id),
+):
+    call = await start_call(db, member_id=member_id, character_id=character_id)
+    await db.commit()
+    return CallResponse(call_id=call.id, status=call.status, started_at=call.started_at)
+
+
+@router.post("/calls/{call_id}/end", response_model=CallResponse)
+async def end(
+    call_id: int,
+    db: AsyncSession = Depends(get_db),
+    member_id: int = Depends(get_required_member_id),
+):
+    call = await end_call(db, member_id=member_id, call_id=call_id)
+    await db.commit()
+    return CallResponse(
+        call_id=call.id, status=call.status, started_at=call.started_at, ended_at=call.ended_at
+    )
