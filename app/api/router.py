@@ -1,6 +1,6 @@
 from fastapi import APIRouter
 
-from app.api.routes import auth, follows, health, members, shorts
+from app.api.routes import auth, follows, gallery, health, members, shorts
 from app.api.routes.characters import router as characters_router
 
 api_router = APIRouter()
@@ -10,3 +10,4 @@ api_router.include_router(characters_router)
 api_router.include_router(members.router)
 api_router.include_router(follows.router)
 api_router.include_router(shorts.router)
+api_router.include_router(gallery.router)

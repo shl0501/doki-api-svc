@@ -1,0 +1,65 @@
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import get_optional_member_id, get_required_member_id
+from app.api.schemas.gallery import GalleryItem, GalleryListResponse, LikeResponse
+from app.db.session import get_db
+from app.services.common.cursor import decode_cursor
+from app.services.gallery import get_galleries, like_gallery, liked_gallery_ids, unlike_gallery
+from app.services.gallery.service import media_ids_in_order
+
+router = APIRouter(prefix="/api/v1", tags=["gallery"])
+
+
+@router.get("/characters/{character_id}/gallery", response_model=GalleryListResponse)
+async def list_gallery(
+    character_id: int,
+    cursor: str | None = None,
+    limit: Annotated[int, Query(ge=1, le=50)] = 20,
+    db: AsyncSession = Depends(get_db),
+    member_id: int | None = Depends(get_optional_member_id),
+):
+    cursor_id = decode_cursor(cursor)["id"] if cursor else None
+    rows, like_counts, next_cursor = await get_galleries(
+        db, character_id=character_id, cursor_id=cursor_id, limit=limit
+    )
+    liked = await liked_gallery_ids(db, member_id, [g.id for g in rows]) if member_id else set()
+    items = [
+        GalleryItem(
+            id=g.id,
+            caption=g.caption,
+            media_ids=media_ids_in_order(g),
+            like_count=like_counts.get(g.id, 0),
+            liked=g.id in liked,
+        )
+        for g in rows
+    ]
+    return GalleryListResponse(items=items, next_cursor=next_cursor)
+
+
+@router.post("/gallery/{gallery_id}/like", response_model=LikeResponse)
+async def like(
+    gallery_id: int,
+    db: AsyncSession = Depends(get_db),
+    member_id: int = Depends(get_required_member_id),
+):
+    count = await like_gallery(db, member_id=member_id, gallery_id=gallery_id)
+    if count is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="갤러리를 찾을 수 없습니다.")
+    await db.commit()
+    return LikeResponse(liked=True, like_count=count)
+
+
+@router.delete("/gallery/{gallery_id}/like", response_model=LikeResponse)
+async def unlike(
+    gallery_id: int,
+    db: AsyncSession = Depends(get_db),
+    member_id: int = Depends(get_required_member_id),
+):
+    count = await unlike_gallery(db, member_id=member_id, gallery_id=gallery_id)
+    if count is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="갤러리를 찾을 수 없습니다.")
+    await db.commit()
+    return LikeResponse(liked=False, like_count=count)
