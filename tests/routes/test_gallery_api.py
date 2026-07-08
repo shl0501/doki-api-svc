@@ -44,6 +44,14 @@ async def test_gallery_like_flow(client, db):
     assert r2.json() == {"liked": False, "like_count": 0}
 
 
+async def test_gallery_like_idempotent(client, db):
+    await _seed(db)
+    await client.post("/api/v1/gallery/50/like", headers=_auth(1))
+    r2 = await client.post("/api/v1/gallery/50/like", headers=_auth(1))
+    assert r2.status_code == 200
+    assert r2.json() == {"liked": True, "like_count": 1}
+
+
 async def test_gallery_like_missing_404(client, db):
     db.add(Member(id=1, status="active"))
     await db.flush()

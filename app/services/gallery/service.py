@@ -4,7 +4,6 @@ from sqlalchemy.orm import selectinload
 
 from app.models.gallery.gallery import Gallery
 from app.models.gallery.gallery_like import GalleryLike
-from app.models.gallery.gallery_media import GalleryMedia
 from app.services.common.cursor import encode_cursor
 
 
@@ -49,7 +48,7 @@ async def liked_gallery_ids(db: AsyncSession, member_id: int, ids: list[int]) ->
 
 
 def media_ids_in_order(gallery: Gallery) -> list[int]:
-    links = sorted(gallery.media_links, key=lambda m: m.content_order or 0)
+    links = sorted(gallery.media_links, key=lambda m: (m.content_order or 0, m.id))
     return [m.media_id for m in links]
 
 
