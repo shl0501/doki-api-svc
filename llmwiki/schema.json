@@ -1,0 +1,104 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "llmwiki-1.0",
+  "title": "LLMWiki document frontmatter schema",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "type",
+    "title",
+    "description",
+    "status"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "llmwiki-1.0"
+    },
+    "id": {
+      "type": "string"
+    },
+    "type": {
+      "enum": [
+        "decision",
+        "architecture",
+        "domain",
+        "runbook",
+        "glossary",
+        "onboarding",
+        "index",
+        "contract",
+        "flow",
+        "raw",
+        "log"
+      ]
+    },
+    "status": {
+      "type": "string"
+    },
+    "verification": {
+      "enum": [
+        "inferred",
+        "corroborated"
+      ]
+    },
+    "source_layer": {
+      "enum": [
+        "wiki",
+        "raw"
+      ]
+    },
+    "event_type": {
+      "enum": [
+        "intent",
+        "decision",
+        "evidence",
+        "conflict",
+        "root_cause",
+        "review_constraint",
+        "maintenance"
+      ]
+    },
+    "sensitivity": {
+      "enum": [
+        "normal",
+        "sensitive",
+        "secret-redacted"
+      ]
+    },
+    "synthesis_status": {
+      "enum": [
+        "pending",
+        "ingested",
+        "blocked"
+      ]
+    },
+    "review": {
+      "type": "object",
+      "required": [
+        "status",
+        "reviewed_by",
+        "reviewed_at"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "unreviewed",
+            "reviewed"
+          ]
+        },
+        "reviewed_by": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "reviewed_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    }
+  }
+}

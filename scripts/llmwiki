@@ -1,0 +1,42 @@
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+from llmwiki_lib import build, build_parser, impact, maintain, prepare_publish, stale, validate
+
+
+def main() -> int:
+    # Windows cp949 콘솔에서 report의 비ASCII 문자가 UnicodeEncodeError를 내지 않도록 출력 인코딩을 고정한다.
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(encoding="utf-8", errors="replace")
+    parser = build_parser()
+    args = parser.parse_args()
+    root = Path(getattr(args, "root", "."))
+
+    if args.command == "validate":
+        return validate(root, changed_only=args.changed_only, base=args.base)
+    if args.command == "stale":
+        return stale(root)
+    if args.command == "impact":
+        return impact(root, base=args.base, head=args.head)
+    if args.command == "maintain":
+        return maintain(
+            root,
+            as_json=args.as_json,
+            fix_catalog=args.fix_catalog,
+            include_archive_candidates=args.include_archive_candidates,
+        )
+    if args.command == "prepare-publish":
+        return prepare_publish(root)
+    if args.command == "build":
+        return build(root)
+
+    parser.print_help()
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

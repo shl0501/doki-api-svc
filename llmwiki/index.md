@@ -1,0 +1,49 @@
+---
+schema_version: "llmwiki-1.0"
+type: "index"
+title: "LLMWiki Index"
+description: "Root task-routing entrypoint for the backend2 LLMWiki"
+status: "current"
+owners:
+  - "TBD"
+tags:
+  - "index"
+  - "router"
+related_docs:
+  - "policy.md"
+  - "decisions/index.md"
+  - "domains/index.md"
+  - "log.md"
+verification: "corroborated"
+created_at: "2026-07-09"
+updated_at: "2026-07-09"
+---
+# LLMWiki Index
+
+backend2의 사람·LLM 공용 knowledge portal이다. 작업 의도에 맞는 문서만 골라 읽는다. 전체를 읽지 않는다.
+
+## Task Routing
+
+| 작업 의도 | 먼저 읽을 문서 |
+|---|---|
+| 로그인·회원 식별·JWT·토큰·인가 변경 | [Auth Domain](domains/auth-domain.md), [ADR-0001](decisions/ADR-0001-member-identity-persistence.md), [ADR-0002](decisions/ADR-0002-hybrid-session-tokens.md) |
+| 스키마·마이그레이션·테이블 관계 | [ADR-0003 ERD v2](decisions/ADR-0003-erd-v2-restructure.md), `docs/erd.html`, `docs/schema.sql` |
+| 좋아요·팔로워·카운터 로직 | [ADR-0004 Denormalized Counters](decisions/ADR-0004-denormalized-counters.md) |
+| 목록·페이지네이션·커서 | [ADR-0005 Opaque Cursor](decisions/ADR-0005-opaque-cursor.md) |
+| 계층·서비스 경계·아키텍처 | [ADR-0006 Pragmatic Layered](decisions/ADR-0006-pragmatic-layered.md) |
+| API 표면 계약 확인 | `docs/api-spec.html`, `docs/implementation-status.html` |
+| wiki 문서 작성·유지보수 | [Policy](policy.md), [Maintenance Log](log.md) |
+
+## Knowledge Areas
+
+- [Decisions](decisions/index.md) — 장기 아키텍처·제품 결정(ADR).
+- [Domains](domains/index.md) — 도메인 규칙·불변식.
+- [Raw Sources](raw/index.md) — 합성 근거가 된 원문 캡처.
+
+## Authority
+
+현재 동작의 기준은 code와 test다. 검토된 의도·제약·contract·변경 risk의 기준은 이 wiki 문서다. maintenance 연속성의 기준은 [Log](log.md)다. code와 wiki가 충돌하면 조용히 고치지 말고 충돌을 기록한 뒤 사람 맥락을 요청한다. 상세는 [Policy](policy.md).
+
+## HTML Reference Docs
+
+wiki 밖의 시각 문서: `docs/erd.html`(테이블 명세)·`docs/erd-diagram.html`(관계도)·`docs/schema.sql`(DDL)·`docs/api-spec.html`(API 명세)·`docs/implementation-status.html`(구현 현황)·`docs/login-comparison.html`(로그인 비교).
