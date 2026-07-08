@@ -16,6 +16,11 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
+    # 중복 (member_id, gallery_id) 정리 (제약 추가 전 선행). gallery_like는 자식 FK가 없어 blind dedupe 안전.
+    op.execute(
+        "DELETE FROM gallery_like a USING gallery_like b "
+        "WHERE a.id > b.id AND a.member_id = b.member_id AND a.gallery_id = b.gallery_id"
+    )
     op.create_unique_constraint(
         "uq_gallery_like_member_gallery", "gallery_like", ["member_id", "gallery_id"]
     )

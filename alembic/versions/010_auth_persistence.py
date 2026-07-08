@@ -19,6 +19,13 @@ depends_on: Union[str, Sequence[str], None] = None
 
 def upgrade() -> None:
     op.add_column("member", sa.Column("email", sa.String(255), nullable=True))
+    # 중복 (social_type, social_account) 정리 (제약 추가 전 선행 — 없으면 populated DB에서 실패).
+    # member_social_auth는 자식 FK가 없어 blind dedupe가 안전하다(min id 보존).
+    op.execute(
+        "DELETE FROM member_social_auth a USING member_social_auth b "
+        "WHERE a.id > b.id AND a.social_type = b.social_type "
+        "AND a.social_account = b.social_account"
+    )
     op.create_unique_constraint(
         "uq_social_auth_type_account",
         "member_social_auth",
