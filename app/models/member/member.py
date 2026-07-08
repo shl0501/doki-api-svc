@@ -29,6 +29,7 @@ class Member(Base):
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     nickname: Mapped[Optional[str]] = mapped_column(String(255))
     status: Mapped[Optional[str]] = mapped_column(String(50))
+    email: Mapped[Optional[str]] = mapped_column(String(255))
 
     auth: Mapped[Optional["MemberAuth"]] = relationship(
         back_populates="member",
