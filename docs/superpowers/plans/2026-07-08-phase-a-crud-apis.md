@@ -1397,8 +1397,10 @@ __all__ = ["get_shorts", "liked_shorts_ids", "like_shorts", "unlike_shorts"]
 
 `app/services/shorts/service.py`:
 
+> **개정(Task 5 교훈 반영):** like_count는 델타 캐시다. 테스트가 `like_count=3` 시드(shorts_like 행 0개)에서 좋아요 후 4를 기대하므로 **재계산이 아니라 원자적 델타 UPDATE**를 써야 한다(시드값 보존 + 동시 좋아요 드리프트 방지). Task 5 follow와 동일 패턴.
+
 ```python
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -1445,7 +1447,13 @@ async def like_shorts(db: AsyncSession, *, member_id: int, shorts_id: int) -> in
     if exists is None:
         db.add(ShortsLike(member_id=member_id, shorts_id=shorts_id))
         await db.flush()
-    return await _recount(db, shorts)
+        await db.execute(
+            update(Shorts)
+            .where(Shorts.id == shorts_id)
+            .values(like_count=func.coalesce(Shorts.like_count, 0) + 1)
+        )
+        await db.flush()
+    return await _like_count(db, shorts_id)
 
 
 async def unlike_shorts(db: AsyncSession, *, member_id: int, shorts_id: int) -> int | None:
@@ -1460,16 +1468,19 @@ async def unlike_shorts(db: AsyncSession, *, member_id: int, shorts_id: int) -> 
     if row is not None:
         await db.delete(row)
         await db.flush()
-    return await _recount(db, shorts)
+        await db.execute(
+            update(Shorts)
+            .where(Shorts.id == shorts_id)
+            .values(like_count=func.coalesce(Shorts.like_count, 0) - 1)
+        )
+        await db.flush()
+    return await _like_count(db, shorts_id)
 
 
-async def _recount(db: AsyncSession, shorts: Shorts) -> int:
-    count = await db.scalar(
-        select(func.count(ShortsLike.id)).where(ShortsLike.shorts_id == shorts.id)
-    )
-    shorts.like_count = int(count or 0)
-    await db.flush()
-    return shorts.like_count
+async def _like_count(db: AsyncSession, shorts_id: int) -> int:
+    # 원자적 UPDATE 후 ORM 객체는 stale이므로 재조회 + coalesce
+    val = await db.scalar(select(Shorts.like_count).where(Shorts.id == shorts_id))
+    return int(val or 0)
 ```
 
 - [ ] **Step 5: 라우트 + 등록**
