@@ -1,0 +1,54 @@
+from app.models.character.character import Character
+from app.models.media.media import Media
+from app.models.member.member import Member
+from app.models.shorts.shorts import Shorts
+from app.services.auth import create_access_token
+
+
+def _auth(mid):
+    return {"Authorization": f"Bearer {create_access_token(mid)}"}
+
+
+async def _seed(db):
+    db.add(Member(id=1, status="active"))
+    db.add(Character(id=1, voice_id=9, name="Vivian", handle="vivian_ai"))
+    db.add(Media(id=1, media_type="video"))
+    db.add(Shorts(id=100, character_id=1, media_id=1, caption="오늘 밤", sound="Midnight", like_count=3))
+    await db.flush()
+
+
+async def test_list_shorts_anonymous(client, db):
+    await _seed(db)
+    r = await client.get("/api/v1/shorts?limit=10")
+    assert r.status_code == 200
+    item = r.json()["shorts"][0]
+    assert item["id"] == 100
+    assert item["character_name"] == "Vivian"
+    assert item["like_count"] == 3
+    assert item["liked"] is False
+
+
+async def test_like_then_unlike(client, db):
+    await _seed(db)
+    r = await client.post("/api/v1/shorts/100/like", headers=_auth(1))
+    assert r.json() == {"liked": True, "like_count": 4}
+
+    # 목록의 liked 반영
+    listed = (await client.get("/api/v1/shorts", headers=_auth(1))).json()["shorts"][0]
+    assert listed["liked"] is True
+
+    r2 = await client.delete("/api/v1/shorts/100/like", headers=_auth(1))
+    assert r2.json() == {"liked": False, "like_count": 3}
+
+
+async def test_like_requires_auth(client, db):
+    await _seed(db)
+    r = await client.post("/api/v1/shorts/100/like")
+    assert r.status_code == 401
+
+
+async def test_like_missing_shorts_404(client, db):
+    db.add(Member(id=1, status="active"))
+    await db.flush()
+    r = await client.post("/api/v1/shorts/999/like", headers=_auth(1))
+    assert r.status_code == 404

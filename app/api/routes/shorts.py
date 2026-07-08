@@ -1,0 +1,66 @@
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import get_optional_member_id, get_required_member_id
+from app.api.schemas.shorts import LikeResponse, ShortsItem, ShortsListResponse
+from app.db.session import get_db
+from app.services.common.cursor import decode_cursor
+from app.services.shorts import get_shorts, like_shorts, liked_shorts_ids, unlike_shorts
+
+router = APIRouter(prefix="/api/v1", tags=["shorts"])
+
+
+@router.get("/shorts", response_model=ShortsListResponse)
+async def list_shorts(
+    cursor: str | None = None,
+    limit: Annotated[int, Query(ge=1, le=50)] = 20,
+    db: AsyncSession = Depends(get_db),
+    member_id: int | None = Depends(get_optional_member_id),
+):
+    cursor_id = decode_cursor(cursor)["id"] if cursor else None
+    rows, next_cursor = await get_shorts(db, cursor_id=cursor_id, limit=limit)
+    liked = await liked_shorts_ids(db, member_id, [s.id for s in rows]) if member_id else set()
+    items = [
+        ShortsItem(
+            id=s.id,
+            character_id=s.character_id,
+            character_name=s.character.name if s.character else None,
+            handle=s.character.handle if s.character else None,
+            caption=s.caption,
+            sound=s.sound,
+            media_id=s.media_id,
+            like_count=s.like_count,
+            comment_count=s.comment_count,
+            liked=s.id in liked,
+        )
+        for s in rows
+    ]
+    return ShortsListResponse(shorts=items, next_cursor=next_cursor)
+
+
+@router.post("/shorts/{shorts_id}/like", response_model=LikeResponse)
+async def like(
+    shorts_id: int,
+    db: AsyncSession = Depends(get_db),
+    member_id: int = Depends(get_required_member_id),
+):
+    count = await like_shorts(db, member_id=member_id, shorts_id=shorts_id)
+    if count is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="쇼츠를 찾을 수 없습니다.")
+    await db.commit()
+    return LikeResponse(liked=True, like_count=count)
+
+
+@router.delete("/shorts/{shorts_id}/like", response_model=LikeResponse)
+async def unlike(
+    shorts_id: int,
+    db: AsyncSession = Depends(get_db),
+    member_id: int = Depends(get_required_member_id),
+):
+    count = await unlike_shorts(db, member_id=member_id, shorts_id=shorts_id)
+    if count is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="쇼츠를 찾을 수 없습니다.")
+    await db.commit()
+    return LikeResponse(liked=False, like_count=count)
