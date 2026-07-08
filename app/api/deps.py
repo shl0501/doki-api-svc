@@ -11,7 +11,12 @@ def get_optional_member_id(
 ) -> int | None:
     if credentials is None:
         return None
-    payload = decode_access_token(credentials.credentials)
+    # optional 인증: 토큰이 만료·손상됐으면 401을 던지지 않고 익명(None)으로 강등한다.
+    # (공개 목록 엔드포인트를 stale 토큰 보유 클라이언트도 익명으로 열람 가능)
+    try:
+        payload = decode_access_token(credentials.credentials)
+    except HTTPException:
+        return None
     return int(payload["sub"])
 
 

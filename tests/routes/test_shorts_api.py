@@ -28,6 +28,14 @@ async def test_list_shorts_anonymous(client, db):
     assert item["liked"] is False
 
 
+async def test_list_shorts_with_stale_token_degrades_to_anonymous(client, db):
+    # 만료·손상 토큰이어도 공개 목록은 401이 아니라 익명(liked=false)으로 열람 가능해야 한다
+    await _seed(db)
+    r = await client.get("/api/v1/shorts", headers={"Authorization": "Bearer garbage.token.value"})
+    assert r.status_code == 200
+    assert r.json()["shorts"][0]["liked"] is False
+
+
 async def test_like_then_unlike(client, db):
     await _seed(db)
     r = await client.post("/api/v1/shorts/100/like", headers=_auth(1))
