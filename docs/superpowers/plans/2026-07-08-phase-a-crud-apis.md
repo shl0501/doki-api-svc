@@ -1254,13 +1254,8 @@ async def my_following(
     member_id: int = Depends(get_required_member_id),
 ):
     rows = await list_following(db, member_id)
-    cards = [
-        CharacterCard(
-            id=c.id, name=c.name, handle=c.handle, description=c.introduce,
-            follower_count=c.total_follower, online=bool(c.is_online),
-        )
-        for c in rows
-    ]
+    # CharacterCard.from_model은 Task 4에서 승격됨 (introduce→description, total_follower→follower_count, is_online→online)
+    cards = [CharacterCard.from_model(c) for c in rows]
     return CharacterListResponse(characters=cards, next_cursor=None)
 ```
 
