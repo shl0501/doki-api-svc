@@ -22,3 +22,11 @@ class GoogleAuthResponse(BaseModel):
     refresh_token: str
     is_new_user: bool
     member: MemberResponse
+
+
+class RefreshRequest(BaseModel):
+    refresh_token: str = Field(min_length=1, max_length=512)
+
+
+class GuestRequest(BaseModel):
+    device_id: Optional[str] = Field(default=None, max_length=255)

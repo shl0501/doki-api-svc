@@ -7,13 +7,17 @@ from app.api.schemas.auth import (
     AppleAuthRequest,
     GoogleAuthRequest,
     GoogleAuthResponse,
+    GuestRequest,
     MemberResponse,
+    RefreshRequest,
 )
 from app.db.session import get_db
+from app.models.member.member import Member
 from app.services.auth import (
     AUTH_FAILED_MESSAGE,
     create_access_token,
     issue_session,
+    rotate_session,
     verify_apple_id_token,
     verify_google_id_token,
 )
@@ -60,3 +64,37 @@ async def apple_auth(body: AppleAuthRequest, db: AsyncSession = Depends(get_db))
 async def google_auth(body: GoogleAuthRequest, db: AsyncSession = Depends(get_db)):
     claims = await verify_google_id_token(body.id_token)
     return await _login(db, social_type="google", claims=claims)
+
+
+@router.post("/refresh", response_model=GoogleAuthResponse)
+async def refresh(body: RefreshRequest, db: AsyncSession = Depends(get_db)):
+    member_id, new_refresh = await rotate_session(db, body.refresh_token)
+    member = await db.get(Member, member_id)
+    access = create_access_token(member_id)
+    await db.commit()
+    return GoogleAuthResponse(
+        access_token=access,
+        refresh_token=new_refresh,
+        is_new_user=False,
+        member=MemberResponse(
+            id=member.id,
+            email=member.email if member else None,
+            nickname=member.nickname if member else None,
+        ),
+    )
+
+
+@router.post("/guest", response_model=GoogleAuthResponse)
+async def guest(body: GuestRequest, db: AsyncSession = Depends(get_db)):
+    member = Member(status="guest")
+    db.add(member)
+    await db.flush()
+    access = create_access_token(member.id)
+    refresh = await issue_session(db, member_id=member.id)
+    await db.commit()
+    return GoogleAuthResponse(
+        access_token=access,
+        refresh_token=refresh,
+        is_new_user=True,
+        member=MemberResponse(id=member.id, email=None, nickname=None),
+    )

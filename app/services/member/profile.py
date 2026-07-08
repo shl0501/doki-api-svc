@@ -1,0 +1,30 @@
+from dataclasses import dataclass
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.character.character_follow import CharacterFollow
+from app.models.credit.user_credit import UserCredit
+from app.models.member.member import Member
+
+
+@dataclass
+class MeResult:
+    member: Member
+    credit_balance: int
+    following_count: int
+
+
+async def get_me(db: AsyncSession, member_id: int) -> MeResult | None:
+    member = await db.get(Member, member_id)
+    if member is None:
+        return None
+    balance = await db.scalar(
+        select(func.coalesce(func.sum(UserCredit.total_credit), 0)).where(
+            UserCredit.user_id == member_id
+        )
+    )
+    following = await db.scalar(
+        select(func.count(CharacterFollow.id)).where(CharacterFollow.member_id == member_id)
+    )
+    return MeResult(member=member, credit_balance=int(balance or 0), following_count=int(following or 0))
