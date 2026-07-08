@@ -31,6 +31,13 @@ async def test_list_paginates(client, db):
     assert ids_first.isdisjoint(ids_second)
 
 
+async def test_last_page_has_no_cursor(client, db):
+    for i in range(1, 4):
+        await _make(db, i, f"C{i}")
+    r = (await client.get("/api/v1/characters?limit=10")).json()
+    assert r["next_cursor"] is None
+
+
 async def test_search_by_name(client, db):
     await _make(db, 1, "Vivian", "vivian_ai")
     await _make(db, 2, "Iris", "iris_ai")
