@@ -51,3 +51,15 @@ async def test_payments_history(client, db):
 async def test_credits_requires_auth(client, db):
     r = await client.get("/api/v1/members/me/credits")
     assert r.status_code == 401
+
+
+async def test_user_credit_unique_per_member(db):
+    import pytest
+    from sqlalchemy.exc import IntegrityError
+    from app.models.member.member import Member
+    db.add(Member(id=1, status="active"))
+    db.add(UserCredit(id=1, user_id=1, total_credit=100))
+    await db.flush()
+    db.add(UserCredit(id=2, user_id=1, total_credit=200))
+    with pytest.raises(IntegrityError):
+        await db.flush()

@@ -1,4 +1,4 @@
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.credit.credit_history import CreditHistory
@@ -7,7 +7,9 @@ from app.models.credit.user_credit import UserCredit
 
 
 async def get_balance(db: AsyncSession, member_id: int) -> tuple[int, int, int]:
-    row = await db.scalar(select(UserCredit).where(UserCredit.user_id == member_id))
+    row = await db.scalar(
+        select(UserCredit).where(UserCredit.user_id == member_id).order_by(UserCredit.id)
+    )
     if row is None:
         return 0, 0, 0
     return int(row.total_credit or 0), int(row.paid_credit or 0), int(row.free_credit or 0)
