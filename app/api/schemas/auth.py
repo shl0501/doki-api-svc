@@ -19,5 +19,6 @@ class MemberResponse(BaseModel):
 
 class GoogleAuthResponse(BaseModel):
     access_token: str
+    refresh_token: str
     is_new_user: bool
     member: MemberResponse
