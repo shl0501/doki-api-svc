@@ -5,6 +5,7 @@ from app.models.chatting.chatting_history import ChattingHistory
 from app.models.chatting.chatting_room import ChattingRoom
 from app.models.member.member import Member
 from app.models.member.member_character import MemberCharacter
+from app.models.video.video_chatting import VideoChatting
 from app.services.auth import create_access_token
 
 
@@ -71,3 +72,35 @@ async def test_messages_requires_auth(client, db):
     await _room(db)
     r = await client.get("/api/v1/conversations/1/messages")
     assert r.status_code == 401
+
+
+async def test_conversations_urgent_flag(client, db):
+    await _room(db)
+    db.add(VideoChatting(id=5, member_character_id=1, member_id=1, character_id=1, status="requested"))
+    await db.flush()
+    r = await client.get("/api/v1/conversations", headers=_auth(1))
+    assert r.json()["conversations"][0]["urgent"] is True
+
+
+async def test_messages_recent_first_with_cursor(client, db):
+    await _room(db)
+    for i in range(1, 4):  # id 1,2,3, created_at 12:00,12:01,12:02
+        db.add(ChattingHistory(id=i, chatting_room_id=1, sender_type="user", message_type="text",
+                               content=f"m{i}", created_at=datetime(2026, 7, 8, 12, i - 1, tzinfo=timezone.utc)))
+    await db.flush()
+    # 최근 2개를 오름차순으로: m2, m3
+    r = (await client.get("/api/v1/conversations/1/messages?limit=2", headers=_auth(1))).json()
+    assert [m["content"] for m in r["messages"]] == ["m2", "m3"]
+    assert r["next_cursor"]
+    # 커서로 더 과거: m1
+    r2 = (await client.get(f"/api/v1/conversations/1/messages?limit=2&cursor={r['next_cursor']}", headers=_auth(1))).json()
+    assert [m["content"] for m in r2["messages"]] == ["m1"]
+
+
+async def test_double_start_reuses_active_call(client, db):
+    await _room(db)
+    c1 = (await client.post("/api/v1/conversations/1/calls", headers=_auth(1))).json()["call_id"]
+    c2 = (await client.post("/api/v1/conversations/1/calls", headers=_auth(1))).json()["call_id"]
+    assert c1 == c2  # 중복 생성 안 함
+    msgs = (await client.get("/api/v1/conversations/1/messages", headers=_auth(1))).json()["messages"]
+    assert [m["message_type"] for m in msgs].count("call_start") == 1  # 마커 1개만

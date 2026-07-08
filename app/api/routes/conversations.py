@@ -12,11 +12,10 @@ from app.api.schemas.conversation import (
     MessageListResponse,
 )
 from app.db.session import get_db
+from app.services.common.cursor import decode_cursor
 from app.services.conversation import end_call, list_conversations, list_messages, start_call
 
 router = APIRouter(prefix="/api/v1", tags=["conversations"])
-
-_ROLE = {"user": "user", "character": "character", "system": "system"}
 
 
 @router.get("/conversations", response_model=ConversationListResponse)
@@ -31,11 +30,15 @@ async def conversations(
 @router.get("/conversations/{character_id}/messages", response_model=MessageListResponse)
 async def messages(
     character_id: int,
+    cursor: str | None = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 30,
     db: AsyncSession = Depends(get_db),
     member_id: int = Depends(get_required_member_id),
 ):
-    rows = await list_messages(db, member_id=member_id, character_id=character_id, limit=limit)
+    cursor_id = decode_cursor(cursor)["id"] if cursor else None
+    rows, next_cursor = await list_messages(
+        db, member_id=member_id, character_id=character_id, limit=limit, cursor_id=cursor_id
+    )
     items = [
         MessageItem(
             id=m.id,
@@ -47,7 +50,7 @@ async def messages(
         )
         for m in rows
     ]
-    return MessageListResponse(messages=items, next_cursor=None)
+    return MessageListResponse(messages=items, next_cursor=next_cursor)
 
 
 @router.post(
