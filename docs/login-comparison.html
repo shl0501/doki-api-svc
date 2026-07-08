@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>로그인 방식 비교 분석 — 과거 vs 현행</title>
+<style>
+:root {
+  --bg: #F6F7F9; --surface: #FFFFFF; --surface-2: #FBFBFD;
+  --ink: #191C23; --ink-2: #575D6C; --ink-3: #878D9C; --border: #E4E6EC;
+  --accent: #5B54D9; --code-bg: #F1F2F6;
+  --old: #92702A; --old-bg: #F8F1E2; --old-bd: #E7D6AE;
+  --new: #2B6BE4; --new-bg: #E8F0FD; --new-bd: #BFD6F6;
+  --bad: #C0392E; --bad-bg: #FBEBE8; --good: #1C7C43; --good-bg: #E7F5EC;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg:#14161C; --surface:#1C1F27; --surface-2:#191C23; --ink:#E8EAF0;
+    --ink-2:#9BA1B0; --ink-3:#6E7484; --border:#2A2E38; --accent:#8E88F2; --code-bg:#12141A;
+    --old:#D8B979; --old-bg:#2E2612; --old-bd:#463A1C;
+    --new:#79ABF4; --new-bg:#152439; --new-bd:#274267;
+    --bad:#EF9184; --bad-bg:#391E1B; --good:#5FCB8C; --good-bg:#14311F;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#14161C; --surface:#1C1F27; --surface-2:#191C23; --ink:#E8EAF0;
+  --ink-2:#9BA1B0; --ink-3:#6E7484; --border:#2A2E38; --accent:#8E88F2; --code-bg:#12141A;
+  --old:#D8B979; --old-bg:#2E2612; --old-bd:#463A1C;
+  --new:#79ABF4; --new-bg:#152439; --new-bd:#274267;
+  --bad:#EF9184; --bad-bg:#391E1B; --good:#5FCB8C; --good-bg:#14311F;
+}
+:root[data-theme="light"]{
+  --bg:#F6F7F9; --surface:#FFFFFF; --surface-2:#FBFBFD; --ink:#191C23; --ink-2:#575D6C;
+  --ink-3:#878D9C; --border:#E4E6EC; --accent:#5B54D9; --code-bg:#F1F2F6;
+  --old:#92702A; --old-bg:#F8F1E2; --old-bd:#E7D6AE; --new:#2B6BE4; --new-bg:#E8F0FD; --new-bd:#BFD6F6;
+  --bad:#C0392E; --bad-bg:#FBEBE8; --good:#1C7C43; --good-bg:#E7F5EC;
+}
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--ink);
+  font-family:"Pretendard","Apple SD Gothic Neo","Malgun Gothic",system-ui,-apple-system,"Segoe UI",sans-serif;
+  font-size:15px; line-height:1.68; -webkit-font-smoothing:antialiased; }
+.wrap { max-width:940px; margin:0 auto; padding:44px 22px 90px; }
+code,.mono,pre { font-family:ui-monospace,"Cascadia Code",Consolas,"SF Mono",Menlo,monospace; }
+code { font-size:.86em; background:var(--code-bg); border-radius:5px; padding:1.5px 5px; }
+
+.eyebrow { font-size:11px; font-weight:700; letter-spacing:.16em; text-transform:uppercase; color:var(--accent); margin:0 0 9px; }
+h1 { font-size:28px; font-weight:800; letter-spacing:-.02em; margin:0 0 10px; }
+.lede { color:var(--ink-2); font-size:14.5px; max-width:70ch; margin:0; }
+.meta { font-size:12px; color:var(--ink-3); margin-top:10px; }
+
+.tldr { margin:26px 0 8px; background:var(--surface); border:1px solid var(--border);
+  border-left:4px solid var(--accent); border-radius:10px; padding:16px 18px; }
+.tldr b { color:var(--ink); }
+.tldr .k { font-size:12px; font-weight:700; letter-spacing:.1em; text-transform:uppercase; color:var(--accent); display:block; margin-bottom:6px; }
+
+h2 { font-size:19px; font-weight:800; letter-spacing:-.01em; margin:48px 0 6px; display:flex; align-items:baseline; gap:9px; }
+h2 .no { color:var(--accent); font-size:13px; font-weight:700; }
+h3 { font-size:15px; font-weight:700; margin:24px 0 7px; }
+.sub { color:var(--ink-2); font-size:13.5px; margin:0 0 16px; max-width:74ch; }
+p { margin:0 0 12px; }
+
+/* comparison matrix */
+.scroll { overflow-x:auto; border:1px solid var(--border); border-radius:12px; background:var(--surface); }
+table { border-collapse:collapse; width:100%; min-width:640px; font-size:13.5px; }
+th,td { text-align:left; padding:10px 14px; border-bottom:1px solid var(--border); vertical-align:top; }
+thead th { font-size:11px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--ink-2); background:var(--surface-2); }
+th.dim { width:22%; color:var(--ink); font-weight:700; font-size:13px; }
+td.old { color:var(--ink-2); } td.new { color:var(--ink); }
+thead th.hold { color:var(--old); } thead th.hnew { color:var(--new); }
+tr:last-child td { border-bottom:none; }
+td code { font-size:12px; }
+
+/* split before/after */
+.split { display:grid; grid-template-columns:1fr 1fr; gap:14px; margin:8px 0; }
+@media (max-width:720px){ .split { grid-template-columns:1fr; } }
+.col { border:1px solid var(--border); border-radius:12px; overflow:hidden; background:var(--surface); }
+.col.old { border-color:var(--old-bd); } .col.new { border-color:var(--new-bd); }
+.col .ch { padding:9px 14px; font-weight:700; font-size:13px; display:flex; align-items:center; gap:8px; }
+.col.old .ch { background:var(--old-bg); color:var(--old); }
+.col.new .ch { background:var(--new-bg); color:var(--new); }
+.col .ch .tag { margin-left:auto; font-size:10.5px; font-weight:700; opacity:.8; }
+.col .cb { padding:12px 14px; font-size:13px; color:var(--ink-2); }
+.col .cb ul { margin:0; padding-left:18px; } .col .cb li { margin-bottom:5px; }
+.col .cb li b { color:var(--ink); }
+
+pre { background:var(--code-bg); border:1px solid var(--border); border-radius:0; padding:12px 14px; overflow-x:auto; font-size:12px; line-height:1.62; margin:0; }
+.col pre { border:none; border-radius:0; }
+.cmt { color:var(--ink-3); }
+.hl-bad { color:var(--bad); font-weight:600; }
+.hl-good { color:var(--good); font-weight:600; }
+
+/* flow */
+.flow { display:flex; flex-wrap:wrap; align-items:center; gap:7px; font-size:12.5px; margin:6px 0 4px; }
+.flow .step { background:var(--surface); border:1px solid var(--border); border-radius:7px; padding:4px 9px; }
+.flow .step.db { border-color:var(--new-bd); background:var(--new-bg); color:var(--new); font-weight:600; }
+.flow .step.no { border-style:dashed; color:var(--ink-3); }
+.flow .arr { color:var(--ink-3); }
+
+/* callout */
+.call { border-radius:10px; padding:13px 16px; margin:14px 0; font-size:13.5px; border:1px solid; }
+.call.bad { background:var(--bad-bg); border-color:var(--bad); }
+.call.good { background:var(--good-bg); border-color:var(--good); }
+.call.key { background:var(--surface); border-color:var(--accent); border-left:4px solid var(--accent); }
+.call b { color:var(--ink); }
+.call .lab { font-weight:700; font-size:11.5px; letter-spacing:.08em; text-transform:uppercase; display:block; margin-bottom:5px; }
+.call.bad .lab { color:var(--bad); } .call.good .lab { color:var(--good); } .call.key .lab { color:var(--accent); }
+
+ul.an { margin:6px 0 14px; padding-left:20px; } ul.an li { margin-bottom:8px; font-size:13.8px; color:var(--ink-2); }
+ul.an li b { color:var(--ink); }
+
+footer { margin-top:52px; padding-top:18px; border-top:1px solid var(--border); font-size:12px; color:var(--ink-3); }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+
+<header>
+  <p class="eyebrow">Auth Architecture · 심층 비교 분석</p>
+  <h1>로그인 방식 비교 — 과거(stateless 해시) vs 현행(DB 영속화)</h1>
+  <p class="lede">
+    dokilabs 백엔드의 소셜 로그인(<code>/api/v1/auth/apple</code>·<code>/google</code>)이 Phase A에서 어떻게, 왜 바뀌었는지 축별로 대조합니다.
+    핵심 논점: <b>무엇이 바뀌었고, 무엇이 그대로인가(특히 인증의 stateless 여부)</b>.
+  </p>
+  <p class="meta">근거: 과거 커밋 이전 <code>app/api/routes/auth.py</code> · 현행 <code>2dc9e27</code> 이후 · 2026-07-08</p>
+</header>
+
+<div class="tldr">
+  <span class="k">한 문장 요약</span>
+  <b>인증(매 요청 검증)은 두 시기 모두 stateless JWT로 동일합니다.</b> 바뀐 것은 로그인 <b>발급 시점</b>의 세 가지뿐 —
+  (1) <code>member_id</code>를 provider sub 해시 대신 <b>실제 DB PK</b>로, (2) <b>Member 행을 DB에 영속화</b>, (3) 폐기·회전 가능한 <b>리프레시 토큰(auth_session)</b> 추가. 액세스 토큰의 구조·수명·검증 방식은 그대로입니다.
+</div>
+
+<!-- ───────── 1. 한눈에 비교 ───────── -->
+<h2><span class="no">01</span>한눈에 비교</h2>
+<div class="scroll">
+<table>
+  <thead><tr><th class="dim">축</th><th class="hold">과거 — stateless 해시</th><th class="hnew">현행 — DB 영속화</th></tr></thead>
+  <tbody>
+    <tr><td class="dim">member_id 출처</td><td class="old"><code>sha256(sub)[:4]</code> → 32비트 정수 (유도값)</td><td class="new"><code>member.id</code> — DB autoincrement PK</td></tr>
+    <tr><td class="dim">DB 사용</td><td class="old"><b>없음</b> ("does NOT use database" 주석)</td><td class="new">Member + member_social_auth upsert</td></tr>
+    <tr><td class="dim">사용자 식별 유일성</td><td class="old">32비트 공간 → 충돌 가능(생일역설 ≈ 7.7만명서 50%)</td><td class="new">PK로 구조적 유일 + <code>UNIQUE(social_type, social_account)</code></td></tr>
+    <tr><td class="dim">액세스 토큰</td><td class="old">stateless JWT (HS256, sub=member_id, 7일)</td><td class="new"><b>동일</b> — stateless JWT (변경 없음)</td></tr>
+    <tr><td class="dim">매 요청 인증</td><td class="old">JWT 서명·만료만 검증, DB 조회 없음</td><td class="new"><b>동일</b> — DB 조회 없음</td></tr>
+    <tr><td class="dim">리프레시 토큰</td><td class="old">없음</td><td class="new">있음 — <code>auth_session</code>에 해시 저장, 회전</td></tr>
+    <tr><td class="dim">폐기(revocation)</td><td class="old">불가</td><td class="new">리프레시 토큰은 삭제로 폐기 가능(액세스는 만료까지 유효)</td></tr>
+    <tr><td class="dim">is_new_user</td><td class="old"><b>항상 true</b></td><td class="new">첫 로그인만 true (upsert 결과)</td></tr>
+    <tr><td class="dim">이메일 저장</td><td class="old">응답에만 실림, 저장 안 함</td><td class="new"><code>member.email</code>에 저장(식별 키 아님)</td></tr>
+    <tr><td class="dim">FK 무결성(follow·like·credit)</td><td class="old"><b>불가</b> — member 행 부재로 FK 위반</td><td class="new">가능 — member.id 참조 성립</td></tr>
+    <tr><td class="dim">프론트 응답 계약</td><td class="old">access_token·is_new_user·member</td><td class="new">동일 + <code>refresh_token</code> 추가(하위호환)</td></tr>
+  </tbody>
+</table>
+</div>
+
+<!-- ───────── 2. 과거 방식 ───────── -->
+<h2><span class="no">02</span>과거 방식 — stateless 해시 교환</h2>
+<p class="sub">구 백엔드에서 이관된 방식. ID 토큰을 검증한 뒤 <b>DB를 전혀 건드리지 않고</b> provider의 <code>sub</code>를 해시해 member_id를 즉석에서 만들어 JWT만 돌려줬습니다.</p>
+
+<div class="flow">
+  <span class="step">ID 토큰 수신</span><span class="arr">→</span>
+  <span class="step">OIDC 검증</span><span class="arr">→</span>
+  <span class="step">sub 해시 → member_id</span><span class="arr">→</span>
+  <span class="step no">DB 미접근</span><span class="arr">→</span>
+  <span class="step">JWT 발급</span>
+</div>
+
+<pre><span class="cmt"># 과거 auth.py — 핵심</span>
+def _member_id_from_provider_sub(provider_sub: str) -> int:
+    digest = hashlib.sha256(provider_sub.encode()).digest()
+    return int.from_bytes(digest[:4], "big") or 1   <span class="hl-bad"># ← 32비트로 축약</span>
+
+@router.post("/apple")
+async def apple_auth(body):
+    claims = await verify_apple_id_token(body.id_token)
+    member_id = _member_id_from_provider_sub(f"apple:{claims['sub']}")
+    return GoogleAuthResponse(
+        access_token=create_access_token(member_id),
+        is_new_user=True,                <span class="hl-bad"># ← 항상 true</span>
+        member=MemberResponse(id=member_id, email=claims.get("email"), nickname=None),
+    )
+<span class="cmt"># 로그: "auth endpoint does NOT use database (stateless token exchange)"</span></pre>
+
+<h3>왜 이렇게 돼 있었나</h3>
+<p>초기 골격 단계의 <b>임시 shim</b>이었습니다. 인증 흐름(Apple/Google SDK ↔ 백엔드 ↔ 프론트 토큰 저장)을 빠르게 뚫어보기 위해 users 테이블·세션 없이 "토큰 받으면 토큰 준다"만 구현한 것입니다. 로그인 화면과 토큰 왕복만 검증하기엔 충분했습니다.</p>
+
+<div class="call bad">
+  <span class="lab">문제점</span>
+  <ul style="margin:0;padding-left:18px">
+    <li><b>FK 무결성 붕괴</b> — <code>member</code> 행이 없어, follow·like·credit·conversation의 <code>member_id → member.id</code> FK 삽입이 전부 실패. Phase A 기능 전체의 전제가 성립 안 함.</li>
+    <li><b>member_id 충돌</b> — sha256 앞 4바이트 = 2³² 공간. 생일 역설상 약 <b>7.7만 명</b>에서 서로 다른 두 사용자가 같은 id를 가질 확률 50%. 충돌 시 <b>남의 데이터가 섞임</b>(팔로우·크레딧 공유).</li>
+    <li><b>조회 불가</b> — <code>GET /members/me</code>가 읽어올 행이 없음(닉네임·이메일·잔액·팔로잉 수).</li>
+    <li><b>is_new_user 부정확</b> — 첫 로그인/재로그인 구분 불가 → 항상 true.</li>
+    <li><b>리프레시 불가</b> — 세션 앵커가 없어 토큰 회전·폐기 개념 자체가 없음.</li>
+  </ul>
+</div>
+
+<!-- ───────── 3. 현행 방식 ───────── -->
+<h2><span class="no">03</span>현행 방식 — DB 영속화 + 리프레시 세션</h2>
+<p class="sub">ID 토큰 검증 후 <code>(social_type, sub)</code>를 키로 Member를 upsert하고, 실제 PK로 액세스 토큰을 발급하며, 리프레시 토큰을 <code>auth_session</code>에 해시로 저장합니다.</p>
+
+<div class="flow">
+  <span class="step">ID 토큰 수신</span><span class="arr">→</span>
+  <span class="step">OIDC 검증</span><span class="arr">→</span>
+  <span class="step db">Member upsert (DB)</span><span class="arr">→</span>
+  <span class="step">access JWT(sub=PK)</span><span class="arr">→</span>
+  <span class="step db">auth_session 생성</span><span class="arr">→</span>
+  <span class="step">access + refresh 반환</span>
+</div>
+
+<pre><span class="cmt"># 현행 auth.py — 핵심</span>
+async def _login(db, *, social_type, claims):
+    member, is_new = await get_or_create_social_member(   <span class="hl-good"># ← DB upsert</span>
+        db, social_type=social_type, social_id=claims["sub"],
+        email=claims.get("email"), nickname=claims.get("name"))
+    access = create_access_token(member.id)               <span class="hl-good"># ← 실제 PK</span>
+    refresh = await issue_session(db, member_id=member.id) <span class="hl-good"># ← 리프레시 세션</span>
+    await db.commit()
+    return GoogleAuthResponse(access_token=access, refresh_token=refresh,
+                              is_new_user=is_new, member=MemberResponse(...))</pre>
+
+<div class="split">
+  <div class="col new"><div class="ch">upsert — 식별<span class="tag">get_or_create_social_member</span></div>
+  <div class="cb"><ul>
+    <li><code>(social_type, social_account=sub)</code>로 링크 조회</li>
+    <li>있으면 기존 member 반환 + 빈 이메일/닉네임만 보충, <b>is_new=false</b></li>
+    <li>없으면 Member(status='active') + MemberSocialAuth 생성, <b>is_new=true</b></li>
+    <li>동시 첫 로그인 경합은 <code>IntegrityError</code> 잡아 재조회(멱등)</li>
+  </ul></div></div>
+  <div class="col new"><div class="ch">issue_session — 리프레시<span class="tag">refresh_tokens</span></div>
+  <div class="cb"><ul>
+    <li><code>secrets.token_urlsafe(48)</code> 불투명 토큰(384비트)</li>
+    <li>DB엔 <b>sha256 해시만</b> 저장(원문 저장 안 함), TTL 14일</li>
+    <li>회전: 옛 세션 <code>delete</code> 후 새 토큰 발급 → 옛 토큰 무효</li>
+    <li>만료·미존재 시 401 (tz 안전 비교)</li>
+  </ul></div></div>
+</div>
+
+<h3>왜 이 방식으로 전환했나</h3>
+<ul class="an">
+  <li><b>Phase A 전체의 하드 의존</b> — 팔로우·좋아요·크레딧·대화가 모두 <code>member_id</code>를 FK로 참조. 회원이 DB에 실재해야만 이 기능들이 성립. 로그인 자체를 고치려던 게 아니라, 그 위에 얹힌 모든 것의 전제를 세운 것.</li>
+  <li><b>안정적 identity</b> — 이메일은 부재(Apple 릴레이)·변경 가능하므로 식별 키로 부적합. provider가 검증한 불변 <code>sub</code>를 키로, 이메일은 속성으로만 저장.</li>
+  <li><b>리프레시는 "할 거면 제대로"</b> — 명세에 <code>/auth/refresh</code>가 요구됨. 제대로 된 리프레시(회전·폐기)는 서버 상태가 필요하므로 <code>auth_session</code> 도입.</li>
+</ul>
+
+<!-- ───────── 4. 무엇이 그대로인가 ───────── -->
+<h2><span class="no">04</span>무엇이 그대로인가 — 인증은 여전히 stateless JWT</h2>
+<p class="sub">"세션 기반으로 바뀐 것 아닌가?"에 대한 정확한 답. <b>매 요청 인증 경로는 두 시기 모두 순수 stateless JWT입니다.</b></p>
+
+<pre><span class="cmt"># jwt_tokens.py + deps.py — 과거·현행 동일</span>
+def create_access_token(member_id) -> str:   <span class="cmt"># HS256, sub=member_id, exp=7일, type=access</span>
+    ...
+
+def get_required_member_id(credentials) -> int:
+    payload = decode_access_token(credentials.credentials)  <span class="hl-good"># 서명·만료만 검증</span>
+    return int(payload["sub"])                              <span class="hl-good"># DB 세션 조회 없음</span></pre>
+
+<div class="call key">
+  <span class="lab">핵심 구분</span>
+  <b>인증 상태성(요청당 세션 조회)</b>과 <b>사용자 영속화(users 테이블)</b>는 서로 다른 축입니다. 현행은 전자를 <b>바꾸지 않았고</b>(여전히 stateless), 후자만 도입했습니다. 모든 stateless-JWT 앱도 자기 users 테이블을 가집니다 — JWT의 <code>sub</code>가 가리킬 실제 사용자가 있어야 하니까요. 과거의 "sub 해시로 users 테이블을 회피"가 오히려 비표준 트릭이었습니다.
+</div>
+
+<div class="call good">
+  <span class="lab">리프레시 토큰이 상태를 갖는 이유</span>
+  표준 권장 패턴은 <b>짧은 stateless 액세스 JWT + 긴 stateful(폐기 가능) 리프레시 토큰</b>입니다. stateless JWT는 만료 전 폐기가 불가능하므로, 폐기·회전 능력을 서버에 저장된 리프레시 토큰에 둡니다(OAuth 2.0 RFC 6749, Security BCP의 회전·재사용 탐지 권고). 즉 <code>auth_session</code>은 stateless를 <b>포기한 게 아니라 그 약점을 보완하는 표준 짝</b>입니다. 그리고 이 테이블은 <code>/auth/refresh</code>에서만 접근하지, 매 API 요청에서 조회하지 않습니다.
+</div>
+
+<!-- ───────── 5. 트레이드오프 ───────── -->
+<h2><span class="no">05</span>트레이드오프 · 마이그레이션 영향</h2>
+<ul class="an">
+  <li><b>기존 토큰 무효화(일회성 재로그인)</b> — 과거 해시 기반 member_id를 담은 토큰은 그 PK에 해당하는 행이 DB에 없어, 전환 후 <code>get_required_member_id</code>를 쓰는 엔드포인트에서 404/FK 실패. 앱에서 <b>1회 재로그인</b> 필요. pre-production이라 수용 가능.</li>
+  <li><b>약간 앞서간 면(정직한 평가)</b> — 프론트는 아직 리프레시를 구현하지 않고 액세스 토큰만 Keychain에 보관. 그래서 <code>auth_session</code>은 당장의 필요보다 선제적. 다만 매 요청 인증은 stateless라 확장성 부담(세션 조회)은 없음.</li>
+  <li><b>남은 하드닝(Phase B)</b> — 리프레시 토큰 재사용 탐지(RFC 6819), 게스트 세션 사용량 제한. 회전·폐기·해시 저장은 이미 반영.</li>
+</ul>
+
+<!-- ───────── 6. 대안 스펙트럼 ───────── -->
+<h2><span class="no">06</span>대안 스펙트럼 — 더 stateless로 갈 수도 있었다</h2>
+<div class="scroll">
+<table>
+  <thead><tr><th class="dim">방식</th><th>상태성</th><th>장점</th><th>단점</th></tr></thead>
+  <tbody>
+    <tr><td class="dim">액세스 JWT만 (리프레시 없음)</td><td>완전 stateless</td><td>가장 단순, 서버 상태 0</td><td>폐기 불가, 탈취 시 만료까지 유효 → 수명을 짧게 못 가져감</td></tr>
+    <tr><td class="dim">self-contained JWT 리프레시</td><td>완전 stateless</td><td>저장소 불필요</td><td>리프레시 폐기·재사용 탐지 불가 → 리프레시엔 비권장</td></tr>
+    <tr><td class="dim"><b>현행</b>: stateless 액세스 + stateful 리프레시</td><td>하이브리드(표준)</td><td>짧은 액세스 + 폐기 가능한 리프레시</td><td>리프레시 저장소 필요(단, 매 요청 조회는 아님)</td></tr>
+  </tbody>
+</table>
+</div>
+<p class="sub" style="margin-top:14px">"지금은 리프레시까지 필요 없다, 최대한 stateless로"를 택한다면 — <code>auth_session</code>을 걷어내고 액세스 토큰 수명을 늘린 뒤, 실제 리프레시를 붙일 때 세션 테이블을 도입하는 쪽으로 되돌릴 수 있습니다. <b>단, Member 영속화는 되돌릴 수 없습니다</b> — 그건 stateless 여부와 무관한, follow·like·credit의 FK 전제이기 때문입니다.</p>
+
+<footer>
+  관련 코드: <code class="mono">app/api/routes/auth.py</code> · <code class="mono">app/services/member/upsert.py</code> · <code class="mono">app/services/auth/refresh_tokens.py</code> · <code class="mono">app/services/auth/jwt_tokens.py</code> · <code class="mono">app/api/deps.py</code> · 마이그레이션 <code class="mono">010_auth_persistence</code> · 2026-07-08
+</footer>
+
+</div>
+
+</body>
+</html>
