@@ -16,6 +16,7 @@
 - 모델은 alembic 009까지 반영됨. auth_session·shorts·shorts_like·gallery(caption/created_at)·character.is_online 존재.
 - 테스트: `tests/conftest.py`의 aiosqlite 인메모리 `db`/`client` 픽스처, `Base.metadata.create_all`. DB 없이 실행. 현재 30 passed.
 - 전체 테스트 명령: `uv run pytest`.
+- **SQLite PK 자동증가 (Task 1에서 해결됨):** `tests/conftest.py`에 `@compiles(BigInteger, "sqlite")` → `"INTEGER"` 규칙이 있어, id 없이 INSERT하는 서비스 코드(upsert·follow·like·통화 마커 등)가 테스트에서 자동증가 PK를 받는다. 서비스 코드에서 `Member(...)`, `CharacterFollow(...)` 등을 **id 없이 생성해도 된다**(운영은 Postgres BIGSERIAL, 테스트는 이 규칙으로 처리).
 - 응답 필드는 snake_case, 에러는 FastAPI `detail` 규약(클라이언트가 파싱).
 - **인증 필요 규칙:** 조회 계열은 `get_optional_member_id`(비로그인 허용, liked=false 등), 쓰기 계열(follow/like/refresh/me)은 `get_required_member_id`(401).
 
