@@ -42,3 +42,9 @@ async def test_me_zero_credit_when_no_row(client, db):
     await _make_member(db, 1)
     r = await client.get("/api/v1/members/me", headers=_auth(1))
     assert r.json()["credit_balance"] == 0
+
+
+async def test_me_404_when_member_missing(client, db):
+    # member 행을 만들지 않고 토큰만 발급
+    r = await client.get("/api/v1/members/me", headers=_auth(12345))
+    assert r.status_code == 404

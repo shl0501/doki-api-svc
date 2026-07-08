@@ -77,15 +77,16 @@ async def refresh(body: RefreshRequest, db: AsyncSession = Depends(get_db)):
         refresh_token=new_refresh,
         is_new_user=False,
         member=MemberResponse(
-            id=member.id,
-            email=member.email if member else None,
-            nickname=member.nickname if member else None,
+            id=member_id,
+            email=member.email,
+            nickname=member.nickname,
         ),
     )
 
 
 @router.post("/guest", response_model=GoogleAuthResponse)
 async def guest(body: GuestRequest, db: AsyncSession = Depends(get_db)):
+    """게스트 세션 발급. body.device_id는 향후 기기 dedup용으로 예약된 필드이며 현재는 사용하지 않는다."""
     member = Member(status="guest")
     db.add(member)
     await db.flush()
