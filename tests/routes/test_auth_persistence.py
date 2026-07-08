@@ -1,7 +1,6 @@
 import pytest
 
 from app.models.member.member import Member
-from app.services import auth as auth_service
 
 
 @pytest.fixture

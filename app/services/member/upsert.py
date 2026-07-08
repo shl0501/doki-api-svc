@@ -1,4 +1,5 @@
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.member.member import Member
@@ -31,9 +32,21 @@ async def get_or_create_social_member(
 
     member = Member(status="active", email=email, nickname=nickname)
     db.add(member)
-    await db.flush()
-    db.add(
-        MemberSocialAuth(member_id=member.id, social_type=social_type, social_account=social_id)
-    )
-    await db.flush()
+    try:
+        await db.flush()
+        db.add(
+            MemberSocialAuth(member_id=member.id, social_type=social_type, social_account=social_id)
+        )
+        await db.flush()
+    except IntegrityError:
+        # 동시 첫 로그인 경합 — 상대가 먼저 만든 identity를 재조회해 반환
+        await db.rollback()
+        link = await db.scalar(
+            select(MemberSocialAuth).where(
+                MemberSocialAuth.social_type == social_type,
+                MemberSocialAuth.social_account == social_id,
+            )
+        )
+        existing = await db.get(Member, link.member_id)
+        return existing, False
     return member, True
