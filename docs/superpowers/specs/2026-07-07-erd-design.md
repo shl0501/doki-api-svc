@@ -93,6 +93,15 @@ backend2에는 구 백엔드에서 이관한 27개 테이블의 SQLAlchemy 모�
 - 미디어: media, file_store, voice
 - gallery_like: 갤러리 게시글 좋아요로 유지
 
+## Phase A API 반영 (2026-07-08, feature/phase-a-apis)
+
+인프라-light CRUD API 16개 구현 과정에서 스키마에 반영된 사항 (계획: `docs/superpowers/plans/2026-07-08-phase-a-crud-apis.md`):
+
+- **member.email 추가**(마이그레이션 010) — 소셜 로그인 이메일 저장. `member_social_auth.social_account`는 provider sub(고정 식별자)를 담고 `UNIQUE(social_type, social_account)`가 로그인 upsert 키. 로그인이 stateless 해시에서 DB 영속화로 전환됨(실제 Member PK 발급 + auth_session refresh 토큰).
+- **UNIQUE 제약 정합**(마이그레이션 011·012) — `gallery_like(member_id, gallery_id)`, `user_credit(user_id)`를 shorts_like·character_follow와 맞춰 추가. 좋아요 중복·지갑 다중화 방지.
+- **값 규약 사용 확정** — video_chatting.status='requested'가 대화 목록 urgent(수신 통화 배너), 'active'가 진행 중. chatting_history의 call_start/call_end 시스템 마커로 통화 구분선. total_follower·shorts.like_count는 원자적 델타 UPDATE 캐시(gallery는 매 조회 COUNT).
+- 마이그레이션 head: **012_user_credit_unique**.
+
 ## 범위 제외 (2차)
 
 - 댓글 테이블 (shorts.comment_count 집계값만)
