@@ -9,7 +9,7 @@ source_refs:
     path: "llmwiki/raw/2026-07-09-backend2-reconstruction-and-phase-a.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-07-09"
+updated_at: "2026-07-15"
 ---
 # Raw Sources
 
@@ -20,3 +20,4 @@ updated_at: "2026-07-09"
 | Source | 설명 |
 |---|---|
 | [backend2 reconstruction and Phase A session](2026-07-09-backend2-reconstruction-and-phase-a.md) | backend2 재구축·ERD v2·로그인 영속화·Phase A CRUD API 결정의 원문 근거이며 ADR-0001~0004로 합성됨 |
+| [Task 7 production debug gate review](2026-07-15-task-7-debug-gate-review.md) | Task 7 conversation dev 폴백의 운영 보안 게이트와 회귀 테스트 요구를 기록한 review constraint |

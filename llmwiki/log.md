@@ -21,7 +21,7 @@ source_refs:
     path: "llmwiki/raw/2026-07-09-backend2-reconstruction-and-phase-a.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-07-09"
+updated_at: "2026-07-15"
 ---
 # LLMWiki Maintenance Log
 
@@ -34,3 +34,7 @@ LLM maintenance session의 연속성 기준이다. 최근 entry만 유지하고 
 - 신규 도메인 문서 `domains/auth-domain.md`를 작성했다. 나머지 도메인(character·shorts·gallery·conversation·credit)은 `docs/api-spec.html`·`docs/erd.html`을 참조하며 Phase B에서 필요 시 문서화한다.
 - 읽은 것: 구 백엔드 `llmwiki/policy.md`·`schema.json`·templates·ADR-0002/0007·raw/log 형식.
 - 갱신한 것: policy.md의 source_refs·related_docs를 backend2 기준으로 정정. 필수 문서(index·llm-entry·raw/index·log) 신규 작성.
+
+## 2026-07-15 — Task 7 production debug gate review constraint 캡처
+
+- `debug=False`에서 conversation dev 폴백을 열지 않아야 한다는 리뷰 제약과, `401`·`WWW-Authenticate: Bearer`·dev 멤버 미생성을 검증하는 회귀 테스트 요구를 `raw/2026-07-15-task-7-debug-gate-review.md`에 캡처했다.
