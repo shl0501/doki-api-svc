@@ -33,6 +33,7 @@ Use this skill when a durable technical or product-engineering choice is made.
 ## Rules
 
 - New decision documents start as `status: draft`.
+- Confirm the next free ADR number against the remote base branch (`git ls-tree origin/main --name-only llmwiki/decisions/`) immediately before opening the PR — parallel branches can claim the same number, and the later-merging branch renumbers (observed: two ADR-0007s on 2026-07-15).
 - A decision reaches `status: current` when the author is confident and the PR reviewer has confirmed it.
 - Use `verification: corroborated` only when evidence beyond inference exists.
 - Do not invent past rationale from code alone.
