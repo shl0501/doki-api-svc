@@ -1,7 +1,9 @@
 import logging
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import HTMLResponse
 
 from app.api.deps import require_admin
 from app.api.schemas.admin import (
@@ -133,3 +135,13 @@ async def delete_media(character_id: int, asset_id: str, category: str):
     logger.info("admin media deleted | character=%s category=%s asset=%s removed=%s",
                 character_id, category, asset_id, removed)
     return DeleteResponse(deleted=removed > 0, asset_id=asset_id, removed=removed)
+
+
+# ---- 관리자 페이지(HTML) — 백엔드가 개발/운영 편의로 서빙 ----
+page_router = APIRouter(tags=["admin"])
+_ADMIN_HTML = Path(__file__).resolve().parents[2] / "static" / "admin.html"
+
+
+@page_router.get("/admin", response_class=HTMLResponse, include_in_schema=False)
+def admin_page():
+    return HTMLResponse(_ADMIN_HTML.read_text(encoding="utf-8"))
