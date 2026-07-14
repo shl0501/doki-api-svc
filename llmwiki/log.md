@@ -42,3 +42,7 @@ LLM maintenance session의 연속성 기준이다. 최근 entry만 유지하고 
 ## 2026-07-15 — chat-v1 최종 리뷰: handle 계약 갭 캡처
 
 - 안드로이드가 표시명 lowercase를 캐릭터 핸들로 쓰는 크로스레포 커플링을 `raw/2026-07-15-chat-v1-handle-contract-gap.md`에 캡처했다. 두 번째 캐릭터 전 명시적 handle 운반으로 해소 필요.
+
+## 2026-07-15 — chat-v1.1 bubble split Task 1 intent 캡처
+
+- LLM 응답의 paragraph segmentation, segment별 history 저장, `replies[]` API 계약 전환과 LLM 실패 시 무저장 invariant를 `raw/2026-07-15-chat-v1-1-bubble-split-task-1.md`에 캡처했다. 현재 conversation contract 문서가 없어 후속 문서화가 필요하다.

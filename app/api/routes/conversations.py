@@ -10,6 +10,7 @@ from app.api.schemas.conversation import (
     ConversationRow,
     MessageItem,
     MessageListResponse,
+    ReplyItem,
     SendMessageRequest,
     SendMessageResponse,
 )
@@ -112,8 +113,10 @@ async def send_conversation_message(
     )
     await db.commit()
     return SendMessageResponse(
-        reply=result.reply,
-        message_id=result.reply_message_id,
+        replies=[
+            ReplyItem(message_id=segment.message_id, reply=segment.content)
+            for segment in result.replies
+        ],
         room_id=result.room_id,
         model=result.model,
     )

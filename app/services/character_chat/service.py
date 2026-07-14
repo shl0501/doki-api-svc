@@ -34,6 +34,7 @@ from app.services.character_chat.persona.loader import load_character_card, load
 from app.services.character_chat.persona.renderer import render
 from app.services.character_chat.planner import TurnPlanner
 from app.services.character_chat.prompt import PromptBuilder, PromptContextTurn
+from app.services.character_chat.segmentation import split_reply
 
 logger = logging.getLogger(__name__)
 
@@ -43,12 +44,17 @@ _ROLE_MAP = {"user": "user", "character": "assistant"}
 
 
 @dataclass(frozen=True)
+class ReplySegment:
+    message_id: int
+    content: str
+
+
+@dataclass(frozen=True)
 class SendMessageResult:
-    reply: str
+    replies: tuple[ReplySegment, ...]
     model: str
     room_id: int
     user_message_id: int
-    reply_message_id: int
 
 
 @lru_cache
@@ -207,31 +213,34 @@ async def send_message(
     )
     db.add(user_row)
     await db.flush()
-    reply_row = ChattingHistory(
-        chatting_room_id=room.id,
-        sender_type="character",
-        message_type="text",
-        content=completion.content,
-    )
-    db.add(reply_row)
-    await db.flush()
-    room.last_chatting_id = reply_row.id
+    reply_segments: list[ReplySegment] = []
+    for segment in split_reply(completion.content):
+        segment_row = ChattingHistory(
+            chatting_room_id=room.id,
+            sender_type="character",
+            message_type="text",
+            content=segment,
+        )
+        db.add(segment_row)
+        await db.flush()
+        reply_segments.append(ReplySegment(message_id=segment_row.id, content=segment))
+    room.last_chatting_id = reply_segments[-1].message_id
     await db.flush()
 
     logger.info(
         "chat_turn.completed room_id=%s planner_ms=%.0f planner_degraded=%s "
-        "generation_ms=%.0f model=%s context_turns=%d",
+        "generation_ms=%.0f model=%s segments=%d context_turns=%d",
         room.id,
         planner_ms,
         plan.degraded,
         generation_ms,
         completion.model,
+        len(reply_segments),
         len(turns),
     )
     return SendMessageResult(
-        reply=completion.content,
+        replies=tuple(reply_segments),
         model=completion.model,
         room_id=room.id,
         user_message_id=user_row.id,
-        reply_message_id=reply_row.id,
     )

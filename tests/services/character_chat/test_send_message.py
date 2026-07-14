@@ -15,7 +15,10 @@ class FakeChatClient:
     async def complete(self, request):
         if self.fail:
             raise LLMError("provider down")
-        return ChatCompletion(content="왔네. 오늘은 안 늦었네?", model="fake-model")
+        return ChatCompletion(
+            content="나라끼리 붙는 거라고? 스케일 크네.\n\n근데 네가 뛰는 것도 아닌데 왜 그래?",
+            model="fake-model",
+        )
 
 
 def _planner_off() -> TurnPlanner:
@@ -43,11 +46,14 @@ async def test_send_message_creates_room_and_persists_turns(db):
         chat_client=FakeChatClient(),
         planner=_planner_off(),
     )
-    assert result.reply == "왔네. 오늘은 안 늦었네?"
+    assert [seg.content for seg in result.replies] == [
+        "나라끼리 붙는 거라고? 스케일 크네.",
+        "근데 네가 뛰는 것도 아닌데 왜 그래?",
+    ]
     assert result.model == "fake-model"
     room = await db.scalar(select(ChattingRoom).where(ChattingRoom.member_id == member_id))
     assert room is not None and room.character_id == character_id
-    assert room.last_chatting_id == result.reply_message_id
+    assert room.last_chatting_id == result.replies[-1].message_id
     rows = list(
         await db.scalars(
             select(ChattingHistory)
@@ -57,8 +63,10 @@ async def test_send_message_creates_room_and_persists_turns(db):
     )
     assert [(r.sender_type, r.content) for r in rows] == [
         ("user", "안녕!"),
-        ("character", "왔네. 오늘은 안 늦었네?"),
+        ("character", "나라끼리 붙는 거라고? 스케일 크네."),
+        ("character", "근데 네가 뛰는 것도 아닌데 왜 그래?"),
     ]
+    assert [r.id for r in rows[1:]] == [seg.message_id for seg in result.replies]
 
 
 async def test_second_message_reuses_room(db):
@@ -75,7 +83,7 @@ async def test_second_message_reuses_room(db):
     room_count = await db.scalar(select(func.count()).select_from(ChattingRoom))
     assert room_count == 1
     history_count = await db.scalar(select(func.count()).select_from(ChattingHistory))
-    assert history_count == 4
+    assert history_count == 6
 
 
 async def test_numeric_character_ref_resolves_by_id(db):

@@ -11,7 +11,10 @@ from app.services.character_chat.service import get_chat_llm_client, get_turn_pl
 
 class FakeChatClient:
     async def complete(self, request):
-        return ChatCompletion(content="테스트 응답이야.", model="fake-model")
+        return ChatCompletion(
+            content="나라끼리 붙는 거라고? 스케일 크네.\n\n근데 네가 뛰는 것도 아닌데 왜 그래?",
+            model="fake-model",
+        )
 
 
 def _prod_settings() -> Settings:
@@ -48,11 +51,15 @@ async def test_send_message_with_dev_fallback_creates_member(client, db):
     )
     assert response.status_code == 201, response.text
     body = response.json()
-    assert body["reply"] == "테스트 응답이야."
+    assert [item["reply"] for item in body["replies"]] == [
+        "나라끼리 붙는 거라고? 스케일 크네.",
+        "근데 네가 뛰는 것도 아닌데 왜 그래?",
+    ]
+    assert all(item["message_id"] > 0 for item in body["replies"])
     assert body["model"] == "fake-model"
     assert body["audio_media_key"] == ""
     assert body["video_media_key"] == ""
-    assert body["room_id"] > 0 and body["message_id"] > 0
+    assert body["room_id"] > 0
     dev_member = await db.scalar(
         select(Member).where(Member.email == "dev@dokilabs.local")
     )
@@ -87,7 +94,7 @@ async def test_history_visible_via_existing_get_endpoint(client, db):
     assert post.status_code == 201
     # 기존 GET은 required auth — dev 멤버 토큰이 없으므로 서비스 레벨 정합만 확인
     rows = list(await db.scalars(select(ChattingHistory).order_by(ChattingHistory.id)))
-    assert [r.sender_type for r in rows] == ["user", "character"]
+    assert [r.sender_type for r in rows] == ["user", "character", "character"]
 
 
 async def test_no_token_with_debug_false_returns_401(client, db, monkeypatch):

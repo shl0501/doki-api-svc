@@ -49,9 +49,13 @@ class SendMessageRequest(BaseModel):
         return value
 
 
-class SendMessageResponse(BaseModel):
-    reply: str
+class ReplyItem(BaseModel):
     message_id: int
+    reply: str
+
+
+class SendMessageResponse(BaseModel):
+    replies: list[ReplyItem]
     room_id: int
     model: str
     # 미디어 키 계약 예약 (스펙 §4) — v1은 항상 빈 문자열, 클라이언트는 빈 값이면 재생 스킵
