@@ -32,6 +32,18 @@ class Settings(BaseSettings):
     cors_origins: str = ""
     allowed_hosts: str = ""
 
+    # 관리자 페이지 로그인 비밀번호. 비어 있으면 관리자 로그인은 항상 거부된다.
+    admin_password: str = ""
+    admin_token_expire_minutes: int = 60 * 12
+
+    # AWS S3 / CDN (이미지 저장)
+    aws_access_key_id: str = ""
+    aws_secret_access_key: str = ""
+    aws_s3_bucket: str = ""
+    aws_s3_region: str = "ap-northeast-2"
+    aws_s3_prefix: str = "media"
+    cdn_base_url: str = ""
+
     @property
     def database_url(self) -> str:
         return (

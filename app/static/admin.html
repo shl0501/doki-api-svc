@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>dokilabs · 관리자</title>
+<style>
+  :root {
+    --bg:#0d1017; --panel:#151a24; --panel2:#1a2130; --border:#262f41;
+    --text:#e7eaf1; --muted:#8b94a7; --faint:#5f6a7e; --accent:#6d8bff;
+    --danger:#e8709a; --ok:#57b368;
+    --mono:ui-monospace,"SF Mono",Menlo,monospace;
+    --sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font-family:var(--sans); font-size:15px; }
+  a { color:var(--accent); }
+  .wrap { max-width:1040px; margin:0 auto; padding:24px 20px 80px; }
+
+  /* top bar */
+  header.top { display:flex; align-items:center; gap:12px; padding:18px 20px; border-bottom:1px solid var(--border); }
+  header.top h1 { margin:0; font-size:18px; font-weight:650; letter-spacing:-.01em; display:flex; gap:9px; align-items:baseline; }
+  header.top h1 b { font-family:var(--mono); color:#cfd6e6; font-weight:600; }
+  header.top .tag { font-family:var(--mono); font-size:11px; color:var(--faint); border:1px solid var(--border); border-radius:5px; padding:2px 7px; }
+  header.top .sp { flex:1; }
+  .btn { font-family:var(--sans); font-size:13px; border-radius:8px; padding:8px 14px; cursor:pointer; border:1px solid var(--border); background:var(--panel2); color:var(--text); transition:background .13s,border-color .13s; }
+  .btn:hover { background:#232c3d; }
+  .btn.primary { background:var(--accent); border-color:var(--accent); color:#0b0f18; font-weight:600; }
+  .btn.primary:hover { filter:brightness(1.08); }
+  .btn.ghost { background:transparent; color:var(--muted); }
+  .btn.ghost:hover { color:var(--text); }
+  .btn:disabled { opacity:.5; cursor:not-allowed; }
+
+  /* login */
+  .login { min-height:70vh; display:flex; align-items:center; justify-content:center; }
+  .card { background:var(--panel); border:1px solid var(--border); border-radius:14px; padding:30px 28px; width:360px; max-width:92vw; }
+  .card h2 { margin:0 0 4px; font-size:19px; }
+  .card p { margin:0 0 20px; color:var(--muted); font-size:13px; }
+  label.f { display:block; font-size:12px; color:var(--muted); margin-bottom:7px; }
+  input[type=password], input[type=text] {
+    width:100%; font-family:var(--mono); font-size:14px; color:var(--text);
+    background:var(--panel2); border:1px solid var(--border); border-radius:9px; padding:11px 13px; outline:none;
+  }
+  input:focus { border-color:var(--accent); box-shadow:0 0 0 3px rgba(109,139,255,.18); }
+  .login .btn.primary { width:100%; margin-top:16px; padding:11px; }
+
+  /* toolbar */
+  .bar { display:flex; align-items:center; gap:12px; margin:22px 0 18px; flex-wrap:wrap; }
+  .bar h2 { margin:0; font-size:15px; font-weight:600; }
+  .bar .count { font-family:var(--mono); font-size:12px; color:var(--faint); }
+  .bar .sp { flex:1; }
+  .drop {
+    border:1.5px dashed var(--border); border-radius:12px; padding:22px; text-align:center;
+    color:var(--muted); font-size:13.5px; cursor:pointer; transition:border-color .15s,background .15s;
+  }
+  .drop:hover, .drop.over { border-color:var(--accent); background:rgba(109,139,255,.06); color:var(--text); }
+  .drop b { color:var(--text); }
+
+  /* grid */
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(180px,1fr)); gap:14px; margin-top:20px; }
+  figure.item { margin:0; background:var(--panel); border:1px solid var(--border); border-radius:11px; overflow:hidden; display:flex; flex-direction:column; }
+  figure.item .thumb { aspect-ratio:1; background:#0a0d14 center/cover no-repeat; display:block; }
+  figure.item figcaption { padding:9px 10px; display:flex; flex-direction:column; gap:6px; }
+  figure.item .key { font-family:var(--mono); font-size:10.5px; color:var(--muted); word-break:break-all; line-height:1.4; }
+  figure.item .meta { font-family:var(--mono); font-size:10px; color:var(--faint); display:flex; justify-content:space-between; }
+  figure.item .row { display:flex; gap:6px; }
+  figure.item .row .btn { flex:1; padding:6px; font-size:11.5px; text-align:center; }
+  .del { color:var(--danger); border-color:transparent; background:rgba(232,112,154,.12); }
+  .del:hover { background:rgba(232,112,154,.22); }
+  .copy { color:var(--muted); }
+
+  .empty { color:var(--faint); font-family:var(--mono); font-size:13px; text-align:center; padding:56px 0; }
+  .hidden { display:none !important; }
+  #toast {
+    position:fixed; left:50%; bottom:26px; transform:translateX(-50%);
+    background:#0a0d14; border:1px solid var(--border); border-radius:9px; padding:10px 16px;
+    font-size:13px; box-shadow:0 8px 30px rgba(0,0,0,.5); opacity:0; transition:opacity .2s, transform .2s; pointer-events:none;
+  }
+  #toast.show { opacity:1; transform:translateX(-50%) translateY(-4px); }
+  #toast.err { border-color:var(--danger); color:#ffd0e0; }
+  #toast.ok { border-color:var(--ok); }
+</style>
+</head>
+<body>
+
+<!-- LOGIN -->
+<section id="login" class="login">
+  <form class="card" id="loginForm">
+    <h2>관리자 로그인</h2>
+    <p>이 페이지는 일반 사용자 API와 분리된 관리자 전용 영역입니다.</p>
+    <label class="f" for="pw">비밀번호</label>
+    <input id="pw" type="password" autocomplete="current-password" placeholder="••••••••" required>
+    <button class="btn primary" type="submit">로그인</button>
+  </form>
+</section>
+
+<!-- DASHBOARD -->
+<div id="app" class="hidden">
+  <header class="top">
+    <h1><b>dokilabs</b> 관리자 <span class="tag">admin</span></h1>
+    <span class="sp"></span>
+    <button class="btn ghost" id="logout">로그아웃</button>
+  </header>
+  <div class="wrap">
+    <div class="bar">
+      <h2>이미지</h2>
+      <span class="count" id="count"></span>
+      <span class="sp"></span>
+      <button class="btn" id="refresh">새로고침</button>
+    </div>
+
+    <div class="drop" id="drop">
+      <div>이미지를 여기로 드래그하거나 <b>클릭해서 선택</b> · PNG/JPG/GIF/WEBP · 최대 20MB</div>
+      <input type="file" id="fileInput" accept="image/*" class="hidden" multiple>
+    </div>
+
+    <div id="grid" class="grid"></div>
+    <div id="empty" class="empty hidden">아직 업로드된 이미지가 없습니다.</div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+const API = "/api/v1/admin";
+const KEY = "dokilabs_admin_token";
+let token = localStorage.getItem(KEY);
+
+const $ = s => document.querySelector(s);
+const loginView = $("#login"), appView = $("#app");
+
+function toast(msg, kind){
+  const t = $("#toast");
+  t.textContent = msg; t.className = "show " + (kind || "");
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.className = "", 2600);
+}
+
+async function api(path, opts={}){
+  const headers = opts.headers || {};
+  if (token) headers["Authorization"] = "Bearer " + token;
+  const res = await fetch(API + path, { ...opts, headers });
+  if (res.status === 401){ logout(); throw new Error("인증이 만료되었습니다. 다시 로그인하세요."); }
+  if (!res.ok){
+    let msg = "요청 실패 (" + res.status + ")";
+    try { const j = await res.json(); if (j.detail) msg = j.detail; } catch(_){}
+    throw new Error(msg);
+  }
+  return res.status === 204 ? null : res.json();
+}
+
+function show(authed){
+  loginView.classList.toggle("hidden", authed);
+  appView.classList.toggle("hidden", !authed);
+}
+function logout(){ token = null; localStorage.removeItem(KEY); show(false); }
+
+// ---- login ----
+$("#loginForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const btn = e.target.querySelector("button");
+  btn.disabled = true;
+  try {
+    const res = await fetch(API + "/login", {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({ password: $("#pw").value }),
+    });
+    if (!res.ok){
+      const j = await res.json().catch(()=>({}));
+      throw new Error(j.detail || "로그인 실패");
+    }
+    const data = await res.json();
+    token = data.access_token; localStorage.setItem(KEY, token);
+    $("#pw").value = "";
+    show(true); loadImages();
+    toast("로그인 성공", "ok");
+  } catch(err){ toast(err.message, "err"); }
+  finally { btn.disabled = false; }
+});
+$("#logout").addEventListener("click", () => { logout(); toast("로그아웃되었습니다"); });
+
+// ---- images ----
+function fmtSize(b){ return b > 1048576 ? (b/1048576).toFixed(1)+"MB" : Math.max(1,Math.round(b/1024))+"KB"; }
+
+async function loadImages(){
+  try {
+    const data = await api("/images");
+    const grid = $("#grid"); grid.innerHTML = "";
+    $("#count").textContent = data.count + "개";
+    $("#empty").classList.toggle("hidden", data.count > 0);
+    for (const it of data.items){
+      const fig = document.createElement("figure");
+      fig.className = "item";
+      fig.innerHTML =
+        `<a class="thumb" href="${it.url}" target="_blank" rel="noopener" style="background-image:url('${it.url}')"></a>
+         <figcaption>
+           <div class="key">${it.key}</div>
+           <div class="meta"><span>${fmtSize(it.size)}</span><span>${(it.last_modified||"").slice(0,10)}</span></div>
+           <div class="row">
+             <button class="btn copy">URL</button>
+             <button class="btn del">삭제</button>
+           </div>
+         </figcaption>`;
+      fig.querySelector(".copy").onclick = () => { navigator.clipboard.writeText(it.url); toast("URL 복사됨", "ok"); };
+      fig.querySelector(".del").onclick = () => removeImage(it.key);
+      grid.appendChild(fig);
+    }
+  } catch(err){ toast(err.message, "err"); }
+}
+
+async function removeImage(key){
+  if (!confirm("이 이미지를 삭제할까요?\n" + key)) return;
+  try {
+    await api("/images?key=" + encodeURIComponent(key), { method:"DELETE" });
+    toast("삭제되었습니다", "ok"); loadImages();
+  } catch(err){ toast(err.message, "err"); }
+}
+
+async function uploadFiles(files){
+  for (const file of files){
+    const fd = new FormData(); fd.append("file", file);
+    try {
+      await api("/images", { method:"POST", body: fd });
+      toast(file.name + " 업로드됨", "ok");
+    } catch(err){ toast(file.name + ": " + err.message, "err"); }
+  }
+  loadImages();
+}
+
+// ---- upload UX ----
+const drop = $("#drop"), fileInput = $("#fileInput");
+drop.addEventListener("click", () => fileInput.click());
+fileInput.addEventListener("change", () => { if (fileInput.files.length) uploadFiles(fileInput.files); fileInput.value=""; });
+["dragover","dragenter"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave","drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("over"); }));
+drop.addEventListener("drop", e => { const f = [...e.dataTransfer.files].filter(x => x.type.startsWith("image/")); if (f.length) uploadFiles(f); });
+$("#refresh").addEventListener("click", loadImages);
+
+// ---- boot ----
+if (token){ show(true); loadImages(); } else { show(false); }
+</script>
+</body>
+</html>

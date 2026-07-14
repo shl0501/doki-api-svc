@@ -8,6 +8,11 @@ from app.services.auth.refresh_tokens import (
     issue_session,
     rotate_session,
 )
+from app.services.auth.admin_auth import (
+    create_admin_token,
+    decode_admin_token,
+    verify_admin_password,
+)
 
 __all__ = [
     "verify_apple_id_token",
@@ -15,6 +20,9 @@ __all__ = [
     "AUTH_FAILED_MESSAGE",
     "create_access_token",
     "decode_access_token",
+    "create_admin_token",
+    "decode_admin_token",
+    "verify_admin_password",
     "jwt_payload_preview",
     "log_claims",
     "token_fingerprint",
