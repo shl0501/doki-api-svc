@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>dokilabs · 관리자</title>
+<style>
+  :root {
+    --bg:#0d1017; --panel:#151a24; --panel2:#1a2130; --border:#262f41;
+    --text:#e7eaf1; --muted:#8b94a7; --faint:#5f6a7e; --accent:#6d8bff;
+    --danger:#e8709a; --ok:#57b368;
+    --mono:ui-monospace,"SF Mono",Menlo,monospace;
+    --sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font-family:var(--sans); font-size:15px; }
+  .wrap { max-width:1080px; margin:0 auto; padding:22px 20px 80px; }
+
+  header.top { display:flex; align-items:center; gap:12px; padding:16px 20px; border-bottom:1px solid var(--border); }
+  header.top h1 { margin:0; font-size:18px; font-weight:650; display:flex; gap:9px; align-items:baseline; }
+  header.top h1 b { font-family:var(--mono); color:#cfd6e6; font-weight:600; }
+  header.top .tag { font-family:var(--mono); font-size:11px; color:var(--faint); border:1px solid var(--border); border-radius:5px; padding:2px 7px; }
+  header.top .sp { flex:1; }
+
+  .btn { font-family:var(--sans); font-size:13px; border-radius:8px; padding:8px 14px; cursor:pointer; border:1px solid var(--border); background:var(--panel2); color:var(--text); transition:background .13s; }
+  .btn:hover { background:#232c3d; }
+  .btn.primary { background:var(--accent); border-color:var(--accent); color:#0b0f18; font-weight:600; }
+  .btn.ghost { background:transparent; color:var(--muted); }
+  .btn:disabled { opacity:.5; cursor:not-allowed; }
+
+  .login { min-height:70vh; display:flex; align-items:center; justify-content:center; }
+  .card { background:var(--panel); border:1px solid var(--border); border-radius:14px; padding:30px 28px; width:360px; max-width:92vw; }
+  .card h2 { margin:0 0 4px; font-size:19px; }
+  .card p { margin:0 0 20px; color:var(--muted); font-size:13px; }
+  label.f { display:block; font-size:12px; color:var(--muted); margin-bottom:7px; }
+  input, select {
+    width:100%; font-family:var(--mono); font-size:14px; color:var(--text);
+    background:var(--panel2); border:1px solid var(--border); border-radius:9px; padding:10px 12px; outline:none;
+  }
+  input:focus, select:focus { border-color:var(--accent); box-shadow:0 0 0 3px rgba(109,139,255,.18); }
+  .login .btn.primary { width:100%; margin-top:16px; padding:11px; }
+
+  .bar { display:flex; align-items:flex-end; gap:12px; margin:22px 0 16px; flex-wrap:wrap; }
+  .field { display:flex; flex-direction:column; gap:6px; }
+  .field label { font-size:11px; color:var(--faint); text-transform:uppercase; letter-spacing:.05em; }
+  .field.cid input { width:120px; }
+  .field.cat select { width:150px; }
+  .bar .sp { flex:1; }
+
+  .drop { border:1.5px dashed var(--border); border-radius:12px; padding:22px; text-align:center; color:var(--muted); font-size:13.5px; cursor:pointer; transition:border-color .15s,background .15s; }
+  .drop:hover, .drop.over { border-color:var(--accent); background:rgba(109,139,255,.06); color:var(--text); }
+  .drop b { color:var(--text); }
+  .drop.disabled { opacity:.4; pointer-events:none; }
+
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(190px,1fr)); gap:14px; margin-top:20px; }
+  figure.item { margin:0; background:var(--panel); border:1px solid var(--border); border-radius:11px; overflow:hidden; display:flex; flex-direction:column; }
+  figure.item .thumb { aspect-ratio:1; width:100%; object-fit:cover; background:#0a0d14; display:block; }
+  figure.item figcaption { padding:9px 10px; display:flex; flex-direction:column; gap:6px; }
+  figure.item .aid { font-family:var(--mono); font-size:10.5px; color:var(--muted); word-break:break-all; }
+  figure.item .meta { font-family:var(--mono); font-size:10px; color:var(--faint); display:flex; justify-content:space-between; }
+  figure.item .row { display:flex; gap:6px; }
+  figure.item .row .btn { flex:1; padding:6px; font-size:11.5px; text-align:center; }
+  .del { color:var(--danger); border-color:transparent; background:rgba(232,112,154,.12); }
+  .del:hover { background:rgba(232,112,154,.22); }
+
+  .empty { color:var(--faint); font-family:var(--mono); font-size:13px; text-align:center; padding:50px 0; }
+  .hidden { display:none !important; }
+  #toast { position:fixed; left:50%; bottom:26px; transform:translateX(-50%); background:#0a0d14; border:1px solid var(--border); border-radius:9px; padding:10px 16px; font-size:13px; box-shadow:0 8px 30px rgba(0,0,0,.5); opacity:0; transition:opacity .2s; pointer-events:none; max-width:80vw; }
+  #toast.show { opacity:1; }
+  #toast.err { border-color:var(--danger); color:#ffd0e0; }
+  #toast.ok { border-color:var(--ok); }
+</style>
+</head>
+<body>
+
+<section id="login" class="login">
+  <form class="card" id="loginForm">
+    <h2>관리자 로그인</h2>
+    <p>일반 사용자 API와 분리된 관리자 전용 영역입니다.</p>
+    <label class="f" for="pw">비밀번호</label>
+    <input id="pw" type="password" autocomplete="current-password" placeholder="••••••••" required>
+    <button class="btn primary" type="submit">로그인</button>
+  </form>
+</section>
+
+<div id="app" class="hidden">
+  <header class="top">
+    <h1><b>dokilabs</b> 관리자 <span class="tag">admin</span></h1>
+    <span class="sp"></span>
+    <button class="btn ghost" id="logout">로그아웃</button>
+  </header>
+  <div class="wrap">
+    <div class="bar">
+      <div class="field cid">
+        <label>Character ID</label>
+        <input id="cid" type="number" min="1" placeholder="예: 1" inputmode="numeric">
+      </div>
+      <div class="field cat">
+        <label>Category</label>
+        <select id="cat">
+          <option value="shorts">shorts</option>
+          <option value="gallery">gallery</option>
+          <option value="profile">profile</option>
+          <option value="reactions">reactions</option>
+          <option value="chat">chat</option>
+          <option value="calls">calls</option>
+        </select>
+      </div>
+      <button class="btn" id="load">목록 불러오기</button>
+      <span class="sp"></span>
+      <span class="empty" id="count" style="padding:0"></span>
+    </div>
+
+    <div class="drop disabled" id="drop">
+      <div>이미지·영상을 드래그하거나 <b>클릭해서 선택</b> · 최대 50MB<br>
+        <span style="font-size:11.5px;color:var(--faint)">먼저 Character ID를 입력하세요</span></div>
+      <input type="file" id="fileInput" accept="image/*,video/*" class="hidden" multiple>
+    </div>
+
+    <div id="grid" class="grid"></div>
+    <div id="empty" class="empty hidden">이 캐릭터·카테고리에 미디어가 없습니다.</div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+const API = "/api/v1/admin";
+const KEY = "dokilabs_admin_token";
+let token = localStorage.getItem(KEY);
+
+const $ = s => document.querySelector(s);
+const loginView = $("#login"), appView = $("#app");
+const cidEl = $("#cid"), catEl = $("#cat"), dropEl = $("#drop"), fileInput = $("#fileInput");
+
+function toast(msg, kind){ const t=$("#toast"); t.textContent=msg; t.className="show "+(kind||""); clearTimeout(toast._t); toast._t=setTimeout(()=>t.className="",2800); }
+function show(a){ loginView.classList.toggle("hidden",a); appView.classList.toggle("hidden",!a); }
+function logout(){ token=null; localStorage.removeItem(KEY); show(false); }
+function cid(){ return (cidEl.value||"").trim(); }
+function cat(){ return catEl.value; }
+
+async function api(path, opts={}){
+  const headers = opts.headers || {};
+  if (token) headers["Authorization"] = "Bearer " + token;
+  const res = await fetch(API + path, { ...opts, headers });
+  if (res.status === 401){ logout(); throw new Error("인증이 만료되었습니다. 다시 로그인하세요."); }
+  if (!res.ok){ let m="요청 실패 ("+res.status+")"; try{const j=await res.json(); if(j.detail) m=j.detail;}catch(_){} throw new Error(m); }
+  return res.status === 204 ? null : res.json();
+}
+
+// login
+$("#loginForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const btn = e.target.querySelector("button"); btn.disabled = true;
+  try {
+    const res = await fetch(API+"/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({password:$("#pw").value})});
+    if (!res.ok){ const j=await res.json().catch(()=>({})); throw new Error(j.detail||"로그인 실패"); }
+    token = (await res.json()).access_token; localStorage.setItem(KEY, token);
+    $("#pw").value=""; show(true); toast("로그인 성공","ok");
+  } catch(err){ toast(err.message,"err"); }
+  finally { btn.disabled = false; }
+});
+$("#logout").addEventListener("click", ()=>{ logout(); toast("로그아웃됨"); });
+
+// media
+function isVideo(url){ return /\.(mp4|mov|webm|quicktime)(\?|$)/i.test(url); }
+function fmtSize(b){ return b>1048576 ? (b/1048576).toFixed(1)+"MB" : Math.max(1,Math.round(b/1024))+"KB"; }
+
+function updateDropState(){
+  const ok = !!cid();
+  dropEl.classList.toggle("disabled", !ok);
+}
+cidEl.addEventListener("input", updateDropState);
+
+async function loadMedia(){
+  if (!cid()){ toast("Character ID를 입력하세요","err"); return; }
+  try {
+    const data = await api(`/characters/${cid()}/media?category=${cat()}`);
+    const grid = $("#grid"); grid.innerHTML = "";
+    $("#count").textContent = `${data.count}개 · character ${cid()} / ${cat()}`;
+    $("#empty").classList.toggle("hidden", data.count > 0);
+    for (const it of data.items){
+      const media = isVideo(it.url)
+        ? `<video class="thumb" src="${it.url}" muted playsinline preload="metadata"></video>`
+        : `<img class="thumb" src="${it.url}" alt="">`;
+      const fig = document.createElement("figure"); fig.className="item";
+      fig.innerHTML = `<a href="${it.url}" target="_blank" rel="noopener">${media}</a>
+        <figcaption>
+          <div class="aid">${it.asset_id}</div>
+          <div class="meta"><span>${it.variants?.length||1} file</span><span>${(it.last_modified||"").slice(0,10)}</span></div>
+          <div class="row"><button class="btn copy">URL</button><button class="btn del">삭제</button></div>
+        </figcaption>`;
+      fig.querySelector(".copy").onclick = ()=>{ navigator.clipboard.writeText(it.url); toast("URL 복사됨","ok"); };
+      fig.querySelector(".del").onclick = ()=>removeAsset(it.asset_id);
+      grid.appendChild(fig);
+    }
+  } catch(err){ toast(err.message,"err"); }
+}
+
+async function removeAsset(assetId){
+  if (!confirm("이 미디어를 삭제할까요?\n"+assetId)) return;
+  try { await api(`/characters/${cid()}/media/${assetId}?category=${cat()}`,{method:"DELETE"}); toast("삭제됨","ok"); loadMedia(); }
+  catch(err){ toast(err.message,"err"); }
+}
+
+async function uploadFiles(files){
+  if (!cid()){ toast("먼저 Character ID를 입력하세요","err"); return; }
+  for (const file of files){
+    const fd = new FormData(); fd.append("category", cat()); fd.append("file", file);
+    try { await api(`/characters/${cid()}/media`,{method:"POST",body:fd}); toast(file.name+" 업로드됨","ok"); }
+    catch(err){ toast(file.name+": "+err.message,"err"); }
+  }
+  loadMedia();
+}
+
+$("#load").addEventListener("click", loadMedia);
+dropEl.addEventListener("click", ()=>{ if(cid()) fileInput.click(); });
+fileInput.addEventListener("change", ()=>{ if(fileInput.files.length) uploadFiles(fileInput.files); fileInput.value=""; });
+["dragover","dragenter"].forEach(ev=>dropEl.addEventListener(ev,e=>{e.preventDefault(); if(cid())dropEl.classList.add("over");}));
+["dragleave","drop"].forEach(ev=>dropEl.addEventListener(ev,e=>{e.preventDefault(); dropEl.classList.remove("over");}));
+dropEl.addEventListener("drop", e=>{ const f=[...e.dataTransfer.files]; if(f.length) uploadFiles(f); });
+catEl.addEventListener("change", ()=>{ if(cid()) loadMedia(); });
+
+// boot
+show(!!token); updateDropState();
+</script>
+</body>
+</html>
