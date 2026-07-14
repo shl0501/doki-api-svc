@@ -209,3 +209,18 @@ backend2/
 - poc ADR-0005 (구조화 출력 포트 계약 — planner 재작성 시 준수)
 - poc `llmwiki/code/flows/chat-turn-runtime.md` (기본 경로 정의)
 - frontend-and `docs/superpowers/specs/2026-07-12-frontend2-android-port-design.md` (앱 계약 배경)
+
+## 12. 증보 (v1.1): 응답 버블 분절
+
+> 2026-07-15 확정. 근거: 모델이 자연 생성하는 문단(\n\n)을 별도 버블로 나눠 메신저처럼 표시.
+
+| # | 결정 | 내용 |
+|---|---|---|
+| D11 | 분절 위치 | **백엔드** — 세그먼트당 `ChattingHistory` 행 저장. 이력 GET 자동 정합 + iOS 재사용. 프론트 분절은 이력 불일치로 기각 |
+| D12 | 분절 규칙 | 연속 개행 2개 이상(`\n{2,}`)에서 분리. 단일 개행은 버블 내 유지. 각 세그먼트 strip, 빈 세그먼트 제거, 전부 비면 원문 1개 유지. 순수 함수 `segmentation.split_reply()` — batch/스트리밍 공용 |
+| D13 | 응답 계약 | `reply`/`message_id` → **`replies: [{message_id, reply}]` 배열로 교체** (배포 전이므로 병행 없음). `room_id/model/audio_media_key/video_media_key` 톱레벨 유지 |
+| D14 | 프론트 표시 | 세그먼트 **순차 append, 버블 간 400ms 딜레이** (isSending은 루프 종료까지 유지) |
+| D15 | 스트리밍 예약 | 스트리밍 전환 시 같은 규칙을 증분 적용(\n\n 경계 flush + 세그먼트 단위 저장). 계약·저장 모델 불변. invariant의 세그먼트 단위 재정의는 스트리밍 스펙에서 |
+
+- `room.last_chatting_id` = 마지막 세그먼트. 저장 invariant(LLM 성공 후에만) 불변 — 세그먼트 전체가 단일 트랜잭션.
+- 컨텍스트 로드 시 연속 assistant 턴이 그대로 들어가 모델이 분절 스타일을 모방(의도된 효과).
