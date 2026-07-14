@@ -24,7 +24,7 @@ verification: "corroborated"
 created_at: "2026-07-15"
 updated_at: "2026-07-15"
 ingested_into:
-  - "../decisions/ADR-0007-character-chat-port.md"
+  - "../decisions/ADR-0008-character-chat-port.md"
 ---
 # Task 7 Production Debug Gate Review Constraint
 

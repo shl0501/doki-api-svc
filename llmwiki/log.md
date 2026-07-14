@@ -49,6 +49,6 @@ LLM maintenance session의 연속성 기준이다. 최근 entry만 유지하고 
 
 ## 2026-07-15 — chat-v1/v1.1 결정·계약 합성
 
-- ADR-0007(캐릭터 채팅 코어 이식)·ADR-0008(응답 버블 분절)을 draft로 작성하고, contracts/를 신설해 CONTRACT-0001(conversation send message API)을 등록했다.
+- ADR-0008(캐릭터 채팅 코어 이식)·ADR-0009(응답 버블 분절)을 draft로 작성하고, contracts/를 신설해 CONTRACT-0001(conversation send message API)을 등록했다.
 - raw 3건(task-7 debug gate, handle contract gap, bubble split task-1)을 ingested로 전환하고 각 합성 대상에 연결했다.
 

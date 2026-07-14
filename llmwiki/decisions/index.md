@@ -23,5 +23,5 @@ backend2의 장기 아키텍처·제품 결정 기록(ADR)이다. 각 줄 설명
 - [ADR-0004 Denormalized Counters](ADR-0004-denormalized-counters.md) — 캐시 카운터는 원자적 델타 UPDATE, 갤러리는 매 조회 COUNT로 나눈 이유.
 - [ADR-0005 Opaque Cursor](ADR-0005-opaque-cursor.md) — 목록 페이지네이션에 Base64(JSON) 불투명 커서를 공용 모듈로 쓰는 결정.
 - [ADR-0006 Pragmatic Layered](ADR-0006-pragmatic-layered.md) — route/service/model 3계층을 얇게 유지하고 repository 추상화를 두지 않는 결정.
-- [ADR-0007 Character Chat Core Port](ADR-0007-character-chat-port.md) — 연구 레포의 검증된 페르소나 채팅 코어를 무의존 하이브리드 이식(lift+재작성)하고, LLM 성공 후 영속화·DEBUG 한정 dev 폴백을 규약화한 결정.
-- [ADR-0008 Reply Bubble Segmentation](ADR-0008-reply-bubble-segmentation.md) — LLM 응답을 서버에서 문단 분절해 세그먼트당 행 저장 + replies[] 배열 계약으로 반환하는 결정(스트리밍 호환).
+- [ADR-0008 Character Chat Core Port](ADR-0008-character-chat-port.md) — 연구 레포의 검증된 페르소나 채팅 코어를 무의존 하이브리드 이식(lift+재작성)하고, LLM 성공 후 영속화·DEBUG 한정 dev 폴백을 규약화한 결정.
+- [ADR-0009 Reply Bubble Segmentation](ADR-0009-reply-bubble-segmentation.md) — LLM 응답을 서버에서 문단 분절해 세그먼트당 행 저장 + replies[] 배열 계약으로 반환하는 결정(스트리밍 호환).

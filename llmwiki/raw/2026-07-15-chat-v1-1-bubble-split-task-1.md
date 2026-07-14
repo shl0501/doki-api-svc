@@ -26,7 +26,7 @@ verification: "corroborated"
 created_at: "2026-07-15"
 updated_at: "2026-07-15"
 ingested_into:
-  - "../decisions/ADR-0008-reply-bubble-segmentation.md"
+  - "../decisions/ADR-0009-reply-bubble-segmentation.md"
 ---
 # Chat v1.1 bubble split Task 1 intent
 

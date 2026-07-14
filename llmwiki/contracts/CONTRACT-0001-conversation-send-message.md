@@ -20,8 +20,8 @@ source_refs:
   - kind: "test"
     path: "tests/routes/test_conversations_send.py"
 related_docs:
-  - "../decisions/ADR-0007-character-chat-port.md"
-  - "../decisions/ADR-0008-reply-bubble-segmentation.md"
+  - "../decisions/ADR-0008-character-chat-port.md"
+  - "../decisions/ADR-0009-reply-bubble-segmentation.md"
 verification: "corroborated"
 created_at: "2026-07-15"
 updated_at: "2026-07-15"
@@ -51,7 +51,7 @@ review_after: "2027-01-15"
 }
 ```
 
-- `replies`는 생성 순서를 보존한 문단 세그먼트 배열이며 최소 1개 원소를 가진다(ADR-0008).
+- `replies`는 생성 순서를 보존한 문단 세그먼트 배열이며 최소 1개 원소를 가진다(ADR-0009).
 - `message_id`는 각 세그먼트의 `chatting_history.id` — 이력 GET과 같은 식별자 공간.
 - `audio_media_key`/`video_media_key`는 예약 필드 — v1은 항상 빈 문자열, 클라이언트는 빈 값이면
   미디어 재생을 스킵한다.
@@ -81,7 +81,7 @@ review_after: "2027-01-15"
   기대하는 클라이언트가 파싱 실패한다(v1.1 전환에서 실측: 구 서버 프로세스 + 신 클라이언트 조합이
   같은 방식으로 깨짐. 계약 변경 배포는 서버 재기동 확인 포함).
 - 필드 추가는 안전(클라이언트가 unknown key 무시 설정).
-- 스트리밍 전환 시에도 세그먼트 단위 식별(`message_id`)과 배열 의미는 유지한다(ADR-0008 §5).
+- 스트리밍 전환 시에도 세그먼트 단위 식별(`message_id`)과 배열 의미는 유지한다(ADR-0009 §5).
 
 ## Related Tests
 
@@ -90,7 +90,7 @@ review_after: "2027-01-15"
 
 ## Related Documents
 
-- [ADR-0007](../decisions/ADR-0007-character-chat-port.md), [ADR-0008](../decisions/ADR-0008-reply-bubble-segmentation.md)
+- [ADR-0008](../decisions/ADR-0008-character-chat-port.md), [ADR-0009](../decisions/ADR-0009-reply-bubble-segmentation.md)
 
 ## Open Questions
 

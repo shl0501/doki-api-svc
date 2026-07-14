@@ -1,6 +1,6 @@
 ---
 schema_version: "llmwiki-1.0"
-id: "ADR-0007"
+id: "ADR-0008"
 type: "decision"
 title: "Character Chat Core Port — Hybrid Lift From Research Repo, No Runtime Dependency"
 description: "Port the validated persona-chat core (v9 persona + turn planner + renderer + prompt builder) into backend2 as first-class async code, with LLM-success-gated persistence and a DEBUG-only dev member fallback"
@@ -27,7 +27,7 @@ source_refs:
     path: "tests/services/character_chat"
 related_docs:
   - "ADR-0006-pragmatic-layered.md"
-  - "ADR-0008-reply-bubble-segmentation.md"
+  - "ADR-0009-reply-bubble-segmentation.md"
   - "../contracts/CONTRACT-0001-conversation-send-message.md"
 verification: "corroborated"
 created_at: "2026-07-15"

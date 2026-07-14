@@ -1,6 +1,6 @@
 ---
 schema_version: "llmwiki-1.0"
-id: "ADR-0008"
+id: "ADR-0009"
 type: "decision"
 title: "Reply Bubble Segmentation — Server-Side Paragraph Split, replies[] Contract"
 description: "Split LLM replies on 2+ consecutive newlines into per-segment chatting_history rows and return a replies[] array, so history stays consistent and the rule is reusable for streaming"
@@ -23,7 +23,7 @@ source_refs:
   - kind: "test"
     path: "tests/services/character_chat/test_segmentation.py"
 related_docs:
-  - "ADR-0007-character-chat-port.md"
+  - "ADR-0008-character-chat-port.md"
   - "../contracts/CONTRACT-0001-conversation-send-message.md"
 verification: "corroborated"
 created_at: "2026-07-15"
