@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     google_ios_client_id: str = (
         "442075169906-n0u8tkfdrkbvjml117bvhhcame5n55aj.apps.googleusercontent.com"
     )
+    google_web_client_id: str = ""
     apple_bundle_id: str = "com.dokilabs.dokilabs"
     jwt_secret: str = DEV_JWT_SECRET
     jwt_expire_minutes: int = 60 * 24 * 7
@@ -43,6 +44,14 @@ class Settings(BaseSettings):
     aws_s3_region: str = "ap-northeast-2"
     aws_s3_prefix: str = "media"
     cdn_base_url: str = ""
+
+    @property
+    def google_audiences(self) -> tuple[str, ...]:
+        values = (
+            self.google_ios_client_id.strip(),
+            self.google_web_client_id.strip(),
+        )
+        return tuple(dict.fromkeys(value for value in values if value))
 
     @property
     def database_url(self) -> str:

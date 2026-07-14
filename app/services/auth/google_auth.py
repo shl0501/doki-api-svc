@@ -6,7 +6,7 @@ from fastapi import HTTPException, status
 from jwt import PyJWKClient, PyJWTError
 
 from app.config import get_settings
-from app.services.auth.auth_logging import jwt_payload_preview, logger
+from app.services.auth.auth_logging import logger
 
 GOOGLE_JWKS_URL = "https://www.googleapis.com/oauth2/v3/certs"
 GOOGLE_ISSUERS = ("accounts.google.com", "https://accounts.google.com")
@@ -31,20 +31,19 @@ def _raise_auth_failed(reason: str) -> None:
 
 async def verify_google_id_token(id_token: str) -> Dict[str, Any]:
     settings = get_settings()
-    preview = jwt_payload_preview(id_token)
-    logger.info(
-        "google verify start | expected_aud=%s jwt_preview=%s",
-        settings.google_ios_client_id,
-        preview,
-    )
+    logger.info("google verify start")
 
     try:
         signing_key = _get_jwks_client().get_signing_key_from_jwt(id_token)
+        expected_audiences = list(settings.google_audiences)
+        if not expected_audiences:
+            _raise_auth_failed("Google audience configuration missing")
+
         claims = jwt.decode(
             id_token,
             signing_key.key,
             algorithms=["RS256"],
-            audience=settings.google_ios_client_id,
+            audience=expected_audiences,
             issuer=list(GOOGLE_ISSUERS),
             options={"require": ["exp", "sub", "iss", "aud"]},
         )
@@ -55,5 +54,5 @@ async def verify_google_id_token(id_token: str) -> Dict[str, Any]:
     if email_verified is not None and email_verified not in (True, "true"):
         _raise_auth_failed(f"Google email not verified: {email_verified}")
 
-    logger.info("google verify success | sub=%s aud=%s", claims.get("sub"), claims.get("aud"))
+    logger.info("google verify success")
     return claims
