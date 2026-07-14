@@ -8,6 +8,7 @@ from app.api.schemas.auth import (
     GoogleAuthRequest,
     GoogleAuthResponse,
     GuestRequest,
+    KakaoAuthRequest,
     MemberResponse,
     RefreshRequest,
 )
@@ -20,6 +21,7 @@ from app.services.auth import (
     rotate_session,
     verify_apple_id_token,
     verify_google_id_token,
+    verify_kakao_access_token,
 )
 from app.services.member import get_or_create_social_member
 
@@ -64,6 +66,12 @@ async def apple_auth(body: AppleAuthRequest, db: AsyncSession = Depends(get_db))
 async def google_auth(body: GoogleAuthRequest, db: AsyncSession = Depends(get_db)):
     claims = await verify_google_id_token(body.id_token)
     return await _login(db, social_type="google", claims=claims)
+
+
+@router.post("/kakao", response_model=GoogleAuthResponse)
+async def kakao_auth(body: KakaoAuthRequest, db: AsyncSession = Depends(get_db)):
+    claims = await verify_kakao_access_token(body.access_token)
+    return await _login(db, social_type="kakao", claims=claims)
 
 
 @router.post("/refresh", response_model=GoogleAuthResponse)

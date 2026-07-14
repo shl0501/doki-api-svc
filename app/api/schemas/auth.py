@@ -11,6 +11,10 @@ class GoogleAuthRequest(BaseModel):
     id_token: str = Field(min_length=10, max_length=8192)
 
 
+class KakaoAuthRequest(BaseModel):
+    access_token: str = Field(min_length=1, max_length=8192)
+
+
 class MemberResponse(BaseModel):
     id: int
     email: Optional[str]
