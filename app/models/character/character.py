@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     from app.models.member.member_character import MemberCharacter
     from app.models.shorts.shorts import Shorts
     from app.models.video.video_chatting import VideoChatting
+    from app.models.video.character_video import CharacterVideo
     from app.models.media.voice import Voice
 
 
@@ -62,6 +63,10 @@ class Character(Base):
         cascade="all, delete-orphan",
     )
     shorts: Mapped[list["Shorts"]] = relationship(
+        back_populates="character",
+        cascade="all, delete-orphan",
+    )
+    videos: Mapped[list["CharacterVideo"]] = relationship(
         back_populates="character",
         cascade="all, delete-orphan",
     )
