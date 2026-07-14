@@ -23,4 +23,4 @@ backend2의 장기 아키텍처·제품 결정 기록(ADR)이다. 각 줄 설명
 - [ADR-0004 Denormalized Counters](ADR-0004-denormalized-counters.md) — 캐시 카운터는 원자적 델타 UPDATE, 갤러리는 매 조회 COUNT로 나눈 이유.
 - [ADR-0005 Opaque Cursor](ADR-0005-opaque-cursor.md) — 목록 페이지네이션에 Base64(JSON) 불투명 커서를 공용 모듈로 쓰는 결정.
 - [ADR-0006 Pragmatic Layered](ADR-0006-pragmatic-layered.md) — route/service/model 3계층을 얇게 유지하고 repository 추상화를 두지 않는 결정.
-- [ADR-0007 S3 / CDN Media Key Structure](ADR-0007-s3-media-key-structure.md) — 미디어 S3 key를 `{tier}/characters/{id}/{category}/{assetId}/{variant}` 규약(캐릭터 종속·public/private 분리·UUID·불변 key)으로 두는 결정.
+- [ADR-0007 S3 / CDN Media Key Structure](ADR-0007-s3-media-key-structure.md) — 미디어 S3 key를 `characters/{id}/{category}/{assetId}/{variant}` 규약(캐릭터 종속·UUID·불변 key)으로 두고, 결제 접근은 path 분리 대신 DB 필터링으로 하는 결정.
