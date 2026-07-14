@@ -12,23 +12,35 @@ class AdminTokenResponse(BaseModel):
     token_type: str = "bearer"
 
 
-class ImageItem(BaseModel):
-    key: str
+class MediaVariant(BaseModel):
+    variant: str
     url: str
     size: int = 0
+
+
+class MediaAsset(BaseModel):
+    character_id: int
+    category: str
+    asset_id: str
+    url: str
+    variants: list[MediaVariant] = []
     last_modified: Optional[str] = None
 
 
-class ImageListResponse(BaseModel):
-    items: list[ImageItem]
+class MediaListResponse(BaseModel):
+    items: list[MediaAsset]
     count: int
 
 
-class ImageUploadResponse(BaseModel):
+class MediaUploadResponse(BaseModel):
+    character_id: int
+    category: str
+    asset_id: str
     key: str
     url: str
 
 
 class DeleteResponse(BaseModel):
     deleted: bool
-    key: str
+    asset_id: str
+    removed: int = 0

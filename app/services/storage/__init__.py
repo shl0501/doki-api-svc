@@ -1,17 +1,19 @@
 from app.services.storage.s3 import (
+    CATEGORIES,
     StorageError,
-    delete_object,
-    list_images,
+    delete_asset,
+    list_assets,
     public_url,
     s3_enabled,
-    upload_image,
+    upload,
 )
 
 __all__ = [
+    "CATEGORIES",
     "StorageError",
-    "delete_object",
-    "list_images",
+    "delete_asset",
+    "list_assets",
     "public_url",
     "s3_enabled",
-    "upload_image",
+    "upload",
 ]

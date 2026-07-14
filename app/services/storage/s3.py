@@ -6,6 +6,9 @@ from uuid import uuid4
 
 from app.config import get_settings
 
+# ADR-0007: 모든 미디어는 캐릭터 종속. category는 용도 축.
+CATEGORIES = ("shorts", "gallery", "profile", "reactions", "chat", "calls")
+
 
 class StorageError(Exception):
     """S3 미설정·업로드·삭제 실패 등 스토리지 계층 오류."""
@@ -35,16 +38,10 @@ def _client():
     )
 
 
-def _prefix() -> str:
-    return get_settings().aws_s3_prefix.strip().strip("/")
-
-
-def build_key(filename: str) -> str:
-    """원본 파일명 대신 UUID 키를 생성한다(한글 파일명·덮어쓰기·CDN 캐시 문제 회피)."""
-    ext = os.path.splitext(filename)[1].lower()
-    name = f"{uuid4().hex}{ext}"
-    prefix = _prefix()
-    return f"{prefix}/{name}" if prefix else name
+def _prefixed(path: str) -> str:
+    """선택적 전역 prefix(AWS_S3_PREFIX)를 앞에 붙인다. 없으면 그대로."""
+    p = get_settings().aws_s3_prefix.strip().strip("/")
+    return f"{p}/{path}" if p else path
 
 
 def public_url(key: str) -> str:
@@ -63,13 +60,38 @@ def _guess_type(filename: str, fallback: str | None) -> str:
     return guessed or "application/octet-stream"
 
 
-def upload_image(*, content: bytes, filename: str, content_type: str | None = None) -> dict:
+def _parse_key(key: str) -> dict | None:
+    """characters/{cid}/{category}/{assetId}/{variant}.{ext} 를 파싱. 규약 밖이면 None."""
+    parts = key.split("/")
+    try:
+        i = parts.index("characters")
+    except ValueError:
+        return None
+    if len(parts) < i + 5:
+        return None
+    cid, category, asset_id = parts[i + 1], parts[i + 2], parts[i + 3]
+    variant = os.path.splitext(parts[i + 4])[0]
+    return {"character_id": cid, "category": category, "asset_id": asset_id, "variant": variant}
+
+
+def upload(
+    *,
+    character_id: int,
+    category: str,
+    content: bytes,
+    filename: str,
+    content_type: str | None = None,
+) -> dict:
+    """단일 원본 파일을 새 assetId 폴더에 저장하고 asset 메타를 반환한다."""
     if not s3_enabled():
         raise StorageError("S3가 설정되지 않았습니다(.env의 AWS_* 값 확인).")
 
     from botocore.exceptions import BotoCoreError, ClientError
 
-    key = build_key(filename)
+    asset_id = uuid4().hex
+    ext = os.path.splitext(filename)[1].lower()
+    key = _prefixed(f"characters/{character_id}/{category}/{asset_id}/original{ext}")
+
     try:
         _client().put_object(
             Bucket=get_settings().aws_s3_bucket,
@@ -80,49 +102,77 @@ def upload_image(*, content: bytes, filename: str, content_type: str | None = No
     except (ClientError, BotoCoreError) as exc:
         raise StorageError(str(exc)) from exc
 
-    return {"key": key, "url": public_url(key)}
+    return {
+        "character_id": character_id,
+        "category": category,
+        "asset_id": asset_id,
+        "key": key,
+        "url": public_url(key),
+    }
 
 
-def list_images() -> list[dict]:
+def list_assets(character_id: int, category: str | None = None) -> list[dict]:
+    """캐릭터(+선택 category)의 미디어 asset 목록. variant들을 assetId로 묶어 반환."""
     if not s3_enabled():
         raise StorageError("S3가 설정되지 않았습니다(.env의 AWS_* 값 확인).")
 
     from botocore.exceptions import BotoCoreError, ClientError
 
-    prefix = _prefix()
-    kwargs = {"Bucket": get_settings().aws_s3_bucket}
-    if prefix:
-        kwargs["Prefix"] = f"{prefix}/"
+    base = f"characters/{character_id}/" + (f"{category}/" if category else "")
+    prefix = _prefixed(base)
 
     try:
-        resp = _client().list_objects_v2(**kwargs)
+        resp = _client().list_objects_v2(Bucket=get_settings().aws_s3_bucket, Prefix=prefix)
     except (ClientError, BotoCoreError) as exc:
         raise StorageError(str(exc)) from exc
 
-    items = []
+    assets: dict[str, dict] = {}
     for obj in resp.get("Contents", []):
         key = obj["Key"]
         if key.endswith("/"):
             continue
-        items.append(
+        meta = _parse_key(key)
+        if meta is None:
+            continue
+        url = public_url(key)
+        last = obj["LastModified"].isoformat() if obj.get("LastModified") else None
+        a = assets.setdefault(
+            meta["asset_id"],
             {
-                "key": key,
-                "url": public_url(key),
-                "size": obj.get("Size", 0),
-                "last_modified": obj["LastModified"].isoformat() if obj.get("LastModified") else None,
-            }
+                "character_id": int(meta["character_id"]),
+                "category": meta["category"],
+                "asset_id": meta["asset_id"],
+                "url": url,
+                "variants": [],
+                "last_modified": last,
+            },
         )
-    items.sort(key=lambda x: x["last_modified"] or "", reverse=True)
-    return items
+        a["variants"].append({"variant": meta["variant"], "url": url, "size": obj.get("Size", 0)})
+        if meta["variant"] == "original":
+            a["url"] = url  # 대표 URL은 원본
+        if last and (a["last_modified"] is None or last > a["last_modified"]):
+            a["last_modified"] = last
+
+    return sorted(assets.values(), key=lambda x: x["last_modified"] or "", reverse=True)
 
 
-def delete_object(key: str) -> None:
+def delete_asset(character_id: int, category: str, asset_id: str) -> int:
+    """assetId 폴더 하위 모든 variant를 삭제한다. 삭제한 object 수 반환."""
     if not s3_enabled():
         raise StorageError("S3가 설정되지 않았습니다(.env의 AWS_* 값 확인).")
 
     from botocore.exceptions import BotoCoreError, ClientError
 
+    prefix = _prefixed(f"characters/{character_id}/{category}/{asset_id}/")
+    bucket = get_settings().aws_s3_bucket
+
     try:
-        _client().delete_object(Bucket=get_settings().aws_s3_bucket, Key=key)
+        resp = _client().list_objects_v2(Bucket=bucket, Prefix=prefix)
+        keys = [{"Key": o["Key"]} for o in resp.get("Contents", [])]
+        if not keys:
+            return 0
+        _client().delete_objects(Bucket=bucket, Delete={"Objects": keys})
     except (ClientError, BotoCoreError) as exc:
         raise StorageError(str(exc)) from exc
+
+    return len(keys)

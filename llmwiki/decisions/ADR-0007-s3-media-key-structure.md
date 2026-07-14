@@ -105,7 +105,8 @@ characters/42/chat/room-551/9c22…af/original.jpg
 
 # Accepted Downsides And Technical Debt
 
-- 현재 관리자 업로더는 `media/{uuid}.ext`로 flat 저장하며 아직 이 규약(캐릭터·category·assetId)을 따르지 않는다. 업로드 API를 `character_id`·`category`를 받아 규약대로 저장하고 `media`/`character_media`/`file_store`에 연결하도록 확장해야 한다.
+- 관리자 업로드 API(`POST /api/v1/admin/characters/{character_id}/media`)는 이 규약(`characters/{characterId}/{category}/{assetId}/original.{ext}`)을 따른다. 다만 아직 DB(`media`/`character_media`/`file_store`)에 연결하지 않고 S3 prefix listing만으로 CRUD한다. 실제 앱 피드(`shorts`/`gallery`)에 노출하려면 업로드 시 DB row를 만들어 연결하는 확장이 필요하다.
+- 관리자 UI(HTML)는 백엔드에서 제거했다. 관리자 화면은 프론트엔드가 이 API를 소비해 구현한다.
 - DB 필터링은 "누가 URL을 받는가"만 통제한다. 한번 유출된 CDN URL은 해당 object가 삭제될 때까지 인증 없이 접근 가능하다. 이 리스크를 감수한다.
 - 경로만으로는 어떤 `media`인지 알 수 없어(UUID) 운영 시 DB 조회가 필요하다. 의도된 tradeoff다.
 
