@@ -46,3 +46,9 @@ LLM maintenance session의 연속성 기준이다. 최근 entry만 유지하고 
 ## 2026-07-15 — chat-v1.1 bubble split Task 1 intent 캡처
 
 - LLM 응답의 paragraph segmentation, segment별 history 저장, `replies[]` API 계약 전환과 LLM 실패 시 무저장 invariant를 `raw/2026-07-15-chat-v1-1-bubble-split-task-1.md`에 캡처했다. 현재 conversation contract 문서가 없어 후속 문서화가 필요하다.
+
+## 2026-07-15 — chat-v1/v1.1 결정·계약 합성
+
+- ADR-0007(캐릭터 채팅 코어 이식)·ADR-0008(응답 버블 분절)을 draft로 작성하고, contracts/를 신설해 CONTRACT-0001(conversation send message API)을 등록했다.
+- raw 3건(task-7 debug gate, handle contract gap, bubble split task-1)을 ingested로 전환하고 각 합성 대상에 연결했다.
+

@@ -1,0 +1,100 @@
+---
+schema_version: "llmwiki-1.0"
+id: "CONTRACT-0001"
+type: "contract"
+title: "Conversation Send Message API Contract"
+description: "POST /api/v1/conversations/{character_ref}/messages request/response contract consumed by Android (and iOS later)"
+status: "draft"
+owners:
+  - "johnhuh619"
+tags:
+  - "contract"
+  - "chat"
+  - "api"
+applies_to:
+  - "app/api/routes/conversations.py"
+  - "app/api/schemas/conversation.py"
+source_refs:
+  - kind: "raw"
+    path: "llmwiki/raw/2026-07-15-chat-v1-handle-contract-gap.md"
+  - kind: "test"
+    path: "tests/routes/test_conversations_send.py"
+related_docs:
+  - "../decisions/ADR-0007-character-chat-port.md"
+  - "../decisions/ADR-0008-reply-bubble-segmentation.md"
+verification: "corroborated"
+created_at: "2026-07-15"
+updated_at: "2026-07-15"
+review_after: "2027-01-15"
+---
+# Contract
+
+## Boundary
+
+`POST /api/v1/conversations/{character_ref}/messages` — 서버(backend2)와 모바일 클라이언트
+(frontend-android 현재, iOS 예정) 사이의 채팅 턴 API. 클라이언트 중립 계약이며 특정
+클라이언트의 모델 형태에 맞추지 않는다.
+
+## Stable Behavior
+
+- `character_ref`: 전부 숫자면 character id, 아니면 `character.handle`로 해석. 미해석 시 404.
+- Request: `{"message": "<text>"}` — 빈 문자열/공백만이면 422.
+- Response `201 Created`:
+
+```json
+{
+  "replies": [{"message_id": 41, "reply": "..."}],
+  "room_id": 1,
+  "model": "gemini-3.1-pro-preview",
+  "audio_media_key": "",
+  "video_media_key": ""
+}
+```
+
+- `replies`는 생성 순서를 보존한 문단 세그먼트 배열이며 최소 1개 원소를 가진다(ADR-0008).
+- `message_id`는 각 세그먼트의 `chatting_history.id` — 이력 GET과 같은 식별자 공간.
+- `audio_media_key`/`video_media_key`는 예약 필드 — v1은 항상 빈 문자열, 클라이언트는 빈 값이면
+  미디어 재생을 스킵한다.
+- 인증: `Authorization: Bearer` 있으면 해당 member. 없으면 `DEBUG=true`에서만 dev 멤버 폴백,
+  `DEBUG=false`면 401 + `WWW-Authenticate: Bearer`.
+- 에러: 404(캐릭터), 422(검증), 502(LLM 실패 — 이때 이력 0행 보장, 재시도 안전).
+
+## Unstable Or Internal Details
+
+- `model` 문자열 값(프로바이더 전환에 따라 변동) — 표시는 가능하나 분기 금지.
+- 세그먼트 분절 기준의 내부 구현(`segmentation.py`) — 클라이언트는 배열만 소비한다.
+- 응답 지연(현재 planner ~1s + 생성 8~15s) — 클라이언트 read timeout은 60s 이상 권장.
+
+## Consumers
+
+- frontend-android `core/network/ChatApi.kt` (`ChatSendResponseDto` — snake_case `@SerialName`).
+- iOS(frontend2) — 연동 시 이 문서를 계약 기준으로 사용.
+
+## Producers
+
+- `app/api/routes/conversations.py::send_conversation_message` →
+  `app/services/character_chat/service.py::send_message`.
+
+## Change Guidelines
+
+- 필드 제거·의미 변경은 양 클라이언트 배포와 동기화해야 한다 — 서버만 먼저 배포하면 구 계약을
+  기대하는 클라이언트가 파싱 실패한다(v1.1 전환에서 실측: 구 서버 프로세스 + 신 클라이언트 조합이
+  같은 방식으로 깨짐. 계약 변경 배포는 서버 재기동 확인 포함).
+- 필드 추가는 안전(클라이언트가 unknown key 무시 설정).
+- 스트리밍 전환 시에도 세그먼트 단위 식별(`message_id`)과 배열 의미는 유지한다(ADR-0008 §5).
+
+## Related Tests
+
+- `tests/routes/test_conversations_send.py` — 201 형태, 404, 422, 401 게이트, dev 폴백.
+- `tests/services/character_chat/test_send_message.py` — 무저장 invariant, 세그먼트 순서.
+
+## Related Documents
+
+- [ADR-0007](../decisions/ADR-0007-character-chat-port.md), [ADR-0008](../decisions/ADR-0008-reply-bubble-segmentation.md)
+
+## Open Questions
+
+- **캐릭터 핸들 운반 갭**: 안드로이드가 표시명 lowercase("Vivian"→"vivian")로 `character_ref`를
+  유도한다. 표시명과 handle이 다른 캐릭터(비ASCII·복수 단어)가 추가되면 404로 깨진다.
+  두 번째 캐릭터 또는 캐릭터 목록 API 연동 전에, 클라이언트 내비게이션에 명시적 handle 필드를
+  운반하도록 교체해야 한다 (근거: `llmwiki/raw/2026-07-15-chat-v1-handle-contract-gap.md`).

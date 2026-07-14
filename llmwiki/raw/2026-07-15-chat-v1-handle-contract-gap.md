@@ -8,7 +8,7 @@ status: "archived"
 source_layer: "raw"
 event_type: "review_constraint"
 sensitivity: "normal"
-synthesis_status: "pending"
+synthesis_status: "ingested"
 owners:
   - "johnhuh619"
 tags:
@@ -22,7 +22,8 @@ related_docs:
 verification: "corroborated"
 created_at: "2026-07-15"
 updated_at: "2026-07-15"
-ingested_into: []
+ingested_into:
+  - "../contracts/CONTRACT-0001-conversation-send-message.md"
 ---
 # Chat v1 Android-Backend Character Handle Contract Gap
 

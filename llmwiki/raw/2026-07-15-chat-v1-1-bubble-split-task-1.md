@@ -8,7 +8,7 @@ status: "archived"
 source_layer: "raw"
 event_type: "intent"
 sensitivity: "normal"
-synthesis_status: "pending"
+synthesis_status: "ingested"
 owners:
   - "johnhuh619"
 tags:
@@ -25,7 +25,8 @@ related_docs:
 verification: "corroborated"
 created_at: "2026-07-15"
 updated_at: "2026-07-15"
-ingested_into: []
+ingested_into:
+  - "../decisions/ADR-0008-reply-bubble-segmentation.md"
 ---
 # Chat v1.1 bubble split Task 1 intent
 
