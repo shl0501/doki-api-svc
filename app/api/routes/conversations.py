@@ -3,17 +3,26 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_required_member_id
+from app.api.deps import get_member_id_allow_dev, get_required_member_id
 from app.api.schemas.conversation import (
     CallResponse,
     ConversationListResponse,
     ConversationRow,
     MessageItem,
     MessageListResponse,
+    ReplyItem,
+    SendMessageRequest,
+    SendMessageResponse,
 )
 from app.db.session import get_db
 from app.services.common.cursor import decode_cursor
 from app.services.conversation import end_call, list_conversations, list_messages, start_call
+from app.services.character_chat.planner import TurnPlanner
+from app.services.character_chat.service import (
+    get_chat_llm_client,
+    get_turn_planner,
+    send_message,
+)
 
 router = APIRouter(prefix="/api/v1", tags=["conversations"])
 
@@ -78,4 +87,36 @@ async def end(
     await db.commit()
     return CallResponse(
         call_id=call.id, status=call.status, started_at=call.started_at, ended_at=call.ended_at
+    )
+
+
+@router.post(
+    "/conversations/{character_ref}/messages",
+    response_model=SendMessageResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def send_conversation_message(
+    character_ref: str,
+    request: SendMessageRequest,
+    db: AsyncSession = Depends(get_db),
+    member_id: int = Depends(get_member_id_allow_dev),
+    chat_client=Depends(get_chat_llm_client),
+    planner: TurnPlanner = Depends(get_turn_planner),
+):
+    result = await send_message(
+        db,
+        member_id=member_id,
+        character_ref=character_ref,
+        message=request.message,
+        chat_client=chat_client,
+        planner=planner,
+    )
+    await db.commit()
+    return SendMessageResponse(
+        replies=[
+            ReplyItem(message_id=segment.message_id, reply=segment.content)
+            for segment in result.replies
+        ],
+        room_id=result.room_id,
+        model=result.model,
     )

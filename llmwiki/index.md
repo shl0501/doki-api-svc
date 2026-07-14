@@ -16,7 +16,7 @@ related_docs:
   - "log.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-07-09"
+updated_at: "2026-07-15"
 ---
 # LLMWiki Index
 
@@ -32,6 +32,7 @@ backend2의 사람·LLM 공용 knowledge portal이다. 작업 의도에 맞는 �
 | 목록·페이지네이션·커서 | [ADR-0005 Opaque Cursor](decisions/ADR-0005-opaque-cursor.md) |
 | 계층·서비스 경계·아키텍처 | [ADR-0006 Pragmatic Layered](decisions/ADR-0006-pragmatic-layered.md) |
 | 미디어 저장·S3 key·CDN·업로드 경로 | [ADR-0007 S3 / CDN Media Key Structure](decisions/ADR-0007-s3-media-key-structure.md) |
+| 캐릭터 채팅·페르소나·LLM 파이프라인 | [ADR-0008 Character Chat Port](decisions/ADR-0008-character-chat-port.md), [ADR-0009 Bubble Segmentation](decisions/ADR-0009-reply-bubble-segmentation.md), [CONTRACT-0001](contracts/CONTRACT-0001-conversation-send-message.md) |
 | API 표면 계약 확인 | `docs/api-spec.html`, `docs/implementation-status.html` |
 | wiki 문서 작성·유지보수 | [Policy](policy.md), [Maintenance Log](log.md) |
 
@@ -39,6 +40,7 @@ backend2의 사람·LLM 공용 knowledge portal이다. 작업 의도에 맞는 �
 
 - [Decisions](decisions/index.md) — 장기 아키텍처·제품 결정(ADR).
 - [Domains](domains/index.md) — 도메인 규칙·불변식.
+- [Contracts](contracts/index.md) — 경계 넘는 API·행동 계약.
 - [Raw Sources](raw/index.md) — 합성 근거가 된 원문 캡처.
 
 ## Authority

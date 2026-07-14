@@ -1,0 +1,129 @@
+import pytest
+from fastapi import HTTPException
+from sqlalchemy import func, select
+
+from app.models import Character, ChattingHistory, ChattingRoom, Member, Voice
+from app.services.character_chat.llm.types import ChatCompletion, LLMError
+from app.services.character_chat.planner import TurnPlanner
+from app.services.character_chat.service import send_message
+
+
+class FakeChatClient:
+    def __init__(self, *, fail: bool = False):
+        self.fail = fail
+
+    async def complete(self, request):
+        if self.fail:
+            raise LLMError("provider down")
+        return ChatCompletion(
+            content="나라끼리 붙는 거라고? 스케일 크네.\n\n근데 네가 뛰는 것도 아닌데 왜 그래?",
+            model="fake-model",
+        )
+
+
+def _planner_off() -> TurnPlanner:
+    return TurnPlanner(client=None, enabled=False)
+
+
+async def _seed(db) -> tuple[int, int]:
+    voice = Voice(description="test voice")
+    db.add(voice)
+    await db.flush()
+    character = Character(voice_id=voice.id, name="비비안 로웬", handle="vivian")
+    member = Member(nickname="tester", status="active", email="t@example.com")
+    db.add_all([character, member])
+    await db.flush()
+    return member.id, character.id
+
+
+async def test_send_message_creates_room_and_persists_turns(db):
+    member_id, character_id = await _seed(db)
+    result = await send_message(
+        db,
+        member_id=member_id,
+        character_ref="vivian",
+        message="안녕!",
+        chat_client=FakeChatClient(),
+        planner=_planner_off(),
+    )
+    assert [seg.content for seg in result.replies] == [
+        "나라끼리 붙는 거라고? 스케일 크네.",
+        "근데 네가 뛰는 것도 아닌데 왜 그래?",
+    ]
+    assert result.model == "fake-model"
+    room = await db.scalar(select(ChattingRoom).where(ChattingRoom.member_id == member_id))
+    assert room is not None and room.character_id == character_id
+    assert room.last_chatting_id == result.replies[-1].message_id
+    rows = list(
+        await db.scalars(
+            select(ChattingHistory)
+            .where(ChattingHistory.chatting_room_id == room.id)
+            .order_by(ChattingHistory.id)
+        )
+    )
+    assert [(r.sender_type, r.content) for r in rows] == [
+        ("user", "안녕!"),
+        ("character", "나라끼리 붙는 거라고? 스케일 크네."),
+        ("character", "근데 네가 뛰는 것도 아닌데 왜 그래?"),
+    ]
+    assert [r.id for r in rows[1:]] == [seg.message_id for seg in result.replies]
+
+
+async def test_second_message_reuses_room(db):
+    member_id, _ = await _seed(db)
+    for msg in ["안녕!", "오늘 뭐 해?"]:
+        await send_message(
+            db,
+            member_id=member_id,
+            character_ref="vivian",
+            message=msg,
+            chat_client=FakeChatClient(),
+            planner=_planner_off(),
+        )
+    room_count = await db.scalar(select(func.count()).select_from(ChattingRoom))
+    assert room_count == 1
+    history_count = await db.scalar(select(func.count()).select_from(ChattingHistory))
+    assert history_count == 6
+
+
+async def test_numeric_character_ref_resolves_by_id(db):
+    member_id, character_id = await _seed(db)
+    result = await send_message(
+        db,
+        member_id=member_id,
+        character_ref=str(character_id),
+        message="안녕!",
+        chat_client=FakeChatClient(),
+        planner=_planner_off(),
+    )
+    assert result.room_id > 0
+
+
+async def test_unknown_character_raises_404(db):
+    member_id, _ = await _seed(db)
+    with pytest.raises(HTTPException) as exc_info:
+        await send_message(
+            db,
+            member_id=member_id,
+            character_ref="nobody",
+            message="안녕!",
+            chat_client=FakeChatClient(),
+            planner=_planner_off(),
+        )
+    assert exc_info.value.status_code == 404
+
+
+async def test_llm_failure_persists_nothing(db):
+    member_id, _ = await _seed(db)
+    with pytest.raises(HTTPException) as exc_info:
+        await send_message(
+            db,
+            member_id=member_id,
+            character_ref="vivian",
+            message="안녕!",
+            chat_client=FakeChatClient(fail=True),
+            planner=_planner_off(),
+        )
+    assert exc_info.value.status_code == 502
+    history_count = await db.scalar(select(func.count()).select_from(ChattingHistory))
+    assert history_count == 0

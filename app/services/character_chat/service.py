@@ -1,0 +1,246 @@
+"""채팅 턴 오케스트레이션 (poc chat_turn.py 기본 경로의 async 재작성, 2026-07-15).
+
+흐름: 캐릭터 해석 → 방 get-or-create → 최근 N턴 로드 → planner(degrade 가능)
+→ drift → persona render → 프롬프트 조립 → chat LLM → user+assistant 턴 저장.
+invariant: 영속화는 chat LLM 성공 이후에만 (실패 시 502 + 무저장).
+commit은 라우트 책임 (기존 conversations 관례).
+"""
+
+import logging
+import time
+from dataclasses import dataclass
+from functools import lru_cache
+
+from fastapi import HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.config import get_settings
+from app.models.character.character import Character
+from app.models.chatting.chatting_history import ChattingHistory
+from app.models.chatting.chatting_room import ChattingRoom
+from app.models.member.member_character import MemberCharacter
+from app.services.character_chat.llm.client import (
+    build_chat_llm_client,
+    build_planner_llm_client,
+)
+from app.services.character_chat.llm.types import (
+    ChatCompletionRequest,
+    ChatMessage,
+    LLMError,
+)
+from app.services.character_chat.persona.drift import compute_drift
+from app.services.character_chat.persona.loader import load_character_card, load_persona_spec
+from app.services.character_chat.persona.renderer import render
+from app.services.character_chat.planner import TurnPlanner
+from app.services.character_chat.prompt import PromptBuilder, PromptContextTurn
+from app.services.character_chat.segmentation import split_reply
+
+logger = logging.getLogger(__name__)
+
+# poc 기본 밴드 스텁 — relationship 기능 미이식 (스펙 §3 Out)
+_RELATIONSHIP_BAND = "early"
+_ROLE_MAP = {"user": "user", "character": "assistant"}
+
+
+@dataclass(frozen=True)
+class ReplySegment:
+    message_id: int
+    content: str
+
+
+@dataclass(frozen=True)
+class SendMessageResult:
+    replies: tuple[ReplySegment, ...]
+    model: str
+    room_id: int
+    user_message_id: int
+
+
+@lru_cache
+def get_chat_llm_client():
+    return build_chat_llm_client(get_settings())
+
+
+@lru_cache
+def get_turn_planner() -> TurnPlanner:
+    settings = get_settings()
+    return TurnPlanner(
+        client=build_planner_llm_client(settings), enabled=settings.planner_enabled
+    )
+
+
+async def _resolve_character(db: AsyncSession, character_ref: str) -> Character:
+    if character_ref.isdigit():
+        character = await db.get(Character, int(character_ref))
+    else:
+        character = await db.scalar(
+            select(Character).where(Character.handle == character_ref)
+        )
+    if character is None or not character.handle:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="캐릭터를 찾을 수 없습니다."
+        )
+    return character
+
+
+async def _get_or_create_room(
+    db: AsyncSession, *, member_id: int, character_id: int
+) -> ChattingRoom:
+    room = await db.scalar(
+        select(ChattingRoom).where(
+            ChattingRoom.member_id == member_id,
+            ChattingRoom.character_id == character_id,
+        )
+    )
+    if room is not None:
+        return room
+    member_character = await db.scalar(
+        select(MemberCharacter).where(
+            MemberCharacter.member_id == member_id,
+            MemberCharacter.character_id == character_id,
+        )
+    )
+    if member_character is None:
+        member_character = MemberCharacter(member_id=member_id, character_id=character_id)
+        db.add(member_character)
+        await db.flush()
+    room = ChattingRoom(
+        member_character_id=member_character.id,
+        member_id=member_id,
+        character_id=character_id,
+    )
+    db.add(room)
+    await db.flush()
+    return room
+
+
+async def _recent_turns(
+    db: AsyncSession, room_id: int, limit: int
+) -> list[PromptContextTurn]:
+    rows = list(
+        await db.scalars(
+            select(ChattingHistory)
+            .where(
+                ChattingHistory.chatting_room_id == room_id,
+                ChattingHistory.message_type == "text",
+                ChattingHistory.content.is_not(None),
+            )
+            .order_by(ChattingHistory.created_at.desc(), ChattingHistory.id.desc())
+            .limit(limit)
+        )
+    )
+    rows.reverse()  # 오래된 → 최근
+    return [
+        PromptContextTurn(role=_ROLE_MAP[row.sender_type], content=row.content)
+        for row in rows
+        if row.sender_type in _ROLE_MAP
+    ]
+
+
+async def send_message(
+    db: AsyncSession,
+    *,
+    member_id: int,
+    character_ref: str,
+    message: str,
+    chat_client,
+    planner: TurnPlanner,
+) -> SendMessageResult:
+    settings = get_settings()
+    character = await _resolve_character(db, character_ref)
+    room = await _get_or_create_room(db, member_id=member_id, character_id=character.id)
+    turns = await _recent_turns(db, room.id, settings.context_turn_limit)
+
+    planner_started = time.perf_counter()
+    plan = await planner.plan(user_message=message, recent_turns=turns)
+    planner_ms = (
+        plan.elapsed_ms
+        if plan.elapsed_ms is not None
+        else (time.perf_counter() - planner_started) * 1000
+    )
+
+    data_dir = str(settings.character_data_dir)
+    spec = load_persona_spec(data_dir, character.handle)
+    card = load_character_card(data_dir, character.handle)
+    recent_character_utterances = tuple(
+        turn.content for turn in turns if turn.role == "assistant"
+    )[-10:]
+    drift_level = compute_drift(recent_character_utterances, spec.voice_spec)
+    rendered = render(
+        spec=spec,
+        situation_tags=plan.situation_tags,
+        relationship_band=_RELATIONSHIP_BAND,
+        drift_level=drift_level,
+        exemplar_rotation=len(turns),
+        user_message=message,
+        skill=None,
+    )
+    window = PromptBuilder().build_prompt_window(
+        character_card=card,
+        user_message=message,
+        recent_turns=turns,
+        long_term_memories=[],
+        compressed_context=None,
+        rendered_persona=rendered,
+        world_context=None,
+    )
+    prompt_messages = [
+        ChatMessage(role=m["role"], content=m["content"])
+        for m in window.to_chat_messages(system_separator="\n")
+    ]
+
+    generation_started = time.perf_counter()
+    try:
+        completion = await chat_client.complete(
+            ChatCompletionRequest(messages=prompt_messages)
+        )
+    except LLMError as exc:
+        logger.warning(
+            "chat_turn.failed room_id=%s llm_client=%s error=%s",
+            room.id,
+            type(chat_client).__name__,
+            exc,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="캐릭터 응답 생성에 실패했습니다.",
+        ) from exc
+    generation_ms = (time.perf_counter() - generation_started) * 1000
+
+    user_row = ChattingHistory(
+        chatting_room_id=room.id, sender_type="user", message_type="text", content=message
+    )
+    db.add(user_row)
+    await db.flush()
+    reply_segments: list[ReplySegment] = []
+    for segment in split_reply(completion.content):
+        segment_row = ChattingHistory(
+            chatting_room_id=room.id,
+            sender_type="character",
+            message_type="text",
+            content=segment,
+        )
+        db.add(segment_row)
+        await db.flush()
+        reply_segments.append(ReplySegment(message_id=segment_row.id, content=segment))
+    room.last_chatting_id = reply_segments[-1].message_id
+    await db.flush()
+
+    logger.info(
+        "chat_turn.completed room_id=%s planner_ms=%.0f planner_degraded=%s "
+        "generation_ms=%.0f model=%s segments=%d context_turns=%d",
+        room.id,
+        planner_ms,
+        plan.degraded,
+        generation_ms,
+        completion.model,
+        len(reply_segments),
+        len(turns),
+    )
+    return SendMessageResult(
+        replies=tuple(reply_segments),
+        model=completion.model,
+        room_id=room.id,
+        user_message_id=user_row.id,
+    )
