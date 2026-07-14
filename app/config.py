@@ -1,10 +1,13 @@
 from functools import lru_cache
+from pathlib import Path
+from typing import Literal
 
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEV_JWT_SECRET = "dokilabs-dev-secret-change-in-production"
 MIN_JWT_SECRET_LENGTH = 32
+ChatLLMProvider = Literal["stub", "solar", "grok", "openai", "gemini"]
 
 
 class Settings(BaseSettings):
@@ -32,6 +35,30 @@ class Settings(BaseSettings):
     jwt_expire_minutes: int = 60 * 24 * 7
     cors_origins: str = ""
     allowed_hosts: str = ""
+
+    # --- character chat (poc 이식 — docs/superpowers/specs/2026-07-15-character-chat-port-design.md) ---
+    chat_llm_provider: ChatLLMProvider = "gemini"
+    gemini_api_key: str | None = None
+    gemini_model: str = "gemini-3.1-pro-preview"
+    gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai/"
+    gemini_reasoning_effort: str | None = None  # None=모델 기본. pro-preview 바닥은 "low"
+    xai_api_key: str | None = None
+    grok_model: str = "grok-4.5"
+    xai_base_url: str = "https://api.x.ai/v1"
+    solar_api_key: str | None = None
+    solar_model: str = "solar-pro3"
+    upstage_base_url: str = "https://api.upstage.ai/v1"
+    openai_api_key: str | None = None
+    openai_model: str = "gpt-5.4-mini"
+    openai_base_url: str = "https://api.openai.com/v1"
+    # planner: 검증 구성 유지(poc ADR-0010) — 비-reasoning grok 고정.
+    # 전환 검토는 poc 별도 스펙(planner-model-switch predesign) 진행 중, env로 추종.
+    planner_enabled: bool = True
+    planner_llm_provider: ChatLLMProvider = "grok"
+    planner_llm_model: str | None = "grok-4.20-0309-non-reasoning"
+    planner_timeout_seconds: float = 3.0
+    context_turn_limit: int = 80
+    character_data_dir: Path = Path("data/characters")
 
     @property
     def google_audiences(self) -> tuple[str, ...]:
