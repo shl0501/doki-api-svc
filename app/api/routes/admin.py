@@ -363,6 +363,28 @@ async def db_table_rows(
     }
 
 
+@router.get("/db/schema", dependencies=[Depends(require_admin)])
+async def db_schema():
+    """전체 테이블·컬럼·외래키 스키마(메타데이터 기반) — 관계도(ERD)용."""
+    tables = []
+    for name, table in sorted(Base.metadata.tables.items()):
+        columns = []
+        for col in table.columns:
+            fk_target = None
+            if col.foreign_keys:
+                fk = next(iter(col.foreign_keys))
+                fk_target = fk.column.table.name
+            columns.append({
+                "name": col.name,
+                "type": str(col.type),
+                "pk": bool(col.primary_key),
+                "nullable": bool(col.nullable),
+                "fk": fk_target,
+            })
+        tables.append({"name": name, "columns": columns})
+    return {"tables": tables}
+
+
 # ---- 관리자 페이지(HTML) — 백엔드가 개발/운영 편의로 서빙 ----
 page_router = APIRouter(tags=["admin"])
 _ADMIN_HTML = Path(__file__).resolve().parents[2] / "static" / "admin.html"

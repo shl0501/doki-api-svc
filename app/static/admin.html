@@ -93,6 +93,10 @@
   table.db td { color:#d3d9e8; max-width:360px; overflow:hidden; text-overflow:ellipsis; }
   table.db tr:hover td { background:#1f2738; }
   table.db td.nul { color:var(--faint); font-style:italic; }
+  .erdwrap { position:relative; height:74vh; border:1px solid var(--border); border-radius:12px;
+    overflow:hidden; background:var(--panel); }
+  #erd { display:block; width:100%; height:100%; cursor:grab; touch-action:none; }
+  #erd.grabbing { cursor:grabbing; }
 </style>
 </head>
 <body>
@@ -113,6 +117,7 @@
     <div class="nav">
       <button class="btn navbtn on" id="navMedia">미디어</button>
       <button class="btn navbtn" id="navDb">DB 뷰어</button>
+      <button class="btn navbtn" id="navErd">관계도</button>
     </div>
     <span class="sp"></span>
     <button class="btn ghost" id="logout">로그아웃</button>
@@ -180,6 +185,15 @@
       <span class="empty" id="dbInfo" style="padding:0"></span>
     </div>
     <div id="dbGrid" class="dbwrap"></div>
+  </div>
+
+  <div class="wrap hidden" id="erdSection">
+    <div class="bar">
+      <span class="empty" id="erdInfo" style="padding:0">테이블 관계도 — 노드 드래그·휠 확대·호버 강조</span>
+      <span class="sp"></span>
+      <button class="btn" id="erdFit">화면 맞춤</button>
+    </div>
+    <div class="erdwrap" id="erdWrap"><canvas id="erd"></canvas></div>
   </div>
 </div>
 
@@ -364,15 +378,15 @@ catEl.addEventListener("change", ()=>{ staged=null; $("#picked").textContent="�
 
 // ---- 뷰 전환 (미디어 / DB) ----
 function setView(v){
-  const media = v === "media";
-  $("#mediaSection").classList.toggle("hidden", !media);
-  $("#dbSection").classList.toggle("hidden", media);
-  $("#navMedia").classList.toggle("on", media);
-  $("#navDb").classList.toggle("on", !media);
-  if (!media && !$("#dbTable").options.length) loadDbTables();
+  const S = { media:"#mediaSection", db:"#dbSection", erd:"#erdSection" };
+  const N = { media:"#navMedia", db:"#navDb", erd:"#navErd" };
+  for (const k in S){ $(S[k]).classList.toggle("hidden", k!==v); $(N[k]).classList.toggle("on", k===v); }
+  if (v==="db" && !$("#dbTable").options.length) loadDbTables();
+  if (v==="erd") Erd.open(); else Erd.pause();
 }
 $("#navMedia").addEventListener("click", ()=>setView("media"));
 $("#navDb").addEventListener("click", ()=>setView("db"));
+$("#navErd").addEventListener("click", ()=>setView("erd"));
 
 // ---- DB 뷰어 ----
 async function loadDbTables(){
@@ -407,6 +421,106 @@ async function loadDbRows(){
 }
 $("#dbTable").addEventListener("change", loadDbRows);
 $("#dbLoad").addEventListener("click", loadDbRows);
+
+// ---- 관계도(ERD) : /db/schema 기반 force-directed 그래프 ----
+const Erd = (() => {
+  const canvas = $("#erd"), wrap = $("#erdWrap");
+  const ctx = canvas.getContext("2d");
+  const PALETTE = ["#6d8bff","#a879f0","#3fb9b0","#d9a441","#e8709a","#57b368","#e08a4c","#5aa9e6"];
+  const HEAD=26, ROW=17, PADX=10, RRAD=8;
+  let W=0,H=0,dpr=1, nodes=[], edges=[], byName={}, raf=null, alpha=1, running=false, loaded=false, fitted=false;
+  let hover=null, drag=null, panning=false, last={x:0,y:0};
+  const view={s:1,tx:0,ty:0};
+  const colorFor = n => { let h=0; for(const c of n) h=(h*31+c.charCodeAt(0))>>>0; return PALETTE[h%PALETTE.length]; };
+
+  function build(tables){
+    ctx.font = "600 12px ui-monospace,Menlo,monospace";
+    nodes = tables.map((t,i)=>{
+      const a=(i/tables.length)*Math.PI*2;
+      let w=0; ctx.font="600 12px ui-monospace,Menlo,monospace"; w=ctx.measureText(t.name).width+24;
+      ctx.font="11px ui-monospace,Menlo,monospace";
+      for(const c of t.columns) w=Math.max(w, ctx.measureText(c.name+"  "+c.type).width+GUTP());
+      return { name:t.name, cols:t.columns, color:colorFor(t.name),
+        x:Math.cos(a)*520+(i%5)*30, y:Math.sin(a)*360+(i%3)*30,
+        vx:0,vy:0, w:Math.max(150,w), h:HEAD+t.columns.length*ROW+6 };
+    });
+    byName = Object.fromEntries(nodes.map(n=>[n.name,n]));
+    edges=[];
+    nodes.forEach(n=>n.cols.forEach((c,ci)=>{ if(c.fk && byName[c.fk]) edges.push({s:n,t:byName[c.fk],ci,color:byName[c.fk].color}); }));
+  }
+  function GUTP(){ return 14+PADX*2; }
+  function resize(){ dpr=Math.min(2,devicePixelRatio||1); W=wrap.clientWidth; H=wrap.clientHeight; canvas.width=W*dpr; canvas.height=H*dpr; }
+  function fit(){
+    let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
+    nodes.forEach(n=>{x0=Math.min(x0,n.x-n.w/2);y0=Math.min(y0,n.y-n.h/2);x1=Math.max(x1,n.x+n.w/2);y1=Math.max(y1,n.y+n.h/2);});
+    const bw=x1-x0,bh=y1-y0; if(!isFinite(bw))return;
+    view.s=Math.max(0.15,Math.min((W-80)/bw,(H-80)/bh,1.1));
+    view.tx=W/2-(x0+bw/2)*view.s; view.ty=H/2-(y0+bh/2)*view.s;
+  }
+  function physics(){
+    edges.forEach(e=>{ let dx=e.t.x-e.s.x,dy=e.t.y-e.s.y,d=Math.hypot(dx,dy)||.01,rest=(e.s.w+e.t.w)/2+90,f=(d-rest)*.02,ux=dx/d,uy=dy/d; e.s.vx+=ux*f;e.s.vy+=uy*f;e.t.vx-=ux*f;e.t.vy-=uy*f; });
+    nodes.forEach(n=>{ n.vx+=(0-n.x)*.004; n.vy+=(0-n.y)*.004; });
+    const M=24;
+    for(let i=0;i<nodes.length;i++)for(let j=i+1;j<nodes.length;j++){const a=nodes[i],b=nodes[j];
+      const ox=(a.w+b.w)/2+M-Math.abs(a.x-b.x), oy=(a.h+b.h)/2+M-Math.abs(a.y-b.y);
+      if(ox>0&&oy>0){ if(ox<oy){const p=(a.x<b.x?-1:1)*ox*.25;a.vx+=p;b.vx-=p;} else {const p=(a.y<b.y?-1:1)*oy*.25;a.vy+=p;b.vy-=p;} }}
+    let ke=0; nodes.forEach(n=>{ if(n===drag){n.vx=n.vy=0;return;} n.vx*=.86;n.vy*=.86; const sp=Math.hypot(n.vx,n.vy); if(sp>18){n.vx=n.vx/sp*18;n.vy=n.vy/sp*18;} n.x+=n.vx;n.y+=n.vy; ke+=n.vx*n.vx+n.vy*n.vy; });
+    return ke;
+  }
+  function rrect(x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath();}
+  function anchors(e){const s=e.s,t=e.t;const sy=(s.y-s.h/2)+HEAD+(e.ci+.5)*ROW,ty=(t.y-t.h/2)+HEAD+.5*ROW;const sR=t.x>=s.x,tR=s.x>t.x;return{sx:sR?s.x+s.w/2:s.x-s.w/2,sy,tx:tR?t.x+t.w/2:t.x-t.w/2,ty,sR,tR};}
+  function draw(){
+    ctx.setTransform(dpr,0,0,dpr,0,0); ctx.clearRect(0,0,W,H); ctx.translate(view.tx,view.ty); ctx.scale(view.s,view.s);
+    const on = n => !hover || n===hover || edges.some(e=>(e.s===hover&&e.t===n)||(e.t===hover&&e.s===n));
+    edges.forEach(e=>{ const lit=!hover||e.s===hover||e.t===hover; const A=anchors(e); const k=Math.max(30,Math.abs(A.tx-A.sx)*.4);
+      ctx.globalAlpha=lit?.8:.06; ctx.strokeStyle=e.color; ctx.lineWidth=lit?1.6:1;
+      ctx.beginPath(); ctx.moveTo(A.sx,A.sy); ctx.bezierCurveTo(A.sx+(A.sR?k:-k),A.sy,A.tx+(A.tR?k:-k),A.ty,A.tx,A.ty); ctx.stroke();
+      const dir=A.tR?-1:1; ctx.beginPath(); ctx.moveTo(A.tx,A.ty); ctx.lineTo(A.tx+dir*6,A.ty-4); ctx.lineTo(A.tx+dir*6,A.ty+4); ctx.closePath(); ctx.fillStyle=e.color; ctx.fill();
+    });
+    ctx.globalAlpha=1;
+    nodes.forEach(n=>{ const lit=on(n); ctx.globalAlpha=lit?1:.2; const x=n.x-n.w/2,y=n.y-n.h/2;
+      rrect(x,y,n.w,n.h,RRAD); ctx.fillStyle="#0f1420"; ctx.fill();
+      ctx.save(); rrect(x,y,n.w,n.h,RRAD); ctx.clip(); ctx.fillStyle=n.color+"33"; ctx.fillRect(x,y,n.w,HEAD); ctx.restore();
+      ctx.fillStyle=n.color; ctx.beginPath(); ctx.arc(x+PADX+3,y+HEAD/2,3,0,7); ctx.fill();
+      ctx.font="600 12px ui-monospace,Menlo,monospace"; ctx.textAlign="left"; ctx.textBaseline="middle"; ctx.fillStyle="#f0f3fa";
+      ctx.fillText(n.name, x+PADX+12, y+HEAD/2);
+      n.cols.forEach((c,i)=>{ const cy=y+HEAD+i*ROW+ROW/2;
+        if(i>0){ctx.strokeStyle="rgba(255,255,255,.05)";ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(x+5,cy-ROW/2);ctx.lineTo(x+n.w-5,cy-ROW/2);ctx.stroke();}
+        if(c.pk){ctx.fillStyle="#e6b84f";rrect(x+PADX,cy-3,7,6,2);ctx.fill();}
+        else if(c.fk){ctx.strokeStyle=(byName[c.fk]?.color)||n.color;ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(x+PADX+3,cy,3,0,7);ctx.stroke();}
+        else {ctx.fillStyle="rgba(255,255,255,.16)";ctx.beginPath();ctx.arc(x+PADX+3,cy,1.4,0,7);ctx.fill();}
+        ctx.font="11px ui-monospace,Menlo,monospace"; ctx.textAlign="left"; ctx.fillStyle=c.pk?"#e6b84f":"#d3d9e8"; ctx.fillText(c.name, x+PADX+14, cy);
+        ctx.textAlign="right"; ctx.fillStyle="rgba(230,234,241,.32)"; ctx.fillText(c.type, x+n.w-PADX, cy);
+      });
+      rrect(x,y,n.w,n.h,RRAD); ctx.lineWidth=n===hover?2.2:1.2; ctx.strokeStyle=n.color; ctx.stroke();
+    });
+    ctx.globalAlpha=1;
+  }
+  function tick(){ if(!running){raf=null;return;} if(alpha>.02||drag){ const ke=physics(); alpha*=.99; if(ke<.05&&!drag){alpha=0; if(!fitted){fit();fitted=true;}} } draw(); raf=requestAnimationFrame(tick); }
+  function toWorld(sx,sy){return{x:(sx-view.tx)/view.s,y:(sy-view.ty)/view.s};}
+  function pick(sx,sy){const w=toWorld(sx,sy);for(let i=nodes.length-1;i>=0;i--){const n=nodes[i];if(Math.abs(w.x-n.x)<=n.w/2&&Math.abs(w.y-n.y)<=n.h/2)return n;}return null;}
+  canvas.addEventListener("pointermove",e=>{const r=canvas.getBoundingClientRect(),px=e.clientX-r.left,py=e.clientY-r.top;
+    if(drag){const w=toWorld(px,py);drag.x=w.x;drag.y=w.y;alpha=Math.max(alpha,.2);return;}
+    if(panning){view.tx+=px-last.x;view.ty+=py-last.y;last={x:px,y:py};if(alpha<.02)draw();return;}
+    const h=pick(px,py); if(h!==hover){hover=h;canvas.style.cursor=h?"pointer":"grab";if(alpha<.02)draw();}});
+  canvas.addEventListener("pointerdown",e=>{const r=canvas.getBoundingClientRect(),px=e.clientX-r.left,py=e.clientY-r.top;const n=pick(px,py);canvas.setPointerCapture(e.pointerId);if(n)drag=n;else{panning=true;last={x:px,y:py};}canvas.classList.add("grabbing");});
+  canvas.addEventListener("pointerup",()=>{drag=null;panning=false;canvas.classList.remove("grabbing");});
+  canvas.addEventListener("pointerleave",()=>{if(!drag&&!panning){hover=null;if(alpha<.02)draw();}});
+  canvas.addEventListener("wheel",e=>{e.preventDefault();const r=canvas.getBoundingClientRect(),px=e.clientX-r.left,py=e.clientY-r.top,b=toWorld(px,py);view.s=Math.max(.15,Math.min(2.4,view.s*Math.exp(-e.deltaY*.0014)));view.tx=px-b.x*view.s;view.ty=py-b.y*view.s;if(alpha<.02)draw();},{passive:false});
+  $("#erdFit").addEventListener("click",()=>{fit();if(alpha<.02)draw();});
+  return {
+    async open(){
+      running=true;
+      if(!loaded){
+        try{ const d=await api("/db/schema"); resize(); build(d.tables); fit(); loaded=true;
+          new ResizeObserver(()=>{resize();if(alpha<.02)draw();}).observe(wrap);
+        }catch(err){ toast(err.message,"err"); return; }
+      }
+      alpha=Math.max(alpha,.3); if(!raf) raf=requestAnimationFrame(tick);
+    },
+    pause(){ running=false; },
+  };
+})();
 
 // boot
 show(!!token); updateDropState();
