@@ -16,6 +16,8 @@ def s3_on(monkeypatch):
     store = {}  # asset_id -> asset dict
 
     monkeypatch.setattr("app.services.storage.s3_enabled", lambda: True)
+    # 키 규약을 결정적으로: prefix 없음(mock key와 asset_prefix가 일치하도록)
+    monkeypatch.setattr(get_settings(), "aws_s3_prefix", "", raising=False)
 
     def _upload(*, character_id, category, content, filename, content_type=None):
         asset_id = f"asset{len(store)}"
@@ -132,3 +134,169 @@ async def test_media_503_when_storage_disabled(client, admin_pw, monkeypatch):
     tok = await _token(client)
     r = await client.get("/api/v1/admin/characters/42/media", headers=_auth(tok))
     assert r.status_code == 503
+
+
+# ---------------- catalog(chat/call) 영상 + 설명(DB 연동) ----------------
+async def _seed_character(db):
+    from app.models.character.character import Character
+    from app.models.media.voice import Voice
+    voice = Voice(); db.add(voice); await db.flush()
+    char = Character(voice_id=voice.id, name="테스트캐릭터"); db.add(char); await db.flush()
+    return char.id
+
+
+async def test_catalog_upload_stores_description_and_triggers(client, db, admin_pw, s3_on):
+    from sqlalchemy import func, select
+    from app.models.video.character_video import CharacterVideo
+    from app.models.video.character_video_trigger import CharacterVideoTrigger
+    cid = await _seed_character(db)
+    tok = await _token(client)
+
+    up = await client.post(f"/api/v1/admin/characters/{cid}/media", headers=_auth(tok),
+                           data={"category": "calls", "description": "밝게 인사하며 손 흔드는 영상",
+                                 "trigger": "greeting, 인사, greeting", "emotion": "happy"},
+                           files={"file": ("hi.mp4", b"\x00\x00vid", "video/mp4")})
+    assert up.status_code == 201, up.text
+    body = up.json()
+    assert body["video_id"] is not None
+    assert body["description"] == "밝게 인사하며 손 흔드는 영상"
+    assert body["triggers"] == ["greeting", "인사"]  # 중복 제거
+
+    # character_video + trigger 행 확인
+    cv = await db.get(CharacterVideo, body["video_id"])
+    assert cv is not None and cv.context == "calls" and cv.emotion == "happy"
+    trigs = (await db.execute(
+        select(CharacterVideoTrigger.value).where(
+            CharacterVideoTrigger.character_video_id == cv.id))).scalars().all()
+    assert sorted(trigs) == sorted(["greeting", "인사"])
+
+    # 목록이 설명·트리거와 함께 반환
+    lst = await client.get(f"/api/v1/admin/characters/{cid}/media?category=calls", headers=_auth(tok))
+    item = lst.json()["items"][0]
+    assert item["description"] == "밝게 인사하며 손 흔드는 영상"
+    assert sorted(item["triggers"]) == sorted(["greeting", "인사"])
+
+    # 삭제 시 character_video·trigger 모두 제거
+    dele = await client.delete(
+        f"/api/v1/admin/characters/{cid}/media/{body['asset_id']}?category=calls", headers=_auth(tok))
+    assert dele.status_code == 200 and dele.json()["deleted"] is True
+    assert await db.get(CharacterVideo, body["video_id"]) is None
+    assert (await db.scalar(select(func.count()).select_from(CharacterVideoTrigger))) == 0
+
+
+async def test_catalog_update_description_and_triggers(client, db, admin_pw, s3_on):
+    from sqlalchemy import select
+    from app.models.video.character_video_trigger import CharacterVideoTrigger
+    cid = await _seed_character(db)
+    tok = await _token(client)
+
+    up = await client.post(f"/api/v1/admin/characters/{cid}/media", headers=_auth(tok),
+                           data={"category": "calls", "description": "원래 설명", "trigger": "인사"},
+                           files={"file": ("hi.mp4", b"vid", "video/mp4")})
+    asset_id = up.json()["asset_id"]
+
+    # 수정 (설명·트리거 전체 대체)
+    patch = await client.patch(
+        f"/api/v1/admin/characters/{cid}/media/{asset_id}?category=calls", headers=_auth(tok),
+        json={"description": "수정된 설명", "triggers": ["greeting", "hello"], "emotion": "happy"})
+    assert patch.status_code == 200, patch.text
+    assert patch.json()["description"] == "수정된 설명"
+    assert sorted(patch.json()["triggers"]) == ["greeting", "hello"]
+
+    # DB 반영 확인 (트리거 교체됨)
+    trigs = (await db.execute(select(CharacterVideoTrigger.value))).scalars().all()
+    assert sorted(trigs) == ["greeting", "hello"]
+
+    # 목록에도 반영
+    lst = await client.get(f"/api/v1/admin/characters/{cid}/media?category=calls", headers=_auth(tok))
+    item = lst.json()["items"][0]
+    assert item["description"] == "수정된 설명"
+    assert sorted(item["triggers"]) == ["greeting", "hello"]
+
+
+async def test_update_rejects_noncatalog_category(client, db, admin_pw, s3_on):
+    tok = await _token(client)
+    r = await client.patch("/api/v1/admin/characters/42/media/whatever?category=gallery",
+                           headers=_auth(tok), json={"description": "x", "triggers": []})
+    assert r.status_code == 400
+
+
+async def test_catalog_upload_unknown_character_404(client, db, admin_pw, s3_on):
+    tok = await _token(client)
+    r = await client.post("/api/v1/admin/characters/999999/media", headers=_auth(tok),
+                          data={"category": "calls", "description": "x"},
+                          files={"file": ("hi.mp4", b"vid", "video/mp4")})
+    assert r.status_code == 404
+
+
+# ---------------- profile → character_media (여러 장·순서) ----------------
+async def test_profile_upload_creates_ordered_character_media(client, db, admin_pw, s3_on):
+    from sqlalchemy import select
+    from app.models.character.character_media import CharacterMedia
+    cid = await _seed_character(db)
+    tok = await _token(client)
+
+    orders = []
+    for i in range(3):
+        up = await client.post(f"/api/v1/admin/characters/{cid}/media", headers=_auth(tok),
+                               data={"category": "profile"},
+                               files={"file": (f"p{i}.png", b"x" * (i + 1), "image/png")})
+        assert up.status_code == 201, up.text
+        orders.append(up.json()["content_order"])
+    assert orders == [0, 1, 2]  # 업로드 순서대로 순번
+
+    rows = (await db.execute(
+        select(CharacterMedia.content_order).where(
+            CharacterMedia.character_id == cid, CharacterMedia.usage_type == "profile"
+        ).order_by(CharacterMedia.content_order))).scalars().all()
+    assert rows == [0, 1, 2]
+
+    # 목록은 순서대로
+    lst = await client.get(f"/api/v1/admin/characters/{cid}/media?category=profile", headers=_auth(tok))
+    assert lst.json()["count"] == 3
+    assert [it["content_order"] for it in lst.json()["items"]] == [0, 1, 2]
+
+    # 삭제 시 character_media 행도 제거
+    aid = lst.json()["items"][0]["asset_id"]
+    dele = await client.delete(f"/api/v1/admin/characters/{cid}/media/{aid}?category=profile", headers=_auth(tok))
+    assert dele.json()["deleted"] is True
+    lst2 = await client.get(f"/api/v1/admin/characters/{cid}/media?category=profile", headers=_auth(tok))
+    assert lst2.json()["count"] == 2
+
+
+# ---------------- DB 뷰어 ----------------
+async def test_db_viewer_tables_and_rows(client, db, admin_pw, s3_on):
+    cid = await _seed_character(db)
+    tok = await _token(client)
+    tabs = await client.get("/api/v1/admin/db/tables", headers=_auth(tok))
+    names = [t["name"] for t in tabs.json()["tables"]]
+    assert "character" in names and "character_video" in names
+
+    rows = await client.get("/api/v1/admin/db/tables/character", headers=_auth(tok))
+    assert rows.status_code == 200
+    assert "id" in rows.json()["columns"]
+    assert rows.json()["total"] >= 1
+
+
+async def test_db_viewer_unknown_table_404(client, admin_pw):
+    tok = await _token(client)
+    r = await client.get("/api/v1/admin/db/tables/no_such_table", headers=_auth(tok))
+    assert r.status_code == 404
+
+
+async def test_db_viewer_requires_admin(client, admin_pw):
+    r = await client.get("/api/v1/admin/db/tables")
+    assert r.status_code == 401
+
+
+async def test_noncatalog_upload_does_not_touch_db(client, db, admin_pw, s3_on):
+    from sqlalchemy import func, select
+    from app.models.video.character_video import CharacterVideo
+    tok = await _token(client)
+    r = await client.post("/api/v1/admin/characters/42/media", headers=_auth(tok),
+                          data={"category": "gallery", "description": "무시됨"},
+                          files={"file": ("a.png", b"x", "image/png")})
+    assert r.status_code == 201
+    assert r.json()["video_id"] is None
+    count = await db.scalar(select(func.count()).select_from(CharacterVideo))
+    assert count == 0

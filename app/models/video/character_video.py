@@ -12,6 +12,7 @@ from app.db.base import Base
 if TYPE_CHECKING:
     from app.models.character.character import Character
     from app.models.media.media import Media
+    from app.models.video.character_video_trigger import CharacterVideoTrigger
 
 
 class CharacterVideo(Base):
@@ -38,7 +39,6 @@ class CharacterVideo(Base):
         index=True,
     )
     context: Mapped[str] = mapped_column(String(50), nullable=False)
-    trigger: Mapped[Optional[str]] = mapped_column(String(100))
     description: Mapped[Optional[str]] = mapped_column(Text)
     emotion: Mapped[Optional[str]] = mapped_column(String(50))
     intent: Mapped[Optional[str]] = mapped_column(String(50))
@@ -54,3 +54,7 @@ class CharacterVideo(Base):
 
     character: Mapped["Character"] = relationship(back_populates="videos")
     media: Mapped["Media"] = relationship(back_populates="character_videos")
+    triggers: Mapped[list["CharacterVideoTrigger"]] = relationship(
+        back_populates="character_video",
+        cascade="all, delete-orphan",
+    )

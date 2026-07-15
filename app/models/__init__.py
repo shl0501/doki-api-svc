@@ -25,9 +25,11 @@ from app.models.shorts.shorts import Shorts
 from app.models.shorts.shorts_like import ShortsLike
 from app.models.video.video_chatting import VideoChatting
 from app.models.video.character_video import CharacterVideo
+from app.models.video.character_video_trigger import CharacterVideoTrigger
 
 __all__ = [
     "CharacterVideo",
+    "CharacterVideoTrigger",
     "AuthSession",
     "Character",
     "CharacterFollow",
