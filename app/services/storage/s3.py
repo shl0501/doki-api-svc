@@ -74,6 +74,16 @@ def _parse_key(key: str) -> dict | None:
     return {"character_id": cid, "category": category, "asset_id": asset_id, "variant": variant}
 
 
+def asset_id_from_key(key: str) -> str | None:
+    meta = _parse_key(key)
+    return meta["asset_id"] if meta else None
+
+
+def asset_prefix(character_id: int, category: str, asset_id: str) -> str:
+    """asset 폴더의 S3 key prefix (DB file_store.key 매칭·S3 삭제 공용)."""
+    return _prefixed(f"characters/{character_id}/{category}/{asset_id}/")
+
+
 def upload(
     *,
     character_id: int,
