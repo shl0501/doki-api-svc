@@ -9,6 +9,7 @@ from app.db.base import Base
 
 if TYPE_CHECKING:
     from app.models.character.character_follow import CharacterFollow
+    from app.models.character.character_swipe import CharacterSwipe
     from app.models.chatting.chatting_room import ChattingRoom
     from app.models.credit.credit_history import CreditHistory
     from app.models.gallery.gallery_like import GalleryLike
@@ -81,6 +82,10 @@ class Member(Base):
         cascade="all, delete-orphan",
     )
     auth_sessions: Mapped[list["AuthSession"]] = relationship(
+        back_populates="member",
+        cascade="all, delete-orphan",
+    )
+    character_swipes: Mapped[list["CharacterSwipe"]] = relationship(
         back_populates="member",
         cascade="all, delete-orphan",
     )
