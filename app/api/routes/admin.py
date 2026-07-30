@@ -38,6 +38,7 @@ from app.services.character import action as action_service
 from app.services.character import clip as clip_service
 from app.services.character import media as media_service
 from app.services.character import video as video_service
+from app.services import gallery as gallery_service
 from app.services.media import tags as tag_service
 from app.api.schemas.action import CharacterActionItem, CharacterActionListResponse
 
@@ -748,6 +749,110 @@ async def list_clips(
     rows = await clip_service.list_clips(db, character_id, status=clip_status)
     items = [_clip_item(clip, fs) for clip, fs in rows]
     return ClipListResponse(character_id=character_id, items=items, count=len(items))
+
+
+@router.post(
+    "/characters/{character_id}/gallery",
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_admin)],
+)
+async def upload_gallery_post(
+    character_id: int,
+    files: list[UploadFile] = File(...),
+    caption: str | None = Form(None),
+    db: AsyncSession = Depends(get_db),
+):
+    """캐릭터 게시글(갤러리) 1개 업로드. S3 저장 + gallery/gallery_media/media 기록.
+
+    기존에는 S3에만 올라가고 DB에 남지 않아 프로필 게시글에 뜨지 않았다.
+    """
+    _storage_guard()
+    if not await video_service.character_exists(db, character_id):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"존재하지 않는 캐릭터입니다: {character_id}",
+        )
+    uploaded: list[tuple[str, int, bool]] = []
+    urls: list[str] = []
+    for file in files:
+        if file.content_type not in ALLOWED_UPLOAD_TYPES:
+            raise HTTPException(
+                status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+                detail=f"지원하지 않는 형식입니다: {file.content_type}",
+            )
+        content = await file.read()
+        if len(content) > MAX_UPLOAD_BYTES:
+            raise HTTPException(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                detail="파일이 너무 큽니다(최대 50MB).",
+            )
+        try:
+            result = await run_in_threadpool(
+                storage.upload,
+                character_id=character_id,
+                category="gallery",
+                content=content,
+                filename=file.filename or "upload",
+                content_type=file.content_type,
+            )
+        except storage.StorageError as exc:
+            raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+        uploaded.append(
+            (result["key"], len(content), file.content_type in ALLOWED_VIDEO_TYPES)
+        )
+        urls.append(result["url"])
+
+    gallery = await gallery_service.create_gallery_post(
+        db,
+        character_id=character_id,
+        files=uploaded,
+        caption=(caption or "").strip() or None,
+    )
+    await db.commit()
+    logger.info(
+        "admin gallery post created | character=%s gallery_id=%s media=%s",
+        character_id, gallery.id, len(urls),
+    )
+    return {
+        "gallery_id": gallery.id,
+        "character_id": character_id,
+        "caption": gallery.caption,
+        "urls": urls,
+    }
+
+
+@router.delete(
+    "/characters/{character_id}/gallery/{gallery_id}",
+    dependencies=[Depends(require_admin)],
+)
+async def delete_gallery_post(
+    character_id: int,
+    gallery_id: int,
+    db: AsyncSession = Depends(get_db),
+):
+    """게시글 삭제(S3 + gallery·gallery_media·media·file_store)."""
+    _storage_guard()
+    keys = await gallery_service.delete_gallery_post(
+        db, character_id=character_id, gallery_id=gallery_id
+    )
+    if keys is None:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=f"게시글을 찾을 수 없습니다: {gallery_id}"
+        )
+    # 게시글 하나에 사진이 여러 장이라 전부 지운다.
+    for key in keys:
+        asset_id = storage.asset_id_from_key(key)
+        if not asset_id:
+            continue
+        try:
+            await run_in_threadpool(storage.delete_asset, character_id, "gallery", asset_id)
+        except storage.StorageError as exc:
+            await db.rollback()
+            raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+    await db.commit()
+    logger.info("admin gallery deleted | character=%s gallery_id=%s", character_id, gallery_id)
+    return {"deleted": True, "gallery_id": gallery_id}
 
 
 @router.post(

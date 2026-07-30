@@ -1,9 +1,13 @@
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.models.gallery.gallery import Gallery
 from app.models.gallery.gallery_like import GalleryLike
+from app.models.gallery.gallery_media import GalleryMedia
+from app.models.media.file_store import FileStore
+from app.models.media.media import Media
+from app.services import storage
 from app.services.common.cursor import encode_cursor
 
 
@@ -87,3 +91,83 @@ async def _count(db: AsyncSession, gallery_id: int) -> int:
         select(func.count(GalleryLike.id)).where(GalleryLike.gallery_id == gallery_id)
     )
     return int(count or 0)
+
+
+async def media_urls_for_galleries(
+    db: AsyncSession, gallery_ids: list[int]
+) -> dict[int, list[str]]:
+    """gallery_id -> 이미지 URL 목록(content_order 순).
+
+    응답에 media_id만 주면 클라이언트가 그릴 수 없어 URL까지 함께 내려준다.
+    """
+    if not gallery_ids:
+        return {}
+    rows = await db.execute(
+        select(GalleryMedia.gallery_id, FileStore.key)
+        .join(Media, Media.id == GalleryMedia.media_id)
+        .join(
+            FileStore,
+            (FileStore.media_id == Media.id) & (FileStore.variant_type == "original"),
+        )
+        .where(GalleryMedia.gallery_id.in_(gallery_ids))
+        .order_by(GalleryMedia.gallery_id, GalleryMedia.content_order, GalleryMedia.id)
+    )
+    out: dict[int, list[str]] = {}
+    for gallery_id, key in rows.all():
+        out.setdefault(gallery_id, []).append(storage.public_url(key))
+    return out
+
+
+async def create_gallery_post(
+    db: AsyncSession, *, character_id: int, files: list[tuple[str, int, bool]],
+    caption: str | None = None,
+) -> Gallery:
+    """게시글 1개를 만든다. files는 (key, size, is_video) 목록 — 여러 장이 한 글로 묶인다.
+
+    게시글은 사진 여러 장을 묶는 단위라, 넘어온 순서를 content_order로 그대로 남긴다.
+    """
+    gallery = Gallery(character_id=character_id, caption=caption)
+    db.add(gallery)
+    await db.flush()
+
+    for order, (key, size, is_video) in enumerate(files):
+        media = Media(media_type="video" if is_video else "image", status="ready")
+        db.add(media)
+        await db.flush()
+        db.add(FileStore(media_id=media.id, variant_type="original", key=key, size_byte=size))
+        db.add(GalleryMedia(gallery_id=gallery.id, media_id=media.id, content_order=order))
+
+    await db.flush()
+    return gallery
+
+
+async def delete_gallery_post(
+    db: AsyncSession, *, character_id: int, gallery_id: int
+) -> list[str] | None:
+    """게시글과 딸린 gallery_media·file_store·media를 지운다.
+
+    지웠으면 S3 key 목록을 반환한다 — 게시글 하나에 사진이 여러 장이라
+    첫 장만 돌려주면 나머지가 S3에 남는다. 없는 게시글이면 None.
+    """
+    gallery = await db.scalar(
+        select(Gallery).where(Gallery.id == gallery_id, Gallery.character_id == character_id)
+    )
+    if gallery is None:
+        return None
+
+    rows = (await db.execute(
+        select(FileStore.key, GalleryMedia.media_id)
+        .join(GalleryMedia, GalleryMedia.media_id == FileStore.media_id)
+        .where(GalleryMedia.gallery_id == gallery_id)
+        .order_by(GalleryMedia.content_order, GalleryMedia.id)
+    )).all()
+    keys = [key for key, _ in rows]
+    media_ids = [media_id for _, media_id in rows]
+
+    await db.delete(gallery)  # gallery_media·gallery_like는 FK CASCADE
+    await db.flush()
+    if media_ids:
+        await db.execute(delete(FileStore).where(FileStore.media_id.in_(media_ids)))
+        await db.execute(delete(Media).where(Media.id.in_(media_ids)))
+    await db.flush()
+    return keys

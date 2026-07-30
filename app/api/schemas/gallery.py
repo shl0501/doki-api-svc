@@ -11,6 +11,8 @@ class GalleryItem(BaseModel):
     id: int
     caption: Optional[str]
     media_ids: list[int]
+    # 클라이언트가 바로 그릴 수 있게 URL도 함께 준다(content_order 순).
+    media_urls: list[str] = []
     like_count: int
     liked: bool
 
