@@ -64,6 +64,12 @@ LLM maintenance session의 연속성 기준이다. 최근 entry만 유지하고 
 - `storage.upload()`에 `asset_id` 인자를 추가해 S3 key의 asset 폴더를 카탈로그 `clip_key`로 쓴다(`characters/{id}/calls/bow/original.mp4`). admin `/admin/characters/{id}/clips` CRUD와 공개 `/characters/{id}/call-clips` 신설.
 - 기존 `character_video`·`character_action`은 그대로 두고 공존시킨다. 라이브 데이터 이관과 구 테이블 제거는 후속이다.
 
+## 2026-07-31 — 게시글(gallery) 업로드·삭제 + 응답에 media_urls
+
+- admin `POST /admin/characters/{id}/gallery`(여러 파일 = 게시글 1개)·`DELETE .../gallery/{gallery_id}` 신설. 기존에는 S3에만 올라가고 `gallery`·`gallery_media`에 기록이 없어 프로필 게시글에 뜨지 않았다.
+- `GET /characters/{id}/gallery` 응답에 `media_urls`를 더했다(`content_order` 순). `media_ids`만으로는 클라이언트가 그릴 수 없었다.
+- 게시글은 사진 여러 장을 묶는 단위라 삭제 시 딸린 S3 key를 전부 지운다(`delete_gallery_post`가 key 목록을 반환).
+
 ## 2026-07-27 — 캐릭터 고유 행동 구현 + 관리 화면
 
 - `character_action` 신설(마이그레이션 020). storage CATEGORIES에 `actions` 추가. admin CRUD(`/admin/characters/{id}/actions`)·공개 조회(`/characters/{id}/actions`)·관리 화면(`/admin/actions`, actions.html). ADR-0013 corroborated로 갱신.
