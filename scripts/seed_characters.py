@@ -13,7 +13,7 @@ from app.models.character.character import Character
 from app.models.media.voice import Voice
 
 SEED_CHARACTERS = [
-    {"handle": "vivian", "name": "비비안 로웬", "introduce": "Aditum의 Audacia 소속 학생"},
+    {"handle": "vivian", "name": "비비안 로웬", "description": "Aditum의 Audacia 소속 학생"},
 ]
 
 
@@ -33,7 +33,7 @@ async def main() -> None:
                 voice_id=voice.id,
                 name=entry["name"],
                 handle=entry["handle"],
-                introduce=entry["introduce"],
+                description=entry["description"],
             )
             session.add(character)
             await session.flush()

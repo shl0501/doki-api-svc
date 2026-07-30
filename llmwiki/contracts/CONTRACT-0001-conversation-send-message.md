@@ -24,7 +24,7 @@ related_docs:
   - "../decisions/ADR-0009-reply-bubble-segmentation.md"
 verification: "corroborated"
 created_at: "2026-07-15"
-updated_at: "2026-07-15"
+updated_at: "2026-07-29"
 review_after: "2027-01-15"
 ---
 # Contract
@@ -47,7 +47,13 @@ review_after: "2027-01-15"
   "room_id": 1,
   "model": "gemini-3.1-pro-preview",
   "audio_media_key": "",
-  "video_media_key": ""
+  "video_media_key": "",
+  "playback": {
+    "mood": "good",
+    "reaction": {"clip_key": "smile", "url": "https://.../original.mp4", "title": "미소", "mood": "good", "mood_from": null},
+    "speaking": {"clip_key": "speak_good", "url": "https://.../original.mp4", "title": "말하기 (good)", "mood": "good", "mood_from": "good"},
+    "followup": {"clip_key": "cheer", "url": "https://.../original.mp4", "title": "응원", "mood": "good", "mood_from": null}
+  }
 }
 ```
 
@@ -55,6 +61,14 @@ review_after: "2027-01-15"
 - `message_id`는 각 세그먼트의 `chatting_history.id` — 이력 GET과 같은 식별자 공간.
 - `audio_media_key`/`video_media_key`는 예약 필드 — v1은 항상 빈 문자열, 클라이언트는 빈 값이면
   미디어 재생을 스킵한다.
+- `playback`은 이번 턴의 통화 화면 재생 계획이다. `reaction` → `speaking` → `followup` 순으로
+  재생하고 `mood` 무드의 idle 풀로 돌아간다. 각 자리는 해당 역할의 클립이 없으면 `null`이고
+  클라이언트는 그 단계를 건너뛴다. 등록된 클립이 아예 없는 캐릭터면 `playback` 자체가 `null`이다.
+- `playback.mood`는 `good`/`bad` 2분법이다(ADR-0014 `ClipMood`). planner의 `situation_tags`를
+  1차 신호로, `emotion`을 보조로 써서 정한다 — `emotion`은 자유 문자열이라 단독으로는 놓치는 값이
+  많다(실측: `depressed`가 planner 공용 `NEGATIVE_EMOTIONS` 목록에 없어 무드가 뒤집혔다).
+- idle 클립 목록 자체는 이 응답에 포함하지 않는다. `GET /characters/{id}/call-clips`의
+  `idle`(무드별 dict)을 미리 받아 두고 `playback.mood`로 풀을 고른다.
 - 인증: `Authorization: Bearer` 있으면 해당 member. 없으면 `DEBUG=true`에서만 dev 멤버 폴백,
   `DEBUG=false`면 401 + `WWW-Authenticate: Bearer`.
 - 에러: 404(캐릭터), 422(검증), 502(LLM 실패 — 이때 이력 0행 보장, 재시도 안전).
@@ -74,6 +88,7 @@ review_after: "2027-01-15"
 
 - `app/api/routes/conversations.py::send_conversation_message` →
   `app/services/character_chat/service.py::send_message`.
+- 재생 계획: `app/services/character/playback.py::plan_playback`.
 
 ## Change Guidelines
 

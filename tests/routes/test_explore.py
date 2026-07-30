@@ -1,0 +1,105 @@
+from app.models.character.character import Character
+from app.models.character.character_media import CharacterMedia
+from app.models.character.character_swipe import CharacterSwipe
+from app.models.media.file_store import FileStore
+from app.models.media.media import Media
+from app.models.member.member import Member
+from app.services.auth import create_access_token
+from app.services.media.tags import set_media_tags
+
+
+def _auth(mid):
+    return {"Authorization": f"Bearer {create_access_token(mid)}"}
+
+
+async def _add_media(db, character_id, usage_type, key, media_type="video"):
+    m = Media(media_type=media_type, status="ready")
+    db.add(m)
+    await db.flush()
+    db.add(FileStore(media_id=m.id, variant_type="original", key=key, size_byte=1))
+    db.add(CharacterMedia(character_id=character_id, media_id=m.id, usage_type=usage_type, content_order=0))
+    await db.flush()
+    return m
+
+
+async def _make_explore_char(db, cid, name, *, tags=None, photo=False):
+    db.add(Character(id=cid, voice_id=999, name=name, handle=name.lower(), age="21"))
+    await db.flush()
+    vm = await _add_media(db, cid, "explore_video", f"characters/{cid}/profile/vid{cid}/original.mp4")
+    if tags:
+        await set_media_tags(db, vm.id, tags)
+    if photo:
+        await _add_media(db, cid, "profile_photo", f"characters/{cid}/profile/pic{cid}/original.png", media_type="image")
+    await db.flush()
+
+
+async def test_explore_returns_only_characters_with_explore_video(client, db):
+    await _make_explore_char(db, 1, "Minji", tags=["청순", "흑발"], photo=True)
+    # explore_video 없는 캐릭터(사진만)는 피드에서 제외
+    db.add(Character(id=2, voice_id=999, name="NoVideo"))
+    await db.flush()
+    await _add_media(db, 2, "profile_photo", "characters/2/profile/x/original.png", media_type="image")
+
+    r = await client.get("/api/v1/explore")
+    assert r.status_code == 200
+    body = r.json()
+    ids = [c["id"] for c in body["characters"]]
+    assert ids == [1]
+    card = body["characters"][0]
+    assert card["name"] == "Minji"
+    assert card["age"] == "21"
+    assert "vid1" in card["profile_video_url"]
+    assert "pic1" in card["profile_photo_url"]
+    assert set(card["tags"]) == {"청순", "흑발"}
+
+
+async def test_explore_paginates(client, db):
+    for i in range(1, 6):
+        await _make_explore_char(db, i, f"C{i}")
+    first = (await client.get("/api/v1/explore?limit=2")).json()
+    assert len(first["characters"]) == 2
+    assert first["next_cursor"]
+    second = (await client.get(f"/api/v1/explore?limit=2&cursor={first['next_cursor']}")).json()
+    ids1 = {c["id"] for c in first["characters"]}
+    ids2 = {c["id"] for c in second["characters"]}
+    assert ids1.isdisjoint(ids2)
+
+
+async def test_swipe_records_and_is_idempotent(client, db):
+    await _make_explore_char(db, 1, "Minji")
+    db.add(Member(id=1, status="active"))
+    await db.flush()
+
+    r = await client.post("/api/v1/explore/1/swipe", headers=_auth(1), json={"action": "defer"})
+    assert r.status_code == 200
+    assert r.json() == {"character_id": 1, "action": "defer"}
+
+    # 다시 스와이프 → action 갱신(upsert), 중복 행 없음
+    r2 = await client.post("/api/v1/explore/1/swipe", headers=_auth(1), json={"action": "reject"})
+    assert r2.json()["action"] == "reject"
+    rows = (await db.scalars(
+        __import__("sqlalchemy").select(CharacterSwipe).where(CharacterSwipe.member_id == 1)
+    )).all()
+    assert len(rows) == 1
+    assert rows[0].action == "reject"
+
+
+async def test_swipe_requires_auth(client, db):
+    await _make_explore_char(db, 1, "Minji")
+    r = await client.post("/api/v1/explore/1/swipe", json={"action": "defer"})
+    assert r.status_code == 401
+
+
+async def test_swipe_missing_character_404(client, db):
+    db.add(Member(id=1, status="active"))
+    await db.flush()
+    r = await client.post("/api/v1/explore/999/swipe", headers=_auth(1), json={"action": "defer"})
+    assert r.status_code == 404
+
+
+async def test_swipe_invalid_action_422(client, db):
+    await _make_explore_char(db, 1, "Minji")
+    db.add(Member(id=1, status="active"))
+    await db.flush()
+    r = await client.post("/api/v1/explore/1/swipe", headers=_auth(1), json={"action": "nope"})
+    assert r.status_code == 422

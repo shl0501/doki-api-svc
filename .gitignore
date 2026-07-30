@@ -23,3 +23,10 @@ build/
 .worktrees/
 .superpowers/
 *.tmp
+
+# 로컬 미러 DB (Docker DB 데이터 복제본 — 커밋 금지)
+data/local_mirror.sqlite
+*.sqlite
+
+# DB Explorer 스냅샷 (실제 데이터 임베드 — 커밋 금지)
+docs/db-explorer.html

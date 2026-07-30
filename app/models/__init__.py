@@ -2,6 +2,10 @@ from app.models.character.character import Character
 from app.models.character.character_follow import CharacterFollow
 from app.models.character.character_media import CharacterMedia
 from app.models.character.character_swipe import CharacterSwipe
+from app.models.character.character_action import CharacterAction
+from app.models.character.character_clip import CharacterClip
+from app.models.character.character_clip_slot import CharacterClipSlot
+from app.models.character.character_clip_trigger import CharacterClipTrigger
 from app.models.chatting.chatting_room import ChattingRoom
 from app.models.chatting.chatting_history import ChattingHistory
 from app.models.chatting.chatting_media import ChattingMedia
@@ -13,6 +17,8 @@ from app.models.gallery.gallery_like import GalleryLike
 from app.models.gallery.gallery_media import GalleryMedia
 from app.models.media.media import Media
 from app.models.media.file_store import FileStore
+from app.models.media.tag import Tag
+from app.models.media.media_tag import MediaTag
 from app.models.media.voice import Voice
 from app.models.member.auth_session import AuthSession
 from app.models.member.member import Member
@@ -34,6 +40,10 @@ __all__ = [
     "AuthSession",
     "Character",
     "CharacterFollow",
+    "CharacterAction",
+    "CharacterClip",
+    "CharacterClipSlot",
+    "CharacterClipTrigger",
     "CharacterMedia",
     "CharacterSwipe",
     "ChattingHistory",
@@ -47,6 +57,7 @@ __all__ = [
     "GalleryLike",
     "GalleryMedia",
     "Media",
+    "MediaTag",
     "Member",
     "MemberAuth",
     "MemberCharacter",
@@ -55,6 +66,7 @@ __all__ = [
     "Payment",
     "Shorts",
     "ShortsLike",
+    "Tag",
     "UserCredit",
     "VideoChatting",
     "Voice",

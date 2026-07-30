@@ -30,8 +30,16 @@ class MediaAsset(BaseModel):
     triggers: list[str] = []
     emotion: Optional[str] = None
     intent: Optional[str] = None
+    # 통화 재생 역할: idle | speaking | reaction
+    play_type: Optional[str] = None
+    # speaking 전용 시작 무드(mood_from → emotion 전환)
+    mood_from: Optional[str] = None
     # profile 등 character_media 연동 미디어의 순서
     content_order: Optional[int] = None
+    # profile 슬롯 구분: explore_video(탐색용 영상) | profile_photo(기본 사진)
+    usage_type: Optional[str] = None
+    # 추천용 태그(media_tag). profile·shorts·gallery 공통.
+    tags: list[str] = []
 
 
 class MediaListResponse(BaseModel):
@@ -51,6 +59,10 @@ class MediaUploadResponse(BaseModel):
     triggers: list[str] = []
     # profile 등 character_media 연동이면 순서
     content_order: Optional[int] = None
+    # profile 슬롯 구분(explore_video | profile_photo)
+    usage_type: Optional[str] = None
+    # 저장된 추천 태그(media_tag)
+    tags: list[str] = []
 
 
 class DeleteResponse(BaseModel):
@@ -60,7 +72,9 @@ class DeleteResponse(BaseModel):
 
 
 class UpdateVideoRequest(BaseModel):
-    """카탈로그 미디어(character_video)의 설명·트리거·감정 수정. 보낸 값으로 전체 대체."""
+    """카탈로그 미디어(character_video)의 설명·트리거·감정·play_type 수정. 보낸 값으로 전체 대체."""
     description: Optional[str] = Field(default=None, max_length=2000)
     triggers: list[str] = []
     emotion: Optional[str] = Field(default=None, max_length=50)
+    play_type: Optional[str] = Field(default=None, pattern="^(idle|speaking|reaction)$")
+    mood_from: Optional[str] = Field(default=None, max_length=50)

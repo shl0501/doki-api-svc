@@ -18,7 +18,7 @@ async def list_characters(
         stmt = stmt.where(
             Character.name.ilike(like)
             | Character.handle.ilike(like)
-            | Character.introduce.ilike(like)
+            | Character.description.ilike(like)
         )
     if cursor_id is not None:
         stmt = stmt.where(Character.id > cursor_id)

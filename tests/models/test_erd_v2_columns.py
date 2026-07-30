@@ -21,11 +21,26 @@ async def test_auth_session_insert(db):
     assert s.created_at is not None
 
 
-async def test_character_is_online_defaults_false(db):
-    c = Character(id=1, voice_id=999, name="Vivian")
+async def test_character_profile_fields(db):
+    c = Character(
+        id=1,
+        voice_id=999,
+        name="Vivian",
+        gender="여성",
+        age="17",
+        description="Aditum의 Audacia 소속 학생",
+        job="학생",
+        height="165cm",
+        hobby="독서",
+        likes="딸기우유",
+        tmi="사실 왼손잡이야",
+    )
     db.add(c)
     await db.flush()
-    assert c.is_online is False
+    assert c.gender == "여성"
+    assert c.age == "17"
+    assert c.height == "165cm"
+    assert c.tmi == "사실 왼손잡이야"
 
 
 async def test_gallery_caption_and_created_at(db):

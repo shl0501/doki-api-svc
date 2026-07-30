@@ -1,0 +1,118 @@
+from __future__ import annotations
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.character.character import Character
+from app.models.character.character_media import CharacterMedia, ProfileUsage
+from app.models.character.character_swipe import CharacterSwipe
+from app.models.media.file_store import FileStore
+from app.models.media.media import Media
+from app.services import storage
+from app.services.common.cursor import encode_cursor
+from app.services.media.tags import tags_for_media_ids
+
+
+async def _media_key_map(
+    db: AsyncSession, character_ids: list[int], usage_type: str
+) -> dict[int, tuple[str, int]]:
+    """캐릭터별 (file key, media_id)를 content_order 순 첫 미디어로 반환."""
+    if not character_ids:
+        return {}
+    rows = await db.execute(
+        select(CharacterMedia.character_id, FileStore.key, CharacterMedia.media_id)
+        .join(Media, Media.id == CharacterMedia.media_id)
+        .join(
+            FileStore,
+            (FileStore.media_id == Media.id) & (FileStore.variant_type == "original"),
+        )
+        .where(
+            CharacterMedia.character_id.in_(character_ids),
+            CharacterMedia.usage_type == usage_type,
+        )
+        .order_by(CharacterMedia.character_id, CharacterMedia.content_order, CharacterMedia.id)
+    )
+    out: dict[int, tuple[str, int]] = {}
+    for cid, key, media_id in rows.all():
+        out.setdefault(cid, (key, media_id))  # 첫 행만
+    return out
+
+
+async def list_explore(
+    db: AsyncSession, *, cursor_id: int | None = None, limit: int = 20
+) -> tuple[list[dict], str | None]:
+    """탐색 피드: explore_video를 가진 캐릭터를 id 순으로, 신상·영상·태그와 함께 반환.
+
+    반환: (카드 dict 목록, next_cursor)
+    """
+    has_video = select(CharacterMedia.character_id).where(
+        CharacterMedia.usage_type == ProfileUsage.EXPLORE_VIDEO
+    )
+    stmt = select(Character).where(Character.id.in_(has_video))
+    if cursor_id is not None:
+        stmt = stmt.where(Character.id > cursor_id)
+    stmt = stmt.order_by(Character.id).limit(limit + 1)
+
+    characters = list(await db.scalars(stmt))
+    next_cursor = None
+    if len(characters) > limit:
+        characters = characters[:limit]
+        next_cursor = encode_cursor({"id": characters[-1].id})
+
+    char_ids = [c.id for c in characters]
+    videos = await _media_key_map(db, char_ids, ProfileUsage.EXPLORE_VIDEO)
+    photos = await _media_key_map(db, char_ids, ProfileUsage.PROFILE_PHOTO)
+    video_media_ids = [m for _, m in videos.values()]
+    tag_map = await tags_for_media_ids(db, video_media_ids)
+
+    cards: list[dict] = []
+    for c in characters:
+        vkey, vmedia = videos.get(c.id, (None, None))
+        pkey, _ = photos.get(c.id, (None, None))
+        cards.append(
+            {
+                "id": c.id,
+                "name": c.name,
+                "handle": c.handle,
+                "gender": c.gender,
+                "age": c.age,
+                "job": c.job,
+                "height": c.height,
+                "description": c.description,
+                "hobby": c.hobby,
+                "likes": c.likes,
+                "tmi": c.tmi,
+                "profile_video_url": storage.public_url(vkey) if vkey else None,
+                "profile_photo_url": storage.public_url(pkey) if pkey else None,
+                "tags": tag_map.get(vmedia, []) if vmedia is not None else [],
+            }
+        )
+    return cards, next_cursor
+
+
+async def record_swipe(
+    db: AsyncSession, *, member_id: int, character_id: int, action: str
+) -> bool:
+    """탐색 스와이프 기록(멱등 upsert). 캐릭터 없으면 False.
+
+    (member, character) 조합당 1행. 다시 스와이프하면 action만 갱신한다.
+    """
+    character = await db.get(Character, character_id)
+    if character is None:
+        return False
+    row = await db.scalar(
+        select(CharacterSwipe).where(
+            CharacterSwipe.member_id == member_id,
+            CharacterSwipe.character_id == character_id,
+        )
+    )
+    if row is None:
+        db.add(
+            CharacterSwipe(
+                member_id=member_id, character_id=character_id, action=action
+            )
+        )
+    else:
+        row.action = action
+    await db.flush()
+    return True

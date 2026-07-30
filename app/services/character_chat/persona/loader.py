@@ -12,6 +12,16 @@ from app.services.character_chat.character import CharacterCard
 from app.services.character_chat.persona.spec import PersonaSpec
 
 
+def has_persona_file(data_dir: str, handle: str) -> bool:
+    """손으로 쓴 페르소나 파일이 있는 레거시 캐릭터인지 본다.
+
+    없으면 호출측이 DB(character 행)에서 spec 을 만든다 — 프로덕트에서 캐릭터를
+    추가할 때 파일 배포가 필요 없어야 하기 때문이다.
+    """
+
+    return (Path(data_dir) / f"{handle}.persona.json").is_file()
+
+
 @lru_cache(maxsize=16)
 def load_persona_spec(data_dir: str, handle: str) -> PersonaSpec:
     path = Path(data_dir) / f"{handle}.persona.json"

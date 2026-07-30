@@ -245,16 +245,19 @@ async def test_profile_upload_creates_ordered_character_media(client, db, admin_
         orders.append(up.json()["content_order"])
     assert orders == [0, 1, 2]  # 업로드 순서대로 순번
 
+    # 이미지 프로필은 usage_type=profile_photo로 저장된다.
     rows = (await db.execute(
         select(CharacterMedia.content_order).where(
-            CharacterMedia.character_id == cid, CharacterMedia.usage_type == "profile"
+            CharacterMedia.character_id == cid,
+            CharacterMedia.usage_type == "profile_photo",
         ).order_by(CharacterMedia.content_order))).scalars().all()
     assert rows == [0, 1, 2]
 
-    # 목록은 순서대로
+    # 목록은 순서대로, usage_type도 함께 내려온다.
     lst = await client.get(f"/api/v1/admin/characters/{cid}/media?category=profile", headers=_auth(tok))
     assert lst.json()["count"] == 3
     assert [it["content_order"] for it in lst.json()["items"]] == [0, 1, 2]
+    assert {it["usage_type"] for it in lst.json()["items"]} == {"profile_photo"}
 
     # 삭제 시 character_media 행도 제거
     aid = lst.json()["items"][0]["asset_id"]
@@ -262,6 +265,37 @@ async def test_profile_upload_creates_ordered_character_media(client, db, admin_
     assert dele.json()["deleted"] is True
     lst2 = await client.get(f"/api/v1/admin/characters/{cid}/media?category=profile", headers=_auth(tok))
     assert lst2.json()["count"] == 2
+
+
+async def test_profile_distinguishes_explore_video_and_photo_with_tags(client, db, admin_pw, s3_on):
+    cid = await _seed_character(db)
+    tok = await _token(client)
+
+    # 영상 프로필 → explore_video로 유추, 태그 저장(정규화: 소문자·trim)
+    vid = await client.post(f"/api/v1/admin/characters/{cid}/media", headers=_auth(tok),
+                            data={"category": "profile", "tags": "Cute, Summer , cute"},
+                            files={"file": ("intro.mp4", b"x" * 10, "video/mp4")})
+    assert vid.status_code == 201, vid.text
+    assert vid.json()["usage_type"] == "explore_video"
+    assert vid.json()["tags"] == ["cute", "summer"]  # 소문자·중복 제거
+
+    # 사진 프로필 → profile_photo로 유추
+    pic = await client.post(f"/api/v1/admin/characters/{cid}/media", headers=_auth(tok),
+                            data={"category": "profile"},
+                            files={"file": ("face.png", b"x", "image/png")})
+    assert pic.json()["usage_type"] == "profile_photo"
+
+    # usage_type과 media 종류가 어긋나면 400
+    bad = await client.post(f"/api/v1/admin/characters/{cid}/media", headers=_auth(tok),
+                            data={"category": "profile", "usage_type": "explore_video"},
+                            files={"file": ("face2.png", b"x", "image/png")})
+    assert bad.status_code == 400, bad.text
+
+    # 목록에 두 종류가 태그와 함께 내려온다.
+    lst = await client.get(f"/api/v1/admin/characters/{cid}/media?category=profile", headers=_auth(tok))
+    by_usage = {it["usage_type"]: it for it in lst.json()["items"]}
+    assert set(by_usage) == {"explore_video", "profile_photo"}
+    assert by_usage["explore_video"]["tags"] == ["cute", "summer"]
 
 
 # ---------------- DB 뷰어 ----------------
