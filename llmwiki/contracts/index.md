@@ -19,3 +19,4 @@ updated_at: "2026-07-15"
 Change Guidelines를 먼저 확인한다.
 
 - [CONTRACT-0001 Conversation Send Message](CONTRACT-0001-conversation-send-message.md) — 채팅 턴 API(`POST /conversations/{ref}/messages`)의 요청/응답·에러·인증 계약과 클라이언트 배포 동기화 규칙.
+- [CONTRACT-0002 Explore Feed and Swipe](CONTRACT-0002-explore-feed.md) — 탐색 탭 피드(`GET /explore`, 프로필 영상·신상·태그)와 스와이프 기록(`POST /explore/{id}/swipe`) 계약. iOS SwipeView 연동.

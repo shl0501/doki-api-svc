@@ -1,14 +1,14 @@
 from app.models.character.character import Character
 
 
-async def _make(db, cid, name, handle=None, follower=0):
-    db.add(Character(id=cid, voice_id=9, name=name, handle=handle, total_follower=follower))
+async def _make(db, cid, name, handle=None):
+    db.add(Character(id=cid, voice_id=9, name=name, handle=handle))
     await db.flush()
 
 
 async def test_list_returns_characters(client, db):
-    await _make(db, 1, "Vivian", "vivian_ai", 18000)
-    await _make(db, 2, "Iris", "iris_ai", 22000)
+    await _make(db, 1, "Vivian", "vivian_ai")
+    await _make(db, 2, "Iris", "iris_ai")
 
     r = await client.get("/api/v1/characters?limit=10")
     assert r.status_code == 200

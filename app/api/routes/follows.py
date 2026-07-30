@@ -16,11 +16,11 @@ async def follow_character(
     db: AsyncSession = Depends(get_db),
     member_id: int = Depends(get_required_member_id),
 ):
-    count = await follow(db, member_id=member_id, character_id=character_id)
-    if count is None:
+    ok = await follow(db, member_id=member_id, character_id=character_id)
+    if not ok:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="캐릭터를 찾을 수 없습니다.")
     await db.commit()
-    return FollowResponse(character_id=character_id, following=True, follower_count=count)
+    return FollowResponse(character_id=character_id, following=True)
 
 
 @router.delete("/characters/{character_id}/follow", response_model=FollowResponse)
@@ -29,11 +29,11 @@ async def unfollow_character(
     db: AsyncSession = Depends(get_db),
     member_id: int = Depends(get_required_member_id),
 ):
-    count = await unfollow(db, member_id=member_id, character_id=character_id)
-    if count is None:
+    ok = await unfollow(db, member_id=member_id, character_id=character_id)
+    if not ok:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="캐릭터를 찾을 수 없습니다.")
     await db.commit()
-    return FollowResponse(character_id=character_id, following=False, follower_count=count)
+    return FollowResponse(character_id=character_id, following=False)
 
 
 @router.get("/members/me/following", response_model=CharacterListResponse)
@@ -42,6 +42,5 @@ async def my_following(
     member_id: int = Depends(get_required_member_id),
 ):
     rows = await list_following(db, member_id)
-    # CharacterCard.from_model은 Task 4에서 승격됨 (introduce→description, total_follower→follower_count, is_online→online)
     cards = [CharacterCard.from_model(c) for c in rows]
     return CharacterListResponse(characters=cards, next_cursor=None)

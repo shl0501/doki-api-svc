@@ -8,8 +8,6 @@ class CharacterCard(BaseModel):
     name: Optional[str]
     handle: Optional[str]
     description: Optional[str]
-    follower_count: Optional[int]
-    online: bool
 
     @classmethod
     def from_model(cls, c) -> "CharacterCard":
@@ -17,9 +15,7 @@ class CharacterCard(BaseModel):
             id=c.id,
             name=c.name,
             handle=c.handle,
-            description=c.introduce,
-            follower_count=c.total_follower,
-            online=bool(c.is_online),
+            description=c.description,
         )
 
 

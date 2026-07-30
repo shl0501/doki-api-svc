@@ -7,7 +7,8 @@ from uuid import uuid4
 from app.config import get_settings
 
 # ADR-0007: 모든 미디어는 캐릭터 종속. category는 용도 축.
-CATEGORIES = ("shorts", "gallery", "profile", "reactions", "chat", "calls")
+# actions: 캐릭터 고유 행동(유저 클릭 발동) 영상 (ADR-0013).
+CATEGORIES = ("shorts", "gallery", "profile", "reactions", "chat", "calls", "actions")
 
 
 class StorageError(Exception):
@@ -91,16 +92,24 @@ def upload(
     content: bytes,
     filename: str,
     content_type: str | None = None,
+    asset_id: str | None = None,
+    variant: str = "original",
 ) -> dict:
-    """단일 원본 파일을 새 assetId 폴더에 저장하고 asset 메타를 반환한다."""
+    """단일 원본 파일을 assetId 폴더에 저장하고 asset 메타를 반환한다.
+
+    variant는 같은 asset 폴더 안의 파일 이름이다(기본 original, 역재생본은 reverse).
+    asset_id를 주면 그 값을 폴더 이름으로 쓴다(예: 생성 카탈로그의 clip_key). S3 경로만 보고도
+    무슨 영상인지 알 수 있고, 같은 클립을 다시 만들면 같은 키에 덮어써져 중복이 생기지 않는다.
+    생략하면 기존처럼 uuid를 새로 발급한다.
+    """
     if not s3_enabled():
         raise StorageError("S3가 설정되지 않았습니다(.env의 AWS_* 값 확인).")
 
     from botocore.exceptions import BotoCoreError, ClientError
 
-    asset_id = uuid4().hex
+    asset_id = asset_id or uuid4().hex
     ext = os.path.splitext(filename)[1].lower()
-    key = _prefixed(f"characters/{character_id}/{category}/{asset_id}/original{ext}")
+    key = _prefixed(f"characters/{character_id}/{category}/{asset_id}/{variant}{ext}")
 
     try:
         _client().put_object(

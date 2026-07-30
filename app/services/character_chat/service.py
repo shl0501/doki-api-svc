@@ -29,8 +29,12 @@ from app.services.character_chat.llm.types import (
     ChatMessage,
     LLMError,
 )
+from app.services.character.playback import plan_playback
 from app.services.character_chat.persona.drift import compute_drift
-from app.services.character_chat.persona.loader import load_character_card, load_persona_spec
+from app.services.character_chat.persona.from_character import (
+    build_character_card,
+    build_persona_spec,
+)
 from app.services.character_chat.persona.renderer import render
 from app.services.character_chat.planner import TurnPlanner
 from app.services.character_chat.prompt import PromptBuilder, PromptContextTurn
@@ -55,6 +59,9 @@ class SendMessageResult:
     model: str
     room_id: int
     user_message_id: int
+    # 통화 화면 재생 계획(reaction -> speaking -> followup -> idle 무드).
+    # 등록된 클립이 없는 캐릭터면 None 이고 클라이언트는 재생을 스킵한다.
+    playback: dict | None = None
 
 
 @lru_cache
@@ -160,9 +167,10 @@ async def send_message(
         else (time.perf_counter() - planner_started) * 1000
     )
 
-    data_dir = str(settings.character_data_dir)
-    spec = load_persona_spec(data_dir, character.handle)
-    card = load_character_card(data_dir, character.handle)
+    # 캐릭터 정보의 원본은 DB(character 행)다. 관리 화면에서 캐릭터를 만들면 파일 배포
+    # 없이 바로 대화가 되어야 하므로 로컬 JSON 을 읽지 않는다.
+    spec = build_persona_spec(character)
+    card = build_character_card(character)
     recent_character_utterances = tuple(
         turn.content for turn in turns if turn.role == "assistant"
     )[-10:]
@@ -229,18 +237,36 @@ async def send_message(
 
     logger.info(
         "chat_turn.completed room_id=%s planner_ms=%.0f planner_degraded=%s "
+        "emotion=%s tags=%s "
         "generation_ms=%.0f model=%s segments=%d context_turns=%d",
         room.id,
         planner_ms,
         plan.degraded,
+        plan.emotion,
+        ",".join(plan.situation_tags),
         generation_ms,
         completion.model,
         len(reply_segments),
         len(turns),
     )
+    # 재생 계획은 부가 정보다. 실패해도 답변 자체를 죽이지 않는다.
+    playback = None
+    try:
+        playback = (
+            await plan_playback(
+                db,
+                character.id,
+                emotion=plan.emotion,
+                situation_tags=plan.situation_tags,
+            )
+        ).as_dict()
+    except Exception:  # noqa: BLE001 — 재생 계획 실패가 채팅 턴을 깨면 안 된다.
+        logger.warning("chat_turn.playback_failed room_id=%s", room.id, exc_info=True)
+
     return SendMessageResult(
         replies=tuple(reply_segments),
         model=completion.model,
         room_id=room.id,
         user_message_id=user_row.id,
+        playback=playback,
     )

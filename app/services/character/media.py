@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.character.character_media import CharacterMedia
 from app.models.media.file_store import FileStore
 from app.models.media.media import Media
+from app.models.media.media_tag import MediaTag
 
 
 async def create_media_link(
@@ -46,8 +49,14 @@ async def create_media_link(
     return cm
 
 
-async def list_media_links(db: AsyncSession, character_id: int, usage_type: str):
-    """(CharacterMedia, key) 튜플을 content_order 순으로 반환."""
+async def list_media_links(
+    db: AsyncSession, character_id: int, usage_type: str | Sequence[str]
+):
+    """(CharacterMedia, key) 튜플을 content_order 순으로 반환.
+
+    usage_type은 단일 값 또는 값 목록(예: 프로필의 explore_video·profile_photo 전체)을 받는다.
+    """
+    usage_types = [usage_type] if isinstance(usage_type, str) else list(usage_type)
     rows = await db.execute(
         select(CharacterMedia, FileStore.key)
         .join(Media, Media.id == CharacterMedia.media_id)
@@ -57,7 +66,7 @@ async def list_media_links(db: AsyncSession, character_id: int, usage_type: str)
         )
         .where(
             CharacterMedia.character_id == character_id,
-            CharacterMedia.usage_type == usage_type,
+            CharacterMedia.usage_type.in_(usage_types),
         )
         .order_by(CharacterMedia.content_order, CharacterMedia.id)
     )
@@ -70,6 +79,7 @@ async def delete_media_link_by_key_prefix(db: AsyncSession, key_prefix: str) -> 
     if fs is None:
         return 0
     media_id = fs.media_id
+    await db.execute(delete(MediaTag).where(MediaTag.media_id == media_id))
     await db.execute(delete(CharacterMedia).where(CharacterMedia.media_id == media_id))
     await db.execute(delete(FileStore).where(FileStore.media_id == media_id))
     await db.execute(delete(Media).where(Media.id == media_id))

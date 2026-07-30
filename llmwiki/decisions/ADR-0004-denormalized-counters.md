@@ -20,6 +20,7 @@ source_refs:
     path: "llmwiki/raw/2026-07-09-backend2-reconstruction-and-phase-a.md"
 related_docs:
   - "ADR-0003-erd-v2-restructure.md"
+  - "ADR-0011-character-profile-fields.md"
 verification: "corroborated"
 created_at: "2026-07-09"
 updated_at: "2026-07-09"

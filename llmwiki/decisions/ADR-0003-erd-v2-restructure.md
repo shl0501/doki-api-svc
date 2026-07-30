@@ -19,6 +19,7 @@ source_refs:
     path: "llmwiki/raw/2026-07-09-backend2-reconstruction-and-phase-a.md"
 related_docs:
   - "ADR-0004-denormalized-counters.md"
+  - "ADR-0011-character-profile-fields.md"
   - "../domains/index.md"
 verification: "corroborated"
 created_at: "2026-07-09"

@@ -119,4 +119,5 @@ async def send_conversation_message(
         ],
         room_id=result.room_id,
         model=result.model,
+        playback=result.playback,
     )

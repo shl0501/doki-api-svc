@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Optional
 
-from sqlalchemy import BigInteger, Boolean, ForeignKey, Integer, String, Text
+from sqlalchemy import BigInteger, ForeignKey, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -17,6 +17,8 @@ if TYPE_CHECKING:
     from app.models.video.video_chatting import VideoChatting
     from app.models.video.character_video import CharacterVideo
     from app.models.character.character_swipe import CharacterSwipe
+    from app.models.character.character_action import CharacterAction
+    from app.models.character.character_clip import CharacterClip
     from app.models.media.voice import Voice
 
 
@@ -32,11 +34,14 @@ class Character(Base):
     )
     name: Mapped[Optional[str]] = mapped_column(String(255))
     handle: Mapped[Optional[str]] = mapped_column(String(100), unique=True)
-    total_follower: Mapped[Optional[int]] = mapped_column(Integer)
-    introduce: Mapped[Optional[str]] = mapped_column(Text)
-    is_online: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=False, server_default="false"
-    )
+    gender: Mapped[Optional[str]] = mapped_column(String(50))
+    age: Mapped[Optional[str]] = mapped_column(String(20))
+    description: Mapped[Optional[str]] = mapped_column(Text)
+    job: Mapped[Optional[str]] = mapped_column(String(100))
+    height: Mapped[Optional[str]] = mapped_column(String(20))
+    hobby: Mapped[Optional[str]] = mapped_column(String(255))
+    likes: Mapped[Optional[str]] = mapped_column(String(255))
+    tmi: Mapped[Optional[str]] = mapped_column(Text)
 
     voice: Mapped["Voice"] = relationship(back_populates="characters")
     media_links: Mapped[list["CharacterMedia"]] = relationship(
@@ -72,6 +77,14 @@ class Character(Base):
         cascade="all, delete-orphan",
     )
     swipes: Mapped[list["CharacterSwipe"]] = relationship(
+        back_populates="character",
+        cascade="all, delete-orphan",
+    )
+    actions: Mapped[list["CharacterAction"]] = relationship(
+        back_populates="character",
+        cascade="all, delete-orphan",
+    )
+    clips: Mapped[list["CharacterClip"]] = relationship(
         back_populates="character",
         cascade="all, delete-orphan",
     )

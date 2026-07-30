@@ -11,9 +11,12 @@ if TYPE_CHECKING:
     from app.models.character.character_media import CharacterMedia
     from app.models.chatting.chatting_media import ChattingMedia
     from app.models.media.file_store import FileStore
+    from app.models.media.media_tag import MediaTag
     from app.models.gallery.gallery_media import GalleryMedia
     from app.models.shorts.shorts import Shorts
     from app.models.video.character_video import CharacterVideo
+    from app.models.character.character_action import CharacterAction
+    from app.models.character.character_clip import CharacterClip
 
 
 class Media(Base):
@@ -40,5 +43,15 @@ class Media(Base):
         back_populates="media",
     )
     character_videos: Mapped[list["CharacterVideo"]] = relationship(
+        back_populates="media",
+    )
+    tag_links: Mapped[list["MediaTag"]] = relationship(
+        back_populates="media",
+        cascade="all, delete-orphan",
+    )
+    character_actions: Mapped[list["CharacterAction"]] = relationship(
+        back_populates="media",
+    )
+    character_clips: Mapped[list["CharacterClip"]] = relationship(
         back_populates="media",
     )

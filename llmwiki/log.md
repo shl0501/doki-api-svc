@@ -52,3 +52,40 @@ LLM maintenance session의 연속성 기준이다. 최근 entry만 유지하고 
 - ADR-0008(캐릭터 채팅 코어 이식)·ADR-0009(응답 버블 분절)을 draft로 작성하고, contracts/를 신설해 CONTRACT-0001(conversation send message API)을 등록했다.
 - raw 3건(task-7 debug gate, handle contract gap, bubble split task-1)을 ingested로 전환하고 각 합성 대상에 연결했다.
 
+## 2026-07-26 — 캐릭터 고유 행동 설계 확정
+
+- 영상통화에서 유저가 클릭으로 발동하는 캐릭터별 고유 행동을 전용 `character_action` 테이블(label·icon·sort_order, media 재사용)로 두기로 확정(ADR-0013). 과금·TTS는 범위 밖(여지만).
+
+## 2026-07-27 — 생성 파이프라인용 클립 자산 구조 신설
+
+- `character_clip`·`character_clip_slot`·`character_clip_trigger` 신설(마이그레이션 021, 라이브 적용). 영상을 자산(무엇인가)과 배치(언제 트는가)로 분리해 한 파일을 여러 재생 역할에 쓸 수 있게 했다. ADR-0014로 결정 기록(draft).
+- `play_type`에 `followup`(말하기 뒤 연출)을 더해 5종(idle·speaking·reaction·followup·action)이 됐다. 생성 계보는 `meta`(JSONB), 수명 주기는 `status`(draft·live·retired)가 담는다.
+- 무드는 `good`·`bad` 2분법으로 정했다. 생성 파이프라인이 시작 사진을 미소/무표정으로 가르는 축과 같은 축이라서다. 구 `character_video.emotion`의 3종과 어휘가 달라 이관 시 `happy`→`good` 매핑이 필요하다.
+- `storage.upload()`에 `asset_id` 인자를 추가해 S3 key의 asset 폴더를 카탈로그 `clip_key`로 쓴다(`characters/{id}/calls/bow/original.mp4`). admin `/admin/characters/{id}/clips` CRUD와 공개 `/characters/{id}/call-clips` 신설.
+- 기존 `character_video`·`character_action`은 그대로 두고 공존시킨다. 라이브 데이터 이관과 구 테이블 제거는 후속이다.
+
+## 2026-07-27 — 캐릭터 고유 행동 구현 + 관리 화면
+
+- `character_action` 신설(마이그레이션 020). storage CATEGORIES에 `actions` 추가. admin CRUD(`/admin/characters/{id}/actions`)·공개 조회(`/characters/{id}/actions`)·관리 화면(`/admin/actions`, actions.html). ADR-0013 corroborated로 갱신.
+
+## 2026-07-20 — 통화 영상 play_type 구분
+
+- `character_video.play_type`(idle·speaking·reaction) 추가(마이그레이션 018). emotion을 idle 무드로 재사용.
+- `GET /characters/{id}/call-videos`(무드별 idle 풀·speaking·reaction) 신설. admin 업로드/수정에 play_type 입력. ADR-0012로 결정 기록(draft).
+- speaking 영상은 무드 전환(시작→도착)이라 `mood_from` 컬럼 추가(마이그레이션 019). speaking = mood_from→emotion, call-videos 응답에 mood_from 포함.
+
+## 2026-07-20 — 탐색 피드 API + iOS 연동
+
+- `GET /api/v1/explore`(explore_video 캐릭터 피드: 신상·프로필 영상·태그)와 `POST /explore/{id}/swipe`(스와이프 기록) 신설. CONTRACT-0002로 계약 문서화(draft).
+- iOS `dokilabs-ios-2`: `ExploreAPI` 서비스 추가 + `SwipeView`를 원격 피드 재생으로 연결(실패 시 목업 폴백). 시뮬레이터 빌드 성공.
+
+## 2026-07-18 — 미디어 태깅·프로필 usage_type 결정 작성
+
+- ADR-0010(media-level tagging + profile usage_type 표준화)을 draft로 작성했다. `tag`·`media_tag` 신설(마이그레이션 016), 프로필을 `explore_video`·`profile_photo`로 구분.
+- ADR-0003의 프로필 `usage_type` 서술(`avatar|banner|profile_video`)과 코드 실제값의 어긋남을 ADR-0010 Open Questions에 기록했다(후속 정정 대상).
+
+## 2026-07-18 — character 프로필 재정렬 결정 작성
+
+- ADR-0011(character를 신상정보 엔티티로 재정렬)을 draft로 작성했다. 마이그레이션 017: `total_follower`·`is_online`·`introduce` 제거, `gender`·`age`·`description`·`job`·`height`·`hobby`·`likes`·`tmi` 추가.
+- follower_count 기능을 접었다(응답 필드·팔로우 카운터 제거, `character_follow`는 유지). ADR-0003(is_online)·ADR-0004(total_follower)에 ADR-0011 backlink 추가.
+
