@@ -17,6 +17,25 @@ class ConversationListResponse(BaseModel):
     conversations: list[ConversationRow]
 
 
+class ChatPhoto(BaseModel):
+    """캐릭터가 채팅에 보낸 사진.
+
+    url 은 잠금과 무관하게 항상 채워진다. locked=true 면 클라이언트가 가림 처리(모자이크·
+    블러)를 하고 해금 버튼을 띄운다. 해금은
+    POST /characters/{id}/photos/{photo_id}/unlock 로 한다.
+
+    주의: 잠긴 사진도 원본 URL 이 나가므로 유료 경계가 클라이언트에만 있다.
+    네트워크 프록시로는 원본 열람이 가능하다.
+    """
+
+    message_id: int
+    photo_id: int
+    url: Optional[str] = None
+    title: Optional[str] = None
+    locked: bool = False
+    unlock_cost: Optional[int] = None
+
+
 class MessageItem(BaseModel):
     id: int
     role: Optional[str]
@@ -24,6 +43,8 @@ class MessageItem(BaseModel):
     content: Optional[str]
     call_id: Optional[int]
     created_at: datetime
+    # message_type='photo' 인 행에만 채워진다. 잠금 여부는 조회 시점 기준으로 다시 판정한다.
+    photo: Optional[ChatPhoto] = None
 
 
 class MessageListResponse(BaseModel):
@@ -82,3 +103,5 @@ class SendMessageResponse(BaseModel):
     video_media_key: str = ""
     # 통화 화면 재생 계획. 등록된 클립이 없으면 null 이고 클라이언트는 재생을 스킵한다.
     playback: PlaybackPlanItem | None = None
+    # 이번 턴에 캐릭터가 보낸 사진. 없으면 null 이고 클라이언트는 표시를 스킵한다.
+    photo: ChatPhoto | None = None

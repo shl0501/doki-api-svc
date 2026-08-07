@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     from app.models.video.character_video import CharacterVideo
     from app.models.character.character_swipe import CharacterSwipe
     from app.models.character.character_action import CharacterAction
+    from app.models.character.character_photo import CharacterPhoto
     from app.models.character.character_clip import CharacterClip
     from app.models.media.voice import Voice
 
@@ -77,6 +78,10 @@ class Character(Base):
         cascade="all, delete-orphan",
     )
     swipes: Mapped[list["CharacterSwipe"]] = relationship(
+        back_populates="character",
+        cascade="all, delete-orphan",
+    )
+    photos: Mapped[list["CharacterPhoto"]] = relationship(
         back_populates="character",
         cascade="all, delete-orphan",
     )

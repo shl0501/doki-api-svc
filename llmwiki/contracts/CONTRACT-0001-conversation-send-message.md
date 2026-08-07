@@ -24,7 +24,7 @@ related_docs:
   - "../decisions/ADR-0009-reply-bubble-segmentation.md"
 verification: "corroborated"
 created_at: "2026-07-15"
-updated_at: "2026-07-29"
+updated_at: "2026-08-03"
 review_after: "2027-01-15"
 ---
 # Contract
@@ -53,6 +53,14 @@ review_after: "2027-01-15"
     "reaction": {"clip_key": "smile", "url": "https://.../original.mp4", "title": "미소", "mood": "good", "mood_from": null},
     "speaking": {"clip_key": "speak_good", "url": "https://.../original.mp4", "title": "말하기 (good)", "mood": "good", "mood_from": "good"},
     "followup": {"clip_key": "cheer", "url": "https://.../original.mp4", "title": "응원", "mood": "good", "mood_from": null}
+  },
+  "photo": {
+    "message_id": 43,
+    "photo_id": 2,
+    "url": "https://.../original.png",
+    "title": "샤워하고 나옴",
+    "locked": false,
+    "unlock_cost": null
   }
 }
 ```
@@ -69,6 +77,24 @@ review_after: "2027-01-15"
   많다(실측: `depressed`가 planner 공용 `NEGATIVE_EMOTIONS` 목록에 없어 무드가 뒤집혔다).
 - idle 클립 목록 자체는 이 응답에 포함하지 않는다. `GET /characters/{id}/call-clips`의
   `idle`(무드별 dict)을 미리 받아 두고 `playback.mood`로 풀을 고른다.
+- `photo`는 이번 턴에 캐릭터가 보낸 사진이고, 없으면 `null`이다. 사진을 보낼지는 서버가
+  정한다 — 쿨다운(직전 사진 이후 텍스트 3턴)과 후보 소진 여부를 통과해야 한다.
+  **상황 태그로는 막지 않는다.** 유저가 사진을 직접 요구한 턴(`사진 보내봐` 등)은
+  쿨다운도 건너뛴다.
+- 한 방에서 나갈 수 있는 사진은 그 캐릭터의 `live` 자산 수가 상한이다(`chatting_media`
+  기록으로 중복 제외). 쿨다운은 총량이 아니라 소진 속도를 정한다.
+- `photo.url`은 **잠금과 무관하게 항상 채워진다.** `locked=true`면 클라이언트가 가림
+  처리(모자이크·블러)를 하고 해금 버튼을 띄운다. 해금은
+  `POST /characters/{id}/photos/{photo_id}/unlock`이고, 해금 뒤에는 `locked`가 `false`로 바뀐다.
+
+  > ⚠️ Contradiction: 잠긴 사진도 원본 URL이 나가므로 유료 경계가 클라이언트에만 있다.
+  > 네트워크 프록시로 원본 열람이 가능하다(제품 결정, 2026-08-03). 서버에서 막으려면
+  > `file_store`에 `blurred` variant를 두고 잠긴 사람에게 그 URL만 내려야 한다.
+  > 같은 저장소의 `GET /characters/{id}/photos`(`photo.py::chat_photos`)는 아직
+  > 잠긴 사진의 URL을 `null`로 내려, 두 경로의 정책이 어긋나 있다.
+- `photo.message_id`는 사진 행(`chatting_history.message_type='photo'`)의 id다. 이력 GET의
+  `messages[].photo`와 같은 식별자 공간이라, 채팅방 재진입 시 같은 사진이 같은 자리에 복원된다.
+- 같은 사진은 한 방에 두 번 나가지 않는다(`chatting_media` 기록으로 후보에서 제외).
 - 인증: `Authorization: Bearer` 있으면 해당 member. 없으면 `DEBUG=true`에서만 dev 멤버 폴백,
   `DEBUG=false`면 401 + `WWW-Authenticate: Bearer`.
 - 에러: 404(캐릭터), 422(검증), 502(LLM 실패 — 이때 이력 0행 보장, 재시도 안전).
@@ -89,6 +115,8 @@ review_after: "2027-01-15"
 - `app/api/routes/conversations.py::send_conversation_message` →
   `app/services/character_chat/service.py::send_message`.
 - 재생 계획: `app/services/character/playback.py::plan_playback`.
+- 사진 선택: `app/services/character/photo_plan.py::plan_photo`.
+  이력 복원: `app/services/conversation/service.py::photos_for_messages`.
 
 ## Change Guidelines
 
@@ -102,6 +130,9 @@ review_after: "2027-01-15"
 
 - `tests/routes/test_conversations_send.py` — 201 형태, 404, 422, 401 게이트, dev 폴백.
 - `tests/services/character_chat/test_send_message.py` — 무저장 invariant, 세그먼트 순서.
+- `tests/routes/test_conversations_photo.py` — `photo` 필드 형태, 잠금 시 `url` 미노출, 이력 복원.
+- `tests/services/test_photo_plan.py` — 태그 게이트·쿨다운·후보 소진·무드 우선순위.
+- `tests/services/character_chat/test_send_message_photo.py` — 사진 행 기록, 프롬프트 컨텍스트 격리.
 
 ## Related Documents
 

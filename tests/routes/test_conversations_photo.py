@@ -1,0 +1,133 @@
+"""채팅 사진의 API 계약 — 응답 photo 필드와 이력 조회 왕복.
+
+photo 는 추가 필드다(CONTRACT-0001 Change Guidelines). 사진이 없는 턴에는 null 이라
+기존 클라이언트가 깨지지 않는다.
+"""
+
+from sqlalchemy import select
+
+from app.main import app
+from app.models import Character, ChattingHistory, FileStore, Media, Voice
+from app.models.character.character_photo import CharacterPhoto, PhotoAccessTier, PhotoStatus
+from app.services.character_chat.llm.types import ChatCompletion
+from app.services.character_chat.planner import TurnPlanner
+from app.services.character_chat.service import get_chat_llm_client, get_turn_planner
+
+
+class FakeChatClient:
+    async def complete(self, request):
+        return ChatCompletion(content="나 방금 씻고 나왔어.", model="fake-model")
+
+
+def _override_llm():
+    app.dependency_overrides[get_chat_llm_client] = lambda: FakeChatClient()
+    app.dependency_overrides[get_turn_planner] = lambda: TurnPlanner(
+        client=None, enabled=False
+    )
+
+
+async def _seed(db, *, with_photo: bool, paid: bool = False) -> int:
+    voice = Voice(description="v")
+    db.add(voice)
+    await db.flush()
+    character = Character(voice_id=voice.id, name="한소민", handle="somin")
+    db.add(character)
+    await db.flush()
+
+    if with_photo:
+        media = Media(media_type="image", status="ready")
+        db.add(media)
+        await db.flush()
+        db.add(
+            FileStore(
+                media_id=media.id,
+                variant_type="original",
+                key="characters/1/chat/selfie/original.png",
+                size_byte=100,
+            )
+        )
+        db.add(
+            CharacterPhoto(
+                character_id=character.id,
+                media_id=media.id,
+                photo_key="selfie",
+                scenario="night_wind_down",
+                mood="good",
+                title="셀카",
+                sort_order=0,
+                status=PhotoStatus.LIVE,
+                access_tier=PhotoAccessTier.PAID if paid else PhotoAccessTier.FREE,
+                unlock_cost=30 if paid else None,
+            )
+        )
+        await db.flush()
+    return character.id
+
+
+async def test_response_carries_photo(client, db):
+    await _seed(db, with_photo=True)
+    _override_llm()
+
+    response = await client.post(
+        "/api/v1/conversations/somin/messages", json={"message": "뭐해?"}
+    )
+    assert response.status_code == 201, response.text
+    photo = response.json()["photo"]
+    assert photo is not None
+    assert photo["title"] == "셀카"
+    assert photo["locked"] is False
+    assert photo["url"].endswith("/selfie/original.png")
+    assert photo["message_id"] > 0
+    # 선택에만 쓰는 내부 키는 계약에 나가지 않는다.
+    assert "media_id" not in photo
+    assert "scenario" not in photo
+
+
+async def test_paid_photo_locked_but_url_present(client, db):
+    await _seed(db, with_photo=True, paid=True)
+    _override_llm()
+
+    response = await client.post(
+        "/api/v1/conversations/somin/messages", json={"message": "뭐해?"}
+    )
+    assert response.status_code == 201, response.text
+    photo = response.json()["photo"]
+    assert photo["locked"] is True
+    assert photo["unlock_cost"] == 30
+    # 잠겨 있어도 URL 은 내려간다(제품 결정) — 클라이언트가 가린다.
+    assert photo["url"] is not None
+
+
+async def test_photo_is_null_when_none_available(client, db):
+    await _seed(db, with_photo=False)
+    _override_llm()
+
+    response = await client.post(
+        "/api/v1/conversations/somin/messages", json={"message": "뭐해?"}
+    )
+    assert response.status_code == 201, response.text
+    assert response.json()["photo"] is None
+
+
+async def test_photo_survives_history_reload(client, db):
+    """채팅방에 다시 들어와도 사진이 남아 있어야 한다."""
+    character_id = await _seed(db, with_photo=True)
+    _override_llm()
+
+    post = await client.post(
+        "/api/v1/conversations/somin/messages", json={"message": "뭐해?"}
+    )
+    assert post.status_code == 201
+    sent = post.json()["photo"]
+
+    # dev 폴백으로 만들어진 멤버의 방을 서비스 레벨로 확인한다(GET 은 토큰 필요).
+    from app.services.conversation.service import photos_for_messages
+
+    rows = list(await db.scalars(select(ChattingHistory).order_by(ChattingHistory.id)))
+    photo_rows = [r for r in rows if r.message_type == "photo"]
+    assert len(photo_rows) == 1
+
+    mapped = await photos_for_messages(db, rows, member_id=None)
+    assert photo_rows[0].id in mapped
+    assert mapped[photo_rows[0].id]["photo_id"] == sent["photo_id"]
+    assert mapped[photo_rows[0].id]["url"] is not None

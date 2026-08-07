@@ -18,7 +18,7 @@ from typing import Any, Sequence
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.character.character_clip import ClipMood, ClipPlayType
+from app.models.character.character_clip import ClipMood, ClipPlayType, ClipStage
 from app.services.character import clip as clip_service
 from app.services.character_chat.persona.tags import NEGATIVE_EMOTIONS
 
@@ -110,10 +110,16 @@ async def plan_playback(
     emotion: str | None,
     situation_tags: Sequence[str] = (),
     seed: int | None = None,
+    stage: int = ClipStage.DEFAULT,
 ) -> PlaybackPlan:
-    """이번 턴에 재생할 클립을 고른다. 클립이 없으면 전부 None 인 계획을 돌려준다."""
+    """이번 턴에 재생할 클립을 고른다. 클립이 없으면 전부 None 인 계획을 돌려준다.
 
-    clips = await clip_service.call_clips(db, character_id)
+    stage는 이 사용자가 이 캐릭터와 올라간 관계 단계다. 단계마다 의상·장소가 통째로 다르니
+    한 턴의 reaction·speaking·followup은 같은 단계에서 골라야 클립이 넘어갈 때 옷이 안 바뀐다.
+    ADR-0015의 member_character.stage가 붙으면 호출측이 그 값을 넘긴다.
+    """
+
+    clips = await clip_service.call_clips(db, character_id, stage=stage)
     mood = mood_for_turn(emotion, situation_tags)
     rng = random.Random(seed)
 

@@ -29,14 +29,16 @@ from app.api.schemas.clip import (
 )
 from app.db.base import Base
 from app.db.session import get_db
-from app.models.character.character_clip import ClipMood, ClipPlayType, ClipStatus
+from app.models.character.character_clip import ClipMood, ClipPlayType, ClipStage, ClipStatus
 from app.models.character.character_media import ProfileUsage
+from app.models.character.character_photo import PhotoAccessTier, PhotoStatus
 from app.models.video.character_video import CallVideoType
 from app.services import storage
 from app.services.auth import create_admin_token, verify_admin_password
 from app.services.character import action as action_service
 from app.services.character import clip as clip_service
 from app.services.character import media as media_service
+from app.services.character import photo as photo_service
 from app.services.character import video as video_service
 from app.services import gallery as gallery_service
 from app.services.media import tags as tag_service
@@ -74,23 +76,49 @@ def _split_csv(raw: str | None) -> list[str]:
 _split_triggers = _split_csv
 
 
-def _resolve_profile_usage(usage_type: str | None, is_video: bool) -> str:
-    """프로필 업로드의 usage_type을 확정한다.
+def _resolve_profile_usages(
+    usage_type: str | None, is_video: bool, stage: int | None
+) -> list[str]:
+    """프로필 업로드의 usage_type 목록을 확정한다.
+
+    쉼표로 여러 개를 줄 수 있다(예: "explore_video,stage_preview"). 그러면 파일은 한 번만
+    올라가고 배치 행만 그만큼 생긴다 — 같은 영상을 프로필 영상으로도 단계 미리보기로도
+    쓰는 경우다.
 
     미지정이면 media 종류로 유추(영상→explore_video, 이미지→profile_photo).
-    지정되면 허용값·media 종류 일치를 검증한다.
     """
     if usage_type is None:
-        return ProfileUsage.EXPLORE_VIDEO if is_video else ProfileUsage.PROFILE_PHOTO
+        return [ProfileUsage.EXPLORE_VIDEO if is_video else ProfileUsage.PROFILE_PHOTO]
+
+    usages = [u.strip() for u in usage_type.split(",") if u.strip()]
+    if not usages:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="usage_type이 비어 있습니다."
+        )
+    if len(set(usages)) != len(usages):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="usage_type이 중복됐습니다."
+        )
+    for usage in usages:
+        _validate_profile_usage(usage, is_video, stage)
+    return usages
+
+
+def _validate_profile_usage(usage_type: str, is_video: bool, stage: int | None) -> str:
     if usage_type not in ProfileUsage.ALL:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"usage_type은 {sorted(ProfileUsage.ALL)} 중 하나여야 합니다.",
         )
-    if usage_type == ProfileUsage.EXPLORE_VIDEO and not is_video:
+    if usage_type in ProfileUsage.STAGE_SCOPED and stage is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="explore_video는 영상 파일이어야 합니다.",
+            detail=f"{usage_type}에는 stage(1~3)가 필요합니다.",
+        )
+    if usage_type in ProfileUsage.VIDEO_ONLY and not is_video:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"{usage_type}는 영상 파일이어야 합니다.",
         )
     if usage_type == ProfileUsage.PROFILE_PHOTO and is_video:
         raise HTTPException(
@@ -211,6 +239,7 @@ async def upload_media(
     emotion: str | None = Form(None),
     intent: str | None = Form(None),
     usage_type: str | None = Form(None),
+    stage: int | None = Form(None),
     play_type: str | None = Form(None),
     mood_from: str | None = Form(None),
     tags: str | None = Form(None),
@@ -219,8 +248,14 @@ async def upload_media(
     """캐릭터의 특정 용도(category)로 미디어 업로드.
 
     카탈로그 카테고리(reactions·chat·calls)면 설명·메타를 받아 character_video로 함께 기록한다.
-    profile이면 usage_type(explore_video|profile_photo)으로 슬롯을 구분하고, tags(쉼표 구분)로
-    추천용 태그를 media에 붙인다.
+    profile이면 usage_type(explore_video|profile_photo|stage_preview)으로 슬롯을 구분하고,
+    tags(쉼표 구분)로 추천용 태그를 media에 붙인다.
+
+    usage_type에 쉼표로 여러 슬롯을 주면 파일은 한 번만 올라가고 배치 행만 그만큼 생긴다
+    (자산 1 : 배치 N). 예를 들어 `usage_type=explore_video,stage_preview` 와 `stage=3`이면
+    영상 한 편이 프로필 영상이자 3단계 미리보기가 되고, S3에는 파일이 하나만 남는다.
+
+    stage는 stage_preview 슬롯에 필수다(1~3). 다른 슬롯의 행에는 NULL로 들어간다.
     """
     _storage_guard()
     _check_category(category)
@@ -249,6 +284,11 @@ async def upload_media(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"play_type은 {sorted(CallVideoType.ALL)} 중 하나여야 합니다.",
+        )
+    if stage is not None and stage not in ClipStage.ALL:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"stage는 {sorted(ClipStage.ALL)} 중 하나여야 합니다.",
         )
 
     try:
@@ -287,14 +327,16 @@ async def upload_media(
         await db.commit()
         video_id = cv.id
     elif is_profile:
-        resolved_usage = _resolve_profile_usage(usage_type, is_video)
+        resolved_usages = _resolve_profile_usages(usage_type, is_video, stage)
+        resolved_usage = ",".join(resolved_usages)
         cm = await media_service.create_media_link(
             db,
             character_id=character_id,
-            usage_type=resolved_usage,
+            usage_type=resolved_usages,
             key=result["key"],
             size=len(content),
             is_video=is_video,
+            stage=stage,
         )
         await db.flush()
         tag_names = await tag_service.set_media_tags(db, cm.media_id, _split_csv(tags))
@@ -302,13 +344,15 @@ async def upload_media(
         content_order = cm.content_order
 
     logger.info(
-        "admin media uploaded | character=%s category=%s key=%s video_id=%s order=%s usage=%s tags=%s",
-        character_id, category, result["key"], video_id, content_order, resolved_usage, tag_names,
+        "admin media uploaded | character=%s category=%s key=%s video_id=%s order=%s "
+        "usage=%s stage=%s tags=%s",
+        character_id, category, result["key"], video_id, content_order, resolved_usage,
+        stage, tag_names,
     )
     return MediaUploadResponse(
         **result, video_id=video_id, description=description,
         triggers=trigger_list if is_catalog else [], content_order=content_order,
-        usage_type=resolved_usage, tags=tag_names,
+        usage_type=resolved_usage, stage=stage if is_profile else None, tags=tag_names,
     )
 
 
@@ -593,6 +637,7 @@ def _clip_item(clip, fs) -> ClipItem:
     return ClipItem(
         id=clip.id,
         clip_key=clip.clip_key,
+        stage=clip.stage,
         generation=clip.generation,
         title=clip.title,
         description=clip.description,
@@ -630,6 +675,7 @@ async def upload_clip(
     character_id: int,
     file: UploadFile = File(...),
     clip_key: str = Form(...),
+    stage: int = Form(ClipStage.DEFAULT),
     generation: str = Form("v1"),
     play_type: str | None = Form(None),
     slots: str | None = Form(None),
@@ -650,14 +696,22 @@ async def upload_clip(
     """영상 1편을 캐릭터 자산(character_clip)으로 등록한다.
 
     S3 키의 asset 폴더가 clip_key라 경로만 봐도 무슨 영상인지 알 수 있고, 같은
-    clip_key·generation을 다시 올리면 파일과 행이 늘지 않고 갱신된다(ADR-0014).
+    clip_key·stage·generation을 다시 올리면 파일과 행이 늘지 않고 갱신된다(ADR-0014).
     재생 역할은 slots(JSON 배열) 또는 play_type(단일)으로 지정한다.
+
+    stage는 관계 단계(1..3)다. 단계마다 의상·장소가 다른 세트를 한 벌씩 두므로 clip_key가
+    같아도 단계가 다르면 별개의 자산이고, S3 폴더도 갈린다.
     """
     _storage_guard()
     key_value = _parse_clip_key(clip_key)
     slot_list = _parse_slots(slots, play_type, mood_from)
     meta_dict = _parse_json_field(meta, "meta", dict)
 
+    if stage not in ClipStage.ALL:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"stage는 {sorted(ClipStage.ALL)} 중 하나여야 합니다.",
+        )
     if mood is not None and mood not in ClipMood.ALL:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -694,7 +748,7 @@ async def upload_clip(
             content=content,
             filename=file.filename or "upload",
             content_type=file.content_type,
-            asset_id=key_value,
+            asset_id=clip_service.asset_id_for(key_value, stage),
         )
     except storage.StorageError as exc:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
@@ -706,6 +760,7 @@ async def upload_clip(
         key=result["key"],
         size=len(content),
         is_video=file.content_type in ALLOWED_VIDEO_TYPES,
+        stage=stage,
         generation=generation,
         title=title,
         description=description,
@@ -724,8 +779,8 @@ async def upload_clip(
     rows = await clip_service.list_clips(db, character_id)
     stored = next((r for r in rows if r[0].id == clip.id), None)
     logger.info(
-        "admin clip registered | character=%s clip_key=%s slots=%s key=%s",
-        character_id, key_value, [s["play_type"] for s in slot_list], result["key"],
+        "admin clip registered | character=%s clip_key=%s stage=%s slots=%s key=%s",
+        character_id, key_value, stage, [s["play_type"] for s in slot_list], result["key"],
     )
     return _clip_item(*stored)
 
@@ -738,15 +793,25 @@ async def upload_clip(
 async def list_clips(
     character_id: int,
     clip_status: str | None = None,
+    stage: int | None = None,
     db: AsyncSession = Depends(get_db),
 ):
-    """캐릭터 영상 자산 목록. status로 draft·live·retired를 걸러 볼 수 있다."""
+    """캐릭터 영상 자산 목록. status로 draft·live·retired를, stage로 단계를 걸러 볼 수 있다.
+
+    stage를 생략하면 모든 단계를 함께 준다. 어느 단계에 무엇이 있는지 세는 용도라 기본을
+    전체로 둔다.
+    """
     if clip_status is not None and clip_status not in ClipStatus.ALL:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"status는 {sorted(ClipStatus.ALL)} 중 하나여야 합니다.",
         )
-    rows = await clip_service.list_clips(db, character_id, status=clip_status)
+    if stage is not None and stage not in ClipStage.ALL:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"stage는 {sorted(ClipStage.ALL)} 중 하나여야 합니다.",
+        )
+    rows = await clip_service.list_clips(db, character_id, status=clip_status, stage=stage)
     items = [_clip_item(clip, fs) for clip, fs in rows]
     return ClipListResponse(character_id=character_id, items=items, count=len(items))
 
@@ -863,6 +928,7 @@ async def delete_gallery_post(
 async def upload_clip_reverse(
     character_id: int,
     clip_key: str,
+    stage: int = Form(ClipStage.DEFAULT),
     file: UploadFile = File(...),
     db: AsyncSession = Depends(get_db),
 ):
@@ -870,14 +936,22 @@ async def upload_clip_reverse(
 
     통화 화면은 정재생 T초 뒤 이 파일의 (길이-T) 지점부터 이어 재생해 되감는다.
     실시간 역재생과 달리 정방향 디코딩이라 끊기지 않는다.
+
+    clip_key가 단계마다 겹치므로 stage로 어느 세트의 클립인지 지정한다.
     """
     _storage_guard()
     key_value = _parse_clip_key(clip_key)
 
-    clip = await clip_service.get_clip(db, character_id, key_value)
+    if stage not in ClipStage.ALL:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"stage는 {sorted(ClipStage.ALL)} 중 하나여야 합니다.",
+        )
+    clip = await clip_service.get_clip(db, character_id, key_value, stage=stage)
     if clip is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail=f"클립을 찾을 수 없습니다: {key_value}"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"클립을 찾을 수 없습니다: {key_value} (stage={stage})",
         )
     if file.content_type not in ALLOWED_VIDEO_TYPES:
         raise HTTPException(
@@ -900,7 +974,7 @@ async def upload_clip_reverse(
             content=content,
             filename=file.filename or "reverse.mp4",
             content_type=file.content_type,
-            asset_id=key_value,
+            asset_id=clip_service.asset_id_for(key_value, stage),
             variant=clip_service.REVERSE,
         )
     except storage.StorageError as exc:
@@ -911,10 +985,10 @@ async def upload_clip_reverse(
     )
     await db.commit()
     logger.info(
-        "admin clip reverse uploaded | character=%s clip_key=%s key=%s",
-        character_id, key_value, result["key"],
+        "admin clip reverse uploaded | character=%s clip_key=%s stage=%s key=%s",
+        character_id, key_value, stage, result["key"],
     )
-    return {"clip_key": key_value, "key": result["key"], "url": result["url"]}
+    return {"clip_key": key_value, "stage": stage, "key": result["key"], "url": result["url"]}
 
 
 @router.delete(
@@ -923,27 +997,44 @@ async def upload_clip_reverse(
     dependencies=[Depends(require_admin)],
 )
 async def delete_clip(
-    character_id: int, clip_key: str, db: AsyncSession = Depends(get_db)
+    character_id: int,
+    clip_key: str,
+    stage: int = ClipStage.DEFAULT,
+    db: AsyncSession = Depends(get_db),
 ):
-    """자산 삭제(S3 + character_clip·slot·trigger·media·file_store)."""
+    """자산 삭제(S3 + character_clip·slot·trigger·media·file_store).
+
+    clip_key가 단계마다 겹치므로 stage로 어느 세트를 지울지 지정한다. 생략하면 1단계다.
+    """
     _storage_guard()
     key_value = _parse_clip_key(clip_key)
-    deleted_key = await clip_service.delete_clip(db, character_id, key_value)
+    if stage not in ClipStage.ALL:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"stage는 {sorted(ClipStage.ALL)} 중 하나여야 합니다.",
+        )
+    deleted_key = await clip_service.delete_clip(db, character_id, key_value, stage=stage)
     if deleted_key is None:
         await db.rollback()
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail=f"클립을 찾을 수 없습니다: {key_value}"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"클립을 찾을 수 없습니다: {key_value} (stage={stage})",
         )
     try:
         removed = await run_in_threadpool(
-            storage.delete_asset, character_id, CLIP_CATEGORY, key_value
+            storage.delete_asset,
+            character_id,
+            CLIP_CATEGORY,
+            clip_service.asset_id_for(key_value, stage),
         )
     except storage.StorageError as exc:
         await db.rollback()
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
     await db.commit()
-    logger.info("admin clip deleted | character=%s clip_key=%s", character_id, key_value)
-    return ClipDeleteResponse(deleted=True, clip_key=key_value, removed=removed)
+    logger.info(
+        "admin clip deleted | character=%s clip_key=%s stage=%s", character_id, key_value, stage
+    )
+    return ClipDeleteResponse(deleted=True, clip_key=key_value, stage=stage, removed=removed)
 
 
 # ---- DB 뷰어 (관리자 전용, 읽기 전용) ----
@@ -1021,6 +1112,7 @@ page_router = APIRouter(tags=["admin"])
 _STATIC_DIR = Path(__file__).resolve().parents[2] / "static"
 _ADMIN_HTML = _STATIC_DIR / "admin.html"
 _ACTIONS_HTML = _STATIC_DIR / "actions.html"
+_PHOTOS_HTML = _STATIC_DIR / "photos.html"
 
 
 @page_router.get("/admin", response_class=HTMLResponse, include_in_schema=False)
@@ -1031,3 +1123,189 @@ def admin_page():
 @page_router.get("/admin/actions", response_class=HTMLResponse, include_in_schema=False)
 def actions_page():
     return HTMLResponse(_ACTIONS_HTML.read_text(encoding="utf-8"))
+
+
+@page_router.get("/admin/photos", response_class=HTMLResponse, include_in_schema=False)
+def photos_page():
+    """채팅 사진(character_photo) 관리 화면. 등록·목록·삭제를 한 자리에서 한다."""
+    return HTMLResponse(_PHOTOS_HTML.read_text(encoding="utf-8"))
+
+
+# ---- 채팅 사진(character_photo) ----
+PHOTO_CATEGORY = "chat"
+
+
+@router.post(
+    "/characters/{character_id}/photos",
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_admin)],
+)
+async def upload_photo(
+    character_id: int,
+    file: UploadFile = File(...),
+    photo_key: str = Form(...),
+    scenario: str = Form(...),
+    mood: str | None = Form(None),
+    title: str | None = Form(None),
+    description: str | None = Form(None),
+    sort_order: int | None = Form(None),
+    access_tier: str = Form(PhotoAccessTier.DEFAULT),
+    unlock_cost: int | None = Form(None),
+    photo_status: str = Form(PhotoStatus.DRAFT),
+    source: str | None = Form(None),
+    width: int | None = Form(None),
+    height: int | None = Form(None),
+    meta: str | None = Form(None),
+    db: AsyncSession = Depends(get_db),
+):
+    """사진 1장을 캐릭터의 채팅 사진 자산으로 등록한다.
+
+    S3 키의 asset 폴더가 photo_key라 경로만 봐도 어떤 사진인지 알 수 있고, 같은 photo_key를
+    다시 올리면 파일과 행이 늘지 않고 갱신된다(character_clip과 같은 규칙).
+    유료 사진은 access_tier='paid' + unlock_cost로 표시한다.
+    """
+    _storage_guard()
+    key_value = _parse_clip_key(photo_key)
+    meta_dict = _parse_json_field(meta, "meta", dict)
+
+    if access_tier not in PhotoAccessTier.ALL:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"access_tier는 {sorted(PhotoAccessTier.ALL)} 중 하나여야 합니다.",
+        )
+    if photo_status not in PhotoStatus.ALL:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"status는 {sorted(PhotoStatus.ALL)} 중 하나여야 합니다.",
+        )
+    if access_tier == PhotoAccessTier.PAID and not unlock_cost:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="유료 사진은 unlock_cost가 있어야 합니다.",
+        )
+    if file.content_type not in ALLOWED_IMAGE_TYPES:
+        raise HTTPException(
+            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            detail=f"사진은 이미지여야 합니다: {file.content_type}",
+        )
+    if not await video_service.character_exists(db, character_id):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"존재하지 않는 캐릭터입니다: {character_id}",
+        )
+
+    content = await file.read()
+    if len(content) > MAX_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail="파일이 너무 큽니다(최대 50MB).",
+        )
+
+    try:
+        result = await run_in_threadpool(
+            storage.upload,
+            character_id=character_id,
+            category=PHOTO_CATEGORY,
+            content=content,
+            filename=file.filename or "upload",
+            content_type=file.content_type,
+            asset_id=key_value,
+        )
+    except storage.StorageError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+
+    photo = await photo_service.register_photo(
+        db,
+        character_id=character_id,
+        photo_key=key_value,
+        scenario=scenario,
+        key=result["key"],
+        size=len(content),
+        mood=mood,
+        title=title,
+        description=description,
+        sort_order=sort_order,
+        access_tier=access_tier,
+        unlock_cost=unlock_cost,
+        status=photo_status,
+        source=source,
+        meta=meta_dict,
+        width=width,
+        height=height,
+    )
+    await db.commit()
+    logger.info(
+        "admin photo uploaded | character=%s photo_key=%s tier=%s cost=%s",
+        character_id, key_value, access_tier, unlock_cost,
+    )
+    return {
+        "id": photo.id,
+        "photo_key": photo.photo_key,
+        "scenario": photo.scenario,
+        "mood": photo.mood,
+        "access_tier": photo.access_tier,
+        "unlock_cost": photo.unlock_cost,
+        "status": photo.status,
+        "url": result["url"],
+        "key": result["key"],
+    }
+
+
+@router.get(
+    "/characters/{character_id}/photos",
+    dependencies=[Depends(require_admin)],
+)
+async def list_photos_admin(
+    character_id: int,
+    scenario: str | None = None,
+    db: AsyncSession = Depends(get_db),
+):
+    """관리용 사진 목록. 잠긴 사진도 URL을 그대로 보여 준다(검수용)."""
+    rows = await photo_service.list_photos(db, character_id, scenario=scenario)
+    return {
+        "character_id": character_id,
+        "photos": [
+            {
+                "id": p.id,
+                "photo_key": p.photo_key,
+                "scenario": p.scenario,
+                "mood": p.mood,
+                "title": p.title,
+                "sort_order": p.sort_order,
+                "access_tier": p.access_tier,
+                "unlock_cost": p.unlock_cost,
+                "status": p.status,
+                "unlock_count": len(p.unlocks),
+                "url": storage.public_url(fs.key),
+            }
+            for p, fs in rows
+        ],
+    }
+
+
+@router.delete(
+    "/characters/{character_id}/photos/{photo_key}",
+    dependencies=[Depends(require_admin)],
+)
+async def delete_photo_admin(
+    character_id: int, photo_key: str, db: AsyncSession = Depends(get_db)
+):
+    """사진 자산과 S3 파일을 지운다. 해금 기록도 함께 사라진다."""
+    _storage_guard()
+    key_value = _parse_clip_key(photo_key)
+    deleted_key = await photo_service.delete_photo(db, character_id, key_value)
+    if deleted_key is None:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=f"사진을 찾을 수 없습니다: {key_value}"
+        )
+    try:
+        removed = await run_in_threadpool(
+            storage.delete_asset, character_id, PHOTO_CATEGORY, key_value
+        )
+    except storage.StorageError as exc:
+        await db.rollback()
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+    await db.commit()
+    logger.info("admin photo deleted | character=%s photo_key=%s", character_id, key_value)
+    return {"deleted": True, "photo_key": key_value, "removed": removed}

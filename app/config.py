@@ -60,6 +60,11 @@ class Settings(BaseSettings):
     context_turn_limit: int = 80
     character_data_dir: Path = Path("data/characters")
 
+    # 채팅 사진: 직전 사진 이후 이만큼의 텍스트 턴이 쌓여야 다음 사진을 보낸다.
+    # 0이면 매 턴 보낸다(테스트 기본값). 중복 제외가 방 단위라 총량은 캐릭터가 가진
+    # 장수가 상한이고, 이 값은 소진 속도만 정한다 — 운영에서는 올려 잡는다.
+    photo_cooldown_turns: int = 0
+
     # 관리자 페이지 로그인 비밀번호. 비어 있으면 관리자 로그인은 항상 거부된다.
     admin_password: str = ""
     admin_token_expire_minutes: int = 60 * 12

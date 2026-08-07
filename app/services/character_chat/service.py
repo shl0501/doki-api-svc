@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import get_settings
 from app.models.character.character import Character
 from app.models.chatting.chatting_history import ChattingHistory
+from app.models.chatting.chatting_media import ChattingMedia
 from app.models.chatting.chatting_room import ChattingRoom
 from app.models.member.member_character import MemberCharacter
 from app.services.character_chat.llm.client import (
@@ -30,6 +31,7 @@ from app.services.character_chat.llm.types import (
     LLMError,
 )
 from app.services.character.playback import plan_playback
+from app.services.character.photo_plan import PHOTO_MESSAGE_TYPE, plan_photo
 from app.services.character_chat.persona.drift import compute_drift
 from app.services.character_chat.persona.from_character import (
     build_character_card,
@@ -62,6 +64,8 @@ class SendMessageResult:
     # 통화 화면 재생 계획(reaction -> speaking -> followup -> idle 무드).
     # 등록된 클립이 없는 캐릭터면 None 이고 클라이언트는 재생을 스킵한다.
     playback: dict | None = None
+    # 이번 턴에 캐릭터가 보낸 사진. 안 보내는 턴이 기본이라 대부분 None 이다.
+    photo: dict | None = None
 
 
 @lru_cache
@@ -235,6 +239,43 @@ async def send_message(
     room.last_chatting_id = reply_segments[-1].message_id
     await db.flush()
 
+    # 사진은 부가 정보다. 고르다 실패해도 답변 자체를 죽이지 않는다(playback 과 같은 태도).
+    photo = None
+    try:
+        photo = await plan_photo(
+            db,
+            character.id,
+            room.id,
+            member_id=member_id,
+            emotion=plan.emotion,
+            situation_tags=plan.situation_tags,
+            user_message=message,
+        )
+    except Exception:  # noqa: BLE001 — 사진 선택 실패가 채팅 턴을 깨면 안 된다.
+        logger.warning("chat_turn.photo_failed room_id=%s", room.id, exc_info=True)
+
+    if photo is not None:
+        # 사진도 이력에 한 행으로 남는다. message_type 이 'text' 가 아니라서
+        # 다음 턴의 프롬프트 컨텍스트(_recent_turns)에는 섞이지 않는다.
+        photo_row = ChattingHistory(
+            chatting_room_id=room.id,
+            sender_type="character",
+            message_type=PHOTO_MESSAGE_TYPE,
+            content=photo.get("title"),
+        )
+        db.add(photo_row)
+        await db.flush()
+        db.add(
+            ChattingMedia(
+                media_id=photo["media_id"],
+                chatting_history_id=photo_row.id,
+                content_order=0,
+            )
+        )
+        room.last_chatting_id = photo_row.id
+        await db.flush()
+        photo = {**photo, "message_id": photo_row.id}
+
     logger.info(
         "chat_turn.completed room_id=%s planner_ms=%.0f planner_degraded=%s "
         "emotion=%s tags=%s "
@@ -269,4 +310,5 @@ async def send_message(
         room_id=room.id,
         user_message_id=user_row.id,
         playback=playback,
+        photo=photo,
     )

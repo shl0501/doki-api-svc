@@ -5,10 +5,16 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.models.character.character_photo import CharacterPhoto, PhotoAccessTier
 from app.models.chatting.chatting_history import ChattingHistory
+from app.models.chatting.chatting_media import ChattingMedia
 from app.models.chatting.chatting_room import ChattingRoom
+from app.models.media.file_store import FileStore
 from app.models.video.video_chatting import VideoChatting
+from app.services.character.photo import ORIGINAL, unlocked_photo_ids
+from app.services.character.photo_plan import PHOTO_MESSAGE_TYPE
 from app.services.common.cursor import encode_cursor
+from app.services.storage import s3 as storage
 
 
 async def _room_for(db: AsyncSession, member_id: int, character_id: int) -> ChattingRoom | None:
@@ -74,6 +80,45 @@ async def list_messages(
         next_cursor = encode_cursor({"id": rows[-1].id})  # 이 배치에서 가장 오래된 id → 더 과거 로드용
     rows.reverse()  # 표시용 오름차순(오래된→최근)
     return rows, next_cursor
+
+
+async def photos_for_messages(
+    db: AsyncSession, rows: list[ChattingHistory], *, member_id: int | None
+) -> dict[int, dict]:
+    """이력에 섞인 사진 행 → 표시에 필요한 정보. 사진이 없으면 빈 dict.
+
+    잠금 판정을 여기서 다시 한다. 보낼 당시 잠겨 있었어도 그 뒤에 해금했으면
+    locked 가 풀린 상태로 나간다.
+
+    URL 은 잠금과 무관하게 항상 내려보낸다 — 가림 처리는 클라이언트 몫이다(제품 결정).
+    """
+    photo_row_ids = [r.id for r in rows if r.message_type == PHOTO_MESSAGE_TYPE]
+    if not photo_row_ids:
+        return {}
+
+    result = await db.execute(
+        select(ChattingMedia.chatting_history_id, CharacterPhoto, FileStore)
+        .join(CharacterPhoto, CharacterPhoto.media_id == ChattingMedia.media_id)
+        .join(FileStore, FileStore.media_id == ChattingMedia.media_id)
+        .where(
+            ChattingMedia.chatting_history_id.in_(photo_row_ids),
+            FileStore.variant_type == ORIGINAL,
+        )
+    )
+    pairs = list(result.all())
+    unlocked = await unlocked_photo_ids(db, member_id)
+
+    out: dict[int, dict] = {}
+    for history_id, photo, fs in pairs:
+        locked = photo.access_tier == PhotoAccessTier.PAID and photo.id not in unlocked
+        out[history_id] = {
+            "photo_id": photo.id,
+            "title": photo.title,
+            "locked": locked,
+            "unlock_cost": photo.unlock_cost,
+            "url": storage.public_url(fs.key),
+        }
+    return out
 
 
 async def start_call(db: AsyncSession, *, member_id: int, character_id: int) -> VideoChatting:
