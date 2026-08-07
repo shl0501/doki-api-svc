@@ -46,7 +46,13 @@ mkdir -p "$BACKUP_DIR"
 
 # 덤프를 코드 리비전과 짝지어 둔다. 스키마가 alembic_version에 묶여 있어서
 # 나중에 복원할 때 어느 코드에 맞는 덤프인지 알아야 한다.
-SHA="$(git -C "${REPO_DIR:-$(dirname "$0")/..}" rev-parse --short HEAD 2>/dev/null || echo nogit)"
+# launchd 는 레포 밖 사본을 실행하므로 $(dirname $0)/.. 가 레포가 아니다 — 그때 SHA 가
+# nogit 으로 떨어져 덤프와 코드를 짝지을 수 없다. plist 에 REPO_DIR 을 넣어야 한다.
+RESOLVED_REPO="${REPO_DIR:-$(cd "$(dirname "$0")/.." 2>/dev/null && pwd || echo /nonexistent)}"
+SHA="$(git -C "$RESOLVED_REPO" rev-parse --short HEAD 2>/dev/null || echo nogit)"
+if [ "$SHA" != "nogit" ] && [ -n "$(git -C "$RESOLVED_REPO" status --porcelain 2>/dev/null)" ]; then
+  SHA="${SHA}-dirty"
+fi
 STAMP="$(date +%Y%m%d-%H%M%S)"
 TARGET="$BACKUP_DIR/${PGDATABASE}-${STAMP}-${SHA}.pgc"
 
