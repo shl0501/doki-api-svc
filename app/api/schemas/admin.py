@@ -59,8 +59,11 @@ class MediaUploadResponse(BaseModel):
     triggers: list[str] = []
     # profile 등 character_media 연동이면 순서
     content_order: Optional[int] = None
-    # profile 슬롯 구분(explore_video | profile_photo)
+    # profile 슬롯 구분(explore_video | profile_photo | stage_preview).
+    # 한 파일에 슬롯을 여러 개 달았으면 쉼표로 이어서 돌려준다.
     usage_type: Optional[str] = None
+    # stage_preview 슬롯의 관계 단계(1~3). 단계와 무관한 슬롯이면 None.
+    stage: Optional[int] = None
     # 저장된 추천 태그(media_tag)
     tags: list[str] = []
 

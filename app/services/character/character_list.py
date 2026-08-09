@@ -1,6 +1,7 @@
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import get_settings
 from app.models.character.character import Character
 from app.services.common.cursor import encode_cursor
 
@@ -13,6 +14,10 @@ async def list_characters(
     limit: int = 20,
 ) -> tuple[list[Character], str | None]:
     stmt = select(Character)
+    # 자산이 덜 준비된 캐릭터는 목록·검색에서 뺀다(HIDDEN_CHARACTER_IDS).
+    hidden = get_settings().hidden_character_id_set
+    if hidden:
+        stmt = stmt.where(Character.id.notin_(hidden))
     if query:
         like = f"%{query}%"
         stmt = stmt.where(

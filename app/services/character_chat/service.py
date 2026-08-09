@@ -6,6 +6,7 @@ invariant: 영속화는 chat LLM 성공 이후에만 (실패 시 502 + 무저장
 commit은 라우트 책임 (기존 conversations 관례).
 """
 
+import asyncio
 import logging
 import time
 from dataclasses import dataclass
@@ -17,7 +18,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.models.character.character import Character
+from app.models.character.character_clip import ClipStage
 from app.models.chatting.chatting_history import ChattingHistory
+from app.models.chatting.chatting_media import ChattingMedia
 from app.models.chatting.chatting_room import ChattingRoom
 from app.models.member.member_character import MemberCharacter
 from app.services.character_chat.llm.client import (
@@ -29,7 +32,9 @@ from app.services.character_chat.llm.types import (
     ChatMessage,
     LLMError,
 )
-from app.services.character.playback import plan_playback
+from app.services.character import playback
+from app.services.character.playback import load_playback_context
+from app.services.character.photo_plan import PHOTO_MESSAGE_TYPE, plan_photo
 from app.services.character_chat.persona.drift import compute_drift
 from app.services.character_chat.persona.from_character import (
     build_character_card,
@@ -39,8 +44,14 @@ from app.services.character_chat.persona.renderer import render
 from app.services.character_chat.planner import TurnPlanner
 from app.services.character_chat.prompt import PromptBuilder, PromptContextTurn
 from app.services.character_chat.segmentation import split_reply
+from app.services.tts import synthesize_reply
 
 logger = logging.getLogger(__name__)
+
+
+async def _none():
+    """gather 자리를 맞추는 빈 코루틴(해당 단계를 건너뛸 때)."""
+    return None
 
 # poc 기본 밴드 스텁 — relationship 기능 미이식 (스펙 §3 Out)
 _RELATIONSHIP_BAND = "early"
@@ -62,6 +73,11 @@ class SendMessageResult:
     # 통화 화면 재생 계획(reaction -> speaking -> followup -> idle 무드).
     # 등록된 클립이 없는 캐릭터면 None 이고 클라이언트는 재생을 스킵한다.
     playback: dict | None = None
+    # 이번 턴에 캐릭터가 보낸 사진. 안 보내는 턴이 기본이라 대부분 None 이다.
+    photo: dict | None = None
+    # 응답을 읽는 음성(mp3) URL. TTS 미설정·실패면 None 이고 클라이언트는 무음으로 재생한다.
+    # 재생 길이는 싣지 않는다 — 클라이언트가 오디오를 로드하면서 정확한 값을 얻는다.
+    audio_url: str | None = None
 
 
 @lru_cache
@@ -153,6 +169,7 @@ async def send_message(
     message: str,
     chat_client,
     planner: TurnPlanner,
+    stage: int = ClipStage.DEFAULT,
 ) -> SendMessageResult:
     settings = get_settings()
     character = await _resolve_character(db, character_ref)
@@ -198,6 +215,25 @@ async def send_message(
         for m in window.to_chat_messages(system_separator="\n")
     ]
 
+    # 말하기 전 반응은 유저 메시지만 있으면 정해진다. 메인 LLM(8초)을 기다릴 이유가 없으니
+    # 지금 띄워 두고 나중에 거둔다 — 응답을 두 번에 나눠 보내게 되면 이 값이 먼저 나간다.
+    #
+    # 후보는 DB 에서 미리 다 읽어 둔다. AsyncSession 은 동시 사용이 안 되므로, 이 태스크가
+    # 메인 흐름과 겹치는 동안 DB 를 건드리면 안 된다(이후 이력 저장과 충돌한다).
+    playback_ctx = None
+    reaction_task: asyncio.Task | None = None
+    try:
+        playback_ctx = await load_playback_context(
+            db,
+            character.id,
+            emotion=plan.emotion,
+            situation_tags=plan.situation_tags,
+            stage=stage,
+        )
+        reaction_task = asyncio.create_task(playback.pick_reaction(playback_ctx, message))
+    except Exception:  # noqa: BLE001 — 재생 계획 실패가 채팅 턴을 깨면 안 된다.
+        logger.warning("chat_turn.playback_context_failed room_id=%s", room.id, exc_info=True)
+
     generation_started = time.perf_counter()
     try:
         completion = await chat_client.complete(
@@ -235,6 +271,43 @@ async def send_message(
     room.last_chatting_id = reply_segments[-1].message_id
     await db.flush()
 
+    # 사진은 부가 정보다. 고르다 실패해도 답변 자체를 죽이지 않는다(playback 과 같은 태도).
+    photo = None
+    try:
+        photo = await plan_photo(
+            db,
+            character.id,
+            room.id,
+            member_id=member_id,
+            emotion=plan.emotion,
+            situation_tags=plan.situation_tags,
+            user_message=message,
+        )
+    except Exception:  # noqa: BLE001 — 사진 선택 실패가 채팅 턴을 깨면 안 된다.
+        logger.warning("chat_turn.photo_failed room_id=%s", room.id, exc_info=True)
+
+    if photo is not None:
+        # 사진도 이력에 한 행으로 남는다. message_type 이 'text' 가 아니라서
+        # 다음 턴의 프롬프트 컨텍스트(_recent_turns)에는 섞이지 않는다.
+        photo_row = ChattingHistory(
+            chatting_room_id=room.id,
+            sender_type="character",
+            message_type=PHOTO_MESSAGE_TYPE,
+            content=photo.get("title"),
+        )
+        db.add(photo_row)
+        await db.flush()
+        db.add(
+            ChattingMedia(
+                media_id=photo["media_id"],
+                chatting_history_id=photo_row.id,
+                content_order=0,
+            )
+        )
+        room.last_chatting_id = photo_row.id
+        await db.flush()
+        photo = {**photo, "message_id": photo_row.id}
+
     logger.info(
         "chat_turn.completed room_id=%s planner_ms=%.0f planner_degraded=%s "
         "emotion=%s tags=%s "
@@ -249,24 +322,44 @@ async def send_message(
         len(reply_segments),
         len(turns),
     )
-    # 재생 계획은 부가 정보다. 실패해도 답변 자체를 죽이지 않는다.
-    playback = None
-    try:
-        playback = (
-            await plan_playback(
-                db,
-                character.id,
-                emotion=plan.emotion,
-                situation_tags=plan.situation_tags,
-            )
+    # 말한 뒤 여운과 음성은 둘 다 응답 텍스트가 있어야 정해진다. 서로를 기다릴 이유는 없어서
+    # 병렬로 돌리고, 앞서 띄워 둔 reaction 도 여기서 함께 거둔다(이미 끝나 있을 가능성이 높다).
+    # 셋 다 부가 정보라 실패해도 답변을 죽이지 않는다(영상은 스킵, 음성은 무음).
+    reply_text = " ".join(s.content for s in reply_segments)
+    followup_coro = (
+        playback.pick_followup(playback_ctx, reply_text)
+        if playback_ctx is not None
+        else _none()
+    )
+    reaction_awaitable = reaction_task if reaction_task is not None else _none()
+
+    reaction_result, followup_result, audio_result = await asyncio.gather(
+        reaction_awaitable,
+        followup_coro,
+        synthesize_reply(reply_text),
+        return_exceptions=True,
+    )
+
+    def _ok(value):
+        return None if isinstance(value, BaseException) else value
+
+    playback_plan = None
+    if playback_ctx is not None:
+        playback_plan = playback.PlaybackPlan(
+            mood=playback_ctx.mood,
+            reaction=_ok(reaction_result),
+            speaking=playback_ctx.speaking,
+            followup=_ok(followup_result),
         ).as_dict()
-    except Exception:  # noqa: BLE001 — 재생 계획 실패가 채팅 턴을 깨면 안 된다.
-        logger.warning("chat_turn.playback_failed room_id=%s", room.id, exc_info=True)
+
+    audio_url = _ok(audio_result)
 
     return SendMessageResult(
         replies=tuple(reply_segments),
         model=completion.model,
         room_id=room.id,
         user_message_id=user_row.id,
-        playback=playback,
+        playback=playback_plan,
+        photo=photo,
+        audio_url=audio_url,
     )

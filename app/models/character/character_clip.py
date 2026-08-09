@@ -9,6 +9,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Index,
+    SmallInteger,
     String,
     Text,
     UniqueConstraint,
@@ -73,6 +74,34 @@ class ClipStatus:
     ALL = frozenset({DRAFT, LIVE, RETIRED})
 
 
+class ClipStage:
+    """이 클립이 어느 관계 단계의 통화에서 쓰이는지(ADR-0015의 stage 축).
+
+    같은 캐릭터라도 단계가 오르면 의상·장소가 통째로 바뀐 다른 세트를 튼다. 단계 하나가
+    64편 한 벌이고, 세트끼리는 clip_key가 겹친다('bow'가 단계마다 하나씩 있다). 그래서
+    clip_key만으로는 자산을 특정할 수 없고 stage가 함께 있어야 한다.
+
+    값은 member_character.stage와 같은 축을 쓴다. 다만 stage=0(시작 전)에는 통화가 아직
+    없으므로 클립의 최소값은 1이다. 단계별 세트가 아직 없는 캐릭터는 전부 1에 있다.
+
+    stage=4는 관계 단계가 아니다. 관계는 3(여자친구)에서 끝나고 member_character.stage는
+    4가 되지 않는다. 4는 3을 다 채운 뒤에 열리는 특전 모드의 세트를 담는 자리이고, 앱이
+    그 모드로 들어갈 때만 명시적으로 stage=4를 요청한다. 세트 구조(clip_key 64편)와
+    폴백 규칙은 다른 단계와 같아서 이 축을 그대로 쓴다.
+    """
+
+    MIN = 1
+    MAX = 4
+    DEFAULT = 1
+
+    # 관계 단계
+    RELATIONSHIP_MAX = 3
+    # 특전 모드(관계 단계가 아니다)
+    BONUS = 4
+
+    ALL = frozenset({1, 2, 3, 4})
+
+
 class CharacterClip(Base):
     """캐릭터 영상 자산 1편. '이 영상이 무엇인가'만 담는다.
 
@@ -87,9 +116,14 @@ class CharacterClip(Base):
     __tablename__ = "character_clip"
     __table_args__ = (
         UniqueConstraint(
-            "character_id", "clip_key", "generation", name="uq_character_clip_key_generation"
+            "character_id",
+            "clip_key",
+            "stage",
+            "generation",
+            name="uq_character_clip_key_generation",
         ),
         Index("ix_character_clip_character_status", "character_id", "status"),
+        Index("ix_character_clip_character_stage", "character_id", "stage", "status"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
@@ -107,6 +141,11 @@ class CharacterClip(Base):
     )
     # 생성 카탈로그의 clip id. 예: 'bow', 'cheek_poke'
     clip_key: Mapped[str] = mapped_column(String(100), nullable=False)
+    # 관계 단계(1..3) + 특전 모드(4). 단계마다 의상·장소가 다른 세트가 한 벌씩 있고
+    # clip_key는 세트끼리 겹친다.
+    stage: Mapped[int] = mapped_column(
+        SmallInteger, nullable=False, default=ClipStage.DEFAULT, server_default="1"
+    )
     # 재생성 세대. 같은 clip_key를 다시 만들면 세대를 올리고 이전 세대는 retired로 내린다.
     generation: Mapped[str] = mapped_column(
         String(20), nullable=False, default="v1", server_default="v1"

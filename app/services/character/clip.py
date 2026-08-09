@@ -6,10 +6,12 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.config import get_settings
 from app.models.character.character_clip import (
     CharacterClip,
     ClipMood,
     ClipPlayType,
+    ClipStage,
     ClipStatus,
 )
 from app.models.character.character_clip_slot import CharacterClipSlot
@@ -24,6 +26,21 @@ ORIGINAL = "original"
 REVERSE = "reverse"
 
 
+def asset_id_for(clip_key: str, stage: int = ClipStage.DEFAULT) -> str:
+    """S3 asset 폴더 이름. 단계마다 폴더가 달라야 세트끼리 파일을 덮어쓰지 않는다.
+
+    1단계는 접두사 없이 clip_key 그대로다. 단계 축이 생기기 전에 올라간 파일이 전부 그
+    경로에 있어서, 접두사를 붙이면 이미 서비스 중인 파일이 통째로 미아가 된다.
+
+    구분자로 '/'를 쓰지 않는다. S3 키 규약이
+    characters/{cid}/{category}/{assetId}/{variant}.{ext} 라 assetId를 한 칸으로 읽는데
+    (storage.s3._parse_key), 슬래시를 넣으면 그 파싱이 어긋난다.
+    """
+    if stage <= ClipStage.DEFAULT:
+        return clip_key
+    return f"s{stage}__{clip_key}"
+
+
 async def register_clip(
     db: AsyncSession,
     *,
@@ -32,6 +49,7 @@ async def register_clip(
     key: str,
     size: int,
     is_video: bool,
+    stage: int = ClipStage.DEFAULT,
     generation: str = "v1",
     title: str | None = None,
     description: str | None = None,
@@ -47,10 +65,14 @@ async def register_clip(
 ) -> CharacterClip:
     """S3에 올라간 영상을 자산(character_clip)으로 등록한다. 같은 클립이면 갱신한다.
 
-    (character_id, clip_key, generation)이 같으면 새 행을 만들지 않고 기존 자산의 메타·파일
-    정보를 갱신하고 슬롯·트리거를 통째로 교체한다. 파이프라인이 같은 카탈로그를 다시 돌려도
-    행과 파일이 늘어나지 않는다.
+    (character_id, clip_key, stage, generation)이 같으면 새 행을 만들지 않고 기존 자산의
+    메타·파일 정보를 갱신하고 슬롯·트리거를 통째로 교체한다. 파이프라인이 같은 카탈로그를
+    다시 돌려도 행과 파일이 늘어나지 않는다.
+
+    stage가 다르면 clip_key가 같아도 별개의 자산이다 — 단계마다 의상·장소가 다른 세트를
+    한 벌씩 두기 때문이다.
     """
+    invalidate_call_clips(character_id)
     slots = slots or []
     triggers = triggers or []
 
@@ -58,6 +80,7 @@ async def register_clip(
         select(CharacterClip).where(
             CharacterClip.character_id == character_id,
             CharacterClip.clip_key == clip_key,
+            CharacterClip.stage == stage,
             CharacterClip.generation == generation,
         )
     )
@@ -66,12 +89,15 @@ async def register_clip(
         media = Media(media_type="video" if is_video else "image", status="ready")
         db.add(media)
         await db.flush()
-        clip = CharacterClip(character_id=character_id, media_id=media.id, clip_key=clip_key)
+        clip = CharacterClip(
+            character_id=character_id, media_id=media.id, clip_key=clip_key, stage=stage
+        )
         db.add(clip)
         media_id = media.id
     else:
         media_id = clip.media_id
 
+    clip.stage = stage
     clip.generation = generation
     clip.title = title
     clip.description = description
@@ -131,21 +157,40 @@ def _select_clips(character_id: int):
 
 
 async def list_clips(
-    db: AsyncSession, character_id: int, *, status: str | None = None
+    db: AsyncSession,
+    character_id: int,
+    *,
+    status: str | None = None,
+    stage: int | None = None,
 ) -> list[tuple[CharacterClip, FileStore]]:
-    """(CharacterClip, FileStore) 튜플을 clip_key 순으로 반환. 슬롯·트리거는 eager-load."""
+    """(CharacterClip, FileStore) 튜플을 단계·clip_key 순으로 반환. 슬롯·트리거는 eager-load.
+
+    stage를 주지 않으면 모든 단계를 섞어서 준다. 관리 화면은 전 단계를 보고 싶고 통화는
+    한 단계만 봐야 해서, 거르는 쪽을 호출측에 맡긴다.
+    """
     stmt = _select_clips(character_id)
     if status is not None:
         stmt = stmt.where(CharacterClip.status == status)
-    rows = await db.execute(stmt.order_by(CharacterClip.clip_key, CharacterClip.id))
+    if stage is not None:
+        stmt = stmt.where(CharacterClip.stage == stage)
+    rows = await db.execute(
+        stmt.order_by(CharacterClip.stage, CharacterClip.clip_key, CharacterClip.id)
+    )
     return list(rows.all())
 
 
-async def get_clip(db: AsyncSession, character_id: int, clip_key: str) -> CharacterClip | None:
+async def get_clip(
+    db: AsyncSession,
+    character_id: int,
+    clip_key: str,
+    *,
+    stage: int = ClipStage.DEFAULT,
+) -> CharacterClip | None:
     return await db.scalar(
         select(CharacterClip).where(
             CharacterClip.character_id == character_id,
             CharacterClip.clip_key == clip_key,
+            CharacterClip.stage == stage,
         )
     )
 
@@ -154,6 +199,9 @@ async def set_reverse_variant(
     db: AsyncSession, *, media_id: int, key: str, size: int
 ) -> FileStore:
     """역재생본 file_store 행을 만들거나 갱신한다(같은 media에 variant 하나만 유지)."""
+    # 여기는 media_id 만 알고 어느 캐릭터인지 모른다. 관리자가 가끔 하는 작업이라
+    # 캐릭터를 되짚기보다 전체를 비운다 — 캐시는 다시 채우면 그만이다.
+    invalidate_call_clips()
     fs = await db.scalar(
         select(FileStore).where(
             FileStore.media_id == media_id, FileStore.variant_type == REVERSE
@@ -181,14 +229,73 @@ async def reverse_urls(db: AsyncSession, character_id: int) -> dict[int, str]:
     return {media_id: storage.public_url(key) for media_id, key in rows.all()}
 
 
-async def call_clips(db: AsyncSession, character_id: int) -> dict:
+async def resolve_stage(db: AsyncSession, character_id: int, stage: int) -> int:
+    """요청한 단계에서 실제로 쓸 단계를 고른다. 없으면 그 아래 단계로 내려간다.
+
+    단계별 세트를 아직 다 만들지 못한 캐릭터가 대부분이다. 3단계까지 올라간 사용자에게
+    3단계 세트가 없다고 빈 통화 화면을 주면 안 되므로, 가진 것 중 가장 높은 단계를 준다.
+    올라가지는 않는다 — 아직 못 본 단계의 모습을 미리 보여 주면 안 된다.
+    """
+    available = await db.scalars(
+        select(CharacterClip.stage)
+        .where(
+            CharacterClip.character_id == character_id,
+            CharacterClip.status == ClipStatus.LIVE,
+            CharacterClip.stage <= stage,
+        )
+        .order_by(CharacterClip.stage.desc())
+        .limit(1)
+    )
+    return available.first() or stage
+
+
+# --- call_clips 캐시 -----------------------------------------------------------
+# 후보 목록은 (character_id, stage)에만 의존한다. 유저·세션·통화와 무관해서, 통화마다
+# 다시 읽으면 같은 65행 조인을 사람 수만큼 반복하게 된다. 캐릭터 6명 × 단계 3이면
+# 항목이 최대 18개라 프로세스 메모리에 들고 있어도 부담이 없다.
+#
+# 관리자가 클립을 올리거나 지울 때 invalidate_call_clips()로 비운다. TTL 을 두지 않는 건
+# 관리 화면에서 올리고 바로 확인하는 흐름이라 명시적 무효화가 더 정확해서다.
+_CALL_CLIPS_CACHE: dict[tuple[int, int, str], dict] = {}
+
+
+def invalidate_call_clips(character_id: int | None = None) -> None:
+    """캐시를 비운다. character_id 를 주면 그 캐릭터만."""
+    if character_id is None:
+        _CALL_CLIPS_CACHE.clear()
+        return
+    for key in [k for k in _CALL_CLIPS_CACHE if k[0] == character_id]:
+        del _CALL_CLIPS_CACHE[key]
+
+
+async def call_clips(
+    db: AsyncSession, character_id: int, *, stage: int = ClipStage.DEFAULT
+) -> dict:
+    """통화 재생용 클립을 play_type별로 묶어서 반환한다. 결과는 캐시된다."""
+    # URL 은 CDN_BASE_URL 로 조립되므로 그 값이 바뀌면 캐시도 갈려야 한다(R2 전환 등).
+    cache_key = (character_id, stage, get_settings().cdn_base_url)
+    cached = _CALL_CLIPS_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+    result = await _load_call_clips(db, character_id, stage=stage)
+    _CALL_CLIPS_CACHE[cache_key] = result
+    return result
+
+
+async def _load_call_clips(
+    db: AsyncSession, character_id: int, *, stage: int = ClipStage.DEFAULT
+) -> dict:
     """통화 재생용 클립을 play_type별로 묶어서 반환한다.
 
     - idle: {무드: [클립]}  (무드 미지정은 ClipMood.DEFAULT)
     - speaking / reaction / followup / action: 목록
     live 상태이고 슬롯이 활성인 것만 노출한다.
+
+    한 통화는 한 단계의 세트만 튼다. 단계마다 의상·장소가 달라서 섞이면 클립이 넘어갈 때
+    옷이 바뀐다. 요청한 단계의 세트가 없으면 아래 단계로 내려간다(resolve_stage).
     """
-    rows = await list_clips(db, character_id, status=ClipStatus.LIVE)
+    resolved = await resolve_stage(db, character_id, stage)
+    rows = await list_clips(db, character_id, status=ClipStatus.LIVE, stage=resolved)
     reverses = await reverse_urls(db, character_id)
 
     idle: dict[str, list[dict]] = {}
@@ -228,6 +335,7 @@ async def call_clips(db: AsyncSession, character_id: int) -> dict:
     grouped[ClipPlayType.ACTION].sort(key=lambda a: (a["sort_order"] is None, a["sort_order"]))
     return {
         "character_id": character_id,
+        "stage": resolved,
         "idle": idle,
         "speaking": grouped[ClipPlayType.SPEAKING],
         "reaction": grouped[ClipPlayType.REACTION],
@@ -236,10 +344,19 @@ async def call_clips(db: AsyncSession, character_id: int) -> dict:
     }
 
 
-async def delete_clip(db: AsyncSession, character_id: int, clip_key: str) -> str | None:
-    """자산과 딸린 슬롯·트리거·file_store·media를 지운다. 지웠으면 S3 key를 반환한다."""
+async def delete_clip(
+    db: AsyncSession, character_id: int, clip_key: str, *, stage: int = ClipStage.DEFAULT
+) -> str | None:
+    """자산과 딸린 슬롯·트리거·file_store·media를 지운다. 지웠으면 S3 key를 반환한다.
+
+    stage를 반드시 함께 받는다. clip_key가 단계마다 겹치므로 stage 없이 지우면 어느 단계의
+    세트가 지워질지 알 수 없다.
+    """
+    invalidate_call_clips(character_id)
     row = await db.execute(
-        _select_clips(character_id).where(CharacterClip.clip_key == clip_key)
+        _select_clips(character_id).where(
+            CharacterClip.clip_key == clip_key, CharacterClip.stage == stage
+        )
     )
     found = row.first()
     if found is None:

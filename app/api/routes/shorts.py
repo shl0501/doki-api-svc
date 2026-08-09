@@ -6,8 +6,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_optional_member_id, get_required_member_id
 from app.api.schemas.shorts import LikeResponse, ShortsItem, ShortsListResponse
 from app.db.session import get_db
+from app.services.character.profile_photo import profile_photo_urls
 from app.services.common.cursor import decode_cursor
-from app.services.shorts import get_shorts, like_shorts, liked_shorts_ids, unlike_shorts
+from app.services.shorts import (
+    get_shorts,
+    like_shorts,
+    liked_shorts_ids,
+    shorts_video_urls,
+    unlike_shorts,
+)
 
 router = APIRouter(prefix="/api/v1", tags=["shorts"])
 
@@ -22,15 +29,19 @@ async def list_shorts(
     cursor_id = decode_cursor(cursor)["id"] if cursor else None
     rows, next_cursor = await get_shorts(db, cursor_id=cursor_id, limit=limit)
     liked = await liked_shorts_ids(db, member_id, [s.id for s in rows]) if member_id else set()
+    urls = await shorts_video_urls(db, [s.media_id for s in rows])
+    photos = await profile_photo_urls(db, [s.character_id for s in rows])
     items = [
         ShortsItem(
             id=s.id,
             character_id=s.character_id,
             character_name=s.character.name if s.character else None,
             handle=s.character.handle if s.character else None,
+            profile_photo_url=photos.get(s.character_id),
             caption=s.caption,
             sound=s.sound,
             media_id=s.media_id,
+            video_url=urls.get(s.media_id),
             like_count=s.like_count,
             comment_count=s.comment_count,
             liked=s.id in liked,

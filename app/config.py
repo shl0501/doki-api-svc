@@ -60,17 +60,62 @@ class Settings(BaseSettings):
     context_turn_limit: int = 80
     character_data_dir: Path = Path("data/characters")
 
+    # 채팅 사진: 직전 사진 이후 이만큼의 텍스트 턴이 쌓여야 다음 사진을 보낸다.
+    # 0이면 매 턴 보낸다(테스트 기본값). 중복 제외가 방 단위라 총량은 캐릭터가 가진
+    # 장수가 상한이고, 이 값은 소진 속도만 정한다 — 운영에서는 올려 잡는다.
+    photo_cooldown_turns: int = 0
+
     # 관리자 페이지 로그인 비밀번호. 비어 있으면 관리자 로그인은 항상 거부된다.
     admin_password: str = ""
     admin_token_expire_minutes: int = 60 * 12
 
-    # AWS S3 / CDN (이미지 저장)
+    # 서비스 목록에서 감출 캐릭터 id(쉼표 구분). 자산이 덜 준비된 테스트 캐릭터를
+    # 목록·탐색·검색에서 빼는 용도다. 상세 조회는 막지 않는다 — 이미 대화 중인 사람의
+    # 화면이 깨지면 안 되고, 감추는 것과 지우는 것은 다르다.
+    hidden_character_ids: str = "1"
+
+    # --- 통화 클립 선택 LLM ---
+    # 응답 생성과 분리한다. 하는 일이 "후보 7개 중 하나 고르기"라 큰 모델이 필요 없고,
+    # 매 턴 두 번(reaction·followup) 부르므로 단가가 그대로 비용이 된다.
+    #
+    # 실측(후보 7개 · 상황 7종): gpt-4.1-nano 6/7 0.64초, gpt-4o-mini 7/7 0.62초,
+    # gpt-5-nano 7/7 2.55초(reasoning 이라 아래 타임아웃을 넘긴다).
+    # nano 가 틀린 1건은 "칭찬에 부끄러워하나 장난스럽게 웃나"로 캐릭터 성격 문제였다.
+    # 틀려도 몸짓 하나가 덜 어울릴 뿐이고 지금은 아예 무작위라, 단가를 택했다.
+    clip_pick_enabled: bool = True
+    clip_pick_llm_provider: ChatLLMProvider = "openai"
+    clip_pick_llm_model: str = "gpt-4.1-nano"
+    # planner(3초)보다 짧게. 있으면 좋은 선택이지 기다릴 것이 아니다.
+    clip_pick_timeout_seconds: float = 2.5
+
+    # --- TTS (통화 음성) ---
+    # 끄면 응답의 audio_url 이 항상 null 이고 클라이언트는 무음으로 재생한다.
+    # 키가 없어도 자동으로 꺼지므로 통화가 깨지지는 않는다.
+    tts_enabled: bool = True
+    tts_model: str = "gpt-4o-mini-tts"
+    # OpenAI 보이스 이름(alloy·echo·fable·onyx·nova·shimmer 등).
+    # 캐릭터별로 다르게 하려면 voice 테이블에 컬럼을 붙여야 한다 — v1은 단일 보이스.
+    tts_voice: str = "nova"
+    tts_speed: float = 1.0
+    tts_timeout_seconds: float = 20.0
+
+    # S3 호환 오브젝트 스토리지 / CDN (미디어 저장)
     aws_access_key_id: str = ""
     aws_secret_access_key: str = ""
     aws_s3_bucket: str = ""
     aws_s3_region: str = "ap-northeast-2"
     aws_s3_prefix: str = "media"
+    # 비우면 AWS S3. 값을 주면 그 엔드포인트로 붙는다 — Cloudflare R2·MinIO 같은
+    # S3 호환 스토리지로 옮길 때 이 한 줄만 바꾸면 된다(R2 예:
+    # https://<account_id>.r2.cloudflarestorage.com, region 은 auto).
+    # file_store.key 가 상대 경로라 객체만 같은 키로 복사하면 DB 는 손댈 게 없다.
+    aws_s3_endpoint_url: str = ""
     cdn_base_url: str = ""
+
+    @property
+    def hidden_character_id_set(self) -> frozenset[int]:
+        values = (part.strip() for part in self.hidden_character_ids.split(","))
+        return frozenset(int(v) for v in values if v.isdigit())
 
     @property
     def google_audiences(self) -> tuple[str, ...]:

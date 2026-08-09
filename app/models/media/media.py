@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from app.models.video.character_video import CharacterVideo
     from app.models.character.character_action import CharacterAction
     from app.models.character.character_clip import CharacterClip
+    from app.models.character.character_photo import CharacterPhoto
 
 
 class Media(Base):
@@ -53,5 +54,8 @@ class Media(Base):
         back_populates="media",
     )
     character_clips: Mapped[list["CharacterClip"]] = relationship(
+        back_populates="media",
+    )
+    character_photos: Mapped[list["CharacterPhoto"]] = relationship(
         back_populates="media",
     )

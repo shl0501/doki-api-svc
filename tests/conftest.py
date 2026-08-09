@@ -13,6 +13,22 @@ from app.main import app
 TEST_DB_URL = "sqlite+aiosqlite:///:memory:"
 
 
+@pytest.fixture(autouse=True)
+def external_llm_off(monkeypatch):
+    """테스트에서 외부 API 를 부르는 부가 기능을 전부 끈다.
+
+    .env 에 OPENAI_API_KEY 와 AWS 키가 있으면 채팅 턴 테스트가 실제로 OpenAI 를 호출한다
+    (실제로 그래서 스위트가 6초에서 80초로 늘고 요금이 나갔다). 이 기능들을 검증하는
+    테스트는 이 픽스처를 끄고 직접 켠다.
+    """
+    settings = get_settings()
+    monkeypatch.setattr(settings, "tts_enabled", False, raising=False)
+    monkeypatch.setattr(settings, "clip_pick_enabled", False, raising=False)
+    # 목록 숨김도 끈다. 테스트는 id 1부터 캐릭터를 만드는데, 운영 기본값(1 숨김)이
+    # 그대로 적용되면 목록·탐색 테스트가 환경 설정에 따라 깨진다.
+    monkeypatch.setattr(settings, "hidden_character_ids", "", raising=False)
+
+
 @pytest.fixture
 def admin_pw(monkeypatch):
     """관리자 비밀번호를 결정적으로 세팅(실제 .env 의존 제거)."""

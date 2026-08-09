@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from app.models.member.member_auth import MemberAuth
     from app.models.member.member_character import MemberCharacter
     from app.models.member.member_device import MemberDevice
+    from app.models.member.member_photo_unlock import MemberPhotoUnlock
     from app.models.member.member_social_auth import MemberSocialAuth
     from app.models.credit.payment import Payment
     from app.models.credit.user_credit import UserCredit
@@ -50,6 +51,10 @@ class Member(Base):
         cascade="all, delete-orphan",
     )
     devices: Mapped[list["MemberDevice"]] = relationship(
+        back_populates="member",
+        cascade="all, delete-orphan",
+    )
+    photo_unlocks: Mapped[list["MemberPhotoUnlock"]] = relationship(
         back_populates="member",
         cascade="all, delete-orphan",
     )

@@ -19,6 +19,8 @@ class ClipItem(BaseModel):
 
     id: int
     clip_key: str
+    # 관계 단계(1..3). 단계마다 의상·장소가 다른 세트가 한 벌씩 있고 clip_key는 세트끼리 겹친다.
+    stage: int = 1
     generation: str
     title: Optional[str] = None
     description: Optional[str] = None
@@ -44,6 +46,7 @@ class ClipListResponse(BaseModel):
 class ClipDeleteResponse(BaseModel):
     deleted: bool
     clip_key: str
+    stage: int = 1
     removed: int = 0
 
 
@@ -70,6 +73,8 @@ class CallClipsResponse(BaseModel):
     """통화 재생용 클립을 재생 역할별로 묶어서 반환한다. live 상태·활성 슬롯만."""
 
     character_id: int
+    # 실제로 내려간 관계 단계. 요청한 단계의 세트가 아직 없으면 아래 단계로 내려간다.
+    stage: int = 1
     # 무드 → 대기 영상 목록. 클라는 현재 무드 풀을 이어서 루프한다.
     idle: dict[str, list[CallClip]] = {}
     speaking: list[CallClip] = []
