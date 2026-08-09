@@ -6,6 +6,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.config import get_settings
 from app.models.character.character_clip import (
     CharacterClip,
     ClipMood,
@@ -71,6 +72,7 @@ async def register_clip(
     stage가 다르면 clip_key가 같아도 별개의 자산이다 — 단계마다 의상·장소가 다른 세트를
     한 벌씩 두기 때문이다.
     """
+    invalidate_call_clips(character_id)
     slots = slots or []
     triggers = triggers or []
 
@@ -197,6 +199,9 @@ async def set_reverse_variant(
     db: AsyncSession, *, media_id: int, key: str, size: int
 ) -> FileStore:
     """역재생본 file_store 행을 만들거나 갱신한다(같은 media에 variant 하나만 유지)."""
+    # 여기는 media_id 만 알고 어느 캐릭터인지 모른다. 관리자가 가끔 하는 작업이라
+    # 캐릭터를 되짚기보다 전체를 비운다 — 캐시는 다시 채우면 그만이다.
+    invalidate_call_clips()
     fs = await db.scalar(
         select(FileStore).where(
             FileStore.media_id == media_id, FileStore.variant_type == REVERSE
@@ -244,7 +249,40 @@ async def resolve_stage(db: AsyncSession, character_id: int, stage: int) -> int:
     return available.first() or stage
 
 
+# --- call_clips 캐시 -----------------------------------------------------------
+# 후보 목록은 (character_id, stage)에만 의존한다. 유저·세션·통화와 무관해서, 통화마다
+# 다시 읽으면 같은 65행 조인을 사람 수만큼 반복하게 된다. 캐릭터 6명 × 단계 3이면
+# 항목이 최대 18개라 프로세스 메모리에 들고 있어도 부담이 없다.
+#
+# 관리자가 클립을 올리거나 지울 때 invalidate_call_clips()로 비운다. TTL 을 두지 않는 건
+# 관리 화면에서 올리고 바로 확인하는 흐름이라 명시적 무효화가 더 정확해서다.
+_CALL_CLIPS_CACHE: dict[tuple[int, int, str], dict] = {}
+
+
+def invalidate_call_clips(character_id: int | None = None) -> None:
+    """캐시를 비운다. character_id 를 주면 그 캐릭터만."""
+    if character_id is None:
+        _CALL_CLIPS_CACHE.clear()
+        return
+    for key in [k for k in _CALL_CLIPS_CACHE if k[0] == character_id]:
+        del _CALL_CLIPS_CACHE[key]
+
+
 async def call_clips(
+    db: AsyncSession, character_id: int, *, stage: int = ClipStage.DEFAULT
+) -> dict:
+    """통화 재생용 클립을 play_type별로 묶어서 반환한다. 결과는 캐시된다."""
+    # URL 은 CDN_BASE_URL 로 조립되므로 그 값이 바뀌면 캐시도 갈려야 한다(R2 전환 등).
+    cache_key = (character_id, stage, get_settings().cdn_base_url)
+    cached = _CALL_CLIPS_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+    result = await _load_call_clips(db, character_id, stage=stage)
+    _CALL_CLIPS_CACHE[cache_key] = result
+    return result
+
+
+async def _load_call_clips(
     db: AsyncSession, character_id: int, *, stage: int = ClipStage.DEFAULT
 ) -> dict:
     """통화 재생용 클립을 play_type별로 묶어서 반환한다.
@@ -314,6 +352,7 @@ async def delete_clip(
     stage를 반드시 함께 받는다. clip_key가 단계마다 겹치므로 stage 없이 지우면 어느 단계의
     세트가 지워질지 알 수 없다.
     """
+    invalidate_call_clips(character_id)
     row = await db.execute(
         _select_clips(character_id).where(
             CharacterClip.clip_key == clip_key, CharacterClip.stage == stage

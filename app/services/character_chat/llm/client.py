@@ -169,6 +169,32 @@ def build_chat_llm_client(settings: Settings) -> AsyncOpenAICompatibleLLMClient 
     )
 
 
+def build_clip_pick_llm_client(settings: Settings) -> AsyncOpenAICompatibleLLMClient | None:
+    """통화 클립 선택용. 응답 생성과 분리해 훨씬 싼 모델을 붙인다.
+
+    키가 없거나 꺼져 있으면 None 이고, 호출부는 무작위 선택으로 떨어진다.
+    """
+    if not settings.clip_pick_enabled:
+        return None
+    provider = settings.clip_pick_llm_provider
+    api_key, model, base_url, _ = _provider_config(settings, provider)
+    model = settings.clip_pick_llm_model or model
+    if not api_key:
+        logger.warning(
+            "clip pick LLM unavailable: provider=%s (api key missing) — 무작위 선택으로 대체",
+            provider,
+        )
+        return None
+    return AsyncOpenAICompatibleLLMClient(
+        api_key=api_key,
+        model=model,
+        base_url=base_url,
+        timeout_seconds=settings.clip_pick_timeout_seconds,
+        max_retries=0,
+        error_label=f"{provider} clip pick API",
+    )
+
+
 def build_planner_llm_client(settings: Settings) -> AsyncOpenAICompatibleLLMClient | None:
     if not settings.planner_enabled:
         return None

@@ -10,6 +10,11 @@ from app.config import get_settings
 # actions: 캐릭터 고유 행동(유저 클릭 발동) 영상 (ADR-0013).
 CATEGORIES = ("shorts", "gallery", "profile", "reactions", "chat", "calls", "actions")
 
+# 자산은 내용이 바뀌면 키(assetId)가 바뀌므로 같은 키의 내용은 변하지 않는다 —
+# 영구 캐싱이 안전하다. 이 헤더가 없으면 iOS URLCache 가 보관 기간을 추측하고
+# 매번 "아직 유효한가"를 되묻는 왕복이 생긴다.
+CACHE_CONTROL = "public, max-age=31536000, immutable"
+
 
 class StorageError(Exception):
     """S3 미설정·업로드·삭제 실패 등 스토리지 계층 오류."""
@@ -31,12 +36,16 @@ def _client():
         raise StorageError("boto3가 설치되어 있지 않습니다. `uv sync`를 실행하세요.") from exc
 
     s = get_settings()
-    return boto3.client(
-        "s3",
-        region_name=s.aws_s3_region,
-        aws_access_key_id=s.aws_access_key_id,
-        aws_secret_access_key=s.aws_secret_access_key,
-    )
+    kwargs = {
+        "region_name": s.aws_s3_region,
+        "aws_access_key_id": s.aws_access_key_id,
+        "aws_secret_access_key": s.aws_secret_access_key,
+    }
+    # 엔드포인트를 주면 S3 호환 스토리지(R2·MinIO 등)로 붙는다. put/list/delete 는
+    # 전부 S3 API 그대로라 호출부는 바뀌지 않는다.
+    if s.aws_s3_endpoint_url.strip():
+        kwargs["endpoint_url"] = s.aws_s3_endpoint_url.strip().rstrip("/")
+    return boto3.client("s3", **kwargs)
 
 
 def _prefixed(path: str) -> str:
@@ -46,11 +55,20 @@ def _prefixed(path: str) -> str:
 
 
 def public_url(key: str) -> str:
-    """CDN(CloudFront) 공개 URL. CDN 미설정 시 S3 리전 엔드포인트로 폴백."""
+    """읽기용 공개 URL. `CDN_BASE_URL + key` 조립이 정상 경로다.
+
+    CDN 미설정 시 스토리지 엔드포인트로 폴백하지만, 버킷이 비공개면 그 URL 은 403 이다.
+    API 는 200 에 URL 을 담아 돌려주므로 서버 로그에는 아무것도 안 남고 앱에서만
+    영상이 안 나온다 — 환경을 새로 세팅할 때 CDN_BASE_URL 을 반드시 채운다.
+    """
     s = get_settings()
     key = key.lstrip("/")
     if s.cdn_base_url.strip():
         return f"{s.cdn_base_url.rstrip('/')}/{key}"
+    # S3 호환 스토리지는 path-style(엔드포인트/버킷/키)로 조립한다.
+    if s.aws_s3_endpoint_url.strip():
+        endpoint = s.aws_s3_endpoint_url.strip().rstrip("/")
+        return f"{endpoint}/{s.aws_s3_bucket}/{key}"
     return f"https://{s.aws_s3_bucket}.s3.{s.aws_s3_region}.amazonaws.com/{key}"
 
 
@@ -117,6 +135,7 @@ def upload(
             Key=key,
             Body=content,
             ContentType=_guess_type(filename, content_type),
+            CacheControl=CACHE_CONTROL,
         )
     except (ClientError, BotoCoreError) as exc:
         raise StorageError(str(exc)) from exc
@@ -128,6 +147,44 @@ def upload(
         "key": key,
         "url": public_url(key),
     }
+
+
+def exists(key: str) -> bool:
+    """키가 이미 있는지. 캐시 적중 확인용이라 실패는 '없음'으로 본다."""
+    if not s3_enabled():
+        return False
+
+    from botocore.exceptions import BotoCoreError, ClientError
+
+    try:
+        _client().head_object(Bucket=get_settings().aws_s3_bucket, Key=key)
+        return True
+    except (ClientError, BotoCoreError):
+        return False
+
+
+def put_bytes(*, key: str, content: bytes, content_type: str) -> str:
+    """키를 직접 지정해 올린다. characters/... 규약 밖의 자산(TTS 음성 등)용.
+
+    캐시 헤더를 붙인다 — 이 자산들은 내용이 바뀌면 키(해시)가 바뀌므로 영구 캐싱이 안전하다.
+    """
+    if not s3_enabled():
+        raise StorageError("S3가 설정되지 않았습니다(.env의 AWS_* 값 확인).")
+
+    from botocore.exceptions import BotoCoreError, ClientError
+
+    try:
+        _client().put_object(
+            Bucket=get_settings().aws_s3_bucket,
+            Key=key,
+            Body=content,
+            ContentType=content_type,
+            CacheControl=CACHE_CONTROL,
+        )
+    except (ClientError, BotoCoreError) as exc:
+        raise StorageError(str(exc)) from exc
+
+    return public_url(key)
 
 
 def list_assets(character_id: int, category: str | None = None) -> list[dict]:

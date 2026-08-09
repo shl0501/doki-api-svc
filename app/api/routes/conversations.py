@@ -114,6 +114,7 @@ async def send_conversation_message(
         member_id=member_id,
         character_ref=character_ref,
         message=request.message,
+        stage=request.stage,
         chat_client=chat_client,
         planner=planner,
     )
@@ -126,6 +127,7 @@ async def send_conversation_message(
         room_id=result.room_id,
         model=result.model,
         playback=result.playback,
+        audio_url=result.audio_url,
         # 서비스가 돌려주는 dict 에는 선택에만 쓰는 키(media_id·scenario 등)도 들어 있어서
         # 계약에 나갈 필드만 골라 담는다.
         photo=(

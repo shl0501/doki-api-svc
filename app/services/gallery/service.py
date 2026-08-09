@@ -96,14 +96,29 @@ async def _count(db: AsyncSession, gallery_id: int) -> int:
 async def media_urls_for_galleries(
     db: AsyncSession, gallery_ids: list[int]
 ) -> dict[int, list[str]]:
-    """gallery_id -> 이미지 URL 목록(content_order 순).
+    """gallery_id -> 미디어 URL 목록(content_order 순).
 
     응답에 media_id만 주면 클라이언트가 그릴 수 없어 URL까지 함께 내려준다.
+    """
+    return {
+        gid: [url for url, _ in pairs]
+        for gid, pairs in (await media_entries_for_galleries(db, gallery_ids)).items()
+    }
+
+
+async def media_entries_for_galleries(
+    db: AsyncSession, gallery_ids: list[int]
+) -> dict[int, list[tuple[str, str]]]:
+    """gallery_id -> (URL, media_type) 목록(content_order 순).
+
+    타입까지 주는 이유가 있다. 게시글에는 사진과 영상이 섞이는데 URL 만 받으면
+    클라이언트가 전부 이미지로 그려서 영상이 빈칸으로 남는다(확장자 추측은
+    CDN 경로 규약에 기대는 것이라 약하다).
     """
     if not gallery_ids:
         return {}
     rows = await db.execute(
-        select(GalleryMedia.gallery_id, FileStore.key)
+        select(GalleryMedia.gallery_id, FileStore.key, Media.media_type)
         .join(Media, Media.id == GalleryMedia.media_id)
         .join(
             FileStore,
@@ -112,9 +127,11 @@ async def media_urls_for_galleries(
         .where(GalleryMedia.gallery_id.in_(gallery_ids))
         .order_by(GalleryMedia.gallery_id, GalleryMedia.content_order, GalleryMedia.id)
     )
-    out: dict[int, list[str]] = {}
-    for gallery_id, key in rows.all():
-        out.setdefault(gallery_id, []).append(storage.public_url(key))
+    out: dict[int, list[tuple[str, str]]] = {}
+    for gallery_id, key, media_type in rows.all():
+        out.setdefault(gallery_id, []).append(
+            (storage.public_url(key), media_type or "image")
+        )
     return out
 
 

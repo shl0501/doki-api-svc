@@ -41,6 +41,8 @@ from app.services.character import media as media_service
 from app.services.character import photo as photo_service
 from app.services.character import video as video_service
 from app.services import gallery as gallery_service
+from app.services import shorts as shorts_service
+from app.api.schemas.shorts import ShortsCreateResponse
 from app.services.media import tags as tag_service
 from app.api.schemas.action import CharacterActionItem, CharacterActionListResponse
 
@@ -1309,3 +1311,49 @@ async def delete_photo_admin(
     await db.commit()
     logger.info("admin photo deleted | character=%s photo_key=%s", character_id, key_value)
     return {"deleted": True, "photo_key": key_value, "removed": removed}
+
+
+# ---- 쇼츠(shorts) ----
+@router.post(
+    "/characters/{character_id}/shorts",
+    response_model=ShortsCreateResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_admin)],
+)
+async def create_shorts_admin(
+    character_id: int,
+    media_id: int = Form(...),
+    caption: str | None = Form(None),
+    sound: str | None = Form(None),
+    db: AsyncSession = Depends(get_db),
+):
+    """이미 등록된 media를 쇼츠 피드에 올린다.
+
+    파일을 새로 받지 않고 media_id만 참조한다(자산 1 : 배치 N). 갤러리 게시글로 올린
+    영상을 그대로 쇼츠에도 태우는 것이 기본 사용법이라, 같은 파일이 S3에 두 번 올라가지
+    않는다. 같은 (character, media) 조합이 이미 있으면 그 행의 캡션·사운드만 갱신한다.
+    """
+    if not await video_service.character_exists(db, character_id):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"존재하지 않는 캐릭터입니다: {character_id}",
+        )
+    urls = await shorts_service.shorts_video_urls(db, [media_id])
+    if media_id not in urls:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"원본 파일이 없는 media 입니다: {media_id}",
+        )
+    row = await shorts_service.create_shorts(
+        db, character_id=character_id, media_id=media_id, caption=caption, sound=sound
+    )
+    await db.commit()
+    logger.info("admin shorts created | character=%s media=%s id=%s", character_id, media_id, row.id)
+    return ShortsCreateResponse(
+        id=row.id,
+        character_id=row.character_id,
+        media_id=row.media_id,
+        caption=row.caption,
+        sound=row.sound,
+        video_url=urls.get(media_id),
+    )

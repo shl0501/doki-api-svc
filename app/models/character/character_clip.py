@@ -83,13 +83,23 @@ class ClipStage:
 
     값은 member_character.stage와 같은 축을 쓴다. 다만 stage=0(시작 전)에는 통화가 아직
     없으므로 클립의 최소값은 1이다. 단계별 세트가 아직 없는 캐릭터는 전부 1에 있다.
+
+    stage=4는 관계 단계가 아니다. 관계는 3(여자친구)에서 끝나고 member_character.stage는
+    4가 되지 않는다. 4는 3을 다 채운 뒤에 열리는 특전 모드의 세트를 담는 자리이고, 앱이
+    그 모드로 들어갈 때만 명시적으로 stage=4를 요청한다. 세트 구조(clip_key 64편)와
+    폴백 규칙은 다른 단계와 같아서 이 축을 그대로 쓴다.
     """
 
     MIN = 1
-    MAX = 3
+    MAX = 4
     DEFAULT = 1
 
-    ALL = frozenset({1, 2, 3})
+    # 관계 단계
+    RELATIONSHIP_MAX = 3
+    # 특전 모드(관계 단계가 아니다)
+    BONUS = 4
+
+    ALL = frozenset({1, 2, 3, 4})
 
 
 class CharacterClip(Base):
@@ -131,7 +141,8 @@ class CharacterClip(Base):
     )
     # 생성 카탈로그의 clip id. 예: 'bow', 'cheek_poke'
     clip_key: Mapped[str] = mapped_column(String(100), nullable=False)
-    # 관계 단계(1..3). 단계마다 의상·장소가 다른 세트가 한 벌씩 있고 clip_key는 세트끼리 겹친다.
+    # 관계 단계(1..3) + 특전 모드(4). 단계마다 의상·장소가 다른 세트가 한 벌씩 있고
+    # clip_key는 세트끼리 겹친다.
     stage: Mapped[int] = mapped_column(
         SmallInteger, nullable=False, default=ClipStage.DEFAULT, server_default="1"
     )

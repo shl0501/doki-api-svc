@@ -10,8 +10,10 @@ from app.models.chatting.chatting_history import ChattingHistory
 from app.models.chatting.chatting_media import ChattingMedia
 from app.models.chatting.chatting_room import ChattingRoom
 from app.models.media.file_store import FileStore
+from app.models.media.media import Media
 from app.models.video.video_chatting import VideoChatting
 from app.services.character.photo import ORIGINAL, unlocked_photo_ids
+from app.services.character.profile_photo import profile_photo_urls
 from app.services.character.photo_plan import PHOTO_MESSAGE_TYPE
 from app.services.common.cursor import encode_cursor
 from app.services.storage import s3 as storage
@@ -34,6 +36,9 @@ async def list_conversations(db: AsyncSession, member_id: int) -> list[dict]:
             .where(ChattingRoom.member_id == member_id)
         )
     )
+    # 목록 아바타에 쓸 프로필 사진. 방마다 따로 조회하면 N+1 이라 한 번에 모은다.
+    photos = await profile_photo_urls(db, [room.character_id for room in rooms])
+
     out = []
     for room in rooms:
         last = await db.scalar(
@@ -57,6 +62,7 @@ async def list_conversations(db: AsyncSession, member_id: int) -> list[dict]:
                 "preview": last.content if last else None,
                 "last_message_at": last.created_at if last else None,
                 "urgent": pending_call is not None,
+                "profile_photo_url": photos.get(room.character_id),
             }
         )
     out.sort(key=lambda c: (c["last_message_at"] is not None, c["last_message_at"] or datetime.min.replace(tzinfo=timezone.utc)), reverse=True)

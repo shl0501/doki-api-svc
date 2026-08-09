@@ -3,6 +3,7 @@ from __future__ import annotations
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import get_settings
 from app.models.character.character import Character
 from app.models.character.character_media import CharacterMedia, ProfileUsage
 from app.models.character.character_swipe import CharacterSwipe
@@ -49,6 +50,10 @@ async def list_explore(
         CharacterMedia.usage_type == ProfileUsage.EXPLORE_VIDEO
     )
     stmt = select(Character).where(Character.id.in_(has_video))
+    # 목록에서 감춘 캐릭터는 탐색에도 안 나온다(HIDDEN_CHARACTER_IDS).
+    hidden = get_settings().hidden_character_id_set
+    if hidden:
+        stmt = stmt.where(Character.id.notin_(hidden))
     if cursor_id is not None:
         stmt = stmt.where(Character.id > cursor_id)
     stmt = stmt.order_by(Character.id).limit(limit + 1)
