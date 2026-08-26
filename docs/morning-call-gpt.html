@@ -1,0 +1,1537 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>dokilabs · AI 모닝콜</title>
+<style>
+:root {
+  --page: #eef0f7;
+  --phone: #11131b;
+  --ink: #171a23;
+  --ink-2: #5d6476;
+  --muted: #8b92a4;
+  --line: rgba(255,255,255,.28);
+  --surface: rgba(255,255,255,.78);
+  --surface-strong: rgba(255,255,255,.93);
+  --accent: #5b54d9;
+  --accent-2: #ff7a9c;
+  --ok: #22b777;
+  --danger: #f05252;
+  --shadow: 0 28px 90px rgba(32,35,52,.35);
+}
+* { box-sizing: border-box; }
+html, body { min-height: 100%; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 22px;
+  background:
+    radial-gradient(760px 540px at 14% 8%, rgba(91,84,217,.20), transparent 62%),
+    radial-gradient(620px 500px at 88% 86%, rgba(255,122,156,.16), transparent 64%),
+    linear-gradient(135deg, #f7f8fb 0%, #e8ebf4 48%, #f3edf6 100%);
+  color: var(--ink);
+  font-family: "Apple SD Gothic Neo", "Malgun Gothic", system-ui, -apple-system, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+button, input { font: inherit; }
+button { -webkit-tap-highlight-color: transparent; }
+.phone {
+  width: min(390px, calc(100vw - 28px));
+  aspect-ratio: 390 / 844;
+  max-height: calc(100vh - 28px);
+  border: 10px solid var(--phone);
+  border-radius: 48px;
+  background: #0f1118;
+  box-shadow: var(--shadow), inset 0 0 0 1px rgba(255,255,255,.08);
+  overflow: hidden;
+  position: relative;
+}
+.app {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 37px;
+  background: linear-gradient(180deg, #5164a7 0%, #f6ba82 48%, #fff4dc 100%);
+}
+.app::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(180px 180px at 78% 19%, rgba(255,241,184,.78), transparent 58%),
+    linear-gradient(180deg, rgba(54,66,128,.12), rgba(255,255,255,.28) 58%, rgba(255,255,255,.46));
+  pointer-events: none;
+}
+.app[data-period="dawn"] {
+  background: linear-gradient(180deg, #22294f 0%, #7067a7 44%, #eeb789 100%);
+}
+.app[data-period="day"] {
+  background: linear-gradient(180deg, #6aa4e9 0%, #ffd58c 54%, #fff3d7 100%);
+}
+.statusbar {
+  position: absolute;
+  z-index: 100;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 11px 25px 0;
+  color: rgba(21,24,36,.86);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: -.01em;
+}
+.app.calling .statusbar { color: rgba(255,255,255,.9); }
+.notch {
+  position: absolute;
+  z-index: 101;
+  top: 9px;
+  left: 50%;
+  width: 118px;
+  height: 27px;
+  transform: translateX(-50%);
+  border-radius: 999px;
+  background: #101118;
+}
+.status-icons {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.signal {
+  display: inline-grid;
+  grid-template-columns: repeat(4, 3px);
+  align-items: end;
+  gap: 2px;
+  height: 12px;
+}
+.signal i { display: block; width: 3px; border-radius: 2px; background: currentColor; }
+.signal i:nth-child(1) { height: 4px; }
+.signal i:nth-child(2) { height: 6px; }
+.signal i:nth-child(3) { height: 9px; }
+.signal i:nth-child(4) { height: 12px; opacity: .38; }
+.battery {
+  position: relative;
+  width: 24px;
+  height: 12px;
+  border: 1.8px solid currentColor;
+  border-radius: 4px;
+}
+.battery::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 15px;
+  height: 6px;
+  border-radius: 2px;
+  background: currentColor;
+}
+.battery::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  right: -4px;
+  width: 2px;
+  height: 5px;
+  border-radius: 0 2px 2px 0;
+  background: currentColor;
+}
+.home-screen {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  padding: 54px 18px 19px;
+  display: flex;
+  flex-direction: column;
+}
+.top-copy {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 2px 4px 0;
+}
+.eyebrow {
+  margin: 0 0 4px;
+  color: rgba(28,31,45,.56);
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+}
+h1 {
+  margin: 0;
+  font-size: 22px;
+  line-height: 1.12;
+  letter-spacing: -.035em;
+}
+.settings-open {
+  width: 42px;
+  height: 42px;
+  border: 0;
+  border-radius: 16px;
+  color: #fff;
+  background: rgba(22,24,36,.76);
+  box-shadow: 0 12px 24px rgba(40,44,70,.18);
+  cursor: pointer;
+}
+.settings-open svg { width: 21px; height: 21px; vertical-align: middle; }
+.stage {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  margin-top: -3px;
+}
+.sky-detail {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: 68px;
+  height: 230px;
+  opacity: .78;
+  pointer-events: none;
+}
+.sun {
+  position: absolute;
+  right: 38px;
+  top: 16px;
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  background: #ffe49a;
+  box-shadow: 0 0 42px rgba(255,223,132,.82);
+}
+.cloud {
+  position: absolute;
+  border-radius: 999px;
+  background: rgba(255,255,255,.52);
+  filter: blur(.2px);
+}
+.cloud::before, .cloud::after {
+  content: "";
+  position: absolute;
+  border-radius: 50%;
+  background: inherit;
+}
+.cloud.one { left: 14px; top: 92px; width: 116px; height: 30px; }
+.cloud.one::before { left: 18px; top: -16px; width: 38px; height: 38px; }
+.cloud.one::after { right: 22px; top: -22px; width: 50px; height: 50px; }
+.cloud.two { right: 0; top: 148px; width: 88px; height: 24px; opacity: .5; }
+.cloud.two::before { left: 15px; top: -13px; width: 33px; height: 33px; }
+.cloud.two::after { right: 16px; top: -17px; width: 39px; height: 39px; }
+.character-wrap {
+  position: relative;
+  height: 392px;
+  display: grid;
+  place-items: end center;
+  margin: 0 -6px -6px;
+}
+.character-card {
+  position: absolute;
+  inset: auto 8px 3px;
+  height: 72px;
+  border-radius: 28px;
+  background: rgba(255,255,255,.38);
+  filter: blur(18px);
+}
+.character-svg {
+  position: relative;
+  z-index: 2;
+  width: 320px;
+  max-width: 100%;
+  height: auto;
+  transform-origin: 50% 100%;
+  animation: breathe 4.2s ease-in-out infinite;
+  filter: drop-shadow(0 24px 28px rgba(58,46,67,.24));
+}
+.blink-eye {
+  transform-origin: center;
+  animation: blink 5.2s infinite;
+}
+.mouth-smile, .mouth-talk { transform-origin: center; }
+.mouth-talk { opacity: 0; }
+.talking .mouth-smile { opacity: 0; }
+.talking .mouth-talk {
+  opacity: 1;
+  animation: talkMouth .34s steps(2, end) infinite;
+}
+.hair-sway {
+  transform-origin: 160px 115px;
+  animation: hairSway 4.6s ease-in-out infinite;
+}
+@keyframes breathe {
+  0%, 100% { transform: translateY(3px) scale(1); }
+  50% { transform: translateY(-7px) scale(1.012); }
+}
+@keyframes blink {
+  0%, 6%, 100% { transform: scaleY(1); }
+  3% { transform: scaleY(.08); }
+}
+@keyframes talkMouth {
+  0% { transform: scaleY(.66); }
+  100% { transform: scaleY(1.22); }
+}
+@keyframes hairSway {
+  0%, 100% { transform: rotate(-1deg); }
+  50% { transform: rotate(1.6deg); }
+}
+.arrow {
+  position: absolute;
+  z-index: 6;
+  top: 50%;
+  width: 38px;
+  height: 46px;
+  border: 0;
+  border-radius: 17px;
+  background: rgba(255,255,255,.56);
+  color: rgba(30,33,46,.72);
+  font-size: 31px;
+  line-height: 1;
+  box-shadow: 0 10px 24px rgba(56,60,84,.12);
+  cursor: pointer;
+}
+.arrow.left { left: 2px; }
+.arrow.right { right: 2px; }
+.nameplate {
+  position: absolute;
+  z-index: 7;
+  left: 50%;
+  bottom: 20px;
+  width: 236px;
+  transform: translateX(-50%);
+  padding: 10px 14px;
+  border: 1px solid rgba(255,255,255,.50);
+  border-radius: 22px;
+  background: rgba(255,255,255,.64);
+  backdrop-filter: blur(18px);
+  text-align: center;
+  box-shadow: 0 18px 30px rgba(65,64,88,.15);
+}
+.nameplate strong {
+  display: block;
+  font-size: 18px;
+  line-height: 1.1;
+  letter-spacing: -.02em;
+}
+.nameplate span {
+  display: block;
+  margin-top: 3px;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 700;
+}
+.alarm-panel {
+  position: relative;
+  z-index: 5;
+  margin-top: -6px;
+  padding: 15px 16px 12px;
+  border: 1px solid rgba(255,255,255,.62);
+  border-radius: 28px;
+  background: rgba(255,255,255,.76);
+  backdrop-filter: blur(22px);
+  box-shadow: 0 18px 40px rgba(63,68,96,.16);
+}
+.alarm-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+.time-main {
+  font-size: 58px;
+  line-height: .94;
+  font-weight: 900;
+  letter-spacing: -.055em;
+  font-variant-numeric: tabular-nums;
+}
+.ampm-main {
+  margin-left: 4px;
+  color: var(--accent);
+  font-size: 17px;
+  letter-spacing: -.02em;
+}
+.countdown {
+  min-width: 92px;
+  padding-top: 5px;
+  text-align: right;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 800;
+}
+.countdown b {
+  display: block;
+  color: var(--ink);
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+}
+.day-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 5px;
+  margin-top: 14px;
+}
+.day {
+  width: 38px;
+  height: 38px;
+  border: 1px solid rgba(91,100,130,.16);
+  border-radius: 50%;
+  background: rgba(255,255,255,.46);
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 900;
+  cursor: pointer;
+}
+.day[aria-pressed="true"] {
+  color: #fff;
+  border-color: transparent;
+  background: var(--accent);
+  box-shadow: 0 8px 16px rgba(91,84,217,.25);
+}
+.quick-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 9px;
+  margin-top: 12px;
+}
+.pill-btn {
+  min-height: 47px;
+  border: 0;
+  border-radius: 18px;
+  color: #fff;
+  background: #1d2030;
+  font-size: 14px;
+  font-weight: 900;
+  cursor: pointer;
+  box-shadow: 0 10px 18px rgba(31,35,54,.14);
+}
+.pill-btn.secondary {
+  color: var(--ink);
+  background: rgba(255,255,255,.66);
+  border: 1px solid rgba(91,100,130,.14);
+  box-shadow: none;
+}
+.tabs {
+  height: 57px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  align-items: center;
+  margin-top: 10px;
+  border: 1px solid rgba(255,255,255,.38);
+  border-radius: 25px;
+  background: rgba(255,255,255,.50);
+  backdrop-filter: blur(18px);
+}
+.tab {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  color: rgba(37,42,58,.58);
+  font-size: 10px;
+  font-weight: 900;
+}
+.tab svg {
+  width: 20px;
+  height: 20px;
+  stroke-width: 2.4;
+}
+.tab.active { color: var(--accent); }
+.home-indicator {
+  position: absolute;
+  z-index: 102;
+  left: 50%;
+  bottom: 7px;
+  width: 126px;
+  height: 5px;
+  transform: translateX(-50%);
+  border-radius: 999px;
+  background: rgba(16,18,26,.72);
+}
+.app.calling .home-indicator { background: rgba(255,255,255,.82); }
+.sheet-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 48;
+  background: rgba(17,19,28,.22);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .24s ease;
+}
+.sheet {
+  position: absolute;
+  z-index: 50;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 690px;
+  max-height: 83%;
+  padding: 10px 18px 26px;
+  border-radius: 34px 34px 0 0;
+  background: rgba(255,255,255,.95);
+  box-shadow: 0 -28px 50px rgba(45,48,70,.25);
+  transform: translateY(calc(100% - 86px));
+  transition: transform .32s cubic-bezier(.2,.9,.2,1);
+  touch-action: none;
+}
+.sheet.open { transform: translateY(0); }
+.sheet-backdrop.open {
+  opacity: 1;
+  pointer-events: auto;
+}
+.handle {
+  width: 58px;
+  height: 5px;
+  margin: 0 auto 13px;
+  border-radius: 99px;
+  background: #c7cbd7;
+}
+.sheet-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 12px;
+}
+.sheet-title h2 {
+  margin: 0;
+  font-size: 20px;
+  letter-spacing: -.03em;
+}
+.sheet-title button {
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 13px;
+  color: var(--ink-2);
+  background: #eef0f6;
+  cursor: pointer;
+}
+.sheet-scroll {
+  height: calc(100% - 58px);
+  overflow: auto;
+  padding-bottom: 20px;
+}
+.group {
+  padding: 14px 0;
+  border-top: 1px solid #eceef4;
+}
+.group:first-child { border-top: 0; }
+.label {
+  display: block;
+  margin-bottom: 9px;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 900;
+}
+.time-edit {
+  display: grid;
+  grid-template-columns: 1fr 1fr 82px;
+  gap: 9px;
+}
+.num-input, .select-btn {
+  height: 50px;
+  border: 1px solid #e0e3ec;
+  border-radius: 18px;
+  background: #f7f8fb;
+  color: var(--ink);
+  text-align: center;
+  font-size: 23px;
+  font-weight: 900;
+  outline: none;
+}
+.select-btn {
+  font-size: 14px;
+  cursor: pointer;
+}
+.preset-row, .tone-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.chip {
+  min-height: 36px;
+  border: 1px solid #e1e4ee;
+  border-radius: 999px;
+  padding: 0 13px;
+  background: #fff;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 900;
+  cursor: pointer;
+}
+.chip.active, .chip[aria-pressed="true"] {
+  color: #fff;
+  border-color: var(--accent);
+  background: var(--accent);
+}
+.slider-row {
+  margin-top: 13px;
+}
+.slider-top {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 7px;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 800;
+}
+.slider-top b { color: var(--ink); font-variant-numeric: tabular-nums; }
+input[type="range"] {
+  width: 100%;
+  accent-color: var(--accent);
+}
+.toggle-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  min-height: 53px;
+}
+.toggle-copy strong {
+  display: block;
+  font-size: 14px;
+}
+.toggle-copy span {
+  display: block;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+.switch {
+  position: relative;
+  width: 50px;
+  height: 30px;
+  flex: none;
+  border: 0;
+  border-radius: 999px;
+  background: #d7dae4;
+  cursor: pointer;
+}
+.switch::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 3px 8px rgba(29,32,46,.18);
+  transition: transform .18s ease;
+}
+.switch[aria-pressed="true"] { background: var(--accent); }
+.switch[aria-pressed="true"]::after { transform: translateX(20px); }
+.call-screen {
+  position: absolute;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+  padding: 54px 22px 32px;
+  background:
+    radial-gradient(220px 190px at 50% 21%, rgba(255,255,255,.18), transparent 64%),
+    linear-gradient(180deg, #1d2348 0%, #35264f 52%, #11131d 100%);
+  color: #fff;
+  transform: translateY(104%);
+  opacity: 0;
+  transition: transform .34s cubic-bezier(.2,.9,.2,1), opacity .22s ease;
+}
+.call-screen.show {
+  transform: translateY(0);
+  opacity: 1;
+}
+.call-screen.ringing::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 37%, rgba(124,107,255,.34), transparent 38%);
+  animation: ringGlow 1.5s ease-in-out infinite;
+}
+@keyframes ringGlow {
+  0%, 100% { opacity: .35; transform: scale(.98); }
+  50% { opacity: .95; transform: scale(1.03); }
+}
+.call-top {
+  position: relative;
+  z-index: 2;
+  text-align: center;
+}
+.call-kicker {
+  color: rgba(255,255,255,.65);
+  font-size: 13px;
+  font-weight: 800;
+}
+.call-name {
+  margin-top: 4px;
+  font-size: 32px;
+  font-weight: 900;
+  letter-spacing: -.04em;
+}
+.call-timer {
+  margin-top: 6px;
+  color: #8ff0bf;
+  font-size: 13px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+.call-character {
+  position: relative;
+  z-index: 2;
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: end center;
+  margin: 0 -15px;
+}
+.call-character .character-svg {
+  width: 315px;
+  filter: drop-shadow(0 24px 34px rgba(0,0,0,.32));
+}
+.speech {
+  position: relative;
+  z-index: 3;
+  min-height: 86px;
+  margin: -8px 2px 18px;
+  padding: 15px 16px;
+  border: 1px solid rgba(255,255,255,.18);
+  border-radius: 24px;
+  background: rgba(255,255,255,.12);
+  backdrop-filter: blur(18px);
+  box-shadow: 0 16px 34px rgba(0,0,0,.22);
+}
+.speech small {
+  display: block;
+  margin-bottom: 5px;
+  color: rgba(255,255,255,.58);
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: .15em;
+}
+.speech p {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.45;
+  font-weight: 800;
+}
+.call-actions {
+  position: relative;
+  z-index: 4;
+  display: flex;
+  justify-content: center;
+  gap: 26px;
+}
+.call-action {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  color: rgba(255,255,255,.72);
+  font-size: 11px;
+  font-weight: 900;
+}
+.round {
+  width: 66px;
+  height: 66px;
+  border: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  cursor: pointer;
+  box-shadow: 0 13px 28px rgba(0,0,0,.22);
+}
+.round svg { width: 27px; height: 27px; stroke-width: 2.7; }
+.round.accept { background: var(--ok); }
+.round.decline { background: var(--danger); }
+.round.snooze { background: rgba(255,255,255,.16); }
+.round.end { background: var(--danger); width: 72px; height: 72px; }
+.toast {
+  position: absolute;
+  z-index: 90;
+  left: 28px;
+  right: 28px;
+  bottom: 88px;
+  min-height: 48px;
+  display: grid;
+  place-items: center;
+  padding: 10px 14px;
+  border-radius: 18px;
+  background: rgba(18,20,30,.88);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 900;
+  text-align: center;
+  transform: translateY(16px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .22s ease, transform .22s ease;
+}
+.toast.show {
+  opacity: 1;
+  transform: translateY(0);
+}
+@media (max-height: 760px) {
+  body { padding: 10px; }
+  .phone { max-height: calc(100vh - 12px); }
+}
+</style>
+</head>
+<body>
+<main class="phone" aria-label="AI 모닝콜 모바일 앱 데모">
+  <div class="app" id="app">
+    <div class="notch"></div>
+    <div class="statusbar">
+      <span id="statusTime">7:10</span>
+      <span class="status-icons">
+        <span class="signal" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+        <span>5G</span>
+        <span class="battery" aria-hidden="true"></span>
+      </span>
+    </div>
+
+    <section class="home-screen" id="homeScreen">
+      <div class="top-copy">
+        <div>
+          <p class="eyebrow">DOKILABS MORNING</p>
+          <h1>내 캐릭터가<br>직접 깨워줘요</h1>
+        </div>
+        <button class="settings-open" id="openSheet" aria-label="모닝콜 설정 열기">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 15.5A3.5 3.5 0 1 0 12 8a3.5 3.5 0 0 0 0 7.5Z"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2.05 2.05 0 0 1-2.9 2.9l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2.05 2.05 0 0 1-4.1 0v-.1a1.7 1.7 0 0 0-1.11-1.56 1.7 1.7 0 0 0-1.87.34l-.06.06a2.05 2.05 0 0 1-2.9-2.9l.06-.06A1.7 1.7 0 0 0 4.3 15a1.7 1.7 0 0 0-1.56-1.03H2.6a2.05 2.05 0 0 1 0-4.1h.1A1.7 1.7 0 0 0 4.3 8.76a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2.05 2.05 0 1 1 2.9-2.9l.06.06a1.7 1.7 0 0 0 1.87.34h.01A1.7 1.7 0 0 0 9.77 2.8V2.6a2.05 2.05 0 0 1 4.1 0v.1a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2.05 2.05 0 0 1 2.9 2.9l-.06.06a1.7 1.7 0 0 0-.34 1.87v.01a1.7 1.7 0 0 0 1.56 1.03h.2a2.05 2.05 0 0 1 0 4.1h-.1A1.7 1.7 0 0 0 19.4 15Z"/></svg>
+        </button>
+      </div>
+
+      <div class="stage">
+        <div class="sky-detail" aria-hidden="true">
+          <span class="sun"></span>
+          <span class="cloud one"></span>
+          <span class="cloud two"></span>
+        </div>
+        <div class="character-wrap" id="characterArea">
+          <span class="character-card"></span>
+          <button class="arrow left" id="prevChar" aria-label="이전 캐릭터">‹</button>
+          <div id="characterHost"></div>
+          <button class="arrow right" id="nextChar" aria-label="다음 캐릭터">›</button>
+          <div class="nameplate">
+            <strong id="charName">로딩 중</strong>
+            <span id="charTag">캐릭터 준비 중</span>
+          </div>
+        </div>
+
+        <section class="alarm-panel" aria-label="모닝콜 요약">
+          <div class="alarm-head">
+            <div class="time-main"><span id="mainTime">07:10</span><span class="ampm-main" id="mainAmpm">AM</span></div>
+            <div class="countdown">다음 알람까지<b id="countdown">--:--:--</b></div>
+          </div>
+          <div class="day-row" id="dayRow"></div>
+          <div class="quick-actions">
+            <button class="pill-btn" id="previewCall">지금 전화 미리보기</button>
+            <button class="pill-btn secondary" id="previewVoice">미리 듣기</button>
+          </div>
+        </section>
+
+        <nav class="tabs" aria-label="하단 탭">
+          <span class="tab active">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M4 11.5 12 4l8 7.5"/><path d="M6.5 10.5V20h11v-9.5"/></svg>
+            홈
+          </span>
+          <span class="tab">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M7 5h10"/><path d="M8 8h8"/><path d="M5 12h14v7H5z"/></svg>
+            루틴
+          </span>
+          <span class="tab">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z"/><path d="M4.5 21a7.5 7.5 0 0 1 15 0"/></svg>
+            프로필
+          </span>
+        </nav>
+      </div>
+    </section>
+
+    <div class="sheet-backdrop" id="sheetBackdrop"></div>
+    <section class="sheet" id="sheet" aria-label="모닝콜 상세 설정">
+      <div class="handle" id="sheetHandle"></div>
+      <div class="sheet-title">
+        <h2>모닝콜 설정</h2>
+        <button id="closeSheet" aria-label="설정 닫기">×</button>
+      </div>
+      <div class="sheet-scroll">
+        <div class="group">
+          <span class="label">알람 시각</span>
+          <div class="time-edit">
+            <input class="num-input" id="hourInput" inputmode="numeric" maxlength="2" aria-label="시">
+            <input class="num-input" id="minuteInput" inputmode="numeric" maxlength="2" aria-label="분">
+            <button class="select-btn" id="ampmButton" type="button">AM</button>
+          </div>
+        </div>
+        <div class="group">
+          <span class="label">반복 요일</span>
+          <div class="day-row" id="sheetDayRow"></div>
+          <div class="preset-row" id="presetRow">
+            <button class="chip" data-preset="weekday">평일</button>
+            <button class="chip" data-preset="weekend">주말</button>
+            <button class="chip" data-preset="all">매일</button>
+            <button class="chip" data-preset="none">해제</button>
+          </div>
+        </div>
+        <div class="group">
+          <span class="label">통화 말투</span>
+          <div class="tone-row" id="toneRow"></div>
+        </div>
+        <div class="group">
+          <div class="slider-row">
+            <div class="slider-top"><span>벨소리 볼륨</span><b id="volumeValue">70%</b></div>
+            <input id="volumeInput" type="range" min="0" max="100" value="70">
+          </div>
+          <div class="slider-row">
+            <div class="slider-top"><span>스누즈 간격</span><b id="snoozeValue">5분</b></div>
+            <input id="snoozeInput" type="range" min="1" max="15" value="5">
+          </div>
+          <div class="slider-row">
+            <div class="slider-top"><span>말하기 속도</span><b id="speedValue">1.0x</b></div>
+            <input id="speedInput" type="range" min="80" max="130" value="100">
+          </div>
+        </div>
+        <div class="group" id="optionGroup"></div>
+      </div>
+    </section>
+
+    <section class="call-screen" id="callScreen" aria-label="전화 화면">
+      <div class="call-top">
+        <div class="call-kicker" id="callKicker">AI 모닝콜 수신 중</div>
+        <div class="call-name" id="callName">하린</div>
+        <div class="call-timer" id="callTimer">00:00</div>
+      </div>
+      <div class="call-character" id="callCharacterHost"></div>
+      <div class="speech" id="speechBox">
+        <small id="speechSmall">MORNING CALL</small>
+        <p id="speechText">일어날 시간이야. 받을래?</p>
+      </div>
+      <div class="call-actions" id="callActions"></div>
+    </section>
+
+    <div class="toast" id="toast"></div>
+    <div class="home-indicator"></div>
+  </div>
+</main>
+
+<script>
+const CHARACTERS = [
+  {
+    id: "harin",
+    name: "하린",
+    tag: "다정한 햇살 메이트",
+    hair: "#32243f",
+    hair2: "#5a3563",
+    outfit: "#5b54d9",
+    outfit2: "#918aff",
+    cheek: "#f6a6ad",
+    skin: "#ffd8bd",
+    mood: "soft",
+    svgAccent: "#fff0b8"
+  },
+  {
+    id: "ruda",
+    name: "루다",
+    tag: "활기찬 아침 코치",
+    hair: "#b55a2c",
+    hair2: "#f19a4f",
+    outfit: "#ff7a3d",
+    outfit2: "#ffd166",
+    cheek: "#ff9a9f",
+    skin: "#ffd5aa",
+    mood: "cheer",
+    svgAccent: "#eaffff"
+  },
+  {
+    id: "seoa",
+    name: "서아",
+    tag: "차분하지만 단호한 선배",
+    hair: "#202b45",
+    hair2: "#536d9d",
+    outfit: "#18a999",
+    outfit2: "#9be7d7",
+    cheek: "#ef9cb0",
+    skin: "#f7cfb9",
+    mood: "strict",
+    svgAccent: "#e9f7ff"
+  }
+];
+
+const TONES = [
+  {
+    id: "soft",
+    label: "다정하게",
+    lines: [
+      "좋은 아침이야. 눈 천천히 떠도 돼, 내가 옆에서 같이 시작해줄게.",
+      "오늘 첫 일정까지 여유 있어. 물 한 잔 마시고 커튼부터 열어볼까?",
+      "잘 일어났어. 지금 움직이면 하루가 훨씬 가벼워질 거야."
+    ]
+  },
+  {
+    id: "cheer",
+    label: "발랄하게",
+    lines: [
+      "굿모닝! 오늘 아침 담당 루틴 매니저 등장. 침대 탈출부터 가자!",
+      "좋아, 팔 쭉 펴고 심호흡 한 번. 오늘 텐션은 내가 책임질게.",
+      "지금 일어나면 완벽해. 세수하고 돌아오면 다음 미션 줄게!"
+    ]
+  },
+  {
+    id: "strict",
+    label: "단호하게",
+    lines: [
+      "기상 시간입니다. 알람을 확인했으니 지금 몸을 일으키세요.",
+      "스누즈는 한 번이면 충분합니다. 발을 바닥에 내려놓으세요.",
+      "오늘 일정이 밀리지 않게 지금 시작해야 합니다. 바로 움직입니다."
+    ]
+  },
+  {
+    id: "tsundere",
+    label: "츤데레",
+    lines: [
+      "딱히 걱정돼서 전화한 건 아닌데, 아직도 누워 있으면 곤란하잖아.",
+      "일어나면 칭찬 정도는 해줄게. 그러니까 얼른 대답해.",
+      "오늘 늦으면 네 손해야. 그래도 같이 준비는 해줄 테니까."
+    ]
+  }
+];
+
+const OPTIONS = [
+  { id: "briefing", title: "오늘의 브리핑", desc: "날씨와 첫 일정을 통화 중 알려줍니다", enabled: true },
+  { id: "confirm", title: "기상 확인 대화", desc: "대답이 없으면 한 번 더 말을 겁니다", enabled: true },
+  { id: "video", title: "영상통화 모드", desc: "캐릭터가 화면에 더 크게 등장합니다", enabled: false },
+  { id: "retry", title: "부재 시 재발신", desc: "못 받으면 2분 뒤 다시 전화합니다", enabled: true }
+];
+
+const DAY_ITEMS = [
+  { key: 1, label: "월" },
+  { key: 2, label: "화" },
+  { key: 3, label: "수" },
+  { key: 4, label: "목" },
+  { key: 5, label: "금" },
+  { key: 6, label: "토" },
+  { key: 0, label: "일" }
+];
+
+const state = {
+  characterIndex: 0,
+  tone: "soft",
+  hour: 7,
+  minute: 10,
+  ampm: "AM",
+  repeatDays: new Set([1, 2, 3, 4, 5]),
+  volume: 70,
+  snooze: 5,
+  speed: 100,
+  options: {},
+  callState: "idle",
+  callStartedAt: null,
+  callLineIndex: 0,
+  timers: {
+    countdown: null,
+    call: null,
+    line: null,
+    speech: null,
+    toast: null
+  }
+};
+
+const el = {};
+
+function init() {
+  collectElements();
+  OPTIONS.forEach((option) => {
+    state.options[option.id] = option.enabled;
+  });
+  renderDays();
+  renderTones();
+  renderOptions();
+  bindEvents();
+  syncInputs();
+  renderAll();
+  state.timers.countdown = setInterval(updateCountdown, 1000);
+  updateStatusClock();
+  setInterval(updateStatusClock, 30000);
+}
+
+function collectElements() {
+  [
+    "app", "statusTime", "characterHost", "callCharacterHost", "charName", "charTag",
+    "prevChar", "nextChar", "mainTime", "mainAmpm", "countdown", "dayRow",
+    "sheetDayRow", "previewCall", "previewVoice", "openSheet", "closeSheet",
+    "sheet", "sheetBackdrop", "sheetHandle", "hourInput", "minuteInput",
+    "ampmButton", "presetRow", "toneRow", "volumeInput", "snoozeInput",
+    "speedInput", "volumeValue", "snoozeValue", "speedValue", "optionGroup",
+    "callScreen", "callKicker", "callName", "callTimer", "speechBox",
+    "speechSmall", "speechText", "callActions", "toast"
+  ].forEach((id) => {
+    el[id] = document.getElementById(id);
+  });
+}
+
+function bindEvents() {
+  el.prevChar.addEventListener("click", () => selectCharacter(state.characterIndex - 1));
+  el.nextChar.addEventListener("click", () => selectCharacter(state.characterIndex + 1));
+  el.previewCall.addEventListener("click", startIncomingCall);
+  el.previewVoice.addEventListener("click", previewVoice);
+  el.openSheet.addEventListener("click", () => setSheet(true));
+  el.closeSheet.addEventListener("click", () => setSheet(false));
+  el.sheetBackdrop.addEventListener("click", () => setSheet(false));
+  el.ampmButton.addEventListener("click", () => {
+    state.ampm = state.ampm === "AM" ? "PM" : "AM";
+    renderAll();
+  });
+  el.hourInput.addEventListener("input", () => {
+    state.hour = normalizeNumber(el.hourInput.value, 1, 12, state.hour);
+    syncInputs();
+    renderAll();
+  });
+  el.minuteInput.addEventListener("input", () => {
+    state.minute = normalizeNumber(el.minuteInput.value, 0, 59, state.minute);
+    syncInputs();
+    renderAll();
+  });
+  el.presetRow.addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-preset]");
+    if (!button) return;
+    applyPreset(button.dataset.preset);
+  });
+  el.volumeInput.addEventListener("input", () => {
+    state.volume = Number(el.volumeInput.value);
+    renderSliders();
+  });
+  el.snoozeInput.addEventListener("input", () => {
+    state.snooze = Number(el.snoozeInput.value);
+    renderSliders();
+  });
+  el.speedInput.addEventListener("input", () => {
+    state.speed = Number(el.speedInput.value);
+    renderSliders();
+  });
+  bindSheetDrag();
+  bindSwipe();
+}
+
+function bindSheetDrag() {
+  let startY = 0;
+  let tracking = false;
+  el.sheetHandle.addEventListener("pointerdown", (event) => {
+    tracking = true;
+    startY = event.clientY;
+    el.sheetHandle.setPointerCapture(event.pointerId);
+  });
+  el.sheetHandle.addEventListener("pointerup", (event) => {
+    if (!tracking) return;
+    tracking = false;
+    const diff = event.clientY - startY;
+    if (diff < -16) setSheet(true);
+    if (diff > 16) setSheet(false);
+  });
+}
+
+function bindSwipe() {
+  let startX = 0;
+  const area = document.getElementById("characterArea");
+  area.addEventListener("pointerdown", (event) => {
+    startX = event.clientX;
+  });
+  area.addEventListener("pointerup", (event) => {
+    const diff = event.clientX - startX;
+    if (Math.abs(diff) < 45) return;
+    selectCharacter(diff < 0 ? state.characterIndex + 1 : state.characterIndex - 1);
+  });
+}
+
+function renderAll() {
+  renderCharacter();
+  renderAlarm();
+  renderDays();
+  renderTones();
+  renderPresets();
+  renderSliders();
+  renderPeriod();
+  updateCountdown();
+}
+
+function renderCharacter() {
+  const character = currentCharacter();
+  const svg = createCharacterSvg(character, state.callState === "active");
+  el.characterHost.innerHTML = svg;
+  el.charName.textContent = character.name;
+  el.charTag.textContent = character.tag;
+  if (state.callState !== "idle") {
+    el.callCharacterHost.innerHTML = createCharacterSvg(character, state.callState === "active");
+    el.callName.textContent = character.name;
+  }
+}
+
+function createCharacterSvg(character, talking) {
+  const talkClass = talking ? " talking" : "";
+  return `
+    <svg class="character-svg${talkClass}" viewBox="0 0 320 430" role="img" aria-label="${character.name} 캐릭터 일러스트">
+      <defs>
+        <linearGradient id="hair-${character.id}" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="${character.hair2}"/>
+          <stop offset=".78" stop-color="${character.hair}"/>
+        </linearGradient>
+        <linearGradient id="cloth-${character.id}" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="${character.outfit2}"/>
+          <stop offset=".66" stop-color="${character.outfit}"/>
+        </linearGradient>
+      </defs>
+      <g class="hair-sway">
+        <path d="M76 182C57 104 94 49 156 44c73-6 104 50 91 134-6 40-11 77 22 117-54 17-174 17-219-2 36-34 35-70 26-111Z" fill="url(#hair-${character.id})"/>
+        <path d="M102 74c-26 31-30 78-18 123 19-51 61-70 116-95-23-28-59-42-98-28Z" fill="${character.hair2}" opacity=".55"/>
+      </g>
+      <path d="M78 322c9-58 47-89 82-89s73 31 82 89l9 69H69l9-69Z" fill="url(#cloth-${character.id})"/>
+      <path d="M112 268c26 25 71 25 96 0l12 29c-30 35-89 35-120 0l12-29Z" fill="${character.svgAccent}" opacity=".86"/>
+      <path d="M132 229h56v47c0 16-12 27-28 27s-28-11-28-27v-47Z" fill="${character.skin}"/>
+      <path d="M101 142c3-54 30-84 61-84 35 0 59 33 59 85v45c0 39-27 70-60 70-34 0-60-31-60-70v-46Z" fill="${character.skin}"/>
+      <path d="M94 171c-12 0-22 10-20 24 2 16 13 24 27 24l-2-48h-5Z" fill="${character.skin}"/>
+      <path d="M226 171c12 0 22 10 20 24-2 16-13 24-27 24l2-48h5Z" fill="${character.skin}"/>
+      <path d="M99 146c26-7 61-29 83-57 11 32 29 50 42 59 0-64-29-101-67-101-43 0-64 38-58 99Z" fill="url(#hair-${character.id})"/>
+      <path d="M120 167c11-7 25-7 36 0" fill="none" stroke="${character.hair}" stroke-width="5" stroke-linecap="round" opacity=".55"/>
+      <path d="M174 167c11-7 25-7 36 0" fill="none" stroke="${character.hair}" stroke-width="5" stroke-linecap="round" opacity=".55"/>
+      <ellipse class="blink-eye" cx="137" cy="186" rx="6" ry="8" fill="#202332"/>
+      <ellipse class="blink-eye" cx="188" cy="186" rx="6" ry="8" fill="#202332"/>
+      <circle cx="139" cy="183" r="2" fill="#fff"/>
+      <circle cx="190" cy="183" r="2" fill="#fff"/>
+      <ellipse cx="116" cy="204" rx="13" ry="8" fill="${character.cheek}" opacity=".45"/>
+      <ellipse cx="208" cy="204" rx="13" ry="8" fill="${character.cheek}" opacity=".45"/>
+      <path class="mouth-smile" d="M146 218c8 10 21 10 29 0" fill="none" stroke="#a75865" stroke-width="4" stroke-linecap="round"/>
+      <ellipse class="mouth-talk" cx="160" cy="220" rx="10" ry="7" fill="#92394c"/>
+      <path d="M157 195c-2 8-5 15-7 20 6 3 12 3 18 0" fill="none" stroke="#d69283" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M82 337c-25 20-41 46-49 81h77l14-103c-15 2-29 9-42 22Z" fill="url(#cloth-${character.id})"/>
+      <path d="M238 337c25 20 41 46 49 81h-77l-14-103c15 2 29 9 42 22Z" fill="url(#cloth-${character.id})"/>
+      <path d="M105 343c33 24 76 24 110 0" fill="none" stroke="rgba(255,255,255,.48)" stroke-width="5" stroke-linecap="round"/>
+    </svg>
+  `;
+}
+
+function renderAlarm() {
+  el.mainTime.textContent = `${pad(state.hour)}:${pad(state.minute)}`;
+  el.mainAmpm.textContent = state.ampm;
+  el.ampmButton.textContent = state.ampm;
+  syncInputs();
+}
+
+function renderDays() {
+  renderDayButtons(el.dayRow);
+  renderDayButtons(el.sheetDayRow);
+}
+
+function renderDayButtons(container) {
+  container.innerHTML = DAY_ITEMS.map((day) => {
+    const pressed = state.repeatDays.has(day.key) ? "true" : "false";
+    return `<button class="day" data-day="${day.key}" aria-pressed="${pressed}" type="button">${day.label}</button>`;
+  }).join("");
+  container.querySelectorAll("button").forEach((button) => {
+    button.addEventListener("click", () => {
+      const day = Number(button.dataset.day);
+      if (state.repeatDays.has(day)) {
+        state.repeatDays.delete(day);
+      } else {
+        state.repeatDays.add(day);
+      }
+      renderAll();
+    });
+  });
+}
+
+function renderTones() {
+  el.toneRow.innerHTML = TONES.map((tone) => {
+    const pressed = tone.id === state.tone ? "true" : "false";
+    return `<button class="chip" data-tone="${tone.id}" aria-pressed="${pressed}" type="button">${tone.label}</button>`;
+  }).join("");
+  el.toneRow.querySelectorAll("button").forEach((button) => {
+    button.addEventListener("click", () => {
+      state.tone = button.dataset.tone;
+      renderTones();
+      showToast(`${toneLabel()} 말투로 바꿨어요`);
+    });
+  });
+}
+
+function renderPresets() {
+  const sorted = [...state.repeatDays].sort().join(",");
+  el.presetRow.querySelectorAll("button").forEach((button) => {
+    const preset = button.dataset.preset;
+    const key = presetKey(preset);
+    button.classList.toggle("active", key === sorted);
+  });
+}
+
+function renderSliders() {
+  el.volumeInput.value = state.volume;
+  el.snoozeInput.value = state.snooze;
+  el.speedInput.value = state.speed;
+  el.volumeValue.textContent = `${state.volume}%`;
+  el.snoozeValue.textContent = `${state.snooze}분`;
+  el.speedValue.textContent = `${(state.speed / 100).toFixed(1)}x`;
+}
+
+function renderOptions() {
+  el.optionGroup.innerHTML = OPTIONS.map((option) => `
+    <div class="toggle-row">
+      <div class="toggle-copy">
+        <strong>${option.title}</strong>
+        <span>${option.desc}</span>
+      </div>
+      <button class="switch" data-option="${option.id}" aria-pressed="${state.options[option.id] ? "true" : "false"}" aria-label="${option.title}"></button>
+    </div>
+  `).join("");
+  el.optionGroup.querySelectorAll("button").forEach((button) => {
+    button.addEventListener("click", () => {
+      const id = button.dataset.option;
+      state.options[id] = !state.options[id];
+      button.setAttribute("aria-pressed", state.options[id] ? "true" : "false");
+    });
+  });
+}
+
+function renderPeriod() {
+  const hour24 = toHour24();
+  let period = "morning";
+  if (hour24 < 6) period = "dawn";
+  if (hour24 >= 9) period = "day";
+  el.app.dataset.period = period;
+}
+
+function syncInputs() {
+  el.hourInput.value = pad(state.hour);
+  el.minuteInput.value = pad(state.minute);
+}
+
+function applyPreset(preset) {
+  const presets = {
+    weekday: [1, 2, 3, 4, 5],
+    weekend: [0, 6],
+    all: [0, 1, 2, 3, 4, 5, 6],
+    none: []
+  };
+  state.repeatDays = new Set(presets[preset]);
+  renderAll();
+}
+
+function presetKey(preset) {
+  const map = {
+    weekday: "1,2,3,4,5",
+    weekend: "0,6",
+    all: "0,1,2,3,4,5,6",
+    none: ""
+  };
+  return map[preset];
+}
+
+function selectCharacter(nextIndex) {
+  const total = CHARACTERS.length;
+  state.characterIndex = (nextIndex + total) % total;
+  renderCharacter();
+  showToast(`${currentCharacter().name} 캐릭터를 선택했어요`);
+}
+
+function previewVoice() {
+  const line = currentTone().lines[0];
+  showToast(`${currentCharacter().name}: ${line}`);
+  pulseSpeaking(1800);
+}
+
+function startIncomingCall() {
+  clearCallTimers();
+  setSheet(false);
+  state.callState = "ringing";
+  state.callLineIndex = 0;
+  el.app.classList.add("calling");
+  el.callScreen.classList.add("show", "ringing");
+  el.callKicker.textContent = "AI 모닝콜 수신 중";
+  el.callTimer.textContent = "벨 울림";
+  el.speechSmall.textContent = "INCOMING CALL";
+  el.speechText.textContent = `${currentCharacter().name}에게 전화가 왔습니다.`;
+  renderCharacter();
+  renderIncomingActions();
+}
+
+function renderIncomingActions() {
+  el.callActions.innerHTML = `
+    <div class="call-action"><button class="round decline" id="declineCall" aria-label="거절">${phoneDownIcon()}</button><span>거절</span></div>
+    <div class="call-action"><button class="round snooze" id="snoozeCall" aria-label="스누즈">${moonIcon()}</button><span>${state.snooze}분 뒤</span></div>
+    <div class="call-action"><button class="round accept" id="acceptCall" aria-label="받기">${phoneIcon()}</button><span>받기</span></div>
+  `;
+  document.getElementById("declineCall").addEventListener("click", declineCall);
+  document.getElementById("snoozeCall").addEventListener("click", snoozeCall);
+  document.getElementById("acceptCall").addEventListener("click", acceptCall);
+}
+
+function acceptCall() {
+  state.callState = "active";
+  state.callStartedAt = Date.now();
+  state.callLineIndex = 0;
+  el.callScreen.classList.remove("ringing");
+  el.callKicker.textContent = `${toneLabel()} 깨우는 중`;
+  el.speechSmall.textContent = "LIVE VOICE";
+  el.callActions.innerHTML = `
+    <div class="call-action"><button class="round end" id="endCall" aria-label="통화 종료">${phoneDownIcon()}</button><span>종료</span></div>
+  `;
+  document.getElementById("endCall").addEventListener("click", endCall);
+  renderCharacter();
+  tickCallTimer();
+  speakNextLine();
+  state.timers.call = setInterval(tickCallTimer, 1000);
+  const lineDelay = Math.max(2200, Math.round(4200 * (100 / state.speed)));
+  state.timers.line = setInterval(speakNextLine, lineDelay);
+}
+
+function declineCall() {
+  showToast("전화를 거절했어요. 알람은 유지됩니다.");
+  endCall();
+}
+
+function snoozeCall() {
+  showToast(`${state.snooze}분 뒤 다시 울리도록 미뤘어요`);
+  endCall();
+}
+
+function endCall() {
+  clearCallTimers();
+  state.callState = "idle";
+  el.app.classList.remove("calling");
+  el.callScreen.classList.remove("show", "ringing");
+  renderCharacter();
+}
+
+function speakNextLine() {
+  const lines = currentTone().lines;
+  const line = lines[state.callLineIndex % lines.length];
+  const prefix = state.options.briefing && state.callLineIndex === 1 ? "오늘 브리핑: 오전 첫 일정은 9시 30분이에요. " : "";
+  el.speechText.textContent = prefix + line;
+  state.callLineIndex += 1;
+  pulseSpeaking(1400);
+}
+
+function pulseSpeaking(duration) {
+  const homeSvg = el.characterHost.querySelector(".character-svg");
+  const callSvg = el.callCharacterHost.querySelector(".character-svg");
+  [homeSvg, callSvg].forEach((svg) => {
+    if (svg) svg.classList.add("talking");
+  });
+  clearTimeout(state.timers.speech);
+  state.timers.speech = setTimeout(() => {
+    [homeSvg, callSvg].forEach((svg) => {
+      if (svg) svg.classList.remove("talking");
+    });
+  }, duration);
+}
+
+function tickCallTimer() {
+  const elapsed = Math.max(0, Math.floor((Date.now() - state.callStartedAt) / 1000));
+  const min = Math.floor(elapsed / 60);
+  const sec = elapsed % 60;
+  el.callTimer.textContent = `${pad(min)}:${pad(sec)}`;
+}
+
+function clearCallTimers() {
+  clearInterval(state.timers.call);
+  clearInterval(state.timers.line);
+  clearTimeout(state.timers.speech);
+}
+
+function updateCountdown() {
+  const target = getNextAlarm();
+  if (!target) {
+    el.countdown.textContent = "해제";
+    return;
+  }
+  const diff = Math.max(0, target.getTime() - Date.now());
+  const total = Math.floor(diff / 1000);
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = total % 60;
+  el.countdown.textContent = `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`;
+}
+
+function getNextAlarm() {
+  if (state.repeatDays.size === 0) return null;
+  const now = new Date();
+  for (let offset = 0; offset <= 7; offset += 1) {
+    const candidate = new Date(now);
+    candidate.setDate(now.getDate() + offset);
+    candidate.setHours(toHour24(), state.minute, 0, 0);
+    if (!state.repeatDays.has(candidate.getDay())) continue;
+    if (candidate.getTime() > now.getTime()) return candidate;
+  }
+  return null;
+}
+
+function toHour24() {
+  if (state.ampm === "AM") return state.hour === 12 ? 0 : state.hour;
+  return state.hour === 12 ? 12 : state.hour + 12;
+}
+
+function updateStatusClock() {
+  const now = new Date();
+  el.statusTime.textContent = `${now.getHours()}:${pad(now.getMinutes())}`;
+}
+
+function currentCharacter() {
+  return CHARACTERS[state.characterIndex];
+}
+
+function currentTone() {
+  return TONES.find((tone) => tone.id === state.tone) || TONES[0];
+}
+
+function toneLabel() {
+  return currentTone().label;
+}
+
+function normalizeNumber(value, min, max, fallback) {
+  const onlyDigits = String(value).replace(/\D/g, "");
+  if (!onlyDigits) return fallback;
+  const next = Math.min(max, Math.max(min, Number(onlyDigits)));
+  return Number.isFinite(next) ? next : fallback;
+}
+
+function pad(value) {
+  return String(value).padStart(2, "0");
+}
+
+function setSheet(open) {
+  el.sheet.classList.toggle("open", open);
+  el.sheetBackdrop.classList.toggle("open", open);
+}
+
+function showToast(message) {
+  el.toast.textContent = message;
+  el.toast.classList.add("show");
+  clearTimeout(state.timers.toast);
+  state.timers.toast = setTimeout(() => {
+    el.toast.classList.remove("show");
+  }, 2100);
+}
+
+function phoneIcon() {
+  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.4 19.4 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.3 1.8.6 2.6a2 2 0 0 1-.5 2.1L8 9.6a16 16 0 0 0 6.4 6.4l1.2-1.2a2 2 0 0 1 2.1-.5c.8.3 1.7.5 2.6.6A2 2 0 0 1 22 16.9Z"/></svg>`;
+}
+
+function phoneDownIcon() {
+  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M21 15.5c-5.8-4.7-12.2-4.7-18 0l2.7 3.1c.5.6 1.4.7 2 .2l1.7-1.3c1.7-.7 3.5-.7 5.2 0l1.7 1.3c.6.5 1.5.4 2-.2L21 15.5Z"/><path d="M8 13V9"/><path d="M16 13V9"/></svg>`;
+}
+
+function moonIcon() {
+  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M20.5 15.2A8.2 8.2 0 0 1 8.8 3.5 8.8 8.8 0 1 0 20.5 15.2Z"/></svg>`;
+}
+
+document.addEventListener("DOMContentLoaded", init);
+</script>
+</body>
+</html>

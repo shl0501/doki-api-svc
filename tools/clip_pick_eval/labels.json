@@ -1,0 +1,290 @@
+[
+  {
+    "id": "c2s3_1",
+    "pro": "wave",
+    "pro_secs": 5.67,
+    "gpt51": "wave",
+    "gpt51_secs": 2.12,
+    "agree": true
+  },
+  {
+    "id": "c2s3_77",
+    "pro": "wave",
+    "pro_secs": 6.62,
+    "gpt51": "smile",
+    "gpt51_secs": 1.75,
+    "agree": false
+  },
+  {
+    "id": "c2s3_153",
+    "pro": "wave",
+    "pro_secs": 5.49,
+    "gpt51": "smile",
+    "gpt51_secs": 2.3,
+    "agree": false
+  },
+  {
+    "id": "c2s3_225",
+    "pro": "scratch_head",
+    "pro_secs": 7.15,
+    "gpt51": "scratch_head",
+    "gpt51_secs": 1.58,
+    "agree": true
+  },
+  {
+    "id": "c2s3_315",
+    "pro": "head_tilt",
+    "pro_secs": 7.31,
+    "gpt51": "head_tilt",
+    "gpt51_secs": 1.7,
+    "agree": true
+  },
+  {
+    "id": "c2s3_391",
+    "pro": "wave",
+    "pro_secs": 7.15,
+    "gpt51": "none",
+    "gpt51_secs": 1.8,
+    "agree": false
+  },
+  {
+    "id": "c4s1_1",
+    "pro": "none",
+    "pro_secs": 8.63,
+    "gpt51": "smile",
+    "gpt51_secs": 1.56,
+    "agree": false
+  },
+  {
+    "id": "c4s1_25",
+    "pro": "smile",
+    "pro_secs": 16.12,
+    "gpt51": "head_pat",
+    "gpt51_secs": 1.63,
+    "agree": false
+  },
+  {
+    "id": "c4s1_63",
+    "pro": "wave",
+    "pro_secs": 7.12,
+    "gpt51": "flirty_laugh",
+    "gpt51_secs": 1.31,
+    "agree": false
+  },
+  {
+    "id": "c4s1_99",
+    "pro": "sigh",
+    "pro_secs": 5.11,
+    "gpt51": "scratch_head",
+    "gpt51_secs": 1.49,
+    "agree": false
+  },
+  {
+    "id": "c4s1_135",
+    "pro": "angry",
+    "pro_secs": 7.37,
+    "gpt51": "cross_arms_x",
+    "gpt51_secs": 1.31,
+    "agree": false
+  },
+  {
+    "id": "c4s1_173",
+    "pro": "smile",
+    "pro_secs": 8.44,
+    "gpt51": "head_pat",
+    "gpt51_secs": 1.08,
+    "agree": false
+  },
+  {
+    "id": "c5s2_1",
+    "pro": "wave",
+    "pro_secs": 4.84,
+    "gpt51": "wave",
+    "gpt51_secs": 2.84,
+    "agree": true
+  },
+  {
+    "id": "c5s2_36",
+    "pro": "wave",
+    "pro_secs": 4.74,
+    "gpt51": "smile",
+    "gpt51_secs": 0.99,
+    "agree": false
+  },
+  {
+    "id": "c5s2_72",
+    "pro": "giggle",
+    "pro_secs": 6.41,
+    "gpt51": "giggle",
+    "gpt51_secs": 1.37,
+    "agree": true
+  },
+  {
+    "id": "c5s2_108",
+    "pro": "head_shake",
+    "pro_secs": 9.03,
+    "gpt51": "scratch_head",
+    "gpt51_secs": 1.18,
+    "agree": false
+  },
+  {
+    "id": "c5s2_144",
+    "pro": "surprised",
+    "pro_secs": 12.04,
+    "gpt51": "scratch_head",
+    "gpt51_secs": 1.18,
+    "agree": false
+  },
+  {
+    "id": "c5s2_180",
+    "pro": "ok_sign",
+    "pro_secs": 16.16,
+    "gpt51": "shush",
+    "gpt51_secs": 1.0,
+    "agree": false
+  },
+  {
+    "id": "c6s1_1",
+    "pro": "wave",
+    "pro_secs": 7.28,
+    "gpt51": "smile",
+    "gpt51_secs": 1.27,
+    "agree": false
+  },
+  {
+    "id": "c6s1_39",
+    "pro": "smile",
+    "pro_secs": 6.86,
+    "gpt51": "smile",
+    "gpt51_secs": 1.19,
+    "agree": true
+  },
+  {
+    "id": "c6s1_74",
+    "pro": "none",
+    "pro_secs": 4.34,
+    "gpt51": "none",
+    "gpt51_secs": 1.2,
+    "agree": true
+  },
+  {
+    "id": "c6s1_116",
+    "pro": "none",
+    "pro_secs": 6.44,
+    "gpt51": "smile",
+    "gpt51_secs": 1.31,
+    "agree": false
+  },
+  {
+    "id": "c6s1_161",
+    "pro": "angry",
+    "pro_secs": 12.21,
+    "gpt51": "angry",
+    "gpt51_secs": 1.25,
+    "agree": true
+  },
+  {
+    "id": "c6s1_206",
+    "pro": "smile",
+    "pro_secs": 11.73,
+    "gpt51": "none",
+    "gpt51_secs": 1.27,
+    "agree": false
+  },
+  {
+    "id": "c8s3_1",
+    "pro": "greet_wave_good",
+    "pro_secs": 4.4,
+    "gpt51": "greet_wave_good",
+    "gpt51_secs": 0.89,
+    "agree": true
+  },
+  {
+    "id": "c8s3_9",
+    "pro": "embarrassed_good",
+    "pro_secs": 5.25,
+    "gpt51": "heart_struck_good",
+    "gpt51_secs": 1.17,
+    "agree": false
+  },
+  {
+    "id": "c8s3_17",
+    "pro": "none",
+    "pro_secs": 5.35,
+    "gpt51": "heart_struck_good",
+    "gpt51_secs": 1.16,
+    "agree": false
+  },
+  {
+    "id": "c8s3_25",
+    "pro": "smile_bad",
+    "pro_secs": 10.02,
+    "gpt51": "smile_bad",
+    "gpt51_secs": 1.04,
+    "agree": true
+  },
+  {
+    "id": "c8s3_32",
+    "pro": "worried_good",
+    "pro_secs": 13.83,
+    "gpt51": "stern_good",
+    "gpt51_secs": 1.32,
+    "agree": false
+  },
+  {
+    "id": "c8s3_37",
+    "pro": "worried_good",
+    "pro_secs": 7.17,
+    "gpt51": "worried_good",
+    "gpt51_secs": 1.21,
+    "agree": true
+  },
+  {
+    "id": "c3s1_1",
+    "pro": "wave",
+    "pro_secs": 8.92,
+    "gpt51": "smile",
+    "gpt51_secs": 1.63,
+    "agree": false
+  },
+  {
+    "id": "c3s1_7",
+    "pro": "wave",
+    "pro_secs": 7.0,
+    "gpt51": "smile",
+    "gpt51_secs": 1.42,
+    "agree": false
+  },
+  {
+    "id": "c3s1_13",
+    "pro": "wave",
+    "pro_secs": 6.55,
+    "gpt51": "smile",
+    "gpt51_secs": 1.5,
+    "agree": false
+  },
+  {
+    "id": "c3s1_19",
+    "pro": "peace_pose",
+    "pro_secs": 12.72,
+    "gpt51": "flirty_laugh",
+    "gpt51_secs": 1.18,
+    "agree": false
+  },
+  {
+    "id": "c3s1_23",
+    "pro": "wave",
+    "pro_secs": 6.01,
+    "gpt51": "smile",
+    "gpt51_secs": 1.94,
+    "agree": false
+  },
+  {
+    "id": "c3s1_29",
+    "pro": "embarrassed",
+    "pro_secs": 8.11,
+    "gpt51": "flirty_laugh",
+    "gpt51_secs": 1.04,
+    "agree": false
+  }
+]

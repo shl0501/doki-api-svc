@@ -20,6 +20,9 @@ from app.models.media.file_store import FileStore
 from app.models.media.media import Media
 from app.services import storage
 
+#: 립싱크 세그먼트 세트를 가리키는 variant. 값은 manifest.json 의 key 다.
+LIPSYNC_MANIFEST = "lipsync_manifest"
+
 ORIGINAL = "original"
 # 발화 클립의 역재생본. 정재생 T초 뒤 이 파일의 (길이-T) 지점부터 이어 재생하면
 # 실시간 역디코딩 없이 매끄럽게 되감긴다.
@@ -216,6 +219,26 @@ async def set_reverse_variant(
     return fs
 
 
+async def lipsync_manifest_urls(db: AsyncSession, character_id: int) -> dict[int, str]:
+    """media_id -> 립싱크 세그먼트 세트의 manifest URL.
+
+    세그먼트를 낱개로 내려주지 않는다. 한 세트가 49개(init + silent 24 + talking 24)라
+    응답이 통째로 커지는데, 그 목록은 이미 매니페스트 안에 바이트 크기까지 들어 있다.
+    클라이언트가 매니페스트를 받아 세그먼트 URL 을 조립한다.
+
+    세트가 없는 클립은 키가 없다 — 지금은 idle 계열에만 붙어 있다.
+    """
+    rows = await db.execute(
+        select(FileStore.media_id, FileStore.key)
+        .join(CharacterClip, CharacterClip.media_id == FileStore.media_id)
+        .where(
+            CharacterClip.character_id == character_id,
+            FileStore.variant_type == LIPSYNC_MANIFEST,
+        )
+    )
+    return {media_id: storage.public_url(key) for media_id, key in rows.all()}
+
+
 async def reverse_urls(db: AsyncSession, character_id: int) -> dict[int, str]:
     """media_id -> 역재생본 URL. 역재생 variant가 있는 클립만 담긴다."""
     rows = await db.execute(
@@ -288,6 +311,9 @@ async def _load_call_clips(
     """통화 재생용 클립을 play_type별로 묶어서 반환한다.
 
     - idle: {무드: [클립]}  (무드 미지정은 ClipMood.DEFAULT)
+      한 무드에 여러 편이면 **이 목록 순서대로 교차(순환) 재생**하는 것이 계약이다.
+      클라이언트는 한 편이 끝나면 목록의 다음 idle 로 넘어가고 끝에서 처음으로 돌아온다.
+      순서는 slot.sort_order 오름차순(미지정은 뒤), 같으면 clip_key 순으로 고정된다.
     - speaking / reaction / followup / action: 목록
     live 상태이고 슬롯이 활성인 것만 노출한다.
 
@@ -297,6 +323,7 @@ async def _load_call_clips(
     resolved = await resolve_stage(db, character_id, stage)
     rows = await list_clips(db, character_id, status=ClipStatus.LIVE, stage=resolved)
     reverses = await reverse_urls(db, character_id)
+    lipsyncs = await lipsync_manifest_urls(db, character_id)
 
     idle: dict[str, list[dict]] = {}
     grouped: dict[str, list[dict]] = {
@@ -316,13 +343,18 @@ async def _load_call_clips(
                 "clip_key": clip.clip_key,
                 "url": url,
                 "reverse_url": reverses.get(clip.media_id),
+                # 입이 움직이는 세그먼트 세트. 없으면 null 이고 클라이언트는
+                # 지금처럼 통짜 클립을 튼다.
+                "lipsync_manifest_url": lipsyncs.get(clip.media_id),
                 "title": clip.title,
                 "description": clip.description,
                 "mood": clip.mood,
                 "triggers": triggers,
             }
             if slot.play_type == ClipPlayType.IDLE:
-                idle.setdefault(clip.mood or ClipMood.DEFAULT, []).append(item)
+                idle.setdefault(clip.mood or ClipMood.DEFAULT, []).append(
+                    {**item, "sort_order": slot.sort_order}
+                )
             elif slot.play_type == ClipPlayType.SPEAKING:
                 grouped[ClipPlayType.SPEAKING].append({**item, "mood_from": slot.mood_from})
             elif slot.play_type == ClipPlayType.ACTION:
@@ -333,6 +365,10 @@ async def _load_call_clips(
                 grouped[slot.play_type].append(item)
 
     grouped[ClipPlayType.ACTION].sort(key=lambda a: (a["sort_order"] is None, a["sort_order"]))
+    # idle 교차 재생 순서를 고정한다 — sort_order 오름차순(미지정은 뒤), 같으면 clip_key 순.
+    # DB 반환 순서에 맡기면 배포·재업로드 때마다 순서가 흔들려 클라이언트 순환이 뒤섞인다.
+    for pool in idle.values():
+        pool.sort(key=lambda a: (a["sort_order"] is None, a["sort_order"], a["clip_key"]))
     return {
         "character_id": character_id,
         "stage": resolved,

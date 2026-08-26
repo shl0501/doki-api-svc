@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Optional
 
-from sqlalchemy import BigInteger, ForeignKey, String, Text
+from sqlalchemy import BigInteger, Boolean, ForeignKey, String, Text, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -43,6 +43,11 @@ class Character(Base):
     hobby: Mapped[Optional[str]] = mapped_column(String(255))
     likes: Mapped[Optional[str]] = mapped_column(String(255))
     tmi: Mapped[Optional[str]] = mapped_column(Text)
+    #: 통화를 열어 줄지. 영상 세트나 대화 콘텐츠가 아직 없는 캐릭터는 끈다 —
+    #: 통화가 되는데 관계가 안 오르면 사용자는 이유를 알 수 없다.
+    call_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("true"), default=True
+    )
 
     voice: Mapped["Voice"] = relationship(back_populates="characters")
     media_links: Mapped[list["CharacterMedia"]] = relationship(

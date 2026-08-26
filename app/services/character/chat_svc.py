@@ -1,0 +1,432 @@
+"""chat-svc 위임 — 관계 진행의 정본을 chat-svc 에 둔다.
+
+chat-svc 는 챕터 3장(친해지기 → 썸타기 → 고백하기)을 돌리고 그 끝에서 **결정론으로**
+정산한다. 우리 `member_character.stage` 와 같은 축이고, 판정은 저쪽이 훨씬 정교하다
+(증거 누적 · 4축 평가 · `ChapterJudge`). 그래서 정본을 저쪽에 넘기고 이쪽은 미러로 둔다.
+
+> ⚠️ ADR-0015 와 어긋난다. 그 ADR 은 `member_character.stage` 를 "권위 있는 현재값"으로
+> 정했는데, 이 모듈은 chat-svc 의 journey 를 정본으로 삼고 그 값을 받아 적는다.
+> ADR 을 갱신할지 결정이 필요하다.
+
+**캐릭터 매핑이 비어 있으면 아무것도 하지 않는다.** chat-svc 에는 지금 한서윤·왕다경만
+있고 우리 캐릭터는 콘텐츠가 저작되지 않았다. 매핑이 없는 캐릭터는 예전처럼 로컬 값으로
+돈다 — 연결부만 미리 세워 두고, 콘텐츠가 생기면 표에 한 줄 추가하면 붙는다.
+"""
+
+from __future__ import annotations
+
+import logging
+
+import httpx
+
+from app.config import get_settings
+from app.services.character import relationship
+
+logger = logging.getLogger(__name__)
+
+#: backend2 character.id -> chat-svc characterId.
+#:
+#: 비어 있는 게 정상이다. chat-svc 에 그 캐릭터의 퀘스트·챕터·관계 프로필이 저작돼
+#: publish 된 뒤에만 여기 넣는다. 없는 슬러그를 넣으면 매 턴 404 를 부른다.
+CHARACTER_MAP: dict[int, str] = {
+    2: "lee-seoyeon",
+    5: "lee-haeun",
+    6: "han-somin",
+}
+
+#: 우리 stage(0..3) → 그 단계에 도전하는 chat-svc 챕터. 슬롯 순서가 같아 그대로 대응된다.
+#: stage 0·1 은 아직 1장을 못 깼다는 뜻이라 둘 다 첫 챕터다.
+def chapter_for(character_id: int, stage: int) -> str | None:
+    slug = slug_for(character_id)
+    if slug is None:
+        return None
+    kind = ("MEET", "MEET", "DATE", "CONFESS")[min(max(stage, 0), 3)]
+    return f"{slug.upper().replace('-', '_')}_{kind}"
+
+#: 챕터를 몇 장 깼는가 = 우리 stage. chat-svc 도 3장이라 그대로 대응된다.
+_PASSED = "PASSED"
+
+
+def slug_for(character_id: int) -> str | None:
+    return CHARACTER_MAP.get(character_id)
+
+
+async def journey_stage(member_id: int, character_id: int) -> int | None:
+    """chat-svc 가 보는 이 사람의 진행 단계. 위임 대상이 아니거나 실패하면 None.
+
+    None 은 "모른다"이지 "0단계"가 아니다. 호출부는 이 둘을 구분해야 한다 —
+    통신 한 번 실패한 걸 '아무 진전 없음'으로 읽으면 멀쩡한 진행이 사라진다.
+    """
+    slug = slug_for(character_id)
+    if slug is None:
+        return None
+
+    settings = get_settings()
+    base = (settings.chat_svc_base_url or "").strip()
+    if not base:
+        return None
+
+    url = f"{base.rstrip('/')}/v1/me/characters/{slug}/journey"
+    headers = {
+        # chat-svc 는 브라우저 토큰을 받지 않는다. Platform(=우리)이 신원을 보증한다.
+        "X-User-Id": str(member_id),
+        "X-RQC-Internal-Token": settings.chat_svc_internal_token,
+    }
+    try:
+        async with httpx.AsyncClient(timeout=settings.chat_svc_timeout_seconds) as client:
+            res = await client.get(url, headers=headers)
+        if res.status_code != 200:
+            logger.warning("chat_svc.journey status=%s character=%s", res.status_code, slug)
+            return None
+        chapters = res.json().get("chapters") or []
+    except Exception:  # noqa: BLE001 — 정산 조회 실패가 화면을 깨면 안 된다
+        logger.warning("chat_svc.journey_failed character=%s", slug, exc_info=True)
+        return None
+
+    return sum(1 for c in chapters if c.get("status") == _PASSED)
+
+
+# ─────────────────────────── 대화 위임 ───────────────────────────
+#
+# 대사 생성도 chat-svc 가 한다. backend2 는 Platform 자리에서 신원을 보증하고
+# 결과를 앱 계약(SendMessageResult)에 맞춰 돌려주기만 한다.
+#
+# chat-svc 는 202 로 접수만 하고 대사는 비동기로 완성된다. 앱은 지금 동기 응답을
+# 기대하므로 여기서 완성될 때까지 기다린다 — SSE 를 앱까지 끌어오는 건 앱 계약을
+# 바꾸는 일이라 별개다.
+
+import asyncio
+import uuid
+
+
+def _headers(member_id: int) -> dict[str, str]:
+    return {
+        "X-User-Id": str(member_id),
+        "X-RQC-Internal-Token": get_settings().chat_svc_internal_token,
+        "Content-Type": "application/json",
+    }
+
+
+def _base() -> str | None:
+    base = (get_settings().chat_svc_base_url or "").strip()
+    return base.rstrip("/") if base else None
+
+
+
+async def _is_usable(client: httpx.AsyncClient, member_id: int, run_id: str) -> bool:
+    """이 run 이 아직 대사를 받을 수 있는가. 모르면 그렇다고 본다."""
+    try:
+        res = await client.get(f"{base_or_empty()}/v1/runs/{run_id}", headers=_headers(member_id))
+    except Exception:  # noqa: BLE001
+        return True
+    if res.status_code != 200:
+        return False
+    body = res.json()
+    # 상태는 최상위가 아니라 chapter 안에 있다. 남은 턴이 0 이면 다음 발화에서
+    # 곧바로 RESOLVING 으로 넘어가므로 지금 정산해 두는 편이 낫다.
+    active = (body.get("chapter") or {}).get("status") == "ACTIVE"
+    remaining = (body.get("turn") or {}).get("remaining")
+    return active and (remaining is None or remaining > 0)
+
+
+async def _finalize(member_id: int, run_id: str) -> dict | None:
+    """턴을 다 쓴 run 을 정산한다.
+
+    chat-svc 는 여기서 4축을 평가해 챕터를 PASSED/FAILED 로 확정한다. 이걸 안 부르면
+    챕터가 RESOLVING 에 머물러 **다음 run 을 열 수도, 단계가 오를 수도 없다.**
+    미션 성공이 단계로 이어지는 지점이 바로 여기다.
+    """
+    # 넘겨받은 client 를 쓰지 않는다. 정산은 4축 평가라 수십 초가 걸리는데
+    # ensure_run 의 client 는 조회용 3초짜리다.
+    try:
+        async with httpx.AsyncClient(
+            timeout=get_settings().chat_svc_turn_timeout_seconds
+        ) as slow:
+            res = await slow.post(
+                f"{base_or_empty()}/v1/runs/{run_id}/finalize",
+                headers=_headers(member_id),
+                json={"clientActionId": uuid.uuid4().hex},
+            )
+            if res.status_code == 200:
+                body = res.json()
+                logger.info(
+                    "chat_svc.finalized run=%s chapter=%s stage=%s",
+                    run_id,
+                    (body.get("chapter") or {}).get("status"),
+                    (body.get("relationship") or {}).get("stage"),
+                )
+                return (body.get("relationship") or {}).get("axes") or None
+            logger.warning("chat_svc.finalize status=%s run=%s", res.status_code, run_id)
+    except Exception:  # noqa: BLE001
+        logger.warning("chat_svc.finalize_failed run=%s", run_id, exc_info=True)
+    return None
+
+
+def base_or_empty() -> str:
+    return _base() or ""
+
+
+
+# ─────────────────────── 통화 한 판 = 챕터 한 판 ───────────────────────
+#
+# 통화에 새로 들어오면 지난 판의 대화가 이어지면 안 된다. 남은 턴도 지난 판이
+# 깎아 먹은 채로 시작한다(15턴 중 8턴 남은 상태로 시작하는 식).
+#
+# chat-svc 는 run 을 버리는 API 가 없다 — 활성 run 이 있으면 새 세션을 열어도 같은
+# run 을 돌려준다. 접는 유일한 방법이 정산이다. 그래서 여기서 정산해 접는다.
+# 정산은 수십 초가 걸리므로 통화 시작을 막지 않고 배경에서 돌리고, 첫 턴이
+# 그 사이에 오면 `ensure_run` 이 끝날 때까지 기다린다.
+
+#: (member_id, character_id) -> 진행 중인 정산 작업.
+_resets: dict[tuple[int, int], asyncio.Task] = {}
+
+
+def reset_for_new_call(member_id: int, character_id: int) -> None:
+    """새 통화가 시작됐다. 진행 중인 챕터 run 을 접는다. 실패해도 통화는 진행된다."""
+    if slug_for(character_id) is None:
+        return
+    key = (member_id, character_id)
+    running = _resets.get(key)
+    if running is not None and not running.done():
+        return
+    _resets[key] = asyncio.create_task(_close_active_run(member_id, character_id))
+
+
+async def _close_active_run(member_id: int, character_id: int) -> None:
+    base, slug = _base(), slug_for(character_id)
+    if not (base and slug):
+        return
+    try:
+        async with httpx.AsyncClient(timeout=get_settings().chat_svc_timeout_seconds) as client:
+            res = await client.get(
+                f"{base}/v1/me/characters/{slug}/journey", headers=_headers(member_id)
+            )
+            if res.status_code != 200:
+                return
+            run_id = next(
+                (
+                    c["activeRunId"]
+                    for c in (res.json().get("chapters") or [])
+                    if c.get("activeRunId")
+                ),
+                None,
+            )
+            if run_id is None:
+                return
+            got = await client.get(f"{base}/v1/runs/{run_id}", headers=_headers(member_id))
+            used = ((got.json().get("turn") or {}).get("used") or 0) if got.status_code == 200 else 1
+    except Exception:  # noqa: BLE001
+        logger.warning("chat_svc.reset_lookup_failed character=%s", character_id, exc_info=True)
+        return
+
+    # 한 마디도 안 한 run 은 이미 새 판이다. 접으면 멀쩡한 판을 실패로 만든다.
+    if used == 0:
+        return
+    logger.info("chat_svc.reset run=%s used=%s → 정산", run_id, used)
+    await _accumulate(member_id, character_id, await _finalize(member_id, run_id))
+
+
+async def ensure_run(member_id: int, character_id: int, stage: int) -> str | None:
+    """이 사람의 진행 중인 run. 없으면 지금 단계에 맞는 챕터로 연다.
+
+    journey 의 `activeRunId` 를 먼저 본다 — 열린 run 이 있는데 새로 만들면 409 다.
+    """
+    # 새 통화가 지난 판을 접는 중이면 끝날 때까지 기다린다. 안 기다리면 접히는
+    # 도중의 run 을 집어서 첫 마디가 지난 판에 들어간다.
+    pending = _resets.get((member_id, character_id))
+    if pending is not None and not pending.done():
+        try:
+            await pending
+        except Exception:  # noqa: BLE001
+            pass
+
+    base, slug = _base(), slug_for(character_id)
+    chapter = chapter_for(character_id, stage)
+    if not (base and slug and chapter):
+        logger.info("chat_svc.skip base=%s slug=%s chapter=%s", bool(base), slug, chapter)
+        return None
+
+    try:
+        async with httpx.AsyncClient(timeout=get_settings().chat_svc_timeout_seconds) as client:
+            res = await client.get(
+                f"{base}/v1/me/characters/{slug}/journey", headers=_headers(member_id)
+            )
+            if res.status_code == 200:
+                chapters = res.json().get("chapters") or []
+                for ch in chapters:
+                    run_id = ch.get("activeRunId")
+                    if not run_id:
+                        continue
+                    # **열려 있다고 다 쓸 수 있는 게 아니다.** 턴을 다 쓴 run 은
+                    # RESOLVING 으로 넘어가 대사를 더 못 받는다. 그대로 재사용하면
+                    # 매 턴 202 만 받고 답은 영영 안 온다(45초 뒤 폴백).
+                    if await _is_usable(client, member_id, run_id):
+                        return run_id
+                    logger.info("chat_svc.run_exhausted run=%s → 정산", run_id)
+                    await _accumulate(member_id, character_id, await _finalize(member_id, run_id))
+                    break
+
+                # 열린 run 이 없다(또는 방금 정산했다). 지금 단계에 맞는 챕터를 연다.
+                # 방금 정산한 경우 journey 가 바뀌었으므로 다시 읽는다.
+                got = await client.get(
+                    f"{base}/v1/me/characters/{slug}/journey", headers=_headers(member_id)
+                )
+                if got.status_code == 200:
+                    chapters = got.json().get("chapters") or []
+                states = {c.get("chapterId"): c.get("status") for c in chapters}
+                # FAILED 는 다시 도전할 수 있다 — 재시도가 이 게임의 기본이다.
+                # LOCKED·PASSED 만 못 연다.
+                if states.get(chapter) in ("LOCKED", "PASSED"):
+                    nxt = next(
+                        (
+                            c["chapterId"]
+                            for c in chapters
+                            if c.get("status") in ("AVAILABLE", "IN_PROGRESS", "FAILED")
+                        ),
+                        None,
+                    )
+                    logger.info(
+                        "chat_svc.chapter_unavailable want=%s status=%s → %s",
+                        chapter, states.get(chapter), nxt,
+                    )
+                    if nxt is None:
+                        return None
+                    chapter = nxt
+
+            res = await client.post(
+                f"{base}/v1/me/characters/{slug}/chapters/{chapter}/session",
+                headers={**_headers(member_id), "Idempotency-Key": uuid.uuid4().hex},
+                json={},
+            )
+        if res.status_code not in (200, 201):
+            logger.warning(
+                "chat_svc.session status=%s chapter=%s body=%s",
+                res.status_code, chapter, res.text[:200],
+            )
+            return None
+        body = res.json()
+        run_id = body.get("runId") or (body.get("run") or {}).get("runId")
+        if run_id is None:
+            logger.warning("chat_svc.session_no_run keys=%s", list(body))
+            return None
+        # 새로 연 판의 시작 4축을 적어 둔다. 이게 없으면 끝날 때 성과를 못 구한다.
+        await _remember_base(member_id, character_id, run_id)
+        return run_id
+    except Exception:  # noqa: BLE001
+        logger.warning("chat_svc.session_failed chapter=%s", chapter, exc_info=True)
+        return None
+
+
+
+async def _accumulate(member_id: int, character_id: int, axes: dict | None) -> None:
+    """판의 성과를 누적 호감도에 더한다.
+
+    여기서 세션을 새로 연다. 이 경로들(배경 정산 · 턴 소진 감지)은 요청 세션이
+    없거나 이미 커밋된 뒤라, 부르는 쪽 세션에 얹으면 안 된다.
+    """
+    if not axes:
+        return
+    from app.db.session import AsyncSessionLocal
+
+    try:
+        async with AsyncSessionLocal() as db:
+            total = await relationship.settle_run(
+                db, member_id=member_id, character_id=character_id, axes=axes
+            )
+            await db.commit()
+        if total is not None:
+            logger.info("affinity.settled member=%s character=%s → %s", member_id, character_id, total)
+    except Exception:  # noqa: BLE001 — 호감도 누적 실패가 통화를 깨면 안 된다
+        logger.warning("affinity.settle_failed member=%s", member_id, exc_info=True)
+
+
+async def _remember_base(member_id: int, character_id: int, run_id: str) -> None:
+    """판이 열렸다. 시작 4축을 적어 둔다. 끝날 때 이 값을 빼서 성과를 구한다."""
+    base = _base()
+    if not base:
+        return
+    from app.db.session import AsyncSessionLocal
+
+    try:
+        async with httpx.AsyncClient(timeout=get_settings().chat_svc_timeout_seconds) as client:
+            res = await client.get(f"{base}/v1/runs/{run_id}", headers=_headers(member_id))
+        if res.status_code != 200:
+            return
+        axes = (res.json().get("relationship") or {}).get("axes") or {}
+        if not axes:
+            return
+        async with AsyncSessionLocal() as db:
+            await relationship.start_run(
+                db, member_id=member_id, character_id=character_id, axes=axes
+            )
+            await db.commit()
+    except Exception:  # noqa: BLE001
+        logger.warning("affinity.base_failed run=%s", run_id, exc_info=True)
+
+
+async def send_turn(
+    member_id: int, run_id: str, text: str, *, tts_client_id: str | None = None
+) -> list[str] | None:
+    """한 턴을 보내고 캐릭터 대사를 받는다. 실패하면 None(호출부가 로컬로 폴백)."""
+    base = _base()
+    if not base:
+        return None
+
+    async def _character_lines(client, base_url: str) -> list[str]:
+        got = await client.get(f"{base_url}/v1/runs/{run_id}", headers=_headers(member_id))
+        if got.status_code != 200:
+            return []
+        return [
+            m.get("text", "")
+            for m in (got.json().get("messages") or [])
+            if m.get("role") == "character" and (m.get("turnNo") or 0) > 0
+        ]
+
+    payload: dict = {"clientMessageId": uuid.uuid4().hex, "userMessage": text}
+    if tts_client_id:
+        # capability 다. 로그에 남기지 않는다.
+        payload["ttsClientId"] = tts_client_id
+
+    settings = get_settings()
+    try:
+        async with httpx.AsyncClient(timeout=settings.chat_svc_turn_timeout_seconds) as client:
+            # 보내기 **전에** 지금까지 몇 마디 했는지 세어 둔다.
+            #
+            # 이게 없으면 보낸 직후 첫 조회에서 바로 답을 집는데, 그때 있는 마지막
+            # 대사는 아직 **직전 턴의 답**이다. 매 턴 한 박자씩 밀려서 "내가 쓴 말과
+            # 상관없는 답"이 나온다.
+            before = len(await _character_lines(client, base))
+
+            res = await client.post(
+                f"{base}/v1/runs/{run_id}/messages", headers=_headers(member_id), json=payload
+            )
+            if res.status_code != 202:
+                logger.warning("chat_svc.turn status=%s", res.status_code)
+                return None
+
+            # 202 는 접수일 뿐이다. 대사가 **늘어날 때까지** 기다린다.
+            deadline = settings.chat_svc_turn_timeout_seconds
+            # 간격이 곧 낭비다 — 대사가 이미 있는데 다음 조회까지 기다린 시간.
+            # 짧게 시작해 점점 늘린다.
+            waited, step = 0.0, 0.15
+            polls = 0
+            while waited < deadline:
+                await asyncio.sleep(step)
+                waited += step
+                step = min(step * 1.4, 0.6)
+                polls += 1
+                # 이 턴에 run 이 턴을 다 써 버렸으면 대사는 영영 안 늘어난다.
+                # 끝까지 기다리지 말고 바로 폴백한다 — 다음 요청에서 정산하고 새로 연다.
+                if polls % 5 == 0 and not await _is_usable(client, member_id, run_id):
+                    logger.info("chat_svc.turn_run_closed run=%s waited=%.1fs", run_id, waited)
+                    return None
+                lines = await _character_lines(client, base)
+                if len(lines) > before:
+                    logger.info("chat_svc.turn_ok waited=%.1fs", waited)
+                    # 이번 턴에 새로 생긴 것만 돌려준다(여러 문장일 수 있다).
+                    return lines[before:]
+    except Exception:  # noqa: BLE001
+        logger.warning("chat_svc.turn_failed run=%s", run_id, exc_info=True)
+    else:
+        logger.warning("chat_svc.turn_timeout run=%s", run_id)
+    return None

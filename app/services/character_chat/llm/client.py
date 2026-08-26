@@ -179,6 +179,9 @@ def build_clip_pick_llm_client(settings: Settings) -> AsyncOpenAICompatibleLLMCl
     provider = settings.clip_pick_llm_provider
     api_key, model, base_url, _ = _provider_config(settings, provider)
     model = settings.clip_pick_llm_model or model
+    # 생각 여부는 클립 선택 따로 정한다. 대화 응답과 같은 값을 쓰면 한쪽을 맞추는 순간
+    # 다른 쪽이 틀어진다 — 응답은 생각이 필요하고 이 분류는 필요 없다.
+    effort = settings.clip_pick_reasoning_effort
     if not api_key:
         logger.warning(
             "clip pick LLM unavailable: provider=%s (api key missing) — 무작위 선택으로 대체",
@@ -191,6 +194,7 @@ def build_clip_pick_llm_client(settings: Settings) -> AsyncOpenAICompatibleLLMCl
         base_url=base_url,
         timeout_seconds=settings.clip_pick_timeout_seconds,
         max_retries=0,
+        reasoning_effort=effort,
         error_label=f"{provider} clip pick API",
     )
 

@@ -74,6 +74,21 @@ class Settings(BaseSettings):
     # 화면이 깨지면 안 되고, 감추는 것과 지우는 것은 다르다.
     hidden_character_ids: str = "1"
 
+    # 관계 진행 정산을 chat-svc 에 위임한다. 비어 있으면 로컬 값만 쓴다.
+    chat_svc_base_url: str = ""
+    chat_svc_internal_token: str = ""
+    chat_svc_timeout_seconds: float = 3.0
+
+    #: voice-service 주소. 대사를 여기로 보내면 소리가 게이트웨이로 밀려 나간다.
+    #: 비우면 서버가 보내지 않는다(앱이 보내던 예전 경로).
+    #: 사용자 활동 기록(event_log). 기본은 꺼 둔다 — 켜기 전까지 record() 는
+    #: 큐가 없어 즉시 반환하므로 어디서 불러도 비용이 없다.
+    event_log_enabled: bool = False
+    voice_service_url: str = ""
+    voice_service_token: str = ""
+    # 턴 하나는 대사 생성이 끝나야 해서 훨씬 길다.
+    chat_svc_turn_timeout_seconds: float = 45.0
+
     # --- 통화 클립 선택 LLM ---
     # 응답 생성과 분리한다. 하는 일이 "후보 7개 중 하나 고르기"라 큰 모델이 필요 없고,
     # 매 턴 두 번(reaction·followup) 부르므로 단가가 그대로 비용이 된다.
@@ -83,8 +98,26 @@ class Settings(BaseSettings):
     # nano 가 틀린 1건은 "칭찬에 부끄러워하나 장난스럽게 웃나"로 캐릭터 성격 문제였다.
     # 틀려도 몸짓 하나가 덜 어울릴 뿐이고 지금은 아예 무작위라, 단가를 택했다.
     clip_pick_enabled: bool = True
-    clip_pick_llm_provider: ChatLLMProvider = "openai"
-    clip_pick_llm_model: str = "gpt-4.1-nano"
+    clip_pick_llm_provider: ChatLLMProvider = "gemini"
+    clip_pick_llm_model: str = "gemini-3.5-flash"
+    # 생각을 끄고 쓴다. flash 계열은 기본값이 생각을 켜 두는데, 이 일은 후보 40개를
+    # 보고 하나 고르는 분류라 생각이 붙는 만큼 그대로 지연이 된다.
+    # 실측(후보 40편·프롬프트 1.8k토큰, 3회 중앙):
+    #   gpt-4.1-nano       1.23s  wave/none 을 골랐다 — 말의 속뜻을 놓친다
+    #   3.5-flash  none    1.43s  pouting 85
+    #   3.7-flash  low     1.78s  pouting 90
+    #   3.1-flash-lite none 1.04s  giggle 을 1위로 — 가장 빠르지만 덜 맞는다
+    # 0.2초 더 쓰고 판단을 사는 쪽을 택했다. 이 클립은 말이 끝난 뒤에 쓰여서
+    # 6~10초의 여유가 있고, 속도보다 "삐진 말에 삐진 몸짓"이 나오는 게 중요하다.
+    clip_pick_reasoning_effort: str | None = "none"
+    # 모델에게 판단 한 문장을 함께 쓰게 할지.
+    #
+    # 이 문장은 화면에 안 나가고 로그에만 남는다. 대신 출력이 30토큰쯤 늘어 그만큼
+    # 느려진다 — 실측(36케이스)에서 이것만 빼도 p90 이 1.94초에서 1.33초로 내려갔다.
+    # 수용률은 92%→89%(1건 차이)로 사실상 같았다.
+    #
+    # 평소엔 끈다. 이상한 몸짓이 나온 걸 쫓을 때만 CLIP_PICK_JUDGMENT=true 로 켠다.
+    clip_pick_judgment: bool = False
     # planner(3초)보다 짧게. 있으면 좋은 선택이지 기다릴 것이 아니다.
     clip_pick_timeout_seconds: float = 2.5
 
@@ -98,6 +131,13 @@ class Settings(BaseSettings):
     tts_voice: str = "nova"
     tts_speed: float = 1.0
     tts_timeout_seconds: float = 20.0
+
+    # --- FCM 푸시 발송 ---
+    # Firebase 콘솔 > 프로젝트 설정 > 서비스 계정에서 받은 JSON 파일 경로.
+    # 비워 두면 발송기가 통째로 꺼진다 — 토큰 등록은 그대로 되고 보내기만 안 한다.
+    # 키 파일은 절대 리포에 넣지 않는다(.gitignore 확인).
+    fcm_credentials_file: str = ""
+    fcm_timeout_seconds: float = 10.0
 
     # S3 호환 오브젝트 스토리지 / CDN (미디어 저장)
     aws_access_key_id: str = ""

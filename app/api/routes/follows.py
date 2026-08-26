@@ -42,5 +42,7 @@ async def my_following(
     member_id: int = Depends(get_required_member_id),
 ):
     rows = await list_following(db, member_id)
-    cards = [CharacterCard.from_model(c) for c in rows]
+    # 사진을 같이 내려보낸다. 예전에는 이 목록만 사진이 비어 있어서, 팔로우한 캐릭터는
+    # MY 탭에서 아바타가 빈 자리로 떨어졌다(대화 목록 쪽에는 있었다).
+    cards = await CharacterCard.from_models(db, rows, member_id)
     return CharacterListResponse(characters=cards, next_cursor=None)

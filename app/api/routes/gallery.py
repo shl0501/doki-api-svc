@@ -12,6 +12,7 @@ from app.services.gallery import (
     like_gallery,
     liked_gallery_ids,
     media_entries_for_galleries,
+    media_thumb_urls_for_galleries,
     unlike_gallery,
 )
 from app.services.gallery.service import media_ids_in_order
@@ -33,6 +34,7 @@ async def list_gallery(
     )
     liked = await liked_gallery_ids(db, member_id, [g.id for g in rows]) if member_id else set()
     entry_map = await media_entries_for_galleries(db, [g.id for g in rows])
+    thumb_map = await media_thumb_urls_for_galleries(db, [g.id for g in rows])
     items = [
         GalleryItem(
             id=g.id,
@@ -40,8 +42,10 @@ async def list_gallery(
             media_ids=media_ids_in_order(g),
             media_urls=[u for u, _ in entry_map.get(g.id, [])],
             media_types=[t for _, t in entry_map.get(g.id, [])],
+            thumb_urls=thumb_map.get(g.id, []),
             like_count=like_counts.get(g.id, 0),
             liked=g.id in liked,
+            created_at=g.created_at,
         )
         for g in rows
     ]

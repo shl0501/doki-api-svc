@@ -12,6 +12,8 @@ from app.models.chatting.chatting_room import ChattingRoom
 from app.models.media.file_store import FileStore
 from app.models.media.media import Media
 from app.models.video.video_chatting import VideoChatting
+from app.services.character import chat_svc, clip_picker, relationship
+from app.services.observability import events
 from app.services.character.photo import ORIGINAL, unlocked_photo_ids
 from app.services.character.profile_photo import profile_photo_urls
 from app.services.character.photo_plan import PHOTO_MESSAGE_TYPE
@@ -38,6 +40,10 @@ async def list_conversations(db: AsyncSession, member_id: int) -> list[dict]:
     )
     # 목록 아바타에 쓸 프로필 사진. 방마다 따로 조회하면 N+1 이라 한 번에 모은다.
     photos = await profile_photo_urls(db, [room.character_id for room in rooms])
+    # 목록에서 관계 뱃지를 그리려면 필요하다. 방마다 조회하면 N+1 이라 한 번에 모은다.
+    stages = await relationship.get_stages(
+        db, member_id=member_id, character_ids=[room.character_id for room in rooms]
+    )
 
     out = []
     for room in rooms:
@@ -63,6 +69,7 @@ async def list_conversations(db: AsyncSession, member_id: int) -> list[dict]:
                 "last_message_at": last.created_at if last else None,
                 "urgent": pending_call is not None,
                 "profile_photo_url": photos.get(room.character_id),
+                "stage": stages.get(room.character_id, 0),
             }
         )
     out.sort(key=lambda c: (c["last_message_at"] is not None, c["last_message_at"] or datetime.min.replace(tzinfo=timezone.utc)), reverse=True)
@@ -139,16 +146,41 @@ async def start_call(db: AsyncSession, *, member_id: int, character_id: int) -> 
         )
     )
     if existing is not None:
-        return existing
+        # 통화 화면에 다시 들어온 것은 **새 판**이다. 예전에는 열려 있던 판을 그대로
+        # 돌려줬는데, 그러면 지난 판의 대화와 남은 턴을 그대로 물려받았다. 통화를
+        # 제대로 끝내지 않고 나가면 그 행이 영영 active 로 남아서, 그 뒤로는 아무리
+        # 다시 들어와도 첫 판이 계속 이어졌다.
+        #
+        # 다만 화면 하나 여는 동안 요청이 두 번 올 수 있다(재시도·중복 호출).
+        # 그건 같은 판으로 봐야 하므로 방금 연 판은 그대로 돌려준다.
+        # SQLite 는 시간대를 안 붙여 돌려준다. 그대로 빼면 터진다.
+        started = existing.started_at
+        if started.tzinfo is None:
+            started = started.replace(tzinfo=timezone.utc)
+        if (datetime.now(timezone.utc) - started).total_seconds() < 30:
+            return existing
+        existing.status = "ended"
+        existing.ended_at = datetime.now(timezone.utc)
+        await db.flush()
+    # 이 통화가 무엇에 도전하는지 지금 박아 둔다. 통화 도중에 단계가 바뀌더라도
+    # 이 판의 목표는 시작 시점 기준으로 남아야 한다.
+    current = await relationship.get_stage(db, member_id=member_id, character_id=character_id)
     call = VideoChatting(
         member_character_id=room.member_character_id,
         member_id=member_id,
         character_id=character_id,
         started_at=datetime.now(timezone.utc),
         status="active",
+        mission_stage=min(current + 1, relationship.GIRLFRIEND_STAGE),
     )
     db.add(call)
     await db.flush()
+    # 통화 한 판이 챕터 한 판이다. 지난 판이 열려 있으면 접는다 — 안 접으면 남은
+    # 턴과 대화 맥락을 지난 판에서 물려받는다. 배경에서 돌아 통화 시작을 막지 않는다.
+    events.record("call.start", member_id=member_id, character_id=character_id)
+    chat_svc.reset_for_new_call(member_id, character_id)
+    # 지난 통화에서 뭘 연달아 썼는지는 새 통화에 들고 가지 않는다.
+    clip_picker.forget(member_id, character_id)
     db.add(
         ChattingHistory(
             chatting_room_id=room.id,
@@ -161,7 +193,14 @@ async def start_call(db: AsyncSession, *, member_id: int, character_id: int) -> 
     return call
 
 
-async def end_call(db: AsyncSession, *, member_id: int, call_id: int) -> VideoChatting:
+async def end_call(
+    db: AsyncSession, *, member_id: int, call_id: int, mission_cleared: bool | None = None
+) -> VideoChatting:
+    """통화를 끝낸다. `mission_cleared` 가 참이면 이 판이 도전한 단계까지 관계를 올린다.
+
+    판정 자체는 아직 서버가 하지 않는다(ADR-0015 Open Questions). 지금은 클라이언트가
+    고백 성공 여부를 알려 주고, 서버는 그 결과를 기록하고 단계를 올린다.
+    """
     call = await db.get(VideoChatting, call_id)
     if call is None or call.member_id != member_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="통화를 찾을 수 없습니다.")
@@ -169,6 +208,17 @@ async def end_call(db: AsyncSession, *, member_id: int, call_id: int) -> VideoCh
         return call  # 이미 종료 — 재마커 방지
     call.ended_at = datetime.now(timezone.utc)
     call.status = "ended"
+
+    if mission_cleared is not None:
+        call.mission_cleared = mission_cleared
+        if mission_cleared and call.mission_stage:
+            # max() 로 올린다 — 같은 통화를 두 번 끝내도 두 단계 오르지 않는다.
+            await relationship.advance_stage(
+                db,
+                member_id=member_id,
+                character_id=call.character_id,
+                to_stage=call.mission_stage,
+            )
     room = await _room_for(db, member_id, call.character_id)
     if room is not None:
         db.add(

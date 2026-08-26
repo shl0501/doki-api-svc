@@ -30,3 +30,7 @@ data/local_mirror.sqlite
 
 # DB Explorer 스냅샷 (실제 데이터 임베드 — 커밋 금지)
 docs/db-explorer.html
+
+# Firebase 서비스 계정 키 — 절대 커밋 금지
+firebase-service-account*.json
+secrets/

@@ -39,6 +39,29 @@ async def _media_key_map(
     return out
 
 
+async def _variant_urls(
+    db: AsyncSession, media_ids: list[int]
+) -> dict[int, dict[str, str]]:
+    """media_id -> {변형 이름: URL}. 재생 가능한 것만 추린다.
+
+    카드 배경은 프로필 영상을 그대로 트는데, 원본이 10~30MB 라 느린 회선에서는 버겁다.
+    압축본(standard)을 함께 내려보내 클라이언트가 고르게 한다. 썸네일·역재생본은
+    재생 대상이 아니므로 뺀다.
+    """
+    if not media_ids:
+        return {}
+    playable = ("original", "hq", "standard", "low")
+    rows = await db.execute(
+        select(FileStore.media_id, FileStore.variant_type, FileStore.key).where(
+            FileStore.media_id.in_(media_ids), FileStore.variant_type.in_(playable)
+        )
+    )
+    out: dict[int, dict[str, str]] = {}
+    for media_id, variant, key in rows.all():
+        out.setdefault(media_id, {})[variant] = storage.public_url(key)
+    return out
+
+
 async def list_explore(
     db: AsyncSession, *, cursor_id: int | None = None, limit: int = 20
 ) -> tuple[list[dict], str | None]:
@@ -69,6 +92,7 @@ async def list_explore(
     photos = await _media_key_map(db, char_ids, ProfileUsage.PROFILE_PHOTO)
     video_media_ids = [m for _, m in videos.values()]
     tag_map = await tags_for_media_ids(db, video_media_ids)
+    variant_map = await _variant_urls(db, video_media_ids)
 
     cards: list[dict] = []
     for c in characters:
@@ -87,8 +111,10 @@ async def list_explore(
                 "hobby": c.hobby,
                 "likes": c.likes,
                 "tmi": c.tmi,
+                "call_enabled": c.call_enabled,
                 "profile_video_url": storage.public_url(vkey) if vkey else None,
                 "profile_photo_url": storage.public_url(pkey) if pkey else None,
+                "variants": variant_map.get(vmedia, {}) if vmedia is not None else {},
                 "tags": tag_map.get(vmedia, []) if vmedia is not None else [],
             }
         )

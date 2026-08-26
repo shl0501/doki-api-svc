@@ -39,6 +39,61 @@ async def shorts_video_urls(db: AsyncSession, media_ids: list[int]) -> dict[int,
     return {media_id: storage.public_url(key) for media_id, key in rows.all()}
 
 
+async def shorts_thumbnail_urls(db: AsyncSession, media_ids: list[int]) -> dict[int, str]:
+    """media_id -> 썸네일 URL. 썸네일이 없는 영상은 키가 아예 빠진다.
+
+    목록·그리드는 이 값이 있으면 그림 한 장만 받아 그린다. 없으면 클라이언트가 영상을
+    직접 열어 첫 프레임을 쓰는데, 한 화면에 여러 개를 깔 때 그만큼 느려진다.
+    """
+    if not media_ids:
+        return {}
+    rows = await db.execute(
+        select(FileStore.media_id, FileStore.key).where(
+            FileStore.media_id.in_(media_ids), FileStore.variant_type == "thumb"
+        )
+    )
+    return {media_id: storage.public_url(key) for media_id, key in rows.all()}
+
+
+async def shorts_variant_urls(
+    db: AsyncSession, media_ids: list[int]
+) -> dict[int, dict[str, str]]:
+    """media_id -> {변형 이름: URL}. 회선에 따라 클라이언트가 고른다.
+
+    `original` 은 원본 화질, `standard` 는 압축본이다. 썸네일·역재생본은 재생 대상이
+    아니므로 뺀다.
+    """
+    if not media_ids:
+        return {}
+    playable = ("hq", "original", "standard", "low")
+    rows = await db.execute(
+        select(FileStore.media_id, FileStore.variant_type, FileStore.key).where(
+            FileStore.media_id.in_(media_ids), FileStore.variant_type.in_(playable)
+        )
+    )
+    out: dict[int, dict[str, str]] = {}
+    for media_id, variant, key in rows.all():
+        out.setdefault(media_id, {})[variant] = storage.public_url(key)
+    return out
+
+
+async def set_thumbnail(db: AsyncSession, *, media_id: int, key: str, size: int) -> FileStore:
+    """썸네일 file_store 행을 만들거나 갱신한다(한 media 에 thumb 은 하나만 둔다)."""
+    fs = await db.scalar(
+        select(FileStore).where(
+            FileStore.media_id == media_id, FileStore.variant_type == "thumb"
+        )
+    )
+    if fs is None:
+        fs = FileStore(media_id=media_id, variant_type="thumb", key=key, size_byte=size)
+        db.add(fs)
+    else:
+        fs.key = key
+        fs.size_byte = size
+    await db.flush()
+    return fs
+
+
 async def create_shorts(
     db: AsyncSession,
     *,

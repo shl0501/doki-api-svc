@@ -10,7 +10,9 @@ from app.api.schemas.explore import (
     SwipeRequest,
     SwipeResponse,
 )
+from app.api.deps import get_optional_member_id
 from app.db.session import get_db
+from app.services.character import relationship
 from app.services.character.explore import list_explore, record_swipe
 from app.services.common.cursor import decode_cursor
 
@@ -22,12 +24,24 @@ async def explore_feed(
     cursor: str | None = None,
     limit: Annotated[int, Query(ge=1, le=50)] = 20,
     db: AsyncSession = Depends(get_db),
+    member_id: int | None = Depends(get_optional_member_id),
 ):
-    """탐색 탭 피드. explore_video를 가진 캐릭터를 프로필 영상·신상·태그와 함께 반환."""
+    """탐색 탭 피드. explore_video를 가진 캐릭터를 프로필 영상·신상·태그와 함께 반환.
+
+    관계 단계를 같이 싣는다. 앱의 단계 캐시가 대화방 목록으로만 채워져서,
+    채팅한 적 없는 캐릭터는 여자친구여도 잠겨 보였다 — 탐색에서 바로
+    통화 도전으로 가는 경로가 그 구멍을 밟는다.
+    """
     cursor_id = decode_cursor(cursor)["id"] if cursor else None
     cards, next_cursor = await list_explore(db, cursor_id=cursor_id, limit=limit)
+    stages = await relationship.get_stages(
+        db, member_id=member_id, character_ids=[c["id"] for c in cards]
+    )
     return ExploreResponse(
-        characters=[ExploreCharacter(**c) for c in cards], next_cursor=next_cursor
+        characters=[
+            ExploreCharacter(**c, stage=stages.get(c["id"], 0)) for c in cards
+        ],
+        next_cursor=next_cursor,
     )
 
 

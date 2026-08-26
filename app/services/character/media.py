@@ -73,7 +73,8 @@ async def create_media_link(
     (자산 1 : 배치 N, ADR-0014). 영상 한 편을 프로필 영상으로도 단계 미리보기로도 쓸 때
     S3에 같은 파일을 두 번 올리지 않기 위한 것이다. 반환값은 첫 번째 배치 행이다.
 
-    stage는 STAGE_SCOPED 슬롯(stage_preview)에만 붙고, 나머지 슬롯의 행은 NULL로 남는다.
+    stage는 STAGE_SCOPED 슬롯(stage_preview·stage_success·stage_fail)에만 붙고,
+    나머지 슬롯의 행은 NULL로 남는다.
     """
     from app.models.character.character_media import ProfileUsage
 
@@ -135,3 +136,23 @@ async def delete_media_link_by_key_prefix(db: AsyncSession, key_prefix: str) -> 
     await db.execute(delete(FileStore).where(FileStore.media_id == media_id))
     await db.execute(delete(Media).where(Media.id == media_id))
     return 1
+
+
+async def stage_result_video_url(
+    db: AsyncSession, character_id: int, *, stage: int, cleared: bool
+) -> str | None:
+    """그 단계 미션의 결말 영상 URL. 성패에 맞는 슬롯을 고른다(ADR-0015).
+
+    통화가 끝나 판정이 나오면 그 결과를 화면으로 보여 주는 자리다. 아직 안 만든 단계면
+    None 이고, 호출부는 결말 영상 없이 넘어간다 — 영상이 없다고 판정이 막히면 안 된다.
+    """
+    from app.models.character.character_media import ProfileUsage
+    from app.services.storage import s3 as storage
+
+    usage = ProfileUsage.STAGE_SUCCESS if cleared else ProfileUsage.STAGE_FAIL
+    for cm, key in await list_media_links(db, character_id, usage):
+        # 한 단계에 한 편이다. 여러 행이면 content_order 가 앞선 것을 쓴다
+        # (list_media_links 가 그 순서로 준다) — 다른 화면들과 같은 규칙이다.
+        if cm.stage == stage:
+            return storage.public_url(key)
+    return None

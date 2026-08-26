@@ -24,12 +24,17 @@ class ProfileUsage:
     # 관계 단계별 미리보기 영상(ADR-0016의 stage 축) → media_type='video', stage 필수.
     # 단계가 오르면 의상·장소가 통째로 바뀌므로 "이번 단계의 그 사람"을 보여 주는 자리다.
     STAGE_PREVIEW = "stage_preview"
+    # 단계 미션의 결말 영상(ADR-0015). 통화 한 판이 미션 하나이고 끝나면 성패가 갈리는데,
+    # 그 판정을 화면으로 보여 주는 자리다 → media_type='video', stage 필수.
+    # 단계마다 한 편씩이고, 같은 단계로 다시 올리면 교체된다(stage_preview 와 같은 규칙).
+    STAGE_SUCCESS = "stage_success"  # 미션을 깼을 때
+    STAGE_FAIL = "stage_fail"  # 미션을 놓쳤을 때
 
-    ALL = frozenset({EXPLORE_VIDEO, PROFILE_PHOTO, STAGE_PREVIEW})
+    ALL = frozenset({EXPLORE_VIDEO, PROFILE_PHOTO, STAGE_PREVIEW, STAGE_SUCCESS, STAGE_FAIL})
     # stage 값을 반드시 함께 받아야 하는 슬롯.
-    STAGE_SCOPED = frozenset({STAGE_PREVIEW})
+    STAGE_SCOPED = frozenset({STAGE_PREVIEW, STAGE_SUCCESS, STAGE_FAIL})
     # 영상이어야 하는 슬롯.
-    VIDEO_ONLY = frozenset({EXPLORE_VIDEO, STAGE_PREVIEW})
+    VIDEO_ONLY = frozenset({EXPLORE_VIDEO, STAGE_PREVIEW, STAGE_SUCCESS, STAGE_FAIL})
 
 
 class CharacterMedia(Base):

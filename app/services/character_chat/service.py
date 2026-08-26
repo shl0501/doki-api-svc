@@ -41,9 +41,11 @@ from app.services.character_chat.persona.from_character import (
     build_persona_spec,
 )
 from app.services.character_chat.persona.renderer import render
-from app.services.character_chat.planner import TurnPlanner
+from app.services.character_chat.planner import DEFAULT_PLAN, TurnPlanner
 from app.services.character_chat.prompt import PromptBuilder, PromptContextTurn
 from app.services.character_chat.segmentation import split_reply
+from app.services.observability import events
+from app.services.character import chat_svc, relationship
 from app.services.tts import synthesize_reply
 
 logger = logging.getLogger(__name__)
@@ -54,7 +56,11 @@ async def _none():
     return None
 
 # poc 기본 밴드 스텁 — relationship 기능 미이식 (스펙 §3 Out)
-_RELATIONSHIP_BAND = "early"
+# 말투 밴드는 이제 관계 단계에서 나온다(ADR-0015).
+#
+# 예전에는 "early" 로 고정돼 있었다. 페르소나에 early·established·intimate 가 다
+# 정의돼 있는데도 항상 early 로 렌더링돼서, 여자친구인 캐릭터가 방금 만난 사람처럼
+# 말했다. relationship.band_for_stage 가 단계를 밴드로 옮긴다.
 _ROLE_MAP = {"user": "user", "character": "assistant"}
 
 
@@ -161,6 +167,15 @@ async def _recent_turns(
     ]
 
 
+def _model_name(completion) -> str:
+    """응답에 실을 모델 이름. 위임한 턴은 로컬 모델을 안 쓴다."""
+    return completion.model if completion is not None else "chat-svc"
+
+
+class _SkipPlayback(Exception):
+    """위임 턴에서 재생 계획을 건너뛰기 위한 내부 신호."""
+
+
 async def send_message(
     db: AsyncSession,
     *,
@@ -170,14 +185,30 @@ async def send_message(
     chat_client,
     planner: TurnPlanner,
     stage: int = ClipStage.DEFAULT,
+    tts_client_id: str | None = None,
 ) -> SendMessageResult:
+    # 앱이 음성 채널을 들고 있으면 mp3 는 만들 필요가 없다.
+    has_voice_channel = bool(tts_client_id)
     settings = get_settings()
     character = await _resolve_character(db, character_ref)
     room = await _get_or_create_room(db, member_id=member_id, character_id=character.id)
     turns = await _recent_turns(db, room.id, settings.context_turn_limit)
+    # 이 회원과 이 캐릭터의 단계. 말투 밴드를 여기서 고른다.
+    relationship_stage = await relationship.get_stage(
+        db, member_id=member_id, character_id=character.id
+    )
 
+    # 대화를 chat-svc 가 맡는 캐릭터인가. 이 값이 이 아래 여러 갈래를 가른다.
+    is_delegated = chat_svc.slug_for(character.id) is not None
+
+    # 플래너는 감정·상황 태그를 뽑아 **클립 선택에만** 쓰인다. 위임 캐릭터는 입이
+    # 움직이는 세그먼트로 돌아서 클립을 안 고르므로, 1~2초를 그냥 버리는 셈이다.
     planner_started = time.perf_counter()
-    plan = await planner.plan(user_message=message, recent_turns=turns)
+    plan = (
+        DEFAULT_PLAN
+        if is_delegated
+        else await planner.plan(user_message=message, recent_turns=turns)
+    )
     planner_ms = (
         plan.elapsed_ms
         if plan.elapsed_ms is not None
@@ -195,7 +226,7 @@ async def send_message(
     rendered = render(
         spec=spec,
         situation_tags=plan.situation_tags,
-        relationship_band=_RELATIONSHIP_BAND,
+        relationship_band=relationship.band_for_stage(relationship_stage),
         drift_level=drift_level,
         exemplar_rotation=len(turns),
         user_message=message,
@@ -223,6 +254,8 @@ async def send_message(
     playback_ctx = None
     reaction_task: asyncio.Task | None = None
     try:
+        if is_delegated:
+            raise _SkipPlayback
         playback_ctx = await load_playback_context(
             db,
             character.id,
@@ -230,15 +263,37 @@ async def send_message(
             situation_tags=plan.situation_tags,
             stage=stage,
         )
-        reaction_task = asyncio.create_task(playback.pick_reaction(playback_ctx, message))
+        # 말하기 전 영상(reaction)은 걷어냈다.
+        #
+        # 입이 움직이는 세그먼트로 바뀌면서 "말하기 전에 따로 트는 클립"이라는 자리가
+        # 사라졌다 — idle 이 돌다가 소리가 나면 그 자리에서 입만 열린다. 남겨 두면
+        # 싼 모델을 매 턴 한 번 더 부르고(1.6초) 앱은 쓰지도 않는다.
+        reaction_task = None
+    except _SkipPlayback:
+        pass
     except Exception:  # noqa: BLE001 — 재생 계획 실패가 채팅 턴을 깨면 안 된다.
         logger.warning("chat_turn.playback_context_failed room_id=%s", room.id, exc_info=True)
 
+    # 대화를 chat-svc 에 위임한 캐릭터는 여기서 갈라진다.
+    #
+    # 저쪽이 관계 정산까지 소유하므로 대사도 같이 넘긴다 — 대사와 정산이 다른 곳에서
+    # 나오면 말투와 판정이 어긋난다. 실패하면 아래 로컬 경로로 그대로 떨어진다.
+    delegated: list[str] | None = None
+    if is_delegated:
+        run_id = await chat_svc.ensure_run(member_id, character.id, relationship_stage)
+        if run_id:
+            delegated = await chat_svc.send_turn(
+                member_id, run_id, message, tts_client_id=tts_client_id
+            )
+
     generation_started = time.perf_counter()
+    completion = None
     try:
-        completion = await chat_client.complete(
-            ChatCompletionRequest(messages=prompt_messages)
-        )
+        # 위임이 성공했으면 로컬 LLM 을 부르지 않는다. 둘 다 부르면 돈만 두 번 든다.
+        if delegated is None:
+            completion = await chat_client.complete(
+                ChatCompletionRequest(messages=prompt_messages)
+            )
     except LLMError as exc:
         logger.warning(
             "chat_turn.failed room_id=%s llm_client=%s error=%s",
@@ -258,7 +313,9 @@ async def send_message(
     db.add(user_row)
     await db.flush()
     reply_segments: list[ReplySegment] = []
-    for segment in split_reply(completion.content):
+    # 위임 대사는 chat-svc 가 이미 문장 단위로 쪼갠 것이라 다시 나누지 않는다.
+    segments = delegated if delegated is not None else split_reply(completion.content)
+    for segment in segments:
         segment_row = ChattingHistory(
             chatting_room_id=room.id,
             sender_type="character",
@@ -318,7 +375,7 @@ async def send_message(
         plan.emotion,
         ",".join(plan.situation_tags),
         generation_ms,
-        completion.model,
+        _model_name(completion),
         len(reply_segments),
         len(turns),
     )
@@ -334,9 +391,11 @@ async def send_message(
     reaction_awaitable = reaction_task if reaction_task is not None else _none()
 
     reaction_result, followup_result, audio_result = await asyncio.gather(
-        reaction_awaitable,
+        reaction_awaitable,  # 지금은 항상 _none() 이다
         followup_coro,
-        synthesize_reply(reply_text),
+        # 앱이 WebRTC 음성 채널을 들고 있으면 mp3 를 만들지 않는다. 4초 넘게 걸리는데
+        # 그 경우 앱이 쓰지도 않고 버린다.
+        _none() if has_voice_channel else synthesize_reply(reply_text),
         return_exceptions=True,
     )
 
@@ -354,9 +413,32 @@ async def send_message(
 
     audio_url = _ok(audio_result)
 
+    # 이 턴이 **어떻게 처리됐는지**를 남긴다.
+    #
+    # 오간 말 자체는 `chatting_history` 에 이미 있다. 여기 또 담으면 같은 글을
+    # 두 벌 보관하면서 개인정보만 넓히는 꼴이다. 대신 그 표에 없는 것 —
+    # 어느 경로로 답했는지, 얼마나 걸렸는지, 어떤 영상을 골랐는지 — 를 남기고
+    # `room_id`·`user_message_id` 로 원문과 이을 수 있게 한다.
+    events.record(
+        "chat.turn",
+        member_id=member_id,
+        character_id=character.id,
+        detail={
+            "room_id": room.id,
+            "user_message_id": user_row.id,
+            "path": "chat-svc" if delegated is not None else "local-llm",
+            "model": _model_name(completion),
+            "generation_ms": round(generation_ms, 1),
+            "segments": len(segments),
+            "stage": relationship_stage,
+            "voice": bool(tts_client_id),
+            "followup": (_ok(followup_result) or {}).get("clip_key"),
+        },
+    )
+
     return SendMessageResult(
         replies=tuple(reply_segments),
-        model=completion.model,
+        model=_model_name(completion),
         room_id=room.id,
         user_message_id=user_row.id,
         playback=playback_plan,

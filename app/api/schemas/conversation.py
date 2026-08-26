@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Optional
 
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 
 from app.models.character.character_clip import ClipStage
 
@@ -15,6 +15,8 @@ class ConversationRow(BaseModel):
     urgent: bool
     # 목록 아바타용. 등록된 프로필 사진이 없으면 null 이고 클라이언트는 기본 아트로 떨어진다.
     profile_photo_url: Optional[str] = None
+    # 이 회원과 이 캐릭터의 관계 단계. 0=첫 미션 전, 3=여자친구.
+    stage: int = 0
 
 
 class ConversationListResponse(BaseModel):
@@ -56,15 +58,39 @@ class MessageListResponse(BaseModel):
     next_cursor: Optional[str] = None
 
 
+class EndCallRequest(BaseModel):
+    """통화 종료. 미션(고백) 성공 여부를 함께 보낸다.
+
+    판정을 아직 서버가 하지 않아 클라이언트가 알려 준다(ADR-0015 Open Questions).
+    서버 판정 규칙이 정해지면 이 필드는 무시하고 서버가 정한다.
+    """
+
+    mission_cleared: Optional[bool] = None
+
+
 class CallResponse(BaseModel):
     call_id: int
     status: str
     started_at: datetime
     ended_at: Optional[datetime] = None
+    #: 이 통화가 도전한 단계.
+    mission_stage: Optional[int] = None
+    mission_cleared: Optional[bool] = None
+    #: 종료 후 이 캐릭터와의 현재 단계. 0..3
+    stage: Optional[int] = None
+    #: 판정을 보여 주는 결말 영상. 도전한 단계(mission_stage)의 성공본·실패본 중
+    #: mission_cleared 에 맞는 쪽이다. 아직 안 만든 단계면 null 이고, 그러면 앱은
+    #: 결말 영상 없이 넘어간다.
+    result_video_url: Optional[str] = None
 
 
 class SendMessageRequest(BaseModel):
     message: str
+    #: 앱이 스트리밍 게이트웨이에 연 음성 채널 id.
+    #:
+    #: 있으면 서버가 mp3 를 만들지 않는다 — 4초 넘게 걸리는데 그 경우 앱이 안 쓴다.
+    #: **capability 다.** 아는 쪽이 그 채널로 소리를 낼 수 있으므로 로그에 남기지 않는다.
+    tts_client_id: str | None = None
     # 이번 통화가 어느 관계 단계인지(ADR-0015). 단계마다 의상·장소가 통째로 다르므로
     # 이 값이 없으면 대기 영상은 N단계인데 반응·발화만 1단계로 나와 옷이 바뀐다.
     #
@@ -100,6 +126,33 @@ class PlaybackClip(BaseModel):
     title: str | None = None
     mood: str | None = None
     mood_from: str | None = None
+
+
+class FollowupPickRequest(BaseModel):
+    """방금 캐릭터가 한 말. 이걸 보고 뒤에 이어 붙일 행동 클립을 고른다."""
+
+    reply_text: str = Field(min_length=1, max_length=2000)
+    #: 그 직전에 사용자가 한 말. 있으면 같이 보고 고른다 — 농담을 쳤는지,
+    #: 화를 냈는지는 캐릭터 대사만으로는 안 드러날 때가 많다.
+    user_message: str = Field(default="", max_length=2000)
+    #: 이 통화가 도는 단계. 단계마다 의상·장소가 통째로 다르므로 반드시
+    #: 화면이 고른 값을 써야 한다 — 회원의 DB 단계로 추측하면 옷이 바뀐다.
+    stage: int | None = Field(default=None, ge=1)
+
+
+class FollowupPickResponse(BaseModel):
+    """캐릭터 발화에 맞춰 고른 클립.
+
+    kind 가 갈래다:
+      emotion   감정 표현 — 말이 끝난 뒤 튼다
+      speaking  딱 맞는 감정이 없을 때의 기본 연출 — TTS 가 나오는 동안 튼다
+    speaking 이면서 clip 이 null 이면 그 캐릭터에 말하기 클립도 없는 것이다.
+    """
+
+    clip: PlaybackClip | None = None
+    kind: str = "emotion"
+    #: 고른 클립의 무드. 재생이 끝난 뒤 idle 을 이 무드로 잇는다.
+    mood: str | None = None
 
 
 class PlaybackPlanItem(BaseModel):

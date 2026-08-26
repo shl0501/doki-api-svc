@@ -1,0 +1,305 @@
+{
+  "variant": "ctx_replyonly",
+  "model": "gemini-3.1-flash-lite",
+  "effort": "none",
+  "accept": 0.8333333333333334,
+  "avg_score": 76.11111111111111,
+  "strict": 0.5454545454545454,
+  "latency": {
+    "p50": 0.8223091044928879,
+    "p90": 1.6922581669641659,
+    "max": 1.8453599580097944,
+    "under_1s": 0.8333333333333334
+  },
+  "broken": 0,
+  "results": [
+    {
+      "id": "c2s3_1",
+      "pick": "none",
+      "secs": 1.6950254580006003,
+      "raw": "1위: none 0",
+      "out_tokens": 6,
+      "score": 80.0
+    },
+    {
+      "id": "c2s3_77",
+      "pick": "wave",
+      "secs": 1.8453599580097944,
+      "raw": "1위: wave 95",
+      "out_tokens": 7,
+      "score": 95.0
+    },
+    {
+      "id": "c2s3_153",
+      "pick": "thinking",
+      "secs": 1.6922581669641659,
+      "raw": "1위: thinking 95",
+      "out_tokens": 7,
+      "score": 80.0
+    },
+    {
+      "id": "c2s3_225",
+      "pick": "head_tilt",
+      "secs": 1.6933748329756781,
+      "raw": "1위: head_tilt 85",
+      "out_tokens": 9,
+      "score": 95.0
+    },
+    {
+      "id": "c2s3_315",
+      "pick": "head_tilt",
+      "secs": 1.5762999170692638,
+      "raw": "1위: head_tilt 85",
+      "out_tokens": 9,
+      "score": 95.0
+    },
+    {
+      "id": "c2s3_391",
+      "pick": "wave",
+      "secs": 1.575042458018288,
+      "raw": "1위: wave 95",
+      "out_tokens": 7,
+      "score": 95.0
+    },
+    {
+      "id": "c4s1_1",
+      "pick": "smile",
+      "secs": 0.8230237499810755,
+      "raw": "1위: smile 85",
+      "out_tokens": 7,
+      "score": 85.0
+    },
+    {
+      "id": "c4s1_25",
+      "pick": "smile",
+      "secs": 0.822717500035651,
+      "raw": "1위: smile 85",
+      "out_tokens": 7,
+      "score": 50.0
+    },
+    {
+      "id": "c4s1_63",
+      "pick": "wave",
+      "secs": 0.7721668750746176,
+      "raw": "1위: wave 95",
+      "out_tokens": 7,
+      "score": 90.0
+    },
+    {
+      "id": "c4s1_99",
+      "pick": "scratch_head",
+      "secs": 0.7738809160655364,
+      "raw": "1위: scratch_head 85",
+      "out_tokens": 9,
+      "score": 95.0
+    },
+    {
+      "id": "c4s1_135",
+      "pick": "finger_wag",
+      "secs": 0.7707739579491317,
+      "raw": "1위: finger_wag 85",
+      "out_tokens": 9,
+      "score": 85.0
+    },
+    {
+      "id": "c4s1_173",
+      "pick": "smile",
+      "secs": 0.8189334999769926,
+      "raw": "1위: smile 95",
+      "out_tokens": 7,
+      "score": 85.0
+    },
+    {
+      "id": "c5s2_1",
+      "pick": "none",
+      "secs": 0.7886197910411283,
+      "raw": "1위: none 0",
+      "out_tokens": 6,
+      "score": 75.0
+    },
+    {
+      "id": "c5s2_36",
+      "pick": "wave",
+      "secs": 0.7894627499626949,
+      "raw": "1위: wave 95",
+      "out_tokens": 7,
+      "score": 95.0
+    },
+    {
+      "id": "c5s2_72",
+      "pick": "pouting",
+      "secs": 0.7235987910535187,
+      "raw": "1위: pouting 95",
+      "out_tokens": 8,
+      "score": 80.0
+    },
+    {
+      "id": "c5s2_108",
+      "pick": "pouting",
+      "secs": 0.8271106249885634,
+      "raw": "1위: pouting 85",
+      "out_tokens": 8,
+      "score": 80.0
+    },
+    {
+      "id": "c5s2_144",
+      "pick": "pouting",
+      "secs": 0.8240962090203539,
+      "raw": "1위: pouting 85",
+      "out_tokens": 8,
+      "score": 10.0
+    },
+    {
+      "id": "c5s2_180",
+      "pick": "smile",
+      "secs": 0.8249827499967068,
+      "raw": "1위: smile 85",
+      "out_tokens": 7,
+      "score": 80.0
+    },
+    {
+      "id": "c6s1_1",
+      "pick": "smile",
+      "secs": 0.7046378330560401,
+      "raw": "1위: smile 85",
+      "out_tokens": 7,
+      "score": 90.0
+    },
+    {
+      "id": "c6s1_39",
+      "pick": "smile",
+      "secs": 0.7043674580054358,
+      "raw": "1위: smile 85",
+      "out_tokens": 7,
+      "score": 90.0
+    },
+    {
+      "id": "c6s1_74",
+      "pick": "none",
+      "secs": 0.9253362080780789,
+      "raw": "1위: none 0",
+      "out_tokens": 6,
+      "score": 85.0
+    },
+    {
+      "id": "c6s1_116",
+      "pick": "smile",
+      "secs": 0.9047990420367569,
+      "raw": "1위: smile 85",
+      "out_tokens": 7,
+      "score": 90.0
+    },
+    {
+      "id": "c6s1_161",
+      "pick": "pouting",
+      "secs": 0.8015142499934882,
+      "raw": "1위: pouting 95",
+      "out_tokens": 8,
+      "score": 75.0
+    },
+    {
+      "id": "c6s1_206",
+      "pick": "thinking",
+      "secs": 0.7040837910026312,
+      "raw": "1위: thinking 95",
+      "out_tokens": 7,
+      "score": 80.0
+    },
+    {
+      "id": "c8s3_1",
+      "pick": "greet_wave_good",
+      "secs": 0.7343812090111896,
+      "raw": "1위: greet_wave_good 95",
+      "out_tokens": 11,
+      "score": 95.0
+    },
+    {
+      "id": "c8s3_9",
+      "pick": "sad_good",
+      "secs": 0.8078435829374939,
+      "raw": "1위: sad_good 85",
+      "out_tokens": 9,
+      "score": 80.0
+    },
+    {
+      "id": "c8s3_17",
+      "pick": "smile_bad",
+      "secs": 0.9215090000070632,
+      "raw": "1위: smile_bad 85",
+      "out_tokens": 9,
+      "score": 10.0
+    },
+    {
+      "id": "c8s3_25",
+      "pick": "smile_bad",
+      "secs": 0.7973449999699369,
+      "raw": "1위: smile_bad 85",
+      "out_tokens": 9,
+      "score": 75.0
+    },
+    {
+      "id": "c8s3_32",
+      "pick": "pity_good",
+      "secs": 0.7167830829275772,
+      "raw": "1위: pity_good 95",
+      "out_tokens": 9,
+      "score": 40.0
+    },
+    {
+      "id": "c8s3_37",
+      "pick": "worried_good",
+      "secs": 0.8219007089501247,
+      "raw": "1위: worried_good 95",
+      "out_tokens": 9,
+      "score": 10.0
+    },
+    {
+      "id": "c3s1_1",
+      "pick": "smile",
+      "secs": 0.8280165420146659,
+      "raw": "1위: smile 85",
+      "out_tokens": 7,
+      "score": 90.0
+    },
+    {
+      "id": "c3s1_7",
+      "pick": "smile",
+      "secs": 0.8295843329979107,
+      "raw": "1위: smile 85",
+      "out_tokens": 7,
+      "score": 95.0
+    },
+    {
+      "id": "c3s1_13",
+      "pick": "smile",
+      "secs": 0.9103414999553934,
+      "raw": "1위: smile 85",
+      "out_tokens": 7,
+      "score": 95.0
+    },
+    {
+      "id": "c3s1_19",
+      "pick": "none",
+      "secs": 0.8291507080430165,
+      "raw": "1위: none 0",
+      "out_tokens": 6,
+      "score": 10.0
+    },
+    {
+      "id": "c3s1_23",
+      "pick": "smile",
+      "secs": 0.8103936669649556,
+      "raw": "1위: smile 85",
+      "out_tokens": 7,
+      "score": 90.0
+    },
+    {
+      "id": "c3s1_29",
+      "pick": "smile",
+      "secs": 0.8083130000159144,
+      "raw": "1위: smile 85",
+      "out_tokens": 7,
+      "score": 90.0
+    }
+  ]
+}

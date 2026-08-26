@@ -93,6 +93,55 @@ async def _count(db: AsyncSession, gallery_id: int) -> int:
     return int(count or 0)
 
 
+THUMB = "thumb"
+LARGE = "large"
+
+
+async def media_thumb_urls_for_galleries(
+    db: AsyncSession, gallery_ids: list[int]
+) -> dict[int, list[str]]:
+    """gallery_id -> 그리드용 축소본 URL 목록(content_order 순).
+
+    그리드 셀은 화면 1/3 폭이라 2MB 원본이 필요 없다. 한 화면에 열몇 장이 깔리므로
+    원본을 쓰면 35MB 가 한 번에 나간다. 썸네일이 없는 장은 원본으로 떨어진다.
+    """
+    if not gallery_ids:
+        return {}
+    rows = await db.execute(
+        select(
+            GalleryMedia.gallery_id,
+            GalleryMedia.media_id,
+            GalleryMedia.content_order,
+            GalleryMedia.id,
+            FileStore.key,
+            FileStore.variant_type,
+        )
+        .join(Media, Media.id == GalleryMedia.media_id)
+        .join(
+            FileStore,
+            (FileStore.media_id == Media.id)
+            & (FileStore.variant_type.in_([THUMB, "original"])),
+        )
+        .where(GalleryMedia.gallery_id.in_(gallery_ids))
+        .order_by(
+            GalleryMedia.gallery_id,
+            GalleryMedia.content_order,
+            GalleryMedia.id,
+            # thumb 이 먼저 오게 해서 같은 미디어면 축소본을 집는다.
+            (FileStore.variant_type != THUMB),
+        )
+    )
+    # (갤러리, 미디어) 조합당 첫 행만 — 정렬 덕에 그게 썸네일이다.
+    seen: set[tuple[int, int]] = set()
+    out: dict[int, list[str]] = {}
+    for gallery_id, media_id, _order, _gm_id, key, _variant in rows.all():
+        if (gallery_id, media_id) in seen:
+            continue
+        seen.add((gallery_id, media_id))
+        out.setdefault(gallery_id, []).append(storage.public_url(key))
+    return out
+
+
 async def media_urls_for_galleries(
     db: AsyncSession, gallery_ids: list[int]
 ) -> dict[int, list[str]]:
@@ -118,17 +167,33 @@ async def media_entries_for_galleries(
     if not gallery_ids:
         return {}
     rows = await db.execute(
-        select(GalleryMedia.gallery_id, FileStore.key, Media.media_type)
+        select(
+            GalleryMedia.gallery_id,
+            GalleryMedia.media_id,
+            FileStore.key,
+            Media.media_type,
+        )
         .join(Media, Media.id == GalleryMedia.media_id)
         .join(
             FileStore,
-            (FileStore.media_id == Media.id) & (FileStore.variant_type == "original"),
+            (FileStore.media_id == Media.id)
+            & (FileStore.variant_type.in_([LARGE, "original"])),
         )
         .where(GalleryMedia.gallery_id.in_(gallery_ids))
-        .order_by(GalleryMedia.gallery_id, GalleryMedia.content_order, GalleryMedia.id)
+        .order_by(
+            GalleryMedia.gallery_id,
+            GalleryMedia.content_order,
+            GalleryMedia.id,
+            # 전체화면은 large(JPEG)로 충분하다. 원본 PNG 는 같은 해상도에 7~8배 무겁다.
+            (FileStore.variant_type != LARGE),
+        )
     )
+    seen: set[tuple[int, int]] = set()
     out: dict[int, list[tuple[str, str]]] = {}
-    for gallery_id, key, media_type in rows.all():
+    for gallery_id, media_id, key, media_type in rows.all():
+        if (gallery_id, media_id) in seen:
+            continue
+        seen.add((gallery_id, media_id))
         out.setdefault(gallery_id, []).append(
             (storage.public_url(key), media_type or "image")
         )

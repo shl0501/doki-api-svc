@@ -12,6 +12,8 @@ from app.services.shorts import (
     get_shorts,
     like_shorts,
     liked_shorts_ids,
+    shorts_thumbnail_urls,
+    shorts_variant_urls,
     shorts_video_urls,
     unlike_shorts,
 )
@@ -29,7 +31,10 @@ async def list_shorts(
     cursor_id = decode_cursor(cursor)["id"] if cursor else None
     rows, next_cursor = await get_shorts(db, cursor_id=cursor_id, limit=limit)
     liked = await liked_shorts_ids(db, member_id, [s.id for s in rows]) if member_id else set()
-    urls = await shorts_video_urls(db, [s.media_id for s in rows])
+    media_ids = [s.media_id for s in rows]
+    urls = await shorts_video_urls(db, media_ids)
+    thumbs = await shorts_thumbnail_urls(db, media_ids)
+    variants = await shorts_variant_urls(db, media_ids)
     photos = await profile_photo_urls(db, [s.character_id for s in rows])
     items = [
         ShortsItem(
@@ -42,9 +47,12 @@ async def list_shorts(
             sound=s.sound,
             media_id=s.media_id,
             video_url=urls.get(s.media_id),
+            thumbnail_url=thumbs.get(s.media_id),
+            variants=variants.get(s.media_id, {}),
             like_count=s.like_count,
             comment_count=s.comment_count,
             liked=s.id in liked,
+            created_at=s.created_at,
         )
         for s in rows
     ]

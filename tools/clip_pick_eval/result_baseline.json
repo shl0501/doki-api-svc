@@ -1,0 +1,305 @@
+{
+  "variant": "baseline",
+  "model": "gemini-3.1-flash-lite",
+  "effort": "none",
+  "accept": 0.9166666666666666,
+  "avg_score": 84.86111111111111,
+  "strict": 0.8181818181818182,
+  "latency": {
+    "p50": 1.047262292006053,
+    "p90": 1.9399290420114994,
+    "max": 2.064309291075915,
+    "under_1s": 0.3888888888888889
+  },
+  "broken": 0,
+  "results": [
+    {
+      "id": "c2s3_1",
+      "pick": "wave",
+      "secs": 1.6918794580269605,
+      "raw": "판단: 상대의 안부를 묻는 다정하고 일상적인 인사 상황이다.\n1위: wave 95\n2위: smile 85\n3위: none 0",
+      "out_tokens": 43,
+      "score": 95.0
+    },
+    {
+      "id": "c2s3_77",
+      "pick": "wave",
+      "secs": 1.9393663330702111,
+      "raw": "판단: 상대방을 따뜻하게 맞이하며 편안한 분위기를 조성하는 인사 상황이다.\n\n1위: wave 95\n2위: smile 85\n3위: happy 70",
+      "out_tokens": 47,
+      "score": 95.0
+    },
+    {
+      "id": "c2s3_153",
+      "pick": "smile",
+      "secs": 1.9399290420114994,
+      "raw": "판단: 상대방의 의사를 존중하며 대화를 이어갈지 선택지를 주는 정중하고 다정한 상황이다.\n\n1위: smile 85\n2위: head_tilt 70\n3위: wave 60",
+      "out_tokens": 53,
+      "score": 85.0
+    },
+    {
+      "id": "c2s3_225",
+      "pick": "scratch_head",
+      "secs": 2.064309291075915,
+      "raw": "판단: 상대방의 이름을 잘못 불렀을지도 모른다는 당혹감과 함께, 자신의 실수를 확인하려는 조심스러운 상황입니다.\n\n1위: scratch_head 85\n2위: head_tilt 75\n3위: embarrassed 60",
+      "out_tokens": 61,
+      "score": 95.0
+    },
+    {
+      "id": "c2s3_315",
+      "pick": "head_tilt",
+      "secs": 1.958518625004217,
+      "raw": "판단: 상대방이 계속해서 '안녕'이라는 말만 반복하는 상황에 대해 당황스러움과 의아함을 느끼며 묻는 상황이다.\n\n1위: head_tilt 85\n2위: thinking 65\n3위: surprised 50",
+      "out_tokens": 62,
+      "score": 95.0
+    },
+    {
+      "id": "c2s3_391",
+      "pick": "smile",
+      "secs": 1.9653505410533398,
+      "raw": "판단: 상대방의 무례한 언행 이후, 다시 대화를 부드럽게 이어가며 안부를 묻는 정중하고 예의 바른 상황입니다.\n\n1위: smile 85\n2위: none 0\n3위: none 0",
+      "out_tokens": 60,
+      "score": 90.0
+    },
+    {
+      "id": "c4s1_1",
+      "pick": "smile",
+      "secs": 0.9896464170888066,
+      "raw": "판단: 상대방의 이야기에 흥미를 느끼며 더 듣고 싶어 하는 다정한 태도이다.\n\n1위: smile 85\n2위: head_tilt 75\n3위: touched 60",
+      "out_tokens": 51,
+      "score": 85.0
+    },
+    {
+      "id": "c4s1_25",
+      "pick": "touched",
+      "secs": 1.1096758330240846,
+      "raw": "판단: 상대의 고통에 깊이 공감하며, 혼자 짊어지지 않도록 곁에서 돕겠다는 진심 어린 위로와 안심을 전하는 상황이다.\n\n1위: touched 95\n2위: smile 80\n3위: happy 40",
+      "out_tokens": 66,
+      "score": 60.0
+    },
+    {
+      "id": "c4s1_63",
+      "pick": "smile",
+      "secs": 1.1081484999740496,
+      "raw": "판단: 상대방의 반복적인 인사를 반갑게 받아주며, 본격적인 대화를 시작하려는 여유롭고 친근한 상황이다.\n\n1위: smile 85\n2위: wave 75\n3위: giggle 60",
+      "out_tokens": 58,
+      "score": 90.0
+    },
+    {
+      "id": "c4s1_99",
+      "pick": "scratch_head",
+      "secs": 1.0874601660761982,
+      "raw": "판단: 상대의 반복적인 인사에 당황스러우면서도, 대화를 이어가고 싶어 하는 머쓱하고 난처한 상황이다.\n\n1위: scratch_head 85\n2위: head_tilt 70\n3위: smile 55",
+      "out_tokens": 61,
+      "score": 95.0
+    },
+    {
+      "id": "c4s1_135",
+      "pick": "cross_arms_x",
+      "secs": 0.9232297920389101,
+      "raw": "판단: 상대의 무례한 태도에 불쾌함을 드러내며, 대화의 기본 예의를 지킬 것을 단호하게 요구하는 상황이다.\n\n1위: cross_arms_x 85\n2위: angry 75\n3위: stop_palm 60",
+      "out_tokens": 66,
+      "score": 95.0
+    },
+    {
+      "id": "c4s1_173",
+      "pick": "smile",
+      "secs": 0.9826425419887528,
+      "raw": "판단: 상대의 고백을 정중히 거절하면서도, 관계를 유지하고 싶어 하는 배려와 미안함이 섞인 복합적인 감정이다.\n\n1위: smile 85\n2위: apology 75\n3위: touched 60",
+      "out_tokens": 64,
+      "score": 85.0
+    },
+    {
+      "id": "c5s2_1",
+      "pick": "wave",
+      "secs": 0.9362450839253142,
+      "raw": "판단: 상대방의 안부를 다정하게 묻는 상황이다.\n1위: wave 95\n2위: smile 85\n3위: none 0",
+      "out_tokens": 40,
+      "score": 95.0
+    },
+    {
+      "id": "c5s2_36",
+      "pick": "smile",
+      "secs": 0.9397940828930587,
+      "raw": "판단: 상대의 안부를 다정하고 차분하게 묻는 상황이다.\n\n1위: smile 85\n2위: none 0\n3위: none 0",
+      "out_tokens": 41,
+      "score": 90.0
+    },
+    {
+      "id": "c5s2_72",
+      "pick": "giggle",
+      "secs": 1.0040338330436498,
+      "raw": "판단: 상대의 썰렁한 아재 개그에 어이없어하면서도 웃음이 터져버린 상황이다.\n\n1위: giggle 95\n2위: scratch_head 60\n3위: smile 50",
+      "out_tokens": 56,
+      "score": 95.0
+    },
+    {
+      "id": "c5s2_108",
+      "pick": "scratch_head",
+      "secs": 1.1008342920104042,
+      "raw": "판단: 상대의 당황스러운 요구에 난처해하면서도, 선을 지키려는 캐릭터의 곤란한 감정 상태입니다.\n\n1위: scratch_head 85\n2위: head_shake 75\n3위: embarrassed 60",
+      "out_tokens": 60,
+      "score": 85.0
+    },
+    {
+      "id": "c5s2_144",
+      "pick": "scratch_head",
+      "secs": 1.0004691670183092,
+      "raw": "판단: 상대의 무리한 요구에 당황스러움을 표하며 선을 긋는 상황이다.\n\n1위: scratch_head 85\n2위: head_shake 75\n3위: embarrassed 60",
+      "out_tokens": 52,
+      "score": 85.0
+    },
+    {
+      "id": "c5s2_180",
+      "pick": "shush",
+      "secs": 1.1058395829750225,
+      "raw": "판단: 상대가 조용히 하라고 요청하자, 그 의도를 파악하고 순순히 따르며 차분하게 대답하는 상황이다.\n\n1위: shush 95\n2위: smile 80\n3위: ok_sign 70",
+      "out_tokens": 61,
+      "score": 95.0
+    },
+    {
+      "id": "c6s1_1",
+      "pick": "smile",
+      "secs": 1.0504810001002625,
+      "raw": "판단: 상대방의 방문을 반기며 대화를 시작하려는 다정하고 여유로운 상황이다.\n1위: smile 85\n2위: wave 75\n3위: none 0",
+      "out_tokens": 48,
+      "score": 90.0
+    },
+    {
+      "id": "c6s1_39",
+      "pick": "smile",
+      "secs": 1.3768236669711769,
+      "raw": "판단: 상대의 실수를 너그럽게 이해해주며 분위기를 부드럽게 풀어주려는 상황이다.\n\n1위: smile 85\n2위: scratch_head 70\n3위: head_shake 60",
+      "out_tokens": 54,
+      "score": 90.0
+    },
+    {
+      "id": "c6s1_74",
+      "pick": "smile",
+      "secs": 1.6764868339523673,
+      "raw": "판단: 자신의 일상을 담담하게 공유하며 상대의 하루를 궁금해하는 자연스러운 대화 상황이다.\n\n1위: smile 85\n2위: scratch_head 65\n3위: none 0",
+      "out_tokens": 50,
+      "score": 85.0
+    },
+    {
+      "id": "c6s1_116",
+      "pick": "smile",
+      "secs": 1.1570345000363886,
+      "raw": "판단: 상대방을 기다리고 있었다는 사실을 다정하게 밝히며 안부를 묻는 상황이다.\n\n1위: smile 95\n2위: happy 80\n3위: scratch_head 65",
+      "out_tokens": 52,
+      "score": 90.0
+    },
+    {
+      "id": "c6s1_161",
+      "pick": "pouting",
+      "secs": 0.9614802920259535,
+      "raw": "판단: 상대방의 성희롱성 농담에 불쾌함을 느끼고 선을 긋는 상황이다.\n\n1위: pouting 85\n2위: angry 75\n3위: cross_arms_x 65",
+      "out_tokens": 55,
+      "score": 75.0
+    },
+    {
+      "id": "c6s1_206",
+      "pick": "smile",
+      "secs": 0.9512426659930497,
+      "raw": "판단: 상대방이 취미가 없다는 말에 부담을 느끼지 않도록 배려하며, 편안하게 대화를 이어가려는 다정한 태도이다.\n\n1위: smile 85\n2위: head_tilt 70\n3위: scratch_head 65",
+      "out_tokens": 65,
+      "score": 85.0
+    },
+    {
+      "id": "c8s3_1",
+      "pick": "greet_wave_good",
+      "secs": 0.9687239590566605,
+      "raw": "판단: 대화를 시작하며 상대방에게 반가움을 표하고 주제를 제안하는 상황이다.\n\n1위: greet_wave_good 95\n2위: smile_bad 75\n3위: happy_good 60",
+      "out_tokens": 55,
+      "score": 95.0
+    },
+    {
+      "id": "c8s3_9",
+      "pick": "heart_struck_good",
+      "secs": 0.9338799170218408,
+      "raw": "판단: 상대의 칭찬에 진심으로 설레고 기뻐하는 감정이다.\n\n1위: heart_struck_good 95\n2위: embarrassed_good 85\n3위: happy_good 75",
+      "out_tokens": 54,
+      "score": 95.0
+    },
+    {
+      "id": "c8s3_17",
+      "pick": "smile_bad",
+      "secs": 0.925357082975097,
+      "raw": "판단: 상대의 질문에 자신의 취향을 차분하고 솔직하게 설명하며 대화를 이어가는 상황이다.\n\n1위: smile_bad 85\n2위: thinking_good 60\n3위: lean_in_good 55",
+      "out_tokens": 58,
+      "score": 10.0
+    },
+    {
+      "id": "c8s3_25",
+      "pick": "smile_bad",
+      "secs": 1.1602904580067843,
+      "raw": "판단: 상대의 걱정에 대해 괜찮다고 안심시키며, 자신의 상태를 담담하고 의연하게 표현하는 상황이다.\n\n1위: smile_bad 85\n2위: scratch_head_good 65\n3위: sigh_good 30",
+      "out_tokens": 61,
+      "score": 75.0
+    },
+    {
+      "id": "c8s3_32",
+      "pick": "worried_good",
+      "secs": 1.0540122500387952,
+      "raw": "판단: 상대의 극단적인 위기 상황에 대해 매우 긴박하고 진지하게 도움을 요청하며 걱정하는 상황이다.\n\n1위: worried_good 95\n2위: pity_good 40\n3위: none 0",
+      "out_tokens": 57,
+      "score": 80.0
+    },
+    {
+      "id": "c8s3_37",
+      "pick": "worried_good",
+      "secs": 0.930991583969444,
+      "raw": "판단: 상대의 생명이 위급한 상황에서 긴박하고 단호하게 안전 조치를 지시하며 도움을 요청하는 상황이다.\n\n1위: worried_good 95\n2위: stern_good 70\n3위: none 0",
+      "out_tokens": 58,
+      "score": 10.0
+    },
+    {
+      "id": "c3s1_1",
+      "pick": "wave",
+      "secs": 1.0470831249840558,
+      "raw": "판단: 상대방의 안부를 다정하게 물으며 대화를 시작하는 밝고 설레는 상황이다.\n\n1위: wave 95\n2위: smile 85\n3위: happy 70",
+      "out_tokens": 49,
+      "score": 95.0
+    },
+    {
+      "id": "c3s1_7",
+      "pick": "smile",
+      "secs": 0.952260083053261,
+      "raw": "판단: 상대의 인사에 화답하며 기분 좋게 대화를 이어가려는 다정하고 차분한 상황이다.\n\n1위: smile 85\n2위: wave 75\n3위: none 0",
+      "out_tokens": 51,
+      "score": 95.0
+    },
+    {
+      "id": "c3s1_13",
+      "pick": "smile",
+      "secs": 1.0474414590280503,
+      "raw": "판단: 상대방의 반복적인 인사에 맞춰 다정하게 안부를 물으며 대화를 이어가려는 상황입니다.\n\n1위: smile 95\n2위: wave 85\n3위: happy 70",
+      "out_tokens": 50,
+      "score": 95.0
+    },
+    {
+      "id": "c3s1_19",
+      "pick": "giggle",
+      "secs": 0.9255421669222414,
+      "raw": "판단: 상대의 갑작스러운 요구에 당황하면서도 기꺼이 장난스럽게 응하려는 상황이다.\n\n1위: giggle 85\n2위: flirty_laugh 75\n3위: scratch_head 60",
+      "out_tokens": 56,
+      "score": 95.0
+    },
+    {
+      "id": "c3s1_23",
+      "pick": "smile",
+      "secs": 0.9242925839498639,
+      "raw": "판단: 상대방과의 재회를 반기며 편안한 분위기를 조성하려는 다정한 인사 상황이다.\n\n1위: smile 95\n2위: wave 85\n3위: happy 70",
+      "out_tokens": 49,
+      "score": 90.0
+    },
+    {
+      "id": "c3s1_29",
+      "pick": "embarrassed",
+      "secs": 1.0272822920233011,
+      "raw": "판단: 상대의 갑작스러운 애칭에 부끄러워하면서도 기분 좋게 대화를 이어가려는 상황이다.\n\n1위: embarrassed 95\n2위: smile 75\n3위: giggle 60",
+      "out_tokens": 53,
+      "score": 95.0
+    }
+  ]
+}

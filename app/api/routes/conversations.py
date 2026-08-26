@@ -1,12 +1,13 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_member_id_allow_dev, get_required_member_id
 from app.api.schemas.conversation import (
     CallResponse,
     ChatPhoto,
+    EndCallRequest,
     ConversationListResponse,
     ConversationRow,
     MessageItem,
@@ -16,6 +17,9 @@ from app.api.schemas.conversation import (
     SendMessageResponse,
 )
 from app.db.session import get_db
+from app.services.character.availability import call_allowed
+from app.services.character import media as media_service
+from app.services.character.relationship import get_stage
 from app.services.common.cursor import decode_cursor
 from app.services.conversation import end_call, list_conversations, list_messages, start_call
 from app.services.conversation.service import photos_for_messages
@@ -78,6 +82,12 @@ async def start(
     db: AsyncSession = Depends(get_db),
     member_id: int = Depends(get_required_member_id),
 ):
+    # 앱만 막으면 우회된다. 준비 안 된 캐릭터는 여기서도 거절한다.
+    if not await call_allowed(db, character_id):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="아직 통화를 준비 중인 캐릭터입니다.",
+        )
     call = await start_call(db, member_id=member_id, character_id=character_id)
     await db.commit()
     return CallResponse(call_id=call.id, status=call.status, started_at=call.started_at)
@@ -86,13 +96,34 @@ async def start(
 @router.post("/calls/{call_id}/end", response_model=CallResponse)
 async def end(
     call_id: int,
+    body: EndCallRequest | None = None,
     db: AsyncSession = Depends(get_db),
     member_id: int = Depends(get_required_member_id),
 ):
-    call = await end_call(db, member_id=member_id, call_id=call_id)
+    call = await end_call(
+        db,
+        member_id=member_id,
+        call_id=call_id,
+        mission_cleared=body.mission_cleared if body else None,
+    )
+    stage = await get_stage(db, member_id=member_id, character_id=call.character_id)
+    # 판정이 났으면 그 결과를 보여 줄 영상을 함께 준다. 아직 안 만든 단계면 null 이고
+    # 앱은 결말 영상 없이 넘어간다 — 영상이 없다고 판정이 막히면 안 된다.
+    result_video_url = None
+    if call.mission_cleared is not None and call.mission_stage:
+        result_video_url = await media_service.stage_result_video_url(
+            db, call.character_id, stage=call.mission_stage, cleared=call.mission_cleared
+        )
     await db.commit()
     return CallResponse(
-        call_id=call.id, status=call.status, started_at=call.started_at, ended_at=call.ended_at
+        call_id=call.id,
+        status=call.status,
+        started_at=call.started_at,
+        ended_at=call.ended_at,
+        mission_stage=call.mission_stage,
+        mission_cleared=call.mission_cleared,
+        stage=stage,
+        result_video_url=result_video_url,
     )
 
 
@@ -117,6 +148,7 @@ async def send_conversation_message(
         stage=request.stage,
         chat_client=chat_client,
         planner=planner,
+        tts_client_id=request.tts_client_id,
     )
     await db.commit()
     return SendMessageResponse(

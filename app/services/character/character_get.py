@@ -21,6 +21,10 @@ class CharacterProfileResult:
     # 관계 단계 → 그 단계의 미리보기 영상 URL(ADR-0016). 단계가 오르면 의상·장소가 통째로
     # 바뀌므로 "이번 단계의 그 사람"을 보여 주는 자리다. 아직 안 만든 단계는 키가 없다.
     stage_preview_urls: dict[str, str] = field(default_factory=dict)
+    # 관계 단계 → 그 단계 미션의 결말 영상(ADR-0015). 통화가 끝나 성패가 갈릴 때 튼다.
+    # 아직 안 만든 단계는 키가 없고, 클라이언트는 없으면 결말 영상 없이 넘어간다.
+    stage_success_urls: dict[str, str] = field(default_factory=dict)
+    stage_fail_urls: dict[str, str] = field(default_factory=dict)
 
 
 async def get_character_profile(
@@ -52,10 +56,17 @@ async def get_character_profile(
     profile_photo_url = None
     profile_video_url = None
     stage_preview_urls: dict[str, str] = {}
+    stage_success_urls: dict[str, str] = {}
+    stage_fail_urls: dict[str, str] = {}
+    stage_slots = {
+        ProfileUsage.STAGE_PREVIEW: stage_preview_urls,
+        ProfileUsage.STAGE_SUCCESS: stage_success_urls,
+        ProfileUsage.STAGE_FAIL: stage_fail_urls,
+    }
     for cm, key in await list_media_links(
         db,
         character_id,
-        [ProfileUsage.PROFILE_PHOTO, ProfileUsage.EXPLORE_VIDEO, ProfileUsage.STAGE_PREVIEW],
+        [ProfileUsage.PROFILE_PHOTO, ProfileUsage.EXPLORE_VIDEO, *stage_slots],
     ):
         if cm.usage_type == ProfileUsage.PROFILE_PHOTO:
             if profile_photo_url is None:
@@ -63,10 +74,10 @@ async def get_character_profile(
         elif cm.usage_type == ProfileUsage.EXPLORE_VIDEO:
             if profile_video_url is None:
                 profile_video_url = storage.public_url(key)
-        elif cm.usage_type == ProfileUsage.STAGE_PREVIEW and cm.stage is not None:
+        elif cm.usage_type in stage_slots and cm.stage is not None:
             # 한 단계에 한 편이다. 같은 단계가 여러 행이면 content_order 가 앞선 것을 쓴다
             # — 프로필 사진·영상과 같은 규칙이라 화면들이 같은 파일을 가리킨다.
-            stage_preview_urls.setdefault(str(cm.stage), storage.public_url(key))
+            stage_slots[cm.usage_type].setdefault(str(cm.stage), storage.public_url(key))
 
     return CharacterProfileResult(
         character=character,
@@ -75,4 +86,6 @@ async def get_character_profile(
         profile_photo_url=profile_photo_url,
         profile_video_url=profile_video_url,
         stage_preview_urls=stage_preview_urls,
+        stage_success_urls=stage_success_urls,
+        stage_fail_urls=stage_fail_urls,
     )

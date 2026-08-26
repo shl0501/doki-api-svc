@@ -5,6 +5,7 @@ from app.services.gallery.service import (
     like_gallery,
     liked_gallery_ids,
     media_entries_for_galleries,
+    media_thumb_urls_for_galleries,
     media_urls_for_galleries,
     unlike_gallery,
 )
@@ -16,6 +17,7 @@ __all__ = [
     "like_gallery",
     "liked_gallery_ids",
     "media_entries_for_galleries",
+    "media_thumb_urls_for_galleries",
     "media_urls_for_galleries",
     "unlike_gallery",
 ]

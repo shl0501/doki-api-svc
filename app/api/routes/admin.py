@@ -32,6 +32,8 @@ from app.db.session import get_db
 from app.models.character.character_clip import ClipMood, ClipPlayType, ClipStage, ClipStatus
 from app.models.character.character_media import ProfileUsage
 from app.models.character.character_photo import PhotoAccessTier, PhotoStatus
+from app.models.media.file_store import FileStore
+from app.models.media.media import Media
 from app.models.video.character_video import CallVideoType
 from app.services import storage
 from app.services.auth import create_admin_token, verify_admin_password
@@ -214,6 +216,7 @@ async def list_media(
                 content_order=cm.content_order,
                 usage_type=cm.usage_type,
                 tags=tag_map.get(cm.media_id, []),
+                media_id=cm.media_id,
             )
             for cm, key in rows
         ]
@@ -309,6 +312,7 @@ async def upload_media(
     video_id = None
     content_order = None
     resolved_usage = None
+    media_id = None
     tag_names: list[str] = []
     trigger_list = _split_csv(trigger)
     if is_catalog:
@@ -344,6 +348,7 @@ async def upload_media(
         tag_names = await tag_service.set_media_tags(db, cm.media_id, _split_csv(tags))
         await db.commit()
         content_order = cm.content_order
+        media_id = cm.media_id
 
     logger.info(
         "admin media uploaded | character=%s category=%s key=%s video_id=%s order=%s "
@@ -355,6 +360,7 @@ async def upload_media(
         **result, video_id=video_id, description=description,
         triggers=trigger_list if is_catalog else [], content_order=content_order,
         usage_type=resolved_usage, stage=stage if is_profile else None, tags=tag_names,
+        media_id=media_id,
     )
 
 
@@ -1322,32 +1328,108 @@ async def delete_photo_admin(
 )
 async def create_shorts_admin(
     character_id: int,
-    media_id: int = Form(...),
+    media_id: int | None = Form(None),
     caption: str | None = Form(None),
     sound: str | None = Form(None),
+    file: UploadFile | None = File(None),
+    thumbnail: UploadFile | None = File(None),
     db: AsyncSession = Depends(get_db),
 ):
-    """이미 등록된 media를 쇼츠 피드에 올린다.
+    """영상을 쇼츠 피드에 올린다. `media_id` 로 이미 있는 자산을 걸거나, `file` 로 새로 올린다.
 
-    파일을 새로 받지 않고 media_id만 참조한다(자산 1 : 배치 N). 갤러리 게시글로 올린
-    영상을 그대로 쇼츠에도 태우는 것이 기본 사용법이라, 같은 파일이 S3에 두 번 올라가지
-    않는다. 같은 (character, media) 조합이 이미 있으면 그 행의 캡션·사운드만 갱신한다.
+    **media_id** — 갤러리 게시글에 올린 영상을 그대로 쇼츠에도 태우는 기본 사용법이다.
+    파일을 새로 받지 않으므로 S3에 같은 파일이 두 번 올라가지 않는다(자산 1 : 배치 N).
+
+    **file** — 갤러리에는 안 띄우고 쇼츠에만 둘 영상이다. 게시글을 거치지 않으면 media 행을
+    만들 자리가 없어서, 여기서 S3 업로드와 media·file_store 기록까지 함께 한다.
+    `character_media` 행은 만들지 않는다 — 쇼츠는 media 를 직접 가리키고, 프로필 슬롯처럼
+    배치가 필요한 자리가 아니다.
+
+    같은 (character, media) 조합이 이미 있으면 그 행의 캡션·사운드만 갱신한다.
     """
+    if (media_id is None) == (file is None):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="media_id 와 file 중 정확히 하나를 주어야 합니다.",
+        )
     if not await video_service.character_exists(db, character_id):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"존재하지 않는 캐릭터입니다: {character_id}",
         )
+
+    if file is not None:
+        _storage_guard()
+        if file.content_type not in ALLOWED_UPLOAD_TYPES:
+            raise HTTPException(
+                status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+                detail=f"지원하지 않는 형식입니다: {file.content_type}",
+            )
+        content = await file.read()
+        if len(content) > MAX_UPLOAD_BYTES:
+            raise HTTPException(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                detail="파일이 너무 큽니다(최대 50MB).",
+            )
+        result = await run_in_threadpool(
+            storage.upload,
+            character_id=character_id,
+            category="shorts",
+            content=content,
+            filename=file.filename or "original.mp4",
+            content_type=file.content_type,
+        )
+        media = Media(media_type="video", status="ready")
+        db.add(media)
+        await db.flush()
+        db.add(FileStore(
+            media_id=media.id, variant_type="original",
+            key=result["key"], size_byte=len(content),
+        ))
+        await db.flush()
+        media_id = media.id
+
     urls = await shorts_service.shorts_video_urls(db, [media_id])
     if media_id not in urls:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"원본 파일이 없는 media 입니다: {media_id}",
         )
+
+    # 썸네일은 주면 쓰고, 안 주면 달지 않는다. 없으면 클라이언트가 영상 첫 프레임으로 떨어진다.
+    # (백엔드 이미지에 ffmpeg 이 없어 여기서 프레임을 뽑지는 않는다.)
+    if thumbnail is not None:
+        _storage_guard()
+        if thumbnail.content_type not in ALLOWED_UPLOAD_TYPES:
+            raise HTTPException(
+                status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+                detail=f"지원하지 않는 형식입니다: {thumbnail.content_type}",
+            )
+        thumb_bytes = await thumbnail.read()
+        if len(thumb_bytes) > MAX_UPLOAD_BYTES:
+            raise HTTPException(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                detail="파일이 너무 큽니다(최대 50MB).",
+            )
+        thumb_result = await run_in_threadpool(
+            storage.upload,
+            character_id=character_id,
+            category="shorts",
+            content=thumb_bytes,
+            filename=thumbnail.filename or "thumb.jpg",
+            content_type=thumbnail.content_type,
+            asset_id=urls[media_id].split("/")[-2],   # 영상과 같은 asset 폴더에 둔다
+            variant="thumb",
+        )
+        await shorts_service.set_thumbnail(
+            db, media_id=media_id, key=thumb_result["key"], size=len(thumb_bytes)
+        )
+
     row = await shorts_service.create_shorts(
         db, character_id=character_id, media_id=media_id, caption=caption, sound=sound
     )
     await db.commit()
+    thumbs = await shorts_service.shorts_thumbnail_urls(db, [media_id])
     logger.info("admin shorts created | character=%s media=%s id=%s", character_id, media_id, row.id)
     return ShortsCreateResponse(
         id=row.id,
@@ -1356,4 +1438,209 @@ async def create_shorts_admin(
         caption=row.caption,
         sound=row.sound,
         video_url=urls.get(media_id),
+        thumbnail_url=thumbs.get(media_id),
     )
+
+
+# ---- 미디어 썸네일 ----
+@router.post(
+    "/media/{media_id}/thumbnail",
+    dependencies=[Depends(require_admin)],
+)
+async def set_media_thumbnail(
+    media_id: int,
+    file: UploadFile = File(...),
+    db: AsyncSession = Depends(get_db),
+):
+    """어떤 media 든 썸네일(thumb variant)을 달아 준다.
+
+    갤러리 그리드는 `thumb` 이 있으면 그걸, 없으면 원본을 내려준다. 사진은 올릴 때
+    축소본이 함께 생기지만 **영상은 원본뿐이라 그리드가 mp4 를 이미지로 그리려다
+    검은 칸이 된다.** 그 자리를 채우는 용도다.
+
+    백엔드 이미지에 ffmpeg 이 없어 여기서 프레임을 뽑지는 않는다. 뽑은 그림을 받아
+    영상과 같은 asset 폴더에 `thumb.jpg` 로 넣는다.
+    """
+    _storage_guard()
+    if file.content_type not in ALLOWED_UPLOAD_TYPES:
+        raise HTTPException(
+            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            detail=f"지원하지 않는 형식입니다: {file.content_type}",
+        )
+    origin = await db.scalar(
+        select(FileStore).where(
+            FileStore.media_id == media_id, FileStore.variant_type == "original"
+        )
+    )
+    if origin is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"원본 파일이 없는 media 입니다: {media_id}",
+        )
+
+    content = await file.read()
+    if len(content) > MAX_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail="파일이 너무 큽니다(최대 50MB).",
+        )
+
+    # 원본 키가 characters/{cid}/{category}/{asset}/original.ext 이므로 그대로 되짚는다.
+    parts = origin.key.split("/")
+    character_id, category, asset_id = int(parts[-4]), parts[-3], parts[-2]
+    result = await run_in_threadpool(
+        storage.upload,
+        character_id=character_id,
+        category=category,
+        content=content,
+        filename=file.filename or "thumb.jpg",
+        content_type=file.content_type,
+        asset_id=asset_id,
+        variant="thumb",
+    )
+    await shorts_service.set_thumbnail(
+        db, media_id=media_id, key=result["key"], size=len(content)
+    )
+    await db.commit()
+    logger.info("admin media thumbnail set | media=%s key=%s", media_id, result["key"])
+    return {"media_id": media_id, "key": result["key"], "url": storage.public_url(result["key"])}
+
+
+@router.post(
+    "/media/{media_id}/variant",
+    dependencies=[Depends(require_admin)],
+)
+async def set_media_variant(
+    media_id: int,
+    variant_type: str = Form(...),
+    file: UploadFile = File(...),
+    db: AsyncSession = Depends(get_db),
+):
+    """media 에 화질 변형을 달아 준다(예: standard = 압축본).
+
+    같은 영상을 여러 화질로 두고 회선에 따라 골라 쓰기 위한 것이다. `original` 은
+    건드리지 않고, 그 옆에 `standard.mp4` 처럼 나란히 올린다.
+
+        characters/{cid}/shorts/{asset}/original.mp4   원본 화질
+                                       /standard.mp4   압축본
+
+    `original` 과 `thumb` 은 전용 경로가 따로 있으므로 여기서는 받지 않는다.
+    """
+    reserved = {"original", "thumb", "reverse"}
+    if variant_type in reserved or not re.fullmatch(r"[a-z0-9_]{2,20}", variant_type):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"variant_type 이 올바르지 않습니다(예약어 {sorted(reserved)} 제외, 소문자·숫자·밑줄).",
+        )
+    _storage_guard()
+    if file.content_type not in ALLOWED_UPLOAD_TYPES:
+        raise HTTPException(
+            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            detail=f"지원하지 않는 형식입니다: {file.content_type}",
+        )
+    origin = await db.scalar(
+        select(FileStore).where(
+            FileStore.media_id == media_id, FileStore.variant_type == "original"
+        )
+    )
+    if origin is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"원본 파일이 없는 media 입니다: {media_id}",
+        )
+    content = await file.read()
+    if len(content) > MAX_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail="파일이 너무 큽니다(최대 50MB).",
+        )
+
+    parts = origin.key.split("/")
+    character_id, category, asset_id = int(parts[-4]), parts[-3], parts[-2]
+    result = await run_in_threadpool(
+        storage.upload,
+        character_id=character_id,
+        category=category,
+        content=content,
+        filename=file.filename or f"{variant_type}.mp4",
+        content_type=file.content_type,
+        asset_id=asset_id,
+        variant=variant_type,
+    )
+    fs = await db.scalar(
+        select(FileStore).where(
+            FileStore.media_id == media_id, FileStore.variant_type == variant_type
+        )
+    )
+    if fs is None:
+        db.add(FileStore(media_id=media_id, variant_type=variant_type,
+                         key=result["key"], size_byte=len(content)))
+    else:
+        fs.key = result["key"]
+        fs.size_byte = len(content)
+    await db.commit()
+    logger.info("admin media variant set | media=%s variant=%s key=%s",
+                media_id, variant_type, result["key"])
+    return {"media_id": media_id, "variant_type": variant_type,
+            "key": result["key"], "url": storage.public_url(result["key"])}
+
+
+@router.post(
+    "/media/{media_id}/original",
+    dependencies=[Depends(require_admin)],
+)
+async def replace_media_original(
+    media_id: int,
+    file: UploadFile = File(...),
+    db: AsyncSession = Depends(get_db),
+):
+    """원본 파일을 **같은 S3 키에** 덮어쓴다(내용만 교체, 주소는 그대로).
+
+    faststart 처럼 화질은 그대로 두고 파일 구조만 바꿀 때 쓴다. 키가 안 바뀌므로
+    갤러리·쇼츠 어디서도 주소를 고칠 필요가 없다.
+
+    다만 CDN 엣지에 옛 파일이 남아 있으면 만료될 때까지 그것이 나간다. 화질이 같은
+    교체에는 문제가 없지만, **내용이 달라지는 교체에는 쓰면 안 된다**(그때는 새 asset 으로
+    올리고 DB 를 갈아 끼워야 한다).
+    """
+    _storage_guard()
+    if file.content_type not in ALLOWED_UPLOAD_TYPES:
+        raise HTTPException(
+            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            detail=f"지원하지 않는 형식입니다: {file.content_type}",
+        )
+    origin = await db.scalar(
+        select(FileStore).where(
+            FileStore.media_id == media_id, FileStore.variant_type == "original"
+        )
+    )
+    if origin is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"원본 파일이 없는 media 입니다: {media_id}",
+        )
+    content = await file.read()
+    if len(content) > MAX_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail="파일이 너무 큽니다(최대 50MB).",
+        )
+
+    parts = origin.key.split("/")
+    character_id, category, asset_id = int(parts[-4]), parts[-3], parts[-2]
+    result = await run_in_threadpool(
+        storage.upload,
+        character_id=character_id,
+        category=category,
+        content=content,
+        filename=file.filename or "original.mp4",
+        content_type=file.content_type,
+        asset_id=asset_id,
+        variant="original",
+    )
+    origin.size_byte = len(content)
+    await db.commit()
+    logger.info("admin media original replaced | media=%s key=%s bytes=%s",
+                media_id, result["key"], len(content))
+    return {"media_id": media_id, "key": result["key"],
+            "size_byte": len(content), "url": storage.public_url(result["key"])}

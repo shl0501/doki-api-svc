@@ -165,12 +165,37 @@ async def pick_reaction(ctx: PlaybackContext, user_message: str) -> dict[str, An
     )
 
 
-async def pick_followup(ctx: PlaybackContext, reply_text: str) -> dict[str, Any] | None:
-    """말한 뒤 여운. 캐릭터가 방금 한 말에 어울려야 하므로 응답이 나온 뒤에 고른다."""
+async def pick_followup(
+    ctx: PlaybackContext,
+    reply_text: str,
+    *,
+    include_reactions: bool = False,
+    user_message: str = "",
+) -> dict[str, Any] | None:
+    """말한 뒤 여운. 캐릭터가 방금 한 말에 어울려야 하므로 응답이 나온 뒤에 고른다.
+
+    `include_reactions` 는 말하기 **전** 자리에 쓰던 클립까지 후보에 넣는다.
+    끄덕임·박수·삐짐 같은 것들이라 말한 뒤에도 그대로 어울리는데, 슬롯 이름 때문에
+    후보에서 빠져 있었다. 한 턴에 두 자리를 다 쓰는 경로(legacy plan)에서는 같은
+    클립이 앞뒤로 두 번 나올 수 있으니 켜지 않는다.
+    """
+    pool = ctx.followup_pool
+    if include_reactions:
+        seen = {str(c.get("clip_key")) for c in pool}
+        pool = list(pool) + [
+            c for c in ctx.reaction_pool if str(c.get("clip_key")) not in seen
+        ]
+    # 캐릭터 대사만 보면 **무슨 일이 있었는지**를 모른다. 사용자가 농담을 던졌는데
+    # 대사가 담담하면 웃는 클립이 안 나온다. 오간 말을 같이 보여 준다.
+    lines = []
+    if user_message:
+        lines.append(f"유저가 한 말: {user_message}")
+    if reply_text:
+        lines.append(f"캐릭터가 방금 한 말: {reply_text}")
     return await pick_clip(
-        ctx.followup_pool,
+        pool,
         role="followup",
-        context=f"캐릭터가 방금 한 말: {reply_text}" if reply_text else "",
+        context="\n".join(lines),
         rng=ctx.rng,
     )
 

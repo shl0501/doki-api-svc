@@ -57,6 +57,9 @@ class CallClip(BaseModel):
     url: str
     # speaking 전용: 역재생본. 정재생 T초 뒤 (길이-T) 지점부터 이어 재생해 되감는다.
     reverse_url: Optional[str] = None
+    # 입이 움직이는 세그먼트 세트의 manifest URL. 지금은 idle 계열에만 붙는다.
+    # 세그먼트를 낱개로 싣지 않는 이유는 한 세트가 49개라서다 — 목록은 매니페스트 안에 있다.
+    lipsync_manifest_url: Optional[str] = None
     title: Optional[str] = None
     description: Optional[str] = None
     mood: Optional[str] = None

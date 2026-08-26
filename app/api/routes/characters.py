@@ -1,3 +1,5 @@
+import random
+
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -8,7 +10,13 @@ from app.api.schemas.action import CharacterActionItem, CharacterActionListRespo
 from app.api.schemas.call_video import CallVideosResponse
 from app.api.schemas.character import CharacterProfileResponse
 from app.api.schemas.character_list import CharacterCard, CharacterListResponse
+from app.services.character.relationship import get_affinity, get_stage
 from app.api.schemas.clip import CallClipsResponse
+from app.api.schemas.conversation import (
+    FollowupPickRequest,
+    FollowupPickResponse,
+    PlaybackClip,
+)
 from app.db.session import get_db
 from app.models.character.character_clip import ClipStage
 from app.models.character.character_photo import PhotoAccessTier
@@ -18,6 +26,12 @@ from app.services.character import clip as clip_service
 from app.services.character import photo as photo_service
 from app.services.character import get_character_profile, list_characters
 from app.services.character import video as video_service
+from app.services.character import clip_taxonomy
+from app.services.conversation import service as conversation_service
+from app.models.chatting.chatting_history import ChattingHistory
+from sqlalchemy import select
+from app.services.character import clip_picker
+from app.services.character.clip_picker import pick_clip
 from app.services.common.cursor import decode_cursor
 
 router = APIRouter(prefix="/api/v1", tags=["characters"])
@@ -29,11 +43,12 @@ async def search_characters(
     cursor: str | None = None,
     limit: Annotated[int, Query(ge=1, le=50)] = 20,
     db: AsyncSession = Depends(get_db),
+    member_id: int | None = Depends(get_optional_member_id),
 ):
     cursor_id = decode_cursor(cursor)["id"] if cursor else None
     rows, next_cursor = await list_characters(db, query=q, cursor_id=cursor_id, limit=limit)
     return CharacterListResponse(
-        characters=[CharacterCard.from_model(c) for c in rows], next_cursor=next_cursor
+        characters=await CharacterCard.from_models(db, rows, member_id), next_cursor=next_cursor
     )
 
 
@@ -42,11 +57,12 @@ async def list_all_characters(
     cursor: str | None = None,
     limit: Annotated[int, Query(ge=1, le=50)] = 20,
     db: AsyncSession = Depends(get_db),
+    member_id: int | None = Depends(get_optional_member_id),
 ):
     cursor_id = decode_cursor(cursor)["id"] if cursor else None
     rows, next_cursor = await list_characters(db, cursor_id=cursor_id, limit=limit)
     return CharacterListResponse(
-        characters=[CharacterCard.from_model(c) for c in rows], next_cursor=next_cursor
+        characters=await CharacterCard.from_models(db, rows, member_id), next_cursor=next_cursor
     )
 
 
@@ -144,6 +160,11 @@ async def get_character(
         profile_photo_url=result.profile_photo_url,
         profile_video_url=result.profile_video_url,
         stage_preview_urls=result.stage_preview_urls,
+        stage_success_urls=result.stage_success_urls,
+        stage_fail_urls=result.stage_fail_urls,
+        call_enabled=result.character.call_enabled,
+        stage=await get_stage(db, member_id=member_id, character_id=character_id),
+        affinity=await get_affinity(db, member_id=member_id, character_id=character_id),
     )
 
 
@@ -198,3 +219,133 @@ async def unlock_chat_photo(
         "spent_credit": 0 if already else (photo.unlock_cost or 0),
         "url": await photo_service.photo_url(db, photo),
     }
+
+
+@router.post("/characters/{character_id}/followup-clip")
+async def pick_followup_clip(
+    character_id: int,
+    body: FollowupPickRequest,
+    db: AsyncSession = Depends(get_db),
+    member_id: int | None = Depends(get_optional_member_id),
+) -> FollowupPickResponse:
+    """캐릭터가 방금 한 말에 맞는 클립을 고른다.
+
+    후보는 분류(clip_taxonomy)에서 **emotion 으로 검증된 클립 전부**다. 슬롯이
+    reaction 이든 followup 이든 상관없다 — 그 구분은 예전 재생 구조의 흔적이고,
+    지금 기준은 "감정 표현인가, 지정 행동인가"뿐이다. 무드로 후보를 좁히지도
+    않는다: 화난 클립은 mood=bad 라서 좁히는 순간 후보에서 사라진다.
+
+    모델이 "딱 맞는 게 없다"고 하면(none) 말하기 클립을 돌려준다 — 앱은 그걸
+    TTS 가 나오는 동안 튼다. 억지로 고른 엉뚱한 몸짓보다 낫다.
+    """
+    # 화면이 고른 단계가 정본이다. 안 주면 그때만 회원 단계로 추측한다.
+    stage = body.stage or max(
+        await get_stage(db, member_id=member_id, character_id=character_id),
+        ClipStage.DEFAULT,
+    )
+    data = await clip_service.call_clips(db, character_id, stage=stage)
+
+    pool: list[dict] = []
+    seen: set[str] = set()
+    for c in [*data["reaction"], *data["followup"], *data["action"]]:
+        key = c["clip_key"]
+        if key in seen or clip_taxonomy.mode(key) != "emotion":
+            continue
+        seen.add(key)
+        pool.append({**c, "use_when": clip_taxonomy.use_when(key)})
+
+    # 맥락은 **유저의 직전 한 마디 + 캐릭터가 방금 한 말** 두 줄이면 된다.
+    #
+    # 예전에는 최근 10줄을 DB 에서 읽었다. 실측(36케이스)에서 두 줄만 줘도 수용률이
+    # 89% 로 10줄과 같았다 — 같은 "괜찮아요" 를 가르는 건 바로 앞의 한 마디지 열 줄
+    # 전의 이야기가 아니었다. 캐릭터 말만 주면 76점으로 떨어지므로 유저 말은 있어야 한다.
+    #
+    # 앱이 안 실어 보내는 옛 버전이면 예전처럼 DB 에서 읽는다.
+    lines: list[str] = []
+    if body.user_message.strip():
+        lines.append(f"유저: {body.user_message.strip()}")
+    elif member_id is not None:
+        room = await conversation_service._room_for(db, member_id, character_id)
+        if room is not None:
+            rows = (
+                await db.execute(
+                    select(ChattingHistory)
+                    .where(
+                        ChattingHistory.chatting_room_id == room.id,
+                        ChattingHistory.sender_type.in_(("user", "character")),
+                        ChattingHistory.content.is_not(None),
+                    )
+                    .order_by(ChattingHistory.created_at.desc())
+                    .limit(10)
+                )
+            ).scalars().all()
+            for h in reversed(rows):
+                who = "유저" if h.sender_type == "user" else "캐릭터"
+                lines.append(f"{who}: {h.content}")
+    lines.append(f"캐릭터가 방금 한 말: {body.reply_text}")
+
+    # 후보를 미리 깎지 않는다. 모델은 전부 보고 상위 3개를 점수와 함께 돌려주고,
+    # 반복 회피는 그 순위 위에서 규칙이 판단한다 — 1위가 압도적이면 반복도 허용한다.
+    chosen = await pick_clip(
+        pool,
+        role="followup",
+        context="\n".join(lines),
+        rng=random.Random(),
+        allow_none=True,
+        recent=clip_picker.recent_picks(member_id, character_id),
+        banned=clip_picker.repeat_banned(member_id, character_id),
+    )
+    clip_picker.note_pick(member_id, character_id, (chosen or {}).get("clip_key"))
+    if chosen is not None:
+        return FollowupPickResponse(
+            clip=PlaybackClip(**{k: chosen.get(k) for k in ("clip_key", "url", "reverse_url", "title", "mood")}),
+            kind="emotion",
+            mood=chosen.get("mood"),
+        )
+
+    # 감정이 안 잡히는 평범한 말 — 말하는 영상을 기본 연출로 준다.
+    speaking = data.get("speaking") or []
+    pick = next((c for c in speaking if (c.get("mood") or "good") == "good"), None) \
+        or (speaking[0] if speaking else None)
+    return FollowupPickResponse(
+        clip=PlaybackClip(**{k: pick.get(k) for k in ("clip_key", "url", "reverse_url", "title", "mood")}) if pick else None,
+        kind="speaking",
+        mood=(pick or {}).get("mood"),
+    )
+
+
+@router.get("/characters/{character_id}/special-clips")
+async def special_clips(
+    character_id: int,
+    stage: int | None = Query(default=None, ge=1),
+    db: AsyncSession = Depends(get_db),
+    member_id: int | None = Depends(get_optional_member_id),
+) -> CharacterActionListResponse:
+    """행동 시트에 띄울 **특별 지정 클립**.
+
+    자동 감정 선택에서 제외된 것들(애교·포즈 계열 + 분류 안 된 전부)이 여기로
+    모인다. 사용자가 눌러서 바로 트는 용도라, 기존 행동 시트 응답 모양 그대로
+    돌려준다 — 앱은 주소만 바꾸면 된다.
+    """
+    resolved = stage if stage is not None else max(
+        await get_stage(db, member_id=member_id, character_id=character_id),
+        ClipStage.DEFAULT,
+    )
+    data = await clip_service.call_clips(db, character_id, stage=resolved)
+    items: list[CharacterActionItem] = []
+    seen: set[str] = set()
+    for c in [*data["followup"], *data["reaction"], *data["action"]]:
+        key = c["clip_key"]
+        if key in seen or clip_taxonomy.mode(key) != "special":
+            continue
+        seen.add(key)
+        items.append(
+            CharacterActionItem(
+                id=len(items) + 1,
+                label=c.get("title") or key,
+                icon=c.get("icon"),
+                description=c.get("description"),
+                url=c["url"],
+            )
+        )
+    return CharacterActionListResponse(character_id=character_id, actions=items, count=len(items))

@@ -7,6 +7,10 @@ class ExploreCharacter(BaseModel):
     """탐색(스와이프) 카드 1장 = 캐릭터 + 탐색용 프로필 영상 + 신상 + 태그."""
 
     id: int
+    #: 이 회원과의 관계 단계(0~3). 비로그인은 0. 앱 단계 캐시가 이 값으로 채워진다.
+    stage: int = 0
+    #: 통화 버튼을 열어 줄지. 준비가 안 된 캐릭터는 false 다.
+    call_enabled: bool = True
     name: Optional[str]
     handle: Optional[str]
     gender: Optional[str]
@@ -21,6 +25,9 @@ class ExploreCharacter(BaseModel):
     profile_video_url: Optional[str] = None
     # 기본 프로필 사진(profile_photo)의 CDN URL. 영상 로딩 전 포스터 등으로 사용 가능.
     profile_photo_url: Optional[str] = None
+    # 프로필 영상의 화질 변형 {이름: URL}. 회선에 따라 클라이언트가 고른다.
+    # original 이 기본이고, 느린 회선에서 standard 로 떨어진다.
+    variants: dict[str, str] = {}
     # 프로필 영상에 걸린 추천 태그(media_tag).
     tags: list[str] = []
 

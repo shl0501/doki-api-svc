@@ -17,6 +17,9 @@ from __future__ import annotations
 import asyncio
 import logging
 import random
+import re
+from collections import deque
+import time
 from typing import Any, Sequence
 
 from functools import lru_cache
@@ -27,6 +30,10 @@ from app.services.character_chat.llm.types import ChatCompletionRequest, ChatMes
 
 logger = logging.getLogger(__name__)
 
+#: AI 가 내린 결정만 모아 두는 자리. `dokilabs.ai` 로 걸러 보면 어떤 판단들이
+#: 화면에 나갔는지 한눈에 따라갈 수 있다.
+decision = logging.getLogger("dokilabs.ai")
+
 
 @lru_cache
 def _client():
@@ -36,7 +43,13 @@ def _client():
 
 _ROLE_GUIDE = {
     "reaction": "캐릭터가 대답하기 직전에 보일 반응이다. 방금 들어온 유저의 말에 반응한다.",
-    "followup": "캐릭터가 말을 마친 뒤의 여운이다. 캐릭터 자신이 한 말에 어울려야 한다.",
+    # 판단 기준은 **캐릭터가 방금 한 말**이다. 후보마다 '이럴 때' 가 붙어 있으니
+    # 지금 발화가 어느 상황인지 먼저 판단하고 거기 맞는 것을 고른다.
+    "followup": (
+        "캐릭터가 말을 마친 뒤 짓는 몸짓이다. 방금 한 말의 감정과 상황에 맞아야 한다.\n"
+        "각 후보의 '이럴 때' 설명과 지금 발화를 대조해서 가장 맞는 것 하나를 고른다.\n"
+        "말투가 가장 강한 단서다 — 웃고 있으면 웃는 몸짓, 삐졌으면 삐진 몸짓."
+    ),
 }
 
 
@@ -46,36 +59,79 @@ _ROLE_GUIDE = {
 _PROMPT_CACHE: dict[tuple[str, tuple[str, ...]], str] = {}
 
 
-def _system_prompt(role: str, candidates: Sequence[dict[str, Any]]) -> str:
-    cache_key = (role, tuple(str(c.get("clip_key")) for c in candidates))
+def _system_prompt(
+    role: str,
+    *,
+    allow_none: bool = False,
+    candidates: Sequence[dict[str, Any]],
+    with_judgment: bool = True,
+) -> str:
+    # allow_none·with_judgment 가 프롬프트 문구를 바꾸므로 캐시 키에도 들어가야 한다.
+    cache_key = (
+        role, allow_none, with_judgment,
+        tuple(str(c.get("clip_key")) for c in candidates),
+    )
     cached = _PROMPT_CACHE.get(cache_key)
     if cached is not None:
         return cached
-    prompt = _build_system_prompt(role, candidates)
+    prompt = _build_system_prompt(
+        role, candidates, allow_none=allow_none, with_judgment=with_judgment
+    )
     _PROMPT_CACHE[cache_key] = prompt
     return prompt
 
 
-def _build_system_prompt(role: str, candidates: Sequence[dict[str, Any]]) -> str:
+def _build_system_prompt(
+    role: str,
+    candidates: Sequence[dict[str, Any]],
+    *,
+    allow_none: bool = False,
+    with_judgment: bool = True,
+) -> str:
     lines = [
         "너는 영상통화 캐릭터의 몸짓을 고르는 선택기다.",
         _ROLE_GUIDE.get(role, ""),
-        "아래 후보 중 상황에 가장 어울리는 것 하나의 key만 출력한다.",
-        "설명·문장·따옴표 없이 key 한 단어만 출력한다.",
         "",
-        "후보:",
+        "키워드 매칭이 아니라 **말의 속뜻**으로 판단한다. 반어·능청·돌려 말하기를 그대로",
+        "믿지 마라 — '뭐야 그게' 는 화가 아니라 웃음일 수 있고, '괜찮아요' 가 서운함일 수 있다.",
+        "",
+        "아래 형식 그대로 답한다:",
+        # 판단문은 로그용이다. 출력이 그만큼 늘어 느려지므로 평소엔 빼고 쓴다.
+        "판단: <방금 말의 감정과 상황을 한 문장으로>" if with_judgment else None,
+        "1위: <key> <점수>",
+        "2위: <key> <점수>",
+        "3위: <key> <점수>",
+        "",
+        "점수 0~100 은 **그 몸짓을 실제로 화면에 내보냈을 때 자연스러운 정도**다.",
+        "  90~100  이 대사엔 이것 말고 답이 없다",
+        "  70~89   자연스럽다. 이게 나와도 아무도 이상해하지 않는다",
+        "  50~69   무난하다. 더 나은 게 있을 수 있지만 틀리진 않았다",
+        "  30~49   억지스럽다. 나오면 조금 어색하다",
+        "  0~29    이 대사에 어긋난다",
+        "",
+        "각 후보를 **따로따로** 그 기준에 대 보고 점수를 매겨라. 순위를 먼저 정하고",
+        "점수를 끼워 맞추지 마라 — 셋 다 자연스러우면 셋 다 80점대여도 되고,",
+        "하나만 맞고 나머지가 억지면 90 / 35 / 20 처럼 크게 벌어져도 된다.",
+        "이 점수로 '대신 쓸 만한 게 있는가'를 뒤에서 판단한다. 습관적으로",
+        "85 / 60 / 40 같은 고정 배점을 쓰지 마라.",
     ]
+    if allow_none:
+        lines.append("딱 맞는 몸짓이 하나도 없는 평범한 말이면 `1위: none 0` 한 줄만 쓴다.")
+    lines += ["", "후보:"]
     for clip in candidates:
-        triggers = ", ".join(clip.get("triggers") or [])
-        parts = [
-            str(clip.get("clip_key") or ""),
-            str(clip.get("title") or ""),
-            str(clip.get("description") or ""),
-        ]
-        line = " | ".join(p for p in parts if p)
-        if triggers:
-            line += f" | [{triggers}]"
-        lines.append(f"- {line}")
+        key = str(clip.get("clip_key") or "")
+        title = str(clip.get("title") or "")
+        when = str(clip.get("use_when") or "")
+        desc = str(clip.get("description") or "")
+        mood = str(clip.get("mood") or "")
+        parts = [key, title]
+        if mood:
+            parts.append({"good": "밝음", "bad": "어두움"}.get(mood, mood))
+        if desc and desc != when:
+            parts.append(desc)
+        if when:
+            parts.append(f"이럴 때: {when}")
+        lines.append("- " + " | ".join(parts))
     return "\n".join(line for line in lines if line is not None)
 
 
@@ -85,25 +141,58 @@ async def pick_clip(
     role: str,
     context: str,
     rng: random.Random,
+    allow_none: bool = False,
+    recent: Sequence[str] = (),
+    banned: Sequence[str] = (),
 ) -> dict[str, Any] | None:
-    """후보 중 하나. 후보가 비면 None, 그 외에는 항상 하나를 돌려준다."""
+    """후보 중 하나.
+
+    모델은 상위 3개를 점수와 함께 돌려주고, **무엇을 쓸지는 규칙이 정한다** —
+    1위가 압도적이면 최근에 썼든 말든 1위, 아니면 최근에 쓴 것을 건너뛰고
+    다음 순위로 내려간다. 다 걸러지면 None 이라 호출부가 말하기로 떨어진다.
+
+    `recent` 는 최근에 쓴 키(압도적이면 뒤집힌다), `banned` 는 무슨 일이 있어도
+    쓰지 않을 키(같은 몸짓 연속 상한)다.
+
+    `allow_none` 이 켜져 있으면 모델이 "딱 맞는 게 없다"고 판단할 수 있고,
+    그때도 None 이다. 꺼져 있으면 예전처럼 항상 하나를 돌려준다.
+    """
     if not candidates:
-        return None
+            return None
     fallback = rng.choice(list(candidates))
-    if len(candidates) == 1 or not (context or "").strip():
+    fb_key = str(fallback.get("clip_key"))
+
+    if len(candidates) == 1:
+        decision.info("ai.clip_pick role=%s chose=%s(후보가 하나뿐)", role, fb_key)
+        return fallback
+    if not (context or "").strip():
+        if allow_none:
+            decision.info("ai.clip_pick role=%s chose=none(볼 맥락 없음)", role)
+            return None
+        decision.info("ai.clip_pick role=%s chose=%s(무작위 — 볼 맥락 없음)", role, fb_key)
         return fallback
 
     settings = get_settings()
     client = _client()
     if client is None:
+        decision.info("ai.clip_pick role=%s chose=%s(무작위 — 모델 미설정)", role, fb_key)
         return fallback
 
+    started = time.perf_counter()
     try:
         completion = await asyncio.wait_for(
             client.complete(
                 ChatCompletionRequest(
                     messages=[
-                        ChatMessage(role="system", content=_system_prompt(role, candidates)),
+                        ChatMessage(
+                            role="system",
+                            content=_system_prompt(
+                                role,
+                                allow_none=allow_none,
+                                candidates=candidates,
+                                with_judgment=settings.clip_pick_judgment,
+                            ),
+                        ),
                         ChatMessage(role="user", content=context.strip()),
                     ],
                     temperature=0.0,
@@ -113,12 +202,188 @@ async def pick_clip(
         )
     except Exception as exc:  # 타임아웃 포함 — 무엇이 나든 무작위로 떨어진다
         logger.warning("clip_pick.failed role=%s error=%s", role, type(exc).__name__)
+        if allow_none:
+            decision.info("ai.clip_pick role=%s chose=none(%s)", role, type(exc).__name__)
+            return None
+        decision.info("ai.clip_pick role=%s chose=%s(무작위 — %s)",
+                      role, fb_key, type(exc).__name__)
         return fallback
 
-    picked = (completion.content or "").strip().strip("\"'`").splitlines()[0].strip()
+    elapsed_ms = (time.perf_counter() - started) * 1000
+    raw = (completion.content or "").strip()
     by_key = {str(c.get("clip_key")): c for c in candidates}
+
+    # "판단: …" + "1위/2위/3위: key 점수" 형식. 판단문은 로그에 남길 진짜 근거다.
+    judgment = ""
+    ranked: list[tuple[str, float]] = []
+    for line in raw.splitlines():
+        line = line.strip().strip("\"'`")
+        if line.startswith("판단:"):
+            judgment = line.removeprefix("판단:").strip()
+            continue
+        m = re.match(r"^[1-3]위\s*[:.]?\s*(\S+)\s*[: ]\s*(-?\d+(?:\.\d+)?)", line)
+        if m:
+            ranked.append((m.group(1).strip("\"'`"), float(m.group(2))))
+    # 점수가 안 붙은 형태도 받아 준다("1위: giggle").
+    if not ranked:
+        for line in raw.splitlines():
+            m = re.match(r"^[1-3]위\s*[:.]?\s*(\S+)", line.strip())
+            if m:
+                ranked.append((m.group(1).strip("\"'`"), 0.0))
+    if not ranked:
+        # 형식이 깨졌다 — 출력 어딘가의 아는 키(또는 none)를 줍는다.
+        tokens = raw.replace("|", " ").split()
+        found = next((t for t in tokens if t in by_key or t.lower() == "none"), raw[:40])
+        ranked = [(found, 0.0)]
+
+    # 목록 밖 키는 버린다. 같은 키가 두 번 오면 높은 쪽만.
+    seen_keys: set[str] = set()
+    clean: list[tuple[str, float]] = []
+    for key, score in ranked:
+        low = key.lower()
+        if low in ("none", "없음"):
+            key, low = "none", "none"
+        if key != "none" and key not in by_key:
+            continue
+        if low in seen_keys:
+            continue
+        seen_keys.add(low)
+        clean.append((key, score))
+    ranked = clean or [(fb_key, 0.0)]
+    picked = _apply_rules(ranked, recent=recent, banned=banned)
+
+    if allow_none and picked.lower() in ("none", "없음"):
+        decision.info(
+            "ai.clip_pick role=%s chose=none(말하기 영상) | 판단: %s | 발화: %s",
+            role,
+            judgment[:120] or "평범한 말",
+            context.strip().splitlines()[-1].removeprefix("캐릭터가 방금 한 말: ")[:100],
+        )
+        return None
+
+    # 무엇을 보고 무엇을 골랐는지 한 줄로 남긴다.
+    #
+    # 이 선택은 화면에 그대로 나가는데 근거가 프롬프트 안에만 있어서, 이상한 몸짓이
+    # 나왔을 때 되짚을 방법이 없었다. 후보 수·맥락·고른 값·걸린 시간을 같이 남긴다.
+    # 맥락은 캐릭터 대사라 길다 — 앞부분만 남긴다.
+    chosen_key = picked if picked in by_key else fb_key
+    decision.info(
+        "ai.clip_pick role=%s 후보순위=%s | 판단: %s | 발화: %s",
+        role,
+        " > ".join(f"{k}:{sc:g}" for k, sc in ranked),
+        judgment[:120] or "-",
+        context.strip().splitlines()[-1].removeprefix("캐릭터가 방금 한 말: ")[:100],
+    )
+
     if picked in by_key:
-        return by_key[picked]
+        # 순위를 그대로 얹어 돌려준다 — 무엇을 쓸지는 규칙 계층이 정한다.
+        return {**by_key[picked], "_ranked": ranked}
 
     logger.info("clip_pick.invalid role=%s picked=%r", role, picked[:40])
     return fallback
+
+
+# ── 같은 몸짓 반복 막기 ────────────────────────────────────────────────
+#
+# 같은 클립이 세 턴 내리 나오면 영상이 멈춘 것처럼 보인다. 그래서 연속으로
+# `_REPEAT_LIMIT` 번 나온 클립은 **다음 턴 후보에서 뺀다.** 뺐더니 고를 게
+# 없으면 호출부가 말하기 연출로 떨어진다 — 억지로 같은 걸 또 트는 것보다 낫다.
+#
+# 통화가 끝나면 잊어도 되는 정보라 메모리에 둔다. 회원·캐릭터마다 마지막에
+# 무엇이 몇 번 연속 나왔는지만 기억한다.
+_REPEAT_LIMIT = 3
+#: 회원·캐릭터마다 최근에 쓴 키. 왼쪽이 가장 최근이다.
+_history: dict[tuple[int, int], deque[str]] = {}
+
+
+def _hist(member_id: int | None, character_id: int) -> deque[str]:
+    return _history.setdefault((member_id or 0, character_id), deque(maxlen=8))
+
+
+def repeat_banned(member_id: int | None, character_id: int) -> list[str]:
+    """무슨 일이 있어도 쓰지 않을 키. 같은 몸짓이 `_REPEAT_LIMIT` 번 내리 나온 경우다.
+
+    이건 압도적 점수로도 못 넘는다 — 네 번째로 같은 걸 트는 건 어떤 근거로도
+    화면이 멈춘 것처럼 보인다.
+    """
+    h = _hist(member_id, character_id)
+    if len(h) >= _REPEAT_LIMIT and len(set(list(h)[:_REPEAT_LIMIT])) == 1:
+        return [h[0]]
+    return []
+
+
+def recent_picks(member_id: int | None, character_id: int) -> list[str]:
+    """"이전에 나왔다"로 칠 키들. 점수가 압도적이면 이건 뒤집힌다."""
+    return list(_hist(member_id, character_id))[:RECENT_WINDOW]
+
+
+def note_pick(member_id: int | None, character_id: int, clip_key: str | None) -> None:
+    """무엇을 골랐는지 기록한다."""
+    h = _hist(member_id, character_id)
+    if clip_key is None:
+        # 말하기로 떨어진 턴은 흐름을 끊는다 — 다음 턴은 뭐든 쓸 수 있다.
+        h.clear()
+        return
+    h.appendleft(clip_key)
+
+
+def forget(member_id: int | None, character_id: int) -> None:
+    """새 통화. 지난 통화의 이력을 들고 가지 않는다."""
+    _history.pop((member_id or 0, character_id), None)
+
+
+# ── 순위 중 무엇을 쓸지 정하는 규칙 ─────────────────────────────────────
+#
+# 모델은 상위 3개를 점수와 함께 준다. 그중 무엇을 쓸지는 여기서 정한다.
+#
+#   1위가 2위를 `DOMINANT_GAP` 이상 앞선다  → 최근에 썼어도 1위
+#   그렇지 않다                              → 최근에 쓴 것은 건너뛰고 다음 순위
+#   전부 걸러졌다                            → None (호출부가 말하기로 떨어진다)
+#
+# 왜 간격이냐 — 점수의 절대값은 모델마다 후하고 박한 게 달라 믿기 어렵지만,
+# **같은 응답 안에서의 간격**은 "이거다"와 "다 비슷한데"를 실제로 가른다.
+#: 1위를 무조건 쓰는 최소 점수차(0~100 척도).
+#:
+#: 실측으로 정했다. 실제 대사 40건에 대해 1위와 2위를 같은 심판에게 따로
+#: 채점시켰더니 간격에 따라 2위의 쓸모가 뚜렷하게 갈렸다:
+#:
+#:     간격  0~9   2위 '좋음' 100%   ← 2위도 멀쩡하다. 내려가도 된다
+#:     간격 10~14  2위 '좋음'  82%
+#:     간격 15~19  2위 '좋음'  38%   ← 여기서 무너진다
+#:
+#: 15 아래에서는 2위가 1위와 비슷하게 자연스러우니 반복을 피해 내려가는 게 이득이고,
+#: 15 이상이면 1위가 실제로 유일한 답에 가까워서 반복이어도 그걸 쓰는 게 낫다.
+#: 이 값에서 '압도적' 판정은 40건 중 13건(32%) 정도 나온다.
+DOMINANT_GAP = 15.0
+#: 최근 몇 턴 안에 쓴 것을 "이전에 나왔다"로 볼지.
+RECENT_WINDOW = 2
+
+
+def _apply_rules(
+    ranked: Sequence[tuple[str, float]],
+    *,
+    recent: Sequence[str] = (),
+    banned: Sequence[str] = (),
+) -> str:
+    """순위·점수 + 최근 이력 → 실제로 쓸 key ('none' 이면 말하기)."""
+    if not ranked:
+        return "none"
+    recent_set, banned_set = set(recent), set(banned)
+
+    top_key, top_score = ranked[0]
+    if top_key == "none":
+        return "none"
+
+    # 1위가 압도적이면 반복이든 뭐든 1위다 — 단, 연속 상한(banned)은 못 넘는다.
+    second = next((sc for k, sc in ranked[1:] if k != "none"), None)
+    dominant = second is None or (top_score - second) >= DOMINANT_GAP
+    if dominant and top_key not in banned_set:
+        return top_key
+
+    for key, _ in ranked:
+        if key == "none":
+            break
+        if key in banned_set or key in recent_set:
+            continue
+        return key
+    return "none"

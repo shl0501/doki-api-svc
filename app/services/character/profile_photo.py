@@ -18,6 +18,8 @@ from app.models.media.media import Media
 from app.services.storage import s3 as storage
 
 ORIGINAL = "original"
+# 목록·아바타용 축소본(JPEG). 원본은 2MB 대라 40pt 아바타에 쓰기엔 과하다.
+THUMB = "thumb"
 
 
 async def profile_photo_urls(
@@ -29,15 +31,22 @@ async def profile_photo_urls(
     rows = await db.execute(
         select(CharacterMedia.character_id, FileStore.key)
         .join(Media, Media.id == CharacterMedia.media_id)
+        # 썸네일이 있으면 그걸 쓴다. 없으면 원본으로 떨어진다.
         .join(
             FileStore,
-            (FileStore.media_id == Media.id) & (FileStore.variant_type == ORIGINAL),
+            (FileStore.media_id == Media.id)
+            & (FileStore.variant_type.in_([THUMB, ORIGINAL])),
         )
         .where(
             CharacterMedia.character_id.in_(set(character_ids)),
             CharacterMedia.usage_type == ProfileUsage.PROFILE_PHOTO,
         )
-        .order_by(CharacterMedia.character_id, CharacterMedia.content_order)
+        # thumb 이 original 보다 앞에 오도록 정렬해 setdefault 가 썸네일을 먼저 집게 한다.
+        .order_by(
+            CharacterMedia.character_id,
+            CharacterMedia.content_order,
+            (FileStore.variant_type != THUMB),
+        )
     )
     out: dict[int, str] = {}
     for character_id, key in rows.all():

@@ -40,6 +40,8 @@ class MediaAsset(BaseModel):
     usage_type: Optional[str] = None
     # 추천용 태그(media_tag). profile·shorts·gallery 공통.
     tags: list[str] = []
+    # 프로필 미디어일 때만 채운다. 화질 변형·썸네일을 붙이는 데 쓴다.
+    media_id: Optional[int] = None
 
 
 class MediaListResponse(BaseModel):
@@ -53,6 +55,8 @@ class MediaUploadResponse(BaseModel):
     asset_id: str
     key: str
     url: str
+    # 올린 파일의 media 행 id. 화질 변형·썸네일을 이어서 붙이려면 이 값이 필요하다.
+    media_id: Optional[int] = None
     # 카탈로그 미디어면 character_video 행이 함께 생성된다.
     video_id: Optional[int] = None
     description: Optional[str] = None
