@@ -83,7 +83,7 @@ class Settings(BaseSettings):
     #: 비우면 서버가 보내지 않는다(앱이 보내던 예전 경로).
     #: 사용자 활동 기록(event_log). 기본은 꺼 둔다 — 켜기 전까지 record() 는
     #: 큐가 없어 즉시 반환하므로 어디서 불러도 비용이 없다.
-    event_log_enabled: bool = False
+    event_log_enabled: bool = True
     voice_service_url: str = ""
     voice_service_token: str = ""
     # 턴 하나는 대사 생성이 끝나야 해서 훨씬 길다.

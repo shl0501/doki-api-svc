@@ -33,6 +33,7 @@ from app.models.chatting.chatting_history import ChattingHistory
 from sqlalchemy import select
 from app.services.character import clip_picker
 from app.services.character.clip_picker import pick_clip
+from app.services.observability import events
 
 #: 클립 선택 판단을 모아 보는 채널(dokilabs.ai). clip_picker 와 같은 곳에 남긴다.
 _decision = logging.getLogger("dokilabs.ai")
@@ -308,6 +309,25 @@ async def pick_followup_clip(
         banned=clip_picker.repeat_banned(member_id, character_id),
     )
     clip_picker.note_pick(member_id, character_id, (chosen or {}).get("clip_key"))
+
+    # 무엇이 실제로 화면에 나갔는지 남긴다.
+    #
+    # 지금까지는 로그 줄로만 흘러가 컨테이너를 재시작하면 사라졌고, 그나마도
+    # 모델이 제출한 순위만 찍혀서 규칙 계층이 최종적으로 무엇을 골랐는지는
+    # 알 수 없었다. 어떤 단계의 어떤 클립이 실제로 쓰이는지 세려면 이게 있어야 한다.
+    # 기록은 큐에 던지고 즉시 반환한다 — 통화를 붙잡지 않는다.
+    events.record(
+        "clip.pick",
+        member_id=member_id,
+        character_id=character_id,
+        detail={
+            "stage": stage,
+            "clip_key": (chosen or {}).get("clip_key") or "none",
+            "kind": "emotion" if chosen is not None else "speaking",
+            "mood": (chosen or {}).get("mood"),
+        },
+    )
+
     if chosen is not None:
         return FollowupPickResponse(
             clip=PlaybackClip(**{k: chosen.get(k) for k in ("clip_key", "url", "reverse_url", "title", "mood")}),

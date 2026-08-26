@@ -11,6 +11,7 @@ from app.api.routes import (
     health,
     likes,
     members,
+    clip_usage,
     devlog,
     push,
     trace,
@@ -31,6 +32,7 @@ api_router.include_router(push.router)
 # 개발용 판단 로그 페이지. 운영에서 열면 대사가 노출된다.
 if get_settings().debug:
     api_router.include_router(devlog.router)
+    api_router.include_router(clip_usage.router)
 api_router.include_router(trace.router)
 api_router.include_router(follows.router)
 api_router.include_router(shorts.router)
