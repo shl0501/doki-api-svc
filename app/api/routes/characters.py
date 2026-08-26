@@ -165,6 +165,7 @@ async def get_character(
         profile_photo_url=result.profile_photo_url,
         profile_video_url=result.profile_video_url,
         stage_preview_urls=result.stage_preview_urls,
+        available_stages=result.available_stages,
         stage_success_urls=result.stage_success_urls,
         stage_fail_urls=result.stage_fail_urls,
         call_enabled=result.character.call_enabled,
