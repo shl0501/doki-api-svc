@@ -136,3 +136,13 @@ VARIANTS["nojudge_only"] = Variant(
 VARIANTS["all_in"] = Variant(
     "all_in", "gemini", "gemini-3.1-flash-lite", "none",
     _compose(_drop_judgment, _slim("keyonly")), context_rewrite=_last_pair)
+
+
+# TTFT 가 지연의 91% 라, 제공자를 바꾸면 그 부분이 통째로 달라진다.
+# 운영 프롬프트·맥락 그대로 두고 모델만 갈아 본다(판단문은 이미 뺀 구성).
+VARIANTS["oai_41nano"] = Variant(
+    "oai_41nano", "openai", "gpt-4.1-nano", None, _drop_judgment_only)
+VARIANTS["oai_5nano"] = Variant(
+    "oai_5nano", "openai", "gpt-5-nano", "minimal", _drop_judgment_only)
+VARIANTS["oai_41mini"] = Variant(
+    "oai_41mini", "openai", "gpt-4.1-mini", None, _drop_judgment_only)

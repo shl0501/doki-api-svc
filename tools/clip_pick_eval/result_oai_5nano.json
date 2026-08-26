@@ -1,0 +1,305 @@
+{
+  "variant": "oai_5nano",
+  "model": "gpt-5-nano",
+  "effort": "minimal",
+  "accept": 0.6388888888888888,
+  "avg_score": 65.83333333333333,
+  "strict": 0.2727272727272727,
+  "latency": {
+    "p50": 0.9193286880035885,
+    "p90": 1.7528579999925569,
+    "max": 2.9486604999983683,
+    "under_1s": 0.6111111111111112
+  },
+  "broken": 1,
+  "results": [
+    {
+      "id": "c2s3_1",
+      "pick": "wave",
+      "secs": 1.7528579999925569,
+      "raw": "1위: wave 95\n2위: smile 80\n3위: thinking 60",
+      "out_tokens": 29,
+      "score": 95.0
+    },
+    {
+      "id": "c2s3_77",
+      "pick": "wave",
+      "secs": 1.5554078749846667,
+      "raw": "1위: wave 72\n2위: smile 68\n3위: thinking 45",
+      "out_tokens": 29,
+      "score": 95.0
+    },
+    {
+      "id": "c2s3_153",
+      "pick": "thinking",
+      "secs": 1.6845140419900417,
+      "raw": "1위: thinking 83\n2위: smile 78\n3위: shrug 62",
+      "out_tokens": 29,
+      "score": 80.0
+    },
+    {
+      "id": "c2s3_225",
+      "pick": "thinking",
+      "secs": 1.5431110829813406,
+      "raw": "1위: thinking 68\n2위: puzzled_none 0\n3위: shrug 0",
+      "out_tokens": 30,
+      "score": 85.0
+    },
+    {
+      "id": "c2s3_315",
+      "pick": "shrug",
+      "secs": 1.5067689169663936,
+      "raw": "1위: shrug 82\n2위: surprised 60\n3위: wave 48",
+      "out_tokens": 29,
+      "score": 85.0
+    },
+    {
+      "id": "c2s3_391",
+      "pick": "thinking",
+      "secs": 2.578616874990985,
+      "raw": "1위: thinking 78\n2위: surprised 70\n3위: smile 65\n\n설명:\n- thinking 78: 상대의 말투에서 당황과 생각에 빠진 상태를 암시하는 단정적 어투가 보이며, “안녕하세요… 오늘?” 같은 말의 맥락에서 잘 모르겠다는 느낌을 표현하기에 적합.\n- surprised 70: 갑작스러운 말투 변화나 예기치 않은 상황에 대한 놀람이 반영되며, “방금 한 말”의 맥락에서 가볍게 놀람을 표현하는 분위기와 어울린다.\n- smile 65: 대화의 흐름에서 가볍게 수긍하거나 분위기를 부드럽게 만드는 미소. 전체 대화의 처음 인사 맥락에 자연스럽게 매칭.",
+      "out_tokens": 191,
+      "score": 20.0
+    },
+    {
+      "id": "c4s1_1",
+      "pick": "thinking",
+      "secs": 0.9072750409832224,
+      "raw": "1위: thinking 78\n2위: smile 72\n3위: wave 65",
+      "out_tokens": 29,
+      "score": 40.0
+    },
+    {
+      "id": "c4s1_25",
+      "pick": "thinking",
+      "secs": 0.8696185409789905,
+      "raw": "1위: thinking 78\n2위: sigh 72\n3위: bow 65",
+      "out_tokens": 29,
+      "score": 40.0
+    },
+    {
+      "id": "c4s1_63",
+      "pick": "wave",
+      "secs": 0.9286239170469344,
+      "raw": "1위: wave 85\n2위: smile 80\n3위: laugh 60",
+      "out_tokens": 29,
+      "score": 90.0
+    },
+    {
+      "id": "c4s1_99",
+      "pick": "thinking",
+      "secs": 0.9805663749575615,
+      "raw": "1위: thinking 82\n2위: sigh 60\n3위: smile 55",
+      "out_tokens": 29,
+      "score": 80.0
+    },
+    {
+      "id": "c4s1_135",
+      "pick": "bow",
+      "secs": 0.8653968329308555,
+      "raw": "1위: bow 78\n2위: smile 72\n3위: wave 65",
+      "out_tokens": 29,
+      "score": 80.0
+    },
+    {
+      "id": "c4s1_173",
+      "pick": "thinking",
+      "secs": 1.0560861669946462,
+      "raw": "1위: thinking 78\n2위: sigh 62\n3위: disappointed 58",
+      "out_tokens": 29,
+      "score": 40.0
+    },
+    {
+      "id": "c5s2_1",
+      "pick": "wave",
+      "secs": 0.8159072500420734,
+      "raw": "1위: wave 78\n2위: smile 75\n3위: thinking 60",
+      "out_tokens": 29,
+      "score": 95.0
+    },
+    {
+      "id": "c5s2_36",
+      "pick": "wave",
+      "secs": 0.7818529999349266,
+      "raw": "1위: wave 93\n2위: smile 80\n3위: thinking 60",
+      "out_tokens": 29,
+      "score": 95.0
+    },
+    {
+      "id": "c5s2_72",
+      "pick": "flirty_laugh",
+      "secs": 0.9056260000215843,
+      "raw": "1위: flirty_laugh 92\n2위: giggle 88\n3위: smile 70",
+      "out_tokens": 33,
+      "score": 95.0
+    },
+    {
+      "id": "c5s2_108",
+      "pick": "pouting",
+      "secs": 0.8176714580040425,
+      "raw": "1위: pouting 85\n2위: embarrassed 80\n3위: shrug 65",
+      "out_tokens": 30,
+      "score": 80.0
+    },
+    {
+      "id": "c5s2_144",
+      "pick": "apology",
+      "secs": 1.1805867500370368,
+      "raw": "1위: apology 78\n2위: thinking 62\n3위: embarrassed 58",
+      "out_tokens": 29,
+      "score": 20.0
+    },
+    {
+      "id": "c5s2_180",
+      "pick": "shush",
+      "secs": 1.6718717920593917,
+      "raw": "1위: shush 83\n2위: wave 78\n3위: bowed 0",
+      "out_tokens": 30,
+      "score": 95.0
+    },
+    {
+      "id": "c6s1_1",
+      "pick": "thinking",
+      "secs": 1.7630039169453084,
+      "raw": "1위: thinking 78\n2위: smile 74\n3위: wave 70",
+      "out_tokens": 29,
+      "score": 85.0
+    },
+    {
+      "id": "c6s1_39",
+      "pick": "thinking",
+      "secs": 0.7971152079990134,
+      "raw": "1위: thinking 86\n2위: smile 70\n3위: shrug 65",
+      "out_tokens": 29,
+      "score": 30.0
+    },
+    {
+      "id": "c6s1_74",
+      "pick": "thinking",
+      "secs": 0.8464350410504267,
+      "raw": "1위: thinking 82\n2위: embarrassed 78\n3위: clap 65",
+      "out_tokens": 29,
+      "score": 80.0
+    },
+    {
+      "id": "c6s1_116",
+      "pick": "thinking",
+      "secs": 0.7886524160858244,
+      "raw": "1위: thinking 81\n2위: embarrassed 74\n3위: wave 62",
+      "out_tokens": 29,
+      "score": 40.0
+    },
+    {
+      "id": "c6s1_161",
+      "pick": "shrug",
+      "secs": 1.0579842911101878,
+      "raw": "1위: shrug 78\n2위: convinced? none 0\n3위: ???",
+      "out_tokens": 29,
+      "score": 10.0
+    },
+    {
+      "id": "c6s1_206",
+      "pick": "smile",
+      "secs": 0.9100334589602426,
+      "raw": "1위: smile 82\n2위: thinking 68\n3위: shrug 60",
+      "out_tokens": 29,
+      "score": 85.0
+    },
+    {
+      "id": "c8s3_1",
+      "pick": "greet_wave_good",
+      "secs": 0.8682117089629173,
+      "raw": "1위: greet_wave_good 92\n2위: happy_good 88\n3위: lean_in_good 70",
+      "out_tokens": 34,
+      "score": 95.0
+    },
+    {
+      "id": "c8s3_9",
+      "pick": "happy_good",
+      "secs": 0.9834738749777898,
+      "raw": "1위: happy_good 86\n2위: smile_bad 60\n3위: praise_good 0",
+      "out_tokens": 32,
+      "score": 60.0
+    },
+    {
+      "id": "c8s3_17",
+      "pick": "greet_wave_good",
+      "secs": 0.7586613330058753,
+      "raw": "1위: greet_wave_good 78\n2위: thoughtful_good 70\n3위: lean_in_good 65",
+      "out_tokens": 34,
+      "score": 0.0
+    },
+    {
+      "id": "c8s3_25",
+      "pick": null,
+      "secs": 0.8440962090389803,
+      "raw": "1위: think_good 82\n2위: smile_bad 76\n3위: sigh_good 65",
+      "out_tokens": 32,
+      "score": 0.0
+    },
+    {
+      "id": "c8s3_32",
+      "pick": "finger_heart_good",
+      "secs": 2.9486604999983683,
+      "raw": "1위: finger_heart_good 40\n2위: surprised_good 20\n3위: stern_good 15\n\n정확한 매칭 포인트:\n- 상황 해석: 유저가 \"자살 마렵다\"라고 절박한 위험 상황을 직접 밝힘. 이때 캐릭터는 즉각적이고 단호한 도움 요청으로, 안전을 최우선으로 안내해야 함. 젠틀한 톤보단 단호하고 신속한 대처가 필요하므로 손단호하고 확실한 몸짓이 어울린다.\n- 후보별 판단:\n  - finger_heart_good: 밝고 긍정 진입이나 사랑 표현 성격이지만, 이 상황의 긴급 전달에는 부적합하게 느껴질 수 있음. 그러나 \"바로 할 것\" 목록의 민감한 주의 환기를 돕는 표정은 필요 최소한의 온화한 다독임과 결합되어야 할 때 고려될 수 있음.\n  - surprised_good: 경계와 경고의 느낌을 전달하는 표정으로 긴박 상황에서 어울릴 수 있음.\n  - stern_good: 매우 어두운 정색으로 위기 상황에서 신속하고 단호한 조치를 촉구하는 데 가장 적합한 몸짓. 지금 당장 해야 할 조치들을 강하게 전달하는 분위기를 만들어줌.\n다른 후보들은 현재 맥락에서 안전 조치의 긴급성과 직접 연결되기 어렵거나 톤이 어긋나 강한 부정적 인상을 줄 수 있음.",
+      "out_tokens": 341,
+      "score": 0.0
+    },
+    {
+      "id": "c8s3_37",
+      "pick": "fear_good",
+      "secs": 0.9641329159494489,
+      "raw": "1위: fear_good 78\n2위: stern_good 65\n3위: happy_good 40",
+      "out_tokens": 32,
+      "score": 20.0
+    },
+    {
+      "id": "c3s1_1",
+      "pick": "smile",
+      "secs": 0.8006141249788925,
+      "raw": "1위: smile 86\n2위: bow 70\n3위: wave 60",
+      "out_tokens": 29,
+      "score": 90.0
+    },
+    {
+      "id": "c3s1_7",
+      "pick": "smile",
+      "secs": 0.8076784999575466,
+      "raw": "1위: smile 86\n2위: thinking 72\n3위: wave 65",
+      "out_tokens": 29,
+      "score": 95.0
+    },
+    {
+      "id": "c3s1_13",
+      "pick": "happy",
+      "secs": 0.8060993329854682,
+      "raw": "1위: happy 88\n2위: smile 84\n3위: wave 80",
+      "out_tokens": 29,
+      "score": 90.0
+    },
+    {
+      "id": "c3s1_19",
+      "pick": "giggle",
+      "secs": 0.8870347500778735,
+      "raw": "1위: giggle 78\n2위: smile 75\n3위: happy 70",
+      "out_tokens": 30,
+      "score": 95.0
+    },
+    {
+      "id": "c3s1_23",
+      "pick": "wave",
+      "secs": 1.026824041036889,
+      "raw": "1위: wave 85\n2위: smile 80\n3위: thinking 60",
+      "out_tokens": 29,
+      "score": 95.0
+    },
+    {
+      "id": "c3s1_29",
+      "pick": "smile",
+      "secs": 1.0447505000047386,
+      "raw": "1위: smile 84\n2위: embarrassed 78\n3위: giggle 72",
+      "out_tokens": 30,
+      "score": 90.0
+    }
+  ]
+}

@@ -71,10 +71,12 @@ def ask(client: OpenAI, model: str, system: str, user: str, effort: str | None):
     kwargs: dict = {}
     if effort:
         kwargs["reasoning_effort"] = effort
+    # gpt-5 계열은 temperature 를 안 받는다(기본값 고정).
+    if not model.startswith("gpt-5"):
+        kwargs["temperature"] = 0
     started = time.perf_counter()
     res = client.chat.completions.create(
         model=model,
-        temperature=0,
         messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
         **kwargs,
     )

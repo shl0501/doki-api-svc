@@ -1,3 +1,4 @@
+import logging
 import random
 
 from typing import Annotated
@@ -32,6 +33,9 @@ from app.models.chatting.chatting_history import ChattingHistory
 from sqlalchemy import select
 from app.services.character import clip_picker
 from app.services.character.clip_picker import pick_clip
+
+#: 클립 선택 판단을 모아 보는 채널(dokilabs.ai). clip_picker 와 같은 곳에 남긴다.
+_decision = logging.getLogger("dokilabs.ai")
 from app.services.common.cursor import decode_cursor
 
 router = APIRouter(prefix="/api/v1", tags=["characters"])
@@ -283,6 +287,14 @@ async def pick_followup_clip(
                 who = "유저" if h.sender_type == "user" else "캐릭터"
                 lines.append(f"{who}: {h.content}")
     lines.append(f"캐릭터가 방금 한 말: {body.reply_text}")
+
+    # 맥락이 어디서 왔는지 남긴다. 앱이 실어 보내면 app, 옛 버전이라 DB 를 읽었으면 db.
+    # 구버전 클라이언트가 아직 DB 경로로 도는지 이걸로만 알 수 있다.
+    _decision.info(
+        "ai.clip_pick.context source=%s lines=%d",
+        "app" if body.user_message.strip() else ("db" if len(lines) > 1 else "none"),
+        len(lines),
+    )
 
     # 후보를 미리 깎지 않는다. 모델은 전부 보고 상위 3개를 점수와 함께 돌려주고,
     # 반복 회피는 그 순위 위에서 규칙이 판단한다 — 1위가 압도적이면 반복도 허용한다.
