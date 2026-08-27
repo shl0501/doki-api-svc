@@ -7,6 +7,7 @@ from app.models.character.character import Character
 from app.models.character.character_clip import CharacterClip
 from app.models.character.character_follow import CharacterFollow
 from app.models.character.character_media import ProfileUsage
+from app.models.character.character_stage import CharacterStage
 from app.models.gallery.gallery import Gallery
 from app.services import storage
 from app.services.character.media import list_media_links
@@ -24,10 +25,16 @@ class CharacterProfileResult:
     stage_preview_urls: dict[str, str] = field(default_factory=dict)
     #: 실제로 세트가 있어 통화를 걸 수 있는 단계. 앱의 단계 선택은 이 목록만 본다.
     available_stages: list[int] = field(default_factory=list)
+    #: 단계 카드에 필요한 것들 — 이름·종류. 세트가 있는 단계만 담는다.
+    #: 잠금 여부는 회원 진행을 아는 라우트가 얹는다.
+    stage_options: list[dict] = field(default_factory=list)
     # 관계 단계 → 그 단계 미션의 결말 영상(ADR-0015). 통화가 끝나 성패가 갈릴 때 튼다.
     # 아직 안 만든 단계는 키가 없고, 클라이언트는 없으면 결말 영상 없이 넘어간다.
     stage_success_urls: dict[str, str] = field(default_factory=dict)
     stage_fail_urls: dict[str, str] = field(default_factory=dict)
+    # 관계 단계 → 그 단계의 대표 사진. 카드를 여러 장 띄우는 화면(옷 고르기 등)이
+    # 영상 대신 쓴다. 아직 안 만든 단계는 키가 없다.
+    stage_photo_urls: dict[str, str] = field(default_factory=dict)
 
 
 #: 이 편수 미만인 단계는 "세트가 없다"고 본다. 대기·말하기만 있고 감정 클립이
@@ -83,10 +90,12 @@ async def get_character_profile(
     stage_preview_urls: dict[str, str] = {}
     stage_success_urls: dict[str, str] = {}
     stage_fail_urls: dict[str, str] = {}
+    stage_photo_urls: dict[str, str] = {}
     stage_slots = {
         ProfileUsage.STAGE_PREVIEW: stage_preview_urls,
         ProfileUsage.STAGE_SUCCESS: stage_success_urls,
         ProfileUsage.STAGE_FAIL: stage_fail_urls,
+        ProfileUsage.STAGE_PHOTO: stage_photo_urls,
     }
     for cm, key in await list_media_links(
         db,
@@ -104,14 +113,41 @@ async def get_character_profile(
             # — 프로필 사진·영상과 같은 규칙이라 화면들이 같은 파일을 가리킨다.
             stage_slots[cm.usage_type].setdefault(str(cm.stage), storage.public_url(key))
 
+    # 단계 이름·종류. 앱이 "여자친구"·"특전" 같은 이름을 코드에 박지 않게 서버가 준다 —
+    # 특전(4단계)은 앱의 이름 배열이 3개뿐이라 이름이 없어 표시가 안 됐다.
+    stage_rows = (
+        await db.execute(
+            select(
+                CharacterStage.stage_no,
+                CharacterStage.kind,
+                CharacterStage.label,
+                CharacterStage.story,
+            )
+            .where(CharacterStage.character_id == character_id)
+            .order_by(CharacterStage.stage_no)
+        )
+    ).all()
+    labels = {int(no): (kind, label, story) for no, kind, label, story in stage_rows}
+    stage_options = [
+        {
+            "index": n,
+            "label": labels.get(n, ("relationship", f"{n}단계", None))[1],
+            "kind": labels.get(n, ("relationship", "", None))[0],
+            "story": labels.get(n, ("relationship", "", None))[2],
+        }
+        for n in available_stages
+    ]
+
     return CharacterProfileResult(
         character=character,
         gallery_count=gallery_count or 0,
         is_following=is_following,
         available_stages=available_stages,
+        stage_options=stage_options,
         profile_photo_url=profile_photo_url,
         profile_video_url=profile_video_url,
         stage_preview_urls=stage_preview_urls,
         stage_success_urls=stage_success_urls,
         stage_fail_urls=stage_fail_urls,
+        stage_photo_urls=stage_photo_urls,
     )

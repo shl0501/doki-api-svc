@@ -124,10 +124,10 @@ def _validate_profile_usage(usage_type: str, is_video: bool, stage: int | None) 
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"{usage_type}는 영상 파일이어야 합니다.",
         )
-    if usage_type == ProfileUsage.PROFILE_PHOTO and is_video:
+    if usage_type in ProfileUsage.IMAGE_ONLY and is_video:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="profile_photo는 이미지 파일이어야 합니다.",
+            detail=f"{usage_type}는 이미지 파일이어야 합니다.",
         )
     return usage_type
 

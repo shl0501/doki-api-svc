@@ -29,12 +29,20 @@ class ProfileUsage:
     # 단계마다 한 편씩이고, 같은 단계로 다시 올리면 교체된다(stage_preview 와 같은 규칙).
     STAGE_SUCCESS = "stage_success"  # 미션을 깼을 때
     STAGE_FAIL = "stage_fail"  # 미션을 놓쳤을 때
+    # 관계 단계별 대표 사진 → media_type='image', stage 필수.
+    # stage_preview 와 같은 자리를 가리키지만 정지 화면이다. 옷 고르기처럼 카드를 여러 장
+    # 동시에 띄우는 화면에서 영상 여러 편을 받는 건 무겁다 — 거기서는 이 사진을 쓴다.
+    STAGE_PHOTO = "stage_photo"
 
-    ALL = frozenset({EXPLORE_VIDEO, PROFILE_PHOTO, STAGE_PREVIEW, STAGE_SUCCESS, STAGE_FAIL})
+    ALL = frozenset(
+        {EXPLORE_VIDEO, PROFILE_PHOTO, STAGE_PREVIEW, STAGE_SUCCESS, STAGE_FAIL, STAGE_PHOTO}
+    )
     # stage 값을 반드시 함께 받아야 하는 슬롯.
-    STAGE_SCOPED = frozenset({STAGE_PREVIEW, STAGE_SUCCESS, STAGE_FAIL})
+    STAGE_SCOPED = frozenset({STAGE_PREVIEW, STAGE_SUCCESS, STAGE_FAIL, STAGE_PHOTO})
     # 영상이어야 하는 슬롯.
     VIDEO_ONLY = frozenset({EXPLORE_VIDEO, STAGE_PREVIEW, STAGE_SUCCESS, STAGE_FAIL})
+    # 이미지여야 하는 슬롯.
+    IMAGE_ONLY = frozenset({PROFILE_PHOTO, STAGE_PHOTO})
 
 
 class CharacterMedia(Base):

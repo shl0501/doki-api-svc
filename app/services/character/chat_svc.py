@@ -97,6 +97,7 @@ async def journey_stage(member_id: int, character_id: int) -> int | None:
 
 import asyncio
 import uuid
+from dataclasses import dataclass
 
 
 def _headers(member_id: int) -> dict[str, str]:
@@ -129,7 +130,44 @@ async def _is_usable(client: httpx.AsyncClient, member_id: int, run_id: str) -> 
     return active and (remaining is None or remaining > 0)
 
 
+@dataclass(frozen=True)
+class Settlement:
+    """정산 결과. 통화의 성패가 여기서 정해진다."""
+
+    #: PASS 면 그 챕터를 깬 것이다.
+    passed: bool
+    #: 4축 최종값. 누적 호감도에 더할 재료다.
+    axes: dict | None = None
+    #: 왜 그렇게 판정됐는지. 실패 사유를 화면에 쓰려면 이걸 본다.
+    reason_codes: tuple[str, ...] = ()
+    #: 정산 뒤 열린 다음 챕터. 없으면 그대로다.
+    next_chapter_id: str | None = None
+    #: 캐릭터의 마지막 대사(수락·거절). 결말 화면에 띄울 수 있다.
+    dialogue: str | None = None
+
+
+async def finalize_run(member_id: int, run_id: str) -> Settlement | None:
+    """판을 닫고 성패를 받아 온다. 실패하면 None — 호출부가 판단을 대신해야 한다."""
+    body = await _finalize_raw(member_id, run_id)
+    if body is None:
+        return None
+    settlement = body.get("settlement") or {}
+    return Settlement(
+        passed=(settlement.get("outcome") == "PASS"),
+        axes=(body.get("relationship") or {}).get("axes") or None,
+        reason_codes=tuple(settlement.get("reasonCodes") or ()),
+        next_chapter_id=body.get("unlockedChapterId"),
+        dialogue=body.get("characterDialogue"),
+    )
+
+
 async def _finalize(member_id: int, run_id: str) -> dict | None:
+    """4축만 필요한 자리(배경 정산)를 위한 얇은 겉면."""
+    body = await _finalize_raw(member_id, run_id)
+    return (body.get("relationship") or {}).get("axes") if body else None
+
+
+async def _finalize_raw(member_id: int, run_id: str) -> dict | None:
     """턴을 다 쓴 run 을 정산한다.
 
     chat-svc 는 여기서 4축을 평가해 챕터를 PASSED/FAILED 로 확정한다. 이걸 안 부르면
@@ -155,7 +193,7 @@ async def _finalize(member_id: int, run_id: str) -> dict | None:
                     (body.get("chapter") or {}).get("status"),
                     (body.get("relationship") or {}).get("stage"),
                 )
-                return (body.get("relationship") or {}).get("axes") or None
+                return body
             logger.warning("chat_svc.finalize status=%s run=%s", res.status_code, run_id)
     except Exception:  # noqa: BLE001
         logger.warning("chat_svc.finalize_failed run=%s", run_id, exc_info=True)
@@ -164,6 +202,27 @@ async def _finalize(member_id: int, run_id: str) -> dict | None:
 
 def base_or_empty() -> str:
     return _base() or ""
+
+
+async def active_run(member_id: int, character_id: int) -> str | None:
+    """이 사람의 진행 중인 판. 없으면 None."""
+    base, slug = _base(), slug_for(character_id)
+    if not (base and slug):
+        return None
+    try:
+        async with httpx.AsyncClient(timeout=get_settings().chat_svc_timeout_seconds) as client:
+            res = await client.get(
+                f"{base}/v1/me/characters/{slug}/journey", headers=_headers(member_id)
+            )
+        if res.status_code != 200:
+            return None
+        return next(
+            (c["activeRunId"] for c in (res.json().get("chapters") or []) if c.get("activeRunId")),
+            None,
+        )
+    except Exception:  # noqa: BLE001 — 못 찾으면 판정을 못 할 뿐이다
+        logger.warning("chat_svc.active_run_failed character=%s", character_id, exc_info=True)
+        return None
 
 
 

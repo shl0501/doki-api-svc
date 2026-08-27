@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_member_id_allow_dev, get_optional_member_id
 from app.api.schemas.action import CharacterActionItem, CharacterActionListResponse
 from app.api.schemas.call_video import CallVideosResponse
-from app.api.schemas.character import CharacterProfileResponse
+from app.api.schemas.character import CallStageOption, CharacterProfileResponse
 from app.api.schemas.character_list import CharacterCard, CharacterListResponse
 from app.services.character.relationship import get_affinity, get_stage
 from app.api.schemas.clip import CallClipsResponse
@@ -148,6 +148,31 @@ async def get_character(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="캐릭터를 찾을 수 없습니다.",
         )
+    stage = await get_stage(db, member_id=member_id, character_id=character_id)
+
+    # 잠금은 진행으로 정한다.
+    #
+    #   관계 단계  깬 만큼 열린다. 1단계는 늘 열려 있어야 통화를 시작할 수 있다.
+    #   특전      관계 단계를 전부 깬 뒤에 열린다 — 여자친구 이후의 자리다.
+    relationship_top = max(
+        (o["index"] for o in result.stage_options if o["kind"] != "bonus"), default=0
+    )
+    stages = [
+        CallStageOption(
+            index=o["index"],
+            label=o["label"],
+            kind=o["kind"],
+            unlocked=(
+                stage >= relationship_top
+                if o["kind"] == "bonus"
+                else (o["index"] <= max(stage, 1))
+            ),
+            preview_url=result.stage_preview_urls.get(str(o["index"])),
+            photo_url=result.stage_photo_urls.get(str(o["index"])),
+        )
+        for o in result.stage_options
+    ]
+
     return CharacterProfileResponse(
         id=result.character.id,
         name=result.character.name,
@@ -165,11 +190,13 @@ async def get_character(
         profile_photo_url=result.profile_photo_url,
         profile_video_url=result.profile_video_url,
         stage_preview_urls=result.stage_preview_urls,
-        available_stages=result.available_stages,
+        available_stages=[o.index for o in stages if o.unlocked],
         stage_success_urls=result.stage_success_urls,
         stage_fail_urls=result.stage_fail_urls,
+        stage_photo_urls=result.stage_photo_urls,
         call_enabled=result.character.call_enabled,
-        stage=await get_stage(db, member_id=member_id, character_id=character_id),
+        stage=stage,
+        stages=stages,
         affinity=await get_affinity(db, member_id=member_id, character_id=character_id),
     )
 

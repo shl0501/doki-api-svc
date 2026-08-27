@@ -82,6 +82,11 @@ class CallResponse(BaseModel):
     #: mission_cleared 에 맞는 쪽이다. 아직 안 만든 단계면 null 이고, 그러면 앱은
     #: 결말 영상 없이 넘어간다.
     result_video_url: Optional[str] = None
+    #: 정산이 만든 캐릭터의 마지막 대사(수락·거절). chat-svc 가 판정과 함께 쓴다.
+    #: 앱이 고백 문장을 지어내 채팅으로 보내는 대신 이걸 결말 화면에 띄운다.
+    final_dialogue: Optional[str] = None
+    #: 왜 그렇게 판정됐는지. 실패 안내에 쓴다.
+    reason_codes: list[str] = []
 
 
 class SendMessageRequest(BaseModel):

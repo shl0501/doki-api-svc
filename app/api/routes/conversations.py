@@ -100,12 +100,13 @@ async def end(
     db: AsyncSession = Depends(get_db),
     member_id: int = Depends(get_required_member_id),
 ):
-    call = await end_call(
+    ended = await end_call(
         db,
         member_id=member_id,
         call_id=call_id,
         mission_cleared=body.mission_cleared if body else None,
     )
+    call = ended.call
     stage = await get_stage(db, member_id=member_id, character_id=call.character_id)
     # 판정이 났으면 그 결과를 보여 줄 영상을 함께 준다. 아직 안 만든 단계면 null 이고
     # 앱은 결말 영상 없이 넘어간다 — 영상이 없다고 판정이 막히면 안 된다.
@@ -124,6 +125,8 @@ async def end(
         mission_cleared=call.mission_cleared,
         stage=stage,
         result_video_url=result_video_url,
+        final_dialogue=ended.final_dialogue,
+        reason_codes=list(ended.reason_codes),
     )
 
 

@@ -1,3 +1,5 @@
+import logging
+from dataclasses import dataclass
 from datetime import datetime, timezone
 
 from fastapi import HTTPException, status
@@ -14,6 +16,8 @@ from app.models.media.media import Media
 from app.models.video.video_chatting import VideoChatting
 from app.services.character import chat_svc, clip_picker, relationship
 from app.services.observability import events
+
+logger = logging.getLogger(__name__)
 from app.services.character.photo import ORIGINAL, unlocked_photo_ids
 from app.services.character.profile_photo import profile_photo_urls
 from app.services.character.photo_plan import PHOTO_MESSAGE_TYPE
@@ -193,25 +197,67 @@ async def start_call(db: AsyncSession, *, member_id: int, character_id: int) -> 
     return call
 
 
+@dataclass(frozen=True)
+class EndedCall:
+    """끝난 통화 + 그 판의 정산 결과."""
+
+    call: VideoChatting
+    #: 캐릭터의 마지막 대사(수락·거절). chat-svc 가 판정과 함께 쓴다.
+    final_dialogue: str | None = None
+    reason_codes: tuple[str, ...] = ()
+
+
 async def end_call(
     db: AsyncSession, *, member_id: int, call_id: int, mission_cleared: bool | None = None
-) -> VideoChatting:
-    """통화를 끝낸다. `mission_cleared` 가 참이면 이 판이 도전한 단계까지 관계를 올린다.
+) -> EndedCall:
+    """통화를 끝내고 **성패를 확정한다.**
 
-    판정 자체는 아직 서버가 하지 않는다(ADR-0015 Open Questions). 지금은 클라이언트가
-    고백 성공 여부를 알려 주고, 서버는 그 결과를 기록하고 단계를 올린다.
+    판정은 chat-svc 가 한다. 여기서 판을 닫으면(`finalize`) 저쪽이 그동안 쌓인 4축과
+    근거를 보고 PASS/FAIL 을 낸다. 그 값으로 단계를 올리고 DB 에 적는다.
+
+    `mission_cleared` 는 **폴백일 뿐이다.** chat-svc 를 안 쓰는 캐릭터이거나 정산이
+    실패했을 때만 쓴다 — 예전에는 이 값이 사실상 정본이라, 고백 버튼만 누르면
+    대화 내용과 무관하게 항상 성공이었다.
     """
     call = await db.get(VideoChatting, call_id)
     if call is None or call.member_id != member_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="통화를 찾을 수 없습니다.")
     if call.status == "ended":
-        return call  # 이미 종료 — 재마커 방지
+        return EndedCall(call)  # 이미 종료 — 재마커 방지
     call.ended_at = datetime.now(timezone.utc)
     call.status = "ended"
 
-    if mission_cleared is not None:
-        call.mission_cleared = mission_cleared
-        if mission_cleared and call.mission_stage:
+    # 판을 닫고 판정을 받는다. 이 호출이 없으면 챕터가 RESOLVING 에 갇히고,
+    # 다음 통화가 그 판을 물고 들어간다.
+    verdict: bool | None = None
+    final_dialogue: str | None = None
+    reason_codes: tuple[str, ...] = ()
+    run_id = await chat_svc.active_run(member_id, call.character_id)
+    if run_id:
+        settled = await chat_svc.finalize_run(member_id, run_id)
+        if settled is not None:
+            verdict = settled.passed
+            final_dialogue = settled.dialogue
+            reason_codes = settled.reason_codes
+            logger.info(
+                "call.settled call=%s character=%s outcome=%s reasons=%s",
+                call.id,
+                call.character_id,
+                "PASS" if settled.passed else "FAIL",
+                ",".join(settled.reason_codes) or "-",
+            )
+            if settled.axes:
+                await relationship.settle_run(
+                    db,
+                    member_id=member_id,
+                    character_id=call.character_id,
+                    axes=settled.axes,
+                )
+
+    cleared = verdict if verdict is not None else mission_cleared
+    if cleared is not None:
+        call.mission_cleared = cleared
+        if cleared and call.mission_stage:
             # max() 로 올린다 — 같은 통화를 두 번 끝내도 두 단계 오르지 않는다.
             await relationship.advance_stage(
                 db,
@@ -230,4 +276,4 @@ async def end_call(
             )
         )
     await db.flush()
-    return call
+    return EndedCall(call, final_dialogue, reason_codes)
