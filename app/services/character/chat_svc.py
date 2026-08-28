@@ -228,11 +228,23 @@ def reset_for_new_call(member_id: int, character_id: int, slug: str | None) -> N
     running = _resets.get(key)
     if running is not None and not running.done():
         return
-    _resets[key] = asyncio.create_task(_close_active_run(member_id, character_id))
+    task = asyncio.create_task(_close_active_run(member_id, character_id, slug))
+    # **실패를 삼키지 않는다.** 배경 태스크는 예외가 나도 아무도 안 본다. 실제로
+    # 삭제된 함수를 부르고 있었는데(NameError) 조용히 죽어, 통화를 새로 시작해도
+    # 지난 판이 안 접히고 대화가 이어졌다.
+    task.add_done_callback(_log_reset_failure)
+    _resets[key] = task
 
 
-async def _close_active_run(member_id: int, character_id: int) -> None:
-    base, slug = _base(), slug_for(character_id)
+def _log_reset_failure(task: asyncio.Task) -> None:
+    if task.cancelled():
+        return
+    if (error := task.exception()) is not None:
+        logger.error("chat_svc.reset_failed", exc_info=error)
+
+
+async def _close_active_run(member_id: int, character_id: int, slug: str) -> None:
+    base = _base()
     if not (base and slug):
         return
     try:
@@ -277,17 +289,7 @@ async def ensure_run(
 
     journey 의 `activeRunId` 를 먼저 본다 — 열린 run 이 있는데 새로 만들면 409 다.
     """
-    # 새 통화가 지난 판을 접는 중이면 끝날 때까지 기다린다. 안 기다리면 접히는
-    # 도중의 run 을 집어서 첫 마디가 지난 판에 들어간다.
-    pending = _resets.get((member_id, character_id))
-    if pending is not None and not pending.done():
-        try:
-            await pending
-        except Exception:  # noqa: BLE001
-            pass
-
-    # 턴을 다 써서 배경 정산이 걸린 판이 있으면 그것도 기다린다.
-    await await_finalize(member_id, character_id)
+    await _settle_pending(member_id, character_id)
     return await _open_run(member_id, character_id, slug, prefix="chat_svc")
 
 
@@ -305,9 +307,28 @@ def pick_chapter(chapters: list[dict]) -> str | None:
 
 
 async def ensure_run_for_stream(member_id: int, character_id: int, slug: str) -> str | None:
-    """대화 SSE 가 쓸 run. 배경 정산이 돌고 있으면 끝나기를 기다린 뒤 연다."""
-    await await_finalize(member_id, character_id)
+    """대화 SSE 가 쓸 run. 접히는 중이거나 정산 중인 판이 있으면 기다린 뒤 연다."""
+    await _settle_pending(member_id, character_id)
     return await _open_run(member_id, character_id, slug, prefix="chat_stream")
+
+
+async def _settle_pending(member_id: int, character_id: int) -> None:
+    """이 사람·이 캐릭터에 걸린 뒷정리가 끝나기를 기다린다.
+
+    **두 경로가 같이 지켜야 한다.** 통화 화면이 SSE 로 옮겨 가면서 이 대기가 스트림
+    쪽에 빠져 있었고, 그래서 통화를 새로 시작해도 접히기 전의 옛 run 을 집어 갔다 —
+    나갔다 들어와도 지난 대화를 기억했다.
+    """
+    # 새 통화가 지난 판을 접는 중이면 끝날 때까지. 안 기다리면 접히는 도중의 run 을
+    # 집어서 첫 마디가 지난 판에 들어간다.
+    pending = _resets.get((member_id, character_id))
+    if pending is not None and not pending.done():
+        try:
+            await pending
+        except Exception:  # noqa: BLE001
+            pass
+    # 턴을 다 써서 배경 정산이 걸린 판도 마찬가지다.
+    await await_finalize(member_id, character_id)
 
 
 async def _open_run(

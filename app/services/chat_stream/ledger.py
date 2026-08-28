@@ -154,6 +154,30 @@ class ChatStreamLedger:
         )
 
     @staticmethod
+    async def latest_run_id(
+        db: AsyncSession, *, member_id: int, character_id: int
+    ) -> str | None:
+        """이 사람이 이 캐릭터와 마지막으로 쓴 chat-svc run.
+
+        통화 종료가 판정을 받으려면 run 을 알아야 하는데, journey 의 `activeRunId` 는
+        **열린 판만** 알려 준다. 10턴을 다 써서 배경 정산이 이미 닫았으면 그 값이
+        비고, 그러면 정작 chat-svc 가 낸 PASS/FAIL 을 못 읽는다.
+
+        chat-svc 정산은 멱등이라 이미 끝난 판도 저장된 결과를 그대로 돌려준다.
+        그래서 닫혔든 아니든 마지막 run 을 찾아 그걸로 물어보면 된다.
+        """
+        return await db.scalar(
+            select(ChatStreamTurn.chat_svc_run_id)
+            .where(
+                ChatStreamTurn.member_id == member_id,
+                ChatStreamTurn.character_id == character_id,
+                ChatStreamTurn.chat_svc_run_id.is_not(None),
+            )
+            .order_by(ChatStreamTurn.created_at.desc(), ChatStreamTurn.id.desc())
+            .limit(1)
+        )
+
+    @staticmethod
     async def advance(
         db: AsyncSession,
         *,

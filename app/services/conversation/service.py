@@ -16,6 +16,7 @@ from app.models.media.file_store import FileStore
 from app.models.media.media import Media
 from app.models.video.video_chatting import VideoChatting
 from app.services.character import chat_svc, clip_picker, relationship
+from app.services.chat_stream.ledger import ChatStreamLedger
 from app.services.observability import events
 
 logger = logging.getLogger(__name__)
@@ -239,7 +240,18 @@ async def end_call(
     chat_slug = await db.scalar(
         select(Character.chat_character_id).where(Character.id == call.character_id)
     )
+    # 열린 판을 먼저 찾고, 없으면 마지막으로 쓴 판을 본다.
+    #
+    # 10턴을 다 쓰면 배경 정산이 판을 먼저 닫는다. 그러면 `active_run` 이 비어
+    # 판정을 못 받고, 앱의 추측("고백 안 했으니 실패")이 화면에 뜬다 — chat-svc 가
+    # PASS 를 냈어도 실패로 보였다. **성패의 정본은 chat-svc 다.**
+    #
+    # chat-svc 정산은 멱등이라 이미 닫힌 판도 저장된 결과를 그대로 돌려준다.
     run_id = await chat_svc.active_run(member_id, call.character_id, chat_slug)
+    if run_id is None:
+        run_id = await ChatStreamLedger.latest_run_id(
+            db, member_id=member_id, character_id=call.character_id
+        )
     if run_id:
         settled = await chat_svc.finalize_run(member_id, run_id)
         if settled is not None:
