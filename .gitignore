@@ -34,3 +34,6 @@ docs/db-explorer.html
 # Firebase 서비스 계정 키 — 절대 커밋 금지
 firebase-service-account*.json
 secrets/
+
+# .env 백업본. 비밀값이 들어 있어 절대 커밋하지 않는다.
+.env.bak*

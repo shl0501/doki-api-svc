@@ -9,10 +9,15 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, s
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import require_admin
 from app.api.schemas.admin import (
+    AdminCharacterCreate,
+    AdminCharacterListResponse,
+    AdminCharacterResponse,
+    AdminCharacterUpdate,
     AdminLoginRequest,
     AdminTokenResponse,
     DeleteResponse,
@@ -39,6 +44,7 @@ from app.services import storage
 from app.services.auth import create_admin_token, verify_admin_password
 from app.services.character import action as action_service
 from app.services.character import clip as clip_service
+from app.services.character import ledger as ledger_service
 from app.services.character import media as media_service
 from app.services.character import photo as photo_service
 from app.services.character import video as video_service
@@ -143,6 +149,85 @@ def admin_login(body: AdminLoginRequest):
         )
     logger.info("admin login success")
     return AdminTokenResponse(access_token=create_admin_token())
+
+
+@router.get(
+    "/characters",
+    response_model=AdminCharacterListResponse,
+    dependencies=[Depends(require_admin)],
+)
+async def admin_list_characters(db: AsyncSession = Depends(get_db)):
+    """원장 목록. 공개 API와 달리 chat_character_id(매핑 상태)를 노출한다."""
+    rows = await ledger_service.list_characters(db)
+    return AdminCharacterListResponse(
+        items=[AdminCharacterResponse.model_validate(r) for r in rows]
+    )
+
+
+async def _require_published_slug(slug: str | None) -> None:
+    """발행 안 된 슬러그를 원장에 넣으면 매 턴 404가 난다. API 레벨에서 막는다."""
+    if slug is None:
+        return
+    verdict = await ledger_service.verify_chat_slug(slug)
+    if verdict is False:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"chat-svc에 발행되지 않은 슬러그입니다: {slug}",
+        )
+    if verdict is None:
+        logger.warning("admin slug verify skipped (사유는 ledger 로그 참조) | slug=%s", slug)
+
+
+@router.post(
+    "/characters",
+    response_model=AdminCharacterResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_admin)],
+)
+async def admin_create_character(
+    body: AdminCharacterCreate, db: AsyncSession = Depends(get_db)
+):
+    await _require_published_slug(body.chat_character_id)
+    data = body.model_dump(exclude={"name", "handle", "voice_id"}, exclude_none=True)
+    try:
+        row = await ledger_service.create_character(
+            db, name=body.name, handle=body.handle, voice_id=body.voice_id, **data
+        )
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="고유값 충돌 또는 참조 무결성 위반(handle/슬러그 중복 또는 잘못된 voiceId)",
+        )
+    return AdminCharacterResponse.model_validate(row)
+
+
+@router.patch(
+    "/characters/{character_id}",
+    response_model=AdminCharacterResponse,
+    dependencies=[Depends(require_admin)],
+)
+async def admin_update_character(
+    character_id: int, body: AdminCharacterUpdate, db: AsyncSession = Depends(get_db)
+):
+    if "chat_character_id" in body.model_fields_set and body.chat_character_id is not None:
+        await _require_published_slug(body.chat_character_id)
+    fields = {k: getattr(body, k) for k in body.model_fields_set}
+    try:
+        row = await ledger_service.update_character(db, character_id, **fields)
+        if row is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="캐릭터를 찾을 수 없습니다."
+            )
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="고유값 충돌 또는 참조 무결성 위반(handle/슬러그 중복 또는 잘못된 voiceId)",
+        )
+    return AdminCharacterResponse.model_validate(row)
 
 
 def _storage_guard():

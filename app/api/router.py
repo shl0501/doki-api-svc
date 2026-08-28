@@ -5,7 +5,9 @@ from app.api.routes import (
     admin,
     auth,
     conversations,
+    conversation_stream,
     credits,
+    dev_chat,
     follows,
     gallery,
     health,
@@ -38,5 +40,8 @@ api_router.include_router(follows.router)
 api_router.include_router(shorts.router)
 api_router.include_router(gallery.router)
 api_router.include_router(conversations.router)
+api_router.include_router(conversation_stream.router)
+# 운영 SSE 중계의 저수준 진단용. 라우터 안에서 DEBUG 를 다시 확인한다.
+api_router.include_router(dev_chat.router)
 api_router.include_router(credits.router)
 api_router.include_router(likes.router)

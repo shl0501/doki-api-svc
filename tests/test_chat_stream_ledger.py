@@ -1,0 +1,522 @@
+from __future__ import annotations
+
+import asyncio
+from datetime import datetime
+from pathlib import Path
+from runpy import run_path
+
+import pytest
+from sqlalchemy import BigInteger, CheckConstraint, DateTime, Index, String, Text, select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.compiler import compiles
+
+import app.models  # noqa: F401 — Base.metadata.create_all 이 모든 테이블을 보게 한다.
+from app.db.base import Base
+from app.models.character.character import Character
+from app.models.chatting.chat_stream_turn import ChatStreamTurn
+from app.models.chatting.chatting_room import ChattingRoom
+from app.models.member.member import Member
+from app.models.member.member_character import MemberCharacter
+from app.models.media.voice import Voice
+from app.services.chat_stream.ledger import AdmitTurnResult, ChatStreamLedger, ClientMessageIdReused
+from app.services.chat_stream.types import StreamTurnStatus
+
+
+@compiles(BigInteger, "sqlite")
+def _sqlite_bigint(type_, compiler, **kw):  # noqa: ARG001
+    # SQLite는 INTEGER PRIMARY KEY 만 자동증가한다. BIGINT 로 렌더하면 id 가 NULL 이 된다.
+    return "INTEGER"
+
+
+@pytest.fixture
+async def db():
+    engine = create_async_engine("sqlite+aiosqlite://")
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    maker = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+    async with maker() as session:
+        yield session
+    await engine.dispose()
+
+
+async def _seed_room(db: AsyncSession, *, nickname: str) -> tuple[Member, Character, ChattingRoom]:
+    member = Member(nickname=nickname)
+    voice = Voice(description=f"{nickname} voice")
+    character = Character(name="캐릭터", handle=f"character-{nickname}", voice=voice)
+    member_character = MemberCharacter(member=member, character=character)
+    room = ChattingRoom(
+        member=member,
+        character=character,
+        member_character=member_character,
+    )
+    db.add(room)
+    await db.flush()
+    return member, character, room
+
+
+async def _file_engine(path: Path):
+    engine = create_async_engine(f"sqlite+aiosqlite:///{path}")
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    return engine
+
+
+async def _seed_committed_turn(engine, *, nickname: str, client_message_id: str):
+    maker = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+    async with maker() as session:
+        member, character, room = await _seed_room(session, nickname=nickname)
+        result = await ChatStreamLedger.admit(
+            session,
+            member_id=member.id,
+            character_id=character.id,
+            chatting_room_id=room.id,
+            client_message_id=client_message_id,
+            user_message="안녕",
+        )
+        await session.commit()
+        return member.id, character.id, room.id, result.turn.id
+
+
+def test_chat_stream_turn_schema_and_migration_chain():
+    table = ChatStreamTurn.__table__
+    columns = table.c
+
+    assert isinstance(columns.id.type, String)
+    assert columns.id.type.length == 36
+    assert isinstance(columns.member_id.type, BigInteger)
+    assert isinstance(columns.character_id.type, BigInteger)
+    assert isinstance(columns.chatting_room_id.type, BigInteger)
+    assert isinstance(columns.client_message_id.type, String)
+    assert columns.client_message_id.type.length == 128
+    assert isinstance(columns.user_message.type, Text)
+    assert isinstance(columns.chat_svc_run_id.type, String)
+    assert columns.chat_svc_run_id.type.length == 128
+    assert isinstance(columns.generation_job_id.type, String)
+    assert columns.generation_job_id.type.length == 128
+    assert isinstance(columns.status.type, String)
+    assert columns.status.type.length == 24
+    assert isinstance(columns.last_event_id.type, BigInteger)
+    assert isinstance(columns.terminal_event_id.type, BigInteger)
+    assert isinstance(columns.created_at.type, DateTime)
+    assert columns.created_at.type.timezone is True
+    assert isinstance(columns.updated_at.type, DateTime)
+    assert columns.updated_at.type.timezone is True
+
+    constraints = {constraint.name: constraint for constraint in table.constraints}
+    assert "uq_chat_stream_turn_member_client_message" in constraints
+    assert "ck_chat_stream_turn_status" in constraints
+    assert isinstance(constraints["ck_chat_stream_turn_status"], CheckConstraint)
+    assert "status IN ('pending','streaming','completed','failed')" in str(
+        constraints["ck_chat_stream_turn_status"].sqltext
+    )
+
+    indexes = {index.name: index for index in table.indexes}
+    assert isinstance(indexes["ix_chat_stream_turn_status"], Index)
+    assert isinstance(indexes["ix_chat_stream_turn_member_character_created"], Index)
+
+    migration = run_path(
+        str(Path(__file__).parents[1] / "alembic/versions/033_chat_stream_turn.py")
+    )
+    assert migration["revision"] == "033_chat_stream_turn"
+    assert migration["down_revision"] == "032_chat_character_id"
+
+
+async def test_admit_normalizes_and_replays_by_member_client_id(db):
+    member, character, room = await _seed_room(db, nickname="owner")
+
+    result = await ChatStreamLedger.admit(
+        db,
+        member_id=member.id,
+        character_id=character.id,
+        chatting_room_id=room.id,
+        client_message_id=" m-1 ",
+        user_message=" 안녕 ",
+    )
+    assert result.created is True
+    assert result.turn.status == StreamTurnStatus.PENDING
+    assert result.turn.client_message_id == "m-1"
+    assert result.turn.user_message == "안녕"
+
+    replay = await ChatStreamLedger.admit(
+        db,
+        member_id=member.id,
+        character_id=character.id,
+        chatting_room_id=room.id,
+        client_message_id="m-1",
+        user_message="안녕",
+    )
+    assert replay.created is False
+    assert replay.turn.id == result.turn.id
+
+
+async def test_admit_rejects_reusing_client_message_id_for_different_request(db):
+    member, character, room = await _seed_room(db, nickname="owner")
+    await ChatStreamLedger.admit(
+        db,
+        member_id=member.id,
+        character_id=character.id,
+        chatting_room_id=room.id,
+        client_message_id="m-1",
+        user_message="안녕",
+    )
+
+    with pytest.raises(ClientMessageIdReused, match="m-1"):
+        await ChatStreamLedger.admit(
+            db,
+            member_id=member.id,
+            character_id=character.id,
+            chatting_room_id=room.id,
+            client_message_id=" m-1 ",
+            user_message="다른 메시지",
+        )
+
+
+async def test_owned_hides_another_members_turn(db):
+    member, character, room = await _seed_room(db, nickname="owner")
+    other_member, _, other_room = await _seed_room(db, nickname="other")
+    result = await ChatStreamLedger.admit(
+        db,
+        member_id=member.id,
+        character_id=character.id,
+        chatting_room_id=room.id,
+        client_message_id="m-1",
+        user_message="안녕",
+    )
+
+    assert (
+        await ChatStreamLedger.owned(
+            db,
+            turn_id=result.turn.id,
+            member_id=other_member.id,
+            character_id=character.id,
+        )
+        is None
+    )
+    assert (
+        await ChatStreamLedger.owned(
+            db,
+            turn_id=result.turn.id,
+            member_id=member.id,
+            character_id=character.id,
+        )
+    ).id == result.turn.id
+    assert other_room.id != room.id
+
+
+async def test_bind_run_and_advance_keep_cursor_monotonic(db):
+    member, character, room = await _seed_room(db, nickname="owner")
+    result = await ChatStreamLedger.admit(
+        db,
+        member_id=member.id,
+        character_id=character.id,
+        chatting_room_id=room.id,
+        client_message_id="m-1",
+        user_message="안녕",
+    )
+
+    bound = await ChatStreamLedger.bind_run(db, turn_id=result.turn.id, run_id="run-1")
+    assert bound.chat_svc_run_id == "run-1"
+    assert bound.status == StreamTurnStatus.PENDING
+
+    advanced = await ChatStreamLedger.advance(
+        db,
+        turn_id=result.turn.id,
+        event_id=4,
+        generation_job_id="job-1",
+    )
+    assert advanced.status == StreamTurnStatus.STREAMING
+    assert advanced.last_event_id == 4
+    assert advanced.generation_job_id == "job-1"
+
+    older = await ChatStreamLedger.advance(
+        db,
+        turn_id=result.turn.id,
+        event_id=2,
+        generation_job_id=None,
+    )
+    assert older.last_event_id == 4
+    assert older.generation_job_id == "job-1"
+
+
+async def test_unfinished_returns_only_pending_and_streaming_rows(db):
+    member, character, room = await _seed_room(db, nickname="owner")
+    pending = await ChatStreamLedger.admit(
+        db,
+        member_id=member.id,
+        character_id=character.id,
+        chatting_room_id=room.id,
+        client_message_id="pending",
+        user_message="첫째",
+    )
+    streaming = await ChatStreamLedger.admit(
+        db,
+        member_id=member.id,
+        character_id=character.id,
+        chatting_room_id=room.id,
+        client_message_id="streaming",
+        user_message="둘째",
+    )
+    await ChatStreamLedger.advance(db, turn_id=streaming.turn.id, event_id=1)
+    completed = await ChatStreamLedger.admit(
+        db,
+        member_id=member.id,
+        character_id=character.id,
+        chatting_room_id=room.id,
+        client_message_id="completed",
+        user_message="셋째",
+    )
+    await ChatStreamLedger.mark_terminal(
+        db,
+        turn=completed.turn,
+        event_id=2,
+        status=StreamTurnStatus.COMPLETED,
+    )
+    failed = await ChatStreamLedger.admit(
+        db,
+        member_id=member.id,
+        character_id=character.id,
+        chatting_room_id=room.id,
+        client_message_id="failed",
+        user_message="넷째",
+    )
+    await ChatStreamLedger.mark_terminal(
+        db,
+        turn=failed.turn,
+        event_id=3,
+        status=StreamTurnStatus.FAILED,
+    )
+
+    rows = await ChatStreamLedger.unfinished(db)
+    assert {row.id for row in rows} == {pending.turn.id, streaming.turn.id}
+    assert {row.status for row in rows} == {
+        StreamTurnStatus.PENDING,
+        StreamTurnStatus.STREAMING,
+    }
+
+
+async def test_terminal_marking_is_idempotent_and_never_moves_backward(db):
+    member, character, room = await _seed_room(db, nickname="owner")
+    result = await ChatStreamLedger.admit(
+        db,
+        member_id=member.id,
+        character_id=character.id,
+        chatting_room_id=room.id,
+        client_message_id="m-1",
+        user_message="안녕",
+    )
+
+    locked = await ChatStreamLedger.lock_terminal(db, turn_id=result.turn.id)
+    assert locked is not None
+    assert locked.id == result.turn.id
+
+    assert (
+        await ChatStreamLedger.mark_terminal(
+            db,
+            turn=locked,
+            event_id=8,
+            status=StreamTurnStatus.COMPLETED,
+        )
+        is True
+    )
+    assert (
+        await ChatStreamLedger.mark_terminal(
+            db,
+            turn=locked,
+            event_id=8,
+            status=StreamTurnStatus.FAILED,
+        )
+        is False
+    )
+    assert (
+        await ChatStreamLedger.mark_terminal(
+            db,
+            turn=locked,
+            event_id=7,
+            status=StreamTurnStatus.FAILED,
+        )
+        is False
+    )
+    assert locked.status == StreamTurnStatus.COMPLETED
+    assert locked.last_event_id == 8
+    assert locked.terminal_event_id == 8
+    assert isinstance(locked.created_at, datetime)
+    assert isinstance(locked.updated_at, datetime)
+
+
+async def test_concurrent_advance_preserves_the_highest_event_id(tmp_path):
+    engine = await _file_engine(tmp_path / "advance-race.db")
+    member_id, character_id, room_id, turn_id = await _seed_committed_turn(
+        engine,
+        nickname="advance-owner",
+        client_message_id="advance-race",
+    )
+    read_barrier = asyncio.Barrier(2)
+    high_committed = asyncio.Event()
+
+    class CoordinatedSession(AsyncSession):
+        def __init__(self, *args, event_id: int, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.event_id = event_id
+
+        async def get(self, entity, ident, *args, **kwargs):
+            row = await super().get(entity, ident, *args, **kwargs)
+            if entity is ChatStreamTurn:
+                await read_barrier.wait()
+            return row
+
+        async def flush(self, *args, **kwargs):
+            if self.event_id == 10:
+                await high_committed.wait()
+            return await super().flush(*args, **kwargs)
+
+        async def commit(self):
+            result = await super().commit()
+            if self.event_id == 20:
+                high_committed.set()
+            return result
+
+    async def advance(session: AsyncSession, event_id: int):
+        try:
+            result = await ChatStreamLedger.advance(
+                session,
+                turn_id=turn_id,
+                event_id=event_id,
+            )
+            await session.commit()
+            return result
+        except BaseException:
+            await session.rollback()
+            raise
+
+    async with (
+        CoordinatedSession(engine, expire_on_commit=False, event_id=10) as lower,
+        CoordinatedSession(engine, expire_on_commit=False, event_id=20) as higher,
+    ):
+        results = await asyncio.gather(
+            advance(lower, 10),
+            advance(higher, 20),
+        )
+
+    async with AsyncSession(engine, expire_on_commit=False) as verify:
+        row = await verify.get(ChatStreamTurn, turn_id)
+
+    assert all(result.last_event_id >= event_id for result, event_id in zip(results, (10, 20)))
+    assert row.last_event_id == 20
+    assert row.status == StreamTurnStatus.STREAMING
+    await engine.dispose()
+
+
+async def test_concurrent_duplicate_admissions_replay_one_turn(tmp_path):
+    engine = await _file_engine(tmp_path / "admission-race.db")
+    member_id, character_id, room_id, _ = await _seed_committed_turn(
+        engine,
+        nickname="admission-owner",
+        client_message_id="seed",
+    )
+    read_barrier = asyncio.Barrier(2)
+
+    class CoordinatedSession(AsyncSession):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self._admission_read_paused = False
+
+        async def scalar(self, statement, *args, **kwargs):
+            result = await super().scalar(statement, *args, **kwargs)
+            if not self._admission_read_paused:
+                self._admission_read_paused = True
+                await read_barrier.wait()
+            return result
+
+    async def admit_duplicate(session: AsyncSession):
+        try:
+            result = await ChatStreamLedger.admit(
+                session,
+                member_id=member_id,
+                character_id=character_id,
+                chatting_room_id=room_id,
+                client_message_id="duplicate-race",
+                user_message=" 안녕 ",
+            )
+            await session.commit()
+            return result
+        except BaseException as exc:
+            await session.rollback()
+            return exc
+
+    async with (
+        CoordinatedSession(engine, expire_on_commit=False) as first,
+        CoordinatedSession(engine, expire_on_commit=False) as second,
+    ):
+        results = await asyncio.gather(
+            admit_duplicate(first),
+            admit_duplicate(second),
+        )
+
+    assert all(isinstance(result, AdmitTurnResult) for result in results), repr(results)
+    assert sorted(result.created for result in results) == [False, True]
+    assert len({result.turn.id for result in results}) == 1
+
+    async with AsyncSession(engine, expire_on_commit=False) as verify:
+        rows = list(
+            await verify.scalars(
+                select(ChatStreamTurn).where(
+                    ChatStreamTurn.member_id == member_id,
+                    ChatStreamTurn.client_message_id == "duplicate-race",
+                )
+            )
+        )
+
+    assert len(rows) == 1
+    await engine.dispose()
+
+
+async def test_newer_terminal_event_advances_cursors_without_changing_status(db):
+    member, character, room = await _seed_room(db, nickname="terminal-owner")
+    result = await ChatStreamLedger.admit(
+        db,
+        member_id=member.id,
+        character_id=character.id,
+        chatting_room_id=room.id,
+        client_message_id="terminal-cursor",
+        user_message="안녕",
+    )
+
+    assert (
+        await ChatStreamLedger.mark_terminal(
+            db,
+            turn=result.turn,
+            event_id=8,
+            status=StreamTurnStatus.COMPLETED,
+        )
+        is True
+    )
+    assert (
+        await ChatStreamLedger.mark_terminal(
+            db,
+            turn=result.turn,
+            event_id=7,
+            status=StreamTurnStatus.FAILED,
+        )
+        is False
+    )
+    assert (
+        await ChatStreamLedger.mark_terminal(
+            db,
+            turn=result.turn,
+            event_id=8,
+            status=StreamTurnStatus.FAILED,
+        )
+        is False
+    )
+    assert (
+        await ChatStreamLedger.mark_terminal(
+            db,
+            turn=result.turn,
+            event_id=9,
+            status=StreamTurnStatus.FAILED,
+        )
+        is False
+    )
+    assert result.turn.status == StreamTurnStatus.COMPLETED
+    assert result.turn.last_event_id == 9
+    assert result.turn.terminal_event_id == 9

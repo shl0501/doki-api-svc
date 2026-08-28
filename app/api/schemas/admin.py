@@ -1,6 +1,6 @@
 from typing import Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class AdminLoginRequest(BaseModel):
@@ -85,3 +85,50 @@ class UpdateVideoRequest(BaseModel):
     emotion: Optional[str] = Field(default=None, max_length=50)
     play_type: Optional[str] = Field(default=None, pattern="^(idle|speaking|reaction)$")
     mood_from: Optional[str] = Field(default=None, max_length=50)
+
+
+class AdminCharacterBase(BaseModel):
+    name: str | None = None
+    handle: str | None = None
+    gender: str | None = None
+    age: str | None = None
+    job: str | None = None
+    description: str | None = None
+    hobby: str | None = None
+    likes: str | None = None
+    tmi: str | None = None
+
+
+class AdminCharacterCreate(AdminCharacterBase):
+    name: str
+    handle: str
+    chat_character_id: str | None = Field(default=None, alias="chatCharacterId")
+    voice_id: int | None = Field(default=None, alias="voiceId")
+    model_config = ConfigDict(populate_by_name=True)
+
+
+class AdminCharacterUpdate(AdminCharacterBase):
+    # UNSET 구분: 요청에 없던 필드는 model_fields_set에 없다.
+    chat_character_id: str | None = Field(default=None, alias="chatCharacterId")
+    voice_id: int | None = Field(default=None, alias="voiceId")
+    model_config = ConfigDict(populate_by_name=True)
+
+
+class AdminCharacterResponse(BaseModel):
+    id: int
+    name: str | None
+    handle: str | None
+    gender: str | None
+    age: str | None
+    job: str | None
+    description: str | None
+    hobby: str | None
+    likes: str | None
+    tmi: str | None
+    chat_character_id: str | None = Field(serialization_alias="chatCharacterId")
+    voice_id: int = Field(serialization_alias="voiceId")
+    model_config = ConfigDict(from_attributes=True)
+
+
+class AdminCharacterListResponse(BaseModel):
+    items: list[AdminCharacterResponse]

@@ -1,16 +1,26 @@
+import logging
 from contextlib import asynccontextmanager
+from functools import partial
 
+import httpx
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.api.router import api_router
 from app.config import get_settings
-from app.db.session import engine
+from app.db.session import AsyncSessionLocal, engine
 from app.logging_config import configure_logging
 from app.middleware.request_logging import RequestLoggingMiddleware
 from app.services.observability import ai_log, events
 from app.middleware.security_headers import SecurityHeadersMiddleware
+from app.services.chat_stream.capacity import StreamCapacity
+from app.services.chat_stream.persistence import apply_stream_frame
+from app.services.chat_stream.recovery import ChatStreamRecovery
+from app.services.chat_stream.upstream import ChatSvcUpstream
+
+
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
@@ -23,9 +33,51 @@ async def lifespan(app: FastAPI):
         events.start()
     # AI 판단을 메모리 링 버퍼에 담는다. 개발용 페이지가 이걸 읽는다.
     ai_log.install()
-    yield
-    await events.stop()
-    await engine.dispose()
+
+    # chat-svc SSE 중계. 클라이언트 하나당 커넥션을 새로 열면 풀이 터지므로
+    # 프로세스 수명 동안 httpx 클라이언트 하나를 공유한다. read=None 이라
+    # 스트림이 열려 있는 동안은 읽기 타임아웃이 걸리지 않는다.
+    client: httpx.AsyncClient | None = None
+    recovery: ChatStreamRecovery | None = None
+    try:
+        client = httpx.AsyncClient(
+            limits=httpx.Limits(
+                max_connections=settings.chat_stream_http_max_connections,
+                max_keepalive_connections=settings.chat_stream_http_max_keepalive_connections,
+            ),
+            timeout=httpx.Timeout(settings.chat_svc_turn_timeout_seconds, read=None),
+        )
+        upstream = ChatSvcUpstream(client, settings)
+        capacity = StreamCapacity(settings.chat_stream_max_concurrent_streams)
+        recovery = ChatStreamRecovery(
+            session_factory=AsyncSessionLocal,
+            upstream=upstream,
+            frame_handler=partial(apply_stream_frame, AsyncSessionLocal),
+        )
+        app.state.chat_stream_upstream = upstream
+        app.state.chat_stream_capacity = capacity
+        app.state.chat_stream_recovery = recovery
+
+        try:
+            # 지난 프로세스가 끝내지 못한 턴을 이어 받는다. 실패해도 서버는 뜬다 —
+            # 복구가 안 되는 것과 서비스가 안 뜨는 것은 무게가 다르다.
+            try:
+                await recovery.start_unfinished()
+            except Exception:
+                logger.exception("chat stream recovery startup failed")
+            yield
+        finally:
+            try:
+                await recovery.shutdown()
+            finally:
+                await client.aclose()
+    finally:
+        try:
+            if recovery is None and client is not None:
+                await client.aclose()
+        finally:
+            await events.stop()
+            await engine.dispose()
 
 
 def create_app() -> FastAPI:
@@ -52,7 +104,8 @@ def create_app() -> FastAPI:
             allow_origins=settings.cors_origin_list,
             allow_credentials=True,
             allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-            allow_headers=["Authorization", "Content-Type"],
+            allow_headers=["Authorization", "Content-Type", "Last-Event-ID"],
+            expose_headers=["X-Request-Id", "X-Chat-Turn-Id"],
         )
 
     app.include_router(api_router)

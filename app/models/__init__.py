@@ -10,6 +10,7 @@ from app.models.character.character_photo import CharacterPhoto
 from app.models.chatting.chatting_room import ChattingRoom
 from app.models.chatting.chatting_history import ChattingHistory
 from app.models.chatting.chatting_media import ChattingMedia
+from app.models.chatting.chat_stream_turn import ChatStreamTurn
 from app.models.credit.credit_history import CreditHistory
 from app.models.credit.credit_lot import CreditLot
 from app.models.credit.credit_package import CreditPackage
@@ -54,6 +55,7 @@ __all__ = [
     "ChattingHistory",
     "ChattingMedia",
     "ChattingRoom",
+    "ChatStreamTurn",
     "CreditHistory",
     "CreditLot",
     "CreditPackage",

@@ -1,0 +1,173 @@
+import asyncio
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Mapping
+from dataclasses import dataclass
+from urllib.parse import quote
+
+import httpx
+from fastapi.responses import StreamingResponse
+
+from app.config import Settings
+
+
+class ChatStreamUnavailable(RuntimeError):
+    """The chat-svc stream could not be opened."""
+
+
+TEMPORARY_CHAT_STREAM_STATUSES = frozenset({408, 409, 425, 429})
+
+
+def is_temporary_chat_stream_status(status_code: int) -> bool:
+    return status_code in TEMPORARY_CHAT_STREAM_STATUSES or 500 <= status_code < 600
+
+
+@dataclass(slots=True)
+class ManagedUpstream:
+    response: httpx.Response
+
+    async def aclose(self) -> None:
+        await self.response.aclose()
+
+
+_SAFE_RESPONSE_HEADERS = (
+    "Content-Type",
+    "Content-Encoding",
+    "Cache-Control",
+    "X-Accel-Buffering",
+    "X-Request-Id",
+)
+CloseCallback = Callable[[], Awaitable[None]]
+
+
+def safe_response_headers(headers: Mapping[str, str]) -> dict[str, str]:
+    return {
+        name: headers[name]
+        for name in _SAFE_RESPONSE_HEADERS
+        if name in headers
+    }
+
+
+class ManagedStreamingResponse(StreamingResponse):
+    def __init__(
+        self,
+        content: AsyncIterator[bytes],
+        *,
+        close_callbacks: Iterable[CloseCallback] | None = None,
+        **kwargs,
+    ):
+        super().__init__(content, **kwargs)
+        self._close_callbacks = tuple(close_callbacks or ())
+        self._close_lock = asyncio.Lock()
+        self._close_task: asyncio.Task[None] | None = None
+
+    async def aclose(self) -> None:
+        async with self._close_lock:
+            if self._close_task is None:
+                self._close_task = asyncio.create_task(self._run_close_callbacks())
+            close_task = self._close_task
+
+        await asyncio.shield(close_task)
+
+    async def _run_close_callbacks(self) -> None:
+        first_error: BaseException | None = None
+        for callback in self._close_callbacks:
+            try:
+                await callback()
+            except BaseException as exc:
+                if first_error is None:
+                    first_error = exc
+        if first_error is not None:
+            raise first_error
+
+    async def __call__(self, scope, receive, send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            await self.aclose()
+
+
+async def _relay(response: httpx.Response) -> AsyncIterator[bytes]:
+    async for chunk in response.aiter_raw():
+        yield chunk
+
+
+def raw_proxy_response(
+    upstream: ManagedUpstream,
+    *,
+    extra_headers: Mapping[str, str] | None = None,
+) -> ManagedStreamingResponse:
+    headers = safe_response_headers(upstream.response.headers)
+    if extra_headers:
+        headers.update(extra_headers)
+    return ManagedStreamingResponse(
+        _relay(upstream.response),
+        status_code=upstream.response.status_code,
+        headers=headers,
+        close_callbacks=(upstream.aclose,),
+    )
+
+
+class ChatSvcUpstream:
+    """Uses one injected lifespan-owned client for trusted chat-svc streams."""
+
+    def __init__(self, client: httpx.AsyncClient, settings: Settings):
+        self._client = client
+        self._settings = settings
+
+    async def open_message(
+        self,
+        *,
+        member_id: int,
+        run_id: str,
+        user_message: str,
+        client_message_id: str,
+        tts_client_id: str | None,
+    ) -> ManagedUpstream:
+        payload: dict[str, str] = {
+            "userMessage": user_message,
+            "clientMessageId": client_message_id,
+        }
+        if tts_client_id is not None:
+            payload["ttsClientId"] = tts_client_id
+        request = self._client.build_request(
+            "POST",
+            self._run_url(run_id, "messages:stream"),
+            headers=self._request_headers(member_id, include_content_type=True),
+            json=payload,
+        )
+        return await self._send(request)
+
+    async def open_events(
+        self, *, member_id: int, run_id: str, last_event_id: int | str | None
+    ) -> ManagedUpstream:
+        headers = self._request_headers(member_id, include_content_type=False)
+        if last_event_id is not None:
+            headers["Last-Event-ID"] = str(last_event_id)
+        request = self._client.build_request(
+            "GET",
+            self._run_url(run_id, "events"),
+            headers=headers,
+        )
+        return await self._send(request)
+
+    def _run_url(self, run_id: str, suffix: str) -> str:
+        base = self._settings.chat_svc_base_url.rstrip("/")
+        return f"{base}/v1/runs/{quote(run_id, safe='')}/{suffix}"
+
+    def _request_headers(
+        self, member_id: int, *, include_content_type: bool
+    ) -> dict[str, str]:
+        headers = {
+            "Accept": "text/event-stream",
+            "X-User-Id": str(member_id),
+            "X-RQC-Internal-Token": self._settings.chat_svc_internal_token,
+        }
+        if include_content_type:
+            headers["Content-Type"] = "application/json"
+        return headers
+
+    async def _send(self, request: httpx.Request) -> ManagedUpstream:
+        try:
+            response = await self._client.send(request, stream=True)
+        except (httpx.TransportError, httpx.PoolTimeout) as exc:
+            raise ChatStreamUnavailable("chat-svc stream unavailable") from exc
+        return ManagedUpstream(response)

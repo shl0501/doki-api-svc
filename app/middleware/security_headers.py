@@ -14,7 +14,9 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
-        response.headers["Cache-Control"] = "no-store"
+        # 덮어쓰지 않는다. SSE 중계는 `no-cache, no-transform` 을 직접 세운다 —
+        # no-transform 이 빠지면 중간 프록시가 스트림을 버퍼링하거나 고쳐도 된다고 읽는다.
+        response.headers.setdefault("Cache-Control", "no-store")
 
         if not settings.debug:
             response.headers["Strict-Transport-Security"] = (

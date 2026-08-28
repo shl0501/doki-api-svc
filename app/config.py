@@ -89,6 +89,23 @@ class Settings(BaseSettings):
     # 턴 하나는 대사 생성이 끝나야 해서 훨씬 길다.
     chat_svc_turn_timeout_seconds: float = 45.0
 
+    # --- chat-svc 대화 SSE 중계 ---
+    # 운영 스트림 라우트를 열지 여부. 기본은 꺼 둔다 — 마이그레이션만 먼저 올리고
+    # 카나리로 확인한 뒤 켠다. 꺼져 있으면 :stream 라우트가 404 다.
+    chat_stream_enabled: bool = False
+    # 끊긴 턴 하나를 되살리는 한 번의 시도에 허용하는 시간.
+    chat_stream_recovery_timeout_seconds: float = 180.0
+    chat_stream_recovery_retry_seconds: float = 1.0
+    # SSE 프레임 하나를 버퍼링할 최대 바이트. JSON 파싱 전에 자른다.
+    chat_stream_max_frame_bytes: int = 262_144
+    chat_stream_shutdown_grace_seconds: float = 5.0
+    # 프로세스 하나가 동시에 물고 있을 다운스트림 스트림 수. 넘으면 503 이다.
+    chat_stream_max_concurrent_streams: int = 100
+    chat_stream_max_concurrent_recoveries: int = 20
+    # 공유 httpx 풀. 다운스트림 100 + 복구 20 을 담을 수 있어야 한다.
+    chat_stream_http_max_connections: int = 120
+    chat_stream_http_max_keepalive_connections: int = 20
+
     # --- 통화 클립 선택 LLM ---
     # 응답 생성과 분리한다. 하는 일이 "후보 7개 중 하나 고르기"라 큰 모델이 필요 없고,
     # 매 턴 두 번(reaction·followup) 부르므로 단가가 그대로 비용이 된다.
@@ -195,6 +212,38 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_security_settings(self) -> "Settings":
+        positive_chat_stream_limits = {
+            "CHAT_STREAM_RECOVERY_TIMEOUT_SECONDS": self.chat_stream_recovery_timeout_seconds,
+            "CHAT_STREAM_RECOVERY_RETRY_SECONDS": self.chat_stream_recovery_retry_seconds,
+            "CHAT_STREAM_MAX_FRAME_BYTES": self.chat_stream_max_frame_bytes,
+            "CHAT_STREAM_SHUTDOWN_GRACE_SECONDS": self.chat_stream_shutdown_grace_seconds,
+            "CHAT_STREAM_MAX_CONCURRENT_STREAMS": self.chat_stream_max_concurrent_streams,
+            "CHAT_STREAM_MAX_CONCURRENT_RECOVERIES": self.chat_stream_max_concurrent_recoveries,
+            "CHAT_STREAM_HTTP_MAX_CONNECTIONS": self.chat_stream_http_max_connections,
+            "CHAT_STREAM_HTTP_MAX_KEEPALIVE_CONNECTIONS": self.chat_stream_http_max_keepalive_connections,
+        }
+        for name, value in positive_chat_stream_limits.items():
+            if value <= 0:
+                raise ValueError(f"{name} must be greater than zero")
+
+        if (
+            self.chat_stream_http_max_keepalive_connections
+            > self.chat_stream_http_max_connections
+        ):
+            raise ValueError(
+                "CHAT_STREAM_HTTP_MAX_KEEPALIVE_CONNECTIONS must be less than or equal to "
+                "CHAT_STREAM_HTTP_MAX_CONNECTIONS"
+            )
+
+        if self.chat_stream_http_max_connections < (
+            self.chat_stream_max_concurrent_streams
+            + self.chat_stream_max_concurrent_recoveries
+        ):
+            raise ValueError(
+                "CHAT_STREAM_HTTP_MAX_CONNECTIONS must be at least the sum of "
+                "CHAT_STREAM_MAX_CONCURRENT_STREAMS and CHAT_STREAM_MAX_CONCURRENT_RECOVERIES"
+            )
+
         if self.debug:
             return self
 

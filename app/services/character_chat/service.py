@@ -199,7 +199,10 @@ async def send_message(
     )
 
     # 대화를 chat-svc 가 맡는 캐릭터인가. 이 값이 이 아래 여러 갈래를 가른다.
-    is_delegated = chat_svc.slug_for(character.id) is not None
+    # 정본은 `character.chat_character_id` 컬럼이다. CHARACTER_MAP 은 컬럼이 아직
+    # 백필되지 않은 환경을 위한 폴백으로만 본다.
+    chat_slug = character.chat_character_id or chat_svc.slug_for(character.id)
+    is_delegated = chat_slug is not None
 
     # 플래너는 감정·상황 태그를 뽑아 **클립 선택에만** 쓰인다. 위임 캐릭터는 입이
     # 움직이는 세그먼트로 돌아서 클립을 안 고르므로, 1~2초를 그냥 버리는 셈이다.
@@ -280,10 +283,16 @@ async def send_message(
     # 나오면 말투와 판정이 어긋난다. 실패하면 아래 로컬 경로로 그대로 떨어진다.
     delegated: list[str] | None = None
     if is_delegated:
-        run_id = await chat_svc.ensure_run(member_id, character.id, relationship_stage)
+        run_id = await chat_svc.ensure_run(
+            member_id, character.id, relationship_stage, chat_slug
+        )
         if run_id:
             delegated = await chat_svc.send_turn(
-                member_id, run_id, message, tts_client_id=tts_client_id
+                member_id,
+                run_id,
+                message,
+                character_id=character.id,
+                tts_client_id=tts_client_id,
             )
 
     generation_started = time.perf_counter()
