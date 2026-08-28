@@ -50,7 +50,7 @@ async def get_stage(db: AsyncSession, *, member_id: int | None, character_id: in
     )
     local = local or NOT_STARTED
 
-    # 매핑 정본은 character.chat_character_id 다. 없으면 chat_svc 가 CHARACTER_MAP 으로 떨어진다.
+    # 매핑 정본은 character.chat_character_id 다. 비어 있으면 위임하지 않는다.
     slug = await db.scalar(
         select(Character.chat_character_id).where(Character.id == character_id)
     )

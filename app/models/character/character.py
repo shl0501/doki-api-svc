@@ -48,6 +48,11 @@ class Character(Base):
     call_enabled: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default=text("true"), default=True
     )
+    #: 서비스에 내보낼지. 새로 만든 캐릭터는 비활성으로 시작한다 — chat-svc 에
+    #: 콘텐츠가 발행됐는지 확인한 뒤에 열어야 한다. 기존 행은 활성으로 백필된다.
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("true"), default=False
+    )
     #: chat-svc 콘텐츠 슬러그. NULL 이면 대화 스트림을 위임하지 않는다.
     #: chat-svc 에 이 슬러그로 저작·발행된 콘텐츠가 있어야만 값을 넣는다 —
     #: 없는 슬러그를 넣으면 매 턴 404 를 부른다.

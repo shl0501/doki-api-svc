@@ -236,7 +236,10 @@ async def end_call(
     verdict: bool | None = None
     final_dialogue: str | None = None
     reason_codes: tuple[str, ...] = ()
-    run_id = await chat_svc.active_run(member_id, call.character_id)
+    chat_slug = await db.scalar(
+        select(Character.chat_character_id).where(Character.id == call.character_id)
+    )
+    run_id = await chat_svc.active_run(member_id, call.character_id, chat_slug)
     if run_id:
         settled = await chat_svc.finalize_run(member_id, run_id)
         if settled is not None:
