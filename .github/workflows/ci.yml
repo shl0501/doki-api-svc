@@ -1,0 +1,34 @@
+# PR과 main에서 도는 검증. AWS를 건드리지 않는다 — 이미지 빌드는 build.yml의 일이다.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# 앞선 PR 실행은 뒤 커밋이 대체한다. main 이력은 대체하지 않는다.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          # Dockerfile이 쓰는 것과 같은 uv. 다르면 CI가 검증한 의존성과 이미지 안의 것이 갈린다.
+          version: "0.9.18"
+          enable-cache: true
+
+      # --frozen: 락파일이 낡았으면 조용히 갱신하지 말고 실패시킨다.
+      - run: uv sync --frozen
+
+      # tests/는 aiosqlite 인메모리를 쓰고, conftest의 autouse 픽스처가 외부 API를 끈다.
+      # 그래서 DB도 네트워크도 자격증명도 필요 없다.
+      - run: uv run pytest -q

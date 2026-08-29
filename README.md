@@ -16,6 +16,8 @@ docker compose exec api python -m scripts.seed load   # 캐릭터·미디어 등
 - Swagger 문서: <http://localhost:8000/docs> (일반 API·관리자 API가 태그로 분리)
 - 코드가 볼륨 마운트되어 저장 시 자동 리로드된다(개발용).
 - 종료: `docker compose down` (DB까지 초기화하려면 `docker compose down -v`)
+- 마이그레이션은 `migrate` 원샷 서비스가 돌린다(API 컨테이너가 아니다). 운영에서도 같은
+  모양이다 — 컨테이너가 뜰 때마다 DDL이 도는 것을 막기 위해 배포 직전 일회성 작업으로 분리했다.
 
 > `.env`는 git에 올라가지 않는다(비밀값 포함). 팀원마다 `.env.example`을 복사해 채운다.
 

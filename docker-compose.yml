@@ -18,10 +18,33 @@ services:
       retries: 5
       start_period: 10s
 
+  # 마이그레이션은 API 기동에서 분리했다(운영과 같은 모양 — 이미지에는 alembic이 없다).
+  # 로컬 편의를 위해 compose가 대신 한 번 돌려 주고, API는 이게 끝난 뒤에만 뜬다.
+  # chat-svc compose.yaml의 chat-migrate와 같은 패턴이다.
+  migrate:
+    build: .
+    container_name: dokilabs-migrate
+    command: ["alembic", "upgrade", "head"]
+    restart: "no"
+    env_file:
+      - .env
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+    volumes:
+      - ./app:/app/app
+      - ./alembic:/app/alembic
+      - ./alembic.ini:/app/alembic.ini
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   api:
     build: .
     container_name: dokilabs-api
     restart: unless-stopped
+    # 이미지 기본 CMD에는 --reload가 없다(프로덕션 모양). 로컬에서만 얹는다.
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
     ports:
       - "${API_PORT:-8000}:8000"
     env_file:
@@ -39,6 +62,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
 
 volumes:
   postgres_data:

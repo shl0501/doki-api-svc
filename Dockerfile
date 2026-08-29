@@ -24,10 +24,10 @@ COPY app ./app
 # (docker compose exec api python -m scripts.seed load).
 COPY scripts ./scripts
 COPY data/seed ./data/seed
-COPY docker-entrypoint.sh .
-
-RUN chmod +x docker-entrypoint.sh
-
 EXPOSE 8000
 
-ENTRYPOINT ["./docker-entrypoint.sh"]
+# alembic은 여기서 돌지 않는다 — 컨테이너가 뜰 때마다 DDL이 돌면 replica가 둘 이상일 때
+# 동시에 시도하고, 롤링 배포 중에는 구버전 컨테이너가 새 스키마를 보게 된다.
+# 마이그레이션은 배포 직전 일회성 작업(ECS RunTask)으로 분리했다. 그래서 ENTRYPOINT를 두지
+# 않는다 — CD가 같은 이미지로 command를 통째로 덮어써야 하기 때문이다.
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
