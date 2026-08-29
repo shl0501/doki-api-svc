@@ -1,4 +1,4 @@
-# PR과 main에서 도는 검증. AWS를 건드리지 않는다 — 이미지 빌드는 build.yml의 일이다.
+# PR에서는 검증만, main에서는 검증을 통과한 같은 커밋을 이미지로 발행한다.
 name: ci
 
 on:
@@ -32,3 +32,75 @@ jobs:
       # tests/는 aiosqlite 인메모리를 쓰고, conftest의 autouse 픽스처가 외부 API를 끈다.
       # 그래서 DB도 네트워크도 자격증명도 필요 없다.
       - run: uv run pytest -q
+
+  publish:
+    if: github.event_name == 'push' && needs.test.result == 'success'
+    needs: [test]
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ${{ vars.BUILD_RUNNER || 'ubuntu-24.04-arm' }}
+    timeout-minutes: 30
+    env:
+      SERVICE: api-svc
+      ECR_PATH: influencer/api-svc
+      AWS_REGION: ap-northeast-2
+      AWS_ACCOUNT_ID: "000000000001"
+      DEPLOYMENT_REPO: deployments
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: AWS 자격증명 (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::000000000001:role/gha-publish-api-svc
+          aws-region: ap-northeast-2
+
+      - name: 이미지 주소 조립
+        run: echo "ECR_REPOSITORY=$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com/$ECR_PATH" >> "$GITHUB_ENV"
+
+      - name: ECR 로그인
+        run: |
+          aws ecr get-login-password --region "$AWS_REGION" \
+            | docker login --username AWS --password-stdin "${ECR_REPOSITORY%%/*}"
+
+      - name: 빌드 + push
+        id: image
+        run: |
+          set -euo pipefail
+          lookup() {
+            aws ecr describe-images --repository-name "$ECR_PATH" \
+              --image-ids imageTag="$GITHUB_SHA" \
+              --query 'imageDetails[0].imageDigest' --output text 2>/dev/null
+          }
+          if digest=$(lookup); then
+            echo "이미 push된 커밋이다. 빌드를 건너뛴다: $digest"
+          else
+            docker build --platform linux/arm64 -t "$ECR_REPOSITORY:$GITHUB_SHA" .
+            docker push "$ECR_REPOSITORY:$GITHUB_SHA"
+            digest=$(lookup)
+          fi
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+      - name: 배포 레포 토큰
+        id: token
+        uses: actions/create-github-app-token@v1
+        with:
+          app-id: ${{ secrets.DEPLOY_APP_ID }}
+          private-key: ${{ secrets.DEPLOY_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: deployments
+
+      - name: 배포 후보 알림
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          DIGEST: ${{ steps.image.outputs.digest }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          gh api "repos/$OWNER/$DEPLOYMENT_REPO/dispatches" \
+            -f event_type=artifact-published \
+            -f "client_payload[service]=$SERVICE" \
+            -f "client_payload[revision]=$GITHUB_SHA" \
+            -f "client_payload[digest]=$DIGEST" \
+            -f "client_payload[repository]=$ECR_REPOSITORY" \
+            -f "client_payload[run_url]=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
