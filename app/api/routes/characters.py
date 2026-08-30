@@ -32,8 +32,12 @@ from app.services.character import get_character_profile, list_characters
 from app.services.character import video as video_service
 from app.services.character import clip_taxonomy
 from app.services.conversation import service as conversation_service
+from app.models.chatting.chat_stream_turn import ChatStreamTurn
 from app.models.chatting.chatting_history import ChattingHistory
-from sqlalchemy import select
+from app.services.chat_stream.ledger import ChatStreamLedger
+from datetime import datetime
+
+from sqlalchemy import func, select
 from app.services.character import clip_picker
 from app.services.character.clip_picker import pick_clip
 from app.services.observability import events
@@ -284,6 +288,30 @@ async def unlock_chat_photo(
     }
 
 
+async def _current_run_started_at(
+    db: AsyncSession, member_id: int, character_id: int
+) -> datetime | None:
+    """지금 진행 중인 판이 시작된 시각. 판을 모르면 None.
+
+    클립 선택이 지난 통화를 넘겨다보지 않게 하는 경계다. 판(run)은 chat-svc 가
+    소유하고 우리는 `chat_stream_turn` 에 그 id 를 적어 두므로, 마지막 run 의 첫 턴
+    시각이 곧 이번 통화의 시작이다.
+
+    None 이면 경계를 두지 않는다. 스트림을 안 쓰는 옛 경로에는 판이 없고, 그때는
+    예전처럼 방 전체를 보는 것이 최선이다 — 없는 경계를 지어내는 것보다 낫다.
+    """
+    run_id = await ChatStreamLedger.latest_run_id(
+        db, member_id=member_id, character_id=character_id
+    )
+    if not run_id:
+        return None
+    return await db.scalar(
+        select(func.min(ChatStreamTurn.created_at)).where(
+            ChatStreamTurn.chat_svc_run_id == run_id
+        )
+    )
+
+
 @router.post("/characters/{character_id}/followup-clip")
 async def pick_followup_clip(
     character_id: int,
@@ -330,16 +358,21 @@ async def pick_followup_clip(
     elif member_id is not None:
         room = await conversation_service._room_for(db, member_id, character_id)
         if room is not None:
+            # **이번 판의 이력만 본다.** `chatting_history` 는 방 단위로 쌓여서 지난
+            # 통화까지 들어 있는데, 판이 바뀌면 관계도 상황도 새로 시작한다. 지난 판
+            # 열 줄을 보고 몸짓을 고르면 "안녕하세요" 에 지난 판의 웃던 분위기가
+            # 얹힌다 — 실제로 첫 인사에 `laugh_good` 이 뽑혔다.
+            since = await _current_run_started_at(db, member_id, character_id)
+            stmt = select(ChattingHistory).where(
+                ChattingHistory.chatting_room_id == room.id,
+                ChattingHistory.sender_type.in_(("user", "character")),
+                ChattingHistory.content.is_not(None),
+            )
+            if since is not None:
+                stmt = stmt.where(ChattingHistory.created_at >= since)
             rows = (
                 await db.execute(
-                    select(ChattingHistory)
-                    .where(
-                        ChattingHistory.chatting_room_id == room.id,
-                        ChattingHistory.sender_type.in_(("user", "character")),
-                        ChattingHistory.content.is_not(None),
-                    )
-                    .order_by(ChattingHistory.created_at.desc())
-                    .limit(10)
+                    stmt.order_by(ChattingHistory.created_at.desc()).limit(10)
                 )
             ).scalars().all()
             for h in reversed(rows):
