@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.ext.compiler import compiles
 
 import app.models  # noqa: F401 — Base.metadata.create_all 이 모든 테이블을 보게 한다.
+import app.services.chat_stream.persistence as persistence_module
 from app.db.base import Base
 from app.models.character.character import Character
 from app.models.chatting.chat_stream_turn import ChatStreamTurn
@@ -223,6 +224,61 @@ async def test_stale_terminal_attempt_is_rejected(maker):
         await persist_terminal(maker, turn_id, stale_terminal)
         is TerminalPersistenceOutcome.REJECTED
     )
+    assert await _history(maker, room_id) == []
+
+
+async def test_ignored_stale_attempt_cursor_advances_monotonically_without_other_changes(
+    maker,
+):
+    turn_id, room_id = await _seed_turn(maker)
+    async with maker() as db:
+        turn = await db.get(ChatStreamTurn, turn_id)
+        assert turn is not None
+        turn.generation_job_id = "job-current"
+        turn.generation_attempt = 2
+        turn.execution_mode = GenerationExecutionMode.WORKER.value
+        turn.status = StreamTurnStatus.STREAMING
+        turn.last_event_id = 4
+        await db.commit()
+
+    stale = NormalizedStreamFrame(
+        raw=b"",
+        event="sentence",
+        event_id=9,
+        generation_job_id="job-old",
+        attempt=1,
+        data=None,
+        ignored=True,
+    )
+    assert await persistence_module.persist_ignored_cursor(maker, turn_id, stale) is True
+
+    async with maker() as db:
+        turn = await db.get(ChatStreamTurn, turn_id)
+        assert turn is not None
+        first_updated_at = turn.updated_at
+        assert turn.last_event_id == 9
+        assert turn.generation_job_id == "job-current"
+        assert turn.generation_attempt == 2
+        assert turn.status == StreamTurnStatus.STREAMING
+        assert turn.terminal_event_id is None
+
+    assert await persistence_module.persist_ignored_cursor(maker, turn_id, stale) is False
+    older = NormalizedStreamFrame(
+        raw=b"",
+        event="sentence",
+        event_id=8,
+        generation_job_id="job-old",
+        attempt=1,
+        data=None,
+        ignored=True,
+    )
+    assert await persistence_module.persist_ignored_cursor(maker, turn_id, older) is False
+
+    async with maker() as db:
+        turn = await db.get(ChatStreamTurn, turn_id)
+        assert turn is not None
+        assert turn.last_event_id == 9
+        assert turn.updated_at == first_updated_at
     assert await _history(maker, room_id) == []
 
 async def test_events_from_another_generation_job_are_ignored(maker):

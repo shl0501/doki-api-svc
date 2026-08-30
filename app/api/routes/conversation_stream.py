@@ -22,6 +22,7 @@ from app.services.chat_stream.ledger import ChatStreamLedger, ClientMessageIdReu
 from app.services.chat_stream.persistence import (
     TerminalPersistenceOutcome,
     persist_accepted,
+    persist_ignored_cursor,
     persist_terminal,
 )
 from app.services.chat_stream.recovery import ChatStreamRecovery
@@ -245,6 +246,7 @@ async def _relay_frames(
         async for frame in frames:
             normalized = normalize_public_frame(frame, relay_state.contract)
             if normalized.ignored:
+                await persist_ignored_cursor(AsyncSessionLocal, turn_id, normalized)
                 continue
             if normalized.event == "accepted":
                 await persist_accepted(AsyncSessionLocal, turn_id, normalized)
@@ -336,7 +338,10 @@ async def _prepare_post_stream(
     try:
         async for frame in frames:
             normalized = normalize_public_frame(frame, relay_state.contract)
-            if normalized.ignored or normalized.event is None:
+            if normalized.ignored:
+                await persist_ignored_cursor(AsyncSessionLocal, turn_id, normalized)
+                continue
+            if normalized.event is None:
                 continue
             if normalized.event != "accepted":
                 raise UpstreamProtocolError(

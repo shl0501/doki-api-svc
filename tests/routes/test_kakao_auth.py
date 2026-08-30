@@ -33,3 +33,14 @@ async def test_second_kakao_login_same_sub_not_new(client, db, fake_kakao):
 async def test_kakao_rejects_empty_access_token(client, db):
     r = await client.post("/api/v1/auth/kakao", json={"access_token": ""})
     assert r.status_code == 422
+    assert r.json() == {
+        "detail": [
+            {
+                "type": "string_too_short",
+                "loc": ["body", "access_token"],
+                "msg": "String should have at least 1 character",
+                "input": "",
+                "ctx": {"min_length": 1},
+            }
+        ]
+    }

@@ -358,7 +358,35 @@ def test_stream_request_trims_text_and_rejects_whitespace_or_oversized_values():
 
 @pytest.mark.asyncio
 async def test_message_http_validation_does_not_echo_invalid_user_text(monkeypatch):
-    secret = "message-stream-user-secret-9d22e612"
+    cases = (
+        (
+            {
+                "message": {"private": "message-stream-user-secret-9d22e612"},
+                "client_message_id": "valid-client",
+            },
+            "message",
+            "message-stream-user-secret-9d22e612",
+        ),
+        (
+            {
+                "message": "valid",
+                "client_message_id": {
+                    "private": "client-message-id-secret-4c1e"
+                },
+            },
+            "client_message_id",
+            "client-message-id-secret-4c1e",
+        ),
+        (
+            {
+                "message": "valid",
+                "client_message_id": "valid-client",
+                "tts_client_id": {"private": "tts-client-id-secret-7ab2"},
+            },
+            "tts_client_id",
+            "tts-client-id-secret-7ab2",
+        ),
+    )
     monkeypatch.setenv("CHAT_STREAM_ENABLED", "true")
     from app.config import get_settings
 
@@ -366,28 +394,25 @@ async def test_message_http_validation_does_not_echo_invalid_user_text(monkeypat
     app = create_app()
     app.dependency_overrides[get_required_member_id] = lambda: 42
     try:
-        response = await _request(
-            app,
-            "POST",
-            "/api/v1/conversations/luna/messages:stream",
-            json={
-                "message": {"private": secret},
-                "client_message_id": "validation-client",
-            },
-        )
+        for payload, field, secret in cases:
+            response = await _request(
+                app,
+                "POST",
+                "/api/v1/conversations/luna/messages:stream",
+                json=payload,
+            )
+            assert response.status_code == 422
+            assert response.json() == {
+                "detail": [
+                    {
+                        "type": "string_type",
+                        "loc": ["body", field],
+                    }
+                ]
+            }
+            assert secret not in response.text
     finally:
         get_settings.cache_clear()
-
-    assert response.status_code == 422
-    assert response.json() == {
-        "detail": [
-            {
-                "type": "string_type",
-                "loc": ["body", "message"],
-            }
-        ]
-    }
-    assert secret not in response.text
 
 
 @pytest.mark.asyncio
@@ -1588,6 +1613,60 @@ async def test_terminal_frame_is_not_relayed_without_durable_persistence(
         get_settings.cache_clear()
 
     assert recovery.scheduled == [turn_id]
+
+
+@pytest.mark.asyncio
+async def test_relay_persists_validated_stale_attempt_cursor_without_public_output(
+    monkeypatch, maker
+):
+    _, turn_id = await _seed_turn(maker, generation_job_id="job-current")
+    async with maker() as db:
+        turn = await db.get(ChatStreamTurn, turn_id)
+        assert turn is not None
+        turn.generation_attempt = 2
+        turn.last_event_id = 4
+        await db.commit()
+
+    stale = (
+        b'id: 9\nevent: sentence\ndata: {"generationJobId":"job-old",'
+        b'"turnNo":1,"attempt":1,"seq":0,"segmentId":"old-1",'
+        b'"text":"stale"}\n\n'
+    )
+    upstream = FakeUpstream([stale])
+    app, get_settings = _stream_app(
+        monkeypatch,
+        upstream=upstream,
+        capacity=StreamCapacity(limit=1),
+        recovery=FakeRecovery(),
+        session_factory=maker,
+    )
+    request = _asgi_request(
+        app,
+        method="GET",
+        path=f"/api/v1/conversations/luna/turns/{turn_id}/events",
+    )
+    response = await conversation_stream.stream_events(
+        request,
+        character_ref="luna",
+        turn_id=turn_id,
+        member_id=42,
+        last_event_id="4",
+    )
+
+    try:
+        body = b"".join([chunk async for chunk in response.body_iterator])
+    finally:
+        await response.aclose()
+        get_settings.cache_clear()
+
+    async with maker() as db:
+        turn = await db.get(ChatStreamTurn, turn_id)
+        assert turn is not None
+        assert turn.last_event_id == 9
+        assert turn.generation_job_id == "job-current"
+        assert turn.generation_attempt == 2
+        assert turn.status == StreamTurnStatus.STREAMING
+    assert body == b""
 
 
 @pytest.mark.asyncio

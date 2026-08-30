@@ -67,6 +67,39 @@ async def persist_accepted(
             raise
 
 
+async def persist_ignored_cursor(
+    session_factory: async_sessionmaker[AsyncSession],
+    turn_id: str,
+    frame: NormalizedStreamFrame,
+) -> bool:
+    if (
+        not frame.ignored
+        or frame.event_id is None
+        or frame.generation_job_id is None
+        or frame.attempt is None
+        or frame.attempt <= 0
+    ):
+        return False
+
+    async with session_factory() as db:
+        try:
+            await _begin_terminal_transaction(db)
+            turn = await _locked_turn(db, turn_id)
+            if (
+                frame.attempt >= turn.generation_attempt
+                or frame.event_id <= turn.last_event_id
+            ):
+                await db.rollback()
+                return False
+            turn.last_event_id = frame.event_id
+            turn.updated_at = datetime.now(timezone.utc)
+            await db.commit()
+            return True
+        except Exception:
+            await db.rollback()
+            raise
+
+
 async def persist_terminal(
     session_factory: async_sessionmaker[AsyncSession],
     turn_id: str,

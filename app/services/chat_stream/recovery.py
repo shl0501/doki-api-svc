@@ -12,6 +12,7 @@ from app.services.chat_stream.ledger import ChatStreamLedger
 from app.services.chat_stream.persistence import (
     TerminalPersistenceOutcome,
     persist_accepted,
+    persist_ignored_cursor,
     persist_terminal,
 )
 from app.services.chat_stream.sse import iter_sse_frames, normalize_public_frame
@@ -232,6 +233,9 @@ class ChatStreamRecovery:
             ):
                 normalized = normalize_public_frame(frame, contract)
                 if normalized.ignored:
+                    await persist_ignored_cursor(
+                        self._session_factory, turn.id, normalized
+                    )
                     continue
                 if normalized.event == "accepted":
                     await persist_accepted(

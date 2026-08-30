@@ -4,12 +4,14 @@ from functools import partial
 
 import httpx
 from fastapi import FastAPI, Request, status
+from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.api.router import api_router
+from app.api.routes.conversation_stream import stream_message, stream_opening
 from app.config import get_settings
 from app.db.session import AsyncSessionLocal, engine
 from app.logging_config import configure_logging
@@ -26,8 +28,12 @@ logger = logging.getLogger(__name__)
 
 
 async def _request_validation_error_response(
-    request: Request, exc: RequestValidationError  # noqa: ARG001
+    request: Request, exc: RequestValidationError
 ) -> JSONResponse:
+    route = request.scope.get("route")
+    if getattr(route, "endpoint", None) not in {stream_message, stream_opening}:
+        return await request_validation_exception_handler(request, exc)
+
     detail = [
         {
             "type": error["type"],

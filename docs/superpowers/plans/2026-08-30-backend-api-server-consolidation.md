@@ -745,13 +745,38 @@ Env review는 값 노출 없이 파일 경로·key 소유권만 확인한다. De
 git status --short --branch
 git log --oneline --decorate -8
 aws sts get-caller-identity
+SERVICE_COUNTS_TSV="${TMPDIR:-/tmp}/influencer-dev-pre-rebuild-counts.tsv"
+umask 077
 aws ecs describe-services --cluster influencer-dev \
   --services influencer-dev-api influencer-dev-chat influencer-dev-voice \
   influencer-dev-chat-assessment influencer-dev-chat-presentation \
-  --query 'services[].{name:serviceName,desired:desiredCount,running:runningCount,status:status}'
+  --query 'services[].[serviceName,desiredCount]' --output text \
+  | LC_ALL=C sort > "$SERVICE_COUNTS_TSV"
+
+test "$(wc -l < "$SERVICE_COUNTS_TSV" | tr -d ' ')" -eq 5
+for service in \
+  influencer-dev-api influencer-dev-chat influencer-dev-voice \
+  influencer-dev-chat-assessment influencer-dev-chat-presentation
+do
+  test "$(awk -F '\t' -v service="$service" '$1 == service { count++ } END { print count + 0 }' \
+    "$SERVICE_COUNTS_TSV")" -eq 1
+done
+
+for service in influencer-dev-api influencer-dev-chat influencer-dev-voice
+do
+  desired="$(awk -F '\t' -v service="$service" '$1 == service { print $2 }' \
+    "$SERVICE_COUNTS_TSV")"
+  if [ "$desired" -eq 0 ]; then
+    echo "$service began at desired count 0; stop and request a smoke-test decision"
+    exit 2
+  fi
+done
 ```
 
 현재 API task definition에서 `POSTGRES_DB`의 이름만 확인하고 secret 값은 읽지 않는다. `metadata`가 공유 RDS instance의 DB이므로 RDS instance 자체를 삭제하지 않는다. API reset은 통합 image의 Alembic chain이 소유한 table을 내렸다 다시 올리는 방식으로 제한한다.
+다섯 service의 사전 desired count는 값이 공개되어도 민감하지 않은 위 로컬 TSV에 저장하며,
+Task가 끝날 때까지 덮어쓰거나 삭제하지 않는다. API, chat 또는 voice가 처음부터 0이었다면
+smoke에 필요한 임의의 수량을 대입하지 않고 사용자에게 어떤 service를 일시 기동할지 결정받는다.
 
 - [ ] **Step 2: 파괴적 실행 승인을 받는다.**
 
@@ -802,23 +827,33 @@ RDS instance나 `metadata` database 자체는 삭제하지 않는다. `chat-svc`
 - [ ] **Step 6: 의존 서비스부터 다시 배포한다.**
 
 ```bash
+SERVICE_COUNTS_TSV="${TMPDIR:-/tmp}/influencer-dev-pre-rebuild-counts.tsv"
 scripts/deploy.sh dev voice-svc
-aws ecs update-service --cluster influencer-dev --service influencer-dev-voice --desired-count 1
-aws ecs wait services-stable --cluster influencer-dev --services influencer-dev-voice
+restore_service_count() {
+  service="$1"
+  desired="$(awk -F '\t' -v service="$service" '$1 == service { print $2 }' \
+    "$SERVICE_COUNTS_TSV")"
+  test -n "$desired"
+  aws ecs update-service --cluster influencer-dev \
+    --service "$service" --desired-count "$desired"
+  aws ecs wait services-stable --cluster influencer-dev --services "$service"
+}
+restore_service_count influencer-dev-voice
 scripts/deploy.sh dev chat-svc
-aws ecs update-service --cluster influencer-dev --service influencer-dev-chat --desired-count 1
-aws ecs wait services-stable --cluster influencer-dev --services influencer-dev-chat
+restore_service_count influencer-dev-chat
+restore_service_count influencer-dev-chat-assessment
+restore_service_count influencer-dev-chat-presentation
 scripts/deploy.sh dev gateway
 scripts/deploy.sh dev api-svc
-aws ecs update-service --cluster influencer-dev --service influencer-dev-api --desired-count 1
-aws ecs wait services-stable --cluster influencer-dev --services influencer-dev-api
+restore_service_count influencer-dev-api
 scripts/deploy.sh dev frontend
 ```
 
 배포 스크립트가 desired count 0을 그대로 보존하므로 각 새 task definition을 먼저 등록한 뒤
-명시적으로 desired count를 1로 복원한다. Chat worker는 `deploy_chat`의 기존
-`drain_and_start`가 각각 2와 1로 복원한다. Expected: 각 command가 성공하고 API deploy log
-순서가 migration → seed → service update다.
+TSV에 저장한 사전 desired count를 명시적으로 복원한다. Chat worker도 `deploy_chat`이 새
+task definition을 등록한 뒤 assessment와 presentation의 사전 수량으로 다시 맞춘다.
+Expected: 다섯 service가 모두 관측한 사전 수량으로 복원되고 각 command가 성공하며, API
+deploy log 순서가 migration → seed → service update다.
 
 - [ ] **Step 7: 핵심 smoke를 실행한다.**
 
@@ -838,13 +873,23 @@ message SSE와 turn events replay가 동작한다.
 - [ ] **Step 8: 배포 상태와 최종 source를 기록한다.**
 
 ```bash
+SERVICE_COUNTS_TSV="${TMPDIR:-/tmp}/influencer-dev-pre-rebuild-counts.tsv"
 aws ecs describe-services --cluster influencer-dev \
   --services influencer-dev-api influencer-dev-chat influencer-dev-voice \
   influencer-dev-chat-assessment influencer-dev-chat-presentation \
-  --query 'services[].{name:serviceName,desired:desiredCount,running:runningCount,taskDefinition:taskDefinition}'
+  --query 'services[].[serviceName,desiredCount,runningCount]' --output text \
+  | LC_ALL=C sort > "${SERVICE_COUNTS_TSV%.tsv}-final.tsv"
+
+awk -F '\t' 'BEGIN { OFS="\t" } { print $1, $2, $2 }' "$SERVICE_COUNTS_TSV" \
+  > "${SERVICE_COUNTS_TSV%.tsv}-expected-final.tsv"
+cmp "${SERVICE_COUNTS_TSV%.tsv}-expected-final.tsv" \
+  "${SERVICE_COUNTS_TSV%.tsv}-final.tsv"
 ```
 
-최종 보고에는 backend revision, image digest, Alembic head, seed count, smoke 결과와 deferred hardening만 포함한다. Secret, token과 사용자 대화 본문은 포함하지 않는다.
+비교가 성공해야 다섯 service의 final desired·running count가 모두 사전 desired count와 같다고
+판정한다. 최종 보고에는 backend revision, image digest, Alembic head, seed count, 수량 비교와
+smoke 결과 및 deferred hardening만 포함한다. Secret, token과 사용자 대화 본문은 포함하지
+않는다. 보고를 마친 뒤 세 로컬 TSV를 삭제한다.
 
 ---
 

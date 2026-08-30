@@ -30,6 +30,11 @@ ACCEPTED_FRAME = (
     b'"turnNo":1,"status":"accepted","attempt":1,'
     b'"executionMode":"worker"}\n\n'
 )
+STALE_ATTEMPT_FRAME = (
+    b'id: 9\nevent: sentence\ndata: {"generationJobId":"job-old",'
+    b'"turnNo":1,"attempt":1,"seq":0,"segmentId":"old-1",'
+    b'"text":"stale"}\n\n'
+)
 
 
 @dataclass
@@ -147,8 +152,21 @@ def _typed_persistence(monkeypatch):
     async def persist_terminal(*args, **kwargs):  # noqa: ARG001
         return TerminalPersistenceOutcome.NEW
 
+    async def persist_ignored_cursor(session_factory, turn_id, frame):
+        turn = session_factory.rows[turn_id]
+        if frame.event_id is None or frame.event_id <= turn.last_event_id:
+            return False
+        turn.last_event_id = frame.event_id
+        return True
+
     monkeypatch.setattr(recovery_module, "persist_accepted", persist_accepted)
     monkeypatch.setattr(recovery_module, "persist_terminal", persist_terminal)
+    monkeypatch.setattr(
+        recovery_module,
+        "persist_ignored_cursor",
+        persist_ignored_cursor,
+        raising=False,
+    )
 
 
 async def _wait_until(predicate, timeout: float = 1.0) -> None:
@@ -258,6 +276,53 @@ async def test_streaming_turn_recovery_uses_get_cursor_and_handles_frames_until_
     assert handled == []
     assert upstream.response.closed is True
     await recovery.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_stale_attempt_eof_persists_cursor_for_next_recovery_request():
+    rows = {
+        "turn-1": FakeTurn(
+            "turn-1",
+            generation_job_id="job-current",
+            generation_attempt=2,
+            last_event_id=4,
+        )
+    }
+    responses = [
+        FakeManagedUpstream([STALE_ATTEMPT_FRAME]),
+        FakeManagedUpstream([]),
+    ]
+
+    class SequencedUpstream:
+        def __init__(self):
+            self.events_calls: list[dict[str, object]] = []
+
+        async def open_events(self, **kwargs):
+            self.events_calls.append(kwargs)
+            return responses[len(self.events_calls) - 1]
+
+    upstream = SequencedUpstream()
+    session_factory = FakeSessionFactory(rows)
+    recovery = _recovery(
+        rows,
+        upstream,
+        session_factory=session_factory,
+    )
+
+    first_turn = await recovery._load_turn("turn-1")
+    assert first_turn is not None
+    first = await recovery._recover_attempt(first_turn)
+    assert first.retry is True
+
+    second_turn = await recovery._load_turn("turn-1")
+    assert second_turn is not None
+    await recovery._recover_attempt(second_turn)
+
+    assert upstream.events_calls == [
+        {"member_id": 42, "run_id": "run-1", "last_event_id": 4},
+        {"member_id": 42, "run_id": "run-1", "last_event_id": 9},
+    ]
+    assert all(response.closed for response in responses)
 
 
 @pytest.mark.asyncio
