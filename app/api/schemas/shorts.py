@@ -49,6 +49,9 @@ class ShortsCreateResponse(BaseModel):
 class ShortsListResponse(BaseModel):
     shorts: list[ShortsItem]
     next_cursor: Optional[str] = None
+    #: 게스트라 여기까지만 보여 준 것. 앱은 목록 끝에서 가입 화면을 띄운다.
+    #: 로그인한 회원에게는 항상 false 이므로 예전 클라이언트는 이 값을 무시하면 된다.
+    guest_limited: bool = False
 
 
 class LikeResponse(BaseModel):

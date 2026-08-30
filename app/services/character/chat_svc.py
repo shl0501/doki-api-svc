@@ -361,6 +361,10 @@ async def _voice_set_for(character_id: int) -> str | None:
         return None
 
 
+#: 게스트가 통화할 때 캐릭터가 부르는 이름.
+GUEST_DISPLAY_NAME = "게스트"
+
+
 async def _display_name_for(member_id: int) -> str | None:
     """캐릭터가 이 사람을 부를 이름(회원 닉네임).
 
@@ -377,12 +381,23 @@ async def _display_name_for(member_id: int) -> str | None:
 
     try:
         async with AsyncSessionLocal() as db:
-            name = await db.scalar(select(Member.nickname).where(Member.id == member_id))
+            row = (
+                await db.execute(
+                    select(Member.nickname, Member.status).where(Member.id == member_id)
+                )
+            ).one_or_none()
     except Exception:  # noqa: BLE001 — 이름 조회 실패가 통화를 깨면 안 된다
         logger.warning("display_name.lookup_failed member=%s", member_id, exc_info=True)
         return None
-    name = (name or "").strip()
-    return name or None
+    if row is None:
+        return None
+    nickname, status = row
+    name = (nickname or "").strip()
+    if name:
+        return name
+    # 게스트는 아직 이름을 준 적이 없다. 그렇다고 chat-svc 기본 이름("차성우")으로
+    # 떨어지면 남의 이름으로 불리므로, 게스트라고 밝히는 편이 낫다.
+    return GUEST_DISPLAY_NAME if status == "guest" else None
 
 
 async def _open_run(

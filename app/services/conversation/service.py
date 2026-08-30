@@ -16,6 +16,7 @@ from app.models.media.file_store import FileStore
 from app.models.media.media import Media
 from app.models.member.member_character import MemberCharacter
 from app.models.video.video_chatting import VideoChatting
+from app.services.member import guest_limits
 from app.services.character import chat_svc, clip_picker, relationship
 from app.services.chat_stream.ledger import ChatStreamLedger
 from app.services.observability import events
@@ -177,6 +178,20 @@ async def photos_for_messages(
 
 
 async def start_call(db: AsyncSession, *, member_id: int, character_id: int) -> VideoChatting:
+    # 게스트는 체험 분량이 정해져 있다. **여는 자리에서 막는다** — 통화를 만들고 나서
+    # 막으면 빈 판이 남고, 그 판이 active 로 걸려 다음 통화까지 못 걸게 된다.
+    if await guest_limits.is_guest(db, member_id):
+        used = await guest_limits.calls_used(db, member_id)
+        if used >= guest_limits.GUEST_CALL_LIMIT:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail={
+                    "code": "GUEST_CALL_LIMIT_REACHED",
+                    "limit": guest_limits.GUEST_CALL_LIMIT,
+                    "used": used,
+                },
+            )
+
     # React 개발 모드나 네트워크 재시도가 같은 요청을 동시에 보낼 수 있다. 조회부터
     # 생성까지 한 쌍씩 직렬화해야 둘 다 "active 없음"을 보고 두 행을 만들지 않는다.
     await _lock_call_pair(db, member_id, character_id)
