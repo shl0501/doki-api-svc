@@ -13,6 +13,8 @@ from app.services.chat_stream.ledger import ChatStreamLedger
 from app.services.chat_stream.sse import frame_generation_job_id
 from app.services.chat_stream.types import (
     TERMINAL_STREAM_EVENTS,
+    GenerationExecutionMode,
+    NormalizedStreamFrame,
     ParsedSSEFrame,
     StreamTurnStatus,
 )
@@ -20,6 +22,128 @@ from app.services.chat_stream.types import (
 
 class InvalidTerminalEvent(ValueError):
     """A terminal frame cannot be safely converted into platform history."""
+
+
+async def persist_accepted(
+    session_factory: async_sessionmaker[AsyncSession],
+    turn_id: str,
+    frame: NormalizedStreamFrame,
+) -> None:
+    if (
+        frame.event != "accepted"
+        or frame.event_id is None
+        or frame.generation_job_id is None
+        or frame.attempt is None
+        or frame.data is None
+    ):
+        raise ValueError("normalized accepted frame required")
+    try:
+        execution_mode = GenerationExecutionMode(str(frame.data["executionMode"]))
+    except (KeyError, ValueError) as exc:
+        raise ValueError("accepted execution mode required") from exc
+
+    async with session_factory() as db:
+        try:
+            await ChatStreamLedger.record_accepted(
+                db,
+                turn_id=turn_id,
+                event_id=frame.event_id,
+                generation_job_id=frame.generation_job_id,
+                attempt=frame.attempt,
+                execution_mode=execution_mode,
+            )
+            await db.commit()
+        except Exception:
+            await db.rollback()
+            raise
+
+
+async def persist_terminal(
+    session_factory: async_sessionmaker[AsyncSession],
+    turn_id: str,
+    frame: NormalizedStreamFrame,
+) -> bool:
+    if (
+        frame.event not in TERMINAL_STREAM_EVENTS
+        or not frame.terminal
+        or frame.event_id is None
+        or frame.generation_job_id is None
+        or frame.attempt is None
+        or frame.data is None
+    ):
+        raise ValueError("normalized terminal frame required")
+
+    async with session_factory() as db:
+        try:
+            await _begin_terminal_transaction(db)
+            turn = await _locked_turn(db, turn_id)
+            if frame.attempt != turn.generation_attempt:
+                await db.rollback()
+                return False
+            if frame.generation_job_id != turn.generation_job_id:
+                raise InvalidTerminalEvent("TERMINAL_GENERATION_JOB_MISMATCH")
+
+            if frame.event == "failed":
+                persisted = await ChatStreamLedger.record_terminal_failure(
+                    db,
+                    turn=turn,
+                    event_id=frame.event_id,
+                    attempt=frame.attempt,
+                    code=_required_failure_code(frame.data),
+                    retryable=_required_retryable(frame.data),
+                )
+                await db.commit()
+                return persisted
+
+            if turn.status == StreamTurnStatus.COMPLETED:
+                await db.commit()
+                return True
+            if turn.status == StreamTurnStatus.FAILED:
+                await db.rollback()
+                return False
+
+            texts = _output_texts(frame.data)
+            room = await db.get(ChattingRoom, turn.chatting_room_id)
+            if room is None:
+                raise LookupError(turn.chatting_room_id)
+
+            db.add(
+                ChattingHistory(
+                    chatting_room_id=room.id,
+                    sender_type="user",
+                    message_type="text",
+                    content=turn.user_message,
+                )
+            )
+            await db.flush()
+
+            final_character_row: ChattingHistory | None = None
+            for output_text in texts:
+                final_character_row = ChattingHistory(
+                    chatting_room_id=room.id,
+                    sender_type="character",
+                    message_type="text",
+                    content=output_text,
+                )
+                db.add(final_character_row)
+                await db.flush()
+
+            assert final_character_row is not None
+            room.last_chatting_id = final_character_row.id
+            changed = await ChatStreamLedger.mark_terminal(
+                db,
+                turn=turn,
+                event_id=frame.event_id,
+                status=StreamTurnStatus.COMPLETED,
+                attempt=frame.attempt,
+            )
+            if not changed:
+                raise InvalidTerminalEvent("OUTPUT_READY_TRANSITION_REJECTED")
+            await db.commit()
+            return True
+        except Exception:
+            await db.rollback()
+            raise
 
 
 async def apply_stream_frame(
@@ -106,6 +230,8 @@ async def _persist_output_ready(
     try:
         texts = _output_texts(frame.data)
     except InvalidTerminalEvent:
+        turn.failure_code = "OUTPUT_SEGMENTS_INVALID"
+        turn.failure_retryable = False
         await ChatStreamLedger.mark_terminal(
             db,
             turn=turn,
@@ -157,6 +283,15 @@ async def _persist_failed(
     turn: ChatStreamTurn,
     frame: ParsedSSEFrame,
 ) -> bool:
+    if turn.failure_code is None:
+        code = (
+            None
+            if frame.data is None
+            else frame.data.get("errorCode", frame.data.get("code"))
+        )
+        turn.failure_code = str(code or "LEGACY_STREAM_FAILED")[:64]
+        retryable = None if frame.data is None else frame.data.get("retryable")
+        turn.failure_retryable = retryable if isinstance(retryable, bool) else False
     await ChatStreamLedger.mark_terminal(
         db,
         turn=turn,
@@ -172,6 +307,8 @@ async def _mark_invalid_terminal(db: AsyncSession, *, turn_id: str) -> None:
     if _is_terminal(turn):
         return
     turn.status = StreamTurnStatus.FAILED
+    turn.failure_code = "TERMINAL_EVENT_ID_REQUIRED"
+    turn.failure_retryable = False
     turn.updated_at = datetime.now(timezone.utc)
     await db.flush()
 
@@ -209,3 +346,17 @@ def _output_texts(data: dict[str, Any] | None) -> list[str]:
             raise InvalidTerminalEvent("OUTPUT_SEGMENTS_INVALID")
         texts.append(text)
     return texts
+
+
+def _required_failure_code(data: dict[str, object]) -> str:
+    code = data.get("errorCode")
+    if not isinstance(code, str) or not code:
+        raise InvalidTerminalEvent("FAILURE_CODE_INVALID")
+    return code
+
+
+def _required_retryable(data: dict[str, object]) -> bool:
+    retryable = data.get("retryable")
+    if not isinstance(retryable, bool):
+        raise InvalidTerminalEvent("FAILURE_RETRYABLE_INVALID")
+    return retryable

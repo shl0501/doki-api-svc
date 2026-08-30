@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 import httpx
@@ -10,8 +9,13 @@ import httpx
 from app.config import get_settings
 from app.models.chatting.chat_stream_turn import ChatStreamTurn
 from app.services.chat_stream.ledger import ChatStreamLedger
-from app.services.chat_stream.sse import iter_sse_frames
-from app.services.chat_stream.types import ParsedSSEFrame, StreamTurnStatus
+from app.services.chat_stream.persistence import persist_accepted, persist_terminal
+from app.services.chat_stream.sse import iter_sse_frames, normalize_public_frame
+from app.services.chat_stream.types import (
+    GenerationExecutionMode,
+    RelayContractState,
+    StreamTurnStatus,
+)
 from app.services.chat_stream.upstream import (
     ChatStreamUnavailable,
     ChatSvcUpstream,
@@ -20,8 +24,6 @@ from app.services.chat_stream.upstream import (
 
 
 logger = logging.getLogger(__name__)
-FrameHandler = Callable[[str, ParsedSSEFrame], Awaitable[bool]]
-
 _TERMINAL_STATUSES = frozenset(
     {StreamTurnStatus.COMPLETED, StreamTurnStatus.FAILED}
 )
@@ -33,6 +35,8 @@ class _RecoveryTurn:
     member_id: int
     chat_svc_run_id: str | None
     generation_job_id: str | None
+    generation_attempt: int
+    execution_mode: GenerationExecutionMode | None
     status: StreamTurnStatus
     last_event_id: int
     user_message: str
@@ -52,12 +56,11 @@ class ChatStreamRecovery:
         *,
         session_factory,
         upstream: ChatSvcUpstream,
-        frame_handler: FrameHandler,
+        frame_handler=None,
         settings_factory=get_settings,
     ):
         self._session_factory = session_factory
         self._upstream = upstream
-        self._frame_handler = frame_handler
         self._settings_factory = settings_factory
         self._settings = settings_factory()
         self._tasks: dict[str, asyncio.Task[None]] = {}
@@ -84,7 +87,7 @@ class ChatStreamRecovery:
 
     async def start_unfinished(self) -> None:
         async with self._session_factory() as db:
-            turns = await ChatStreamLedger.unfinished(db)
+            turns = await ChatStreamLedger.unfinished_worker(db)
             turn_ids = [turn.id for turn in turns]
 
         for turn_id in turn_ids:
@@ -167,11 +170,20 @@ class ChatStreamRecovery:
             turn = await db.get(ChatStreamTurn, turn_id)
             if turn is None:
                 return None
+            raw_mode = getattr(turn, "execution_mode", None)
+            if raw_mode is None:
+                mode = None
+            else:
+                mode = GenerationExecutionMode(raw_mode)
+            if mode != GenerationExecutionMode.WORKER:
+                return None
             return _RecoveryTurn(
                 id=turn.id,
                 member_id=turn.member_id,
                 chat_svc_run_id=turn.chat_svc_run_id,
                 generation_job_id=turn.generation_job_id,
+                generation_attempt=getattr(turn, "generation_attempt", 0),
+                execution_mode=mode,
                 status=StreamTurnStatus(turn.status),
                 last_event_id=turn.last_event_id,
                 user_message=turn.user_message,
@@ -181,23 +193,11 @@ class ChatStreamRecovery:
     async def _recover_attempt(self, turn: _RecoveryTurn) -> _RecoveryAttempt:
         managed = None
         try:
-            if (
-                turn.status == StreamTurnStatus.PENDING
-                and turn.generation_job_id is None
-            ):
-                managed = await self._upstream.open_message(
-                    member_id=turn.member_id,
-                    run_id=turn.chat_svc_run_id,
-                    user_message=turn.user_message,
-                    client_message_id=turn.client_message_id,
-                    tts_client_id=None,
-                )
-            else:
-                managed = await self._upstream.open_events(
-                    member_id=turn.member_id,
-                    run_id=turn.chat_svc_run_id,
-                    last_event_id=turn.last_event_id,
-                )
+            managed = await self._upstream.open_events(
+                member_id=turn.member_id,
+                run_id=turn.chat_svc_run_id,
+                last_event_id=turn.last_event_id,
+            )
 
             response = managed.response
             status_code = getattr(response, "status_code", 200)
@@ -212,12 +212,28 @@ class ChatStreamRecovery:
                     terminal=False, retry=True, status_code=status_code
                 )
 
+            contract = RelayContractState(
+                generation_job_id=turn.generation_job_id,
+                attempt=turn.generation_attempt,
+                execution_mode=turn.execution_mode,
+                last_event_id=turn.last_event_id,
+            )
             async for frame in iter_sse_frames(
                 response.aiter_raw(),
                 max_frame_bytes=self._settings.chat_stream_max_frame_bytes,
             ):
-                if await self._frame_handler(turn.id, frame):
-                    return _RecoveryAttempt(terminal=True, retry=False)
+                normalized = normalize_public_frame(frame, contract)
+                if normalized.ignored:
+                    continue
+                if normalized.event == "accepted":
+                    await persist_accepted(
+                        self._session_factory, turn.id, normalized
+                    )
+                elif normalized.terminal:
+                    if await persist_terminal(
+                        self._session_factory, turn.id, normalized
+                    ):
+                        return _RecoveryAttempt(terminal=True, retry=False)
             return _RecoveryAttempt(terminal=False, retry=True)
         finally:
             if managed is not None:

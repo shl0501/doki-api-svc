@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import AsyncIterator, Callable
-from functools import partial
 
 import httpx
 import pytest
@@ -29,10 +28,9 @@ from app.services.character_chat.service import get_chat_llm_client, get_turn_pl
 from app.services.chat_stream.capacity import StreamCapacity
 from app.services.chat_stream.context import resolve_stream_context
 from app.services.chat_stream.ledger import ChatStreamLedger
-from app.services.chat_stream.persistence import apply_stream_frame
 from app.services.chat_stream.recovery import ChatStreamRecovery
 from app.services.chat_stream.upstream import ChatSvcUpstream
-from app.services.chat_stream.types import ParsedSSEFrame, StreamTurnStatus
+from app.services.chat_stream.types import GenerationExecutionMode, StreamTurnStatus
 from app.config import get_settings
 
 
@@ -66,6 +64,30 @@ class _DisconnectingStream(httpx.AsyncByteStream):
 
     async def aclose(self) -> None:
         self.closed = True
+
+
+def _accepted(job_id: str, *, mode: str = "inline", event_id: int = 1) -> bytes:
+    return (
+        f'id: {event_id}\nevent: accepted\ndata: {{"generationJobId":"{job_id}",'
+        f'"turnNo":1,"attempt":1,"status":"accepted",'
+        f'"executionMode":"{mode}"}}\n\n'
+    ).encode()
+
+
+def _output_ready(job_id: str, texts: list[str], *, event_id: int) -> bytes:
+    segments = ",".join(
+        json.dumps(
+            {"segmentId": f"segment-{index}", "text": text},
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+        for index, text in enumerate(texts, start=1)
+    )
+    return (
+        f'id: {event_id}\nevent: output_ready\ndata: '
+        f'{{"generationJobId":"{job_id}","turnNo":1,"attempt":1,'
+        f'"segments":[{segments}]}}\n\n'
+    ).encode()
 
 
 class _ASGIExchange:
@@ -213,6 +235,9 @@ async def _seed_turn(
         )
         if generation_job_id is not None:
             admitted.turn.generation_job_id = generation_job_id
+            admitted.turn.generation_attempt = 1
+            admitted.turn.execution_mode = GenerationExecutionMode.WORKER.value
+            admitted.turn.status = StreamTurnStatus.STREAMING
         await db.commit()
         return room_id, admitted.turn.id
 
@@ -286,10 +311,14 @@ async def test_production_stream_persists_fragmented_success_end_to_end(
     _configure(monkeypatch, enabled=True)
     _, room_id = await _seed_character(maker, member_id=42, handle="luna")
     frames = [
-        b'id: 1\nevent: accepted\ndata: {"generationJobId":"job-7"}\n\n',
-        b'event: draft_delta\ndata: {"generationJobId":"job-7","delta":"Hel"}\n\n',
-        b'id: 2\nevent: sentence\ndata: {"generationJobId":"job-7","text":"Hello"}\n\n',
-        b'id: 3\nevent: output_ready\ndata: {"generationJobId":"job-7","segments":[{"text":"Hello."},{"text":"How are you?"}]}\n\n',
+        _accepted("job-7"),
+        b'event: draft_delta\ndata: {"generationJobId":"job-7",'
+        b'"turnNo":1,"attempt":1,"draftId":"draft-1","seq":0,'
+        b'"text":"Hel"}\n\n',
+        b'id: 2\nevent: sentence\ndata: {"generationJobId":"job-7",'
+        b'"turnNo":1,"attempt":1,"seq":0,"segmentId":"segment-1",'
+        b'"text":"Hello"}\n\n',
+        _output_ready("job-7", ["Hello.", "How are you?"], event_id=3),
     ]
     raw = b"".join(frames)
     stream = _Chunks([raw[:5], raw[5:17], raw[17:46], raw[46:91], raw[91:]])
@@ -314,7 +343,6 @@ async def test_production_stream_persists_fragmented_success_end_to_end(
     recovery = ChatStreamRecovery(
         session_factory=maker,
         upstream=upstream,
-        frame_handler=partial(apply_stream_frame, maker),
     )
     app = _app_with_stream_resources(
         monkeypatch,
@@ -403,8 +431,10 @@ async def test_disconnect_schedules_recovery_and_startup_scan_is_idempotent(
         client_message_id="client-recover",
         run_id="run-recover",
     )
-    accepted = b'id: 1\nevent: accepted\ndata: {"generationJobId":"job-recover"}\n\n'
-    output_ready = b'id: 2\nevent: output_ready\ndata: {"generationJobId":"job-recover","segments":[{"text":"Recovered once."}]}\n\n'
+    accepted = _accepted("job-recover", mode="worker")
+    output_ready = _output_ready(
+        "job-recover", ["Recovered once."], event_id=2
+    )
     downstream_disconnect = asyncio.Event()
     upstream_release = asyncio.Event()
     streams: list[httpx.AsyncByteStream] = []
@@ -435,7 +465,6 @@ async def test_disconnect_schedules_recovery_and_startup_scan_is_idempotent(
     recovery = ChatStreamRecovery(
         session_factory=maker,
         upstream=upstream,
-        frame_handler=partial(apply_stream_frame, maker),
     )
     app = _app_with_stream_resources(
         monkeypatch,
@@ -510,7 +539,6 @@ async def test_disconnect_schedules_recovery_and_startup_scan_is_idempotent(
         second_recovery = ChatStreamRecovery(
             session_factory=maker,
             upstream=upstream,
-            frame_handler=partial(apply_stream_frame, maker),
         )
         await second_recovery.start_unfinished()
         assert second_recovery.active_turn_ids == frozenset()
@@ -544,23 +572,24 @@ async def test_lifespan_startup_recovery_replays_terminal_event_without_duplicat
         client_message_id="client-stale",
         run_id="run-stale",
     )
-    accepted = ParsedSSEFrame(
-        raw=b'id: 1\nevent: accepted\ndata: {"generationJobId":"job-stale"}\n\n',
-        event="accepted",
-        event_id=1,
-        data={"generationJobId": "job-stale"},
-    )
-    await apply_stream_frame(maker, turn_id, accepted)
+    async with maker() as db:
+        await ChatStreamLedger.record_accepted(
+            db,
+            turn_id=turn_id,
+            event_id=1,
+            generation_job_id="job-stale",
+            attempt=1,
+            execution_mode=GenerationExecutionMode.WORKER,
+        )
+        await db.commit()
 
-    output_ready = (
-        b'id: 2\nevent: output_ready\ndata: '
-        b'{"generationJobId":"job-stale","segments":[{"text":"Recovered once."}]}\n\n'
+    output_ready = _output_ready(
+        "job-stale", ["Recovered once."], event_id=2
     )
     first_release = asyncio.Event()
     second_release = asyncio.Event()
     calls: list[dict[str, object]] = []
     streams: list[_Chunks] = []
-    handled_frames: list[tuple[str, str, int | None]] = []
 
     class _ReleasedStream(_Chunks):
         def __init__(self, release: asyncio.Event):
@@ -605,12 +634,6 @@ async def test_lifespan_startup_recovery_replays_terminal_event_without_duplicat
     monkeypatch.setattr(main, "AsyncSessionLocal", maker)
     monkeypatch.setattr(main, "engine", _Engine())
 
-    async def observe_lifespan_frame(session_factory, frame_turn_id, frame):
-        handled_frames.append((frame_turn_id, frame.event, frame.event_id))
-        return await apply_stream_frame(session_factory, frame_turn_id, frame)
-
-    monkeypatch.setattr(main, "apply_stream_frame", observe_lifespan_frame)
-
     first_app = main.create_app()
     async with first_app.router.lifespan_context(first_app):
         first_recovery = first_app.state.chat_stream_recovery
@@ -647,7 +670,6 @@ async def test_lifespan_startup_recovery_replays_terminal_event_without_duplicat
                 ("user", "hello"),
                 ("character", "Recovered once."),
             ]
-            assert handled_frames == [(turn_id, "output_ready", 2)]
 
         first_release.set()
         await _wait_until(lambda: not first_recovery.active_turn_ids)
@@ -672,10 +694,6 @@ async def test_lifespan_startup_recovery_replays_terminal_event_without_duplicat
     assert turn.status == StreamTurnStatus.COMPLETED
     assert streams[0].closed is True
     assert streams[1].closed is True
-    assert handled_frames == [
-        (turn_id, "output_ready", 2),
-        (turn_id, "output_ready", 2),
-    ]
     assert all(client.is_closed for client in clients)
 
 
@@ -691,7 +709,9 @@ async def test_flag_rollback_preserves_reconnect_and_legacy_json_contract(
         run_id="run-existing",
         generation_job_id="job-existing",
     )
-    output_ready = b'id: 4\nevent: output_ready\ndata: {"generationJobId":"job-existing","segments":[{"text":"Existing reply."}]}\n\n'
+    output_ready = _output_ready(
+        "job-existing", ["Existing reply."], event_id=4
+    )
     streams: list[_Chunks] = []
     requests: list[httpx.Request] = []
 
@@ -709,7 +729,6 @@ async def test_flag_rollback_preserves_reconnect_and_legacy_json_contract(
     recovery = ChatStreamRecovery(
         session_factory=maker,
         upstream=upstream,
-        frame_handler=partial(apply_stream_frame, maker),
     )
     app = _app_with_stream_resources(
         monkeypatch,

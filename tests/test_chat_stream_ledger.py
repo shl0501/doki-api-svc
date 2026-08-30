@@ -28,7 +28,12 @@ from app.models.chatting.chatting_room import ChattingRoom
 from app.models.member.member import Member
 from app.models.member.member_character import MemberCharacter
 from app.models.media.voice import Voice
-from app.services.chat_stream.ledger import AdmitTurnResult, ChatStreamLedger, ClientMessageIdReused
+from app.services.chat_stream.ledger import (
+    AdmitTurnResult,
+    ChatStreamLedger,
+    ClientMessageIdReused,
+    InvalidLedgerTransition,
+)
 from app.services.chat_stream.types import GenerationExecutionMode, StreamTurnStatus
 
 
@@ -567,3 +572,166 @@ async def test_newer_terminal_event_advances_cursors_without_changing_status(db)
     assert result.turn.status == StreamTurnStatus.COMPLETED
     assert result.turn.last_event_id == 9
     assert result.turn.terminal_event_id == 9
+
+
+async def test_accepted_identity_is_idempotent_and_reopens_only_retryable_failure(db):
+    member, character, room = await _seed_room(db, nickname="attempt-owner")
+    result = await ChatStreamLedger.admit(
+        db,
+        member_id=member.id,
+        character_id=character.id,
+        chatting_room_id=room.id,
+        client_message_id="attempt-client",
+        user_message="안녕",
+    )
+
+    accepted = await ChatStreamLedger.record_accepted(
+        db,
+        turn_id=result.turn.id,
+        event_id=1,
+        generation_job_id="job-1",
+        attempt=1,
+        execution_mode=GenerationExecutionMode.INLINE,
+    )
+    replay = await ChatStreamLedger.record_accepted(
+        db,
+        turn_id=result.turn.id,
+        event_id=2,
+        generation_job_id="job-1",
+        attempt=1,
+        execution_mode=GenerationExecutionMode.INLINE,
+    )
+
+    assert replay is accepted
+    assert replay.status == StreamTurnStatus.STREAMING
+    assert replay.generation_job_id == "job-1"
+    assert replay.generation_attempt == 1
+    assert replay.execution_mode == GenerationExecutionMode.INLINE.value
+    assert replay.last_event_id == 2
+
+    assert await ChatStreamLedger.record_terminal_failure(
+        db,
+        turn=replay,
+        event_id=3,
+        attempt=1,
+        code="RETRYABLE_FAILURE",
+        retryable=True,
+    )
+    reopened = await ChatStreamLedger.record_accepted(
+        db,
+        turn_id=replay.id,
+        event_id=4,
+        generation_job_id="job-2",
+        attempt=2,
+        execution_mode=GenerationExecutionMode.WORKER,
+    )
+
+    assert reopened.status == StreamTurnStatus.STREAMING
+    assert reopened.generation_job_id == "job-2"
+    assert reopened.generation_attempt == 2
+    assert reopened.execution_mode == GenerationExecutionMode.WORKER.value
+    assert reopened.failure_code is None
+    assert reopened.failure_retryable is None
+    assert reopened.terminal_event_id is None
+
+    with pytest.raises(InvalidLedgerTransition):
+        await ChatStreamLedger.record_accepted(
+            db,
+            turn_id=reopened.id,
+            event_id=5,
+            generation_job_id="older-job",
+            attempt=1,
+            execution_mode=GenerationExecutionMode.WORKER,
+        )
+
+
+async def test_accepted_rejects_conflicting_or_nonretryable_attempt_transitions(db):
+    member, character, room = await _seed_room(db, nickname="attempt-guard")
+    result = await ChatStreamLedger.admit(
+        db,
+        member_id=member.id,
+        character_id=character.id,
+        chatting_room_id=room.id,
+        client_message_id="attempt-guard-client",
+        user_message="hello",
+    )
+    turn = await ChatStreamLedger.record_accepted(
+        db,
+        turn_id=result.turn.id,
+        event_id=1,
+        generation_job_id="job-1",
+        attempt=1,
+        execution_mode=GenerationExecutionMode.WORKER,
+    )
+
+    with pytest.raises(InvalidLedgerTransition):
+        await ChatStreamLedger.record_accepted(
+            db,
+            turn_id=turn.id,
+            event_id=2,
+            generation_job_id="conflicting-job",
+            attempt=1,
+            execution_mode=GenerationExecutionMode.WORKER,
+        )
+
+    assert await ChatStreamLedger.record_terminal_failure(
+        db,
+        turn=turn,
+        event_id=3,
+        attempt=1,
+        code="FINAL_FAILURE",
+        retryable=False,
+    )
+    with pytest.raises(InvalidLedgerTransition):
+        await ChatStreamLedger.record_accepted(
+            db,
+            turn_id=turn.id,
+            event_id=4,
+            generation_job_id="job-2",
+            attempt=2,
+            execution_mode=GenerationExecutionMode.WORKER,
+        )
+    with pytest.raises(ValueError, match="positive integer"):
+        await ChatStreamLedger.record_accepted(
+            db,
+            turn_id=turn.id,
+            event_id=5,
+            generation_job_id="older-job",
+            attempt=0,
+            execution_mode=GenerationExecutionMode.WORKER,
+        )
+
+
+async def test_unfinished_worker_excludes_inline_and_unknown_attempts(db):
+    member, character, room = await _seed_room(db, nickname="worker-filter")
+    turns = []
+    for index in range(3):
+        result = await ChatStreamLedger.admit(
+            db,
+            member_id=member.id,
+            character_id=character.id,
+            chatting_room_id=room.id,
+            client_message_id=f"worker-filter-{index}",
+            user_message=f"message-{index}",
+        )
+        turns.append(result.turn)
+    await ChatStreamLedger.record_accepted(
+        db,
+        turn_id=turns[0].id,
+        event_id=1,
+        generation_job_id="worker-job",
+        attempt=1,
+        execution_mode=GenerationExecutionMode.WORKER,
+    )
+    await ChatStreamLedger.record_accepted(
+        db,
+        turn_id=turns[1].id,
+        event_id=1,
+        generation_job_id="inline-job",
+        attempt=1,
+        execution_mode=GenerationExecutionMode.INLINE,
+    )
+
+    assert [turn.id for turn in await ChatStreamLedger.unfinished_worker(db)] == [
+        turns[0].id
+    ]

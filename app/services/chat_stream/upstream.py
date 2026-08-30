@@ -1,10 +1,12 @@
 import asyncio
+import json
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass
+from email.utils import parsedate_to_datetime
 from urllib.parse import quote
 
 import httpx
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 
 from app.config import Settings
 
@@ -34,7 +36,17 @@ _SAFE_RESPONSE_HEADERS = (
     "Cache-Control",
     "X-Accel-Buffering",
     "X-Request-Id",
+    "Retry-After",
 )
+_MAX_ERROR_BODY_BYTES = 16_384
+_TRUSTED_PUBLIC_ERRORS = {
+    (409, "GENERATION_IN_PROGRESS"): True,
+    (409, "ASSESSMENT_BACKLOG"): True,
+    (409, "IDEMPOTENCY_KEY_REUSED"): False,
+    (409, "TURN_SUPERSEDED"): False,
+    (429, "GENERATION_CAPACITY_EXCEEDED"): True,
+    (404, "CHAT_STREAM_NOT_AVAILABLE"): False,
+}
 CloseCallback = Callable[[], Awaitable[None]]
 
 
@@ -44,6 +56,113 @@ def safe_response_headers(headers: Mapping[str, str]) -> dict[str, str]:
         for name in _SAFE_RESPONSE_HEADERS
         if name in headers
     }
+
+
+@dataclass(frozen=True, slots=True)
+class NormalizedUpstreamError:
+    status_code: int
+    code: str
+    retryable: bool
+    retry_after: str | None = None
+
+
+async def normalize_upstream_error(
+    upstream: ManagedUpstream,
+) -> NormalizedUpstreamError:
+    """Consume and close a non-200 response without exposing its raw body."""
+    response = upstream.response
+    try:
+        body = bytearray()
+        oversized = False
+        async for chunk in response.aiter_bytes():
+            if len(body) + len(chunk) > _MAX_ERROR_BODY_BYTES:
+                oversized = True
+                break
+            body.extend(chunk)
+        if oversized:
+            return _unavailable_error()
+
+        trusted = _parse_trusted_error(response.status_code, bytes(body))
+        if trusted is None:
+            return _unavailable_error()
+        expected_retryable = _TRUSTED_PUBLIC_ERRORS[
+            (response.status_code, trusted[0])
+        ]
+        if trusted[1] is not expected_retryable:
+            return _unavailable_error()
+        retry_after = None
+        if expected_retryable:
+            candidate = response.headers.get("Retry-After")
+            if candidate is not None and _valid_retry_after(candidate):
+                retry_after = candidate
+        return NormalizedUpstreamError(
+            status_code=response.status_code,
+            code=trusted[0],
+            retryable=expected_retryable,
+            retry_after=retry_after,
+        )
+    finally:
+        await upstream.aclose()
+
+
+def public_error_response(
+    error: NormalizedUpstreamError,
+    *,
+    turn_id: str | None = None,
+) -> JSONResponse:
+    headers: dict[str, str] = {}
+    if error.retry_after is not None:
+        headers["Retry-After"] = error.retry_after
+    if turn_id is not None:
+        headers["X-Chat-Turn-Id"] = turn_id
+    return JSONResponse(
+        status_code=error.status_code,
+        content={"detail": {"code": error.code, "retryable": error.retryable}},
+        headers=headers,
+    )
+
+
+def _parse_trusted_error(
+    status_code: int, body: bytes
+) -> tuple[str, bool] | None:
+    try:
+        decoded = json.loads(body)
+    except (UnicodeDecodeError, ValueError):
+        return None
+    if not isinstance(decoded, dict) or set(decoded) != {"detail"}:
+        return None
+    detail = decoded["detail"]
+    if not isinstance(detail, dict) or set(detail) != {"error"}:
+        return None
+    error = detail["error"]
+    if not isinstance(error, dict) or set(error) != {"code", "retryable"}:
+        return None
+    code = error.get("code")
+    retryable = error.get("retryable")
+    if (
+        not isinstance(code, str)
+        or not isinstance(retryable, bool)
+        or (status_code, code) not in _TRUSTED_PUBLIC_ERRORS
+    ):
+        return None
+    return code, retryable
+
+
+def _valid_retry_after(value: str) -> bool:
+    if value.isascii() and value.isdecimal() and int(value) >= 0:
+        return True
+    try:
+        return parsedate_to_datetime(value) is not None
+    except (TypeError, ValueError, OverflowError):
+        return False
+
+
+def _unavailable_error() -> NormalizedUpstreamError:
+    return NormalizedUpstreamError(
+        status_code=502,
+        code="CHAT_STREAM_UNAVAILABLE",
+        retryable=True,
+    )
 
 
 class ManagedStreamingResponse(StreamingResponse):

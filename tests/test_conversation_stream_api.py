@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 from datetime import datetime, timedelta, timezone
-import gzip
 import json
 
 import httpx
@@ -27,7 +26,7 @@ from app.services.chat_stream.context import ChatStreamNotAvailable, resolve_str
 from app.services.chat_stream.capacity import StreamCapacity
 from app.services.chat_stream.ledger import ChatStreamLedger
 from app.services.chat_stream.persistence import InvalidTerminalEvent
-from app.services.chat_stream.types import ParsedSSEFrame
+from app.services.chat_stream.types import StreamTurnStatus
 from app.services.chat_stream.upstream import ManagedUpstream
 from app.api.routes import conversation_stream
 from app.main import create_app
@@ -83,6 +82,12 @@ class HangingAfterFirstStream(BytesStream):
         await asyncio.Event().wait()
 
 
+class BlockingBeforeAcceptedStream(BytesStream):
+    async def __aiter__(self):
+        await asyncio.Event().wait()
+        yield b""  # pragma: no cover
+
+
 class FakeRecovery:
     def __init__(self):
         self.scheduled: list[str] = []
@@ -123,6 +128,44 @@ class FakeUpstream:
         return ManagedUpstream(
             httpx.Response(self.status_code, headers=self.headers, stream=stream)
         )
+
+
+def _accepted(
+    job_id: str = "job-1",
+    *,
+    event_id: int = 1,
+    mode: str = "inline",
+    attempt: int = 1,
+) -> bytes:
+    return (
+        f'id: {event_id}\nevent: accepted\ndata: {{"generationJobId":"{job_id}",'
+        f'"turnNo":1,"status":"accepted","attempt":{attempt},'
+        f'"executionMode":"{mode}"}}\n\n'
+    ).encode()
+
+
+def _failed(
+    job_id: str = "job-1", *, event_id: int = 2, attempt: int = 1
+) -> bytes:
+    return (
+        f'id: {event_id}\nevent: failed\ndata: {{"generationJobId":"{job_id}",'
+        f'"turnNo":1,"attempt":{attempt},"errorCode":"TEST_FAILURE",'
+        '"retryable":false}\n\n'
+    ).encode()
+
+
+def _output_ready(
+    job_id: str = "job-1",
+    *,
+    event_id: int = 2,
+    attempt: int = 1,
+    text: str = "hello",
+) -> bytes:
+    return (
+        f'id: {event_id}\nevent: output_ready\ndata: {{"generationJobId":"{job_id}",'
+        f'"turnNo":1,"attempt":{attempt},"segments":['
+        f'{{"segmentId":"segment-1","text":"{text}"}}]}}\n\n'
+    ).encode()
 
 
 class FailingUpstream(FakeUpstream):
@@ -178,10 +221,14 @@ class _TrackedSession:
 
 
 def _asgi_request(
-    app: FastAPI, *, method: str, path: str, headers: dict[str, str] | None = None
+    app: FastAPI,
+    *,
+    method: str,
+    path: str,
+    headers: dict[str, str] | None = None,
+    receive=None,
 ) -> Request:
-    return Request(
-        {
+    scope = {
             "type": "http",
             "asgi": {"version": "3.0", "spec_version": "2.4"},
             "http_version": "1.1",
@@ -198,7 +245,10 @@ def _asgi_request(
             "server": ("testserver", 80),
             "app": app,
         }
-    )
+    if receive is None:
+        async def receive():
+            await asyncio.Event().wait()
+    return Request(scope, receive=receive)
 
 
 @pytest.fixture
@@ -253,6 +303,9 @@ async def _seed_turn(
         )
         if generation_job_id is not None:
             admitted.turn.generation_job_id = generation_job_id
+            admitted.turn.generation_attempt = 1
+            admitted.turn.execution_mode = "worker"
+            admitted.turn.status = StreamTurnStatus.STREAMING
         await session.commit()
         return character, admitted.turn.id
 
@@ -382,15 +435,16 @@ async def test_stream_context_rejects_missing_and_non_delegated_characters(db):
 
 
 @pytest.mark.asyncio
-async def test_post_stream_admits_and_relays_raw_frames_with_trusted_arguments(
+async def test_post_stream_admits_and_relays_canonical_frames_with_trusted_arguments(
     monkeypatch, maker
 ):
     await _seed_member_and_character(maker)
     upstream_frames = [
-        b'id: 1\nevent: accepted\ndata: {"generationJobId":"job-1"}\n\n',
+        _accepted(),
         b": keepalive\n\n",
-        b'event: draft_delta\ndata: {"generationJobId":"job-1","delta":"hi"}\n\n',
-        b'id: 2\nevent: output_ready\ndata: {"generationJobId":"job-1","segments":[{"text":"hello"}]}\n\n',
+        b'event: draft_delta\ndata: {"generationJobId":"job-1","turnNo":1,'
+        b'"attempt":1,"draftId":"draft-1","seq":0,"text":"hi"}\n\n',
+        _output_ready(event_id=2),
     ]
     upstream = FakeUpstream(upstream_frames, headers={
         "Content-Type": "text/event-stream; charset=utf-8",
@@ -399,17 +453,11 @@ async def test_post_stream_admits_and_relays_raw_frames_with_trusted_arguments(
         "X-Request-Id": "request-1",
     })
     recovery = FakeRecovery()
-    applied: list[tuple[str, ParsedSSEFrame]] = []
-
-    async def fake_apply(session_factory, turn_id, frame):  # noqa: ARG001
-        applied.append((turn_id, frame))
-        return frame.event == "output_ready"
 
     async def fake_ensure_run(member_id, character_id, slug):
         assert (member_id, character_id, slug) == (42, 1, "chat-luna")
         return "run-1"
 
-    monkeypatch.setattr(conversation_stream, "apply_stream_frame", fake_apply)
     monkeypatch.setattr(conversation_stream.chat_svc, "ensure_run_for_stream", fake_ensure_run)
     app, get_settings = _stream_app(
         monkeypatch,
@@ -438,7 +486,16 @@ async def test_post_stream_admits_and_relays_raw_frames_with_trusted_arguments(
     assert response.headers["content-type"].startswith("text/event-stream")
     assert response.headers["cache-control"] == "no-cache, no-transform"
     assert response.headers["x-chat-turn-id"]
-    assert response.content == b"".join(upstream_frames)
+    assert response.content == (
+        b'id: 1\nevent: accepted\ndata: {"generationJobId":"job-1",'
+        b'"turnNo":1,"attempt":1,"status":"accepted",'
+        b'"executionMode":"inline"}\n\n'
+        + b": keepalive\n\n"
+        + b'event: draft_delta\ndata: {"generationJobId":"job-1",'
+        b'"turnNo":1,"attempt":1,"draftId":"draft-1","seq":0,'
+        b'"text":"hi"}\n\n'
+        + _output_ready(event_id=2)
+    )
     assert upstream.message_calls == [{
         "member_id": 42,
         "run_id": "run-1",
@@ -446,43 +503,205 @@ async def test_post_stream_admits_and_relays_raw_frames_with_trusted_arguments(
         "client_message_id": "client-1",
         "tts_client_id": "tts-1",
     }]
-    assert len(applied) == 4
-    assert [frame.raw for _, frame in applied] == upstream_frames
-    assert len({turn_id for turn_id, _ in applied}) == 1
     assert recovery.scheduled == []
     assert upstream.streams[0].closed is True
 
 
 @pytest.mark.asyncio
-async def test_public_stream_sanitizes_run_id_and_filters_other_generation_jobs(
+async def test_accepted_commit_precedes_asgi_response_start(monkeypatch, maker):
+    await _seed_member_and_character(maker)
+    upstream = FakeUpstream([_accepted(), _failed()])
+    events: list[str] = []
+    real_persist_accepted = conversation_stream.persist_accepted
+
+    async def observed_persist(session_factory, turn_id, frame):
+        await real_persist_accepted(session_factory, turn_id, frame)
+        events.append("accepted.persisted")
+
+    async def ensure_run(*args):  # noqa: ARG001
+        return "run-order"
+
+    monkeypatch.setattr(conversation_stream, "persist_accepted", observed_persist)
+    monkeypatch.setattr(conversation_stream.chat_svc, "ensure_run_for_stream", ensure_run)
+    app, get_settings = _stream_app(
+        monkeypatch,
+        upstream=upstream,
+        capacity=StreamCapacity(limit=1),
+        recovery=FakeRecovery(),
+        session_factory=maker,
+    )
+    request = _asgi_request(
+        app,
+        method="POST",
+        path="/api/v1/conversations/luna/messages:stream",
+    )
+    response = await conversation_stream.stream_message(
+        request,
+        character_ref="luna",
+        body=ChatStreamRequest(message="hello", client_message_id="order-1"),
+        member_id=42,
+    )
+
+    async def receive():
+        await asyncio.Event().wait()
+
+    async def send(message):
+        if message["type"] == "http.response.start":
+            events.append("response.start")
+
+    try:
+        await response(request.scope, receive, send)
+    finally:
+        get_settings.cache_clear()
+
+    assert events[:2] == ["accepted.persisted", "response.start"]
+
+
+@pytest.mark.asyncio
+async def test_accepted_persistence_failure_returns_non_200_without_sse(monkeypatch, maker):
+    await _seed_member_and_character(maker)
+    upstream = FakeUpstream([_accepted()])
+
+    async def ensure_run(*args):  # noqa: ARG001
+        return "run-failure"
+
+    async def fail_accepted(*args, **kwargs):  # noqa: ARG001
+        raise RuntimeError("database unavailable")
+
+    monkeypatch.setattr(conversation_stream.chat_svc, "ensure_run_for_stream", ensure_run)
+    monkeypatch.setattr(conversation_stream, "persist_accepted", fail_accepted)
+    app, get_settings = _stream_app(
+        monkeypatch,
+        upstream=upstream,
+        capacity=StreamCapacity(limit=1),
+        recovery=FakeRecovery(),
+        session_factory=maker,
+    )
+    try:
+        response = await _request(
+            app,
+            "POST",
+            "/api/v1/conversations/luna/messages:stream",
+            json={"message": "hello", "client_message_id": "persist-failure"},
+        )
+    finally:
+        get_settings.cache_clear()
+
+    assert response.status_code == 503
+    assert response.json() == {
+        "detail": {"code": "PLATFORM_PERSISTENCE_FAILED", "retryable": True}
+    }
+    assert not response.headers["content-type"].startswith("text/event-stream")
+    assert upstream.streams[0].closed is True
+
+
+@pytest.mark.asyncio
+async def test_disconnect_before_accepted_closes_upstream_without_recovery(
+    monkeypatch, maker
+):
+    await _seed_member_and_character(maker)
+    upstream = FakeUpstream([], stream_type=BlockingBeforeAcceptedStream)
+    capacity = StreamCapacity(limit=1)
+    recovery = FakeRecovery()
+
+    async def ensure_run(*args):  # noqa: ARG001
+        return "run-preaccepted-disconnect"
+
+    async def receive():
+        return {"type": "http.disconnect"}
+
+    monkeypatch.setattr(conversation_stream.chat_svc, "ensure_run_for_stream", ensure_run)
+    app, get_settings = _stream_app(
+        monkeypatch,
+        upstream=upstream,
+        capacity=capacity,
+        recovery=recovery,
+        session_factory=maker,
+    )
+    request = _asgi_request(
+        app,
+        method="POST",
+        path="/api/v1/conversations/luna/messages:stream",
+        receive=receive,
+    )
+    try:
+        with pytest.raises(ClientDisconnect):
+            await asyncio.wait_for(
+                conversation_stream.stream_message(
+                    request,
+                    character_ref="luna",
+                    body=ChatStreamRequest(
+                        message="hello",
+                        client_message_id="preaccepted-disconnect",
+                    ),
+                    member_id=42,
+                ),
+                timeout=0.5,
+            )
+    finally:
+        get_settings.cache_clear()
+
+    assert len(upstream.streams) == 1
+    assert upstream.streams[0].closed is True
+    assert capacity.active == 0
+    assert recovery.scheduled == []
+
+
+@pytest.mark.asyncio
+async def test_output_ready_schedules_message_finalize_exactly_once(monkeypatch, maker):
+    await _seed_member_and_character(maker)
+    upstream = FakeUpstream([_accepted(), _output_ready(event_id=2)])
+    finalize_calls: list[tuple[int, int, str, int | None]] = []
+
+    async def ensure_run(*args):  # noqa: ARG001
+        return "run-finalize"
+
+    def schedule_finalize(member_id, character_id, run_id, *, turn_no=None):
+        finalize_calls.append((member_id, character_id, run_id, turn_no))
+
+    monkeypatch.setattr(conversation_stream.chat_svc, "ensure_run_for_stream", ensure_run)
+    monkeypatch.setattr(conversation_stream.chat_svc, "schedule_finalize", schedule_finalize)
+    app, get_settings = _stream_app(
+        monkeypatch,
+        upstream=upstream,
+        capacity=StreamCapacity(limit=1),
+        recovery=FakeRecovery(),
+        session_factory=maker,
+    )
+    try:
+        response = await _request(
+            app,
+            "POST",
+            "/api/v1/conversations/luna/messages:stream",
+            json={"message": "hello", "client_message_id": "finalize-1"},
+        )
+    finally:
+        get_settings.cache_clear()
+
+    assert response.status_code == 200
+    assert finalize_calls == [(42, 1, "run-finalize", 1)]
+
+
+@pytest.mark.asyncio
+async def test_public_stream_sanitizes_private_fields(
     monkeypatch, maker
 ):
     await _seed_member_and_character(maker)
     frames = [
         b": keepalive\n\n",
-        b'id: 1\nevent: accepted\ndata: {"generationJobId":"job-1","runId":"secret-run","turnNo":1}\n\n',
-        b'event: sentence\ndata: {"generationJobId":"job-2","runId":"secret-run","text":"wrong"}\n\n',
-        b'id: 2\nevent: sentence\ndata: {"generationJobId":"job-1","runId":"secret-run","text":"right"}\n\n',
-        b'id: 3\nevent: output_ready\ndata: {"generationJobId":"job-2","runId":"secret-run","segments":[{"text":"wrong"}]}\n\n',
-        b'id: 4\nevent: output_ready\ndata: {"generationJobId":"job-1","runId":"secret-run","segments":[{"text":"right"}]}\n\n',
+        _accepted(),
+        b'id: 2\nevent: sentence\ndata: {"generationJobId":"job-1",'
+        b'"turnNo":1,"attempt":1,"seq":0,"segmentId":"segment-1",'
+        b'"text":"right","runId":"secret-run"}\n\n',
+        _output_ready(event_id=4, text="right"),
     ]
     upstream = FakeUpstream(frames)
     recovery = FakeRecovery()
-    applied: list[str | None] = []
 
     async def fake_ensure_run(*args):  # noqa: ARG001
         return "secret-run"
 
-    async def fake_apply(session_factory, received_turn_id, frame):  # noqa: ARG001
-        applied.append(frame.event)
-        return frame.event == "output_ready" and frame.data == {
-            "generationJobId": "job-1",
-            "runId": "secret-run",
-            "segments": [{"text": "right"}],
-        }
-
     monkeypatch.setattr(conversation_stream.chat_svc, "ensure_run_for_stream", fake_ensure_run)
-    monkeypatch.setattr(conversation_stream, "apply_stream_frame", fake_apply)
     app, get_settings = _stream_app(
         monkeypatch,
         upstream=upstream,
@@ -505,14 +724,18 @@ async def test_public_stream_sanitizes_run_id_and_filters_other_generation_jobs(
     assert b"secret-run" not in response.content
     assert b'event: sentence\ndata: {"generationJobId":"job-1","runId"' not in response.content
     assert b'"text":"right"' in response.content
-    assert b'"text":"wrong"' not in response.content
-    assert response.content.startswith(b": keepalive\n\n")
-    public_accepted = response.content.split(b"\n\n")[1] + b"\n\n"
+    assert response.content.startswith(b"id: 1\nevent: accepted\n")
+    public_accepted = response.content.split(b"\n\n")[0] + b"\n\n"
     accepted_payload = json.loads(
         next(line[6:] for line in public_accepted.splitlines() if line.startswith(b"data: "))
     )
-    assert accepted_payload == {"generationJobId": "job-1", "turnNo": 1}
-    assert applied == [None, "accepted", "sentence", "output_ready"]
+    assert accepted_payload == {
+        "generationJobId": "job-1",
+        "turnNo": 1,
+        "attempt": 1,
+        "status": "accepted",
+        "executionMode": "inline",
+    }
     assert recovery.scheduled == []
 
 
@@ -521,9 +744,7 @@ async def test_reconnect_is_authenticated_owner_scoped_and_forwards_safe_cursor(
     monkeypatch, maker
 ):
     _, turn_id = await _seed_turn(maker, generation_job_id="job-seeded")
-    upstream = FakeUpstream([
-        b"id: 4\nevent: output_ready\ndata: {\"generationJobId\":\"job-seeded\",\"segments\":[{\"text\":\"hello\"}]}\n\n"
-    ])
+    upstream = FakeUpstream([_output_ready("job-seeded", event_id=8)])
     recovery = FakeRecovery()
     app, get_settings = _stream_app(
         monkeypatch,
@@ -664,20 +885,22 @@ async def test_reconnect_hides_turns_owned_by_another_member_or_character(monkey
 
 
 @pytest.mark.asyncio
-async def test_upstream_error_preserves_safe_status_headers_and_raw_body(monkeypatch, maker):
+async def test_upstream_error_preserves_trusted_code_and_safe_headers(monkeypatch, maker):
     await _seed_turn(maker)
-    error_body = b'{"detail":{"code":"GENERATION_IN_PROGRESS"}}'
+    error_body = (
+        b'{"detail":{"error":{"code":"GENERATION_IN_PROGRESS",'
+        b'"retryable":true}}}'
+    )
     upstream = FakeUpstream(
         [error_body],
         status_code=409,
         headers={
             "Content-Type": "application/json",
-            "Content-Encoding": "gzip",
+            "Retry-After": "2",
             "X-Request-Id": "request-1",
             "X-RQC-Internal-Token": "must-not-leak",
         },
     )
-    upstream.chunks = [gzip.compress(error_body)]
 
     async def fake_ensure_run(*args):  # noqa: ARG001
         return "run-seeded"
@@ -703,10 +926,12 @@ async def test_upstream_error_preserves_safe_status_headers_and_raw_body(monkeyp
 
     assert response.status_code == 409
     assert response.headers["content-type"] == "application/json"
-    assert response.headers["content-encoding"] == "gzip"
-    assert response.headers["x-request-id"] == "request-1"
+    assert response.headers["retry-after"] == "2"
+    assert response.headers["x-chat-turn-id"]
     assert "x-rqc-internal-token" not in response.headers
-    assert response.content == error_body
+    assert response.json() == {
+        "detail": {"code": "GENERATION_IN_PROGRESS", "retryable": True}
+    }
     assert upstream.streams[0].closed is True
 
 
@@ -739,7 +964,9 @@ async def test_upstream_connect_failure_returns_safe_502_and_releases_capacity(m
         get_settings.cache_clear()
 
     assert response.status_code == 502
-    assert response.json() == {"detail": {"code": "CHAT_STREAM_UNAVAILABLE"}}
+    assert response.json() == {
+        "detail": {"code": "CHAT_STREAM_UNAVAILABLE", "retryable": True}
+    }
     assert capacity.active == 0
 
 
@@ -773,7 +1000,9 @@ async def test_reconnect_temporary_upstream_failure_returns_safe_502_without_bod
         get_settings.cache_clear()
 
     assert response.status_code == 502
-    assert response.json() == {"detail": {"code": "CHAT_STREAM_UNAVAILABLE"}}
+    assert response.json() == {
+        "detail": {"code": "CHAT_STREAM_UNAVAILABLE", "retryable": True}
+    }
     assert b"private upstream failure" not in response.content
     assert capacity.active == 0
     assert upstream.streams[0].closed is True
@@ -905,9 +1134,10 @@ async def test_full_capacity_rejects_post_and_get_without_calling_chat_svc(monke
 async def test_non_200_upstream_response_releases_capacity_after_body(monkeypatch, maker):
     await _seed_turn(maker)
     upstream = FakeUpstream(
-        [b'{"detail":"busy"}'],
+        [b'{"detail":{"error":{"code":"GENERATION_IN_PROGRESS",'
+         b'"retryable":true}}}'],
         status_code=409,
-        headers={"Content-Type": "application/json"},
+        headers={"Content-Type": "application/json", "Retry-After": "1"},
     )
     capacity = StreamCapacity(limit=1)
 
@@ -933,7 +1163,10 @@ async def test_non_200_upstream_response_releases_capacity_after_body(monkeypatc
         get_settings.cache_clear()
 
     assert response.status_code == 409
-    assert response.content == b'{"detail":"busy"}'
+    assert response.json() == {
+        "detail": {"code": "GENERATION_IN_PROGRESS", "retryable": True}
+    }
+    assert response.headers["retry-after"] == "1"
     assert capacity.active == 0
     assert upstream.streams[0].closed is True
 
@@ -978,16 +1211,9 @@ async def _invoke_with_downstream_disconnect(
 @pytest.mark.asyncio
 async def test_disconnect_schedules_recovery_only_before_terminal_frame(monkeypatch, maker):
     _, turn_id = await _seed_turn(maker)
-    accepted = b'id: 1\nevent: accepted\ndata: {"generationJobId":"job-1"}\n\n'
+    accepted = _accepted(mode="worker")
     upstream = FakeUpstream([accepted], stream_type=HangingAfterFirstStream)
     recovery = FakeRecovery()
-    applied: list[str | None] = []
-
-    async def fake_apply(session_factory, received_turn_id, frame):  # noqa: ARG001
-        applied.append(frame.event)
-        return False
-
-    monkeypatch.setattr(conversation_stream, "apply_stream_frame", fake_apply)
     app, get_settings = _stream_app(
         monkeypatch,
         upstream=upstream,
@@ -1012,7 +1238,6 @@ async def test_disconnect_schedules_recovery_only_before_terminal_frame(monkeypa
     finally:
         get_settings.cache_clear()
 
-    assert applied == ["accepted"]
     assert recovery.scheduled == [turn_id]
     assert upstream.streams[0].closed is True
 
@@ -1020,14 +1245,10 @@ async def test_disconnect_schedules_recovery_only_before_terminal_frame(monkeypa
 @pytest.mark.asyncio
 async def test_disconnect_after_terminal_frame_does_not_schedule_recovery(monkeypatch, maker):
     _, turn_id = await _seed_turn(maker, generation_job_id="job-seeded")
-    terminal = b'id: 2\nevent: output_ready\ndata: {"generationJobId":"job-seeded","segments":[{"text":"hello"}]}\n\n'
+    terminal = _output_ready("job-seeded", event_id=2)
     upstream = FakeUpstream([terminal], stream_type=HangingAfterFirstStream)
     recovery = FakeRecovery()
 
-    async def fake_apply(session_factory, received_turn_id, frame):  # noqa: ARG001
-        return frame.event == "output_ready"
-
-    monkeypatch.setattr(conversation_stream, "apply_stream_frame", fake_apply)
     app, get_settings = _stream_app(
         monkeypatch,
         upstream=upstream,
@@ -1062,14 +1283,10 @@ async def test_asgi_send_failure_schedules_recovery_after_downstream_disconnect(
     monkeypatch, maker
 ):
     _, turn_id = await _seed_turn(maker)
-    accepted = b'id: 1\nevent: accepted\ndata: {"generationJobId":"job-1"}\n\n'
+    accepted = _accepted(mode="worker")
     upstream = FakeUpstream([accepted], stream_type=HangingAfterFirstStream)
     recovery = FakeRecovery()
 
-    async def fake_apply(session_factory, received_turn_id, frame):  # noqa: ARG001
-        return False
-
-    monkeypatch.setattr(conversation_stream, "apply_stream_frame", fake_apply)
     app, get_settings = _stream_app(
         monkeypatch,
         upstream=upstream,
@@ -1104,15 +1321,13 @@ async def test_asgi_send_failure_schedules_recovery_after_downstream_disconnect(
 @pytest.mark.asyncio
 async def test_persistence_failure_schedules_recovery(monkeypatch, maker):
     _, turn_id = await _seed_turn(maker, generation_job_id="job-seeded")
-    upstream = FakeUpstream(
-        [b'event: failed\nid: 1\ndata: {"generationJobId":"job-seeded"}\n\n']
-    )
+    upstream = FakeUpstream([_failed("job-seeded", event_id=2)])
     recovery = FakeRecovery()
 
-    async def failing_apply(session_factory, received_turn_id, frame):  # noqa: ARG001
+    async def failing_terminal(session_factory, received_turn_id, frame):  # noqa: ARG001
         raise InvalidTerminalEvent("TERMINAL_EVENT_ID_REQUIRED")
 
-    monkeypatch.setattr(conversation_stream, "apply_stream_frame", failing_apply)
+    monkeypatch.setattr(conversation_stream, "persist_terminal", failing_terminal)
     app, get_settings = _stream_app(
         monkeypatch,
         upstream=upstream,
@@ -1134,7 +1349,7 @@ async def test_persistence_failure_schedules_recovery(monkeypatch, maker):
     )
 
     try:
-        with pytest.raises(InvalidTerminalEvent):
+        with pytest.raises(StopAsyncIteration):
             await response.body_iterator.__anext__()
     finally:
         await response.aclose()
@@ -1148,15 +1363,13 @@ async def test_terminal_frame_is_not_relayed_without_durable_persistence(
     monkeypatch, maker
 ):
     _, turn_id = await _seed_turn(maker, generation_job_id="job-seeded")
-    upstream = FakeUpstream(
-        [b'event: failed\nid: 1\ndata: {"generationJobId":"job-seeded"}\n\n']
-    )
+    upstream = FakeUpstream([_failed("job-seeded", event_id=2)])
     recovery = FakeRecovery()
 
-    async def nonterminal_apply(session_factory, received_turn_id, frame):  # noqa: ARG001
+    async def nonterminal_persist(session_factory, received_turn_id, frame):  # noqa: ARG001
         return False
 
-    monkeypatch.setattr(conversation_stream, "apply_stream_frame", nonterminal_apply)
+    monkeypatch.setattr(conversation_stream, "persist_terminal", nonterminal_persist)
     app, get_settings = _stream_app(
         monkeypatch,
         upstream=upstream,
@@ -1190,20 +1403,17 @@ async def test_terminal_frame_is_not_relayed_without_durable_persistence(
 @pytest.mark.asyncio
 async def test_existing_client_message_id_is_found_before_ensure_run(monkeypatch, maker):
     _, turn_id = await _seed_turn(maker, generation_job_id="job-seeded")
-    upstream = FakeUpstream(
-        [b'event: failed\nid: 1\ndata: {"generationJobId":"job-seeded"}\n\n']
-    )
+    upstream = FakeUpstream([
+        _accepted("job-seeded", mode="worker"),
+        _failed("job-seeded"),
+    ])
     ensure_calls: list[tuple[object, ...]] = []
 
     async def unexpected_ensure_run(*args):
         ensure_calls.append(args)
         raise AssertionError("existing idempotent turn must not ensure a new run")
 
-    async def fake_apply(session_factory, received_turn_id, frame):  # noqa: ARG001
-        return True
-
     monkeypatch.setattr(conversation_stream.chat_svc, "ensure_run_for_stream", unexpected_ensure_run)
-    monkeypatch.setattr(conversation_stream, "apply_stream_frame", fake_apply)
     app, get_settings = _stream_app(
         monkeypatch,
         upstream=upstream,
@@ -1235,8 +1445,8 @@ async def test_concurrent_same_client_message_id_has_single_run_admission(
     await _seed_member_and_character(maker)
     upstream = FakeUpstream(
         [
-            b'event: accepted\nid: 1\ndata: {"generationJobId":"job-1"}\n\n',
-            b'event: failed\nid: 2\ndata: {"generationJobId":"job-1"}\n\n',
+            _accepted(),
+            _failed(),
         ]
     )
     ensure_entered = asyncio.Event()
@@ -1330,8 +1540,8 @@ async def test_stale_unbound_admission_is_reclaimed(monkeypatch, maker):
     monkeypatch.setattr(conversation_stream.chat_svc, "ensure_run_for_stream", ensure_run)
     upstream = FakeUpstream(
         [
-            b'event: accepted\nid: 1\ndata: {"generationJobId":"job-1"}\n\n',
-            b'event: failed\nid: 2\ndata: {"generationJobId":"job-1"}\n\n',
+            _accepted(),
+            _failed(),
         ]
     )
     app, get_settings = _stream_app(
@@ -1372,18 +1582,22 @@ async def test_stream_lifecycle_logs_operational_fields_without_content(monkeypa
     await _seed_member_and_character(maker)
     secret_message = "do-not-log-message"
     secret_run = "run-operational"
-    accepted = b'id: 1\nevent: accepted\ndata: {"generationJobId":"job-1"}\n\n'
-    terminal = b'id: 2\nevent: output_ready\ndata: {"generationJobId":"job-1","runId":"run-operational","segments":[{"text":"do-not-log-body"}]}\n\n'
+    private_url = "https://private.example/runs/run-operational"
+    private_token = "private-upstream-token"
+    accepted = _accepted()
+    terminal = (
+        b'id: 2\nevent: output_ready\ndata: {"generationJobId":"job-1",'
+        b'"turnNo":1,"attempt":1,"segments":['
+        b'{"segmentId":"segment-1","text":"do-not-log-body"}],'
+        + f'"providerUrl":"{private_url}","internalToken":"{private_token}"'.encode()
+        + b'}\n\n'
+    )
     upstream = FakeUpstream([accepted, terminal])
 
     async def fake_ensure_run(*args):  # noqa: ARG001
         return secret_run
 
-    async def fake_apply(session_factory, received_turn_id, frame):  # noqa: ARG001
-        return frame.event == "output_ready"
-
     monkeypatch.setattr(conversation_stream.chat_svc, "ensure_run_for_stream", fake_ensure_run)
-    monkeypatch.setattr(conversation_stream, "apply_stream_frame", fake_apply)
     app, get_settings = _stream_app(
         monkeypatch,
         upstream=upstream,
@@ -1409,6 +1623,10 @@ async def test_stream_lifecycle_logs_operational_fields_without_content(monkeypa
     assert "chat stream terminal" in messages
     assert secret_message not in messages
     assert "do-not-log-body" not in messages
+    assert private_url not in messages
+    assert private_token not in messages
+    assert private_url.encode() not in response.content
+    assert private_token.encode() not in response.content
 
 
 @pytest.mark.asyncio
@@ -1416,19 +1634,13 @@ async def test_stream_response_has_no_database_session_open_before_or_during_rel
     monkeypatch, maker
 ):
     await _seed_member_and_character(maker)
-    upstream = FakeUpstream(
-        [b'event: accepted\nid: 1\ndata: {"generationJobId":"job-1"}\n\n']
-    )
+    upstream = FakeUpstream([_accepted()])
     tracker = TrackingFactory(maker)
 
     async def fake_ensure_run(*args):  # noqa: ARG001
         return "run-1"
 
-    async def fake_apply(session_factory, turn_id, frame):  # noqa: ARG001
-        return True
-
     monkeypatch.setattr(conversation_stream.chat_svc, "ensure_run_for_stream", fake_ensure_run)
-    monkeypatch.setattr(conversation_stream, "apply_stream_frame", fake_apply)
     app, get_settings = _stream_app(
         monkeypatch,
         upstream=upstream,
@@ -1448,7 +1660,7 @@ async def test_stream_response_has_no_database_session_open_before_or_during_rel
         body=ChatStreamRequest(message="hello", client_message_id="client-1"),
         member_id=42,
     )
-    assert tracker.total_sessions == 3
+    assert tracker.total_sessions == 4
     assert tracker.open_sessions == 0
 
     try:
@@ -1465,15 +1677,8 @@ async def test_stream_response_has_no_database_session_open_before_or_during_rel
 @pytest.mark.asyncio
 async def test_reconnect_closes_ownership_session_before_relay(monkeypatch, maker):
     _, turn_id = await _seed_turn(maker, generation_job_id="job-seeded")
-    upstream = FakeUpstream(
-        [b'event: output_ready\nid: 1\ndata: {"generationJobId":"job-seeded"}\n\n']
-    )
+    upstream = FakeUpstream([_output_ready("job-seeded", event_id=2)])
     tracker = TrackingFactory(maker)
-
-    async def fake_apply(session_factory, turn_id, frame):  # noqa: ARG001
-        return True
-
-    monkeypatch.setattr(conversation_stream, "apply_stream_frame", fake_apply)
     app, get_settings = _stream_app(
         monkeypatch,
         upstream=upstream,
@@ -1513,7 +1718,7 @@ async def test_pre_response_cleanup_releases_capacity_and_preserves_original_err
     monkeypatch, maker
 ):
     await _seed_member_and_character(maker)
-    upstream = FakeUpstream([])
+    upstream = FakeUpstream([_accepted()])
     capacity = StreamCapacity(limit=1)
 
     async def fake_ensure_run(*args):  # noqa: ARG001
@@ -1596,18 +1801,14 @@ async def test_reusing_client_message_id_with_different_message_returns_409(monk
 async def test_failed_upstream_open_releases_slot_for_idempotent_retry(monkeypatch, maker):
     await _seed_member_and_character(maker)
     upstream = FlakyUpstream(
-        [b'event: output_ready\nid: 1\ndata: {"generationJobId":"job-1","segments":[{"text":"hello"}]}\n\n']
+        [_accepted(), _output_ready()]
     )
     capacity = StreamCapacity(limit=1)
 
     async def fake_ensure_run(*args):  # noqa: ARG001
         return "run-1"
 
-    async def fake_apply(session_factory, turn_id, frame):  # noqa: ARG001
-        return True
-
     monkeypatch.setattr(conversation_stream.chat_svc, "ensure_run_for_stream", fake_ensure_run)
-    monkeypatch.setattr(conversation_stream, "apply_stream_frame", fake_apply)
     app, get_settings = _stream_app(
         monkeypatch,
         upstream=upstream,

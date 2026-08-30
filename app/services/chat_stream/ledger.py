@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.exc import IntegrityError
 
 from app.models.chatting.chat_stream_turn import ChatStreamTurn
-from app.services.chat_stream.types import StreamTurnStatus
+from app.services.chat_stream.types import GenerationExecutionMode, StreamTurnStatus
 
 
 @dataclass(frozen=True, slots=True)
@@ -18,6 +18,10 @@ class AdmitTurnResult:
 
 
 class ClientMessageIdReused(ValueError):
+    pass
+
+
+class InvalidLedgerTransition(ValueError):
     pass
 
 
@@ -218,6 +222,66 @@ class ChatStreamLedger:
         return turn
 
     @staticmethod
+    async def record_accepted(
+        db: AsyncSession,
+        *,
+        turn_id: str,
+        event_id: int,
+        generation_job_id: str,
+        attempt: int,
+        execution_mode: GenerationExecutionMode,
+    ) -> ChatStreamTurn:
+        if event_id < 0:
+            raise ValueError("event_id must be non-negative")
+        if isinstance(attempt, bool) or attempt <= 0:
+            raise ValueError("attempt must be a positive integer")
+        if not generation_job_id:
+            raise ValueError("generation_job_id is required")
+        execution_mode = GenerationExecutionMode(execution_mode)
+
+        turn = await ChatStreamLedger.lock_terminal(db, turn_id=turn_id)
+        if turn is None:
+            raise LookupError(turn_id)
+
+        current_attempt = turn.generation_attempt
+        same_identity = (
+            current_attempt == attempt
+            and turn.generation_job_id == generation_job_id
+            and turn.execution_mode == execution_mode.value
+        )
+        if same_identity:
+            turn.last_event_id = max(turn.last_event_id, event_id)
+            _touch(turn)
+            await db.flush()
+            return turn
+
+        if current_attempt == 0:
+            if (
+                turn.status != StreamTurnStatus.PENDING
+                or turn.generation_job_id is not None
+                or turn.execution_mode is not None
+            ):
+                raise InvalidLedgerTransition("initial accepted identity conflicts")
+        elif not (
+            turn.status == StreamTurnStatus.FAILED
+            and turn.failure_retryable is True
+            and attempt == current_attempt + 1
+        ):
+            raise InvalidLedgerTransition("accepted cannot replace current attempt")
+
+        turn.generation_job_id = generation_job_id
+        turn.generation_attempt = attempt
+        turn.execution_mode = execution_mode.value
+        turn.status = StreamTurnStatus.STREAMING
+        turn.last_event_id = max(turn.last_event_id, event_id)
+        turn.terminal_event_id = None
+        turn.failure_code = None
+        turn.failure_retryable = None
+        _touch(turn)
+        await db.flush()
+        return turn
+
+    @staticmethod
     async def unfinished(db: AsyncSession) -> list[ChatStreamTurn]:
         rows = await db.scalars(
             select(ChatStreamTurn)
@@ -225,6 +289,21 @@ class ChatStreamLedger:
                 ChatStreamTurn.status.in_(
                     (StreamTurnStatus.PENDING.value, StreamTurnStatus.STREAMING.value)
                 )
+            )
+            .order_by(ChatStreamTurn.created_at, ChatStreamTurn.id)
+        )
+        return list(rows)
+
+    @staticmethod
+    async def unfinished_worker(db: AsyncSession) -> list[ChatStreamTurn]:
+        rows = await db.scalars(
+            select(ChatStreamTurn)
+            .where(
+                ChatStreamTurn.execution_mode
+                == GenerationExecutionMode.WORKER.value,
+                ChatStreamTurn.status.in_(
+                    (StreamTurnStatus.PENDING.value, StreamTurnStatus.STREAMING.value)
+                ),
             )
             .order_by(ChatStreamTurn.created_at, ChatStreamTurn.id)
         )
@@ -243,18 +322,64 @@ class ChatStreamLedger:
         turn: ChatStreamTurn,
         event_id: int,
         status: StreamTurnStatus,
+        attempt: int | None = None,
     ) -> bool:
         if status not in _TERMINAL_STATUSES:
             raise ValueError("terminal status required")
+        if attempt is not None and attempt != turn.generation_attempt:
+            return False
         if turn.status in _TERMINAL_STATUSES:
-            if turn.terminal_event_id is not None and event_id <= turn.terminal_event_id:
+            if turn.status != status:
+                if attempt is None and event_id > turn.last_event_id:
+                    turn.last_event_id = event_id
+                    turn.terminal_event_id = event_id
+                    _touch(turn)
+                    await db.flush()
                 return False
-            turn.last_event_id = max(turn.last_event_id, event_id)
-            turn.terminal_event_id = event_id
-            _touch(turn)
-            await db.flush()
+            if turn.terminal_event_id is None or event_id > turn.terminal_event_id:
+                turn.last_event_id = max(turn.last_event_id, event_id)
+                turn.terminal_event_id = event_id
+                _touch(turn)
+                await db.flush()
             return False
         turn.status = status
+        turn.last_event_id = max(turn.last_event_id, event_id)
+        turn.terminal_event_id = event_id
+        _touch(turn)
+        await db.flush()
+        return True
+
+    @staticmethod
+    async def record_terminal_failure(
+        db: AsyncSession,
+        *,
+        turn: ChatStreamTurn,
+        event_id: int,
+        attempt: int,
+        code: str,
+        retryable: bool,
+    ) -> bool:
+        if not code or not isinstance(code, str):
+            raise ValueError("failure code is required")
+        if not isinstance(retryable, bool):
+            raise ValueError("failure retryable must be boolean")
+        if attempt != turn.generation_attempt:
+            return False
+        if turn.status == StreamTurnStatus.COMPLETED:
+            return False
+        if turn.status == StreamTurnStatus.FAILED:
+            if turn.failure_code != code or turn.failure_retryable is not retryable:
+                raise InvalidLedgerTransition("failed terminal conflicts")
+            turn.last_event_id = max(turn.last_event_id, event_id)
+            if turn.terminal_event_id is None or event_id > turn.terminal_event_id:
+                turn.terminal_event_id = event_id
+            _touch(turn)
+            await db.flush()
+            return True
+
+        turn.status = StreamTurnStatus.FAILED
+        turn.failure_code = code
+        turn.failure_retryable = retryable
         turn.last_event_id = max(turn.last_event_id, event_id)
         turn.terminal_event_id = event_id
         _touch(turn)

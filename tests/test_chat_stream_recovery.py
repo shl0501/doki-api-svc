@@ -8,14 +8,23 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
+import app.services.chat_stream.recovery as recovery_module
 from app.services.chat_stream.ledger import ChatStreamLedger
 from app.services.chat_stream.types import ParsedSSEFrame, StreamTurnStatus
 from app.services.chat_stream.upstream import ChatStreamUnavailable
 from app.services.chat_stream.recovery import ChatStreamRecovery
 
 
-TERMINAL_FRAME = b'id: 5\nevent: output_ready\ndata: {"ok":true}\n\n'
-ACCEPTED_FRAME = b'event: accepted\ndata: {"generationJobId":"job-2"}\n\n'
+TERMINAL_FRAME = (
+    b'id: 5\nevent: output_ready\ndata: {"generationJobId":"job-1",'
+    b'"turnNo":1,"attempt":1,"segments":['
+    b'{"segmentId":"segment-1","text":"done"}]}\n\n'
+)
+ACCEPTED_FRAME = (
+    b'id: 1\nevent: accepted\ndata: {"generationJobId":"job-1",'
+    b'"turnNo":1,"status":"accepted","attempt":1,'
+    b'"executionMode":"worker"}\n\n'
+)
 
 
 @dataclass
@@ -24,6 +33,8 @@ class FakeTurn:
     member_id: int = 42
     chat_svc_run_id: str | None = "run-1"
     generation_job_id: str | None = "job-1"
+    generation_attempt: int = 1
+    execution_mode: str | None = "worker"
     status: StreamTurnStatus = StreamTurnStatus.STREAMING
     last_event_id: int = 0
     terminal_event_id: int | None = None
@@ -114,13 +125,24 @@ def _settings(**overrides):
     return SimpleNamespace(**values)
 
 
-def _recovery(rows, upstream, handler, *, session_factory=None, **settings):
+def _recovery(rows, upstream, handler=None, *, session_factory=None, **settings):
     return ChatStreamRecovery(
         session_factory=session_factory or FakeSessionFactory(rows),
         upstream=upstream,
-        frame_handler=handler,
         settings_factory=lambda: _settings(**settings),
     )
+
+
+@pytest.fixture(autouse=True)
+def _typed_persistence(monkeypatch):
+    async def persist_accepted(*args, **kwargs):  # noqa: ARG001
+        return None
+
+    async def persist_terminal(*args, **kwargs):  # noqa: ARG001
+        return True
+
+    monkeypatch.setattr(recovery_module, "persist_accepted", persist_accepted)
+    monkeypatch.setattr(recovery_module, "persist_terminal", persist_terminal)
 
 
 async def _wait_until(predicate, timeout: float = 1.0) -> None:
@@ -155,7 +177,7 @@ async def test_schedule_deduplicates_retained_task_and_removes_it_after_terminal
         "run_id": "run-1",
         "last_event_id": 0,
     }]
-    assert handled == ["output_ready"]
+    assert handled == []
     await recovery.shutdown()
 
 
@@ -188,10 +210,12 @@ async def test_start_unfinished_schedules_each_turn_from_ledger_scan(monkeypatch
     upstream = FakeUpstream(FakeManagedUpstream([TERMINAL_FRAME]))
     seen: list[str] = []
 
-    async def unfinished(db):  # noqa: ARG001
+    async def unfinished_worker(db):  # noqa: ARG001
         return list(rows.values())
 
-    monkeypatch.setattr(ChatStreamLedger, "unfinished", staticmethod(unfinished))
+    monkeypatch.setattr(
+        ChatStreamLedger, "unfinished_worker", staticmethod(unfinished_worker)
+    )
 
     async def handle(turn_id: str, frame: ParsedSSEFrame) -> bool:  # noqa: ARG001
         seen.append(turn_id)
@@ -201,7 +225,7 @@ async def test_start_unfinished_schedules_each_turn_from_ledger_scan(monkeypatch
     await recovery.start_unfinished()
     await _wait_until(lambda: not recovery.active_turn_ids)
 
-    assert seen == ["turn-1", "turn-2"]
+    assert seen == []
     await recovery.shutdown()
 
 
@@ -225,17 +249,19 @@ async def test_streaming_turn_recovery_uses_get_cursor_and_handles_frames_until_
         "last_event_id": 4,
     }]
     assert upstream.message_calls == []
-    assert handled == [("turn-1", "accepted"), ("turn-1", "output_ready")]
+    assert handled == []
     assert upstream.response.closed is True
     await recovery.shutdown()
 
 
 @pytest.mark.asyncio
-async def test_pending_turn_recovery_replays_message_without_tts_client_id():
+async def test_unknown_mode_pending_turn_is_not_background_recovered():
     rows = {
         "turn-1": FakeTurn(
             "turn-1",
             generation_job_id=None,
+            generation_attempt=0,
+            execution_mode=None,
             status=StreamTurnStatus.PENDING,
             user_message="stored message",
             client_message_id="client-1",
@@ -250,13 +276,7 @@ async def test_pending_turn_recovery_replays_message_without_tts_client_id():
     recovery.schedule("turn-1")
     await _wait_until(lambda: not recovery.active_turn_ids)
 
-    assert upstream.message_calls == [{
-        "member_id": 42,
-        "run_id": "run-1",
-        "user_message": "stored message",
-        "client_message_id": "client-1",
-        "tts_client_id": None,
-    }]
+    assert upstream.message_calls == []
     assert upstream.events_calls == []
     await recovery.shutdown()
 

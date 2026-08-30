@@ -27,3 +27,29 @@ class ParsedSSEFrame:
     # False means an explicit id field was present but was not a safe signed
     # BigInteger cursor. Missing ids remain valid for ephemeral frames.
     event_id_valid: bool = True
+
+
+@dataclass(frozen=True, slots=True)
+class NormalizedStreamFrame:
+    raw: bytes
+    event: str | None
+    event_id: int | None
+    generation_job_id: str | None
+    attempt: int | None
+    data: dict[str, object] | None
+    terminal: bool = False
+    ignored: bool = False
+
+
+@dataclass(slots=True)
+class RelayContractState:
+    generation_job_id: str | None
+    attempt: int
+    execution_mode: GenerationExecutionMode | None
+    last_event_id: int
+    terminal: bool = False
+    allow_next_attempt: bool = False
+
+
+class UpstreamProtocolError(ValueError):
+    pass

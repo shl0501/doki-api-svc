@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -7,6 +8,7 @@ import logging
 import time
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
+from starlette.requests import ClientDisconnect
 
 from app.api.deps import get_required_member_id
 from app.api.schemas.chat_stream import ChatStreamRequest
@@ -16,20 +18,23 @@ from app.services.character import chat_svc
 from app.services.chat_stream.capacity import ChatStreamCapacityExceeded, StreamLease
 from app.services.chat_stream.context import StreamContext, resolve_stream_context
 from app.services.chat_stream.ledger import ChatStreamLedger, ClientMessageIdReused
-from app.services.chat_stream.persistence import apply_stream_frame
+from app.services.chat_stream.persistence import persist_accepted, persist_terminal
 from app.services.chat_stream.recovery import ChatStreamRecovery
-from app.services.chat_stream.sse import (
-    frame_generation_job_id,
-    frame_has_data_field,
-    iter_sse_frames,
-    public_frame_bytes,
+from app.services.chat_stream.sse import iter_sse_frames, normalize_public_frame
+from app.services.chat_stream.types import (
+    GenerationExecutionMode,
+    NormalizedStreamFrame,
+    ParsedSSEFrame,
+    RelayContractState,
+    UpstreamProtocolError,
 )
-from app.services.chat_stream.types import TERMINAL_STREAM_EVENTS
 from app.services.chat_stream.upstream import (
     ChatStreamUnavailable,
     ManagedStreamingResponse,
     ManagedUpstream,
-    is_temporary_chat_stream_status,
+    NormalizedUpstreamError,
+    normalize_upstream_error,
+    public_error_response,
     safe_response_headers,
 )
 
@@ -42,13 +47,13 @@ _MAX_LAST_EVENT_ID_TEXT = str(_MAX_LAST_EVENT_ID)
 
 @dataclass(slots=True)
 class _RelayState:
-    generation_job_id: str | None = None
+    contract: RelayContractState
     member_id: int | None = None
     character_id: int | None = None
     started_at: float = field(default_factory=time.monotonic)
-    terminal: bool = False
+    accepted_persisted: bool = False
+    terminal_persisted: bool = False
     recovery_scheduled: bool = False
-    last_event_id: int | None = None
     #: 정산을 걸려면 어느 판인지 알아야 한다. 재접속 경로도 같은 값을 싣는다.
     run_id: str | None = None
 
@@ -60,8 +65,56 @@ class _TurnBinding:
     client_message_id: str
     run_id: str | None
     generation_job_id: str | None
+    generation_attempt: int
+    execution_mode: GenerationExecutionMode | None
+    last_event_id: int
+    failure_retryable: bool | None
     status: str
     created: bool
+
+
+def _turn_binding(turn, *, created: bool) -> _TurnBinding:
+    mode = (
+        GenerationExecutionMode(turn.execution_mode)
+        if turn.execution_mode is not None
+        else None
+    )
+    return _TurnBinding(
+        turn_id=turn.id,
+        user_message=turn.user_message,
+        client_message_id=turn.client_message_id,
+        run_id=turn.chat_svc_run_id,
+        generation_job_id=turn.generation_job_id,
+        generation_attempt=turn.generation_attempt,
+        execution_mode=mode,
+        last_event_id=turn.last_event_id,
+        failure_retryable=turn.failure_retryable,
+        status=str(turn.status),
+        created=created,
+    )
+
+
+def _relay_state_for(
+    binding: _TurnBinding,
+    *,
+    member_id: int,
+    character_id: int,
+    last_event_id: int = 0,
+    accepted_persisted: bool = False,
+) -> _RelayState:
+    return _RelayState(
+        contract=RelayContractState(
+            generation_job_id=binding.generation_job_id,
+            attempt=binding.generation_attempt,
+            execution_mode=binding.execution_mode,
+            last_event_id=last_event_id,
+            allow_next_attempt=binding.failure_retryable is True,
+        ),
+        member_id=member_id,
+        character_id=character_id,
+        accepted_persisted=accepted_persisted,
+        run_id=binding.run_id,
+    )
 
 
 def _coded_error(
@@ -114,15 +167,7 @@ async def _admit_turn(
             ) from exc
         turn = result.turn
         await db.commit()
-        return _TurnBinding(
-            turn_id=turn.id,
-            user_message=turn.user_message,
-            client_message_id=turn.client_message_id,
-            run_id=turn.chat_svc_run_id,
-            generation_job_id=turn.generation_job_id,
-            status=str(turn.status),
-            created=result.created,
-        )
+        return _turn_binding(turn, created=result.created)
 
 
 async def _bind_run(binding: _TurnBinding, *, run_id: str) -> _TurnBinding:
@@ -131,15 +176,7 @@ async def _bind_run(binding: _TurnBinding, *, run_id: str) -> _TurnBinding:
             db, turn_id=binding.turn_id, run_id=run_id
         )
         await db.commit()
-        return _TurnBinding(
-            turn_id=turn.id,
-            user_message=turn.user_message,
-            client_message_id=turn.client_message_id,
-            run_id=turn.chat_svc_run_id,
-            generation_job_id=turn.generation_job_id,
-            status=str(turn.status),
-            created=binding.created,
-        )
+        return _turn_binding(turn, created=binding.created)
 
 
 async def _delete_unbound_turn(
@@ -153,37 +190,27 @@ async def _delete_unbound_turn(
         return deleted
 
 
-async def _relay_raw(response) -> AsyncIterator[bytes]:
-    async for chunk in response.aiter_raw():
-        yield chunk
-
-
 async def _relay_frames(
-    managed: ManagedUpstream,
+    frames: AsyncIterator[ParsedSSEFrame],
     *,
     turn_id: str,
-    recovery: ChatStreamRecovery,
-    max_frame_bytes: int,
     relay_state: _RelayState,
+    first_frame: NormalizedStreamFrame | None = None,
 ) -> AsyncIterator[bytes]:
     try:
-        async for frame in iter_sse_frames(
-            managed.response.aiter_raw(), max_frame_bytes=max_frame_bytes
-        ):
-            if not _frame_belongs_to_turn(frame, relay_state):
+        if first_frame is not None:
+            yield first_frame.raw
+        async for frame in frames:
+            normalized = normalize_public_frame(frame, relay_state.contract)
+            if normalized.ignored:
                 continue
-            terminal = await apply_stream_frame(AsyncSessionLocal, turn_id, frame)
-            if frame.event in TERMINAL_STREAM_EVENTS and not terminal:
-                continue
-            if frame.event_id is not None:
-                relay_state.last_event_id = max(
-                    relay_state.last_event_id or frame.event_id, frame.event_id
-                )
-            frame_job_id = frame_generation_job_id(frame)
-            if relay_state.generation_job_id is None and frame.event == "accepted":
-                relay_state.generation_job_id = frame_job_id
-            if terminal:
-                relay_state.terminal = True
+            if normalized.event == "accepted":
+                await persist_accepted(AsyncSessionLocal, turn_id, normalized)
+                relay_state.accepted_persisted = True
+            elif normalized.terminal:
+                if not await persist_terminal(AsyncSessionLocal, turn_id, normalized):
+                    continue
+                relay_state.terminal_persisted = True
                 # 마지막 턴의 대사가 다 나갔으면 판을 정산한다. chat-svc 는 챕터당
                 # 10턴이고, 그 턴을 다 쓰면 판이 RESOLVING 에서 멈춘다 — 정산해야
                 # PASS/FAIL 이 확정되고 다음 챕터가 열린다.
@@ -203,11 +230,17 @@ async def _relay_frames(
                         "turn_id": turn_id,
                         "member_id": relay_state.member_id,
                         "character_id": relay_state.character_id,
-                        "generation_job_id": relay_state.generation_job_id,
-                        "event_id": relay_state.last_event_id,
+                        "generation_job_id": relay_state.contract.generation_job_id,
+                        "attempt": relay_state.contract.attempt,
+                        "execution_mode": (
+                            relay_state.contract.execution_mode.value
+                            if relay_state.contract.execution_mode is not None
+                            else None
+                        ),
+                        "event_id": relay_state.contract.last_event_id,
                         "status": (
                             "failed"
-                            if frame.event == "failed"
+                            if normalized.event == "failed"
                             else "completed"
                         ),
                         "duration_ms": round(
@@ -215,19 +248,123 @@ async def _relay_frames(
                         ),
                     },
                 )
-            public = public_frame_bytes(frame)
-            if public is not None:
-                yield public
-    finally:
-        await _schedule_recovery_if_needed(
-            recovery, turn_id=turn_id, relay_state=relay_state
+            yield normalized.raw
+            if normalized.terminal:
+                return
+    except (UpstreamProtocolError, ValueError):
+        logger.warning(
+            "chat stream upstream protocol failure",
+            extra={
+                "turn_id": turn_id,
+                "member_id": relay_state.member_id,
+                "character_id": relay_state.character_id,
+                "generation_job_id": relay_state.contract.generation_job_id,
+                "attempt": relay_state.contract.attempt,
+                "error_code": "UPSTREAM_PROTOCOL_ERROR",
+            },
+            exc_info=True,
         )
+    except Exception:
+        logger.exception(
+            "chat stream relay persistence failure",
+            extra={"turn_id": turn_id, "error_code": "PLATFORM_PERSISTENCE_FAILED"},
+        )
+
+
+async def _prepare_post_stream(
+    managed: ManagedUpstream,
+    *,
+    turn_id: str,
+    max_frame_bytes: int,
+    relay_state: _RelayState,
+) -> tuple[AsyncIterator[ParsedSSEFrame], NormalizedStreamFrame]:
+    """Persist accepted before a StreamingResponse can expose HTTP 200."""
+    frames = iter_sse_frames(
+        managed.response.aiter_raw(), max_frame_bytes=max_frame_bytes
+    )
+    try:
+        async for frame in frames:
+            normalized = normalize_public_frame(frame, relay_state.contract)
+            if normalized.ignored or normalized.event is None:
+                continue
+            if normalized.event != "accepted":
+                raise UpstreamProtocolError(
+                    "accepted must be the first business event"
+                )
+            await persist_accepted(AsyncSessionLocal, turn_id, normalized)
+            relay_state.accepted_persisted = True
+            return frames, normalized
+    except UpstreamProtocolError:
+        raise
+    except ValueError as exc:
+        raise UpstreamProtocolError("invalid initial SSE frame") from exc
+    raise UpstreamProtocolError("upstream ended before accepted")
+
+
+async def _prepare_post_stream_until_disconnect(
+    request: Request,
+    managed: ManagedUpstream,
+    *,
+    turn_id: str,
+    max_frame_bytes: int,
+    relay_state: _RelayState,
+) -> tuple[AsyncIterator[ParsedSSEFrame], NormalizedStreamFrame]:
+    preparation = asyncio.create_task(
+        _prepare_post_stream(
+            managed,
+            turn_id=turn_id,
+            max_frame_bytes=max_frame_bytes,
+            relay_state=relay_state,
+        )
+    )
+    disconnect = asyncio.create_task(_wait_for_disconnect(request))
+    try:
+        done, _ = await asyncio.wait(
+            (preparation, disconnect),
+            return_when=asyncio.FIRST_COMPLETED,
+        )
+        if disconnect in done:
+            preparation.cancel()
+            await asyncio.gather(preparation, return_exceptions=True)
+            raise ClientDisconnect()
+        return await preparation
+    finally:
+        for task in (preparation, disconnect):
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(preparation, disconnect, return_exceptions=True)
+
+
+async def _wait_for_disconnect(request: Request) -> None:
+    while True:
+        message = await request.receive()
+        if message["type"] == "http.disconnect":
+            return
+
+
+def _prestream_error_response(*, turn_id: str, code: str, status_code: int):
+    return public_error_response(
+        error=NormalizedUpstreamError(
+            status_code=status_code,
+            code=code,
+            retryable=True,
+        ),
+        turn_id=turn_id,
+    )
 
 
 async def _schedule_recovery_if_needed(
     recovery: ChatStreamRecovery, *, turn_id: str, relay_state: _RelayState
 ) -> None:
-    if not relay_state.terminal and not relay_state.recovery_scheduled:
+    worker_attempt = (
+        relay_state.accepted_persisted
+        and relay_state.contract.execution_mode == GenerationExecutionMode.WORKER
+    )
+    if (
+        worker_attempt
+        and not relay_state.terminal_persisted
+        and not relay_state.recovery_scheduled
+    ):
         relay_state.recovery_scheduled = True
         logger.info(
             "chat stream disconnect",
@@ -235,25 +372,14 @@ async def _schedule_recovery_if_needed(
                 "turn_id": turn_id,
                 "member_id": relay_state.member_id,
                 "character_id": relay_state.character_id,
-                "generation_job_id": relay_state.generation_job_id,
-                "event_id": relay_state.last_event_id,
+                "generation_job_id": relay_state.contract.generation_job_id,
+                "attempt": relay_state.contract.attempt,
+                "execution_mode": GenerationExecutionMode.WORKER.value,
+                "event_id": relay_state.contract.last_event_id,
                 "status": "recovery_scheduled",
             },
         )
         recovery.schedule(turn_id)
-
-
-def _frame_belongs_to_turn(frame, relay_state: _RelayState) -> bool:
-    if not frame.event_id_valid:
-        return False
-    if not frame_has_data_field(frame.raw):
-        return True
-    job_id = frame_generation_job_id(frame)
-    if job_id is None:
-        return False
-    if relay_state.generation_job_id is None:
-        return frame.event == "accepted"
-    return job_id == relay_state.generation_job_id
 
 
 def _managed_response(
@@ -267,6 +393,9 @@ def _managed_response(
     relay_state: _RelayState | None = None,
 ) -> ManagedStreamingResponse:
     headers = safe_response_headers(managed.response.headers)
+    # Canonical relay bytes are decoded and re-encoded, so upstream content
+    # encoding cannot describe the downstream body.
+    headers.pop("Content-Encoding", None)
     if streaming:
         headers.setdefault("Content-Type", "text/event-stream")
         headers["Cache-Control"] = "no-cache, no-transform"
@@ -287,28 +416,6 @@ def _managed_response(
         headers=headers,
         close_callbacks=close_callbacks,
     )
-
-
-async def _open_or_raise(open_stream) -> ManagedUpstream:
-    try:
-        return await open_stream()
-    except ChatStreamUnavailable as exc:
-        raise _coded_error(
-            status.HTTP_502_BAD_GATEWAY, "CHAT_STREAM_UNAVAILABLE"
-        ) from exc
-
-
-async def _open_events_or_raise(open_stream) -> ManagedUpstream:
-    managed = await _open_or_raise(open_stream)
-    if is_temporary_chat_stream_status(managed.response.status_code):
-        try:
-            await managed.aclose()
-        except BaseException:
-            pass
-        raise _coded_error(
-            status.HTTP_502_BAD_GATEWAY, "CHAT_STREAM_UNAVAILABLE"
-        )
-    return managed
 
 
 async def _cleanup_pre_response(
@@ -361,7 +468,10 @@ async def stream_message(
                 raise _coded_error(
                     status.HTTP_409_CONFLICT,
                     "CHAT_STREAM_ADMISSION_IN_PROGRESS",
-                    headers={"Retry-After": "1"},
+                    headers={
+                        "Retry-After": "1",
+                        "X-Chat-Turn-Id": binding.turn_id,
+                    },
                 )
         if binding.run_id is None:
             try:
@@ -401,37 +511,82 @@ async def stream_message(
         )
 
         upstream = request.app.state.chat_stream_upstream
-        managed = await _open_or_raise(
-            lambda: upstream.open_message(
+        try:
+            managed = await upstream.open_message(
                 member_id=member_id,
                 run_id=binding.run_id,
                 user_message=binding.user_message,
                 client_message_id=binding.client_message_id,
                 tts_client_id=body.tts_client_id,
             )
-        )
-        if managed.response.status_code != status.HTTP_200_OK:
-            return _managed_response(
-                managed,
-                lease=lease,
-                content=_relay_raw(managed.response),
-                streaming=False,
+        except ChatStreamUnavailable:
+            await lease.aclose()
+            return _prestream_error_response(
+                turn_id=binding.turn_id,
+                code="CHAT_STREAM_UNAVAILABLE",
+                status_code=status.HTTP_502_BAD_GATEWAY,
             )
-        relay_state = _RelayState(
-            generation_job_id=binding.generation_job_id,
+        if managed.response.status_code != status.HTTP_200_OK:
+            error = await normalize_upstream_error(managed)
+            managed = None
+            await lease.aclose()
+            return public_error_response(
+                error, turn_id=binding.turn_id
+            )
+        relay_state = _relay_state_for(
+            binding,
             member_id=member_id,
             character_id=context.character_id,
-            run_id=binding.run_id,
         )
+        try:
+            frames, accepted = await _prepare_post_stream_until_disconnect(
+                request,
+                managed,
+                turn_id=binding.turn_id,
+                max_frame_bytes=get_settings().chat_stream_max_frame_bytes,
+                relay_state=relay_state,
+            )
+        except ClientDisconnect:
+            raise
+        except UpstreamProtocolError:
+            logger.warning(
+                "chat stream rejected before accepted",
+                extra={
+                    "turn_id": binding.turn_id,
+                    "error_code": "UPSTREAM_PROTOCOL_ERROR",
+                },
+                exc_info=True,
+            )
+            await _cleanup_pre_response(managed, lease)
+            managed = None
+            return _prestream_error_response(
+                turn_id=binding.turn_id,
+                code="UPSTREAM_PROTOCOL_ERROR",
+                status_code=status.HTTP_502_BAD_GATEWAY,
+            )
+        except Exception:
+            logger.exception(
+                "chat stream accepted persistence failed",
+                extra={
+                    "turn_id": binding.turn_id,
+                    "error_code": "PLATFORM_PERSISTENCE_FAILED",
+                },
+            )
+            await _cleanup_pre_response(managed, lease)
+            managed = None
+            return _prestream_error_response(
+                turn_id=binding.turn_id,
+                code="PLATFORM_PERSISTENCE_FAILED",
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
         return _managed_response(
             managed,
             lease=lease,
             content=_relay_frames(
-                managed,
+                frames,
                 turn_id=binding.turn_id,
-                recovery=request.app.state.chat_stream_recovery,
-                max_frame_bytes=get_settings().chat_stream_max_frame_bytes,
                 relay_state=relay_state,
+                first_frame=accepted,
             ),
             turn_id=binding.turn_id,
             streaming=True,
@@ -461,7 +616,7 @@ def _parse_cursor(value: str | None) -> int:
 
 async def _owned_turn(
     *, member_id: int, character_ref: str, turn_id: str
-) -> tuple[StreamContext, str, str | None]:
+) -> tuple[StreamContext, _TurnBinding]:
     async with AsyncSessionLocal() as db:
         context = await resolve_stream_context(
             db, member_id=member_id, character_ref=character_ref
@@ -477,7 +632,7 @@ async def _owned_turn(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="턴을 찾을 수 없습니다.",
             )
-        return context, turn.chat_svc_run_id, turn.generation_job_id
+        return context, _turn_binding(turn, created=False)
 
 
 @router.get("/conversations/{character_ref}/turns/{turn_id}/events")
@@ -492,36 +647,45 @@ async def stream_events(
     lease = await _acquire_lease(request)
     managed: ManagedUpstream | None = None
     try:
-        context, run_id, generation_job_id = await _owned_turn(
+        context, binding = await _owned_turn(
             member_id=member_id, character_ref=character_ref, turn_id=turn_id
         )
+        assert binding.run_id is not None
         upstream = request.app.state.chat_stream_upstream
-        managed = await _open_events_or_raise(
-            lambda: upstream.open_events(
-                member_id=member_id, run_id=run_id, last_event_id=cursor
+        try:
+            managed = await upstream.open_events(
+                member_id=member_id,
+                run_id=binding.run_id,
+                last_event_id=cursor,
             )
-        )
+        except ChatStreamUnavailable:
+            await lease.aclose()
+            return _prestream_error_response(
+                turn_id=turn_id,
+                code="CHAT_STREAM_UNAVAILABLE",
+                status_code=status.HTTP_502_BAD_GATEWAY,
+            )
         if managed.response.status_code != status.HTTP_200_OK:
-            return _managed_response(
-                managed,
-                lease=lease,
-                content=_relay_raw(managed.response),
-                streaming=False,
-            )
-        relay_state = _RelayState(
-            generation_job_id=generation_job_id,
+            error = await normalize_upstream_error(managed)
+            managed = None
+            await lease.aclose()
+            return public_error_response(error, turn_id=turn_id)
+        relay_state = _relay_state_for(
+            binding,
             member_id=member_id,
             character_id=context.character_id,
-            run_id=run_id,
+            last_event_id=cursor,
+            accepted_persisted=binding.generation_attempt > 0,
         )
         return _managed_response(
             managed,
             lease=lease,
             content=_relay_frames(
-                managed,
+                iter_sse_frames(
+                    managed.response.aiter_raw(),
+                    max_frame_bytes=get_settings().chat_stream_max_frame_bytes,
+                ),
                 turn_id=turn_id,
-                recovery=request.app.state.chat_stream_recovery,
-                max_frame_bytes=get_settings().chat_stream_max_frame_bytes,
                 relay_state=relay_state,
             ),
             turn_id=turn_id,

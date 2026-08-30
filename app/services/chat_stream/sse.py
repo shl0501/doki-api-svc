@@ -1,10 +1,21 @@
 import json
 from collections.abc import AsyncIterable, AsyncIterator
 
-from app.services.chat_stream.types import ParsedSSEFrame
+from app.services.chat_stream.types import (
+    GenerationExecutionMode,
+    NormalizedStreamFrame,
+    ParsedSSEFrame,
+    RelayContractState,
+    UpstreamProtocolError,
+)
 
 
 MAX_SSE_EVENT_ID = 2**63 - 1
+_DURABLE_EVENTS = frozenset(
+    {"accepted", "sentence", "output_ready", "failed", "audio", "video"}
+)
+_EPHEMERAL_EVENTS = frozenset({"draft_delta", "draft_reset"})
+_PUBLIC_EVENTS = _DURABLE_EVENTS | _EPHEMERAL_EVENTS
 
 
 class SSEDecoder:
@@ -220,3 +231,279 @@ def public_frame_bytes(frame: ParsedSSEFrame) -> bytes | None:
         + json.dumps(sanitized, ensure_ascii=False, separators=(",", ":")),
     )
     return newline.join(preserved).encode("utf-8") + delimiter
+
+
+def normalize_public_frame(
+    frame: ParsedSSEFrame, state: RelayContractState
+) -> NormalizedStreamFrame:
+    """Validate one private frame and build its canonical public representation."""
+    if _is_comment_frame(frame):
+        return NormalizedStreamFrame(
+            raw=b": keepalive\n\n",
+            event=None,
+            event_id=None,
+            generation_job_id=None,
+            attempt=None,
+            data=None,
+        )
+    if not frame.event_id_valid:
+        raise UpstreamProtocolError("invalid SSE event id")
+    if frame.event not in _PUBLIC_EVENTS:
+        raise UpstreamProtocolError("unknown SSE event")
+
+    event = frame.event
+    assert event is not None
+    durable = event in _DURABLE_EVENTS
+    if durable and frame.event_id is None:
+        raise UpstreamProtocolError("durable event requires id")
+    if not durable and frame.event_id is not None:
+        raise UpstreamProtocolError("ephemeral event cannot have id")
+    if frame.event_id is not None:
+        if frame.event_id < state.last_event_id:
+            return _ignored_frame(event, frame.event_id)
+        if frame.event_id == state.last_event_id and state.last_event_id != 0:
+            return _ignored_frame(event, frame.event_id)
+
+    if frame.data is None:
+        raise UpstreamProtocolError("event data must be a JSON object")
+    data = _normalize_event_data(event, frame.data)
+    generation_job_id = _required_string(data, "generationJobId")
+    attempt = _required_positive_int(data, "attempt")
+
+    if state.attempt > 0 and attempt < state.attempt:
+        if frame.event_id is not None:
+            state.last_event_id = frame.event_id
+        return _ignored_frame(event, frame.event_id, generation_job_id, attempt)
+
+    if event == "accepted":
+        execution_mode = GenerationExecutionMode(
+            _required_string(data, "executionMode")
+        )
+        _validate_accepted_identity(
+            state,
+            generation_job_id=generation_job_id,
+            attempt=attempt,
+            execution_mode=execution_mode,
+        )
+    else:
+        if state.attempt == 0 or state.generation_job_id is None:
+            raise UpstreamProtocolError("accepted must be the first business event")
+        if attempt != state.attempt:
+            raise UpstreamProtocolError("event attempt does not match current attempt")
+        if generation_job_id != state.generation_job_id:
+            raise UpstreamProtocolError("event job does not match current attempt")
+
+    if state.terminal:
+        raise UpstreamProtocolError("event followed terminal")
+
+    terminal = event in {"output_ready", "failed"}
+    raw = _canonical_frame(event, frame.event_id, data)
+
+    if event == "accepted":
+        state.generation_job_id = generation_job_id
+        state.attempt = attempt
+        state.execution_mode = GenerationExecutionMode(str(data["executionMode"]))
+        state.allow_next_attempt = False
+    if frame.event_id is not None:
+        state.last_event_id = frame.event_id
+    if terminal:
+        state.terminal = True
+
+    return NormalizedStreamFrame(
+        raw=raw,
+        event=event,
+        event_id=frame.event_id,
+        generation_job_id=generation_job_id,
+        attempt=attempt,
+        data=data,
+        terminal=terminal,
+    )
+
+
+def _is_comment_frame(frame: ParsedSSEFrame) -> bool:
+    if (
+        frame.event is not None
+        or frame.event_id is not None
+        or frame.data is not None
+        or frame_has_data_field(frame.raw)
+    ):
+        return False
+    try:
+        text = frame.raw.decode("utf-8").replace("\r\n", "\n")
+    except UnicodeDecodeError:
+        return False
+    lines = [line for line in text.split("\n") if line]
+    return bool(lines) and all(line.startswith(":") for line in lines)
+
+
+def _ignored_frame(
+    event: str,
+    event_id: int | None,
+    generation_job_id: str | None = None,
+    attempt: int | None = None,
+) -> NormalizedStreamFrame:
+    return NormalizedStreamFrame(
+        raw=b"",
+        event=event,
+        event_id=event_id,
+        generation_job_id=generation_job_id,
+        attempt=attempt,
+        data=None,
+        ignored=True,
+    )
+
+
+def _validate_accepted_identity(
+    state: RelayContractState,
+    *,
+    generation_job_id: str,
+    attempt: int,
+    execution_mode: GenerationExecutionMode,
+) -> None:
+    if state.attempt == 0:
+        if state.generation_job_id is not None or state.execution_mode is not None:
+            raise UpstreamProtocolError("unaccepted state contains upstream identity")
+        return
+    if attempt == state.attempt:
+        if (
+            generation_job_id != state.generation_job_id
+            or execution_mode != state.execution_mode
+        ):
+            raise UpstreamProtocolError("accepted identity conflicts with ledger")
+        return
+    if attempt == state.attempt + 1 and state.allow_next_attempt:
+        return
+    raise UpstreamProtocolError("accepted attempt transition is not allowed")
+
+
+def _normalize_event_data(
+    event: str, source: dict[str, object]
+) -> dict[str, object]:
+    common: dict[str, object] = {
+        "generationJobId": _required_string(source, "generationJobId"),
+        "turnNo": _required_positive_int(source, "turnNo"),
+        "attempt": _required_positive_int(source, "attempt"),
+    }
+    if event == "accepted":
+        common["status"] = _required_string(source, "status")
+        try:
+            common["executionMode"] = GenerationExecutionMode(
+                _required_string(source, "executionMode")
+            ).value
+        except ValueError as exc:
+            raise UpstreamProtocolError("invalid execution mode") from exc
+    elif event == "draft_delta":
+        common.update(
+            {
+                "draftId": _required_string(source, "draftId"),
+                "seq": _required_non_negative_int(source, "seq"),
+                "text": _required_string(source, "text"),
+            }
+        )
+    elif event == "draft_reset":
+        common.update(
+            {
+                "discardedDraftId": _required_string(source, "discardedDraftId"),
+                "reasonCode": _required_string(source, "reasonCode"),
+            }
+        )
+    elif event == "sentence":
+        common.update(
+            {
+                "seq": _required_non_negative_int(source, "seq"),
+                "segmentId": _required_string(source, "segmentId"),
+                "text": _required_string(source, "text"),
+            }
+        )
+    elif event == "output_ready":
+        common["segments"] = _segments(source)
+    elif event == "failed":
+        common["errorCode"] = _required_string(source, "errorCode")
+        common["retryable"] = _required_bool(source, "retryable")
+    elif event == "audio":
+        common.update(
+            {
+                "seq": _required_non_negative_int(source, "seq"),
+                "segmentId": _required_string(source, "segmentId"),
+                "audioRef": _required_nullable_string(source, "audioRef"),
+            }
+        )
+    elif event == "video":
+        common.update(
+            {
+                "videoRef": _required_nullable_string(source, "videoRef"),
+                "presetRef": _required_nullable_string(source, "presetRef"),
+            }
+        )
+    else:  # pragma: no cover
+        raise UpstreamProtocolError("unknown SSE event")
+    return common
+
+
+def _required_string(source: dict[str, object], key: str) -> str:
+    value = source.get(key)
+    if not isinstance(value, str) or not value.strip():
+        raise UpstreamProtocolError(f"{key} must be a non-empty string")
+    return value
+
+
+def _required_nullable_string(source: dict[str, object], key: str) -> str | None:
+    if key not in source:
+        raise UpstreamProtocolError(f"{key} is required")
+    value = source[key]
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value.strip():
+        raise UpstreamProtocolError(f"{key} must be null or a non-empty string")
+    return value
+
+
+def _required_positive_int(source: dict[str, object], key: str) -> int:
+    value = source.get(key)
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        raise UpstreamProtocolError(f"{key} must be a positive integer")
+    return value
+
+
+def _required_non_negative_int(source: dict[str, object], key: str) -> int:
+    value = source.get(key)
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise UpstreamProtocolError(f"{key} must be a non-negative integer")
+    return value
+
+
+def _required_bool(source: dict[str, object], key: str) -> bool:
+    value = source.get(key)
+    if not isinstance(value, bool):
+        raise UpstreamProtocolError(f"{key} must be boolean")
+    return value
+
+
+def _segments(source: dict[str, object]) -> list[dict[str, object]]:
+    value = source.get("segments")
+    if not isinstance(value, list) or not value:
+        raise UpstreamProtocolError("segments must be a non-empty list")
+    normalized: list[dict[str, object]] = []
+    for segment in value:
+        if not isinstance(segment, dict):
+            raise UpstreamProtocolError("segment must be an object")
+        normalized.append(
+            {
+                "segmentId": _required_string(segment, "segmentId"),
+                "text": _required_string(segment, "text"),
+            }
+        )
+    return normalized
+
+
+def _canonical_frame(
+    event: str, event_id: int | None, data: dict[str, object]
+) -> bytes:
+    lines: list[str] = []
+    if event_id is not None:
+        lines.append(f"id: {event_id}")
+    lines.append(f"event: {event}")
+    lines.append(
+        "data: " + json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+    )
+    return ("\n".join(lines) + "\n\n").encode("utf-8")

@@ -18,8 +18,18 @@ from app.models.member.member import Member
 from app.models.member.member_character import MemberCharacter
 from app.models.media.voice import Voice
 from app.services.chat_stream.ledger import ChatStreamLedger
-from app.services.chat_stream.types import ParsedSSEFrame, StreamTurnStatus
-from app.services.chat_stream.persistence import InvalidTerminalEvent, apply_stream_frame
+from app.services.chat_stream.types import (
+    GenerationExecutionMode,
+    NormalizedStreamFrame,
+    ParsedSSEFrame,
+    StreamTurnStatus,
+)
+from app.services.chat_stream.persistence import (
+    InvalidTerminalEvent,
+    apply_stream_frame,
+    persist_accepted,
+    persist_terminal,
+)
 
 
 @compiles(BigInteger, "sqlite")
@@ -119,6 +129,54 @@ async def test_accepted_advances_cursor_without_history_and_idless_draft_is_igno
         is False
     )
 
+
+async def test_attempt_accepted_and_terminal_persist_metadata_and_history_once(maker):
+    turn_id, room_id = await _seed_turn(maker, user_message="attempt user")
+    accepted = NormalizedStreamFrame(
+        raw=b"accepted",
+        event="accepted",
+        event_id=1,
+        generation_job_id="job-attempt-1",
+        attempt=1,
+        data={
+            "generationJobId": "job-attempt-1",
+            "turnNo": 1,
+            "attempt": 1,
+            "status": "accepted",
+            "executionMode": "worker",
+        },
+    )
+    terminal = NormalizedStreamFrame(
+        raw=b"terminal",
+        event="output_ready",
+        event_id=7,
+        generation_job_id="job-attempt-1",
+        attempt=1,
+        data={
+            "generationJobId": "job-attempt-1",
+            "turnNo": 1,
+            "attempt": 1,
+            "segments": [{"segmentId": "segment-1", "text": "attempt reply"}],
+        },
+        terminal=True,
+    )
+
+    await persist_accepted(maker, turn_id, accepted)
+    assert await persist_terminal(maker, turn_id, terminal) is True
+    assert await persist_terminal(maker, turn_id, terminal) is True
+
+    async with maker() as db:
+        turn = await db.get(ChatStreamTurn, turn_id)
+        assert turn is not None
+        assert turn.generation_job_id == "job-attempt-1"
+        assert turn.generation_attempt == 1
+        assert turn.execution_mode == GenerationExecutionMode.WORKER.value
+        assert turn.status == StreamTurnStatus.COMPLETED
+        assert turn.last_event_id == 7
+        assert turn.terminal_event_id == 7
+    assert [
+        (row.sender_type, row.content) for row in await _history(maker, room_id)
+    ] == [("user", "attempt user"), ("character", "attempt reply")]
 
 async def test_events_from_another_generation_job_are_ignored(maker):
     turn_id, room_id = await _seed_turn(maker)

@@ -12,6 +12,8 @@ from app.services.chat_stream.upstream import (
     ChatSvcUpstream,
     ManagedStreamingResponse,
     ManagedUpstream,
+    normalize_upstream_error,
+    public_error_response,
     raw_proxy_response,
     safe_response_headers,
 )
@@ -28,6 +30,60 @@ class ClosableStream(httpx.AsyncByteStream):
 
     async def aclose(self) -> None:
         self.closed = True
+
+
+@pytest.mark.asyncio
+async def test_normalized_upstream_busy_error_is_safe_and_closes():
+    stream = ClosableStream([
+        b'{"detail":{"error":{"code":"GENERATION_CAPACITY_EXCEEDED",'
+        b'"retryable":true}}}'
+    ])
+    response = httpx.Response(429, headers={"Retry-After": "3"}, stream=stream)
+    error = await normalize_upstream_error(ManagedUpstream(response))
+    public = public_error_response(error, turn_id="turn-1")
+
+    assert error.status_code == 429
+    assert error.code == "GENERATION_CAPACITY_EXCEEDED"
+    assert error.retryable is True
+    assert error.retry_after == "3"
+    assert public.headers["x-chat-turn-id"] == "turn-1"
+    assert stream.closed is True
+
+
+@pytest.mark.asyncio
+async def test_unknown_upstream_error_maps_to_bounded_502_without_raw_body():
+    private_values = (
+        "PROVIDER_SECRET",
+        "https://private.example/v1/run/42",
+        "internal-token-value",
+        "private user message",
+    )
+    raw = json.dumps(
+        {
+            "detail": {
+                "error": {
+                    "code": private_values[0],
+                    "retryable": True,
+                    "url": private_values[1],
+                    "token": private_values[2],
+                    "message": private_values[3],
+                }
+            }
+        }
+    ).encode()
+    stream = ClosableStream([raw])
+    error = await normalize_upstream_error(
+        ManagedUpstream(httpx.Response(500, stream=stream))
+    )
+    public = public_error_response(error)
+
+    assert error.status_code == 502
+    assert error.code == "CHAT_STREAM_UNAVAILABLE"
+    assert public.body == (
+        b'{"detail":{"code":"CHAT_STREAM_UNAVAILABLE","retryable":true}}'
+    )
+    assert all(value.encode() not in public.body for value in private_values)
+    assert stream.closed is True
 
 
 @pytest.mark.asyncio

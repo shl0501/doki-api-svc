@@ -1,6 +1,11 @@
 import pytest
 
-from app.services.chat_stream.sse import SSEDecoder, iter_sse_frames
+from app.services.chat_stream.sse import (
+    SSEDecoder,
+    iter_sse_frames,
+    normalize_public_frame,
+)
+from app.services.chat_stream.types import RelayContractState, UpstreamProtocolError
 
 
 def test_decoder_waits_for_a_complete_utf8_frame_and_preserves_raw_bytes():
@@ -130,3 +135,106 @@ async def test_iter_sse_frames_decodes_async_chunks():
     assert [(frame.event, frame.data) for frame in frames] == [
         ("accepted", {"ok": True})
     ]
+
+
+def _contract_state(**overrides):
+    values = {
+        "generation_job_id": None,
+        "attempt": 0,
+        "execution_mode": None,
+        "last_event_id": 0,
+    }
+    values.update(overrides)
+    return RelayContractState(**values)
+
+
+def _decoded(raw: bytes):
+    frames = SSEDecoder(max_frame_bytes=262_144).feed(raw)
+    assert len(frames) == 1
+    return frames[0]
+
+
+def test_normalizer_whitelists_and_canonicalizes_current_attempt_frames():
+    state = _contract_state()
+    accepted = normalize_public_frame(
+        _decoded(
+            b'id: 1\r\nevent: accepted\r\ndata: {"generationJobId":"job-1",'
+            b'"turnNo":1,"status":"accepted","attempt":1,'
+            b'"executionMode":"inline","runId":"secret"}\r\n\r\n'
+        ),
+        state,
+    )
+    draft = normalize_public_frame(
+        _decoded(
+            b'event: draft_delta\ndata: {"generationJobId":"job-1",'
+            b'"turnNo":1,"attempt":1,"draftId":"draft-1","seq":0,'
+            b'"text":"hi","provider":"secret"}\n\n'
+        ),
+        state,
+    )
+
+    assert accepted.raw == (
+        b'id: 1\nevent: accepted\ndata: {"generationJobId":"job-1",'
+        b'"turnNo":1,"attempt":1,"status":"accepted",'
+        b'"executionMode":"inline"}\n\n'
+    )
+    assert draft.raw == (
+        b'event: draft_delta\ndata: {"generationJobId":"job-1",'
+        b'"turnNo":1,"attempt":1,"draftId":"draft-1","seq":0,'
+        b'"text":"hi"}\n\n'
+    )
+    assert draft.event_id is None
+    assert b"runId" not in accepted.raw
+    assert b"provider" not in draft.raw
+
+
+def test_normalizer_rejects_terminal_before_accepted_and_job_identity_change():
+    with pytest.raises(UpstreamProtocolError, match="accepted"):
+        normalize_public_frame(
+            _decoded(
+                b'id: 1\nevent: output_ready\ndata: {"generationJobId":"job-1",'
+                b'"turnNo":1,"attempt":1,"segments":['
+                b'{"segmentId":"s1","text":"early"}]}\n\n'
+            ),
+            _contract_state(),
+        )
+
+    state = _contract_state(
+        generation_job_id="job-1", attempt=1, last_event_id=5
+    )
+    replay = normalize_public_frame(
+        _decoded(
+            b'id: 4\nevent: sentence\ndata: {"generationJobId":"job-1",'
+            b'"turnNo":1,"attempt":1,"seq":0,"segmentId":"s1",'
+            b'"text":"seen"}\n\n'
+        ),
+        state,
+    )
+    assert replay.ignored is True
+
+    with pytest.raises(UpstreamProtocolError, match="job"):
+        normalize_public_frame(
+            _decoded(
+                b'id: 6\nevent: sentence\ndata: {"generationJobId":"job-2",'
+                b'"turnNo":1,"attempt":1,"seq":0,"segmentId":"s1",'
+                b'"text":"wrong"}\n\n'
+            ),
+            state,
+        )
+
+
+def test_normalizer_rejects_non_whitelisted_event_and_durable_draft():
+    with pytest.raises(UpstreamProtocolError):
+        normalize_public_frame(
+            _decoded(b'event: provider_debug\ndata: {"secret":"x"}\n\n'),
+            _contract_state(),
+        )
+    with pytest.raises(UpstreamProtocolError, match="ephemeral"):
+        normalize_public_frame(
+            _decoded(
+                b'id: 2\nevent: draft_delta\ndata: {"generationJobId":"j",'
+                b'"turnNo":1,"attempt":1,"draftId":"d","seq":0,'
+                b'"text":"x"}\n\n'
+            ),
+            _contract_state(),
+        )

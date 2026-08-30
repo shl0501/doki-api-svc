@@ -20,7 +20,7 @@ from app.main import create_app
 from app.services.chat_stream.capacity import StreamCapacity
 from app.services.chat_stream.context import resolve_stream_context
 from app.services.chat_stream.ledger import ChatStreamLedger
-from app.services.chat_stream.persistence import apply_stream_frame
+from app.services.chat_stream.persistence import persist_accepted
 from app.services.chat_stream.recovery import ChatStreamRecovery
 from app.services.chat_stream.upstream import ChatSvcUpstream
 from app.config import get_settings
@@ -47,12 +47,15 @@ class _CapacityStream(httpx.AsyncByteStream):
         try:
             yield (
                 f'id: 1\nevent: accepted\ndata: '
-                f'{{"generationJobId":"job-{self.run_id}"}}\n\n'
+                f'{{"generationJobId":"job-{self.run_id}","turnNo":1,'
+                f'"status":"accepted","attempt":1,"executionMode":"worker"}}\n\n'
             ).encode()
             await self.release.wait()
             yield (
                 f'id: 2\nevent: output_ready\ndata: '
-                f'{{"generationJobId":"job-{self.run_id}","segments":[{{"text":"ok"}}]}}\n\n'
+                f'{{"generationJobId":"job-{self.run_id}","turnNo":1,'
+                f'"attempt":1,"segments":[{{"segmentId":"segment-1",'
+                f'"text":"ok"}}]}}\n\n'
             ).encode()
         finally:
             self.owner.active -= 1
@@ -267,21 +270,17 @@ async def test_process_capacity_allows_100_rejects_101_reuses_slot_and_returns_t
     recovery = ChatStreamRecovery(
         session_factory=maker,
         upstream=upstream,
-        frame_handler=lambda turn_id, frame: asyncio.sleep(0, result=True),
     )
     session_probe = _SessionProbe(maker)
     monkeypatch.setattr(conversation_stream, "AsyncSessionLocal", session_probe)
-    real_apply_stream_frame = conversation_stream.apply_stream_frame
     accepted_persisted: set[str] = set()
 
-    async def observe_production_persistence(session_factory, turn_id, frame):
-        result = await real_apply_stream_frame(session_factory, turn_id, frame)
-        if frame.event == "accepted":
-            accepted_persisted.add(turn_id)
-        return result
+    async def observe_accepted(session_factory, turn_id, frame):
+        await persist_accepted(session_factory, turn_id, frame)
+        accepted_persisted.add(turn_id)
 
     monkeypatch.setattr(
-        conversation_stream, "apply_stream_frame", observe_production_persistence
+        conversation_stream, "persist_accepted", observe_accepted
     )
     app = create_app()
     app.state.chat_stream_upstream = upstream
@@ -417,9 +416,13 @@ async def test_distinct_concurrent_posts_reach_ensure_run_without_global_admissi
         )
         stream = _Chunks(
             [
-                f'id: 1\nevent: accepted\ndata: {{"generationJobId":"job-{member_id}"}}\n\n'.encode(),
+                f'id: 1\nevent: accepted\ndata: {{"generationJobId":"job-{member_id}",'
+                f'"turnNo":1,"status":"accepted","attempt":1,'
+                f'"executionMode":"inline"}}\n\n'.encode(),
                 f'id: 2\nevent: output_ready\ndata: '
-                f'{{"generationJobId":"job-{member_id}","segments":[{{"text":"reply"}}]}}\n\n'.encode(),
+                f'{{"generationJobId":"job-{member_id}","turnNo":1,'
+                f'"attempt":1,"segments":[{{"segmentId":"segment-1",'
+                f'"text":"reply"}}]}}\n\n'.encode(),
             ]
         )
         streams.append(stream)
@@ -432,7 +435,6 @@ async def test_distinct_concurrent_posts_reach_ensure_run_without_global_admissi
     recovery = ChatStreamRecovery(
         session_factory=maker,
         upstream=upstream,
-        frame_handler=lambda turn_id, frame: asyncio.sleep(0, result=True),
     )
     monkeypatch.setattr(conversation_stream, "AsyncSessionLocal", maker)
     monkeypatch.setattr(conversation_stream.chat_svc, "ensure_run_for_stream", ensure_run)
