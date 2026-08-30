@@ -1,3 +1,4 @@
+import logging
 from uuid import UUID
 
 import pytest
@@ -36,7 +37,7 @@ async def test_finalize_run_parses_canonical_unlocked_chapter_uid(monkeypatch):
         return {
             "settlement": {"outcome": "PASS", "reasonCodes": ["GOAL_MET"]},
             "relationship": {"axes": {"trust": 7}},
-            "unlockedChapterUid": "21111111-1111-4111-8111-111111111111",
+            "unlockedChapterUid": "abcdefab-cdef-4abc-8def-abcdefabcdef",
             "unlockedChapterId": "legacy-must-not-be-used",
         }
 
@@ -46,7 +47,7 @@ async def test_finalize_run_parses_canonical_unlocked_chapter_uid(monkeypatch):
 
     assert result is not None
     assert result.passed is True
-    assert result.next_chapter_uid == UUID("21111111-1111-4111-8111-111111111111")
+    assert result.next_chapter_uid == UUID("abcdefab-cdef-4abc-8def-abcdefabcdef")
     assert not hasattr(result, "next_chapter_id")
 
 
@@ -64,3 +65,52 @@ async def test_finalize_run_keeps_absent_unlocked_chapter_uid_as_none(monkeypatc
 
     assert result is not None
     assert result.next_chapter_uid is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "invalid_uid",
+    [
+        "ABCDEFAB-CDEF-4ABC-8DEF-ABCDEFABCDEF",
+        "abcdefabcdef4abc8defabcdefabcdef",
+        "{abcdefab-cdef-4abc-8def-abcdefabcdef}",
+        "urn:uuid:abcdefab-cdef-4abc-8def-abcdefabcdef",
+        "not-a-uuid",
+        None,
+        123,
+        {"uid": "abcdefab-cdef-4abc-8def-abcdefabcdef"},
+        ["abcdefab-cdef-4abc-8def-abcdefabcdef"],
+    ],
+    ids=[
+        "uppercase",
+        "compact",
+        "braces",
+        "urn",
+        "malformed",
+        "null",
+        "integer",
+        "object",
+        "array",
+    ],
+)
+async def test_finalize_run_rejects_noncanonical_unlocked_chapter_uid_safely(
+    monkeypatch, caplog, invalid_uid
+):
+    async def finalized(member_id, run_id):
+        return {
+            "settlement": {"outcome": "PASS"},
+            "unlockedChapterUid": invalid_uid,
+            "privateNote": "sensitive-response-marker",
+        }
+
+    monkeypatch.setattr(chat_svc, "_finalize_raw", finalized)
+
+    with caplog.at_level(logging.WARNING, logger=chat_svc.logger.name):
+        try:
+            result = await chat_svc.finalize_run(1, "run-1")
+        except Exception as error:  # noqa: BLE001 - contract forbids propagation
+            pytest.fail(f"finalize_run leaked {type(error).__name__}")
+
+    assert result is None
+    assert "chat_svc.finalize_invalid_unlocked_chapter_uid run=run-1" in caplog.text
+    assert "sensitive-response-marker" not in caplog.text

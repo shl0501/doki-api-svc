@@ -130,16 +130,26 @@ async def finalize_run(member_id: int, run_id: str) -> Settlement | None:
     body = await _finalize_raw(member_id, run_id)
     if body is None:
         return None
+    next_chapter_uid = None
+    if "unlockedChapterUid" in body:
+        raw_uid = body["unlockedChapterUid"]
+        try:
+            next_chapter_uid = (
+                uuid.UUID(raw_uid) if isinstance(raw_uid, str) else None
+            )
+        except ValueError:
+            next_chapter_uid = None
+        if next_chapter_uid is None or str(next_chapter_uid) != raw_uid:
+            logger.warning(
+                "chat_svc.finalize_invalid_unlocked_chapter_uid run=%s", run_id
+            )
+            return None
     settlement = body.get("settlement") or {}
     return Settlement(
         passed=(settlement.get("outcome") == "PASS"),
         axes=(body.get("relationship") or {}).get("axes") or None,
         reason_codes=tuple(settlement.get("reasonCodes") or ()),
-        next_chapter_uid=(
-            uuid.UUID(body["unlockedChapterUid"])
-            if body.get("unlockedChapterUid") is not None
-            else None
-        ),
+        next_chapter_uid=next_chapter_uid,
         # 정산 전용 finalize 는 이 키를 안 보낸다. 옛 응답과 섞여도 되도록 읽기는 한다.
         dialogue=body.get("characterDialogue"),
     )
