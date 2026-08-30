@@ -10,6 +10,11 @@ class StreamTurnStatus(StrEnum):
     FAILED = "failed"
 
 
+class GenerationExecutionMode(StrEnum):
+    WORKER = "worker"
+    INLINE = "inline"
+
+
 TERMINAL_STREAM_EVENTS = frozenset({"output_ready", "failed"})
 
 

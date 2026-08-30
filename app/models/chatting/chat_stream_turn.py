@@ -5,10 +5,12 @@ from datetime import datetime, timezone
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
     Index,
+    Integer,
     String,
     Text,
     UniqueConstraint,
@@ -17,7 +19,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import func
 
 from app.db.base import Base
-from app.services.chat_stream.types import StreamTurnStatus
+from app.services.chat_stream.types import GenerationExecutionMode, StreamTurnStatus
 
 
 class ChatStreamTurn(Base):
@@ -32,7 +34,27 @@ class ChatStreamTurn(Base):
             "status IN ('pending','streaming','completed','failed')",
             name="ck_chat_stream_turn_status",
         ),
+        CheckConstraint(
+            "generation_attempt >= 0",
+            name="ck_chat_stream_turn_generation_attempt",
+        ),
+        CheckConstraint(
+            "execution_mode IS NULL OR execution_mode IN ('worker','inline')",
+            name="ck_chat_stream_turn_execution_mode",
+        ),
+        CheckConstraint(
+            "(failure_code IS NULL AND failure_retryable IS NULL) OR "
+            "(failure_code IS NOT NULL AND failure_retryable IS NOT NULL)",
+            name="ck_chat_stream_turn_failure_pair",
+        ),
         Index("ix_chat_stream_turn_status", "status"),
+        Index(
+            "ix_chat_stream_turn_unfinished_mode",
+            "execution_mode",
+            "status",
+            "created_at",
+            "id",
+        ),
         Index(
             "ix_chat_stream_turn_member_character_created",
             "member_id",
@@ -66,6 +88,15 @@ class ChatStreamTurn(Base):
     user_message: Mapped[str] = mapped_column(Text, nullable=False)
     chat_svc_run_id: Mapped[str | None] = mapped_column(String(128))
     generation_job_id: Mapped[str | None] = mapped_column(String(128))
+    generation_attempt: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default="0",
+    )
+    execution_mode: Mapped[GenerationExecutionMode | None] = mapped_column(String(16))
+    failure_code: Mapped[str | None] = mapped_column(String(64))
+    failure_retryable: Mapped[bool | None] = mapped_column(Boolean)
     status: Mapped[StreamTurnStatus] = mapped_column(
         String(24),
         nullable=False,

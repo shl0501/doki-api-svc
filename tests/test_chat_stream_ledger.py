@@ -6,7 +6,17 @@ from pathlib import Path
 from runpy import run_path
 
 import pytest
-from sqlalchemy import BigInteger, CheckConstraint, DateTime, Index, String, Text, select
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    Index,
+    Integer,
+    String,
+    Text,
+    select,
+)
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.ext.compiler import compiles
 
@@ -19,7 +29,7 @@ from app.models.member.member import Member
 from app.models.member.member_character import MemberCharacter
 from app.models.media.voice import Voice
 from app.services.chat_stream.ledger import AdmitTurnResult, ChatStreamLedger, ClientMessageIdReused
-from app.services.chat_stream.types import StreamTurnStatus
+from app.services.chat_stream.types import GenerationExecutionMode, StreamTurnStatus
 
 
 @compiles(BigInteger, "sqlite")
@@ -93,6 +103,18 @@ def test_chat_stream_turn_schema_and_migration_chain():
     assert columns.chat_svc_run_id.type.length == 128
     assert isinstance(columns.generation_job_id.type, String)
     assert columns.generation_job_id.type.length == 128
+    assert isinstance(columns.generation_attempt.type, Integer)
+    assert columns.generation_attempt.nullable is False
+    assert columns.generation_attempt.default.arg == 0
+    assert str(columns.generation_attempt.server_default.arg) == "0"
+    assert isinstance(columns.execution_mode.type, String)
+    assert columns.execution_mode.type.length == 16
+    assert columns.execution_mode.nullable is True
+    assert isinstance(columns.failure_code.type, String)
+    assert columns.failure_code.type.length == 64
+    assert columns.failure_code.nullable is True
+    assert isinstance(columns.failure_retryable.type, Boolean)
+    assert columns.failure_retryable.nullable is True
     assert isinstance(columns.status.type, String)
     assert columns.status.type.length == 24
     assert isinstance(columns.last_event_id.type, BigInteger)
@@ -109,16 +131,41 @@ def test_chat_stream_turn_schema_and_migration_chain():
     assert "status IN ('pending','streaming','completed','failed')" in str(
         constraints["ck_chat_stream_turn_status"].sqltext
     )
+    assert str(constraints["ck_chat_stream_turn_generation_attempt"].sqltext) == (
+        "generation_attempt >= 0"
+    )
+    assert str(constraints["ck_chat_stream_turn_execution_mode"].sqltext) == (
+        "execution_mode IS NULL OR execution_mode IN ('worker','inline')"
+    )
+    assert str(constraints["ck_chat_stream_turn_failure_pair"].sqltext) == (
+        "(failure_code IS NULL AND failure_retryable IS NULL) OR "
+        "(failure_code IS NOT NULL AND failure_retryable IS NOT NULL)"
+    )
 
     indexes = {index.name: index for index in table.indexes}
     assert isinstance(indexes["ix_chat_stream_turn_status"], Index)
     assert isinstance(indexes["ix_chat_stream_turn_member_character_created"], Index)
+    assert [
+        expression.name
+        for expression in indexes["ix_chat_stream_turn_unfinished_mode"].expressions
+    ] == ["execution_mode", "status", "created_at", "id"]
 
     migration = run_path(
         str(Path(__file__).parents[1] / "alembic/versions/033_chat_stream_turn.py")
     )
     assert migration["revision"] == "033_chat_stream_turn"
     assert migration["down_revision"] == "032_chat_character_id"
+
+    attempt_migration = run_path(
+        str(Path(__file__).parents[1] / "alembic/versions/036_chat_stream_attempt.py")
+    )
+    assert attempt_migration["revision"] == "036_chat_stream_attempt"
+    assert attempt_migration["down_revision"] == "035_character_handle_slug"
+
+
+def test_generation_execution_mode_values_match_the_database_contract():
+    assert GenerationExecutionMode.WORKER.value == "worker"
+    assert GenerationExecutionMode.INLINE.value == "inline"
 
 
 async def test_admit_normalizes_and_replays_by_member_client_id(db):
