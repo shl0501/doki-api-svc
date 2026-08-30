@@ -1,3 +1,5 @@
+from uuid import UUID
+
 import pytest
 
 from app.services.character import chat_svc
@@ -26,3 +28,39 @@ async def test_ensure_run_takes_slug_as_third_positional(monkeypatch):
 
     assert await chat_svc.ensure_run(1, 2, "seo-jian") == "run-1"
     assert seen["slug"] == "seo-jian"
+
+
+@pytest.mark.asyncio
+async def test_finalize_run_parses_canonical_unlocked_chapter_uid(monkeypatch):
+    async def finalized(member_id, run_id):
+        return {
+            "settlement": {"outcome": "PASS", "reasonCodes": ["GOAL_MET"]},
+            "relationship": {"axes": {"trust": 7}},
+            "unlockedChapterUid": "21111111-1111-4111-8111-111111111111",
+            "unlockedChapterId": "legacy-must-not-be-used",
+        }
+
+    monkeypatch.setattr(chat_svc, "_finalize_raw", finalized)
+
+    result = await chat_svc.finalize_run(1, "run-1")
+
+    assert result is not None
+    assert result.passed is True
+    assert result.next_chapter_uid == UUID("21111111-1111-4111-8111-111111111111")
+    assert not hasattr(result, "next_chapter_id")
+
+
+@pytest.mark.asyncio
+async def test_finalize_run_keeps_absent_unlocked_chapter_uid_as_none(monkeypatch):
+    async def finalized(member_id, run_id):
+        return {
+            "settlement": {"outcome": "PASS"},
+            "unlockedChapterId": "legacy-must-not-be-used",
+        }
+
+    monkeypatch.setattr(chat_svc, "_finalize_raw", finalized)
+
+    result = await chat_svc.finalize_run(1, "run-1")
+
+    assert result is not None
+    assert result.next_chapter_uid is None

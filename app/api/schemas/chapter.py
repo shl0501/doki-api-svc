@@ -18,6 +18,7 @@ class ChapterSyncResponse(BaseModel):
     character_uid: uuid.UUID = Field(serialization_alias="characterUid")
     synced_at: datetime = Field(serialization_alias="syncedAt")
     synced: int
+    chat_ready: bool = Field(serialization_alias="chatReady")
     chapters: list[ChapterItem]
 
 

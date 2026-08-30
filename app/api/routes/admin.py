@@ -200,9 +200,13 @@ _CHAPTER_SYNC_STATUS = {
 
 async def _sync_chapters_or_raise(db: AsyncSession, row, payload: dict | None):
     if payload is None:
+        await db.rollback()
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="chat-svc 카탈로그 본문을 읽을 수 없습니다.",
+            detail={
+                "code": "catalog_unavailable",
+                "message": "chat-svc 카탈로그 본문을 읽을 수 없습니다.",
+            },
         )
     try:
         return await chapter_sync_service.sync_character_chapters(
@@ -273,6 +277,7 @@ async def sync_character_chapters(
         character_uid=row.character_uid,
         synced_at=chapters[0].synced_at,
         synced=len(chapters),
+        chat_ready=availability_service.is_chat_ready(chapters),
         chapters=[ChapterItem.model_validate(chapter) for chapter in chapters],
     )
 

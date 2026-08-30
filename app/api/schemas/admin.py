@@ -118,6 +118,7 @@ class AdminCharacterUpdate(AdminCharacterBase):
 class AdminChapterSlotResponse(BaseModel):
     number: int
     chapter_uid: uuid.UUID = Field(serialization_alias="chapterUid")
+    chapter_slug: str | None = Field(serialization_alias="chapterSlug")
     model_config = ConfigDict(from_attributes=True)
 
 

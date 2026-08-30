@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 from sqlalchemy import inspect
 
 from app.api.schemas.admin import (
+    AdminChapterSlotResponse,
     AdminCharacterCreate,
     AdminCharacterResponse,
     AdminCharacterUpdate,
@@ -112,10 +113,16 @@ def test_chapter_dtos_expose_nullable_slug_metadata_and_sync_character_uid():
         character_uid=uuid.UUID("b505a441-2f48-4616-9c87-d6a16589d7b5"),
         synced_at=datetime(2026, 8, 31, tzinfo=UTC),
         synced=1,
+        chat_ready=True,
         chapters=[chapter, long_slug_chapter],
     ).model_dump(mode="json", by_alias=True)
 
+    slot_properties = AdminChapterSlotResponse.model_json_schema(
+        by_alias=True, mode="serialization"
+    )["properties"]
+    assert "chapterSlug" in slot_properties
     assert response["characterUid"] == "b505a441-2f48-4616-9c87-d6a16589d7b5"
+    assert response["chatReady"] is True
     assert response["chapters"][0]["chapterUid"] == str(chapter_uid)
     assert response["chapters"][0]["chapterSlug"] is None
     assert response["chapters"][1]["chapterSlug"] == long_slug

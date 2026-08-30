@@ -190,7 +190,7 @@ async def test_admin_create_exposes_uid_slots_and_derived_chat_ready(
     assert response.status_code == 201
     assert response.json()["characterUid"] == CHARACTER_UID
     assert response.json()["chapterSlots"] == [
-        {"number": number, "chapterUid": chapter_uid}
+        {"number": number, "chapterUid": chapter_uid, "chapterSlug": None}
         for number, chapter_uid in enumerate(CHAPTER_UIDS, start=1)
     ]
     assert response.json()["chatReady"] is False
@@ -214,6 +214,7 @@ async def test_explicit_sync_updates_uid_matched_slots_and_chat_ready(
     assert response.status_code == 200
     assert response.json()["characterUid"] == CHARACTER_UID
     assert response.json()["synced"] == 3
+    assert response.json()["chatReady"] is True
     assert response.json()["chapters"][0] == {
         "number": 1,
         "chapterUid": CHAPTER_UIDS[0],
@@ -231,8 +232,41 @@ async def test_explicit_sync_updates_uid_matched_slots_and_chat_ready(
     assert all(row.chat_chapter_revision for row in rows)
     assert None not in {row.synced_at for row in rows}
     assert len({row.synced_at for row in rows}) == 1
-    assert (await _admin_item(catalog_app, character_id))["chatReady"] is True
+    admin_item = await _admin_item(catalog_app, character_id)
+    assert admin_item["chatReady"] is True
+    assert [slot["chapterSlug"] for slot in admin_item["chapterSlots"]] == [
+        "draft-character-chapter-1",
+        "draft-character-chapter-2",
+        "draft-character-chapter-3",
+    ]
     assert len(requests) == 1
+
+
+def test_admin_chapter_contract_is_explicit_in_openapi(catalog_app):
+    openapi = catalog_app.openapi()
+    schemas = openapi["components"]["schemas"]
+
+    create_schema_ref = openapi["paths"]["/api/v1/admin/characters"]["post"][
+        "responses"
+    ]["201"]["content"]["application/json"]["schema"]["$ref"]
+    create_schema = schemas[create_schema_ref.rsplit("/", 1)[-1]]
+    slot_schema_ref = create_schema["properties"]["chapterSlots"]["items"]["$ref"]
+    slot_properties = schemas[slot_schema_ref.rsplit("/", 1)[-1]]["properties"]
+    assert {"number", "chapterUid", "chapterSlug"} <= slot_properties.keys()
+    slug_types = {
+        variant.get("type")
+        for variant in slot_properties["chapterSlug"]["anyOf"]
+    }
+    assert slug_types == {"string", "null"}
+
+    sync_schema_ref = openapi["paths"][
+        "/api/v1/admin/characters/{character_id}/chapters/sync"
+    ]["post"]["responses"]["200"]["content"]["application/json"]["schema"]["$ref"]
+    sync_properties = schemas[sync_schema_ref.rsplit("/", 1)[-1]]["properties"]
+    assert {"characterUid", "syncedAt", "synced", "chatReady", "chapters"} <= (
+        sync_properties.keys()
+    )
+    assert sync_properties["chatReady"]["type"] == "boolean"
 
 
 @pytest.mark.parametrize(
@@ -441,8 +475,25 @@ async def test_activation_fetches_uid_catalog_exactly_once_with_internal_headers
 
 
 @pytest.mark.parametrize(
-    ("status_code", "expected_status", "expected_code"),
-    [(404, 422, "uid_mismatch"), (500, 503, "catalog_unavailable")],
+    ("status_code", "expected_status", "expected_detail"),
+    [
+        (
+            404,
+            422,
+            {
+                "code": "uid_mismatch",
+                "message": "chat-svc에 원장 characterUid가 발행되지 않았습니다.",
+            },
+        ),
+        (
+            500,
+            503,
+            {
+                "code": "catalog_unavailable",
+                "message": "chat-svc 카탈로그를 확인할 수 없습니다.",
+            },
+        ),
+    ],
 )
 async def test_admin_maps_catalog_http_failures_without_slug_fallback(
     catalog_app,
@@ -450,7 +501,7 @@ async def test_admin_maps_catalog_http_failures_without_slug_fallback(
     monkeypatch,
     status_code,
     expected_status,
-    expected_code,
+    expected_detail,
 ):
     requests = _catalog(monkeypatch, status_code=status_code)
     character_id = await _seed(
@@ -464,7 +515,7 @@ async def test_admin_maps_catalog_http_failures_without_slug_fallback(
     )
 
     assert response.status_code == expected_status
-    assert response.json()["detail"]["code"] == expected_code
+    assert response.json() == {"detail": expected_detail}
     assert len(requests) == 1
     assert requests[0].url.path == f"/v1/characters/{CHARACTER_UID}"
 
@@ -488,7 +539,12 @@ async def test_admin_maps_timeout_and_missing_configuration_to_503(
         f"/api/v1/admin/characters/{character_id}/chapters/sync",
     )
     assert timeout.status_code == 503
-    assert timeout.json()["detail"]["code"] == "catalog_unavailable"
+    assert timeout.json() == {
+        "detail": {
+            "code": "catalog_unavailable",
+            "message": "chat-svc 카탈로그를 확인할 수 없습니다.",
+        }
+    }
     assert len(requests) == 1
 
     _catalog(monkeypatch, configured=False)
@@ -498,7 +554,52 @@ async def test_admin_maps_timeout_and_missing_configuration_to_503(
         f"/api/v1/admin/characters/{character_id}/chapters/sync",
     )
     assert unconfigured.status_code == 503
-    assert unconfigured.json()["detail"]["code"] == "catalog_unavailable"
+    assert unconfigured.json() == {
+        "detail": {
+            "code": "catalog_unavailable",
+            "message": "chat-svc 카탈로그를 확인할 수 없습니다.",
+        }
+    }
+
+
+async def test_admin_maps_missing_catalog_payload_to_nested_503_and_rolls_back(
+    catalog_app, session_factory, monkeypatch
+):
+    character_id = await _seed(
+        session_factory, name="원래 이름", handle="missing-payload"
+    )
+    real_get_character_for_update = ledger.get_character_for_update
+
+    async def dirty_character_before_sync(db, requested_character_id):
+        row = await real_get_character_for_update(db, requested_character_id)
+        row.name = "롤백되어야 함"
+        await db.flush()
+        return row
+
+    async def missing_payload(character_uid):
+        return None
+
+    monkeypatch.setattr(
+        ledger, "get_character_for_update", dirty_character_before_sync
+    )
+    monkeypatch.setattr(ledger, "fetch_catalog", missing_payload)
+
+    response = await _request(
+        catalog_app,
+        "POST",
+        f"/api/v1/admin/characters/{character_id}/chapters/sync",
+    )
+
+    assert response.status_code == 503
+    assert response.json() == {
+        "detail": {
+            "code": "catalog_unavailable",
+            "message": "chat-svc 카탈로그 본문을 읽을 수 없습니다.",
+        }
+    }
+    async with session_factory() as session:
+        character = await session.get(Character, character_id)
+        assert character.name == "원래 이름"
 
 
 async def test_public_chapters_include_uid_and_optional_slug(

@@ -117,7 +117,7 @@ class Settlement:
     #: 왜 그렇게 판정됐는지. 실패 사유를 화면에 쓰려면 이걸 본다.
     reason_codes: tuple[str, ...] = ()
     #: 정산 뒤 열린 다음 챕터. 없으면 그대로다.
-    next_chapter_id: str | None = None
+    next_chapter_uid: uuid.UUID | None = None
     #: 캐릭터의 마지막 대사. **정산 전용 finalize 이후로는 항상 None 이다.**
     #: chat-svc 가 종단 대사를 더 이상 생성하지 않는다(`characterDialogue` 부재).
     #: 필드를 남겨 두는 이유는 앱 응답 계약(`final_dialogue`)이 이미 nullable 이라
@@ -135,7 +135,11 @@ async def finalize_run(member_id: int, run_id: str) -> Settlement | None:
         passed=(settlement.get("outcome") == "PASS"),
         axes=(body.get("relationship") or {}).get("axes") or None,
         reason_codes=tuple(settlement.get("reasonCodes") or ()),
-        next_chapter_id=body.get("unlockedChapterId"),
+        next_chapter_uid=(
+            uuid.UUID(body["unlockedChapterUid"])
+            if body.get("unlockedChapterUid") is not None
+            else None
+        ),
         # 정산 전용 finalize 는 이 키를 안 보낸다. 옛 응답과 섞여도 되도록 읽기는 한다.
         dialogue=body.get("characterDialogue"),
     )
