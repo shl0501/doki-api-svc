@@ -30,23 +30,25 @@ def migration_db(monkeypatch: pytest.MonkeyPatch):
     with psycopg.connect(admin_url, autocommit=True) as connection:
         connection.execute(f'CREATE DATABASE "{database_name}"')
 
-    connection_info = psycopg.conninfo.conninfo_to_dict(admin_url)
-    monkeypatch.setenv("POSTGRES_HOST", connection_info.get("host", "localhost"))
-    monkeypatch.setenv("POSTGRES_PORT", str(connection_info.get("port", 5432)))
-    monkeypatch.setenv("POSTGRES_USER", connection_info.get("user", "postgres"))
-    monkeypatch.setenv("POSTGRES_PASSWORD", connection_info.get("password", ""))
-    monkeypatch.setenv("POSTGRES_DB", database_name)
-    get_settings.cache_clear()
-
-    target_url = psycopg.conninfo.make_conninfo(admin_url, dbname=database_name)
     try:
+        connection_info = psycopg.conninfo.conninfo_to_dict(admin_url)
+        monkeypatch.setenv("POSTGRES_HOST", connection_info.get("host", "localhost"))
+        monkeypatch.setenv("POSTGRES_PORT", str(connection_info.get("port", 5432)))
+        monkeypatch.setenv("POSTGRES_USER", connection_info.get("user", "postgres"))
+        monkeypatch.setenv("POSTGRES_PASSWORD", connection_info.get("password", ""))
+        monkeypatch.setenv("POSTGRES_DB", database_name)
+        get_settings.cache_clear()
+
+        target_url = psycopg.conninfo.make_conninfo(admin_url, dbname=database_name)
         yield target_url
     finally:
-        get_settings.cache_clear()
-        with psycopg.connect(admin_url, autocommit=True) as connection:
-            connection.execute(
-                f'DROP DATABASE IF EXISTS "{database_name}" WITH (FORCE)'
-            )
+        try:
+            get_settings.cache_clear()
+        finally:
+            with psycopg.connect(admin_url, autocommit=True) as connection:
+                connection.execute(
+                    f'DROP DATABASE IF EXISTS "{database_name}" WITH (FORCE)'
+                )
 
 
 def _alembic_config() -> Config:

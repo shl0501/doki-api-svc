@@ -2,12 +2,57 @@ from pathlib import Path
 from runpy import run_path
 
 import psycopg
+import pytest
+from psycopg import sql
 
-from tests.migrations.conftest import _downgrade, _rows, _upgrade
+from tests.migrations.conftest import (
+    _admin_url,
+    _downgrade,
+    _rows,
+    _upgrade,
+    migration_db,
+)
 
 
 BASE_REVISION = "035_character_handle_slug"
 ATTEMPT_REVISION = "036_chat_stream_attempt"
+
+
+def _temporary_database_names(admin_url: str) -> set[str]:
+    with psycopg.connect(admin_url) as connection:
+        return {
+            row[0]
+            for row in connection.execute(
+                "SELECT datname FROM pg_database "
+                "WHERE datname LIKE 'stream_attempt_%'"
+            ).fetchall()
+        }
+
+
+def test_migration_db_cleans_up_when_pre_yield_setup_fails(monkeypatch):
+    admin_url = _admin_url()
+    databases_before = _temporary_database_names(admin_url)
+
+    def fail_connection_parsing(_url: str):
+        raise RuntimeError("injected pre-yield setup failure")
+
+    monkeypatch.setattr(psycopg.conninfo, "conninfo_to_dict", fail_connection_parsing)
+    fixture_generator = migration_db.__wrapped__(monkeypatch)
+
+    try:
+        with pytest.raises(RuntimeError, match="injected pre-yield setup failure"):
+            next(fixture_generator)
+
+        assert _temporary_database_names(admin_url) == databases_before
+    finally:
+        leaked_databases = _temporary_database_names(admin_url) - databases_before
+        with psycopg.connect(admin_url, autocommit=True) as connection:
+            for database_name in leaked_databases:
+                connection.execute(
+                    sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(
+                        sql.Identifier(database_name)
+                    )
+                )
 
 
 def test_attempt_migration_is_the_single_expected_successor():
