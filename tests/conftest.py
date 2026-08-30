@@ -104,3 +104,48 @@ async def client(db):
     ) as c:
         yield c
     app.dependency_overrides.clear()
+
+
+@pytest_asyncio.fixture
+async def add_call_stage_catalog(db, monkeypatch):
+    from app.models.character.character_clip import CharacterClip
+    from app.models.character.character_stage import CharacterStage
+    from app.models.media.media import Media
+
+    monkeypatch.setattr(
+        "app.services.character.character_get.MIN_CLIPS_PER_STAGE", 1
+    )
+
+    async def add(
+        character_id: int,
+        stages: tuple[tuple[int, str, str], ...] = (
+            (1, "relationship", "알아가는 중"),
+            (2, "relationship", "썸타는 중"),
+            (3, "relationship", "여자친구"),
+            (4, "bonus", "특전"),
+        ),
+    ) -> None:
+        for stage_no, kind, label in stages:
+            db.add(
+                CharacterStage(
+                    character_id=character_id,
+                    stage_no=stage_no,
+                    kind=kind,
+                    label=label,
+                )
+            )
+            media = Media(media_type="video", status="ready")
+            db.add(media)
+            await db.flush()
+            db.add(
+                CharacterClip(
+                    character_id=character_id,
+                    media_id=media.id,
+                    clip_key=f"stage-{stage_no}-idle",
+                    stage=stage_no,
+                    status="live",
+                )
+            )
+        await db.flush()
+
+    return add

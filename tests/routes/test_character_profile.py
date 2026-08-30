@@ -1,3 +1,5 @@
+import pytest
+
 from app.models.character.character import Character
 from app.models.character.character_follow import CharacterFollow
 from app.models.character.character_media import CharacterMedia
@@ -5,6 +7,7 @@ from app.models.gallery.gallery import Gallery
 from app.models.media.file_store import FileStore
 from app.models.media.media import Media
 from app.models.member.member import Member
+from app.models.member.member_character import MemberCharacter
 from app.services.auth import create_access_token
 
 
@@ -171,3 +174,74 @@ class TestProfileMediaUrls:
         data = (await client.get("/api/v1/characters/1")).json()
 
         assert "first" in data["profile_photo_url"]
+
+
+@pytest.mark.parametrize(
+    ("current_stage", "expected_unlocked"),
+    [
+        (0, [1]),
+        (1, [1, 2]),
+        (2, [1, 2, 3]),
+        (3, [1, 2, 3, 4]),
+    ],
+    ids=["not-started", "cleared-one", "cleared-two", "girlfriend"],
+)
+async def test_stage_unlock_contract_for_authenticated_member(
+    client,
+    db,
+    add_call_stage_catalog,
+    current_stage,
+    expected_unlocked,
+):
+    await _make_character(db, 1)
+    await _make_member(db, 99)
+    db.add(MemberCharacter(member_id=99, character_id=1, stage=current_stage))
+    await add_call_stage_catalog(1)
+    await db.flush()
+
+    response = await client.get(
+        "/api/v1/characters/1", headers=_auth_headers(99)
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    unlocked = [item["index"] for item in body["stages"] if item["unlocked"]]
+    assert unlocked == expected_unlocked
+    assert body["available_stages"] == expected_unlocked
+
+
+async def test_anonymous_profile_unlocks_only_first_relationship_stage(
+    client, db, add_call_stage_catalog
+):
+    await _make_character(db, 1)
+    await add_call_stage_catalog(1)
+
+    body = (await client.get("/api/v1/characters/1")).json()
+
+    assert [item["index"] for item in body["stages"] if item["unlocked"]] == [1]
+    assert body["available_stages"] == [1]
+
+
+async def test_missing_relationship_content_does_not_skip_to_later_stage(
+    client, db, add_call_stage_catalog
+):
+    await _make_character(db, 1)
+    await _make_member(db, 99)
+    db.add(MemberCharacter(member_id=99, character_id=1, stage=1))
+    await add_call_stage_catalog(
+        1,
+        stages=(
+            (1, "relationship", "알아가는 중"),
+            (3, "relationship", "여자친구"),
+            (4, "bonus", "특전"),
+        ),
+    )
+    await db.flush()
+
+    body = (
+        await client.get("/api/v1/characters/1", headers=_auth_headers(99))
+    ).json()
+
+    assert [item["index"] for item in body["stages"]] == [1, 3, 4]
+    assert [item["index"] for item in body["stages"] if item["unlocked"]] == [1]
+    assert body["available_stages"] == [1]
