@@ -677,13 +677,19 @@ CHAT_STREAM_HTTP_MAX_CONNECTIONS CHAT_STREAM_HTTP_MAX_KEEPALIVE_CONNECTIONS
 
 - [ ] **Step 5: deployment seed order 실패 테스트를 작성한다.**
 
-`tests/api_seed_order.sh`는 `deploy_api()` 안에서 다음 세 문자열의 line number가 오름차순인지 검사한다.
+`tests/api_seed_order.sh`는 `scripts/deploy.sh`를 source한 뒤 외부 AWS 경계 함수만 test double로
+바꾸고 `deploy_api`를 실제 실행한다. `run_task_and_wait`와 `update_service_and_wait`가 기록한
+관찰 가능한 호출은 정확히 다음 순서여야 한다.
 
 ```text
-alembic upgrade head
-python -m scripts.seed load
-update_service_and_wait
+run:alembic upgrade head
+run:python -m scripts.seed load
+update
 ```
+
+`env_get`, `ecs_service_name`, `image_ref`, `sync_env_to_ssm`,
+`register_task_definition`, `network_config_of`는 고정된 비밀 아닌 fixture를 반환한다. 테스트는
+source text나 line number를 grep하지 않는다.
 
 Run: `bash tests/api_seed_order.sh`.
 

@@ -184,8 +184,9 @@ message/opening 설정을 추가한다. Terraform이 이미 소유하는 `POSTGR
 task definition 등록 -> alembic upgrade head -> python -m scripts.seed load -> service update
 ```
 
-가짜 AWS 응답을 만드는 별도 테스트 harness와 광범위한 fail-closed framework는 이번 범위에서
-제외한다. 실제 env 경로 존재 여부, shell 문법과 위 명령 순서는 값 없이 정적으로 확인한다.
+가짜 AWS 응답을 만드는 광범위한 fail-closed framework는 이번 범위에서 제외한다. 실제 env
+경로 존재 여부와 shell 문법을 확인하고, API 배포 함수의 외부 호출만 작은 test double로
+바꿔 migration → seed → service update의 관찰 가능한 실행 순서를 검증한다.
 
 ## 10. 콜드 재배포
 
