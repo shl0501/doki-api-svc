@@ -278,14 +278,18 @@ async def _close_active_run(member_id: int, character_id: int, slug: str) -> Non
 
 
 async def ensure_run(
-    member_id: int, character_id: int, stage: int = 0, slug: str | None = None
+    member_id: int, character_id: int, slug: str | None = None
 ) -> str | None:
     """이 사람의 진행 중인 run. 없으면 journey 상태로 고른 챕터로 연다.
 
-    `stage` 는 더 쓰지 않는다. 예전에는 우리 단계로 `{SLUG}_MEET` 같은 챕터 이름을
+    여기 `stage` 인자가 있었다. 예전에는 우리 단계로 `{SLUG}_MEET` 같은 챕터 이름을
     조립했는데, chat-svc 콘텐츠가 정본 5인 카탈로그로 바뀌면서 챕터 ID 가
     `LEE_SEOYEON_FIRST_MEETING_CAFE` 처럼 캐릭터마다 다른 이름이 됐다. 조립한 이름은
-    하나도 맞지 않는다. 인자는 호출부 호환을 위해 남겨 두고 값은 무시한다.
+    하나도 맞지 않아 값을 무시하게 됐고, 호출부 호환을 위해 자리만 남겨 두었다.
+
+    **그 자리가 슬러그를 삼켰다.** 세 번째 위치 인자로 슬러그를 넘기던 오프닝 경로가
+    그것을 `stage` 에 넣었고 `slug` 는 None 으로 남아, run 을 못 열고 502 가 났다.
+    쓰지 않는 인자는 자리도 두지 않는다.
 
     journey 의 `activeRunId` 를 먼저 본다 — 열린 run 이 있는데 새로 만들면 409 다.
     """
