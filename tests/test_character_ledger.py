@@ -3,12 +3,13 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
-from sqlalchemy import BigInteger
+from sqlalchemy import BigInteger, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.ext.compiler import compiles
 
 import app.models  # noqa: F401 — Base.metadata.create_all 이 모든 테이블을 보게 한다.
 from app.db.base import Base
+from app.models.character.character_chapter import CharacterChapter
 from app.models.media.voice import Voice
 from app.services.character import ledger
 
@@ -38,6 +39,21 @@ async def test_create_character_makes_placeholder_voice(db):
     assert voice is not None
     assert voice.description == "test-char default voice"
     assert row.chat_character_id is None       # 기본은 위임 안 함
+
+
+async def test_create_character_issues_one_uid_and_exactly_three_slot_uids(db):
+    row = await ledger.create_character(db, name="테스트", handle="three-slots")
+    slots = list(
+        await db.scalars(
+            select(CharacterChapter)
+            .where(CharacterChapter.character_id == row.id)
+            .order_by(CharacterChapter.number)
+        )
+    )
+
+    assert row.character_uid is not None
+    assert [slot.number for slot in slots] == [1, 2, 3]
+    assert len({slot.chapter_uid for slot in slots}) == 3
 
 
 async def test_create_character_reuses_given_voice(db):
@@ -79,7 +95,9 @@ def _async_client_returning(status_code: int):
 
     def factory(*args, **kwargs):
         kwargs["transport"] = httpx.MockTransport(
-            lambda request: httpx.Response(status_code)
+            lambda request: httpx.Response(
+                status_code, json={} if status_code == 200 else None
+            )
         )
         return real(*args, **kwargs)
 

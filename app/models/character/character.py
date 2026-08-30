@@ -1,13 +1,15 @@
 from __future__ import annotations
 
+import uuid
 from typing import TYPE_CHECKING, Optional
 
-from sqlalchemy import BigInteger, Boolean, ForeignKey, String, Text, text
+from sqlalchemy import BigInteger, Boolean, ForeignKey, String, Text, Uuid, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
 
 if TYPE_CHECKING:
+    from app.models.character.character_chapter import CharacterChapter
     from app.models.character.character_follow import CharacterFollow
     from app.models.character.character_media import CharacterMedia
     from app.models.chatting.chatting_room import ChattingRoom
@@ -27,6 +29,9 @@ class Character(Base):
     __tablename__ = "character"
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    character_uid: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), nullable=False, unique=True, default=uuid.uuid4
+    )
     voice_id: Mapped[int] = mapped_column(
         BigInteger,
         ForeignKey("voice.id"),
@@ -62,6 +67,9 @@ class Character(Base):
     media_links: Mapped[list["CharacterMedia"]] = relationship(
         back_populates="character",
         cascade="all, delete-orphan",
+    )
+    chapters: Mapped[list["CharacterChapter"]] = relationship(
+        back_populates="character", cascade="all, delete-orphan"
     )
     galleries: Mapped[list["Gallery"]] = relationship(
         back_populates="character",

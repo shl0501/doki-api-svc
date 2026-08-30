@@ -6,6 +6,7 @@ HTTP_METHODS = {"get", "post", "put", "patch", "delete", "options", "head"}
 LEGACY_METHODS_BY_PATH = {
     "/api/v1/admin/characters": {"GET", "POST"},
     "/api/v1/admin/characters/{character_id}": {"PATCH"},
+    "/api/v1/admin/characters/{character_id}/chapters/sync": {"POST"},
     "/api/v1/admin/characters/{character_id}/actions": {"GET", "POST"},
     "/api/v1/admin/characters/{character_id}/actions/{asset_id}": {"DELETE"},
     "/api/v1/admin/characters/{character_id}/clips": {"GET", "POST"},
@@ -37,6 +38,7 @@ LEGACY_METHODS_BY_PATH = {
     "/api/v1/characters/{character_id}/actions": {"GET"},
     "/api/v1/characters/{character_id}/call-clips": {"GET"},
     "/api/v1/characters/{character_id}/call-videos": {"GET"},
+    "/api/v1/characters/{character_id}/chapters": {"GET"},
     "/api/v1/characters/{character_id}/follow": {"DELETE", "POST"},
     "/api/v1/characters/{character_id}/followup-clip": {"POST"},
     "/api/v1/characters/{character_id}/gallery": {"GET"},

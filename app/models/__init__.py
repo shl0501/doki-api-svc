@@ -1,4 +1,5 @@
 from app.models.character.character import Character
+from app.models.character.character_chapter import CharacterChapter
 from app.models.character.character_follow import CharacterFollow
 from app.models.character.character_media import CharacterMedia
 from app.models.character.character_swipe import CharacterSwipe
@@ -44,6 +45,7 @@ __all__ = [
     "CharacterVideoTrigger",
     "AuthSession",
     "Character",
+    "CharacterChapter",
     "CharacterFollow",
     "CharacterAction",
     "CharacterClip",

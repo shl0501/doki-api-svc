@@ -10,6 +10,7 @@ from app.api.deps import get_member_id_allow_dev, get_optional_member_id
 from app.api.schemas.action import CharacterActionItem, CharacterActionListResponse
 from app.api.schemas.call_video import CallVideosResponse
 from app.api.schemas.character import CallStageOption, CharacterProfileResponse
+from app.api.schemas.chapter import ChapterItem, CharacterChaptersResponse
 from app.api.schemas.character_list import CharacterCard, CharacterListResponse
 from app.services.character.relationship import get_affinity, get_stage
 from app.api.schemas.clip import CallClipsResponse
@@ -20,9 +21,11 @@ from app.api.schemas.conversation import (
 )
 from app.db.session import get_db
 from app.models.character.character_clip import ClipStage
+from app.models.character.character import Character
 from app.models.character.character_photo import PhotoAccessTier
 from app.services import storage
 from app.services.character import action as action_service
+from app.services.character import chapter_sync as chapter_sync_service
 from app.services.character import clip as clip_service
 from app.services.character import photo as photo_service
 from app.services.character import get_character_profile, list_characters
@@ -83,6 +86,31 @@ async def character_call_videos(
         )
     data = await video_service.call_videos(db, character_id)
     return CallVideosResponse(**data)
+
+
+@router.get(
+    "/characters/{character_id}/chapters", response_model=CharacterChaptersResponse
+)
+async def character_chapters(
+    character_id: int, db: AsyncSession = Depends(get_db)
+):
+    character = await db.scalar(
+        select(Character).where(
+            Character.id == character_id, Character.is_active.is_(True)
+        )
+    )
+    if character is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="캐릭터를 찾을 수 없습니다.",
+        )
+    rows = await chapter_sync_service.list_chapters(db, character_id)
+    return CharacterChaptersResponse(
+        character_id=character_id,
+        chapters=[
+            ChapterItem.model_validate(row) for row in rows if row.title is not None
+        ],
+    )
 
 
 @router.get("/characters/{character_id}/call-clips", response_model=CallClipsResponse)

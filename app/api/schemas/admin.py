@@ -1,3 +1,4 @@
+import uuid
 from typing import Optional
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -102,20 +103,39 @@ class AdminCharacterBase(BaseModel):
 class AdminCharacterCreate(AdminCharacterBase):
     name: str
     handle: str
-    chat_character_id: str | None = Field(default=None, alias="chatCharacterId")
+    chat_character_id: str | None = Field(
+        default=None,
+        alias="chatCharacterId",
+        max_length=100,
+        pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$",
+    )
     voice_id: int | None = Field(default=None, alias="voiceId")
+    is_active: bool = Field(default=False, alias="isActive")
     model_config = ConfigDict(populate_by_name=True)
 
 
 class AdminCharacterUpdate(AdminCharacterBase):
     # UNSET 구분: 요청에 없던 필드는 model_fields_set에 없다.
-    chat_character_id: str | None = Field(default=None, alias="chatCharacterId")
+    chat_character_id: str | None = Field(
+        default=None,
+        alias="chatCharacterId",
+        max_length=100,
+        pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$",
+    )
     voice_id: int | None = Field(default=None, alias="voiceId")
+    is_active: bool | None = Field(default=None, alias="isActive")
     model_config = ConfigDict(populate_by_name=True)
+
+
+class AdminChapterSlotResponse(BaseModel):
+    number: int
+    chapter_uid: uuid.UUID = Field(serialization_alias="chapterUid")
+    model_config = ConfigDict(from_attributes=True)
 
 
 class AdminCharacterResponse(BaseModel):
     id: int
+    character_uid: uuid.UUID = Field(serialization_alias="characterUid")
     name: str | None
     handle: str | None
     gender: str | None
@@ -127,6 +147,10 @@ class AdminCharacterResponse(BaseModel):
     tmi: str | None
     chat_character_id: str | None = Field(serialization_alias="chatCharacterId")
     voice_id: int = Field(serialization_alias="voiceId")
+    is_active: bool = Field(serialization_alias="isActive")
+    chapter_slots: list[AdminChapterSlotResponse] = Field(
+        default_factory=list, serialization_alias="chapterSlots"
+    )
     model_config = ConfigDict(from_attributes=True)
 
 
