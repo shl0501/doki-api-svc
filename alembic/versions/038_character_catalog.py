@@ -10,7 +10,11 @@ depends_on = None
 
 
 def upgrade() -> None:
-    op.add_column("character", sa.Column("character_uid", sa.Uuid(), nullable=False))
+    # 기존 행이 있는 테이블에 NOT NULL을 바로 걸면 NotNullViolation으로 배포가
+    # 죽는다(dev에서 실측). nullable로 추가 → 백필 → NOT NULL 순서가 정석이다.
+    op.add_column("character", sa.Column("character_uid", sa.Uuid(), nullable=True))
+    op.execute("UPDATE character SET character_uid = gen_random_uuid() WHERE character_uid IS NULL")
+    op.alter_column("character", "character_uid", nullable=False)
     op.create_unique_constraint("uq_character_uid", "character", ["character_uid"])
     op.create_table(
         "character_chapter",
