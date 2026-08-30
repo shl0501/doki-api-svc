@@ -1,36 +1,226 @@
 # 새 캐릭터 온보딩
 
-캐릭터 하나가 살아 움직이려면 두 저장소에 각각 한 벌씩 필요하다.
+캐릭터 온보딩은 api-svc 원장이 먼저 발급한 UID를 chat-svc 콘텐츠에 기록하고, 발행된
+카탈로그를 같은 UID로 다시 대조한 뒤 활성화하는 절차다. 두 서비스는 같은 캐릭터와 챕터를
+가리킬 때 슬러그가 아니라 UID를 사용한다.
 
-| 소유자 | 소유물 | 키 |
+## 식별자와 소유권
+
+| 식별자 | 소유자와 용도 | 권위 |
 |---|---|---|
-| backend2 `character` 테이블 | 원장: 이름·프로필·voice·미디어 | 숫자 id (내부) |
-| chat-svc `data/` + publish | 페르소나·챕터 프롬프트·퀘스트·관계 프로필 | 슬러그 |
+| 숫자 `characterId` | api-svc의 `character.id`다. api-svc 내부 FK와 `/api/v1/characters/{characterId}` 같은 공개 제품 경로에서 사용한다. | api-svc 로컬 행을 식별한다. 서비스 간 캐릭터 정체성으로 사용하지 않는다. |
+| `characterUid` | api-svc 원장이 발급하고 chat-svc가 Quest, 카탈로그, 플레이스루와 관계 상태에 사용한다. | 캐릭터의 변경 불가능한 정본이다. |
+| `chapterUid` | api-svc 원장이 세 chapter slot에 각각 발급하고 chat-svc가 챕터 콘텐츠와 run에 사용한다. | 챕터의 변경 불가능한 정본이다. |
+| `characterSlug`, `chapterSlug` | chat-svc가 필요할 때 display/alias metadata로 제공한다. | nullable 비권위 메타데이터다. |
 
-연결점은 `character.chat_character_id` 하나다. NULL 이면 위임하지 않는다
-(로컬 LLM 폴백). chat-svc 는 backend2 의 숫자 id 를 모르고, backend2 는
-프롬프트 내용을 모른다. 두 DB 사이에 FK 를 만들지 않는다.
+앱은 api-svc 공개 API에 숫자 `characterId`나 handle을 사용할 수 있다. api-svc는 이 값으로
+로컬 원장 행을 찾은 뒤, chat-svc에는 그 행의 `characterUid`와 선택한 슬롯의
+`chapterUid`만 전달한다. 두 데이터베이스 사이에 FK를 만들지 않는다.
 
-## 절차
+관계 단계의 정본은 chat-svc의 `user_id × characterUid` journey다.
+`member_character.stage`는 api-svc의 로컬 미러이며 내려가지 않는다(`max()` 원칙).
+ADR-0015의 "로컬 stage가 권위값"이라는 조항은 위임 캐릭터에 한해 이 문서로 대체된다.
 
-1. **저작** — relationship-quest-chat `data/` 에 페르소나·챕터·퀘스트·관계
-   프로필을 저작한다. `docs/character-authoring/` 가이드를 따른다.
-   퀘스트 JSON 의 `characterId` 가 곧 슬러그다.
-2. **발행** — `relationship-quest-content publish && verify`.
-   카탈로그(`GET /v1/characters`)에 슬러그가 보여야 다음 단계 의미가 있다.
-3. **원장 등록** — backend2 `character` 에 행을 만들고
-   `chat_character_id` 에 슬러그를 넣는다. 최소 필드면 된다 — 페르소나
-   본문은 chat-svc 소유라 원장에 복사하지 않는다.
-   마이그레이션 028(`chat_character_id` 컬럼)이 적용된 DB여야 한다(도커
-   entrypoint는 자동 적용).
-   예시: `backend2/scripts/seed_delegated_characters.sql`.
-4. **스모크** — 슬러그로 세션을 열어 run 이 생기는지, backend2 로그에
-   `chat_svc.turn_ok` 가 찍히는지 확인한다.
+## 사용자 신뢰 경계
 
-발행 없이 3번만 하면 매 턴 404 를 부른다. 순서를 지킨다.
+앱은 api-svc에 앱 JWT를 보낸다. api-svc는 JWT를 검증하여 `member.id`를 확인하고,
+chat-svc로 요청할 때 그 값을 `X-User-Id` 신뢰 헤더에 넣는다. `X-User-Id`는 검증된 회원
+ID를 전달하는 헤더이지 토큰이 아니다. 서비스 인증은 별도의 `X-RQC-Internal-Token`이
+담당한다.
 
-## 소유권 결정 (ADR-0015 갱신)
+```text
+앱 JWT
+  -> api-svc가 JWT를 검증하여 member.id를 확인한다.
+  -> api-svc가 X-User-Id, 내부 서비스 토큰, characterUid를 구성한다.
+  -> chat-svc가 user_id × characterUid journey를 조회한다.
+  -> api-svc가 chapterUid로 세션을 열고 runId를 받는다.
+```
 
-관계 단계의 정본은 chat-svc journey 다. `member_character.stage` 는
-미러(캐시)이고 내려가지 않는다(`max()` 원칙). ADR-0015 의 "로컬 stage 가
-권위값" 조항은 위임 캐릭터에 한해 이 문서로 대체된다.
+클라이언트가 서비스 간 헤더를 직접 선택하도록 전달하지 않는다. Admin catalog 확인 요청은
+사용자 journey가 아니므로 api-svc가 `X-User-Id: admin-catalog-check`를 넣고, 동일하게 내부
+서비스 토큰으로 요청을 인증한다.
+
+## 온보딩 절차
+
+### 1. api-svc 원장을 생성한다
+
+Admin에서 캐릭터를 비활성 상태로 생성한다.
+
+```http
+POST /api/v1/admin/characters
+Content-Type: application/json
+
+{
+  "name": "한소민",
+  "handle": "han-somin",
+  "isActive": false
+}
+```
+
+생성 응답의 숫자 `id`는 이후 Admin 작업에 사용한다. `characterUid` 한 개와 번호가 1, 2,
+3인 `chapterSlots`의 `chapterUid` 세 개는 원장이 새로 발급한다. 다음과 같은 핵심 필드를
+따로 기록한다.
+
+```json
+{
+  "id": 42,
+  "characterUid": "b505a441-2f48-4616-9c87-d6a16589d7b5",
+  "chapterSlots": [
+    {"number": 1, "chapterUid": "495aea8d-fd46-474b-a1b3-62d718020e03"},
+    {"number": 2, "chapterUid": "d9aacf01-1fe1-4ea5-81fb-dbc54607ee50"},
+    {"number": 3, "chapterUid": "532c2f5c-c47b-4bb8-9a1f-7d09a5639b4a"}
+  ],
+  "chatReady": false,
+  "isActive": false
+}
+```
+
+UID를 콘텐츠 저작자가 임의로 새로 만들거나 다른 캐릭터의 UID를 재사용하면 안 된다.
+
+### 2. 원장 UID로 Quest v4를 저작한다
+
+relationship-quest-chat의 `data/`에 페르소나, 관계 프로필, 퀘스트와 세 챕터를 저작한다.
+Quest 스키마는 `character-quest-v4`를 사용하고, 1단계에서 받은 UID를 그대로 넣는다.
+
+```json
+{
+  "schemaVersion": "character-quest-v4",
+  "questRevision": "han-somin-quest-v4",
+  "characterUid": "b505a441-2f48-4616-9c87-d6a16589d7b5",
+  "characterSlug": "han-somin",
+  "display": {
+    "name": "한소민",
+    "tagline": "낯선 만남에서 시작하는 관계",
+    "order": 10
+  },
+  "personaRevision": "han-somin-persona-v1",
+  "chapters": [
+    {
+      "chapterUid": "495aea8d-fd46-474b-a1b3-62d718020e03",
+      "chapterSlug": "han-somin-first-meeting-cafe",
+      "chapterRevision": "han-somin-chapter-1-v1",
+      "profileRevision": "han-somin-chapter-profile-1-v1"
+    },
+    {
+      "chapterUid": "d9aacf01-1fe1-4ea5-81fb-dbc54607ee50",
+      "chapterSlug": null,
+      "chapterRevision": "han-somin-chapter-2-v1",
+      "profileRevision": "han-somin-chapter-profile-2-v1"
+    },
+    {
+      "chapterUid": "532c2f5c-c47b-4bb8-9a1f-7d09a5639b4a",
+      "chapterSlug": "han-somin-confession",
+      "chapterRevision": "han-somin-chapter-3-v1",
+      "profileRevision": "han-somin-chapter-profile-3-v1"
+    }
+  ]
+}
+```
+
+`characterSlug`와 `chapterSlug`는 생략하거나 `null`로 둘 수 있다. 값이 비어 있거나,
+중복되거나, 이후 바뀌어도 발행, 동기화, `chatReady`, 활성화, 조회 순서, 정렬과 검색을
+결정하지 않는다. 슬러그를 FK, 소유권 검사, 캐시 키, fallback 조회 또는 서비스 간 필수
+입력으로 사용하지 않는다.
+
+### 3. Quest v4를 발행하고 검증한다
+
+relationship-quest-chat의 `docs/character-authoring/` 가이드에 따라 콘텐츠를 발행하고
+검증한다.
+
+```bash
+uv run relationship-quest-content publish --data-dir data
+uv run relationship-quest-content verify --data-dir data
+```
+
+활성 release와 pointer는 Quest v4를 가리켜야 한다. chat-svc의 UID 경로가 같은
+`characterUid`와 정확히 세 개의 원장 `chapterUid`를 반환하는지 확인한다.
+
+```http
+GET /v1/characters/b505a441-2f48-4616-9c87-d6a16589d7b5
+X-User-Id: admin-catalog-check
+X-RQC-Internal-Token: <service credential>
+```
+
+### 4. UID catalog를 api-svc에 동기화한다
+
+Admin sync에는 api-svc의 로컬 숫자 `id`를 사용한다.
+
+```http
+POST /api/v1/admin/characters/42/chapters/sync
+Authorization: Bearer <admin credential>
+```
+
+api-svc는 원장의 `characterUid`로 chat-svc의 단건 UID 경로를 한 번 조회한다. 응답의
+`characterUid`, 세 `chapterUid`, 슬롯 번호와 진입 단계를 원장과 대조한 뒤 title, goal,
+turn limit, chapter revision, 동기화 시각과 선택적 chapter slug를 한 트랜잭션으로 복사한다.
+UID가 다르거나 슬롯이 누락·중복되면 전체 변경을 롤백한다.
+
+동기화 응답에서 `characterUid`, `syncedAt`, `synced: 3`과 세 챕터를 확인한다. 이어서
+`GET /api/v1/admin/characters`의 같은 캐릭터에서 `chatReady`가 `true`인지 확인한다.
+
+### 5. 세 슬롯의 `chatReady`를 확인한다
+
+`chatReady`는 저장 필드가 아니라 원장 chapter slot에서 계산하는 상태다. 계산 자체는 다음
+조건을 모두 요구한다.
+
+1. 슬롯은 정확히 세 개이며 번호는 1, 2, 3이어야 한다.
+2. 각 슬롯에는 동기화된 title, goal, turn limit, chapter revision과 동기화 시각이 있어야 한다.
+
+이 상태를 만들기 전에 sync gate가 catalog의 `characterUid`와 세 `chapterUid`를 원장의 UID
+집합과 대조하고, 각 UID가 고유하며 같은 번호의 슬롯에 속하는지 검증한다.
+
+선택적 슬러그의 유무, 중복과 변경은 이 계산에 포함하지 않는다.
+
+### 6. 마지막에 활성화한다
+
+동기화와 `chatReady` 확인이 끝난 뒤에만 활성화한다.
+
+```http
+PATCH /api/v1/admin/characters/42
+Authorization: Bearer <admin credential>
+Content-Type: application/json
+
+{"isActive": true}
+```
+
+활성화 요청은 catalog를 다시 한 번 UID로 조회하고 세 슬롯을 같은 트랜잭션에서 갱신한다.
+갱신 결과가 `chatReady`가 아니면 메타데이터 변경과 활성 상태를 모두 롤백한다. 따라서
+원장 생성 → UID 기록 → Quest v4 저작·발행 → UID catalog sync → `chatReady` 확인 → 활성화
+순서를 바꾸지 않는다.
+
+## 오류 매핑
+
+### Admin 동기화와 활성화
+
+| 상황 | api-svc 응답 | 조치 |
+|---|---|---|
+| 숫자 `characterId`에 해당하는 로컬 원장 행이 없음 | `404` | 올바른 Admin 응답의 숫자 `id`를 사용한다. |
+| 원장 `characterUid`가 chat-svc에 발행되지 않음 | `422 uid_mismatch` | Quest v4의 캐릭터 UID와 발행 상태를 확인한다. |
+| 캐릭터 UID, 챕터 UID 집합, 슬롯 번호가 원장과 다르거나 UID가 중복됨 | `422 uid_mismatch` | 원장이 발급한 UID 네 개를 콘텐츠에 그대로 기록한다. |
+| 진입 단계, title, goal 또는 turn limit이 유효하지 않음 | `422 stage_mismatch` | 1~3번 슬롯의 `entryStage`, title, goal과 turn limit을 확인한다. |
+| 활성화 시 chapter revision을 포함한 세 슬롯이 완전하지 않음 | `422 not_chat_ready` | 세 슬롯을 다시 발행·동기화하고 `chatReady`를 확인한다. |
+| chat-svc timeout, 비정상 응답 또는 서비스 설정 누락 | `503 catalog_unavailable` | chat-svc 상태와 api-svc의 내부 서비스 설정을 확인한 뒤 재시도한다. |
+
+위 오류가 발생하면 UID를 슬러그로 변환하거나 다른 경로로 재시도하지 않는다.
+
+### 사용자 세션 위임
+
+| 상황 | 응답 |
+|---|---|
+| 형식이 잘못된 UID | chat-svc가 `422`를 반환한다. |
+| 발행되지 않은 `characterUid` | chat-svc가 `404 CHARACTER_NOT_FOUND`를 반환한다. |
+| 해당 캐릭터에 속하지 않은 `chapterUid` | chat-svc가 `400 CHAPTER_NOT_IN_CHARACTER`를 반환한다. |
+| 신규 세션 생성 중 chat-svc 연결 실패 | api-svc가 재시도 가능한 `502`를 반환한다. |
+
+## 활성화 후 스모크
+
+실제 앱 JWT를 사용하여 다음 순서로 확인한다.
+
+1. api-svc 공개 경로의 숫자 `characterId`로 같은 로컬 캐릭터를 조회한다.
+2. 같은 사용자와 `characterUid`의 journey를 두 번 조회하여 진행 상태가 유지되는지 확인한다.
+3. 첫 번째 `chapterUid`로 세션을 열고 `runId`가 생성되는지 확인한다.
+4. message와 opening 스트리밍이 terminal SSE 이벤트까지 도달하는지 확인한다.
+5. finalize 후 두 번째 챕터가 열리고, 세 번째 챕터 완료 뒤 관계 완료 상태가 보이는지 확인한다.
+
+스모크 중 슬러그를 바꾸거나 누락해도 동일한 UID의 journey, run, 활성 상태와 콘텐츠 순서가
+달라지면 안 된다.
