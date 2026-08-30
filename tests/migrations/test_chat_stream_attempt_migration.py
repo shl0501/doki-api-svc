@@ -1,16 +1,17 @@
 from pathlib import Path
 from runpy import run_path
+from uuid import uuid4
 
 import psycopg
 import pytest
 from psycopg import sql
 
+from tests.migrations import conftest as migration_conftest
 from tests.migrations.conftest import (
     _admin_url,
     _downgrade,
     _rows,
     _upgrade,
-    migration_db,
 )
 
 
@@ -31,28 +32,46 @@ def _temporary_database_names(admin_url: str) -> set[str]:
 
 def test_migration_db_cleans_up_when_pre_yield_setup_fails(monkeypatch):
     admin_url = _admin_url()
-    databases_before = _temporary_database_names(admin_url)
+    owned_uuid = uuid4()
+    owned_database = f"stream_attempt_{owned_uuid.hex}"
+    concurrent_database = f"stream_attempt_concurrent_{uuid4().hex}"
+
+    with psycopg.connect(admin_url, autocommit=True) as connection:
+        connection.execute(
+            sql.SQL("CREATE DATABASE {}").format(sql.Identifier(concurrent_database))
+        )
 
     def fail_connection_parsing(_url: str):
         raise RuntimeError("injected pre-yield setup failure")
 
+    monkeypatch.setattr(migration_conftest, "uuid4", lambda: owned_uuid)
     monkeypatch.setattr(psycopg.conninfo, "conninfo_to_dict", fail_connection_parsing)
-    fixture_generator = migration_db.__wrapped__(monkeypatch)
+    fixture_generator = migration_conftest.migration_db.__wrapped__(monkeypatch)
 
     try:
-        with pytest.raises(RuntimeError, match="injected pre-yield setup failure"):
-            next(fixture_generator)
+        try:
+            with pytest.raises(RuntimeError, match="injected pre-yield setup failure"):
+                next(fixture_generator)
 
-        assert _temporary_database_names(admin_url) == databases_before
-    finally:
-        leaked_databases = _temporary_database_names(admin_url) - databases_before
-        with psycopg.connect(admin_url, autocommit=True) as connection:
-            for database_name in leaked_databases:
+            database_names = _temporary_database_names(admin_url)
+            assert owned_database not in database_names
+            assert concurrent_database in database_names
+        finally:
+            with psycopg.connect(admin_url, autocommit=True) as connection:
                 connection.execute(
                     sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(
-                        sql.Identifier(database_name)
+                        sql.Identifier(owned_database)
                     )
                 )
+
+        assert concurrent_database in _temporary_database_names(admin_url)
+    finally:
+        with psycopg.connect(admin_url, autocommit=True) as connection:
+            connection.execute(
+                sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(
+                    sql.Identifier(concurrent_database)
+                )
+            )
 
 
 def test_attempt_migration_is_the_single_expected_successor():
