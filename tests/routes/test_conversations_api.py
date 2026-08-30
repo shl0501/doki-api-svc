@@ -6,6 +6,7 @@ from app.models.character.character import Character
 from app.models.character.character_chapter import CharacterChapter
 from app.models.chatting.chatting_history import ChattingHistory
 from app.models.chatting.chatting_room import ChattingRoom
+from app.models.chatting.chat_stream_turn import ChatStreamTurn
 from app.models.member.member import Member
 from app.models.member.member_character import MemberCharacter
 from app.models.video.video_chatting import VideoChatting
@@ -188,6 +189,43 @@ async def test_retry_after_end_creates_new_call_for_next_stage(client, db, monke
     assert second.status_code == 201
     assert second.json()["call_id"] != first_id
     assert second.json()["mission_stage"] == 2
+
+
+async def test_non_ready_end_ignores_historical_stream_run_and_uses_local_verdict(
+    client, db, monkeypatch
+):
+    await _room(db)
+    db.add(
+        ChatStreamTurn(
+            member_id=1,
+            character_id=1,
+            chatting_room_id=1,
+            client_message_id="historical-client-message",
+            user_message="historical message",
+            chat_svc_run_id="historical-run",
+        )
+    )
+    await db.flush()
+
+    async def unexpected_remote(*args, **kwargs):  # noqa: ARG001
+        raise AssertionError("non-ready call completion must stay local")
+
+    monkeypatch.setattr("app.services.character.chat_svc.active_run", unexpected_remote)
+    monkeypatch.setattr("app.services.character.chat_svc.finalize_run", unexpected_remote)
+
+    started = await client.post("/api/v1/conversations/1/calls", headers=_auth(1))
+    call_id = started.json()["call_id"]
+    ended = await client.post(
+        f"/api/v1/calls/{call_id}/end",
+        headers=_auth(1),
+        json={"mission_cleared": True},
+    )
+
+    assert ended.status_code == 200
+    assert ended.json()["mission_cleared"] is True
+    assert ended.json()["stage"] == 1
+    pair = await db.get(MemberCharacter, 1)
+    assert pair.stage == 1
 
 
 async def test_delegated_end_requires_server_settlement_and_can_retry(

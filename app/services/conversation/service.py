@@ -289,35 +289,33 @@ async def end_call(
     # PASS 를 냈어도 실패로 보였다. **성패의 정본은 chat-svc 다.**
     #
     # chat-svc 정산은 멱등이라 이미 닫힌 판도 저장된 결과를 그대로 돌려준다.
-    run_id = (
-        await chat_svc.active_run(member_id, character.character_uid)
-        if is_delegated
-        else None
-    )
-    if run_id is None:
-        run_id = await ChatStreamLedger.latest_run_id(
-            db, member_id=member_id, character_id=call.character_id
-        )
-    if run_id:
-        settled = await chat_svc.finalize_run(member_id, run_id)
-        if settled is not None:
-            verdict = settled.passed
-            final_dialogue = settled.dialogue
-            reason_codes = settled.reason_codes
-            logger.info(
-                "call.settled call=%s character=%s outcome=%s reasons=%s",
-                call.id,
-                call.character_id,
-                "PASS" if settled.passed else "FAIL",
-                ",".join(settled.reason_codes) or "-",
+    run_id = None
+    if is_delegated:
+        run_id = await chat_svc.active_run(member_id, character.character_uid)
+        if run_id is None:
+            run_id = await ChatStreamLedger.latest_run_id(
+                db, member_id=member_id, character_id=call.character_id
             )
-            if settled.axes:
-                await relationship.settle_run(
-                    db,
-                    member_id=member_id,
-                    character_id=call.character_id,
-                    axes=settled.axes,
+        if run_id:
+            settled = await chat_svc.finalize_run(member_id, run_id)
+            if settled is not None:
+                verdict = settled.passed
+                final_dialogue = settled.dialogue
+                reason_codes = settled.reason_codes
+                logger.info(
+                    "call.settled call=%s character=%s outcome=%s reasons=%s",
+                    call.id,
+                    call.character_id,
+                    "PASS" if settled.passed else "FAIL",
+                    ",".join(settled.reason_codes) or "-",
                 )
+                if settled.axes:
+                    await relationship.settle_run(
+                        db,
+                        member_id=member_id,
+                        character_id=call.character_id,
+                        axes=settled.axes,
+                    )
 
     if is_delegated and verdict is None:
         logger.warning(

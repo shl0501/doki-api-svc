@@ -5,6 +5,7 @@ from datetime import datetime
 import json
 from pathlib import Path
 from runpy import run_path
+from types import SimpleNamespace
 from uuid import UUID
 
 import httpx
@@ -792,6 +793,14 @@ async def test_ensure_run_uses_uid_paths_chapter_uid_and_trusted_user_header(
         return httpx.Response(201, json={"runId": "run-uid"})
 
     _install_chat_client(monkeypatch, handler)
+    monkeypatch.setattr(
+        chat_svc,
+        "get_settings",
+        lambda: SimpleNamespace(
+            chat_svc_internal_token="internal-secret",
+            chat_svc_timeout_seconds=3,
+        ),
+    )
     monkeypatch.setattr(chat_svc, "_voice_set_for", lambda character_id: _async_value("1-ai"))
     monkeypatch.setattr(chat_svc, "_remember_base", lambda *args: _async_value(None))
 
@@ -804,7 +813,15 @@ async def test_ensure_run_uses_uid_paths_chapter_uid_and_trusted_user_header(
         f"/v1/me/characters/{CHARACTER_UID}/chapters/{CHAPTER_UID}/session",
     ]
     assert all(request.headers["X-User-Id"] == "7" for request in requests)
-    assert json.loads(requests[-1].content) == {"voiceSet": "1-ai"}
+    assert all(
+        request.headers["X-RQC-Internal-Token"] == "internal-secret"
+        for request in requests
+    )
+    session_request = requests[-1]
+    idempotency_key = session_request.headers["Idempotency-Key"]
+    assert len(idempotency_key) == 32
+    assert all(character in "0123456789abcdef" for character in idempotency_key)
+    assert json.loads(session_request.content) == {"voiceSet": "1-ai"}
     for metadata in (character_slug, chapter_slug):
         if metadata:
             assert all(metadata not in str(request.url) for request in requests)
