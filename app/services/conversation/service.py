@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -14,6 +14,7 @@ from app.models.chatting.chatting_media import ChattingMedia
 from app.models.chatting.chatting_room import ChattingRoom
 from app.models.media.file_store import FileStore
 from app.models.media.media import Media
+from app.models.member.member_character import MemberCharacter
 from app.models.video.video_chatting import VideoChatting
 from app.services.character import chat_svc, clip_picker, relationship
 from app.services.chat_stream.ledger import ChatStreamLedger
@@ -34,6 +35,41 @@ async def _room_for(db: AsyncSession, member_id: int, character_id: int) -> Chat
             ChattingRoom.character_id == character_id,
         )
     )
+
+
+async def _lock_call_pair(db: AsyncSession, member_id: int, character_id: int) -> None:
+    """같은 회원·캐릭터의 동시 통화 시작을 한 트랜잭션씩 처리한다."""
+    if db.get_bind().dialect.name != "postgresql":
+        return
+    await db.execute(
+        text("SELECT pg_advisory_xact_lock(hashtext(:pair_key))"),
+        {"pair_key": f"{member_id}:{character_id}"},
+    )
+
+
+async def _ensure_room(db: AsyncSession, member_id: int, character_id: int) -> ChattingRoom:
+    """프로필에서 바로 통화해도 관계 행과 대화방을 먼저 준비한다."""
+    room = await _room_for(db, member_id, character_id)
+    if room is not None:
+        return room
+    pair = await db.scalar(
+        select(MemberCharacter).where(
+            MemberCharacter.member_id == member_id,
+            MemberCharacter.character_id == character_id,
+        )
+    )
+    if pair is None:
+        pair = MemberCharacter(member_id=member_id, character_id=character_id)
+        db.add(pair)
+        await db.flush()
+    room = ChattingRoom(
+        member_character_id=pair.id,
+        member_id=member_id,
+        character_id=character_id,
+    )
+    db.add(room)
+    await db.flush()
+    return room
 
 
 async def list_conversations(db: AsyncSession, member_id: int) -> list[dict]:
@@ -141,9 +177,10 @@ async def photos_for_messages(
 
 
 async def start_call(db: AsyncSession, *, member_id: int, character_id: int) -> VideoChatting:
-    room = await _room_for(db, member_id, character_id)
-    if room is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="대화방을 찾을 수 없습니다.")
+    # React 개발 모드나 네트워크 재시도가 같은 요청을 동시에 보낼 수 있다. 조회부터
+    # 생성까지 한 쌍씩 직렬화해야 둘 다 "active 없음"을 보고 두 행을 만들지 않는다.
+    await _lock_call_pair(db, member_id, character_id)
+    room = await _ensure_room(db, member_id, character_id)
     existing = await db.scalar(
         select(VideoChatting).where(
             VideoChatting.member_id == member_id,
@@ -220,18 +257,14 @@ async def end_call(
     판정은 chat-svc 가 한다. 여기서 판을 닫으면(`finalize`) 저쪽이 그동안 쌓인 4축과
     근거를 보고 PASS/FAIL 을 낸다. 그 값으로 단계를 올리고 DB 에 적는다.
 
-    `mission_cleared` 는 **폴백일 뿐이다.** chat-svc 를 안 쓰는 캐릭터이거나 정산이
-    실패했을 때만 쓴다 — 예전에는 이 값이 사실상 정본이라, 고백 버튼만 누르면
-    대화 내용과 무관하게 항상 성공이었다.
+    `mission_cleared` 는 chat-svc 를 쓰지 않는 캐릭터에만 허용하는 폴백이다. 위임
+    캐릭터는 정산에 실패하면 통화를 열린 채로 두고 재시도 오류를 반환한다.
     """
     call = await db.get(VideoChatting, call_id)
     if call is None or call.member_id != member_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="통화를 찾을 수 없습니다.")
     if call.status == "ended":
         return EndedCall(call)  # 이미 종료 — 재마커 방지
-    call.ended_at = datetime.now(timezone.utc)
-    call.status = "ended"
-
     # 판을 닫고 판정을 받는다. 이 호출이 없으면 챕터가 RESOLVING 에 갇히고,
     # 다음 통화가 그 판을 물고 들어간다.
     verdict: bool | None = None
@@ -240,6 +273,7 @@ async def end_call(
     chat_slug = await db.scalar(
         select(Character.chat_character_id).where(Character.id == call.character_id)
     )
+    is_delegated = chat_slug is not None
     # 열린 판을 먼저 찾고, 없으면 마지막으로 쓴 판을 본다.
     #
     # 10턴을 다 쓰면 배경 정산이 판을 먼저 닫는다. 그러면 `active_run` 이 비어
@@ -273,7 +307,26 @@ async def end_call(
                     axes=settled.axes,
                 )
 
-    cleared = verdict if verdict is not None else mission_cleared
+    if is_delegated and verdict is None:
+        logger.warning(
+            "call.settlement_unavailable call=%s character=%s run=%s",
+            call.id,
+            call.character_id,
+            run_id,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={
+                "code": "CHAT_SETTLEMENT_UNAVAILABLE",
+                "message": "통화 결과를 아직 확인할 수 없습니다. 잠시 후 다시 시도해 주세요.",
+            },
+            headers={"Retry-After": "1"},
+        )
+
+    # 정산에 실패한 위임 통화는 여기까지 오지 않으므로 종료 상태나 단계가 바뀌지 않는다.
+    call.ended_at = datetime.now(timezone.utc)
+    call.status = "ended"
+    cleared = verdict if is_delegated else mission_cleared
     if cleared is not None:
         call.mission_cleared = cleared
         if cleared and call.mission_stage:

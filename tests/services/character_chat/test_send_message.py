@@ -21,6 +21,11 @@ class FakeChatClient:
         )
 
 
+class UnexpectedChatClient:
+    async def complete(self, request):
+        raise AssertionError("delegated character must not use the local LLM")
+
+
 def _planner_off() -> TurnPlanner:
     return TurnPlanner(client=None, enabled=False)
 
@@ -125,5 +130,43 @@ async def test_llm_failure_persists_nothing(db):
             planner=_planner_off(),
         )
     assert exc_info.value.status_code == 502
+    history_count = await db.scalar(select(func.count()).select_from(ChattingHistory))
+    assert history_count == 0
+
+
+@pytest.mark.parametrize("run_available", [False, True])
+async def test_delegation_failure_never_falls_back_to_local_llm(
+    db, monkeypatch, run_available
+):
+    member_id, character_id = await _seed(db)
+    character = await db.get(Character, character_id)
+    character.chat_character_id = "vivian"
+    await db.flush()
+
+    async def no_remote_stage(*args, **kwargs):
+        return None
+
+    async def ensure_run(*args, **kwargs):
+        return "run-1" if run_available else None
+
+    async def no_turn(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr("app.services.character.chat_svc.journey_stage", no_remote_stage)
+    monkeypatch.setattr("app.services.character_chat.service.chat_svc.ensure_run", ensure_run)
+    monkeypatch.setattr("app.services.character_chat.service.chat_svc.send_turn", no_turn)
+
+    with pytest.raises(HTTPException) as exc_info:
+        await send_message(
+            db,
+            member_id=member_id,
+            character_ref="vivian",
+            message="안녕!",
+            chat_client=UnexpectedChatClient(),
+            planner=_planner_off(),
+        )
+
+    assert exc_info.value.status_code == 503
+    assert exc_info.value.detail["code"] == "CHAT_DELEGATION_UNAVAILABLE"
     history_count = await db.scalar(select(func.count()).select_from(ChattingHistory))
     assert history_count == 0

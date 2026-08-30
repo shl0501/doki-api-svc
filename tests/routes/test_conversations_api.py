@@ -1,5 +1,7 @@
 from datetime import datetime, timezone
 
+from sqlalchemy import select
+
 from app.models.character.character import Character
 from app.models.chatting.chatting_history import ChattingHistory
 from app.models.chatting.chatting_room import ChattingRoom
@@ -7,6 +9,7 @@ from app.models.member.member import Member
 from app.models.member.member_character import MemberCharacter
 from app.models.video.video_chatting import VideoChatting
 from app.services.auth import create_access_token
+from app.services.character.chat_svc import Settlement
 
 
 def _auth(mid):
@@ -104,3 +107,143 @@ async def test_double_start_reuses_active_call(client, db):
     assert c1 == c2  # 중복 생성 안 함
     msgs = (await client.get("/api/v1/conversations/1/messages", headers=_auth(1))).json()["messages"]
     assert [m["message_type"] for m in msgs].count("call_start") == 1  # 마커 1개만
+
+async def test_start_call_creates_missing_relationship_and_room(client, db):
+    db.add(Member(id=2, status="active"))
+    db.add(Character(id=2, voice_id=9, name="No Room", handle="no_room"))
+    await db.flush()
+
+    started = await client.post("/api/v1/conversations/2/calls", headers=_auth(2))
+
+    assert started.status_code == 201
+    pair = await db.scalar(
+        select(MemberCharacter).where(
+            MemberCharacter.member_id == 2,
+            MemberCharacter.character_id == 2,
+        )
+    )
+    room = await db.scalar(
+        select(ChattingRoom).where(
+            ChattingRoom.member_id == 2,
+            ChattingRoom.character_id == 2,
+        )
+    )
+    assert pair is not None
+    assert room is not None
+    assert room.member_character_id == pair.id
+
+
+async def test_successful_end_advances_stage_and_retry_is_idempotent(client, db, monkeypatch):
+    await _room(db)
+
+    async def no_remote_result(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr("app.services.character.chat_svc.journey_stage", no_remote_result)
+    monkeypatch.setattr("app.services.character.chat_svc.active_run", no_remote_result)
+
+    started = await client.post("/api/v1/conversations/1/calls", headers=_auth(1))
+    call_id = started.json()["call_id"]
+    body = {"mission_cleared": True}
+
+    ended = await client.post(f"/api/v1/calls/{call_id}/end", headers=_auth(1), json=body)
+    repeated = await client.post(f"/api/v1/calls/{call_id}/end", headers=_auth(1), json=body)
+
+    assert ended.status_code == 200
+    assert ended.json()["mission_stage"] == 1
+    assert ended.json()["mission_cleared"] is True
+    assert ended.json()["stage"] == 1
+    assert repeated.status_code == 200
+    assert repeated.json()["stage"] == 1
+    pair = await db.scalar(
+        select(MemberCharacter).where(
+            MemberCharacter.member_id == 1,
+            MemberCharacter.character_id == 1,
+        )
+    )
+    assert pair is not None
+    assert pair.stage == 1
+
+
+async def test_retry_after_end_creates_new_call_for_next_stage(client, db, monkeypatch):
+    await _room(db)
+
+    async def no_remote_result(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr("app.services.character.chat_svc.journey_stage", no_remote_result)
+    monkeypatch.setattr("app.services.character.chat_svc.active_run", no_remote_result)
+
+    first = await client.post("/api/v1/conversations/1/calls", headers=_auth(1))
+    first_id = first.json()["call_id"]
+    await client.post(
+        f"/api/v1/calls/{first_id}/end",
+        headers=_auth(1),
+        json={"mission_cleared": True},
+    )
+
+    second = await client.post("/api/v1/conversations/1/calls", headers=_auth(1))
+
+    assert second.status_code == 201
+    assert second.json()["call_id"] != first_id
+    assert second.json()["mission_stage"] == 2
+
+
+async def test_delegated_end_requires_server_settlement_and_can_retry(
+    client, db, monkeypatch
+):
+    await _room(db)
+    character = await db.get(Character, 1)
+    character.chat_character_id = "vivian"
+    await db.flush()
+
+    async def no_remote_result(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr("app.services.character.chat_svc.journey_stage", no_remote_result)
+    monkeypatch.setattr("app.services.character.chat_svc.active_run", no_remote_result)
+    monkeypatch.setattr(
+        "app.services.character.chat_svc.reset_for_new_call", lambda *args, **kwargs: None
+    )
+
+    started = await client.post("/api/v1/conversations/1/calls", headers=_auth(1))
+    call_id = started.json()["call_id"]
+    unavailable = await client.post(
+        f"/api/v1/calls/{call_id}/end",
+        headers=_auth(1),
+        json={"mission_cleared": True},
+    )
+
+    assert unavailable.status_code == 503
+    assert unavailable.json()["detail"]["code"] == "CHAT_SETTLEMENT_UNAVAILABLE"
+    call = await db.get(VideoChatting, call_id)
+    assert call.status == "active"
+    assert call.ended_at is None
+    assert call.mission_cleared is None
+    pair = await db.get(MemberCharacter, 1)
+    assert pair.stage == 0
+    call_end = await db.scalar(
+        select(ChattingHistory)
+        .where(ChattingHistory.video_chatting_id == call_id)
+        .where(ChattingHistory.message_type == "call_end")
+    )
+    assert call_end is None
+
+    async def active_run(*args, **kwargs):
+        return "run-1"
+
+    async def settled(*args, **kwargs):
+        return Settlement(passed=True)
+
+    monkeypatch.setattr("app.services.character.chat_svc.active_run", active_run)
+    monkeypatch.setattr("app.services.character.chat_svc.finalize_run", settled)
+    retried = await client.post(
+        f"/api/v1/calls/{call_id}/end",
+        headers=_auth(1),
+        json={"mission_cleared": False},
+    )
+
+    assert retried.status_code == 200
+    assert retried.json()["status"] == "ended"
+    assert retried.json()["mission_cleared"] is True
+    assert retried.json()["stage"] == 1

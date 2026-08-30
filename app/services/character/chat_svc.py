@@ -584,7 +584,7 @@ async def send_turn(
     character_id: int | None = None,
     tts_client_id: str | None = None,
 ) -> list[str] | None:
-    """한 턴을 보내고 캐릭터 대사를 받는다. 실패하면 None(호출부가 로컬로 폴백).
+    """한 턴을 보내고 캐릭터 대사를 받는다. 실패하면 None(호출부가 명시적인 오류로 처리).
 
     `character_id` 는 턴을 다 쓴 판을 배경에서 정산할 때 중복을 막는 키로 쓴다.
     안 주면 정산 예약만 건너뛰고 대사는 그대로 돌려준다 — 다음 `ensure_run` 이
@@ -631,7 +631,7 @@ async def send_turn(
 
                 # **대사를 먼저 본다.** 마지막 턴은 대사를 커밋하는 그 순간 판이
                 # RESOLVING 으로 넘어간다. run 상태를 먼저 물으면 방금 커밋된 그
-                # 대사를 "닫힌 판"이라는 이유로 버리고 로컬 LLM 으로 폴백하게 된다.
+                # 대사를 "닫힌 판"이라는 이유로 버리고 오류로 처리하게 된다.
                 if len(lines) > before:
                     logger.info("chat_svc.turn_ok waited=%.1fs", waited)
                     # 턴을 다 썼으면 지금 정산을 걸어 둔다. 기다리지는 않는다 —

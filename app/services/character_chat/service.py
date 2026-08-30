@@ -172,6 +172,26 @@ def _model_name(completion) -> str:
     return completion.model if completion is not None else "chat-svc"
 
 
+def _delegation_unavailable(
+    *, room_id: int, character_id: int, reason: str
+) -> HTTPException:
+    """chat-svc 위임 실패를 로컬 생성 성공으로 위장하지 않는다."""
+    logger.warning(
+        "chat_turn.delegation_unavailable room_id=%s character=%s reason=%s",
+        room_id,
+        character_id,
+        reason,
+    )
+    return HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail={
+            "code": "CHAT_DELEGATION_UNAVAILABLE",
+            "message": "대화 서비스를 일시적으로 사용할 수 없습니다. 잠시 후 다시 시도해 주세요.",
+        },
+        headers={"Retry-After": "1"},
+    )
+
+
 class _SkipPlayback(Exception):
     """위임 턴에서 재생 계획을 건너뛰기 위한 내부 신호."""
 
@@ -280,23 +300,32 @@ async def send_message(
     # 대화를 chat-svc 에 위임한 캐릭터는 여기서 갈라진다.
     #
     # 저쪽이 관계 정산까지 소유하므로 대사도 같이 넘긴다 — 대사와 정산이 다른 곳에서
-    # 나오면 말투와 판정이 어긋난다. 실패하면 아래 로컬 경로로 그대로 떨어진다.
+    # 나오면 말투와 판정이 어긋난다. 위임 실패를 로컬 응답으로 숨기면 사용자는 정상
+    # 대화로 오인하고 두 저장소의 여정은 더 벌어지므로 명시적인 재시도 오류를 낸다.
     delegated: list[str] | None = None
     if is_delegated:
         run_id = await chat_svc.ensure_run(member_id, character.id, slug=chat_slug)
-        if run_id:
-            delegated = await chat_svc.send_turn(
-                member_id,
-                run_id,
-                message,
-                character_id=character.id,
-                tts_client_id=tts_client_id,
+        if not run_id:
+            raise _delegation_unavailable(
+                room_id=room.id, character_id=character.id, reason="ensure_run"
+            )
+        delegated = await chat_svc.send_turn(
+            member_id,
+            run_id,
+            message,
+            character_id=character.id,
+            tts_client_id=tts_client_id,
+        )
+        if delegated is None:
+            raise _delegation_unavailable(
+                room_id=room.id, character_id=character.id, reason="send_turn"
             )
 
     generation_started = time.perf_counter()
     completion = None
     try:
-        # 위임이 성공했으면 로컬 LLM 을 부르지 않는다. 둘 다 부르면 돈만 두 번 든다.
+        # 위임 캐릭터는 위에서 반드시 성공하거나 503으로 끝난다. 로컬 생성은 비위임
+        # 캐릭터만 사용한다.
         if delegated is None:
             completion = await chat_client.complete(
                 ChatCompletionRequest(messages=prompt_messages)

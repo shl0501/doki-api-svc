@@ -180,11 +180,12 @@ async def get_character(
 
     # 잠금은 진행으로 정한다.
     #
-    #   관계 단계  깬 만큼 열린다. 1단계는 늘 열려 있어야 통화를 시작할 수 있다.
+    #   관계 단계  stage는 깬 단계 수다. 깬 곳의 다음 단계까지 열고, 첫 단계는 늘 연다.
     #   특전      관계 단계를 전부 깬 뒤에 열린다 — 여자친구 이후의 자리다.
     relationship_top = max(
         (o["index"] for o in result.stage_options if o["kind"] != "bonus"), default=0
     )
+    unlocked_relationship_top = min(stage + 1, relationship_top)
     stages = [
         CallStageOption(
             index=o["index"],
@@ -193,7 +194,7 @@ async def get_character(
             unlocked=(
                 stage >= relationship_top
                 if o["kind"] == "bonus"
-                else (o["index"] <= max(stage, 1))
+                else (o["index"] <= unlocked_relationship_top)
             ),
             preview_url=result.stage_preview_urls.get(str(o["index"])),
             photo_url=result.stage_photo_urls.get(str(o["index"])),

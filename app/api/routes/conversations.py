@@ -90,7 +90,12 @@ async def start(
         )
     call = await start_call(db, member_id=member_id, character_id=character_id)
     await db.commit()
-    return CallResponse(call_id=call.id, status=call.status, started_at=call.started_at)
+    return CallResponse(
+        call_id=call.id,
+        status=call.status,
+        started_at=call.started_at,
+        mission_stage=call.mission_stage,
+    )
 
 
 @router.post("/calls/{call_id}/end", response_model=CallResponse)
