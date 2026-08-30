@@ -69,6 +69,28 @@ async def test_finalize_run_keeps_absent_unlocked_chapter_uid_as_none(monkeypatc
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
+    ("outcome", "expected_passed"), [("PASS", True), ("FAIL", False)]
+)
+async def test_finalize_run_accepts_explicit_null_unlocked_chapter_uid(
+    monkeypatch, outcome, expected_passed
+):
+    async def finalized(member_id, run_id):
+        return {
+            "settlement": {"outcome": outcome},
+            "unlockedChapterUid": None,
+        }
+
+    monkeypatch.setattr(chat_svc, "_finalize_raw", finalized)
+
+    result = await chat_svc.finalize_run(1, "run-1")
+
+    assert result is not None
+    assert result.passed is expected_passed
+    assert result.next_chapter_uid is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
     "invalid_uid",
     [
         "ABCDEFAB-CDEF-4ABC-8DEF-ABCDEFABCDEF",
@@ -76,7 +98,6 @@ async def test_finalize_run_keeps_absent_unlocked_chapter_uid_as_none(monkeypatc
         "{abcdefab-cdef-4abc-8def-abcdefabcdef}",
         "urn:uuid:abcdefab-cdef-4abc-8def-abcdefabcdef",
         "not-a-uuid",
-        None,
         123,
         {"uid": "abcdefab-cdef-4abc-8def-abcdefabcdef"},
         ["abcdefab-cdef-4abc-8def-abcdefabcdef"],
@@ -87,7 +108,6 @@ async def test_finalize_run_keeps_absent_unlocked_chapter_uid_as_none(monkeypatc
         "braces",
         "urn",
         "malformed",
-        "null",
         "integer",
         "object",
         "array",

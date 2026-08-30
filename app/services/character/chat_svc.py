@@ -131,7 +131,7 @@ async def finalize_run(member_id: int, run_id: str) -> Settlement | None:
     if body is None:
         return None
     next_chapter_uid = None
-    if "unlockedChapterUid" in body:
+    if body.get("unlockedChapterUid") is not None:
         raw_uid = body["unlockedChapterUid"]
         try:
             next_chapter_uid = (
