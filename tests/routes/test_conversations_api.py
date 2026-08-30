@@ -133,8 +133,11 @@ async def test_start_call_creates_missing_relationship_and_room(client, db):
     assert room.member_character_id == pair.id
 
 
-async def test_successful_end_advances_stage_and_retry_is_idempotent(client, db, monkeypatch):
+async def test_successful_end_advances_stage_and_retry_is_idempotent(
+    client, db, monkeypatch, add_call_stage_catalog
+):
     await _room(db)
+    await add_call_stage_catalog(1)
 
     async def no_remote_result(*args, **kwargs):
         return None
@@ -163,6 +166,14 @@ async def test_successful_end_advances_stage_and_retry_is_idempotent(client, db,
     )
     assert pair is not None
     assert pair.stage == 1
+    profile = await client.get("/api/v1/characters/1", headers=_auth(1))
+    assert profile.status_code == 200
+    detail = profile.json()
+    assert detail["stage"] == 1
+    assert [
+        item["index"] for item in detail["stages"] if item["unlocked"]
+    ] == [1, 2]
+    assert detail["available_stages"] == [1, 2]
 
 
 async def test_retry_after_end_creates_new_call_for_next_stage(client, db, monkeypatch):
