@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 
 from fastapi import HTTPException, status
 from sqlalchemy import func, select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -60,9 +61,28 @@ async def _ensure_room(db: AsyncSession, member_id: int, character_id: int) -> C
         )
     )
     if pair is None:
-        pair = MemberCharacter(member_id=member_id, character_id=character_id)
-        db.add(pair)
-        await db.flush()
+        # 이 쌍을 만드는 곳이 여기만이 아니다 — `character_chat.service` 도 만들고,
+        # 그쪽은 위 자문 잠금을 잡지 않는다. 통화에 들어갈 때 두 경로가 같이 도는
+        # 바람에, 조회와 삽입 사이에 남이 먼저 넣어 `uq_member_character_pair` 로
+        # 통화 시작이 500 이 됐다. 그러면 앱은 callID 를 못 받고, 그걸 보는
+        # 고백 버튼이 통화 내내 비활성으로 남는다.
+        #
+        # 세이브포인트 안에서 넣고, 부딪히면 남이 넣은 행을 읽는다. 어느 쪽이
+        # 이기든 결과는 같아야 하는 자리다.
+        try:
+            async with db.begin_nested():
+                pair = MemberCharacter(member_id=member_id, character_id=character_id)
+                db.add(pair)
+                await db.flush()
+        except IntegrityError:
+            pair = await db.scalar(
+                select(MemberCharacter).where(
+                    MemberCharacter.member_id == member_id,
+                    MemberCharacter.character_id == character_id,
+                )
+            )
+            if pair is None:
+                raise
     room = ChattingRoom(
         member_character_id=pair.id,
         member_id=member_id,
