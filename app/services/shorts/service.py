@@ -2,6 +2,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.models.character.character import Character
 from app.models.media.file_store import FileStore
 from app.models.media.media import Media
 from app.models.shorts.shorts import Shorts

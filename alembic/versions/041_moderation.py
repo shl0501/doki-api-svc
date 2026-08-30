@@ -4,7 +4,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "041_moderation"
-down_revision = "040_terms_document"
+down_revision = "039_voice_set"
 branch_labels = None
 depends_on = None
 

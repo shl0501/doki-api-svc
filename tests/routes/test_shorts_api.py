@@ -11,7 +11,7 @@ def _auth(mid):
 
 async def _seed(db):
     db.add(Member(id=1, status="active"))
-    db.add(Character(id=1, voice_id=9, name="Vivian", handle="vivian_ai"))
+    db.add(Character(id=1, is_active=True, voice_id=9, name="Vivian", handle="vivian_ai"))
     db.add(Media(id=1, media_type="video"))
     db.add(Shorts(id=100, character_id=1, media_id=1, caption="오늘 밤", sound="Midnight", like_count=3))
     await db.flush()
