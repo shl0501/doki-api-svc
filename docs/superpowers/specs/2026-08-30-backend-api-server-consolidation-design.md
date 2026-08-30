@@ -1,30 +1,30 @@
-# `backend-deprecated` 중심 API 서버 경량 통합 설계
+# `api-svc`(구 backend-deprecated) 중심 API 서버 경량 통합 설계
 
 - 작성일은 2026년 8월 30일입니다.
 - 이 문서는 과도했던 최초 계획을 현재의 비운영 테스트 배포 조건에 맞게 축소한 승인본입니다.
-- 최종 기준 저장소는 `sm-doki-labs/backend-deprecated`입니다.
+- 최종 기준 저장소는 `sm-doki-labs/api-svc`(구 `backend-deprecated`)입니다.
 - 기능 공급원은 `sm-doki-labs/api-server`의 `dev` 브랜치입니다.
-- 비교 기준은 `backend-deprecated@a74eaf3`와 `api-server@953a081`입니다.
+- 비교 기준은 `api-svc@a74eaf3`와 `api-server@953a081`입니다.
 
 ## 1. 목표
 
 `api-server/dev`에만 있는 opening, character UID, chapter UID와 chapter catalog 기능을
-`backend-deprecated`에 이식하여 하나의 `api-svc` 코드베이스로 만든다. 기존 테스트 배포와
+`api-svc`에 이식하여 하나의 `api-svc` 코드베이스로 만든다. 기존 테스트 배포와
 API DB는 보존하지 않고, 통합본을 빈 API DB에 마이그레이션하고 기준 데이터를 다시 넣은 뒤
 전체 서비스를 다시 올린다.
 
 “두 프로젝트를 합친다”는 목표는 다음 세 조건을 동시에 만족할 때 달성된다.
 
-1. `backend-deprecated`에만 있는 공개·관리 API, 통화, 관계 단계, 푸시, 미디어와 로컬 대화
+1. `api-svc`에만 있는 공개·관리 API, 통화, 관계 단계, 푸시, 미디어와 로컬 대화
    기능이 제거되지 않는다.
 2. `api-server/dev`의 사용자 기능인 opening 스트림, 캐릭터·챕터 UID, 3개 chapter slot,
    catalog 동기화와 공개·관리 응답이 통합본에서 동작한다.
-3. 빌드, 빈 DB 생성, seed와 배포가 `backend-deprecated`만으로 가능하고 `api-server`는 더
+3. 빌드, 빈 DB 생성, seed와 배포가 `api-svc`만으로 가능하고 `api-server`는 더
    이상 배포 소스로 사용되지 않는다.
 
 ## 2. 확정된 제약
 
-- 최종 Git 이력과 코드 구조는 `backend-deprecated`를 따른다. 관련 없는 두 저장소의 Git
+- 최종 Git 이력과 코드 구조는 `api-svc`를 따른다. 관련 없는 두 저장소의 Git
   이력을 강제로 병합하지 않는다.
 - 같은 경로의 파일을 통째로 덮어쓰지 않고, 공급 기능을 기존 코드에 의미 단위로 합성한다.
 - API DB의 기존 행과 마이그레이션 상태는 보존하지 않는다. `chat-svc`, `voice-svc`와
@@ -36,7 +36,7 @@ API DB는 보존하지 않고, 통합본을 빈 API DB에 마이그레이션하�
 
 ## 3. 선택한 통합 방식
 
-`backend-deprecated`를 생존 코드로 두고 `api-server/dev`의 기능을 도메인별로 이식한다.
+`api-svc`를 생존 코드로 두고 `api-server/dev`의 기능을 도메인별로 이식한다.
 완료된 메시지 스트림 기반 작업은 유지하며, 아직 시작하지 않은 작업은 다섯 결과물로 합친다.
 
 1. 메시지 스트림 기반을 검토하고 operation-aware opening 스트림을 한 번에 완성한다.
@@ -55,7 +55,7 @@ API DB는 보존하지 않고, 통합본을 빈 API DB에 마이그레이션하�
 frontend / backoffice
         │  /api/v1/*
         ▼
-api-svc = backend-deprecated 통합본
+api-svc = 구 backend-deprecated 통합본
         ├── 인증, 캐릭터 원장, UID, chapter 사본, 기존 제품 API
         ├── message/opening SSE 중계와 통화 오케스트레이션
         └── 내부 HTTP/SSE ──> chat-svc
@@ -148,7 +148,7 @@ UID는 바꾸지 않고 content 사본만 갱신한다.
 
 ## 8. 기준 데이터
 
-통합 seed는 기존 `backend-deprecated`의 미디어, stage, story, clip, gallery와 shorts 데이터를
+통합 seed는 기존 `api-svc`의 미디어, stage, story, clip, gallery와 shorts 데이터를
 유지하면서 다음 원장 데이터를 추가한다.
 
 - 캐릭터는 총 7개다.
@@ -237,11 +237,11 @@ task definition 등록 -> alembic upgrade head -> python -m scripts.seed load ->
 
 다음 조건을 모두 충족하면 두 프로젝트의 통합이 완료된 것으로 본다.
 
-1. `backend-deprecated`의 전체 테스트가 기본 순서로 통과한다.
+1. `api-svc`의 전체 테스트가 기본 순서로 통과한다.
 2. 최종 migration head가 `038_character_catalog`이며 빈 API DB가 migration과 seed로
    재현된다.
 3. opening, chapter와 UID 기능이 통합 API에서 동작한다.
 4. 기존 API surface와 대표 통화 또는 동기식 대화 경로가 유지된다.
 5. `.env`와 `deployments`의 최소 연결 변경이 적용된다.
 6. 콜드 재배포 후 핵심 smoke가 통과한다.
-7. dev 배포 source가 `backend-deprecated` 하나로 수렴한다.
+7. dev 배포 source가 `api-svc` 하나로 수렴한다.

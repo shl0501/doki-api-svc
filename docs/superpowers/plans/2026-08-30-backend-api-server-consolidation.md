@@ -2,9 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** `api-server/dev`의 opening·character UID·chapter 기능을 `backend-deprecated`에 합치고, 빈 API DB와 통합 seed로 dev를 다시 올릴 수 있는 단일 `api-svc`를 만든다.
+**Goal:** `api-server/dev`의 opening·character UID·chapter 기능을 `api-svc`(구 `backend-deprecated`)에 합치고, 빈 API DB와 통합 seed로 dev를 다시 올릴 수 있는 단일 `api-svc`를 만든다.
 
-**Architecture:** `backend-deprecated`를 생존 코드와 배포 소스로 유지하고 공급 기능만 도메인 단위로 이식한다. 완료된 message stream 기반 위에 opening을 합성하고, character/chapter 최종 스키마는 한 migration으로 만들며, 운영용 무중단·데이터 이관·광범위한 배포 hardening은 제외한다.
+**Architecture:** `api-svc`를 생존 코드와 배포 소스로 유지하고 공급 기능만 도메인 단위로 이식한다. 완료된 message stream 기반 위에 opening을 합성하고, character/chapter 최종 스키마는 한 migration으로 만들며, 운영용 무중단·데이터 이관·광범위한 배포 hardening은 제외한다.
 
 **Tech Stack:** Python 3.12, FastAPI, SQLAlchemy 2, Alembic, PostgreSQL 16, pytest, httpx, Bash, Docker, AWS ECS.
 
@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- 최종 코드와 Git 이력은 `backend-deprecated`를 기준으로 한다.
+- 최종 코드와 Git 이력은 `api-svc`를 기준으로 한다.
 - 기능 공급 기준은 `api-server@953a081`의 `backend2`다.
 - 기존 `/api/v1` route, 통화·finalize·stage·푸시·미디어 기능을 삭제하지 않는다.
 - API DB 행은 보존하지 않으며 `chat-svc`, `voice-svc`, `streaming-gateway` DB는 초기화하지 않는다.
@@ -84,7 +84,7 @@ Task 8 cold rebuild/smoke
 
 ### Task 4: Finalize the Stream Foundation and Add Opening
 
-**Repository:** `/Users/johnhuh619/projects/backend-deprecated/.worktrees/backend-api-consolidation`.
+**Repository:** `/Users/johnhuh619/projects/api-svc/.worktrees/backend-api-consolidation`.
 
 **Donor reference:** `/Users/johnhuh619/projects/api-server/backend2` at `824da22`, composed onto the already-ported `05c31c1` message behavior.
 
@@ -279,7 +279,7 @@ Review는 `2f9a058..HEAD`에서 spec 준수와 기존 message/call 보존을 각
 
 ### Task 5: Add the Final Character and Chapter Catalog
 
-**Repository:** `/Users/johnhuh619/projects/backend-deprecated/.worktrees/backend-api-consolidation`.
+**Repository:** `/Users/johnhuh619/projects/api-svc/.worktrees/backend-api-consolidation`.
 
 **Donor reference:** `/Users/johnhuh619/projects/api-server/backend2` commits `6920307..953a081`.
 
@@ -446,7 +446,7 @@ Review는 donor 기능 누락과 survivor 기능 삭제를 별도로 확인하�
 
 ### Task 6: Build the Unified Seed and Backend Release Gate
 
-**Repository:** `/Users/johnhuh619/projects/backend-deprecated/.worktrees/backend-api-consolidation`.
+**Repository:** `/Users/johnhuh619/projects/api-svc/.worktrees/backend-api-consolidation`.
 
 **Files:**
 
@@ -715,7 +715,7 @@ bash tests/api_seed_order.sh
 yq -r '.source.repo, .image.repository' deployments/dev/api-svc.yaml
 ```
 
-Expected: source는 `sm-doki-labs/backend-deprecated`, image는 기존 API ECR이며 shell 검사가 통과한다.
+Expected: source는 `sm-doki-labs/api-svc`, image는 기존 API ECR이며 shell 검사가 통과한다.
 
 ```bash
 git add -A -- backend dev/api-svc
@@ -912,5 +912,5 @@ smoke 결과 및 deferred hardening만 포함한다. Secret, token과 사용자 
 - [ ] 빈 PostgreSQL에서 migration과 seed 두 번 적재가 성공한다.
 - [ ] 세 저장소 변경이 review open finding 0이다.
 - [ ] Dev cold rebuild와 핵심 smoke가 통과한다.
-- [ ] Dev API source가 `backend-deprecated` 하나로 수렴한다.
+- [ ] Dev API source가 `api-svc` 하나로 수렴한다.
 - [ ] `api-server`는 비교 자료로만 남고 배포 source에서 제거된다.
