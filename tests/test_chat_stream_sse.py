@@ -5,7 +5,12 @@ from app.services.chat_stream.sse import (
     iter_sse_frames,
     normalize_public_frame,
 )
-from app.services.chat_stream.types import RelayContractState, UpstreamProtocolError
+from app.services.chat_stream.types import (
+    GenerationExecutionMode,
+    ParsedSSEFrame,
+    RelayContractState,
+    UpstreamProtocolError,
+)
 
 
 def test_decoder_waits_for_a_complete_utf8_frame_and_preserves_raw_bytes():
@@ -238,3 +243,42 @@ def test_normalizer_rejects_non_whitelisted_event_and_durable_draft():
             ),
             _contract_state(),
         )
+
+
+def test_draft_delta_without_attempt_is_relayed():
+    """일시 프레임에는 `attempt` 가 없다. 그것을 요구하면 매 턴 스트림이 끊긴다.
+
+    chat-svc 계약이 그렇게 적혀 있다 — `draft_delta`·`draft_reset` 은 ephemeral 이라
+    SSE `id` 도 `attempt` 도 없고, 그 자리를 `draftId` 가 대신한다. 요구하던 동안에는
+    초안이 흐르는 도중 UPSTREAM_PROTOCOL_ERROR 로 끊기고 복구 왕복이 한 번씩 더 붙어,
+    답이 늦게 오는 것으로 보였다.
+    """
+    state = RelayContractState(
+        generation_job_id="gen_1",
+        attempt=1,
+        execution_mode=GenerationExecutionMode.WORKER,
+        last_event_id=7,
+    )
+    frame = ParsedSSEFrame(
+        raw=b"event: draft_delta\n",
+        event="draft_delta",
+        event_id=None,
+        data={
+            "generationJobId": "gen_1",
+            "runId": "run_1",
+            "turnNo": 1,
+            "draftId": "draft_1",
+            "seq": 0,
+            "text": "안녕",
+        },
+    )
+
+    normalized = normalize_public_frame(frame, state)
+
+    assert not normalized.ignored
+    assert normalized.event == "draft_delta"
+    # 지금 중계 중인 시도에 속한다.
+    assert normalized.attempt == 1
+    assert b"draft_delta" in normalized.raw
+    # 커서는 움직이지 않는다 — 일시 프레임은 재접속 지점이 아니다.
+    assert state.last_event_id == 7

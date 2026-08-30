@@ -271,7 +271,25 @@ def normalize_public_frame(
     data = _normalize_event_data(event, frame.data)
     _validate_operation_contract(state, event, data)
     generation_job_id = _required_string(data, "generationJobId")
-    attempt = _required_positive_int(data, "attempt")
+    if event in _EPHEMERAL_EVENTS:
+        # 일시 프레임은 자기 시도 번호를 들고 오지 않는다. 지금 중계 중인 시도에
+        # 속하므로 그 값을 채워 내보낸다 — 앱은 초안에서도 attempt 를 대조해,
+        # 비어 있으면 프로토콜 위반으로 보고 복구 모드로 빠진다.
+        attempt = state.attempt
+        # 자리도 지킨다. 중계 바이트는 키 순서까지 계약이라, 뒤에 덧붙이면 같은
+        # 내용인데 다른 프레임이 된다 — `turnNo` 다음이 그 자리다.
+        data = {
+            "generationJobId": data["generationJobId"],
+            "turnNo": data["turnNo"],
+            "attempt": attempt,
+            **{
+                k: v
+                for k, v in data.items()
+                if k not in ("generationJobId", "turnNo", "attempt")
+            },
+        }
+    else:
+        attempt = _required_positive_int(data, "attempt")
 
     if state.attempt > 0 and attempt < state.attempt:
         if frame.event_id is not None:
@@ -407,8 +425,12 @@ def _normalize_event_data(
     common: dict[str, object] = {
         "generationJobId": _required_string(source, "generationJobId"),
         "turnNo": _required_non_negative_int(source, "turnNo"),
-        "attempt": _required_positive_int(source, "attempt"),
     }
+    # 일시 프레임에는 `attempt` 가 없다. 그 자리를 `draftId` 가 대신하고, 저쪽 계약이
+    # 그렇게 적혀 있다("ephemeral event라서 SSE id가 없다"). 요구하면 초안이 흐르기
+    # 시작하는 순간 매 턴 스트림이 끊기고 복구 왕복이 한 번씩 더 붙는다.
+    if event not in _EPHEMERAL_EVENTS:
+        common["attempt"] = _required_positive_int(source, "attempt")
     if event == "accepted":
         common["status"] = _required_string(source, "status")
         try:
