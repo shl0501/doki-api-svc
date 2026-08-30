@@ -79,16 +79,22 @@ def _sqlite_bigint_as_integer(element, compiler, **kw):  # noqa: ANN001, ANN202
 
 
 @pytest_asyncio.fixture
-async def db():
+async def db_session_factory():
     engine = create_async_engine(TEST_DB_URL)
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
-    async with factory() as session:
-        yield session
+    yield factory
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)
     await engine.dispose()
+
+
+@pytest_asyncio.fixture
+async def db(db_session_factory):
+    factory = db_session_factory
+    async with factory() as session:
+        yield session
 
 
 @pytest_asyncio.fixture
@@ -97,6 +103,22 @@ async def client(db):
 
     async def _override_db():
         yield db
+
+    app.dependency_overrides[get_db] = _override_db
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://localhost"
+    ) as c:
+        yield c
+    app.dependency_overrides.clear()
+
+
+@pytest_asyncio.fixture
+async def request_scoped_client(db_session_factory):
+    from httpx import ASGITransport, AsyncClient
+
+    async def _override_db():
+        async with db_session_factory() as session:
+            yield session
 
     app.dependency_overrides[get_db] = _override_db
     async with AsyncClient(
