@@ -3,6 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.models.media.file_store import FileStore
+from app.models.media.media import Media
 from app.models.shorts.shorts import Shorts
 from app.models.shorts.shorts_like import ShortsLike
 from app.services import storage
@@ -37,6 +38,34 @@ async def shorts_video_urls(db: AsyncSession, media_ids: list[int]) -> dict[int,
         )
     )
     return {media_id: storage.public_url(key) for media_id, key in rows.all()}
+
+
+async def shorts_media_types(db: AsyncSession, media_ids: list[int]) -> dict[int, str]:
+    """media_id -> "video" / "image".
+
+    쇼츠는 영상만 있는 자리였는데, 사진 게시글도 쇼츠로 내보내게 되면서 클라이언트가
+    무엇을 받았는지 알아야 한다 — 사진을 영상 재생기에 넣으면 검은 화면만 뜬다.
+    """
+    if not media_ids:
+        return {}
+    rows = await db.execute(select(Media.id, Media.media_type).where(Media.id.in_(media_ids)))
+    return {media_id: (media_type or "video") for media_id, media_type in rows.all()}
+
+
+async def shorts_dimensions(db: AsyncSession, media_ids: list[int]) -> dict[int, tuple[int, int]]:
+    """media_id -> (가로, 세로).
+
+    목록을 원본 비율대로 놓으려면 그림을 받기 전에 크기를 알아야 한다. 받아 보고
+    정하면 칸이 다 뜬 뒤에 레이아웃이 한 번 더 튄다.
+    """
+    if not media_ids:
+        return {}
+    rows = await db.execute(
+        select(FileStore.media_id, FileStore.width, FileStore.height).where(
+            FileStore.media_id.in_(media_ids), FileStore.variant_type == "original"
+        )
+    )
+    return {m: (w, h) for m, w, h in rows.all() if w and h}
 
 
 async def shorts_thumbnail_urls(db: AsyncSession, media_ids: list[int]) -> dict[int, str]:

@@ -12,6 +12,8 @@ from app.services.shorts import (
     get_shorts,
     like_shorts,
     liked_shorts_ids,
+    shorts_dimensions,
+    shorts_media_types,
     shorts_thumbnail_urls,
     shorts_variant_urls,
     shorts_video_urls,
@@ -35,6 +37,8 @@ async def list_shorts(
     urls = await shorts_video_urls(db, media_ids)
     thumbs = await shorts_thumbnail_urls(db, media_ids)
     variants = await shorts_variant_urls(db, media_ids)
+    kinds = await shorts_media_types(db, media_ids)
+    sizes = await shorts_dimensions(db, media_ids)
     photos = await profile_photo_urls(db, [s.character_id for s in rows])
     items = [
         ShortsItem(
@@ -46,9 +50,12 @@ async def list_shorts(
             caption=s.caption,
             sound=s.sound,
             media_id=s.media_id,
+            media_type=kinds.get(s.media_id, "video"),
             video_url=urls.get(s.media_id),
             thumbnail_url=thumbs.get(s.media_id),
             variants=variants.get(s.media_id, {}),
+            width=(sizes.get(s.media_id) or (None, None))[0],
+            height=(sizes.get(s.media_id) or (None, None))[1],
             like_count=s.like_count,
             comment_count=s.comment_count,
             liked=s.id in liked,
