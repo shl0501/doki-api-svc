@@ -361,6 +361,30 @@ async def _voice_set_for(character_id: int) -> str | None:
         return None
 
 
+async def _display_name_for(member_id: int) -> str | None:
+    """캐릭터가 이 사람을 부를 이름(회원 닉네임).
+
+    정본은 `member.nickname` 이다. 비어 있으면 None — chat-svc 는 그때 자기 기본 이름을
+    쓴다. 가입 직후 프로필을 아직 안 받은 회원이 여기 걸린다.
+
+    `_voice_set_for` 와 같은 이유로 세션을 새로 연다 — 이 경로는 요청 세션 밖
+    (SSE·배경)에서도 불린다.
+    """
+    from sqlalchemy import select
+
+    from app.db.session import AsyncSessionLocal
+    from app.models.member.member import Member
+
+    try:
+        async with AsyncSessionLocal() as db:
+            name = await db.scalar(select(Member.nickname).where(Member.id == member_id))
+    except Exception:  # noqa: BLE001 — 이름 조회 실패가 통화를 깨면 안 된다
+        logger.warning("display_name.lookup_failed member=%s", member_id, exc_info=True)
+        return None
+    name = (name or "").strip()
+    return name or None
+
+
 async def _open_run(
     member_id: int, character_id: int, slug: str | None, *, prefix: str
 ) -> str | None:
@@ -416,7 +440,14 @@ async def _open_run(
                 # voiceSet: 캐릭터→성우 매핑(voice.voice_set)을 해석해 run에 pin시킨다.
                 # 매핑의 정본은 우리 DB고, chat-svc는 이 값을 발화 접수(set)에 그대로
                 # 나른다. None이면 그 run은 음성 없이(자막만) 돈다.
-                json={"voiceSet": await _voice_set_for(character_id)},
+                #
+                # userDisplayName: 캐릭터가 이 사람을 부를 이름. 이것도 정본은 우리
+                # DB(member.nickname)이고 chat-svc는 run에 pin만 한다. None이면 저쪽이
+                # 기본 이름을 쓴다 — 지금까지 모든 사용자가 그 기본 이름으로 불렸다.
+                json={
+                    "voiceSet": await _voice_set_for(character_id),
+                    "userDisplayName": await _display_name_for(member_id),
+                },
             )
         if res.status_code not in (200, 201):
             logger.warning("%s.session status=%s chapter=%s", prefix, res.status_code, chapter)
