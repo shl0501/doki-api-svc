@@ -454,7 +454,6 @@ Review는 donor 기능 누락과 survivor 기능 삭제를 별도로 확인하�
 - Modify: `data/seed/content.json`.
 - Create: `tests/test_seed_bundle_contract.py`.
 - Create: `tests/migrations/test_seed_roundtrip.py`.
-- Create: `tests/test_runtime_artifact_contract.py`.
 - Modify: `.github/workflows/ci.yml`, `.env.example`, `README.md`.
 
 **Interfaces:**
@@ -465,7 +464,7 @@ Review는 donor 기능 누락과 survivor 기능 삭제를 별도로 확인하�
 - 문자열 UUID는 SQLAlchemy `Uuid` column에 `uuid.UUID`로 decode한다.
 - 실제 PostgreSQL에서 load를 두 번 실행해도 7 character와 21 slot identity가 바뀌지 않는다.
 
-- [ ] **Step 1: seed와 runtime artifact 실패 테스트를 작성한다.**
+- [ ] **Step 1: seed 실패 테스트를 작성한다.**
 
 고정 canonical handle은 다음과 같다.
 
@@ -497,13 +496,11 @@ EXPECTED_NONDELEGATED_CHAPTER_UIDS = {
 }
 ```
 
-Artifact test는 Dockerfile에 Alembic, scripts, seed copy가 있고 production command에 `--reload`가 없으며 publish job이 test job 성공에 의존하는지 확인한다.
-
 - [ ] **Step 2: 현재 bundle에서 RED를 확인한다.**
 
-Run: `uv run pytest -q tests/test_seed_bundle_contract.py tests/test_runtime_artifact_contract.py`.
+Run: `uv run pytest -q tests/test_seed_bundle_contract.py`.
 
-Expected: artifact 보존 검사는 통과하지만 bundle revision, UID와 chapter table 검사는 실패한다.
+Expected: bundle revision, UID와 chapter table 검사가 실패한다.
 
 - [ ] **Step 3: seed loader와 bundle을 최소 변경한다.**
 
@@ -806,13 +803,22 @@ RDS instance나 `metadata` database 자체는 삭제하지 않는다. `chat-svc`
 
 ```bash
 scripts/deploy.sh dev voice-svc
+aws ecs update-service --cluster influencer-dev --service influencer-dev-voice --desired-count 1
+aws ecs wait services-stable --cluster influencer-dev --services influencer-dev-voice
 scripts/deploy.sh dev chat-svc
+aws ecs update-service --cluster influencer-dev --service influencer-dev-chat --desired-count 1
+aws ecs wait services-stable --cluster influencer-dev --services influencer-dev-chat
 scripts/deploy.sh dev gateway
 scripts/deploy.sh dev api-svc
+aws ecs update-service --cluster influencer-dev --service influencer-dev-api --desired-count 1
+aws ecs wait services-stable --cluster influencer-dev --services influencer-dev-api
 scripts/deploy.sh dev frontend
 ```
 
-Expected: 각 command가 성공하고 API deploy log 순서가 migration → seed → service update다.
+배포 스크립트가 desired count 0을 그대로 보존하므로 각 새 task definition을 먼저 등록한 뒤
+명시적으로 desired count를 1로 복원한다. Chat worker는 `deploy_chat`의 기존
+`drain_and_start`가 각각 2와 1로 복원한다. Expected: 각 command가 성공하고 API deploy log
+순서가 migration → seed → service update다.
 
 - [ ] **Step 7: 핵심 smoke를 실행한다.**
 

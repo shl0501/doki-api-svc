@@ -166,8 +166,8 @@ UID는 바꾸지 않고 content 사본만 갱신한다.
 ### 9.1 백엔드 저장소
 
 `.env.example`과 README에는 message/opening flag, migration head, seed 순서와 서비스 소유권만
-정리한다. Docker image가 Alembic, scripts와 seed bundle을 포함하는지는 한 개의 artifact
-계약 테스트로 확인한다. 현재 이미지 발행 gate와 production command는 유지한다.
+정리한다. Docker image를 실제로 build한 뒤 Alembic, scripts와 seed bundle이 들어 있는지
+검사한다. 현재 이미지 발행 gate와 production command는 유지한다.
 
 ### 9.2 `.env` 프로젝트
 
