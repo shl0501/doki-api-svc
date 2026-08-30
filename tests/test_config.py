@@ -1,3 +1,6 @@
+import pytest
+from sqlalchemy.engine import make_url
+
 from app.config import Settings
 
 
@@ -26,3 +29,37 @@ def test_character_chat_settings_defaults():
     assert settings.planner_timeout_seconds == 3.0
     assert settings.context_turn_limit == 80
     assert settings.character_data_dir == Path("data/characters")
+
+
+@pytest.mark.parametrize(
+    ("property_name", "expected_driver"),
+    [
+        ("database_url", "postgresql+asyncpg"),
+        ("database_url_sync", "postgresql+psycopg"),
+    ],
+)
+def test_database_urls_round_trip_reserved_components(
+    property_name, expected_driver
+):
+    settings = Settings(
+        _env_file=None,
+        postgres_host="db.internal",
+        postgres_port=6543,
+        postgres_user="user:name@tenant/%",
+        postgres_password="p@ss:/?#[]%word",
+        postgres_db="db/name#fragment:@[]%",
+    )
+
+    rendered = getattr(settings, property_name)
+    try:
+        parsed = make_url(rendered)
+    except Exception as error:  # noqa: BLE001 - malformed URLs violate the contract
+        pytest.fail(f"database URL did not parse: {type(error).__name__}")
+
+    assert isinstance(rendered, str)
+    assert parsed.drivername == expected_driver
+    assert parsed.username == "user:name@tenant/%"
+    assert parsed.password == "p@ss:/?#[]%word"
+    assert parsed.host == "db.internal"
+    assert parsed.port == 6543
+    assert parsed.database == "db/name#fragment:@[]%"
