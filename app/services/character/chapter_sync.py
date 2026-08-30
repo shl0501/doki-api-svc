@@ -75,12 +75,23 @@ def _one(raw: object) -> ParsedChapter:
     for name, value in (("chapterId", chapter_id), ("title", title), ("goal", goal)):
         if not isinstance(value, str) or not value.strip():
             raise _invalid(f"{number}번 챕터의 {name}가 비어 있습니다.")
+    for name, value in (("chapterId", chapter_id), ("title", title)):
+        if len(value) > 200:
+            raise _invalid(f"{number}번 챕터의 {name}가 200자를 초과합니다.")
     turn_limit = raw.get("turnLimit")
-    if not isinstance(turn_limit, int) or isinstance(turn_limit, bool) or turn_limit < 1:
-        raise _invalid(f"{number}번 챕터의 turnLimit이 1 이상의 정수가 아닙니다: {turn_limit!r}")
+    if (
+        not isinstance(turn_limit, int)
+        or isinstance(turn_limit, bool)
+        or not 1 <= turn_limit <= 32767
+    ):
+        raise _invalid(
+            f"{number}번 챕터의 turnLimit이 1~32767 정수가 아닙니다: {turn_limit!r}"
+        )
     revision = raw.get("chapterRevision")
     if revision is not None and not isinstance(revision, str):
         raise _invalid(f"{number}번 챕터의 chapterRevision이 문자열이 아닙니다.")
+    if revision is not None and len(revision) > 200:
+        raise _invalid(f"{number}번 챕터의 chapterRevision이 200자를 초과합니다.")
     return ParsedChapter(
         number=number,
         chapter_uid=_uid(raw.get("chapterUid"), f"{number}번 챕터 chapterUid"),
@@ -104,6 +115,9 @@ def parse_chapters(payload: dict) -> ParsedCatalog:
         raise _invalid(f"챕터 number가 중복됩니다: {numbers}")
     if len(parsed) != 3:
         raise ChapterSyncError("uid_mismatch", f"원장 슬롯과 대조할 챕터가 3개가 아닙니다: {len(parsed)}개")
+    chapter_ids = [row.chat_chapter_id for row in parsed]
+    if len(set(chapter_ids)) != len(chapter_ids):
+        raise _invalid(f"챕터 chapterId가 중복됩니다: {chapter_ids}")
     return ParsedCatalog(character_uid=character_uid, chapters=parsed)
 
 

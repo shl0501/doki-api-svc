@@ -53,6 +53,56 @@ def test_parse_requires_exact_three_chapter_stage_chain():
     assert error.value.code == "stage_mismatch"
 
 
+def test_parse_rejects_duplicate_chapter_ids():
+    payload = _payload(str(uuid4()), [str(uuid4()) for _ in range(3)])
+    payload["chapters"][1]["chapterId"] = payload["chapters"][0]["chapterId"]
+
+    with pytest.raises(ChapterSyncError) as error:
+        parse_chapters(payload)
+
+    assert error.value.code == "stage_mismatch"
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("chapterId", "c" * 201),
+        ("title", "t" * 201),
+        ("chapterRevision", "r" * 201),
+    ],
+)
+def test_parse_rejects_content_larger_than_database_columns(field, value):
+    payload = _payload(str(uuid4()), [str(uuid4()) for _ in range(3)])
+    payload["chapters"][0][field] = value
+
+    with pytest.raises(ChapterSyncError) as error:
+        parse_chapters(payload)
+
+    assert error.value.code == "stage_mismatch"
+
+
+def test_parse_rejects_turn_limit_above_smallint_range():
+    payload = _payload(str(uuid4()), [str(uuid4()) for _ in range(3)])
+    payload["chapters"][0]["turnLimit"] = 32768
+
+    with pytest.raises(ChapterSyncError) as error:
+        parse_chapters(payload)
+
+    assert error.value.code == "stage_mismatch"
+
+
+def test_parse_accepts_turn_limit_boundaries_and_nullable_revision():
+    payload = _payload(str(uuid4()), [str(uuid4()) for _ in range(3)])
+    payload["chapters"][0]["turnLimit"] = 1
+    payload["chapters"][1]["turnLimit"] = 32767
+    payload["chapters"][2]["chapterRevision"] = None
+
+    parsed = parse_chapters(payload)
+
+    assert [chapter.turn_limit for chapter in parsed.chapters] == [1, 32767, 15]
+    assert parsed.chapters[2].chat_chapter_revision is None
+
+
 async def test_apply_preserves_slot_identity_and_updates_only_content(db):
     character, slots, payload = await _character_and_payload(db)
     before = [(slot.id, slot.chapter_uid) for slot in slots]
