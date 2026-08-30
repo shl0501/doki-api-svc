@@ -75,6 +75,38 @@ def test_opening_request_allows_only_optional_tts_client_id():
         OpeningStreamRequest(ttsClientId="x" * 256)
 
 
+@pytest.mark.asyncio
+async def test_opening_http_validation_does_not_echo_forbidden_value(monkeypatch):
+    secret = "opening-user-text-secret-7f621d6f"
+    monkeypatch.setenv("CHAT_STREAM_ENABLED", "true")
+    monkeypatch.setenv("CHAT_OPENING_STREAM_ENABLED", "true")
+    from app.config import get_settings
+
+    get_settings.cache_clear()
+    app = create_app()
+    app.dependency_overrides[get_required_member_id] = lambda: 42
+    try:
+        response = await _request(
+            app,
+            "POST",
+            OPENING_PATH,
+            json={"message": secret},
+        )
+    finally:
+        get_settings.cache_clear()
+
+    assert response.status_code == 422
+    assert response.json() == {
+        "detail": [
+            {
+                "type": "extra_forbidden",
+                "loc": ["body", "message"],
+            }
+        ]
+    }
+    assert secret not in response.text
+
+
 def test_opening_client_message_id_hashes_opaque_run_id_deterministically():
     exact = _opening_client_message_id("run-1")
     repeated = _opening_client_message_id("run-1")

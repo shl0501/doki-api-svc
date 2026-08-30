@@ -357,6 +357,40 @@ def test_stream_request_trims_text_and_rejects_whitespace_or_oversized_values():
 
 
 @pytest.mark.asyncio
+async def test_message_http_validation_does_not_echo_invalid_user_text(monkeypatch):
+    secret = "message-stream-user-secret-9d22e612"
+    monkeypatch.setenv("CHAT_STREAM_ENABLED", "true")
+    from app.config import get_settings
+
+    get_settings.cache_clear()
+    app = create_app()
+    app.dependency_overrides[get_required_member_id] = lambda: 42
+    try:
+        response = await _request(
+            app,
+            "POST",
+            "/api/v1/conversations/luna/messages:stream",
+            json={
+                "message": {"private": secret},
+                "client_message_id": "validation-client",
+            },
+        )
+    finally:
+        get_settings.cache_clear()
+
+    assert response.status_code == 422
+    assert response.json() == {
+        "detail": [
+            {
+                "type": "string_type",
+                "loc": ["body", "message"],
+            }
+        ]
+    }
+    assert secret not in response.text
+
+
+@pytest.mark.asyncio
 async def test_disabled_post_is_hidden_before_any_stream_resource_lookup(monkeypatch):
     monkeypatch.setenv("CHAT_STREAM_ENABLED", "false")
     from app.config import get_settings

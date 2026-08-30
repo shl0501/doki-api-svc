@@ -3,8 +3,10 @@ from contextlib import asynccontextmanager
 from functools import partial
 
 import httpx
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, status
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.api.router import api_router
@@ -21,6 +23,22 @@ from app.services.chat_stream.upstream import ChatSvcUpstream
 
 
 logger = logging.getLogger(__name__)
+
+
+async def _request_validation_error_response(
+    request: Request, exc: RequestValidationError  # noqa: ARG001
+) -> JSONResponse:
+    detail = [
+        {
+            "type": error["type"],
+            "loc": list(error["loc"]),
+        }
+        for error in exc.errors()
+    ]
+    return JSONResponse(
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        content={"detail": detail},
+    )
 
 
 @asynccontextmanager
@@ -94,6 +112,10 @@ def create_app() -> FastAPI:
 
     app.add_middleware(RequestLoggingMiddleware)
     app.add_middleware(SecurityHeadersMiddleware)
+    app.add_exception_handler(
+        RequestValidationError,
+        _request_validation_error_response,
+    )
 
     if settings.allowed_host_list:
         app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.allowed_host_list)
