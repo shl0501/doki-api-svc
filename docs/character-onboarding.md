@@ -48,6 +48,7 @@ Admin에서 캐릭터를 비활성 상태로 생성한다.
 
 ```http
 POST /api/v1/admin/characters
+Authorization: Bearer <admin credential>
 Content-Type: application/json
 
 {
