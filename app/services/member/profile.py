@@ -28,3 +28,23 @@ async def get_me(db: AsyncSession, member_id: int) -> MeResult | None:
         select(func.count(CharacterFollow.id)).where(CharacterFollow.member_id == member_id)
     )
     return MeResult(member=member, credit_balance=int(balance or 0), following_count=int(following or 0))
+
+
+async def update_profile(
+    db: AsyncSession,
+    member_id: int,
+    *,
+    nickname: str,
+    birth_date,
+    gender: str,
+) -> Member | None:
+    """가입 직후 프로필 저장. 없는 회원이면 None."""
+    member = await db.get(Member, member_id)
+    if member is None:
+        return None
+    member.nickname = nickname.strip()
+    member.birth_date = birth_date
+    member.gender = gender
+    await db.commit()
+    await db.refresh(member)
+    return member
