@@ -1,13 +1,14 @@
 {
  "format": "dokilabs-seed/1",
  "exported_at": "2026-08-28T08:59:08+00:00",
- "alembic_revision": "033_chat_stream_turn",
+ "alembic_revision": "038_character_catalog",
  "table_order": [
   "credit_package",
   "media",
   "tag",
   "voice",
   "character",
+  "character_chapter",
   "file_store",
   "media_tag",
   "character_action",
@@ -6661,14 +6662,16 @@
     "likes",
     "tmi",
     "call_enabled",
-    "chat_character_id"
+    "chat_character_id",
+    "character_uid",
+    "is_active"
    ],
    "rows": [
     [
      2,
      2,
      "이서연",
-     "seoyeon",
+     "lee-seoyeon",
      "여성",
      "21",
      "사진을 전공하는 21살 대학생. 말수는 적지만 다정하고, 세상을 렌즈 너머로 관찰하는 걸 좋아하는 차분하고 몽환적인 분위기의 소유자.",
@@ -6678,7 +6681,9 @@
      "흐린 날의 하늘, 따뜻한 아메리카노, 야구장 조명이 켜지는 순간, 뮤지컬 커튼콜",
      "본 뮤지컬 티켓은 한 장도 안 버리고 필름 통에 모아둔다. 야구는 응원팀 지는 날에도 끝까지 남아서 본다.",
      true,
-     "lee-seoyeon"
+     "lee-seoyeon",
+     "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
+     true
     ],
     [
      3,
@@ -6694,13 +6699,15 @@
      "여름 저녁의 바람, 라무네, 오래된 서점",
      "편의점 삼각김밥을 종류별로 다 먹어보는 게 이번 학기 목표다.",
      false,
-     null
+     null,
+     "ca032208-a974-58be-943f-c649315bea1d",
+     true
     ],
     [
      4,
      4,
      "박세라",
-     "sera",
+     "park-sera",
      "여성",
      "22",
      "주말이면 클럽에서 새벽까지 노는 22살. 그런데 정작 본업은 법학과 3학년이고 성적도 상위권이다. 노는 걸 숨기지도 공부하는 걸 티내지도 않아서, 처음 보는 사람은 둘 중 한쪽만 보고 오해하곤 한다. 텐션이 높고 말이 직설적이지만 이야기가 진지해지면 눈을 똑바로 보고 끝까지 들어준다.",
@@ -6710,13 +6717,15 @@
      "베이스가 깔리는 하우스 음악, 새벽 네 시의 한강, 시험 끝난 날의 진토닉",
      "전날 클럽에서 새벽까지 놀아도 다음 날 아침 9시 강의는 한 번도 빠진 적이 없다.",
      true,
-     null
+     "park-sera",
+     "79a8a81a-aa02-4a97-b4de-36e37bd923ae",
+     true
     ],
     [
      5,
      5,
      "이하은",
-     "haeun",
+     "lee-haeun",
      null,
      "21",
      "카페에서 시간을 보내는 걸 좋아하는 21살 대학생. 조용하고 다정한 분위기다.",
@@ -6726,13 +6735,15 @@
      "비 오는 날 카페 창가, 갓 나온 스콘, 형광펜으로 밑줄 긋기",
      "마음에 든 책은 같은 판본을 두 권 산다. 한 권은 밑줄용, 한 권은 보관용.",
      true,
-     "lee-haeun"
+     "lee-haeun",
+     "481c1c0e-d1c8-46c1-bd9c-823660c1e39a",
+     true
     ],
     [
      6,
      6,
      "한소민",
-     "somin",
+     "han-somin",
      "여성",
      "22",
      "홍대 라이브클럽에서 노래하는 22살. 무대 위에서는 눈을 똑바로 마주치며 소리를 지르지만 무대에서 내려오면 말수가 확 줄어드는 온도차가 있다. 사람을 싫어하는 게 아니라 무대 밖에서는 목소리를 어디에 둬야 할지 몰라서 그렇다.",
@@ -6742,7 +6753,9 @@
      "튜닝이 딱 맞은 순간, 관객이 따라 부를 때, 공연 끝나고 먹는 국밥",
      "목 관리한다고 아이스 음료를 끊었지만 여름에는 두 번 정도 무너진다.",
      true,
-     "han-somin"
+     "han-somin",
+     "b505a441-2f48-4616-9c87-d6a16589d7b5",
+     true
     ],
     [
      7,
@@ -6758,13 +6771,15 @@
      "여름 물냄새, 연승 중의 텐션, 게임 끝나고 마시는 콜라",
      "피시방 205번 자리만 고집한다. 그 자리에서 진 적이 없다고 믿는다.",
      false,
-     null
+     null,
+     "4f2bfbbb-5ddb-5377-8e7d-898f56c731ec",
+     true
     ],
     [
      8,
      8,
      "서지안",
-     "jian",
+     "seo-jian",
      null,
      "24",
      "골목길 산책으로 하루를 여는 24살 스타일리스트. 말수는 적지만 다 듣고 있다.",
@@ -6774,7 +6789,9 @@
      "해질녘 골목 그림자, 리넨 셔츠의 촉감, 필사하다 만난 문장",
      "산 옷보다 못 산 옷을 더 오래 기억한다. 그 목록만 적는 노트가 따로 있다.",
      true,
-     null
+     "seo-jian",
+     "d52fae6c-e439-4b47-beb7-8c00485be58f",
+     true
     ]
    ]
   },
@@ -73540,6 +73557,274 @@
      3453,
      747,
      "delicious"
+    ]
+   ]
+  },
+  "character_chapter": {
+   "columns": [
+    "id",
+    "chapter_uid",
+    "character_id",
+    "number",
+    "chat_chapter_id",
+    "title",
+    "goal",
+    "turn_limit",
+    "chat_chapter_revision",
+    "synced_at"
+   ],
+   "rows": [
+    [
+     1,
+     "74d2ca6b-83b0-4cc4-94c2-5d61e0962166",
+     2,
+     1,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    [
+     2,
+     "4b0be885-922a-406c-9f66-31a048155c93",
+     2,
+     2,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    [
+     3,
+     "d0a2c19d-3ea5-4d37-9f7a-0fcea8a37ac5",
+     2,
+     3,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    [
+     4,
+     "682ec65a-47db-58ca-af00-37d625bda195",
+     3,
+     1,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    [
+     5,
+     "3133331d-b81a-5c83-848b-5efee750b794",
+     3,
+     2,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    [
+     6,
+     "116c6f1e-d6ac-577a-bf77-de17474b5571",
+     3,
+     3,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    [
+     7,
+     "8912e677-4f33-47b5-9cc3-a4a5c4c2a9e9",
+     4,
+     1,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    [
+     8,
+     "e91b589c-5f3a-47eb-a5f7-1cb27fc5ffe1",
+     4,
+     2,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    [
+     9,
+     "63d777c8-a83c-430f-b58b-8dd2911e3c4a",
+     4,
+     3,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    [
+     10,
+     "4a0d2292-c644-42ad-852f-97a892854fdd",
+     5,
+     1,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    [
+     11,
+     "6eb9ae63-edb9-474f-98ce-53157c52098c",
+     5,
+     2,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    [
+     12,
+     "d6d0bf24-001e-4b74-9990-a1307f684c57",
+     5,
+     3,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    [
+     13,
+     "495aea8d-fd46-474b-a1b3-62d718020e03",
+     6,
+     1,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    [
+     14,
+     "e9558ae6-4120-4e5c-a683-9d578d428cf6",
+     6,
+     2,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    [
+     15,
+     "75a6e87b-601b-4a5b-90bc-4dd8e71dd9d1",
+     6,
+     3,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    [
+     16,
+     "9ee7afad-e25b-51b0-9336-5c02d6bbdd8a",
+     7,
+     1,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    [
+     17,
+     "ec6ed41b-3a8c-5f55-bdf7-c1c2f4e4169d",
+     7,
+     2,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    [
+     18,
+     "7acb72dd-2143-5fdd-ac88-354ab2790b8e",
+     7,
+     3,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    [
+     19,
+     "d999f04d-58ec-47d5-863f-551d92f977b2",
+     8,
+     1,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    [
+     20,
+     "a680cd90-ccf9-4e4e-9001-be0b2a9c95b3",
+     8,
+     2,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    [
+     21,
+     "290a798c-aa11-4d8b-815f-a69594e25f01",
+     8,
+     3,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
     ]
    ]
   }

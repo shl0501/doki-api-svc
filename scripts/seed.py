@@ -23,6 +23,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import uuid
 from datetime import date, datetime, time, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -31,7 +32,7 @@ from typing import Any
 from sqlalchemy import MetaData, Table, create_engine, delete, func, inspect, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import OperationalError
-from sqlalchemy.types import Date, DateTime, Numeric, Time
+from sqlalchemy.types import Date, DateTime, Numeric, Time, Uuid
 
 from app.config import get_settings
 
@@ -43,6 +44,7 @@ DEFAULT_PATH = Path("data/seed/content.json")
 SEED_TABLES = [
     "voice",
     "character",
+    "character_chapter",
     "character_stage",
     "media",
     "file_store",
@@ -136,6 +138,8 @@ def _decode(value: Any, column) -> Any:
     if value is None or not isinstance(value, str):
         return value
     kind = column.type
+    if isinstance(kind, Uuid):
+        return uuid.UUID(value)
     if isinstance(kind, DateTime):
         return datetime.fromisoformat(value)
     if isinstance(kind, Date):

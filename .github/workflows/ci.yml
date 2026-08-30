@@ -18,6 +18,18 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      MIGRATION_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
@@ -29,8 +41,8 @@ jobs:
       # --frozen: 락파일이 낡았으면 조용히 갱신하지 말고 실패시킨다.
       - run: uv sync --frozen
 
-      # tests/는 aiosqlite 인메모리를 쓰고, conftest의 autouse 픽스처가 외부 API를 끈다.
-      # 그래서 DB도 네트워크도 자격증명도 필요 없다.
+      # 일반 테스트는 aiosqlite를 사용하고, migration 테스트는 위 PostgreSQL에서
+      # 매번 임시 DB를 만들어 실제 Alembic/seed 경로를 검증한다.
       - run: uv run pytest -q
 
   publish:

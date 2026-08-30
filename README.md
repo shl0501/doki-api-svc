@@ -1,6 +1,8 @@
-# dokilabs-backend
+# api-svc
 
-dokilabs의 FastAPI 백엔드. FastAPI + SQLAlchemy 2.x(async) + PostgreSQL, uv로 관리한다.
+dokilabs의 유일한 `api-svc` 소스다. FastAPI + SQLAlchemy 2.x(async) + PostgreSQL을 uv로 관리한다.
+배포와 로컬 초기화 모두 `alembic upgrade head`를 먼저 실행한 뒤
+`python -m scripts.seed load`로 통합 콘텐츠를 적재한다.
 
 ## Quick Start — Docker (팀 공용)
 
@@ -34,7 +36,7 @@ uv run uvicorn app.main:app --reload
 
 ## 시드 데이터 (팀원이 같은 콘텐츠로 시작하기)
 
-마이그레이션은 빈 테이블만 만든다. 캐릭터·미디어·클립·갤러리·쇼츠 같은 **콘텐츠 데이터**는
+마이그레이션은 빈 테이블만 만든다. 캐릭터·챕터·미디어·클립·갤러리·쇼츠 같은 **콘텐츠 데이터**는
 `data/seed/content.json` 번들로 레포에 들어 있고, 아래 한 줄이면 그대로 채워진다.
 
 ```bash
@@ -54,7 +56,7 @@ uv run python -m scripts.seed load      # data/seed/content.json → DB
 원본과 **같은 id**로 들어가고, 넣은 뒤 시퀀스를 `max(id)` 뒤로 밀어 준다. 그래서 시드
 적재 후에 새로 만든 행이 기존 id와 부딪히지 않는다.
 
-**담기는 것**: `voice` · `character` · `character_stage` · `media` · `file_store` · `tag` ·
+**담기는 것**: `voice` · `character` · `character_chapter` · `character_stage` · `media` · `file_store` · `tag` ·
 `character_media` · `character_photo` · `character_action` · `character_clip` ·
 `character_clip_slot` · `character_clip_trigger` · `character_video` · `gallery` ·
 `gallery_media` · `shorts` · `credit_package`.
@@ -112,7 +114,8 @@ DELETE /api/v1/admin/characters/{characterId}/media/{assetId}?category=…   삭
 uv run pytest
 ```
 
-aiosqlite 인메모리 DB를 쓰므로 PostgreSQL 없이 실행된다.
+일반 테스트는 aiosqlite 인메모리 DB를 사용하고, 마이그레이션·시드 검증은
+`MIGRATION_TEST_DATABASE_URL`이 가리키는 PostgreSQL에서 임시 DB를 만들어 실행한다.
 
 ## 구조
 
