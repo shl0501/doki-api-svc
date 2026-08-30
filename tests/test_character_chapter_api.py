@@ -228,7 +228,9 @@ async def test_explicit_sync_updates_uid_matched_slots_and_chat_ready(
         "draft-character-chapter-2",
         "draft-character-chapter-3",
     ]
-    assert all(row.chat_chapter_revision and row.synced_at for row in rows)
+    assert all(row.chat_chapter_revision for row in rows)
+    assert None not in {row.synced_at for row in rows}
+    assert len({row.synced_at for row in rows}) == 1
     assert (await _admin_item(catalog_app, character_id))["chatReady"] is True
     assert len(requests) == 1
 
@@ -321,15 +323,27 @@ async def test_activation_rolls_back_synced_metadata_when_catalog_is_not_chat_re
     assert await _catalog_state(session_factory, character_id) == before
 
 
-@pytest.mark.parametrize("slug_mode", ["missing", "duplicate"])
+@pytest.mark.parametrize(
+    "slug_mode", ["missing", "empty", "duplicate", "long"]
+)
 async def test_slug_aliases_never_block_sync_or_activation(
     catalog_app, session_factory, monkeypatch, slug_mode
 ):
     body = _catalog_body()
     if slug_mode == "missing":
+        body.pop("characterSlug")
         for chapter in body["chapters"]:
             chapter.pop("chapterSlug")
+    elif slug_mode == "empty":
+        body["characterSlug"] = ""
+        for chapter in body["chapters"]:
+            chapter["chapterSlug"] = ""
+    elif slug_mode == "long":
+        body["characterSlug"] = "character-" + "x" * 1000
+        for chapter in body["chapters"]:
+            chapter["chapterSlug"] = "chapter-" + "x" * 1000
     else:
+        body["characterSlug"] = "same-alias"
         for chapter in body["chapters"]:
             chapter["chapterSlug"] = "same-alias"
     _catalog(monkeypatch, body)
@@ -347,7 +361,12 @@ async def test_slug_aliases_never_block_sync_or_activation(
     assert response.status_code == 200
     assert response.json()["isActive"] is True
     assert response.json()["chatReady"] is True
-    expected = None if slug_mode == "missing" else "same-alias"
+    expected = {
+        "missing": None,
+        "empty": "",
+        "duplicate": "same-alias",
+        "long": "chapter-" + "x" * 1000,
+    }[slug_mode]
     assert [row.chapter_slug for row in await _chapters(session_factory, character_id)] == [
         expected,
         expected,
@@ -372,6 +391,7 @@ async def test_alias_change_resyncs_same_uid_rows_without_changing_readiness(
     before = await _catalog_state(session_factory, character_id)
 
     body = _catalog_body()
+    body["characterSlug"] = "renamed-character-alias"
     for number, chapter in enumerate(body["chapters"], start=1):
         chapter["chapterSlug"] = f"renamed-{number}"
         chapter["title"] = f"새 {number}장"
@@ -393,6 +413,31 @@ async def test_alias_change_resyncs_same_uid_rows_without_changing_readiness(
     item = await _admin_item(catalog_app, character_id)
     assert item["isActive"] is True
     assert item["chatReady"] is True
+
+
+async def test_activation_fetches_uid_catalog_exactly_once_with_internal_headers(
+    catalog_app, session_factory, monkeypatch
+):
+    requests = _catalog(monkeypatch)
+    character_id = await _seed(
+        session_factory, name="초안", handle="activation-fetch"
+    )
+
+    response = await _request(
+        catalog_app,
+        "PATCH",
+        f"/api/v1/admin/characters/{character_id}",
+        json={"isActive": True},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["chatReady"] is True
+    assert len(requests) == 1
+    request = requests[0]
+    assert request.method == "GET"
+    assert request.url.path == f"/v1/characters/{CHARACTER_UID}"
+    assert request.headers["X-User-Id"] == "admin-catalog-check"
+    assert request.headers["X-RQC-Internal-Token"] == "test-token"
 
 
 @pytest.mark.parametrize(

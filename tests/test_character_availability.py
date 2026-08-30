@@ -29,6 +29,7 @@ def test_chat_ready_requires_exactly_three_complete_numbered_slots():
     "chapters",
     [
         [_chapter(1), _chapter(2)],
+        [_chapter(1), _chapter(2), _chapter(2)],
         [_chapter(1), _chapter(2), _chapter(4)],
         [_chapter(1), _chapter(2), _chapter(3), _chapter(4)],
     ],
