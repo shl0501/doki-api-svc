@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 
 from fastapi import HTTPException, status
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -210,12 +210,28 @@ async def start_call(db: AsyncSession, *, member_id: int, character_id: int) -> 
         # 다시 들어와도 첫 판이 계속 이어졌다.
         #
         # 다만 화면 하나 여는 동안 요청이 두 번 올 수 있다(재시도·중복 호출).
-        # 그건 같은 판으로 봐야 하므로 방금 연 판은 그대로 돌려준다.
-        # SQLite 는 시간대를 안 붙여 돌려준다. 그대로 빼면 터진다.
+        # 그건 같은 판으로 봐야 하므로 그대로 돌려준다.
+        #
+        # 가르는 기준은 **아직 한 마디도 안 했는가**다. 예전에는 "연 지 30초 안"으로
+        # 봤는데, 스테이지는 다시 들어가는 것이 곧 새 도전이라 30초 안에 나갔다
+        # 들어오면 지난 대화가 그대로 이어졌다 — 캐릭터가 "아까도 인사하셨는데"라고
+        # 했다. 게다가 이 경로는 `reset_for_new_call` 앞에서 돌아가므로 판도 안 접힌다.
+        #
+        # 빈 판이면 재시도이고, 한 마디라도 오갔으면 사람이 다시 들어온 것이다.
+        # 느린 망에서 초를 재는 것보다 이쪽이 흔들리지 않는다.
         started = existing.started_at
         if started.tzinfo is None:
             started = started.replace(tzinfo=timezone.utc)
-        if (datetime.now(timezone.utc) - started).total_seconds() < 30:
+        spoken = await db.scalar(
+            select(func.count())
+            .select_from(ChattingHistory)
+            .where(
+                ChattingHistory.chatting_room_id == room.id,
+                ChattingHistory.sender_type == "user",
+                ChattingHistory.created_at >= started,
+            )
+        )
+        if not spoken:
             return existing
         existing.status = "ended"
         existing.ended_at = datetime.now(timezone.utc)
