@@ -12,17 +12,18 @@ from .conftest import _upgrade
 
 @dataclass(frozen=True)
 class SeedIdentities:
-    characters: frozenset[tuple[int, str, UUID, str | None, bool]]
-    chapters: frozenset[tuple[int, int, int, UUID]]
+    characters: frozenset[tuple[int, str, UUID, bool]]
+    chapters: frozenset[tuple[int, int, int, UUID, str | None]]
 
 
 def _read_identities(database_url: str) -> SeedIdentities:
     with psycopg.connect(database_url) as connection:
         characters = connection.execute(
-            "SELECT id, handle, character_uid, chat_character_id, is_active FROM character"
+            "SELECT id, handle, character_uid, is_active FROM character"
         ).fetchall()
         chapters = connection.execute(
-            "SELECT id, character_id, number, chapter_uid FROM character_chapter"
+            "SELECT id, character_id, number, chapter_uid, chapter_slug "
+            "FROM character_chapter"
         ).fetchall()
     return SeedIdentities(frozenset(characters), frozenset(chapters))
 
