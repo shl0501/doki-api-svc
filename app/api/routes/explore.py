@@ -12,6 +12,7 @@ from app.api.schemas.explore import (
 )
 from app.api.deps import get_optional_member_id
 from app.db.session import get_db
+from app.services import moderation
 from app.services.character import relationship
 from app.services.character.explore import list_explore, record_swipe
 from app.services.common.cursor import decode_cursor
@@ -33,7 +34,10 @@ async def explore_feed(
     통화 도전으로 가는 경로가 그 구멍을 밟는다.
     """
     cursor_id = decode_cursor(cursor)["id"] if cursor else None
-    cards, next_cursor = await list_explore(db, cursor_id=cursor_id, limit=limit)
+    blocked = await moderation.blocked_character_ids(db, member_id)
+    cards, next_cursor = await list_explore(
+        db, cursor_id=cursor_id, limit=limit, excluded_character_ids=blocked
+    )
     stages = await relationship.get_stages(
         db, member_id=member_id, character_ids=[c["id"] for c in cards]
     )
