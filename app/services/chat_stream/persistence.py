@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from enum import Enum
 from typing import Any
 
 from sqlalchemy import text
@@ -22,6 +23,12 @@ from app.services.chat_stream.types import (
 
 class InvalidTerminalEvent(ValueError):
     """A terminal frame cannot be safely converted into platform history."""
+
+
+class TerminalPersistenceOutcome(Enum):
+    NEW = "new"
+    REPLAY = "replay"
+    REJECTED = "rejected"
 
 
 async def persist_accepted(
@@ -62,7 +69,7 @@ async def persist_terminal(
     session_factory: async_sessionmaker[AsyncSession],
     turn_id: str,
     frame: NormalizedStreamFrame,
-) -> bool:
+) -> TerminalPersistenceOutcome:
     if (
         frame.event not in TERMINAL_STREAM_EVENTS
         or not frame.terminal
@@ -79,11 +86,13 @@ async def persist_terminal(
             turn = await _locked_turn(db, turn_id)
             if frame.attempt != turn.generation_attempt:
                 await db.rollback()
-                return False
+                return TerminalPersistenceOutcome.REJECTED
             if frame.generation_job_id != turn.generation_job_id:
-                raise InvalidTerminalEvent("TERMINAL_GENERATION_JOB_MISMATCH")
+                await db.rollback()
+                return TerminalPersistenceOutcome.REJECTED
 
             if frame.event == "failed":
+                replay = turn.status == StreamTurnStatus.FAILED
                 persisted = await ChatStreamLedger.record_terminal_failure(
                     db,
                     turn=turn,
@@ -93,14 +102,18 @@ async def persist_terminal(
                     retryable=_required_retryable(frame.data),
                 )
                 await db.commit()
-                return persisted
+                if not persisted:
+                    return TerminalPersistenceOutcome.REJECTED
+                if replay:
+                    return TerminalPersistenceOutcome.REPLAY
+                return TerminalPersistenceOutcome.NEW
 
             if turn.status == StreamTurnStatus.COMPLETED:
                 await db.commit()
-                return True
+                return TerminalPersistenceOutcome.REPLAY
             if turn.status == StreamTurnStatus.FAILED:
                 await db.rollback()
-                return False
+                return TerminalPersistenceOutcome.REJECTED
 
             texts = _output_texts(frame.data)
             room = await db.get(ChattingRoom, turn.chatting_room_id)
@@ -140,7 +153,7 @@ async def persist_terminal(
             if not changed:
                 raise InvalidTerminalEvent("OUTPUT_READY_TRANSITION_REJECTED")
             await db.commit()
-            return True
+            return TerminalPersistenceOutcome.NEW
         except Exception:
             await db.rollback()
             raise

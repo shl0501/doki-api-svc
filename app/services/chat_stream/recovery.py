@@ -9,7 +9,11 @@ import httpx
 from app.config import get_settings
 from app.models.chatting.chat_stream_turn import ChatStreamTurn
 from app.services.chat_stream.ledger import ChatStreamLedger
-from app.services.chat_stream.persistence import persist_accepted, persist_terminal
+from app.services.chat_stream.persistence import (
+    TerminalPersistenceOutcome,
+    persist_accepted,
+    persist_terminal,
+)
 from app.services.chat_stream.sse import iter_sse_frames, normalize_public_frame
 from app.services.chat_stream.types import (
     GenerationExecutionMode,
@@ -230,9 +234,10 @@ class ChatStreamRecovery:
                         self._session_factory, turn.id, normalized
                     )
                 elif normalized.terminal:
-                    if await persist_terminal(
+                    persistence_outcome = await persist_terminal(
                         self._session_factory, turn.id, normalized
-                    ):
+                    )
+                    if persistence_outcome is not TerminalPersistenceOutcome.REJECTED:
                         return _RecoveryAttempt(terminal=True, retry=False)
             return _RecoveryAttempt(terminal=False, retry=True)
         finally:

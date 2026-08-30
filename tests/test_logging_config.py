@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 
+from app.db.session import engine
 from app.logging_config import OperationalFormatter, configure_logging
 
 
@@ -57,3 +58,7 @@ def test_configure_logging_installs_operational_formatter(monkeypatch):
     assert isinstance(handlers[0].formatter, OperationalFormatter)
     assert configured["level"] == logging.INFO
     assert configured["force"] is True
+
+
+def test_database_engine_hides_bound_parameters_from_errors_and_logs():
+    assert engine.sync_engine.hide_parameters is True

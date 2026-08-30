@@ -25,7 +25,7 @@ from app.models.media.voice import Voice
 from app.services.chat_stream.context import ChatStreamNotAvailable, resolve_stream_context
 from app.services.chat_stream.capacity import StreamCapacity
 from app.services.chat_stream.ledger import ChatStreamLedger
-from app.services.chat_stream.persistence import InvalidTerminalEvent
+from app.services.chat_stream.persistence import TerminalPersistenceOutcome
 from app.services.chat_stream.types import StreamTurnStatus
 from app.services.chat_stream.upstream import ManagedUpstream
 from app.api.routes import conversation_stream
@@ -558,15 +558,24 @@ async def test_accepted_commit_precedes_asgi_response_start(monkeypatch, maker):
 
 
 @pytest.mark.asyncio
-async def test_accepted_persistence_failure_returns_non_200_without_sse(monkeypatch, maker):
+async def test_accepted_persistence_failure_returns_non_200_without_sse(
+    monkeypatch, maker, caplog
+):
     await _seed_member_and_character(maker)
     upstream = FakeUpstream([_accepted()])
+    secrets = (
+        "secret-user-message",
+        "secret-generated-text",
+        "https://private.example/secret",
+        "secret-upstream-token",
+        "secret-upstream-body",
+    )
 
     async def ensure_run(*args):  # noqa: ARG001
         return "run-failure"
 
     async def fail_accepted(*args, **kwargs):  # noqa: ARG001
-        raise RuntimeError("database unavailable")
+        raise RuntimeError("database failure with " + " ".join(secrets))
 
     monkeypatch.setattr(conversation_stream.chat_svc, "ensure_run_for_stream", ensure_run)
     monkeypatch.setattr(conversation_stream, "persist_accepted", fail_accepted)
@@ -577,12 +586,16 @@ async def test_accepted_persistence_failure_returns_non_200_without_sse(monkeypa
         recovery=FakeRecovery(),
         session_factory=maker,
     )
+    caplog.set_level("ERROR", logger=conversation_stream.__name__)
     try:
         response = await _request(
             app,
             "POST",
             "/api/v1/conversations/luna/messages:stream",
-            json={"message": "hello", "client_message_id": "persist-failure"},
+            json={
+                "message": secrets[0],
+                "client_message_id": "persist-failure",
+            },
         )
     finally:
         get_settings.cache_clear()
@@ -593,6 +606,15 @@ async def test_accepted_persistence_failure_returns_non_200_without_sse(monkeypa
     }
     assert not response.headers["content-type"].startswith("text/event-stream")
     assert upstream.streams[0].closed is True
+    records = [
+        record
+        for record in caplog.records
+        if record.getMessage() == "chat stream accepted persistence failed"
+    ]
+    assert len(records) == 1
+    assert records[0].exc_info is None
+    assert "Traceback" not in caplog.text
+    assert all(secret not in caplog.text for secret in secrets)
 
 
 @pytest.mark.asyncio
@@ -648,6 +670,76 @@ async def test_disconnect_before_accepted_closes_upstream_without_recovery(
 
 
 @pytest.mark.asyncio
+async def test_disconnect_racing_with_accepted_worker_schedules_recovery(
+    monkeypatch, maker
+):
+    await _seed_member_and_character(maker)
+    upstream = FakeUpstream([])
+    capacity = StreamCapacity(limit=1)
+    recovery = FakeRecovery()
+
+    async def ensure_run(*args):  # noqa: ARG001
+        return "run-accepted-race"
+
+    async def accepted_preparation(
+        managed, *, turn_id, max_frame_bytes, relay_state  # noqa: ARG001
+    ):
+        relay_state.accepted_persisted = True
+        relay_state.contract.generation_job_id = "job-accepted-race"
+        relay_state.contract.attempt = 1
+        relay_state.contract.execution_mode = (
+            conversation_stream.GenerationExecutionMode.WORKER
+        )
+        return object(), object()
+
+    async def receive():
+        return {"type": "http.disconnect"}
+
+    monkeypatch.setattr(
+        conversation_stream.chat_svc, "ensure_run_for_stream", ensure_run
+    )
+    monkeypatch.setattr(
+        conversation_stream, "_prepare_post_stream", accepted_preparation
+    )
+    app, get_settings = _stream_app(
+        monkeypatch,
+        upstream=upstream,
+        capacity=capacity,
+        recovery=recovery,
+        session_factory=maker,
+    )
+    request = _asgi_request(
+        app,
+        method="POST",
+        path="/api/v1/conversations/luna/messages:stream",
+        receive=receive,
+    )
+    try:
+        with pytest.raises(ClientDisconnect):
+            await conversation_stream.stream_message(
+                request,
+                character_ref="luna",
+                body=ChatStreamRequest(
+                    message="hello",
+                    client_message_id="accepted-race",
+                ),
+                member_id=42,
+            )
+    finally:
+        get_settings.cache_clear()
+
+    async with maker() as session:
+        turn_id = await session.scalar(
+            select(ChatStreamTurn.id).where(
+                ChatStreamTurn.client_message_id == "accepted-race"
+            )
+        )
+    assert recovery.scheduled == [turn_id]
+    assert upstream.streams[0].closed is True
+    assert capacity.active == 0
+
+
+@pytest.mark.asyncio
 async def test_output_ready_schedules_message_finalize_exactly_once(monkeypatch, maker):
     await _seed_member_and_character(maker)
     upstream = FakeUpstream([_accepted(), _output_ready(event_id=2)])
@@ -680,6 +772,51 @@ async def test_output_ready_schedules_message_finalize_exactly_once(monkeypatch,
 
     assert response.status_code == 200
     assert finalize_calls == [(42, 1, "run-finalize", 1)]
+
+
+@pytest.mark.asyncio
+async def test_replayed_output_ready_is_relayed_without_scheduling_finalize(
+    monkeypatch, maker
+):
+    _, turn_id = await _seed_turn(maker, generation_job_id="job-replay")
+    async with maker() as session:
+        turn = await session.get(ChatStreamTurn, turn_id)
+        assert turn is not None
+        turn.status = StreamTurnStatus.COMPLETED
+        turn.last_event_id = 2
+        turn.terminal_event_id = 2
+        await session.commit()
+
+    terminal = _output_ready("job-replay", event_id=2, text="replayed")
+    upstream = FakeUpstream([terminal])
+    recovery = FakeRecovery()
+    finalize_calls: list[tuple[object, ...]] = []
+
+    monkeypatch.setattr(
+        conversation_stream.chat_svc,
+        "schedule_finalize",
+        lambda *args, **kwargs: finalize_calls.append((*args, kwargs)),
+    )
+    app, get_settings = _stream_app(
+        monkeypatch,
+        upstream=upstream,
+        capacity=StreamCapacity(limit=1),
+        recovery=recovery,
+        session_factory=maker,
+    )
+    try:
+        response = await _request(
+            app,
+            "GET",
+            f"/api/v1/conversations/luna/turns/{turn_id}/events",
+        )
+    finally:
+        get_settings.cache_clear()
+
+    assert response.status_code == 200
+    assert response.content == terminal
+    assert finalize_calls == []
+    assert recovery.scheduled == []
 
 
 @pytest.mark.asyncio
@@ -1319,13 +1456,22 @@ async def test_asgi_send_failure_schedules_recovery_after_downstream_disconnect(
 
 
 @pytest.mark.asyncio
-async def test_persistence_failure_schedules_recovery(monkeypatch, maker):
+async def test_persistence_failure_schedules_recovery_without_logging_content(
+    monkeypatch, maker, caplog
+):
     _, turn_id = await _seed_turn(maker, generation_job_id="job-seeded")
     upstream = FakeUpstream([_failed("job-seeded", event_id=2)])
     recovery = FakeRecovery()
+    secrets = (
+        "secret-user-message",
+        "secret-generated-text",
+        "https://private.example/secret",
+        "secret-upstream-token",
+        "secret-upstream-body",
+    )
 
     async def failing_terminal(session_factory, received_turn_id, frame):  # noqa: ARG001
-        raise InvalidTerminalEvent("TERMINAL_EVENT_ID_REQUIRED")
+        raise RuntimeError("database failure with " + " ".join(secrets))
 
     monkeypatch.setattr(conversation_stream, "persist_terminal", failing_terminal)
     app, get_settings = _stream_app(
@@ -1335,6 +1481,7 @@ async def test_persistence_failure_schedules_recovery(monkeypatch, maker):
         recovery=recovery,
         session_factory=maker,
     )
+    caplog.set_level("ERROR", logger=conversation_stream.__name__)
     request = _asgi_request(
         app,
         method="GET",
@@ -1356,6 +1503,15 @@ async def test_persistence_failure_schedules_recovery(monkeypatch, maker):
         get_settings.cache_clear()
 
     assert recovery.scheduled == [turn_id]
+    records = [
+        record
+        for record in caplog.records
+        if record.getMessage() == "chat stream relay persistence failure"
+    ]
+    assert len(records) == 1
+    assert records[0].exc_info is None
+    assert "Traceback" not in caplog.text
+    assert all(secret not in caplog.text for secret in secrets)
 
 
 @pytest.mark.asyncio
@@ -1367,7 +1523,7 @@ async def test_terminal_frame_is_not_relayed_without_durable_persistence(
     recovery = FakeRecovery()
 
     async def nonterminal_persist(session_factory, received_turn_id, frame):  # noqa: ARG001
-        return False
+        return TerminalPersistenceOutcome.REJECTED
 
     monkeypatch.setattr(conversation_stream, "persist_terminal", nonterminal_persist)
     app, get_settings = _stream_app(

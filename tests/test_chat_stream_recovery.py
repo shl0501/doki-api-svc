@@ -9,6 +9,7 @@ import httpx
 import pytest
 
 import app.services.chat_stream.recovery as recovery_module
+from app.services.chat_stream.persistence import TerminalPersistenceOutcome
 from app.services.chat_stream.ledger import ChatStreamLedger
 from app.services.chat_stream.types import ParsedSSEFrame, StreamTurnStatus
 from app.services.chat_stream.upstream import ChatStreamUnavailable
@@ -139,7 +140,7 @@ def _typed_persistence(monkeypatch):
         return None
 
     async def persist_terminal(*args, **kwargs):  # noqa: ARG001
-        return True
+        return TerminalPersistenceOutcome.NEW
 
     monkeypatch.setattr(recovery_module, "persist_accepted", persist_accepted)
     monkeypatch.setattr(recovery_module, "persist_terminal", persist_terminal)

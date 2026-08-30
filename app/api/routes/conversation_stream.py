@@ -18,7 +18,11 @@ from app.services.character import chat_svc
 from app.services.chat_stream.capacity import ChatStreamCapacityExceeded, StreamLease
 from app.services.chat_stream.context import StreamContext, resolve_stream_context
 from app.services.chat_stream.ledger import ChatStreamLedger, ClientMessageIdReused
-from app.services.chat_stream.persistence import persist_accepted, persist_terminal
+from app.services.chat_stream.persistence import (
+    TerminalPersistenceOutcome,
+    persist_accepted,
+    persist_terminal,
+)
 from app.services.chat_stream.recovery import ChatStreamRecovery
 from app.services.chat_stream.sse import iter_sse_frames, normalize_public_frame
 from app.services.chat_stream.types import (
@@ -208,7 +212,10 @@ async def _relay_frames(
                 await persist_accepted(AsyncSessionLocal, turn_id, normalized)
                 relay_state.accepted_persisted = True
             elif normalized.terminal:
-                if not await persist_terminal(AsyncSessionLocal, turn_id, normalized):
+                persistence_outcome = await persist_terminal(
+                    AsyncSessionLocal, turn_id, normalized
+                )
+                if persistence_outcome is TerminalPersistenceOutcome.REJECTED:
                     continue
                 relay_state.terminal_persisted = True
                 # 마지막 턴의 대사가 다 나갔으면 판을 정산한다. chat-svc 는 챕터당
@@ -217,7 +224,11 @@ async def _relay_frames(
                 #
                 # **기다리지 않는다.** 정산은 수십 초짜리 4축 평가라, 기다리면
                 # 마지막 대사가 그만큼 늦게 도착한다. 배경으로 돌린다.
-                if frame.event == "output_ready" and relay_state.run_id:
+                if (
+                    persistence_outcome is TerminalPersistenceOutcome.NEW
+                    and frame.event == "output_ready"
+                    and relay_state.run_id
+                ):
                     chat_svc.schedule_finalize(
                         relay_state.member_id,
                         relay_state.character_id,
@@ -265,7 +276,7 @@ async def _relay_frames(
             exc_info=True,
         )
     except Exception:
-        logger.exception(
+        logger.error(
             "chat stream relay persistence failure",
             extra={"turn_id": turn_id, "error_code": "PLATFORM_PERSISTENCE_FAILED"},
         )
@@ -547,6 +558,11 @@ async def stream_message(
                 relay_state=relay_state,
             )
         except ClientDisconnect:
+            await _schedule_recovery_if_needed(
+                request.app.state.chat_stream_recovery,
+                turn_id=binding.turn_id,
+                relay_state=relay_state,
+            )
             raise
         except UpstreamProtocolError:
             logger.warning(
@@ -565,7 +581,7 @@ async def stream_message(
                 status_code=status.HTTP_502_BAD_GATEWAY,
             )
         except Exception:
-            logger.exception(
+            logger.error(
                 "chat stream accepted persistence failed",
                 extra={
                     "turn_id": binding.turn_id,

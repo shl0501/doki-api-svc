@@ -26,6 +26,7 @@ from app.services.chat_stream.types import (
 )
 from app.services.chat_stream.persistence import (
     InvalidTerminalEvent,
+    TerminalPersistenceOutcome,
     apply_stream_frame,
     persist_accepted,
     persist_terminal,
@@ -162,8 +163,14 @@ async def test_attempt_accepted_and_terminal_persist_metadata_and_history_once(m
     )
 
     await persist_accepted(maker, turn_id, accepted)
-    assert await persist_terminal(maker, turn_id, terminal) is True
-    assert await persist_terminal(maker, turn_id, terminal) is True
+    assert (
+        await persist_terminal(maker, turn_id, terminal)
+        is TerminalPersistenceOutcome.NEW
+    )
+    assert (
+        await persist_terminal(maker, turn_id, terminal)
+        is TerminalPersistenceOutcome.REPLAY
+    )
 
     async with maker() as db:
         turn = await db.get(ChatStreamTurn, turn_id)
@@ -177,6 +184,46 @@ async def test_attempt_accepted_and_terminal_persist_metadata_and_history_once(m
     assert [
         (row.sender_type, row.content) for row in await _history(maker, room_id)
     ] == [("user", "attempt user"), ("character", "attempt reply")]
+
+
+async def test_stale_terminal_attempt_is_rejected(maker):
+    turn_id, room_id = await _seed_turn(maker)
+    accepted = NormalizedStreamFrame(
+        raw=b"accepted",
+        event="accepted",
+        event_id=1,
+        generation_job_id="job-current",
+        attempt=1,
+        data={
+            "generationJobId": "job-current",
+            "turnNo": 1,
+            "attempt": 1,
+            "status": "accepted",
+            "executionMode": "worker",
+        },
+    )
+    stale_terminal = NormalizedStreamFrame(
+        raw=b"stale",
+        event="output_ready",
+        event_id=2,
+        generation_job_id="job-stale",
+        attempt=0,
+        data={
+            "generationJobId": "job-stale",
+            "turnNo": 1,
+            "attempt": 0,
+            "segments": [{"segmentId": "segment-1", "text": "stale reply"}],
+        },
+        terminal=True,
+    )
+
+    await persist_accepted(maker, turn_id, accepted)
+
+    assert (
+        await persist_terminal(maker, turn_id, stale_terminal)
+        is TerminalPersistenceOutcome.REJECTED
+    )
+    assert await _history(maker, room_id) == []
 
 async def test_events_from_another_generation_job_are_ignored(maker):
     turn_id, room_id = await _seed_turn(maker)
