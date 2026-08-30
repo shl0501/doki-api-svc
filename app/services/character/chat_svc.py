@@ -335,6 +335,32 @@ async def _settle_pending(member_id: int, character_id: int) -> None:
     await await_finalize(member_id, character_id)
 
 
+async def _voice_set_for(character_id: int) -> str | None:
+    """캐릭터에 매핑된 voice-service 보이스 세트("1-ai" 등)를 읽는다.
+
+    정본은 `voice.voice_set` 컬럼이다. 미지정·조회 실패는 None — 세션은 음성 없이
+    열리고(자막 폴백) 통화 자체를 막지 않는다. 여기서 새 세션을 여는 이유는
+    `_accumulate`와 같다 — 이 경로는 요청 세션 밖(SSE·배경)에서도 불린다.
+    """
+    from sqlalchemy import select
+
+    from app.db.session import AsyncSessionLocal
+    from app.models.character.character import Character
+    from app.models.media.voice import Voice
+
+    try:
+        async with AsyncSessionLocal() as db:
+            row = await db.execute(
+                select(Voice.voice_set)
+                .join(Character, Character.voice_id == Voice.id)
+                .where(Character.id == character_id)
+            )
+            return row.scalar_one_or_none()
+    except Exception:  # noqa: BLE001 — 매핑 조회 실패가 통화를 깨면 안 된다
+        logger.warning("voice_set.lookup_failed character=%s", character_id, exc_info=True)
+        return None
+
+
 async def _open_run(
     member_id: int, character_id: int, slug: str | None, *, prefix: str
 ) -> str | None:
@@ -387,7 +413,10 @@ async def _open_run(
             res = await client.post(
                 f"{base}/v1/me/characters/{slug}/chapters/{chapter}/session",
                 headers={**_headers(member_id), "Idempotency-Key": uuid.uuid4().hex},
-                json={},
+                # voiceSet: 캐릭터→성우 매핑(voice.voice_set)을 해석해 run에 pin시킨다.
+                # 매핑의 정본은 우리 DB고, chat-svc는 이 값을 발화 접수(set)에 그대로
+                # 나른다. None이면 그 run은 음성 없이(자막만) 돈다.
+                json={"voiceSet": await _voice_set_for(character_id)},
             )
         if res.status_code not in (200, 201):
             logger.warning("%s.session status=%s chapter=%s", prefix, res.status_code, chapter)
