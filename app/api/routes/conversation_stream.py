@@ -128,9 +128,16 @@ def _relay_state_for(
 
 
 def _coded_error(
-    status_code: int, code: str, *, headers: dict[str, str] | None = None
+    status_code: int,
+    code: str,
+    *,
+    headers: dict[str, str] | None = None,
+    retryable: bool = False,
 ) -> HTTPException:
-    return HTTPException(status_code=status_code, detail={"code": code}, headers=headers)
+    detail: dict[str, object] = {"code": code}
+    if retryable:
+        detail["retryable"] = True
+    return HTTPException(status_code=status_code, detail=detail, headers=headers)
 
 
 async def _acquire_lease(request: Request) -> StreamLease:
@@ -610,12 +617,14 @@ async def stream_message(
         if binding.run_id is None:
             try:
                 run_id = await chat_svc.ensure_run_for_stream(
-                    member_id, context.character_id, context.chat_character_id
+                    member_id, context.character_id, context.character_uid
                 )
             except ChatStreamUnavailable as exc:
                 await _delete_unbound_turn(binding.turn_id)
                 raise _coded_error(
-                    status.HTTP_502_BAD_GATEWAY, "CHAT_STREAM_UNAVAILABLE"
+                    status.HTTP_502_BAD_GATEWAY,
+                    "CHAT_STREAM_UNAVAILABLE",
+                    retryable=True,
                 ) from exc
             except BaseException:
                 await _delete_unbound_turn(binding.turn_id)
@@ -623,7 +632,9 @@ async def stream_message(
             if not run_id:
                 await _delete_unbound_turn(binding.turn_id)
                 raise _coded_error(
-                    status.HTTP_502_BAD_GATEWAY, "CHAT_STREAM_UNAVAILABLE"
+                    status.HTTP_502_BAD_GATEWAY,
+                    "CHAT_STREAM_UNAVAILABLE",
+                    retryable=True,
                 )
             try:
                 binding = await _bind_run(binding, run_id=run_id)
@@ -692,15 +703,19 @@ async def stream_opening(
         )
         try:
             run_id = await chat_svc.ensure_run(
-                member_id, context.character_id, context.chat_character_id
+                member_id, context.character_id, context.character_uid
             )
         except ChatStreamUnavailable as exc:
             raise _coded_error(
-                status.HTTP_502_BAD_GATEWAY, "CHAT_STREAM_UNAVAILABLE"
+                status.HTTP_502_BAD_GATEWAY,
+                "CHAT_STREAM_UNAVAILABLE",
+                retryable=True,
             ) from exc
         if not run_id:
             raise _coded_error(
-                status.HTTP_502_BAD_GATEWAY, "CHAT_STREAM_UNAVAILABLE"
+                status.HTTP_502_BAD_GATEWAY,
+                "CHAT_STREAM_UNAVAILABLE",
+                retryable=True,
             )
 
         binding = await _admit_opening(

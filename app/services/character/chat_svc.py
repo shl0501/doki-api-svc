@@ -8,14 +8,16 @@ chat-svc 는 챕터 3장(친해지기 → 썸타기 → 고백하기)을 돌리�
 > 정했는데, 이 모듈은 chat-svc 의 journey 를 정본으로 삼고 그 값을 받아 적는다.
 > ADR 을 갱신할지 결정이 필요하다.
 
-**캐릭터 매핑이 비어 있으면 아무것도 하지 않는다.** chat-svc 에는 지금 한서윤·왕다경만
-있고 우리 캐릭터는 콘텐츠가 저작되지 않았다. 매핑이 없는 캐릭터는 예전처럼 로컬 값으로
-돈다 — 연결부만 미리 세워 두고, 콘텐츠가 생기면 표에 한 줄 추가하면 붙는다.
+세 chapter slot의 catalog 동기화가 끝난 캐릭터만 호출부에서 이 모듈로 위임한다.
+서비스 경계에는 원장의 character UID와 journey가 반환한 chapter UID만 전달한다.
 """
 
 from __future__ import annotations
 
+import asyncio
+from dataclasses import dataclass
 import logging
+import uuid
 
 import httpx
 
@@ -28,21 +30,18 @@ logger = logging.getLogger(__name__)
 _PASSED = "PASSED"
 
 
-async def journey_stage(member_id: int, character_id: int, slug: str | None) -> int | None:
+async def journey_stage(member_id: int, character_uid: uuid.UUID) -> int | None:
     """chat-svc 가 보는 이 사람의 진행 단계. 위임 대상이 아니거나 실패하면 None.
 
     None 은 "모른다"이지 "0단계"가 아니다. 호출부는 이 둘을 구분해야 한다 —
     통신 한 번 실패한 걸 '아무 진전 없음'으로 읽으면 멀쩡한 진행이 사라진다.
     """
-    if slug is None:
-        return None
-
     settings = get_settings()
-    base = (settings.chat_svc_base_url or "").strip()
+    base = _base()
     if not base:
         return None
 
-    url = f"{base.rstrip('/')}/v1/me/characters/{slug}/journey"
+    url = f"{base}/v1/me/characters/{character_uid}/journey"
     headers = {
         # chat-svc 는 브라우저 토큰을 받지 않는다. Platform(=우리)이 신원을 보증한다.
         "X-User-Id": str(member_id),
@@ -52,11 +51,17 @@ async def journey_stage(member_id: int, character_id: int, slug: str | None) -> 
         async with httpx.AsyncClient(timeout=settings.chat_svc_timeout_seconds) as client:
             res = await client.get(url, headers=headers)
         if res.status_code != 200:
-            logger.warning("chat_svc.journey status=%s character=%s", res.status_code, slug)
+            logger.warning(
+                "chat_svc.journey status=%s character_uid=%s",
+                res.status_code,
+                character_uid,
+            )
             return None
         chapters = res.json().get("chapters") or []
     except Exception:  # noqa: BLE001 — 정산 조회 실패가 화면을 깨면 안 된다
-        logger.warning("chat_svc.journey_failed character=%s", slug, exc_info=True)
+        logger.warning(
+            "chat_svc.journey_failed character_uid=%s", character_uid, exc_info=True
+        )
         return None
 
     return sum(1 for c in chapters if c.get("status") == _PASSED)
@@ -70,11 +75,6 @@ async def journey_stage(member_id: int, character_id: int, slug: str | None) -> 
 # chat-svc 는 202 로 접수만 하고 대사는 비동기로 완성된다. 앱은 지금 동기 응답을
 # 기대하므로 여기서 완성될 때까지 기다린다 — SSE 를 앱까지 끌어오는 건 앱 계약을
 # 바꾸는 일이라 별개다.
-
-import asyncio
-import uuid
-from dataclasses import dataclass
-
 
 def _headers(member_id: int) -> dict[str, str]:
     return {
@@ -184,15 +184,16 @@ def base_or_empty() -> str:
     return _base() or ""
 
 
-async def active_run(member_id: int, character_id: int, slug: str | None) -> str | None:
+async def active_run(member_id: int, character_uid: uuid.UUID) -> str | None:
     """이 사람의 진행 중인 판. 없으면 None."""
     base = _base()
-    if not (base and slug):
+    if not base:
         return None
     try:
         async with httpx.AsyncClient(timeout=get_settings().chat_svc_timeout_seconds) as client:
             res = await client.get(
-                f"{base}/v1/me/characters/{slug}/journey", headers=_headers(member_id)
+                f"{base}/v1/me/characters/{character_uid}/journey",
+                headers=_headers(member_id),
             )
         if res.status_code != 200:
             return None
@@ -201,7 +202,9 @@ async def active_run(member_id: int, character_id: int, slug: str | None) -> str
             None,
         )
     except Exception:  # noqa: BLE001 — 못 찾으면 판정을 못 할 뿐이다
-        logger.warning("chat_svc.active_run_failed character=%s", character_id, exc_info=True)
+        logger.warning(
+            "chat_svc.active_run_failed character_uid=%s", character_uid, exc_info=True
+        )
         return None
 
 
@@ -216,19 +219,21 @@ async def active_run(member_id: int, character_id: int, slug: str | None) -> str
 # 정산은 수십 초가 걸리므로 통화 시작을 막지 않고 배경에서 돌리고, 첫 턴이
 # 그 사이에 오면 `ensure_run` 이 끝날 때까지 기다린다.
 
-#: (member_id, character_id) -> 진행 중인 정산 작업.
-_resets: dict[tuple[int, int], asyncio.Task] = {}
+#: (member_id, character_uid) -> 진행 중인 정산 작업.
+_resets: dict[tuple[int, uuid.UUID], asyncio.Task] = {}
 
 
-def reset_for_new_call(member_id: int, character_id: int, slug: str | None) -> None:
+def reset_for_new_call(
+    member_id: int, ledger_character_id: int, character_uid: uuid.UUID
+) -> None:
     """새 통화가 시작됐다. 진행 중인 챕터 run 을 접는다. 실패해도 통화는 진행된다."""
-    if slug is None:
-        return
-    key = (member_id, character_id)
+    key = (member_id, character_uid)
     running = _resets.get(key)
     if running is not None and not running.done():
         return
-    task = asyncio.create_task(_close_active_run(member_id, character_id, slug))
+    task = asyncio.create_task(
+        _close_active_run(member_id, ledger_character_id, character_uid)
+    )
     # **실패를 삼키지 않는다.** 배경 태스크는 예외가 나도 아무도 안 본다. 실제로
     # 삭제된 함수를 부르고 있었는데(NameError) 조용히 죽어, 통화를 새로 시작해도
     # 지난 판이 안 접히고 대화가 이어졌다.
@@ -243,14 +248,17 @@ def _log_reset_failure(task: asyncio.Task) -> None:
         logger.error("chat_svc.reset_failed", exc_info=error)
 
 
-async def _close_active_run(member_id: int, character_id: int, slug: str) -> None:
+async def _close_active_run(
+    member_id: int, ledger_character_id: int, character_uid: uuid.UUID
+) -> None:
     base = _base()
-    if not (base and slug):
+    if not base:
         return
     try:
         async with httpx.AsyncClient(timeout=get_settings().chat_svc_timeout_seconds) as client:
             res = await client.get(
-                f"{base}/v1/me/characters/{slug}/journey", headers=_headers(member_id)
+                f"{base}/v1/me/characters/{character_uid}/journey",
+                headers=_headers(member_id),
             )
             if res.status_code != 200:
                 return
@@ -267,34 +275,32 @@ async def _close_active_run(member_id: int, character_id: int, slug: str) -> Non
             got = await client.get(f"{base}/v1/runs/{run_id}", headers=_headers(member_id))
             used = ((got.json().get("turn") or {}).get("used") or 0) if got.status_code == 200 else 1
     except Exception:  # noqa: BLE001
-        logger.warning("chat_svc.reset_lookup_failed character=%s", character_id, exc_info=True)
+        logger.warning(
+            "chat_svc.reset_lookup_failed character_uid=%s", character_uid, exc_info=True
+        )
         return
 
     # 한 마디도 안 한 run 은 이미 새 판이다. 접으면 멀쩡한 판을 실패로 만든다.
     if used == 0:
         return
     logger.info("chat_svc.reset run=%s used=%s → 정산", run_id, used)
-    await _accumulate(member_id, character_id, await _finalize(member_id, run_id))
+    await _accumulate(
+        member_id, ledger_character_id, await _finalize(member_id, run_id)
+    )
 
 
 async def ensure_run(
-    member_id: int, character_id: int, slug: str | None = None
+    member_id: int, ledger_character_id: int, character_uid: uuid.UUID
 ) -> str | None:
     """이 사람의 진행 중인 run. 없으면 journey 상태로 고른 챕터로 연다.
 
-    여기 `stage` 인자가 있었다. 예전에는 우리 단계로 `{SLUG}_MEET` 같은 챕터 이름을
-    조립했는데, chat-svc 콘텐츠가 정본 5인 카탈로그로 바뀌면서 챕터 ID 가
-    `LEE_SEOYEON_FIRST_MEETING_CAFE` 처럼 캐릭터마다 다른 이름이 됐다. 조립한 이름은
-    하나도 맞지 않아 값을 무시하게 됐고, 호출부 호환을 위해 자리만 남겨 두었다.
-
-    **그 자리가 슬러그를 삼켰다.** 세 번째 위치 인자로 슬러그를 넘기던 오프닝 경로가
-    그것을 `stage` 에 넣었고 `slug` 는 None 으로 남아, run 을 못 열고 502 가 났다.
-    쓰지 않는 인자는 자리도 두지 않는다.
-
     journey 의 `activeRunId` 를 먼저 본다 — 열린 run 이 있는데 새로 만들면 409 다.
     """
-    await _settle_pending(member_id, character_id)
-    return await _open_run(member_id, character_id, slug, prefix="chat_svc")
+    await _settle_pending(member_id, character_uid)
+    await await_finalize(member_id, ledger_character_id)
+    return await _open_run(
+        member_id, ledger_character_id, character_uid, prefix="chat_svc"
+    )
 
 
 #: 열 수 있는 챕터 상태. FAILED 는 재도전할 수 있다 — 재시도가 이 게임의 기본이다.
@@ -307,32 +313,36 @@ def pick_chapter(chapters: list[dict]) -> str | None:
     챕터 ID 는 캐릭터마다 명명이 다르다(FIRST_MEETING_CAFE vs
     WANG_FIRST_MEETING_NIGHT_STORE). 이름을 조립하지 말고 상태만 본다.
     """
-    return next((c["chapterId"] for c in chapters if c.get("status") in _OPENABLE), None)
+    return next(
+        (c["chapterUid"] for c in chapters if c.get("status") in _OPENABLE), None
+    )
 
 
-async def ensure_run_for_stream(member_id: int, character_id: int, slug: str) -> str | None:
+async def ensure_run_for_stream(
+    member_id: int, ledger_character_id: int, character_uid: uuid.UUID
+) -> str | None:
     """대화 SSE 가 쓸 run. 접히는 중이거나 정산 중인 판이 있으면 기다린 뒤 연다."""
-    await _settle_pending(member_id, character_id)
-    return await _open_run(member_id, character_id, slug, prefix="chat_stream")
+    await _settle_pending(member_id, character_uid)
+    await await_finalize(member_id, ledger_character_id)
+    return await _open_run(
+        member_id, ledger_character_id, character_uid, prefix="chat_stream"
+    )
 
 
-async def _settle_pending(member_id: int, character_id: int) -> None:
-    """이 사람·이 캐릭터에 걸린 뒷정리가 끝나기를 기다린다.
+async def _settle_pending(member_id: int, character_uid: uuid.UUID) -> None:
+    """이 사람·이 캐릭터 UID에 걸린 통화 reset이 끝나기를 기다린다.
 
-    **두 경로가 같이 지켜야 한다.** 통화 화면이 SSE 로 옮겨 가면서 이 대기가 스트림
-    쪽에 빠져 있었고, 그래서 통화를 새로 시작해도 접히기 전의 옛 run 을 집어 갔다 —
-    나갔다 들어와도 지난 대화를 기억했다.
+    일반 대화와 SSE가 모두 이 대기를 지킨다. 턴 소진 정산은 로컬 ledger ID로
+    별도 대기하며, reset registry에는 서비스 경계의 canonical UID만 사용한다.
     """
     # 새 통화가 지난 판을 접는 중이면 끝날 때까지. 안 기다리면 접히는 도중의 run 을
     # 집어서 첫 마디가 지난 판에 들어간다.
-    pending = _resets.get((member_id, character_id))
+    pending = _resets.get((member_id, character_uid))
     if pending is not None and not pending.done():
         try:
             await pending
         except Exception:  # noqa: BLE001
             pass
-    # 턴을 다 써서 배경 정산이 걸린 판도 마찬가지다.
-    await await_finalize(member_id, character_id)
 
 
 async def _voice_set_for(character_id: int) -> str | None:
@@ -362,7 +372,11 @@ async def _voice_set_for(character_id: int) -> str | None:
 
 
 async def _open_run(
-    member_id: int, character_id: int, slug: str | None, *, prefix: str
+    member_id: int,
+    ledger_character_id: int,
+    character_uid: uuid.UUID,
+    *,
+    prefix: str,
 ) -> str | None:
     """열린 run 을 찾거나, journey 상태로 고른 챕터로 새로 연다.
 
@@ -371,18 +385,24 @@ async def _open_run(
     상태만 보고 고른다.
     """
     base = _base()
-    if not (base and slug):
-        logger.info("%s.skip base=%s slug=%s", prefix, bool(base), slug)
+    if not base:
+        logger.info("%s.skip base=%s", prefix, bool(base))
         return None
 
     chapter = None
     try:
         async with httpx.AsyncClient(timeout=get_settings().chat_svc_timeout_seconds) as client:
             res = await client.get(
-                f"{base}/v1/me/characters/{slug}/journey", headers=_headers(member_id)
+                f"{base}/v1/me/characters/{character_uid}/journey",
+                headers=_headers(member_id),
             )
             if res.status_code != 200:
-                logger.info("%s.journey_unusable status=%s slug=%s", prefix, res.status_code, slug)
+                logger.info(
+                    "%s.journey_unusable status=%s character_uid=%s",
+                    prefix,
+                    res.status_code,
+                    character_uid,
+                )
                 return None
 
             chapters = res.json().get("chapters") or []
@@ -395,28 +415,35 @@ async def _open_run(
                 if await _is_usable(client, member_id, run_id):
                     return run_id
                 logger.info("%s.run_exhausted run=%s → 정산", prefix, run_id)
-                await _accumulate(member_id, character_id, await _finalize(member_id, run_id))
+                await _accumulate(
+                    member_id,
+                    ledger_character_id,
+                    await _finalize(member_id, run_id),
+                )
                 break
 
             # 열린 run 이 없다(또는 방금 정산했다). 정산했다면 journey 가 바뀌었으므로
             # 다시 읽는다.
             got = await client.get(
-                f"{base}/v1/me/characters/{slug}/journey", headers=_headers(member_id)
+                f"{base}/v1/me/characters/{character_uid}/journey",
+                headers=_headers(member_id),
             )
             if got.status_code == 200:
                 chapters = got.json().get("chapters") or []
             chapter = pick_chapter(chapters)
             if chapter is None:
-                logger.info("%s.no_openable_chapter slug=%s", prefix, slug)
+                logger.info(
+                    "%s.no_openable_chapter character_uid=%s", prefix, character_uid
+                )
                 return None
 
             res = await client.post(
-                f"{base}/v1/me/characters/{slug}/chapters/{chapter}/session",
+                f"{base}/v1/me/characters/{character_uid}/chapters/{chapter}/session",
                 headers={**_headers(member_id), "Idempotency-Key": uuid.uuid4().hex},
                 # voiceSet: 캐릭터→성우 매핑(voice.voice_set)을 해석해 run에 pin시킨다.
                 # 매핑의 정본은 우리 DB고, chat-svc는 이 값을 발화 접수(set)에 그대로
                 # 나른다. None이면 그 run은 음성 없이(자막만) 돈다.
-                json={"voiceSet": await _voice_set_for(character_id)},
+                json={"voiceSet": await _voice_set_for(ledger_character_id)},
             )
         if res.status_code not in (200, 201):
             logger.warning("%s.session status=%s chapter=%s", prefix, res.status_code, chapter)
@@ -427,7 +454,7 @@ async def _open_run(
             logger.warning("%s.session_no_run keys=%s", prefix, list(body))
             return None
         # 새로 연 판의 시작 4축을 적어 둔다. 이게 없으면 끝날 때 성과를 못 구한다.
-        await _remember_base(member_id, character_id, run_id)
+        await _remember_base(member_id, ledger_character_id, run_id)
         return run_id
     except Exception:  # noqa: BLE001
         logger.warning("%s.session_failed chapter=%s", prefix, chapter, exc_info=True)

@@ -17,6 +17,7 @@ from app.models.media.media import Media
 from app.models.member.member_character import MemberCharacter
 from app.models.video.video_chatting import VideoChatting
 from app.services.character import chat_svc, clip_picker, relationship
+from app.services.character.availability import is_chat_ready
 from app.services.chat_stream.ledger import ChatStreamLedger
 from app.services.observability import events
 
@@ -221,10 +222,15 @@ async def start_call(db: AsyncSession, *, member_id: int, character_id: int) -> 
     # 통화 한 판이 챕터 한 판이다. 지난 판이 열려 있으면 접는다 — 안 접으면 남은
     # 턴과 대화 맥락을 지난 판에서 물려받는다. 배경에서 돌아 통화 시작을 막지 않는다.
     events.record("call.start", member_id=member_id, character_id=character_id)
-    chat_slug = await db.scalar(
-        select(Character.chat_character_id).where(Character.id == character_id)
+    character = await db.scalar(
+        select(Character)
+        .options(selectinload(Character.chapters))
+        .where(Character.id == character_id)
     )
-    chat_svc.reset_for_new_call(member_id, character_id, chat_slug)
+    if character is not None and is_chat_ready(character.chapters):
+        chat_svc.reset_for_new_call(
+            member_id, character_id, character.character_uid
+        )
     # 지난 통화에서 뭘 연달아 썼는지는 새 통화에 들고 가지 않는다.
     clip_picker.forget(member_id, character_id)
     db.add(
@@ -270,10 +276,12 @@ async def end_call(
     verdict: bool | None = None
     final_dialogue: str | None = None
     reason_codes: tuple[str, ...] = ()
-    chat_slug = await db.scalar(
-        select(Character.chat_character_id).where(Character.id == call.character_id)
+    character = await db.scalar(
+        select(Character)
+        .options(selectinload(Character.chapters))
+        .where(Character.id == call.character_id)
     )
-    is_delegated = chat_slug is not None
+    is_delegated = character is not None and is_chat_ready(character.chapters)
     # 열린 판을 먼저 찾고, 없으면 마지막으로 쓴 판을 본다.
     #
     # 10턴을 다 쓰면 배경 정산이 판을 먼저 닫는다. 그러면 `active_run` 이 비어
@@ -281,7 +289,11 @@ async def end_call(
     # PASS 를 냈어도 실패로 보였다. **성패의 정본은 chat-svc 다.**
     #
     # chat-svc 정산은 멱등이라 이미 닫힌 판도 저장된 결과를 그대로 돌려준다.
-    run_id = await chat_svc.active_run(member_id, call.character_id, chat_slug)
+    run_id = (
+        await chat_svc.active_run(member_id, character.character_uid)
+        if is_delegated
+        else None
+    )
     if run_id is None:
         run_id = await ChatStreamLedger.latest_run_id(
             db, member_id=member_id, character_id=call.character_id

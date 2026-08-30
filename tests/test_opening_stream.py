@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from datetime import datetime, timezone
 
 import httpx
 import pytest
@@ -19,6 +20,7 @@ from app.config import Settings
 from app.db.base import Base
 from app.main import create_app
 from app.models.character.character import Character
+from app.models.character.character_chapter import CharacterChapter
 from app.models.chatting.chatting_history import ChattingHistory
 from app.models.chatting.chatting_room import ChattingRoom
 from app.models.member.member import Member
@@ -223,8 +225,18 @@ async def _seed_room(maker):
         character = Character(
             name="Luna",
             handle="luna",
-            chat_character_id="chat-luna",
             voice=Voice(description="voice"),
+        )
+        character.chapters.extend(
+            CharacterChapter(
+                number=number,
+                title=f"{number}장",
+                goal=f"{number}장 목표",
+                turn_limit=15,
+                chat_chapter_revision=f"chapter-{number}-v1",
+                synced_at=datetime.now(timezone.utc),
+            )
+            for number in (1, 2, 3)
         )
         room = ChattingRoom(
             member=member,
@@ -382,7 +394,9 @@ class _OpeningUpstream:
 
 @pytest.mark.asyncio
 async def test_opening_route_relays_canonical_output_without_finalize(monkeypatch, maker):
-    await _seed_room(maker)
+    _, character_id, _ = await _seed_room(maker)
+    async with maker() as db:
+        character_uid = (await db.get(Character, character_id)).character_uid
     upstream = _OpeningUpstream(
         [
             b'id: 1\nevent: accepted\ndata: {"generationJobId":"job-1","turnNo":0,'
@@ -396,7 +410,12 @@ async def test_opening_route_relays_canonical_output_without_finalize(monkeypatc
     monkeypatch.setenv("CHAT_OPENING_STREAM_ENABLED", "true")
     monkeypatch.setattr(conversation_stream, "AsyncSessionLocal", maker)
 
-    async def ensure_run(*args):  # noqa: ARG001
+    async def ensure_run(member_id, ledger_character_id, received_character_uid):
+        assert (member_id, ledger_character_id, received_character_uid) == (
+            42,
+            character_id,
+            character_uid,
+        )
         return "run-1"
 
     monkeypatch.setattr(conversation_stream.chat_svc, "ensure_run", ensure_run)

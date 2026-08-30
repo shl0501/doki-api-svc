@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import AsyncIterator, Callable
+from datetime import datetime, timezone
 
 import httpx
 import pytest
@@ -18,6 +19,7 @@ from app.db.base import Base
 from app.db.session import get_db
 from app.main import create_app
 from app.models.character.character import Character
+from app.models.character.character_chapter import CharacterChapter
 from app.models.chatting.chat_stream_turn import ChatStreamTurn
 from app.models.chatting.chatting_history import ChattingHistory
 from app.models.chatting.chatting_room import ChattingRoom
@@ -196,9 +198,20 @@ async def _seed_character(
         character = Character(
             name=f"Character {handle}",
             handle=handle,
-            chat_character_id=f"chat-{handle}" if delegated else None,
             voice=Voice(description=f"{handle} voice"),
         )
+        if delegated:
+            character.chapters.extend(
+                CharacterChapter(
+                    number=number,
+                    title=f"{number}장",
+                    goal=f"{number}장 목표",
+                    turn_limit=15,
+                    chat_chapter_revision=f"chapter-{number}-v1",
+                    synced_at=datetime.now(timezone.utc),
+                )
+                for number in (1, 2, 3)
+            )
         db.add(character)
         await db.flush()
         context = await resolve_stream_context(
@@ -309,7 +322,9 @@ async def test_production_stream_persists_fragmented_success_end_to_end(
     monkeypatch, maker
 ):
     _configure(monkeypatch, enabled=True)
-    _, room_id = await _seed_character(maker, member_id=42, handle="luna")
+    character_id, room_id = await _seed_character(maker, member_id=42, handle="luna")
+    async with maker() as db:
+        character_uid = (await db.get(Character, character_id)).character_uid
     frames = [
         _accepted("job-7"),
         b'event: draft_delta\ndata: {"generationJobId":"job-7",'
@@ -350,10 +365,10 @@ async def test_production_stream_persists_fragmented_success_end_to_end(
         upstream=upstream,
         recovery=recovery,
     )
-    ensure_run_calls: list[tuple[int, int, str]] = []
+    ensure_run_calls = []
 
-    async def ensure_run(member_id: int, character_id: int, slug: str) -> str:
-        ensure_run_calls.append((member_id, character_id, slug))
+    async def ensure_run(member_id: int, character_id: int, character_uid) -> str:
+        ensure_run_calls.append((member_id, character_id, character_uid))
         return "run-7"
 
     monkeypatch.setattr(conversation_stream.chat_svc, "ensure_run_for_stream", ensure_run)
@@ -378,7 +393,7 @@ async def test_production_stream_persists_fragmented_success_end_to_end(
     assert response.content == raw
     assert response.headers["x-chat-turn-id"]
     assert response.headers["x-request-id"] == "request-7"
-    assert ensure_run_calls == [(42, 1, "chat-luna")]
+    assert ensure_run_calls == [(42, character_id, character_uid)]
     assert captured["method"] == "POST"
     assert captured["url"] == (
         "http://chat-svc.test/v1/runs/run-7/messages:stream"
@@ -475,7 +490,7 @@ async def test_disconnect_schedules_recovery_and_startup_scan_is_idempotent(
     )
 
     try:
-        async def ensure_run(member_id: int, character_id: int, slug: str) -> str:
+        async def ensure_run(member_id: int, character_id: int, character_uid) -> str:
             return "run-recover"
 
         monkeypatch.setattr(conversation_stream.chat_svc, "ensure_run_for_stream", ensure_run)

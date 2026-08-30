@@ -2,9 +2,12 @@ from __future__ import annotations
 
 import asyncio
 from datetime import datetime
+import json
 from pathlib import Path
 from runpy import run_path
+from uuid import UUID
 
+import httpx
 import pytest
 from sqlalchemy import (
     BigInteger,
@@ -28,6 +31,7 @@ from app.models.chatting.chatting_room import ChattingRoom
 from app.models.member.member import Member
 from app.models.member.member_character import MemberCharacter
 from app.models.media.voice import Voice
+from app.services.character import chat_svc
 from app.services.chat_stream.ledger import (
     AdmitTurnResult,
     ChatStreamLedger,
@@ -35,6 +39,8 @@ from app.services.chat_stream.ledger import (
     InvalidLedgerTransition,
 )
 from app.services.chat_stream.types import GenerationExecutionMode, StreamTurnStatus
+
+_HTTPX_ASYNC_CLIENT = httpx.AsyncClient
 
 
 @compiles(BigInteger, "sqlite")
@@ -735,3 +741,204 @@ async def test_unfinished_worker_excludes_inline_and_unknown_attempts(db):
     assert [turn.id for turn in await ChatStreamLedger.unfinished_worker(db)] == [
         turns[0].id
     ]
+
+
+CHARACTER_UID = UUID("11111111-1111-4111-8111-111111111111")
+CHAPTER_UID = UUID("21111111-1111-4111-8111-111111111111")
+
+
+def _install_chat_client(monkeypatch, handler):
+    monkeypatch.setattr(chat_svc, "_base", lambda: "http://chat-svc.test")
+    monkeypatch.setattr(
+        chat_svc.httpx,
+        "AsyncClient",
+        lambda *args, **kwargs: _HTTPX_ASYNC_CLIENT(  # noqa: ARG005
+            transport=httpx.MockTransport(handler)
+        ),
+    )
+
+
+@pytest.mark.parametrize(
+    ("character_slug", "chapter_slug"),
+    [
+        (None, None),
+        ("duplicate-slug", "duplicate-slug"),
+        ("changed-character-slug", "changed-chapter-slug"),
+    ],
+)
+async def test_ensure_run_uses_uid_paths_chapter_uid_and_trusted_user_header(
+    monkeypatch, character_slug, chapter_slug
+):
+    requests: list[httpx.Request] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if request.method == "GET":
+            return httpx.Response(
+                200,
+                json={
+                    "characterUid": str(CHARACTER_UID),
+                    "characterSlug": character_slug,
+                    "chapters": [
+                        {
+                            "chapterUid": str(CHAPTER_UID),
+                            "chapterSlug": chapter_slug,
+                            "status": "AVAILABLE",
+                            "activeRunId": None,
+                        }
+                    ],
+                },
+            )
+        return httpx.Response(201, json={"runId": "run-uid"})
+
+    _install_chat_client(monkeypatch, handler)
+    monkeypatch.setattr(chat_svc, "_voice_set_for", lambda character_id: _async_value("1-ai"))
+    monkeypatch.setattr(chat_svc, "_remember_base", lambda *args: _async_value(None))
+
+    run_id = await chat_svc.ensure_run(7, 91, CHARACTER_UID)
+
+    assert run_id == "run-uid"
+    assert [request.url.path for request in requests] == [
+        f"/v1/me/characters/{CHARACTER_UID}/journey",
+        f"/v1/me/characters/{CHARACTER_UID}/journey",
+        f"/v1/me/characters/{CHARACTER_UID}/chapters/{CHAPTER_UID}/session",
+    ]
+    assert all(request.headers["X-User-Id"] == "7" for request in requests)
+    assert json.loads(requests[-1].content) == {"voiceSet": "1-ai"}
+    for metadata in (character_slug, chapter_slug):
+        if metadata:
+            assert all(metadata not in str(request.url) for request in requests)
+    assert all(str(91) not in request.url.path for request in requests)
+
+
+async def _async_value(value):
+    return value
+
+
+@pytest.mark.parametrize(
+    ("failure_at", "status_code"),
+    [
+        ("journey", 404),
+        ("session", 400),
+        ("session", 500),
+        ("timeout", None),
+    ],
+)
+async def test_uid_failures_do_not_retry_with_slug_or_ledger_id(
+    monkeypatch, failure_at, status_code
+):
+    paths: list[str] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        paths.append(request.url.path)
+        if request.method == "GET":
+            if failure_at == "journey":
+                return httpx.Response(status_code)
+            return httpx.Response(
+                200,
+                json={
+                    "chapters": [
+                        {
+                            "chapterUid": str(CHAPTER_UID),
+                            "chapterSlug": "fallback-must-not-be-used",
+                            "status": "FAILED",
+                        }
+                    ]
+                },
+            )
+        if failure_at == "timeout":
+            raise httpx.ReadTimeout("session timed out", request=request)
+        return httpx.Response(status_code)
+
+    _install_chat_client(monkeypatch, handler)
+    monkeypatch.setattr(chat_svc, "_voice_set_for", lambda character_id: _async_value(None))
+
+    assert await chat_svc.ensure_run(7, 91, CHARACTER_UID) is None
+    assert all(str(CHARACTER_UID) in path for path in paths)
+    assert all("fallback-must-not-be-used" not in path for path in paths)
+    assert all("/91/" not in path for path in paths)
+    assert len(paths) == (1 if failure_at == "journey" else 3)
+
+
+async def test_journey_and_active_run_use_character_uid_without_slug_fallback(monkeypatch):
+    requests: list[httpx.Request] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(
+            200,
+            json={
+                "characterUid": str(CHARACTER_UID),
+                "characterSlug": None,
+                "chapters": [
+                    {
+                        "chapterUid": str(CHAPTER_UID),
+                        "chapterSlug": None,
+                        "status": "PASSED",
+                        "activeRunId": "run-active",
+                    }
+                ],
+            },
+        )
+
+    _install_chat_client(monkeypatch, handler)
+
+    assert await chat_svc.journey_stage(7, CHARACTER_UID) == 1
+    assert await chat_svc.active_run(7, CHARACTER_UID) == "run-active"
+    assert [request.url.path for request in requests] == [
+        f"/v1/me/characters/{CHARACTER_UID}/journey",
+        f"/v1/me/characters/{CHARACTER_UID}/journey",
+    ]
+    assert all(request.headers["X-User-Id"] == "7" for request in requests)
+
+
+async def test_call_reset_uses_uid_remotely_and_numeric_id_only_for_local_accumulation(
+    monkeypatch,
+):
+    paths: list[str] = []
+    accumulated: list[tuple[int, int, dict | None]] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        paths.append(request.url.path)
+        if request.url.path.endswith("/journey"):
+            return httpx.Response(
+                200,
+                json={"chapters": [{"activeRunId": "run-reset"}]},
+            )
+        return httpx.Response(200, json={"turn": {"used": 2}})
+
+    async def accumulate(member_id: int, character_id: int, axes: dict | None):
+        accumulated.append((member_id, character_id, axes))
+
+    _install_chat_client(monkeypatch, handler)
+    monkeypatch.setattr(chat_svc, "_finalize", lambda *args: _async_value({"trust": 3}))
+    monkeypatch.setattr(chat_svc, "_accumulate", accumulate)
+
+    await chat_svc._close_active_run(7, 91, CHARACTER_UID)
+
+    assert paths == [
+        f"/v1/me/characters/{CHARACTER_UID}/journey",
+        "/v1/runs/run-reset",
+    ]
+    assert accumulated == [(7, 91, {"trust": 3})]
+    assert all("/91/" not in path for path in paths)
+
+
+async def test_call_reset_deduplicates_by_character_uid(monkeypatch):
+    release = asyncio.Event()
+
+    async def blocked_close(*args):  # noqa: ARG001
+        await release.wait()
+
+    chat_svc._resets.clear()
+    monkeypatch.setattr(chat_svc, "_close_active_run", blocked_close)
+
+    chat_svc.reset_for_new_call(7, 91, CHARACTER_UID)
+    await asyncio.sleep(0)
+    task = chat_svc._resets[(7, CHARACTER_UID)]
+    chat_svc.reset_for_new_call(7, 999, CHARACTER_UID)
+
+    assert chat_svc._resets[(7, CHARACTER_UID)] is task
+    release.set()
+    await task
+    chat_svc._resets.clear()
