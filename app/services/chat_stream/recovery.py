@@ -18,6 +18,7 @@ from app.services.chat_stream.sse import iter_sse_frames, normalize_public_frame
 from app.services.chat_stream.types import (
     GenerationExecutionMode,
     RelayContractState,
+    StreamOperationKind,
     StreamTurnStatus,
 )
 from app.services.chat_stream.upstream import (
@@ -45,6 +46,7 @@ class _RecoveryTurn:
     last_event_id: int
     user_message: str
     client_message_id: str
+    operation_kind: StreamOperationKind
 
 
 @dataclass(frozen=True, slots=True)
@@ -192,6 +194,7 @@ class ChatStreamRecovery:
                 last_event_id=turn.last_event_id,
                 user_message=turn.user_message,
                 client_message_id=turn.client_message_id,
+                operation_kind=StreamOperationKind(turn.operation_kind),
             )
 
     async def _recover_attempt(self, turn: _RecoveryTurn) -> _RecoveryAttempt:
@@ -221,6 +224,7 @@ class ChatStreamRecovery:
                 attempt=turn.generation_attempt,
                 execution_mode=turn.execution_mode,
                 last_event_id=turn.last_event_id,
+                operation_kind=turn.operation_kind,
             )
             async for frame in iter_sse_frames(
                 response.aiter_raw(),

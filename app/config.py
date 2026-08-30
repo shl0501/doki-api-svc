@@ -93,6 +93,7 @@ class Settings(BaseSettings):
     # 운영 스트림 라우트를 열지 여부. 기본은 꺼 둔다 — 마이그레이션만 먼저 올리고
     # 카나리로 확인한 뒤 켠다. 꺼져 있으면 :stream 라우트가 404 다.
     chat_stream_enabled: bool = False
+    chat_opening_stream_enabled: bool = False
     # 끊긴 턴 하나를 되살리는 한 번의 시도에 허용하는 시간.
     chat_stream_recovery_timeout_seconds: float = 180.0
     chat_stream_recovery_retry_seconds: float = 1.0

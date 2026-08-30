@@ -11,7 +11,11 @@ import pytest
 import app.services.chat_stream.recovery as recovery_module
 from app.services.chat_stream.persistence import TerminalPersistenceOutcome
 from app.services.chat_stream.ledger import ChatStreamLedger
-from app.services.chat_stream.types import ParsedSSEFrame, StreamTurnStatus
+from app.services.chat_stream.types import (
+    ParsedSSEFrame,
+    StreamOperationKind,
+    StreamTurnStatus,
+)
 from app.services.chat_stream.upstream import ChatStreamUnavailable
 from app.services.chat_stream.recovery import ChatStreamRecovery
 
@@ -41,6 +45,7 @@ class FakeTurn:
     terminal_event_id: int | None = None
     user_message: str = "hello"
     client_message_id: str = "client-1"
+    operation_kind: StreamOperationKind = StreamOperationKind.MESSAGE
 
 
 class FakeSession:

@@ -4,6 +4,7 @@ import asyncio
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
+import hashlib
 import logging
 import time
 
@@ -11,7 +12,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from starlette.requests import ClientDisconnect
 
 from app.api.deps import get_required_member_id
-from app.api.schemas.chat_stream import ChatStreamRequest
+from app.api.schemas.chat_stream import ChatStreamRequest, OpeningStreamRequest
 from app.config import get_settings
 from app.db.session import AsyncSessionLocal
 from app.services.character import chat_svc
@@ -30,6 +31,7 @@ from app.services.chat_stream.types import (
     NormalizedStreamFrame,
     ParsedSSEFrame,
     RelayContractState,
+    StreamOperationKind,
     UpstreamProtocolError,
 )
 from app.services.chat_stream.upstream import (
@@ -67,6 +69,7 @@ class _TurnBinding:
     turn_id: str
     user_message: str
     client_message_id: str
+    operation_kind: StreamOperationKind
     run_id: str | None
     generation_job_id: str | None
     generation_attempt: int
@@ -87,6 +90,7 @@ def _turn_binding(turn, *, created: bool) -> _TurnBinding:
         turn_id=turn.id,
         user_message=turn.user_message,
         client_message_id=turn.client_message_id,
+        operation_kind=StreamOperationKind(turn.operation_kind),
         run_id=turn.chat_svc_run_id,
         generation_job_id=turn.generation_job_id,
         generation_attempt=turn.generation_attempt,
@@ -113,6 +117,7 @@ def _relay_state_for(
             execution_mode=binding.execution_mode,
             last_event_id=last_event_id,
             allow_next_attempt=binding.failure_retryable is True,
+            operation_kind=binding.operation_kind,
         ),
         member_id=member_id,
         character_id=character_id,
@@ -164,6 +169,7 @@ async def _admit_turn(
                 chatting_room_id=context.chatting_room_id,
                 client_message_id=body.client_message_id,
                 user_message=body.message,
+                operation_kind=StreamOperationKind.MESSAGE,
             )
         except ClientMessageIdReused as exc:
             raise _coded_error(
@@ -172,6 +178,38 @@ async def _admit_turn(
         turn = result.turn
         await db.commit()
         return _turn_binding(turn, created=result.created)
+
+
+def _opening_client_message_id(run_id: str) -> str:
+    if not run_id.strip():
+        raise ValueError("run id must not be blank")
+    digest = hashlib.sha256(run_id.encode("utf-8")).hexdigest()
+    return f"opening:{digest}"
+
+
+async def _admit_opening(
+    *,
+    member_id: int,
+    context: StreamContext,
+    run_id: str,
+) -> _TurnBinding:
+    async with AsyncSessionLocal() as db:
+        try:
+            result = await ChatStreamLedger.admit(
+                db,
+                member_id=member_id,
+                character_id=context.character_id,
+                chatting_room_id=context.chatting_room_id,
+                client_message_id=_opening_client_message_id(run_id),
+                user_message="",
+                operation_kind=StreamOperationKind.OPENING,
+            )
+        except ClientMessageIdReused as exc:
+            raise _coded_error(
+                status.HTTP_409_CONFLICT, "CLIENT_MESSAGE_ID_REUSED"
+            ) from exc
+        await db.commit()
+        return _turn_binding(result.turn, created=result.created)
 
 
 async def _bind_run(binding: _TurnBinding, *, run_id: str) -> _TurnBinding:
@@ -228,6 +266,8 @@ async def _relay_frames(
                     persistence_outcome is TerminalPersistenceOutcome.NEW
                     and frame.event == "output_ready"
                     and relay_state.run_id
+                    and relay_state.contract.operation_kind
+                    is StreamOperationKind.MESSAGE
                 ):
                     chat_svc.schedule_finalize(
                         relay_state.member_id,
@@ -445,6 +485,84 @@ async def _cleanup_pre_response(
             pass
 
 
+async def _relay_post_stream(
+    request: Request,
+    *,
+    context: StreamContext,
+    binding: _TurnBinding,
+    managed: ManagedUpstream,
+    lease: StreamLease,
+    member_id: int,
+):
+    if managed.response.status_code != status.HTTP_200_OK:
+        error = await normalize_upstream_error(managed)
+        await lease.aclose()
+        return public_error_response(error, turn_id=binding.turn_id)
+    relay_state = _relay_state_for(
+        binding,
+        member_id=member_id,
+        character_id=context.character_id,
+    )
+    try:
+        frames, accepted = await _prepare_post_stream_until_disconnect(
+            request,
+            managed,
+            turn_id=binding.turn_id,
+            max_frame_bytes=get_settings().chat_stream_max_frame_bytes,
+            relay_state=relay_state,
+        )
+    except ClientDisconnect:
+        await _schedule_recovery_if_needed(
+            request.app.state.chat_stream_recovery,
+            turn_id=binding.turn_id,
+            relay_state=relay_state,
+        )
+        raise
+    except UpstreamProtocolError:
+        logger.warning(
+            "chat stream rejected before accepted",
+            extra={
+                "turn_id": binding.turn_id,
+                "error_code": "UPSTREAM_PROTOCOL_ERROR",
+            },
+            exc_info=True,
+        )
+        await _cleanup_pre_response(managed, lease)
+        return _prestream_error_response(
+            turn_id=binding.turn_id,
+            code="UPSTREAM_PROTOCOL_ERROR",
+            status_code=status.HTTP_502_BAD_GATEWAY,
+        )
+    except Exception:
+        logger.error(
+            "chat stream accepted persistence failed",
+            extra={
+                "turn_id": binding.turn_id,
+                "error_code": "PLATFORM_PERSISTENCE_FAILED",
+            },
+        )
+        await _cleanup_pre_response(managed, lease)
+        return _prestream_error_response(
+            turn_id=binding.turn_id,
+            code="PLATFORM_PERSISTENCE_FAILED",
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+    return _managed_response(
+        managed,
+        lease=lease,
+        content=_relay_frames(
+            frames,
+            turn_id=binding.turn_id,
+            relay_state=relay_state,
+            first_frame=accepted,
+        ),
+        turn_id=binding.turn_id,
+        streaming=True,
+        recovery=request.app.state.chat_stream_recovery,
+        relay_state=relay_state,
+    )
+
+
 @router.post("/conversations/{character_ref}/messages:stream")
 async def stream_message(
     request: Request,
@@ -537,77 +655,98 @@ async def stream_message(
                 code="CHAT_STREAM_UNAVAILABLE",
                 status_code=status.HTTP_502_BAD_GATEWAY,
             )
-        if managed.response.status_code != status.HTTP_200_OK:
-            error = await normalize_upstream_error(managed)
-            managed = None
-            await lease.aclose()
-            return public_error_response(
-                error, turn_id=binding.turn_id
-            )
-        relay_state = _relay_state_for(
-            binding,
+        return await _relay_post_stream(
+            request,
+            context=context,
+            binding=binding,
+            managed=managed,
+            lease=lease,
             member_id=member_id,
-            character_id=context.character_id,
+        )
+    except BaseException:
+        await _cleanup_pre_response(managed, lease)
+        raise
+
+
+@router.post("/conversations/{character_ref}/opening:stream")
+async def stream_opening(
+    request: Request,
+    character_ref: str,
+    body: OpeningStreamRequest,
+    member_id: int = Depends(get_required_member_id),
+):
+    settings = get_settings()
+    if not settings.chat_stream_enabled or not settings.chat_opening_stream_enabled:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
+
+    lease = await _acquire_lease(request)
+    managed: ManagedUpstream | None = None
+    try:
+        context = await _resolve_context(
+            member_id=member_id, character_ref=character_ref
         )
         try:
-            frames, accepted = await _prepare_post_stream_until_disconnect(
-                request,
-                managed,
-                turn_id=binding.turn_id,
-                max_frame_bytes=get_settings().chat_stream_max_frame_bytes,
-                relay_state=relay_state,
+            run_id = await chat_svc.ensure_run(
+                member_id, context.character_id, context.chat_character_id
             )
-        except ClientDisconnect:
-            await _schedule_recovery_if_needed(
-                request.app.state.chat_stream_recovery,
-                turn_id=binding.turn_id,
-                relay_state=relay_state,
+        except ChatStreamUnavailable as exc:
+            raise _coded_error(
+                status.HTTP_502_BAD_GATEWAY, "CHAT_STREAM_UNAVAILABLE"
+            ) from exc
+        if not run_id:
+            raise _coded_error(
+                status.HTTP_502_BAD_GATEWAY, "CHAT_STREAM_UNAVAILABLE"
             )
-            raise
-        except UpstreamProtocolError:
-            logger.warning(
-                "chat stream rejected before accepted",
-                extra={
-                    "turn_id": binding.turn_id,
-                    "error_code": "UPSTREAM_PROTOCOL_ERROR",
-                },
-                exc_info=True,
+
+        binding = await _admit_opening(
+            member_id=member_id, context=context, run_id=run_id
+        )
+        if binding.run_id is None:
+            try:
+                binding = await _bind_run(binding, run_id=run_id)
+            except BaseException:
+                if binding.created:
+                    await _delete_unbound_turn(binding.turn_id)
+                raise
+        elif binding.run_id != run_id:
+            raise _coded_error(
+                status.HTTP_409_CONFLICT, "CLIENT_MESSAGE_ID_REUSED"
             )
-            await _cleanup_pre_response(managed, lease)
-            managed = None
+
+        logger.info(
+            "chat stream admission",
+            extra={
+                "turn_id": binding.turn_id,
+                "member_id": member_id,
+                "character_id": context.character_id,
+                "run_id": binding.run_id,
+                "generation_job_id": binding.generation_job_id,
+                "status": binding.status,
+                "admitted": binding.created,
+            },
+        )
+        upstream = request.app.state.chat_stream_upstream
+        try:
+            managed = await upstream.open_opening(
+                member_id=member_id,
+                run_id=run_id,
+                client_message_id=binding.client_message_id,
+                tts_client_id=body.tts_client_id,
+            )
+        except ChatStreamUnavailable:
+            await lease.aclose()
             return _prestream_error_response(
                 turn_id=binding.turn_id,
-                code="UPSTREAM_PROTOCOL_ERROR",
+                code="CHAT_STREAM_UNAVAILABLE",
                 status_code=status.HTTP_502_BAD_GATEWAY,
             )
-        except Exception:
-            logger.error(
-                "chat stream accepted persistence failed",
-                extra={
-                    "turn_id": binding.turn_id,
-                    "error_code": "PLATFORM_PERSISTENCE_FAILED",
-                },
-            )
-            await _cleanup_pre_response(managed, lease)
-            managed = None
-            return _prestream_error_response(
-                turn_id=binding.turn_id,
-                code="PLATFORM_PERSISTENCE_FAILED",
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            )
-        return _managed_response(
-            managed,
+        return await _relay_post_stream(
+            request,
+            context=context,
+            binding=binding,
+            managed=managed,
             lease=lease,
-            content=_relay_frames(
-                frames,
-                turn_id=binding.turn_id,
-                relay_state=relay_state,
-                first_frame=accepted,
-            ),
-            turn_id=binding.turn_id,
-            streaming=True,
-            recovery=request.app.state.chat_stream_recovery,
-            relay_state=relay_state,
+            member_id=member_id,
         )
     except BaseException:
         await _cleanup_pre_response(managed, lease)

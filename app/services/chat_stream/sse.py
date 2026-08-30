@@ -4,8 +4,10 @@ from collections.abc import AsyncIterable, AsyncIterator
 from app.services.chat_stream.types import (
     GenerationExecutionMode,
     NormalizedStreamFrame,
+    OpeningSource,
     ParsedSSEFrame,
     RelayContractState,
+    StreamOperationKind,
     UpstreamProtocolError,
 )
 
@@ -267,6 +269,7 @@ def normalize_public_frame(
     if frame.data is None:
         raise UpstreamProtocolError("event data must be a JSON object")
     data = _normalize_event_data(event, frame.data)
+    _validate_operation_contract(state, event, data)
     generation_job_id = _required_string(data, "generationJobId")
     attempt = _required_positive_int(data, "attempt")
 
@@ -376,12 +379,34 @@ def _validate_accepted_identity(
     raise UpstreamProtocolError("accepted attempt transition is not allowed")
 
 
+def _validate_operation_contract(
+    state: RelayContractState, event: str, data: dict[str, object]
+) -> None:
+    turn_no = data["turnNo"]
+    if isinstance(turn_no, bool) or not isinstance(turn_no, int) or turn_no < 0:
+        raise UpstreamProtocolError("turnNo must be a non-negative integer")
+    kind = StreamOperationKind(state.operation_kind)
+    if kind is StreamOperationKind.MESSAGE:
+        if turn_no <= 0:
+            raise UpstreamProtocolError("turnNo must be a positive integer")
+        if event == "output_ready" and "source" in data:
+            raise UpstreamProtocolError("message output_ready cannot include source")
+        return
+    if turn_no != 0:
+        raise UpstreamProtocolError("opening turnNo must be 0")
+    if event == "output_ready":
+        try:
+            OpeningSource(data.get("source"))
+        except ValueError as exc:
+            raise UpstreamProtocolError("opening output_ready source is invalid") from exc
+
+
 def _normalize_event_data(
     event: str, source: dict[str, object]
 ) -> dict[str, object]:
     common: dict[str, object] = {
         "generationJobId": _required_string(source, "generationJobId"),
-        "turnNo": _required_positive_int(source, "turnNo"),
+        "turnNo": _required_non_negative_int(source, "turnNo"),
         "attempt": _required_positive_int(source, "attempt"),
     }
     if event == "accepted":
@@ -417,6 +442,8 @@ def _normalize_event_data(
         )
     elif event == "output_ready":
         common["segments"] = _segments(source)
+        if "source" in source:
+            common["source"] = _required_string(source, "source")
     elif event == "failed":
         common["errorCode"] = _required_string(source, "errorCode")
         common["retryable"] = _required_bool(source, "retryable")

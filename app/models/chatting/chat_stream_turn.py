@@ -19,7 +19,11 @@ from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import func
 
 from app.db.base import Base
-from app.services.chat_stream.types import GenerationExecutionMode, StreamTurnStatus
+from app.services.chat_stream.types import (
+    GenerationExecutionMode,
+    StreamOperationKind,
+    StreamTurnStatus,
+)
 
 
 class ChatStreamTurn(Base):
@@ -47,6 +51,10 @@ class ChatStreamTurn(Base):
             "(failure_code IS NOT NULL AND failure_retryable IS NOT NULL)",
             name="ck_chat_stream_turn_failure_pair",
         ),
+        CheckConstraint(
+            "operation_kind IN ('message','opening')",
+            name="ck_chat_stream_turn_operation_kind",
+        ),
         Index("ix_chat_stream_turn_status", "status"),
         Index(
             "ix_chat_stream_turn_unfinished_mode",
@@ -54,6 +62,12 @@ class ChatStreamTurn(Base):
             "status",
             "created_at",
             "id",
+        ),
+        Index(
+            "ix_chat_stream_turn_run_operation_status",
+            "chat_svc_run_id",
+            "operation_kind",
+            "status",
         ),
         Index(
             "ix_chat_stream_turn_member_character_created",
@@ -86,6 +100,12 @@ class ChatStreamTurn(Base):
     )
     client_message_id: Mapped[str] = mapped_column(String(128), nullable=False)
     user_message: Mapped[str] = mapped_column(Text, nullable=False)
+    operation_kind: Mapped[StreamOperationKind] = mapped_column(
+        String(16),
+        nullable=False,
+        default=StreamOperationKind.MESSAGE,
+        server_default=StreamOperationKind.MESSAGE,
+    )
     chat_svc_run_id: Mapped[str | None] = mapped_column(String(128))
     generation_job_id: Mapped[str | None] = mapped_column(String(128))
     generation_attempt: Mapped[int] = mapped_column(

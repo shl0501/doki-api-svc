@@ -15,3 +15,18 @@ class ChatStreamRequest(BaseModel):
         if isinstance(value, str):
             return value.strip()
         return value
+
+
+class OpeningStreamRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    tts_client_id: str | None = Field(
+        default=None, alias="ttsClientId", min_length=1, max_length=255
+    )
+
+    @field_validator("tts_client_id", mode="before")
+    @classmethod
+    def strip_text(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip()
+        return value

@@ -15,6 +15,17 @@ class GenerationExecutionMode(StrEnum):
     INLINE = "inline"
 
 
+class StreamOperationKind(StrEnum):
+    MESSAGE = "message"
+    OPENING = "opening"
+
+
+class OpeningSource(StrEnum):
+    GENERATED = "generated"
+    FALLBACK = "fallback"
+    PINNED = "pinned"
+
+
 TERMINAL_STREAM_EVENTS = frozenset({"output_ready", "failed"})
 
 
@@ -49,6 +60,7 @@ class RelayContractState:
     last_event_id: int
     terminal: bool = False
     allow_next_attempt: bool = False
+    operation_kind: StreamOperationKind = StreamOperationKind.MESSAGE
 
 
 class UpstreamProtocolError(ValueError):

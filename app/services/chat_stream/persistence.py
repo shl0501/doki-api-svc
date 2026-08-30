@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import Any
 
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.models.chatting.chat_stream_turn import ChatStreamTurn
@@ -16,7 +16,9 @@ from app.services.chat_stream.types import (
     TERMINAL_STREAM_EVENTS,
     GenerationExecutionMode,
     NormalizedStreamFrame,
+    OpeningSource,
     ParsedSSEFrame,
+    StreamOperationKind,
     StreamTurnStatus,
 )
 
@@ -91,6 +93,10 @@ async def persist_terminal(
                 await db.rollback()
                 return TerminalPersistenceOutcome.REJECTED
 
+            kind = _validate_terminal_operation(
+                turn, event=frame.event, data=frame.data
+            )
+
             if frame.event == "failed":
                 replay = turn.status == StreamTurnStatus.FAILED
                 persisted = await ChatStreamLedger.record_terminal_failure(
@@ -115,34 +121,15 @@ async def persist_terminal(
                 await db.rollback()
                 return TerminalPersistenceOutcome.REJECTED
 
-            texts = _output_texts(frame.data)
-            room = await db.get(ChattingRoom, turn.chatting_room_id)
-            if room is None:
-                raise LookupError(turn.chatting_room_id)
-
-            db.add(
-                ChattingHistory(
-                    chatting_room_id=room.id,
-                    sender_type="user",
-                    message_type="text",
-                    content=turn.user_message,
+            room = await _locked_room(db, turn.chatting_room_id)
+            if not await _skip_opening_history(db, turn, kind):
+                await _insert_output_ready_history(
+                    db,
+                    turn=turn,
+                    room=room,
+                    kind=kind,
+                    texts=_output_texts(frame.data),
                 )
-            )
-            await db.flush()
-
-            final_character_row: ChattingHistory | None = None
-            for output_text in texts:
-                final_character_row = ChattingHistory(
-                    chatting_room_id=room.id,
-                    sender_type="character",
-                    message_type="text",
-                    content=output_text,
-                )
-                db.add(final_character_row)
-                await db.flush()
-
-            assert final_character_row is not None
-            room.last_chatting_id = final_character_row.id
             changed = await ChatStreamLedger.mark_terminal(
                 db,
                 turn=turn,
@@ -240,6 +227,20 @@ async def _persist_output_ready(
         await db.commit()
         return True
 
+    kind = _validate_terminal_operation(
+        turn, event="output_ready", data=frame.data
+    )
+    room = await _locked_room(db, turn.chatting_room_id)
+    if await _skip_opening_history(db, turn, kind):
+        await ChatStreamLedger.mark_terminal(
+            db,
+            turn=turn,
+            event_id=_required_event_id(frame),
+            status=StreamTurnStatus.COMPLETED,
+        )
+        await db.commit()
+        return True
+
     try:
         texts = _output_texts(frame.data)
     except InvalidTerminalEvent:
@@ -254,32 +255,9 @@ async def _persist_output_ready(
         await db.commit()
         raise
 
-    room = await db.get(ChattingRoom, turn.chatting_room_id)
-    if room is None:
-        raise LookupError(turn.chatting_room_id)
-
-    user_row = ChattingHistory(
-        chatting_room_id=room.id,
-        sender_type="user",
-        message_type="text",
-        content=turn.user_message,
+    await _insert_output_ready_history(
+        db, turn=turn, room=room, kind=kind, texts=texts
     )
-    db.add(user_row)
-    await db.flush()
-
-    final_character_row: ChattingHistory | None = None
-    for text in texts:
-        final_character_row = ChattingHistory(
-            chatting_room_id=room.id,
-            sender_type="character",
-            message_type="text",
-            content=text,
-        )
-        db.add(final_character_row)
-        await db.flush()
-
-    assert final_character_row is not None
-    room.last_chatting_id = final_character_row.id
     await ChatStreamLedger.mark_terminal(
         db,
         turn=turn,
@@ -331,6 +309,97 @@ async def _locked_turn(db: AsyncSession, turn_id: str) -> ChatStreamTurn:
     if turn is None:
         raise LookupError(turn_id)
     return turn
+
+
+async def _locked_room(db: AsyncSession, room_id: int) -> ChattingRoom:
+    room = await db.scalar(
+        select(ChattingRoom).where(ChattingRoom.id == room_id).with_for_update()
+    )
+    if room is None:
+        raise LookupError(room_id)
+    return room
+
+
+def _validate_terminal_operation(
+    turn: ChatStreamTurn,
+    *,
+    event: str,
+    data: dict[str, Any] | None,
+) -> StreamOperationKind:
+    kind = StreamOperationKind(turn.operation_kind)
+    turn_no = None if data is None else data.get("turnNo")
+    if kind is StreamOperationKind.OPENING:
+        if isinstance(turn_no, bool) or turn_no != 0:
+            raise InvalidTerminalEvent("OPENING_TURN_NO_INVALID")
+    elif turn_no is not None and (
+        isinstance(turn_no, bool)
+        or not isinstance(turn_no, int)
+        or turn_no <= 0
+    ):
+        raise InvalidTerminalEvent("MESSAGE_TURN_NO_INVALID")
+
+    if event == "output_ready":
+        if kind is StreamOperationKind.OPENING:
+            try:
+                OpeningSource(None if data is None else data.get("source"))
+            except ValueError as exc:
+                raise InvalidTerminalEvent("OPENING_SOURCE_INVALID") from exc
+        elif data is not None and "source" in data:
+            raise InvalidTerminalEvent("MESSAGE_SOURCE_FORBIDDEN")
+    return kind
+
+
+async def _skip_opening_history(
+    db: AsyncSession,
+    turn: ChatStreamTurn,
+    kind: StreamOperationKind,
+) -> bool:
+    if kind is not StreamOperationKind.OPENING or not turn.chat_svc_run_id:
+        return False
+    existing = await db.scalar(
+        select(ChatStreamTurn.id)
+        .where(
+            ChatStreamTurn.chat_svc_run_id == turn.chat_svc_run_id,
+            ChatStreamTurn.operation_kind == StreamOperationKind.MESSAGE.value,
+            ChatStreamTurn.status == StreamTurnStatus.COMPLETED.value,
+        )
+        .limit(1)
+    )
+    return existing is not None
+
+
+async def _insert_output_ready_history(
+    db: AsyncSession,
+    *,
+    turn: ChatStreamTurn,
+    room: ChattingRoom,
+    kind: StreamOperationKind,
+    texts: list[str],
+) -> None:
+    if kind is StreamOperationKind.MESSAGE:
+        db.add(
+            ChattingHistory(
+                chatting_room_id=room.id,
+                sender_type="user",
+                message_type="text",
+                content=turn.user_message,
+            )
+        )
+        await db.flush()
+
+    final_character_row: ChattingHistory | None = None
+    for output_text in texts:
+        final_character_row = ChattingHistory(
+            chatting_room_id=room.id,
+            sender_type="character",
+            message_type="text",
+            content=output_text,
+        )
+        db.add(final_character_row)
+        await db.flush()
+
+    assert final_character_row is not None
+    room.last_chatting_id = final_character_row.id
 
 
 def _is_terminal(turn: ChatStreamTurn) -> bool:

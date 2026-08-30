@@ -8,7 +8,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.exc import IntegrityError
 
 from app.models.chatting.chat_stream_turn import ChatStreamTurn
-from app.services.chat_stream.types import GenerationExecutionMode, StreamTurnStatus
+from app.services.chat_stream.types import (
+    GenerationExecutionMode,
+    StreamOperationKind,
+    StreamTurnStatus,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,7 +53,9 @@ class ChatStreamLedger:
         chatting_room_id: int,
         client_message_id: str,
         user_message: str,
+        operation_kind: StreamOperationKind = StreamOperationKind.MESSAGE,
     ) -> AdmitTurnResult | None:
+        operation_kind = StreamOperationKind(operation_kind)
         normalized_id = client_message_id.strip()
         normalized_message = user_message.strip()
         existing = await db.scalar(
@@ -64,6 +70,7 @@ class ChatStreamLedger:
             existing.character_id != character_id
             or existing.chatting_room_id != chatting_room_id
             or existing.user_message != normalized_message
+            or existing.operation_kind != operation_kind
         ):
             raise ClientMessageIdReused(normalized_id)
         return AdmitTurnResult(existing, False)
@@ -77,7 +84,9 @@ class ChatStreamLedger:
         chatting_room_id: int,
         client_message_id: str,
         user_message: str,
+        operation_kind: StreamOperationKind = StreamOperationKind.MESSAGE,
     ) -> AdmitTurnResult:
+        operation_kind = StreamOperationKind(operation_kind)
         normalized_id = client_message_id.strip()
         normalized_message = user_message.strip()
         existing = await ChatStreamLedger.lookup(
@@ -87,6 +96,7 @@ class ChatStreamLedger:
             chatting_room_id=chatting_room_id,
             client_message_id=normalized_id,
             user_message=normalized_message,
+            operation_kind=operation_kind,
         )
         if existing is not None:
             return existing
@@ -96,6 +106,7 @@ class ChatStreamLedger:
             chatting_room_id=chatting_room_id,
             client_message_id=normalized_id,
             user_message=normalized_message,
+            operation_kind=operation_kind,
             status=StreamTurnStatus.PENDING,
         )
         try:
@@ -110,6 +121,7 @@ class ChatStreamLedger:
                 chatting_room_id=chatting_room_id,
                 client_message_id=normalized_id,
                 user_message=normalized_message,
+                operation_kind=operation_kind,
             )
             if existing is None:
                 raise

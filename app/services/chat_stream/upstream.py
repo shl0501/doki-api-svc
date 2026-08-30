@@ -46,6 +46,7 @@ _TRUSTED_PUBLIC_ERRORS = {
     (409, "TURN_SUPERSEDED"): False,
     (429, "GENERATION_CAPACITY_EXCEEDED"): True,
     (404, "CHAT_STREAM_NOT_AVAILABLE"): False,
+    (409, "OPENING_WINDOW_CLOSED"): False,
 }
 CloseCallback = Callable[[], Awaitable[None]]
 
@@ -250,6 +251,25 @@ class ChatSvcUpstream:
         request = self._client.build_request(
             "POST",
             self._run_url(run_id, "messages:stream"),
+            headers=self._request_headers(member_id, include_content_type=True),
+            json=payload,
+        )
+        return await self._send(request)
+
+    async def open_opening(
+        self,
+        *,
+        member_id: int,
+        run_id: str,
+        client_message_id: str,
+        tts_client_id: str | None,
+    ) -> ManagedUpstream:
+        payload = {"clientMessageId": client_message_id}
+        if tts_client_id is not None:
+            payload["ttsClientId"] = tts_client_id
+        request = self._client.build_request(
+            "POST",
+            self._run_url(run_id, "opening:stream"),
             headers=self._request_headers(member_id, include_content_type=True),
             json=payload,
         )
