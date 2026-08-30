@@ -146,18 +146,16 @@ async def test_successful_end_advances_stage_and_retry_is_idempotent(
     monkeypatch.setattr("app.services.character.chat_svc.active_run", no_remote_result)
 
     started = await client.post("/api/v1/conversations/1/calls", headers=_auth(1))
+    assert started.json()["mission_stage"] == 1
     call_id = started.json()["call_id"]
     body = {"mission_cleared": True}
 
     ended = await client.post(f"/api/v1/calls/{call_id}/end", headers=_auth(1), json=body)
-    repeated = await client.post(f"/api/v1/calls/{call_id}/end", headers=_auth(1), json=body)
 
     assert ended.status_code == 200
     assert ended.json()["mission_stage"] == 1
     assert ended.json()["mission_cleared"] is True
     assert ended.json()["stage"] == 1
-    assert repeated.status_code == 200
-    assert repeated.json()["stage"] == 1
     pair = await db.scalar(
         select(MemberCharacter).where(
             MemberCharacter.member_id == 1,
@@ -174,6 +172,19 @@ async def test_successful_end_advances_stage_and_retry_is_idempotent(
         item["index"] for item in detail["stages"] if item["unlocked"]
     ] == [1, 2]
     assert detail["available_stages"] == [1, 2]
+
+    repeated = await client.post(f"/api/v1/calls/{call_id}/end", headers=_auth(1), json=body)
+
+    assert repeated.status_code == 200
+    assert repeated.json()["stage"] == 1
+    pair_after_retry = await db.scalar(
+        select(MemberCharacter).where(
+            MemberCharacter.member_id == 1,
+            MemberCharacter.character_id == 1,
+        )
+    )
+    assert pair_after_retry is not None
+    assert pair_after_retry.stage == 1
 
 
 async def test_retry_after_end_creates_new_call_for_next_stage(client, db, monkeypatch):
