@@ -7,10 +7,29 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Character
+from app.models.character.character_chapter import CharacterChapter
+
+
+def is_chat_ready(chapters: Sequence[CharacterChapter]) -> bool:
+    """Return whether all three ledger slots hold a complete catalog snapshot."""
+    ordered = sorted(chapters, key=lambda row: row.number)
+    return (
+        [row.number for row in ordered] == [1, 2, 3]
+        and all(
+            row.title is not None
+            and row.goal is not None
+            and row.turn_limit is not None
+            and row.chat_chapter_revision is not None
+            and row.synced_at is not None
+            for row in ordered
+        )
+    )
 
 
 async def call_allowed(db: AsyncSession, character_id: int) -> bool:
