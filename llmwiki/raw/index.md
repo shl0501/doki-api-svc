@@ -23,3 +23,4 @@ updated_at: "2026-07-15"
 | [Task 7 production debug gate review](2026-07-15-task-7-debug-gate-review.md) | Task 7 conversation dev 폴백의 운영 보안 게이트와 회귀 테스트 요구를 기록한 review constraint |
 | [Chat v1 handle contract gap](2026-07-15-chat-v1-handle-contract-gap.md) | 안드로이드 표시명 lowercase를 핸들로 쓰는 크로스레포 커플링 — 두 번째 캐릭터 전 해소 필요 |
 | [Chat v1.1 bubble split Task 1 intent](2026-07-15-chat-v1-1-bubble-split-task-1.md) | LLM 응답 세그먼트 저장과 `replies[]` 응답 계약 전환의 구현 의도 |
+| [Deploy roles manifest contract](2026-08-31-deploy-roles-manifest-contract.md) | 태스크 정의 소유권 Terraform→CD 이관에서 api-svc가 갖게 된 `deploy/roles.yaml` 배포 계약의 결정 근거 |

@@ -95,3 +95,8 @@ LLM maintenance session의 연속성 기준이다. 최근 entry만 유지하고 
 - ADR-0011(character를 신상정보 엔티티로 재정렬)을 draft로 작성했다. 마이그레이션 017: `total_follower`·`is_online`·`introduce` 제거, `gender`·`age`·`description`·`job`·`height`·`hobby`·`likes`·`tmi` 추가.
 - follower_count 기능을 접었다(응답 필드·팔로우 카운터 제거, `character_follow`는 유지). ADR-0003(is_online)·ADR-0004(total_follower)에 ADR-0011 backlink 추가.
 
+
+## 2026-08-31 — 배포 계약(deploy/roles.yaml) raw 캡처
+
+- 태스크 정의 소유권 Terraform→CD 이관(크로스레포 결정)의 api-svc 반영분을 raw로 기록했다: `deploy/roles.yaml` 신설과 CI 알림의 `roles_b64` 필드 추가. RAW-DEPLOY-ROLES-MANIFEST-20260831-001, raw/index.md 카탈로그 갱신.
+- 기존 wiki와 충돌 없음(배포 토폴로지 문서 부재). ADR 승격은 배포 계약이 자랄 때 재검토.
