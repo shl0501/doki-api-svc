@@ -14,7 +14,9 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "046_opening_audio"
-down_revision = "043_notice_config"
+# 043_notice_config 는 아직 main 에 올라오지 않은 다른 사람의 마이그레이션이다.
+# main 의 끝(045)에 잇는다 — 043 이 올라올 때 그쪽이 이 뒤로 이어 붙는다(044 주석 참조).
+down_revision = "045_stage_intro"
 branch_labels = None
 depends_on = None
 
