@@ -33,6 +33,8 @@ class CallStageOption(BaseModel):
     story: str | None = None
     #: 캐릭터가 통화를 열며 던지는 고정 첫 마디.
     opening: str | None = None
+    #: 그 첫 마디를 미리 합성해 둔 소리. 진입 화면에서 받아 두었다가 바로 튼다.
+    opening_audio: str | None = None
     #: 넘겨 읽는 소개. 비어 있으면 앱이 `story` 로 떨어진다.
     intro: list[StageIntroPage] = Field(default_factory=list)
 
