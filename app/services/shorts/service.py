@@ -17,6 +17,7 @@ async def get_shorts(
     cursor_id: int | None = None,
     limit: int = 20,
     excluded_character_ids: set[int] | None = None,
+    character_id: int | None = None,
 ) -> tuple[list[Shorts], str | None]:
     stmt = (
         select(Shorts)
@@ -30,6 +31,9 @@ async def get_shorts(
     # 하나는 서비스가 안 여는 것이고, 하나는 그 사람이 안 보겠다고 한 것이다.
     if excluded_character_ids:
         stmt = stmt.where(Shorts.character_id.notin_(excluded_character_ids))
+    # 프로필 "이 캐릭터 영상 탭" 용 필터. 비활성 숨김·차단 제외는 그대로 겹쳐 적용된다.
+    if character_id is not None:
+        stmt = stmt.where(Shorts.character_id == character_id)
     if cursor_id is not None:
         stmt = stmt.where(Shorts.id < cursor_id)
     stmt = stmt.limit(limit + 1)

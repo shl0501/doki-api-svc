@@ -29,6 +29,7 @@ router = APIRouter(prefix="/api/v1", tags=["shorts"])
 async def list_shorts(
     cursor: str | None = None,
     limit: Annotated[int, Query(ge=1, le=50)] = 20,
+    character_id: int | None = None,
     db: AsyncSession = Depends(get_db),
     member_id: int | None = Depends(get_optional_member_id),
 ):
@@ -40,7 +41,11 @@ async def list_shorts(
     if guest:
         limit = min(limit, guest_limits.GUEST_SHORTS_LIMIT)
     rows, next_cursor = await get_shorts(
-        db, cursor_id=cursor_id, limit=limit, excluded_character_ids=blocked
+        db,
+        cursor_id=cursor_id,
+        limit=limit,
+        excluded_character_ids=blocked,
+        character_id=character_id,
     )
     if guest:
         # 더 있어도 알리지 않는다. 커서를 주면 앱이 계속 넘긴다.
