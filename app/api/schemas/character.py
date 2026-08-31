@@ -1,4 +1,15 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+
+
+class StageIntroPage(BaseModel):
+    """통화에 들어가기 전 넘겨 읽는 소개 한 장."""
+
+    page: int
+    title: str
+    #: 제목 아래 한 줄. 없는 장이 더 많다.
+    body: str | None = None
+    #: 이 장에 깔 사진. 없으면 앱이 그 단계 사진으로 떨어진다.
+    image: str | None = None
 
 
 class CallStageOption(BaseModel):
@@ -20,6 +31,10 @@ class CallStageOption(BaseModel):
     #: 이 단계의 이야기. 통화 전 안내 화면이 소설처럼 읽어 준다. 없으면 앱이
     #: 제 안의 기본 문구로 떨어진다.
     story: str | None = None
+    #: 캐릭터가 통화를 열며 던지는 고정 첫 마디.
+    opening: str | None = None
+    #: 넘겨 읽는 소개. 비어 있으면 앱이 `story` 로 떨어진다.
+    intro: list[StageIntroPage] = Field(default_factory=list)
 
 
 class CharacterProfileResponse(BaseModel):

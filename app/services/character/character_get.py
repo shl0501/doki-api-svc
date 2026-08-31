@@ -8,6 +8,7 @@ from app.models.character.character_clip import CharacterClip
 from app.models.character.character_follow import CharacterFollow
 from app.models.character.character_media import ProfileUsage
 from app.models.character.character_stage import CharacterStage
+from app.models.character.character_stage_intro import CharacterStageIntro
 from app.models.gallery.gallery import Gallery
 from app.services import storage
 from app.services.character.media import list_media_links
@@ -122,18 +123,48 @@ async def get_character_profile(
                 CharacterStage.kind,
                 CharacterStage.label,
                 CharacterStage.story,
+                CharacterStage.opening_line,
             )
             .where(CharacterStage.character_id == character_id)
             .order_by(CharacterStage.stage_no)
         )
     ).all()
-    labels = {int(no): (kind, label, story) for no, kind, label, story in stage_rows}
+    labels = {
+        int(no): (kind, label, story, opening)
+        for no, kind, label, story, opening in stage_rows
+    }
+
+    # 진입 소개. 장 단위로 쪼개져 있어 단계마다 모아 준다.
+    #
+    # 사진이 비어 있으면 채우지 않고 그대로 둔다 — 앱이 그 단계 사진으로 떨어지는데,
+    # 여기서 미리 채우면 나중에 장별 사진이 들어와도 어느 쪽이 정본인지 알 수 없다.
+    intro_rows = (
+        await db.execute(
+            select(
+                CharacterStageIntro.stage_no,
+                CharacterStageIntro.page_no,
+                CharacterStageIntro.title,
+                CharacterStageIntro.body,
+                CharacterStageIntro.image_url,
+            )
+            .where(CharacterStageIntro.character_id == character_id)
+            .order_by(CharacterStageIntro.stage_no, CharacterStageIntro.page_no)
+        )
+    ).all()
+    intro_pages: dict[int, list[dict]] = {}
+    for stage_no, page_no, title, body, image_url in intro_rows:
+        intro_pages.setdefault(int(stage_no), []).append(
+            {"page": int(page_no), "title": title, "body": body, "image": image_url}
+        )
+
     stage_options = [
         {
             "index": n,
-            "label": labels.get(n, ("relationship", f"{n}단계", None))[1],
-            "kind": labels.get(n, ("relationship", "", None))[0],
-            "story": labels.get(n, ("relationship", "", None))[2],
+            "label": labels.get(n, ("relationship", f"{n}단계", None, None))[1],
+            "kind": labels.get(n, ("relationship", "", None, None))[0],
+            "story": labels.get(n, ("relationship", "", None, None))[2],
+            "opening": labels.get(n, ("relationship", "", None, None))[3],
+            "intro": intro_pages.get(n, []),
         }
         for n in available_stages
     ]

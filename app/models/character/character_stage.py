@@ -35,6 +35,8 @@ class CharacterStage(Base):
     #: 이 단계의 이야기. 통화에 들어가기 전에 읽히는 글이라 운영용 메모(`look`)와
     #: 칸을 나눈다. 비어 있으면 앱이 제 안의 기본 문구로 떨어진다.
     story: Mapped[Optional[str]] = mapped_column(Text)
+    #: 캐릭터가 통화를 열며 던지는 고정 첫 마디. 비면 chat-svc 의 공통 문구를 쓴다.
+    opening_line: Mapped[Optional[str]] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
