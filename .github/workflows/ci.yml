@@ -109,10 +109,14 @@ jobs:
           DIGEST: ${{ steps.image.outputs.digest }}
           OWNER: ${{ github.repository_owner }}
         run: |
+          # 배포 계약(deploy/roles.yaml)을 digest와 같은 커밋에서 실어 보낸다 —
+          # receive가 디코드·검증해 manifest의 .deploy 블록으로 저장한다.
+          ROLES_B64="$(base64 -w0 deploy/roles.yaml)"
           gh api "repos/$OWNER/$DEPLOYMENT_REPO/dispatches" \
             -f event_type=artifact-published \
             -f "client_payload[service]=$SERVICE" \
             -f "client_payload[revision]=$GITHUB_SHA" \
             -f "client_payload[digest]=$DIGEST" \
             -f "client_payload[repository]=$ECR_REPOSITORY" \
+            -f "client_payload[roles_b64]=$ROLES_B64" \
             -f "client_payload[run_url]=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
