@@ -8,8 +8,9 @@ alembic 은 적용됐다고 믿지만 컬럼은 없다.
 run 에 pin 된 voice_set 이 없으면 tts 요청을 **아예 보내지 않는다**(자막 폴백).
 우리 쪽 `_voice_set_for` 는 없는 컬럼을 읽다 예외를 삼키고 None 을 돌려주고 있었다.
 
-백필은 지금 살아 있는 성우가 `1-ai`, `3-ai` 둘뿐이라 전부 `1-ai` 로 채운다.
-캐릭터마다 어느 성우를 쓸지는 제품 결정이므로, 정해지면 이 컬럼만 갱신하면 된다.
+마이그레이션은 테이블 형태만 복구한다. 각 성우의 voice_set 값('1-ai')은 데이터라
+시드 번들(data/seed/content.json)이 정본이다 — 원래 여기 있던 백필 UPDATE 는
+그 원칙 위반이라 시드로 옮겼다(2026-09-01).
 """
 
 import sqlalchemy as sa
@@ -34,10 +35,8 @@ def upgrade() -> None:
     )
     if not exists:
         op.add_column("voice", sa.Column("voice_set", sa.Text(), nullable=True))
-    # 이미 값이 있는 행은 건드리지 않는다 — 손으로 정한 매핑을 덮으면 안 된다.
-    connection.execute(sa.text("UPDATE voice SET voice_set = '1-ai' WHERE voice_set IS NULL"))
 
 
 def downgrade() -> None:
-    # 컬럼은 039 의 것이다. 여기서는 백필만 되돌린다.
-    op.get_bind().execute(sa.text("UPDATE voice SET voice_set = NULL WHERE voice_set = '1-ai'"))
+    # 컬럼은 039 의 것이라 여기서 되돌릴 것이 없다.
+    pass

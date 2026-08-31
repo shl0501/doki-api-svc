@@ -46,6 +46,7 @@ SEED_TABLES = [
     "character",
     "character_chapter",
     "character_stage",
+    "character_stage_intro",
     "media",
     "file_store",
     "tag",

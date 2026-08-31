@@ -10,10 +10,11 @@
 
 기존 `story` 는 지우지 않는다. 이 표가 비어 있는 단계는 앱이 예전처럼 그 값으로
 떨어진다.
-"""
 
-import json
-import pathlib
+마이그레이션은 테이블 형태만 만든다. 문구·첫 마디 값의 정본은 시드 번들
+(data/seed/content.json)이다 — 원래 여기 동봉했던 seed JSON 은 그 원칙 위반이라
+번들로 옮겼다(2026-09-01). 신선한 DB 는 migrate(형태) → seed(값) 순서로 채워진다.
+"""
 
 import sqlalchemy as sa
 from alembic import op
@@ -22,8 +23,6 @@ revision = "045_stage_intro"
 down_revision = "044_voice_set_repair"
 branch_labels = None
 depends_on = None
-
-SEED = pathlib.Path(__file__).with_name("045_stage_intro_seed.json")
 
 
 def upgrade() -> None:
@@ -46,38 +45,6 @@ def upgrade() -> None:
         "ix_character_stage_intro_lookup", "character_stage_intro", ["character_id", "stage_no"]
     )
     op.add_column("character_stage", sa.Column("opening_line", sa.Text(), nullable=True))
-
-    if not SEED.exists():
-        return
-    seed = json.loads(SEED.read_text(encoding="utf-8"))
-    conn = op.get_bind()
-    for key, entry in seed.items():
-        handle, stage_no = key.rsplit(":", 1)
-        cid = conn.scalar(
-            sa.text('SELECT id FROM "character" WHERE handle = :h'), {"h": handle}
-        )
-        if cid is None:
-            # 그 캐릭터가 이 DB 에 없으면 건너뛴다. 시드가 마이그레이션을 깨면 안 된다.
-            continue
-        conn.execute(
-            sa.text(
-                "UPDATE character_stage SET opening_line = :o"
-                " WHERE character_id = :c AND stage_no = :s"
-            ),
-            {"o": entry["opening"], "c": cid, "s": int(stage_no)},
-        )
-        for i, page in enumerate(entry["pages"], start=1):
-            conn.execute(
-                sa.text(
-                    "INSERT INTO character_stage_intro"
-                    " (character_id, stage_no, page_no, title, body)"
-                    " VALUES (:c, :s, :p, :t, :b)"
-                    " ON CONFLICT (character_id, stage_no, page_no) DO UPDATE"
-                    " SET title = EXCLUDED.title, body = EXCLUDED.body"
-                ),
-                {"c": cid, "s": int(stage_no), "p": i,
-                 "t": page["title"], "b": page.get("body")},
-            )
 
 
 def downgrade() -> None:
