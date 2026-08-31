@@ -204,6 +204,7 @@ async def get_character(
             photo_url=result.stage_photo_urls.get(str(o["index"])),
             story=o.get("story"),
             opening=o.get("opening"),
+            opening_audio=o.get("openingAudio"),
             intro=o.get("intro") or [],
         )
         for o in result.stage_options
