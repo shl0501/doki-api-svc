@@ -14,7 +14,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "046_opening_audio"
-down_revision = "043_notice_config"
+down_revision = "045_stage_intro"
 branch_labels = None
 depends_on = None
 
