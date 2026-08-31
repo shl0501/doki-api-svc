@@ -2,22 +2,11 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
-
-class StreamTurnStatus(StrEnum):
-    PENDING = "pending"
-    STREAMING = "streaming"
-    COMPLETED = "completed"
-    FAILED = "failed"
-
-
-class GenerationExecutionMode(StrEnum):
-    WORKER = "worker"
-    INLINE = "inline"
-
-
-class StreamOperationKind(StrEnum):
-    MESSAGE = "message"
-    OPENING = "opening"
+from app.models.chatting.chat_stream_turn import (  # noqa: F401 — 스트림 도메인 공용 어휘 re-export
+    GenerationExecutionMode,
+    StreamOperationKind,
+    StreamTurnStatus,
+)
 
 
 class OpeningSource(StrEnum):

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime, timezone
+from enum import StrEnum
 
 from sqlalchemy import (
     BigInteger,
@@ -19,11 +20,23 @@ from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import func
 
 from app.db.base import Base
-from app.services.chat_stream.types import (
-    GenerationExecutionMode,
-    StreamOperationKind,
-    StreamTurnStatus,
-)
+
+
+class StreamTurnStatus(StrEnum):
+    PENDING = "pending"
+    STREAMING = "streaming"
+    COMPLETED = "completed"
+    FAILED = "failed"
+
+
+class GenerationExecutionMode(StrEnum):
+    WORKER = "worker"
+    INLINE = "inline"
+
+
+class StreamOperationKind(StrEnum):
+    MESSAGE = "message"
+    OPENING = "opening"
 
 
 class ChatStreamTurn(Base):
