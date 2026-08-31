@@ -16,7 +16,7 @@ from app.models.chatting.chatting_room import ChattingRoom
 from app.models.media.file_store import FileStore
 from app.models.media.media import Media
 from app.models.member.member_character import MemberCharacter
-from app.models.video.video_chatting import VideoChatting
+from app.models.chatting.video_chatting import VideoChatting
 from app.services.member import guest_limits
 from app.services.character import chat_svc, clip_picker, relationship
 from app.services.chat_stream.ledger import ChatStreamLedger

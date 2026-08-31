@@ -16,7 +16,7 @@ tags:
   - "migration"
 applies_to:
   - "app/models/member/member_character.py"
-  - "app/models/video/video_chatting.py"
+  - "app/models/chatting/video_chatting.py"
   - "app/services/character_chat/service.py"
   - "app/api/routes/conversations.py"
   - "app/api/schemas/character.py"
@@ -183,7 +183,7 @@ stage로 밴드를 고른다:
 
 # Related Code And Documents
 
-- `app/models/member/member_character.py`, `app/models/video/video_chatting.py`
+- `app/models/member/member_character.py`, `app/models/chatting/video_chatting.py`
 - `app/services/character_chat/service.py`(`_RELATIONSHIP_BAND`), `app/services/character_chat/persona/renderer.py`
 - `app/api/routes/conversations.py`, `app/api/schemas/character.py`
 - iOS: `Models/RelationshipStage.swift`, `Models/CallMission.swift`, `Components/GirlfriendPerksSheet.swift`

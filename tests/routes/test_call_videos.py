@@ -1,8 +1,8 @@
 from app.models.character.character import Character
 from app.models.media.file_store import FileStore
 from app.models.media.media import Media
-from app.models.video.character_video import CharacterVideo
-from app.models.video.character_video_trigger import CharacterVideoTrigger
+from app.models.character.character_video import CharacterVideo
+from app.models.character.character_video_trigger import CharacterVideoTrigger
 
 
 async def _add_call_video(db, character_id, play_type, *, emotion=None, key, triggers=None, mood_from=None):

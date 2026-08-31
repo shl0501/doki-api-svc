@@ -9,7 +9,7 @@ source_refs:
     path: "llmwiki/raw/2026-07-09-backend2-reconstruction-and-phase-a.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-07-15"
+updated_at: "2026-09-01"
 ---
 # Raw Sources
 
@@ -24,3 +24,5 @@ updated_at: "2026-07-15"
 | [Chat v1 handle contract gap](2026-07-15-chat-v1-handle-contract-gap.md) | 안드로이드 표시명 lowercase를 핸들로 쓰는 크로스레포 커플링 — 두 번째 캐릭터 전 해소 필요 |
 | [Chat v1.1 bubble split Task 1 intent](2026-07-15-chat-v1-1-bubble-split-task-1.md) | LLM 응답 세그먼트 저장과 `replies[]` 응답 계약 전환의 구현 의도 |
 | [Deploy roles manifest contract](2026-08-31-deploy-roles-manifest-contract.md) | 태스크 정의 소유권 Terraform→CD 이관에서 api-svc가 갖게 된 `deploy/roles.yaml` 배포 계약의 결정 근거 |
+| [Moderation router registration gap](2026-09-01-moderation-router-registration.md) | moderation 라우터 등록 누락 수정과 서비스 내 `db.commit()` vs ADR-0006 충돌 기록 |
+| [models/video boundary decision](2026-09-01-models-video-boundary.md) | models/video 해체 — 카탈로그 모델은 character/, 통화 세션 레코드는 chatting/으로 양 트리 동시 이동 |

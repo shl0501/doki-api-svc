@@ -100,3 +100,14 @@ LLM maintenance session의 연속성 기준이다. 최근 entry만 유지하고 
 
 - 태스크 정의 소유권 Terraform→CD 이관(크로스레포 결정)의 api-svc 반영분을 raw로 기록했다: `deploy/roles.yaml` 신설과 CI 알림의 `roles_b64` 필드 추가. RAW-DEPLOY-ROLES-MANIFEST-20260831-001, raw/index.md 카탈로그 갱신.
 - 기존 wiki와 충돌 없음(배포 토폴로지 문서 부재). ADR 승격은 배포 계약이 자랄 때 재검토.
+
+## 2026-09-01 — moderation 라우터 등록 누락 수정 + 충돌 raw 캡처
+
+- `routes/moderation.py`가 `router.py`에 한 번도 include 되지 않았던 누락을 수정했다(스키마 `schemas/moderation.py` 분리, blocks 조회 서비스화, 라우트 테스트 8건·표면 계약 4경로 추가).
+- 수정 중 발견한 코드↔위키 충돌을 raw로 캡처했다: `services/moderation.py`의 서비스 내 `db.commit()` vs ADR-0006 "커밋은 라우트". RAW-MODERATION-ROUTER-20260901-001, 해소는 사람 결정 대기.
+
+## 2026-09-01 — 구조 정리: 모델 역전 해소·likes 서비스화·models/video 문서화
+
+- `models/chatting/chat_stream_turn.py`의 컬럼 enum 3개(StreamTurnStatus·GenerationExecutionMode·StreamOperationKind)를 서비스에서 모델로 옮겨 유일한 models→services 역전을 해소했다. `services/chat_stream/types.py`는 re-export로 소비자 무변경.
+- `routes/likes.py`의 조회 로직(4-way join·variant 랭킹)을 `services/likes/`로 내려 ADR-0006 3계층에 맞췄다. 라우트 테스트 5건 신설.
+- `models/video/`의 두 성격(레거시 통화 영상 카탈로그 vs 통화 세션 레코드)을 확인하고, 사용자 지시로 **양 트리(api-svc·backoffice) 동시 이동**을 실행했다: `character_video*` → `models/character/`, `video_chatting` → `models/chatting/`, `models/video/` 소멸. ADR-0012·0015 source path 갱신. RAW-MODELS-VIDEO-BOUNDARY-20260901-001.

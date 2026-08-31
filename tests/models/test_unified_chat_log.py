@@ -7,7 +7,7 @@ from app.models.chatting.chatting_history import ChattingHistory
 from app.models.chatting.chatting_room import ChattingRoom
 from app.models.member.member import Member
 from app.models.member.member_character import MemberCharacter
-from app.models.video.video_chatting import VideoChatting
+from app.models.chatting.video_chatting import VideoChatting
 
 
 async def _make_room(db):

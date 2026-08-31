@@ -14,7 +14,7 @@ tags:
   - "call"
   - "migration"
 applies_to:
-  - "app/models/video/character_video.py"
+  - "app/models/character/character_video.py"
   - "app/services/character/video.py"
   - "app/api/routes/characters.py"
   - "alembic/versions/018_add_character_video_play_type.py"
@@ -106,7 +106,7 @@ context 인코딩은 표면과 역할을 한 컬럼에 섞어 의미가 흐려�
 
 # Related Code And Documents
 
-- `app/models/video/character_video.py`(`CallVideoType`), `app/services/character/video.py`(`call_videos`)
+- `app/models/character/character_video.py`(`CallVideoType`), `app/services/character/video.py`(`call_videos`)
 - `app/api/routes/characters.py`(`/call-videos`), `app/api/schemas/call_video.py`
 - `alembic/versions/018_add_character_video_play_type.py`
 - [ADR-0003 ERD v2](ADR-0003-erd-v2-restructure.md)(통화=영상 재생), [ADR-0010 Media Tagging](ADR-0010-media-tagging-and-profile-usage.md)

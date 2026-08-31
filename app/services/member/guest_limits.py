@@ -13,7 +13,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.member.member import Member
-from app.models.video.video_chatting import VideoChatting
+from app.models.chatting.video_chatting import VideoChatting
 
 #: 게스트가 걸 수 있는 통화 수. 한 통화가 10턴이라 캐릭터가 어떤지 알기에는 충분하다.
 GUEST_CALL_LIMIT = 3
