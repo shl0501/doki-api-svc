@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from typing import Any
 
 from sqlalchemy import delete, select
@@ -277,9 +278,11 @@ async def resolve_stage(db: AsyncSession, character_id: int, stage: int) -> int:
 # 다시 읽으면 같은 65행 조인을 사람 수만큼 반복하게 된다. 캐릭터 6명 × 단계 3이면
 # 항목이 최대 18개라 프로세스 메모리에 들고 있어도 부담이 없다.
 #
-# 관리자가 클립을 올리거나 지울 때 invalidate_call_clips()로 비운다. TTL 을 두지 않는 건
-# 관리 화면에서 올리고 바로 확인하는 흐름이라 명시적 무효화가 더 정확해서다.
-_CALL_CLIPS_CACHE: dict[tuple[int, int, str], dict] = {}
+# 클립 등록·삭제는 백오피스(별도 프로세스)에서 일어나 이 프로세스의 캐시를 직접
+# 비울 수 없다. 그래서 TTL 로 갱신한다 — 백오피스에서 올린 클립은 최대 TTL 뒤에
+# 통화에 반영된다.
+_CALL_CLIPS_TTL_SECONDS = 60.0
+_CALL_CLIPS_CACHE: dict[tuple[int, int, str], tuple[float, dict]] = {}
 
 
 def invalidate_call_clips(character_id: int | None = None) -> None:
@@ -294,14 +297,16 @@ def invalidate_call_clips(character_id: int | None = None) -> None:
 async def call_clips(
     db: AsyncSession, character_id: int, *, stage: int = ClipStage.DEFAULT
 ) -> dict:
-    """통화 재생용 클립을 play_type별로 묶어서 반환한다. 결과는 캐시된다."""
+    """통화 재생용 클립을 play_type별로 묶어서 반환한다. 결과는 TTL 캐시된다."""
     # URL 은 CDN_BASE_URL 로 조립되므로 그 값이 바뀌면 캐시도 갈려야 한다(R2 전환 등).
     cache_key = (character_id, stage, get_settings().cdn_base_url)
     cached = _CALL_CLIPS_CACHE.get(cache_key)
     if cached is not None:
-        return cached
+        cached_at, result = cached
+        if time.monotonic() - cached_at < _CALL_CLIPS_TTL_SECONDS:
+            return result
     result = await _load_call_clips(db, character_id, stage=stage)
-    _CALL_CLIPS_CACHE[cache_key] = result
+    _CALL_CLIPS_CACHE[cache_key] = (time.monotonic(), result)
     return result
 
 

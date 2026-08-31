@@ -65,10 +65,6 @@ class Settings(BaseSettings):
     # 장수가 상한이고, 이 값은 소진 속도만 정한다 — 운영에서는 올려 잡는다.
     photo_cooldown_turns: int = 0
 
-    # 관리자 페이지 로그인 비밀번호. 비어 있으면 관리자 로그인은 항상 거부된다.
-    admin_password: str = ""
-    admin_token_expire_minutes: int = 60 * 12
-
     # 서비스 목록에서 감출 캐릭터 id(쉼표 구분). 자산이 덜 준비된 테스트 캐릭터를
     # 목록·탐색·검색에서 빼는 용도다. 상세 조회는 막지 않는다 — 이미 대화 중인 사람의
     # 화면이 깨지면 안 되고, 감추는 것과 지우는 것은 다르다.

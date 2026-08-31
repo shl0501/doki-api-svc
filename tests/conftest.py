@@ -47,13 +47,6 @@ def external_llm_off(monkeypatch):
 
 
 @pytest.fixture
-def admin_pw(monkeypatch):
-    """관리자 비밀번호를 결정적으로 세팅(실제 .env 의존 제거)."""
-    monkeypatch.setattr(get_settings(), "admin_password", "testpw", raising=False)
-    return "testpw"
-
-
-@pytest.fixture
 def s3_on(monkeypatch):
     """S3를 켜진 것으로 보고 스토리지 함수들을 인메모리 가짜로 대체."""
     store = {}  # asset_id -> asset dict
