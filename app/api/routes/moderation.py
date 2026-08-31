@@ -1,39 +1,19 @@
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_required_member_id
+from app.api.schemas.moderation import (
+    BlockedCharacter,
+    BlockListResponse,
+    ReportRequest,
+    ReportResponse,
+)
 from app.db.session import get_db
 from app.models.character.character import Character
-from app.models.moderation.character_block import CharacterBlock
-from app.models.moderation.content_report import ReportReason, ReportTargetType
 from app.services import moderation
 
 router = APIRouter(prefix="/api/v1", tags=["moderation"])
-
-
-class ReportRequest(BaseModel):
-    target_type: ReportTargetType
-    target_id: int
-    reason: ReportReason
-    detail: str | None = Field(default=None, max_length=2000)
-    #: 대화 메시지 신고일 때 원문. 이력이 지워져도 검토할 수 있게 같이 받는다.
-    snapshot: str | None = Field(default=None, max_length=4000)
-
-
-class ReportResponse(BaseModel):
-    id: int
-    status: str
-
-
-class BlockedCharacter(BaseModel):
-    character_id: int
-    name: str | None
-
-
-class BlockListResponse(BaseModel):
-    blocks: list[BlockedCharacter]
 
 
 @router.post("/reports", response_model=ReportResponse, status_code=status.HTTP_201_CREATED)
@@ -81,14 +61,7 @@ async def list_blocks(
     db: AsyncSession = Depends(get_db),
     member_id: int = Depends(get_required_member_id),
 ):
-    rows = (
-        await db.execute(
-            select(CharacterBlock.character_id, Character.name)
-            .join(Character, Character.id == CharacterBlock.character_id)
-            .where(CharacterBlock.member_id == member_id)
-            .order_by(CharacterBlock.id.desc())
-        )
-    ).all()
+    rows = await moderation.blocked_characters(db, member_id)
     return BlockListResponse(
         blocks=[BlockedCharacter(character_id=cid, name=name) for cid, name in rows]
     )

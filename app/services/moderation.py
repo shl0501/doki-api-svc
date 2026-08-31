@@ -6,6 +6,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.character.character import Character
 from app.models.moderation.character_block import CharacterBlock
 from app.models.moderation.content_report import ContentReport, ReportStatus
 
@@ -18,6 +19,17 @@ async def blocked_character_ids(db: AsyncSession, member_id: int | None) -> set[
         select(CharacterBlock.character_id).where(CharacterBlock.member_id == member_id)
     )
     return set(rows.all())
+
+
+async def blocked_characters(db: AsyncSession, member_id: int) -> list[tuple[int, str | None]]:
+    """이 회원이 차단한 (character_id, name) 목록. 차단 최신순."""
+    rows = await db.execute(
+        select(CharacterBlock.character_id, Character.name)
+        .join(Character, Character.id == CharacterBlock.character_id)
+        .where(CharacterBlock.member_id == member_id)
+        .order_by(CharacterBlock.id.desc())
+    )
+    return [(cid, name) for cid, name in rows.all()]
 
 
 async def block_character(db: AsyncSession, *, member_id: int, character_id: int) -> None:

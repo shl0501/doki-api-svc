@@ -12,6 +12,7 @@ from app.api.routes import (
     health,
     likes,
     members,
+    moderation,
     clip_usage,
     devlog,
     push,
@@ -42,3 +43,4 @@ api_router.include_router(conversation_stream.router)
 api_router.include_router(dev_chat.router)
 api_router.include_router(credits.router)
 api_router.include_router(likes.router)
+api_router.include_router(moderation.router)
