@@ -879,6 +879,16 @@ async def test_uid_failures_do_not_retry_with_slug_or_ledger_id(
 
     _install_chat_client(monkeypatch, handler)
     monkeypatch.setattr(chat_svc, "_voice_set_for", lambda character_id: _async_value(None))
+    monkeypatch.setattr(
+        chat_svc,
+        "_display_name_for",
+        lambda member_id: _async_value(None),
+    )
+    monkeypatch.setattr(
+        chat_svc,
+        "_opening_line_for",
+        lambda character_id, stage_no: _async_value(None),
+    )
 
     assert await chat_svc.ensure_run(7, 91, CHARACTER_UID) is None
     assert all(str(CHARACTER_UID) in path for path in paths)
