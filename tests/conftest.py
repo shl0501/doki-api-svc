@@ -1,3 +1,20 @@
+"""테스트 하니스.
+
+`.env` 를 먼저 무력화한 뒤에 앱을 들여온다. 개발자마다 다른 로컬 설정이 스위트의 통과
+여부를 가르면 안 된다 — `ALLOWED_HOSTS` 가 좁게 잡힌 기계에서만 스트림·챕터 테스트가
+전부 400 으로 떨어졌다.
+
+호스트 검사는 **끈다**. 목록을 비우면 `create_app` 이 TrustedHostMiddleware 를 아예 세우지
+않는다. 테스트마다 쓰는 호스트가 제각각이고(testserver·platform.test·chat-svc.test) 어떤
+테스트는 host 헤더 없이 raw ASGI scope 를 직접 만든다 — 목록을 채우는 쪽으로 맞추면 그
+전부를 쫓아다녀야 한다. 호스트 거부 자체를 검증하는 테스트는 없으므로 잃는 것도 없다.
+"""
+
+import os
+
+# 앱을 들여오기 **전에** 정한다. `app.main` 이 import 되는 순간 미들웨어가 선다.
+os.environ["ALLOWED_HOSTS"] = ""
+
 import pytest
 import pytest_asyncio
 from sqlalchemy import BigInteger

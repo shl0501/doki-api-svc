@@ -6,6 +6,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_optional_member_id, get_required_member_id
 from app.api.schemas.shorts import LikeResponse, ShortsItem, ShortsListResponse
 from app.db.session import get_db
+from app.services import moderation
+from app.services.member import guest_limits
 from app.services.character.profile_photo import profile_photo_urls
 from app.services.common.cursor import decode_cursor
 from app.services.shorts import (
@@ -31,7 +33,18 @@ async def list_shorts(
     member_id: int | None = Depends(get_optional_member_id),
 ):
     cursor_id = decode_cursor(cursor)["id"] if cursor else None
-    rows, next_cursor = await get_shorts(db, cursor_id=cursor_id, limit=limit)
+    blocked = await moderation.blocked_character_ids(db, member_id)
+    # 게스트는 맛만 본다. 목록을 줄여서 돌려주면 앱이 그 끝에서 가입을 청한다 —
+    # 다음 장을 막는 것만으로는 부족하다. 첫 장이 20편이면 스무 편을 다 보게 된다.
+    guest = await guest_limits.is_guest(db, member_id)
+    if guest:
+        limit = min(limit, guest_limits.GUEST_SHORTS_LIMIT)
+    rows, next_cursor = await get_shorts(
+        db, cursor_id=cursor_id, limit=limit, excluded_character_ids=blocked
+    )
+    if guest:
+        # 더 있어도 알리지 않는다. 커서를 주면 앱이 계속 넘긴다.
+        next_cursor = None
     liked = await liked_shorts_ids(db, member_id, [s.id for s in rows]) if member_id else set()
     media_ids = [s.media_id for s in rows]
     urls = await shorts_video_urls(db, media_ids)
@@ -63,7 +76,7 @@ async def list_shorts(
         )
         for s in rows
     ]
-    return ShortsListResponse(shorts=items, next_cursor=next_cursor)
+    return ShortsListResponse(shorts=items, next_cursor=next_cursor, guest_limited=guest)
 
 
 @router.post("/shorts/{shorts_id}/like", response_model=LikeResponse)

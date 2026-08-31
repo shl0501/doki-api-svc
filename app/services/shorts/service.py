@@ -2,6 +2,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.models.character.character import Character
 from app.models.media.file_store import FileStore
 from app.models.media.media import Media
 from app.models.shorts.shorts import Shorts
@@ -11,9 +12,24 @@ from app.services.common.cursor import encode_cursor
 
 
 async def get_shorts(
-    db: AsyncSession, *, cursor_id: int | None = None, limit: int = 20
+    db: AsyncSession,
+    *,
+    cursor_id: int | None = None,
+    limit: int = 20,
+    excluded_character_ids: set[int] | None = None,
 ) -> tuple[list[Shorts], str | None]:
-    stmt = select(Shorts).options(selectinload(Shorts.character)).order_by(Shorts.id.desc())
+    stmt = (
+        select(Shorts)
+        # 비활성 캐릭터의 쇼츠는 피드에서 뺀다. 행은 남겨 둔다 — 다시 열면 돌아온다.
+        .join(Character, Character.id == Shorts.character_id)
+        .options(selectinload(Shorts.character))
+        .where(Character.is_active.is_(True))
+        .order_by(Shorts.id.desc())
+    )
+    # 차단한 캐릭터의 쇼츠는 그 회원에게 안 나온다. 비활성 숨김과 별개다 —
+    # 하나는 서비스가 안 여는 것이고, 하나는 그 사람이 안 보겠다고 한 것이다.
+    if excluded_character_ids:
+        stmt = stmt.where(Shorts.character_id.notin_(excluded_character_ids))
     if cursor_id is not None:
         stmt = stmt.where(Shorts.id < cursor_id)
     stmt = stmt.limit(limit + 1)

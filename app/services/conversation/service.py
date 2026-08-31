@@ -3,7 +3,8 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 
 from fastapi import HTTPException, status
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -16,6 +17,7 @@ from app.models.media.file_store import FileStore
 from app.models.media.media import Media
 from app.models.member.member_character import MemberCharacter
 from app.models.video.video_chatting import VideoChatting
+from app.services.member import guest_limits
 from app.services.character import chat_svc, clip_picker, relationship
 from app.services.character.availability import is_chat_ready
 from app.services.chat_stream.ledger import ChatStreamLedger
@@ -60,9 +62,28 @@ async def _ensure_room(db: AsyncSession, member_id: int, character_id: int) -> C
         )
     )
     if pair is None:
-        pair = MemberCharacter(member_id=member_id, character_id=character_id)
-        db.add(pair)
-        await db.flush()
+        # 이 쌍을 만드는 곳이 여기만이 아니다 — `character_chat.service` 도 만들고,
+        # 그쪽은 위 자문 잠금을 잡지 않는다. 통화에 들어갈 때 두 경로가 같이 도는
+        # 바람에, 조회와 삽입 사이에 남이 먼저 넣어 `uq_member_character_pair` 로
+        # 통화 시작이 500 이 됐다. 그러면 앱은 callID 를 못 받고, 그걸 보는
+        # 고백 버튼이 통화 내내 비활성으로 남는다.
+        #
+        # 세이브포인트 안에서 넣고, 부딪히면 남이 넣은 행을 읽는다. 어느 쪽이
+        # 이기든 결과는 같아야 하는 자리다.
+        try:
+            async with db.begin_nested():
+                pair = MemberCharacter(member_id=member_id, character_id=character_id)
+                db.add(pair)
+                await db.flush()
+        except IntegrityError:
+            pair = await db.scalar(
+                select(MemberCharacter).where(
+                    MemberCharacter.member_id == member_id,
+                    MemberCharacter.character_id == character_id,
+                )
+            )
+            if pair is None:
+                raise
     room = ChattingRoom(
         member_character_id=pair.id,
         member_id=member_id,
@@ -178,6 +199,20 @@ async def photos_for_messages(
 
 
 async def start_call(db: AsyncSession, *, member_id: int, character_id: int) -> VideoChatting:
+    # 게스트는 체험 분량이 정해져 있다. **여는 자리에서 막는다** — 통화를 만들고 나서
+    # 막으면 빈 판이 남고, 그 판이 active 로 걸려 다음 통화까지 못 걸게 된다.
+    if await guest_limits.is_guest(db, member_id):
+        used = await guest_limits.calls_used(db, member_id)
+        if used >= guest_limits.GUEST_CALL_LIMIT:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail={
+                    "code": "GUEST_CALL_LIMIT_REACHED",
+                    "limit": guest_limits.GUEST_CALL_LIMIT,
+                    "used": used,
+                },
+            )
+
     # React 개발 모드나 네트워크 재시도가 같은 요청을 동시에 보낼 수 있다. 조회부터
     # 생성까지 한 쌍씩 직렬화해야 둘 다 "active 없음"을 보고 두 행을 만들지 않는다.
     await _lock_call_pair(db, member_id, character_id)
@@ -196,12 +231,28 @@ async def start_call(db: AsyncSession, *, member_id: int, character_id: int) -> 
         # 다시 들어와도 첫 판이 계속 이어졌다.
         #
         # 다만 화면 하나 여는 동안 요청이 두 번 올 수 있다(재시도·중복 호출).
-        # 그건 같은 판으로 봐야 하므로 방금 연 판은 그대로 돌려준다.
-        # SQLite 는 시간대를 안 붙여 돌려준다. 그대로 빼면 터진다.
+        # 그건 같은 판으로 봐야 하므로 그대로 돌려준다.
+        #
+        # 가르는 기준은 **아직 한 마디도 안 했는가**다. 예전에는 "연 지 30초 안"으로
+        # 봤는데, 스테이지는 다시 들어가는 것이 곧 새 도전이라 30초 안에 나갔다
+        # 들어오면 지난 대화가 그대로 이어졌다 — 캐릭터가 "아까도 인사하셨는데"라고
+        # 했다. 게다가 이 경로는 `reset_for_new_call` 앞에서 돌아가므로 판도 안 접힌다.
+        #
+        # 빈 판이면 재시도이고, 한 마디라도 오갔으면 사람이 다시 들어온 것이다.
+        # 느린 망에서 초를 재는 것보다 이쪽이 흔들리지 않는다.
         started = existing.started_at
         if started.tzinfo is None:
             started = started.replace(tzinfo=timezone.utc)
-        if (datetime.now(timezone.utc) - started).total_seconds() < 30:
+        spoken = await db.scalar(
+            select(func.count())
+            .select_from(ChattingHistory)
+            .where(
+                ChattingHistory.chatting_room_id == room.id,
+                ChattingHistory.sender_type == "user",
+                ChattingHistory.created_at >= started,
+            )
+        )
+        if not spoken:
             return existing
         existing.status = "ended"
         existing.ended_at = datetime.now(timezone.utc)

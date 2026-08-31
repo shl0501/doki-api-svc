@@ -802,6 +802,12 @@ async def test_ensure_run_uses_uid_paths_chapter_uid_and_trusted_user_header(
         ),
     )
     monkeypatch.setattr(chat_svc, "_voice_set_for", lambda character_id: _async_value("1-ai"))
+    monkeypatch.setattr(chat_svc, "_display_name_for", lambda member_id: _async_value("김도키"))
+    monkeypatch.setattr(
+        chat_svc,
+        "_opening_line_for",
+        lambda character_id, stage_no: _async_value("첫 단계 인사"),
+    )
     monkeypatch.setattr(chat_svc, "_remember_base", lambda *args: _async_value(None))
 
     run_id = await chat_svc.ensure_run(7, 91, CHARACTER_UID)
@@ -821,7 +827,11 @@ async def test_ensure_run_uses_uid_paths_chapter_uid_and_trusted_user_header(
     idempotency_key = session_request.headers["Idempotency-Key"]
     assert len(idempotency_key) == 32
     assert all(character in "0123456789abcdef" for character in idempotency_key)
-    assert json.loads(session_request.content) == {"voiceSet": "1-ai"}
+    assert json.loads(session_request.content) == {
+        "voiceSet": "1-ai",
+        "userDisplayName": "김도키",
+        "openingLine": "첫 단계 인사",
+    }
     for metadata in (character_slug, chapter_slug):
         if metadata:
             assert all(metadata not in str(request.url) for request in requests)

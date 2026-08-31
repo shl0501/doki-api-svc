@@ -63,7 +63,11 @@ async def _variant_urls(
 
 
 async def list_explore(
-    db: AsyncSession, *, cursor_id: int | None = None, limit: int = 20
+    db: AsyncSession,
+    *,
+    cursor_id: int | None = None,
+    limit: int = 20,
+    excluded_character_ids: set[int] | None = None,
 ) -> tuple[list[dict], str | None]:
     """탐색 피드: explore_video를 가진 캐릭터를 id 순으로, 신상·영상·태그와 함께 반환.
 
@@ -77,6 +81,9 @@ async def list_explore(
     hidden = get_settings().hidden_character_id_set
     if hidden:
         stmt = stmt.where(Character.id.notin_(hidden))
+    # 회원이 차단한 캐릭터도 탐색에서 뺀다.
+    if excluded_character_ids:
+        stmt = stmt.where(Character.id.notin_(excluded_character_ids))
     if cursor_id is not None:
         stmt = stmt.where(Character.id > cursor_id)
     stmt = stmt.order_by(Character.id).limit(limit + 1)

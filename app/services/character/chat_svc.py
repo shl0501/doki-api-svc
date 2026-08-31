@@ -332,6 +332,19 @@ def pick_chapter(chapters: list[dict]) -> str | None:
     )
 
 
+def pick_stage_no(chapters: list[dict]) -> int | None:
+    """`pick_chapter` 가 고른 챕터가 몇 번째인가. 1 부터.
+
+    우리 쪽 단계별 문구(`character_stage`)를 찾으려면 번호가 필요한데,
+    `character_chapter.chat_chapter_id` 는 비어 있어서 이름으로는 못 잇는다.
+    journey 는 챕터를 진행 순서대로 주므로 그 자리가 곧 단계 번호다.
+    """
+    for i, c in enumerate(chapters, start=1):
+        if c.get("status") in _OPENABLE:
+            return i
+    return None
+
+
 async def ensure_run_for_stream(
     member_id: int, ledger_character_id: int, character_uid: uuid.UUID
 ) -> str | None:
@@ -383,6 +396,78 @@ async def _voice_set_for(character_id: int) -> str | None:
     except Exception:  # noqa: BLE001 — 매핑 조회 실패가 통화를 깨면 안 된다
         logger.warning("voice_set.lookup_failed character=%s", character_id, exc_info=True)
         return None
+
+
+#: 게스트가 통화할 때 캐릭터가 부르는 이름.
+GUEST_DISPLAY_NAME = "게스트"
+
+
+async def _opening_line_for(character_id: int, stage_no: int | None) -> str | None:
+    """이 단계에서 캐릭터가 통화를 열며 던질 첫 마디.
+
+    정본은 `character_stage.opening_line` 이다. 비어 있으면 None 이고, 그러면
+    chat-svc 가 챕터 공통 문구로 연다 — 지금까지 모든 단계가 그 한 줄이었다.
+
+    `_voice_set_for` 와 같은 이유로 세션을 새로 연다.
+    """
+    if stage_no is None:
+        return None
+
+    from sqlalchemy import select
+
+    from app.db.session import AsyncSessionLocal
+    from app.models.character.character_stage import CharacterStage
+
+    try:
+        async with AsyncSessionLocal() as db:
+            row = await db.execute(
+                select(CharacterStage.opening_line).where(
+                    CharacterStage.character_id == character_id,
+                    CharacterStage.stage_no == stage_no,
+                )
+            )
+            return row.scalar_one_or_none()
+    except Exception:  # noqa: BLE001 — 문구 조회 실패가 통화를 깨면 안 된다
+        logger.warning(
+            "opening_line.lookup_failed character=%s stage=%s",
+            character_id, stage_no, exc_info=True,
+        )
+        return None
+
+
+async def _display_name_for(member_id: int) -> str | None:
+    """캐릭터가 이 사람을 부를 이름(회원 닉네임).
+
+    정본은 `member.nickname` 이다. 비어 있으면 None — chat-svc 는 그때 자기 기본 이름을
+    쓴다. 가입 직후 프로필을 아직 안 받은 회원이 여기 걸린다.
+
+    `_voice_set_for` 와 같은 이유로 세션을 새로 연다 — 이 경로는 요청 세션 밖
+    (SSE·배경)에서도 불린다.
+    """
+    from sqlalchemy import select
+
+    from app.db.session import AsyncSessionLocal
+    from app.models.member.member import Member
+
+    try:
+        async with AsyncSessionLocal() as db:
+            row = (
+                await db.execute(
+                    select(Member.nickname, Member.status).where(Member.id == member_id)
+                )
+            ).one_or_none()
+    except Exception:  # noqa: BLE001 — 이름 조회 실패가 통화를 깨면 안 된다
+        logger.warning("display_name.lookup_failed member=%s", member_id, exc_info=True)
+        return None
+    if row is None:
+        return None
+    nickname, status = row
+    name = (nickname or "").strip()
+    if name:
+        return name
+    # 게스트는 아직 이름을 준 적이 없다. 그렇다고 chat-svc 기본 이름("차성우")으로
+    # 떨어지면 남의 이름으로 불리므로, 게스트라고 밝히는 편이 낫다.
+    return GUEST_DISPLAY_NAME if status == "guest" else None
 
 
 async def _open_run(
@@ -445,6 +530,7 @@ async def _open_run(
             if got.status_code == 200:
                 chapters = got.json().get("chapters") or []
             chapter = pick_chapter(chapters)
+            stage_no = pick_stage_no(chapters)
             if chapter is None:
                 logger.info(
                     "%s.no_openable_chapter character_uid=%s", prefix, character_uid
@@ -457,7 +543,21 @@ async def _open_run(
                 # voiceSet: 캐릭터→성우 매핑(voice.voice_set)을 해석해 run에 pin시킨다.
                 # 매핑의 정본은 우리 DB고, chat-svc는 이 값을 발화 접수(set)에 그대로
                 # 나른다. None이면 그 run은 음성 없이(자막만) 돈다.
-                json={"voiceSet": await _voice_set_for(ledger_character_id)},
+                #
+                # userDisplayName: 캐릭터가 이 사람을 부를 이름. 이것도 정본은 우리
+                # DB(member.nickname)이고 chat-svc는 run에 pin만 한다. None이면 저쪽이
+                # 기본 이름을 쓴다 — 지금까지 모든 사용자가 그 기본 이름으로 불렸다.
+                #
+                # openingLine: 이 단계의 첫 마디. 이것도 정본은 우리 DB
+                # (character_stage.opening_line)다 — chat-svc 는 어느 캐릭터의 몇
+                # 단계인지에 따른 연출을 알지 못하므로 그 판단을 여기서 한다.
+                json={
+                    "voiceSet": await _voice_set_for(ledger_character_id),
+                    "userDisplayName": await _display_name_for(member_id),
+                    "openingLine": await _opening_line_for(
+                        ledger_character_id, stage_no
+                    ),
+                },
             )
         if res.status_code not in (200, 201):
             logger.warning("%s.session status=%s chapter=%s", prefix, res.status_code, chapter)
