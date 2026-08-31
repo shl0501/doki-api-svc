@@ -135,8 +135,12 @@ async def test_start_call_creates_missing_relationship_and_room(client, db):
     assert room.member_character_id == pair.id
 
 
-async def test_successful_end_advances_stage_and_retry_is_idempotent(client, db, monkeypatch):
+async def test_successful_end_advances_stage_and_retry_is_idempotent(
+    request_scoped_client, db, db_session_factory, monkeypatch, add_call_stage_catalog
+):
     await _room(db)
+    await add_call_stage_catalog(1)
+    await db.commit()
 
     async def no_remote_result(*args, **kwargs):
         return None
@@ -144,27 +148,56 @@ async def test_successful_end_advances_stage_and_retry_is_idempotent(client, db,
     monkeypatch.setattr("app.services.character.chat_svc.journey_stage", no_remote_result)
     monkeypatch.setattr("app.services.character.chat_svc.active_run", no_remote_result)
 
-    started = await client.post("/api/v1/conversations/1/calls", headers=_auth(1))
+    started = await request_scoped_client.post(
+        "/api/v1/conversations/1/calls", headers=_auth(1)
+    )
+    assert started.json()["mission_stage"] == 1
     call_id = started.json()["call_id"]
     body = {"mission_cleared": True}
 
-    ended = await client.post(f"/api/v1/calls/{call_id}/end", headers=_auth(1), json=body)
-    repeated = await client.post(f"/api/v1/calls/{call_id}/end", headers=_auth(1), json=body)
+    ended = await request_scoped_client.post(
+        f"/api/v1/calls/{call_id}/end", headers=_auth(1), json=body
+    )
 
     assert ended.status_code == 200
     assert ended.json()["mission_stage"] == 1
     assert ended.json()["mission_cleared"] is True
     assert ended.json()["stage"] == 1
-    assert repeated.status_code == 200
-    assert repeated.json()["stage"] == 1
-    pair = await db.scalar(
-        select(MemberCharacter).where(
-            MemberCharacter.member_id == 1,
-            MemberCharacter.character_id == 1,
+    async with db_session_factory() as verification_db:
+        pair = await verification_db.scalar(
+            select(MemberCharacter).where(
+                MemberCharacter.member_id == 1,
+                MemberCharacter.character_id == 1,
+            )
         )
-    )
     assert pair is not None
     assert pair.stage == 1
+    profile = await request_scoped_client.get(
+        "/api/v1/characters/1", headers=_auth(1)
+    )
+    assert profile.status_code == 200
+    detail = profile.json()
+    assert detail["stage"] == 1
+    assert [
+        item["index"] for item in detail["stages"] if item["unlocked"]
+    ] == [1, 2]
+    assert detail["available_stages"] == [1, 2]
+
+    repeated = await request_scoped_client.post(
+        f"/api/v1/calls/{call_id}/end", headers=_auth(1), json=body
+    )
+
+    assert repeated.status_code == 200
+    assert repeated.json()["stage"] == 1
+    async with db_session_factory() as verification_db:
+        pair_after_retry = await verification_db.scalar(
+            select(MemberCharacter).where(
+                MemberCharacter.member_id == 1,
+                MemberCharacter.character_id == 1,
+            )
+        )
+    assert pair_after_retry is not None
+    assert pair_after_retry.stage == 1
 
 
 async def test_retry_after_end_creates_new_call_for_next_stage(client, db, monkeypatch):
