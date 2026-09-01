@@ -123,6 +123,8 @@ def _reflect(engine: Engine, names: list[str]) -> tuple[MetaData, list[Table]]:
 
 
 def _encode(value: Any) -> Any:
+    if isinstance(value, uuid.UUID):
+        return str(value)
     if isinstance(value, datetime):
         return value.isoformat()
     if isinstance(value, (date, time)):

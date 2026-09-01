@@ -6,7 +6,7 @@ from pathlib import Path
 
 import sqlalchemy as sa
 
-from scripts.seed import DEFAULT_PATH, SEED_TABLES, _decode
+from scripts.seed import DEFAULT_PATH, SEED_TABLES, _decode, _encode
 
 
 EXPECTED_HANDLES = {
@@ -64,6 +64,22 @@ EXPECTED_CHAPTER_UIDS = {
         "290a798c-aa11-4d8b-815f-a69594e25f01",
     ),
 }
+READY_HANDLES = {
+    'lee-seoyeon',
+    'park-sera',
+    'lee-haeun',
+    'han-somin',
+    'seo-jian',
+}
+UNAVAILABLE_HANDLES = {'yui', 'daeun'}
+CHAPTER_CONTENT_FIELDS = (
+    'chapter_slug',
+    'title',
+    'goal',
+    'turn_limit',
+    'chat_chapter_revision',
+    'synced_at',
+)
 
 
 def _bundle() -> dict:
@@ -81,10 +97,16 @@ def test_seed_loader_decodes_uuid_columns() -> None:
     assert _decode(value, column) == uuid.UUID(value)
 
 
+def test_seed_exporter_encodes_uuid_columns() -> None:
+    value = uuid.UUID("c6fca6ba-406f-4ec2-a3dd-9677f7215dfe")
+
+    assert _encode(value) == str(value)
+
+
 def test_seed_bundle_declares_the_final_catalog_revision_and_table_order() -> None:
     bundle = _bundle()
 
-    assert bundle["alembic_revision"] == "040_character_uid_runtime"
+    assert bundle["alembic_revision"] == "046_opening_audio"
     assert SEED_TABLES.index("character_chapter") == SEED_TABLES.index("character") + 1
     assert bundle["table_order"].index("character_chapter") > bundle["table_order"].index("character")
 
@@ -98,7 +120,7 @@ def test_seed_bundle_preserves_seven_canonical_character_identities() -> None:
     assert "chat_character_id" not in _bundle()["tables"]["character"]["columns"]
 
 
-def test_seed_bundle_contains_twenty_one_empty_fixed_chapter_slots() -> None:
+def test_seed_bundle_contains_twenty_one_fixed_chapter_slots() -> None:
     chapters = _records(_bundle()["tables"]["character_chapter"])
     handles_by_id = EXPECTED_HANDLES
 
@@ -115,16 +137,14 @@ def test_seed_bundle_contains_twenty_one_empty_fixed_chapter_slots() -> None:
         row["id"] == (row["character_id"] - 2) * 3 + row["number"]
         for row in chapters
     )
-    assert all(
-        row[field] is None
-        for row in chapters
-        for field in (
-            "chapter_slug",
-            "title",
-            "goal",
-            "turn_limit",
-            "chat_chapter_revision",
-            "synced_at",
-        )
-    )
+    ready = [row for row in chapters if handles_by_id[row["character_id"]] in READY_HANDLES]
+    unavailable = [
+        row for row in chapters if handles_by_id[row["character_id"]] in UNAVAILABLE_HANDLES
+    ]
+
+    assert len(ready) == 15
+    assert all(row[field] is not None for row in ready for field in CHAPTER_CONTENT_FIELDS)
+    assert {row["turn_limit"] for row in ready} == {10}
+    assert len(unavailable) == 6
+    assert all(row[field] is None for row in unavailable for field in CHAPTER_CONTENT_FIELDS)
     assert "chat_chapter_id" not in _bundle()["tables"]["character_chapter"]["columns"]

@@ -809,7 +809,10 @@ async def test_ensure_run_uses_uid_paths_chapter_uid_and_trusted_user_header(
             chat_svc_timeout_seconds=3,
         ),
     )
-    monkeypatch.setattr(chat_svc, "_voice_set_for", lambda character_id: _async_value("1-ai"))
+    voice_id = "61a12029-bc92-4753-97b5-1eb3c71b962c"
+    monkeypatch.setattr(
+        chat_svc, "_voice_set_for", lambda character_id: _async_value(voice_id)
+    )
     monkeypatch.setattr(chat_svc, "_display_name_for", lambda member_id: _async_value("김도키"))
     monkeypatch.setattr(
         chat_svc,
@@ -836,7 +839,7 @@ async def test_ensure_run_uses_uid_paths_chapter_uid_and_trusted_user_header(
     assert len(idempotency_key) == 32
     assert all(character in "0123456789abcdef" for character in idempotency_key)
     assert json.loads(session_request.content) == {
-        "voiceSet": "1-ai",
+        "voiceSet": voice_id,
         "userDisplayName": "김도키",
         "openingLine": "첫 단계 인사",
     }

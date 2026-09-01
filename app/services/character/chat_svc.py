@@ -375,11 +375,12 @@ async def _settle_pending(member_id: int, character_uid: uuid.UUID) -> None:
 
 
 async def _voice_set_for(character_id: int) -> str | None:
-    """캐릭터에 매핑된 voice-service 보이스 세트("1-ai" 등)를 읽는다.
+    """캐릭터에 매핑된 voice-service의 영구 UUID voice_id를 읽는다.
 
-    정본은 `voice.voice_set` 컬럼이다. 미지정·조회 실패는 None — 세션은 음성 없이
-    열리고(자막 폴백) 통화 자체를 막지 않는다. 여기서 새 세션을 여는 이유는
-    `_accumulate`와 같다 — 이 경로는 요청 세션 밖(SSE·배경)에서도 불린다.
+    레거시 컬럼명은 `voice.voice_set`이지만 값은 voice 이름이 아니라 UUID다.
+    미지정·조회 실패는 None — 세션은 음성 없이 열리고(자막 폴백) 통화 자체를
+    막지 않는다. 여기서 새 세션을 여는 이유는 `_accumulate`와 같다 — 이 경로는
+    요청 세션 밖(SSE·배경)에서도 불린다.
     """
     from sqlalchemy import select
 

@@ -29,9 +29,9 @@ from app.models.character.character_stage import CharacterStage
 from app.models.media.voice import Voice
 from app.services.storage import s3
 
-#: 첫 마디는 인사다. 감정 프로필은 담담한 것으로 고정한다 — 단계마다 다른 감정을
+#: 첫 마디는 인사다. 감정은 담담한 것으로 고정한다 — 단계마다 다른 감정을
 #: 고르기 시작하면 이 스크립트가 연출을 판단하게 되고, 그건 문구를 쓰는 사람 몫이다.
-PROFILE_ID = "neutral"
+EMOTION = "neutral"
 
 
 async def _rows(db) -> list[tuple]:
@@ -100,7 +100,7 @@ async def main(argv: list[str] | None = None) -> int:
                 res = await client.post(
                     f"{base}/api/v1/tts/evaluation",
                     headers=headers,
-                    json={"set": voice_set, "profile_id": PROFILE_ID, "text": line},
+                    json={"voice_id": voice_set, "emotion": EMOTION, "text": line},
                 )
                 if res.status_code != 200:
                     print(f"  {tag:22} 실패 {res.status_code} {res.text[:120]}")
