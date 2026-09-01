@@ -1,7 +1,20 @@
+"""운영 로그를 JSON 한 줄로 stdout 에 내보낸다.
+
+CloudWatch Logs Insights 는 `@message` 전체가 JSON 일 때만 필드를 자동
+추출한다. 예전의 "텍스트 | JSON 꼬리" 포맷은 사람 눈에는 좋았지만 필드
+쿼리(`filter requestId = ...`)가 불가능했다. chat-svc·voice-svc 와 같은
+순수 JSON 한 줄로 맞추고, 필드 이름도 그쪽 관례(camelCase)로 통일한다.
+
+허용목록은 그대로다: 호출부가 `extra=` 로 무엇을 넘기든 `_OPERATIONAL_FIELDS`
+에 있는 것만 나간다 — 대화 내용·프롬프트가 로그로 새는 길을 구조로 막는다.
+호출부는 여전히 snake_case 속성명을 쓰고, camelCase 변환은 출력 시점에만
+일어난다.
+"""
+
 import json
 import logging
 import sys
-
+from datetime import datetime, timezone
 
 _OPERATIONAL_FIELDS = (
     "admitted",
@@ -11,6 +24,7 @@ _OPERATIONAL_FIELDS = (
     "event_id",
     "generation_job_id",
     "member_id",
+    "request_id",
     "run_id",
     "status",
     "status_code",
@@ -18,20 +32,38 @@ _OPERATIONAL_FIELDS = (
 )
 
 
+def _camel(name: str) -> str:
+    head, *rest = name.split("_")
+    return head + "".join(part.title() for part in rest)
+
+
+_FIELD_KEYS = {name: _camel(name) for name in _OPERATIONAL_FIELDS}
+
+
 class OperationalFormatter(logging.Formatter):
-    """Append an allowlisted JSON object for structured operational fields."""
+    """Render one JSON line with allowlisted operational fields."""
 
     def format(self, record: logging.LogRecord) -> str:
-        rendered = super().format(record)
-        fields = {
-            name: getattr(record, name)
-            for name in _OPERATIONAL_FIELDS
-            if getattr(record, name, None) is not None
+        payload: dict[str, object] = {
+            "time": datetime.fromtimestamp(record.created, tz=timezone.utc).isoformat(
+                timespec="milliseconds"
+            ),
+            "level": record.levelname,
+            "logger": record.name,
+            "message": record.getMessage(),
         }
-        if not fields:
-            return rendered
-        return rendered + " | " + json.dumps(
-            fields,
+        for name, key in _FIELD_KEYS.items():
+            value = getattr(record, name, None)
+            if value is not None:
+                payload[key] = value
+        if record.exc_info:
+            payload["error"] = self.formatException(record.exc_info)
+        elif record.exc_text:
+            payload["error"] = record.exc_text
+        if record.stack_info:
+            payload["stack"] = self.formatStack(record.stack_info)
+        return json.dumps(
+            payload,
             default=str,
             ensure_ascii=False,
             separators=(",", ":"),
@@ -41,13 +73,9 @@ class OperationalFormatter(logging.Formatter):
 
 def configure_logging(debug: bool) -> None:
     level = logging.DEBUG if debug else logging.INFO
+    formatter = OperationalFormatter()
     handler = logging.StreamHandler(sys.stdout)
-    handler.setFormatter(
-        OperationalFormatter(
-            "%(asctime)s | %(levelname)-7s | %(name)s | %(message)s",
-            datefmt="%Y-%m-%d %H:%M:%S",
-        )
-    )
+    handler.setFormatter(formatter)
     logging.basicConfig(
         level=level,
         handlers=[handler],
@@ -57,3 +85,9 @@ def configure_logging(debug: bool) -> None:
     logging.getLogger("uvicorn.access").setLevel(logging.INFO)
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("httpcore").setLevel(logging.WARNING)
+
+    # uvicorn 은 lifespan 이 돌기 전에 자기 핸들러를 이미 설치했다. 그 핸들러를
+    # 떼면 access 로그가 사라지므로, 포맷터만 갈아 끼워 같은 JSON 라인으로 맞춘다.
+    for name in ("uvicorn", "uvicorn.error", "uvicorn.access"):
+        for existing in logging.getLogger(name).handlers:
+            existing.setFormatter(formatter)

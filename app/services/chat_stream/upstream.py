@@ -9,6 +9,7 @@ import httpx
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from app.config import Settings
+from app.services.observability.request_context import current_request_id
 
 
 class ChatStreamUnavailable(RuntimeError):
@@ -300,6 +301,10 @@ class ChatSvcUpstream:
             "X-User-Id": str(member_id),
             "X-RQC-Internal-Token": self._settings.chat_svc_internal_token,
         }
+        # 발단 요청의 상관관계 ID. 복구 재개처럼 요청 밖에서 열리는 스트림은
+        # None → 생략 → chat-svc 가 자기 ID 를 만든다.
+        if (request_id := current_request_id()) is not None:
+            headers["X-Request-Id"] = request_id
         if include_content_type:
             headers["Content-Type"] = "application/json"
         return headers
