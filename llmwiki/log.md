@@ -111,3 +111,8 @@ LLM maintenance session의 연속성 기준이다. 최근 entry만 유지하고 
 - `models/chatting/chat_stream_turn.py`의 컬럼 enum 3개(StreamTurnStatus·GenerationExecutionMode·StreamOperationKind)를 서비스에서 모델로 옮겨 유일한 models→services 역전을 해소했다. `services/chat_stream/types.py`는 re-export로 소비자 무변경.
 - `routes/likes.py`의 조회 로직(4-way join·variant 랭킹)을 `services/likes/`로 내려 ADR-0006 3계층에 맞췄다. 라우트 테스트 5건 신설.
 - `models/video/`의 두 성격(레거시 통화 영상 카탈로그 vs 통화 세션 레코드)을 확인하고, 사용자 지시로 **양 트리(api-svc·backoffice) 동시 이동**을 실행했다: `character_video*` → `models/character/`, `video_chatting` → `models/chatting/`, `models/video/` 소멸. ADR-0012·0015 source path 갱신. RAW-MODELS-VIDEO-BOUNDARY-20260901-001.
+
+## 2026-09-01 — chat-svc REST 전송 통합 raw 캡처
+
+- `services/character/chat_svc.py`의 흩어진 HTTP 호출부(매 호출 클라이언트 8곳, base URL 3중, run_id 미인코딩)를 `services/character/chat_svc_http.py`의 `ChatSvcRest`로 통합했다. lifespan이 SSE와 분리된 REST 전용 클라이언트를 만들어 `chat_svc.set_transport()`로 주입하고, 미주입 컨텍스트는 일회용 폴백으로 돈다. 공개 함수의 None-계약은 유지.
+- 결정 근거(별도 클라이언트/모듈 setter/None-계약)와 와이어 변경 2건(quote 인코딩, GET Content-Type 제거)을 raw로 캡처했다. RAW-CHAT-SVC-REST-TRANSPORT-20260901-001, raw/index.md 카탈로그 갱신.
