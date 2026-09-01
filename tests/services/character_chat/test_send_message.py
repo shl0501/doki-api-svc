@@ -1,8 +1,11 @@
+from datetime import datetime, timezone
+
 import pytest
 from fastapi import HTTPException
 from sqlalchemy import func, select
 
 from app.models import Character, ChattingHistory, ChattingRoom, Member, Voice
+from app.models.character.character_chapter import CharacterChapter
 from app.services.character_chat.llm.types import ChatCompletion, LLMError
 from app.services.character_chat.planner import TurnPlanner
 from app.services.character_chat.service import send_message
@@ -39,6 +42,24 @@ async def _seed(db) -> tuple[int, int]:
     db.add_all([character, member])
     await db.flush()
     return member.id, character.id
+
+
+async def _mark_chat_ready(db, character: Character) -> None:
+    db.add_all(
+        [
+            CharacterChapter(
+                character_id=character.id,
+                number=number,
+                title=f"{number}장",
+                goal=f"{number}장 목표",
+                turn_limit=15,
+                chat_chapter_revision=f"chapter-{number}-v1",
+                synced_at=datetime.now(timezone.utc),
+            )
+            for number in (1, 2, 3)
+        ]
+    )
+    await db.flush()
 
 
 async def test_send_message_creates_room_and_persists_turns(db):
@@ -140,13 +161,17 @@ async def test_delegation_failure_never_falls_back_to_local_llm(
 ):
     member_id, character_id = await _seed(db)
     character = await db.get(Character, character_id)
-    character.chat_character_id = "vivian"
-    await db.flush()
+    await _mark_chat_ready(db, character)
 
     async def no_remote_stage(*args, **kwargs):
         return None
 
-    async def ensure_run(*args, **kwargs):
+    async def ensure_run(member_id_arg, ledger_character_id, character_uid):
+        assert (member_id_arg, ledger_character_id, character_uid) == (
+            member_id,
+            character_id,
+            character.character_uid,
+        )
         return "run-1" if run_available else None
 
     async def no_turn(*args, **kwargs):
@@ -166,7 +191,8 @@ async def test_delegation_failure_never_falls_back_to_local_llm(
             planner=_planner_off(),
         )
 
-    assert exc_info.value.status_code == 503
+    assert exc_info.value.status_code == 502
     assert exc_info.value.detail["code"] == "CHAT_DELEGATION_UNAVAILABLE"
+    assert exc_info.value.detail["retryable"] is True
     history_count = await db.scalar(select(func.count()).select_from(ChattingHistory))
     assert history_count == 0

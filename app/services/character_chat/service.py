@@ -15,6 +15,7 @@ from functools import lru_cache
 from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.config import get_settings
 from app.models.character.character import Character
@@ -33,6 +34,7 @@ from app.services.character_chat.llm.types import (
     LLMError,
 )
 from app.services.character import playback
+from app.services.character.availability import is_chat_ready
 from app.services.character.playback import load_playback_context
 from app.services.character.photo_plan import PHOTO_MESSAGE_TYPE, plan_photo
 from app.services.character_chat.persona.drift import compute_drift
@@ -100,12 +102,14 @@ def get_turn_planner() -> TurnPlanner:
 
 
 async def _resolve_character(db: AsyncSession, character_ref: str) -> Character:
-    if character_ref.isdigit():
-        character = await db.get(Character, int(character_ref))
-    else:
-        character = await db.scalar(
-            select(Character).where(Character.handle == character_ref)
-        )
+    identity = (
+        Character.id == int(character_ref)
+        if character_ref.isdigit()
+        else Character.handle == character_ref
+    )
+    character = await db.scalar(
+        select(Character).options(selectinload(Character.chapters)).where(identity)
+    )
     if character is None or not character.handle:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="캐릭터를 찾을 수 없습니다."
@@ -183,10 +187,11 @@ def _delegation_unavailable(
         reason,
     )
     return HTTPException(
-        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        status_code=status.HTTP_502_BAD_GATEWAY,
         detail={
             "code": "CHAT_DELEGATION_UNAVAILABLE",
             "message": "대화 서비스를 일시적으로 사용할 수 없습니다. 잠시 후 다시 시도해 주세요.",
+            "retryable": True,
         },
         headers={"Retry-After": "1"},
     )
@@ -218,11 +223,8 @@ async def send_message(
         db, member_id=member_id, character_id=character.id
     )
 
-    # 대화를 chat-svc 가 맡는 캐릭터인가. 이 값이 이 아래 여러 갈래를 가른다.
-    # 정본은 `character.chat_character_id` 컬럼 하나다. 035 마이그레이션으로 handle 과
-    # 같은 값이 됐고, 코드 상수 폴백은 없앴다.
-    chat_slug = character.chat_character_id
-    is_delegated = chat_slug is not None
+    # 세 chapter slot의 catalog snapshot이 완전한 캐릭터만 chat-svc에 위임한다.
+    is_delegated = is_chat_ready(character.chapters)
 
     # 플래너는 감정·상황 태그를 뽑아 **클립 선택에만** 쓰인다. 위임 캐릭터는 입이
     # 움직이는 세그먼트로 돌아서 클립을 안 고르므로, 1~2초를 그냥 버리는 셈이다.
@@ -304,7 +306,9 @@ async def send_message(
     # 대화로 오인하고 두 저장소의 여정은 더 벌어지므로 명시적인 재시도 오류를 낸다.
     delegated: list[str] | None = None
     if is_delegated:
-        run_id = await chat_svc.ensure_run(member_id, character.id, slug=chat_slug)
+        run_id = await chat_svc.ensure_run(
+            member_id, character.id, character.character_uid
+        )
         if not run_id:
             raise _delegation_unavailable(
                 room_id=room.id, character_id=character.id, reason="ensure_run"

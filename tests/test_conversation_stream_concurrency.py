@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import AsyncIterator, Callable
+from datetime import datetime, timezone
 from urllib.parse import unquote
 
 import httpx
@@ -25,6 +26,7 @@ from app.services.chat_stream.recovery import ChatStreamRecovery
 from app.services.chat_stream.upstream import ChatSvcUpstream
 from app.config import get_settings
 from app.models.character.character import Character
+from app.models.character.character_chapter import CharacterChapter
 from app.models.media.voice import Voice
 from app.models.member.member import Member
 
@@ -218,8 +220,18 @@ async def _seed_stream_turns(maker, count: int) -> list[tuple[int, str, str]]:
             character = Character(
                 name=f"Character {index}",
                 handle=handle,
-                chat_character_id=f"chat-{index}",
                 voice=Voice(description=f"voice-{index}"),
+            )
+            character.chapters.extend(
+                CharacterChapter(
+                    number=number,
+                    title=f"{number}장",
+                    goal=f"{number}장 목표",
+                    turn_limit=15,
+                    chat_chapter_revision=f"chapter-{number}-v1",
+                    synced_at=datetime.now(timezone.utc),
+                )
+                for number in (1, 2, 3)
             )
             db.add_all([member, character])
             await db.flush()
@@ -391,12 +403,12 @@ async def test_distinct_concurrent_posts_reach_ensure_run_without_global_admissi
     targets = await _seed_stream_turns(maker, 8)
     all_ensures_entered = asyncio.Event()
     release_ensures = asyncio.Event()
-    ensure_calls: list[tuple[int, int, str]] = []
+    ensure_calls = []
     upstream_requests: list[dict[str, object]] = []
     streams: list[_Chunks] = []
 
-    async def ensure_run(member_id: int, character_id: int, slug: str) -> str:
-        ensure_calls.append((member_id, character_id, slug))
+    async def ensure_run(member_id: int, character_id: int, character_uid) -> str:
+        ensure_calls.append((member_id, character_id, character_uid))
         if len(ensure_calls) == len(targets):
             all_ensures_entered.set()
         await release_ensures.wait()
