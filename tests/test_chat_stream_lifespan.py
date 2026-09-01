@@ -50,6 +50,19 @@ class RecordingUpstream:
         type(self).instances.append(self)
 
 
+class RecordingRest:
+    instances: list["RecordingRest"] = []
+
+    def __init__(self, client, settings):
+        self.client = client
+        self.settings = settings
+        type(self).instances.append(self)
+
+
+#: lifespan 이 `chat_svc.set_transport` 를 부른 값들 — 기동 때 전송, 종료 때 None.
+TRANSPORT_CALLS: list[object] = []
+
+
 class RecordingCapacity:
     instances: list["RecordingCapacity"] = []
 
@@ -121,14 +134,23 @@ def _install_lifecycle_doubles(monkeypatch, events: list[str]) -> SimpleNamespac
 
     RecordingClient.instances.clear()
     RecordingUpstream.instances.clear()
+    RecordingRest.instances.clear()
     RecordingCapacity.instances.clear()
     RecordingRecovery.instances.clear()
     RecordingRecovery.start_error = None
     RecordingClient.close_error = None
     RecordingClient.events = events
+    TRANSPORT_CALLS.clear()
+
+    def record_set_transport(value):
+        TRANSPORT_CALLS.append(value)
+        events.append("transport.set" if value is not None else "transport.clear")
+
     monkeypatch.setattr(main, "get_settings", lambda: settings)
     monkeypatch.setattr(main, "httpx", httpx, raising=False)
     monkeypatch.setattr(httpx, "AsyncClient", RecordingClient)
+    monkeypatch.setattr(main, "ChatSvcRest", RecordingRest, raising=False)
+    monkeypatch.setattr(main.chat_svc, "set_transport", record_set_transport)
     monkeypatch.setattr(main, "ChatSvcUpstream", RecordingUpstream, raising=False)
     monkeypatch.setattr(main, "StreamCapacity", RecordingCapacity, raising=False)
     monkeypatch.setattr(main, "ChatStreamRecovery", RecordingRecovery, raising=False)
@@ -151,17 +173,34 @@ def test_lifespan_constructs_shared_resources_and_closes_in_order(monkeypatch):
 
     assert events == [
         "logging",
+        "transport.set",
         "recovery.start",
         "recovery.shutdown",
         "client.close",
+        "transport.clear",
+        "client.close",
         "engine.dispose",
     ]
-    assert len(RecordingClient.instances) == 1
+    # REST 용(먼저)과 SSE 용(나중) — 풀·타임아웃 성격이 달라 나눠 갖는다.
+    assert len(RecordingClient.instances) == 2
     assert len(RecordingUpstream.instances) == 1
+    assert len(RecordingRest.instances) == 1
     assert len(RecordingCapacity.instances) == 1
     assert len(RecordingRecovery.instances) == 1
 
-    client = RecordingClient.instances[0]
+    rest_client = RecordingClient.instances[0]
+    assert rest_client.kwargs["timeout"] == settings.chat_svc_timeout_seconds
+    rest_limits = rest_client.kwargs["limits"]
+    assert isinstance(rest_limits, httpx.Limits)
+    assert rest_limits.max_connections == 20
+    assert rest_limits.max_keepalive_connections == 10
+
+    rest = RecordingRest.instances[0]
+    assert rest.client is rest_client
+    # 기동 때 전송을 꽂고, 종료 때 None 으로 뽑는다.
+    assert TRANSPORT_CALLS == [rest, None]
+
+    client = RecordingClient.instances[1]
     limits = client.kwargs["limits"]
     assert isinstance(limits, httpx.Limits)
     assert limits.max_connections == settings.chat_stream_http_max_connections
@@ -233,7 +272,14 @@ def test_lifespan_cleans_up_when_resource_construction_fails(monkeypatch, failin
         with TestClient(main.create_app(), base_url="http://localhost"):
             pass
 
-    assert events == ["logging", "client.close", "engine.dispose"]
+    assert events == [
+        "logging",
+        "transport.set",
+        "client.close",
+        "transport.clear",
+        "client.close",
+        "engine.dispose",
+    ]
 
 
 def test_lifespan_disposes_engine_when_partial_client_cleanup_fails(monkeypatch):
@@ -251,7 +297,14 @@ def test_lifespan_disposes_engine_when_partial_client_cleanup_fails(monkeypatch)
         with TestClient(main.create_app(), base_url="http://localhost"):
             pass
 
-    assert events == ["logging", "client.close", "engine.dispose"]
+    assert events == [
+        "logging",
+        "transport.set",
+        "client.close",
+        "transport.clear",
+        "client.close",
+        "engine.dispose",
+    ]
 
 
 def test_startup_recovery_failure_is_logged_and_health_still_serves(monkeypatch, caplog):

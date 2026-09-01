@@ -126,6 +126,9 @@ def test_dev_proxy_reuses_lifespan_owned_upstream_client(monkeypatch):
     app.dependency_overrides[get_member_id_allow_dev] = lambda: 42
     try:
         with TestClient(app, base_url="http://localhost") as client:
+            # lifespan 이 만드는 클라이언트(REST + SSE)까지가 기준선이다.
+            # 스트림 요청이 이 수를 늘리면 프록시가 요청마다 만들고 있는 것이다.
+            lifespan_owned = len(created_clients)
             response = client.post(
                 "/api/v1/dev/chat/runs/run_1/messages:stream",
                 json={
@@ -138,7 +141,7 @@ def test_dev_proxy_reuses_lifespan_owned_upstream_client(monkeypatch):
 
     assert response.status_code == 200
     assert response.content == upstream_stream.chunks[0]
-    assert len(created_clients) == 1
+    assert len(created_clients) == lifespan_owned
 
 
 def test_get_events_forwards_last_event_id(monkeypatch):

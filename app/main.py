@@ -18,6 +18,8 @@ from app.logging_config import configure_logging
 from app.middleware.request_logging import RequestLoggingMiddleware
 from app.services.observability import ai_log, events
 from app.middleware.security_headers import SecurityHeadersMiddleware
+from app.services.character import chat_svc
+from app.services.character.chat_svc_http import ChatSvcRest
 from app.services.chat_stream.capacity import StreamCapacity
 from app.services.chat_stream.persistence import apply_stream_frame
 from app.services.chat_stream.recovery import ChatStreamRecovery
@@ -57,6 +59,16 @@ async def lifespan(app: FastAPI):
         events.start()
     # AI 판단을 메모리 링 버퍼에 담는다. 개발용 페이지가 이걸 읽는다.
     ai_log.install()
+
+    # chat-svc REST(journey 조회·run 열기·정산·턴). SSE 풀과 분리한다 — SSE 풀은
+    # `validate_security_settings` 가 스트림+복구 수만큼 커넥션을 보장하는 전용
+    # 풀이고, 기본 타임아웃도 read=None 이라 REST 에 그대로 쓰면 위험하다.
+    # limits 는 턴당 수 건 + 배경 정산 수준이라 설정으로 빼지 않고 여기 박는다.
+    rest_client = httpx.AsyncClient(
+        timeout=settings.chat_svc_timeout_seconds,
+        limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
+    )
+    chat_svc.set_transport(ChatSvcRest(rest_client, settings))
 
     # chat-svc SSE 중계. 클라이언트 하나당 커넥션을 새로 열면 풀이 터지므로
     # 프로세스 수명 동안 httpx 클라이언트 하나를 공유한다. read=None 이라
@@ -100,8 +112,14 @@ async def lifespan(app: FastAPI):
             if recovery is None and client is not None:
                 await client.aclose()
         finally:
-            await events.stop()
-            await engine.dispose()
+            try:
+                # 뽑기를 닫기보다 먼저 — 종료 중에 시작되는 배경 정산은 닫힌 공유
+                # 클라이언트 대신 일회용 폴백으로 돈다.
+                chat_svc.set_transport(None)
+                await rest_client.aclose()
+            finally:
+                await events.stop()
+                await engine.dispose()
 
 
 def create_app() -> FastAPI:
