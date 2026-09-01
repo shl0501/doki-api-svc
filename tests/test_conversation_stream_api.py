@@ -19,6 +19,7 @@ from app.api.deps import get_required_member_id
 from app.api.schemas.chat_stream import ChatStreamRequest
 from app.db.base import Base
 from app.models.character.character import Character
+from app.models.character.character_chapter import CharacterChapter
 from app.models.chatting.chat_stream_turn import ChatStreamTurn
 from app.models.member.member import Member
 from app.models.media.voice import Voice
@@ -49,14 +50,25 @@ async def db():
 
 
 async def _seed_character(
-    db: AsyncSession, *, handle: str, chat_character_id: str | None
+    db: AsyncSession, *, handle: str, chat_ready: bool
 ) -> Character:
     character = Character(
         name="캐릭터",
         handle=handle,
-        chat_character_id=chat_character_id,
         voice=Voice(description=f"{handle} voice"),
     )
+    if chat_ready:
+        character.chapters.extend(
+            CharacterChapter(
+                number=number,
+                title=f"{number}장",
+                goal=f"{number}장 목표",
+                turn_limit=15,
+                chat_chapter_revision=f"chapter-{number}-v1",
+                synced_at=datetime.now(timezone.utc),
+            )
+            for number in (1, 2, 3)
+        )
     db.add(character)
     await db.flush()
     return character
@@ -269,7 +281,7 @@ async def _seed_member_and_character(
         character = await _seed_character(
             session,
             handle="luna" if delegated else "local",
-            chat_character_id="chat-luna" if delegated else None,
+            chat_ready=delegated,
         )
         await session.commit()
         return character
@@ -285,7 +297,7 @@ async def _seed_turn(
     async with maker() as session:
         session.add(Member(id=member_id, nickname=f"owner-{member_id}"))
         character = await _seed_character(
-            session, handle=handle, chat_character_id=f"chat-{handle}"
+            session, handle=handle, chat_ready=True
         )
         context = await resolve_stream_context(
             session, member_id=member_id, character_ref=handle
@@ -460,7 +472,7 @@ async def test_missing_authorization_returns_401_before_character_or_upstream_lo
 
 @pytest.mark.asyncio
 async def test_stream_context_resolves_numeric_id_and_handle_to_immutable_scalars(db):
-    delegated = await _seed_character(db, handle="luna", chat_character_id="chat-luna")
+    delegated = await _seed_character(db, handle="luna", chat_ready=True)
     await db.commit()
 
     by_id = await resolve_stream_context(db, member_id=42, character_ref=str(delegated.id))
@@ -469,7 +481,7 @@ async def test_stream_context_resolves_numeric_id_and_handle_to_immutable_scalar
     assert by_id == by_handle
     assert by_id.character_id == delegated.id
     assert by_id.character_handle == "luna"
-    assert by_id.chat_character_id == "chat-luna"
+    assert by_id.character_uid == delegated.character_uid
     assert by_id.chatting_room_id > 0
 
     with pytest.raises(AttributeError):
@@ -478,7 +490,7 @@ async def test_stream_context_resolves_numeric_id_and_handle_to_immutable_scalar
 
 @pytest.mark.asyncio
 async def test_stream_context_rejects_missing_and_non_delegated_characters(db):
-    non_delegated = await _seed_character(db, handle="local", chat_character_id=None)
+    non_delegated = await _seed_character(db, handle="local", chat_ready=False)
     await db.commit()
 
     with pytest.raises(HTTPException) as missing:
@@ -497,7 +509,7 @@ async def test_stream_context_rejects_missing_and_non_delegated_characters(db):
 async def test_post_stream_admits_and_relays_canonical_frames_with_trusted_arguments(
     monkeypatch, maker
 ):
-    await _seed_member_and_character(maker)
+    character = await _seed_member_and_character(maker)
     upstream_frames = [
         _accepted(),
         b": keepalive\n\n",
@@ -513,8 +525,12 @@ async def test_post_stream_admits_and_relays_canonical_frames_with_trusted_argum
     })
     recovery = FakeRecovery()
 
-    async def fake_ensure_run(member_id, character_id, slug):
-        assert (member_id, character_id, slug) == (42, 1, "chat-luna")
+    async def fake_ensure_run(member_id, character_id, character_uid):
+        assert (member_id, character_id, character_uid) == (
+            42,
+            character.id,
+            character.character_uid,
+        )
         return "run-1"
 
     monkeypatch.setattr(conversation_stream.chat_svc, "ensure_run_for_stream", fake_ensure_run)
@@ -1049,7 +1065,7 @@ async def test_reconnect_hides_turns_owned_by_another_member_or_character(monkey
     _, turn_id = await _seed_turn(maker)
     async with maker() as session:
         session.add(Member(id=99, nickname="other"))
-        await _seed_character(session, handle="nova", chat_character_id="chat-nova")
+        await _seed_character(session, handle="nova", chat_ready=True)
         await session.commit()
 
     upstream = FakeUpstream([])
@@ -1233,7 +1249,9 @@ async def test_ensure_run_connection_failure_returns_safe_502(monkeypatch, maker
         get_settings.cache_clear()
 
     assert response.status_code == 502
-    assert response.json() == {"detail": {"code": "CHAT_STREAM_UNAVAILABLE"}}
+    assert response.json() == {
+        "detail": {"code": "CHAT_STREAM_UNAVAILABLE", "retryable": True}
+    }
     assert capacity.active == 0
     assert upstream.message_calls == []
 
@@ -1267,7 +1285,9 @@ async def test_ensure_run_failure_does_not_leave_an_unbound_pending_turn(monkeyp
         get_settings.cache_clear()
 
     assert response.status_code == 502
-    assert response.json() == {"detail": {"code": "CHAT_STREAM_UNAVAILABLE"}}
+    assert response.json() == {
+        "detail": {"code": "CHAT_STREAM_UNAVAILABLE", "retryable": True}
+    }
     async with maker() as session:
         pending = await session.scalar(
             select(ChatStreamTurn).where(

@@ -4,6 +4,7 @@ from typing import Literal
 
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy.engine import URL
 
 DEV_JWT_SECRET = "dokilabs-dev-secret-change-in-production"
 MIN_JWT_SECRET_LENGTH = 32
@@ -183,17 +184,21 @@ class Settings(BaseSettings):
 
     @property
     def database_url(self) -> str:
-        return (
-            f"postgresql+asyncpg://{self.postgres_user}:{self.postgres_password}"
-            f"@{self.postgres_host}:{self.postgres_port}/{self.postgres_db}"
-        )
+        return self._database_url("postgresql+asyncpg")
 
     @property
     def database_url_sync(self) -> str:
-        return (
-            f"postgresql+psycopg://{self.postgres_user}:{self.postgres_password}"
-            f"@{self.postgres_host}:{self.postgres_port}/{self.postgres_db}"
-        )
+        return self._database_url("postgresql+psycopg")
+
+    def _database_url(self, drivername: str) -> str:
+        return URL.create(
+            drivername=drivername,
+            username=self.postgres_user,
+            password=self.postgres_password,
+            host=self.postgres_host,
+            port=self.postgres_port,
+            database=self.postgres_db,
+        ).render_as_string(hide_password=False)
 
     @property
     def cors_origin_list(self) -> list[str]:

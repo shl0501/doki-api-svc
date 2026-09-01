@@ -118,7 +118,7 @@ async def test_public_chapters_include_chapter_uid_but_profile_does_not(client, 
     chapter_uid = uuid.uuid4()
     db.add(CharacterChapter(
         character_id=cid, number=1, chapter_uid=chapter_uid,
-        chat_chapter_id="CHAPTER_1", title="1장", goal="1장의 목표", turn_limit=15,
+        chapter_slug="CHAPTER_1", title="1장", goal="1장의 목표", turn_limit=15,
     ))
     await db.flush()
 
@@ -127,7 +127,7 @@ async def test_public_chapters_include_chapter_uid_but_profile_does_not(client, 
     assert chapters.json()["chapters"][0] == {
         "number": 1,
         "chapterUid": str(chapter_uid),
-        "chatChapterId": "CHAPTER_1",
+        "chapterSlug": "CHAPTER_1",
         "title": "1장",
         "goal": "1장의 목표",
         "turnLimit": 15,

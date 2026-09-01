@@ -1,7 +1,7 @@
 {
  "format": "dokilabs-seed/1",
  "exported_at": "2026-08-28T08:59:08+00:00",
- "alembic_revision": "038_character_catalog",
+ "alembic_revision": "040_character_uid_runtime",
  "table_order": [
   "credit_package",
   "media",
@@ -6672,7 +6672,6 @@
     "likes",
     "tmi",
     "call_enabled",
-    "chat_character_id",
     "character_uid",
     "is_active"
    ],
@@ -6691,7 +6690,6 @@
      "흐린 날의 하늘, 따뜻한 아메리카노, 야구장 조명이 켜지는 순간, 뮤지컬 커튼콜",
      "본 뮤지컬 티켓은 한 장도 안 버리고 필름 통에 모아둔다. 야구는 응원팀 지는 날에도 끝까지 남아서 본다.",
      true,
-     "lee-seoyeon",
      "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
      true
     ],
@@ -6709,7 +6707,6 @@
      "여름 저녁의 바람, 라무네, 오래된 서점",
      "편의점 삼각김밥을 종류별로 다 먹어보는 게 이번 학기 목표다.",
      false,
-     null,
      "ca032208-a974-58be-943f-c649315bea1d",
      true
     ],
@@ -6727,7 +6724,6 @@
      "베이스가 깔리는 하우스 음악, 새벽 네 시의 한강, 시험 끝난 날의 진토닉",
      "전날 클럽에서 새벽까지 놀아도 다음 날 아침 9시 강의는 한 번도 빠진 적이 없다.",
      true,
-     "park-sera",
      "79a8a81a-aa02-4a97-b4de-36e37bd923ae",
      true
     ],
@@ -6745,7 +6741,6 @@
      "비 오는 날 카페 창가, 갓 나온 스콘, 형광펜으로 밑줄 긋기",
      "마음에 든 책은 같은 판본을 두 권 산다. 한 권은 밑줄용, 한 권은 보관용.",
      true,
-     "lee-haeun",
      "481c1c0e-d1c8-46c1-bd9c-823660c1e39a",
      true
     ],
@@ -6763,7 +6758,6 @@
      "튜닝이 딱 맞은 순간, 관객이 따라 부를 때, 공연 끝나고 먹는 국밥",
      "목 관리한다고 아이스 음료를 끊었지만 여름에는 두 번 정도 무너진다.",
      true,
-     "han-somin",
      "b505a441-2f48-4616-9c87-d6a16589d7b5",
      true
     ],
@@ -6781,7 +6775,6 @@
      "여름 물냄새, 연승 중의 텐션, 게임 끝나고 마시는 콜라",
      "피시방 205번 자리만 고집한다. 그 자리에서 진 적이 없다고 믿는다.",
      false,
-     null,
      "4f2bfbbb-5ddb-5377-8e7d-898f56c731ec",
      true
     ],
@@ -6799,7 +6792,6 @@
      "해질녘 골목 그림자, 리넨 셔츠의 촉감, 필사하다 만난 문장",
      "산 옷보다 못 산 옷을 더 오래 기억한다. 그 목록만 적는 노트가 따로 있다.",
      true,
-     "seo-jian",
      "d52fae6c-e439-4b47-beb7-8c00485be58f",
      true
     ]
@@ -74147,7 +74139,7 @@
     "chapter_uid",
     "character_id",
     "number",
-    "chat_chapter_id",
+    "chapter_slug",
     "title",
     "goal",
     "turn_limit",

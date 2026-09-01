@@ -84,7 +84,7 @@ def test_seed_loader_decodes_uuid_columns() -> None:
 def test_seed_bundle_declares_the_final_catalog_revision_and_table_order() -> None:
     bundle = _bundle()
 
-    assert bundle["alembic_revision"] == "038_character_catalog"
+    assert bundle["alembic_revision"] == "040_character_uid_runtime"
     assert SEED_TABLES.index("character_chapter") == SEED_TABLES.index("character") + 1
     assert bundle["table_order"].index("character_chapter") > bundle["table_order"].index("character")
 
@@ -95,12 +95,7 @@ def test_seed_bundle_preserves_seven_canonical_character_identities() -> None:
     assert {record["id"]: record["handle"] for record in records} == EXPECTED_HANDLES
     assert {record["handle"]: record["character_uid"] for record in records} == EXPECTED_UIDS
     assert all(record["is_active"] is True for record in records)
-    assert {
-        record["handle"]: record["chat_character_id"] for record in records
-    } == {
-        handle: None if handle in {"yui", "daeun"} else handle
-        for handle in EXPECTED_HANDLES.values()
-    }
+    assert "chat_character_id" not in _bundle()["tables"]["character"]["columns"]
 
 
 def test_seed_bundle_contains_twenty_one_empty_fixed_chapter_slots() -> None:
@@ -124,7 +119,7 @@ def test_seed_bundle_contains_twenty_one_empty_fixed_chapter_slots() -> None:
         row[field] is None
         for row in chapters
         for field in (
-            "chat_chapter_id",
+            "chapter_slug",
             "title",
             "goal",
             "turn_limit",
@@ -132,3 +127,4 @@ def test_seed_bundle_contains_twenty_one_empty_fixed_chapter_slots() -> None:
             "synced_at",
         )
     )
+    assert "chat_chapter_id" not in _bundle()["tables"]["character_chapter"]["columns"]
