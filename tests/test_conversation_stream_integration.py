@@ -12,9 +12,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.ext.compiler import compiles
 
 import app.models  # noqa: F401 — register every model before creating the test schema.
-from app.api.deps import get_member_id_allow_dev, get_required_member_id
+from app.api.deps import get_member_id_allow_dev
 from app.api.routes import conversation_stream
-import app.main as main
 from app.db.base import Base
 from app.db.session import get_db
 from app.main import create_app
@@ -30,7 +29,6 @@ from app.services.character_chat.service import get_chat_llm_client, get_turn_pl
 from app.services.chat_stream.capacity import StreamCapacity
 from app.services.chat_stream.context import resolve_stream_context
 from app.services.chat_stream.ledger import ChatStreamLedger
-from app.services.chat_stream.recovery import ChatStreamRecovery
 from app.services.chat_stream.upstream import ChatSvcUpstream
 from app.services.chat_stream.types import GenerationExecutionMode, StreamTurnStatus
 from app.config import get_settings
@@ -272,14 +270,12 @@ def _app_with_stream_resources(
     *,
     maker,
     upstream: ChatSvcUpstream,
-    recovery: ChatStreamRecovery,
     capacity: StreamCapacity | None = None,
 ):
     monkeypatch.setattr(conversation_stream, "AsyncSessionLocal", maker)
     app = create_app()
     app.state.chat_stream_upstream = upstream
     app.state.chat_stream_capacity = capacity or StreamCapacity(limit=100)
-    app.state.chat_stream_recovery = recovery
     return app
 
 
@@ -318,7 +314,7 @@ async def _wait_for_turn_status(
 
 
 @pytest.mark.asyncio
-async def test_production_stream_persists_fragmented_success_end_to_end(
+async def test_production_stream_relays_fragmented_success_end_to_end(
     monkeypatch, maker
 ):
     _configure(monkeypatch, enabled=True)
@@ -355,15 +351,10 @@ async def test_production_stream_persists_fragmented_success_end_to_end(
 
     client = httpx.AsyncClient(transport=httpx.MockTransport(chat_svc))
     upstream = ChatSvcUpstream(client, get_settings())
-    recovery = ChatStreamRecovery(
-        session_factory=maker,
-        upstream=upstream,
-    )
     app = _app_with_stream_resources(
         monkeypatch,
         maker=maker,
         upstream=upstream,
-        recovery=recovery,
     )
     ensure_run_calls = []
 
@@ -386,7 +377,6 @@ async def test_production_stream_persists_fragmented_success_end_to_end(
             },
         )
     finally:
-        await recovery.shutdown()
         await client.aclose()
 
     assert response.status_code == 200
@@ -408,6 +398,8 @@ async def test_production_stream_persists_fragmented_success_end_to_end(
     assert headers["x-user-id"] == "42"
     assert headers["x-rqc-internal-token"] == "integration-internal-token"
 
+    # The relay never writes history or terminal state; chat-svc delivers the
+    # terminal event through the internal endpoint instead.
     async with maker() as db:
         turn = await db.get(ChatStreamTurn, response.headers["x-chat-turn-id"])
         rows = list(
@@ -420,296 +412,13 @@ async def test_production_stream_persists_fragmented_success_end_to_end(
         room = await db.get(ChattingRoom, room_id)
 
     assert turn is not None
-    assert turn.status == StreamTurnStatus.COMPLETED
-    assert turn.generation_job_id == "job-7"
-    assert turn.last_event_id == 3
-    assert turn.terminal_event_id == 3
-    assert [(row.sender_type, row.content) for row in rows] == [
-        ("user", "hello"),
-        ("character", "Hello."),
-        ("character", "How are you?"),
-    ]
+    assert turn.status == StreamTurnStatus.PENDING
+    assert turn.generation_job_id is None
+    assert turn.terminal_event_id is None
+    assert rows == []
     assert room is not None
-    assert room.last_chatting_id == rows[-1].id
+    assert room.last_chatting_id is None
     assert stream.closed is True
-
-
-@pytest.mark.asyncio
-async def test_disconnect_schedules_recovery_and_startup_scan_is_idempotent(
-    monkeypatch, maker
-):
-    _configure(monkeypatch, enabled=True)
-    room_id, turn_id = await _seed_turn(
-        maker,
-        member_id=42,
-        handle="luna",
-        client_message_id="client-recover",
-        run_id="run-recover",
-    )
-    accepted = _accepted("job-recover", mode="worker")
-    output_ready = _output_ready(
-        "job-recover", ["Recovered once."], event_id=2
-    )
-    downstream_disconnect = asyncio.Event()
-    upstream_release = asyncio.Event()
-    streams: list[httpx.AsyncByteStream] = []
-    calls: list[dict[str, object]] = []
-
-    async def chat_svc(request: httpx.Request) -> httpx.Response:
-        calls.append(
-            {
-                "method": request.method,
-                "url": str(request.url),
-                "last_event_id": request.headers.get("last-event-id"),
-            }
-        )
-        if request.method == "POST":
-            stream = _DisconnectingStream(accepted, upstream_release)
-        else:
-            stream = _Chunks([output_ready[:9], output_ready[9:]])
-        streams.append(stream)
-        if request.method == "GET":
-            assert streams[0].closed is True
-            assert upstream_release.is_set() is False
-        return httpx.Response(
-            200, headers={"Content-Type": "text/event-stream"}, stream=stream
-        )
-
-    client = httpx.AsyncClient(transport=httpx.MockTransport(chat_svc))
-    upstream = ChatSvcUpstream(client, get_settings())
-    recovery = ChatStreamRecovery(
-        session_factory=maker,
-        upstream=upstream,
-    )
-    app = _app_with_stream_resources(
-        monkeypatch,
-        maker=maker,
-        upstream=upstream,
-        recovery=recovery,
-        capacity=StreamCapacity(limit=2),
-    )
-
-    try:
-        async def ensure_run(member_id: int, character_id: int, character_uid) -> str:
-            return "run-recover"
-
-        monkeypatch.setattr(conversation_stream.chat_svc, "ensure_run_for_stream", ensure_run)
-        exchange = _ASGIExchange(
-            app,
-            method="POST",
-            path="/api/v1/conversations/luna/messages:stream",
-            headers={
-                "Authorization": f"Bearer {create_access_token(42)}",
-                "Content-Type": "application/json",
-            },
-            body=json.dumps(
-                {"message": "hello", "client_message_id": "client-recover"}
-            ).encode(),
-            downstream_disconnect=downstream_disconnect,
-        )
-        request_task = asyncio.create_task(exchange.run())
-        await exchange.started.wait()
-        await exchange.body_sent.wait()
-        assert not request_task.done()
-        assert streams[0].closed is False
-
-        downstream_disconnect.set()
-        await asyncio.wait_for(request_task, timeout=1.0)
-        assert streams[0].closed is True
-        assert upstream_release.is_set() is False
-
-        await _wait_until(lambda: len(calls) == 2)
-        await _wait_until(lambda: not recovery.active_turn_ids)
-
-        async with maker() as db:
-            turn = await db.get(ChatStreamTurn, turn_id)
-            rows = list(
-                await db.scalars(
-                    select(ChattingHistory)
-                    .where(ChattingHistory.chatting_room_id == room_id)
-                    .order_by(ChattingHistory.id)
-                )
-            )
-        assert exchange.status == 200
-        assert bytes(exchange.response_body) == accepted
-        assert calls == [
-            {
-                "method": "POST",
-                "url": "http://chat-svc.test/v1/runs/run-recover/messages:stream",
-                "last_event_id": None,
-            },
-            {
-                "method": "GET",
-                "url": "http://chat-svc.test/v1/runs/run-recover/events",
-                "last_event_id": "1",
-            },
-        ]
-        assert turn is not None
-        assert turn.status == StreamTurnStatus.COMPLETED
-        assert [(row.sender_type, row.content) for row in rows] == [
-            ("user", "hello"),
-            ("character", "Recovered once."),
-        ]
-
-        second_recovery = ChatStreamRecovery(
-            session_factory=maker,
-            upstream=upstream,
-        )
-        await second_recovery.start_unfinished()
-        assert second_recovery.active_turn_ids == frozenset()
-        await second_recovery.shutdown()
-
-        async with maker() as db:
-            rows_after_restart = list(
-                await db.scalars(
-                    select(ChattingHistory)
-                    .where(ChattingHistory.chatting_room_id == room_id)
-                    .order_by(ChattingHistory.id)
-                )
-            )
-        assert len(rows_after_restart) == 2
-        assert streams[0].closed is True
-        assert streams[1].closed is True
-    finally:
-        await recovery.shutdown()
-        await client.aclose()
-
-
-@pytest.mark.asyncio
-async def test_lifespan_startup_recovery_replays_terminal_event_without_duplicate_history(
-    monkeypatch, maker
-):
-    _configure(monkeypatch, enabled=True)
-    room_id, turn_id = await _seed_turn(
-        maker,
-        member_id=42,
-        handle="luna",
-        client_message_id="client-stale",
-        run_id="run-stale",
-    )
-    async with maker() as db:
-        await ChatStreamLedger.record_accepted(
-            db,
-            turn_id=turn_id,
-            event_id=1,
-            generation_job_id="job-stale",
-            attempt=1,
-            execution_mode=GenerationExecutionMode.WORKER,
-        )
-        await db.commit()
-
-    output_ready = _output_ready(
-        "job-stale", ["Recovered once."], event_id=2
-    )
-    first_release = asyncio.Event()
-    second_release = asyncio.Event()
-    calls: list[dict[str, object]] = []
-    streams: list[_Chunks] = []
-
-    class _ReleasedStream(_Chunks):
-        def __init__(self, release: asyncio.Event):
-            super().__init__([output_ready])
-            self.release = release
-
-        async def __aiter__(self) -> AsyncIterator[bytes]:
-            await self.release.wait()
-            async for chunk in super().__aiter__():
-                yield chunk
-
-    async def chat_svc(request: httpx.Request) -> httpx.Response:
-        assert request.method == "GET"
-        assert request.url.path.endswith("/events")
-        calls.append(
-            {
-                "url": str(request.url),
-                "last_event_id": request.headers.get("last-event-id"),
-            }
-        )
-        release = first_release if len(calls) == 1 else second_release
-        stream = _ReleasedStream(release)
-        streams.append(stream)
-        return httpx.Response(
-            200, headers={"Content-Type": "text/event-stream"}, stream=stream
-        )
-
-    real_async_client = httpx.AsyncClient
-    clients: list[httpx.AsyncClient] = []
-
-    def async_client_factory(*args, **kwargs):
-        kwargs["transport"] = httpx.MockTransport(chat_svc)
-        client = real_async_client(*args, **kwargs)
-        clients.append(client)
-        return client
-
-    class _Engine:
-        async def dispose(self) -> None:
-            return None
-
-    monkeypatch.setattr(main.httpx, "AsyncClient", async_client_factory)
-    monkeypatch.setattr(main, "AsyncSessionLocal", maker)
-    monkeypatch.setattr(main, "engine", _Engine())
-
-    first_app = main.create_app()
-    async with first_app.router.lifespan_context(first_app):
-        first_recovery = first_app.state.chat_stream_recovery
-        await _wait_until(lambda: len(calls) == 1)
-        assert calls[0] == {
-            "url": "http://chat-svc.test/v1/runs/run-stale/events",
-            "last_event_id": "1",
-        }
-
-        # A second startup can overlap a stale first recovery before its terminal
-        # commit; retry/restart delivery of the same event must remain idempotent.
-        second_app = main.create_app()
-        async with second_app.router.lifespan_context(second_app):
-            second_recovery = second_app.state.chat_stream_recovery
-            await _wait_until(lambda: len(calls) == 2)
-            assert calls[1] == {
-                "url": "http://chat-svc.test/v1/runs/run-stale/events",
-                "last_event_id": "1",
-            }
-            second_release.set()
-            await _wait_for_turn_status(
-                maker, turn_id, StreamTurnStatus.COMPLETED
-            )
-            await _wait_until(lambda: not second_recovery.active_turn_ids)
-            async with maker() as db:
-                rows_after_second = list(
-                    await db.scalars(
-                        select(ChattingHistory)
-                        .where(ChattingHistory.chatting_room_id == room_id)
-                        .order_by(ChattingHistory.id)
-                    )
-                )
-            assert [(row.sender_type, row.content) for row in rows_after_second] == [
-                ("user", "hello"),
-                ("character", "Recovered once."),
-            ]
-
-        first_release.set()
-        await _wait_until(lambda: not first_recovery.active_turn_ids)
-
-    async with maker() as db:
-        rows = list(
-            await db.scalars(
-                select(ChattingHistory)
-                .where(ChattingHistory.chatting_room_id == room_id)
-                .order_by(ChattingHistory.id)
-            )
-        )
-        room = await db.get(ChattingRoom, room_id)
-        turn = await db.get(ChatStreamTurn, turn_id)
-    assert [(row.sender_type, row.content) for row in rows] == [
-        ("user", "hello"),
-        ("character", "Recovered once."),
-    ]
-    assert room is not None
-    assert room.last_chatting_id == rows[-1].id
-    assert turn is not None
-    assert turn.status == StreamTurnStatus.COMPLETED
-    assert streams[0].closed is True
-    assert streams[1].closed is True
-    assert all(client.is_closed for client in clients)
 
 
 @pytest.mark.asyncio
@@ -741,15 +450,10 @@ async def test_flag_rollback_preserves_reconnect_and_legacy_json_contract(
     _configure(monkeypatch, enabled=False)
     client = httpx.AsyncClient(transport=httpx.MockTransport(chat_svc))
     upstream = ChatSvcUpstream(client, get_settings())
-    recovery = ChatStreamRecovery(
-        session_factory=maker,
-        upstream=upstream,
-    )
     app = _app_with_stream_resources(
         monkeypatch,
         maker=maker,
         upstream=upstream,
-        recovery=recovery,
         capacity=StreamCapacity(limit=2),
     )
     token = create_access_token(42)
@@ -794,7 +498,6 @@ async def test_flag_rollback_preserves_reconnect_and_legacy_json_contract(
             monkeypatch,
             maker=maker,
             upstream=upstream,
-            recovery=recovery,
             capacity=StreamCapacity(limit=2),
         )
 
@@ -828,7 +531,6 @@ async def test_flag_rollback_preserves_reconnect_and_legacy_json_contract(
             json={"message": "legacy"},
         )
     finally:
-        await recovery.shutdown()
         await client.aclose()
 
     assert legacy.status_code == 201

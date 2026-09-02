@@ -9,7 +9,6 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.ext.compiler import compiles
 
 import app.models  # noqa: F401 — Base.metadata.create_all 이 모든 테이블을 보게 한다.
-import app.services.chat_stream.persistence as persistence_module
 from app.db.base import Base
 from app.models.character.character import Character
 from app.models.chatting.chat_stream_turn import ChatStreamTurn
@@ -22,14 +21,11 @@ from app.services.chat_stream.ledger import ChatStreamLedger
 from app.services.chat_stream.types import (
     GenerationExecutionMode,
     NormalizedStreamFrame,
-    ParsedSSEFrame,
     StreamTurnStatus,
 )
 from app.services.chat_stream.persistence import (
     InvalidTerminalEvent,
     TerminalPersistenceOutcome,
-    apply_stream_frame,
-    persist_accepted,
     persist_terminal,
 )
 
@@ -79,12 +75,44 @@ async def _seed_turn(
         return result.turn.id, room.id
 
 
-def _frame(
+async def _bind_attempt(
+    maker: async_sessionmaker[AsyncSession],
+    turn_id: str,
+    *,
+    generation_job_id: str = "job-1",
+    attempt: int = 1,
+    event_id: int = 1,
+) -> None:
+    """내부 터미널 엔드포인트가 하듯 턴에 (job, attempt) 정체성을 묶는다."""
+    async with maker() as db:
+        await ChatStreamLedger.record_accepted(
+            db,
+            turn_id=turn_id,
+            event_id=event_id,
+            generation_job_id=generation_job_id,
+            attempt=attempt,
+            execution_mode=GenerationExecutionMode.WORKER,
+        )
+        await db.commit()
+
+
+def _terminal(
     event: str,
-    event_id: int | None,
-    data: dict[str, Any] | None,
-) -> ParsedSSEFrame:
-    return ParsedSSEFrame(raw=b"", event=event, event_id=event_id, data=data)
+    event_id: int,
+    data: dict[str, Any],
+    *,
+    generation_job_id: str = "job-1",
+    attempt: int = 1,
+) -> NormalizedStreamFrame:
+    return NormalizedStreamFrame(
+        raw=b"terminal",
+        event=event,
+        event_id=event_id,
+        generation_job_id=generation_job_id,
+        attempt=attempt,
+        data={"generationJobId": generation_job_id, "attempt": attempt, **data},
+        terminal=True,
+    )
 
 
 async def _history(maker, room_id: int) -> list[ChattingHistory]:
@@ -98,72 +126,16 @@ async def _history(maker, room_id: int) -> list[ChattingHistory]:
         )
 
 
-async def test_accepted_advances_cursor_without_history_and_idless_draft_is_ignored(maker):
-    turn_id, room_id = await _seed_turn(maker)
-
-    assert (
-        await apply_stream_frame(
-            maker,
-            turn_id,
-            _frame("accepted", 1, {"generationJobId": "g-1"}),
-        )
-        is False
-    )
-
-    async with maker() as db:
-        turn = await db.get(ChatStreamTurn, turn_id)
-        assert turn is not None
-        assert turn.status == StreamTurnStatus.STREAMING
-        assert turn.generation_job_id == "g-1"
-        assert turn.last_event_id == 1
-    assert await _history(maker, room_id) == []
-
-    class NoDatabaseAccess:
-        def __call__(self):
-            raise AssertionError("id-less draft must not open a database session")
-
-    assert (
-        await apply_stream_frame(
-            NoDatabaseAccess(),
-            turn_id,
-            _frame("draft_delta", None, {"text": "초안"}),
-        )
-        is False
-    )
-
-
-async def test_attempt_accepted_and_terminal_persist_metadata_and_history_once(maker):
+async def test_terminal_persists_metadata_and_history_once(maker):
     turn_id, room_id = await _seed_turn(maker, user_message="attempt user")
-    accepted = NormalizedStreamFrame(
-        raw=b"accepted",
-        event="accepted",
-        event_id=1,
+    await _bind_attempt(maker, turn_id, generation_job_id="job-attempt-1")
+    terminal = _terminal(
+        "output_ready",
+        7,
+        {"turnNo": 1, "segments": [{"segmentId": "segment-1", "text": "attempt reply"}]},
         generation_job_id="job-attempt-1",
-        attempt=1,
-        data={
-            "generationJobId": "job-attempt-1",
-            "turnNo": 1,
-            "attempt": 1,
-            "status": "accepted",
-            "executionMode": "worker",
-        },
-    )
-    terminal = NormalizedStreamFrame(
-        raw=b"terminal",
-        event="output_ready",
-        event_id=7,
-        generation_job_id="job-attempt-1",
-        attempt=1,
-        data={
-            "generationJobId": "job-attempt-1",
-            "turnNo": 1,
-            "attempt": 1,
-            "segments": [{"segmentId": "segment-1", "text": "attempt reply"}],
-        },
-        terminal=True,
     )
 
-    await persist_accepted(maker, turn_id, accepted)
     assert (
         await persist_terminal(maker, turn_id, terminal)
         is TerminalPersistenceOutcome.NEW
@@ -189,36 +161,14 @@ async def test_attempt_accepted_and_terminal_persist_metadata_and_history_once(m
 
 async def test_stale_terminal_attempt_is_rejected(maker):
     turn_id, room_id = await _seed_turn(maker)
-    accepted = NormalizedStreamFrame(
-        raw=b"accepted",
-        event="accepted",
-        event_id=1,
-        generation_job_id="job-current",
-        attempt=1,
-        data={
-            "generationJobId": "job-current",
-            "turnNo": 1,
-            "attempt": 1,
-            "status": "accepted",
-            "executionMode": "worker",
-        },
-    )
-    stale_terminal = NormalizedStreamFrame(
-        raw=b"stale",
-        event="output_ready",
-        event_id=2,
+    await _bind_attempt(maker, turn_id, generation_job_id="job-current")
+    stale_terminal = _terminal(
+        "output_ready",
+        2,
+        {"turnNo": 1, "segments": [{"segmentId": "segment-1", "text": "stale reply"}]},
         generation_job_id="job-stale",
         attempt=0,
-        data={
-            "generationJobId": "job-stale",
-            "turnNo": 1,
-            "attempt": 0,
-            "segments": [{"segmentId": "segment-1", "text": "stale reply"}],
-        },
-        terminal=True,
     )
-
-    await persist_accepted(maker, turn_id, accepted)
 
     assert (
         await persist_terminal(maker, turn_id, stale_terminal)
@@ -227,223 +177,100 @@ async def test_stale_terminal_attempt_is_rejected(maker):
     assert await _history(maker, room_id) == []
 
 
-async def test_ignored_stale_attempt_cursor_advances_monotonically_without_other_changes(
-    maker,
-):
+async def test_terminal_from_another_generation_job_is_rejected(maker):
     turn_id, room_id = await _seed_turn(maker)
-    async with maker() as db:
-        turn = await db.get(ChatStreamTurn, turn_id)
-        assert turn is not None
-        turn.generation_job_id = "job-current"
-        turn.generation_attempt = 2
-        turn.execution_mode = GenerationExecutionMode.WORKER.value
-        turn.status = StreamTurnStatus.STREAMING
-        turn.last_event_id = 4
-        await db.commit()
-
-    stale = NormalizedStreamFrame(
-        raw=b"",
-        event="sentence",
-        event_id=9,
-        generation_job_id="job-old",
-        attempt=1,
-        data=None,
-        ignored=True,
+    await _bind_attempt(maker, turn_id, generation_job_id="g-1")
+    wrong_terminal = _terminal(
+        "output_ready",
+        9,
+        {"segments": [{"segmentId": "s1", "text": "다른 잡"}]},
+        generation_job_id="g-2",
     )
-    assert await persistence_module.persist_ignored_cursor(maker, turn_id, stale) is True
 
-    async with maker() as db:
-        turn = await db.get(ChatStreamTurn, turn_id)
-        assert turn is not None
-        first_updated_at = turn.updated_at
-        assert turn.last_event_id == 9
-        assert turn.generation_job_id == "job-current"
-        assert turn.generation_attempt == 2
-        assert turn.status == StreamTurnStatus.STREAMING
-        assert turn.terminal_event_id is None
-
-    assert await persistence_module.persist_ignored_cursor(maker, turn_id, stale) is False
-    older = NormalizedStreamFrame(
-        raw=b"",
-        event="sentence",
-        event_id=8,
-        generation_job_id="job-old",
-        attempt=1,
-        data=None,
-        ignored=True,
+    assert (
+        await persist_terminal(maker, turn_id, wrong_terminal)
+        is TerminalPersistenceOutcome.REJECTED
     )
-    assert await persistence_module.persist_ignored_cursor(maker, turn_id, older) is False
-
-    async with maker() as db:
-        turn = await db.get(ChatStreamTurn, turn_id)
-        assert turn is not None
-        assert turn.last_event_id == 9
-        assert turn.updated_at == first_updated_at
     assert await _history(maker, room_id) == []
-
-async def test_events_from_another_generation_job_are_ignored(maker):
-    turn_id, room_id = await _seed_turn(maker)
-    await apply_stream_frame(maker, turn_id, _frame("accepted", 1, {"generationJobId": "g-1"}))
-
-    wrong_sentence = _frame(
-        "sentence", 2, {"generationJobId": "g-2", "text": "wrong job"}
-    )
-    wrong_terminal = _frame(
-        "output_ready",
-        3,
-        {
-            "generationJobId": "g-2",
-            "segments": [{"text": "wrong terminal"}],
-        },
-    )
-
-    assert await apply_stream_frame(maker, turn_id, wrong_sentence) is False
-    assert await apply_stream_frame(maker, turn_id, wrong_terminal) is False
-
     async with maker() as db:
         turn = await db.get(ChatStreamTurn, turn_id)
-        rows = list(
-            await db.scalars(
-                select(ChattingHistory).where(
-                    ChattingHistory.chatting_room_id == room_id
-                )
-            )
-        )
-
-    assert turn is not None
-    assert turn.status == StreamTurnStatus.STREAMING
-    assert turn.generation_job_id == "g-1"
-    assert turn.last_event_id == 1
-    assert rows == []
-
-
-async def test_output_ready_persists_user_and_ordered_character_history_once(maker):
-    turn_id, room_id = await _seed_turn(maker, user_message="오늘 어땠어요?")
-    await apply_stream_frame(maker, turn_id, _frame("accepted", 1, {"generationJobId": "g-1"}))
-    terminal = _frame(
-        "output_ready",
-        8,
-        {
-            "generationJobId": "g-1",
-            "segments": [
-                {"segmentId": "s1", "text": "반가워요."},
-                {"segmentId": "s2", "text": "오늘 어땠어요?"},
-            ],
-        },
-    )
-
-    assert await apply_stream_frame(maker, turn_id, terminal) is True
-
-    async with maker() as db:
-        rows = list(
-            await db.scalars(
-                select(ChattingHistory)
-                .where(ChattingHistory.chatting_room_id == room_id)
-                .order_by(ChattingHistory.id)
-            )
-        )
-        room = await db.get(ChattingRoom, room_id)
-        turn = await db.get(ChatStreamTurn, turn_id)
-        assert room is not None
         assert turn is not None
-        assert [(row.sender_type, row.message_type, row.content) for row in rows] == [
-            ("user", "text", "오늘 어땠어요?"),
-            ("character", "text", "반가워요."),
-            ("character", "text", "오늘 어땠어요?"),
-        ]
-        assert room.last_chatting_id == rows[-1].id
-        assert turn.status == StreamTurnStatus.COMPLETED
-        assert turn.last_event_id == 8
-        assert turn.terminal_event_id == 8
-
-    assert await apply_stream_frame(maker, turn_id, terminal) is True
-    assert len(await _history(maker, room_id)) == 3
+        assert turn.status == StreamTurnStatus.STREAMING
+        assert turn.generation_job_id == "g-1"
 
 
-async def test_failed_marks_turn_failed_without_history(maker):
+async def test_failed_marks_turn_failed_without_history_and_replays(maker):
     turn_id, room_id = await _seed_turn(maker)
-    await apply_stream_frame(maker, turn_id, _frame("accepted", 1, {"generationJobId": "g-1"}))
+    await _bind_attempt(maker, turn_id)
+    failed = _terminal(
+        "failed",
+        4,
+        {"errorCode": "GENERATION_FAILED", "retryable": True},
+    )
 
-    assert await apply_stream_frame(
-        maker,
-        turn_id,
-        _frame("failed", 9, {"generationJobId": "g-1", "code": "E_UPSTREAM"}),
-    ) is True
+    assert (
+        await persist_terminal(maker, turn_id, failed)
+        is TerminalPersistenceOutcome.NEW
+    )
+    assert (
+        await persist_terminal(maker, turn_id, failed)
+        is TerminalPersistenceOutcome.REPLAY
+    )
 
     async with maker() as db:
         turn = await db.get(ChatStreamTurn, turn_id)
         assert turn is not None
         assert turn.status == StreamTurnStatus.FAILED
-        assert turn.last_event_id == 9
-        assert turn.terminal_event_id == 9
+        assert turn.failure_code == "GENERATION_FAILED"
+        assert turn.failure_retryable is True
+        assert turn.terminal_event_id == 4
     assert await _history(maker, room_id) == []
 
 
-async def test_replayed_failed_terminal_is_still_reported_as_durable(maker):
+async def test_output_ready_after_failed_is_rejected(maker):
     turn_id, room_id = await _seed_turn(maker)
-    accepted = _frame("accepted", 1, {"generationJobId": "g-1"})
-    failed = _frame(
-        "failed", 9, {"generationJobId": "g-1", "code": "E_UPSTREAM"}
-    )
+    await _bind_attempt(maker, turn_id)
+    failed = _terminal("failed", 4, {"errorCode": "X", "retryable": False})
+    late = _terminal("output_ready", 5, {"segments": [{"segmentId": "s1", "text": "늦음"}]})
 
-    await apply_stream_frame(maker, turn_id, accepted)
-    assert await apply_stream_frame(maker, turn_id, failed) is True
-    assert await apply_stream_frame(maker, turn_id, failed) is True
+    assert await persist_terminal(maker, turn_id, failed) is TerminalPersistenceOutcome.NEW
+    assert (
+        await persist_terminal(maker, turn_id, late)
+        is TerminalPersistenceOutcome.REJECTED
+    )
     assert await _history(maker, room_id) == []
 
 
 @pytest.mark.parametrize(
-    ("data", "payload_marker"),
+    "data",
     [
-        ({}, "missing-segments"),
-        ({"segments": []}, "empty-segments"),
-        ({"segments": {}}, "non-list-segments"),
-        ({"segments": [{"segmentId": "s1", "text": "   "}]}, "blank-text"),
-        ({"segments": [{"segmentId": "s1"}]}, "missing-text"),
+        {},
+        {"segments": []},
+        {"segments": [{"segmentId": "s1"}]},
+        {"segments": [{"segmentId": "s1", "text": "   "}]},
+        {"segments": ["not-a-dict"]},
     ],
 )
-async def test_malformed_output_ready_fails_turn_without_history(
-    maker,
-    data: dict[str, Any],
-    payload_marker: str,
-):
+async def test_malformed_output_ready_raises_without_touching_turn(maker, data):
     turn_id, room_id = await _seed_turn(maker)
-    await apply_stream_frame(maker, turn_id, _frame("accepted", 1, {"generationJobId": "g-1"}))
-    data = {"generationJobId": "g-1", **data}
+    await _bind_attempt(maker, turn_id)
 
-    with pytest.raises(InvalidTerminalEvent) as raised:
-        await apply_stream_frame(maker, turn_id, _frame("output_ready", 10, data))
-
-    assert str(raised.value) == "OUTPUT_SEGMENTS_INVALID"
-    assert payload_marker not in str(raised.value)
-    async with maker() as db:
-        turn = await db.get(ChatStreamTurn, turn_id)
-        assert turn is not None
-        assert turn.status == StreamTurnStatus.FAILED
-        assert turn.last_event_id == 10
-        assert turn.terminal_event_id == 10
-    assert await _history(maker, room_id) == []
-
-
-async def test_terminal_without_event_id_fails_turn_without_persisting_payload(maker):
-    turn_id, room_id = await _seed_turn(maker)
-    await apply_stream_frame(maker, turn_id, _frame("accepted", 1, {"generationJobId": "g-1"}))
-    data = {"generationJobId": "g-1", "segments": [{"text": "secret payload"}]}
-
-    with pytest.raises(InvalidTerminalEvent, match="TERMINAL_EVENT_ID_REQUIRED"):
-        await apply_stream_frame(maker, turn_id, _frame("output_ready", None, data))
+    with pytest.raises(InvalidTerminalEvent, match="OUTPUT_SEGMENTS_INVALID"):
+        await persist_terminal(maker, turn_id, _terminal("output_ready", 10, data))
 
     async with maker() as db:
         turn = await db.get(ChatStreamTurn, turn_id)
         assert turn is not None
-        assert turn.status == StreamTurnStatus.FAILED
-        assert turn.last_event_id == 1
+        # 잘못된 페이로드는 저장하지 않고 호출자(내부 엔드포인트)가 422 로 돌려준다.
+        # 턴은 그대로 두어 chat-svc 재전송이나 운영 조치가 가능해야 한다.
+        assert turn.status == StreamTurnStatus.STREAMING
+        assert turn.terminal_event_id is None
     assert await _history(maker, room_id) == []
 
 
 async def test_history_insert_failure_rolls_back_partial_flush_and_terminal_state(maker):
     turn_id, room_id = await _seed_turn(maker)
-    await apply_stream_frame(maker, turn_id, _frame("accepted", 1, {"generationJobId": "g-1"}))
+    await _bind_attempt(maker, turn_id, generation_job_id="g-1")
     flush_calls: list[int] = []
 
     class FailAfterUserHistoryFlush(AsyncSession):
@@ -458,17 +285,15 @@ async def test_history_insert_failure_rolls_back_partial_flush_and_terminal_stat
         class_=FailAfterUserHistoryFlush,
         expire_on_commit=False,
     )
-    terminal = _frame(
+    terminal = _terminal(
         "output_ready",
         8,
-        {
-            "generationJobId": "g-1",
-            "segments": [{"segmentId": "s1", "text": "반가워요."}],
-        },
+        {"segments": [{"segmentId": "s1", "text": "반가워요."}]},
+        generation_job_id="g-1",
     )
 
     with pytest.raises(RuntimeError, match="forced character history insert failure"):
-        await apply_stream_frame(failing_maker, turn_id, terminal)
+        await persist_terminal(failing_maker, turn_id, terminal)
 
     assert flush_calls == [1, 2]
     async with maker() as db:
@@ -480,16 +305,7 @@ async def test_history_insert_failure_rolls_back_partial_flush_and_terminal_stat
         assert turn.last_event_id == 1
         assert turn.terminal_event_id is None
         assert room.last_chatting_id is None
-        assert (
-            list(
-                await db.scalars(
-                    select(ChattingHistory).where(
-                        ChattingHistory.chatting_room_id == room_id
-                    )
-                )
-            )
-            == []
-        )
+    assert await _history(maker, room_id) == []
 
 
 async def test_concurrent_duplicate_output_ready_persists_history_once(tmp_path):
@@ -502,9 +318,7 @@ async def test_concurrent_duplicate_output_ready_persists_history_once(tmp_path)
 
     seed_maker = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
     turn_id, room_id = await _seed_turn(seed_maker)
-    await apply_stream_frame(
-        seed_maker, turn_id, _frame("accepted", 1, {"generationJobId": "g-1"})
-    )
+    await _bind_attempt(seed_maker, turn_id, generation_job_id="g-1")
     second_reader = asyncio.Event()
     reader_count = 0
 
@@ -527,25 +341,25 @@ async def test_concurrent_duplicate_output_ready_persists_history_once(tmp_path)
         class_=CoordinatedSession,
         expire_on_commit=False,
     )
-    terminal = _frame(
+    terminal = _terminal(
         "output_ready",
         8,
         {
-            "generationJobId": "g-1",
             "segments": [
                 {"segmentId": "s1", "text": "반가워요."},
                 {"segmentId": "s2", "text": "오늘 어땠어요?"},
             ]
         },
+        generation_job_id="g-1",
     )
 
     try:
         results = await asyncio.gather(
-            apply_stream_frame(concurrent_maker, turn_id, terminal),
-            apply_stream_frame(concurrent_maker, turn_id, terminal),
+            persist_terminal(concurrent_maker, turn_id, terminal),
+            persist_terminal(concurrent_maker, turn_id, terminal),
         )
 
-        assert results == [True, True]
+        assert sorted(r.value for r in results) == ["new", "replay"]
         async with seed_maker() as db:
             rows = list(
                 await db.scalars(
@@ -571,3 +385,4 @@ async def test_concurrent_duplicate_output_ready_persists_history_once(tmp_path)
             assert turn.terminal_event_id == 8
     finally:
         await engine.dispose()
+

@@ -91,16 +91,12 @@ class Settings(BaseSettings):
     # 카나리로 확인한 뒤 켠다. 꺼져 있으면 :stream 라우트가 404 다.
     chat_stream_enabled: bool = False
     chat_opening_stream_enabled: bool = False
-    # 끊긴 턴 하나를 되살리는 한 번의 시도에 허용하는 시간.
-    chat_stream_recovery_timeout_seconds: float = 180.0
-    chat_stream_recovery_retry_seconds: float = 1.0
     # SSE 프레임 하나를 버퍼링할 최대 바이트. JSON 파싱 전에 자른다.
     chat_stream_max_frame_bytes: int = 262_144
     chat_stream_shutdown_grace_seconds: float = 5.0
     # 프로세스 하나가 동시에 물고 있을 다운스트림 스트림 수. 넘으면 503 이다.
     chat_stream_max_concurrent_streams: int = 100
-    chat_stream_max_concurrent_recoveries: int = 20
-    # 공유 httpx 풀. 다운스트림 100 + 복구 20 을 담을 수 있어야 한다.
+    # 공유 httpx 풀. 다운스트림 스트림 수를 모두 담을 수 있어야 한다.
     chat_stream_http_max_connections: int = 120
     chat_stream_http_max_keepalive_connections: int = 20
 
@@ -215,12 +211,9 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def validate_security_settings(self) -> "Settings":
         positive_chat_stream_limits = {
-            "CHAT_STREAM_RECOVERY_TIMEOUT_SECONDS": self.chat_stream_recovery_timeout_seconds,
-            "CHAT_STREAM_RECOVERY_RETRY_SECONDS": self.chat_stream_recovery_retry_seconds,
             "CHAT_STREAM_MAX_FRAME_BYTES": self.chat_stream_max_frame_bytes,
             "CHAT_STREAM_SHUTDOWN_GRACE_SECONDS": self.chat_stream_shutdown_grace_seconds,
             "CHAT_STREAM_MAX_CONCURRENT_STREAMS": self.chat_stream_max_concurrent_streams,
-            "CHAT_STREAM_MAX_CONCURRENT_RECOVERIES": self.chat_stream_max_concurrent_recoveries,
             "CHAT_STREAM_HTTP_MAX_CONNECTIONS": self.chat_stream_http_max_connections,
             "CHAT_STREAM_HTTP_MAX_KEEPALIVE_CONNECTIONS": self.chat_stream_http_max_keepalive_connections,
         }
@@ -237,13 +230,10 @@ class Settings(BaseSettings):
                 "CHAT_STREAM_HTTP_MAX_CONNECTIONS"
             )
 
-        if self.chat_stream_http_max_connections < (
-            self.chat_stream_max_concurrent_streams
-            + self.chat_stream_max_concurrent_recoveries
-        ):
+        if self.chat_stream_http_max_connections < self.chat_stream_max_concurrent_streams:
             raise ValueError(
-                "CHAT_STREAM_HTTP_MAX_CONNECTIONS must be at least the sum of "
-                "CHAT_STREAM_MAX_CONCURRENT_STREAMS and CHAT_STREAM_MAX_CONCURRENT_RECOVERIES"
+                "CHAT_STREAM_HTTP_MAX_CONNECTIONS must be at least "
+                "CHAT_STREAM_MAX_CONCURRENT_STREAMS"
             )
 
         if self.debug:

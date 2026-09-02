@@ -19,13 +19,6 @@ from app.services.character import chat_svc
 from app.services.chat_stream.capacity import ChatStreamCapacityExceeded, StreamLease
 from app.services.chat_stream.context import StreamContext, resolve_stream_context
 from app.services.chat_stream.ledger import ChatStreamLedger, ClientMessageIdReused
-from app.services.chat_stream.persistence import (
-    TerminalPersistenceOutcome,
-    persist_accepted,
-    persist_ignored_cursor,
-    persist_terminal,
-)
-from app.services.chat_stream.recovery import ChatStreamRecovery
 from app.services.chat_stream.sse import iter_sse_frames, normalize_public_frame
 from app.services.chat_stream.types import (
     GenerationExecutionMode,
@@ -54,14 +47,17 @@ _MAX_LAST_EVENT_ID_TEXT = str(_MAX_LAST_EVENT_ID)
 
 @dataclass(slots=True)
 class _RelayState:
+    """중계 한 건이 들고 있는 프로세스 지역 상태.
+
+    전부 로그·계약 검증용이다. 여기 있는 값은 어느 것도 정합성의 정본이 아니다 —
+    턴의 최종 결과는 chat-svc outbox 가 `/internal/chat-stream/turns/terminal` 로
+    밀어 넣고, 중계는 바이트만 흘린다. 그래서 중계 프로세스가 죽어도 되살릴 게 없다.
+    """
+
     contract: RelayContractState
     member_id: int | None = None
     character_id: int | None = None
     started_at: float = field(default_factory=time.monotonic)
-    accepted_persisted: bool = False
-    terminal_persisted: bool = False
-    recovery_scheduled: bool = False
-    #: 정산을 걸려면 어느 판인지 알아야 한다. 재접속 경로도 같은 값을 싣는다.
     run_id: str | None = None
 
 
@@ -109,7 +105,6 @@ def _relay_state_for(
     member_id: int,
     character_id: int,
     last_event_id: int = 0,
-    accepted_persisted: bool = False,
 ) -> _RelayState:
     return _RelayState(
         contract=RelayContractState(
@@ -122,7 +117,6 @@ def _relay_state_for(
         ),
         member_id=member_id,
         character_id=character_id,
-        accepted_persisted=accepted_persisted,
         run_id=binding.run_id,
     )
 
@@ -247,43 +241,15 @@ async def _relay_frames(
     relay_state: _RelayState,
     first_frame: NormalizedStreamFrame | None = None,
 ) -> AsyncIterator[bytes]:
+    """업스트림 프레임을 검증해 공개 바이트로 흘린다. 아무것도 적지 않는다."""
     try:
         if first_frame is not None:
             yield first_frame.raw
         async for frame in frames:
             normalized = normalize_public_frame(frame, relay_state.contract)
             if normalized.ignored:
-                await persist_ignored_cursor(AsyncSessionLocal, turn_id, normalized)
                 continue
-            if normalized.event == "accepted":
-                await persist_accepted(AsyncSessionLocal, turn_id, normalized)
-                relay_state.accepted_persisted = True
-            elif normalized.terminal:
-                persistence_outcome = await persist_terminal(
-                    AsyncSessionLocal, turn_id, normalized
-                )
-                if persistence_outcome is TerminalPersistenceOutcome.REJECTED:
-                    continue
-                relay_state.terminal_persisted = True
-                # 마지막 턴의 대사가 다 나갔으면 판을 정산한다. chat-svc 는 챕터당
-                # 10턴이고, 그 턴을 다 쓰면 판이 RESOLVING 에서 멈춘다 — 정산해야
-                # PASS/FAIL 이 확정되고 다음 챕터가 열린다.
-                #
-                # **기다리지 않는다.** 정산은 수십 초짜리 4축 평가라, 기다리면
-                # 마지막 대사가 그만큼 늦게 도착한다. 배경으로 돌린다.
-                if (
-                    persistence_outcome is TerminalPersistenceOutcome.NEW
-                    and frame.event == "output_ready"
-                    and relay_state.run_id
-                    and relay_state.contract.operation_kind
-                    is StreamOperationKind.MESSAGE
-                ):
-                    chat_svc.schedule_finalize(
-                        relay_state.member_id,
-                        relay_state.character_id,
-                        relay_state.run_id,
-                        turn_no=(frame.data or {}).get("turnNo"),
-                    )
+            if normalized.terminal:
                 logger.info(
                     "chat stream terminal",
                     extra={
@@ -324,21 +290,15 @@ async def _relay_frames(
             },
             exc_info=True,
         )
-    except Exception:
-        logger.error(
-            "chat stream relay persistence failure",
-            extra={"turn_id": turn_id, "error_code": "PLATFORM_PERSISTENCE_FAILED"},
-        )
 
 
 async def _prepare_post_stream(
     managed: ManagedUpstream,
     *,
-    turn_id: str,
     max_frame_bytes: int,
     relay_state: _RelayState,
 ) -> tuple[AsyncIterator[ParsedSSEFrame], NormalizedStreamFrame]:
-    """Persist accepted before a StreamingResponse can expose HTTP 200."""
+    """accepted 를 확인한 뒤에야 StreamingResponse 가 HTTP 200 을 낼 수 있다."""
     frames = iter_sse_frames(
         managed.response.aiter_raw(), max_frame_bytes=max_frame_bytes
     )
@@ -346,7 +306,6 @@ async def _prepare_post_stream(
         async for frame in frames:
             normalized = normalize_public_frame(frame, relay_state.contract)
             if normalized.ignored:
-                await persist_ignored_cursor(AsyncSessionLocal, turn_id, normalized)
                 continue
             if normalized.event is None:
                 continue
@@ -354,8 +313,6 @@ async def _prepare_post_stream(
                 raise UpstreamProtocolError(
                     "accepted must be the first business event"
                 )
-            await persist_accepted(AsyncSessionLocal, turn_id, normalized)
-            relay_state.accepted_persisted = True
             return frames, normalized
     except UpstreamProtocolError:
         raise
@@ -368,14 +325,12 @@ async def _prepare_post_stream_until_disconnect(
     request: Request,
     managed: ManagedUpstream,
     *,
-    turn_id: str,
     max_frame_bytes: int,
     relay_state: _RelayState,
 ) -> tuple[AsyncIterator[ParsedSSEFrame], NormalizedStreamFrame]:
     preparation = asyncio.create_task(
         _prepare_post_stream(
             managed,
-            turn_id=turn_id,
             max_frame_bytes=max_frame_bytes,
             relay_state=relay_state,
         )
@@ -416,35 +371,6 @@ def _prestream_error_response(*, turn_id: str, code: str, status_code: int):
     )
 
 
-async def _schedule_recovery_if_needed(
-    recovery: ChatStreamRecovery, *, turn_id: str, relay_state: _RelayState
-) -> None:
-    worker_attempt = (
-        relay_state.accepted_persisted
-        and relay_state.contract.execution_mode == GenerationExecutionMode.WORKER
-    )
-    if (
-        worker_attempt
-        and not relay_state.terminal_persisted
-        and not relay_state.recovery_scheduled
-    ):
-        relay_state.recovery_scheduled = True
-        logger.info(
-            "chat stream disconnect",
-            extra={
-                "turn_id": turn_id,
-                "member_id": relay_state.member_id,
-                "character_id": relay_state.character_id,
-                "generation_job_id": relay_state.contract.generation_job_id,
-                "attempt": relay_state.contract.attempt,
-                "execution_mode": GenerationExecutionMode.WORKER.value,
-                "event_id": relay_state.contract.last_event_id,
-                "status": "recovery_scheduled",
-            },
-        )
-        recovery.schedule(turn_id)
-
-
 def _managed_response(
     managed: ManagedUpstream,
     *,
@@ -452,8 +378,6 @@ def _managed_response(
     content: AsyncIterator[bytes],
     turn_id: str | None = None,
     streaming: bool,
-    recovery: ChatStreamRecovery | None = None,
-    relay_state: _RelayState | None = None,
 ) -> ManagedStreamingResponse:
     headers = safe_response_headers(managed.response.headers)
     # Canonical relay bytes are decoded and re-encoded, so upstream content
@@ -465,19 +389,11 @@ def _managed_response(
         headers["X-Accel-Buffering"] = "no"
     if turn_id is not None:
         headers["X-Chat-Turn-Id"] = turn_id
-    close_callbacks = [managed.aclose, lease.aclose]
-    if recovery is not None and relay_state is not None and turn_id is not None:
-        async def schedule_recovery() -> None:
-            await _schedule_recovery_if_needed(
-                recovery, turn_id=turn_id, relay_state=relay_state
-            )
-
-        close_callbacks.append(schedule_recovery)
     return ManagedStreamingResponse(
         content,
         status_code=managed.response.status_code,
         headers=headers,
-        close_callbacks=close_callbacks,
+        close_callbacks=[managed.aclose, lease.aclose],
     )
 
 
@@ -519,16 +435,12 @@ async def _relay_post_stream(
         frames, accepted = await _prepare_post_stream_until_disconnect(
             request,
             managed,
-            turn_id=binding.turn_id,
             max_frame_bytes=get_settings().chat_stream_max_frame_bytes,
             relay_state=relay_state,
         )
     except ClientDisconnect:
-        await _schedule_recovery_if_needed(
-            request.app.state.chat_stream_recovery,
-            turn_id=binding.turn_id,
-            relay_state=relay_state,
-        )
+        # 끊긴 쪽은 앱이다. 턴의 결과는 chat-svc outbox 가 따로 가져오므로 여기서
+        # 되살릴 것은 없다 — 앱은 `/turns/{id}/events` 로 다시 붙으면 된다.
         raise
     except UpstreamProtocolError:
         logger.warning(
@@ -545,20 +457,6 @@ async def _relay_post_stream(
             code="UPSTREAM_PROTOCOL_ERROR",
             status_code=status.HTTP_502_BAD_GATEWAY,
         )
-    except Exception:
-        logger.error(
-            "chat stream accepted persistence failed",
-            extra={
-                "turn_id": binding.turn_id,
-                "error_code": "PLATFORM_PERSISTENCE_FAILED",
-            },
-        )
-        await _cleanup_pre_response(managed, lease)
-        return _prestream_error_response(
-            turn_id=binding.turn_id,
-            code="PLATFORM_PERSISTENCE_FAILED",
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-        )
     return _managed_response(
         managed,
         lease=lease,
@@ -570,8 +468,6 @@ async def _relay_post_stream(
         ),
         turn_id=binding.turn_id,
         streaming=True,
-        recovery=request.app.state.chat_stream_recovery,
-        relay_state=relay_state,
     )
 
 
@@ -850,7 +746,6 @@ async def stream_events(
             member_id=member_id,
             character_id=context.character_id,
             last_event_id=cursor,
-            accepted_persisted=binding.generation_attempt > 0,
         )
         return _managed_response(
             managed,
@@ -865,8 +760,6 @@ async def stream_events(
             ),
             turn_id=turn_id,
             streaming=True,
-            recovery=request.app.state.chat_stream_recovery,
-            relay_state=relay_state,
         )
     except BaseException:
         await _cleanup_pre_response(managed, lease)

@@ -28,7 +28,7 @@ from app.models.member.member_character import MemberCharacter
 from app.models.media.voice import Voice
 from app.services.chat_stream.capacity import StreamCapacity
 from app.services.chat_stream.ledger import ChatStreamLedger, ClientMessageIdReused
-from app.services.chat_stream.persistence import persist_accepted, persist_terminal
+from app.services.chat_stream.persistence import persist_terminal
 from app.services.chat_stream.sse import normalize_public_frame
 from app.services.chat_stream.types import (
     GenerationExecutionMode,
@@ -40,7 +40,7 @@ from app.services.chat_stream.types import (
     UpstreamProtocolError,
 )
 from app.services.chat_stream.upstream import ChatSvcUpstream, ManagedUpstream
-from tests.test_conversation_stream_api import BytesStream, FakeRecovery, _request
+from tests.test_conversation_stream_api import BytesStream, _request
 
 
 OPENING_PATH = "/api/v1/conversations/luna/opening:stream"
@@ -248,21 +248,17 @@ async def _seed_room(maker):
         return member.id, character.id, room.id
 
 
-def _accepted(turn_no: int = 0) -> NormalizedStreamFrame:
-    return NormalizedStreamFrame(
-        raw=b"accepted",
-        event="accepted",
-        event_id=1,
-        generation_job_id="job-1",
-        attempt=1,
-        data={
-            "generationJobId": "job-1",
-            "turnNo": turn_no,
-            "attempt": 1,
-            "status": "accepted",
-            "executionMode": "inline",
-        },
-    )
+async def _bind_attempt(maker, turn_id: str) -> None:
+    async with maker() as db:
+        await ChatStreamLedger.record_accepted(
+            db,
+            turn_id=turn_id,
+            event_id=1,
+            generation_job_id="job-1",
+            attempt=1,
+            execution_mode=GenerationExecutionMode.INLINE,
+        )
+        await db.commit()
 
 
 def _output_ready(text: str = "opening") -> NormalizedStreamFrame:
@@ -301,7 +297,7 @@ async def test_opening_persistence_is_character_only_and_late_opening_is_skipped
         await ChatStreamLedger.bind_run(db, turn_id=opening.turn.id, run_id="run-1")
         await db.commit()
 
-    await persist_accepted(maker, opening.turn.id, _accepted())
+    await _bind_attempt(maker, opening.turn.id)
     await persist_terminal(maker, opening.turn.id, _output_ready("first opening"))
 
     async with maker() as db:
@@ -335,7 +331,7 @@ async def test_opening_persistence_is_character_only_and_late_opening_is_skipped
         late.turn.chat_svc_run_id = "run-2"
         await db.commit()
 
-    await persist_accepted(maker, late.turn.id, _accepted())
+    await _bind_attempt(maker, late.turn.id)
     await persist_terminal(maker, late.turn.id, _output_ready("late opening"))
     async with maker() as db:
         contents = list(
@@ -393,7 +389,9 @@ class _OpeningUpstream:
 
 
 @pytest.mark.asyncio
-async def test_opening_route_relays_canonical_output_without_finalize(monkeypatch, maker):
+async def test_opening_route_relays_canonical_output_without_persisting(
+    monkeypatch, maker
+):
     _, character_id, _ = await _seed_room(maker)
     async with maker() as db:
         character_uid = (await db.get(Character, character_id)).character_uid
@@ -431,7 +429,6 @@ async def test_opening_route_relays_canonical_output_without_finalize(monkeypatc
     app = create_app()
     app.state.chat_stream_upstream = upstream
     app.state.chat_stream_capacity = StreamCapacity(limit=1)
-    app.state.chat_stream_recovery = FakeRecovery()
     app.dependency_overrides[get_required_member_id] = lambda: 42
     try:
         response = await _request(app, "POST", OPENING_PATH, json={})
@@ -442,11 +439,11 @@ async def test_opening_route_relays_canonical_output_without_finalize(monkeypatc
     assert b'"turnNo":0' in response.content
     assert b'"source":"pinned"' in response.content
     assert finalize_calls == []
+    # The relay is a pure pass-through: history is written only when chat-svc
+    # delivers the terminal event through the internal endpoint.
     async with maker() as db:
         histories = list(await db.scalars(select(ChattingHistory)))
-    assert [(row.sender_type, row.content) for row in histories] == [
-        ("character", "hello")
-    ]
+    assert histories == []
 
 
 @pytest.mark.asyncio
@@ -491,7 +488,6 @@ async def test_owned_opening_replay_works_when_opening_post_flag_is_false(
     app = create_app()
     app.state.chat_stream_upstream = upstream
     app.state.chat_stream_capacity = StreamCapacity(limit=1)
-    app.state.chat_stream_recovery = FakeRecovery()
     app.dependency_overrides[get_required_member_id] = lambda: 42
     try:
         replay = await _request(

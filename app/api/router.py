@@ -10,6 +10,7 @@ from app.api.routes import (
     follows,
     gallery,
     health,
+    internal_chat_stream,
     likes,
     members,
     moderation,
@@ -39,6 +40,8 @@ api_router.include_router(shorts.router)
 api_router.include_router(gallery.router)
 api_router.include_router(conversations.router)
 api_router.include_router(conversation_stream.router)
+# chat-svc outbox 워커가 터미널 이벤트를 밀어 넣는 내부 경로. 토큰으로만 잠근다.
+api_router.include_router(internal_chat_stream.router)
 # 운영 SSE 중계의 저수준 진단용. 라우터 안에서 DEBUG 를 다시 확인한다.
 api_router.include_router(dev_chat.router)
 api_router.include_router(credits.router)

@@ -5,8 +5,14 @@
 Promote the existing development-only chat-svc SSE relay into an authenticated,
 production-grade conversation API while preserving the current platform-owned
 conversation history. This work covers api-server, its database, chat-svc integration,
-recovery, operational configuration, and backend tests. It does not include iOS or other
+terminal delivery, operational configuration, and backend tests. It does not include iOS or other
 client implementation.
+
+> **Revision (2026-09-02).** The in-process recovery registry described in the original
+> design has been removed. api-server no longer persists anything from the relayed stream; the
+> relay is a pure pass-through. chat-svc now owns terminal delivery through a lease-backed
+> outbox worker that calls api-server's internal endpoint
+> `POST /internal/chat-stream/turns/terminal`. Sections below reflect the current design.
 
 ## Decisions
 
@@ -17,12 +23,12 @@ client implementation.
 - Reconnection uses `GET /api/v1/conversations/{characterRef}/turns/{turnId}/events` with an
   optional numeric `Last-Event-ID` header.
 - api-server owns authentication, character-to-chat-svc mapping, run creation, platform turn
-  identity, conversation persistence, and recovery.
+  identity, and conversation persistence.
 - chat-svc remains the source of truth for generation events and relationship progression.
-- api-server uses direct request-bound relay, a small recovery task registry, and a durable
-  database ledger. Redis and a separate worker service are intentionally out of scope.
-- A downstream disconnect does not cancel chat-svc generation or api-server terminal
-  persistence.
+- api-server uses direct request-bound relay and a durable database ledger. Terminal
+  persistence is driven by chat-svc's outbox worker, so api-server keeps no process-local
+  state that is not reconstructable from the database. Redis is intentionally out of scope.
+- A downstream disconnect does not cancel chat-svc generation or terminal delivery.
 - One api-server process must support 100 simultaneous downstream SSE streams. This is a
   functional capacity target, not a horizontal-scaling requirement.
 
@@ -142,7 +148,7 @@ and terminal state transitions. Routes and transport code do not issue direct le
 
 `app/services/chat_stream/upstream.py` owns chat-svc URLs, trusted headers, long-lived HTTPX
 requests, safe response headers, and resource cleanup. One lifespan-owned `httpx.AsyncClient` is
-shared by all request and recovery streams so connection pooling is bounded per process. Closing
+shared by all request streams so connection pooling is bounded per process. Closing
 one upstream response never closes the shared client. The client uses a dedicated streaming
 timeout with unlimited read duration and environment-backed HTTPX connection limits.
 
@@ -154,29 +160,31 @@ name, optional numeric ID, and parsed JSON data while preserving raw bytes for r
 
 `app/services/chat_stream/persistence.py` converts `output_ready.segments` into the existing
 `chatting_history` user and character rows. It updates `chatting_room.last_chatting_id` in the
-same transaction. It does not run photo, playback, local LLM, or local TTS flows.
+same transaction. It does not run photo, playback, local LLM, or local TTS flows. It is invoked
+only by the internal terminal endpoint, never by the relay.
 
-### Relay and recovery
+### Relay and terminal delivery
 
-`app/services/chat_stream/recovery.py` owns a small in-process set of recovery tasks keyed by
-platform `turnId`. The request coroutine directly consumes and relays the initial chat-svc POST
-stream while advancing the durable cursor and invoking terminal persistence. If the downstream
-disconnects before a terminal event, the route closes the POST response and starts one retained
-recovery task that consumes chat-svc `GET /events` after the stored `last_event_id`.
+The request coroutine directly relays the chat-svc POST or GET stream byte-for-byte. It does not
+advance the durable cursor, persist frames, or schedule finalize. When the downstream
+disconnects, the route simply closes the upstream response; nothing is retained in the process.
 
-At startup, api-server scans `pending` and `streaming` turns once and starts the same recovery
-routine. Duplicate recovery is safe because GET is read-only and terminal persistence locks the
-turn row and is idempotent. This design assumes the current single api-server process deployment;
-a distributed claim or lease is deferred until horizontal scaling is introduced.
+Terminal persistence is owned by chat-svc. When a generation attempt reaches `output_ready` or
+`failed`, chat-svc writes a row to its `terminal_delivery_jobs` outbox in the same
+transaction, and its `chat-terminal-delivery-worker` (lease-backed, safe to run with multiple
+replicas) delivers it to
+`POST /internal/chat-stream/turns/terminal` on api-server, authenticated with
+`X-RQC-Internal-Token`. The worker retries on 429, 5xx, and transport errors, and marks the
+job permanently failed on 409 or any other 4xx.
 
-Recovery tasks are independently keyed by `turnId`, capped separately from downstream streams,
-and never serialized behind a global per-service lock. This leaves connection-pool capacity for
-active users while unfinished turns recover concurrently.
+`app/api/routes/internal_chat_stream.py` resolves the turn by `(member_id, client_message_id)`,
+binds the accepted attempt if the relay never observed one, and calls `persist_terminal`. The
+endpoint is idempotent: a repeated delivery returns `{"outcome": "replay"}` without writing
+history twice, and a stale or mismatched attempt returns 409 so the worker stops retrying. On a
+new `output_ready` for a MESSAGE turn the endpoint schedules the chat-svc finalize call.
 
-If a process dies before it records `generation_job_id`, the turn remains `pending`. Recovery with
-the same `client_message_id` may safely repeat chat-svc POST because that ID is also the upstream
-`clientMessageId`. A recovery scan without the original `tts_client_id` repeats the POST without
-that optional capability.
+Because delivery is driven from chat-svc's durable outbox, an api-server restart, a downstream
+disconnect, or a horizontally scaled api-server deployment all leave persistence unaffected.
 
 ### Routes
 
@@ -186,16 +194,16 @@ uses the ledger for admission, and directly relays the parsed upstream stream. T
 `dev_chat.py` remains a debug diagnostic route but delegates low-level transport behavior to the
 new upstream module to avoid divergent header and cleanup rules.
 
-Routes use `AsyncSessionLocal` only inside short admission, ownership, cursor, and terminal
-transactions. No `AsyncSession`, ORM entity, or checked-out database connection is captured by a
+Routes use `AsyncSessionLocal` only inside short admission and ownership transactions. No
+`AsyncSession`, ORM entity, or checked-out database connection is captured by a
 `StreamingResponse` generator. Immutable IDs and scalar values are copied out before the response
 starts. Authentication remains dependency-driven because it does not hold a database session.
 
 ### Lifespan
 
-`app/main.py` starts unfinished-turn recovery after logging configuration. Shutdown stops
-accepting new recovery work, cancels retained recovery tasks after the configured grace period,
-and then disposes the database engine.
+`app/main.py` constructs the shared HTTPX client, upstream adapter, and capacity guard, and
+closes the client on shutdown before the database engine is disposed. There is no startup scan
+and no background task to drain.
 
 ## Backpressure and Limits
 
@@ -211,8 +219,8 @@ and then disposes the database engine.
   by default. Capacity is acquired before opening chat-svc and released in every completion,
   disconnect, and error path. When no slot is immediately available, api-server returns
   `503 CHAT_STREAM_CAPACITY_EXCEEDED` with `Retry-After: 1` before streaming begins.
-- The shared HTTP connection pool defaults to 120 connections: 100 downstream stream slots plus
-  up to 20 retained recovery streams. This is a resource bound, not a queue for unlimited work.
+- The shared HTTP connection pool defaults to 120 connections, which must be at least the
+  downstream stream limit. This is a resource bound, not a queue for unlimited work.
 
 ## Security
 
@@ -231,20 +239,18 @@ and then disposes the database engine.
 All operationally adjustable values are environment-backed settings:
 
 - `CHAT_STREAM_ENABLED=false` controls new production admission.
-- `CHAT_STREAM_RECOVERY_TIMEOUT_SECONDS=180` bounds one recovery attempt.
-- `CHAT_STREAM_RECOVERY_RETRY_SECONDS=1.0` controls retry backoff after a temporary upstream
-  failure.
 - `CHAT_STREAM_MAX_FRAME_BYTES=262144` limits one buffered SSE frame.
-- `CHAT_STREAM_SHUTDOWN_GRACE_SECONDS=5` bounds graceful recovery-task shutdown.
+- `CHAT_STREAM_SHUTDOWN_GRACE_SECONDS=5` bounds graceful shutdown of in-flight relays.
 - `CHAT_STREAM_MAX_CONCURRENT_STREAMS=100` limits active downstream POST and reconnect streams per
   api-server process.
-- `CHAT_STREAM_MAX_CONCURRENT_RECOVERIES=20` limits retained recovery streams per api-server
-  process.
 - `CHAT_STREAM_HTTP_MAX_CONNECTIONS=120` bounds the shared chat-svc HTTP connection pool.
 - `CHAT_STREAM_HTTP_MAX_KEEPALIVE_CONNECTIONS=20` bounds idle reusable chat-svc connections.
+- `CHAT_SVC_INTERNAL_TOKEN` authenticates both outbound chat-svc calls and inbound
+  `POST /internal/chat-stream/turns/terminal` deliveries. chat-svc must be configured with the
+  same value as `RQC_API_SVC_INTERNAL_TOKEN`, plus `RQC_API_SVC_BASE_URL` pointing at api-server.
 
 Settings validation requires all limits to be positive, keepalive connections not to exceed total
-connections, and total HTTP connections to be at least the sum of downstream and recovery limits.
+connections, and total HTTP connections to be at least the downstream stream limit.
 
 Existing `CHAT_SVC_TURN_TIMEOUT_SECONDS` controls connection and admission work; active stream
 reads remain unbounded.
@@ -256,8 +262,8 @@ chat-svc keepalive interval.
 
 ## Observability
 
-Structured logs cover admission, downstream disconnect, terminal persistence, recovery start,
-recovery success, and recovery failure. Fields include platform `turnId`, character ID,
+Structured logs cover admission, downstream disconnect, and terminal persistence through the
+internal endpoint. Fields include platform `turnId`, character ID,
 generation job ID when known, event ID, and latency. User message text, `tts_client_id`, tokens,
 and raw terminal payloads are excluded. The existing health endpoint is unchanged.
 
@@ -271,15 +277,14 @@ Tests use TDD and include:
 - raw frame, keepalive, status, and allowlisted-header relay;
 - gzip error response preservation;
 - trusted identity headers and internal-token non-disclosure;
-- downstream disconnect followed by retained GET recovery;
-- monotonic cursor advancement and duplicate terminal idempotency;
+- downstream disconnect closing the upstream response without any database write;
+- internal terminal endpoint authentication, idempotent replay, and 409/422 rejection;
 - atomic `chatting_history` and `last_chatting_id` persistence;
-- startup recovery and duplicate-recovery idempotency;
 - owner and character isolation on reconnect;
 - production route availability when `DEBUG=false`;
 - backward compatibility of the existing 201 JSON endpoint;
-- an end-to-end fake chat-svc stream covering POST, disconnect, GET recovery, and exactly-once
-  platform history persistence.
+- an end-to-end fake chat-svc stream proving the relay is byte-for-byte and leaves the ledger
+  and history untouched;
 - a deterministic concurrency test that holds 100 downstream streams open simultaneously,
   rejects the 101st with the documented 503 response, then proves that a released slot is reused;
 - database-session instrumentation proving that no checked-out session remains attached to an

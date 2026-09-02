@@ -21,8 +21,6 @@ from app.main import create_app
 from app.services.chat_stream.capacity import StreamCapacity
 from app.services.chat_stream.context import resolve_stream_context
 from app.services.chat_stream.ledger import ChatStreamLedger
-from app.services.chat_stream.persistence import persist_accepted
-from app.services.chat_stream.recovery import ChatStreamRecovery
 from app.services.chat_stream.upstream import ChatSvcUpstream
 from app.config import get_settings
 from app.models.character.character import Character
@@ -279,25 +277,11 @@ async def test_process_capacity_allows_100_rejects_101_reuses_slot_and_returns_t
         limits=httpx.Limits(max_connections=120, max_keepalive_connections=20),
     )
     upstream = ChatSvcUpstream(client, get_settings())
-    recovery = ChatStreamRecovery(
-        session_factory=maker,
-        upstream=upstream,
-    )
     session_probe = _SessionProbe(maker)
     monkeypatch.setattr(conversation_stream, "AsyncSessionLocal", session_probe)
-    accepted_persisted: set[str] = set()
-
-    async def observe_accepted(session_factory, turn_id, frame):
-        await persist_accepted(session_factory, turn_id, frame)
-        accepted_persisted.add(turn_id)
-
-    monkeypatch.setattr(
-        conversation_stream, "persist_accepted", observe_accepted
-    )
     app = create_app()
     app.state.chat_stream_upstream = upstream
     app.state.chat_stream_capacity = StreamCapacity(limit=100)
-    app.state.chat_stream_recovery = recovery
 
     def member_from_test_header(request: Request):
         return int(request.headers["x-test-member"])
@@ -317,8 +301,7 @@ async def test_process_capacity_allows_100_rejects_101_reuses_slot_and_returns_t
 
     try:
         await _wait_until(
-            lambda: len(accepted_persisted) == 100
-            and len(fake_upstream.calls) == 100
+            lambda: len(fake_upstream.calls) == 100
             and fake_upstream.active == 100
             and all(exchange.status == 200 for exchange in exchanges)
         )
@@ -360,7 +343,6 @@ async def test_process_capacity_allows_100_rejects_101_reuses_slot_and_returns_t
             lambda: replacement.status == 200
             and fake_upstream.active == 100
             and len(fake_upstream.calls) == 101
-            and len(accepted_persisted) == 101
         )
         assert session_probe.open_sessions == 0
 
@@ -374,7 +356,6 @@ async def test_process_capacity_allows_100_rejects_101_reuses_slot_and_returns_t
         for release in fake_upstream.releases.values():
             release.set()
         await asyncio.gather(*tasks, return_exceptions=True)
-        await recovery.shutdown()
         await client.aclose()
 
 
@@ -444,16 +425,11 @@ async def test_distinct_concurrent_posts_reach_ensure_run_without_global_admissi
 
     client = httpx.AsyncClient(transport=httpx.MockTransport(chat_svc))
     upstream = ChatSvcUpstream(client, get_settings())
-    recovery = ChatStreamRecovery(
-        session_factory=maker,
-        upstream=upstream,
-    )
     monkeypatch.setattr(conversation_stream, "AsyncSessionLocal", maker)
     monkeypatch.setattr(conversation_stream.chat_svc, "ensure_run_for_stream", ensure_run)
     app = create_app()
     app.state.chat_stream_upstream = upstream
     app.state.chat_stream_capacity = StreamCapacity(limit=len(targets))
-    app.state.chat_stream_recovery = recovery
 
     def member_from_test_header(request: Request):
         return int(request.headers["x-test-member"])
@@ -487,7 +463,6 @@ async def test_distinct_concurrent_posts_reach_ensure_run_without_global_admissi
             responses = await asyncio.gather(*requests)
     finally:
         release_ensures.set()
-        await recovery.shutdown()
         await client.aclose()
 
     assert [response.status_code for response in responses] == [200] * len(targets)
