@@ -22,7 +22,7 @@ from app.services.character import media as media_service
 from app.services.character.relationship import get_stage
 from app.services.common.cursor import decode_cursor
 from app.services.conversation import end_call, list_conversations, list_messages, start_call
-from app.services.conversation.service import photos_for_messages
+from app.services.conversation.service import abandon_call, photos_for_messages
 from app.services.character_chat.planner import TurnPlanner
 from app.services.character_chat.service import (
     get_chat_llm_client,
@@ -96,6 +96,22 @@ async def start(
         started_at=call.started_at,
         mission_stage=call.mission_stage,
     )
+
+
+@router.post("/calls/{call_id}/abandon", status_code=status.HTTP_204_NO_CONTENT)
+async def abandon(
+    call_id: int,
+    db: AsyncSession = Depends(get_db),
+    member_id: int = Depends(get_required_member_id),
+):
+    """통화 중 뒤로가기. 판정 없이 판을 닫는다.
+
+    `/end` 와 달리 결과를 내지 않는다 — 앱은 나가기 전에 "이번 도전은 여기서
+    끝난다"고만 알렸지 "졌다"고는 하지 않았다. 닫지 않으면 다음 진입이 열린 판을
+    이어받아 그 안내와 어긋난다.
+    """
+    await abandon_call(db, member_id=member_id, call_id=call_id)
+    await db.commit()
 
 
 @router.post("/calls/{call_id}/end", response_model=CallResponse)

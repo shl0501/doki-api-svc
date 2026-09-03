@@ -191,6 +191,42 @@ async def _finalize_raw(member_id: int, run_id: str) -> dict | None:
     return None
 
 
+async def abandon_run(member_id: int, run_id: str) -> bool:
+    """통화를 중간에 떠났다. 정산하지 않고 닫는다.
+
+    앱은 나가기 전에 "이번 도전은 여기서 끝나고, 이어서 하려면 처음부터 다시
+    도전해야 한다"고 알린다. 그런데 나가는 동작이 화면만 닫고 서버에는 아무것도
+    보내지 않아, 다시 들어오면 열린 run 을 그대로 이어받았다 — 사흘 뒤에 들어와도
+    여섯 턴째 한가운데로 떨어지고, 남은 턴은 네 턴뿐이다.
+
+    정산(finalize)으로 닫지 않는 이유: 판정은 나눈 이야기를 보고 매기므로 두 마디
+    하고 나간 판을 정산하면 언제나 FAIL 이 된다. 그건 "없던 일"이 아니라 "졌다"다.
+
+    실패해도 통화 종료 자체는 막지 않는다 — 사용자는 이미 나가는 중이고, 닫히지
+    않은 run 은 다음 진입에서 이어질 뿐 데이터가 깨지지는 않는다.
+    """
+    rest = _rest()
+    if not rest.configured:
+        return False
+    try:
+        res = await rest.post(
+            ChatSvcRest.run_path(run_id, "abandon"),
+            member_id=member_id,
+            json={},
+        )
+        if res is not None and res.status_code == 200:
+            logger.info("chat_svc.abandoned run=%s", run_id)
+            return True
+        logger.warning(
+            "chat_svc.abandon status=%s run=%s",
+            None if res is None else res.status_code,
+            run_id,
+        )
+    except Exception:  # noqa: BLE001
+        logger.warning("chat_svc.abandon_failed run=%s", run_id, exc_info=True)
+    return False
+
+
 async def active_run(member_id: int, character_uid: uuid.UUID) -> str | None:
     """이 사람의 진행 중인 판. 없으면 None."""
     rest = _rest()
