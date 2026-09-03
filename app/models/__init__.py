@@ -28,9 +28,11 @@ from app.models.member.member import Member
 from app.models.member.member_auth import MemberAuth
 from app.models.member.member_character import MemberCharacter
 from app.models.member.member_device import MemberDevice
+from app.models.member.member_consent import MemberConsent, MemberConsentHistory
 from app.models.character.character_stage import CharacterStage
 from app.models.character.character_stage_intro import CharacterStageIntro
 from app.models.observability.event_log import EventLog
+from app.models.terms.terms_document import TermsDocument
 from app.models.member.member_social_auth import MemberSocialAuth
 from app.models.member.member_photo_unlock import MemberPhotoUnlock
 from app.models.credit.payment import Payment
@@ -72,9 +74,12 @@ __all__ = [
     "MemberAuth",
     "MemberCharacter",
     "MemberDevice",
+    "MemberConsent",
+    "MemberConsentHistory",
     "CharacterStage",
     "CharacterStageIntro",
     "EventLog",
+    "TermsDocument",
     "MemberSocialAuth",
     "MemberPhotoUnlock",
     "Payment",

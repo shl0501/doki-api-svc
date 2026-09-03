@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from app.models.member.auth_session import AuthSession
     from app.models.member.member_auth import MemberAuth
     from app.models.member.member_character import MemberCharacter
+    from app.models.member.member_consent import MemberConsent, MemberConsentHistory
     from app.models.member.member_device import MemberDevice
     from app.models.member.member_photo_unlock import MemberPhotoUnlock
     from app.models.member.member_social_auth import MemberSocialAuth
@@ -67,7 +68,7 @@ class Member(Base):
     )
     payments: Mapped[list["Payment"]] = relationship(
         back_populates="member",
-        cascade="all, delete-orphan",
+        passive_deletes=True,
     )
     user_credits: Mapped[list["UserCredit"]] = relationship(
         back_populates="member",
@@ -98,6 +99,15 @@ class Member(Base):
         cascade="all, delete-orphan",
     )
     character_swipes: Mapped[list["CharacterSwipe"]] = relationship(
+        back_populates="member",
+        cascade="all, delete-orphan",
+    )
+    consent: Mapped[Optional["MemberConsent"]] = relationship(
+        back_populates="member",
+        uselist=False,
+        cascade="all, delete-orphan",
+    )
+    consent_history: Mapped[list["MemberConsentHistory"]] = relationship(
         back_populates="member",
         cascade="all, delete-orphan",
     )

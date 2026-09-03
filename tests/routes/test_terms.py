@@ -1,0 +1,169 @@
+from datetime import date, timedelta
+
+from sqlalchemy import func, select
+
+from app.config import get_settings
+from app.models.member.member import Member
+from app.models.member.member_consent import MemberConsent
+from app.models.terms.terms_document import TermsDocument
+from app.services.auth import create_access_token
+from scripts.seed_terms import DOCS, seed_terms
+
+
+def _auth(member_id: int = 1) -> dict[str, str]:
+    return {"Authorization": f"Bearer {create_access_token(member_id)}"}
+
+
+async def test_terms_are_public_and_empty_db_uses_configured_version(client):
+    response = await client.get("/api/v1/terms")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "consent_version": get_settings().terms_consent_version,
+        "documents": [],
+    }
+
+
+async def test_terms_returns_latest_effective_version_per_document(client, db):
+    today = date.today()
+    db.add_all(
+        [
+            TermsDocument(
+                doc_key="terms_of_service",
+                version=1,
+                consent_version=1,
+                title="이용약관 v1",
+                body="old",
+                is_required=True,
+                effective_at=today - timedelta(days=2),
+            ),
+            TermsDocument(
+                doc_key="terms_of_service",
+                version=2,
+                consent_version=3,
+                title="이용약관 v2",
+                body="current",
+                is_required=True,
+                effective_at=today,
+            ),
+            TermsDocument(
+                doc_key="privacy",
+                version=1,
+                consent_version=1,
+                title="개인정보 처리방침",
+                body="privacy",
+                is_required=True,
+                effective_at=today - timedelta(days=1),
+            ),
+            TermsDocument(
+                doc_key="marketing",
+                version=1,
+                consent_version=1,
+                title="마케팅 동의",
+                body="optional",
+                is_required=False,
+                effective_at=today,
+            ),
+            TermsDocument(
+                doc_key="terms_of_service",
+                version=3,
+                consent_version=4,
+                title="미래 이용약관",
+                body="future",
+                is_required=True,
+                effective_at=today + timedelta(days=1),
+            ),
+        ]
+    )
+    await db.commit()
+
+    response = await client.get("/api/v1/terms")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["consent_version"] == 3
+    assert [(item["doc_key"], item["version"]) for item in payload["documents"]] == [
+        ("terms_of_service", 2),
+        ("privacy", 1),
+        ("marketing", 1),
+    ]
+    assert all(item["title"] != "미래 이용약관" for item in payload["documents"])
+
+
+async def test_terms_hides_retired_document_without_deleting_history(client, db):
+    today = date.today()
+    legacy = TermsDocument(
+        doc_key="privacy",
+        version=1,
+        consent_version=1,
+        title="통합 문서",
+        body="historical body",
+        is_required=True,
+        effective_at=today - timedelta(days=2),
+        retired_at=today,
+    )
+    current = TermsDocument(
+        doc_key="privacy_policy",
+        version=1,
+        consent_version=2,
+        title="개인정보처리방침",
+        body="current body",
+        is_required=False,
+        effective_at=today,
+    )
+    db.add_all([legacy, current])
+    await db.commit()
+
+    response = await client.get("/api/v1/terms")
+
+    assert response.status_code == 200
+    assert [item["doc_key"] for item in response.json()["documents"]] == [
+        "privacy_policy"
+    ]
+    assert await db.scalar(
+        select(func.count(TermsDocument.id)).where(TermsDocument.doc_key == "privacy")
+    ) == 1
+
+
+async def test_consent_rejects_version_older_than_db_document(client, db):
+    db.add(Member(id=1, status="active", email="terms@test.local"))
+    db.add(
+        TermsDocument(
+            doc_key="terms_of_service",
+            version=2,
+            consent_version=2,
+            title="이용약관 v2",
+            body="current",
+            is_required=True,
+            effective_at=date.today(),
+        )
+    )
+    await db.commit()
+
+    stale = await client.put(
+        "/api/v1/members/me/consent",
+        headers=_auth(),
+        json={"terms_version": 1, "marketing_opt_in": False, "source": "ios"},
+    )
+    assert stale.status_code == 409
+    assert await db.scalar(select(func.count(MemberConsent.id))) == 0
+
+    current = await client.put(
+        "/api/v1/members/me/consent",
+        headers=_auth(),
+        json={"terms_version": 2, "marketing_opt_in": False, "source": "ios"},
+    )
+    assert current.status_code == 200
+    assert current.json()["current_version"] == 2
+
+
+async def test_seed_terms_is_additive_and_idempotent(db):
+    assert await seed_terms(db) == (3, 0)
+    seeded = (await db.scalars(select(TermsDocument).order_by(TermsDocument.doc_key))).all()
+    assert len(seeded) == len(DOCS)
+    original_bodies = {document.doc_key: document.body for document in seeded}
+
+    assert await seed_terms(db) == (0, 3)
+    assert await db.scalar(select(func.count(TermsDocument.id))) == len(DOCS)
+    after = (await db.scalars(select(TermsDocument))).all()
+    assert {document.doc_key: document.body for document in after} == original_bodies

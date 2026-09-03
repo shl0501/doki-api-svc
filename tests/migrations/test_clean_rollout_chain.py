@@ -1,3 +1,4 @@
+import ast
 from pathlib import Path
 from runpy import run_path
 
@@ -29,10 +30,40 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     voice_repair = _migration("044_voice_set_repair.py")
     stage_intro = _migration("045_stage_intro.py")
     opening_audio = _migration("046_opening_audio.py")
+    member_consent = _migration("047_member_consent.py")
+    terms_document = _migration("048_terms_document.py")
+    terms_document_retirement = _migration("049_terms_document_retirement.py")
+    payment_legal_retention = _migration("050_payment_legal_retention.py")
     assert voice_repair["revision"] == "044_voice_set_repair"
     assert voice_repair["down_revision"] == "042_member_profile"
     assert stage_intro["revision"] == "045_stage_intro"
     assert stage_intro["down_revision"] == "044_voice_set_repair"
     assert opening_audio["revision"] == "046_opening_audio"
     assert opening_audio["down_revision"] == "045_stage_intro"
+    assert member_consent["revision"] == "047_member_consent"
+    assert member_consent["down_revision"] == "046_opening_audio"
+    assert terms_document["revision"] == "048_terms_document"
+    assert terms_document["down_revision"] == "047_member_consent"
+    assert terms_document_retirement["revision"] == "049_terms_document_retirement"
+    assert terms_document_retirement["down_revision"] == "048_terms_document"
+    assert payment_legal_retention["revision"] == "050_payment_legal_retention"
+    assert payment_legal_retention["down_revision"] == "049_terms_document_retirement"
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
+
+
+def test_legal_consent_migrations_do_not_drop_records_on_downgrade():
+    for filename in (
+        "047_member_consent.py",
+        "048_terms_document.py",
+        "049_terms_document_retirement.py",
+        "050_payment_legal_retention.py",
+    ):
+        tree = ast.parse((VERSIONS / filename).read_text())
+        downgrade = next(
+            node
+            for node in tree.body
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and node.name == "downgrade"
+        )
+        assert len(downgrade.body) == 1
+        assert isinstance(downgrade.body[0], ast.Pass)

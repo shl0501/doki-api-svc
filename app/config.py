@@ -36,6 +36,21 @@ class Settings(BaseSettings):
     jwt_expire_minutes: int = 60 * 24 * 7
     cors_origins: str = ""
     allowed_hosts: str = ""
+    # 필수 약관을 개정할 때 올린다. 클라이언트는 이 값과 회원 동의 버전을 비교한다.
+    terms_consent_version: int = 1
+
+    # --- 운영자·통신판매업자·개인정보 보호책임자 표시 ---
+    # 법정 표시사항이라 예시값을 기본값으로 두지 않는다. 운영 문서 게시 스크립트는
+    # 아래 값이 하나라도 비어 있으면 중단한다.
+    legal_company_name: str = ""
+    legal_representative_name: str = ""
+    legal_business_registration_number: str = ""
+    legal_mail_order_registration_number: str = ""
+    legal_address: str = ""
+    legal_phone: str = ""
+    legal_support_email: str = ""
+    privacy_officer_name: str = ""
+    privacy_officer_email: str = ""
 
     # --- character chat (poc 이식 — docs/superpowers/specs/2026-07-15-character-chat-port-design.md) ---
     chat_llm_provider: ChatLLMProvider = "gemini"
@@ -208,8 +223,41 @@ class Settings(BaseSettings):
             return []
         return [host.strip() for host in self.allowed_hosts.split(",") if host.strip()]
 
+    @property
+    def legal_missing_fields(self) -> tuple[str, ...]:
+        required = {
+            "LEGAL_COMPANY_NAME": self.legal_company_name,
+            "LEGAL_REPRESENTATIVE_NAME": self.legal_representative_name,
+            "LEGAL_BUSINESS_REGISTRATION_NUMBER": self.legal_business_registration_number,
+            "LEGAL_MAIL_ORDER_REGISTRATION_NUMBER": self.legal_mail_order_registration_number,
+            "LEGAL_ADDRESS": self.legal_address,
+            "LEGAL_PHONE": self.legal_phone,
+            "LEGAL_SUPPORT_EMAIL": self.legal_support_email,
+            "PRIVACY_OFFICER_NAME": self.privacy_officer_name,
+            "PRIVACY_OFFICER_EMAIL": self.privacy_officer_email,
+        }
+        return tuple(name for name, value in required.items() if not value.strip())
+
+    @property
+    def company_info(self) -> str:
+        if self.legal_missing_fields:
+            return ""
+        return "\n".join(
+            (
+                f"상호: {self.legal_company_name}",
+                f"대표자: {self.legal_representative_name}",
+                f"사업자등록번호: {self.legal_business_registration_number}",
+                f"통신판매업 신고번호: {self.legal_mail_order_registration_number}",
+                f"사업장 주소: {self.legal_address}",
+                f"전화: {self.legal_phone}",
+                f"고객지원: {self.legal_support_email}",
+            )
+        )
+
     @model_validator(mode="after")
     def validate_security_settings(self) -> "Settings":
+        if self.terms_consent_version < 1:
+            raise ValueError("TERMS_CONSENT_VERSION must be greater than zero")
         positive_chat_stream_limits = {
             "CHAT_STREAM_MAX_FRAME_BYTES": self.chat_stream_max_frame_bytes,
             "CHAT_STREAM_SHUTDOWN_GRACE_SECONDS": self.chat_stream_shutdown_grace_seconds,

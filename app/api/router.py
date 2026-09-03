@@ -4,6 +4,7 @@ from fastapi import APIRouter
 from app.api.routes import (
     auth,
     conversations,
+    consent,
     conversation_stream,
     credits,
     dev_chat,
@@ -17,8 +18,10 @@ from app.api.routes import (
     clip_usage,
     devlog,
     push,
+    terms,
     trace,
     shorts,
+    system,
 )
 from app.api.routes.characters import router as characters_router
 from app.api.routes.explore import router as explore_router
@@ -29,6 +32,9 @@ api_router.include_router(auth.router)
 api_router.include_router(characters_router)
 api_router.include_router(explore_router)
 api_router.include_router(members.router)
+api_router.include_router(consent.router)
+api_router.include_router(terms.router)
+api_router.include_router(system.router)
 api_router.include_router(push.router)
 # 개발용 판단 로그 페이지. 운영에서 열면 대사가 노출된다.
 if get_settings().debug:

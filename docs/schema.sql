@@ -54,6 +54,61 @@ CREATE TABLE member_device (
 );
 CREATE INDEX ix_member_device_member_id ON member_device (member_id);
 
+-- 회원별 현재 동의 상태. 철회·재동의 감사 원본은 member_consent_history에 누적
+CREATE TABLE member_consent (
+	id BIGSERIAL NOT NULL,
+	member_id BIGINT NOT NULL,
+	terms_version INTEGER,
+	required_terms_agreed_at TIMESTAMP WITH TIME ZONE,
+	marketing_opt_in BOOLEAN DEFAULT false NOT NULL,
+	marketing_updated_at TIMESTAMP WITH TIME ZONE,
+	last_source VARCHAR(16) NOT NULL,
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+	PRIMARY KEY (id),
+	CONSTRAINT uq_member_consent_member_id UNIQUE (member_id),
+	CONSTRAINT ck_member_consent_terms_version_positive CHECK (terms_version IS NULL OR terms_version > 0),
+	CONSTRAINT ck_member_consent_source CHECK (last_source IN ('ios', 'web')),
+	FOREIGN KEY(member_id) REFERENCES member (id) ON DELETE CASCADE
+);
+CREATE INDEX ix_member_consent_member_id ON member_consent (member_id);
+
+CREATE TABLE member_consent_history (
+	id BIGSERIAL NOT NULL,
+	member_id BIGINT NOT NULL,
+	event_type VARCHAR(32) NOT NULL,
+	terms_version INTEGER,
+	marketing_opt_in BOOLEAN NOT NULL,
+	source VARCHAR(16) NOT NULL,
+	occurred_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+	PRIMARY KEY (id),
+	CONSTRAINT ck_member_consent_history_event_type CHECK (event_type IN ('terms_accepted', 'marketing_opted_in', 'marketing_opted_out')),
+	CONSTRAINT ck_member_consent_history_terms_version_positive CHECK (terms_version IS NULL OR terms_version > 0),
+	CONSTRAINT ck_member_consent_history_source CHECK (source IN ('ios', 'web')),
+	FOREIGN KEY(member_id) REFERENCES member (id) ON DELETE CASCADE
+);
+CREATE INDEX ix_member_consent_history_member_id ON member_consent_history (member_id);
+CREATE INDEX ix_member_consent_history_occurred_at ON member_consent_history (occurred_at);
+
+-- 게시된 약관 본문은 수정하지 않고 개정마다 새 행을 추가한다.
+CREATE TABLE terms_document (
+	id BIGSERIAL NOT NULL,
+	doc_key VARCHAR(50) NOT NULL,
+	version SMALLINT DEFAULT 1 NOT NULL,
+	consent_version SMALLINT DEFAULT 1 NOT NULL,
+	title VARCHAR(200) NOT NULL,
+	body TEXT NOT NULL,
+	is_required BOOLEAN DEFAULT true NOT NULL,
+	effective_at DATE NOT NULL,
+	retired_at DATE,
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+	PRIMARY KEY (id),
+	CONSTRAINT uq_terms_doc_version UNIQUE (doc_key, version),
+	CONSTRAINT ck_terms_document_version_positive CHECK (version > 0),
+	CONSTRAINT ck_terms_document_consent_version_positive CHECK (consent_version > 0)
+);
+CREATE INDEX ix_terms_document_doc_key ON terms_document (doc_key);
+
 -- 리프레시 토큰 세션 (해시만 저장). 게스트 세션도 동일 테이블
 CREATE TABLE auth_session (
 	id BIGSERIAL NOT NULL, 
@@ -131,7 +186,7 @@ CREATE TABLE character_follow (
 	character_id BIGINT NOT NULL, 
 	PRIMARY KEY (id), 
 	CONSTRAINT uq_character_follow_member_character UNIQUE (member_id, character_id), 
-	FOREIGN KEY(member_id) REFERENCES member (id) ON DELETE CASCADE, 
+	FOREIGN KEY(member_id) REFERENCES member (id) ON DELETE CASCADE,
 	FOREIGN KEY(character_id) REFERENCES character (id) ON DELETE CASCADE
 );
 CREATE INDEX ix_character_follow_character_id ON character_follow (character_id);
@@ -337,18 +392,18 @@ CREATE INDEX ix_credit_history_user_credit_id ON credit_history (user_credit_id)
 -- provider_payment_id = IAP 트랜잭션 ID (UNIQUE 권장 — 중복 영수증 409 근거)
 CREATE TABLE payment (
 	id BIGSERIAL NOT NULL, 
-	member_id BIGINT NOT NULL, 
+	member_id BIGINT,
 	credit_package_id BIGINT NOT NULL, 
 	order_no VARCHAR(100), 
 	provider VARCHAR(50), 
 	provider_payment_id VARCHAR(255), 
 	status VARCHAR(50), 
 	currency VARCHAR(10), 
-	amount NUMERIC(12, 2), 
+	amount NUMERIC(12, 2),
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
 	PRIMARY KEY (id), 
-	FOREIGN KEY(member_id) REFERENCES member (id) ON DELETE CASCADE, 
+	FOREIGN KEY(member_id) REFERENCES member (id) ON DELETE SET NULL,
 	FOREIGN KEY(credit_package_id) REFERENCES credit_package (id)
 );
 CREATE INDEX ix_payment_credit_package_id ON payment (credit_package_id);
 CREATE INDEX ix_payment_member_id ON payment (member_id);
-
