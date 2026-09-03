@@ -29,9 +29,43 @@ from app.models.character.character_stage import CharacterStage
 from app.models.media.voice import Voice
 from app.services.storage import s3
 
-#: 첫 마디는 인사다. 감정은 담담한 것으로 고정한다 — 단계마다 다른 감정을
-#: 고르기 시작하면 이 스크립트가 연출을 판단하게 되고, 그건 문구를 쓰는 사람 몫이다.
-EMOTION = "neutral"
+#: 분류가 감정을 못 정했을 때의 바닥값.
+#:
+#: 처음에는 전부 중립으로 못 박았는데, 통화 중 발화는 voice 가 문장마다 감정을
+#: 골라 읽게 되면서 첫 마디만 밋밋하게 남았다. 같은 분류기(/classify)에 물어
+#: 첫 마디도 같은 결로 읽는다. 연출 판단을 이 스크립트가 하는 게 아니라,
+#: 통화 중과 같은 판단자에게 맡기는 것이다.
+FALLBACK_EMOTION = "neutral"
+
+
+async def _pick_emotion(client, base: str, headers: dict, voice_set: str, line: str) -> str:
+    """이 첫 마디를 어떤 감정으로 읽을지, 통화 중과 같은 분류기에 묻는다.
+
+    여러 문장이면 줄마다 감정이 나온다. 평가 합성은 한 감정으로 통째로 읽으므로
+    **첫 줄의 감정**을 쓴다 — 첫 마디의 인상은 첫 문장이 정한다.
+    실패하면 중립으로 떨어진다. 분류가 안 된다고 음성을 못 만들 이유는 없다.
+    """
+    try:
+        res = await client.post(
+            f"{base}/api/v1/classify",
+            headers=headers,
+            json={"voice_id": voice_set, "text": line},
+        )
+        if res.status_code != 200:
+            return FALLBACK_EMOTION
+        lines = res.json().get("lines") or []
+        if not lines:
+            return FALLBACK_EMOTION
+        # 감정은 selected_profile_id 에 온다. 응답의 emotion 키는 이름만 남은
+        # 빈 자리다(destructure 가 profile_id 만 벗겨 낸다).
+        first = lines[0]
+        return (
+            first.get("selected_profile_id")
+            or first.get("primary_emotion")
+            or FALLBACK_EMOTION
+        )
+    except Exception:  # noqa: BLE001 — 분류 실패가 합성을 막으면 안 된다
+        return FALLBACK_EMOTION
 
 
 async def _rows(db) -> list[tuple]:
@@ -97,10 +131,11 @@ async def main(argv: list[str] | None = None) -> int:
                     made += 1
                     continue
 
+                emotion = await _pick_emotion(client, base, headers, voice_set, line)
                 res = await client.post(
                     f"{base}/api/v1/tts/evaluation",
                     headers=headers,
-                    json={"voice_id": voice_set, "emotion": EMOTION, "text": line},
+                    json={"voice_id": voice_set, "emotion": emotion, "text": line},
                 )
                 if res.status_code != 200:
                     print(f"  {tag:22} 실패 {res.status_code} {res.text[:120]}")
@@ -123,7 +158,7 @@ async def main(argv: list[str] | None = None) -> int:
                     .values(opening_audio_url=url, opening_audio_line=line)
                 )
                 await db.commit()
-                print(f"  {tag:22} 만듦 {len(res.content) // 1024}KB  {line[:28]}")
+                print(f"  {tag:22} 만듦 {len(res.content) // 1024}KB [{emotion}]  {line[:24]}")
                 made += 1
 
     print(f"\n만듦 {made} · 그대로 {skipped} · 실패 {failed}")

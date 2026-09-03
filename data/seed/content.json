@@ -1,6 +1,6 @@
 {
  "format": "dokilabs-seed/1",
- "exported_at": "2026-09-01T20:07:41+00:00",
+ "exported_at": "2026-09-03T16:03:57+00:00",
  "alembic_revision": "046_opening_audio",
  "table_order": [
   "credit_package",
@@ -1245,16 +1245,6 @@
     [
      253,
      "video",
-     "ready"
-    ],
-    [
-     258,
-     "image",
-     "ready"
-    ],
-    [
-     259,
-     "image",
      "ready"
     ],
     [
@@ -4278,21 +4268,6 @@
      "ready"
     ],
     [
-     1134,
-     "image",
-     "ready"
-    ],
-    [
-     1135,
-     "video",
-     "ready"
-    ],
-    [
-     1150,
-     "video",
-     "ready"
-    ],
-    [
      1151,
      "video",
      "ready"
@@ -4305,21 +4280,6 @@
     [
      1154,
      "video",
-     "ready"
-    ],
-    [
-     1155,
-     "image",
-     "ready"
-    ],
-    [
-     1156,
-     "image",
-     "ready"
-    ],
-    [
-     1157,
-     "image",
      "ready"
     ],
     [
@@ -4399,21 +4359,6 @@
     ],
     [
      1185,
-     "video",
-     "ready"
-    ],
-    [
-     1186,
-     "image",
-     "ready"
-    ],
-    [
-     1187,
-     "image",
-     "ready"
-    ],
-    [
-     1188,
      "video",
      "ready"
     ],
@@ -6541,6 +6486,431 @@
      1656,
      "video",
      "ready"
+    ],
+    [
+     1657,
+     "image",
+     "ready"
+    ],
+    [
+     1658,
+     "image",
+     "ready"
+    ],
+    [
+     1659,
+     "image",
+     "ready"
+    ],
+    [
+     1660,
+     "image",
+     "ready"
+    ],
+    [
+     1661,
+     "image",
+     "ready"
+    ],
+    [
+     1662,
+     "image",
+     "ready"
+    ],
+    [
+     1663,
+     "image",
+     "ready"
+    ],
+    [
+     1664,
+     "image",
+     "ready"
+    ],
+    [
+     1665,
+     "image",
+     "ready"
+    ],
+    [
+     1666,
+     "image",
+     "ready"
+    ],
+    [
+     1667,
+     "image",
+     "ready"
+    ],
+    [
+     1668,
+     "image",
+     "ready"
+    ],
+    [
+     1669,
+     "image",
+     "ready"
+    ],
+    [
+     1670,
+     "image",
+     "ready"
+    ],
+    [
+     1671,
+     "image",
+     "ready"
+    ],
+    [
+     1672,
+     "video",
+     "ready"
+    ],
+    [
+     1673,
+     "video",
+     "ready"
+    ],
+    [
+     1674,
+     "video",
+     "ready"
+    ],
+    [
+     1675,
+     "video",
+     "ready"
+    ],
+    [
+     1676,
+     "video",
+     "ready"
+    ],
+    [
+     1677,
+     "video",
+     "ready"
+    ],
+    [
+     1678,
+     "video",
+     "ready"
+    ],
+    [
+     1681,
+     "video",
+     "ready"
+    ],
+    [
+     1682,
+     "video",
+     "ready"
+    ],
+    [
+     1683,
+     "video",
+     "ready"
+    ],
+    [
+     1684,
+     "video",
+     "ready"
+    ],
+    [
+     1685,
+     "video",
+     "ready"
+    ],
+    [
+     1686,
+     "video",
+     "ready"
+    ],
+    [
+     1687,
+     "video",
+     "ready"
+    ],
+    [
+     1688,
+     "video",
+     "ready"
+    ],
+    [
+     1689,
+     "video",
+     "ready"
+    ],
+    [
+     1690,
+     "video",
+     "ready"
+    ],
+    [
+     1691,
+     "video",
+     "ready"
+    ],
+    [
+     1692,
+     "video",
+     "ready"
+    ],
+    [
+     1693,
+     "video",
+     "ready"
+    ],
+    [
+     1694,
+     "video",
+     "ready"
+    ],
+    [
+     1695,
+     "video",
+     "ready"
+    ],
+    [
+     1696,
+     "video",
+     "ready"
+    ],
+    [
+     1697,
+     "video",
+     "ready"
+    ],
+    [
+     1698,
+     "video",
+     "ready"
+    ],
+    [
+     1699,
+     "video",
+     "ready"
+    ],
+    [
+     1700,
+     "video",
+     "ready"
+    ],
+    [
+     1701,
+     "video",
+     "ready"
+    ],
+    [
+     1702,
+     "video",
+     "ready"
+    ],
+    [
+     1703,
+     "video",
+     "ready"
+    ],
+    [
+     1708,
+     "video",
+     "ready"
+    ],
+    [
+     1709,
+     "video",
+     "ready"
+    ],
+    [
+     1710,
+     "video",
+     "ready"
+    ],
+    [
+     1711,
+     "video",
+     "ready"
+    ],
+    [
+     1712,
+     "video",
+     "ready"
+    ],
+    [
+     1713,
+     "video",
+     "ready"
+    ],
+    [
+     1714,
+     "video",
+     "ready"
+    ],
+    [
+     1715,
+     "video",
+     "ready"
+    ],
+    [
+     1717,
+     "video",
+     "ready"
+    ],
+    [
+     1718,
+     "video",
+     "ready"
+    ],
+    [
+     1719,
+     "video",
+     "ready"
+    ],
+    [
+     1721,
+     "image",
+     "ready"
+    ],
+    [
+     1722,
+     "video",
+     "ready"
+    ],
+    [
+     1723,
+     "video",
+     "ready"
+    ],
+    [
+     1724,
+     "image",
+     "ready"
+    ],
+    [
+     1725,
+     "video",
+     "ready"
+    ],
+    [
+     1726,
+     "video",
+     "ready"
+    ],
+    [
+     1727,
+     "image",
+     "ready"
+    ],
+    [
+     1728,
+     "image",
+     "ready"
+    ],
+    [
+     1729,
+     "video",
+     "ready"
+    ],
+    [
+     1730,
+     "video",
+     "ready"
+    ],
+    [
+     1731,
+     "image",
+     "ready"
+    ],
+    [
+     1732,
+     "image",
+     "ready"
+    ],
+    [
+     1733,
+     "image",
+     "ready"
+    ],
+    [
+     1734,
+     "image",
+     "ready"
+    ],
+    [
+     1735,
+     "image",
+     "ready"
+    ],
+    [
+     1736,
+     "image",
+     "ready"
+    ],
+    [
+     1737,
+     "image",
+     "ready"
+    ],
+    [
+     1738,
+     "video",
+     "ready"
+    ],
+    [
+     1739,
+     "video",
+     "ready"
+    ],
+    [
+     1740,
+     "image",
+     "ready"
+    ],
+    [
+     1741,
+     "image",
+     "ready"
+    ],
+    [
+     1742,
+     "image",
+     "ready"
+    ],
+    [
+     1743,
+     "image",
+     "ready"
+    ],
+    [
+     1744,
+     "video",
+     "ready"
+    ],
+    [
+     1745,
+     "video",
+     "ready"
+    ],
+    [
+     1746,
+     "video",
+     "ready"
+    ],
+    [
+     1747,
+     "video",
+     "ready"
+    ],
+    [
+     1748,
+     "video",
+     "ready"
+    ],
+    [
+     1749,
+     "video",
+     "ready"
     ]
    ]
   },
@@ -6708,7 +7078,7 @@
      "편의점 삼각김밥을 종류별로 다 먹어보는 게 이번 학기 목표다.",
      false,
      true,
-     "ca032208-a974-58be-943f-c649315bea1d"
+     "2d0d5412-ef06-4fbb-b9f4-79dd2d13f549"
     ],
     [
      4,
@@ -6776,7 +7146,7 @@
      "피시방 205번 자리만 고집한다. 그 자리에서 진 적이 없다고 믿는다.",
      false,
      true,
-     "4f2bfbbb-5ddb-5377-8e7d-898f56c731ec"
+     "a62c67eb-5a72-43dc-8adc-407f3c7803e7"
     ],
     [
      8,
@@ -9401,9 +9771,9 @@
      "original",
      "characters/5/calls/speak_good/original.mp4",
      null,
-     10166101,
-     848,
-     1072,
+     11768269,
+     720,
+     1264,
      15
     ],
     [
@@ -9523,28 +9893,6 @@
      "characters/4/calls/speak_bad/reverse.mp4",
      null,
      3653586,
-     null,
-     null,
-     null
-    ],
-    [
-     264,
-     258,
-     "original",
-     "characters/2/gallery/a17e341af6cd4001b4331e7814a49f29/original.png",
-     null,
-     2399094,
-     null,
-     null,
-     null
-    ],
-    [
-     265,
-     259,
-     "original",
-     "characters/2/gallery/625e71264dcd4f068fd9930a5a536d24/original.png",
-     null,
-     2003368,
      null,
      null,
      null
@@ -10930,9 +11278,9 @@
      "original",
      "characters/5/calls/speak_bad/original.mp4",
      null,
-     10531601,
-     848,
-     1072,
+     9860994,
+     720,
+     1264,
      15
     ],
     [
@@ -10952,7 +11300,7 @@
      "reverse",
      "characters/5/calls/speak_good/reverse.mp4",
      null,
-     2337572,
+     3054460,
      null,
      null,
      null
@@ -10963,7 +11311,7 @@
      "reverse",
      "characters/5/calls/speak_bad/reverse.mp4",
      null,
-     2490417,
+     2307306,
      null,
      null,
      null
@@ -15842,28 +16190,6 @@
      null
     ],
     [
-     968,
-     258,
-     "thumb",
-     "characters/2/gallery/a17e341af6cd4001b4331e7814a49f29/thumb.jpg",
-     null,
-     84723,
-     null,
-     null,
-     null
-    ],
-    [
-     969,
-     259,
-     "thumb",
-     "characters/2/gallery/625e71264dcd4f068fd9930a5a536d24/thumb.jpg",
-     null,
-     52684,
-     null,
-     null,
-     null
-    ],
-    [
      971,
      262,
      "thumb",
@@ -16431,28 +16757,6 @@
      "characters/4/profile/93370e5c7c7749458571896a58b007b2/large.jpg",
      null,
      172410,
-     null,
-     null,
-     null
-    ],
-    [
-     1039,
-     258,
-     "large",
-     "characters/2/gallery/a17e341af6cd4001b4331e7814a49f29/large.jpg",
-     null,
-     268909,
-     null,
-     null,
-     null
-    ],
-    [
-     1040,
-     259,
-     "large",
-     "characters/2/gallery/625e71264dcd4f068fd9930a5a536d24/large.jpg",
-     null,
-     162550,
      null,
      null,
      null
@@ -17212,8 +17516,8 @@
      "characters/5/gallery/a45bd386a5a0456ab6c65d0df97deaf5/original.png",
      null,
      2092450,
-     null,
-     null,
+     1254,
+     1254,
      null
     ],
     [
@@ -17256,8 +17560,8 @@
      "characters/4/gallery/ba71f63f77c947e5b3a4451b4661ccfe/original.mp4",
      null,
      8686351,
-     null,
-     null,
+     768,
+     1168,
      null
     ],
     [
@@ -17289,8 +17593,8 @@
      "characters/8/gallery/694c35500b5c4c3399be2db457028b97/original.mp4",
      null,
      3177245,
-     null,
-     null,
+     880,
+     1040,
      null
     ],
     [
@@ -17333,8 +17637,8 @@
      "characters/7/gallery/dd1c4dca22254d919368a890944d847f/original.mp4",
      null,
      19105782,
-     null,
-     null,
+     816,
+     1104,
      null
     ],
     [
@@ -17399,8 +17703,8 @@
      "characters/8/gallery/37e32ce37f6a43a29ed1295eb20195dc/original.mp4",
      null,
      8577680,
-     null,
-     null,
+     848,
+     1072,
      null
     ],
     [
@@ -17410,8 +17714,8 @@
      "characters/8/gallery/1b010e070a894eb798041ae173001ec1/original.png",
      null,
      598882,
-     null,
-     null,
+     627,
+     627,
      null
     ],
     [
@@ -17542,8 +17846,8 @@
      "characters/8/gallery/690c5e519e8a4d32b5f870b0e4571263/original.mp4",
      null,
      6040370,
-     null,
-     null,
+     784,
+     1168,
      null
     ],
     [
@@ -17586,8 +17890,8 @@
      "characters/7/gallery/2612796011434fd3a1eaae989b72c426/original.mp4",
      null,
      5475363,
-     null,
-     null,
+     848,
+     1072,
      null
     ],
     [
@@ -17608,8 +17912,8 @@
      "characters/6/gallery/af77e46bc70643a3aa66641ca08a748a/original.mp4",
      null,
      10089461,
-     null,
-     null,
+     816,
+     1104,
      null
     ],
     [
@@ -17652,8 +17956,8 @@
      "characters/7/gallery/dda6e72e604d47b396dc227f20ef77b8/original.mp4",
      null,
      14339256,
-     null,
-     null,
+     816,
+     1104,
      null
     ],
     [
@@ -17668,69 +17972,14 @@
      null
     ],
     [
-     1319,
-     1134,
-     "original",
-     "characters/2/gallery/72ca585286af4c718fb1a80cfb8afbce/original.jpg",
-     null,
-     124845,
-     null,
-     null,
-     null
-    ],
-    [
-     1320,
-     1135,
-     "original",
-     "characters/2/gallery/3c24b37a92af4ae28ed580dcef192648/original.mp4",
-     null,
-     8220796,
-     null,
-     null,
-     null
-    ],
-    [
-     1321,
-     1135,
-     "thumb",
-     "characters/2/shorts/3c24b37a92af4ae28ed580dcef192648/thumb.png",
-     null,
-     326386,
-     null,
-     null,
-     null
-    ],
-    [
-     1340,
-     1150,
-     "original",
-     "characters/2/gallery/78f43948a15a4c1e831dceedbbbee883/original.mp4",
-     null,
-     9500576,
-     null,
-     null,
-     null
-    ],
-    [
-     1341,
-     1150,
-     "thumb",
-     "characters/2/shorts/78f43948a15a4c1e831dceedbbbee883/thumb.jpg",
-     null,
-     26304,
-     null,
-     null,
-     null
-    ],
-    [
      1342,
      1151,
      "original",
      "characters/7/shorts/192e75e28cfe4a9d97adcdaa8a25d5a8/original.mp4",
      null,
      26135537,
-     null,
-     null,
+     816,
+     1104,
      null
     ],
     [
@@ -17751,8 +18000,8 @@
      "characters/8/gallery/efd7bc5dbaa54b2894cbd18c41d26534/original.mp4",
      null,
      28440386,
-     null,
-     null,
+     960,
+     960,
      null
     ],
     [
@@ -17773,8 +18022,8 @@
      "characters/6/gallery/a06b05d7263a44b6931db984744e2638/original.mp4",
      null,
      21175139,
-     null,
-     null,
+     816,
+     1104,
      null
     ],
     [
@@ -17789,47 +18038,14 @@
      null
     ],
     [
-     1350,
-     1155,
-     "original",
-     "characters/5/gallery/8bec62980b9f42e4bec4d7436b18073c/original.png",
-     null,
-     351410,
-     null,
-     null,
-     null
-    ],
-    [
-     1351,
-     1156,
-     "original",
-     "characters/5/gallery/5d19ddfffabd413883c709e926d5a38d/original.jpg",
-     null,
-     209591,
-     null,
-     null,
-     null
-    ],
-    [
-     1352,
-     1157,
-     "original",
-     "characters/5/gallery/2e5e84d883e241e889e492e1b39407a5/original.png",
-     null,
-     430163,
-     null,
-     null,
-     null
-    ],
-    [
      1355,
      1159,
      "original",
      "characters/3/gallery/264902d96258415f9f17c9a344dcf7a2/original.mp4",
      null,
      27262093,
-     null,
-     null,
+     848,
+     1072,
      null
     ],
     [
@@ -17872,8 +18088,8 @@
      "characters/4/gallery/9fa048dcd9b74ac7948b3b4ef484ac8e/original.mp4",
      null,
      20175373,
-     null,
-     null,
+     848,
+     1072,
      null
     ],
     [
@@ -17927,8 +18143,8 @@
      "characters/4/gallery/64bbd4f6ffb741129dafe6e5deef7a78/original.mp4",
      null,
      8148928,
-     null,
-     null,
+     816,
+     1104,
      null
     ],
     [
@@ -17971,8 +18187,8 @@
      "characters/4/gallery/3ec391dce4da4f2f8a0d2a87a89669fe/original.mp4",
      null,
      9870245,
-     null,
-     null,
+     768,
+     1168,
      null
     ],
     [
@@ -17993,8 +18209,8 @@
      "characters/6/shorts/b96768333a224a6e9d19704a218d7c88/original.mp4",
      null,
      15610975,
-     null,
-     null,
+     816,
+     1104,
      null
     ],
     [
@@ -18048,8 +18264,8 @@
      "characters/6/gallery/80eceef03ce447e7b28b274872828b7f/original.mp4",
      null,
      15340669,
-     null,
-     null,
+     816,
+     1104,
      null
     ],
     [
@@ -18064,58 +18280,14 @@
      null
     ],
     [
-     1391,
-     1186,
-     "original",
-     "characters/2/gallery/7c22123bd7b043deb6352e9d06384f83/original.png",
-     null,
-     310599,
-     null,
-     null,
-     null
-    ],
-    [
-     1392,
-     1187,
-     "original",
-     "characters/2/gallery/b5633060b0cf4b639cfcdc61a24c3a9b/original.png",
-     null,
-     349096,
-     null,
-     null,
-     null
-    ],
-    [
-     1393,
-     1188,
-     "original",
-     "characters/2/gallery/4d1b2136b9884fabb6c0d8733f395360/original.mp4",
-     null,
-     20834391,
-     null,
-     null,
-     null
-    ],
-    [
-     1394,
-     1188,
-     "thumb",
-     "characters/2/shorts/4d1b2136b9884fabb6c0d8733f395360/thumb.png",
-     null,
-     389042,
-     null,
-     null,
-     null
-    ],
-    [
      1395,
      1189,
      "original",
      "characters/8/shorts/f2582d559c1f49af857a883085b0c727/original.mp4",
      null,
      12568450,
-     null,
-     null,
+     784,
+     1168,
      null
     ],
     [
@@ -18136,8 +18308,8 @@
      "characters/8/shorts/da197d2bf85741eeae8706289f12e9e4/original.mp4",
      null,
      12391743,
-     null,
-     null,
+     784,
+     1168,
      null
     ],
     [
@@ -18240,28 +18412,6 @@
      null
     ],
     [
-     1410,
-     1135,
-     "standard",
-     "characters/2/gallery/3c24b37a92af4ae28ed580dcef192648/standard.mp4",
-     null,
-     2724081,
-     null,
-     null,
-     null
-    ],
-    [
-     1412,
-     1150,
-     "standard",
-     "characters/2/gallery/78f43948a15a4c1e831dceedbbbee883/standard.mp4",
-     null,
-     3338820,
-     null,
-     null,
-     null
-    ],
-    [
      1413,
      1151,
      "standard",
@@ -18356,17 +18506,6 @@
      "characters/6/gallery/80eceef03ce447e7b28b274872828b7f/standard.mp4",
      null,
      5871659,
-     null,
-     null,
-     null
-    ],
-    [
-     1424,
-     1188,
-     "standard",
-     "characters/2/gallery/4d1b2136b9884fabb6c0d8733f395360/standard.mp4",
-     null,
-     7143184,
      null,
      null,
      null
@@ -18647,28 +18786,6 @@
      null
     ],
     [
-     1458,
-     1135,
-     "hq",
-     "characters/2/gallery/3c24b37a92af4ae28ed580dcef192648/hq.mp4",
-     null,
-     6941091,
-     null,
-     null,
-     null
-    ],
-    [
-     1460,
-     1150,
-     "hq",
-     "characters/2/gallery/78f43948a15a4c1e831dceedbbbee883/hq.mp4",
-     null,
-     8097163,
-     null,
-     null,
-     null
-    ],
-    [
      1461,
      1151,
      "hq",
@@ -18763,17 +18880,6 @@
      "characters/6/gallery/80eceef03ce447e7b28b274872828b7f/hq.mp4",
      null,
      13255000,
-     null,
-     null,
-     null
-    ],
-    [
-     1472,
-     1188,
-     "hq",
-     "characters/2/gallery/4d1b2136b9884fabb6c0d8733f395360/hq.mp4",
-     null,
-     17613632,
      null,
      null,
      null
@@ -22910,8 +23016,8 @@
      "characters/5/shorts/309c7afd694949efb1a326088d98b3c5/original.mp4",
      null,
      12677966,
-     null,
-     null,
+     816,
+     1104,
      null
     ],
     [
@@ -22932,8 +23038,8 @@
      "characters/5/gallery/b7528bc423d846f6ada7e6e716e44c0e/original.png",
      null,
      2615721,
-     null,
-     null,
+     1024,
+     1536,
      null
     ],
     [
@@ -23804,6 +23910,1777 @@
      null,
      null,
      null
+    ],
+    [
+     1973,
+     1657,
+     "original",
+     "characters/8/profile/509a3a100abf4c7b906b2351493b4cee/original.png",
+     null,
+     2430097,
+     null,
+     null,
+     null
+    ],
+    [
+     1974,
+     1658,
+     "original",
+     "characters/2/profile/2e08aef0232e4714a9f6894bd512c4f7/original.png",
+     null,
+     1711219,
+     null,
+     null,
+     null
+    ],
+    [
+     1975,
+     1659,
+     "original",
+     "characters/2/profile/711ec4629b3e456cac9b38b54f7a801a/original.png",
+     null,
+     1518386,
+     null,
+     null,
+     null
+    ],
+    [
+     1976,
+     1660,
+     "original",
+     "characters/2/profile/ae4e72f1e7114a3b93743f7428eb10fb/original.png",
+     null,
+     2493859,
+     null,
+     null,
+     null
+    ],
+    [
+     1977,
+     1661,
+     "original",
+     "characters/4/profile/83470413043c4cb2b0e128d45145b6b1/original.png",
+     null,
+     2204829,
+     null,
+     null,
+     null
+    ],
+    [
+     1978,
+     1662,
+     "original",
+     "characters/4/profile/a60a1f9a102047a98f97c69e7184102c/original.png",
+     null,
+     1737265,
+     null,
+     null,
+     null
+    ],
+    [
+     1979,
+     1663,
+     "original",
+     "characters/4/profile/e7caea8f11fc41bd9fbedee6e30bb715/original.png",
+     null,
+     2230344,
+     null,
+     null,
+     null
+    ],
+    [
+     1980,
+     1664,
+     "original",
+     "characters/5/profile/c37bc90a3052481ca54087d7e01b6818/original.png",
+     null,
+     2805583,
+     null,
+     null,
+     null
+    ],
+    [
+     1981,
+     1665,
+     "original",
+     "characters/5/profile/bc0749b587fb487295e066019870bb95/original.png",
+     null,
+     2444113,
+     null,
+     null,
+     null
+    ],
+    [
+     1982,
+     1666,
+     "original",
+     "characters/5/profile/0917ceeba6574170823cc92fda9f21d0/original.png",
+     null,
+     1787803,
+     null,
+     null,
+     null
+    ],
+    [
+     1983,
+     1667,
+     "original",
+     "characters/6/profile/3a2b4e607b0b412580d76e8ba7bd0035/original.png",
+     null,
+     2522932,
+     null,
+     null,
+     null
+    ],
+    [
+     1984,
+     1668,
+     "original",
+     "characters/6/profile/92c0b695adf74ef885617760631d3711/original.png",
+     null,
+     2778407,
+     null,
+     null,
+     null
+    ],
+    [
+     1985,
+     1669,
+     "original",
+     "characters/6/profile/46948b1521dc4faba78f859103d414c8/original.png",
+     null,
+     2146123,
+     null,
+     null,
+     null
+    ],
+    [
+     1986,
+     1670,
+     "original",
+     "characters/8/profile/0fb094ec424f4668b80e8ae68c2cafb3/original.png",
+     null,
+     2623810,
+     null,
+     null,
+     null
+    ],
+    [
+     1987,
+     1671,
+     "original",
+     "characters/8/profile/1679276ff5b24399bc4684c17d0f8f76/original.png",
+     null,
+     2719858,
+     null,
+     null,
+     null
+    ],
+    [
+     1988,
+     1672,
+     "original",
+     "characters/4/profile/f112f1051bd64e7f83a2b83d823934b6/original.mp4",
+     null,
+     3055375,
+     null,
+     null,
+     null
+    ],
+    [
+     1989,
+     1673,
+     "original",
+     "characters/4/profile/72087db20f534ef6aa7acc1d3b1a0d97/original.mp4",
+     null,
+     3742771,
+     null,
+     null,
+     null
+    ],
+    [
+     1990,
+     1674,
+     "original",
+     "characters/4/profile/4db72fcce41a446c8a55d36469a428d7/original.mp4",
+     null,
+     3478397,
+     null,
+     null,
+     null
+    ],
+    [
+     1991,
+     1675,
+     "original",
+     "characters/4/profile/30e4ccd6106a4cbfac7b950ebc19e7b6/original.mp4",
+     null,
+     3238888,
+     null,
+     null,
+     null
+    ],
+    [
+     1992,
+     1676,
+     "original",
+     "characters/4/profile/dd385ef2a9ef46b8a2a380ece20b49bc/original.mp4",
+     null,
+     5536809,
+     null,
+     null,
+     null
+    ],
+    [
+     1993,
+     1677,
+     "original",
+     "characters/4/profile/01f06c91fc5e4095a5b0e21dc208c248/original.mp4",
+     null,
+     5087017,
+     null,
+     null,
+     null
+    ],
+    [
+     1994,
+     1678,
+     "original",
+     "characters/5/profile/5f9ac1ccd8b9436da68bbf8a216ffd79/original.mp4",
+     null,
+     5323832,
+     null,
+     null,
+     null
+    ],
+    [
+     1997,
+     1681,
+     "original",
+     "characters/5/profile/b4d89df1b5e8431a9a0dfd566af8cfb4/original.mp4",
+     null,
+     6199958,
+     null,
+     null,
+     null
+    ],
+    [
+     1998,
+     1682,
+     "original",
+     "characters/5/calls/tie_hair/original.mp4",
+     null,
+     5323832,
+     null,
+     null,
+     6
+    ],
+    [
+     1999,
+     1683,
+     "original",
+     "characters/5/profile/c4f7dc0675e5474a9ba9283dd3c0b420/original.mp4",
+     null,
+     5006066,
+     null,
+     null,
+     null
+    ],
+    [
+     2000,
+     1684,
+     "original",
+     "characters/5/profile/43a7048898a64b17bf447066844f5af2/original.mp4",
+     null,
+     5550367,
+     null,
+     null,
+     null
+    ],
+    [
+     2001,
+     1685,
+     "original",
+     "characters/5/profile/c9a48538393244c1a3d9e94d054a3474/original.mp4",
+     null,
+     4646416,
+     null,
+     null,
+     null
+    ],
+    [
+     2002,
+     1686,
+     "original",
+     "characters/5/profile/eba9f2645c214dfe88b50ad78a82e7a8/original.mp4",
+     null,
+     5432733,
+     null,
+     null,
+     null
+    ],
+    [
+     2003,
+     1687,
+     "original",
+     "characters/6/profile/f736ee0407a14d9982755963f2d0a73a/original.mp4",
+     null,
+     4657563,
+     null,
+     null,
+     null
+    ],
+    [
+     2004,
+     1688,
+     "original",
+     "characters/6/profile/3ef850ad9d0a43e19ed783f8308a43e9/original.mp4",
+     null,
+     4522224,
+     null,
+     null,
+     null
+    ],
+    [
+     2005,
+     1689,
+     "original",
+     "characters/6/profile/775f6cb448a644daa876458093d89914/original.mp4",
+     null,
+     4778373,
+     null,
+     null,
+     null
+    ],
+    [
+     2006,
+     1690,
+     "original",
+     "characters/6/profile/f2a9481670a14bf4822bac37b78a16e5/original.mp4",
+     null,
+     4008220,
+     null,
+     null,
+     null
+    ],
+    [
+     2007,
+     1691,
+     "original",
+     "characters/8/profile/f8516ad5d1744a1f9d2af07e3f87f54b/original.mp4",
+     null,
+     4627139,
+     null,
+     null,
+     null
+    ],
+    [
+     2008,
+     1692,
+     "original",
+     "characters/8/profile/3d8b8de9244b498ea342a650a2fc2d47/original.mp4",
+     null,
+     5399165,
+     null,
+     null,
+     null
+    ],
+    [
+     2009,
+     1693,
+     "original",
+     "characters/8/calls/aegyo/original.mp4",
+     null,
+     5399165,
+     null,
+     null,
+     6
+    ],
+    [
+     2010,
+     1694,
+     "original",
+     "characters/8/profile/a984be0b9b6a470885e12fb0a3192997/original.mp4",
+     null,
+     7388252,
+     null,
+     null,
+     null
+    ],
+    [
+     2011,
+     1695,
+     "original",
+     "characters/8/profile/1de59f79ba1c41e8aa8a1cd8e4b5a509/original.mp4",
+     null,
+     6461337,
+     null,
+     null,
+     null
+    ],
+    [
+     2012,
+     1696,
+     "original",
+     "characters/8/profile/7a13ffc0dbe04f44acb3e8611251cfd0/original.mp4",
+     null,
+     7190176,
+     null,
+     null,
+     null
+    ],
+    [
+     2013,
+     1697,
+     "original",
+     "characters/8/profile/619f96cfb0824c7cba0b5dd7b0505900/original.mp4",
+     null,
+     7898054,
+     null,
+     null,
+     null
+    ],
+    [
+     2014,
+     1698,
+     "original",
+     "characters/2/gallery/16a531af082f4e50939fb3fb4899f1f4/original.mp4",
+     null,
+     2874056,
+     1072,
+     848,
+     null
+    ],
+    [
+     2015,
+     1699,
+     "original",
+     "characters/2/gallery/fb63c27dba1e46ca9023b79d2f69c08a/original.mp4",
+     null,
+     2912954,
+     960,
+     960,
+     null
+    ],
+    [
+     2016,
+     1700,
+     "original",
+     "characters/2/gallery/b37543d56d2b4f37aa534204900fce2d/original.mp4",
+     null,
+     7100657,
+     944,
+     944,
+     null
+    ],
+    [
+     2017,
+     1701,
+     "original",
+     "characters/2/gallery/e428f4bf967c43d8a61583878fd21b97/original.mp4",
+     null,
+     10743384,
+     960,
+     960,
+     null
+    ],
+    [
+     2018,
+     1702,
+     "original",
+     "characters/2/gallery/2c2323d9313f43d9884fb41eb99f80ed/original.mp4",
+     null,
+     2104456,
+     512,
+     592,
+     null
+    ],
+    [
+     2019,
+     1703,
+     "original",
+     "characters/2/gallery/7fe7bb03e82c46dc88ed39e0fe8b9f26/original.mp4",
+     null,
+     2176049,
+     400,
+     736,
+     null
+    ],
+    [
+     2024,
+     1708,
+     "original",
+     "characters/2/shorts/cb9f59fe83564b2dbba1996191f5917a/original.mp4",
+     null,
+     2331711,
+     null,
+     null,
+     null
+    ],
+    [
+     2025,
+     1709,
+     "original",
+     "characters/2/gallery/7d2e20d40f07449cab35599e66eb64f0/original.mp4",
+     null,
+     2177490,
+     960,
+     960,
+     null
+    ],
+    [
+     2026,
+     1710,
+     "original",
+     "characters/2/gallery/9e7cb349a0694c76a4bd1ba6a3344281/original.mp4",
+     null,
+     1342144,
+     544,
+     544,
+     null
+    ],
+    [
+     2027,
+     1711,
+     "original",
+     "characters/2/gallery/e6948b784c254c36bc3aae4134c8674b/original.mp4",
+     null,
+     5070811,
+     720,
+     1280,
+     null
+    ],
+    [
+     2028,
+     1712,
+     "original",
+     "characters/2/gallery/10ba898ea7474407ad37d2901a97b981/original.mp4",
+     null,
+     2111150,
+     512,
+     592,
+     null
+    ],
+    [
+     2029,
+     1713,
+     "original",
+     "characters/2/shorts/13381b2b1f644bc3be0b6c195dcf2c26/original.mp4",
+     null,
+     5198094,
+     null,
+     null,
+     null
+    ],
+    [
+     2030,
+     1714,
+     "original",
+     "characters/2/gallery/5df481badec242d799cb11402aa63c0e/original.mp4",
+     null,
+     5054638,
+     400,
+     736,
+     null
+    ],
+    [
+     2031,
+     1715,
+     "original",
+     "characters/2/gallery/4a2e6f857fdf4a09be3099cf75839066/original.mp4",
+     null,
+     7259112,
+     960,
+     960,
+     null
+    ],
+    [
+     2033,
+     1717,
+     "original",
+     "characters/5/gallery/d7d81c90ec5349f8980b130e07cea91b/original.mp4",
+     null,
+     3499197,
+     848,
+     1072,
+     null
+    ],
+    [
+     2034,
+     1718,
+     "original",
+     "characters/5/gallery/f442e56360184400898cb0f03603a52f/original.mp4",
+     null,
+     5174896,
+     720,
+     1264,
+     null
+    ],
+    [
+     2035,
+     1719,
+     "original",
+     "characters/5/gallery/451df7ab85d2466dba9e38713e72c9ec/original.mp4",
+     null,
+     8488554,
+     848,
+     1072,
+     null
+    ],
+    [
+     2037,
+     1721,
+     "original",
+     "characters/5/gallery/2f48689be08241d4a694682f4dc2917a/original.png",
+     null,
+     2031071,
+     1122,
+     1402,
+     null
+    ],
+    [
+     2038,
+     1722,
+     "original",
+     "characters/5/gallery/069e3a870196467a806e8732263a0f66/original.mp4",
+     null,
+     2377090,
+     720,
+     1264,
+     null
+    ],
+    [
+     2039,
+     1723,
+     "original",
+     "characters/5/gallery/6a1918f5ae2948eebaf31c39db6764ed/original.mp4",
+     null,
+     4652965,
+     848,
+     1072,
+     null
+    ],
+    [
+     2040,
+     1724,
+     "original",
+     "characters/5/gallery/7ba109b6eecd4a45b3e3b1f467848988/original.png",
+     null,
+     3023646,
+     941,
+     1672,
+     null
+    ],
+    [
+     2041,
+     1725,
+     "original",
+     "characters/5/shorts/15e61f22f2804d2baeed01cb1ec71d47/original.mp4",
+     null,
+     4450028,
+     816,
+     1104,
+     null
+    ],
+    [
+     2042,
+     1726,
+     "original",
+     "characters/8/gallery/676c10cb3cf948e986d77eda02753516/original.mp4",
+     null,
+     9432501,
+     null,
+     null,
+     null
+    ],
+    [
+     2043,
+     1726,
+     "thumb",
+     "characters/8/shorts/676c10cb3cf948e986d77eda02753516/thumb.png",
+     null,
+     2892384,
+     null,
+     null,
+     null
+    ],
+    [
+     2044,
+     1727,
+     "original",
+     "characters/8/gallery/54a09d8375054aa4bdc06cf6db3a1cc9/original.png",
+     null,
+     315053,
+     null,
+     null,
+     null
+    ],
+    [
+     2045,
+     1728,
+     "original",
+     "characters/8/gallery/b8f5b1652c134033a49f0fe6f06ef7b3/original.png",
+     null,
+     319389,
+     null,
+     null,
+     null
+    ],
+    [
+     2046,
+     1729,
+     "original",
+     "characters/8/gallery/0496c47a7ab6471e87ff9525f5f12b90/original.mp4",
+     null,
+     13090332,
+     null,
+     null,
+     null
+    ],
+    [
+     2047,
+     1729,
+     "thumb",
+     "characters/8/gallery/0496c47a7ab6471e87ff9525f5f12b90/thumb.jpg",
+     null,
+     98494,
+     null,
+     null,
+     null
+    ],
+    [
+     2048,
+     1730,
+     "original",
+     "characters/8/gallery/0f72fd923f41496bae249ce18a13c260/original.mp4",
+     null,
+     7058290,
+     null,
+     null,
+     null
+    ],
+    [
+     2049,
+     1730,
+     "thumb",
+     "characters/8/gallery/0f72fd923f41496bae249ce18a13c260/thumb.jpg",
+     null,
+     40645,
+     null,
+     null,
+     null
+    ],
+    [
+     2050,
+     1731,
+     "original",
+     "characters/6/gallery/1d5286e06b82483ab9f6b6f0f9e603e9/original.png",
+     null,
+     295467,
+     null,
+     null,
+     null
+    ],
+    [
+     2051,
+     1732,
+     "original",
+     "characters/6/gallery/64ae96e8aba94dcaa1362f753cce0dd9/original.png",
+     null,
+     330745,
+     null,
+     null,
+     null
+    ],
+    [
+     2052,
+     1733,
+     "original",
+     "characters/6/gallery/aaf772f1b29b4232aa032ce350827e97/original.png",
+     null,
+     299236,
+     null,
+     null,
+     null
+    ],
+    [
+     2053,
+     1734,
+     "original",
+     "characters/6/gallery/db4455c8e65c471d89e1a74a491a9747/original.png",
+     null,
+     2759647,
+     null,
+     null,
+     null
+    ],
+    [
+     2054,
+     1735,
+     "original",
+     "characters/6/gallery/438733002dd5442ba3bcea9dfd369be8/original.png",
+     null,
+     2695905,
+     null,
+     null,
+     null
+    ],
+    [
+     2055,
+     1736,
+     "original",
+     "characters/6/gallery/83f4a7be498b4a32ae7d56f0e36e3016/original.png",
+     null,
+     2630062,
+     null,
+     null,
+     null
+    ],
+    [
+     2056,
+     1737,
+     "original",
+     "characters/6/gallery/c5d9f9aa8e624849a567c083613b4b35/original.png",
+     null,
+     2985131,
+     null,
+     null,
+     null
+    ],
+    [
+     2057,
+     1738,
+     "original",
+     "characters/6/gallery/b1714cd820704ffbb15e712b94983c3f/original.mp4",
+     null,
+     2133761,
+     null,
+     null,
+     null
+    ],
+    [
+     2058,
+     1739,
+     "original",
+     "characters/6/gallery/84338726680a42218cbd48906543b246/original.mp4",
+     null,
+     28039132,
+     null,
+     null,
+     null
+    ],
+    [
+     2059,
+     1740,
+     "original",
+     "characters/4/gallery/8995ac120fa044e0b40fe36bfec3380b/original.png",
+     null,
+     2440529,
+     null,
+     null,
+     null
+    ],
+    [
+     2060,
+     1741,
+     "original",
+     "characters/4/gallery/dc65a0032b924daaa1aa98220d18eb97/original.png",
+     null,
+     2829475,
+     null,
+     null,
+     null
+    ],
+    [
+     2061,
+     1742,
+     "original",
+     "characters/4/gallery/e43912c0fc694a5daa4c3052b68f72d4/original.png",
+     null,
+     2637679,
+     null,
+     null,
+     null
+    ],
+    [
+     2062,
+     1743,
+     "original",
+     "characters/4/gallery/ab79d48f1c1b4c7fa3833a6dfc45a7aa/original.png",
+     null,
+     2753970,
+     null,
+     null,
+     null
+    ],
+    [
+     2063,
+     1744,
+     "original",
+     "characters/4/gallery/3b7256cae061418c9860c1853b35f4e8/original.mp4",
+     null,
+     4561496,
+     null,
+     null,
+     null
+    ],
+    [
+     2064,
+     1745,
+     "original",
+     "characters/4/gallery/76605752f99c467bbee6067984bd80de/original.mp4",
+     null,
+     1741392,
+     null,
+     null,
+     null
+    ],
+    [
+     2065,
+     1746,
+     "original",
+     "characters/4/gallery/d6ff209490f14dd1bf95f2b1a248f970/original.mp4",
+     null,
+     2737050,
+     null,
+     null,
+     null
+    ],
+    [
+     2066,
+     1747,
+     "original",
+     "characters/4/gallery/50d87b61f66743e9806fe8aae0a1529a/original.mp4",
+     null,
+     4231146,
+     null,
+     null,
+     null
+    ],
+    [
+     2067,
+     1748,
+     "original",
+     "characters/5/gallery/67a2f87f22064d31bb4225c4406a2bd9/original.mp4",
+     null,
+     1249428,
+     null,
+     null,
+     null
+    ],
+    [
+     2068,
+     1749,
+     "original",
+     "characters/5/gallery/13d652b33232410bbe47ed8db2d7aa59/original.mp4",
+     null,
+     1229018,
+     null,
+     null,
+     null
+    ],
+    [
+     2069,
+     993,
+     "thumb",
+     "characters/5/gallery/a45bd386a5a0456ab6c65d0df97deaf5/original_thumb.jpg",
+     null,
+     28192,
+     512,
+     512,
+     null
+    ],
+    [
+     2070,
+     1025,
+     "thumb",
+     "characters/4/gallery/f956f24f823046c381faa7ca27091167/original_thumb.jpg",
+     null,
+     79737,
+     512,
+     768,
+     null
+    ],
+    [
+     2071,
+     1026,
+     "thumb",
+     "characters/4/gallery/c80eee446fb9439faefa07866dcd5ef2/original_thumb.jpg",
+     null,
+     79452,
+     512,
+     768,
+     null
+    ],
+    [
+     2072,
+     1046,
+     "thumb",
+     "characters/8/gallery/e6c08ff9763a4c449e7aa963660136da/original_thumb.jpg",
+     null,
+     32796,
+     415,
+     528,
+     null
+    ],
+    [
+     2073,
+     1047,
+     "thumb",
+     "characters/8/gallery/8f6c583456bc4a49bf586931bd58f6a3/original_thumb.jpg",
+     null,
+     30426,
+     417,
+     486,
+     null
+    ],
+    [
+     2074,
+     1055,
+     "thumb",
+     "characters/7/gallery/fa6cbc666d894191906472c6549e0373/original_thumb.jpg",
+     null,
+     75312,
+     512,
+     683,
+     null
+    ],
+    [
+     2075,
+     1056,
+     "thumb",
+     "characters/7/gallery/f77bd815809446d6a535b109b5339c00/original_thumb.jpg",
+     null,
+     81594,
+     512,
+     683,
+     null
+    ],
+    [
+     2076,
+     1057,
+     "thumb",
+     "characters/7/gallery/0b5c54a704404bb69fbec76f7edc361d/original_thumb.jpg",
+     null,
+     85014,
+     512,
+     683,
+     null
+    ],
+    [
+     2077,
+     1101,
+     "thumb",
+     "characters/8/gallery/c3fe0a9d63e242dc9df84c8944088595/original_thumb.jpg",
+     null,
+     54307,
+     512,
+     640,
+     null
+    ],
+    [
+     2078,
+     1102,
+     "thumb",
+     "characters/8/gallery/e07ec3be21754ef9870e65d5b67cdc0c/original_thumb.jpg",
+     null,
+     40891,
+     512,
+     512,
+     null
+    ],
+    [
+     2079,
+     1103,
+     "thumb",
+     "characters/8/gallery/1bf63e7c7aa0491d9cea60f8d2262d58/original_thumb.jpg",
+     null,
+     34990,
+     512,
+     512,
+     null
+    ],
+    [
+     2080,
+     1104,
+     "thumb",
+     "characters/8/gallery/3c40221f632843dfb15a6976955b46b3/original_thumb.jpg",
+     null,
+     23124,
+     512,
+     512,
+     null
+    ],
+    [
+     2081,
+     1105,
+     "thumb",
+     "characters/8/gallery/490229ddce6d40f99dd8983f3dee6539/original_thumb.jpg",
+     null,
+     34994,
+     512,
+     512,
+     null
+    ],
+    [
+     2082,
+     1115,
+     "thumb",
+     "characters/8/gallery/1b010e070a894eb798041ae173001ec1/original_thumb.jpg",
+     null,
+     44215,
+     512,
+     512,
+     null
+    ],
+    [
+     2083,
+     1116,
+     "thumb",
+     "characters/8/gallery/ede2cc13e70c41c298170051c529ffb8/original_thumb.jpg",
+     null,
+     42471,
+     512,
+     512,
+     null
+    ],
+    [
+     2084,
+     1117,
+     "thumb",
+     "characters/8/gallery/483f6d66b73745e2b81337001c7025bf/original_thumb.jpg",
+     null,
+     62445,
+     512,
+     512,
+     null
+    ],
+    [
+     2085,
+     1118,
+     "thumb",
+     "characters/8/gallery/bf1998c76d9647e8b49f5daffda7c600/original_thumb.jpg",
+     null,
+     59933,
+     512,
+     512,
+     null
+    ],
+    [
+     2086,
+     1124,
+     "thumb",
+     "characters/7/gallery/e14965815fd44188a81b0261dbc0d95a/original_thumb.jpg",
+     null,
+     59380,
+     512,
+     640,
+     null
+    ],
+    [
+     2087,
+     1125,
+     "thumb",
+     "characters/7/gallery/02ab4338d91b4c929b91fc44e0e0bcc8/original_thumb.jpg",
+     null,
+     59481,
+     512,
+     640,
+     null
+    ],
+    [
+     2088,
+     1131,
+     "thumb",
+     "characters/7/gallery/24008e6961234f88a1bc1b6e299ec574/original_thumb.jpg",
+     null,
+     82271,
+     512,
+     683,
+     null
+    ],
+    [
+     2089,
+     1132,
+     "thumb",
+     "characters/7/gallery/22244a09c65c4a998a8140b9849107eb/original_thumb.jpg",
+     null,
+     79555,
+     512,
+     683,
+     null
+    ],
+    [
+     2090,
+     1163,
+     "thumb",
+     "characters/4/gallery/9ef475bd11d645aabcad7aff88078e14/original_thumb.jpg",
+     null,
+     41886,
+     431,
+     545,
+     null
+    ],
+    [
+     2091,
+     1164,
+     "thumb",
+     "characters/4/gallery/6904d45b1317466c902f63753804616c/original_thumb.jpg",
+     null,
+     51155,
+     431,
+     545,
+     null
+    ],
+    [
+     2092,
+     1166,
+     "thumb",
+     "characters/4/gallery/826fbeb92174419f8d90273945571629/original_thumb.jpg",
+     null,
+     56602,
+     512,
+     768,
+     null
+    ],
+    [
+     2093,
+     1167,
+     "thumb",
+     "characters/4/gallery/be81e4a9351741c585bcd757ed5b0355/original_thumb.jpg",
+     null,
+     34980,
+     403,
+     545,
+     null
+    ],
+    [
+     2094,
+     1168,
+     "thumb",
+     "characters/4/gallery/aa187e89269e43e1936ddb575648cf12/original_thumb.jpg",
+     null,
+     50723,
+     403,
+     545,
+     null
+    ],
+    [
+     2095,
+     1170,
+     "thumb",
+     "characters/4/gallery/fdc74c5302d445d0a5a90d88c2cc3f48/original_thumb.jpg",
+     null,
+     36125,
+     358,
+     545,
+     null
+    ],
+    [
+     2096,
+     1171,
+     "thumb",
+     "characters/4/gallery/6936cf2a10634a0390082835f57f9f13/original_thumb.jpg",
+     null,
+     34930,
+     358,
+     545,
+     null
+    ],
+    [
+     2097,
+     1182,
+     "thumb",
+     "characters/6/gallery/3b48042f84d8476aad3fa1e2116f5f2d/original_thumb.jpg",
+     null,
+     66071,
+     512,
+     683,
+     null
+    ],
+    [
+     2098,
+     1183,
+     "thumb",
+     "characters/6/gallery/0c8e48b28f2e4529b7c240be53677579/original_thumb.jpg",
+     null,
+     65234,
+     512,
+     683,
+     null
+    ],
+    [
+     2099,
+     1184,
+     "thumb",
+     "characters/6/gallery/d98286f7a7e64a36bc9066bd3349881c/original_thumb.jpg",
+     null,
+     59680,
+     512,
+     683,
+     null
+    ],
+    [
+     2100,
+     1577,
+     "thumb",
+     "characters/5/gallery/b7528bc423d846f6ada7e6e716e44c0e/original_thumb.jpg",
+     null,
+     82760,
+     512,
+     768,
+     null
+    ],
+    [
+     2101,
+     1721,
+     "thumb",
+     "characters/5/gallery/2f48689be08241d4a694682f4dc2917a/original_thumb.jpg",
+     null,
+     42833,
+     512,
+     640,
+     null
+    ],
+    [
+     2102,
+     1724,
+     "thumb",
+     "characters/5/gallery/7ba109b6eecd4a45b3e3b1f467848988/original_thumb.jpg",
+     null,
+     100378,
+     512,
+     910,
+     null
+    ],
+    [
+     2103,
+     1727,
+     "thumb",
+     "characters/8/gallery/54a09d8375054aa4bdc06cf6db3a1cc9/original_thumb.jpg",
+     null,
+     42189,
+     314,
+     557,
+     null
+    ],
+    [
+     2104,
+     1728,
+     "thumb",
+     "characters/8/gallery/b8f5b1652c134033a49f0fe6f06ef7b3/original_thumb.jpg",
+     null,
+     42355,
+     313,
+     557,
+     null
+    ],
+    [
+     2105,
+     1731,
+     "thumb",
+     "characters/6/gallery/1d5286e06b82483ab9f6b6f0f9e603e9/original_thumb.jpg",
+     null,
+     22642,
+     362,
+     482,
+     null
+    ],
+    [
+     2106,
+     1732,
+     "thumb",
+     "characters/6/gallery/64ae96e8aba94dcaa1362f753cce0dd9/original_thumb.jpg",
+     null,
+     31024,
+     362,
+     482,
+     null
+    ],
+    [
+     2107,
+     1733,
+     "thumb",
+     "characters/6/gallery/aaf772f1b29b4232aa032ce350827e97/original_thumb.jpg",
+     null,
+     21564,
+     362,
+     483,
+     null
+    ],
+    [
+     2108,
+     1734,
+     "thumb",
+     "characters/6/gallery/db4455c8e65c471d89e1a74a491a9747/original_thumb.jpg",
+     null,
+     65285,
+     512,
+     640,
+     null
+    ],
+    [
+     2109,
+     1735,
+     "thumb",
+     "characters/6/gallery/438733002dd5442ba3bcea9dfd369be8/original_thumb.jpg",
+     null,
+     49158,
+     512,
+     640,
+     null
+    ],
+    [
+     2110,
+     1736,
+     "thumb",
+     "characters/6/gallery/83f4a7be498b4a32ae7d56f0e36e3016/original_thumb.jpg",
+     null,
+     48422,
+     512,
+     640,
+     null
+    ],
+    [
+     2111,
+     1737,
+     "thumb",
+     "characters/6/gallery/c5d9f9aa8e624849a567c083613b4b35/original_thumb.jpg",
+     null,
+     67271,
+     512,
+     640,
+     null
+    ],
+    [
+     2112,
+     1740,
+     "thumb",
+     "characters/4/gallery/8995ac120fa044e0b40fe36bfec3380b/original_thumb.jpg",
+     null,
+     52271,
+     512,
+     910,
+     null
+    ],
+    [
+     2113,
+     1741,
+     "thumb",
+     "characters/4/gallery/dc65a0032b924daaa1aa98220d18eb97/original_thumb.jpg",
+     null,
+     84485,
+     512,
+     910,
+     null
+    ],
+    [
+     2114,
+     1742,
+     "thumb",
+     "characters/4/gallery/e43912c0fc694a5daa4c3052b68f72d4/original_thumb.jpg",
+     null,
+     69718,
+     512,
+     910,
+     null
+    ],
+    [
+     2115,
+     1743,
+     "thumb",
+     "characters/4/gallery/ab79d48f1c1b4c7fa3833a6dfc45a7aa/original_thumb.jpg",
+     null,
+     91186,
+     512,
+     910,
+     null
+    ],
+    [
+     2116,
+     1578,
+     "thumb",
+     "characters/5/gallery/255c3dbef13e4b84a993ccbdb17a4161/original_thumb.jpg",
+     null,
+     66953,
+     512,
+     693,
+     null
+    ],
+    [
+     2117,
+     1698,
+     "thumb",
+     "characters/2/gallery/16a531af082f4e50939fb3fb4899f1f4/original_thumb.jpg",
+     null,
+     39234,
+     512,
+     405,
+     null
+    ],
+    [
+     2118,
+     1699,
+     "thumb",
+     "characters/2/gallery/fb63c27dba1e46ca9023b79d2f69c08a/original_thumb.jpg",
+     null,
+     37064,
+     512,
+     512,
+     null
+    ],
+    [
+     2119,
+     1700,
+     "thumb",
+     "characters/2/gallery/b37543d56d2b4f37aa534204900fce2d/original_thumb.jpg",
+     null,
+     36946,
+     512,
+     512,
+     null
+    ],
+    [
+     2120,
+     1701,
+     "thumb",
+     "characters/2/gallery/e428f4bf967c43d8a61583878fd21b97/original_thumb.jpg",
+     null,
+     37875,
+     512,
+     512,
+     null
+    ],
+    [
+     2121,
+     1702,
+     "thumb",
+     "characters/2/gallery/2c2323d9313f43d9884fb41eb99f80ed/original_thumb.jpg",
+     null,
+     29935,
+     512,
+     592,
+     null
+    ],
+    [
+     2122,
+     1703,
+     "thumb",
+     "characters/2/gallery/7fe7bb03e82c46dc88ed39e0fe8b9f26/original_thumb.jpg",
+     null,
+     35202,
+     400,
+     736,
+     null
+    ],
+    [
+     2123,
+     1709,
+     "thumb",
+     "characters/2/gallery/7d2e20d40f07449cab35599e66eb64f0/original_thumb.jpg",
+     null,
+     27631,
+     512,
+     512,
+     null
+    ],
+    [
+     2124,
+     1710,
+     "thumb",
+     "characters/2/gallery/9e7cb349a0694c76a4bd1ba6a3344281/original_thumb.jpg",
+     null,
+     36969,
+     512,
+     512,
+     null
+    ],
+    [
+     2125,
+     1711,
+     "thumb",
+     "characters/2/gallery/e6948b784c254c36bc3aae4134c8674b/original_thumb.jpg",
+     null,
+     69636,
+     512,
+     910,
+     null
+    ],
+    [
+     2126,
+     1712,
+     "thumb",
+     "characters/2/gallery/10ba898ea7474407ad37d2901a97b981/original_thumb.jpg",
+     null,
+     36019,
+     512,
+     592,
+     null
+    ],
+    [
+     2127,
+     1714,
+     "thumb",
+     "characters/2/gallery/5df481badec242d799cb11402aa63c0e/original_thumb.jpg",
+     null,
+     51252,
+     400,
+     736,
+     null
+    ],
+    [
+     2128,
+     1715,
+     "thumb",
+     "characters/2/gallery/4a2e6f857fdf4a09be3099cf75839066/original_thumb.jpg",
+     null,
+     38166,
+     512,
+     512,
+     null
+    ],
+    [
+     2129,
+     1717,
+     "thumb",
+     "characters/5/gallery/d7d81c90ec5349f8980b130e07cea91b/original_thumb.jpg",
+     null,
+     47072,
+     512,
+     647,
+     null
+    ],
+    [
+     2130,
+     1718,
+     "thumb",
+     "characters/5/gallery/f442e56360184400898cb0f03603a52f/original_thumb.jpg",
+     null,
+     42189,
+     512,
+     899,
+     null
+    ],
+    [
+     2131,
+     1719,
+     "thumb",
+     "characters/5/gallery/451df7ab85d2466dba9e38713e72c9ec/original_thumb.jpg",
+     null,
+     64890,
+     512,
+     647,
+     null
+    ],
+    [
+     2132,
+     1722,
+     "thumb",
+     "characters/5/gallery/069e3a870196467a806e8732263a0f66/original_thumb.jpg",
+     null,
+     62737,
+     512,
+     899,
+     null
+    ],
+    [
+     2133,
+     1723,
+     "thumb",
+     "characters/5/gallery/6a1918f5ae2948eebaf31c39db6764ed/original_thumb.jpg",
+     null,
+     52192,
+     512,
+     647,
+     null
+    ],
+    [
+     2134,
+     1738,
+     "thumb",
+     "characters/6/gallery/b1714cd820704ffbb15e712b94983c3f/original_thumb.jpg",
+     null,
+     39220,
+     512,
+     693,
+     null
+    ],
+    [
+     2135,
+     1739,
+     "thumb",
+     "characters/6/gallery/84338726680a42218cbd48906543b246/original_thumb.jpg",
+     null,
+     61004,
+     512,
+     647,
+     null
+    ],
+    [
+     2136,
+     1744,
+     "thumb",
+     "characters/4/gallery/3b7256cae061418c9860c1853b35f4e8/original_thumb.jpg",
+     null,
+     76457,
+     512,
+     899,
+     null
+    ],
+    [
+     2137,
+     1745,
+     "thumb",
+     "characters/4/gallery/76605752f99c467bbee6067984bd80de/original_thumb.jpg",
+     null,
+     36852,
+     400,
+     736,
+     null
+    ],
+    [
+     2138,
+     1746,
+     "thumb",
+     "characters/4/gallery/d6ff209490f14dd1bf95f2b1a248f970/original_thumb.jpg",
+     null,
+     68509,
+     512,
+     899,
+     null
+    ],
+    [
+     2139,
+     1747,
+     "thumb",
+     "characters/4/gallery/50d87b61f66743e9806fe8aae0a1529a/original_thumb.jpg",
+     null,
+     75879,
+     512,
+     899,
+     null
+    ],
+    [
+     2140,
+     1748,
+     "thumb",
+     "characters/5/gallery/67a2f87f22064d31bb4225c4406a2bd9/original_thumb.jpg",
+     null,
+     41502,
+     512,
+     543,
+     null
+    ],
+    [
+     2141,
+     1749,
+     "thumb",
+     "characters/5/gallery/13d652b33232410bbe47ed8db2d7aa59/original_thumb.jpg",
+     null,
+     32668,
+     512,
+     543,
+     null
     ]
    ]
   },
@@ -24011,114 +25888,6 @@
    "rows": [
     [
      1,
-     "74d2ca6b-83b0-4cc4-94c2-5d61e0962166",
-     2,
-     1,
-     "lee-seoyeon-first-meeting-cafe",
-     "친해지기",
-     "대화 속도와 취향을 확인하며 서로를 알아 간다",
-     10,
-     "lee-seoyeon-first-meeting-cafe-v3",
-     "2026-09-01T19:53:48.746140+00:00"
-    ],
-    [
-     2,
-     "4b0be885-922a-406c-9f66-31a048155c93",
-     2,
-     2,
-     "lee-seoyeon-first-date-exhibition",
-     "썸타기",
-     "해석의 차이를 존중하며 상호 호감을 확인한다",
-     10,
-     "lee-seoyeon-first-date-exhibition-v3",
-     "2026-09-01T19:53:48.746140+00:00"
-    ],
-    [
-     3,
-     "d0a2c19d-3ea5-4d37-9f7a-0fcea8a37ac5",
-     2,
-     3,
-     "lee-seoyeon-some-date-yajang",
-     "고백하기",
-     "정돈되지 않은 일상을 나누고 서연의 속도를 존중하며 관계를 확정한다",
-     10,
-     "lee-seoyeon-some-date-yajang-v3",
-     "2026-09-01T19:53:48.746140+00:00"
-    ],
-    [
-     4,
-     "682ec65a-47db-58ca-af00-37d625bda195",
-     3,
-     1,
-     null,
-     null,
-     null,
-     null,
-     null,
-     null
-    ],
-    [
-     5,
-     "3133331d-b81a-5c83-848b-5efee750b794",
-     3,
-     2,
-     null,
-     null,
-     null,
-     null,
-     null,
-     null
-    ],
-    [
-     6,
-     "116c6f1e-d6ac-577a-bf77-de17474b5571",
-     3,
-     3,
-     null,
-     null,
-     null,
-     null,
-     null,
-     null
-    ],
-    [
-     7,
-     "8912e677-4f33-47b5-9cc3-a4a5c4c2a9e9",
-     4,
-     1,
-     "park-sera-first-meeting-club",
-     "친해지기",
-     "처음 만난 자리에서 주눅 들지 않고 다시 만날 여지를 만든다",
-     10,
-     "park-sera-first-meeting-club-v4",
-     "2026-09-01T19:53:48.761013+00:00"
-    ],
-    [
-     8,
-     "e91b589c-5f3a-47eb-a5f7-1cb27fc5ffe1",
-     4,
-     2,
-     "park-sera-date-hotel-cafe",
-     "썸타기",
-     "특별 대우와 선택권을 분리하며 상호 호감을 확인한다",
-     10,
-     "park-sera-date-hotel-cafe-v4",
-     "2026-09-01T19:53:48.761013+00:00"
-    ],
-    [
-     9,
-     "63d777c8-a83c-430f-b58b-8dd2911e3c4a",
-     4,
-     3,
-     "park-sera-date-hotel-lounge",
-     "고백하기",
-     "공개된 자리의 체면과 마음을 함께 마주하며 통제 조건 없이 관계를 확정한다",
-     10,
-     "park-sera-date-hotel-lounge-v4",
-     "2026-09-01T19:53:48.761013+00:00"
-    ],
-    [
-     10,
      "4a0d2292-c644-42ad-852f-97a892854fdd",
      5,
      1,
@@ -24126,11 +25895,11 @@
      "친해지기",
      "우연히 다시 만난 자리에서 과거와 현재의 근황을 나눈다",
      10,
-     "lee-haeun-reunion-cafe-v3",
-     "2026-09-01T19:53:48.769192+00:00"
+     "lee-haeun-reunion-cafe-v5",
+     "2026-09-03T13:19:40.620578+00:00"
     ],
     [
-     11,
+     2,
      "6eb9ae63-edb9-474f-98ce-53157c52098c",
      5,
      2,
@@ -24138,11 +25907,11 @@
      "썸타기",
      "함께한 기억과 지금의 취향을 구분하며 상호 호감을 확인한다",
      10,
-     "lee-haeun-date-bookstore-v3",
-     "2026-09-01T19:53:48.769192+00:00"
+     "lee-haeun-date-bookstore-v5",
+     "2026-09-03T13:19:40.620578+00:00"
     ],
     [
-     12,
+     3,
      "d6d0bf24-001e-4b74-9990-a1307f684c57",
      5,
      3,
@@ -24150,11 +25919,11 @@
      "고백하기",
      "하루를 함께 보낸 뒤 지금의 선택을 새로 물으며 관계를 확정한다",
      10,
-     "lee-haeun-date-home-v3",
-     "2026-09-01T19:53:48.769192+00:00"
+     "lee-haeun-date-home-v5",
+     "2026-09-03T13:19:40.620578+00:00"
     ],
     [
-     13,
+     4,
      "495aea8d-fd46-474b-a1b3-62d718020e03",
      6,
      1,
@@ -24162,11 +25931,11 @@
      "친해지기",
      "처음 만난 자리에서 솔직한 호감과 서로의 표현 방식을 확인한다",
      10,
-     "han-somin-first-meeting-cafe-v3",
-     "2026-09-01T19:53:48.777641+00:00"
+     "han-somin-first-meeting-cafe-v5",
+     "2026-09-03T13:19:40.644514+00:00"
     ],
     [
-     14,
+     5,
      "e9558ae6-4120-4e5c-a683-9d578d428cf6",
      6,
      2,
@@ -24174,11 +25943,11 @@
      "썸타기",
      "서로 다른 감정 표현 방식을 경험하며 상호 호감을 확인한다",
      10,
-     "han-somin-date-park-v3",
-     "2026-09-01T19:53:48.777641+00:00"
+     "han-somin-date-park-v5",
+     "2026-09-03T13:19:40.644514+00:00"
     ],
     [
-     15,
+     6,
      "75a6e87b-601b-4a5b-90bc-4dd8e71dd9d1",
      6,
      3,
@@ -24186,13 +25955,121 @@
      "고백하기",
      "공연 준비와 실수까지 함께 나누며 구체적인 행동으로 관계를 확정한다",
      10,
-     "han-somin-date-rehearsal-room-v3",
-     "2026-09-01T19:53:48.777641+00:00"
+     "han-somin-date-rehearsal-room-v5",
+     "2026-09-03T13:19:40.644514+00:00"
+    ],
+    [
+     7,
+     "74d2ca6b-83b0-4cc4-94c2-5d61e0962166",
+     2,
+     1,
+     "lee-seoyeon-first-meeting-cafe",
+     "친해지기",
+     "대화 속도와 취향을 확인하며 서로를 알아 간다",
+     10,
+     "lee-seoyeon-first-meeting-cafe-v5",
+     "2026-09-03T13:19:40.553973+00:00"
+    ],
+    [
+     8,
+     "4b0be885-922a-406c-9f66-31a048155c93",
+     2,
+     2,
+     "lee-seoyeon-first-date-exhibition",
+     "썸타기",
+     "해석의 차이를 존중하며 상호 호감을 확인한다",
+     10,
+     "lee-seoyeon-first-date-exhibition-v5",
+     "2026-09-03T13:19:40.553973+00:00"
+    ],
+    [
+     9,
+     "d0a2c19d-3ea5-4d37-9f7a-0fcea8a37ac5",
+     2,
+     3,
+     "lee-seoyeon-some-date-yajang",
+     "고백하기",
+     "정돈되지 않은 일상을 나누고 서연의 속도를 존중하며 관계를 확정한다",
+     10,
+     "lee-seoyeon-some-date-yajang-v5",
+     "2026-09-03T13:19:40.553973+00:00"
+    ],
+    [
+     10,
+     "8912e677-4f33-47b5-9cc3-a4a5c4c2a9e9",
+     4,
+     1,
+     "park-sera-first-meeting-club",
+     "친해지기",
+     "처음 만난 자리에서 주눅 들지 않고 다시 만날 여지를 만든다",
+     10,
+     "park-sera-first-meeting-club-v6",
+     "2026-09-03T13:19:40.598340+00:00"
+    ],
+    [
+     11,
+     "e91b589c-5f3a-47eb-a5f7-1cb27fc5ffe1",
+     4,
+     2,
+     "park-sera-date-hotel-cafe",
+     "썸타기",
+     "특별 대우와 선택권을 분리하며 상호 호감을 확인한다",
+     10,
+     "park-sera-date-hotel-cafe-v6",
+     "2026-09-03T13:19:40.598340+00:00"
+    ],
+    [
+     12,
+     "63d777c8-a83c-430f-b58b-8dd2911e3c4a",
+     4,
+     3,
+     "park-sera-date-hotel-lounge",
+     "고백하기",
+     "공개된 자리의 체면과 마음을 함께 마주하며 통제 조건 없이 관계를 확정한다",
+     10,
+     "park-sera-date-hotel-lounge-v6",
+     "2026-09-03T13:19:40.598340+00:00"
+    ],
+    [
+     13,
+     "d999f04d-58ec-47d5-863f-551d92f977b2",
+     8,
+     1,
+     "seo-jian-study-library",
+     "친해지기",
+     "함께 공부하는 자리에서 서로를 개인으로 알아 갈 여지를 만든다",
+     10,
+     "seo-jian-study-library-v6",
+     "2026-09-03T13:19:40.665793+00:00"
+    ],
+    [
+     14,
+     "a680cd90-ccf9-4e4e-9001-be0b2a9c95b3",
+     8,
+     2,
+     "seo-jian-walk-campus-street",
+     "썸타기",
+     "공부 밖의 사적인 이야기를 나누며 서로의 호감을 확인한다",
+     10,
+     "seo-jian-walk-campus-street-v6",
+     "2026-09-03T13:19:40.665793+00:00"
+    ],
+    [
+     15,
+     "290a798c-aa11-4d8b-815f-a69594e25f01",
+     8,
+     3,
+     "seo-jian-date-walk-home",
+     "고백하기",
+     "실수와 불안을 자기비난 대신 구체적인 책임으로 나누며 관계를 확정한다",
+     10,
+     "seo-jian-date-walk-home-v6",
+     "2026-09-03T13:19:40.665793+00:00"
     ],
     [
      16,
-     "9ee7afad-e25b-51b0-9336-5c02d6bbdd8a",
-     7,
+     "024a6f80-0f74-4c84-b70a-c1d7d28096bb",
+     3,
      1,
      null,
      null,
@@ -24203,8 +26080,8 @@
     ],
     [
      17,
-     "ec6ed41b-3a8c-5f55-bdf7-c1c2f4e4169d",
-     7,
+     "b0cff7e1-07ed-44bd-aea7-8bf028fb341c",
+     3,
      2,
      null,
      null,
@@ -24215,8 +26092,8 @@
     ],
     [
      18,
-     "7acb72dd-2143-5fdd-ac88-354ab2790b8e",
-     7,
+     "d404284d-3428-48c5-bd80-152e6a39fb24",
+     3,
      3,
      null,
      null,
@@ -24227,39 +26104,39 @@
     ],
     [
      19,
-     "d999f04d-58ec-47d5-863f-551d92f977b2",
-     8,
+     "5e2ccec1-81d8-480e-a646-e80cc36b77a8",
+     7,
      1,
-     "seo-jian-study-library",
-     "친해지기",
-     "함께 공부하는 자리에서 서로를 개인으로 알아 갈 여지를 만든다",
-     10,
-     "seo-jian-study-library-v4",
-     "2026-09-01T19:53:48.789019+00:00"
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
     ],
     [
      20,
-     "a680cd90-ccf9-4e4e-9001-be0b2a9c95b3",
-     8,
+     "d1c261e6-29f7-4ecf-8ef3-384e13a1f93e",
+     7,
      2,
-     "seo-jian-walk-campus-street",
-     "썸타기",
-     "공부 밖의 사적인 이야기를 나누며 서로의 호감을 확인한다",
-     10,
-     "seo-jian-walk-campus-street-v4",
-     "2026-09-01T19:53:48.789019+00:00"
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
     ],
     [
      21,
-     "290a798c-aa11-4d8b-815f-a69594e25f01",
-     8,
+     "d324783f-5008-484d-af71-7bc66104a74d",
+     7,
      3,
-     "seo-jian-date-walk-home",
-     "고백하기",
-     "실수와 불안을 자기비난 대신 구체적인 책임으로 나누며 관계를 확정한다",
-     10,
-     "seo-jian-date-walk-home-v4",
-     "2026-09-01T19:53:48.789019+00:00"
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
     ]
    ]
   },
@@ -25430,8 +27307,8 @@
      "2026-08-09T20:01:28.702520+00:00",
      "사진과 동기였던 이서연은, 늘 뷰파인더 뒤에 서 있어서 얼굴을 제대로 본 적이 없는 사람이었다.\n\n그날은 종강 뒤풀이가 파하고 남은 사람이 둘뿐이었다. 서연이 필름을 감으며 말했다. \"저 사실, 선배 얼굴은 오늘 처음 제대로 봐요.\"\n\n이름도 취미도 아직 모른다. 무엇을 좋아하는 사람인지도. 오늘 알게 될 것이다.",
      "안녕하세요. 말씀 많이 들었어요.\n오는 데 많이 안 걸리셨어요?",
-     null,
-     null
+     "https://d2vnjr9ky4ygi1.cloudfront.net/characters/2/openings/stage-1.mp3",
+     "안녕하세요. 말씀 많이 들었어요.\n오는 데 많이 안 걸리셨어요?"
     ],
     [
      3,
@@ -25443,9 +27320,9 @@
      null,
      "2026-08-09T20:01:28.702520+00:00",
      "몇 번 더 만난 뒤로 연락이 매일 이어졌다. 먼저 연락하는 쪽이 누구인지, 둘 다 세고 있었다.\n\n서연은 전시가 있는 날이면 사진을 보내왔다. 설명은 없었다. 무엇을 찍었는지가 아니라, 이걸 너에게 보여주고 싶었다는 말이 담긴 사진들이었다.\n\n떠보는 건 이제 그만해도 될까. 오늘은 한 발 더 가 볼 생각이다.",
-     "전시 어땠어요? 재미없지는 않았어요?",
-     null,
-     null
+     "이 그림 앞에서 한참 서 있었어요.\n…이거, 어떻게 보여요?",
+     "https://d2vnjr9ky4ygi1.cloudfront.net/characters/2/openings/stage-2.mp3",
+     "이 그림 앞에서 한참 서 있었어요.\n…이거, 어떻게 보여요?"
     ],
     [
      4,
@@ -25457,9 +27334,9 @@
      null,
      "2026-08-09T20:01:28.702520+00:00",
      "이제 하루에 몇 번씩 통화하는 사이가 됐다. 서연도 오늘 무슨 말이 나올지 눈치채고 있는 것 같았다.\n\n강변을 걷다 서연이 멈춰 섰다. 렌즈를 들지 않고, 그냥 바라보기만 했다. \"이런 건 안 찍어요. 기억하면 되니까.\"\n\n돌려 말하지 않기로 한다. 그녀와, 여기서부터 다른 사이가 될 수 있을까.",
-     "여기 시끄러운데 괜찮아요? …저는 이런 데가 편해요.",
-     null,
-     null
+     "여기 시끄러운데 괜찮아요?\n…저는 이런 데가 편해요.",
+     "https://d2vnjr9ky4ygi1.cloudfront.net/characters/2/openings/stage-3.mp3",
+     "여기 시끄러운데 괜찮아요?\n…저는 이런 데가 편해요."
     ],
     [
      5,
@@ -25486,8 +27363,8 @@
      "2026-08-09T20:01:28.702520+00:00",
      null,
      "여기 처음이시죠? 못 보던 분 같은데,\n어떻게 오셨어요?",
-     null,
-     null
+     "https://d2vnjr9ky4ygi1.cloudfront.net/characters/4/openings/stage-1.mp3",
+     "여기 처음이시죠? 못 보던 분 같은데,\n어떻게 오셨어요?"
     ],
     [
      7,
@@ -25499,9 +27376,9 @@
      null,
      "2026-08-09T20:01:28.702520+00:00",
      null,
-     "어… 혹시 맞죠? 와, 진짜 오랜만이에요.",
-     null,
-     null
+     "어… 혹시 맞죠?\n와, 진짜 오랜만이에요.",
+     "https://d2vnjr9ky4ygi1.cloudfront.net/characters/5/openings/stage-1.mp3",
+     "어… 혹시 맞죠?\n와, 진짜 오랜만이에요."
     ],
     [
      8,
@@ -25513,9 +27390,9 @@
      null,
      "2026-08-09T20:01:28.702520+00:00",
      null,
-     "어? 또 마주쳤네요. 서점엔 어쩐 일이에요?",
-     null,
-     null
+     "어? 또 마주쳤네요.\n서점엔 어쩐 일이에요?",
+     "https://d2vnjr9ky4ygi1.cloudfront.net/characters/5/openings/stage-2.mp3",
+     "어? 또 마주쳤네요.\n서점엔 어쩐 일이에요?"
     ],
     [
      9,
@@ -25527,9 +27404,9 @@
      null,
      "2026-08-09T20:01:28.702520+00:00",
      null,
-     "편하게 앉아요. 가고 싶어지면 언제든 말해도 돼요.",
-     null,
-     null
+     "편하게 앉아요.\n가고 싶어지면 언제든 말해도 돼요.",
+     "https://d2vnjr9ky4ygi1.cloudfront.net/characters/5/openings/stage-3.mp3",
+     "편하게 앉아요.\n가고 싶어지면 언제든 말해도 돼요."
     ],
     [
      10,
@@ -25556,8 +27433,8 @@
      "2026-08-09T20:01:28.702520+00:00",
      null,
      "아, 안녕하세요! 죄송해요,\n방금 뭐라고 하셨어요?",
-     null,
-     null
+     "https://d2vnjr9ky4ygi1.cloudfront.net/characters/6/openings/stage-1.mp3",
+     "아, 안녕하세요! 죄송해요,\n방금 뭐라고 하셨어요?"
     ],
     [
      12,
@@ -25570,8 +27447,8 @@
      "2026-08-09T20:01:28.702520+00:00",
      null,
      "아, 오셨다! 날씨 진짜 좋죠?\n저 아까부터 기다렸어요.",
-     null,
-     null
+     "https://d2vnjr9ky4ygi1.cloudfront.net/characters/6/openings/stage-2.mp3",
+     "아, 오셨다! 날씨 진짜 좋죠?\n저 아까부터 기다렸어요."
     ],
     [
      13,
@@ -25584,8 +27461,8 @@
      "2026-08-09T20:01:28.702520+00:00",
      null,
      "제 노래 어땠어요?\n…많이 떨려서 중간에 좀 틀렸어요.",
-     null,
-     null
+     "https://d2vnjr9ky4ygi1.cloudfront.net/characters/6/openings/stage-3.mp3",
+     "제 노래 어땠어요?\n…많이 떨려서 중간에 좀 틀렸어요."
     ],
     [
      14,
@@ -25597,9 +27474,9 @@
      null,
      "2026-08-16T19:10:05.460723+00:00",
      null,
-     "왔네요. 자리 잡아 뒀어요. 여기 조용해서 좋아요.",
-     null,
-     null
+     "아 힘들다. 너는 뭐 했어?\n나는 아까부터 같은 장만 보고 있어.",
+     "https://d2vnjr9ky4ygi1.cloudfront.net/characters/8/openings/stage-1.mp3",
+     "아 힘들다. 너는 뭐 했어?\n나는 아까부터 같은 장만 보고 있어."
     ],
     [
      15,
@@ -25611,9 +27488,9 @@
      null,
      "2026-08-16T19:10:05.460723+00:00",
      null,
-     "오늘은 좀 걸을까요? …계획엔 없었는데.",
-     null,
-     null
+     "아 힘들다. 안 힘들어?\n집 가면 뭐 하게?",
+     "https://d2vnjr9ky4ygi1.cloudfront.net/characters/8/openings/stage-2.mp3",
+     "아 힘들다. 안 힘들어?\n집 가면 뭐 하게?"
     ],
     [
      16,
@@ -25625,9 +27502,9 @@
      null,
      "2026-08-16T19:10:05.460723+00:00",
      null,
-     "여기까지 왔네요. …오늘, 계획이랑 많이 달랐죠?",
-     null,
-     null
+     "오늘 좀 꾸미고 왔네?\n…어울린다, 그거.",
+     "https://d2vnjr9ky4ygi1.cloudfront.net/characters/8/openings/stage-3.mp3",
+     "오늘 좀 꾸미고 왔네?\n…어울린다, 그거."
     ],
     [
      20,
@@ -25640,8 +27517,8 @@
      "2026-08-24T06:11:25.017704+00:00",
      null,
      "여기 저희 호텔이에요.\n배고프시죠? 뭐 드실래요?",
-     null,
-     null
+     "https://d2vnjr9ky4ygi1.cloudfront.net/characters/4/openings/stage-2.mp3",
+     "여기 저희 호텔이에요.\n배고프시죠? 뭐 드실래요?"
     ],
     [
      21,
@@ -25653,9 +27530,9 @@
      "",
      "2026-08-24T06:11:25.017704+00:00",
      null,
-     "내일 떠나신다면서요.\n…그래서 오늘은 여기로 불렀어요. 다들 보는 자리로.",
-     null,
-     null
+     "내일 떠나신다면서요.\n…그 전에 한 번은 봐야죠.",
+     "https://d2vnjr9ky4ygi1.cloudfront.net/characters/4/openings/stage-3.mp3",
+     "내일 떠나신다면서요.\n…그 전에 한 번은 봐야죠."
     ]
    ]
   },
@@ -25675,7 +27552,7 @@
      6,
      1,
      1,
-     "너무나\n내 스타일인 그녀",
+     "혼자 앉아 있는데\n자꾸 눈이 가는 사람",
      null,
      null
     ],
@@ -25684,7 +27561,7 @@
      6,
      1,
      2,
-     "말 한번\n걸어보고 싶다",
+     "한 마디만\n걸어보고 싶다",
      null,
      null
     ],
@@ -25693,7 +27570,7 @@
      6,
      1,
      3,
-     "남자친구가\n있지는 않을까?",
+     "이런 사람한테\n애인이 없을 리가",
      null,
      null
     ],
@@ -25702,7 +27579,7 @@
      6,
      1,
      4,
-     "그녀로부터 번호를\n받을 수 있을까?",
+     "그래도 번호는\n물어볼 수 있을까?",
      null,
      null
     ],
@@ -25711,7 +27588,7 @@
      6,
      2,
      1,
-     "번호를 주고받은 뒤,\n첫 데이트",
+     "번호를 주고받고\n처음 만나는 날",
      null,
      null
     ],
@@ -25720,7 +27597,7 @@
      6,
      2,
      2,
-     "멀리서 보이는 그녀",
+     "멀리서부터\n손을 흔드는 그녀",
      null,
      null
     ],
@@ -25729,7 +27606,7 @@
      6,
      2,
      3,
-     "나를 향해\n웃어 주는 그녀",
+     "크게 웃는 그녀,\n조용한 나",
      null,
      null
     ],
@@ -25738,7 +27615,7 @@
      6,
      2,
      4,
-     "내 마음이\n전해지고 있을까?",
+     "이 온도 차가\n괜찮은 걸까?",
      null,
      null
     ],
@@ -25747,7 +27624,7 @@
      6,
      3,
      1,
-     "밴드를 하는 그녀",
+     "밴드를 한다던 그녀",
      null,
      null
     ],
@@ -25756,7 +27633,7 @@
      6,
      3,
      2,
-     "오늘은 그녀의\n노래를 듣는 날",
+     "오늘은 그 무대를\n나한테만 보여 준다",
      null,
      null
     ],
@@ -25765,7 +27642,7 @@
      6,
      3,
      3,
-     "떨렸는지,\n실수를 보인 그녀",
+     "떨렸는지,\n중간에 한 번 틀렸다",
      null,
      null
     ],
@@ -25774,7 +27651,7 @@
      6,
      3,
      4,
-     "나도 마음을\n들려줄 수 있을까?",
+     "나도 그만큼\n들려줄 수 있을까?",
      null,
      null
     ],
@@ -25783,7 +27660,7 @@
      5,
      1,
      1,
-     "다시 만난 그녀",
+     "늘 가던 카페,\n낯익은 옆모습",
      null,
      null
     ],
@@ -25819,7 +27696,7 @@
      5,
      2,
      1,
-     "우연히 들른 서점",
+     "책을 사러\n들른 서점",
      null,
      null
     ],
@@ -25828,7 +27705,7 @@
      5,
      2,
      2,
-     "멀리서 보이는\n익숙한 뒷모습",
+     "책장 사이,\n익숙한 뒷모습",
      null,
      null
     ],
@@ -25837,7 +27714,7 @@
      5,
      2,
      3,
-     "나와 눈이 마주친 그녀",
+     "그날 이후로\n연락이 오갔다",
      null,
      null
     ],
@@ -25846,7 +27723,7 @@
      5,
      2,
      4,
-     "책을 덮고\n다가오는 그녀",
+     "우연이라고\n말해도 될까?",
      null,
      null
     ],
@@ -25864,7 +27741,7 @@
      5,
      3,
      2,
-     "먼저 들어오라고 한 그녀",
+     "들어오라고\n먼저 말한 그녀",
      null,
      null
     ],
@@ -25873,7 +27750,7 @@
      5,
      3,
      3,
-     "무슨 말을 해야 할까",
+     "식탁 위에\n잔이 두 개",
      null,
      null
     ],
@@ -25882,7 +27759,7 @@
      5,
      3,
      4,
-     "그녀에게 내 마음을\n전할 수 있을까?",
+     "이 밤이 끝나기 전에\n말할 수 있을까?",
      null,
      null
     ],
@@ -25900,7 +27777,7 @@
      2,
      1,
      2,
-     "사진이 너무나\n마음에 들었던 그녀",
+     "사진만 보고\n이미 마음이 갔다",
      null,
      null
     ],
@@ -25909,7 +27786,7 @@
      2,
      1,
      3,
-     "멀리서 보이는 그녀",
+     "창가에 앉은\n그녀가 보인다",
      null,
      null
     ],
@@ -25936,7 +27813,7 @@
      2,
      2,
      2,
-     "같은 그림,\n다른 해석",
+     "같은 그림 앞에서\n다른 말을 한다",
      null,
      null
     ],
@@ -25945,7 +27822,7 @@
      2,
      2,
      3,
-     "그러나\n마음은 같을까?",
+     "그녀는 천천히\n말을 고른다",
      null,
      null
     ],
@@ -25954,7 +27831,7 @@
      2,
      2,
      4,
-     "그림에서 눈을 뗀 그녀",
+     "그 속도에\n맞출 수 있을까?",
      null,
      null
     ],
@@ -25972,7 +27849,7 @@
      2,
      3,
      2,
-     "아직 전하지 못한\n나의 마음",
+     "정돈되지 않은\n이야기까지 꺼낸다",
      null,
      null
     ],
@@ -25981,7 +27858,7 @@
      2,
      3,
      3,
-     "그녀도 나를\n마음에 두고 있을까?",
+     "아직 전하지 못한\n나의 마음",
      null,
      null
     ],
@@ -25990,7 +27867,7 @@
      2,
      3,
      4,
-     "잔을 내려놓고\n말을 거는 그녀",
+     "오늘은\n말해도 될까?",
      null,
      null
     ],
@@ -26008,7 +27885,7 @@
      4,
      1,
      2,
-     "우연히 마주친 그녀",
+     "사람들 한가운데\n서 있던 그녀",
      null,
      null
     ],
@@ -26017,7 +27894,7 @@
      4,
      1,
      3,
-     "그녀는 다른 세계에\n사는 듯하다",
+     "다른 세계에\n사는 듯한 그녀",
      null,
      null
     ],
@@ -26053,7 +27930,7 @@
      4,
      2,
      3,
-     "무엇이든\n내어주는 그녀",
+     "뭐든 먼저\n내어주는 그녀",
      null,
      null
     ],
@@ -26062,7 +27939,7 @@
      4,
      2,
      4,
-     "마음도\n받을 수 있을까?",
+     "마음도\n그중에 있을까?",
      null,
      null
     ],
@@ -26080,7 +27957,7 @@
      4,
      3,
      2,
-     "어쩌면 마지막일지\n모를 만남",
+     "떠난다는 걸\n이미 알고 있던 그녀",
      null,
      null
     ],
@@ -26089,7 +27966,7 @@
      4,
      3,
      3,
-     "아직 전하지 못한\n나의 마음",
+     "어쩌면 마지막일지\n모를 만남",
      null,
      null
     ],
@@ -26107,7 +27984,7 @@
      8,
      1,
      1,
-     "같이 공부하기로 한 날",
+     "공부 얘기밖에\n안 해본 그녀",
      null,
      null
     ],
@@ -26116,7 +27993,7 @@
      8,
      1,
      2,
-     "같은 과 동기였던 그녀",
+     "오늘 처음\n같은 자리에 앉았다",
      null,
      null
     ],
@@ -26125,7 +28002,7 @@
      8,
      1,
      3,
-     "이름만 알고\n지냈던 그녀",
+     "쉬러 나온 복도에서\n처음 나눈 딴 얘기",
      null,
      null
     ],
@@ -26134,7 +28011,7 @@
      8,
      1,
      4,
-     "오늘은 더\n알 수 있을까?",
+     "이 사람,\n원래 이런 사람이었나?",
      null,
      null
     ],
@@ -26143,7 +28020,7 @@
      8,
      2,
      1,
-     "공부를 마치고\n걷는 길",
+     "공부를 마치고\n같이 나선 길",
      null,
      null
     ],
@@ -26152,7 +28029,7 @@
      8,
      2,
      2,
-     "처음 듣는\n그녀의 이야기",
+     "다음엔 공부 말고\n다른 걸로 만나고 싶다",
      null,
      null
     ],
@@ -26161,7 +28038,7 @@
      8,
      2,
      3,
-     "그러나\n마음은 같을까?",
+     "같은 열차를\n기다리는 몇 분",
      null,
      null
     ],
@@ -26170,7 +28047,7 @@
      8,
      2,
      4,
-     "걸음을 늦추는 그녀",
+     "그 말을\n꺼낼 수 있을까?",
      null,
      null
     ],
@@ -26179,7 +28056,7 @@
      8,
      3,
      1,
-     "데이트가 끝나가는\n밤거리",
+     "공부가 아닌 이유로\n만난 첫날",
      null,
      null
     ],
@@ -26188,7 +28065,7 @@
      8,
      3,
      2,
-     "계획대로\n되지 않았던 하루",
+     "계획대로 되지 않은 하루,\n그런데 좋았다",
      null,
      null
     ],
@@ -26197,7 +28074,7 @@
      8,
      3,
      3,
-     "아직 전하지 못한\n나의 마음",
+     "집으로 걷는 길이\n자꾸 짧아진다",
      null,
      null
     ],
@@ -26206,7 +28083,7 @@
      8,
      3,
      4,
-     "지금,\n말할 수 있을까?",
+     "여기서 헤어지면\n또 동기로 돌아간다",
      null,
      null
     ]
@@ -26355,123 +28232,99 @@
    ],
    "rows": [
     [
-     4,
-     2,
-     "주말 몰아보기. 야구장이랑 공연장. 둘 다 조명이 예뻐서 계속 셔터를 눌렀다.",
-     "2026-07-30T20:33:11.421934+00:00"
-    ],
-    [
      22,
      5,
-     "집이 제일 편하다",
+     null,
      "2026-08-16T18:58:43.383384+00:00"
     ],
     [
      32,
      4,
-     "퇴근길에 잠깐. 오늘 바람 좀 선선하다",
+     null,
      "2026-08-16T19:31:54.266854+00:00"
     ],
     [
      36,
      8,
-     "창밖 보다가 한 컷",
+     null,
      "2026-08-16T19:32:36.726189+00:00"
     ],
     [
      39,
      7,
-     "오늘 워터파크. 튜브 위에서 하루 다 보냈다",
+     null,
      "2026-08-16T19:59:03.012790+00:00"
     ],
     [
      54,
      8,
-     "오늘 코디 이 정도면 괜찮지",
+     null,
      "2026-08-17T14:44:56.857813+00:00"
     ],
     [
      57,
      8,
-     "날 좋아서 셔츠 하나 걸치고 나옴",
+     null,
      "2026-08-17T14:54:48.925489+00:00"
     ],
     [
      58,
      8,
-     "동네 한 바퀴. 아아 하나 들고",
+     null,
      "2026-08-17T15:13:56.384414+00:00"
     ],
     [
      59,
      7,
-     "피시방에서 한 판만 한다는 게 세 시간",
+     null,
      "2026-08-17T15:57:22.467174+00:00"
     ],
     [
      61,
      6,
-     "합주실에서 잠깐",
+     null,
      "2026-08-17T16:04:52.045149+00:00"
     ],
     [
      62,
      7,
-     "오락실에서 한 판. 레이싱은 내가 좀 하지",
+     null,
      "2026-08-17T16:08:31.742233+00:00"
-    ],
-    [
-     63,
-     2,
-     "카페에서. 오늘은 필름 말고 폰으로.",
-     "2026-08-17T16:11:13.368809+00:00"
-    ],
-    [
-     68,
-     2,
-     "밤에 나와 앉아 있기 좋은 계절",
-     "2026-08-17T16:32:05.012389+00:00"
     ],
     [
      70,
      8,
-     "출근룩 고르다 늦었다. 흰 티, 검정 티, 셔츠, 크롭... 뭐가 제일 나아? 골라주면 내일 그거 입고 나갈게",
+     null,
      "2026-08-17T17:12:55.426284+00:00"
     ],
     [
      71,
      6,
-     "날씨 좋아서 돗자리 깔고 앉아 있었다",
-     "2026-08-17T17:14:11.509180+00:00"
-    ],
-    [
-     72,
-     5,
      null,
-     "2026-08-17T17:27:29.641861+00:00"
+     "2026-08-17T17:14:11.509180+00:00"
     ],
     [
      73,
      3,
-     "밤에 나오면 확실히 공기가 다르다",
+     null,
      "2026-08-17T17:42:02.259478+00:00"
     ],
     [
      75,
      4,
-     "구경만 하려고 했는데. 쇼윈도 앞에서 발이 안 떨어진다",
+     null,
      "2026-08-17T17:50:59.058858+00:00"
     ],
     [
      76,
      4,
-     "밤에 걷는 게 제일 좋다. 사람 많아도 이 시간이 편해",
+     null,
      "2026-08-17T17:52:14.565642+00:00"
     ],
     [
      77,
      4,
-     "오랜만에 차려입고 나왔다. 오늘은 좀 놀아도 되겠지",
+     null,
      "2026-08-17T17:53:42.351309+00:00"
     ],
     [
@@ -26481,16 +28334,280 @@
      "2026-08-17T19:01:29.949003+00:00"
     ],
     [
-     81,
-     2,
-     "커피 마시고 나오는 길. 오늘 햇살이 딱 좋았다",
-     "2026-08-17T19:15:20.503355+00:00"
-    ],
-    [
      82,
      5,
-     "서점 구경. 살 건 없는데 자꾸 오게 된다",
+     null,
      "2026-08-26T11:36:32.311734+00:00"
+    ],
+    [
+     83,
+     2,
+     null,
+     "2026-08-29T12:29:26.877263+00:00"
+    ],
+    [
+     84,
+     2,
+     null,
+     "2026-08-29T12:50:22.656965+00:00"
+    ],
+    [
+     85,
+     2,
+     null,
+     "2026-08-29T13:00:42.171335+00:00"
+    ],
+    [
+     86,
+     2,
+     null,
+     "2026-08-29T13:15:39.250716+00:00"
+    ],
+    [
+     87,
+     2,
+     null,
+     "2026-08-29T14:33:49.979404+00:00"
+    ],
+    [
+     88,
+     2,
+     null,
+     "2026-08-29T14:37:56.384999+00:00"
+    ],
+    [
+     93,
+     2,
+     null,
+     "2026-08-29T16:45:31.831194+00:00"
+    ],
+    [
+     94,
+     2,
+     null,
+     "2026-08-29T16:49:16.462157+00:00"
+    ],
+    [
+     95,
+     2,
+     null,
+     "2026-08-29T16:49:18.420978+00:00"
+    ],
+    [
+     96,
+     2,
+     null,
+     "2026-08-29T16:51:29.317516+00:00"
+    ],
+    [
+     97,
+     2,
+     null,
+     "2026-08-29T16:53:44.419584+00:00"
+    ],
+    [
+     98,
+     2,
+     null,
+     "2026-08-29T16:58:25.467020+00:00"
+    ],
+    [
+     100,
+     5,
+     null,
+     "2026-08-29T18:22:13.421439+00:00"
+    ],
+    [
+     101,
+     5,
+     null,
+     "2026-08-29T18:22:14.746346+00:00"
+    ],
+    [
+     102,
+     5,
+     null,
+     "2026-08-29T18:22:16.424903+00:00"
+    ],
+    [
+     104,
+     5,
+     null,
+     "2026-08-29T18:29:20.988967+00:00"
+    ],
+    [
+     105,
+     5,
+     null,
+     "2026-08-29T18:31:18.478801+00:00"
+    ],
+    [
+     106,
+     5,
+     null,
+     "2026-08-29T18:33:58.363758+00:00"
+    ],
+    [
+     107,
+     5,
+     null,
+     "2026-08-29T18:34:37.595259+00:00"
+    ],
+    [
+     108,
+     8,
+     null,
+     "2026-08-17T19:29:45.295808+00:00"
+    ],
+    [
+     109,
+     8,
+     null,
+     "2026-08-17T19:30:18.524360+00:00"
+    ],
+    [
+     110,
+     8,
+     null,
+     "2026-08-30T09:49:46.637013+00:00"
+    ],
+    [
+     111,
+     8,
+     null,
+     "2026-08-30T09:51:35.519043+00:00"
+    ],
+    [
+     112,
+     8,
+     null,
+     "2026-08-30T09:51:35.849908+00:00"
+    ],
+    [
+     113,
+     8,
+     "노을 지는 강변에서 🌇 오늘 산책은 성공적",
+     "2026-08-30T09:58:10.214601+00:00"
+    ],
+    [
+     114,
+     8,
+     "볼 잡지 마아 😤 산책하다 습격당함",
+     "2026-08-30T10:01:29.554522+00:00"
+    ],
+    [
+     115,
+     6,
+     null,
+     "2026-08-30T10:36:31.201751+00:00"
+    ],
+    [
+     116,
+     6,
+     null,
+     "2026-08-30T10:37:07.637857+00:00"
+    ],
+    [
+     117,
+     6,
+     null,
+     "2026-08-30T10:37:36.128336+00:00"
+    ],
+    [
+     118,
+     6,
+     null,
+     "2026-08-30T10:43:02.877825+00:00"
+    ],
+    [
+     119,
+     6,
+     null,
+     "2026-08-30T10:43:03.529929+00:00"
+    ],
+    [
+     120,
+     6,
+     null,
+     "2026-08-30T10:43:04.195742+00:00"
+    ],
+    [
+     121,
+     6,
+     null,
+     "2026-08-30T10:43:04.860320+00:00"
+    ],
+    [
+     122,
+     6,
+     null,
+     "2026-08-30T10:47:14.601885+00:00"
+    ],
+    [
+     123,
+     6,
+     null,
+     "2026-08-30T10:54:09.458937+00:00"
+    ],
+    [
+     124,
+     4,
+     null,
+     "2026-08-30T11:01:35.488251+00:00"
+    ],
+    [
+     125,
+     4,
+     null,
+     "2026-08-30T11:01:55.641306+00:00"
+    ],
+    [
+     126,
+     4,
+     null,
+     "2026-08-30T11:02:27.579431+00:00"
+    ],
+    [
+     127,
+     4,
+     null,
+     "2026-08-30T11:06:44.444400+00:00"
+    ],
+    [
+     128,
+     4,
+     null,
+     "2026-08-30T11:08:21.662481+00:00"
+    ],
+    [
+     129,
+     4,
+     null,
+     "2026-08-30T11:12:14.154285+00:00"
+    ],
+    [
+     130,
+     4,
+     null,
+     "2026-08-30T11:14:00.141103+00:00"
+    ],
+    [
+     131,
+     4,
+     null,
+     "2026-08-30T11:14:01.476453+00:00"
+    ],
+    [
+     132,
+     5,
+     null,
+     "2026-08-30T14:34:46.052532+00:00"
+    ],
+    [
+     133,
+     5,
+     null,
+     "2026-08-30T14:38:57.330250+00:00"
     ]
    ]
   },
@@ -26587,26 +28704,6 @@
      "2026-08-17T16:08:31.806527+00:00"
     ],
     [
-     37,
-     2,
-     1135,
-     "카페에서",
-     null,
-     0,
-     0,
-     "2026-08-17T16:11:13.594735+00:00"
-    ],
-    [
-     42,
-     2,
-     1150,
-     "밤에 나와 앉아 있기 좋은 계절",
-     null,
-     0,
-     0,
-     "2026-08-17T16:32:05.100165+00:00"
-    ],
-    [
      43,
      7,
      1151,
@@ -26687,16 +28784,6 @@
      "2026-08-17T19:01:30.214175+00:00"
     ],
     [
-     56,
-     2,
-     1188,
-     "커피 마시고 나오는 길",
-     null,
-     0,
-     0,
-     "2026-08-17T19:15:20.796740+00:00"
-    ],
-    [
      57,
      8,
      1189,
@@ -26725,6 +28812,486 @@
      0,
      0,
      "2026-08-26T11:12:54.438402+00:00"
+    ],
+    [
+     60,
+     2,
+     1698,
+     "창밖이 너무 초록이라 한참 앉아 있었다",
+     null,
+     0,
+     0,
+     "2026-08-29T12:29:43.185562+00:00"
+    ],
+    [
+     61,
+     2,
+     1699,
+     "안경 쓴 날. 여기 컵들이 예뻐서 자꾸 쳐다보게 된다",
+     null,
+     0,
+     0,
+     "2026-08-29T12:50:22.738293+00:00"
+    ],
+    [
+     62,
+     2,
+     1700,
+     "해 질 때 바다. 바람이 생각보다 차가웠다",
+     null,
+     0,
+     0,
+     "2026-08-29T13:00:42.240841+00:00"
+    ],
+    [
+     63,
+     2,
+     1701,
+     "필라테스 끝나고 잠깐. 오늘은 진짜 힘들었다",
+     null,
+     0,
+     0,
+     "2026-08-29T13:15:39.326399+00:00"
+    ],
+    [
+     64,
+     2,
+     1702,
+     "아쿠아리움. 여기 앞에서만 십 분은 서 있었다",
+     null,
+     0,
+     0,
+     "2026-08-29T14:33:50.088953+00:00"
+    ],
+    [
+     66,
+     2,
+     1703,
+     "나가기 전에 한 장. 오늘 이 조합 마음에 든다",
+     null,
+     0,
+     0,
+     "2026-08-29T14:44:23.732425+00:00"
+    ],
+    [
+     70,
+     2,
+     1709,
+     "머리 대충 묶고 나온 날. 이게 제일 편하다",
+     null,
+     0,
+     0,
+     "2026-08-29T16:45:30.645288+00:00"
+    ],
+    [
+     71,
+     2,
+     1710,
+     "그 카페 또 왔다. 오늘도 창가 자리",
+     null,
+     0,
+     0,
+     "2026-08-29T16:49:16.577660+00:00"
+    ],
+    [
+     72,
+     2,
+     1711,
+     "가는 길에. 머리가 자꾸 흘러내린다",
+     null,
+     0,
+     0,
+     "2026-08-29T16:49:18.468778+00:00"
+    ],
+    [
+     73,
+     2,
+     1712,
+     "서점에서. 한 권만 보려다 결국 오래 앉아 있었다",
+     null,
+     0,
+     0,
+     "2026-08-29T16:51:29.393479+00:00"
+    ],
+    [
+     74,
+     2,
+     1714,
+     "해변 산책로. 노을 색이 진짜 예뻤다",
+     null,
+     0,
+     0,
+     "2026-08-29T16:53:42.747092+00:00"
+    ],
+    [
+     75,
+     2,
+     1715,
+     "필라테스 끝나고 잠깐. 오늘은 진짜 힘들었다",
+     null,
+     0,
+     0,
+     "2026-08-29T16:58:25.536720+00:00"
+    ],
+    [
+     77,
+     5,
+     1719,
+     "후드 뒤집어쓰고 뒹구는 중",
+     null,
+     0,
+     0,
+     "2026-08-29T18:26:49.882215+00:00"
+    ],
+    [
+     78,
+     5,
+     1718,
+     "전시 보러 왔다. 조용한 데 오면 마음이 가라앉는다",
+     null,
+     0,
+     0,
+     "2026-08-29T18:26:49.891157+00:00"
+    ],
+    [
+     79,
+     5,
+     1717,
+     "거울 앞에서 한참. 이 색 오랜만에 꺼냈다",
+     null,
+     0,
+     0,
+     "2026-08-29T18:26:49.901628+00:00"
+    ],
+    [
+     81,
+     5,
+     1577,
+     "서점 구경. 살 건 없는데 자꾸 오게 된다",
+     null,
+     0,
+     0,
+     "2026-08-29T18:26:49.925619+00:00"
+    ],
+    [
+     83,
+     5,
+     993,
+     "집이 제일 편하다",
+     null,
+     0,
+     0,
+     "2026-08-29T18:26:49.952571+00:00"
+    ],
+    [
+     84,
+     8,
+     1153,
+     "출근룩 고르다 늦었다. 흰 티, 검정 티, 셔츠, 크롭... 뭐가 제일 나아? 골라주면 내일 그거 입고 나갈게",
+     null,
+     0,
+     0,
+     "2026-08-29T18:26:49.972470+00:00"
+    ],
+    [
+     85,
+     8,
+     1115,
+     "날 좋아서 셔츠 하나 걸치고 나옴",
+     null,
+     0,
+     0,
+     "2026-08-29T18:26:49.982112+00:00"
+    ],
+    [
+     86,
+     5,
+     1721,
+     "일어나기 싫은 아침",
+     null,
+     0,
+     0,
+     "2026-08-29T18:29:21.104079+00:00"
+    ],
+    [
+     87,
+     5,
+     1722,
+     "햇살 좋은 자리 맡았다. 아이스라떼 한 잔",
+     null,
+     0,
+     0,
+     "2026-08-29T18:31:18.540933+00:00"
+    ],
+    [
+     88,
+     5,
+     1723,
+     null,
+     null,
+     0,
+     0,
+     "2026-08-29T18:33:58.426956+00:00"
+    ],
+    [
+     89,
+     5,
+     1724,
+     null,
+     null,
+     0,
+     0,
+     "2026-08-29T18:34:37.635616+00:00"
+    ],
+    [
+     90,
+     5,
+     1725,
+     null,
+     null,
+     0,
+     0,
+     "2026-08-29T18:49:54.689901+00:00"
+    ],
+    [
+     91,
+     8,
+     1726,
+     null,
+     null,
+     0,
+     0,
+     "2026-08-30T09:49:47.288821+00:00"
+    ],
+    [
+     92,
+     8,
+     1727,
+     null,
+     null,
+     0,
+     0,
+     "2026-08-30T09:51:35.569404+00:00"
+    ],
+    [
+     93,
+     8,
+     1728,
+     null,
+     null,
+     0,
+     0,
+     "2026-08-30T09:51:35.874183+00:00"
+    ],
+    [
+     94,
+     8,
+     1729,
+     "노을 지는 강변에서 🌇 오늘 산책은 성공적",
+     null,
+     0,
+     0,
+     "2026-08-30T09:58:18.559309+00:00"
+    ],
+    [
+     95,
+     8,
+     1730,
+     "볼 잡지 마아 😤 산책하다 습격당함",
+     null,
+     0,
+     0,
+     "2026-08-30T10:01:41.053166+00:00"
+    ],
+    [
+     96,
+     6,
+     1731,
+     null,
+     null,
+     0,
+     0,
+     "2026-08-30T10:36:31.252632+00:00"
+    ],
+    [
+     97,
+     6,
+     1732,
+     null,
+     null,
+     0,
+     0,
+     "2026-08-30T10:37:07.690800+00:00"
+    ],
+    [
+     98,
+     6,
+     1733,
+     null,
+     null,
+     0,
+     0,
+     "2026-08-30T10:37:36.173648+00:00"
+    ],
+    [
+     99,
+     6,
+     1734,
+     null,
+     null,
+     0,
+     0,
+     "2026-08-30T10:43:02.951032+00:00"
+    ],
+    [
+     100,
+     6,
+     1735,
+     null,
+     null,
+     0,
+     0,
+     "2026-08-30T10:43:03.546046+00:00"
+    ],
+    [
+     101,
+     6,
+     1736,
+     null,
+     null,
+     0,
+     0,
+     "2026-08-30T10:43:04.215662+00:00"
+    ],
+    [
+     102,
+     6,
+     1737,
+     null,
+     null,
+     0,
+     0,
+     "2026-08-30T10:43:04.939395+00:00"
+    ],
+    [
+     103,
+     6,
+     1738,
+     null,
+     null,
+     0,
+     0,
+     "2026-08-30T10:47:14.731285+00:00"
+    ],
+    [
+     104,
+     6,
+     1739,
+     null,
+     null,
+     0,
+     0,
+     "2026-08-30T10:54:09.563308+00:00"
+    ],
+    [
+     105,
+     4,
+     1740,
+     null,
+     null,
+     0,
+     0,
+     "2026-08-30T11:01:36.206580+00:00"
+    ],
+    [
+     106,
+     4,
+     1741,
+     null,
+     null,
+     0,
+     0,
+     "2026-08-30T11:01:55.680545+00:00"
+    ],
+    [
+     107,
+     4,
+     1742,
+     null,
+     null,
+     0,
+     0,
+     "2026-08-30T11:02:27.675137+00:00"
+    ],
+    [
+     108,
+     4,
+     1743,
+     null,
+     null,
+     0,
+     0,
+     "2026-08-30T11:06:44.531839+00:00"
+    ],
+    [
+     109,
+     4,
+     1744,
+     null,
+     null,
+     0,
+     0,
+     "2026-08-30T11:08:21.726878+00:00"
+    ],
+    [
+     110,
+     4,
+     1745,
+     null,
+     null,
+     0,
+     0,
+     "2026-08-30T11:12:14.202984+00:00"
+    ],
+    [
+     111,
+     4,
+     1746,
+     null,
+     null,
+     0,
+     0,
+     "2026-08-30T11:14:00.214536+00:00"
+    ],
+    [
+     112,
+     4,
+     1747,
+     null,
+     null,
+     0,
+     0,
+     "2026-08-30T11:14:01.499722+00:00"
+    ],
+    [
+     113,
+     5,
+     1748,
+     null,
+     null,
+     0,
+     0,
+     "2026-08-30T14:34:46.335048+00:00"
+    ],
+    [
+     114,
+     5,
+     1749,
+     null,
+     null,
+     0,
+     0,
+     "2026-08-30T14:38:57.492490+00:00"
     ]
    ]
   },
@@ -31936,14 +34503,14 @@
      "pipeline",
      {
       "tier": null,
-      "width": 848,
-      "height": 1072,
+      "width": 720,
+      "height": 1264,
       "source": "pipeline",
       "category": null,
       "polarity": "positive",
-      "generated_at": "2026-08-02T23:02:21+09:00",
-      "motion_prompt": "Hold a warm, relaxed, gently pleasant expression for the entire clip — a soft natural smile in the eyes and a slight lift at the corners of the mouth, as if talking comfortably with someone she likes. The expression is established in the first frame and stays exactly the same the whole way through. She is simply talking, calmly and continuously, with almost no movement other than her mouth.",
-      "reference_image": "/Users/leesanghyeon/Desktop/image-pipeline/inputs/good.png",
+      "generated_at": "2026-08-29T03:17:00+09:00",
+      "motion_prompt": "Hold a warm, relaxed, gently pleasant expression for the entire clip — a soft natural smile in the eyes and a slight lift at the corners of the mouth, as if talking comfortably with someone she likes. The expression is established in the first frame and stays exactly the same the whole way through. She is simply talking, calmly and continuously, with almost no movement other than her mouth. She is speaking these Korean lines, in this order, at an ordinary conversational pace, starting again from the beginning if she finishes them before the clip ends: \"그니까 있지, 나 오늘 그 얘기 들으면서 계속 생각했거든. 음, 이런 게 좋더라. 별거 아닌데 자꾸 웃음이 나고, 이런 얘기 더 해줘. 나 듣는 거 진짜 좋아하니까.\" Her lip movements must match these Korean syllables — this is Korean speech, not English.",
+      "reference_image": "/Users/leesanghyeon/Desktop/image-pipeline/inputs/haeun_s1_good_916.png",
       "duration_seconds": 15.041667
      },
      "2026-07-30T05:43:07.396425+00:00",
@@ -35365,14 +37932,14 @@
      "pipeline",
      {
       "tier": null,
-      "width": 848,
-      "height": 1072,
+      "width": 720,
+      "height": 1264,
       "source": "pipeline",
       "category": null,
       "polarity": "negative",
-      "generated_at": "2026-08-02T23:04:37+09:00",
-      "motion_prompt": "Hold a flat, cool, unsmiling expression for the entire clip — the mouth corners stay level, the eyes are steady and a little distant, as if talking about something she is not pleased about. The expression is established in the first frame and stays exactly the same the whole way through, and she must NOT smile, grin, smirk, or laugh at any moment, including the final frame. She is simply talking, evenly and continuously, with almost no movement other than her mouth.",
-      "reference_image": "/Users/leesanghyeon/Desktop/image-pipeline/inputs/bad.png",
+      "generated_at": "2026-08-29T03:19:20+09:00",
+      "motion_prompt": "Hold a flat, cool, unsmiling expression for the entire clip — the mouth corners stay level, the eyes are steady and a little distant, as if talking about something she is not pleased about. The expression is established in the first frame and stays exactly the same the whole way through, and she must NOT smile, grin, smirk, or laugh at any moment, including the final frame. She is simply talking, evenly and continuously, with almost no movement other than her mouth. She is speaking these Korean lines, in this order, at an ordinary conversational pace, starting again from the beginning if she finishes them before the clip ends: \"음, 그니까 내 말은. 나 그거 좀 별로였거든. 그냥 넘어가려다가 계속 남더라고. 이런 거 말 안 하면 모르잖아. 그래서 말하는 거야.\" Her lip movements must match these Korean syllables — this is Korean speech, not English.",
+      "reference_image": "/Users/leesanghyeon/Desktop/image-pipeline/inputs/haeun_s1_bad_916.png",
       "duration_seconds": 15.041667
      },
      "2026-08-02T14:04:38.689188+00:00",
@@ -51333,6 +53900,38 @@
      "2026-08-26T13:06:46.216773+00:00",
      2,
      null
+    ],
+    [
+     1184,
+     5,
+     1682,
+     "tie_hair",
+     "v1",
+     "머리 묶기",
+     "버튼으로 발동하는 특별 행동",
+     "good",
+     "live",
+     "special_action",
+     null,
+     "2026-08-28T12:05:01.823652+00:00",
+     1,
+     null
+    ],
+    [
+     1185,
+     8,
+     1693,
+     "aegyo",
+     "v1",
+     "애교",
+     "버튼으로 발동하는 특별 행동",
+     "good",
+     "live",
+     "special_action",
+     null,
+     "2026-08-28T12:44:06.996873+00:00",
+     1,
+     null
     ]
    ]
   },
@@ -51602,7 +54201,7 @@
     [
      135,
      2,
-     1638,
+     1658,
      "stage_photo",
      0,
      1,
@@ -51611,7 +54210,7 @@
     [
      136,
      2,
-     1639,
+     1659,
      "stage_photo",
      1,
      2,
@@ -51620,7 +54219,7 @@
     [
      137,
      2,
-     1648,
+     1660,
      "stage_photo",
      2,
      3,
@@ -51629,7 +54228,7 @@
     [
      138,
      4,
-     1651,
+     1661,
      "stage_photo",
      0,
      1,
@@ -51638,7 +54237,7 @@
     [
      139,
      4,
-     1643,
+     1662,
      "stage_photo",
      1,
      2,
@@ -51647,7 +54246,7 @@
     [
      140,
      4,
-     1642,
+     1663,
      "stage_photo",
      2,
      3,
@@ -51656,7 +54255,7 @@
     [
      141,
      5,
-     1652,
+     1664,
      "stage_photo",
      0,
      1,
@@ -51665,7 +54264,7 @@
     [
      142,
      5,
-     1640,
+     1665,
      "stage_photo",
      1,
      2,
@@ -51674,7 +54273,7 @@
     [
      143,
      5,
-     1646,
+     1666,
      "stage_photo",
      2,
      3,
@@ -51683,7 +54282,7 @@
     [
      145,
      8,
-     1641,
+     1670,
      "stage_photo",
      0,
      1,
@@ -51692,7 +54291,7 @@
     [
      146,
      8,
-     1644,
+     1671,
      "stage_photo",
      1,
      2,
@@ -51701,7 +54300,7 @@
     [
      147,
      8,
-     1645,
+     1657,
      "stage_photo",
      2,
      3,
@@ -51710,7 +54309,7 @@
     [
      148,
      6,
-     1647,
+     1667,
      "stage_photo",
      0,
      1,
@@ -51719,7 +54318,7 @@
     [
      149,
      6,
-     1649,
+     1668,
      "stage_photo",
      1,
      2,
@@ -51728,7 +54327,7 @@
     [
      150,
      6,
-     1650,
+     1669,
      "stage_photo",
      2,
      3,
@@ -51805,6 +54404,204 @@
      0,
      2,
      null
+    ],
+    [
+     159,
+     4,
+     1672,
+     "stage_fail",
+     0,
+     1,
+     null
+    ],
+    [
+     160,
+     4,
+     1673,
+     "stage_success",
+     0,
+     1,
+     null
+    ],
+    [
+     161,
+     4,
+     1674,
+     "stage_fail",
+     1,
+     2,
+     null
+    ],
+    [
+     162,
+     4,
+     1675,
+     "stage_success",
+     1,
+     2,
+     null
+    ],
+    [
+     163,
+     4,
+     1676,
+     "stage_success",
+     2,
+     3,
+     null
+    ],
+    [
+     164,
+     4,
+     1677,
+     "stage_fail",
+     2,
+     3,
+     null
+    ],
+    [
+     165,
+     5,
+     1678,
+     "stage_success",
+     0,
+     1,
+     null
+    ],
+    [
+     167,
+     5,
+     1681,
+     "stage_fail",
+     0,
+     1,
+     null
+    ],
+    [
+     168,
+     5,
+     1683,
+     "stage_success",
+     1,
+     2,
+     null
+    ],
+    [
+     169,
+     5,
+     1684,
+     "stage_fail",
+     1,
+     2,
+     null
+    ],
+    [
+     170,
+     5,
+     1685,
+     "stage_success",
+     2,
+     3,
+     null
+    ],
+    [
+     171,
+     5,
+     1686,
+     "stage_fail",
+     2,
+     3,
+     null
+    ],
+    [
+     172,
+     6,
+     1687,
+     "stage_success",
+     1,
+     1,
+     null
+    ],
+    [
+     173,
+     6,
+     1688,
+     "stage_fail",
+     1,
+     1,
+     null
+    ],
+    [
+     174,
+     6,
+     1689,
+     "stage_fail",
+     2,
+     3,
+     null
+    ],
+    [
+     175,
+     6,
+     1690,
+     "stage_success",
+     2,
+     3,
+     null
+    ],
+    [
+     176,
+     8,
+     1691,
+     "stage_fail",
+     0,
+     1,
+     null
+    ],
+    [
+     177,
+     8,
+     1692,
+     "stage_success",
+     0,
+     1,
+     null
+    ],
+    [
+     178,
+     8,
+     1694,
+     "stage_success",
+     1,
+     2,
+     null
+    ],
+    [
+     179,
+     8,
+     1695,
+     "stage_fail",
+     1,
+     2,
+     null
+    ],
+    [
+     180,
+     8,
+     1696,
+     "stage_success",
+     2,
+     3,
+     null
+    ],
+    [
+     181,
+     8,
+     1697,
+     "stage_fail",
+     2,
+     3,
+     null
     ]
    ]
   },
@@ -51824,18 +54621,6 @@
     "content_order"
    ],
    "rows": [
-    [
-     4,
-     4,
-     258,
-     0
-    ],
-    [
-     5,
-     4,
-     259,
-     1
-    ],
     [
      51,
      22,
@@ -51963,34 +54748,10 @@
      3
     ],
     [
-     157,
-     58,
-     1119,
-     0
-    ],
-    [
-     158,
-     58,
-     1120,
-     1
-    ],
-    [
-     159,
-     58,
-     1121,
-     2
-    ],
-    [
-     160,
-     58,
-     1122,
-     3
-    ],
-    [
      161,
      58,
      1123,
-     4
+     0
     ],
     [
      162,
@@ -52035,24 +54796,6 @@
      2
     ],
     [
-     172,
-     63,
-     1134,
-     0
-    ],
-    [
-     173,
-     63,
-     1135,
-     1
-    ],
-    [
-     188,
-     68,
-     1150,
-     0
-    ],
-    [
      190,
      70,
      1153,
@@ -52063,24 +54806,6 @@
      71,
      1154,
      0
-    ],
-    [
-     192,
-     72,
-     1155,
-     0
-    ],
-    [
-     193,
-     72,
-     1156,
-     1
-    ],
-    [
-     194,
-     72,
-     1157,
-     2
     ],
     [
      196,
@@ -52173,24 +54898,6 @@
      3
     ],
     [
-     222,
-     81,
-     1186,
-     0
-    ],
-    [
-     223,
-     81,
-     1187,
-     1
-    ],
-    [
-     224,
-     81,
-     1188,
-     2
-    ],
-    [
      225,
      82,
      1577,
@@ -52201,6 +54908,276 @@
      82,
      1578,
      1
+    ],
+    [
+     227,
+     83,
+     1698,
+     0
+    ],
+    [
+     228,
+     84,
+     1699,
+     0
+    ],
+    [
+     229,
+     85,
+     1700,
+     0
+    ],
+    [
+     230,
+     86,
+     1701,
+     0
+    ],
+    [
+     231,
+     87,
+     1702,
+     0
+    ],
+    [
+     232,
+     88,
+     1703,
+     0
+    ],
+    [
+     237,
+     93,
+     1709,
+     0
+    ],
+    [
+     238,
+     94,
+     1710,
+     0
+    ],
+    [
+     239,
+     95,
+     1711,
+     0
+    ],
+    [
+     240,
+     96,
+     1712,
+     0
+    ],
+    [
+     241,
+     97,
+     1714,
+     0
+    ],
+    [
+     242,
+     98,
+     1715,
+     0
+    ],
+    [
+     244,
+     100,
+     1717,
+     0
+    ],
+    [
+     245,
+     101,
+     1718,
+     0
+    ],
+    [
+     246,
+     102,
+     1719,
+     0
+    ],
+    [
+     248,
+     104,
+     1721,
+     0
+    ],
+    [
+     249,
+     105,
+     1722,
+     0
+    ],
+    [
+     250,
+     106,
+     1723,
+     0
+    ],
+    [
+     251,
+     107,
+     1724,
+     0
+    ],
+    [
+     252,
+     108,
+     1189,
+     0
+    ],
+    [
+     253,
+     109,
+     1190,
+     0
+    ],
+    [
+     254,
+     110,
+     1726,
+     0
+    ],
+    [
+     255,
+     111,
+     1727,
+     0
+    ],
+    [
+     256,
+     112,
+     1728,
+     0
+    ],
+    [
+     257,
+     113,
+     1729,
+     0
+    ],
+    [
+     258,
+     114,
+     1730,
+     0
+    ],
+    [
+     259,
+     115,
+     1731,
+     0
+    ],
+    [
+     260,
+     116,
+     1732,
+     0
+    ],
+    [
+     261,
+     117,
+     1733,
+     0
+    ],
+    [
+     262,
+     118,
+     1734,
+     0
+    ],
+    [
+     263,
+     119,
+     1735,
+     0
+    ],
+    [
+     264,
+     120,
+     1736,
+     0
+    ],
+    [
+     265,
+     121,
+     1737,
+     0
+    ],
+    [
+     266,
+     122,
+     1738,
+     0
+    ],
+    [
+     267,
+     123,
+     1739,
+     0
+    ],
+    [
+     268,
+     124,
+     1740,
+     0
+    ],
+    [
+     269,
+     125,
+     1741,
+     0
+    ],
+    [
+     270,
+     126,
+     1742,
+     0
+    ],
+    [
+     271,
+     127,
+     1743,
+     0
+    ],
+    [
+     272,
+     128,
+     1744,
+     0
+    ],
+    [
+     273,
+     129,
+     1745,
+     0
+    ],
+    [
+     274,
+     130,
+     1746,
+     0
+    ],
+    [
+     275,
+     131,
+     1747,
+     0
+    ],
+    [
+     276,
+     132,
+     1748,
+     0
+    ],
+    [
+     277,
+     133,
+     1749,
+     0
     ]
    ]
   },
@@ -55320,26 +58297,6 @@
      510,
      335,
      "idle",
-     null,
-     null,
-     null,
-     null,
-     true
-    ],
-    [
-     512,
-     206,
-     "speaking",
-     null,
-     null,
-     null,
-     null,
-     true
-    ],
-    [
-     513,
-     337,
-     "speaking",
      null,
      null,
      null,
@@ -62781,6 +65738,46 @@
      930,
      "reaction",
      "good",
+     null,
+     null,
+     null,
+     true
+    ],
+    [
+     1740,
+     1184,
+     "action",
+     null,
+     "머리 묶기",
+     null,
+     1,
+     true
+    ],
+    [
+     1741,
+     1185,
+     "action",
+     null,
+     "애교",
+     null,
+     1,
+     true
+    ],
+    [
+     1749,
+     206,
+     "speaking",
+     null,
+     null,
+     null,
+     null,
+     true
+    ],
+    [
+     1750,
+     337,
+     "speaking",
+     null,
      null,
      null,
      null,
