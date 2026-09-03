@@ -76,6 +76,18 @@ def build_documents(settings: Settings, effective_at: date) -> tuple[LegalDocume
     effective = effective_at.strftime("%Y년 %-m월 %-d일")
     processors = _ai_processors(settings)
     seller = settings.company_info
+    # 통신판매업자 표시 의무는 유료 판매를 시작할 때 생긴다. 아직 팔지 않는 동안은
+    # 없는 번호를 적는 대신 왜 없는지를 밝힌다.
+    commerce_note = (
+        "\n\n현재 회사는 유료 상품을 판매하지 않으며, 유료 서비스를 개시할 때 "
+        "전자상거래법에 따른 통신판매업자 표시사항을 이 조에 기재하고 시행 전에 "
+        "약관 개정을 공지합니다."
+        if settings.commerce_missing_fields
+        else ""
+    )
+    officer_phone = (
+        f"\n- 전화: {settings.legal_phone}" if settings.legal_phone.strip() else ""
+    )
 
     terms = f"""서비스 이용약관
 
@@ -135,7 +147,7 @@ def build_documents(settings: Settings, effective_at: date) -> tuple[LegalDocume
 대한민국 법률을 적용하며, 분쟁은 당사자 간 협의 후 해결되지 않으면 민사소송법에 따른 관할 법원에서 해결합니다.
 
 제14조 (사업자 정보)
-{seller}
+{seller}{commerce_note}
 
 부칙
 이 약관은 {effective}부터 시행합니다."""
@@ -189,8 +201,7 @@ AI 기능에 사용되는 처리업체는 게시 시점 서버 설정을 기준�
 
 11. 개인정보 보호책임자
 - 책임자: {settings.privacy_officer_name}
-- 이메일: {settings.privacy_officer_email}
-- 전화: {settings.legal_phone}
+- 이메일: {settings.privacy_officer_email}{officer_phone}
 개인정보 침해 상담은 개인정보침해신고센터(국번 없이 118, privacy.kisa.or.kr) 또는 개인정보분쟁조정위원회(1833-6972, kopico.go.kr)에도 문의할 수 있습니다.
 
 12. 변경 및 공개

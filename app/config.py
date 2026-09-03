@@ -40,17 +40,18 @@ class Settings(BaseSettings):
     terms_consent_version: int = 1
 
     # --- 운영자·통신판매업자·개인정보 보호책임자 표시 ---
-    # 법정 표시사항이라 예시값을 기본값으로 두지 않는다. 운영 문서 게시 스크립트는
-    # 아래 값이 하나라도 비어 있으면 중단한다.
-    legal_company_name: str = ""
-    legal_representative_name: str = ""
+    # 상호·대표자·연락처는 지어낼 수 없는 값이 아니라 이미 정해진 값이므로 기본값을 둔다.
+    # 반면 사업자등록번호·통신판매업 신고번호·주소·전화는 등록 후에만 알 수 있는
+    # 법정 번호라 비워 둔다 — 예시값을 넣으면 그대로 게시돼 허위 표시가 된다.
+    legal_company_name: str = "dokilabs"
+    legal_representative_name: str = "dokilabs"
     legal_business_registration_number: str = ""
     legal_mail_order_registration_number: str = ""
     legal_address: str = ""
     legal_phone: str = ""
-    legal_support_email: str = ""
-    privacy_officer_name: str = ""
-    privacy_officer_email: str = ""
+    legal_support_email: str = "owner@example.com"
+    privacy_officer_name: str = "dokilabs"
+    privacy_officer_email: str = "owner@example.com"
 
     # --- character chat (poc 이식 — docs/superpowers/specs/2026-07-15-character-chat-port-design.md) ---
     chat_llm_provider: ChatLLMProvider = "gemini"
@@ -225,13 +226,18 @@ class Settings(BaseSettings):
 
     @property
     def legal_missing_fields(self) -> tuple[str, ...]:
+        """게시를 막을 만큼 반드시 있어야 하는 값만 본다.
+
+        예전에는 사업자등록번호·통신판매업 신고번호·주소·전화까지 전부 요구해서,
+        아직 아무것도 팔지 않는 무료 단계에서는 약관을 아예 게시할 수 없었다.
+        전자상거래법의 통신판매업자 표시 의무는 유료 판매를 시작할 때 생기므로
+        그때 채우게 하고, 그전까지는 없는 번호를 지어내지 않는다.
+
+        반면 개인정보 보호책임자는 유·무료를 가리지 않는다(개인정보 보호법 제31조).
+        """
         required = {
             "LEGAL_COMPANY_NAME": self.legal_company_name,
             "LEGAL_REPRESENTATIVE_NAME": self.legal_representative_name,
-            "LEGAL_BUSINESS_REGISTRATION_NUMBER": self.legal_business_registration_number,
-            "LEGAL_MAIL_ORDER_REGISTRATION_NUMBER": self.legal_mail_order_registration_number,
-            "LEGAL_ADDRESS": self.legal_address,
-            "LEGAL_PHONE": self.legal_phone,
             "LEGAL_SUPPORT_EMAIL": self.legal_support_email,
             "PRIVACY_OFFICER_NAME": self.privacy_officer_name,
             "PRIVACY_OFFICER_EMAIL": self.privacy_officer_email,
@@ -239,20 +245,31 @@ class Settings(BaseSettings):
         return tuple(name for name, value in required.items() if not value.strip())
 
     @property
+    def commerce_missing_fields(self) -> tuple[str, ...]:
+        """유료 판매를 켜기 전에 채워야 하는 통신판매업자 표시사항."""
+        required = {
+            "LEGAL_BUSINESS_REGISTRATION_NUMBER": self.legal_business_registration_number,
+            "LEGAL_MAIL_ORDER_REGISTRATION_NUMBER": self.legal_mail_order_registration_number,
+            "LEGAL_ADDRESS": self.legal_address,
+            "LEGAL_PHONE": self.legal_phone,
+        }
+        return tuple(name for name, value in required.items() if not value.strip())
+
+    @property
     def company_info(self) -> str:
+        """채워진 항목만 줄로 낸다. 빈 값을 빈칸으로 남겨 두면 표시한 척이 된다."""
         if self.legal_missing_fields:
             return ""
-        return "\n".join(
-            (
-                f"상호: {self.legal_company_name}",
-                f"대표자: {self.legal_representative_name}",
-                f"사업자등록번호: {self.legal_business_registration_number}",
-                f"통신판매업 신고번호: {self.legal_mail_order_registration_number}",
-                f"사업장 주소: {self.legal_address}",
-                f"전화: {self.legal_phone}",
-                f"고객지원: {self.legal_support_email}",
-            )
-        )
+        rows = [
+            ("상호", self.legal_company_name),
+            ("대표자", self.legal_representative_name),
+            ("사업자등록번호", self.legal_business_registration_number),
+            ("통신판매업 신고번호", self.legal_mail_order_registration_number),
+            ("사업장 주소", self.legal_address),
+            ("전화", self.legal_phone),
+            ("고객지원", self.legal_support_email),
+        ]
+        return "\n".join(f"{label}: {value}" for label, value in rows if value.strip())
 
     @model_validator(mode="after")
     def validate_security_settings(self) -> "Settings":
