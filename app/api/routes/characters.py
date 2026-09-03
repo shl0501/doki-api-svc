@@ -329,8 +329,9 @@ async def pick_followup_clip(
     지금 기준은 "감정 표현인가, 지정 행동인가"뿐이다. 무드로 후보를 좁히지도
     않는다: 화난 클립은 mood=bad 라서 좁히는 순간 후보에서 사라진다.
 
-    모델이 "딱 맞는 게 없다"고 하면(none) 말하기 클립을 돌려준다 — 앱은 그걸
-    TTS 가 나오는 동안 튼다. 억지로 고른 엉뚱한 몸짓보다 낫다.
+    모델이 "딱 맞는 게 없다"고 하면(none) **아무것도 돌려주지 않는다.** 예전에는
+    말하기 클립을 기본 연출로 줬는데, 대기 영상 위에 또 말하는 몸이 겹쳐 뜨는
+    셈이라 어색했다. 감정이 안 잡히는 평범한 말은 그냥 가만히 있는 게 낫다.
     """
     # 화면이 고른 단계가 정본이다. 안 주면 그때만 회원 단계로 추측한다.
     stage = body.stage or max(
@@ -417,7 +418,7 @@ async def pick_followup_clip(
         detail={
             "stage": stage,
             "clip_key": (chosen or {}).get("clip_key") or "none",
-            "kind": "emotion" if chosen is not None else "speaking",
+            "kind": "emotion" if chosen is not None else "none",
             "mood": (chosen or {}).get("mood"),
         },
     )
@@ -429,15 +430,9 @@ async def pick_followup_clip(
             mood=chosen.get("mood"),
         )
 
-    # 감정이 안 잡히는 평범한 말 — 말하는 영상을 기본 연출로 준다.
-    speaking = data.get("speaking") or []
-    pick = next((c for c in speaking if (c.get("mood") or "good") == "good"), None) \
-        or (speaking[0] if speaking else None)
-    return FollowupPickResponse(
-        clip=PlaybackClip(**{k: pick.get(k) for k in ("clip_key", "url", "reverse_url", "title", "mood")}) if pick else None,
-        kind="speaking",
-        mood=(pick or {}).get("mood"),
-    )
+    # 감정이 안 잡히는 평범한 말 — 행동 없이 둔다. 앱은 빈 응답이면 대기 영상을
+    # 그대로 이어 간다.
+    return FollowupPickResponse(clip=None, kind="none", mood=None)
 
 
 @router.get("/characters/{character_id}/special-clips")
