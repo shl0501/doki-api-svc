@@ -6,7 +6,11 @@ from sqlalchemy import inspect
 # 어드민 DTO(AdminCharacter*)는 backoffice 저장소 소유로 이관됐다 — 그쪽 스위트가 검증한다.
 from app.api.schemas.chapter import ChapterItem, ChapterSyncResponse
 from app.models.character.character import Character
-from app.models.character.character_chapter import CharacterChapter
+from app.models.character.character_chapter import (
+    ChapterEntryStage,
+    ChapterMode,
+    CharacterChapter,
+)
 from app.models.media.voice import Voice
 
 
@@ -18,11 +22,11 @@ async def test_models_issue_uuid_identity_and_allow_empty_catalog_content(db):
     db.add(character)
     await db.flush()
     chapters = [
-        CharacterChapter(character_id=character.id, number=1, chapter_slug=None),
-        CharacterChapter(character_id=character.id, number=2, chapter_slug=""),
-        CharacterChapter(character_id=character.id, number=3, chapter_slug="duplicate"),
-        CharacterChapter(character_id=character.id, number=4, chapter_slug="duplicate"),
-        CharacterChapter(character_id=character.id, number=5, chapter_slug="x" * 1000),
+        CharacterChapter(character_id=character.id, number=1, mode="CHAPTER", entry_stage="STRANGER", chapter_slug=None),
+        CharacterChapter(character_id=character.id, number=2, mode="CHAPTER", entry_stage="ACQUAINTANCE", chapter_slug=""),
+        CharacterChapter(character_id=character.id, number=3, mode="CHAPTER", entry_stage="FLIRTING", chapter_slug="duplicate"),
+        CharacterChapter(character_id=character.id, number=4, mode="FREE_CHAT", entry_stage="DATING", chapter_slug="duplicate"),
+        CharacterChapter(character_id=character.id, number=5, mode="FREE_CHAT", entry_stage="DATING", chapter_slug="x" * 1000),
     ]
     db.add_all(chapters)
     await db.flush()
@@ -50,11 +54,22 @@ def test_chapter_model_exposes_final_constraints():
     assert table.c.chapter_uid.unique is True
     assert table.c.chapter_slug.type.length is None
     assert table.c.chapter_slug.nullable is True
+    assert table.c.mode.nullable is False
+    assert table.c.entry_stage.nullable is False
+    assert ChapterMode.CHAPTER == "CHAPTER"
+    assert ChapterMode.FREE_CHAT == "FREE_CHAT"
+    assert ChapterEntryStage.STRANGER == "STRANGER"
+    assert ChapterEntryStage.ACQUAINTANCE == "ACQUAINTANCE"
+    assert ChapterEntryStage.FLIRTING == "FLIRTING"
+    assert ChapterEntryStage.DATING == "DATING"
     assert next(iter(table.c.character_id.foreign_keys)).ondelete == "CASCADE"
     assert {constraint.name for constraint in table.constraints} >= {
         "uq_character_chapter_number",
         "ck_character_chapter_number",
         "ck_character_chapter_turn_limit",
+        "ck_character_chapter_mode",
+        "ck_character_chapter_entry_stage",
+        "ck_character_chapter_mode_contract",
     }
     assert all(
         "chapter_slug" not in constraint.columns

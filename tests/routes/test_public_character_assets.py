@@ -118,6 +118,7 @@ async def test_public_chapters_include_chapter_uid_but_profile_does_not(client, 
     chapter_uid = uuid.uuid4()
     db.add(CharacterChapter(
         character_id=cid, number=1, chapter_uid=chapter_uid,
+        mode="CHAPTER", entry_stage="STRANGER",
         chapter_slug="CHAPTER_1", title="1장", goal="1장의 목표", turn_limit=15,
     ))
     await db.flush()
@@ -140,7 +141,13 @@ async def test_public_chapters_include_chapter_uid_but_profile_does_not(client, 
 
 async def test_inactive_character_chapters_are_404(client, db):
     cid = await _seed_character(db, is_active=False)
-    db.add(CharacterChapter(character_id=cid, number=1, title="1장"))
+    db.add(CharacterChapter(
+        character_id=cid,
+        number=1,
+        mode="CHAPTER",
+        entry_stage="STRANGER",
+        title="1장",
+    ))
     await db.flush()
 
     r = await client.get(f"/api/v1/characters/{cid}/chapters")

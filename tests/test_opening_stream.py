@@ -230,6 +230,8 @@ async def _seed_room(maker):
         character.chapters.extend(
             CharacterChapter(
                 number=number,
+                mode="CHAPTER",
+                entry_stage={1: "STRANGER", 2: "ACQUAINTANCE", 3: "FLIRTING"}[number],
                 title=f"{number}장",
                 goal=f"{number}장 목표",
                 turn_limit=15,

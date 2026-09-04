@@ -478,6 +478,8 @@ async def test_abandon_call_closes_the_current_run_without_settlement(
             CharacterChapter(
                 character_id=character.id,
                 number=number,
+                mode="CHAPTER",
+                entry_stage={1: "STRANGER", 2: "ACQUAINTANCE", 3: "FLIRTING"}[number],
                 title=f"{number}장",
                 goal=f"{number}장 목표",
                 turn_limit=10,
@@ -766,6 +768,8 @@ async def test_delegated_end_requires_server_settlement_and_can_retry(
             CharacterChapter(
                 character_id=character.id,
                 number=number,
+                mode="CHAPTER",
+                entry_stage={1: "STRANGER", 2: "ACQUAINTANCE", 3: "FLIRTING"}[number],
                 title=f"{number}장",
                 goal=f"{number}장 목표",
                 turn_limit=15,
