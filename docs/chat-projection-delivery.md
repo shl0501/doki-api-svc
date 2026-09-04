@@ -90,9 +90,9 @@ chat API ECS service의 task definition과 network configuration을 빌리고, m
 image만 교체한 one-shot task를 실행한다.
 
 실행 전에 deployments 저장소를 승인된 revision으로 checkout하고 `ENV_REPO_DIR`가 대상 환경의
-env 저장소를 가리키는지 확인한다. 과거 presentation service 이름이 표준
-`${CHAT_API_SERVICE}-presentation`과 다르면 `LEGACY_TERMINAL_DELIVERY_SERVICE`를 실제 이름으로
-지정한다.
+env 저장소를 가리키는지 확인한다. 운영 역할의 정본에는 과거 terminal-delivery service가
+없었으므로 기본값을 추측하지 않는다. 수동 또는 임시 배포 이력에서 구 delivery process가
+확인된 경우에만 `LEGACY_TERMINAL_DELIVERY_SERVICE`를 그 실제 ECS service 이름으로 지정한다.
 
 ```bash
 set -euo pipefail
@@ -126,8 +126,10 @@ case "$IMAGE_DIGEST" in
 esac
 IMAGE_REF="${IMAGE_REPOSITORY}@${IMAGE_DIGEST}"
 
-LEGACY_TERMINAL_DELIVERY_SERVICE="${LEGACY_TERMINAL_DELIVERY_SERVICE:-${CHAT_API_SERVICE}-presentation}"
-if service_exists "$CLUSTER" "$LEGACY_TERMINAL_DELIVERY_SERVICE"; then
+LEGACY_TERMINAL_DELIVERY_SERVICE="${LEGACY_TERMINAL_DELIVERY_SERVICE:-}"
+if [ -n "$LEGACY_TERMINAL_DELIVERY_SERVICE" ]; then
+  service_exists "$CLUSTER" "$LEGACY_TERMINAL_DELIVERY_SERVICE" \
+    || die "지정한 legacy terminal-delivery ECS service가 ACTIVE가 아니다"
   aws ecs update-service \
     --cluster "$CLUSTER" \
     --service "$LEGACY_TERMINAL_DELIVERY_SERVICE" \
@@ -211,6 +213,13 @@ for role in api assessment-worker turn-result-delivery-worker; do
     "$ENVIRONMENT" ".services.\"chat-svc\".roles.\"$role\".ecs_service")"
   ecs_service="$(require "$ecs_service" "chat-svc/$role ECS mapping")"
 done
+
+for forbidden_role in presentation-worker generation-worker; do
+  FORBIDDEN_ROLE="$forbidden_role" yq -e \
+    '.deploy.roles | all(.name != strenv(FORBIDDEN_ROLE))' \
+    "deployments/$ENVIRONMENT/chat-svc.yaml" >/dev/null \
+    || die "CI-generated production manifest에 제거 대상 역할이 남아 있다: $forbidden_role"
+done
 ```
 
 ### Queue와 projection 검증
@@ -241,8 +250,8 @@ WHERE status = 'DEAD';
 ```
 
 첫 query는 항상 0행이어야 한다. 상태별 집계는 운영 감사 자료이며 queue snapshot telemetry와
-전체 값이 일치한다고 판단하지 않는다. snapshot의 `pendingCount`는 `PENDING` 건수와,
-`oldestUnresolvedAgeSeconds`는 세 번째 query와 각각 비교한다. `readyLanes`와 `activeLanes`는
+전체 값이 일치한다고 판단하지 않는다. snapshot의 `pending`은 `PENDING` 건수와,
+`oldestPendingSeconds`는 세 번째 query와 각각 비교한다. `readyLanes`와 `activeLanes`는
 사용자별 lane head를 계산한 telemetry이므로 단순 상태별 집계와 비교하지 않는다. `DEAD`는
 배포 직전 기록한 baseline 및 dead-letter event와 별도로 비교하며, 배포 이후 증가해서는 안
 된다.
