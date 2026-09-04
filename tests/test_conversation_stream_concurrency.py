@@ -319,7 +319,9 @@ async def test_process_capacity_allows_100_rejects_101_reuses_slot_and_returns_t
             headers={"X-Test-Member": str(turns[100][0])},
             capture_body=True,
         )
-        await asyncio.wait_for(rejected.run(), timeout=0.5)
+        # 상한은 "언젠가는 온다"의 liveness 경계다 — 속도 단언이 아니다. 거절은 즉시 나오지만,
+        # 공용 CI 러너가 느린 순간에 0.5초는 코드가 멀쩡해도 넘긴다(2026-09-04 ci run #38).
+        await asyncio.wait_for(rejected.run(), timeout=5.0)
         assert rejected.status == 503
         assert json.loads(rejected.response_body) == {
             "detail": {"code": "CHAT_STREAM_CAPACITY_EXCEEDED"}
@@ -452,7 +454,10 @@ async def test_distinct_concurrent_posts_reach_ensure_run_without_global_admissi
                 )
                 for index, (member_id, handle, _) in enumerate(targets)
             ]
-            await asyncio.wait_for(all_ensures_entered.wait(), timeout=1.0)
+            # 전역 admission lock이 있으면 첫 ensure_run이 release를 기다리는 동안 나머지가
+            # 영원히 못 들어오므로 상한이 얼마든 타임아웃이 난다 — 검출력은 상한 길이와 무관하다.
+            # 1초는 8개 요청이 ASGI→DB→ensure_run까지 닿기엔 러너 부하에 따라 빠듯했다(ci run #38).
+            await asyncio.wait_for(all_ensures_entered.wait(), timeout=10.0)
             assert {member_id for member_id, _, _ in ensure_calls} == {
                 member_id for member_id, _, _ in targets
             }
