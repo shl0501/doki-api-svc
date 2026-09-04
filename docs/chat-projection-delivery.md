@@ -100,6 +100,7 @@ set -euo pipefail
 DEPLOYMENTS_ROOT="${DEPLOYMENTS_ROOT:?deployments 저장소의 절대 경로를 지정해야 한다}"
 export ENVIRONMENT="${ENVIRONMENT:?dev 또는 prod를 지정해야 한다}"
 export SERVICE="chat-svc"
+EXPECTED_CHAT_IMAGE_REF="${EXPECTED_CHAT_IMAGE_REF:?3단계에서 기록한 image@sha256 digest가 필요하다}"
 cd "$DEPLOYMENTS_ROOT"
 
 # shellcheck source=scripts/lib.sh
@@ -125,6 +126,8 @@ case "$IMAGE_DIGEST" in
   *) die "immutable sha256 digest가 아니다: $IMAGE_DIGEST" ;;
 esac
 IMAGE_REF="${IMAGE_REPOSITORY}@${IMAGE_DIGEST}"
+[ "$IMAGE_REF" = "$EXPECTED_CHAT_IMAGE_REF" ] \
+  || die "manifest image가 3단계에서 승인한 digest와 다르다: $IMAGE_REF"
 
 LEGACY_TERMINAL_DELIVERY_SERVICE="${LEGACY_TERMINAL_DELIVERY_SERVICE:-}"
 if [ -n "$LEGACY_TERMINAL_DELIVERY_SERVICE" ]; then
@@ -159,6 +162,28 @@ CONTAINER_NAME="$(aws ecs describe-task-definition \
   --output text)"
 CONTAINER_NAME="$(require "$CONTAINER_NAME" "chat API container name")"
 
+LEGACY_TASKS=()
+while IFS= read -r task_arn; do
+  [ -n "$task_arn" ] && [ "$task_arn" != None ] || continue
+  task_json="$(aws ecs describe-tasks \
+    --cluster "$CLUSTER" --tasks "$task_arn" --output json)"
+  task_definition="$(jq -r '.tasks[0].taskDefinitionArn // empty' <<<"$task_json")"
+  override_command="$(jq -r \
+    '[.tasks[0].overrides.containerOverrides[]?.command[]?] | join(" ")' \
+    <<<"$task_json")"
+  declared_command="$(aws ecs describe-task-definition \
+    --task-definition "$task_definition" \
+    --query 'taskDefinition.containerDefinitions[0].command' --output text)"
+  case "$override_command $declared_command" in
+    *relationship-quest-terminal-delivery-worker* | \
+    *relationship-quest-turn-result-delivery-worker*) LEGACY_TASKS+=("$task_arn") ;;
+  esac
+done < <(aws ecs list-tasks \
+  --cluster "$CLUSTER" --desired-status RUNNING \
+  --query 'taskArns[]' --output text | tr '\t' '\n')
+[ "${#LEGACY_TASKS[@]}" -eq 0 ] \
+  || die "migration 전에 실행 중인 terminal-delivery task를 모두 중지해야 한다: ${LEGACY_TASKS[*]}"
+
 MIGRATION_TASK_DEFINITION="$(register_task_definition \
   "$API_TASK_DEFINITION" "$IMAGE_REF" "chat-svc")"
 NETWORK_CONFIG="$(network_config_of "$CLUSTER" "$CHAT_API_SERVICE")"
@@ -175,7 +200,7 @@ run_task_and_wait \
   alembic upgrade head
 run_task_and_wait \
   "$CLUSTER" "$MIGRATION_TASK_DEFINITION" "$CONTAINER_NAME" "$NETWORK_CONFIG" \
-  sh -ec 'alembic current | grep -Eq "^0003_ordered_terminal_delivery([[:space:]]|$)"'
+  python -c 'import subprocess; expected="0003_ordered_terminal_delivery"; revisions=lambda command: [line.split()[0] for line in subprocess.check_output(["alembic", command], text=True).splitlines() if line.strip()]; current=revisions("current"); heads=revisions("heads"); assert current == [expected], current; assert heads == [expected], heads'
 ```
 
 첫 RunTask가 exit 0으로 종료되고 두 번째 검증 RunTask도 exit 0으로 종료되어야만 5단계로
