@@ -116,3 +116,9 @@ LLM maintenance session의 연속성 기준이다. 최근 entry만 유지하고 
 
 - `services/character/chat_svc.py`의 흩어진 HTTP 호출부(매 호출 클라이언트 8곳, base URL 3중, run_id 미인코딩)를 `services/character/chat_svc_http.py`의 `ChatSvcRest`로 통합했다. lifespan이 SSE와 분리된 REST 전용 클라이언트를 만들어 `chat_svc.set_transport()`로 주입하고, 미주입 컨텍스트는 일회용 폴백으로 돈다. 공개 함수의 None-계약은 유지.
 - 결정 근거(별도 클라이언트/모듈 setter/None-계약)와 와이어 변경 2건(quote 인코딩, GET Content-Type 제거)을 raw로 캡처했다. RAW-CHAT-SVC-REST-TRANSPORT-20260901-001, raw/index.md 카탈로그 갱신.
+
+## 2026-09-04 — S3 전역 접두어(AWS_S3_PREFIX) 제거·ADR-0007 현행 서술 갱신
+
+- 배포 실패 조사(deployments #113/#114, `DEBUG` 중복)에서 `.env`의 `AWS_S3_PREFIX=`(빈 값)가 SSM으로 올라갈 수 없다는 사실이 드러나 접두어의 실체를 확인했다: 버킷 `dokilabs-media-prod`는 `characters/`·`tts/`가 루트이고 `media/`는 0개, 시드의 `file_store.key` 1,682행도 접두어 없음. 이 서비스는 접두어를 쓰는 함수(`upload`·`list_assets`·`delete_asset`·`asset_prefix`)를 어디서도 부르지 않았고(관리자 업로드는 backoffice 레포로 이관), 실제 쓰기 경로 `put_bytes`는 키를 그대로 쓴다.
+- `aws_s3_prefix` 설정·`_prefixed`·호출자 없는 네 함수·`s3_on` 픽스처를 삭제했다. 같은 정리를 backoffice 레포(PR #1)와 `.env` 레포(PR #1)에 병행했다.
+- ADR-0007 Evidence의 "현행 코드" 서술이 이미 없는 `build_key`를 가리키고 있어 현재 모양(`put_bytes` + `public_url`)으로 고쳤다. 기각 대안으로 적힌 flat `media/{uuid}.ext`는 이력이라 그대로 둔다.
