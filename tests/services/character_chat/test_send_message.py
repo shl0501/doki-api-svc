@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 
 import pytest
 from fastapi import HTTPException
@@ -6,6 +6,7 @@ from sqlalchemy import func, select
 
 from app.models import Character, ChattingHistory, ChattingRoom, Member, Voice
 from app.models.character.character_chapter import CharacterChapter
+from app.services.character_chat import service as character_chat_service
 from app.services.character_chat.llm.types import ChatCompletion, LLMError
 from app.services.character_chat.planner import TurnPlanner
 from app.services.character_chat.service import send_message
@@ -31,6 +32,21 @@ class UnexpectedChatClient:
 
 def _planner_off() -> TurnPlanner:
     return TurnPlanner(client=None, enabled=False)
+
+
+def _freeze_service_times(monkeypatch, *times: datetime) -> None:
+    remaining = iter(times)
+
+    class FrozenDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return next(remaining)
+
+    monkeypatch.setattr(character_chat_service, "datetime", FrozenDateTime, raising=False)
+
+
+def _utc(value: datetime) -> datetime:
+    return value.replace(tzinfo=UTC)
 
 
 async def _seed(db) -> tuple[int, int]:
@@ -93,6 +109,67 @@ async def test_send_message_creates_room_and_persists_turns(db):
         ("character", "근데 네가 뛰는 것도 아닌데 왜 그래?"),
     ]
     assert [r.id for r in rows[1:]] == [seg.message_id for seg in result.replies]
+
+
+async def test_send_message_stamps_request_and_response_occurrence_times(db, monkeypatch):
+    request_received_at = datetime(2026, 9, 4, 9, 0, tzinfo=UTC)
+    response_committed_at = datetime(2026, 9, 4, 9, 0, 5, tzinfo=UTC)
+    _freeze_service_times(monkeypatch, request_received_at, response_committed_at)
+    member_id, _ = await _seed(db)
+
+    result = await send_message(
+        db,
+        member_id=member_id,
+        character_ref="vivian",
+        message="안녕!",
+        chat_client=FakeChatClient(),
+        planner=_planner_off(),
+    )
+
+    rows = list(
+        await db.scalars(
+            select(ChattingHistory)
+            .where(ChattingHistory.chatting_room_id == result.room_id)
+            .order_by(ChattingHistory.id)
+        )
+    )
+    assert _utc(rows[0].occurred_at) == request_received_at
+    assert {_utc(row.occurred_at) for row in rows[1:]} == {response_committed_at}
+
+
+async def test_late_direct_response_does_not_rewind_last_chatting_id(db, monkeypatch):
+    later_request = datetime(2026, 9, 4, 10, 0, tzinfo=UTC)
+    later_response = datetime(2026, 9, 4, 10, 0, 5, tzinfo=UTC)
+    older_request = datetime(2026, 9, 4, 9, 0, tzinfo=UTC)
+    older_response = datetime(2026, 9, 4, 9, 0, 5, tzinfo=UTC)
+    _freeze_service_times(
+        monkeypatch,
+        later_request,
+        later_response,
+        older_request,
+        older_response,
+    )
+    member_id, _ = await _seed(db)
+
+    later = await send_message(
+        db,
+        member_id=member_id,
+        character_ref="vivian",
+        message="나중 요청",
+        chat_client=FakeChatClient(),
+        planner=_planner_off(),
+    )
+    await send_message(
+        db,
+        member_id=member_id,
+        character_ref="vivian",
+        message="먼저 도착했어야 할 요청",
+        chat_client=FakeChatClient(),
+        planner=_planner_off(),
+    )
+
+    room = await db.get(ChattingRoom, later.room_id)
+    assert room.last_chatting_id == later.replies[-1].message_id
 
 
 async def test_second_message_reuses_room(db):

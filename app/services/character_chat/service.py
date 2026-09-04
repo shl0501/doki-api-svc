@@ -10,6 +10,7 @@ import asyncio
 import logging
 import time
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from functools import lru_cache
 
 from fastapi import HTTPException, status
@@ -46,6 +47,7 @@ from app.services.character_chat.persona.renderer import render
 from app.services.character_chat.planner import DEFAULT_PLAN, TurnPlanner
 from app.services.character_chat.prompt import PromptBuilder, PromptContextTurn
 from app.services.character_chat.segmentation import split_reply
+from app.services.conversation.last_chatting import advance_last_chatting
 from app.services.observability import events
 from app.services.character import chat_svc, relationship
 from app.services.tts import synthesize_reply
@@ -212,6 +214,7 @@ async def send_message(
     stage: int = ClipStage.DEFAULT,
     tts_client_id: str | None = None,
 ) -> SendMessageResult:
+    request_received_at = datetime.now(UTC)
     # 앱이 음성 채널을 들고 있으면 mp3 는 만들 필요가 없다.
     has_voice_channel = bool(tts_client_id)
     settings = get_settings()
@@ -347,8 +350,20 @@ async def send_message(
         ) from exc
     generation_ms = (time.perf_counter() - generation_started) * 1000
 
+    committed_at = datetime.now(UTC)
+    room = await db.scalar(
+        select(ChattingRoom)
+        .where(ChattingRoom.id == room.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    assert room is not None
     user_row = ChattingHistory(
-        chatting_room_id=room.id, sender_type="user", message_type="text", content=message
+        chatting_room_id=room.id,
+        sender_type="user",
+        message_type="text",
+        content=message,
+        occurred_at=request_received_at,
     )
     db.add(user_row)
     await db.flush()
@@ -361,12 +376,12 @@ async def send_message(
             sender_type="character",
             message_type="text",
             content=segment,
+            occurred_at=committed_at,
         )
         db.add(segment_row)
         await db.flush()
         reply_segments.append(ReplySegment(message_id=segment_row.id, content=segment))
-    room.last_chatting_id = reply_segments[-1].message_id
-    await db.flush()
+    await advance_last_chatting(db, room, segment_row)
 
     # 사진은 부가 정보다. 고르다 실패해도 답변 자체를 죽이지 않는다(playback 과 같은 태도).
     photo = None
@@ -384,6 +399,7 @@ async def send_message(
         logger.warning("chat_turn.photo_failed room_id=%s", room.id, exc_info=True)
 
     if photo is not None:
+        photo_created_at = datetime.now(UTC)
         # 사진도 이력에 한 행으로 남는다. message_type 이 'text' 가 아니라서
         # 다음 턴의 프롬프트 컨텍스트(_recent_turns)에는 섞이지 않는다.
         photo_row = ChattingHistory(
@@ -391,6 +407,7 @@ async def send_message(
             sender_type="character",
             message_type=PHOTO_MESSAGE_TYPE,
             content=photo.get("title"),
+            occurred_at=photo_created_at,
         )
         db.add(photo_row)
         await db.flush()
@@ -401,8 +418,7 @@ async def send_message(
                 content_order=0,
             )
         )
-        room.last_chatting_id = photo_row.id
-        await db.flush()
+        await advance_last_chatting(db, room, photo_row)
         photo = {**photo, "message_id": photo_row.id}
 
     logger.info(
