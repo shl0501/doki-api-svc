@@ -18,7 +18,7 @@ from app.models.chatting.chatting_room import ChattingRoom
 from app.models.member.member import Member
 from app.models.member.member_character import MemberCharacter
 from app.models.media.voice import Voice
-from app.services.chat_stream.ledger import ChatStreamLedger
+from app.services.chat_stream.ledger import ChatStreamLedger, GenerationIdentityConflict
 from app.services.chat_stream.types import (
     GenerationExecutionMode,
     NormalizedStreamFrame,
@@ -276,17 +276,15 @@ async def test_failed_marks_turn_failed_without_history_and_replays(maker):
     assert await _history(maker, room_id) == []
 
 
-async def test_output_ready_after_failed_is_rejected(maker):
+async def test_output_ready_after_failed_with_different_event_id_conflicts(maker):
     turn_id, room_id = await _seed_turn(maker)
     await _bind_attempt(maker, turn_id)
     failed = _terminal("failed", 4, {"errorCode": "X", "retryable": False})
     late = _terminal("output_ready", 5, {"segments": [{"segmentId": "s1", "text": "늦음"}]})
 
     assert await _persist(maker, turn_id, failed) is TerminalPersistenceOutcome.NEW
-    assert (
+    with pytest.raises(GenerationIdentityConflict, match="terminal event identity"):
         await _persist(maker, turn_id, late)
-        is TerminalPersistenceOutcome.REJECTED
-    )
     assert await _history(maker, room_id) == []
 
 

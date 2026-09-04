@@ -11,7 +11,11 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.models.chatting.chat_stream_turn import ChatStreamTurn
 from app.models.chatting.chatting_history import ChattingHistory
 from app.models.chatting.chatting_room import ChattingRoom
-from app.services.chat_stream.ledger import AttemptBindingOutcome, ChatStreamLedger
+from app.services.chat_stream.ledger import (
+    AttemptBindingOutcome,
+    ChatStreamLedger,
+    GenerationIdentityConflict,
+)
 from app.services.chat_stream.types import (
     TERMINAL_STREAM_EVENTS,
     GenerationExecutionMode,
@@ -141,6 +145,11 @@ async def _persist_terminal_locked(
         return TerminalPersistenceOutcome.REJECTED
     if frame.generation_job_id != turn.generation_job_id:
         return TerminalPersistenceOutcome.REJECTED
+    if (
+        turn.status in (StreamTurnStatus.COMPLETED, StreamTurnStatus.FAILED)
+        and frame.event_id != turn.terminal_event_id
+    ):
+        raise GenerationIdentityConflict("terminal event identity conflicts")
 
     kind = _validate_terminal_operation(turn, event=frame.event, data=frame.data)
 

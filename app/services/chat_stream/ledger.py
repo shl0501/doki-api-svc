@@ -443,11 +443,6 @@ class ChatStreamLedger:
         if turn.status == StreamTurnStatus.FAILED:
             if turn.failure_code != code or turn.failure_retryable is not retryable:
                 raise InvalidLedgerTransition("failed terminal conflicts")
-            turn.last_event_id = max(turn.last_event_id, event_id)
-            if turn.terminal_event_id is None or event_id > turn.terminal_event_id:
-                turn.terminal_event_id = event_id
-            _touch(turn)
-            await db.flush()
             return True
 
         turn.status = StreamTurnStatus.FAILED

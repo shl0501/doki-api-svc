@@ -150,6 +150,14 @@ async def _turn(maker, turn_id: str) -> ChatStreamTurn:
         return turn
 
 
+async def _turn_state(maker, turn_id: str) -> dict[str, Any]:
+    turn = await _turn(maker, turn_id)
+    return {
+        column.name: getattr(turn, column.name)
+        for column in ChatStreamTurn.__table__.columns
+    }
+
+
 async def _history(maker, room_id: int) -> list[ChattingHistory]:
     async with maker() as db:
         return list(
@@ -233,6 +241,46 @@ async def test_output_ready_writes_history_once_and_schedules_finalize(
     assert replay.json() == {"outcome": "replay"}
     assert len(await _history(maker, room_id)) == 2
     assert len(finalized) == 1
+
+
+async def test_output_ready_with_different_terminal_event_id_is_identity_conflict(
+    client, maker, monkeypatch, caplog
+):
+    turn_id, member_id, room_id = await _seed_turn(maker, accepted=("job-1", 1))
+    finalized: list[tuple] = []
+    monkeypatch.setattr(
+        internal_chat_stream.chat_svc,
+        "schedule_finalize",
+        lambda *args, **kwargs: finalized.append((args, kwargs)),
+    )
+    headers = {"X-RQC-Internal-Token": TOKEN}
+
+    first = await client.post(PATH, json=_body(member_id), headers=headers)
+    assert first.status_code == 200, first.text
+    before_turn = await _turn_state(maker, turn_id)
+    before_history = [
+        (row.id, row.sender_type, row.content)
+        for row in await _history(maker, room_id)
+    ]
+    finalized.clear()
+    caplog.clear()
+
+    with caplog.at_level(logging.INFO, logger=internal_chat_stream.__name__):
+        conflict = await client.post(
+            PATH,
+            json=_body(member_id, event_id=10),
+            headers=headers,
+        )
+
+    assert conflict.status_code == 409
+    assert conflict.json()["detail"]["code"] == "GENERATION_IDENTITY_CONFLICT"
+    assert await _turn_state(maker, turn_id) == before_turn
+    assert [
+        (row.id, row.sender_type, row.content)
+        for row in await _history(maker, room_id)
+    ] == before_history
+    assert finalized == []
+    assert _terminal_logs(caplog) == []
 
 
 async def test_terminal_projection_logs_event_to_commit_lag(
@@ -378,6 +426,69 @@ async def test_failed_marks_turn_failed_without_history(client, maker, monkeypat
     assert turn.status == StreamTurnStatus.FAILED
     assert turn.failure_code == "PROVIDER_TIMEOUT"
     assert turn.failure_retryable is True
+    assert await _history(maker, room_id) == []
+    assert finalized == []
+
+
+async def test_failed_with_different_terminal_event_id_is_identity_conflict(
+    client, maker, monkeypatch, caplog
+):
+    turn_id, member_id, room_id = await _seed_turn(maker, accepted=("job-1", 1))
+    finalized: list[tuple] = []
+    monkeypatch.setattr(
+        internal_chat_stream.chat_svc,
+        "schedule_finalize",
+        lambda *args, **kwargs: finalized.append((args, kwargs)),
+    )
+    headers = {"X-RQC-Internal-Token": TOKEN}
+
+    first = await client.post(
+        PATH,
+        json=_body(member_id, event_type="failed", event_id=5),
+        headers=headers,
+    )
+    assert first.status_code == 200, first.text
+    before_turn = await _turn_state(maker, turn_id)
+    finalized.clear()
+    caplog.clear()
+
+    with caplog.at_level(logging.INFO, logger=internal_chat_stream.__name__):
+        conflict = await client.post(
+            PATH,
+            json=_body(member_id, event_type="failed", event_id=6),
+            headers=headers,
+        )
+
+    assert conflict.status_code == 409
+    assert conflict.json()["detail"]["code"] == "GENERATION_IDENTITY_CONFLICT"
+    assert await _turn_state(maker, turn_id) == before_turn
+    assert await _history(maker, room_id) == []
+    assert finalized == []
+    assert _terminal_logs(caplog) == []
+
+
+async def test_exact_failed_replay_leaves_ledger_state_unchanged(
+    client, maker, monkeypatch
+):
+    turn_id, member_id, room_id = await _seed_turn(maker, accepted=("job-1", 1))
+    finalized: list[tuple] = []
+    monkeypatch.setattr(
+        internal_chat_stream.chat_svc,
+        "schedule_finalize",
+        lambda *args, **kwargs: finalized.append((args, kwargs)),
+    )
+    headers = {"X-RQC-Internal-Token": TOKEN}
+    body = _body(member_id, event_type="failed", event_id=5)
+
+    first = await client.post(PATH, json=body, headers=headers)
+    assert first.status_code == 200, first.text
+    before_turn = await _turn_state(maker, turn_id)
+
+    replay = await client.post(PATH, json=body, headers=headers)
+
+    assert replay.status_code == 200, replay.text
+    assert replay.json() == {"outcome": "replay"}
+    assert await _turn_state(maker, turn_id) == before_turn
     assert await _history(maker, room_id) == []
     assert finalized == []
 
