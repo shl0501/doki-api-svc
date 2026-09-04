@@ -163,7 +163,10 @@ CONTAINER_NAME="$(aws ecs describe-task-definition \
 CONTAINER_NAME="$(require "$CONTAINER_NAME" "chat API container name")"
 
 LEGACY_TASKS=()
-while IFS= read -r task_arn; do
+RUNNING_TASK_ARNS="$(aws ecs list-tasks \
+  --cluster "$CLUSTER" --desired-status RUNNING \
+  --query 'taskArns[]' --output text)"
+for task_arn in $RUNNING_TASK_ARNS; do
   [ -n "$task_arn" ] && [ "$task_arn" != None ] || continue
   task_json="$(aws ecs describe-tasks \
     --cluster "$CLUSTER" --tasks "$task_arn" --output json)"
@@ -178,9 +181,7 @@ while IFS= read -r task_arn; do
     *relationship-quest-terminal-delivery-worker* | \
     *relationship-quest-turn-result-delivery-worker*) LEGACY_TASKS+=("$task_arn") ;;
   esac
-done < <(aws ecs list-tasks \
-  --cluster "$CLUSTER" --desired-status RUNNING \
-  --query 'taskArns[]' --output text | tr '\t' '\n')
+done
 [ "${#LEGACY_TASKS[@]}" -eq 0 ] \
   || die "migration 전에 실행 중인 terminal-delivery task를 모두 중지해야 한다: ${LEGACY_TASKS[*]}"
 
@@ -200,7 +201,7 @@ run_task_and_wait \
   alembic upgrade head
 run_task_and_wait \
   "$CLUSTER" "$MIGRATION_TASK_DEFINITION" "$CONTAINER_NAME" "$NETWORK_CONFIG" \
-  python -c 'import subprocess; expected="0003_ordered_terminal_delivery"; revisions=lambda command: [line.split()[0] for line in subprocess.check_output(["alembic", command], text=True).splitlines() if line.strip()]; current=revisions("current"); heads=revisions("heads"); assert current == [expected], current; assert heads == [expected], heads'
+  python -c 'import subprocess, sys; expected="0003_ordered_terminal_delivery"; revisions=lambda command: [line.split()[0] for line in subprocess.check_output(["alembic", command], text=True).splitlines() if line.strip()]; current=revisions("current"); heads=revisions("heads"); ok=current == [expected] and heads == [expected]; print({"current": current, "heads": heads}); sys.exit(0 if ok else 1)'
 ```
 
 첫 RunTask가 exit 0으로 종료되고 두 번째 검증 RunTask도 exit 0으로 종료되어야만 5단계로
@@ -237,6 +238,13 @@ for role in api assessment-worker turn-result-delivery-worker; do
   ecs_service="$(env_get \
     "$ENVIRONMENT" ".services.\"chat-svc\".roles.\"$role\".ecs_service")"
   ecs_service="$(require "$ecs_service" "chat-svc/$role ECS mapping")"
+done
+
+for worker_role in assessment-worker turn-result-delivery-worker; do
+  WORKER_ROLE="$worker_role" yq -e \
+    '.deploy.roles | any(.name == strenv(WORKER_ROLE) and .replace == "drain")' \
+    "deployments/$ENVIRONMENT/chat-svc.yaml" >/dev/null \
+    || die "CI-generated manifest의 worker 교체 정책이 drain이 아니다: $worker_role"
 done
 
 for forbidden_role in presentation-worker generation-worker; do
