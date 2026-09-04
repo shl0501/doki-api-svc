@@ -157,14 +157,12 @@ async def list_messages(
     cursor_id: int | None = None,
 ) -> tuple[list[ChattingHistory], str | None]:
     room = await _room_for(db, member_id, character_id)
-    if room is None:
-        if cursor_id is not None and cursor_occurred_at is None:
+    if cursor_id is not None:
+        if room is None:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="cursor가 유효하지 않습니다.",
             )
-        return [], None
-    if cursor_id is not None and cursor_occurred_at is None:
         cursor_row = await db.scalar(
             select(ChattingHistory).where(
                 ChattingHistory.id == cursor_id,
@@ -176,7 +174,16 @@ async def list_messages(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="cursor가 유효하지 않습니다.",
             )
-        cursor_occurred_at = _utc_logical_time(cursor_row)
+        actual_cursor_time = _utc_logical_time(cursor_row)
+        if cursor_occurred_at is None:
+            cursor_occurred_at = actual_cursor_time
+        elif cursor_occurred_at != actual_cursor_time:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="cursor가 유효하지 않습니다.",
+            )
+    if room is None:
+        return [], None
 
     order_time = logical_time_sql()
     stmt = select(ChattingHistory).where(ChattingHistory.chatting_room_id == room.id)

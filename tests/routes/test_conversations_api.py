@@ -242,6 +242,143 @@ async def test_timezone_naive_compound_cursor_is_rejected(client, db):
     assert response.json()["detail"] == "cursor가 유효하지 않습니다."
 
 
+async def test_compound_cursor_rejects_missing_row(client, db):
+    await _room(db)
+
+    response = await client.get(
+        "/api/v1/conversations/1/messages",
+        params={
+            "cursor": _cursor(
+                {"occurred_at": "2026-09-04T12:00:00+00:00", "id": 999}
+            )
+        },
+        headers=_auth(1),
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "cursor가 유효하지 않습니다."
+
+
+async def test_compound_cursor_rejects_row_from_another_room(client, db):
+    await _room(db)
+    db.add_all(
+        [
+            Character(id=2, voice_id=9, name="Other", handle="other"),
+            MemberCharacter(id=2, member_id=1, character_id=2),
+            ChattingRoom(
+                id=2, member_character_id=2, member_id=1, character_id=2
+            ),
+            ChattingHistory(
+                id=9,
+                chatting_room_id=2,
+                sender_type="user",
+                message_type="text",
+                content="other-room",
+                occurred_at=datetime(2026, 9, 4, 12, 0, tzinfo=timezone.utc),
+                created_at=datetime(2026, 9, 4, 12, 0, tzinfo=timezone.utc),
+            ),
+        ]
+    )
+    await db.flush()
+
+    response = await client.get(
+        "/api/v1/conversations/1/messages",
+        params={
+            "cursor": _cursor(
+                {"occurred_at": "2026-09-04T12:00:00+00:00", "id": 9}
+            )
+        },
+        headers=_auth(1),
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "cursor가 유효하지 않습니다."
+
+
+async def test_compound_cursor_rejects_mismatched_logical_time(client, db):
+    await _room(db)
+    db.add(
+        ChattingHistory(
+            id=1,
+            chatting_room_id=1,
+            sender_type="user",
+            message_type="text",
+            content="cursor-row",
+            occurred_at=datetime(2026, 9, 4, 12, 0, tzinfo=timezone.utc),
+            created_at=datetime(2026, 9, 4, 12, 0, tzinfo=timezone.utc),
+        )
+    )
+    await db.flush()
+
+    response = await client.get(
+        "/api/v1/conversations/1/messages",
+        params={
+            "cursor": _cursor(
+                {"occurred_at": "2026-09-04T12:01:00+00:00", "id": 1}
+            )
+        },
+        headers=_auth(1),
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "cursor가 유효하지 않습니다."
+
+
+async def test_compound_cursor_is_invalid_when_conversation_room_is_missing(
+    client, db
+):
+    db.add(Member(id=1, status="active"))
+    db.add(Character(id=1, voice_id=9, name="Vivian", handle="vivian_ai"))
+    await db.flush()
+
+    response = await client.get(
+        "/api/v1/conversations/1/messages",
+        params={
+            "cursor": _cursor(
+                {"occurred_at": "2026-09-04T12:00:00+00:00", "id": 1}
+            )
+        },
+        headers=_auth(1),
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "cursor가 유효하지 않습니다."
+
+
+@pytest.mark.parametrize(
+    "cursor_id",
+    [True, False, 1.5, float("inf"), 0, -1, 2**63, "1"],
+    ids=[
+        "true",
+        "false",
+        "fractional",
+        "infinity",
+        "zero",
+        "negative",
+        "bigint-overflow",
+        "numeric-string",
+    ],
+)
+async def test_cursor_rejects_non_positive_bigint_id(client, db, cursor_id):
+    await _room(db)
+
+    response = await client.get(
+        "/api/v1/conversations/1/messages",
+        params={
+            "cursor": _cursor(
+                {
+                    "occurred_at": "2026-09-04T12:00:00+00:00",
+                    "id": cursor_id,
+                }
+            )
+        },
+        headers=_auth(1),
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "cursor가 유효하지 않습니다."
+
+
 async def test_legacy_cursor_must_reference_the_requested_room(client, db):
     await _room(db)
     db.add_all(

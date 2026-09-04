@@ -33,6 +33,7 @@ from app.services.character_chat.service import (
 )
 
 router = APIRouter(prefix="/api/v1", tags=["conversations"])
+MAX_BIGINT = 2**63 - 1
 
 
 def _invalid_cursor() -> HTTPException:
@@ -69,14 +70,21 @@ async def messages(
     if cursor:
         cursor_payload = decode_cursor(cursor)
         try:
-            cursor_id = int(cursor_payload["id"])
+            raw_cursor_id = cursor_payload["id"]
+            if (
+                isinstance(raw_cursor_id, bool)
+                or not isinstance(raw_cursor_id, int)
+                or not 1 <= raw_cursor_id <= MAX_BIGINT
+            ):
+                raise ValueError("invalid cursor id")
+            cursor_id = raw_cursor_id
             if "occurred_at" in cursor_payload:
                 cursor_occurred_at = datetime.fromisoformat(
                     cursor_payload["occurred_at"]
                 )
                 if cursor_occurred_at.utcoffset() is None:
                     raise ValueError("timezone-naive cursor")
-        except (KeyError, TypeError, ValueError):
+        except (KeyError, OverflowError, TypeError, ValueError):
             raise _invalid_cursor() from None
     rows, next_cursor = await list_messages(
         db,
