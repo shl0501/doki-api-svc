@@ -6,8 +6,8 @@ chat-svc 의 `terminal_delivery_jobs` outbox 워커가 이 endpoint 로 밀어 �
 있었는지, 중간에 끊겼는지는 정합성과 무관해진다 — 정본은 outbox 다.
 
 전달은 at-least-once 라 이 endpoint 는 `(userId, clientMessageId, eventId)` 에 대해
-멱등이어야 한다. 같은 이벤트가 다시 오면 200 `replay`, 낡은 시도의 이벤트면 409
-`rejected` 로 워커가 영구 실패로 접게 한다.
+멱등이어야 한다. 같은 이벤트가 다시 오면 200 `replay`, 낡은 시도의 이벤트면 200
+`obsolete` 로 이미 앞선 시도가 반영됐음을 확인한다.
 """
 
 from __future__ import annotations
@@ -25,7 +25,12 @@ from app.config import get_settings
 from app.db.session import AsyncSessionLocal
 from app.models.chatting.chat_stream_turn import ChatStreamTurn
 from app.services.character import chat_svc
-from app.services.chat_stream.ledger import ChatStreamLedger, InvalidLedgerTransition
+from app.services.chat_stream.ledger import (
+    AttemptBindingOutcome,
+    ChatStreamLedger,
+    GenerationIdentityConflict,
+    InvalidLedgerTransition,
+)
 from app.services.chat_stream.persistence import (
     InvalidTerminalEvent,
     TerminalPersistenceOutcome,
@@ -146,38 +151,30 @@ async def _resolve_turn(member_id: int, client_message_id: str) -> ChatStreamTur
     return turn
 
 
-async def _ensure_attempt_bound(turn: ChatStreamTurn, body: TerminalDeliveryBody) -> None:
+async def _ensure_attempt_bound(
+    turn: ChatStreamTurn, body: TerminalDeliveryBody
+) -> AttemptBindingOutcome:
     """터미널이 중계보다 먼저 도착할 수 있다.
 
     중계가 accepted 를 적지 않으므로(순수 pass-through) 원장의 시도 신원은 여기서
     잡는다. 같은 신원이면 멱등, 새 시도면 원장이 허용하는 전이일 때만 붙는다.
     """
-    same_identity = (
-        turn.generation_attempt == body.generation_attempt
-        and turn.generation_job_id == body.generation_job_id
-    )
-    if same_identity:
-        return
     async with AsyncSessionLocal() as db:
         try:
-            await ChatStreamLedger.record_accepted(
+            outcome = await ChatStreamLedger.bind_terminal_attempt(
                 db,
                 turn_id=turn.id,
                 event_id=body.event_id,
                 generation_job_id=body.generation_job_id,
                 attempt=body.generation_attempt,
                 execution_mode=body.execution_mode,
+                run_id=body.run_id,
             )
             await db.commit()
-        except InvalidLedgerTransition as exc:
-            await db.rollback()
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail={"outcome": "rejected", "reason": str(exc)},
-            ) from exc
         except Exception:
             await db.rollback()
             raise
+    return outcome
 
 
 @router.post(
@@ -186,7 +183,7 @@ async def _ensure_attempt_bound(turn: ChatStreamTurn, body: TerminalDeliveryBody
     responses={
         401: {"description": "internal token missing or wrong"},
         404: {"description": "turn unknown to the platform"},
-        409: {"description": "stale attempt or conflicting terminal"},
+        409: {"description": "generation identity or terminal conflict"},
         422: {"description": "payload cannot be converted into history"},
     },
 )
@@ -197,7 +194,18 @@ async def apply_terminal(
     _require_internal_token(x_rqc_internal_token)
     member_id = _member_id(body.user_id)
     turn = await _resolve_turn(member_id, body.client_message_id.strip())
-    await _ensure_attempt_bound(turn, body)
+    try:
+        binding_outcome = await _ensure_attempt_bound(turn, body)
+    except GenerationIdentityConflict as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "GENERATION_IDENTITY_CONFLICT",
+                "message": str(exc),
+            },
+        ) from exc
+    if binding_outcome is AttemptBindingOutcome.OBSOLETE:
+        return TerminalDeliveryResponse(outcome="obsolete")
     occurred_at = body.occurred_at or datetime.now(UTC)
 
     try:

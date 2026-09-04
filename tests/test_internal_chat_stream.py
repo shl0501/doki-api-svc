@@ -401,24 +401,31 @@ async def test_retry_attempt_after_retryable_failure_is_accepted(
     assert len(await _history(maker, room_id)) == 2
 
 
-async def test_stale_attempt_is_409_so_worker_gives_up(client, maker, monkeypatch):
+async def test_stale_attempt_is_acknowledged_as_obsolete_without_side_effects(
+    client, maker, monkeypatch
+):
     turn_id, member_id, room_id = await _seed_turn(maker, accepted=("job-2", 2))
+    finalized: list = []
     monkeypatch.setattr(
-        internal_chat_stream.chat_svc, "schedule_finalize", lambda *a, **k: None
+        internal_chat_stream.chat_svc,
+        "schedule_finalize",
+        lambda *a, **k: finalized.append((a, k)),
     )
+    history_count = len(await _history(maker, room_id))
 
     response = await client.post(
         PATH,
         json=_body(member_id, job_id="job-1", attempt=1),
         headers={"X-RQC-Internal-Token": TOKEN},
     )
-    assert response.status_code == 409
-    assert response.json()["detail"]["outcome"] == "rejected"
+    assert response.status_code == 200
+    assert response.json() == {"outcome": "obsolete"}
 
     turn = await _turn(maker, turn_id)
     assert turn.status == StreamTurnStatus.STREAMING
     assert turn.generation_attempt == 2
-    assert await _history(maker, room_id) == []
+    assert len(await _history(maker, room_id)) == history_count
+    assert finalized == []
 
 
 async def test_different_job_on_same_attempt_is_409(client, maker):
@@ -430,7 +437,31 @@ async def test_different_job_on_same_attempt_is_409(client, maker):
         headers={"X-RQC-Internal-Token": TOKEN},
     )
     assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "GENERATION_IDENTITY_CONFLICT"
     assert await _history(maker, room_id) == []
+
+
+async def test_different_run_on_same_attempt_is_identity_conflict(
+    client, maker, monkeypatch
+):
+    _, member_id, room_id = await _seed_turn(maker, accepted=("job-1", 1))
+    finalized: list = []
+    monkeypatch.setattr(
+        internal_chat_stream.chat_svc,
+        "schedule_finalize",
+        lambda *a, **k: finalized.append((a, k)),
+    )
+
+    response = await client.post(
+        PATH,
+        json=_body(member_id, run_id="run-other"),
+        headers={"X-RQC-Internal-Token": TOKEN},
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "GENERATION_IDENTITY_CONFLICT"
+    assert await _history(maker, room_id) == []
+    assert finalized == []
 
 
 async def test_output_ready_after_failed_same_attempt_is_409(client, maker, monkeypatch):
