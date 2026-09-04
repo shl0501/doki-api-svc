@@ -34,7 +34,7 @@ from app.services.chat_stream.ledger import (
 from app.services.chat_stream.persistence import (
     InvalidTerminalEvent,
     TerminalPersistenceOutcome,
-    persist_terminal,
+    persist_terminal_attempt,
 )
 from app.services.chat_stream.types import (
     TERMINAL_STREAM_EVENTS,
@@ -151,47 +151,6 @@ async def _resolve_turn(member_id: int, client_message_id: str) -> ChatStreamTur
     return turn
 
 
-async def _ensure_attempt_bound(
-    turn: ChatStreamTurn, body: TerminalDeliveryBody
-) -> AttemptBindingOutcome:
-    """터미널이 중계보다 먼저 도착할 수 있다.
-
-    중계가 accepted 를 적지 않으므로(순수 pass-through) 원장의 시도 신원은 여기서
-    잡는다. 같은 신원이면 멱등, 새 시도면 원장이 허용하는 전이일 때만 붙는다.
-    """
-    async with AsyncSessionLocal() as db:
-        try:
-            outcome = await ChatStreamLedger.bind_terminal_attempt(
-                db,
-                turn_id=turn.id,
-                event_id=body.event_id,
-                generation_job_id=body.generation_job_id,
-                attempt=body.generation_attempt,
-                execution_mode=body.execution_mode,
-                run_id=body.run_id,
-            )
-            await db.commit()
-        except Exception:
-            await db.rollback()
-            raise
-    return outcome
-
-
-async def _attempt_binding_or_409(
-    turn: ChatStreamTurn, body: TerminalDeliveryBody
-) -> AttemptBindingOutcome:
-    try:
-        return await _ensure_attempt_bound(turn, body)
-    except GenerationIdentityConflict as exc:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail={
-                "code": "GENERATION_IDENTITY_CONFLICT",
-                "message": str(exc),
-            },
-        ) from exc
-
-
 @router.post(
     "/turns/terminal",
     response_model=TerminalDeliveryResponse,
@@ -209,18 +168,25 @@ async def apply_terminal(
     _require_internal_token(x_rqc_internal_token)
     member_id = _member_id(body.user_id)
     turn = await _resolve_turn(member_id, body.client_message_id.strip())
-    binding_outcome = await _attempt_binding_or_409(turn, body)
-    if binding_outcome is AttemptBindingOutcome.OBSOLETE:
-        return TerminalDeliveryResponse(outcome="obsolete")
     occurred_at = body.occurred_at or datetime.now(UTC)
 
     try:
-        outcome = await persist_terminal(
+        result = await persist_terminal_attempt(
             AsyncSessionLocal,
             turn.id,
             _frame(body),
             occurred_at=occurred_at,
+            run_id=body.run_id,
+            execution_mode=body.execution_mode,
         )
+    except GenerationIdentityConflict as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "GENERATION_IDENTITY_CONFLICT",
+                "message": str(exc),
+            },
+        ) from exc
     except InvalidTerminalEvent as exc:
         raise HTTPException(
             status_code=422,
@@ -231,6 +197,11 @@ async def apply_terminal(
             status_code=status.HTTP_409_CONFLICT,
             detail={"outcome": "rejected", "reason": str(exc)},
         ) from exc
+
+    if result.binding is AttemptBindingOutcome.OBSOLETE:
+        return TerminalDeliveryResponse(outcome="obsolete")
+    outcome = result.persistence
+    assert outcome is not None
 
     projection_lag_ms = max(
         0,
@@ -249,12 +220,6 @@ async def apply_terminal(
         "projection_lag_ms": projection_lag_ms,
     }
     if outcome is TerminalPersistenceOutcome.REJECTED:
-        # `persist_terminal` rechecks attempt/job identity while holding the row lock.
-        # A newer attempt may therefore supersede the earlier binding classification.
-        binding_outcome = await _attempt_binding_or_409(turn, body)
-        if binding_outcome is AttemptBindingOutcome.OBSOLETE:
-            return TerminalDeliveryResponse(outcome="obsolete")
-        logger.info("chat stream terminal delivery rejected", extra=log_extra)
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail={"outcome": "rejected"},

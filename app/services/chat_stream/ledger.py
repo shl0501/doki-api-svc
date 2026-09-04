@@ -307,7 +307,7 @@ class ChatStreamLedger:
     async def bind_terminal_attempt(
         db: AsyncSession,
         *,
-        turn_id: str,
+        turn: ChatStreamTurn,
         event_id: int,
         generation_job_id: str,
         attempt: int,
@@ -315,12 +315,11 @@ class ChatStreamLedger:
         run_id: str | None,
     ) -> AttemptBindingOutcome:
         """Bind a terminal delivery to the current generation attempt."""
-        turn = await ChatStreamLedger.lock_terminal(db, turn_id=turn_id)
-        if turn is None:
-            raise LookupError(turn_id)
-
         if attempt < turn.generation_attempt:
             return AttemptBindingOutcome.OBSOLETE
+
+        if turn.generation_attempt == 0 and attempt != 1:
+            raise GenerationIdentityConflict("initial terminal attempt must be 1")
 
         if (
             turn.generation_attempt > 0
@@ -343,7 +342,7 @@ class ChatStreamLedger:
         try:
             await ChatStreamLedger.record_accepted(
                 db,
-                turn_id=turn_id,
+                turn_id=turn.id,
                 event_id=event_id,
                 generation_job_id=generation_job_id,
                 attempt=attempt,
