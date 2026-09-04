@@ -46,6 +46,7 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     notice_config = _migration("051_notice_config.py")
     history_occurrence = _migration("052_chatting_history_occurred_at.py")
     chapter_mode = _migration("052_character_chapter_mode.py")
+    cdn_rehost = _migration("053_opening_audio_cdn_rehost.py")
     assert voice_repair["revision"] == "044_voice_set_repair"
     assert voice_repair["down_revision"] == "042_member_profile"
     assert stage_intro["revision"] == "045_stage_intro"
@@ -67,7 +68,9 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     assert history_occurrence["depends_on"] is None
     assert chapter_mode["revision"] == "052_character_chapter_mode"
     assert chapter_mode["down_revision"] == "052_chatting_history_occurred_at"
-    assert _heads() == ["052_character_chapter_mode"]
+    assert cdn_rehost["revision"] == "053_opening_audio_cdn_rehost"
+    assert cdn_rehost["down_revision"] == "052_character_chapter_mode"
+    assert _heads() == ["053_opening_audio_cdn_rehost"]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

@@ -23,7 +23,7 @@ related_docs:
   - "ADR-0006-pragmatic-layered.md"
 verification: "inferred"
 created_at: "2026-07-15"
-updated_at: "2026-09-04"
+updated_at: "2026-09-05"
 review_after: "2027-01-15"
 ---
 # Context
@@ -104,7 +104,7 @@ characters/42/chat/room-551/9c22…af/original.jpg
 - 버킷·CDN은 **환경별로 하나씩** 있고 terraform이 만든다 — 버킷 `dokilabs-influencer-<env>-media`(infra `modules/asset-store`, 10-data), CDN + `cdn.<domain>` 별칭(`modules/static-cdn`, 20-platform `media-cdn.tf`). 근거는 infra `docs/decisions/v3/005-media-layer-back-in-terraform.md`.
   - 그전에는 dev·prod가 `dokilabs-media-prod` 한 벌을 공유했고 CDN이 terraform 밖이었다. 그래서 CORS 설정이 선언될 자리가 없어 브라우저의 `fetch()`가 조용히 막혀 있었다(웹의 통화 클립 캐시가 100% 미스).
   - `dokilabs-media-prod`는 레거시 backend2(`api.shl0501.store`, 출하된 iOS Release가 보는 스택)가 쓰는 버킷으로 코드 밖에 남는다. 이름에 `-prod`가 붙어 있지만 terraform의 prod 환경이 아니다.
-- CORS: CloudFront 응답 헤더 정책(ACAO `*`, `GET/HEAD/OPTIONS`, `origin_override = true`) + 버킷 CORS 구성. `origin_override`가 필수다 — 캐시 정책(CachingOptimized)이 `Origin`을 캐시 키에 넣지 않으므로 엣지가 응답 시점에 덮어써야 캐시 히트에도 ACAO가 붙는다. 버킷 CORS는 프리플라이트용(엣지 정책만으로는 OPTIONS가 오리진까지 가고 S3가 403을 준다).
+- CORS: 엣지가 전부 답한다 — CloudFront 응답 헤더 정책(ACAO `*`, `GET/HEAD/OPTIONS`, `origin_override = true`)이 실제 응답에 헤더를 얹고, viewer-request CloudFront Function이 프리플라이트(OPTIONS)에 204를 직접 돌려준다. 버킷에는 CORS 구성이 없다(의도 — S3는 엣지가 모르는 정보가 없고, 두면 권위가 둘이 되어 어긋날 때 프리플라이트만 조용히 403). `origin_override`가 필수다 — 캐시 정책(CachingOptimized)이 `Origin`을 캐시 키에 넣지 않으므로 엣지가 응답 시점에 덮어써야 캐시 히트에도 ACAO가 붙는다. 근거는 infra `docs/decisions/v3/005`.
 - `CDN_BASE_URL`은 배포의 기본 도메인이 아니라 `cdn.<domain>` 별칭으로 조립한다 — 응답 URL 일부가 DB에 저장되므로(`character_stage.opening_audio_url`) 배포를 재생성하면 바뀌는 이름을 박으면 저장된 URL이 죽는다.
 - 현행 코드: `app/services/storage/s3.py`의 `put_bytes`가 호출자가 만든 key를 그대로 쓰고(전역 prefix 없음 — 버킷 루트가 곧 `characters/`·`tts/`), `public_url`이 `CDN_BASE_URL` 기준으로 공개 URL을 합성. 관리자 업로드(`upload`/`list_assets`/`delete_asset`)는 백오피스 레포로 이관됐다.
 
