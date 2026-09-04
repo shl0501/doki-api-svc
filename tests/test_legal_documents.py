@@ -1,12 +1,13 @@
+from dataclasses import replace
 from datetime import date
+from pathlib import Path
 
 import pytest
-from sqlalchemy import func, select
 
 from app.config import Settings
 from app.legal.documents_v2 import build_documents
-from app.models.terms.terms_document import TermsDocument
 from scripts import publish_legal_v2
+from scripts.seed import TermsSeed, parse_terms_file, read_terms_dir, render_terms_file
 
 
 def _settings(**overrides) -> Settings:
@@ -23,6 +24,24 @@ def _settings(**overrides) -> Settings:
     }
     values.update(overrides)
     return Settings(_env_file=None, **values)
+
+
+def _legacy_privacy(retired_at: date | None = None) -> TermsSeed:
+    return TermsSeed(
+        doc_key="privacy",
+        version=1,
+        consent_version=1,
+        title="기존 통합 문서",
+        body="historical body",
+        is_required=True,
+        effective_at=date(2026, 9, 1),
+        retired_at=retired_at,
+    )
+
+
+def _seed_legacy(out_dir: Path, retired_at: date | None = None) -> None:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "privacy.v1.md").write_bytes(render_terms_file(_legacy_privacy(retired_at)).encode("utf-8"))
 
 
 def test_documents_are_split_and_remove_unconsented_secondary_use():
@@ -44,6 +63,7 @@ def test_documents_are_split_and_remove_unconsented_secondary_use():
     assert "Google LLC (Gemini API" in combined
     assert "SpaceXAI LLC (Grok API" in combined
     assert "OpenAI, L.L.C. (API" in combined
+    assert "2026년 9월 15일" in combined
 
 
 def test_documents_refuse_to_render_without_real_legal_identity():
@@ -51,45 +71,93 @@ def test_documents_refuse_to_render_without_real_legal_identity():
         build_documents(_settings(legal_company_name=""), date(2026, 9, 15))
 
 
-async def test_publish_is_dry_run_by_default_and_idempotent_when_confirmed(
-    db, monkeypatch
-):
+def test_publish_writes_frozen_files_and_is_idempotent(tmp_path: Path):
     effective_at = date(2026, 9, 15)
     settings = _settings()
-    monkeypatch.setattr(publish_legal_v2, "get_settings", lambda: settings)
-    db.add(
-        TermsDocument(
-            doc_key="privacy",
-            version=1,
-            consent_version=1,
-            title="기존 통합 문서",
-            body="historical body",
-            is_required=True,
-            effective_at=date(2026, 9, 1),
+    out = tmp_path / "terms"
+    _seed_legacy(out)
+
+    # dry-run 은 아무것도 쓰지 않는다.
+    assert publish_legal_v2.publish(out, settings=settings, effective_at=effective_at, dry_run=True) == (4, 0)
+    assert sorted(p.name for p in out.iterdir()) == ["privacy.v1.md"]
+    assert parse_terms_file(out / "privacy.v1.md").retired_at is None
+
+    assert publish_legal_v2.publish(out, settings=settings, effective_at=effective_at, dry_run=False) == (4, 0)
+    docs = {doc.key: doc for doc in read_terms_dir(out)}
+    assert set(docs) == {
+        ("privacy", 1),
+        ("terms_of_service", 2),
+        ("privacy_policy", 1),
+        ("privacy_consent", 1),
+        ("marketing", 2),
+    }
+    for item in build_documents(settings, effective_at):
+        assert docs[(item.doc_key, item.version)] == TermsSeed(
+            doc_key=item.doc_key,
+            version=item.version,
+            consent_version=2,
+            title=item.title,
+            body=item.body,
+            is_required=item.is_required,
+            effective_at=effective_at,
+            retired_at=None,
         )
-    )
-    await db.commit()
+    assert docs[("privacy", 1)] == _legacy_privacy(retired_at=effective_at)
+    assert b"\r" not in (out / "terms_of_service.v2.md").read_bytes()
 
-    assert await publish_legal_v2.publish(
-        db, effective_at=effective_at, confirm=False
+    # 같은 입력으로 다시 돌리면 아무것도 바뀌지 않는다.
+    assert publish_legal_v2.publish(out, settings=settings, effective_at=effective_at, dry_run=False) == (0, 4)
+    assert {doc.key: doc for doc in read_terms_dir(out)} == docs
+
+
+def test_publish_refuses_to_change_a_frozen_version(tmp_path: Path):
+    effective_at = date(2026, 9, 15)
+    out = tmp_path / "terms"
+    publish_legal_v2.publish(out, settings=_settings(), effective_at=effective_at, dry_run=False)
+    before = {doc.key: doc for doc in read_terms_dir(out)}
+
+    with pytest.raises(RuntimeError, match="다른 내용으로 동결"):
+        publish_legal_v2.publish(
+            out,
+            settings=_settings(privacy_officer_email="other@example.com"),
+            effective_at=effective_at,
+            dry_run=False,
+        )
+    assert {doc.key: doc for doc in read_terms_dir(out)} == before
+
+
+def test_publish_refuses_conflicting_legacy_retirement(tmp_path: Path):
+    out = tmp_path / "terms"
+    _seed_legacy(out, retired_at=date(2026, 9, 10))
+
+    with pytest.raises(RuntimeError, match="retired_at"):
+        publish_legal_v2.publish(out, settings=_settings(), effective_at=date(2026, 9, 15), dry_run=False)
+    assert sorted(p.name for p in out.iterdir()) == ["privacy.v1.md"]
+
+
+def test_publish_tolerates_a_later_retirement_of_its_own_output(tmp_path: Path):
+    effective_at = date(2026, 9, 15)
+    out = tmp_path / "terms"
+    publish_legal_v2.publish(out, settings=_settings(), effective_at=effective_at, dry_run=False)
+    path = out / "marketing.v2.md"
+    retired = replace(parse_terms_file(path), retired_at=date(2026, 12, 1))
+    path.write_bytes(render_terms_file(retired).encode("utf-8"))
+
+    assert publish_legal_v2.publish(out, settings=_settings(), effective_at=effective_at, dry_run=False) == (0, 4)
+    assert parse_terms_file(path) == retired
+
+
+def test_publish_refuses_placeholder_identity_unless_confirmed(tmp_path: Path):
+    defaults = Settings(_env_file=None)
+    out = tmp_path / "terms"
+
+    with pytest.raises(RuntimeError, match="LEGAL_COMPANY_NAME"):
+        publish_legal_v2.publish(out, settings=defaults, effective_at=date(2026, 9, 15), dry_run=True)
+    assert publish_legal_v2.publish(
+        out,
+        settings=defaults,
+        effective_at=date(2026, 9, 15),
+        dry_run=True,
+        allow_placeholder_identity=True,
     ) == (4, 0)
-    assert await db.scalar(select(func.count(TermsDocument.id))) == 1
-    legacy = await db.scalar(
-        select(TermsDocument).where(TermsDocument.doc_key == "privacy")
-    )
-    assert legacy is not None and legacy.retired_at is None
-
-    assert await publish_legal_v2.publish(
-        db, effective_at=effective_at, confirm=True
-    ) == (4, 0)
-    assert await db.scalar(select(func.count(TermsDocument.id))) == 5
-    db.expire_all()
-    legacy = await db.scalar(
-        select(TermsDocument).where(TermsDocument.doc_key == "privacy")
-    )
-    assert legacy is not None and legacy.retired_at == effective_at
-
-    assert await publish_legal_v2.publish(
-        db, effective_at=effective_at, confirm=True
-    ) == (0, 4)
-    assert await db.scalar(select(func.count(TermsDocument.id))) == 5
+    assert publish_legal_v2.placeholder_identity_fields(_settings()) == ()
