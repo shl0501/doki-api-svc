@@ -42,6 +42,7 @@ from app.models.shorts.shorts_like import ShortsLike
 from app.models.chatting.video_chatting import VideoChatting
 from app.models.character.character_video import CharacterVideo
 from app.models.character.character_video_trigger import CharacterVideoTrigger
+from app.models.system import AppConfig, Notice
 
 __all__ = [
     "CharacterVideo",
@@ -89,4 +90,6 @@ __all__ = [
     "UserCredit",
     "VideoChatting",
     "Voice",
+    "AppConfig",
+    "Notice",
 ]
