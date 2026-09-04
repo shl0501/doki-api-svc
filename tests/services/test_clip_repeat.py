@@ -13,19 +13,27 @@ def setup_function():
 
 # ── 규칙 자체 ────────────────────────────────────────────────────────
 
-def test_dominant_wins_even_if_repeated():
-    r = [("giggle", 92), ("smile", 60), ("happy", 55)]
+def test_only_candidate_wins_even_if_repeated():
+    """대안이 없으면 방금 쓴 것이라도 쓴다 — 그게 유일한 답이다.
+
+    예전에는 점수차(DOMINANT_GAP)로 이걸 판정했다. 프롬프트가 채점을 요구하지
+    않게 되면서 점수가 전부 0 으로 들어오고, 그러면 0-0 이 절대 간격을 넘지
+    못해 이 경로가 영영 죽는다. 판정 기준을 '대안이 있는가'로 옮겼다.
+    """
+    r = [("giggle", 0)]
     assert cp._apply_rules(r, recent=["giggle", "giggle"]) == "giggle"
+    # 1위 뒤가 none 뿐이어도 대안이 없는 것으로 본다.
+    assert cp._apply_rules([("giggle", 0), ("none", 0)], recent=["giggle"]) == "giggle"
 
 
-def test_close_scores_skip_the_recent_one():
-    r = [("giggle", 70), ("smile", 62), ("happy", 55)]
+def test_alternatives_skip_the_recent_one():
+    r = [("giggle", 0), ("smile", 0), ("happy", 0)]
     assert cp._apply_rules(r, recent=["giggle"]) == "smile"
     assert cp._apply_rules(r, recent=["giggle", "smile"]) == "happy"
 
 
 def test_all_recent_falls_back_to_speaking():
-    r = [("giggle", 70), ("smile", 62), ("happy", 55)]
+    r = [("giggle", 0), ("smile", 0), ("happy", 0)]
     assert cp._apply_rules(r, recent=["giggle", "smile", "happy"]) == "none"
 
 
