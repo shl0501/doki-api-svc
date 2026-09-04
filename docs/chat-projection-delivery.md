@@ -243,9 +243,9 @@ done
 
 for worker_role in assessment-worker turn-result-delivery-worker; do
   WORKER_ROLE="$worker_role" yq -e \
-    '.deploy.roles | any_c(.name == strenv(WORKER_ROLE) and .replace == "drain")' \
+    '.deploy.roles | any_c(.name == strenv(WORKER_ROLE) and .replace == "drain" and .env_profile == null)' \
     "deployments/$ENVIRONMENT/chat-svc.yaml" >/dev/null \
-    || die "CI-generated manifest의 worker 교체 정책이 drain이 아니다: $worker_role"
+    || die "CI-generated manifest의 worker가 profileless drain 계약과 다르다: $worker_role"
 done
 
 for forbidden_role in presentation-worker generation-worker; do
