@@ -1,7 +1,7 @@
 {
  "format": "dokilabs-seed/1",
- "exported_at": "2026-09-03T16:03:57+00:00",
- "alembic_revision": "046_opening_audio",
+ "exported_at": "2026-09-04T14:35:41+00:00",
+ "alembic_revision": "052_character_chapter_mode",
  "table_order": [
   "credit_package",
   "media",
@@ -7077,7 +7077,7 @@
      "여름 저녁의 바람, 라무네, 오래된 서점",
      "편의점 삼각김밥을 종류별로 다 먹어보는 게 이번 학기 목표다.",
      false,
-     true,
+     false,
      "ca032208-a974-58be-943f-c649315bea1d"
     ],
     [
@@ -7145,7 +7145,7 @@
      "여름 물냄새, 연승 중의 텐션, 게임 끝나고 마시는 콜라",
      "피시방 205번 자리만 고집한다. 그 자리에서 진 적이 없다고 믿는다.",
      false,
-     true,
+     false,
      "4f2bfbbb-5ddb-5377-8e7d-898f56c731ec"
     ],
     [
@@ -25883,81 +25883,11 @@
     "goal",
     "turn_limit",
     "chat_chapter_revision",
-    "synced_at"
+    "synced_at",
+    "mode",
+    "entry_stage"
    ],
    "rows": [
-    [
-     10,
-     "4a0d2292-c644-42ad-852f-97a892854fdd",
-     5,
-     1,
-     "lee-haeun-reunion-cafe",
-     "친해지기",
-     "우연히 다시 만난 자리에서 과거와 현재의 근황을 나눈다",
-     10,
-     "lee-haeun-reunion-cafe-v5",
-     "2026-09-03T13:19:40.620578+00:00"
-    ],
-    [
-     11,
-     "6eb9ae63-edb9-474f-98ce-53157c52098c",
-     5,
-     2,
-     "lee-haeun-date-bookstore",
-     "썸타기",
-     "함께한 기억과 지금의 취향을 구분하며 상호 호감을 확인한다",
-     10,
-     "lee-haeun-date-bookstore-v5",
-     "2026-09-03T13:19:40.620578+00:00"
-    ],
-    [
-     12,
-     "d6d0bf24-001e-4b74-9990-a1307f684c57",
-     5,
-     3,
-     "lee-haeun-date-home",
-     "고백하기",
-     "하루를 함께 보낸 뒤 지금의 선택을 새로 물으며 관계를 확정한다",
-     10,
-     "lee-haeun-date-home-v5",
-     "2026-09-03T13:19:40.620578+00:00"
-    ],
-    [
-     13,
-     "495aea8d-fd46-474b-a1b3-62d718020e03",
-     6,
-     1,
-     "han-somin-first-meeting-cafe",
-     "친해지기",
-     "처음 만난 자리에서 솔직한 호감과 서로의 표현 방식을 확인한다",
-     10,
-     "han-somin-first-meeting-cafe-v5",
-     "2026-09-03T13:19:40.644514+00:00"
-    ],
-    [
-     14,
-     "e9558ae6-4120-4e5c-a683-9d578d428cf6",
-     6,
-     2,
-     "han-somin-date-park",
-     "썸타기",
-     "서로 다른 감정 표현 방식을 경험하며 상호 호감을 확인한다",
-     10,
-     "han-somin-date-park-v5",
-     "2026-09-03T13:19:40.644514+00:00"
-    ],
-    [
-     15,
-     "75a6e87b-601b-4a5b-90bc-4dd8e71dd9d1",
-     6,
-     3,
-     "han-somin-date-rehearsal-room",
-     "고백하기",
-     "공연 준비와 실수까지 함께 나누며 구체적인 행동으로 관계를 확정한다",
-     10,
-     "han-somin-date-rehearsal-room-v5",
-     "2026-09-03T13:19:40.644514+00:00"
-    ],
     [
      1,
      "74d2ca6b-83b0-4cc4-94c2-5d61e0962166",
@@ -25967,8 +25897,10 @@
      "친해지기",
      "대화 속도와 취향을 확인하며 서로를 알아 간다",
      10,
-     "lee-seoyeon-first-meeting-cafe-v5",
-     "2026-09-03T13:19:40.553973+00:00"
+     "lee-seoyeon-first-meeting-cafe-v8",
+     "2026-09-04T14:35:26.120270+00:00",
+     "CHAPTER",
+     "STRANGER"
     ],
     [
      2,
@@ -25979,8 +25911,10 @@
      "썸타기",
      "해석의 차이를 존중하며 상호 호감을 확인한다",
      10,
-     "lee-seoyeon-first-date-exhibition-v5",
-     "2026-09-03T13:19:40.553973+00:00"
+     "lee-seoyeon-first-date-exhibition-v8",
+     "2026-09-04T14:35:26.120270+00:00",
+     "CHAPTER",
+     "ACQUAINTANCE"
     ],
     [
      3,
@@ -25991,8 +25925,52 @@
      "고백하기",
      "정돈되지 않은 일상을 나누고 서연의 속도를 존중하며 관계를 확정한다",
      10,
-     "lee-seoyeon-some-date-yajang-v5",
-     "2026-09-03T13:19:40.553973+00:00"
+     "lee-seoyeon-some-date-yajang-v8",
+     "2026-09-04T14:35:26.120270+00:00",
+     "CHAPTER",
+     "FLIRTING"
+    ],
+    [
+     4,
+     "682ec65a-47db-58ca-af00-37d625bda195",
+     3,
+     1,
+     null,
+     null,
+     null,
+     10,
+     null,
+     null,
+     "CHAPTER",
+     "STRANGER"
+    ],
+    [
+     5,
+     "3133331d-b81a-5c83-848b-5efee750b794",
+     3,
+     2,
+     null,
+     null,
+     null,
+     10,
+     null,
+     null,
+     "CHAPTER",
+     "ACQUAINTANCE"
+    ],
+    [
+     6,
+     "116c6f1e-d6ac-577a-bf77-de17474b5571",
+     3,
+     3,
+     null,
+     null,
+     null,
+     10,
+     null,
+     null,
+     "CHAPTER",
+     "FLIRTING"
     ],
     [
      7,
@@ -26003,8 +25981,10 @@
      "친해지기",
      "처음 만난 자리에서 주눅 들지 않고 다시 만날 여지를 만든다",
      10,
-     "park-sera-first-meeting-club-v6",
-     "2026-09-03T13:19:40.598340+00:00"
+     "park-sera-first-meeting-club-v11",
+     "2026-09-04T14:35:26.150437+00:00",
+     "CHAPTER",
+     "STRANGER"
     ],
     [
      8,
@@ -26015,8 +25995,10 @@
      "썸타기",
      "특별 대우와 선택권을 분리하며 상호 호감을 확인한다",
      10,
-     "park-sera-date-hotel-cafe-v6",
-     "2026-09-03T13:19:40.598340+00:00"
+     "park-sera-date-hotel-cafe-v11",
+     "2026-09-04T14:35:26.150437+00:00",
+     "CHAPTER",
+     "ACQUAINTANCE"
     ],
     [
      9,
@@ -26027,8 +26009,136 @@
      "고백하기",
      "공개된 자리의 체면과 마음을 함께 마주하며 통제 조건 없이 관계를 확정한다",
      10,
-     "park-sera-date-hotel-lounge-v6",
-     "2026-09-03T13:19:40.598340+00:00"
+     "park-sera-date-hotel-lounge-v11",
+     "2026-09-04T14:35:26.150437+00:00",
+     "CHAPTER",
+     "FLIRTING"
+    ],
+    [
+     10,
+     "4a0d2292-c644-42ad-852f-97a892854fdd",
+     5,
+     1,
+     "lee-haeun-reunion-cafe",
+     "친해지기",
+     "우연히 다시 만난 자리에서 과거와 현재의 근황을 나눈다",
+     10,
+     "lee-haeun-reunion-cafe-v9",
+     "2026-09-04T14:35:26.181424+00:00",
+     "CHAPTER",
+     "STRANGER"
+    ],
+    [
+     11,
+     "6eb9ae63-edb9-474f-98ce-53157c52098c",
+     5,
+     2,
+     "lee-haeun-date-bookstore",
+     "썸타기",
+     "함께한 기억과 지금의 취향을 구분하며 상호 호감을 확인한다",
+     10,
+     "lee-haeun-date-bookstore-v8",
+     "2026-09-04T14:35:26.181424+00:00",
+     "CHAPTER",
+     "ACQUAINTANCE"
+    ],
+    [
+     12,
+     "d6d0bf24-001e-4b74-9990-a1307f684c57",
+     5,
+     3,
+     "lee-haeun-date-home",
+     "고백하기",
+     "하루를 함께 보낸 뒤 지금의 선택을 새로 물으며 관계를 확정한다",
+     10,
+     "lee-haeun-date-home-v8",
+     "2026-09-04T14:35:26.181424+00:00",
+     "CHAPTER",
+     "FLIRTING"
+    ],
+    [
+     13,
+     "495aea8d-fd46-474b-a1b3-62d718020e03",
+     6,
+     1,
+     "han-somin-first-meeting-cafe",
+     "친해지기",
+     "처음 만난 자리에서 솔직한 호감과 서로의 표현 방식을 확인한다",
+     10,
+     "han-somin-first-meeting-cafe-v9",
+     "2026-09-04T14:35:26.211141+00:00",
+     "CHAPTER",
+     "STRANGER"
+    ],
+    [
+     14,
+     "e9558ae6-4120-4e5c-a683-9d578d428cf6",
+     6,
+     2,
+     "han-somin-date-park",
+     "썸타기",
+     "서로 다른 감정 표현 방식을 경험하며 상호 호감을 확인한다",
+     10,
+     "han-somin-date-park-v8",
+     "2026-09-04T14:35:26.211141+00:00",
+     "CHAPTER",
+     "ACQUAINTANCE"
+    ],
+    [
+     15,
+     "75a6e87b-601b-4a5b-90bc-4dd8e71dd9d1",
+     6,
+     3,
+     "han-somin-date-rehearsal-room",
+     "고백하기",
+     "공연 준비와 실수까지 함께 나누며 구체적인 행동으로 관계를 확정한다",
+     10,
+     "han-somin-date-rehearsal-room-v8",
+     "2026-09-04T14:35:26.211141+00:00",
+     "CHAPTER",
+     "FLIRTING"
+    ],
+    [
+     16,
+     "9ee7afad-e25b-51b0-9336-5c02d6bbdd8a",
+     7,
+     1,
+     null,
+     null,
+     null,
+     10,
+     null,
+     null,
+     "CHAPTER",
+     "STRANGER"
+    ],
+    [
+     17,
+     "ec6ed41b-3a8c-5f55-bdf7-c1c2f4e4169d",
+     7,
+     2,
+     null,
+     null,
+     null,
+     10,
+     null,
+     null,
+     "CHAPTER",
+     "ACQUAINTANCE"
+    ],
+    [
+     18,
+     "7acb72dd-2143-5fdd-ac88-354ab2790b8e",
+     7,
+     3,
+     null,
+     null,
+     null,
+     10,
+     null,
+     null,
+     "CHAPTER",
+     "FLIRTING"
     ],
     [
      19,
@@ -26039,8 +26149,10 @@
      "친해지기",
      "함께 공부하는 자리에서 서로를 개인으로 알아 갈 여지를 만든다",
      10,
-     "seo-jian-study-library-v6",
-     "2026-09-03T13:19:40.665793+00:00"
+     "seo-jian-study-library-v9",
+     "2026-09-04T14:35:26.242429+00:00",
+     "CHAPTER",
+     "STRANGER"
     ],
     [
      20,
@@ -26051,8 +26163,10 @@
      "썸타기",
      "공부 밖의 사적인 이야기를 나누며 서로의 호감을 확인한다",
      10,
-     "seo-jian-walk-campus-street-v6",
-     "2026-09-03T13:19:40.665793+00:00"
+     "seo-jian-walk-campus-street-v9",
+     "2026-09-04T14:35:26.242429+00:00",
+     "CHAPTER",
+     "ACQUAINTANCE"
     ],
     [
      21,
@@ -26063,80 +26177,80 @@
      "고백하기",
      "실수와 불안을 자기비난 대신 구체적인 책임으로 나누며 관계를 확정한다",
      10,
-     "seo-jian-date-walk-home-v6",
-     "2026-09-03T13:19:40.665793+00:00"
+     "seo-jian-date-walk-home-v9",
+     "2026-09-04T14:35:26.242429+00:00",
+     "CHAPTER",
+     "FLIRTING"
     ],
     [
+     22,
+     "0a7c5ad6-a7a4-42aa-b1a7-f582ee0d6afa",
+     2,
      4,
-     "682ec65a-47db-58ca-af00-37d625bda195",
-     3,
-     1,
+     "lee-seoyeon-video-call",
+     "영상통화",
+     "연인이 된 뒤 배경을 골라 이서연과 자유롭게 통화한다",
      null,
-     null,
-     null,
-     null,
-     null,
-     null
+     "lee-seoyeon-video-call-v1",
+     "2026-09-04T14:35:26.120270+00:00",
+     "FREE_CHAT",
+     "DATING"
     ],
     [
+     23,
+     "a7c0f1e2-5d3b-4c9e-9f21-7b6e2d4c8a10",
+     4,
+     4,
+     "park-sera-video-call",
+     "영상통화",
+     "연인이 된 뒤 배경을 골라 세라와 자유롭게 통화한다",
+     null,
+     "park-sera-video-call-v1",
+     "2026-09-04T14:35:26.150437+00:00",
+     "FREE_CHAT",
+     "DATING"
+    ],
+    [
+     24,
+     "ca9ccf9d-bdf1-428c-b010-9bf2728c06ba",
      5,
-     "3133331d-b81a-5c83-848b-5efee750b794",
-     3,
-     2,
+     4,
+     "lee-haeun-video-call",
+     "영상통화",
+     "연인이 된 뒤 배경을 골라 이하은과 자유롭게 통화한다",
      null,
-     null,
-     null,
-     null,
-     null,
-     null
+     "lee-haeun-video-call-v1",
+     "2026-09-04T14:35:26.181424+00:00",
+     "FREE_CHAT",
+     "DATING"
     ],
     [
+     25,
+     "754c4f04-d557-4b10-a025-9550766b57e7",
      6,
-     "116c6f1e-d6ac-577a-bf77-de17474b5571",
-     3,
-     3,
+     4,
+     "han-somin-video-call",
+     "영상통화",
+     "연인이 된 뒤 배경을 골라 한소민과 자유롭게 통화한다",
      null,
-     null,
-     null,
-     null,
-     null,
-     null
+     "han-somin-video-call-v1",
+     "2026-09-04T14:35:26.211141+00:00",
+     "FREE_CHAT",
+     "DATING"
     ],
     [
-     16,
-     "9ee7afad-e25b-51b0-9336-5c02d6bbdd8a",
-     7,
-     1,
+     26,
+     "9780c8c6-9beb-4ed8-af13-1bc067105012",
+     8,
+     4,
+     "seo-jian-video-call",
+     "영상통화",
+     "연인이 된 뒤 배경을 골라 서지안과 자유롭게 통화한다",
      null,
-     null,
-     null,
-     null,
-     null,
-     null
-    ],
-    [
-     17,
-     "ec6ed41b-3a8c-5f55-bdf7-c1c2f4e4169d",
-     7,
-     2,
-     null,
-     null,
-     null,
-     null,
-     null,
-     null
-    ],
-    [
-     18,
-     "7acb72dd-2143-5fdd-ac88-354ab2790b8e",
-     7,
-     3,
-     null,
-     null,
-     null,
-     null,
-     null,
-     null
+     "seo-jian-video-call-v1",
+     "2026-09-04T14:35:26.242429+00:00",
+     "FREE_CHAT",
+     "DATING"
     ]
    ]
   },
