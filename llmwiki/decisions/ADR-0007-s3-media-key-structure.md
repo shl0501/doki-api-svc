@@ -100,7 +100,12 @@ characters/42/chat/room-551/9c22…af/original.jpg
 # Evidence
 
 - 스키마: `shorts.character_id`·`gallery.character_id`·`character_media.character_id`·`video_chatting.character_id` 직접 종속, `chatting_media`는 `chatting_room.character_id`로 간접 종속. `media`(논리)–`file_store`(변형) 분리와 `file_store.length`(재생시간) 필드.
-- 구성: CloudFront OAC + 버킷 Block Public Access, CDN 도메인 `d2vnjr9ky4ygi1.cloudfront.net`로만 공개 읽기(대화에서 200/403 확인). CloudFront는 signed URL 미설정 시 URL 보유자 모두에게 공개.
+- 구성: CloudFront OAC + 버킷 Block Public Access, CDN 도메인으로만 공개 읽기(대화에서 200/403 확인). CloudFront는 signed URL 미설정 시 URL 보유자 모두에게 공개.
+- 버킷·CDN은 **환경별로 하나씩** 있고 terraform이 만든다 — 버킷 `dokilabs-influencer-<env>-media`(infra `modules/asset-store`, 10-data), CDN + `cdn.<domain>` 별칭(`modules/static-cdn`, 20-platform `media-cdn.tf`). 근거는 infra `docs/decisions/v3/005-media-layer-back-in-terraform.md`.
+  - 그전에는 dev·prod가 `dokilabs-media-prod` 한 벌을 공유했고 CDN이 terraform 밖이었다. 그래서 CORS 설정이 선언될 자리가 없어 브라우저의 `fetch()`가 조용히 막혀 있었다(웹의 통화 클립 캐시가 100% 미스).
+  - `dokilabs-media-prod`는 레거시 backend2(`api.shl0501.store`, 출하된 iOS Release가 보는 스택)가 쓰는 버킷으로 코드 밖에 남는다. 이름에 `-prod`가 붙어 있지만 terraform의 prod 환경이 아니다.
+- CORS: CloudFront 응답 헤더 정책(ACAO `*`, `GET/HEAD/OPTIONS`, `origin_override = true`) + 버킷 CORS 구성. `origin_override`가 필수다 — 캐시 정책(CachingOptimized)이 `Origin`을 캐시 키에 넣지 않으므로 엣지가 응답 시점에 덮어써야 캐시 히트에도 ACAO가 붙는다. 버킷 CORS는 프리플라이트용(엣지 정책만으로는 OPTIONS가 오리진까지 가고 S3가 403을 준다).
+- `CDN_BASE_URL`은 배포의 기본 도메인이 아니라 `cdn.<domain>` 별칭으로 조립한다 — 응답 URL 일부가 DB에 저장되므로(`character_stage.opening_audio_url`) 배포를 재생성하면 바뀌는 이름을 박으면 저장된 URL이 죽는다.
 - 현행 코드: `app/services/storage/s3.py`의 `put_bytes`가 호출자가 만든 key를 그대로 쓰고(전역 prefix 없음 — 버킷 루트가 곧 `characters/`·`tts/`), `public_url`이 `CDN_BASE_URL` 기준으로 공개 URL을 합성. 관리자 업로드(`upload`/`list_assets`/`delete_asset`)는 백오피스 레포로 이관됐다.
 
 # Accepted Downsides And Technical Debt
@@ -109,6 +114,7 @@ characters/42/chat/room-551/9c22…af/original.jpg
 - 관리자 UI(HTML)는 백엔드에서 제거했다. 관리자 화면은 프론트엔드가 이 API를 소비해 구현한다.
 - DB 필터링은 "누가 URL을 받는가"만 통제한다. 한번 유출된 CDN URL은 해당 object가 삭제될 때까지 인증 없이 접근 가능하다. 이 리스크를 감수한다.
 - 경로만으로는 어떤 `media`인지 알 수 없어(UUID) 운영 시 DB 조회가 필요하다. 의도된 tradeoff다.
+- `character_stage.opening_audio_url`만 "key가 진실" 원칙의 예외다 — 조립된 절대 URL을 컬럼에 그대로 저장한다(`scripts/build_opening_audio.py`). 그래서 이 값만 환경을 따라오지 못해 `scripts/seed.py`가 적재 시점에 그 환경의 `CDN_BASE_URL`로 다시 씌운다(`CDN_URL_COLUMNS`). 컬럼을 key 저장 + 응답 시 조립으로 바꾸면 그 장치는 필요 없어진다.
 
 # Must Preserve
 
@@ -119,14 +125,15 @@ characters/42/chat/room-551/9c22…af/original.jpg
 
 # Reconsider When
 
-- 유출된 CDN URL로 인한 유료 콘텐츠 무단 접근이 실질 위험이 될 때 → CloudFront signed URL을 도입하고, 이때 signed 대상만 `private/` 같은 별도 prefix/behavior로 분리한다.
+- 유출된 CDN URL로 인한 유료 콘텐츠 무단 접근이 실질 위험이 될 때 → CloudFront signed URL을 도입하고, 이때 signed 대상만 `private/` 같은 별도 prefix/behavior로 분리한다. 배포가 이제 terraform 안에 있으므로 behavior 추가는 `modules/static-cdn` 수정이고, 그때 CORS 정책의 ACAO `*`도 함께 재검토한다(공개 전제가 깨지므로).
 - 캐릭터에 종속되지 않는 전역/시스템 미디어가 도입될 때(예: 앱 공용 배너).
 - 스트리밍(HLS/DASH)이나 이미지 리사이즈 파생이 대량 variant를 만들어 variant 명명·폴더 규약 확장이 필요할 때.
 - 멀티 리전·멀티 버킷이나 저장소 교체가 요구될 때.
 
 # Related Code And Documents
 
-- `app/services/storage/s3.py`, `app/api/routes/admin.py`
+- `app/services/storage/s3.py`, `app/api/routes/admin.py`, `scripts/seed.py`(`CDN_URL_COLUMNS`·`_rehost_cdn`)
+- infra 레포: `modules/asset-store`, `modules/static-cdn`, `envs/<env>/20-platform/media-cdn.tf`, `docs/decisions/v3/005-media-layer-back-in-terraform.md`
 - `app/models/media`, `app/models/character/character_media.py`, `app/models/shorts`, `app/models/gallery`
 - [ADR-0003 ERD v2 Restructure](ADR-0003-erd-v2-restructure.md)
 - [ADR-0006 Pragmatic Layered](ADR-0006-pragmatic-layered.md)

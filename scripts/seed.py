@@ -9,6 +9,9 @@
 
 회원·대화·로그처럼 사람마다 다른(그리고 개인정보인) 테이블은 어느 쪽에도 담지 않는다.
 
+번들에 담긴 CDN 절대 URL 은 적재할 때 이 환경의 CDN_BASE_URL 로 다시 씌운다
+(CDN_URL_COLUMNS). 번들은 어느 환경의 DB 에서 뽑았든 다른 환경에 그대로 들어가야 한다.
+
 실행:
   uv run python -m scripts.seed export                 # 현재 DB → data/seed/content.json
   uv run python -m scripts.seed load                   # 번들 + 약관 → DB (멱등)
@@ -34,6 +37,7 @@ from datetime import date, datetime, time, timezone
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from sqlalchemy import MetaData, Table, create_engine, delete, func, inspect, select, update
 from sqlalchemy.engine import Engine
@@ -97,6 +101,16 @@ EXCLUDED_TABLES = [
     "event_log",
     "alembic_version",
 ]
+
+#: CDN 절대 URL 이 값으로 그대로 담기는 컬럼.
+#:
+#: 다른 미디어 URL 은 번들에 호스트가 없다 — DB 는 상대 키(file_store.key)만 갖고 응답
+#: 시점에 storage.public_url() 이 CDN_BASE_URL 을 붙인다(ADR-0007: key 가 조회의 진실).
+#: 이 컬럼만 예외로 조립된 URL 을 그대로 저장한다(scripts/build_opening_audio.py).
+#:
+#: 그래서 이 값만 환경을 따라오지 못한다. 적재할 때 다시 씌워 번들의 이식성을 지킨다.
+#: 컬럼을 키 저장으로 바꾸면 이 목록은 비워도 된다.
+CDN_URL_COLUMNS = {"character_stage": ("opening_audio_url",)}
 
 #: authored 시드. 정본이 DB 스냅샷이 아니라 레포의 파일이고, 버전이 불변이라 번들의
 #: "id 기준 skip · --replace 로 비움" 방식이 맞지 않는 테이블. 로더가 따로 있다(load_terms).
@@ -365,6 +379,21 @@ def _decode(value: Any, column) -> Any:
     return value
 
 
+def _rehost_cdn(value: Any, cdn_base: str) -> Any:
+    """절대 URL 의 호스트를 이 환경의 CDN 으로 바꾼다. 경로·쿼리는 그대로 둔다.
+
+    CDN_BASE_URL 이 비어 있으면(로컬에서 CDN 없이 띄운 경우) 손대지 않는다 — 값을
+    망가뜨리는 것보다 원래 호스트로 남는 게 낫다.
+    """
+    if not isinstance(value, str) or not value.startswith(("http://", "https://")):
+        return value
+    if not cdn_base.strip():
+        return value
+    parsed = urlsplit(value)
+    tail = parsed.path if not parsed.query else f"{parsed.path}?{parsed.query}"
+    return f"{cdn_base.rstrip('/')}/{tail.lstrip('/')}"
+
+
 def _alembic_revision(conn) -> str | None:
     if "alembic_version" not in inspect(conn.engine).get_table_names():
         return None
@@ -457,6 +486,8 @@ def cmd_load(
             f"약관은 {terms_dir}/ 로만 넣습니다."
         )
 
+    cdn_base = get_settings().cdn_base_url
+
     engine = _engine()
     conn = _connect_or_die(engine)
     _, ordered = _reflect(engine, names)
@@ -502,17 +533,25 @@ def cmd_load(
                         tuple(r) for r in conn.execute(select(*table.primary_key.columns)).all()
                     }
 
+                # 번들이 다른 환경에서 뽑혔을 수 있다 — 담긴 CDN 절대 URL 을 이 환경 것으로.
+                rehost = [c for c in CDN_URL_COLUMNS.get(table.name, ()) if c in common]
+
                 payload = []
                 skipped = 0
+                rehosted = 0
                 for raw in spec["rows"]:
                     if pk and existing:
                         key = tuple(raw[index[c]] for c in pk if c in index)
                         if len(key) == len(pk) and key in existing:
                             skipped += 1
                             continue
-                    payload.append(
-                        {c: _decode(raw[index[c]], db_cols[c]) for c in common}
-                    )
+                    row = {c: _decode(raw[index[c]], db_cols[c]) for c in common}
+                    for c in rehost:
+                        moved = _rehost_cdn(row[c], cdn_base)
+                        if moved != row[c]:
+                            rehosted += 1
+                        row[c] = moved
+                    payload.append(row)
 
                 if payload and not dry_run:
                     for start in range(0, len(payload), 500):
@@ -522,6 +561,8 @@ def cmd_load(
                 inserted_total += len(payload)
                 skipped_total += skipped
                 note = f" (컬럼 {len(dropped)}개 무시: {', '.join(dropped)})" if dropped else ""
+                if rehosted:
+                    note += f" (CDN 호스트 재설정 {rehosted}개 -> {cdn_base})"
                 print(f"  {table.name:<28} +{len(payload):<6} skip {skipped:<6}{note}")
 
             # authored 약관은 같은 트랜잭션에서 잇는다. 파일과 게시본이 어긋나면 사람이
