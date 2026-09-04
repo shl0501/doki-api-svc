@@ -322,13 +322,15 @@ class ChatStreamLedger:
         if attempt < turn.generation_attempt:
             return AttemptBindingOutcome.OBSOLETE
 
+        if (
+            turn.generation_attempt > 0
+            and run_id is not None
+            and turn.chat_svc_run_id is not None
+            and run_id != turn.chat_svc_run_id
+        ):
+            raise GenerationIdentityConflict("terminal run identity conflicts")
+
         if attempt == turn.generation_attempt:
-            if (
-                run_id is not None
-                and turn.chat_svc_run_id is not None
-                and run_id != turn.chat_svc_run_id
-            ):
-                raise GenerationIdentityConflict("terminal run identity conflicts")
             if (
                 generation_job_id != turn.generation_job_id
                 or GenerationExecutionMode(execution_mode).value != turn.execution_mode

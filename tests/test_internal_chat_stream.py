@@ -161,6 +161,15 @@ async def _history(maker, room_id: int) -> list[ChattingHistory]:
         )
 
 
+def _terminal_logs(caplog) -> list[logging.LogRecord]:
+    return [
+        record
+        for record in caplog.records
+        if record.name == internal_chat_stream.__name__
+        and record.message.startswith("chat stream terminal")
+    ]
+
+
 async def test_missing_or_wrong_token_is_rejected(client, maker):
     _, member_id, _ = await _seed_turn(maker)
     body = _body(member_id)
@@ -402,7 +411,7 @@ async def test_retry_attempt_after_retryable_failure_is_accepted(
 
 
 async def test_stale_attempt_is_acknowledged_as_obsolete_without_side_effects(
-    client, maker, monkeypatch
+    client, maker, monkeypatch, caplog
 ):
     turn_id, member_id, room_id = await _seed_turn(maker, accepted=("job-2", 2))
     finalized: list = []
@@ -413,11 +422,12 @@ async def test_stale_attempt_is_acknowledged_as_obsolete_without_side_effects(
     )
     history_count = len(await _history(maker, room_id))
 
-    response = await client.post(
-        PATH,
-        json=_body(member_id, job_id="job-1", attempt=1),
-        headers={"X-RQC-Internal-Token": TOKEN},
-    )
+    with caplog.at_level(logging.INFO, logger=internal_chat_stream.__name__):
+        response = await client.post(
+            PATH,
+            json=_body(member_id, job_id="job-1", attempt=1),
+            headers={"X-RQC-Internal-Token": TOKEN},
+        )
     assert response.status_code == 200
     assert response.json() == {"outcome": "obsolete"}
 
@@ -426,23 +436,11 @@ async def test_stale_attempt_is_acknowledged_as_obsolete_without_side_effects(
     assert turn.generation_attempt == 2
     assert len(await _history(maker, room_id)) == history_count
     assert finalized == []
+    assert _terminal_logs(caplog) == []
 
 
-async def test_different_job_on_same_attempt_is_409(client, maker):
-    _, member_id, room_id = await _seed_turn(maker, accepted=("job-1", 1))
-
-    response = await client.post(
-        PATH,
-        json=_body(member_id, job_id="job-other", attempt=1),
-        headers={"X-RQC-Internal-Token": TOKEN},
-    )
-    assert response.status_code == 409
-    assert response.json()["detail"]["code"] == "GENERATION_IDENTITY_CONFLICT"
-    assert await _history(maker, room_id) == []
-
-
-async def test_different_run_on_same_attempt_is_identity_conflict(
-    client, maker, monkeypatch
+async def test_different_job_on_same_attempt_is_409(
+    client, maker, monkeypatch, caplog
 ):
     _, member_id, room_id = await _seed_turn(maker, accepted=("job-1", 1))
     finalized: list = []
@@ -452,16 +450,168 @@ async def test_different_run_on_same_attempt_is_identity_conflict(
         lambda *a, **k: finalized.append((a, k)),
     )
 
-    response = await client.post(
-        PATH,
-        json=_body(member_id, run_id="run-other"),
-        headers={"X-RQC-Internal-Token": TOKEN},
+    with caplog.at_level(logging.INFO, logger=internal_chat_stream.__name__):
+        response = await client.post(
+            PATH,
+            json=_body(member_id, job_id="job-other", attempt=1),
+            headers={"X-RQC-Internal-Token": TOKEN},
+        )
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "GENERATION_IDENTITY_CONFLICT"
+    assert await _history(maker, room_id) == []
+    assert finalized == []
+    assert _terminal_logs(caplog) == []
+
+
+async def test_forbidden_attempt_jump_is_identity_conflict_without_side_effects(
+    client, maker, monkeypatch, caplog
+):
+    _, member_id, room_id = await _seed_turn(maker, accepted=("job-1", 1))
+    finalized: list = []
+    monkeypatch.setattr(
+        internal_chat_stream.chat_svc,
+        "schedule_finalize",
+        lambda *a, **k: finalized.append((a, k)),
     )
+
+    with caplog.at_level(logging.INFO, logger=internal_chat_stream.__name__):
+        response = await client.post(
+            PATH,
+            json=_body(member_id, job_id="job-3", attempt=3),
+            headers={"X-RQC-Internal-Token": TOKEN},
+        )
 
     assert response.status_code == 409
     assert response.json()["detail"]["code"] == "GENERATION_IDENTITY_CONFLICT"
     assert await _history(maker, room_id) == []
     assert finalized == []
+    assert _terminal_logs(caplog) == []
+
+
+async def test_different_run_on_same_attempt_is_identity_conflict(
+    client, maker, monkeypatch, caplog
+):
+    _, member_id, room_id = await _seed_turn(maker, accepted=("job-1", 1))
+    finalized: list = []
+    monkeypatch.setattr(
+        internal_chat_stream.chat_svc,
+        "schedule_finalize",
+        lambda *a, **k: finalized.append((a, k)),
+    )
+
+    with caplog.at_level(logging.INFO, logger=internal_chat_stream.__name__):
+        response = await client.post(
+            PATH,
+            json=_body(member_id, run_id="run-other"),
+            headers={"X-RQC-Internal-Token": TOKEN},
+        )
+
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "GENERATION_IDENTITY_CONFLICT"
+    assert await _history(maker, room_id) == []
+    assert finalized == []
+    assert _terminal_logs(caplog) == []
+
+
+async def test_stale_run_on_retry_is_identity_conflict_without_side_effects(
+    client, maker, monkeypatch, caplog
+):
+    turn_id, member_id, room_id = await _seed_turn(maker, accepted=("job-1", 1))
+    finalized: list = []
+    monkeypatch.setattr(
+        internal_chat_stream.chat_svc,
+        "schedule_finalize",
+        lambda *a, **k: finalized.append((a, k)),
+    )
+    headers = {"X-RQC-Internal-Token": TOKEN}
+
+    failed = await client.post(
+        PATH,
+        json=_body(member_id, event_type="failed", event_id=5),
+        headers=headers,
+    )
+    assert failed.status_code == 200
+    caplog.clear()
+
+    with caplog.at_level(logging.INFO, logger=internal_chat_stream.__name__):
+        response = await client.post(
+            PATH,
+            json=_body(
+                member_id,
+                job_id="job-2",
+                attempt=2,
+                event_id=12,
+                run_id="run-other",
+            ),
+            headers=headers,
+        )
+
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "GENERATION_IDENTITY_CONFLICT"
+    turn = await _turn(maker, turn_id)
+    assert turn.status == StreamTurnStatus.FAILED
+    assert turn.generation_attempt == 1
+    assert turn.generation_job_id == "job-1"
+    assert await _history(maker, room_id) == []
+    assert finalized == []
+    assert _terminal_logs(caplog) == []
+
+
+async def test_concurrent_attempt_advance_reclassifies_current_delivery_as_obsolete(
+    client, maker, monkeypatch, caplog
+):
+    turn_id, member_id, room_id = await _seed_turn(maker, accepted=("job-1", 1))
+    finalized: list = []
+    monkeypatch.setattr(
+        internal_chat_stream.chat_svc,
+        "schedule_finalize",
+        lambda *a, **k: finalized.append((a, k)),
+    )
+    persist_terminal = internal_chat_stream.persist_terminal
+
+    async def advance_before_persist(*args, **kwargs):
+        async with maker() as db:
+            turn = await ChatStreamLedger.lock_terminal(db, turn_id=turn_id)
+            assert turn is not None
+            await ChatStreamLedger.record_terminal_failure(
+                db,
+                turn=turn,
+                event_id=10,
+                attempt=1,
+                code="RETRYABLE_FAILURE",
+                retryable=True,
+            )
+            await ChatStreamLedger.record_accepted(
+                db,
+                turn_id=turn_id,
+                event_id=11,
+                generation_job_id="job-2",
+                attempt=2,
+                execution_mode=GenerationExecutionMode.WORKER,
+            )
+            await db.commit()
+        return await persist_terminal(*args, **kwargs)
+
+    monkeypatch.setattr(
+        internal_chat_stream, "persist_terminal", advance_before_persist
+    )
+
+    with caplog.at_level(logging.INFO, logger=internal_chat_stream.__name__):
+        response = await client.post(
+            PATH,
+            json=_body(member_id, job_id="job-1", attempt=1, event_id=9),
+            headers={"X-RQC-Internal-Token": TOKEN},
+        )
+
+    assert response.status_code == 200
+    assert response.json() == {"outcome": "obsolete"}
+    turn = await _turn(maker, turn_id)
+    assert turn.status == StreamTurnStatus.STREAMING
+    assert turn.generation_attempt == 2
+    assert turn.generation_job_id == "job-2"
+    assert await _history(maker, room_id) == []
+    assert finalized == []
+    assert _terminal_logs(caplog) == []
 
 
 async def test_output_ready_after_failed_same_attempt_is_409(client, maker, monkeypatch):

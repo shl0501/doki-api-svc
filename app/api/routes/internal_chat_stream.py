@@ -177,6 +177,21 @@ async def _ensure_attempt_bound(
     return outcome
 
 
+async def _attempt_binding_or_409(
+    turn: ChatStreamTurn, body: TerminalDeliveryBody
+) -> AttemptBindingOutcome:
+    try:
+        return await _ensure_attempt_bound(turn, body)
+    except GenerationIdentityConflict as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "GENERATION_IDENTITY_CONFLICT",
+                "message": str(exc),
+            },
+        ) from exc
+
+
 @router.post(
     "/turns/terminal",
     response_model=TerminalDeliveryResponse,
@@ -194,16 +209,7 @@ async def apply_terminal(
     _require_internal_token(x_rqc_internal_token)
     member_id = _member_id(body.user_id)
     turn = await _resolve_turn(member_id, body.client_message_id.strip())
-    try:
-        binding_outcome = await _ensure_attempt_bound(turn, body)
-    except GenerationIdentityConflict as exc:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail={
-                "code": "GENERATION_IDENTITY_CONFLICT",
-                "message": str(exc),
-            },
-        ) from exc
+    binding_outcome = await _attempt_binding_or_409(turn, body)
     if binding_outcome is AttemptBindingOutcome.OBSOLETE:
         return TerminalDeliveryResponse(outcome="obsolete")
     occurred_at = body.occurred_at or datetime.now(UTC)
@@ -243,6 +249,11 @@ async def apply_terminal(
         "projection_lag_ms": projection_lag_ms,
     }
     if outcome is TerminalPersistenceOutcome.REJECTED:
+        # `persist_terminal` rechecks attempt/job identity while holding the row lock.
+        # A newer attempt may therefore supersede the earlier binding classification.
+        binding_outcome = await _attempt_binding_or_409(turn, body)
+        if binding_outcome is AttemptBindingOutcome.OBSOLETE:
+            return TerminalDeliveryResponse(outcome="obsolete")
         logger.info("chat stream terminal delivery rejected", extra=log_extra)
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
