@@ -168,6 +168,7 @@ async def test_inactive_character_chapters_are_404(client, db):
         mode="CHAPTER",
         entry_stage="STRANGER",
         title="1장",
+        turn_limit=15,
     ))
     await db.flush()
 

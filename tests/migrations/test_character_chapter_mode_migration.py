@@ -60,6 +60,7 @@ def test_upgrade_backfills_mode_and_entry_stage(migration_db):
     [
         (1, "UNKNOWN", "STRANGER", 15),
         (1, "CHAPTER", "DATING", 15),
+        (1, "CHAPTER", "STRANGER", None),
         (4, "FREE_CHAT", "DATING", 15),
     ],
 )

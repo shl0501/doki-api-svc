@@ -1,7 +1,9 @@
 import uuid
 from datetime import UTC, datetime
 
+import pytest
 from sqlalchemy import inspect
+from sqlalchemy.exc import IntegrityError
 
 # 어드민 DTO(AdminCharacter*)는 backoffice 저장소 소유로 이관됐다 — 그쪽 스위트가 검증한다.
 from app.api.schemas.chapter import ChapterItem, ChapterSyncResponse
@@ -22,9 +24,9 @@ async def test_models_issue_uuid_identity_and_allow_empty_catalog_content(db):
     db.add(character)
     await db.flush()
     chapters = [
-        CharacterChapter(character_id=character.id, number=1, mode="CHAPTER", entry_stage="STRANGER", chapter_slug=None),
-        CharacterChapter(character_id=character.id, number=2, mode="CHAPTER", entry_stage="ACQUAINTANCE", chapter_slug=""),
-        CharacterChapter(character_id=character.id, number=3, mode="CHAPTER", entry_stage="FLIRTING", chapter_slug="duplicate"),
+        CharacterChapter(character_id=character.id, number=1, mode="CHAPTER", entry_stage="STRANGER", chapter_slug=None, turn_limit=15),
+        CharacterChapter(character_id=character.id, number=2, mode="CHAPTER", entry_stage="ACQUAINTANCE", chapter_slug="", turn_limit=15),
+        CharacterChapter(character_id=character.id, number=3, mode="CHAPTER", entry_stage="FLIRTING", chapter_slug="duplicate", turn_limit=15),
         CharacterChapter(character_id=character.id, number=4, mode="FREE_CHAT", entry_stage="DATING", chapter_slug="duplicate"),
         CharacterChapter(character_id=character.id, number=5, mode="FREE_CHAT", entry_stage="DATING", chapter_slug="x" * 1000),
     ]
@@ -42,7 +44,24 @@ async def test_models_issue_uuid_identity_and_allow_empty_catalog_content(db):
     ]
     assert chapters[0].title is None
     assert chapters[0].goal is None
-    assert chapters[0].turn_limit is None
+    assert chapters[0].turn_limit == 15
+
+
+async def test_chapter_contract_rejects_null_turn_limit_for_progression(db):
+    voice = Voice(description="chapter constraint test")
+    character = Character(voice=voice, name="테스트")
+    character.chapters.append(
+        CharacterChapter(
+            number=1,
+            mode="CHAPTER",
+            entry_stage="STRANGER",
+            turn_limit=None,
+        )
+    )
+    db.add(character)
+
+    with pytest.raises(IntegrityError):
+        await db.flush()
 
 
 def test_chapter_model_exposes_final_constraints():
