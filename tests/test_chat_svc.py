@@ -1,4 +1,5 @@
 import asyncio
+import json
 import logging
 from uuid import UUID
 
@@ -242,6 +243,59 @@ async def test_finalize_run_maps_settlement_fields():
         assert settled.reason_codes == ("MISSION_DONE",)
         assert settled.next_chapter_uid == _UID
         assert settled.dialogue is None
+    finally:
+        chat_svc.set_transport(None)
+        await client.aclose()
+
+
+async def test_close_run_on_exit_abandons_a_gated_chapter():
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if request.method == "GET":
+            return httpx.Response(
+                200,
+                json={"chapter": {"status": "ACTIVE", "turnLimit": 10}},
+            )
+        assert request.url.path == "/v1/runs/run-1/abandon"
+        return httpx.Response(200, json={"chapter": {"status": "ABANDONED"}})
+
+    client, rest = _injected(handler)
+    chat_svc.set_transport(rest)
+    try:
+        assert await chat_svc.close_run_on_exit(1, "run-1") is True
+        assert [(request.method, request.url.path) for request in requests] == [
+            ("GET", "/v1/runs/run-1"),
+            ("POST", "/v1/runs/run-1/abandon"),
+        ]
+    finally:
+        chat_svc.set_transport(None)
+        await client.aclose()
+
+
+async def test_close_run_on_exit_ends_free_chat():
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if request.method == "GET":
+            return httpx.Response(
+                200,
+                json={"chapter": {"status": "ACTIVE", "turnLimit": None}},
+            )
+        assert request.url.path == "/v1/runs/run-1/end"
+        assert len(json.loads(request.content)["clientActionId"]) == 32
+        return httpx.Response(200, json={"chapter": {"status": "COMPLETED"}})
+
+    client, rest = _injected(handler)
+    chat_svc.set_transport(rest)
+    try:
+        assert await chat_svc.close_run_on_exit(1, "run-1") is True
+        assert [(request.method, request.url.path) for request in requests] == [
+            ("GET", "/v1/runs/run-1"),
+            ("POST", "/v1/runs/run-1/end"),
+        ]
     finally:
         chat_svc.set_transport(None)
         await client.aclose()

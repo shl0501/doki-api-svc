@@ -191,39 +191,58 @@ async def _finalize_raw(member_id: int, run_id: str) -> dict | None:
     return None
 
 
-async def abandon_run(member_id: int, run_id: str) -> bool:
-    """통화를 중간에 떠났다. 정산하지 않고 닫는다.
+async def close_run_on_exit(member_id: int, run_id: str) -> bool:
+    """사용자 나가기를 run 종류에 맞는 무정산 종료 명령으로 보낸다.
 
-    앱은 나가기 전에 "이번 도전은 여기서 끝나고, 이어서 하려면 처음부터 다시
-    도전해야 한다"고 알린다. 그런데 나가는 동작이 화면만 닫고 서버에는 아무것도
-    보내지 않아, 다시 들어오면 열린 run 을 그대로 이어받았다 — 사흘 뒤에 들어와도
-    여섯 턴째 한가운데로 떨어지고, 남은 턴은 네 턴뿐이다.
+    챕터 도전은 `/abandon`으로 `ABANDONED` 처리해 재도전을 열고, 관계 완주 뒤
+    FREE_CHAT은 `/end`로 `COMPLETED` 처리한다. 판별 기준은 로컬 stage나 문자열
+    mode가 아니라 chat-svc 계약의 `chapter.turnLimit` 부재 여부다.
 
-    정산(finalize)으로 닫지 않는 이유: 판정은 나눈 이야기를 보고 매기므로 두 마디
-    하고 나간 판을 정산하면 언제나 FAIL 이 된다. 그건 "없던 일"이 아니라 "졌다"다.
-
-    실패해도 통화 종료 자체는 막지 않는다 — 사용자는 이미 나가는 중이고, 닫히지
-    않은 run 은 다음 진입에서 이어질 뿐 데이터가 깨지지는 않는다.
+    실패해도 로컬 통화 종료 자체는 막지 않는다. 사용자는 이미 나가는 중이며,
+    호출부는 기존 정책대로 실패를 로그로만 남긴다.
     """
     rest = _rest()
     if not rest.configured:
         return False
     try:
+        current = await rest.get(ChatSvcRest.run_path(run_id), member_id=member_id)
+        if current is None or current.status_code != 200:
+            logger.warning(
+                "chat_svc.exit_read status=%s run=%s",
+                None if current is None else current.status_code,
+                run_id,
+            )
+            return False
+        chapter = current.json().get("chapter")
+        if not isinstance(chapter, dict) or "turnLimit" not in chapter:
+            logger.warning("chat_svc.exit_invalid_contract run=%s", run_id)
+            return False
+        turn_limit = chapter["turnLimit"]
+        if turn_limit is None:
+            action = "end"
+            payload = {"clientActionId": uuid.uuid4().hex}
+        elif isinstance(turn_limit, int) and not isinstance(turn_limit, bool) and turn_limit > 0:
+            action = "abandon"
+            payload = {}
+        else:
+            logger.warning("chat_svc.exit_invalid_turn_limit run=%s", run_id)
+            return False
         res = await rest.post(
-            ChatSvcRest.run_path(run_id, "abandon"),
+            ChatSvcRest.run_path(run_id, action),
             member_id=member_id,
-            json={},
+            json=payload,
         )
         if res is not None and res.status_code == 200:
-            logger.info("chat_svc.abandoned run=%s", run_id)
+            logger.info("chat_svc.exit_closed action=%s run=%s", action, run_id)
             return True
         logger.warning(
-            "chat_svc.abandon status=%s run=%s",
+            "chat_svc.exit_close status=%s action=%s run=%s",
             None if res is None else res.status_code,
+            action,
             run_id,
         )
     except Exception:  # noqa: BLE001
-        logger.warning("chat_svc.abandon_failed run=%s", run_id, exc_info=True)
+        logger.warning("chat_svc.exit_close_failed run=%s", run_id, exc_info=True)
     return False
 
 

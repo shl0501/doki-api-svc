@@ -59,6 +59,58 @@ async def test_call_lifecycle_writes_markers(client, db):
     assert "call_start" in types and "call_end" in types
 
 
+async def test_abandon_call_closes_the_current_run_without_settlement(
+    client, db, monkeypatch
+):
+    await _room(db)
+    character = await db.get(Character, 1)
+    db.add_all(
+        [
+            CharacterChapter(
+                character_id=character.id,
+                number=number,
+                title=f"{number}장",
+                goal=f"{number}장 목표",
+                turn_limit=10,
+                chat_chapter_revision=f"chapter-{number}-v1",
+                synced_at=datetime.now(timezone.utc),
+            )
+            for number in (1, 2, 3)
+        ]
+    )
+    call = VideoChatting(
+        id=7,
+        member_character_id=1,
+        member_id=1,
+        character_id=1,
+        status="active",
+        started_at=datetime.now(timezone.utc),
+    )
+    db.add(call)
+    await db.flush()
+    closed: list[tuple[int, str]] = []
+
+    async def active_run(member_id, character_uid):
+        return "run-1"
+
+    async def close_run_on_exit(member_id, run_id):
+        closed.append((member_id, run_id))
+        return True
+
+    monkeypatch.setattr("app.services.character.chat_svc.active_run", active_run)
+    monkeypatch.setattr(
+        "app.services.character.chat_svc.close_run_on_exit", close_run_on_exit
+    )
+
+    response = await client.post("/api/v1/calls/7/abandon", headers=_auth(1))
+
+    assert response.status_code == 204
+    assert closed == [(1, "run-1")]
+    await db.refresh(call)
+    assert call.status == "ended"
+    assert call.mission_cleared is None
+
+
 async def test_conversations_list(client, db):
     await _room(db)
     db.add(ChattingHistory(id=1, chatting_room_id=1, sender_type="character", message_type="text",

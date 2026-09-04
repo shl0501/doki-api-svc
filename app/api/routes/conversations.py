@@ -104,11 +104,10 @@ async def abandon(
     db: AsyncSession = Depends(get_db),
     member_id: int = Depends(get_required_member_id),
 ):
-    """통화 중 뒤로가기. 판정 없이 판을 닫는다.
+    """통화 중 뒤로가기. run 종류에 맞게 판정 없이 닫는다.
 
-    `/end` 와 달리 결과를 내지 않는다 — 앱은 나가기 전에 "이번 도전은 여기서
-    끝난다"고만 알렸지 "졌다"고는 하지 않았다. 닫지 않으면 다음 진입이 열린 판을
-    이어받아 그 안내와 어긋난다.
+    챕터 도전은 `ABANDONED`, 관계 완주 뒤 FREE_CHAT은 `COMPLETED`가 된다.
+    둘 다 성패 정산은 하지 않으며, 닫지 않으면 다음 진입이 열린 run을 이어받는다.
     """
     await abandon_call(db, member_id=member_id, call_id=call_id)
     await db.commit()

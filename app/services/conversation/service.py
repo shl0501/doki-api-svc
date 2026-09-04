@@ -309,14 +309,12 @@ class EndedCall:
 async def abandon_call(
     db: AsyncSession, *, member_id: int, call_id: int
 ) -> None:
-    """사용자가 통화 도중 나갔다. 판정하지 않고 판을 닫는다.
+    """사용자가 통화 도중 나갔다. run 종류에 맞게 판정 없이 닫는다.
 
-    `end_call` 과 나뉘는 이유는 판정 여부다. 나간 판을 정산하면 나눈 이야기가 모자라
-    언제나 FAIL 이 되는데, 앱은 "이번 도전은 여기서 끝난다"고만 알렸지 "졌다"고는
-    하지 않았다. chat-svc 의 `abandon` 이 정산 없이 ABANDONED 로 닫아 준다.
+    챕터 도전은 chat-svc가 `ABANDONED`로 닫아 재도전할 수 있게 하고, 관계 완주 뒤
+    FREE_CHAT은 `COMPLETED`로 닫는다. 어느 쪽도 `/finalize` 정산은 하지 않는다.
 
-    이걸 안 부르면 열린 판이 그대로 남아, 다음 진입이 그 판을 이어받는다 — 사흘 뒤에
-    들어와도 여섯 턴째 한가운데로 떨어지고 남은 턴은 네 턴뿐이다.
+    이걸 안 부르면 열린 run이 그대로 남아 다음 진입이 이전 대화를 이어받는다.
 
     실패해도 예외를 올리지 않는다. 사용자는 이미 나가는 중이고, 닫히지 않은 판은
     다음 진입에서 이어질 뿐 데이터가 깨지지는 않는다.
@@ -333,7 +331,7 @@ async def abandon_call(
     if character is not None and is_chat_ready(character.chapters):
         run_id = await chat_svc.active_run(member_id, character.character_uid)
         if run_id:
-            await chat_svc.abandon_run(member_id, run_id)
+            await chat_svc.close_run_on_exit(member_id, run_id)
 
     call.ended_at = datetime.now(timezone.utc)
     call.status = "ended"
