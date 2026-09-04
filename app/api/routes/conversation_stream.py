@@ -9,9 +9,10 @@ import logging
 import time
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
+from fastapi.security import HTTPAuthorizationCredentials
 from starlette.requests import ClientDisconnect
 
-from app.api.deps import get_required_member_id
+from app.api import deps
 from app.api.schemas.chat_stream import ChatStreamRequest, OpeningStreamRequest
 from app.config import get_settings
 from app.db.session import AsyncSessionLocal
@@ -471,12 +472,28 @@ async def _relay_post_stream(
     )
 
 
+async def get_stream_member_id(
+    credentials: HTTPAuthorizationCredentials | None = Depends(deps.security),
+) -> int:
+    """deps.get_required_member_id 의 스트림판. 같은 검사를 하되 요청 세션(get_db)을 쓰지 않는다.
+
+    이 모듈은 SSE 동안 DB 커넥션을 잡지 않으려고 단계마다 짧은 세션을 연다. 회원 존재
+    확인도 같은 방식으로 한다 — get_db 로 열면 그 세션이 스트림이 끝날 때까지 커넥션을 점유한다.
+    """
+    member_id = deps.decode_member_id(credentials)
+    async with AsyncSessionLocal() as db:
+        exists = await deps.member_exists(db, member_id)
+    if not exists:
+        raise deps.unauthorized(deps.MISSING_MEMBER_MESSAGE)
+    return member_id
+
+
 @router.post("/conversations/{character_ref}/messages:stream")
 async def stream_message(
     request: Request,
     character_ref: str,
     body: ChatStreamRequest,
-    member_id: int = Depends(get_required_member_id),
+    member_id: int = Depends(get_stream_member_id),
 ):
     if not get_settings().chat_stream_enabled:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
@@ -585,7 +602,7 @@ async def stream_opening(
     request: Request,
     character_ref: str,
     body: OpeningStreamRequest,
-    member_id: int = Depends(get_required_member_id),
+    member_id: int = Depends(get_stream_member_id),
 ):
     settings = get_settings()
     if not settings.chat_stream_enabled or not settings.chat_opening_stream_enabled:
@@ -712,7 +729,7 @@ async def stream_events(
     character_ref: str,
     turn_id: str,
     last_event_id: str | None = Header(default=None, alias="Last-Event-ID"),
-    member_id: int = Depends(get_required_member_id),
+    member_id: int = Depends(get_stream_member_id),
 ):
     cursor = _parse_cursor(last_event_id)
     lease = await _acquire_lease(request)

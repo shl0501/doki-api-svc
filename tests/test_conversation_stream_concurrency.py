@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.ext.compiler import compiles
 
 import app.models  # noqa: F401
-from app.api.deps import get_required_member_id
+from app.api.routes.conversation_stream import get_stream_member_id
 from app.api.routes import conversation_stream
 from app.db.base import Base
 from app.main import create_app
@@ -286,7 +286,7 @@ async def test_process_capacity_allows_100_rejects_101_reuses_slot_and_returns_t
     def member_from_test_header(request: Request):
         return int(request.headers["x-test-member"])
 
-    app.dependency_overrides[get_required_member_id] = member_from_test_header
+    app.dependency_overrides[get_stream_member_id] = member_from_test_header
     exchanges = [
         _Exchange(
             app,
@@ -434,7 +434,7 @@ async def test_distinct_concurrent_posts_reach_ensure_run_without_global_admissi
     def member_from_test_header(request: Request):
         return int(request.headers["x-test-member"])
 
-    app.dependency_overrides[get_required_member_id] = member_from_test_header
+    app.dependency_overrides[get_stream_member_id] = member_from_test_header
     try:
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://localhost"

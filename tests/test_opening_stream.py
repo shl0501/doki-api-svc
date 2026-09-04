@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.ext.compiler import compiles
 
 import app.models  # noqa: F401
-from app.api.deps import get_required_member_id
+from app.api.routes.conversation_stream import get_stream_member_id
 from app.api.routes import conversation_stream
 from app.api.routes.conversation_stream import _opening_client_message_id
 from app.api.schemas.chat_stream import OpeningStreamRequest
@@ -90,7 +90,7 @@ async def test_opening_http_validation_does_not_echo_forbidden_value(monkeypatch
 
     get_settings.cache_clear()
     app = create_app()
-    app.dependency_overrides[get_required_member_id] = lambda: 42
+    app.dependency_overrides[get_stream_member_id] = lambda: 42
     try:
         for field, value, error_type in cases:
             response = await _request(
@@ -429,7 +429,7 @@ async def test_opening_route_relays_canonical_output_without_persisting(
     app = create_app()
     app.state.chat_stream_upstream = upstream
     app.state.chat_stream_capacity = StreamCapacity(limit=1)
-    app.dependency_overrides[get_required_member_id] = lambda: 42
+    app.dependency_overrides[get_stream_member_id] = lambda: 42
     try:
         response = await _request(app, "POST", OPENING_PATH, json={})
     finally:
@@ -488,7 +488,7 @@ async def test_owned_opening_replay_works_when_opening_post_flag_is_false(
     app = create_app()
     app.state.chat_stream_upstream = upstream
     app.state.chat_stream_capacity = StreamCapacity(limit=1)
-    app.dependency_overrides[get_required_member_id] = lambda: 42
+    app.dependency_overrides[get_stream_member_id] = lambda: 42
     try:
         replay = await _request(
             app,

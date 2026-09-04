@@ -15,7 +15,7 @@ from sqlalchemy import BigInteger, select
 from starlette.requests import ClientDisconnect
 
 import app.models  # noqa: F401
-from app.api.deps import get_required_member_id
+from app.api.routes.conversation_stream import get_stream_member_id
 from app.api.schemas.chat_stream import ChatStreamRequest
 from app.db.base import Base
 from app.models.character.character import Character
@@ -323,7 +323,7 @@ def _stream_app(
     app = create_app()
     app.state.chat_stream_upstream = upstream
     app.state.chat_stream_capacity = capacity
-    app.dependency_overrides[get_required_member_id] = lambda: member_id
+    app.dependency_overrides[get_stream_member_id] = lambda: member_id
     if session_factory is not None:
         monkeypatch.setattr(conversation_stream, "AsyncSessionLocal", session_factory)
     return app, get_settings
@@ -394,7 +394,7 @@ async def test_message_http_validation_does_not_echo_invalid_user_text(monkeypat
 
     get_settings.cache_clear()
     app = create_app()
-    app.dependency_overrides[get_required_member_id] = lambda: 42
+    app.dependency_overrides[get_stream_member_id] = lambda: 42
     try:
         for payload, field, secret in cases:
             response = await _request(
@@ -424,7 +424,7 @@ async def test_disabled_post_is_hidden_before_any_stream_resource_lookup(monkeyp
 
     get_settings.cache_clear()
     app = create_app()
-    app.dependency_overrides[get_required_member_id] = lambda: 42
+    app.dependency_overrides[get_stream_member_id] = lambda: 42
 
     try:
         response = await _request(
