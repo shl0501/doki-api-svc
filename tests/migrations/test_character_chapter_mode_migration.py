@@ -7,11 +7,11 @@ from alembic.script import ScriptDirectory
 from tests.migrations.conftest import _alembic_config, _downgrade, _rows, _upgrade
 
 
-BASE_REVISION = "051_notice_config"
+BASE_REVISION = "052_chatting_history_occurred_at"
 MODE_REVISION = "052_character_chapter_mode"
 
 
-def test_revision_extends_notice_config():
+def test_revision_extends_latest_main_migration():
     revision = ScriptDirectory.from_config(_alembic_config()).get_revision(MODE_REVISION)
 
     assert revision.down_revision == BASE_REVISION

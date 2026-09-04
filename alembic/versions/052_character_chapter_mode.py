@@ -4,7 +4,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "052_character_chapter_mode"
-down_revision = "051_notice_config"
+down_revision = "052_chatting_history_occurred_at"
 branch_labels = None
 depends_on = None
 
