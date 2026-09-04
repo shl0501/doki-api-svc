@@ -223,15 +223,15 @@ async def _seed_stream_turns(maker, count: int) -> list[tuple[int, str, str]]:
             character.chapters.extend(
                 CharacterChapter(
                     number=number,
-                    mode="CHAPTER",
-                    entry_stage={1: "STRANGER", 2: "ACQUAINTANCE", 3: "FLIRTING"}[number],
+                    mode="CHAPTER" if number <= 3 else "FREE_CHAT",
+                    entry_stage={1: "STRANGER", 2: "ACQUAINTANCE", 3: "FLIRTING"}.get(number, "DATING"),
                     title=f"{number}장",
                     goal=f"{number}장 목표",
-                    turn_limit=15,
+                    turn_limit=15 if number <= 3 else None,
                     chat_chapter_revision=f"chapter-{number}-v1",
                     synced_at=datetime.now(timezone.utc),
                 )
-                for number in (1, 2, 3)
+                for number in (1, 2, 3, 4)
             )
             db.add_all([member, character])
             await db.flush()

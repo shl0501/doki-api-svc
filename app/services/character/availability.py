@@ -17,19 +17,35 @@ from app.models.character.character_chapter import CharacterChapter
 
 
 def is_chat_ready(chapters: Sequence[CharacterChapter]) -> bool:
-    """Return whether all three ledger slots hold a complete catalog snapshot."""
+    """Return whether the complete chapter and free-chat ledger is synchronized."""
     ordered = sorted(chapters, key=lambda row: row.number)
-    return (
-        [row.number for row in ordered] == [1, 2, 3]
-        and all(
-            row.title is not None
-            and row.goal is not None
-            and row.turn_limit is not None
-            and row.chat_chapter_revision is not None
-            and row.synced_at is not None
-            for row in ordered
-        )
+    if [row.number for row in ordered] != list(range(1, len(ordered) + 1)):
+        return False
+
+    main, free = ordered[:3], ordered[3:]
+    expected_main = [
+        (1, "CHAPTER", "STRANGER"),
+        (2, "CHAPTER", "ACQUAINTANCE"),
+        (3, "CHAPTER", "FLIRTING"),
+    ]
+    if [(row.number, row.mode, row.entry_stage) for row in main] != expected_main:
+        return False
+    if not free or any(
+        row.mode != "FREE_CHAT"
+        or row.entry_stage != "DATING"
+        or row.turn_limit is not None
+        for row in free
+    ):
+        return False
+
+    common_complete = all(
+        row.title is not None
+        and row.goal is not None
+        and row.chat_chapter_revision is not None
+        and row.synced_at is not None
+        for row in ordered
     )
+    return common_complete and all(row.turn_limit is not None for row in main)
 
 
 async def call_allowed(db: AsyncSession, character_id: int) -> bool:

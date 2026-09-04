@@ -66,15 +66,15 @@ async def _mark_chat_ready(db, character: Character) -> None:
             CharacterChapter(
                 character_id=character.id,
                 number=number,
-                mode="CHAPTER",
-                entry_stage={1: "STRANGER", 2: "ACQUAINTANCE", 3: "FLIRTING"}[number],
+                mode="CHAPTER" if number <= 3 else "FREE_CHAT",
+                entry_stage={1: "STRANGER", 2: "ACQUAINTANCE", 3: "FLIRTING"}.get(number, "DATING"),
                 title=f"{number}장",
                 goal=f"{number}장 목표",
-                turn_limit=15,
+                turn_limit=15 if number <= 3 else None,
                 chat_chapter_revision=f"chapter-{number}-v1",
                 synced_at=datetime.now(timezone.utc),
             )
-            for number in (1, 2, 3)
+            for number in (1, 2, 3, 4)
         ]
     )
     await db.flush()
