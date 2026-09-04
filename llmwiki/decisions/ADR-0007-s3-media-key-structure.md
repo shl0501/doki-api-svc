@@ -101,7 +101,7 @@ characters/42/chat/room-551/9c22…af/original.jpg
 
 - 스키마: `shorts.character_id`·`gallery.character_id`·`character_media.character_id`·`video_chatting.character_id` 직접 종속, `chatting_media`는 `chatting_room.character_id`로 간접 종속. `media`(논리)–`file_store`(변형) 분리와 `file_store.length`(재생시간) 필드.
 - 구성: CloudFront OAC + 버킷 Block Public Access, CDN 도메인 `d2vnjr9ky4ygi1.cloudfront.net`로만 공개 읽기(대화에서 200/403 확인). CloudFront는 signed URL 미설정 시 URL 보유자 모두에게 공개.
-- 현행 코드: `app/services/storage/s3.py`의 `build_key`가 UUID hex + prefix로 key를 만들고 `public_url`이 `CDN_BASE_URL` 기준으로 공개 URL을 합성.
+- 현행 코드: `app/services/storage/s3.py`의 `put_bytes`가 호출자가 만든 key를 그대로 쓰고(전역 prefix 없음 — 버킷 루트가 곧 `characters/`·`tts/`), `public_url`이 `CDN_BASE_URL` 기준으로 공개 URL을 합성. 관리자 업로드(`upload`/`list_assets`/`delete_asset`)는 백오피스 레포로 이관됐다.
 
 # Accepted Downsides And Technical Debt
 

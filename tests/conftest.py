@@ -46,38 +46,6 @@ def external_llm_off(monkeypatch):
     monkeypatch.setattr(settings, "hidden_character_ids", "", raising=False)
 
 
-@pytest.fixture
-def s3_on(monkeypatch):
-    """S3를 켜진 것으로 보고 스토리지 함수들을 인메모리 가짜로 대체."""
-    store = {}  # asset_id -> asset dict
-
-    monkeypatch.setattr("app.services.storage.s3_enabled", lambda: True)
-    monkeypatch.setattr(get_settings(), "aws_s3_prefix", "", raising=False)
-
-    def _upload(*, character_id, category, content, filename, content_type=None, asset_id=None):
-        asset_id = asset_id or f"asset{len(store)}"
-        key = f"characters/{character_id}/{category}/{asset_id}/original"
-        store[asset_id] = {
-            "character_id": character_id, "category": category, "asset_id": asset_id,
-            "url": f"https://cdn.test/{key}",
-            "variants": [{"variant": "original", "url": f"https://cdn.test/{key}", "size": len(content)}],
-            "last_modified": "2026-07-15T00:00:00",
-        }
-        return {"character_id": character_id, "category": category, "asset_id": asset_id,
-                "key": key, "url": store[asset_id]["url"]}
-
-    def _list(character_id, category=None):
-        return [a for a in store.values()
-                if a["character_id"] == character_id and (category is None or a["category"] == category)]
-
-    def _delete(character_id, category, asset_id):
-        return 1 if store.pop(asset_id, None) else 0
-
-    monkeypatch.setattr("app.services.storage.upload", _upload)
-    monkeypatch.setattr("app.services.storage.list_assets", _list)
-    monkeypatch.setattr("app.services.storage.delete_asset", _delete)
-    return store
-
 
 # SQLite는 선언 타입이 정확히 "INTEGER"인 PK만 rowid alias로 자동증가시킨다.
 # 이 코드베이스는 모든 PK를 BigInteger로 선언하므로, id 없이 INSERT하는 서비스 코드

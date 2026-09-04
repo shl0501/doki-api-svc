@@ -173,7 +173,6 @@ class Settings(BaseSettings):
     aws_secret_access_key: str = ""
     aws_s3_bucket: str = ""
     aws_s3_region: str = "ap-northeast-2"
-    aws_s3_prefix: str = "media"
     # 비우면 AWS S3. 값을 주면 그 엔드포인트로 붙는다 — Cloudflare R2·MinIO 같은
     # S3 호환 스토리지로 옮길 때 이 한 줄만 바꾸면 된다(R2 예:
     # https://<account_id>.r2.cloudflarestorage.com, region 은 auto).
