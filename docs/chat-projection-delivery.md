@@ -67,14 +67,15 @@ application을 한 번에 배포하지 않는다.
    `0003_ordered_terminal_delivery` migration을 적용한다. 구 worker는 migration 이후의
    사용자별 `RUNNING` unique index와 호환되지 않으므로 이 순서를 바꿀 수 없다.
 5. 같은 digest를 `chat_image_digest`로 전달해 infra를 apply한다. private API DNS/token과
-   `chat-turn-result-delivery` ECS service가 이 단계에서 생성되어야 한다.
+   `chat-turn-result-delivery` ECS service가 desired 0으로 이 단계에서 생성되어야 한다.
+   7단계 검증 전에는 worker task를 기동하지 않는다.
 6. Terraform output을 deployments inventory에 sync한다. required
    `turn-result-delivery-worker` mapping이 비어 있거나 ECS service가 `ACTIVE`가 아니면
    배포를 중단한다.
 7. 서비스 CI가 생성한 deployment manifest가 3단계의 같은 digest와 현재 역할인 `api`,
    `assessment-worker`, `turn-result-delivery-worker`를 모두 포함하는지 확인한다. 이 조건을
-   만족한 manifest로 세 역할을 배포하며, production에서는 별도 generation role을 기동하지
-   않는다.
+   만족한 manifest로 세 역할을 배포하고 두 worker를 inventory의 steady-state desired count로
+   기동한다. production에서는 별도 generation role을 기동하지 않는다.
 8. 아래 queue invariant와 unresolved age를 확인하고, obsolete, identity conflict,
    projection latency, lease recovery 및 duplicate history를 관찰한다. `DEAD`가 baseline보다
    증가하거나 unresolved age가 5분을 넘으면 traffic 확대를 중단한다.
@@ -232,7 +233,7 @@ MANIFEST_IMAGE_REF="$(require \
 
 for role in api assessment-worker turn-result-delivery-worker; do
   ROLE="$role" yq -e \
-    '.deploy.roles | any(.name == strenv(ROLE))' \
+    '.deploy.roles | any_c(.name == strenv(ROLE))' \
     "deployments/$ENVIRONMENT/chat-svc.yaml" >/dev/null \
     || die "CI-generated manifest에 현재 필수 역할이 없다: $role"
   ecs_service="$(env_get \
@@ -242,14 +243,14 @@ done
 
 for worker_role in assessment-worker turn-result-delivery-worker; do
   WORKER_ROLE="$worker_role" yq -e \
-    '.deploy.roles | any(.name == strenv(WORKER_ROLE) and .replace == "drain")' \
+    '.deploy.roles | any_c(.name == strenv(WORKER_ROLE) and .replace == "drain")' \
     "deployments/$ENVIRONMENT/chat-svc.yaml" >/dev/null \
     || die "CI-generated manifest의 worker 교체 정책이 drain이 아니다: $worker_role"
 done
 
 for forbidden_role in presentation-worker generation-worker; do
   FORBIDDEN_ROLE="$forbidden_role" yq -e \
-    '.deploy.roles | all(.name != strenv(FORBIDDEN_ROLE))' \
+    '.deploy.roles | all_c(.name != strenv(FORBIDDEN_ROLE))' \
     "deployments/$ENVIRONMENT/chat-svc.yaml" >/dev/null \
     || die "CI-generated production manifest에 제거 대상 역할이 남아 있다: $forbidden_role"
 done
