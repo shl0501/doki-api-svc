@@ -87,6 +87,8 @@ def test_chapter_dtos_expose_nullable_slug_metadata_and_sync_character_uid():
         title="첫 만남",
         goal="인사하기",
         turn_limit=10,
+        mode="CHAPTER",
+        entry_stage="STRANGER",
     )
     long_slug_chapter = ChapterItem(
         number=2,
@@ -95,6 +97,8 @@ def test_chapter_dtos_expose_nullable_slug_metadata_and_sync_character_uid():
         title="두 번째 만남",
         goal="대화하기",
         turn_limit=10,
+        mode="CHAPTER",
+        entry_stage="ACQUAINTANCE",
     )
     response = ChapterSyncResponse(
         character_uid=uuid.UUID("b505a441-2f48-4616-9c87-d6a16589d7b5"),

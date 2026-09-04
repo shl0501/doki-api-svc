@@ -116,11 +116,20 @@ async def test_call_clips_cache_respects_ttl(db, monkeypatch):
 async def test_public_chapters_include_chapter_uid_but_profile_does_not(client, db):
     cid = await _seed_character(db, is_active=True)
     chapter_uid = uuid.uuid4()
-    db.add(CharacterChapter(
-        character_id=cid, number=1, chapter_uid=chapter_uid,
-        mode="CHAPTER", entry_stage="STRANGER",
-        chapter_slug="CHAPTER_1", title="1장", goal="1장의 목표", turn_limit=15,
-    ))
+    free_chat_uid = uuid.uuid4()
+    db.add_all([
+        CharacterChapter(
+            character_id=cid, number=1, chapter_uid=chapter_uid,
+            mode="CHAPTER", entry_stage="STRANGER",
+            chapter_slug="CHAPTER_1", title="1장", goal="1장의 목표", turn_limit=15,
+        ),
+        CharacterChapter(
+            character_id=cid, number=4, chapter_uid=free_chat_uid,
+            mode="FREE_CHAT", entry_stage="DATING",
+            chapter_slug="character-video-call", title="영상통화",
+            goal="자유롭게 통화한다", turn_limit=None,
+        ),
+    ])
     await db.flush()
 
     chapters = await client.get(f"/api/v1/characters/{cid}/chapters")
@@ -132,6 +141,18 @@ async def test_public_chapters_include_chapter_uid_but_profile_does_not(client, 
         "title": "1장",
         "goal": "1장의 목표",
         "turnLimit": 15,
+        "mode": "CHAPTER",
+        "entryStage": "STRANGER",
+    }
+    assert chapters.json()["chapters"][1] == {
+        "number": 4,
+        "chapterUid": str(free_chat_uid),
+        "chapterSlug": "character-video-call",
+        "title": "영상통화",
+        "goal": "자유롭게 통화한다",
+        "turnLimit": None,
+        "mode": "FREE_CHAT",
+        "entryStage": "DATING",
     }
 
     profile = await client.get(f"/api/v1/characters/{cid}")

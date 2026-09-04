@@ -25,7 +25,7 @@ from app.models.character.character import Character
 from app.models.character.character_photo import PhotoAccessTier
 from app.services import storage
 from app.services.character import action as action_service
-from app.services.character import chapter_sync as chapter_sync_service
+from app.services.character import chapter_catalog as chapter_catalog_service
 from app.services.character import clip as clip_service
 from app.services.character import photo as photo_service
 from app.services.character import get_character_profile, list_characters
@@ -108,7 +108,7 @@ async def character_chapters(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="캐릭터를 찾을 수 없습니다.",
         )
-    rows = await chapter_sync_service.list_chapters(db, character_id)
+    rows = await chapter_catalog_service.list_chapters(db, character_id)
     return CharacterChaptersResponse(
         character_id=character_id,
         chapters=[
