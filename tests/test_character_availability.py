@@ -74,6 +74,32 @@ def test_chat_ready_requires_mode_specific_and_synced_content_fields(number, fie
 
 
 @pytest.mark.parametrize(
+    ("number", "field", "value"),
+    [
+        (1, "title", ""),
+        (4, "title", " \t"),
+        (2, "goal", ""),
+        (4, "goal", " \n"),
+        (3, "chat_chapter_revision", ""),
+        (4, "chat_chapter_revision", "   "),
+    ],
+)
+def test_chat_ready_rejects_blank_synced_content(number, field, value):
+    chapters = [_chapter(1), _chapter(2), _chapter(3), _chapter(4)]
+    chapters[number - 1] = _chapter(number, **{field: value})
+
+    assert availability.is_chat_ready(chapters) is False
+
+
+@pytest.mark.parametrize("turn_limit", [0, -1])
+def test_chat_ready_rejects_nonpositive_chapter_turn_limits(turn_limit):
+    chapters = [_chapter(1), _chapter(2), _chapter(3), _chapter(4)]
+    chapters[0] = _chapter(1, turn_limit=turn_limit)
+
+    assert availability.is_chat_ready(chapters) is False
+
+
+@pytest.mark.parametrize(
     "invalid",
     [
         _chapter(1, mode="FREE_CHAT"),

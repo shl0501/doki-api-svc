@@ -1,12 +1,10 @@
 import uuid
-from datetime import UTC, datetime
 
 import pytest
 from sqlalchemy import inspect
 from sqlalchemy.exc import IntegrityError
 
-# 어드민 DTO(AdminCharacter*)는 backoffice 저장소 소유로 이관됐다 — 그쪽 스위트가 검증한다.
-from app.api.schemas.chapter import ChapterItem, ChapterSyncResponse
+from app.api.schemas.chapter import ChapterItem
 from app.models.character.character import Character
 from app.models.character.character_chapter import (
     ChapterEntryStage,
@@ -96,7 +94,7 @@ def test_chapter_model_exposes_final_constraints():
     )
 
 
-def test_chapter_dtos_expose_nullable_slug_metadata_and_sync_character_uid():
+def test_public_chapter_dto_exposes_mode_and_nullable_slug_metadata():
     chapter_uid = uuid.UUID("495aea8d-fd46-474b-a1b3-62d718020e03")
     long_slug = "x" * 1000
     chapter = ChapterItem(
@@ -119,19 +117,12 @@ def test_chapter_dtos_expose_nullable_slug_metadata_and_sync_character_uid():
         mode="CHAPTER",
         entry_stage="ACQUAINTANCE",
     )
-    response = ChapterSyncResponse(
-        character_uid=uuid.UUID("b505a441-2f48-4616-9c87-d6a16589d7b5"),
-        synced_at=datetime(2026, 8, 31, tzinfo=UTC),
-        synced=1,
-        chat_ready=True,
-        chapters=[chapter, long_slug_chapter],
-    ).model_dump(mode="json", by_alias=True)
+    serialized = chapter.model_dump(mode="json", by_alias=True)
+    long_slug_serialized = long_slug_chapter.model_dump(mode="json", by_alias=True)
 
-    assert response["characterUid"] == "b505a441-2f48-4616-9c87-d6a16589d7b5"
-    assert response["chatReady"] is True
-    assert response["chapters"][0]["chapterUid"] == str(chapter_uid)
-    assert response["chapters"][0]["chapterSlug"] is None
-    assert response["chapters"][1]["chapterSlug"] == long_slug
-    assert "characterId" not in response
-    assert "chatCharacterId" not in response
-    assert "chatChapterId" not in response["chapters"][0]
+    assert serialized["chapterUid"] == str(chapter_uid)
+    assert serialized["chapterSlug"] is None
+    assert serialized["mode"] == "CHAPTER"
+    assert serialized["entryStage"] == "STRANGER"
+    assert long_slug_serialized["chapterSlug"] == long_slug
+    assert "chatChapterId" not in serialized

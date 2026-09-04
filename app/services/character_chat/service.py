@@ -226,7 +226,7 @@ async def send_message(
         db, member_id=member_id, character_id=character.id
     )
 
-    # 세 chapter slot의 catalog snapshot이 완전한 캐릭터만 chat-svc에 위임한다.
+    # 3 CHAPTER + 1개 이상의 FREE_CHAT snapshot이 완전한 캐릭터만 위임한다.
     is_delegated = is_chat_ready(character.chapters)
 
     # 플래너는 감정·상황 태그를 뽑아 **클립 선택에만** 쓰인다. 위임 캐릭터는 입이

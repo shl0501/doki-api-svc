@@ -8,7 +8,8 @@ chat-svc 는 챕터 3장(친해지기 → 썸타기 → 고백하기)을 돌리�
 > 정했는데, 이 모듈은 chat-svc 의 journey 를 정본으로 삼고 그 값을 받아 적는다.
 > ADR 을 갱신할지 결정이 필요하다.
 
-세 chapter slot의 catalog 동기화가 끝난 캐릭터만 호출부에서 이 모듈로 위임한다.
+3 CHAPTER와 하나 이상의 FREE_CHAT catalog 동기화가 끝난 캐릭터만 호출부에서
+이 모듈로 위임한다.
 서비스 경계에는 원장의 character UID와 journey가 반환한 chapter UID만 전달한다.
 """
 
