@@ -37,7 +37,19 @@ class ParsedChapter:
 @dataclass(frozen=True)
 class ParsedCatalog:
     character_uid: UUID
-    chapters: list[ParsedChapter]
+    main_chapters: list[ParsedChapter]
+    free_chat_chapters: list["ParsedFreeChatChapter"]
+
+    @property
+    def chapters(self) -> list[ParsedChapter]:
+        """기존 호출부가 동기화할 platform 진행 슬롯 세 개를 반환한다."""
+        return self.main_chapters
+
+
+@dataclass(frozen=True)
+class ParsedFreeChatChapter:
+    number: int
+    chapter_uid: UUID
 
 
 @dataclass(frozen=True)
@@ -80,6 +92,9 @@ def _one(raw: object) -> ParsedChapter:
             "uid_mismatch", f"챕터 number는 1~3 정수여야 합니다: {number!r}"
         )
     expected_stage = EXPECTED_ENTRY_STAGE[number]
+    mode = raw.get("mode", "CHAPTER")
+    if mode != "CHAPTER":
+        raise _invalid(f"{number}번 메인 챕터의 mode가 CHAPTER가 아닙니다: {mode!r}")
     entry_stage = raw.get("entryStage")
     if entry_stage != expected_stage:
         raise _invalid(
@@ -124,29 +139,60 @@ def _one(raw: object) -> ParsedChapter:
     )
 
 
+def _one_free_chat(raw: object, *, expected_number: int) -> ParsedFreeChatChapter:
+    if not isinstance(raw, dict):
+        raise _invalid("FREE_CHAT 챕터 항목이 객체가 아닙니다.")
+    number = raw.get("number")
+    if not isinstance(number, int) or isinstance(number, bool) or number != expected_number:
+        raise ChapterSyncError(
+            "uid_mismatch",
+            f"FREE_CHAT 챕터 number가 순서와 일치하지 않습니다: {number!r}",
+        )
+    if raw.get("mode") != "FREE_CHAT":
+        raise _invalid(f"{number}번 FREE_CHAT 챕터의 mode가 FREE_CHAT이 아닙니다.")
+    if raw.get("entryStage") != "DATING":
+        raise _invalid(f"{number}번 FREE_CHAT 챕터의 entryStage가 DATING이 아닙니다.")
+    if raw.get("turnLimit") is not None:
+        raise _invalid(f"{number}번 FREE_CHAT 챕터의 turnLimit이 null이 아닙니다.")
+    return ParsedFreeChatChapter(
+        number=number,
+        chapter_uid=_uid(raw.get("chapterUid"), f"{number}번 챕터 chapterUid"),
+    )
+
+
 def parse_chapters(payload: dict) -> ParsedCatalog:
     raw_payload = payload if isinstance(payload, dict) else {}
     character_uid = _uid(raw_payload.get("characterUid"), "characterUid")
     raw_chapters = raw_payload.get("chapters")
     if not isinstance(raw_chapters, list):
         raise ChapterSyncError("uid_mismatch", "chat-svc 챕터 목록이 없습니다.")
-    parsed = [_one(raw) for raw in raw_chapters]
-    if len(parsed) != 3:
+    if len(raw_chapters) < 3:
         raise ChapterSyncError(
             "uid_mismatch",
-            f"원장 슬롯과 대조할 챕터가 3개가 아닙니다: {len(parsed)}개",
+            f"원장 슬롯과 대조할 메인 챕터가 3개보다 적습니다: {len(raw_chapters)}개",
         )
-    numbers = [chapter.number for chapter in parsed]
+    main_chapters = [_one(raw) for raw in raw_chapters[:3]]
+    free_chat_chapters = [
+        _one_free_chat(raw, expected_number=number)
+        for number, raw in enumerate(raw_chapters[3:], start=4)
+    ]
+    numbers = [chapter.number for chapter in main_chapters]
     if sorted(numbers) != [1, 2, 3]:
         raise ChapterSyncError(
             "uid_mismatch", f"챕터 number가 원장 슬롯과 일치하지 않습니다: {numbers}"
         )
-    chapter_uids = [chapter.chapter_uid for chapter in parsed]
-    if len(set(chapter_uids)) != 3:
+    chapter_uids = [
+        chapter.chapter_uid for chapter in (*main_chapters, *free_chat_chapters)
+    ]
+    if len(set(chapter_uids)) != len(chapter_uids):
         raise ChapterSyncError(
             "uid_mismatch", f"챕터 UID가 중복됩니다: {chapter_uids}"
         )
-    return ParsedCatalog(character_uid=character_uid, chapters=parsed)
+    return ParsedCatalog(
+        character_uid=character_uid,
+        main_chapters=main_chapters,
+        free_chat_chapters=free_chat_chapters,
+    )
 
 
 async def list_chapters(
