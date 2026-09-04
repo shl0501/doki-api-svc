@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import logging
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
@@ -222,6 +224,41 @@ async def test_output_ready_writes_history_once_and_schedules_finalize(
     assert replay.json() == {"outcome": "replay"}
     assert len(await _history(maker, room_id)) == 2
     assert len(finalized) == 1
+
+
+async def test_terminal_projection_logs_event_to_commit_lag(
+    client, maker, monkeypatch, caplog
+):
+    event_time = datetime(2026, 9, 4, 9, 30, tzinfo=UTC)
+    commit_time = datetime(2026, 9, 4, 9, 30, 1, 234000, tzinfo=UTC)
+    _, member_id, _ = await _seed_turn(maker, accepted=("job-1", 1))
+    monkeypatch.setattr(
+        internal_chat_stream.chat_svc, "schedule_finalize", lambda *a, **k: None
+    )
+
+    class FrozenDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return commit_time
+
+    monkeypatch.setattr(internal_chat_stream, "datetime", FrozenDateTime, raising=False)
+    body = _body(member_id)
+    body["occurredAt"] = event_time.isoformat().replace("+00:00", "Z")
+
+    with caplog.at_level(logging.INFO, logger=internal_chat_stream.__name__):
+        response = await client.post(
+            PATH,
+            json=body,
+            headers={"X-RQC-Internal-Token": TOKEN},
+        )
+
+    assert response.status_code == 200, response.text
+    record = next(
+        record
+        for record in caplog.records
+        if record.message == "chat stream terminal delivered"
+    )
+    assert record.projection_lag_ms == 1234
 
 
 async def test_terminal_before_relay_binds_attempt_identity(client, maker, monkeypatch):

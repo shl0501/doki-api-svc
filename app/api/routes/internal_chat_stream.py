@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hmac
 import logging
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, Header, HTTPException, status
@@ -56,6 +57,7 @@ class TerminalDeliveryBody(BaseModel):
     execution_mode: GenerationExecutionMode = Field(alias="executionMode")
     event_id: int = Field(alias="eventId", ge=0)
     event_type: str = Field(alias="eventType")
+    occurred_at: datetime | None = Field(default=None, alias="occurredAt")
     data: dict[str, Any]
 
     @field_validator("generation_job_id", "run_id", "user_id", mode="before")
@@ -189,9 +191,15 @@ async def apply_terminal(
     member_id = _member_id(body.user_id)
     turn = await _resolve_turn(member_id, body.client_message_id.strip())
     await _ensure_attempt_bound(turn, body)
+    occurred_at = body.occurred_at or datetime.now(UTC)
 
     try:
-        outcome = await persist_terminal(AsyncSessionLocal, turn.id, _frame(body))
+        outcome = await persist_terminal(
+            AsyncSessionLocal,
+            turn.id,
+            _frame(body),
+            occurred_at=occurred_at,
+        )
     except InvalidTerminalEvent as exc:
         raise HTTPException(
             status_code=422,
@@ -203,6 +211,10 @@ async def apply_terminal(
             detail={"outcome": "rejected", "reason": str(exc)},
         ) from exc
 
+    projection_lag_ms = max(
+        0,
+        round((datetime.now(UTC) - occurred_at).total_seconds() * 1000),
+    )
     log_extra = {
         "turn_id": turn.id,
         "member_id": member_id,
@@ -213,6 +225,7 @@ async def apply_terminal(
         "event_id": body.event_id,
         "event": body.event_type,
         "outcome": outcome.value,
+        "projection_lag_ms": projection_lag_ms,
     }
     if outcome is TerminalPersistenceOutcome.REJECTED:
         logger.info("chat stream terminal delivery rejected", extra=log_extra)

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -126,6 +127,54 @@ async def _history(maker, room_id: int) -> list[ChattingHistory]:
         )
 
 
+async def _admit_turn_in_room(
+    maker: async_sessionmaker[AsyncSession],
+    room_id: int,
+    *,
+    client_message_id: str,
+    created_at: datetime,
+) -> str:
+    async with maker() as db:
+        room = await db.get(ChattingRoom, room_id)
+        assert room is not None
+        result = await ChatStreamLedger.admit(
+            db,
+            member_id=room.member_id,
+            character_id=room.character_id,
+            chatting_room_id=room.id,
+            client_message_id=client_message_id,
+            user_message=client_message_id,
+        )
+        result.turn.created_at = created_at
+        await db.commit()
+        return result.turn.id
+
+
+async def _set_turn_created_at(
+    maker: async_sessionmaker[AsyncSession], turn_id: str, created_at: datetime
+) -> None:
+    async with maker() as db:
+        turn = await db.get(ChatStreamTurn, turn_id)
+        assert turn is not None
+        turn.created_at = created_at
+        await db.commit()
+
+
+async def _persist(
+    maker: async_sessionmaker[AsyncSession],
+    turn_id: str,
+    frame: NormalizedStreamFrame,
+    *,
+    occurred_at: datetime = datetime(2026, 9, 4, 9, 30, tzinfo=UTC),
+) -> TerminalPersistenceOutcome:
+    return await persist_terminal(
+        maker,
+        turn_id,
+        frame,
+        occurred_at=occurred_at,
+    )
+
+
 async def test_terminal_persists_metadata_and_history_once(maker):
     turn_id, room_id = await _seed_turn(maker, user_message="attempt user")
     await _bind_attempt(maker, turn_id, generation_job_id="job-attempt-1")
@@ -137,11 +186,11 @@ async def test_terminal_persists_metadata_and_history_once(maker):
     )
 
     assert (
-        await persist_terminal(maker, turn_id, terminal)
+        await _persist(maker, turn_id, terminal)
         is TerminalPersistenceOutcome.NEW
     )
     assert (
-        await persist_terminal(maker, turn_id, terminal)
+        await _persist(maker, turn_id, terminal)
         is TerminalPersistenceOutcome.REPLAY
     )
 
@@ -171,7 +220,7 @@ async def test_stale_terminal_attempt_is_rejected(maker):
     )
 
     assert (
-        await persist_terminal(maker, turn_id, stale_terminal)
+        await _persist(maker, turn_id, stale_terminal)
         is TerminalPersistenceOutcome.REJECTED
     )
     assert await _history(maker, room_id) == []
@@ -188,7 +237,7 @@ async def test_terminal_from_another_generation_job_is_rejected(maker):
     )
 
     assert (
-        await persist_terminal(maker, turn_id, wrong_terminal)
+        await _persist(maker, turn_id, wrong_terminal)
         is TerminalPersistenceOutcome.REJECTED
     )
     assert await _history(maker, room_id) == []
@@ -209,11 +258,11 @@ async def test_failed_marks_turn_failed_without_history_and_replays(maker):
     )
 
     assert (
-        await persist_terminal(maker, turn_id, failed)
+        await _persist(maker, turn_id, failed)
         is TerminalPersistenceOutcome.NEW
     )
     assert (
-        await persist_terminal(maker, turn_id, failed)
+        await _persist(maker, turn_id, failed)
         is TerminalPersistenceOutcome.REPLAY
     )
 
@@ -233,9 +282,9 @@ async def test_output_ready_after_failed_is_rejected(maker):
     failed = _terminal("failed", 4, {"errorCode": "X", "retryable": False})
     late = _terminal("output_ready", 5, {"segments": [{"segmentId": "s1", "text": "늦음"}]})
 
-    assert await persist_terminal(maker, turn_id, failed) is TerminalPersistenceOutcome.NEW
+    assert await _persist(maker, turn_id, failed) is TerminalPersistenceOutcome.NEW
     assert (
-        await persist_terminal(maker, turn_id, late)
+        await _persist(maker, turn_id, late)
         is TerminalPersistenceOutcome.REJECTED
     )
     assert await _history(maker, room_id) == []
@@ -256,7 +305,7 @@ async def test_malformed_output_ready_raises_without_touching_turn(maker, data):
     await _bind_attempt(maker, turn_id)
 
     with pytest.raises(InvalidTerminalEvent, match="OUTPUT_SEGMENTS_INVALID"):
-        await persist_terminal(maker, turn_id, _terminal("output_ready", 10, data))
+        await _persist(maker, turn_id, _terminal("output_ready", 10, data))
 
     async with maker() as db:
         turn = await db.get(ChatStreamTurn, turn_id)
@@ -293,7 +342,7 @@ async def test_history_insert_failure_rolls_back_partial_flush_and_terminal_stat
     )
 
     with pytest.raises(RuntimeError, match="forced character history insert failure"):
-        await persist_terminal(failing_maker, turn_id, terminal)
+        await _persist(failing_maker, turn_id, terminal)
 
     assert flush_calls == [1, 2]
     async with maker() as db:
@@ -355,8 +404,8 @@ async def test_concurrent_duplicate_output_ready_persists_history_once(tmp_path)
 
     try:
         results = await asyncio.gather(
-            persist_terminal(concurrent_maker, turn_id, terminal),
-            persist_terminal(concurrent_maker, turn_id, terminal),
+            _persist(concurrent_maker, turn_id, terminal),
+            _persist(concurrent_maker, turn_id, terminal),
         )
 
         assert sorted(r.value for r in results) == ["new", "replay"]
@@ -386,3 +435,111 @@ async def test_concurrent_duplicate_output_ready_persists_history_once(tmp_path)
     finally:
         await engine.dispose()
 
+
+async def test_output_ready_uses_turn_time_for_user_and_event_time_for_character(maker):
+    turn_time = datetime(2026, 9, 4, 9, 0, tzinfo=UTC)
+    event_time = datetime(2026, 9, 4, 9, 30, tzinfo=UTC)
+    turn_id, room_id = await _seed_turn(maker)
+    await _set_turn_created_at(maker, turn_id, turn_time)
+    await _bind_attempt(maker, turn_id)
+
+    outcome = await _persist(
+        maker,
+        turn_id,
+        _terminal(
+            "output_ready",
+            7,
+            {"turnNo": 1, "segments": [{"segmentId": "s1", "text": "답장"}]},
+        ),
+        occurred_at=event_time,
+    )
+
+    assert outcome is TerminalPersistenceOutcome.NEW
+    histories = await _history(maker, room_id)
+    assert histories[0].occurred_at is not None
+    assert histories[1].occurred_at is not None
+    assert histories[0].occurred_at.replace(tzinfo=UTC) == turn_time
+    assert histories[1].occurred_at.replace(tzinfo=UTC) == event_time
+
+
+async def test_late_old_projection_does_not_rewind_last_chatting_id(maker):
+    t1_time = datetime(2026, 9, 4, 9, 0, tzinfo=UTC)
+    t2_time = datetime(2026, 9, 4, 10, 0, tzinfo=UTC)
+    t1_id, room_id = await _seed_turn(maker, user_message="t1")
+    await _set_turn_created_at(maker, t1_id, t1_time)
+    t2_id = await _admit_turn_in_room(
+        maker,
+        room_id,
+        client_message_id="client-2",
+        created_at=t2_time,
+    )
+    await _bind_attempt(maker, t1_id, generation_job_id="job-1")
+    await _bind_attempt(maker, t2_id, generation_job_id="job-2")
+
+    await _persist(
+        maker,
+        t2_id,
+        _terminal(
+            "output_ready",
+            8,
+            {"turnNo": 2, "segments": [{"segmentId": "s2", "text": "t2 reply"}]},
+            generation_job_id="job-2",
+        ),
+        occurred_at=t2_time,
+    )
+    t2_character = (await _history(maker, room_id))[-1]
+
+    await _persist(
+        maker,
+        t1_id,
+        _terminal(
+            "output_ready",
+            7,
+            {"turnNo": 1, "segments": [{"segmentId": "s1", "text": "t1 reply"}]},
+            generation_job_id="job-1",
+        ),
+        occurred_at=t1_time,
+    )
+
+    async with maker() as db:
+        room = await db.get(ChattingRoom, room_id)
+        assert room is not None
+        assert room.last_chatting_id == t2_character.id
+
+
+async def test_equal_occurrence_time_advances_last_chatting_by_id(maker):
+    event_time = datetime(2026, 9, 4, 9, 30, tzinfo=UTC)
+    t1_id, room_id = await _seed_turn(maker, user_message="t1")
+    await _set_turn_created_at(maker, t1_id, event_time)
+    t2_id = await _admit_turn_in_room(
+        maker,
+        room_id,
+        client_message_id="client-2",
+        created_at=event_time,
+    )
+    await _bind_attempt(maker, t1_id, generation_job_id="job-1")
+    await _bind_attempt(maker, t2_id, generation_job_id="job-2")
+
+    for turn_id, job_id, text in (
+        (t1_id, "job-1", "first"),
+        (t2_id, "job-2", "second"),
+    ):
+        await _persist(
+            maker,
+            turn_id,
+            _terminal(
+                "output_ready",
+                7,
+                {"turnNo": 1, "segments": [{"segmentId": text, "text": text}]},
+                generation_job_id=job_id,
+            ),
+            occurred_at=event_time,
+        )
+
+    histories = await _history(maker, room_id)
+    final_character = histories[-1]
+    async with maker() as db:
+        room = await db.get(ChattingRoom, room_id)
+        assert room is not None
+        assert final_character.sender_type == "character"
+        assert room.last_chatting_id == final_character.id

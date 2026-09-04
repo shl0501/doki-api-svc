@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime
 from enum import Enum
 from typing import Any
 
@@ -17,6 +18,7 @@ from app.services.chat_stream.types import (
     StreamOperationKind,
     StreamTurnStatus,
 )
+from app.services.conversation.last_chatting import advance_last_chatting
 
 
 class InvalidTerminalEvent(ValueError):
@@ -33,6 +35,8 @@ async def persist_terminal(
     session_factory: async_sessionmaker[AsyncSession],
     turn_id: str,
     frame: NormalizedStreamFrame,
+    *,
+    occurred_at: datetime,
 ) -> TerminalPersistenceOutcome:
     """Commit one terminal frame delivered by chat-svc's outbox worker.
 
@@ -96,6 +100,7 @@ async def persist_terminal(
                     room=room,
                     kind=kind,
                     texts=_output_texts(frame.data),
+                    occurred_at=occurred_at,
                 )
             changed = await ChatStreamLedger.mark_terminal(
                 db,
@@ -190,16 +195,17 @@ async def _insert_output_ready_history(
     room: ChattingRoom,
     kind: StreamOperationKind,
     texts: list[str],
+    occurred_at: datetime,
 ) -> None:
     if kind is StreamOperationKind.MESSAGE:
-        db.add(
-            ChattingHistory(
-                chatting_room_id=room.id,
-                sender_type="user",
-                message_type="text",
-                content=turn.user_message,
-            )
+        user_history = ChattingHistory(
+            chatting_room_id=room.id,
+            sender_type="user",
+            message_type="text",
+            content=turn.user_message,
+            occurred_at=turn.created_at,
         )
+        db.add(user_history)
         await db.flush()
 
     final_character_row: ChattingHistory | None = None
@@ -209,12 +215,13 @@ async def _insert_output_ready_history(
             sender_type="character",
             message_type="text",
             content=output_text,
+            occurred_at=occurred_at,
         )
         db.add(final_character_row)
         await db.flush()
 
     assert final_character_row is not None
-    room.last_chatting_id = final_character_row.id
+    await advance_last_chatting(db, room, final_character_row)
 
 
 def _output_texts(data: dict[str, Any] | None) -> list[str]:
