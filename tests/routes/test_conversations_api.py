@@ -1,4 +1,8 @@
+import base64
+import json
 from datetime import datetime, timezone
+
+import pytest
 
 from sqlalchemy import select
 
@@ -16,6 +20,16 @@ from app.services.character.chat_svc import Settlement
 
 def _auth(mid):
     return {"Authorization": f"Bearer {create_access_token(mid)}"}
+
+
+def _cursor(payload):
+    return base64.urlsafe_b64encode(
+        json.dumps(payload, separators=(",", ":")).encode()
+    ).decode()
+
+
+def _cursor_payload(cursor):
+    return json.loads(base64.urlsafe_b64decode(cursor.encode() + b"=="))
 
 
 async def _room(db):
@@ -39,6 +53,401 @@ async def test_messages_time_ordered(client, db):
     msgs = r.json()["messages"]
     assert [m["content"] for m in msgs] == ["안녕", "반가워"]
     assert msgs[0]["role"] == "user"
+
+
+async def test_messages_are_ordered_by_occurrence_not_insert_time(client, db):
+    await _room(db)
+    db.add_all(
+        [
+            ChattingHistory(
+                id=1,
+                chatting_room_id=1,
+                sender_type="user",
+                message_type="text",
+                content="occurred-first",
+                occurred_at=datetime(2026, 9, 4, 12, 0, tzinfo=timezone.utc),
+                created_at=datetime(2026, 9, 4, 12, 2, tzinfo=timezone.utc),
+            ),
+            ChattingHistory(
+                id=2,
+                chatting_room_id=1,
+                sender_type="character",
+                message_type="text",
+                content="occurred-second",
+                occurred_at=datetime(2026, 9, 4, 12, 1, tzinfo=timezone.utc),
+                created_at=datetime(2026, 9, 4, 12, 0, tzinfo=timezone.utc),
+            ),
+        ]
+    )
+    await db.flush()
+
+    response = await client.get(
+        "/api/v1/conversations/1/messages", headers=_auth(1)
+    )
+
+    assert response.status_code == 200
+    assert [message["content"] for message in response.json()["messages"]] == [
+        "occurred-first",
+        "occurred-second",
+    ]
+    assert [message["created_at"] for message in response.json()["messages"]] == [
+        "2026-09-04T12:00:00Z",
+        "2026-09-04T12:01:00Z",
+    ]
+
+
+async def test_cursor_uses_occurrence_time_and_id_as_a_compound_key(client, db):
+    await _room(db)
+    occurred_at = datetime(2026, 9, 4, 12, 0, tzinfo=timezone.utc)
+    for history_id in range(1, 4):
+        db.add(
+            ChattingHistory(
+                id=history_id,
+                chatting_room_id=1,
+                sender_type="user",
+                message_type="text",
+                content=f"m{history_id}",
+                occurred_at=occurred_at,
+                created_at=occurred_at,
+            )
+        )
+    await db.flush()
+
+    first = await client.get(
+        "/api/v1/conversations/1/messages",
+        params={"limit": 2},
+        headers=_auth(1),
+    )
+
+    assert first.status_code == 200
+    first_body = first.json()
+    assert [message["id"] for message in first_body["messages"]] == [2, 3]
+    assert _cursor_payload(first_body["next_cursor"]) == {
+        "occurred_at": "2026-09-04T12:00:00+00:00",
+        "id": 2,
+    }
+
+    second = await client.get(
+        "/api/v1/conversations/1/messages",
+        params={"limit": 2, "cursor": first_body["next_cursor"]},
+        headers=_auth(1),
+    )
+
+    assert second.status_code == 200
+    all_ids = [
+        *[message["id"] for message in second.json()["messages"]],
+        *[message["id"] for message in first_body["messages"]],
+    ]
+    assert all_ids == [1, 2, 3]
+    assert len(all_ids) == len(set(all_ids))
+
+
+async def test_messages_fall_back_to_created_at_when_occurrence_is_null(client, db):
+    await _room(db)
+    fallback_time = datetime(2026, 9, 4, 11, 59, tzinfo=timezone.utc)
+    db.add_all(
+        [
+            ChattingHistory(
+                id=1,
+                chatting_room_id=1,
+                sender_type="user",
+                message_type="text",
+                content="legacy",
+                occurred_at=None,
+                created_at=fallback_time,
+            ),
+            ChattingHistory(
+                id=2,
+                chatting_room_id=1,
+                sender_type="character",
+                message_type="text",
+                content="new",
+                occurred_at=datetime(2026, 9, 4, 12, 0, tzinfo=timezone.utc),
+                created_at=datetime(2026, 9, 4, 11, 0, tzinfo=timezone.utc),
+            ),
+        ]
+    )
+    await db.flush()
+
+    response = await client.get(
+        "/api/v1/conversations/1/messages", headers=_auth(1)
+    )
+
+    assert response.status_code == 200
+    messages = response.json()["messages"]
+    assert [message["content"] for message in messages] == ["legacy", "new"]
+    assert messages[0]["created_at"] == "2026-09-04T11:59:00Z"
+
+
+async def test_legacy_id_only_cursor_remains_valid(client, db):
+    await _room(db)
+    for history_id, minute in ((1, 0), (2, 2), (3, 1)):
+        logical_time = datetime(2026, 9, 4, 12, minute, tzinfo=timezone.utc)
+        db.add(
+            ChattingHistory(
+                id=history_id,
+                chatting_room_id=1,
+                sender_type="user",
+                message_type="text",
+                content=f"m{history_id}",
+                occurred_at=logical_time,
+                created_at=logical_time,
+            )
+        )
+    await db.flush()
+
+    response = await client.get(
+        "/api/v1/conversations/1/messages",
+        params={"cursor": _cursor({"id": 2})},
+        headers=_auth(1),
+    )
+
+    assert response.status_code == 200
+    assert [message["id"] for message in response.json()["messages"]] == [1, 3]
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"occurred_at": "2026-09-04T12:00:00+00:00"},
+        {"occurred_at": "not-a-time", "id": 2},
+        {"occurred_at": "2026-09-04T12:00:00+00:00", "id": "not-an-id"},
+    ],
+)
+async def test_malformed_compound_cursor_is_rejected(client, db, payload):
+    await _room(db)
+
+    response = await client.get(
+        "/api/v1/conversations/1/messages",
+        params={"cursor": _cursor(payload)},
+        headers=_auth(1),
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "cursor가 유효하지 않습니다."
+
+
+async def test_timezone_naive_compound_cursor_is_rejected(client, db):
+    await _room(db)
+
+    response = await client.get(
+        "/api/v1/conversations/1/messages",
+        params={
+            "cursor": _cursor({"occurred_at": "2026-09-04T12:00:00", "id": 2})
+        },
+        headers=_auth(1),
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "cursor가 유효하지 않습니다."
+
+
+async def test_compound_cursor_rejects_missing_row(client, db):
+    await _room(db)
+
+    response = await client.get(
+        "/api/v1/conversations/1/messages",
+        params={
+            "cursor": _cursor(
+                {"occurred_at": "2026-09-04T12:00:00+00:00", "id": 999}
+            )
+        },
+        headers=_auth(1),
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "cursor가 유효하지 않습니다."
+
+
+async def test_compound_cursor_rejects_row_from_another_room(client, db):
+    await _room(db)
+    db.add_all(
+        [
+            Character(id=2, voice_id=9, name="Other", handle="other"),
+            MemberCharacter(id=2, member_id=1, character_id=2),
+            ChattingRoom(
+                id=2, member_character_id=2, member_id=1, character_id=2
+            ),
+            ChattingHistory(
+                id=9,
+                chatting_room_id=2,
+                sender_type="user",
+                message_type="text",
+                content="other-room",
+                occurred_at=datetime(2026, 9, 4, 12, 0, tzinfo=timezone.utc),
+                created_at=datetime(2026, 9, 4, 12, 0, tzinfo=timezone.utc),
+            ),
+        ]
+    )
+    await db.flush()
+
+    response = await client.get(
+        "/api/v1/conversations/1/messages",
+        params={
+            "cursor": _cursor(
+                {"occurred_at": "2026-09-04T12:00:00+00:00", "id": 9}
+            )
+        },
+        headers=_auth(1),
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "cursor가 유효하지 않습니다."
+
+
+async def test_compound_cursor_rejects_mismatched_logical_time(client, db):
+    await _room(db)
+    db.add(
+        ChattingHistory(
+            id=1,
+            chatting_room_id=1,
+            sender_type="user",
+            message_type="text",
+            content="cursor-row",
+            occurred_at=datetime(2026, 9, 4, 12, 0, tzinfo=timezone.utc),
+            created_at=datetime(2026, 9, 4, 12, 0, tzinfo=timezone.utc),
+        )
+    )
+    await db.flush()
+
+    response = await client.get(
+        "/api/v1/conversations/1/messages",
+        params={
+            "cursor": _cursor(
+                {"occurred_at": "2026-09-04T12:01:00+00:00", "id": 1}
+            )
+        },
+        headers=_auth(1),
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "cursor가 유효하지 않습니다."
+
+
+async def test_compound_cursor_is_invalid_when_conversation_room_is_missing(
+    client, db
+):
+    db.add(Member(id=1, status="active"))
+    db.add(Character(id=1, voice_id=9, name="Vivian", handle="vivian_ai"))
+    await db.flush()
+
+    response = await client.get(
+        "/api/v1/conversations/1/messages",
+        params={
+            "cursor": _cursor(
+                {"occurred_at": "2026-09-04T12:00:00+00:00", "id": 1}
+            )
+        },
+        headers=_auth(1),
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "cursor가 유효하지 않습니다."
+
+
+@pytest.mark.parametrize(
+    "cursor_id",
+    [True, False, 1.5, float("inf"), 0, -1, 2**63, "1"],
+    ids=[
+        "true",
+        "false",
+        "fractional",
+        "infinity",
+        "zero",
+        "negative",
+        "bigint-overflow",
+        "numeric-string",
+    ],
+)
+async def test_cursor_rejects_non_positive_bigint_id(client, db, cursor_id):
+    await _room(db)
+
+    response = await client.get(
+        "/api/v1/conversations/1/messages",
+        params={
+            "cursor": _cursor(
+                {
+                    "occurred_at": "2026-09-04T12:00:00+00:00",
+                    "id": cursor_id,
+                }
+            )
+        },
+        headers=_auth(1),
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "cursor가 유효하지 않습니다."
+
+
+async def test_legacy_cursor_must_reference_the_requested_room(client, db):
+    await _room(db)
+    db.add_all(
+        [
+            Character(id=2, voice_id=9, name="Other", handle="other"),
+            MemberCharacter(id=2, member_id=1, character_id=2),
+            ChattingRoom(
+                id=2, member_character_id=2, member_id=1, character_id=2
+            ),
+        ]
+    )
+    db.add(
+        ChattingHistory(
+            id=9,
+            chatting_room_id=2,
+            sender_type="user",
+            message_type="text",
+            content="other-room",
+            occurred_at=datetime(2026, 9, 4, 12, 0, tzinfo=timezone.utc),
+            created_at=datetime(2026, 9, 4, 12, 0, tzinfo=timezone.utc),
+        )
+    )
+    await db.flush()
+
+    response = await client.get(
+        "/api/v1/conversations/1/messages",
+        params={"cursor": _cursor({"id": 9})},
+        headers=_auth(1),
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "cursor가 유효하지 않습니다."
+
+
+async def test_legacy_cursor_is_invalid_when_conversation_room_is_missing(client, db):
+    db.add(Member(id=1, status="active"))
+    db.add(Character(id=1, voice_id=9, name="Vivian", handle="vivian_ai"))
+    await db.flush()
+
+    response = await client.get(
+        "/api/v1/conversations/1/messages",
+        params={"cursor": _cursor({"id": 999})},
+        headers=_auth(1),
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "cursor가 유효하지 않습니다."
+
+
+async def test_call_lifecycle_preserves_marker_occurrence(client, db):
+    await _room(db)
+
+    started = await client.post("/api/v1/conversations/1/calls", headers=_auth(1))
+    call_id = started.json()["call_id"]
+    ended = await client.post(f"/api/v1/calls/{call_id}/end", headers=_auth(1))
+
+    call = await db.get(VideoChatting, call_id)
+    markers = list(
+        await db.scalars(
+            select(ChattingHistory)
+            .where(ChattingHistory.video_chatting_id == call_id)
+            .order_by(ChattingHistory.id)
+        )
+    )
+    assert started.status_code == 201
+    assert ended.status_code == 200
+    assert [marker.message_type for marker in markers] == ["call_start", "call_end"]
+    assert markers[0].occurred_at == call.started_at
+    assert markers[1].occurred_at == call.ended_at
 
 
 async def test_call_lifecycle_writes_markers(client, db):
@@ -123,6 +532,40 @@ async def test_conversations_list(client, db):
     assert conv["character_id"] == 1
     assert conv["character_name"] == "Vivian"
     assert conv["preview"] == "영상통화를 요청했어요"
+
+
+async def test_conversations_preview_uses_latest_occurrence_time(client, db):
+    await _room(db)
+    db.add_all(
+        [
+            ChattingHistory(
+                id=1,
+                chatting_room_id=1,
+                sender_type="character",
+                message_type="text",
+                content="logical-latest",
+                occurred_at=datetime(2026, 9, 4, 12, 1, tzinfo=timezone.utc),
+                created_at=datetime(2026, 9, 4, 12, 0, tzinfo=timezone.utc),
+            ),
+            ChattingHistory(
+                id=2,
+                chatting_room_id=1,
+                sender_type="character",
+                message_type="text",
+                content="inserted-latest",
+                occurred_at=datetime(2026, 9, 4, 11, 59, tzinfo=timezone.utc),
+                created_at=datetime(2026, 9, 4, 12, 2, tzinfo=timezone.utc),
+            ),
+        ]
+    )
+    await db.flush()
+
+    response = await client.get("/api/v1/conversations", headers=_auth(1))
+
+    assert response.status_code == 200
+    conversation = response.json()["conversations"][0]
+    assert conversation["preview"] == "logical-latest"
+    assert conversation["last_message_at"] == "2026-09-04T12:01:00Z"
 
 
 async def test_messages_requires_auth(client, db):

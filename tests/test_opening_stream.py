@@ -298,7 +298,15 @@ async def test_opening_persistence_is_character_only_and_late_opening_is_skipped
         await db.commit()
 
     await _bind_attempt(maker, opening.turn.id)
-    await persist_terminal(maker, opening.turn.id, _output_ready("first opening"))
+    first_opening_occurred_at = datetime(
+        2026, 9, 4, 9, 30, tzinfo=timezone.utc
+    )
+    await persist_terminal(
+        maker,
+        opening.turn.id,
+        _output_ready("first opening"),
+        occurred_at=first_opening_occurred_at,
+    )
 
     async with maker() as db:
         rows = list(
@@ -307,6 +315,10 @@ async def test_opening_persistence_is_character_only_and_late_opening_is_skipped
         assert [(row.sender_type, row.content) for row in rows] == [
             ("character", "first opening")
         ]
+        assert rows[0].occurred_at is not None
+        assert rows[0].occurred_at.replace(tzinfo=timezone.utc) == (
+            first_opening_occurred_at
+        )
 
         message = await ChatStreamLedger.admit(
             db,
@@ -332,7 +344,12 @@ async def test_opening_persistence_is_character_only_and_late_opening_is_skipped
         await db.commit()
 
     await _bind_attempt(maker, late.turn.id)
-    await persist_terminal(maker, late.turn.id, _output_ready("late opening"))
+    await persist_terminal(
+        maker,
+        late.turn.id,
+        _output_ready("late opening"),
+        occurred_at=datetime(2026, 9, 4, 9, 31, tzinfo=timezone.utc),
+    )
     async with maker() as db:
         contents = list(
             await db.scalars(

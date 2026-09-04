@@ -6,14 +6,15 @@ chat-svc 의 `terminal_delivery_jobs` outbox 워커가 이 endpoint 로 밀어 �
 있었는지, 중간에 끊겼는지는 정합성과 무관해진다 — 정본은 outbox 다.
 
 전달은 at-least-once 라 이 endpoint 는 `(userId, clientMessageId, eventId)` 에 대해
-멱등이어야 한다. 같은 이벤트가 다시 오면 200 `replay`, 낡은 시도의 이벤트면 409
-`rejected` 로 워커가 영구 실패로 접게 한다.
+멱등이어야 한다. 같은 이벤트가 다시 오면 200 `replay`, 낡은 시도의 이벤트면 200
+`obsolete` 로 이미 앞선 시도가 반영됐음을 확인한다.
 """
 
 from __future__ import annotations
 
 import hmac
 import logging
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, Header, HTTPException, status
@@ -24,11 +25,16 @@ from app.config import get_settings
 from app.db.session import AsyncSessionLocal
 from app.models.chatting.chat_stream_turn import ChatStreamTurn
 from app.services.character import chat_svc
-from app.services.chat_stream.ledger import ChatStreamLedger, InvalidLedgerTransition
+from app.services.chat_stream.ledger import (
+    AttemptBindingOutcome,
+    ChatStreamLedger,
+    GenerationIdentityConflict,
+    InvalidLedgerTransition,
+)
 from app.services.chat_stream.persistence import (
     InvalidTerminalEvent,
     TerminalPersistenceOutcome,
-    persist_terminal,
+    persist_terminal_attempt,
 )
 from app.services.chat_stream.types import (
     TERMINAL_STREAM_EVENTS,
@@ -56,6 +62,7 @@ class TerminalDeliveryBody(BaseModel):
     execution_mode: GenerationExecutionMode = Field(alias="executionMode")
     event_id: int = Field(alias="eventId", ge=0)
     event_type: str = Field(alias="eventType")
+    occurred_at: datetime | None = Field(default=None, alias="occurredAt")
     data: dict[str, Any]
 
     @field_validator("generation_job_id", "run_id", "user_id", mode="before")
@@ -73,6 +80,13 @@ class TerminalDeliveryBody(BaseModel):
     def _terminal_only(cls, value: str) -> str:
         if value not in TERMINAL_STREAM_EVENTS:
             raise ValueError("eventType must be output_ready or failed")
+        return value
+
+    @field_validator("occurred_at")
+    @classmethod
+    def _timezone_required(cls, value: datetime | None) -> datetime | None:
+        if value is not None and value.utcoffset() is None:
+            raise ValueError("occurredAt must include a timezone offset")
         return value
 
 
@@ -137,47 +151,13 @@ async def _resolve_turn(member_id: int, client_message_id: str) -> ChatStreamTur
     return turn
 
 
-async def _ensure_attempt_bound(turn: ChatStreamTurn, body: TerminalDeliveryBody) -> None:
-    """터미널이 중계보다 먼저 도착할 수 있다.
-
-    중계가 accepted 를 적지 않으므로(순수 pass-through) 원장의 시도 신원은 여기서
-    잡는다. 같은 신원이면 멱등, 새 시도면 원장이 허용하는 전이일 때만 붙는다.
-    """
-    same_identity = (
-        turn.generation_attempt == body.generation_attempt
-        and turn.generation_job_id == body.generation_job_id
-    )
-    if same_identity:
-        return
-    async with AsyncSessionLocal() as db:
-        try:
-            await ChatStreamLedger.record_accepted(
-                db,
-                turn_id=turn.id,
-                event_id=body.event_id,
-                generation_job_id=body.generation_job_id,
-                attempt=body.generation_attempt,
-                execution_mode=body.execution_mode,
-            )
-            await db.commit()
-        except InvalidLedgerTransition as exc:
-            await db.rollback()
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail={"outcome": "rejected", "reason": str(exc)},
-            ) from exc
-        except Exception:
-            await db.rollback()
-            raise
-
-
 @router.post(
     "/turns/terminal",
     response_model=TerminalDeliveryResponse,
     responses={
         401: {"description": "internal token missing or wrong"},
         404: {"description": "turn unknown to the platform"},
-        409: {"description": "stale attempt or conflicting terminal"},
+        409: {"description": "generation identity or terminal conflict"},
         422: {"description": "payload cannot be converted into history"},
     },
 )
@@ -188,10 +168,25 @@ async def apply_terminal(
     _require_internal_token(x_rqc_internal_token)
     member_id = _member_id(body.user_id)
     turn = await _resolve_turn(member_id, body.client_message_id.strip())
-    await _ensure_attempt_bound(turn, body)
+    occurred_at = body.occurred_at or datetime.now(UTC)
 
     try:
-        outcome = await persist_terminal(AsyncSessionLocal, turn.id, _frame(body))
+        result = await persist_terminal_attempt(
+            AsyncSessionLocal,
+            turn.id,
+            _frame(body),
+            occurred_at=occurred_at,
+            run_id=body.run_id,
+            execution_mode=body.execution_mode,
+        )
+    except GenerationIdentityConflict as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "GENERATION_IDENTITY_CONFLICT",
+                "message": str(exc),
+            },
+        ) from exc
     except InvalidTerminalEvent as exc:
         raise HTTPException(
             status_code=422,
@@ -203,6 +198,15 @@ async def apply_terminal(
             detail={"outcome": "rejected", "reason": str(exc)},
         ) from exc
 
+    if result.binding is AttemptBindingOutcome.OBSOLETE:
+        return TerminalDeliveryResponse(outcome="obsolete")
+    outcome = result.persistence
+    assert outcome is not None
+
+    projection_lag_ms = max(
+        0,
+        round((datetime.now(UTC) - occurred_at).total_seconds() * 1000),
+    )
     log_extra = {
         "turn_id": turn.id,
         "member_id": member_id,
@@ -213,9 +217,9 @@ async def apply_terminal(
         "event_id": body.event_id,
         "event": body.event_type,
         "outcome": outcome.value,
+        "projection_lag_ms": projection_lag_ms,
     }
     if outcome is TerminalPersistenceOutcome.REJECTED:
-        logger.info("chat stream terminal delivery rejected", extra=log_extra)
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail={"outcome": "rejected"},

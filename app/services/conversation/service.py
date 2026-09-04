@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 
 from fastapi import HTTPException, status
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select, text, tuple_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -28,7 +28,13 @@ from app.services.character.photo import ORIGINAL, unlocked_photo_ids
 from app.services.character.profile_photo import profile_photo_urls
 from app.services.character.photo_plan import PHOTO_MESSAGE_TYPE
 from app.services.common.cursor import encode_cursor
+from app.services.conversation.timeline import logical_time, logical_time_sql
 from app.services.storage import s3 as storage
+
+
+def _utc_logical_time(history: ChattingHistory) -> datetime:
+    value = logical_time(history)
+    return value if value.tzinfo is not None else value.replace(tzinfo=timezone.utc)
 
 
 async def _room_for(db: AsyncSession, member_id: int, character_id: int) -> ChattingRoom | None:
@@ -111,10 +117,11 @@ async def list_conversations(db: AsyncSession, member_id: int) -> list[dict]:
 
     out = []
     for room in rooms:
+        order_time = logical_time_sql()
         last = await db.scalar(
             select(ChattingHistory)
             .where(ChattingHistory.chatting_room_id == room.id)
-            .order_by(ChattingHistory.created_at.desc())
+            .order_by(order_time.desc(), ChattingHistory.id.desc())
             .limit(1)
         )
         pending_call = await db.scalar(
@@ -130,7 +137,7 @@ async def list_conversations(db: AsyncSession, member_id: int) -> list[dict]:
                 "character_name": room.character.name if room.character else None,
                 "handle": room.character.handle if room.character else None,
                 "preview": last.content if last else None,
-                "last_message_at": last.created_at if last else None,
+                "last_message_at": _utc_logical_time(last) if last else None,
                 "urgent": pending_call is not None,
                 "profile_photo_url": photos.get(room.character_id),
                 "stage": stages.get(room.character_id, 0),
@@ -141,20 +148,62 @@ async def list_conversations(db: AsyncSession, member_id: int) -> list[dict]:
 
 
 async def list_messages(
-    db: AsyncSession, *, member_id: int, character_id: int, limit: int = 30, cursor_id: int | None = None
+    db: AsyncSession,
+    *,
+    member_id: int,
+    character_id: int,
+    limit: int = 30,
+    cursor_occurred_at: datetime | None = None,
+    cursor_id: int | None = None,
 ) -> tuple[list[ChattingHistory], str | None]:
     room = await _room_for(db, member_id, character_id)
+    if cursor_id is not None:
+        if room is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="cursor가 유효하지 않습니다.",
+            )
+        cursor_row = await db.scalar(
+            select(ChattingHistory).where(
+                ChattingHistory.id == cursor_id,
+                ChattingHistory.chatting_room_id == room.id,
+            )
+        )
+        if cursor_row is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="cursor가 유효하지 않습니다.",
+            )
+        actual_cursor_time = _utc_logical_time(cursor_row)
+        if cursor_occurred_at is None:
+            cursor_occurred_at = actual_cursor_time
+        elif cursor_occurred_at != actual_cursor_time:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="cursor가 유효하지 않습니다.",
+            )
     if room is None:
         return [], None
+
+    order_time = logical_time_sql()
     stmt = select(ChattingHistory).where(ChattingHistory.chatting_room_id == room.id)
-    if cursor_id is not None:
-        stmt = stmt.where(ChattingHistory.id < cursor_id)
-    stmt = stmt.order_by(ChattingHistory.created_at.desc(), ChattingHistory.id.desc()).limit(limit + 1)
+    if cursor_occurred_at is not None and cursor_id is not None:
+        stmt = stmt.where(
+            tuple_(order_time, ChattingHistory.id)
+            < tuple_(cursor_occurred_at, cursor_id)
+        )
+    stmt = stmt.order_by(order_time.desc(), ChattingHistory.id.desc()).limit(limit + 1)
     rows = list(await db.scalars(stmt))
     next_cursor = None
     if len(rows) > limit:
         rows = rows[:limit]
-        next_cursor = encode_cursor({"id": rows[-1].id})  # 이 배치에서 가장 오래된 id → 더 과거 로드용
+        last_row = rows[-1]
+        next_cursor = encode_cursor(
+            {
+                "occurred_at": _utc_logical_time(last_row).isoformat(),
+                "id": last_row.id,
+            }
+        )
     rows.reverse()  # 표시용 오름차순(오래된→최근)
     return rows, next_cursor
 
@@ -290,6 +339,7 @@ async def start_call(db: AsyncSession, *, member_id: int, character_id: int) -> 
             video_chatting_id=call.id,
             sender_type="system",
             message_type="call_start",
+            occurred_at=call.started_at,
         )
     )
     await db.flush()
@@ -438,6 +488,7 @@ async def end_call(
                 video_chatting_id=call.id,
                 sender_type="system",
                 message_type="call_end",
+                occurred_at=call.ended_at,
             )
         )
     await db.flush()

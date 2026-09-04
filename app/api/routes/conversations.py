@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -23,6 +24,7 @@ from app.services.character.relationship import get_stage
 from app.services.common.cursor import decode_cursor
 from app.services.conversation import end_call, list_conversations, list_messages, start_call
 from app.services.conversation.service import abandon_call, photos_for_messages
+from app.services.conversation.timeline import logical_time
 from app.services.character_chat.planner import TurnPlanner
 from app.services.character_chat.service import (
     get_chat_llm_client,
@@ -31,6 +33,19 @@ from app.services.character_chat.service import (
 )
 
 router = APIRouter(prefix="/api/v1", tags=["conversations"])
+MAX_BIGINT = 2**63 - 1
+
+
+def _invalid_cursor() -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        detail="cursor가 유효하지 않습니다.",
+    )
+
+
+def _response_logical_time(message) -> datetime:
+    value = logical_time(message)
+    return value if value.tzinfo is not None else value.replace(tzinfo=timezone.utc)
 
 
 @router.get("/conversations", response_model=ConversationListResponse)
@@ -50,9 +65,34 @@ async def messages(
     db: AsyncSession = Depends(get_db),
     member_id: int = Depends(get_required_member_id),
 ):
-    cursor_id = decode_cursor(cursor)["id"] if cursor else None
+    cursor_occurred_at = None
+    cursor_id = None
+    if cursor:
+        cursor_payload = decode_cursor(cursor)
+        try:
+            raw_cursor_id = cursor_payload["id"]
+            if (
+                isinstance(raw_cursor_id, bool)
+                or not isinstance(raw_cursor_id, int)
+                or not 1 <= raw_cursor_id <= MAX_BIGINT
+            ):
+                raise ValueError("invalid cursor id")
+            cursor_id = raw_cursor_id
+            if "occurred_at" in cursor_payload:
+                cursor_occurred_at = datetime.fromisoformat(
+                    cursor_payload["occurred_at"]
+                )
+                if cursor_occurred_at.utcoffset() is None:
+                    raise ValueError("timezone-naive cursor")
+        except (KeyError, OverflowError, TypeError, ValueError):
+            raise _invalid_cursor() from None
     rows, next_cursor = await list_messages(
-        db, member_id=member_id, character_id=character_id, limit=limit, cursor_id=cursor_id
+        db,
+        member_id=member_id,
+        character_id=character_id,
+        limit=limit,
+        cursor_occurred_at=cursor_occurred_at,
+        cursor_id=cursor_id,
     )
     photos = await photos_for_messages(db, rows, member_id=member_id)
     items = [
@@ -62,7 +102,7 @@ async def messages(
             message_type=m.message_type,
             content=m.content,
             call_id=m.video_chatting_id,
-            created_at=m.created_at,
+            created_at=_response_logical_time(m),
             photo=(
                 ChatPhoto(message_id=m.id, **photos[m.id]) if m.id in photos else None
             ),
