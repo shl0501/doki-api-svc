@@ -23,7 +23,7 @@ related_docs:
   - "ADR-0006-pragmatic-layered.md"
 verification: "inferred"
 created_at: "2026-07-15"
-updated_at: "2026-07-15"
+updated_at: "2026-09-04"
 review_after: "2027-01-15"
 ---
 # Context
