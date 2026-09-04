@@ -261,6 +261,70 @@ async def test_terminal_projection_logs_event_to_commit_lag(
     assert record.projection_lag_ms == 1234
 
 
+async def test_naive_occurred_at_is_422_before_persistence(
+    maker, internal_token, monkeypatch
+):
+    turn_id, member_id, room_id = await _seed_turn(maker, accepted=("job-1", 1))
+    monkeypatch.setattr(
+        internal_chat_stream.chat_svc, "schedule_finalize", lambda *a, **k: None
+    )
+    body = _body(member_id)
+    body["occurredAt"] = "2026-09-04T09:30:00"
+
+    app = create_app()
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app, raise_app_exceptions=False),
+        base_url="http://platform.test",
+    ) as http:
+        response = await http.post(
+            PATH,
+            json=body,
+            headers={"X-RQC-Internal-Token": TOKEN},
+        )
+
+    turn = await _turn(maker, turn_id)
+    assert (
+        response.status_code,
+        turn.status,
+        await _history(maker, room_id),
+    ) == (422, StreamTurnStatus.STREAMING, [])
+
+
+async def test_future_aware_occurred_at_logs_zero_projection_lag(
+    client, maker, monkeypatch, caplog
+):
+    event_time = datetime(2026, 9, 4, 9, 31, tzinfo=UTC)
+    commit_time = datetime(2026, 9, 4, 9, 30, tzinfo=UTC)
+    _, member_id, _ = await _seed_turn(maker, accepted=("job-1", 1))
+    monkeypatch.setattr(
+        internal_chat_stream.chat_svc, "schedule_finalize", lambda *a, **k: None
+    )
+
+    class FrozenDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return commit_time
+
+    monkeypatch.setattr(internal_chat_stream, "datetime", FrozenDateTime)
+    body = _body(member_id)
+    body["occurredAt"] = event_time.isoformat().replace("+00:00", "Z")
+
+    with caplog.at_level(logging.INFO, logger=internal_chat_stream.__name__):
+        response = await client.post(
+            PATH,
+            json=body,
+            headers={"X-RQC-Internal-Token": TOKEN},
+        )
+
+    assert response.status_code == 200, response.text
+    record = next(
+        record
+        for record in caplog.records
+        if record.message == "chat stream terminal delivered"
+    )
+    assert record.projection_lag_ms == 0
+
+
 async def test_terminal_before_relay_binds_attempt_identity(client, maker, monkeypatch):
     """중계가 accepted 를 더 이상 적지 않으므로 원장에 시도 신원이 없어도 받아야 한다."""
     turn_id, member_id, room_id = await _seed_turn(maker)

@@ -77,6 +77,13 @@ class TerminalDeliveryBody(BaseModel):
             raise ValueError("eventType must be output_ready or failed")
         return value
 
+    @field_validator("occurred_at")
+    @classmethod
+    def _timezone_required(cls, value: datetime | None) -> datetime | None:
+        if value is not None and value.utcoffset() is None:
+            raise ValueError("occurredAt must include a timezone offset")
+        return value
+
 
 class TerminalDeliveryResponse(BaseModel):
     outcome: str
