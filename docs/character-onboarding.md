@@ -10,7 +10,7 @@
 |---|---|---|
 | 숫자 `characterId` | api-svc의 `character.id`다. api-svc 내부 FK와 `/api/v1/characters/{characterId}` 같은 공개 제품 경로에서 사용한다. | api-svc 로컬 행을 식별한다. 서비스 간 캐릭터 정체성으로 사용하지 않는다. |
 | `characterUid` | api-svc 원장이 발급하고 chat-svc가 Quest, 카탈로그, 플레이스루와 관계 상태에 사용한다. | 캐릭터의 변경 불가능한 정본이다. |
-| `chapterUid` | api-svc 원장이 세 chapter slot에 각각 발급하고 chat-svc가 챕터 콘텐츠와 run에 사용한다. | 챕터의 변경 불가능한 정본이다. |
+| `chapterUid` | api-svc 원장이 세 진행 slot에 각각 발급한다. trailing FREE_CHAT UID는 chat-svc가 발급하며, 둘 다 챕터 콘텐츠와 run에 사용한다. | 챕터의 변경 불가능한 정본이다. |
 | `characterSlug`, `chapterSlug` | chat-svc가 필요할 때 display/alias metadata로 제공한다. | nullable 비권위 메타데이터다. |
 
 앱은 api-svc 공개 API에 숫자 `characterId`나 handle을 사용할 수 있다. api-svc는 이 값으로
@@ -80,8 +80,9 @@ UID를 콘텐츠 저작자가 임의로 새로 만들거나 다른 캐릭터의 
 
 ### 2. 원장 UID로 Quest v4를 저작한다
 
-relationship-quest-chat의 `data/`에 페르소나, 관계 프로필, 퀘스트와 세 챕터를 저작한다.
+relationship-quest-chat의 `data/`에 페르소나, 관계 프로필, 퀘스트와 세 진행 챕터를 저작한다.
 Quest 스키마는 `character-quest-v4`를 사용하고, 1단계에서 받은 UID를 그대로 넣는다.
+필요하면 그 뒤에 chat-svc 소유 UUID를 가진 `DATING/FREE_CHAT`을 추가한다.
 
 ```json
 {
@@ -113,6 +114,12 @@ Quest 스키마는 `character-quest-v4`를 사용하고, 1단계에서 받은 UI
       "chapterSlug": "han-somin-confession",
       "chapterRevision": "han-somin-chapter-3-v1",
       "profileRevision": "han-somin-chapter-profile-3-v1"
+    },
+    {
+      "chapterUid": "754c4f04-d557-4b10-a025-9550766b57e7",
+      "chapterSlug": "han-somin-video-call",
+      "chapterRevision": "han-somin-video-call-v1",
+      "profileRevision": "han-somin-video-call-r1"
     }
   ]
 }
@@ -122,6 +129,10 @@ Quest 스키마는 `character-quest-v4`를 사용하고, 1단계에서 받은 UI
 중복되거나, 이후 바뀌어도 발행, 동기화, `chatReady`, 활성화, 조회 순서, 정렬과 검색을
 결정하지 않는다. 슬러그를 FK, 소유권 검사, 캐시 키, fallback 조회 또는 서비스 간 필수
 입력으로 사용하지 않는다.
+
+배열의 앞 세 항목만 플랫폼 진행 슬롯이다. 네 번째 이후 항목은 번호가 연속된 `FREE_CHAT`,
+`entryStage=DATING`, `turnLimit=null`이어야 하며 gate·assessment·final dialogue를 두지 않는다.
+api-svc는 trailing 항목을 검증하지만 `character_chapter`에는 저장하지 않는다.
 
 ### 3. Quest v4를 발행하고 검증한다
 
@@ -134,7 +145,7 @@ uv run relationship-quest-content verify --data-dir data
 ```
 
 활성 release와 pointer는 Quest v4를 가리켜야 한다. chat-svc의 UID 경로가 같은
-`characterUid`와 정확히 세 개의 원장 `chapterUid`를 반환하는지 확인한다.
+`characterUid`, 앞의 세 원장 `chapterUid`, 그리고 선택적 trailing FREE_CHAT을 반환하는지 확인한다.
 
 ```http
 GET /v1/characters/b505a441-2f48-4616-9c87-d6a16589d7b5
@@ -152,11 +163,13 @@ Authorization: Bearer <admin credential>
 ```
 
 api-svc는 원장의 `characterUid`로 chat-svc의 단건 UID 경로를 한 번 조회한다. 응답의
-`characterUid`, 세 `chapterUid`, 슬롯 번호와 진입 단계를 원장과 대조한 뒤 title, goal,
+`characterUid`, 앞의 세 `chapterUid`, 슬롯 번호와 진입 단계를 원장과 대조한 뒤 title, goal,
 turn limit, chapter revision, 동기화 시각과 선택적 chapter slug를 한 트랜잭션으로 복사한다.
+trailing FREE_CHAT은 연속 번호·고유 UID·DATING stage·null turn limit을 검증하되 복사하지 않는다.
 UID가 다르거나 슬롯이 누락·중복되면 전체 변경을 롤백한다.
 
-동기화 응답에서 `characterUid`, `syncedAt`, `synced: 3`과 세 챕터를 확인한다. 이어서
+동기화 응답에서 `characterUid`, `syncedAt`, `synced: 3`과 세 진행 챕터를 확인한다.
+`synced: 3`은 FREE_CHAT 누락이 아니라 플랫폼 진행 슬롯만 저장했다는 뜻이다. 이어서
 `GET /api/v1/admin/characters`의 같은 캐릭터에서 `chatReady`가 `true`인지 확인한다.
 
 ### 5. 세 슬롯의 `chatReady`를 확인한다
@@ -197,8 +210,8 @@ Content-Type: application/json
 |---|---|---|
 | 숫자 `characterId`에 해당하는 로컬 원장 행이 없음 | `404` | 올바른 Admin 응답의 숫자 `id`를 사용한다. |
 | 원장 `characterUid`가 chat-svc에 발행되지 않음 | `422 uid_mismatch` | Quest v4의 캐릭터 UID와 발행 상태를 확인한다. |
-| 캐릭터 UID, 챕터 UID 집합, 슬롯 번호가 원장과 다르거나 UID가 중복됨 | `422 uid_mismatch` | 원장이 발급한 UID 네 개를 콘텐츠에 그대로 기록한다. |
-| 진입 단계, title, goal 또는 turn limit이 유효하지 않음 | `422 stage_mismatch` | 1~3번 슬롯의 `entryStage`, title, goal과 turn limit을 확인한다. |
+| 캐릭터 UID, 앞 세 챕터 UID 집합, 슬롯 번호가 원장과 다르거나 전체 UID가 중복됨 | `422 uid_mismatch` | 원장이 발급한 UID 네 개를 앞 세 진행 챕터까지 그대로 기록한다. |
+| 진입 단계, title, goal 또는 turn limit이 유효하지 않음 | `422 stage_mismatch` | 1~3번 진행 슬롯과 trailing FREE_CHAT의 mode·DATING·null turn limit을 확인한다. |
 | 활성화 시 chapter revision을 포함한 세 슬롯이 완전하지 않음 | `422 not_chat_ready` | 세 슬롯을 다시 발행·동기화하고 `chatReady`를 확인한다. |
 | chat-svc timeout, 비정상 응답 또는 서비스 설정 누락 | `503 catalog_unavailable` | chat-svc 상태와 api-svc의 내부 서비스 설정을 확인한 뒤 재시도한다. |
 
@@ -221,7 +234,7 @@ Content-Type: application/json
 2. 같은 사용자와 `characterUid`의 journey를 두 번 조회하여 진행 상태가 유지되는지 확인한다.
 3. 첫 번째 `chapterUid`로 세션을 열고 `runId`가 생성되는지 확인한다.
 4. message와 opening 스트리밍이 terminal SSE 이벤트까지 도달하는지 확인한다.
-5. finalize 후 두 번째 챕터가 열리고, 세 번째 챕터 완료 뒤 관계 완료 상태가 보이는지 확인한다.
+5. finalize 후 두 번째 챕터가 열리고, 세 번째 챕터 완료 뒤 관계 완료와 FREE_CHAT 해금 상태가 보이는지 확인한다.
 
 스모크 중 슬러그를 바꾸거나 누락해도 동일한 UID의 journey, run, 활성 상태와 콘텐츠 순서가
 달라지면 안 된다.
