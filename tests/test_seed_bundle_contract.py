@@ -6,7 +6,7 @@ from pathlib import Path
 
 import sqlalchemy as sa
 
-from scripts.seed import DEFAULT_PATH, SEED_TABLES, _decode, _encode
+from scripts.seed import DEFAULT_PATH, SEED_TABLES, TERMS_TABLE, _decode, _encode
 
 
 EXPECTED_HANDLES = {
@@ -109,6 +109,9 @@ def test_seed_bundle_declares_the_final_catalog_revision_and_table_order() -> No
     assert bundle["alembic_revision"] == "046_opening_audio"
     assert SEED_TABLES.index("character_chapter") == SEED_TABLES.index("character") + 1
     assert bundle["table_order"].index("character_chapter") > bundle["table_order"].index("character")
+    # 약관은 authored 시드(data/seed/terms/)다 — 스냅샷 번들에 들어오면 안 된다.
+    assert TERMS_TABLE not in SEED_TABLES
+    assert TERMS_TABLE not in bundle["table_order"]
 
 
 def test_seed_bundle_preserves_seven_canonical_character_identities() -> None:
