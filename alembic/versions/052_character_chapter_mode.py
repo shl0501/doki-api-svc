@@ -29,6 +29,14 @@ def upgrade() -> None:
             END
         """
     )
+    op.execute(
+        """
+        UPDATE character_chapter
+        SET turn_limit = 10
+        WHERE number BETWEEN 1 AND 3
+          AND turn_limit IS NULL
+        """
+    )
     op.alter_column("character_chapter", "mode", nullable=False)
     op.alter_column("character_chapter", "entry_stage", nullable=False)
     op.create_check_constraint(

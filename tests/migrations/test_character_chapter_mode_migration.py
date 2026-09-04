@@ -17,7 +17,11 @@ def test_revision_extends_latest_main_migration():
     assert revision.down_revision == BASE_REVISION
 
 
-def _insert_character_with_chapters(url: str) -> int:
+def _insert_character_with_chapters(
+    url: str,
+    *,
+    turn_limits: tuple[int | None, ...] = (15, 15, 15, None),
+) -> int:
     with psycopg.connect(url, autocommit=True) as connection:
         voice_id = connection.execute(
             "INSERT INTO voice (description) VALUES ('chapter mode test') RETURNING id"
@@ -27,12 +31,12 @@ def _insert_character_with_chapters(url: str) -> int:
             "VALUES (%s, 'chapter mode test', gen_random_uuid()) RETURNING id",
             (voice_id,),
         ).fetchone()[0]
-        for number in range(1, 5):
+        for number, turn_limit in enumerate(turn_limits, start=1):
             connection.execute(
                 "INSERT INTO character_chapter "
                 "(chapter_uid, character_id, number, turn_limit) "
                 "VALUES (gen_random_uuid(), %s, %s, %s)",
-                (character_id, number, 15 if number <= 3 else None),
+                (character_id, number, turn_limit),
             )
     return character_id
 
@@ -45,13 +49,33 @@ def test_upgrade_backfills_mode_and_entry_stage(migration_db):
 
     assert _rows(
         migration_db,
-        "SELECT number, mode, entry_stage "
+        "SELECT number, mode, entry_stage, turn_limit "
         "FROM character_chapter ORDER BY number",
     ) == [
-        {"number": 1, "mode": "CHAPTER", "entry_stage": "STRANGER"},
-        {"number": 2, "mode": "CHAPTER", "entry_stage": "ACQUAINTANCE"},
-        {"number": 3, "mode": "CHAPTER", "entry_stage": "FLIRTING"},
-        {"number": 4, "mode": "FREE_CHAT", "entry_stage": "DATING"},
+        {"number": 1, "mode": "CHAPTER", "entry_stage": "STRANGER", "turn_limit": 15},
+        {"number": 2, "mode": "CHAPTER", "entry_stage": "ACQUAINTANCE", "turn_limit": 15},
+        {"number": 3, "mode": "CHAPTER", "entry_stage": "FLIRTING", "turn_limit": 15},
+        {"number": 4, "mode": "FREE_CHAT", "entry_stage": "DATING", "turn_limit": None},
+    ]
+
+
+def test_upgrade_backfills_legacy_null_chapter_turn_limits(migration_db):
+    _upgrade(BASE_REVISION)
+    _insert_character_with_chapters(
+        migration_db,
+        turn_limits=(None, None, None),
+    )
+
+    _upgrade(MODE_REVISION)
+
+    assert _rows(
+        migration_db,
+        "SELECT number, mode, entry_stage, turn_limit "
+        "FROM character_chapter ORDER BY number",
+    ) == [
+        {"number": 1, "mode": "CHAPTER", "entry_stage": "STRANGER", "turn_limit": 10},
+        {"number": 2, "mode": "CHAPTER", "entry_stage": "ACQUAINTANCE", "turn_limit": 10},
+        {"number": 3, "mode": "CHAPTER", "entry_stage": "FLIRTING", "turn_limit": 10},
     ]
 
 
