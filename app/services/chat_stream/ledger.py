@@ -315,19 +315,21 @@ class ChatStreamLedger:
         run_id: str | None,
     ) -> AttemptBindingOutcome:
         """Bind a terminal delivery to the current generation attempt."""
+        if (
+            run_id is not None
+            and turn.chat_svc_run_id is not None
+            and run_id != turn.chat_svc_run_id
+        ):
+            raise GenerationIdentityConflict("terminal run identity conflicts")
+
         if attempt < turn.generation_attempt:
             return AttemptBindingOutcome.OBSOLETE
 
         if turn.generation_attempt == 0 and attempt != 1:
             raise GenerationIdentityConflict("initial terminal attempt must be 1")
 
-        if (
-            turn.generation_attempt > 0
-            and run_id is not None
-            and turn.chat_svc_run_id is not None
-            and run_id != turn.chat_svc_run_id
-        ):
-            raise GenerationIdentityConflict("terminal run identity conflicts")
+        if turn.generation_attempt == 0 and run_id is not None:
+            turn.chat_svc_run_id = run_id
 
         if attempt == turn.generation_attempt:
             if (

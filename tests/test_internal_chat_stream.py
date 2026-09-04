@@ -336,7 +336,7 @@ async def test_future_aware_occurred_at_logs_zero_projection_lag(
 
 async def test_terminal_before_relay_binds_attempt_identity(client, maker, monkeypatch):
     """중계가 accepted 를 더 이상 적지 않으므로 원장에 시도 신원이 없어도 받아야 한다."""
-    turn_id, member_id, room_id = await _seed_turn(maker)
+    turn_id, member_id, room_id = await _seed_turn(maker, run_id=None)
     monkeypatch.setattr(
         internal_chat_stream.chat_svc, "schedule_finalize", lambda *a, **k: None
     )
@@ -350,6 +350,7 @@ async def test_terminal_before_relay_binds_attempt_identity(client, maker, monke
 
     turn = await _turn(maker, turn_id)
     assert turn.status == StreamTurnStatus.COMPLETED
+    assert turn.chat_svc_run_id == "77"
     assert turn.generation_job_id == "1234"
     assert turn.generation_attempt == 1
     assert turn.execution_mode == "worker"
@@ -563,6 +564,80 @@ async def test_unbound_turn_rejects_attempt_two_as_identity_conflict(
     assert turn.status == StreamTurnStatus.PENDING
     assert turn.generation_attempt == 0
     assert turn.generation_job_id is None
+    assert await _history(maker, room_id) == []
+    assert finalized == []
+    assert _terminal_logs(caplog) == []
+
+
+async def test_unbound_attempt_one_rejects_established_run_mismatch(
+    client, maker, monkeypatch, caplog
+):
+    turn_id, member_id, room_id = await _seed_turn(maker, run_id="run-owner")
+    finalized: list = []
+    monkeypatch.setattr(
+        internal_chat_stream.chat_svc,
+        "schedule_finalize",
+        lambda *a, **k: finalized.append((a, k)),
+    )
+
+    with caplog.at_level(logging.INFO, logger=internal_chat_stream.__name__):
+        response = await client.post(
+            PATH,
+            json=_body(member_id, run_id="run-foreign"),
+            headers={"X-RQC-Internal-Token": TOKEN},
+        )
+
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "GENERATION_IDENTITY_CONFLICT"
+    turn = await _turn(maker, turn_id)
+    assert turn.status == StreamTurnStatus.PENDING
+    assert turn.generation_attempt == 0
+    assert turn.generation_job_id is None
+    assert turn.chat_svc_run_id == "run-owner"
+    assert await _history(maker, room_id) == []
+    assert finalized == []
+    assert _terminal_logs(caplog) == []
+
+
+async def test_initial_delivery_binds_run_and_later_run_mismatch_is_rejected(
+    client, maker, monkeypatch, caplog
+):
+    turn_id, member_id, room_id = await _seed_turn(maker, run_id=None)
+    finalized: list = []
+    monkeypatch.setattr(
+        internal_chat_stream.chat_svc,
+        "schedule_finalize",
+        lambda *a, **k: finalized.append((a, k)),
+    )
+    headers = {"X-RQC-Internal-Token": TOKEN}
+
+    first = await client.post(
+        PATH,
+        json=_body(member_id, event_type="failed", event_id=5, run_id="run-first"),
+        headers=headers,
+    )
+    assert first.status_code == 200
+    caplog.clear()
+
+    with caplog.at_level(logging.INFO, logger=internal_chat_stream.__name__):
+        mismatch = await client.post(
+            PATH,
+            json=_body(
+                member_id,
+                event_type="failed",
+                event_id=6,
+                run_id="run-other",
+            ),
+            headers=headers,
+        )
+
+    assert mismatch.status_code == 409
+    assert mismatch.json()["detail"]["code"] == "GENERATION_IDENTITY_CONFLICT"
+    turn = await _turn(maker, turn_id)
+    assert turn.status == StreamTurnStatus.FAILED
+    assert turn.generation_attempt == 1
+    assert turn.generation_job_id == "job-1"
+    assert turn.chat_svc_run_id == "run-first"
     assert await _history(maker, room_id) == []
     assert finalized == []
     assert _terminal_logs(caplog) == []
