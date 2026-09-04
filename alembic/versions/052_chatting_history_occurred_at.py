@@ -3,10 +3,10 @@
 import sqlalchemy as sa
 from alembic import op
 
-revision = "047_chatting_history_occurred_at"
-down_revision = "046_opening_audio"
+revision = "052_chatting_history_occurred_at"
+down_revision = "051_notice_config"
 branch_labels = None
-depends_on = "051_notice_config"
+depends_on = None
 
 
 def upgrade() -> None:

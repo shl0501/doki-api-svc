@@ -2,6 +2,9 @@ import ast
 from pathlib import Path
 from runpy import run_path
 
+from alembic.config import Config
+from alembic.script import ScriptDirectory
+
 
 ROOT = Path(__file__).parents[2]
 VERSIONS = ROOT / "alembic/versions"
@@ -9,6 +12,12 @@ VERSIONS = ROOT / "alembic/versions"
 
 def _migration(filename: str) -> dict:
     return run_path(str(VERSIONS / filename))
+
+
+def _heads() -> list[str]:
+    config = Config(ROOT / "alembic.ini")
+    config.set_main_option("script_location", str(ROOT / "alembic"))
+    return ScriptDirectory.from_config(config).get_heads()
 
 
 def test_uid_runtime_precedes_moderation_and_member_profile():
@@ -35,7 +44,7 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     terms_document_retirement = _migration("049_terms_document_retirement.py")
     payment_legal_retention = _migration("050_payment_legal_retention.py")
     notice_config = _migration("051_notice_config.py")
-    history_occurrence = _migration("047_chatting_history_occurred_at.py")
+    history_occurrence = _migration("052_chatting_history_occurred_at.py")
     assert voice_repair["revision"] == "044_voice_set_repair"
     assert voice_repair["down_revision"] == "042_member_profile"
     assert stage_intro["revision"] == "045_stage_intro"
@@ -52,9 +61,10 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     assert payment_legal_retention["down_revision"] == "049_terms_document_retirement"
     assert notice_config["revision"] == "051_notice_config"
     assert notice_config["down_revision"] == "050_payment_legal_retention"
-    assert history_occurrence["revision"] == "047_chatting_history_occurred_at"
-    assert history_occurrence["down_revision"] == "046_opening_audio"
-    assert history_occurrence["depends_on"] == "051_notice_config"
+    assert history_occurrence["revision"] == "052_chatting_history_occurred_at"
+    assert history_occurrence["down_revision"] == "051_notice_config"
+    assert history_occurrence["depends_on"] is None
+    assert _heads() == ["052_chatting_history_occurred_at"]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

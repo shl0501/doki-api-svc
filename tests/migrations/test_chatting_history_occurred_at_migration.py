@@ -7,8 +7,7 @@ import psycopg
 from tests.migrations.conftest import _downgrade, _rows, _upgrade
 
 
-BASE_REVISION = "046_opening_audio"
-OCCURRENCE_REVISION = "047_chatting_history_occurred_at"
+BASE_REVISION = "051_notice_config"
 
 
 def _insert_existing_history(url: str) -> tuple[int, datetime]:
@@ -49,7 +48,7 @@ def test_upgrade_backfills_existing_history_occurrence(migration_db):
     _upgrade(BASE_REVISION)
     history_id, created_at = _insert_existing_history(migration_db)
 
-    _upgrade(OCCURRENCE_REVISION)
+    _upgrade("head")
 
     assert _rows(
         migration_db,
@@ -60,7 +59,7 @@ def test_upgrade_backfills_existing_history_occurrence(migration_db):
 def test_upgrade_creates_logical_timeline_index(migration_db):
     _upgrade(BASE_REVISION)
 
-    _upgrade(OCCURRENCE_REVISION)
+    _upgrade("head")
 
     indexes = _rows(
         migration_db,
@@ -76,7 +75,7 @@ def test_upgrade_creates_logical_timeline_index(migration_db):
 
 
 def test_downgrade_removes_history_occurrence(migration_db):
-    _upgrade(OCCURRENCE_REVISION)
+    _upgrade("head")
 
     _downgrade(BASE_REVISION)
 
