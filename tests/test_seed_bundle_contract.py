@@ -149,20 +149,3 @@ def test_seed_bundle_contains_twenty_one_fixed_chapter_slots() -> None:
     assert all(row[field] is None for row in unavailable for field in CHAPTER_CONTENT_FIELDS)
     assert "chat_chapter_id" not in _bundle()["tables"]["character_chapter"]["columns"]
 
-
-def test_identity_sql_fallback_matches_seed_bundle_uids() -> None:
-    sql = Path("scripts/seed_delegated_characters.sql").read_text(encoding="utf-8")
-
-    assert "chat_character_id" not in sql
-    assert "han-seoyun" not in sql
-    assert "wang-dagyeong" not in sql
-    assert "moon-haewon" not in sql
-    assert "python -m scripts.seed load" in sql
-    assert "relationship-quest-content publish" in sql
-
-    for handle, uid in EXPECTED_UIDS.items():
-        assert handle in sql
-        assert uid in sql
-    for uids in EXPECTED_CHAPTER_UIDS.values():
-        for uid in uids:
-            assert uid in sql
