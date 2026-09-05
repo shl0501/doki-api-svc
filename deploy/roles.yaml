@@ -23,8 +23,10 @@ roles:
     # terraform 이 소유한다 — 그래서 terraform 은 이 앱이 무엇을 읽는지 알 필요가 없다.
     # 해석은 CD 렌더러가 하고, 풀리지 않으면 태스크 정의 등록 전에 죽는다.
     #
-    # DB 접속(POSTGRES_*)은 아직 여기 없다 — 지금은 RDS 관리형 마스터 자격을 terraform 이
-    # 직접 준다. 전용 롤로 옮기면 provisioning 이 그 다섯 이름을 소유한다(voice-svc 처럼).
+    # DB 접속(POSTGRES_HOST/PORT/DB/USER/PASSWORD)은 여기 없다 — provisioning 레포의
+    # services/api-svc.yaml 이 전용 롤(api_owner, metadata DB 소유)로 만들어 env/api-svc/ 에 두고
+    # CD 가 _provisioned 표식의 키를 secrets 로 주입한다(voice-svc 와 같은 모양). 이 파일에 적으면
+    # 렌더 가드가 충돌로 배포를 막는다.
     environment:
       CHAT_SVC_BASE_URL: "${infra.endpoints.chat}"
       AWS_S3_BUCKET: "${infra.buckets.media}"
