@@ -168,11 +168,18 @@ chat-svc 규약(`CLAUDE.md` §9-26, `domain/chapter/contract.py`)은 이미 부�
 
 api-svc의 CHECK 제약은 반대로 `mode`·`entry_stage`·`number >= 4`·`turn_limit IS NULL` 넷을 중복 인코딩한다(`alembic/versions/052_character_chapter_mode.py`). **판별자를 `turn_limit` 부재 하나로 통일하고 나머지는 파생·표시용으로 강등한다.** 같은 마이그레이션의 `number BETWEEN 1 AND 3`은 "게이트 챕터는 정확히 3개"를 스키마에 못박은 것이라 §5와 같은 이유로 폐기 대상이다.
 
+**이행됨(2026-09-06).** `alembic/versions/056_character_chapter_mode_contract_relax.py`가 그 CHECK를 `(mode = 'FREE_CHAT') = (turn_limit IS NULL)` 하나로 줄였다 — 번호 범위와 번호↔진입 단계 표가 사라졌다. backoffice의 `chapter_sync.py`도 `number >= 4` 대신 `turnLimit` 부재로 갈리고, 편성의 개수·단계를 더 이상 검사하지 않는다.
+
 ## 8. `character_chapter`에 쓰는 주체를 계약으로 만든다
 
 **배포 시점 seed가 정식 경로다.** dev의 행을 실제로 넣은 것이 그것이고, 그 외에 살아 있는 쓰기 주체가 없다. 이 ADR은 그것을 사후 승인하는 것이 아니라 **계약으로 승격**한다 — seed 번들이 원장을 채우고, 그 번들의 `alembic_revision`이 스키마와 맞는지 배포가 검증한다.
 
-**backoffice는 이 원장의 쓰기 주체가 아니다.** 배포되지 않았고 rev 052 이후 스키마와 깨져 있다. 되살릴지 은퇴시킬지는 별도 결정이며, 되살린다면 `mode`·`entry_stage` 이식과 3슬롯 하드코딩 제거가 선행이다. 그때까지 그 앱의 챕터 동기화 경로는 **사용하지 않는다.**
+**쓰기 주체는 둘이고, 겹치지 않는 축을 쓴다**(2026-09-06 개정). 처음 이 ADR을 쓸 때 backoffice는 rev 052 이후 스키마와 깨져 있어 "쓰기 주체가 아니다"라고 적었지만, 그 선행 조건(`mode`·`entry_stage` 이식, 3슬롯 하드코딩 제거)이 충족됐다.
+
+- **seed** 는 **슬롯 자체**를 만든다 — 배포 시점에 원장을 채우고, 번들의 `alembic_revision`이 스키마와 맞는지 배포가 검증한다.
+- **backoffice** 는 **슬롯의 내용**을 chat-svc 카탈로그로 동기화한다(`chapter_sync.py`). 슬롯의 신원(`chapter_uid`·`number`)은 건드리지 않고 제목·목표·`turn_limit`·리비전만 갱신한다.
+
+둘이 같은 행을 쓰지만 축이 다르므로 마지막 쓰기가 이기는 경합이 없다. 대신 지켜야 할 것이 하나 있다 — **모델 정의는 두 트리에 동시에 반영한다.** backoffice는 스키마를 소유하지 않고(`pyproject.toml`: "owns no schema") api-svc의 마이그레이션 위에서 돌기 때문에, 제약이 갈라지면 한쪽이 통과시킨 행을 다른 쪽이 거절한다.
 
 # Decision Rationale
 
@@ -218,7 +225,8 @@ api-svc의 CHECK 제약은 반대로 `mode`·`entry_stage`·`number >= 4`·`turn
 - **api-svc는 엔진 계량을 갖지 않는다.** 4축 원점수·novelty decay·assessor 규칙 버전은 chat-svc에 남는다.
 - **FREE_CHAT의 판별자는 `turn_limit`의 부재 하나다.** `mode`로 런타임을 분기하지 않는다.
 - 진행 상태와 원장이 어긋나면 **run 원장이 이긴다.**
-- `character_chapter`에 쓰는 주체는 계약된 하나뿐이다.
+- `character_chapter`의 쓰기 주체는 **슬롯을 만드는 seed**와 **내용을 동기화하는 backoffice** 둘이고, 그 축은 겹치지 않는다. 늘리려면 축부터 정한다.
+- **`character_chapter` 모델 정의는 api-svc와 backoffice 두 트리에 동시에 반영한다.** backoffice는 스키마를 소유하지 않는다.
 
 # Reconsider When
 
