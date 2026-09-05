@@ -106,7 +106,6 @@ class Settings(BaseSettings):
     # 운영 스트림 라우트를 열지 여부. 기본은 꺼 둔다 — 마이그레이션만 먼저 올리고
     # 카나리로 확인한 뒤 켠다. 꺼져 있으면 :stream 라우트가 404 다.
     chat_stream_enabled: bool = False
-    chat_opening_stream_enabled: bool = False
     # SSE 프레임 하나를 버퍼링할 최대 바이트. JSON 파싱 전에 자른다.
     chat_stream_max_frame_bytes: int = 262_144
     chat_stream_shutdown_grace_seconds: float = 5.0

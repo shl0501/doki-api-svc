@@ -296,10 +296,12 @@ def normalize_public_frame(
             state.last_event_id = frame.event_id
         return _ignored_frame(event, frame.event_id, generation_job_id, attempt)
 
-    if event == "accepted":
-        execution_mode = GenerationExecutionMode(
-            _required_string(data, "executionMode")
-        )
+    # 스트림의 identity 를 세우는 프레임. 생성 턴은 `accepted` 가, 이미 준비된 턴
+    # (저작 첫 마디 — chat-svc 가 콘텐츠로 들고 있어 생성 시도가 없다)은
+    # `output_ready` 하나가 그 역할을 한다. 준비된 턴은 오프닝에만 있다.
+    seeds_identity = event == "accepted" or _is_ready_opening_seed(state, event)
+    if seeds_identity:
+        execution_mode = _execution_mode_of(data)
         _validate_accepted_identity(
             state,
             generation_job_id=generation_job_id,
@@ -318,12 +320,16 @@ def normalize_public_frame(
         raise UpstreamProtocolError("event followed terminal")
 
     terminal = event in {"output_ready", "failed"}
+    if event == "output_ready" and "audioRef" in data:
+        # 저작 첫 마디의 음성. chat-svc 는 미디어 키만 알고 CDN 은 우리 몫이라 여기서 푼다.
+        data["audioUrl"] = _resolve_audio_ref(data["audioRef"])
     raw = _canonical_frame(event, frame.event_id, data)
 
-    if event == "accepted":
+    if seeds_identity:
         state.generation_job_id = generation_job_id
         state.attempt = attempt
-        state.execution_mode = GenerationExecutionMode(str(data["executionMode"]))
+        if execution_mode is not None:
+            state.execution_mode = execution_mode
         state.allow_next_attempt = False
     if frame.event_id is not None:
         state.last_event_id = frame.event_id
@@ -374,21 +380,51 @@ def _ignored_frame(
     )
 
 
+def _is_ready_opening_seed(state: RelayContractState, event: str) -> bool:
+    """`accepted` 없이 `output_ready` 로 시작하는 준비된 오프닝인가.
+
+    원장이 아직 비어 있을 때(attempt 0, job 없음)만 해당한다. 전달이 끝나 원장에
+    identity 가 묶인 뒤의 재수신은 일반 경로(attempt·job 대조)로 간다.
+    """
+    return (
+        event == "output_ready"
+        and StreamOperationKind(state.operation_kind) is StreamOperationKind.OPENING
+        and state.attempt == 0
+        and state.generation_job_id is None
+    )
+
+
+def _execution_mode_of(data: dict[str, object]) -> GenerationExecutionMode | None:
+    """`accepted` 에는 필수, 준비된 오프닝 `output_ready` 에는 선택이다."""
+    value = data.get("executionMode")
+    if value is None:
+        return None
+    return GenerationExecutionMode(str(value))
+
+
+def _resolve_audio_ref(audio_ref: object) -> str | None:
+    """미디어 키를 CDN 주소로 조립한다. 키 모양의 정본 검증은 chat-svc 콘텐츠 로더다."""
+    if audio_ref is None:
+        return None
+    from app.services.storage import public_url
+
+    return public_url(str(audio_ref))
+
+
 def _validate_accepted_identity(
     state: RelayContractState,
     *,
     generation_job_id: str,
     attempt: int,
-    execution_mode: GenerationExecutionMode,
+    execution_mode: GenerationExecutionMode | None,
 ) -> None:
     if state.attempt == 0:
         if state.generation_job_id is not None or state.execution_mode is not None:
             raise UpstreamProtocolError("unaccepted state contains upstream identity")
         return
     if attempt == state.attempt:
-        if (
-            generation_job_id != state.generation_job_id
-            or execution_mode != state.execution_mode
+        if generation_job_id != state.generation_job_id or (
+            execution_mode is not None and execution_mode != state.execution_mode
         ):
             raise UpstreamProtocolError("accepted identity conflicts with ledger")
         return
@@ -409,6 +445,10 @@ def _validate_operation_contract(
             raise UpstreamProtocolError("turnNo must be a positive integer")
         if event == "output_ready" and "source" in data:
             raise UpstreamProtocolError("message output_ready cannot include source")
+        if event == "output_ready" and ("audioRef" in data or "executionMode" in data):
+            raise UpstreamProtocolError(
+                "message output_ready cannot include opening fields"
+            )
         return
     if turn_no != 0:
         raise UpstreamProtocolError("opening turnNo must be 0")
@@ -466,6 +506,17 @@ def _normalize_event_data(
         common["segments"] = _segments(source)
         if "source" in source:
             common["source"] = _required_string(source, "source")
+        # 준비된 오프닝(저작 첫 마디)만 갖는 키. 생성 시도가 없어 `accepted` 가 오지
+        # 않으므로 실행 모드가 여기 실리고, 음성은 미디어 키로 온다(URL 은 우리가 푼다).
+        if "executionMode" in source:
+            try:
+                common["executionMode"] = GenerationExecutionMode(
+                    _required_string(source, "executionMode")
+                ).value
+            except ValueError as exc:
+                raise UpstreamProtocolError("invalid execution mode") from exc
+        if "audioRef" in source:
+            common["audioRef"] = _required_nullable_string(source, "audioRef")
     elif event == "failed":
         common["errorCode"] = _required_string(source, "errorCode")
         common["retryable"] = _required_bool(source, "retryable")

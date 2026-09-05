@@ -243,38 +243,46 @@ async def _relay_frames(
     first_frame: NormalizedStreamFrame | None = None,
 ) -> AsyncIterator[bytes]:
     """업스트림 프레임을 검증해 공개 바이트로 흘린다. 아무것도 적지 않는다."""
+
+    def _log_terminal(normalized: NormalizedStreamFrame) -> None:
+        logger.info(
+            "chat stream terminal",
+            extra={
+                "turn_id": turn_id,
+                "member_id": relay_state.member_id,
+                "character_id": relay_state.character_id,
+                "generation_job_id": relay_state.contract.generation_job_id,
+                "attempt": relay_state.contract.attempt,
+                "execution_mode": (
+                    relay_state.contract.execution_mode.value
+                    if relay_state.contract.execution_mode is not None
+                    else None
+                ),
+                "event_id": relay_state.contract.last_event_id,
+                "status": (
+                    "failed" if normalized.event == "failed" else "completed"
+                ),
+                "duration_ms": round(
+                    (time.monotonic() - relay_state.started_at) * 1000, 1
+                ),
+            },
+        )
+
     try:
         if first_frame is not None:
+            # 준비된 오프닝은 첫 프레임이 곧 terminal 이다. 업스트림 EOF 를 기다리지
+            # 않고 여기서 닫는다.
+            if first_frame.terminal:
+                _log_terminal(first_frame)
             yield first_frame.raw
+            if first_frame.terminal:
+                return
         async for frame in frames:
             normalized = normalize_public_frame(frame, relay_state.contract)
             if normalized.ignored:
                 continue
             if normalized.terminal:
-                logger.info(
-                    "chat stream terminal",
-                    extra={
-                        "turn_id": turn_id,
-                        "member_id": relay_state.member_id,
-                        "character_id": relay_state.character_id,
-                        "generation_job_id": relay_state.contract.generation_job_id,
-                        "attempt": relay_state.contract.attempt,
-                        "execution_mode": (
-                            relay_state.contract.execution_mode.value
-                            if relay_state.contract.execution_mode is not None
-                            else None
-                        ),
-                        "event_id": relay_state.contract.last_event_id,
-                        "status": (
-                            "failed"
-                            if normalized.event == "failed"
-                            else "completed"
-                        ),
-                        "duration_ms": round(
-                            (time.monotonic() - relay_state.started_at) * 1000, 1
-                        ),
-                    },
-                )
+                _log_terminal(normalized)
             yield normalized.raw
             if normalized.terminal:
                 return
@@ -299,7 +307,12 @@ async def _prepare_post_stream(
     max_frame_bytes: int,
     relay_state: _RelayState,
 ) -> tuple[AsyncIterator[ParsedSSEFrame], NormalizedStreamFrame]:
-    """accepted 를 확인한 뒤에야 StreamingResponse 가 HTTP 200 을 낼 수 있다."""
+    """스트림의 identity 프레임을 확인한 뒤에야 StreamingResponse 가 HTTP 200 을 낼 수 있다.
+
+    생성 턴은 `accepted` 가 그 프레임이다. 이미 준비된 오프닝(저작 첫 마디)은 생성
+    시도가 없어 `output_ready` 하나로 끝나고, 그 프레임이 identity 를 세운다 —
+    `normalize_public_frame` 이 오프닝에서만 그것을 허용하고 나머지는 거부한다.
+    """
     frames = iter_sse_frames(
         managed.response.aiter_raw(), max_frame_bytes=max_frame_bytes
     )
@@ -310,11 +323,17 @@ async def _prepare_post_stream(
                 continue
             if normalized.event is None:
                 continue
-            if normalized.event != "accepted":
-                raise UpstreamProtocolError(
-                    "accepted must be the first business event"
-                )
-            return frames, normalized
+            if normalized.event == "accepted":
+                return frames, normalized
+            if (
+                normalized.event == "output_ready"
+                and StreamOperationKind(relay_state.contract.operation_kind)
+                is StreamOperationKind.OPENING
+            ):
+                return frames, normalized
+            raise UpstreamProtocolError(
+                "accepted must be the first business event"
+            )
     except UpstreamProtocolError:
         raise
     except ValueError as exc:
@@ -604,8 +623,9 @@ async def stream_opening(
     body: OpeningStreamRequest,
     member_id: int = Depends(get_stream_member_id),
 ):
-    settings = get_settings()
-    if not settings.chat_stream_enabled or not settings.chat_opening_stream_enabled:
+    # 오프닝 전용 롤아웃 게이트(CHAT_OPENING_STREAM_ENABLED)는 걷어냈다 — 롤아웃이
+    # 끝난 뒤에도 영구 스위치로 남아 있었다. 킬스위치는 CHAT_STREAM_ENABLED 하나다.
+    if not get_settings().chat_stream_enabled:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
 
     lease = await _acquire_lease(request)

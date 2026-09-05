@@ -85,7 +85,6 @@ async def test_opening_http_validation_does_not_echo_forbidden_value(monkeypatch
         ("ttsClientId", {"private": "opening-tts-id-secret-31cd"}, "string_type"),
     )
     monkeypatch.setenv("CHAT_STREAM_ENABLED", "true")
-    monkeypatch.setenv("CHAT_OPENING_STREAM_ENABLED", "true")
     from app.config import get_settings
 
     get_settings.cache_clear()
@@ -414,17 +413,18 @@ async def test_opening_route_relays_canonical_output_without_persisting(
     _, character_id, _ = await _seed_room(maker)
     async with maker() as db:
         character_uid = (await db.get(Character, character_id)).character_uid
+    # 저작 첫 마디는 chat-svc 가 생성 시도 없이 `output_ready` 하나로 보낸다 —
+    # 실제 chat-svc 합성 오프닝 출력의 모양 그대로다(`accepted` 없음).
     upstream = _OpeningUpstream(
         [
-            b'id: 1\nevent: accepted\ndata: {"generationJobId":"job-1","turnNo":0,'
-            b'"attempt":1,"status":"accepted","executionMode":"inline"}\n\n',
-            b'id: 2\nevent: output_ready\ndata: {"generationJobId":"job-1","turnNo":0,'
-            b'"attempt":1,"segments":[{"segmentId":"segment-1","text":"hello"}],'
-            b'"source":"pinned"}\n\n',
+            b'id: 2\nevent: output_ready\ndata: {"generationJobId":"job-1",'
+            b'"runId":"run-1","turnNo":0,"attempt":1,"executionMode":"inline",'
+            b'"segments":[{"segmentId":"segment-1","text":"hello"}],'
+            b'"source":"pinned","audioRef":"characters/2/openings/stage-1.mp3"}\n\n',
         ]
     )
     monkeypatch.setenv("CHAT_STREAM_ENABLED", "true")
-    monkeypatch.setenv("CHAT_OPENING_STREAM_ENABLED", "true")
+    monkeypatch.setenv("CDN_BASE_URL", "https://cdn.example.test")
     monkeypatch.setattr(conversation_stream, "AsyncSessionLocal", maker)
 
     async def ensure_run(member_id, ledger_character_id, received_character_uid):
@@ -455,8 +455,14 @@ async def test_opening_route_relays_canonical_output_without_persisting(
         get_settings.cache_clear()
 
     assert response.status_code == 200
-    assert b'"turnNo":0' in response.content
-    assert b'"source":"pinned"' in response.content
+    assert response.content == (
+        b'id: 2\nevent: output_ready\ndata: {"generationJobId":"job-1","turnNo":0,'
+        b'"attempt":1,"segments":[{"segmentId":"segment-1","text":"hello"}],'
+        b'"source":"pinned","executionMode":"inline",'
+        b'"audioRef":"characters/2/openings/stage-1.mp3",'
+        b'"audioUrl":"https://cdn.example.test/characters/2/openings/stage-1.mp3"}\n\n'
+    )
+    assert b"runId" not in response.content
     assert finalize_calls == []
     # The relay is a pure pass-through: history is written only when chat-svc
     # delivers the terminal event through the internal endpoint.
@@ -466,7 +472,63 @@ async def test_opening_route_relays_canonical_output_without_persisting(
 
 
 @pytest.mark.asyncio
-async def test_owned_opening_replay_works_when_opening_post_flag_is_false(
+async def test_owned_opening_replay_seeds_identity_before_terminal_delivery(
+    monkeypatch, maker
+):
+    """전달 워커가 아직 원장에 identity 를 묶기 전(attempt 0)의 재수신.
+
+    준비된 오프닝은 `accepted` 가 없으므로 재수신 첫 프레임인 `output_ready` 가
+    identity 를 세워야 한다. 이 경로가 막히면 첫 요청 직후 끊긴 앱은 영영 못 받는다.
+    """
+    member_id, character_id, room_id = await _seed_room(maker)
+    async with maker() as db:
+        admitted = await ChatStreamLedger.admit(
+            db,
+            member_id=member_id,
+            character_id=character_id,
+            chatting_room_id=room_id,
+            client_message_id="opening:unbound",
+            user_message="",
+            operation_kind=StreamOperationKind.OPENING,
+        )
+        await ChatStreamLedger.bind_run(
+            db, turn_id=admitted.turn.id, run_id="run-unbound"
+        )
+        await db.commit()
+        turn_id = admitted.turn.id
+
+    upstream = _OpeningUpstream(
+        [
+            b'id: 2\nevent: output_ready\ndata: {"generationJobId":"job-1","turnNo":0,'
+            b'"attempt":1,"segments":[{"segmentId":"segment-1","text":"replayed"}],'
+            b'"source":"pinned"}\n\n'
+        ]
+    )
+    monkeypatch.setenv("CHAT_STREAM_ENABLED", "true")
+    monkeypatch.setattr(conversation_stream, "AsyncSessionLocal", maker)
+    from app.config import get_settings
+
+    get_settings.cache_clear()
+    app = create_app()
+    app.state.chat_stream_upstream = upstream
+    app.state.chat_stream_capacity = StreamCapacity(limit=1)
+    app.dependency_overrides[get_stream_member_id] = lambda: 42
+    try:
+        replay = await _request(
+            app,
+            "GET",
+            f"/api/v1/conversations/luna/turns/{turn_id}/events",
+        )
+    finally:
+        get_settings.cache_clear()
+
+    assert replay.status_code == 200
+    assert b'"turnNo":0' in replay.content
+    assert b'"source":"pinned"' in replay.content
+
+
+@pytest.mark.asyncio
+async def test_owned_opening_replay_works_after_ledger_identity_is_bound(
     monkeypatch, maker
 ):
     member_id, character_id, room_id = await _seed_room(maker)
@@ -499,7 +561,6 @@ async def test_owned_opening_replay_works_when_opening_post_flag_is_false(
         ]
     )
     monkeypatch.setenv("CHAT_STREAM_ENABLED", "true")
-    monkeypatch.setenv("CHAT_OPENING_STREAM_ENABLED", "false")
     monkeypatch.setattr(conversation_stream, "AsyncSessionLocal", maker)
     from app.config import get_settings
 
@@ -515,11 +576,9 @@ async def test_owned_opening_replay_works_when_opening_post_flag_is_false(
             f"/api/v1/conversations/luna/turns/{turn_id}/events",
             headers={"Last-Event-ID": "1"},
         )
-        hidden = await _request(app, "POST", OPENING_PATH, json={})
     finally:
         get_settings.cache_clear()
 
     assert replay.status_code == 200
     assert b'"turnNo":0' in replay.content
     assert b'"source":"fallback"' in replay.content
-    assert hidden.status_code == 404
