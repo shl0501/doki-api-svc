@@ -21,7 +21,7 @@ source_refs:
     path: "llmwiki/raw/2026-07-09-backend2-reconstruction-and-phase-a.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-07-15"
+updated_at: "2026-09-06"
 ---
 # LLMWiki Maintenance Log
 
@@ -116,3 +116,7 @@ LLM maintenance session의 연속성 기준이다. 최근 entry만 유지하고 
 
 - `services/character/chat_svc.py`의 흩어진 HTTP 호출부(매 호출 클라이언트 8곳, base URL 3중, run_id 미인코딩)를 `services/character/chat_svc_http.py`의 `ChatSvcRest`로 통합했다. lifespan이 SSE와 분리된 REST 전용 클라이언트를 만들어 `chat_svc.set_transport()`로 주입하고, 미주입 컨텍스트는 일회용 폴백으로 돈다. 공개 함수의 None-계약은 유지.
 - 결정 근거(별도 클라이언트/모듈 setter/None-계약)와 와이어 변경 2건(quote 인코딩, GET Content-Type 제거)을 raw로 캡처했다. RAW-CHAT-SVC-REST-TRANSPORT-20260901-001, raw/index.md 카탈로그 갱신.
+
+## 2026-09-06 — bubble split raw metadata link 정비
+
+- `raw/2026-07-15-chat-v1-1-bubble-split-task-1.md`의 `related_docs`에서 삭제된 임시 `.superpowers/sdd/task-1-brief.md` 링크를 제거했다. 역사적 본문과 `ADR-0009` 합성 연결은 변경하지 않았으며, 현재 code/test 또는 wiki contract와의 충돌은 없다.
