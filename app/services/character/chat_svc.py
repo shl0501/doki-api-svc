@@ -327,31 +327,67 @@ async def ensure_run(
     )
 
 
-async def _next_chapter_uid(member_id: int, ledger_character_id: int) -> str | None:
-    """지금 열어야 할 챕터의 UID. 우리 단계와 우리 카탈로그로 푼다(ADR-0017).
+@dataclass(frozen=True)
+class _NextChapter:
+    """열 챕터와, 그 챕터가 이어받을 조상 run."""
+
+    chapter_uid: str
+    #: 직전 챕터를 깬 run. 게이트 챕터에만 실린다 — 통화는 계보를 스스로 만든다.
+    carryover_from_run_id: str | None
+
+
+async def _next_chapter(member_id: int, ledger_character_id: int) -> _NextChapter | None:
+    """지금 열어야 할 챕터와 그 조상. 우리 단계와 우리 원장으로 푼다(ADR-0017).
 
     예전에는 chat-svc journey 의 `chapters[].status` 에서 골랐다(`pick_chapter`). 관계
     진행의 정본이 이쪽으로 오면서 저쪽 카드 상태를 보지 않는다 — 게이트 챕터는 선형이고
     단계는 깬 개수라, 단계 `n` 인 사용자가 도전할 것은 `n + 1` 번째 게이트 챕터다.
+
+    조상(`carryoverFromRunId`)도 여기서 정한다. chat-svc 가 playthrough 를 은퇴하면 저쪽은
+    "어느 run 에서 이어받나"를 스스로 계산할 수 없다.
+
+    **통화에는 싣지 않는다.** 저쪽 `_create_free_chat` 이 그 필드를 명시적으로 거절한다
+    ("free chat computes its own lineage") — 통화의 계보는 선행 챕터 PASS 뒤에 지난 통화들이
+    붙는 사슬이라 호출자가 고르지 못한다. 판별자는 `mode` 가 아니라 턴 예산의 부재다.
     """
     from app.db.session import AsyncSessionLocal
-    from app.services.character import chapter_catalog
 
     try:
         async with AsyncSessionLocal() as db:
-            stage = await relationship.get_stage(
-                db, member_id=member_id, character_id=ledger_character_id
-            )
-            chapter = await chapter_catalog.chapter_for_stage(
-                db, ledger_character_id, stage
-            )
+            return await resolve_next_chapter(db, member_id, ledger_character_id)
     except Exception:  # noqa: BLE001 — 카탈로그 조회 실패는 "열 챕터 없음"으로 떨어뜨린다
         logger.warning(
             "chat_svc.chapter_lookup_failed member=%s character=%s",
             member_id, ledger_character_id, exc_info=True,
         )
         return None
-    return str(chapter.chapter_uid) if chapter is not None else None
+
+
+async def resolve_next_chapter(
+    db, member_id: int, ledger_character_id: int
+) -> _NextChapter | None:
+    """`_next_chapter` 의 알맹이. 세션을 열지 않으므로 요청 트랜잭션에서도 부를 수 있다."""
+    from app.services.character import chapter_catalog
+
+    stage = await relationship.get_stage(
+        db, member_id=member_id, character_id=ledger_character_id
+    )
+    chapter = await chapter_catalog.chapter_for_stage(db, ledger_character_id, stage)
+    if chapter is None:
+        return None
+    carryover = None
+    if chapter.turn_limit is not None and stage > 0:
+        previous = await chapter_catalog.chapter_for_stage(
+            db, ledger_character_id, stage - 1
+        )
+        if previous is not None:
+            carryover = await relationship.last_passed_run_id(
+                db,
+                member_id=member_id,
+                character_id=ledger_character_id,
+                chapter_uid=previous.chapter_uid,
+            )
+    return _NextChapter(str(chapter.chapter_uid), carryover)
 
 
 async def ensure_run_for_stream(
@@ -500,12 +536,21 @@ async def _open_run(
         # 열린 run 이 없다(또는 방금 정산했다). 어느 챕터를 열지는 **우리가 정한다**
         # (ADR-0017) — 예전에는 chat-svc journey 의 카드 상태에서 골랐는데, 진행의
         # 정본이 이쪽으로 오면서 우리 단계와 우리 카탈로그 사본으로 푼다.
-        chapter = await _next_chapter_uid(member_id, ledger_character_id)
-        if chapter is None:
+        next_chapter = await _next_chapter(member_id, ledger_character_id)
+        if next_chapter is None:
             logger.info(
                 "%s.no_openable_chapter character_uid=%s", prefix, character_uid
             )
             return None
+        chapter = next_chapter.chapter_uid
+
+        # 조상은 게이트 챕터에만 실린다(`_next_chapter` 참조) — 통화에 실으면 저쪽이 400 이다.
+        session_body: dict[str, object] = {
+            "voiceSet": await _voice_set_for(ledger_character_id),
+            "userDisplayName": await _display_name_for(member_id),
+        }
+        if next_chapter.carryover_from_run_id is not None:
+            session_body["carryoverFromRunId"] = next_chapter.carryover_from_run_id
 
         res = await rest.post(
             rest.session_path(str(character_uid), chapter),
@@ -522,10 +567,7 @@ async def _open_run(
             # 첫 마디(turn 0)는 보내지 않는다. 정본은 chat-svc 챕터 콘텐츠
             # (`chapterDefinition.opening`)이고 저쪽이 run 을 열 때 스스로 pin 한다 —
             # 우리 `character_stage.opening_line` 은 폐기 예정 읽기 전용 컬럼이다.
-            json={
-                "voiceSet": await _voice_set_for(ledger_character_id),
-                "userDisplayName": await _display_name_for(member_id),
-            },
+            json=session_body,
         )
         if res is None or res.status_code not in (200, 201):
             status = res.status_code if res is not None else None

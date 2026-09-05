@@ -815,10 +815,12 @@ async def test_ensure_run_uses_uid_paths_chapter_uid_and_trusted_user_header(
     )
     monkeypatch.setattr(chat_svc, "_display_name_for", lambda member_id: _async_value("김도키"))
     monkeypatch.setattr(chat_svc, "_remember_base", lambda *args: _async_value(None))
-    # 어느 챕터를 열지는 우리 카탈로그가 정한다(ADR-0017). 그 계산은
+    # 어느 챕터를 열지와 어느 run 을 이어받을지는 우리가 정한다(ADR-0017). 그 계산은
     # `tests/services/test_chat_svc.py` 가 검사하고, 여기서는 UID 경로와 헤더만 본다.
     monkeypatch.setattr(
-        chat_svc, "_next_chapter_uid", lambda *args: _async_value(str(CHAPTER_UID))
+        chat_svc,
+        "_next_chapter",
+        lambda *args: _async_value(chat_svc._NextChapter(str(CHAPTER_UID), None)),
     )
 
     run_id = await chat_svc.ensure_run(7, 91, CHARACTER_UID)
@@ -894,7 +896,9 @@ async def test_uid_failures_do_not_retry_with_slug_or_ledger_id(
         lambda member_id: _async_value(None),
     )
     monkeypatch.setattr(
-        chat_svc, "_next_chapter_uid", lambda *args: _async_value(str(CHAPTER_UID))
+        chat_svc,
+        "_next_chapter",
+        lambda *args: _async_value(chat_svc._NextChapter(str(CHAPTER_UID), None)),
     )
 
     assert await chat_svc.ensure_run(7, 91, CHARACTER_UID) is None

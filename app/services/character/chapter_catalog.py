@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import uuid
+
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -36,3 +38,19 @@ async def chapter_for_stage(
         return gated[stage]
     free = [row for row in rows if row.turn_limit is None]
     return free[0] if free else None
+
+
+async def gated_index(
+    db: AsyncSession, character_id: int, chapter_uid: uuid.UUID
+) -> int | None:
+    """이 챕터가 몇 번째 게이트 챕터인가(0-based). 게이트가 아니면 None.
+
+    정산이 단계를 올릴 때 쓴다 — **정산 건수가 아니라 깬 챕터의 번호**가 단계다.
+    같은 챕터를 다시 깨도 단계가 더 오르면 안 되기 때문이다(ADR-0017 §3 이 재도전을 열었다).
+    """
+    rows = await list_chapters(db, character_id)
+    gated = [row for row in rows if row.turn_limit is not None]
+    for index, row in enumerate(gated):
+        if row.chapter_uid == chapter_uid:
+            return index
+    return None

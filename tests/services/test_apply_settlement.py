@@ -11,12 +11,15 @@ import pytest
 from sqlalchemy import func, select
 
 from app.models import Character, Member, MemberCharacter, Voice
+from app.models.character.character_chapter import CharacterChapter
 from app.models.member.member_chapter_settlement import MemberChapterSettlement
 from app.services.character import relationship
 
 pytestmark = pytest.mark.asyncio
 
-_CHAPTER = uuid.UUID("11111111-1111-4111-8111-111111111111")
+#: 단계는 **깬 챕터의 번호**라, 정산이 우리 카탈로그의 어느 챕터인지 알아야 한다.
+_CHAPTERS = [uuid.UUID(f"{n}1111111-1111-4111-8111-111111111111") for n in (1, 2, 3)]
+_CHAPTER = _CHAPTERS[0]
 
 
 async def _pair(db) -> tuple[int, int]:
@@ -28,6 +31,21 @@ async def _pair(db) -> tuple[int, int]:
     db.add_all([character, member])
     await db.flush()
     db.add(MemberCharacter(member_id=member.id, character_id=character.id))
+    db.add_all(
+        [
+            CharacterChapter(
+                character_id=character.id,
+                chapter_uid=uid,
+                number=number,
+                mode="CHAPTER",
+                entry_stage={1: "STRANGER", 2: "ACQUAINTANCE", 3: "FLIRTING"}[number],
+                title=f"{number}장",
+                goal=f"{number}장 목표",
+                turn_limit=15,
+            )
+            for number, uid in enumerate(_CHAPTERS, start=1)
+        ]
+    )
     await db.flush()
     return member.id, character.id
 
@@ -90,7 +108,35 @@ async def test_a_different_run_is_a_new_settlement(db):
 
     assert await _apply(db, member_id, character_id, run_id="run-1") is True
     assert await _apply(db, member_id, character_id, run_id="run-2") is True
+    # 둘 다 1장이다 — 정산은 둘 다 새 것이지만 **단계는 1장까지**다.
+    assert await relationship.get_stage(db, member_id=member_id, character_id=character_id) == 1
+
+    assert (
+        await relationship.apply_settlement(
+            db,
+            member_id=member_id,
+            character_id=character_id,
+            run_id="run-3",
+            chapter_uid=_CHAPTERS[1],
+            passed=True,
+            axes=None,
+        )
+        is True
+    )
     assert await relationship.get_stage(db, member_id=member_id, character_id=character_id) == 2
+
+
+async def test_clearing_one_chapter_twice_does_not_advance_twice(db):
+    """단계는 정산 건수가 아니라 깬 챕터의 번호다.
+
+    ADR-0017 §3 이 재도전을 열었으므로 같은 챕터의 PASS 가 둘일 수 있다.
+    """
+    member_id, character_id = await _pair(db)
+
+    await _apply(db, member_id, character_id, run_id="run-first")
+    await _apply(db, member_id, character_id, run_id="run-again")
+
+    assert await relationship.get_stage(db, member_id=member_id, character_id=character_id) == 1
 
 
 async def test_a_failed_settlement_is_recorded_but_does_not_advance(db):

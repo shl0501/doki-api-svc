@@ -206,23 +206,51 @@ async def apply_settlement(
     if axes:
         await settle_run(db, member_id=member_id, character_id=character_id, axes=axes)
     if passed:
-        await advance_stage(
-            db,
-            member_id=member_id,
-            character_id=character_id,
-            to_stage=await _stage_of(db, member_id, character_id) + 1,
-        )
+        # 단계는 **깬 챕터의 번호**다 — 정산 건수가 아니다. 재도전이 열려 있으므로
+        # (ADR-0017 §3) 같은 챕터를 두 번 깨도 단계가 두 번 오르면 안 된다.
+        from app.services.character import chapter_catalog
+
+        index = await chapter_catalog.gated_index(db, character_id, chapter_uid)
+        if index is None:
+            # 우리 카탈로그에 없는 챕터를 저쪽이 정산했다. 원장에는 남기되 단계는 안 올린다 —
+            # 사본이 낡았다는 신호이므로 조용히 넘기지 않는다.
+            logger.warning(
+                "settlement.unknown_chapter member=%s character=%s chapter=%s run=%s",
+                member_id, character_id, chapter_uid, run_id,
+            )
+        else:
+            await advance_stage(
+                db,
+                member_id=member_id,
+                character_id=character_id,
+                to_stage=index + 1,
+            )
     return True
 
 
-async def _stage_of(db: AsyncSession, member_id: int, character_id: int) -> int:
-    row = await db.scalar(
-        select(MemberCharacter.stage).where(
-            MemberCharacter.member_id == member_id,
-            MemberCharacter.character_id == character_id,
+
+async def last_passed_run_id(
+    db: AsyncSession, *, member_id: int, character_id: int, chapter_uid: uuid.UUID
+) -> str | None:
+    """그 챕터를 깬 **가장 최근** run 의 id. 없으면 None.
+
+    chat-svc 가 playthrough 를 은퇴하면 "어느 run 에서 이어받나"를 스스로 계산할 수 없다.
+    그 값을 우리가 `carryoverFromRunId` 로 실어 보내는데, 출처가 이 원장이다(ADR-0017).
+
+    **가장 최근**인 것이 회차를 대신한다 — 다시 하기로 1장을 또 깨면 더 큰 id 의 행이 생기고
+    2장의 조상은 자동으로 새 회차 것이 된다. 그래서 원장에 회차 축이 필요 없다.
+    """
+    return await db.scalar(
+        select(MemberChapterSettlement.run_id)
+        .where(
+            MemberChapterSettlement.member_id == member_id,
+            MemberChapterSettlement.character_id == character_id,
+            MemberChapterSettlement.chapter_uid == chapter_uid,
+            MemberChapterSettlement.outcome == "PASS",
         )
+        .order_by(MemberChapterSettlement.id.desc())
+        .limit(1)
     )
-    return row or NOT_STARTED
 
 
 async def get_affinity(
