@@ -51,9 +51,12 @@ async def db():
 async def _seed_character(
     db: AsyncSession, *, handle: str, chat_ready: bool
 ) -> Character:
+    # `chat_ready` 는 이제 편성이 아니라 플래그다(ADR-0017). 챕터 행은 표시용으로만
+    # 남으므로 켤 때만 같이 넣는다 — 게이트는 행을 보지 않는다.
     character = Character(
         name="캐릭터",
         handle=handle,
+        chat_enabled=chat_ready,
         voice=Voice(description=f"{handle} voice"),
     )
     if chat_ready:

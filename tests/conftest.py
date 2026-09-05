@@ -47,6 +47,40 @@ def external_llm_off(monkeypatch):
 
 
 
+@pytest.fixture
+def delegate_chat(monkeypatch):
+    """채팅 위임 스텁을 깐다.
+
+    ADR-0017 이후 로컬 생성 폴백이 없다 — `chat_enabled` 캐릭터의 턴은 전부 chat-svc 를
+    탄다. 그래서 대사 내용이 관심사가 아닌 테스트(방 생성·이력·사진 첨부)도 위임을
+    지나가야 한다. 반환된 함수에 이 턴이 돌려줄 세그먼트를 넘긴다.
+
+    위임 자체를 검증하는 테스트는 이 픽스처를 쓰지 않고 직접 monkeypatch 한다.
+    """
+
+    def _install(segments: list[str], *, run_id: str = "run-test") -> None:
+        async def ensure_run(*args, **kwargs):
+            return run_id
+
+        async def send_turn(*args, **kwargs):
+            return list(segments)
+
+        async def journey_stage(*args, **kwargs):
+            return None
+
+        monkeypatch.setattr(
+            "app.services.character_chat.service.chat_svc.ensure_run", ensure_run
+        )
+        monkeypatch.setattr(
+            "app.services.character_chat.service.chat_svc.send_turn", send_turn
+        )
+        monkeypatch.setattr(
+            "app.services.character.chat_svc.journey_stage", journey_stage
+        )
+
+    return _install
+
+
 # SQLite는 선언 타입이 정확히 "INTEGER"인 PK만 rowid alias로 자동증가시킨다.
 # 이 코드베이스는 모든 PK를 BigInteger로 선언하므로, id 없이 INSERT하는 서비스 코드
 # (upsert·follow·like 등)가 테스트 하니스에서 실패한다. sqlite 방언에 한해

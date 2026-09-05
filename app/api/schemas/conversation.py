@@ -59,10 +59,11 @@ class MessageListResponse(BaseModel):
 
 
 class EndCallRequest(BaseModel):
-    """통화 종료. 미션(고백) 성공 여부를 함께 보낸다.
+    """통화 종료.
 
-    판정을 아직 서버가 하지 않아 클라이언트가 알려 준다(ADR-0015 Open Questions).
-    서버 판정 규칙이 정해지면 이 필드는 무시하고 서버가 정한다.
+    `mission_cleared` 는 **더 이상 읽지 않는다**(ADR-0017). ADR-0015 가 Open Question 으로
+    남겼던 "서버 판정 규칙이 정해지면 이 필드는 무시한다"가 실행된 것이다 — 성패의 정본은
+    chat-svc 정산 하나다. 필드는 앱 배포가 끊길 때까지 받기만 하고 제거는 그때 한다.
     """
 
     mission_cleared: Optional[bool] = None

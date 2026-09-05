@@ -16,12 +16,10 @@ from datetime import datetime, timezone
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
 
 from app.models.character.character import Character
 from app.models.member.member_character import MemberCharacter
 from app.services.character import chat_svc
-from app.services.character.availability import is_chat_ready
 
 #: 마지막 단계. 여기 도달하면 여자친구다.
 GIRLFRIEND_STAGE = 3
@@ -53,13 +51,11 @@ async def get_stage(db: AsyncSession, *, member_id: int | None, character_id: in
     local = local or NOT_STARTED
 
     character = await db.scalar(
-        select(Character)
-        .options(selectinload(Character.chapters))
-        .where(Character.id == character_id)
+        select(Character).where(Character.id == character_id)
     )
     remote = (
         await chat_svc.journey_stage(member_id, character.character_uid)
-        if character is not None and is_chat_ready(character.chapters)
+        if character is not None and character.chat_enabled
         else None
     )
     if remote is None or remote <= local:

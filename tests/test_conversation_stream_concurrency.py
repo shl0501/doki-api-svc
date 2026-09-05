@@ -218,6 +218,7 @@ async def _seed_stream_turns(maker, count: int) -> list[tuple[int, str, str]]:
             character = Character(
                 name=f"Character {index}",
                 handle=handle,
+                chat_enabled=True,
                 voice=Voice(description=f"voice-{index}"),
             )
             character.chapters.extend(

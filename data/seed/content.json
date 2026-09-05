@@ -1,7 +1,7 @@
 {
  "format": "dokilabs-seed/1",
  "exported_at": "2026-09-04T14:35:41+00:00",
- "alembic_revision": "052_character_chapter_mode",
+ "alembic_revision": "054_character_chat_enabled",
  "table_order": [
   "credit_package",
   "media",
@@ -7043,7 +7043,8 @@
     "tmi",
     "call_enabled",
     "is_active",
-    "character_uid"
+    "character_uid",
+    "chat_enabled"
    ],
    "rows": [
     [
@@ -7061,7 +7062,8 @@
      "본 뮤지컬 티켓은 한 장도 안 버리고 필름 통에 모아둔다. 야구는 응원팀 지는 날에도 끝까지 남아서 본다.",
      true,
      true,
-     "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe"
+     "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
+     true
     ],
     [
      3,
@@ -7078,7 +7080,8 @@
      "편의점 삼각김밥을 종류별로 다 먹어보는 게 이번 학기 목표다.",
      false,
      false,
-     "ca032208-a974-58be-943f-c649315bea1d"
+     "ca032208-a974-58be-943f-c649315bea1d",
+     false
     ],
     [
      4,
@@ -7095,7 +7098,8 @@
      "전날 클럽에서 새벽까지 놀아도 다음 날 아침 9시 강의는 한 번도 빠진 적이 없다.",
      true,
      true,
-     "79a8a81a-aa02-4a97-b4de-36e37bd923ae"
+     "79a8a81a-aa02-4a97-b4de-36e37bd923ae",
+     true
     ],
     [
      5,
@@ -7112,7 +7116,8 @@
      "마음에 든 책은 같은 판본을 두 권 산다. 한 권은 밑줄용, 한 권은 보관용.",
      true,
      true,
-     "481c1c0e-d1c8-46c1-bd9c-823660c1e39a"
+     "481c1c0e-d1c8-46c1-bd9c-823660c1e39a",
+     true
     ],
     [
      6,
@@ -7129,7 +7134,8 @@
      "목 관리한다고 아이스 음료를 끊었지만 여름에는 두 번 정도 무너진다.",
      true,
      true,
-     "b505a441-2f48-4616-9c87-d6a16589d7b5"
+     "b505a441-2f48-4616-9c87-d6a16589d7b5",
+     true
     ],
     [
      7,
@@ -7146,7 +7152,8 @@
      "피시방 205번 자리만 고집한다. 그 자리에서 진 적이 없다고 믿는다.",
      false,
      false,
-     "4f2bfbbb-5ddb-5377-8e7d-898f56c731ec"
+     "4f2bfbbb-5ddb-5377-8e7d-898f56c731ec",
+     false
     ],
     [
      8,
@@ -7163,7 +7170,8 @@
      "산 옷보다 못 산 옷을 더 오래 기억한다. 그 목록만 적는 노트가 따로 있다.",
      true,
      true,
-     "d52fae6c-e439-4b47-beb7-8c00485be58f"
+     "d52fae6c-e439-4b47-beb7-8c00485be58f",
+     true
     ]
    ]
   },

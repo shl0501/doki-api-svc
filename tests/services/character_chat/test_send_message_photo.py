@@ -48,7 +48,9 @@ async def _seed(db, *, with_photo: bool) -> tuple[int, int]:
     voice = Voice(description="v")
     db.add(voice)
     await db.flush()
-    character = Character(voice_id=voice.id, name="한소민", handle="somin")
+    character = Character(
+        voice_id=voice.id, name="한소민", handle="somin", chat_enabled=True
+    )
     member = Member(nickname="t", status="active", email="t@example.com")
     db.add_all([character, member])
     await db.flush()
@@ -81,8 +83,9 @@ async def _seed(db, *, with_photo: bool) -> tuple[int, int]:
     return member.id, character.id
 
 
-async def test_photo_is_attached_and_logged(db):
+async def test_photo_is_attached_and_logged(db, delegate_chat):
     member_id, character_id = await _seed(db, with_photo=True)
+    delegate_chat(["나 방금 씻고 나왔어."])
     result = await send_message(
         db,
         member_id=member_id,
@@ -116,7 +119,7 @@ async def test_photo_is_attached_and_logged(db):
     assert link is not None and link.media_id == result.photo["media_id"]
 
 
-async def test_photo_uses_its_event_creation_time(db, monkeypatch):
+async def test_photo_uses_its_event_creation_time(db, monkeypatch, delegate_chat):
     request_received_at = datetime(2026, 9, 4, 9, 0, tzinfo=UTC)
     response_committed_at = datetime(2026, 9, 4, 9, 0, 5, tzinfo=UTC)
     photo_created_at = datetime(2026, 9, 4, 9, 0, 6, tzinfo=UTC)
@@ -128,6 +131,7 @@ async def test_photo_uses_its_event_creation_time(db, monkeypatch):
     )
     member_id, _ = await _seed(db, with_photo=True)
 
+    delegate_chat(["나 방금 씻고 나왔어."])
     result = await send_message(
         db,
         member_id=member_id,
@@ -146,9 +150,10 @@ async def test_photo_uses_its_event_creation_time(db, monkeypatch):
     assert photo_history.occurred_at.replace(tzinfo=UTC) == photo_created_at
 
 
-async def test_photo_row_does_not_enter_prompt_context(db):
+async def test_photo_row_does_not_enter_prompt_context(db, delegate_chat):
     """사진 행이 다음 턴 프롬프트에 섞이면 LLM 이 빈 발화를 읽게 된다."""
     member_id, character_id = await _seed(db, with_photo=True)
+    delegate_chat(["나 방금 씻고 나왔어."])
     result = await send_message(
         db,
         member_id=member_id,
@@ -163,8 +168,9 @@ async def test_photo_row_does_not_enter_prompt_context(db):
     assert [t.content for t in turns] == ["뭐해?", "나 방금 씻고 나왔어."]
 
 
-async def test_no_photo_when_character_has_none(db):
+async def test_no_photo_when_character_has_none(db, delegate_chat):
     member_id, _ = await _seed(db, with_photo=False)
+    delegate_chat(["나 방금 씻고 나왔어."])
     result = await send_message(
         db,
         member_id=member_id,
@@ -185,11 +191,12 @@ async def test_no_photo_when_character_has_none(db):
     )
 
 
-async def test_last_chatting_id_points_to_photo_row(db):
+async def test_last_chatting_id_points_to_photo_row(db, delegate_chat):
     """사진이 마지막에 붙으면 방의 마지막 메시지도 그것이어야 한다."""
     from app.models import ChattingRoom
 
     member_id, _ = await _seed(db, with_photo=True)
+    delegate_chat(["나 방금 씻고 나왔어."])
     result = await send_message(
         db,
         member_id=member_id,

@@ -16,7 +16,6 @@ from functools import lru_cache
 from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
 
 from app.config import get_settings
 from app.models.character.character import Character
@@ -35,7 +34,6 @@ from app.services.character_chat.llm.types import (
     LLMError,
 )
 from app.services.character import playback
-from app.services.character.availability import is_chat_ready
 from app.services.character.playback import load_playback_context
 from app.services.character.photo_plan import PHOTO_MESSAGE_TYPE, plan_photo
 from app.services.character_chat.persona.drift import compute_drift
@@ -110,7 +108,7 @@ async def _resolve_character(db: AsyncSession, character_ref: str) -> Character:
         else Character.handle == character_ref
     )
     character = await db.scalar(
-        select(Character).options(selectinload(Character.chapters)).where(identity)
+        select(Character).where(identity)
     )
     if character is None or not character.handle:
         raise HTTPException(
@@ -199,6 +197,18 @@ def _delegation_unavailable(
     )
 
 
+def _chat_not_available(character_id: int) -> HTTPException:
+    """채팅을 열지 않은 캐릭터. 스트리밍 게이트와 같은 코드를 쓴다.
+
+    `chat_stream.context` 가 이 모듈을 import 하므로 그쪽 예외를 가져다 쓰면 순환이
+    된다. 코드 문자열만 맞춘다.
+    """
+    return HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail={"code": "CHAT_STREAM_NOT_AVAILABLE"},
+    )
+
+
 class _SkipPlayback(Exception):
     """위임 턴에서 재생 계획을 건너뛰기 위한 내부 신호."""
 
@@ -226,11 +236,20 @@ async def send_message(
         db, member_id=member_id, character_id=character.id
     )
 
-    # 3 CHAPTER + 1개 이상의 FREE_CHAT snapshot이 완전한 캐릭터만 위임한다.
-    is_delegated = is_chat_ready(character.chapters)
+    # 채팅은 전부 chat-svc 가 한다(ADR-0017). 로컬 생성으로 조용히 내려가지 않는다 —
+    # 그렇게 만든 대사는 chat-svc 의 run 원장에 없어서 사용자만 대화했다고 믿게 되고,
+    # 두 저장소의 여정은 그만큼 벌어진다. 못 맡길 캐릭터는 아예 열지 않는다.
+    if not character.chat_enabled:
+        raise _chat_not_available(character.id)
+    is_delegated = True
 
     # 플래너는 감정·상황 태그를 뽑아 **클립 선택에만** 쓰인다. 위임 캐릭터는 입이
     # 움직이는 세그먼트로 돌아서 클립을 안 고르므로, 1~2초를 그냥 버리는 셈이다.
+    #
+    # 위 게이트 이후 `is_delegated` 는 항상 참이라 아래 `else` 갈래들(플래너·재생
+    # 계획·로컬 생성)은 이 경로에서 도달하지 않는다. 갈래만 남기고 지우지 않은 것은
+    # `chat_client`·`planner` 가 라우트 의존성으로 주입되고 있어서다 — 그 배선을 걷는
+    # 것은 ADR-0017 이행 4단계와 함께 한다.
     planner_started = time.perf_counter()
     plan = (
         DEFAULT_PLAN

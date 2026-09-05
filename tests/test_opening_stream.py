@@ -224,6 +224,7 @@ async def _seed_room(maker):
         character = Character(
             name="Luna",
             handle="luna",
+            chat_enabled=True,
             voice=Voice(description="voice"),
         )
         character.chapters.extend(

@@ -19,7 +19,6 @@ from app.models.member.member_character import MemberCharacter
 from app.models.chatting.video_chatting import VideoChatting
 from app.services.member import guest_limits
 from app.services.character import chat_svc, clip_picker, relationship
-from app.services.character.availability import is_chat_ready
 from app.services.chat_stream.ledger import ChatStreamLedger
 from app.services.observability import events
 
@@ -323,11 +322,9 @@ async def start_call(db: AsyncSession, *, member_id: int, character_id: int) -> 
     # 턴과 대화 맥락을 지난 판에서 물려받는다. 배경에서 돌아 통화 시작을 막지 않는다.
     events.record("call.start", member_id=member_id, character_id=character_id)
     character = await db.scalar(
-        select(Character)
-        .options(selectinload(Character.chapters))
-        .where(Character.id == character_id)
+        select(Character).where(Character.id == character_id)
     )
-    if character is not None and is_chat_ready(character.chapters):
+    if character is not None and character.chat_enabled:
         chat_svc.reset_for_new_call(
             member_id, character_id, character.character_uid
         )
@@ -374,11 +371,9 @@ async def abandon_call(
         return
 
     character = await db.scalar(
-        select(Character)
-        .options(selectinload(Character.chapters))
-        .where(Character.id == call.character_id)
+        select(Character).where(Character.id == call.character_id)
     )
-    if character is not None and is_chat_ready(character.chapters):
+    if character is not None and character.chat_enabled:
         run_id = await chat_svc.active_run(member_id, character.character_uid)
         if run_id:
             await chat_svc.close_run_on_exit(member_id, run_id)
@@ -396,9 +391,12 @@ async def end_call(
     판정은 chat-svc 가 한다. 여기서 판을 닫으면(`finalize`) 저쪽이 그동안 쌓인 4축과
     근거를 보고 PASS/FAIL 을 낸다. 그 값으로 단계를 올리고 DB 에 적는다.
 
-    `mission_cleared` 는 chat-svc 를 쓰지 않는 캐릭터에만 허용하는 폴백이다. 위임
-    캐릭터는 정산에 실패하면 통화를 열린 채로 두고 재시도 오류를 반환한다.
+    `mission_cleared` 는 **더 이상 읽지 않는다**(ADR-0017). 앱이 보낸 값을 그대로 믿던
+    폴백이었고, 성패의 정본이 chat-svc 판정 하나가 되면서 사라졌다. 인자는 앱 배포가
+    끊길 때까지 받기만 한다. 위임 캐릭터는 정산에 실패하면 통화를 열린 채로 두고
+    재시도 오류를 반환한다.
     """
+    del mission_cleared  # 계약 호환을 위해 받기만 한다 — 판정은 chat-svc 가 한다.
     call = await db.get(VideoChatting, call_id)
     if call is None or call.member_id != member_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="통화를 찾을 수 없습니다.")
@@ -410,11 +408,9 @@ async def end_call(
     final_dialogue: str | None = None
     reason_codes: tuple[str, ...] = ()
     character = await db.scalar(
-        select(Character)
-        .options(selectinload(Character.chapters))
-        .where(Character.id == call.character_id)
+        select(Character).where(Character.id == call.character_id)
     )
-    is_delegated = character is not None and is_chat_ready(character.chapters)
+    is_delegated = character is not None and character.chat_enabled
     # 열린 판을 먼저 찾고, 없으면 마지막으로 쓴 판을 본다.
     #
     # 10턴을 다 쓰면 배경 정산이 판을 먼저 닫는다. 그러면 `active_run` 이 비어
@@ -469,7 +465,11 @@ async def end_call(
     # 정산에 실패한 위임 통화는 여기까지 오지 않으므로 종료 상태나 단계가 바뀌지 않는다.
     call.ended_at = datetime.now(timezone.utc)
     call.status = "ended"
-    cleared = verdict if is_delegated else mission_cleared
+    # 성패의 정본은 chat-svc 판정 하나다(ADR-0017). 클라이언트가 보낸
+    # `mission_cleared` 는 더 이상 읽지 않는다 — 앱이 "깼다"고 말하면 그대로 믿던
+    # 자리이고, ADR-0015 가 Open Question 으로 남겨 둔 신뢰 구멍이었다.
+    # 위임하지 않은 캐릭터는 판정할 주체가 없으므로 관계가 오르지 않는다.
+    cleared = verdict
     if cleared is not None:
         call.mission_cleared = cleared
         if cleared and call.mission_stage:

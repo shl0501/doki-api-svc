@@ -53,7 +53,9 @@ async def _seed(db) -> tuple[int, int]:
     voice = Voice(description="test voice")
     db.add(voice)
     await db.flush()
-    character = Character(voice_id=voice.id, name="비비안 로웬", handle="vivian")
+    character = Character(
+        voice_id=voice.id, name="비비안 로웬", handle="vivian", chat_enabled=True
+    )
     member = Member(nickname="tester", status="active", email="t@example.com")
     db.add_all([character, member])
     await db.flush()
@@ -80,8 +82,14 @@ async def _mark_chat_ready(db, character: Character) -> None:
     await db.flush()
 
 
-async def test_send_message_creates_room_and_persists_turns(db):
+async def test_send_message_creates_room_and_persists_turns(db, delegate_chat):
     member_id, character_id = await _seed(db)
+    delegate_chat(
+        [
+            "나라끼리 붙는 거라고? 스케일 크네.",
+            "근데 네가 뛰는 것도 아닌데 왜 그래?",
+        ]
+    )
     result = await send_message(
         db,
         member_id=member_id,
@@ -94,7 +102,7 @@ async def test_send_message_creates_room_and_persists_turns(db):
         "나라끼리 붙는 거라고? 스케일 크네.",
         "근데 네가 뛰는 것도 아닌데 왜 그래?",
     ]
-    assert result.model == "fake-model"
+    assert result.model == "chat-svc"
     room = await db.scalar(select(ChattingRoom).where(ChattingRoom.member_id == member_id))
     assert room is not None and room.character_id == character_id
     assert room.last_chatting_id == result.replies[-1].message_id
@@ -113,11 +121,19 @@ async def test_send_message_creates_room_and_persists_turns(db):
     assert [r.id for r in rows[1:]] == [seg.message_id for seg in result.replies]
 
 
-async def test_send_message_stamps_request_and_response_occurrence_times(db, monkeypatch):
+async def test_send_message_stamps_request_and_response_occurrence_times(
+    db, monkeypatch, delegate_chat
+):
     request_received_at = datetime(2026, 9, 4, 9, 0, tzinfo=UTC)
     response_committed_at = datetime(2026, 9, 4, 9, 0, 5, tzinfo=UTC)
     _freeze_service_times(monkeypatch, request_received_at, response_committed_at)
     member_id, _ = await _seed(db)
+    delegate_chat(
+        [
+            "나라끼리 붙는 거라고? 스케일 크네.",
+            "근데 네가 뛰는 것도 아닌데 왜 그래?",
+        ]
+    )
 
     result = await send_message(
         db,
@@ -139,7 +155,9 @@ async def test_send_message_stamps_request_and_response_occurrence_times(db, mon
     assert {_utc(row.occurred_at) for row in rows[1:]} == {response_committed_at}
 
 
-async def test_late_direct_response_does_not_rewind_last_chatting_id(db, monkeypatch):
+async def test_late_direct_response_does_not_rewind_last_chatting_id(
+    db, monkeypatch, delegate_chat
+):
     later_request = datetime(2026, 9, 4, 10, 0, tzinfo=UTC)
     later_response = datetime(2026, 9, 4, 10, 0, 5, tzinfo=UTC)
     older_request = datetime(2026, 9, 4, 9, 0, tzinfo=UTC)
@@ -152,6 +170,12 @@ async def test_late_direct_response_does_not_rewind_last_chatting_id(db, monkeyp
         older_response,
     )
     member_id, _ = await _seed(db)
+    delegate_chat(
+        [
+            "나라끼리 붙는 거라고? 스케일 크네.",
+            "근데 네가 뛰는 것도 아닌데 왜 그래?",
+        ]
+    )
 
     later = await send_message(
         db,
@@ -174,8 +198,14 @@ async def test_late_direct_response_does_not_rewind_last_chatting_id(db, monkeyp
     assert room.last_chatting_id == later.replies[-1].message_id
 
 
-async def test_second_message_reuses_room(db):
+async def test_second_message_reuses_room(db, delegate_chat):
     member_id, _ = await _seed(db)
+    delegate_chat(
+        [
+            "나라끼리 붙는 거라고? 스케일 크네.",
+            "근데 네가 뛰는 것도 아닌데 왜 그래?",
+        ]
+    )
     for msg in ["안녕!", "오늘 뭐 해?"]:
         await send_message(
             db,
@@ -191,8 +221,14 @@ async def test_second_message_reuses_room(db):
     assert history_count == 6
 
 
-async def test_numeric_character_ref_resolves_by_id(db):
+async def test_numeric_character_ref_resolves_by_id(db, delegate_chat):
     member_id, character_id = await _seed(db)
+    delegate_chat(
+        [
+            "나라끼리 붙는 거라고? 스케일 크네.",
+            "근데 네가 뛰는 것도 아닌데 왜 그래?",
+        ]
+    )
     result = await send_message(
         db,
         member_id=member_id,

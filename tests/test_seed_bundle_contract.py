@@ -151,7 +151,7 @@ def test_seed_exporter_encodes_uuid_columns() -> None:
 def test_seed_bundle_declares_the_final_catalog_revision_and_table_order() -> None:
     bundle = _bundle()
 
-    assert bundle["alembic_revision"] == "052_character_chapter_mode"
+    assert bundle["alembic_revision"] == "054_character_chat_enabled"
     assert SEED_TABLES.index("character_chapter") == SEED_TABLES.index("character") + 1
     assert bundle["table_order"].index("character_chapter") > bundle["table_order"].index("character")
     # 약관은 authored 시드(data/seed/terms/)다 — 스냅샷 번들에 들어오면 안 된다.
@@ -169,6 +169,14 @@ def test_seed_bundle_preserves_canonical_character_identities_and_activation() -
     } == READY_HANDLES
     assert {
         record["handle"] for record in records if record["is_active"] is False
+    } == UNAVAILABLE_HANDLES
+    # 채팅 위임은 값으로 결정된다(ADR-0017). 번들이 지금 제공되는 캐릭터만 켜 둬야
+    # 새 환경이 chat-svc 에 콘텐츠가 없는 캐릭터로 502 를 내지 않는다.
+    assert {
+        record["handle"] for record in records if record["chat_enabled"] is True
+    } == READY_HANDLES
+    assert {
+        record["handle"] for record in records if record["chat_enabled"] is False
     } == UNAVAILABLE_HANDLES
     assert "chat_character_id" not in _bundle()["tables"]["character"]["columns"]
 

@@ -196,6 +196,7 @@ async def _seed_character(
         character = Character(
             name=f"Character {handle}",
             handle=handle,
+            chat_enabled=delegated,
             voice=Voice(description=f"{handle} voice"),
         )
         if delegated:

@@ -34,7 +34,11 @@ def _cursor_payload(cursor):
 
 async def _room(db):
     db.add(Member(id=1, status="active"))
-    db.add(Character(id=1, voice_id=9, name="Vivian", handle="vivian_ai"))
+    db.add(
+        Character(
+            id=1, voice_id=9, name="Vivian", handle="vivian_ai", chat_enabled=True
+        )
+    )
     db.add(MemberCharacter(id=1, member_id=1, character_id=1))
     db.add(ChattingRoom(id=1, member_character_id=1, member_id=1, character_id=1))
     await db.flush()
@@ -428,7 +432,8 @@ async def test_legacy_cursor_is_invalid_when_conversation_room_is_missing(client
     assert response.json()["detail"] == "cursor가 유효하지 않습니다."
 
 
-async def test_call_lifecycle_preserves_marker_occurrence(client, db):
+async def test_call_lifecycle_preserves_marker_occurrence(client, db, monkeypatch):
+    _settle_remotely(monkeypatch)
     await _room(db)
 
     started = await client.post("/api/v1/conversations/1/calls", headers=_auth(1))
@@ -450,7 +455,30 @@ async def test_call_lifecycle_preserves_marker_occurrence(client, db):
     assert markers[1].occurred_at == call.ended_at
 
 
-async def test_call_lifecycle_writes_markers(client, db):
+def _settle_remotely(monkeypatch, *, passed: bool = True, run_id: str = "run-1") -> None:
+    """통화 정산 스텁.
+
+    ADR-0017 이후 성패의 정본은 chat-svc 판정 하나다 — 클라이언트가 보낸
+    `mission_cleared` 는 읽지 않으므로, 단계를 올리는 통화 테스트는 저쪽 판정을 깔아야
+    한다. 정산을 못 받으면 503 이다(통화는 열린 채로 남는다).
+    """
+
+    async def active_run(*args, **kwargs):
+        return run_id
+
+    async def finalize_run(*args, **kwargs):
+        return Settlement(passed=passed)
+
+    async def journey_stage(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr("app.services.character.chat_svc.journey_stage", journey_stage)
+    monkeypatch.setattr("app.services.character.chat_svc.active_run", active_run)
+    monkeypatch.setattr("app.services.character.chat_svc.finalize_run", finalize_run)
+
+
+async def test_call_lifecycle_writes_markers(client, db, monkeypatch):
+    _settle_remotely(monkeypatch)
     await _room(db)
 
     started = await client.post("/api/v1/conversations/1/calls", headers=_auth(1))
@@ -639,11 +667,7 @@ async def test_successful_end_advances_stage_and_retry_is_idempotent(
     await add_call_stage_catalog(1)
     await db.commit()
 
-    async def no_remote_result(*args, **kwargs):
-        return None
-
-    monkeypatch.setattr("app.services.character.chat_svc.journey_stage", no_remote_result)
-    monkeypatch.setattr("app.services.character.chat_svc.active_run", no_remote_result)
+    _settle_remotely(monkeypatch)
 
     started = await request_scoped_client.post(
         "/api/v1/conversations/1/calls", headers=_auth(1)
@@ -700,11 +724,7 @@ async def test_successful_end_advances_stage_and_retry_is_idempotent(
 async def test_retry_after_end_creates_new_call_for_next_stage(client, db, monkeypatch):
     await _room(db)
 
-    async def no_remote_result(*args, **kwargs):
-        return None
-
-    monkeypatch.setattr("app.services.character.chat_svc.journey_stage", no_remote_result)
-    monkeypatch.setattr("app.services.character.chat_svc.active_run", no_remote_result)
+    _settle_remotely(monkeypatch)
 
     first = await client.post("/api/v1/conversations/1/calls", headers=_auth(1))
     first_id = first.json()["call_id"]
@@ -721,10 +741,16 @@ async def test_retry_after_end_creates_new_call_for_next_stage(client, db, monke
     assert second.json()["mission_stage"] == 2
 
 
-async def test_non_ready_end_ignores_historical_stream_run_and_uses_local_verdict(
-    client, db, monkeypatch
-):
+async def test_chat_disabled_call_neither_delegates_nor_advances(client, db, monkeypatch):
+    """채팅을 안 여는 캐릭터는 통화로도 관계가 오르지 않는다(ADR-0017).
+
+    예전에는 클라이언트가 보낸 `mission_cleared` 를 그대로 믿고 단계를 올렸다. 성패의
+    정본이 chat-svc 판정 하나가 되면서 그 폴백이 사라졌으므로, 판정할 주체가 없는
+    캐릭터는 통화가 정상 종료돼도 진행이 그대로다. chat-svc 는 부르지 않는다.
+    """
     await _room(db)
+    character = await db.get(Character, 1)
+    character.chat_enabled = False
     db.add(
         ChatStreamTurn(
             member_id=1,
@@ -738,7 +764,7 @@ async def test_non_ready_end_ignores_historical_stream_run_and_uses_local_verdic
     await db.flush()
 
     async def unexpected_remote(*args, **kwargs):  # noqa: ARG001
-        raise AssertionError("non-ready call completion must stay local")
+        raise AssertionError("chat_enabled=False 캐릭터는 chat-svc 를 부르지 않는다")
 
     monkeypatch.setattr("app.services.character.chat_svc.active_run", unexpected_remote)
     monkeypatch.setattr("app.services.character.chat_svc.finalize_run", unexpected_remote)
@@ -752,10 +778,11 @@ async def test_non_ready_end_ignores_historical_stream_run_and_uses_local_verdic
     )
 
     assert ended.status_code == 200
-    assert ended.json()["mission_cleared"] is True
-    assert ended.json()["stage"] == 1
+    # 클라이언트가 True 를 보냈어도 판정으로 승격되지 않는다.
+    assert ended.json()["mission_cleared"] is None
+    assert ended.json()["stage"] == 0
     pair = await db.get(MemberCharacter, 1)
-    assert pair.stage == 1
+    assert pair.stage == 0
 
 
 async def test_delegated_end_requires_server_settlement_and_can_retry(
