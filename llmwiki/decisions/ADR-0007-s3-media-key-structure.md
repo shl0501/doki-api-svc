@@ -114,7 +114,7 @@ characters/42/chat/room-551/9c22…af/original.jpg
 - 관리자 UI(HTML)는 백엔드에서 제거했다. 관리자 화면은 프론트엔드가 이 API를 소비해 구현한다.
 - DB 필터링은 "누가 URL을 받는가"만 통제한다. 한번 유출된 CDN URL은 해당 object가 삭제될 때까지 인증 없이 접근 가능하다. 이 리스크를 감수한다.
 - 경로만으로는 어떤 `media`인지 알 수 없어(UUID) 운영 시 DB 조회가 필요하다. 의도된 tradeoff다.
-- `character_stage.opening_audio_url`만 "key가 진실" 원칙의 예외다 — 조립된 절대 URL을 컬럼에 그대로 저장한다(`scripts/build_opening_audio.py`). 그래서 이 값만 환경을 따라오지 못해 `scripts/seed.py`가 적재 시점에 그 환경의 `CDN_BASE_URL`로 다시 씌운다(`CDN_URL_COLUMNS`). 컬럼을 key 저장 + 응답 시 조립으로 바꾸면 그 장치는 필요 없어진다.
+- `character_stage.opening_audio_url`만 "key가 진실" 원칙의 예외다 — 조립된 절대 URL을 컬럼에 그대로 저장했다(옛 `scripts/build_opening_audio.py`, 2026-09-05 폐기). 그래서 이 값만 환경을 따라오지 못해 `scripts/seed.py`가 적재 시점에 그 환경의 `CDN_BASE_URL`로 다시 씌운다(`CDN_URL_COLUMNS`). 첫 마디의 정본은 chat-svc 챕터 콘텐츠(`chapterDefinition.opening`의 `text`·`audioRef` 미디어 key)로 옮겨졌고, api-svc는 스트림 중계 시 그 key를 `public_url`로 조립해 `audioUrl`로 내보낸다. 이 컬럼과 `stages[].opening_audio` 응답은 구버전 앱 호환을 위한 읽기 전용 잔재이며 앱 최소 버전 상향 뒤 삭제한다.
 
 # Must Preserve
 
