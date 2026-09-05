@@ -83,6 +83,7 @@ EXCLUDED_TABLES = [
     "member_social_auth",
     "member_device",
     "member_character",
+    "member_chapter_settlement",
     "member_photo_unlock",
     "auth_session",
     "chatting_room",

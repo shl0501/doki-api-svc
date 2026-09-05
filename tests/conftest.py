@@ -65,17 +65,11 @@ def delegate_chat(monkeypatch):
         async def send_turn(*args, **kwargs):
             return list(segments)
 
-        async def journey_stage(*args, **kwargs):
-            return None
-
         monkeypatch.setattr(
             "app.services.character_chat.service.chat_svc.ensure_run", ensure_run
         )
         monkeypatch.setattr(
             "app.services.character_chat.service.chat_svc.send_turn", send_turn
-        )
-        monkeypatch.setattr(
-            "app.services.character.chat_svc.journey_stage", journey_stage
         )
 
     return _install

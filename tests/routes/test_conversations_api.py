@@ -41,6 +41,22 @@ async def _room(db):
     )
     db.add(MemberCharacter(id=1, member_id=1, character_id=1))
     db.add(ChattingRoom(id=1, member_character_id=1, member_id=1, character_id=1))
+    # 정산 원장이 "어느 챕터를 깼나"를 우리 카탈로그로 푼다(ADR-0017) — 챕터 행이
+    # 없으면 반영할 자리가 없다.
+    db.add_all(
+        [
+            CharacterChapter(
+                character_id=1,
+                number=number,
+                mode="CHAPTER" if number <= 3 else "FREE_CHAT",
+                entry_stage={1: "STRANGER", 2: "ACQUAINTANCE", 3: "FLIRTING"}.get(number, "DATING"),
+                title=f"{number}장",
+                goal=f"{number}장 목표",
+                turn_limit=15 if number <= 3 else None,
+            )
+            for number in (1, 2, 3, 4)
+        ]
+    )
     await db.flush()
 
 
@@ -469,10 +485,6 @@ def _settle_remotely(monkeypatch, *, passed: bool = True, run_id: str = "run-1")
     async def finalize_run(*args, **kwargs):
         return Settlement(passed=passed)
 
-    async def journey_stage(*args, **kwargs):
-        return None
-
-    monkeypatch.setattr("app.services.character.chat_svc.journey_stage", journey_stage)
     monkeypatch.setattr("app.services.character.chat_svc.active_run", active_run)
     monkeypatch.setattr("app.services.character.chat_svc.finalize_run", finalize_run)
 
@@ -501,22 +513,6 @@ async def test_abandon_call_closes_the_current_run_without_settlement(
 ):
     await _room(db)
     character = await db.get(Character, 1)
-    db.add_all(
-        [
-            CharacterChapter(
-                character_id=character.id,
-                number=number,
-                mode="CHAPTER" if number <= 3 else "FREE_CHAT",
-                entry_stage={1: "STRANGER", 2: "ACQUAINTANCE", 3: "FLIRTING"}.get(number, "DATING"),
-                title=f"{number}장",
-                goal=f"{number}장 목표",
-                turn_limit=10 if number <= 3 else None,
-                chat_chapter_revision=f"chapter-{number}-v1",
-                synced_at=datetime.now(timezone.utc),
-            )
-            for number in (1, 2, 3, 4)
-        ]
-    )
     call = VideoChatting(
         id=7,
         member_character_id=1,
@@ -790,22 +786,6 @@ async def test_delegated_end_requires_server_settlement_and_can_retry(
 ):
     await _room(db)
     character = await db.get(Character, 1)
-    db.add_all(
-        [
-            CharacterChapter(
-                character_id=character.id,
-                number=number,
-                mode="CHAPTER" if number <= 3 else "FREE_CHAT",
-                entry_stage={1: "STRANGER", 2: "ACQUAINTANCE", 3: "FLIRTING"}.get(number, "DATING"),
-                title=f"{number}장",
-                goal=f"{number}장 목표",
-                turn_limit=15 if number <= 3 else None,
-                chat_chapter_revision=f"chapter-{number}-v1",
-                synced_at=datetime.now(timezone.utc),
-            )
-            for number in (1, 2, 3, 4)
-        ]
-    )
     await db.flush()
 
     journey_calls = []
@@ -814,7 +794,6 @@ async def test_delegated_end_requires_server_settlement_and_can_retry(
         journey_calls.append((member_id, character_uid))
         return None
 
-    monkeypatch.setattr("app.services.character.chat_svc.journey_stage", no_remote_result)
     monkeypatch.setattr("app.services.character.chat_svc.active_run", no_remote_result)
     reset_calls = []
     monkeypatch.setattr(
@@ -823,7 +802,8 @@ async def test_delegated_end_requires_server_settlement_and_can_retry(
     )
 
     started = await client.post("/api/v1/conversations/1/calls", headers=_auth(1))
-    assert journey_calls == [(1, character.character_uid)]
+    # 통화를 열 때 chat-svc 에 단계를 묻지 않는다 — 진행의 정본이 이쪽이다(ADR-0017).
+    assert journey_calls == []
     assert reset_calls == [(1, character.id, character.character_uid)]
     call_id = started.json()["call_id"]
     unavailable = await client.post(

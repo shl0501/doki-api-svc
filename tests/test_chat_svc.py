@@ -187,39 +187,6 @@ def _injected(handler) -> tuple[httpx.AsyncClient, ChatSvcRest]:
 _UID = UUID("abcdefab-cdef-4abc-8def-abcdefabcdef")
 
 
-async def test_journey_stage_counts_passed_chapters():
-    def handler(request: httpx.Request) -> httpx.Response:
-        assert request.url.path == f"/v1/me/characters/{_UID}/journey"
-        return httpx.Response(
-            200,
-            json={
-                "chapters": [
-                    {"status": "PASSED"},
-                    {"status": "PASSED"},
-                    {"status": "IN_PROGRESS"},
-                ]
-            },
-        )
-
-    client, rest = _injected(handler)
-    chat_svc.set_transport(rest)
-    try:
-        assert await chat_svc.journey_stage(1, _UID) == 2
-    finally:
-        chat_svc.set_transport(None)
-        await client.aclose()
-
-
-async def test_journey_stage_returns_none_on_error_status():
-    client, rest = _injected(lambda request: httpx.Response(503))
-    chat_svc.set_transport(rest)
-    try:
-        assert await chat_svc.journey_stage(1, _UID) is None
-    finally:
-        chat_svc.set_transport(None)
-        await client.aclose()
-
-
 async def test_finalize_run_maps_settlement_fields():
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.url.path == "/v1/runs/run-1/finalize"

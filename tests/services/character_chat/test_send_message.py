@@ -278,9 +278,6 @@ async def test_delegation_failure_never_falls_back_to_local_llm(
     character = await db.get(Character, character_id)
     await _mark_chat_ready(db, character)
 
-    async def no_remote_stage(*args, **kwargs):
-        return None
-
     async def ensure_run(member_id_arg, ledger_character_id, character_uid):
         assert (member_id_arg, ledger_character_id, character_uid) == (
             member_id,
@@ -292,7 +289,6 @@ async def test_delegation_failure_never_falls_back_to_local_llm(
     async def no_turn(*args, **kwargs):
         return None
 
-    monkeypatch.setattr("app.services.character.chat_svc.journey_stage", no_remote_stage)
     monkeypatch.setattr("app.services.character_chat.service.chat_svc.ensure_run", ensure_run)
     monkeypatch.setattr("app.services.character_chat.service.chat_svc.send_turn", no_turn)
 

@@ -27,9 +27,6 @@ from app.services.character.chat_svc_http import ChatSvcRest
 
 logger = logging.getLogger(__name__)
 
-#: 챕터를 몇 장 깼는가 = 우리 stage. chat-svc 도 3장이라 그대로 대응된다.
-_PASSED = "PASSED"
-
 
 # ─────────────────────────── 전송 계층 ───────────────────────────
 #
@@ -50,46 +47,6 @@ def set_transport(transport: ChatSvcRest | None) -> None:
 def _rest() -> ChatSvcRest:
     return _transport if _transport is not None else ChatSvcRest(None, get_settings())
 
-
-async def journey_stage(member_id: int, character_uid: uuid.UUID) -> int | None:
-    """chat-svc 가 보는 이 사람의 진행 단계. 위임 대상이 아니거나 실패하면 None.
-
-    None 은 "모른다"이지 "0단계"가 아니다. 호출부는 이 둘을 구분해야 한다 —
-    통신 한 번 실패한 걸 '아무 진전 없음'으로 읽으면 멀쩡한 진행이 사라진다.
-    """
-    rest = _rest()
-    if not rest.configured:
-        return None
-
-    try:
-        res = await rest.get(rest.journey_path(str(character_uid)), member_id=member_id)
-        if res is None:
-            return None
-        if res.status_code != 200:
-            logger.warning(
-                "chat_svc.journey status=%s character_uid=%s",
-                res.status_code,
-                character_uid,
-            )
-            return None
-        chapters = res.json().get("chapters") or []
-    except Exception:  # noqa: BLE001 — 정산 조회 실패가 화면을 깨면 안 된다
-        logger.warning(
-            "chat_svc.journey_failed character_uid=%s", character_uid, exc_info=True
-        )
-        return None
-
-    return sum(1 for c in chapters if c.get("status") == _PASSED)
-
-
-# ─────────────────────────── 대화 위임 ───────────────────────────
-#
-# 대사 생성도 chat-svc 가 한다. backend2 는 Platform 자리에서 신원을 보증하고
-# 결과를 앱 계약(SendMessageResult)에 맞춰 돌려주기만 한다.
-#
-# chat-svc 는 202 로 접수만 하고 대사는 비동기로 완성된다. 앱은 지금 동기 응답을
-# 기대하므로 여기서 완성될 때까지 기다린다 — SSE 를 앱까지 끌어오는 건 앱 계약을
-# 바꾸는 일이라 별개다.
 
 async def _is_usable(member_id: int, run_id: str) -> bool:
     """이 run 이 아직 대사를 받을 수 있는가. 모르면 그렇다고 본다."""
@@ -153,12 +110,6 @@ async def finalize_run(member_id: int, run_id: str) -> Settlement | None:
         # 정산 전용 finalize 는 이 키를 안 보낸다. 옛 응답과 섞여도 되도록 읽기는 한다.
         dialogue=body.get("characterDialogue"),
     )
-
-
-async def _finalize(member_id: int, run_id: str) -> dict | None:
-    """4축만 필요한 자리(배경 정산)를 위한 얇은 겉면."""
-    body = await _finalize_raw(member_id, run_id)
-    return (body.get("relationship") or {}).get("axes") if body else None
 
 
 async def _finalize_raw(member_id: int, run_id: str) -> dict | None:
@@ -358,7 +309,7 @@ async def _close_active_run(
         return
     logger.info("chat_svc.reset run=%s used=%s → 정산", run_id, used)
     await _accumulate(
-        member_id, ledger_character_id, await _finalize(member_id, run_id)
+        member_id, ledger_character_id, run_id, await _finalize_raw(member_id, run_id)
     )
 
 
@@ -376,19 +327,31 @@ async def ensure_run(
     )
 
 
-#: 열 수 있는 챕터 상태. FAILED 는 재도전할 수 있다 — 재시도가 이 게임의 기본이다.
-_OPENABLE = ("AVAILABLE", "IN_PROGRESS", "FAILED")
+async def _next_chapter_uid(member_id: int, ledger_character_id: int) -> str | None:
+    """지금 열어야 할 챕터의 UID. 우리 단계와 우리 카탈로그로 푼다(ADR-0017).
 
-
-def pick_chapter(chapters: list[dict]) -> str | None:
-    """journey 응답에서 지금 열 수 있는 첫 챕터. 없으면 None.
-
-    챕터 ID 는 캐릭터마다 명명이 다르다(FIRST_MEETING_CAFE vs
-    WANG_FIRST_MEETING_NIGHT_STORE). 이름을 조립하지 말고 상태만 본다.
+    예전에는 chat-svc journey 의 `chapters[].status` 에서 골랐다(`pick_chapter`). 관계
+    진행의 정본이 이쪽으로 오면서 저쪽 카드 상태를 보지 않는다 — 게이트 챕터는 선형이고
+    단계는 깬 개수라, 단계 `n` 인 사용자가 도전할 것은 `n + 1` 번째 게이트 챕터다.
     """
-    return next(
-        (c["chapterUid"] for c in chapters if c.get("status") in _OPENABLE), None
-    )
+    from app.db.session import AsyncSessionLocal
+    from app.services.character import chapter_catalog
+
+    try:
+        async with AsyncSessionLocal() as db:
+            stage = await relationship.get_stage(
+                db, member_id=member_id, character_id=ledger_character_id
+            )
+            chapter = await chapter_catalog.chapter_for_stage(
+                db, ledger_character_id, stage
+            )
+    except Exception:  # noqa: BLE001 — 카탈로그 조회 실패는 "열 챕터 없음"으로 떨어뜨린다
+        logger.warning(
+            "chat_svc.chapter_lookup_failed member=%s character=%s",
+            member_id, ledger_character_id, exc_info=True,
+        )
+        return None
+    return str(chapter.chapter_uid) if chapter is not None else None
 
 
 async def ensure_run_for_stream(
@@ -529,16 +492,15 @@ async def _open_run(
             await _accumulate(
                 member_id,
                 ledger_character_id,
-                await _finalize(member_id, run_id),
+                run_id,
+                await _finalize_raw(member_id, run_id),
             )
             break
 
-        # 열린 run 이 없다(또는 방금 정산했다). 정산했다면 journey 가 바뀌었으므로
-        # 다시 읽는다.
-        got = await rest.get(rest.journey_path(str(character_uid)), member_id=member_id)
-        if got is not None and got.status_code == 200:
-            chapters = got.json().get("chapters") or []
-        chapter = pick_chapter(chapters)
+        # 열린 run 이 없다(또는 방금 정산했다). 어느 챕터를 열지는 **우리가 정한다**
+        # (ADR-0017) — 예전에는 chat-svc journey 의 카드 상태에서 골랐는데, 진행의
+        # 정본이 이쪽으로 오면서 우리 단계와 우리 카탈로그 사본으로 푼다.
+        chapter = await _next_chapter_uid(member_id, ledger_character_id)
         if chapter is None:
             logger.info(
                 "%s.no_openable_chapter character_uid=%s", prefix, character_uid
@@ -582,26 +544,52 @@ async def _open_run(
         return None
 
 
-async def _accumulate(member_id: int, character_id: int, axes: dict | None) -> None:
-    """판의 성과를 누적 호감도에 더한다.
+async def _accumulate(
+    member_id: int, character_id: int, run_id: str, body: dict | None
+) -> None:
+    """정산 하나를 반영한다 — 호감도 누적과 단계 상승을 한 트랜잭션에서.
 
     여기서 세션을 새로 연다. 이 경로들(배경 정산 · 턴 소진 감지)은 요청 세션이
     없거나 이미 커밋된 뒤라, 부르는 쪽 세션에 얹으면 안 된다.
+
+    `run_id` 로 원장을 거치므로 같은 판을 두 번 반영하지 않는다(ADR-0017) — 이 경로와
+    `end_call` 이 같은 run 을 정산할 창이 실재한다.
     """
-    if not axes:
+    if not body:
         return
     from app.db.session import AsyncSessionLocal
+    from app.services.character import chapter_catalog
 
+    axes = (body.get("relationship") or {}).get("axes") or None
+    passed = (body.get("settlement") or {}).get("outcome") == "PASS"
     try:
         async with AsyncSessionLocal() as db:
-            total = await relationship.settle_run(
-                db, member_id=member_id, character_id=character_id, axes=axes
+            stage = await relationship.get_stage(
+                db, member_id=member_id, character_id=character_id
+            )
+            chapter = await chapter_catalog.chapter_for_stage(db, character_id, stage)
+            if chapter is None:
+                logger.warning(
+                    "affinity.no_chapter member=%s character=%s stage=%s",
+                    member_id, character_id, stage,
+                )
+                return
+            applied = await relationship.apply_settlement(
+                db,
+                member_id=member_id,
+                character_id=character_id,
+                run_id=run_id,
+                chapter_uid=chapter.chapter_uid,
+                passed=passed,
+                axes=axes,
             )
             await db.commit()
-        if total is not None:
-            logger.info("affinity.settled member=%s character=%s → %s", member_id, character_id, total)
-    except Exception:  # noqa: BLE001 — 호감도 누적 실패가 통화를 깨면 안 된다
-        logger.warning("affinity.settle_failed member=%s", member_id, exc_info=True)
+        logger.info(
+            "settlement.applied member=%s character=%s run=%s passed=%s new=%s",
+            member_id, character_id, run_id, passed, applied,
+        )
+    except Exception:  # noqa: BLE001 — 정산 반영 실패가 통화를 깨면 안 된다
+        logger.warning("affinity.settle_failed member=%s run=%s", member_id, run_id, exc_info=True)
 
 
 async def _remember_base(member_id: int, character_id: int, run_id: str) -> None:
@@ -706,9 +694,9 @@ async def _finalize_exhausted(
             )
             return
 
-        axes = await _finalize(member_id, run_id)
-        logger.info("chat_svc.finalize_done run=%s axes=%s", run_id, bool(axes))
-        await _accumulate(member_id, character_id, axes)
+        body = await _finalize_raw(member_id, run_id)
+        logger.info("chat_svc.finalize_done run=%s ok=%s", run_id, bool(body))
+        await _accumulate(member_id, character_id, run_id, body)
     except Exception:  # noqa: BLE001 — 배경 실패는 로그만. 다음 ensure_run 이 복구한다.
         logger.warning("chat_svc.finalize_failed run=%s", run_id, exc_info=True)
 

@@ -18,7 +18,7 @@ from app.models.media.media import Media
 from app.models.member.member_character import MemberCharacter
 from app.models.chatting.video_chatting import VideoChatting
 from app.services.member import guest_limits
-from app.services.character import chat_svc, clip_picker, relationship
+from app.services.character import chapter_catalog, chat_svc, clip_picker, relationship
 from app.services.chat_stream.ledger import ChatStreamLedger
 from app.services.observability import events
 
@@ -438,13 +438,32 @@ async def end_call(
                     "PASS" if settled.passed else "FAIL",
                     ",".join(settled.reason_codes) or "-",
                 )
-                if settled.axes:
-                    await relationship.settle_run(
+                # 정산 반영은 원장을 거친다(ADR-0017). 같은 run 을 두 번 반영하면
+                # 호감도가 두 번 오르는데, 정산을 당기는 경로가 둘(여기와 턴 종료 뒤
+                # `schedule_finalize`)이라 그 창이 실재한다.
+                chapter = await chapter_catalog.chapter_for_stage(
+                    db,
+                    call.character_id,
+                    await relationship.get_stage(
+                        db, member_id=member_id, character_id=call.character_id
+                    ),
+                )
+                if chapter is not None:
+                    settlement_applied = await relationship.apply_settlement(
                         db,
                         member_id=member_id,
                         character_id=call.character_id,
+                        run_id=run_id,
+                        chapter_uid=chapter.chapter_uid,
+                        passed=settled.passed,
                         axes=settled.axes,
                     )
+                    if not settlement_applied:
+                        logger.info(
+                            "call.settlement_already_applied call=%s run=%s",
+                            call.id,
+                            run_id,
+                        )
 
     if is_delegated and verdict is None:
         logger.warning(
@@ -469,17 +488,10 @@ async def end_call(
     # `mission_cleared` 는 더 이상 읽지 않는다 — 앱이 "깼다"고 말하면 그대로 믿던
     # 자리이고, ADR-0015 가 Open Question 으로 남겨 둔 신뢰 구멍이었다.
     # 위임하지 않은 캐릭터는 판정할 주체가 없으므로 관계가 오르지 않는다.
+    # 단계는 위 `apply_settlement` 이 이미 올렸다 — 여기서는 통화 행에 결과만 적는다.
     cleared = verdict
     if cleared is not None:
         call.mission_cleared = cleared
-        if cleared and call.mission_stage:
-            # max() 로 올린다 — 같은 통화를 두 번 끝내도 두 단계 오르지 않는다.
-            await relationship.advance_stage(
-                db,
-                member_id=member_id,
-                character_id=call.character_id,
-                to_stage=call.mission_stage,
-            )
     room = await _room_for(db, member_id, call.character_id)
     if room is not None:
         db.add(
