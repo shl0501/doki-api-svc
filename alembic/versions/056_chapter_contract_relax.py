@@ -12,14 +12,14 @@ DB가 강제하게 만들어, 편성을 바꾸려면 마이그레이션을 내�
 판별자이고 `mode`는 그것과 어긋나면 안 된다**(chat-svc 집 규칙 §9-26과 같은 규칙).
 `mode` 를 읽는 서빙 코드는 이미 없다(`chapter_catalog` 는 `turn_limit` 만 본다).
 
-Revision ID: 056_character_chapter_mode_contract_relax
+Revision ID: 056_chapter_contract_relax
 Revises: 055_member_chapter_settlement
 Create Date: 2026-09-06
 """
 
 from alembic import op
 
-revision = "056_character_chapter_mode_contract_relax"
+revision = "056_chapter_contract_relax"
 down_revision = "055_member_chapter_settlement"
 branch_labels = None
 depends_on = None

@@ -168,7 +168,7 @@ chat-svc 규약(`CLAUDE.md` §9-26, `domain/chapter/contract.py`)은 이미 부�
 
 api-svc의 CHECK 제약은 반대로 `mode`·`entry_stage`·`number >= 4`·`turn_limit IS NULL` 넷을 중복 인코딩한다(`alembic/versions/052_character_chapter_mode.py`). **판별자를 `turn_limit` 부재 하나로 통일하고 나머지는 파생·표시용으로 강등한다.** 같은 마이그레이션의 `number BETWEEN 1 AND 3`은 "게이트 챕터는 정확히 3개"를 스키마에 못박은 것이라 §5와 같은 이유로 폐기 대상이다.
 
-**이행됨(2026-09-06).** `alembic/versions/056_character_chapter_mode_contract_relax.py`가 그 CHECK를 `(mode = 'FREE_CHAT') = (turn_limit IS NULL)` 하나로 줄였다 — 번호 범위와 번호↔진입 단계 표가 사라졌다. backoffice의 `chapter_sync.py`도 `number >= 4` 대신 `turnLimit` 부재로 갈리고, 편성의 개수·단계를 더 이상 검사하지 않는다.
+**이행됨(2026-09-06).** `alembic/versions/056_chapter_contract_relax.py`가 그 CHECK를 `(mode = 'FREE_CHAT') = (turn_limit IS NULL)` 하나로 줄였다 — 번호 범위와 번호↔진입 단계 표가 사라졌다. backoffice의 `chapter_sync.py`도 `number >= 4` 대신 `turnLimit` 부재로 갈리고, 편성의 개수·단계를 더 이상 검사하지 않는다.
 
 ## 8. `character_chapter`에 쓰는 주체를 계약으로 만든다
 
