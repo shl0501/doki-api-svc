@@ -106,7 +106,6 @@ class Settings(BaseSettings):
     # 운영 스트림 라우트를 열지 여부. 기본은 꺼 둔다 — 마이그레이션만 먼저 올리고
     # 카나리로 확인한 뒤 켠다. 꺼져 있으면 :stream 라우트가 404 다.
     chat_stream_enabled: bool = False
-    chat_opening_stream_enabled: bool = False
     # SSE 프레임 하나를 버퍼링할 최대 바이트. JSON 파싱 전에 자른다.
     chat_stream_max_frame_bytes: int = 262_144
     chat_stream_shutdown_grace_seconds: float = 5.0
@@ -173,7 +172,6 @@ class Settings(BaseSettings):
     aws_secret_access_key: str = ""
     aws_s3_bucket: str = ""
     aws_s3_region: str = "ap-northeast-2"
-    aws_s3_prefix: str = "media"
     # 비우면 AWS S3. 값을 주면 그 엔드포인트로 붙는다 — Cloudflare R2·MinIO 같은
     # S3 호환 스토리지로 옮길 때 이 한 줄만 바꾸면 된다(R2 예:
     # https://<account_id>.r2.cloudflarestorage.com, region 은 auto).

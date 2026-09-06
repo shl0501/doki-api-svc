@@ -30,7 +30,9 @@ async def _seed_character(db) -> int:
     voice = Voice(description="v")
     db.add(voice)
     await db.flush()
-    character = Character(voice_id=voice.id, name="비비안 로웬", handle="vivian")
+    character = Character(
+        voice_id=voice.id, name="비비안 로웬", handle="vivian", chat_enabled=True
+    )
     db.add(character)
     await db.flush()
     return character.id
@@ -43,9 +45,15 @@ def _override_llm():
     )
 
 
-async def test_send_message_with_dev_fallback_creates_member(client, db):
+async def test_send_message_with_dev_fallback_creates_member(client, db, delegate_chat):
     await _seed_character(db)
     _override_llm()
+    delegate_chat(
+        [
+            "나라끼리 붙는 거라고? 스케일 크네.",
+            "근데 네가 뛰는 것도 아닌데 왜 그래?",
+        ]
+    )
     response = await client.post(
         "/api/v1/conversations/vivian/messages", json={"message": "안녕!"}
     )
@@ -56,7 +64,7 @@ async def test_send_message_with_dev_fallback_creates_member(client, db):
         "근데 네가 뛰는 것도 아닌데 왜 그래?",
     ]
     assert all(item["message_id"] > 0 for item in body["replies"])
-    assert body["model"] == "fake-model"
+    assert body["model"] == "chat-svc"
     assert body["audio_media_key"] == ""
     assert body["video_media_key"] == ""
     assert body["room_id"] > 0
@@ -85,9 +93,15 @@ async def test_blank_message_422(client, db):
     assert count == 0
 
 
-async def test_history_visible_via_existing_get_endpoint(client, db):
+async def test_history_visible_via_existing_get_endpoint(client, db, delegate_chat):
     character_id = await _seed_character(db)
     _override_llm()
+    delegate_chat(
+        [
+            "나라끼리 붙는 거라고? 스케일 크네.",
+            "근데 네가 뛰는 것도 아닌데 왜 그래?",
+        ]
+    )
     post = await client.post(
         "/api/v1/conversations/vivian/messages", json={"message": "안녕!"}
     )

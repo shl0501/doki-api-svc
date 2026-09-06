@@ -7,7 +7,6 @@ from app.models.member.member import Member
 from app.models.member.member_consent import MemberConsent
 from app.models.terms.terms_document import TermsDocument
 from app.services.auth import create_access_token
-from scripts.seed_terms import DOCS, seed_terms
 
 
 def _auth(member_id: int = 1) -> dict[str, str]:
@@ -156,14 +155,3 @@ async def test_consent_rejects_version_older_than_db_document(client, db):
     assert current.status_code == 200
     assert current.json()["current_version"] == 2
 
-
-async def test_seed_terms_is_additive_and_idempotent(db):
-    assert await seed_terms(db) == (3, 0)
-    seeded = (await db.scalars(select(TermsDocument).order_by(TermsDocument.doc_key))).all()
-    assert len(seeded) == len(DOCS)
-    original_bodies = {document.doc_key: document.body for document in seeded}
-
-    assert await seed_terms(db) == (0, 3)
-    assert await db.scalar(select(func.count(TermsDocument.id))) == len(DOCS)
-    after = (await db.scalars(select(TermsDocument))).all()
-    assert {document.doc_key: document.body for document in after} == original_bodies

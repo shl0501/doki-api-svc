@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from enum import StrEnum
 
 from sqlalchemy import case, delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -26,6 +27,15 @@ class ClientMessageIdReused(ValueError):
 
 
 class InvalidLedgerTransition(ValueError):
+    pass
+
+
+class AttemptBindingOutcome(StrEnum):
+    CURRENT = "current"
+    OBSOLETE = "obsolete"
+
+
+class GenerationIdentityConflict(Exception):
     pass
 
 
@@ -294,6 +304,57 @@ class ChatStreamLedger:
         return turn
 
     @staticmethod
+    async def bind_terminal_attempt(
+        db: AsyncSession,
+        *,
+        turn: ChatStreamTurn,
+        event_id: int,
+        generation_job_id: str,
+        attempt: int,
+        execution_mode: GenerationExecutionMode,
+        run_id: str | None,
+    ) -> AttemptBindingOutcome:
+        """Bind a terminal delivery to the current generation attempt."""
+        if (
+            run_id is not None
+            and turn.chat_svc_run_id is not None
+            and run_id != turn.chat_svc_run_id
+        ):
+            raise GenerationIdentityConflict("terminal run identity conflicts")
+
+        if attempt < turn.generation_attempt:
+            return AttemptBindingOutcome.OBSOLETE
+
+        if turn.generation_attempt == 0 and attempt != 1:
+            raise GenerationIdentityConflict("initial terminal attempt must be 1")
+
+        if turn.generation_attempt == 0 and run_id is not None:
+            turn.chat_svc_run_id = run_id
+
+        if attempt == turn.generation_attempt:
+            if (
+                generation_job_id != turn.generation_job_id
+                or GenerationExecutionMode(execution_mode).value != turn.execution_mode
+            ):
+                raise GenerationIdentityConflict(
+                    "terminal generation identity conflicts"
+                )
+            return AttemptBindingOutcome.CURRENT
+
+        try:
+            await ChatStreamLedger.record_accepted(
+                db,
+                turn_id=turn.id,
+                event_id=event_id,
+                generation_job_id=generation_job_id,
+                attempt=attempt,
+                execution_mode=execution_mode,
+            )
+        except InvalidLedgerTransition as exc:
+            raise GenerationIdentityConflict(str(exc)) from exc
+        return AttemptBindingOutcome.CURRENT
+
+    @staticmethod
     async def unfinished(db: AsyncSession) -> list[ChatStreamTurn]:
         rows = await db.scalars(
             select(ChatStreamTurn)
@@ -382,11 +443,6 @@ class ChatStreamLedger:
         if turn.status == StreamTurnStatus.FAILED:
             if turn.failure_code != code or turn.failure_retryable is not retryable:
                 raise InvalidLedgerTransition("failed terminal conflicts")
-            turn.last_event_id = max(turn.last_event_id, event_id)
-            if turn.terminal_event_id is None or event_id > turn.terminal_event_id:
-                turn.terminal_event_id = event_id
-            _touch(turn)
-            await db.flush()
             return True
 
         turn.status = StreamTurnStatus.FAILED

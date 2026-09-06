@@ -46,37 +46,33 @@ def external_llm_off(monkeypatch):
     monkeypatch.setattr(settings, "hidden_character_ids", "", raising=False)
 
 
+
 @pytest.fixture
-def s3_on(monkeypatch):
-    """S3를 켜진 것으로 보고 스토리지 함수들을 인메모리 가짜로 대체."""
-    store = {}  # asset_id -> asset dict
+def delegate_chat(monkeypatch):
+    """채팅 위임 스텁을 깐다.
 
-    monkeypatch.setattr("app.services.storage.s3_enabled", lambda: True)
-    monkeypatch.setattr(get_settings(), "aws_s3_prefix", "", raising=False)
+    ADR-0017 이후 로컬 생성 폴백이 없다 — `chat_enabled` 캐릭터의 턴은 전부 chat-svc 를
+    탄다. 그래서 대사 내용이 관심사가 아닌 테스트(방 생성·이력·사진 첨부)도 위임을
+    지나가야 한다. 반환된 함수에 이 턴이 돌려줄 세그먼트를 넘긴다.
 
-    def _upload(*, character_id, category, content, filename, content_type=None, asset_id=None):
-        asset_id = asset_id or f"asset{len(store)}"
-        key = f"characters/{character_id}/{category}/{asset_id}/original"
-        store[asset_id] = {
-            "character_id": character_id, "category": category, "asset_id": asset_id,
-            "url": f"https://cdn.test/{key}",
-            "variants": [{"variant": "original", "url": f"https://cdn.test/{key}", "size": len(content)}],
-            "last_modified": "2026-07-15T00:00:00",
-        }
-        return {"character_id": character_id, "category": category, "asset_id": asset_id,
-                "key": key, "url": store[asset_id]["url"]}
+    위임 자체를 검증하는 테스트는 이 픽스처를 쓰지 않고 직접 monkeypatch 한다.
+    """
 
-    def _list(character_id, category=None):
-        return [a for a in store.values()
-                if a["character_id"] == character_id and (category is None or a["category"] == category)]
+    def _install(segments: list[str], *, run_id: str = "run-test") -> None:
+        async def ensure_run(*args, **kwargs):
+            return run_id
 
-    def _delete(character_id, category, asset_id):
-        return 1 if store.pop(asset_id, None) else 0
+        async def send_turn(*args, **kwargs):
+            return list(segments)
 
-    monkeypatch.setattr("app.services.storage.upload", _upload)
-    monkeypatch.setattr("app.services.storage.list_assets", _list)
-    monkeypatch.setattr("app.services.storage.delete_asset", _delete)
-    return store
+        monkeypatch.setattr(
+            "app.services.character_chat.service.chat_svc.ensure_run", ensure_run
+        )
+        monkeypatch.setattr(
+            "app.services.character_chat.service.chat_svc.send_turn", send_turn
+        )
+
+    return _install
 
 
 # SQLite는 선언 타입이 정확히 "INTEGER"인 PK만 rowid alias로 자동증가시킨다.

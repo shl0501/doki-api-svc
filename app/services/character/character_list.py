@@ -13,7 +13,7 @@ async def list_characters(
     cursor_id: int | None = None,
     limit: int = 20,
 ) -> tuple[list[Character], str | None]:
-    stmt = select(Character)
+    stmt = select(Character).where(Character.is_active.is_(True))
     # 자산이 덜 준비된 캐릭터는 목록·검색에서 뺀다(HIDDEN_CHARACTER_IDS).
     hidden = get_settings().hidden_character_id_set
     if hidden:

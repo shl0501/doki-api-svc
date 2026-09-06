@@ -73,7 +73,8 @@ def build_documents(settings: Settings, effective_at: date) -> tuple[LegalDocume
         raise ValueError("운영 법정정보가 비어 있습니다: " + ", ".join(missing))
 
     company = _company(settings)
-    effective = effective_at.strftime("%Y년 %-m월 %-d일")
+    # strftime 의 %-m 은 glibc 확장이라 Windows 에서 ValueError 다. 출력은 같다.
+    effective = f"{effective_at.year}년 {effective_at.month}월 {effective_at.day}일"
     processors = _ai_processors(settings)
     seller = settings.company_info
     # 통신판매업자 표시 의무는 유료 판매를 시작할 때 생긴다. 아직 팔지 않는 동안은

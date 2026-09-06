@@ -4,7 +4,8 @@ id: "ADR-0015"
 type: "decision"
 title: "Relationship Stage Progression per Member and Character"
 description: "Track how far a member has advanced with a character on member_character.stage, advance it by clearing call missions, and make stage 3 (girlfriend) the gate for text chat"
-status: "draft"
+status: "superseded"
+superseded_by: "ADR-0017-conversation-progression-ownership.md"
 owners:
   - "TBD"
 tags:
@@ -26,15 +27,30 @@ source_refs:
   - kind: "human"
     ref: "iOS(dokilabs-ios-2) Models/RelationshipStage.swift·Models/CallMission.swift — 3단계 관계와 통화 미션이 앱 안에 하드코딩된 상태(백엔드 저장소 밖이라 경로 참조 불가)"
 related_docs:
+  - "ADR-0017-conversation-progression-ownership.md"
   - "ADR-0003-erd-v2-restructure.md"
   - "ADR-0008-character-chat-port.md"
   - "../contracts/CONTRACT-0001-conversation-send-message.md"
 verification: "corroborated"
 created_at: "2026-08-03"
-updated_at: "2026-08-03"
+updated_at: "2026-09-05"
 review_after: "2027-02-03"
 ---
 # Context
+
+> ⚠️ **이 문서는 ADR-0017로 대체됐다(2026-09-05).** 소유권 원칙 — 회원×캐릭터의 진행 정도를
+> api-svc가 갖는다 — 은 살아 있지만, 그것을 떠받치던 **메커니즘은 전부 폐기됐다.**
+>
+> | | 본 문서(ADR-0015) | 현재(ADR-0017) |
+> |---|---|---|
+> | 진행을 올리는 것 | 통화 미션 클리어(`video_chatting.mission_cleared`) | chat-svc 챕터 run의 `settlement` 판정 |
+> | 단계 축 | `member_character.stage` 0..3 | 통과한 챕터·해금이 제품 어휘의 정본, `stage`는 표시용 파생 |
+> | 채팅 게이트 | `stage < 3`이면 403 | 게이트 아님 — 콘텐츠 정본(chat-svc catalog)의 편성 가능 여부 |
+> | 판정자 | api-svc가 통화 종료 시 직접 | chat-svc가 run 결과로 판정, api-svc가 보관 |
+>
+> §2의 통화 미션 판정과 §4의 `stage < 3` 403 게이트는 **구현된 적이 없다.** 현재 `stage`를 읽는
+> 곳은 전부 뱃지·클립 세트 선택·말투 밴드 같은 표시용이고 어떤 게이트도 이 값을 읽지 않는다.
+> §5의 말투 밴드 매핑만 여전히 유효하다.
 
 앱은 캐릭터와의 관계를 3단계로 올린다. 통화 한 판이 미션 하나이고, 미션을 깨면 단계가 오른다. 3단계를 다 오르면 여자친구가 되고 그때 **텍스트 채팅이 열린다**. 통화가 관계를 올리는 유일한 수단이다.
 

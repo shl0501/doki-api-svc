@@ -21,7 +21,7 @@ source_refs:
     path: "llmwiki/raw/2026-07-09-backend2-reconstruction-and-phase-a.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-09-06"
+updated_at: "2026-09-07"
 ---
 # LLMWiki Maintenance Log
 
@@ -117,6 +117,17 @@ LLM maintenance session의 연속성 기준이다. 최근 entry만 유지하고 
 - `services/character/chat_svc.py`의 흩어진 HTTP 호출부(매 호출 클라이언트 8곳, base URL 3중, run_id 미인코딩)를 `services/character/chat_svc_http.py`의 `ChatSvcRest`로 통합했다. lifespan이 SSE와 분리된 REST 전용 클라이언트를 만들어 `chat_svc.set_transport()`로 주입하고, 미주입 컨텍스트는 일회용 폴백으로 돈다. 공개 함수의 None-계약은 유지.
 - 결정 근거(별도 클라이언트/모듈 setter/None-계약)와 와이어 변경 2건(quote 인코딩, GET Content-Type 제거)을 raw로 캡처했다. RAW-CHAT-SVC-REST-TRANSPORT-20260901-001, raw/index.md 카탈로그 갱신.
 
+## 2026-09-04 — S3 전역 접두어(AWS_S3_PREFIX) 제거·ADR-0007 현행 서술 갱신
+
+- 배포 실패 조사(deployments #113/#114, `DEBUG` 중복)에서 `.env`의 `AWS_S3_PREFIX=`(빈 값)가 SSM으로 올라갈 수 없다는 사실이 드러나 접두어의 실체를 확인했다: 버킷 `dokilabs-media-prod`는 `characters/`·`tts/`가 루트이고 `media/`는 0개, 시드의 `file_store.key` 1,682행도 접두어 없음. 이 서비스는 접두어를 쓰는 함수(`upload`·`list_assets`·`delete_asset`·`asset_prefix`)를 어디서도 부르지 않았고(관리자 업로드는 backoffice 레포로 이관), 실제 쓰기 경로 `put_bytes`는 키를 그대로 쓴다.
+- `aws_s3_prefix` 설정·`_prefixed`·호출자 없는 네 함수·`s3_on` 픽스처를 삭제했다. 같은 정리를 backoffice 레포(PR #1)와 `.env` 레포(PR #1)에 병행했다.
+- ADR-0007 Evidence의 "현행 코드" 서술이 이미 없는 `build_key`를 가리키고 있어 현재 모양(`put_bytes` + `public_url`)으로 고쳤다. 기각 대안으로 적힌 flat `media/{uuid}.ext`는 이력이라 그대로 둔다.
+
 ## 2026-09-06 — bubble split raw metadata link 정비
 
 - `raw/2026-07-15-chat-v1-1-bubble-split-task-1.md`의 `related_docs`에서 삭제된 임시 `.superpowers/sdd/task-1-brief.md` 링크를 제거했다. 역사적 본문과 `ADR-0009` 합성 연결은 변경하지 않았으며, 현재 code/test 또는 wiki contract와의 충돌은 없다.
+
+## 2026-09-07 — upstream API 정합화와 slot writer 소유권 충돌 기록
+
+- 원격 main의 migration·`Character.chat_enabled`·정산 원장을 유지하고, api-svc에서 이미 폐기된 `chapter_sync.py`를 로컬 변경으로 되살리지 않았다. 온보딩 문서의 관계 진행 정본 설명은 최신 코드와 ADR-0017에 맞춰 api-svc 기준으로 정정했다.
+- `docs/character-onboarding.md`와 현재 backoffice의 생성 경로는 backoffice가 모든 `CHAPTER`·`FREE_CHAT` slot UID를 발급한다고 설명하지만, ADR-0017 §8은 seed가 slot 자체를 만들고 backoffice는 내용만 동기화한다고 설명한다. 현재 생성 API와 seed snapshot을 모두 유지했으며, 별도 소유권 결정 없이 쓰기 경로를 제거하거나 동작을 바꾸지 않았다.

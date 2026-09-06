@@ -1,14 +1,22 @@
-"""콘텐츠 시드: 현재 DB의 콘텐츠 데이터를 JSON 번들로 뽑고, 빈 DB에 그대로 채운다.
+"""콘텐츠 시드: 빈 DB 를 서비스 가능한 상태로 채운다. 시드는 두 종류다.
 
-다른 사람이 레포를 받아 `docker compose up` + `alembic upgrade head` 만 한 상태에서
-이 번들을 넣으면 캐릭터·미디어·클립·갤러리·쇼츠가 원본과 같은 id 로 들어간다.
-회원·대화·로그처럼 사람마다 다른(그리고 개인정보인) 테이블은 담지 않는다.
+1. 스냅샷 번들 `data/seed/content.json` — 캐릭터·미디어·클립·갤러리·쇼츠. 백오피스에서
+   만든 콘텐츠라 원저작 도구가 DB 이고, export 로 뽑아 load 로 같은 id 그대로 넣는다.
+2. authored 약관 `data/seed/terms/*.md` — 원저작 도구가 레포다. (doc_key, version) 별
+   파일 하나가 정본이고, load 는 없는 버전만 넣고 있는 버전은 내용이 같은지만 확인한다.
+   회원이 동의한 본문이 법적 증빙이라 절대 덮어쓰거나 지우지 않는다. `--replace` 와
+   `export` 는 약관에 손대지 않는다.
+
+회원·대화·로그처럼 사람마다 다른(그리고 개인정보인) 테이블은 어느 쪽에도 담지 않는다.
+
+번들에 담긴 CDN 절대 URL 은 적재할 때 이 환경의 CDN_BASE_URL 로 다시 씌운다
+(CDN_URL_COLUMNS). 번들은 어느 환경의 DB 에서 뽑았든 다른 환경에 그대로 들어가야 한다.
 
 실행:
   uv run python -m scripts.seed export                 # 현재 DB → data/seed/content.json
-  uv run python -m scripts.seed load                   # 번들 → DB (멱등, 이미 있는 id 는 건너뜀)
-  uv run python -m scripts.seed load --replace         # 시드 테이블을 비우고 다시 채움
-  uv run python -m scripts.seed info                   # 번들 vs 현재 DB 행 수 비교
+  uv run python -m scripts.seed load                   # 번들 + 약관 → DB (멱등)
+  uv run python -m scripts.seed load --replace         # 번들 테이블을 비우고 다시 채움(약관 제외)
+  uv run python -m scripts.seed info                   # 번들·약관 vs 현재 DB 비교
 
 사전 조건: Postgres 기동(`docker compose up -d postgres`) + `uv run alembic upgrade head`.
 접속 정보는 앱과 같은 .env(POSTGRES_*)를 쓴다.
@@ -24,12 +32,14 @@ import argparse
 import json
 import sys
 import uuid
+from dataclasses import dataclass
 from datetime import date, datetime, time, timezone
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
-from sqlalchemy import MetaData, Table, create_engine, delete, func, inspect, select
+from sqlalchemy import MetaData, Table, create_engine, delete, func, inspect, select, update
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.types import Date, DateTime, Numeric, Time, Uuid
@@ -39,8 +49,9 @@ from app.config import get_settings
 FORMAT = "dokilabs-seed/1"
 DEFAULT_PATH = Path("data/seed/content.json")
 
-#: 번들에 담는 테이블. "이 서비스의 콘텐츠"이지 "이 DB 를 쓴 사람의 흔적"이 아닌 것만 넣는다.
-#: 실제 삽입 순서는 여기 적힌 순서가 아니라 reflect 한 FK 의존성 순으로 정해진다.
+#: 스냅샷 번들에 담는 테이블. "이 서비스의 콘텐츠"이지 "이 DB 를 쓴 사람의 흔적"이 아닌 것만
+#: 넣는다. 실제 삽입 순서는 여기 적힌 순서가 아니라 reflect 한 FK 의존성 순으로 정해진다.
+#: 약관(terms_document)은 여기 넣지 않는다 — AUTHORED_TABLES 참고.
 SEED_TABLES = [
     "voice",
     "character",
@@ -72,6 +83,7 @@ EXCLUDED_TABLES = [
     "member_social_auth",
     "member_device",
     "member_character",
+    "member_chapter_settlement",
     "member_photo_unlock",
     "auth_session",
     "chatting_room",
@@ -90,6 +102,218 @@ EXCLUDED_TABLES = [
     "event_log",
     "alembic_version",
 ]
+
+#: CDN 절대 URL 이 값으로 그대로 담기는 컬럼.
+#:
+#: 다른 미디어 URL 은 번들에 호스트가 없다 — DB 는 상대 키(file_store.key)만 갖고 응답
+#: 시점에 storage.public_url() 이 CDN_BASE_URL 을 붙인다(ADR-0007: key 가 조회의 진실).
+#: 이 컬럼만 예외로 조립된 URL 을 그대로 저장한다(scripts/build_opening_audio.py).
+#:
+#: 그래서 이 값만 환경을 따라오지 못한다. 적재할 때 다시 씌워 번들의 이식성을 지킨다.
+#: 컬럼을 키 저장으로 바꾸면 이 목록은 비워도 된다.
+CDN_URL_COLUMNS = {"character_stage": ("opening_audio_url",)}
+
+#: authored 시드. 정본이 DB 스냅샷이 아니라 레포의 파일이고, 버전이 불변이라 번들의
+#: "id 기준 skip · --replace 로 비움" 방식이 맞지 않는 테이블. 로더가 따로 있다(load_terms).
+AUTHORED_TABLES = ["terms_document"]
+
+TERMS_FORMAT = "dokilabs-terms/1"
+DEFAULT_TERMS_DIR = Path("data/seed/terms")
+TERMS_TABLE = "terms_document"
+#: 프론트(TERMS_DOC_KEY_MAP)와 맞춘 문서 키. `privacy` 는 분리 전 통합 문서(v1)다.
+TERMS_DOC_KEYS = frozenset(
+    {"terms_of_service", "privacy_policy", "privacy_consent", "marketing", "privacy"}
+)
+_TERMS_META_KEYS = (
+    "format",
+    "doc_key",
+    "version",
+    "consent_version",
+    "title",
+    "is_required",
+    "effective_at",
+    "retired_at",
+)
+_TERMS_SEPARATOR = "\n---\n"
+#: 이미 게시된 버전과 파일을 대조하는 필드. 다르면 파일이 잘못된 것이지 DB 를 고칠 일이 아니다.
+_TERMS_VERIFY_FIELDS = ("title", "body", "is_required", "consent_version", "effective_at")
+
+
+class TermsSeedError(RuntimeError):
+    """약관 파일이 잘못됐거나 DB 의 게시본과 어긋난다. 사람이 봐야 한다."""
+
+
+@dataclass(frozen=True)
+class TermsSeed:
+    """`data/seed/terms/<doc_key>.v<version>.md` 한 파일."""
+
+    doc_key: str
+    version: int
+    consent_version: int
+    title: str
+    body: str
+    is_required: bool
+    effective_at: date
+    retired_at: date | None
+
+    @property
+    def key(self) -> tuple[str, int]:
+        return (self.doc_key, self.version)
+
+    @property
+    def filename(self) -> str:
+        return f"{self.doc_key}.v{self.version}.md"
+
+
+def render_terms_file(doc: TermsSeed) -> str:
+    """파일 형식: JSON 헤더, `---` 한 줄, 본문 그대로, 끝에 개행 하나. LF 만 쓴다."""
+    meta = {
+        "format": TERMS_FORMAT,
+        "doc_key": doc.doc_key,
+        "version": doc.version,
+        "consent_version": doc.consent_version,
+        "title": doc.title,
+        "is_required": doc.is_required,
+        "effective_at": doc.effective_at.isoformat(),
+        "retired_at": doc.retired_at.isoformat() if doc.retired_at else None,
+    }
+    return json.dumps(meta, ensure_ascii=False, indent=1) + _TERMS_SEPARATOR + doc.body + "\n"
+
+
+def parse_terms_text(text: str, *, name: str) -> TermsSeed:
+    """`render_terms_file` 의 역함수. CRLF 로 체크아웃돼도 같은 결과를 낸다."""
+    if text.startswith("﻿"):
+        raise TermsSeedError(f"{name}: BOM 이 있습니다. UTF-8(BOM 없음)으로 저장하세요.")
+    text = text.replace("\r\n", "\n")
+    head, sep, body = text.partition(_TERMS_SEPARATOR)
+    if not sep:
+        raise TermsSeedError(f"{name}: 헤더와 본문을 나누는 '---' 줄이 없습니다.")
+    try:
+        meta = json.loads(head)
+    except json.JSONDecodeError as exc:
+        raise TermsSeedError(f"{name}: 헤더 JSON 오류: {exc}") from None
+    if not isinstance(meta, dict) or set(meta) != set(_TERMS_META_KEYS):
+        raise TermsSeedError(f"{name}: 헤더 키는 정확히 {', '.join(_TERMS_META_KEYS)} 여야 합니다.")
+    if meta["format"] != TERMS_FORMAT:
+        raise TermsSeedError(f"{name}: 알 수 없는 형식 {meta['format']!r} (기대: {TERMS_FORMAT})")
+    if meta["doc_key"] not in TERMS_DOC_KEYS:
+        raise TermsSeedError(f"{name}: doc_key {meta['doc_key']!r} 는 허용 목록에 없습니다: {sorted(TERMS_DOC_KEYS)}")
+    for field in ("version", "consent_version"):
+        if not isinstance(meta[field], int) or isinstance(meta[field], bool) or meta[field] < 1:
+            raise TermsSeedError(f"{name}: {field} 는 1 이상의 정수여야 합니다: {meta[field]!r}")
+    if not isinstance(meta["title"], str) or not meta["title"].strip():
+        raise TermsSeedError(f"{name}: title 이 비어 있습니다.")
+    if not isinstance(meta["is_required"], bool):
+        raise TermsSeedError(f"{name}: is_required 는 true/false 여야 합니다.")
+    try:
+        effective_at = date.fromisoformat(meta["effective_at"])
+        retired_at = date.fromisoformat(meta["retired_at"]) if meta["retired_at"] is not None else None
+    except (TypeError, ValueError) as exc:
+        raise TermsSeedError(f"{name}: 날짜는 YYYY-MM-DD 여야 합니다: {exc}") from None
+    if not body.endswith("\n"):
+        raise TermsSeedError(f"{name}: 파일은 개행 하나로 끝나야 합니다.")
+    doc = TermsSeed(
+        doc_key=meta["doc_key"],
+        version=meta["version"],
+        consent_version=meta["consent_version"],
+        title=meta["title"],
+        body=body[:-1],
+        is_required=meta["is_required"],
+        effective_at=effective_at,
+        retired_at=retired_at,
+    )
+    if name != doc.filename:
+        raise TermsSeedError(f"{name}: 파일명은 헤더대로 {doc.filename} 이어야 합니다.")
+    return doc
+
+
+def parse_terms_file(path: Path) -> TermsSeed:
+    return parse_terms_text(path.read_bytes().decode("utf-8"), name=path.name)
+
+
+def read_terms_dir(directory: Path) -> list[TermsSeed]:
+    """디렉터리의 모든 약관 파일. 없거나 (doc_key, version) 이 겹치면 레포가 깨진 것이다."""
+    if not directory.is_dir():
+        raise TermsSeedError(f"약관 시드 디렉터리가 없습니다: {directory}")
+    docs = [parse_terms_file(path) for path in sorted(directory.glob("*.md"))]
+    seen: dict[tuple[str, int], str] = {}
+    for doc in docs:
+        if doc.key in seen:
+            raise TermsSeedError(f"{doc.filename}: {seen[doc.key]} 와 같은 (doc_key, version) 입니다.")
+        seen[doc.key] = doc.filename
+    return docs
+
+
+def _terms_table(conn) -> Table:
+    if TERMS_TABLE not in inspect(conn).get_table_names():
+        raise TermsSeedError(
+            f"{TERMS_TABLE} 테이블이 없습니다. `uv run alembic upgrade head` 를 먼저 실행하세요."
+        )
+    return Table(TERMS_TABLE, MetaData(), autoload_with=conn)
+
+
+def _describe_terms_diff(field: str, want: Any, have: Any) -> str:
+    if field == "body":
+        offset = next(
+            (i for i, (a, b) in enumerate(zip(want, have)) if a != b),
+            min(len(want), len(have)),
+        )
+        return f"body[파일 {len(want)}자 vs DB {len(have)}자, 첫 차이 offset {offset}]"
+    return f"{field}[파일 {want!r} vs DB {have!r}]"
+
+
+def load_terms(conn, docs: list[TermsSeed], *, dry_run: bool) -> tuple[int, int, int]:
+    """(doc_key, version) 기준 추가 전용 적재. 반환: (추가, 확인, 노출 종료)."""
+    table = _terms_table(conn)
+    existing = {
+        (row["doc_key"], row["version"]): row for row in conn.execute(select(table)).mappings()
+    }
+    inserted = verified = retired = 0
+    for doc in docs:
+        label = f"{doc.doc_key} v{doc.version}"
+        row = existing.get(doc.key)
+        if row is None:
+            if not dry_run:
+                conn.execute(
+                    table.insert().values(
+                        doc_key=doc.doc_key,
+                        version=doc.version,
+                        consent_version=doc.consent_version,
+                        title=doc.title,
+                        body=doc.body,
+                        is_required=doc.is_required,
+                        effective_at=doc.effective_at,
+                        retired_at=doc.retired_at,
+                    )
+                )
+            inserted += 1
+            print(f"  {label:<28} insert")
+            continue
+
+        diffs = [
+            _describe_terms_diff(field, getattr(doc, field), row[field])
+            for field in _TERMS_VERIFY_FIELDS
+            if row[field] != getattr(doc, field)
+        ]
+        if diffs:
+            raise TermsSeedError(
+                f"{label} 가 DB에 다른 내용으로 있습니다 ({'; '.join(diffs)}). "
+                "게시된 버전은 수정하지 않습니다 — 파일을 DB와 맞추거나 버전을 올린 새 파일을 만드세요."
+            )
+        if doc.retired_at == row["retired_at"]:
+            verified += 1
+            print(f"  {label:<28} verified")
+        elif row["retired_at"] is None:
+            if not dry_run:
+                conn.execute(update(table).where(table.c.id == row["id"]).values(retired_at=doc.retired_at))
+            retired += 1
+            print(f"  {label:<28} retire→{doc.retired_at}")
+        else:
+            raise TermsSeedError(
+                f"{label} 의 retired_at 이 다릅니다: 파일 {doc.retired_at} / DB {row['retired_at']}. "
+                "노출 종료 기록은 되돌리지 않습니다 — 수동 확인이 필요합니다."
+            )
+    return inserted, verified, retired
 
 
 def _engine() -> Engine:
@@ -156,6 +380,21 @@ def _decode(value: Any, column) -> Any:
     return value
 
 
+def _rehost_cdn(value: Any, cdn_base: str) -> Any:
+    """절대 URL 의 호스트를 이 환경의 CDN 으로 바꾼다. 경로·쿼리는 그대로 둔다.
+
+    CDN_BASE_URL 이 비어 있으면(로컬에서 CDN 없이 띄운 경우) 손대지 않는다 — 값을
+    망가뜨리는 것보다 원래 호스트로 남는 게 낫다.
+    """
+    if not isinstance(value, str) or not value.startswith(("http://", "https://")):
+        return value
+    if not cdn_base.strip():
+        return value
+    parsed = urlsplit(value)
+    tail = parsed.path if not parsed.query else f"{parsed.path}?{parsed.query}"
+    return f"{cdn_base.rstrip('/')}/{tail.lstrip('/')}"
+
+
 def _alembic_revision(conn) -> str | None:
     if "alembic_version" not in inspect(conn.engine).get_table_names():
         return None
@@ -174,6 +413,14 @@ def _load_bundle(path: Path) -> dict[str, Any]:
 
 
 def cmd_export(path: Path, tables: list[str], stamp: str) -> int:
+    authored = [t for t in tables if t in AUTHORED_TABLES]
+    if authored:
+        print(
+            f"✗ {', '.join(authored)} 은(는) authored 시드입니다 — 번들로 내보내지 않습니다. "
+            f"{DEFAULT_TERMS_DIR}/ 의 파일을 편집하세요.",
+            file=sys.stderr,
+        )
+        return 2
     engine = _engine()
     conn = _connect_or_die(engine)
     with conn:
@@ -225,12 +472,25 @@ def _reset_sequences(conn, table: Table) -> None:
         )
 
 
-def cmd_load(path: Path, *, replace: bool, dry_run: bool) -> int:
+def cmd_load(
+    path: Path, *, replace: bool, dry_run: bool, terms_dir: Path = DEFAULT_TERMS_DIR
+) -> int:
     bundle = _load_bundle(path)
-    engine = _engine()
-    conn = _connect_or_die(engine)
+    # 약관 파일은 DB 에 손대기 전에 먼저 읽는다 — 형식 오류는 트랜잭션 밖에서 잡힌다.
+    terms_docs = read_terms_dir(terms_dir)
 
     names = bundle.get("table_order") or list(bundle["tables"])
+    authored = [n for n in names if n in AUTHORED_TABLES]
+    if authored:
+        raise TermsSeedError(
+            f"번들에 authored 테이블이 들어 있습니다: {', '.join(authored)}. "
+            f"약관은 {terms_dir}/ 로만 넣습니다."
+        )
+
+    cdn_base = get_settings().cdn_base_url
+
+    engine = _engine()
+    conn = _connect_or_die(engine)
     _, ordered = _reflect(engine, names)
     if not ordered:
         print("✗ 시드 테이블이 DB에 하나도 없습니다. `uv run alembic upgrade head` 를 먼저 실행하세요.", file=sys.stderr)
@@ -274,17 +534,25 @@ def cmd_load(path: Path, *, replace: bool, dry_run: bool) -> int:
                         tuple(r) for r in conn.execute(select(*table.primary_key.columns)).all()
                     }
 
+                # 번들이 다른 환경에서 뽑혔을 수 있다 — 담긴 CDN 절대 URL 을 이 환경 것으로.
+                rehost = [c for c in CDN_URL_COLUMNS.get(table.name, ()) if c in common]
+
                 payload = []
                 skipped = 0
+                rehosted = 0
                 for raw in spec["rows"]:
                     if pk and existing:
                         key = tuple(raw[index[c]] for c in pk if c in index)
                         if len(key) == len(pk) and key in existing:
                             skipped += 1
                             continue
-                    payload.append(
-                        {c: _decode(raw[index[c]], db_cols[c]) for c in common}
-                    )
+                    row = {c: _decode(raw[index[c]], db_cols[c]) for c in common}
+                    for c in rehost:
+                        moved = _rehost_cdn(row[c], cdn_base)
+                        if moved != row[c]:
+                            rehosted += 1
+                        row[c] = moved
+                    payload.append(row)
 
                 if payload and not dry_run:
                     for start in range(0, len(payload), 500):
@@ -294,7 +562,16 @@ def cmd_load(path: Path, *, replace: bool, dry_run: bool) -> int:
                 inserted_total += len(payload)
                 skipped_total += skipped
                 note = f" (컬럼 {len(dropped)}개 무시: {', '.join(dropped)})" if dropped else ""
+                if rehosted:
+                    note += f" (CDN 호스트 재설정 {rehosted}개 -> {cdn_base})"
                 print(f"  {table.name:<28} +{len(payload):<6} skip {skipped:<6}{note}")
+
+            # authored 약관은 같은 트랜잭션에서 잇는다. 파일과 게시본이 어긋나면 사람이
+            # 봐야 하는 드리프트라, 반쯤 시드된 DB 를 남기지 않고 전부 되돌린다.
+            print(f"약관(authored): {terms_dir}")
+            terms_inserted, terms_verified, terms_retired = load_terms(
+                conn, terms_docs, dry_run=dry_run
+            )
 
             if dry_run:
                 conn.rollback()
@@ -304,7 +581,10 @@ def cmd_load(path: Path, *, replace: bool, dry_run: bool) -> int:
             conn.rollback()
             raise
 
-    print(f"✓ 적재 완료: {inserted_total} rows 삽입 · {skipped_total} rows 건너뜀 (이미 존재)")
+    print(
+        f"✓ 적재 완료: {inserted_total} rows 삽입 · {skipped_total} rows 건너뜀 (이미 존재) · "
+        f"약관 {terms_inserted} 추가 · {terms_verified} 확인 · {terms_retired} 노출 종료"
+    )
     return 0
 
 
@@ -312,8 +592,9 @@ class _Rollback(Exception):
     """dry-run 에서 트랜잭션을 되돌리기 위한 신호."""
 
 
-def cmd_info(path: Path) -> int:
+def cmd_info(path: Path, terms_dir: Path = DEFAULT_TERMS_DIR) -> int:
     bundle = _load_bundle(path)
+    terms_docs = read_terms_dir(terms_dir)
     engine = _engine()
     conn = _connect_or_die(engine)
     with conn:
@@ -333,6 +614,23 @@ def cmd_info(path: Path) -> int:
             db_total += max(n_db, 0)
             print(f"  {name:<28} {n_seed:>7} {'(없음)' if n_db < 0 else n_db:>7}")
         print(f"  {'합계':<28} {seed_total:>7} {db_total:>7}")
+
+        file_keys = {doc.key for doc in terms_docs}
+        if TERMS_TABLE in present:
+            table = Table(TERMS_TABLE, meta, autoload_with=engine)
+            db_keys = {
+                (row.doc_key, row.version)
+                for row in conn.execute(select(table.c.doc_key, table.c.version))
+            }
+            print(f"약관(authored): {terms_dir} 파일 {len(file_keys)} · DB {len(db_keys)}")
+            only_file = sorted(file_keys - db_keys)
+            only_db = sorted(db_keys - file_keys)
+            if only_file:
+                print("  DB에 없음(다음 load 가 넣음): " + ", ".join(f"{k} v{v}" for k, v in only_file))
+            if only_db:
+                print("  파일에 없음(DB에만 있음): " + ", ".join(f"{k} v{v}" for k, v in only_db))
+        else:
+            print(f"약관(authored): {terms_dir} 파일 {len(file_keys)} · DB (없음)")
     return 0
 
 
@@ -344,11 +642,13 @@ def main(argv: list[str] | None = None) -> int:
     p_export = sub.add_parser("export", help="현재 DB의 콘텐츠 데이터를 번들로 저장")
     p_export.add_argument("--tables", help="쉼표로 구분한 테이블 목록(기본: 콘텐츠 테이블 전체)")
 
-    p_load = sub.add_parser("load", help="번들을 DB에 적재(멱등)")
-    p_load.add_argument("--replace", action="store_true", help="시드 테이블을 비우고 다시 채운다")
+    p_load = sub.add_parser("load", help="번들과 약관을 DB에 적재(멱등)")
+    p_load.add_argument("--replace", action="store_true", help="번들 테이블을 비우고 다시 채운다(약관 제외)")
     p_load.add_argument("--dry-run", action="store_true", help="쓰지 않고 결과만 출력")
+    p_load.add_argument("--terms-dir", help=f"약관 파일 디렉터리(기본 {DEFAULT_TERMS_DIR})")
 
-    sub.add_parser("info", help="번들과 현재 DB의 행 수 비교")
+    p_info = sub.add_parser("info", help="번들·약관과 현재 DB 비교")
+    p_info.add_argument("--terms-dir", help=f"약관 파일 디렉터리(기본 {DEFAULT_TERMS_DIR})")
 
     args = parser.parse_args(argv)
     path = Path(args.path) if args.path else DEFAULT_PATH
@@ -357,14 +657,19 @@ def main(argv: list[str] | None = None) -> int:
         tables = [t.strip() for t in args.tables.split(",") if t.strip()] if args.tables else SEED_TABLES
         stamp = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
         return cmd_export(path, tables, stamp)
-    if args.command == "load":
-        try:
-            return cmd_load(path, replace=args.replace, dry_run=args.dry_run)
-        except _Rollback:
-            print("✓ dry-run 완료: 변경 없음")
-            return 0
-    if args.command == "info":
-        return cmd_info(path)
+    terms_dir = Path(args.terms_dir) if getattr(args, "terms_dir", None) else DEFAULT_TERMS_DIR
+    try:
+        if args.command == "load":
+            try:
+                return cmd_load(path, replace=args.replace, dry_run=args.dry_run, terms_dir=terms_dir)
+            except _Rollback:
+                print("✓ dry-run 완료: 변경 없음")
+                return 0
+        if args.command == "info":
+            return cmd_info(path, terms_dir=terms_dir)
+    except TermsSeedError as exc:
+        print(f"✗ 약관 시드 불일치: {exc}", file=sys.stderr)
+        return 2
     return 1
 
 

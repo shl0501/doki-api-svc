@@ -15,7 +15,7 @@ from sqlalchemy import BigInteger, select
 from starlette.requests import ClientDisconnect
 
 import app.models  # noqa: F401
-from app.api.deps import get_required_member_id
+from app.api.routes.conversation_stream import get_stream_member_id
 from app.api.schemas.chat_stream import ChatStreamRequest
 from app.db.base import Base
 from app.models.character.character import Character
@@ -51,22 +51,27 @@ async def db():
 async def _seed_character(
     db: AsyncSession, *, handle: str, chat_ready: bool
 ) -> Character:
+    # `chat_ready` 는 이제 편성이 아니라 플래그다(ADR-0017). 챕터 행은 표시용으로만
+    # 남으므로 켤 때만 같이 넣는다 — 게이트는 행을 보지 않는다.
     character = Character(
         name="캐릭터",
         handle=handle,
+        chat_enabled=chat_ready,
         voice=Voice(description=f"{handle} voice"),
     )
     if chat_ready:
         character.chapters.extend(
             CharacterChapter(
                 number=number,
+                mode="CHAPTER" if number <= 3 else "FREE_CHAT",
+                entry_stage={1: "STRANGER", 2: "ACQUAINTANCE", 3: "FLIRTING"}.get(number, "DATING"),
                 title=f"{number}장",
                 goal=f"{number}장 목표",
-                turn_limit=15,
+                turn_limit=15 if number <= 3 else None,
                 chat_chapter_revision=f"chapter-{number}-v1",
                 synced_at=datetime.now(timezone.utc),
             )
-            for number in (1, 2, 3)
+            for number in (1, 2, 3, 4)
         )
     db.add(character)
     await db.flush()
@@ -323,7 +328,7 @@ def _stream_app(
     app = create_app()
     app.state.chat_stream_upstream = upstream
     app.state.chat_stream_capacity = capacity
-    app.dependency_overrides[get_required_member_id] = lambda: member_id
+    app.dependency_overrides[get_stream_member_id] = lambda: member_id
     if session_factory is not None:
         monkeypatch.setattr(conversation_stream, "AsyncSessionLocal", session_factory)
     return app, get_settings
@@ -394,7 +399,7 @@ async def test_message_http_validation_does_not_echo_invalid_user_text(monkeypat
 
     get_settings.cache_clear()
     app = create_app()
-    app.dependency_overrides[get_required_member_id] = lambda: 42
+    app.dependency_overrides[get_stream_member_id] = lambda: 42
     try:
         for payload, field, secret in cases:
             response = await _request(
@@ -424,7 +429,7 @@ async def test_disabled_post_is_hidden_before_any_stream_resource_lookup(monkeyp
 
     get_settings.cache_clear()
     app = create_app()
-    app.dependency_overrides[get_required_member_id] = lambda: 42
+    app.dependency_overrides[get_stream_member_id] = lambda: 42
 
     try:
         response = await _request(

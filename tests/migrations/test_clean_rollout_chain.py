@@ -2,6 +2,9 @@ import ast
 from pathlib import Path
 from runpy import run_path
 
+from alembic.config import Config
+from alembic.script import ScriptDirectory
+
 
 ROOT = Path(__file__).parents[2]
 VERSIONS = ROOT / "alembic/versions"
@@ -9,6 +12,42 @@ VERSIONS = ROOT / "alembic/versions"
 
 def _migration(filename: str) -> dict:
     return run_path(str(VERSIONS / filename))
+
+
+def _heads() -> list[str]:
+    config = Config(ROOT / "alembic.ini")
+    config.set_main_option("script_location", str(ROOT / "alembic"))
+    return ScriptDirectory.from_config(config).get_heads()
+
+
+# alembic 의 `alembic_version.version_num` 기본 폭. 리비전 id 가 이보다 길면
+# stamp UPDATE 가 `StringDataRightTruncation` 으로 죽는다.
+_VERSION_NUM_WIDTH = 32
+
+
+def test_every_revision_id_fits_the_alembic_version_column():
+    """리비전 id 는 `varchar(32)` 를 넘을 수 없다.
+
+    파일 이름은 더 길어도 되지만 id 는 안 된다. 넘으면 lint 도 import 도 통과하고
+    **첫 마이그레이션 실행**에서야 죽으므로, 그 전에 여기서 막는다.
+    """
+
+    too_long = {
+        revision: length
+        for revision, length in (
+            (_migration(path.name)["revision"], len(_migration(path.name)["revision"]))
+            for path in sorted(VERSIONS.glob("*.py"))
+        )
+        if length > _VERSION_NUM_WIDTH
+    }
+
+    assert too_long == {}
+
+
+def test_admin_chapter_writer_stays_retired():
+    root = Path(__file__).resolve().parents[2]
+    assert not (root / "app/services/character/chapter_sync.py").exists()
+    assert not (root / "tests/services/character/test_chapter_sync.py").exists()
 
 
 def test_uid_runtime_precedes_moderation_and_member_profile():
@@ -34,6 +73,13 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     terms_document = _migration("048_terms_document.py")
     terms_document_retirement = _migration("049_terms_document_retirement.py")
     payment_legal_retention = _migration("050_payment_legal_retention.py")
+    notice_config = _migration("051_notice_config.py")
+    history_occurrence = _migration("052_chatting_history_occurred_at.py")
+    chapter_mode = _migration("052_character_chapter_mode.py")
+    cdn_rehost = _migration("053_opening_audio_cdn_rehost.py")
+    chat_enabled = _migration("054_character_chat_enabled.py")
+    settlement = _migration("055_member_chapter_settlement.py")
+    mode_relax = _migration("056_chapter_contract_relax.py")
     assert voice_repair["revision"] == "044_voice_set_repair"
     assert voice_repair["down_revision"] == "042_member_profile"
     assert stage_intro["revision"] == "045_stage_intro"
@@ -48,6 +94,22 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     assert terms_document_retirement["down_revision"] == "048_terms_document"
     assert payment_legal_retention["revision"] == "050_payment_legal_retention"
     assert payment_legal_retention["down_revision"] == "049_terms_document_retirement"
+    assert notice_config["revision"] == "051_notice_config"
+    assert notice_config["down_revision"] == "050_payment_legal_retention"
+    assert history_occurrence["revision"] == "052_chatting_history_occurred_at"
+    assert history_occurrence["down_revision"] == "051_notice_config"
+    assert history_occurrence["depends_on"] is None
+    assert chapter_mode["revision"] == "052_character_chapter_mode"
+    assert chapter_mode["down_revision"] == "052_chatting_history_occurred_at"
+    assert cdn_rehost["revision"] == "053_opening_audio_cdn_rehost"
+    assert cdn_rehost["down_revision"] == "052_character_chapter_mode"
+    assert chat_enabled["revision"] == "054_character_chat_enabled"
+    assert chat_enabled["down_revision"] == "053_opening_audio_cdn_rehost"
+    assert settlement["revision"] == "055_member_chapter_settlement"
+    assert settlement["down_revision"] == "054_character_chat_enabled"
+    assert mode_relax["revision"] == "056_chapter_contract_relax"
+    assert mode_relax["down_revision"] == "055_member_chapter_settlement"
+    assert _heads() == ["056_chapter_contract_relax"]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

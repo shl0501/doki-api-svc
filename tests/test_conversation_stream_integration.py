@@ -196,19 +196,22 @@ async def _seed_character(
         character = Character(
             name=f"Character {handle}",
             handle=handle,
+            chat_enabled=delegated,
             voice=Voice(description=f"{handle} voice"),
         )
         if delegated:
             character.chapters.extend(
                 CharacterChapter(
                     number=number,
+                    mode="CHAPTER" if number <= 3 else "FREE_CHAT",
+                    entry_stage={1: "STRANGER", 2: "ACQUAINTANCE", 3: "FLIRTING"}.get(number, "DATING"),
                     title=f"{number}장",
                     goal=f"{number}장 목표",
-                    turn_limit=15,
+                    turn_limit=15 if number <= 3 else None,
                     chat_chapter_revision=f"chapter-{number}-v1",
                     synced_at=datetime.now(timezone.utc),
                 )
-                for number in (1, 2, 3)
+                for number in (1, 2, 3, 4)
             )
         db.add(character)
         await db.flush()

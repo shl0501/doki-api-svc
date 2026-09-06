@@ -77,3 +77,9 @@ def test_every_legacy_route_and_method_remains_available():
     for path, methods in LEGACY_METHODS_BY_PATH.items():
         assert path in current
         assert methods <= current[path]
+
+
+def test_public_app_does_not_register_admin_character_writer_routes():
+    assert not any(
+        path.startswith("/api/v1/admin/characters") for path in _surface()
+    )

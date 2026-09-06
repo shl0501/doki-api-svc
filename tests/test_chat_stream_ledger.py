@@ -814,18 +814,19 @@ async def test_ensure_run_uses_uid_paths_chapter_uid_and_trusted_user_header(
         chat_svc, "_voice_set_for", lambda character_id: _async_value(voice_id)
     )
     monkeypatch.setattr(chat_svc, "_display_name_for", lambda member_id: _async_value("김도키"))
+    monkeypatch.setattr(chat_svc, "_remember_base", lambda *args: _async_value(None))
+    # 어느 챕터를 열지와 어느 run 을 이어받을지는 우리가 정한다(ADR-0017). 그 계산은
+    # `tests/services/test_chat_svc.py` 가 검사하고, 여기서는 UID 경로와 헤더만 본다.
     monkeypatch.setattr(
         chat_svc,
-        "_opening_line_for",
-        lambda character_id, stage_no: _async_value("첫 단계 인사"),
+        "_next_chapter",
+        lambda *args: _async_value(chat_svc._NextChapter(str(CHAPTER_UID), None)),
     )
-    monkeypatch.setattr(chat_svc, "_remember_base", lambda *args: _async_value(None))
 
     run_id = await chat_svc.ensure_run(7, 91, CHARACTER_UID)
 
     assert run_id == "run-uid"
     assert [request.url.path for request in requests] == [
-        f"/v1/me/characters/{CHARACTER_UID}/journey",
         f"/v1/me/characters/{CHARACTER_UID}/journey",
         f"/v1/me/characters/{CHARACTER_UID}/chapters/{CHAPTER_UID}/session",
     ]
@@ -841,7 +842,6 @@ async def test_ensure_run_uses_uid_paths_chapter_uid_and_trusted_user_header(
     assert json.loads(session_request.content) == {
         "voiceSet": voice_id,
         "userDisplayName": "김도키",
-        "openingLine": "첫 단계 인사",
     }
     for metadata in (character_slug, chapter_slug):
         if metadata:
@@ -897,15 +897,16 @@ async def test_uid_failures_do_not_retry_with_slug_or_ledger_id(
     )
     monkeypatch.setattr(
         chat_svc,
-        "_opening_line_for",
-        lambda character_id, stage_no: _async_value(None),
+        "_next_chapter",
+        lambda *args: _async_value(chat_svc._NextChapter(str(CHAPTER_UID), None)),
     )
 
     assert await chat_svc.ensure_run(7, 91, CHARACTER_UID) is None
     assert all(str(CHARACTER_UID) in path for path in paths)
     assert all("fallback-must-not-be-used" not in path for path in paths)
     assert all("/91/" not in path for path in paths)
-    assert len(paths) == (1 if failure_at == "journey" else 3)
+    # journey 는 열린 run 을 찾는 데 한 번만 쓴다 — 챕터 선택은 로컬이다(ADR-0017).
+    assert len(paths) == (1 if failure_at == "journey" else 2)
 
 
 async def test_journey_and_active_run_use_character_uid_without_slug_fallback(monkeypatch):
@@ -931,10 +932,9 @@ async def test_journey_and_active_run_use_character_uid_without_slug_fallback(mo
 
     _install_chat_client(monkeypatch, handler)
 
-    assert await chat_svc.journey_stage(7, CHARACTER_UID) == 1
+    # journey 는 이제 "열린 run 이 있나"만 묻는다 — 단계는 우리가 소유한다(ADR-0017).
     assert await chat_svc.active_run(7, CHARACTER_UID) == "run-active"
     assert [request.url.path for request in requests] == [
-        f"/v1/me/characters/{CHARACTER_UID}/journey",
         f"/v1/me/characters/{CHARACTER_UID}/journey",
     ]
     assert all(request.headers["X-User-Id"] == "7" for request in requests)
@@ -944,7 +944,7 @@ async def test_call_reset_uses_uid_remotely_and_numeric_id_only_for_local_accumu
     monkeypatch,
 ):
     paths: list[str] = []
-    accumulated: list[tuple[int, int, dict | None]] = []
+    accumulated: list[tuple[int, int, str, dict | None]] = []
 
     async def handler(request: httpx.Request) -> httpx.Response:
         paths.append(request.url.path)
@@ -955,11 +955,14 @@ async def test_call_reset_uses_uid_remotely_and_numeric_id_only_for_local_accumu
             )
         return httpx.Response(200, json={"turn": {"used": 2}})
 
-    async def accumulate(member_id: int, character_id: int, axes: dict | None):
-        accumulated.append((member_id, character_id, axes))
+    async def accumulate(member_id: int, character_id: int, run_id: str, body: dict | None):
+        accumulated.append((member_id, character_id, run_id, body))
 
     _install_chat_client(monkeypatch, handler)
-    monkeypatch.setattr(chat_svc, "_finalize", lambda *args: _async_value({"trust": 3}))
+    # 정산 반영은 원장을 거치므로 run_id 와 정산 본문 전체를 나른다(ADR-0017) —
+    # 예전에는 4축만 넘겼다.
+    settlement = {"relationship": {"axes": {"trust": 3}}, "settlement": {"outcome": "PASS"}}
+    monkeypatch.setattr(chat_svc, "_finalize_raw", lambda *args: _async_value(settlement))
     monkeypatch.setattr(chat_svc, "_accumulate", accumulate)
 
     await chat_svc._close_active_run(7, 91, CHARACTER_UID)
@@ -968,7 +971,7 @@ async def test_call_reset_uses_uid_remotely_and_numeric_id_only_for_local_accumu
         f"/v1/me/characters/{CHARACTER_UID}/journey",
         "/v1/runs/run-reset",
     ]
-    assert accumulated == [(7, 91, {"trust": 3})]
+    assert accumulated == [(7, 91, "run-reset", settlement)]
     assert all("/91/" not in path for path in paths)
 
 

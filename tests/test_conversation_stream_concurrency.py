@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.ext.compiler import compiles
 
 import app.models  # noqa: F401
-from app.api.deps import get_required_member_id
+from app.api.routes.conversation_stream import get_stream_member_id
 from app.api.routes import conversation_stream
 from app.db.base import Base
 from app.main import create_app
@@ -218,18 +218,21 @@ async def _seed_stream_turns(maker, count: int) -> list[tuple[int, str, str]]:
             character = Character(
                 name=f"Character {index}",
                 handle=handle,
+                chat_enabled=True,
                 voice=Voice(description=f"voice-{index}"),
             )
             character.chapters.extend(
                 CharacterChapter(
                     number=number,
+                    mode="CHAPTER" if number <= 3 else "FREE_CHAT",
+                    entry_stage={1: "STRANGER", 2: "ACQUAINTANCE", 3: "FLIRTING"}.get(number, "DATING"),
                     title=f"{number}장",
                     goal=f"{number}장 목표",
-                    turn_limit=15,
+                    turn_limit=15 if number <= 3 else None,
                     chat_chapter_revision=f"chapter-{number}-v1",
                     synced_at=datetime.now(timezone.utc),
                 )
-                for number in (1, 2, 3)
+                for number in (1, 2, 3, 4)
             )
             db.add_all([member, character])
             await db.flush()
@@ -286,7 +289,7 @@ async def test_process_capacity_allows_100_rejects_101_reuses_slot_and_returns_t
     def member_from_test_header(request: Request):
         return int(request.headers["x-test-member"])
 
-    app.dependency_overrides[get_required_member_id] = member_from_test_header
+    app.dependency_overrides[get_stream_member_id] = member_from_test_header
     exchanges = [
         _Exchange(
             app,
@@ -319,7 +322,9 @@ async def test_process_capacity_allows_100_rejects_101_reuses_slot_and_returns_t
             headers={"X-Test-Member": str(turns[100][0])},
             capture_body=True,
         )
-        await asyncio.wait_for(rejected.run(), timeout=0.5)
+        # 상한은 "언젠가는 온다"의 liveness 경계다 — 속도 단언이 아니다. 거절은 즉시 나오지만,
+        # 공용 CI 러너가 느린 순간에 0.5초는 코드가 멀쩡해도 넘긴다(2026-09-04 ci run #38).
+        await asyncio.wait_for(rejected.run(), timeout=5.0)
         assert rejected.status == 503
         assert json.loads(rejected.response_body) == {
             "detail": {"code": "CHAT_STREAM_CAPACITY_EXCEEDED"}
@@ -434,7 +439,7 @@ async def test_distinct_concurrent_posts_reach_ensure_run_without_global_admissi
     def member_from_test_header(request: Request):
         return int(request.headers["x-test-member"])
 
-    app.dependency_overrides[get_required_member_id] = member_from_test_header
+    app.dependency_overrides[get_stream_member_id] = member_from_test_header
     try:
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://localhost"
@@ -452,7 +457,10 @@ async def test_distinct_concurrent_posts_reach_ensure_run_without_global_admissi
                 )
                 for index, (member_id, handle, _) in enumerate(targets)
             ]
-            await asyncio.wait_for(all_ensures_entered.wait(), timeout=1.0)
+            # 전역 admission lock이 있으면 첫 ensure_run이 release를 기다리는 동안 나머지가
+            # 영원히 못 들어오므로 상한이 얼마든 타임아웃이 난다 — 검출력은 상한 길이와 무관하다.
+            # 1초는 8개 요청이 ASGI→DB→ensure_run까지 닿기엔 러너 부하에 따라 빠듯했다(ci run #38).
+            await asyncio.wait_for(all_ensures_entered.wait(), timeout=10.0)
             assert {member_id for member_id, _, _ in ensure_calls} == {
                 member_id for member_id, _, _ in targets
             }

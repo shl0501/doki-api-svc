@@ -282,3 +282,143 @@ def test_draft_delta_without_attempt_is_relayed():
     assert b"draft_delta" in normalized.raw
     # 커서는 움직이지 않는다 — 일시 프레임은 재접속 지점이 아니다.
     assert state.last_event_id == 7
+
+
+def _opening_state(**overrides):
+    from app.services.chat_stream.types import StreamOperationKind
+
+    values = {"operation_kind": StreamOperationKind.OPENING}
+    values.update(overrides)
+    return _contract_state(**values)
+
+
+def test_ready_opening_output_ready_seeds_identity_and_resolves_audio(monkeypatch):
+    """저작 첫 마디는 생성 시도가 없다 — `accepted` 없이 `output_ready` 하나로 끝난다.
+
+    그 프레임이 스트림의 identity(job·attempt·실행 모드)를 세우고, chat-svc 가 준
+    미디어 키(`audioRef`)는 우리가 CDN 주소(`audioUrl`)로 풀어 내보낸다.
+    """
+    from app.config import get_settings
+
+    monkeypatch.setenv("CDN_BASE_URL", "https://cdn.example.test")
+    get_settings.cache_clear()
+    try:
+        state = _opening_state()
+        ready = normalize_public_frame(
+            _decoded(
+                b'id: 7\nevent: output_ready\ndata: {"generationJobId":"gen_1",'
+                b'"runId":"run_1","turnNo":0,"attempt":1,"executionMode":"inline",'
+                b'"segments":[{"segmentId":"character-0","text":"\xec\x95\x88\xeb\x85\x95"}],'
+                b'"source":"pinned","audioRef":"characters/2/openings/stage-1.mp3"}\n\n'
+            ),
+            state,
+        )
+    finally:
+        get_settings.cache_clear()
+
+    assert ready.terminal is True
+    assert ready.generation_job_id == "gen_1"
+    assert state.generation_job_id == "gen_1"
+    assert state.attempt == 1
+    assert state.execution_mode is GenerationExecutionMode.INLINE
+    assert state.last_event_id == 7
+    assert state.terminal is True
+    assert ready.raw == (
+        b'id: 7\nevent: output_ready\ndata: {"generationJobId":"gen_1","turnNo":0,'
+        b'"attempt":1,"segments":[{"segmentId":"character-0","text":"\xec\x95\x88\xeb\x85\x95"}],'
+        b'"source":"pinned","executionMode":"inline",'
+        b'"audioRef":"characters/2/openings/stage-1.mp3",'
+        b'"audioUrl":"https://cdn.example.test/characters/2/openings/stage-1.mp3"}\n\n'
+    )
+    assert b"runId" not in ready.raw
+
+
+def test_ready_opening_without_execution_mode_or_audio_is_still_accepted():
+    """지금 배포된 chat-svc 는 실행 모드도 음성 키도 싣지 않는다 — 그 출력도 받는다."""
+    state = _opening_state()
+    ready = normalize_public_frame(
+        _decoded(
+            b'id: 3\nevent: output_ready\ndata: {"generationJobId":"gen_1",'
+            b'"turnNo":0,"attempt":1,"segments":[{"segmentId":"s","text":"hi"}],'
+            b'"source":"pinned"}\n\n'
+        ),
+        state,
+    )
+
+    assert ready.terminal is True
+    assert state.generation_job_id == "gen_1"
+    assert state.attempt == 1
+    assert state.execution_mode is None
+    assert b"audioUrl" not in ready.raw
+
+
+def test_ready_opening_with_null_audio_ref_emits_null_url():
+    state = _opening_state()
+    ready = normalize_public_frame(
+        _decoded(
+            b'id: 3\nevent: output_ready\ndata: {"generationJobId":"gen_1",'
+            b'"turnNo":0,"attempt":1,"segments":[{"segmentId":"s","text":"hi"}],'
+            b'"source":"pinned","audioRef":null}\n\n'
+        ),
+        state,
+    )
+
+    assert b'"audioRef":null,"audioUrl":null' in ready.raw
+
+
+def test_bound_opening_replays_output_ready_through_the_regular_path():
+    """전달이 끝나 원장에 identity 가 묶인 뒤의 재수신은 attempt·job 대조로 간다."""
+    state = _opening_state(
+        generation_job_id="gen_1",
+        attempt=1,
+        execution_mode=GenerationExecutionMode.INLINE,
+        last_event_id=0,
+    )
+    ready = normalize_public_frame(
+        _decoded(
+            b'id: 3\nevent: output_ready\ndata: {"generationJobId":"gen_1",'
+            b'"turnNo":0,"attempt":1,"segments":[{"segmentId":"s","text":"hi"}],'
+            b'"source":"pinned"}\n\n'
+        ),
+        state,
+    )
+    assert ready.terminal is True
+
+    with pytest.raises(UpstreamProtocolError, match="job"):
+        normalize_public_frame(
+            _decoded(
+                b'id: 4\nevent: output_ready\ndata: {"generationJobId":"gen_2",'
+                b'"turnNo":0,"attempt":1,"segments":[{"segmentId":"s","text":"hi"}],'
+                b'"source":"pinned"}\n\n'
+            ),
+            _opening_state(
+                generation_job_id="gen_1",
+                attempt=1,
+                execution_mode=GenerationExecutionMode.INLINE,
+            ),
+        )
+
+
+def test_message_stream_never_seeds_identity_from_output_ready():
+    """준비된 턴은 오프닝에만 있다. 일반 턴이 `output_ready` 로 시작하면 계약 위반."""
+    with pytest.raises(UpstreamProtocolError, match="accepted"):
+        normalize_public_frame(
+            _decoded(
+                b'id: 1\nevent: output_ready\ndata: {"generationJobId":"gen_1",'
+                b'"turnNo":1,"attempt":1,"segments":[{"segmentId":"s","text":"hi"}]}\n\n'
+            ),
+            _contract_state(),
+        )
+    with pytest.raises(UpstreamProtocolError, match="opening fields"):
+        normalize_public_frame(
+            _decoded(
+                b'id: 5\nevent: output_ready\ndata: {"generationJobId":"gen_1",'
+                b'"turnNo":1,"attempt":1,"segments":[{"segmentId":"s","text":"hi"}],'
+                b'"audioRef":"chat/openings/x.mp3"}\n\n'
+            ),
+            _contract_state(
+                generation_job_id="gen_1",
+                attempt=1,
+                execution_mode=GenerationExecutionMode.INLINE,
+            ),
+        )

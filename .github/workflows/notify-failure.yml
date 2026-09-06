@@ -1,0 +1,25 @@
+# 이 레포의 워크플로가 main에서 실패하면 Discord로 알린다.
+# 알림 본문 로직은 sm-doki-labs/ci-alerts 한 곳에 있다 — 여기는 트리거만 건다.
+name: notify-failure
+
+on:
+  workflow_run:
+    # ⚠️ 아래 값은 파일명이 아니라 워크플로의 name: 값이다 (ci.yml 의 `name: ci`).
+    #    name: 을 바꾸면 여기도 같이 고쳐야 한다 — 안 고치면 에러 없이 조용히 멈춘다.
+    workflows: [ci]
+    types: [completed]
+    # PR 브랜치 실행은 이벤트 자체가 생기지 않는다.
+    branches: [main]
+
+jobs:
+  discord:
+    if: github.event.workflow_run.conclusion == 'failure'
+    # actions: read 하나만 준다 — 명시하면 나머지는 전부 none이 되므로,
+    # 호스트 레포가 오염돼도 이 레포의 소스를 읽을 수 없다.
+    permissions:
+      actions: read
+    uses: sm-doki-labs/ci-alerts/.github/workflows/notify-discord.yml@v1
+    # inherit을 쓰면 DEPLOY_APP_PRIVATE_KEY 같은 조직 시크릿까지 전부 넘어간다.
+    # 알림에 필요한 것만 명시해 넘긴다.
+    secrets:
+      DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}

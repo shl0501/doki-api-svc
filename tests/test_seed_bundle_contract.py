@@ -6,7 +6,7 @@ from pathlib import Path
 
 import sqlalchemy as sa
 
-from scripts.seed import DEFAULT_PATH, SEED_TABLES, _decode, _encode
+from scripts.seed import DEFAULT_PATH, SEED_TABLES, TERMS_TABLE, _decode, _encode
 
 
 EXPECTED_HANDLES = {
@@ -32,6 +32,7 @@ EXPECTED_CHAPTER_UIDS = {
         "74d2ca6b-83b0-4cc4-94c2-5d61e0962166",
         "4b0be885-922a-406c-9f66-31a048155c93",
         "d0a2c19d-3ea5-4d37-9f7a-0fcea8a37ac5",
+        "0a7c5ad6-a7a4-42aa-b1a7-f582ee0d6afa",
     ),
     "yui": (
         "682ec65a-47db-58ca-af00-37d625bda195",
@@ -42,16 +43,19 @@ EXPECTED_CHAPTER_UIDS = {
         "8912e677-4f33-47b5-9cc3-a4a5c4c2a9e9",
         "e91b589c-5f3a-47eb-a5f7-1cb27fc5ffe1",
         "63d777c8-a83c-430f-b58b-8dd2911e3c4a",
+        "a7c0f1e2-5d3b-4c9e-9f21-7b6e2d4c8a10",
     ),
     "lee-haeun": (
         "4a0d2292-c644-42ad-852f-97a892854fdd",
         "6eb9ae63-edb9-474f-98ce-53157c52098c",
         "d6d0bf24-001e-4b74-9990-a1307f684c57",
+        "ca9ccf9d-bdf1-428c-b010-9bf2728c06ba",
     ),
     "han-somin": (
         "495aea8d-fd46-474b-a1b3-62d718020e03",
         "e9558ae6-4120-4e5c-a683-9d578d428cf6",
         "75a6e87b-601b-4a5b-90bc-4dd8e71dd9d1",
+        "754c4f04-d557-4b10-a025-9550766b57e7",
     ),
     "daeun": (
         "9ee7afad-e25b-51b0-9336-5c02d6bbdd8a",
@@ -62,23 +66,64 @@ EXPECTED_CHAPTER_UIDS = {
         "d999f04d-58ec-47d5-863f-551d92f977b2",
         "a680cd90-ccf9-4e4e-9001-be0b2a9c95b3",
         "290a798c-aa11-4d8b-815f-a69594e25f01",
+        "9780c8c6-9beb-4ed8-af13-1bc067105012",
+    ),
+}
+EXPECTED_FREE_CHAT_UIDS = {
+    "lee-seoyeon": "0a7c5ad6-a7a4-42aa-b1a7-f582ee0d6afa",
+    "park-sera": "a7c0f1e2-5d3b-4c9e-9f21-7b6e2d4c8a10",
+    "lee-haeun": "ca9ccf9d-bdf1-428c-b010-9bf2728c06ba",
+    "han-somin": "754c4f04-d557-4b10-a025-9550766b57e7",
+    "seo-jian": "9780c8c6-9beb-4ed8-af13-1bc067105012",
+}
+EXPECTED_REVISIONS = {
+    "lee-seoyeon": (
+        "lee-seoyeon-first-meeting-cafe-v8",
+        "lee-seoyeon-first-date-exhibition-v8",
+        "lee-seoyeon-some-date-yajang-v8",
+        "lee-seoyeon-video-call-v1",
+    ),
+    "yui": (None, None, None),
+    "park-sera": (
+        "park-sera-first-meeting-club-v11",
+        "park-sera-date-hotel-cafe-v11",
+        "park-sera-date-hotel-lounge-v11",
+        "park-sera-video-call-v1",
+    ),
+    "lee-haeun": (
+        "lee-haeun-reunion-cafe-v9",
+        "lee-haeun-date-bookstore-v8",
+        "lee-haeun-date-home-v8",
+        "lee-haeun-video-call-v1",
+    ),
+    "han-somin": (
+        "han-somin-first-meeting-cafe-v9",
+        "han-somin-date-park-v8",
+        "han-somin-date-rehearsal-room-v8",
+        "han-somin-video-call-v1",
+    ),
+    "daeun": (None, None, None),
+    "seo-jian": (
+        "seo-jian-study-library-v9",
+        "seo-jian-walk-campus-street-v9",
+        "seo-jian-date-walk-home-v9",
+        "seo-jian-video-call-v1",
     ),
 }
 READY_HANDLES = {
-    'lee-seoyeon',
-    'park-sera',
-    'lee-haeun',
-    'han-somin',
-    'seo-jian',
+    "lee-seoyeon",
+    "park-sera",
+    "lee-haeun",
+    "han-somin",
+    "seo-jian",
 }
-UNAVAILABLE_HANDLES = {'yui', 'daeun'}
-CHAPTER_CONTENT_FIELDS = (
-    'chapter_slug',
-    'title',
-    'goal',
-    'turn_limit',
-    'chat_chapter_revision',
-    'synced_at',
+UNAVAILABLE_HANDLES = {"yui", "daeun"}
+SYNC_CONTENT_FIELDS = (
+    "chapter_slug",
+    "title",
+    "goal",
+    "chat_chapter_revision",
+    "synced_at",
 )
 
 
@@ -106,25 +151,45 @@ def test_seed_exporter_encodes_uuid_columns() -> None:
 def test_seed_bundle_declares_the_final_catalog_revision_and_table_order() -> None:
     bundle = _bundle()
 
-    assert bundle["alembic_revision"] == "046_opening_audio"
+    assert bundle["alembic_revision"] == "054_character_chat_enabled"
     assert SEED_TABLES.index("character_chapter") == SEED_TABLES.index("character") + 1
     assert bundle["table_order"].index("character_chapter") > bundle["table_order"].index("character")
+    # 약관은 authored 시드(data/seed/terms/)다 — 스냅샷 번들에 들어오면 안 된다.
+    assert TERMS_TABLE not in SEED_TABLES
+    assert TERMS_TABLE not in bundle["table_order"]
 
 
-def test_seed_bundle_preserves_seven_canonical_character_identities() -> None:
+def test_seed_bundle_preserves_canonical_character_identities_and_activation() -> None:
     records = _records(_bundle()["tables"]["character"])
 
     assert {record["id"]: record["handle"] for record in records} == EXPECTED_HANDLES
     assert {record["handle"]: record["character_uid"] for record in records} == EXPECTED_UIDS
-    assert all(record["is_active"] is True for record in records)
+    assert {
+        record["handle"] for record in records if record["is_active"] is True
+    } == READY_HANDLES
+    assert {
+        record["handle"] for record in records if record["is_active"] is False
+    } == UNAVAILABLE_HANDLES
+    # 채팅 위임은 값으로 결정된다(ADR-0017). 번들이 지금 제공되는 캐릭터만 켜 둬야
+    # 새 환경이 chat-svc 에 콘텐츠가 없는 캐릭터로 502 를 내지 않는다.
+    assert {
+        record["handle"] for record in records if record["chat_enabled"] is True
+    } == READY_HANDLES
+    assert {
+        record["handle"] for record in records if record["chat_enabled"] is False
+    } == UNAVAILABLE_HANDLES
     assert "chat_character_id" not in _bundle()["tables"]["character"]["columns"]
 
 
-def test_seed_bundle_contains_twenty_one_fixed_chapter_slots() -> None:
+def test_seed_bundle_contains_complete_free_chat_ledger() -> None:
     chapters = _records(_bundle()["tables"]["character_chapter"])
     handles_by_id = EXPECTED_HANDLES
 
-    assert len(chapters) == 21
+    assert len(chapters) == 26
+    assert _bundle()["tables"]["character_chapter"]["columns"][-2:] == [
+        "mode",
+        "entry_stage",
+    ]
     assert {
         (handles_by_id[row["character_id"]], row["number"]): row["chapter_uid"]
         for row in chapters
@@ -134,7 +199,7 @@ def test_seed_bundle_contains_twenty_one_fixed_chapter_slots() -> None:
         for number, uid in enumerate(uids, start=1)
     }
     assert all(
-        row["id"] == (row["character_id"] - 2) * 3 + row["number"]
+        row["mode"] == ("CHAPTER" if row["number"] <= 3 else "FREE_CHAT")
         for row in chapters
     )
     ready = [row for row in chapters if handles_by_id[row["character_id"]] in READY_HANDLES]
@@ -142,27 +207,33 @@ def test_seed_bundle_contains_twenty_one_fixed_chapter_slots() -> None:
         row for row in chapters if handles_by_id[row["character_id"]] in UNAVAILABLE_HANDLES
     ]
 
-    assert len(ready) == 15
-    assert all(row[field] is not None for row in ready for field in CHAPTER_CONTENT_FIELDS)
-    assert {row["turn_limit"] for row in ready} == {10}
+    assert len(ready) == 20
+    assert all(row[field] is not None for row in ready for field in SYNC_CONTENT_FIELDS)
     assert len(unavailable) == 6
-    assert all(row[field] is None for row in unavailable for field in CHAPTER_CONTENT_FIELDS)
+    assert all(row[field] is None for row in unavailable for field in SYNC_CONTENT_FIELDS)
+    assert all(
+        row["entry_stage"] == {1: "STRANGER", 2: "ACQUAINTANCE", 3: "FLIRTING"}.get(
+            row["number"], "DATING"
+        )
+        for row in chapters
+    )
+    assert all(
+        row["turn_limit"] == (10 if row["mode"] == "CHAPTER" else None)
+        for row in chapters
+    )
+    assert {
+        handles_by_id[row["character_id"]]: row["chapter_uid"]
+        for row in chapters
+        if row["mode"] == "FREE_CHAT"
+    } == EXPECTED_FREE_CHAT_UIDS
+    assert {
+        (handles_by_id[row["character_id"]], row["number"]): row[
+            "chat_chapter_revision"
+        ]
+        for row in chapters
+    } == {
+        (handle, number): revision
+        for handle, revisions in EXPECTED_REVISIONS.items()
+        for number, revision in enumerate(revisions, start=1)
+    }
     assert "chat_chapter_id" not in _bundle()["tables"]["character_chapter"]["columns"]
-
-
-def test_identity_sql_fallback_matches_seed_bundle_uids() -> None:
-    sql = Path("scripts/seed_delegated_characters.sql").read_text(encoding="utf-8")
-
-    assert "chat_character_id" not in sql
-    assert "han-seoyun" not in sql
-    assert "wang-dagyeong" not in sql
-    assert "moon-haewon" not in sql
-    assert "python -m scripts.seed load" in sql
-    assert "relationship-quest-content publish" in sql
-
-    for handle, uid in EXPECTED_UIDS.items():
-        assert handle in sql
-        assert uid in sql
-    for uids in EXPECTED_CHAPTER_UIDS.values():
-        for uid in uids:
-            assert uid in sql

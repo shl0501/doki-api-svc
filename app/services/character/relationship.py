@@ -12,16 +12,16 @@
 
 from __future__ import annotations
 
+import logging
+import uuid
 from datetime import datetime, timezone
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
 
-from app.models.character.character import Character
+from app.models.member.member_chapter_settlement import MemberChapterSettlement
 from app.models.member.member_character import MemberCharacter
-from app.services.character import chat_svc
-from app.services.character.availability import is_chat_ready
 
 #: 마지막 단계. 여기 도달하면 여자친구다.
 GIRLFRIEND_STAGE = 3
@@ -31,15 +31,15 @@ NOT_STARTED = 0
 #: 호감도 축. chat-svc 가 쓰는 이름 그대로다.
 AXES = ("familiarity", "trust", "comfort", "attraction")
 
+logger = logging.getLogger(__name__)
+
 
 async def get_stage(db: AsyncSession, *, member_id: int | None, character_id: int) -> int:
     """이 회원이 이 캐릭터와 어디까지 왔는지. 행이 없거나 비로그인이면 0.
 
-    위임 대상 캐릭터는 chat-svc 가 정본이다. 받아 오면 로컬에도 적어 둔다 — 화면마다
-    chat-svc 를 부를 수는 없어서 이 값이 캐시 역할을 한다.
-
-    chat-svc 가 답하지 않으면 **로컬 값을 그대로 쓴다.** 통신 한 번 실패를 '진전 없음'으로
-    읽으면 멀쩡한 진행이 화면에서 사라진다.
+    **이 값이 정본이다**(ADR-0017). 예전에는 chat-svc journey 의 PASSED 개수를 세어 받아
+    적는 미러였는데, 관계 진행의 소유권이 이쪽으로 오면서 저쪽에 묻지 않는다. 값은
+    `apply_settlement` 가 정산을 반영할 때만 오른다.
     """
     if member_id is None:
         return NOT_STARTED
@@ -50,44 +50,7 @@ async def get_stage(db: AsyncSession, *, member_id: int | None, character_id: in
             MemberCharacter.character_id == character_id,
         )
     )
-    local = local or NOT_STARTED
-
-    character = await db.scalar(
-        select(Character)
-        .options(selectinload(Character.chapters))
-        .where(Character.id == character_id)
-    )
-    remote = (
-        await chat_svc.journey_stage(member_id, character.character_uid)
-        if character is not None and is_chat_ready(character.chapters)
-        else None
-    )
-    if remote is None or remote <= local:
-        # 저쪽이 더 낮아도 내리지 않는다.
-        #
-        # 이 모듈의 원칙이 "진행은 되돌아가지 않는다" 인데 미러링만 그걸 어기고
-        # 있었다. chat-svc 의 run 이 새로 열리거나 콘텐츠가 갈리면 깬 챕터 수가
-        # 일시적으로 줄어 보이는데, 그때마다 이미 올라간 단계가 깎였다.
-        return local
-
-    await _mirror_stage(db, member_id=member_id, character_id=character_id, stage=remote)
-    return remote
-
-
-async def _mirror_stage(
-    db: AsyncSession, *, member_id: int, character_id: int, stage: int
-) -> None:
-    row = await db.scalar(
-        select(MemberCharacter).where(
-            MemberCharacter.member_id == member_id,
-            MemberCharacter.character_id == character_id,
-        )
-    )
-    if row is None:
-        return
-    row.stage = stage
-    row.stage_updated_at = datetime.now(timezone.utc)
-    await db.flush()
+    return local or NOT_STARTED
 
 
 async def get_stages(
@@ -187,6 +150,107 @@ async def settle_run(
     row.affinity_updated_at = datetime.now(timezone.utc)
     await db.flush()
     return {a: getattr(row, f"affinity_{a}") for a in AXES}
+
+
+
+async def apply_settlement(
+    db: AsyncSession,
+    *,
+    member_id: int,
+    character_id: int,
+    run_id: str,
+    chapter_uid: uuid.UUID,
+    passed: bool,
+    axes: dict[str, int] | None,
+) -> bool:
+    """chat-svc 가 낸 정산 하나를 반영한다. 이미 반영했으면 아무것도 하지 않는다.
+
+    **멱등성이 이 함수의 존재 이유다**(ADR-0017). 호감도 누적은 절대값이 아니라 델타를
+    더하므로 같은 정산이 두 번 도착하면 두 번 오른다. 지금까지 중복이 막힌 유일한 이유는
+    `affinity_base` 가 지워진다는 부수효과였지 이벤트를 dedupe 해서가 아니었다 — 정산을
+    당기는 경로가 둘(`end_call` 의 동기 호출, 턴 종료 뒤 `schedule_finalize`)이라 같은 run
+    을 두 번 반영할 창이 실재한다.
+
+    `run_id` UNIQUE 가 그 문을 닫는다. 새 정산이면 그 자리에서 호감도를 누적하고 단계를
+    올린다. 단계는 `max()` 라 원래 멱등하지만 같은 트랜잭션에 묶어 둔다.
+
+    반환값은 "이번에 반영했는가"다. 재시도로 들어온 것과 처음 들어온 것을 호출부가
+    구분해야 하는 자리가 있어서 True/False 로 나눈다.
+    """
+    ledger = MemberChapterSettlement(
+        member_id=member_id,
+        character_id=character_id,
+        chapter_uid=chapter_uid,
+        run_id=run_id,
+        outcome="PASS" if passed else "FAIL",
+        axes=dict(axes) if axes else None,
+    )
+    try:
+        # UNIQUE 위반을 여기서 받아 낸다. savepoint 안에서 add 까지 해야 한다 —
+        # 밖에서 add 하면 실패한 flush 가 바깥 트랜잭션까지 물고 들어간다.
+        # savepoint 를 쓰는 이유는 바깥이 요청 트랜잭션일 수 있어서다: 충돌 하나로
+        # 그 요청 전체를 되돌리면 안 된다.
+        async with db.begin_nested():
+            db.add(ledger)
+            await db.flush()
+    except IntegrityError:
+        # savepoint 롤백이 이미 이 객체를 세션에서 뺐다 — expunge 하면 InvalidRequestError.
+        logger.info(
+            "settlement.replayed run=%s member=%s character=%s",
+            run_id,
+            member_id,
+            character_id,
+        )
+        return False
+
+    if axes:
+        await settle_run(db, member_id=member_id, character_id=character_id, axes=axes)
+    if passed:
+        # 단계는 **깬 챕터의 번호**다 — 정산 건수가 아니다. 재도전이 열려 있으므로
+        # (ADR-0017 §3) 같은 챕터를 두 번 깨도 단계가 두 번 오르면 안 된다.
+        from app.services.character import chapter_catalog
+
+        index = await chapter_catalog.gated_index(db, character_id, chapter_uid)
+        if index is None:
+            # 우리 카탈로그에 없는 챕터를 저쪽이 정산했다. 원장에는 남기되 단계는 안 올린다 —
+            # 사본이 낡았다는 신호이므로 조용히 넘기지 않는다.
+            logger.warning(
+                "settlement.unknown_chapter member=%s character=%s chapter=%s run=%s",
+                member_id, character_id, chapter_uid, run_id,
+            )
+        else:
+            await advance_stage(
+                db,
+                member_id=member_id,
+                character_id=character_id,
+                to_stage=index + 1,
+            )
+    return True
+
+
+
+async def last_passed_run_id(
+    db: AsyncSession, *, member_id: int, character_id: int, chapter_uid: uuid.UUID
+) -> str | None:
+    """그 챕터를 깬 **가장 최근** run 의 id. 없으면 None.
+
+    chat-svc 가 playthrough 를 은퇴하면 "어느 run 에서 이어받나"를 스스로 계산할 수 없다.
+    그 값을 우리가 `carryoverFromRunId` 로 실어 보내는데, 출처가 이 원장이다(ADR-0017).
+
+    **가장 최근**인 것이 회차를 대신한다 — 다시 하기로 1장을 또 깨면 더 큰 id 의 행이 생기고
+    2장의 조상은 자동으로 새 회차 것이 된다. 그래서 원장에 회차 축이 필요 없다.
+    """
+    return await db.scalar(
+        select(MemberChapterSettlement.run_id)
+        .where(
+            MemberChapterSettlement.member_id == member_id,
+            MemberChapterSettlement.character_id == character_id,
+            MemberChapterSettlement.chapter_uid == chapter_uid,
+            MemberChapterSettlement.outcome == "PASS",
+        )
+        .order_by(MemberChapterSettlement.id.desc())
+        .limit(1)
+    )
 
 
 async def get_affinity(

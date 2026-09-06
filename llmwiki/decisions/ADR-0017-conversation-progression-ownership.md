@@ -1,0 +1,243 @@
+---
+schema_version: "llmwiki-1.0"
+id: "ADR-0017"
+type: "decision"
+title: "Conversation Progression Ownership between api-svc and chat-svc"
+description: "Make api-svc the source of truth for a member's relationship progression with a character, reduce chat-svc to a judging and generating engine that holds no veto over progression, and move playthrough completion out of chat-svc"
+status: "current"
+owners:
+  - "TBD"
+tags:
+  - "relationship"
+  - "chat"
+  - "boundary"
+  - "ownership"
+  - "gating"
+applies_to:
+  - "app/services/character/availability.py"
+  - "app/services/character/chat_svc.py"
+  - "app/services/chat_stream/context.py"
+  - "app/models/character/character_chapter.py"
+  - "app/models/member/member_character.py"
+  - "alembic/versions/052_character_chapter_mode.py"
+  - "scripts/seed.py"
+source_refs:
+  - kind: "human"
+    ref: "사용자 결정 — 사용자가 그 캐릭터의 관계진행정도는 api-svc가 가진다. chat-svc는 run 결과로 관계가 진행되는지 판정만 하고, 관계 진행상황에 따라 출력값을 조절하는 역할을 하는거지 (2026-09-05)"
+  - kind: "human"
+    ref: "사용자 결정 — 경계선은 제품 어휘까지만. 4축 원점수·novelty decay는 chat-svc가 계속 소유한다 (2026-09-05)"
+  - kind: "human"
+    ref: "사용자 결정 — 거부권이 필요없는거 아니냐? 소유권이 api-svc고 chat-svc는 엔진인데 (2026-09-05)"
+  - kind: "human"
+    ref: "사용자 결정 — '마지막 챕터인가'도 알 필요가 없다. 봐야 한다면 그건 게이트가 아니라 테스트의 영역이다 (2026-09-05)"
+  - kind: "observation"
+    ref: "dev 스트리밍 전량 409 CHAT_STREAM_NOT_AVAILABLE (2026-09-05) — is_chat_ready 게이트가 원장 사본의 모양으로 대화를 잠갔다"
+related_docs:
+  - "ADR-0015-relationship-stage-progression.md"
+  - "ADR-0008-character-chat-port.md"
+  - "ADR-0016-clip-stage-sets.md"
+verification: "corroborated"
+created_at: "2026-09-05"
+updated_at: "2026-09-05"
+review_after: "2027-03-05"
+---
+# Context
+
+회원×캐릭터의 **관계 진행 정도**(어디까지 갔는가, 자유대화가 열렸는가)를 지금 두 서비스가 나눠 갖고 있고, 그 원장에 쓰는 경로가 설계 없이 이동했다.
+
+- **chat-svc** — playthrough·journey·카드 상태·자유대화 해금·다음 챕터 지목까지 계산하는 실질 정본이다(`application/journey.py:495-622`, `application/chapter_close.py:59-86`). 다만 **저장하지 않는다** — 호출할 때마다 run 원장에서 파생한다. 그 함수의 docstring이 그것을 명시한다: "Free-chat access is an earned capability derived from any completed playthrough, not a mutable boolean copied into another table."
+- **api-svc** — `character_chapter` 사본을 갖고, 그 사본의 **모양**으로 스트리밍을 연다(`app/services/character/availability.py`의 `is_chat_ready` → `app/services/chat_stream/context.py`).
+
+문서 셋도 서로 어긋난다.
+
+| 문서 | 진행의 정본을 누구로 정했나 |
+|---|---|
+| `ADR-0015`(2026-08-03, draft) | api-svc `member_character.stage` — 단 "통화 미션 3단계" 시절 모델 |
+| chat-svc `docs/superpowers/specs/2026-08-31-character-chapter-uid-canonical-identity-design.md` §12 | chat-svc journey의 완료 상태와 관계 단계 |
+| `app/services/character/chat_svc.py:1-9` | 코드가 chat-svc를 정본으로 삼으면서 "⚠️ ADR-0015와 어긋난다. ADR을 갱신할지 결정이 필요하다"고 자백 |
+
+## 가장 날카로운 사실 — 검증기가 관문으로 남았다
+
+`is_chat_ready`는 `de6bf4d`(2026-08-31)에서 **"우리 sync가 성공했는가"를 확인하는 검증기**로 태어났다. 술어에 `synced_at`이 들어 있는 것이 증거다 — 그것은 콘텐츠의 속성이 아니라 **api-svc가 직접 수행한 sync 액션이 남긴 흔적**이다. 당시엔 쓰기와 읽기가 한 프로세스 안에 있어 의미가 있었다.
+
+그 sync가 api-svc를 떠난 뒤(`fffc001` 9/1, `0009d6f` 9/4), 12분 간격의 두 커밋(`a8c9c64`·`d588c15`)이 **떠나간 sync를 검증하던 술어를 더 조이면서 대화 진입 게이트로 계속 썼다.** 검증 대상이 사라졌는데 검증기가 관문으로 남았다.
+
+`a8c9c64`의 diff가 그 간극을 이미 드러낸다 — 프로덕션 변경은 `availability.py` 한 파일인데 나머지 6개 테스트 파일이 전부 `for number in (1,2,3)` → `(1,2,3,4)` 픽스처 확장이다. **테스트는 손으로 4번 슬롯을 만들어 통과시켰고, 프로덕션에는 그것을 만들 경로가 없었다.** 그리고 이 게이트를 정당화하는 ADR도 CONTRACT도 llmwiki에 없다.
+
+2026-09-05 dev 스트리밍이 전량 409(`CHAT_STREAM_NOT_AVAILABLE`)로 막힌 것이 그 결과다.
+
+## ADR-0015가 준 권위는 이미 코드에 없다
+
+ADR-0015가 `member_character.stage`에 권위를 부여한 근거는 둘이었다 — §2 통화 종료 시 api-svc가 직접 판정, §4 `stage < 3`이면 채팅 403. **둘 다 지금 코드에 없다.** 판정은 chat-svc `finalize`의 `settlement.outcome`이 하고, 403 게이트는 구현된 적이 없다. `stage`를 읽는 곳은 전부 뱃지·클립 세트 선택·말투 밴드 같은 표시용이고 **어떤 게이트도 이 값을 읽지 않는다.** 즉 그 컬럼은 이미 사실상 projection이다.
+
+## 원장에 쓰는 주체가 조용히 이동했다
+
+`character_chapter`에 런타임으로 쓰는 코드는 backoffice 두 곳뿐이다(`ledger.py` INSERT, `chapter_sync.py` UPDATE). api-svc의 같은 파일들은 삭제됐다.
+
+그런데 **그 backoffice는 어디에도 배포돼 있지 않다** — `.github` 없음, deployments 매핑 없음, 배포 산출물 0개. 게다가 rev 052 이후 스키마와 깨져 있다(모델에 `mode`·`entry_stage`가 없고 `FREE_CHAT` 문자열이 코드 전체에 0회). **dev의 챕터 행은 api-svc의 seed 번들이 넣었다**(`scripts/seed.py`의 `SEED_TABLES` + `data/seed/content.json`, `alembic_revision: 052`).
+
+즉 게이트를 올린 것보다, **원장에 쓰는 일이 "어드민 API"에서 "배포 시점 seed"로 조용히 옮겨갔고 그 계약이 어디에도 없다**는 것이 더 근본이다.
+
+# Problem
+
+1. **정본이 둘이다.** 같은 사실을 두 서비스가 각자 계산하고, 게이트를 가진 쪽과 정본을 가진 쪽이 다르다.
+2. **엔진에 비즈니스 흐름이 강결합돼 있다.** chat-svc가 "다음에 뭘 열지", "여정이 끝났는지", "자유대화가 열리는지"까지 판정한다.
+3. **원장에 쓰는 주체가 계약으로 존재하지 않는다.** 어드민 API도 seed도 아무도 정하지 않았다.
+4. **게이트의 근거가 사본의 모양이다.** 사본을 채우는 계약이 없는 상태에서 그 모양으로 전 기능을 잠그면 2026-09-05 같은 일이 반복된다.
+
+# Decision
+
+## 1. 소유권 선언 — 경계선은 제품 어휘에 긋는다
+
+| 개념 | 정본 |
+|---|---|
+| 회원×캐릭터의 **관계 진행 정도**(단계, 통과한 챕터, 자유대화 해금, 다음에 열 챕터) | **api-svc** |
+| **여정 완주 판정**("이 캐릭터 스토리를 다 봤다") | **api-svc** |
+| 캐릭터·챕터 **UID 발급** | api-svc(현행 유지) |
+| 챕터 **콘텐츠**(제목·목표·턴 예산·프롬프트·리비전·배경·편성) | chat-svc |
+| run 결과의 **판정**(진행에 해당하는가, reason code, 목표 단계) | chat-svc |
+| **응답 생성**과 진행 상태에 따른 출력 조절 | chat-svc |
+| **엔진 계량**(4축 원점수, novelty decay, evidence 원장, assessor 규칙 버전) | chat-svc |
+| **run 축 상태**(playthrough, chapter_run, 전사, 정산) | chat-svc |
+
+api-svc가 갖는 것은 **제품이 말로 하는 사실**뿐이다. 4축 원점수·novelty decay·evidence는 chat-svc가 계속 소유한다. 그것까지 옮기면 **api-svc가 assessor 어휘와 규칙 버전(`relationship-rules-v1`/`v2`)을 알게 되어** 같은 원칙을 반대 축에서 깬다.
+
+**chat-svc의 `character_journey` 계산은 남는다.** api-svc를 위한 서비스가 아니라 **엔진이 자기 일을 하려면 스스로 필요한 것**이기 때문이다 — 세션 재개 판단(`journey.py:683-690`)과 전사 carryover 계보 선택(`_latest_passed_predecessor_id`, `:731-737`)이 그 계산을 쓴다. 바뀌는 것은 `GET /v1/me/characters/{characterUid}/journey`가 **제품 API에서 내려온다**는 것뿐이다. 앱은 api-svc를 읽고, api-svc는 평소에 그 경로를 부르지 않는다.
+
+## 2. 경계 계약의 모양
+
+- api-svc → chat-svc: `characterUid`, 열려는 `chapterUid`, 필요한 만큼의 진행 문맥
+- chat-svc → api-svc: 턴 응답 + **판정 결과**. 이미 있는 `settlement` DTO가 그 모양이다
+- **chat-svc는 "다음에 뭘 열지"를 지목하지 않는다.** 지금의 `unlockedChapterUid`·`settlement.nextChapterUid`는 api-svc가 판정과 콘텐츠 목록으로 계산한다
+
+실제로 api-svc가 실어 보낼 것은 작다. 프롬프트가 쓰는 것은 챕터 계약의 `entryStage`(chat-svc 콘텐츠가 이미 가짐)와 전사 carryover(chat-svc가 계보로 이미 가짐)이기 때문이다. 남는 것은 **"어느 챕터를 여는가"** 하나에 가깝다.
+
+## 3. 엔진은 진행에 대한 거부권을 갖지 않는다
+
+지금 `resume_or_create_session`은 자기 원장으로 다시 입장을 막는다. 소유권을 선언해도 어긋나면 chat-svc가 이긴다. 없애는 것과 남기는 것의 기준은 **"내가 그 상태를 만들 수 없다"인가**이다. **"그 사용자는 자격이 없다"는 엔진의 말이 아니다.**
+
+| chat-svc `application/journey.py` 검사 | 성격 | 처리 |
+|---|---|---|
+| `:691` `LOCKED`(카드 상태 판정) | 진행 판단 | **제거** |
+| `:693` `already been passed`(재도전 금지) | 제품 규칙 | **제거** |
+| `:787-788` carryover 조립 중 선행 PASS run 부재 | 조립 불가 | 유지 |
+| `:188-191` 레거시 `POST /v1/runs`의 새 playthrough 경로 | 조립 불가 | 유지 |
+| `:689` `activeRunId` 재개 | 자기 run 상태 | 유지 |
+| `:718-729` `another chapter session is already in progress` | 저장소 불변식 | 유지 |
+| `:646` 빈 멱등키 · `:662-666` 멱등키 재사용 | 명령 경계 검증 | 유지 |
+| `:649` `background is FREE_CHAT only` | 입력 검증 | 유지 |
+
+`:787-788`이 남는 것은 이 결정과 어긋나지 않는다. 그것은 "그 사용자는 자격이 없다"가 아니라 **"이 챕터는 앞 챕터 전사를 프롬프트에 넣도록 저작됐는데 그 전사가 없다"**이다. 자연스러운 관문이 이미 거기 있고, 그것이 옳은 관문이다.
+
+앞의 두 줄을 없애면 **2026-09-05 dev를 막은 실패 형태가 구조적으로 사라진다** — 원장 사본의 모양이 대화를 잠그는 일 자체가 없어진다.
+
+## 4. 완주 판정을 분리한다
+
+chat-svc의 `complete_playthrough` 플래그 하나에 성격이 다른 둘이 묶여 있다.
+
+| 묶인 것 | 성격 | 정본 |
+|---|---|---|
+| playthrough를 닫고 ACTIVE 인덱스에서 뺀다 | run 컨테이너 관리 | chat-svc |
+| **"이 캐릭터 스토리를 다 봤다" → 자유대화 해금** | 제품 판정 | **api-svc** |
+
+`chapter_close.py:601-607`(동일 계산이 `:279-287`)이 "PASS + 마지막 게이트 챕터 + 선행 전부 이 계보"로 `completing_playthrough`를 세운다. 자유대화 해금은 오직 이 전이 하나에 걸려 있다(`journey.py:613-614`, `_free_chat_card:471-476`, `_create_free_chat:337-341`).
+
+풀면 통화는 여전히 함부로 열리지 않는다 — `_create_free_chat:364-368`이 `_passed_predecessor_archives`로 선행 전사를 조립해야 하고, 없으면 거절한다(§3의 "유지" 쪽).
+
+## 5. chat-svc는 편성 배열의 위치를 읽지 않는다
+
+`_last_gated_chapter_uid`(`chapter_close.py:78-86`)의 호출자는 §4의 두 곳뿐이므로 완주 판정이 나가면 **함수째 죽는다.** 형제 함수 `_next_chapter_uid`(`:59-75`)는 §2에서 이미 제거 대상이다. 둘 다 `journey_chapters` 배열의 **위치**를 읽는다(`enumerate` + `[index+1:]`, `gated[-1]`).
+
+둘이 함께 사라지면 chat-svc에 남는 것은 챕터 계약이 스스로 말하는 것뿐이다 — `required_predecessors`("이 챕터는 이런 전사를 요구한다"), `turn_limit`의 부재(FREE_CHAT 판별자), `current_content` 조회 성공("내가 서빙하는 챕터인가"). **전역 편성에서의 위치는 제품 지식이고, 챕터가 스스로 요구하는 것은 콘텐츠 지식이다.**
+
+이것은 새 원칙이 아니라 **집 규칙의 확장**이다. chat-svc `CLAUDE.md` §9-26이 이미 "FREE_CHAT은 gate·turn_limit·assessment의 부재로 표현하고 런타임에 `mode` 분기를 넣지 않는다"를 못박았고, 편성 정합성은 이미 발행 시점 검증의 몫이다(§9-27 `scripts/verify_platform_uid_alignment.py`, `tests/test_served_bundle_invariants.py`). **편성을 봐야 한다면 그것은 런타임 게이트가 아니라 테스트·발행 검증의 영역이다.**
+
+기계적 가드: **`journey_chapters`를 인덱스·슬라이스·`[-1]`로 읽지 않는다.**
+
+## 6. 활성화 게이트의 근거를 교체한다
+
+`is_chat_ready`가 지금 검사하는 것은 **api-svc가 가진 사본의 모양**이다. 사본을 채우는 계약이 없는 상태에서 그 모양으로 전 기능을 잠그면 같은 사고가 반복된다.
+
+게이트의 근거를 **"콘텐츠 정본(chat-svc catalog)이 활성화 가능한 편성인가"**로 옮긴다. `GET /v1/characters/{characterUid}`가 이미 `chapters[]`에 `mode`·`turnLimit`·`entryStage`를 전부 준다(chat-svc `application/catalog.py`).
+
+특히 `synced_at`은 게이트에서 제거한다 — 그것을 남긴 sync는 이 서비스를 떠났다.
+
+## 7. FREE_CHAT의 판별자를 `turn_limit` 부재 하나로 통일한다
+
+chat-svc 규약(`CLAUDE.md` §9-26, `domain/chapter/contract.py`)은 이미 부재값으로 표현하고, 실제 판별자는 `turn_limit is None` 하나다(`application/journey.py:290-309`).
+
+api-svc의 CHECK 제약은 반대로 `mode`·`entry_stage`·`number >= 4`·`turn_limit IS NULL` 넷을 중복 인코딩한다(`alembic/versions/052_character_chapter_mode.py`). **판별자를 `turn_limit` 부재 하나로 통일하고 나머지는 파생·표시용으로 강등한다.** 같은 마이그레이션의 `number BETWEEN 1 AND 3`은 "게이트 챕터는 정확히 3개"를 스키마에 못박은 것이라 §5와 같은 이유로 폐기 대상이다.
+
+**이행됨(2026-09-06).** `alembic/versions/056_chapter_contract_relax.py`가 그 CHECK를 `(mode = 'FREE_CHAT') = (turn_limit IS NULL)` 하나로 줄였다 — 번호 범위와 번호↔진입 단계 표가 사라졌다. backoffice의 `chapter_sync.py`도 `number >= 4` 대신 `turnLimit` 부재로 갈리고, 편성의 개수·단계를 더 이상 검사하지 않는다.
+
+## 8. `character_chapter`에 쓰는 주체를 계약으로 만든다
+
+**배포 시점 seed가 정식 경로다.** dev의 행을 실제로 넣은 것이 그것이고, 그 외에 살아 있는 쓰기 주체가 없다. 이 ADR은 그것을 사후 승인하는 것이 아니라 **계약으로 승격**한다 — seed 번들이 원장을 채우고, 그 번들의 `alembic_revision`이 스키마와 맞는지 배포가 검증한다.
+
+**쓰기 주체는 둘이고, 겹치지 않는 축을 쓴다**(2026-09-06 개정). 처음 이 ADR을 쓸 때 backoffice는 rev 052 이후 스키마와 깨져 있어 "쓰기 주체가 아니다"라고 적었지만, 그 선행 조건(`mode`·`entry_stage` 이식, 3슬롯 하드코딩 제거)이 충족됐다.
+
+- **seed** 는 **슬롯 자체**를 만든다 — 배포 시점에 원장을 채우고, 번들의 `alembic_revision`이 스키마와 맞는지 배포가 검증한다.
+- **backoffice** 는 **슬롯의 내용**을 chat-svc 카탈로그로 동기화한다(`chapter_sync.py`). 슬롯의 신원(`chapter_uid`·`number`)은 건드리지 않고 제목·목표·`turn_limit`·리비전만 갱신한다.
+
+둘이 같은 행을 쓰지만 축이 다르므로 마지막 쓰기가 이기는 경합이 없다. 대신 지켜야 할 것이 하나 있다 — **모델 정의는 두 트리에 동시에 반영한다.** backoffice는 스키마를 소유하지 않고(`pyproject.toml`: "owns no schema") api-svc의 마이그레이션 위에서 돌기 때문에, 제약이 갈라지면 한쪽이 통과시킨 행을 다른 쪽이 거절한다.
+
+# Decision Rationale
+
+- **게이트를 정본 옆에 두는 두 방법의 비용이 다르다.** 게이트를 chat-svc로 옮기면 모든 대화 진입이 chat-svc **동기 조회에 걸려 가용성이 결합**되고, chat-svc가 죽으면 목록 화면까지 막힌다. 상태를 api-svc로 가져오면 게이트가 로컬 조회가 된다. 이 결정의 실질 이득 대부분이 여기서 나온다.
+- **해금은 상품이다.** 자유대화 해금이 구독·결제와 얽히면 그 판단은 결제·권한과 같은 트랜잭션 안에 있어야 한다. chat-svc에 있으면 분산 트랜잭션이 된다.
+- **`member_character.stage`를 읽는 곳은 이미 전부 회원 축 표시다**(뱃지·클립 세트·말투 밴드). 정본을 이쪽으로 되돌리는 데 실질적 저항이 없다.
+- **운영 개입이 가능해진다.** "이 사용자 진행을 한 칸 되돌려줘"는 파생 모델에서 run 원장을 조작해야 해 사실상 불가능하지만, 저장 모델에서는 한 행 수정이다.
+- **엔진은 입력 → 출력에 가까워진다.** 같은 입력이 chat-svc DB 상태에 따라 다른 결과를 내는 지점이 줄어 재현·테스트·재사용이 쉬워진다.
+
+# Alternatives Considered
+
+- **반대 방향** — chat-svc가 관계 진행까지 소유하고 api-svc는 읽기용 projection만 갖는다.
+- 두 서비스 모두 저장하고 주기적으로 대조한다.
+- 진행을 저장하지 않고 매 요청 chat-svc에서 파생한다(현행 유지).
+- 완주 판정만 chat-svc에 남기고 나머지를 api-svc로 옮긴다.
+
+# Why Alternatives Are Not Selected Now
+
+반대 방향은 지금 코드가 사실상 그 모양이고 이관 비용도 더 싸지만(api-svc 사본만 지우면 된다), 게이트가 chat-svc 동기 조회에 걸려 **가용성이 결합**되고 해금이 결제와 다른 트랜잭션에 남는다. 양쪽 저장은 정본을 둘로 만드는 지금 문제를 이름만 바꿔 유지한다. 현행 유지는 2026-09-05 사고의 구조를 그대로 남긴다. 완주 판정만 chat-svc에 남기는 절충은 §4에서 본 대로 **재수행 회복 경로를 깨뜨린다** — 마지막 챕터의 PASS를 놓치면 playthrough가 이미 닫혀 재수행이 여정 초기화가 된다.
+
+# Accepted Downsides And Technical Debt
+
+- **파생이 저장이 된다.** `sticky PASS`처럼 이력 전체를 봐야 나오는 사실이 저장값이 되면 이벤트 유실에서 스스로 못 돌아온다. 완충은 chat-svc가 계산을 계속 갖는다는 것 하나다(§1) — 불일치 시 원장이 이긴다.
+- **판정 전달이 원자적이지 않다.** 커밋이 둘로 갈린다. 다만 **유실의 결과는 손상이 아니라 재수행**이다 — api-svc가 PASS를 못 받으면 그 챕터를 다시 하라고 하고, playthrough가 ACTIVE인 동안 chat-svc는 같은 playthrough에 run을 하나 더 만든다. `passed`는 playthrough의 **아무 run이나** PASS면 성립하고 sticky이며(`journey.py:537-542`), carryover는 최신 PASS를 집으므로(`:813-821`) 충돌하지 않는다. §4를 집행하면 완주 전이도 같은 성질이 되어 예외가 사라진다. 따라서 **추가로 필요한 것은 정산 전달 FAILED에 붙는 알람 하나**이고, 별도 대조 경로를 만들지 않는다.
+- **api-svc는 진행의 정본이지만 진행을 만들어낼 수는 없다.** 챕터 2·3의 프롬프트에는 앞 챕터 PASS run의 전사가 원문 그대로 들어간다. run 없이 통과 처리를 하면 `_passed_predecessor_archives`가 조립에 실패해 열리지 않는다(§3). 운영 개입은 진행 **되돌리기**까지이며 없는 진행을 **부여**하지는 않는다. 부여하려면 전사 없이 여는 경로를 chat-svc에 신설해야 하고, 그것은 이 ADR의 범위 밖이다.
+- **정산 전달 경로를 새로 만들지 않는다(2026-09-05 재확인).** api-svc는 이미 정산을 **동기로 당긴다** — `end_call` → `chat_svc.finalize_run`(`POST /v1/runs/{id}/finalize`), 턴 종료 뒤엔 `schedule_finalize`. pull은 api-svc가 시작하므로 실패를 자기가 안다(503 `CHAT_SETTLEMENT_UNAVAILABLE`, 구현돼 있다). 반대로 push는 두 길 다 막혀 있다: 기존 outbox는 `terminal_delivery_jobs.event_id`가 `generation_events`에 FK이고 그건 또 `generation_jobs`에 FK라 가짜 행 둘이 필요하며 `ck_terminal_delivery_jobs_event_type`이 `('output_ready','failed')`로 고정이고, 별도 outbox는 `uq_terminal_delivery_running_user`와 클레임 `head_predicate`가 큐를 **사용자별로 직렬화**해 정산이 그 사용자의 턴 전달을 막는다(`chat-svc adapters/storage/postgres/schema.py:539-604`, `repository.py:2206-2259`). **남는 일은 멱등성 하나**이고, `member_chapter_settlement`(`run_id` UNIQUE)가 그것을 맡는다 — 호감도 누적이 델타라서 재시도가 두 번 더하는 것을 막는다.
+- §4·§5는 chat-svc 도메인 중심을 건드리는 수술이라 이 결정에서 가장 큰 작업이다.
+
+# Migration Order
+
+실행은 이 ADR의 범위 밖이지만 순서는 여기서 정한다. dev 복구를 임시 패치가 아니라 첫 단계로 넣는다.
+
+1. **dev 원장 상태 확인 후 복구** — 어느 조건이 깨졌는지 확인하고, seed 번들 적재가 정답이면 그 경로를 §8의 계약으로 승격한다.
+2. **게이트 근거 교체**(§6) — `is_chat_ready`를 사본이 아니라 chat-svc catalog 기준으로. `synced_at` 제거.
+3. **엔진 거부권 분류**(§3) — `journey.py:691`·`:693`만 걷어낸다. 저장소 불변식·입력 검증·조립 불가 검사는 손대지 않는다. 이 단계만으로 "사본의 모양이 대화를 잠근다"는 실패 형태가 없어진다.
+4. **판정과 상태의 분리**(§1·§2·§4·§5) — chat-svc가 `settlement`만 돌려주고 진행 지목을 서빙에서 내린다. 완주 판정을 분리하고 `_last_gated_chapter_uid`·`_next_chapter_uid`를 삭제한다. api-svc가 진행 상태를 저장하고 다음에 열 챕터를 정한다. 정산 전달은 기존 outbox에 이벤트 종류를 하나 더 얹는다.
+5. **사본 축소와 판별자 통일**(§7·§8) — `character_chapter`에서 표시 사본을 걷어내고 CHECK 제약을 `turn_limit` 부재 하나로 좁힌다. backoffice 되살리기/은퇴 결정을 집행한다.
+
+# Must Preserve
+
+- **엔진은 "그 사용자는 자격이 없다"를 말하지 않는다.** 거절은 "내가 그 상태를 만들 수 없다"일 때만이다.
+- **chat-svc는 편성 배열의 위치를 읽지 않는다.** 편성 검증은 발행·테스트의 몫이다.
+- **api-svc는 엔진 계량을 갖지 않는다.** 4축 원점수·novelty decay·assessor 규칙 버전은 chat-svc에 남는다.
+- **FREE_CHAT의 판별자는 `turn_limit`의 부재 하나다.** `mode`로 런타임을 분기하지 않는다.
+- 진행 상태와 원장이 어긋나면 **run 원장이 이긴다.**
+- `character_chapter`의 쓰기 주체는 **슬롯을 만드는 seed**와 **내용을 동기화하는 backoffice** 둘이고, 그 축은 겹치지 않는다. 늘리려면 축부터 정한다.
+- **`character_chapter` 모델 정의는 api-svc와 backoffice 두 트리에 동시에 반영한다.** backoffice는 스키마를 소유하지 않는다.
+
+# Reconsider When
+
+- 진행을 run 없이 부여해야 하는 운영 요구가 실제로 생길 때 — 전사 없이 여는 경로가 필요해진다.
+- 한 캐릭터의 게이트 챕터 수가 캐릭터마다 달라지거나 분기 편성이 생길 때 — §5의 "위치를 읽지 않는다"가 다시 검토 대상이 된다.
+- 관계가 내려갈 수 있게 될 때 — sticky PASS 가정이 깨진다.
+- chat-svc가 여러 제품에 서빙하게 될 때 — §1의 경계선을 더 밀어야 할 수 있다.
+
+# Related Code And Documents
+
+- api-svc: `app/services/character/availability.py`, `app/services/character/chat_svc.py`, `app/services/chat_stream/context.py`, `app/models/character/character_chapter.py`, `alembic/versions/052_character_chapter_mode.py`, `scripts/seed.py`, `data/seed/content.json`
+- chat-svc: `src/relationship_quest_chat/application/journey.py`, `application/chapter_close.py`, `application/run_query.py`, `application/catalog.py`, `domain/chapter/contract.py`, `domain/chapter/transcript.py`, `terminal_delivery_worker/`, `adapters/outbound/api_svc.py`, `CLAUDE.md` §9-26·§9-27
+- [ADR-0015](ADR-0015-relationship-stage-progression.md) — 이 문서가 대체한다. [ADR-0008](ADR-0008-character-chat-port.md) — chat-svc 위임 포트. [ADR-0016](ADR-0016-clip-stage-sets.md) — 단계별 클립 세트가 이 진행 값을 읽는다.
+- 정정 대상: chat-svc `docs/superpowers/specs/2026-08-31-character-chapter-uid-canonical-identity-design.md` §12("여자친구인 캐릭터"의 정본을 journey로 서술) — 이 ADR이 대체한다.
