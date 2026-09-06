@@ -550,8 +550,8 @@ async def _open_run(
             # 기본 이름을 쓴다 — 지금까지 모든 사용자가 그 기본 이름으로 불렸다.
             #
             # 첫 마디(turn 0)는 보내지 않는다. 정본은 chat-svc 챕터 콘텐츠
-            # (`chapterDefinition.opening`)이고 저쪽이 run 을 열 때 스스로 pin 한다 —
-            # 우리 `character_stage.opening_line` 은 폐기 예정 읽기 전용 컬럼이다.
+            # (`chapterDefinition.opening`)이고 저쪽이 run 을 열 때 스스로 pin 한다.
+            # 우리 쪽 옛 사본(`character_stage.opening_*`)은 057 에서 지웠다.
             json=session_body,
         )
         if res is None or res.status_code not in (200, 201):

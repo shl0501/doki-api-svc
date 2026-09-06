@@ -123,17 +123,12 @@ async def get_character_profile(
                 CharacterStage.kind,
                 CharacterStage.label,
                 CharacterStage.story,
-                CharacterStage.opening_line,
-                CharacterStage.opening_audio_url,
             )
             .where(CharacterStage.character_id == character_id)
             .order_by(CharacterStage.stage_no)
         )
     ).all()
-    labels = {
-        int(no): (kind, label, story, opening, audio)
-        for no, kind, label, story, opening, audio in stage_rows
-    }
+    labels = {int(no): (kind, label, story) for no, kind, label, story in stage_rows}
 
     # 진입 소개. 장 단위로 쪼개져 있어 단계마다 모아 준다.
     #
@@ -161,11 +156,9 @@ async def get_character_profile(
     stage_options = [
         {
             "index": n,
-            "label": labels.get(n, ("relationship", f"{n}단계", None, None, None))[1],
-            "kind": labels.get(n, ("relationship", "", None, None, None))[0],
-            "story": labels.get(n, ("relationship", "", None, None, None))[2],
-            "opening": labels.get(n, ("relationship", "", None, None, None))[3],
-            "openingAudio": labels.get(n, ("relationship", "", None, None, None))[4],
+            "label": labels.get(n, ("relationship", f"{n}단계", None))[1],
+            "kind": labels.get(n, ("relationship", "", None))[0],
+            "story": labels.get(n, ("relationship", "", None))[2],
             "intro": intro_pages.get(n, []),
         }
         for n in available_stages

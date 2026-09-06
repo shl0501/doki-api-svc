@@ -23,7 +23,7 @@ related_docs:
   - "ADR-0006-pragmatic-layered.md"
 verification: "inferred"
 created_at: "2026-07-15"
-updated_at: "2026-09-05"
+updated_at: "2026-09-07"
 review_after: "2027-01-15"
 ---
 # Context
@@ -105,7 +105,7 @@ characters/42/chat/room-551/9c22…af/original.jpg
   - 그전에는 dev·prod가 `dokilabs-media-prod` 한 벌을 공유했고 CDN이 terraform 밖이었다. 그래서 CORS 설정이 선언될 자리가 없어 브라우저의 `fetch()`가 조용히 막혀 있었다(웹의 통화 클립 캐시가 100% 미스).
   - `dokilabs-media-prod`는 레거시 backend2(`api.shl0501.store`, 출하된 iOS Release가 보는 스택)가 쓰는 버킷으로 코드 밖에 남는다. 이름에 `-prod`가 붙어 있지만 terraform의 prod 환경이 아니다.
 - CORS: 엣지가 전부 답한다 — CloudFront 응답 헤더 정책(ACAO `*`, `GET/HEAD/OPTIONS`, `origin_override = true`)이 실제 응답에 헤더를 얹고, viewer-request CloudFront Function이 프리플라이트(OPTIONS)에 204를 직접 돌려준다. 버킷에는 CORS 구성이 없다(의도 — S3는 엣지가 모르는 정보가 없고, 두면 권위가 둘이 되어 어긋날 때 프리플라이트만 조용히 403). `origin_override`가 필수다 — 캐시 정책(CachingOptimized)이 `Origin`을 캐시 키에 넣지 않으므로 엣지가 응답 시점에 덮어써야 캐시 히트에도 ACAO가 붙는다. 근거는 infra `docs/decisions/v3/005`.
-- `CDN_BASE_URL`은 배포의 기본 도메인이 아니라 `cdn.<domain>` 별칭으로 조립한다 — 응답 URL 일부가 DB에 저장되므로(`character_stage.opening_audio_url`) 배포를 재생성하면 바뀌는 이름을 박으면 저장된 URL이 죽는다.
+- `CDN_BASE_URL`은 배포의 기본 도메인이 아니라 `cdn.<domain>` 별칭으로 조립한다. 원래는 응답 URL 일부가 DB에 저장되던 시절(`character_stage.opening_audio_url`, 2026-09-07 057에서 삭제)의 필수 조건이었고, 지금은 DB에 절대 URL이 하나도 없어 안정성 선호다 — 클라이언트 캐시·외부에 남은 링크가 배포 재생성에 죽지 않게 별칭을 유지한다.
 - 현행 코드: `app/services/storage/s3.py`의 `put_bytes`가 호출자가 만든 key를 그대로 쓰고(전역 prefix 없음 — 버킷 루트가 곧 `characters/`·`tts/`), `public_url`이 `CDN_BASE_URL` 기준으로 공개 URL을 합성. 관리자 업로드(`upload`/`list_assets`/`delete_asset`)는 백오피스 레포로 이관됐다.
 
 # Accepted Downsides And Technical Debt
@@ -114,7 +114,7 @@ characters/42/chat/room-551/9c22…af/original.jpg
 - 관리자 UI(HTML)는 백엔드에서 제거했다. 관리자 화면은 프론트엔드가 이 API를 소비해 구현한다.
 - DB 필터링은 "누가 URL을 받는가"만 통제한다. 한번 유출된 CDN URL은 해당 object가 삭제될 때까지 인증 없이 접근 가능하다. 이 리스크를 감수한다.
 - 경로만으로는 어떤 `media`인지 알 수 없어(UUID) 운영 시 DB 조회가 필요하다. 의도된 tradeoff다.
-- `character_stage.opening_audio_url`만 "key가 진실" 원칙의 예외다 — 조립된 절대 URL을 컬럼에 그대로 저장했다(옛 `scripts/build_opening_audio.py`, 2026-09-05 폐기). 그래서 이 값만 환경을 따라오지 못해 `scripts/seed.py`가 적재 시점에 그 환경의 `CDN_BASE_URL`로 다시 씌운다(`CDN_URL_COLUMNS`). 첫 마디의 정본은 chat-svc 챕터 콘텐츠(`chapterDefinition.opening`의 `text`·`audioRef` 미디어 key)로 옮겨졌고, api-svc는 스트림 중계 시 그 key를 `public_url`로 조립해 `audioUrl`로 내보낸다. 이 컬럼과 `stages[].opening_audio` 응답은 구버전 앱 호환을 위한 읽기 전용 잔재이며 앱 최소 버전 상향 뒤 삭제한다.
+- "key가 진실" 원칙의 예외는 이제 없다. 옛 예외였던 `character_stage.opening_audio_url`(조립된 절대 URL 저장, 옛 `scripts/build_opening_audio.py`)은 2026-09-07 057 마이그레이션에서 `opening_line`·`opening_audio_line`과 함께 삭제했고, 카탈로그 응답 `stages[].opening`/`opening_audio`와 적재 시 재호스팅 장치(`scripts/seed.py` `CDN_URL_COLUMNS`, 053의 역할)도 같이 은퇴했다. 첫 마디(문장·소리)의 정본은 chat-svc 챕터 콘텐츠(`chapterDefinition.opening`의 `text`·`audioRef` 미디어 key) 하나이며, api-svc는 `opening:stream` 중계 시 그 key를 `public_url`로 조립해 `output_ready.audioUrl`로 내보낼 뿐 저장하지 않는다.
 
 # Must Preserve
 
@@ -132,7 +132,7 @@ characters/42/chat/room-551/9c22…af/original.jpg
 
 # Related Code And Documents
 
-- `app/services/storage/s3.py`, `app/api/routes/admin.py`, `scripts/seed.py`(`CDN_URL_COLUMNS`·`_rehost_cdn`)
+- `app/services/storage/s3.py`, `app/api/routes/admin.py`, `app/services/chat_stream/sse.py`(`_resolve_audio_ref` — `audioRef` key → `audioUrl`)
 - infra 레포: `modules/asset-store`, `modules/static-cdn`, `envs/<env>/20-platform/media-cdn.tf`, `docs/decisions/v3/005-media-layer-back-in-terraform.md`
 - `app/models/media`, `app/models/character/character_media.py`, `app/models/shorts`, `app/models/gallery`
 - [ADR-0003 ERD v2 Restructure](ADR-0003-erd-v2-restructure.md)
