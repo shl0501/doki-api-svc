@@ -131,14 +131,14 @@ class TestProfileMediaUrls:
     async def test_returns_photo_and_video_urls(self, client, db):
         await _make_character(db, 1)
         await _add_profile_media(
-            db, 1, "profile_photo", "characters/1/profile/pic/original.png", media_type="image"
+            db, 1, "profile_photo", "api-svc/characters/1/profile/pic/original.png", media_type="image"
         )
-        await _add_profile_media(db, 1, "explore_video", "characters/1/profile/vid/original.mp4")
+        await _add_profile_media(db, 1, "explore_video", "api-svc/characters/1/profile/vid/original.mp4")
 
         data = (await client.get("/api/v1/characters/1")).json()
 
-        assert "characters/1/profile/pic/original.png" in data["profile_photo_url"]
-        assert "characters/1/profile/vid/original.mp4" in data["profile_video_url"]
+        assert "api-svc/characters/1/profile/pic/original.png" in data["profile_photo_url"]
+        assert "api-svc/characters/1/profile/vid/original.mp4" in data["profile_video_url"]
 
     async def test_urls_are_null_without_media(self, client, db):
         await _make_character(db, 1)
@@ -151,7 +151,7 @@ class TestProfileMediaUrls:
     async def test_photo_only_leaves_video_null(self, client, db):
         await _make_character(db, 1)
         await _add_profile_media(
-            db, 1, "profile_photo", "characters/1/profile/pic/original.png", media_type="image"
+            db, 1, "profile_photo", "api-svc/characters/1/profile/pic/original.png", media_type="image"
         )
 
         data = (await client.get("/api/v1/characters/1")).json()
@@ -163,11 +163,11 @@ class TestProfileMediaUrls:
         """같은 usage_type이 여러 개면 content_order가 앞선 것을 쓴다(탐색 피드와 동일 규칙)."""
         await _make_character(db, 1)
         await _add_profile_media(
-            db, 1, "profile_photo", "characters/1/profile/second/original.png",
+            db, 1, "profile_photo", "api-svc/characters/1/profile/second/original.png",
             media_type="image", order=1,
         )
         await _add_profile_media(
-            db, 1, "profile_photo", "characters/1/profile/first/original.png",
+            db, 1, "profile_photo", "api-svc/characters/1/profile/first/original.png",
             media_type="image", order=0,
         )
 

@@ -9,18 +9,33 @@ from app.config import get_settings
 # 매번 "아직 유효한가"를 되묻는 왕복이 생긴다.
 CACHE_CONTROL = "public, max-age=31536000, immutable"
 
+#: 이 서비스가 소유하는 객체의 최상위 접두사. 환경의 미디어 버킷은 하나이고 서비스는 버킷이
+#: 아니라 접두사로 갈린다(infra v3/006, ADR-0007) — 접두사 = 메타데이터(file_store)를 소유한
+#: 서비스 이름. 환경 설정이 아니라 상수인 이유: 환경마다 다를 이유가 없고, 설정으로 두면
+#: 비거나 어긋난 값이 조용히 다른 배치를 만든다. IAM·CDN 공개 범위도 이 접두사로 잘려 있어
+#: 다른 접두사에 쓰면 403 이다.
+SERVICE_PREFIX = "api-svc"
+
 
 class StorageError(Exception):
     """S3 미설정·업로드·삭제 실패 등 스토리지 계층 오류."""
 
 
+def service_key(*parts: str) -> str:
+    """이 서비스 소유 접두사 아래의 객체 키를 만든다. `service_key("tts", voice, name)`."""
+    tail = "/".join(p.strip("/") for p in parts if p)
+    return f"{SERVICE_PREFIX}/{tail}"
+
+
+def _assert_owned(key: str) -> None:
+    """쓰기 대상 키가 우리 접두사 아래인지. 규약 밖 키는 IAM 이 403 을 내기 전에 여기서 막는다."""
+    if not key.startswith(f"{SERVICE_PREFIX}/"):
+        raise StorageError(f"키는 '{SERVICE_PREFIX}/' 아래여야 합니다: {key}")
+
+
 def s3_enabled() -> bool:
-    s = get_settings()
-    return bool(
-        s.aws_access_key_id.strip()
-        and s.aws_secret_access_key.strip()
-        and s.aws_s3_bucket.strip()
-    )
+    """버킷 이름만 있으면 켜진다. 자격은 정적 키(.env)거나 실행 역할(태스크 역할)이다."""
+    return bool(get_settings().aws_s3_bucket.strip())
 
 
 def _client():
@@ -30,11 +45,12 @@ def _client():
         raise StorageError("boto3가 설치되어 있지 않습니다. `uv sync`를 실행하세요.") from exc
 
     s = get_settings()
-    kwargs = {
-        "region_name": s.aws_s3_region,
-        "aws_access_key_id": s.aws_access_key_id,
-        "aws_secret_access_key": s.aws_secret_access_key,
-    }
+    kwargs: dict[str, str] = {"region_name": s.aws_s3_region}
+    # 정적 키는 로컬 실행·S3 호환 스토리지용이다. 배포에서는 비워 두면 boto3 기본 자격 체인이
+    # 태스크 역할을 탄다(infra 가 `api-svc/*` 접두사 권한을 그 역할에 준다).
+    if s.aws_access_key_id.strip() and s.aws_secret_access_key.strip():
+        kwargs["aws_access_key_id"] = s.aws_access_key_id.strip()
+        kwargs["aws_secret_access_key"] = s.aws_secret_access_key.strip()
     # 엔드포인트를 주면 S3 호환 스토리지(R2·MinIO 등)로 붙는다. put/list/delete 는
     # 전부 S3 API 그대로라 호출부는 바뀌지 않는다.
     if s.aws_s3_endpoint_url.strip():
@@ -63,7 +79,10 @@ def public_url(key: str) -> str:
 
 
 def _parse_key(key: str) -> dict | None:
-    """characters/{cid}/{category}/{assetId}/{variant}.{ext} 를 파싱. 규약 밖이면 None."""
+    """api-svc/characters/{cid}/{category}/{assetId}/{variant}.{ext} 를 파싱. 규약 밖이면 None.
+
+    `characters` 세그먼트 위치를 찾아 읽으므로 서비스 접두사 유무에 무관하다.
+    """
     parts = key.split("/")
     try:
         i = parts.index("characters")
@@ -99,10 +118,12 @@ def exists(key: str) -> bool:
 def put_bytes(*, key: str, content: bytes, content_type: str) -> str:
     """키를 직접 지정해 올린다. characters/... 규약 밖의 자산(TTS 음성 등)용.
 
-    캐시 헤더를 붙인다 — 이 자산들은 내용이 바뀌면 키(해시)가 바뀌므로 영구 캐싱이 안전하다.
+    키는 `service_key()` 로 만든 우리 접두사 아래여야 한다. 캐시 헤더를 붙인다 — 이 자산들은
+    내용이 바뀌면 키(해시)가 바뀌므로 영구 캐싱이 안전하다.
     """
     if not s3_enabled():
-        raise StorageError("S3가 설정되지 않았습니다(.env의 AWS_* 값 확인).")
+        raise StorageError("S3가 설정되지 않았습니다(.env의 AWS_S3_BUCKET 확인).")
+    _assert_owned(key)
 
     from botocore.exceptions import BotoCoreError, ClientError
 

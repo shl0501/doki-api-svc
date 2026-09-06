@@ -309,7 +309,7 @@ def test_ready_opening_output_ready_seeds_identity_and_resolves_audio(monkeypatc
                 b'id: 7\nevent: output_ready\ndata: {"generationJobId":"gen_1",'
                 b'"runId":"run_1","turnNo":0,"attempt":1,"executionMode":"inline",'
                 b'"segments":[{"segmentId":"character-0","text":"\xec\x95\x88\xeb\x85\x95"}],'
-                b'"source":"pinned","audioRef":"characters/2/openings/stage-1.mp3"}\n\n'
+                b'"source":"pinned","audioRef":"api-svc/characters/2/openings/stage-1.mp3"}\n\n'
             ),
             state,
         )
@@ -327,8 +327,8 @@ def test_ready_opening_output_ready_seeds_identity_and_resolves_audio(monkeypatc
         b'id: 7\nevent: output_ready\ndata: {"generationJobId":"gen_1","turnNo":0,'
         b'"attempt":1,"segments":[{"segmentId":"character-0","text":"\xec\x95\x88\xeb\x85\x95"}],'
         b'"source":"pinned","executionMode":"inline",'
-        b'"audioRef":"characters/2/openings/stage-1.mp3",'
-        b'"audioUrl":"https://cdn.example.test/characters/2/openings/stage-1.mp3"}\n\n'
+        b'"audioRef":"api-svc/characters/2/openings/stage-1.mp3",'
+        b'"audioUrl":"https://cdn.example.test/api-svc/characters/2/openings/stage-1.mp3"}\n\n'
     )
     assert b"runId" not in ready.raw
 

@@ -66,12 +66,14 @@ character_clip
 `asset_id_for(clip_key, stage)`가 폴더 이름을 만든다.
 
 ```
-stage 1  →  characters/6/calls/bow/original.mp4          (기존 경로 그대로)
-stage 3  →  characters/6/calls/s3__bow/original.mp4
+stage 1  →  api-svc/characters/6/calls/bow/original.mp4          (기존 경로 그대로)
+stage 3  →  api-svc/characters/6/calls/s3__bow/original.mp4
 ```
 
+(서비스 최상위 접두사 `api-svc/`는 2026-09-07 ADR-0007 개정으로 붙었다 — 이 문서의 요지인 `assetId` 세그먼트 규칙과 무관하다.)
+
 - **1단계는 접두사가 없다.** 단계 축이 생기기 전에 올라간 파일이 전부 그 경로에 있고, 접두사를 붙이면 이미 서비스 중인 파일이 통째로 미아가 된다. S3 객체를 옮기는 마이그레이션을 피한다.
-- **구분자는 `/`가 아니라 `__`다.** 키 규약이 `characters/{cid}/{category}/{assetId}/{variant}.{ext}`라 `assetId`를 한 칸으로 읽는다(`storage.s3._parse_key`). 슬래시를 넣으면 그 파싱과 `list_assets`·`asset_id_from_key`가 어긋난다.
+- **구분자는 `/`가 아니라 `__`다.** 키 규약이 `api-svc/characters/{cid}/{category}/{assetId}/{variant}.{ext}`라 `assetId`를 한 칸으로 읽는다(`storage.s3._parse_key`). 슬래시를 넣으면 그 파싱과 `list_assets`·`asset_id_from_key`가 어긋난다.
 
 ## 3. 조회는 한 단계만 준다. 없으면 내려간다
 

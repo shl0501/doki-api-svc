@@ -64,7 +64,7 @@ async def _add_photo(
         FileStore(
             media_id=media.id,
             variant_type="original",
-            key=f"characters/{character_id}/chat/{photo_key}/original.png",
+            key=f"api-svc/characters/{character_id}/chat/{photo_key}/original.png",
             size_byte=100,
         )
     )

@@ -168,6 +168,8 @@ class Settings(BaseSettings):
     fcm_timeout_seconds: float = 10.0
 
     # S3 호환 오브젝트 스토리지 / CDN (미디어 저장)
+    # 정적 키는 로컬·S3 호환 스토리지용. 배포에서는 비워 두고 태스크 역할(IAM)이 자격이다 —
+    # infra 가 미디어 버킷의 `api-svc/` 접두사 권한을 그 역할에 준다(v3/006).
     aws_access_key_id: str = ""
     aws_secret_access_key: str = ""
     aws_s3_bucket: str = ""
@@ -175,7 +177,7 @@ class Settings(BaseSettings):
     # 비우면 AWS S3. 값을 주면 그 엔드포인트로 붙는다 — Cloudflare R2·MinIO 같은
     # S3 호환 스토리지로 옮길 때 이 한 줄만 바꾸면 된다(R2 예:
     # https://<account_id>.r2.cloudflarestorage.com, region 은 auto).
-    # file_store.key 가 상대 경로라 객체만 같은 키로 복사하면 DB 는 손댈 게 없다.
+    # file_store.key 가 상대 경로(`api-svc/...`)라 객체를 같은 키로 복사하면 DB 는 손댈 게 없다.
     aws_s3_endpoint_url: str = ""
     cdn_base_url: str = ""
 

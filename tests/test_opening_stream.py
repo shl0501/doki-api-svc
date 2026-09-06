@@ -421,7 +421,7 @@ async def test_opening_route_relays_canonical_output_without_persisting(
             b'id: 2\nevent: output_ready\ndata: {"generationJobId":"job-1",'
             b'"runId":"run-1","turnNo":0,"attempt":1,"executionMode":"inline",'
             b'"segments":[{"segmentId":"segment-1","text":"hello"}],'
-            b'"source":"pinned","audioRef":"characters/2/openings/stage-1.mp3"}\n\n',
+            b'"source":"pinned","audioRef":"api-svc/characters/2/openings/stage-1.mp3"}\n\n',
         ]
     )
     monkeypatch.setenv("CHAT_STREAM_ENABLED", "true")
@@ -460,8 +460,8 @@ async def test_opening_route_relays_canonical_output_without_persisting(
         b'id: 2\nevent: output_ready\ndata: {"generationJobId":"job-1","turnNo":0,'
         b'"attempt":1,"segments":[{"segmentId":"segment-1","text":"hello"}],'
         b'"source":"pinned","executionMode":"inline",'
-        b'"audioRef":"characters/2/openings/stage-1.mp3",'
-        b'"audioUrl":"https://cdn.example.test/characters/2/openings/stage-1.mp3"}\n\n'
+        b'"audioRef":"api-svc/characters/2/openings/stage-1.mp3",'
+        b'"audioUrl":"https://cdn.example.test/api-svc/characters/2/openings/stage-1.mp3"}\n\n'
     )
     assert b"runId" not in response.content
     assert finalize_calls == []

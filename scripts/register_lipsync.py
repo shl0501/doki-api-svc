@@ -1,6 +1,6 @@
 """S3 에 올라와 있는 립싱크 세그먼트 세트를 DB 에 등록한다.
 
-파이프라인이 `characters/{id}/lipsync/{clip_key}/` 아래에 이미 만들어 둔 것들이 있는데
+파이프라인이 `api-svc/characters/{id}/lipsync/{clip_key}/` 아래에 이미 만들어 둔 것들이 있는데
 DB 에는 등록되어 있지 않아 API 가 내려줄 방법이 없었다. 이 스크립트가 그 연결을 만든다.
 
 세그먼트 파일을 낱개로 등록하지 않는다. 한 세트가 49개(init + silent 24 + talking 24)라
@@ -39,7 +39,7 @@ def _list_manifest_keys() -> list[str]:
     keys: list[str] = []
     token: str | None = None
     while True:
-        kwargs = {"Bucket": bucket, "Prefix": "characters/", "MaxKeys": 1000}
+        kwargs = {"Bucket": bucket, "Prefix": s3.service_key("characters") + "/", "MaxKeys": 1000}
         if token:
             kwargs["ContinuationToken"] = token
         page = client.list_objects_v2(**kwargs)

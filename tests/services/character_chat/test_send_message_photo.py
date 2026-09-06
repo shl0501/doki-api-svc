@@ -63,7 +63,7 @@ async def _seed(db, *, with_photo: bool) -> tuple[int, int]:
             FileStore(
                 media_id=media.id,
                 variant_type="original",
-                key="characters/1/chat/selfie/original.png",
+                key="api-svc/characters/1/chat/selfie/original.png",
                 size_byte=100,
             )
         )
