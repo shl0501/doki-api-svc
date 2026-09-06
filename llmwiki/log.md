@@ -131,4 +131,12 @@ LLM maintenance session의 연속성 기준이다. 최근 entry만 유지하고 
 
 - 원격 main의 migration·`Character.chat_enabled`·정산 원장을 유지하고, api-svc에서 이미 폐기된 `chapter_sync.py`를 로컬 변경으로 되살리지 않았다. 온보딩 문서의 관계 진행 정본 설명은 최신 코드와 ADR-0017에 맞춰 api-svc 기준으로 정정했다.
 - `docs/character-onboarding.md`와 현재 backoffice의 생성 경로는 backoffice가 모든 `CHAPTER`·`FREE_CHAT` slot UID를 발급한다고 설명하지만, ADR-0017 §8은 seed가 slot 자체를 만들고 backoffice는 내용만 동기화한다고 설명한다. 현재 생성 API와 seed snapshot을 모두 유지했으며, 별도 소유권 결정 없이 쓰기 경로를 제거하거나 동작을 바꾸지 않았다.
-- 편성 규칙에도 별도 전환 불일치가 있다. 기존 가이드와 아직 통합되지 않은 기능 checkout은 3+1 편성을 강제하지만, 원격 `056_chapter_contract_relax`와 원격 backoffice main의 model/sync는 고정 개수·번호별 진입 단계 표를 강제하지 않고 mode와 nullable turn limit의 일치를 편성 형태로 요구한다. 알려진 stage와 원장 slot identity 검증은 유지된다. 사용자 승인된 저작 정책 완화는 후속 backoffice 통합 대상이며, 온보딩의 3+1은 필수 schema 계약이 아니라 기본 생성 template로 정정했다. 어느 writer나 runtime 동작도 이 기록 때문에 변경하지 않았다.
+- 당시 편성 규칙에는 별도 전환 불일치가 있었다. 기존 가이드와 아직 통합되지 않은 기능 checkout은 3+1 편성을 강제했지만, 원격 `056_chapter_contract_relax`와 원격 backoffice main의 model/sync는 고정 개수·번호별 진입 단계 표를 강제하지 않고 mode와 nullable turn limit의 일치를 편성 형태로 요구했다. 알려진 stage와 원장 slot identity 검증은 유지됐다. 이 시점에는 사용자 승인된 저작 정책 완화를 후속 통합 대상으로 남겼으며, 아래의 같은 날짜 통합 기록에서 해소 상태를 이어 기록한다.
+
+## 2026-09-07 — Integrated authoring readiness and deployment boundary
+
+- 승인된 flexible authoring 정책이 backoffice에 통합되어 3+1은 기본 template로만 남았다. 실제 progression 전체와 모든 FREE_CHAT background evidence, 독립 review를 유지하며 FREE_CHAT-only 팩에는 허구의 journey를 요구하지 않는다.
+- 관리 `chatReady`는 현재 catalog를 read-only로 대조하며 unavailable, incompatible, stale 또는 timeout으로 미검증이면 false를 반환한다. 이 진단은 `chatEnabled`와 `isActive`를 자동 변경하지 않으며, sole-field `{"chatEnabled":false}`는 catalog 호출 없이 긴급 차단한다.
+- 최종 schema owner head는 api-svc `057_drop_stage_opening_columns`와 chat-svc `0007_authoring_workspace`다. live RDS 상태와 구 authoring migration의 미배포 전제는 확인하지 않았으므로 rollout 선행 조건으로 남겼다.
+- fresh-user FREE_CHAT-only 첫 call은 기존 owner history와 prior-call archive 경계 때문에 `CHAPTER_LOCKED`다. 저작 readiness를 사용자별 runtime eligibility로 표현하지 않는다.
+- ADR-0017의 deploy seed slot 생성 설명과 현재 backoffice 생성 API의 slot 발급 동작은 계속 충돌한다. 별도 권위 결정 전까지 어느 writer도 제거하지 않았으며, raw conflict 기록을 추가했다.

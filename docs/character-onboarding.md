@@ -18,19 +18,18 @@ api-svc는 공유 DB 스키마, 읽기 경로와 복원 가능한 seed snapshot�
 로컬 원장 행을 찾은 뒤, chat-svc에는 그 행의 `characterUid`와 선택한 슬롯의
 `chapterUid`만 전달한다. 두 데이터베이스 사이에 FK를 만들지 않는다.
 
-> ⚠️ Contradiction: slot 소유권과 편성 정책에는 서로 다른 두 불일치가 남아 있다.
+> ⚠️ Contradiction: slot 생성 권위에는 독립적인 불일치가 남아 있다.
 >
-> - 이 온보딩과 현재 backoffice의 `create_character()`는 backoffice가 모든 slot UID를
->   발급한다고 설명하지만,
->   [ADR-0017](../llmwiki/decisions/ADR-0017-conversation-progression-ownership.md) §8은 deploy seed가
->   slot을 만들고 backoffice는 내용만 동기화한다고 설명한다. 이번 정합화는 현재 생성 API와
->   seed snapshot을 모두 유지하며, 별도 소유권 결정 없이 어느 쓰기 경로도 제거하지 않는다.
-> - 아래 3+1 편성은 현재 기능 checkout과 기존 가이드가 사용하는 기본 생성 template이다.
->   원격 `056_chapter_contract_relax`와 원격 backoffice main의 model/sync 계약은 고정 편성 개수와
->   번호별 진입 단계 표를 강제하지 않고 `(mode = 'FREE_CHAT') = (turn_limit IS NULL)`만 편성
->   형태로 강제한다. 승인된
->   저작 정책 완화가 backoffice에 통합되기 전까지 두 설명은 전환 중이며, 이 문서의 3+1 예시를
->   원격 schema/sync의 필수 편성으로 해석하지 않는다.
+> 이 온보딩과 현재 backoffice의 `create_character()`는 backoffice가 모든 slot UID를 발급한다고
+> 설명하지만, [ADR-0017](../llmwiki/decisions/ADR-0017-conversation-progression-ownership.md) §8은
+> deploy seed가 slot을 만들고 backoffice는 내용만 동기화한다고 설명한다. 현재 생성 API와 seed
+> snapshot을 모두 유지하며, 별도 소유권 결정 없이 어느 쓰기 경로도 제거하지 않는다.
+
+3+1은 현재 기본 생성 template이다. 통합된 platform schema/sync와 backoffice 저작 검증은
+고정 편성 개수나 번호별 진입 단계 표를 강제하지 않는다. 대신 nonempty contiguous ledger,
+UID 전역 유일성, 알려진 stage, predecessor continuity와
+`(mode = 'FREE_CHAT') = (turn_limit IS NULL)` 계약을 검증한다. 편성 정책의 과거 전환 항목은
+통합되었으며, 위 slot 생성 권위의 불일치와는 별개다.
 
 관계 진행의 정본은 api-svc의 `member_character.stage`와 run별
 `member_chapter_settlement` 원장이다. chat-svc의 `user_id × characterUid` journey는 run 재개와
@@ -168,6 +167,11 @@ Quest 스키마는 `character-quest-v4`를 사용하고, 1단계에서 받은 UI
 `turnLimit=null`인 항목만 `FREE_CHAT`으로 일치시키며 고정 개수나 번호별 진입 단계 표를 강제하지 않는다.
 gate·assessment·final dialogue 같은 저작 규칙은 backoffice의 승인된 완화 정책을 따른다.
 
+각 chapter에는 실제 opening source가 하나 이상 있어야 한다. 우선순위는 authored character
+definition `opening`, progression `dialogue.openingBlock`, shared v2 writer
+`openingTurnBlock` 순서다. legacy importer의 mode별 block 규칙은 별도로 유지하며, 이 저작 완화로
+과거 loader 계약을 바꾸지 않는다.
+
 ### 3. Quest v4를 발행하고 검증한다
 
 relationship-quest-chat의 `docs/character-authoring/` 가이드에 따라 콘텐츠를 발행하고
@@ -218,11 +222,14 @@ goal, nullable turn limit, chapter revision, 동기화 시각과 선택적 chapt
    slot과 일치하는지는 계속 검증한다.
 3. 동기화 대상 행에는 필요한 title, goal, chapter revision과 동기화 시각이 있어야 한다.
 
-기존 기능 checkout의 `chatReady`와 저작 검증은 아직 3+1 편성을 더 엄격하게 요구할 수 있다.
-이는 승인된 완화 정책이 backoffice 통합 Task 3~4에서 해소할 전환 항목이며, api-svc runtime
-gate나 원격 DB 제약으로 되살리지 않는다.
-
 선택적 슬러그의 유무, 중복과 변경은 이 계산에 포함하지 않는다.
+
+관리 목록과 authoring ledger의 `chatReady`는 매 진단마다 현재 catalog를 read-only로 다시
+비교한다. 이 진단은 저장된 chapter나 activation field를 update/sync하지 않는다. catalog가
+unavailable, incompatible, stale, UID가 불일치하거나 전체 목록의 bounded wait 안에 검증되지 않으면
+`chatReady=false`다. 목록은 최대 8개의 catalog-only worker를 기존 catalog timeout 한 번의 전체
+deadline 안에서 실행하며, 완료되지 않은 행은 false로 남긴다. 따라서 false는 content defect만이
+아니라 현재 미검증 상태일 수 있으며 `chatEnabled`나 `isActive`를 자동으로 끄지 않는다.
 
 ### 6. 마지막에 활성화한다
 
@@ -242,6 +249,31 @@ catalog sync는 `isActive`나 `chatEnabled`를 자동 변경하지 않는다. �
 UID 기록 → Quest v4 저작·발행 → UID catalog sync → `chatReady` 확인 → 별도 승인된
 `isActive`·`chatEnabled` 활성화 순서를 바꾸지 않는다. 통화 제공은 `call_enabled`의 독립
 수명주기를 따른다.
+
+긴급 채팅 차단은 sole-field `{"chatEnabled":false}` PATCH로 수행할 수 있다. 이 요청은 catalog를
+호출하지 않고 `chatEnabled`만 false로 저장하며 `isActive`와 chapter 원장은 유지한다. 응답의
+`chatReady=false`는 보수적인 미검증 값이므로 이후 일반 목록/원장 진단에서 다시 확인한다. 다른
+metadata나 activation field를 함께 보내면 일반 final-state catalog 검증을 건너뛸 수 없다.
+
+## FREE_CHAT-only runtime eligibility
+
+FREE_CHAT-only 팩은 저작, 실제 background evidence, 독립 review와 발행을 수행할 수 있다. 그러나
+content `chatReady`는 사용자별 runtime eligibility가 아니다. 현재 chat-svc는 owner history가 없거나
+predecessor/prior-call archive가 비어 있는 신규 사용자의 첫 FREE_CHAT-only call을
+`CHAPTER_LOCKED`로 거부한다. fresh-user 첫 call을 허용하는 변경은 별도 product/runtime 승인이
+필요하며, 이 온보딩의 flexible authoring을 근거로 runtime 지원을 주장하지 않는다.
+
+FREE_CHAT-only 최초 revision은 허구의 `FULL_JOURNEY`를 만들지 않고 모든 실제 FREE_CHAT
+background evidence를 제출한다. 별도의 공통 CHARACTER_DIALOGUE/SAFETY_STYLE 시나리오는 승인되지
+않았으며, actual-background evidence와 독립 review가 현재 gate다.
+
+## Deployment prerequisites
+
+최종 owner schema head는 platform api-svc의 `057_drop_stage_opening_columns`와 chat-svc의
+`0007_authoring_workspace`다. backoffice는 chat schema consumer/writer이지 새 migration owner가
+아니다. 이 작업은 live RDS를 조회하거나 migration하지 않았으므로 배포 직전에 두 owner head와 구
+authoring migration의 미배포 전제를 확인한다. 전제가 다르면 rollout을 중단한다. platform `057`
+downgrade는 opening column을 다시 만들지만 삭제된 값은 복구하지 못한다.
 
 ## 오류 매핑
 
@@ -273,9 +305,10 @@ UID 기록 → Quest v4 저작·발행 → UID catalog sync → `chatReady` 확�
 
 1. api-svc 공개 경로의 숫자 `characterId`로 같은 로컬 캐릭터를 조회한다.
 2. 같은 사용자와 `characterUid`의 api-svc 진행 조회를 두 번 호출하여 단계와 PASS 정산이 유지되는지 확인한다.
-3. 첫 번째 `chapterUid`로 세션을 열고 `runId`가 생성되는지 확인한다.
+3. 실제 progression이 있으면 첫 progression `chapterUid`로 세션을 열고 `runId`가 생성되는지 확인한다.
 4. message와 opening 스트리밍이 terminal SSE 이벤트까지 도달하는지 확인한다.
-5. finalize 후 두 번째 챕터가 열리고, 세 번째 챕터 완료 뒤 관계 완료와 FREE_CHAT 해금 상태가 보이는지 확인한다.
+5. 실제 progression을 순서대로 finalize한 뒤 다음 chapter와 관계 상태가 원장 계약대로 전진하는지 확인한다.
+6. FREE_CHAT-only 팩은 위 runtime eligibility 선행 조건을 충족한 별도 사용자로 session을 확인한다.
 
 스모크 중 슬러그를 바꾸거나 누락해도 동일한 UID의 journey, run, 활성 상태와 콘텐츠 순서가
 달라지면 안 된다.
