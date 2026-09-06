@@ -7,8 +7,8 @@
 객체로 올린다(옛 키에 덮어쓰지 않는다 — 객체는 1년 immutable 캐시라 같은 키의 본문을 바꾸면
 엣지가 옛 본문을 계속 준다).
 
-    uv run python scripts/migrate_media_prefix.py            # 무엇을 바꿀지만 출력
-    uv run python scripts/migrate_media_prefix.py --apply    # 새 키에 업로드
+    uv run python -m scripts.migrate_media_prefix            # 무엇을 바꿀지만 출력
+    uv run python -m scripts.migrate_media_prefix --apply    # 새 키에 업로드
 
 옛 루트 접두사에서 목록을 읽고 CDN 으로 본문을 받는다(옛 접두사가 CDN 정책에 아직 있어야 한다 —
 v3/006 §순서 5). 업로드는 `.env` 의 자격(정적 키 또는 로컬 프로필)으로 한다.
