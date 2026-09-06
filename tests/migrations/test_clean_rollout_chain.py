@@ -80,6 +80,7 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     chat_enabled = _migration("054_character_chat_enabled.py")
     settlement = _migration("055_member_chapter_settlement.py")
     mode_relax = _migration("056_chapter_contract_relax.py")
+    drop_opening = _migration("057_drop_stage_opening_columns.py")
     assert voice_repair["revision"] == "044_voice_set_repair"
     assert voice_repair["down_revision"] == "042_member_profile"
     assert stage_intro["revision"] == "045_stage_intro"
@@ -109,7 +110,9 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     assert settlement["down_revision"] == "054_character_chat_enabled"
     assert mode_relax["revision"] == "056_chapter_contract_relax"
     assert mode_relax["down_revision"] == "055_member_chapter_settlement"
-    assert _heads() == ["056_chapter_contract_relax"]
+    assert drop_opening["revision"] == "057_drop_stage_opening_columns"
+    assert drop_opening["down_revision"] == "056_chapter_contract_relax"
+    assert _heads() == ["057_drop_stage_opening_columns"]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 
