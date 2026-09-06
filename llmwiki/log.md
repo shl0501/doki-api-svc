@@ -140,3 +140,8 @@ LLM maintenance session의 연속성 기준이다. 최근 entry만 유지하고 
 - 최종 schema owner head는 api-svc `057_drop_stage_opening_columns`와 chat-svc `0007_authoring_workspace`다. live RDS 상태와 구 authoring migration의 미배포 전제는 확인하지 않았으므로 rollout 선행 조건으로 남겼다.
 - fresh-user FREE_CHAT-only 첫 call은 기존 owner history와 prior-call archive 경계 때문에 `CHAPTER_LOCKED`다. 저작 readiness를 사용자별 runtime eligibility로 표현하지 않는다.
 - ADR-0017의 deploy seed slot 생성 설명과 현재 backoffice 생성 API의 slot 발급 동작은 계속 충돌한다. 별도 권위 결정 전까지 어느 writer도 제거하지 않았으며, raw conflict 기록을 추가했다.
+
+## 2026-09-07 — 인덱스 설명 언어 정책 명확화
+
+- 영어 frontmatter `description`과 한글 인덱스 설명의 관계를 직역 복사가 아니라 충실한 의미 재사용으로 명확히 했다. 원문 설명의 의미가 바뀌면 한글 설명도 같은 변경에서 함께 갱신한다.
+- catalog maintenance는 기존 한글 설명을 보존하며, 현재 raw index의 chat slot authority 행은 영어 metadata와 의미가 일치하므로 바꾸지 않았다. ADR-0017의 slot writer 충돌도 그대로 유지했다.

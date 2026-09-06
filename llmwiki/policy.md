@@ -22,7 +22,7 @@ related_docs:
   - "index.md"
 verification: "corroborated"
 created_at: "2026-06-23"
-updated_at: "2026-07-09"
+updated_at: "2026-09-07"
 review_after: "2026-10-09"
 ---
 # LLMWiki Policy
@@ -107,7 +107,7 @@ LLMWiki는 사람과 LLM이 함께 읽는 backend knowledge portal이다. code�
 ## Index Lines
 
 - `type: index` 문서는 카탈로그가 아니라 라우터다. 항목을 나열할 때는 링크만 두지 말고, 그 문서를 펼칠지 판단할 수 있는 한 줄 설명을 함께 둔다.
-- 인덱스 줄 설명은 대상 문서 frontmatter `description`을 재사용한다. 문서 `description`을 바꾸면 이를 재사용하는 인덱스 줄도 같은 변경에서 함께 갱신한다.
+- 인덱스 줄 설명은 대상 문서의 영어 frontmatter `description` 의미를 충실하게 재사용한 한글 현지화 문장으로 작성한다. frontmatter `description`의 의미가 바뀌면 이를 재사용하는 한글 인덱스 줄도 같은 변경에서 함께 갱신한다.
 - 루트 라우터([Index](index.md))의 Task Routing 표는 "작업 의도 → 먼저 읽을 문서" 매핑을 유지한다. 새 knowledge area나 도메인 문서를 추가하면 라우팅 행도 추가한다.
 
 ## Contradictions
