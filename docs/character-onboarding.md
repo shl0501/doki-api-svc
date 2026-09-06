@@ -18,11 +18,19 @@ api-svc는 공유 DB 스키마, 읽기 경로와 복원 가능한 seed snapshot�
 로컬 원장 행을 찾은 뒤, chat-svc에는 그 행의 `characterUid`와 선택한 슬롯의
 `chapterUid`만 전달한다. 두 데이터베이스 사이에 FK를 만들지 않는다.
 
-> ⚠️ Contradiction: 이 온보딩과 현재 backoffice의 `create_character()`는 backoffice가 모든
-> slot UID를 발급한다고 설명하지만, [ADR-0017](../llmwiki/decisions/ADR-0017-conversation-progression-ownership.md)
-> §8은 deploy seed가 slot을 만들고 backoffice는 내용만 동기화한다고 설명한다. 이번 정합화는
-> 현재 생성 API와 seed snapshot을 모두 유지하며, 별도 소유권 결정 없이 어느 쓰기 경로도
-> 제거하지 않는다.
+> ⚠️ Contradiction: slot 소유권과 편성 정책에는 서로 다른 두 불일치가 남아 있다.
+>
+> - 이 온보딩과 현재 backoffice의 `create_character()`는 backoffice가 모든 slot UID를
+>   발급한다고 설명하지만,
+>   [ADR-0017](../llmwiki/decisions/ADR-0017-conversation-progression-ownership.md) §8은 deploy seed가
+>   slot을 만들고 backoffice는 내용만 동기화한다고 설명한다. 이번 정합화는 현재 생성 API와
+>   seed snapshot을 모두 유지하며, 별도 소유권 결정 없이 어느 쓰기 경로도 제거하지 않는다.
+> - 아래 3+1 편성은 현재 기능 checkout과 기존 가이드가 사용하는 기본 생성 template이다.
+>   원격 `056_chapter_contract_relax`와 원격 backoffice main의 model/sync 계약은 고정 편성 개수와
+>   번호별 진입 단계 표를 강제하지 않고 `(mode = 'FREE_CHAT') = (turn_limit IS NULL)`만 편성
+>   형태로 강제한다. 승인된
+>   저작 정책 완화가 backoffice에 통합되기 전까지 두 설명은 전환 중이며, 이 문서의 3+1 예시를
+>   원격 schema/sync의 필수 편성으로 해석하지 않는다.
 
 관계 진행의 정본은 api-svc의 `member_character.stage`와 run별
 `member_chapter_settlement` 원장이다. chat-svc의 `user_id × characterUid` journey는 run 재개와
@@ -68,10 +76,10 @@ Content-Type: application/json
 }
 ```
 
-생성 응답의 숫자 `id`는 이후 Admin 작업에 사용한다. backoffice는 `characterUid` 한 개와
-1~3번 `CHAPTER`, 4번 `FREE_CHAT`의 `chapterUid` 네 개를 공유 원장에 발급한다. 추가
-`FREE_CHAT`은 5번부터 중간 누락 없이 연속 번호로 발급할 수 있다. 다음과 같은 핵심 필드를
-따로 기록한다.
+생성 응답의 숫자 `id`는 이후 Admin 작업에 사용한다. backoffice는 `characterUid`와 응답의
+모든 `chapterSlots[].chapterUid`를 공유 원장에 발급한다. 다음 응답은 기존 저작 흐름이
+사용하는 3+1 기본 생성 template이며, 원격 schema/sync가 이 개수·위치·진입 단계 조합을
+강제한다는 뜻은 아니다. 응답이 제공한 핵심 필드를 모두 기록한다.
 
 ```json
 {
@@ -93,8 +101,8 @@ UID를 콘텐츠 저작자가 임의로 새로 만들거나 다른 캐릭터의 
 
 ### 2. 원장 UID로 Quest v4를 저작한다
 
-relationship-quest-chat의 `data/`에 페르소나, 관계 프로필, 퀘스트, 세 `CHAPTER`와 하나
-이상의 `FREE_CHAT`을 저작한다.
+relationship-quest-chat의 `data/`에 페르소나, 관계 프로필, 퀘스트와 플랫폼 원장의 실제
+chapter 편성을 저작한다. 아래 Quest는 3+1 기본 생성 template의 예시다.
 Quest 스키마는 `character-quest-v4`를 사용하고, 1단계에서 받은 UID를 그대로 넣는다.
 
 ```json
@@ -154,10 +162,11 @@ Quest 스키마는 `character-quest-v4`를 사용하고, 1단계에서 받은 UI
 결정하지 않는다. 슬러그를 FK, 소유권 검사, 캐시 키, fallback 조회 또는 서비스 간 필수
 입력으로 사용하지 않는다.
 
-배열의 앞 세 항목은 플랫폼 `CHAPTER` 슬롯이고, 네 번째 이후 항목도 플랫폼이 UID를 발급한
-`FREE_CHAT` 슬롯이다. `FREE_CHAT`은 번호가 연속되고 `entryStage=DATING`, `turnLimit=null`이며
-gate·assessment·final dialogue를 두지 않는다. backoffice는 모든 항목을 원장과 대조하고
-`character_chapter`에 동기화한다.
+예시 배열의 앞 세 항목은 `CHAPTER`, 네 번째 항목은 `FREE_CHAT`인 기본 template이다. 실제
+편성에서는 플랫폼 원장이 모든 `CHAPTER`와 `FREE_CHAT` UID를 발급하며, backoffice는 catalog의
+전체 항목을 원장과 대조해 `character_chapter`에 동기화한다. 원격 schema/sync는
+`turnLimit=null`인 항목만 `FREE_CHAT`으로 일치시키며 고정 개수나 번호별 진입 단계 표를 강제하지 않는다.
+gate·assessment·final dialogue 같은 저작 규칙은 backoffice의 승인된 완화 정책을 따른다.
 
 ### 3. Quest v4를 발행하고 검증한다
 
@@ -170,8 +179,7 @@ uv run relationship-quest-content verify --data-dir data
 ```
 
 활성 release와 pointer는 Quest v4를 가리켜야 한다. chat-svc의 UID 경로가 같은
-`characterUid`, 1~3번 `CHAPTER`와 4번부터 연속된 모든 `FREE_CHAT`의 원장 `chapterUid`를
-반환하는지 확인한다.
+`characterUid`와 플랫폼 원장에 있는 전체 chapter의 `chapterUid`를 반환하는지 확인한다.
 
 ```http
 GET /v1/characters/b505a441-2f48-4616-9c87-d6a16589d7b5
@@ -200,17 +208,19 @@ goal, nullable turn limit, chapter revision, 동기화 시각과 선택적 chapt
 
 `chatReady`는 저장 필드가 아니라 backoffice가 catalog 동기화 완전성을 진단하는 상태다.
 제품 api-svc가 채팅을 실제로 열지는 별도 저장 필드 `Character.chat_enabled`만으로 판단하며,
-원장 배열의 모양이나 `synced_at`을 runtime gate로 사용하지 않는다. 관리 진단은 다음 조건을
-모두 요구한다.
+원장 배열의 모양이나 `synced_at`을 runtime gate로 사용하지 않는다. 원격 schema/sync 계약에
+맞춘 관리 진단은 다음 조건을 요구한다.
 
-1. 1~3번은 정확히 세 개의 `CHAPTER`이며 stage는 각각 `STRANGER`, `ACQUAINTANCE`,
-   `FLIRTING`이고 turn limit은 NULL이 아니어야 한다.
-2. 4번부터 하나 이상의 `FREE_CHAT`이 중간 누락 없이 이어지며 모두 `DATING`이고 turn limit은
-   NULL이어야 한다.
-3. 모든 행에는 동기화된 title, goal, chapter revision과 동기화 시각이 있어야 한다.
+1. catalog의 `characterUid`와 전체 `chapterUid` 집합이 플랫폼 원장과 같고, UID와 번호가
+   중복되지 않아야 한다.
+2. 각 행은 `(mode = 'FREE_CHAT') = (turn_limit IS NULL)` 계약을 만족해야 한다. 고정 편성 개수나
+   번호별 진입 단계 표는 schema/sync 진단 조건이 아니다. 알려진 `entryStage`이며 같은 원장
+   slot과 일치하는지는 계속 검증한다.
+3. 동기화 대상 행에는 필요한 title, goal, chapter revision과 동기화 시각이 있어야 한다.
 
-이 상태를 만들기 전에 sync gate가 catalog의 `characterUid`와 모든 `chapterUid`를 원장의 UID
-집합과 대조하고, 각 UID가 고유하며 같은 번호, mode와 stage의 슬롯에 속하는지 검증한다.
+기존 기능 checkout의 `chatReady`와 저작 검증은 아직 3+1 편성을 더 엄격하게 요구할 수 있다.
+이는 승인된 완화 정책이 backoffice 통합 Task 3~4에서 해소할 전환 항목이며, api-svc runtime
+gate나 원격 DB 제약으로 되살리지 않는다.
 
 선택적 슬러그의 유무, 중복과 변경은 이 계산에 포함하지 않는다.
 
@@ -242,7 +252,7 @@ UID 기록 → Quest v4 저작·발행 → UID catalog sync → `chatReady` 확�
 | 숫자 `characterId`에 해당하는 로컬 원장 행이 없음 | `404` | 올바른 Admin 응답의 숫자 `id`를 사용한다. |
 | 원장 `characterUid`가 chat-svc에 발행되지 않음 | `422 uid_mismatch` | Quest v4의 캐릭터 UID와 발행 상태를 확인한다. |
 | 캐릭터 UID, 챕터 UID 집합, 슬롯 번호가 원장과 다르거나 UID가 중복됨 | `422 uid_mismatch` | 원장이 발급한 모든 UID를 콘텐츠에 그대로 기록한다. |
-| mode, 진입 단계, title, goal 또는 turn limit이 유효하지 않음 | `422 stage_mismatch` | `CHAPTER`와 `FREE_CHAT`의 mode별 계약을 확인한다. |
+| mode와 nullable turn limit의 조합, title, goal 또는 revision이 유효하지 않음 | `422 stage_mismatch` | `(mode = 'FREE_CHAT') = (turn_limit IS NULL)` 계약과 catalog 내용을 확인한다. |
 | 활성화 시 chapter revision을 포함한 전체 원장이 완전하지 않음 | `422 not_chat_ready` | 모든 행을 다시 발행·동기화하고 `chatReady`를 확인한다. |
 | chat-svc timeout, 비정상 응답 또는 서비스 설정 누락 | `503 catalog_unavailable` | chat-svc 상태와 backoffice의 내부 서비스 설정을 확인한 뒤 재시도한다. |
 

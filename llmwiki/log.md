@@ -123,11 +123,12 @@ LLM maintenance session의 연속성 기준이다. 최근 entry만 유지하고 
 - `aws_s3_prefix` 설정·`_prefixed`·호출자 없는 네 함수·`s3_on` 픽스처를 삭제했다. 같은 정리를 backoffice 레포(PR #1)와 `.env` 레포(PR #1)에 병행했다.
 - ADR-0007 Evidence의 "현행 코드" 서술이 이미 없는 `build_key`를 가리키고 있어 현재 모양(`put_bytes` + `public_url`)으로 고쳤다. 기각 대안으로 적힌 flat `media/{uuid}.ext`는 이력이라 그대로 둔다.
 
-## 2026-09-06 — bubble split raw metadata link 정비
+## 2026-09-06 — Bubble split raw metadata link cleanup
 
 - `raw/2026-07-15-chat-v1-1-bubble-split-task-1.md`의 `related_docs`에서 삭제된 임시 `.superpowers/sdd/task-1-brief.md` 링크를 제거했다. 역사적 본문과 `ADR-0009` 합성 연결은 변경하지 않았으며, 현재 code/test 또는 wiki contract와의 충돌은 없다.
 
-## 2026-09-07 — upstream API 정합화와 slot writer 소유권 충돌 기록
+## 2026-09-07 — Upstream API reconciliation and slot writer ownership contradiction
 
 - 원격 main의 migration·`Character.chat_enabled`·정산 원장을 유지하고, api-svc에서 이미 폐기된 `chapter_sync.py`를 로컬 변경으로 되살리지 않았다. 온보딩 문서의 관계 진행 정본 설명은 최신 코드와 ADR-0017에 맞춰 api-svc 기준으로 정정했다.
 - `docs/character-onboarding.md`와 현재 backoffice의 생성 경로는 backoffice가 모든 `CHAPTER`·`FREE_CHAT` slot UID를 발급한다고 설명하지만, ADR-0017 §8은 seed가 slot 자체를 만들고 backoffice는 내용만 동기화한다고 설명한다. 현재 생성 API와 seed snapshot을 모두 유지했으며, 별도 소유권 결정 없이 쓰기 경로를 제거하거나 동작을 바꾸지 않았다.
+- 편성 규칙에도 별도 전환 불일치가 있다. 기존 가이드와 아직 통합되지 않은 기능 checkout은 3+1 편성을 강제하지만, 원격 `056_chapter_contract_relax`와 원격 backoffice main의 model/sync는 고정 개수·번호별 진입 단계 표를 강제하지 않고 mode와 nullable turn limit의 일치를 편성 형태로 요구한다. 알려진 stage와 원장 slot identity 검증은 유지된다. 사용자 승인된 저작 정책 완화는 후속 backoffice 통합 대상이며, 온보딩의 3+1은 필수 schema 계약이 아니라 기본 생성 template로 정정했다. 어느 writer나 runtime 동작도 이 기록 때문에 변경하지 않았다.
