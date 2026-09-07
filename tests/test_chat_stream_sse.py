@@ -296,7 +296,7 @@ def test_ready_opening_output_ready_seeds_identity_and_legacy_key_gets_no_url(mo
     """저작 첫 마디는 생성 시도가 없다 — `accepted` 없이 `output_ready` 하나로 끝난다.
 
     그 프레임이 스트림의 identity(job·attempt·실행 모드)를 세운다. D2 이전 run 의 스냅샷이 든
-    옛 객체 키 모양의 `audioRef` 는 CDN 주소로 조립하지 않는다 — 객체가 삭제됐으니 `audioUrl: null`.
+    옛 객체 키 모양의 `openingAssetId` 는 CDN 주소로 조립하지 않는다 — 객체가 삭제됐으니 `audioUrl: null`.
     """
     from app.config import get_settings
 
@@ -309,7 +309,7 @@ def test_ready_opening_output_ready_seeds_identity_and_legacy_key_gets_no_url(mo
                 b'id: 7\nevent: output_ready\ndata: {"generationJobId":"gen_1",'
                 b'"runId":"run_1","turnNo":0,"attempt":1,"executionMode":"inline",'
                 b'"segments":[{"segmentId":"character-0","text":"\xec\x95\x88\xeb\x85\x95"}],'
-                b'"source":"pinned","audioRef":"api-svc/characters/2/openings/stage-1.mp3"}\n\n'
+                b'"source":"pinned","openingAssetId":"api-svc/characters/2/openings/stage-1.mp3"}\n\n'
             ),
             state,
         )
@@ -327,7 +327,7 @@ def test_ready_opening_output_ready_seeds_identity_and_legacy_key_gets_no_url(mo
         b'id: 7\nevent: output_ready\ndata: {"generationJobId":"gen_1","turnNo":0,'
         b'"attempt":1,"segments":[{"segmentId":"character-0","text":"\xec\x95\x88\xeb\x85\x95"}],'
         b'"source":"pinned","executionMode":"inline",'
-        b'"audioRef":"api-svc/characters/2/openings/stage-1.mp3",'
+        b'"openingAssetId":"api-svc/characters/2/openings/stage-1.mp3",'
         b'"audioUrl":null}\n\n'
     )
     assert b"runId" not in ready.raw
@@ -358,7 +358,7 @@ def test_ready_opening_with_uuid_audio_ref_leaves_audio_url_null_for_async_resol
                 b'id: 7\nevent: output_ready\ndata: {"generationJobId":"gen_1",'
                 b'"runId":"run_1","turnNo":0,"attempt":1,"executionMode":"inline",'
                 b'"segments":[{"segmentId":"character-0","text":"hi"}],'
-                b'"source":"pinned","audioRef":"' + opening_id.encode() + b'"}\n\n'
+                b'"source":"pinned","openingAssetId":"' + opening_id.encode() + b'"}\n\n'
             ),
             state,
         )
@@ -366,7 +366,7 @@ def test_ready_opening_with_uuid_audio_ref_leaves_audio_url_null_for_async_resol
         get_settings.cache_clear()
 
     assert ready.raw.endswith(
-        b'"audioRef":"' + opening_id.encode() + b'","audioUrl":null}\n\n'
+        b'"openingAssetId":"' + opening_id.encode() + b'","audioUrl":null}\n\n'
     )
     assert opening_asset_id_of(ready) == opening_id
 
@@ -375,7 +375,7 @@ def test_ready_opening_with_uuid_audio_ref_leaves_audio_url_null_for_async_resol
         b'id: 7\nevent: output_ready\ndata: {"generationJobId":"gen_1","turnNo":0,'
         b'"attempt":1,"segments":[{"segmentId":"character-0","text":"hi"}],'
         b'"source":"pinned","executionMode":"inline",'
-        b'"audioRef":"' + opening_id.encode() + b'",'
+        b'"openingAssetId":"' + opening_id.encode() + b'",'
         b'"audioUrl":"https://cdn.example.test/voice-svc/public/openings/' + opening_id.encode() + b'.mp3"}\n\n'
     )
     assert filled.terminal is True and filled.event_id == 7 and filled.generation_job_id == "gen_1"
@@ -420,12 +420,12 @@ def test_ready_opening_with_null_audio_ref_emits_null_url():
         _decoded(
             b'id: 3\nevent: output_ready\ndata: {"generationJobId":"gen_1",'
             b'"turnNo":0,"attempt":1,"segments":[{"segmentId":"s","text":"hi"}],'
-            b'"source":"pinned","audioRef":null}\n\n'
+            b'"source":"pinned","openingAssetId":null}\n\n'
         ),
         state,
     )
 
-    assert b'"audioRef":null,"audioUrl":null' in ready.raw
+    assert b'"openingAssetId":null,"audioUrl":null' in ready.raw
 
 
 def test_bound_opening_replays_output_ready_through_the_regular_path():
@@ -476,7 +476,7 @@ def test_message_stream_never_seeds_identity_from_output_ready():
             _decoded(
                 b'id: 5\nevent: output_ready\ndata: {"generationJobId":"gen_1",'
                 b'"turnNo":1,"attempt":1,"segments":[{"segmentId":"s","text":"hi"}],'
-                b'"audioRef":"chat/openings/x.mp3"}\n\n'
+                b'"openingAssetId":"chat/openings/x.mp3"}\n\n'
             ),
             _contract_state(
                 generation_job_id="gen_1",
@@ -489,8 +489,8 @@ def test_message_stream_never_seeds_identity_from_output_ready():
 def test_ready_opening_with_opening_asset_id_is_the_canonical_name(monkeypatch):
     """chat-svc 는 발행 기록 UUID 를 `openingAssetId` 로 낸다(2026-09-07 이름 변경).
 
-    `audioRef` 는 이름을 바꾸기 전의 같은 값이라 전환기 동안만 폴백으로 읽는다. 둘 다 오면
-    새 이름이 정본이다. 값 자체의 규칙(소문자 canonical UUID)은 같다.
+    옛 이름 `audioRef` 는 더 읽지 않는다(chat-svc 배포 뒤 폴백 제거) — 값이 UUID 여도 무시한다. 둘 다 오면
+    새 이름만 본다. 값 자체의 규칙(소문자 canonical UUID)은 같다.
     """
     from app.config import get_settings
     from app.services.chat_stream.sse import opening_asset_id_of, with_audio_url
@@ -528,7 +528,7 @@ def test_ready_opening_with_opening_asset_id_is_the_canonical_name(monkeypatch):
         + b'.mp3"}\n\n'
     )
 
-    # 둘 다 실리면 새 이름이 이긴다 — 옛 이름의 값이 UUID 여도 그쪽을 보지 않는다.
+    # 옛 이름 `audioRef` 는 값이 UUID 여도 읽지 않고 공개 프레임에 싣지도 않는다(폴백 제거).
     both = normalize_public_frame(
         _decoded(
             b'id: 8\nevent: output_ready\ndata: {"generationJobId":"gen_1",'
@@ -540,6 +540,7 @@ def test_ready_opening_with_opening_asset_id_is_the_canonical_name(monkeypatch):
         _opening_state(),
     )
     assert opening_asset_id_of(both) is None
+    assert b"audioRef" not in both.raw
 
     # 일반 턴의 output_ready 에는 여전히 오프닝 필드가 올 수 없다.
     with pytest.raises(UpstreamProtocolError, match="opening fields"):

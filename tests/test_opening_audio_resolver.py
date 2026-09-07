@@ -212,7 +212,7 @@ async def test_resolve_frame_audio_fills_audio_url_only_for_uuid_openings(monkey
             b'id: 7\nevent: output_ready\ndata: {"generationJobId":"gen_1","runId":"run_1",'
             b'"turnNo":0,"attempt":1,"executionMode":"inline",'
             b'"segments":[{"segmentId":"character-0","text":"hi"}],'
-            b'"source":"pinned","audioRef":"' + audio_ref.encode() + b'"}\n\n'
+            b'"source":"pinned","openingAssetId":"' + audio_ref.encode() + b'"}\n\n'
         )
         import json
 
@@ -240,7 +240,7 @@ async def test_resolve_frame_audio_fills_audio_url_only_for_uuid_openings(monkey
             assert b'"audioUrl":null' in uuid_frame.raw
             resolved = await resolve_frame_audio(uuid_frame, resolver, turn_id="t1")
             assert resolved.raw.endswith(
-                b'"audioRef":"' + OPENING_ID.encode() + b'",'
+                b'"openingAssetId":"' + OPENING_ID.encode() + b'",'
                 b'"audioUrl":"https://cdn.example.test/' + OBJECT_KEY.encode() + b'"}\n\n'
             )
             assert resolved.terminal is True and resolved.event_id == 7
@@ -257,7 +257,7 @@ async def test_resolve_frame_audio_fills_audio_url_only_for_uuid_openings(monkey
 
 
 def test_resolves_the_canonical_opening_asset_id_name(monkeypatch):
-    """chat-svc 의 새 이름 `openingAssetId` 로도 같은 해석을 한다 — `audioRef` 는 전환기 폴백이다."""
+    """chat-svc 의 새 이름 `openingAssetId` 로도 같은 해석을 한다 — 옛 이름 `audioRef` 는 더 읽지 않는다."""
     import json
 
     from app.config import get_settings

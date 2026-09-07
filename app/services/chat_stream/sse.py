@@ -322,11 +322,10 @@ def normalize_public_frame(
         raise UpstreamProtocolError("event followed terminal")
 
     terminal = event in {"output_ready", "failed"}
-    if event == "output_ready" and ("openingAssetId" in data or "audioRef" in data):
+    if event == "output_ready" and "openingAssetId" in data:
         # 저작 첫 마디의 음성. 정본은 voice-svc 오프닝 발행 기록 UUID(`openingAssetId`)다 — 그건 비동기로
         # voice-svc 를 물어야 하므로 여기서는 `audioUrl: null` 자리만 잡고 `resolve_frame_audio` 가 채운다.
-        # `audioRef` 는 이름을 바꾸기 전(2026-09-07 이전 chat-svc)의 같은 값 — 전환기 동안만 읽는다.
-        data["audioUrl"] = _resolve_audio_ref(data.get("openingAssetId", data.get("audioRef")))
+        data["audioUrl"] = _resolve_audio_ref(data["openingAssetId"])
     raw = _canonical_frame(event, frame.event_id, data)
 
     if seeds_identity:
@@ -427,14 +426,10 @@ def _resolve_audio_ref(opening_asset_id: object) -> str | None:
 
 
 def opening_asset_id_of(frame: NormalizedStreamFrame) -> str | None:
-    """오프닝 `output_ready` 가 든 voice-svc 발행 기록 UUID. 아니면 None.
-
-    새 이름 `openingAssetId` 가 정본이다. `audioRef` 는 이름을 바꾸기 전 chat-svc 가 내던 같은 값 —
-    chat-svc 배포가 끝나고 옛 run 스냅샷이 소멸하면 이 폴백을 지운다.
-    """
+    """오프닝 `output_ready` 가 든 voice-svc 발행 기록 UUID(`openingAssetId`). 아니면 None."""
     if frame.event != "output_ready" or frame.data is None:
         return None
-    opening_asset_id = frame.data.get("openingAssetId", frame.data.get("audioRef"))
+    opening_asset_id = frame.data.get("openingAssetId")
     if not is_opening_asset_id(opening_asset_id):
         return None
     return opening_asset_id  # type: ignore[return-value]
@@ -484,9 +479,7 @@ def _validate_operation_contract(
             raise UpstreamProtocolError("turnNo must be a positive integer")
         if event == "output_ready" and "source" in data:
             raise UpstreamProtocolError("message output_ready cannot include source")
-        if event == "output_ready" and (
-            "openingAssetId" in data or "audioRef" in data or "executionMode" in data
-        ):
+        if event == "output_ready" and ("openingAssetId" in data or "executionMode" in data):
             raise UpstreamProtocolError(
                 "message output_ready cannot include opening fields"
             )
@@ -556,12 +549,10 @@ def _normalize_event_data(
                 ).value
             except ValueError as exc:
                 raise UpstreamProtocolError("invalid execution mode") from exc
-        # 발행 기록 UUID 의 이름은 `openingAssetId` 다. 옛 이름 `audioRef` 는 전환기(chat-svc 배포 전)에만 온다 —
-        # 둘 다 실어 나르되 새 이름을 정본으로 본다(`opening_asset_id_of`).
+        # 발행 기록 UUID 의 이름은 `openingAssetId` 다(2026-09-07 이전 이름 `audioRef` 는 chat-svc
+        # 배포 뒤 더 오지 않는다 — 폴백 제거).
         if "openingAssetId" in source:
             common["openingAssetId"] = _required_nullable_string(source, "openingAssetId")
-        if "audioRef" in source:
-            common["audioRef"] = _required_nullable_string(source, "audioRef")
     elif event == "failed":
         common["errorCode"] = _required_string(source, "errorCode")
         common["retryable"] = _required_bool(source, "retryable")
