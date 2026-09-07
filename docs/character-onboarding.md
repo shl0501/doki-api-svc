@@ -269,10 +269,10 @@ background evidence를 제출한다. 별도의 공통 CHARACTER_DIALOGUE/SAFETY_
 
 ## Deployment prerequisites
 
-최종 owner schema head는 platform api-svc의 `057_drop_stage_opening_columns`와 chat-svc의
+최종 owner schema head는 platform api-svc의 `058_file_store_service_prefix`와 chat-svc의
 `0007_authoring_workspace`다. backoffice는 chat schema consumer/writer이지 새 migration owner가
 아니다. 이 작업은 live RDS를 조회하거나 migration하지 않았으므로 배포 직전에 두 owner head와 구
-authoring migration의 미배포 전제를 확인한다. 전제가 다르면 rollout을 중단한다. platform `057`
+authoring migration의 미배포 전제를 확인한다. 전제가 다르면 rollout을 중단한다. platform `057_drop_stage_opening_columns`
 downgrade는 opening column을 다시 만들지만 삭제된 값은 복구하지 못한다.
 
 ## 오류 매핑
