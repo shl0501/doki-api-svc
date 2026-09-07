@@ -21,7 +21,7 @@ source_refs:
     path: "llmwiki/raw/2026-07-09-backend2-reconstruction-and-phase-a.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-07-15"
+updated_at: "2026-09-07"
 ---
 # LLMWiki Maintenance Log
 
@@ -122,3 +122,10 @@ LLM maintenance session의 연속성 기준이다. 최근 entry만 유지하고 
 - 배포 실패 조사(deployments #113/#114, `DEBUG` 중복)에서 `.env`의 `AWS_S3_PREFIX=`(빈 값)가 SSM으로 올라갈 수 없다는 사실이 드러나 접두어의 실체를 확인했다: 버킷 `dokilabs-media-prod`는 `characters/`·`tts/`가 루트이고 `media/`는 0개, 시드의 `file_store.key` 1,682행도 접두어 없음. 이 서비스는 접두어를 쓰는 함수(`upload`·`list_assets`·`delete_asset`·`asset_prefix`)를 어디서도 부르지 않았고(관리자 업로드는 backoffice 레포로 이관), 실제 쓰기 경로 `put_bytes`는 키를 그대로 쓴다.
 - `aws_s3_prefix` 설정·`_prefixed`·호출자 없는 네 함수·`s3_on` 픽스처를 삭제했다. 같은 정리를 backoffice 레포(PR #1)와 `.env` 레포(PR #1)에 병행했다.
 - ADR-0007 Evidence의 "현행 코드" 서술이 이미 없는 `build_key`를 가리키고 있어 현재 모양(`put_bytes` + `public_url`)으로 고쳤다. 기각 대안으로 적힌 flat `media/{uuid}.ext`는 이력이라 그대로 둔다.
+
+## 2026-09-07 — Durable Finalization
+
+- 사용자가 선택한 추천 범위를 [raw source](raw/2026-09-07-durable-call-finalization.md)에 기록하고 [ADR-0017](decisions/ADR-0017-conversation-progression-ownership.md)에 합성했다.
+- 메모리 예약과 정산 outbox에 관한 기존 문장을 현재 결정에 맞췄다. api-svc의 영속 pull 작업, 통화와 run의 내부 연결, DB 시각과 lease, 명시적 종료와 자동 정산의 구분을 명시했다.
+- 공개 iOS 완료 계약과 미연결 통화의 처리 한계를 기록하고, migration 059에 해당하는 스키마·ERD·API 문서를 갱신했다. ADR은 변경 검토를 위해 draft로 전환했다.
+- 문서 검증에서 기존 raw 문서의 로컬 임시 task-brief 링크가 끊어진 것을 확인하여, 동일 작업의 저장된 계획 문서로 연결을 고쳤다. 과거 원문 본문은 유지했다.

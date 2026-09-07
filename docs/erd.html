@@ -353,6 +353,40 @@ a { color: var(--accent); }
   </div>
 </div>
 
+<h3>Durable finalization · migration 059</h3>
+<p class="section-sub">아래 두 테이블은 api-svc가 소유하는 런타임 상태입니다. 통화와 run의 연결은 내부 정산에만 사용하며 공개 통화 재개 계약은 추가하지 않습니다. 콘텐츠 seed에는 포함하지 않습니다.</p>
+<div class="erd-grid">
+  <div class="tbl is-new">
+    <div class="tname">chat_run_finalization</div>
+    <ul class="cols">
+      <li class="pk"><span class="cname">run_id</span><span class="ctype">VARCHAR(128) PK</span></li>
+      <li class="fk"><span class="cname">member_id · character_id</span><span class="ctype">FK · CASCADE</span></li>
+      <li><span class="cname">chapter_uid · affinity_base</span><span class="ctype">UUID · JSONB</span></li>
+      <li><span class="cname">state · force_finalize</span><span class="ctype">idle / pending / running / succeeded · BOOL</span></li>
+      <li><span class="cname">close_without_settlement</span><span class="ctype">BOOL DEFAULT false</span></li>
+      <li><span class="cname">request_version · claimed_version</span><span class="ctype">INT · INT NULL</span></li>
+      <li><span class="cname">requested_turn_no · attempt_count</span><span class="ctype">INT NULL · INT</span></li>
+      <li><span class="cname">available_at · lease_until</span><span class="ctype">TIMESTAMPTZ</span></li>
+      <li><span class="cname">lease_token · last_error_code</span><span class="ctype">UUID · VARCHAR(64)</span></li>
+      <li><span class="cname">settlement</span><span class="ctype">JSONB NULL</span></li>
+      <li><span class="cname">created_at · updated_at · completed_at</span><span class="ctype">TIMESTAMPTZ</span></li>
+    </ul>
+    <p class="tnote">DB 시각으로 lease를 획득하고 token을 확인한 작업자만 결과를 반영합니다. run별 원장·호감도·진행·완료 캐시는 한 트랜잭션에서 반영합니다. 자동 정산 완료만으로 통화를 종료하지 않습니다.</p>
+  </div>
+  <div class="tbl is-new">
+    <div class="tname">call_finalization_intent</div>
+    <ul class="cols">
+      <li class="pk"><span class="cname">call_id</span><span class="ctype">PK / FK → video_chatting.id · CASCADE</span></li>
+      <li class="fk"><span class="cname">run_id</span><span class="ctype">UNIQUE NULL / FK → chat_run_finalization.run_id</span></li>
+      <li><span class="cname">end_requested_at · completed_at</span><span class="ctype">TIMESTAMPTZ NULL</span></li>
+      <li class="fk"><span class="cname">call_end_history_id</span><span class="ctype">FK → chatting_history.id · SET NULL</span></li>
+      <li><span class="cname">created_at</span><span class="ctype">TIMESTAMPTZ</span></li>
+    </ul>
+    <p class="tnote">확인된 run에 대해서만 명시적 종료 요청을 수락합니다. 종료 시각과 call_end 마커 시각은 같으며, 같은 통화의 재시도는 저장된 결과를 반환합니다.</p>
+  </div>
+</div>
+<p class="section-sub"><code>chat_stream_turn.video_chatting_id</code>는 nullable FK로 <code>video_chatting.id</code>를 참조합니다(ON DELETE SET NULL, index 포함). 원격 run 생성 전 통화를 고정하여 늦게 도착한 응답이 새 통화에 연결되지 않도록 합니다. 동일 회원·캐릭터의 종료·정산·새 통화·abandon은 공통 잠금 순서를 사용합니다.</p>
+
 <!-- ═══════ 4. 쇼츠 ═══════ -->
 <h2><span class="section-no">4</span>쇼츠 Shorts</h2>
 <p class="section-sub">캐릭터 영상을 인스타그램 릴스처럼 연속 재생하는 탭. 피드가 제품 범위에서 빠지면서 <strong>post·post_like·post_media는 삭제</strong>하고 쇼츠 전용 테이블로 재정의했습니다.</p>

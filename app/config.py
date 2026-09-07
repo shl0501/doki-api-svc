@@ -3,6 +3,7 @@ from pathlib import Path
 from typing import Literal
 
 from pydantic import model_validator
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL
 
@@ -100,6 +101,7 @@ class Settings(BaseSettings):
     voice_service_url: str = ""
     voice_service_token: str = ""
     # 턴 하나는 대사 생성이 끝나야 해서 훨씬 길다.
+    call_finalization_poll_seconds: float = Field(default=1.0, gt=0)
     chat_svc_turn_timeout_seconds: float = 45.0
 
     # --- chat-svc 대화 SSE 중계 ---

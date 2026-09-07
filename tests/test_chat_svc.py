@@ -72,6 +72,7 @@ async def test_finalize_run_maps_settlement_fields():
         return httpx.Response(
             200,
             json={
+                "runId": "run-1", "chapterUid": str(_UID),
                 "settlement": {"outcome": "PASS", "reasonCodes": ["MISSION_DONE"]},
                 "relationship": {"axes": {"trust": 3}},
                 # 우리가 읽지 않는 키. 와도 무시된다.
@@ -210,32 +211,38 @@ async def test_is_usable_branches():
         await client.aclose()
 
 
-# ─────────────────── 배경 태스크 레지스트리 정리 ───────────────────
+async def test_open_recovery_get_failure_queues_check_without_forcing_judgment(
+    db_session_factory, monkeypatch
+):
+    from app.models import ChatRunFinalization
+    from tests.services.test_call_finalization import seed
 
+    async with db_session_factory() as db:
+        _, identity, _ = await seed(db)
+        await db.commit()
 
-async def test_finished_finalize_task_is_reaped_from_registry(monkeypatch):
-    async def quick(member_id, character_id, run_id, turn_no):
-        return None
+    def handler(request):
+        if request.url.path == "/v1/runs/run-A":
+            return httpx.Response(200, json={})
+        return httpx.Response(200, json={"chapters": [{"activeRunId": "run-A"}]})
 
-    monkeypatch.setattr(chat_svc, "_finalize_exhausted", quick)
-    chat_svc.schedule_finalize(1, 2, "run-1")
-    task = chat_svc._finalizes[(1, 2)]
-    await task
-    # done 콜백은 루프 한 바퀴 뒤에 돈다.
-    await asyncio.sleep(0)
-    assert (1, 2) not in chat_svc._finalizes
+    async def pending(*args):
+        return False
 
-
-async def test_failed_reset_task_is_logged_and_reaped(monkeypatch, caplog):
-    async def boom(member_id, ledger_character_id, character_uid):
-        raise RuntimeError("boom")
-
-    monkeypatch.setattr(chat_svc, "_close_active_run", boom)
-    with caplog.at_level(logging.ERROR, logger="app.services.character.chat_svc"):
-        chat_svc.reset_for_new_call(1, 2, _UID)
-        task = chat_svc._resets[(1, _UID)]
-        await asyncio.gather(task, return_exceptions=True)
-        await asyncio.sleep(0)
-
-    assert (1, _UID) not in chat_svc._resets
-    assert any("chat_svc.reset_failed" in r.getMessage() for r in caplog.records)
+    monkeypatch.setattr("app.db.session.AsyncSessionLocal", db_session_factory)
+    monkeypatch.setattr(chat_svc, "await_finalize", pending)
+    client, rest = _injected(handler)
+    chat_svc.set_transport(rest)
+    try:
+        assert (
+            await chat_svc._open_run(
+                identity.member_id, identity.character_id, _UID, prefix="test"
+            )
+            is None
+        )
+        async with db_session_factory() as db:
+            job = await db.get(ChatRunFinalization, identity.run_id)
+            assert job.state == "pending" and not job.force_finalize
+    finally:
+        chat_svc.set_transport(None)
+        await client.aclose()

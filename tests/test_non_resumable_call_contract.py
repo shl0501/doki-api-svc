@@ -28,7 +28,8 @@ def test_persistence_has_no_resume_binding_or_snapshot():
         "reason_codes",
     ):
         assert column not in VideoChatting.__table__.c
-    assert "video_chatting_id" not in ChatStreamTurn.__table__.c
+    assert ChatStreamTurn.__table__.c.video_chatting_id.nullable
+    assert {fk.target_fullname for fk in ChatStreamTurn.__table__.c.video_chatting_id.foreign_keys} == {"video_chatting.id"}
 
 
 def test_resume_only_backend_files_are_absent():

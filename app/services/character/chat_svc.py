@@ -1,25 +1,15 @@
-"""chat-svc 위임 — 관계 진행의 정본을 chat-svc 에 둔다.
+"""Transport and response normalization for API-owned conversation progression.
 
-chat-svc 는 챕터 3장(친해지기 → 썸타기 → 고백하기)을 돌리고 그 끝에서 **결정론으로**
-정산한다. 우리 `member_character.stage` 와 같은 축이고, 판정은 저쪽이 훨씬 정교하다
-(증거 누적 · 4축 평가 · `ChapterJudge`). 그래서 정본을 저쪽에 넘기고 이쪽은 미러로 둔다.
-
-> ⚠️ **이 방향은 뒤집히기로 결정됐다 — ADR-0017.** 관계 진행의 정본은 api-svc 가 갖고,
-> chat-svc 는 run 결과의 판정과 응답 생성만 한다. 이 모듈이 chat-svc 의 journey 를 정본으로
-> 삼는 지금 모양은 그 이행 순서 4단계에서 바뀐다. 그때까지는 현행이 유효하다.
-> (ADR-0015 는 ADR-0017 로 대체됐다 — 소유권 원칙만 살아남고 메커니즘은 폐기됐다.)
-
-`character.chat_enabled` 가 켜진 캐릭터만 호출부에서 이 모듈로 위임한다 — 편성의 모양
-(게이트 챕터 몇 개, 자유 통화가 있는지)은 더 이상 게이트의 근거가 아니다.
-서비스 경계에는 원장의 character UID와 journey가 반환한 chapter UID만 전달한다.
+chat-svc owns generation and judgment. API durable run jobs own retry, result
+application, and explicit call completion, using immutable run/chapter identity.
 """
 
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
 import logging
 import uuid
+from dataclasses import dataclass
 
 from app.config import get_settings
 from app.services.character import relationship
@@ -78,6 +68,8 @@ class Settlement:
     #: 필드를 남겨 두는 이유는 앱 응답 계약(`final_dialogue`)이 이미 nullable 이라
     #: 지우면 계약만 흔들고 얻는 게 없기 때문이다.
     dialogue: str | None = None
+    run_id: str | None = None
+    chapter_uid: uuid.UUID | None = None
 
 
 async def finalize_run(member_id: int, run_id: str) -> Settlement | None:
@@ -85,16 +77,43 @@ async def finalize_run(member_id: int, run_id: str) -> Settlement | None:
     body = await _finalize_raw(member_id, run_id)
     if body is None:
         return None
-    # 다음에 열릴 챕터는 우리가 정한다 — 정산 원장과 카탈로그로 계산하므로
-    # chat-svc 의 `unlockedChapterUid` 를 읽지 않는다(ADR-0017).
-    settlement = body.get("settlement") or {}
-    return Settlement(
-        passed=(settlement.get("outcome") == "PASS"),
-        axes=(body.get("relationship") or {}).get("axes") or None,
-        reason_codes=tuple(settlement.get("reasonCodes") or ()),
-        # 정산 전용 finalize 는 이 키를 안 보낸다. 옛 응답과 섞여도 되도록 읽기는 한다.
-        dialogue=body.get("characterDialogue"),
-    )
+    return normalize_settlement(body, run_id=run_id)
+
+
+def normalize_settlement(body: dict, *, run_id: str) -> Settlement | None:
+    try:
+        settlement = body["settlement"]
+        outcome = settlement["outcome"]
+        chapter_uid = uuid.UUID(body["chapterUid"])
+        actual_run_id = body["runId"]
+        axes = (body.get("relationship") or {}).get("axes")
+        reasons = settlement.get("reasonCodes")
+        dialogue = body.get("characterDialogue")
+        if outcome not in ("PASS", "FAIL") or actual_run_id != run_id:
+            return None
+        if axes is not None and (
+            not isinstance(axes, dict)
+            or any(
+                not isinstance(k, str) or type(v) is not int for k, v in axes.items()
+            )
+        ):
+            return None
+        if not isinstance(reasons, list) or any(
+            not isinstance(value, str) for value in reasons
+        ):
+            return None
+        if dialogue is not None and not isinstance(dialogue, str):
+            return None
+        return Settlement(
+            outcome == "PASS",
+            axes,
+            tuple(reasons),
+            dialogue,
+            actual_run_id,
+            chapter_uid,
+        )
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return None
 
 
 async def _finalize_raw(member_id: int, run_id: str) -> dict | None:
@@ -108,7 +127,7 @@ async def _finalize_raw(member_id: int, run_id: str) -> dict | None:
         res = await _rest().post(
             ChatSvcRest.run_path(run_id, "finalize"),
             member_id=member_id,
-            json={"clientActionId": uuid.uuid4().hex},
+            json={"clientActionId": uuid.uuid5(uuid.NAMESPACE_URL, "api-svc:finalize:" + run_id).hex},
             # 정산은 4축 평가라 수십 초가 걸린다 — 조회용 3초로는 반드시 끊긴다.
             timeout=get_settings().chat_svc_turn_timeout_seconds,
         )
@@ -137,7 +156,7 @@ async def close_run_on_exit(member_id: int, run_id: str) -> bool:
     mode가 아니라 chat-svc 계약의 `chapter.turnLimit` 부재 여부다.
 
     실패해도 로컬 통화 종료 자체는 막지 않는다. 사용자는 이미 나가는 중이며,
-    호출부는 기존 정책대로 실패를 로그로만 남긴다.
+    durable 작업은 실패를 기록하고 같은 run의 종료를 재시도한다.
     """
     rest = _rest()
     if not rest.configured:
@@ -210,93 +229,8 @@ async def active_run(member_id: int, character_uid: uuid.UUID) -> str | None:
 # 통화에 새로 들어오면 지난 판의 대화가 이어지면 안 된다. 남은 턴도 지난 판이
 # 깎아 먹은 채로 시작한다(15턴 중 8턴 남은 상태로 시작하는 식).
 #
-# chat-svc 는 run 을 버리는 API 가 없다 — 활성 run 이 있으면 새 세션을 열어도 같은
-# run 을 돌려준다. 접는 유일한 방법이 정산이다. 그래서 여기서 정산해 접는다.
-# 정산은 수십 초가 걸리므로 통화 시작을 막지 않고 배경에서 돌리고, 첫 턴이
-# 그 사이에 오면 `ensure_run` 이 끝날 때까지 기다린다.
-
-#: (member_id, character_uid) -> 진행 중인 정산 작업.
-_resets: dict[tuple[int, uuid.UUID], asyncio.Task] = {}
-
-
-def _reap(registry: dict[tuple[int, uuid.UUID], asyncio.Task], key: tuple[int, uuid.UUID], label: str):
-    """배경 태스크가 끝나면 레지스트리에서 지우고, 죽었으면 그 이유를 남긴다.
-
-    **실패를 삼키지 않는다.** 배경 태스크는 예외가 나도 아무도 안 본다. 실제로
-    삭제된 함수를 부르고 있었는데(NameError) 조용히 죽어, 통화를 새로 시작해도
-    지난 판이 안 접히고 대화가 이어졌다.
-
-    정리도 같은 자리에서 한다 — 끝난 태스크를 안 지우면 (member, character) 키가
-    프로세스 수명 동안 무한히 쌓인다. 같은 키에 새 태스크가 이미 들어섰을 수
-    있으므로 **내 태스크일 때만** 지운다.
-    """
-
-    def _done(task: asyncio.Task) -> None:
-        if registry.get(key) is task:
-            registry.pop(key, None)
-        if task.cancelled():
-            return
-        if (error := task.exception()) is not None:
-            logger.error("chat_svc.%s_failed", label, exc_info=error)
-
-    return _done
-
-
-def reset_for_new_call(
-    member_id: int, ledger_character_id: int, character_uid: uuid.UUID
-) -> None:
-    """새 통화가 시작됐다. 진행 중인 챕터 run 을 접는다. 실패해도 통화는 진행된다."""
-    key = (member_id, character_uid)
-    running = _resets.get(key)
-    if running is not None and not running.done():
-        return
-    task = asyncio.create_task(
-        _close_active_run(member_id, ledger_character_id, character_uid)
-    )
-    task.add_done_callback(_reap(_resets, key, "reset"))
-    _resets[key] = task
-
-
-async def _close_active_run(
-    member_id: int, ledger_character_id: int, character_uid: uuid.UUID
-) -> None:
-    rest = _rest()
-    if not rest.configured:
-        return
-    try:
-        res = await rest.get(rest.journey_path(str(character_uid)), member_id=member_id)
-        if res is None or res.status_code != 200:
-            return
-        run_id = next(
-            (
-                c["activeRunId"]
-                for c in (res.json().get("chapters") or [])
-                if c.get("activeRunId")
-            ),
-            None,
-        )
-        if run_id is None:
-            return
-        got = await rest.get(ChatSvcRest.run_path(run_id), member_id=member_id)
-        used = (
-            ((got.json().get("turn") or {}).get("used") or 0)
-            if got is not None and got.status_code == 200
-            else 1
-        )
-    except Exception:  # noqa: BLE001
-        logger.warning(
-            "chat_svc.reset_lookup_failed character_uid=%s", character_uid, exc_info=True
-        )
-        return
-
-    # 한 마디도 안 한 run 은 이미 새 판이다. 접으면 멀쩡한 판을 실패로 만든다.
-    if used == 0:
-        return
-    logger.info("chat_svc.reset run=%s used=%s → 정산", run_id, used)
-    await _accumulate(
-        member_id, ledger_character_id, run_id, await _finalize_raw(member_id, run_id)
-    )
-
+# 기존 run의 정산과 무정산 종료는 API의 durable 작업으로 처리한다.
+# 새 run을 열기 전에 그 작업이 끝났는지 확인하여 이전 run을 재사용하지 않는다.
 
 async def ensure_run(
     member_id: int, ledger_character_id: int, character_uid: uuid.UUID
@@ -305,8 +239,10 @@ async def ensure_run(
 
     journey 의 `activeRunId` 를 먼저 본다 — 열린 run 이 있는데 새로 만들면 409 다.
     """
-    await _settle_pending(member_id, character_uid)
-    await await_finalize(member_id, ledger_character_id)
+    if not _rest().configured:
+        return None
+    if not await await_finalize(member_id, ledger_character_id):
+        return None
     return await _open_run(
         member_id, ledger_character_id, character_uid, prefix="chat_svc"
     )
@@ -379,27 +315,13 @@ async def ensure_run_for_stream(
     member_id: int, ledger_character_id: int, character_uid: uuid.UUID
 ) -> str | None:
     """대화 SSE 가 쓸 run. 접히는 중이거나 정산 중인 판이 있으면 기다린 뒤 연다."""
-    await _settle_pending(member_id, character_uid)
-    await await_finalize(member_id, ledger_character_id)
+    if not _rest().configured:
+        return None
+    if not await await_finalize(member_id, ledger_character_id):
+        return None
     return await _open_run(
         member_id, ledger_character_id, character_uid, prefix="chat_stream"
     )
-
-
-async def _settle_pending(member_id: int, character_uid: uuid.UUID) -> None:
-    """이 사람·이 캐릭터 UID에 걸린 통화 reset이 끝나기를 기다린다.
-
-    일반 대화와 SSE가 모두 이 대기를 지킨다. 턴 소진 정산은 로컬 ledger ID로
-    별도 대기하며, reset registry에는 서비스 경계의 canonical UID만 사용한다.
-    """
-    # 새 통화가 지난 판을 접는 중이면 끝날 때까지. 안 기다리면 접히는 도중의 run 을
-    # 집어서 첫 마디가 지난 판에 들어간다.
-    pending = _resets.get((member_id, character_uid))
-    if pending is not None and not pending.done():
-        try:
-            await pending
-        except Exception:  # noqa: BLE001
-            pass
 
 
 async def _voice_set_for(character_id: int) -> str | None:
@@ -407,8 +329,7 @@ async def _voice_set_for(character_id: int) -> str | None:
 
     레거시 컬럼명은 `voice.voice_set`이지만 값은 voice 이름이 아니라 UUID다.
     미지정·조회 실패는 None — 세션은 음성 없이 열리고(자막 폴백) 통화 자체를
-    막지 않는다. 여기서 새 세션을 여는 이유는 `_accumulate`와 같다 — 이 경로는
-    요청 세션 밖(SSE·배경)에서도 불린다.
+    막지 않는다. 이 경로는 요청 세션 밖에서도 불리므로 별도 세션을 연다.
     """
     from sqlalchemy import select
 
@@ -475,11 +396,11 @@ async def _open_run(
     *,
     prefix: str,
 ) -> str | None:
-    """열린 run 을 찾거나, journey 상태로 고른 챕터로 새로 연다.
+    """열린 run을 찾거나 API 관계 단계로 고른 챕터로 새로 연다.
 
     **챕터 이름을 조립하지 않는다.** 캐릭터마다 명명이 다르고(`FIRST_MEETING_CAFE` vs
     `PARK_SERA_FIRST_MEETING_CLUB`) 콘텐츠 개정 때마다 바뀐다. chat-svc 가 내려준
-    상태만 보고 고른다.
+    UID와 API 카탈로그로 고른다.
     """
     rest = _rest()
     if not rest.configured:
@@ -508,14 +429,14 @@ async def _open_run(
             # 열려 있다고 다 쓸 수 있는 게 아니다. 턴을 다 쓴 run 은 RESOLVING 으로
             # 넘어가 대사를 더 못 받는다.
             if await _is_usable(member_id, run_id):
+                if not await _remember_base(member_id, ledger_character_id, run_id):
+                    return None
                 return run_id
             logger.info("%s.run_exhausted run=%s → 정산", prefix, run_id)
-            await _accumulate(
-                member_id,
-                ledger_character_id,
-                run_id,
-                await _finalize_raw(member_id, run_id),
-            )
+            if not await enqueue_run(member_id, ledger_character_id, run_id):
+                return None
+            if not await await_finalize(member_id, ledger_character_id):
+                return None
             break
 
         # 열린 run 이 없다(또는 방금 정산했다). 어느 챕터를 열지는 **우리가 정한다**
@@ -564,168 +485,113 @@ async def _open_run(
             logger.warning("%s.session_no_run keys=%s", prefix, list(body))
             return None
         # 새로 연 판의 시작 4축을 적어 둔다. 이게 없으면 끝날 때 성과를 못 구한다.
-        await _remember_base(member_id, ledger_character_id, run_id)
+        if not await _remember_base(member_id, ledger_character_id, run_id):
+            return None
         return run_id
     except Exception:  # noqa: BLE001
         logger.warning("%s.session_failed chapter=%s", prefix, chapter, exc_info=True)
         return None
 
 
-async def _accumulate(
-    member_id: int, character_id: int, run_id: str, body: dict | None
-) -> None:
-    """정산 하나를 반영한다 — 호감도 누적과 단계 상승을 한 트랜잭션에서.
+async def resolve_run_identity(member_id: int, character_id: int, run_id: str):
+    """Read actual run context. Recovery axes are never used as an initial baseline."""
+    from sqlalchemy import select
 
-    여기서 세션을 새로 연다. 이 경로들(배경 정산 · 턴 소진 감지)은 요청 세션이
-    없거나 이미 커밋된 뒤라, 부르는 쪽 세션에 얹으면 안 된다.
-
-    `run_id` 로 원장을 거치므로 같은 판을 두 번 반영하지 않는다(ADR-0017) — 이 경로와
-    `end_call` 이 같은 run 을 정산할 창이 실재한다.
-    """
-    if not body:
-        return
     from app.db.session import AsyncSessionLocal
-    from app.services.character import chapter_catalog
+    from app.models.character.character import Character
+    from app.services.conversation.finalization_types import RunIdentity
 
-    axes = (body.get("relationship") or {}).get("axes") or None
-    passed = (body.get("settlement") or {}).get("outcome") == "PASS"
-    try:
-        async with AsyncSessionLocal() as db:
-            stage = await relationship.get_stage(
-                db, member_id=member_id, character_id=character_id
-            )
-            chapter = await chapter_catalog.chapter_for_stage(db, character_id, stage)
-            if chapter is None:
-                logger.warning(
-                    "affinity.no_chapter member=%s character=%s stage=%s",
-                    member_id, character_id, stage,
-                )
-                return
-            applied = await relationship.apply_settlement(
-                db,
-                member_id=member_id,
-                character_id=character_id,
-                run_id=run_id,
-                chapter_uid=chapter.chapter_uid,
-                passed=passed,
-                axes=axes,
-            )
-            await db.commit()
-        logger.info(
-            "settlement.applied member=%s character=%s run=%s passed=%s new=%s",
-            member_id, character_id, run_id, passed, applied,
+    async with AsyncSessionLocal() as db:
+        character_uid = await db.scalar(
+            select(Character.character_uid).where(Character.id == character_id)
         )
-    except Exception:  # noqa: BLE001 — 정산 반영 실패가 통화를 깨면 안 된다
-        logger.warning("affinity.settle_failed member=%s run=%s", member_id, run_id, exc_info=True)
-
-
-async def _remember_base(member_id: int, character_id: int, run_id: str) -> None:
-    """판이 열렸다. 시작 4축을 적어 둔다. 끝날 때 이 값을 빼서 성과를 구한다."""
-    rest = _rest()
-    if not rest.configured:
-        return
-    from app.db.session import AsyncSessionLocal
-
+    body = await _run_body(member_id, run_id)
+    if (
+        character_uid is None
+        or not isinstance(body, dict)
+        or body.get("characterUid") != str(character_uid)
+    ):
+        return None
+    if not isinstance(body, dict) or body.get("runId") != run_id:
+        return None
     try:
-        res = await rest.get(ChatSvcRest.run_path(run_id), member_id=member_id)
-        if res is None or res.status_code != 200:
-            return
-        axes = (res.json().get("relationship") or {}).get("axes") or {}
-        if not axes:
-            return
-        async with AsyncSessionLocal() as db:
-            await relationship.start_run(
-                db, member_id=member_id, character_id=character_id, axes=axes
-            )
-            await db.commit()
-    except Exception:  # noqa: BLE001
-        logger.warning("affinity.base_failed run=%s", run_id, exc_info=True)
+        chapter_uid = uuid.UUID(body["chapterUid"])
+    except (KeyError, ValueError, TypeError):
+        return None
+    axes = (body.get("relationship") or {}).get("axes")
+    used = (body.get("turn") or {}).get("used")
+    has_user_turns = any(
+        message.get("role") == "user" for message in body.get("messages", [])
+    )
+    initial = (
+        dict(axes)
+        if type(used) is int
+        and used == 0
+        and not has_user_turns
+        and isinstance(axes, dict)
+        and all(isinstance(k, str) and type(v) is int for k, v in axes.items())
+        else None
+    )
+    return RunIdentity(run_id, member_id, character_id, chapter_uid, initial)
 
 
-# ─────────────────────── 턴을 다 쓴 판의 정산 ───────────────────────
-#
-# 챕터는 10턴이고(chat-svc `CHAPTER_TURN_LIMIT`), 마지막 턴의 대사가 다 나가면
-# 그 판은 더 받을 게 없다. 그때 `/finalize` 를 불러야 PASS/FAIL 이 확정되고 다음
-# 챕터가 열린다 — 안 부르면 판이 RESOLVING 에 갇혀 다음 대화가 시작되지 않는다.
-#
-# **기다리지 않는다.** 정산은 4축 평가라 수십 초가 걸리는데, 사용자는 마지막 대사를
-# 바로 봐야 한다. 배경으로 돌리고 대사는 즉시 돌려준다.
-#
-# 중복 방지는 (member_id, character_id) 키의 프로세스 지역 레지스트리로 한다.
-# 이건 최적화일 뿐 정합성의 경계가 아니다 — 정본은 chat-svc 의 정산 멱등성이다.
-_finalizes: dict[tuple[int, int], asyncio.Task] = {}
+async def _remember_base(member_id: int, character_id: int, run_id: str) -> bool:
+    from app.db.session import AsyncSessionLocal
+    from app.services.conversation.finalization import register_run
+
+    identity = await resolve_run_identity(member_id, character_id, run_id)
+    if identity is None:
+        return False
+    async with AsyncSessionLocal() as db:
+        await register_run(db, identity=identity)
+        await db.commit()
+    return True
 
 
-def schedule_finalize(
-    member_id: int, character_id: int | None, run_id: str, *, turn_no: int | None = None
-) -> None:
-    """턴을 다 쓴 판을 배경에서 정산한다. 이미 도는 게 있으면 아무것도 안 한다.
+async def enqueue_run(
+    member_id: int, character_id: int | None, run_id: str, *, force=False, turn_no=None
+) -> bool:
+    from app.db.session import AsyncSessionLocal
+    from app.models.chatting.chat_run_finalization import ChatRunFinalization
+    from app.services.conversation.finalization import (
+        lock_pair,
+        register_run,
+        request_run,
+    )
 
-    `character_id` 가 없으면 중복을 막을 키가 없어 예약하지 않는다. 그래도 손해는
-    없다 — 다음 `ensure_run` 이 닫힌 판을 보고 정산한다(그쪽이 복구 운전자다).
-    """
     if character_id is None:
-        return
-    key = (member_id, character_id)
-    running = _finalizes.get(key)
-    if running is not None and not running.done():
-        return
-    logger.info(
-        "chat_svc.finalize_scheduled run=%s turn=%s", run_id, turn_no if turn_no else "-"
+        return False
+    # Normal producers registered before generation. A transient identity GET must
+    # not discard the now-confirmed terminal work for a known run.
+    async with AsyncSessionLocal() as db:
+        await lock_pair(db, member_id, character_id)
+        row = await db.get(ChatRunFinalization, run_id)
+        if row is not None:
+            if (row.member_id, row.character_id) != (member_id, character_id):
+                raise ValueError("RUN_IDENTITY_CONFLICT")
+            await request_run(db, run_id=run_id, force=force, turn_no=turn_no)
+            await db.commit()
+            return True
+    identity = await resolve_run_identity(member_id, character_id, run_id)
+    if identity is None:
+        return False
+    async with AsyncSessionLocal() as db:
+        await register_run(db, identity=identity)
+        await request_run(db, run_id=run_id, force=force, turn_no=turn_no)
+        await db.commit()
+    return True
+
+
+async def await_finalize(member_id: int, character_id: int) -> bool:
+    from app.db.session import AsyncSessionLocal
+    from app.services.conversation.finalization_worker import wait_for_pair
+
+    return await wait_for_pair(
+        AsyncSessionLocal,
+        member_id=member_id,
+        character_id=character_id,
+        timeout_seconds=get_settings().chat_svc_turn_timeout_seconds,
     )
-    task = asyncio.create_task(
-        _finalize_exhausted(member_id, character_id, run_id, turn_no)
-    )
-    task.add_done_callback(_reap(_finalizes, key, "finalize_task"))
-    _finalizes[key] = task
-
-
-async def await_finalize(member_id: int, character_id: int) -> None:
-    """이 사람·이 캐릭터의 배경 정산이 돌고 있으면 끝날 때까지 기다린다.
-
-    새 판을 열기 전에 불러야 한다. 정산이 끝나야 journey 가 다음 챕터를 열어 준다.
-    """
-    running = _finalizes.get((member_id, character_id))
-    if running is not None and not running.done():
-        try:
-            await running
-        except Exception:  # noqa: BLE001 — 정산 실패가 새 판을 막으면 안 된다
-            pass
-
-
-async def _finalize_exhausted(
-    member_id: int, character_id: int, run_id: str, turn_no: int | None
-) -> None:
-    """정말 다 쓴 판인지 확인하고 정산한다.
-
-    호출부는 대사 하나만 보고 부르므로 여기서 한 번 더 본다. `chapter.turnLimit` 과
-    맞춰 보는 이유는 턴 예산이 chat-svc 코드 소유라 앱이 알 수 없기 때문이다.
-    """
-    try:
-        body = await _run_body(member_id, run_id)
-        if body is None:
-            logger.info("chat_svc.finalize_skip_unreadable run=%s", run_id)
-            return
-
-        limit = (body.get("chapter") or {}).get("turnLimit")
-        remaining = _remaining_turns(body)
-        exhausted = (
-            (turn_no is not None and isinstance(limit, int) and turn_no >= limit)
-            or remaining == 0
-            or not _run_usable(body)
-        )
-        if not exhausted:
-            logger.info(
-                "chat_svc.finalize_skip_active run=%s turn=%s/%s remaining=%s",
-                run_id, turn_no, limit, remaining,
-            )
-            return
-
-        body = await _finalize_raw(member_id, run_id)
-        logger.info("chat_svc.finalize_done run=%s ok=%s", run_id, bool(body))
-        await _accumulate(member_id, character_id, run_id, body)
-    except Exception:  # noqa: BLE001 — 배경 실패는 로그만. 다음 ensure_run 이 복구한다.
-        logger.warning("chat_svc.finalize_failed run=%s", run_id, exc_info=True)
 
 
 async def _run_body(
@@ -841,7 +707,8 @@ async def send_turn(
                 # 턴을 다 썼으면 지금 정산을 걸어 둔다. 기다리지는 않는다 —
                 # 사용자는 마지막 대사를 바로 봐야 한다.
                 if _remaining_turns(body) == 0:
-                    schedule_finalize(member_id, character_id, run_id)
+                    if not await enqueue_run(member_id, character_id, run_id, turn_no=(body.get("turn") or {}).get("used")):
+                        return None
                 # 이번 턴에 새로 생긴 것만 돌려준다(여러 문장일 수 있다).
                 return lines[before:]
 
@@ -849,7 +716,7 @@ async def send_turn(
             # 늘어나지 않는다 — 바로 폴백하고 다음 요청에서 새 판을 연다.
             if not _run_usable(body):
                 logger.info("chat_svc.turn_run_closed run=%s waited=%.1fs", run_id, waited)
-                schedule_finalize(member_id, character_id, run_id)
+                await enqueue_run(member_id, character_id, run_id)
                 return None
     except Exception:  # noqa: BLE001
         logger.warning("chat_svc.turn_failed run=%s", run_id, exc_info=True)

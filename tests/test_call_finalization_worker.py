@@ -1,0 +1,591 @@
+import asyncio
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from sqlalchemy import select
+
+from app.services.character import chat_svc
+from tests.services.test_call_finalization import seed
+
+pytestmark = pytest.mark.asyncio
+
+
+async def test_worker_recovers_committed_request_without_wake(
+    db_session_factory, monkeypatch
+):
+    from app.models.chatting.call_finalization_intent import CallFinalizationIntent
+    from app.services.conversation.finalization_worker import FinalizationWorker
+
+    async with db_session_factory() as db:
+        f, identity, call = await seed(db)
+        await f.request_call_end(
+            db,
+            member_id=identity.member_id,
+            call_id=call.id,
+            now=datetime.now(timezone.utc),
+        )
+        await db.commit()
+        call_id = call.id
+
+    async def finalize(mid, rid):
+        return chat_svc.Settlement(
+            True,
+            reason_codes=("PASS_REASON",),
+            run_id=rid,
+            chapter_uid=identity.chapter_uid,
+        )
+
+    monkeypatch.setattr(chat_svc, "finalize_run", finalize)
+    worker = FinalizationWorker(db_session_factory, poll_seconds=0.01)
+    worker.start()
+    try:
+        async with asyncio.timeout(3):
+            while True:
+                async with db_session_factory() as db:
+                    intent = await db.get(CallFinalizationIntent, call_id)
+                    if intent.completed_at:
+                        break
+                await asyncio.sleep(0.02)
+    finally:
+        await worker.stop()
+
+
+async def test_remote_success_local_commit_failure_stays_retryable(
+    db_session_factory, monkeypatch
+):
+    from app.models.chatting.chat_run_finalization import ChatRunFinalization
+    from app.services.conversation import finalization_worker as w
+
+    async with db_session_factory() as db:
+        f, identity, call = await seed(db)
+        await f.request_run(db, run_id=identity.run_id, force=True)
+        await db.commit()
+    calls = []
+
+    async def finalize(mid, rid):
+        calls.append(rid)
+        return chat_svc.Settlement(True, run_id=rid, chapter_uid=identity.chapter_uid)
+
+    monkeypatch.setattr(chat_svc, "finalize_run", finalize)
+    real = f.ingest_settlement
+
+    async def broken(*args, **kwargs):
+        await real(*args, **kwargs)
+        raise RuntimeError("injected precommit failure")
+
+    monkeypatch.setattr(f, "ingest_settlement", broken)
+    assert await w.run_one_due(db_session_factory)
+    async with db_session_factory() as db:
+        row = await db.get(ChatRunFinalization, identity.run_id)
+        assert row.state == "pending" and row.settlement is None
+        row.available_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+        await db.commit()
+    monkeypatch.setattr(f, "ingest_settlement", real)
+    assert await w.run_one_due(db_session_factory)
+    async with db_session_factory() as db:
+        assert (await db.get(ChatRunFinalization, identity.run_id)).state == "succeeded"
+    assert calls == ["run-A", "run-A"]
+
+
+async def test_malformed_200_never_fabricates_fail(monkeypatch):
+    async def raw(*args):
+        return {
+            "runId": "run-A",
+            "chapter": {"chapterUid": "11111111-1111-4111-8111-111111111111"},
+            "settlement": {"outcome": "PENDING"},
+        }
+
+    monkeypatch.setattr(chat_svc, "_finalize_raw", raw)
+    assert await chat_svc.finalize_run(1, "run-A") is None
+
+
+async def test_worker_survives_iteration_failure(monkeypatch):
+    from app.services.conversation import finalization_worker as w
+
+    done = asyncio.Event()
+    calls = 0
+
+    async def iteration(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise RuntimeError("temporary DB blip")
+        done.set()
+        return False
+
+    monkeypatch.setattr(w, "run_one_due", iteration)
+    worker = w.FinalizationWorker(None, poll_seconds=0.01)
+    worker.start()
+    try:
+        await asyncio.wait_for(done.wait(), 1)
+    finally:
+        await worker.stop()
+    assert calls >= 2
+
+
+async def test_remote_identity_rejects_wrong_character_and_never_recaptures_used_axes(
+    db_session_factory, monkeypatch
+):
+    from app.models import Character
+
+    async with db_session_factory() as db:
+        f, identity, call = await seed(db)
+        character = await db.get(Character, identity.character_id)
+        character_uid = str(character.character_uid)
+        await db.commit()
+    body = {
+        "runId": identity.run_id,
+        "chapterUid": str(identity.chapter_uid),
+        "characterUid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "turn": {"used": 0},
+        "relationship": {"axes": {"trust": 10}},
+        "messages": [],
+    }
+
+    async def read(*args, **kwargs):
+        return body
+
+    monkeypatch.setattr(chat_svc, "_run_body", read)
+    monkeypatch.setattr("app.db.session.AsyncSessionLocal", db_session_factory)
+    assert (
+        await chat_svc.resolve_run_identity(
+            identity.member_id, identity.character_id, identity.run_id
+        )
+        is None
+    )
+    body["characterUid"] = character_uid
+    initial = await chat_svc.resolve_run_identity(
+        identity.member_id, identity.character_id, identity.run_id
+    )
+    assert initial.affinity_base == {"trust": 10}
+    body["turn"]["used"] = 2
+    recovered = await chat_svc.resolve_run_identity(
+        identity.member_id, identity.character_id, identity.run_id
+    )
+    assert recovered.affinity_base is None
+
+
+async def test_cancelled_waiter_recovers_by_expired_lease_without_another_end(
+    tmp_path, monkeypatch
+):
+    from sqlalchemy import func
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+    from app.db.base import Base
+    from app.models import (
+        CallFinalizationIntent,
+        ChatRunFinalization,
+        MemberChapterSettlement,
+        VideoChatting,
+    )
+    from app.services.conversation import finalization_worker as w
+
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'cancel.db'}")
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    async with factory() as db:
+        f, identity, call = await seed(db)
+        await f.request_call_end(
+            db,
+            member_id=identity.member_id,
+            call_id=call.id,
+            now=datetime.now(timezone.utc),
+        )
+        await db.commit()
+        call_id = call.id
+    started = asyncio.Event()
+
+    async def suspended(*args):
+        started.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(chat_svc, "finalize_run", suspended)
+    waiting = asyncio.create_task(
+        w.wait_for_call_end(
+            factory, member_id=identity.member_id, call_id=call_id, timeout_seconds=60
+        )
+    )
+    await asyncio.wait_for(started.wait(), 2)
+    waiting.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await waiting
+    async with factory() as db:
+        intent = await db.get(CallFinalizationIntent, call_id)
+        job = await db.get(ChatRunFinalization, identity.run_id)
+        assert intent.end_requested_at is not None and intent.completed_at is None
+        assert job.state == "running"
+        job.lease_until = datetime.now(timezone.utc) - timedelta(seconds=1)
+        await db.commit()
+
+    async def complete(mid, rid):
+        return chat_svc.Settlement(True, run_id=rid, chapter_uid=identity.chapter_uid)
+
+    monkeypatch.setattr(chat_svc, "finalize_run", complete)
+    assert await w.run_one_due(factory)
+    async with factory() as db:
+        assert (await db.get(VideoChatting, call_id)).status == "ended"
+        assert (await db.get(CallFinalizationIntent, call_id)).completed_at is not None
+        assert (
+            await db.scalar(select(func.count()).select_from(MemberChapterSettlement))
+            == 1
+        )
+    await engine.dispose()
+
+
+async def test_late_binding_after_abandon_enqueues_pinned_cleanup(
+    db_session_factory, monkeypatch
+):
+    from app.models import CallFinalizationIntent, ChatRunFinalization
+    from app.services.conversation import finalization_worker as w
+
+    async with db_session_factory() as db:
+        f, identity, call = await seed(db)
+        intent = await db.get(CallFinalizationIntent, call.id)
+        intent.run_id = None
+        call.status = "ended"
+        call.ended_at = datetime.now(timezone.utc)
+        await db.commit()
+        await f.bind_call_run(db, call_id=call.id, identity=identity)
+        await db.commit()
+        job = await db.get(ChatRunFinalization, identity.run_id)
+        assert job.state == "pending" and job.close_without_settlement
+    closed = []
+
+    async def read(*args, **kwargs):
+        return await snapshot(
+            db_session_factory, identity, status="ABANDONED" if closed else "ACTIVE"
+        )
+
+    async def close(mid, rid):
+        closed.append(rid)
+        return True
+
+    monkeypatch.setattr(chat_svc, "_run_body", read)
+    monkeypatch.setattr(chat_svc, "close_run_on_exit", close)
+    assert await w.run_one_due(db_session_factory)
+    assert closed == ["run-A"]
+    async with db_session_factory() as db:
+        job = await db.get(ChatRunFinalization, identity.run_id)
+        assert job.state == "idle" and job.settlement is None
+        await f.request_run(db, run_id=identity.run_id, turn_no=10)
+        assert job.state == "idle"
+
+
+async def test_forced_reset_observing_abandon_does_not_retry_judgment_forever(
+    db_session_factory, monkeypatch
+):
+    from app.models import ChatRunFinalization
+    from app.services.conversation import finalization_worker as w
+
+    async with db_session_factory() as db:
+        f, identity, call = await seed(db)
+        await f.request_run(db, run_id=identity.run_id, force=True)
+        call.status = "ended"
+        call.ended_at = datetime.now(timezone.utc)
+        await db.commit()
+
+    async def finalize(*args):
+        return None
+
+    async def read(*args, **kwargs):
+        return await snapshot(db_session_factory, identity, status="ABANDONED")
+
+    monkeypatch.setattr(chat_svc, "finalize_run", finalize)
+    monkeypatch.setattr(chat_svc, "_run_body", read)
+    assert await w.run_one_due(db_session_factory)
+    async with db_session_factory() as db:
+        job = await db.get(ChatRunFinalization, identity.run_id)
+        assert job.state == "idle" and job.settlement is None
+
+
+async def test_automatic_malformed_run_snapshot_never_forces_finalize(
+    db_session_factory, monkeypatch
+):
+    from app.models import ChatRunFinalization
+    from app.services.conversation import finalization_worker as w
+
+    async with db_session_factory() as db:
+        f, identity, call = await seed(db)
+        await f.request_run(db, run_id=identity.run_id, turn_no=1)
+        await db.commit()
+    finalized = []
+
+    async def read(*args, **kwargs):
+        return {}
+
+    async def finalize(*args):
+        finalized.append(args)
+        return None
+
+    monkeypatch.setattr(chat_svc, "_run_body", read)
+    monkeypatch.setattr(chat_svc, "finalize_run", finalize)
+    assert await w.run_one_due(db_session_factory)
+    assert finalized == []
+    async with db_session_factory() as db:
+        job = await db.get(ChatRunFinalization, identity.run_id)
+        assert job.state == "pending" and job.last_error_code == "RUN_UNAVAILABLE"
+
+
+async def snapshot(factory, identity, *, status="ACTIVE", settlement=None):
+    from app.models import Character
+
+    async with factory() as db:
+        character = await db.get(Character, identity.character_id)
+        uid = str(character.character_uid)
+    return {
+        "runId": identity.run_id,
+        "chapterUid": str(identity.chapter_uid),
+        "characterUid": uid,
+        "chapter": {"status": status, "turnLimit": 10},
+        "turn": {"used": 1, "remaining": 9},
+        "relationship": {"axes": {"trust": 10}},
+        "settlement": settlement,
+    }
+
+
+async def test_cleanup_ingests_judgment_that_wins_remote_close_race(
+    db_session_factory, monkeypatch
+):
+    from sqlalchemy import func
+
+    from app.models import (
+        CallFinalizationIntent,
+        ChatRunFinalization,
+        MemberChapterSettlement,
+    )
+    from app.services.conversation import finalization_worker as w
+
+    async with db_session_factory() as db:
+        f, identity, call = await seed(db)
+        (await db.get(CallFinalizationIntent, call.id)).run_id = None
+        call.status = "ended"
+        await db.commit()
+        await f.bind_call_run(db, call_id=call.id, identity=identity)
+        await db.commit()
+    reads = 0
+
+    async def read(*args, **kwargs):
+        nonlocal reads
+        reads += 1
+        return await snapshot(
+            db_session_factory,
+            identity,
+            status="ACTIVE" if reads == 1 else "COMPLETED",
+            settlement=None
+            if reads == 1
+            else {"outcome": "PASS", "reasonCodes": ["GOOD"]},
+        )
+
+    async def close(*args):
+        return True
+
+    monkeypatch.setattr(chat_svc, "_run_body", read)
+    monkeypatch.setattr(chat_svc, "close_run_on_exit", close)
+    assert await w.run_one_due(db_session_factory)
+    async with db_session_factory() as db:
+        job = await db.get(ChatRunFinalization, identity.run_id)
+        assert job.state == "succeeded" and job.settlement["passed"]
+        assert (
+            await db.scalar(select(func.count()).select_from(MemberChapterSettlement))
+            == 1
+        )
+
+
+async def test_automatic_completed_free_chat_retires_without_judgment(
+    db_session_factory, monkeypatch
+):
+    from app.models import ChatRunFinalization
+    from app.services.conversation import finalization_worker as w
+
+    async with db_session_factory() as db:
+        f, identity, call = await seed(db)
+        await f.request_run(db, run_id=identity.run_id, turn_no=1)
+        await db.commit()
+
+    async def read(*args, **kwargs):
+        body = await snapshot(db_session_factory, identity, status="COMPLETED")
+        body["chapter"]["turnLimit"] = None
+        body["turn"]["remaining"] = None
+        return body
+
+    calls = []
+
+    async def finalize(*args):
+        calls.append(args)
+        return None
+
+    monkeypatch.setattr(chat_svc, "_run_body", read)
+    monkeypatch.setattr(chat_svc, "finalize_run", finalize)
+    assert await w.run_one_due(db_session_factory)
+    assert calls == []
+    async with db_session_factory() as db:
+        assert (await db.get(ChatRunFinalization, identity.run_id)).state == "idle"
+
+
+async def test_cleanup_completed_gated_run_requires_valid_judgment(
+    db_session_factory, monkeypatch
+):
+    from app.models import CallFinalizationIntent, ChatRunFinalization
+    from app.services.conversation import finalization_worker as w
+
+    async with db_session_factory() as db:
+        f, identity, call = await seed(db)
+        (await db.get(CallFinalizationIntent, call.id)).run_id = None
+        call.status = "ended"
+        await db.commit()
+        await f.bind_call_run(db, call_id=call.id, identity=identity)
+        await db.commit()
+
+    async def read(*args, **kwargs):
+        return await snapshot(db_session_factory, identity, status="COMPLETED")
+
+    async def close(*args):
+        return True
+
+    monkeypatch.setattr(chat_svc, "_run_body", read)
+    monkeypatch.setattr(chat_svc, "close_run_on_exit", close)
+    assert await w.run_one_due(db_session_factory)
+    async with db_session_factory() as db:
+        job = await db.get(ChatRunFinalization, identity.run_id)
+        assert job.state == "pending" and job.settlement is None
+
+
+@pytest.mark.parametrize("exit_kind", ["abandon", "free_reset"])
+async def test_bound_exit_recovers_after_request_loss_before_remote_close(
+    db_session_factory, monkeypatch, exit_kind
+):
+    from app.models import (
+        Character,
+        CharacterChapter,
+        ChatRunFinalization,
+        ChattingHistory,
+        ChattingRoom,
+    )
+    from app.services.conversation import finalization_worker as w
+    from app.services.conversation import service
+
+    async with db_session_factory() as db:
+        f, identity, call = await seed(db)
+        (await db.get(Character, identity.character_id)).chat_enabled = True
+        if exit_kind == "free_reset":
+            chapter = await db.scalar(
+                select(CharacterChapter).where(
+                    CharacterChapter.chapter_uid == identity.chapter_uid
+                )
+            )
+            chapter.turn_limit = None
+            chapter.mode = "FREE_CHAT"
+            room = await db.scalar(select(ChattingRoom))
+            db.add(
+                ChattingHistory(
+                    chatting_room_id=room.id,
+                    sender_type="user",
+                    message_type="text",
+                    content="hello",
+                    created_at=call.started_at,
+                    occurred_at=call.started_at,
+                )
+            )
+        await db.commit()
+        original_wait = w.wait_for_pair
+
+        async def request_lost(*args, **kwargs):
+            raise asyncio.CancelledError()
+
+        monkeypatch.setattr(w, "wait_for_pair", request_lost)
+        monkeypatch.setattr(chat_svc, "close_run_on_exit", request_lost)
+        try:
+            if exit_kind == "abandon":
+                await service.abandon_call(
+                    db, member_id=identity.member_id, call_id=call.id
+                )
+            else:
+                await service.start_call(
+                    db, member_id=identity.member_id, character_id=identity.character_id
+                )
+        except asyncio.CancelledError:
+            pass
+        old_call_id = call.id
+    async with db_session_factory() as db:
+        job = await db.get(ChatRunFinalization, identity.run_id)
+        assert job.state == "pending" and job.close_without_settlement
+    closed = []
+
+    async def close(mid, rid):
+        closed.append(rid)
+        return True
+
+    async def read(*args, **kwargs):
+        body = await snapshot(
+            db_session_factory,
+            identity,
+            status=("COMPLETED" if exit_kind == "free_reset" else "ABANDONED")
+            if closed
+            else "ACTIVE",
+        )
+        if exit_kind == "free_reset":
+            body["chapter"]["turnLimit"] = None
+            body["turn"]["remaining"] = None
+        return body
+
+    monkeypatch.setattr(w, "wait_for_pair", original_wait)
+    monkeypatch.setattr(chat_svc, "close_run_on_exit", close)
+    monkeypatch.setattr(chat_svc, "_run_body", read)
+    assert await w.run_one_due(db_session_factory)
+    assert closed == [identity.run_id]
+    async with db_session_factory() as db:
+        later = await service.start_call(
+            db, member_id=identity.member_id, character_id=identity.character_id
+        )
+        assert later.id != old_call_id
+        from dataclasses import replace
+
+        await f.bind_call_run(
+            db, call_id=later.id, identity=replace(identity, run_id="run-B")
+        )
+        assert (await db.get(ChatRunFinalization, identity.run_id)).state == "idle"
+
+
+@pytest.mark.parametrize(
+    "remote_status,turn_limit", [("ABANDONED", 10), ("COMPLETED", None)]
+)
+async def test_unjudged_remote_terminal_cannot_complete_accepted_explicit_end(
+    db_session_factory, monkeypatch, remote_status, turn_limit
+):
+    from app.models import CallFinalizationIntent, ChatRunFinalization, VideoChatting
+    from app.services.conversation import finalization_worker as w
+
+    async with db_session_factory() as db:
+        f, identity, call = await seed(db)
+        await f.request_call_end(
+            db,
+            member_id=identity.member_id,
+            call_id=call.id,
+            now=datetime.now(timezone.utc),
+        )
+        call_id = call.id
+        await db.commit()
+
+    async def finalize(*args):
+        return None
+
+    async def read(*args, **kwargs):
+        body = await snapshot(db_session_factory, identity, status=remote_status)
+        body["chapter"]["turnLimit"] = turn_limit
+        body["turn"]["remaining"] = None if turn_limit is None else 9
+        return body
+
+    monkeypatch.setattr(chat_svc, "finalize_run", finalize)
+    monkeypatch.setattr(chat_svc, "_run_body", read)
+    assert await w.run_one_due(db_session_factory)
+    async with db_session_factory() as db:
+        job = await db.get(ChatRunFinalization, identity.run_id)
+        intent = await db.get(CallFinalizationIntent, call_id)
+        assert (
+            job.state == "pending"
+            and job.settlement is None
+            and not job.close_without_settlement
+        )
+        assert intent.end_requested_at is not None and intent.completed_at is None
+        assert (await db.get(VideoChatting, call_id)).status == "active"

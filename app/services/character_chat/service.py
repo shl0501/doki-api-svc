@@ -228,7 +228,10 @@ async def send_message(
     # 앱이 음성 채널을 들고 있으면 mp3 는 만들 필요가 없다.
     has_voice_channel = bool(tts_client_id)
     settings = get_settings()
+    from app.services.conversation import finalization
+    await finalization.begin_write(db)
     character = await _resolve_character(db, character_ref)
+    await finalization.lock_pair(db, member_id, character.id)
     room = await _get_or_create_room(db, member_id=member_id, character_id=character.id)
     turns = await _recent_turns(db, room.id, settings.context_turn_limit)
     # 이 회원과 이 캐릭터의 단계. 말투 밴드를 여기서 고른다.
@@ -328,6 +331,9 @@ async def send_message(
     # 대화로 오인하고 두 저장소의 여정은 더 벌어지므로 명시적인 재시도 오류를 낸다.
     delegated: list[str] | None = None
     if is_delegated:
+        from app.services.conversation import finalization
+        admitted_call_id = await finalization.capture_admitted_call(db, member_id=member_id, character_id=character.id)
+        await db.commit()
         run_id = await chat_svc.ensure_run(
             member_id, character.id, character.character_uid
         )
@@ -335,6 +341,16 @@ async def send_message(
             raise _delegation_unavailable(
                 room_id=room.id, character_id=character.id, reason="ensure_run"
             )
+        identity = await chat_svc.resolve_run_identity(member_id, character.id, run_id)
+        if identity is None:
+            raise _delegation_unavailable(room_id=room.id, character_id=character.id, reason='run_identity')
+        if admitted_call_id is None:
+            await finalization.register_run(db, identity=identity)
+        else:
+            await finalization.bind_call_run(db, call_id=admitted_call_id, identity=identity)
+        await db.commit()
+        await finalization.assert_generation_allowed(db, run_id=run_id)
+        await db.commit()
         delegated = await chat_svc.send_turn(
             member_id,
             run_id,

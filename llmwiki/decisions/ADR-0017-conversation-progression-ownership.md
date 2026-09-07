@@ -4,7 +4,7 @@ id: "ADR-0017"
 type: "decision"
 title: "Conversation Progression Ownership between api-svc and chat-svc"
 description: "Make api-svc the source of truth for a member's relationship progression with a character, reduce chat-svc to a judging and generating engine that holds no veto over progression, and move playthrough completion out of chat-svc"
-status: "current"
+status: "draft"
 owners:
   - "TBD"
 tags:
@@ -22,6 +22,8 @@ applies_to:
   - "alembic/versions/052_character_chapter_mode.py"
   - "scripts/seed.py"
 source_refs:
+  - kind: "raw"
+    path: "llmwiki/raw/2026-09-07-durable-call-finalization.md"
   - kind: "human"
     ref: "사용자 결정 — 사용자가 그 캐릭터의 관계진행정도는 api-svc가 가진다. chat-svc는 run 결과로 관계가 진행되는지 판정만 하고, 관계 진행상황에 따라 출력값을 조절하는 역할을 하는거지 (2026-09-05)"
   - kind: "human"
@@ -33,12 +35,13 @@ source_refs:
   - kind: "observation"
     ref: "dev 스트리밍 전량 409 CHAT_STREAM_NOT_AVAILABLE (2026-09-05) — is_chat_ready 게이트가 원장 사본의 모양으로 대화를 잠갔다"
 related_docs:
+  - "../raw/2026-09-07-durable-call-finalization.md"
   - "ADR-0015-relationship-stage-progression.md"
   - "ADR-0008-character-chat-port.md"
   - "ADR-0016-clip-stage-sets.md"
 verification: "corroborated"
 created_at: "2026-09-05"
-updated_at: "2026-09-05"
+updated_at: "2026-09-07"
 review_after: "2027-03-05"
 ---
 # Context
@@ -203,9 +206,9 @@ api-svc의 CHECK 제약은 반대로 `mode`·`entry_stage`·`number >= 4`·`turn
 # Accepted Downsides And Technical Debt
 
 - **파생이 저장이 된다.** `sticky PASS`처럼 이력 전체를 봐야 나오는 사실이 저장값이 되면 이벤트 유실에서 스스로 못 돌아온다. 완충은 chat-svc가 계산을 계속 갖는다는 것 하나다(§1) — 불일치 시 원장이 이긴다.
-- **판정 전달이 원자적이지 않다.** 커밋이 둘로 갈린다. 다만 **유실의 결과는 손상이 아니라 재수행**이다 — api-svc가 PASS를 못 받으면 그 챕터를 다시 하라고 하고, playthrough가 ACTIVE인 동안 chat-svc는 같은 playthrough에 run을 하나 더 만든다. `passed`는 playthrough의 **아무 run이나** PASS면 성립하고 sticky이며(`journey.py:537-542`), carryover는 최신 PASS를 집으므로(`:813-821`) 충돌하지 않는다. §4를 집행하면 완주 전이도 같은 성질이 되어 예외가 사라진다. 따라서 **추가로 필요한 것은 정산 전달 FAILED에 붙는 알람 하나**이고, 별도 대조 경로를 만들지 않는다.
+- **판정 전달은 두 서비스의 커밋에 걸친다.** api-svc는 정산할 run을 먼저 DB에 기록하고, chat-svc의 완료 결과를 반복 조회한다. 정산 원장·진행 반영·작업 완료 기록은 api-svc의 한 트랜잭션에서 커밋한다. 원격 응답 유실과 프로세스 재시작은 재조회로 복구하고, `run_id`별 원장이 중복 누적을 막는다. 장기 재시도가 필요한 장애는 운영자가 원인을 해결해야 한다.
 - **api-svc는 진행의 정본이지만 진행을 만들어낼 수는 없다.** 챕터 2·3의 프롬프트에는 앞 챕터 PASS run의 전사가 원문 그대로 들어간다. run 없이 통과 처리를 하면 `_passed_predecessor_archives`가 조립에 실패해 열리지 않는다(§3). 운영 개입은 진행 **되돌리기**까지이며 없는 진행을 **부여**하지는 않는다. 부여하려면 전사 없이 여는 경로를 chat-svc에 신설해야 하고, 그것은 이 ADR의 범위 밖이다.
-- **정산 전달 경로를 새로 만들지 않는다(2026-09-05 재확인).** api-svc는 이미 정산을 **동기로 당긴다** — `end_call` → `chat_svc.finalize_run`(`POST /v1/runs/{id}/finalize`), 턴 종료 뒤엔 `schedule_finalize`. pull은 api-svc가 시작하므로 실패를 자기가 안다(503 `CHAT_SETTLEMENT_UNAVAILABLE`, 구현돼 있다). 반대로 push는 두 길 다 막혀 있다: 기존 outbox는 `terminal_delivery_jobs.event_id`가 `generation_events`에 FK이고 그건 또 `generation_jobs`에 FK라 가짜 행 둘이 필요하며 `ck_terminal_delivery_jobs_event_type`이 `('output_ready','failed')`로 고정이고, 별도 outbox는 `uq_terminal_delivery_running_user`와 클레임 `head_predicate`가 큐를 **사용자별로 직렬화**해 정산이 그 사용자의 턴 전달을 막는다(`chat-svc adapters/storage/postgres/schema.py:539-604`, `repository.py:2206-2259`). **남는 일은 멱등성 하나**이고, `member_chapter_settlement`(`run_id` UNIQUE)가 그것을 맡는다 — 호감도 누적이 델타라서 재시도가 두 번 더하는 것을 막는다.
+- **정산 전달은 기존 pull 계약을 유지한다(2026-09-07 개정).** api-svc가 `POST /v1/runs/{id}/finalize`를 호출한다. 프로세스 메모리에만 있던 예약은 DB 작업과 lease로 대체한다. chat-svc의 terminal delivery outbox에는 정산 이벤트를 추가하지 않는다. api-svc는 정산을 요청하고 반영하는 유일한 조정 주체이며, chat-svc는 판정과 동일 결과의 재응답을 담당한다.
 - §4·§5는 chat-svc 도메인 중심을 건드리는 수술이라 이 결정에서 가장 큰 작업이다.
 
 # Migration Order
@@ -215,8 +218,40 @@ api-svc의 CHECK 제약은 반대로 `mode`·`entry_stage`·`number >= 4`·`turn
 1. **dev 원장 상태 확인 후 복구** — 어느 조건이 깨졌는지 확인하고, seed 번들 적재가 정답이면 그 경로를 §8의 계약으로 승격한다.
 2. **게이트 근거 교체**(§6) — `is_chat_ready`를 사본이 아니라 chat-svc catalog 기준으로. `synced_at` 제거.
 3. **엔진 거부권 분류**(§3) — `journey.py:691`·`:693`만 걷어낸다. 저장소 불변식·입력 검증·조립 불가 검사는 손대지 않는다. 이 단계만으로 "사본의 모양이 대화를 잠근다"는 실패 형태가 없어진다.
-4. **판정과 상태의 분리**(§1·§2·§4·§5) — chat-svc가 `settlement`만 돌려주고 진행 지목을 서빙에서 내린다. 완주 판정을 분리하고 `_last_gated_chapter_uid`·`_next_chapter_uid`를 삭제한다. api-svc가 진행 상태를 저장하고 다음에 열 챕터를 정한다. 정산 전달은 기존 outbox에 이벤트 종류를 하나 더 얹는다.
+4. **판정과 상태의 분리**(§1·§2·§4·§5) — chat-svc가 `settlement`만 돌려주고 진행 지목을 서빙에서 내린다. 완주 판정을 분리하고 `_last_gated_chapter_uid`·`_next_chapter_uid`를 삭제한다. api-svc가 진행 상태를 저장하고 다음에 열 챕터를 정한다. 정산 전달은 api-svc의 영속 작업이 기존 finalize API를 반복 호출하는 pull 방식으로 처리한다.
 5. **사본 축소와 판별자 통일**(§7·§8) — `character_chapter`에서 표시 사본을 걷어내고 CHECK 제약을 `turn_limit` 부재 하나로 좁힌다. backoffice 되살리기/은퇴 결정을 집행한다.
+
+# Durable Finalization (2026-09-07)
+
+사용자는 iOS의 기존 종료·결과 화면 흐름을 유지하는 추천 범위를 선택했다. 응답 생성은 계속 inline으로 실행하며, 레거시 generation-worker를 되살리지 않는다.
+
+## Durable Intent And Run Identity
+
+`call_finalization_intent`는 통화와 실제 run의 내부 연결 및 명시적 종료 요청을 저장한다. `chat_run_finalization`은 run의 회원·캐릭터·챕터 UID, 호감도 기준값, 작업 상태와 정산 결과를 저장한다. 스트리밍 요청은 원격 run 생성 전에 해당 통화를 고정하고, 응답의 run 신원을 확인하여 연결한다. 이후 도착한 결과를 현재 단계나 최근 통화에 맞춰 추측하지 않는다. 이 내부 연결은 공개 통화 재개 API를 의미하지 않는다.
+
+opening 중 원래 통화가 종료된 뒤 run 응답이 도착하면, `close_without_settlement`로 해당 run의 정리 작업을 영속적으로 예약한다. 새 통화에 그 run을 다시 연결하지 않으며, 판정이 이미 확정된 경우에는 확정 결과를 반영한다. abandon과 자동 또는 초기화 정산이 겹쳐 판정 없이 종료된 run은 명시적 종료가 수락되지 않았음을 확인한 뒤 정리한다.
+
+종료를 수락하기 전에 연결된 run을 확인한다. run을 확인할 수 없는 기존 통화나 opening 취소는 기존 503을 반환하고 종료 요청을 수락한 상태로 만들지 않는다. FREE_CHAT에는 PASS/FAIL 정산이 없으므로 명시적 종료 응답의 지원 범위를 확장하지 않는다. reset·abandon도 고정된 run의 정리 요청을 DB에 먼저 기록하고, 작업자가 기존 원격 종료 API를 재시도한다. 판정 없이 종료된 것이 확인된 run에는 새로운 명시적 정산 종료 요청을 수락하지 않는다.
+
+## Transaction And Concurrency Boundaries
+
+턴의 terminal 수락과 정산 작업 예약은 같은 DB 트랜잭션에서 처리한다. 작업자는 DB 시각을 기준으로 lease를 획득하고, 결과 반영 시 유효한 lease token을 다시 확인한다. 명시적 종료 요청은 요청 버전을 올리므로 먼저 시작한 자동 작업이 새 종료 요청을 지울 수 없다.
+
+동일 회원·캐릭터의 종료 수락, 정산 반영, 새 통화 시작 및 abandon은 같은 pair lock을 먼저 획득한다. 정산 원장과 호감도 누적은 한 번만 반영하고, 각 run에 저장된 기준값으로 델타를 계산한다. 네트워크 호출과 대기는 DB 트랜잭션 밖에서 수행한다. 작업자는 별도의 짧은 세션을 사용하고, 애플리케이션 종료 시 transport와 engine보다 먼저 종료한다.
+
+chat-svc는 완료 진입과 새 생성 예약을 저장소에서 직렬화하고, 완료된 run에 대한 새 생성과 재시도를 거절한다. 만료된 inline generation lease는 해당 run 범위에서 회수하며, 이전 소유자의 늦은 결과 저장을 차단한다.
+
+## Public Completion Contract
+
+`POST /api/v1/calls/{id}/end`는 기존 완료 응답을 유지한다. 제한된 대기 안에 완료되지 않으면 `503 CHAT_SETTLEMENT_UNAVAILABLE`과 재시도 안내를 반환한다. 이미 수락한 작업은 HTTP 연결이 끊겨도 DB에 남고 작업자가 이어서 처리한다. 같은 통화의 재요청은 저장된 완료 결과를 반환한다. 미완료 상태를 200이나 202로 보내거나 성공·실패 판정을 만들어내지 않는다.
+
+자동 정산은 관계 진행을 반영할 수 있지만, 사용자 종료 요청 전에는 통화를 닫거나 `call_end` 마커를 만들지 않는다. 명시적 종료 완료 시 통화 종료 시각과 마커 시각을 일치시키고 마커는 한 번만 기록한다. 새 통화는 필요한 이전 정산을 반영한 뒤 도전 단계를 고정한다. 이미 수락한 종료가 진행 중이면 시작·abandon은 충돌 응답으로 보호한다.
+
+## Rollout And Limits
+
+api-svc migration `059_durable_call_finalization`을 애플리케이션보다 먼저 적용한다. 새 테이블은 런타임 상태이므로 콘텐츠 seed에 포함하지 않는다. chat-svc 수정과 api-svc 작업자 배포를 함께 계획하며, 기존 메모리 예약을 DB로 소급 복원하거나 과거 통화의 run을 추측해서 연결하지 않는다.
+
+재시도 횟수는 제한하지 않고 간격을 최대 60초로 제한한다. 외부 장애가 지속되면 완료도 지연되므로 작업의 대기 시간과 오류 원인을 운영에서 관찰해야 한다. 배포·실제 iOS 종단 검증은 코드 및 격리 DB 검증과 별도로 수행한다.
 
 # Must Preserve
 
@@ -236,6 +271,9 @@ api-svc의 CHECK 제약은 반대로 `mode`·`entry_stage`·`number >= 4`·`turn
 - chat-svc가 여러 제품에 서빙하게 될 때 — §1의 경계선을 더 밀어야 할 수 있다.
 
 # Related Code And Documents
+
+- api-svc 정산: `app/services/conversation/finalization.py`, `app/services/conversation/finalization_worker.py`, `app/models/chatting/call_finalization_intent.py`, `app/models/chatting/chat_run_finalization.py`, `alembic/versions/059_durable_call_finalization.py`를 참조한다.
+- [Durable finalization design](../../docs/superpowers/specs/2026-09-07-durable-finalization-design.md)은 이 변경의 범위와 검증 조건을 기록한다.
 
 - api-svc: `app/services/character/availability.py`, `app/services/character/chat_svc.py`, `app/services/chat_stream/context.py`, `app/models/character/character_chapter.py`, `alembic/versions/052_character_chapter_mode.py`, `scripts/seed.py`, `data/seed/content.json`
 - chat-svc: `src/relationship_quest_chat/application/journey.py`, `application/chapter_close.py`, `application/run_query.py`, `application/catalog.py`, `domain/chapter/contract.py`, `domain/chapter/transcript.py`, `terminal_delivery_worker/`, `adapters/outbound/api_svc.py`, `CLAUDE.md` §9-26·§9-27

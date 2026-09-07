@@ -52,7 +52,9 @@ def _sqlite_bigint(type_, compiler, **kw):  # noqa: ARG001
 
 
 @pytest.fixture
-async def maker():
+async def maker(monkeypatch):
+    from tests.finalization_helpers import stub_run_identity
+    stub_run_identity(monkeypatch)
     engine = create_async_engine("sqlite+aiosqlite://")
     async with engine.begin() as connection:
         await connection.run_sync(Base.metadata.create_all)
@@ -437,12 +439,6 @@ async def test_opening_route_relays_canonical_output_without_persisting(
         return "run-1"
 
     monkeypatch.setattr(conversation_stream.chat_svc, "ensure_run", ensure_run)
-    finalize_calls = []
-    monkeypatch.setattr(
-        conversation_stream.chat_svc,
-        "schedule_finalize",
-        lambda *args, **kwargs: finalize_calls.append((args, kwargs)),
-    )
     from app.config import get_settings
 
     get_settings.cache_clear()
@@ -464,7 +460,11 @@ async def test_opening_route_relays_canonical_output_without_persisting(
         b'"audioUrl":"https://cdn.example.test/api-svc/characters/2/openings/stage-1.mp3"}\n\n'
     )
     assert b"runId" not in response.content
-    assert finalize_calls == []
+    from app.models import ChatRunFinalization
+
+    async with maker() as db:
+        jobs = list(await db.scalars(select(ChatRunFinalization)))
+    assert all(job.state == "idle" and job.request_version == 0 for job in jobs)
     # The relay is a pure pass-through: history is written only when chat-svc
     # delivers the terminal event through the internal endpoint.
     async with maker() as db:

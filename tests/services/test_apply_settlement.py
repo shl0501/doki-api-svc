@@ -59,6 +59,7 @@ async def _apply(db, member_id, character_id, *, run_id, passed=True, axes=None)
         chapter_uid=_CHAPTER,
         passed=passed,
         axes=axes,
+        affinity_base={"familiarity": 10, "trust": 10, "comfort": 10, "attraction": 5} if axes else None,
     )
 
 

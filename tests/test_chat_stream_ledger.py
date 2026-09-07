@@ -474,19 +474,8 @@ async def test_concurrent_duplicate_admissions_replay_one_turn(tmp_path):
     )
     read_barrier = asyncio.Barrier(2)
 
-    class CoordinatedSession(AsyncSession):
-        def __init__(self, *args, **kwargs):
-            super().__init__(*args, **kwargs)
-            self._admission_read_paused = False
-
-        async def scalar(self, statement, *args, **kwargs):
-            result = await super().scalar(statement, *args, **kwargs)
-            if not self._admission_read_paused:
-                self._admission_read_paused = True
-                await read_barrier.wait()
-            return result
-
     async def admit_duplicate(session: AsyncSession):
+        await read_barrier.wait()
         try:
             result = await ChatStreamLedger.admit(
                 session,
@@ -503,8 +492,8 @@ async def test_concurrent_duplicate_admissions_replay_one_turn(tmp_path):
             return exc
 
     async with (
-        CoordinatedSession(engine, expire_on_commit=False) as first,
-        CoordinatedSession(engine, expire_on_commit=False) as second,
+        AsyncSession(engine, expire_on_commit=False) as first,
+        AsyncSession(engine, expire_on_commit=False) as second,
     ):
         results = await asyncio.gather(
             admit_duplicate(first),
@@ -758,6 +747,7 @@ def _install_chat_client(monkeypatch, handler):
     from app.config import Settings
     from app.services.character.chat_svc_http import ChatSvcRest
 
+    monkeypatch.setattr(chat_svc, "await_finalize", lambda *args: _async_value(True))
     client = _HTTPX_ASYNC_CLIENT(transport=httpx.MockTransport(handler))
     settings = Settings(
         _env_file=None,
@@ -814,7 +804,7 @@ async def test_ensure_run_uses_uid_paths_chapter_uid_and_trusted_user_header(
         chat_svc, "_voice_set_for", lambda character_id: _async_value(voice_id)
     )
     monkeypatch.setattr(chat_svc, "_display_name_for", lambda member_id: _async_value("김도키"))
-    monkeypatch.setattr(chat_svc, "_remember_base", lambda *args: _async_value(None))
+    monkeypatch.setattr(chat_svc, "_remember_base", lambda *args: _async_value(True))
     # 어느 챕터를 열지와 어느 run 을 이어받을지는 우리가 정한다(ADR-0017). 그 계산은
     # `tests/services/test_chat_svc.py` 가 검사하고, 여기서는 UID 경로와 헤더만 본다.
     monkeypatch.setattr(
@@ -938,58 +928,3 @@ async def test_journey_and_active_run_use_character_uid_without_slug_fallback(mo
         f"/v1/me/characters/{CHARACTER_UID}/journey",
     ]
     assert all(request.headers["X-User-Id"] == "7" for request in requests)
-
-
-async def test_call_reset_uses_uid_remotely_and_numeric_id_only_for_local_accumulation(
-    monkeypatch,
-):
-    paths: list[str] = []
-    accumulated: list[tuple[int, int, str, dict | None]] = []
-
-    async def handler(request: httpx.Request) -> httpx.Response:
-        paths.append(request.url.path)
-        if request.url.path.endswith("/journey"):
-            return httpx.Response(
-                200,
-                json={"chapters": [{"activeRunId": "run-reset"}]},
-            )
-        return httpx.Response(200, json={"turn": {"used": 2}})
-
-    async def accumulate(member_id: int, character_id: int, run_id: str, body: dict | None):
-        accumulated.append((member_id, character_id, run_id, body))
-
-    _install_chat_client(monkeypatch, handler)
-    # 정산 반영은 원장을 거치므로 run_id 와 정산 본문 전체를 나른다(ADR-0017) —
-    # 예전에는 4축만 넘겼다.
-    settlement = {"relationship": {"axes": {"trust": 3}}, "settlement": {"outcome": "PASS"}}
-    monkeypatch.setattr(chat_svc, "_finalize_raw", lambda *args: _async_value(settlement))
-    monkeypatch.setattr(chat_svc, "_accumulate", accumulate)
-
-    await chat_svc._close_active_run(7, 91, CHARACTER_UID)
-
-    assert paths == [
-        f"/v1/me/characters/{CHARACTER_UID}/journey",
-        "/v1/runs/run-reset",
-    ]
-    assert accumulated == [(7, 91, "run-reset", settlement)]
-    assert all("/91/" not in path for path in paths)
-
-
-async def test_call_reset_deduplicates_by_character_uid(monkeypatch):
-    release = asyncio.Event()
-
-    async def blocked_close(*args):  # noqa: ARG001
-        await release.wait()
-
-    chat_svc._resets.clear()
-    monkeypatch.setattr(chat_svc, "_close_active_run", blocked_close)
-
-    chat_svc.reset_for_new_call(7, 91, CHARACTER_UID)
-    await asyncio.sleep(0)
-    task = chat_svc._resets[(7, CHARACTER_UID)]
-    chat_svc.reset_for_new_call(7, 999, CHARACTER_UID)
-
-    assert chat_svc._resets[(7, CHARACTER_UID)] is task
-    release.set()
-    await task
-    chat_svc._resets.clear()

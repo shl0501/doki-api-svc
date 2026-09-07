@@ -9,7 +9,7 @@ source_refs:
     path: "llmwiki/raw/2026-07-09-backend2-reconstruction-and-phase-a.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-09-01"
+updated_at: "2026-09-07"
 ---
 # Raw Sources
 
@@ -27,3 +27,4 @@ updated_at: "2026-09-01"
 | [Moderation router registration gap](2026-09-01-moderation-router-registration.md) | moderation 라우터 등록 누락 수정과 서비스 내 `db.commit()` vs ADR-0006 충돌 기록 |
 | [models/video boundary decision](2026-09-01-models-video-boundary.md) | models/video 해체 — 카탈로그 모델은 character/, 통화 세션 레코드는 chatting/으로 양 트리 동시 이동 |
 | [chat-svc REST transport consolidation](2026-09-01-chat-svc-rest-transport-consolidation.md) | chat_svc.py의 흩어진 HTTP 호출부를 `ChatSvcRest`로 통합 — lifespan 별도 클라이언트·모듈 setter 주입·None-계약 유지 결정 |
+| [Durable call finalization scope](2026-09-07-durable-call-finalization.md) | 기존 iOS 완료 계약을 유지하는 영속 정산 범위와 동시성 제약을 ADR-0017에 반영했다. |

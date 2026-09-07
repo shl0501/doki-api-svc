@@ -1,0 +1,541 @@
+"""Transaction-scoped finalization operations. No commits or remote requests.
+
+Lifecycle and ingestion lock order: pair advisory lock, call, intent, run.
+Claims only lock a run and commit before doing any further work. Terminal writes
+lock the pair, then turn and run; no path acquires pair ownership after a run lock.
+"""
+
+from __future__ import annotations
+
+import re
+import uuid
+from datetime import datetime, timedelta, timezone
+
+from fastapi import HTTPException
+from sqlalchemy import and_, func, or_, select, text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.chatting.call_finalization_intent import (
+    CallFinalizationIntent as Intent,
+)
+from app.models.chatting.chat_run_finalization import ChatRunFinalization as Run
+from app.models.chatting.chat_stream_turn import ChatStreamTurn
+from app.models.chatting.chatting_history import ChattingHistory
+from app.models.chatting.chatting_room import ChattingRoom
+from app.models.chatting.video_chatting import VideoChatting
+from app.services.character import relationship
+from app.services.conversation.finalization_types import (
+    AttemptOutcome,
+    CallEndState,
+    FinalizationClaim,
+    RunIdentity,
+    StoredSettlement,
+)
+
+
+async def begin_write(db):
+    if db.get_bind().dialect.name == "sqlite" and not db.in_transaction():
+        await db.execute(text("BEGIN IMMEDIATE"))
+
+
+async def database_now(db, now=None):
+    if db.get_bind().dialect.name == "postgresql":
+        return await db.scalar(select(func.clock_timestamp()))
+    return now or datetime.now(timezone.utc)
+
+
+async def lock_pair(db, member_id, character_id):
+    await begin_write(db)
+    if db.get_bind().dialect.name == "postgresql":
+        await db.execute(
+            text("SELECT pg_advisory_xact_lock(hashtext(:key))"),
+            {"key": f"{member_id}:{character_id}"},
+        )
+
+
+async def _call(db, call_id):
+    return await db.scalar(
+        select(VideoChatting)
+        .where(VideoChatting.id == call_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+
+
+async def _intent(db, call_id):
+    return await db.scalar(
+        select(Intent)
+        .where(Intent.call_id == call_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+
+
+async def _run(db, run_id):
+    return await db.scalar(
+        select(Run)
+        .where(Run.run_id == run_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+
+
+async def create_call_intent(db: AsyncSession, *, call_id: int) -> None:
+    call = await db.get(VideoChatting, call_id)
+    if call is None:
+        raise LookupError(call_id)
+    await lock_pair(db, call.member_id, call.character_id)
+    await _call(db, call_id)
+    if await _intent(db, call_id) is None:
+        db.add(Intent(call_id=call_id))
+        await db.flush()
+
+
+async def capture_admitted_call(db, *, member_id, character_id):
+    await lock_pair(db, member_id, character_id)
+    calls = list(
+        await db.scalars(
+            select(VideoChatting)
+            .where(
+                VideoChatting.member_id == member_id,
+                VideoChatting.character_id == character_id,
+                VideoChatting.status == "active",
+            )
+            .with_for_update()
+        )
+    )
+    if len(calls) > 1:
+        raise ValueError("CALL_IDENTITY_CONFLICT")
+    return calls[0].id if calls else None
+
+
+async def register_run(db, *, identity: RunIdentity):
+    if not identity.run_id or not isinstance(identity.chapter_uid, uuid.UUID):
+        raise ValueError("RUN_IDENTITY_INVALID")
+    await lock_pair(db, identity.member_id, identity.character_id)
+    row = await _run(db, identity.run_id)
+    if row is None:
+        db.add(
+            Run(
+                run_id=identity.run_id,
+                member_id=identity.member_id,
+                character_id=identity.character_id,
+                chapter_uid=identity.chapter_uid,
+                affinity_base=identity.affinity_base,
+            )
+        )
+        await db.flush()
+        return
+    if (row.member_id, row.character_id, row.chapter_uid) != (
+        identity.member_id,
+        identity.character_id,
+        identity.chapter_uid,
+    ):
+        raise ValueError("RUN_IDENTITY_CONFLICT")
+    if identity.affinity_base is not None:
+        if (
+            row.affinity_base is not None
+            and row.affinity_base != identity.affinity_base
+        ):
+            raise ValueError("RUN_BASELINE_CONFLICT")
+        if row.affinity_base is None:
+            row.affinity_base = dict(identity.affinity_base)
+    await db.flush()
+
+
+async def bind_call_run(db, *, call_id, identity):
+    await lock_pair(db, identity.member_id, identity.character_id)
+    call = await _call(db, call_id)
+    if call is None or (call.member_id, call.character_id) != (
+        identity.member_id,
+        identity.character_id,
+    ):
+        raise ValueError("CALL_IDENTITY_CONFLICT")
+    await create_call_intent(db, call_id=call_id)
+    intent = await _intent(db, call_id)
+    if intent.run_id is not None and intent.run_id != identity.run_id:
+        raise ValueError("CALL_RUN_CONFLICT")
+    other = await db.scalar(
+        select(Intent.call_id).where(
+            Intent.run_id == identity.run_id, Intent.call_id != call_id
+        )
+    )
+    if other is not None:
+        raise ValueError("RUN_CALL_CONFLICT")
+    await register_run(db, identity=identity)
+    intent.run_id = identity.run_id
+    await db.flush()
+    if call.status == "ended" and intent.end_requested_at is None:
+        await request_exact_run_cleanup(db, run_id=identity.run_id)
+    if intent.end_requested_at is not None:
+        await request_run(db, run_id=identity.run_id, force=True)
+        await complete_requested_call(db, call_id=call_id, now=await database_now(db))
+
+
+async def bind_admitted_run(db, *, turn_id, identity):
+    await lock_pair(db, identity.member_id, identity.character_id)
+    turn = await db.scalar(
+        select(ChatStreamTurn).where(ChatStreamTurn.id == turn_id).with_for_update()
+    )
+    if turn is None:
+        raise LookupError(turn_id)
+    if (turn.member_id, turn.character_id) != (
+        identity.member_id,
+        identity.character_id,
+    ) or turn.chat_svc_run_id not in (None, identity.run_id):
+        raise ValueError("TURN_RUN_CONFLICT")
+    if turn.video_chatting_id is not None:
+        await bind_call_run(db, call_id=turn.video_chatting_id, identity=identity)
+    else:
+        await register_run(db, identity=identity)
+    turn.chat_svc_run_id = identity.run_id
+    await db.flush()
+    return turn
+
+
+async def request_exact_run_cleanup(db, *, run_id):
+    """Persist a pinned exit while the caller holds the lifecycle pair lock."""
+    row = await _run(db, run_id)
+    if row is None:
+        raise ValueError("RUN_NOT_REGISTERED")
+    if row.state == "succeeded" or row.close_without_settlement:
+        return
+    row.close_without_settlement = True
+    row.request_version += 1
+    if row.state != "running":
+        row.state = "pending"
+        row.available_at = await database_now(db)
+    row.updated_at = await database_now(db)
+    await db.flush()
+
+
+async def request_run(db, *, run_id, force=False, turn_no=None):
+    row = await _run(db, run_id)
+    if row is None:
+        raise ValueError("RUN_NOT_REGISTERED")
+    if row.state == "succeeded" or row.close_without_settlement:
+        return
+    promoted = force and not row.force_finalize
+    new_turn = turn_no is not None and (
+        row.requested_turn_no is None or turn_no > row.requested_turn_no
+    )
+    # A terminal with no turn number is still one new accepted check.
+    new_check = not force and (turn_no is None or new_turn)
+    if promoted or new_check:
+        row.request_version += 1
+        row.force_finalize = row.force_finalize or force
+        if new_turn:
+            row.requested_turn_no = turn_no
+        if row.state == "idle" or promoted and row.state == "pending":
+            row.state = "pending"
+            row.available_at = await database_now(db)
+        row.updated_at = await database_now(db)
+    await db.flush()
+
+
+async def request_terminal_check(db, *, turn, turn_no):
+    if turn.operation_kind != "message" or not turn.chat_svc_run_id:
+        return
+    # Unbound historical turns cannot safely manufacture run context.
+    row = await _run(db, turn.chat_svc_run_id)
+    if row is None:
+        return
+    if (row.member_id, row.character_id) != (turn.member_id, turn.character_id):
+        raise ValueError("TURN_RUN_CONFLICT")
+    await request_run(db, run_id=row.run_id, turn_no=turn_no)
+
+
+async def check_lifecycle_conflict(db, call_id):
+    intent = await _intent(db, call_id)
+    if (
+        intent is not None
+        and intent.end_requested_at is not None
+        and intent.completed_at is None
+    ):
+        raise HTTPException(
+            409,
+            detail={"code": "CALL_FINALIZATION_IN_PROGRESS"},
+            headers={"Retry-After": "1"},
+        )
+    return intent
+
+
+async def request_call_end(db, *, member_id, call_id, now):
+    await begin_write(db)
+    call = await db.get(VideoChatting, call_id)
+    if call is None or call.member_id != member_id:
+        raise HTTPException(404, detail="통화를 찾을 수 없습니다.")
+    await lock_pair(db, member_id, call.character_id)
+    call = await _call(db, call_id)
+    intent = await _intent(db, call_id)
+    if call.status == "ended":
+        return await read_call_state(db, call_id=call_id)
+    if intent is None:
+        await create_call_intent(db, call_id=call_id)
+        intent = await _intent(db, call_id)
+    if intent.run_id is None:
+        return await read_call_state(db, call_id=call_id)
+    from app.models.character.character_chapter import CharacterChapter
+
+    run = await _run(db, intent.run_id)
+    if run.close_without_settlement and run.state != "succeeded":
+        return await read_call_state(db, call_id=call_id)
+    chapter = await db.scalar(
+        select(CharacterChapter).where(
+            CharacterChapter.character_id == call.character_id,
+            CharacterChapter.chapter_uid == run.chapter_uid,
+        )
+    )
+    if chapter is not None and chapter.turn_limit is None:
+        return await read_call_state(db, call_id=call_id)
+    if intent.end_requested_at is None:
+        intent.end_requested_at = now
+    if intent.run_id:
+        await request_run(db, run_id=intent.run_id, force=True)
+    await db.flush()
+    return await complete_requested_call(db, call_id=call_id, now=now)
+
+
+async def read_call_state(db, *, call_id):
+    intent = await db.get(Intent, call_id)
+    call = await db.get(VideoChatting, call_id)
+    row = await db.get(Run, intent.run_id) if intent and intent.run_id else None
+    return CallEndState(
+        call_id,
+        intent.run_id if intent else None,
+        bool((intent and intent.completed_at) or (call and call.status == "ended")),
+        StoredSettlement.from_json(row.settlement) if row and row.settlement else None,
+    )
+
+
+async def complete_requested_call(db, *, call_id, now):
+    call = await db.get(VideoChatting, call_id)
+    if call is None:
+        raise LookupError(call_id)
+    await lock_pair(db, call.member_id, call.character_id)
+    call = await _call(db, call_id)
+    intent = await _intent(db, call_id)
+    if (
+        intent is None
+        or intent.completed_at
+        or intent.end_requested_at is None
+        or intent.run_id is None
+    ):
+        return await read_call_state(db, call_id=call_id)
+    run = await _run(db, intent.run_id)
+    if run.state != "succeeded" or run.settlement is None:
+        return await read_call_state(db, call_id=call_id)
+    cached = StoredSettlement.from_json(run.settlement)
+    call.mission_cleared = cached.passed
+    call.status = "ended"
+    marker = await db.scalar(
+        select(ChattingHistory)
+        .where(
+            ChattingHistory.video_chatting_id == call_id,
+            ChattingHistory.message_type == "call_end",
+        )
+        .order_by(ChattingHistory.id)
+        .limit(1)
+    )
+    call.ended_at = call.ended_at or (marker.occurred_at if marker else None) or now
+    if marker is None:
+        room = await db.scalar(
+            select(ChattingRoom).where(
+                ChattingRoom.member_id == call.member_id,
+                ChattingRoom.character_id == call.character_id,
+            )
+        )
+        if room is None:
+            raise ValueError("CALL_ROOM_MISSING")
+        marker = ChattingHistory(
+            chatting_room_id=room.id,
+            video_chatting_id=call.id,
+            sender_type="system",
+            message_type="call_end",
+            occurred_at=call.ended_at,
+        )
+        db.add(marker)
+        await db.flush()
+    intent.call_end_history_id = marker.id
+    intent.completed_at = now
+    await db.flush()
+    return await read_call_state(db, call_id=call_id)
+
+
+async def claim_due(db, *, now, lease_seconds, run_id=None):
+    await begin_write(db)
+    now = await database_now(db, now)
+    statement = select(Run).where(
+        or_(
+            and_(Run.state == "pending", Run.available_at <= now),
+            and_(Run.state == "running", Run.lease_until <= now),
+        )
+    )
+    if run_id is not None:
+        statement = statement.where(Run.run_id == run_id)
+    row = await db.scalar(
+        statement.order_by(Run.available_at, Run.run_id)
+        .limit(1)
+        .with_for_update(skip_locked=True)
+        .execution_options(populate_existing=True)
+    )
+    if row is None:
+        return None
+    row.state = "running"
+    row.attempt_count += 1
+    row.lease_token = uuid.uuid4()
+    row.lease_until = now + timedelta(seconds=lease_seconds)
+    row.claimed_version = row.request_version
+    row.updated_at = now
+    await db.flush()
+    return FinalizationClaim(
+        RunIdentity(
+            row.run_id,
+            row.member_id,
+            row.character_id,
+            row.chapter_uid,
+            row.affinity_base,
+        ),
+        row.lease_token,
+        row.claimed_version,
+        row.force_finalize,
+        row.requested_turn_no,
+        row.attempt_count,
+        row.close_without_settlement,
+    )
+
+
+def _utc(value):
+    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
+
+async def _fenced(db, claim, now):
+    row = await _run(db, claim.identity.run_id)
+    now = await database_now(db, now)
+    if (
+        row is None
+        or row.state != "running"
+        or row.lease_token != claim.lease_token
+        or _utc(row.lease_until) <= now
+    ):
+        return None, now
+    return row, now
+
+
+def _release(row, now):
+    row.lease_token = None
+    row.lease_until = None
+    row.claimed_version = None
+    row.updated_at = now
+
+
+async def finish_check(db, *, claim, now):
+    row, now = await _fenced(db, claim, now)
+    if row is None:
+        return AttemptOutcome.LEASE_LOST
+    row.state = (
+        "pending"
+        if row.request_version != claim.claimed_version
+        or row.force_finalize
+        or row.close_without_settlement
+        else "idle"
+    )
+    row.available_at = now
+    _release(row, now)
+    await db.flush()
+    return AttemptOutcome.NOT_EXHAUSTED
+
+
+async def record_retry(db, *, claim, error_code, now):
+    row, now = await _fenced(db, claim, now)
+    if row is None:
+        return AttemptOutcome.LEASE_LOST
+    row.state = "pending"
+    delay = min(60.0, 2 ** min(max(row.attempt_count - 1, 0), 6))
+    row.available_at = now + timedelta(seconds=delay)
+    row.last_error_code = re.sub("[^A-Z0-9_]", "_", error_code.upper())[:64]
+    _release(row, now)
+    await db.flush()
+    return AttemptOutcome.RETRY
+
+
+async def ingest_settlement(db, *, claim, remote, now):
+    identity = claim.identity
+    await lock_pair(db, identity.member_id, identity.character_id)
+    call_id = await db.scalar(
+        select(Intent.call_id).where(Intent.run_id == identity.run_id)
+    )
+    if call_id is not None:
+        await _call(db, call_id)
+        await _intent(db, call_id)
+    row, now = await _fenced(db, claim, now)
+    if row is None:
+        return AttemptOutcome.LEASE_LOST
+    if (row.member_id, row.character_id, row.chapter_uid, row.run_id) != (
+        identity.member_id,
+        identity.character_id,
+        remote.chapter_uid,
+        remote.run_id,
+    ) or type(remote.passed) is not bool:
+        raise ValueError("SETTLEMENT_IDENTITY_INVALID")
+    await relationship.apply_settlement(
+        db,
+        member_id=row.member_id,
+        character_id=row.character_id,
+        run_id=row.run_id,
+        chapter_uid=row.chapter_uid,
+        passed=remote.passed,
+        axes=remote.axes,
+        affinity_base=row.affinity_base,
+    )
+    stage = await relationship.get_stage(
+        db, member_id=row.member_id, character_id=row.character_id
+    )
+    row.settlement = StoredSettlement(
+        row.run_id,
+        row.chapter_uid,
+        remote.passed,
+        remote.axes,
+        tuple(remote.reason_codes),
+        remote.dialogue,
+        stage,
+    ).to_json()
+    row.state = "succeeded"
+    row.completed_at = now
+    row.last_error_code = "MISSING_AFFINITY_BASE" if row.affinity_base is None else None
+    _release(row, now)
+    await db.flush()
+    if call_id is not None:
+        await complete_requested_call(db, call_id=call_id, now=now)
+    return AttemptOutcome.SUCCEEDED
+
+
+async def finish_abandoned(db, *, claim, now):
+    # Pair first: end admission and an unjudged close must not both win.
+    await lock_pair(db, claim.identity.member_id, claim.identity.character_id)
+    intent = await db.scalar(
+        select(Intent).where(Intent.run_id == claim.identity.run_id)
+    )
+    row, now = await _fenced(db, claim, now)
+    if row is None:
+        return AttemptOutcome.LEASE_LOST
+    if intent is not None and intent.end_requested_at is not None:
+        return await record_retry(
+            db, claim=claim, error_code="ABANDONED_AFTER_EXPLICIT_END", now=now
+        )
+    row.state = "idle"
+    row.close_without_settlement = True
+    row.last_error_code = "RUN_CLOSED_WITHOUT_SETTLEMENT"
+    _release(row, now)
+    await db.flush()
+    return AttemptOutcome.NOT_EXHAUSTED
+
+
+async def assert_generation_allowed(db, *, run_id):
+    row = await db.get(Run, run_id)
+    if row is not None and row.close_without_settlement:
+        raise HTTPException(
+            409,
+            detail={"code": "CALL_FINALIZATION_IN_PROGRESS"},
+            headers={"Retry-After": "1"},
+        )

@@ -1,0 +1,619 @@
+"""Durable run jobs separate automatic settlement from explicit call closure."""
+
+import uuid
+from dataclasses import replace
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from sqlalchemy import func, select
+
+from app.models import ChattingHistory, ChattingRoom, MemberCharacter, VideoChatting
+from tests.services.test_apply_settlement import _CHAPTER, _pair
+
+pytestmark = pytest.mark.asyncio
+NOW = datetime(2035, 1, 1, tzinfo=timezone.utc)
+
+
+async def seed(db):
+    from app.services.conversation import finalization as f
+    from app.services.conversation.finalization_types import RunIdentity
+
+    mid, cid = await _pair(db)
+    pair = await db.scalar(select(MemberCharacter))
+    room = ChattingRoom(member_id=mid, character_id=cid, member_character_id=pair.id)
+    call = VideoChatting(
+        member_id=mid,
+        character_id=cid,
+        member_character_id=pair.id,
+        status="active",
+        started_at=NOW,
+        mission_stage=1,
+    )
+    db.add_all([room, call])
+    await db.flush()
+    identity = RunIdentity(
+        "run-A",
+        mid,
+        cid,
+        _CHAPTER,
+        {"familiarity": 10, "trust": 0, "comfort": 0, "attraction": 0},
+    )
+    await f.create_call_intent(db, call_id=call.id)
+    await f.bind_call_run(db, call_id=call.id, identity=identity)
+    return f, identity, call
+
+
+async def test_automatic_settlement_does_not_close_call_but_explicit_end_uses_cache(db):
+    from app.models.chatting.call_finalization_intent import CallFinalizationIntent
+    from app.models.chatting.chat_run_finalization import ChatRunFinalization
+    from app.services.character.chat_svc import Settlement
+
+    f, identity, call = await seed(db)
+    await f.request_run(db, run_id=identity.run_id, force=False, turn_no=10)
+    claim = await f.claim_due(db, now=NOW + timedelta(seconds=1), lease_seconds=90)
+    outcome = await f.ingest_settlement(
+        db,
+        claim=claim,
+        remote=Settlement(
+            True,
+            {"familiarity": 14},
+            ("GOOD",),
+            "yes",
+            identity.run_id,
+            identity.chapter_uid,
+        ),
+        now=NOW + timedelta(seconds=2),
+    )
+    assert outcome == "succeeded"
+    intent = await db.get(CallFinalizationIntent, call.id)
+    assert call.status == "active" and call.ended_at is None
+    assert intent.end_requested_at is None and intent.completed_at is None
+    assert await db.scalar(select(func.count()).select_from(ChattingHistory)) == 0
+    state = await f.request_call_end(
+        db,
+        member_id=identity.member_id,
+        call_id=call.id,
+        now=NOW + timedelta(seconds=3),
+    )
+    assert state.completed and state.settlement.reason_codes == ("GOOD",)
+    assert call.status == "ended" and call.mission_cleared is True
+    marker = await db.scalar(select(ChattingHistory))
+    assert (
+        marker.occurred_at.replace(tzinfo=timezone.utc)
+        == call.ended_at.replace(tzinfo=timezone.utc)
+        and intent.call_end_history_id == marker.id
+    )
+    again = await f.request_call_end(
+        db,
+        member_id=identity.member_id,
+        call_id=call.id,
+        now=NOW + timedelta(seconds=4),
+    )
+    assert again == state
+    assert await db.scalar(select(func.count()).select_from(ChattingHistory)) == 1
+    assert (await db.get(ChatRunFinalization, identity.run_id)).state == "succeeded"
+
+
+async def test_end_before_binding_does_not_accept_blocking_intent(db):
+    from app.models.chatting.call_finalization_intent import CallFinalizationIntent
+    from app.models.chatting.chat_run_finalization import ChatRunFinalization
+
+    f, identity, call = await seed(db)
+    intent = await db.get(CallFinalizationIntent, call.id)
+    intent.run_id = None
+    await db.flush()
+    state = await f.request_call_end(
+        db, member_id=identity.member_id, call_id=call.id, now=NOW
+    )
+    assert not state.completed and state.run_id is None
+    await db.commit()
+    await f.bind_call_run(db, call_id=call.id, identity=identity)
+    job = await db.get(ChatRunFinalization, identity.run_id)
+    assert not job.force_finalize and job.state == "idle"
+    assert intent.end_requested_at is None
+
+
+async def test_identity_and_baseline_are_immutable(db):
+    f, identity, call = await seed(db)
+    for changed in [
+        replace(identity, member_id=identity.member_id + 1),
+        replace(identity, chapter_uid=uuid.uuid4()),
+        replace(identity, affinity_base={"familiarity": 20}),
+    ]:
+        with pytest.raises(ValueError):
+            await f.register_run(db, identity=changed)
+    with pytest.raises(ValueError):
+        await f.bind_call_run(
+            db, call_id=call.id, identity=replace(identity, run_id="run-B")
+        )
+
+
+async def test_expired_lease_reclaimed_and_old_token_cannot_apply_or_release(db):
+    from app.services.character.chat_svc import Settlement
+
+    f, identity, call = await seed(db)
+    await f.request_run(db, run_id=identity.run_id, force=True)
+    first = await f.claim_due(db, now=NOW + timedelta(seconds=1), lease_seconds=1)
+    second = await f.claim_due(db, now=NOW + timedelta(seconds=3), lease_seconds=90)
+    assert first.lease_token != second.lease_token and second.attempt_count == 2
+    assert (
+        await f.record_retry(
+            db, claim=first, error_code="OLD", now=NOW + timedelta(seconds=4)
+        )
+        == "lease_lost"
+    )
+    assert (
+        await f.finish_check(db, claim=first, now=NOW + timedelta(seconds=4))
+        == "lease_lost"
+    )
+    assert (
+        await f.ingest_settlement(
+            db,
+            claim=first,
+            remote=Settlement(
+                True, run_id=identity.run_id, chapter_uid=identity.chapter_uid
+            ),
+            now=NOW + timedelta(seconds=4),
+        )
+        == "lease_lost"
+    )
+
+
+async def test_explicit_end_during_nonexhausted_check_cannot_be_lost(db):
+    from app.models.chatting.chat_run_finalization import ChatRunFinalization
+
+    f, identity, call = await seed(db)
+    await f.request_run(db, run_id=identity.run_id, force=False, turn_no=1)
+    claim = await f.claim_due(db, now=NOW + timedelta(seconds=1), lease_seconds=90)
+    await f.request_call_end(
+        db,
+        member_id=identity.member_id,
+        call_id=call.id,
+        now=NOW + timedelta(seconds=2),
+    )
+    await f.finish_check(db, claim=claim, now=NOW + timedelta(seconds=3))
+    row = await db.get(ChatRunFinalization, identity.run_id)
+    assert row.state == "pending" and row.force_finalize and row.request_version == 2
+
+
+async def test_late_run_uses_own_baseline_and_does_not_clear_new_pair_baseline(db):
+    from app.services.character.chat_svc import Settlement
+
+    f, identity, call = await seed(db)
+    pair = await db.scalar(select(MemberCharacter))
+    pair.stage = 2
+    pair.affinity_base = {"familiarity": 99}
+    await f.request_run(db, run_id=identity.run_id, force=True)
+    claim = await f.claim_due(db, now=NOW + timedelta(seconds=1), lease_seconds=90)
+    await f.ingest_settlement(
+        db,
+        claim=claim,
+        remote=Settlement(
+            True,
+            {"familiarity": 14},
+            run_id=identity.run_id,
+            chapter_uid=identity.chapter_uid,
+        ),
+        now=NOW + timedelta(seconds=2),
+    )
+    assert pair.stage == 2 and pair.affinity_familiarity == 4
+    assert pair.affinity_base == {"familiarity": 99}
+
+
+@pytest.mark.parametrize(
+    "attempt,seconds", [(1, 1), (2, 2), (6, 32), (7, 60), (100, 60)]
+)
+async def test_retry_backoff_is_bounded_not_exhausted(db, attempt, seconds):
+    from app.models.chatting.chat_run_finalization import ChatRunFinalization
+
+    f, identity, call = await seed(db)
+    await f.request_run(db, run_id=identity.run_id, force=True)
+    claim = await f.claim_due(db, now=NOW + timedelta(seconds=1), lease_seconds=90)
+    row = await db.get(ChatRunFinalization, identity.run_id)
+    row.attempt_count = attempt
+    await f.record_retry(
+        db,
+        claim=replace(claim, attempt_count=attempt),
+        error_code="UNAVAILABLE",
+        now=NOW + timedelta(seconds=2),
+    )
+    assert row.state == "pending" and row.available_at == NOW + timedelta(
+        seconds=2 + seconds
+    )
+
+
+async def test_admission_keeps_original_call_on_replay(db):
+    from app.services.chat_stream.ledger import ChatStreamLedger
+
+    f, identity, call = await seed(db)
+    room = await db.scalar(select(ChattingRoom))
+    kwargs = dict(
+        member_id=identity.member_id,
+        character_id=identity.character_id,
+        chatting_room_id=room.id,
+        client_message_id="client-A",
+        user_message="hello",
+    )
+    original = await ChatStreamLedger.admit(db, **kwargs)
+    assert original.turn.video_chatting_id == call.id
+    call.status = "ended"
+    other = VideoChatting(
+        member_id=call.member_id,
+        character_id=call.character_id,
+        member_character_id=call.member_character_id,
+        status="active",
+        started_at=NOW,
+    )
+    db.add(other)
+    await db.flush()
+    replay = await ChatStreamLedger.admit(db, **kwargs)
+    assert not replay.created and replay.turn.video_chatting_id == call.id
+    await f.bind_admitted_run(db, turn_id=original.turn.id, identity=identity)
+    assert original.turn.chat_svc_run_id == "run-A"
+
+
+@pytest.mark.parametrize("action", ["start", "abandon"])
+async def test_accepted_end_blocks_conflicting_lifecycle(db, action):
+    from fastapi import HTTPException
+
+    from app.services.conversation import service
+
+    f, identity, call = await seed(db)
+    await f.request_call_end(db, member_id=identity.member_id, call_id=call.id, now=NOW)
+    await db.commit()
+    with pytest.raises(HTTPException) as raised:
+        if action == "start":
+            await service.start_call(
+                db, member_id=identity.member_id, character_id=identity.character_id
+            )
+        else:
+            await service.abandon_call(
+                db, member_id=identity.member_id, call_id=call.id
+            )
+    assert raised.value.status_code == 409
+    assert raised.value.detail["code"] == "CALL_FINALIZATION_IN_PROGRESS"
+    assert call.status == "active"
+
+
+async def test_abandon_commits_exact_run_cleanup_before_return(db, monkeypatch):
+    from app.models import Character, ChatRunFinalization
+    from app.services.conversation import service
+
+    f, identity, call = await seed(db)
+    (await db.get(Character, identity.character_id)).chat_enabled = True
+    await db.commit()
+    seen = []
+
+    async def close(mid, rid):
+        assert not db.in_transaction()
+        seen.append(rid)
+        return False
+
+    monkeypatch.setattr("app.services.character.chat_svc.close_run_on_exit", close)
+    await service.abandon_call(db, member_id=identity.member_id, call_id=call.id)
+    assert seen == [] and call.status == "ended"
+    job = await db.get(ChatRunFinalization, identity.run_id)
+    assert job.state == "pending" and job.close_without_settlement
+    state = await f.request_call_end(
+        db, member_id=identity.member_id, call_id=call.id, now=NOW
+    )
+    assert state.completed
+
+
+async def test_terminal_job_and_history_rollback_together(
+    db_session_factory, monkeypatch
+):
+    from app.models.chatting.chat_run_finalization import ChatRunFinalization
+    from app.models.chatting.chat_stream_turn import ChatStreamTurn
+    from app.services.chat_stream.ledger import ChatStreamLedger
+    from app.services.chat_stream.persistence import persist_terminal_attempt
+    from app.services.chat_stream.types import (
+        GenerationExecutionMode,
+    )
+
+    async with db_session_factory() as db:
+        f, identity, call = await seed(db)
+        room = await db.scalar(select(ChattingRoom))
+        admitted = await ChatStreamLedger.admit(
+            db,
+            member_id=identity.member_id,
+            character_id=identity.character_id,
+            chatting_room_id=room.id,
+            client_message_id="atomic-turn",
+            user_message="hello",
+        )
+        await f.bind_admitted_run(db, turn_id=admitted.turn.id, identity=identity)
+        turn_id = admitted.turn.id
+        await db.commit()
+    from app.services.chat_stream.types import NormalizedStreamFrame
+
+    frame = NormalizedStreamFrame(
+        event="output_ready",
+        event_id=2,
+        generation_job_id="job-1",
+        attempt=1,
+        terminal=True,
+        data={"turnNo": 10, "segments": [{"text": "reply"}]},
+        raw=b"",
+    )
+    real = f.request_terminal_check
+
+    async def broken(*args, **kwargs):
+        await real(*args, **kwargs)
+        raise RuntimeError("after enqueue")
+
+    monkeypatch.setattr(f, "request_terminal_check", broken)
+    with pytest.raises(RuntimeError, match="after enqueue"):
+        await persist_terminal_attempt(
+            db_session_factory,
+            turn_id,
+            frame,
+            occurred_at=NOW,
+            run_id="run-A",
+            execution_mode=GenerationExecutionMode.INLINE,
+        )
+    async with db_session_factory() as db:
+        assert (await db.get(ChatStreamTurn, turn_id)).status == "pending"
+        assert (await db.get(ChatRunFinalization, "run-A")).request_version == 0
+        assert await db.scalar(select(func.count()).select_from(ChattingHistory)) == 0
+    monkeypatch.setattr(f, "request_terminal_check", real)
+    first = await persist_terminal_attempt(
+        db_session_factory,
+        turn_id,
+        frame,
+        occurred_at=NOW,
+        run_id="run-A",
+        execution_mode=GenerationExecutionMode.INLINE,
+    )
+    second = await persist_terminal_attempt(
+        db_session_factory,
+        turn_id,
+        frame,
+        occurred_at=NOW,
+        run_id="run-A",
+        execution_mode=GenerationExecutionMode.INLINE,
+    )
+    assert first.persistence.value == "new" and second.persistence.value == "replay"
+    async with db_session_factory() as db:
+        assert (await db.get(ChatRunFinalization, "run-A")).request_version == 1
+
+
+async def test_free_chat_end_is_unavailable_without_blocking_abandon(db):
+    from app.models import CallFinalizationIntent, CharacterChapter, ChatRunFinalization
+
+    f, identity, call = await seed(db)
+    chapter = await db.scalar(
+        select(CharacterChapter).where(
+            CharacterChapter.chapter_uid == identity.chapter_uid
+        )
+    )
+    chapter.turn_limit = None
+    chapter.mode = "FREE_CHAT"
+    state = await f.request_call_end(
+        db, member_id=identity.member_id, call_id=call.id, now=NOW
+    )
+    assert not state.completed
+    assert (await db.get(CallFinalizationIntent, call.id)).end_requested_at is None
+    assert (await db.get(ChatRunFinalization, identity.run_id)).state == "idle"
+
+
+async def test_cached_result_closes_exact_call_after_later_call_started(db):
+    from app.services.character.chat_svc import Settlement
+
+    f, identity, call = await seed(db)
+    later = VideoChatting(
+        member_id=call.member_id,
+        character_id=call.character_id,
+        member_character_id=call.member_character_id,
+        status="active",
+        started_at=NOW,
+    )
+    db.add(later)
+    await db.flush()
+    await f.request_call_end(db, member_id=call.member_id, call_id=call.id, now=NOW)
+    claim = await f.claim_due(db, now=NOW + timedelta(seconds=1), lease_seconds=90)
+    await f.ingest_settlement(
+        db,
+        claim=claim,
+        remote=Settlement(
+            True, run_id=identity.run_id, chapter_uid=identity.chapter_uid
+        ),
+        now=NOW + timedelta(seconds=2),
+    )
+    assert (
+        call.status == "ended" and later.status == "active" and later.ended_at is None
+    )
+
+
+async def test_missing_baseline_never_fabricates_affinity_delta(db):
+    from app.models import ChatRunFinalization
+    from app.services.character.chat_svc import Settlement
+
+    f, identity, call = await seed(db)
+    job = await db.get(ChatRunFinalization, identity.run_id)
+    job.affinity_base = None
+    pair = await db.scalar(select(MemberCharacter))
+    pair.affinity_base = {"familiarity": 99}
+    await f.request_run(db, run_id=identity.run_id, force=True)
+    claim = await f.claim_due(db, now=NOW + timedelta(seconds=1), lease_seconds=90)
+    await f.ingest_settlement(
+        db,
+        claim=claim,
+        remote=Settlement(
+            True,
+            {"familiarity": 14},
+            run_id=identity.run_id,
+            chapter_uid=identity.chapter_uid,
+        ),
+        now=NOW + timedelta(seconds=2),
+    )
+    assert pair.affinity_familiarity == 0 and pair.stage == 1
+    assert job.last_error_code == "MISSING_AFFINITY_BASE"
+
+
+async def test_start_waits_for_pinned_prior_settlement_before_mission_stage(
+    db, monkeypatch
+):
+    from app.models import CallFinalizationIntent, Character
+    from app.services.character.chat_svc import Settlement
+    from app.services.conversation import service
+
+    f, identity, call = await seed(db)
+    (await db.get(Character, identity.character_id)).chat_enabled = True
+    room = await db.scalar(select(ChattingRoom))
+    db.add(
+        ChattingHistory(
+            chatting_room_id=room.id,
+            sender_type="user",
+            message_type="text",
+            content="hello",
+            created_at=NOW,
+            occurred_at=NOW,
+        )
+    )
+    await db.commit()
+    requested = []
+
+    async def complete(mid, rid):
+        assert not db.in_transaction()
+        requested.append(rid)
+        return Settlement(True, run_id=rid, chapter_uid=identity.chapter_uid)
+
+    monkeypatch.setattr("app.services.character.chat_svc.finalize_run", complete)
+    later = await service.start_call(
+        db, member_id=identity.member_id, character_id=identity.character_id
+    )
+    assert requested == ["run-A"] and later.id != call.id and later.mission_stage == 2
+    intent = await db.get(CallFinalizationIntent, call.id)
+    assert intent.end_requested_at is None and intent.completed_at is None
+    assert (
+        await db.scalar(
+            select(func.count())
+            .select_from(ChattingHistory)
+            .where(ChattingHistory.message_type == "call_end")
+        )
+        == 0
+    )
+
+
+async def test_start_resets_free_chat_with_pinned_unjudged_close(db, monkeypatch):
+    from app.models import Character, CharacterChapter, ChatRunFinalization
+    from app.services.conversation import service
+
+    f, identity, call = await seed(db)
+    (await db.get(Character, identity.character_id)).chat_enabled = True
+    chapter = await db.scalar(
+        select(CharacterChapter).where(
+            CharacterChapter.chapter_uid == identity.chapter_uid
+        )
+    )
+    chapter.mode = "FREE_CHAT"
+    chapter.turn_limit = None
+    room = await db.scalar(select(ChattingRoom))
+    db.add(
+        ChattingHistory(
+            chatting_room_id=room.id,
+            sender_type="user",
+            message_type="text",
+            content="hello",
+            created_at=NOW,
+            occurred_at=NOW,
+        )
+    )
+    character_uid = (await db.get(Character, identity.character_id)).character_uid
+    await db.commit()
+    requested = []
+
+    async def close(mid, rid):
+        assert not db.in_transaction()
+        requested.append(rid)
+        return True
+
+    async def read(*args, **kwargs):
+        return {
+            "runId": identity.run_id,
+            "chapterUid": str(identity.chapter_uid),
+            "characterUid": str(character_uid),
+            "chapter": {
+                "status": "COMPLETED" if requested else "ACTIVE",
+                "turnLimit": None,
+            },
+            "turn": {"used": 1, "remaining": None},
+        }
+
+    monkeypatch.setattr("app.services.character.chat_svc._run_body", read)
+    monkeypatch.setattr("app.services.character.chat_svc.close_run_on_exit", close)
+    later = await service.start_call(
+        db, member_id=identity.member_id, character_id=identity.character_id
+    )
+    assert requested == ["run-A"] and later.id != call.id
+    assert (await db.get(ChatRunFinalization, identity.run_id)).state == "idle"
+
+
+async def test_end_does_not_accept_intent_for_retired_unjudged_run(db):
+    from app.models import CallFinalizationIntent, ChatRunFinalization
+
+    f, identity, call = await seed(db)
+    job = await db.get(ChatRunFinalization, identity.run_id)
+    job.close_without_settlement = True
+    await db.flush()
+    state = await f.request_call_end(
+        db, member_id=identity.member_id, call_id=call.id, now=NOW
+    )
+    assert not state.completed
+    assert (await db.get(CallFinalizationIntent, call.id)).end_requested_at is None
+
+
+async def test_start_supersedes_retired_unjudged_run_without_wait_recursion(db):
+    import asyncio
+
+    from app.models import ChatRunFinalization
+    from app.services.conversation import service
+
+    f, identity, call = await seed(db)
+    job = await db.get(ChatRunFinalization, identity.run_id)
+    job.close_without_settlement = True
+    job.last_error_code = "RUN_CLOSED_WITHOUT_SETTLEMENT"
+    room = await db.scalar(select(ChattingRoom))
+    db.add(
+        ChattingHistory(
+            chatting_room_id=room.id,
+            sender_type="user",
+            message_type="text",
+            content="hello",
+            created_at=NOW,
+            occurred_at=NOW,
+        )
+    )
+    await db.commit()
+    async with asyncio.timeout(1):
+        later = await service.start_call(
+            db, member_id=identity.member_id, character_id=identity.character_id
+        )
+    assert later.id != call.id
+
+
+async def test_pending_cleanup_prevents_new_call_until_remote_confirmation(
+    db, monkeypatch
+):
+    from fastapi import HTTPException
+
+    from app.models import ChatRunFinalization
+    from app.services.conversation import finalization_worker, service
+
+    f, identity, call = await seed(db)
+    call.status = "ended"
+    await f.request_exact_run_cleanup(db, run_id=identity.run_id)
+    await db.commit()
+
+    async def unavailable(*args, **kwargs):
+        return False
+
+    monkeypatch.setattr(finalization_worker, "wait_for_pair", unavailable)
+    with pytest.raises(HTTPException) as error:
+        await service.start_call(
+            db, member_id=identity.member_id, character_id=identity.character_id
+        )
+    assert error.value.status_code == 503
+    assert await db.scalar(select(func.count()).select_from(VideoChatting)) == 1
+    assert (await db.get(ChatRunFinalization, identity.run_id)).state == "pending"

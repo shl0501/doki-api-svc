@@ -274,6 +274,9 @@ async def test_llm_failure_persists_nothing(db):
 async def test_delegation_failure_never_falls_back_to_local_llm(
     db, monkeypatch, run_available
 ):
+    from tests.finalization_helpers import stub_run_identity
+
+    stub_run_identity(monkeypatch)
     member_id, character_id = await _seed(db)
     character = await db.get(Character, character_id)
     await _mark_chat_ready(db, character)

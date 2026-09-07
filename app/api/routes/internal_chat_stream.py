@@ -226,16 +226,4 @@ async def apply_terminal(
         )
     logger.info("chat stream terminal delivered", extra=log_extra)
 
-    # 마지막 턴의 대사가 적혔으면 판을 정산한다. 기다리지 않는다 — 정산은 수십 초짜리
-    # 4축 평가고, 여기 응답이 늦으면 outbox 워커가 재시도할 뿐 아무도 이득이 없다.
-    run_id = turn.chat_svc_run_id or body.run_id
-    if (
-        outcome is TerminalPersistenceOutcome.NEW
-        and body.event_type == "output_ready"
-        and run_id
-        and StreamOperationKind(turn.operation_kind) is StreamOperationKind.MESSAGE
-    ):
-        chat_svc.schedule_finalize(
-            member_id, turn.character_id, run_id, turn_no=body.turn_no
-        )
     return TerminalDeliveryResponse(outcome=outcome.value)

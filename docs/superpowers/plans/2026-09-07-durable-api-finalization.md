@@ -210,7 +210,7 @@ Add `chat_svc.resolve_run_identity(member_id: int, character_id: int, run_id: st
 5. A persisted `end_requested_at` found during binding sets `force_finalize`, increments request_version, and queues the run; if the run is already succeeded, call `complete_requested_call` in that transaction.
 6. The synchronous delegated send path must register actual run context and use the call captured from its admission/request transaction before sending a user turn. It cannot remain a producer of unbound in-memory finalization work.
 
-For absent run binding, explicit end records durable call intent and returns the existing retryable unavailable response after its bounded wait. A later valid binding promotes that intent. Do not invent a run, use latest-run fallback, or return a fabricated result for a call with no admitted run.
+For absent run binding, reject explicit end with the existing503 without setting end_requested_at or blocking start/abandon. This applies to both new and legacy calls, including an in-flight opening that may be cancelled before binding. Accept durable end only after its run is provably bound. Do not invent a run, use latest-run fallback, or return a fabricated result.
 
 ## Explicit End and Automatic Settlement
 
@@ -294,7 +294,7 @@ Test both transaction orderings of end-versus-start and end-versus-abandon, plus
 ### Step 3 — Idempotent result ingestion and explicit facade
 
 - [ ] Write the critical separation test: automatic settlement sets ledger/stage and caches reason codes but leaves call active, ended_at null, and call_end absent; later `/end` closes that exact call from cache with zero remote requests.
-- [ ] Test explicit intent before run binding survives commit; later admitted binding queues and completes it. With no binding, return existing 503 and retain the intent.
+- [ ] Test explicit end before run binding returns503 without accepting a blocking intent; after binding, retry persists and completes the exact run. A cancelled unbound opening cannot permanently block the member/character pair.
 - [ ] Test remote finalization success followed by injected local DB failure retries the same run/action and commits exactly one settlement, affinity delta, call closure, and marker.
 - [ ] Test two simultaneous `/end` requests plus automatic terminal delivery converge on one marker/result and both successful callers receive the cached reason codes/dialogue.
 - [ ] Test request cancellation after intent commit, cancellation while awaiting remote completion, and lease expiry all allow a new worker to complete the call without another client request.
@@ -358,3 +358,24 @@ The PostgreSQL command should report a clear skip when its dedicated local test 
 Accepted explicit end and accepted message-terminal check intents survive process death after commit. Every applied run uses its pinned owner/chapter and per-run affinity baseline; one completed settlement can later close its bound call without another remote call. Automatic settlement alone leaves the call active. Every explicit successful `/end` preserves the current completed response and produces one call_end marker. All retry/cancellation/concurrency tests and required repo checks pass, with PostgreSQL execution or its explicit absence reported accurately.
 
 This task does not implement call resume, client polling UX, result notifications, settlement push delivery, a chat-svc worker, a new public endpoint, historical reconciliation/backfill, content/catalog ownership changes, engine judgment changes, or deployment. The parent coordinates any narrow chat-svc admission/finalize safety changes separately.
+
+## Preflight Clarifications
+
+All transactions touching pair-owned runtime/call data and a run job acquire the existing member/character lifecycle serialization lock first, before any turn/job/call row lock. This includes terminal ingestion, binding, explicit end, start/reset/abandon and settlement ingestion. Job-only claim/renew/retry may remain independent but never acquire pair/call locks afterward. Use claim identity to take the pair lock before fenced ingestion. Add a real PostgreSQL end-versus-ingestion test.
+
+Production PostgreSQL claim, due, expiry, renewal and fence comparisons use DB time after relevant waits, not caller-host wall clock. SQLite test clock injection must not alter the production authority.
+
+### Additional Lifecycle Rulings
+
+- Complete required prior settlement before pinning a new call mission_stage; use bounded waits outside transactions and recheck under the pair lock. Do not create a stage1 call whose run is chapter2 after old settlement advances progression.
+- Reset/abandon of pinned FREE_CHAT uses existing chat /end and creates no PASS/FAIL job. Explicit public FREE_CHAT result behavior is unchanged; do not return a new null-verdict success to iOS.
+- An automatic check of a remotely ABANDONED run with no settlement terminates without judgment and stops blocking new calls. Use an explicit terminal no-judgment disposition/state; no invented ledger, verdict, or call_end. A real completed settlement is still ingested.
+- End requests without a provably bound run are rejected with existing503 before end_requested_at is set. This supersedes earlier unbound-intent handoff examples; call intent rows may still exist since start.
+
+## Review Clarifications
+
+All API-owned exit paths must use the same durable, exact-run cleanup operation: already-bound abandon, FREE_CHAT reset, and a late binding to a call that already ended. Persist the cleanup command with the local lifecycle change before remote I/O. `close_without_settlement` is an explicit sticky command field, not an error-code convention. Existing remote close endpoints remain in use; no new chat-svc queue or public iOS contract is introduced.
+
+A validated remote ABANDONED run, or a FREE_CHAT run with status COMPLETED, can finish without judgment only when there is no accepted explicit judged end. A gated COMPLETED run with malformed or missing settlement remains retryable. Ordinary checks, forced resets and cleanup use this same distinction. New calls may supersede known unjudged retired runs, while explicit judged end must not accept a new intent that cannot complete.
+
+PostgreSQL schema and seed gates include the complete migration test directory. Public schema equivalence and actual chat-svc finalized/replayed DTO parsing are checked independently of test doubles.
