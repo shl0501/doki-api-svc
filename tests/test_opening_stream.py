@@ -423,7 +423,7 @@ async def test_opening_route_relays_canonical_output_without_persisting(
             b'id: 2\nevent: output_ready\ndata: {"generationJobId":"job-1",'
             b'"runId":"run-1","turnNo":0,"attempt":1,"executionMode":"inline",'
             b'"segments":[{"segmentId":"segment-1","text":"hello"}],'
-            b'"source":"pinned","audioRef":"api-svc/characters/2/openings/stage-1.mp3"}\n\n',
+            b'"source":"pinned","openingAssetId":"api-svc/characters/2/openings/stage-1.mp3"}\n\n',
         ]
     )
     monkeypatch.setenv("CHAT_STREAM_ENABLED", "true")
@@ -456,7 +456,7 @@ async def test_opening_route_relays_canonical_output_without_persisting(
         b'id: 2\nevent: output_ready\ndata: {"generationJobId":"job-1","turnNo":0,'
         b'"attempt":1,"segments":[{"segmentId":"segment-1","text":"hello"}],'
         b'"source":"pinned","executionMode":"inline",'
-        b'"audioRef":"api-svc/characters/2/openings/stage-1.mp3",'
+        b'"openingAssetId":"api-svc/characters/2/openings/stage-1.mp3",'
         b'"audioUrl":null}\n\n'
     )
     assert b"runId" not in response.content
@@ -494,7 +494,7 @@ def _uuid_opening_upstream():
             b'id: 2\nevent: output_ready\ndata: {"generationJobId":"job-1",'
             b'"runId":"run-1","turnNo":0,"attempt":1,"executionMode":"inline",'
             b'"segments":[{"segmentId":"segment-1","text":"hello"}],'
-            b'"source":"pinned","audioRef":"' + _OPENING_ID.encode() + b'"}\n\n',
+            b'"source":"pinned","openingAssetId":"' + _OPENING_ID.encode() + b'"}\n\n',
         ]
     )
 
@@ -504,7 +504,7 @@ def _uuid_opening_upstream():
 async def test_opening_route_resolves_uuid_audio_ref_through_voice_svc(
     monkeypatch, maker, resolved_url
 ):
-    """`audioRef` 가 voice-svc 오프닝 자산 UUID 면 중계가 voice-svc 로 풀어 `audioUrl` 을 채운다.
+    """`openingAssetId` 가 voice-svc 오프닝 발행 기록 UUID 면 중계가 voice-svc 로 풀어 `audioUrl` 을 채운다.
 
     해석 실패는 오프닝을 깨지 않는다 — 200 에 `audioUrl: null`(자막만) 이다.
     """
@@ -538,7 +538,7 @@ async def test_opening_route_resolves_uuid_audio_ref_through_voice_svc(
         b'id: 2\nevent: output_ready\ndata: {"generationJobId":"job-1","turnNo":0,'
         b'"attempt":1,"segments":[{"segmentId":"segment-1","text":"hello"}],'
         b'"source":"pinned","executionMode":"inline",'
-        b'"audioRef":"' + _OPENING_ID.encode() + b'",'
+        b'"openingAssetId":"' + _OPENING_ID.encode() + b'",'
         b'"audioUrl":' + expected_url + b"}\n\n"
     )
     assert audio.calls == [_OPENING_ID]
@@ -584,7 +584,7 @@ async def test_opening_events_replay_resolves_uuid_audio_ref_too(monkeypatch, ma
 
     assert replay.status_code == 200
     assert replay.content.endswith(
-        b'"audioRef":"' + _OPENING_ID.encode() + b'","audioUrl":"' + _OPENING_URL.encode() + b'"}\n\n'
+        b'"openingAssetId":"' + _OPENING_ID.encode() + b'","audioUrl":"' + _OPENING_URL.encode() + b'"}\n\n'
     )
     assert audio.calls == [_OPENING_ID]
 
