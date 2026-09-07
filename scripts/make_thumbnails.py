@@ -112,7 +112,6 @@ async def main(apply: bool) -> None:
         print("미리보기 모드다. 실제로 만들려면 --apply 를 붙인다.")
         return
 
-    cdn = s3.get_settings().cdn_base_url.rstrip("/")
     made = skipped = 0
     total_before = total_after = 0
     cache: dict[str, Path] = {}
@@ -126,13 +125,13 @@ async def main(apply: bool) -> None:
             try:
                 if is_video:
                     # ffmpeg 이 HTTP range 로 앞부분만 읽는다(통째로 안 받는다).
-                    source = f"{cdn}/{fs.key}"
+                    source = s3.public_url(fs.key)
                 else:
                     # 같은 원본으로 변형을 둘 만드니 한 번만 내려받아 재사용한다.
                     src = cache.get(fs.key)
                     if src is None:
                         src = tmpdir / f"src_{fs.id}"
-                        urllib.request.urlretrieve(f"{cdn}/{fs.key}", src)
+                        urllib.request.urlretrieve(s3.public_url(fs.key), src)
                         cache[fs.key] = src
                     source = str(src)
                 if not build_still(source, dst, is_video=is_video, width=width):

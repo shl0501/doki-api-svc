@@ -92,13 +92,17 @@ class Settings(BaseSettings):
     chat_svc_internal_token: str = ""
     chat_svc_timeout_seconds: float = 3.0
 
-    #: voice-service 주소. 대사를 여기로 보내면 소리가 게이트웨이로 밀려 나간다.
-    #: 비우면 서버가 보내지 않는다(앱이 보내던 예전 경로).
     #: 사용자 활동 기록(event_log). 기본은 꺼 둔다 — 켜기 전까지 record() 는
     #: 큐가 없어 즉시 반환하므로 어디서 불러도 비용이 없다.
     event_log_enabled: bool = True
+    #: voice-svc 주소(base, `/api/v1` 없이)와 제품 토큰(voice-svc `API_TOKEN`). 저작 오프닝(turn 0)의
+    #: `audioRef`(voice-svc 오프닝 자산 UUID)를 객체 키로 풀 때 `GET /api/v1/openings/:id` 를 부른다.
+    #: 비우면 묻지 않고, UUID 오프닝은 자막만 나간다(`audioUrl: null`).
     voice_service_url: str = ""
     voice_service_token: str = ""
+    voice_service_timeout_seconds: float = 1.5
+    #: 해석 실패(404·장애)를 다시 묻지 않는 시간. 성공은 UUID 가 불변이라 프로세스 수명 동안 캐시한다.
+    opening_audio_negative_cache_seconds: float = 30.0
     # 턴 하나는 대사 생성이 끝나야 해서 훨씬 길다.
     chat_svc_turn_timeout_seconds: float = 45.0
 
@@ -168,6 +172,8 @@ class Settings(BaseSettings):
     fcm_timeout_seconds: float = 10.0
 
     # S3 호환 오브젝트 스토리지 / CDN (미디어 저장)
+    # 정적 키는 로컬·S3 호환 스토리지용. 배포에서는 비워 두고 태스크 역할(IAM)이 자격이다 —
+    # infra 가 미디어 버킷의 `api-svc/` 접두사 권한을 그 역할에 준다(v3/006).
     aws_access_key_id: str = ""
     aws_secret_access_key: str = ""
     aws_s3_bucket: str = ""
@@ -175,7 +181,7 @@ class Settings(BaseSettings):
     # 비우면 AWS S3. 값을 주면 그 엔드포인트로 붙는다 — Cloudflare R2·MinIO 같은
     # S3 호환 스토리지로 옮길 때 이 한 줄만 바꾸면 된다(R2 예:
     # https://<account_id>.r2.cloudflarestorage.com, region 은 auto).
-    # file_store.key 가 상대 경로라 객체만 같은 키로 복사하면 DB 는 손댈 게 없다.
+    # file_store.key 가 상대 경로(`api-svc/...`)라 객체를 같은 키로 복사하면 DB 는 손댈 게 없다.
     aws_s3_endpoint_url: str = ""
     cdn_base_url: str = ""
 

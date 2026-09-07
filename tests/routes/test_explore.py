@@ -25,11 +25,11 @@ async def _add_media(db, character_id, usage_type, key, media_type="video"):
 async def _make_explore_char(db, cid, name, *, tags=None, photo=False):
     db.add(Character(id=cid, voice_id=999, name=name, handle=name.lower(), age="21"))
     await db.flush()
-    vm = await _add_media(db, cid, "explore_video", f"characters/{cid}/profile/vid{cid}/original.mp4")
+    vm = await _add_media(db, cid, "explore_video", f"api-svc/characters/{cid}/profile/vid{cid}/original.mp4")
     if tags:
         await set_media_tags(db, vm.id, tags)
     if photo:
-        await _add_media(db, cid, "profile_photo", f"characters/{cid}/profile/pic{cid}/original.png", media_type="image")
+        await _add_media(db, cid, "profile_photo", f"api-svc/characters/{cid}/profile/pic{cid}/original.png", media_type="image")
     await db.flush()
 
 
@@ -38,7 +38,7 @@ async def test_explore_returns_only_characters_with_explore_video(client, db):
     # explore_video 없는 캐릭터(사진만)는 피드에서 제외
     db.add(Character(id=2, voice_id=999, name="NoVideo"))
     await db.flush()
-    await _add_media(db, 2, "profile_photo", "characters/2/profile/x/original.png", media_type="image")
+    await _add_media(db, 2, "profile_photo", "api-svc/characters/2/profile/x/original.png", media_type="image")
 
     r = await client.get("/api/v1/explore")
     assert r.status_code == 200

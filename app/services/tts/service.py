@@ -29,7 +29,7 @@ def _cache_key(text: str, *, voice: str, model: str, speed: float) -> str:
         f"{model}|{voice}|{speed}|{text}".encode()
     ).hexdigest()[:32]
     # 보이스를 경로에 넣어 두면 나중에 캐릭터별 보이스가 생겨도 정리하기 쉽다.
-    return f"tts/{voice}/{digest}.mp3"
+    return s3.service_key("tts", voice, f"{digest}.mp3")
 
 
 def _enabled(settings: Settings) -> bool:

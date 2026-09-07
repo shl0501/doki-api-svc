@@ -20,7 +20,7 @@ async def _seed_character(db, cid=1, *, is_active=False):
 
 async def _seed_action(db, cid, label, **kw):
     return await action_service.create_action(
-        db, character_id=cid, key=f"characters/{cid}/actions/{label}/original",
+        db, character_id=cid, key=f"api-svc/characters/{cid}/actions/{label}/original",
         size=10, is_video=True, label=label,
         icon=kw.get("icon"), description=kw.get("description"),
         sort_order=kw.get("sort_order"),
@@ -32,7 +32,7 @@ async def _seed_clip(db, cid, clip_key, *, play_type=None, slots=None, **kw):
         slots = [{"play_type": play_type, **({"label": kw.pop("label")} if "label" in kw else {})}]
     return await clip_service.register_clip(
         db, character_id=cid, clip_key=clip_key,
-        key=f"characters/{cid}/calls/{clip_key}/original",
+        key=f"api-svc/characters/{cid}/calls/{clip_key}/original",
         size=10, is_video=True, slots=slots, **kw,
     )
 

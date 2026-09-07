@@ -1,5 +1,7 @@
 import json
+import uuid
 from collections.abc import AsyncIterable, AsyncIterator
+from dataclasses import replace
 
 from app.services.chat_stream.types import (
     GenerationExecutionMode,
@@ -321,7 +323,8 @@ def normalize_public_frame(
 
     terminal = event in {"output_ready", "failed"}
     if event == "output_ready" and "audioRef" in data:
-        # 저작 첫 마디의 음성. chat-svc 는 미디어 키만 알고 CDN 은 우리 몫이라 여기서 푼다.
+        # 저작 첫 마디의 음성. 정본은 voice-svc 오프닝 자산 UUID 다 — 그건 비동기로 voice-svc 를
+        # 물어야 하므로 여기서는 `audioUrl: null` 자리만 잡고 `resolve_frame_audio` 가 채운다.
         data["audioUrl"] = _resolve_audio_ref(data["audioRef"])
     raw = _canonical_frame(event, frame.event_id, data)
 
@@ -402,13 +405,42 @@ def _execution_mode_of(data: dict[str, object]) -> GenerationExecutionMode | Non
     return GenerationExecutionMode(str(value))
 
 
-def _resolve_audio_ref(audio_ref: object) -> str | None:
-    """미디어 키를 CDN 주소로 조립한다. 키 모양의 정본 검증은 chat-svc 콘텐츠 로더다."""
-    if audio_ref is None:
-        return None
-    from app.services.storage import public_url
+def is_opening_asset_id(value: object) -> bool:
+    """voice-svc 오프닝 자산 UUID 인가 — 소문자 canonical 형식만(chat-svc·voice-svc 와 같은 규칙)."""
+    if not isinstance(value, str):
+        return False
+    try:
+        return str(uuid.UUID(value)) == value
+    except ValueError:
+        return False
 
-    return public_url(str(audio_ref))
+
+def _resolve_audio_ref(audio_ref: object) -> str | None:
+    """동기 단계의 `audioUrl` — 언제나 None 자리다.
+
+    `audioRef` 의 정본은 voice-svc 오프닝 자산 UUID 이고 그것은 비동기로 voice-svc 를 물어야
+    풀린다(`resolve_frame_audio`). UUID 가 아닌 값(옛 배치의 객체 키 — D2 이전 run 의 스냅샷)은
+    CDN 주소로 조립하지 않는다: 그 객체는 삭제됐고, 404 주소보다 null(자막만)이 맞다.
+    """
+    return None
+
+
+def opening_asset_id_of(frame: NormalizedStreamFrame) -> str | None:
+    """오프닝 `output_ready` 가 든 voice-svc 자산 UUID. 아니면 None."""
+    if frame.event != "output_ready" or frame.data is None:
+        return None
+    audio_ref = frame.data.get("audioRef")
+    return audio_ref if is_opening_asset_id(audio_ref) else None  # type: ignore[return-value]
+
+
+def with_audio_url(
+    frame: NormalizedStreamFrame, audio_url: str | None
+) -> NormalizedStreamFrame:
+    """`audioUrl` 을 채운 사본. 공개 바이트(`raw`)를 같은 정규 형식으로 다시 직렬화한다."""
+    assert frame.event is not None and frame.data is not None
+    data = dict(frame.data)
+    data["audioUrl"] = audio_url
+    return replace(frame, raw=_canonical_frame(frame.event, frame.event_id, data), data=data)
 
 
 def _validate_accepted_identity(

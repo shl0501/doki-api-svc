@@ -46,10 +46,11 @@ S3 object key를 어떤 규칙으로 배치할지, 그리고 결제 기반 접�
 S3 key를 다음 규약으로 배치한다.
 
 ```
-characters/{characterId}/{category}/{assetId}/{variant}.{ext}
+api-svc/characters/{characterId}/{category}/{assetId}/{variant}.{ext}
 ```
 
-- `characters/{characterId}` — 1차 분할. 모든 미디어는 캐릭터 종속이므로 캐릭터가 소유 경로가 된다.
+- `api-svc/` — 서비스 최상위 접두사(2026-09-07, infra v3/006). 환경의 미디어 버킷은 하나이고 서비스는 버킷이 아니라 최상위 접두사로 갈린다. 접두사는 **쓰는 주체가 아니라 그 객체의 메타데이터(`file_store`)를 소유한 서비스** 이름이다 — 백오피스가 올려도 행의 주인은 api-svc이므로 `api-svc/`다. voice-svc의 TTS 자산은 같은 버킷의 `voice-svc/` 아래에 있고 CDN으로 공개되지 않는다. 코드에서는 `storage.s3.SERVICE_PREFIX` 상수와 `service_key()`가 만들고, `put_bytes`는 이 접두사 밖 키를 거부한다.
+- `characters/{characterId}` — 서비스 안의 1차 분할. 모든 미디어는 캐릭터 종속이므로 캐릭터가 소유 경로가 된다.
 - `category` — 용도. `shorts` | `gallery` | `profile` | `reactions` | `chat` | `calls`.
 - `assetId` — 논리 미디어 1건당 UUID hex 폴더. DB `media.id`가 아니라 UUID를 쓴다.
 - `variant` — `file_store.variant_type`이 곧 파일명. `original` | `thumb` | `preview` | `hls/…`.
@@ -67,12 +68,13 @@ characters/{characterId}/{category}/{assetId}/{variant}.{ext}
 예시:
 
 ```
-characters/42/shorts/8f3a…c2/original.mp4
-characters/42/shorts/8f3a…c2/thumb.jpg
-characters/42/gallery/1b90…7d/original.jpg
-characters/42/profile/aa10…e1/avatar.jpg
-characters/42/reactions/greeting/original.mp4
-characters/42/chat/room-551/9c22…af/original.jpg
+api-svc/characters/42/shorts/8f3a…c2/original.mp4
+api-svc/characters/42/shorts/8f3a…c2/thumb.jpg
+api-svc/characters/42/gallery/1b90…7d/original.jpg
+api-svc/characters/42/profile/aa10…e1/avatar.jpg
+api-svc/characters/42/reactions/greeting/original.mp4
+api-svc/characters/42/chat/room-551/9c22…af/original.jpg
+api-svc/tts/{voice}/{digest}.mp3                      # 캐릭터 무관 TTS 캐시 — DB 행 없음, 같은 서비스 접두사
 ```
 
 # Decision Rationale
@@ -106,21 +108,23 @@ characters/42/chat/room-551/9c22…af/original.jpg
   - `dokilabs-media-prod`는 레거시 backend2(`api.shl0501.store`, 출하된 iOS Release가 보는 스택)가 쓰는 버킷으로 코드 밖에 남는다. 이름에 `-prod`가 붙어 있지만 terraform의 prod 환경이 아니다.
 - CORS: 엣지가 전부 답한다 — CloudFront 응답 헤더 정책(ACAO `*`, `GET/HEAD/OPTIONS`, `origin_override = true`)이 실제 응답에 헤더를 얹고, viewer-request CloudFront Function이 프리플라이트(OPTIONS)에 204를 직접 돌려준다. 버킷에는 CORS 구성이 없다(의도 — S3는 엣지가 모르는 정보가 없고, 두면 권위가 둘이 되어 어긋날 때 프리플라이트만 조용히 403). `origin_override`가 필수다 — 캐시 정책(CachingOptimized)이 `Origin`을 캐시 키에 넣지 않으므로 엣지가 응답 시점에 덮어써야 캐시 히트에도 ACAO가 붙는다. 근거는 infra `docs/decisions/v3/005`.
 - `CDN_BASE_URL`은 배포의 기본 도메인이 아니라 `cdn.<domain>` 별칭으로 조립한다. 원래는 응답 URL 일부가 DB에 저장되던 시절(`character_stage.opening_audio_url`, 2026-09-07 057에서 삭제)의 필수 조건이었고, 지금은 DB에 절대 URL이 하나도 없어 안정성 선호다 — 클라이언트 캐시·외부에 남은 링크가 배포 재생성에 죽지 않게 별칭을 유지한다.
-- 현행 코드: `app/services/storage/s3.py`의 `put_bytes`가 호출자가 만든 key를 그대로 쓰고(전역 prefix 없음 — 버킷 루트가 곧 `characters/`·`tts/`), `public_url`이 `CDN_BASE_URL` 기준으로 공개 URL을 합성. 관리자 업로드(`upload`/`list_assets`/`delete_asset`)는 백오피스 레포로 이관됐다.
+- 현행 코드: `app/services/storage/s3.py`의 `service_key()`가 `api-svc/` 접두사를 붙인 key를 만들고 `put_bytes`는 그 접두사 밖 key를 거부한다. `public_url`이 `CDN_BASE_URL` 기준으로 공개 URL을 합성. 자격은 배포에서 태스크 역할(infra가 `api-svc/*`에만 Put/Get, ListBucket은 같은 접두사 조건)이고 정적 키는 로컬·S3 호환 스토리지용이다. 관리자 업로드(`upload`/`list_assets`/`delete_asset`)는 백오피스 레포로 이관됐고 같은 `service_key`로 키를 만든다.
+- 버킷 안 배치(infra v3/006): `api-svc/`(CDN 공개), `voice-svc/tts-assets/…`(비공개, voice-svc가 프록시), `voice-svc/public/openings/<uuid>.mp3`(CDN 공개 — 저작 오프닝, voice-svc `opening_assets` 소유, v3/006 §D2). 옛 루트 배치 `characters/`·`tts/`와 별도 TTS 버킷은 2026-09-07 이동 뒤 삭제됐다. 레거시 `dokilabs-media-prod`만 옛 루트 배치를 유지한다(읽기 전용, `infra/scripts/sync-media-bucket.sh`가 `api-svc/`로 매핑해 복사).
 
 # Accepted Downsides And Technical Debt
 
-- 관리자 업로드 API(`POST /api/v1/admin/characters/{character_id}/media`)는 이 규약(`characters/{characterId}/{category}/{assetId}/original.{ext}`)을 따른다. 다만 아직 DB(`media`/`character_media`/`file_store`)에 연결하지 않고 S3 prefix listing만으로 CRUD한다. 실제 앱 피드(`shorts`/`gallery`)에 노출하려면 업로드 시 DB row를 만들어 연결하는 확장이 필요하다.
+- 관리자 업로드 API(`POST /api/v1/admin/characters/{character_id}/media`)는 이 규약(`api-svc/characters/{characterId}/{category}/{assetId}/original.{ext}`)을 따른다. 다만 아직 DB(`media`/`character_media`/`file_store`)에 연결하지 않고 S3 prefix listing만으로 CRUD한다. 실제 앱 피드(`shorts`/`gallery`)에 노출하려면 업로드 시 DB row를 만들어 연결하는 확장이 필요하다.
 - 관리자 UI(HTML)는 백엔드에서 제거했다. 관리자 화면은 프론트엔드가 이 API를 소비해 구현한다.
 - DB 필터링은 "누가 URL을 받는가"만 통제한다. 한번 유출된 CDN URL은 해당 object가 삭제될 때까지 인증 없이 접근 가능하다. 이 리스크를 감수한다.
 - 경로만으로는 어떤 `media`인지 알 수 없어(UUID) 운영 시 DB 조회가 필요하다. 의도된 tradeoff다.
-- "key가 진실" 원칙의 예외는 이제 없다. 옛 예외였던 `character_stage.opening_audio_url`(조립된 절대 URL 저장, 옛 `scripts/build_opening_audio.py`)은 2026-09-07 057 마이그레이션에서 `opening_line`·`opening_audio_line`과 함께 삭제했고, 카탈로그 응답 `stages[].opening`/`opening_audio`와 적재 시 재호스팅 장치(`scripts/seed.py` `CDN_URL_COLUMNS`, 053의 역할)도 같이 은퇴했다. 첫 마디(문장·소리)의 정본은 chat-svc 챕터 콘텐츠(`chapterDefinition.opening`의 `text`·`audioRef` 미디어 key) 하나이며, api-svc는 `opening:stream` 중계 시 그 key를 `public_url`로 조립해 `output_ready.audioUrl`로 내보낼 뿐 저장하지 않는다.
+- "key가 진실" 원칙의 예외는 이제 없다. 옛 예외였던 `character_stage.opening_audio_url`(조립된 절대 URL 저장, 옛 `scripts/build_opening_audio.py`)은 2026-09-07 057 마이그레이션에서 `opening_line`·`opening_audio_line`과 함께 삭제했고, 카탈로그 응답 `stages[].opening`/`opening_audio`와 적재 시 재호스팅 장치(`scripts/seed.py` `CDN_URL_COLUMNS`, 053의 역할)도 같이 은퇴했다. 첫 마디(문장·소리)의 정본은 chat-svc 챕터 콘텐츠(`chapterDefinition.opening`의 `text`·`audioRef`) 하나이며, api-svc는 `opening:stream` 중계 시 `output_ready.audioUrl`을 조립해 내보낼 뿐 저장하지 않는다.
+- `audioRef`는 2026-09-07 D2(infra v3/006 §D2)부터 **voice-svc 오프닝 자산 UUID**다. 객체(`voice-svc/public/openings/<uuid>.mp3`)와 그 행(`opening_assets`)은 voice-svc 소유이고, api-svc는 `app/services/chat_stream/opening_audio.py`(`OpeningAudioResolver`)가 voice-svc `GET /api/v1/openings/:id`로 `object_key`를 받아 `public_url`로 조립한다(성공은 프로세스 캐시, 실패는 `audioUrl: null`로 강등 — 오프닝을 깨지 않는다). 옛 배치의 객체 키(`api-svc/characters/<id>/openings/stage-<n>.mp3`)는 2026-09-07 객체 삭제와 함께 더 이상 조립하지 않는다 — D2 이전 run의 스냅샷이 그 모양을 내면 `audioUrl: null`(자막만)이다(옛 run은 폐기 대상, 사용자 결정). 이 서비스 접두사 밖의 키를 CDN 주소로 만드는 유일한 자리이며, 그 접두사는 CDN 정책이 명시적으로 연 `voice-svc/public/*`뿐이다.
 
 # Must Preserve
 
 - `file_store.key`(DB)가 조회의 진실이다. S3 경로 규약을 바꿔도 이 원칙은 유지한다.
 - object key는 불변으로 다룬다. 수정은 새 `assetId` + 포인터 교체 + 옛 object 삭제로 처리한다.
-- 모든 미디어 경로는 `characters/{characterId}` 아래에 둔다(캐릭터 종속 불변식).
+- 이 서비스의 모든 객체는 `api-svc/` 아래에 둔다(서비스 접두사 = 메타데이터 소유자, 상수이지 설정이 아니다). 캐릭터 미디어는 그 안의 `characters/{characterId}` 아래(캐릭터 종속 불변식).
 - key는 추측 불가한 UUID를 유지한다(DB 필터링 접근 통제의 전제).
 
 # Reconsider When
@@ -132,7 +136,7 @@ characters/42/chat/room-551/9c22…af/original.jpg
 
 # Related Code And Documents
 
-- `app/services/storage/s3.py`, `app/api/routes/admin.py`, `app/services/chat_stream/sse.py`(`_resolve_audio_ref` — `audioRef` key → `audioUrl`)
+- `app/services/storage/s3.py`, `app/api/routes/admin.py`, `app/services/chat_stream/sse.py`(`_resolve_audio_ref` — 동기 단계는 항상 `audioUrl: null` 자리), `app/services/chat_stream/opening_audio.py`(`OpeningAudioResolver` — UUID → voice-svc → `audioUrl`)
 - infra 레포: `modules/asset-store`, `modules/static-cdn`, `envs/<env>/20-platform/media-cdn.tf`, `docs/decisions/v3/005-media-layer-back-in-terraform.md`
 - `app/models/media`, `app/models/character/character_media.py`, `app/models/shorts`, `app/models/gallery`
 - [ADR-0003 ERD v2 Restructure](ADR-0003-erd-v2-restructure.md)

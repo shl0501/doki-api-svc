@@ -639,7 +639,7 @@ async def test_disconnect_racing_with_accepted_closes_upstream_and_releases_capa
         return "run-accepted-race"
 
     async def accepted_preparation(
-        managed, *, max_frame_bytes, relay_state  # noqa: ARG001
+        managed, *, max_frame_bytes, relay_state, audio_resolver=None  # noqa: ARG001
     ):
         relay_state.contract.generation_job_id = "job-accepted-race"
         relay_state.contract.attempt = 1
