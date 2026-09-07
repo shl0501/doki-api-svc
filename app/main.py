@@ -20,6 +20,7 @@ from app.middleware.security_headers import SecurityHeadersMiddleware
 from app.services.character import chat_svc
 from app.services.character.chat_svc_http import ChatSvcRest
 from app.services.chat_stream.capacity import StreamCapacity
+from app.services.chat_stream.opening_audio import OpeningAudioResolver
 from app.services.chat_stream.upstream import ChatSvcUpstream
 
 
@@ -66,6 +67,15 @@ async def lifespan(app: FastAPI):
         limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
     )
     chat_svc.set_transport(ChatSvcRest(rest_client, settings))
+    # 저작 오프닝 음성 해석(voice-svc `GET /openings/:id`). REST 풀을 같이 쓴다 — 통화 시작마다
+    # 최대 한 건이고 성공은 캐시된다. 미설정이면 UUID 오프닝이 자막만 나가므로 기동 때 한 번 남긴다.
+    opening_audio = OpeningAudioResolver(rest_client, settings)
+    app.state.opening_audio_resolver = opening_audio
+    if not opening_audio.configured:
+        logger.info(
+            "opening audio resolver disabled — VOICE_SERVICE_URL/TOKEN unset; "
+            "UUID openings stream with audioUrl null"
+        )
 
     # chat-svc SSE 중계. 클라이언트 하나당 커넥션을 새로 열면 풀이 터지므로
     # 프로세스 수명 동안 httpx 클라이언트 하나를 공유한다. read=None 이라

@@ -333,6 +333,68 @@ def test_ready_opening_output_ready_seeds_identity_and_resolves_audio(monkeypatc
     assert b"runId" not in ready.raw
 
 
+def test_ready_opening_with_uuid_audio_ref_leaves_audio_url_null_for_async_resolution(
+    monkeypatch,
+):
+    """voice-svc 오프닝 자산 UUID 는 동기 단계에서 풀 수 없다 — `audioUrl: null` 자리만 잡는다.
+
+    채우는 것은 중계의 `resolve_frame_audio` 다. 여기서 CDN 주소를 조립해 버리면
+    `https://cdn/<uuid>` 라는 존재하지 않는 주소가 앱에 나간다.
+    """
+    from app.config import get_settings
+    from app.services.chat_stream.sse import (
+        is_opening_asset_id,
+        opening_asset_id_of,
+        with_audio_url,
+    )
+
+    opening_id = "3da9908e-7876-4fca-a515-dafd50a459af"
+    monkeypatch.setenv("CDN_BASE_URL", "https://cdn.example.test")
+    get_settings.cache_clear()
+    try:
+        state = _opening_state()
+        ready = normalize_public_frame(
+            _decoded(
+                b'id: 7\nevent: output_ready\ndata: {"generationJobId":"gen_1",'
+                b'"runId":"run_1","turnNo":0,"attempt":1,"executionMode":"inline",'
+                b'"segments":[{"segmentId":"character-0","text":"hi"}],'
+                b'"source":"pinned","audioRef":"' + opening_id.encode() + b'"}\n\n'
+            ),
+            state,
+        )
+    finally:
+        get_settings.cache_clear()
+
+    assert ready.raw.endswith(
+        b'"audioRef":"' + opening_id.encode() + b'","audioUrl":null}\n\n'
+    )
+    assert opening_asset_id_of(ready) == opening_id
+
+    filled = with_audio_url(ready, f"https://cdn.example.test/voice-svc/public/openings/{opening_id}.mp3")
+    assert filled.raw == (
+        b'id: 7\nevent: output_ready\ndata: {"generationJobId":"gen_1","turnNo":0,'
+        b'"attempt":1,"segments":[{"segmentId":"character-0","text":"hi"}],'
+        b'"source":"pinned","executionMode":"inline",'
+        b'"audioRef":"' + opening_id.encode() + b'",'
+        b'"audioUrl":"https://cdn.example.test/voice-svc/public/openings/' + opening_id.encode() + b'.mp3"}\n\n'
+    )
+    assert filled.terminal is True and filled.event_id == 7 and filled.generation_job_id == "gen_1"
+    # 원본은 불변이다.
+    assert b'"audioUrl":null' in ready.raw
+
+    # canonical 소문자만 UUID 로 본다 — 나머지는 옛 키처럼 취급돼 CDN 주소가 조립된다.
+    assert is_opening_asset_id(opening_id) is True
+    for not_canonical in (
+        opening_id.upper(),
+        "{" + opening_id + "}",
+        "urn:uuid:" + opening_id,
+        opening_id.replace("-", ""),
+        "api-svc/characters/2/openings/stage-1.mp3",
+        None,
+    ):
+        assert is_opening_asset_id(not_canonical) is False, not_canonical
+
+
 def test_ready_opening_without_execution_mode_or_audio_is_still_accepted():
     """지금 배포된 chat-svc 는 실행 모드도 음성 키도 싣지 않는다 — 그 출력도 받는다."""
     state = _opening_state()

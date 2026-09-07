@@ -27,3 +27,4 @@ updated_at: "2026-09-01"
 | [Moderation router registration gap](2026-09-01-moderation-router-registration.md) | moderation 라우터 등록 누락 수정과 서비스 내 `db.commit()` vs ADR-0006 충돌 기록 |
 | [models/video boundary decision](2026-09-01-models-video-boundary.md) | models/video 해체 — 카탈로그 모델은 character/, 통화 세션 레코드는 chatting/으로 양 트리 동시 이동 |
 | [chat-svc REST transport consolidation](2026-09-01-chat-svc-rest-transport-consolidation.md) | chat_svc.py의 흩어진 HTTP 호출부를 `ChatSvcRest`로 통합 — lifespan 별도 클라이언트·모듈 setter 주입·None-계약 유지 결정 |
+| [Opening audio moved to voice-svc (D2)](2026-09-07-opening-audio-voice-svc-uuid.md) | 저작 오프닝 mp3를 voice-svc `opening_assets` 소유·`voice-svc/public/openings/<uuid>.mp3` CDN 공개로 옮기고 `audioRef` UUID를 api-svc가 voice-svc로 풀기로 한 결정(ADR-0007 합성) |

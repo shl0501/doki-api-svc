@@ -472,6 +472,124 @@ async def test_opening_route_relays_canonical_output_without_persisting(
     assert histories == []
 
 
+class _StubOpeningAudio:
+    """voice-svc 를 묻는 대신 정해진 답을 낸다. `calls` 에 물어본 UUID 가 쌓인다."""
+
+    def __init__(self, url):
+        self.url = url
+        self.calls = []
+
+    async def public_url(self, opening_id):
+        self.calls.append(opening_id)
+        return self.url
+
+
+_OPENING_ID = "3da9908e-7876-4fca-a515-dafd50a459af"
+_OPENING_URL = f"https://cdn.example.test/voice-svc/public/openings/{_OPENING_ID}.mp3"
+
+
+def _uuid_opening_upstream():
+    return _OpeningUpstream(
+        [
+            b'id: 2\nevent: output_ready\ndata: {"generationJobId":"job-1",'
+            b'"runId":"run-1","turnNo":0,"attempt":1,"executionMode":"inline",'
+            b'"segments":[{"segmentId":"segment-1","text":"hello"}],'
+            b'"source":"pinned","audioRef":"' + _OPENING_ID.encode() + b'"}\n\n',
+        ]
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("resolved_url", [_OPENING_URL, None], ids=["resolved", "unresolved"])
+async def test_opening_route_resolves_uuid_audio_ref_through_voice_svc(
+    monkeypatch, maker, resolved_url
+):
+    """`audioRef` 가 voice-svc 오프닝 자산 UUID 면 중계가 voice-svc 로 풀어 `audioUrl` 을 채운다.
+
+    해석 실패는 오프닝을 깨지 않는다 — 200 에 `audioUrl: null`(자막만) 이다.
+    """
+    _, character_id, _ = await _seed_room(maker)
+    upstream = _uuid_opening_upstream()
+    monkeypatch.setenv("CHAT_STREAM_ENABLED", "true")
+    monkeypatch.setenv("CDN_BASE_URL", "https://cdn.example.test")
+    monkeypatch.setattr(conversation_stream, "AsyncSessionLocal", maker)
+
+    async def ensure_run(*args):
+        return "run-1"
+
+    monkeypatch.setattr(conversation_stream.chat_svc, "ensure_run", ensure_run)
+    monkeypatch.setattr(conversation_stream.chat_svc, "schedule_finalize", lambda *a, **k: None)
+    from app.config import get_settings
+
+    get_settings.cache_clear()
+    app = create_app()
+    app.state.chat_stream_upstream = upstream
+    app.state.chat_stream_capacity = StreamCapacity(limit=1)
+    audio = _StubOpeningAudio(resolved_url)
+    app.state.opening_audio_resolver = audio
+    app.dependency_overrides[get_stream_member_id] = lambda: 42
+    try:
+        response = await _request(app, "POST", OPENING_PATH, json={})
+    finally:
+        get_settings.cache_clear()
+
+    assert response.status_code == 200
+    expected_url = b'"' + resolved_url.encode() + b'"' if resolved_url else b"null"
+    assert response.content == (
+        b'id: 2\nevent: output_ready\ndata: {"generationJobId":"job-1","turnNo":0,'
+        b'"attempt":1,"segments":[{"segmentId":"segment-1","text":"hello"}],'
+        b'"source":"pinned","executionMode":"inline",'
+        b'"audioRef":"' + _OPENING_ID.encode() + b'",'
+        b'"audioUrl":' + expected_url + b"}\n\n"
+    )
+    assert audio.calls == [_OPENING_ID]
+
+
+@pytest.mark.asyncio
+async def test_opening_events_replay_resolves_uuid_audio_ref_too(monkeypatch, maker):
+    """재수신(`/turns/{id}/events`)은 `_relay_frames` 본문 루프를 탄다 — 첫 요청과 같은 `audioUrl` 이어야 한다."""
+    member_id, character_id, room_id = await _seed_room(maker)
+    async with maker() as db:
+        admitted = await ChatStreamLedger.admit(
+            db,
+            member_id=member_id,
+            character_id=character_id,
+            chatting_room_id=room_id,
+            client_message_id="opening:uuid-replay",
+            user_message="",
+            operation_kind=StreamOperationKind.OPENING,
+        )
+        await ChatStreamLedger.bind_run(db, turn_id=admitted.turn.id, run_id="run-1")
+        await db.commit()
+        turn_id = admitted.turn.id
+
+    upstream = _uuid_opening_upstream()
+    monkeypatch.setenv("CHAT_STREAM_ENABLED", "true")
+    monkeypatch.setenv("CDN_BASE_URL", "https://cdn.example.test")
+    monkeypatch.setattr(conversation_stream, "AsyncSessionLocal", maker)
+    from app.config import get_settings
+
+    get_settings.cache_clear()
+    app = create_app()
+    app.state.chat_stream_upstream = upstream
+    app.state.chat_stream_capacity = StreamCapacity(limit=1)
+    audio = _StubOpeningAudio(_OPENING_URL)
+    app.state.opening_audio_resolver = audio
+    app.dependency_overrides[get_stream_member_id] = lambda: 42
+    try:
+        replay = await _request(
+            app, "GET", f"/api/v1/conversations/luna/turns/{turn_id}/events"
+        )
+    finally:
+        get_settings.cache_clear()
+
+    assert replay.status_code == 200
+    assert replay.content.endswith(
+        b'"audioRef":"' + _OPENING_ID.encode() + b'","audioUrl":"' + _OPENING_URL.encode() + b'"}\n\n'
+    )
+    assert audio.calls == [_OPENING_ID]
+
+
 @pytest.mark.asyncio
 async def test_owned_opening_replay_seeds_identity_before_terminal_delivery(
     monkeypatch, maker

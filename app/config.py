@@ -92,13 +92,17 @@ class Settings(BaseSettings):
     chat_svc_internal_token: str = ""
     chat_svc_timeout_seconds: float = 3.0
 
-    #: voice-service 주소. 대사를 여기로 보내면 소리가 게이트웨이로 밀려 나간다.
-    #: 비우면 서버가 보내지 않는다(앱이 보내던 예전 경로).
     #: 사용자 활동 기록(event_log). 기본은 꺼 둔다 — 켜기 전까지 record() 는
     #: 큐가 없어 즉시 반환하므로 어디서 불러도 비용이 없다.
     event_log_enabled: bool = True
+    #: voice-svc 주소(base, `/api/v1` 없이)와 제품 토큰(voice-svc `API_TOKEN`). 저작 오프닝(turn 0)의
+    #: `audioRef`(voice-svc 오프닝 자산 UUID)를 객체 키로 풀 때 `GET /api/v1/openings/:id` 를 부른다.
+    #: 비우면 묻지 않고, UUID 오프닝은 자막만 나간다(`audioUrl: null`).
     voice_service_url: str = ""
     voice_service_token: str = ""
+    voice_service_timeout_seconds: float = 1.5
+    #: 해석 실패(404·장애)를 다시 묻지 않는 시간. 성공은 UUID 가 불변이라 프로세스 수명 동안 캐시한다.
+    opening_audio_negative_cache_seconds: float = 30.0
     # 턴 하나는 대사 생성이 끝나야 해서 훨씬 길다.
     chat_svc_turn_timeout_seconds: float = 45.0
 
