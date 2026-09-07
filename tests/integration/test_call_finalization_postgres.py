@@ -202,7 +202,7 @@ async def test_first_synchronous_send_and_start_share_pair_lock_order(
 ):
     from fastapi import HTTPException
 
-    from app.models import Character, Member, VideoChatting, Voice
+    from app.models import Character, Member, VideoChatting
     from app.services.character_chat import service as messages
     from app.services.conversation import service as calls
     from tests.services.character_chat.test_send_message import (
@@ -211,12 +211,10 @@ async def test_first_synchronous_send_and_start_share_pair_lock_order(
     )
 
     async with pg_factory() as db:
-        voice = Voice(description="test")
-        db.add(voice)
         await db.flush()
         member = Member(nickname="owner", status="active")
         character = Character(
-            voice_id=voice.id, name="race", handle="race", chat_enabled=True
+            name="race", handle="race", chat_enabled=True
         )
         db.add_all([member, character])
         await db.commit()

@@ -13,7 +13,7 @@ from app.services.character import clip as clip_service
 
 
 async def _seed_character(db, cid=1, *, is_active=False):
-    db.add(Character(id=cid, voice_id=1, name="Minji", is_active=is_active))
+    db.add(Character(id=cid, name="Minji", is_active=is_active))
     await db.flush()
     return cid
 

@@ -10,7 +10,7 @@ import uuid
 
 import pytest
 
-from app.models import Character, Member, MemberCharacter, Voice
+from app.models import Character, Member, MemberCharacter
 from app.models.character.character_chapter import CharacterChapter
 from app.services.character import chapter_catalog, chat_svc, relationship
 
@@ -18,10 +18,8 @@ pytestmark = pytest.mark.asyncio
 
 
 async def _character_with_chapters(db, *, gated: int = 3, free: int = 1) -> Character:
-    voice = Voice(description="test voice")
-    db.add(voice)
     await db.flush()
-    character = Character(voice_id=voice.id, name="비비안", handle="vivian")
+    character = Character(name="비비안", handle="vivian")
     db.add(character)
     await db.flush()
     stages = {1: "STRANGER", 2: "ACQUAINTANCE", 3: "FLIRTING"}
@@ -81,10 +79,8 @@ async def test_no_free_chat_row_means_nothing_to_open(db):
 
 
 async def test_character_without_chapters_opens_nothing(db):
-    voice = Voice(description="v")
-    db.add(voice)
     await db.flush()
-    character = Character(voice_id=voice.id, name="빈 캐릭터", handle="empty")
+    character = Character(name="빈 캐릭터", handle="empty")
     db.add(character)
     await db.flush()
 

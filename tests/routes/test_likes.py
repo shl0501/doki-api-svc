@@ -16,7 +16,7 @@ def _auth(mid):
 
 async def _seed_base(db):
     db.add(Member(id=1, status="active"))
-    db.add(Character(id=1, voice_id=9, name="Vivian"))
+    db.add(Character(id=1, name="Vivian"))
     await db.flush()
 
 

@@ -25,7 +25,6 @@ from app.services.chat_stream.upstream import ChatSvcUpstream
 from app.config import get_settings
 from app.models.character.character import Character
 from app.models.character.character_chapter import CharacterChapter
-from app.models.media.voice import Voice
 from app.models.member.member import Member
 
 
@@ -221,7 +220,6 @@ async def _seed_stream_turns(maker, count: int) -> list[tuple[int, str, str]]:
                 name=f"Character {index}",
                 handle=handle,
                 chat_enabled=True,
-                voice=Voice(description=f"voice-{index}"),
             )
             character.chapters.extend(
                 CharacterChapter(

@@ -31,7 +31,6 @@ from app.models.chatting.chat_stream_turn import ChatStreamTurn
 from app.models.chatting.chatting_room import ChattingRoom
 from app.models.member.member import Member
 from app.models.member.member_character import MemberCharacter
-from app.models.media.voice import Voice
 from app.services.character import chat_svc
 from app.services.chat_stream.ledger import (
     AdmitTurnResult,
@@ -63,8 +62,7 @@ async def db():
 
 async def _seed_room(db: AsyncSession, *, nickname: str) -> tuple[Member, Character, ChattingRoom]:
     member = Member(nickname=nickname)
-    voice = Voice(description=f"{nickname} voice")
-    character = Character(name="캐릭터", handle=f"character-{nickname}", voice=voice)
+    character = Character(name="캐릭터", handle=f"character-{nickname}")
     member_character = MemberCharacter(member=member, character=character)
     room = ChattingRoom(
         member=member,
@@ -801,7 +799,7 @@ async def test_ensure_run_uses_uid_paths_chapter_uid_and_trusted_user_header(
     )
     voice_id = "61a12029-bc92-4753-97b5-1eb3c71b962c"
     monkeypatch.setattr(
-        chat_svc, "_voice_set_for", lambda character_id: _async_value(voice_id)
+        chat_svc, "_voice_id_for", lambda character_id: _async_value(voice_id)
     )
     monkeypatch.setattr(chat_svc, "_display_name_for", lambda member_id: _async_value("김도키"))
     monkeypatch.setattr(chat_svc, "_remember_base", lambda *args: _async_value(True))
@@ -830,7 +828,7 @@ async def test_ensure_run_uses_uid_paths_chapter_uid_and_trusted_user_header(
     assert len(idempotency_key) == 32
     assert all(character in "0123456789abcdef" for character in idempotency_key)
     assert json.loads(session_request.content) == {
-        "voiceSet": voice_id,
+        "voiceId": voice_id,
         "userDisplayName": "김도키",
     }
     for metadata in (character_slug, chapter_slug):
@@ -879,7 +877,7 @@ async def test_uid_failures_do_not_retry_with_slug_or_ledger_id(
         return httpx.Response(status_code)
 
     _install_chat_client(monkeypatch, handler)
-    monkeypatch.setattr(chat_svc, "_voice_set_for", lambda character_id: _async_value(None))
+    monkeypatch.setattr(chat_svc, "_voice_id_for", lambda character_id: _async_value(None))
     monkeypatch.setattr(
         chat_svc,
         "_display_name_for",

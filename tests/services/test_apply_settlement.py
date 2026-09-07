@@ -10,7 +10,7 @@ import uuid
 import pytest
 from sqlalchemy import func, select
 
-from app.models import Character, Member, MemberCharacter, Voice
+from app.models import Character, Member, MemberCharacter
 from app.models.character.character_chapter import CharacterChapter
 from app.models.member.member_chapter_settlement import MemberChapterSettlement
 from app.services.character import relationship
@@ -23,10 +23,8 @@ _CHAPTER = _CHAPTERS[0]
 
 
 async def _pair(db) -> tuple[int, int]:
-    voice = Voice(description="v")
-    db.add(voice)
     await db.flush()
-    character = Character(voice_id=voice.id, name="비비안", handle="vivian")
+    character = Character(name="비비안", handle="vivian")
     member = Member(nickname="tester", status="active", email="t@example.com")
     db.add_all([character, member])
     await db.flush()

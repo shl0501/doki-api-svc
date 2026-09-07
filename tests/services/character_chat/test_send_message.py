@@ -4,7 +4,7 @@ import pytest
 from fastapi import HTTPException
 from sqlalchemy import func, select
 
-from app.models import Character, ChattingHistory, ChattingRoom, Member, Voice
+from app.models import Character, ChattingHistory, ChattingRoom, Member
 from app.models.character.character_chapter import CharacterChapter
 from app.services.character_chat import service as character_chat_service
 from app.services.character_chat.llm.types import ChatCompletion, LLMError
@@ -50,11 +50,9 @@ def _utc(value: datetime) -> datetime:
 
 
 async def _seed(db) -> tuple[int, int]:
-    voice = Voice(description="test voice")
-    db.add(voice)
     await db.flush()
     character = Character(
-        voice_id=voice.id, name="비비안 로웬", handle="vivian", chat_enabled=True
+        name="비비안 로웬", handle="vivian", chat_enabled=True
     )
     member = Member(nickname="tester", status="active", email="t@example.com")
     db.add_all([character, member])

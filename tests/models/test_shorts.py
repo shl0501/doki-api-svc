@@ -9,7 +9,7 @@ from app.models.shorts.shorts_like import ShortsLike
 
 
 async def _fixtures(db):
-    db.add(Character(id=1, voice_id=999, name="Vivian"))
+    db.add(Character(id=1, name="Vivian"))
     db.add(Media(id=5, media_type="video"))
     db.add(Member(id=9, status="active"))
     await db.flush()

@@ -11,14 +11,11 @@ from app.models.character.character_chapter import (
     ChapterMode,
     CharacterChapter,
 )
-from app.models.media.voice import Voice
 
 
 async def test_models_issue_uuid_identity_and_allow_empty_catalog_content(db):
-    voice = Voice(description="chapter model test")
-    db.add(voice)
     await db.flush()
-    character = Character(voice_id=voice.id, name="테스트")
+    character = Character(name="테스트")
     db.add(character)
     await db.flush()
     chapters = [
@@ -46,8 +43,7 @@ async def test_models_issue_uuid_identity_and_allow_empty_catalog_content(db):
 
 
 async def test_chapter_contract_rejects_null_turn_limit_for_progression(db):
-    voice = Voice(description="chapter constraint test")
-    character = Character(voice=voice, name="테스트")
+    character = Character(name="테스트")
     character.chapters.append(
         CharacterChapter(
             number=1,

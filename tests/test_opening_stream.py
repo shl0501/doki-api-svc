@@ -25,7 +25,6 @@ from app.models.chatting.chatting_history import ChattingHistory
 from app.models.chatting.chatting_room import ChattingRoom
 from app.models.member.member import Member
 from app.models.member.member_character import MemberCharacter
-from app.models.media.voice import Voice
 from app.services.chat_stream.capacity import StreamCapacity
 from app.services.chat_stream.ledger import ChatStreamLedger, ClientMessageIdReused
 from app.services.chat_stream.persistence import persist_terminal
@@ -227,7 +226,6 @@ async def _seed_room(maker):
             name="Luna",
             handle="luna",
             chat_enabled=True,
-            voice=Voice(description="voice"),
         )
         character.chapters.extend(
             CharacterChapter(

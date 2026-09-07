@@ -264,7 +264,7 @@ a { color: var(--accent); }
     <div class="tname">character <span class="status s-new">컬럼 추가</span></div>
     <ul class="cols">
       <li class="pk"><span class="cname">id</span><span class="ctype">BIGINT PK</span></li>
-      <li class="fk"><span class="cname">voice_id</span><span class="ctype">FK → voice.id · NOT NULL · idx</span></li>
+      <li><span class="cname">voice_id</span><span class="ctype">UUID NULL — voice-svc Voice UUID(FK 없음, 060; NULL=자막 폴백)</span></li>
       <li><span class="cname">name</span><span class="ctype">VARCHAR(255)</span></li>
       <li><span class="cname">handle</span><span class="ctype">VARCHAR(100) UNIQUE</span></li>
       <li><span class="cname">total_follower</span><span class="ctype">INT — 비정규 카운트</span></li>
@@ -516,14 +516,7 @@ a { color: var(--accent); }
     <p class="tnote"><code>/videos/{filename}</code>·<code>/audio/{filename}</code> 서빙의 물리 파일 원천.</p>
   </div>
 
-  <div class="tbl">
-    <div class="tname">voice <span class="status s-keep">유지</span></div>
-    <ul class="cols">
-      <li class="pk"><span class="cname">id</span><span class="ctype">BIGINT PK</span></li>
-      <li><span class="cname">description</span><span class="ctype">TEXT</span></li>
-    </ul>
-    <p class="tnote">캐릭터 TTS 보이스. character.voice_id가 참조.</p>
-  </div>
+  <!-- voice 표는 060 에서 지웠다 — character.voice_id 가 voice-svc Voice UUID 를 직접 든다. -->
 </div>
 
 <!-- ═══════ 7. 프로필 갤러리 ═══════ -->

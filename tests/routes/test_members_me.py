@@ -21,7 +21,7 @@ async def _make_member(db, mid, **kw):
 async def test_me_returns_profile(client, db):
     await _make_member(db, 1, email="u@ex.com", nickname="유저")
     db.add(UserCredit(id=1, user_id=1, total_credit=2400))
-    db.add(Character(id=1, voice_id=9))
+    db.add(Character(id=1))
     db.add(CharacterFollow(id=1, member_id=1, character_id=1))
     await db.flush()
 

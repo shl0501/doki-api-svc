@@ -22,7 +22,6 @@ from app.models.character.character import Character
 from app.models.character.character_chapter import CharacterChapter
 from app.models.chatting.chat_stream_turn import ChatStreamTurn
 from app.models.member.member import Member
-from app.models.media.voice import Voice
 from app.services.chat_stream.context import ChatStreamNotAvailable, resolve_stream_context
 from app.services.chat_stream.capacity import StreamCapacity
 from app.services.chat_stream.ledger import ChatStreamLedger
@@ -57,7 +56,6 @@ async def _seed_character(
         name="캐릭터",
         handle=handle,
         chat_enabled=chat_ready,
-        voice=Voice(description=f"{handle} voice"),
     )
     if chat_ready:
         character.chapters.extend(

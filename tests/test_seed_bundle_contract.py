@@ -151,7 +151,7 @@ def test_seed_exporter_encodes_uuid_columns() -> None:
 def test_seed_bundle_declares_the_final_catalog_revision_and_table_order() -> None:
     bundle = _bundle()
 
-    assert bundle["alembic_revision"] == "054_character_chat_enabled"
+    assert bundle["alembic_revision"] == "060_character_voice_uuid"
     assert SEED_TABLES.index("character_chapter") == SEED_TABLES.index("character") + 1
     assert bundle["table_order"].index("character_chapter") > bundle["table_order"].index("character")
     # 약관은 authored 시드(data/seed/terms/)다 — 스냅샷 번들에 들어오면 안 된다.

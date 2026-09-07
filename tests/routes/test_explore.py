@@ -23,7 +23,7 @@ async def _add_media(db, character_id, usage_type, key, media_type="video"):
 
 
 async def _make_explore_char(db, cid, name, *, tags=None, photo=False):
-    db.add(Character(id=cid, voice_id=999, name=name, handle=name.lower(), age="21"))
+    db.add(Character(id=cid, name=name, handle=name.lower(), age="21"))
     await db.flush()
     vm = await _add_media(db, cid, "explore_video", f"api-svc/characters/{cid}/profile/vid{cid}/original.mp4")
     if tags:
@@ -36,7 +36,7 @@ async def _make_explore_char(db, cid, name, *, tags=None, photo=False):
 async def test_explore_returns_only_characters_with_explore_video(client, db):
     await _make_explore_char(db, 1, "Minji", tags=["청순", "흑발"], photo=True)
     # explore_video 없는 캐릭터(사진만)는 피드에서 제외
-    db.add(Character(id=2, voice_id=999, name="NoVideo"))
+    db.add(Character(id=2, name="NoVideo"))
     await db.flush()
     await _add_media(db, 2, "profile_photo", "api-svc/characters/2/profile/x/original.png", media_type="image")
 

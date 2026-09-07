@@ -11,7 +11,7 @@ CHAPTER + 4번 FREE_CHAT 편성이고 `synced_at` 이 찍혔는지. 그 술어�
 
 import pytest
 
-from app.models import Character, Voice
+from app.models import Character
 from app.models.character.character_chapter import CharacterChapter
 from app.services.character import availability
 
@@ -19,10 +19,8 @@ pytestmark = pytest.mark.asyncio
 
 
 async def _character(db, **overrides) -> Character:
-    voice = Voice(description="test voice")
-    db.add(voice)
     await db.flush()
-    character = Character(voice_id=voice.id, name="비비안", handle="vivian", **overrides)
+    character = Character(name="비비안", handle="vivian", **overrides)
     db.add(character)
     await db.flush()
     return character

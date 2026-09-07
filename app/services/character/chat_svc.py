@@ -324,10 +324,9 @@ async def ensure_run_for_stream(
     )
 
 
-async def _voice_set_for(character_id: int) -> str | None:
-    """캐릭터에 매핑된 voice-service의 영구 UUID voice_id를 읽는다.
+async def _voice_id_for(character_id: int) -> str | None:
+    """캐릭터에 매핑된 voice-svc Voice UUID(`character.voice_id`)를 문자열로 읽는다.
 
-    레거시 컬럼명은 `voice.voice_set`이지만 값은 voice 이름이 아니라 UUID다.
     미지정·조회 실패는 None — 세션은 음성 없이 열리고(자막 폴백) 통화 자체를
     막지 않는다. 이 경로는 요청 세션 밖에서도 불리므로 별도 세션을 연다.
     """
@@ -335,19 +334,16 @@ async def _voice_set_for(character_id: int) -> str | None:
 
     from app.db.session import AsyncSessionLocal
     from app.models.character.character import Character
-    from app.models.media.voice import Voice
 
     try:
         async with AsyncSessionLocal() as db:
-            row = await db.execute(
-                select(Voice.voice_set)
-                .join(Character, Character.voice_id == Voice.id)
-                .where(Character.id == character_id)
+            voice_id = await db.scalar(
+                select(Character.voice_id).where(Character.id == character_id)
             )
-            return row.scalar_one_or_none()
     except Exception:  # noqa: BLE001 — 매핑 조회 실패가 통화를 깨면 안 된다
-        logger.warning("voice_set.lookup_failed character=%s", character_id, exc_info=True)
+        logger.warning("voice_id.lookup_failed character=%s", character_id, exc_info=True)
         return None
+    return str(voice_id) if voice_id is not None else None
 
 
 #: 게스트가 통화할 때 캐릭터가 부르는 이름.
@@ -360,7 +356,7 @@ async def _display_name_for(member_id: int) -> str | None:
     정본은 `member.nickname` 이다. 비어 있으면 None — chat-svc 는 그때 자기 기본 이름을
     쓴다. 가입 직후 프로필을 아직 안 받은 회원이 여기 걸린다.
 
-    `_voice_set_for` 와 같은 이유로 세션을 새로 연다 — 이 경로는 요청 세션 밖
+    `_voice_id_for` 와 같은 이유로 세션을 새로 연다 — 이 경로는 요청 세션 밖
     (SSE·배경)에서도 불린다.
     """
     from sqlalchemy import select
@@ -452,7 +448,7 @@ async def _open_run(
 
         # 조상은 게이트 챕터에만 실린다(`_next_chapter` 참조) — 통화에 실으면 저쪽이 400 이다.
         session_body: dict[str, object] = {
-            "voiceSet": await _voice_set_for(ledger_character_id),
+            "voiceId": await _voice_id_for(ledger_character_id),
             "userDisplayName": await _display_name_for(member_id),
         }
         if next_chapter.carryover_from_run_id is not None:
@@ -462,9 +458,9 @@ async def _open_run(
             rest.session_path(str(character_uid), chapter),
             member_id=member_id,
             extra_headers={"Idempotency-Key": uuid.uuid4().hex},
-            # voiceSet: 캐릭터→성우 매핑(voice.voice_set)을 해석해 run에 pin시킨다.
-            # 매핑의 정본은 우리 DB고, chat-svc는 이 값을 발화 접수(set)에 그대로
-            # 나른다. None이면 그 run은 음성 없이(자막만) 돈다.
+            # voiceId: 캐릭터→성우 매핑(`character.voice_id`, voice-svc Voice UUID)을 run에
+            # pin시킨다. 매핑의 정본은 우리 DB고, chat-svc는 이 값을 발화 접수(voice_id)에
+            # 그대로 나른다. None이면 그 run은 음성 없이(자막만) 돈다.
             #
             # userDisplayName: 캐릭터가 이 사람을 부를 이름. 이것도 정본은 우리
             # DB(member.nickname)이고 chat-svc는 run에 pin만 한다. None이면 저쪽이
