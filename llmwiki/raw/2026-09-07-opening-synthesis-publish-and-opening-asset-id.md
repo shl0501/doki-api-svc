@@ -59,5 +59,5 @@ ingested_into:
 
 ## Required Follow-up
 
-- chat-svc 배포·옛 run 소멸 뒤 api-svc 의 `audioRef` 폴백 제거.
+- (완료 2026-09-07, e2192ba) chat-svc 4c968fff dev 배포·게스트 opening:stream 에서 `openingAssetId` 확인 뒤 api-svc `audioRef` 폴백 제거.
 - 백오피스 backend 클라이언트에 openings 메서드·UI. legacy seed 15행을 합성 자산으로 재제작(재발행=새 UUID).
