@@ -9,7 +9,7 @@ source_refs:
     path: "llmwiki/raw/2026-07-09-backend2-reconstruction-and-phase-a.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-09-07"
+updated_at: "2026-09-08"
 ---
 # Raw Sources
 
@@ -31,3 +31,4 @@ updated_at: "2026-09-07"
 | [Opening audio moved to voice-svc (D2)](2026-09-07-opening-audio-voice-svc-uuid.md) | 저작 오프닝 mp3를 voice-svc `opening_assets` 소유·`voice-svc/public/openings/<uuid>.mp3` CDN 공개로 옮기고 `audioRef` UUID를 api-svc가 voice-svc로 풀기로 한 결정(ADR-0007 합성) |
 | [Durable call finalization scope](2026-09-07-durable-call-finalization.md) | 기존 iOS 완료 계약을 유지하는 영속 정산 범위와 동시성 제약을 ADR-0017에 반영했다. |
 | [Opening synthesis + publish; openingAssetId](2026-09-07-opening-synthesis-publish-and-opening-asset-id.md) | D2 후속: 오프닝 mp3를 voice-svc 일반 합성 파이프라인(`POST /tts/openings`)으로 만들고 backoffice publish로 발행, `opening_assets`는 발행 기록으로 축소, chat-svc 참조 이름 `audioRef`→`openingAssetId`(api-svc는 전환기 두 이름 읽기) |
+| [Character voice mapping as a Voice UUID column](2026-09-08-character-voice-id-uuid.md) | 1:1 자리표시자 `voice` 표와 레거시 `voice_set` 컬럼을 은퇴시키고 voice-svc Voice UUID를 `character.voice_id`(nullable=자막 폴백)에 직접 두며, chat-svc 세션 pin 키를 `voiceSet`→`voiceId`로 바꾼 사용자 결정(ADR-0018 합성) |

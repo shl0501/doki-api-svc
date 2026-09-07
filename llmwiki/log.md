@@ -157,3 +157,9 @@ LLM maintenance session의 연속성 기준이다. 최근 entry만 유지하고 
 
 - 최신 main의 voice-svc 오프닝 UUID 해석과 영속 정산 작업자를 같은 lifespan에 통합했다. REST 연결이 준비된 뒤 두 기능을 배선하고, 종료할 때 작업자를 먼저 멈춘 다음 연결과 DB 자원을 정리한다.
 - raw metadata 링크는 main에서 이미 완료한 삭제를 유지했다. 위 Durable Finalization 기록의 대체 링크 추가는 통합 결과에 포함하지 않았으며 원문 본문은 보존했다.
+
+## 2026-09-08 — Character voice mapping moved to character.voice_id (060)
+
+- 사용자 결정을 [raw source](raw/2026-09-08-character-voice-id-uuid.md)에 기록하고 [ADR-0018](decisions/ADR-0018-character-voice-id-uuid.md)로 합성했다. api-svc `voice` 표를 지우고 `character.voice_id`가 voice-svc Voice UUID를 직접 든다(nullable = 자막 폴백, FK 없음).
+- 세션 오픈 본문의 키를 `voiceSet`에서 `voiceId`로 바꿨다. chat-svc가 두 이름을 먼저 받고, api-svc 배포 뒤 폴백을 지우는 순서를 ADR에 적었다.
+- `docs/erd.html`·`docs/erd-diagram.html`에서 `voice` 표를 지우고 `character.voice_id`를 UUID로 고쳤다. `docs/schema.sql`은 009 시점에 멈춘 참조 문서라 손대지 않았다. 시드 번들은 `character` 블록에 UUID 문자열을 싣는다.
