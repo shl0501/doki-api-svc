@@ -325,7 +325,6 @@ def normalize_public_frame(
     if event == "output_ready" and "audioRef" in data:
         # 저작 첫 마디의 음성. 정본은 voice-svc 오프닝 자산 UUID 다 — 그건 비동기로 voice-svc 를
         # 물어야 하므로 여기서는 `audioUrl: null` 자리만 잡고 `resolve_frame_audio` 가 채운다.
-        # 옛 키 모양(전환기)은 CDN 주소를 동기로 조립한다.
         data["audioUrl"] = _resolve_audio_ref(data["audioRef"])
     raw = _canonical_frame(event, frame.event_id, data)
 
@@ -417,20 +416,13 @@ def is_opening_asset_id(value: object) -> bool:
 
 
 def _resolve_audio_ref(audio_ref: object) -> str | None:
-    """동기 단계의 `audioUrl`.
+    """동기 단계의 `audioUrl` — 언제나 None 자리다.
 
-    UUID(voice-svc 오프닝 자산)는 여기서 풀 수 없다 — None 자리를 잡고 중계가
-    `resolve_frame_audio` 로 채운다. 옛 키 모양(`api-svc/characters/…/openings/…`, 전환기 —
-    옛 run 스냅샷·과거 리비전)은 예전처럼 CDN 주소로 조립한다. 키 모양의 정본 검증은
-    chat-svc 콘텐츠 로더다.
+    `audioRef` 의 정본은 voice-svc 오프닝 자산 UUID 이고 그것은 비동기로 voice-svc 를 물어야
+    풀린다(`resolve_frame_audio`). UUID 가 아닌 값(옛 배치의 객체 키 — D2 이전 run 의 스냅샷)은
+    CDN 주소로 조립하지 않는다: 그 객체는 삭제됐고, 404 주소보다 null(자막만)이 맞다.
     """
-    if audio_ref is None:
-        return None
-    if is_opening_asset_id(audio_ref):
-        return None
-    from app.services.storage import public_url
-
-    return public_url(str(audio_ref))
+    return None
 
 
 def opening_asset_id_of(frame: NormalizedStreamFrame) -> str | None:

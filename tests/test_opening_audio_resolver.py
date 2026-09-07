@@ -245,11 +245,12 @@ async def test_resolve_frame_audio_fills_audio_url_only_for_uuid_openings(monkey
             )
             assert resolved.terminal is True and resolved.event_id == 7
 
-            # 옛 키 모양은 동기 단계가 이미 풀었고 voice-svc 를 묻지 않는다.
+            # 옛 키 모양(D2 이전 스냅샷)은 voice-svc 를 묻지 않고 audioUrl null 로 남는다.
             legacy = normalize_public_frame(
                 opening_frame("api-svc/characters/2/openings/stage-1.mp3"), state()
             )
             assert await resolve_frame_audio(legacy, resolver) is legacy
+            assert b'"audioUrl":null' in legacy.raw
             assert len(voice.calls) == 1
     finally:
         get_settings.cache_clear()

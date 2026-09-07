@@ -461,7 +461,7 @@ async def test_opening_route_relays_canonical_output_without_persisting(
         b'"attempt":1,"segments":[{"segmentId":"segment-1","text":"hello"}],'
         b'"source":"pinned","executionMode":"inline",'
         b'"audioRef":"api-svc/characters/2/openings/stage-1.mp3",'
-        b'"audioUrl":"https://cdn.example.test/api-svc/characters/2/openings/stage-1.mp3"}\n\n'
+        b'"audioUrl":null}\n\n'
     )
     assert b"runId" not in response.content
     assert finalize_calls == []

@@ -292,11 +292,11 @@ def _opening_state(**overrides):
     return _contract_state(**values)
 
 
-def test_ready_opening_output_ready_seeds_identity_and_resolves_audio(monkeypatch):
+def test_ready_opening_output_ready_seeds_identity_and_legacy_key_gets_no_url(monkeypatch):
     """저작 첫 마디는 생성 시도가 없다 — `accepted` 없이 `output_ready` 하나로 끝난다.
 
-    그 프레임이 스트림의 identity(job·attempt·실행 모드)를 세우고, chat-svc 가 준
-    미디어 키(`audioRef`)는 우리가 CDN 주소(`audioUrl`)로 풀어 내보낸다.
+    그 프레임이 스트림의 identity(job·attempt·실행 모드)를 세운다. D2 이전 run 의 스냅샷이 든
+    옛 객체 키 모양의 `audioRef` 는 CDN 주소로 조립하지 않는다 — 객체가 삭제됐으니 `audioUrl: null`.
     """
     from app.config import get_settings
 
@@ -328,7 +328,7 @@ def test_ready_opening_output_ready_seeds_identity_and_resolves_audio(monkeypatc
         b'"attempt":1,"segments":[{"segmentId":"character-0","text":"\xec\x95\x88\xeb\x85\x95"}],'
         b'"source":"pinned","executionMode":"inline",'
         b'"audioRef":"api-svc/characters/2/openings/stage-1.mp3",'
-        b'"audioUrl":"https://cdn.example.test/api-svc/characters/2/openings/stage-1.mp3"}\n\n'
+        b'"audioUrl":null}\n\n'
     )
     assert b"runId" not in ready.raw
 
@@ -382,7 +382,7 @@ def test_ready_opening_with_uuid_audio_ref_leaves_audio_url_null_for_async_resol
     # 원본은 불변이다.
     assert b'"audioUrl":null' in ready.raw
 
-    # canonical 소문자만 UUID 로 본다 — 나머지는 옛 키처럼 취급돼 CDN 주소가 조립된다.
+    # canonical 소문자만 UUID 로 본다 — 나머지는 voice-svc 를 묻지 않고 audioUrl null 이다.
     assert is_opening_asset_id(opening_id) is True
     for not_canonical in (
         opening_id.upper(),

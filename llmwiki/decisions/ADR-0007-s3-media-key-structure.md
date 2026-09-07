@@ -118,7 +118,7 @@ api-svc/tts/{voice}/{digest}.mp3                      # 캐릭터 무관 TTS 캐
 - DB 필터링은 "누가 URL을 받는가"만 통제한다. 한번 유출된 CDN URL은 해당 object가 삭제될 때까지 인증 없이 접근 가능하다. 이 리스크를 감수한다.
 - 경로만으로는 어떤 `media`인지 알 수 없어(UUID) 운영 시 DB 조회가 필요하다. 의도된 tradeoff다.
 - "key가 진실" 원칙의 예외는 이제 없다. 옛 예외였던 `character_stage.opening_audio_url`(조립된 절대 URL 저장, 옛 `scripts/build_opening_audio.py`)은 2026-09-07 057 마이그레이션에서 `opening_line`·`opening_audio_line`과 함께 삭제했고, 카탈로그 응답 `stages[].opening`/`opening_audio`와 적재 시 재호스팅 장치(`scripts/seed.py` `CDN_URL_COLUMNS`, 053의 역할)도 같이 은퇴했다. 첫 마디(문장·소리)의 정본은 chat-svc 챕터 콘텐츠(`chapterDefinition.opening`의 `text`·`audioRef`) 하나이며, api-svc는 `opening:stream` 중계 시 `output_ready.audioUrl`을 조립해 내보낼 뿐 저장하지 않는다.
-- `audioRef`는 2026-09-07 D2(infra v3/006 §D2)부터 **voice-svc 오프닝 자산 UUID**다. 객체(`voice-svc/public/openings/<uuid>.mp3`)와 그 행(`opening_assets`)은 voice-svc 소유이고, api-svc는 `app/services/chat_stream/opening_audio.py`(`OpeningAudioResolver`)가 voice-svc `GET /api/v1/openings/:id`로 `object_key`를 받아 `public_url`로 조립한다(성공은 프로세스 캐시, 실패는 `audioUrl: null`로 강등 — 오프닝을 깨지 않는다). 전환기 동안 옛 키 모양(`api-svc/characters/<id>/openings/stage-<n>.mp3`, 옛 run 스냅샷·과거 리비전)은 `sse.py`가 예전처럼 동기로 조립한다 — 옛 run이 소멸하면 그 분기와 옛 객체를 지운다. 이 서비스 접두사 밖의 키를 CDN 주소로 만드는 유일한 자리이며, 그 접두사는 CDN 정책이 명시적으로 연 `voice-svc/public/*`뿐이다.
+- `audioRef`는 2026-09-07 D2(infra v3/006 §D2)부터 **voice-svc 오프닝 자산 UUID**다. 객체(`voice-svc/public/openings/<uuid>.mp3`)와 그 행(`opening_assets`)은 voice-svc 소유이고, api-svc는 `app/services/chat_stream/opening_audio.py`(`OpeningAudioResolver`)가 voice-svc `GET /api/v1/openings/:id`로 `object_key`를 받아 `public_url`로 조립한다(성공은 프로세스 캐시, 실패는 `audioUrl: null`로 강등 — 오프닝을 깨지 않는다). 옛 배치의 객체 키(`api-svc/characters/<id>/openings/stage-<n>.mp3`)는 2026-09-07 객체 삭제와 함께 더 이상 조립하지 않는다 — D2 이전 run의 스냅샷이 그 모양을 내면 `audioUrl: null`(자막만)이다(옛 run은 폐기 대상, 사용자 결정). 이 서비스 접두사 밖의 키를 CDN 주소로 만드는 유일한 자리이며, 그 접두사는 CDN 정책이 명시적으로 연 `voice-svc/public/*`뿐이다.
 
 # Must Preserve
 
@@ -136,7 +136,7 @@ api-svc/tts/{voice}/{digest}.mp3                      # 캐릭터 무관 TTS 캐
 
 # Related Code And Documents
 
-- `app/services/storage/s3.py`, `app/api/routes/admin.py`, `app/services/chat_stream/sse.py`(`_resolve_audio_ref` — 옛 키 → `audioUrl`, UUID는 자리만), `app/services/chat_stream/opening_audio.py`(`OpeningAudioResolver` — UUID → voice-svc → `audioUrl`)
+- `app/services/storage/s3.py`, `app/api/routes/admin.py`, `app/services/chat_stream/sse.py`(`_resolve_audio_ref` — 동기 단계는 항상 `audioUrl: null` 자리), `app/services/chat_stream/opening_audio.py`(`OpeningAudioResolver` — UUID → voice-svc → `audioUrl`)
 - infra 레포: `modules/asset-store`, `modules/static-cdn`, `envs/<env>/20-platform/media-cdn.tf`, `docs/decisions/v3/005-media-layer-back-in-terraform.md`
 - `app/models/media`, `app/models/character/character_media.py`, `app/models/shorts`, `app/models/gallery`
 - [ADR-0003 ERD v2 Restructure](ADR-0003-erd-v2-restructure.md)

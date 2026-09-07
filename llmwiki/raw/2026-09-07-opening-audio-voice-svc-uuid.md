@@ -54,5 +54,5 @@ ingested_into:
 
 ## Required Follow-up
 
-- 옛 run 소멸 뒤 `_resolve_audio_ref`의 옛 키 분기 제거와 ADR-0007 전환기 문장 삭제.
+- (완료 2026-09-07) 사용자 결정 "옛 run은 폐기"로 옛 키 분기 제거·옛 객체 삭제·ADR-0007 전환기 문장 삭제.
 - 백오피스 신규 오프닝 발행 엔드포인트(voice-svc)는 별건 — 지금은 seed만 행을 만든다.
