@@ -254,3 +254,52 @@ async def test_resolve_frame_audio_fills_audio_url_only_for_uuid_openings(monkey
             assert len(voice.calls) == 1
     finally:
         get_settings.cache_clear()
+
+
+def test_resolves_the_canonical_opening_asset_id_name(monkeypatch):
+    """chat-svc 의 새 이름 `openingAssetId` 로도 같은 해석을 한다 — `audioRef` 는 전환기 폴백이다."""
+    import json
+
+    from app.config import get_settings
+
+    monkeypatch.setenv("CDN_BASE_URL", "https://cdn.example.test")
+    get_settings.cache_clear()
+    voice = _Voice(lambda request: httpx.Response(200, json=_published()))
+    raw = (
+        b'id: 7\nevent: output_ready\ndata: {"generationJobId":"gen_1","runId":"run_1",'
+        b'"turnNo":0,"attempt":1,"executionMode":"inline",'
+        b'"segments":[{"segmentId":"character-0","text":"hi"}],'
+        b'"source":"pinned","openingAssetId":"' + OPENING_ID.encode() + b'"}\n\n'
+    )
+    frame = ParsedSSEFrame(
+        raw=raw,
+        event="output_ready",
+        event_id=7,
+        data=json.loads(raw.split(b"data: ", 1)[1]),
+    )
+    state = RelayContractState(
+        generation_job_id=None,
+        attempt=0,
+        execution_mode=None,
+        last_event_id=0,
+        operation_kind=StreamOperationKind.OPENING,
+    )
+
+    async def run() -> None:
+        async with voice.client() as client:
+            resolver = OpeningAudioResolver(client, _settings())
+            normalized = normalize_public_frame(frame, state)
+            assert (
+                b'"openingAssetId":"' + OPENING_ID.encode() + b'","audioUrl":null'
+            ) in normalized.raw
+            resolved = await resolve_frame_audio(normalized, resolver, turn_id="t1")
+            assert resolved.raw.endswith(
+                b'"openingAssetId":"' + OPENING_ID.encode() + b'",'
+                b'"audioUrl":"https://cdn.example.test/' + OBJECT_KEY.encode() + b'"}\n\n'
+            )
+            assert voice.calls[0].url.path == f"/api/v1/openings/{OPENING_ID}"
+
+    try:
+        asyncio.run(run())
+    finally:
+        get_settings.cache_clear()

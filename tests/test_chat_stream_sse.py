@@ -484,3 +484,74 @@ def test_message_stream_never_seeds_identity_from_output_ready():
                 execution_mode=GenerationExecutionMode.INLINE,
             ),
         )
+
+
+def test_ready_opening_with_opening_asset_id_is_the_canonical_name(monkeypatch):
+    """chat-svc 는 발행 기록 UUID 를 `openingAssetId` 로 낸다(2026-09-07 이름 변경).
+
+    `audioRef` 는 이름을 바꾸기 전의 같은 값이라 전환기 동안만 폴백으로 읽는다. 둘 다 오면
+    새 이름이 정본이다. 값 자체의 규칙(소문자 canonical UUID)은 같다.
+    """
+    from app.config import get_settings
+    from app.services.chat_stream.sse import opening_asset_id_of, with_audio_url
+
+    opening_id = "3da9908e-7876-4fca-a515-dafd50a459af"
+    monkeypatch.setenv("CDN_BASE_URL", "https://cdn.example.test")
+    get_settings.cache_clear()
+    try:
+        state = _opening_state()
+        ready = normalize_public_frame(
+            _decoded(
+                b'id: 7\nevent: output_ready\ndata: {"generationJobId":"gen_1",'
+                b'"runId":"run_1","turnNo":0,"attempt":1,"executionMode":"inline",'
+                b'"segments":[{"segmentId":"character-0","text":"hi"}],'
+                b'"source":"pinned","openingAssetId":"' + opening_id.encode() + b'"}\n\n'
+            ),
+            state,
+        )
+    finally:
+        get_settings.cache_clear()
+
+    assert ready.raw.endswith(
+        b'"openingAssetId":"' + opening_id.encode() + b'","audioUrl":null}\n\n'
+    )
+    assert b"audioRef" not in ready.raw
+    assert opening_asset_id_of(ready) == opening_id
+
+    filled = with_audio_url(
+        ready, f"https://cdn.example.test/voice-svc/public/openings/{opening_id}.mp3"
+    )
+    assert filled.raw.endswith(
+        b'"openingAssetId":"' + opening_id.encode() + b'",'
+        b'"audioUrl":"https://cdn.example.test/voice-svc/public/openings/'
+        + opening_id.encode()
+        + b'.mp3"}\n\n'
+    )
+
+    # 둘 다 실리면 새 이름이 이긴다 — 옛 이름의 값이 UUID 여도 그쪽을 보지 않는다.
+    both = normalize_public_frame(
+        _decoded(
+            b'id: 8\nevent: output_ready\ndata: {"generationJobId":"gen_1",'
+            b'"turnNo":0,"attempt":1,"executionMode":"inline",'
+            b'"segments":[{"segmentId":"character-0","text":"hi"}],'
+            b'"source":"pinned","openingAssetId":null,'
+            b'"audioRef":"' + opening_id.encode() + b'"}\n\n'
+        ),
+        _opening_state(),
+    )
+    assert opening_asset_id_of(both) is None
+
+    # 일반 턴의 output_ready 에는 여전히 오프닝 필드가 올 수 없다.
+    with pytest.raises(UpstreamProtocolError, match="opening fields"):
+        normalize_public_frame(
+            _decoded(
+                b'id: 5\nevent: output_ready\ndata: {"generationJobId":"gen_1",'
+                b'"turnNo":1,"attempt":1,"segments":[{"segmentId":"s","text":"hi"}],'
+                b'"openingAssetId":"' + opening_id.encode() + b'"}\n\n'
+            ),
+            _contract_state(
+                generation_job_id="gen_1",
+                attempt=1,
+                execution_mode=GenerationExecutionMode.INLINE,
+            ),
+        )

@@ -322,10 +322,11 @@ def normalize_public_frame(
         raise UpstreamProtocolError("event followed terminal")
 
     terminal = event in {"output_ready", "failed"}
-    if event == "output_ready" and "audioRef" in data:
-        # 저작 첫 마디의 음성. 정본은 voice-svc 오프닝 자산 UUID 다 — 그건 비동기로 voice-svc 를
-        # 물어야 하므로 여기서는 `audioUrl: null` 자리만 잡고 `resolve_frame_audio` 가 채운다.
-        data["audioUrl"] = _resolve_audio_ref(data["audioRef"])
+    if event == "output_ready" and ("openingAssetId" in data or "audioRef" in data):
+        # 저작 첫 마디의 음성. 정본은 voice-svc 오프닝 발행 기록 UUID(`openingAssetId`)다 — 그건 비동기로
+        # voice-svc 를 물어야 하므로 여기서는 `audioUrl: null` 자리만 잡고 `resolve_frame_audio` 가 채운다.
+        # `audioRef` 는 이름을 바꾸기 전(2026-09-07 이전 chat-svc)의 같은 값 — 전환기 동안만 읽는다.
+        data["audioUrl"] = _resolve_audio_ref(data.get("openingAssetId", data.get("audioRef")))
     raw = _canonical_frame(event, frame.event_id, data)
 
     if seeds_identity:
@@ -415,22 +416,28 @@ def is_opening_asset_id(value: object) -> bool:
         return False
 
 
-def _resolve_audio_ref(audio_ref: object) -> str | None:
+def _resolve_audio_ref(opening_asset_id: object) -> str | None:
     """동기 단계의 `audioUrl` — 언제나 None 자리다.
 
-    `audioRef` 의 정본은 voice-svc 오프닝 자산 UUID 이고 그것은 비동기로 voice-svc 를 물어야
-    풀린다(`resolve_frame_audio`). UUID 가 아닌 값(옛 배치의 객체 키 — D2 이전 run 의 스냅샷)은
-    CDN 주소로 조립하지 않는다: 그 객체는 삭제됐고, 404 주소보다 null(자막만)이 맞다.
+    `openingAssetId` 의 정본은 voice-svc 오프닝 발행 기록 UUID 이고 그것은 비동기로 voice-svc 를
+    물어야 풀린다(`resolve_frame_audio`). UUID 가 아닌 값(옛 배치의 객체 키 — D2 이전 run 의
+    스냅샷)은 CDN 주소로 조립하지 않는다: 그 객체는 삭제됐고, 404 주소보다 null(자막만)이 맞다.
     """
     return None
 
 
 def opening_asset_id_of(frame: NormalizedStreamFrame) -> str | None:
-    """오프닝 `output_ready` 가 든 voice-svc 자산 UUID. 아니면 None."""
+    """오프닝 `output_ready` 가 든 voice-svc 발행 기록 UUID. 아니면 None.
+
+    새 이름 `openingAssetId` 가 정본이다. `audioRef` 는 이름을 바꾸기 전 chat-svc 가 내던 같은 값 —
+    chat-svc 배포가 끝나고 옛 run 스냅샷이 소멸하면 이 폴백을 지운다.
+    """
     if frame.event != "output_ready" or frame.data is None:
         return None
-    audio_ref = frame.data.get("audioRef")
-    return audio_ref if is_opening_asset_id(audio_ref) else None  # type: ignore[return-value]
+    opening_asset_id = frame.data.get("openingAssetId", frame.data.get("audioRef"))
+    if not is_opening_asset_id(opening_asset_id):
+        return None
+    return opening_asset_id  # type: ignore[return-value]
 
 
 def with_audio_url(
@@ -477,7 +484,9 @@ def _validate_operation_contract(
             raise UpstreamProtocolError("turnNo must be a positive integer")
         if event == "output_ready" and "source" in data:
             raise UpstreamProtocolError("message output_ready cannot include source")
-        if event == "output_ready" and ("audioRef" in data or "executionMode" in data):
+        if event == "output_ready" and (
+            "openingAssetId" in data or "audioRef" in data or "executionMode" in data
+        ):
             raise UpstreamProtocolError(
                 "message output_ready cannot include opening fields"
             )
@@ -547,6 +556,10 @@ def _normalize_event_data(
                 ).value
             except ValueError as exc:
                 raise UpstreamProtocolError("invalid execution mode") from exc
+        # 발행 기록 UUID 의 이름은 `openingAssetId` 다. 옛 이름 `audioRef` 는 전환기(chat-svc 배포 전)에만 온다 —
+        # 둘 다 실어 나르되 새 이름을 정본으로 본다(`opening_asset_id_of`).
+        if "openingAssetId" in source:
+            common["openingAssetId"] = _required_nullable_string(source, "openingAssetId")
         if "audioRef" in source:
             common["audioRef"] = _required_nullable_string(source, "audioRef")
     elif event == "failed":
