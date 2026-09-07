@@ -115,7 +115,7 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     assert drop_opening["down_revision"] == "056_chapter_contract_relax"
     assert key_prefix["revision"] == "058_file_store_service_prefix"
     assert key_prefix["down_revision"] == "057_drop_stage_opening_columns"
-    assert _heads() == ["058_file_store_service_prefix"]
+    assert _heads() == ["059_durable_call_finalization"]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

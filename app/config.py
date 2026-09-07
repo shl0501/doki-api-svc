@@ -3,6 +3,7 @@ from pathlib import Path
 from typing import Literal
 
 from pydantic import model_validator
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL
 
@@ -104,6 +105,7 @@ class Settings(BaseSettings):
     #: 해석 실패(404·장애)를 다시 묻지 않는 시간. 성공은 UUID 가 불변이라 프로세스 수명 동안 캐시한다.
     opening_audio_negative_cache_seconds: float = 30.0
     # 턴 하나는 대사 생성이 끝나야 해서 훨씬 길다.
+    call_finalization_poll_seconds: float = Field(default=1.0, gt=0)
     chat_svc_turn_timeout_seconds: float = 45.0
 
     # --- chat-svc 대화 SSE 중계 ---

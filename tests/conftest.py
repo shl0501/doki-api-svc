@@ -59,6 +59,8 @@ def delegate_chat(monkeypatch):
     """
 
     def _install(segments: list[str], *, run_id: str = "run-test") -> None:
+        from tests.finalization_helpers import stub_run_identity
+        stub_run_identity(monkeypatch)
         async def ensure_run(*args, **kwargs):
             return run_id
 
@@ -177,3 +179,20 @@ async def add_call_stage_catalog(db, monkeypatch):
         await db.flush()
 
     return add
+
+
+@pytest.fixture(autouse=True)
+def isolate_background_finalization(monkeypatch):
+    """Unrelated TestClient lifespans must not poll the application's configured DB.
+
+    Worker behavior uses real workers with dedicated test factories. Resource-order
+    tests replace this double with their recording lifecycle implementation.
+    """
+    class DisabledWorker:
+        def __init__(self, *args, **kwargs):
+            pass
+        def start(self):
+            pass
+        async def stop(self):
+            pass
+    monkeypatch.setattr('app.main.FinalizationWorker', DisabledWorker)

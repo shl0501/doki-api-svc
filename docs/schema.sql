@@ -407,3 +407,57 @@ CREATE TABLE payment (
 );
 CREATE INDEX ix_payment_credit_package_id ON payment (credit_package_id);
 CREATE INDEX ix_payment_member_id ON payment (member_id);
+
+
+-- Durable finalization addendum (2026-09-07, migration 059).
+-- The preceding ERD v2 snapshot is historical. These additions assume the schema
+-- through migration 058; Alembic migrations remain the executable schema authority.
+-- Runtime rows are excluded from content seed. This binding is internal only.
+CREATE TABLE chat_run_finalization (
+	run_id VARCHAR(128) NOT NULL,
+	member_id BIGINT NOT NULL,
+	character_id BIGINT NOT NULL,
+	chapter_uid UUID NOT NULL,
+	affinity_base JSONB,
+	state VARCHAR(16) DEFAULT 'idle' NOT NULL,
+	force_finalize BOOLEAN DEFAULT 'false' NOT NULL,
+	close_without_settlement BOOLEAN DEFAULT 'false' NOT NULL,
+	request_version INTEGER DEFAULT '0' NOT NULL,
+	claimed_version INTEGER,
+	requested_turn_no INTEGER,
+	attempt_count INTEGER DEFAULT '0' NOT NULL,
+	available_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+	lease_token UUID,
+	lease_until TIMESTAMP WITH TIME ZONE,
+	last_error_code VARCHAR(64),
+	settlement JSONB,
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+	completed_at TIMESTAMP WITH TIME ZONE,
+	PRIMARY KEY (run_id),
+	CONSTRAINT ck_chat_run_finalization_state CHECK (state IN ('idle','pending','running','succeeded')),
+	CONSTRAINT ck_chat_run_finalization_counters CHECK (request_version >= 0 AND attempt_count >= 0 AND (claimed_version IS NULL OR claimed_version >= 0)),
+	CONSTRAINT ck_chat_run_finalization_lease CHECK (state != 'running' OR (lease_token IS NOT NULL AND lease_until IS NOT NULL AND claimed_version IS NOT NULL)),
+	FOREIGN KEY(member_id) REFERENCES member (id) ON DELETE CASCADE,
+	FOREIGN KEY(character_id) REFERENCES character (id) ON DELETE CASCADE
+);
+CREATE INDEX ix_chat_run_finalization_due ON chat_run_finalization (state, available_at, run_id);
+CREATE INDEX ix_chat_run_finalization_lease ON chat_run_finalization (state, lease_until);
+CREATE INDEX ix_chat_run_finalization_pair ON chat_run_finalization (member_id, character_id, state);
+CREATE TABLE call_finalization_intent (
+	call_id BIGINT NOT NULL,
+	run_id VARCHAR(128),
+	end_requested_at TIMESTAMP WITH TIME ZONE,
+	completed_at TIMESTAMP WITH TIME ZONE,
+	call_end_history_id BIGINT,
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+	PRIMARY KEY (call_id),
+	FOREIGN KEY(call_id) REFERENCES video_chatting (id) ON DELETE CASCADE,
+	UNIQUE (run_id),
+	FOREIGN KEY(run_id) REFERENCES chat_run_finalization (run_id),
+	FOREIGN KEY(call_end_history_id) REFERENCES chatting_history (id) ON DELETE SET NULL
+);
+ALTER TABLE chat_stream_turn ADD COLUMN video_chatting_id BIGINT;
+ALTER TABLE chat_stream_turn ADD CONSTRAINT fk_chat_stream_turn_video_chatting
+    FOREIGN KEY (video_chatting_id) REFERENCES video_chatting(id) ON DELETE SET NULL;
+CREATE INDEX ix_chat_stream_turn_video_chatting_id ON chat_stream_turn(video_chatting_id);

@@ -162,6 +162,7 @@ async def apply_settlement(
     chapter_uid: uuid.UUID,
     passed: bool,
     axes: dict[str, int] | None,
+    affinity_base: dict[str, int] | None = None,
 ) -> bool:
     """chat-svc 가 낸 정산 하나를 반영한다. 이미 반영했으면 아무것도 하지 않는다.
 
@@ -177,6 +178,26 @@ async def apply_settlement(
     반환값은 "이번에 반영했는가"다. 재시도로 들어온 것과 처음 들어온 것을 호출부가
     구분해야 하는 자리가 있어서 True/False 로 나눈다.
     """
+    pair = await db.scalar(
+        select(MemberCharacter)
+        .where(
+            MemberCharacter.member_id == member_id,
+            MemberCharacter.character_id == character_id,
+        )
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    existing = await db.scalar(
+        select(MemberChapterSettlement).where(MemberChapterSettlement.run_id == run_id)
+    )
+    if existing is not None:
+        if (existing.member_id, existing.character_id, existing.chapter_uid) != (
+            member_id,
+            character_id,
+            chapter_uid,
+        ):
+            raise ValueError("SETTLEMENT_IDENTITY_CONFLICT")
+        return False
     ledger = MemberChapterSettlement(
         member_id=member_id,
         character_id=character_id,
@@ -185,26 +206,14 @@ async def apply_settlement(
         outcome="PASS" if passed else "FAIL",
         axes=dict(axes) if axes else None,
     )
-    try:
-        # UNIQUE 위반을 여기서 받아 낸다. savepoint 안에서 add 까지 해야 한다 —
-        # 밖에서 add 하면 실패한 flush 가 바깥 트랜잭션까지 물고 들어간다.
-        # savepoint 를 쓰는 이유는 바깥이 요청 트랜잭션일 수 있어서다: 충돌 하나로
-        # 그 요청 전체를 되돌리면 안 된다.
-        async with db.begin_nested():
-            db.add(ledger)
-            await db.flush()
-    except IntegrityError:
-        # savepoint 롤백이 이미 이 객체를 세션에서 뺐다 — expunge 하면 InvalidRequestError.
-        logger.info(
-            "settlement.replayed run=%s member=%s character=%s",
-            run_id,
-            member_id,
-            character_id,
-        )
-        return False
-
-    if axes:
-        await settle_run(db, member_id=member_id, character_id=character_id, axes=axes)
+    db.add(ledger)
+    await db.flush()
+    if axes is not None and affinity_base is not None and pair is not None:
+        for axis in AXES:
+            delta = int(axes.get(axis, 0)) - int(affinity_base.get(axis, 0))
+            setattr(pair, f"affinity_{axis}", getattr(pair, f"affinity_{axis}") + delta)
+        pair.affinity_updated_at = datetime.now(timezone.utc)
+        await db.flush()
     if passed:
         # 단계는 **깬 챕터의 번호**다 — 정산 건수가 아니다. 재도전이 열려 있으므로
         # (ADR-0017 §3) 같은 챕터를 두 번 깨도 단계가 두 번 오르면 안 된다.
@@ -216,7 +225,10 @@ async def apply_settlement(
             # 사본이 낡았다는 신호이므로 조용히 넘기지 않는다.
             logger.warning(
                 "settlement.unknown_chapter member=%s character=%s chapter=%s run=%s",
-                member_id, character_id, chapter_uid, run_id,
+                member_id,
+                character_id,
+                chapter_uid,
+                run_id,
             )
         else:
             await advance_stage(
@@ -226,7 +238,6 @@ async def apply_settlement(
                 to_stage=index + 1,
             )
     return True
-
 
 
 async def last_passed_run_id(

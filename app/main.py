@@ -12,7 +12,8 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from app.api.router import api_router
 from app.api.routes.conversation_stream import stream_message, stream_opening
 from app.config import get_settings
-from app.db.session import engine
+from app.db.session import engine, AsyncSessionLocal
+from app.services.conversation.finalization_worker import FinalizationWorker
 from app.logging_config import configure_logging
 from app.middleware.request_logging import RequestLoggingMiddleware
 from app.services.observability import ai_log, events
@@ -62,28 +63,26 @@ async def lifespan(app: FastAPI):
     # `validate_security_settings` 가 스트림+복구 수만큼 커넥션을 보장하는 전용
     # 풀이고, 기본 타임아웃도 read=None 이라 REST 에 그대로 쓰면 위험하다.
     # limits 는 턴당 수 건 + 배경 정산 수준이라 설정으로 빼지 않고 여기 박는다.
-    rest_client = httpx.AsyncClient(
-        timeout=settings.chat_svc_timeout_seconds,
-        limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
-    )
-    chat_svc.set_transport(ChatSvcRest(rest_client, settings))
-    # 저작 오프닝 음성 해석(voice-svc `GET /openings/:id`). REST 풀을 같이 쓴다 — 통화 시작마다
-    # 최대 한 건이고 성공은 캐시된다. 미설정이면 UUID 오프닝이 자막만 나가므로 기동 때 한 번 남긴다.
-    opening_audio = OpeningAudioResolver(rest_client, settings)
-    app.state.opening_audio_resolver = opening_audio
-    if not opening_audio.configured:
-        logger.info(
-            "opening audio resolver disabled — VOICE_SERVICE_URL/TOKEN unset; "
-            "UUID openings stream with audioUrl null"
-        )
-
-    # chat-svc SSE 중계. 클라이언트 하나당 커넥션을 새로 열면 풀이 터지므로
-    # 프로세스 수명 동안 httpx 클라이언트 하나를 공유한다. read=None 이라
-    # 스트림이 열려 있는 동안은 읽기 타임아웃이 걸리지 않는다.
-    # 중계는 순수 pass-through 다. 끊긴 턴의 결과는 chat-svc 가 내부 API 로 밀어 주므로
-    # 여기서 되살릴 것이 없다.
-    client: httpx.AsyncClient | None = None
+    rest_client = None
+    client = None
+    worker = None
     try:
+        rest_client = httpx.AsyncClient(
+            timeout=settings.chat_svc_timeout_seconds,
+            limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
+        )
+        chat_svc.set_transport(ChatSvcRest(rest_client, settings))
+        # 저작 오프닝 음성은 같은 REST 풀로 UUID를 해석하고 성공 결과를 캐시한다.
+        opening_audio = OpeningAudioResolver(rest_client, settings)
+        app.state.opening_audio_resolver = opening_audio
+        if not opening_audio.configured:
+            logger.info(
+                "opening audio resolver disabled — VOICE_SERVICE_URL/TOKEN unset; "
+                "UUID openings stream with audioUrl null"
+            )
+        worker = FinalizationWorker(AsyncSessionLocal, poll_seconds=settings.call_finalization_poll_seconds)
+        app.state.call_finalization_worker = worker
+        worker.start()
         client = httpx.AsyncClient(
             limits=httpx.Limits(
                 max_connections=settings.chat_stream_http_max_connections,
@@ -99,17 +98,22 @@ async def lifespan(app: FastAPI):
         yield
     finally:
         try:
-            if client is not None:
-                await client.aclose()
+            if worker is not None:
+                await worker.stop()
         finally:
             try:
-                # 뽑기를 닫기보다 먼저 — 종료 중에 시작되는 배경 정산은 닫힌 공유
-                # 클라이언트 대신 일회용 폴백으로 돈다.
-                chat_svc.set_transport(None)
-                await rest_client.aclose()
+                if client is not None:
+                    await client.aclose()
             finally:
-                await events.stop()
-                await engine.dispose()
+                try:
+                    chat_svc.set_transport(None)
+                    if rest_client is not None:
+                        await rest_client.aclose()
+                finally:
+                    try:
+                        await events.stop()
+                    finally:
+                        await engine.dispose()
 
 
 def create_app() -> FastAPI:

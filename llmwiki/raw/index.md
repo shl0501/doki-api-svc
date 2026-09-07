@@ -29,3 +29,4 @@ updated_at: "2026-09-07"
 | [chat-svc REST transport consolidation](2026-09-01-chat-svc-rest-transport-consolidation.md) | chat_svc.py의 흩어진 HTTP 호출부를 `ChatSvcRest`로 통합 — lifespan 별도 클라이언트·모듈 setter 주입·None-계약 유지 결정 |
 | [Chat slot authority contradiction and integrated readiness boundary](2026-09-07-chat-slot-authority-and-readiness-reconciliation.md) | slot 생성 writer에 관한 backoffice와 ADR-0017의 충돌, flexible authoring, current-catalog readiness, 두 schema head와 FREE_CHAT-only runtime 경계를 기록한 근거다. |
 | [Opening audio moved to voice-svc (D2)](2026-09-07-opening-audio-voice-svc-uuid.md) | 저작 오프닝 mp3를 voice-svc `opening_assets` 소유·`voice-svc/public/openings/<uuid>.mp3` CDN 공개로 옮기고 `audioRef` UUID를 api-svc가 voice-svc로 풀기로 한 결정(ADR-0007 합성) |
+| [Durable call finalization scope](2026-09-07-durable-call-finalization.md) | 기존 iOS 완료 계약을 유지하는 영속 정산 범위와 동시성 제약을 ADR-0017에 반영했다. |

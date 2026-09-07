@@ -145,3 +145,15 @@ LLM maintenance session의 연속성 기준이다. 최근 entry만 유지하고 
 
 - 영어 frontmatter `description`과 한글 인덱스 설명의 관계를 직역 복사가 아니라 충실한 의미 재사용으로 명확히 했다. 원문 설명의 의미가 바뀌면 한글 설명도 같은 변경에서 함께 갱신한다.
 - catalog maintenance는 기존 한글 설명을 보존하며, 현재 raw index의 chat slot authority 행은 영어 metadata와 의미가 일치하므로 바꾸지 않았다. ADR-0017의 slot writer 충돌도 그대로 유지했다.
+
+## 2026-09-07 — Durable Finalization
+
+- 사용자가 선택한 추천 범위를 [raw source](raw/2026-09-07-durable-call-finalization.md)에 기록하고 [ADR-0017](decisions/ADR-0017-conversation-progression-ownership.md)에 합성했다.
+- 메모리 예약과 정산 outbox에 관한 기존 문장을 현재 결정에 맞췄다. api-svc의 영속 pull 작업, 통화와 run의 내부 연결, DB 시각과 lease, 명시적 종료와 자동 정산의 구분을 명시했다.
+- 공개 iOS 완료 계약과 미연결 통화의 처리 한계를 기록하고, migration 059에 해당하는 스키마·ERD·API 문서를 갱신했다. ADR은 변경 검토를 위해 draft로 전환했다.
+- 문서 검증에서 기존 raw 문서의 로컬 임시 task-brief 링크가 끊어진 것을 확인하여, 동일 작업의 저장된 계획 문서로 연결을 고쳤다. 과거 원문 본문은 유지했다.
+
+## 2026-09-07 — Durable finalization main integration
+
+- 최신 main의 voice-svc 오프닝 UUID 해석과 영속 정산 작업자를 같은 lifespan에 통합했다. REST 연결이 준비된 뒤 두 기능을 배선하고, 종료할 때 작업자를 먼저 멈춘 다음 연결과 DB 자원을 정리한다.
+- raw metadata 링크는 main에서 이미 완료한 삭제를 유지했다. 위 Durable Finalization 기록의 대체 링크 추가는 통합 결과에 포함하지 않았으며 원문 본문은 보존했다.

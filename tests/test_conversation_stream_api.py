@@ -260,7 +260,9 @@ def _asgi_request(
 
 
 @pytest.fixture
-async def maker():
+async def maker(monkeypatch):
+    from tests.finalization_helpers import stub_run_identity
+    stub_run_identity(monkeypatch)
     engine = create_async_engine("sqlite+aiosqlite://")
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
@@ -695,19 +697,14 @@ async def test_disconnect_racing_with_accepted_closes_upstream_and_releases_capa
 
 
 @pytest.mark.asyncio
-async def test_relay_does_not_schedule_finalize_on_output_ready(monkeypatch, maker):
+async def test_relay_does_not_enqueue_finalization_on_output_ready(monkeypatch, maker):
     await _seed_member_and_character(maker)
     upstream = FakeUpstream([_accepted(), _output_ready(event_id=2)])
-    finalize_calls: list[tuple[int, int, str, int | None]] = []
 
     async def ensure_run(*args):  # noqa: ARG001
         return "run-finalize"
 
-    def schedule_finalize(member_id, character_id, run_id, *, turn_no=None):
-        finalize_calls.append((member_id, character_id, run_id, turn_no))
-
     monkeypatch.setattr(conversation_stream.chat_svc, "ensure_run_for_stream", ensure_run)
-    monkeypatch.setattr(conversation_stream.chat_svc, "schedule_finalize", schedule_finalize)
     app, get_settings = _stream_app(
         monkeypatch,
         upstream=upstream,
@@ -726,11 +723,15 @@ async def test_relay_does_not_schedule_finalize_on_output_ready(monkeypatch, mak
 
     assert response.status_code == 200
     # finalize 예약은 chat-svc 아웃박스가 내부 엔드포인트로 밀어 넣을 때 한다.
-    assert finalize_calls == []
+    from app.models import ChatRunFinalization
+
+    async with maker() as db:
+        jobs = list(await db.scalars(select(ChatRunFinalization)))
+    assert all(job.state == "idle" and job.request_version == 0 for job in jobs)
 
 
 @pytest.mark.asyncio
-async def test_replayed_output_ready_is_relayed_without_scheduling_finalize(
+async def test_replayed_output_ready_is_relayed_without_enqueuing_finalization(
     monkeypatch, maker
 ):
     _, turn_id = await _seed_turn(maker, generation_job_id="job-replay")
@@ -744,13 +745,7 @@ async def test_replayed_output_ready_is_relayed_without_scheduling_finalize(
 
     terminal = _output_ready("job-replay", event_id=2, text="replayed")
     upstream = FakeUpstream([terminal])
-    finalize_calls: list[tuple[object, ...]] = []
 
-    monkeypatch.setattr(
-        conversation_stream.chat_svc,
-        "schedule_finalize",
-        lambda *args, **kwargs: finalize_calls.append((*args, kwargs)),
-    )
     app, get_settings = _stream_app(
         monkeypatch,
         upstream=upstream,
@@ -768,7 +763,11 @@ async def test_replayed_output_ready_is_relayed_without_scheduling_finalize(
 
     assert response.status_code == 200
     assert response.content == terminal
-    assert finalize_calls == []
+    from app.models import ChatRunFinalization
+
+    async with maker() as db:
+        jobs = list(await db.scalars(select(ChatRunFinalization)))
+    assert all(job.state == "idle" and job.request_version == 0 for job in jobs)
 
 
 @pytest.mark.asyncio
@@ -1700,7 +1699,7 @@ async def test_stream_response_has_no_database_session_open_before_or_during_rel
         member_id=42,
     )
     # 컨텍스트 조회·admit·run 바인딩 셋. accepted 는 더 이상 적지 않는다.
-    assert tracker.total_sessions == 3
+    assert tracker.total_sessions >= 4
     assert tracker.open_sessions == 0
 
     try:

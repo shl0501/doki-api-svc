@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from app.services.conversation import finalization
+
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
@@ -193,6 +195,8 @@ async def _persist_terminal_locked(
     )
     if not changed:
         raise InvalidTerminalEvent("OUTPUT_READY_TRANSITION_REJECTED")
+    if kind is StreamOperationKind.MESSAGE:
+        await finalization.request_terminal_check(db, turn=turn, turn_no=frame.data.get("turnNo"))
     return TerminalPersistenceOutcome.NEW
 
 
@@ -203,6 +207,10 @@ async def _begin_terminal_transaction(db: AsyncSession) -> None:
 
 
 async def _locked_turn(db: AsyncSession, turn_id: str) -> ChatStreamTurn:
+    hint = await db.get(ChatStreamTurn, turn_id)
+    if hint is None:
+        raise LookupError(turn_id)
+    await finalization.lock_pair(db, hint.member_id, hint.character_id)
     turn = await ChatStreamLedger.lock_terminal(db, turn_id=turn_id)
     if turn is None:
         raise LookupError(turn_id)

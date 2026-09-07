@@ -45,6 +45,15 @@ class RecordingRest:
 TRANSPORT_CALLS: list[object] = []
 
 
+
+class RecordingFinalizationWorker:
+    def __init__(self, *args, **kwargs):
+        pass
+    def start(self):
+        self.events.append('worker.start')
+    async def stop(self):
+        self.events.append('worker.stop')
+
 class RecordingCapacity:
     instances: list["RecordingCapacity"] = []
 
@@ -85,6 +94,7 @@ def _install_lifecycle_doubles(monkeypatch, events: list[str]) -> SimpleNamespac
         cors_origin_list=[],
         chat_svc_timeout_seconds=3.0,
         chat_svc_turn_timeout_seconds=45.0,
+        call_finalization_poll_seconds=1.0,
         chat_stream_http_max_connections=120,
         chat_stream_http_max_keepalive_connections=20,
         chat_stream_max_concurrent_streams=100,
@@ -101,6 +111,8 @@ def _install_lifecycle_doubles(monkeypatch, events: list[str]) -> SimpleNamespac
     RecordingCapacity.instances.clear()
     RecordingClient.close_error = None
     RecordingClient.events = events
+    RecordingFinalizationWorker.events = events
+    monkeypatch.setattr(main, "FinalizationWorker", RecordingFinalizationWorker, raising=False)
     TRANSPORT_CALLS.clear()
 
     def record_set_transport(value):
@@ -132,6 +144,8 @@ def test_lifespan_constructs_shared_resources_and_closes_in_order(monkeypatch):
     assert events == [
         "logging",
         "transport.set",
+        "worker.start",
+        "worker.stop",
         "client.close",
         "transport.clear",
         "client.close",
@@ -197,6 +211,8 @@ def test_lifespan_cleans_up_when_resource_construction_fails(monkeypatch, failin
     assert events == [
         "logging",
         "transport.set",
+        "worker.start",
+        "worker.stop",
         "client.close",
         "transport.clear",
         "client.close",
@@ -222,8 +238,23 @@ def test_lifespan_disposes_engine_when_partial_client_cleanup_fails(monkeypatch)
     assert events == [
         "logging",
         "transport.set",
+        "worker.start",
+        "worker.stop",
         "client.close",
         "transport.clear",
         "client.close",
         "engine.dispose",
     ]
+
+
+def test_lifespan_closes_rest_client_when_rest_transport_construction_fails(monkeypatch):
+    events=[]
+    _install_lifecycle_doubles(monkeypatch,events)
+    class BrokenRest:
+        def __init__(self,*args,**kwargs):
+            raise RuntimeError('rest construction failed')
+    monkeypatch.setattr(main,'ChatSvcRest',BrokenRest)
+    with pytest.raises(RuntimeError,match='rest construction failed'):
+        with TestClient(main.create_app(),base_url='http://localhost'):
+            pass
+    assert events==['logging','transport.clear','client.close','engine.dispose']

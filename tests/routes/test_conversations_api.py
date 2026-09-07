@@ -1,3 +1,4 @@
+from uuid import UUID
 import base64
 import json
 from datetime import datetime, timezone
@@ -47,6 +48,7 @@ async def _room(db):
         [
             CharacterChapter(
                 character_id=1,
+                chapter_uid=UUID(f"{number}1111111-1111-4111-8111-111111111111"),
                 number=number,
                 mode="CHAPTER" if number <= 3 else "FREE_CHAT",
                 entry_stage={1: "STRANGER", 2: "ACQUAINTANCE", 3: "FLIRTING"}.get(number, "DATING"),
@@ -454,6 +456,7 @@ async def test_call_lifecycle_preserves_marker_occurrence(client, db, monkeypatc
 
     started = await client.post("/api/v1/conversations/1/calls", headers=_auth(1))
     call_id = started.json()["call_id"]
+    await _bind_call(db,call_id)
     ended = await client.post(f"/api/v1/calls/{call_id}/end", headers=_auth(1))
 
     call = await db.get(VideoChatting, call_id)
@@ -483,7 +486,7 @@ def _settle_remotely(monkeypatch, *, passed: bool = True, run_id: str = "run-1")
         return run_id
 
     async def finalize_run(*args, **kwargs):
-        return Settlement(passed=passed)
+        return Settlement(passed=passed,run_id=run_id,chapter_uid=UUID("11111111-1111-4111-8111-111111111111"))
 
     monkeypatch.setattr("app.services.character.chat_svc.active_run", active_run)
     monkeypatch.setattr("app.services.character.chat_svc.finalize_run", finalize_run)
@@ -498,6 +501,7 @@ async def test_call_lifecycle_writes_markers(client, db, monkeypatch):
     call_id = started.json()["call_id"]
     assert started.json()["status"] == "active"
 
+    await _bind_call(db,call_id)
     ended = await client.post(f"/api/v1/calls/{call_id}/end", headers=_auth(1))
     assert ended.status_code == 200
     assert ended.json()["status"] == "ended"
@@ -508,7 +512,7 @@ async def test_call_lifecycle_writes_markers(client, db, monkeypatch):
     assert "call_start" in types and "call_end" in types
 
 
-async def test_abandon_call_closes_the_current_run_without_settlement(
+async def test_abandon_call_persists_exact_run_cleanup_without_settlement(
     client, db, monkeypatch
 ):
     await _room(db)
@@ -537,10 +541,15 @@ async def test_abandon_call_closes_the_current_run_without_settlement(
         "app.services.character.chat_svc.close_run_on_exit", close_run_on_exit
     )
 
+    await _bind_call(db,7)
     response = await client.post("/api/v1/calls/7/abandon", headers=_auth(1))
 
     assert response.status_code == 204
-    assert closed == [(1, "run-1")]
+    assert closed == []
+    from app.models import ChatRunFinalization
+
+    job = await db.get(ChatRunFinalization, "run-1")
+    assert job.close_without_settlement and job.state == "pending"
     await db.refresh(call)
     assert call.status == "ended"
     assert call.mission_cleared is None
@@ -670,6 +679,7 @@ async def test_successful_end_advances_stage_and_retry_is_idempotent(
     )
     assert started.json()["mission_stage"] == 1
     call_id = started.json()["call_id"]
+    await _bind_call(db,call_id)
     body = {"mission_cleared": True}
 
     ended = await request_scoped_client.post(
@@ -724,6 +734,7 @@ async def test_retry_after_end_creates_new_call_for_next_stage(client, db, monke
 
     first = await client.post("/api/v1/conversations/1/calls", headers=_auth(1))
     first_id = first.json()["call_id"]
+    await _bind_call(db,first_id)
     await client.post(
         f"/api/v1/calls/{first_id}/end",
         headers=_auth(1),
@@ -795,16 +806,11 @@ async def test_delegated_end_requires_server_settlement_and_can_retry(
         return None
 
     monkeypatch.setattr("app.services.character.chat_svc.active_run", no_remote_result)
-    reset_calls = []
-    monkeypatch.setattr(
-        "app.services.character.chat_svc.reset_for_new_call",
-        lambda *args: reset_calls.append(args),
-    )
 
     started = await client.post("/api/v1/conversations/1/calls", headers=_auth(1))
     # 통화를 열 때 chat-svc 에 단계를 묻지 않는다 — 진행의 정본이 이쪽이다(ADR-0017).
     assert journey_calls == []
-    assert reset_calls == [(1, character.id, character.character_uid)]
+
     call_id = started.json()["call_id"]
     unavailable = await client.post(
         f"/api/v1/calls/{call_id}/end",
@@ -832,10 +838,11 @@ async def test_delegated_end_requires_server_settlement_and_can_retry(
         return "run-1"
 
     async def settled(*args, **kwargs):
-        return Settlement(passed=True)
+        return Settlement(passed=True,run_id="run-1",chapter_uid=UUID("11111111-1111-4111-8111-111111111111"))
 
     monkeypatch.setattr("app.services.character.chat_svc.active_run", active_run)
     monkeypatch.setattr("app.services.character.chat_svc.finalize_run", settled)
+    await _bind_call(db,call_id)
     retried = await client.post(
         f"/api/v1/calls/{call_id}/end",
         headers=_auth(1),
@@ -846,3 +853,87 @@ async def test_delegated_end_requires_server_settlement_and_can_retry(
     assert retried.json()["status"] == "ended"
     assert retried.json()["mission_cleared"] is True
     assert retried.json()["stage"] == 1
+
+
+async def _bind_call(db,call_id):
+    from app.services.conversation.finalization import bind_call_run
+    from app.services.conversation.finalization_types import RunIdentity
+
+    await bind_call_run(
+        db,
+        call_id=call_id,
+        identity=RunIdentity(
+            "run-1", 1, 1, UUID("11111111-1111-4111-8111-111111111111"), None
+        ),
+    )
+    await db.commit()
+
+
+@pytest.mark.parametrize("job_state", ["pending", "idle"])
+async def test_ended_delegated_call_with_unjudged_cleanup_does_not_return_verdict(
+    client, db, job_state
+):
+    from app.models import CallFinalizationIntent, ChatRunFinalization
+
+    await _room(db)
+    call = VideoChatting(
+        id=77,
+        member_character_id=1,
+        member_id=1,
+        character_id=1,
+        status="active",
+        started_at=datetime.now(timezone.utc),
+    )
+    db.add(call)
+    await db.flush()
+    await _bind_call(db, call.id)
+    call.status = "ended"
+    call.ended_at = datetime.now(timezone.utc)
+    job = await db.get(ChatRunFinalization, "run-1")
+    job.close_without_settlement = True
+    job.state = job_state
+    await db.flush()
+    response = await client.post("/api/v1/calls/77/end", headers=_auth(1), json={})
+    assert response.status_code == 503
+    assert response.json()["detail"]["code"] == "CHAT_SETTLEMENT_UNAVAILABLE"
+    assert (await db.get(CallFinalizationIntent, call.id)).end_requested_at is None
+
+
+async def test_auto_pass_then_abandon_does_not_project_partial_end_result(client, db):
+    from app.models import CallFinalizationIntent, ChatRunFinalization
+    from app.services.conversation import finalization as f
+
+    await _room(db)
+    call = VideoChatting(
+        id=78,
+        member_character_id=1,
+        member_id=1,
+        character_id=1,
+        status="active",
+        started_at=datetime.now(timezone.utc),
+    )
+    db.add(call)
+    await db.flush()
+    await _bind_call(db, call.id)
+    await f.request_run(db, run_id="run-1", turn_no=15)
+    claim = await f.claim_due(db, now=datetime.now(timezone.utc), lease_seconds=90)
+    await f.ingest_settlement(
+        db,
+        claim=claim,
+        remote=Settlement(
+            True,
+            reason_codes=("GOOD",),
+            run_id="run-1",
+            chapter_uid=claim.identity.chapter_uid,
+        ),
+        now=datetime.now(timezone.utc),
+    )
+    assert (await db.get(ChatRunFinalization, "run-1")).state == "succeeded"
+    assert (
+        await client.post("/api/v1/calls/78/abandon", headers=_auth(1))
+    ).status_code == 204
+    response = await client.post("/api/v1/calls/78/end", headers=_auth(1), json={})
+    assert response.status_code == 503
+    assert (await db.get(CallFinalizationIntent, call.id)).end_requested_at is None
+    await db.refresh(call)
+    assert call.mission_cleared is None

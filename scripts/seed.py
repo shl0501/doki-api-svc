@@ -78,6 +78,8 @@ SEED_TABLES = [
 
 #: 일부러 뺀 테이블. 회원 식별·인증·대화 내용·집계 로그는 사람마다 다르고 개인정보다.
 EXCLUDED_TABLES = [
+    "call_finalization_intent",
+    "chat_run_finalization",
     "member",
     "member_auth",
     "member_social_auth",

@@ -17,6 +17,7 @@ from app.api.schemas.chat_stream import ChatStreamRequest, OpeningStreamRequest
 from app.config import get_settings
 from app.db.session import AsyncSessionLocal
 from app.services.character import chat_svc
+from app.services.conversation import finalization
 from app.services.chat_stream.capacity import ChatStreamCapacityExceeded, StreamLease
 from app.services.chat_stream.context import StreamContext, resolve_stream_context
 from app.services.chat_stream.ledger import ChatStreamLedger, ClientMessageIdReused
@@ -154,6 +155,7 @@ async def _resolve_context(
     *, member_id: int, character_ref: str
 ) -> StreamContext:
     async with AsyncSessionLocal() as db:
+        await finalization.begin_write(db)
         context = await resolve_stream_context(
             db, member_id=member_id, character_ref=character_ref
         )
@@ -210,6 +212,7 @@ async def _admit_opening(
                 client_message_id=_opening_client_message_id(run_id),
                 user_message="",
                 operation_kind=StreamOperationKind.OPENING,
+                video_chatting_id=context.video_chatting_id,
             )
         except ClientMessageIdReused as exc:
             raise _coded_error(
@@ -220,11 +223,20 @@ async def _admit_opening(
 
 
 async def _bind_run(binding: _TurnBinding, *, run_id: str) -> _TurnBinding:
+    from app.models.chatting.chat_stream_turn import ChatStreamTurn
+
     async with AsyncSessionLocal() as db:
-        turn = await ChatStreamLedger.bind_run(
-            db, turn_id=binding.turn_id, run_id=run_id
+        turn = await db.get(ChatStreamTurn, binding.turn_id)
+        member_id, character_id = turn.member_id, turn.character_id
+    identity = await chat_svc.resolve_run_identity(member_id, character_id, run_id)
+    if identity is None:
+        raise _coded_error(502, "CHAT_STREAM_UNAVAILABLE", retryable=True)
+    async with AsyncSessionLocal() as db:
+        turn = await finalization.bind_admitted_run(
+            db, turn_id=binding.turn_id, identity=identity
         )
         await db.commit()
+        await finalization.assert_generation_allowed(db, run_id=run_id)
         return _turn_binding(turn, created=binding.created)
 
 
@@ -616,6 +628,8 @@ async def stream_message(
             },
         )
 
+        async with AsyncSessionLocal() as db:
+            await finalization.assert_generation_allowed(db, run_id=binding.run_id)
         upstream = request.app.state.chat_stream_upstream
         try:
             managed = await upstream.open_message(
@@ -707,6 +721,8 @@ async def stream_opening(
                 "admitted": binding.created,
             },
         )
+        async with AsyncSessionLocal() as db:
+            await finalization.assert_generation_allowed(db, run_id=run_id)
         upstream = request.app.state.chat_stream_upstream
         try:
             managed = await upstream.open_opening(

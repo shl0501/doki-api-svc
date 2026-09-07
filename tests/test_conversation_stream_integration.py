@@ -170,7 +170,9 @@ def _clear_settings_cache():
 
 
 @pytest.fixture
-async def maker(tmp_path):
+async def maker(tmp_path, monkeypatch):
+    from tests.finalization_helpers import stub_run_identity
+    stub_run_identity(monkeypatch)
     engine = create_async_engine(
         f"sqlite+aiosqlite:///{tmp_path / 'integration.db'}",
         connect_args={"timeout": 10.0},

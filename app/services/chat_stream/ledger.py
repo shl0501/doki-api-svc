@@ -39,6 +39,8 @@ class GenerationIdentityConflict(Exception):
     pass
 
 
+_CAPTURE_CALL = object()
+
 _TERMINAL_STATUSES = frozenset({StreamTurnStatus.COMPLETED, StreamTurnStatus.FAILED})
 
 
@@ -95,7 +97,10 @@ class ChatStreamLedger:
         client_message_id: str,
         user_message: str,
         operation_kind: StreamOperationKind = StreamOperationKind.MESSAGE,
+        video_chatting_id: int | None | object = _CAPTURE_CALL,
     ) -> AdmitTurnResult:
+        from app.services.conversation import finalization
+        await finalization.lock_pair(db, member_id, character_id)
         operation_kind = StreamOperationKind(operation_kind)
         normalized_id = client_message_id.strip()
         normalized_message = user_message.strip()
@@ -110,6 +115,8 @@ class ChatStreamLedger:
         )
         if existing is not None:
             return existing
+        if video_chatting_id is _CAPTURE_CALL:
+            video_chatting_id = await finalization.capture_admitted_call(db, member_id=member_id, character_id=character_id)
         turn = ChatStreamTurn(
             member_id=member_id,
             character_id=character_id,
@@ -118,6 +125,7 @@ class ChatStreamLedger:
             user_message=normalized_message,
             operation_kind=operation_kind,
             status=StreamTurnStatus.PENDING,
+            video_chatting_id=video_chatting_id,
         )
         try:
             async with db.begin_nested():
@@ -141,6 +149,8 @@ class ChatStreamLedger:
     @staticmethod
     async def bind_run(db: AsyncSession, *, turn_id: str, run_id: str) -> ChatStreamTurn:
         turn = await _get_turn(db, turn_id)
+        if turn.chat_svc_run_id not in (None, run_id):
+            raise GenerationIdentityConflict("turn run identity conflicts")
         turn.chat_svc_run_id = run_id
         _touch(turn)
         await db.flush()
