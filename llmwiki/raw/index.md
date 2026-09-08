@@ -35,3 +35,4 @@ updated_at: "2026-09-08"
 | [Character voice mapping as a Voice UUID column](2026-09-08-character-voice-id-uuid.md) | 1:1 자리표시자 `voice` 표와 레거시 `voice_set` 컬럼을 은퇴시키고 voice-svc Voice UUID를 `character.voice_id`(nullable=자막 폴백)에 직접 두며, chat-svc 세션 pin 키를 `voiceSet`→`voiceId`로 바꾼 사용자 결정(ADR-0018 합성) |
 
 | [Stage and Chapter Business Identity](2026-09-08-stage-consolidation.md) | stage와 chapter의 동일성, stage 기준 통합 및 점검 전환에 대한 사용자 결정. |
+| [Legacy Persona Loader Cleanup](2026-09-08-legacy-persona-loader-cleanup.md) | 이 raw 문서는 `ingested` 상태다. |

@@ -15,8 +15,10 @@ tags:
 applies_to:
   - "app/services/character_chat"
   - "app/api/routes/conversations.py"
-  - "data/characters"
+  - "tests/fixtures/characters"
 source_refs:
+  - kind: "raw"
+    path: "llmwiki/raw/2026-09-08-legacy-persona-loader-cleanup.md"
   - kind: "human"
     ref: "이식 방향·범위 확정 대화 (2026-07-14~15) — poc 무의존, 하이브리드 이식, 로그인 스킵"
   - kind: "raw"
@@ -31,9 +33,18 @@ related_docs:
   - "../contracts/CONTRACT-0001-conversation-send-message.md"
 verification: "corroborated"
 created_at: "2026-07-15"
-updated_at: "2026-07-15"
+updated_at: "2026-09-08"
 review_after: "2027-01-15"
 ---
+# Current Implementation Note
+
+2026-09-08 사용자 승인에 따라 미사용 파일 로더를 제거했다. 아래 이식 결정은 당시의
+기록이며, 현재 로컬 채팅 코드의 페르소나와 카드는 `persona/from_character.py`가 DB의
+캐릭터 행에서 생성한다. `persona/loader.py`, `card_loader.py`, `Settings.character_data_dir`는
+제거했고 Vivian JSON 두 개는 `tests/fixtures/characters`로 옮겨 회귀 테스트에만 사용한다.
+파일 부재로 인한 운영 로더 오류에 관한 아래 과거 제약도 더 이상 적용되지 않는다.
+근거는 [정리 기록](../raw/2026-09-08-legacy-persona-loader-cleanup.md)에 보관한다.
+
 # Context
 
 캐릭터 채팅의 응답 품질(페르소나 유지, 상황 맞춤 발화)은 개인 연구 레포 character-chat-poc에서

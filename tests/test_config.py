@@ -22,8 +22,6 @@ def test_default_settings_are_development_safe(monkeypatch):
 
 
 def test_character_chat_settings_defaults():
-    from pathlib import Path
-
     from app.config import Settings
 
     settings = Settings(_env_file=None)
@@ -35,7 +33,6 @@ def test_character_chat_settings_defaults():
     assert settings.planner_llm_model == "grok-4.20-0309-non-reasoning"
     assert settings.planner_timeout_seconds == 3.0
     assert settings.context_turn_limit == 80
-    assert settings.character_data_dir == Path("data/characters")
 
 
 @pytest.mark.parametrize(

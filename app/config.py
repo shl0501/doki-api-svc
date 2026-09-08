@@ -1,5 +1,4 @@
 from functools import lru_cache
-from pathlib import Path
 from typing import Literal
 
 from pydantic import model_validator
@@ -76,7 +75,6 @@ class Settings(BaseSettings):
     planner_llm_model: str | None = "grok-4.20-0309-non-reasoning"
     planner_timeout_seconds: float = 3.0
     context_turn_limit: int = 80
-    character_data_dir: Path = Path("data/characters")
 
     # 채팅 사진: 직전 사진 이후 이만큼의 텍스트 턴이 쌓여야 다음 사진을 보낸다.
     # 0이면 매 턴 보낸다(테스트 기본값). 중복 제외가 방 단위라 총량은 캐릭터가 가진

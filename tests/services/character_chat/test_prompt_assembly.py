@@ -1,21 +1,22 @@
+import json
+from pathlib import Path
+
+from app.services.character_chat.character import CharacterCard
 from app.services.character_chat.persona.drift import compute_drift
-from app.services.character_chat.persona.loader import load_character_card, load_persona_spec
+from app.services.character_chat.persona.spec import PersonaSpec
 from app.services.character_chat.persona.renderer import render
 from app.services.character_chat.prompt import PromptBuilder, PromptContextTurn
 
-DATA_DIR = "data/characters"
-
-
-def test_loader_loads_card_and_spec():
-    card = load_character_card(DATA_DIR, "vivian")
-    spec = load_persona_spec(DATA_DIR, "vivian")
-    assert card.name == "비비안 로웬"
-    assert spec.identity.name == "비비안 로웬"
+DATA_DIR = Path(__file__).resolve().parents[2] / "fixtures" / "characters"
 
 
 def test_prompt_window_with_rendered_persona():
-    card = load_character_card(DATA_DIR, "vivian")
-    spec = load_persona_spec(DATA_DIR, "vivian")
+    payload = json.loads((DATA_DIR / "vivian.card.minimal.json").read_text(encoding="utf-8"))
+    payload.pop("version")
+    card = CharacterCard(**payload)
+    spec = PersonaSpec.model_validate_json(
+        (DATA_DIR / "vivian.persona.json").read_text(encoding="utf-8")
+    )
     turns = [
         PromptContextTurn(role="user", content="오늘 뭐 했어?"),
         PromptContextTurn(role="assistant", content="수업 듣고 왔지."),
