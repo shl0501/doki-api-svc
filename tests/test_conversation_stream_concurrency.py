@@ -195,6 +195,12 @@ def _clear_settings_cache():
 async def maker(tmp_path, monkeypatch):
     from tests.finalization_helpers import stub_run_identity
     stub_run_identity(monkeypatch)
+    async def missing_generation(*args, **kwargs):
+        return 404, None
+
+    monkeypatch.setattr(
+        "app.services.character.chat_svc.generation_result", missing_generation
+    )
     engine = create_async_engine(
         f"sqlite+aiosqlite:///{tmp_path / 'capacity.db'}",
         connect_args={"timeout": 10.0},

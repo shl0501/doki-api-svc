@@ -8,7 +8,7 @@
 
 ## Migration
 
-`062_stage_consolidation`은 060에서 점검 중 일괄 전환한다. 과거 마이그레이션은 수정하지 않는다. 025가 만든 nullable stage_id는 ORM에서 사용되지 않아 오래된 값일 수 있다. 현재 런타임의 `(character_id, stage)`를 기준으로 재연결한다. seed에서는 클립 203행의 FK가 NULL이고 74행이 번호와 달랐으며, 미디어의 FK는 모두 NULL이었다.
+`062_stage_consolidation`은 061_chat_history_refs 이후 점검 중 일괄 전환한다. 과거 마이그레이션은 수정하지 않는다. 025가 만든 nullable stage_id는 ORM에서 사용되지 않아 오래된 값일 수 있다. 현재 런타임의 `(character_id, stage)`를 기준으로 재연결한다. seed에서는 클립 203행의 FK가 NULL이고 74행이 번호와 달랐으며, 미디어의 FK는 모두 NULL이었다.
 
 stage 17행과 chapter 26행을 통합한 새 seed는 stage 26행이다. 클립 1,059행·미디어 1,374행·파일 1,682행·배치 73행·소개 60행과 파일 key는 보존한다. chapter에만 있던 9행은 표시 정보를 NULL로 두고 추가한다. 실제 DB는 이 숫자와 다를 수 있으므로 매핑 정합성으로 검증한다.
 
@@ -55,3 +55,9 @@ PostgreSQL 테스트에는 격리 DB 관리용 `MIGRATION_TEST_DATABASE_URL` 및
 ## Subsequent API Rename
 
 이번에는 외부 계약을 유지했다. 후속 작업은 `/characters/{id}/chapters`, backoffice `/chapters/sync`, `chapterUid`, `chapterSlug`, `chapterSlots`, `entryStage`, chat-svc의 chapter 카탈로그·run·settlement 계약을 함께 전환한다. UUID 값은 그때도 유지한다. 숫자 stage를 받는 기존 콘텐츠 API는 경계에서 stage ID로 해석한다.
+
+## Main Integration Validation (2026-09-08)
+
+최신 main의 대화 이력 참조 변경을 보존하고 stage 이관을 `061_chat_history_refs` 다음 `062_stage_consolidation`으로 연결했다. 마이그레이션 44개와 PostgreSQL 종료·정산 5개가 통과했다. API 전체 실행은 653 passed, 2 failed, 5 skipped였고, 실패한 복구 테스트의 구 모델 참조 및 동시성 테스트의 누락된 원격 조회 모킹을 수정했다. 수정 후 해당 모듈은 각각 4개와 2개 모두 통과했다. 마지막 테스트 수정 후 전체 실행은 반복하지 않았다.
+
+앞서 생성한 로컬 DB는 개발 중 `061_stage_consolidation` 리비전이다. 최종 main으로 재기동할 때는 deployments 로컬 reset 후 up으로 새 체인을 적용한다. 이 개발용 리비전을 운영 DB에 stamp하지 않는다.

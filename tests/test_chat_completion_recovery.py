@@ -63,7 +63,7 @@ async def test_automatic_check_waits_for_source_completion(db_session_factory, m
 async def test_lost_sse_recovers_references_and_settles_without_user_return(
     db_session_factory, monkeypatch
 ):
-    from app.models import ChattingHistory, MemberChapterSettlement, VideoChatting
+    from app.models import ChattingHistory, MemberStageSettlement, VideoChatting
     from app.models.chatting.chat_stream_turn import ChatStreamTurn
     from app.services.character import chat_svc
     from tests.test_call_finalization_worker import snapshot
@@ -123,7 +123,7 @@ async def test_lost_sse_recovers_references_and_settles_without_user_return(
         assert len(history) == 2
         assert all(row.content is None and row.chat_stream_turn_id == turn_id for row in history)
         assert (await db.get(ChatRunFinalization, identity.run_id)).state == "succeeded"
-        assert await db.scalar(select(MemberChapterSettlement)) is not None
+        assert await db.scalar(select(MemberStageSettlement)) is not None
         assert (await db.get(VideoChatting, call_id)).status == "active"
     assert finalized == [identity.run_id]
 

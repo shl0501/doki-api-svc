@@ -35,7 +35,7 @@ character_stage를 플레이 단계의 유일한 원장으로 삼고 character_c
 
 # Migration and Recovery
 
-061은 점검 중 데이터 보존 이관이다. 사전 점검 실패 시 변경하지 않는다. 정확한 run UUID가 있는 통화만 단계 FK를 채우고, 식별 불가 과거 통화는 미션 값과 NULL FK를 보존한다. 종료 작업의 settlement JSON도 키를 이관한다. 자동 downgrade 대신 점검 백업과 이전 버전을 함께 복원한다.
+062는 점검 중 데이터 보존 이관이다. 사전 점검 실패 시 변경하지 않는다. 정확한 run UUID가 있는 통화만 단계 FK를 채우고, 식별 불가 과거 통화는 미션 값과 NULL FK를 보존한다. 종료 작업의 settlement JSON도 키를 이관한다. 자동 downgrade 대신 점검 백업과 이전 버전을 함께 복원한다.
 
 # Evidence
 

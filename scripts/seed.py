@@ -452,7 +452,7 @@ def validate_stage_bundle(bundle: dict) -> None:
     """구 stage/chapter 스냅샷을 일부만 적재하는 사고를 연결 전에 막는다."""
     tables = bundle["tables"]
     if "character_chapter" in tables or "character_stage_intro" in tables:
-        raise ValueError("Legacy stage seed: migrate the 060 database to 061 and export again")
+        raise ValueError("Legacy stage seed: migrate the legacy database to 062 and export again")
     stage_spec = tables.get("character_stage")
     if stage_spec is not None and "stage_uid" not in stage_spec["columns"]:
         raise ValueError("Stage seed requires stage_uid (062_stage_consolidation)")
