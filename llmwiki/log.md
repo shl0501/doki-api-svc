@@ -25,6 +25,11 @@ updated_at: "2026-09-08"
 ---
 # LLMWiki Maintenance Log
 
+## 2026-09-08 — Shared API Capacity
+
+- [승인된 용량 범위](raw/2026-09-08-api-shared-capacity.md)를 캡처하고 [ADR-0017](decisions/ADR-0017-conversation-progression-ownership.md)에 합성했다. 이력 압력에서 보호되는 정산 예약분과 HTTP 관찰자 수명, 제공자 할당량의 명시적 강제 적용 조건을 기록했다.
+- `docs/api-capacity.md`에 설정, 모바일 오류 fixture, 프로세스 합산 검증과 스키마를 변경하지 않는 배포 범위를 기록했다.
+
 ## 2026-09-08 — Chat-Owned History Retrieval
 
 - [사용자 피드백과 선택](raw/2026-09-08-chat-history-retrieval-simplification.md)을 [ADR-0017](decisions/ADR-0017-conversation-progression-ownership.md)에 합성했다. 새 스트리밍 본문은 Chat에서 조회하고 API에는 기존 메시지 ID와 연결 정보만 유지한다.

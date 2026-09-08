@@ -87,8 +87,12 @@ def _sqlite_bigint_as_integer(element, compiler, **kw):  # noqa: ANN001, ANN202
 
 
 @pytest_asyncio.fixture
-async def db_session_factory():
-    engine = create_async_engine(TEST_DB_URL)
+async def db_session_factory(request, tmp_path):
+    # Real background runners need independent transactions; SQLite StaticPool
+    # reuses one connection and a worker rollback can erase request setup.
+    url = (f"sqlite+aiosqlite:///{tmp_path / 'finalization.db'}"
+           if "finalization_runtime" in request.fixturenames else TEST_DB_URL)
+    engine = create_async_engine(url)
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
@@ -194,3 +198,17 @@ def isolate_background_finalization(monkeypatch):
         async def stop(self):
             pass
     monkeypatch.setattr('app.main.FinalizationWorker', DisabledWorker)
+
+
+@pytest_asyncio.fixture
+async def finalization_runtime(db_session_factory, monkeypatch):
+    """Explicit lifespan for endpoint tests that await durable completion."""
+    from app.services.conversation.finalization_worker import FinalizationWorker
+
+    monkeypatch.setattr(get_settings(), "call_finalization_concurrency", 1)
+    runner = FinalizationWorker(db_session_factory, poll_seconds=0.01)
+    runner.start()
+    try:
+        yield runner
+    finally:
+        await runner.stop()

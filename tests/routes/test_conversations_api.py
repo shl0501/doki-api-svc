@@ -573,6 +573,7 @@ async def test_legacy_cursor_is_invalid_when_conversation_room_is_missing(client
     assert response.json()["detail"] == "cursor가 유효하지 않습니다."
 
 
+@pytest.mark.usefixtures("finalization_runtime")
 async def test_call_lifecycle_preserves_marker_occurrence(client, db, monkeypatch):
     _settle_remotely(monkeypatch)
     await _room(db)
@@ -615,6 +616,7 @@ def _settle_remotely(monkeypatch, *, passed: bool = True, run_id: str = "run-1")
     monkeypatch.setattr("app.services.character.chat_svc.finalize_run", finalize_run)
 
 
+@pytest.mark.usefixtures("finalization_runtime")
 async def test_call_lifecycle_writes_markers(client, db, monkeypatch):
     _settle_remotely(monkeypatch)
     await _room(db)
@@ -788,6 +790,7 @@ async def test_start_call_creates_missing_relationship_and_room(client, db):
     assert room.member_character_id == pair.id
 
 
+@pytest.mark.usefixtures("finalization_runtime")
 async def test_successful_end_advances_stage_and_retry_is_idempotent(
     request_scoped_client, db, db_session_factory, monkeypatch, add_call_stage_catalog
 ):
@@ -850,6 +853,7 @@ async def test_successful_end_advances_stage_and_retry_is_idempotent(
     assert pair_after_retry.cleared_stage_count == 1
 
 
+@pytest.mark.usefixtures("finalization_runtime")
 async def test_retry_after_end_creates_new_call_for_next_stage(client, db, monkeypatch):
     await _room(db)
 
@@ -915,6 +919,7 @@ async def test_chat_disabled_call_neither_delegates_nor_advances(client, db, mon
     assert pair.cleared_stage_count == 0
 
 
+@pytest.mark.usefixtures("finalization_runtime")
 async def test_delegated_end_requires_server_settlement_and_can_retry(
     client, db, monkeypatch
 ):

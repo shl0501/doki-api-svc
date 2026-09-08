@@ -452,6 +452,7 @@ async def test_missing_baseline_never_fabricates_affinity_delta(db):
     assert job.last_error_code == "MISSING_AFFINITY_BASE"
 
 
+@pytest.mark.usefixtures("finalization_runtime")
 async def test_start_waits_for_pinned_prior_settlement_before_mission_stage(
     db, monkeypatch
 ):
@@ -497,6 +498,7 @@ async def test_start_waits_for_pinned_prior_settlement_before_mission_stage(
     )
 
 
+@pytest.mark.usefixtures("finalization_runtime")
 async def test_start_resets_free_chat_with_pinned_unjudged_close(db, monkeypatch):
     from app.models import Character, CharacterStage, ChatRunFinalization
     from app.services.conversation import service

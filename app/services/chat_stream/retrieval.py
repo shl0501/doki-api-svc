@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.models.chatting.chat_stream_turn import ChatStreamTurn
 from app.models.chatting.chatting_history import ChattingHistory
 from app.services.character import chat_svc
+from app.services.common.capacity import get_budgets
 from app.services.chat_stream.ledger import (
     ChatStreamLedger,
     user_message_fingerprint,
@@ -74,9 +75,10 @@ async def _read_many(
         assert turn.chat_svc_run_id is not None
         async with semaphore:
             try:
-                result = await chat_svc.generation_result(
-                    turn.member_id, turn.chat_svc_run_id, turn.client_message_id
-                )
+                async with get_budgets().permit(lookup=True):
+                    result = await chat_svc.generation_result(
+                        turn.member_id, turn.chat_svc_run_id, turn.client_message_id
+                    )
             # Adapters and injected transports can fail outside httpx's exception
             # hierarchy. Strictness is applied uniformly by the caller.
             except Exception:  # noqa: BLE001

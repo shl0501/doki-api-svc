@@ -1,0 +1,145 @@
+import asyncio
+from types import SimpleNamespace
+
+import pytest
+
+from app.services.character import chat_svc
+from app.services.chat_stream import retrieval
+
+
+async def test_independent_history_sweeps_share_limit_and_leave_finalization_reserve(monkeypatch):
+    from app.services.common.capacity import CapacityBudgets, capacity_scope, install_budgets
+
+    budgets = CapacityBudgets(short=1, history=2, finalization=1, max_waiters=8, wait_seconds=1)
+    install_budgets(budgets)
+    entered = asyncio.Queue()
+    release = asyncio.Event()
+    active = 0
+    maximum = 0
+
+    async def source(member, run, client):
+        nonlocal active, maximum
+        active += 1
+        maximum = max(maximum, active)
+        await entered.put(run)
+        try:
+            await release.wait()
+            return 200, {"runId": run}
+        finally:
+            active -= 1
+
+    monkeypatch.setattr(chat_svc, "generation_result", source)
+    def turn(i):
+        return SimpleNamespace(id=str(i), member_id=1, chat_svc_run_id=str(i), client_message_id=str(i))
+    tasks = [asyncio.create_task(retrieval._read_many([turn(i)], cache={})) for i in range(6)]
+    try:
+        await asyncio.wait_for(entered.get(), 1)
+        await asyncio.wait_for(entered.get(), 1)
+        await asyncio.sleep(0.02)
+        assert entered.empty(), "independent requests exceeded shared history capacity"
+        with capacity_scope("finalization"):
+            final = asyncio.create_task(retrieval._read_many([turn("final")], cache={}))
+        tasks.append(final)
+        assert await asyncio.wait_for(entered.get(), 1) == "final"
+        assert maximum == 3
+    finally:
+        release.set()
+        await asyncio.gather(*tasks)
+        install_budgets(None)
+
+
+async def test_budget_queue_overflow_timeout_and_cancellation_return_every_permit():
+    from app.services.common.capacity import BoundedBudget, CapacityExceeded
+
+    budget = BoundedBudget(1, max_waiters=1, wait_seconds=0.05)
+    entered = asyncio.Event()
+    async def wait():
+        async with budget.permit():
+            entered.set()
+    async with budget.permit():
+        queued = asyncio.create_task(wait())
+        await asyncio.sleep(0)
+        with pytest.raises(CapacityExceeded):
+            async with budget.permit():
+                pytest.fail("overflow admitted")
+        queued.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await queued
+        with pytest.raises(CapacityExceeded):
+            await wait()
+    assert budget.active == budget.waiting == 0
+    await wait()
+    assert entered.is_set()
+    assert budget.active == budget.waiting == 0
+
+
+async def test_transport_and_opening_share_short_lane_and_leave_history_and_finalization(monkeypatch):
+    import httpx
+    from app.config import Settings
+    from app.services.character.chat_svc_http import ChatSvcRest
+    from app.services.chat_stream.opening_audio import OpeningAudioResolver
+    from app.services.common.capacity import CapacityBudgets, capacity_scope, install_budgets
+
+    budgets = CapacityBudgets(short=1, history=1, finalization=1, max_waiters=0, wait_seconds=0.03)
+    install_budgets(budgets)
+    entered = asyncio.Queue()
+    release = asyncio.Event()
+    async def handler(request):
+        await entered.put(request.url.path)
+        await release.wait()
+        return httpx.Response(200, json={})
+    opts = Settings(_env_file=None, chat_svc_base_url="https://chat.test",
+        voice_service_url="https://voice.test", voice_service_token="fake")
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        rest = ChatSvcRest(client, opts)
+        opening = OpeningAudioResolver(client, opts)
+        first = asyncio.create_task(rest.get("/short", member_id=1))
+        await asyncio.wait_for(entered.get(), 1)
+        assert await opening.public_url("unique-id") is None
+        history = asyncio.create_task(rest.get(rest.generation_path("run", "client"), member_id=1))
+        assert await asyncio.wait_for(entered.get(), 1) == "/v1/runs/run/generation"
+        with capacity_scope("finalization"):
+            final = asyncio.create_task(rest.get("/final", member_id=1))
+        assert await asyncio.wait_for(entered.get(), 1) == "/final"
+        first.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await first
+        release.set()
+        await asyncio.gather(history, final)
+        assert (await rest.get("/after", member_id=1)).status_code == 200
+    assert all(lane.active == lane.waiting == 0 for lane in budgets.lanes.values())
+    install_budgets(None)
+
+
+@pytest.mark.parametrize("overrides", [
+    {"chat_rest_http_max_connections": 19},
+    {"call_finalization_concurrency": 5},
+    {"chat_rest_max_waiters": -1},
+    {"chat_rest_wait_seconds": float("inf")},
+    {"chat_svc_timeout_seconds": 0},
+    {"call_finalization_poll_seconds": float("inf")},
+    {"api_provider_wait_seconds": float("inf")},
+])
+def test_invalid_pool_allocations_fail_configuration(overrides):
+    from app.config import Settings
+    from pydantic import ValidationError
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, **overrides)
+
+
+async def test_child_task_cannot_borrow_parent_transport_permit():
+    from app.services.common.capacity import CapacityBudgets, CapacityExceeded
+    budgets = CapacityBudgets(short=1, history=1, finalization=1, max_waiters=0, wait_seconds=0.01)
+    async def child():
+        async with budgets.permit():
+            return "borrowed"
+    async with budgets.permit():
+        # Inline transport in the same lookup task may reuse its owned permit.
+        async with budgets.permit():
+            assert budgets.lanes["short"].active == 1
+        with pytest.raises(CapacityExceeded):
+            await asyncio.create_task(child())
+        other = CapacityBudgets(short=1, history=1, finalization=1, max_waiters=0, wait_seconds=0.01)
+        async with other.permit():
+            assert other.lanes["short"].active == 1
+    assert budgets.lanes["short"].active == 0

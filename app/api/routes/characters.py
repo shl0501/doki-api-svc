@@ -402,6 +402,8 @@ async def pick_followup_clip(
 
     # 후보를 미리 깎지 않는다. 모델은 전부 보고 상위 3개를 점수와 함께 돌려주고,
     # 반복 회피는 그 순위 위에서 규칙이 판단한다 — 1위가 압도적이면 반복도 허용한다.
+    # All context is detached now; release the checkout before provider admission.
+    await db.commit()
     chosen = await pick_clip(
         pool,
         role="followup",

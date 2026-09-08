@@ -23,6 +23,8 @@ applies_to:
   - "scripts/seed.py"
 source_refs:
   - kind: "raw"
+    path: "llmwiki/raw/2026-09-08-api-shared-capacity.md"
+  - kind: "raw"
     path: "llmwiki/raw/2026-09-08-chat-history-retrieval-simplification.md"
   - kind: "raw"
     path: "llmwiki/raw/2026-09-07-durable-call-finalization.md"
@@ -278,6 +280,16 @@ API는 메시지 생성 요청을 보내기 전에 정확한 run의 확인 작�
 migration `061_chat_history_refs`를 새 API 코드보다 먼저 적용한다. 전환 중에는 새 생성 요청 유입을 잠시 중단하고 진행 중 요청의 완료 반영을 확인한다. Chat 조회 endpoint를 제공한 뒤 API를 전환하고 기존 전달 worker를 종료하며, 새 조회·정산 경로를 확인한 후 요청을 재개한다. 과도기 내부 terminal 수신 경로도 참조만 기록한다. Chat은 새 전달 큐를 등록하지 않으며 전용 worker와 실행 설정을 제거한다. 기존 전달 테이블과 migration은 보존한다.
 
 참조 행이 생긴 이후에는 연결 컬럼을 삭제하는 단순 downgrade를 허용하지 않는다. 이전 API는 NULL 본문을 해석하지 못하므로 롤백 시 원본 연결과 본문 복원 방안을 먼저 준비해야 한다. Chat 장애 시 새 본문 조회도 영향을 받는 것이 이 설계의 비용이다. 실제 서비스 배포와 운영 데이터 정리는 코드 검증과 별도로 수행한다.
+
+# Shared API Capacity (2026-09-08 Amendment)
+
+[승인된 용량 범위](../raw/2026-09-08-api-shared-capacity.md)에 따라 원본 조회 제한을 프로세스에서 공유한다. 짧은 REST와 opening UUID 해석은 기본 8개, 이력·미리보기 조회는 8개, 정산 전용 HTTP는 4개로 제한하며, 합계가 연결 풀 20개를 넘을 수 없다. 대기 수와 시간도 제한하고 취소·오류 시 예약분을 반환한다. 요청별 본문 캐시는 유지하되 프로세스 공유 본문 캐시는 만들지 않는다. SSE의 별도 풀은 유지한다.
+
+정산 실행은 lifespan이 소유하는 고정 작업자 풀로 모은다. `/end`와 `ensure_run`은 작업자를 깨우고 같은 run의 변경 알림과 묶음 조회를 공유한다. 요청이 직접 claim하거나 임시 작업자를 만들지 않는다. 관찰자 취소는 실행을 취소하지 않는다. 시도 제한 시간에는 공유 조회 대기와 원격 호출 시간을 포함하며 lease는 그보다 길다. 기존 DB 신원, lease token, 요청 버전, 완료 시에만 반환하는 200과 영속 재시도 수명은 유지한다.
+
+클립 후보와 맥락은 짧은 트랜잭션에서 읽고 제공자 호출 전에 DB 연결을 반환한다. 실제 SDK의 분류·planner 및 클립 호출은 공유 동시성 제한을 적용한다. RPM·TPM은 확인된 운영 할당량을 요구하며 기본 shadow는 할당량을 지어내지 않는다. 강제 적용 시 명시적인 출력 상한을 예약하고 `max_completion_tokens`로 전달한다. 프롬프트·모델·콘텐츠는 변경하지 않는다.
+
+Chat의 새 용량 오류는 `503 ASSESSMENT_CAPACITY_EXCEEDED`, `retryable=true`, 1초 이상의 `Retry-After`를 공개 HTTP 경계까지 보존한다. 기존 `ASSESSMENT_BACKLOG`도 유지한다. 자세한 설정·제공자 할당량 검증·검증 범위는 [API Capacity Runtime](../../docs/api-capacity.md)에 기록한다.
 
 # Must Preserve
 

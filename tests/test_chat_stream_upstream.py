@@ -407,3 +407,27 @@ async def _never_iterated() -> AsyncIterator[bytes]:
 
 async def _record_close(calls: list[str]) -> None:
     calls.append("closed")
+
+
+@pytest.mark.parametrize("retry_after", ["3", "0", "invalid", None])
+async def test_assessment_capacity_contract_preserves_503_code_and_positive_retry(retry_after):
+    headers = {"Retry-After": retry_after} if retry_after is not None else {}
+    response = httpx.Response(503, headers=headers, json={
+        "detail": {"error": {"code": "ASSESSMENT_CAPACITY_EXCEEDED", "retryable": True}}
+    })
+    error = await normalize_upstream_error(ManagedUpstream(response))
+    public = public_error_response(error)
+    assert public.status_code == 503
+    assert json.loads(public.body) == {"detail": {"code": "ASSESSMENT_CAPACITY_EXCEEDED", "retryable": True}}
+    assert int(public.headers["retry-after"]) >= 1
+
+
+async def test_assessment_capacity_consumer_fixture_matches_public_response():
+    from pathlib import Path
+    fixture = json.loads((Path(__file__).parent / "fixtures/contracts/assessment-capacity-exceeded.json").read_text())
+    upstream = httpx.Response(fixture["status"], headers=fixture["headers"],
+        json={"detail": {"error": fixture["body"]["detail"]}})
+    response = public_error_response(await normalize_upstream_error(ManagedUpstream(upstream)))
+    assert response.status_code == fixture["status"]
+    assert json.loads(response.body) == fixture["body"]
+    assert response.headers["Retry-After"] == fixture["headers"]["Retry-After"]

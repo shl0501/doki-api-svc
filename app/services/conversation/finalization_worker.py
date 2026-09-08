@@ -1,15 +1,18 @@
-"""Durable polling owns execution; HTTP waiters are optional observers/runners."""
+"""A bounded durable runner owns execution; HTTP waiters only observe it."""
 
 from __future__ import annotations
 
 import asyncio
 import logging
 import time
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+from functools import wraps
 
 from sqlalchemy import select
 
 from app.config import get_settings
+from app.services.common.capacity import BoundedBudget, CapacityExceeded, capacity_scope
 from app.models.chatting.chat_run_finalization import ChatRunFinalization
 from app.models.chatting.video_chatting import VideoChatting
 from app.services.character import chat_svc
@@ -23,8 +26,66 @@ def now():
     return datetime.now(timezone.utc)
 
 
+def _drain_database_call(operation):
+    @wraps(operation)
+    async def wrapped(*args, **kwargs):
+        # Finish the short DB operation before delivering caller cancellation.
+        # Driver-level cursor cancellation can otherwise outlive rollback/close.
+        task = asyncio.create_task(operation(*args, **kwargs))
+        cancelled = False
+        while not task.done():
+            try:
+                await asyncio.shield(task)
+            except asyncio.CancelledError:
+                cancelled = True
+        result = task.result()
+        if cancelled:
+            raise asyncio.CancelledError
+        return result
+    return wrapped
+
+
+class _SessionOperations:
+    _io_methods = frozenset({"execute", "scalar", "scalars", "get", "flush", "commit", "rollback", "refresh"})
+
+    def __init__(self, session):
+        self._session = session
+
+    def __getattr__(self, name):
+        operation = getattr(self._session, name)
+        return _drain_database_call(operation) if name in self._io_methods else operation
+
+
+@asynccontextmanager
+async def _session(session_factory):
+    # AsyncSession.__aexit__ shields close but can return cancellation before the
+    # spawned close completes. Own and drain that cleanup task explicitly so
+    # a stopped runner/waiter cannot leave a checkout behind.
+    db = session_factory()
+    interrupted = False
+    try:
+        yield _SessionOperations(db)
+    except asyncio.CancelledError:
+        interrupted = True
+        raise
+    finally:
+        # A cancelled driver read may retain an unfinished cursor even after
+        # rollback (notably SQLite). Discard its physical connection rather than
+        # return that uncertain connection to the pool.
+        closing = asyncio.create_task(db.invalidate() if interrupted else db.close())
+        cancelled = False
+        while not closing.done():
+            try:
+                await asyncio.shield(closing)
+            except asyncio.CancelledError:
+                cancelled = True
+        closing.result()
+        if cancelled:
+            raise asyncio.CancelledError
+
+
 async def _retry(session_factory, claim, code):
-    async with session_factory() as db:
+    async with _session(session_factory) as db:
         await f.begin_write(db)
         result = await f.record_retry(db, claim=claim, error_code=code, now=now())
         await db.commit()
@@ -73,7 +134,7 @@ async def _read_run(session_factory, claim):
         return None
     from app.models.character.character import Character
 
-    async with session_factory() as db:
+    async with _session(session_factory) as db:
         character_uid = await db.scalar(
             select(Character.character_uid).where(
                 Character.id == claim.identity.character_id
@@ -85,7 +146,7 @@ async def _read_run(session_factory, claim):
 
 
 async def _apply(session_factory, claim, remote):
-    async with session_factory() as db:
+    async with _session(session_factory) as db:
         await f.begin_write(db)
         outcome = await f.ingest_settlement(db, claim=claim, remote=remote, now=now())
         await db.commit()
@@ -93,7 +154,7 @@ async def _apply(session_factory, claim, remote):
 
 
 async def _retire_unjudged(session_factory, claim):
-    async with session_factory() as db:
+    async with _session(session_factory) as db:
         await f.begin_write(db)
         outcome = await f.finish_abandoned(db, claim=claim, now=now())
         await db.commit()
@@ -112,7 +173,7 @@ async def _completed_turns_available(session_factory, claim):
     from app.services.chat_stream.retrieval import reconcile_turns
 
     return await reconcile_turns(
-        session_factory,
+        lambda: _session(session_factory),
         member_id=claim.identity.member_id,
         character_id=claim.identity.character_id,
         run_id=claim.identity.run_id,
@@ -181,7 +242,7 @@ async def process_claim(session_factory, claim):
                 or body["chapter"]["status"] != "ACTIVE"
             )
             if not exhausted:
-                async with session_factory() as db:
+                async with _session(session_factory) as db:
                     await f.begin_write(db)
                     outcome = await f.finish_check(db, claim=claim, now=now())
                     await db.commit()
@@ -228,83 +289,146 @@ async def process_claim(session_factory, claim):
         )
 
 
-async def run_one_due(session_factory, *, run_id=None):
-    from app.services.chat_stream.retrieval import (
-        MAX_LOOKUP_CONCURRENCY,
-        MAX_RECONCILE_TURNS,
-    )
+def attempt_timeout_seconds(settings):
+    from app.services.chat_stream.retrieval import MAX_RECONCILE_TURNS
 
-    # Automatic attempts first recover one bounded batch of generation metadata.
-    # Normal attempts may then perform three turn-timeout calls. Cleanup includes
-    # close_run_on_exit's own GET and POST, which use the ordinary REST timeout.
+    wait = settings.chat_rest_wait_seconds
+    # Serial worst case includes shared-lane wait before every request. The
+    # local lookup fan-out is an optimization, never a lease-safety assumption.
+    return max(
+        MAX_RECONCILE_TURNS * (wait + settings.chat_svc_timeout_seconds)
+        + 3 * (wait + settings.chat_svc_turn_timeout_seconds),
+        2 * (wait + settings.chat_svc_turn_timeout_seconds)
+        + 2 * (wait + settings.chat_svc_timeout_seconds),
+    ) + 10.0
+
+
+async def run_one_due(session_factory, *, run_id=None):
+    """One bounded runner iteration, also used by offline recovery/tests."""
     settings = get_settings()
-    lookup_batches = (
-        MAX_RECONCILE_TURNS + MAX_LOOKUP_CONCURRENCY - 1
-    ) // MAX_LOOKUP_CONCURRENCY
-    lease = max(
-        90.0,
-        lookup_batches * settings.chat_svc_timeout_seconds
-        + 3 * settings.chat_svc_turn_timeout_seconds + 30.0,
-        2 * settings.chat_svc_turn_timeout_seconds
-        + 2 * settings.chat_svc_timeout_seconds
-        + 30.0,
-    )
-    async with session_factory() as db:
-        claim = await f.claim_due(db, now=now(), lease_seconds=lease, run_id=run_id)
-        await db.commit()
-    if claim is None:
-        return False
-    await process_claim(session_factory, claim)
-    return True
+    async with _execution_budget().permit():
+        deadline = attempt_timeout_seconds(settings)
+        async with _session(session_factory) as db:
+            claim = await f.claim_due(
+                db, now=now(), lease_seconds=max(90.0, deadline + 30), run_id=run_id
+            )
+            await db.commit()
+        if claim is None:
+            return False
+        try:
+            with capacity_scope("finalization"):
+                async with asyncio.timeout(deadline):
+                    await process_claim(session_factory, claim)
+        except TimeoutError:
+            await _retry(session_factory, claim, "ATTEMPT_TIMEOUT")
+        finally:
+            worker = _worker_for(session_factory)
+            if worker is not None:
+                worker.notify(claim.identity.run_id)
+        return True
+
+
+_execution = None
+_execution_loop = None
+
+
+def _execution_budget():
+    global _execution, _execution_loop
+    loop = asyncio.get_running_loop()
+    if _execution is None or _execution_loop is not loop:
+        settings = get_settings()
+        _execution = BoundedBudget(settings.call_finalization_concurrency,
+                                   max_waiters=settings.call_finalization_concurrency,
+                                   wait_seconds=settings.chat_rest_wait_seconds)
+        _execution_loop = loop
+    return _execution
+
+
+_workers = {}
+
+
+def _worker_key(session_factory):
+    # Request-created sessionmakers still share the lifespan engine/runner.
+    return (asyncio.get_running_loop(), getattr(session_factory, "kw", {}).get("bind"))
+
+
+def _worker_for(session_factory):
+    return _workers.get(_worker_key(session_factory))
+
+
+async def _call_state(session_factory, member_id, call_id):
+    async with _session(session_factory) as db:
+        call = await db.get(VideoChatting, call_id)
+        if call is None or call.member_id != member_id:
+            from fastapi import HTTPException
+            raise HTTPException(404, detail="통화를 찾을 수 없습니다.")
+        return await f.read_call_state(db, call_id=call_id)
 
 
 async def wait_for_call_end(session_factory, *, member_id, call_id, timeout_seconds):
     deadline = time.monotonic() + timeout_seconds
-    while True:
-        async with session_factory() as db:
-            call = await db.get(VideoChatting, call_id)
-            if call is None or call.member_id != member_id:
-                from fastapi import HTTPException
+    state = await _call_state(session_factory, member_id, call_id)
+    worker = _worker_for(session_factory)
+    if state.completed or not state.run_id or worker is None:
+        return state
+    try:
+        async with worker.observe(state.run_id) as observation:
+            while True:
+                changed = observation.changed
+                state = await _call_state(session_factory, member_id, call_id)
+                remaining = deadline - time.monotonic()
+                if state.completed or remaining <= 0:
+                    return state
+                try:
+                    await asyncio.wait_for(changed.wait(), remaining)
+                except TimeoutError:
+                    # Always read once more: remote completion may race timeout.
+                    return await _call_state(session_factory, member_id, call_id)
+    except CapacityExceeded:
+        return state
 
-                raise HTTPException(404, detail="통화를 찾을 수 없습니다.")
-            state = await f.read_call_state(db, call_id=call_id)
-        if state.completed or not state.run_id or time.monotonic() >= deadline:
-            return state
-        try:
-            # A disconnected HTTP waiter may cancel its attempt; the committed lease survives.
-            async with asyncio.timeout(max(0, deadline - time.monotonic())):
-                worked = await run_one_due(session_factory, run_id=state.run_id)
-                if not worked:
-                    await asyncio.sleep(min(0.1, max(0, deadline - time.monotonic())))
-        except TimeoutError:
-            return state
+
+async def _pending_run(session_factory, member_id, character_id):
+    async with _session(session_factory) as db:
+        return await db.scalar(
+            select(ChatRunFinalization.run_id)
+            .where(ChatRunFinalization.member_id == member_id,
+                   ChatRunFinalization.character_id == character_id,
+                   ChatRunFinalization.state.in_(["pending", "running"]))
+            .order_by(ChatRunFinalization.created_at).limit(1)
+        )
 
 
 async def wait_for_pair(session_factory, *, member_id, character_id, timeout_seconds):
     deadline = time.monotonic() + timeout_seconds
+    worker = _worker_for(session_factory)
     while True:
-        async with session_factory() as db:
-            run_id = await db.scalar(
-                select(ChatRunFinalization.run_id)
-                .where(
-                    ChatRunFinalization.member_id == member_id,
-                    ChatRunFinalization.character_id == character_id,
-                    ChatRunFinalization.state.in_(["pending", "running"]),
-                )
-                .order_by(ChatRunFinalization.created_at)
-                .limit(1)
-            )
+        run_id = await _pending_run(session_factory, member_id, character_id)
         if run_id is None:
             return True
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
+        if worker is None or time.monotonic() >= deadline:
             return False
         try:
-            async with asyncio.timeout(remaining):
-                if not await run_one_due(session_factory, run_id=run_id):
-                    await asyncio.sleep(min(0.1, remaining))
-        except TimeoutError:
-            return False
+            async with worker.observe(run_id) as observation:
+                changed = observation.changed
+                # Subscribe before the second read to close the completion race.
+                if await _pending_run(session_factory, member_id, character_id) != run_id:
+                    continue
+                await asyncio.wait_for(changed.wait(), max(0, deadline - time.monotonic()))
+        except (TimeoutError, CapacityExceeded):
+            return await _pending_run(session_factory, member_id, character_id) is None
+
+
+class _Observation:
+    def __init__(self):
+        self.changed = asyncio.Event()
+        self.references = 0
+        self.fingerprint = None
+
+    def notify(self):
+        previous = self.changed
+        self.changed = asyncio.Event()
+        previous.set()
 
 
 class FinalizationWorker:
@@ -313,38 +437,100 @@ class FinalizationWorker:
         self.poll_seconds = poll_seconds
         self._wake = asyncio.Event()
         self._task = None
+        self.observations = {}
+        self._observer_count = 0
 
     def start(self):
-        if self._task is None:
-            self._task = asyncio.create_task(self._run(), name="call-finalization")
+        if self._task is not None and not self._task.done():
+            return
+        key = _worker_key(self.session_factory)
+        if key in _workers and _workers[key] is not self:
+            raise RuntimeError("finalization runner already started for this engine")
+        _workers[key] = self
+        self._task = asyncio.create_task(self._run(), name="call-finalization")
 
     def wake(self):
         self._wake.set()
 
+    def notify(self, run_id):
+        observation = self.observations.get(run_id)
+        if observation is not None:
+            observation.notify()
+
+    @asynccontextmanager
+    async def observe(self, run_id):
+        if self._observer_count >= get_settings().call_finalization_max_observers:
+            raise CapacityExceeded("finalization observer capacity full")
+        observation = self.observations.setdefault(run_id, _Observation())
+        observation.references += 1
+        self._observer_count += 1
+        self.wake()
+        try:
+            yield observation
+        finally:
+            self._observer_count -= 1
+            observation.references -= 1
+            if not observation.references:
+                self.observations.pop(run_id, None)
+
     async def stop(self):
-        if self._task is not None:
-            self._task.cancel()
+        task = self._task
+        if task is not None:
+            task.cancel()
             try:
-                await self._task
+                await task
             except asyncio.CancelledError:
                 pass
             finally:
                 self._task = None
+                _workers.pop(_worker_key(self.session_factory), None)
+                for observation in self.observations.values():
+                    observation.notify()
 
     async def _run(self):
+        async with asyncio.TaskGroup() as group:
+            for index in range(get_settings().call_finalization_concurrency):
+                group.create_task(self._consume(), name=f"call-finalization-{index}")
+            group.create_task(self._observe_changes(), name="call-finalization-observers")
+
+    async def _consume(self):
         while True:
             self._wake.clear()
             try:
-                worked = await run_one_due(self.session_factory)
-                if worked:
+                if await run_one_due(self.session_factory):
                     continue
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
-                logger.warning(
-                    "finalization.poll_failed error_type=%s", type(exc).__name__
-                )
+                logger.warning("finalization.poll_failed error_type=%s", type(exc).__name__)
             try:
                 await asyncio.wait_for(self._wake.wait(), self.poll_seconds)
             except TimeoutError:
                 pass
+
+    async def _observe_changes(self):
+        # One bounded SELECT for all observed runs, including commits made by a
+        # different process. Same-run /end and ensure_run waiters share it.
+        while True:
+            try:
+                ids = tuple(self.observations)
+                if ids:
+                    async with _session(self.session_factory) as db:
+                        rows = (await db.execute(select(
+                            ChatRunFinalization.run_id, ChatRunFinalization.state,
+                            ChatRunFinalization.request_version, ChatRunFinalization.attempt_count,
+                            ChatRunFinalization.updated_at,
+                        ).where(ChatRunFinalization.run_id.in_(ids)))).all()
+                    fingerprints = {row[0]: tuple(row[1:]) for row in rows}
+                    for run_id in ids:
+                        observation = self.observations.get(run_id)
+                        if observation is not None:
+                            fingerprint = fingerprints.get(run_id)
+                            if fingerprint != observation.fingerprint:
+                                observation.fingerprint = fingerprint
+                                observation.notify()
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logger.warning("finalization.observe_failed error_type=%s", type(exc).__name__)
+            await asyncio.sleep(self.poll_seconds)

@@ -43,6 +43,7 @@ _MAX_ERROR_BODY_BYTES = 16_384
 _TRUSTED_PUBLIC_ERRORS = {
     (409, "GENERATION_IN_PROGRESS"): True,
     (409, "ASSESSMENT_BACKLOG"): True,
+    (503, "ASSESSMENT_CAPACITY_EXCEEDED"): True,
     (409, "IDEMPOTENCY_KEY_REUSED"): False,
     (409, "TURN_SUPERSEDED"): False,
     (429, "GENERATION_CAPACITY_EXCEEDED"): True,
@@ -97,6 +98,9 @@ async def normalize_upstream_error(
             candidate = response.headers.get("Retry-After")
             if candidate is not None and _valid_retry_after(candidate):
                 retry_after = candidate
+        if trusted[0] == "ASSESSMENT_CAPACITY_EXCEEDED":
+            if retry_after is None or not retry_after.isdecimal() or int(retry_after) < 1:
+                retry_after = "1"
         return NormalizedUpstreamError(
             status_code=response.status_code,
             code=trusted[0],

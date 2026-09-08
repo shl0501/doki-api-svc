@@ -1,0 +1,10 @@
+{
+  "status": 503,
+  "headers": {"Retry-After": "2"},
+  "body": {
+    "detail": {
+      "code": "ASSESSMENT_CAPACITY_EXCEEDED",
+      "retryable": true
+    }
+  }
+}

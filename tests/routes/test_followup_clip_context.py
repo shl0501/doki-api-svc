@@ -132,3 +132,48 @@ async def test_old_client_followup_context_reads_chat_reference_body(db, monkeyp
     assert "캐릭터: Chat에만 있는 말" in contexts[0]
     await db.refresh(ref)
     assert ref.content is None
+
+
+@pytest.mark.parametrize("user_message", ["앱 발화", ""])
+async def test_clip_provider_runs_after_actual_db_checkout_returned(tmp_path, monkeypatch, user_message):
+    from sqlalchemy import event
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+    from app.db.base import Base
+    from app.api.schemas.conversation import FollowupPickRequest
+
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'clip.db'}", pool_size=1, max_overflow=0)
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    checked_out = 0
+    def checkout(*args):
+        nonlocal checked_out
+        checked_out += 1
+    def checkin(*args):
+        nonlocal checked_out
+        checked_out -= 1
+    event.listen(engine.sync_engine, "checkout", checkout)
+    event.listen(engine.sync_engine, "checkin", checkin)
+    async with factory() as db:
+        await _seed(db)
+        db.add(ChattingHistory(chatting_room_id=1, sender_type="user", message_type="text", content="DB 발화"))
+        await db.commit()
+    async def clips(db, *_args, **_kwargs):
+        # A real checkout, even when the candidate catalog normally hits cache.
+        from sqlalchemy import select
+        await db.scalar(select(Character.id))
+        return {"reaction": [], "followup": [], "action": []}
+    async def pick(*_args, **_kwargs):
+        assert checked_out == 0, "DB connection held across provider call"
+        async with factory() as other:
+            from sqlalchemy import select
+            assert await other.scalar(select(Character.id)) == 1
+        return None
+    monkeypatch.setattr(characters_route.clip_service, "call_clips", clips)
+    monkeypatch.setattr(characters_route, "pick_clip", pick)
+    try:
+        async with factory() as db:
+            await characters_route.pick_followup_clip(1, FollowupPickRequest(
+                reply_text="답", stage=1, user_message=user_message), db=db, member_id=1)
+    finally:
+        await engine.dispose()

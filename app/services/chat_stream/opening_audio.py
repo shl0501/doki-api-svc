@@ -27,6 +27,7 @@ from urllib.parse import quote
 import httpx
 
 from app.config import Settings
+from app.services.common.capacity import CapacityExceeded, capacity_scope, get_budgets
 from app.services.chat_stream.sse import opening_asset_id_of, with_audio_url
 from app.services.chat_stream.types import NormalizedStreamFrame
 from app.services.observability.request_context import (
@@ -106,12 +107,15 @@ class OpeningAudioResolver:
             headers[REQUEST_ID_HEADER] = request_id
         timeout = self._settings.voice_service_timeout_seconds
         try:
-            if self._client is not None:
-                response = await self._client.get(url, headers=headers, timeout=timeout)
-            else:
-                async with httpx.AsyncClient(timeout=timeout) as client:
-                    response = await client.get(url, headers=headers, timeout=timeout)
-        except httpx.HTTPError:
+            with capacity_scope("short"):
+                async with get_budgets().permit():
+                    async with asyncio.timeout(timeout):
+                        if self._client is not None:
+                            response = await self._client.get(url, headers=headers, timeout=timeout)
+                        else:
+                            async with httpx.AsyncClient(timeout=timeout) as client:
+                                response = await client.get(url, headers=headers, timeout=timeout)
+        except (httpx.HTTPError, CapacityExceeded, TimeoutError):
             logger.warning(
                 "opening_audio.transport_failed",
                 extra={"opening_id": opening_id},

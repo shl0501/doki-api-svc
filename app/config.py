@@ -73,7 +73,7 @@ class Settings(BaseSettings):
     planner_enabled: bool = True
     planner_llm_provider: ChatLLMProvider = "grok"
     planner_llm_model: str | None = "grok-4.20-0309-non-reasoning"
-    planner_timeout_seconds: float = 3.0
+    planner_timeout_seconds: float = Field(default=3.0, gt=0, allow_inf_nan=False)
     context_turn_limit: int = 80
 
     # 채팅 사진: 직전 사진 이후 이만큼의 텍스트 턴이 쌓여야 다음 사진을 보낸다.
@@ -89,7 +89,7 @@ class Settings(BaseSettings):
     # 관계 진행 정산을 chat-svc 에 위임한다. 비어 있으면 로컬 값만 쓴다.
     chat_svc_base_url: str = ""
     chat_svc_internal_token: str = ""
-    chat_svc_timeout_seconds: float = 3.0
+    chat_svc_timeout_seconds: float = Field(default=3.0, gt=0, allow_inf_nan=False)
 
     #: 사용자 활동 기록(event_log). 기본은 꺼 둔다 — 켜기 전까지 record() 는
     #: 큐가 없어 즉시 반환하므로 어디서 불러도 비용이 없다.
@@ -99,12 +99,22 @@ class Settings(BaseSettings):
     #: 비우면 묻지 않고, UUID 오프닝은 자막만 나간다(`audioUrl: null`).
     voice_service_url: str = ""
     voice_service_token: str = ""
-    voice_service_timeout_seconds: float = 1.5
+    voice_service_timeout_seconds: float = Field(default=1.5, gt=0, allow_inf_nan=False)
     #: 해석 실패(404·장애)를 다시 묻지 않는 시간. 성공은 UUID 가 불변이라 프로세스 수명 동안 캐시한다.
     opening_audio_negative_cache_seconds: float = 30.0
     # 턴 하나는 대사 생성이 끝나야 해서 훨씬 길다.
-    call_finalization_poll_seconds: float = Field(default=1.0, gt=0)
-    chat_svc_turn_timeout_seconds: float = 45.0
+    call_finalization_poll_seconds: float = Field(default=1.0, gt=0, allow_inf_nan=False)
+    chat_svc_turn_timeout_seconds: float = Field(default=45.0, gt=0, allow_inf_nan=False)
+
+    # Finite REST lanes share one pool; history cannot spend finalization reserve.
+    chat_rest_http_max_connections: int = Field(default=20, ge=1)
+    chat_rest_short_concurrency: int = Field(default=8, ge=1)
+    chat_history_lookup_concurrency: int = Field(default=8, ge=1)
+    chat_finalization_http_concurrency: int = Field(default=4, ge=1)
+    chat_rest_max_waiters: int = Field(default=32, ge=0)
+    chat_rest_wait_seconds: float = Field(default=0.25, gt=0, allow_inf_nan=False)
+    call_finalization_concurrency: int = Field(default=2, ge=1)
+    call_finalization_max_observers: int = Field(default=128, ge=1)
 
     # --- chat-svc 대화 SSE 중계 ---
     # 운영 스트림 라우트를 열지 여부. 기본은 꺼 둔다 — 마이그레이션만 먼저 올리고
@@ -151,7 +161,16 @@ class Settings(BaseSettings):
     # 평소엔 끈다. 이상한 몸짓이 나온 걸 쫓을 때만 CLIP_PICK_JUDGMENT=true 로 켠다.
     clip_pick_judgment: bool = False
     # planner(3초)보다 짧게. 있으면 좋은 선택이지 기다릴 것이 아니다.
-    clip_pick_timeout_seconds: float = 2.5
+    clip_pick_timeout_seconds: float = Field(default=2.5, gt=0, allow_inf_nan=False)
+
+    # Concurrency is always bounded. Only RPM/TPM have shadow/off modes.
+    api_provider_capacity_mode: Literal["off", "shadow", "enforce"] = "shadow"
+    api_provider_max_concurrent: int = Field(default=4, ge=1)
+    api_provider_max_waiters: int = Field(default=16, ge=0)
+    api_provider_wait_seconds: float = Field(default=0.25, gt=0, allow_inf_nan=False)
+    api_provider_rpm: int | None = Field(default=None, ge=1)
+    api_provider_tpm: int | None = Field(default=None, ge=1)
+    api_provider_output_token_reserve: int | None = Field(default=None, ge=1)
 
     # --- TTS (통화 음성) ---
     # 끄면 응답의 audio_url 이 항상 null 이고 클라이언트는 무음으로 재생한다.
@@ -277,6 +296,15 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_security_settings(self) -> "Settings":
+        if self.api_provider_capacity_mode == "enforce" and any(value is None for value in (
+            self.api_provider_rpm, self.api_provider_tpm, self.api_provider_output_token_reserve
+        )):
+            raise ValueError("API provider enforcement requires explicit RPM, TPM, and output token cap")
+        if (self.chat_rest_short_concurrency + self.chat_history_lookup_concurrency
+                + self.chat_finalization_http_concurrency > self.chat_rest_http_max_connections):
+            raise ValueError("finite REST lane totals must fit CHAT_REST_HTTP_MAX_CONNECTIONS")
+        if self.call_finalization_concurrency > self.chat_finalization_http_concurrency:
+            raise ValueError("CALL_FINALIZATION_CONCURRENCY must fit finalization HTTP reserve")
         if self.terms_consent_version < 1:
             raise ValueError("TERMS_CONSENT_VERSION must be greater than zero")
         positive_chat_stream_limits = {

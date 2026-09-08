@@ -36,3 +36,5 @@ updated_at: "2026-09-08"
 
 | [Stage and Chapter Business Identity](2026-09-08-stage-consolidation.md) | stage와 chapter의 동일성, stage 기준 통합 및 점검 전환에 대한 사용자 결정. |
 | [Legacy Persona Loader Cleanup](2026-09-08-legacy-persona-loader-cleanup.md) | 이 raw 문서는 `ingested` 상태다. |
+
+| [API Shared Capacity and Finalization Runner](2026-09-08-api-shared-capacity.md) | 공유 HTTP 예약분, 정산 실행 경로, 제공자 제한과 모바일 오류 계약의 보존 범위를 기록했다. |

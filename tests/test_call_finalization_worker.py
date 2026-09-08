@@ -179,7 +179,7 @@ async def test_remote_identity_rejects_wrong_character_and_never_recaptures_used
     assert recovered.affinity_base is None
 
 
-async def test_cancelled_waiter_recovers_by_expired_lease_without_another_end(
+async def test_process_stop_after_cancelled_waiter_recovers_by_expired_lease(
     tmp_path, monkeypatch
 ):
     from sqlalchemy import func
@@ -215,6 +215,8 @@ async def test_cancelled_waiter_recovers_by_expired_lease_without_another_end(
         await asyncio.Event().wait()
 
     monkeypatch.setattr(chat_svc, "finalize_run", suspended)
+    runner = w.FinalizationWorker(factory, poll_seconds=0.01)
+    runner.start()
     waiting = asyncio.create_task(
         w.wait_for_call_end(
             factory, member_id=identity.member_id, call_id=call_id, timeout_seconds=60
@@ -224,6 +226,10 @@ async def test_cancelled_waiter_recovers_by_expired_lease_without_another_end(
     waiting.cancel()
     with pytest.raises(asyncio.CancelledError):
         await waiting
+    await runner.stop()  # Process loss, independently of HTTP cancellation.
+    assert engine.pool.checkedout() == 0, "stopped runner left a checked-out connection"
+    # Match the real lifespan's process-stop boundary: close its pool as well.
+    await engine.dispose()
     async with factory() as db:
         intent = await db.get(CallFinalizationIntent, call_id)
         job = await db.get(ChatRunFinalization, identity.run_id)
@@ -603,3 +609,179 @@ async def test_unjudged_remote_terminal_cannot_complete_accepted_explicit_end(
         )
         assert intent.end_requested_at is not None and intent.completed_at is None
         assert (await db.get(VideoChatting, call_id)).status == "active"
+
+
+async def test_same_run_waiters_do_not_execute_or_cancel_runner(db_session_factory, monkeypatch):
+    from app.services.conversation import finalization_worker as w
+    from app.models import CallFinalizationIntent
+
+    async with db_session_factory() as db:
+        f, identity, call = await seed(db)
+        await f.request_call_end(db, member_id=identity.member_id, call_id=call.id, now=w.now())
+        await db.commit()
+        call_id = call.id
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    calls = 0
+    cancelled = False
+    async def finalize(mid, rid):
+        nonlocal calls, cancelled
+        calls += 1
+        entered.set()
+        try:
+            await release.wait()
+            return chat_svc.Settlement(True, run_id=rid, stage_uid=identity.stage_uid)
+        except asyncio.CancelledError:
+            cancelled = True
+            raise
+    monkeypatch.setattr(chat_svc, "finalize_run", finalize)
+    runner = w.FinalizationWorker(db_session_factory, poll_seconds=0.01)
+    runner.start()
+    waiters = [asyncio.create_task(w.wait_for_call_end(db_session_factory,
+        member_id=identity.member_id, call_id=call_id, timeout_seconds=2)) for _ in range(8)]
+    waiters.append(asyncio.create_task(w.wait_for_pair(db_session_factory,
+        member_id=identity.member_id, character_id=identity.character_id, timeout_seconds=2)))
+    try:
+        await asyncio.wait_for(entered.wait(), 1)
+        await asyncio.sleep(0.05)
+        assert len(runner.observations) == 1
+        waiters[0].cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await waiters[0]
+        assert not cancelled
+        release.set()
+        states = await asyncio.gather(*waiters[1:])
+        assert all(s.completed for s in states[:-1]) and states[-1] is True
+        assert calls == 1
+        assert not runner.observations
+        async with db_session_factory() as db:
+            assert (await db.get(CallFinalizationIntent, call_id)).completed_at is not None
+    finally:
+        release.set()
+        for task in waiters:
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(*waiters, return_exceptions=True)
+        await runner.stop()
+    assert runner._task is None
+
+
+async def test_waiter_without_lifespan_never_starts_ephemeral_execution(db_session_factory, monkeypatch):
+    from app.services.conversation import finalization_worker as w
+    async with db_session_factory() as db:
+        f, identity, call = await seed(db)
+        await f.request_call_end(db, member_id=identity.member_id, call_id=call.id, now=w.now())
+        await db.commit()
+        call_id = call.id
+    async def forbidden(*args, **kwargs):
+        pytest.fail("HTTP waiter claimed durable work")
+    monkeypatch.setattr(w, "run_one_due", forbidden)
+    state = await w.wait_for_call_end(db_session_factory, member_id=identity.member_id,
+                                     call_id=call_id, timeout_seconds=0.1)
+    assert not state.completed
+
+
+async def test_mixed_runs_and_http_waiters_share_fixed_execution_max(db_session_factory, monkeypatch):
+    from dataclasses import replace
+    from app.config import get_settings
+    from app.services.conversation import finalization_worker as w
+
+    monkeypatch.setattr(get_settings(), "call_finalization_concurrency", 2)
+    async with db_session_factory() as db:
+        f, identity, call = await seed(db)
+        await f.request_call_end(db, member_id=identity.member_id, call_id=call.id, now=w.now())
+        for i in range(5):
+            another = replace(identity, run_id=f"run-extra-{i}")
+            await f.register_run(db, identity=another)
+            await f.request_run(db, run_id=another.run_id, force=True)
+        await db.commit()
+        call_id = call.id
+    entered = asyncio.Queue()
+    release = asyncio.Event()
+    active = maximum = 0
+    async def finalize(mid, rid):
+        nonlocal active, maximum
+        active += 1
+        maximum = max(active, maximum)
+        await entered.put(rid)
+        try:
+            await release.wait()
+            return chat_svc.Settlement(True, run_id=rid, stage_uid=identity.stage_uid)
+        finally:
+            active -= 1
+    monkeypatch.setattr(chat_svc, "finalize_run", finalize)
+    runner = w.FinalizationWorker(db_session_factory, poll_seconds=0.01)
+    runner.start()
+    runner.start()  # Repeated start never constructs another pool.
+    waiters = [asyncio.create_task(w.wait_for_call_end(db_session_factory,
+        member_id=identity.member_id, call_id=call_id, timeout_seconds=3)) for _ in range(3)]
+    waiters += [asyncio.create_task(w.wait_for_pair(db_session_factory,
+        member_id=identity.member_id, character_id=identity.character_id, timeout_seconds=3)) for _ in range(3)]
+    try:
+        await asyncio.wait_for(entered.get(), 1)
+        await asyncio.wait_for(entered.get(), 1)
+        await asyncio.sleep(0.05)
+        assert entered.empty() and maximum == 2
+        release.set()
+        results = await asyncio.gather(*waiters)
+        assert all(state.completed for state in results[:3])
+        assert all(results[3:])
+        assert maximum == 2
+    finally:
+        release.set()
+        for waiter in waiters:
+            if not waiter.done():
+                waiter.cancel()
+        await asyncio.gather(*waiters, return_exceptions=True)
+        await runner.stop()
+    assert active == 0
+    assert w._worker_for(db_session_factory) is None
+
+
+async def test_attempt_deadline_records_retry_and_releases_slot(db_session_factory, monkeypatch):
+    from app.services.conversation import finalization_worker as w
+    from app.models import ChatRunFinalization
+    async with db_session_factory() as db:
+        f, identity, call = await seed(db)
+        await f.request_run(db, run_id=identity.run_id, force=True)
+        await db.commit()
+    async def never(*args):
+        await asyncio.Event().wait()
+    monkeypatch.setattr(chat_svc, "finalize_run", never)
+    monkeypatch.setattr(w, "attempt_timeout_seconds", lambda settings: 0.01)
+    assert await w.run_one_due(db_session_factory)
+    async with db_session_factory() as db:
+        job = await db.get(ChatRunFinalization, identity.run_id)
+        assert job.state == "pending" and job.last_error_code == "ATTEMPT_TIMEOUT"
+    assert w._execution_budget().active == 0
+
+
+async def test_waiter_cancellation_drains_session_close_before_returning(db_session_factory):
+    from sqlalchemy.ext.asyncio import AsyncSession
+    from app.services.conversation import finalization_worker as w
+    async with db_session_factory() as db:
+        f, identity, call = await seed(db)
+        await db.commit()
+        call_id = call.id
+    closing = asyncio.Event()
+    release = asyncio.Event()
+    closed = asyncio.Event()
+    class SlowClosingSession(AsyncSession):
+        async def close(self):
+            closing.set()
+            await release.wait()
+            await super().close()
+            closed.set()
+    factory = async_sessionmaker(db_session_factory.kw["bind"], class_=SlowClosingSession, expire_on_commit=False)
+    waiting = asyncio.create_task(w.wait_for_call_end(factory, member_id=identity.member_id,
+        call_id=call_id, timeout_seconds=0.1))
+    try:
+        await asyncio.wait_for(closing.wait(), 1)
+        waiting.cancel()
+        await asyncio.sleep(0.01)
+        assert not waiting.done(), "cancel returned while DB close task still owned a connection"
+    finally:
+        release.set()
+        await asyncio.gather(waiting, return_exceptions=True)
+        await asyncio.wait_for(closed.wait(), 1)
+    assert closed.is_set()

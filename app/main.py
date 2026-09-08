@@ -21,6 +21,7 @@ from app.middleware.security_headers import SecurityHeadersMiddleware
 from app.services.character import chat_svc
 from app.services.character.chat_svc_http import ChatSvcRest
 from app.services.chat_stream.capacity import StreamCapacity
+from app.services.common.capacity import CapacityBudgets, install_budgets
 from app.services.chat_stream.opening_audio import OpeningAudioResolver
 from app.services.chat_stream.upstream import ChatSvcUpstream
 
@@ -62,14 +63,15 @@ async def lifespan(app: FastAPI):
     # chat-svc REST(journey 조회·run 열기·정산·턴). SSE 풀과 분리한다 — SSE 풀은
     # `validate_security_settings` 가 스트림+복구 수만큼 커넥션을 보장하는 전용
     # 풀이고, 기본 타임아웃도 read=None 이라 REST 에 그대로 쓰면 위험하다.
-    # limits 는 턴당 수 건 + 배경 정산 수준이라 설정으로 빼지 않고 여기 박는다.
+    # 짧은 REST·원본 조회·정산 예약분의 합은 이 풀의 크기 이하다.
     rest_client = None
     client = None
     worker = None
     try:
+        install_budgets(CapacityBudgets.from_settings(settings))
         rest_client = httpx.AsyncClient(
             timeout=settings.chat_svc_timeout_seconds,
-            limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
+            limits=httpx.Limits(max_connections=settings.chat_rest_http_max_connections, max_keepalive_connections=min(10, settings.chat_rest_http_max_connections)),
         )
         chat_svc.set_transport(ChatSvcRest(rest_client, settings))
         # 저작 오프닝 음성은 같은 REST 풀로 UUID를 해석하고 성공 결과를 캐시한다.
@@ -107,6 +109,7 @@ async def lifespan(app: FastAPI):
             finally:
                 try:
                     chat_svc.set_transport(None)
+                    install_budgets(None)
                     if rest_client is not None:
                         await rest_client.aclose()
                 finally:

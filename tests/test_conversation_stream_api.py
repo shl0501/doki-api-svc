@@ -1191,15 +1191,17 @@ async def test_reconnect_hides_turns_owned_by_another_member_or_character(monkey
 
 
 @pytest.mark.asyncio
-async def test_upstream_error_preserves_trusted_code_and_safe_headers(monkeypatch, maker):
+@pytest.mark.parametrize("code,upstream_status", [
+    ("GENERATION_IN_PROGRESS", 409),
+    ("ASSESSMENT_BACKLOG", 409),
+    ("ASSESSMENT_CAPACITY_EXCEEDED", 503),
+])
+async def test_upstream_error_preserves_trusted_code_and_safe_headers(monkeypatch, maker, code, upstream_status):
     await _seed_turn(maker)
-    error_body = (
-        b'{"detail":{"error":{"code":"GENERATION_IN_PROGRESS",'
-        b'"retryable":true}}}'
-    )
+    error_body = json.dumps({"detail": {"error": {"code": code, "retryable": True}}}).encode()
     upstream = FakeUpstream(
         [error_body],
-        status_code=409,
+        status_code=upstream_status,
         headers={
             "Content-Type": "application/json",
             "Retry-After": "2",
@@ -1229,13 +1231,13 @@ async def test_upstream_error_preserves_trusted_code_and_safe_headers(monkeypatc
     finally:
         get_settings.cache_clear()
 
-    assert response.status_code == 409
+    assert response.status_code == upstream_status
     assert response.headers["content-type"] == "application/json"
     assert response.headers["retry-after"] == "2"
     assert response.headers["x-chat-turn-id"]
     assert "x-rqc-internal-token" not in response.headers
     assert response.json() == {
-        "detail": {"code": "GENERATION_IN_PROGRESS", "retryable": True}
+        "detail": {"code": code, "retryable": True}
     }
     assert upstream.streams[0].closed is True
 
