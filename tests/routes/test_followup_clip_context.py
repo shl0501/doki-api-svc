@@ -81,3 +81,54 @@ async def test_no_run_means_no_boundary(db):
     await _seed(db)
 
     assert await characters_route._current_run_started_at(db, 1, 1) is None
+
+
+@pytest.mark.asyncio
+async def test_old_client_followup_context_reads_chat_reference_body(db, monkeypatch):
+    from app.api.schemas.conversation import FollowupPickRequest
+    from app.services.character import chat_svc
+
+    await _seed(db)
+    now = datetime.now(timezone.utc)
+    db.add(ChatStreamTurn(
+        id="turn-ref", member_id=1, character_id=1, chatting_room_id=1,
+        client_message_id="client-ref", user_message="이번 판",
+        chat_svc_run_id="run-ref", generation_job_id="job-ref", generation_attempt=1,
+        execution_mode="inline", terminal_event_id=55, status="completed", created_at=now,
+    ))
+    await db.flush()
+    ref = ChattingHistory(
+        chatting_room_id=1, sender_type="character", message_type="text", content=None,
+        chat_stream_turn_id="turn-ref", chat_segment_index=0, created_at=now, occurred_at=now,
+    )
+    db.add(ref)
+    await db.commit()
+    contexts = []
+
+    async def source(*_args):
+        return 200, {
+            "runId": "run-ref", "clientMessageId": "client-ref",
+            "generationJobId": "job-ref", "turnNo": 1, "attempt": 1,
+            "executionMode": "inline", "status": "ready", "userMessage": "이번 판",
+            "terminal": {"eventId": 55, "eventType": "output_ready",
+                         "occurredAt": now.isoformat(),
+                         "data": {"turnNo": 1, "attempt": 1,
+                                  "segments": [{"segmentId": "s0", "text": "Chat에만 있는 말"}]}},
+        }
+
+    async def clips(*_args, **_kwargs):
+        return {"reaction": [], "followup": [], "action": []}
+
+    async def pick(_pool, **kwargs):
+        contexts.append(kwargs["context"])
+        return None
+
+    monkeypatch.setattr(chat_svc, "generation_result", source)
+    monkeypatch.setattr(characters_route.clip_service, "call_clips", clips)
+    monkeypatch.setattr(characters_route, "pick_clip", pick)
+    await characters_route.pick_followup_clip(
+        1, FollowupPickRequest(reply_text="방금 답변", stage=1), db=db, member_id=1,
+    )
+    assert "캐릭터: Chat에만 있는 말" in contexts[0]
+    await db.refresh(ref)
+    assert ref.content is None

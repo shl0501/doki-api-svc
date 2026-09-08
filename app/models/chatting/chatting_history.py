@@ -3,7 +3,17 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Optional
 
-from sqlalchemy import BigInteger, DateTime, ForeignKey, Index, String, Text
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    SmallInteger,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.sql import func
 
@@ -28,6 +38,21 @@ class ChattingHistory(Base):
 
     __tablename__ = "chatting_history"
     __table_args__ = (
+        UniqueConstraint(
+            "chat_stream_turn_id",
+            "chat_segment_index",
+            name="uq_chatting_history_stream_turn_segment",
+        ),
+        CheckConstraint(
+            "(chat_stream_turn_id IS NULL AND chat_segment_index IS NULL) OR "
+            "(chat_stream_turn_id IS NOT NULL AND chat_segment_index IS NOT NULL "
+            "AND content IS NULL AND sender_type IS NOT NULL "
+            "AND message_type IS NOT NULL AND "
+            "message_type = 'text' AND "
+            "((chat_segment_index = -1 AND sender_type = 'user') OR "
+            "(chat_segment_index >= 0 AND sender_type = 'character')))",
+            name="ck_chatting_history_stream_reference",
+        ),
         Index("ix_chatting_history_room_created", "chatting_room_id", "created_at"),
         Index(
             "ix_chatting_history_room_occurred_id",
@@ -49,6 +74,17 @@ class ChattingHistory(Base):
         ForeignKey("video_chatting.id", ondelete="SET NULL"),
         index=True,
     )
+    chat_stream_turn_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey(
+            "chat_stream_turn.id",
+            name="fk_chatting_history_stream_turn",
+            ondelete="CASCADE",
+            use_alter=True,
+        ),
+        nullable=True,
+    )
+    chat_segment_index: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
     content: Mapped[Optional[str]] = mapped_column(Text)
     sender_type: Mapped[Optional[str]] = mapped_column(String(50))
     message_type: Mapped[Optional[str]] = mapped_column(String(50))

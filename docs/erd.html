@@ -299,7 +299,7 @@ a { color: var(--accent); }
 
 <!-- ═══════ 3. 채팅 · 영상통화 ═══════ -->
 <h2><span class="section-no">3</span>채팅 · 영상통화 Chatting / Video</h2>
-<p class="section-sub"><strong>채팅과 영상통화는 chatting_history 하나의 로그를 공유합니다.</strong> 통화 시작/종료 시 서버가 시스템 메시지 행(message_type='call_start'|'call_end')을 삽입하고, 클라이언트는 이를 "------- 12:45 통화 시작 -------" 구분선으로 렌더링합니다. 단일 테이블이므로 시간순 커서 페이지네이션이 한 번의 쿼리로 끝납니다. 이에 따라 <strong>video_chatting_history는 삭제</strong>되었습니다.</p>
+<p class="section-sub"><strong>채팅과 영상통화는 chatting_history 하나의 로그를 공유합니다.</strong> 통화 시작/종료 시 서버가 시스템 메시지 행(message_type='call_start'|'call_end')을 삽입하고, 클라이언트는 이를 통화 구분선으로 렌더링합니다. 기존 ID와 시간순 커서는 API에서 관리하며, 새 스트리밍 본문은 Chat 원본을 조회해 응답에 채웁니다. 이에 따라 <strong>video_chatting_history는 삭제</strong>되었습니다.</p>
 
 <div class="erd-grid">
   <div class="tbl">
@@ -320,12 +320,14 @@ a { color: var(--accent); }
       <li class="pk"><span class="cname">id</span><span class="ctype">BIGINT PK</span></li>
       <li class="fk"><span class="cname">chatting_room_id</span><span class="ctype">FK → chatting_room.id</span></li>
       <li><span class="cname">content</span><span class="ctype">TEXT</span></li>
+      <li class="added"><span class="cname">chat_stream_turn_id</span><span class="ctype">FK → chat_stream_turn.id · NULL · CASCADE</span></li>
+      <li class="added"><span class="cname">chat_segment_index</span><span class="ctype">SMALLINT · NULL · 사용자 -1 / 캐릭터 0 이상</span></li>
       <li><span class="cname">sender_type</span><span class="ctype">VARCHAR(50) — 'user'|'character'|<strong>'system'</strong></span></li>
       <li><span class="cname">message_type</span><span class="ctype">VARCHAR(50) — 'text'|<strong>'call_start'|'call_end'</strong></span></li>
       <li class="added"><span class="cname">video_chatting_id</span><span class="ctype">FK → video_chatting.id · NULL</span></li>
       <li class="added"><span class="cname">created_at</span><span class="ctype">TIMESTAMPTZ · 복합 idx(chatting_room_id, created_at)</span></li>
     </ul>
-    <p class="tnote"><strong>채팅+영상통화 공용 로그.</strong> 통화 중 대화도 여기에 기록. 마커 행은 video_chatting_id로 세션과 연결. created_at 없이는 커서 페이지네이션 불가.</p>
+    <p class="tnote"><strong>채팅+영상통화 공용 로그.</strong> 새 스트리밍 행의 content는 NULL이며, 턴·세그먼트 쌍은 UNIQUE입니다. 참조는 text 행에서만 사용합니다. 과거 본문·사진·통화 마커는 그대로 보존합니다. 마커 행은 video_chatting_id로 세션과 연결합니다.</p>
   </div>
 
   <div class="tbl">
@@ -386,6 +388,7 @@ a { color: var(--accent); }
   </div>
 </div>
 <p class="section-sub"><code>chat_stream_turn.video_chatting_id</code>는 nullable FK로 <code>video_chatting.id</code>를 참조합니다(ON DELETE SET NULL, index 포함). 원격 run 생성 전 통화를 고정하여 늦게 도착한 응답이 새 통화에 연결되지 않도록 합니다. 동일 회원·캐릭터의 종료·정산·새 통화·abandon은 공통 잠금 순서를 사용합니다.</p>
+<p class="section-sub">migration 060은 <code>chat_stream_turn.user_message_fingerprint VARCHAR(64)</code>를 추가합니다. 새 요청은 Chat과 동일하게 공백을 정규화한 식별값을 보관하고 <code>user_message</code>에는 빈 문자열을 저장합니다. 이전 요청의 본문 비교는 유지합니다. 참조나 식별값이 저장된 뒤에는 단순 downgrade로 연결 정보를 삭제할 수 없습니다.</p>
 
 <!-- ═══════ 4. 쇼츠 ═══════ -->
 <h2><span class="section-no">4</span>쇼츠 Shorts</h2>

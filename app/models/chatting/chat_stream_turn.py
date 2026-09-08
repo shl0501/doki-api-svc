@@ -113,7 +113,10 @@ class ChatStreamTurn(Base):
     )
     video_chatting_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("video_chatting.id", ondelete="SET NULL"), index=True)
     client_message_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    # New turns keep an empty placeholder plus a verifier. Legacy rows retain their
+    # plaintext and a NULL verifier for rollout-compatible idempotency comparison.
     user_message: Mapped[str] = mapped_column(Text, nullable=False)
+    user_message_fingerprint: Mapped[str | None] = mapped_column(String(64))
     operation_kind: Mapped[StreamOperationKind] = mapped_column(
         String(16),
         nullable=False,

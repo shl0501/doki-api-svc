@@ -606,6 +606,25 @@ async def _run_body(
     return res.json()
 
 
+async def generation_result(
+    member_id: int, run_id: str, client_message_id: str
+) -> tuple[int | None, dict | None]:
+    """Read one finite, stored generation result without starting or waiting for work."""
+    res = await _rest().get(
+        ChatSvcRest.generation_path(run_id, client_message_id),
+        member_id=member_id,
+    )
+    if res is None:
+        return None, None
+    if res.status_code != 200:
+        return res.status_code, None
+    try:
+        body = res.json()
+    except ValueError:
+        return 502, None
+    return 200, body if isinstance(body, dict) else None
+
+
 def _character_lines(body: dict | None) -> list[str]:
     """run 스냅샷에서 캐릭터 대사만. 순수 투영이라 네트워크를 타지 않는다."""
     if not body:

@@ -4,7 +4,7 @@ import random
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.api.deps import get_member_id_allow_dev, get_optional_member_id
 from app.api.schemas.action import CharacterActionItem, CharacterActionListResponse
@@ -35,9 +35,10 @@ from app.services.conversation import service as conversation_service
 from app.models.chatting.chat_stream_turn import ChatStreamTurn
 from app.models.chatting.chatting_history import ChattingHistory
 from app.services.chat_stream.ledger import ChatStreamLedger
+from app.services.chat_stream.retrieval import hydrate_history
 from datetime import datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from app.services.character import clip_picker
 from app.services.character.clip_picker import pick_clip
 from app.services.observability import events
@@ -368,7 +369,10 @@ async def pick_followup_clip(
             stmt = select(ChattingHistory).where(
                 ChattingHistory.chatting_room_id == room.id,
                 ChattingHistory.sender_type.in_(("user", "character")),
-                ChattingHistory.content.is_not(None),
+                or_(
+                    ChattingHistory.content.is_not(None),
+                    ChattingHistory.chat_stream_turn_id.is_not(None),
+                ),
             )
             if since is not None:
                 stmt = stmt.where(ChattingHistory.created_at >= since)
@@ -377,6 +381,12 @@ async def pick_followup_clip(
                     stmt.order_by(ChattingHistory.created_at.desc()).limit(10)
                 )
             ).scalars().all()
+            if any(row.chat_stream_turn_id is not None for row in rows):
+                session_factory = async_sessionmaker(db.bind, expire_on_commit=False)
+                await db.commit()
+                rows = await hydrate_history(
+                    session_factory, rows, member_id=member_id
+                )
             for h in reversed(rows):
                 who = "유저" if h.sender_type == "user" else "캐릭터"
                 lines.append(f"{who}: {h.content}")

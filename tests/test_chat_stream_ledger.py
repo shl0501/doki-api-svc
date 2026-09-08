@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 from datetime import datetime
 import json
 from pathlib import Path
@@ -111,6 +112,9 @@ def test_chat_stream_turn_schema_and_migration_chain():
     assert isinstance(columns.client_message_id.type, String)
     assert columns.client_message_id.type.length == 128
     assert isinstance(columns.user_message.type, Text)
+    assert columns.user_message.nullable is False
+    assert isinstance(columns.user_message_fingerprint.type, String)
+    assert columns.user_message_fingerprint.type.length == 64
     assert isinstance(columns.chat_svc_run_id.type, String)
     assert columns.chat_svc_run_id.type.length == 128
     assert isinstance(columns.generation_job_id.type, String)
@@ -194,7 +198,10 @@ async def test_admit_normalizes_and_replays_by_member_client_id(db):
     assert result.created is True
     assert result.turn.status == StreamTurnStatus.PENDING
     assert result.turn.client_message_id == "m-1"
-    assert result.turn.user_message == "안녕"
+    assert result.turn.user_message == ""
+    assert result.turn.user_message_fingerprint == hashlib.sha256(
+        "안녕".encode()
+    ).hexdigest()
 
     replay = await ChatStreamLedger.admit(
         db,
@@ -206,6 +213,33 @@ async def test_admit_normalizes_and_replays_by_member_client_id(db):
     )
     assert replay.created is False
     assert replay.turn.id == result.turn.id
+
+
+async def test_new_turn_identity_canonicalizes_internal_whitespace(db):
+    member, character, room = await _seed_room(db, nickname="owner")
+    result = await ChatStreamLedger.admit(
+        db,
+        member_id=member.id,
+        character_id=character.id,
+        chatting_room_id=room.id,
+        client_message_id="m-whitespace",
+        user_message=" hello\n\twide   world ",
+    )
+
+    replay = await ChatStreamLedger.admit(
+        db,
+        member_id=member.id,
+        character_id=character.id,
+        chatting_room_id=room.id,
+        client_message_id="m-whitespace",
+        user_message="hello wide world",
+    )
+
+    assert replay.created is False
+    assert replay.turn.id == result.turn.id
+    assert result.turn.user_message_fingerprint == hashlib.sha256(
+        "hello wide world".encode()
+    ).hexdigest()
 
 
 async def test_admit_rejects_reusing_client_message_id_for_different_request(db):

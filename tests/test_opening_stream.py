@@ -21,6 +21,7 @@ from app.db.base import Base
 from app.main import create_app
 from app.models.character.character import Character
 from app.models.character.character_chapter import CharacterChapter
+from app.models.chatting.chat_stream_turn import ChatStreamTurn
 from app.models.chatting.chatting_history import ChattingHistory
 from app.models.chatting.chatting_room import ChattingRoom
 from app.models.member.member import Member
@@ -316,8 +317,11 @@ async def test_opening_persistence_is_character_only_and_late_opening_is_skipped
         rows = list(
             await db.scalars(select(ChattingHistory).order_by(ChattingHistory.id))
         )
-        assert [(row.sender_type, row.content) for row in rows] == [
-            ("character", "first opening")
+        assert [
+            (row.sender_type, row.content, row.chat_stream_turn_id, row.chat_segment_index)
+            for row in rows
+        ] == [
+            ("character", None, opening.turn.id, 0)
         ]
         assert rows[0].occurred_at is not None
         assert rows[0].occurred_at.replace(tzinfo=timezone.utc) == (
@@ -360,7 +364,7 @@ async def test_opening_persistence_is_character_only_and_late_opening_is_skipped
                 select(ChattingHistory.content).order_by(ChattingHistory.id)
             )
         )
-    assert contents == ["first opening"]
+    assert contents == [None]
 
 
 @pytest.mark.asyncio
@@ -470,6 +474,113 @@ async def test_opening_route_relays_canonical_output_without_persisting(
     async with maker() as db:
         histories = list(await db.scalars(select(ChattingHistory)))
     assert histories == []
+
+
+@pytest.mark.asyncio
+async def test_retryable_opening_advances_and_persists_one_character_reference(
+    monkeypatch, maker
+):
+    member_id, character_id, room_id = await _seed_room(maker)
+    run_id = "run-opening-retry"
+    async with maker() as db:
+        admitted = await ChatStreamLedger.admit(
+            db,
+            member_id=member_id,
+            character_id=character_id,
+            chatting_room_id=room_id,
+            client_message_id=_opening_client_message_id(run_id),
+            user_message="",
+            operation_kind=StreamOperationKind.OPENING,
+        )
+        turn = admitted.turn
+        turn.chat_svc_run_id = run_id
+        turn.generation_job_id = "job-opening-1"
+        turn.generation_attempt = 1
+        turn.execution_mode = "worker"
+        turn.status = "failed"
+        turn.last_event_id = 2
+        turn.terminal_event_id = 2
+        turn.failure_code = "TEMP"
+        turn.failure_retryable = True
+        await db.commit()
+        turn_id = turn.id
+
+    upstream = _OpeningUpstream(
+        [
+            (
+                b'id: 3\nevent: accepted\ndata: {"generationJobId":"job-opening-2",'
+                b'"turnNo":0,"status":"accepted","attempt":2,'
+                b'"executionMode":"worker"}\n\n'
+            ),
+            (
+                b'id: 4\nevent: output_ready\ndata: {"generationJobId":"job-opening-2",'
+                b'"turnNo":0,"attempt":2,"segments":['
+                b'{"segmentId":"segment-2","text":"recovered opening"}],'
+                b'"source":"generated"}\n\n'
+            )
+        ]
+    )
+
+    async def ensure_run(member_id, ledger_character_id, character_uid):  # noqa: ARG001
+        return run_id
+
+    async def generation_result(member_id, received_run_id, client_message_id):
+        return 200, {
+            "runId": received_run_id,
+            "clientMessageId": client_message_id,
+            "generationJobId": "job-opening-2",
+            "turnNo": 0,
+            "attempt": 2,
+            "executionMode": "worker",
+            "status": "ready",
+            "userMessage": None,
+            "terminal": {
+                "eventId": 4,
+                "eventType": "output_ready",
+                "occurredAt": "2026-09-04T09:31:00Z",
+                "data": {
+                    "turnNo": 0,
+                    "source": "generated",
+                    "segments": [
+                        {"segmentId": "segment-2", "text": "recovered opening"}
+                    ],
+                },
+            },
+        }
+
+    monkeypatch.setenv("CHAT_STREAM_ENABLED", "true")
+    monkeypatch.setattr(conversation_stream, "AsyncSessionLocal", maker)
+    monkeypatch.setattr(conversation_stream.chat_svc, "ensure_run", ensure_run)
+    monkeypatch.setattr(
+        conversation_stream.chat_svc, "generation_result", generation_result
+    )
+    from app.config import get_settings
+
+    get_settings.cache_clear()
+    app = create_app()
+    app.state.chat_stream_upstream = upstream
+    app.state.chat_stream_capacity = StreamCapacity(limit=1)
+    app.dependency_overrides[get_stream_member_id] = lambda: 42
+    try:
+        response = await _request(app, "POST", OPENING_PATH, json={})
+    finally:
+        get_settings.cache_clear()
+
+    assert response.status_code == 200
+    async with maker() as db:
+        turn = await db.get(ChatStreamTurn, turn_id)
+        rows = list(
+            await db.scalars(
+                select(ChattingHistory).where(
+                    ChattingHistory.chat_stream_turn_id == turn_id
+                )
+            )
+        )
+    assert turn.status == "completed"
+    assert turn.generation_attempt == 2
+    assert [
+        (row.sender_type, row.content, row.chat_segment_index) for row in rows
+    ] == [("character", None, 0)]
 
 
 @pytest.mark.asyncio

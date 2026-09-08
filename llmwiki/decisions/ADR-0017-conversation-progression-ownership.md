@@ -23,6 +23,8 @@ applies_to:
   - "scripts/seed.py"
 source_refs:
   - kind: "raw"
+    path: "llmwiki/raw/2026-09-08-chat-history-retrieval-simplification.md"
+  - kind: "raw"
     path: "llmwiki/raw/2026-09-07-durable-call-finalization.md"
   - kind: "human"
     ref: "사용자 결정 — 사용자가 그 캐릭터의 관계진행정도는 api-svc가 가진다. chat-svc는 run 결과로 관계가 진행되는지 판정만 하고, 관계 진행상황에 따라 출력값을 조절하는 역할을 하는거지 (2026-09-05)"
@@ -41,7 +43,7 @@ related_docs:
   - "ADR-0016-clip-stage-sets.md"
 verification: "corroborated"
 created_at: "2026-09-05"
-updated_at: "2026-09-07"
+updated_at: "2026-09-08"
 review_after: "2027-03-05"
 ---
 # Context
@@ -253,6 +255,28 @@ api-svc migration `059_durable_call_finalization`을 애플리케이션보다 �
 
 재시도 횟수는 제한하지 않고 간격을 최대 60초로 제한한다. 외부 장애가 지속되면 완료도 지연되므로 작업의 대기 시간과 오류 원인을 운영에서 관찰해야 한다. 배포·실제 iOS 종단 검증은 코드 및 격리 DB 검증과 별도로 수행한다.
 
+# Chat-Owned History Retrieval (2026-09-08 Amendment)
+
+이미 Chat에 커밋된 대화를 다시 보여주는 요구에는 대화 본문 복제와 전달 워커가 필요하지 않다는 사용자 피드백을 반영한다. Chat이 새 스트리밍 대화 본문을 보관하며, API는 이력·목록·구버전 클립 맥락을 반환할 때 원본을 조회한다. API의 기존 정수 메시지 ID, 커서, 사진과 통화 마커는 유지한다.
+
+## Reference Metadata And Request Identity
+
+`chatting_history.chat_stream_turn_id`와 `chat_segment_index`는 Chat의 원본을 가리킨다. 사용자 본문은 -1, 캐릭터 세그먼트는 0부터 연결하며 참조 행의 `content`는 NULL이다. 같은 턴·인덱스는 한 행만 생성한다. 과거 행은 기존 본문과 ID를 그대로 유지하고 추측에 의한 일괄 연결이나 삭제를 하지 않는다. 기존 비스트리밍 생성 계약도 이번 변경 범위에 포함하지 않는다.
+
+새 `chat_stream_turn`은 본문 대신 `user_message_fingerprint`를 저장한다. 공백은 Chat과 동일하게 정규화하며, 같은 키에 다른 요청이 들어오면 기존 충돌 계약을 적용한다. 원본 요청은 upstream 전송에만 일시적으로 사용한다. 이전 원장에 저장된 본문은 기존 재요청 비교 규칙을 유지한다.
+
+## Finite Read And Autonomous Completion
+
+`GET /v1/runs/{run_id}/generation?clientMessageId=...`은 소유권을 확인한 뒤 현재 생성 시도와 해당 terminal을 일관된 스냅샷으로 반환한다. 응답에는 확정 세그먼트와 원본 이벤트 시각이 들어가며 조회 자체는 생성이나 재시도를 시작하지 않는다. API는 미완료 턴의 참조·제어 상태를 멱등 반영하고, 본문은 ORM 밖의 응답 객체에만 채운다. 필요한 원본을 읽을 수 없으면 빈 본문 대신 재시도 가능한 503을 반환한다.
+
+API는 메시지 생성 요청을 보내기 전에 정확한 run의 확인 작업을 기존 `chat_run_finalization`에 기록한다. 기존 정산 작업자가 미완료 생성 상태를 조회한 뒤 자동 정산 여부를 판단하므로, SSE 완료 응답이 유실되고 사용자가 돌아오지 않아도 진행할 수 있다. 한 번에 확인할 턴 수와 동시 조회 수를 제한하고 그 호출 시간을 lease에 포함한다. 명시적 종료와 abandon의 기존 동작을 유지한다. API에만 등록되고 Chat에 도착하지 않은 요청은 자동 확인이 계속 대기할 수 있으며, 명시적 종료·abandon을 통한 run 정리가 필요할 수 있다.
+
+## Migration And Retirement
+
+migration `060_chat_history_refs`를 새 API 코드보다 먼저 적용한다. 전환 중에는 새 생성 요청 유입을 잠시 중단하고 진행 중 요청의 완료 반영을 확인한다. Chat 조회 endpoint를 제공한 뒤 API를 전환하고 기존 전달 worker를 종료하며, 새 조회·정산 경로를 확인한 후 요청을 재개한다. 과도기 내부 terminal 수신 경로도 참조만 기록한다. Chat은 새 전달 큐를 등록하지 않으며 전용 worker와 실행 설정을 제거한다. 기존 전달 테이블과 migration은 보존한다.
+
+참조 행이 생긴 이후에는 연결 컬럼을 삭제하는 단순 downgrade를 허용하지 않는다. 이전 API는 NULL 본문을 해석하지 못하므로 롤백 시 원본 연결과 본문 복원 방안을 먼저 준비해야 한다. Chat 장애 시 새 본문 조회도 영향을 받는 것이 이 설계의 비용이다. 실제 서비스 배포와 운영 데이터 정리는 코드 검증과 별도로 수행한다.
+
 # Must Preserve
 
 - **엔진은 "그 사용자는 자격이 없다"를 말하지 않는다.** 거절은 "내가 그 상태를 만들 수 없다"일 때만이다.
@@ -276,6 +300,7 @@ api-svc migration `059_durable_call_finalization`을 애플리케이션보다 �
 - [Durable finalization design](../../docs/superpowers/specs/2026-09-07-durable-finalization-design.md)은 이 변경의 범위와 검증 조건을 기록한다.
 
 - api-svc: `app/services/character/availability.py`, `app/services/character/chat_svc.py`, `app/services/chat_stream/context.py`, `app/models/character/character_chapter.py`, `alembic/versions/052_character_chapter_mode.py`, `scripts/seed.py`, `data/seed/content.json`
-- chat-svc: `src/relationship_quest_chat/application/journey.py`, `application/chapter_close.py`, `application/run_query.py`, `application/catalog.py`, `domain/chapter/contract.py`, `domain/chapter/transcript.py`, `terminal_delivery_worker/`, `adapters/outbound/api_svc.py`, `CLAUDE.md` §9-26·§9-27
+- chat-svc는 `src/relationship_quest_chat/application/run_query.py`, `adapters/http/app.py`, `domain/chapter/transcript.py`에서 원본 조회와 생성 결과를 제공한다. 전용 `terminal_delivery_worker/`와 `adapters/outbound/api_svc.py`는 제거한다.
+- api-svc의 참조 이력은 `app/services/chat_stream/retrieval.py`, `app/services/chat_stream/persistence.py`, `alembic/versions/060_chat_history_references.py`를 참조한다.
 - [ADR-0015](ADR-0015-relationship-stage-progression.md) — 이 문서가 대체한다. [ADR-0008](ADR-0008-character-chat-port.md) — chat-svc 위임 포트. [ADR-0016](ADR-0016-clip-stage-sets.md) — 단계별 클립 세트가 이 진행 값을 읽는다.
 - 정정 대상: chat-svc `docs/superpowers/specs/2026-08-31-character-chapter-uid-canonical-identity-design.md` §12("여자친구인 캐릭터"의 정본을 journey로 서술) — 이 ADR이 대체한다.

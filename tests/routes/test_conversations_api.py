@@ -16,7 +16,9 @@ from app.models.member.member import Member
 from app.models.member.member_character import MemberCharacter
 from app.models.chatting.video_chatting import VideoChatting
 from app.services.auth import create_access_token
+from app.services.character import chat_svc
 from app.services.character.chat_svc import Settlement
+from app.services.chat_stream.ledger import ChatStreamLedger
 
 
 def _auth(mid):
@@ -75,6 +77,136 @@ async def test_messages_time_ordered(client, db):
     msgs = r.json()["messages"]
     assert [m["content"] for m in msgs] == ["안녕", "반가워"]
     assert msgs[0]["role"] == "user"
+
+
+async def test_public_history_and_preview_hydrate_stream_references(
+    client, db, monkeypatch
+):
+    await _room(db)
+    admitted = await ChatStreamLedger.admit(
+        db,
+        member_id=1,
+        character_id=1,
+        chatting_room_id=1,
+        client_message_id="client/with%path",
+        user_message="hello\n  wide world",
+    )
+    turn = admitted.turn
+    turn.chat_svc_run_id = "run-1"
+    turn.generation_job_id = "job-1"
+    turn.generation_attempt = 1
+    turn.execution_mode = "inline"
+    turn.status = "completed"
+    turn.last_event_id = 7
+    turn.terminal_event_id = 7
+    db.add_all(
+        [
+            ChattingHistory(
+                chatting_room_id=1,
+                chat_stream_turn_id=turn.id,
+                chat_segment_index=-1,
+                sender_type="user",
+                message_type="text",
+                content=None,
+                occurred_at=datetime(2026, 9, 4, 12, 0, tzinfo=timezone.utc),
+            ),
+            ChattingHistory(
+                chatting_room_id=1,
+                chat_stream_turn_id=turn.id,
+                chat_segment_index=0,
+                sender_type="character",
+                message_type="text",
+                content=None,
+                occurred_at=datetime(2026, 9, 4, 12, 0, tzinfo=timezone.utc),
+            ),
+        ]
+    )
+    await db.commit()
+
+    async def lookup(member_id, run_id, client_message_id):
+        assert (member_id, run_id, client_message_id) == (
+            1,
+            "run-1",
+            "client/with%path",
+        )
+        return 200, {
+            "runId": "run-1",
+            "clientMessageId": "client/with%path",
+            "generationJobId": "job-1",
+            "turnNo": 1,
+            "attempt": 1,
+            "executionMode": "inline",
+            "status": "ready",
+            "userMessage": "hello wide world",
+            "terminal": {
+                "eventId": 7,
+                "eventType": "output_ready",
+                "occurredAt": "2026-09-04T12:00:00Z",
+                "data": {
+                    "turnNo": 1,
+                    "segments": [{"segmentId": "s-1", "text": "reply"}],
+                },
+            },
+        }
+
+    monkeypatch.setattr(chat_svc, "generation_result", lookup)
+    messages = await client.get(
+        "/api/v1/conversations/1/messages", headers=_auth(1)
+    )
+    conversations = await client.get("/api/v1/conversations", headers=_auth(1))
+
+    assert messages.status_code == 200
+    assert [item["content"] for item in messages.json()["messages"]] == [
+        "hello wide world",
+        "reply",
+    ]
+    assert conversations.status_code == 200
+    assert conversations.json()["conversations"][0]["preview"] == "reply"
+    stored = list(
+        await db.scalars(
+            select(ChattingHistory).order_by(ChattingHistory.chat_segment_index)
+        )
+    )
+    assert [row.content for row in stored] == [None, None]
+
+
+async def test_pending_turn_missing_in_chat_does_not_hide_legacy_history(
+    client, db, monkeypatch
+):
+    await _room(db)
+    db.add(
+        ChattingHistory(
+            id=1,
+            chatting_room_id=1,
+            sender_type="character",
+            message_type="text",
+            content="older history",
+            created_at=datetime(2026, 9, 4, 12, 0, tzinfo=timezone.utc),
+        )
+    )
+    admitted = await ChatStreamLedger.admit(
+        db,
+        member_id=1,
+        character_id=1,
+        chatting_room_id=1,
+        client_message_id="not-dispatched",
+        user_message="new message",
+    )
+    admitted.turn.chat_svc_run_id = "run-not-dispatched"
+    await db.commit()
+
+    async def missing(member_id, run_id, client_message_id):  # noqa: ARG001
+        return 404, None
+
+    monkeypatch.setattr(chat_svc, "generation_result", missing)
+    response = await client.get(
+        "/api/v1/conversations/1/messages", headers=_auth(1)
+    )
+
+    assert response.status_code == 200
+    assert [item["content"] for item in response.json()["messages"]] == [
+        "older history"
+    ]
 
 
 async def test_messages_are_ordered_by_occurrence_not_insert_time(client, db):

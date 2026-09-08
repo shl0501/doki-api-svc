@@ -461,3 +461,21 @@ ALTER TABLE chat_stream_turn ADD COLUMN video_chatting_id BIGINT;
 ALTER TABLE chat_stream_turn ADD CONSTRAINT fk_chat_stream_turn_video_chatting
     FOREIGN KEY (video_chatting_id) REFERENCES video_chatting(id) ON DELETE SET NULL;
 CREATE INDEX ix_chat_stream_turn_video_chatting_id ON chat_stream_turn(video_chatting_id);
+
+-- Chat-owned history references (2026-09-08, migration 060).
+-- Existing rows retain their bodies; new streaming rows store references only.
+ALTER TABLE chat_stream_turn ADD COLUMN user_message_fingerprint VARCHAR(64);
+ALTER TABLE chatting_history ADD COLUMN chat_stream_turn_id VARCHAR(36);
+ALTER TABLE chatting_history ADD COLUMN chat_segment_index SMALLINT;
+ALTER TABLE chatting_history ADD CONSTRAINT fk_chatting_history_stream_turn
+    FOREIGN KEY (chat_stream_turn_id) REFERENCES chat_stream_turn(id) ON DELETE CASCADE;
+ALTER TABLE chatting_history ADD CONSTRAINT uq_chatting_history_stream_turn_segment
+    UNIQUE (chat_stream_turn_id, chat_segment_index);
+ALTER TABLE chatting_history ADD CONSTRAINT ck_chatting_history_stream_reference CHECK (
+    (chat_stream_turn_id IS NULL AND chat_segment_index IS NULL) OR
+    (chat_stream_turn_id IS NOT NULL AND chat_segment_index IS NOT NULL
+     AND content IS NULL AND sender_type IS NOT NULL AND message_type IS NOT NULL
+     AND message_type = 'text' AND
+     ((chat_segment_index = -1 AND sender_type = 'user') OR
+      (chat_segment_index >= 0 AND sender_type = 'character')))
+);

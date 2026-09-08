@@ -108,6 +108,18 @@ def _terminal_without_judgment(body):
     )
 
 
+async def _completed_turns_available(session_factory, claim):
+    from app.services.chat_stream.retrieval import reconcile_turns
+
+    return await reconcile_turns(
+        session_factory,
+        member_id=claim.identity.member_id,
+        character_id=claim.identity.character_id,
+        run_id=claim.identity.run_id,
+        strict=False,
+    )
+
+
 async def process_claim(session_factory, claim):
     started = time.monotonic()
     outcome = AttemptOutcome.RETRY
@@ -146,6 +158,8 @@ async def process_claim(session_factory, claim):
             outcome = await _retire_unjudged(session_factory, claim)
             return outcome
         if not claim.force_finalize:
+            if not await _completed_turns_available(session_factory, claim):
+                return await _retry(session_factory, claim, "GENERATION_PENDING")
             body = await _read_run(session_factory, claim)
             if body is None:
                 return await _retry(session_factory, claim, "RUN_UNAVAILABLE")
@@ -215,12 +229,22 @@ async def process_claim(session_factory, claim):
 
 
 async def run_one_due(session_factory, *, run_id=None):
-    # Normal attempts may perform three turn-timeout calls. Cleanup also includes
+    from app.services.chat_stream.retrieval import (
+        MAX_LOOKUP_CONCURRENCY,
+        MAX_RECONCILE_TURNS,
+    )
+
+    # Automatic attempts first recover one bounded batch of generation metadata.
+    # Normal attempts may then perform three turn-timeout calls. Cleanup includes
     # close_run_on_exit's own GET and POST, which use the ordinary REST timeout.
     settings = get_settings()
+    lookup_batches = (
+        MAX_RECONCILE_TURNS + MAX_LOOKUP_CONCURRENCY - 1
+    ) // MAX_LOOKUP_CONCURRENCY
     lease = max(
         90.0,
-        3 * settings.chat_svc_turn_timeout_seconds + 30.0,
+        lookup_batches * settings.chat_svc_timeout_seconds
+        + 3 * settings.chat_svc_turn_timeout_seconds + 30.0,
         2 * settings.chat_svc_turn_timeout_seconds
         + 2 * settings.chat_svc_timeout_seconds
         + 30.0,

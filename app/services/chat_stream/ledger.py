@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from enum import StrEnum
 
 from sqlalchemy import case, delete, select, update
-from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.chatting.chat_stream_turn import ChatStreamTurn
 from app.services.chat_stream.types import (
@@ -48,6 +49,12 @@ def _touch(turn: ChatStreamTurn) -> None:
     turn.updated_at = datetime.now(timezone.utc)
 
 
+def user_message_fingerprint(value: str) -> str:
+    # chat-svc uses this whitespace canonicalization for generation identity.
+    # Matching it keeps API retries and finite-result ownership checks aligned.
+    return hashlib.sha256(" ".join(value.split()).encode()).hexdigest()
+
+
 async def _get_turn(db: AsyncSession, turn_id: str) -> ChatStreamTurn:
     turn = await db.get(ChatStreamTurn, turn_id)
     if turn is None:
@@ -78,10 +85,15 @@ class ChatStreamLedger:
         )
         if existing is None:
             return None
+        same_message = (
+            existing.user_message_fingerprint == user_message_fingerprint(normalized_message)
+            if existing.user_message_fingerprint is not None
+            else existing.user_message == normalized_message
+        )
         if (
             existing.character_id != character_id
             or existing.chatting_room_id != chatting_room_id
-            or existing.user_message != normalized_message
+            or not same_message
             or existing.operation_kind != operation_kind
         ):
             raise ClientMessageIdReused(normalized_id)
@@ -122,7 +134,8 @@ class ChatStreamLedger:
             character_id=character_id,
             chatting_room_id=chatting_room_id,
             client_message_id=normalized_id,
-            user_message=normalized_message,
+            user_message="",
+            user_message_fingerprint=user_message_fingerprint(normalized_message),
             operation_kind=operation_kind,
             status=StreamTurnStatus.PENDING,
             video_chatting_id=video_chatting_id,
@@ -155,6 +168,52 @@ class ChatStreamLedger:
         _touch(turn)
         await db.flush()
         return turn
+
+    @staticmethod
+    async def mark_retry_submitted(
+        db: AsyncSession, *, turn: ChatStreamTurn
+    ) -> bool:
+        """Make an authorized retry sweepable before remote dispatch.
+
+        The last failed attempt identity stays intact until Chat confirms the
+        next attempt. `pending` plus the retained retryable failure is the
+        durable marker that reconciliation must wait for a newer attempt.
+        """
+        if not (
+            turn.status == StreamTurnStatus.FAILED.value
+            and turn.failure_retryable is True
+        ):
+            return False
+        turn.status = StreamTurnStatus.PENDING
+        _touch(turn)
+        await db.flush()
+        return True
+
+    @staticmethod
+    async def cancel_retry_submission(
+        db: AsyncSession,
+        *,
+        turn_id: str,
+        generation_job_id: str,
+        generation_attempt: int,
+        terminal_event_id: int,
+    ) -> bool:
+        result = await db.execute(
+            update(ChatStreamTurn)
+            .where(
+                ChatStreamTurn.id == turn_id,
+                ChatStreamTurn.status == StreamTurnStatus.PENDING.value,
+                ChatStreamTurn.failure_retryable.is_(True),
+                ChatStreamTurn.generation_job_id == generation_job_id,
+                ChatStreamTurn.generation_attempt == generation_attempt,
+                ChatStreamTurn.terminal_event_id == terminal_event_id,
+            )
+            .values(
+                status=StreamTurnStatus.FAILED.value,
+                updated_at=datetime.now(timezone.utc),
+            )
+        )
+        return bool(result.rowcount)
 
     @staticmethod
     async def delete_unbound(
@@ -295,7 +354,7 @@ class ChatStreamLedger:
             ):
                 raise InvalidLedgerTransition("initial accepted identity conflicts")
         elif not (
-            turn.status == StreamTurnStatus.FAILED
+            turn.status in (StreamTurnStatus.FAILED, StreamTurnStatus.PENDING)
             and turn.failure_retryable is True
             and attempt == current_attempt + 1
         ):

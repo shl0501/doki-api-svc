@@ -354,7 +354,8 @@ async def test_terminal_job_and_history_rollback_together(
         )
     async with db_session_factory() as db:
         assert (await db.get(ChatStreamTurn, turn_id)).status == "pending"
-        assert (await db.get(ChatRunFinalization, "run-A")).request_version == 0
+        # The pre-dispatch check survives; the terminal's extra request rolled back.
+        assert (await db.get(ChatRunFinalization, "run-A")).request_version == 1
         assert await db.scalar(select(func.count()).select_from(ChattingHistory)) == 0
     monkeypatch.setattr(f, "request_terminal_check", real)
     first = await persist_terminal_attempt(
@@ -375,7 +376,7 @@ async def test_terminal_job_and_history_rollback_together(
     )
     assert first.persistence.value == "new" and second.persistence.value == "replay"
     async with db_session_factory() as db:
-        assert (await db.get(ChatRunFinalization, "run-A")).request_version == 1
+        assert (await db.get(ChatRunFinalization, "run-A")).request_version == 2
 
 
 async def test_free_chat_end_is_unavailable_without_blocking_abandon(db):

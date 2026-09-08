@@ -52,11 +52,7 @@ async def persist_terminal(
     *,
     occurred_at: datetime,
 ) -> TerminalPersistenceOutcome:
-    """Commit one terminal frame delivered by chat-svc's outbox worker.
-
-    The relay never writes history; this is the only path that turns a stream
-    result into platform state, so it is idempotent per (turn, attempt, job).
-    """
+    """Commit one terminal frame, idempotently, for a bound stream turn."""
     _validate_terminal_frame(frame)
 
     async with session_factory() as db:
@@ -143,6 +139,29 @@ async def _persist_terminal_locked(
     frame: NormalizedStreamFrame,
     occurred_at: datetime,
 ) -> TerminalPersistenceOutcome:
+    if (
+        turn.status == StreamTurnStatus.PENDING
+        and turn.failure_retryable is True
+        and frame.attempt == turn.generation_attempt
+    ):
+        # A retry was admitted after this known failure. A delayed compatibility
+        # delivery of the old terminal must not erase the durable pending-retry
+        # marker before Chat exposes the next attempt.
+        if (
+            frame.event == "failed"
+            and frame.generation_job_id == turn.generation_job_id
+            and frame.event_id == turn.terminal_event_id
+        ):
+            _validate_terminal_operation(turn, event=frame.event, data=frame.data)
+            if (
+                _required_failure_code(frame.data) != turn.failure_code
+                or _required_retryable(frame.data) is not turn.failure_retryable
+            ):
+                raise GenerationIdentityConflict(
+                    "retry intent failure payload conflicts"
+                )
+            return TerminalPersistenceOutcome.REPLAY
+        raise GenerationIdentityConflict("retry intent terminal identity conflicts")
     if frame.attempt != turn.generation_attempt:
         return TerminalPersistenceOutcome.REJECTED
     if frame.generation_job_id != turn.generation_job_id:
@@ -288,19 +307,23 @@ async def _insert_output_ready_history(
             chatting_room_id=room.id,
             sender_type="user",
             message_type="text",
-            content=turn.user_message,
+            content=None,
+            chat_stream_turn_id=turn.id,
+            chat_segment_index=-1,
             occurred_at=turn.created_at,
         )
         db.add(user_history)
         await db.flush()
 
     final_character_row: ChattingHistory | None = None
-    for output_text in texts:
+    for segment_index, _output_text in enumerate(texts):
         final_character_row = ChattingHistory(
             chatting_room_id=room.id,
             sender_type="character",
             message_type="text",
-            content=output_text,
+            content=None,
+            chat_stream_turn_id=turn.id,
+            chat_segment_index=segment_index,
             occurred_at=occurred_at,
         )
         db.add(final_character_row)

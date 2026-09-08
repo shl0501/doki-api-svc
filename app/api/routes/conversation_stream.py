@@ -21,6 +21,7 @@ from app.services.conversation import finalization
 from app.services.chat_stream.capacity import ChatStreamCapacityExceeded, StreamLease
 from app.services.chat_stream.context import StreamContext, resolve_stream_context
 from app.services.chat_stream.ledger import ChatStreamLedger, ClientMessageIdReused
+from app.services.chat_stream.retrieval import cancel_rejected_retry, reconcile_turns
 from app.services.chat_stream.sse import iter_sse_frames, normalize_public_frame
 from app.services.chat_stream.types import (
     GenerationExecutionMode,
@@ -45,15 +46,21 @@ router = APIRouter(prefix="/api/v1", tags=["conversation-stream"])
 logger = logging.getLogger(__name__)
 _MAX_LAST_EVENT_ID = 2**63 - 1
 _MAX_LAST_EVENT_ID_TEXT = str(_MAX_LAST_EVENT_ID)
+_IMMUTABLE_RETRY_REJECTIONS = frozenset(
+    {
+        "IDEMPOTENCY_KEY_REUSED",
+        "OPENING_WINDOW_CLOSED",
+        "TURN_SUPERSEDED",
+    }
+)
 
 
 @dataclass(slots=True)
 class _RelayState:
     """중계 한 건이 들고 있는 프로세스 지역 상태.
 
-    전부 로그·계약 검증용이다. 여기 있는 값은 어느 것도 정합성의 정본이 아니다 —
-    턴의 최종 결과는 chat-svc outbox 가 `/internal/chat-stream/turns/terminal` 로
-    밀어 넣고, 중계는 바이트만 흘린다. 그래서 중계 프로세스가 죽어도 되살릴 게 없다.
+    전부 로그·계약 검증용이다. 여기 있는 값은 어느 것도 정합성의 정본이 아니다.
+    턴의 최종 결과는 Chat의 유한 조회에서 다시 읽을 수 있다.
     """
 
     contract: RelayContractState
@@ -74,6 +81,7 @@ class _TurnBinding:
     generation_attempt: int
     execution_mode: GenerationExecutionMode | None
     last_event_id: int
+    terminal_event_id: int | None
     failure_retryable: bool | None
     status: str
     created: bool
@@ -95,6 +103,7 @@ def _turn_binding(turn, *, created: bool) -> _TurnBinding:
         generation_attempt=turn.generation_attempt,
         execution_mode=mode,
         last_event_id=turn.last_event_id,
+        terminal_event_id=turn.terminal_event_id,
         failure_retryable=turn.failure_retryable,
         status=str(turn.status),
         created=created,
@@ -181,6 +190,13 @@ async def _admit_turn(
                 status.HTTP_409_CONFLICT, "CLIENT_MESSAGE_ID_REUSED"
             ) from exc
         turn = result.turn
+        retry_submitted = (
+            not result.created
+            and await ChatStreamLedger.mark_retry_submitted(db, turn=turn)
+        )
+        if retry_submitted:
+            assert turn.chat_svc_run_id is not None
+            await finalization.request_run(db, run_id=turn.chat_svc_run_id)
         await db.commit()
         return _turn_binding(turn, created=result.created)
 
@@ -214,6 +230,8 @@ async def _admit_opening(
             raise _coded_error(
                 status.HTTP_409_CONFLICT, "CLIENT_MESSAGE_ID_REUSED"
             ) from exc
+        if not result.created:
+            await ChatStreamLedger.mark_retry_submitted(db, turn=result.turn)
         await db.commit()
         return _turn_binding(result.turn, created=result.created)
 
@@ -247,6 +265,39 @@ async def _delete_unbound_turn(
         return deleted
 
 
+async def _cancel_retry_submission(binding: _TurnBinding) -> None:
+    if binding.failure_retryable is not True:
+        return
+    await cancel_rejected_retry(AsyncSessionLocal, binding.turn_id)
+
+
+async def _restore_immutable_retry_rejection(binding: _TurnBinding) -> None:
+    if (
+        binding.failure_retryable is not True
+        or binding.generation_job_id is None
+        or binding.terminal_event_id is None
+    ):
+        return
+    async with AsyncSessionLocal() as db:
+        await ChatStreamLedger.cancel_retry_submission(
+            db,
+            turn_id=binding.turn_id,
+            generation_job_id=binding.generation_job_id,
+            generation_attempt=binding.generation_attempt,
+            terminal_event_id=binding.terminal_event_id,
+        )
+        await db.commit()
+
+
+async def _assert_generation_allowed(binding: _TurnBinding, *, run_id: str) -> None:
+    try:
+        async with AsyncSessionLocal() as db:
+            await finalization.assert_generation_allowed(db, run_id=run_id)
+    except HTTPException:
+        await _cancel_retry_submission(binding)
+        raise
+
+
 async def _relay_frames(
     frames: AsyncIterator[ParsedSSEFrame],
     *,
@@ -254,7 +305,25 @@ async def _relay_frames(
     relay_state: _RelayState,
     first_frame: NormalizedStreamFrame | None = None,
 ) -> AsyncIterator[bytes]:
-    """업스트림 프레임을 검증해 공개 바이트로 흘린다. 아무것도 적지 않는다."""
+    """Validate and relay frames, reconciling terminal metadata from Chat."""
+
+    async def _reconcile_terminal() -> None:
+        try:
+            await reconcile_turns(
+                AsyncSessionLocal,
+                member_id=relay_state.member_id,
+                run_id=relay_state.run_id,
+                turn_ids=[turn_id],
+                strict=False,
+            )
+        except Exception:
+            # The durable finalization sweep retries the same finite lookup. A
+            # transient read must not hide a terminal frame from the client.
+            logger.warning(
+                "chat stream terminal reconciliation failed",
+                extra={"turn_id": turn_id},
+                exc_info=True,
+            )
 
     def _log_terminal(normalized: NormalizedStreamFrame) -> None:
         logger.info(
@@ -285,6 +354,7 @@ async def _relay_frames(
             # 준비된 오프닝은 첫 프레임이 곧 terminal 이다. 업스트림 EOF 를 기다리지
             # 않고 여기서 닫는다.
             if first_frame.terminal:
+                await _reconcile_terminal()
                 _log_terminal(first_frame)
             yield first_frame.raw
             if first_frame.terminal:
@@ -294,6 +364,7 @@ async def _relay_frames(
             if normalized.ignored:
                 continue
             if normalized.terminal:
+                await _reconcile_terminal()
                 _log_terminal(normalized)
             yield normalized.raw
             if normalized.terminal:
@@ -456,6 +527,8 @@ async def _relay_post_stream(
 ):
     if managed.response.status_code != status.HTTP_200_OK:
         error = await normalize_upstream_error(managed)
+        if error.code in _IMMUTABLE_RETRY_REJECTIONS:
+            await _restore_immutable_retry_rejection(binding)
         await lease.aclose()
         return public_error_response(error, turn_id=binding.turn_id)
     relay_state = _relay_state_for(
@@ -471,8 +544,8 @@ async def _relay_post_stream(
             relay_state=relay_state,
         )
     except ClientDisconnect:
-        # 끊긴 쪽은 앱이다. 턴의 결과는 chat-svc outbox 가 따로 가져오므로 여기서
-        # 되살릴 것은 없다 — 앱은 `/turns/{id}/events` 로 다시 붙으면 된다.
+        # 끊긴 쪽은 앱이다. pre-dispatch에 등록한 finalization sweep가 Chat의 유한
+        # 결과를 확인하며, 앱은 `/turns/{id}/events` 로 다시 붙을 수도 있다.
         raise
     except UpstreamProtocolError:
         logger.warning(
@@ -599,14 +672,13 @@ async def stream_message(
             },
         )
 
-        async with AsyncSessionLocal() as db:
-            await finalization.assert_generation_allowed(db, run_id=binding.run_id)
+        await _assert_generation_allowed(binding, run_id=binding.run_id)
         upstream = request.app.state.chat_stream_upstream
         try:
             managed = await upstream.open_message(
                 member_id=member_id,
                 run_id=binding.run_id,
-                user_message=binding.user_message,
+                user_message=body.message.strip(),
                 client_message_id=binding.client_message_id,
                 tts_client_id=body.tts_client_id,
             )
@@ -692,8 +764,7 @@ async def stream_opening(
                 "admitted": binding.created,
             },
         )
-        async with AsyncSessionLocal() as db:
-            await finalization.assert_generation_allowed(db, run_id=run_id)
+        await _assert_generation_allowed(binding, run_id=run_id)
         upstream = request.app.state.chat_stream_upstream
         try:
             managed = await upstream.open_opening(

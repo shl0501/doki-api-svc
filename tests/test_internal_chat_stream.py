@@ -236,10 +236,11 @@ async def test_output_ready_writes_history_once_and_persists_finalization(
     assert turn.terminal_event_id == 9
     assert turn.last_event_id == 9
     history = await _history(maker, room_id)
-    assert [(h.sender_type, h.content) for h in history] == [
-        ("user", "안녕"),
-        ("character", "안녕, 잘 지냈어?"),
+    assert [(h.sender_type, h.content, h.chat_segment_index) for h in history] == [
+        ("user", None, -1),
+        ("character", None, 0),
     ]
+    assert {h.chat_stream_turn_id for h in history} == {turn_id}
     from app.models import ChatRunFinalization
     async with maker() as db:
         job=await db.get(ChatRunFinalization,'run-77')
@@ -858,8 +859,11 @@ async def test_opening_turn_writes_character_line_only_and_never_finalizes(
 
     turn = await _turn(maker, turn_id)
     assert turn.status == StreamTurnStatus.COMPLETED
-    assert [(h.sender_type, h.content) for h in await _history(maker, room_id)] == [
-        ("character", "처음 뵙겠습니다")
+    assert [
+        (h.sender_type, h.content, h.chat_stream_turn_id, h.chat_segment_index)
+        for h in await _history(maker, room_id)
+    ] == [
+        ("character", None, turn_id, 0)
     ]
 
 

@@ -2,6 +2,8 @@ import ast
 from pathlib import Path
 from runpy import run_path
 
+import pytest
+
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 
@@ -76,6 +78,7 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     mode_relax = _migration("056_chapter_contract_relax.py")
     drop_opening = _migration("057_drop_stage_opening_columns.py")
     key_prefix = _migration("058_file_store_service_prefix.py")
+    history_references = _migration("060_chat_history_references.py")
     assert voice_repair["revision"] == "044_voice_set_repair"
     assert voice_repair["down_revision"] == "042_member_profile"
     assert stage_intro["revision"] == "045_stage_intro"
@@ -109,8 +112,38 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     assert drop_opening["down_revision"] == "056_chapter_contract_relax"
     assert key_prefix["revision"] == "058_file_store_service_prefix"
     assert key_prefix["down_revision"] == "057_drop_stage_opening_columns"
-    assert _heads() == ["059_durable_call_finalization"]
+    assert history_references["revision"] == "060_chat_history_refs"
+    assert history_references["down_revision"] == "059_durable_call_finalization"
+    assert _heads() == ["060_chat_history_refs"]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
+
+
+def test_history_reference_migration_refuses_lossy_downgrade():
+    migration = _migration("060_chat_history_references.py")
+
+    class Result:
+        def scalar(self):
+            return 1
+
+    class Bind:
+        def execute(self, statement):
+            assert "chat_stream_turn_id IS NOT NULL" in str(statement)
+            assert "user_message_fingerprint IS NOT NULL" in str(statement)
+            return Result()
+
+    class Operations:
+        def get_bind(self):
+            return Bind()
+
+        def drop_constraint(self, *args, **kwargs):  # pragma: no cover
+            raise AssertionError("destructive downgrade must not begin")
+
+        def drop_column(self, *args, **kwargs):  # pragma: no cover
+            raise AssertionError("destructive downgrade must not begin")
+
+    migration["downgrade"].__globals__["op"] = Operations()
+    with pytest.raises(RuntimeError, match="restore dialogue bodies first"):
+        migration["downgrade"]()
 
 
 def test_legal_consent_migrations_do_not_drop_records_on_downgrade():

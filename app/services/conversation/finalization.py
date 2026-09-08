@@ -184,11 +184,16 @@ async def bind_admitted_run(db, *, turn_id, identity):
         identity.character_id,
     ) or turn.chat_svc_run_id not in (None, identity.run_id):
         raise ValueError("TURN_RUN_CONFLICT")
+    first_binding = turn.chat_svc_run_id is None
     if turn.video_chatting_id is not None:
         await bind_call_run(db, call_id=turn.video_chatting_id, identity=identity)
     else:
         await register_run(db, identity=identity)
     turn.chat_svc_run_id = identity.run_id
+    if first_binding and turn.operation_kind == "message":
+        # Record the exact-run check before dispatching generation. A lost SSE
+        # response must not leave automatic settlement dependent on another visit.
+        await request_run(db, run_id=identity.run_id)
     await db.flush()
     return turn
 

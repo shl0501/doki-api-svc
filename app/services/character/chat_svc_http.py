@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 import httpx
 
@@ -59,6 +59,13 @@ class ChatSvcRest:
     def run_path(run_id: str, suffix: str = "") -> str:
         path = f"/v1/runs/{quote(run_id, safe='')}"
         return f"{path}/{suffix}" if suffix else path
+
+    @staticmethod
+    def generation_path(run_id: str, client_message_id: str) -> str:
+        return (
+            f"{ChatSvcRest.run_path(run_id, 'generation')}?"
+            f"{urlencode({'clientMessageId': client_message_id})}"
+        )
 
     @staticmethod
     def session_path(slug: str, chapter_id: str) -> str:

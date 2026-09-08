@@ -1,4 +1,5 @@
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
@@ -21,6 +22,12 @@ from app.services.character import clip_picker, relationship
 from app.services.character.photo import ORIGINAL, unlocked_photo_ids
 from app.services.character.photo_plan import PHOTO_MESSAGE_TYPE
 from app.services.character.profile_photo import profile_photo_urls
+from app.services.chat_stream.retrieval import (
+    GenerationCache,
+    HistoryMessage,
+    hydrate_history,
+    reconcile_turns,
+)
 from app.services.common.cursor import encode_cursor
 from app.services.conversation import finalization, finalization_worker
 from app.services.conversation.timeline import logical_time, logical_time_sql
@@ -94,6 +101,14 @@ async def _ensure_room(db: AsyncSession, member_id: int, character_id: int) -> C
 
 
 async def list_conversations(db: AsyncSession, member_id: int) -> list[dict]:
+    session_factory = async_sessionmaker(db.bind, expire_on_commit=False)
+    retrieval_cache: GenerationCache = {}
+    # Authentication may have opened a read transaction on the request session.
+    # Close it before the finite Chat lookup; retrieval uses its own short DB units.
+    await db.commit()
+    await reconcile_turns(
+        session_factory, member_id=member_id, strict=True, cache=retrieval_cache
+    )
     rooms = list(
         await db.scalars(
             select(ChattingRoom)
@@ -109,6 +124,7 @@ async def list_conversations(db: AsyncSession, member_id: int) -> list[dict]:
     )
 
     out = []
+    latest_rows: list[ChattingHistory] = []
     for room in rooms:
         order_time = logical_time_sql()
         last = await db.scalar(
@@ -129,13 +145,28 @@ async def list_conversations(db: AsyncSession, member_id: int) -> list[dict]:
                 "character_id": room.character_id,
                 "character_name": room.character.name if room.character else None,
                 "handle": room.character.handle if room.character else None,
-                "preview": last.content if last else None,
+                "preview": None,
                 "last_message_at": _utc_logical_time(last) if last else None,
                 "urgent": pending_call is not None,
                 "profile_photo_url": photos.get(room.character_id),
                 "stage": stages.get(room.character_id, 0),
             }
         )
+        if last is not None:
+            latest_rows.append(last)
+    await db.commit()
+    if latest_rows:
+        hydrated = await hydrate_history(
+            session_factory,
+            latest_rows,
+            member_id=member_id,
+            cache=retrieval_cache,
+        )
+        previews = {row.id: row.content for row in hydrated}
+        for conversation, latest in zip(
+            (item for item in out if item["last_message_at"] is not None), latest_rows
+        ):
+            conversation["preview"] = previews[latest.id]
     out.sort(key=lambda c: (c["last_message_at"] is not None, c["last_message_at"] or datetime.min.replace(tzinfo=timezone.utc)), reverse=True)
     return out
 
@@ -148,7 +179,17 @@ async def list_messages(
     limit: int = 30,
     cursor_occurred_at: datetime | None = None,
     cursor_id: int | None = None,
-) -> tuple[list[ChattingHistory], str | None]:
+) -> tuple[list[HistoryMessage], str | None]:
+    session_factory = async_sessionmaker(db.bind, expire_on_commit=False)
+    retrieval_cache: GenerationCache = {}
+    await db.commit()
+    await reconcile_turns(
+        session_factory,
+        member_id=member_id,
+        character_id=character_id,
+        strict=True,
+        cache=retrieval_cache,
+    )
     room = await _room_for(db, member_id, character_id)
     if cursor_id is not None:
         if room is None:
@@ -198,11 +239,21 @@ async def list_messages(
             }
         )
     rows.reverse()  # 표시용 오름차순(오래된→최근)
-    return rows, next_cursor
+    await db.commit()
+    hydrated = await hydrate_history(
+        session_factory,
+        rows,
+        member_id=member_id,
+        cache=retrieval_cache,
+    )
+    return hydrated, next_cursor
 
 
 async def photos_for_messages(
-    db: AsyncSession, rows: list[ChattingHistory], *, member_id: int | None
+    db: AsyncSession,
+    rows: Sequence[ChattingHistory | HistoryMessage],
+    *,
+    member_id: int | None,
 ) -> dict[int, dict]:
     """이력에 섞인 사진 행 → 표시에 필요한 정보. 사진이 없으면 빈 dict.
 

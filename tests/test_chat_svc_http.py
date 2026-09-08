@@ -44,6 +44,25 @@ async def test_get_quotes_path_segments_and_signs_headers():
         await client.aclose()
 
 
+async def test_generation_lookup_encodes_arbitrary_client_message_id_as_query():
+    captured: list[httpx.Request] = []
+    client = _capturing_client(captured)
+    try:
+        rest = ChatSvcRest(client, _settings())
+        await rest.get(
+            ChatSvcRest.generation_path("run/1", "../client/%2F.with/slash"),
+            member_id=42,
+        )
+        request = captured[0]
+        assert request.url.raw_path == (
+            b"/v1/runs/run%2F1/generation?"
+            b"clientMessageId=..%2Fclient%2F%252F.with%2Fslash"
+        )
+        assert request.url.params["clientMessageId"] == "../client/%2F.with/slash"
+    finally:
+        await client.aclose()
+
+
 async def test_post_sends_json_content_type_and_extra_headers():
     captured: list[httpx.Request] = []
     client = _capturing_client(captured)

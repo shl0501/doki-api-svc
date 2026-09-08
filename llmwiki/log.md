@@ -21,9 +21,15 @@ source_refs:
     path: "llmwiki/raw/2026-07-09-backend2-reconstruction-and-phase-a.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-09-07"
+updated_at: "2026-09-08"
 ---
 # LLMWiki Maintenance Log
+
+## 2026-09-08 — Chat-Owned History Retrieval
+
+- [사용자 피드백과 선택](raw/2026-09-08-chat-history-retrieval-simplification.md)을 [ADR-0017](decisions/ADR-0017-conversation-progression-ownership.md)에 합성했다. 새 스트리밍 본문은 Chat에서 조회하고 API에는 기존 메시지 ID와 연결 정보만 유지한다.
+- 기존 정산 작업자의 완료 확인, 기존 본문·사진·통화 호환성, migration 060과 참조 데이터의 롤백 제약을 기록했다.
+- `docs/schema.sql`과 `docs/erd.html`에 참조 필드와 요청 식별값을 반영했다. 실제 배포와 기존 데이터 삭제는 이번 변경 범위에 포함하지 않는다.
 
 LLM maintenance session의 연속성 기준이다. 최근 entry만 유지하고 오래된 entry는 반기 단위로 `log-archive/`로 회전한다.
 

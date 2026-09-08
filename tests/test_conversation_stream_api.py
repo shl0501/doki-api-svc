@@ -21,6 +21,7 @@ from app.db.base import Base
 from app.models.character.character import Character
 from app.models.character.character_chapter import CharacterChapter
 from app.models.chatting.chat_stream_turn import ChatStreamTurn
+from app.models.chatting.chatting_history import ChattingHistory
 from app.models.member.member import Member
 from app.models.media.voice import Voice
 from app.services.chat_stream.context import ChatStreamNotAvailable, resolve_stream_context
@@ -697,7 +698,9 @@ async def test_disconnect_racing_with_accepted_closes_upstream_and_releases_capa
 
 
 @pytest.mark.asyncio
-async def test_relay_does_not_enqueue_finalization_on_output_ready(monkeypatch, maker):
+async def test_admission_enqueues_finalization_before_terminal_reconciliation(
+    monkeypatch, maker
+):
     await _seed_member_and_character(maker)
     upstream = FakeUpstream([_accepted(), _output_ready(event_id=2)])
 
@@ -722,12 +725,246 @@ async def test_relay_does_not_enqueue_finalization_on_output_ready(monkeypatch, 
         get_settings.cache_clear()
 
     assert response.status_code == 200
-    # finalize 예약은 chat-svc 아웃박스가 내부 엔드포인트로 밀어 넣을 때 한다.
+    # The accepted run is recoverable even if the finite terminal lookup below
+    # the relay is transiently unavailable.
     from app.models import ChatRunFinalization
 
     async with maker() as db:
         jobs = list(await db.scalars(select(ChatRunFinalization)))
-    assert all(job.state == "idle" and job.request_version == 0 for job in jobs)
+    assert len(jobs) == 1
+    assert jobs[0].state == "pending"
+    assert jobs[0].request_version == 1
+
+
+@pytest.mark.asyncio
+async def test_relay_terminal_reconciles_reference_metadata_from_finite_source(
+    monkeypatch, maker
+):
+    await _seed_member_and_character(maker)
+    upstream = FakeUpstream([_accepted(), _output_ready(event_id=2, text="reply")])
+
+    async def ensure_run(*args):  # noqa: ARG001
+        return "run-source"
+
+    async def generation_result(member_id, run_id, client_message_id):
+        assert (member_id, run_id, client_message_id) == (
+            42,
+            "run-source",
+            "source-1",
+        )
+        return 200, {
+            "runId": "run-source",
+            "clientMessageId": "source-1",
+            "generationJobId": "job-1",
+            "turnNo": 1,
+            "attempt": 1,
+            "executionMode": "inline",
+            "status": "ready",
+            "userMessage": "hello",
+            "terminal": {
+                "eventId": 2,
+                "eventType": "output_ready",
+                "occurredAt": "2026-09-04T09:30:00Z",
+                "data": {
+                    "turnNo": 1,
+                    "segments": [{"segmentId": "segment-1", "text": "reply"}],
+                },
+            },
+        }
+
+    monkeypatch.setattr(conversation_stream.chat_svc, "ensure_run_for_stream", ensure_run)
+    monkeypatch.setattr(
+        conversation_stream.chat_svc, "generation_result", generation_result
+    )
+    app, get_settings = _stream_app(
+        monkeypatch,
+        upstream=upstream,
+        capacity=StreamCapacity(limit=1),
+        session_factory=maker,
+    )
+    try:
+        response = await _request(
+            app,
+            "POST",
+            "/api/v1/conversations/luna/messages:stream",
+            json={"message": "hello", "client_message_id": "source-1"},
+        )
+    finally:
+        get_settings.cache_clear()
+
+    assert response.status_code == 200
+    async with maker() as db:
+        turn = await db.scalar(
+            select(ChatStreamTurn).where(
+                ChatStreamTurn.client_message_id == "source-1"
+            )
+        )
+        rows = list(
+            await db.scalars(
+                select(ChattingHistory)
+                .where(ChattingHistory.chat_stream_turn_id == turn.id)
+                .order_by(ChattingHistory.chat_segment_index)
+            )
+        )
+    assert turn.status == StreamTurnStatus.COMPLETED
+    assert [(row.sender_type, row.content) for row in rows] == [
+        ("user", None),
+        ("character", None),
+    ]
+    source_time = rows[1].occurred_at
+    if source_time.tzinfo is None:
+        source_time = source_time.replace(tzinfo=timezone.utc)
+    assert source_time == datetime(2026, 9, 4, 9, 30, tzinfo=timezone.utc)
+
+
+@pytest.mark.asyncio
+async def test_retryable_failure_is_marked_pending_before_retry_dispatch_and_recovers(
+    monkeypatch, maker
+):
+    _, turn_id = await _seed_turn(maker, generation_job_id="job-1")
+    async with maker() as db:
+        turn = await db.get(ChatStreamTurn, turn_id)
+        turn.status = StreamTurnStatus.FAILED
+        turn.last_event_id = 2
+        turn.terminal_event_id = 2
+        turn.failure_code = "TEMP"
+        turn.failure_retryable = True
+        await db.commit()
+
+    requested_runs: list[str] = []
+
+    async def request_run(db, *, run_id, **kwargs):  # noqa: ARG001
+        requested_runs.append(run_id)
+
+    async def generation_result(member_id, run_id, client_message_id):
+        assert (member_id, run_id, client_message_id) == (
+            42,
+            "run-seeded",
+            "client-seeded",
+        )
+        return 200, {
+            "runId": "run-seeded",
+            "clientMessageId": "client-seeded",
+            "generationJobId": "job-2",
+            "turnNo": 1,
+            "attempt": 2,
+            "executionMode": "worker",
+            "status": "ready",
+            "userMessage": "hello",
+            "terminal": {
+                "eventId": 4,
+                "eventType": "output_ready",
+                "occurredAt": "2026-09-04T09:31:00Z",
+                "data": {
+                    "turnNo": 1,
+                    "segments": [{"segmentId": "s-2", "text": "recovered"}],
+                },
+            },
+        }
+
+    monkeypatch.setattr(conversation_stream.finalization, "request_run", request_run)
+    monkeypatch.setattr(
+        conversation_stream.chat_svc, "generation_result", generation_result
+    )
+    upstream = FakeUpstream(
+        [
+            _accepted("job-2", event_id=3, mode="worker", attempt=2),
+            _output_ready("job-2", event_id=4, attempt=2, text="recovered"),
+        ]
+    )
+    app, get_settings = _stream_app(
+        monkeypatch,
+        upstream=upstream,
+        capacity=StreamCapacity(limit=1),
+        session_factory=maker,
+    )
+    try:
+        response = await _request(
+            app,
+            "POST",
+            "/api/v1/conversations/luna/messages:stream",
+            json={"message": "hello", "client_message_id": "client-seeded"},
+        )
+    finally:
+        get_settings.cache_clear()
+
+    assert response.status_code == 200
+    assert requested_runs == ["run-seeded"]
+    async with maker() as db:
+        turn = await db.get(ChatStreamTurn, turn_id)
+        rows = list(
+            await db.scalars(
+                select(ChattingHistory).where(
+                    ChattingHistory.chat_stream_turn_id == turn_id
+                )
+            )
+        )
+    assert turn.status == StreamTurnStatus.COMPLETED
+    assert turn.generation_attempt == 2
+    assert len(rows) == 2
+
+
+@pytest.mark.asyncio
+async def test_superseded_retry_restores_confirmed_previous_failure(
+    monkeypatch, maker
+):
+    _, turn_id = await _seed_turn(maker, generation_job_id="job-1")
+    async with maker() as db:
+        turn = await db.get(ChatStreamTurn, turn_id)
+        turn.status = StreamTurnStatus.FAILED
+        turn.last_event_id = 2
+        turn.terminal_event_id = 2
+        turn.failure_code = "TEMP"
+        turn.failure_retryable = True
+        await db.commit()
+
+    async def request_run(db, *, run_id, **kwargs):  # noqa: ARG001
+        return None
+
+    generation_reads = 0
+
+    async def generation_result(member_id, run_id, client_message_id):  # noqa: ARG001
+        nonlocal generation_reads
+        generation_reads += 1
+        return None, None
+
+    monkeypatch.setattr(conversation_stream.finalization, "request_run", request_run)
+    monkeypatch.setattr(
+        conversation_stream.chat_svc, "generation_result", generation_result
+    )
+    upstream = FakeUpstream(
+        [
+            b'{"detail":{"error":{"code":"TURN_SUPERSEDED",'
+            b'"retryable":false}}}'
+        ],
+        status_code=409,
+        headers={"Content-Type": "application/json"},
+    )
+    app, get_settings = _stream_app(
+        monkeypatch,
+        upstream=upstream,
+        capacity=StreamCapacity(limit=1),
+        session_factory=maker,
+    )
+    try:
+        response = await _request(
+            app,
+            "POST",
+            "/api/v1/conversations/luna/messages:stream",
+            json={"message": "hello", "client_message_id": "client-seeded"},
+        )
+    finally:
+        get_settings.cache_clear()
+
+    assert response.status_code == 409
+    assert response.json() == {
+        "detail": {"code": "TURN_SUPERSEDED", "retryable": False}
+    }
+    assert generation_reads == 0
+    async with maker() as db:
+        turn = await db.get(ChatStreamTurn, turn_id)
+    assert turn.status == StreamTurnStatus.FAILED
+    assert turn.failure_code == "TEMP"
 
 
 @pytest.mark.asyncio

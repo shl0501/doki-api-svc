@@ -9,7 +9,7 @@ source_refs:
     path: "llmwiki/raw/2026-07-09-backend2-reconstruction-and-phase-a.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-09-07"
+updated_at: "2026-09-08"
 ---
 # Raw Sources
 
@@ -28,3 +28,4 @@ updated_at: "2026-09-07"
 | [models/video boundary decision](2026-09-01-models-video-boundary.md) | models/video 해체 — 카탈로그 모델은 character/, 통화 세션 레코드는 chatting/으로 양 트리 동시 이동 |
 | [chat-svc REST transport consolidation](2026-09-01-chat-svc-rest-transport-consolidation.md) | chat_svc.py의 흩어진 HTTP 호출부를 `ChatSvcRest`로 통합 — lifespan 별도 클라이언트·모듈 setter 주입·None-계약 유지 결정 |
 | [Durable call finalization scope](2026-09-07-durable-call-finalization.md) | 기존 iOS 완료 계약을 유지하는 영속 정산 범위와 동시성 제약을 ADR-0017에 반영했다. |
+| [Chat history retrieval simplification](2026-09-08-chat-history-retrieval-simplification.md) | 새 본문은 Chat에서 조회하고 API에는 이력 참조만 유지하는 선택과 기존 데이터·정산 계약의 보존 범위를 기록했다. |
