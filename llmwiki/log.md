@@ -30,6 +30,7 @@ updated_at: "2026-09-08"
 - [승인된 용량 범위](raw/2026-09-08-api-shared-capacity.md)를 캡처하고 [ADR-0017](decisions/ADR-0017-conversation-progression-ownership.md)에 합성했다. 이력 압력에서 보호되는 정산 예약분과 HTTP 관찰자 수명, 제공자 할당량의 명시적 강제 적용 조건을 기록했다.
 - `docs/api-capacity.md`에 설정, 모바일 오류 fixture, 프로세스 합산 검증과 스키마를 변경하지 않는 배포 범위를 기록했다.
 - 통합 검토에 따라 PostgreSQL 풀·연결·SQL·잠금·명령 제한과 정산 DB 작업·정리 제한을 추가했다. 기존 풀 5+10을 유지하고 claim·취소 drain·재시도 기록을 포함한 기본 lease 402.75초의 계산식을 기록했다. SQLite 경계 검사를 유지하고 별도 PostgreSQL 검증 DB가 필요한 검사를 분리했다.
+- 후속 독립 리뷰에서 invalidate 시간 초과가 본문의 취소를 덮어 polling이 계속되는 경계를 발견했다. 취소 상태를 정리 완료까지 보존하고, 정리 오류와 별개로 취소를 다시 전달한다. 실제 작업자 종료와 timeout·연결 오류 회귀를 추가했다.
 
 ## 2026-09-08 — Chat-Owned History Retrieval
 

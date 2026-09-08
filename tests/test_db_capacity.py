@@ -158,6 +158,83 @@ async def test_invalidation_itself_cannot_block_shutdown_indefinitely(monkeypatc
     assert finished.is_set()
 
 
+@pytest.mark.parametrize("cleanup_failure", ["timeout", "error"])
+async def test_body_cancellation_survives_failed_invalidation(monkeypatch, cleanup_failure):
+    w = fast_database_settings(monkeypatch)
+    started = asyncio.Event()
+
+    class FailedInvalidation:
+        async def invalidate(self):
+            if cleanup_failure == "error":
+                raise OSError("disconnected during cleanup")
+            await asyncio.Event().wait()
+
+    async def use():
+        async with w._session(FailedInvalidation):
+            started.set()
+            await asyncio.Event().wait()
+
+    task = asyncio.create_task(use())
+    await started.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(task, 0.2)
+    assert task.cancelled()
+
+
+async def test_runner_stop_finishes_when_cancelled_claim_invalidation_times_out(monkeypatch):
+    from app.services.conversation import finalization_worker as w
+
+    options = Settings(_env_file=None).model_copy(update={
+        "call_finalization_concurrency": 1,
+        "call_finalization_db_timeout_seconds": 1,
+        "db_cleanup_timeout_seconds": 0.02,
+    })
+    monkeypatch.setattr(w, "get_settings", lambda: options)
+    entered = asyncio.Event()
+    release_claim = asyncio.Event()
+    release_cleanup = asyncio.Event()
+    claims = 0
+    consumers = set()
+
+    class StuckInvalidation:
+        async def invalidate(self):
+            await release_cleanup.wait()
+
+        async def close(self):
+            pass
+
+        async def commit(self):
+            pass
+
+    async def claim_due(db, **kwargs):
+        nonlocal claims
+        consumers.add(asyncio.current_task())
+        claims += 1
+        entered.set()
+        await release_claim.wait()
+
+    monkeypatch.setattr(w.f, "claim_due", claim_due)
+    runner = w.FinalizationWorker(StuckInvalidation, poll_seconds=0.01)
+    runner.start()
+    await asyncio.wait_for(entered.wait(), 1)
+    runner_task = runner._task
+    stopping = asyncio.create_task(runner.stop())
+    done, _ = await asyncio.wait({stopping}, timeout=0.2)
+    if not done:  # Drain the pre-fix TaskGroup so the red run does not hang.
+        release_claim.set()
+        release_cleanup.set()
+        for child in consumers:
+            child.cancel()
+        await asyncio.wait_for(stopping, 1)
+    assert done, "runner swallowed cancellation after invalidation timeout and kept claiming"
+    await stopping
+    assert claims == 1
+    assert runner_task.cancelled()
+    assert runner._task is None and w._worker_for(StuckInvalidation) is None
+    assert w._execution_budget().active == 0
+
+
 async def test_close_timeout_returns_real_sqlite_checkout(tmp_path, monkeypatch):
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
     from app.db.session import create_application_engine

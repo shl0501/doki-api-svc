@@ -88,12 +88,16 @@ async def _session(session_factory):
     # a stopped runner/waiter cannot leave a checkout behind.
     db = session_factory()
     interrupted = False
+    body_cancelled = False
     try:
         # Bound the whole transaction as well as each individual DB command.
         # Repeated short commands must not evade the lease's DB allowance.
         async with asyncio.timeout(get_settings().call_finalization_db_timeout_seconds):
             yield _SessionOperations(db)
-    except (asyncio.CancelledError, TimeoutError):
+    except asyncio.CancelledError:
+        body_cancelled = interrupted = True
+        raise
+    except TimeoutError:
         interrupted = True
         raise
     finally:
@@ -101,7 +105,9 @@ async def _session(session_factory):
         # rollback (notably SQLite). Discard its physical connection rather than
         # return that uncertain connection to the pool.
         closing = asyncio.create_task(_close_session(db, interrupted))
-        cancelled = False
+        # Cleanup failure must never turn a canceled runner into an ordinary
+        # retryable failure that its polling loop would swallow and continue.
+        cancelled = body_cancelled
         while not closing.done():
             try:
                 await asyncio.shield(closing)
@@ -111,6 +117,10 @@ async def _session(session_factory):
                 break
         try:
             closing.result()
+        except Exception as exc:
+            if cancelled:
+                logger.warning("finalization.cleanup_failed error_type=%s", type(exc).__name__)
+            raise
         finally:
             if cancelled:
                 raise asyncio.CancelledError
