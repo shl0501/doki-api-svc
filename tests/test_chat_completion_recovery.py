@@ -108,7 +108,7 @@ async def test_lost_sse_recovers_references_and_settles_without_user_return(
     async def finalize(mid, rid):
         finalized.append(rid)
         return chat_svc.Settlement(
-            True, run_id=rid, chapter_uid=identity.chapter_uid
+            True, run_id=rid, stage_uid=identity.stage_uid
         )
 
     monkeypatch.setattr(chat_svc, "generation_result", generation)

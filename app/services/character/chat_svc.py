@@ -69,7 +69,7 @@ class Settlement:
     #: 지우면 계약만 흔들고 얻는 게 없기 때문이다.
     dialogue: str | None = None
     run_id: str | None = None
-    chapter_uid: uuid.UUID | None = None
+    stage_uid: uuid.UUID | None = None
 
 
 async def finalize_run(member_id: int, run_id: str) -> Settlement | None:
@@ -84,7 +84,7 @@ def normalize_settlement(body: dict, *, run_id: str) -> Settlement | None:
     try:
         settlement = body["settlement"]
         outcome = settlement["outcome"]
-        chapter_uid = uuid.UUID(body["chapterUid"])
+        stage_uid = uuid.UUID(body["chapterUid"])
         actual_run_id = body["runId"]
         axes = (body.get("relationship") or {}).get("axes")
         reasons = settlement.get("reasonCodes")
@@ -110,7 +110,7 @@ def normalize_settlement(body: dict, *, run_id: str) -> Settlement | None:
             tuple(reasons),
             dialogue,
             actual_run_id,
-            chapter_uid,
+            stage_uid,
         )
     except (KeyError, TypeError, ValueError, AttributeError):
         return None
@@ -249,15 +249,15 @@ async def ensure_run(
 
 
 @dataclass(frozen=True)
-class _NextChapter:
+class _NextStage:
     """열 챕터와, 그 챕터가 이어받을 조상 run."""
 
-    chapter_uid: str
+    stage_uid: str
     #: 직전 챕터를 깬 run. 게이트 챕터에만 실린다 — 통화는 계보를 스스로 만든다.
     carryover_from_run_id: str | None
 
 
-async def _next_chapter(member_id: int, ledger_character_id: int) -> _NextChapter | None:
+async def _next_chapter(member_id: int, ledger_character_id: int) -> _NextStage | None:
     """지금 열어야 할 챕터와 그 조상. 우리 단계와 우리 원장으로 푼다(ADR-0017).
 
     예전에는 chat-svc journey 의 `chapters[].status` 에서 골랐다(`pick_chapter`). 관계
@@ -286,19 +286,19 @@ async def _next_chapter(member_id: int, ledger_character_id: int) -> _NextChapte
 
 async def resolve_next_chapter(
     db, member_id: int, ledger_character_id: int
-) -> _NextChapter | None:
+) -> _NextStage | None:
     """`_next_chapter` 의 알맹이. 세션을 열지 않으므로 요청 트랜잭션에서도 부를 수 있다."""
-    from app.services.character import chapter_catalog
+    from app.services.character import stage_catalog
 
     stage = await relationship.get_stage(
         db, member_id=member_id, character_id=ledger_character_id
     )
-    chapter = await chapter_catalog.chapter_for_stage(db, ledger_character_id, stage)
+    chapter = await stage_catalog.stage_for_progress(db, ledger_character_id, stage)
     if chapter is None:
         return None
     carryover = None
     if chapter.turn_limit is not None and stage > 0:
-        previous = await chapter_catalog.chapter_for_stage(
+        previous = await stage_catalog.stage_for_progress(
             db, ledger_character_id, stage - 1
         )
         if previous is not None:
@@ -306,9 +306,9 @@ async def resolve_next_chapter(
                 db,
                 member_id=member_id,
                 character_id=ledger_character_id,
-                chapter_uid=previous.chapter_uid,
+                stage_uid=previous.stage_uid,
             )
-    return _NextChapter(str(chapter.chapter_uid), carryover)
+    return _NextStage(str(chapter.stage_uid), carryover)
 
 
 async def ensure_run_for_stream(
@@ -444,7 +444,7 @@ async def _open_run(
                 "%s.no_openable_chapter character_uid=%s", prefix, character_uid
             )
             return None
-        chapter = next_chapter.chapter_uid
+        chapter = next_chapter.stage_uid
 
         # 조상은 게이트 챕터에만 실린다(`_next_chapter` 참조) — 통화에 실으면 저쪽이 400 이다.
         session_body: dict[str, object] = {
@@ -511,7 +511,7 @@ async def resolve_run_identity(member_id: int, character_id: int, run_id: str):
     if not isinstance(body, dict) or body.get("runId") != run_id:
         return None
     try:
-        chapter_uid = uuid.UUID(body["chapterUid"])
+        stage_uid = uuid.UUID(body["chapterUid"])
     except (KeyError, ValueError, TypeError):
         return None
     axes = (body.get("relationship") or {}).get("axes")
@@ -528,7 +528,7 @@ async def resolve_run_identity(member_id: int, character_id: int, run_id: str):
         and all(isinstance(k, str) and type(v) is int for k, v in axes.items())
         else None
     )
-    return RunIdentity(run_id, member_id, character_id, chapter_uid, initial)
+    return RunIdentity(run_id, member_id, character_id, stage_uid, initial)
 
 
 async def _remember_base(member_id: int, character_id: int, run_id: str) -> bool:

@@ -75,7 +75,7 @@ def test_upgrade_creates_logical_timeline_index(migration_db):
 
 
 def test_downgrade_removes_history_occurrence(migration_db):
-    _upgrade("head")
+    _upgrade("052_chatting_history_occurred_at")
 
     _downgrade(BASE_REVISION)
 

@@ -140,6 +140,7 @@ async def request_scoped_client(db_session_factory):
 async def add_call_stage_catalog(db, monkeypatch):
     from app.models.character.character_clip import CharacterClip
     from app.models.character.character_stage import CharacterStage
+    from app.services.character.stage_lookup import require_stage_id
     from app.models.media.media import Media
 
     monkeypatch.setattr(
@@ -156,23 +157,20 @@ async def add_call_stage_catalog(db, monkeypatch):
         ),
     ) -> None:
         for stage_no, kind, label in stages:
-            db.add(
-                CharacterStage(
-                    character_id=character_id,
-                    stage_no=stage_no,
-                    kind=kind,
-                    label=label,
-                )
-            )
+            from sqlalchemy import select
+            row = await db.scalar(select(CharacterStage).where(CharacterStage.character_id == character_id, CharacterStage.stage_no == stage_no))
+            if row is None:
+                row = CharacterStage(character_id=character_id, stage_no=stage_no, mode="FREE_CHAT" if kind == "bonus" else "MISSION", entry_relationship_stage="STRANGER", turn_limit=None if kind == "bonus" else 10)
+                db.add(row)
+            row.display_name = label
             media = Media(media_type="video", status="ready")
             db.add(media)
             await db.flush()
             db.add(
                 CharacterClip(
-                    character_id=character_id,
+                    character_stage_id=await require_stage_id(db, character_id, stage_no),
                     media_id=media.id,
                     clip_key=f"stage-{stage_no}-idle",
-                    stage=stage_no,
                     status="live",
                 )
             )

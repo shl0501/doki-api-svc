@@ -11,8 +11,8 @@ import uuid
 import pytest
 
 from app.models import Character, Member, MemberCharacter
-from app.models.character.character_chapter import CharacterChapter
-from app.services.character import chapter_catalog, chat_svc, relationship
+from app.models.character.character_stage import CharacterStage
+from app.services.character import stage_catalog, chat_svc, relationship
 
 pytestmark = pytest.mark.asyncio
 
@@ -24,27 +24,11 @@ async def _character_with_chapters(db, *, gated: int = 3, free: int = 1) -> Char
     await db.flush()
     stages = {1: "STRANGER", 2: "ACQUAINTANCE", 3: "FLIRTING"}
     rows = [
-        CharacterChapter(
-            character_id=character.id,
-            number=number,
-            mode="CHAPTER",
-            entry_stage=stages[number],
-            title=f"{number}장",
-            goal=f"{number}장 목표",
-            turn_limit=15,
-        )
+        CharacterStage(character_id=character.id, mode="MISSION", entry_relationship_stage=stages[number], title=f"{number}장", goal=f"{number}장 목표", turn_limit=15, stage_no=number)
         for number in range(1, gated + 1)
     ]
     rows += [
-        CharacterChapter(
-            character_id=character.id,
-            number=gated + offset,
-            mode="FREE_CHAT",
-            entry_stage="DATING",
-            title="통화",
-            goal="통화",
-            turn_limit=None,
-        )
+        CharacterStage(character_id=character.id, mode="FREE_CHAT", entry_relationship_stage="DATING", title="통화", goal="통화", turn_limit=None, stage_no=gated + offset)
         for offset in range(1, free + 1)
     ]
     db.add_all(rows)
@@ -54,20 +38,20 @@ async def _character_with_chapters(db, *, gated: int = 3, free: int = 1) -> Char
 
 async def test_stage_zero_opens_the_first_gated_chapter(db):
     character = await _character_with_chapters(db)
-    chapter = await chapter_catalog.chapter_for_stage(db, character.id, 0)
-    assert chapter is not None and chapter.number == 1
+    chapter = await stage_catalog.stage_for_progress(db, character.id, 0)
+    assert chapter is not None and chapter.stage_no == 1
 
 
 async def test_each_cleared_chapter_moves_to_the_next(db):
     character = await _character_with_chapters(db)
     for stage, expected in ((1, 2), (2, 3)):
-        chapter = await chapter_catalog.chapter_for_stage(db, character.id, stage)
-        assert chapter is not None and chapter.number == expected
+        chapter = await stage_catalog.stage_for_progress(db, character.id, stage)
+        assert chapter is not None and chapter.stage_no == expected
 
 
 async def test_clearing_every_gate_opens_free_chat(db):
     character = await _character_with_chapters(db)
-    chapter = await chapter_catalog.chapter_for_stage(db, character.id, 3)
+    chapter = await stage_catalog.stage_for_progress(db, character.id, 3)
     assert chapter is not None
     # 판별자는 `mode` 가 아니라 턴 예산의 부재다 — chat-svc 규약과 같은 기준이다.
     assert chapter.turn_limit is None
@@ -75,7 +59,7 @@ async def test_clearing_every_gate_opens_free_chat(db):
 
 async def test_no_free_chat_row_means_nothing_to_open(db):
     character = await _character_with_chapters(db, free=0)
-    assert await chapter_catalog.chapter_for_stage(db, character.id, 3) is None
+    assert await stage_catalog.stage_for_progress(db, character.id, 3) is None
 
 
 async def test_character_without_chapters_opens_nothing(db):
@@ -84,7 +68,7 @@ async def test_character_without_chapters_opens_nothing(db):
     db.add(character)
     await db.flush()
 
-    assert await chapter_catalog.chapter_for_stage(db, character.id, 0) is None
+    assert await stage_catalog.stage_for_progress(db, character.id, 0) is None
 
 
 # ─────────────────────── 조상(carryoverFromRunId) ───────────────────────
@@ -102,14 +86,14 @@ async def _member(db) -> int:
 
 async def _clear(db, member_id, character, number, run_id):
     """그 챕터를 깬 것으로 원장에 남긴다."""
-    chapter = await chapter_catalog.chapter_for_stage(db, character.id, number - 1)
+    chapter = await stage_catalog.stage_for_progress(db, character.id, number - 1)
     assert chapter is not None
     await relationship.apply_settlement(
         db,
         member_id=member_id,
         character_id=character.id,
         run_id=run_id,
-        chapter_uid=chapter.chapter_uid,
+        stage_uid=chapter.stage_uid,
         passed=True,
         axes=None,
     )
@@ -133,9 +117,9 @@ async def test_second_chapter_inherits_the_run_that_cleared_the_first(db):
     await _clear(db, member_id, character, 1, "run-ch1")
 
     picked = await chat_svc.resolve_next_chapter(db, member_id, character.id)
-    first = await chapter_catalog.chapter_for_stage(db, character.id, 1)
+    first = await stage_catalog.stage_for_progress(db, character.id, 1)
     assert picked is not None
-    assert picked.chapter_uid == str(first.chapter_uid)
+    assert picked.stage_uid == str(first.stage_uid)
     assert picked.carryover_from_run_id == "run-ch1"
 
 
@@ -163,7 +147,7 @@ async def test_free_chat_carries_no_ancestor(db):
         await _clear(db, member_id, character, number, run_id)
 
     picked = await chat_svc.resolve_next_chapter(db, member_id, character.id)
-    free = await chapter_catalog.chapter_for_stage(db, character.id, 3)
+    free = await stage_catalog.stage_for_progress(db, character.id, 3)
     assert picked is not None
-    assert picked.chapter_uid == str(free.chapter_uid)
+    assert picked.stage_uid == str(free.stage_uid)
     assert picked.carryover_from_run_id is None

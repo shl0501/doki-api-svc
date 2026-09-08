@@ -380,12 +380,12 @@ async def start_call(
             return existing
         if intent is not None and intent.run_id is not None:
             old_run = await db.get(ChatRunFinalization, intent.run_id)
-            from app.models.character.character_chapter import CharacterChapter
+            from app.models.character.character_stage import CharacterStage
 
             chapter = await db.scalar(
-                select(CharacterChapter).where(
-                    CharacterChapter.character_id == character_id,
-                    CharacterChapter.chapter_uid == old_run.chapter_uid,
+                select(CharacterStage).where(
+                    CharacterStage.character_id == character_id,
+                    CharacterStage.stage_uid == old_run.stage_uid,
                 )
             )
             if chapter is not None and chapter.turn_limit is None:

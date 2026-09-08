@@ -169,3 +169,7 @@ LLM maintenance session의 연속성 기준이다. 최근 entry만 유지하고 
 - 사용자 결정을 [raw source](raw/2026-09-08-character-voice-id-uuid.md)에 기록하고 [ADR-0018](decisions/ADR-0018-character-voice-id-uuid.md)로 합성했다. api-svc `voice` 표를 지우고 `character.voice_id`가 voice-svc Voice UUID를 직접 든다(nullable = 자막 폴백, FK 없음).
 - 세션 오픈 본문의 키를 `voiceSet`에서 `voiceId`로 바꿨다. chat-svc가 두 이름을 먼저 받고, api-svc 배포 뒤 폴백을 지우는 순서를 ADR에 적었다.
 - `docs/erd.html`·`docs/erd-diagram.html`에서 `voice` 표를 지우고 `character.voice_id`를 UUID로 고쳤다. `docs/schema.sql`은 009 시점에 멈춘 참조 문서라 손대지 않았다. 시드 번들은 `character` 블록에 UUID 문자열을 싣는다.
+
+## 2026-09-08 — Stage Consolidation
+
+- 사용자 결정을 raw로 기록하고 ADR-0019에 합성했다. 025의 DB·ORM 드리프트와 기존 chapter 중심 통합 제안을 정정했다. 단계 통합·UUID 보존·외부 계약 경계·점검 복구 절차를 기록했다.

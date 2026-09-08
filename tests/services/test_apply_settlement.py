@@ -1,6 +1,6 @@
 """정산 반영은 멱등하다(ADR-0017).
 
-**이 파일이 `member_chapter_settlement` 원장의 존재 이유다.** 호감도 누적은 절대값이 아니라
+**이 파일이 `member_stage_settlement` 원장의 존재 이유다.** 호감도 누적은 절대값이 아니라
 델타를 더하므로 같은 정산이 두 번 반영되면 두 번 오른다. 정산을 당기는 경로가 둘
 (`end_call` 의 동기 호출, 턴 종료 뒤 `schedule_finalize`)이라 그 창이 실재한다.
 """
@@ -11,8 +11,8 @@ import pytest
 from sqlalchemy import func, select
 
 from app.models import Character, Member, MemberCharacter
-from app.models.character.character_chapter import CharacterChapter
-from app.models.member.member_chapter_settlement import MemberChapterSettlement
+from app.models.character.character_stage import CharacterStage
+from app.models.member.member_stage_settlement import MemberStageSettlement
 from app.services.character import relationship
 
 pytestmark = pytest.mark.asyncio
@@ -31,16 +31,7 @@ async def _pair(db) -> tuple[int, int]:
     db.add(MemberCharacter(member_id=member.id, character_id=character.id))
     db.add_all(
         [
-            CharacterChapter(
-                character_id=character.id,
-                chapter_uid=uid,
-                number=number,
-                mode="CHAPTER",
-                entry_stage={1: "STRANGER", 2: "ACQUAINTANCE", 3: "FLIRTING"}[number],
-                title=f"{number}장",
-                goal=f"{number}장 목표",
-                turn_limit=15,
-            )
+            CharacterStage(character_id=character.id, stage_uid=uid, mode="MISSION", entry_relationship_stage={1: "STRANGER", 2: "ACQUAINTANCE", 3: "FLIRTING"}[number], title=f"{number}장", goal=f"{number}장 목표", turn_limit=15, stage_no=number)
             for number, uid in enumerate(_CHAPTERS, start=1)
         ]
     )
@@ -54,7 +45,7 @@ async def _apply(db, member_id, character_id, *, run_id, passed=True, axes=None)
         member_id=member_id,
         character_id=character_id,
         run_id=run_id,
-        chapter_uid=_CHAPTER,
+        stage_uid=_CHAPTER,
         passed=passed,
         axes=axes,
         affinity_base={"familiarity": 10, "trust": 10, "comfort": 10, "attraction": 5} if axes else None,
@@ -72,7 +63,7 @@ async def test_replaying_one_run_does_not_advance_twice(db):
     assert await relationship.get_stage(db, member_id=member_id, character_id=character_id) == 1
 
     rows = await db.scalar(
-        select(func.count()).select_from(MemberChapterSettlement)
+        select(func.count()).select_from(MemberStageSettlement)
     )
     assert rows == 1
 
@@ -116,7 +107,7 @@ async def test_a_different_run_is_a_new_settlement(db):
             member_id=member_id,
             character_id=character_id,
             run_id="run-3",
-            chapter_uid=_CHAPTERS[1],
+            stage_uid=_CHAPTERS[1],
             passed=True,
             axes=None,
         )
@@ -144,7 +135,7 @@ async def test_a_failed_settlement_is_recorded_but_does_not_advance(db):
     assert await _apply(db, member_id, character_id, run_id="run-1", passed=False) is True
     assert await relationship.get_stage(db, member_id=member_id, character_id=character_id) == 0
 
-    row = await db.scalar(select(MemberChapterSettlement))
+    row = await db.scalar(select(MemberStageSettlement))
     assert row is not None and row.outcome == "FAIL" and row.run_id == "run-1"
     # 실패도 원장에 남는다 — 재시도가 그 판을 다시 반영하면 안 된다.
     assert await _apply(db, member_id, character_id, run_id="run-1", passed=False) is False
@@ -156,11 +147,11 @@ async def test_the_ledger_remembers_which_run_cleared_the_chapter(db):
     await _apply(db, member_id, character_id, run_id="run-cleared")
 
     row = await db.scalar(
-        select(MemberChapterSettlement).where(
-            MemberChapterSettlement.member_id == member_id,
-            MemberChapterSettlement.character_id == character_id,
-            MemberChapterSettlement.chapter_uid == _CHAPTER,
-            MemberChapterSettlement.outcome == "PASS",
+        select(MemberStageSettlement).where(
+            MemberStageSettlement.member_id == member_id,
+            MemberStageSettlement.character_id == character_id,
+            MemberStageSettlement.stage_uid == _CHAPTER,
+            MemberStageSettlement.outcome == "PASS",
         )
     )
     assert row is not None and row.run_id == "run-cleared"

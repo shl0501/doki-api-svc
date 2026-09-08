@@ -8,7 +8,7 @@ import pytest
 from sqlalchemy import select
 
 from app.models.character.character import Character
-from app.models.character.character_chapter import CharacterChapter
+from app.models.character.character_stage import CharacterStage
 from app.models.chatting.chatting_history import ChattingHistory
 from app.models.chatting.chatting_room import ChattingRoom
 from app.models.chatting.chat_stream_turn import ChatStreamTurn
@@ -48,16 +48,7 @@ async def _room(db):
     # 없으면 반영할 자리가 없다.
     db.add_all(
         [
-            CharacterChapter(
-                character_id=1,
-                chapter_uid=UUID(f"{number}1111111-1111-4111-8111-111111111111"),
-                number=number,
-                mode="CHAPTER" if number <= 3 else "FREE_CHAT",
-                entry_stage={1: "STRANGER", 2: "ACQUAINTANCE", 3: "FLIRTING"}.get(number, "DATING"),
-                title=f"{number}장",
-                goal=f"{number}장 목표",
-                turn_limit=15 if number <= 3 else None,
-            )
+            CharacterStage(character_id=1, stage_uid=UUID(f"{number}1111111-1111-4111-8111-111111111111"), mode="MISSION" if number <= 3 else "FREE_CHAT", entry_relationship_stage={1: "STRANGER", 2: "ACQUAINTANCE", 3: "FLIRTING"}.get(number, "DATING"), title=f"{number}장", goal=f"{number}장 목표", turn_limit=15 if number <= 3 else None, stage_no=number)
             for number in (1, 2, 3, 4)
         ]
     )
@@ -618,7 +609,7 @@ def _settle_remotely(monkeypatch, *, passed: bool = True, run_id: str = "run-1")
         return run_id
 
     async def finalize_run(*args, **kwargs):
-        return Settlement(passed=passed,run_id=run_id,chapter_uid=UUID("11111111-1111-4111-8111-111111111111"))
+        return Settlement(passed=passed,run_id=run_id,stage_uid=UUID("11111111-1111-4111-8111-111111111111"))
 
     monkeypatch.setattr("app.services.character.chat_svc.active_run", active_run)
     monkeypatch.setattr("app.services.character.chat_svc.finalize_run", finalize_run)
@@ -830,7 +821,7 @@ async def test_successful_end_advances_stage_and_retry_is_idempotent(
             )
         )
     assert pair is not None
-    assert pair.stage == 1
+    assert pair.cleared_stage_count == 1
     profile = await request_scoped_client.get(
         "/api/v1/characters/1", headers=_auth(1)
     )
@@ -856,7 +847,7 @@ async def test_successful_end_advances_stage_and_retry_is_idempotent(
             )
         )
     assert pair_after_retry is not None
-    assert pair_after_retry.stage == 1
+    assert pair_after_retry.cleared_stage_count == 1
 
 
 async def test_retry_after_end_creates_new_call_for_next_stage(client, db, monkeypatch):
@@ -921,7 +912,7 @@ async def test_chat_disabled_call_neither_delegates_nor_advances(client, db, mon
     assert ended.json()["mission_cleared"] is None
     assert ended.json()["stage"] == 0
     pair = await db.get(MemberCharacter, 1)
-    assert pair.stage == 0
+    assert pair.cleared_stage_count == 0
 
 
 async def test_delegated_end_requires_server_settlement_and_can_retry(
@@ -957,7 +948,7 @@ async def test_delegated_end_requires_server_settlement_and_can_retry(
     assert call.ended_at is None
     assert call.mission_cleared is None
     pair = await db.get(MemberCharacter, 1)
-    assert pair.stage == 0
+    assert pair.cleared_stage_count == 0
     call_end = await db.scalar(
         select(ChattingHistory)
         .where(ChattingHistory.video_chatting_id == call_id)
@@ -970,7 +961,7 @@ async def test_delegated_end_requires_server_settlement_and_can_retry(
         return "run-1"
 
     async def settled(*args, **kwargs):
-        return Settlement(passed=True,run_id="run-1",chapter_uid=UUID("11111111-1111-4111-8111-111111111111"))
+        return Settlement(passed=True,run_id="run-1",stage_uid=UUID("11111111-1111-4111-8111-111111111111"))
 
     monkeypatch.setattr("app.services.character.chat_svc.active_run", active_run)
     monkeypatch.setattr("app.services.character.chat_svc.finalize_run", settled)
@@ -1056,7 +1047,7 @@ async def test_auto_pass_then_abandon_does_not_project_partial_end_result(client
             True,
             reason_codes=("GOOD",),
             run_id="run-1",
-            chapter_uid=claim.identity.chapter_uid,
+            stage_uid=claim.identity.stage_uid,
         ),
         now=datetime.now(timezone.utc),
     )

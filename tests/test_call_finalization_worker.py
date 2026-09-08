@@ -2,12 +2,26 @@ import asyncio
 from datetime import datetime, timedelta, timezone
 
 import pytest
+import pytest_asyncio
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.services.character import chat_svc
 from tests.services.test_call_finalization import seed
 
 pytestmark = pytest.mark.asyncio
+
+
+@pytest_asyncio.fixture
+async def db_session_factory(tmp_path):
+    # Polling and the worker need independent connections/transactions.
+    from app.db.base import Base
+
+    engine = create_async_engine(f"sqlite+aiosqlite:///{(tmp_path / 'worker.db').as_posix()}")
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    yield async_sessionmaker(engine, expire_on_commit=False)
+    await engine.dispose()
 
 
 async def test_worker_recovers_committed_request_without_wake(
@@ -32,7 +46,7 @@ async def test_worker_recovers_committed_request_without_wake(
             True,
             reason_codes=("PASS_REASON",),
             run_id=rid,
-            chapter_uid=identity.chapter_uid,
+            stage_uid=identity.stage_uid,
         )
 
     monkeypatch.setattr(chat_svc, "finalize_run", finalize)
@@ -64,7 +78,7 @@ async def test_remote_success_local_commit_failure_stays_retryable(
 
     async def finalize(mid, rid):
         calls.append(rid)
-        return chat_svc.Settlement(True, run_id=rid, chapter_uid=identity.chapter_uid)
+        return chat_svc.Settlement(True, run_id=rid, stage_uid=identity.stage_uid)
 
     monkeypatch.setattr(chat_svc, "finalize_run", finalize)
     real = f.ingest_settlement
@@ -135,7 +149,7 @@ async def test_remote_identity_rejects_wrong_character_and_never_recaptures_used
         await db.commit()
     body = {
         "runId": identity.run_id,
-        "chapterUid": str(identity.chapter_uid),
+        "chapterUid": str(identity.stage_uid),
         "characterUid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
         "turn": {"used": 0},
         "relationship": {"axes": {"trust": 10}},
@@ -175,7 +189,7 @@ async def test_cancelled_waiter_recovers_by_expired_lease_without_another_end(
     from app.models import (
         CallFinalizationIntent,
         ChatRunFinalization,
-        MemberChapterSettlement,
+        MemberStageSettlement,
         VideoChatting,
     )
     from app.services.conversation import finalization_worker as w
@@ -219,7 +233,7 @@ async def test_cancelled_waiter_recovers_by_expired_lease_without_another_end(
         await db.commit()
 
     async def complete(mid, rid):
-        return chat_svc.Settlement(True, run_id=rid, chapter_uid=identity.chapter_uid)
+        return chat_svc.Settlement(True, run_id=rid, stage_uid=identity.stage_uid)
 
     monkeypatch.setattr(chat_svc, "finalize_run", complete)
     assert await w.run_one_due(factory)
@@ -227,7 +241,7 @@ async def test_cancelled_waiter_recovers_by_expired_lease_without_another_end(
         assert (await db.get(VideoChatting, call_id)).status == "ended"
         assert (await db.get(CallFinalizationIntent, call_id)).completed_at is not None
         assert (
-            await db.scalar(select(func.count()).select_from(MemberChapterSettlement))
+            await db.scalar(select(func.count()).select_from(MemberStageSettlement))
             == 1
         )
     await engine.dispose()
@@ -335,7 +349,7 @@ async def snapshot(factory, identity, *, status="ACTIVE", settlement=None):
         uid = str(character.character_uid)
     return {
         "runId": identity.run_id,
-        "chapterUid": str(identity.chapter_uid),
+        "chapterUid": str(identity.stage_uid),
         "characterUid": uid,
         "chapter": {"status": status, "turnLimit": 10},
         "turn": {"used": 1, "remaining": 9},
@@ -352,7 +366,7 @@ async def test_cleanup_ingests_judgment_that_wins_remote_close_race(
     from app.models import (
         CallFinalizationIntent,
         ChatRunFinalization,
-        MemberChapterSettlement,
+        MemberStageSettlement,
     )
     from app.services.conversation import finalization_worker as w
 
@@ -387,7 +401,7 @@ async def test_cleanup_ingests_judgment_that_wins_remote_close_race(
         job = await db.get(ChatRunFinalization, identity.run_id)
         assert job.state == "succeeded" and job.settlement["passed"]
         assert (
-            await db.scalar(select(func.count()).select_from(MemberChapterSettlement))
+            await db.scalar(select(func.count()).select_from(MemberStageSettlement))
             == 1
         )
 
@@ -457,7 +471,7 @@ async def test_bound_exit_recovers_after_request_loss_before_remote_close(
 ):
     from app.models import (
         Character,
-        CharacterChapter,
+        CharacterStage,
         ChatRunFinalization,
         ChattingHistory,
         ChattingRoom,
@@ -470,8 +484,8 @@ async def test_bound_exit_recovers_after_request_loss_before_remote_close(
         (await db.get(Character, identity.character_id)).chat_enabled = True
         if exit_kind == "free_reset":
             chapter = await db.scalar(
-                select(CharacterChapter).where(
-                    CharacterChapter.chapter_uid == identity.chapter_uid
+                select(CharacterStage).where(
+                    CharacterStage.stage_uid == identity.stage_uid
                 )
             )
             chapter.turn_limit = None

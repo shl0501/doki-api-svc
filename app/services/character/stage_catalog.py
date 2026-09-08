@@ -5,23 +5,23 @@ import uuid
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.character.character_chapter import CharacterChapter
+from app.models.character.character_stage import CharacterStage
 
 
-async def list_chapters(
+async def list_stages(
     db: AsyncSession, character_id: int
-) -> list[CharacterChapter]:
+) -> list[CharacterStage]:
     rows = await db.scalars(
-        select(CharacterChapter)
-        .where(CharacterChapter.character_id == character_id)
-        .order_by(CharacterChapter.number)
+        select(CharacterStage)
+        .where(CharacterStage.character_id == character_id)
+        .order_by(CharacterStage.stage_no)
     )
     return list(rows)
 
 
-async def chapter_for_stage(
+async def stage_for_progress(
     db: AsyncSession, character_id: int, stage: int
-) -> CharacterChapter | None:
+) -> CharacterStage | None:
     """이 단계의 사용자가 지금 하는(또는 다음에 열) 챕터(ADR-0017).
 
     진행의 정본이 이쪽으로 오면서 "어느 챕터냐"를 chat-svc journey 의 카드 상태가 아니라
@@ -32,7 +32,7 @@ async def chapter_for_stage(
     판별자는 `mode` 가 아니라 **턴 예산의 부재**다 — chat-svc 규약(`CLAUDE.md` §9-26)과 같은
     기준이고, ADR-0017 §7 이 이쪽 판별자도 여기로 통일하기로 했다.
     """
-    rows = await list_chapters(db, character_id)
+    rows = await list_stages(db, character_id)
     gated = [row for row in rows if row.turn_limit is not None]
     if stage < len(gated):
         return gated[stage]
@@ -41,16 +41,16 @@ async def chapter_for_stage(
 
 
 async def gated_index(
-    db: AsyncSession, character_id: int, chapter_uid: uuid.UUID
+    db: AsyncSession, character_id: int, stage_uid: uuid.UUID
 ) -> int | None:
     """이 챕터가 몇 번째 게이트 챕터인가(0-based). 게이트가 아니면 None.
 
     정산이 단계를 올릴 때 쓴다 — **정산 건수가 아니라 깬 챕터의 번호**가 단계다.
     같은 챕터를 다시 깨도 단계가 더 오르면 안 되기 때문이다(ADR-0017 §3 이 재도전을 열었다).
     """
-    rows = await list_chapters(db, character_id)
+    rows = await list_stages(db, character_id)
     gated = [row for row in rows if row.turn_limit is not None]
     for index, row in enumerate(gated):
-        if row.chapter_uid == chapter_uid:
+        if row.stage_uid == stage_uid:
             return index
     return None

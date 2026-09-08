@@ -20,7 +20,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.member.member_chapter_settlement import MemberChapterSettlement
+from app.models.member.member_stage_settlement import MemberStageSettlement
 from app.models.member.member_character import MemberCharacter
 
 #: 마지막 단계. 여기 도달하면 여자친구다.
@@ -45,7 +45,7 @@ async def get_stage(db: AsyncSession, *, member_id: int | None, character_id: in
         return NOT_STARTED
 
     local = await db.scalar(
-        select(MemberCharacter.stage).where(
+        select(MemberCharacter.cleared_stage_count).where(
             MemberCharacter.member_id == member_id,
             MemberCharacter.character_id == character_id,
         )
@@ -60,7 +60,7 @@ async def get_stages(
     if member_id is None or not character_ids:
         return {}
     rows = await db.execute(
-        select(MemberCharacter.character_id, MemberCharacter.stage).where(
+        select(MemberCharacter.character_id, MemberCharacter.cleared_stage_count).where(
             MemberCharacter.member_id == member_id,
             MemberCharacter.character_id.in_(set(character_ids)),
         )
@@ -85,13 +85,13 @@ async def advance_stage(
         return NOT_STARTED
 
     target = min(max(to_stage, NOT_STARTED), GIRLFRIEND_STAGE)
-    if target <= (row.stage or NOT_STARTED):
-        return row.stage or NOT_STARTED
+    if target <= (row.cleared_stage_count or NOT_STARTED):
+        return row.cleared_stage_count or NOT_STARTED
 
-    row.stage = target
-    row.stage_updated_at = datetime.now(timezone.utc)
+    row.cleared_stage_count = target
+    row.progress_updated_at = datetime.now(timezone.utc)
     await db.flush()
-    return row.stage
+    return row.cleared_stage_count
 
 
 def band_for_stage(stage: int) -> str:
@@ -159,7 +159,7 @@ async def apply_settlement(
     member_id: int,
     character_id: int,
     run_id: str,
-    chapter_uid: uuid.UUID,
+    stage_uid: uuid.UUID,
     passed: bool,
     axes: dict[str, int] | None,
     affinity_base: dict[str, int] | None = None,
@@ -188,20 +188,20 @@ async def apply_settlement(
         .execution_options(populate_existing=True)
     )
     existing = await db.scalar(
-        select(MemberChapterSettlement).where(MemberChapterSettlement.run_id == run_id)
+        select(MemberStageSettlement).where(MemberStageSettlement.run_id == run_id)
     )
     if existing is not None:
-        if (existing.member_id, existing.character_id, existing.chapter_uid) != (
+        if (existing.member_id, existing.character_id, existing.stage_uid) != (
             member_id,
             character_id,
-            chapter_uid,
+            stage_uid,
         ):
             raise ValueError("SETTLEMENT_IDENTITY_CONFLICT")
         return False
-    ledger = MemberChapterSettlement(
+    ledger = MemberStageSettlement(
         member_id=member_id,
         character_id=character_id,
-        chapter_uid=chapter_uid,
+        stage_uid=stage_uid,
         run_id=run_id,
         outcome="PASS" if passed else "FAIL",
         axes=dict(axes) if axes else None,
@@ -217,9 +217,9 @@ async def apply_settlement(
     if passed:
         # 단계는 **깬 챕터의 번호**다 — 정산 건수가 아니다. 재도전이 열려 있으므로
         # (ADR-0017 §3) 같은 챕터를 두 번 깨도 단계가 두 번 오르면 안 된다.
-        from app.services.character import chapter_catalog
+        from app.services.character import stage_catalog
 
-        index = await chapter_catalog.gated_index(db, character_id, chapter_uid)
+        index = await stage_catalog.gated_index(db, character_id, stage_uid)
         if index is None:
             # 우리 카탈로그에 없는 챕터를 저쪽이 정산했다. 원장에는 남기되 단계는 안 올린다 —
             # 사본이 낡았다는 신호이므로 조용히 넘기지 않는다.
@@ -227,7 +227,7 @@ async def apply_settlement(
                 "settlement.unknown_chapter member=%s character=%s chapter=%s run=%s",
                 member_id,
                 character_id,
-                chapter_uid,
+                stage_uid,
                 run_id,
             )
         else:
@@ -241,7 +241,7 @@ async def apply_settlement(
 
 
 async def last_passed_run_id(
-    db: AsyncSession, *, member_id: int, character_id: int, chapter_uid: uuid.UUID
+    db: AsyncSession, *, member_id: int, character_id: int, stage_uid: uuid.UUID
 ) -> str | None:
     """그 챕터를 깬 **가장 최근** run 의 id. 없으면 None.
 
@@ -252,14 +252,14 @@ async def last_passed_run_id(
     2장의 조상은 자동으로 새 회차 것이 된다. 그래서 원장에 회차 축이 필요 없다.
     """
     return await db.scalar(
-        select(MemberChapterSettlement.run_id)
+        select(MemberStageSettlement.run_id)
         .where(
-            MemberChapterSettlement.member_id == member_id,
-            MemberChapterSettlement.character_id == character_id,
-            MemberChapterSettlement.chapter_uid == chapter_uid,
-            MemberChapterSettlement.outcome == "PASS",
+            MemberStageSettlement.member_id == member_id,
+            MemberStageSettlement.character_id == character_id,
+            MemberStageSettlement.stage_uid == stage_uid,
+            MemberStageSettlement.outcome == "PASS",
         )
-        .order_by(MemberChapterSettlement.id.desc())
+        .order_by(MemberStageSettlement.id.desc())
         .limit(1)
     )
 

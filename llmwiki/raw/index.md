@@ -33,3 +33,5 @@ updated_at: "2026-09-08"
 | [Chat history retrieval simplification](2026-09-08-chat-history-retrieval-simplification.md) | 새 본문은 Chat에서 조회하고 API에는 이력 참조만 유지하는 선택과 기존 데이터·정산 계약의 보존 범위를 기록했다. |
 | [Opening synthesis + publish; openingAssetId](2026-09-07-opening-synthesis-publish-and-opening-asset-id.md) | D2 후속: 오프닝 mp3를 voice-svc 일반 합성 파이프라인(`POST /tts/openings`)으로 만들고 backoffice publish로 발행, `opening_assets`는 발행 기록으로 축소, chat-svc 참조 이름 `audioRef`→`openingAssetId`(api-svc는 전환기 두 이름 읽기) |
 | [Character voice mapping as a Voice UUID column](2026-09-08-character-voice-id-uuid.md) | 1:1 자리표시자 `voice` 표와 레거시 `voice_set` 컬럼을 은퇴시키고 voice-svc Voice UUID를 `character.voice_id`(nullable=자막 폴백)에 직접 두며, chat-svc 세션 pin 키를 `voiceSet`→`voiceId`로 바꾼 사용자 결정(ADR-0018 합성) |
+
+| [Stage and Chapter Business Identity](2026-09-08-stage-consolidation.md) | stage와 chapter의 동일성, stage 기준 통합 및 점검 전환에 대한 사용자 결정. |

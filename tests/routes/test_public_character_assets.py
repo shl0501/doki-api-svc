@@ -7,7 +7,7 @@
 import uuid
 
 from app.models.character.character import Character
-from app.models.character.character_chapter import CharacterChapter
+from app.models.character.character_stage import CharacterStage
 from app.services.character import action as action_service
 from app.services.character import clip as clip_service
 
@@ -30,6 +30,11 @@ async def _seed_action(db, cid, label, **kw):
 async def _seed_clip(db, cid, clip_key, *, play_type=None, slots=None, **kw):
     if slots is None and play_type is not None:
         slots = [{"play_type": play_type, **({"label": kw.pop("label")} if "label" in kw else {})}]
+    from sqlalchemy import select
+    stage_no = kw.get("stage", 1)
+    if await db.scalar(select(CharacterStage.id).where(CharacterStage.character_id == cid, CharacterStage.stage_no == stage_no)) is None:
+        db.add(CharacterStage(character_id=cid, stage_no=stage_no, mode="FREE_CHAT" if stage_no == 4 else "MISSION", entry_relationship_stage="STRANGER", turn_limit=None if stage_no == 4 else 10))
+        await db.flush()
     return await clip_service.register_clip(
         db, character_id=cid, clip_key=clip_key,
         key=f"api-svc/characters/{cid}/calls/{clip_key}/original",
@@ -113,22 +118,13 @@ async def test_call_clips_cache_respects_ttl(db, monkeypatch):
     assert sorted(c["clip_key"] for c in after["followup"]) == ["first", "second"]
 
 
-async def test_public_chapters_include_chapter_uid_but_profile_does_not(client, db):
+async def test_public_chapters_include_stage_uid_but_profile_does_not(client, db):
     cid = await _seed_character(db, is_active=True)
-    chapter_uid = uuid.uuid4()
+    stage_uid = uuid.uuid4()
     free_chat_uid = uuid.uuid4()
     db.add_all([
-        CharacterChapter(
-            character_id=cid, number=1, chapter_uid=chapter_uid,
-            mode="CHAPTER", entry_stage="STRANGER",
-            chapter_slug="CHAPTER_1", title="1장", goal="1장의 목표", turn_limit=15,
-        ),
-        CharacterChapter(
-            character_id=cid, number=4, chapter_uid=free_chat_uid,
-            mode="FREE_CHAT", entry_stage="DATING",
-            chapter_slug="character-video-call", title="영상통화",
-            goal="자유롭게 통화한다", turn_limit=None,
-        ),
+        CharacterStage(character_id=cid, stage_uid=stage_uid, mode="MISSION", entry_relationship_stage="STRANGER", stage_slug="CHAPTER_1", title="1장", goal="1장의 목표", turn_limit=15, stage_no=1),
+        CharacterStage(character_id=cid, stage_uid=free_chat_uid, mode="FREE_CHAT", entry_relationship_stage="DATING", stage_slug="character-video-call", title="영상통화", goal="자유롭게 통화한다", turn_limit=None, stage_no=4),
     ])
     await db.flush()
 
@@ -136,7 +132,7 @@ async def test_public_chapters_include_chapter_uid_but_profile_does_not(client, 
     assert chapters.status_code == 200
     assert chapters.json()["chapters"][0] == {
         "number": 1,
-        "chapterUid": str(chapter_uid),
+        "chapterUid": str(stage_uid),
         "chapterSlug": "CHAPTER_1",
         "title": "1장",
         "goal": "1장의 목표",
@@ -160,16 +156,9 @@ async def test_public_chapters_include_chapter_uid_but_profile_does_not(client, 
     assert "characterUid" not in profile.json()
 
 
-async def test_inactive_character_chapters_are_404(client, db):
+async def test_inactive_character_stages_are_404(client, db):
     cid = await _seed_character(db, is_active=False)
-    db.add(CharacterChapter(
-        character_id=cid,
-        number=1,
-        mode="CHAPTER",
-        entry_stage="STRANGER",
-        title="1장",
-        turn_limit=15,
-    ))
+    db.add(CharacterStage(character_id=cid, mode="MISSION", entry_relationship_stage="STRANGER", title="1장", turn_limit=15, stage_no=1))
     await db.flush()
 
     r = await client.get(f"/api/v1/characters/{cid}/chapters")

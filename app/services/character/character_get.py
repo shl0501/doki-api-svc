@@ -8,7 +8,7 @@ from app.models.character.character_clip import CharacterClip
 from app.models.character.character_follow import CharacterFollow
 from app.models.character.character_media import ProfileUsage
 from app.models.character.character_stage import CharacterStage
-from app.models.character.character_stage_intro import CharacterStageIntro
+from app.models.character.character_stage_intro_page import CharacterStageIntroPage
 from app.models.gallery.gallery import Gallery
 from app.services import storage
 from app.services.character.media import list_media_links
@@ -61,14 +61,14 @@ async def get_character_profile(
     available_stages = list(
         (
             await db.execute(
-                select(CharacterClip.stage)
+                select(CharacterStage.stage_no).select_from(CharacterClip).join(CharacterStage, CharacterStage.id == CharacterClip.character_stage_id)
                 .where(
-                    CharacterClip.character_id == character_id,
+                    CharacterStage.character_id == character_id,
                     CharacterClip.status == "live",
                 )
-                .group_by(CharacterClip.stage)
+                .group_by(CharacterStage.stage_no)
                 .having(func.count(CharacterClip.id) >= MIN_CLIPS_PER_STAGE)
-                .order_by(CharacterClip.stage)
+                .order_by(CharacterStage.stage_no)
             )
         ).scalars()
     )
@@ -109,10 +109,10 @@ async def get_character_profile(
         elif cm.usage_type == ProfileUsage.EXPLORE_VIDEO:
             if profile_video_url is None:
                 profile_video_url = storage.public_url(key)
-        elif cm.usage_type in stage_slots and cm.stage is not None:
+        elif cm.usage_type in stage_slots and cm.character_stage is not None:
             # 한 단계에 한 편이다. 같은 단계가 여러 행이면 content_order 가 앞선 것을 쓴다
             # — 프로필 사진·영상과 같은 규칙이라 화면들이 같은 파일을 가리킨다.
-            stage_slots[cm.usage_type].setdefault(str(cm.stage), storage.public_url(key))
+            stage_slots[cm.usage_type].setdefault(str(cm.character_stage.stage_no), storage.public_url(key))
 
     # 단계 이름·종류. 앱이 "여자친구"·"특전" 같은 이름을 코드에 박지 않게 서버가 준다 —
     # 특전(4단계)은 앱의 이름 배열이 3개뿐이라 이름이 없어 표시가 안 됐다.
@@ -120,9 +120,9 @@ async def get_character_profile(
         await db.execute(
             select(
                 CharacterStage.stage_no,
-                CharacterStage.kind,
-                CharacterStage.label,
-                CharacterStage.story,
+                CharacterStage.mode,
+                CharacterStage.display_name,
+                CharacterStage.intro_story,
             )
             .where(CharacterStage.character_id == character_id)
             .order_by(CharacterStage.stage_no)
@@ -137,14 +137,15 @@ async def get_character_profile(
     intro_rows = (
         await db.execute(
             select(
-                CharacterStageIntro.stage_no,
-                CharacterStageIntro.page_no,
-                CharacterStageIntro.title,
-                CharacterStageIntro.body,
-                CharacterStageIntro.image_url,
+                CharacterStage.stage_no,
+                CharacterStageIntroPage.page_no,
+                CharacterStageIntroPage.title,
+                CharacterStageIntroPage.body,
+                CharacterStageIntroPage.image_url,
             )
-            .where(CharacterStageIntro.character_id == character_id)
-            .order_by(CharacterStageIntro.stage_no, CharacterStageIntro.page_no)
+            .join(CharacterStage, CharacterStage.id == CharacterStageIntroPage.character_stage_id)
+            .where(CharacterStage.character_id == character_id)
+            .order_by(CharacterStage.stage_no, CharacterStageIntroPage.page_no)
         )
     ).all()
     intro_pages: dict[int, list[dict]] = {}
@@ -156,9 +157,9 @@ async def get_character_profile(
     stage_options = [
         {
             "index": n,
-            "label": labels.get(n, ("relationship", f"{n}단계", None))[1],
-            "kind": labels.get(n, ("relationship", "", None))[0],
-            "story": labels.get(n, ("relationship", "", None))[2],
+            "label": labels.get(n, ("MISSION", None, None))[1] or f"{n}단계",
+            "mode": labels.get(n, ("MISSION", "", None))[0],
+            "story": labels.get(n, ("MISSION", "", None))[2],
             "intro": intro_pages.get(n, []),
         }
         for n in available_stages

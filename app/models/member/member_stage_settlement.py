@@ -22,7 +22,7 @@ from sqlalchemy.types import JSON, Uuid
 from app.db.base import Base
 
 
-class MemberChapterSettlement(Base):
+class MemberStageSettlement(Base):
     """chat-svc 가 낸 정산을 우리가 반영한 기록(ADR-0017).
 
     **이 표의 존재 이유는 멱등성이다.** 호감도 누적(`relationship.settle_run`)은 절대값이
@@ -37,20 +37,20 @@ class MemberChapterSettlement(Base):
     회원 축 데이터라 시드 대상이 아니다(`scripts/seed.py` 의 `EXCLUDED_TABLES`).
     """
 
-    __tablename__ = "member_chapter_settlement"
+    __tablename__ = "member_stage_settlement"
     __table_args__ = (
         # 멱등키. chat-svc 의 run 하나는 한 번만 반영된다.
-        UniqueConstraint("run_id", name="uq_member_chapter_settlement_run"),
+        UniqueConstraint("run_id", name="uq_member_stage_settlement_run"),
         CheckConstraint(
             "outcome IN ('PASS','FAIL')",
-            name="ck_member_chapter_settlement_outcome",
+            name="ck_member_stage_settlement_outcome",
         ),
         # "이 회원이 이 캐릭터의 이 챕터를 언제 깼나" 조회.
         Index(
-            "idx_member_chapter_settlement_pair",
+            "idx_member_stage_settlement_pair",
             "member_id",
             "character_id",
-            "chapter_uid",
+            "stage_uid",
         ),
     )
 
@@ -61,8 +61,8 @@ class MemberChapterSettlement(Base):
     character_id: Mapped[int] = mapped_column(
         BigInteger, ForeignKey("character.id", ondelete="CASCADE"), nullable=False
     )
-    #: 어느 챕터의 정산인가. 원장의 `character_chapter.chapter_uid` 와 같은 축이다.
-    chapter_uid: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    #: 어느 챕터의 정산인가. 원장의 `character_stage.stage_uid` 와 같은 축이다.
+    stage_uid: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
     #: chat-svc run id. 이것이 멱등키다.
     run_id: Mapped[str] = mapped_column(Text, nullable=False)
     outcome: Mapped[str] = mapped_column(String(8), nullable=False)

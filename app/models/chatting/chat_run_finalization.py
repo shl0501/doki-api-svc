@@ -47,7 +47,7 @@ class ChatRunFinalization(Base):
     character_id: Mapped[int] = mapped_column(
         BigInteger, ForeignKey("character.id", ondelete="CASCADE"), nullable=False
     )
-    chapter_uid: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    stage_uid: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
     affinity_base: Mapped[dict | None] = mapped_column(
         JSON().with_variant(JSONB, "postgresql")
     )

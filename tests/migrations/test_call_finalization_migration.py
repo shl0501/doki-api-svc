@@ -18,7 +18,7 @@ def test_revision_and_seed_exclusions():
 
 
 def test_upgrade_downgrade_finalization_schema(migration_db):
-    _upgrade("head")
+    _upgrade("059_durable_call_finalization")
     rows = _rows(
         migration_db,
         "SELECT table_name FROM information_schema.tables WHERE table_name IN ('call_finalization_intent','chat_run_finalization')",

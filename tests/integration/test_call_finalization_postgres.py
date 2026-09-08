@@ -15,7 +15,7 @@ from app.models import (
     CallFinalizationIntent,
     ChatRunFinalization,
     ChattingHistory,
-    MemberChapterSettlement,
+    MemberStageSettlement,
     MemberCharacter,
 )
 from app.services.character.chat_svc import Settlement
@@ -57,7 +57,7 @@ async def ready(factory, count=1):
                 f"run-{n}",
                 identity.member_id,
                 identity.character_id,
-                identity.chapter_uid,
+                identity.stage_uid,
                 identity.affinity_base,
             )
             await f.register_run(db, identity=ident)
@@ -107,7 +107,7 @@ async def test_db_clock_and_expired_lease_fencing(pg_factory):
                 db,
                 claim=first,
                 remote=Settlement(
-                    True, run_id=identity.run_id, chapter_uid=identity.chapter_uid
+                    True, run_id=identity.run_id, stage_uid=identity.stage_uid
                 ),
                 now=datetime.now(timezone.utc),
             )
@@ -129,7 +129,7 @@ async def test_concurrent_different_runs_accumulate_pair_once_each(pg_factory):
                     True,
                     {"familiarity": 14},
                     run_id=c.identity.run_id,
-                    chapter_uid=c.identity.chapter_uid,
+                    stage_uid=c.identity.stage_uid,
                 ),
                 now=datetime.now(timezone.utc),
             )
@@ -142,9 +142,9 @@ async def test_concurrent_different_runs_accumulate_pair_once_each(pg_factory):
     ]
     async with pg_factory() as db:
         pair = await db.scalar(select(MemberCharacter))
-        assert pair.affinity_familiarity == 8 and pair.stage == 1
+        assert pair.affinity_familiarity == 8 and pair.cleared_stage_count == 1
         assert (
-            await db.scalar(select(func.count()).select_from(MemberChapterSettlement))
+            await db.scalar(select(func.count()).select_from(MemberStageSettlement))
             == 2
         )
 
@@ -172,7 +172,7 @@ async def test_end_and_ingestion_serialize_without_deadlock(pg_factory):
                     True,
                     reason_codes=("OK",),
                     run_id=identity.run_id,
-                    chapter_uid=identity.chapter_uid,
+                    stage_uid=identity.stage_uid,
                 ),
                 now=datetime.now(timezone.utc),
             )
@@ -192,7 +192,7 @@ async def test_end_and_ingestion_serialize_without_deadlock(pg_factory):
             == 1
         )
         assert (
-            await db.scalar(select(func.count()).select_from(MemberChapterSettlement))
+            await db.scalar(select(func.count()).select_from(MemberStageSettlement))
             == 1
         )
 

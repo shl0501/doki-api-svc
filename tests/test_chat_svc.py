@@ -88,7 +88,7 @@ async def test_finalize_run_maps_settlement_fields():
         assert settled.passed is True
         assert settled.axes == {"trust": 3}
         assert settled.reason_codes == ("MISSION_DONE",)
-        assert not hasattr(settled, "next_chapter_uid")
+        assert not hasattr(settled, "next_stage_uid")
         assert settled.dialogue is None
     finally:
         chat_svc.set_transport(None)

@@ -25,7 +25,7 @@ from app.models.character.character import Character
 from app.models.character.character_photo import PhotoAccessTier
 from app.services import storage
 from app.services.character import action as action_service
-from app.services.character import chapter_catalog as chapter_catalog_service
+from app.services.character import stage_catalog as stage_catalog_service
 from app.services.character import clip as clip_service
 from app.services.character import photo as photo_service
 from app.services.character import get_character_profile, list_characters
@@ -96,7 +96,7 @@ async def character_call_videos(
 @router.get(
     "/characters/{character_id}/chapters", response_model=CharacterChaptersResponse
 )
-async def character_chapters(
+async def character_stages(
     character_id: int, db: AsyncSession = Depends(get_db)
 ):
     character = await db.scalar(
@@ -109,7 +109,7 @@ async def character_chapters(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="캐릭터를 찾을 수 없습니다.",
         )
-    rows = await chapter_catalog_service.list_chapters(db, character_id)
+    rows = await stage_catalog_service.list_stages(db, character_id)
     return CharacterChaptersResponse(
         character_id=character_id,
         chapters=[
@@ -188,17 +188,17 @@ async def get_character(
     #   관계 단계  stage는 깬 단계 수다. 깬 곳의 다음 단계까지 열고, 첫 단계는 늘 연다.
     #   특전      관계 단계를 전부 깬 뒤에 열린다 — 여자친구 이후의 자리다.
     relationship_top = max(
-        (o["index"] for o in result.stage_options if o["kind"] != "bonus"), default=0
+        (o["index"] for o in result.stage_options if o["mode"] != "FREE_CHAT"), default=0
     )
     unlocked_relationship_top = min(stage + 1, relationship_top)
     stages = [
         CallStageOption(
             index=o["index"],
             label=o["label"],
-            kind=o["kind"],
+            kind="bonus" if o["mode"] == "FREE_CHAT" else "relationship",
             unlocked=(
                 stage >= relationship_top
-                if o["kind"] == "bonus"
+                if o["mode"] == "FREE_CHAT"
                 else (o["index"] <= unlocked_relationship_top)
             ),
             preview_url=result.stage_preview_urls.get(str(o["index"])),

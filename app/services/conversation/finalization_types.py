@@ -8,14 +8,14 @@ class RunIdentity:
     run_id: str
     member_id: int
     character_id: int
-    chapter_uid: UUID
+    stage_uid: UUID
     affinity_base: dict[str, int] | None
 
 
 @dataclass(frozen=True, slots=True)
 class StoredSettlement:
     run_id: str
-    chapter_uid: UUID
+    stage_uid: UUID
     passed: bool
     axes: dict[str, int] | None
     reason_codes: tuple[str, ...]
@@ -24,7 +24,7 @@ class StoredSettlement:
 
     def to_json(self) -> dict:
         value = asdict(self)
-        value["chapter_uid"] = str(self.chapter_uid)
+        value["stage_uid"] = str(self.stage_uid)
         value["reason_codes"] = list(self.reason_codes)
         return value
 
@@ -33,7 +33,7 @@ class StoredSettlement:
         return cls(
             **{
                 **value,
-                "chapter_uid": UUID(value["chapter_uid"]),
+                "stage_uid": UUID(value["stage_uid"]),
                 "reason_codes": tuple(value["reason_codes"]),
             }
         )

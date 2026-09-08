@@ -110,7 +110,7 @@ async def capture_admitted_call(db, *, member_id, character_id):
 
 
 async def register_run(db, *, identity: RunIdentity):
-    if not identity.run_id or not isinstance(identity.chapter_uid, uuid.UUID):
+    if not identity.run_id or not isinstance(identity.stage_uid, uuid.UUID):
         raise ValueError("RUN_IDENTITY_INVALID")
     await lock_pair(db, identity.member_id, identity.character_id)
     row = await _run(db, identity.run_id)
@@ -120,16 +120,16 @@ async def register_run(db, *, identity: RunIdentity):
                 run_id=identity.run_id,
                 member_id=identity.member_id,
                 character_id=identity.character_id,
-                chapter_uid=identity.chapter_uid,
+                stage_uid=identity.stage_uid,
                 affinity_base=identity.affinity_base,
             )
         )
         await db.flush()
         return
-    if (row.member_id, row.character_id, row.chapter_uid) != (
+    if (row.member_id, row.character_id, row.stage_uid) != (
         identity.member_id,
         identity.character_id,
-        identity.chapter_uid,
+        identity.stage_uid,
     ):
         raise ValueError("RUN_IDENTITY_CONFLICT")
     if identity.affinity_base is not None:
@@ -151,6 +151,15 @@ async def bind_call_run(db, *, call_id, identity):
         identity.character_id,
     ):
         raise ValueError("CALL_IDENTITY_CONFLICT")
+    from app.models.character.character_stage import CharacterStage
+    stage_id = await db.scalar(select(CharacterStage.id).where(
+        CharacterStage.stage_uid == identity.stage_uid,
+        CharacterStage.character_id == identity.character_id,
+    ))
+    if call.character_stage_id is not None and call.character_stage_id != stage_id:
+        raise ValueError("CALL_STAGE_CONFLICT")
+    if stage_id is not None:
+        call.character_stage_id = stage_id
     await create_call_intent(db, call_id=call_id)
     intent = await _intent(db, call_id)
     if intent.run_id is not None and intent.run_id != identity.run_id:
@@ -280,15 +289,15 @@ async def request_call_end(db, *, member_id, call_id, now):
         intent = await _intent(db, call_id)
     if intent.run_id is None:
         return await read_call_state(db, call_id=call_id)
-    from app.models.character.character_chapter import CharacterChapter
+    from app.models.character.character_stage import CharacterStage
 
     run = await _run(db, intent.run_id)
     if run.close_without_settlement and run.state != "succeeded":
         return await read_call_state(db, call_id=call_id)
     chapter = await db.scalar(
-        select(CharacterChapter).where(
-            CharacterChapter.character_id == call.character_id,
-            CharacterChapter.chapter_uid == run.chapter_uid,
+        select(CharacterStage).where(
+            CharacterStage.character_id == call.character_id,
+            CharacterStage.stage_uid == run.stage_uid,
         )
     )
     if chapter is not None and chapter.turn_limit is None:
@@ -398,7 +407,7 @@ async def claim_due(db, *, now, lease_seconds, run_id=None):
             row.run_id,
             row.member_id,
             row.character_id,
-            row.chapter_uid,
+            row.stage_uid,
             row.affinity_base,
         ),
         row.lease_token,
@@ -476,10 +485,10 @@ async def ingest_settlement(db, *, claim, remote, now):
     row, now = await _fenced(db, claim, now)
     if row is None:
         return AttemptOutcome.LEASE_LOST
-    if (row.member_id, row.character_id, row.chapter_uid, row.run_id) != (
+    if (row.member_id, row.character_id, row.stage_uid, row.run_id) != (
         identity.member_id,
         identity.character_id,
-        remote.chapter_uid,
+        remote.stage_uid,
         remote.run_id,
     ) or type(remote.passed) is not bool:
         raise ValueError("SETTLEMENT_IDENTITY_INVALID")
@@ -488,7 +497,7 @@ async def ingest_settlement(db, *, claim, remote, now):
         member_id=row.member_id,
         character_id=row.character_id,
         run_id=row.run_id,
-        chapter_uid=row.chapter_uid,
+        stage_uid=row.stage_uid,
         passed=remote.passed,
         axes=remote.axes,
         affinity_base=row.affinity_base,
@@ -498,7 +507,7 @@ async def ingest_settlement(db, *, claim, remote, now):
     )
     row.settlement = StoredSettlement(
         row.run_id,
-        row.chapter_uid,
+        row.stage_uid,
         remote.passed,
         remote.axes,
         tuple(remote.reason_codes),

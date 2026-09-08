@@ -41,8 +41,8 @@ async def clip_usage_json(
             GROUP BY 1, 2, 3
         ),
         pool AS (
-            SELECT DISTINCT c.character_id, c.stage, c.clip_key
-            FROM character_clip c
+            SELECT DISTINCT s.character_id, s.stage_no AS stage, c.clip_key
+            FROM character_clip c JOIN character_stage s ON s.id=c.character_stage_id
             JOIN character_clip_slot s ON s.clip_id = c.id AND s.is_active
             WHERE c.status = 'live' AND s.play_type IN ('reaction', 'followup', 'action')
         )

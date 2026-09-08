@@ -48,7 +48,7 @@ async def _read_run(session_factory, claim):
     if not isinstance(body, dict):
         return None
     if body.get("runId") != claim.identity.run_id or body.get("chapterUid") != str(
-        claim.identity.chapter_uid
+        claim.identity.stage_uid
     ):
         return None
     chapter, turn = body.get("chapter"), body.get("turn")

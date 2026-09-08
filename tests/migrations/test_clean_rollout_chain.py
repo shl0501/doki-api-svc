@@ -124,7 +124,9 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     assert voice_uuid["down_revision"] == "059_durable_call_finalization"
     assert history_references["revision"] == "061_chat_history_refs"
     assert history_references["down_revision"] == "060_character_voice_uuid"
-    assert _heads() == ["061_chat_history_refs"]
+    stage = _migration("062_stage_consolidation.py")
+    assert stage["down_revision"] == history_references["revision"]
+    assert _heads() == ["062_stage_consolidation"]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 
@@ -163,7 +165,7 @@ def test_legal_consent_migrations_do_not_drop_records_on_downgrade():
         "049_terms_document_retirement.py",
         "050_payment_legal_retention.py",
     ):
-        tree = ast.parse((VERSIONS / filename).read_text())
+        tree = ast.parse((VERSIONS / filename).read_text(encoding="utf-8"))
         downgrade = next(
             node
             for node in tree.body

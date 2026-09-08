@@ -20,8 +20,8 @@ from app.config import Settings
 from app.db.base import Base
 from app.main import create_app
 from app.models.character.character import Character
-from app.models.character.character_chapter import CharacterChapter
 from app.models.chatting.chat_stream_turn import ChatStreamTurn
+from app.models.character.character_stage import CharacterStage
 from app.models.chatting.chatting_history import ChattingHistory
 from app.models.chatting.chatting_room import ChattingRoom
 from app.models.member.member import Member
@@ -228,17 +228,8 @@ async def _seed_room(maker):
             handle="luna",
             chat_enabled=True,
         )
-        character.chapters.extend(
-            CharacterChapter(
-                number=number,
-                mode="CHAPTER" if number <= 3 else "FREE_CHAT",
-                entry_stage={1: "STRANGER", 2: "ACQUAINTANCE", 3: "FLIRTING"}.get(number, "DATING"),
-                title=f"{number}장",
-                goal=f"{number}장 목표",
-                turn_limit=15 if number <= 3 else None,
-                chat_chapter_revision=f"chapter-{number}-v1",
-                synced_at=datetime.now(timezone.utc),
-            )
+        character.stages.extend(
+            CharacterStage(mode="MISSION" if number <= 3 else "FREE_CHAT", entry_relationship_stage={1: "STRANGER", 2: "ACQUAINTANCE", 3: "FLIRTING"}.get(number, "DATING"), title=f"{number}장", goal=f"{number}장 목표", turn_limit=15 if number <= 3 else None, chat_content_revision=f"chapter-{number}-v1", synced_at=datetime.now(timezone.utc), stage_no=number)
             for number in (1, 2, 3, 4)
         )
         room = ChattingRoom(
