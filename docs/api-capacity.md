@@ -84,6 +84,18 @@ API의 해당 호출 경로 전체가 하나의 보수적인 할당량을 공유
 
 Chat의 신뢰된 오류는 허용된 상태·코드·필드 조합과 16 KiB 이하 JSON envelope만 받아들인다. `message`와 run 메타데이터는 형식을 검증하는 데만 사용하고 공개 응답에는 오류 코드와 `retryable`만 보존한다. 429·503의 유효한 `Retry-After`는 클라이언트까지 전달한다. 알 수 없는 코드, 예상과 다른 필드, 과대한 본문은 내부 문구나 원문을 노출하지 않고 `502 CHAT_STREAM_UNAVAILABLE`로 정규화한다.
 
+### Attempt-targeted retry (IMPLEMENTED CANDIDATE; LIVE VALIDATION PENDING)
+
+API가 Chat에 보내는 비공개 message와 opening 요청에는 양의 정수 `targetAttempt`를 포함한다. Chat은 지정된 attempt만 시작하거나 재생한다. attempt 2의 중복 요청이 attempt 3을 자동으로 시작해서는 안 된다. 이 필드는 내부 서비스 계약이며 공개 iOS 요청·SSE 계약을 바꾸지 않는다.
+
+API는 Chat POST 전에 유한한 preflight를 수행한다. 신규 요청임이 확인되면 attempt 1을 지정한다. 기존 요청은 이미 알고 있는 접수 또는 terminal 증거로 현재 attempt와 재생·재시도 target을 정한다. 현재 실행 중이거나 접수 여부가 불명확하면 재시도 가능한 응답을 반환하고 POST하지 않는다. 실패한 attempt `N`을 `PENDING`으로 되돌릴 때 회원·캐릭터별 미완료 상한 64개의 자리를 예약하고, `N+1`을 영속적인 target으로 유지해 프로세스가 중단돼도 같은 요청을 보낸다.
+
+각 요청은 finite preflight 전에 보낼 수 있는 최대 attempt를 고정한다. 경쟁 요청이 그 사이 더 새 실패를 반영해도 이 요청은 최대값을 넘는 attempt를 승인하지 않는다. 원장이 이미 최대값보다 앞서 있으면 Chat에 POST하지 않고 재시도 가능한 409를 반환한다. preflight가 실행 중이거나 불명확한 target도 POST하지 않는다. Chat은 같은 target 요청에서 기존 접수 또는 terminal을 재생하고 다음 attempt를 만들지 않는다. API는 변경 불가능한 completed·nonretryable failed terminal을 정확한 target으로 재생하며 새 provider 실행과 새 pair 용량을 만들지 않는다.
+
+재시도 `PENDING` 참조를 나이만으로 삭제하거나 용량에서 빼지 않는다. 이전 POST가 늦게 도착할 수 있으므로 정확한 target의 결과 또는 확인된 close/end로만 해소한다. 별도 provider generation worker와 만료 전 admission은 이번 범위에 포함하지 않는다. 후보 구현과 제한된 회귀는 준비됐지만 저장소 전체 gate, `faults100-065-01` 재시험 및 지속 부하는 아직 완료되지 않았다.
+
+닫힌 run의 정리는 검증된 원격 settlement, `ABANDONED`, 또는 FREE_CHAT `COMPLETED` 뒤에만 이전 FAILED target과 정확히 일치하는 예약을 해제한다. 종료 의도나 API의 force/close 장벽만으로 해제하지 않는다. pair 잠금, 턴 행 잠금, 활성 reconciliation claim과 job·attempt·terminal 신원을 다시 확인해 늦은 새 접수를 지우지 않는다. 기존 데이터의 attempt 공백은 추측하거나 새 POST로 메우지 않고 재시도 가능한 진단 오류로 fail closed한다. 이 변경은 과거 공백을 자동 복구하지 않는다.
+
 `/calls/{id}/end`의 200은 계속 완료된 정산 결과만 의미한다. 원격 용량 부족이나 지연이 발생해도 수락한 종료 의도와 정확한 run 신원을 유지하고 재시도한다. 미완료 상태를 200이나 202로 바꾸지 않는다.
 
 ## Verification And Rollout
@@ -92,7 +104,9 @@ Chat의 신뢰된 오류는 허용된 상태·코드·필드 조합과 16 KiB �
 
 2026-09-09 로컬 합성 시험에서 Chat `ea8a6e5`, API `c918205` 조합은 연결 100명 중 활성 30명이 120초 동안 1.5턴/초를 보내는 일반 workload의 180/180턴과, 연결·활성 100명이 120초 동안 6.667턴/초를 보내는 high-100 workload의 800/800턴을 모두 성공했다. 두 시험 모두 누락과 오류는 0이었다. high-100의 서버 추가 지연 p95는 168.207ms, 전체 응답 p95는 676.830ms였다. 생성 0.5초와 평가는 1초로 고정한 가짜 제공자 결과이며 065의 영속 스케줄과 pair 상한을 포함하지 않은 선행 결과다.
 
-초당 20턴 과부하 시험은 오류 parser 문제로 실패했고, 동시에 오래된 미완료 참조가 새 복구 대상을 가리는 starvation을 드러냈다. parser와 065 스케줄 변경 뒤의 동일한 live workload 재검증은 아직 완료하지 않았다. 1,000명, 실제 provider 할당량, 실제 iOS 동작도 검증하지 않았다. 위 로컬 수치를 이 세 범위의 준비 완료 근거로 사용하지 않는다.
+초당 20턴 과부하 시험은 오류 parser 문제로 실패했고, 동시에 오래된 미완료 참조가 새 복구 대상을 가리는 starvation을 드러냈다. 후속 `faults100-065-01`도 실패했다. 총 630개 요청 중 55개가 실패했고 33개는 예상 밖 실패였다. disconnect 재시도에서 Chat은 attempt 2를 접수했지만 API 원장은 이전 attempt 1을 `STREAMING`으로 유지해, API가 첫 `accepted`를 신원 불일치로 판단하고 `502 UPSTREAM_PROTOCOL_ERROR`를 반환했다. 이 결과의 `passed=false`를 보존하며 065 통과 근거로 사용하지 않는다.
+
+parser와 065 스케줄 변경 및 attempt-targeted retry를 모두 포함한 동일한 live workload 재검증은 아직 완료하지 않았다. 1,000명, 실제 provider 할당량, 실제 iOS 동작도 검증하지 않았다. 위 로컬 수치를 이 세 범위의 준비 완료 근거로 사용하지 않는다.
 
 배포 순서는 migration `065_turn_reconcile_schedule` 적용 후 호환 애플리케이션을 올리는 방식이다. 기존 미완료 행은 migration 시점부터 즉시 확인 대상이 된다. claim을 drain하고 스케줄 컬럼이 없는 상태를 읽을 수 있는 호환 버전을 준비하기 전에는 downgrade하지 않는다.
 

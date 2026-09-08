@@ -21,6 +21,7 @@ from app.services.chat_stream.upstream import (
 from tests.test_conversation_stream_api import (
     BytesStream,
     _accepted,
+    _finite_generation,
     _output_ready,
     _request,
     _seed_member_and_character,
@@ -219,9 +220,9 @@ async def test_route_error_keeps_identity_and_retry_uses_same_pending_api_turn(
     async def ensure_run(*args):
         return "run-1"
 
-    # Finite reads may lag the stream; the relay must not manufacture a result.
+    # Rejected admission has no source job; fixed target 1 is safe to retry.
     async def generation_result(*args):
-        return None, None
+        return 404, {}
 
     monkeypatch.setattr(
         conversation_stream.chat_svc, "ensure_run_for_stream", ensure_run
@@ -341,6 +342,15 @@ async def test_real_opening_window_rejection_restores_only_confirmed_retry_failu
     )
     monkeypatch.setattr(conversation_stream.chat_svc, "ensure_run", ensure_run)
     calls = 0
+
+    async def generation_result(member_id, run_id, client_message_id):
+        return 200, _finite_generation(
+            run_id=run_id, client_message_id=client_message_id,
+            user_message=None if operation == "opening" else "hello",
+            turn_no=0 if operation == "opening" else 1,
+        )
+
+    monkeypatch.setattr(conversation_stream.chat_svc, "generation_result", generation_result)
 
     async def handler(request):
         nonlocal calls

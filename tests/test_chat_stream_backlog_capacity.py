@@ -19,6 +19,7 @@ from app.services.chat_stream.upstream import ChatSvcUpstream
 from app.services.conversation.finalization_types import StoredSettlement
 from tests.test_conversation_stream_api import (
     _request,
+    _missing_generation,
     _seed_member_and_character,
     _stream_app,
     maker,  # noqa: F401 -- shared SQLite fixture
@@ -39,6 +40,7 @@ async def test_reference_cap_preserves_existing_work_and_releases_stream_slot(
     operation,
     existing,
 ):
+    monkeypatch.setattr(conversation_stream.chat_svc, "generation_result", _missing_generation)
     await _seed_member_and_character(maker)
     monkeypatch.setenv("CHAT_STREAM_MAX_UNFINISHED_PER_PAIR", "1")
     get_settings.cache_clear()

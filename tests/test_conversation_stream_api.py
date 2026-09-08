@@ -166,6 +166,43 @@ def _output_ready(
     ).encode()
 
 
+def _finite_generation(
+    *,
+    run_id,
+    client_message_id,
+    job_id="job-1",
+    mode="inline",
+    attempt=1,
+    user_message="hello",
+    turn_no=1,
+    retryable=True,
+    code="TEMP",
+    ready=False,
+):
+    return {
+        "runId": run_id,
+        "clientMessageId": client_message_id,
+        "userMessage": user_message,
+        "generationJobId": job_id,
+        "executionMode": mode,
+        "attempt": attempt,
+        "turnNo": turn_no,
+        "status": "ready" if ready else "failed",
+        "terminal": {
+            "eventId": 2,
+            "eventType": "output_ready" if ready else "failed",
+            "occurredAt": "2026-09-09T00:00:00Z",
+            "data": {"segments": [{"segmentId": "segment-1", "text": "hello"}]}
+            if ready
+            else {"errorCode": code, "retryable": retryable},
+        },
+    }
+
+
+async def _missing_generation(*args):
+    return 404, {}
+
+
 class FailingUpstream(FakeUpstream):
     def __init__(self, chunks: list[bytes], *, error: Exception):
         super().__init__(chunks)
@@ -583,6 +620,7 @@ async def test_post_stream_admits_and_relays_canonical_frames_with_trusted_argum
         "user_message": "hello",
         "client_message_id": "client-1",
         "tts_client_id": "tts-1",
+        "target_attempt": 1,
     }]
     assert upstream.streams[0].closed is True
 
@@ -939,7 +977,7 @@ async def test_superseded_retry_restores_confirmed_previous_failure(
     async def generation_result(member_id, run_id, client_message_id):  # noqa: ARG001
         nonlocal generation_reads
         generation_reads += 1
-        return None, None
+        return 200, _finite_generation(run_id=run_id, client_message_id=client_message_id, mode="worker")
 
     monkeypatch.setattr(conversation_stream.finalization, "request_run", request_run)
     monkeypatch.setattr(
@@ -973,7 +1011,7 @@ async def test_superseded_retry_restores_confirmed_previous_failure(
     assert response.json() == {
         "detail": {"code": "TURN_SUPERSEDED", "retryable": False}
     }
-    assert generation_reads == 0
+    assert generation_reads == 1
     async with maker() as db:
         turn = await db.get(ChatStreamTurn, turn_id)
     assert turn.status == StreamTurnStatus.FAILED
@@ -1221,6 +1259,7 @@ async def test_reconnect_hides_turns_owned_by_another_member_or_character(monkey
     ("ASSESSMENT_CAPACITY_EXCEEDED", 503),
 ])
 async def test_upstream_error_preserves_trusted_code_and_safe_headers(monkeypatch, maker, code, upstream_status):
+    monkeypatch.setattr(conversation_stream.chat_svc, "generation_result", _missing_generation)
     await _seed_turn(maker)
     error_body = json.dumps({"detail": {"error": {"code": code, "retryable": True}}}).encode()
     upstream = FakeUpstream(
@@ -1462,6 +1501,7 @@ async def test_full_capacity_rejects_post_and_get_without_calling_chat_svc(monke
 
 @pytest.mark.asyncio
 async def test_non_200_upstream_response_releases_capacity_after_body(monkeypatch, maker):
+    monkeypatch.setattr(conversation_stream.chat_svc, "generation_result", _missing_generation)
     await _seed_turn(maker)
     upstream = FakeUpstream(
         [b'{"detail":{"error":{"code":"GENERATION_IN_PROGRESS",'
@@ -1702,6 +1742,11 @@ async def test_existing_client_message_id_is_found_before_ensure_run(monkeypatch
         _accepted("job-seeded", mode="worker"),
         _failed("job-seeded"),
     ])
+    async def result(member_id, run_id, client_message_id):
+        return 200, _finite_generation(run_id=run_id, client_message_id=client_message_id,
+                                      job_id="job-seeded", mode="worker", retryable=False,
+                                      code="TEST_FAILURE")
+    monkeypatch.setattr(conversation_stream.chat_svc, "generation_result", result)
     ensure_calls: list[tuple[object, ...]] = []
 
     async def unexpected_ensure_run(*args):
@@ -2087,6 +2132,7 @@ async def test_reusing_client_message_id_with_different_message_returns_409(monk
 
 @pytest.mark.asyncio
 async def test_failed_upstream_open_releases_slot_for_idempotent_retry(monkeypatch, maker):
+    monkeypatch.setattr(conversation_stream.chat_svc, "generation_result", _missing_generation)
     await _seed_member_and_character(maker)
     upstream = FlakyUpstream(
         [_accepted(), _output_ready()]

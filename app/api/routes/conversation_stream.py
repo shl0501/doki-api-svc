@@ -30,7 +30,10 @@ from app.services.chat_stream.opening_audio import (
     OpeningAudioResolver,
     resolve_frame_audio,
 )
-from app.services.chat_stream.retrieval import cancel_rejected_retry, reconcile_turns
+from app.services.chat_stream.retrieval import (
+    reconcile_turns,
+    refresh_for_dispatch,
+)
 from app.services.chat_stream.sse import iter_sse_frames, normalize_public_frame
 from app.services.chat_stream.types import (
     GenerationExecutionMode,
@@ -82,6 +85,8 @@ class _RelayState:
 @dataclass(frozen=True, slots=True)
 class _TurnBinding:
     turn_id: str
+    member_id: int
+    character_id: int
     user_message: str
     client_message_id: str
     operation_kind: StreamOperationKind
@@ -105,6 +110,8 @@ def _turn_binding(turn, *, created: bool) -> _TurnBinding:
     )
     return _TurnBinding(
         turn_id=turn.id,
+        member_id=turn.member_id,
+        character_id=turn.character_id,
         user_message=turn.user_message,
         client_message_id=turn.client_message_id,
         operation_kind=StreamOperationKind(turn.operation_kind),
@@ -314,10 +321,82 @@ async def _delete_unbound_turn(
         return deleted
 
 
-async def _cancel_retry_submission(binding: _TurnBinding) -> None:
-    if binding.failure_retryable is not True:
-        return
-    await cancel_rejected_retry(AsyncSessionLocal, binding.turn_id)
+def _target_attempt(binding: _TurnBinding) -> int:
+    if binding.status == "pending" and binding.failure_retryable is True:
+        return binding.generation_attempt + 1
+    return binding.generation_attempt or 1
+
+
+async def _prepare_dispatch(binding: _TurnBinding) -> _TurnBinding:
+    from app.services.conversation.finalization_worker import _session
+
+    if binding.created:
+        return binding
+    # Pin this request before finite I/O. A failure learned from another
+    # request's newer attempt does not authorize yet another retry here.
+    ceiling = binding.generation_attempt or 1
+    if binding.generation_attempt > 0 and (
+        binding.status in ("pending", "streaming") or binding.failure_retryable is True
+    ):
+        ceiling += 1
+    try:
+        try:
+            await refresh_for_dispatch(AsyncSessionLocal, turn_id=binding.turn_id)
+        except HTTPException:
+            # Prefer an existing end barrier and wake its cleanup even when
+            # source lookup is unavailable. A successful READY refresh below
+            # remains replayable after closure.
+            await _assert_generation_allowed(binding, run_id=binding.run_id)
+            raise
+        async with _session(AsyncSessionLocal) as db:
+            await finalization.lock_pair(db, binding.member_id, binding.character_id)
+            turn = await ChatStreamLedger.lock_terminal(db, turn_id=binding.turn_id)
+            if turn is None or (
+                turn.member_id,
+                turn.character_id,
+                turn.chat_svc_run_id,
+            ) != (
+                binding.member_id,
+                binding.character_id,
+                binding.run_id,
+            ):
+                raise _coded_error(
+                    503, "CHAT_STREAM_UNAVAILABLE", retryable=True,
+                    headers={"Retry-After": "1"},
+                )
+            if turn.generation_attempt > ceiling or turn.status == "streaming":
+                raise _coded_error(
+                    409,
+                    "GENERATION_IN_PROGRESS",
+                    retryable=True,
+                    headers={"Retry-After": "1"},
+                )
+            retry_submitted = (
+                turn.generation_attempt < ceiling
+                and await ChatStreamLedger.mark_retry_submitted(db, turn=turn)
+            )
+            refreshed = _turn_binding(turn, created=False)
+            if _target_attempt(refreshed) > ceiling:
+                raise _coded_error(
+                    409,
+                    "GENERATION_IN_PROGRESS",
+                    retryable=True,
+                    headers={"Retry-After": "1"},
+                )
+            if retry_submitted:
+                await finalization.request_run(db, run_id=binding.run_id)
+            await db.commit()
+            return refreshed
+    except UnfinishedTurnCapacityExceeded as exc:
+        raise _coded_error(
+            503,
+            "CHAT_STREAM_CAPACITY_EXCEEDED",
+            retryable=True,
+            headers={"Retry-After": "1", "X-Chat-Turn-Id": binding.turn_id},
+        ) from exc
+    except HTTPException as exc:
+        exc.headers = {**(exc.headers or {}), "X-Chat-Turn-Id": binding.turn_id}
+        raise
 
 
 async def _restore_immutable_retry_rejection(binding: _TurnBinding) -> None:
@@ -339,13 +418,17 @@ async def _restore_immutable_retry_rejection(binding: _TurnBinding) -> None:
 
 
 async def _assert_generation_allowed(binding: _TurnBinding, *, run_id: str) -> None:
-    if binding.status == "completed" and binding.terminal_event_id is not None:
-        return  # Immutable completed replay starts no generation.
+    if binding.terminal_event_id is not None and (
+        binding.status == "completed"
+        or (binding.status == "failed" and binding.failure_retryable is False)
+    ):
+        return  # Immutable terminal replay starts no generation.
     try:
         async with AsyncSessionLocal() as db:
             await finalization.assert_generation_allowed(db, run_id=run_id)
     except HTTPException:
-        await _cancel_retry_submission(binding)
+        # An end intent alone does not prove an old target command cannot
+        # arrive. Confirmed remote closure retires its reservation in the sweep.
         async with AsyncSessionLocal() as db:
             await finalization.request_closed_reference_cleanup(db, run_id=run_id)
             await db.commit()
@@ -614,6 +697,8 @@ async def _relay_post_stream(
             relay_state=relay_state,
             audio_resolver=audio_resolver,
         )
+        if accepted.attempt != _target_attempt(binding):
+            raise UpstreamProtocolError("first frame does not match dispatched target attempt")
         if accepted.event == "accepted":
             await _record_stream_accepted(binding, relay_state, accepted)
     except ClientDisconnect:
@@ -658,26 +743,66 @@ async def _record_stream_accepted(binding, relay_state, frame):
     """
     from app.services.conversation.finalization_worker import _session
 
+    if frame.attempt != _target_attempt(binding):
+        raise UpstreamProtocolError("accepted does not match dispatched target attempt")
+    if (
+        binding.generation_job_id is not None
+        and frame.attempt > binding.generation_attempt
+        and (
+            frame.generation_job_id != binding.generation_job_id
+            or frame.data["executionMode"] != binding.execution_mode.value
+        )
+    ):
+        raise UpstreamProtocolError("targeted retry changed generation identity")
     try:
         async with _session(AsyncSessionLocal) as db:
             turn = await ChatStreamLedger.lock_terminal(db, turn_id=binding.turn_id)
-            if turn is None or (turn.member_id, turn.character_id, turn.chat_svc_run_id) != (
-                relay_state.member_id, relay_state.character_id, binding.run_id,
+            if turn is None or (
+                turn.member_id,
+                turn.character_id,
+                turn.chat_svc_run_id,
+            ) != (
+                relay_state.member_id,
+                relay_state.character_id,
+                binding.run_id,
             ):
                 raise UpstreamProtocolError("accepted receipt ownership conflicts")
-            new_identity = (turn.generation_job_id, turn.generation_attempt, turn.execution_mode) != (
-                frame.generation_job_id, frame.attempt, frame.data["executionMode"],
+            if turn.generation_attempt > frame.attempt and (
+                turn.generation_job_id == frame.generation_job_id
+                and turn.execution_mode == frame.data["executionMode"]
+            ):
+                raise _coded_error(
+                    409,
+                    "GENERATION_IN_PROGRESS",
+                    retryable=True,
+                    headers={"Retry-After": "1", "X-Chat-Turn-Id": binding.turn_id},
+                )
+            new_identity = (
+                turn.generation_job_id,
+                turn.generation_attempt,
+                turn.execution_mode,
+            ) != (
+                frame.generation_job_id,
+                frame.attempt,
+                frame.data["executionMode"],
             )
             turn = await ChatStreamLedger.record_accepted(
-                db, turn_id=turn.id, event_id=frame.event_id,
-                generation_job_id=frame.generation_job_id, attempt=frame.attempt,
+                db,
+                turn_id=turn.id,
+                event_id=frame.event_id,
+                generation_job_id=frame.generation_job_id,
+                attempt=frame.attempt,
                 execution_mode=GenerationExecutionMode(frame.data["executionMode"]),
             )
             if new_identity:
-                await finalization.request_terminal_check(db, turn=turn, turn_no=frame.data["turnNo"])
+                await finalization.request_terminal_check(
+                    db, turn=turn, turn_no=frame.data["turnNo"]
+                )
             await db.commit()
     except (GenerationIdentityConflict, InvalidLedgerTransition, ValueError) as exc:
-        raise UpstreamProtocolError("accepted receipt conflicts with current attempt") from exc
+        raise UpstreamProtocolError(
+            "accepted receipt conflicts with current attempt"
+        ) from exc
 
 
 def _opening_audio_resolver(request: Request) -> OpeningAudioResolver:
@@ -789,6 +914,7 @@ async def stream_message(
             },
         )
 
+        binding = await _prepare_dispatch(binding)
         await _assert_generation_allowed(binding, run_id=binding.run_id)
         upstream = request.app.state.chat_stream_upstream
         try:
@@ -798,6 +924,7 @@ async def stream_message(
                 user_message=body.message.strip(),
                 client_message_id=binding.client_message_id,
                 tts_client_id=body.tts_client_id,
+                target_attempt=_target_attempt(binding),
             )
         except ChatStreamUnavailable:
             await lease.aclose()
@@ -886,6 +1013,7 @@ async def stream_opening(
                 "admitted": binding.created,
             },
         )
+        binding = await _prepare_dispatch(binding)
         await _assert_generation_allowed(binding, run_id=run_id)
         upstream = request.app.state.chat_stream_upstream
         try:
@@ -894,6 +1022,7 @@ async def stream_opening(
                 run_id=run_id,
                 client_message_id=binding.client_message_id,
                 tts_client_id=body.tts_client_id,
+                target_attempt=_target_attempt(binding),
             )
         except ChatStreamUnavailable:
             await lease.aclose()

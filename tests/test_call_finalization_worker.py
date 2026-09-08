@@ -73,6 +73,9 @@ async def test_sweep_deadline_drains_current_db_work_before_lease_recovery(db_se
         turn = await db.get(ChatStreamTurn, turn_id)
         lease_until = turn.reconcile_lease_until.replace(tzinfo=timezone.utc)
     await asyncio.sleep(max(0, (lease_until - datetime.now(timezone.utc)).total_seconds()) + 0.02)
+    # The 60 ms fault window above proves cancellation and lease exclusion.
+    # Healthy recovery needs a separate finite budget, not that injected deadline.
+    monkeypatch.setattr(schedule, "execution_seconds", lambda: 1.0)
     recovered = await retrieval.reconcile_turns_detailed(db_session_factory, turn_ids=[turn_id])
     assert not recovered.unfinished
 

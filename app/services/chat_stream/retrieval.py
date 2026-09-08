@@ -12,14 +12,16 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.models.chatting.chat_stream_turn import ChatStreamTurn
 from app.models.chatting.chatting_history import ChattingHistory
 from app.services.character import chat_svc
-from app.services.common.capacity import get_budgets
 from app.services.chat_stream.ledger import (
     ChatStreamLedger,
+    GenerationIdentityConflict,
     user_message_fingerprint,
 )
 from app.services.chat_stream.persistence import persist_terminal_attempt
 from app.services.chat_stream.reconcile_schedule import (
     MAX_RECONCILE_TURNS as MAX_RECONCILE_TURNS,
+)
+from app.services.chat_stream.reconcile_schedule import (
     SweepResult,
 )
 from app.services.chat_stream.types import (
@@ -27,6 +29,7 @@ from app.services.chat_stream.types import (
     NormalizedStreamFrame,
     StreamTurnStatus,
 )
+from app.services.common.capacity import get_budgets
 
 MAX_LOOKUP_CONCURRENCY = 4
 GenerationCache = MutableMapping[str, tuple[int | None, dict | None]]
@@ -203,6 +206,69 @@ def _is_exact_previous_failure(
     )
 
 
+async def refresh_for_dispatch(session_factory, *, turn_id: str) -> None:
+    """Read one finite result before repeating a generation command.
+
+    Active or unavailable source state is not permission to start an attempt.
+    A pending retry retains its old failure and already-reserved slot. The
+    caller reloads under the pair lock before choosing its target attempt.
+    """
+    from app.services.conversation.finalization_worker import _session
+
+    def bounded_factory():
+        return _session(session_factory)
+
+    async with bounded_factory() as db:
+        turn = await db.get(ChatStreamTurn, turn_id)
+        if turn is None or turn.chat_svc_run_id is None:
+            raise _unavailable("CHAT_STREAM_UNAVAILABLE")
+        if turn.status == "completed" or (
+            turn.status == "failed" and turn.failure_retryable is False
+        ):
+            return
+    status_code, body = (await _read_many([turn], cache={})).get(turn_id, (None, None))
+    if (
+        status_code == 404
+        and turn.generation_attempt == 0
+        and turn.generation_job_id is None
+    ):
+        return  # Target 1 cannot advance an initial command that arrived late.
+    if status_code != 200 or not isinstance(body, dict):
+        raise _unavailable("CHAT_STREAM_UNAVAILABLE")
+    try:
+        terminal = _terminal_frame(turn, body)
+        if terminal is None:
+            raise HTTPException(
+                status_code=409,
+                detail={"code": "GENERATION_IN_PROGRESS", "retryable": True},
+                headers={"Retry-After": "1"},
+            )
+        frame, occurred_at, execution_mode = terminal
+        if (
+            turn.status == "pending"
+            and turn.failure_retryable is True
+            and frame.attempt <= turn.generation_attempt
+        ):
+            if (
+                not _is_exact_previous_failure(turn, frame)
+                or execution_mode.value != turn.execution_mode
+            ):
+                raise ValueError("pending retry source identity conflicts")
+            return
+        result = await persist_terminal_attempt(
+            bounded_factory,
+            turn_id,
+            frame,
+            occurred_at=occurred_at,
+            run_id=turn.chat_svc_run_id,
+            execution_mode=execution_mode,
+        )
+        if result.persistence is None or result.persistence.value == "rejected":
+            raise ValueError("source result is obsolete or conflicts")
+    except (ValueError, GenerationIdentityConflict) as exc:
+        raise _unavailable("CHAT_HISTORY_INVALID_RESULT") from exc
+
+
 async def reconcile_turns(session_factory, **kwargs) -> bool:
     """Return completion, including unfinished rows deferred to a later sweep."""
     return not (await reconcile_turns_detailed(session_factory, **kwargs)).unfinished
@@ -305,6 +371,10 @@ async def _reconcile_turns_bounded(
             ):
                 if not _is_exact_previous_failure(turn, frame):
                     raise _unavailable("CHAT_HISTORY_INVALID_RESULT")
+                if execution_mode.value != turn.execution_mode:
+                    raise _unavailable("CHAT_HISTORY_INVALID_RESULT")
+                if confirmed_closed:
+                    await _retire_closed_retry(session_factory, turn, frame)
                 continue
             try:
                 result = await persist_terminal_attempt(
@@ -340,10 +410,54 @@ async def _reconcile_turns_bounded(
     )
 
 
+async def _retire_closed_retry(session_factory, observed, frame):
+    """The caller has fresh remote closure proof; fence its exact old failure."""
+    from app.models.chatting.chat_run_finalization import ChatRunFinalization
+    from app.services.chat_stream import reconcile_schedule as schedule
+    from app.services.conversation import finalization as f
+
+    async with session_factory() as db:
+        await f.lock_pair(db, observed.member_id, observed.character_id)
+        now = await f.database_now(db)
+        turn = await db.scalar(
+            select(ChatStreamTurn)
+            .where(
+                *schedule.observed_fence(observed),
+                ChatStreamTurn.reconcile_lease_until > now,
+            )
+            .with_for_update()
+        )
+        run = await db.get(ChatRunFinalization, observed.chat_svc_run_id)
+        if (
+            turn is None
+            or run is None
+            or (turn.member_id, turn.character_id) != (observed.member_id, observed.character_id)
+            or turn.execution_mode != observed.execution_mode
+            or (run.member_id, run.character_id)
+            != (observed.member_id, observed.character_id)
+            or not (
+                run.force_finalize
+                or run.close_without_settlement
+                or run.state == "succeeded"
+            )
+            or not _is_exact_previous_failure(turn, frame)
+        ):
+            return False
+        restored = await ChatStreamLedger.cancel_retry_submission(
+            db,
+            turn_id=turn.id,
+            generation_job_id=turn.generation_job_id,
+            generation_attempt=turn.generation_attempt,
+            terminal_event_id=turn.terminal_event_id,
+        )
+        await db.commit()
+        return restored
+
+
 async def _retire_unadmitted_closed_turn(session_factory, observed):
     """A confirmed closed run plus a fresh missing result cannot admit later."""
-    from app.services.conversation import finalization as f
     from app.services.chat_stream import reconcile_schedule as schedule
+    from app.services.conversation import finalization as f
 
     async with session_factory() as db:
         await f.lock_pair(db, observed.member_id, observed.character_id)

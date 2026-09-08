@@ -97,7 +97,7 @@ async def test_real_relay_records_acceptance_before_consuming_later_frames(
         settings.cache_clear()
 
 
-async def test_lost_response_retains_acceptance_and_duplicate_replay_does_not_reset_claim(
+async def test_lost_response_retains_acceptance_and_unknown_source_preserves_claim(
     monkeypatch,
     maker,  # noqa: F811 -- imported pytest fixture
 ):
@@ -152,7 +152,9 @@ async def test_lost_response_retains_acceptance_and_duplicate_replay_does_not_re
             "/api/v1/conversations/luna/messages:stream",
             json={"message": "hello", "client_message_id": "live"},
         )
-        assert replay.status_code == 200
+        assert replay.status_code == 503
+        assert replay.json()["detail"]["code"] == "CHAT_STREAM_UNAVAILABLE"
+        assert len(upstream.streams) == 1
         async with maker() as db:
             turn = await db.scalar(select(ChatStreamTurn))
             assert turn.reconcile_claim_token == token

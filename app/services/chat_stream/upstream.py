@@ -265,11 +265,14 @@ class ChatSvcUpstream:
         user_message: str,
         client_message_id: str,
         tts_client_id: str | None,
+        target_attempt: int | None = None,
     ) -> ManagedUpstream:
-        payload: dict[str, str] = {
+        payload: dict[str, str | int] = {
             "userMessage": user_message,
             "clientMessageId": client_message_id,
         }
+        if target_attempt is not None:
+            payload["targetAttempt"] = target_attempt
         if tts_client_id is not None:
             payload["ttsClientId"] = tts_client_id
         request = self._client.build_request(
@@ -287,8 +290,11 @@ class ChatSvcUpstream:
         run_id: str,
         client_message_id: str,
         tts_client_id: str | None,
+        target_attempt: int | None = None,
     ) -> ManagedUpstream:
-        payload = {"clientMessageId": client_message_id}
+        payload: dict[str, str | int] = {"clientMessageId": client_message_id}
+        if target_attempt is not None:
+            payload["targetAttempt"] = target_attempt
         if tts_client_id is not None:
             payload["ttsClientId"] = tts_client_id
         request = self._client.build_request(

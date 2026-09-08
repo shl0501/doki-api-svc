@@ -410,6 +410,7 @@ async def test_production_stream_relays_fragmented_success_end_to_end(
         "userMessage": "hello",
         "clientMessageId": "client-7",
         "ttsClientId": "tts-7",
+        "targetAttempt": 1,
     }
     headers = captured["headers"]
     assert isinstance(headers, dict)

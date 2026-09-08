@@ -431,3 +431,24 @@ async def test_assessment_capacity_consumer_fixture_matches_public_response():
     assert response.status_code == fixture["status"]
     assert json.loads(response.body) == fixture["body"]
     assert response.headers["Retry-After"] == fixture["headers"]["Retry-After"]
+
+
+@pytest.mark.parametrize("operation", ["message", "opening"])
+@pytest.mark.parametrize("target", [1, 2])
+async def test_target_attempt_is_sent_as_private_integer_command(operation, target):
+    captured = []
+
+    async def handler(request):
+        captured.append(json.loads(request.content))
+        return httpx.Response(409, json={"detail": {"error": {"code": "GENERATION_IN_PROGRESS", "retryable": True}}})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        upstream = ChatSvcUpstream(client, Settings(_env_file=None, chat_svc_base_url="http://chat.test"))
+        kwargs = {"member_id": 42, "run_id": "run-1", "client_message_id": "same-id", "tts_client_id": None, "target_attempt": target}
+        if operation == "message":
+            kwargs["user_message"] = "hello"
+        managed = await getattr(upstream, f"open_{operation}")(**kwargs)
+        await managed.aclose()
+    assert captured[0]["targetAttempt"] == target
+    assert type(captured[0]["targetAttempt"]) is int
+    assert "target_attempt" not in captured[0]
