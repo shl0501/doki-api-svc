@@ -1,0 +1,86 @@
+"""Native deadline checks require an explicitly supplied disposable PostgreSQL."""
+
+import asyncio
+import os
+import uuid
+
+import pytest
+import pytest_asyncio
+from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError, TimeoutError as PoolTimeoutError
+from sqlalchemy.ext.asyncio import async_sessionmaker
+
+from app.config import Settings
+from app.db.session import create_application_engine
+
+
+@pytest_asyncio.fixture
+async def deadline_engine():
+    url = os.getenv("FINALIZATION_TEST_DATABASE_URL")
+    if not url:
+        pytest.skip("FINALIZATION_TEST_DATABASE_URL is required for disposable PostgreSQL deadline tests")
+    settings = Settings(_env_file=None, db_lock_timeout_seconds=0.05,
+                        db_statement_timeout_seconds=0.1, db_command_timeout_seconds=0.2,
+                        db_connect_timeout_seconds=0.2, db_pool_timeout_seconds=0.05,
+                        call_finalization_db_timeout_seconds=1)
+    engine = create_application_engine(settings, url=url)
+    try:
+        yield engine
+    finally:
+        assert engine.pool.checkedout() == 0
+        await engine.dispose()
+
+
+async def test_postgres_server_applies_statement_deadline(deadline_engine):
+    async with deadline_engine.connect() as conn:
+        assert await conn.scalar(text("SHOW statement_timeout")) == "100ms"
+        assert await conn.scalar(text("SHOW lock_timeout")) == "50ms"
+        with pytest.raises(DBAPIError) as failure:
+            await asyncio.wait_for(conn.execute(text("SELECT pg_sleep(5)")), 1)
+        assert failure.value.orig.sqlstate == "57014"
+
+
+async def test_postgres_lock_deadline_rolls_back_and_releases_checkout(deadline_engine):
+    key = uuid.uuid4().int % (2**63)
+    async with deadline_engine.begin() as holder:
+        await holder.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": key})
+        async with deadline_engine.connect() as waiter:
+            with pytest.raises(DBAPIError) as failure:
+                await asyncio.wait_for(waiter.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": key}), 1)
+            assert failure.value.orig.sqlstate == "55P03"
+    assert deadline_engine.pool.checkedout() == 0
+
+
+async def test_postgres_pool_deadline_keeps_existing_capacity(deadline_engine):
+    held = []
+    try:
+        assert deadline_engine.pool.size() == 5
+        for _ in range(15):
+            held.append(await deadline_engine.connect())
+        with pytest.raises(PoolTimeoutError):
+            await asyncio.wait_for(deadline_engine.connect(), 1)
+        await held.pop().close()
+        async with deadline_engine.connect() as conn:
+            assert await conn.scalar(text("select 1")) == 1
+    finally:
+        await asyncio.gather(*(conn.close() for conn in held))
+    assert deadline_engine.pool.checkedout() == 0
+
+
+async def test_postgres_cancelled_query_drains_native_timeout_and_returns_checkout(deadline_engine):
+    from app.services.conversation import finalization_worker as w
+
+    started = asyncio.Event()
+
+    async def query():
+        async with w._session(async_sessionmaker(deadline_engine)) as db:
+            await db.scalar(text("SELECT 1"))
+            started.set()
+            await db.execute(text("SELECT pg_sleep(5)"))
+
+    task = asyncio.create_task(query())
+    await asyncio.wait_for(started.wait(), 1)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(task, 1)
+    assert deadline_engine.pool.checkedout() == 0

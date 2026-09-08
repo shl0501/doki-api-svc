@@ -27,6 +27,16 @@ class Settings(BaseSettings):
     postgres_password: str = "password"
     postgres_db: str = "dokilabs"
 
+    # Bound checkout, connection setup, server SQL/locks and network commands.
+    # Keep SQLAlchemy's existing pool size 5 and overflow 10.
+    db_pool_timeout_seconds: float = Field(default=2.0, gt=0, allow_inf_nan=False)
+    db_connect_timeout_seconds: float = Field(default=3.0, gt=0, allow_inf_nan=False)
+    db_statement_timeout_seconds: float = Field(default=5.0, ge=0.001, allow_inf_nan=False)
+    db_lock_timeout_seconds: float = Field(default=2.0, ge=0.001, allow_inf_nan=False)
+    db_command_timeout_seconds: float = Field(default=6.0, gt=0, allow_inf_nan=False)
+    db_cleanup_timeout_seconds: float = Field(default=8.0, gt=0, allow_inf_nan=False)
+    call_finalization_db_timeout_seconds: float = Field(default=15.0, gt=0, allow_inf_nan=False)
+
     google_ios_client_id: str = (
         "442075169906-n0u8tkfdrkbvjml117bvhhcame5n55aj.apps.googleusercontent.com"
     )
@@ -296,6 +306,18 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_security_settings(self) -> "Settings":
+        if self.db_lock_timeout_seconds > self.db_statement_timeout_seconds:
+            raise ValueError("DB_LOCK_TIMEOUT_SECONDS must not exceed DB_STATEMENT_TIMEOUT_SECONDS")
+        if self.db_statement_timeout_seconds >= self.db_command_timeout_seconds:
+            raise ValueError("DB_COMMAND_TIMEOUT_SECONDS must exceed DB_STATEMENT_TIMEOUT_SECONDS")
+        if self.call_finalization_db_timeout_seconds <= (
+            self.db_pool_timeout_seconds + self.db_connect_timeout_seconds + self.db_command_timeout_seconds
+        ):
+            raise ValueError("CALL_FINALIZATION_DB_TIMEOUT_SECONDS must exceed pool + connect + command deadlines")
+        # asyncpg's SQLAlchemy adapter allows 2s for graceful termination before
+        # force-closing; leave that allowance after a command-limited rollback.
+        if self.db_cleanup_timeout_seconds < self.db_command_timeout_seconds + 2:
+            raise ValueError("DB_CLEANUP_TIMEOUT_SECONDS must cover command timeout plus 2s termination")
         if self.api_provider_capacity_mode == "enforce" and any(value is None for value in (
             self.api_provider_rpm, self.api_provider_tpm, self.api_provider_output_token_reserve
         )):

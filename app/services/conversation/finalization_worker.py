@@ -31,17 +31,24 @@ def _drain_database_call(operation):
     async def wrapped(*args, **kwargs):
         # Finish the short DB operation before delivering caller cancellation.
         # Driver-level cursor cancellation can otherwise outlive rollback/close.
-        task = asyncio.create_task(operation(*args, **kwargs))
+        async def bounded():
+            async with asyncio.timeout(get_settings().call_finalization_db_timeout_seconds):
+                return await operation(*args, **kwargs)
+
+        task = asyncio.create_task(bounded())
         cancelled = False
         while not task.done():
             try:
                 await asyncio.shield(task)
             except asyncio.CancelledError:
                 cancelled = True
-        result = task.result()
-        if cancelled:
-            raise asyncio.CancelledError
-        return result
+            except Exception:
+                break  # Retrieve the result below, preserving caller cancellation.
+        try:
+            return task.result()
+        finally:
+            if cancelled:
+                raise asyncio.CancelledError
     return wrapped
 
 
@@ -56,6 +63,24 @@ class _SessionOperations:
         return _drain_database_call(operation) if name in self._io_methods else operation
 
 
+async def _close_session(db, interrupted):
+    timeout = get_settings().db_cleanup_timeout_seconds
+    if interrupted:
+        async with asyncio.timeout(timeout):
+            await db.invalidate()
+        return
+    try:
+        async with asyncio.timeout(timeout):
+            await db.close()
+    except Exception:
+        # A failed/timed-out rollback must not return an uncertain connection.
+        # The asyncpg adapter terminates invalidated connections after at most
+        # its 2s graceful-close allowance, including on cancellation.
+        async with asyncio.timeout(timeout):
+            await db.invalidate()
+        raise
+
+
 @asynccontextmanager
 async def _session(session_factory):
     # AsyncSession.__aexit__ shields close but can return cancellation before the
@@ -64,24 +89,31 @@ async def _session(session_factory):
     db = session_factory()
     interrupted = False
     try:
-        yield _SessionOperations(db)
-    except asyncio.CancelledError:
+        # Bound the whole transaction as well as each individual DB command.
+        # Repeated short commands must not evade the lease's DB allowance.
+        async with asyncio.timeout(get_settings().call_finalization_db_timeout_seconds):
+            yield _SessionOperations(db)
+    except (asyncio.CancelledError, TimeoutError):
         interrupted = True
         raise
     finally:
         # A cancelled driver read may retain an unfinished cursor even after
         # rollback (notably SQLite). Discard its physical connection rather than
         # return that uncertain connection to the pool.
-        closing = asyncio.create_task(db.invalidate() if interrupted else db.close())
+        closing = asyncio.create_task(_close_session(db, interrupted))
         cancelled = False
         while not closing.done():
             try:
                 await asyncio.shield(closing)
             except asyncio.CancelledError:
                 cancelled = True
-        closing.result()
-        if cancelled:
-            raise asyncio.CancelledError
+            except Exception:
+                break
+        try:
+            closing.result()
+        finally:
+            if cancelled:
+                raise asyncio.CancelledError
 
 
 async def _retry(session_factory, claim, code):
@@ -303,6 +335,16 @@ def attempt_timeout_seconds(settings):
     ) + 10.0
 
 
+def lease_timeout_seconds(settings):
+    operation = settings.call_finalization_db_timeout_seconds
+    cleanup = 2 * settings.db_cleanup_timeout_seconds  # close + invalidate fallback
+    transaction = 2 * operation + cleanup  # session deadline + active command drain
+    # The DB clock is captured inside claim, before its commit and cleanup.
+    # Allow the claim transaction, attempt, one cancellation drain, retry
+    # transaction and 30s scheduling margin before another process may reclaim.
+    return max(90.0, attempt_timeout_seconds(settings) + 2 * transaction + operation + cleanup + 30)
+
+
 async def run_one_due(session_factory, *, run_id=None):
     """One bounded runner iteration, also used by offline recovery/tests."""
     settings = get_settings()
@@ -310,7 +352,7 @@ async def run_one_due(session_factory, *, run_id=None):
         deadline = attempt_timeout_seconds(settings)
         async with _session(session_factory) as db:
             claim = await f.claim_due(
-                db, now=now(), lease_seconds=max(90.0, deadline + 30), run_id=run_id
+                db, now=now(), lease_seconds=lease_timeout_seconds(settings), run_id=run_id
             )
             await db.commit()
         if claim is None:

@@ -19,7 +19,27 @@ API는 프로세스당 하나의 ASGI 이벤트 루프와 lifespan을 기준으�
 
 정산 작업자만 작업을 claim하고 실행한다. `/end`와 `ensure_run`은 lifespan 작업자를 깨우고 같은 run의 변경 알림을 공유한다. 다른 프로세스가 완료한 작업도 하나의 묶음 조회로 감지한다. lifespan 밖의 요청은 작업자를 임시로 만들지 않으며 미완료 상태를 반환한다. 관리용 단일 실행 `run_one_due`도 같은 프로세스 실행 제한을 거친다.
 
-HTTP 취소는 관찰만 해제한다. 이미 시작한 짧은 DB 연산과 세션 정리는 끝까지 기다린 뒤 취소를 전달하여 커서나 checkout 정리 작업을 남기지 않는다. 프로세스 종료로 시도가 취소되면 기존 lease가 만료된 뒤 복구한다. 각 시도의 시간 제한은 모든 원본 조회를 직렬로 수행하는 최악의 경우와 HTTP 입장 대기 및 원격 호출을 합산하며, lease에는 추가로 30초를 확보한다. 영속 재시도 횟수에는 상한을 추가하지 않는다. 기본값에서 시도 제한은 249.75초, lease는 279.75초다. 기존 lease 189초보다 길며, 공유 예약분의 경합을 고려해 모든 조회를 직렬로 계산한 의도적인 여유다. 근거 없이 다시 줄이지 않는다.
+HTTP 취소는 관찰만 해제한다. 이미 시작한 짧은 DB 연산과 세션 정리는 아래 제한 안에서 기다린 뒤 취소를 전달하여 커서나 checkout 정리 작업을 남기지 않는다. 프로세스 종료로 시도가 취소되면 기존 lease가 만료된 뒤 복구한다. 각 시도의 시간 제한은 모든 원본 조회를 직렬로 수행하는 최악의 경우와 HTTP 입장 대기 및 원격 호출을 합산한다. 영속 재시도 횟수에는 상한을 추가하지 않는다. 기본 시도 제한 249.75초를 유지하고 DB 경계까지 반영한 lease는 402.75초다. 이전 189초와 HTTP 제한만 계산한 279.75초보다 길며, 공유 예약분 경합과 DB 취소 정리에 필요한 시간을 보수적으로 확보한다. 근거 없이 줄이지 않는다.
+
+## Finite Database Deadlines
+
+| Environment | Default | Behavior |
+|---|---:|---|
+| `DB_POOL_TIMEOUT_SECONDS` | 2 | 연결 풀에서 checkout을 기다리는 시간을 제한한다. |
+| `DB_CONNECT_TIMEOUT_SECONDS` | 3 | asyncpg 연결·인증 시간을 제한한다. |
+| `DB_STATEMENT_TIMEOUT_SECONDS` | 5 | PostgreSQL의 각 SQL 실행 제한이며 연결 시 `statement_timeout`으로 적용한다. |
+| `DB_LOCK_TIMEOUT_SECONDS` | 2 | PostgreSQL의 잠금 대기 제한이며 연결 시 `lock_timeout`으로 적용한다. |
+| `DB_COMMAND_TIMEOUT_SECONDS` | 6 | asyncpg 명령의 클라이언트 제한으로 네트워크 응답 대기도 포함한다. |
+| `DB_CLEANUP_TIMEOUT_SECONDS` | 8 | 정산 세션의 close와 실패 후 invalidate를 각각 제한한다. |
+| `CALL_FINALIZATION_DB_TIMEOUT_SECONDS` | 15 | 정산의 각 DB 명령 및 DB 세션 전체에 각각 적용한다. |
+
+모든 값은 양수이며 유한해야 한다. 서버 SQL·잠금 제한은 최소 1ms다. 잠금 제한은 SQL 제한 이하, SQL 제한은 클라이언트 명령 제한 미만이어야 한다. 정산 DB 제한은 풀 대기 + 연결 + 클라이언트 명령 제한보다 커야 한다. 정리 제한은 명령 제한에 asyncpg 어댑터의 연결 종료 여유 2초를 더한 값 이상이어야 한다. 관계가 맞지 않으면 앱 설정을 거절한다. 앱의 PostgreSQL 런타임 엔진에 직접 적용하므로 운영 서버의 미확인 기본값에 의존하지 않는다. 기존 풀 크기 5개와 추가 연결 10개는 유지한다. migration용 동기 엔진은 이 설정을 사용하지 않는다.
+
+정산 DB 명령은 소유한 별도 task에서 제한 시간을 적용하고, 부모가 취소되어도 그 task가 끝날 때까지 기다린다. DB 세션 전체에도 같은 제한을 두므로 짧은 명령을 여러 번 수행하며 시간을 계속 늘릴 수 없다. 시간 초과·취소된 세션은 연결을 폐기하며, 일반 close 실패도 제한된 invalidate로 마무리한다. asyncpg 어댑터는 graceful close의 제한 초과·취소 시 연결을 강제 종료한다. 정상 조회의 취소가 SQLite 커서를 남기던 회귀도 유지하여 검사한다. SQLite에는 asyncpg 전용 인자를 보내지 않고 자체 lock wait만 설정하며, 메모리 SQLite에는 queue pool 인자를 보내지 않는다.
+
+lease는 DB 시각을 읽은 claim부터 완료 기록까지를 보호한다. DB 작업 제한을 `D`, 두 번의 정리 제한 합을 `C`, 시도 제한을 `A`라 하면 세션 여유는 `T=2D+C`다. lease는 `max(90, A+2T+D+C+30)`으로 계산한다. 두 세션은 claim 커밋과 시도 종료 후 재시도 기록이며, 중간 `D+C`는 시도 취소 시 진행 중인 DB 작업의 drain과 정리다. 기본값은 `D=15`, `C=16`, `T=46`, `A=249.75`이므로 lease는 402.75초다. 시도 중 DB 세션들은 시도 제한 안에서 수행된다. DB 장애로 재시도 기록도 실패하면 이미 커밋한 lease가 만료된 뒤 다시 claim하므로 승인된 의도를 버리지 않는다.
+
+서버의 SQL 제한은 정산 외 런타임 조회에도 적용한다. 5초를 넘는 쿼리는 실패하므로 배포 전 느린 쿼리를 확인하고, 조정할 때는 위 제한 관계를 함께 유지한다. 프로세스가 강제 종료되면 DB 작업 완료를 기다릴 수 없지만, 기존 원장의 lease token·요청 버전 검증으로 중복 반영을 막는다.
 
 ## Provider Admission
 
@@ -47,6 +67,6 @@ API의 해당 호출 경로 전체가 하나의 보수적인 할당량을 공유
 
 ## Verification And Rollout
 
-가짜 제공자로 독립 이력 요청의 공유 상한, 정산 예약분, 큐 초과와 취소, 실제 DB checkout 반환, SDK create/parse의 공유 제한, 정산 작업자와 HTTP 관찰자의 혼합 동시성, 프로세스 종료 후 lease 복구를 확인한다. 유료 실모델 호출은 검증에 사용하지 않는다.
+가짜 제공자로 독립 이력 요청의 공유 상한, 정산 예약분, 큐 초과와 취소, 실제 DB checkout 반환, SDK create/parse의 공유 제한, 정산 작업자와 HTTP 관찰자의 혼합 동시성, 프로세스 종료 후 lease 복구를 확인한다. DB 경계 검사는 풀 소진 후 시간 초과와 회복, 멈춘 명령의 유한한 drain, 반복 명령의 세션 제한, close 시간 초과 후 실제 checkout 반환을 포함한다. `tests/integration/test_db_capacity_postgres.py`는 명시적인 disposable `FINALIZATION_TEST_DATABASE_URL`이 있을 때만 실제 PostgreSQL SQL·잠금 시간 초과를 검사한다. 해당 환경이 없으면 건너뛰며 실제 PostgreSQL 검증을 수행했다고 보고하지 않는다. 유료 실모델 호출은 검증에 사용하지 않는다.
 
 운영 강제 적용 전에 제공자·키·할당량 그룹별 총 RPM·TPM과 프로세스 수를 확인하고 Chat과 API 할당량을 합산한다. 확인되지 않은 값이 있으면 shadow를 유지한다. 이후 공개 오류 fixture와 실제 iOS의 재시도 동작을 확인한다. 스키마나 원장 형식은 바뀌지 않으므로 이 변경에 새로운 migration은 없다.

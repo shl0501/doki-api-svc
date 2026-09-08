@@ -146,7 +146,8 @@ async def test_automatic_lease_includes_bounded_source_lookup_budget(
     monkeypatch.setattr(worker.f, "claim_due", claim_due)
     monkeypatch.setattr(worker, "get_settings", lambda: SimpleNamespace(
         chat_svc_turn_timeout_seconds=45, chat_svc_timeout_seconds=30,
-        chat_rest_wait_seconds=0.25, call_finalization_concurrency=2
+        chat_rest_wait_seconds=0.25, call_finalization_concurrency=2,
+        call_finalization_db_timeout_seconds=15, db_cleanup_timeout_seconds=8,
     ))
     assert not await worker.run_one_due(db_session_factory)
     batches = (MAX_RECONCILE_TURNS + MAX_LOOKUP_CONCURRENCY - 1) // MAX_LOOKUP_CONCURRENCY
