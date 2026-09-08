@@ -59,7 +59,7 @@ async def test_opening_and_message_observe_one_fixed_call_session(
     async def resolve(*args):
         return identity
 
-    async def usable(*args):
+    async def usable(*args, **kwargs):
         return True
 
     monkeypatch.setattr(chat_svc, "_rest", lambda: Rest())

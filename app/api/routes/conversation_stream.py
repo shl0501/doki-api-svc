@@ -247,7 +247,11 @@ async def _bind_run(binding: _TurnBinding, *, run_id: str) -> _TurnBinding:
     async with AsyncSessionLocal() as db:
         turn = await db.get(ChatStreamTurn, binding.turn_id)
         member_id, character_id = turn.member_id, turn.character_id
-    identity = await chat_svc.resolve_run_identity(member_id, character_id, run_id)
+        identity = await finalization.registered_run_identity(
+            db, member_id=member_id, character_id=character_id, run_id=run_id
+        )
+    if identity is None:
+        identity = await chat_svc.resolve_run_identity(member_id, character_id, run_id)
     if identity is None:
         raise _coded_error(502, "CHAT_STREAM_UNAVAILABLE", retryable=True)
     async with AsyncSessionLocal() as db:

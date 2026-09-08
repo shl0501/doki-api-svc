@@ -16,6 +16,12 @@ A normal progress check for the current bound active call does not block its nex
 
 `attempt_count` counts all claims; `failure_count` counts consecutive dependency failures. `GENERATION_PENDING` is a normal one-second defer. A genuinely new terminal wakes normal deferral, including a terminal arriving during the old claim. Replay does not change request version or timing. Actual dependency backoff survives new terminals and force promotion. Successful checks reset failure state. Stale claims cannot release or complete replacement claims.
 
+## Repeated-message work
+
+For an already registered run with a known affinity baseline, stream binding reuses the durable member/character/stage identity instead of fetching the full run and history a second time. The single live usability GET still validates run, character, stage, any observable initial baseline, status and turn contract. Missing legacy baselines continue through remote identity resolution so they can be filled only from an untouched run. The lifecycle check and locked binding remain in place after that read.
+
+Nested lifecycle helpers acquire the same PostgreSQL pair advisory lock once per outer transaction. The local proof is tied to that transaction object, never a process-wide or time-based cache. Commit and rollback require a new acquisition; acquisitions inside savepoints are not cached because rollback can release them. Independent PostgreSQL connections verify exclusion and reacquisition across these boundaries.
+
 ## End semantics
 
 End intent is stored before waiting. If end wins before the first session claim, the empty call completes without creating a run. If creation may have started, the same request is recovered, bound and closed. New admission is rejected after end acceptance. An `ABANDONED_REENTRY` during an unbound session also blocks the next call until the fixed request is recovered and its exact run cleanup is confirmed; abandonment before the first claim prevents remote creation.

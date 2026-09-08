@@ -38,7 +38,9 @@ def _rest() -> ChatSvcRest:
     return _transport if _transport is not None else ChatSvcRest(None, get_settings())
 
 
-async def _is_usable(member_id: int, run_id: str) -> bool | None:
+async def _is_usable(
+    member_id: int, run_id: str, *, expected_identity=None, character_uid=None
+) -> bool | None:
     """Unknown contracts neither admit generation nor authorize early finalize."""
     res = await _rest().get(ChatSvcRest.run_path(run_id), member_id=member_id)
     if res is None or res.status_code >= 500:
@@ -47,6 +49,19 @@ async def _is_usable(member_id: int, run_id: str) -> bool | None:
         return False
     try:
         body = res.json()
+        if expected_identity is not None:
+            actual = _identity_from_run_body(
+                body, member_id=member_id, character_id=expected_identity.character_id,
+                character_uid=character_uid, run_id=run_id,
+            )
+            if actual is None or actual.stage_uid != expected_identity.stage_uid:
+                return None
+            if (
+                expected_identity.affinity_base is not None
+                and actual.affinity_base is not None
+                and actual.affinity_base != expected_identity.affinity_base
+            ):
+                return None
         chapter, turn = body["chapter"], body["turn"]
         status, limit, remaining = chapter["status"], chapter["turnLimit"], turn["remaining"]
         if status not in {"ACTIVE", "RESOLVING", "COMPLETED", "ABANDONED"}:
@@ -57,7 +72,7 @@ async def _is_usable(member_id: int, run_id: str) -> bool | None:
         elif type(limit) is not int or limit <= 0 or type(remaining) is not int or not 0 <= remaining <= limit:
             return None
         return status == "ACTIVE" and (remaining is None or remaining > 0)
-    except (KeyError, TypeError, ValueError):
+    except (KeyError, TypeError, ValueError, AttributeError):
         return None
 
 
@@ -348,10 +363,20 @@ async def ensure_run_for_call(member_id: int, ledger_character_id: int, characte
             raise ended_error()
         run_id = intent.run_id if intent else None
         prepared = bool(intent and intent.session_request)
+        if run_id:
+            row = await f.assert_generation_allowed(db, run_id=run_id)
+            if row is None or (row.member_id, row.character_id) != (member_id, ledger_character_id):
+                raise ValueError("RUN_IDENTITY_CONFLICT")
+            from app.services.conversation.finalization_types import RunIdentity
+            expected_identity = RunIdentity(
+                row.run_id, row.member_id, row.character_id, row.stage_uid,
+                dict(row.affinity_base) if row.affinity_base is not None else None,
+            )
     if run_id:
-        async with w._session(AsyncSessionLocal) as db:
-            await f.assert_generation_allowed(db, run_id=run_id)
-        if await _is_usable(member_id, run_id):
+        if await _is_usable(
+            member_id, run_id, expected_identity=expected_identity,
+            character_uid=character_uid,
+        ):
             return run_id
         # Unknown contracts cannot admit generation; the pinned job performs a
         # validated finite read and settles only if exhaustion is confirmed.
@@ -566,13 +591,21 @@ async def resolve_run_identity(member_id: int, character_id: int, run_id: str):
 
     from app.db.session import AsyncSessionLocal
     from app.models.character.character import Character
-    from app.services.conversation.finalization_types import RunIdentity
 
     async with AsyncSessionLocal() as db:
         character_uid = await db.scalar(
             select(Character.character_uid).where(Character.id == character_id)
         )
     body = await _run_body(member_id, run_id)
+    return _identity_from_run_body(
+        body, member_id=member_id, character_id=character_id,
+        character_uid=character_uid, run_id=run_id,
+    )
+
+
+def _identity_from_run_body(body, *, member_id, character_id, character_uid, run_id):
+    from app.services.conversation.finalization_types import RunIdentity
+
     if (
         character_uid is None
         or not isinstance(body, dict)

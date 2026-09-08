@@ -47,11 +47,30 @@ async def database_now(db, now=None):
 
 async def lock_pair(db, member_id, character_id):
     await begin_write(db)
-    if db.get_bind().dialect.name == "postgresql":
-        await db.execute(
-            text("SELECT pg_advisory_xact_lock(hashtext(:key))"),
-            {"key": f"{member_id}:{character_id}"},
-        )
+    if db.get_bind().dialect.name != "postgresql":
+        return
+    pair = (member_id, character_id)
+    transaction = db.get_transaction()
+    nested = db.in_nested_transaction()
+    cached_transaction, pairs = db.info.get("lifecycle_pair_locks", (None, set()))
+    # PostgreSQL holds the advisory lock until this outer transaction ends.
+    # Savepoint rollback can release a lock acquired inside it, so never record
+    # nested acquisitions. Commit/rollback must also invalidate the local proof.
+    if (
+        not nested and transaction is not None
+        and cached_transaction is transaction and pair in pairs
+    ):
+        return
+    await db.execute(
+        text("SELECT pg_advisory_xact_lock(hashtext(:key))"),
+        {"key": f"{member_id}:{character_id}"},
+    )
+    if not nested:
+        transaction = db.get_transaction()
+        if cached_transaction is not transaction:
+            pairs = set()
+        pairs.add(pair)
+        db.info["lifecycle_pair_locks"] = (transaction, pairs)
 
 
 async def _call(db, call_id):
@@ -110,6 +129,25 @@ async def capture_admitted_call(db, *, member_id, character_id):
     if calls:
         await check_lifecycle_conflict(db, calls[0].id)
     return calls[0].id if calls else None
+
+
+async def registered_run_identity(db, *, member_id, character_id, run_id):
+    """Reuse immutable identity already validated at registration, never live status.
+
+    Call usability is still read from Chat and binding still takes the lifecycle
+    locks. This avoids a second full run/history GET for every admitted message.
+    """
+    row = await db.get(Run, run_id)
+    if row is None:
+        return None
+    if (row.member_id, row.character_id) != (member_id, character_id):
+        raise ValueError("RUN_IDENTITY_CONFLICT")
+    if row.affinity_base is None:
+        # Legacy first-turn rows may still learn their baseline from Chat.
+        return None
+    return RunIdentity(
+        row.run_id, row.member_id, row.character_id, row.stage_uid, dict(row.affinity_base),
+    )
 
 
 async def register_run(db, *, identity: RunIdentity):
@@ -600,6 +638,7 @@ async def assert_generation_allowed(db, *, run_id):
             detail={"code": "CALL_FINALIZATION_IN_PROGRESS"},
             headers={"Retry-After": "1"},
         )
+    return row
 
 
 async def pending_barrier_run_id(db, *, member_id, character_id):
