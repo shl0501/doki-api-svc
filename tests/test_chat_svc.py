@@ -73,6 +73,7 @@ async def test_finalize_run_maps_settlement_fields():
             200,
             json={
                 "runId": "run-1", "chapterUid": str(_UID),
+                "chapter": {"status": "COMPLETED"},
                 "settlement": {"outcome": "PASS", "reasonCodes": ["MISSION_DONE"]},
                 "relationship": {"axes": {"trust": 3}},
                 # 우리가 읽지 않는 키. 와도 무시된다.
@@ -90,6 +91,27 @@ async def test_finalize_run_maps_settlement_fields():
         assert settled.reason_codes == ("MISSION_DONE",)
         assert not hasattr(settled, "next_stage_uid")
         assert settled.dialogue is None
+    finally:
+        chat_svc.set_transport(None)
+        await client.aclose()
+
+
+@pytest.mark.parametrize("chapter", [
+    None, {}, [], {"status": "ACTIVE"}, {"status": "RESOLVING"},
+    {"status": "ABANDONED"}, {"status": True},
+])
+async def test_finalize_settlement_requires_confirmed_completed_chapter(chapter):
+    """A typed settlement authorizes closed-reference cleanup, so require closure."""
+    body = {
+        "runId": "run-1", "chapterUid": str(_UID),
+        "settlement": {"outcome": "PASS", "reasonCodes": ["MISSION_DONE"]},
+    }
+    if chapter is not None:
+        body["chapter"] = chapter
+    client, rest = _injected(lambda request: httpx.Response(200, json=body))
+    chat_svc.set_transport(rest)
+    try:
+        assert await chat_svc.finalize_run(1, "run-1") is None
     finally:
         chat_svc.set_transport(None)
         await client.aclose()

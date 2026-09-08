@@ -200,6 +200,154 @@ async def test_pending_turn_missing_in_chat_does_not_hide_legacy_history(
     ]
 
 
+@pytest.mark.parametrize(
+    "unrelated_result",
+    [
+        (404, None),
+        (None, None),
+        (200, {"runId": "run-unrelated", "terminal": "malformed"}),
+    ],
+    ids=["missing", "unavailable", "malformed"],
+)
+@pytest.mark.parametrize(
+    "path", ["/api/v1/conversations/1/messages", "/api/v1/conversations"]
+)
+async def test_unrelated_pending_reconciliation_cannot_hide_selected_history(
+    client, db, monkeypatch, unrelated_result, path
+):
+    await _room(db)
+    selected = await ChatStreamLedger.admit(
+        db,
+        member_id=1,
+        character_id=1,
+        chatting_room_id=1,
+        client_message_id="selected",
+        user_message="selected user message",
+    )
+    selected.turn.chat_svc_run_id = "run-selected"
+    selected.turn.generation_job_id = "job-selected"
+    selected.turn.generation_attempt = 1
+    selected.turn.execution_mode = "inline"
+    selected.turn.status = "completed"
+    selected.turn.last_event_id = 7
+    selected.turn.terminal_event_id = 7
+    db.add_all(
+        [
+            ChattingHistory(
+                chatting_room_id=1,
+                sender_type="user",
+                message_type="text",
+                content="legacy message",
+                occurred_at=datetime(2026, 9, 4, 11, 59, tzinfo=timezone.utc),
+            ),
+            ChattingHistory(
+                chatting_room_id=1,
+                chat_stream_turn_id=selected.turn.id,
+                chat_segment_index=0,
+                sender_type="character",
+                message_type="text",
+                content=None,
+                occurred_at=datetime(2026, 9, 4, 12, 0, tzinfo=timezone.utc),
+            ),
+        ]
+    )
+    unrelated = await ChatStreamLedger.admit(
+        db,
+        member_id=1,
+        character_id=1,
+        chatting_room_id=1,
+        client_message_id="unrelated",
+        user_message="unrelated pending message",
+    )
+    unrelated.turn.chat_svc_run_id = "run-unrelated"
+    await db.commit()
+
+    async def lookup(member_id, run_id, client_message_id):
+        if client_message_id == "unrelated":
+            return unrelated_result
+        assert (member_id, run_id, client_message_id) == (
+            1,
+            "run-selected",
+            "selected",
+        )
+        return 200, {
+            "runId": "run-selected",
+            "clientMessageId": "selected",
+            "generationJobId": "job-selected",
+            "turnNo": 1,
+            "attempt": 1,
+            "executionMode": "inline",
+            "status": "ready",
+            "userMessage": "selected user message",
+            "terminal": {
+                "eventId": 7,
+                "eventType": "output_ready",
+                "occurredAt": "2026-09-04T12:00:00Z",
+                "data": {
+                    "turnNo": 1,
+                    "segments": [{"segmentId": "s-1", "text": "selected reply"}],
+                },
+            },
+        }
+
+    monkeypatch.setattr(chat_svc, "generation_result", lookup)
+    response = await client.get(path, headers=_auth(1))
+
+    assert response.status_code == 200
+    if path.endswith("/messages"):
+        assert [item["content"] for item in response.json()["messages"]] == [
+            "legacy message",
+            "selected reply",
+        ]
+    else:
+        assert response.json()["conversations"][0]["preview"] == "selected reply"
+
+
+@pytest.mark.parametrize(
+    "path", ["/api/v1/conversations/1/messages", "/api/v1/conversations"]
+)
+async def test_invalid_selected_reference_still_fails_history_strictly(
+    client, db, monkeypatch, path
+):
+    await _room(db)
+    selected = await ChatStreamLedger.admit(
+        db,
+        member_id=1,
+        character_id=1,
+        chatting_room_id=1,
+        client_message_id="selected-invalid",
+        user_message="selected user message",
+    )
+    selected.turn.chat_svc_run_id = "run-selected"
+    selected.turn.generation_job_id = "job-selected"
+    selected.turn.generation_attempt = 1
+    selected.turn.execution_mode = "inline"
+    selected.turn.status = "completed"
+    selected.turn.last_event_id = 7
+    selected.turn.terminal_event_id = 7
+    db.add(
+        ChattingHistory(
+            chatting_room_id=1,
+            chat_stream_turn_id=selected.turn.id,
+            chat_segment_index=0,
+            sender_type="character",
+            message_type="text",
+            content=None,
+            occurred_at=datetime(2026, 9, 4, 12, 0, tzinfo=timezone.utc),
+        )
+    )
+    await db.commit()
+
+    async def malformed(*_args):
+        return 200, {"runId": "wrong-run", "terminal": "malformed"}
+
+    monkeypatch.setattr(chat_svc, "generation_result", malformed)
+    response = await client.get(path, headers=_auth(1))
+
+    assert response.status_code == 503
+    assert response.json()["detail"]["code"] == "CHAT_HISTORY_INVALID_RESULT"
+
+
 async def test_messages_are_ordered_by_occurrence_not_insert_time(client, db):
     await _room(db)
     db.add_all(

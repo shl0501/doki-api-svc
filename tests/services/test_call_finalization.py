@@ -250,8 +250,11 @@ async def test_admission_keeps_original_call_on_replay(db):
     await db.flush()
     replay = await ChatStreamLedger.admit(db, **kwargs)
     assert not replay.created and replay.turn.video_chatting_id == call.id
-    await f.bind_admitted_run(db, turn_id=original.turn.id, identity=identity)
-    assert original.turn.chat_svc_run_id == "run-A"
+    from fastapi import HTTPException
+    with pytest.raises(HTTPException) as error:
+        await f.bind_admitted_run(db, turn_id=original.turn.id, identity=identity)
+    assert error.value.status_code == 409
+    assert original.turn.chat_svc_run_id is None
 
 
 @pytest.mark.parametrize("action", ["start", "abandon"])

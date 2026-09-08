@@ -135,6 +135,8 @@ class Settings(BaseSettings):
     chat_stream_shutdown_grace_seconds: float = 5.0
     # 프로세스 하나가 동시에 물고 있을 다운스트림 스트림 수. 넘으면 503 이다.
     chat_stream_max_concurrent_streams: int = 100
+    # 프로세스/replica 수와 무관한 회원·캐릭터별 영속 미완료 참조 상한.
+    chat_stream_max_unfinished_per_pair: int = Field(default=64, ge=1)
     # 공유 httpx 풀. 다운스트림 스트림 수를 모두 담을 수 있어야 한다.
     chat_stream_http_max_connections: int = 120
     chat_stream_http_max_keepalive_connections: int = 20

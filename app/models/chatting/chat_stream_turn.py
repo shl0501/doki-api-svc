@@ -15,6 +15,8 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    Uuid,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import func
@@ -46,6 +48,36 @@ class ChatStreamTurn(Base):
             "member_id",
             "client_message_id",
             name="uq_chat_stream_turn_member_client_message",
+        ),
+        CheckConstraint(
+            "reconcile_miss_count >= 0",
+            name="ck_chat_stream_turn_reconcile_misses",
+        ),
+        CheckConstraint(
+            "(reconcile_claim_token IS NULL) = (reconcile_lease_until IS NULL)",
+            name="ck_chat_stream_turn_reconcile_lease",
+        ),
+        Index(
+            "ix_chat_stream_turn_pair_unfinished",
+            "member_id",
+            "character_id",
+            postgresql_where=text("status IN ('pending','streaming')"),
+            sqlite_where=text("status IN ('pending','streaming')"),
+        ),
+        Index(
+            "ix_chat_stream_turn_pair_due",
+            "member_id",
+            "character_id",
+            "status",
+            "reconcile_available_at",
+            "id",
+        ),
+        Index(
+            "ix_chat_stream_turn_run_due",
+            "chat_svc_run_id",
+            "status",
+            "reconcile_available_at",
+            "id",
         ),
         CheckConstraint(
             "status IN ('pending','streaming','completed','failed')",
@@ -111,7 +143,9 @@ class ChatStreamTurn(Base):
         ForeignKey("chatting_room.id", ondelete="CASCADE"),
         nullable=False,
     )
-    video_chatting_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("video_chatting.id", ondelete="SET NULL"), index=True)
+    video_chatting_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("video_chatting.id", ondelete="SET NULL"), index=True
+    )
     client_message_id: Mapped[str] = mapped_column(String(128), nullable=False)
     # New turns keep an empty placeholder plus a verifier. Legacy rows retain their
     # plaintext and a NULL verifier for rollout-compatible idempotency comparison.
@@ -147,6 +181,19 @@ class ChatStreamTurn(Base):
         server_default="0",
     )
     terminal_event_id: Mapped[int | None] = mapped_column(BigInteger)
+    reconcile_available_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+    )
+    reconcile_claim_token: Mapped[uuid.UUID | None] = mapped_column(Uuid())
+    reconcile_lease_until: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
+    reconcile_miss_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),

@@ -21,9 +21,15 @@ source_refs:
     path: "llmwiki/raw/2026-07-09-backend2-reconstruction-and-phase-a.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-09-08"
+updated_at: "2026-09-09"
 ---
 # LLMWiki Maintenance Log
+
+## 2026-09-09 — Durable Chat Stream Reconciliation and Backlog Capacity
+
+- [승인된 복구·적체 범위](raw/2026-09-09-chat-stream-reconciliation-capacity.md)를 캡처하고 [ADR-0017](decisions/ADR-0017-conversation-progression-ownership.md)에 합성했다. 미완료 참조의 due 순서·fenced lease·누락 backoff, 닫힘을 확인한 뒤의 퇴역, 회원·캐릭터별 DB 상한을 기록했다.
+- `docs/schema.sql`과 `docs/erd.html`에 migration 065의 네 컬럼, 두 CHECK와 세 index를 반영했다. claim을 drain하고 호환 reader를 준비하기 전에는 downgrade하지 않는 복구 경계를 함께 기록했다.
+- `docs/api-capacity.md`에 065 전 로컬 100명 시험의 180/180·800/800 성공 범위와 합성 provider 조건을 남겼다. 065 이후 과부하, 1,000명, 실제 provider 및 iOS 검증은 완료되지 않은 범위로 구분했다.
 
 ## 2026-09-08 — Shared API Capacity
 

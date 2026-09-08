@@ -105,6 +105,11 @@ async def finalize_run(member_id: int, run_id: str) -> Settlement | None:
 
 def normalize_settlement(body: dict, *, run_id: str) -> Settlement | None:
     try:
+        # A typed settlement is also closure proof for retiring missing stream
+        # references. A verdict-shaped body from an open run is insufficient.
+        chapter = body.get("chapter")
+        if not isinstance(chapter, dict) or chapter.get("status") != "COMPLETED":
+            return None
         settlement = body["settlement"]
         outcome = settlement["outcome"]
         stage_uid = uuid.UUID(body["chapterUid"])

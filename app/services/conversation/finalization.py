@@ -12,7 +12,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException
-from sqlalchemy import and_, func, or_, select, text
+from sqlalchemy import and_, func, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.chatting.call_finalization_intent import (
@@ -230,6 +230,7 @@ async def bind_admitted_run(db, *, turn_id, identity):
     await lock_pair(db, identity.member_id, identity.character_id)
     turn = await db.scalar(
         select(ChatStreamTurn).where(ChatStreamTurn.id == turn_id).with_for_update()
+        .execution_options(populate_existing=True)
     )
     if turn is None:
         raise LookupError(turn_id)
@@ -239,7 +240,20 @@ async def bind_admitted_run(db, *, turn_id, identity):
     ) or turn.chat_svc_run_id not in (None, identity.run_id):
         raise ValueError("TURN_RUN_CONFLICT")
     first_binding = turn.chat_svc_run_id is None
+    if not first_binding:
+        return turn  # Immutable replay must not re-open lifecycle work.
+    if (turn.status != "pending" or turn.generation_job_id is not None
+        or turn.generation_attempt != 0 or turn.execution_mode is not None
+        or turn.last_event_id != 0 or turn.terminal_event_id is not None):
+        raise _generation_blocked()
+    # This pair-serialized predispatch fence also prevents a deleted/retired
+    # unbound admission from reviving when a slow session response arrives.
+    await assert_generation_allowed(db, run_id=identity.run_id)
     if turn.video_chatting_id is not None:
+        await assert_call_admission_allowed(
+            db, member_id=identity.member_id, character_id=identity.character_id,
+            call_id=turn.video_chatting_id,
+        )
         await bind_call_run(db, call_id=turn.video_chatting_id, identity=identity)
     else:
         await register_run(db, identity=identity)
@@ -338,6 +352,7 @@ async def request_call_end(db, *, member_id, call_id, now):
     if intent.end_requested_at is None:
         intent.end_requested_at = now
         intent.end_reason = "USER_END"
+    await retire_closed_unbound(db, member_id=member_id, character_id=call.character_id)
     if intent.run_id is None:
         if intent.session_requested_at is None:
             legacy_run = await has_legacy_run_evidence(db, call_id=call_id)
@@ -522,7 +537,7 @@ async def finish_check(db, *, claim, now):
     return AttemptOutcome.NOT_EXHAUSTED
 
 
-async def record_retry(db, *, claim, error_code, now):
+async def record_retry(db, *, claim, error_code, now, next_due=None):
     row, now = await _fenced(db, claim, now)
     if row is None:
         return AttemptOutcome.LEASE_LOST
@@ -535,6 +550,8 @@ async def record_retry(db, *, claim, error_code, now):
     if normal_wait and row.request_version != claim.claimed_version:
         delay = 0
     row.available_at = now + timedelta(seconds=delay)
+    if normal_wait and next_due is not None and row.request_version == claim.claimed_version:
+        row.available_at = max(now, _utc(next_due))
     row.last_error_code = code
     _release(row, now)
     await db.flush()
@@ -560,6 +577,9 @@ async def ingest_settlement(db, *, claim, remote, now):
         remote.run_id,
     ) or type(remote.passed) is not bool:
         raise ValueError("SETTLEMENT_IDENTITY_INVALID")
+    next_due = await _unfinished_reference_due(db, row.run_id)
+    if next_due is not None:
+        return await record_retry(db, claim=claim, error_code="GENERATION_PENDING", now=now, next_due=next_due)
     await relationship.apply_settlement(
         db,
         member_id=row.member_id,
@@ -605,6 +625,9 @@ async def finish_abandoned(db, *, claim, now, free_chat=False):
     row, now = await _fenced(db, claim, now)
     if row is None:
         return AttemptOutcome.LEASE_LOST
+    next_due = await _unfinished_reference_due(db, row.run_id)
+    if next_due is not None:
+        return await record_retry(db, claim=claim, error_code="GENERATION_PENDING", now=now, next_due=next_due)
     if intent is not None and intent.end_reason == "ABANDONED_REENTRY":
         if intent.session_requested_at is not None:
             intent.completed_at = now
@@ -630,15 +653,101 @@ async def finish_abandoned(db, *, claim, now, free_chat=False):
     return AttemptOutcome.NOT_EXHAUSTED
 
 
+def _generation_blocked():
+    return HTTPException(409, detail={"code": "CALL_FINALIZATION_IN_PROGRESS"}, headers={"Retry-After": "1"})
+
+
 async def assert_generation_allowed(db, *, run_id):
-    row = await db.get(Run, run_id)
+    row = await db.scalar(select(Run).where(Run.run_id == run_id).execution_options(populate_existing=True))
     if row is not None and (row.close_without_settlement or row.force_finalize or row.state == "succeeded"):
-        raise HTTPException(
-            409,
-            detail={"code": "CALL_FINALIZATION_IN_PROGRESS"},
-            headers={"Retry-After": "1"},
-        )
+        raise _generation_blocked()
     return row
+
+
+async def assert_call_admission_allowed(db, *, member_id, character_id, call_id):
+    """Caller holds the pair lock; admission and first binding share this fence."""
+    call = await _call(db, call_id)
+    if call is None or (call.member_id, call.character_id) != (member_id, character_id):
+        raise ValueError("CALL_IDENTITY_CONFLICT")
+    intent = await _intent(db, call_id)
+    if call.status != "active" or (intent and (intent.end_requested_at is not None or intent.completed_at is not None)):
+        raise _generation_blocked()
+    if intent is not None and intent.run_id is not None:
+        await assert_generation_allowed(db, run_id=intent.run_id)
+
+
+async def retire_closed_unbound(db, *, member_id, character_id):
+    """Retire only API admissions that cannot have dispatched a generation.
+
+    The pair lock and bind_admitted_run's current-state/lifecycle checks fence
+    slow prebind callers. The status is an API tombstone, not a Chat terminal.
+    """
+    from app.services.chat_stream.reconcile_schedule import invalidation_values
+
+    closed_calls = select(VideoChatting.id).outerjoin(Intent, Intent.call_id == VideoChatting.id).outerjoin(Run, Run.run_id == Intent.run_id).where(
+        VideoChatting.member_id == member_id, VideoChatting.character_id == character_id,
+        or_(VideoChatting.status == "ended", Intent.end_requested_at.is_not(None), Intent.completed_at.is_not(None),
+            Run.force_finalize.is_(True), Run.close_without_settlement.is_(True), Run.state == "succeeded"),
+    )
+    await db.execute(update(ChatStreamTurn).where(
+        ChatStreamTurn.member_id == member_id, ChatStreamTurn.character_id == character_id,
+        ChatStreamTurn.video_chatting_id.in_(closed_calls), ChatStreamTurn.status == "pending",
+        ChatStreamTurn.chat_svc_run_id.is_(None), ChatStreamTurn.generation_job_id.is_(None),
+        ChatStreamTurn.generation_attempt == 0, ChatStreamTurn.execution_mode.is_(None), ChatStreamTurn.last_event_id == 0,
+        ChatStreamTurn.terminal_event_id.is_(None),
+    ).values(status="failed", failure_code="CALL_CLOSED_BEFORE_BIND", failure_retryable=False,
+             **invalidation_values()).execution_options(synchronize_session=False))
+
+
+async def begin_closed_reconciliation(db, *, claim, now, judged):
+    """Persist a generation barrier before reading remote terminal references."""
+    await lock_pair(db, claim.identity.member_id, claim.identity.character_id)
+    row, now = await _fenced(db, claim, now)
+    if row is None:
+        return False
+    if judged:
+        row.force_finalize = True
+    elif not row.force_finalize:
+        # An accepted explicit finite end remains a settlement request even if
+        # Chat reports ABANDONED. Its existing force flag already fences writes.
+        row.close_without_settlement = True
+    await db.flush()
+    await retire_closed_unbound(db, member_id=row.member_id, character_id=row.character_id)
+    return True
+
+
+async def _unfinished_reference_due(db, run_id):
+    calls = select(Intent.call_id).where(Intent.run_id == run_id)
+    return await db.scalar(select(func.min(ChatStreamTurn.reconcile_available_at)).where(
+        ChatStreamTurn.status.in_(("pending", "streaming")),
+        or_(ChatStreamTurn.chat_svc_run_id == run_id,
+            and_(ChatStreamTurn.chat_svc_run_id.is_(None), ChatStreamTurn.video_chatting_id.in_(calls))),
+    ))
+
+
+async def request_closed_reference_cleanup(db, *, run_id):
+    """Repair old completed jobs with unfinished references, retaining settlement.
+
+    Current writers cannot bind across the closure barrier. This also repairs
+    rows left by a pre-barrier writer when their blocked retry is observed.
+    """
+    identity = await db.get(Run, run_id)
+    if identity is None:
+        return False
+    await lock_pair(db, identity.member_id, identity.character_id)
+    row = await _run(db, run_id)
+    next_due = await _unfinished_reference_due(db, run_id)
+    if row.state != "succeeded" or next_due is None:
+        return False
+    row.state = "pending"
+    if row.settlement is not None:
+        row.force_finalize = True
+    else:
+        row.close_without_settlement = True
+    row.request_version += 1
+    row.available_at = await database_now(db)
+    await db.flush()
+    return True
 
 
 async def pending_barrier_run_id(db, *, member_id, character_id):

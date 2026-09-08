@@ -611,3 +611,27 @@ CREATE TABLE member_stage_settlement (
 ;
 CREATE INDEX idx_member_stage_settlement_pair ON member_stage_settlement (member_id, character_id, stage_uid);
 CREATE INDEX ix_member_stage_settlement_member_id ON member_stage_settlement (member_id);
+
+-- Durable Chat reference reconciliation (2026-09-09, migration 065).
+-- Existing unfinished rows are immediately due. Claims are fenced by the paired
+-- token/lease columns. The downgrade is intentionally blocked until claims have
+-- drained and all readers can tolerate removal of this recovery state.
+ALTER TABLE chat_stream_turn
+    ADD COLUMN reconcile_available_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL;
+ALTER TABLE chat_stream_turn ADD COLUMN reconcile_claim_token UUID;
+ALTER TABLE chat_stream_turn ADD COLUMN reconcile_lease_until TIMESTAMP WITH TIME ZONE;
+ALTER TABLE chat_stream_turn
+    ADD COLUMN reconcile_miss_count INTEGER DEFAULT '0' NOT NULL;
+ALTER TABLE chat_stream_turn ADD CONSTRAINT ck_chat_stream_turn_reconcile_misses
+    CHECK (reconcile_miss_count >= 0);
+ALTER TABLE chat_stream_turn ADD CONSTRAINT ck_chat_stream_turn_reconcile_lease
+    CHECK ((reconcile_claim_token IS NULL) = (reconcile_lease_until IS NULL));
+CREATE INDEX ix_chat_stream_turn_pair_unfinished
+    ON chat_stream_turn (member_id, character_id)
+    WHERE status IN ('pending', 'streaming');
+CREATE INDEX ix_chat_stream_turn_pair_due
+    ON chat_stream_turn
+    (member_id, character_id, status, reconcile_available_at, id);
+CREATE INDEX ix_chat_stream_turn_run_due
+    ON chat_stream_turn
+    (chat_svc_run_id, status, reconcile_available_at, id);

@@ -126,10 +126,10 @@ async def _session(session_factory):
                 raise asyncio.CancelledError
 
 
-async def _retry(session_factory, claim, code):
+async def _retry(session_factory, claim, code, *, next_due=None):
     async with _session(session_factory) as db:
         await f.begin_write(db)
-        result = await f.record_retry(db, claim=claim, error_code=code, now=now())
+        result = await f.record_retry(db, claim=claim, error_code=code, now=now(), next_due=next_due)
         await db.commit()
         logger.info(
             "finalization.retry run_id=%s attempt=%s failure_count=%s code=%s delay_seconds=%s outcome=%s",
@@ -189,6 +189,19 @@ async def _read_run(session_factory, claim):
 
 
 async def _apply(session_factory, claim, remote):
+    if (
+        remote.run_id != claim.identity.run_id
+        or remote.stage_uid != claim.identity.stage_uid
+        or type(remote.passed) is not bool
+    ):
+        return await _retry(session_factory, claim, "SETTLEMENT_IDENTITY_CONFLICT")
+    if not await _begin_closed_reconciliation(session_factory, claim, judged=True):
+        return AttemptOutcome.LEASE_LOST
+    # A validated settlement confirms remote closure. Retire missing admissions
+    # and materialize all committed terminals before completing the durable job.
+    sweep = await _completed_turns_available(session_factory, claim, confirmed_closed=True)
+    if sweep.unfinished:
+        return await _retry(session_factory, claim, "GENERATION_PENDING", next_due=sweep.next_due)
     async with _session(session_factory) as db:
         await f.begin_write(db)
         outcome = await f.ingest_settlement(db, claim=claim, remote=remote, now=now())
@@ -197,13 +210,23 @@ async def _apply(session_factory, claim, remote):
 
 
 async def _retire_unjudged(session_factory, claim, *, body):
-    if not await _completed_turns_available(session_factory, claim, confirmed_closed=True):
-        return await _retry(session_factory, claim, "GENERATION_PENDING")
+    if not await _begin_closed_reconciliation(session_factory, claim, judged=False):
+        return AttemptOutcome.LEASE_LOST
+    sweep = await _completed_turns_available(session_factory, claim, confirmed_closed=True)
+    if sweep.unfinished:
+        return await _retry(session_factory, claim, "GENERATION_PENDING", next_due=sweep.next_due)
     async with _session(session_factory) as db:
         await f.begin_write(db)
         outcome = await f.finish_abandoned(db, claim=claim, now=now(), free_chat=body["chapter"]["turnLimit"] is None and body["chapter"]["status"] == "COMPLETED")
         await db.commit()
         return outcome
+
+
+async def _begin_closed_reconciliation(session_factory, claim, *, judged):
+    async with _session(session_factory) as db:
+        result = await f.begin_closed_reconciliation(db, claim=claim, now=now(), judged=judged)
+        await db.commit()
+        return result
 
 
 def _terminal_without_judgment(body):
@@ -215,10 +238,10 @@ def _terminal_without_judgment(body):
 
 
 async def _completed_turns_available(session_factory, claim, *, confirmed_closed=False):
-    from app.services.chat_stream.retrieval import reconcile_turns
+    from app.services.chat_stream.retrieval import reconcile_turns_detailed
 
-    return await reconcile_turns(
-        lambda: _session(session_factory),
+    return await reconcile_turns_detailed(
+        session_factory,
         member_id=claim.identity.member_id,
         character_id=claim.identity.character_id,
         run_id=claim.identity.run_id,
@@ -277,8 +300,6 @@ async def _process_claim(session_factory, claim):
             outcome = await _retire_unjudged(session_factory, claim, body=body)
             return outcome
         if not claim.force_finalize:
-            if not await _completed_turns_available(session_factory, claim):
-                return await _retry(session_factory, claim, "GENERATION_PENDING")
             body = await _read_run(session_factory, claim)
             if body is None:
                 return await _retry(session_factory, claim, "RUN_UNAVAILABLE")
@@ -289,17 +310,14 @@ async def _process_claim(session_factory, claim):
             if _terminal_without_judgment(body):
                 outcome = await _retire_unjudged(session_factory, claim, body=body)
                 return outcome
-            limit = body["chapter"]["turnLimit"]
             exhausted = (
-                (
-                    limit is not None
-                    and claim.requested_turn_no is not None
-                    and claim.requested_turn_no >= limit
-                )
-                or body["turn"]["remaining"] == 0
+                body["turn"]["remaining"] == 0
                 or body["chapter"]["status"] != "ACTIVE"
             )
             if not exhausted:
+                sweep = await _completed_turns_available(session_factory, claim)
+                if sweep.unfinished:
+                    return await _retry(session_factory, claim, "GENERATION_PENDING", next_due=sweep.next_due)
                 async with _session(session_factory) as db:
                     await f.begin_write(db)
                     outcome = await f.finish_check(db, claim=claim, now=now())

@@ -608,7 +608,7 @@ async def test_opening_reconcile_accepts_null_source_user_message(maker, monkeyp
     ]
 
 
-async def test_strict_reconcile_surfaces_backlog_beyond_bounded_sweep(
+async def test_strict_reconcile_preserves_history_with_backlog_beyond_bounded_sweep(
     maker, monkeypatch
 ):
     turn_id, _ = await _seed_turn(maker, user_message="pending")
@@ -649,10 +649,7 @@ async def test_strict_reconcile_surfaces_backlog_beyond_bounded_sweep(
         }
 
     monkeypatch.setattr(chat_svc, "generation_result", lookup)
-    with pytest.raises(HTTPException) as exc_info:
-        await reconcile_turns(maker, member_id=1, strict=True)
-    assert exc_info.value.status_code == 503
-    assert exc_info.value.detail["code"] == "CHAT_HISTORY_RECONCILIATION_LIMIT"
+    assert await reconcile_turns(maker, member_id=1, strict=True) is False
     assert calls == 32
 
 

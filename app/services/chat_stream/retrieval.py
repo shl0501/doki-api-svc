@@ -18,13 +18,16 @@ from app.services.chat_stream.ledger import (
     user_message_fingerprint,
 )
 from app.services.chat_stream.persistence import persist_terminal_attempt
+from app.services.chat_stream.reconcile_schedule import (
+    MAX_RECONCILE_TURNS as MAX_RECONCILE_TURNS,
+    SweepResult,
+)
 from app.services.chat_stream.types import (
     GenerationExecutionMode,
     NormalizedStreamFrame,
     StreamTurnStatus,
 )
 
-MAX_RECONCILE_TURNS = 32
 MAX_LOOKUP_CONCURRENCY = 4
 GenerationCache = MutableMapping[str, tuple[int | None, dict | None]]
 
@@ -58,13 +61,16 @@ def _matches_user_message(turn: ChatStreamTurn, value: object) -> bool:
         return False
     if turn.user_message_fingerprint is not None:
         return turn.user_message_fingerprint == user_message_fingerprint(value)
-    return user_message_fingerprint(turn.user_message) == user_message_fingerprint(value)
+    return user_message_fingerprint(turn.user_message) == user_message_fingerprint(
+        value
+    )
 
 
 async def _read_many(
     turns: Sequence[ChatStreamTurn],
     *,
     cache: GenerationCache,
+    deadline: float | None = None,
 ) -> dict[str, tuple[int | None, dict | None]]:
     semaphore = asyncio.Semaphore(MAX_LOOKUP_CONCURRENCY)
 
@@ -75,7 +81,17 @@ async def _read_many(
         assert turn.chat_svc_run_id is not None
         async with semaphore:
             try:
+                if (
+                    deadline is not None
+                    and asyncio.get_running_loop().time() >= deadline
+                ):
+                    raise TimeoutError
                 async with get_budgets().permit(lookup=True):
+                    if (
+                        deadline is not None
+                        and asyncio.get_running_loop().time() >= deadline
+                    ):
+                        raise TimeoutError
                     result = await chat_svc.generation_result(
                         turn.member_id, turn.chat_svc_run_id, turn.client_message_id
                     )
@@ -187,7 +203,12 @@ def _is_exact_previous_failure(
     )
 
 
-async def reconcile_turns(
+async def reconcile_turns(session_factory, **kwargs) -> bool:
+    """Return completion, including unfinished rows deferred to a later sweep."""
+    return not (await reconcile_turns_detailed(session_factory, **kwargs)).unfinished
+
+
+async def reconcile_turns_detailed(
     session_factory: async_sessionmaker[AsyncSession],
     *,
     member_id: int | None = None,
@@ -197,121 +218,158 @@ async def reconcile_turns(
     strict: bool = True,
     cache: GenerationCache | None = None,
     confirmed_closed: bool = False,
-) -> bool:
-    """Materialize reference metadata for one bounded sweep of unfinished turns."""
-    conditions = [
-        ChatStreamTurn.status.in_(
-            (StreamTurnStatus.PENDING.value, StreamTurnStatus.STREAMING.value)
-        ),
-        ChatStreamTurn.chat_svc_run_id.is_not(None),
-    ]
-    if member_id is not None:
-        conditions.append(ChatStreamTurn.member_id == member_id)
-    if character_id is not None:
-        conditions.append(ChatStreamTurn.character_id == character_id)
-    if run_id is not None:
-        conditions.append(ChatStreamTurn.chat_svc_run_id == run_id)
-    if turn_ids is not None:
-        if not turn_ids:
-            return True
-        conditions.append(ChatStreamTurn.id.in_(tuple(turn_ids)))
-    async with session_factory() as db:
-        turns = list(
-            await db.scalars(
-                select(ChatStreamTurn)
-                .where(*conditions)
-                .order_by(ChatStreamTurn.created_at, ChatStreamTurn.id)
-                .limit(MAX_RECONCILE_TURNS + 1)
+) -> SweepResult:
+    from app.services.chat_stream import reconcile_schedule as schedule
+    from app.services.conversation.finalization_worker import _session
+
+    deadline = asyncio.get_running_loop().time() + schedule.execution_seconds()
+    try:
+        async with asyncio.timeout_at(deadline):
+            return await _reconcile_turns_bounded(
+                lambda: _session(session_factory),
+                member_id=member_id,
+                character_id=character_id,
+                run_id=run_id,
+                turn_ids=turn_ids,
+                strict=strict,
+                cache=cache,
+                confirmed_closed=confirmed_closed,
+                deadline=deadline,
             )
-        )
-    truncated = len(turns) > MAX_RECONCILE_TURNS
-    turns = turns[:MAX_RECONCILE_TURNS]
-    if not turns:
-        return True
+    except TimeoutError as exc:
+        if strict:
+            raise _unavailable() from exc
+        # No new DB work after timeout. A claim commit may be uncertain if its
+        # result never returned; report unfinished and let a fresh sweep inspect.
+        # A later unclaimed row may already be due, so the batch lease is not
+        # evidence for the earliest due time of the whole requested scope.
+        return SweepResult(True, None, 0)
+
+
+async def _reconcile_turns_bounded(
+    session_factory,
+    *,
+    member_id,
+    character_id,
+    run_id,
+    turn_ids,
+    strict,
+    cache,
+    confirmed_closed,
+    deadline,
+) -> SweepResult:
+    from app.services.chat_stream import reconcile_schedule as schedule
+
+    def check_deadline():
+        if asyncio.get_running_loop().time() >= deadline:
+            raise TimeoutError
+
+    check_deadline()
+    filters = schedule.conditions(
+        member_id=member_id, character_id=character_id, run_id=run_id, turn_ids=turn_ids
+    )
+    targeted = turn_ids is not None or confirmed_closed
+    turns = await schedule.claim(session_factory, filters, targeted=targeted)
+    check_deadline()
     request_cache: GenerationCache = cache if cache is not None else {}
-    results = await _read_many(turns, cache=request_cache)
-    complete = not truncated
+    # Closed-run retirement needs a fresh remote 404, never a cached negative
+    # recorded before closure could have won a concurrent dispatch.
+    if confirmed_closed:
+        for turn in turns:
+            request_cache.pop(turn.id, None)
+    results = await _read_many(turns, cache=request_cache, deadline=deadline)
+    error = None
     for turn in turns:
+        check_deadline()
         status_code, body = results.get(turn.id, (None, None))
-        if status_code == 404:
-            if confirmed_closed and await _retire_unadmitted_closed_turn(session_factory, turn):
+        cancelled = False
+        try:
+            if status_code == 404:
+                if confirmed_closed:
+                    await _retire_unadmitted_closed_turn(session_factory, turn)
                 continue
-            complete = False
-            continue
-        if status_code == 200 and isinstance(body, dict) and body.get("terminal") is None:
-            complete = False
-            continue
-        if status_code != 200 or not isinstance(body, dict):
-            if strict:
+            if status_code != 200 or not isinstance(body, dict):
                 raise _unavailable()
-            complete = False
-            continue
-        try:
-            terminal = _terminal_frame(turn, body)
-        except ValueError as exc:
-            if strict:
+            # Validate ownership even for touched nonterminal results.
+            try:
+                terminal = _terminal_frame(turn, body)
+            except ValueError as exc:
                 raise _unavailable("CHAT_HISTORY_INVALID_RESULT") from exc
-            complete = False
-            continue
-        if terminal is None:
-            complete = False
-            continue
-        frame, occurred_at, execution_mode = terminal
-        if (
-            turn.status == StreamTurnStatus.PENDING.value
-            and turn.failure_retryable is True
-            and frame.attempt <= turn.generation_attempt
-        ):
-            exact_previous_failure = _is_exact_previous_failure(turn, frame)
-            if not exact_previous_failure and strict:
-                raise _unavailable("CHAT_HISTORY_INVALID_RESULT")
-            # Chat still exposes the exact failure recorded before this retry.
-            # Keep the sweep pending through the predispatch race.
-            complete = False
-            continue
-        try:
-            result = await persist_terminal_attempt(
-                session_factory,
-                turn.id,
-                frame,
-                occurred_at=occurred_at,
-                run_id=turn.chat_svc_run_id,
-                execution_mode=execution_mode,
-            )
-        except Exception as exc:
-            if strict:
+            if terminal is None:
+                continue
+            frame, occurred_at, execution_mode = terminal
+            if (
+                turn.status == StreamTurnStatus.PENDING.value
+                and turn.failure_retryable is True
+                and frame.attempt <= turn.generation_attempt
+            ):
+                if not _is_exact_previous_failure(turn, frame):
+                    raise _unavailable("CHAT_HISTORY_INVALID_RESULT")
+                continue
+            try:
+                result = await persist_terminal_attempt(
+                    session_factory,
+                    turn.id,
+                    frame,
+                    occurred_at=occurred_at,
+                    run_id=turn.chat_svc_run_id,
+                    execution_mode=execution_mode,
+                )
+            except Exception as exc:
                 raise _unavailable() from exc
-            complete = False
-            continue
-        if result.persistence is None or result.persistence.value == "rejected":
-            if strict:
+            if result.persistence is None or result.persistence.value == "rejected":
                 raise _unavailable("CHAT_HISTORY_INVALID_RESULT")
-            complete = False
-    if truncated and strict:
-        raise _unavailable("CHAT_HISTORY_RECONCILIATION_LIMIT")
-    return complete
+        except HTTPException as exc:
+            if strict and error is None:
+                error = exc
+        except asyncio.CancelledError:
+            cancelled = True
+            raise
+        finally:
+            # The CAS is a no-op if accepted/retry/terminal progress invalidated
+            # this claim. All claimed rows are released even on strict errors.
+            if not cancelled and asyncio.get_running_loop().time() < deadline:
+                await schedule.defer(session_factory, turn, missing=status_code == 404)
+    if error is not None:
+        raise error
+    # A backlog is not a failed canonical history read. Hydration still validates
+    # actual referenced terminal rows and propagates unavailable/corrupt results.
+    check_deadline()
+    return await schedule.summary(
+        session_factory, filters, checked=len(turns), targeted=targeted
+    )
 
 
 async def _retire_unadmitted_closed_turn(session_factory, observed):
-    """A confirmed closed run + missing remote generation cannot later accept it.
-
-    Preserve admitted attempts and any racing terminal. This is an API admission
-    rejection, not an invented Chat terminal or a successful dialogue.
-    """
+    """A confirmed closed run plus a fresh missing result cannot admit later."""
     from app.services.conversation import finalization as f
+    from app.services.chat_stream import reconcile_schedule as schedule
+
     async with session_factory() as db:
         await f.lock_pair(db, observed.member_id, observed.character_id)
-        turn = await db.scalar(select(ChatStreamTurn).where(ChatStreamTurn.id == observed.id).with_for_update())
-        if turn is None or turn.status == "completed":
-            return True
-        if (turn.status == "pending" and turn.chat_svc_run_id == observed.chat_svc_run_id
-            and turn.generation_job_id is None and turn.generation_attempt == 0 and turn.last_event_id == 0):
+        now = await f.database_now(db)
+        turn = await db.scalar(
+            select(ChatStreamTurn)
+            .where(
+                *schedule.observed_fence(observed),
+                ChatStreamTurn.reconcile_lease_until > now,
+            )
+            .with_for_update()
+        )
+        if (
+            turn is not None
+            and turn.status == "pending"
+            and turn.generation_job_id is None
+            and turn.generation_attempt == 0
+            and turn.last_event_id == 0
+        ):
             turn.status = "failed"
             turn.failure_code = "RUN_CLOSED_BEFORE_ACCEPTED"
             turn.failure_retryable = False
+            schedule.invalidate(turn)
             await db.commit()
             return True
-        return turn.status == "failed"
+        return False
 
 
 async def cancel_rejected_retry(

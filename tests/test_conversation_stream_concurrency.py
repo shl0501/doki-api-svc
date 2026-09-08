@@ -109,17 +109,36 @@ class _TrackedSession:
     def __init__(self, owner: _SessionProbe, context):
         self.owner = owner
         self.context = context
+        self.closed = False
+        # Count every constructed, unclosed session, including the explicit
+        # close/invalidate API used by the cancellation-draining DB wrapper.
+        self.owner.open_sessions += 1
+
+    def __getattr__(self, name):
+        return getattr(self.context, name)
 
     async def __aenter__(self):
-        session = await self.context.__aenter__()
-        self.owner.open_sessions += 1
-        return session
+        await self.context.__aenter__()
+        return self
 
     async def __aexit__(self, *args):
         try:
             return await self.context.__aexit__(*args)
         finally:
+            self._released()
+
+    def _released(self):
+        if not self.closed:
+            self.closed = True
             self.owner.open_sessions -= 1
+
+    async def close(self):
+        await self.context.close()
+        self._released()
+
+    async def invalidate(self):
+        await self.context.invalidate()
+        self._released()
 
 
 class _Exchange:

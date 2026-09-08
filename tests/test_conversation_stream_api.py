@@ -204,18 +204,39 @@ class _TrackedSession:
     def __init__(self, owner: TrackingFactory, context):
         self.owner = owner
         self.context = context
-
-    async def __aenter__(self):
-        session = await self.context.__aenter__()
+        self.closed = False
         self.owner.open_sessions += 1
         self.owner.total_sessions += 1
-        return session
+
+    def __getattr__(self, name):
+        return getattr(self.context, name)
+
+    def _closed(self):
+        if not self.closed:
+            self.closed = True
+            self.owner.open_sessions -= 1
+
+    async def __aenter__(self):
+        await self.context.__aenter__()
+        return self
 
     async def __aexit__(self, *args):
         try:
             return await self.context.__aexit__(*args)
         finally:
-            self.owner.open_sessions -= 1
+            self._closed()
+
+    async def close(self):
+        try:
+            await self.context.close()
+        finally:
+            self._closed()
+
+    async def invalidate(self):
+        try:
+            await self.context.invalidate()
+        finally:
+            self._closed()
 
 
 def _asgi_request(
@@ -722,7 +743,10 @@ async def test_admission_enqueues_finalization_before_terminal_reconciliation(
         jobs = list(await db.scalars(select(ChatRunFinalization)))
     assert len(jobs) == 1
     assert jobs[0].state == "pending"
-    assert jobs[0].request_version == 1
+    # Predispatch registration and the newly observed accepted attempt each
+    # wake recovery; duplicate accepted replays do not add another version.
+    assert jobs[0].request_version == 2
+    assert jobs[0].requested_turn_no == 1
 
 
 @pytest.mark.asyncio
@@ -1926,7 +1950,7 @@ async def test_stream_response_has_no_database_session_open_before_or_during_rel
         body=ChatStreamRequest(message="hello", client_message_id="client-1"),
         member_id=42,
     )
-    # 컨텍스트 조회·admit·run 바인딩 셋. accepted 는 더 이상 적지 않는다.
+    # 컨텍스트·접수·run 바인딩·accepted 영수증은 모두 짧은 DB 작업이다.
     assert tracker.total_sessions >= 4
     assert tracker.open_sessions == 0
 

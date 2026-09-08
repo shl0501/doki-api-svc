@@ -44,14 +44,18 @@ async def test_automatic_check_waits_for_source_completion(db_session_factory, m
         claim = await f.claim_due(db, now=NOW + timedelta(seconds=1), lease_seconds=90)
         await db.commit()
 
-    async def unfinished(_factory, _claim):
-        return False
+    from app.services.chat_stream.reconcile_schedule import SweepResult
 
-    async def read_run_too_early(*_args):
-        raise RuntimeError("run must not be judged before its submitted turn is known")
+    async def unfinished(_factory, _claim):
+        return SweepResult(True, NOW + timedelta(seconds=5))
+
+    async def active_run(*_args):
+        # The authoritative snapshot must be read even with missing references,
+        # so exhaustion/closure cannot remain hidden behind a rejected prefix.
+        return {"chapter": {"status": "ACTIVE", "turnLimit": 10}, "turn": {"remaining": 1}}
 
     monkeypatch.setattr(worker, "_completed_turns_available", unfinished, raising=False)
-    monkeypatch.setattr(worker, "_read_run", read_run_too_early)
+    monkeypatch.setattr(worker, "_read_run", active_run)
     monkeypatch.setattr(worker, "now", lambda: NOW + timedelta(seconds=2))
     with caplog.at_level("INFO"):
         assert await worker.process_claim(db_session_factory, claim) == "deferred"
@@ -60,6 +64,7 @@ async def test_automatic_check_waits_for_source_completion(db_session_factory, m
         row = await db.get(ChatRunFinalization, identity.run_id)
         assert row.state == "pending"
         assert row.last_error_code == "GENERATION_PENDING"
+        assert row.available_at.replace(tzinfo=NOW.tzinfo) == NOW + timedelta(seconds=5)
 
 
 async def test_lost_sse_recovers_references_and_settles_without_user_return(

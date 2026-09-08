@@ -14,12 +14,29 @@ API는 프로세스당 하나의 ASGI 이벤트 루프와 lifespan을 기준으�
 | `CHAT_REST_WAIT_SECONDS` | 0.25 | 각 예약분의 입장 대기 시간을 제한한다. |
 | `CALL_FINALIZATION_CONCURRENCY` | 2 | 프로세스에서 동시에 실행하는 정산 시도 수를 제한한다. |
 | `CALL_FINALIZATION_MAX_OBSERVERS` | 128 | 정산 변경을 기다리는 HTTP 요청 수를 제한한다. |
+| `CHAT_STREAM_MAX_UNFINISHED_PER_PAIR` | 64 | 회원·캐릭터별 `pending`·`streaming` 참조의 영속 상한이다. |
 
 세 HTTP 예약분의 합이 연결 풀보다 크거나 정산 실행 수가 정산 HTTP 예약분보다 크면 설정을 거절한다. SSE는 기존 전용 풀과 스트림 제한을 유지한다. 일반 전송은 기존 실패 반환 규칙을 유지하고, 원본을 읽지 못한 엄격한 이력 요청은 503을 반환한다. opening UUID 실패는 기존 자막 전용 폴백을 유지한다.
 
 정산 작업자만 작업을 claim하고 실행한다. `/end`와 `ensure_run`은 lifespan 작업자를 깨우고 같은 run의 변경 알림을 공유한다. 다른 프로세스가 완료한 작업도 하나의 묶음 조회로 감지한다. lifespan 밖의 요청은 작업자를 임시로 만들지 않으며 미완료 상태를 반환한다. 관리용 단일 실행 `run_one_due`도 같은 프로세스 실행 제한을 거친다.
 
+## Durable Turn Reconciliation
+
+`chat_stream_turn`의 `pending`·`streaming` 참조는 프로세스 메모리 큐 대신 DB의 다음 확인 시각을 따른다. 확인 작업은 예정 시각과 ID 순으로 한 번에 최대 32개를 claim한다. claim token과 lease가 쌍으로 존재해야 하며, 결과를 기록할 때 run·generation job·attempt·마지막 event·token을 다시 확인한다. lease가 만료되면 다른 작업자가 회수할 수 있고, 이전 소유자의 늦은 결과는 현재 상태를 덮지 못한다.
+
+새 SSE POST는 검증한 첫 `accepted`의 generation job·attempt·실행 모드를 원장에 기록하고 같은 짧은 트랜잭션에서 해당 run의 terminal 확인을 예약한 뒤 HTTP 응답을 시작한다. 클라이언트가 이후 연결을 잃어도 작업자가 이 영속 기록을 이어서 확인한다. SSE 프레임은 접수 신원만 기록하며 대화 본문과 정본 이력은 유한 결과 조회에서만 만든다.
+
+Chat이 결과를 아직 찾지 못하면 같은 참조의 확인 간격을 1·2·4·8·16·30초로 늘린다. 명시적인 턴 복구나 종료 확인은 예정 시각을 기다리지 않지만 살아 있는 claim은 침범하지 않는다. 32개보다 많은 참조가 있어도 이력 조회는 이미 저장된 정본 이력을 반환하며, 남은 참조 때문에 전체 조회를 503으로 만들지 않는다. 다음 묶음은 별도 확인에서 이어간다.
+
+유한 run의 `ABANDONED`와 완료된 FREE_CHAT에서 Chat이 닫힘을 확인하면, API는 회원·캐릭터 pair lock 아래 종료 장벽을 먼저 저장한다. 새 admission과 첫 run 연결은 같은 lock과 장벽을 확인하며, 닫힌 통화에 아직 연결되지 않은 행은 비재시도 실패 tombstone으로 남긴다. 그 뒤 새 원격 조회에서도 해당 요청이 없을 때만 접수되지 않은 참조를 퇴역시킨다. 정산을 반영하거나 판정 없는 종료를 확정할 때도 같은 lock 아래 미완료 참조가 없는지 다시 확인한다. 닫기 전의 캐시된 404나 일시적인 누락만으로 참조를 완료 처리하지 않는다.
+
+회원·캐릭터별 영속 상한은 모든 replica가 공유하는 `pending`·`streaming` 행을 세며, 아직 run에 연결되지 않은 행도 포함한다. 같은 `client_message_id`의 진행 중·완료 재조회는 새 행을 만들지 않으므로 상한에서 면제된다. 실패한 턴을 다시 제출하면 `pending`으로 돌아가므로 예산을 사용한다. 새 메시지나 opening이 상한을 넘으면 upstream 호출과 SSE 시작 전에 `503 CHAT_STREAM_CAPACITY_EXCEEDED`, `retryable=true`, `Retry-After: 1`을 반환한다.
+
 HTTP 취소는 관찰만 해제한다. 이미 시작한 짧은 DB 연산과 세션 정리는 아래 제한 안에서 기다린 뒤 취소를 전달하여 커서나 checkout 정리 작업을 남기지 않는다. 프로세스 종료로 시도가 취소되면 기존 lease가 만료된 뒤 복구한다. 각 시도의 시간 제한은 모든 원본 조회를 직렬로 수행하는 최악의 경우와 HTTP 입장 대기 및 원격 호출을 합산한다. 영속 재시도 횟수에는 상한을 추가하지 않는다. 기본 시도 제한 249.75초를 유지하고 DB 경계까지 반영한 lease는 402.75초다. 이전 189초와 HTTP 제한만 계산한 279.75초보다 길며, 공유 예약분 경합과 DB 취소 정리에 필요한 시간을 보수적으로 확보한다. 근거 없이 줄이지 않는다.
+
+턴 reconciliation 묶음은 정산 시도와 별도의 monotonic 실행 제한을 claim 전에 시작한다. 기본 실행 제한은 `32 × (0.25초 REST 입장 대기 + 3초 원격 조회) + 15초 DB 트랜잭션 = 119초`다. 시간이 끝나면 새 원격 조회, 결과 저장, defer 또는 summary를 시작하지 않는다. 이미 실행 중인 DB 명령과 세션 정리만 제한 안에서 drain한다. claim lease는 실행 119초, 진행 중 DB 명령 15초, close·invalidate 정리 16초와 스케줄 여유 10초를 합친 160초다. 따라서 이전 소유자가 정리되는 동안 새 소유자가 같은 claim을 회수하지 않는다.
+
+실행 제한에 걸린 비엄격 sweep는 `unfinished=true`, `next_due` 미상으로 끝내고, 처리하지 못한 claim은 lease 만료 뒤 회수한다. 이미 처리한 행의 결과와 해제된 claim은 그대로 유지된다. 현재 묶음에 들지 않은 33번째 이후 due 행은 160초짜리 묶음 lease에 묶이지 않아 다른 bounded sweep가 계속 처리할 수 있다. 엄격한 foreground 복구는 같은 상황에서 재시도 가능한 503을 반환한다.
 
 ## Finite Database Deadlines
 
@@ -65,10 +82,18 @@ API의 해당 호출 경로 전체가 하나의 보수적인 할당량을 공유
 
 `ASSESSMENT_CAPACITY_EXCEEDED`는 HTTP 503, `retryable=true`, 1초 이상의 `Retry-After`로 전달한다. SSE POST의 upstream 거절은 스트림을 열지 않고 같은 HTTP 오류를 반환하며 스트림 예약분을 해제한다. `409 ASSESSMENT_BACKLOG`는 계속 호환된다. 공용 예제는 `tests/fixtures/contracts/assessment-capacity-exceeded.json`에 보관한다.
 
+Chat의 신뢰된 오류는 허용된 상태·코드·필드 조합과 16 KiB 이하 JSON envelope만 받아들인다. `message`와 run 메타데이터는 형식을 검증하는 데만 사용하고 공개 응답에는 오류 코드와 `retryable`만 보존한다. 429·503의 유효한 `Retry-After`는 클라이언트까지 전달한다. 알 수 없는 코드, 예상과 다른 필드, 과대한 본문은 내부 문구나 원문을 노출하지 않고 `502 CHAT_STREAM_UNAVAILABLE`로 정규화한다.
+
 `/calls/{id}/end`의 200은 계속 완료된 정산 결과만 의미한다. 원격 용량 부족이나 지연이 발생해도 수락한 종료 의도와 정확한 run 신원을 유지하고 재시도한다. 미완료 상태를 200이나 202로 바꾸지 않는다.
 
 ## Verification And Rollout
 
 가짜 제공자로 독립 이력 요청의 공유 상한, 정산 예약분, 큐 초과와 취소, 실제 DB checkout 반환, SDK create/parse의 공유 제한, 정산 작업자와 HTTP 관찰자의 혼합 동시성, 프로세스 종료 후 lease 복구를 확인한다. DB 경계 검사는 풀 소진 후 시간 초과와 회복, 멈춘 명령의 유한한 drain, 반복 명령의 세션 제한, close 시간 초과 후 실제 checkout 반환을 포함한다. `tests/integration/test_db_capacity_postgres.py`는 명시적인 disposable `FINALIZATION_TEST_DATABASE_URL`이 있을 때만 실제 PostgreSQL SQL·잠금 시간 초과를 검사한다. 해당 환경이 없으면 건너뛰며 실제 PostgreSQL 검증을 수행했다고 보고하지 않는다. 유료 실모델 호출은 검증에 사용하지 않는다.
 
-운영 강제 적용 전에 제공자·키·할당량 그룹별 총 RPM·TPM과 프로세스 수를 확인하고 Chat과 API 할당량을 합산한다. 확인되지 않은 값이 있으면 shadow를 유지한다. 이후 공개 오류 fixture와 실제 iOS의 재시도 동작을 확인한다. 스키마나 원장 형식은 바뀌지 않으므로 이 변경에 새로운 migration은 없다.
+2026-09-09 로컬 합성 시험에서 Chat `ea8a6e5`, API `c918205` 조합은 연결 100명 중 활성 30명이 120초 동안 1.5턴/초를 보내는 일반 workload의 180/180턴과, 연결·활성 100명이 120초 동안 6.667턴/초를 보내는 high-100 workload의 800/800턴을 모두 성공했다. 두 시험 모두 누락과 오류는 0이었다. high-100의 서버 추가 지연 p95는 168.207ms, 전체 응답 p95는 676.830ms였다. 생성 0.5초와 평가는 1초로 고정한 가짜 제공자 결과이며 065의 영속 스케줄과 pair 상한을 포함하지 않은 선행 결과다.
+
+초당 20턴 과부하 시험은 오류 parser 문제로 실패했고, 동시에 오래된 미완료 참조가 새 복구 대상을 가리는 starvation을 드러냈다. parser와 065 스케줄 변경 뒤의 동일한 live workload 재검증은 아직 완료하지 않았다. 1,000명, 실제 provider 할당량, 실제 iOS 동작도 검증하지 않았다. 위 로컬 수치를 이 세 범위의 준비 완료 근거로 사용하지 않는다.
+
+배포 순서는 migration `065_turn_reconcile_schedule` 적용 후 호환 애플리케이션을 올리는 방식이다. 기존 미완료 행은 migration 시점부터 즉시 확인 대상이 된다. claim을 drain하고 스케줄 컬럼이 없는 상태를 읽을 수 있는 호환 버전을 준비하기 전에는 downgrade하지 않는다.
+
+운영 강제 적용 전에 제공자·키·할당량 그룹별 총 RPM·TPM과 프로세스 수를 확인하고 Chat과 API 할당량을 합산한다. 확인되지 않은 값이 있으면 shadow를 유지한다. 이후 공개 오류 fixture와 실제 iOS의 재시도 동작을 확인한다.

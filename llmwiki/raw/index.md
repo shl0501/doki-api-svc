@@ -9,7 +9,7 @@ source_refs:
     path: "llmwiki/raw/2026-07-09-backend2-reconstruction-and-phase-a.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-09-08"
+updated_at: "2026-09-09"
 ---
 # Raw Sources
 
@@ -38,3 +38,4 @@ updated_at: "2026-09-08"
 | [Legacy Persona Loader Cleanup](2026-09-08-legacy-persona-loader-cleanup.md) | 이 raw 문서는 `ingested` 상태다. |
 
 | [API Shared Capacity and Finalization Runner](2026-09-08-api-shared-capacity.md) | 공유 HTTP 예약분, 정산 실행 경로, 제공자 제한과 모바일 오류 계약의 보존 범위를 기록했다. |
+| [Durable Chat Stream Reconciliation and Backlog Capacity](2026-09-09-chat-stream-reconciliation-capacity.md) | 미완료 Chat 참조의 영속 스케줄·회원과 캐릭터별 적체 상한·신뢰된 오류 경계 및 로컬 부하 검증 한계를 기록했다. |

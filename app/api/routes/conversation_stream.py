@@ -19,7 +19,13 @@ from app.db.session import AsyncSessionLocal
 from app.services.character import chat_svc
 from app.services.chat_stream.capacity import ChatStreamCapacityExceeded, StreamLease
 from app.services.chat_stream.context import StreamContext, resolve_stream_context
-from app.services.chat_stream.ledger import ChatStreamLedger, ClientMessageIdReused
+from app.services.chat_stream.ledger import (
+    ChatStreamLedger,
+    ClientMessageIdReused,
+    GenerationIdentityConflict,
+    InvalidLedgerTransition,
+    UnfinishedTurnCapacityExceeded,
+)
 from app.services.chat_stream.opening_audio import (
     OpeningAudioResolver,
     resolve_frame_audio,
@@ -190,15 +196,24 @@ async def _admit_turn(
                 user_message=body.message,
                 operation_kind=StreamOperationKind.MESSAGE,
             )
+            turn = result.turn
+            if turn.chat_svc_run_id is None and turn.status == "failed":
+                raise _coded_error(409, "CALL_FINALIZATION_IN_PROGRESS")
+            retry_submitted = (
+                not result.created
+                and await ChatStreamLedger.mark_retry_submitted(db, turn=turn)
+            )
         except ClientMessageIdReused as exc:
             raise _coded_error(
                 status.HTTP_409_CONFLICT, "CLIENT_MESSAGE_ID_REUSED"
             ) from exc
-        turn = result.turn
-        retry_submitted = (
-            not result.created
-            and await ChatStreamLedger.mark_retry_submitted(db, turn=turn)
-        )
+        except UnfinishedTurnCapacityExceeded as exc:
+            raise _coded_error(
+                status.HTTP_503_SERVICE_UNAVAILABLE,
+                "CHAT_STREAM_CAPACITY_EXCEEDED",
+                headers={"Retry-After": "1"},
+                retryable=True,
+            ) from exc
         if retry_submitted:
             assert turn.chat_svc_run_id is not None
             await finalization.request_run(db, run_id=turn.chat_svc_run_id)
@@ -231,12 +246,21 @@ async def _admit_opening(
                 operation_kind=StreamOperationKind.OPENING,
                 video_chatting_id=context.video_chatting_id,
             )
+            if result.turn.chat_svc_run_id is None and result.turn.status == "failed":
+                raise _coded_error(409, "CALL_FINALIZATION_IN_PROGRESS")
+            if not result.created:
+                await ChatStreamLedger.mark_retry_submitted(db, turn=result.turn)
         except ClientMessageIdReused as exc:
             raise _coded_error(
                 status.HTTP_409_CONFLICT, "CLIENT_MESSAGE_ID_REUSED"
             ) from exc
-        if not result.created:
-            await ChatStreamLedger.mark_retry_submitted(db, turn=result.turn)
+        except UnfinishedTurnCapacityExceeded as exc:
+            raise _coded_error(
+                status.HTTP_503_SERVICE_UNAVAILABLE,
+                "CHAT_STREAM_CAPACITY_EXCEEDED",
+                headers={"Retry-After": "1"},
+                retryable=True,
+            ) from exc
         await db.commit()
         return _turn_binding(result.turn, created=result.created)
 
@@ -246,6 +270,12 @@ async def _bind_run(binding: _TurnBinding, *, run_id: str) -> _TurnBinding:
 
     async with AsyncSessionLocal() as db:
         turn = await db.get(ChatStreamTurn, binding.turn_id)
+        if turn is None:
+            # Expired unbound admission cleanup fenced this predispatch owner.
+            raise _coded_error(
+                409, "CHAT_STREAM_ADMISSION_IN_PROGRESS",
+                headers={"Retry-After": "1"}, retryable=True,
+            )
         member_id, character_id = turn.member_id, turn.character_id
         identity = await finalization.registered_run_identity(
             db, member_id=member_id, character_id=character_id, run_id=run_id
@@ -255,11 +285,21 @@ async def _bind_run(binding: _TurnBinding, *, run_id: str) -> _TurnBinding:
     if identity is None:
         raise _coded_error(502, "CHAT_STREAM_UNAVAILABLE", retryable=True)
     async with AsyncSessionLocal() as db:
-        turn = await finalization.bind_admitted_run(
-            db, turn_id=binding.turn_id, identity=identity
-        )
-        await db.commit()
-        await finalization.assert_generation_allowed(db, run_id=run_id)
+        try:
+            turn = await finalization.bind_admitted_run(
+                db, turn_id=binding.turn_id, identity=identity
+            )
+            await db.commit()
+            await finalization.assert_generation_allowed(db, run_id=run_id)
+        except HTTPException:
+            await finalization.request_closed_reference_cleanup(db, run_id=run_id)
+            await db.commit()
+            raise
+        except LookupError as exc:
+            raise _coded_error(
+                409, "CHAT_STREAM_ADMISSION_IN_PROGRESS",
+                headers={"Retry-After": "1"}, retryable=True,
+            ) from exc
         return _turn_binding(turn, created=binding.created)
 
 
@@ -306,6 +346,9 @@ async def _assert_generation_allowed(binding: _TurnBinding, *, run_id: str) -> N
             await finalization.assert_generation_allowed(db, run_id=run_id)
     except HTTPException:
         await _cancel_retry_submission(binding)
+        async with AsyncSessionLocal() as db:
+            await finalization.request_closed_reference_cleanup(db, run_id=run_id)
+            await db.commit()
         raise
 
 
@@ -571,6 +614,8 @@ async def _relay_post_stream(
             relay_state=relay_state,
             audio_resolver=audio_resolver,
         )
+        if accepted.event == "accepted":
+            await _record_stream_accepted(binding, relay_state, accepted)
     except ClientDisconnect:
         # 끊긴 쪽은 앱이다. pre-dispatch에 등록한 finalization sweep가 Chat의 유한
         # 결과를 확인하며, 앱은 `/turns/{id}/events` 로 다시 붙을 수도 있다.
@@ -603,6 +648,36 @@ async def _relay_post_stream(
         turn_id=binding.turn_id,
         streaming=True,
     )
+
+
+async def _record_stream_accepted(binding, relay_state, frame):
+    """Record the verified receipt before relay; only finite results create history.
+
+    The shared short-transaction wrapper drains DB cancellation before returning
+    the connection. A lost client response cannot undo a committed receipt.
+    """
+    from app.services.conversation.finalization_worker import _session
+
+    try:
+        async with _session(AsyncSessionLocal) as db:
+            turn = await ChatStreamLedger.lock_terminal(db, turn_id=binding.turn_id)
+            if turn is None or (turn.member_id, turn.character_id, turn.chat_svc_run_id) != (
+                relay_state.member_id, relay_state.character_id, binding.run_id,
+            ):
+                raise UpstreamProtocolError("accepted receipt ownership conflicts")
+            new_identity = (turn.generation_job_id, turn.generation_attempt, turn.execution_mode) != (
+                frame.generation_job_id, frame.attempt, frame.data["executionMode"],
+            )
+            turn = await ChatStreamLedger.record_accepted(
+                db, turn_id=turn.id, event_id=frame.event_id,
+                generation_job_id=frame.generation_job_id, attempt=frame.attempt,
+                execution_mode=GenerationExecutionMode(frame.data["executionMode"]),
+            )
+            if new_identity:
+                await finalization.request_terminal_check(db, turn=turn, turn_no=frame.data["turnNo"])
+            await db.commit()
+    except (GenerationIdentityConflict, InvalidLedgerTransition, ValueError) as exc:
+        raise UpstreamProtocolError("accepted receipt conflicts with current attempt") from exc
 
 
 def _opening_audio_resolver(request: Request) -> OpeningAudioResolver:

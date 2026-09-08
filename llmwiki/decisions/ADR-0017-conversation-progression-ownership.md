@@ -23,6 +23,8 @@ applies_to:
   - "scripts/seed.py"
 source_refs:
   - kind: "raw"
+    path: "llmwiki/raw/2026-09-09-chat-stream-reconciliation-capacity.md"
+  - kind: "raw"
     path: "llmwiki/raw/2026-09-08-api-shared-capacity.md"
   - kind: "raw"
     path: "llmwiki/raw/2026-09-08-chat-history-retrieval-simplification.md"
@@ -39,13 +41,14 @@ source_refs:
   - kind: "observation"
     ref: "dev 스트리밍 전량 409 CHAT_STREAM_NOT_AVAILABLE (2026-09-05) — is_chat_ready 게이트가 원장 사본의 모양으로 대화를 잠갔다"
 related_docs:
+  - "../raw/2026-09-09-chat-stream-reconciliation-capacity.md"
   - "../raw/2026-09-07-durable-call-finalization.md"
   - "ADR-0015-relationship-stage-progression.md"
   - "ADR-0008-character-chat-port.md"
   - "ADR-0016-clip-stage-sets.md"
 verification: "corroborated"
 created_at: "2026-09-05"
-updated_at: "2026-09-08"
+updated_at: "2026-09-09"
 review_after: "2027-03-05"
 ---
 > 2026-09-08: 저장 구조·내부 식별자 이름은 [ADR-0019](ADR-0019-stage-consolidation.md)가 갱신한다. chapter와 stage는 같은 비즈니스 단계이며 기존 외부 계약과 진행 소유권은 유지한다.
@@ -241,7 +244,7 @@ opening 중 원래 통화가 종료된 뒤 run 응답이 도착하면, `close_wi
 
 ## Transaction And Concurrency Boundaries
 
-턴의 terminal 수락과 정산 작업 예약은 같은 DB 트랜잭션에서 처리한다. 작업자는 DB 시각을 기준으로 lease를 획득하고, 결과 반영 시 유효한 lease token을 다시 확인한다. 명시적 종료 요청은 요청 버전을 올리므로 먼저 시작한 자동 작업이 새 종료 요청을 지울 수 없다.
+새 SSE POST에서 검증한 첫 `accepted`의 generation 신원 기록과 terminal 확인 예약은 HTTP 응답을 시작하기 전 같은 DB 트랜잭션에서 처리한다. terminal 본문과 정본 이력은 이후 유한 결과 조회에서만 만든다. 작업자는 DB 시각을 기준으로 lease를 획득하고, 결과 반영 시 유효한 lease token을 다시 확인한다. 명시적 종료 요청은 요청 버전을 올리므로 먼저 시작한 자동 작업이 새 종료 요청을 지울 수 없다.
 
 동일 회원·캐릭터의 종료 수락, 정산 반영, 새 통화 시작 및 abandon은 같은 pair lock을 먼저 획득한다. 정산 원장과 호감도 누적은 한 번만 반영하고, 각 run에 저장된 기준값으로 델타를 계산한다. 네트워크 호출과 대기는 DB 트랜잭션 밖에서 수행한다. 작업자는 별도의 짧은 세션을 사용하고, 애플리케이션 종료 시 transport와 engine보다 먼저 종료한다.
 
@@ -293,6 +296,18 @@ migration `061_chat_history_refs`를 새 API 코드보다 먼저 적용한다. �
 
 Chat의 새 용량 오류는 `503 ASSESSMENT_CAPACITY_EXCEEDED`, `retryable=true`, 1초 이상의 `Retry-After`를 공개 HTTP 경계까지 보존한다. 기존 `ASSESSMENT_BACKLOG`도 유지한다. 자세한 설정·제공자 할당량 검증·검증 범위는 [API Capacity Runtime](../../docs/api-capacity.md)에 기록한다.
 
+# Durable Turn Reconciliation and Backlog Capacity (2026-09-09 Amendment)
+
+[승인된 복구·적체 범위](../raw/2026-09-09-chat-stream-reconciliation-capacity.md)에 따라 `chat_stream_turn`의 미완료 참조 확인 순서를 DB에 영속화한다. 예정 시각 순으로 최대 32개를 claim하고 token·lease와 원격 generation 신원을 결과 저장 시 다시 확인한다. 404 누락은 1·2·4·8·16·30초 backoff로 뒤로 보내 뒤쪽의 준비된 결과가 굶지 않게 한다. 대상 턴을 명시한 복구는 backoff를 기다리지 않지만 활성 lease를 우회하지 않는다. 만료된 claim은 새 소유자가 회수하고 이전 소유자의 늦은 쓰기는 fence로 막는다.
+
+한 묶음보다 많은 미완료 참조가 있어도 API가 이미 가진 정본 이력은 반환한다. 남은 복구 작업 때문에 이력 전체를 503으로 만들지 않는다. 유한 run의 `ABANDONED`와 완료된 FREE_CHAT에서는 원격 닫힘을 확인한 뒤 회원·캐릭터 pair lock 아래 종료 장벽을 먼저 저장한다. 새 admission과 첫 run 연결은 같은 장벽을 확인하고, 닫힌 통화의 미연결 행은 재연결할 수 없는 실패 tombstone으로 남긴다. 이후 새 조회에서도 해당 요청이 없을 때만 미접수 참조를 퇴역시키며, 정산 또는 판정 없는 종료 확정 직전에도 같은 lock 아래 미완료 참조를 다시 확인한다. 닫힘 전에 관찰한 404나 캐시된 누락은 퇴역 근거가 아니다.
+
+회원·캐릭터별 `pending`·`streaming` 참조는 DB에서 64개로 제한하며 아직 run에 연결되지 않은 행도 센다. 같은 ID로 진행 중·완료 결과를 재조회하는 요청은 새 행을 만들지 않으므로 면제하고, 실패한 턴의 재제출은 다시 미완료가 되므로 예산을 사용한다. 상한을 넘은 새 message·opening은 upstream 호출과 SSE 시작 전에 `503 CHAT_STREAM_CAPACITY_EXCEEDED`, `retryable=true`, `Retry-After: 1`로 거절한다.
+
+Chat의 알려진 오류는 허용된 status·code·필드와 16 KiB 이하 JSON envelope만 신뢰한다. 공개 응답은 code·retryable과 유효한 429·503 `Retry-After`만 보존하고 Chat의 원문 메시지나 내부 필드는 전달하지 않는다. 알 수 없거나 과대한 응답은 기존 `502 CHAT_STREAM_UNAVAILABLE`로 닫는다.
+
+migration `065_turn_reconcile_schedule`은 기존 미완료 참조를 즉시 due 상태로 만들며 애플리케이션 배포보다 먼저 적용한다. claim을 drain하고 제거된 컬럼도 읽을 수 있는 reader를 준비하기 전에는 downgrade하지 않는다. 065 전의 가짜 제공자 부하 시험은 일반 100명 180/180턴과 high-100 800/800턴을 성공했지만, 065 이후의 과부하 재검증·1,000명·실제 provider·iOS 검증은 아직 완료하지 않았다. 세부 workload와 지연 수치는 [API Capacity Runtime](../../docs/api-capacity.md)에 둔다.
+
 # Must Preserve
 
 - **엔진은 "그 사용자는 자격이 없다"를 말하지 않는다.** 거절은 "내가 그 상태를 만들 수 없다"일 때만이다.
@@ -302,6 +317,9 @@ Chat의 새 용량 오류는 `503 ASSESSMENT_CAPACITY_EXCEEDED`, `retryable=true
 - 진행 상태와 원장이 어긋나면 **run 원장이 이긴다.**
 - `character_chapter`의 쓰기 주체는 **슬롯을 만드는 seed**와 **내용을 동기화하는 backoffice** 둘이고, 그 축은 겹치지 않는다. 늘리려면 축부터 정한다.
 - **`character_chapter` 모델 정의는 api-svc와 backoffice 두 트리에 동시에 반영한다.** backoffice는 스키마를 소유하지 않는다.
+- 미완료 참조의 404는 원격 run 닫힘과 새 누락 조회를 함께 확인하기 전에는 완료나 퇴역으로 바꾸지 않는다.
+- 같은 `client_message_id`의 진행 중·완료 재조회는 새 pair 용량을 소비하지 않으며, 실패 재제출과 새 ID만 미완료 예산을 사용한다.
+- 복구 결과는 현재 claim token과 generation 신원이 모두 일치할 때만 반영한다.
 
 # Reconsider When
 
@@ -318,5 +336,6 @@ Chat의 새 용량 오류는 `503 ASSESSMENT_CAPACITY_EXCEEDED`, `retryable=true
 - api-svc: `app/services/character/availability.py`, `app/services/character/chat_svc.py`, `app/services/chat_stream/context.py`, `app/models/character/character_chapter.py`, `alembic/versions/052_character_chapter_mode.py`, `scripts/seed.py`, `data/seed/content.json`
 - chat-svc는 `src/relationship_quest_chat/application/run_query.py`, `adapters/http/app.py`, `domain/chapter/transcript.py`에서 원본 조회와 생성 결과를 제공한다. 전용 `terminal_delivery_worker/`와 `adapters/outbound/api_svc.py`는 제거한다.
 - api-svc의 참조 이력은 `app/services/chat_stream/retrieval.py`, `app/services/chat_stream/persistence.py`, `alembic/versions/061_chat_history_references.py`를 참조한다.
+- api-svc의 영속 참조 스케줄과 pair 상한은 `app/services/chat_stream/reconcile_schedule.py`, `app/services/chat_stream/ledger.py`, `app/models/chatting/chat_stream_turn.py`, `alembic/versions/065_turn_reconcile_schedule.py` 및 [API Capacity Runtime](../../docs/api-capacity.md)을 참조한다.
 - [ADR-0015](ADR-0015-relationship-stage-progression.md) — 이 문서가 대체한다. [ADR-0008](ADR-0008-character-chat-port.md) — chat-svc 위임 포트. [ADR-0016](ADR-0016-clip-stage-sets.md) — 단계별 클립 세트가 이 진행 값을 읽는다.
 - 정정 대상: chat-svc `docs/superpowers/specs/2026-08-31-character-chapter-uid-canonical-identity-design.md` §12("여자친구인 캐릭터"의 정본을 journey로 서술) — 이 ADR이 대체한다.

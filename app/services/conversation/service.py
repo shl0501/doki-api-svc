@@ -107,7 +107,7 @@ async def list_conversations(db: AsyncSession, member_id: int) -> list[dict]:
     # Close it before the finite Chat lookup; retrieval uses its own short DB units.
     await db.commit()
     await reconcile_turns(
-        session_factory, member_id=member_id, strict=True, cache=retrieval_cache
+        session_factory, member_id=member_id, strict=False, cache=retrieval_cache
     )
     rooms = list(
         await db.scalars(
@@ -187,7 +187,7 @@ async def list_messages(
         session_factory,
         member_id=member_id,
         character_id=character_id,
-        strict=True,
+        strict=False,
         cache=retrieval_cache,
     )
     room = await _room_for(db, member_id, character_id)

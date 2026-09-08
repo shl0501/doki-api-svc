@@ -363,8 +363,8 @@ a { color: var(--accent); }
   </div>
 </div>
 
-<h3>Durable lifecycle · migrations 059, 063, 064</h3>
-<p class="section-sub">아래 두 테이블은 api-svc가 소유하는 런타임 상태입니다. 통화와 run의 연결은 내부 정산에만 사용하며 공개 통화 재개 계약은 추가하지 않습니다. 콘텐츠 seed에는 포함하지 않습니다.</p>
+<h3>Durable lifecycle · migrations 059, 060, 063–065</h3>
+<p class="section-sub">아래 두 테이블과 <code>chat_stream_turn</code>의 복구 스케줄은 api-svc가 소유하는 런타임 상태입니다. 통화와 run의 연결은 내부 정산에만 사용하며 공개 통화 재개 계약은 추가하지 않습니다. 콘텐츠 seed에는 포함하지 않습니다.</p>
 <div class="erd-grid">
   <div class="tbl is-new">
     <div class="tname">chat_run_finalization</div>
@@ -399,9 +399,22 @@ a { color: var(--accent); }
     </ul>
     <p class="tnote">통화별 생성 키와 요청 본문을 고정하고 제한된 실행기가 미완료 생성을 회수합니다. 생성 전 빈 통화는 run 없이 종료하며, 이미 시작된 요청은 동일 키로 연결한 뒤 종료합니다. FREE_CHAT은 원격 종료와 이력을 확인한 뒤 정산 없이 완료합니다. 종료 시각과 call_end 마커 시각은 같고 재시도는 같은 결과를 반환합니다.</p>
   </div>
+  <div class="tbl is-changed">
+    <div class="tname">chat_stream_turn <span class="status s-new">복구 스케줄 추가</span></div>
+    <ul class="cols">
+      <li class="pk"><span class="cname">id</span><span class="ctype">VARCHAR(36) PK</span></li>
+      <li class="fk"><span class="cname">member_id · character_id</span><span class="ctype">FK · pair scope</span></li>
+      <li><span class="cname">status</span><span class="ctype">pending / streaming / completed / failed</span></li>
+      <li class="added"><span class="cname">reconcile_available_at</span><span class="ctype">TIMESTAMPTZ NOT NULL DEFAULT now()</span></li>
+      <li class="added"><span class="cname">reconcile_claim_token · reconcile_lease_until</span><span class="ctype">UUID NULL · TIMESTAMPTZ NULL · paired</span></li>
+      <li class="added"><span class="cname">reconcile_miss_count</span><span class="ctype">INT NOT NULL DEFAULT 0 · CHECK ≥ 0</span></li>
+    </ul>
+    <p class="tnote">미완료 참조를 예정 시각 순으로 제한된 묶음만 claim합니다. token과 lease가 함께 있어야 하며, 결과 반영은 claim과 턴 신원을 다시 확인합니다. 회원·캐릭터별 미완료 partial index는 프로세스 수와 무관한 적체 상한을 집계하고, pair/run due index는 전체 스캔 없이 복구 대상을 찾습니다.</p>
+  </div>
 </div>
 <p class="section-sub"><code>chat_stream_turn.video_chatting_id</code>는 nullable FK로 <code>video_chatting.id</code>를 참조합니다(ON DELETE SET NULL, index 포함). 원격 run 생성 전 통화를 고정하여 늦게 도착한 응답이 새 통화에 연결되지 않도록 합니다. 동일 회원·캐릭터의 종료·정산·새 통화·abandon은 공통 잠금 순서를 사용합니다.</p>
 <p class="section-sub">migration 060은 <code>chat_stream_turn.user_message_fingerprint VARCHAR(64)</code>를 추가합니다. 새 요청은 Chat과 동일하게 공백을 정규화한 식별값을 보관하고 <code>user_message</code>에는 빈 문자열을 저장합니다. 이전 요청의 본문 비교는 유지합니다. 참조나 식별값이 저장된 뒤에는 단순 downgrade로 연결 정보를 삭제할 수 없습니다.</p>
+<p class="section-sub">migration 065는 기존 미완료 참조를 즉시 복구 대상으로 두고, 이후 조회 실패를 1·2·4·8·16·30초 간격으로 연기합니다. 대상이 지정된 조회는 backoff를 기다리지 않지만 활성 lease는 침범하지 않습니다. claim이 남아 있거나 구 reader가 스케줄 컬럼을 이해하지 못하는 상태에서는 downgrade하지 않습니다.</p>
 
 <!-- ═══════ 4. 쇼츠 ═══════ -->
 <h2><span class="section-no">4</span>쇼츠 Shorts</h2>

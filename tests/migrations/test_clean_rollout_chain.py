@@ -130,7 +130,9 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     sessions = _migration("064_call_session_intent.py")
     assert retries["down_revision"] == stage["revision"]
     assert sessions["down_revision"] == retries["revision"]
-    assert _heads() == [sessions["revision"]]
+    reconciliation = _migration("065_turn_reconcile_schedule.py")
+    assert reconciliation["down_revision"] == sessions["revision"]
+    assert _heads() == [reconciliation["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 
