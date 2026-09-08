@@ -211,6 +211,7 @@ async def test_retry_backoff_is_bounded_not_exhausted(db, attempt, seconds):
     claim = await f.claim_due(db, now=NOW + timedelta(seconds=1), lease_seconds=90)
     row = await db.get(ChatRunFinalization, identity.run_id)
     row.attempt_count = attempt
+    row.failure_count = attempt - 1
     await f.record_retry(
         db,
         claim=replace(claim, attempt_count=attempt),
@@ -620,3 +621,57 @@ async def test_pending_cleanup_prevents_new_call_until_remote_confirmation(
     assert error.value.status_code == 503
     assert await db.scalar(select(func.count()).select_from(VideoChatting)) == 1
     assert (await db.get(ChatRunFinalization, identity.run_id)).state == "pending"
+
+
+async def test_progress_wait_never_uses_lifetime_attempt_backoff(db):
+    from app.models import ChatRunFinalization
+    f, identity, _ = await seed(db)
+    await f.request_run(db, run_id=identity.run_id, turn_no=1)
+    row = await db.get(ChatRunFinalization, identity.run_id)
+    row.attempt_count = 7
+    claim = await f.claim_due(db, now=NOW, lease_seconds=90)
+    outcome = await f.record_retry(db, claim=claim, error_code="GENERATION_PENDING", now=NOW)
+    assert row.available_at == NOW + timedelta(seconds=1)
+    assert row.failure_count == 0 and outcome == "deferred"
+    await f.request_run(db, run_id=identity.run_id, turn_no=2)
+    assert f._utc(row.available_at) < NOW
+
+
+@pytest.mark.parametrize("code, immediate", [("GENERATION_PENDING", True), ("RUN_UNAVAILABLE", False)])
+async def test_terminal_during_claim_preserved_in_retry(db, code, immediate):
+    from app.models import ChatRunFinalization
+    f, identity, _ = await seed(db)
+    await f.request_run(db, run_id=identity.run_id, turn_no=1)
+    claim = await f.claim_due(db, now=NOW, lease_seconds=90)
+    await f.request_run(db, run_id=identity.run_id, turn_no=2)
+    await f.record_retry(db, claim=claim, error_code=code, now=NOW)
+    row = await db.get(ChatRunFinalization, identity.run_id)
+    assert row.request_version > claim.claimed_version
+    assert f._utc(row.available_at) == NOW + timedelta(seconds=0 if immediate else 1)
+    assert row.failure_count == (0 if immediate else 1)
+    retry_at, version = row.available_at, row.request_version
+    await f.request_run(db, run_id=identity.run_id, turn_no=2)
+    assert (row.available_at, row.request_version) == (retry_at, version)
+
+
+async def test_new_terminal_preserves_real_failure_backoff_and_success_resets(db):
+    from app.models import ChatRunFinalization
+    f, identity, _ = await seed(db)
+    await f.request_run(db, run_id=identity.run_id, turn_no=1)
+    claim = await f.claim_due(db, now=NOW, lease_seconds=90)
+    await f.record_retry(db, claim=claim, error_code="RUN_UNAVAILABLE", now=NOW)
+    row = await db.get(ChatRunFinalization, identity.run_id)
+    at = f._utc(row.available_at)
+    await f.request_run(db, run_id=identity.run_id, turn_no=2)
+    assert f._utc(row.available_at) == at
+    next_claim = await f.claim_due(db, now=at, lease_seconds=90)
+    await f.finish_check(db, claim=next_claim, now=at)
+    assert row.failure_count == 0 and row.last_error_code is None
+
+
+async def test_current_call_progress_is_not_a_barrier_but_end_is(db):
+    f, identity, call = await seed(db)
+    await f.request_run(db, run_id=identity.run_id, turn_no=1)
+    assert await f.pending_barrier_run_id(db, member_id=identity.member_id, character_id=identity.character_id) is None
+    await f.request_call_end(db, member_id=identity.member_id, call_id=call.id, now=NOW)
+    assert await f.pending_barrier_run_id(db, member_id=identity.member_id, character_id=identity.character_id) == identity.run_id

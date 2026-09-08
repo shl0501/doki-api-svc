@@ -132,11 +132,12 @@ async def _retry(session_factory, claim, code):
         result = await f.record_retry(db, claim=claim, error_code=code, now=now())
         await db.commit()
         logger.info(
-            "finalization.retry run_id=%s attempt=%s code=%s delay_seconds=%s outcome=%s",
+            "finalization.retry run_id=%s attempt=%s failure_count=%s code=%s delay_seconds=%s outcome=%s",
             claim.identity.run_id,
             claim.attempt_count,
+            claim.failure_count + int(code != "GENERATION_PENDING"),
             code,
-            min(60, 2 ** min(max(0, claim.attempt_count - 1), 6)),
+            f.retry_delay_seconds(error_code=code, failure_count=claim.failure_count + 1),
             result,
         )
         return result
@@ -442,13 +443,7 @@ async def wait_for_call_end(session_factory, *, member_id, call_id, timeout_seco
 
 async def _pending_run(session_factory, member_id, character_id):
     async with _session(session_factory) as db:
-        return await db.scalar(
-            select(ChatRunFinalization.run_id)
-            .where(ChatRunFinalization.member_id == member_id,
-                   ChatRunFinalization.character_id == character_id,
-                   ChatRunFinalization.state.in_(["pending", "running"]))
-            .order_by(ChatRunFinalization.created_at).limit(1)
-        )
+        return await f.pending_barrier_run_id(db, member_id=member_id, character_id=character_id)
 
 
 async def wait_for_pair(session_factory, *, member_id, character_id, timeout_seconds):

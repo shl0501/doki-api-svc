@@ -29,7 +29,7 @@ class ChatRunFinalization(Base):
             name="ck_chat_run_finalization_state",
         ),
         CheckConstraint(
-            "request_version >= 0 AND attempt_count >= 0 AND (claimed_version IS NULL OR claimed_version >= 0)",
+            "request_version >= 0 AND attempt_count >= 0 AND failure_count >= 0 AND (claimed_version IS NULL OR claimed_version >= 0)",
             name="ck_chat_run_finalization_counters",
         ),
         CheckConstraint(
@@ -66,6 +66,9 @@ class ChatRunFinalization(Base):
     claimed_version: Mapped[int | None] = mapped_column(Integer)
     requested_turn_no: Mapped[int | None] = mapped_column(Integer)
     attempt_count: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False
+    )
+    failure_count: Mapped[int] = mapped_column(
         Integer, default=0, server_default="0", nullable=False
     )
     available_at: Mapped[datetime] = mapped_column(

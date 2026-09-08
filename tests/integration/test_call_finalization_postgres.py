@@ -272,3 +272,52 @@ async def test_first_synchronous_send_and_start_share_pair_lock_order(
     async with pg_factory() as db:
         assert await db.scalar(select(func.count()).select_from(MemberCharacter)) == 1
         assert await db.scalar(select(func.count()).select_from(VideoChatting)) == 1
+
+
+@pytest.mark.parametrize("code", ["GENERATION_PENDING", "RUN_UNAVAILABLE"])
+async def test_terminal_and_retry_serialize_without_losing_new_version(pg_factory, code):
+    async with pg_factory() as db:
+        _, identity, _ = await seed(db)
+        await f.request_run(db, run_id=identity.run_id, turn_no=1)
+        await db.commit()
+    claimed = await claim(pg_factory)
+    async with pg_factory() as first:
+        await f.lock_pair(first, identity.member_id, identity.character_id)
+        await f.request_run(first, run_id=identity.run_id, turn_no=2)
+        async def retry():
+            async with pg_factory() as second:
+                result = await f.record_retry(second, claim=claimed, error_code=code, now=datetime.now(timezone.utc))
+                await second.commit()
+                return result
+        pending = asyncio.create_task(retry())
+        await first.commit()
+        await asyncio.wait_for(pending, 2)
+    async with pg_factory() as db:
+        row = await db.get(ChatRunFinalization, identity.run_id)
+        assert row.request_version == claimed.claimed_version + 1
+        assert row.failure_count == int(code != "GENERATION_PENDING")
+        assert (row.available_at - row.updated_at).total_seconds() == (0 if code == "GENERATION_PENDING" else 1)
+        available = row.available_at
+        await f.request_run(db, run_id=identity.run_id, turn_no=2)
+        assert row.available_at == available
+
+
+async def test_force_promotion_during_successful_check_is_still_pending(pg_factory):
+    async with pg_factory() as db:
+        _, identity, call = await seed(db)
+        await f.request_run(db, run_id=identity.run_id, turn_no=1)
+        await db.commit()
+    claimed = await claim(pg_factory)
+    async with pg_factory() as first:
+        await f.request_call_end(first, member_id=identity.member_id, call_id=call.id, now=datetime.now(timezone.utc))
+        async def finish():
+            async with pg_factory() as second:
+                await f.finish_check(second, claim=claimed, now=datetime.now(timezone.utc))
+                await second.commit()
+        finishing = asyncio.create_task(finish())
+        await first.commit()
+        await asyncio.wait_for(finishing, 2)
+    async with pg_factory() as db:
+        row = await db.get(ChatRunFinalization, identity.run_id)
+        assert row.state == "pending" and row.force_finalize
+        assert row.failure_count == 0

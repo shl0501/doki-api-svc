@@ -39,10 +39,10 @@ def _rest() -> ChatSvcRest:
 
 
 async def _is_usable(member_id: int, run_id: str) -> bool:
-    """이 run 이 아직 대사를 받을 수 있는가. 모르면 그렇다고 본다."""
+    """이 run 이 아직 대사를 받을 수 있는가. 모르면 접수하지 않는다."""
     res = await _rest().get(ChatSvcRest.run_path(run_id), member_id=member_id)
     if res is None:
-        return True
+        return False
     if res.status_code != 200:
         return False
     body = res.json()
@@ -429,7 +429,7 @@ async def _open_run(
                     return None
                 return run_id
             logger.info("%s.run_exhausted run=%s → 정산", prefix, run_id)
-            if not await enqueue_run(member_id, ledger_character_id, run_id):
+            if not await enqueue_run(member_id, ledger_character_id, run_id, force=True):
                 return None
             if not await await_finalize(member_id, ledger_character_id):
                 return None

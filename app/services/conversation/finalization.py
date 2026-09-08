@@ -24,6 +24,7 @@ from app.models.chatting.chatting_history import ChattingHistory
 from app.models.chatting.chatting_room import ChattingRoom
 from app.models.chatting.video_chatting import VideoChatting
 from app.services.character import relationship
+from app.services.conversation.finalization_policy import retry_delay_seconds
 from app.services.conversation.finalization_types import (
     AttemptOutcome,
     CallEndState,
@@ -240,7 +241,10 @@ async def request_run(db, *, run_id, force=False, turn_no=None):
         row.force_finalize = row.force_finalize or force
         if new_turn:
             row.requested_turn_no = turn_no
-        if row.state == "idle" or promoted and row.state == "pending":
+        if row.state == "idle" or (
+            row.state == "pending"
+            and row.last_error_code in (None, "GENERATION_PENDING")
+        ):
             row.state = "pending"
             row.available_at = await database_now(db)
         row.updated_at = await database_now(db)
@@ -416,6 +420,7 @@ async def claim_due(db, *, now, lease_seconds, run_id=None):
         row.requested_turn_no,
         row.attempt_count,
         row.close_without_settlement,
+        row.failure_count,
     )
 
 
@@ -430,6 +435,8 @@ async def _fenced(db, claim, now):
         row is None
         or row.state != "running"
         or row.lease_token != claim.lease_token
+        or row.claimed_version != claim.claimed_version
+        or row.attempt_count != claim.attempt_count
         or _utc(row.lease_until) <= now
     ):
         return None, now
@@ -455,6 +462,8 @@ async def finish_check(db, *, claim, now):
         else "idle"
     )
     row.available_at = now
+    row.failure_count = 0
+    row.last_error_code = None
     _release(row, now)
     await db.flush()
     return AttemptOutcome.NOT_EXHAUSTED
@@ -465,12 +474,18 @@ async def record_retry(db, *, claim, error_code, now):
     if row is None:
         return AttemptOutcome.LEASE_LOST
     row.state = "pending"
-    delay = min(60.0, 2 ** min(max(row.attempt_count - 1, 0), 6))
+    code = re.sub("[^A-Z0-9_]", "_", error_code.upper())[:64]
+    normal_wait = code == "GENERATION_PENDING"
+    if not normal_wait:
+        row.failure_count += 1
+    delay = retry_delay_seconds(error_code=code, failure_count=row.failure_count)
+    if normal_wait and row.request_version != claim.claimed_version:
+        delay = 0
     row.available_at = now + timedelta(seconds=delay)
-    row.last_error_code = re.sub("[^A-Z0-9_]", "_", error_code.upper())[:64]
+    row.last_error_code = code
     _release(row, now)
     await db.flush()
-    return AttemptOutcome.RETRY
+    return AttemptOutcome.DEFERRED if normal_wait else AttemptOutcome.RETRY
 
 
 async def ingest_settlement(db, *, claim, remote, now):
@@ -516,6 +531,7 @@ async def ingest_settlement(db, *, claim, remote, now):
     ).to_json()
     row.state = "succeeded"
     row.completed_at = now
+    row.failure_count = 0
     row.last_error_code = "MISSING_AFFINITY_BASE" if row.affinity_base is None else None
     _release(row, now)
     await db.flush()
@@ -547,9 +563,29 @@ async def finish_abandoned(db, *, claim, now):
 
 async def assert_generation_allowed(db, *, run_id):
     row = await db.get(Run, run_id)
-    if row is not None and row.close_without_settlement:
+    if row is not None and (row.close_without_settlement or row.force_finalize or row.state == "succeeded"):
         raise HTTPException(
             409,
             detail={"code": "CALL_FINALIZATION_IN_PROGRESS"},
             headers={"Retry-After": "1"},
         )
+
+
+async def pending_barrier_run_id(db, *, member_id, character_id):
+    """Only current-call progress checks may be bypassed before a finite run GET.
+
+    Unknown/unbound and prior-run jobs remain barriers. Exhaustion discovered by
+    the finite GET is promoted to force_finalize before waiting.
+    """
+    current = select(Intent.run_id).join(VideoChatting, VideoChatting.id == Intent.call_id).where(
+        VideoChatting.member_id == member_id,
+        VideoChatting.character_id == character_id,
+        VideoChatting.status == "active",
+        Intent.end_requested_at.is_(None),
+        Intent.run_id.is_not(None),
+    )
+    return await db.scalar(select(Run.run_id).where(
+        Run.member_id == member_id, Run.character_id == character_id,
+        Run.state.in_(["pending", "running"]),
+        or_(Run.force_finalize.is_(True), Run.close_without_settlement.is_(True), Run.run_id.not_in(current)),
+    ).order_by(Run.created_at).limit(1))

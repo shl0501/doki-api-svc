@@ -375,7 +375,7 @@ a { color: var(--accent); }
       <li><span class="cname">state · force_finalize</span><span class="ctype">idle / pending / running / succeeded · BOOL</span></li>
       <li><span class="cname">close_without_settlement</span><span class="ctype">BOOL DEFAULT false</span></li>
       <li><span class="cname">request_version · claimed_version</span><span class="ctype">INT · INT NULL</span></li>
-      <li><span class="cname">requested_turn_no · attempt_count</span><span class="ctype">INT NULL · INT</span></li>
+      <li><span class="cname">requested_turn_no · attempt_count · failure_count</span><span class="ctype">INT NULL · INT · INT</span></li>
       <li><span class="cname">available_at · lease_until</span><span class="ctype">TIMESTAMPTZ</span></li>
       <li><span class="cname">lease_token · last_error_code</span><span class="ctype">UUID · VARCHAR(64)</span></li>
       <li><span class="cname">settlement</span><span class="ctype">JSONB NULL</span></li>

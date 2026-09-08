@@ -426,6 +426,7 @@ CREATE TABLE chat_run_finalization (
 	claimed_version INTEGER,
 	requested_turn_no INTEGER,
 	attempt_count INTEGER DEFAULT '0' NOT NULL,
+	failure_count INTEGER DEFAULT '0' NOT NULL,
 	available_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
 	lease_token UUID,
 	lease_until TIMESTAMP WITH TIME ZONE,
@@ -436,7 +437,7 @@ CREATE TABLE chat_run_finalization (
 	completed_at TIMESTAMP WITH TIME ZONE,
 	PRIMARY KEY (run_id),
 	CONSTRAINT ck_chat_run_finalization_state CHECK (state IN ('idle','pending','running','succeeded')),
-	CONSTRAINT ck_chat_run_finalization_counters CHECK (request_version >= 0 AND attempt_count >= 0 AND (claimed_version IS NULL OR claimed_version >= 0)),
+	CONSTRAINT ck_chat_run_finalization_counters CHECK (request_version >= 0 AND attempt_count >= 0 AND failure_count >= 0 AND (claimed_version IS NULL OR claimed_version >= 0)),
 	CONSTRAINT ck_chat_run_finalization_lease CHECK (state != 'running' OR (lease_token IS NOT NULL AND lease_until IS NOT NULL AND claimed_version IS NOT NULL)),
 	FOREIGN KEY(member_id) REFERENCES member (id) ON DELETE CASCADE,
 	FOREIGN KEY(character_id) REFERENCES character (id) ON DELETE CASCADE

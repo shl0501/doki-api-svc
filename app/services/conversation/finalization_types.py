@@ -48,12 +48,14 @@ class FinalizationClaim:
     requested_turn_no: int | None
     attempt_count: int
     close_without_settlement: bool = False
+    failure_count: int = 0
 
 
 class AttemptOutcome(StrEnum):
     SUCCEEDED = "succeeded"
     NOT_EXHAUSTED = "not_exhausted"
     RETRY = "retry"
+    DEFERRED = "deferred"
     LEASE_LOST = "lease_lost"
 
 
