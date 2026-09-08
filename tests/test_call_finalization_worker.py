@@ -837,7 +837,8 @@ async def test_free_chat_explicit_end_recovers_close_loss_and_has_no_settlement(
     assert closes == [identity.run_id]
 
 
-async def test_confirmed_free_chat_close_retires_never_admitted_turn_without_history(db_session_factory, monkeypatch):
+@pytest.mark.parametrize("operation_kind", ["message", "opening"])
+async def test_confirmed_free_chat_close_retires_never_admitted_turn_without_history(db_session_factory, monkeypatch, operation_kind):
     from app.models import CharacterStage, CallFinalizationIntent, ChatStreamTurn, ChattingRoom
     from app.services.chat_stream.ledger import ChatStreamLedger
     from app.services.conversation import finalization_worker as w
@@ -847,7 +848,8 @@ async def test_confirmed_free_chat_close_retires_never_admitted_turn_without_his
         stage.mode, stage.turn_limit = "FREE_CHAT", None
         room = await db.scalar(select(ChattingRoom))
         admitted = await ChatStreamLedger.admit(db, member_id=identity.member_id, character_id=identity.character_id,
-            chatting_room_id=room.id, client_message_id="before-dispatch", user_message="hello")
+            chatting_room_id=room.id, client_message_id="before-dispatch", user_message="hello" if operation_kind == "message" else "",
+            operation_kind=operation_kind)
         await f.bind_admitted_run(db, turn_id=admitted.turn.id, identity=identity)
         turn_id = admitted.turn.id
         await f.request_call_end(db, member_id=identity.member_id, call_id=call.id, now=w.now())
