@@ -25,6 +25,13 @@ updated_at: "2026-09-09"
 ---
 # LLMWiki Maintenance Log
 
+## 2026-09-09 — Retryable Observer Capacity Rejection
+
+- [공유 용량 원문](raw/2026-09-08-api-shared-capacity.md)에 세션 관찰자 거절이 opening 502로 바뀌던 원인과 승인된 수정 범위를 추가하고 `docs/api-capacity.md`에 합성했다. 상한 거절의 재시도 메타데이터, 마지막 완료 확인, 영속 세션·종료 작업의 보존과 반복 종료의 멱등성을 기록했다.
+- 상한을 변경하지 않았으며, 이 오류 계약 수정이 기존 1,000명 시험의 실패를 통과로 바꾸거나 처리량 개선을 입증하지 않는다는 검증 경계를 유지했다. 변경된 revision의 전체·부하 검증은 별도로 필요하다.
+- 보존된 자료에서 첫 opening의 유한 결과 반영이 늦어 인사 이력이 생략되는 별도 경계를 확인했다. 같은 원문과 용량 문서에 접수 시각으로 늦은 opening을 구분하는 기준, 정본 이력 순서·최신 메시지·재조회 멱등성의 보존과 과거 누락 행의 자동 보정 제외를 기록했다.
+- 후속 검토에 따라 새 PostgreSQL 턴의 접수 시각은 pair 잠금 뒤 INSERT의 DB 실행 시각으로 고정했다. 호스트 시계 오차와 이전에 시작된 트랜잭션에서도 순서가 유지되는 실제 PostgreSQL 회귀와, 추가 조회·migration·과거 행 변경이 없다는 범위를 같은 원문에 기록했다.
+
 ## 2026-09-09 — Durable Chat Stream Reconciliation and Backlog Capacity
 
 - [승인된 복구·적체 범위](raw/2026-09-09-chat-stream-reconciliation-capacity.md)를 캡처하고 [ADR-0017](decisions/ADR-0017-conversation-progression-ownership.md)에 합성했다. 미완료 참조의 due 순서·fenced lease·누락 backoff, 닫힘을 확인한 뒤의 퇴역, 회원·캐릭터별 DB 상한을 기록했다.

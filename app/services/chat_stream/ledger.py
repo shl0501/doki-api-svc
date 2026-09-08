@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from enum import StrEnum
 
-from sqlalchemy import case, delete, select, update
+from sqlalchemy import case, delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -188,6 +188,11 @@ class ChatStreamLedger:
             status=StreamTurnStatus.PENDING,
             video_chatting_id=video_chatting_id,
         )
+        if db.get_bind().dialect.name == "postgresql":
+            # The pair lock orders admissions across replicas. Stamp the INSERT
+            # using its execution time, not a host or transaction-start clock;
+            # RETURNING loads the value without another database round trip.
+            turn.created_at = func.clock_timestamp()
         try:
             async with db.begin_nested():
                 db.add(turn)

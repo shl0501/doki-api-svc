@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from functools import wraps
 
+from fastapi import HTTPException
 from sqlalchemy import select
 
 from app.config import get_settings
@@ -526,7 +527,7 @@ async def wait_for_call_end(session_factory, *, member_id, call_id, timeout_seco
                     # Always read once more: remote completion may race timeout.
                     return await _call_state(session_factory, member_id, call_id)
     except CapacityExceeded:
-        return state
+        return await _call_state(session_factory, member_id, call_id)
 
 
 async def _pending_run(session_factory, member_id, character_id):
@@ -536,6 +537,14 @@ async def _pending_run(session_factory, member_id, character_id):
             return run_id
         call_id = await f.pending_session_cleanup_call_id(db, member_id=member_id, character_id=character_id)
         return f"call:{call_id}" if call_id is not None else None
+
+
+def _observer_capacity_error():
+    return HTTPException(
+        503,
+        detail={"code": "CHAT_STREAM_CAPACITY_EXCEEDED", "retryable": True},
+        headers={"Retry-After": "1"},
+    )
 
 
 async def wait_for_pair(session_factory, *, member_id, character_id, timeout_seconds):
@@ -554,8 +563,13 @@ async def wait_for_pair(session_factory, *, member_id, character_id, timeout_sec
                 if await _pending_run(session_factory, member_id, character_id) != run_id:
                     continue
                 await asyncio.wait_for(changed.wait(), max(0, deadline - time.monotonic()))
-        except (TimeoutError, CapacityExceeded):
+        except TimeoutError:
             return await _pending_run(session_factory, member_id, character_id) is None
+        except CapacityExceeded as exc:
+            # A completed barrier wins even if another observer took the slot.
+            if await _pending_run(session_factory, member_id, character_id) is None:
+                return True
+            raise _observer_capacity_error() from exc
 
 
 class _Observation:
@@ -716,5 +730,10 @@ async def wait_for_call_session(session_factory, *, member_id, character_id, cal
                     await asyncio.wait_for(changed.wait(), remaining)
                 except TimeoutError:
                     return await read()
-    except CapacityExceeded:
-        return None
+    except CapacityExceeded as exc:
+        # Binding or end may have committed after the initial read. Preserve that
+        # result before rejecting only this HTTP observer, not the durable job.
+        run_id = await read()
+        if run_id:
+            return run_id
+        raise _observer_capacity_error() from exc

@@ -170,6 +170,7 @@ async def _acquire_lease(request: Request) -> StreamLease:
         raise _coded_error(
             status.HTTP_503_SERVICE_UNAVAILABLE,
             "CHAT_STREAM_CAPACITY_EXCEEDED",
+            retryable=True,
             headers={"Retry-After": "1"},
         ) from exc
 

@@ -495,6 +495,7 @@ def _settlement_unavailable():
         503,
         detail={
             "code": "CHAT_SETTLEMENT_UNAVAILABLE",
+            "retryable": True,
             "message": "통화 결과를 아직 확인할 수 없습니다. 잠시 후 다시 시도해 주세요.",
         },
         headers={"Retry-After": "1"},

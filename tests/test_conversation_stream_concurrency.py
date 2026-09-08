@@ -343,7 +343,7 @@ async def test_process_capacity_allows_100_rejects_101_reuses_slot_and_returns_t
         await asyncio.wait_for(rejected.run(), timeout=5.0)
         assert rejected.status == 503
         assert json.loads(rejected.response_body) == {
-            "detail": {"code": "CHAT_STREAM_CAPACITY_EXCEEDED"}
+            "detail": {"code": "CHAT_STREAM_CAPACITY_EXCEEDED", "retryable": True}
         }
         assert rejected.response_headers["retry-after"] == "1"
         assert len(fake_upstream.calls) == 100

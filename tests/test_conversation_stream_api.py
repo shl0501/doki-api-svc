@@ -1484,16 +1484,20 @@ async def test_full_capacity_rejects_post_and_get_without_calling_chat_svc(monke
             "GET",
             f"/api/v1/conversations/luna/turns/{turn_id}/events",
         )
+        opening = await _request(
+            app, "POST", "/api/v1/conversations/luna/opening:stream", json={},
+        )
     finally:
         await held.aclose()
         get_settings.cache_clear()
 
-    assert post.status_code == 503
-    assert post.json() == {"detail": {"code": "CHAT_STREAM_CAPACITY_EXCEEDED"}}
-    assert post.headers["retry-after"] == "1"
-    assert get.status_code == 503
-    assert get.json() == {"detail": {"code": "CHAT_STREAM_CAPACITY_EXCEEDED"}}
-    assert get.headers["retry-after"] == "1"
+    for response in (post, get, opening):
+        assert response.status_code == 503
+        assert response.json() == {"detail": {
+            "code": "CHAT_STREAM_CAPACITY_EXCEEDED", "retryable": True,
+        }}
+        assert response.headers["retry-after"] == "1"
+    assert capacity.active == 0
     assert ensure_calls == []
     assert upstream.message_calls == []
     assert upstream.events_calls == []

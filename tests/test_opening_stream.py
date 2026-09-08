@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import httpx
 import pytest
@@ -354,6 +354,93 @@ async def test_opening_persistence_is_character_only_and_late_opening_is_skipped
             )
         )
     assert contents == [None]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("source", [OpeningSource.PINNED.value, OpeningSource.GENERATED.value])
+@pytest.mark.parametrize("same_admission_time", [False, True])
+async def test_first_opening_recovered_after_message_keeps_history_and_latest_pointer(
+    maker, source, same_admission_time,
+):
+    from app.services.chat_stream.persistence import (
+        TerminalPersistenceOutcome,
+        persist_terminal_attempt,
+    )
+    from app.services.conversation.timeline import logical_time_sql
+
+    member_id, character_id, room_id = await _seed_room(maker)
+    message_admitted_at = datetime(2026, 9, 4, 9, 30, tzinfo=timezone.utc)
+    opening_admitted_at = message_admitted_at - timedelta(
+        seconds=0 if same_admission_time else 2,
+    )
+    opening_occurred_at = message_admitted_at + timedelta(
+        seconds=1 if same_admission_time else -1,
+    )
+    message_occurred_at = message_admitted_at + timedelta(seconds=2)
+    async with maker() as db:
+        opening = await ChatStreamLedger.admit(
+            db, member_id=member_id, character_id=character_id,
+            chatting_room_id=room_id, client_message_id="opening:first",
+            user_message="", operation_kind=StreamOperationKind.OPENING,
+        )
+        opening.turn.created_at = opening_admitted_at
+        await ChatStreamLedger.bind_run(db, turn_id=opening.turn.id, run_id="run-1")
+        await db.commit()
+
+    # Earlier admission models a greeting delivered before the first message.
+    # Equal admission timestamps establish no order; that case checks retention
+    # and canonical event ordering without claiming greeting-before-user order.
+    # In both cases finite opening recovery follows message persistence.
+    async with maker() as db:
+        message = await ChatStreamLedger.admit(
+            db, member_id=member_id, character_id=character_id,
+            chatting_room_id=room_id, client_message_id="message:first",
+            user_message="hello", operation_kind=StreamOperationKind.MESSAGE,
+        )
+        message.turn.created_at = message_admitted_at
+        await ChatStreamLedger.bind_run(db, turn_id=message.turn.id, run_id="run-1")
+        await db.commit()
+    message_frame = NormalizedStreamFrame(
+        raw=b"output", event="output_ready", event_id=4,
+        generation_job_id="message-job", attempt=1, terminal=True,
+        data={
+            "generationJobId": "message-job", "turnNo": 1, "attempt": 1,
+            "segments": [{"segmentId": "reply-1", "text": "canonical reply"}],
+        },
+    )
+    result = await persist_terminal_attempt(
+        maker, message.turn.id, message_frame, occurred_at=message_occurred_at,
+        run_id="run-1", execution_mode=GenerationExecutionMode.INLINE,
+    )
+    assert result.persistence is TerminalPersistenceOutcome.NEW
+    async with maker() as db:
+        original_latest = (await db.get(ChattingRoom, room_id)).last_chatting_id
+        assert original_latest is not None
+
+    opening_frame = _output_ready("canonical first greeting")
+    opening_frame.data["source"] = source
+    for expected_outcome in (TerminalPersistenceOutcome.NEW, TerminalPersistenceOutcome.REPLAY):
+        result = await persist_terminal_attempt(
+            maker, opening.turn.id, opening_frame, occurred_at=opening_occurred_at,
+            run_id="run-1", execution_mode=GenerationExecutionMode.INLINE,
+        )
+        assert result.persistence is expected_outcome
+        async with maker() as db:
+            history = list(await db.scalars(
+                select(ChattingHistory).where(ChattingHistory.chatting_room_id == room_id)
+                .order_by(logical_time_sql(), ChattingHistory.id)
+            ))
+            first_refs = [(opening.turn.id, 0), (message.turn.id, -1)]
+            if same_admission_time:
+                first_refs.reverse()
+            assert [(row.chat_stream_turn_id, row.chat_segment_index) for row in history] == (
+                first_refs + [(message.turn.id, 0)]
+            )
+            greeting = next(row for row in history if row.chat_stream_turn_id == opening.turn.id)
+            assert greeting.sender_type == "character"
+            assert greeting.occurred_at.replace(tzinfo=timezone.utc) == opening_occurred_at
+            assert all(row.content is None for row in history)
+            assert (await db.get(ChattingRoom, room_id)).last_chatting_id == original_latest
 
 
 @pytest.mark.asyncio

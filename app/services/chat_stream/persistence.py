@@ -286,6 +286,10 @@ async def _skip_opening_history(
             ChatStreamTurn.chat_svc_run_id == turn.chat_svc_run_id,
             ChatStreamTurn.operation_kind == StreamOperationKind.MESSAGE.value,
             ChatStreamTurn.status == StreamTurnStatus.COMPLETED.value,
+            # Recovery may persist the first greeting after a later message.
+            # Suppress only openings admitted after an earlier message, never
+            # infer admission order from the order of terminal persistence.
+            ChatStreamTurn.created_at < turn.created_at,
         )
         .limit(1)
     )
