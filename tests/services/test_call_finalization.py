@@ -94,7 +94,7 @@ async def test_automatic_settlement_does_not_close_call_but_explicit_end_uses_ca
     assert (await db.get(ChatRunFinalization, identity.run_id)).state == "succeeded"
 
 
-async def test_end_before_binding_does_not_accept_blocking_intent(db):
+async def test_end_before_binding_finishes_empty_call_and_fences_late_binding(db):
     from app.models.chatting.call_finalization_intent import CallFinalizationIntent
     from app.models.chatting.chat_run_finalization import ChatRunFinalization
 
@@ -105,12 +105,13 @@ async def test_end_before_binding_does_not_accept_blocking_intent(db):
     state = await f.request_call_end(
         db, member_id=identity.member_id, call_id=call.id, now=NOW
     )
-    assert not state.completed and state.run_id is None
+    assert state.completed and state.run_id is None
     await db.commit()
-    await f.bind_call_run(db, call_id=call.id, identity=identity)
+    with pytest.raises(ValueError, match="CALL_ALREADY_COMPLETED"):
+        await f.bind_call_run(db, call_id=call.id, identity=identity)
     job = await db.get(ChatRunFinalization, identity.run_id)
     assert not job.force_finalize and job.state == "idle"
-    assert intent.end_requested_at is None
+    assert intent.end_requested_at is not None
 
 
 async def test_identity_and_baseline_are_immutable(db):
@@ -380,7 +381,7 @@ async def test_terminal_job_and_history_rollback_together(
         assert (await db.get(ChatRunFinalization, "run-A")).request_version == 2
 
 
-async def test_free_chat_end_is_unavailable_without_blocking_abandon(db):
+async def test_free_chat_end_persists_intent_and_blocks_new_messages(db):
     from app.models import CallFinalizationIntent, CharacterStage, ChatRunFinalization
 
     f, identity, call = await seed(db)
@@ -395,8 +396,8 @@ async def test_free_chat_end_is_unavailable_without_blocking_abandon(db):
         db, member_id=identity.member_id, call_id=call.id, now=NOW
     )
     assert not state.completed
-    assert (await db.get(CallFinalizationIntent, call.id)).end_requested_at is None
-    assert (await db.get(ChatRunFinalization, identity.run_id)).state == "idle"
+    assert (await db.get(CallFinalizationIntent, call.id)).end_requested_at is not None
+    assert (await db.get(ChatRunFinalization, identity.run_id)).state == "pending"
 
 
 async def test_cached_result_closes_exact_call_after_later_call_started(db):
@@ -554,7 +555,7 @@ async def test_start_resets_free_chat_with_pinned_unjudged_close(db, monkeypatch
     assert (await db.get(ChatRunFinalization, identity.run_id)).state == "idle"
 
 
-async def test_end_does_not_accept_intent_for_retired_unjudged_run(db):
+async def test_end_requests_revalidation_for_retired_unjudged_run(db):
     from app.models import CallFinalizationIntent, ChatRunFinalization
 
     f, identity, call = await seed(db)
@@ -565,7 +566,8 @@ async def test_end_does_not_accept_intent_for_retired_unjudged_run(db):
         db, member_id=identity.member_id, call_id=call.id, now=NOW
     )
     assert not state.completed
-    assert (await db.get(CallFinalizationIntent, call.id)).end_requested_at is None
+    assert (await db.get(CallFinalizationIntent, call.id)).end_requested_at is not None
+    assert job.state == "pending"
 
 
 async def test_start_supersedes_retired_unjudged_run_without_wait_recursion(db):

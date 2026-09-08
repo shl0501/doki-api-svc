@@ -337,7 +337,10 @@ async def start_call(
         )
         .limit(1)
     )
-    if cleanup_pending:
+    session_cleanup_pending = await finalization.pending_session_cleanup_call_id(
+        db, member_id=member_id, character_id=character_id
+    )
+    if cleanup_pending or session_cleanup_pending:
         await db.commit()
         ready = await finalization_worker.wait_for_pair(
             async_sessionmaker(db.bind, expire_on_commit=False),
@@ -389,6 +392,7 @@ async def start_call(
                 )
             )
             if chapter is not None and chapter.turn_limit is None:
+                intent.end_reason = "ABANDONED_REENTRY"
                 existing.status = "ended"
                 existing.ended_at = datetime.now(timezone.utc)
                 await finalization.request_exact_run_cleanup(db, run_id=old_run.run_id)
@@ -475,6 +479,12 @@ async def abandon_call(db: AsyncSession, *, member_id: int, call_id: int) -> Non
     run_id = intent.run_id if intent and character and character.chat_enabled else None
     call.ended_at = datetime.now(timezone.utc)
     call.status = "ended"
+    if intent is not None:
+        intent.end_reason = "ABANDONED_REENTRY"
+        if intent.run_id is None:
+            intent.end_requested_at = call.ended_at
+            if intent.session_requested_at is None:
+                intent.completed_at = call.ended_at
     if run_id:
         await finalization.request_exact_run_cleanup(db, run_id=run_id)
     await db.commit()
@@ -510,7 +520,12 @@ async def end_call(
         state = await finalization.read_call_state(db, call_id=call_id)
         if character is not None and character.chat_enabled and state.run_id:
             intent = await finalization._intent(db, call_id)
-            if state.settlement is None or intent.completed_at is None:
+            run = await finalization._run(db, state.run_id)
+            confirmed_unjudged = (
+                intent.end_reason == "USER_END" and run.state == "succeeded"
+                and run.close_without_settlement and run.completed_at is not None
+            )
+            if intent.completed_at is None or (state.settlement is None and not confirmed_unjudged):
                 raise _settlement_unavailable()
         return EndedCall(
             call,

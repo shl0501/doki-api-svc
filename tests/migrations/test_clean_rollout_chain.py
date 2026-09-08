@@ -126,7 +126,11 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     assert history_references["down_revision"] == "060_character_voice_uuid"
     stage = _migration("062_stage_consolidation.py")
     assert stage["down_revision"] == history_references["revision"]
-    assert _heads() == ["062_stage_consolidation"]
+    retries = _migration("063_finalization_retry_state.py")
+    sessions = _migration("064_call_session_intent.py")
+    assert retries["down_revision"] == stage["revision"]
+    assert sessions["down_revision"] == retries["revision"]
+    assert _heads() == [sessions["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

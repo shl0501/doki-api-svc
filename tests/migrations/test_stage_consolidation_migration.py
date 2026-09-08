@@ -75,12 +75,12 @@ def test_fresh_schema_and_current_seed_roundtrip(migration_db):
 
 
 def test_migrated_schema_matches_runtime_metadata(migration_db):
-    _upgrade(NEW)
+    _upgrade("head")
     from app.config import get_settings
     from app.db.base import Base
     engine=create_engine(get_settings().database_url_sync)
     db=inspect(engine)
-    for name in ("character_stage","character_clip","character_media","character_stage_intro_page","member_stage_settlement","member_character","chat_run_finalization","video_chatting"):
+    for name in ("character_stage","character_clip","character_media","character_stage_intro_page","member_stage_settlement","member_character","chat_run_finalization","call_finalization_intent","video_chatting"):
         table=Base.metadata.tables[name]
         columns={c['name']:c for c in db.get_columns(name)}
         assert set(columns)==set(table.c.keys()),name

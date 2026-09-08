@@ -204,6 +204,8 @@ def isolate_background_finalization(monkeypatch):
 async def finalization_runtime(db_session_factory, monkeypatch):
     """Explicit lifespan for endpoint tests that await durable completion."""
     from app.services.conversation.finalization_worker import FinalizationWorker
+    from tests.finalization_helpers import stub_registered_run_reads
+    stub_registered_run_reads(monkeypatch, db_session_factory)
 
     monkeypatch.setattr(get_settings(), "call_finalization_concurrency", 1)
     runner = FinalizationWorker(db_session_factory, poll_seconds=0.01)

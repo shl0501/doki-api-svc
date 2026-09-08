@@ -363,7 +363,7 @@ a { color: var(--accent); }
   </div>
 </div>
 
-<h3>Durable finalization · migration 059</h3>
+<h3>Durable lifecycle · migrations 059, 063, 064</h3>
 <p class="section-sub">아래 두 테이블은 api-svc가 소유하는 런타임 상태입니다. 통화와 run의 연결은 내부 정산에만 사용하며 공개 통화 재개 계약은 추가하지 않습니다. 콘텐츠 seed에는 포함하지 않습니다.</p>
 <div class="erd-grid">
   <div class="tbl is-new">
@@ -371,7 +371,7 @@ a { color: var(--accent); }
     <ul class="cols">
       <li class="pk"><span class="cname">run_id</span><span class="ctype">VARCHAR(128) PK</span></li>
       <li class="fk"><span class="cname">member_id · character_id</span><span class="ctype">FK · CASCADE</span></li>
-      <li><span class="cname">chapter_uid · affinity_base</span><span class="ctype">UUID · JSONB</span></li>
+      <li><span class="cname">stage_uid · affinity_base</span><span class="ctype">UUID · JSONB</span></li>
       <li><span class="cname">state · force_finalize</span><span class="ctype">idle / pending / running / succeeded · BOOL</span></li>
       <li><span class="cname">close_without_settlement</span><span class="ctype">BOOL DEFAULT false</span></li>
       <li><span class="cname">request_version · claimed_version</span><span class="ctype">INT · INT NULL</span></li>
@@ -388,11 +388,16 @@ a { color: var(--accent); }
     <ul class="cols">
       <li class="pk"><span class="cname">call_id</span><span class="ctype">PK / FK → video_chatting.id · CASCADE</span></li>
       <li class="fk"><span class="cname">run_id</span><span class="ctype">UNIQUE NULL / FK → chat_run_finalization.run_id</span></li>
+      <li><span class="cname">session_idempotency_key · session_request</span><span class="ctype">VARCHAR(64) UNIQUE NULL · JSONB NULL</span></li>
+      <li><span class="cname">session_requested_at · session_available_at</span><span class="ctype">TIMESTAMPTZ NULL · TIMESTAMPTZ</span></li>
+      <li><span class="cname">session_claim_token · session_claim_until</span><span class="ctype">UUID NULL · TIMESTAMPTZ NULL</span></li>
+      <li><span class="cname">session_attempt_count · session_failure_count</span><span class="ctype">INT · INT DEFAULT 0</span></li>
+      <li><span class="cname">session_last_error_code · end_reason</span><span class="ctype">VARCHAR(64) NULL · VARCHAR(32) NULL</span></li>
       <li><span class="cname">end_requested_at · completed_at</span><span class="ctype">TIMESTAMPTZ NULL</span></li>
       <li class="fk"><span class="cname">call_end_history_id</span><span class="ctype">FK → chatting_history.id · SET NULL</span></li>
       <li><span class="cname">created_at</span><span class="ctype">TIMESTAMPTZ</span></li>
     </ul>
-    <p class="tnote">확인된 run에 대해서만 명시적 종료 요청을 수락합니다. 종료 시각과 call_end 마커 시각은 같으며, 같은 통화의 재시도는 저장된 결과를 반환합니다.</p>
+    <p class="tnote">통화별 생성 키와 요청 본문을 고정하고 제한된 실행기가 미완료 생성을 회수합니다. 생성 전 빈 통화는 run 없이 종료하며, 이미 시작된 요청은 동일 키로 연결한 뒤 종료합니다. FREE_CHAT은 원격 종료와 이력을 확인한 뒤 정산 없이 완료합니다. 종료 시각과 call_end 마커 시각은 같고 재시도는 같은 결과를 반환합니다.</p>
   </div>
 </div>
 <p class="section-sub"><code>chat_stream_turn.video_chatting_id</code>는 nullable FK로 <code>video_chatting.id</code>를 참조합니다(ON DELETE SET NULL, index 포함). 원격 run 생성 전 통화를 고정하여 늦게 도착한 응답이 새 통화에 연결되지 않도록 합니다. 동일 회원·캐릭터의 종료·정산·새 통화·abandon은 공통 잠금 순서를 사용합니다.</p>

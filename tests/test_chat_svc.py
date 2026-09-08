@@ -190,20 +190,20 @@ async def test_is_usable_branches():
     client, rest = _injected(handler)
     chat_svc.set_transport(rest)
     try:
-        # 전송 실패 = 모른다 → 쓸 수 있다고 본다.
+        # 전송 실패는 미확정이므로 새 생성을 접수하지 않는다.
         responses["next"] = httpx.ConnectError("boom")
-        assert await chat_svc._is_usable(1, "run-1") is True
+        assert await chat_svc._is_usable(1, "run-1") is None
         # 조회는 됐는데 run 을 못 읽는다 → 못 쓴다.
         responses["next"] = httpx.Response(404)
         assert await chat_svc._is_usable(1, "run-1") is False
         # ACTIVE 이고 턴이 남아 있다 → 쓴다.
         responses["next"] = httpx.Response(
-            200, json={"chapter": {"status": "ACTIVE"}, "turn": {"remaining": 3}}
+            200, json={"chapter": {"status": "ACTIVE", "turnLimit": 10}, "turn": {"remaining": 3}}
         )
         assert await chat_svc._is_usable(1, "run-1") is True
         # 챕터가 닫혔다 → 못 쓴다.
         responses["next"] = httpx.Response(
-            200, json={"chapter": {"status": "RESOLVING"}, "turn": {"remaining": 0}}
+            200, json={"chapter": {"status": "RESOLVING", "turnLimit": 10}, "turn": {"remaining": 0}}
         )
         assert await chat_svc._is_usable(1, "run-1") is False
     finally:

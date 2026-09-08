@@ -940,6 +940,7 @@ async def test_delegated_end_requires_server_settlement_and_can_retry(
     assert journey_calls == []
 
     call_id = started.json()["call_id"]
+    await _bind_call(db, call_id)
     unavailable = await client.post(
         f"/api/v1/calls/{call_id}/end",
         headers=_auth(1),

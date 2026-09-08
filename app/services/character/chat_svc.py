@@ -38,19 +38,27 @@ def _rest() -> ChatSvcRest:
     return _transport if _transport is not None else ChatSvcRest(None, get_settings())
 
 
-async def _is_usable(member_id: int, run_id: str) -> bool:
-    """이 run 이 아직 대사를 받을 수 있는가. 모르면 접수하지 않는다."""
+async def _is_usable(member_id: int, run_id: str) -> bool | None:
+    """Unknown contracts neither admit generation nor authorize early finalize."""
     res = await _rest().get(ChatSvcRest.run_path(run_id), member_id=member_id)
-    if res is None:
-        return False
+    if res is None or res.status_code >= 500:
+        return None
     if res.status_code != 200:
         return False
-    body = res.json()
-    # 상태는 최상위가 아니라 chapter 안에 있다. 남은 턴이 0 이면 다음 발화에서
-    # 곧바로 RESOLVING 으로 넘어가므로 지금 정산해 두는 편이 낫다.
-    active = (body.get("chapter") or {}).get("status") == "ACTIVE"
-    remaining = (body.get("turn") or {}).get("remaining")
-    return active and (remaining is None or remaining > 0)
+    try:
+        body = res.json()
+        chapter, turn = body["chapter"], body["turn"]
+        status, limit, remaining = chapter["status"], chapter["turnLimit"], turn["remaining"]
+        if status not in {"ACTIVE", "RESOLVING", "COMPLETED", "ABANDONED"}:
+            return None
+        if limit is None:
+            if remaining is not None:
+                return None
+        elif type(limit) is not int or limit <= 0 or type(remaining) is not int or not 0 <= remaining <= limit:
+            return None
+        return status == "ACTIVE" and (remaining is None or remaining > 0)
+    except (KeyError, TypeError, ValueError):
+        return None
 
 
 @dataclass(frozen=True)
@@ -324,6 +332,65 @@ async def ensure_run_for_stream(
     )
 
 
+async def ensure_run_for_call(member_id: int, ledger_character_id: int, character_uid: uuid.UUID, call_id: int) -> str | None:
+    """Pin one session per call; HTTP requests only observe the lifespan runner."""
+    from app.db.session import AsyncSessionLocal
+    from app.models import CallFinalizationIntent, Character, Member, VideoChatting
+    from app.services.conversation import finalization as f, finalization_worker as w
+    from app.services.conversation.call_session import prepare_call_session_request, ended_error
+
+    async with w._session(AsyncSessionLocal) as db:
+        call = await db.get(VideoChatting, call_id)
+        if call is None or (call.member_id, call.character_id) != (member_id, ledger_character_id):
+            raise ValueError("CALL_IDENTITY_CONFLICT")
+        intent = await db.get(CallFinalizationIntent, call_id)
+        if call.status != "active" or (intent and intent.end_requested_at):
+            raise ended_error()
+        run_id = intent.run_id if intent else None
+        prepared = bool(intent and intent.session_request)
+    if run_id:
+        async with w._session(AsyncSessionLocal) as db:
+            await f.assert_generation_allowed(db, run_id=run_id)
+        if await _is_usable(member_id, run_id):
+            return run_id
+        # Unknown contracts cannot admit generation; the pinned job performs a
+        # validated finite read and settles only if exhaustion is confirmed.
+        await enqueue_run(member_id, ledger_character_id, run_id)
+        return None
+    if not _rest().configured:
+        return None
+    if not prepared:
+        if not await await_finalize(member_id, ledger_character_id):
+            return None
+        async with w._session(AsyncSessionLocal) as db:
+            await f.lock_pair(db, member_id, ledger_character_id)
+            chapter = await resolve_next_chapter(db, member_id, ledger_character_id)
+            if chapter is None:
+                return None
+            character = await db.get(Character, ledger_character_id)
+            member = await db.get(Member, member_id)
+            body = {
+                "voiceId": str(character.voice_id) if character.voice_id else None,
+                "userDisplayName": (member.nickname or "").strip() or (GUEST_DISPLAY_NAME if member.status == "guest" else None),
+            }
+            if chapter.carryover_from_run_id is not None:
+                body["carryoverFromRunId"] = chapter.carryover_from_run_id
+            await prepare_call_session_request(db, call_id=call_id, request={
+                "version": 1, "member_id": member_id, "character_id": ledger_character_id,
+                "character_uid": str(character_uid), "stage_uid": chapter.stage_uid,
+                "body": body,
+            })
+            intent = await db.get(CallFinalizationIntent, call_id)
+            recovery_required = intent.session_last_error_code == "LEGACY_SESSION_RECOVERY_REQUIRED"
+            await db.commit()
+            if recovery_required:
+                return None
+    return await w.wait_for_call_session(
+        AsyncSessionLocal, member_id=member_id, character_id=ledger_character_id,
+        call_id=call_id, timeout_seconds=get_settings().chat_svc_turn_timeout_seconds,
+    )
+
+
 async def _voice_id_for(character_id: int) -> str | None:
     """캐릭터에 매핑된 voice-svc Voice UUID(`character.voice_id`)를 문자열로 읽는다.
 
@@ -424,7 +491,11 @@ async def _open_run(
                 continue
             # 열려 있다고 다 쓸 수 있는 게 아니다. 턴을 다 쓴 run 은 RESOLVING 으로
             # 넘어가 대사를 더 못 받는다.
-            if await _is_usable(member_id, run_id):
+            usable = await _is_usable(member_id, run_id)
+            if usable is None:
+                await enqueue_run(member_id, ledger_character_id, run_id)
+                return None
+            if usable:
                 if not await _remember_base(member_id, ledger_character_id, run_id):
                     return None
                 return run_id

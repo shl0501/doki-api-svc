@@ -1,0 +1,196 @@
+"""Durable fixed session requests. Short DB transactions, never remote I/O."""
+
+from __future__ import annotations
+
+import re
+from copy import deepcopy
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from uuid import UUID, uuid4
+
+from fastapi import HTTPException
+from sqlalchemy import or_, select
+
+from app.models.chatting.call_finalization_intent import (
+    CallFinalizationIntent as Intent,
+)
+from app.models.chatting.video_chatting import VideoChatting
+from app.services.conversation import finalization as f
+from app.services.conversation.finalization_policy import retry_delay_seconds
+
+
+@dataclass(frozen=True, slots=True)
+class CallSessionClaim:
+    call_id: int
+    idempotency_key: str
+    request: dict
+    lease_token: UUID
+    lease_until: datetime
+    attempt_count: int
+    failure_count: int
+
+
+def ended_error():
+    return HTTPException(
+        409,
+        detail={"code": "CALL_FINALIZATION_IN_PROGRESS"},
+        headers={"Retry-After": "1"},
+    )
+
+
+async def prepare_call_session_request(db, *, call_id: int, request: dict) -> None:
+    call = await db.get(VideoChatting, call_id)
+    if call is None:
+        raise LookupError(call_id)
+    await f.lock_pair(db, call.member_id, call.character_id)
+    call = await f._call(db, call_id)
+    await f.create_call_intent(db, call_id=call_id)
+    intent = await f._intent(db, call_id)
+    if call.status != "active" or intent.end_requested_at or intent.completed_at:
+        raise ended_error()
+    if intent.run_id or intent.session_request is not None:
+        return
+    if await f.has_legacy_run_evidence(db, call_id=call_id):
+        intent.session_last_error_code = "LEGACY_SESSION_RECOVERY_REQUIRED"
+        await db.flush()
+        return
+    from app.models import Character, CharacterStage
+
+    character = await db.get(Character, call.character_id)
+    stage = await db.scalar(
+        select(CharacterStage).where(
+            CharacterStage.character_id == call.character_id,
+            CharacterStage.stage_uid == UUID(request["stage_uid"]),
+        )
+    )
+    if (
+        request.get("version") != 1
+        or request.get("member_id") != call.member_id
+        or request.get("character_id") != call.character_id
+        or request.get("character_uid") != str(character.character_uid)
+        or stage is None
+        or (call.character_stage_id is not None and call.character_stage_id != stage.id)
+        or set(request)
+        != {
+            "version",
+            "member_id",
+            "character_id",
+            "character_uid",
+            "stage_uid",
+            "body",
+        }
+        or not isinstance(request["body"], dict)
+        or set(request["body"])
+        - {"voiceId", "userDisplayName", "carryoverFromRunId", "background"}
+    ):
+        raise ValueError("CALL_SESSION_REQUEST_INVALID")
+    call.character_stage_id = stage.id
+    intent.session_idempotency_key = uuid4().hex
+    intent.session_request = deepcopy(request)
+    await db.flush()
+
+
+async def claim_due_call_session(
+    db, *, now: datetime, lease_seconds: float
+) -> CallSessionClaim | None:
+    await f.begin_write(db)
+    now = await f.database_now(db, now)
+    row = await db.scalar(
+        select(Intent)
+        .where(
+            Intent.run_id.is_(None),
+            Intent.completed_at.is_(None),
+            Intent.session_request.is_not(None),
+            Intent.session_available_at <= now,
+            or_(
+                Intent.session_claim_until.is_(None), Intent.session_claim_until <= now
+            ),
+            or_(
+                Intent.end_requested_at.is_(None),
+                Intent.session_requested_at.is_not(None),
+            ),
+        )
+        .order_by(Intent.session_available_at, Intent.call_id)
+        .limit(1)
+        .with_for_update(skip_locked=True)
+        .execution_options(populate_existing=True)
+    )
+    if row is None:
+        return None
+    row.session_requested_at = row.session_requested_at or now
+    row.session_claim_token = uuid4()
+    row.session_claim_until = now + timedelta(seconds=lease_seconds)
+    row.session_attempt_count += 1
+    await db.flush()
+    return CallSessionClaim(
+        row.call_id,
+        row.session_idempotency_key,
+        deepcopy(row.session_request),
+        row.session_claim_token,
+        row.session_claim_until,
+        row.session_attempt_count,
+        row.session_failure_count,
+    )
+
+
+async def _fenced(db, claim, now):
+    request = claim.request
+    await f.lock_pair(db, request["member_id"], request["character_id"])
+    await f._call(db, claim.call_id)
+    row = await f._intent(db, claim.call_id)
+    now = await f.database_now(db, now)
+    if (
+        row is None
+        or row.run_id is not None
+        or row.completed_at is not None
+        or row.session_claim_token != claim.lease_token
+        or row.session_attempt_count != claim.attempt_count
+        or row.session_claim_until is None
+        or f._utc(row.session_claim_until) <= now
+    ):
+        return None, now
+    return row, now
+
+
+def _release(row):
+    row.session_claim_token = None
+    row.session_claim_until = None
+
+
+async def finish_call_session_bind(
+    db, *, claim: CallSessionClaim, identity, now: datetime
+) -> bool:
+    row, now = await _fenced(db, claim, now)
+    if row is None:
+        return False
+    request = claim.request
+    if (identity.member_id, identity.character_id, str(identity.stage_uid)) != (
+        request["member_id"],
+        request["character_id"],
+        request["stage_uid"],
+    ):
+        raise ValueError("CALL_SESSION_IDENTITY_CONFLICT")
+    await f.bind_call_run(db, call_id=claim.call_id, identity=identity)
+    row.session_failure_count = 0
+    row.session_last_error_code = None
+    _release(row)
+    await db.flush()
+    return True
+
+
+async def record_call_session_retry(
+    db, *, claim: CallSessionClaim, error_code: str, now: datetime
+) -> bool:
+    row, now = await _fenced(db, claim, now)
+    if row is None:
+        return False
+    row.session_failure_count += 1
+    row.session_last_error_code = re.sub("[^A-Z0-9_]", "_", error_code.upper())[:64]
+    row.session_available_at = now + timedelta(
+        seconds=retry_delay_seconds(
+            error_code=error_code, failure_count=row.session_failure_count
+        )
+    )
+    _release(row)
+    await db.flush()
+    return True

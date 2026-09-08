@@ -196,6 +196,7 @@ async def reconcile_turns(
     turn_ids: Sequence[str] | None = None,
     strict: bool = True,
     cache: GenerationCache | None = None,
+    confirmed_closed: bool = False,
 ) -> bool:
     """Materialize reference metadata for one bounded sweep of unfinished turns."""
     conditions = [
@@ -233,6 +234,8 @@ async def reconcile_turns(
     for turn in turns:
         status_code, body = results.get(turn.id, (None, None))
         if status_code == 404:
+            if confirmed_closed and await _retire_unadmitted_closed_turn(session_factory, turn):
+                continue
             complete = False
             continue
         if status_code == 200 and isinstance(body, dict) and body.get("terminal") is None:
@@ -287,6 +290,28 @@ async def reconcile_turns(
     if truncated and strict:
         raise _unavailable("CHAT_HISTORY_RECONCILIATION_LIMIT")
     return complete
+
+
+async def _retire_unadmitted_closed_turn(session_factory, observed):
+    """A confirmed closed run + missing remote generation cannot later accept it.
+
+    Preserve admitted attempts and any racing terminal. This is an API admission
+    rejection, not an invented Chat terminal or a successful dialogue.
+    """
+    from app.services.conversation import finalization as f
+    async with session_factory() as db:
+        await f.lock_pair(db, observed.member_id, observed.character_id)
+        turn = await db.scalar(select(ChatStreamTurn).where(ChatStreamTurn.id == observed.id).with_for_update())
+        if turn is None or turn.status == "completed":
+            return True
+        if (turn.status == "pending" and turn.chat_svc_run_id == observed.chat_svc_run_id
+            and turn.generation_job_id is None and turn.generation_attempt == 0 and turn.last_event_id == 0):
+            turn.status = "failed"
+            turn.failure_code = "RUN_CLOSED_BEFORE_ACCEPTED"
+            turn.failure_retryable = False
+            await db.commit()
+            return True
+        return turn.status == "failed"
 
 
 async def cancel_rejected_retry(

@@ -107,6 +107,8 @@ async def capture_admitted_call(db, *, member_id, character_id):
     )
     if len(calls) > 1:
         raise ValueError("CALL_IDENTITY_CONFLICT")
+    if calls:
+        await check_lifecycle_conflict(db, calls[0].id)
     return calls[0].id if calls else None
 
 
@@ -163,6 +165,8 @@ async def bind_call_run(db, *, call_id, identity):
         call.character_stage_id = stage_id
     await create_call_intent(db, call_id=call_id)
     intent = await _intent(db, call_id)
+    if intent.completed_at is not None and intent.run_id is None:
+        raise ValueError("CALL_ALREADY_COMPLETED")
     if intent.run_id is not None and intent.run_id != identity.run_id:
         raise ValueError("CALL_RUN_CONFLICT")
     other = await db.scalar(
@@ -177,7 +181,9 @@ async def bind_call_run(db, *, call_id, identity):
     await db.flush()
     if call.status == "ended" and intent.end_requested_at is None:
         await request_exact_run_cleanup(db, run_id=identity.run_id)
-    if intent.end_requested_at is not None:
+    if intent.end_reason == "ABANDONED_REENTRY":
+        await request_exact_run_cleanup(db, run_id=identity.run_id)
+    elif intent.end_requested_at is not None:
         await request_run(db, run_id=identity.run_id, force=True)
         await complete_requested_call(db, call_id=call_id, now=await database_now(db))
 
@@ -291,23 +297,27 @@ async def request_call_end(db, *, member_id, call_id, now):
     if intent is None:
         await create_call_intent(db, call_id=call_id)
         intent = await _intent(db, call_id)
-    if intent.run_id is None:
-        return await read_call_state(db, call_id=call_id)
-    from app.models.character.character_stage import CharacterStage
-
-    run = await _run(db, intent.run_id)
-    if run.close_without_settlement and run.state != "succeeded":
-        return await read_call_state(db, call_id=call_id)
-    chapter = await db.scalar(
-        select(CharacterStage).where(
-            CharacterStage.character_id == call.character_id,
-            CharacterStage.stage_uid == run.stage_uid,
-        )
-    )
-    if chapter is not None and chapter.turn_limit is None:
-        return await read_call_state(db, call_id=call_id)
     if intent.end_requested_at is None:
         intent.end_requested_at = now
+        intent.end_reason = "USER_END"
+    if intent.run_id is None:
+        if intent.session_requested_at is None:
+            legacy_run = await has_legacy_run_evidence(db, call_id=call_id)
+            if legacy_run:
+                intent.session_last_error_code = "LEGACY_SESSION_RECOVERY_REQUIRED"
+                await db.flush()
+                return await read_call_state(db, call_id=call_id)
+            return await _mark_call_completed(db, call=call, intent=intent, now=now)
+        await db.flush()
+        return await read_call_state(db, call_id=call_id)
+    run = await _run(db, intent.run_id)
+    if run.close_without_settlement and run.state != "succeeded":
+        # An already retired finite ABANDONED run still cannot fabricate a
+        # verdict. The runner must validate a pinned FREE_CHAT close instead.
+        if run.state == "idle":
+            run.state = "pending"
+            run.available_at = await database_now(db)
+            run.request_version += 1
     if intent.run_id:
         await request_run(db, run_id=intent.run_id, force=True)
     await db.flush()
@@ -345,6 +355,11 @@ async def complete_requested_call(db, *, call_id, now):
         return await read_call_state(db, call_id=call_id)
     cached = StoredSettlement.from_json(run.settlement)
     call.mission_cleared = cached.passed
+    return await _mark_call_completed(db, call=call, intent=intent, now=now)
+
+
+async def _mark_call_completed(db, *, call, intent, now):
+    call_id = call.id
     call.status = "ended"
     marker = await db.scalar(
         select(ChattingHistory)
@@ -540,16 +555,32 @@ async def ingest_settlement(db, *, claim, remote, now):
     return AttemptOutcome.SUCCEEDED
 
 
-async def finish_abandoned(db, *, claim, now):
+async def finish_abandoned(db, *, claim, now, free_chat=False):
     # Pair first: end admission and an unjudged close must not both win.
     await lock_pair(db, claim.identity.member_id, claim.identity.character_id)
     intent = await db.scalar(
         select(Intent).where(Intent.run_id == claim.identity.run_id)
     )
+    if intent is not None:
+        await _call(db, intent.call_id)
+        intent = await _intent(db, intent.call_id)
     row, now = await _fenced(db, claim, now)
     if row is None:
         return AttemptOutcome.LEASE_LOST
-    if intent is not None and intent.end_requested_at is not None:
+    if intent is not None and intent.end_reason == "ABANDONED_REENTRY":
+        if intent.session_requested_at is not None:
+            intent.completed_at = now
+    elif intent is not None and intent.end_requested_at is not None:
+        if free_chat and intent.end_reason == "USER_END":
+            row.state = "succeeded"
+            row.close_without_settlement = True
+            row.completed_at = now
+            row.failure_count = 0
+            row.last_error_code = None
+            _release(row, now)
+            await db.flush()
+            await complete_unjudged_call(db, call_id=intent.call_id, now=now)
+            return AttemptOutcome.SUCCEEDED
         return await record_retry(
             db, claim=claim, error_code="ABANDONED_AFTER_EXPLICIT_END", now=now
         )
@@ -589,3 +620,39 @@ async def pending_barrier_run_id(db, *, member_id, character_id):
         Run.state.in_(["pending", "running"]),
         or_(Run.force_finalize.is_(True), Run.close_without_settlement.is_(True), Run.run_id.not_in(current)),
     ).order_by(Run.created_at).limit(1))
+
+
+async def complete_unjudged_call(db, *, call_id, now):
+    """Complete only the runner-confirmed FREE_CHAT close, never ABANDONED."""
+    call = await db.get(VideoChatting, call_id)
+    if call is None:
+        raise LookupError(call_id)
+    await lock_pair(db, call.member_id, call.character_id)
+    call = await _call(db, call_id)
+    intent = await _intent(db, call_id)
+    if intent is None or intent.end_reason != "USER_END" or intent.end_requested_at is None or intent.run_id is None:
+        return await read_call_state(db, call_id=call_id)
+    run = await _run(db, intent.run_id)
+    if run.state != "succeeded" or not run.close_without_settlement or run.completed_at is None or run.settlement is not None:
+        return await read_call_state(db, call_id=call_id)
+    return await _mark_call_completed(db, call=call, intent=intent, now=now)
+
+
+async def has_legacy_run_evidence(db, *, call_id):
+    remote_turn = await db.scalar(select(ChatStreamTurn.id).where(
+        ChatStreamTurn.video_chatting_id == call_id, ChatStreamTurn.chat_svc_run_id.is_not(None),
+    ).limit(1))
+    if remote_turn is not None:
+        return True
+    return await db.scalar(select(ChattingHistory.id).where(
+        ChattingHistory.video_chatting_id == call_id,
+        ChattingHistory.sender_type.in_(["user", "character"]),
+    ).limit(1)) is not None
+
+
+async def pending_session_cleanup_call_id(db, *, member_id, character_id):
+    return await db.scalar(select(Intent.call_id).join(VideoChatting, VideoChatting.id == Intent.call_id).where(
+        VideoChatting.member_id == member_id, VideoChatting.character_id == character_id,
+        VideoChatting.status == "ended", Intent.run_id.is_(None),
+        Intent.session_requested_at.is_not(None), Intent.completed_at.is_(None),
+    ).order_by(Intent.call_id).limit(1))

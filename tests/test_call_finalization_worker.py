@@ -12,6 +12,12 @@ from tests.services.test_call_finalization import seed
 pytestmark = pytest.mark.asyncio
 
 
+@pytest_asyncio.fixture(autouse=True)
+async def remote_run_reads(db_session_factory, monkeypatch):
+    from tests.finalization_helpers import stub_registered_run_reads
+    stub_registered_run_reads(monkeypatch, db_session_factory)
+
+
 @pytest_asyncio.fixture
 async def db_session_factory(tmp_path):
     # Polling and the worker need independent connections/transactions.
@@ -198,6 +204,8 @@ async def test_process_stop_after_cancelled_waiter_recovers_by_expired_lease(
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     factory = async_sessionmaker(engine, expire_on_commit=False)
+    from tests.finalization_helpers import stub_registered_run_reads
+    stub_registered_run_reads(monkeypatch, factory)
     async with factory() as db:
         f, identity, call = await seed(db)
         await f.request_call_end(
@@ -568,7 +576,7 @@ async def test_bound_exit_recovers_after_request_loss_before_remote_close(
 
 
 @pytest.mark.parametrize(
-    "remote_status,turn_limit", [("ABANDONED", 10), ("COMPLETED", None)]
+    "remote_status,turn_limit", [("ABANDONED", 10)]
 )
 async def test_unjudged_remote_terminal_cannot_complete_accepted_explicit_end(
     db_session_factory, monkeypatch, remote_status, turn_limit
@@ -785,3 +793,76 @@ async def test_waiter_cancellation_drains_session_close_before_returning(db_sess
         await asyncio.gather(waiting, return_exceptions=True)
         await asyncio.wait_for(closed.wait(), 1)
     assert closed.is_set()
+
+
+async def test_free_chat_explicit_end_recovers_close_loss_and_has_no_settlement(db_session_factory, monkeypatch):
+    from sqlalchemy import func
+    from app.models import CharacterStage, CallFinalizationIntent, ChatRunFinalization, ChattingHistory, MemberStageSettlement
+    from app.services.conversation import finalization_worker as w, service
+    async with db_session_factory() as db:
+        f, identity, call = await seed(db)
+        stage = await db.scalar(select(CharacterStage).where(CharacterStage.stage_uid == identity.stage_uid))
+        stage.mode, stage.turn_limit = "FREE_CHAT", None
+        await f.request_call_end(db, member_id=identity.member_id, call_id=call.id, now=w.now())
+        await db.commit()
+    closes = []
+    async def read(*args, **kwargs):
+        body = await snapshot(db_session_factory, identity, status="COMPLETED" if closes else "ACTIVE")
+        body["chapter"]["turnLimit"] = None
+        body["turn"] = {"used": 12, "remaining": None}
+        return body
+    async def close(mid, rid):
+        closes.append(rid)
+        return False  # Remote committed, but HTTP response was lost.
+    async def forbidden(*args, **kwargs):
+        raise AssertionError("FREE_CHAT must never request assessment/finalize")
+    monkeypatch.setattr(chat_svc, "_run_body", read)
+    monkeypatch.setattr(chat_svc, "close_run_on_exit", close)
+    monkeypatch.setattr(chat_svc, "finalize_run", forbidden)
+    assert await w.run_one_due(db_session_factory)
+    async with db_session_factory() as db:
+        row = await db.get(ChatRunFinalization, identity.run_id)
+        row.available_at = w.now() - timedelta(seconds=1)
+        await db.commit()
+    assert await w.run_one_due(db_session_factory)
+    async with db_session_factory() as db:
+        intent = await db.get(CallFinalizationIntent, call.id)
+        assert intent.completed_at is not None
+        result = await service.end_call(db, member_id=identity.member_id, call_id=call.id)
+        assert result.call.status == "ended" and result.call.mission_cleared is None
+        assert await db.scalar(select(func.count()).select_from(MemberStageSettlement)) == 0
+        assert await db.scalar(select(func.count()).select_from(ChattingHistory).where(ChattingHistory.message_type == "call_end")) == 1
+        row = await db.get(ChatRunFinalization, identity.run_id)
+        assert row.settlement is None and row.state == "succeeded"
+    assert closes == [identity.run_id]
+
+
+async def test_confirmed_free_chat_close_retires_never_admitted_turn_without_history(db_session_factory, monkeypatch):
+    from app.models import CharacterStage, CallFinalizationIntent, ChatStreamTurn, ChattingRoom
+    from app.services.chat_stream.ledger import ChatStreamLedger
+    from app.services.conversation import finalization_worker as w
+    async with db_session_factory() as db:
+        f, identity, call = await seed(db)
+        stage = await db.scalar(select(CharacterStage).where(CharacterStage.stage_uid == identity.stage_uid))
+        stage.mode, stage.turn_limit = "FREE_CHAT", None
+        room = await db.scalar(select(ChattingRoom))
+        admitted = await ChatStreamLedger.admit(db, member_id=identity.member_id, character_id=identity.character_id,
+            chatting_room_id=room.id, client_message_id="before-dispatch", user_message="hello")
+        await f.bind_admitted_run(db, turn_id=admitted.turn.id, identity=identity)
+        turn_id = admitted.turn.id
+        await f.request_call_end(db, member_id=identity.member_id, call_id=call.id, now=w.now())
+        await db.commit()
+    async def read(*args, **kwargs):
+        body = await snapshot(db_session_factory, identity, status="COMPLETED")
+        body["chapter"]["turnLimit"] = None
+        body["turn"] = {"used": 0, "remaining": None}
+        return body
+    async def missing(*args): return 404, None
+    monkeypatch.setattr(chat_svc, "_run_body", read)
+    monkeypatch.setattr(chat_svc, "generation_result", missing)
+    assert await w.run_one_due(db_session_factory)
+    async with db_session_factory() as db:
+        assert (await db.get(CallFinalizationIntent, call.id)).completed_at is not None
+        turn = await db.get(ChatStreamTurn, turn_id)
+        assert turn.status == "failed" and turn.failure_code == "RUN_CLOSED_BEFORE_ACCEPTED"
+        assert turn.generation_job_id is None and turn.terminal_event_id is None

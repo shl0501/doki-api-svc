@@ -2169,3 +2169,32 @@ async def test_cors_exposes_public_turn_id_and_allows_reconnect_cursor(monkeypat
         "X-Request-Id, X-Chat-Turn-Id"
     )
     assert "last-event-id" in preflight.headers["access-control-allow-headers"].lower()
+
+
+async def test_completed_stream_replay_is_available_after_exact_call_end(monkeypatch, maker):
+    from app.models import ChatRunFinalization
+    from app.services.conversation.finalization_types import RunIdentity
+    from app.services.conversation import finalization as f
+    from uuid import UUID
+    character = await _seed_member_and_character(maker)
+    async with maker() as db:
+        from app.models import ChattingRoom
+        room = await db.scalar(select(ChattingRoom).where(ChattingRoom.character_id == character.id))
+        if room is None:
+            from app.services.chat_stream.context import resolve_stream_context
+            context = await resolve_stream_context(db, member_id=42, character_ref="luna")
+            room_id = context.chatting_room_id
+        else:
+            room_id = room.id
+        admitted = await ChatStreamLedger.admit(db, member_id=42, character_id=character.id,
+            chatting_room_id=room_id, client_message_id="completed-closed", user_message="hello")
+        identity = RunIdentity("run-closed", 42, character.id, UUID("11111111-1111-4111-8111-111111111111"), None)
+        await f.bind_admitted_run(db, turn_id=admitted.turn.id, identity=identity)
+        turn = admitted.turn
+        turn.status, turn.generation_job_id, turn.generation_attempt, turn.terminal_event_id = "completed", "job-1", 1, 2
+        row = await db.get(ChatRunFinalization, "run-closed")
+        row.state, row.force_finalize, row.close_without_settlement = "succeeded", True, True
+        await db.commit()
+        binding = conversation_stream._turn_binding(turn, created=False)
+    monkeypatch.setattr(conversation_stream, "AsyncSessionLocal", maker)
+    await conversation_stream._assert_generation_allowed(binding, run_id="run-closed")

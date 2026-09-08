@@ -80,6 +80,7 @@ class _TurnBinding:
     client_message_id: str
     operation_kind: StreamOperationKind
     run_id: str | None
+    video_chatting_id: int | None
     generation_job_id: str | None
     generation_attempt: int
     execution_mode: GenerationExecutionMode | None
@@ -102,6 +103,7 @@ def _turn_binding(turn, *, created: bool) -> _TurnBinding:
         client_message_id=turn.client_message_id,
         operation_kind=StreamOperationKind(turn.operation_kind),
         run_id=turn.chat_svc_run_id,
+        video_chatting_id=turn.video_chatting_id,
         generation_job_id=turn.generation_job_id,
         generation_attempt=turn.generation_attempt,
         execution_mode=mode,
@@ -293,6 +295,8 @@ async def _restore_immutable_retry_rejection(binding: _TurnBinding) -> None:
 
 
 async def _assert_generation_allowed(binding: _TurnBinding, *, run_id: str) -> None:
+    if binding.status == "completed" and binding.terminal_event_id is not None:
+        return  # Immutable completed replay starts no generation.
     try:
         async with AsyncSessionLocal() as db:
             await finalization.assert_generation_allowed(db, run_id=run_id)
@@ -662,9 +666,14 @@ async def stream_message(
                 )
         if binding.run_id is None:
             try:
-                run_id = await chat_svc.ensure_run_for_stream(
-                    member_id, context.character_id, context.character_uid
-                )
+                if binding.video_chatting_id is not None:
+                    run_id = await chat_svc.ensure_run_for_call(
+                        member_id, context.character_id, context.character_uid, binding.video_chatting_id
+                    )
+                else:
+                    run_id = await chat_svc.ensure_run_for_stream(
+                        member_id, context.character_id, context.character_uid
+                    )
             except ChatStreamUnavailable as exc:
                 await _delete_unbound_turn(binding.turn_id)
                 raise _coded_error(
@@ -750,9 +759,14 @@ async def stream_opening(
             member_id=member_id, character_ref=character_ref
         )
         try:
-            run_id = await chat_svc.ensure_run(
-                member_id, context.character_id, context.character_uid
-            )
+            if context.video_chatting_id is not None:
+                run_id = await chat_svc.ensure_run_for_call(
+                    member_id, context.character_id, context.character_uid, context.video_chatting_id
+                )
+            else:
+                run_id = await chat_svc.ensure_run(
+                    member_id, context.character_id, context.character_uid
+                )
         except ChatStreamUnavailable as exc:
             raise _coded_error(
                 status.HTTP_502_BAD_GATEWAY,

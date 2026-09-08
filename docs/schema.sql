@@ -446,6 +446,16 @@ CREATE INDEX ix_chat_run_finalization_due ON chat_run_finalization (state, avail
 CREATE INDEX ix_chat_run_finalization_lease ON chat_run_finalization (state, lease_until);
 CREATE INDEX ix_chat_run_finalization_pair ON chat_run_finalization (member_id, character_id, state);
 CREATE TABLE call_finalization_intent (
+	session_idempotency_key VARCHAR(64),
+	session_request JSONB,
+	session_requested_at TIMESTAMP WITH TIME ZONE,
+	session_available_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+	session_claim_token UUID,
+	session_claim_until TIMESTAMP WITH TIME ZONE,
+	session_attempt_count INTEGER DEFAULT '0' NOT NULL,
+	session_failure_count INTEGER DEFAULT '0' NOT NULL,
+	session_last_error_code VARCHAR(64),
+	end_reason VARCHAR(32),
 	call_id BIGINT NOT NULL,
 	run_id VARCHAR(128),
 	end_requested_at TIMESTAMP WITH TIME ZONE,
@@ -453,11 +463,19 @@ CREATE TABLE call_finalization_intent (
 	call_end_history_id BIGINT,
 	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
 	PRIMARY KEY (call_id),
+	CONSTRAINT ck_call_session_counters CHECK (session_attempt_count >= 0 AND session_failure_count >= 0),
+	CONSTRAINT ck_call_session_request CHECK ((session_idempotency_key IS NULL) = (session_request IS NULL)),
+	CONSTRAINT ck_call_session_requested CHECK (session_requested_at IS NULL OR session_request IS NOT NULL),
+	CONSTRAINT ck_call_session_lease CHECK ((session_claim_token IS NULL) = (session_claim_until IS NULL)),
+	CONSTRAINT ck_call_session_claim_request CHECK (session_claim_token IS NULL OR session_requested_at IS NOT NULL),
+	CONSTRAINT ck_call_end_reason CHECK (end_reason IS NULL OR end_reason IN ('USER_END','ABANDONED_REENTRY')),
+	UNIQUE (session_idempotency_key),
 	FOREIGN KEY(call_id) REFERENCES video_chatting (id) ON DELETE CASCADE,
 	UNIQUE (run_id),
 	FOREIGN KEY(run_id) REFERENCES chat_run_finalization (run_id),
 	FOREIGN KEY(call_end_history_id) REFERENCES chatting_history (id) ON DELETE SET NULL
 );
+CREATE INDEX ix_call_session_due ON call_finalization_intent (session_available_at, call_id);
 ALTER TABLE chat_stream_turn ADD COLUMN video_chatting_id BIGINT;
 ALTER TABLE chat_stream_turn ADD CONSTRAINT fk_chat_stream_turn_video_chatting
     FOREIGN KEY (video_chatting_id) REFERENCES video_chatting(id) ON DELETE SET NULL;

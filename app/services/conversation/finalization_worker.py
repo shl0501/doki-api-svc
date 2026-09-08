@@ -196,10 +196,12 @@ async def _apply(session_factory, claim, remote):
         return outcome
 
 
-async def _retire_unjudged(session_factory, claim):
+async def _retire_unjudged(session_factory, claim, *, body):
+    if not await _completed_turns_available(session_factory, claim, confirmed_closed=True):
+        return await _retry(session_factory, claim, "GENERATION_PENDING")
     async with _session(session_factory) as db:
         await f.begin_write(db)
-        outcome = await f.finish_abandoned(db, claim=claim, now=now())
+        outcome = await f.finish_abandoned(db, claim=claim, now=now(), free_chat=body["chapter"]["turnLimit"] is None and body["chapter"]["status"] == "COMPLETED")
         await db.commit()
         return outcome
 
@@ -212,7 +214,7 @@ def _terminal_without_judgment(body):
     )
 
 
-async def _completed_turns_available(session_factory, claim):
+async def _completed_turns_available(session_factory, claim, *, confirmed_closed=False):
     from app.services.chat_stream.retrieval import reconcile_turns
 
     return await reconcile_turns(
@@ -221,13 +223,26 @@ async def _completed_turns_available(session_factory, claim):
         character_id=claim.identity.character_id,
         run_id=claim.identity.run_id,
         strict=False,
+        confirmed_closed=confirmed_closed,
     )
 
 
-async def process_claim(session_factory, claim):
-    started = time.monotonic()
+async def _process_claim(session_factory, claim):
     outcome = AttemptOutcome.RETRY
     try:
+        if claim.force_finalize:
+            body = await _read_run(session_factory, claim)
+            if body is None:
+                return await _retry(session_factory, claim, "RUN_UNAVAILABLE")
+            if body["chapter"]["turnLimit"] is None:
+                if body["chapter"]["status"] != "COMPLETED":
+                    if not await chat_svc.close_run_on_exit(claim.identity.member_id, claim.identity.run_id):
+                        return await _retry(session_factory, claim, "CLOSE_UNAVAILABLE")
+                    body = await _read_run(session_factory, claim)
+                if body is None or body["chapter"]["turnLimit"] is not None or body["chapter"]["status"] != "COMPLETED":
+                    return await _retry(session_factory, claim, "CLOSE_UNCONFIRMED")
+                outcome = await _retire_unjudged(session_factory, claim, body=body)
+                return outcome
         if claim.close_without_settlement:
             body = await _read_run(session_factory, claim)
             if body is None:
@@ -259,7 +274,7 @@ async def process_claim(session_factory, claim):
                     return outcome
                 if not _terminal_without_judgment(body):
                     return await _retry(session_factory, claim, "CLOSE_UNCONFIRMED")
-            outcome = await _retire_unjudged(session_factory, claim)
+            outcome = await _retire_unjudged(session_factory, claim, body=body)
             return outcome
         if not claim.force_finalize:
             if not await _completed_turns_available(session_factory, claim):
@@ -272,7 +287,7 @@ async def process_claim(session_factory, claim):
                 outcome = await _apply(session_factory, claim, settled)
                 return outcome
             if _terminal_without_judgment(body):
-                outcome = await _retire_unjudged(session_factory, claim)
+                outcome = await _retire_unjudged(session_factory, claim, body=body)
                 return outcome
             limit = body["chapter"]["turnLimit"]
             exhausted = (
@@ -304,7 +319,7 @@ async def process_claim(session_factory, claim):
                 outcome = await _apply(session_factory, claim, settled)
                 return outcome
             if body and _terminal_without_judgment(body):
-                outcome = await _retire_unjudged(session_factory, claim)
+                outcome = await _retire_unjudged(session_factory, claim, body=body)
                 return outcome
             outcome = await _retry(session_factory, claim, "SETTLEMENT_UNAVAILABLE")
             return outcome
@@ -322,12 +337,18 @@ async def process_claim(session_factory, claim):
         )
         outcome = await _retry(session_factory, claim, "ATTEMPT_FAILED")
         return outcome
+
+
+async def process_claim(session_factory, claim):
+    started = time.monotonic()
+    outcome = "cancelled"
+    try:
+        outcome = await _process_claim(session_factory, claim)
+        return outcome
     finally:
         logger.info(
-            "finalization.attempt run_id=%s attempt=%s outcome=%s elapsed_ms=%d",
-            claim.identity.run_id,
-            claim.attempt_count,
-            outcome,
+            "finalization.attempt run_id=%s attempt=%s failure_count=%s outcome=%s elapsed_ms=%d",
+            claim.identity.run_id, claim.attempt_count, claim.failure_count, outcome,
             (time.monotonic() - started) * 1000,
         )
 
@@ -356,28 +377,77 @@ def lease_timeout_seconds(settings):
     return max(90.0, attempt_timeout_seconds(settings) + 2 * transaction + operation + cleanup + 30)
 
 
-async def run_one_due(session_factory, *, run_id=None):
-    """One bounded runner iteration, also used by offline recovery/tests."""
+async def _session_retry(session_factory, claim, code):
+    from app.services.conversation import call_session
+    async with _session(session_factory) as db:
+        result = await call_session.record_call_session_retry(db, claim=claim, error_code=code, now=now())
+        await db.commit()
+        return result
+
+
+async def process_call_session(session_factory, claim):
+    from app.services.conversation import call_session
+    request = claim.request
+    try:
+        rest = chat_svc._rest()
+        response = await rest.post(
+            rest.session_path(request["character_uid"], request["stage_uid"]),
+            member_id=request["member_id"],
+            extra_headers={"Idempotency-Key": claim.idempotency_key},
+            json=request["body"],
+        )
+        if response is None or response.status_code not in (200, 201):
+            return await _session_retry(session_factory, claim, "SESSION_UNAVAILABLE")
+        body = response.json()
+        run_id = body.get("runId") or (body.get("run") or {}).get("runId")
+        identity = await chat_svc.resolve_run_identity(request["member_id"], request["character_id"], run_id) if run_id else None
+        if identity is None:
+            return await _session_retry(session_factory, claim, "SESSION_IDENTITY_UNAVAILABLE")
+        async with _session(session_factory) as db:
+            result = await call_session.finish_call_session_bind(db, claim=claim, identity=identity, now=now())
+            await db.commit()
+            return result
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        logger.warning("call_session.attempt_failed call_id=%s attempt=%s error_type=%s", claim.call_id, claim.attempt_count, type(exc).__name__)
+        return await _session_retry(session_factory, claim, "SESSION_ATTEMPT_FAILED")
+
+
+async def run_one_due(session_factory, *, run_id=None, prefer_session=False):
+    """Session and finalization claims share the same fixed execution budget."""
+    from app.services.conversation import call_session
     settings = get_settings()
     async with _execution_budget().permit():
         deadline = attempt_timeout_seconds(settings)
         async with _session(session_factory) as db:
-            claim = await f.claim_due(
-                db, now=now(), lease_seconds=lease_timeout_seconds(settings), run_id=run_id
-            )
+            claim = None
+            if prefer_session and run_id is None:
+                claim = await call_session.claim_due_call_session(db, now=now(), lease_seconds=lease_timeout_seconds(settings))
+            if claim is None:
+                claim = await f.claim_due(db, now=now(), lease_seconds=lease_timeout_seconds(settings), run_id=run_id)
+            if claim is None and run_id is None:
+                claim = await call_session.claim_due_call_session(db, now=now(), lease_seconds=lease_timeout_seconds(settings))
             await db.commit()
         if claim is None:
             return False
+        is_session = isinstance(claim, call_session.CallSessionClaim)
         try:
             with capacity_scope("finalization"):
                 async with asyncio.timeout(deadline):
-                    await process_claim(session_factory, claim)
+                    if is_session:
+                        await process_call_session(session_factory, claim)
+                    else:
+                        await process_claim(session_factory, claim)
         except TimeoutError:
-            await _retry(session_factory, claim, "ATTEMPT_TIMEOUT")
+            if is_session:
+                await _session_retry(session_factory, claim, "SESSION_ATTEMPT_TIMEOUT")
+            else:
+                await _retry(session_factory, claim, "ATTEMPT_TIMEOUT")
         finally:
             worker = _worker_for(session_factory)
             if worker is not None:
-                worker.notify(claim.identity.run_id)
+                worker.notify(f"call:{claim.call_id}" if is_session else claim.identity.run_id)
         return True
 
 
@@ -422,10 +492,10 @@ async def wait_for_call_end(session_factory, *, member_id, call_id, timeout_seco
     deadline = time.monotonic() + timeout_seconds
     state = await _call_state(session_factory, member_id, call_id)
     worker = _worker_for(session_factory)
-    if state.completed or not state.run_id or worker is None:
+    if state.completed or worker is None:
         return state
     try:
-        async with worker.observe(state.run_id) as observation:
+        async with worker.observe(state.run_id or f"call:{call_id}") as observation:
             while True:
                 changed = observation.changed
                 state = await _call_state(session_factory, member_id, call_id)
@@ -443,7 +513,11 @@ async def wait_for_call_end(session_factory, *, member_id, call_id, timeout_seco
 
 async def _pending_run(session_factory, member_id, character_id):
     async with _session(session_factory) as db:
-        return await f.pending_barrier_run_id(db, member_id=member_id, character_id=character_id)
+        run_id = await f.pending_barrier_run_id(db, member_id=member_id, character_id=character_id)
+        if run_id:
+            return run_id
+        call_id = await f.pending_session_cleanup_call_id(db, member_id=member_id, character_id=character_id)
+        return f"call:{call_id}" if call_id is not None else None
 
 
 async def wait_for_pair(session_factory, *, member_id, character_id, timeout_seconds):
@@ -541,10 +615,12 @@ class FinalizationWorker:
             group.create_task(self._observe_changes(), name="call-finalization-observers")
 
     async def _consume(self):
+        prefer_session = False
         while True:
             self._wake.clear()
             try:
-                if await run_one_due(self.session_factory):
+                prefer_session = not prefer_session
+                if await run_one_due(self.session_factory, prefer_session=prefer_session):
                     continue
             except asyncio.CancelledError:
                 raise
@@ -562,13 +638,21 @@ class FinalizationWorker:
             try:
                 ids = tuple(self.observations)
                 if ids:
+                    from app.models.chatting.call_finalization_intent import CallFinalizationIntent as Intent
+                    call_ids = [int(key[5:]) for key in ids if key.startswith("call:")]
                     async with _session(self.session_factory) as db:
+                        calls = (await db.execute(select(
+                            Intent.call_id, Intent.run_id, Intent.session_attempt_count,
+                            Intent.session_claim_token, Intent.session_last_error_code,
+                            Intent.end_requested_at, Intent.completed_at,
+                        ).where(Intent.call_id.in_(call_ids)))).all() if call_ids else []
                         rows = (await db.execute(select(
                             ChatRunFinalization.run_id, ChatRunFinalization.state,
                             ChatRunFinalization.request_version, ChatRunFinalization.attempt_count,
                             ChatRunFinalization.updated_at,
                         ).where(ChatRunFinalization.run_id.in_(ids)))).all()
                     fingerprints = {row[0]: tuple(row[1:]) for row in rows}
+                    fingerprints.update({f"call:{row[0]}": tuple(row[1:]) for row in calls})
                     for run_id in ids:
                         observation = self.observations.get(run_id)
                         if observation is not None:
@@ -581,3 +665,38 @@ class FinalizationWorker:
             except Exception as exc:
                 logger.warning("finalization.observe_failed error_type=%s", type(exc).__name__)
             await asyncio.sleep(self.poll_seconds)
+
+
+async def wait_for_call_session(session_factory, *, member_id, character_id, call_id, timeout_seconds):
+    from app.models.chatting.call_finalization_intent import CallFinalizationIntent as Intent
+    from app.services.conversation.call_session import ended_error
+
+    async def read():
+        async with _session(session_factory) as db:
+            call = await db.get(VideoChatting, call_id)
+            if call is None or (call.member_id, call.character_id) != (member_id, character_id):
+                raise ValueError("CALL_IDENTITY_CONFLICT")
+            intent = await db.get(Intent, call_id)
+            if call.status != "active" or (intent and intent.end_requested_at):
+                raise ended_error()
+            return intent.run_id if intent else None
+
+    run_id = await read()
+    worker = _worker_for(session_factory)
+    if run_id or worker is None:
+        return run_id
+    deadline = time.monotonic() + timeout_seconds
+    try:
+        async with worker.observe(f"call:{call_id}") as observation:
+            while True:
+                changed = observation.changed
+                run_id = await read()
+                remaining = deadline - time.monotonic()
+                if run_id or remaining <= 0:
+                    return run_id
+                try:
+                    await asyncio.wait_for(changed.wait(), remaining)
+                except TimeoutError:
+                    return await read()
+    except CapacityExceeded:
+        return None

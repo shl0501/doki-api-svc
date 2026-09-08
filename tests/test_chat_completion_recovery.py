@@ -37,7 +37,7 @@ async def test_binding_records_completion_check_before_remote_generation(db_sess
         assert not row.force_finalize
 
 
-async def test_automatic_check_waits_for_source_completion(db_session_factory, monkeypatch):
+async def test_automatic_check_waits_for_source_completion(db_session_factory, monkeypatch, caplog):
     async with db_session_factory() as db:
         f, identity, _ = await seed(db)
         await f.request_run(db, run_id=identity.run_id, turn_no=10)
@@ -53,7 +53,9 @@ async def test_automatic_check_waits_for_source_completion(db_session_factory, m
     monkeypatch.setattr(worker, "_completed_turns_available", unfinished, raising=False)
     monkeypatch.setattr(worker, "_read_run", read_run_too_early)
     monkeypatch.setattr(worker, "now", lambda: NOW + timedelta(seconds=2))
-    assert await worker.process_claim(db_session_factory, claim) == "retry"
+    with caplog.at_level("INFO"):
+        assert await worker.process_claim(db_session_factory, claim) == "deferred"
+    assert any("outcome=deferred" in record.message and "finalization.attempt " in record.message for record in caplog.records)
     async with db_session_factory() as db:
         row = await db.get(ChatRunFinalization, identity.run_id)
         assert row.state == "pending"
