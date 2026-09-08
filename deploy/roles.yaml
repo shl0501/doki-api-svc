@@ -29,6 +29,9 @@ roles:
     # 렌더 가드가 충돌로 배포를 막는다.
     environment:
       CHAT_SVC_BASE_URL: "${infra.endpoints.chat}"
+      # 저작 오프닝(turn 0) 음성의 `audioRef`(voice-svc 오프닝 자산 UUID)를 객체 키로 풀 때 부른다.
+      # 토큰(VOICE_SERVICE_TOKEN = voice-svc API_TOKEN)은 env_profile(api-svc)의 .env 가 준다.
+      VOICE_SERVICE_URL: "${infra.endpoints.voice}"
       AWS_S3_BUCKET: "${infra.buckets.media}"
       AWS_S3_REGION: "${infra.aws.region}"
       CDN_BASE_URL: "${infra.urls.media_cdn}"

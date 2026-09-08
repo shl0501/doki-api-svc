@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator
-from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
 import hashlib
 import logging
 import time
+from collections.abc import AsyncIterator
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials
@@ -17,10 +17,13 @@ from app.api.schemas.chat_stream import ChatStreamRequest, OpeningStreamRequest
 from app.config import get_settings
 from app.db.session import AsyncSessionLocal
 from app.services.character import chat_svc
-from app.services.conversation import finalization
 from app.services.chat_stream.capacity import ChatStreamCapacityExceeded, StreamLease
 from app.services.chat_stream.context import StreamContext, resolve_stream_context
 from app.services.chat_stream.ledger import ChatStreamLedger, ClientMessageIdReused
+from app.services.chat_stream.opening_audio import (
+    OpeningAudioResolver,
+    resolve_frame_audio,
+)
 from app.services.chat_stream.retrieval import cancel_rejected_retry, reconcile_turns
 from app.services.chat_stream.sse import iter_sse_frames, normalize_public_frame
 from app.services.chat_stream.types import (
@@ -40,7 +43,7 @@ from app.services.chat_stream.upstream import (
     public_error_response,
     safe_response_headers,
 )
-
+from app.services.conversation import finalization
 
 router = APIRouter(prefix="/api/v1", tags=["conversation-stream"])
 logger = logging.getLogger(__name__)
@@ -304,8 +307,14 @@ async def _relay_frames(
     turn_id: str,
     relay_state: _RelayState,
     first_frame: NormalizedStreamFrame | None = None,
+    audio_resolver: OpeningAudioResolver | None = None,
 ) -> AsyncIterator[bytes]:
-    """Validate and relay frames, reconciling terminal metadata from Chat."""
+    """Validate and relay frames, resolving opening audio and terminal metadata.
+
+    Opening ``output_ready`` frames carry a voice-svc asset reference, which is
+    resolved to a public URL before relay. Terminal metadata is reconciled from
+    Chat's finite result so API history keeps the source event timestamp.
+    """
 
     async def _reconcile_terminal() -> None:
         try:
@@ -363,6 +372,10 @@ async def _relay_frames(
             normalized = normalize_public_frame(frame, relay_state.contract)
             if normalized.ignored:
                 continue
+            if normalized.event == "output_ready":
+                normalized = await resolve_frame_audio(
+                    normalized, audio_resolver, turn_id=turn_id
+                )
             if normalized.terminal:
                 await _reconcile_terminal()
                 _log_terminal(normalized)
@@ -389,6 +402,7 @@ async def _prepare_post_stream(
     *,
     max_frame_bytes: int,
     relay_state: _RelayState,
+    audio_resolver: OpeningAudioResolver | None = None,
 ) -> tuple[AsyncIterator[ParsedSSEFrame], NormalizedStreamFrame]:
     """스트림의 identity 프레임을 확인한 뒤에야 StreamingResponse 가 HTTP 200 을 낼 수 있다.
 
@@ -413,7 +427,9 @@ async def _prepare_post_stream(
                 and StreamOperationKind(relay_state.contract.operation_kind)
                 is StreamOperationKind.OPENING
             ):
-                return frames, normalized
+                # 준비된 오프닝의 음성 주소는 여기서 채운다 — 이 프레임이 곧 terminal 이라
+                # `_relay_frames` 의 본문 루프를 타지 않는다.
+                return frames, await resolve_frame_audio(normalized, audio_resolver)
             raise UpstreamProtocolError(
                 "accepted must be the first business event"
             )
@@ -430,12 +446,14 @@ async def _prepare_post_stream_until_disconnect(
     *,
     max_frame_bytes: int,
     relay_state: _RelayState,
+    audio_resolver: OpeningAudioResolver | None = None,
 ) -> tuple[AsyncIterator[ParsedSSEFrame], NormalizedStreamFrame]:
     preparation = asyncio.create_task(
         _prepare_post_stream(
             managed,
             max_frame_bytes=max_frame_bytes,
             relay_state=relay_state,
+            audio_resolver=audio_resolver,
         )
     )
     disconnect = asyncio.create_task(_wait_for_disconnect(request))
@@ -536,12 +554,14 @@ async def _relay_post_stream(
         member_id=member_id,
         character_id=context.character_id,
     )
+    audio_resolver = _opening_audio_resolver(request)
     try:
         frames, accepted = await _prepare_post_stream_until_disconnect(
             request,
             managed,
             max_frame_bytes=get_settings().chat_stream_max_frame_bytes,
             relay_state=relay_state,
+            audio_resolver=audio_resolver,
         )
     except ClientDisconnect:
         # 끊긴 쪽은 앱이다. pre-dispatch에 등록한 finalization sweep가 Chat의 유한
@@ -570,10 +590,19 @@ async def _relay_post_stream(
             turn_id=binding.turn_id,
             relay_state=relay_state,
             first_frame=accepted,
+            audio_resolver=audio_resolver,
         ),
         turn_id=binding.turn_id,
         streaming=True,
     )
+
+
+def _opening_audio_resolver(request: Request) -> OpeningAudioResolver:
+    """lifespan 이 배선한 리졸버. 없으면(lifespan 없는 테스트) 설정만 보는 일회용 — 미설정이면 네트워크 없이 None."""
+    resolver = getattr(request.app.state, "opening_audio_resolver", None)
+    if resolver is None:
+        resolver = OpeningAudioResolver(None, get_settings())
+    return resolver
 
 
 async def get_stream_member_id(
@@ -881,6 +910,7 @@ async def stream_events(
                 ),
                 turn_id=turn_id,
                 relay_state=relay_state,
+                audio_resolver=_opening_audio_resolver(request),
             ),
             turn_id=turn_id,
             streaming=True,

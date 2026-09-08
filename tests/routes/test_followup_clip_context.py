@@ -20,7 +20,7 @@ from app.models.member.member_character import MemberCharacter
 
 async def _seed(db):
     member = Member(id=1, nickname="tester")
-    character = Character(id=1, is_active=True, voice_id=1, name="이서연", handle="lee-seoyeon")
+    character = Character(id=1, is_active=True, name="이서연", handle="lee-seoyeon")
     db.add_all([member, character])
     await db.flush()
     link = MemberCharacter(id=1, member_id=1, character_id=1)

@@ -21,6 +21,7 @@ from app.middleware.security_headers import SecurityHeadersMiddleware
 from app.services.character import chat_svc
 from app.services.character.chat_svc_http import ChatSvcRest
 from app.services.chat_stream.capacity import StreamCapacity
+from app.services.chat_stream.opening_audio import OpeningAudioResolver
 from app.services.chat_stream.upstream import ChatSvcUpstream
 
 
@@ -71,6 +72,14 @@ async def lifespan(app: FastAPI):
             limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
         )
         chat_svc.set_transport(ChatSvcRest(rest_client, settings))
+        # 저작 오프닝 음성은 같은 REST 풀로 UUID를 해석하고 성공 결과를 캐시한다.
+        opening_audio = OpeningAudioResolver(rest_client, settings)
+        app.state.opening_audio_resolver = opening_audio
+        if not opening_audio.configured:
+            logger.info(
+                "opening audio resolver disabled — VOICE_SERVICE_URL/TOKEN unset; "
+                "UUID openings stream with audioUrl null"
+            )
         worker = FinalizationWorker(AsyncSessionLocal, poll_seconds=settings.call_finalization_poll_seconds)
         app.state.call_finalization_worker = worker
         worker.start()

@@ -157,10 +157,8 @@ footer code { font-family: ui-monospace, Consolas, monospace; font-size: 11.5px;
     ["character_follow", 560, 250, "character", 0, [
       ["id", "PK", "pk"], ["member_id", "FK", "fk"], ["character_id", "FK", "fk"], ["UQ(member,character)", "", "new"]]],
     ["character", 820, 180, "character", 0, [
-      ["id", "PK", "pk"], ["voice_id", "FK", "fk"], ["name", "VC255", ""], ["handle", "U", ""],
+      ["id", "PK", "pk"], ["voice_id", "UUID", ""], ["name", "VC255", ""], ["handle", "U", ""],
       ["total_follower", "INT", ""], ["introduce", "TEXT", ""], ["is_online", "BOOL", "new"]]],
-    ["voice", 1090, 20, "media", 0, [
-      ["id", "PK", "pk"], ["description", "TEXT", ""]]],
     ["character_media", 1090, 150, "character", 0, [
       ["id", "PK", "pk"], ["character_id", "FK", "fk"], ["media_id", "FK", "fk"],
       ["usage_type", "avatar|banner|…", ""], ["content_order", "INT", ""]]],
@@ -216,7 +214,6 @@ footer code { font-family: ui-monospace, Consolas, monospace; font-size: 11.5px;
     ["member_auth", "member", 0], ["member_social_auth", "member", 0],
     ["member_device", "member", 0], ["auth_session", "member", 1],
     ["member_character", "member", 0], ["member_character", "character", 0],
-    ["character", "voice", 0],
     ["character_follow", "member", 0], ["character_follow", "character", 0],
     ["character_media", "character", 0], ["character_media", "media", 0],
     ["chatting_room", "member_character", 0], ["chatting_room", "member", 0],

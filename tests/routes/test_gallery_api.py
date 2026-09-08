@@ -13,7 +13,7 @@ def _auth(mid):
 
 async def _seed(db):
     db.add(Member(id=1, status="active"))
-    db.add(Character(id=1, voice_id=9, name="Vivian"))
+    db.add(Character(id=1, name="Vivian"))
     db.add(Media(id=1, media_type="image"))
     db.add(Media(id=2, media_type="image"))
     db.add(Gallery(id=50, character_id=1, caption="오늘의 나"))

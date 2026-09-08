@@ -53,7 +53,6 @@ DEFAULT_PATH = Path("data/seed/content.json")
 #: 넣는다. 실제 삽입 순서는 여기 적힌 순서가 아니라 reflect 한 FK 의존성 순으로 정해진다.
 #: 약관(terms_document)은 여기 넣지 않는다 — AUTHORED_TABLES 참고.
 SEED_TABLES = [
-    "voice",
     "character",
     "character_chapter",
     "character_stage",

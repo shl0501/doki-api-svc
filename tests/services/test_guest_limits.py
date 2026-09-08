@@ -10,15 +10,13 @@ from fastapi import HTTPException
 from app.models.character.character import Character
 from app.models.member.member import Member
 from app.models.member.member_character import MemberCharacter
-from app.models.media.voice import Voice
 from app.services.conversation.service import start_call
 from app.services.member import guest_limits
 
 
 async def _seed(db, *, status: str):
-    db.add(Voice(id=1, description="v"))
     db.add(Member(id=1, nickname=None, status=status))
-    db.add(Character(id=1, voice_id=1, name="이서연", handle="lee-seoyeon"))
+    db.add(Character(id=1, name="이서연", handle="lee-seoyeon"))
     await db.flush()
     db.add(MemberCharacter(id=1, member_id=1, character_id=1))
     await db.flush()

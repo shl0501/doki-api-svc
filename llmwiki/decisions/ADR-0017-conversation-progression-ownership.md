@@ -273,7 +273,7 @@ API는 메시지 생성 요청을 보내기 전에 정확한 run의 확인 작�
 
 ## Migration And Retirement
 
-migration `060_chat_history_refs`를 새 API 코드보다 먼저 적용한다. 전환 중에는 새 생성 요청 유입을 잠시 중단하고 진행 중 요청의 완료 반영을 확인한다. Chat 조회 endpoint를 제공한 뒤 API를 전환하고 기존 전달 worker를 종료하며, 새 조회·정산 경로를 확인한 후 요청을 재개한다. 과도기 내부 terminal 수신 경로도 참조만 기록한다. Chat은 새 전달 큐를 등록하지 않으며 전용 worker와 실행 설정을 제거한다. 기존 전달 테이블과 migration은 보존한다.
+migration `061_chat_history_refs`를 새 API 코드보다 먼저 적용한다. 전환 중에는 새 생성 요청 유입을 잠시 중단하고 진행 중 요청의 완료 반영을 확인한다. Chat 조회 endpoint를 제공한 뒤 API를 전환하고 기존 전달 worker를 종료하며, 새 조회·정산 경로를 확인한 후 요청을 재개한다. 과도기 내부 terminal 수신 경로도 참조만 기록한다. Chat은 새 전달 큐를 등록하지 않으며 전용 worker와 실행 설정을 제거한다. 기존 전달 테이블과 migration은 보존한다.
 
 참조 행이 생긴 이후에는 연결 컬럼을 삭제하는 단순 downgrade를 허용하지 않는다. 이전 API는 NULL 본문을 해석하지 못하므로 롤백 시 원본 연결과 본문 복원 방안을 먼저 준비해야 한다. Chat 장애 시 새 본문 조회도 영향을 받는 것이 이 설계의 비용이다. 실제 서비스 배포와 운영 데이터 정리는 코드 검증과 별도로 수행한다.
 
@@ -301,6 +301,6 @@ migration `060_chat_history_refs`를 새 API 코드보다 먼저 적용한다. �
 
 - api-svc: `app/services/character/availability.py`, `app/services/character/chat_svc.py`, `app/services/chat_stream/context.py`, `app/models/character/character_chapter.py`, `alembic/versions/052_character_chapter_mode.py`, `scripts/seed.py`, `data/seed/content.json`
 - chat-svc는 `src/relationship_quest_chat/application/run_query.py`, `adapters/http/app.py`, `domain/chapter/transcript.py`에서 원본 조회와 생성 결과를 제공한다. 전용 `terminal_delivery_worker/`와 `adapters/outbound/api_svc.py`는 제거한다.
-- api-svc의 참조 이력은 `app/services/chat_stream/retrieval.py`, `app/services/chat_stream/persistence.py`, `alembic/versions/060_chat_history_references.py`를 참조한다.
+- api-svc의 참조 이력은 `app/services/chat_stream/retrieval.py`, `app/services/chat_stream/persistence.py`, `alembic/versions/061_chat_history_references.py`를 참조한다.
 - [ADR-0015](ADR-0015-relationship-stage-progression.md) — 이 문서가 대체한다. [ADR-0008](ADR-0008-character-chat-port.md) — chat-svc 위임 포트. [ADR-0016](ADR-0016-clip-stage-sets.md) — 단계별 클립 세트가 이 진행 값을 읽는다.
 - 정정 대상: chat-svc `docs/superpowers/specs/2026-08-31-character-chapter-uid-canonical-identity-design.md` §12("여자친구인 캐릭터"의 정본을 journey로 서술) — 이 ADR이 대체한다.

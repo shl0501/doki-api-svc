@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from app.services.conversation import finalization
-
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
@@ -26,6 +24,7 @@ from app.services.chat_stream.types import (
     StreamOperationKind,
     StreamTurnStatus,
 )
+from app.services.conversation import finalization
 from app.services.conversation.last_chatting import advance_last_chatting
 
 

@@ -22,7 +22,6 @@ from app.models.character.character_chapter import CharacterChapter
 from app.models.chatting.chat_stream_turn import ChatStreamTurn
 from app.models.chatting.chatting_history import ChattingHistory
 from app.models.chatting.chatting_room import ChattingRoom
-from app.models.media.voice import Voice
 from app.models.member.member import Member
 from app.services.auth.jwt_tokens import create_access_token
 from app.services.character_chat.service import get_chat_llm_client, get_turn_planner
@@ -199,7 +198,6 @@ async def _seed_character(
             name=f"Character {handle}",
             handle=handle,
             chat_enabled=delegated,
-            voice=Voice(description=f"{handle} voice"),
         )
         if delegated:
             character.chapters.extend(

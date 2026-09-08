@@ -71,7 +71,7 @@ async def test_post_sends_json_content_type_and_extra_headers():
         res = await rest.post(
             ChatSvcRest.session_path("seo jian", "CH/1"),
             member_id=7,
-            json={"voiceSet": None},
+            json={"voiceId": None},
             extra_headers={"Idempotency-Key": "idem-1"},
         )
         assert res is not None

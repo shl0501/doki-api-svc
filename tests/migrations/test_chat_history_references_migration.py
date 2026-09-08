@@ -7,8 +7,8 @@ import pytest
 
 from tests.migrations.conftest import _downgrade, _rows, _upgrade
 
-BASE_REVISION = "059_durable_call_finalization"
-REFERENCES_REVISION = "060_chat_history_refs"
+BASE_REVISION = "060_character_voice_uuid"
+REFERENCES_REVISION = "061_chat_history_refs"
 
 
 def _seed_chat_context(
@@ -20,14 +20,10 @@ def _seed_chat_context(
 ) -> tuple[int, str, int | None]:
     turn_id = str(uuid4())
     with psycopg.connect(url, autocommit=True) as connection:
-        voice_id = connection.execute(
-            "INSERT INTO voice (description) VALUES ('history reference migration') "
-            "RETURNING id"
-        ).fetchone()[0]
         character_id = connection.execute(
             "INSERT INTO character (voice_id, name, handle, character_uid) "
             "VALUES (%s, 'History Reference', %s, gen_random_uuid()) RETURNING id",
-            (voice_id, f"history-reference-{uuid4().hex}"),
+            (uuid4(), f"history-reference-{uuid4().hex}"),
         ).fetchone()[0]
         member_id = connection.execute(
             "INSERT INTO member (nickname) VALUES (%s) RETURNING id",

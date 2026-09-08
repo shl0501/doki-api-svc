@@ -1,15 +1,15 @@
 """Store streamed dialogue as Chat-owned references.
 
-Revision ID: 060_chat_history_refs
-Revises: 059_durable_call_finalization
+Revision ID: 061_chat_history_refs
+Revises: 060_character_voice_uuid
 """
 
 import sqlalchemy as sa
 
 from alembic import op
 
-revision = "060_chat_history_refs"
-down_revision = "059_durable_call_finalization"
+revision = "061_chat_history_refs"
+down_revision = "060_character_voice_uuid"
 branch_labels = None
 depends_on = None
 
@@ -65,7 +65,7 @@ def downgrade() -> None:
     ).scalar()
     if reference_exists is not None:
         raise RuntimeError(
-            "cannot downgrade 060_chat_history_refs while Chat-owned history "
+            "cannot downgrade 061_chat_history_refs while Chat-owned history "
             "references or fingerprint-only turns exist; export or restore "
             "dialogue bodies first"
         )

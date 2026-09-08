@@ -39,7 +39,7 @@ async def _room(db):
     db.add(Member(id=1, status="active"))
     db.add(
         Character(
-            id=1, voice_id=9, name="Vivian", handle="vivian_ai", chat_enabled=True
+            id=1, name="Vivian", handle="vivian_ai", chat_enabled=True
         )
     )
     db.add(MemberCharacter(id=1, member_id=1, character_id=1))
@@ -417,7 +417,7 @@ async def test_compound_cursor_rejects_row_from_another_room(client, db):
     await _room(db)
     db.add_all(
         [
-            Character(id=2, voice_id=9, name="Other", handle="other"),
+            Character(id=2, name="Other", handle="other"),
             MemberCharacter(id=2, member_id=1, character_id=2),
             ChattingRoom(
                 id=2, member_character_id=2, member_id=1, character_id=2
@@ -482,7 +482,7 @@ async def test_compound_cursor_is_invalid_when_conversation_room_is_missing(
     client, db
 ):
     db.add(Member(id=1, status="active"))
-    db.add(Character(id=1, voice_id=9, name="Vivian", handle="vivian_ai"))
+    db.add(Character(id=1, name="Vivian", handle="vivian_ai"))
     await db.flush()
 
     response = await client.get(
@@ -537,7 +537,7 @@ async def test_legacy_cursor_must_reference_the_requested_room(client, db):
     await _room(db)
     db.add_all(
         [
-            Character(id=2, voice_id=9, name="Other", handle="other"),
+            Character(id=2, name="Other", handle="other"),
             MemberCharacter(id=2, member_id=1, character_id=2),
             ChattingRoom(
                 id=2, member_character_id=2, member_id=1, character_id=2
@@ -569,7 +569,7 @@ async def test_legacy_cursor_must_reference_the_requested_room(client, db):
 
 async def test_legacy_cursor_is_invalid_when_conversation_room_is_missing(client, db):
     db.add(Member(id=1, status="active"))
-    db.add(Character(id=1, voice_id=9, name="Vivian", handle="vivian_ai"))
+    db.add(Character(id=1, name="Vivian", handle="vivian_ai"))
     await db.flush()
 
     response = await client.get(
@@ -774,7 +774,7 @@ async def test_double_start_reuses_active_call(client, db):
 
 async def test_start_call_creates_missing_relationship_and_room(client, db):
     db.add(Member(id=2, status="active"))
-    db.add(Character(id=2, voice_id=9, name="No Room", handle="no_room"))
+    db.add(Character(id=2, name="No Room", handle="no_room"))
     await db.flush()
 
     started = await client.post("/api/v1/conversations/2/calls", headers=_auth(2))

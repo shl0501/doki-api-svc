@@ -9,7 +9,7 @@ def _auth(mid):
 
 async def _seed(db):
     db.add(Member(id=1, status="active"))
-    db.add(Character(id=10, voice_id=9, name="Vivian"))
+    db.add(Character(id=10, name="Vivian"))
     await db.flush()
 
 

@@ -20,7 +20,7 @@ async def _make_character(
 ):
     c = Character(
         id=character_id,
-        voice_id=999,
+
         name=name,
         handle=handle,
         description=description,

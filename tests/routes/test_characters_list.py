@@ -5,7 +5,7 @@ async def _make(db, cid, name, handle=None, *, active=True):
     db.add(
         Character(
             id=cid,
-            voice_id=9,
+
             name=name,
             handle=handle,
             is_active=active,

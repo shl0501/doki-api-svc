@@ -1,12 +1,11 @@
 {
  "format": "dokilabs-seed/1",
- "exported_at": "2026-09-04T14:35:41+00:00",
- "alembic_revision": "054_character_chat_enabled",
+ "exported_at": "2026-09-08T00:00:00+00:00",
+ "alembic_revision": "060_character_voice_uuid",
  "table_order": [
   "credit_package",
   "media",
   "tag",
-  "voice",
   "character",
   "file_store",
   "media_tag",
@@ -6978,59 +6977,9 @@
     ]
    ]
   },
-  "voice": {
-   "columns": [
-    "id",
-    "description",
-    "voice_set"
-   ],
-   "rows": [
-    [
-     1,
-     "vivian default voice",
-     "61a12029-bc92-4753-97b5-1eb3c71b962c"
-    ],
-    [
-     2,
-     "seoyeon default voice",
-     "61a12029-bc92-4753-97b5-1eb3c71b962c"
-    ],
-    [
-     3,
-     "yui default voice",
-     "61a12029-bc92-4753-97b5-1eb3c71b962c"
-    ],
-    [
-     4,
-     "sera default voice",
-     "61a12029-bc92-4753-97b5-1eb3c71b962c"
-    ],
-    [
-     5,
-     "haeun default voice",
-     "61a12029-bc92-4753-97b5-1eb3c71b962c"
-    ],
-    [
-     6,
-     "somin default voice",
-     "61a12029-bc92-4753-97b5-1eb3c71b962c"
-    ],
-    [
-     7,
-     "daeun default voice",
-     "61a12029-bc92-4753-97b5-1eb3c71b962c"
-    ],
-    [
-     8,
-     "jian default voice",
-     "61a12029-bc92-4753-97b5-1eb3c71b962c"
-    ]
-   ]
-  },
   "character": {
    "columns": [
     "id",
-    "voice_id",
     "name",
     "handle",
     "gender",
@@ -7044,11 +6993,11 @@
     "call_enabled",
     "is_active",
     "character_uid",
-    "chat_enabled"
+    "chat_enabled",
+    "voice_id"
    ],
    "rows": [
     [
-     2,
      2,
      "이서연",
      "lee-seoyeon",
@@ -7063,10 +7012,10 @@
      true,
      true,
      "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
-     true
+     true,
+     "61a12029-bc92-4753-97b5-1eb3c71b962c"
     ],
     [
-     3,
      3,
      "유이",
      "yui",
@@ -7081,10 +7030,10 @@
      false,
      false,
      "ca032208-a974-58be-943f-c649315bea1d",
-     false
+     false,
+     "61a12029-bc92-4753-97b5-1eb3c71b962c"
     ],
     [
-     4,
      4,
      "박세라",
      "park-sera",
@@ -7099,10 +7048,10 @@
      true,
      true,
      "79a8a81a-aa02-4a97-b4de-36e37bd923ae",
-     true
+     true,
+     "61a12029-bc92-4753-97b5-1eb3c71b962c"
     ],
     [
-     5,
      5,
      "이하은",
      "lee-haeun",
@@ -7117,10 +7066,10 @@
      true,
      true,
      "481c1c0e-d1c8-46c1-bd9c-823660c1e39a",
-     true
+     true,
+     "61a12029-bc92-4753-97b5-1eb3c71b962c"
     ],
     [
-     6,
      6,
      "한소민",
      "han-somin",
@@ -7135,10 +7084,10 @@
      true,
      true,
      "b505a441-2f48-4616-9c87-d6a16589d7b5",
-     true
+     true,
+     "61a12029-bc92-4753-97b5-1eb3c71b962c"
     ],
     [
-     7,
      7,
      "정다은",
      "daeun",
@@ -7153,10 +7102,10 @@
      false,
      false,
      "4f2bfbbb-5ddb-5377-8e7d-898f56c731ec",
-     false
+     false,
+     "61a12029-bc92-4753-97b5-1eb3c71b962c"
     ],
     [
-     8,
      8,
      "서지안",
      "seo-jian",
@@ -7171,7 +7120,8 @@
      true,
      true,
      "d52fae6c-e439-4b47-beb7-8c00485be58f",
-     true
+     true,
+     "61a12029-bc92-4753-97b5-1eb3c71b962c"
     ]
    ]
   },

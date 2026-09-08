@@ -11,7 +11,7 @@ tags:
   - "decision"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-09-05"
+updated_at: "2026-09-08"
 ---
 # Decisions
 
@@ -34,3 +34,4 @@ backend2의 장기 아키텍처·제품 결정 기록(ADR)이다. 각 줄 설명
 - [ADR-0015 Relationship Stage Progression](ADR-0015-relationship-stage-progression.md) — (superseded by ADR-0017) 회원↔캐릭터 진행 단계를 member_character.stage에 두고 통화 미션 클리어로 올리며, stage 3(여자친구)을 텍스트 채팅의 서버측 게이트로 삼는 설계. 소유권 원칙만 살아남고 메커니즘은 폐기.
 - [ADR-0016 Per-Stage Call Clip Sets](ADR-0016-clip-stage-sets.md) — 관계 단계마다 의상·장소가 다른 통화 클립 세트를 한 벌씩 두기 위해 character_clip.stage를 더하고, 유일 제약과 S3 폴더를 단계별로 가르며, call-clips를 ?stage= 로 한 단계만 내려주는 결정.
 - [ADR-0017 Conversation Progression Ownership](ADR-0017-conversation-progression-ownership.md) — 관계 진행의 정본을 api-svc에 두고 chat-svc를 판정·생성 엔진으로 좁히는 결정. 엔진은 진행에 대한 거부권을 갖지 않고, 여정 완주 판정과 편성 위치 조회를 chat-svc에서 걷어낸다(ADR-0015 대체).
+- [ADR-0018 Character Voice Mapping as a voice-svc Voice UUID Column](ADR-0018-character-voice-id-uuid.md) — api-svc `voice` 표를 없애고 voice-svc Voice를 가리키는 nullable `character.voice_id` UUID로 대체하는 결정. NULL은 자막 전용 통화를 뜻하고, chat-svc 세션 pin 키는 `voiceId`가 된다.

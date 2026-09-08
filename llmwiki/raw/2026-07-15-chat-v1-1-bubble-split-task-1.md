@@ -18,13 +18,12 @@ tags:
   - "contract"
   - "segmentation"
 related_docs:
-  - "../../docs/superpowers/plans/2026-07-15-chat-v1.1-bubble-split.md"
   - "../../app/services/character_chat/service.py"
   - "../../app/api/schemas/conversation.py"
   - "../../app/api/routes/conversations.py"
 verification: "corroborated"
 created_at: "2026-07-15"
-updated_at: "2026-09-07"
+updated_at: "2026-09-06"
 ingested_into:
   - "../decisions/ADR-0009-reply-bubble-segmentation.md"
 ---

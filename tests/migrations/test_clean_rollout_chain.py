@@ -3,10 +3,8 @@ from pathlib import Path
 from runpy import run_path
 
 import pytest
-
 from alembic.config import Config
 from alembic.script import ScriptDirectory
-
 
 ROOT = Path(__file__).parents[2]
 VERSIONS = ROOT / "alembic/versions"
@@ -46,6 +44,12 @@ def test_every_revision_id_fits_the_alembic_version_column():
     assert too_long == {}
 
 
+def test_admin_chapter_writer_stays_retired():
+    root = Path(__file__).resolve().parents[2]
+    assert not (root / "app/services/character/chapter_sync.py").exists()
+    assert not (root / "tests/services/character/test_chapter_sync.py").exists()
+
+
 def test_uid_runtime_precedes_moderation_and_member_profile():
     voice_set = _migration("039_voice_set.py")
     uid_runtime = _migration("040_character_uid_runtime.py")
@@ -78,7 +82,9 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     mode_relax = _migration("056_chapter_contract_relax.py")
     drop_opening = _migration("057_drop_stage_opening_columns.py")
     key_prefix = _migration("058_file_store_service_prefix.py")
-    history_references = _migration("060_chat_history_references.py")
+    finalization = _migration("059_durable_call_finalization.py")
+    voice_uuid = _migration("060_character_voice_uuid.py")
+    history_references = _migration("061_chat_history_references.py")
     assert voice_repair["revision"] == "044_voice_set_repair"
     assert voice_repair["down_revision"] == "042_member_profile"
     assert stage_intro["revision"] == "045_stage_intro"
@@ -112,14 +118,18 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     assert drop_opening["down_revision"] == "056_chapter_contract_relax"
     assert key_prefix["revision"] == "058_file_store_service_prefix"
     assert key_prefix["down_revision"] == "057_drop_stage_opening_columns"
-    assert history_references["revision"] == "060_chat_history_refs"
-    assert history_references["down_revision"] == "059_durable_call_finalization"
-    assert _heads() == ["060_chat_history_refs"]
+    assert finalization["revision"] == "059_durable_call_finalization"
+    assert finalization["down_revision"] == "058_file_store_service_prefix"
+    assert voice_uuid["revision"] == "060_character_voice_uuid"
+    assert voice_uuid["down_revision"] == "059_durable_call_finalization"
+    assert history_references["revision"] == "061_chat_history_refs"
+    assert history_references["down_revision"] == "060_character_voice_uuid"
+    assert _heads() == ["061_chat_history_refs"]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 
 def test_history_reference_migration_refuses_lossy_downgrade():
-    migration = _migration("060_chat_history_references.py")
+    migration = _migration("061_chat_history_references.py")
 
     class Result:
         def scalar(self):

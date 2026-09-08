@@ -3,7 +3,7 @@ from sqlalchemy import func, select
 import app.api.deps as deps
 from app.main import app
 from app.config import Settings
-from app.models import Character, ChattingHistory, Member, Voice
+from app.models import Character, ChattingHistory, Member
 from app.services.character_chat.llm.types import ChatCompletion
 from app.services.character_chat.planner import TurnPlanner
 from app.services.character_chat.service import get_chat_llm_client, get_turn_planner
@@ -27,11 +27,9 @@ def _prod_settings() -> Settings:
 
 
 async def _seed_character(db) -> int:
-    voice = Voice(description="v")
-    db.add(voice)
     await db.flush()
     character = Character(
-        voice_id=voice.id, name="비비안 로웬", handle="vivian", chat_enabled=True
+        name="비비안 로웬", handle="vivian", chat_enabled=True
     )
     db.add(character)
     await db.flush()

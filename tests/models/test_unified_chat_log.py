@@ -12,7 +12,7 @@ from app.models.chatting.video_chatting import VideoChatting
 
 async def _make_room(db):
     db.add(Member(id=1, status="active"))
-    db.add(Character(id=1, voice_id=999, name="Vivian"))
+    db.add(Character(id=1, name="Vivian"))
     db.add(MemberCharacter(id=1, member_id=1, character_id=1))
     room = ChattingRoom(id=1, member_character_id=1, member_id=1, character_id=1)
     db.add(room)

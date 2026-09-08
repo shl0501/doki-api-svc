@@ -100,6 +100,9 @@ def _install_lifecycle_doubles(monkeypatch, events: list[str]) -> SimpleNamespac
         chat_stream_max_concurrent_streams=100,
         # 로컬 관측 기능. lifespan 이 함께 다루므로 값이 있어야 한다.
         event_log_enabled=False,
+        # 저작 오프닝 음성 리졸버도 lifespan 이 배선한다 — 미설정(빈 값)이면 네트워크 없이 잠잔다.
+        voice_service_url="",
+        voice_service_token="",
     )
 
     RecordingClient.instances.clear()

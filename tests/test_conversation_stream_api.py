@@ -23,7 +23,6 @@ from app.models.character.character_chapter import CharacterChapter
 from app.models.chatting.chat_stream_turn import ChatStreamTurn
 from app.models.chatting.chatting_history import ChattingHistory
 from app.models.member.member import Member
-from app.models.media.voice import Voice
 from app.services.chat_stream.context import ChatStreamNotAvailable, resolve_stream_context
 from app.services.chat_stream.capacity import StreamCapacity
 from app.services.chat_stream.ledger import ChatStreamLedger
@@ -58,7 +57,6 @@ async def _seed_character(
         name="캐릭터",
         handle=handle,
         chat_enabled=chat_ready,
-        voice=Voice(description=f"{handle} voice"),
     )
     if chat_ready:
         character.chapters.extend(
@@ -642,7 +640,7 @@ async def test_disconnect_racing_with_accepted_closes_upstream_and_releases_capa
         return "run-accepted-race"
 
     async def accepted_preparation(
-        managed, *, max_frame_bytes, relay_state  # noqa: ARG001
+        managed, *, max_frame_bytes, relay_state, audio_resolver=None  # noqa: ARG001
     ):
         relay_state.contract.generation_job_id = "job-accepted-race"
         relay_state.contract.attempt = 1

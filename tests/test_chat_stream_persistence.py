@@ -18,7 +18,6 @@ from app.models.chatting.chatting_history import ChattingHistory
 from app.models.chatting.chatting_room import ChattingRoom
 from app.models.member.member import Member
 from app.models.member.member_character import MemberCharacter
-from app.models.media.voice import Voice
 from app.services.chat_stream.ledger import ChatStreamLedger, GenerationIdentityConflict
 from app.services.chat_stream.types import (
     GenerationExecutionMode,
@@ -58,8 +57,7 @@ async def _seed_turn(
 ) -> tuple[str, int]:
     async with maker() as db:
         member = Member(nickname="owner")
-        voice = Voice(description="owner voice")
-        character = Character(name="캐릭터", handle="character-owner", voice=voice)
+        character = Character(name="캐릭터", handle="character-owner")
         member_character = MemberCharacter(member=member, character=character)
         room = ChattingRoom(
             member=member,

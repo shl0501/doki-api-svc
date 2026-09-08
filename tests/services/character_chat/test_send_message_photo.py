@@ -15,7 +15,6 @@ from app.models import (
     FileStore,
     Media,
     Member,
-    Voice,
 )
 from app.models.character.character_photo import CharacterPhoto, PhotoStatus
 from app.services.character_chat import service as character_chat_service
@@ -45,11 +44,9 @@ def _freeze_service_times(monkeypatch, *times: datetime) -> None:
 
 
 async def _seed(db, *, with_photo: bool) -> tuple[int, int]:
-    voice = Voice(description="v")
-    db.add(voice)
     await db.flush()
     character = Character(
-        voice_id=voice.id, name="한소민", handle="somin", chat_enabled=True
+        name="한소민", handle="somin", chat_enabled=True
     )
     member = Member(nickname="t", status="active", email="t@example.com")
     db.add_all([character, member])
