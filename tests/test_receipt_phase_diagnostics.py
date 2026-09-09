@@ -128,3 +128,34 @@ def test_counters_saturate_and_snapshot_does_not_mutate_storage(monkeypatch):
     assert snap['counters']['ack.completed']['duration_ms_total'] == 1e12
     snap['counters']['ack.completed']['items'] = 0
     assert d.snapshot()['counters']['ack.completed']['items'] == 1_000_000
+
+
+async def test_handled_ack_error_does_not_label_later_batch_timeout():
+    from app.services.character.chat_svc_events import RunEventTransportError
+    d = diagnostics()
+    async def failed_ack():
+        raise RunEventTransportError('private')
+    with pytest.raises(TimeoutError):
+        with d.loop_trace():
+            async with asyncio.timeout(.001):
+                with d.phase('ack_batch'):
+                    try:
+                        await d.observe('ack', failed_ack())
+                    except RunEventTransportError:
+                        pass
+                    await asyncio.Event().wait()
+    record = d.snapshot()['recent'][-1]
+    assert record['outcome'] == 'timeout'
+    assert record['interrupted_phase'] == 'ack_batch'
+
+
+async def test_same_nested_cancellation_keeps_leaf_after_timeout_translation():
+    d = diagnostics()
+    with pytest.raises(TimeoutError):
+        with d.loop_trace():
+            async with asyncio.timeout(0):
+                with d.phase('ack_batch'):
+                    await d.observe('ack', asyncio.Event().wait())
+    record = d.snapshot()['recent'][-1]
+    assert record['outcome'] == 'timeout' and record['interrupted_phase'] == 'ack'
+    assert d._trace.get() is None

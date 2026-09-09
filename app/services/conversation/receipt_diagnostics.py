@@ -53,12 +53,14 @@ def phase(name):
     trace = _trace.get()
     if trace is not None:
         trace['interrupted'] = None
+        trace['exception'] = None
     try:
         yield measurement
     except BaseException as exc:
         trace = _trace.get()
-        if trace is not None and trace['interrupted'] is None:
+        if trace is not None and trace['exception'] is not exc:
             trace['interrupted'] = name
+            trace['exception'] = exc
         _record(name, _outcome(exc), started, measurement.count)
         raise
     else:
@@ -67,17 +69,25 @@ def phase(name):
 
 @contextmanager
 def loop_trace():
-    trace = {'interrupted': None}
+    trace = {'interrupted': None, 'exception': None}
     token = _trace.set(trace)
     started = time.monotonic()
     try:
         yield
     except BaseException as exc:
-        _record('loop', _outcome(exc), started, interrupted=trace['interrupted'])
+        # asyncio.timeout translates the exact cancellation into TimeoutError.
+        same_exception = trace['exception'] is exc or (
+            isinstance(exc, TimeoutError) and isinstance(exc.__cause__, asyncio.CancelledError)
+            and trace['exception'] is exc.__cause__
+        )
+        _record('loop', _outcome(exc), started,
+                interrupted=trace['interrupted'] if same_exception else None)
         raise
     else:
         _record('loop', 'completed', started)
     finally:
+        # Only a temporary task-local reference; never copied to metrics.
+        trace['exception'] = None
         _trace.reset(token)
 
 
@@ -96,6 +106,7 @@ async def permit(context):
             trace = _trace.get()
             if trace is not None:
                 trace['interrupted'] = 'permit'
+                trace['exception'] = exc
             _record('permit', _outcome(exc), started)
         raise
 
