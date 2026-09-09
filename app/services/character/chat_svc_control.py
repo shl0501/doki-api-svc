@@ -12,11 +12,14 @@ from app.services.character.chat_svc_lifecycle import (
 Count = Annotated[int, Field(strict=True, ge=0, le=2**63 - 1)]
 
 
+VersionId = Annotated[int, Field(strict=True, ge=1, le=2**63 - 1)]
+
+
 class ContentRef(StrictBody):
     releaseId: Token
-    characterVersionId: Token
-    chapterVersionId: Token
-    generationProfileVersionId: Token
+    characterVersionId: VersionId
+    chapterVersionId: VersionId
+    generationProfileVersionId: VersionId
 
 
 class RunControl(StrictBody):
