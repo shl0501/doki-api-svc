@@ -173,3 +173,19 @@ HTTP replica를 1개에서 2개 또는 4개로 늘려도 durable poller 수는 �
 ## Protocol Enrollment During Rollback
 
 `CHAT_RUN_EVENTS_ENABLED=false`는 새 최적화 경로의 도입을 멈추지만 이미 등록된 데이터베이스의 호환 이벤트 소비를 중단하지 않는다. control projection이나 receipt가 하나라도 남아 있으면 고정된 control 소비자가 후속 사실을 계속 확인한다. 아직 receipt가 없는 소유된 미완료 generation도 배출 대상이다. 조회는 기본 키 또는 소유권 인덱스를 이용한 제한된 존재 확인이며, run마다 소비자를 만들지 않는다. 기존 receipt를 모두 ACK한 뒤 늦게 도착하는 종료 상태도 이 경로로 반영한다. 이전 바이너리로 되돌리기 전에는 Chat publisher를 먼저 정지하고 등록된 작업과 사실을 모두 배출해야 한다.
+
+## Phase Capacity and Fleet Startup
+
+`CHAT_STREAM_MAX_CONCURRENT_STREAMS`는 전체 요청 소유권 상한이다. `CHAT_STREAM_MAX_PREPARING_REQUESTS`와 `CHAT_STREAM_MAX_ACTIVE_STREAMS`는 준비 단계와 활성 스트림의 독립 상한이며, 생략하면 전체 상한을 따른다. 연결 대기는 기존 `CHAT_STREAM_MAX_BINDING_WAITERS`를 사용한다. 단계 전환은 같은 잠금 안에서 목적지 여유를 확인하고 기존 소유권을 이전한다. 목적지가 가득 차면 소유권을 잃거나 중복 획득하지 않고 재시도 가능한 503을 반환한다. 기본값 100은 측정으로 검증한 처리량이 아니다.
+
+`DB_POOL_SIZE`와 `DB_MAX_OVERFLOW`는 PostgreSQL 엔진의 실제 프로세스별 풀 크기를 정한다. 기본값은 기존의 5와 10을 유지한다. HTTP replica를 늘리면서 전체 DB 예산을 고정하려면 각 프로세스의 이 값을 함께 조정해야 한다.
+
+`http`와 `control` 역할은 시작할 때 `API_FLEET_BUDGET_MANIFEST` 및 `API_FLEET_PROCESS_GROUP`을 요구한다. 기존 로컬 `combined` 실행은 manifest 없이 유지할 수 있다. manifest는 최대 64 KiB의 JSON이며 `{version:1, groups:[...], limits:{...}}` 형식이다. `groups`는 `ProcessGroup`, `limits`는 `FleetLimits` 필드를 사용한다. 단계별 필드는 `preparing_slots`, `binding_slots`, `active_stream_slots`이며 선택한 그룹의 모든 실행 자원은 실제 설정과 정확히 일치해야 한다. control 그룹의 HTTP 소유권·단계·provider 자원은 0이다. `replicas`에는 자동 확장의 최대 계획 수를 적고, `workers`, `surge`, `draining`까지 포함한 최댓값으로 예산을 합산한다. control 역할도 증가하면 전역 실행 예산에 합산되므로 HTTP 확장에 따라 control 실행 수가 함께 늘어나는 잘못된 계획은 기동 시 거부한다.
+
+이 검증은 선언된 배포 계획의 자원 상한을 확인한다. 실제 배포 목록을 조회하거나 여러 프로세스에 걸쳐 실행 권한을 조정하지 않는다. `fd_baseline`은 선언값이며 측정값이 아니다. 선언한 `fd_limit`이 실제 프로세스의 OS soft limit을 넘으면 시작하지 않는다. relay payload와 입력 프레임의 합계는 RSS가 아니므로 실제 메모리, 연결 분포 및 지연은 별도 부하 시험으로 확인해야 한다.
+
+## Process Capacity Observation
+
+`GET /internal/capacity`는 기존 `X-RQC-Internal-Token` 인증을 요구하며 모든 역할에서 제공한다. 응답에는 UTC 관측 시각, PID, 역할, manifest 그룹·버전, 단계별 현재 점유와 거부 횟수, 유지 중인 relay 바이트, DB 풀 점유, 고정 REST·control·provider 예산의 대기 누계가 들어간다. 조회 자체는 DB나 외부 서비스를 호출하지 않는다. 식별자·대화 본문을 수집하지 않고 고정된 필드만 반환한다.
+
+`budget_queue_wait`는 프로세스가 시작된 뒤 예산 획득을 기다린 시간의 누계·최댓값·평균이다. 실제 HTTP 풀이나 DB checkout 지연을 뜻하지 않는다. 측정하지 않은 `db_checkout_wait_ms`는 `null`로 반환한다. 이 응답은 프로세스별 관측값이며 fleet 합계나 RSS·FD 실측값을 주장하지 않는다.

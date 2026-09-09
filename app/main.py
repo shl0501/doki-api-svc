@@ -23,6 +23,7 @@ from app.services.character.chat_svc_http import ChatSvcRest
 from app.services.chat_stream.capacity import StreamCapacity
 from app.services.chat_stream.relay_observer import RelayLimits
 from app.services.common.capacity import CapacityBudgets, install_budgets
+from app.services.common.fleet_startup import validate_startup_fleet
 from app.services.chat_stream.opening_audio import OpeningAudioResolver
 from app.services.chat_stream.upstream import ChatSvcUpstream
 
@@ -54,6 +55,7 @@ async def _request_validation_error_response(
 async def lifespan(app: FastAPI):
     settings = get_settings()
     role = getattr(settings, "api_process_role", "combined")
+    app.state.fleet_budget = validate_startup_fleet(settings)
     configure_logging(settings.debug)
     # 기록 워커. 요청 경로는 큐에 던지기만 하고, 쓰는 일은 이쪽이 한다.
     # 기본은 꺼져 있다 — 켜려면 EVENT_LOG_ENABLED=true.
@@ -70,7 +72,8 @@ async def lifespan(app: FastAPI):
     client = None
     worker = None
     try:
-        install_budgets(CapacityBudgets.from_settings(settings))
+        app.state.capacity_budgets = CapacityBudgets.from_settings(settings)
+        install_budgets(app.state.capacity_budgets)
         rest_client = httpx.AsyncClient(
             timeout=settings.chat_svc_timeout_seconds,
             limits=httpx.Limits(max_connections=settings.chat_rest_http_max_connections, max_keepalive_connections=min(10, settings.chat_rest_http_max_connections)),
@@ -102,6 +105,8 @@ async def lifespan(app: FastAPI):
             capacity = StreamCapacity(
                 settings.chat_stream_max_concurrent_streams,
                 binding_wait_limit=settings.chat_stream_max_binding_waiters,
+                preparing_limit=settings.chat_stream_max_preparing_requests,
+                stream_limit=settings.chat_stream_max_active_streams,
                 relay_limits=(RelayLimits(
                     max_frames=settings.chat_stream_relay_max_frames,
                     max_bytes=settings.chat_stream_relay_max_bytes,
@@ -167,6 +172,8 @@ def create_app() -> FastAPI:
             expose_headers=["X-Request-Id", "X-Chat-Turn-Id"],
         )
 
+    from app.api.routes.internal_capacity import router as capacity_router
+    app.include_router(capacity_router)
     if getattr(settings, "api_process_role", "combined") == "control":
         from app.api.routes.health import router as health_router
         app.include_router(health_router)

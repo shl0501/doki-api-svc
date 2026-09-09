@@ -89,6 +89,10 @@ def test_lifespan_role_wiring_and_control_routes(monkeypatch, role, client_count
     events, constructed = [], []
     settings = _install_lifecycle_doubles(monkeypatch, events)
     settings.api_process_role = role
+    import json
+    from tests.test_fleet_startup import manifest
+    settings.api_fleet_budget_manifest = json.dumps(manifest(settings))
+    settings.api_fleet_process_group = "local"
     class Worker:
         def __init__(self, *args, **kwargs):
             constructed.append(kwargs)

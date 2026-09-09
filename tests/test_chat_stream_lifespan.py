@@ -57,7 +57,7 @@ class RecordingFinalizationWorker:
 class RecordingCapacity:
     instances: list["RecordingCapacity"] = []
 
-    def __init__(self, limit: int, *, binding_wait_limit: int, relay_limits, relay_process_max_bytes: int):
+    def __init__(self, limit: int, *, binding_wait_limit: int, preparing_limit, stream_limit, relay_limits, relay_process_max_bytes: int):
         self.limit = limit
         self.binding_wait_limit = binding_wait_limit
         type(self).instances.append(self)
@@ -114,6 +114,11 @@ def _install_lifecycle_doubles(monkeypatch, events: list[str]) -> SimpleNamespac
         voice_service_url="",
         voice_service_token="",
     )
+
+    from app.config import Settings
+    for name, value in Settings(_env_file=None).model_dump().items():
+        if not hasattr(settings, name):
+            setattr(settings, name, value)
 
     RecordingClient.instances.clear()
     RecordingUpstream.instances.clear()

@@ -21,6 +21,8 @@ class Settings(BaseSettings):
     app_name: str = "dokilabs-backend"
     debug: bool = True
     api_process_role: Literal["http", "control", "combined"] = "combined"
+    api_fleet_budget_manifest: str | None = None
+    api_fleet_process_group: str | None = None
 
     postgres_host: str = "localhost"
     postgres_port: int = 5432
@@ -29,7 +31,9 @@ class Settings(BaseSettings):
     postgres_db: str = "dokilabs"
 
     # Bound checkout, connection setup, server SQL/locks and network commands.
-    # Keep SQLAlchemy's existing pool size 5 and overflow 10.
+    # Defaults preserve the existing pool; fleet roles may allocate smaller pools.
+    db_pool_size: int = Field(default=5, ge=1)
+    db_max_overflow: int = Field(default=10, ge=0)
     db_pool_timeout_seconds: float = Field(default=2.0, gt=0, allow_inf_nan=False)
     db_connect_timeout_seconds: float = Field(default=3.0, gt=0, allow_inf_nan=False)
     db_statement_timeout_seconds: float = Field(default=5.0, ge=0.001, allow_inf_nan=False)
@@ -151,6 +155,8 @@ class Settings(BaseSettings):
     chat_stream_shutdown_grace_seconds: float = 5.0
     # 프로세스 하나가 동시에 물고 있을 다운스트림 스트림 수. 넘으면 503 이다.
     chat_stream_max_concurrent_streams: int = 100
+    chat_stream_max_preparing_requests: int | None = Field(default=None, ge=1)
+    chat_stream_max_active_streams: int | None = Field(default=None, ge=1)
     # 전체 요청 소유권 안에서 run 연결을 기다릴 수 있는 준비 요청 상한.
     chat_stream_max_binding_waiters: int = Field(default=32, ge=1)
     # 프로세스/replica 수와 무관한 회원·캐릭터별 영속 미완료 참조 상한.
@@ -379,6 +385,9 @@ class Settings(BaseSettings):
                 "CHAT_STREAM_MAX_CONCURRENT_STREAMS"
             )
 
+        for phase_limit in (self.chat_stream_max_preparing_requests, self.chat_stream_max_active_streams):
+            if phase_limit is not None and phase_limit > self.chat_stream_max_concurrent_streams:
+                raise ValueError("stream phase capacity exceeds total request capacity")
         if self.chat_stream_max_binding_waiters > self.chat_stream_max_concurrent_streams:
             raise ValueError(
                 "CHAT_STREAM_MAX_BINDING_WAITERS must not exceed "

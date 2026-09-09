@@ -194,6 +194,18 @@ async def _acquire_request_lease(request: Request) -> RequestLease:
         ) from exc
 
 
+async def _promote_request_lease(lease: RequestLease):
+    try:
+        return await lease.promote_to_stream()
+    except ChatStreamCapacityExceeded as exc:
+        raise _coded_error(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "CHAT_STREAM_CAPACITY_EXCEEDED",
+            retryable=True,
+            headers={"Retry-After": "1"},
+        ) from exc
+
+
 async def _enter_binding_wait(lease: RequestLease) -> None:
     try:
         await lease.enter_binding_wait()
@@ -990,7 +1002,7 @@ async def stream_message(
 
         binding = await _prepare_dispatch(binding)
         await _assert_generation_allowed(binding, run_id=binding.run_id)
-        stream_lease = await request_lease.promote_to_stream()
+        stream_lease = await _promote_request_lease(request_lease)
         lease = stream_lease
         upstream = request.app.state.chat_stream_upstream
         try:
@@ -1094,7 +1106,7 @@ async def stream_opening(
         )
         binding = await _prepare_dispatch(binding)
         await _assert_generation_allowed(binding, run_id=run_id)
-        stream_lease = await request_lease.promote_to_stream()
+        stream_lease = await _promote_request_lease(request_lease)
         lease = stream_lease
         upstream = request.app.state.chat_stream_upstream
         try:

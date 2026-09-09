@@ -4,7 +4,7 @@ from __future__ import annotations
 import asyncio
 import math
 import time
-from collections import deque
+from collections import Counter, deque
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -42,6 +42,11 @@ class BoundedBudget:
         self.max_waiters = max_waiters
         self.wait_seconds = wait_seconds
         self.name = name
+        self.acquisitions = 0
+        self.wait_count = 0
+        self.wait_ms_total = 0.0
+        self.wait_ms_max = 0.0
+        self.rejections: Counter[str] = Counter()
         self.active = 0
         self.waiting = 0
         self.events: deque[CapacityEvent] = deque(maxlen=512)
@@ -73,6 +78,8 @@ class BoundedBudget:
             if wait_outcome is not None:
                 self._record(started, purpose, *wait_outcome)
         wait_ms = max(0.0, (time.monotonic() - started) * 1000)
+        self.acquisitions += 1
+        self._record_wait(wait_ms)
         self.active += 1
         try:
             try:
@@ -94,6 +101,20 @@ class BoundedBudget:
         finally:
             pass
 
+    def _record_wait(self, wait_ms: float) -> None:
+        self.wait_count += 1
+        self.wait_ms_total += wait_ms
+        self.wait_ms_max = max(self.wait_ms_max, wait_ms)
+
+    def snapshot(self) -> dict:
+        return {
+            "active": self.active, "waiting": self.waiting,
+            "limit": self.limit, "max_waiters": self.max_waiters,
+            "acquisitions": self.acquisitions, "wait_count": self.wait_count,
+            "wait_ms_total": self.wait_ms_total, "wait_ms_max": self.wait_ms_max,
+            "rejections": dict(self.rejections),
+        }
+
     def _record(
         self,
         started: float,
@@ -103,13 +124,18 @@ class BoundedBudget:
         *,
         wait_ms: float | None = None,
     ) -> None:
+        elapsed = max(0.0, (time.monotonic() - started) * 1000) if wait_ms is None else wait_ms
+        if wait_ms is None:
+            self._record_wait(elapsed)
+        if outcome == "rejected" and reason is not None:
+            self.rejections[reason] += 1
         self.events.append(
             CapacityEvent(
                 lane=self.name,
                 purpose=purpose,
                 active=self.active,
                 waiting=self.waiting,
-                wait_ms=(max(0.0, (time.monotonic() - started) * 1000) if wait_ms is None else wait_ms),
+                wait_ms=elapsed,
                 outcome=outcome,
                 reason=reason,
             )
