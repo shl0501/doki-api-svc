@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 
 
 async def consume_once(session_factory, limit=20):
-    from app.services.conversation.finalization_worker import _session
+    from app.services.conversation.finalization_worker import _session, _worker_for
     claims = await transport.claim_events(limit=limit)
     applied = 0
     claim = None
@@ -46,6 +46,13 @@ async def consume_once(session_factory, limit=20):
                         outcome = ApplyOutcome.APPLIED
                 except transport.RunEventTransportError:
                     pass  # Retain the durable deferred fact and release its lease.
+            if outcome == ApplyOutcome.APPLIED:
+                # Both direct apply and recovered apply have committed here.
+                # Wake only fixed local consumers; durable due times and all
+                # claim/cutoff fences remain authoritative across processes.
+                runner = _worker_for(session_factory)
+                if runner is not None:
+                    runner.wake_completions()
             if outcome in (ApplyOutcome.APPLIED, ApplyOutcome.DUPLICATE):
                 applied += 1
             elif outcome == ApplyOutcome.DEFERRED:

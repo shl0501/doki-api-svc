@@ -752,6 +752,8 @@ class FinalizationWorker:
         self.session_factory = session_factory
         self.poll_seconds = poll_seconds
         self._wake = asyncio.Event()
+        self._completion_wake = asyncio.Event()
+        self.completion_revision = 0
         self._task = None
         self.observations = {}
         self._observer_count = 0
@@ -768,6 +770,25 @@ class FinalizationWorker:
 
     def wake(self):
         self._wake.set()
+
+    def wake_completions(self):
+        """Coalesce committed projection changes for the fixed control loops."""
+        if self.control_enabled:
+            self.completion_revision += 1
+            self._completion_wake.set()
+            self.wake()
+
+    async def wait_for_completion_change(self, revision, poll_seconds):
+        # A signal received during a DB/HTTP batch must survive until its wait.
+        # There is no suspension between checking the revision and clearing.
+        if self.completion_revision != revision:
+            return
+        self._completion_wake.clear()
+        try:
+            async with asyncio.timeout(poll_seconds):
+                await self._completion_wake.wait()
+        except TimeoutError:
+            pass
 
     def notify(self, run_id):
         observation = self.observations.get(run_id)

@@ -504,6 +504,8 @@ async def consume_completions(session_factory, *, poll_seconds, flush_acks=True)
     from app.services.conversation import finalization_worker as worker
 
     while True:
+        runner = worker._worker_for(session_factory)
+        revision = runner.completion_revision if runner is not None else None
         had_work = False
         budget = worker._execution_budget()
         acquire_started = time.monotonic()
@@ -590,4 +592,7 @@ async def consume_completions(session_factory, *, poll_seconds, flush_acks=True)
                         reason=attempt.reason,
                     )
                 )
-        await asyncio.sleep(0 if had_work else poll_seconds)
+        if had_work or runner is None:
+            await asyncio.sleep(0 if had_work else poll_seconds)
+        else:
+            await runner.wait_for_completion_change(revision, poll_seconds)
