@@ -34,6 +34,16 @@ async def consume_once(session_factory, limit=20):
                             row.ack_pending = True
                             row.next_due = await f.database_now(db)
                 await db.commit()
+            if outcome == ApplyOutcome.DEFERRED and row is not None and row.error_code in {
+                'TURN_NOT_BOUND', 'ATTEMPT_NOT_BOUND',
+            }:
+                from app.services.conversation.run_event_recovery import recover_event
+                try:
+                    manifests = await transport.resolve_events([claim.event])
+                    if await recover_event(session_factory, claim.event, manifests[0]):
+                        outcome = ApplyOutcome.APPLIED
+                except transport.RunEventTransportError:
+                    pass  # Retain the durable deferred fact and release its lease.
             if outcome in (ApplyOutcome.APPLIED, ApplyOutcome.DUPLICATE):
                 applied += 1
             elif outcome == ApplyOutcome.DEFERRED:

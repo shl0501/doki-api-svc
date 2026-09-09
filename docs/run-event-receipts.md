@@ -15,7 +15,7 @@ identities or unrepresentable references never create history.
 
 READY and FAILED (including committed dialogue failures) are applied when the existing local
 run, owner, character, stage, job and attempt binding matches. Acceptance lost
-before local binding remains deferred for existing canonical recovery. The API
+before local binding uses the bounded immutable manifest recovery described below. The API
 does not infer an execution mode or manufacture another generation attempt.
 
 The caller commits receipt identity, exact segment references, original terminal
@@ -69,3 +69,20 @@ relationship progression. No normal reconciliation/check removal is included.
 
 The flag is off; no remote changes or product-scale qualification are included.
 Actual iOS/voice and multi-service crash/reconnect tests remain release gates.
+
+## Lost Acceptance Recovery
+
+A deferred `TURN_NOT_BOUND` or `ATTEMPT_NOT_BOUND` receipt triggers one bounded
+`POST /internal/run-events:resolve` lookup outside database transactions. The
+request sends only the exact owner/run/job/attempt/terminal tuple; a response must
+match every reference and supply the immutable client message ID, turn number,
+operation kind, and original attempt execution mode. Limits are 20 references,
+16 KiB request and 64 KiB response.
+
+Recovery only binds an existing same-owner/client/run/operation turn. Initial
+binding requires pending attempt zero and source attempt one. A newer retry
+requires the already-submitted pending retry and the same job. A savepoint rolls
+back binding changes unless receipt application succeeds, so validation errors
+or history write failures cannot leave a partial binding. No new request, turn,
+or generation attempt is manufactured. Unknown runs and missing local requests
+remain deferred and unacknowledged.

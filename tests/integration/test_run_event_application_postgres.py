@@ -78,3 +78,16 @@ async def test_committed_failure_marker_migration_and_atomic_rollback(pg_factory
     with pytest.raises(RuntimeError, match='retain committed dialogue retry fences'):
         async with pg_factory.kw['bind'].begin() as conn:
             await conn.run_sync(lambda connection: apply(connection, 'downgrade'))
+
+async def test_lost_accepted_receipt_recovery_serializes_and_preserves_one_history(pg_factory):
+    from tests.test_run_event_recovery import lost_acceptance
+    from app.services.conversation.run_event_recovery import recover_event
+    from app.models import ChatStreamTurn
+    turn_id, data, manifest = await lost_acceptance(pg_factory)
+    event = RunEventV1.parse(data)
+    assert all(await asyncio.gather(*(recover_event(pg_factory, event, manifest) for _ in range(20))))
+    async with pg_factory() as db:
+        turn = await db.get(ChatStreamTurn, turn_id)
+        assert (turn.generation_job_id, turn.generation_attempt, turn.status) == ('job-1', 1, 'completed')
+        assert len(list(await db.scalars(select(ChattingHistory)))) == 3
+        assert len(list(await db.scalars(select(ChatRunEventReceipt)))) == 1

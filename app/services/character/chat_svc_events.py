@@ -113,12 +113,12 @@ class ClaimedRunEvent:
                     schemaVersion=1, digest=data['digest'])
 
 
-async def _request(path, body):
+async def _request(path, body, *, max_bytes=384 * 1024):
     # Share the existing bounded authenticated REST transport and reserved
     # finalization HTTP capacity; no additional HTTP connection pool.
     from app.services.character.chat_svc_lifecycle import _request as request, LifecycleTransportError
     try:
-        return await request(path, body, max_bytes=384 * 1024)
+        return await request(path, body, max_bytes=max_bytes)
     except LifecycleTransportError as exc:
         raise RunEventTransportError('run event transport unavailable') from exc
 
@@ -160,3 +160,55 @@ async def release_event(reference, *, retry_after_seconds):
     if set(body) != {'released'} or type(body['released']) is not bool:
         raise RunEventTransportError('invalid run event release')
     return body['released']
+
+
+REFERENCE_FIELDS = {'ownerId', 'runId', 'jobId', 'attempt', 'terminalEventId'}
+MANIFEST_FIELDS = REFERENCE_FIELDS | {'clientMessageId', 'turnNo', 'executionMode', 'kind'}
+
+
+def validate_manifest(manifest, event):
+    if not isinstance(manifest, dict) or set(manifest) != MANIFEST_FIELDS:
+        raise ValueError('invalid generation manifest fields')
+    for field in REFERENCE_FIELDS | {'clientMessageId'}:
+        if field != 'attempt':
+            _identifier(manifest[field], field)
+    if ({field: manifest[field] for field in REFERENCE_FIELDS}
+        != {field: event[field] for field in REFERENCE_FIELDS}):
+        raise ValueError('generation manifest identity conflicts')
+    if type(manifest['attempt']) is not int or not 1 <= manifest['attempt'] <= 2**31 - 1:
+        raise ValueError('generation manifest attempt invalid')
+    terminal = manifest['terminalEventId']
+    if (not terminal.isascii() or not terminal.isdecimal() or len(terminal) > 19
+        or not 0 < int(terminal) <= 2**63 - 1 or str(int(terminal)) != terminal):
+        raise ValueError('generation manifest terminal invalid')
+    _integer(manifest['turnNo'], 'turnNo')
+    if manifest['turnNo'] != event['turnNo']:
+        raise ValueError('generation manifest turn conflicts')
+    if manifest['executionMode'] not in {'inline', 'worker'} or manifest['kind'] not in {'OPENING', 'MESSAGE'}:
+        raise ValueError('generation manifest operation invalid')
+    if (manifest['kind'] == 'OPENING') != (manifest['turnNo'] == 0):
+        raise ValueError('generation manifest operation conflicts')
+
+
+async def resolve_events(events):
+    if not 1 <= len(events) <= 20:
+        raise ValueError('resolve batch must contain 1..20 events')
+    data = [event.to_wire() for event in events]
+    if any(item['eventKind'] != 'GENERATION_TERMINAL' for item in data):
+        raise ValueError('only generation receipts have manifests')
+    references = [{field: item[field] for field in REFERENCE_FIELDS} for item in data]
+    body = {'references': references}
+    if len({canonical_json(item) for item in references}) != len(references):
+        raise ValueError('duplicate manifest reference')
+    if len(canonical_json(body).encode('utf-8')) > 16 * 1024:
+        raise RunEventTransportError('resolve request exceeds byte bound')
+    response = await _request('/internal/run-events:resolve', body, max_bytes=64 * 1024)
+    try:
+        if (not isinstance(response, dict) or set(response) != {'manifests'}
+            or not isinstance(response['manifests'], list) or len(response['manifests']) != len(events)):
+            raise ValueError('invalid manifest envelope')
+        for manifest, item in zip(response['manifests'], data, strict=True):
+            validate_manifest(manifest, item)
+        return response['manifests']
+    except (ValueError, TypeError, KeyError) as exc:
+        raise RunEventTransportError('invalid canonical generation manifest') from exc
