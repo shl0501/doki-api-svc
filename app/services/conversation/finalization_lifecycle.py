@@ -162,6 +162,9 @@ async def apply_completion(db, *, claim, event, now):
     ) != (event.operationId, event.commandKind):
         return AttemptOutcome.LEASE_LOST
     result = event.result
+    next_due = await f._unfinished_reference_due(db, row.run_id, required_turn_no=result.cutoffTurn)
+    if next_due is not None:
+        return await f.record_retry(db, claim=claim, error_code="GENERATION_PENDING", now=now, next_due=next_due)
     verified_abandoned_close = (
         event.commandKind == "CLOSE_WITHOUT_SETTLEMENT"
         and result.kind == "CLOSED"

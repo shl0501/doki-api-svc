@@ -723,13 +723,17 @@ async def begin_closed_reconciliation(db, *, claim, now, judged):
     return True
 
 
-async def _unfinished_reference_due(db, run_id):
+async def _unfinished_reference_due(db, run_id, *, required_turn_no=None):
     calls = select(Intent.call_id).where(Intent.run_id == run_id)
-    return await db.scalar(select(func.min(ChatStreamTurn.reconcile_available_at)).where(
+    due = await db.scalar(select(func.min(ChatStreamTurn.reconcile_available_at)).where(
         ChatStreamTurn.status.in_(("pending", "streaming")),
         or_(ChatStreamTurn.chat_svc_run_id == run_id,
             and_(ChatStreamTurn.chat_svc_run_id.is_(None), ChatStreamTurn.video_chatting_id.in_(calls))),
     ))
+    if due is not None:
+        return due
+    from app.services.conversation.run_state_projection import completion_projection_due
+    return await completion_projection_due(db, run_id, required_turn_no=required_turn_no)
 
 
 async def request_closed_reference_cleanup(db, *, run_id):

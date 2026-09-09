@@ -5,7 +5,7 @@ from datetime import datetime
 from enum import Enum
 from typing import Any
 
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.models.chatting.chat_stream_turn import ChatStreamTurn
@@ -208,6 +208,23 @@ async def _persist_terminal_locked(
         return TerminalPersistenceOutcome.NEW
 
     if turn.status == StreamTurnStatus.COMPLETED:
+        if frame.data.get('turnNo') is not None and turn.committed_turn_no not in (None, frame.data['turnNo']):
+            raise InvalidTerminalEvent("committed turn identity conflicts")
+        if frame.data.get('turnNo') is not None and turn.committed_turn_no is None:
+            count = len(_output_texts(frame.data))
+            skipped = await _skip_opening_history(db, turn, kind)
+            expected = 0 if skipped else count + (kind == StreamOperationKind.MESSAGE)
+            history = ChattingHistory
+            actual, first, last, bad_time = (await db.execute(select(
+                func.count(), func.min(history.chat_segment_index), func.max(history.chat_segment_index),
+                func.count().filter((history.chat_segment_index >= 0) & (
+                    (history.occurred_at != occurred_at) | history.occurred_at.is_(None))),
+            ).where(history.chat_stream_turn_id == turn.id))).one()
+            lower = None if skipped else (-1 if kind == StreamOperationKind.MESSAGE else 0)
+            upper = None if skipped else count - 1
+            if (actual, first, last, bad_time) != (expected, lower, upper, 0):
+                raise InvalidTerminalEvent("legacy completed history references conflict")
+            turn.committed_turn_no = frame.data['turnNo']
         return TerminalPersistenceOutcome.REPLAY
     if turn.status == StreamTurnStatus.FAILED:
         return TerminalPersistenceOutcome.REJECTED
@@ -231,6 +248,8 @@ async def _persist_terminal_locked(
     )
     if not changed:
         raise InvalidTerminalEvent("OUTPUT_READY_TRANSITION_REJECTED")
+    if frame.data.get('turnNo') is not None:
+        turn.committed_turn_no = frame.data['turnNo']
     if kind is StreamOperationKind.MESSAGE:
         await finalization.request_terminal_check(db, turn=turn, turn_no=frame.data.get("turnNo"))
     return TerminalPersistenceOutcome.NEW

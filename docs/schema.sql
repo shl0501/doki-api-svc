@@ -685,3 +685,17 @@ CREATE INDEX ix_run_event_run_turn ON chat_run_event_receipt(run_id, turn_no);
 
 -- 068: A committed failure consumed this dialogue turn and cannot be retried.
 ALTER TABLE chat_stream_turn ADD COLUMN committed_turn_no BIGINT;
+
+-- 069: latest complete Chat state and contiguous applied committed dialogue.
+CREATE TABLE chat_run_control_projection (
+    run_id VARCHAR(128) PRIMARY KEY REFERENCES chat_run_finalization(run_id) ON DELETE CASCADE,
+    state_version BIGINT NOT NULL, state_digest VARCHAR(64) NOT NULL,
+    admission_closed BOOLEAN NOT NULL, status VARCHAR(16) NOT NULL,
+    turn_limit BIGINT, used_turns BIGINT NOT NULL, assessed_through_turn BIGINT NOT NULL,
+    cutoff_turn BIGINT, content_ref VARCHAR(128) NOT NULL,
+    applied_through_turn BIGINT NOT NULL DEFAULT 0,
+    CONSTRAINT ck_run_control_counters CHECK (state_version >= 0 AND used_turns >= 0 AND assessed_through_turn >= 0 AND applied_through_turn >= 0),
+    CONSTRAINT ck_run_control_status CHECK (status IN ('ACTIVE','RESOLVING','COMPLETED','ABANDONED'))
+);
+CREATE INDEX ix_chat_stream_turn_run_committed ON chat_stream_turn(chat_svc_run_id, committed_turn_no);
+CREATE UNIQUE INDEX uq_run_event_state_version ON chat_run_event_receipt(run_id, state_version) WHERE job_id IS NULL;

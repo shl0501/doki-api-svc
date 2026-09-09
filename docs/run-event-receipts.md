@@ -2,7 +2,7 @@
 
 This is the supported generation slice of A2/A3, not completion of the entire
 run-event projection plan. `CHAT_RUN_EVENTS_ENABLED` defaults to `false`.
-Migration `068_committed_turn_marker` must precede this binary, including when
+Migration `069_run_control_projection` must precede this binary, including when
 the flag is off: the fixed consumer keeps previously accepted ACK work alive.
 
 ## Applied Contracts
@@ -63,9 +63,26 @@ continues previously recorded deferred and ACK work.
 
 ## Remaining Enablement Gates
 
-RUN_STATE snapshots and contiguous application cursor projection remain deferred
-and unacknowledged in this commit. They cannot authorize call completion or
-relationship progression. No normal reconciliation/check removal is included.
+RUN_STATE uses Chat's dedicated monotonic control version, not its older run CAS
+counter. Complete newer snapshots replace scalar state; lower versions cannot
+regress it. Per-run/state-version identity is unique. The committed dialogue
+cursor advances only through exact persisted committed turn numbers, in bounded
+100-row reads. Failed attempts without committed dialogue do not advance it;
+known pending opening work remains separately fenced.
+
+Terminal RUN_STATE ACK waits for the contiguous cursor through usedTurns/cutoff
+and all known pending local requests. Existing lifecycle/settlement application
+also requires this fence when receipt mode is enabled or a projection exists;
+it checks the lifecycle result's cutoff as well. FREE close may have null cutoff
+and unlimited turnLimit; usedTurns remains its committed dialogue boundary.
+State events only wake existing completion work. They do not fabricate settlement,
+axes, progression, or call-end effects. Normal check removal is a later step.
+
+Legacy completed references without a trusted committed turn number must be
+recovered before enabling receipt-driven completion. Migration 069 backfills only
+exact prior applied READY receipt references; it never infers turn order from
+history timestamps. Canonical READY reconciliation records the source turn number
+when available. Unknown old references remain a rollout gate.
 
 The flag is off; no remote changes or product-scale qualification are included.
 Actual iOS/voice and multi-service crash/reconnect tests remain release gates.

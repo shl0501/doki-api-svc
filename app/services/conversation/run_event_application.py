@@ -25,7 +25,7 @@ class ApplyOutcome(StrEnum):
 async def apply_run_event(db, event: RunEventV1) -> ApplyOutcome:
     """Caller commits effect and receipt together; unknown bindings remain due.
 
-    This generation-only adapter defers RUN_STATE until its projection is supported.
+    Generation effects and complete scalar state snapshots share receipt identity fencing.
     """
     data = event.to_wire()
     now = await f.database_now(db)
@@ -63,8 +63,25 @@ async def apply_run_event(db, event: RunEventV1) -> ApplyOutcome:
         data['ownerId'], data['characterUid'], data['chapterUid'],
     ):
         return finish(ApplyOutcome.QUARANTINED, 'RUN_IDENTITY_MISMATCH')
-    if data['eventKind'] != 'GENERATION_TERMINAL':
-        return finish(ApplyOutcome.DEFERRED, 'STATE_PROJECTION_NOT_SUPPORTED')
+    if data['eventKind'] == 'RUN_STATE':
+        from app.models import CallFinalizationIntent
+        call_id = await db.scalar(select(CallFinalizationIntent.call_id).where(
+            CallFinalizationIntent.run_id == data['runId']))
+        if call_id is not None:
+            await f._call(db, call_id)
+            await f._intent(db, call_id)
+        await f._run(db, data['runId'])
+        from app.services.conversation.run_state_projection import apply_state_snapshot
+        outcome, code = await apply_state_snapshot(db, data)
+        if outcome != ApplyOutcome.APPLIED:
+            return finish(outcome, code)
+        receipt.state = 'applied'
+        receipt.error_code = None
+        receipt.applied_at = now
+        receipt.ack_pending = True
+        receipt.next_due = now
+        await db.flush()
+        return outcome
     identifier = data['terminalEventId']
     if (not identifier.isascii() or not identifier.isdecimal() or len(identifier) > 19
         or not 0 < int(identifier) <= 2**63 - 1 or data['attempt'] < 1):
@@ -146,6 +163,8 @@ async def apply_run_event(db, event: RunEventV1) -> ApplyOutcome:
     if target_status == 'failed':
         await ChatStreamLedger.record_terminal_failure(db, turn=turn, event_id=event_id,
             attempt=data['attempt'], code=data['errorCode'], retryable=data['retryable'])
+    from app.services.conversation.run_state_projection import advance_applied_cursor
+    await advance_applied_cursor(db, data['runId'])
     receipt.state = 'applied'
     receipt.error_code = None
     receipt.applied_at = now

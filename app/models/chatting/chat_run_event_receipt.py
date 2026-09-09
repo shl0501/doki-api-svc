@@ -1,7 +1,7 @@
 """Immutable event identities and locally durable apply/ACK intent."""
 from datetime import datetime
 
-from sqlalchemy import BigInteger, Boolean, CheckConstraint, DateTime, Index, String, UniqueConstraint, func
+from sqlalchemy import BigInteger, Boolean, CheckConstraint, DateTime, Index, String, UniqueConstraint, func, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import JSON
@@ -19,6 +19,8 @@ class ChatRunEventReceipt(Base):
         Index('ix_run_event_ack_due', 'ack_pending', 'next_due'),
         Index('ix_run_event_apply_due', 'state', 'next_due'),
         Index('ix_run_event_run_turn', 'run_id', 'turn_no'),
+        Index('uq_run_event_state_version', 'run_id', 'state_version', unique=True,
+              postgresql_where=text('job_id IS NULL'), sqlite_where=text('job_id IS NULL')),
     )
     event_id: Mapped[str] = mapped_column(String(128), primary_key=True)
     run_id: Mapped[str] = mapped_column(String(128), nullable=False)

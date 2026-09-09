@@ -138,7 +138,9 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     assert receipts["down_revision"] == lifecycle["revision"]
     committed = _migration("068_committed_turn_marker.py")
     assert committed["down_revision"] == receipts["revision"]
-    assert _heads() == [committed["revision"]]
+    control = _migration("069_run_control_projection.py")
+    assert control["down_revision"] == committed["revision"]
+    assert _heads() == [control["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

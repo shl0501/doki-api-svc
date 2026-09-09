@@ -427,6 +427,7 @@ a { color: var(--accent); }
 <div class="tname">chat_run_event_receipt</div>
 <ul class="cols">
 <li class="pk"><span class="cname">event_id</span><span class="ctype">VARCHAR(128) PK</span></li>
+<li><span class="cname">chat_run_control_projection</span><span class="ctype">run_id PK/FK; latest scalar stateVersion + digest; contiguous applied_through_turn; completion fence</span></li>
 <li><span class="cname">chat_stream_turn.committed_turn_no</span><span class="ctype">Nullable BIGINT; durable consumed-turn retry fence</span></li>
 <li><span class="cname">run_id · job_id · attempt · terminal_event_id</span><span class="ctype">Exact canonical reference; generation tuple UNIQUE</span></li>
 <li><span class="cname">state_version · turn_no · schema_version · digest</span><span class="ctype">BIGINT / VARCHAR(64)</span></li>

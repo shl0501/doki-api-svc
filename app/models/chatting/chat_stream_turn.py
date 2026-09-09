@@ -101,6 +101,7 @@ class ChatStreamTurn(Base):
             name="ck_chat_stream_turn_operation_kind",
         ),
         Index("ix_chat_stream_turn_status", "status"),
+        Index("ix_chat_stream_turn_run_committed", "chat_svc_run_id", "committed_turn_no"),
         Index(
             "ix_chat_stream_turn_unfinished_mode",
             "execution_mode",
