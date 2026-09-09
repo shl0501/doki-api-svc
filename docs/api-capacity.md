@@ -12,9 +12,10 @@ API는 프로세스당 하나의 ASGI 이벤트 루프와 lifespan을 기준으�
 | `CHAT_FINALIZATION_HTTP_CONCURRENCY` | 4 | 정산의 원본 조회·run 조회·finalize·close가 사용하며 다른 요청은 쓸 수 없다. |
 | `CHAT_REST_MAX_WAITERS` | 32 | 각 예약분에서 기다릴 수 있는 요청 수를 제한한다. |
 | `CHAT_REST_WAIT_SECONDS` | 0.25 | 각 예약분의 입장 대기 시간을 제한한다. |
-| `CALL_FINALIZATION_CONCURRENCY` | 2 | 프로세스에서 동시에 실행하는 정산 시도 수를 제한한다. |
+| `CALL_FINALIZATION_CONCURRENCY` | 2 | 기존 정산 시도와 Chat lifecycle 완료 반영이 공유하는 프로세스 실행 상한이다. 완료 수신자 수도 이 값으로 고정한다. |
 | `CALL_FINALIZATION_MAX_OBSERVERS` | 128 | 정산 변경을 기다리는 HTTP 요청 수를 제한한다. |
 | `CHAT_HISTORY_BATCH_ENABLED` | false | 메시지 페이지의 정본 hydration을 Chat batch endpoint로 전환한다. true일 때 point fallback은 없다. |
+| `CHAT_LIFECYCLE_COMMANDS_ENABLED` | false | 승인한 lifecycle 실행을 Chat의 영속 명령으로 전환한다. 공개 `/end` 계약은 바꾸지 않는다. |
 | `CHAT_STREAM_MAX_CONCURRENT_STREAMS` | 100 | 준비 요청과 열린 stream이 함께 사용하는 프로세스 요청 소유권 총량이다. |
 | `CHAT_STREAM_MAX_BINDING_WAITERS` | 32 | 총 소유권 안에서 run 연결을 기다리는 준비 요청의 상한이다. |
 | `CHAT_STREAM_MAX_UNFINISHED_PER_PAIR` | 64 | 회원·캐릭터별 `pending`·`streaming` 참조의 영속 상한이다. |
@@ -35,11 +36,21 @@ transport는 explicit history lane을 사용한다. 각 응답은 `httpx`의 dec
 
 flag 기본값은 false다. Chat endpoint 배포와 과거 결과 크기 조사를 먼저 마친 뒤 켠다. true에서 404·409·413·422·503·timeout·잘못된 JSON은 모두 strict history unavailable로 처리한다. rollback은 flag를 명시적으로 false로 되돌려 기존 point hydration을 선택한다.
 
-정산 작업자만 작업을 claim하고 실행한다. `/end`와 `ensure_run`은 lifespan 작업자를 깨우고 같은 run의 변경 알림을 공유한다. 다른 프로세스가 완료한 작업도 하나의 묶음 조회로 감지한다. lifespan 밖의 요청은 작업자를 임시로 만들지 않으며 미완료 상태를 반환한다. 관리용 단일 실행 `run_one_due`도 같은 프로세스 실행 제한을 거친다.
+정산 작업자만 기존 정산 작업을 claim하고 실행한다. `/end`와 `ensure_run`은 lifespan 작업자를 깨우고 같은 run의 변경 알림을 공유한다. 다른 프로세스가 완료한 작업도 하나의 묶음 조회로 감지한다. lifespan 밖의 요청은 작업자를 임시로 만들지 않으며 미완료 상태를 반환한다. 관리용 단일 실행 `run_one_due`도 같은 프로세스 실행 제한을 거친다.
 
 관찰자 상한 때문에 세션 연결이나 이전 통화의 정산 완료를 기다릴 수 없으면, 제한된 DB 조회로 현재 상태를 한 번 더 확인한다. 그 사이 세션 연결이나 종료가 확정됐으면 해당 결과를 보존하고, 여전히 기다려야 하면 `503 CHAT_STREAM_CAPACITY_EXCEEDED`, `retryable=true`, `Retry-After: 1`을 반환한다. 이를 run 부재로 취급해 502로 바꾸지 않는다. 프로세스의 SSE 상한으로 거절한 message·opening·events 요청도 같은 재시도 메타데이터를 반환한다.
 
-`/end`의 관찰자 거절은 마지막 상태 조회 후에도 종료가 미완료일 때 기존 `503 CHAT_SETTLEMENT_UNAVAILABLE`에 `retryable=true`와 `Retry-After: 1`을 포함한다. HTTP 관찰을 거절해도 이미 저장된 세션 요청·멱등 키·종료 의도·claim은 유지하며, 기존 작업자가 계속 처리한다. 완료 뒤 같은 종료 요청을 반복하면 200을 반환하고 정산이나 `call_end` 이력은 중복 반영하지 않는다. 이 오류 계약 보완은 상한을 늘리지 않으며, 기존 1,000명 시험의 실패를 통과로 바꾸거나 처리량 개선을 입증하지 않는다. 변경된 애플리케이션 revision으로 별도 부하 검증이 필요하다.
+`/end`의 관찰자 거절은 마지막 상태 조회 후에도 종료가 미완료일 때 기존 `503 CHAT_SETTLEMENT_UNAVAILABLE`에 `retryable=true`와 `Retry-After: 1`을 포함한다. HTTP 관찰을 거절해도 이미 저장된 세션 요청·멱등 키·종료 의도·claim은 유지하며, 기존 작업자가 계속 처리한다. 완료 뒤 같은 종료 요청을 반복하면 200을 반환하고 정산이나 `call_end` 이력은 중복 반영하지 않는다.
+
+## Chat-Owned Lifecycle Completion
+
+`CHAT_LIFECYCLE_COMMANDS_ENABLED=true`이면 API는 승인한 `FINALIZE` 또는 `CLOSE_WITHOUT_SETTLEMENT` 명령을 먼저 영속화하고 Chat에 전달한다. Chat의 202 접수는 완료가 아니며 공개 `/end`의 200 의미도 바뀌지 않는다. API는 작은 lifecycle status 응답으로 Chat이 소유한 run 상태와 완료된 settlement 신호를 읽어 명령 정책을 결정하고, Chat이 저장한 명령 결과는 별도 completion claim 계약으로 받는다. 검증된 finite `ABANDONED`의 `CLOSE_WITHOUT_SETTLEMENT` 완료만 판정 없는 종료의 정본 근거가 될 수 있다. 단순 API close 의도나 구버전의 미검증 상태는 이 경로를 열지 않는다.
+
+lifespan은 `CALL_FINALIZATION_CONCURRENCY`와 같은 수의 완료 수신자를 고정해서 시작하며, 각 수신자는 한 번에 결과 하나만 claim한다. 기존 정산 시도와 완료 수신자는 같은 실행 permit을 사용한다. ACK leader 하나만 pending ACK를 조회·전송·반영하며 이 작업도 같은 permit 안에서 수행한다. 결과마다 task나 추가 queue를 만들지 않으며, 종료 시 고정 수신자 전체를 함께 취소하고 drain한다.
+
+완료 반영 트랜잭션은 operation·run·회원·캐릭터·단계·요청 버전·digest를 확인한 뒤 관계 진행, 통화 종료, 중복 방지 결과와 ACK 의도를 함께 저장한다. 비즈니스 반영 커밋 뒤 ACK 전에 프로세스가 끝나도 새 token으로 재전달된 결과는 효과를 반복하지 않고 정확한 ACK만 보낸다. 이전 token이나 version은 ACK할 수 없다.
+
+검증한 완료가 아직 접수된 generation 참조 때문에 `GENERATION_PENDING`이면 API는 무효과 retry와 로컬 claim 해제를 먼저 커밋한다. 그 상태를 다시 확인한 뒤 동일 token·version·digest로 `POST /internal/lifecycle-completions:release`를 호출한다. Chat은 현재의 만료 전 claim만 해제하고 기존 `available_at`에 1초 지연을 적용한다. release 응답 유실은 ACK가 아니므로 영속 retry가 남고 120초 completion lease 만료가 최종 복구 경계다. 알 수 없는 결과, 신원 충돌, 경쟁 claim, 이미 반영된 결과, 예외 또는 취소에는 release를 보내지 않는다.
 
 ## Durable Turn Reconciliation
 
@@ -107,7 +118,7 @@ API의 해당 호출 경로 전체가 하나의 보수적인 할당량을 공유
 
 Chat의 신뢰된 오류는 허용된 상태·코드·필드 조합과 16 KiB 이하 JSON envelope만 받아들인다. `message`와 run 메타데이터는 형식을 검증하는 데만 사용하고 공개 응답에는 오류 코드와 `retryable`만 보존한다. 429·503의 유효한 `Retry-After`는 클라이언트까지 전달한다. 알 수 없는 코드, 예상과 다른 필드, 과대한 본문은 내부 문구나 원문을 노출하지 않고 `502 CHAT_STREAM_UNAVAILABLE`로 정규화한다.
 
-### Attempt-targeted retry (IMPLEMENTED CANDIDATE; LIVE VALIDATION PENDING)
+### Attempt-targeted Retry
 
 API가 Chat에 보내는 비공개 message와 opening 요청에는 양의 정수 `targetAttempt`를 포함한다. Chat은 지정된 attempt만 시작하거나 재생한다. attempt 2의 중복 요청이 attempt 3을 자동으로 시작해서는 안 된다. 이 필드는 내부 서비스 계약이며 공개 iOS 요청·SSE 계약을 바꾸지 않는다.
 
@@ -115,15 +126,25 @@ API는 Chat POST 전에 유한한 preflight를 수행한다. 신규 요청임이
 
 각 요청은 finite preflight 전에 보낼 수 있는 최대 attempt를 고정한다. 경쟁 요청이 그 사이 더 새 실패를 반영해도 이 요청은 최대값을 넘는 attempt를 승인하지 않는다. 원장이 이미 최대값보다 앞서 있으면 Chat에 POST하지 않고 재시도 가능한 409를 반환한다. preflight가 실행 중이거나 불명확한 target도 POST하지 않는다. Chat은 같은 target 요청에서 기존 접수 또는 terminal을 재생하고 다음 attempt를 만들지 않는다. API는 변경 불가능한 completed·nonretryable failed terminal을 정확한 target으로 재생하며 새 provider 실행과 새 pair 용량을 만들지 않는다.
 
-재시도 `PENDING` 참조를 나이만으로 삭제하거나 용량에서 빼지 않는다. 이전 POST가 늦게 도착할 수 있으므로 정확한 target의 결과 또는 확인된 close/end로만 해소한다. 별도 provider generation worker와 만료 전 admission은 이번 범위에 포함하지 않는다. 후보 구현과 제한된 회귀는 준비됐지만 저장소 전체 gate, `faults100-065-01` 재시험 및 지속 부하는 아직 완료되지 않았다.
+재시도 `PENDING` 참조를 나이만으로 삭제하거나 용량에서 빼지 않는다. 이전 POST가 늦게 도착할 수 있으므로 정확한 target의 결과 또는 확인된 close/end로만 해소한다. 별도 provider generation worker와 만료 전 admission은 이 계약에 포함하지 않는다.
 
 닫힌 run의 정리는 검증된 원격 settlement, `ABANDONED`, 또는 FREE_CHAT `COMPLETED` 뒤에만 이전 FAILED target과 정확히 일치하는 예약을 해제한다. 종료 의도나 API의 force/close 장벽만으로 해제하지 않는다. pair 잠금, 턴 행 잠금, 활성 reconciliation claim과 job·attempt·terminal 신원을 다시 확인해 늦은 새 접수를 지우지 않는다. 기존 데이터의 attempt 공백은 추측하거나 새 POST로 메우지 않고 재시도 가능한 진단 오류로 fail closed한다. 이 변경은 과거 공백을 자동 복구하지 않는다.
 
-`/calls/{id}/end`의 200은 계속 완료된 정산 결과만 의미한다. 원격 용량 부족이나 지연이 발생해도 수락한 종료 의도와 정확한 run 신원을 유지하고 재시도한다. 미완료 상태를 200이나 202로 바꾸지 않는다.
+`/calls/{id}/end`의 200은 완료된 정산 또는 검증된 finite `CLOSE_WITHOUT_SETTLEMENT` 결과가 반영된 종료만 의미한다. 원격 용량 부족이나 지연이 발생해도 수락한 종료 의도와 정확한 run 신원을 유지하고 재시도한다. 미완료 상태를 200이나 202로 바꾸지 않는다.
 
 ## Verification And Rollout
 
-가짜 제공자로 독립 이력 요청의 공유 상한, 정산 예약분, 큐 초과와 취소, 실제 DB checkout 반환, SDK create/parse의 공유 제한, 정산 작업자와 HTTP 관찰자의 혼합 동시성, 프로세스 종료 후 lease 복구를 확인한다. DB 경계 검사는 풀 소진 후 시간 초과와 회복, 멈춘 명령의 유한한 drain, 반복 명령의 세션 제한, close 시간 초과 후 실제 checkout 반환을 포함한다. `tests/integration/test_db_capacity_postgres.py`는 명시적인 disposable `FINALIZATION_TEST_DATABASE_URL`이 있을 때만 실제 PostgreSQL SQL·잠금 시간 초과를 검사한다. 해당 환경이 없으면 건너뛰며 실제 PostgreSQL 검증을 수행했다고 보고하지 않는다. 유료 실모델 호출은 검증에 사용하지 않는다.
+현재 candidate의 source pin은 Chat `675e56d`, API `4873632`다. 이 pin에 lifecycle 명령, 고정 완료 수신자, 멱등 반영·ACK, generation-pending defer·release와 history batch가 구현되어 있다. `CHAT_HISTORY_BATCH_ENABLED`, `CHAT_LIFECYCLE_COMMANDS_ENABLED`, `RQC_LIFECYCLE_COMMANDS_ENABLED`는 모두 기본값 false이며 원격 배포·설정·데이터는 변경하지 않았다.
+
+가짜 제공자와 전용 PostgreSQL 환경에서 독립 이력 요청의 공유 상한, 정산 예약분, queue 초과와 취소, 실제 DB checkout 반환, lifecycle 명령의 멱등 반영, commit 후 ACK 전 복구, 완료 defer·release·reclaim, 고정 완료 수신자의 공유 실행 상한을 검사했다. API 전체 suite 1,047개, Chat general suite 2,858개, Chat PostgreSQL suite 459개(`b9dc7ef`), capacity tooling 383개가 통과했다. 유료 실모델 호출은 검증에 사용하지 않았다.
+
+최종 로컬 합성 workload의 `high100-02`는 100명 활성, 6.67 TPS, 120초 조건에서 800/800 turn, 실패 0건으로 통과했다. server-added latency p95는 196.216ms, `/end` latency p95는 2,120.986ms였다. `normal1000-03`은 1,000 logical calls, 300 actors, 15 TPS, 300초 조건에서 계획한 4,500 turn 중 4,468개를 시작하고 32개를 놓쳤으며, HTTP 실패 attempt 292개(opening 145, message 14, end 133)로 실패했다. server-added latency p95는 1,301.429ms, `/end` latency p95는 17,027.803ms였다. 상세 aggregate 결과는 sibling Chat 저장소의 `docs/durable-lifecycle-results-20260909.md`에 보존한다.
+
+따라서 100명 고부하 범위의 구현·정합성 근거는 통과했지만 동시 통화 1,000명의 일관된 경험은 qualification을 통과하지 못했다. 원격의 과거 48 KiB 초과 결과, 실제 provider 할당량, 실제 iOS 흐름은 아직 미확인 위험이며 flag를 활성화할 근거가 아니다.
+
+### Historical Workload Evidence
+
+아래 세 문단은 현재 lifecycle candidate 전의 API 측 시험 기록을 그대로 보존한 것이다. 현재 구현의 최종 qualification 결과로 해석하지 않는다.
 
 2026-09-09 로컬 합성 시험에서 Chat `ea8a6e5`, API `c918205` 조합은 연결 100명 중 활성 30명이 120초 동안 1.5턴/초를 보내는 일반 workload의 180/180턴과, 연결·활성 100명이 120초 동안 6.667턴/초를 보내는 high-100 workload의 800/800턴을 모두 성공했다. 두 시험 모두 누락과 오류는 0이었다. high-100의 서버 추가 지연 p95는 168.207ms, 전체 응답 p95는 676.830ms였다. 생성 0.5초와 평가는 1초로 고정한 가짜 제공자 결과이며 065의 영속 스케줄과 pair 상한을 포함하지 않은 선행 결과다.
 
@@ -131,6 +152,10 @@ API는 Chat POST 전에 유한한 preflight를 수행한다. 신규 요청임이
 
 parser와 065 스케줄 변경 및 attempt-targeted retry를 모두 포함한 동일한 live workload 재검증은 아직 완료하지 않았다. 1,000명, 실제 provider 할당량, 실제 iOS 동작도 검증하지 않았다. 위 로컬 수치를 이 세 범위의 준비 완료 근거로 사용하지 않는다.
 
-배포 순서는 migration `065_turn_reconcile_schedule` 적용 후 호환 애플리케이션을 올리는 방식이다. 기존 미완료 행은 migration 시점부터 즉시 확인 대상이 된다. claim을 drain하고 스케줄 컬럼이 없는 상태를 읽을 수 있는 호환 버전을 준비하기 전에는 downgrade하지 않는다.
+배포 전 API migration `066_chat_lifecycle_commands`와 Chat migration `0014_lifecycle_commands`를 적용한다. `CHAT_HISTORY_BATCH_ENABLED`, `CHAT_LIFECYCLE_COMMANDS_ENABLED`, Chat의 `RQC_LIFECYCLE_COMMANDS_ENABLED`는 모두 기본값 false를 유지한다. lifecycle 명령을 켜기 전에 모든 API replica를 dispatched 작업, completion claim·ACK·release를 이해하는 호환 버전으로 교체한다. 구 API worker와 새 Chat 명령 실행을 동시에 활성화하지 않는다.
 
-운영 강제 적용 전에 제공자·키·할당량 그룹별 총 RPM·TPM과 프로세스 수를 확인하고 Chat과 API 할당량을 합산한다. 확인되지 않은 값이 있으면 shadow를 유지한다. 이후 공개 오류 fixture와 실제 iOS의 재시도 동작을 확인한다.
+rollback은 새 명령 접수 flag를 false로 되돌리는 것부터 시작한다. 이미 접수된 명령이나 미ACK 완료가 있으면 API 완료 소비자와 Chat 명령 consumer·assessment projector를 유지하여 모두 drain한 뒤 schema downgrade를 검토한다. pending 또는 미ACK 명령이 남은 상태에서는 migration을 되돌리지 않는다.
+
+`CHAT_HISTORY_BATCH_ENABLED`를 켜기 전에 원격에 보존된 과거 결과 중 compact UTF-8 본문이 48 KiB를 넘는 항목을 조사하고 처리 방침을 확정한다. flag가 true일 때 point fallback은 없으므로 이 조사를 로컬 신규 데이터 검사로 대신하지 않는다. 공개 오류 fixture와 실제 iOS의 message·opening·end·retry 흐름도 원격 환경에서 확인한다.
+
+운영 강제 적용 전에 제공자·키·할당량 그룹별 총 RPM·TPM과 프로세스 수를 확인하고 Chat과 API 할당량을 합산한다. 확인되지 않은 값이 있으면 shadow를 유지한다.
