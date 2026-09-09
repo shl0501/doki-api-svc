@@ -201,3 +201,17 @@ end requests and ended calls therefore do not block observation of already
 accepted generation. New message/opening admission retains its lifecycle gate.
 Cursor validation and upstream owner/run selection are unchanged. This read
 path does not create jobs, turns, rooms, or finalization effects.
+
+### Actual downstream send deadlines
+
+Request logging and security headers use direct ASGI send wrappers. They do not
+insert `BaseHTTPMiddleware` response channels between the managed SSE response
+and the server send. The existing relay deadline therefore covers the actual
+server send, and its request lease remains owned while that send is blocked.
+Header/body/final-send regressions exercise the full application middleware
+stack with both ASGI response paths and no client disconnect. Request logging
+still records response-start latency, not total stream duration.
+
+These application tests establish bounded request cleanup; actual TCP transport
+closure is checked separately by the no-read probe and must not be inferred
+from released application counters alone.
