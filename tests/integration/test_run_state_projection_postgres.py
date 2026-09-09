@@ -28,7 +28,7 @@ async def test_twenty_concurrent_state_versions_leave_only_latest_snapshot(pg_fa
         assert row.state_version == 20 and row.used_turns == 20 and row.applied_through_turn == 0
 
 
-async def test_projection_migration_backfills_only_exact_prior_ready_receipts(pg_factory):
+async def test_projection_migration_is_ddl_only_and_recovery_backfills_exact_receipts(pg_factory):
     turn_id, base = await seed_event(pg_factory)
     async with pg_factory() as db:
         await apply_run_event(db, RunEventV1.parse(base))
@@ -43,6 +43,9 @@ async def test_projection_migration_backfills_only_exact_prior_ready_receipts(pg
         await conn.run_sync(lambda connection: apply(connection, 'downgrade'))
         await conn.run_sync(lambda connection: apply(connection, 'upgrade'))
     async with pg_factory() as db:
+        from app.services.conversation.run_marker_recovery import backfill_committed_markers
+        assert (await db.get(ChatStreamTurn, turn_id)).committed_turn_no is None
+        assert (await backfill_committed_markers(db, base['runId'], limit=1))[0] == 1
         assert (await db.get(ChatStreamTurn, turn_id)).committed_turn_no == 1
         await apply_run_event(db, state_event(base))
         await db.commit()

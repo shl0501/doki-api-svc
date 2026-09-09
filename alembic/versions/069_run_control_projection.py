@@ -27,14 +27,6 @@ def upgrade():
     op.create_index('ix_chat_stream_turn_run_committed', 'chat_stream_turn', ['chat_svc_run_id', 'committed_turn_no'])
     op.create_index('uq_run_event_state_version', 'chat_run_event_receipt', ['run_id', 'state_version'],
         unique=True, postgresql_where=sa.text('job_id IS NULL'), sqlite_where=sa.text('job_id IS NULL'))
-    # Earlier READY receipts already proved exact turn identity; no inference
-    # from local history order or timestamps is permitted for legacy rows.
-    op.execute(sa.text("""UPDATE chat_stream_turn AS t SET committed_turn_no = r.turn_no
-        FROM chat_run_event_receipt AS r
-        WHERE t.committed_turn_no IS NULL AND t.status = 'completed'
-        AND r.state = 'applied' AND r.turn_no >= 0
-        AND t.chat_svc_run_id = r.run_id AND t.generation_job_id = r.job_id
-        AND t.generation_attempt = r.attempt AND CAST(t.terminal_event_id AS TEXT) = r.terminal_event_id"""))
 
 
 def downgrade():

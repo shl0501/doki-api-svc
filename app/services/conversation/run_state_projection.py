@@ -30,6 +30,9 @@ async def advance_applied_cursor(db, run_id):
 
 async def completion_projection_due(db, run_id, *, required_turn_no=None):
     from app.config import get_settings
+    from app.services.conversation.run_marker_recovery import backfill_committed_markers
+    if await db.get(Control, run_id) is not None or get_settings().chat_run_events_enabled:
+        await backfill_committed_markers(db, run_id, limit=CURSOR_BATCH)
     control = await advance_applied_cursor(db, run_id)
     if control is None and not get_settings().chat_run_events_enabled:
         return None

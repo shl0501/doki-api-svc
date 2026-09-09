@@ -79,8 +79,8 @@ State events only wake existing completion work. They do not fabricate settlemen
 axes, progression, or call-end effects. Normal check removal is a later step.
 
 Legacy completed references without a trusted committed turn number must be
-recovered before enabling receipt-driven completion. Migration 069 backfills only
-exact prior applied READY receipt references; it never infers turn order from
+recovered before enabling receipt-driven completion. Migration 069 only adds schema. Completion recovery backfills at most 100
+exact prior applied READY receipt references per invocation; it is restartable and never infers turn order from
 history timestamps. Canonical READY reconciliation records the source turn number
 when available. Unknown old references remain a rollout gate.
 
