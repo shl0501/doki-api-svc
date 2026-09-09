@@ -358,9 +358,11 @@ API 정책이 턴 소진을 확인한 뒤 명시적 FINALIZE를 보내는 동작
 
 상태 확인은 `GET /v1/runs/{run_id}/lifecycle-status`의 작은 고정 응답을 사용한다. 전체 대화 이력을 읽지 않는다. Chat의 내부 명령·상태·완료 경로는 기존 DB pool과 유한 실행기에서 처리하며, 요청 64KiB·완료 결과 16KiB·claim 응답 384KiB·claim 묶음 20개로 제한한다. 완료 lease는 120초이며 전역 순번 커서를 사용하지 않으므로 늦게 커밋한 결과를 건너뛰지 않는다.
 
+검증된 완료를 받은 API가 아직 복구 중인 생성 참조 때문에 `GENERATION_PENDING`을 영속화하면, 로컬 lease 해제와 무효과 상태를 다시 확인한 뒤 `POST /internal/lifecycle-completions:release`로 동일 token·version·digest를 반환한다. Chat은 현재의 만료 전 token과 정확히 일치할 때만 완료 claim을 해제하고 기존 `available_at`에 1초 지연을 기록한다. 따라서 정상적인 부분 복구는 120초 장애 lease를 기다리지 않고 이미 준비된 다른 완료 뒤에서 다시 전달된다. release 응답 유실은 ACK로 취급하지 않으며, API 취소·예외·신원 불일치·이미 반영된 결과는 release하지 않아 기존 crash 복구 경계를 유지한다.
+
 일시적 실행 실패는 재시도 시각과 오류 코드를 영속화하며 입력 차단을 해제하지 않는다. 미ACK 결과는 복구를 위해 유지하고, 미ACK 명령이 10,000개에 도달하면 새 명령 접수를 제한한다. 동일 명령 재조회와 기존 작업의 실행·claim·ACK는 계속 허용한다. ACK 후 운영용 결과 본문과 API 요청은 압축하고, 늦은 재시도가 중복 효과를 만들지 않도록 최소 식별자는 보존한다. 대화 원문은 Chat의 정본 보존 정책을 따른다.
 
-API의 결과 반영 잠금 순서는 회원·캐릭터 → 통화 → 통화 의도 → run이다. Chat은 aggregate → run → command 순서를 지키며, generation job이나 projector 잠금을 run 잠금 아래에서 새로 획득하지 않는다. 프로세스 메모리의 완료 작업 등록은 실제 작업이 끝난 뒤 제거한다. HTTP 관찰자 취소가 실행 중 DB 작업의 자원 소유권을 먼저 해제할 수 없다.
+API의 결과 반영 잠금 순서는 회원·캐릭터 → 통화 → 통화 의도 → run이다. Chat은 aggregate → run → command 순서를 지키며, generation job이나 projector 잠금을 run 잠금 아래에서 새로 획득하지 않는다. API의 완료 소비자 수는 `call_finalization_concurrency`와 같은 고정값이며 각 소비자는 한 번에 결과 하나만 claim한다. 일반 정산 작업과 완료 소비자는 동일한 실행 budget을 공유하므로 소비자 수만큼 새 permit을 만들지 않는다. 프로세스 메모리의 완료 작업 등록은 실제 작업이 끝난 뒤 제거한다. HTTP 관찰자 취소가 실행 중 DB 작업의 자원 소유권을 먼저 해제할 수 없다.
 
 ## History And Rollout
 

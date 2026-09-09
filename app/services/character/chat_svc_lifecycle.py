@@ -121,6 +121,20 @@ class Completion(StrictBody):
         }
 
 
+class CompletionReference(StrictBody):
+    operationId: Token
+    claimToken: UUID
+    resultVersion: Literal[1]
+    resultDigest: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
+
+    @model_validator(mode="before")
+    @classmethod
+    def strict_version(cls, value):
+        if isinstance(value, dict) and type(value.get("resultVersion")) is not int:
+            raise ValueError("result version must be an integer")
+        return value
+
+
 class LifecycleStatus(StrictBody):
     runId: Token
     characterUid: UUID
@@ -270,3 +284,32 @@ async def acknowledge_references(references):
     ):
         raise LifecycleTransportError("invalid acknowledgement")
     return tuple(acknowledged)
+
+
+async def release_references(references):
+    if not references:
+        return ()
+    if len(references) > 20:
+        raise LifecycleTransportError("too many completion releases")
+    try:
+        releases = [
+            CompletionReference.model_validate(reference).model_dump(mode="json")
+            for reference in references
+        ]
+    except ValueError as exc:
+        raise LifecycleTransportError("invalid completion release") from exc
+    body = await _request(
+        "/internal/lifecycle-completions:release",
+        {"releases": releases},
+        max_bytes=16 * 1024,
+    )
+    released = body.get("released")
+    expected = {reference["operationId"] for reference in releases}
+    if (
+        set(body) != {"released"}
+        or not isinstance(released, list)
+        or any(not isinstance(value, str) or value not in expected for value in released)
+        or len(set(released)) != len(released)
+    ):
+        raise LifecycleTransportError("invalid completion release")
+    return tuple(released)

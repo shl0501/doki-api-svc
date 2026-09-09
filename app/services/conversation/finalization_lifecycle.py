@@ -281,6 +281,43 @@ async def flush_acknowledgements(session_factory):
         await db.commit()
 
 
+async def release_deferred_completion(session_factory, *, claim, event):
+    """Release only the remote claim whose local generation wait is durable."""
+    from app.services.conversation import finalization_worker as worker
+
+    async with worker._session(session_factory) as db:
+        row = await db.get(Run, claim.identity.run_id)
+        eligible = row is not None and (
+            row.lifecycle_operation_id,
+            row.lifecycle_command_kind,
+            row.state,
+            row.last_error_code,
+            row.attempt_count,
+        ) == (
+            event.operationId,
+            event.commandKind,
+            "pending",
+            "GENERATION_PENDING",
+            claim.attempt_count,
+        )
+        eligible = eligible and (
+            row.lease_token is None
+            and row.claimed_version is None
+            and row.lifecycle_result_digest is None
+            and row.lifecycle_applied_at is None
+            and row.lifecycle_ack_pending_token is None
+            and row.lifecycle_acknowledged_at is None
+        )
+    if not eligible:
+        return False
+    try:
+        released = await transport.release_references((event.acknowledgement(),))
+    except transport.LifecycleTransportError:
+        logger.warning("lifecycle.release_failed error_type=LifecycleTransportError")
+        return False
+    return event.operationId in released
+
+
 async def dispatch_claim(session_factory, claim):
     from app.services.conversation import finalization_worker as worker
 
@@ -409,9 +446,13 @@ async def _process_completion(session_factory, event, *, attempt=None):
             session_factory, claim, confirmed_closed=True
         )
         if sweep.unfinished:
-            await worker._retry(
+            outcome = await worker._retry(
                 session_factory, claim, "GENERATION_PENDING", next_due=sweep.next_due
             )
+            if outcome is AttemptOutcome.DEFERRED:
+                await release_deferred_completion(
+                    session_factory, claim=claim, event=event
+                )
             if attempt is not None:
                 attempt.outcome = "deferred"
                 attempt.reason = "generation_pending"
@@ -421,12 +462,18 @@ async def _process_completion(session_factory, event, *, attempt=None):
                 db, claim=claim, event=event, now=worker.now()
             )
             await db.commit()
+        if outcome is AttemptOutcome.DEFERRED:
+            await release_deferred_completion(session_factory, claim=claim, event=event)
         owner = worker._worker_for(session_factory)
         if owner is not None:
             owner.notify(event.runId)
         if attempt is not None:
             attempt.outcome = outcome.value
-            attempt.reason = None
+            attempt.reason = (
+                "generation_pending"
+                if outcome is AttemptOutcome.DEFERRED
+                else None
+            )
         return outcome in (AttemptOutcome.SUCCEEDED, AttemptOutcome.NOT_EXHAUSTED)
     except asyncio.CancelledError:
         if attempt is not None and attempt.purpose is not None:
@@ -443,7 +490,7 @@ async def _process_completion(session_factory, event, *, attempt=None):
         return False
 
 
-async def consume_completions(session_factory, *, poll_seconds):
+async def consume_completions(session_factory, *, poll_seconds, flush_acks=True):
     """One finite batch, shared execution budget, then release every event object.
 
     Runs even after the rollout flag is disabled if durable commands exist.
@@ -453,89 +500,89 @@ async def consume_completions(session_factory, *, poll_seconds):
 
     while True:
         had_work = False
+        budget = worker._execution_budget()
+        acquire_started = time.monotonic()
+        metric = None
         try:
-            await flush_acknowledgements(session_factory)
-            async with worker._session(session_factory) as db:
-                pending = await db.scalar(
-                    select(Run.run_id)
-                    .where(
-                        Run.lifecycle_operation_id.is_not(None),
-                        Run.lifecycle_acknowledged_at.is_(None),
+            # Every DB and HTTP step is inside the same execution budget. Only
+            # one fixed receiver flushes ACKs, preventing a duplicate batch herd.
+            async with budget.permit():
+                acquired_at = time.monotonic()
+                if flush_acks:
+                    await flush_acknowledgements(session_factory)
+                async with worker._session(session_factory) as db:
+                    pending = await db.scalar(
+                        select(Run.run_id)
+                        .where(
+                            Run.lifecycle_operation_id.is_not(None),
+                            Run.lifecycle_acknowledged_at.is_(None),
+                        )
+                        .limit(1)
                     )
-                    .limit(1)
-                )
-            if pending is not None:
-                # Taking capacity before remote claim avoids leasing a batch while
-                # waiting for an execution slot owned by ordinary work.
-                budget = worker._execution_budget()
-                acquire_started = time.monotonic()
-                metric = None
-                try:
-                    async with budget.permit():
-                        acquired_at = time.monotonic()
-                        claim_started = acquired_at
-                        events = await transport.claim_completions(limit=1)
-                        claim_ms = max(
-                            0.0, (time.monotonic() - claim_started) * 1000
-                        )
-                        had_work = bool(events)
-                        try:
-                            for event in events:
-                                attempt = _CompletionAttempt()
-                                execution_started = time.monotonic()
-                                execution_ms = None
-                                try:
-                                    async with asyncio.timeout(60):
-                                        applied = await _process_completion(
-                                            session_factory, event, attempt=attempt
-                                        )
-                                    execution_ms = max(
-                                        0.0,
-                                        (time.monotonic() - execution_started) * 1000,
+                if pending is not None:
+                    claim_started = time.monotonic()
+                    events = await transport.claim_completions(limit=1)
+                    claim_ms = max(0.0, (time.monotonic() - claim_started) * 1000)
+                    had_work = bool(events)
+                    event = None
+                    try:
+                        for event in events:
+                            attempt = _CompletionAttempt()
+                            execution_started = time.monotonic()
+                            execution_ms = None
+                            try:
+                                async with asyncio.timeout(60):
+                                    applied = await _process_completion(
+                                        session_factory, event, attempt=attempt
                                     )
-                                    if applied:
-                                        await flush_acknowledgements(session_factory)
-                                except TimeoutError:
-                                    attempt.outcome = "timeout"
-                                    attempt.reason = "completion_apply_timeout"
-                                    raise
-                                finally:
-                                    if attempt.purpose is not None:
-                                        metric = (
-                                            attempt,
-                                            max(
-                                                0.0,
-                                                (acquired_at - acquire_started) * 1000,
-                                            ),
-                                            claim_ms,
-                                            execution_ms
-                                            if execution_ms is not None
-                                            else max(
-                                                0.0,
-                                                (time.monotonic() - execution_started)
-                                                * 1000,
-                                            ),
-                                        )
-                        finally:
-                            events = ()
-                finally:
-                    if metric is not None:
-                        attempt, acquire_wait_ms, claim_ms, execution_ms = metric
-                        worker.completion_events.append(
-                            worker.CompletionExecutionEvent(
-                                purpose=attempt.purpose,
-                                active=budget.active,
-                                waiting=budget.waiting,
-                                acquire_wait_ms=acquire_wait_ms,
-                                claim_ms=claim_ms,
-                                execution_ms=execution_ms,
-                                outcome=attempt.outcome,
-                                reason=attempt.reason,
-                            )
-                        )
+                                execution_ms = max(
+                                    0.0,
+                                    (time.monotonic() - execution_started) * 1000,
+                                )
+                                if applied and flush_acks:
+                                    await flush_acknowledgements(session_factory)
+                            except TimeoutError:
+                                attempt.outcome = "timeout"
+                                attempt.reason = "completion_apply_timeout"
+                                raise
+                            finally:
+                                if attempt.purpose is not None:
+                                    metric = (
+                                        attempt,
+                                        max(
+                                            0.0,
+                                            (acquired_at - acquire_started) * 1000,
+                                        ),
+                                        claim_ms,
+                                        execution_ms
+                                        if execution_ms is not None
+                                        else max(
+                                            0.0,
+                                            (time.monotonic() - execution_started)
+                                            * 1000,
+                                        ),
+                                    )
+                    finally:
+                        event = None
+                        events = ()
         except asyncio.CancelledError:
             raise
         except Exception as exc:
             logger.warning("lifecycle.receive_failed error_type=%s", type(exc).__name__)
             had_work = False
+        finally:
+            if metric is not None:
+                attempt, acquire_wait_ms, claim_ms, execution_ms = metric
+                worker.completion_events.append(
+                    worker.CompletionExecutionEvent(
+                        purpose=attempt.purpose,
+                        active=budget.active,
+                        waiting=budget.waiting,
+                        acquire_wait_ms=acquire_wait_ms,
+                        claim_ms=claim_ms,
+                        execution_ms=execution_ms,
+                        outcome=attempt.outcome,
+                        reason=attempt.reason,
+                    )
+                )
         await asyncio.sleep(0 if had_work else poll_seconds)

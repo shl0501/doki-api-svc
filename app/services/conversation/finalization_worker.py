@@ -818,12 +818,21 @@ class FinalizationWorker:
 
     async def _run(self):
         from app.services.conversation.finalization_lifecycle import consume_completions
+
         async with asyncio.TaskGroup() as group:
-            for index in range(get_settings().call_finalization_concurrency):
+            concurrency = get_settings().call_finalization_concurrency
+            for index in range(concurrency):
                 group.create_task(self._consume(), name=f"call-finalization-{index}")
             group.create_task(self._observe_changes(), name="call-finalization-observers")
-            group.create_task(consume_completions(self.session_factory, poll_seconds=self.poll_seconds),
-                              name="call-lifecycle-completions")
+            for index in range(concurrency):
+                group.create_task(
+                    consume_completions(
+                        self.session_factory,
+                        poll_seconds=self.poll_seconds,
+                        flush_acks=index == 0,
+                    ),
+                    name=f"call-lifecycle-completions-{index}",
+                )
 
     async def _consume(self):
         prefer_session = False

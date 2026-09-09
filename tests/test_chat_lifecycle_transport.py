@@ -1,6 +1,7 @@
 """Wire responses are bounded and verified before they become completion proof."""
 
 import asyncio
+import json
 
 import httpx
 import pytest
@@ -57,6 +58,53 @@ async def test_claim_is_service_authenticated_without_member_impersonation(
 
     connection(handler)
     assert await transport.claim_completions(limit=1) == (event,)
+
+
+async def test_release_uses_exact_bounded_reference_contract(db, connection):
+    identity, _, _, body = await prepared(db)
+    event = await completion_for(db, identity, body)
+    reference = event.acknowledgement()
+
+    def handler(request):
+        assert request.headers["X-RQC-Internal-Token"] == "unit-internal-token"
+        assert "X-User-Id" not in request.headers
+        assert request.url.path == "/internal/lifecycle-completions:release"
+        assert json.loads(request.content) == {"releases": [reference]}
+        return httpx.Response(200, json={"released": [event.operationId]})
+
+    connection(handler)
+    assert await transport.release_references((reference,)) == (event.operationId,)
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        {"released": [], "extra": True},
+        {"released": ["foreign-operation"]},
+        {"released": ["duplicate", "duplicate"]},
+        {"released": "operation"},
+    ],
+)
+async def test_release_rejects_non_exact_responses(db, connection, response):
+    identity, _, _, body = await prepared(db)
+    event = await completion_for(db, identity, body)
+    connection(lambda _: httpx.Response(200, json=response))
+    with pytest.raises(transport.LifecycleTransportError):
+        await transport.release_references((event.acknowledgement(),))
+
+
+async def test_release_rejects_unbounded_or_non_exact_references(db, connection):
+    identity, _, _, body = await prepared(db)
+    event = await completion_for(db, identity, body)
+    reference = event.acknowledgement()
+    connection(lambda _: pytest.fail("invalid release must not reach transport"))
+
+    with pytest.raises(transport.LifecycleTransportError):
+        await transport.release_references(tuple(reference for _ in range(21)))
+    with pytest.raises(transport.LifecycleTransportError):
+        await transport.release_references(({**reference, "extra": True},))
+    with pytest.raises(transport.LifecycleTransportError):
+        await transport.release_references(({**reference, "resultVersion": True},))
 
 
 @pytest.mark.parametrize(

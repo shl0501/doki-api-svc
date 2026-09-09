@@ -2,8 +2,10 @@
 
 import asyncio
 import copy
+import gc
 import hashlib
 import json
+import weakref
 from datetime import timedelta
 from uuid import uuid4
 
@@ -489,6 +491,250 @@ async def test_completion_consumer_apply_error_releases_capacity_and_records_err
     assert metric.reason == "completion_apply_error"
     assert metric.active == 0 and metric.waiting == 0
     assert worker._execution_budget().active == 0
+
+
+async def test_generation_pending_is_committed_before_release_and_lost_response_is_safe(
+    db_session_factory, monkeypatch
+):
+    from app.services.character import chat_svc_lifecycle as transport
+    from app.services.chat_stream.reconcile_schedule import SweepResult
+    from app.services.conversation import finalization_worker as worker
+
+    async with db_session_factory() as db:
+        identity, _, _, body = await prepared(db)
+        event = await completion_for(db, identity, body)
+
+    async def unfinished(*_args, **_kwargs):
+        return SweepResult(True, NOW + timedelta(seconds=30))
+
+    release_started = False
+
+    async def lost_release(references):
+        nonlocal release_started
+        assert references == (event.acknowledgement(),)
+        async with db_session_factory() as fresh:
+            row = await fresh.get(ChatRunFinalization, identity.run_id)
+            assert row.state == "pending"
+            assert row.last_error_code == "GENERATION_PENDING"
+            assert row.lease_token is None
+            assert row.lifecycle_result_digest is None
+            assert row.lifecycle_ack_pending_token is None
+        release_started = True
+        raise transport.LifecycleTransportError("lost response")
+
+    monkeypatch.setattr(worker, "_completed_turns_available", unfinished)
+    monkeypatch.setattr(transport, "release_references", lost_release)
+    assert not await lifecycle._process_completion(db_session_factory, event)
+    assert release_started
+
+    async with db_session_factory() as db:
+        row = await db.get(ChatRunFinalization, identity.run_id)
+        assert row.state == "pending"
+        assert row.last_error_code == "GENERATION_PENDING"
+        assert row.lifecycle_result_digest is None
+        assert row.lifecycle_ack_pending_token is None
+        assert await db.scalar(
+            select(func.count()).select_from(MemberStageSettlement)
+        ) == 0
+        assert await db.scalar(select(func.count()).select_from(ChattingHistory)) == 0
+
+
+async def test_distinct_completion_consumers_share_fixed_budget_and_release_all_capacity(
+    db_session_factory, monkeypatch
+):
+    from app.config import get_settings
+    from app.services.character import chat_svc_lifecycle as transport
+    from app.services.conversation import finalization_worker as worker
+
+    async with db_session_factory() as db:
+        identity, _, _, body = await prepared(db)
+        original = await completion_for(db, identity, body)
+
+    monkeypatch.setattr(get_settings(), "call_finalization_concurrency", 4)
+    monkeypatch.setattr(worker, "_execution", None)
+    monkeypatch.setattr(worker, "_execution_loop", None)
+    remaining = [
+        original.model_copy(update={"operationId": f"unknown-{index}"})
+        for index in range(4)
+    ]
+    entered = asyncio.Queue()
+    release = asyncio.Event()
+    active = maximum = 0
+
+    async def claim_completions(*, limit):
+        assert limit == 1
+        return (remaining.pop(),) if remaining else ()
+
+    async def process_completion(_factory, event, *, attempt):
+        nonlocal active, maximum
+        attempt.purpose = "end"
+        active += 1
+        maximum = max(maximum, active)
+        await entered.put(event.operationId)
+        try:
+            await release.wait()
+            return False
+        finally:
+            active -= 1
+
+    async def no_ack(_references):
+        pytest.fail("unknown completions must not be acknowledged")
+
+    monkeypatch.setattr(transport, "claim_completions", claim_completions)
+    monkeypatch.setattr(transport, "acknowledge_references", no_ack)
+    monkeypatch.setattr(lifecycle, "_process_completion", process_completion)
+    consumers = [
+        asyncio.create_task(
+            lifecycle.consume_completions(db_session_factory, poll_seconds=0.01)
+        )
+        for _ in range(4)
+    ]
+    observed = set()
+    try:
+        for _ in range(4):
+            observed.add(await asyncio.wait_for(entered.get(), 1))
+        assert len(observed) == 4 and maximum == 4
+        release.set()
+        async with asyncio.timeout(1):
+            while active:
+                await asyncio.sleep(0)
+    finally:
+        release.set()
+        for consumer in consumers:
+            consumer.cancel()
+        await asyncio.gather(*consumers, return_exceptions=True)
+
+    budget = worker._execution_budget()
+    assert not remaining and active == 0
+    assert budget.active == 0 and budget.waiting == 0
+
+
+async def test_parallel_receivers_send_one_ack_batch_inside_shared_capacity(
+    db_session_factory, monkeypatch
+):
+    from app.config import get_settings
+    from app.services.character import chat_svc_lifecycle as transport
+    from app.services.conversation import finalization_worker as worker
+
+    async with db_session_factory() as db:
+        identity, _, _, body = await prepared(db)
+        event = await completion_for(db, identity, body)
+        claim, _ = await lifecycle.claim_completion(
+            db, event=event, now=NOW + timedelta(seconds=3), lease_seconds=90
+        )
+        assert await lifecycle.apply_completion(
+            db, claim=claim, event=event, now=NOW + timedelta(seconds=4)
+        ) == "succeeded"
+        await db.commit()
+
+    monkeypatch.setattr(get_settings(), "call_finalization_concurrency", 4)
+    monkeypatch.setattr(worker, "_execution", None)
+    monkeypatch.setattr(worker, "_execution_loop", None)
+    release = asyncio.Event()
+    all_transport_active = asyncio.Event()
+    ack_committed = asyncio.Event()
+    active = maximum = ack_requests = 0
+
+    async def hold_transport():
+        nonlocal active, maximum
+        active += 1
+        maximum = max(maximum, active)
+        if active == 4:
+            all_transport_active.set()
+        try:
+            await release.wait()
+        finally:
+            active -= 1
+
+    async def acknowledge_references(references):
+        nonlocal ack_requests
+        ack_requests += 1
+        assert references == (event.acknowledgement(),)
+        await hold_transport()
+        return (event.operationId,)
+
+    async def claim_completions(*, limit):
+        assert limit == 1
+        await hold_transport()
+        return ()
+
+    monkeypatch.setattr(transport, "acknowledge_references", acknowledge_references)
+    monkeypatch.setattr(transport, "claim_completions", claim_completions)
+    original_flush = lifecycle.flush_acknowledgements
+
+    async def flush_acknowledgements(session_factory):
+        await original_flush(session_factory)
+        if ack_requests:
+            ack_committed.set()
+
+    monkeypatch.setattr(lifecycle, "flush_acknowledgements", flush_acknowledgements)
+    consumers = [
+        asyncio.create_task(
+            lifecycle.consume_completions(
+                db_session_factory,
+                poll_seconds=0.01,
+                flush_acks=index == 0,
+            )
+        )
+        for index in range(4)
+    ]
+    try:
+        await asyncio.wait_for(all_transport_active.wait(), 1)
+        budget = worker._execution_budget()
+        assert active == maximum == budget.active == 4
+        assert ack_requests == 1
+        release.set()
+        await asyncio.wait_for(ack_committed.wait(), 1)
+        async with asyncio.timeout(1):
+            while active:
+                await asyncio.sleep(0)
+    finally:
+        release.set()
+        for consumer in consumers:
+            consumer.cancel()
+        await asyncio.gather(*consumers, return_exceptions=True)
+
+    assert ack_requests == 1
+    assert worker._execution_budget().active == 0
+
+
+async def test_unknown_completion_event_is_released_from_consumer_memory(
+    db_session_factory, monkeypatch
+):
+    from app.services.character import chat_svc_lifecycle as transport
+
+    async with db_session_factory() as db:
+        identity, _, _, body = await prepared(db)
+        original = await completion_for(db, identity, body)
+    holder = [original.model_copy(update={"operationId": "unknown-operation"})]
+    retained = weakref.ref(holder[0])
+    claimed_empty = asyncio.Event()
+
+    async def claim_completions(*, limit):
+        assert limit == 1
+        if holder:
+            return (holder.pop(),)
+        claimed_empty.set()
+        return ()
+
+    async def no_ack(_references):
+        pytest.fail("unknown completion must not be acknowledged")
+
+    monkeypatch.setattr(transport, "claim_completions", claim_completions)
+    monkeypatch.setattr(transport, "acknowledge_references", no_ack)
+    consumer = asyncio.create_task(
+        lifecycle.consume_completions(
+            db_session_factory, poll_seconds=0.01, flush_acks=False
+        )
+    )
+    try:
+        await asyncio.wait_for(claimed_empty.wait(), 1)
+        gc.collect()
+        assert retained() is None
+    finally:
+        consumer.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await consumer
 
 
 async def test_receiver_can_win_before_acceptance_response_without_reopening_call(db):

@@ -339,6 +339,52 @@ async def test_worker_recovers_committed_request_without_wake(
         await worker.stop()
 
 
+async def test_worker_starts_and_drains_fixed_completion_consumers(
+    db_session_factory, monkeypatch
+):
+    from app.config import get_settings
+    from app.services.conversation import finalization_lifecycle as lifecycle
+    from app.services.conversation import finalization_worker as worker_module
+
+    monkeypatch.setattr(get_settings(), "call_finalization_concurrency", 4)
+    started = {"ordinary": 0, "completion": 0, "observer": 0}
+    stopped = {"ordinary": 0, "completion": 0, "observer": 0}
+    completion_flush_flags = []
+    all_completions_started = asyncio.Event()
+
+    async def block(kind):
+        started[kind] += 1
+        if started["completion"] == 4:
+            all_completions_started.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            stopped[kind] += 1
+
+    runner = worker_module.FinalizationWorker(db_session_factory, poll_seconds=0.01)
+    monkeypatch.setattr(runner, "_consume", lambda: block("ordinary"))
+    monkeypatch.setattr(runner, "_observe_changes", lambda: block("observer"))
+
+    async def consume_completions(_factory, *, poll_seconds, flush_acks):
+        assert poll_seconds == 0.01
+        completion_flush_flags.append(flush_acks)
+        await block("completion")
+
+    monkeypatch.setattr(lifecycle, "consume_completions", consume_completions)
+    runner.start()
+    runner.start()
+    try:
+        await asyncio.wait_for(all_completions_started.wait(), 1)
+        assert started == {"ordinary": 4, "completion": 4, "observer": 1}
+        assert sorted(completion_flush_flags) == [False, False, False, True]
+    finally:
+        await runner.stop()
+
+    assert stopped == started
+    assert runner._task is None
+    assert worker_module._worker_for(db_session_factory) is None
+
+
 async def test_remote_success_local_commit_failure_stays_retryable(
     db_session_factory, monkeypatch
 ):
@@ -511,7 +557,9 @@ async def test_process_stop_after_cancelled_waiter_recovers_by_expired_lease(
     )
     assert cancelled_event.purpose == "end"
     assert cancelled_event.active < w.get_settings().call_finalization_concurrency
-    assert cancelled_event.waiting == 0
+    assert cancelled_event.waiting <= w.get_settings().call_finalization_concurrency
+    assert w._execution_budget().active == 0
+    assert w._execution_budget().waiting == 0
     assert cancelled_event.reason == "lifecycle_execution_cancelled"
     # Match the real lifespan's process-stop boundary: close its pool as well.
     await engine.dispose()
