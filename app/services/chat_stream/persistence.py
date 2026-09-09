@@ -201,7 +201,7 @@ async def _persist_terminal_locked(
             turn=turn,
             room=room,
             kind=kind,
-            texts=_output_texts(frame.data),
+            segment_count=len(_output_texts(frame.data)),
             occurred_at=occurred_at,
         )
     changed = await ChatStreamLedger.mark_terminal(
@@ -302,7 +302,7 @@ async def _insert_output_ready_history(
     turn: ChatStreamTurn,
     room: ChattingRoom,
     kind: StreamOperationKind,
-    texts: list[str],
+    segment_count: int,
     occurred_at: datetime,
 ) -> None:
     if kind is StreamOperationKind.MESSAGE:
@@ -319,7 +319,7 @@ async def _insert_output_ready_history(
         await db.flush()
 
     final_character_row: ChattingHistory | None = None
-    for segment_index, _output_text in enumerate(texts):
+    for segment_index in range(segment_count):
         final_character_row = ChattingHistory(
             chatting_room_id=room.id,
             sender_type="character",
@@ -330,7 +330,9 @@ async def _insert_output_ready_history(
             occurred_at=occurred_at,
         )
         db.add(final_character_row)
-        await db.flush()
+        if (segment_index + 1) % 256 == 0:
+            await db.flush()
+    await db.flush()
 
     assert final_character_row is not None
     await advance_last_chatting(db, room, final_character_row)
@@ -366,3 +368,36 @@ def _required_retryable(data: dict[str, object]) -> bool:
     if not isinstance(retryable, bool):
         raise InvalidTerminalEvent("FAILURE_RETRYABLE_INVALID")
     return retryable
+
+
+async def terminal_is_applied(
+    db: AsyncSession,
+    *,
+    turn_id: str,
+    frame: NormalizedStreamFrame,
+    member_id: int,
+    character_id: int,
+    run_id: str,
+) -> bool:
+    """Check the exact committed terminal identity before public delivery.
+
+    A sweep may skip a leased row, retire an absent request, or observe a newer
+    attempt. Its aggregate completion boolean cannot authorize this frame.
+    """
+    _validate_terminal_frame(frame)
+    turn = await db.get(ChatStreamTurn, turn_id)
+    if turn is None or (
+        turn.member_id, turn.character_id, turn.chat_svc_run_id,
+        turn.generation_job_id, turn.generation_attempt, turn.terminal_event_id,
+    ) != (
+        member_id, character_id, run_id,
+        frame.generation_job_id, frame.attempt, frame.event_id,
+    ):
+        return False
+    if frame.event == "output_ready":
+        return turn.status == StreamTurnStatus.COMPLETED
+    return (
+        turn.status == StreamTurnStatus.FAILED
+        and turn.failure_code == frame.data.get("errorCode")
+        and turn.failure_retryable is frame.data.get("retryable")
+    )

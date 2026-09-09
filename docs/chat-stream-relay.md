@@ -39,10 +39,10 @@ ledger write is added.
 
 Acceptance, immutable attempt-targeted retries, frame contents/order, audio
 resolution and terminal reconciliation remain on the existing route path.
-Terminal frames remain behind the existing reconciliation await. The existing
-best-effort reconciliation exception policy is unchanged: an ordinary lookup
-failure may still emit terminal and leave recovery to the durable sweep. Strict
-receipt-commit-before-terminal behavior is a later migration.
+Terminal frames remain behind the existing reconciliation await. Reconciliation now requires a successful result and an exact committed local
+member/character/run/job/attempt/terminal/status match. Lookup or apply failures
+close the stream without a terminal, preserving recovery on the same turn.
+An HTTP 200 stream start alone is not terminal success.
 
 Disabling the flag affects newly constructed process capacity at restart. Drain
 existing responses before removing the compatible Chat producer. This flag does

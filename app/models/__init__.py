@@ -93,3 +93,5 @@ __all__ = [
 ]
 from app.models.chatting.chat_run_finalization import ChatRunFinalization
 from app.models.chatting.call_finalization_intent import CallFinalizationIntent
+
+from app.models.chatting.chat_run_event_receipt import ChatRunEventReceipt

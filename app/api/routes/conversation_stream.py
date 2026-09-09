@@ -34,6 +34,7 @@ from app.services.chat_stream.opening_audio import (
     OpeningAudioResolver,
     resolve_frame_audio,
 )
+from app.services.chat_stream.persistence import terminal_is_applied
 from app.services.chat_stream.retrieval import (
     reconcile_turns,
     refresh_for_dispatch,
@@ -490,23 +491,42 @@ async def _relay_frames(
     Chat's finite result so API history keeps the source event timestamp.
     """
 
-    async def _reconcile_terminal() -> None:
+    async def _reconcile_terminal(frame: NormalizedStreamFrame) -> bool:
+        from app.services.conversation.finalization_worker import _session
+
         try:
-            await reconcile_turns(
+            if get_settings().chat_run_events_enabled and frame.run_event is not None:
+                from app.services.conversation.run_event_application import apply_stream_receipt
+                return await apply_stream_receipt(
+                    AsyncSessionLocal, turn_id=turn_id, frame=frame,
+                    member_id=relay_state.member_id, character_id=relay_state.character_id,
+                    run_id=relay_state.run_id,
+                )
+            complete = await reconcile_turns(
                 AsyncSessionLocal,
                 member_id=relay_state.member_id,
                 run_id=relay_state.run_id,
                 turn_ids=[turn_id],
-                strict=False,
+                strict=True,
             )
+            if not complete:
+                return False
+            async with _session(AsyncSessionLocal) as db:
+                return await terminal_is_applied(
+                    db, turn_id=turn_id, frame=frame,
+                    member_id=relay_state.member_id,
+                    character_id=relay_state.character_id,
+                    run_id=relay_state.run_id,
+                )
         except Exception:
-            # The durable finalization sweep retries the same finite lookup. A
-            # transient read must not hide a terminal frame from the client.
+            # Leave the durable recovery intent intact. HTTP already started;
+            # closing without a terminal lets the same immutable turn reconnect.
             logger.warning(
-                "chat stream terminal reconciliation failed",
+                "chat stream terminal apply unavailable",
                 extra={"turn_id": turn_id},
                 exc_info=True,
             )
+            return False
 
     def _log_terminal(normalized: NormalizedStreamFrame) -> None:
         logger.info(
@@ -537,7 +557,8 @@ async def _relay_frames(
             # 준비된 오프닝은 첫 프레임이 곧 terminal 이다. 업스트림 EOF 를 기다리지
             # 않고 여기서 닫는다.
             if first_frame.terminal:
-                await _reconcile_terminal()
+                if not await _reconcile_terminal(first_frame):
+                    return
                 _log_terminal(first_frame)
             yield first_frame.raw
             if first_frame.terminal:
@@ -551,7 +572,8 @@ async def _relay_frames(
                     normalized, audio_resolver, turn_id=turn_id
                 )
             if normalized.terminal:
-                await _reconcile_terminal()
+                if not await _reconcile_terminal(normalized):
+                    return
                 _log_terminal(normalized)
             yield normalized.raw
             if normalized.terminal:

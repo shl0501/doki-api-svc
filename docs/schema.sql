@@ -653,3 +653,32 @@ CREATE INDEX ix_lifecycle_delivery_due ON chat_run_finalization (available_at, r
     WHERE state IN ('pending','running') AND lifecycle_dispatched_at IS NULL;
 CREATE INDEX ix_lifecycle_unacknowledged ON chat_run_finalization (run_id)
     WHERE lifecycle_operation_id IS NOT NULL AND lifecycle_acknowledged_at IS NULL;
+
+-- Canonical generation receipts (migration 067). Apply/history and ACK intent
+-- commit together. Retain identity rows after ACK; only metadata payload compacts.
+CREATE TABLE chat_run_event_receipt (
+    event_id VARCHAR(128) PRIMARY KEY,
+    run_id VARCHAR(128) NOT NULL,
+    job_id VARCHAR(128),
+    attempt BIGINT,
+    terminal_event_id VARCHAR(128),
+    state_version BIGINT NOT NULL,
+    turn_no BIGINT,
+    digest VARCHAR(64) NOT NULL,
+    schema_version BIGINT NOT NULL,
+    state VARCHAR(16) NOT NULL,
+    payload JSONB,
+    applied_at TIMESTAMPTZ,
+    ack_pending BOOLEAN DEFAULT false NOT NULL,
+    claim_token VARCHAR(128),
+    claim_until TIMESTAMPTZ,
+    next_due TIMESTAMPTZ DEFAULT now() NOT NULL,
+    error_code VARCHAR(64),
+    CONSTRAINT uq_run_event_generation UNIQUE(job_id, attempt, terminal_event_id),
+    CONSTRAINT ck_run_event_state CHECK (state IN ('deferred','applied','quarantined')),
+    CONSTRAINT ck_run_event_ack_applied CHECK (NOT ack_pending OR state = 'applied'),
+    CONSTRAINT ck_run_event_claim_pair CHECK ((claim_token IS NULL) = (claim_until IS NULL))
+);
+CREATE INDEX ix_run_event_ack_due ON chat_run_event_receipt(ack_pending, next_due);
+CREATE INDEX ix_run_event_apply_due ON chat_run_event_receipt(state, next_due);
+CREATE INDEX ix_run_event_run_turn ON chat_run_event_receipt(run_id, turn_no);

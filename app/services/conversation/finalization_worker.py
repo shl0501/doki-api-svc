@@ -819,8 +819,12 @@ class FinalizationWorker:
     async def _run(self):
         from app.services.conversation.finalization_lifecycle import consume_completions
 
+        from app.services.conversation.run_event_consumer import consume_events
+
         async with asyncio.TaskGroup() as group:
             concurrency = get_settings().call_finalization_concurrency
+            group.create_task(consume_events(self.session_factory, poll_seconds=self.poll_seconds),
+                              name="chat-run-event-consumer")
             for index in range(concurrency):
                 group.create_task(self._consume(), name=f"call-finalization-{index}")
             group.create_task(self._observe_changes(), name="call-finalization-observers")

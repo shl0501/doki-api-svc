@@ -221,8 +221,15 @@ async def test_route_error_keeps_identity_and_retry_uses_same_pending_api_turn(
         return "run-1"
 
     # Rejected admission has no source job; fixed target 1 is safe to retry.
-    async def generation_result(*args):
-        return 404, {}
+    async def generation_result(member_id, run_id, client_message_id):
+        if len(calls) < 2:
+            return 404, {}
+        result = _finite_generation(run_id=run_id, client_message_id=client_message_id,
+            ready=True, turn_no=0 if operation == "opening" else 1,
+            user_message=None if operation == "opening" else "hello")
+        if operation == "opening":
+            result["terminal"]["data"]["source"] = "generated"
+        return 200, result
 
     monkeypatch.setattr(
         conversation_stream.chat_svc, "ensure_run_for_stream", ensure_run

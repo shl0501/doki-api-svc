@@ -422,6 +422,19 @@ a { color: var(--accent); }
 
 <p class="section-sub">migration 066은 고정 명령·완료 digest·ACK 재시도 의도를 기존 run 행에 저장합니다. Chat 접수와 사업 효과 완료를 구분하며, 완료 반영과 중복 방지·ACK 의도는 같은 트랜잭션에서 커밋합니다. ACK 전 downgrade를 거절하고 ACK 후에는 요청 본문을 비웁니다.</p>
 
+<h3>Canonical event receipts · migration 067</h3>
+<div class="erd-grid"><div class="tbl is-new">
+<div class="tname">chat_run_event_receipt</div>
+<ul class="cols">
+<li class="pk"><span class="cname">event_id</span><span class="ctype">VARCHAR(128) PK</span></li>
+<li><span class="cname">run_id · job_id · attempt · terminal_event_id</span><span class="ctype">Exact canonical reference; generation tuple UNIQUE</span></li>
+<li><span class="cname">state_version · turn_no · schema_version · digest</span><span class="ctype">BIGINT / VARCHAR(64)</span></li>
+<li><span class="cname">state · error_code · payload</span><span class="ctype">deferred / applied / quarantined; bounded JSONB metadata</span></li>
+<li><span class="cname">applied_at · next_due · ack_pending</span><span class="ctype">TIMESTAMPTZ / BOOLEAN</span></li>
+<li><span class="cname">claim_token · claim_until</span><span class="ctype">VARCHAR(128) / TIMESTAMPTZ; both null or both set</span></li>
+</ul><p class="tnote">History references, terminal state and ACK intent commit atomically. ACK compacts payload; immutable identity remains. Unsupported facts stay deferred and unacknowledged.</p>
+</div></div>
+
 <!-- ═══════ 4. 쇼츠 ═══════ -->
 <h2><span class="section-no">4</span>쇼츠 Shorts</h2>
 <p class="section-sub">캐릭터 영상을 인스타그램 릴스처럼 연속 재생하는 탭. 피드가 제품 범위에서 빠지면서 <strong>post·post_like·post_media는 삭제</strong>하고 쇼츠 전용 테이블로 재정의했습니다.</p>

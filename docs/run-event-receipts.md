@@ -1,0 +1,68 @@
+# Canonical Generation Receipt Application
+
+This is the supported generation slice of A2/A3, not completion of the entire
+run-event projection plan. `CHAT_RUN_EVENTS_ENABLED` defaults to `false`.
+Migration `067_chat_run_event_receipts` must precede this binary, including when
+the flag is off: the fixed consumer keeps previously accepted ACK work alive.
+
+## Applied Contracts
+
+The parser validates the agreed Chat C6 `RunEventV1` envelope, 16 KiB item limit,
+exact fields and SHA-256 digest over sorted compact UTF-8 JSON without `digest`.
+Only authenticated internal transport supplies these events. The decimal string
+terminal ID maps to the existing positive signed-64-bit SSE/ledger ID. Unknown
+identities or unrepresentable references never create history.
+
+READY and FAILED without a committed turn are applied when the existing local
+run, owner, character, stage, job and attempt binding matches. Acceptance lost
+before local binding remains deferred for existing canonical recovery. The API
+does not infer an execution mode or manufacture another generation attempt.
+
+The caller commits receipt identity, exact segment references, original terminal
+timestamp, terminal state and ACK intent together. No HTTP occurs inside that
+transaction. READY uses the receipt segment count; no dialogue text is stored or
+fetched. The existing signed SMALLINT segment index permits at most 32768
+segments; larger counts are quarantined rather than allocating an unbounded
+list. Inserts flush in batches of 256. Existing opening-history suppression and
+terminal-check scheduling remain in place.
+
+A repeated identical receipt changes no history effect. A conflicting digest,
+owner, terminal identity or already-persisted segment/timestamp manifest is
+quarantined. ACK compacts metadata payload only; identity rows remain. Downgrade
+is permitted only before the receipt table has been used.
+
+## SSE And Recovery
+
+Private `terminal.data.runEvent` metadata is stripped from public bytes. When the
+flag is enabled, the exact matching receipt is applied before terminal delivery;
+its segment count and terminal identity must agree with the public frame. An old
+terminal with no receipt uses canonical reconciliation.
+
+All public terminal paths now require a successful local apply, regardless of
+the receipt flag. A successful sweep boolean alone is insufficient: the exact
+committed member/character/run/job/attempt/terminal/status must match. On apply
+failure or pending recovery, the stream closes without a terminal. Its already
+sent HTTP 200 only means the SSE connection started. Reconnect uses the same turn
+and immutable attempt; existing durable reconciliation remains active.
+
+One fixed receipt consumer shares the existing finalization execution budget and
+HTTP pool. It handles at most 20 claimed events sequentially, without per-event
+tasks. Ready work continues without the idle polling delay. ACKs use the exact
+claim token/schema/digest; delayed ACK responses cannot clear a newer claim.
+Local deferral commits before a five-second remote release. Turning the flag off
+continues previously recorded deferred and ACK work.
+
+## Remaining Enablement Gates
+
+RUN_STATE snapshots and contiguous application cursor projection remain deferred
+and unacknowledged in this commit. They cannot authorize call completion or
+relationship progression. No normal reconciliation/check removal is included.
+
+FAILED with a committed turn also remains deferred and unacknowledged. Current
+Chat canonical batch and API hydration accept only READY/output_ready. A bounded
+committed-failure read contract and immutable retry behavior must be verified
+before this capability is implemented. Do not enable the feed fleet-wide while
+these facts cannot be drained safely.
+
+The flag is off; no remote changes or product-scale qualification are included.
+Actual iOS/voice and multi-service crash/reconnect tests remain release gates.
