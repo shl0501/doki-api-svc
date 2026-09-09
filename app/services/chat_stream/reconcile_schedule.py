@@ -53,6 +53,8 @@ def invalidate(turn):
     turn.reconcile_claim_token = None
     turn.reconcile_lease_until = None
     turn.reconcile_miss_count = 0
+    turn.reconcile_error_code = None
+    turn.reconcile_quarantined_at = None
     # Epoch means immediately due independently of application/DB clock skew.
     turn.reconcile_available_at = datetime(1970, 1, 1, tzinfo=UTC)
 
@@ -62,6 +64,8 @@ def invalidation_values():
         reconcile_claim_token=None,
         reconcile_lease_until=None,
         reconcile_miss_count=0,
+        reconcile_error_code=None,
+        reconcile_quarantined_at=None,
         reconcile_available_at=datetime(1970, 1, 1, tzinfo=UTC),
     )
 

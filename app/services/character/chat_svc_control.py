@@ -42,6 +42,10 @@ class RunControl(StrictBody):
         return self
 
     @property
+    def remainingTurns(self):
+        return None if self.turnLimit is None else max(0, self.turnLimit - self.usedTurns)
+
+    @property
     def admits_generation(self):
         return self.status == "ACTIVE" and not self.admissionClosed and (
             self.turnLimit is None or self.usedTurns < self.turnLimit

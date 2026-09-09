@@ -480,7 +480,7 @@ async def _reconcile_turns_bounded(
     )
 
 
-async def _retire_closed_retry(session_factory, observed, frame):
+async def _retire_closed_retry(session_factory, observed, frame, *, canonical_closed=False):
     """The caller has fresh remote closure proof; fence its exact old failure."""
     from app.models.chatting.chat_run_finalization import ChatRunFinalization
     from app.services.chat_stream import reconcile_schedule as schedule
@@ -506,7 +506,8 @@ async def _retire_closed_retry(session_factory, observed, frame):
             or (run.member_id, run.character_id)
             != (observed.member_id, observed.character_id)
             or not (
-                run.force_finalize
+                canonical_closed
+                or run.force_finalize
                 or run.close_without_settlement
                 or run.state == "succeeded"
             )

@@ -140,7 +140,9 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     assert committed["down_revision"] == receipts["revision"]
     control = _migration("069_run_control_projection.py")
     assert control["down_revision"] == committed["revision"]
-    assert _heads() == [control["revision"]]
+    recovery = _migration("070_generation_recovery_due.py")
+    assert recovery["down_revision"] == control["revision"]
+    assert _heads() == [recovery["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

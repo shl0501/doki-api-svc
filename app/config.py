@@ -20,6 +20,7 @@ class Settings(BaseSettings):
 
     app_name: str = "dokilabs-backend"
     debug: bool = True
+    api_process_role: Literal["http", "control", "combined"] = "combined"
 
     postgres_host: str = "localhost"
     postgres_port: int = 5432
@@ -136,7 +137,8 @@ class Settings(BaseSettings):
     chat_stream_enabled: bool = False
     # Enable only with process-owned Chat generation and compatible reconnect clients.
     chat_stream_bounded_relay_enabled: bool = False
-    # Requires migration 067 and Chat C6; accepted receipt ACKs drain after disabling.
+    # Requires migration 070 and compatible Chat events; accepted work drains after disabling.
+    chat_event_driven_recovery_enabled: bool = False
     chat_bound_run_admission_enabled: bool = False
     chat_run_events_enabled: bool = False
     chat_stream_relay_max_frames: int = Field(default=32, ge=1)
@@ -324,6 +326,10 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_security_settings(self) -> "Settings":
+        if self.chat_event_driven_recovery_enabled and not (
+            self.chat_run_events_enabled and self.chat_lifecycle_commands_enabled and self.chat_history_batch_enabled
+        ):
+            raise ValueError("CHAT_EVENT_DRIVEN_RECOVERY_ENABLED requires run events, lifecycle commands and batch history")
         if self.db_lock_timeout_seconds > self.db_statement_timeout_seconds:
             raise ValueError("DB_LOCK_TIMEOUT_SECONDS must not exceed DB_STATEMENT_TIMEOUT_SECONDS")
         if self.db_statement_timeout_seconds >= self.db_command_timeout_seconds:

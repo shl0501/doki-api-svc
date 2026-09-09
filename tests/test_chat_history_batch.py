@@ -190,7 +190,7 @@ async def test_list_messages_uses_batch_only_when_rollout_flag_is_enabled(
     monkeypatch.setattr(
         conversation_service,
         "get_settings",
-        lambda: SimpleNamespace(chat_history_batch_enabled=True),
+        lambda: SimpleNamespace(chat_history_batch_enabled=True, chat_event_driven_recovery_enabled=False),
     )
     monkeypatch.setattr(chat_svc, "batch_generation_results", batch)
     monkeypatch.setattr(chat_svc, "generation_result", point)

@@ -159,3 +159,13 @@ rollback은 새 명령 접수 flag를 false로 되돌리는 것부터 시작한�
 `CHAT_HISTORY_BATCH_ENABLED`를 켜기 전에 원격에 보존된 과거 결과 중 compact UTF-8 본문이 48 KiB를 넘는 항목을 조사하고 처리 방침을 확정한다. flag가 true일 때 point fallback은 없으므로 이 조사를 로컬 신규 데이터 검사로 대신하지 않는다. 공개 오류 fixture와 실제 iOS의 message·opening·end·retry 흐름도 원격 환경에서 확인한다.
 
 운영 강제 적용 전에 제공자·키·할당량 그룹별 총 RPM·TPM과 프로세스 수를 확인하고 Chat과 API 할당량을 합산한다. 확인되지 않은 값이 있으면 shadow를 유지한다.
+
+## Process Roles
+
+`API_PROCESS_ROLE`은 `http`, `control`, `combined`를 허용한다. 기본값 `combined`는 기존 로컬 실행을 유지한다. `http`는 공개 경로와 SSE를 제공하고 요청 관찰자만 실행한다. 관찰자는 `CALL_FINALIZATION_MAX_OBSERVERS` 한도 안에서 다른 프로세스가 커밋한 통화 생성·종료 변경을 조회한다. 생성 복구, 정산, lifecycle 완료, receipt 소비자는 시작하지 않는다. `control`은 이 소비자들을 실행하고 health 경로만 제공하며 SSE 연결 풀을 만들지 않는다. 역할은 시작 시 결정되고 실행 중 바꾸지 않는다.
+
+HTTP replica를 1개에서 2개 또는 4개로 늘려도 durable poller 수는 증가하지 않는다. control/combined 프로세스를 늘리면 실행 슬롯과 REST/DB 연결 예산도 증가하므로 fleet의 replica·process·surge를 포함한 총량 검증이 필요하다. 이 역할 설정 자체는 분산 semaphore가 아니다. 기존 전체 control 슬롯 수를 고정한 상태에서 역할을 분리하고 A6 fleet 검사를 함께 적용한다. combined를 여러 replica에서 실행하는 경우도 같은 검증 대상이다.
+
+완료 소비와 ACK 경로는 일반 복구와 별도의 task로 유지하며 기존 공용 실행·REST 예산을 사용한다. 종료 시 worker task와 그 DB 정리를 먼저 기다리고 HTTP 연결 및 DB engine을 닫는다. HTTP 관찰자 취소는 control 작업을 취소하지 않는다. 이미 접수된 작업의 receipt/completion 소비와 ACK가 남아 있으면 feature flag를 꺼도 호환 control 프로세스를 유지한다. 역할 rollback은 남은 작업을 처리할 control 또는 combined 용량을 먼저 확보한 뒤 진행한다.
+
+`tests/test_control_role_budget.py`는 역할 검증, HTTP replica별 일정한 소비자 수, 외부 커밋 관찰, health-only control 경로, SSE 풀 생략, 종료 순서를 확인한다. 이는 실제 다중 호스트 처리량이나 1,000명 부하의 증거를 대신하지 않는다.

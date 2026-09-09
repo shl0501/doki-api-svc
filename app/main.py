@@ -53,6 +53,7 @@ async def _request_validation_error_response(
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = get_settings()
+    role = getattr(settings, "api_process_role", "combined")
     configure_logging(settings.debug)
     # 기록 워커. 요청 경로는 큐에 던지기만 하고, 쓰는 일은 이쪽이 한다.
     # 기본은 꺼져 있다 — 켜려면 EVENT_LOG_ENABLED=true.
@@ -83,30 +84,34 @@ async def lifespan(app: FastAPI):
                 "opening audio resolver disabled — VOICE_SERVICE_URL/TOKEN unset; "
                 "UUID openings stream with audioUrl null"
             )
-        worker = FinalizationWorker(AsyncSessionLocal, poll_seconds=settings.call_finalization_poll_seconds)
+        worker = FinalizationWorker(
+            AsyncSessionLocal, poll_seconds=settings.call_finalization_poll_seconds,
+            control_enabled=role != "http", observers_enabled=role != "control",
+        )
         app.state.call_finalization_worker = worker
         worker.start()
-        client = httpx.AsyncClient(
-            limits=httpx.Limits(
-                max_connections=settings.chat_stream_http_max_connections,
-                max_keepalive_connections=settings.chat_stream_http_max_keepalive_connections,
-            ),
-            timeout=httpx.Timeout(settings.chat_svc_turn_timeout_seconds, read=None),
-        )
-        upstream = ChatSvcUpstream(client, settings)
-        capacity = StreamCapacity(
-            settings.chat_stream_max_concurrent_streams,
-            binding_wait_limit=settings.chat_stream_max_binding_waiters,
-            relay_limits=(RelayLimits(
-                max_frames=settings.chat_stream_relay_max_frames,
-                max_bytes=settings.chat_stream_relay_max_bytes,
-                max_age_seconds=settings.chat_stream_relay_max_age_seconds,
-                send_timeout_seconds=settings.chat_stream_relay_send_timeout_seconds,
-            ) if settings.chat_stream_bounded_relay_enabled else None),
-            relay_process_max_bytes=settings.chat_stream_relay_process_max_bytes,
-        )
-        app.state.chat_stream_upstream = upstream
-        app.state.chat_stream_capacity = capacity
+        if role != "control":
+            client = httpx.AsyncClient(
+                limits=httpx.Limits(
+                    max_connections=settings.chat_stream_http_max_connections,
+                    max_keepalive_connections=settings.chat_stream_http_max_keepalive_connections,
+                ),
+                timeout=httpx.Timeout(settings.chat_svc_turn_timeout_seconds, read=None),
+            )
+            upstream = ChatSvcUpstream(client, settings)
+            capacity = StreamCapacity(
+                settings.chat_stream_max_concurrent_streams,
+                binding_wait_limit=settings.chat_stream_max_binding_waiters,
+                relay_limits=(RelayLimits(
+                    max_frames=settings.chat_stream_relay_max_frames,
+                    max_bytes=settings.chat_stream_relay_max_bytes,
+                    max_age_seconds=settings.chat_stream_relay_max_age_seconds,
+                    send_timeout_seconds=settings.chat_stream_relay_send_timeout_seconds,
+                ) if settings.chat_stream_bounded_relay_enabled else None),
+                relay_process_max_bytes=settings.chat_stream_relay_process_max_bytes,
+            )
+            app.state.chat_stream_upstream = upstream
+            app.state.chat_stream_capacity = capacity
 
         yield
     finally:
@@ -162,7 +167,11 @@ def create_app() -> FastAPI:
             expose_headers=["X-Request-Id", "X-Chat-Turn-Id"],
         )
 
-    app.include_router(api_router)
+    if getattr(settings, "api_process_role", "combined") == "control":
+        from app.api.routes.health import router as health_router
+        app.include_router(health_router)
+    else:
+        app.include_router(api_router)
 
     return app
 

@@ -44,6 +44,7 @@ class StreamOperationKind(StrEnum):
 class ChatStreamTurn(Base):
     __tablename__ = "chat_stream_turn"
     __table_args__ = (
+        CheckConstraint("recovery_owner_version IS NULL OR recovery_owner_version = 1", name="ck_chat_turn_recovery_owner"),
         UniqueConstraint(
             "member_id",
             "client_message_id",
@@ -63,6 +64,21 @@ class ChatStreamTurn(Base):
             "character_id",
             postgresql_where=text("status IN ('pending','streaming')"),
             sqlite_where=text("status IN ('pending','streaming')"),
+        ),
+        Index(
+            "ix_chat_stream_turn_owned_due", "reconcile_available_at", "id",
+            postgresql_where=text("recovery_owner_version = 1 AND reconcile_quarantined_at IS NULL AND (status IN ('pending','streaming') OR (status = 'completed' AND committed_turn_no IS NULL))"),
+            sqlite_where=text("recovery_owner_version = 1 AND reconcile_quarantined_at IS NULL AND (status IN ('pending','streaming') OR (status = 'completed' AND committed_turn_no IS NULL))"),
+        ),
+        Index(
+            "ix_chat_stream_turn_marker_due", "reconcile_available_at", "id",
+            postgresql_where=text("reconcile_quarantined_at IS NULL AND status = 'completed' AND committed_turn_no IS NULL"),
+            sqlite_where=text("reconcile_quarantined_at IS NULL AND status = 'completed' AND committed_turn_no IS NULL"),
+        ),
+        Index(
+            "ix_chat_stream_turn_recovery_due", "reconcile_available_at", "id",
+            postgresql_where=text("reconcile_quarantined_at IS NULL AND status IN ('pending','streaming') AND chat_svc_run_id IS NOT NULL"),
+            sqlite_where=text("reconcile_quarantined_at IS NULL AND status IN ('pending','streaming') AND chat_svc_run_id IS NOT NULL"),
         ),
         Index(
             "ix_chat_stream_turn_pair_due",
@@ -183,6 +199,9 @@ class ChatStreamTurn(Base):
     )
     terminal_event_id: Mapped[int | None] = mapped_column(BigInteger)
     committed_turn_no: Mapped[int | None] = mapped_column(BigInteger)
+    recovery_owner_version: Mapped[int | None] = mapped_column(Integer)
+    reconcile_error_code: Mapped[str | None] = mapped_column(String(64))
+    reconcile_quarantined_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     reconcile_available_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),

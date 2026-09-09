@@ -280,6 +280,12 @@ def _terminal_without_judgment(body):
 
 
 async def _completed_turns_available(session_factory, claim, *, confirmed_closed=False):
+    if get_settings().chat_event_driven_recovery_enabled and confirmed_closed:
+        from app.services.chat_stream.reconcile_schedule import SweepResult
+        async with _session(session_factory) as db:
+            due = await f._unfinished_reference_due(db, claim.identity.run_id)
+            await db.commit()
+        return SweepResult(unfinished=due is not None, next_due=due)
     from app.services.chat_stream.retrieval import reconcile_turns_detailed
 
     return await reconcile_turns_detailed(
@@ -295,6 +301,17 @@ async def _completed_turns_available(session_factory, claim, *, confirmed_closed
 async def _process_claim(session_factory, claim):
     outcome = AttemptOutcome.RETRY
     try:
+        if (get_settings().chat_event_driven_recovery_enabled
+            and not claim.force_finalize and not claim.close_without_settlement
+            and claim.lifecycle_operation_id is None):
+            from app.models.chatting.chat_run_control_projection import ChatRunControlProjection
+            async with _session(session_factory) as db:
+                control = await db.get(ChatRunControlProjection, claim.identity.run_id)
+                if (control is not None and control.status == "ACTIVE" and not control.admission_closed
+                    and (control.turn_limit is None or control.used_turns < control.turn_limit)):
+                    result = await f.finish_check(db, claim=claim, now=now())
+                    await db.commit()
+                    return result
         from app.services.conversation.finalization_lifecycle import process_if_enabled
         lifecycle_outcome = await process_if_enabled(session_factory, claim)
         if lifecycle_outcome is not None:
@@ -728,7 +745,10 @@ class _Observation:
 
 
 class FinalizationWorker:
-    def __init__(self, session_factory, *, poll_seconds=1.0):
+    def __init__(self, session_factory, *, poll_seconds=1.0,
+                 control_enabled=True, observers_enabled=True):
+        self.control_enabled = control_enabled
+        self.observers_enabled = observers_enabled
         self.session_factory = session_factory
         self.poll_seconds = poll_seconds
         self._wake = asyncio.Event()
@@ -822,12 +842,18 @@ class FinalizationWorker:
         from app.services.conversation.run_event_consumer import consume_events
 
         async with asyncio.TaskGroup() as group:
+            if self.observers_enabled:
+                group.create_task(self._observe_changes(), name="call-finalization-observers")
+            if not self.control_enabled:
+                return
             concurrency = get_settings().call_finalization_concurrency
+            from app.services.conversation.event_driven_recovery import consume_recovery
+            group.create_task(consume_recovery(self.session_factory, poll_seconds=self.poll_seconds),
+                              name="chat-generation-recovery")
             group.create_task(consume_events(self.session_factory, poll_seconds=self.poll_seconds),
                               name="chat-run-event-consumer")
             for index in range(concurrency):
                 group.create_task(self._consume(), name=f"call-finalization-{index}")
-            group.create_task(self._observe_changes(), name="call-finalization-observers")
             for index in range(concurrency):
                 group.create_task(
                     consume_completions(

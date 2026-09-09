@@ -362,36 +362,38 @@ async def process_if_enabled(session_factory, claim):
         return await dispatch_claim(session_factory, claim)
     if not get_settings().chat_lifecycle_commands_enabled:
         return None
-    try:
-        status = await transport.read_status(
-            claim.identity.member_id, claim.identity.run_id
-        )
-    except transport.LifecycleTransportError:
-        return await worker._retry(session_factory, claim, "RUN_UNAVAILABLE")
     async with worker._session(session_factory) as db:
         character_uid = await db.scalar(
-            select(Character.character_uid).where(
-                Character.id == claim.identity.character_id
-            )
+            select(Character.character_uid).where(Character.id == claim.identity.character_id)
         )
+    try:
+        if get_settings().chat_event_driven_recovery_enabled:
+            from app.services.character.chat_svc_control import read_control
+            status = await read_control(claim.identity.member_id, claim.identity.run_id,
+                character_uid=character_uid, chapter_uid=claim.identity.stage_uid)
+        else:
+            status = await transport.read_status(claim.identity.member_id, claim.identity.run_id)
+    except transport.LifecycleTransportError:
+        return await worker._retry(session_factory, claim, "RUN_UNAVAILABLE")
     if (
-        status.chapterUid != claim.identity.stage_uid
-        or status.characterUid != character_uid
+        str(status.chapterUid) != str(claim.identity.stage_uid)
+        or str(status.characterUid) != str(character_uid)
     ):
         return await worker._retry(session_factory, claim, "RUN_IDENTITY_CONFLICT")
     closed = status.status in {"COMPLETED", "ABANDONED"}
-    exhausted = status.remainingTurns == 0 or status.status != "ACTIVE"
+    exhausted = status.remainingTurns == 0 or status.status != "ACTIVE" or getattr(status, "admissionClosed", False)
     if (
         not claim.force_finalize
         and not claim.close_without_settlement
         and not exhausted
         and not closed
     ):
-        sweep = await worker._completed_turns_available(session_factory, claim)
-        if sweep.unfinished:
-            return await worker._retry(
-                session_factory, claim, "GENERATION_PENDING", next_due=sweep.next_due
-            )
+        if not get_settings().chat_event_driven_recovery_enabled:
+            sweep = await worker._completed_turns_available(session_factory, claim)
+            if sweep.unfinished:
+                return await worker._retry(
+                    session_factory, claim, "GENERATION_PENDING", next_due=sweep.next_due
+                )
         async with worker._session(session_factory) as db:
             outcome = await f.finish_check(db, claim=claim, now=worker.now())
             await db.commit()

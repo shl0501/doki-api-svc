@@ -2,7 +2,7 @@
 
 This is the supported generation slice of A2/A3, not completion of the entire
 run-event projection plan. `CHAT_RUN_EVENTS_ENABLED` defaults to `false`.
-Migration `069_run_control_projection` must precede this binary, including when
+Migration `070_generation_recovery_due` must precede this binary, including when
 the flag is off: the fixed consumer keeps previously accepted ACK work alive.
 
 ## Applied Contracts
@@ -76,7 +76,7 @@ also requires this fence when receipt mode is enabled or a projection exists;
 it checks the lifecycle result's cutoff as well. FREE close may have null cutoff
 and unlimited turnLimit; usedTurns remains its committed dialogue boundary.
 State events only wake existing completion work. They do not fabricate settlement,
-axes, progression, or call-end effects. Normal check removal is a later step.
+axes, progression, or call-end effects. The separate event-driven recovery flag removes normal checks as described below.
 
 Legacy completed references without a trusted committed turn number must be
 recovered before enabling receipt-driven completion. Migration 069 only adds schema. Completion recovery backfills at most 100
@@ -130,3 +130,39 @@ An authoritative RUN_NOT_FOUND or CHAPTER_NOT_ACTIVE POST rejection schedules on
 existing durable run recovery job, after releasing the stream lease. Other transient
 capacity or generation errors do not invalidate the immutable pin or create a
 replacement generation. No successful admission is inferred from the local pin.
+
+
+## Event-Driven Recovery
+
+`CHAT_EVENT_DRIVEN_RECOVERY_ENABLED=false` gates A4. Enabling requires run events,
+lifecycle commands and batch history. Normal READY/FAILED receipt application no
+longer schedules a full-run check. New RUN_STATE exhaustion or closure wakes the
+existing canonical lifecycle flow; its final effects and ACK still wait for the
+contiguous generation boundary and local pending requests. A live scalar projection
+finishes old normal checks without HTTP. A missing projection or lifecycle boundary
+uses the 16 KiB control read; this never supplies judgment axes.
+
+History pages and conversation previews skip pre-read reconciliation under this
+flag and hydrate persisted exact references with bounded canonical batches. Missing
+history cannot be manufactured by a GET. One control consumer owns due recovery,
+using at most 20 leased turns and a 60-second operation deadline per batch. Initial
+admission and accepted attempts schedule a due intent after 30 seconds. Retries use
+five-second exponential backoff capped at 60 seconds. Invalid canonical identities
+are quarantined with a reason; cancellation and application failure retain a finite
+lease. Database clocks determine claims and expiry. Recovery shares the existing
+control execution budget, releasing it between accepted and legacy batches.
+
+`POST /internal/generations:recover` retrieves metadata receipts for exact accepted
+owner/run/job/attempt/client/mode references without needing the unknown terminal
+cursor. A known active attempt returns null; per-item identity errors are isolated.
+A legacy terminal without a receipt or an unbound submitted attempt uses one bounded
+compatibility point lookup capped at 1 MiB, never a new generation POST. Canonical closure plus a
+fresh missing response may retire an unaccepted local request. Completed pre-receipt
+rows recover their turn markers using exact canonical batches and existing source
+timestamp/history-count checks, preserving original history IDs and immutable keys.
+
+Migration 070 is additive and performs no backfill DML. Partial indexes bound due
+queries independently of completed history. `recovery_owner_version=1` keeps already
+owned work draining if the flag is turned off; the rollback query has its own partial
+index. Downgrade refuses unfinished owned recovery, marker-pending work or quarantine metadata; drained historical ownership does not block it. PostgreSQL DDL uses a 500 ms lock timeout and 10-second statement timeout. The flag
+remains off pending paired-service fault and capacity qualification.

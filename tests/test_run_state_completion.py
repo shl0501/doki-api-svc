@@ -1,5 +1,7 @@
 from datetime import timedelta
 
+import pytest
+
 from sqlalchemy import func, select
 
 from app.models import ChatRunFinalization, ChatStreamTurn, ChattingHistory, ChattingRoom, MemberStageSettlement
@@ -11,7 +13,11 @@ from tests.test_run_event_application import signed
 from tests.test_run_state_projection import state_event
 
 
-async def test_completion_before_generation_preserves_effect_and_ack_boundary(db):
+@pytest.mark.parametrize("event_driven", [False, True])
+async def test_completion_before_generation_preserves_effect_and_ack_boundary(db, monkeypatch, event_driven):
+    from app.config import get_settings
+    settings = get_settings().model_copy(update={"chat_event_driven_recovery_enabled": event_driven})
+    monkeypatch.setattr("app.config.get_settings", lambda: settings)
     identity, call, _, body = await prepared(db)
     completion = await completion_for(db, identity, body)
     room = await db.scalar(select(ChattingRoom))

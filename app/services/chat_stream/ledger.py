@@ -438,6 +438,10 @@ class ChatStreamLedger:
         turn.failure_code = None
         turn.failure_retryable = None
         invalidate(turn)
+        from app.config import get_settings
+        if get_settings().chat_event_driven_recovery_enabled:
+            from app.services.conversation import finalization as f
+            await f.request_turn_recovery(db, turn=turn)
         _touch(turn)
         await db.flush()
         return turn

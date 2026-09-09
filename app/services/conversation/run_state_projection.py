@@ -55,7 +55,8 @@ async def apply_state_snapshot(db, data):
             return ApplyOutcome.QUARANTINED, 'CONTENT_PIN_MISMATCH'
         if control.state_version == data['stateVersion'] and control.state_digest != data['digest']:
             return ApplyOutcome.QUARANTINED, 'STATE_VERSION_CONFLICT'
-    if control is None or control.state_version < data['stateVersion']:
+    newer = control is None or control.state_version < data['stateVersion']
+    if newer:
         values = dict(state_version=data['stateVersion'], state_digest=data['digest'],
             admission_closed=data['admissionClosed'], status=data['status'], turn_limit=data['turnLimit'],
             used_turns=data['usedTurns'], assessed_through_turn=data['assessedThroughTurn'],
@@ -74,4 +75,11 @@ async def apply_state_snapshot(db, data):
             return ApplyOutcome.DEFERRED, 'GENERATION_PROJECTION_PENDING'
         # This only wakes the existing canonical lifecycle/settlement path.
         await f.request_run(db, run_id=data['runId'])
+    elif newer:
+        from app.config import get_settings
+        if get_settings().chat_event_driven_recovery_enabled and (
+            control.status != 'ACTIVE' or control.admission_closed
+            or (control.turn_limit is not None and control.used_turns >= control.turn_limit)
+        ):
+            await f.request_run(db, run_id=data['runId'])
     return ApplyOutcome.APPLIED, None

@@ -25,6 +25,10 @@ updated_at: "2026-09-09"
 ---
 # LLMWiki Maintenance Log
 
+## 2026-09-10 — API Process Role Separation
+
+- [승인된 역할 분리](raw/2026-09-10-api-process-roles.md)를 ADR-0017과 API Capacity에 합성했다. HTTP 관찰자와 durable control 소비자의 수명, rollback 중 ACK 지속, fleet 총량 검증의 별도 책임을 기록했다.
+
 ## 2026-09-09 — Chat-Owned Lifecycle Execution
 
 - [사용자 승인](raw/2026-09-09-chat-owned-lifecycle-execution.md)을 ADR-0017에 합성했다. API의 사업 상태 소유권과 공개 종료 완료 계약을 유지하면서 Chat의 영속 종료 명령·평가 대기·완료 claim과 ACK 경계를 명시했다.

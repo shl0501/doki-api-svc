@@ -40,3 +40,5 @@ updated_at: "2026-09-09"
 | [Moderation router registration gap and service-level commit conflict](2026-09-01-moderation-router-registration.md) | moderation 라우터 등록 누락 수정과 서비스 내 `db.commit()` vs ADR-0006 충돌 기록 |
 | [API Shared Capacity and Finalization Runner](2026-09-08-api-shared-capacity.md) | 공유 HTTP 예약분, 정산 실행 경로, 제공자 제한과 모바일 오류 계약의 보존 범위를 기록했다. |
 | [Durable Chat Stream Reconciliation and Backlog Capacity](2026-09-09-chat-stream-reconciliation-capacity.md) | 미완료 Chat 참조의 영속 스케줄·회원과 캐릭터별 적체 상한·신뢰된 오류 경계 및 로컬 부하 검증 한계를 기록했다. |
+
+| [API Process Role Separation](2026-09-10-api-process-roles.md) | HTTP 관찰자와 durable control 소비자의 역할 및 총량 검증 경계를 ADR-0017에 합성했다. |

@@ -266,7 +266,7 @@ async def _admit_turn(
             ) from exc
         if retry_submitted:
             assert turn.chat_svc_run_id is not None
-            await finalization.request_run(db, run_id=turn.chat_svc_run_id)
+            await finalization.request_turn_recovery(db, turn=turn)
         await db.commit()
         return _turn_binding(turn, created=result.created)
 
@@ -427,7 +427,7 @@ async def _prepare_dispatch(binding: _TurnBinding) -> _TurnBinding:
                     headers={"Retry-After": "1"},
                 )
             if retry_submitted:
-                await finalization.request_run(db, run_id=binding.run_id)
+                await finalization.request_turn_recovery(db, turn=turn)
             await db.commit()
             return refreshed
     except UnfinishedTurnCapacityExceeded as exc:

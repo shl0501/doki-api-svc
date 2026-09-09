@@ -258,9 +258,11 @@ async def bind_admitted_run(db, *, turn_id, identity):
     else:
         await register_run(db, identity=identity)
     turn.chat_svc_run_id = identity.run_id
-    if first_binding and turn.operation_kind == "message":
-        # Record the exact-run check before dispatching generation. A lost SSE
-        # response must not leave automatic settlement dependent on another visit.
+    from app.config import get_settings
+    if get_settings().chat_event_driven_recovery_enabled:
+        from app.services.conversation.event_driven_recovery import schedule_turn_recovery
+        await schedule_turn_recovery(db, turn.id, await database_now(db) + timedelta(seconds=30))
+    elif first_binding and turn.operation_kind == "message":
         await request_run(db, run_id=identity.run_id)
     await db.flush()
     return turn
@@ -309,7 +311,19 @@ async def request_run(db, *, run_id, force=False, turn_no=None):
     await db.flush()
 
 
+async def request_turn_recovery(db, *, turn):
+    from app.config import get_settings
+    if get_settings().chat_event_driven_recovery_enabled:
+        from app.services.conversation.event_driven_recovery import schedule_turn_recovery
+        await schedule_turn_recovery(db, turn.id, await database_now(db) + timedelta(seconds=30))
+    else:
+        await request_run(db, run_id=turn.chat_svc_run_id)
+
+
 async def request_terminal_check(db, *, turn, turn_no):
+    from app.config import get_settings
+    if get_settings().chat_event_driven_recovery_enabled:
+        return  # RUN_STATE triggers lifecycle work; terminal receipts are final.
     if turn.operation_kind != "message" or not turn.chat_svc_run_id:
         return
     # Unbound historical turns cannot safely manufacture run context.

@@ -371,3 +371,9 @@ API의 결과 반영 잠금 순서는 회원·캐릭터 → 통화 → 통화 �
 API migration `066_chat_lifecycle_commands`와 Chat migration `0014_lifecycle_commands`를 먼저 적용하고 새 Chat 내부 계약을 준비한 뒤 `CHAT_HISTORY_BATCH_ENABLED`와 `CHAT_LIFECYCLE_COMMANDS_ENABLED`를 활성화한다. Chat의 신규 명령 접수 설정은 `RQC_LIFECYCLE_COMMANDS_ENABLED`다. 기본값은 모두 비활성이다. 새 명령을 처음 활성화하기 전에 모든 API replica를 dispatched 작업과 완료 소비를 이해하는 호환 버전으로 갱신한다. 구 API worker와 새 접수 명령이 겹치게 운영하지 않는다. 이미 접수한 작업이 있으면 설정을 꺼도 호환 API 소비자와 Chat 실행기를 유지해야 한다. 미ACK 명령이 남은 schema downgrade는 거절한다. 원격 최종 반영은 사용자의 확인 이후 별도로 수행한다.
 
 실제 PostgreSQL 경합·장애 검증과 동일 자원 예산의 부하 검증을 구분한다. 작은 RSS 증가만으로 다른 필수 검증을 중단하지 않으며, 동시 통화 1,000명의 일관된 경험은 해당 부하 시험 결과로 판정한다. 실제 iOS·음성 provider·원격 환경의 검증을 로컬 결과로 대체하지 않는다.
+
+## Process Role Ownership
+
+동시성 재설계의 `API_PROCESS_ROLE`은 `http`, `control`, `combined`를 제공하며 기본값은 로컬 호환용 `combined`다. `http`는 요청·SSE와 bounded DB 관찰자만 맡고, `control`은 durable 정산·완료·receipt·생성 복구 소비를 맡는다. control의 HTTP 표면은 health 경로로 제한한다. 따라서 HTTP replica 증설은 control poller를 늘리지 않는다. 관찰자를 제거하면 다른 프로세스가 처리 중인 create/end 요청이 즉시 반환될 수 있으므로 HTTP 역할에도 관찰 수명은 유지한다.
+
+이 구분은 위의 완료 정합성과 end 200 조건을 변경하지 않는다. 정상 receipt 반영은 정본 event를 로컬 transaction에 반영한 뒤 정확한 ACK를 보내며, 누락 복구도 동일한 반영 경로를 사용한다. 이미 접수한 작업은 신규 접수 flag를 꺼도 끝까지 소비·ACK해야 한다. rollback 시 control 또는 combined의 처리 용량을 먼저 확보한다. control/combined replica 수에 따른 전체 실행 슬롯·DB·HTTP 연결 예산은 fleet 검증 대상이며, 역할 설정만으로 전역 상한을 보장한다고 해석하지 않는다. 세부 운영 설정과 검증 범위는 [API Capacity](../../docs/api-capacity.md)의 Process Roles를 따른다.

@@ -212,17 +212,28 @@ class ChatSvcRest:
         request_timeout = (
             timeout if timeout is not None else self._settings.chat_svc_timeout_seconds
         )
+        async def request(client):
+            if method == "GET" and "/generation?" in path:
+                # Compatibility recovery remains finite even when the feed is
+                # unavailable. Only this one generation body is buffered.
+                async with client.stream(method, url, headers=headers, timeout=request_timeout) as response:
+                    if response.status_code != 200:
+                        return httpx.Response(response.status_code, request=response.request)
+                    body = bytearray()
+                    async for chunk in response.aiter_bytes():
+                        if len(body) + len(chunk) > MAX_BATCH_RESPONSE_BYTES:
+                            raise httpx.ReadError("generation result exceeds byte limit")
+                        body.extend(chunk)
+                    return httpx.Response(200, content=bytes(body), request=response.request)
+            return await client.request(method, url, headers=headers, json=json, timeout=request_timeout)
+
         try:
             async with get_budgets().permit(lookup="/generation?" in path):
                 async with asyncio.timeout(request_timeout):
                     if self._client is not None:
-                        return await self._client.request(
-                            method, url, headers=headers, json=json, timeout=request_timeout
-                        )
+                        return await request(self._client)
                     async with httpx.AsyncClient(timeout=request_timeout) as client:
-                        return await client.request(
-                            method, url, headers=headers, json=json, timeout=request_timeout
-                        )
+                        return await request(client)
         except (httpx.HTTPError, CapacityExceeded, TimeoutError):
             logger.warning("chat_svc.transport_failed %s %s", method, path, exc_info=True)
             return None

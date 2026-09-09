@@ -107,9 +107,10 @@ async def list_conversations(db: AsyncSession, member_id: int) -> list[dict]:
     # Authentication may have opened a read transaction on the request session.
     # Close it before the finite Chat lookup; retrieval uses its own short DB units.
     await db.commit()
-    await reconcile_turns(
-        session_factory, member_id=member_id, strict=False, cache=retrieval_cache
-    )
+    if not get_settings().chat_event_driven_recovery_enabled:
+        await reconcile_turns(
+            session_factory, member_id=member_id, strict=False, cache=retrieval_cache
+        )
     rooms = list(
         await db.scalars(
             select(ChattingRoom)
@@ -157,12 +158,12 @@ async def list_conversations(db: AsyncSession, member_id: int) -> list[dict]:
             latest_rows.append(last)
     await db.commit()
     if latest_rows:
-        hydrated = await hydrate_history(
-            session_factory,
-            latest_rows,
-            member_id=member_id,
-            cache=retrieval_cache,
-        )
+        if get_settings().chat_event_driven_recovery_enabled:
+            hydrated = await hydrate_history_page(session_factory, latest_rows, member_id=member_id)
+        else:
+            hydrated = await hydrate_history(
+                session_factory, latest_rows, member_id=member_id, cache=retrieval_cache,
+            )
         previews = {row.id: row.content for row in hydrated}
         for conversation, latest in zip(
             (item for item in out if item["last_message_at"] is not None), latest_rows
@@ -184,13 +185,14 @@ async def list_messages(
     session_factory = async_sessionmaker(db.bind, expire_on_commit=False)
     retrieval_cache: GenerationCache = {}
     await db.commit()
-    await reconcile_turns(
-        session_factory,
-        member_id=member_id,
-        character_id=character_id,
-        strict=False,
-        cache=retrieval_cache,
-    )
+    if not get_settings().chat_event_driven_recovery_enabled:
+        await reconcile_turns(
+            session_factory,
+            member_id=member_id,
+            character_id=character_id,
+            strict=False,
+            cache=retrieval_cache,
+        )
     room = await _room_for(db, member_id, character_id)
     if cursor_id is not None:
         if room is None:
@@ -241,7 +243,7 @@ async def list_messages(
         )
     rows.reverse()  # 표시용 오름차순(오래된→최근)
     await db.commit()
-    if get_settings().chat_history_batch_enabled:
+    if get_settings().chat_history_batch_enabled or get_settings().chat_event_driven_recovery_enabled:
         hydrated = await hydrate_history_page(
             session_factory,
             rows,

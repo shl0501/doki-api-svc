@@ -39,3 +39,37 @@ async def test_exact_marker_backfill_is_bounded_restartable_and_idempotent(maker
         assert (await backfill_committed_markers(db, base['runId'], limit=2, after_id=cursor))[0] == 1
         await db.commit()
         assert await backfill_committed_markers(db, base['runId'], limit=2) == (0, None)
+
+
+async def test_legacy_marker_recovery_uses_exact_batch_and_preserves_history(maker, monkeypatch):
+    from sqlalchemy import delete, select
+    from app.models import ChattingHistory
+    from app.models.chatting.chat_run_event_receipt import ChatRunEventReceipt
+    from app.services.conversation import run_marker_recovery as recovery
+    from app.services.character.chat_svc_batch import CanonicalGenerationResult
+    turn_id, base = await seed_event(maker)
+    async with maker() as db:
+        await apply_run_event(db, RunEventV1.parse(base))
+        turn = await db.get(ChatStreamTurn, turn_id)
+        user_message = "안녕"
+        turn.committed_turn_no = None
+        await db.execute(delete(ChatRunEventReceipt))
+        await db.commit()
+        old_ids = list(await db.scalars(select(ChattingHistory.id).order_by(ChattingHistory.id)))
+    calls = []
+    async def batch(refs, *, member_id, timeout):
+        calls.append(refs)
+        ref = refs[0]
+        body = dict(runId=ref.run_id, clientMessageId=ref.client_message_id,
+            generationJobId=ref.generation_job_id, attempt=ref.attempt, turnNo=1,
+            executionMode=ref.execution_mode.value, status='ready', userMessage=user_message,
+            terminal=dict(eventId=ref.terminal_event_id, eventType='output_ready', occurredAt=base['committedAt'],
+                data={'segments': [{'segmentId': 'a', 'text': 'first'}, {'segmentId': 'b', 'text': 'second'}]}))
+        return (CanonicalGenerationResult(ref, body),)
+    monkeypatch.setattr(recovery.chat_svc, 'batch_generation_results', batch)
+    assert await recovery.recover_legacy_markers(maker, limit=1) == 1
+    assert await recovery.recover_legacy_markers(maker, limit=1) == 0
+    assert len(calls) == 1
+    async with maker() as db:
+        assert (await db.get(ChatStreamTurn, turn_id)).committed_turn_no == 1
+        assert list(await db.scalars(select(ChattingHistory.id).order_by(ChattingHistory.id))) == old_ids

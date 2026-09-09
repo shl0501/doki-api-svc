@@ -699,3 +699,15 @@ CREATE TABLE chat_run_control_projection (
 );
 CREATE INDEX ix_chat_stream_turn_run_committed ON chat_stream_turn(chat_svc_run_id, committed_turn_no);
 CREATE UNIQUE INDEX uq_run_event_state_version ON chat_run_event_receipt(run_id, state_version) WHERE job_id IS NULL;
+
+-- 070: bounded receipt recovery; no historical DML in migration.
+ALTER TABLE chat_stream_turn ADD COLUMN recovery_owner_version INTEGER;
+ALTER TABLE chat_stream_turn ADD CONSTRAINT ck_chat_turn_recovery_owner CHECK (recovery_owner_version IS NULL OR recovery_owner_version = 1);
+ALTER TABLE chat_stream_turn ADD COLUMN reconcile_error_code VARCHAR(64);
+ALTER TABLE chat_stream_turn ADD COLUMN reconcile_quarantined_at TIMESTAMPTZ;
+CREATE INDEX ix_chat_stream_turn_recovery_due ON chat_stream_turn(reconcile_available_at, id)
+WHERE reconcile_quarantined_at IS NULL AND status IN ('pending','streaming') AND chat_svc_run_id IS NOT NULL;
+CREATE INDEX ix_chat_stream_turn_marker_due ON chat_stream_turn(reconcile_available_at, id)
+WHERE reconcile_quarantined_at IS NULL AND status = 'completed' AND committed_turn_no IS NULL;
+CREATE INDEX ix_chat_stream_turn_owned_due ON chat_stream_turn(reconcile_available_at, id)
+WHERE recovery_owner_version = 1 AND reconcile_quarantined_at IS NULL AND (status IN ('pending','streaming') OR (status = 'completed' AND committed_turn_no IS NULL));
