@@ -13,6 +13,7 @@ from sqlalchemy import (
     Integer,
     String,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -39,6 +40,10 @@ class ChatRunFinalization(Base):
         Index("ix_chat_run_finalization_due", "state", "available_at", "run_id"),
         Index("ix_chat_run_finalization_lease", "state", "lease_until"),
         Index("ix_chat_run_finalization_pair", "member_id", "character_id", "state"),
+        Index("ix_lifecycle_delivery_due", "available_at", "run_id",
+              postgresql_where=text("state IN ('pending','running') AND lifecycle_dispatched_at IS NULL")),
+        Index("ix_lifecycle_unacknowledged", "run_id",
+              postgresql_where=text("lifecycle_operation_id IS NOT NULL AND lifecycle_acknowledged_at IS NULL")),
     )
     run_id: Mapped[str] = mapped_column(String(128), primary_key=True)
     member_id: Mapped[int] = mapped_column(
@@ -96,3 +101,11 @@ class ChatRunFinalization(Base):
         nullable=False,
     )
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    lifecycle_operation_id: Mapped[str | None] = mapped_column(String(128), unique=True)
+    lifecycle_command_kind: Mapped[str | None] = mapped_column(String(32))
+    lifecycle_request: Mapped[dict | None] = mapped_column(JSON().with_variant(JSONB, "postgresql"))
+    lifecycle_dispatched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    lifecycle_result_digest: Mapped[str | None] = mapped_column(String(64))
+    lifecycle_applied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    lifecycle_ack_pending_token: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True))
+    lifecycle_acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

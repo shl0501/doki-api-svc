@@ -57,8 +57,9 @@ class RecordingFinalizationWorker:
 class RecordingCapacity:
     instances: list["RecordingCapacity"] = []
 
-    def __init__(self, limit: int):
+    def __init__(self, limit: int, *, binding_wait_limit: int):
         self.limit = limit
+        self.binding_wait_limit = binding_wait_limit
         type(self).instances.append(self)
 
 
@@ -104,6 +105,7 @@ def _install_lifecycle_doubles(monkeypatch, events: list[str]) -> SimpleNamespac
         chat_stream_http_max_connections=120,
         chat_stream_http_max_keepalive_connections=20,
         chat_stream_max_concurrent_streams=100,
+        chat_stream_max_binding_waiters=32,
         # 로컬 관측 기능. lifespan 이 함께 다루므로 값이 있어야 한다.
         event_log_enabled=False,
         # 저작 오프닝 음성 리졸버도 lifespan 이 배선한다 — 미설정(빈 값)이면 네트워크 없이 잠잔다.
@@ -162,6 +164,8 @@ def test_lifespan_constructs_shared_resources_and_closes_in_order(monkeypatch):
     assert len(RecordingUpstream.instances) == 1
     assert len(RecordingRest.instances) == 1
     assert len(RecordingCapacity.instances) == 1
+    assert RecordingCapacity.instances[0].limit == 100
+    assert RecordingCapacity.instances[0].binding_wait_limit == 32
 
     rest_client = RecordingClient.instances[0]
     assert rest_client.kwargs["timeout"] == settings.chat_svc_timeout_seconds

@@ -26,6 +26,7 @@ from app.services.chat_stream.retrieval import (
     GenerationCache,
     HistoryMessage,
     hydrate_history,
+    hydrate_history_page,
     reconcile_turns,
 )
 from app.services.common.cursor import encode_cursor
@@ -240,12 +241,19 @@ async def list_messages(
         )
     rows.reverse()  # 표시용 오름차순(오래된→최근)
     await db.commit()
-    hydrated = await hydrate_history(
-        session_factory,
-        rows,
-        member_id=member_id,
-        cache=retrieval_cache,
-    )
+    if get_settings().chat_history_batch_enabled:
+        hydrated = await hydrate_history_page(
+            session_factory,
+            rows,
+            member_id=member_id,
+        )
+    else:
+        hydrated = await hydrate_history(
+            session_factory,
+            rows,
+            member_id=member_id,
+            cache=retrieval_cache,
+        )
     return hydrated, next_cursor
 
 
@@ -347,6 +355,7 @@ async def start_call(
             member_id=member_id,
             character_id=character_id,
             timeout_seconds=get_settings().chat_svc_turn_timeout_seconds,
+            purpose="session",
         )
         if not ready:
             raise _settlement_unavailable()
@@ -410,6 +419,7 @@ async def start_call(
                     member_id=member_id,
                     character_id=character_id,
                     timeout_seconds=get_settings().chat_svc_turn_timeout_seconds,
+                    purpose="session",
                 )
                 if not ready:
                     raise _settlement_unavailable()

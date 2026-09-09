@@ -3,66 +3,150 @@ from __future__ import annotations
 
 import asyncio
 import math
+import time
+from collections import deque
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
+from dataclasses import dataclass
+
+from app.services.common.capacity_types import LifecyclePurpose
 
 
 class CapacityExceeded(RuntimeError):
     pass
 
 
+@dataclass(frozen=True, slots=True)
+class CapacityEvent:
+    lane: str
+    purpose: LifecyclePurpose | None
+    active: int
+    waiting: int
+    wait_ms: float
+    outcome: str
+    reason: str | None
+
+
 class BoundedBudget:
-    def __init__(self, limit: int, *, max_waiters: int, wait_seconds: float):
+    def __init__(
+        self,
+        limit: int,
+        *,
+        max_waiters: int,
+        wait_seconds: float,
+        name: str = "unnamed",
+    ):
         if limit < 1 or max_waiters < 0 or wait_seconds <= 0 or not math.isfinite(wait_seconds):
             raise ValueError("capacity requires positive limit/time and nonnegative waiters")
         self.limit = limit
         self.max_waiters = max_waiters
         self.wait_seconds = wait_seconds
+        self.name = name
         self.active = 0
         self.waiting = 0
+        self.events: deque[CapacityEvent] = deque(maxlen=512)
         self._semaphore = asyncio.Semaphore(limit)
 
     @asynccontextmanager
-    async def permit(self):
+    async def permit(self, *, purpose: LifecyclePurpose | None = None):
+        started = time.monotonic()
         waiting = self._semaphore.locked()
         if waiting and self.waiting >= self.max_waiters:
+            self._record(started, purpose, "rejected", "capacity_queue_full")
             raise CapacityExceeded("capacity queue full")
         if waiting:
             self.waiting += 1
+        wait_outcome: tuple[str, str] | None = None
         try:
             try:
                 async with asyncio.timeout(self.wait_seconds):
                     await self._semaphore.acquire()
+            except asyncio.CancelledError:
+                wait_outcome = ("cancelled", "capacity_wait_cancelled")
+                raise
             except TimeoutError as exc:
+                wait_outcome = ("rejected", "capacity_wait_expired")
                 raise CapacityExceeded("capacity wait expired") from exc
         finally:
             if waiting:
                 self.waiting -= 1
+            if wait_outcome is not None:
+                self._record(started, purpose, *wait_outcome)
+        wait_ms = max(0.0, (time.monotonic() - started) * 1000)
         self.active += 1
         try:
-            yield
+            try:
+                yield
+            except asyncio.CancelledError:
+                self.active -= 1
+                self._semaphore.release()
+                self._record(started, purpose, "cancelled", "capacity_owner_cancelled", wait_ms=wait_ms)
+                raise
+            except BaseException:
+                self.active -= 1
+                self._semaphore.release()
+                self._record(started, purpose, "error", "capacity_owner_error", wait_ms=wait_ms)
+                raise
+            else:
+                self.active -= 1
+                self._semaphore.release()
+                self._record(started, purpose, "completed", None, wait_ms=wait_ms)
         finally:
-            self.active -= 1
-            self._semaphore.release()
+            pass
+
+    def _record(
+        self,
+        started: float,
+        purpose: LifecyclePurpose | None,
+        outcome: str,
+        reason: str | None,
+        *,
+        wait_ms: float | None = None,
+    ) -> None:
+        self.events.append(
+            CapacityEvent(
+                lane=self.name,
+                purpose=purpose,
+                active=self.active,
+                waiting=self.waiting,
+                wait_ms=(max(0.0, (time.monotonic() - started) * 1000) if wait_ms is None else wait_ms),
+                outcome=outcome,
+                reason=reason,
+            )
+        )
 
 
 _lane: ContextVar[str] = ContextVar("finite_io_lane", default="short")
+_purpose: ContextVar[LifecyclePurpose | None] = ContextVar(
+    "finite_io_purpose", default=None
+)
 _held: ContextVar[tuple[object, str, asyncio.Task | None] | None] = ContextVar("finite_io_held", default=None)
 
 
+def current_capacity_purpose() -> LifecyclePurpose | None:
+    return _purpose.get()
+
+
 @contextmanager
-def capacity_scope(lane: str):
+def capacity_scope(lane: str, *, purpose: LifecyclePurpose | None = None):
     token = _lane.set(lane)
+    purpose_token = _purpose.set(purpose)
     try:
         yield
     finally:
+        _purpose.reset(purpose_token)
         _lane.reset(token)
 
 
 class CapacityBudgets:
     def __init__(self, *, short=8, history=8, finalization=4, max_waiters=32, wait_seconds=0.25):
         self.lanes = {
-            name: BoundedBudget(size, max_waiters=max_waiters, wait_seconds=wait_seconds)
+            name: BoundedBudget(
+                size,
+                max_waiters=max_waiters,
+                wait_seconds=wait_seconds,
+                name=name,
+            )
             for name, size in (("short", short), ("history", history), ("finalization", finalization))
         }
 
@@ -75,15 +159,21 @@ class CapacityBudgets:
                    wait_seconds=settings.chat_rest_wait_seconds)
 
     @asynccontextmanager
-    async def permit(self, *, lookup=False):
+    async def permit(
+        self,
+        *,
+        lookup=False,
+        purpose: LifecyclePurpose | None = None,
+    ):
         lane = _lane.get()
+        purpose = purpose if purpose is not None else _purpose.get()
         if lookup and lane != "finalization":
             lane = "history"
         owner = (self, lane, asyncio.current_task())
         if _held.get() == owner:
             yield
             return
-        async with self.lanes[lane].permit():
+        async with self.lanes[lane].permit(purpose=purpose):
             token = _held.set(owner)
             scope = _lane.set(lane)
             try:

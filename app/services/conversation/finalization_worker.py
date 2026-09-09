@@ -5,7 +5,9 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from collections import deque
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from functools import wraps
 
@@ -19,8 +21,47 @@ from app.models.chatting.video_chatting import VideoChatting
 from app.services.character import chat_svc
 from app.services.conversation import finalization as f
 from app.services.conversation.finalization_types import AttemptOutcome
+from app.services.conversation.lifecycle_types import LifecyclePurpose
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True, slots=True)
+class ObserverEvent:
+    purpose: LifecyclePurpose
+    active: int
+    waiting: int
+    wait_ms: float
+    outcome: str
+    reason: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class LifecycleExecutionEvent:
+    purpose: LifecyclePurpose
+    active: int
+    waiting: int
+    due_age_ms: float
+    claim_wait_ms: float
+    execution_ms: float
+    outcome: str
+    reason: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class CompletionExecutionEvent:
+    purpose: LifecyclePurpose
+    active: int
+    waiting: int
+    acquire_wait_ms: float
+    claim_ms: float
+    execution_ms: float
+    outcome: str
+    reason: str | None
+
+
+lifecycle_events: deque[LifecycleExecutionEvent] = deque(maxlen=512)
+completion_events: deque[CompletionExecutionEvent] = deque(maxlen=512)
 
 
 def now():
@@ -254,6 +295,10 @@ async def _completed_turns_available(session_factory, claim, *, confirmed_closed
 async def _process_claim(session_factory, claim):
     outcome = AttemptOutcome.RETRY
     try:
+        from app.services.conversation.finalization_lifecycle import process_if_enabled
+        lifecycle_outcome = await process_if_enabled(session_factory, claim)
+        if lifecycle_outcome is not None:
+            return lifecycle_outcome
         if claim.force_finalize:
             body = await _read_run(session_factory, claim)
             if body is None:
@@ -436,38 +481,124 @@ async def process_call_session(session_factory, claim):
 async def run_one_due(session_factory, *, run_id=None, prefer_session=False):
     """Session and finalization claims share the same fixed execution budget."""
     from app.services.conversation import call_session
+
     settings = get_settings()
-    async with _execution_budget().permit():
-        deadline = attempt_timeout_seconds(settings)
-        async with _session(session_factory) as db:
-            claim = None
-            if prefer_session and run_id is None:
-                claim = await call_session.claim_due_call_session(db, now=now(), lease_seconds=lease_timeout_seconds(settings))
-            if claim is None:
-                claim = await f.claim_due(db, now=now(), lease_seconds=lease_timeout_seconds(settings), run_id=run_id)
-            if claim is None and run_id is None:
-                claim = await call_session.claim_due_call_session(db, now=now(), lease_seconds=lease_timeout_seconds(settings))
-            await db.commit()
-        if claim is None:
-            return False
-        is_session = isinstance(claim, call_session.CallSessionClaim)
-        try:
-            with capacity_scope("finalization"):
-                async with asyncio.timeout(deadline):
-                    if is_session:
-                        await process_call_session(session_factory, claim)
-                    else:
-                        await process_claim(session_factory, claim)
-        except TimeoutError:
-            if is_session:
-                await _session_retry(session_factory, claim, "SESSION_ATTEMPT_TIMEOUT")
-            else:
-                await _retry(session_factory, claim, "ATTEMPT_TIMEOUT")
-        finally:
-            worker = _worker_for(session_factory)
-            if worker is not None:
-                worker.notify(f"call:{claim.call_id}" if is_session else claim.identity.run_id)
-        return True
+    budget = _execution_budget()
+    claim_started = time.monotonic()
+    purpose: LifecyclePurpose | None = None
+    claim_wait_ms = 0.0
+    due_age_ms = 0.0
+    execution_started: float | None = None
+    outcome = "error"
+    reason: str | None = "lifecycle_execution_error"
+    try:
+        async with budget.permit():
+            deadline = attempt_timeout_seconds(settings)
+            async with _session(session_factory) as db:
+                claim = None
+                if prefer_session and run_id is None:
+                    claim = await call_session.claim_due_call_session(
+                        db,
+                        now=now(),
+                        lease_seconds=lease_timeout_seconds(settings),
+                    )
+                if claim is None:
+                    claim = await f.claim_due(
+                        db,
+                        now=now(),
+                        lease_seconds=lease_timeout_seconds(settings),
+                        run_id=run_id,
+                    )
+                if claim is None and run_id is None:
+                    claim = await call_session.claim_due_call_session(
+                        db,
+                        now=now(),
+                        lease_seconds=lease_timeout_seconds(settings),
+                    )
+                if claim is None:
+                    await db.commit()
+                    return False
+                is_session = isinstance(claim, call_session.CallSessionClaim)
+                purpose = (
+                    "session"
+                    if is_session
+                    else "end"
+                    if claim.force_finalize or claim.close_without_settlement
+                    else "check"
+                )
+                if is_session:
+                    from app.models.chatting.call_finalization_intent import (
+                        CallFinalizationIntent as Intent,
+                    )
+
+                    row = await db.get(Intent, claim.call_id)
+                    due_at = row.session_available_at if row is not None else None
+                else:
+                    row = await db.get(ChatRunFinalization, claim.identity.run_id)
+                    due_at = row.available_at if row is not None else None
+                await db.commit()
+            claim_wait_ms = max(0.0, (time.monotonic() - claim_started) * 1000)
+            if due_at is not None:
+                due_age_ms = max(
+                    0.0,
+                    (now() - f._utc(due_at)).total_seconds() * 1000,
+                )
+            execution_started = time.monotonic()
+            try:
+                with capacity_scope("finalization", purpose=purpose):
+                    async with asyncio.timeout(deadline):
+                        if is_session:
+                            result = await process_call_session(session_factory, claim)
+                        else:
+                            result = await process_claim(session_factory, claim)
+                outcome = getattr(
+                    result, "value", "succeeded" if result else "retry"
+                )
+                reason = None
+            except TimeoutError:
+                outcome = "timeout"
+                reason = "lifecycle_execution_timeout"
+                if is_session:
+                    await _session_retry(
+                        session_factory, claim, "SESSION_ATTEMPT_TIMEOUT"
+                    )
+                else:
+                    await _retry(session_factory, claim, "ATTEMPT_TIMEOUT")
+            finally:
+                worker = _worker_for(session_factory)
+                if worker is not None:
+                    worker.notify(
+                        f"call:{claim.call_id}"
+                        if is_session
+                        else claim.identity.run_id
+                    )
+            return True
+    except asyncio.CancelledError:
+        if execution_started is not None:
+            outcome = "cancelled"
+            reason = "lifecycle_execution_cancelled"
+        raise
+    except BaseException:
+        if execution_started is not None:
+            outcome = "error"
+            reason = "lifecycle_execution_error"
+        raise
+    finally:
+        if purpose is not None and execution_started is not None:
+            lifecycle_events.append(
+                LifecycleExecutionEvent(
+                    purpose=purpose,
+                    active=budget.active,
+                    waiting=budget.waiting,
+                    due_age_ms=due_age_ms,
+                    claim_wait_ms=claim_wait_ms,
+                    execution_ms=max(
+                        0.0, (time.monotonic() - execution_started) * 1000
+                    ),
+                    outcome=outcome,
+                    reason=reason,
+                )
+            )
 
 
 _execution = None
@@ -479,9 +610,12 @@ def _execution_budget():
     loop = asyncio.get_running_loop()
     if _execution is None or _execution_loop is not loop:
         settings = get_settings()
-        _execution = BoundedBudget(settings.call_finalization_concurrency,
-                                   max_waiters=settings.call_finalization_concurrency,
-                                   wait_seconds=settings.chat_rest_wait_seconds)
+        _execution = BoundedBudget(
+            settings.call_finalization_concurrency,
+            max_waiters=settings.call_finalization_concurrency,
+            wait_seconds=settings.chat_rest_wait_seconds,
+            name="lifecycle_execution",
+        )
         _execution_loop = loop
     return _execution
 
@@ -514,7 +648,9 @@ async def wait_for_call_end(session_factory, *, member_id, call_id, timeout_seco
     if state.completed or worker is None:
         return state
     try:
-        async with worker.observe(state.run_id or f"call:{call_id}") as observation:
+        async with worker.observe(
+            state.run_id or f"call:{call_id}", purpose="end"
+        ) as observation:
             while True:
                 changed = observation.changed
                 state = await _call_state(session_factory, member_id, call_id)
@@ -547,7 +683,14 @@ def _observer_capacity_error():
     )
 
 
-async def wait_for_pair(session_factory, *, member_id, character_id, timeout_seconds):
+async def wait_for_pair(
+    session_factory,
+    *,
+    member_id,
+    character_id,
+    timeout_seconds,
+    purpose: LifecyclePurpose = "check",
+):
     deadline = time.monotonic() + timeout_seconds
     worker = _worker_for(session_factory)
     while True:
@@ -557,7 +700,7 @@ async def wait_for_pair(session_factory, *, member_id, character_id, timeout_sec
         if worker is None or time.monotonic() >= deadline:
             return False
         try:
-            async with worker.observe(run_id) as observation:
+            async with worker.observe(run_id, purpose=purpose) as observation:
                 changed = observation.changed
                 # Subscribe before the second read to close the completion race.
                 if await _pending_run(session_factory, member_id, character_id) != run_id:
@@ -592,6 +735,7 @@ class FinalizationWorker:
         self._task = None
         self.observations = {}
         self._observer_count = 0
+        self.observer_events: deque[ObserverEvent] = deque(maxlen=512)
 
     def start(self):
         if self._task is not None and not self._task.done():
@@ -611,20 +755,52 @@ class FinalizationWorker:
             observation.notify()
 
     @asynccontextmanager
-    async def observe(self, run_id):
+    async def observe(
+        self, run_id, *, purpose: LifecyclePurpose = "check"
+    ):
+        started = time.monotonic()
         if self._observer_count >= get_settings().call_finalization_max_observers:
+            self.observer_events.append(
+                ObserverEvent(
+                    purpose,
+                    self._observer_count,
+                    0,
+                    0.0,
+                    "rejected",
+                    "observer_capacity_full",
+                )
+            )
             raise CapacityExceeded("finalization observer capacity full")
         observation = self.observations.setdefault(run_id, _Observation())
         observation.references += 1
         self._observer_count += 1
         self.wake()
         try:
-            yield observation
+            try:
+                yield observation
+            except asyncio.CancelledError:
+                outcome, reason = "cancelled", "observer_cancelled"
+                raise
+            except BaseException:
+                outcome, reason = "error", "observer_error"
+                raise
+            else:
+                outcome, reason = "completed", None
         finally:
             self._observer_count -= 1
             observation.references -= 1
             if not observation.references:
                 self.observations.pop(run_id, None)
+            self.observer_events.append(
+                ObserverEvent(
+                    purpose,
+                    self._observer_count,
+                    0,
+                    max(0.0, (time.monotonic() - started) * 1000),
+                    outcome,
+                    reason,
+                )
+            )
 
     async def stop(self):
         task = self._task
@@ -641,10 +817,13 @@ class FinalizationWorker:
                     observation.notify()
 
     async def _run(self):
+        from app.services.conversation.finalization_lifecycle import consume_completions
         async with asyncio.TaskGroup() as group:
             for index in range(get_settings().call_finalization_concurrency):
                 group.create_task(self._consume(), name=f"call-finalization-{index}")
             group.create_task(self._observe_changes(), name="call-finalization-observers")
+            group.create_task(consume_completions(self.session_factory, poll_seconds=self.poll_seconds),
+                              name="call-lifecycle-completions")
 
     async def _consume(self):
         prefer_session = False
@@ -719,7 +898,7 @@ async def wait_for_call_session(session_factory, *, member_id, character_id, cal
         return run_id
     deadline = time.monotonic() + timeout_seconds
     try:
-        async with worker.observe(f"call:{call_id}") as observation:
+        async with worker.observe(f"call:{call_id}", purpose="session") as observation:
             while True:
                 changed = observation.changed
                 run_id = await read()

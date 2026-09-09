@@ -93,7 +93,10 @@ async def lifespan(app: FastAPI):
             timeout=httpx.Timeout(settings.chat_svc_turn_timeout_seconds, read=None),
         )
         upstream = ChatSvcUpstream(client, settings)
-        capacity = StreamCapacity(settings.chat_stream_max_concurrent_streams)
+        capacity = StreamCapacity(
+            settings.chat_stream_max_concurrent_streams,
+            binding_wait_limit=settings.chat_stream_max_binding_waiters,
+        )
         app.state.chat_stream_upstream = upstream
         app.state.chat_stream_capacity = capacity
 

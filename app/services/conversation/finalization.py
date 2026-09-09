@@ -372,6 +372,9 @@ async def request_call_end(db, *, member_id, call_id, now):
             run.available_at = await database_now(db)
             run.request_version += 1
     if intent.run_id:
+        if _verified_unjudged_lifecycle_close(run):
+            await complete_unjudged_call(db, call_id=call_id, now=now)
+            return await read_call_state(db, call_id=call_id)
         await request_run(db, run_id=intent.run_id, force=True)
     await db.flush()
     return await complete_requested_call(db, call_id=call_id, now=now)
@@ -452,6 +455,7 @@ async def claim_due(db, *, now, lease_seconds, run_id=None):
     await begin_write(db)
     now = await database_now(db, now)
     statement = select(Run).where(
+        Run.lifecycle_dispatched_at.is_(None),
         or_(
             and_(Run.state == "pending", Run.available_at <= now),
             and_(Run.state == "running", Run.lease_until <= now),
@@ -489,6 +493,7 @@ async def claim_due(db, *, now, lease_seconds, run_id=None):
         row.attempt_count,
         row.close_without_settlement,
         row.failure_count,
+        row.lifecycle_operation_id,
     )
 
 
@@ -640,7 +645,9 @@ async def finish_abandoned(db, *, claim, now, free_chat=False):
             row.last_error_code = None
             _release(row, now)
             await db.flush()
-            await complete_unjudged_call(db, call_id=intent.call_id, now=now)
+            await complete_unjudged_call(
+                db, call_id=intent.call_id, now=now, free_chat=True
+            )
             return AttemptOutcome.SUCCEEDED
         return await record_retry(
             db, claim=claim, error_code="ABANDONED_AFTER_EXPLICIT_END", now=now
@@ -770,8 +777,22 @@ async def pending_barrier_run_id(db, *, member_id, character_id):
     ).order_by(Run.created_at).limit(1))
 
 
-async def complete_unjudged_call(db, *, call_id, now):
-    """Complete only the runner-confirmed FREE_CHAT close, never ABANDONED."""
+def _verified_unjudged_lifecycle_close(run):
+    return bool(
+        run is not None
+        and run.lifecycle_operation_id is not None
+        and run.lifecycle_command_kind == "CLOSE_WITHOUT_SETTLEMENT"
+        and run.lifecycle_result_digest is not None
+        and run.lifecycle_applied_at is not None
+        and run.state == "succeeded"
+        and run.close_without_settlement
+        and run.completed_at is not None
+        and run.settlement is None
+    )
+
+
+async def complete_unjudged_call(db, *, call_id, now, free_chat=False):
+    """Complete a runner-confirmed FREE close or an applied canonical lifecycle close."""
     call = await db.get(VideoChatting, call_id)
     if call is None:
         raise LookupError(call_id)
@@ -781,7 +802,14 @@ async def complete_unjudged_call(db, *, call_id, now):
     if intent is None or intent.end_reason != "USER_END" or intent.end_requested_at is None or intent.run_id is None:
         return await read_call_state(db, call_id=call_id)
     run = await _run(db, intent.run_id)
-    if run.state != "succeeded" or not run.close_without_settlement or run.completed_at is None or run.settlement is not None:
+    if not free_chat and not _verified_unjudged_lifecycle_close(run):
+        return await read_call_state(db, call_id=call_id)
+    if (
+        run.state != "succeeded"
+        or not run.close_without_settlement
+        or run.completed_at is None
+        or run.settlement is not None
+    ):
         return await read_call_state(db, call_id=call_id)
     return await _mark_call_completed(db, call=call, intent=intent, now=now)
 

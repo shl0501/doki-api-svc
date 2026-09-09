@@ -100,6 +100,8 @@ class Settings(BaseSettings):
     chat_svc_base_url: str = ""
     chat_svc_internal_token: str = ""
     chat_svc_timeout_seconds: float = Field(default=3.0, gt=0, allow_inf_nan=False)
+    # Chat batch endpoint가 먼저 배포되고 과거 결과 크기를 확인한 뒤 켠다.
+    chat_history_batch_enabled: bool = False
 
     #: 사용자 활동 기록(event_log). 기본은 꺼 둔다 — 켜기 전까지 record() 는
     #: 큐가 없어 즉시 반환하므로 어디서 불러도 비용이 없다.
@@ -125,6 +127,8 @@ class Settings(BaseSettings):
     chat_rest_wait_seconds: float = Field(default=0.25, gt=0, allow_inf_nan=False)
     call_finalization_concurrency: int = Field(default=2, ge=1)
     call_finalization_max_observers: int = Field(default=128, ge=1)
+    # Durable lifecycle command transport rollout; legacy calls remain default.
+    chat_lifecycle_commands_enabled: bool = False
 
     # --- chat-svc 대화 SSE 중계 ---
     # 운영 스트림 라우트를 열지 여부. 기본은 꺼 둔다 — 마이그레이션만 먼저 올리고
@@ -135,6 +139,8 @@ class Settings(BaseSettings):
     chat_stream_shutdown_grace_seconds: float = 5.0
     # 프로세스 하나가 동시에 물고 있을 다운스트림 스트림 수. 넘으면 503 이다.
     chat_stream_max_concurrent_streams: int = 100
+    # 전체 요청 소유권 안에서 run 연결을 기다릴 수 있는 준비 요청 상한.
+    chat_stream_max_binding_waiters: int = Field(default=32, ge=1)
     # 프로세스/replica 수와 무관한 회원·캐릭터별 영속 미완료 참조 상한.
     chat_stream_max_unfinished_per_pair: int = Field(default=64, ge=1)
     # 공유 httpx 풀. 다운스트림 스트림 수를 모두 담을 수 있어야 한다.
@@ -354,6 +360,12 @@ class Settings(BaseSettings):
         if self.chat_stream_http_max_connections < self.chat_stream_max_concurrent_streams:
             raise ValueError(
                 "CHAT_STREAM_HTTP_MAX_CONNECTIONS must be at least "
+                "CHAT_STREAM_MAX_CONCURRENT_STREAMS"
+            )
+
+        if self.chat_stream_max_binding_waiters > self.chat_stream_max_concurrent_streams:
+            raise ValueError(
+                "CHAT_STREAM_MAX_BINDING_WAITERS must not exceed "
                 "CHAT_STREAM_MAX_CONCURRENT_STREAMS"
             )
 

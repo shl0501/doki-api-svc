@@ -14,6 +14,10 @@ from dataclasses import dataclass
 from app.config import get_settings
 from app.services.character import relationship
 from app.services.character.chat_svc_http import ChatSvcRest
+from app.services.character.chat_svc_batch import (
+    CanonicalGenerationResult,
+    GenerationReference,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -696,6 +700,7 @@ async def await_finalize(member_id: int, character_id: int) -> bool:
         member_id=member_id,
         character_id=character_id,
         timeout_seconds=get_settings().chat_svc_turn_timeout_seconds,
+        purpose="end",
     )
 
 
@@ -728,6 +733,18 @@ async def generation_result(
     except ValueError:
         return 502, None
     return 200, body if isinstance(body, dict) else None
+
+
+async def batch_generation_results(
+    references: tuple[GenerationReference, ...],
+    *,
+    member_id: int,
+    timeout: float,
+) -> tuple[CanonicalGenerationResult, ...]:
+    """Read exact READY generation results without point-read fallback."""
+    return await _rest().batch_generation_results(
+        references, member_id=member_id, timeout=timeout
+    )
 
 
 def _character_lines(body: dict | None) -> list[str]:

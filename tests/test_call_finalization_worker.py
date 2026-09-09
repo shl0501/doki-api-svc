@@ -492,6 +492,7 @@ async def test_process_stop_after_cancelled_waiter_recovers_by_expired_lease(
         await asyncio.Event().wait()
 
     monkeypatch.setattr(chat_svc, "finalize_run", suspended)
+    w.lifecycle_events.clear()
     runner = w.FinalizationWorker(factory, poll_seconds=0.01)
     runner.start()
     waiting = asyncio.create_task(
@@ -505,6 +506,13 @@ async def test_process_stop_after_cancelled_waiter_recovers_by_expired_lease(
         await waiting
     await runner.stop()  # Process loss, independently of HTTP cancellation.
     assert engine.pool.checkedout() == 0, "stopped runner left a checked-out connection"
+    cancelled_event = next(
+        event for event in w.lifecycle_events if event.outcome == "cancelled"
+    )
+    assert cancelled_event.purpose == "end"
+    assert cancelled_event.active < w.get_settings().call_finalization_concurrency
+    assert cancelled_event.waiting == 0
+    assert cancelled_event.reason == "lifecycle_execution_cancelled"
     # Match the real lifespan's process-stop boundary: close its pool as well.
     await engine.dispose()
     async with factory() as db:
@@ -886,6 +894,47 @@ async def test_unjudged_remote_terminal_cannot_complete_accepted_explicit_end(
         )
         assert intent.end_requested_at is not None and intent.completed_at is None
         assert (await db.get(VideoChatting, call_id)).status == "active"
+
+
+async def test_lifecycle_metrics_record_due_age_claim_wait_and_execution_without_ids(
+    db_session_factory, monkeypatch
+):
+    from app.services.conversation import finalization_worker as w
+
+    async with db_session_factory() as db:
+        f, identity, call = await seed(db)
+        await f.request_call_end(
+            db, member_id=identity.member_id, call_id=call.id, now=w.now()
+        )
+        await db.commit()
+
+    async def finalized(member_id, run_id):  # noqa: ARG001
+        return chat_svc.Settlement(
+            True, run_id=run_id, stage_uid=identity.stage_uid
+        )
+
+    w.lifecycle_events.clear()
+    monkeypatch.setattr(chat_svc, "finalize_run", finalized)
+
+    assert await w.run_one_due(db_session_factory)
+
+    event = w.lifecycle_events[-1]
+    assert event.purpose == "end"
+    assert event.due_age_ms >= 0
+    assert event.claim_wait_ms >= 0
+    assert event.execution_ms >= 0
+    assert event.outcome == "succeeded"
+    assert event.active == 0
+    assert set(event.__dataclass_fields__) == {
+        "purpose",
+        "active",
+        "waiting",
+        "due_age_ms",
+        "claim_wait_ms",
+        "execution_ms",
+        "outcome",
+        "reason",
+    }
 
 
 async def test_same_run_waiters_do_not_execute_or_cancel_runner(db_session_factory, monkeypatch):

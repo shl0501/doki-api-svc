@@ -635,3 +635,21 @@ CREATE INDEX ix_chat_stream_turn_pair_due
 CREATE INDEX ix_chat_stream_turn_run_due
     ON chat_stream_turn
     (chat_svc_run_id, status, reconcile_available_at, id);
+
+-- Durable lifecycle delivery/application/ACK (migration 066).
+-- Downgrade is forbidden until all saved operations have been acknowledged.
+ALTER TABLE chat_run_finalization
+    ADD COLUMN lifecycle_operation_id VARCHAR(128),
+    ADD COLUMN lifecycle_command_kind VARCHAR(32),
+    ADD COLUMN lifecycle_request JSONB,
+    ADD COLUMN lifecycle_dispatched_at TIMESTAMPTZ,
+    ADD COLUMN lifecycle_result_digest VARCHAR(64),
+    ADD COLUMN lifecycle_applied_at TIMESTAMPTZ,
+    ADD COLUMN lifecycle_ack_pending_token UUID,
+    ADD COLUMN lifecycle_acknowledged_at TIMESTAMPTZ,
+    ADD CONSTRAINT uq_chat_run_finalization_lifecycle_operation_id
+        UNIQUE (lifecycle_operation_id);
+CREATE INDEX ix_lifecycle_delivery_due ON chat_run_finalization (available_at, run_id)
+    WHERE state IN ('pending','running') AND lifecycle_dispatched_at IS NULL;
+CREATE INDEX ix_lifecycle_unacknowledged ON chat_run_finalization (run_id)
+    WHERE lifecycle_operation_id IS NOT NULL AND lifecycle_acknowledged_at IS NULL;

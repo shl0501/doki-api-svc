@@ -14,9 +14,26 @@ API는 프로세스당 하나의 ASGI 이벤트 루프와 lifespan을 기준으�
 | `CHAT_REST_WAIT_SECONDS` | 0.25 | 각 예약분의 입장 대기 시간을 제한한다. |
 | `CALL_FINALIZATION_CONCURRENCY` | 2 | 프로세스에서 동시에 실행하는 정산 시도 수를 제한한다. |
 | `CALL_FINALIZATION_MAX_OBSERVERS` | 128 | 정산 변경을 기다리는 HTTP 요청 수를 제한한다. |
+| `CHAT_HISTORY_BATCH_ENABLED` | false | 메시지 페이지의 정본 hydration을 Chat batch endpoint로 전환한다. true일 때 point fallback은 없다. |
+| `CHAT_STREAM_MAX_CONCURRENT_STREAMS` | 100 | 준비 요청과 열린 stream이 함께 사용하는 프로세스 요청 소유권 총량이다. |
+| `CHAT_STREAM_MAX_BINDING_WAITERS` | 32 | 총 소유권 안에서 run 연결을 기다리는 준비 요청의 상한이다. |
 | `CHAT_STREAM_MAX_UNFINISHED_PER_PAIR` | 64 | 회원·캐릭터별 `pending`·`streaming` 참조의 영속 상한이다. |
 
 세 HTTP 예약분의 합이 연결 풀보다 크거나 정산 실행 수가 정산 HTTP 예약분보다 크면 설정을 거절한다. SSE는 기존 전용 풀과 스트림 제한을 유지한다. 일반 전송은 기존 실패 반환 규칙을 유지하고, 원본을 읽지 못한 엄격한 이력 요청은 503을 반환한다. opening UUID 실패는 기존 자막 전용 폴백을 유지한다.
+
+message와 opening POST는 먼저 총 요청 소유권 하나를 얻는다. run 연결이 필요한 요청만 준비 상한을 사용하며, 이미 연결된 turn과 call은 이 단계 상한을 쓰지 않는다. 준비가 끝나면 같은 controller 잠금에서 준비 소유권을 stream 소유권으로 전환한다. 전환 과정에서 두 번째 총 소유권이나 별도 대기열을 만들지 않는다. 정상 종료·오류·client disconnect·취소는 현재 단계의 소유권을 한 번만 반환한다.
+
+유한 HTTP lane, lifecycle observer, history reconciliation·hydration, stream 준비·전환은 목적·활성 수·대기 수·대기 또는 실행 시간·결과·제한된 원인 코드를 bounded process-local event로 기록한다. 이벤트에는 call ID, 회원 ID, run ID, 사용자 본문을 넣지 않는다. 이 값은 작업 간 간섭을 진단하기 위한 것이며 영속 작업의 정본이나 replica 전체 합계가 아니다.
+
+## Canonical History Batch
+
+`CHAT_HISTORY_BATCH_ENABLED=true`이면 `list_messages`가 DB에서 논리 시각과 ID 커서로 확정한 페이지만 최대 20개 참조씩 `POST /v1/generation-results:batchGet`으로 조회한다. 최대 100개 서로 다른 참조는 순차 요청 5회가 상한이며 lookahead 행은 조회하지 않는다. 선행 reconciliation, 대화 목록 preview, 종료 확인은 기존 point read를 유지하므로 그 비용은 batch hydration과 별도로 계측한다.
+
+요청 참조는 run, client message, generation job, attempt, terminal event, execution mode의 여섯 값을 모두 포함한다. API는 응답의 개수·순서·여섯 값·READY와 `output_ready` terminal·사용자 입력 fingerprint·segment index를 다시 검증한다. 한 항목이라도 누락되거나 바뀌면 페이지 전체를 기존 `503 CHAT_HISTORY_UNAVAILABLE` 계열로 반환한다. 성공한 앞 chunk만 반환하거나 point endpoint로 자동 전환하지 않는다.
+
+transport는 explicit history lane을 사용한다. 각 응답은 `httpx`의 decoded byte iterator에서 1 MiB를 넘기기 전에 중단하고 그 뒤에만 JSON을 해석한다. 각 결과는 compact UTF-8 기준 48 KiB를 다시 확인한다. 전체 hydration deadline은 5초이며 각 chunk timeout은 남은 시간과 3초 중 작은 값이다. DB 페이지 transaction은 원격 hydration 전에 끝나고, 검증한 원문은 detached response DTO에만 옮기며 ORM이나 프로세스 공유 cache에 저장하지 않는다.
+
+flag 기본값은 false다. Chat endpoint 배포와 과거 결과 크기 조사를 먼저 마친 뒤 켠다. true에서 404·409·413·422·503·timeout·잘못된 JSON은 모두 strict history unavailable로 처리한다. rollback은 flag를 명시적으로 false로 되돌려 기존 point hydration을 선택한다.
 
 정산 작업자만 작업을 claim하고 실행한다. `/end`와 `ensure_run`은 lifespan 작업자를 깨우고 같은 run의 변경 알림을 공유한다. 다른 프로세스가 완료한 작업도 하나의 묶음 조회로 감지한다. lifespan 밖의 요청은 작업자를 임시로 만들지 않으며 미완료 상태를 반환한다. 관리용 단일 실행 `run_one_due`도 같은 프로세스 실행 제한을 거친다.
 

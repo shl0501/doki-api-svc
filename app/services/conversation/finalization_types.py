@@ -49,6 +49,7 @@ class FinalizationClaim:
     attempt_count: int
     close_without_settlement: bool = False
     failure_count: int = 0
+    lifecycle_operation_id: str | None = None
 
 
 class AttemptOutcome(StrEnum):

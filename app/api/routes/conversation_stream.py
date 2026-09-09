@@ -17,7 +17,11 @@ from app.api.schemas.chat_stream import ChatStreamRequest, OpeningStreamRequest
 from app.config import get_settings
 from app.db.session import AsyncSessionLocal
 from app.services.character import chat_svc
-from app.services.chat_stream.capacity import ChatStreamCapacityExceeded, StreamLease
+from app.services.chat_stream.capacity import (
+    ChatStreamCapacityExceeded,
+    RequestLease,
+    StreamLease,
+)
 from app.services.chat_stream.context import StreamContext, resolve_stream_context
 from app.services.chat_stream.ledger import (
     ChatStreamLedger,
@@ -173,6 +177,41 @@ async def _acquire_lease(request: Request) -> StreamLease:
             retryable=True,
             headers={"Retry-After": "1"},
         ) from exc
+
+
+async def _acquire_request_lease(request: Request) -> RequestLease:
+    try:
+        return await request.app.state.chat_stream_capacity.acquire_request()
+    except ChatStreamCapacityExceeded as exc:
+        raise _coded_error(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "CHAT_STREAM_CAPACITY_EXCEEDED",
+            retryable=True,
+            headers={"Retry-After": "1"},
+        ) from exc
+
+
+async def _enter_binding_wait(lease: RequestLease) -> None:
+    try:
+        await lease.enter_binding_wait()
+    except ChatStreamCapacityExceeded as exc:
+        raise _coded_error(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "CHAT_STREAM_CAPACITY_EXCEEDED",
+            retryable=True,
+            headers={"Retry-After": "1"},
+        ) from exc
+
+
+async def _needs_binding_wait(context: StreamContext) -> bool:
+    """Known call bindings validate in place without spending preparation quota."""
+    if context.video_chatting_id is None:
+        return True
+    from app.models.chatting.call_finalization_intent import CallFinalizationIntent
+
+    async with AsyncSessionLocal() as db:
+        intent = await db.get(CallFinalizationIntent, context.video_chatting_id)
+        return intent is None or intent.run_id is None
 
 
 async def _resolve_context(
@@ -654,7 +693,7 @@ def _managed_response(
 
 
 async def _cleanup_pre_response(
-    managed: ManagedUpstream | None, lease: StreamLease
+    managed: ManagedUpstream | None, lease: RequestLease | StreamLease
 ) -> None:
     try:
         if managed is not None:
@@ -840,7 +879,8 @@ async def stream_message(
     if not get_settings().chat_stream_enabled:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
 
-    lease = await _acquire_lease(request)
+    request_lease = await _acquire_request_lease(request)
+    lease: RequestLease | StreamLease = request_lease
     managed: ManagedUpstream | None = None
     try:
         context = await _resolve_context(
@@ -871,6 +911,8 @@ async def stream_message(
                 )
         if binding.run_id is None:
             try:
+                if await _needs_binding_wait(context):
+                    await _enter_binding_wait(request_lease)
                 if binding.video_chatting_id is not None:
                     run_id = await chat_svc.ensure_run_for_call(
                         member_id, context.character_id, context.character_uid, binding.video_chatting_id
@@ -917,6 +959,8 @@ async def stream_message(
 
         binding = await _prepare_dispatch(binding)
         await _assert_generation_allowed(binding, run_id=binding.run_id)
+        stream_lease = await request_lease.promote_to_stream()
+        lease = stream_lease
         upstream = request.app.state.chat_stream_upstream
         try:
             managed = await upstream.open_message(
@@ -928,7 +972,7 @@ async def stream_message(
                 target_attempt=_target_attempt(binding),
             )
         except ChatStreamUnavailable:
-            await lease.aclose()
+            await stream_lease.aclose()
             return _prestream_error_response(
                 turn_id=binding.turn_id,
                 code="CHAT_STREAM_UNAVAILABLE",
@@ -939,7 +983,7 @@ async def stream_message(
             context=context,
             binding=binding,
             managed=managed,
-            lease=lease,
+            lease=stream_lease,
             member_id=member_id,
         )
     except BaseException:
@@ -959,12 +1003,15 @@ async def stream_opening(
     if not get_settings().chat_stream_enabled:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
 
-    lease = await _acquire_lease(request)
+    request_lease = await _acquire_request_lease(request)
+    lease: RequestLease | StreamLease = request_lease
     managed: ManagedUpstream | None = None
     try:
         context = await _resolve_context(
             member_id=member_id, character_ref=character_ref
         )
+        if await _needs_binding_wait(context):
+            await _enter_binding_wait(request_lease)
         try:
             if context.video_chatting_id is not None:
                 run_id = await chat_svc.ensure_run_for_call(
@@ -1016,6 +1063,8 @@ async def stream_opening(
         )
         binding = await _prepare_dispatch(binding)
         await _assert_generation_allowed(binding, run_id=run_id)
+        stream_lease = await request_lease.promote_to_stream()
+        lease = stream_lease
         upstream = request.app.state.chat_stream_upstream
         try:
             managed = await upstream.open_opening(
@@ -1026,7 +1075,7 @@ async def stream_opening(
                 target_attempt=_target_attempt(binding),
             )
         except ChatStreamUnavailable:
-            await lease.aclose()
+            await stream_lease.aclose()
             return _prestream_error_response(
                 turn_id=binding.turn_id,
                 code="CHAT_STREAM_UNAVAILABLE",
@@ -1037,7 +1086,7 @@ async def stream_opening(
             context=context,
             binding=binding,
             managed=managed,
-            lease=lease,
+            lease=stream_lease,
             member_id=member_id,
         )
     except BaseException:

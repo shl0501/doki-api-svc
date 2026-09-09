@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import MutableMapping, Sequence
+import time
+from collections import deque
+from collections.abc import Mapping, MutableMapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -12,6 +14,10 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.models.chatting.chat_stream_turn import ChatStreamTurn
 from app.models.chatting.chatting_history import ChattingHistory
 from app.services.character import chat_svc
+from app.services.character.chat_svc_batch import (
+    ChatSvcBatchError,
+    GenerationReference,
+)
 from app.services.chat_stream.ledger import (
     ChatStreamLedger,
     GenerationIdentityConflict,
@@ -33,6 +39,18 @@ from app.services.common.capacity import get_budgets
 
 MAX_LOOKUP_CONCURRENCY = 4
 GenerationCache = MutableMapping[str, tuple[int | None, dict | None]]
+
+
+@dataclass(frozen=True, slots=True)
+class HistoryReadEvent:
+    operation: str
+    duration_ms: float
+    requests: int
+    outcome: str
+    reason: str | None
+
+
+history_read_events: deque[HistoryReadEvent] = deque(maxlen=512)
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,10 +92,14 @@ async def _read_many(
     *,
     cache: GenerationCache,
     deadline: float | None = None,
+    metric_operation: str | None = None,
 ) -> dict[str, tuple[int | None, dict | None]]:
     semaphore = asyncio.Semaphore(MAX_LOOKUP_CONCURRENCY)
+    started = time.monotonic()
+    request_count = 0
 
     async def one(turn: ChatStreamTurn):
+        nonlocal request_count
         cached = cache.get(turn.id)
         if cached is not None or turn.id in cache:
             return turn.id, cached
@@ -95,6 +117,7 @@ async def _read_many(
                         and asyncio.get_running_loop().time() >= deadline
                     ):
                         raise TimeoutError
+                    request_count += 1
                     result = await chat_svc.generation_result(
                         turn.member_id, turn.chat_svc_run_id, turn.client_message_id
                     )
@@ -105,12 +128,53 @@ async def _read_many(
         cache[turn.id] = result
         return turn.id, result
 
-    pairs = await asyncio.gather(*(one(turn) for turn in turns))
+    try:
+        pairs = await asyncio.gather(*(one(turn) for turn in turns))
+    except asyncio.CancelledError:
+        if metric_operation is not None:
+            _record_history_event(
+                metric_operation,
+                started,
+                request_count,
+                "cancelled",
+                f"history_{metric_operation}_cancelled",
+            )
+        raise
+    except BaseException:
+        if metric_operation is not None:
+            _record_history_event(
+                metric_operation,
+                started,
+                request_count,
+                "error",
+                f"history_{metric_operation}_error",
+            )
+        raise
+    if metric_operation is not None:
+        _record_history_event(metric_operation, started, request_count, "completed", None)
     return {turn_id: result for turn_id, result in pairs if result is not None}
 
 
+def _record_history_event(
+    operation: str,
+    started: float,
+    requests: int,
+    outcome: str,
+    reason: str | None,
+) -> None:
+    history_read_events.append(
+        HistoryReadEvent(
+            operation,
+            max(0.0, (time.monotonic() - started) * 1000),
+            requests,
+            outcome,
+            reason,
+        )
+    )
+
+
 def _terminal_frame(
-    turn: ChatStreamTurn, body: dict
+    turn: ChatStreamTurn, body: Mapping[str, object]
 ) -> tuple[NormalizedStreamFrame, datetime, GenerationExecutionMode] | None:
     if (
         body.get("runId") != turn.chat_svc_run_id
@@ -133,7 +197,7 @@ def _terminal_frame(
         or isinstance(attempt, bool)
         or not isinstance(attempt, int)
         or attempt < 1
-        or not isinstance(terminal, dict)
+        or not isinstance(terminal, Mapping)
     ):
         raise ValueError("invalid generation result")
     try:
@@ -150,7 +214,7 @@ def _terminal_frame(
         or event_id < 0
         or event_type not in {"output_ready", "failed"}
         or occurred_at.utcoffset() is None
-        or not isinstance(data, dict)
+        or not isinstance(data, Mapping)
     ):
         raise ValueError("invalid terminal result")
     expected_status = "ready" if event_type == "output_ready" else "failed"
@@ -343,7 +407,12 @@ async def _reconcile_turns_bounded(
     if confirmed_closed:
         for turn in turns:
             request_cache.pop(turn.id, None)
-    results = await _read_many(turns, cache=request_cache, deadline=deadline)
+    results = await _read_many(
+        turns,
+        cache=request_cache,
+        deadline=deadline,
+        metric_operation="reconciliation",
+    )
     error = None
     for turn in turns:
         check_deadline()
@@ -537,41 +606,14 @@ def _copy(row: ChattingHistory, *, content: str | None) -> HistoryMessage:
     )
 
 
-async def hydrate_history(
-    session_factory: async_sessionmaker[AsyncSession],
-    rows: Sequence[ChattingHistory],
-    *,
-    member_id: int,
-    cache: GenerationCache | None = None,
-) -> list[HistoryMessage]:
-    """Return detached response rows; never place Chat dialogue on ORM objects."""
-    turn_ids = tuple(
-        dict.fromkeys(
-            row.chat_stream_turn_id for row in rows if row.chat_stream_turn_id
-        )
-    )
-    if not turn_ids:
-        return [_copy(row, content=row.content) for row in rows]
-    async with session_factory() as db:
-        turns = list(
-            await db.scalars(
-                select(ChatStreamTurn).where(
-                    ChatStreamTurn.id.in_(turn_ids),
-                    ChatStreamTurn.member_id == member_id,
-                )
-            )
-        )
-    by_id = {turn.id: turn for turn in turns}
-    if set(turn_ids) != set(by_id):
-        raise _unavailable("CHAT_HISTORY_REFERENCE_INVALID")
-    request_cache: GenerationCache = cache if cache is not None else {}
-    results = await _read_many(turns, cache=request_cache)
-    bodies: dict[str, dict] = {}
+def _validate_history_bodies(
+    turn_ids: tuple[str, ...],
+    by_id: Mapping[str, ChatStreamTurn],
+    bodies: Mapping[str, Mapping[str, object]],
+) -> None:
     for turn_id in turn_ids:
         turn = by_id[turn_id]
-        status_code, body = results.get(turn_id, (None, None))
-        if status_code != 200 or not isinstance(body, dict):
-            raise _unavailable()
+        body = bodies[turn_id]
         try:
             terminal_tuple = _terminal_frame(turn, body)
         except ValueError as exc:
@@ -588,8 +630,12 @@ async def hydrate_history(
             or turn.terminal_event_id != frame.event_id
         ):
             raise _unavailable("CHAT_HISTORY_REFERENCE_INVALID")
-        bodies[turn_id] = body
 
+
+def _project_history(
+    rows: Sequence[ChattingHistory],
+    bodies: Mapping[str, Mapping[str, object]],
+) -> list[HistoryMessage]:
     hydrated: list[HistoryMessage] = []
     for row in rows:
         if row.chat_stream_turn_id is None:
@@ -600,14 +646,169 @@ async def hydrate_history(
         if index == -1:
             content = body["userMessage"]
         elif isinstance(index, int) and index >= 0:
-            segments = body["terminal"]["data"].get("segments")
-            if not isinstance(segments, list) or index >= len(segments):
+            terminal = body["terminal"]
+            if not isinstance(terminal, Mapping):
+                raise _unavailable("CHAT_HISTORY_REFERENCE_INVALID")
+            data = terminal.get("data")
+            if not isinstance(data, Mapping):
+                raise _unavailable("CHAT_HISTORY_REFERENCE_INVALID")
+            segments = data.get("segments")
+            if (
+                not isinstance(segments, Sequence)
+                or isinstance(segments, (str, bytes))
+                or index >= len(segments)
+            ):
                 raise _unavailable("CHAT_HISTORY_REFERENCE_INVALID")
             segment = segments[index]
-            content = segment.get("text") if isinstance(segment, dict) else None
+            content = segment.get("text") if isinstance(segment, Mapping) else None
             if not isinstance(content, str) or not content.strip():
                 raise _unavailable("CHAT_HISTORY_REFERENCE_INVALID")
         else:
             raise _unavailable("CHAT_HISTORY_REFERENCE_INVALID")
+        if not isinstance(content, str):
+            raise _unavailable("CHAT_HISTORY_REFERENCE_INVALID")
         hydrated.append(_copy(row, content=content))
+    return hydrated
+
+
+async def _history_turns(
+    session_factory: async_sessionmaker[AsyncSession],
+    rows: Sequence[ChattingHistory],
+    *,
+    member_id: int,
+) -> tuple[tuple[str, ...], dict[str, ChatStreamTurn]]:
+    turn_ids = tuple(
+        dict.fromkeys(
+            row.chat_stream_turn_id for row in rows if row.chat_stream_turn_id
+        )
+    )
+    if not turn_ids:
+        return (), {}
+    async with session_factory() as db:
+        turns = list(
+            await db.scalars(
+                select(ChatStreamTurn).where(
+                    ChatStreamTurn.id.in_(turn_ids),
+                    ChatStreamTurn.member_id == member_id,
+                )
+            )
+        )
+    by_id = {turn.id: turn for turn in turns}
+    if set(turn_ids) != set(by_id):
+        raise _unavailable("CHAT_HISTORY_REFERENCE_INVALID")
+    return turn_ids, by_id
+
+
+async def hydrate_history(
+    session_factory: async_sessionmaker[AsyncSession],
+    rows: Sequence[ChattingHistory],
+    *,
+    member_id: int,
+    cache: GenerationCache | None = None,
+) -> list[HistoryMessage]:
+    """Return detached response rows; never place Chat dialogue on ORM objects."""
+    turn_ids, by_id = await _history_turns(
+        session_factory, rows, member_id=member_id
+    )
+    if not turn_ids:
+        return [_copy(row, content=row.content) for row in rows]
+    turns = [by_id[turn_id] for turn_id in turn_ids]
+    request_cache: GenerationCache = cache if cache is not None else {}
+    results = await _read_many(
+        turns, cache=request_cache, metric_operation="hydration"
+    )
+    bodies: dict[str, Mapping[str, object]] = {}
+    for turn_id in turn_ids:
+        status_code, body = results.get(turn_id, (None, None))
+        if status_code != 200 or not isinstance(body, dict):
+            raise _unavailable()
+        bodies[turn_id] = body
+    _validate_history_bodies(turn_ids, by_id, bodies)
+    return _project_history(rows, bodies)
+
+
+async def hydrate_history_page(
+    session_factory: async_sessionmaker[AsyncSession],
+    rows: Sequence[ChattingHistory],
+    *,
+    member_id: int,
+) -> list[HistoryMessage]:
+    """Hydrate one retained page through exact, sequential canonical batches."""
+    turn_ids, by_id = await _history_turns(
+        session_factory, rows, member_id=member_id
+    )
+    if not turn_ids:
+        return [_copy(row, content=row.content) for row in rows]
+    try:
+        references = tuple(
+            GenerationReference(
+                turn.chat_svc_run_id,
+                turn.client_message_id,
+                turn.generation_job_id,
+                turn.generation_attempt,
+                turn.terminal_event_id,
+                GenerationExecutionMode(turn.execution_mode),
+            )
+            for turn in (by_id[turn_id] for turn_id in turn_ids)
+        )
+    except (TypeError, ValueError) as exc:
+        raise _unavailable("CHAT_HISTORY_REFERENCE_INVALID") from exc
+
+    bodies: dict[str, Mapping[str, object]] = {}
+    deadline = asyncio.get_running_loop().time() + 5.0
+    started = time.monotonic()
+    request_count = 0
+    try:
+        async with asyncio.timeout_at(deadline):
+            for offset in range(0, len(references), 20):
+                chunk = references[offset : offset + 20]
+                remaining = deadline - asyncio.get_running_loop().time()
+                if remaining <= 0:
+                    raise TimeoutError
+                request_count += 1
+                results = await chat_svc.batch_generation_results(
+                    chunk,
+                    member_id=member_id,
+                    timeout=min(3.0, remaining),
+                )
+                if len(results) != len(chunk):
+                    raise ValueError("batch result count changed")
+                for expected, result in zip(chunk, results, strict=True):
+                    if result.reference != expected:
+                        raise ValueError("batch result order or identity changed")
+                    bodies[turn_ids[len(bodies)]] = result.body
+    except asyncio.CancelledError:
+        _record_history_event(
+            "hydration",
+            started,
+            request_count,
+            "cancelled",
+            "history_hydration_cancelled",
+        )
+        raise
+    except (ChatSvcBatchError, TimeoutError, ValueError) as exc:
+        _record_history_event(
+            "hydration",
+            started,
+            request_count,
+            "error",
+            "history_hydration_error",
+        )
+        raise _unavailable() from exc
+
+    try:
+        _validate_history_bodies(turn_ids, by_id, bodies)
+        hydrated = _project_history(rows, bodies)
+    except HTTPException:
+        _record_history_event(
+            "hydration",
+            started,
+            request_count,
+            "error",
+            "history_hydration_invalid",
+        )
+        raise
+    _record_history_event(
+        "hydration", started, request_count, "completed", None
+    )
     return hydrated

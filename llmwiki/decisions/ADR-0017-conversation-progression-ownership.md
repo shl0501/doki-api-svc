@@ -23,6 +23,8 @@ applies_to:
   - "scripts/seed.py"
 source_refs:
   - kind: "raw"
+    path: "llmwiki/raw/2026-09-09-chat-owned-lifecycle-execution.md"
+  - kind: "raw"
     path: "llmwiki/raw/2026-09-09-chat-stream-reconciliation-capacity.md"
   - kind: "raw"
     path: "llmwiki/raw/2026-09-08-api-shared-capacity.md"
@@ -339,3 +341,31 @@ migration `065_turn_reconcile_schedule`은 기존 미완료 참조를 즉시 due
 - api-svc의 영속 참조 스케줄과 pair 상한은 `app/services/chat_stream/reconcile_schedule.py`, `app/services/chat_stream/ledger.py`, `app/models/chatting/chat_stream_turn.py`, `alembic/versions/065_turn_reconcile_schedule.py` 및 [API Capacity Runtime](../../docs/api-capacity.md)을 참조한다.
 - [ADR-0015](ADR-0015-relationship-stage-progression.md) — 이 문서가 대체한다. [ADR-0008](ADR-0008-character-chat-port.md) — chat-svc 위임 포트. [ADR-0016](ADR-0016-clip-stage-sets.md) — 단계별 클립 세트가 이 진행 값을 읽는다.
 - 정정 대상: chat-svc `docs/superpowers/specs/2026-08-31-character-chapter-uid-canonical-identity-design.md` §12("여자친구인 캐릭터"의 정본을 journey로 서술) — 이 ADR이 대체한다.
+
+# Chat-Owned Lifecycle Execution (2026-09-09 Amendment)
+
+[승인된 내부 개선](../raw/2026-09-09-chat-owned-lifecycle-execution.md)에 따라 API는 통화·권한·관계 진행의 소유권과 공개 계약을 유지하고, Chat은 승인된 run 종료 명령을 영속적으로 실행한다. 세션 생성은 기존 통화별 요청·멱등키를 그대로 사용한다. 별도 배포 worker나 메시지 브로커는 추가하지 않는다.
+
+## Command And Completion
+
+API는 `chat_run_finalization`에 run별 고정 operation ID와 요청을 먼저 저장하고 `POST /v1/runs/{run_id}/lifecycle`로 전달한다. `FINALIZE` 또는 `CLOSE_WITHOUT_SETTLEMENT`의 접수 202는 정산 완료를 뜻하지 않는다. 새 입력은 차단하되 이미 접수한 생성은 확정 또는 lease 만료 복구까지 마친다. 그 뒤 cutoff를 고정하고 연속 평가 커서가 도달할 때까지 DB에서 대기하므로 API의 실행 슬롯과 HTTP 연결을 평가 대기 동안 점유하지 않는다.
+
+Chat은 run의 최종 상태와 대화 본문이 없는 완료 결과를 같은 트랜잭션에 저장한다. API는 제한된 `claim`으로 받은 결과의 operation·회원·run·캐릭터·단계·버전·digest를 검증하고 기존 원장·관계 진행·통화 종료를 멱등 반영한다. 중복 방지 digest와 ACK 재시도 의도도 그 트랜잭션에 함께 저장한다. API가 커밋 직후 종료되면 재전달된 결과의 사업 효과를 반복하지 않고 ACK만 재시도한다. 만료된 lease token은 새 claim을 ACK할 수 없다.
+
+API 정책이 턴 소진을 확인한 뒤 명시적 FINALIZE를 보내는 동작은 유지한다. Chat 자체의 턴 소진만으로 정산을 승인하지 않으며, 명령 승인을 USER_END로만 제한하지도 않는다. 완료 결과를 반영하기 전에는 이미 접수된 생성 참조의 복구를 마친다. 공개 `/end`의 200은 통화 종료와 필요한 이력·정산 반영이 완료됐다는 기존 의미를 유지한다. 이미 승인된 CLOSE 명령의 검증된 finite ABANDONED 완료가 먼저 확정됐다면, 뒤늦은 종료 요청은 새 판정을 만들지 않고 settlement가 없는 확정 종료를 반환한다. 이 경우도 통화 종료 마커는 한 번만 기록한다. 단순 close 의도나 구버전의 미검증 ABANDONED 표시는 이 예외의 근거가 될 수 없다.
+
+## Finite Resources And Recovery
+
+상태 확인은 `GET /v1/runs/{run_id}/lifecycle-status`의 작은 고정 응답을 사용한다. 전체 대화 이력을 읽지 않는다. Chat의 내부 명령·상태·완료 경로는 기존 DB pool과 유한 실행기에서 처리하며, 요청 64KiB·완료 결과 16KiB·claim 응답 384KiB·claim 묶음 20개로 제한한다. 완료 lease는 120초이며 전역 순번 커서를 사용하지 않으므로 늦게 커밋한 결과를 건너뛰지 않는다.
+
+일시적 실행 실패는 재시도 시각과 오류 코드를 영속화하며 입력 차단을 해제하지 않는다. 미ACK 결과는 복구를 위해 유지하고, 미ACK 명령이 10,000개에 도달하면 새 명령 접수를 제한한다. 동일 명령 재조회와 기존 작업의 실행·claim·ACK는 계속 허용한다. ACK 후 운영용 결과 본문과 API 요청은 압축하고, 늦은 재시도가 중복 효과를 만들지 않도록 최소 식별자는 보존한다. 대화 원문은 Chat의 정본 보존 정책을 따른다.
+
+API의 결과 반영 잠금 순서는 회원·캐릭터 → 통화 → 통화 의도 → run이다. Chat은 aggregate → run → command 순서를 지키며, generation job이나 projector 잠금을 run 잠금 아래에서 새로 획득하지 않는다. 프로세스 메모리의 완료 작업 등록은 실제 작업이 끝난 뒤 제거한다. HTTP 관찰자 취소가 실행 중 DB 작업의 자원 소유권을 먼저 해제할 수 없다.
+
+## History And Rollout
+
+이력 페이지는 정확한 원본 참조를 최대 20개씩 묶어 조회한다. 최대 100개 참조·5개 순차 요청·페이지 전체 5초 예산을 적용한다. run 연결을 기다리는 준비 단계와 실제 SSE의 슬롯 수명도 분리하며 총 요청 소유자 상한은 유지한다.
+
+API migration `066_chat_lifecycle_commands`와 Chat migration `0014_lifecycle_commands`를 먼저 적용하고 새 Chat 내부 계약을 준비한 뒤 `CHAT_HISTORY_BATCH_ENABLED`와 `CHAT_LIFECYCLE_COMMANDS_ENABLED`를 활성화한다. Chat의 신규 명령 접수 설정은 `RQC_LIFECYCLE_COMMANDS_ENABLED`다. 기본값은 모두 비활성이다. 새 명령을 처음 활성화하기 전에 모든 API replica를 dispatched 작업과 완료 소비를 이해하는 호환 버전으로 갱신한다. 구 API worker와 새 접수 명령이 겹치게 운영하지 않는다. 이미 접수한 작업이 있으면 설정을 꺼도 호환 API 소비자와 Chat 실행기를 유지해야 한다. 미ACK 명령이 남은 schema downgrade는 거절한다. 원격 최종 반영은 사용자의 확인 이후 별도로 수행한다.
+
+실제 PostgreSQL 경합·장애 검증과 동일 자원 예산의 부하 검증을 구분한다. 작은 RSS 증가만으로 다른 필수 검증을 중단하지 않으며, 동시 통화 1,000명의 일관된 경험은 해당 부하 시험 결과로 판정한다. 실제 iOS·음성 provider·원격 환경의 검증을 로컬 결과로 대체하지 않는다.

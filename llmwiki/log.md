@@ -25,6 +25,11 @@ updated_at: "2026-09-09"
 ---
 # LLMWiki Maintenance Log
 
+## 2026-09-09 — Chat-Owned Lifecycle Execution
+
+- [사용자 승인](raw/2026-09-09-chat-owned-lifecycle-execution.md)을 ADR-0017에 합성했다. API의 사업 상태 소유권과 공개 종료 완료 계약을 유지하면서 Chat의 영속 종료 명령·평가 대기·완료 claim과 ACK 경계를 명시했다.
+- migration 066의 명령·digest·ACK 상태를 schema와 ERD에 반영했다. 유한 이력 batch와 준비·실행 슬롯 분리, 미ACK 작업의 rollback 보존과 별도 원격 확인 절차를 기록했다.
+
 ## 2026-09-09 — Retryable Observer Capacity Rejection
 
 - [공유 용량 원문](raw/2026-09-08-api-shared-capacity.md)에 세션 관찰자 거절이 opening 502로 바뀌던 원인과 승인된 수정 범위를 추가하고 `docs/api-capacity.md`에 합성했다. 상한 거절의 재시도 메타데이터, 마지막 완료 확인, 영속 세션·종료 작업의 보존과 반복 종료의 멱등성을 기록했다.

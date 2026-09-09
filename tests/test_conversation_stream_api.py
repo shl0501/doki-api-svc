@@ -1526,6 +1526,73 @@ async def test_full_capacity_rejects_post_and_get_without_calling_chat_svc(monke
 
 
 @pytest.mark.asyncio
+async def test_binding_quota_rejects_second_unbound_request_and_cancellation_releases_owner(
+    monkeypatch, maker
+):
+    await _seed_member_and_character(maker)
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    capacity = StreamCapacity(limit=2, binding_wait_limit=1)
+
+    async def blocked_ensure(*args):  # noqa: ARG001
+        entered.set()
+        await release.wait()
+        return "run-late"
+
+    monkeypatch.setattr(
+        conversation_stream.chat_svc, "ensure_run_for_stream", blocked_ensure
+    )
+    app, get_settings = _stream_app(
+        monkeypatch,
+        upstream=FakeUpstream([]),
+        capacity=capacity,
+        session_factory=maker,
+    )
+    first = asyncio.create_task(
+        _request(
+            app,
+            "POST",
+            "/api/v1/conversations/luna/messages:stream",
+            json={"message": "one", "client_message_id": "binding-one"},
+        )
+    )
+    try:
+        await asyncio.wait_for(entered.wait(), 1)
+        assert capacity.request_owners == 1
+        assert capacity.binding_waiters == 1
+        assert capacity.active_streams == 0
+
+        second = await _request(
+            app,
+            "POST",
+            "/api/v1/conversations/luna/messages:stream",
+            json={"message": "two", "client_message_id": "binding-two"},
+        )
+        assert second.status_code == 503
+        assert second.json()["detail"]["code"] == "CHAT_STREAM_CAPACITY_EXCEEDED"
+
+        async with maker() as session:
+            rejected = await session.scalar(
+                select(ChatStreamTurn).where(
+                    ChatStreamTurn.client_message_id == "binding-two"
+                )
+            )
+        assert rejected is None
+
+        first.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await first
+        assert capacity.request_owners == 0
+        assert capacity.binding_waiters == 0
+        assert capacity.active_streams == 0
+    finally:
+        release.set()
+        first.cancel()
+        await asyncio.gather(first, return_exceptions=True)
+        get_settings.cache_clear()
+
+
+@pytest.mark.asyncio
 async def test_non_200_upstream_response_releases_capacity_after_body(monkeypatch, maker):
     monkeypatch.setattr(conversation_stream.chat_svc, "generation_result", _missing_generation)
     await _seed_turn(maker)

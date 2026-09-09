@@ -1,0 +1,541 @@
+"""Finite delivery and fenced application of Chat-owned lifecycle results."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+import uuid
+from dataclasses import dataclass
+from datetime import timedelta
+
+from sqlalchemy import select
+
+from app.config import get_settings
+from app.models.character.character import Character
+from app.models.chatting.call_finalization_intent import (
+    CallFinalizationIntent as Intent,
+)
+from app.models.chatting.chat_run_finalization import ChatRunFinalization as Run
+from app.services.character import chat_svc_lifecycle as transport
+from app.services.character.chat_svc import Settlement
+from app.services.conversation import finalization as f
+from app.services.conversation.finalization_types import (
+    AttemptOutcome,
+    FinalizationClaim,
+    RunIdentity,
+)
+from app.services.conversation.lifecycle_types import LifecyclePurpose
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass(slots=True)
+class _CompletionAttempt:
+    purpose: LifecyclePurpose | None = None
+    outcome: str = "ignored"
+    reason: str | None = "completion_not_owned"
+
+
+async def prepare_command(db, *, claim, command_kind, now):
+    row, now = await f._fenced(db, claim, now)
+    if row is None:
+        return None
+    if row.lifecycle_request is not None:
+        return dict(row.lifecycle_request)
+    if row.lifecycle_operation_id is not None:
+        return None  # An applied request has been compacted, never recreated.
+    character_uid = await db.scalar(
+        select(Character.character_uid).where(Character.id == row.character_id)
+    )
+    if character_uid is None:
+        raise ValueError("LIFECYCLE_CHARACTER_UNAVAILABLE")
+    operation_id = uuid.uuid5(uuid.NAMESPACE_URL, "api-svc:lifecycle:" + row.run_id).hex
+    request = {
+        "operationId": operation_id,
+        "clientActionId": operation_id,
+        "commandKind": command_kind,
+        "characterUid": str(character_uid),
+        "chapterUid": str(row.stage_uid),
+    }
+    row.lifecycle_operation_id = operation_id
+    row.lifecycle_command_kind = command_kind
+    row.lifecycle_request = request
+    row.updated_at = now
+    await db.flush()
+    return dict(request)
+
+
+async def mark_dispatched(db, *, claim, operation_id, now):
+    row, now = await f._fenced(db, claim, now)
+    if row is None or row.lifecycle_operation_id != operation_id:
+        return False
+    row.lifecycle_dispatched_at = now
+    row.state = "pending"
+    row.failure_count = 0
+    row.last_error_code = None
+    f._release(row, now)
+    await db.flush()
+    return True
+
+
+async def claim_completion(db, *, event, now, lease_seconds):
+    """Take local execution only for an exact registered immutable command.
+
+    A completion may arrive before its acceptance HTTP response. It fences the
+    sender, which has no remaining business write, but never steals an active
+    completion applier's lease.
+    """
+    await f.begin_write(db)
+    row = await f._run(db, event.runId)
+    if row is None or (
+        row.lifecycle_operation_id,
+        str(row.member_id),
+        row.stage_uid,
+        row.lifecycle_command_kind,
+    ) != (event.operationId, event.userId, event.chapterUid, event.commandKind):
+        return None, False
+    character_uid = await db.scalar(
+        select(Character.character_uid).where(Character.id == row.character_id)
+    )
+    if character_uid != event.characterUid:
+        return None, False
+    if row.lifecycle_result_digest is not None:
+        applied = (
+            row.lifecycle_result_digest == event.resultDigest
+            and row.lifecycle_applied_at is not None
+        )
+        if applied:
+            row.lifecycle_ack_pending_token = event.claimToken
+            row.lifecycle_acknowledged_at = None
+            await db.flush()
+        return None, applied
+    now = await f.database_now(db, now)
+    if (
+        row.state == "running"
+        and row.lifecycle_dispatched_at is not None
+        and f._utc(row.lease_until) > now
+    ):
+        return None, False
+    row.state = "running"
+    row.lifecycle_dispatched_at = row.lifecycle_dispatched_at or now
+    row.lease_token = uuid.uuid4()
+    row.lease_until = now + timedelta(seconds=lease_seconds)
+    row.claimed_version = row.request_version
+    row.attempt_count += 1
+    row.updated_at = now
+    await db.flush()
+    return FinalizationClaim(
+        RunIdentity(
+            row.run_id,
+            row.member_id,
+            row.character_id,
+            row.stage_uid,
+            row.affinity_base,
+        ),
+        row.lease_token,
+        row.claimed_version,
+        row.force_finalize,
+        row.requested_turn_no,
+        row.attempt_count,
+        row.close_without_settlement,
+        row.failure_count,
+        row.lifecycle_operation_id,
+    ), False
+
+
+async def apply_completion(db, *, claim, event, now):
+    # Take the pair first; ingestion's pair/call/intent/run ordering remains the
+    # only business-write ordering. Claim itself committed before this point.
+    await f.lock_pair(db, claim.identity.member_id, claim.identity.character_id)
+    call_id = await db.scalar(
+        select(Intent.call_id).where(Intent.run_id == claim.identity.run_id)
+    )
+    intent = None
+    if call_id is not None:
+        await f._call(db, call_id)
+        intent = await f._intent(db, call_id)
+    row, now = await f._fenced(db, claim, now)
+    if row is None or (
+        row.lifecycle_operation_id,
+        row.lifecycle_command_kind,
+    ) != (event.operationId, event.commandKind):
+        return AttemptOutcome.LEASE_LOST
+    result = event.result
+    verified_abandoned_close = (
+        event.commandKind == "CLOSE_WITHOUT_SETTLEMENT"
+        and result.kind == "CLOSED"
+        and result.status == "ABANDONED"
+    )
+    if verified_abandoned_close:
+        if row.settlement is not None:
+            return AttemptOutcome.LEASE_LOST
+        next_due = await f._unfinished_reference_due(db, row.run_id)
+        if next_due is not None:
+            return await f.record_retry(
+                db,
+                claim=claim,
+                error_code="GENERATION_PENDING",
+                now=now,
+                next_due=next_due,
+            )
+        row.state = "succeeded"
+        row.close_without_settlement = True
+        row.completed_at = now
+        row.failure_count = 0
+        row.last_error_code = None
+        f._release(row, now)
+        if intent is not None and intent.end_reason == "ABANDONED_REENTRY":
+            if intent.session_requested_at is not None:
+                intent.completed_at = now
+        outcome = AttemptOutcome.SUCCEEDED
+    elif result.kind == "SETTLED":
+        remote = Settlement(
+            result.settlement.outcome == "PASS",
+            result.axes,
+            tuple(result.settlement.reasonCodes),
+            None,
+            event.runId,
+            event.chapterUid,
+        )
+        outcome = await f.ingest_settlement(db, claim=claim, remote=remote, now=now)
+    else:
+        outcome = await f.finish_abandoned(
+            db,
+            claim=claim,
+            now=now,
+            free_chat=result.status == "COMPLETED" and result.turnLimit is None,
+        )
+    if outcome in (AttemptOutcome.SUCCEEDED, AttemptOutcome.NOT_EXHAUSTED):
+        row.lifecycle_result_digest = event.resultDigest
+        row.lifecycle_applied_at = now
+        row.lifecycle_ack_pending_token = event.claimToken
+        row.lifecycle_request = None
+        await db.flush()
+        if verified_abandoned_close and call_id is not None:
+            await f.complete_unjudged_call(db, call_id=call_id, now=now)
+    return outcome
+
+
+async def pending_acknowledgements(db):
+    rows = (
+        await db.execute(
+            select(
+                Run.lifecycle_operation_id,
+                Run.lifecycle_ack_pending_token,
+                Run.lifecycle_result_digest,
+            )
+            .where(
+                Run.lifecycle_ack_pending_token.is_not(None),
+                Run.lifecycle_acknowledged_at.is_(None),
+                Run.lifecycle_operation_id.is_not(None),
+                Run.lifecycle_applied_at.is_not(None),
+            )
+            .order_by(Run.lifecycle_applied_at, Run.run_id)
+            .limit(20)
+        )
+    ).all()
+    return tuple(
+        {
+            "operationId": operation_id,
+            "claimToken": str(token),
+            "resultVersion": 1,
+            "resultDigest": digest,
+        }
+        for operation_id, token, digest in rows
+    )
+
+
+async def mark_acknowledged(db, *, acknowledgement, now):
+    row = await db.scalar(
+        select(Run)
+        .where(Run.lifecycle_operation_id == acknowledgement["operationId"])
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if (
+        row is not None
+        and row.lifecycle_ack_pending_token == uuid.UUID(acknowledgement["claimToken"])
+        and (
+            row.lifecycle_result_digest == acknowledgement["resultDigest"]
+            and row.lifecycle_applied_at is not None
+        )
+    ):
+        row.lifecycle_acknowledged_at = await f.database_now(db, now)
+        row.lifecycle_ack_pending_token = None
+        await db.flush()
+
+
+async def flush_acknowledgements(session_factory):
+    from app.services.conversation import finalization_worker as worker
+
+    async with worker._session(session_factory) as db:
+        references = await pending_acknowledgements(db)
+    if not references:
+        return
+    acknowledged = await transport.acknowledge_references(references)
+    async with worker._session(session_factory) as db:
+        for reference in references:
+            if reference["operationId"] in acknowledged:
+                await mark_acknowledged(db, acknowledgement=reference, now=worker.now())
+        await db.commit()
+
+
+async def dispatch_claim(session_factory, claim):
+    from app.services.conversation import finalization_worker as worker
+
+    try:
+        async with worker._session(session_factory) as db:
+            row = await db.get(Run, claim.identity.run_id)
+            request = (
+                dict(row.lifecycle_request)
+                if row is not None and row.lifecycle_request
+                else None
+            )
+        if request is None:
+            return AttemptOutcome.LEASE_LOST
+        remote_state = await transport.send_command(
+            claim.identity.member_id, claim.identity.run_id, request
+        )
+        if remote_state == "FAILED":
+            return await worker._retry(
+                session_factory, claim, "LIFECYCLE_REMOTE_FAILED"
+            )
+        async with worker._session(session_factory) as db:
+            sent = await mark_dispatched(
+                db, claim=claim, operation_id=request["operationId"], now=worker.now()
+            )
+            await db.commit()
+        return AttemptOutcome.DEFERRED if sent else AttemptOutcome.LEASE_LOST
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        logger.warning("lifecycle.delivery_failed error_type=%s", type(exc).__name__)
+        return await worker._retry(session_factory, claim, "LIFECYCLE_SEND_FAILED")
+
+
+async def process_if_enabled(session_factory, claim):
+    """Return None only when the compatibility execution path owns this claim."""
+    from app.services.conversation import finalization_worker as worker
+
+    if claim.lifecycle_operation_id is not None:
+        return await dispatch_claim(session_factory, claim)
+    if not get_settings().chat_lifecycle_commands_enabled:
+        return None
+    try:
+        status = await transport.read_status(
+            claim.identity.member_id, claim.identity.run_id
+        )
+    except transport.LifecycleTransportError:
+        return await worker._retry(session_factory, claim, "RUN_UNAVAILABLE")
+    async with worker._session(session_factory) as db:
+        character_uid = await db.scalar(
+            select(Character.character_uid).where(
+                Character.id == claim.identity.character_id
+            )
+        )
+    if (
+        status.chapterUid != claim.identity.stage_uid
+        or status.characterUid != character_uid
+    ):
+        return await worker._retry(session_factory, claim, "RUN_IDENTITY_CONFLICT")
+    closed = status.status in {"COMPLETED", "ABANDONED"}
+    exhausted = status.remainingTurns == 0 or status.status != "ACTIVE"
+    if (
+        not claim.force_finalize
+        and not claim.close_without_settlement
+        and not exhausted
+        and not closed
+    ):
+        sweep = await worker._completed_turns_available(session_factory, claim)
+        if sweep.unfinished:
+            return await worker._retry(
+                session_factory, claim, "GENERATION_PENDING", next_due=sweep.next_due
+            )
+        async with worker._session(session_factory) as db:
+            outcome = await f.finish_check(db, claim=claim, now=worker.now())
+            await db.commit()
+        return outcome
+    kind = (
+        "CLOSE_WITHOUT_SETTLEMENT"
+        if (
+            status.turnLimit is None
+            or claim.close_without_settlement
+            or status.status == "ABANDONED"
+        )
+        else "FINALIZE"
+    )
+    async with worker._session(session_factory) as db:
+        request = await prepare_command(
+            db, claim=claim, command_kind=kind, now=worker.now()
+        )
+        await db.commit()
+    if request is None:
+        return AttemptOutcome.LEASE_LOST
+    return await dispatch_claim(session_factory, claim)
+
+
+async def _process_completion(session_factory, event, *, attempt=None):
+    from app.services.conversation import finalization_worker as worker
+
+    claim = None
+    try:
+        async with worker._session(session_factory) as db:
+            claim, applied = await claim_completion(
+                db, event=event, now=worker.now(), lease_seconds=120
+            )
+            await db.commit()
+        if applied:
+            return True
+        if claim is None:
+            return False
+        if attempt is not None:
+            attempt.purpose = (
+                "end"
+                if claim.force_finalize or claim.close_without_settlement
+                else "check"
+            )
+            attempt.outcome = "error"
+            attempt.reason = "completion_apply_error"
+        judged = event.result.kind == "SETTLED"
+        if not await worker._begin_closed_reconciliation(
+            session_factory, claim, judged=judged
+        ):
+            if attempt is not None:
+                attempt.outcome = "lease_lost"
+                attempt.reason = "completion_lease_lost"
+            return False
+        sweep = await worker._completed_turns_available(
+            session_factory, claim, confirmed_closed=True
+        )
+        if sweep.unfinished:
+            await worker._retry(
+                session_factory, claim, "GENERATION_PENDING", next_due=sweep.next_due
+            )
+            if attempt is not None:
+                attempt.outcome = "deferred"
+                attempt.reason = "generation_pending"
+            return False
+        async with worker._session(session_factory) as db:
+            outcome = await apply_completion(
+                db, claim=claim, event=event, now=worker.now()
+            )
+            await db.commit()
+        owner = worker._worker_for(session_factory)
+        if owner is not None:
+            owner.notify(event.runId)
+        if attempt is not None:
+            attempt.outcome = outcome.value
+            attempt.reason = None
+        return outcome in (AttemptOutcome.SUCCEEDED, AttemptOutcome.NOT_EXHAUSTED)
+    except asyncio.CancelledError:
+        if attempt is not None and attempt.purpose is not None:
+            attempt.outcome = "cancelled"
+            attempt.reason = "completion_apply_cancelled"
+        raise
+    except Exception as exc:
+        logger.warning("lifecycle.apply_failed error_type=%s", type(exc).__name__)
+        if attempt is not None and attempt.purpose is not None:
+            attempt.outcome = "error"
+            attempt.reason = "completion_apply_error"
+        if claim is not None:
+            await worker._retry(session_factory, claim, "LIFECYCLE_APPLY_FAILED")
+        return False
+
+
+async def consume_completions(session_factory, *, poll_seconds):
+    """One finite batch, shared execution budget, then release every event object.
+
+    Runs even after the rollout flag is disabled if durable commands exist.
+    This preserves accepted work through rollback. No waiter drives completion.
+    """
+    from app.services.conversation import finalization_worker as worker
+
+    while True:
+        had_work = False
+        try:
+            await flush_acknowledgements(session_factory)
+            async with worker._session(session_factory) as db:
+                pending = await db.scalar(
+                    select(Run.run_id)
+                    .where(
+                        Run.lifecycle_operation_id.is_not(None),
+                        Run.lifecycle_acknowledged_at.is_(None),
+                    )
+                    .limit(1)
+                )
+            if pending is not None:
+                # Taking capacity before remote claim avoids leasing a batch while
+                # waiting for an execution slot owned by ordinary work.
+                budget = worker._execution_budget()
+                acquire_started = time.monotonic()
+                metric = None
+                try:
+                    async with budget.permit():
+                        acquired_at = time.monotonic()
+                        claim_started = acquired_at
+                        events = await transport.claim_completions(limit=1)
+                        claim_ms = max(
+                            0.0, (time.monotonic() - claim_started) * 1000
+                        )
+                        had_work = bool(events)
+                        try:
+                            for event in events:
+                                attempt = _CompletionAttempt()
+                                execution_started = time.monotonic()
+                                execution_ms = None
+                                try:
+                                    async with asyncio.timeout(60):
+                                        applied = await _process_completion(
+                                            session_factory, event, attempt=attempt
+                                        )
+                                    execution_ms = max(
+                                        0.0,
+                                        (time.monotonic() - execution_started) * 1000,
+                                    )
+                                    if applied:
+                                        await flush_acknowledgements(session_factory)
+                                except TimeoutError:
+                                    attempt.outcome = "timeout"
+                                    attempt.reason = "completion_apply_timeout"
+                                    raise
+                                finally:
+                                    if attempt.purpose is not None:
+                                        metric = (
+                                            attempt,
+                                            max(
+                                                0.0,
+                                                (acquired_at - acquire_started) * 1000,
+                                            ),
+                                            claim_ms,
+                                            execution_ms
+                                            if execution_ms is not None
+                                            else max(
+                                                0.0,
+                                                (time.monotonic() - execution_started)
+                                                * 1000,
+                                            ),
+                                        )
+                        finally:
+                            events = ()
+                finally:
+                    if metric is not None:
+                        attempt, acquire_wait_ms, claim_ms, execution_ms = metric
+                        worker.completion_events.append(
+                            worker.CompletionExecutionEvent(
+                                purpose=attempt.purpose,
+                                active=budget.active,
+                                waiting=budget.waiting,
+                                acquire_wait_ms=acquire_wait_ms,
+                                claim_ms=claim_ms,
+                                execution_ms=execution_ms,
+                                outcome=attempt.outcome,
+                                reason=attempt.reason,
+                            )
+                        )
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.warning("lifecycle.receive_failed error_type=%s", type(exc).__name__)
+            had_work = False
+        await asyncio.sleep(0 if had_work else poll_seconds)
