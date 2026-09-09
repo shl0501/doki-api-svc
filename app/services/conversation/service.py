@@ -338,6 +338,27 @@ async def abandon_call(
     logger.info("call.abandoned call=%s character=%s", call.id, call.character_id)
 
 
+async def active_call_for(
+    db: AsyncSession, *, member_id: int, call_id: int
+) -> VideoChatting | None:
+    """그 통화가 **이 회원의 것이고 아직 살아 있으면** 돌려준다. 아니면 None.
+
+    통화 안에서만 열려야 하는 기능(받아쓰기 등)이 붙는 자리다. 소유자와 생존을
+    함께 보는 이유는 둘 중 하나만 보면 각각 구멍이 나기 때문이다.
+
+        소유자만 본다   →  끝난 통화의 id 로 영원히 쓸 수 있다
+        생존만 본다     →  남의 활성 통화 id 를 찍어 쓸 수 있다
+
+    이 함수에 묶어 두면 게스트 한도(`GUEST_CALL_LIMIT`)가 **저절로 따라온다.**
+    게스트는 통화를 3번밖에 못 여니, 통화에 묶인 기능도 그 안에서만 쓸 수 있다.
+    한도를 여기서 다시 세지 않는 이유이기도 하다 — 두 곳에서 세면 언젠가 갈린다.
+    """
+    call = await db.get(VideoChatting, call_id)
+    if call is None or call.member_id != member_id or call.status != "active":
+        return None
+    return call
+
+
 async def end_call(
     db: AsyncSession, *, member_id: int, call_id: int, mission_cleared: bool | None = None
 ) -> EndedCall:

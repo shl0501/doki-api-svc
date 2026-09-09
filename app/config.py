@@ -67,6 +67,10 @@ class Settings(BaseSettings):
     upstage_base_url: str = "https://api.upstage.ai/v1"
     openai_api_key: str | None = None
     openai_model: str = "gpt-5.4-mini"
+    #: 통화 받아쓰기. whisper-1 보다 한국어가 낫고 더 싸고 빠르다.
+    stt_model: str = "gpt-4o-mini-transcribe"
+    #: 발화가 10초 안쪽이라 넉넉하다. 이보다 오래 걸리면 자판으로 치는 편이 빠르다.
+    stt_timeout_seconds: float = 20.0
     openai_base_url: str = "https://api.openai.com/v1"
     # planner: 검증 구성 유지(poc ADR-0010) — 비-reasoning grok 고정.
     # 전환 검토는 poc 별도 스펙(planner-model-switch predesign) 진행 중, env로 추종.
