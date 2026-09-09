@@ -29,4 +29,6 @@ async def test_capacity_requires_internal_token_and_reads_existing_resources(mon
         assert body['db_checkout_wait_ms'] is None
         assert body['process_id'] > 0
         assert body['observed_at'].endswith('Z')
+        assert set(body['receipt_phases']) == {'counters', 'recent'}
+        assert len(body['receipt_phases']['recent']) <= 64
     await lease.aclose()
