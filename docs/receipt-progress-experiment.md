@@ -28,3 +28,10 @@ For every alternative preserve durable apply before ACK, exact claim-token/diges
 Both partitions share the existing aggregate active/waiting counters, global waiter maximum, rejection counters and 512-event ring. A free receipt slot may be acquired even when all waiter positions are occupied, because it does not join the queue. Aggregate limits remain four active/four waiting for the intended trial; no nested outer permit is held. Protected snapshots retain aggregate limit=4 and add only fixed `partitions.normal` and `partitions.receipt` limit/active/waiting values. An idle receipt slot cannot be borrowed, so three normal owners can saturate normal work while aggregate utilization is only three. This intentional lost utilization must be reported with end latency and independent receipt lag.
 
 The motivation is 28 receipt admission rejections with an actual one-second retry delay (about 28 nominal seconds outside permit-acquisition wait totals). This supports testing actor admission progress; it does not establish that reservation will fix total receipt or end latency. The existing serial ACK batch remains unchanged. Compare one-factor runs using the same control4/HTTP4/DB6 totals and frozen workload, never combine with batch ACK in this trial.
+
+The protected capacity response includes only the fixed `normal` and `receipt`
+partition limit/active/waiting gauges when the reserved budget exists. Ordinary
+OFF budgets omit `partitions`. This corrects the initial metrics adapter, which
+filtered those gauges out, and permits observing the actual 3+1 split rather than
+inferring activation from environment settings. Aggregate limits and execution
+behavior are unchanged.

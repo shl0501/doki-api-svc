@@ -64,3 +64,14 @@ def test_unsupported_pool_measurement_is_unavailable():
     value = capacity_snapshot(role='combined', process_id=1, group_name=None, manifest_version=None,
                               db_pool=SimpleNamespace(size=failed, checkedout=lambda: 0))
     assert value['db_pool'] == {'size': None, 'checked_out': 0, 'overflow': None}
+
+
+def test_partition_snapshot_excludes_unknown_labels_and_values():
+    from app.services.common.capacity_metrics import _budget
+    class Source:
+        def snapshot(self):
+            return {'partitions': {'normal': {'limit':3,'active':1,'waiting':0,'private':'secret'},
+                'receipt': {'limit':1,'active':0,'waiting':0}, 'secret-run': {'limit':99}}}
+    result = _budget(Source())['partitions']
+    assert set(result) == {'normal', 'receipt'}
+    assert all(set(p) == {'limit', 'active', 'waiting'} for p in result.values())
