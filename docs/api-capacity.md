@@ -215,3 +215,31 @@ still records response-start latency, not total stream duration.
 These application tests establish bounded request cleanup; actual TCP transport
 closure is checked separately by the no-read probe and must not be inferred
 from released application counters alone.
+
+### Bounded transport disposal
+
+The Docker and local Compose commands now use `python -m app.server`. This
+retains Uvicorn's automatic parser preference (installed httptools, otherwise
+h11), app import, lifespan/loop defaults, host and port. Both production parser
+classes provide the same internal `rqc.response_abort` ASGI capability.
+
+A bounded managed response invokes that capability when its observer detaches
+or a response send fails or times out. The server aborts the transport instead
+of waiting for a graceful close to flush an unread TCP buffer. Buffered bytes
+are discarded; the observer does not invent a public terminal event. Canonical
+generation remains owned by Chat and can be recovered through the same turn.
+Normal completed responses and legacy responses without a relay observer keep
+the existing close behavior.
+
+The capability is tied to the exact request cycle and current response
+generation, invalidated on completion or connection loss, and removed from the
+scope on exit. It holds weak references to the protocol and cycle. No new task,
+timer, queue, or connection is created. Tests cover both parsers, stalled
+header/body/final sends through the full app, and stale keep-alive callbacks.
+Actual TCP closure remains a separate live-probe gate until measured.
+
+Direct third-party ASGI launchers retain application send timeouts but do not
+provide this server-specific transport-abort guarantee. Runtime command
+overrides requiring bounded socket disposal must use `app.server` or the
+exported production protocol classes. No deployment configuration outside this
+repository has been changed.

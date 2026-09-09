@@ -44,7 +44,7 @@ services:
     container_name: dokilabs-api
     restart: unless-stopped
     # 이미지 기본 CMD에는 --reload가 없다(프로덕션 모양). 로컬에서만 얹는다.
-    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+    command: ["python", "-m", "app.server", "--host", "0.0.0.0", "--port", "8000", "--reload"]
     ports:
       - "${API_PORT:-8000}:8000"
     env_file:

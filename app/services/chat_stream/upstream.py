@@ -202,6 +202,7 @@ class ManagedStreamingResponse(StreamingResponse):
     ):
         super().__init__(content, **kwargs)
         self._relay_observer = relay_observer
+        self._abort_response = None
         self._close_callbacks = tuple(close_callbacks or ())
         self._close_lock = asyncio.Lock()
         self._close_task: asyncio.Task[None] | None = None
@@ -218,9 +219,16 @@ class ManagedStreamingResponse(StreamingResponse):
         async def write(frame: bytes) -> None:
             await send({"type": "http.response.body", "body": frame, "more_body": True})
 
-        await observer.run(self.body_iterator, write)
+        reason = await observer.run(self.body_iterator, write)
+        if reason != "eof" and self._abort_downstream():
+            return
         async with asyncio.timeout(observer.limits.send_timeout_seconds):
             await send({"type": "http.response.body", "body": b"", "more_body": False})
+
+    def _abort_downstream(self) -> bool:
+        if self._abort_response is None:
+            return False
+        return self._abort_response()
 
     async def aclose(self) -> None:
         async with self._close_lock:
@@ -242,10 +250,20 @@ class ManagedStreamingResponse(StreamingResponse):
             raise first_error
 
     async def __call__(self, scope, receive, send) -> None:
+        if self._relay_observer is not None:
+            extension = scope.get("extensions", {}).get("rqc.response_abort", {})
+            if extension.get("version") == 1 and callable(extension.get("abort")):
+                self._abort_response = extension["abort"]
         try:
             await super().__call__(scope, receive, send)
+        except BaseException:
+            self._abort_downstream()
+            raise
         finally:
-            await self.aclose()
+            try:
+                await self.aclose()
+            finally:
+                self._abort_response = None
 
 
 async def _relay(response: httpx.Response) -> AsyncIterator[bytes]:
