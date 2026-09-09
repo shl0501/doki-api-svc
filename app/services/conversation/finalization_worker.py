@@ -627,7 +627,9 @@ def _execution_budget():
     loop = asyncio.get_running_loop()
     if _execution is None or _execution_loop is not loop:
         settings = get_settings()
-        _execution = BoundedBudget(
+        from app.services.common.capacity import ReceiptReservedBudget
+        budget_type = ReceiptReservedBudget if settings.chat_receipt_reserved_slot_enabled else BoundedBudget
+        _execution = budget_type(
             settings.call_finalization_concurrency,
             max_waiters=settings.call_finalization_concurrency,
             wait_seconds=settings.chat_rest_wait_seconds,

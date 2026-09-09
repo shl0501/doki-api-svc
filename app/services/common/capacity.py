@@ -52,20 +52,32 @@ class BoundedBudget:
         self.events: deque[CapacityEvent] = deque(maxlen=512)
         self._semaphore = asyncio.Semaphore(limit)
 
+    def permit(self, *, purpose: LifecyclePurpose | None = None):
+        return self._permit(self._semaphore, purpose=purpose)
+
+    def receipt_permit(self, *, purpose: LifecyclePurpose | None = None):
+        # Default OFF uses exactly the same pool as every other owner.
+        return self.permit(purpose=purpose)
+
+    def _change(self, field, delta, partition):
+        setattr(self, field, getattr(self, field) + delta)
+        if partition is not None:
+            partition[field] += delta
+
     @asynccontextmanager
-    async def permit(self, *, purpose: LifecyclePurpose | None = None):
+    async def _permit(self, semaphore, *, purpose=None, partition=None):
         started = time.monotonic()
-        waiting = self._semaphore.locked()
+        waiting = semaphore.locked()
         if waiting and self.waiting >= self.max_waiters:
             self._record(started, purpose, "rejected", "capacity_queue_full")
             raise CapacityExceeded("capacity queue full")
         if waiting:
-            self.waiting += 1
+            self._change('waiting', 1, partition)
         wait_outcome: tuple[str, str] | None = None
         try:
             try:
                 async with asyncio.timeout(self.wait_seconds):
-                    await self._semaphore.acquire()
+                    await semaphore.acquire()
             except asyncio.CancelledError:
                 wait_outcome = ("cancelled", "capacity_wait_cancelled")
                 raise
@@ -74,29 +86,29 @@ class BoundedBudget:
                 raise CapacityExceeded("capacity wait expired") from exc
         finally:
             if waiting:
-                self.waiting -= 1
+                self._change('waiting', -1, partition)
             if wait_outcome is not None:
                 self._record(started, purpose, *wait_outcome)
         wait_ms = max(0.0, (time.monotonic() - started) * 1000)
         self.acquisitions += 1
         self._record_wait(wait_ms)
-        self.active += 1
+        self._change('active', 1, partition)
         try:
             try:
                 yield
             except asyncio.CancelledError:
-                self.active -= 1
-                self._semaphore.release()
+                self._change('active', -1, partition)
+                semaphore.release()
                 self._record(started, purpose, "cancelled", "capacity_owner_cancelled", wait_ms=wait_ms)
                 raise
             except BaseException:
-                self.active -= 1
-                self._semaphore.release()
+                self._change('active', -1, partition)
+                semaphore.release()
                 self._record(started, purpose, "error", "capacity_owner_error", wait_ms=wait_ms)
                 raise
             else:
-                self.active -= 1
-                self._semaphore.release()
+                self._change('active', -1, partition)
+                semaphore.release()
                 self._record(started, purpose, "completed", None, wait_ms=wait_ms)
         finally:
             pass
@@ -140,6 +152,34 @@ class BoundedBudget:
                 reason=reason,
             )
         )
+
+
+class ReceiptReservedBudget(BoundedBudget):
+    """One non-borrowable receipt slot within the same aggregate budget."""
+
+    def __init__(self, limit, **kwargs):
+        if limit < 2:
+            raise ValueError("receipt reservation requires at least 2 slots")
+        super().__init__(limit, **kwargs)
+        self._semaphore = asyncio.Semaphore(limit - 1)
+        self._receipt_semaphore = asyncio.Semaphore(1)
+        self._partitions = {
+            'normal': {'limit': limit - 1, 'active': 0, 'waiting': 0},
+            'receipt': {'limit': 1, 'active': 0, 'waiting': 0},
+        }
+
+    def permit(self, *, purpose: LifecyclePurpose | None = None):
+        return self._permit(self._semaphore, purpose=purpose,
+                            partition=self._partitions['normal'])
+
+    def receipt_permit(self, *, purpose: LifecyclePurpose | None = None):
+        return self._permit(self._receipt_semaphore, purpose=purpose,
+                            partition=self._partitions['receipt'])
+
+    def snapshot(self):
+        return super().snapshot() | {
+            'partitions': {name: dict(values) for name, values in self._partitions.items()}
+        }
 
 
 _lane: ContextVar[str] = ContextVar("finite_io_lane", default="short")
