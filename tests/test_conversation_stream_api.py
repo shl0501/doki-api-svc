@@ -634,16 +634,32 @@ async def test_disconnect_before_accepted_closes_upstream_without_recovery(
     monkeypatch, maker
 ):
     await _seed_member_and_character(maker)
-    upstream = FakeUpstream([], stream_type=BlockingBeforeAcceptedStream)
+    waiting_for_accepted = asyncio.Event()
+    disconnect = asyncio.Event()
+    recovery_calls = []
+
+    class WaitingBeforeAcceptedStream(BlockingBeforeAcceptedStream):
+        async def __aiter__(self):
+            waiting_for_accepted.set()
+            async for chunk in super().__aiter__():
+                yield chunk
+
+    upstream = FakeUpstream([], stream_type=WaitingBeforeAcceptedStream)
     capacity = StreamCapacity(limit=1)
 
     async def ensure_run(*args):  # noqa: ARG001
         return "run-preaccepted-disconnect"
 
     async def receive():
+        await disconnect.wait()
         return {"type": "http.disconnect"}
 
+    async def reconcile(*args, **kwargs):
+        recovery_calls.append((args, kwargs))
+        return True
+
     monkeypatch.setattr(conversation_stream.chat_svc, "ensure_run_for_stream", ensure_run)
+    monkeypatch.setattr(conversation_stream, "reconcile_turns", reconcile)
     app, get_settings = _stream_app(
         monkeypatch,
         upstream=upstream,
@@ -656,26 +672,32 @@ async def test_disconnect_before_accepted_closes_upstream_without_recovery(
         path="/api/v1/conversations/luna/messages:stream",
         receive=receive,
     )
+    task = asyncio.create_task(conversation_stream.stream_message(
+        request,
+        character_ref="luna",
+        body=ChatStreamRequest(
+            message="hello",
+            client_message_id="preaccepted-disconnect",
+        ),
+        member_id=42,
+    ))
     try:
+        # Bound setup separately so the disconnect deadline cannot cancel a
+        # SQLite admission query and replace its in-memory database.
+        await asyncio.wait_for(waiting_for_accepted.wait(), timeout=5)
+        disconnect.set()
         with pytest.raises(ClientDisconnect):
-            await asyncio.wait_for(
-                conversation_stream.stream_message(
-                    request,
-                    character_ref="luna",
-                    body=ChatStreamRequest(
-                        message="hello",
-                        client_message_id="preaccepted-disconnect",
-                    ),
-                    member_id=42,
-                ),
-                timeout=0.5,
-            )
+            await asyncio.wait_for(task, timeout=0.5)
     finally:
+        if not task.done():
+            task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
         get_settings.cache_clear()
 
     assert len(upstream.streams) == 1
     assert upstream.streams[0].closed is True
     assert capacity.active == 0
+    assert recovery_calls == []
 
 
 @pytest.mark.asyncio
