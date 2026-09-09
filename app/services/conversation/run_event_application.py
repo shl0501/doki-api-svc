@@ -184,6 +184,22 @@ async def apply_stream_receipt(session_factory, *, turn_id, frame, member_id, ch
         return False
     async with _session(session_factory) as db:
         await f.begin_write(db)
+        if (frame.event == 'output_ready' and frame.data.get('source') == 'pinned'
+            and data['turnNo'] == 0):
+            from app.services.conversation.run_event_recovery import recover_event_in_transaction
+            await f.lock_pair(db, member_id, character_id)
+            turn = await db.get(ChatStreamTurn, turn_id)
+            if turn is None or (turn.member_id, turn.character_id, turn.chat_svc_run_id, turn.operation_kind) != (
+                member_id, character_id, run_id, 'opening',
+            ):
+                return False
+            # The validated first terminal is the pinned opening's acceptance.
+            # Its execution mode belongs to this immutable POST response; the
+            # client message identity comes from the existing request ledger.
+            manifest = {field: data[field] for field in ('ownerId','runId','jobId','attempt','terminalEventId')}
+            manifest.update(clientMessageId=turn.client_message_id, turnNo=0,
+                executionMode=frame.data.get('executionMode'), kind='OPENING')
+            await recover_event_in_transaction(db, event, manifest)
         outcome = await apply_run_event(db, event)
         if outcome not in (ApplyOutcome.APPLIED, ApplyOutcome.DUPLICATE):
             await db.commit()  # preserve deferred/quarantined recovery metadata

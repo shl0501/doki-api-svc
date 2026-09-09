@@ -503,8 +503,9 @@ def _stub_opening_result(monkeypatch, upstream, *, mode="inline"):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('with_receipt', [False, True])
 async def test_opening_route_commits_canonical_output_before_delivery(
-    monkeypatch, maker
+    monkeypatch, maker, with_receipt
 ):
     _, character_id, _ = await _seed_room(maker)
     async with maker() as db:
@@ -519,7 +520,22 @@ async def test_opening_route_commits_canonical_output_before_delivery(
             b'"source":"pinned","openingAssetId":"api-svc/characters/2/openings/stage-1.mp3"}\n\n',
         ]
     )
-    _stub_opening_result(monkeypatch, upstream, mode="inline")
+    if with_receipt:
+        from tests.test_run_event_application import signed
+        body = json.loads(next(line[6:] for line in upstream.chunks[0].splitlines() if line.startswith(b'data: ')))
+        body['runEvent'] = signed(dict(eventId='generation:2', eventKind='GENERATION_TERMINAL', schemaVersion=1,
+            ownerId='42', runId='run-1', characterUid=str(character_uid),
+            chapterUid='11111111-1111-4111-8111-111111111111', stateVersion=1,
+            committedAt='2026-09-09T00:00:00Z', jobId='job-1', attempt=1, turnNo=0,
+            terminalEventId='2', outcome='READY', segmentCount=1,
+            canonicalResultRef=dict(ownerId='42',runId='run-1',jobId='job-1',attempt=1,terminalEventId='2')))
+        upstream.chunks = [b'id: 2\nevent: output_ready\ndata: ' + json.dumps(body).encode() + b'\n\n']
+        async def no_get(*args, **kwargs):
+            pytest.fail('pinned receipt terminal must not fetch canonical body')
+        monkeypatch.setattr(conversation_stream.chat_svc, 'generation_result', no_get)
+        monkeypatch.setenv('CHAT_RUN_EVENTS_ENABLED', 'true')
+    else:
+        _stub_opening_result(monkeypatch, upstream, mode="inline")
     monkeypatch.setenv("CHAT_STREAM_ENABLED", "true")
     monkeypatch.setenv("CDN_BASE_URL", "https://cdn.example.test")
     monkeypatch.setattr(conversation_stream, "AsyncSessionLocal", maker)

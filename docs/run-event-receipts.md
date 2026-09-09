@@ -103,3 +103,9 @@ back binding changes unless receipt application succeeds, so validation errors
 or history write failures cannot leave a partial binding. No new request, turn,
 or generation attempt is manufactured. Unknown runs and missing local requests
 remain deferred and unacknowledged.
+
+Pinned opening streams contain a first `output_ready` without an `accepted`
+frame. Its validated execution mode and the existing opening request identity
+bind that first terminal in the same transaction as receipt/history application.
+A failed application rolls the binding back; no canonical GET or new generation
+is needed before successful public delivery.

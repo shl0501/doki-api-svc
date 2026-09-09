@@ -188,3 +188,34 @@ async def test_dispatch_refresh_applies_committed_failure_before_retry(maker, mo
         assert turn.committed_turn_no == 1
         assert await ChatStreamLedger.mark_retry_submitted(db, turn=turn) is False
         assert len(list(await db.scalars(select(ChattingHistory)))) == 3
+
+async def test_pinned_opening_first_terminal_binds_and_applies_without_accepted_frame(maker, monkeypatch):
+    from app.services.chat_stream.types import NormalizedStreamFrame
+    from app.services.conversation.run_event_application import apply_stream_receipt
+    from app.services.character import chat_svc
+    turn_id, payload = await seed_event(maker)
+    async with maker() as db:
+        turn = await db.get(ChatStreamTurn, turn_id)
+        turn.operation_kind = 'opening'
+        turn.status = 'pending'
+        turn.generation_job_id = None
+        turn.generation_attempt = 0
+        turn.execution_mode = None
+        turn.last_event_id = 0
+        member_id, character_id = turn.member_id, turn.character_id
+        await db.commit()
+    payload['turnNo'] = 0
+    payload = signed(payload)
+    frame = NormalizedStreamFrame(raw=b'', event='output_ready', event_id=7,
+        generation_job_id='job-1', attempt=1, terminal=True, run_event=payload,
+        data=dict(turnNo=0, source='pinned', executionMode='inline',
+            segments=[{'segmentId':'a','text':'hello'},{'segmentId':'b','text':'there'}]))
+    async def no_get(*args, **kwargs):
+        raise AssertionError('first pinned terminal should not need canonical GET')
+    monkeypatch.setattr(chat_svc, 'generation_result', no_get)
+    assert await apply_stream_receipt(maker, turn_id=turn_id, frame=frame,
+        member_id=member_id, character_id=character_id, run_id=payload['runId'])
+    async with maker() as db:
+        turn = await db.get(ChatStreamTurn, turn_id)
+        assert (turn.status, turn.generation_job_id, turn.generation_attempt, turn.execution_mode) == ('completed','job-1',1,'inline')
+        assert [row.chat_segment_index for row in await db.scalars(select(ChattingHistory).order_by(ChattingHistory.chat_segment_index))] == [0,1]
