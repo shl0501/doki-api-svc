@@ -2491,3 +2491,76 @@ async def test_receipt_terminal_applies_without_canonical_get_and_hides_metadata
             assert len(list(await db.scalars(select(ChattingHistory)))) == (2 if segment_count == 1 else 0)
     finally:
         settings.cache_clear()
+
+
+@pytest.mark.parametrize("call_status", ["active", "ended"])
+async def test_owned_turn_observation_ignores_end_admission_without_writes(monkeypatch, maker, call_status):
+    from datetime import datetime, timezone
+    from sqlalchemy import event
+    from app.models import MemberCharacter, VideoChatting, CallFinalizationIntent
+
+    character, turn_id = await _seed_turn(maker, generation_job_id="job-seeded")
+    async with maker() as db:
+        pair = await db.scalar(select(MemberCharacter).where(MemberCharacter.member_id == 42))
+        call = VideoChatting(id=901, member_id=42, character_id=character.id,
+            member_character_id=pair.id, status=call_status)
+        db.add(call)
+        await db.flush()
+        db.add(CallFinalizationIntent(call_id=901,
+            end_requested_at=datetime.now(timezone.utc)))
+        turn = await db.get(ChatStreamTurn, turn_id)
+        turn.video_chatting_id = 901
+        await db.commit()
+    monkeypatch.setattr(conversation_stream, "AsyncSessionLocal", maker)
+    statements = []
+    engine = maker.kw["bind"].sync_engine
+    def capture(conn, cursor, statement, parameters, context, executemany):
+        statements.append(statement)
+    event.listen(engine, "before_cursor_execute", capture)
+    try:
+        context, binding = await conversation_stream._owned_turn(
+            member_id=42, character_ref="luna", turn_id=turn_id)
+    finally:
+        event.remove(engine, "before_cursor_execute", capture)
+    assert context.video_chatting_id == 901
+    assert binding.run_id == "run-seeded"
+    assert not any(s.lstrip().split()[0].upper() in {"INSERT", "UPDATE", "DELETE"} for s in statements)
+    upstream = FakeUpstream([])
+    app, settings = _stream_app(monkeypatch, upstream=upstream,
+        capacity=StreamCapacity(1), session_factory=maker)
+    try:
+        response = await _request(app, "GET",
+            f"/api/v1/conversations/luna/turns/{turn_id}/events",
+            headers={"Last-Event-ID": "1"})
+        assert response.status_code == 200
+        assert upstream.events_calls == [{"member_id": 42, "run_id": "run-seeded", "last_event_id": 1}]
+        assert upstream.message_calls == []
+    finally:
+        settings.cache_clear()
+
+
+@pytest.mark.parametrize("case, expected", [
+    ("foreign_owner", 404), ("missing_turn", 404), ("wrong_character", 404),
+    ("missing_character", 404), ("disabled_character", 409),
+])
+async def test_owned_turn_observation_retains_identity_and_eligibility(monkeypatch, maker, case, expected):
+    character, turn_id = await _seed_turn(maker, generation_job_id="job-seeded")
+    member_id, character_ref = 42, "luna"
+    async with maker() as db:
+        if case == "wrong_character":
+            other = await _seed_character(db, handle="other", chat_ready=True)
+            character_ref = str(other.id)
+        if case == "disabled_character":
+            stored = await db.get(Character, character.id)
+            stored.chat_enabled = False
+        await db.commit()
+    if case == "foreign_owner":
+        member_id = 43
+    elif case == "missing_turn":
+        turn_id = "missing"
+    elif case == "missing_character":
+        character_ref = "missing"
+    monkeypatch.setattr(conversation_stream, "AsyncSessionLocal", maker)
+    with pytest.raises(HTTPException) as exc:
+        await conversation_stream._owned_turn(member_id=member_id, character_ref=character_ref, turn_id=turn_id)
+    assert exc.value.status_code == expected

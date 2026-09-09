@@ -22,7 +22,11 @@ from app.services.chat_stream.capacity import (
     RequestLease,
     StreamLease,
 )
-from app.services.chat_stream.context import StreamContext, resolve_stream_context
+from app.services.chat_stream.context import (
+    StreamContext,
+    resolve_stream_character,
+    resolve_stream_context,
+)
 from app.services.chat_stream.ledger import (
     ChatStreamLedger,
     ClientMessageIdReused,
@@ -1157,20 +1161,25 @@ async def _owned_turn(
     *, member_id: int, character_ref: str, turn_id: str
 ) -> tuple[StreamContext, _TurnBinding]:
     async with AsyncSessionLocal() as db:
-        context = await resolve_stream_context(
-            db, member_id=member_id, character_ref=character_ref
-        )
+        character = await resolve_stream_character(db, character_ref=character_ref)
         turn = await ChatStreamLedger.owned(
             db,
             turn_id=turn_id,
             member_id=member_id,
-            character_id=context.character_id,
+            character_id=character.id,
         )
         if turn is None or not turn.chat_svc_run_id:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="턴을 찾을 수 없습니다.",
             )
+        context = StreamContext(
+            character_id=character.id,
+            character_uid=character.character_uid,
+            character_handle=character.handle,
+            chatting_room_id=turn.chatting_room_id,
+            video_chatting_id=turn.video_chatting_id,
+        )
         return context, _turn_binding(turn, created=False)
 
 

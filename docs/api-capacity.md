@@ -191,3 +191,13 @@ HTTP replica를 1개에서 2개 또는 4개로 늘려도 durable poller 수는 �
 `budget_queue_wait`는 프로세스가 시작된 뒤 예산 획득을 기다린 시간의 누계·최댓값·평균이다. 실제 HTTP 풀이나 DB checkout 지연을 뜻하지 않는다. 측정하지 않은 `db_checkout_wait_ms`는 `null`로 반환한다. 이 응답은 프로세스별 관측값이며 fleet 합계나 RSS·FD 실측값을 주장하지 않는다.
 
 `preparing_requests`는 binding 대기를 포함한 전체 pre-stream 소유권이며 준비 상한도 이 합계에 적용된다. 서로 겹치지 않는 단계별 합계를 구할 때는 `preparing_without_binding + binding_waiters + active_streams`를 사용한다. 이 합계는 `request_owners`와 같다.
+
+### Owned-turn replay during call finalization
+
+An existing turn's GET events request resolves character eligibility and exact
+member/character/turn ownership without opening a room or capturing a newly
+admitted call. Its room and call identifiers come from the stored turn. Pending
+end requests and ended calls therefore do not block observation of already
+accepted generation. New message/opening admission retains its lifecycle gate.
+Cursor validation and upstream owner/run selection are unchanged. This read
+path does not create jobs, turns, rooms, or finalization effects.
