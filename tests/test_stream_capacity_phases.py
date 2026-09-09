@@ -73,3 +73,16 @@ async def test_budget_snapshot_reports_live_occupancy_and_cumulative_waits():
     assert snapshot['acquisitions'] == 1
     assert snapshot['rejections'] == {'capacity_queue_full': 1}
     assert snapshot['wait_ms_total'] >= snapshot['wait_ms_max'] >= 0
+
+
+async def test_exclusive_phase_gauges_partition_owners():
+    capacity = StreamCapacity(4, binding_wait_limit=2)
+    preparing = await capacity.acquire_request()
+    binding = await capacity.acquire_request()
+    active = await capacity.acquire()
+    await binding.enter_binding_wait()
+    snapshot = capacity.snapshot()
+    assert snapshot['preparing_requests'] == 2
+    assert snapshot['preparing_without_binding'] == 1
+    assert snapshot['request_owners'] == sum(snapshot[key] for key in ('preparing_without_binding', 'binding_waiters', 'active_streams'))
+    await asyncio.gather(preparing.aclose(), binding.aclose(), active.aclose())

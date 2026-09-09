@@ -234,6 +234,7 @@ class StreamCapacity:
     def snapshot(self):
         return {
             "request_owners": self.request_owners, "preparing_requests": self.preparing_requests,
+            "preparing_without_binding": self.preparing_requests - self.binding_waiters,
             "binding_waiters": self.binding_waiters, "active_streams": self.active_streams,
             "relay_retained_bytes": self._relay_budget.retained_bytes,
             "limits": {"request_owners": self._limit, "preparing_requests": self._preparing_limit,
