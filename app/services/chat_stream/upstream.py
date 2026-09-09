@@ -9,6 +9,7 @@ import httpx
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from app.config import Settings
+from app.services.chat_stream.relay_observer import RelayObserver
 from app.services.observability.request_context import current_request_id
 
 
@@ -196,12 +197,30 @@ class ManagedStreamingResponse(StreamingResponse):
         content: AsyncIterator[bytes],
         *,
         close_callbacks: Iterable[CloseCallback] | None = None,
+        relay_observer: RelayObserver | None = None,
         **kwargs,
     ):
         super().__init__(content, **kwargs)
+        self._relay_observer = relay_observer
         self._close_callbacks = tuple(close_callbacks or ())
         self._close_lock = asyncio.Lock()
         self._close_task: asyncio.Task[None] | None = None
+
+    async def stream_response(self, send) -> None:
+        if self._relay_observer is None:
+            await super().stream_response(send)
+            return
+        observer = self._relay_observer
+        async with asyncio.timeout(observer.limits.send_timeout_seconds):
+            await send({"type": "http.response.start", "status": self.status_code,
+                        "headers": self.raw_headers})
+
+        async def write(frame: bytes) -> None:
+            await send({"type": "http.response.body", "body": frame, "more_body": True})
+
+        await observer.run(self.body_iterator, write)
+        async with asyncio.timeout(observer.limits.send_timeout_seconds):
+            await send({"type": "http.response.body", "body": b"", "more_body": False})
 
     async def aclose(self) -> None:
         async with self._close_lock:

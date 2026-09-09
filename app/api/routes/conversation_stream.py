@@ -689,6 +689,7 @@ def _managed_response(
         status_code=managed.response.status_code,
         headers=headers,
         close_callbacks=[managed.aclose, lease.aclose],
+        relay_observer=lease.relay_observer() if streaming else None,
     )
 
 

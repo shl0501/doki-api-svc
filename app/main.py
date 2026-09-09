@@ -21,6 +21,7 @@ from app.middleware.security_headers import SecurityHeadersMiddleware
 from app.services.character import chat_svc
 from app.services.character.chat_svc_http import ChatSvcRest
 from app.services.chat_stream.capacity import StreamCapacity
+from app.services.chat_stream.relay_observer import RelayLimits
 from app.services.common.capacity import CapacityBudgets, install_budgets
 from app.services.chat_stream.opening_audio import OpeningAudioResolver
 from app.services.chat_stream.upstream import ChatSvcUpstream
@@ -96,6 +97,13 @@ async def lifespan(app: FastAPI):
         capacity = StreamCapacity(
             settings.chat_stream_max_concurrent_streams,
             binding_wait_limit=settings.chat_stream_max_binding_waiters,
+            relay_limits=(RelayLimits(
+                max_frames=settings.chat_stream_relay_max_frames,
+                max_bytes=settings.chat_stream_relay_max_bytes,
+                max_age_seconds=settings.chat_stream_relay_max_age_seconds,
+                send_timeout_seconds=settings.chat_stream_relay_send_timeout_seconds,
+            ) if settings.chat_stream_bounded_relay_enabled else None),
+            relay_process_max_bytes=settings.chat_stream_relay_process_max_bytes,
         )
         app.state.chat_stream_upstream = upstream
         app.state.chat_stream_capacity = capacity

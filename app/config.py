@@ -134,6 +134,13 @@ class Settings(BaseSettings):
     # 운영 스트림 라우트를 열지 여부. 기본은 꺼 둔다 — 마이그레이션만 먼저 올리고
     # 카나리로 확인한 뒤 켠다. 꺼져 있으면 :stream 라우트가 404 다.
     chat_stream_enabled: bool = False
+    # Enable only with process-owned Chat generation and compatible reconnect clients.
+    chat_stream_bounded_relay_enabled: bool = False
+    chat_stream_relay_max_frames: int = Field(default=32, ge=1)
+    chat_stream_relay_max_bytes: int = Field(default=65_536, ge=1)
+    chat_stream_relay_process_max_bytes: int = Field(default=8_388_608, ge=1)
+    chat_stream_relay_max_age_seconds: float = Field(default=10.0, gt=0, allow_inf_nan=False)
+    chat_stream_relay_send_timeout_seconds: float = Field(default=5.0, gt=0, allow_inf_nan=False)
     # SSE 프레임 하나를 버퍼링할 최대 바이트. JSON 파싱 전에 자른다.
     chat_stream_max_frame_bytes: int = 262_144
     chat_stream_shutdown_grace_seconds: float = 5.0

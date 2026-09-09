@@ -307,8 +307,15 @@ def _asgi_request(
     return Request(scope, receive=receive)
 
 
-@pytest.fixture
-async def maker(monkeypatch):
+@pytest.fixture(params=[False, True], ids=["legacy-relay", "bounded-relay"])
+async def maker(monkeypatch, request):
+    if request.param:
+        import sys
+        from functools import partial
+        from app.services.chat_stream.relay_observer import RelayLimits
+        monkeypatch.setattr(sys.modules[__name__], "StreamCapacity", partial(
+            StreamCapacity, relay_limits=RelayLimits(),
+        ))
     from tests.finalization_helpers import stub_run_identity
     stub_run_identity(monkeypatch)
     engine = create_async_engine("sqlite+aiosqlite://")

@@ -3,6 +3,8 @@ import time
 from collections import deque
 from dataclasses import dataclass
 
+from app.services.chat_stream.relay_observer import RelayBudget, RelayLimits, RelayObserver
+
 
 class ChatStreamCapacityExceeded(RuntimeError):
     """The process-local request or binding-wait limit has been reached."""
@@ -24,6 +26,11 @@ class StreamLease:
         self._capacity = capacity
         self._started = started
         self._released = False
+
+    def relay_observer(self) -> RelayObserver | None:
+        if self._capacity._relay_limits is None:
+            return None
+        return RelayObserver(self._capacity._relay_limits, self._capacity._relay_budget)
 
     async def aclose(self) -> None:
         await self._capacity._release_stream(self)
@@ -47,7 +54,13 @@ class RequestLease:
 
 
 class StreamCapacity:
-    def __init__(self, limit: int, binding_wait_limit: int | None = None):
+    def __init__(
+        self, limit: int, binding_wait_limit: int | None = None, *,
+        relay_limits: RelayLimits | None = None,
+        relay_process_max_bytes: int = 8_388_608,
+    ):
+        self._relay_limits = relay_limits
+        self._relay_budget = RelayBudget(relay_process_max_bytes)
         if limit <= 0:
             raise ValueError("limit must be greater than zero")
         if binding_wait_limit is None:

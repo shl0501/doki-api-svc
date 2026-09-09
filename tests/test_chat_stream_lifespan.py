@@ -57,7 +57,7 @@ class RecordingFinalizationWorker:
 class RecordingCapacity:
     instances: list["RecordingCapacity"] = []
 
-    def __init__(self, limit: int, *, binding_wait_limit: int):
+    def __init__(self, limit: int, *, binding_wait_limit: int, relay_limits, relay_process_max_bytes: int):
         self.limit = limit
         self.binding_wait_limit = binding_wait_limit
         type(self).instances.append(self)
@@ -106,6 +106,8 @@ def _install_lifecycle_doubles(monkeypatch, events: list[str]) -> SimpleNamespac
         chat_stream_http_max_keepalive_connections=20,
         chat_stream_max_concurrent_streams=100,
         chat_stream_max_binding_waiters=32,
+        chat_stream_bounded_relay_enabled=False,
+        chat_stream_relay_process_max_bytes=8_388_608,
         # 로컬 관측 기능. lifespan 이 함께 다루므로 값이 있어야 한다.
         event_log_enabled=False,
         # 저작 오프닝 음성 리졸버도 lifespan 이 배선한다 — 미설정(빈 값)이면 네트워크 없이 잠잔다.
