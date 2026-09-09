@@ -272,3 +272,12 @@ for unfinished generation. Chat's predecessor ordering applies only between
 RUN_STATE events; generation terminal receipts remain independently claimable.
 A deferred state receipt therefore does not itself prevent the generation
 receipt needed to advance the local contiguous cursor.
+
+A newly applied generation receipt or ready terminal state advances an existing
+`GENERATION_PENDING` completion retry to database time once the local unfinished
+reference and projection fences are clear. This includes FREE close requests,
+whose accepted request version must not be incremented. Incomplete prerequisites
+retain their durable due time; duplicate applied receipts do not reset it, and
+running completion leases remain untouched. The existing post-commit wake then
+makes the fixed completion worker eligible to claim promptly. Accepted completion
+cutoff validation still runs during application; this wake does not weaken it.

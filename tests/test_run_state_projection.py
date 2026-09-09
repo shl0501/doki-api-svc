@@ -113,3 +113,54 @@ async def test_legacy_completed_turn_without_history_cannot_gain_committed_curso
             run_id=base['runId'], execution_mode=GenerationExecutionMode.WORKER)
     async with maker() as db:
         assert (await db.get(ChatStreamTurn, turn_id)).committed_turn_no is None
+
+
+@pytest.mark.parametrize('terminal_first', [False, True])
+async def test_free_end_newly_ready_receipt_advances_durable_due(maker, terminal_first, monkeypatch):
+    from app.config import get_settings
+    monkeypatch.setattr(get_settings(), "chat_run_events_enabled", True)
+    from datetime import timedelta
+    from app.models import ChatRunFinalization
+    from app.services.conversation import finalization as f
+    _, base = await seed_event(maker)
+    terminal = state_event(base, status='ABANDONED', used=1)
+    generation = RunEventV1.parse(base)
+    async with maker() as db:
+        run = await db.get(ChatRunFinalization, base['runId'])
+        run.close_without_settlement = True
+        run.state, run.last_error_code = 'pending', 'GENERATION_PENDING'
+        future = await f.database_now(db) + timedelta(seconds=5)
+        run.available_at = future
+        version = run.request_version
+        first, last = (terminal, generation) if terminal_first else (generation, terminal)
+        await apply_run_event(db, first)
+        assert f._utc(run.available_at) == future
+        await apply_run_event(db, last)
+        assert f._utc(run.available_at) < future
+        assert run.request_version == version and run.lease_token is None
+        due = run.available_at
+        assert await apply_run_event(db, last) == ApplyOutcome.DUPLICATE
+        assert run.available_at == due
+        await db.commit()
+
+
+async def test_ready_receipt_does_not_replace_running_completion_lease(maker):
+    from datetime import timedelta
+    from app.models import ChatRunFinalization
+    from app.services.conversation import finalization as f
+    _, base = await seed_event(maker)
+    async with maker() as db:
+        run = await db.get(ChatRunFinalization, base['runId'])
+        run.close_without_settlement = True
+        run.state, run.last_error_code = 'running', 'GENERATION_PENDING'
+        from uuid import uuid4
+        token = run.lease_token = uuid4()
+        run.claimed_version = run.request_version
+        future = await f.database_now(db) + timedelta(seconds=5)
+        run.available_at = future
+        run.lease_until = future
+        await apply_run_event(db, RunEventV1.parse(base))
+        await apply_run_event(db, state_event(base, status='ABANDONED', used=1))
+        assert run.state == 'running' and run.lease_token == token
+        assert f._utc(run.available_at) == future
+        assert f._utc(run.lease_until) == future

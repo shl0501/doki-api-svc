@@ -752,6 +752,24 @@ async def _unfinished_reference_due(db, run_id, *, required_turn_no=None):
     return await completion_projection_due(db, run_id, required_turn_no=required_turn_no)
 
 
+async def wake_ready_completion(db, *, run_id):
+    """Advance an existing retry only after committed prerequisites are ready.
+
+    Receipt callers already hold the lifecycle pair/run locks. Do not create a
+    new request, replace an active lease, or change the accepted completion.
+    """
+    row = await _run(db, run_id)
+    if row is None or row.state != "pending" or row.last_error_code != "GENERATION_PENDING":
+        return
+    if await _unfinished_reference_due(db, run_id) is not None:
+        return
+    now = await database_now(db)
+    if _utc(row.available_at) > now:
+        row.available_at = now
+        row.updated_at = now
+        await db.flush()
+
+
 async def request_closed_reference_cleanup(db, *, run_id):
     """Repair old completed jobs with unfinished references, retaining settlement.
 

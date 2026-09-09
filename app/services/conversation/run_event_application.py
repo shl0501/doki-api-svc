@@ -165,6 +165,7 @@ async def apply_run_event(db, event: RunEventV1) -> ApplyOutcome:
             attempt=data['attempt'], code=data['errorCode'], retryable=data['retryable'])
     from app.services.conversation.run_state_projection import advance_applied_cursor
     await advance_applied_cursor(db, data['runId'])
+    await f.wake_ready_completion(db, run_id=data['runId'])
     receipt.state = 'applied'
     receipt.error_code = None
     receipt.applied_at = now

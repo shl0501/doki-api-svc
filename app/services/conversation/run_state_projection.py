@@ -80,6 +80,7 @@ async def apply_state_snapshot(db, data):
         if (control.applied_through_turn < max(data['usedTurns'], data['cutoffTurn'] or 0)
             or await f._unfinished_reference_due(db, data['runId']) is not None):
             return ApplyOutcome.DEFERRED, 'GENERATION_PROJECTION_PENDING'
+        await f.wake_ready_completion(db, run_id=data['runId'])
         # This only wakes the existing canonical lifecycle/settlement path.
         await f.request_run(db, run_id=data['runId'])
     elif newer:
