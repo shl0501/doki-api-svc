@@ -243,3 +243,32 @@ provide this server-specific transport-abort guarantee. Runtime command
 overrides requiring bounded socket disposal must use `app.server` or the
 exported production protocol classes. No deployment configuration outside this
 repository has been changed.
+
+### Completion deferral due times and diagnostics
+
+A remotely redelivered completion cannot retake local execution while its exact
+registered run is pending `GENERATION_PENDING` with a future durable
+`available_at`. Identity, existing-result, and active-lease checks run first.
+The early delivery releases only its exact remote claim; it does not reconcile,
+apply settlement, increment the local attempt, or ACK an unapplied result.
+Other completions are not held behind a process-wide delay.
+
+The existing Chat completion-release contract makes an event available again
+after one second and has no caller-selected delay. This change honors the
+local due time for expensive work; it does not eliminate repeated remote
+claim/read/release traffic during that interval. No wire contract, public error,
+capacity, or worker count changes.
+
+`/internal/capacity` includes fixed `completion_pending` counters, capped at one
+million per reason and reset on process restart. Existing completion events use
+the same bounded diagnostic reasons: `unfinished_reference`, `control_missing`,
+`control_nonterminal`, `admission_open`, `cursor_gap`, `local_due_future`, or the
+legacy fallback `generation_pending`. They count deferred attempts, not unique
+calls, and contain no user/run identifiers. Readiness reasons are derived from
+already-read rows; no diagnostic query or persistent per-run state is added.
+
+Terminal RUN_STATE projection is committed even when its receipt is deferred
+for unfinished generation. Chat's predecessor ordering applies only between
+RUN_STATE events; generation terminal receipts remain independently claimable.
+A deferred state receipt therefore does not itself prevent the generation
+receipt needed to advance the local contiguous cursor.

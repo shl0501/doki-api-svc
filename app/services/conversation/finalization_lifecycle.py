@@ -30,6 +30,12 @@ from app.services.conversation.lifecycle_types import LifecyclePurpose
 logger = logging.getLogger(__name__)
 
 
+class _CompletionNotDue(RuntimeError):
+    def __init__(self, purpose):
+        super().__init__("completion is not locally due")
+        self.purpose = purpose
+
+
 @dataclass(slots=True)
 class _CompletionAttempt:
     purpose: LifecyclePurpose | None = None
@@ -117,6 +123,11 @@ async def claim_completion(db, *, event, now, lease_seconds):
         and f._utc(row.lease_until) > now
     ):
         return None, False
+    if (row.state == "pending" and row.last_error_code == "GENERATION_PENDING"
+            and f._utc(row.available_at) > now):
+        raise _CompletionNotDue(
+            "end" if row.force_finalize or row.close_without_settlement else "check"
+        )
     row.state = "running"
     row.lifecycle_dispatched_at = row.lifecycle_dispatched_at or now
     row.lease_token = uuid.uuid4()
@@ -420,6 +431,9 @@ async def process_if_enabled(session_factory, claim):
 async def _process_completion(session_factory, event, *, attempt=None):
     from app.services.conversation import finalization_worker as worker
 
+    from app.services.conversation import completion_diagnostics as diagnostics
+
+    trace, trace_token = diagnostics.start_trace()
     claim = None
     try:
         async with worker._session(session_factory) as db:
@@ -460,7 +474,7 @@ async def _process_completion(session_factory, event, *, attempt=None):
                 )
             if attempt is not None:
                 attempt.outcome = "deferred"
-                attempt.reason = "generation_pending"
+                attempt.reason = trace.reason or "generation_pending"
             return False
         async with worker._session(session_factory) as db:
             outcome = await apply_completion(
@@ -475,11 +489,21 @@ async def _process_completion(session_factory, event, *, attempt=None):
         if attempt is not None:
             attempt.outcome = outcome.value
             attempt.reason = (
-                "generation_pending"
+                trace.reason or "generation_pending"
                 if outcome is AttemptOutcome.DEFERRED
                 else None
             )
         return outcome in (AttemptOutcome.SUCCEEDED, AttemptOutcome.NOT_EXHAUSTED)
+    except _CompletionNotDue as exc:
+        if attempt is not None:
+            attempt.purpose = exc.purpose
+            attempt.outcome = "deferred"
+            attempt.reason = "local_due_future"
+        try:
+            await transport.release_references((event.acknowledgement(),))
+        except transport.LifecycleTransportError:
+            logger.warning("lifecycle.release_failed error_type=LifecycleTransportError")
+        return False
     except asyncio.CancelledError:
         if attempt is not None and attempt.purpose is not None:
             attempt.outcome = "cancelled"
@@ -493,6 +517,11 @@ async def _process_completion(session_factory, event, *, attempt=None):
         if claim is not None:
             await worker._retry(session_factory, claim, "LIFECYCLE_APPLY_FAILED")
         return False
+
+    finally:
+        if attempt is not None and attempt.outcome == "deferred":
+            diagnostics.record_pending(attempt.reason)
+        diagnostics.finish_trace(trace_token)
 
 
 async def consume_completions(session_factory, *, poll_seconds, flush_acks=True):

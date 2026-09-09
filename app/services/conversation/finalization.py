@@ -745,6 +745,8 @@ async def _unfinished_reference_due(db, run_id, *, required_turn_no=None):
             and_(ChatStreamTurn.chat_svc_run_id.is_(None), ChatStreamTurn.video_chatting_id.in_(calls))),
     ))
     if due is not None:
+        from app.services.conversation.completion_diagnostics import record_readiness
+        record_readiness("unfinished_reference")
         return due
     from app.services.conversation.run_state_projection import completion_projection_due
     return await completion_projection_due(db, run_id, required_turn_no=required_turn_no)

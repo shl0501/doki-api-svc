@@ -34,11 +34,18 @@ async def completion_projection_due(db, run_id, *, required_turn_no=None):
     if await db.get(Control, run_id) is not None or get_settings().chat_run_events_enabled:
         await backfill_committed_markers(db, run_id, limit=CURSOR_BATCH)
     control = await advance_applied_cursor(db, run_id)
+    from app.services.conversation.completion_diagnostics import record_readiness
     if control is None and not get_settings().chat_run_events_enabled:
+        record_readiness(None)
         return None
     if (control is not None and control.status in TERMINAL_STATUSES and control.admission_closed
         and control.applied_through_turn >= max(control.used_turns, control.cutoff_turn or 0, required_turn_no or 0)):
+        record_readiness(None)
         return None
+    reason = ("control_missing" if control is None else
+              "control_nonterminal" if control.status not in TERMINAL_STATUSES else
+              "admission_open" if not control.admission_closed else "cursor_gap")
+    record_readiness(reason)
     return await f.database_now(db) + timedelta(seconds=5)
 
 

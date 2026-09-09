@@ -31,4 +31,5 @@ async def read_capacity(request: Request, x_rqc_internal_token: str | None = Hea
         provider_budget=provider_capacity._budget if role != 'control' else None,
         db_pool=engine.pool,
     )
-    return snapshot | {"observed_at": datetime.now(UTC).isoformat().replace("+00:00", "Z")}
+    from app.services.conversation.completion_diagnostics import snapshot as pending_snapshot
+    return snapshot | {"completion_pending": pending_snapshot(), "observed_at": datetime.now(UTC).isoformat().replace("+00:00", "Z")}
