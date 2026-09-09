@@ -25,8 +25,7 @@ class ApplyOutcome(StrEnum):
 async def apply_run_event(db, event: RunEventV1) -> ApplyOutcome:
     """Caller commits effect and receipt together; unknown bindings remain due.
 
-    This generation-only adapter deliberately defers RUN_STATE and committed
-    failures until their downstream projection/hydration contracts are supported.
+    This generation-only adapter defers RUN_STATE until its projection is supported.
     """
     data = event.to_wire()
     now = await f.database_now(db)
@@ -72,11 +71,13 @@ async def apply_run_event(db, event: RunEventV1) -> ApplyOutcome:
         return finish(ApplyOutcome.QUARANTINED, 'TERMINAL_REFERENCE_INVALID')
     if data['outcome'] == 'FAILED' and len(data['errorCode']) > 64:
         return finish(ApplyOutcome.QUARANTINED, 'FAILURE_CODE_NOT_REPRESENTABLE')
-    if data['outcome'] == 'FAILED' and data['committedTurnNo'] is not None:
-        return finish(ApplyOutcome.DEFERRED, 'COMMITTED_FAILURE_NOT_SUPPORTED')
+    committed_failure = data['outcome'] == 'FAILED' and data['committedTurnNo'] is not None
+    if committed_failure and data['committedTurnNo'] != data['turnNo']:
+        return finish(ApplyOutcome.QUARANTINED, 'COMMITTED_TURN_MISMATCH')
+    has_dialogue = data['outcome'] == 'READY' or committed_failure
     count = data['segmentCount']
-    if (data['outcome'] == 'READY' and not 1 <= count <= 32768
-        or data['outcome'] == 'FAILED' and count != 0):
+    if (has_dialogue and not 1 <= count <= 32768
+        or not has_dialogue and count != 0):
         return finish(ApplyOutcome.QUARANTINED, 'SEGMENT_COUNT_INVALID')
     turns = list(await db.scalars(select(ChatStreamTurn).where(
         ChatStreamTurn.chat_svc_run_id == data['runId'],
@@ -110,33 +111,39 @@ async def apply_run_event(db, event: RunEventV1) -> ApplyOutcome:
         # Do not erase a durable next-attempt retry reservation.
         return finish(ApplyOutcome.DEFERRED, 'RETRY_PENDING')
 
+    if turn.committed_turn_no is not None and (not has_dialogue or turn.committed_turn_no != data['turnNo']):
+        return finish(ApplyOutcome.QUARANTINED, 'COMMITTED_TURN_MISMATCH')
+    if target_status == 'failed' and turn.status == 'failed' and (
+        turn.failure_code != data['errorCode'] or turn.failure_retryable is not data['retryable']
+    ):
+        return finish(ApplyOutcome.QUARANTINED, 'FAILURE_IDENTITY_MISMATCH')
+
     occurred_at = datetime.fromisoformat(data['committedAt'].replace('Z', '+00:00')).astimezone(UTC)
-    if target_status == 'completed':
+    if has_dialogue:
         skipped = await _skip_opening_history(db, turn, kind)
         rows = list(await db.scalars(select(ChattingHistory).where(
             ChattingHistory.chat_stream_turn_id == turn.id,
         ).order_by(ChattingHistory.chat_segment_index)))
-        if turn.status == 'completed':
+        if rows and turn.status != target_status:
+            return finish(ApplyOutcome.QUARANTINED, 'HISTORY_ALREADY_PRESENT')
+        if rows or turn.status == 'completed':
             expected = ([] if skipped else ([-1] if kind == StreamOperationKind.MESSAGE else []) + list(range(count)))
             if [r.chat_segment_index for r in rows] != expected or any(
                 f._utc(r.occurred_at) != occurred_at for r in rows if r.chat_segment_index >= 0
             ):
                 return finish(ApplyOutcome.QUARANTINED, 'HISTORY_REFERENCE_MISMATCH')
-        elif rows:
-            return finish(ApplyOutcome.QUARANTINED, 'HISTORY_ALREADY_PRESENT')
         else:
             if not skipped:
                 room = await _locked_room(db, turn.chatting_room_id)
                 await _insert_output_ready_history(db, turn=turn, room=room, kind=kind,
                     segment_count=count, occurred_at=occurred_at)
+        turn.committed_turn_no = data['turnNo']
+        if target_status == 'completed':
             await ChatStreamLedger.mark_terminal(db, turn=turn, event_id=event_id,
                 status=StreamTurnStatus.COMPLETED, attempt=data['attempt'])
-            if kind == StreamOperationKind.MESSAGE:
-                await f.request_terminal_check(db, turn=turn, turn_no=data['turnNo'])
-    else:
-        if turn.status == 'failed' and (turn.failure_code != data['errorCode']
-                                      or turn.failure_retryable is not data['retryable']):
-            return finish(ApplyOutcome.QUARANTINED, 'FAILURE_IDENTITY_MISMATCH')
+        if kind == StreamOperationKind.MESSAGE:
+            await f.request_terminal_check(db, turn=turn, turn_no=data['turnNo'])
+    if target_status == 'failed':
         await ChatStreamLedger.record_terminal_failure(db, turn=turn, event_id=event_id,
             attempt=data['attempt'], code=data['errorCode'], retryable=data['retryable'])
     receipt.state = 'applied'
@@ -154,6 +161,21 @@ async def apply_stream_receipt(session_factory, *, turn_id, frame, member_id, ch
     from app.services.chat_stream.persistence import terminal_is_applied
     event = RunEventV1.parse(frame.run_event)
     data = event.to_wire()
+    if not receipt_matches_frame(data, frame, run_id=run_id, member_id=member_id):
+        return False
+    async with _session(session_factory) as db:
+        await f.begin_write(db)
+        outcome = await apply_run_event(db, event)
+        if outcome not in (ApplyOutcome.APPLIED, ApplyOutcome.DUPLICATE):
+            await db.commit()  # preserve deferred/quarantined recovery metadata
+            return False
+        exact = await terminal_is_applied(db, turn_id=turn_id, frame=frame,
+            member_id=member_id, character_id=character_id, run_id=run_id)
+        await db.commit()
+        return exact
+
+
+def receipt_matches_frame(data, frame, *, run_id, member_id):
     if (data['eventKind'] != 'GENERATION_TERMINAL' or (
         data['runId'], data['ownerId'], data['jobId'], data['attempt'], data['terminalEventId'],
         data['turnNo'], data['outcome'],
@@ -166,13 +188,10 @@ async def apply_stream_receipt(session_factory, *, turn_id, frame, member_id, ch
         frame.data['errorCode'], frame.data['retryable'],
     ):
         return False
-    async with _session(session_factory) as db:
-        await f.begin_write(db)
-        outcome = await apply_run_event(db, event)
-        if outcome not in (ApplyOutcome.APPLIED, ApplyOutcome.DUPLICATE):
-            await db.commit()  # preserve deferred/quarantined recovery metadata
+    if frame.event == 'failed' and 'committedTurnNo' in frame.data:
+        if (type(frame.data['committedTurnNo']) is not int
+            or frame.data['committedTurnNo'] != data['committedTurnNo']
+            or not isinstance(frame.data.get('segments'), (list, tuple))
+            or len(frame.data['segments']) != data['segmentCount']):
             return False
-        exact = await terminal_is_applied(db, turn_id=turn_id, frame=frame,
-            member_id=member_id, character_id=character_id, run_id=run_id)
-        await db.commit()
-        return exact
+    return True

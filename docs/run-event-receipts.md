@@ -2,7 +2,7 @@
 
 This is the supported generation slice of A2/A3, not completion of the entire
 run-event projection plan. `CHAT_RUN_EVENTS_ENABLED` defaults to `false`.
-Migration `067_chat_run_event_receipts` must precede this binary, including when
+Migration `068_committed_turn_marker` must precede this binary, including when
 the flag is off: the fixed consumer keeps previously accepted ACK work alive.
 
 ## Applied Contracts
@@ -13,7 +13,7 @@ Only authenticated internal transport supplies these events. The decimal string
 terminal ID maps to the existing positive signed-64-bit SSE/ledger ID. Unknown
 identities or unrepresentable references never create history.
 
-READY and FAILED without a committed turn are applied when the existing local
+READY and FAILED (including committed dialogue failures) are applied when the existing local
 run, owner, character, stage, job and attempt binding matches. Acceptance lost
 before local binding remains deferred for existing canonical recovery. The API
 does not infer an execution mode or manufacture another generation attempt.
@@ -30,6 +30,15 @@ A repeated identical receipt changes no history effect. A conflicting digest,
 owner, terminal identity or already-persisted segment/timestamp manifest is
 quarantined. ACK compacts metadata payload only; identity rows remain. Downgrade
 is permitted only before the receipt table has been used.
+
+
+Committed failures with an exact canonical reference and matching `committedTurnNo`
+now write the same immutable history references as READY, preserving FAILED and
+its original provider retryable hint. `chat_stream_turn.committed_turn_no` survives
+receipt ACK compaction and forbids advancing the local attempt. Canonical point
+and batch hydration accept only the exact FAILED terminal with this durable marker.
+A finite dispatch refresh applies the signed failure receipt before evaluating a
+retry. Migration 068 must precede this code; downgrade refuses used markers.
 
 ## SSE And Recovery
 
@@ -57,12 +66,6 @@ continues previously recorded deferred and ACK work.
 RUN_STATE snapshots and contiguous application cursor projection remain deferred
 and unacknowledged in this commit. They cannot authorize call completion or
 relationship progression. No normal reconciliation/check removal is included.
-
-FAILED with a committed turn also remains deferred and unacknowledged. Current
-Chat canonical batch and API hydration accept only READY/output_ready. A bounded
-committed-failure read contract and immutable retry behavior must be verified
-before this capability is implemented. Do not enable the feed fleet-wide while
-these facts cannot be drained safely.
 
 The flag is off; no remote changes or product-scale qualification are included.
 Actual iOS/voice and multi-service crash/reconnect tests remain release gates.

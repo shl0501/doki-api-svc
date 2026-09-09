@@ -155,11 +155,21 @@ def _decode_result(body: object, reference: GenerationReference) -> Mapping[str,
         or body.get("generationJobId") != reference.generation_job_id
         or body.get("attempt") != reference.attempt
         or body.get("executionMode") != reference.execution_mode.value
-        or body.get("status") != "ready"
         or terminal.get("eventId") != reference.terminal_event_id
-        or terminal.get("eventType") != "output_ready"
     ):
         raise ChatSvcBatchInvalid("batch result identity conflicts with request")
+    ready = body.get("status") == "ready" and terminal.get("eventType") == "output_ready"
+    data = terminal["data"]
+    committed_failure = (
+        body.get("status") == "failed" and terminal.get("eventType") == "failed"
+        and type(data.get("committedTurnNo")) is int
+        and data["committedTurnNo"] == turn_no
+        and isinstance(data.get("segments"), list) and bool(data["segments"])
+        and isinstance(data.get("errorCode"), str) and bool(data["errorCode"])
+        and type(data.get("retryable")) is bool
+    )
+    if not (ready or committed_failure):
+        raise ChatSvcBatchInvalid("batch result has no committed dialogue")
     if len(
         json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     ) > MAX_BATCH_ITEM_BYTES:

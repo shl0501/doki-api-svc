@@ -105,6 +105,7 @@ class _TurnBinding:
     failure_retryable: bool | None
     status: str
     created: bool
+    committed_turn_no: int | None = None
 
 
 def _turn_binding(turn, *, created: bool) -> _TurnBinding:
@@ -128,6 +129,7 @@ def _turn_binding(turn, *, created: bool) -> _TurnBinding:
         last_event_id=turn.last_event_id,
         terminal_event_id=turn.terminal_event_id,
         failure_retryable=turn.failure_retryable,
+        committed_turn_no=turn.committed_turn_no,
         status=str(turn.status),
         created=created,
     )
@@ -146,7 +148,7 @@ def _relay_state_for(
             attempt=binding.generation_attempt,
             execution_mode=binding.execution_mode,
             last_event_id=last_event_id,
-            allow_next_attempt=binding.failure_retryable is True,
+            allow_next_attempt=binding.failure_retryable is True and binding.committed_turn_no is None,
             operation_kind=binding.operation_kind,
         ),
         member_id=member_id,
@@ -461,7 +463,7 @@ async def _restore_immutable_retry_rejection(binding: _TurnBinding) -> None:
 async def _assert_generation_allowed(binding: _TurnBinding, *, run_id: str) -> None:
     if binding.terminal_event_id is not None and (
         binding.status == "completed"
-        or (binding.status == "failed" and binding.failure_retryable is False)
+        or (binding.status == "failed" and (binding.failure_retryable is False or binding.committed_turn_no is not None))
     ):
         return  # Immutable terminal replay starts no generation.
     try:

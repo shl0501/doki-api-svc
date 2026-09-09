@@ -173,6 +173,24 @@ async def _persist_terminal_locked(
 
     kind = _validate_terminal_operation(turn, event=frame.event, data=frame.data)
 
+    if frame.event == "failed" and frame.run_event is not None:
+        from app.services.character.chat_svc_events import RunEventV1
+        from app.services.conversation.run_event_application import (
+            ApplyOutcome, apply_run_event, receipt_matches_frame,
+        )
+        receipt = RunEventV1.parse(dict(frame.run_event))
+        data = receipt.to_wire()
+        if not receipt_matches_frame(data, frame, run_id=turn.chat_svc_run_id, member_id=turn.member_id):
+            raise InvalidTerminalEvent("failure receipt identity conflicts")
+        if data.get("committedTurnNo") is not None:
+            outcome = await apply_run_event(db, receipt)
+            if outcome not in (ApplyOutcome.APPLIED, ApplyOutcome.DUPLICATE):
+                return TerminalPersistenceOutcome.REJECTED
+            return (TerminalPersistenceOutcome.NEW if outcome == ApplyOutcome.APPLIED
+                    else TerminalPersistenceOutcome.REPLAY)
+    if frame.event == "failed" and frame.data.get("committedTurnNo") is not None and turn.committed_turn_no is None:
+        raise InvalidTerminalEvent("committed failure requires a canonical receipt")
+
     if frame.event == "failed":
         replay = turn.status == StreamTurnStatus.FAILED
         persisted = await ChatStreamLedger.record_terminal_failure(

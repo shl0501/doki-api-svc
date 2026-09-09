@@ -47,3 +47,34 @@ async def test_receipt_migration_roundtrip_and_used_table_downgrade_guard(pg_fac
     with pytest.raises(RuntimeError, match='retain run event receipt identities'):
         async with pg_factory.kw['bind'].begin() as conn:
             await conn.run_sync(lambda connection: apply(connection, 'downgrade'))
+
+async def test_committed_failure_marker_migration_and_atomic_rollback(pg_factory):
+    import runpy
+    import pytest
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+    from pathlib import Path
+    from app.models import ChatStreamTurn
+    from tests.test_run_event_application import signed
+    migration = runpy.run_path(str(Path(__file__).parents[2] / 'alembic/versions/068_committed_turn_marker.py'))
+    def apply(connection, name):
+        with Operations.context(MigrationContext.configure(connection)):
+            migration[name]()
+    async with pg_factory.kw['bind'].begin() as conn:
+        await conn.run_sync(lambda connection: apply(connection, 'downgrade'))
+        await conn.run_sync(lambda connection: apply(connection, 'upgrade'))
+    turn_id, payload = await seed_event(pg_factory)
+    payload.update(outcome='FAILED', errorCode='POST_COMMIT_FAILURE', retryable=True, committedTurnNo=1)
+    event = RunEventV1.parse(signed(payload))
+    async with pg_factory() as db:
+        assert await apply_run_event(db, event) == ApplyOutcome.APPLIED
+        await db.rollback()
+    async with pg_factory() as db:
+        assert (await db.get(ChatStreamTurn, turn_id)).committed_turn_no is None
+        assert not list(await db.scalars(select(ChattingHistory)))
+        assert await db.get(ChatRunEventReceipt, payload['eventId']) is None
+        assert await apply_run_event(db, event) == ApplyOutcome.APPLIED
+        await db.commit()
+    with pytest.raises(RuntimeError, match='retain committed dialogue retry fences'):
+        async with pg_factory.kw['bind'].begin() as conn:
+            await conn.run_sync(lambda connection: apply(connection, 'downgrade'))

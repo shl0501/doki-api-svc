@@ -239,6 +239,7 @@ def _terminal_frame(
             attempt=attempt,
             data=frame_data,
             terminal=True,
+            run_event=data.get("runEvent"),
         ),
         occurred_at.astimezone(UTC),
         execution_mode,
@@ -287,7 +288,7 @@ async def refresh_for_dispatch(session_factory, *, turn_id: str) -> None:
         if turn is None or turn.chat_svc_run_id is None:
             raise _unavailable("CHAT_STREAM_UNAVAILABLE")
         if turn.status == "completed" or (
-            turn.status == "failed" and turn.failure_retryable is False
+            turn.status == "failed" and (turn.failure_retryable is False or turn.committed_turn_no is not None)
         ):
             return
     status_code, body = (await _read_many([turn], cache={})).get(turn_id, (None, None))
@@ -621,9 +622,17 @@ def _validate_history_bodies(
         if terminal_tuple is None:
             raise _unavailable("CHAT_HISTORY_RESULT_PENDING")
         frame, _, execution_mode = terminal_tuple
+        ready = frame.event == "output_ready" and turn.status == StreamTurnStatus.COMPLETED.value
+        committed_failure = (
+            frame.event == "failed" and turn.status == StreamTurnStatus.FAILED.value
+            and turn.committed_turn_no is not None
+            and type(frame.data.get("committedTurnNo")) is int
+            and frame.data["committedTurnNo"] == turn.committed_turn_no == body["turnNo"]
+            and frame.data.get("errorCode") == turn.failure_code
+            and frame.data.get("retryable") is turn.failure_retryable
+        )
         if (
-            frame.event != "output_ready"
-            or turn.status != StreamTurnStatus.COMPLETED.value
+            not (ready or committed_failure)
             or turn.generation_job_id != frame.generation_job_id
             or turn.generation_attempt != frame.attempt
             or turn.execution_mode != execution_mode.value

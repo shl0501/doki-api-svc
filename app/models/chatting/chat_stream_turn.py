@@ -181,6 +181,7 @@ class ChatStreamTurn(Base):
         server_default="0",
     )
     terminal_event_id: Mapped[int | None] = mapped_column(BigInteger)
+    committed_turn_no: Mapped[int | None] = mapped_column(BigInteger)
     reconcile_available_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),

@@ -372,3 +372,29 @@ async def test_batch_transport_rejects_one_oversized_result_item():
         with pytest.raises(ChatSvcBatchTooLarge):
             await rest.batch_generation_results((reference,), member_id=1, timeout=1)
     install_budgets(None)
+
+@pytest.mark.parametrize('committed_marker', [None, 1])
+async def test_failed_committed_history_requires_durable_marker(maker, monkeypatch, committed_marker):
+    import json
+    from fastapi import HTTPException
+    rows = await _seed_page(maker, turn_count=1)
+    async with maker() as db:
+        turn = await db.get(ChatStreamTurn, 'turn-0')
+        turn.status = 'failed'
+        turn.failure_code = 'POST_COMMIT_FAILURE'
+        turn.failure_retryable = True
+        turn.committed_turn_no = committed_marker
+        await db.commit()
+    async def batch(references, **kwargs):
+        body = _body(references[0], 0)
+        body['status'] = 'failed'
+        body['terminal']['eventType'] = 'failed'
+        body['terminal']['data'].update(committedTurnNo=1, errorCode='POST_COMMIT_FAILURE', retryable=True)
+        return decode_batch_response(json.dumps({'results': [body]}).encode(), references)
+    monkeypatch.setattr(chat_svc, 'batch_generation_results', batch)
+    if committed_marker is None:
+        with pytest.raises(HTTPException):
+            await hydrate_history_page(maker, rows, member_id=1)
+    else:
+        result = await hydrate_history_page(maker, rows, member_id=1)
+        assert [item.content for item in result] == ['user-0', 'reply-0']

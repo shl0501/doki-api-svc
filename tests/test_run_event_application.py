@@ -114,16 +114,36 @@ async def test_failed_receipt_keeps_no_history_and_is_idempotent(maker):
         assert not list(await db.scalars(select(ChattingHistory)))
 
 
-async def test_unsupported_committed_failure_is_durable_and_unacknowledged(maker):
-    _, payload = await seed_event(maker)
-    payload.update(outcome='FAILED', errorCode='POST_COMMIT_FAILURE', retryable=False, committedTurnNo=1)
+async def test_committed_failure_applies_history_once_and_blocks_local_retry(maker):
+    from app.services.chat_stream.ledger import ChatStreamLedger
+    turn_id, payload = await seed_event(maker)
+    payload.update(outcome='FAILED', errorCode='POST_COMMIT_FAILURE', retryable=True, committedTurnNo=1)
+    event = RunEventV1.parse(signed(payload))
+    for expected in (ApplyOutcome.APPLIED, ApplyOutcome.DUPLICATE):
+        async with maker() as db:
+            assert await apply_run_event(db, event) == expected
+            await db.commit()
     async with maker() as db:
-        assert await apply_run_event(db, RunEventV1.parse(signed(payload))) == ApplyOutcome.DEFERRED
+        receipt = await db.get(ChatRunEventReceipt, payload['eventId'])
+        receipt.payload = None  # ACK compaction cannot erase the retry fence.
         await db.commit()
-        row = await db.get(ChatRunEventReceipt, payload['eventId'])
-        assert row.error_code == 'COMMITTED_FAILURE_NOT_SUPPORTED'
-        assert not row.ack_pending
-        assert row.payload is not None
+        turn = await db.get(ChatStreamTurn, turn_id)
+        assert turn.status == 'failed'
+        assert turn.failure_retryable is True  # Preserve the original provider hint.
+        assert turn.committed_turn_no == 1
+        assert await ChatStreamLedger.mark_retry_submitted(db, turn=turn) is False
+        assert turn.status == 'failed'
+        rows = list(await db.scalars(select(ChattingHistory).order_by(ChattingHistory.chat_segment_index)))
+        assert [row.chat_segment_index for row in rows] == [-1, 0, 1]
+        assert all(row.content is None for row in rows)
+
+
+async def test_committed_failure_rejects_mismatched_committed_turn(maker):
+    _, payload = await seed_event(maker)
+    payload.update(outcome='FAILED', errorCode='POST_COMMIT_FAILURE', retryable=True, committedTurnNo=2)
+    async with maker() as db:
+        assert await apply_run_event(db, RunEventV1.parse(signed(payload))) == ApplyOutcome.QUARANTINED
+        assert not list(await db.scalars(select(ChattingHistory)))
 
 
 @pytest.mark.parametrize('mutation', ['digest', 'extra', 'boolean-attempt', 'reference', 'non-utc'])
@@ -146,3 +166,25 @@ async def test_wire_rejects_corrupt_or_noncanonical_receipts(maker, mutation):
         payload = signed(payload)
     with pytest.raises(ValueError):
         RunEventV1.parse(payload)
+
+async def test_dispatch_refresh_applies_committed_failure_before_retry(maker, monkeypatch):
+    from app.services.character import chat_svc
+    from app.services.chat_stream.retrieval import refresh_for_dispatch
+    from app.services.chat_stream.ledger import ChatStreamLedger
+    turn_id, payload = await seed_event(maker)
+    payload.update(outcome='FAILED', errorCode='POST_COMMIT_FAILURE', retryable=True, committedTurnNo=1)
+    payload = signed(payload)
+    async def result(*args):
+        return 200, dict(runId=payload['runId'], clientMessageId='client-1', generationJobId='job-1',
+            turnNo=1, attempt=1, executionMode='worker', status='failed', userMessage='안녕',
+            terminal=dict(eventId=7, eventType='failed', occurredAt=payload['committedAt'],
+                data=dict(errorCode='POST_COMMIT_FAILURE', retryable=True, attempt=1,
+                    committedTurnNo=1, segments=[{'segmentId':'a','text':'one'},{'segmentId':'b','text':'two'}],
+                    runEvent=payload)))
+    monkeypatch.setattr(chat_svc, 'generation_result', result)
+    await refresh_for_dispatch(maker, turn_id=turn_id)
+    async with maker() as db:
+        turn = await db.get(ChatStreamTurn, turn_id)
+        assert turn.committed_turn_no == 1
+        assert await ChatStreamLedger.mark_retry_submitted(db, turn=turn) is False
+        assert len(list(await db.scalars(select(ChattingHistory)))) == 3

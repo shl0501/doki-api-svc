@@ -682,3 +682,6 @@ CREATE TABLE chat_run_event_receipt (
 CREATE INDEX ix_run_event_ack_due ON chat_run_event_receipt(ack_pending, next_due);
 CREATE INDEX ix_run_event_apply_due ON chat_run_event_receipt(state, next_due);
 CREATE INDEX ix_run_event_run_turn ON chat_run_event_receipt(run_id, turn_no);
+
+-- 068: A committed failure consumed this dialogue turn and cannot be retried.
+ALTER TABLE chat_stream_turn ADD COLUMN committed_turn_no BIGINT;
