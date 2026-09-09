@@ -137,6 +137,7 @@ class Settings(BaseSettings):
     # Enable only with process-owned Chat generation and compatible reconnect clients.
     chat_stream_bounded_relay_enabled: bool = False
     # Requires migration 067 and Chat C6; accepted receipt ACKs drain after disabling.
+    chat_bound_run_admission_enabled: bool = False
     chat_run_events_enabled: bool = False
     chat_stream_relay_max_frames: int = Field(default=32, ge=1)
     chat_stream_relay_max_bytes: int = Field(default=65_536, ge=1)

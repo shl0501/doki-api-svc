@@ -109,3 +109,24 @@ frame. Its validated execution mode and the existing opening request identity
 bind that first terminal in the same transaction as receipt/history application.
 A failed application rolls the binding back; no canonical GET or new generation
 is needed before successful public delivery.
+
+## Local Bound Admission
+
+`CHAT_BOUND_RUN_ADMISSION_ENABLED=false` separately gates the A1 admission path.
+With the flag enabled, a complete fixed call-session request is checked against
+its local member, character and run stage, idempotency key and dispatch timestamp.
+A matching pin admits the next POST without any remote status GET. Local call-end,
+completion and run-finalization fences still apply; Chat's acceptance transaction
+remains authoritative for mutable run admission. Pin mismatches fail closed.
+
+Legacy calls without a fixed request use the authenticated scalar
+`GET /internal/v2/runs/{run_id}/control`, limited to 16 KiB with the shared finite
+transport deadline and reserved control capacity. Owner/run/character/stage and
+counter consistency are validated. This read never supplies dialogue or settlement
+axes. Unlimited FREE_CHAT remains admissible regardless of usedTurns. The default
+flag-off path preserves its existing full-run compatibility read.
+
+An authoritative RUN_NOT_FOUND or CHAPTER_NOT_ACTIVE POST rejection schedules one
+existing durable run recovery job, after releasing the stream lease. Other transient
+capacity or generation errors do not invalidate the immutable pin or create a
+replacement generation. No successful admission is inferred from the local pin.

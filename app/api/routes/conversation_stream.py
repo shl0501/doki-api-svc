@@ -747,6 +747,12 @@ async def _relay_post_stream(
         if error.code in _IMMUTABLE_RETRY_REJECTIONS:
             await _restore_immutable_retry_rejection(binding)
         await lease.aclose()
+        if (
+            get_settings().chat_bound_run_admission_enabled
+            and binding.run_id
+            and error.code in {"RUN_NOT_FOUND", "CHAPTER_NOT_ACTIVE"}
+        ):
+            await chat_svc.enqueue_run(member_id, context.character_id, binding.run_id)
         return public_error_response(error, turn_id=binding.turn_id)
     relay_state = _relay_state_for(
         binding,
