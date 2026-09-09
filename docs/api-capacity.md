@@ -169,3 +169,7 @@ HTTP replica를 1개에서 2개 또는 4개로 늘려도 durable poller 수는 �
 완료 소비와 ACK 경로는 일반 복구와 별도의 task로 유지하며 기존 공용 실행·REST 예산을 사용한다. 종료 시 worker task와 그 DB 정리를 먼저 기다리고 HTTP 연결 및 DB engine을 닫는다. HTTP 관찰자 취소는 control 작업을 취소하지 않는다. 이미 접수된 작업의 receipt/completion 소비와 ACK가 남아 있으면 feature flag를 꺼도 호환 control 프로세스를 유지한다. 역할 rollback은 남은 작업을 처리할 control 또는 combined 용량을 먼저 확보한 뒤 진행한다.
 
 `tests/test_control_role_budget.py`는 역할 검증, HTTP replica별 일정한 소비자 수, 외부 커밋 관찰, health-only control 경로, SSE 풀 생략, 종료 순서를 확인한다. 이는 실제 다중 호스트 처리량이나 1,000명 부하의 증거를 대신하지 않는다.
+
+## Protocol Enrollment During Rollback
+
+`CHAT_RUN_EVENTS_ENABLED=false`는 새 최적화 경로의 도입을 멈추지만 이미 등록된 데이터베이스의 호환 이벤트 소비를 중단하지 않는다. control projection이나 receipt가 하나라도 남아 있으면 고정된 control 소비자가 후속 사실을 계속 확인한다. 아직 receipt가 없는 소유된 미완료 generation도 배출 대상이다. 조회는 기본 키 또는 소유권 인덱스를 이용한 제한된 존재 확인이며, run마다 소비자를 만들지 않는다. 기존 receipt를 모두 ACK한 뒤 늦게 도착하는 종료 상태도 이 경로로 반영한다. 이전 바이너리로 되돌리기 전에는 Chat publisher를 먼저 정지하고 등록된 작업과 사실을 모두 배출해야 한다.

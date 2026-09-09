@@ -7,6 +7,8 @@ from sqlalchemy import or_, select, update
 
 from app.config import get_settings
 from app.models.chatting.chat_run_event_receipt import ChatRunEventReceipt as Receipt
+from app.models.chatting.chat_run_control_projection import ChatRunControlProjection as Control
+from app.models import ChatStreamTurn
 from app.services.character import chat_svc_events as transport
 from app.services.conversation import finalization as f
 from app.services.conversation.run_event_application import apply_run_event, ApplyOutcome
@@ -101,9 +103,17 @@ async def consume_events(session_factory, *, poll_seconds):
                     # ACK work remains enabled after rollout is switched off.
                     await flush_event_acks(session_factory)
                     async with worker._session(session_factory) as db:
-                        pending = await db.scalar(select(Receipt.event_id).where(
-                            or_(Receipt.state == 'deferred', Receipt.ack_pending.is_(True)),
-                        ).limit(1))
+                        # Protocol enrollment survives flag rollback: an unseen
+                        # successor may arrive after every existing fact was ACKed.
+                        pending = await db.scalar(select(Control.run_id).limit(1))
+                        if pending is None:
+                            pending = await db.scalar(select(Receipt.event_id).limit(1))
+                        if pending is None:
+                            pending = await db.scalar(select(ChatStreamTurn.id).where(
+                                ChatStreamTurn.recovery_owner_version == 1,
+                                ChatStreamTurn.reconcile_quarantined_at.is_(None),
+                                ChatStreamTurn.status.in_(['pending', 'streaming']),
+                            ).limit(1))
                     if get_settings().chat_run_events_enabled or pending is not None:
                         had_work = bool(await consume_once(session_factory, limit=20))
         except asyncio.CancelledError:
