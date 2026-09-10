@@ -50,7 +50,7 @@ async def _seed_call(db, *, member_id=1, status="active", character_id=1, call_i
     if await db.get(Member, member_id) is None:
         db.add(Member(id=member_id, status="guest"))
     if await db.get(Character, character_id) is None:
-        db.add(Character(id=character_id, voice_id=9, name="캐릭터"))
+        db.add(Character(id=character_id, name="캐릭터"))
     await db.flush()
 
     mc = MemberCharacter(member_id=member_id, character_id=character_id)

@@ -6,6 +6,7 @@ gemini/grok/solar/openai 전부 base_url 스위칭으로 커버. 키 부재 시 
 """
 
 import logging
+from contextlib import asynccontextmanager
 from typing import Any
 
 import openai
@@ -13,6 +14,7 @@ import pydantic
 from openai import AsyncOpenAI
 
 from app.config import Settings
+from app.services.common.provider_capacity import get_provider_budget
 from app.services.character_chat.llm.types import (
     REASONING_EFFORT_MODEL_DEFAULT,
     ChatCompletion,
@@ -45,9 +47,11 @@ class AsyncOpenAICompatibleLLMClient:
         max_retries: int = 2,
         error_label: str = "OpenAI-compatible API",
         reasoning_effort: str | None = None,
+        capacity_settings: Settings | None = None,
     ) -> None:
         if not api_key:
             raise ValueError(f"API key is required for {error_label}.")
+        self._capacity_settings = capacity_settings
         self.model = model
         self._error_label = error_label
         self._reasoning_effort = reasoning_effort
@@ -55,8 +59,16 @@ class AsyncOpenAICompatibleLLMClient:
             api_key=api_key,
             base_url=base_url,
             timeout=timeout_seconds,
-            max_retries=max_retries,
+            max_retries=0 if capacity_settings is not None else max_retries,
         )
+
+    @asynccontextmanager
+    async def _admit(self, kwargs):
+        if self._capacity_settings is None:
+            yield
+        else:
+            async with get_provider_budget(self._capacity_settings).permit(kwargs):
+                yield
 
     async def complete(self, request: ChatCompletionRequest) -> ChatCompletion:
         kwargs: dict[str, Any] = {
@@ -73,7 +85,8 @@ class AsyncOpenAICompatibleLLMClient:
         if effort is not None and effort != REASONING_EFFORT_MODEL_DEFAULT:
             kwargs["reasoning_effort"] = effort
         try:
-            response = await self._client.chat.completions.create(**kwargs)
+            async with self._admit(kwargs):
+                response = await self._client.chat.completions.create(**kwargs)
         except openai.OpenAIError as exc:
             raise OpenAICompatibleLLMError(
                 f"{self._error_label} request failed: {type(exc).__name__}"
@@ -101,7 +114,8 @@ class AsyncOpenAICompatibleLLMClient:
         if request.temperature is not None:
             kwargs["temperature"] = request.temperature
         try:
-            response = await self._client.chat.completions.parse(**kwargs)
+            async with self._admit(kwargs):
+                response = await self._client.chat.completions.parse(**kwargs)
         except (openai.OpenAIError, pydantic.ValidationError) as exc:
             raise OpenAICompatibleLLMError(
                 f"{self._error_label} structured request failed: {type(exc).__name__}"
@@ -196,6 +210,7 @@ def build_clip_pick_llm_client(settings: Settings) -> AsyncOpenAICompatibleLLMCl
         max_retries=0,
         reasoning_effort=effort,
         error_label=f"{provider} clip pick API",
+        capacity_settings=settings,
     )
 
 
@@ -218,4 +233,5 @@ def build_planner_llm_client(settings: Settings) -> AsyncOpenAICompatibleLLMClie
         timeout_seconds=settings.planner_timeout_seconds,
         max_retries=0,
         error_label=f"{provider} planner API",
+        capacity_settings=settings,
     )

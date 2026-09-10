@@ -9,6 +9,10 @@
 
 회원·대화·로그처럼 사람마다 다른(그리고 개인정보인) 테이블은 어느 쪽에도 담지 않는다.
 
+번들에는 CDN 절대 URL 이 없다 — DB 는 상대 키(file_store.key)만 갖고 응답 시점에
+storage.public_url() 이 CDN_BASE_URL 을 붙인다(ADR-0007). 그래서 어느 환경의 DB 에서
+뽑았든 다른 환경에 그대로 들어간다.
+
 실행:
   uv run python -m scripts.seed export                 # 현재 DB → data/seed/content.json
   uv run python -m scripts.seed load                   # 번들 + 약관 → DB (멱등)
@@ -49,11 +53,9 @@ DEFAULT_PATH = Path("data/seed/content.json")
 #: 넣는다. 실제 삽입 순서는 여기 적힌 순서가 아니라 reflect 한 FK 의존성 순으로 정해진다.
 #: 약관(terms_document)은 여기 넣지 않는다 — AUTHORED_TABLES 참고.
 SEED_TABLES = [
-    "voice",
     "character",
-    "character_chapter",
     "character_stage",
-    "character_stage_intro",
+    "character_stage_intro_page",
     "media",
     "file_store",
     "tag",
@@ -74,11 +76,14 @@ SEED_TABLES = [
 
 #: 일부러 뺀 테이블. 회원 식별·인증·대화 내용·집계 로그는 사람마다 다르고 개인정보다.
 EXCLUDED_TABLES = [
+    "call_finalization_intent",
+    "chat_run_finalization",
     "member",
     "member_auth",
     "member_social_auth",
     "member_device",
     "member_character",
+    "member_stage_settlement",
     "member_photo_unlock",
     "auth_session",
     "chatting_room",
@@ -365,6 +370,7 @@ def _decode(value: Any, column) -> Any:
     return value
 
 
+
 def _alembic_revision(conn) -> str | None:
     if "alembic_version" not in inspect(conn.engine).get_table_names():
         return None
@@ -442,10 +448,21 @@ def _reset_sequences(conn, table: Table) -> None:
         )
 
 
+def validate_stage_bundle(bundle: dict) -> None:
+    """구 stage/chapter 스냅샷을 일부만 적재하는 사고를 연결 전에 막는다."""
+    tables = bundle["tables"]
+    if "character_chapter" in tables or "character_stage_intro" in tables:
+        raise ValueError("Legacy stage seed: migrate the legacy database to 062 and export again")
+    stage_spec = tables.get("character_stage")
+    if stage_spec is not None and "stage_uid" not in stage_spec["columns"]:
+        raise ValueError("Stage seed requires stage_uid (062_stage_consolidation)")
+
+
 def cmd_load(
     path: Path, *, replace: bool, dry_run: bool, terms_dir: Path = DEFAULT_TERMS_DIR
 ) -> int:
     bundle = _load_bundle(path)
+    validate_stage_bundle(bundle)
     # 약관 파일은 DB 에 손대기 전에 먼저 읽는다 — 형식 오류는 트랜잭션 밖에서 잡힌다.
     terms_docs = read_terms_dir(terms_dir)
 
@@ -510,9 +527,8 @@ def cmd_load(
                         if len(key) == len(pk) and key in existing:
                             skipped += 1
                             continue
-                    payload.append(
-                        {c: _decode(raw[index[c]], db_cols[c]) for c in common}
-                    )
+                    row = {c: _decode(raw[index[c]], db_cols[c]) for c in common}
+                    payload.append(row)
 
                 if payload and not dry_run:
                     for start in range(0, len(payload), 500):

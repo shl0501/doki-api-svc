@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import httpx
 import pytest
@@ -20,12 +20,12 @@ from app.config import Settings
 from app.db.base import Base
 from app.main import create_app
 from app.models.character.character import Character
-from app.models.character.character_chapter import CharacterChapter
+from app.models.chatting.chat_stream_turn import ChatStreamTurn
+from app.models.character.character_stage import CharacterStage
 from app.models.chatting.chatting_history import ChattingHistory
 from app.models.chatting.chatting_room import ChattingRoom
 from app.models.member.member import Member
 from app.models.member.member_character import MemberCharacter
-from app.models.media.voice import Voice
 from app.services.chat_stream.capacity import StreamCapacity
 from app.services.chat_stream.ledger import ChatStreamLedger, ClientMessageIdReused
 from app.services.chat_stream.persistence import persist_terminal
@@ -52,7 +52,9 @@ def _sqlite_bigint(type_, compiler, **kw):  # noqa: ARG001
 
 
 @pytest.fixture
-async def maker():
+async def maker(monkeypatch):
+    from tests.finalization_helpers import stub_run_identity
+    stub_run_identity(monkeypatch)
     engine = create_async_engine("sqlite+aiosqlite://")
     async with engine.begin() as connection:
         await connection.run_sync(Base.metadata.create_all)
@@ -85,7 +87,6 @@ async def test_opening_http_validation_does_not_echo_forbidden_value(monkeypatch
         ("ttsClientId", {"private": "opening-tts-id-secret-31cd"}, "string_type"),
     )
     monkeypatch.setenv("CHAT_STREAM_ENABLED", "true")
-    monkeypatch.setenv("CHAT_OPENING_STREAM_ENABLED", "true")
     from app.config import get_settings
 
     get_settings.cache_clear()
@@ -225,18 +226,11 @@ async def _seed_room(maker):
         character = Character(
             name="Luna",
             handle="luna",
-            voice=Voice(description="voice"),
+            chat_enabled=True,
         )
-        character.chapters.extend(
-            CharacterChapter(
-                number=number,
-                title=f"{number}장",
-                goal=f"{number}장 목표",
-                turn_limit=15,
-                chat_chapter_revision=f"chapter-{number}-v1",
-                synced_at=datetime.now(timezone.utc),
-            )
-            for number in (1, 2, 3)
+        character.stages.extend(
+            CharacterStage(mode="MISSION" if number <= 3 else "FREE_CHAT", entry_relationship_stage={1: "STRANGER", 2: "ACQUAINTANCE", 3: "FLIRTING"}.get(number, "DATING"), title=f"{number}장", goal=f"{number}장 목표", turn_limit=15 if number <= 3 else None, chat_content_revision=f"chapter-{number}-v1", synced_at=datetime.now(timezone.utc), stage_no=number)
+            for number in (1, 2, 3, 4)
         )
         room = ChattingRoom(
             member=member,
@@ -298,15 +292,30 @@ async def test_opening_persistence_is_character_only_and_late_opening_is_skipped
         await db.commit()
 
     await _bind_attempt(maker, opening.turn.id)
-    await persist_terminal(maker, opening.turn.id, _output_ready("first opening"))
+    first_opening_occurred_at = datetime(
+        2026, 9, 4, 9, 30, tzinfo=timezone.utc
+    )
+    await persist_terminal(
+        maker,
+        opening.turn.id,
+        _output_ready("first opening"),
+        occurred_at=first_opening_occurred_at,
+    )
 
     async with maker() as db:
         rows = list(
             await db.scalars(select(ChattingHistory).order_by(ChattingHistory.id))
         )
-        assert [(row.sender_type, row.content) for row in rows] == [
-            ("character", "first opening")
+        assert [
+            (row.sender_type, row.content, row.chat_stream_turn_id, row.chat_segment_index)
+            for row in rows
+        ] == [
+            ("character", None, opening.turn.id, 0)
         ]
+        assert rows[0].occurred_at is not None
+        assert rows[0].occurred_at.replace(tzinfo=timezone.utc) == (
+            first_opening_occurred_at
+        )
 
         message = await ChatStreamLedger.admit(
             db,
@@ -332,14 +341,106 @@ async def test_opening_persistence_is_character_only_and_late_opening_is_skipped
         await db.commit()
 
     await _bind_attempt(maker, late.turn.id)
-    await persist_terminal(maker, late.turn.id, _output_ready("late opening"))
+    await persist_terminal(
+        maker,
+        late.turn.id,
+        _output_ready("late opening"),
+        occurred_at=datetime(2026, 9, 4, 9, 31, tzinfo=timezone.utc),
+    )
     async with maker() as db:
         contents = list(
             await db.scalars(
                 select(ChattingHistory.content).order_by(ChattingHistory.id)
             )
         )
-    assert contents == ["first opening"]
+    assert contents == [None]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("source", [OpeningSource.PINNED.value, OpeningSource.GENERATED.value])
+@pytest.mark.parametrize("same_admission_time", [False, True])
+async def test_first_opening_recovered_after_message_keeps_history_and_latest_pointer(
+    maker, source, same_admission_time,
+):
+    from app.services.chat_stream.persistence import (
+        TerminalPersistenceOutcome,
+        persist_terminal_attempt,
+    )
+    from app.services.conversation.timeline import logical_time_sql
+
+    member_id, character_id, room_id = await _seed_room(maker)
+    message_admitted_at = datetime(2026, 9, 4, 9, 30, tzinfo=timezone.utc)
+    opening_admitted_at = message_admitted_at - timedelta(
+        seconds=0 if same_admission_time else 2,
+    )
+    opening_occurred_at = message_admitted_at + timedelta(
+        seconds=1 if same_admission_time else -1,
+    )
+    message_occurred_at = message_admitted_at + timedelta(seconds=2)
+    async with maker() as db:
+        opening = await ChatStreamLedger.admit(
+            db, member_id=member_id, character_id=character_id,
+            chatting_room_id=room_id, client_message_id="opening:first",
+            user_message="", operation_kind=StreamOperationKind.OPENING,
+        )
+        opening.turn.created_at = opening_admitted_at
+        await ChatStreamLedger.bind_run(db, turn_id=opening.turn.id, run_id="run-1")
+        await db.commit()
+
+    # Earlier admission models a greeting delivered before the first message.
+    # Equal admission timestamps establish no order; that case checks retention
+    # and canonical event ordering without claiming greeting-before-user order.
+    # In both cases finite opening recovery follows message persistence.
+    async with maker() as db:
+        message = await ChatStreamLedger.admit(
+            db, member_id=member_id, character_id=character_id,
+            chatting_room_id=room_id, client_message_id="message:first",
+            user_message="hello", operation_kind=StreamOperationKind.MESSAGE,
+        )
+        message.turn.created_at = message_admitted_at
+        await ChatStreamLedger.bind_run(db, turn_id=message.turn.id, run_id="run-1")
+        await db.commit()
+    message_frame = NormalizedStreamFrame(
+        raw=b"output", event="output_ready", event_id=4,
+        generation_job_id="message-job", attempt=1, terminal=True,
+        data={
+            "generationJobId": "message-job", "turnNo": 1, "attempt": 1,
+            "segments": [{"segmentId": "reply-1", "text": "canonical reply"}],
+        },
+    )
+    result = await persist_terminal_attempt(
+        maker, message.turn.id, message_frame, occurred_at=message_occurred_at,
+        run_id="run-1", execution_mode=GenerationExecutionMode.INLINE,
+    )
+    assert result.persistence is TerminalPersistenceOutcome.NEW
+    async with maker() as db:
+        original_latest = (await db.get(ChattingRoom, room_id)).last_chatting_id
+        assert original_latest is not None
+
+    opening_frame = _output_ready("canonical first greeting")
+    opening_frame.data["source"] = source
+    for expected_outcome in (TerminalPersistenceOutcome.NEW, TerminalPersistenceOutcome.REPLAY):
+        result = await persist_terminal_attempt(
+            maker, opening.turn.id, opening_frame, occurred_at=opening_occurred_at,
+            run_id="run-1", execution_mode=GenerationExecutionMode.INLINE,
+        )
+        assert result.persistence is expected_outcome
+        async with maker() as db:
+            history = list(await db.scalars(
+                select(ChattingHistory).where(ChattingHistory.chatting_room_id == room_id)
+                .order_by(logical_time_sql(), ChattingHistory.id)
+            ))
+            first_refs = [(opening.turn.id, 0), (message.turn.id, -1)]
+            if same_admission_time:
+                first_refs.reverse()
+            assert [(row.chat_stream_turn_id, row.chat_segment_index) for row in history] == (
+                first_refs + [(message.turn.id, 0)]
+            )
+            greeting = next(row for row in history if row.chat_stream_turn_id == opening.turn.id)
+            assert greeting.sender_type == "character"
+            assert greeting.occurred_at.replace(tzinfo=timezone.utc) == opening_occurred_at
+            assert all(row.content is None for row in history)
+            assert (await db.get(ChattingRoom, room_id)).last_chatting_id == original_latest
 
 
 @pytest.mark.asyncio
@@ -395,17 +496,18 @@ async def test_opening_route_relays_canonical_output_without_persisting(
     _, character_id, _ = await _seed_room(maker)
     async with maker() as db:
         character_uid = (await db.get(Character, character_id)).character_uid
+    # 저작 첫 마디는 chat-svc 가 생성 시도 없이 `output_ready` 하나로 보낸다 —
+    # 실제 chat-svc 합성 오프닝 출력의 모양 그대로다(`accepted` 없음).
     upstream = _OpeningUpstream(
         [
-            b'id: 1\nevent: accepted\ndata: {"generationJobId":"job-1","turnNo":0,'
-            b'"attempt":1,"status":"accepted","executionMode":"inline"}\n\n',
-            b'id: 2\nevent: output_ready\ndata: {"generationJobId":"job-1","turnNo":0,'
-            b'"attempt":1,"segments":[{"segmentId":"segment-1","text":"hello"}],'
-            b'"source":"pinned"}\n\n',
+            b'id: 2\nevent: output_ready\ndata: {"generationJobId":"job-1",'
+            b'"runId":"run-1","turnNo":0,"attempt":1,"executionMode":"inline",'
+            b'"segments":[{"segmentId":"segment-1","text":"hello"}],'
+            b'"source":"pinned","openingAssetId":"api-svc/characters/2/openings/stage-1.mp3"}\n\n',
         ]
     )
     monkeypatch.setenv("CHAT_STREAM_ENABLED", "true")
-    monkeypatch.setenv("CHAT_OPENING_STREAM_ENABLED", "true")
+    monkeypatch.setenv("CDN_BASE_URL", "https://cdn.example.test")
     monkeypatch.setattr(conversation_stream, "AsyncSessionLocal", maker)
 
     async def ensure_run(member_id, ledger_character_id, received_character_uid):
@@ -417,11 +519,233 @@ async def test_opening_route_relays_canonical_output_without_persisting(
         return "run-1"
 
     monkeypatch.setattr(conversation_stream.chat_svc, "ensure_run", ensure_run)
-    finalize_calls = []
+    from app.config import get_settings
+
+    get_settings.cache_clear()
+    app = create_app()
+    app.state.chat_stream_upstream = upstream
+    app.state.chat_stream_capacity = StreamCapacity(limit=1)
+    app.dependency_overrides[get_stream_member_id] = lambda: 42
+    try:
+        response = await _request(app, "POST", OPENING_PATH, json={})
+    finally:
+        get_settings.cache_clear()
+
+    assert response.status_code == 200
+    assert response.content == (
+        b'id: 2\nevent: output_ready\ndata: {"generationJobId":"job-1","turnNo":0,'
+        b'"attempt":1,"segments":[{"segmentId":"segment-1","text":"hello"}],'
+        b'"source":"pinned","executionMode":"inline",'
+        b'"openingAssetId":"api-svc/characters/2/openings/stage-1.mp3",'
+        b'"audioUrl":null}\n\n'
+    )
+    assert b"runId" not in response.content
+    from app.models import ChatRunFinalization
+
+    async with maker() as db:
+        jobs = list(await db.scalars(select(ChatRunFinalization)))
+    assert all(job.state == "idle" and job.request_version == 0 for job in jobs)
+    # The relay is a pure pass-through: history is written only when chat-svc
+    # delivers the terminal event through the internal endpoint.
+    async with maker() as db:
+        histories = list(await db.scalars(select(ChattingHistory)))
+    assert histories == []
+
+
+class _StubOpeningAudio:
+    """voice-svc 를 묻는 대신 정해진 답을 낸다. `calls` 에 물어본 UUID 가 쌓인다."""
+
+    def __init__(self, url):
+        self.url = url
+        self.calls = []
+
+    async def public_url(self, opening_id):
+        self.calls.append(opening_id)
+        return self.url
+
+
+_OPENING_ID = "3da9908e-7876-4fca-a515-dafd50a459af"
+_OPENING_URL = f"https://cdn.example.test/voice-svc/public/openings/{_OPENING_ID}.mp3"
+
+
+def _uuid_opening_upstream():
+    return _OpeningUpstream(
+        [
+            b'id: 2\nevent: output_ready\ndata: {"generationJobId":"job-1",'
+            b'"runId":"run-1","turnNo":0,"attempt":1,"executionMode":"inline",'
+            b'"segments":[{"segmentId":"segment-1","text":"hello"}],'
+            b'"source":"pinned","openingAssetId":"' + _OPENING_ID.encode() + b'"}\n\n',
+        ]
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("resolved_url", [_OPENING_URL, None], ids=["resolved", "unresolved"])
+async def test_opening_route_resolves_uuid_audio_ref_through_voice_svc(
+    monkeypatch, maker, resolved_url
+):
+    """`openingAssetId` 가 voice-svc 오프닝 발행 기록 UUID 면 중계가 voice-svc 로 풀어 `audioUrl` 을 채운다.
+
+    해석 실패는 오프닝을 깨지 않는다 — 200 에 `audioUrl: null`(자막만) 이다.
+    """
+    _, character_id, _ = await _seed_room(maker)
+    upstream = _uuid_opening_upstream()
+    monkeypatch.setenv("CHAT_STREAM_ENABLED", "true")
+    monkeypatch.setenv("CDN_BASE_URL", "https://cdn.example.test")
+    monkeypatch.setattr(conversation_stream, "AsyncSessionLocal", maker)
+
+    async def ensure_run(*args):
+        return "run-1"
+
+    monkeypatch.setattr(conversation_stream.chat_svc, "ensure_run", ensure_run)
+    from app.config import get_settings
+
+    get_settings.cache_clear()
+    app = create_app()
+    app.state.chat_stream_upstream = upstream
+    app.state.chat_stream_capacity = StreamCapacity(limit=1)
+    audio = _StubOpeningAudio(resolved_url)
+    app.state.opening_audio_resolver = audio
+    app.dependency_overrides[get_stream_member_id] = lambda: 42
+    try:
+        response = await _request(app, "POST", OPENING_PATH, json={})
+    finally:
+        get_settings.cache_clear()
+
+    assert response.status_code == 200
+    expected_url = b'"' + resolved_url.encode() + b'"' if resolved_url else b"null"
+    assert response.content == (
+        b'id: 2\nevent: output_ready\ndata: {"generationJobId":"job-1","turnNo":0,'
+        b'"attempt":1,"segments":[{"segmentId":"segment-1","text":"hello"}],'
+        b'"source":"pinned","executionMode":"inline",'
+        b'"openingAssetId":"' + _OPENING_ID.encode() + b'",'
+        b'"audioUrl":' + expected_url + b"}\n\n"
+    )
+    assert audio.calls == [_OPENING_ID]
+
+
+@pytest.mark.asyncio
+async def test_opening_events_replay_resolves_uuid_audio_ref_too(monkeypatch, maker):
+    """재수신(`/turns/{id}/events`)은 `_relay_frames` 본문 루프를 탄다 — 첫 요청과 같은 `audioUrl` 이어야 한다."""
+    member_id, character_id, room_id = await _seed_room(maker)
+    async with maker() as db:
+        admitted = await ChatStreamLedger.admit(
+            db,
+            member_id=member_id,
+            character_id=character_id,
+            chatting_room_id=room_id,
+            client_message_id="opening:uuid-replay",
+            user_message="",
+            operation_kind=StreamOperationKind.OPENING,
+        )
+        await ChatStreamLedger.bind_run(db, turn_id=admitted.turn.id, run_id="run-1")
+        await db.commit()
+        turn_id = admitted.turn.id
+
+    upstream = _uuid_opening_upstream()
+    monkeypatch.setenv("CHAT_STREAM_ENABLED", "true")
+    monkeypatch.setenv("CDN_BASE_URL", "https://cdn.example.test")
+    monkeypatch.setattr(conversation_stream, "AsyncSessionLocal", maker)
+    from app.config import get_settings
+
+    get_settings.cache_clear()
+    app = create_app()
+    app.state.chat_stream_upstream = upstream
+    app.state.chat_stream_capacity = StreamCapacity(limit=1)
+    audio = _StubOpeningAudio(_OPENING_URL)
+    app.state.opening_audio_resolver = audio
+    app.dependency_overrides[get_stream_member_id] = lambda: 42
+    try:
+        replay = await _request(
+            app, "GET", f"/api/v1/conversations/luna/turns/{turn_id}/events"
+        )
+    finally:
+        get_settings.cache_clear()
+
+    assert replay.status_code == 200
+    assert replay.content.endswith(
+        b'"openingAssetId":"' + _OPENING_ID.encode() + b'","audioUrl":"' + _OPENING_URL.encode() + b'"}\n\n'
+    )
+    assert audio.calls == [_OPENING_ID]
+
+
+@pytest.mark.asyncio
+async def test_retryable_opening_advances_and_persists_one_character_reference(
+    monkeypatch, maker
+):
+    member_id, character_id, room_id = await _seed_room(maker)
+    run_id = "run-opening-retry"
+    async with maker() as db:
+        admitted = await ChatStreamLedger.admit(
+            db,
+            member_id=member_id,
+            character_id=character_id,
+            chatting_room_id=room_id,
+            client_message_id=_opening_client_message_id(run_id),
+            user_message="",
+            operation_kind=StreamOperationKind.OPENING,
+        )
+        turn = admitted.turn
+        turn.chat_svc_run_id = run_id
+        turn.generation_job_id = "job-opening-1"
+        turn.generation_attempt = 1
+        turn.execution_mode = "worker"
+        turn.status = "failed"
+        turn.last_event_id = 2
+        turn.terminal_event_id = 2
+        turn.failure_code = "TEMP"
+        turn.failure_retryable = True
+        await db.commit()
+        turn_id = turn.id
+
+    upstream = _OpeningUpstream(
+        [
+            (
+                b'id: 3\nevent: accepted\ndata: {"generationJobId":"job-opening-2",'
+                b'"turnNo":0,"status":"accepted","attempt":2,'
+                b'"executionMode":"worker"}\n\n'
+            ),
+            (
+                b'id: 4\nevent: output_ready\ndata: {"generationJobId":"job-opening-2",'
+                b'"turnNo":0,"attempt":2,"segments":['
+                b'{"segmentId":"segment-2","text":"recovered opening"}],'
+                b'"source":"generated"}\n\n'
+            )
+        ]
+    )
+
+    async def ensure_run(member_id, ledger_character_id, character_uid):  # noqa: ARG001
+        return run_id
+
+    async def generation_result(member_id, received_run_id, client_message_id):
+        return 200, {
+            "runId": received_run_id,
+            "clientMessageId": client_message_id,
+            "generationJobId": "job-opening-2",
+            "turnNo": 0,
+            "attempt": 2,
+            "executionMode": "worker",
+            "status": "ready",
+            "userMessage": None,
+            "terminal": {
+                "eventId": 4,
+                "eventType": "output_ready",
+                "occurredAt": "2026-09-04T09:31:00Z",
+                "data": {
+                    "turnNo": 0,
+                    "source": "generated",
+                    "segments": [
+                        {"segmentId": "segment-2", "text": "recovered opening"}
+                    ],
+                },
+            },
+        }
+
+    monkeypatch.setenv("CHAT_STREAM_ENABLED", "true")
+    monkeypatch.setattr(conversation_stream, "AsyncSessionLocal", maker)
+    monkeypatch.setattr(conversation_stream.chat_svc, "ensure_run", ensure_run)
     monkeypatch.setattr(
-        conversation_stream.chat_svc,
-        "schedule_finalize",
-        lambda *args, **kwargs: finalize_calls.append((args, kwargs)),
+        conversation_stream.chat_svc, "generation_result", generation_result
     )
     from app.config import get_settings
 
@@ -436,18 +760,80 @@ async def test_opening_route_relays_canonical_output_without_persisting(
         get_settings.cache_clear()
 
     assert response.status_code == 200
-    assert b'"turnNo":0' in response.content
-    assert b'"source":"pinned"' in response.content
-    assert finalize_calls == []
-    # The relay is a pure pass-through: history is written only when chat-svc
-    # delivers the terminal event through the internal endpoint.
     async with maker() as db:
-        histories = list(await db.scalars(select(ChattingHistory)))
-    assert histories == []
+        turn = await db.get(ChatStreamTurn, turn_id)
+        rows = list(
+            await db.scalars(
+                select(ChattingHistory).where(
+                    ChattingHistory.chat_stream_turn_id == turn_id
+                )
+            )
+        )
+    assert turn.status == "completed"
+    assert turn.generation_attempt == 2
+    assert [
+        (row.sender_type, row.content, row.chat_segment_index) for row in rows
+    ] == [("character", None, 0)]
 
 
 @pytest.mark.asyncio
-async def test_owned_opening_replay_works_when_opening_post_flag_is_false(
+async def test_owned_opening_replay_seeds_identity_before_terminal_delivery(
+    monkeypatch, maker
+):
+    """전달 워커가 아직 원장에 identity 를 묶기 전(attempt 0)의 재수신.
+
+    준비된 오프닝은 `accepted` 가 없으므로 재수신 첫 프레임인 `output_ready` 가
+    identity 를 세워야 한다. 이 경로가 막히면 첫 요청 직후 끊긴 앱은 영영 못 받는다.
+    """
+    member_id, character_id, room_id = await _seed_room(maker)
+    async with maker() as db:
+        admitted = await ChatStreamLedger.admit(
+            db,
+            member_id=member_id,
+            character_id=character_id,
+            chatting_room_id=room_id,
+            client_message_id="opening:unbound",
+            user_message="",
+            operation_kind=StreamOperationKind.OPENING,
+        )
+        await ChatStreamLedger.bind_run(
+            db, turn_id=admitted.turn.id, run_id="run-unbound"
+        )
+        await db.commit()
+        turn_id = admitted.turn.id
+
+    upstream = _OpeningUpstream(
+        [
+            b'id: 2\nevent: output_ready\ndata: {"generationJobId":"job-1","turnNo":0,'
+            b'"attempt":1,"segments":[{"segmentId":"segment-1","text":"replayed"}],'
+            b'"source":"pinned"}\n\n'
+        ]
+    )
+    monkeypatch.setenv("CHAT_STREAM_ENABLED", "true")
+    monkeypatch.setattr(conversation_stream, "AsyncSessionLocal", maker)
+    from app.config import get_settings
+
+    get_settings.cache_clear()
+    app = create_app()
+    app.state.chat_stream_upstream = upstream
+    app.state.chat_stream_capacity = StreamCapacity(limit=1)
+    app.dependency_overrides[get_stream_member_id] = lambda: 42
+    try:
+        replay = await _request(
+            app,
+            "GET",
+            f"/api/v1/conversations/luna/turns/{turn_id}/events",
+        )
+    finally:
+        get_settings.cache_clear()
+
+    assert replay.status_code == 200
+    assert b'"turnNo":0' in replay.content
+    assert b'"source":"pinned"' in replay.content
+
+
+@pytest.mark.asyncio
+async def test_owned_opening_replay_works_after_ledger_identity_is_bound(
     monkeypatch, maker
 ):
     member_id, character_id, room_id = await _seed_room(maker)
@@ -480,7 +866,6 @@ async def test_owned_opening_replay_works_when_opening_post_flag_is_false(
         ]
     )
     monkeypatch.setenv("CHAT_STREAM_ENABLED", "true")
-    monkeypatch.setenv("CHAT_OPENING_STREAM_ENABLED", "false")
     monkeypatch.setattr(conversation_stream, "AsyncSessionLocal", maker)
     from app.config import get_settings
 
@@ -496,11 +881,9 @@ async def test_owned_opening_replay_works_when_opening_post_flag_is_false(
             f"/api/v1/conversations/luna/turns/{turn_id}/events",
             headers={"Last-Event-ID": "1"},
         )
-        hidden = await _request(app, "POST", OPENING_PATH, json={})
     finally:
         get_settings.cache_clear()
 
     assert replay.status_code == 200
     assert b'"turnNo":0' in replay.content
     assert b'"source":"fallback"' in replay.content
-    assert hidden.status_code == 404

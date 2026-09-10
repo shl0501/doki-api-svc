@@ -628,10 +628,19 @@ a { color: var(--accent); }
   "call_id": 77,
   "status": "ended",
   "started_at": "2026-07-07T12:45:00Z",
-  "ended_at": "2026-07-07T12:58:30Z"
+  "ended_at": "2026-07-07T12:58:30Z",
+  "mission_stage": 1,
+  "mission_cleared": true,
+  "stage": 1,
+  "result_video_url": null,
+  "final_dialogue": null,
+  "reason_codes": []
 }</code></pre>
     </div>
   </div>
+  <p class="ep-note"><strong>종료 완료 계약 (2026-09-07)</strong> — 기존 완료 응답을 유지합니다. chat-svc 판정과 진행 반영이 끝난 뒤 200을 반환하며, 미완료 상태를 200 또는 202로 반환하지 않습니다. 제한된 대기 안에 완료되지 않으면 <code>503 CHAT_SETTLEMENT_UNAVAILABLE</code>과 <code>Retry-After: 1</code>을 반환합니다. 수락한 종료 작업은 서버 DB에 남아 HTTP 연결이나 프로세스가 종료되어도 재시도합니다. 앱은 같은 call_id로 종료를 재요청해 완료 결과를 받습니다.</p>
+  <p class="ep-note">자동 정산은 관계 진행을 반영하되 사용자 종료 요청 전에는 통화와 call_end 마커를 닫지 않습니다. 필요한 이전 정산을 반영한 뒤 새 통화의 도전 단계를 고정합니다. 수락한 종료가 진행 중인 통화의 시작·abandon 경합은 <code>409 CALL_FINALIZATION_IN_PROGRESS</code>로 보호합니다.</p>
+  <p class="ep-note">run 연결을 확인할 수 없는 기존 통화·opening 취소와 PASS/FAIL이 없는 FREE_CHAT의 명시적 종료에는 기존 503을 유지하며 종료 요청을 수락한 상태로 만들지 않습니다. 내부 run 연결을 공개 응답에 추가하거나 통화 재개 API를 복원하지 않습니다.</p>
   <p class="ep-note"><strong>비고</strong> — 통화 중 메시지는 기존 <code>POST /api/chat</code>을 그대로 사용(같은 로그에 기록). 캐릭터 발신 통화(수신 배너)는 서버가 <code>status='requested'</code> 세션을 만들고 APNs로 알립니다.</p>
 </div>
 

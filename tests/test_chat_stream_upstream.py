@@ -407,3 +407,48 @@ async def _never_iterated() -> AsyncIterator[bytes]:
 
 async def _record_close(calls: list[str]) -> None:
     calls.append("closed")
+
+
+@pytest.mark.parametrize("retry_after", ["3", "0", "invalid", None])
+async def test_assessment_capacity_contract_preserves_503_code_and_positive_retry(retry_after):
+    headers = {"Retry-After": retry_after} if retry_after is not None else {}
+    response = httpx.Response(503, headers=headers, json={
+        "detail": {"error": {"code": "ASSESSMENT_CAPACITY_EXCEEDED", "retryable": True}}
+    })
+    error = await normalize_upstream_error(ManagedUpstream(response))
+    public = public_error_response(error)
+    assert public.status_code == 503
+    assert json.loads(public.body) == {"detail": {"code": "ASSESSMENT_CAPACITY_EXCEEDED", "retryable": True}}
+    assert int(public.headers["retry-after"]) >= 1
+
+
+async def test_assessment_capacity_consumer_fixture_matches_public_response():
+    from pathlib import Path
+    fixture = json.loads((Path(__file__).parent / "fixtures/contracts/assessment-capacity-exceeded.json").read_text())
+    upstream = httpx.Response(fixture["status"], headers=fixture["headers"],
+        json={"detail": {"error": fixture["body"]["detail"]}})
+    response = public_error_response(await normalize_upstream_error(ManagedUpstream(upstream)))
+    assert response.status_code == fixture["status"]
+    assert json.loads(response.body) == fixture["body"]
+    assert response.headers["Retry-After"] == fixture["headers"]["Retry-After"]
+
+
+@pytest.mark.parametrize("operation", ["message", "opening"])
+@pytest.mark.parametrize("target", [1, 2])
+async def test_target_attempt_is_sent_as_private_integer_command(operation, target):
+    captured = []
+
+    async def handler(request):
+        captured.append(json.loads(request.content))
+        return httpx.Response(409, json={"detail": {"error": {"code": "GENERATION_IN_PROGRESS", "retryable": True}}})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        upstream = ChatSvcUpstream(client, Settings(_env_file=None, chat_svc_base_url="http://chat.test"))
+        kwargs = {"member_id": 42, "run_id": "run-1", "client_message_id": "same-id", "tts_client_id": None, "target_attempt": target}
+        if operation == "message":
+            kwargs["user_message"] = "hello"
+        managed = await getattr(upstream, f"open_{operation}")(**kwargs)
+        await managed.aclose()
+    assert captured[0]["targetAttempt"] == target
+    assert type(captured[0]["targetAttempt"]) is int
+    assert "target_attempt" not in captured[0]

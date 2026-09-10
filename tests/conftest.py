@@ -47,6 +47,36 @@ def external_llm_off(monkeypatch):
 
 
 
+@pytest.fixture
+def delegate_chat(monkeypatch):
+    """채팅 위임 스텁을 깐다.
+
+    ADR-0017 이후 로컬 생성 폴백이 없다 — `chat_enabled` 캐릭터의 턴은 전부 chat-svc 를
+    탄다. 그래서 대사 내용이 관심사가 아닌 테스트(방 생성·이력·사진 첨부)도 위임을
+    지나가야 한다. 반환된 함수에 이 턴이 돌려줄 세그먼트를 넘긴다.
+
+    위임 자체를 검증하는 테스트는 이 픽스처를 쓰지 않고 직접 monkeypatch 한다.
+    """
+
+    def _install(segments: list[str], *, run_id: str = "run-test") -> None:
+        from tests.finalization_helpers import stub_run_identity
+        stub_run_identity(monkeypatch)
+        async def ensure_run(*args, **kwargs):
+            return run_id
+
+        async def send_turn(*args, **kwargs):
+            return list(segments)
+
+        monkeypatch.setattr(
+            "app.services.character_chat.service.chat_svc.ensure_run", ensure_run
+        )
+        monkeypatch.setattr(
+            "app.services.character_chat.service.chat_svc.send_turn", send_turn
+        )
+
+    return _install
+
+
 # SQLite는 선언 타입이 정확히 "INTEGER"인 PK만 rowid alias로 자동증가시킨다.
 # 이 코드베이스는 모든 PK를 BigInteger로 선언하므로, id 없이 INSERT하는 서비스 코드
 # (upsert·follow·like 등)가 테스트 하니스에서 실패한다. sqlite 방언에 한해
@@ -57,8 +87,12 @@ def _sqlite_bigint_as_integer(element, compiler, **kw):  # noqa: ANN001, ANN202
 
 
 @pytest_asyncio.fixture
-async def db_session_factory():
-    engine = create_async_engine(TEST_DB_URL)
+async def db_session_factory(request, tmp_path):
+    # Real background runners need independent transactions; SQLite StaticPool
+    # reuses one connection and a worker rollback can erase request setup.
+    url = (f"sqlite+aiosqlite:///{tmp_path / 'finalization.db'}"
+           if "finalization_runtime" in request.fixturenames else TEST_DB_URL)
+    engine = create_async_engine(url)
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
@@ -110,6 +144,7 @@ async def request_scoped_client(db_session_factory):
 async def add_call_stage_catalog(db, monkeypatch):
     from app.models.character.character_clip import CharacterClip
     from app.models.character.character_stage import CharacterStage
+    from app.services.character.stage_lookup import require_stage_id
     from app.models.media.media import Media
 
     monkeypatch.setattr(
@@ -126,26 +161,56 @@ async def add_call_stage_catalog(db, monkeypatch):
         ),
     ) -> None:
         for stage_no, kind, label in stages:
-            db.add(
-                CharacterStage(
-                    character_id=character_id,
-                    stage_no=stage_no,
-                    kind=kind,
-                    label=label,
-                )
-            )
+            from sqlalchemy import select
+            row = await db.scalar(select(CharacterStage).where(CharacterStage.character_id == character_id, CharacterStage.stage_no == stage_no))
+            if row is None:
+                row = CharacterStage(character_id=character_id, stage_no=stage_no, mode="FREE_CHAT" if kind == "bonus" else "MISSION", entry_relationship_stage="STRANGER", turn_limit=None if kind == "bonus" else 10)
+                db.add(row)
+            row.display_name = label
             media = Media(media_type="video", status="ready")
             db.add(media)
             await db.flush()
             db.add(
                 CharacterClip(
-                    character_id=character_id,
+                    character_stage_id=await require_stage_id(db, character_id, stage_no),
                     media_id=media.id,
                     clip_key=f"stage-{stage_no}-idle",
-                    stage=stage_no,
                     status="live",
                 )
             )
         await db.flush()
 
     return add
+
+
+@pytest.fixture(autouse=True)
+def isolate_background_finalization(monkeypatch):
+    """Unrelated TestClient lifespans must not poll the application's configured DB.
+
+    Worker behavior uses real workers with dedicated test factories. Resource-order
+    tests replace this double with their recording lifecycle implementation.
+    """
+    class DisabledWorker:
+        def __init__(self, *args, **kwargs):
+            pass
+        def start(self):
+            pass
+        async def stop(self):
+            pass
+    monkeypatch.setattr('app.main.FinalizationWorker', DisabledWorker)
+
+
+@pytest_asyncio.fixture
+async def finalization_runtime(db_session_factory, monkeypatch):
+    """Explicit lifespan for endpoint tests that await durable completion."""
+    from app.services.conversation.finalization_worker import FinalizationWorker
+    from tests.finalization_helpers import stub_registered_run_reads
+    stub_registered_run_reads(monkeypatch, db_session_factory)
+
+    monkeypatch.setattr(get_settings(), "call_finalization_concurrency", 1)
+    runner = FinalizationWorker(db_session_factory, poll_seconds=0.01)
+    runner.start()
+    try:
+        yield runner
+    finally:
+        await runner.stop()

@@ -45,6 +45,15 @@ class RecordingRest:
 TRANSPORT_CALLS: list[object] = []
 
 
+
+class RecordingFinalizationWorker:
+    def __init__(self, *args, **kwargs):
+        pass
+    def start(self):
+        self.events.append('worker.start')
+    async def stop(self):
+        self.events.append('worker.stop')
+
 class RecordingCapacity:
     instances: list["RecordingCapacity"] = []
 
@@ -84,12 +93,22 @@ def _install_lifecycle_doubles(monkeypatch, events: list[str]) -> SimpleNamespac
         allowed_host_list=[],
         cors_origin_list=[],
         chat_svc_timeout_seconds=3.0,
+        chat_rest_short_concurrency=8,
+        chat_history_lookup_concurrency=8,
+        chat_finalization_http_concurrency=4,
+        chat_rest_max_waiters=32,
+        chat_rest_wait_seconds=0.25,
+        chat_rest_http_max_connections=20,
         chat_svc_turn_timeout_seconds=45.0,
+        call_finalization_poll_seconds=1.0,
         chat_stream_http_max_connections=120,
         chat_stream_http_max_keepalive_connections=20,
         chat_stream_max_concurrent_streams=100,
         # 로컬 관측 기능. lifespan 이 함께 다루므로 값이 있어야 한다.
         event_log_enabled=False,
+        # 저작 오프닝 음성 리졸버도 lifespan 이 배선한다 — 미설정(빈 값)이면 네트워크 없이 잠잔다.
+        voice_service_url="",
+        voice_service_token="",
         # 결제는 꺼 둔다. 이 테스트가 보는 건 chat stream 자원의 수명 순서이고,
         # 켜면 클라이언트가 하나 더 생겨 아래 개수·순서 단언이 그쪽까지 떠안는다.
         # 결제 클라이언트의 수명은 아래 포트원 테스트가 따로 본다.
@@ -103,6 +122,8 @@ def _install_lifecycle_doubles(monkeypatch, events: list[str]) -> SimpleNamespac
     RecordingCapacity.instances.clear()
     RecordingClient.close_error = None
     RecordingClient.events = events
+    RecordingFinalizationWorker.events = events
+    monkeypatch.setattr(main, "FinalizationWorker", RecordingFinalizationWorker, raising=False)
     TRANSPORT_CALLS.clear()
 
     def record_set_transport(value):
@@ -134,6 +155,8 @@ def test_lifespan_constructs_shared_resources_and_closes_in_order(monkeypatch):
     assert events == [
         "logging",
         "transport.set",
+        "worker.start",
+        "worker.stop",
         "client.close",
         "transport.clear",
         "client.close",
@@ -199,6 +222,8 @@ def test_lifespan_cleans_up_when_resource_construction_fails(monkeypatch, failin
     assert events == [
         "logging",
         "transport.set",
+        "worker.start",
+        "worker.stop",
         "client.close",
         "transport.clear",
         "client.close",
@@ -224,6 +249,8 @@ def test_lifespan_disposes_engine_when_partial_client_cleanup_fails(monkeypatch)
     assert events == [
         "logging",
         "transport.set",
+        "worker.start",
+        "worker.stop",
         "client.close",
         "transport.clear",
         "client.close",
@@ -231,6 +258,17 @@ def test_lifespan_disposes_engine_when_partial_client_cleanup_fails(monkeypatch)
     ]
 
 
+def test_lifespan_closes_rest_client_when_rest_transport_construction_fails(monkeypatch):
+    events=[]
+    _install_lifecycle_doubles(monkeypatch,events)
+    class BrokenRest:
+        def __init__(self,*args,**kwargs):
+            raise RuntimeError('rest construction failed')
+    monkeypatch.setattr(main,'ChatSvcRest',BrokenRest)
+    with pytest.raises(RuntimeError,match='rest construction failed'):
+        with TestClient(main.create_app(),base_url='http://localhost'):
+            pass
+    assert events==['logging','transport.clear','client.close','engine.dispose']
 def test_lifespan_opens_and_closes_a_separate_portone_client(monkeypatch):
     """결제 클라이언트는 chat-svc 풀과 따로 연다.
 

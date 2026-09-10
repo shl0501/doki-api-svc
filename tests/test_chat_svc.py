@@ -16,128 +16,6 @@ async def _noop_settle(member_id, character_id):
 
 
 @pytest.mark.asyncio
-async def test_ensure_run_takes_character_uid_as_third_positional(monkeypatch):
-    """세 번째 위치 인자는 chat-svc 경계의 canonical character UID다."""
-    seen: dict[str, object] = {}
-    character_uid = UUID("abcdefab-cdef-4abc-8def-abcdefabcdef")
-
-    async def fake_open_run(member_id, character_id, received_uid, *, prefix):
-        seen["character_uid"] = received_uid
-        return "run-1"
-
-    monkeypatch.setattr(chat_svc, "_settle_pending", _noop_settle)
-    monkeypatch.setattr(chat_svc, "_open_run", fake_open_run)
-
-    assert await chat_svc.ensure_run(1, 2, character_uid) == "run-1"
-    assert seen["character_uid"] == character_uid
-
-
-@pytest.mark.asyncio
-async def test_finalize_run_parses_canonical_unlocked_chapter_uid(monkeypatch):
-    async def finalized(member_id, run_id):
-        return {
-            "settlement": {"outcome": "PASS", "reasonCodes": ["GOAL_MET"]},
-            "relationship": {"axes": {"trust": 7}},
-            "unlockedChapterUid": "abcdefab-cdef-4abc-8def-abcdefabcdef",
-            "unlockedChapterId": "legacy-must-not-be-used",
-        }
-
-    monkeypatch.setattr(chat_svc, "_finalize_raw", finalized)
-
-    result = await chat_svc.finalize_run(1, "run-1")
-
-    assert result is not None
-    assert result.passed is True
-    assert result.next_chapter_uid == UUID("abcdefab-cdef-4abc-8def-abcdefabcdef")
-    assert not hasattr(result, "next_chapter_id")
-
-
-@pytest.mark.asyncio
-async def test_finalize_run_keeps_absent_unlocked_chapter_uid_as_none(monkeypatch):
-    async def finalized(member_id, run_id):
-        return {
-            "settlement": {"outcome": "PASS"},
-            "unlockedChapterId": "legacy-must-not-be-used",
-        }
-
-    monkeypatch.setattr(chat_svc, "_finalize_raw", finalized)
-
-    result = await chat_svc.finalize_run(1, "run-1")
-
-    assert result is not None
-    assert result.next_chapter_uid is None
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("outcome", "expected_passed"), [("PASS", True), ("FAIL", False)]
-)
-async def test_finalize_run_accepts_explicit_null_unlocked_chapter_uid(
-    monkeypatch, outcome, expected_passed
-):
-    async def finalized(member_id, run_id):
-        return {
-            "settlement": {"outcome": outcome},
-            "unlockedChapterUid": None,
-        }
-
-    monkeypatch.setattr(chat_svc, "_finalize_raw", finalized)
-
-    result = await chat_svc.finalize_run(1, "run-1")
-
-    assert result is not None
-    assert result.passed is expected_passed
-    assert result.next_chapter_uid is None
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "invalid_uid",
-    [
-        "ABCDEFAB-CDEF-4ABC-8DEF-ABCDEFABCDEF",
-        "abcdefabcdef4abc8defabcdefabcdef",
-        "{abcdefab-cdef-4abc-8def-abcdefabcdef}",
-        "urn:uuid:abcdefab-cdef-4abc-8def-abcdefabcdef",
-        "not-a-uuid",
-        123,
-        {"uid": "abcdefab-cdef-4abc-8def-abcdefabcdef"},
-        ["abcdefab-cdef-4abc-8def-abcdefabcdef"],
-    ],
-    ids=[
-        "uppercase",
-        "compact",
-        "braces",
-        "urn",
-        "malformed",
-        "integer",
-        "object",
-        "array",
-    ],
-)
-async def test_finalize_run_rejects_noncanonical_unlocked_chapter_uid_safely(
-    monkeypatch, caplog, invalid_uid
-):
-    async def finalized(member_id, run_id):
-        return {
-            "settlement": {"outcome": "PASS"},
-            "unlockedChapterUid": invalid_uid,
-            "privateNote": "sensitive-response-marker",
-        }
-
-    monkeypatch.setattr(chat_svc, "_finalize_raw", finalized)
-
-    with caplog.at_level(logging.WARNING, logger=chat_svc.logger.name):
-        try:
-            result = await chat_svc.finalize_run(1, "run-1")
-        except Exception as error:  # noqa: BLE001 - contract forbids propagation
-            pytest.fail(f"finalize_run leaked {type(error).__name__}")
-
-    assert result is None
-    assert "chat_svc.finalize_invalid_unlocked_chapter_uid run=run-1" in caplog.text
-    assert "sensitive-response-marker" not in caplog.text
-
-
-@pytest.mark.asyncio
 async def test_display_name_falls_back_to_none_when_nickname_is_blank(monkeypatch):
     """닉네임이 비어 있으면 이름을 안 보낸다.
 
@@ -187,39 +65,6 @@ def _injected(handler) -> tuple[httpx.AsyncClient, ChatSvcRest]:
 _UID = UUID("abcdefab-cdef-4abc-8def-abcdefabcdef")
 
 
-async def test_journey_stage_counts_passed_chapters():
-    def handler(request: httpx.Request) -> httpx.Response:
-        assert request.url.path == f"/v1/me/characters/{_UID}/journey"
-        return httpx.Response(
-            200,
-            json={
-                "chapters": [
-                    {"status": "PASSED"},
-                    {"status": "PASSED"},
-                    {"status": "IN_PROGRESS"},
-                ]
-            },
-        )
-
-    client, rest = _injected(handler)
-    chat_svc.set_transport(rest)
-    try:
-        assert await chat_svc.journey_stage(1, _UID) == 2
-    finally:
-        chat_svc.set_transport(None)
-        await client.aclose()
-
-
-async def test_journey_stage_returns_none_on_error_status():
-    client, rest = _injected(lambda request: httpx.Response(503))
-    chat_svc.set_transport(rest)
-    try:
-        assert await chat_svc.journey_stage(1, _UID) is None
-    finally:
-        chat_svc.set_transport(None)
-        await client.aclose()
-
-
 async def test_finalize_run_maps_settlement_fields():
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.url.path == "/v1/runs/run-1/finalize"
@@ -227,8 +72,11 @@ async def test_finalize_run_maps_settlement_fields():
         return httpx.Response(
             200,
             json={
+                "runId": "run-1", "chapterUid": str(_UID),
+                "chapter": {"status": "COMPLETED"},
                 "settlement": {"outcome": "PASS", "reasonCodes": ["MISSION_DONE"]},
                 "relationship": {"axes": {"trust": 3}},
+                # 우리가 읽지 않는 키. 와도 무시된다.
                 "unlockedChapterUid": str(_UID),
             },
         )
@@ -241,8 +89,29 @@ async def test_finalize_run_maps_settlement_fields():
         assert settled.passed is True
         assert settled.axes == {"trust": 3}
         assert settled.reason_codes == ("MISSION_DONE",)
-        assert settled.next_chapter_uid == _UID
+        assert not hasattr(settled, "next_stage_uid")
         assert settled.dialogue is None
+    finally:
+        chat_svc.set_transport(None)
+        await client.aclose()
+
+
+@pytest.mark.parametrize("chapter", [
+    None, {}, [], {"status": "ACTIVE"}, {"status": "RESOLVING"},
+    {"status": "ABANDONED"}, {"status": True},
+])
+async def test_finalize_settlement_requires_confirmed_completed_chapter(chapter):
+    """A typed settlement authorizes closed-reference cleanup, so require closure."""
+    body = {
+        "runId": "run-1", "chapterUid": str(_UID),
+        "settlement": {"outcome": "PASS", "reasonCodes": ["MISSION_DONE"]},
+    }
+    if chapter is not None:
+        body["chapter"] = chapter
+    client, rest = _injected(lambda request: httpx.Response(200, json=body))
+    chat_svc.set_transport(rest)
+    try:
+        assert await chat_svc.finalize_run(1, "run-1") is None
     finally:
         chat_svc.set_transport(None)
         await client.aclose()
@@ -343,20 +212,20 @@ async def test_is_usable_branches():
     client, rest = _injected(handler)
     chat_svc.set_transport(rest)
     try:
-        # 전송 실패 = 모른다 → 쓸 수 있다고 본다.
+        # 전송 실패는 미확정이므로 새 생성을 접수하지 않는다.
         responses["next"] = httpx.ConnectError("boom")
-        assert await chat_svc._is_usable(1, "run-1") is True
+        assert await chat_svc._is_usable(1, "run-1") is None
         # 조회는 됐는데 run 을 못 읽는다 → 못 쓴다.
         responses["next"] = httpx.Response(404)
         assert await chat_svc._is_usable(1, "run-1") is False
         # ACTIVE 이고 턴이 남아 있다 → 쓴다.
         responses["next"] = httpx.Response(
-            200, json={"chapter": {"status": "ACTIVE"}, "turn": {"remaining": 3}}
+            200, json={"chapter": {"status": "ACTIVE", "turnLimit": 10}, "turn": {"remaining": 3}}
         )
         assert await chat_svc._is_usable(1, "run-1") is True
         # 챕터가 닫혔다 → 못 쓴다.
         responses["next"] = httpx.Response(
-            200, json={"chapter": {"status": "RESOLVING"}, "turn": {"remaining": 0}}
+            200, json={"chapter": {"status": "RESOLVING", "turnLimit": 10}, "turn": {"remaining": 0}}
         )
         assert await chat_svc._is_usable(1, "run-1") is False
     finally:
@@ -364,32 +233,38 @@ async def test_is_usable_branches():
         await client.aclose()
 
 
-# ─────────────────── 배경 태스크 레지스트리 정리 ───────────────────
+async def test_open_recovery_get_failure_queues_check_without_forcing_judgment(
+    db_session_factory, monkeypatch
+):
+    from app.models import ChatRunFinalization
+    from tests.services.test_call_finalization import seed
 
+    async with db_session_factory() as db:
+        _, identity, _ = await seed(db)
+        await db.commit()
 
-async def test_finished_finalize_task_is_reaped_from_registry(monkeypatch):
-    async def quick(member_id, character_id, run_id, turn_no):
-        return None
+    def handler(request):
+        if request.url.path == "/v1/runs/run-A":
+            return httpx.Response(200, json={})
+        return httpx.Response(200, json={"chapters": [{"activeRunId": "run-A"}]})
 
-    monkeypatch.setattr(chat_svc, "_finalize_exhausted", quick)
-    chat_svc.schedule_finalize(1, 2, "run-1")
-    task = chat_svc._finalizes[(1, 2)]
-    await task
-    # done 콜백은 루프 한 바퀴 뒤에 돈다.
-    await asyncio.sleep(0)
-    assert (1, 2) not in chat_svc._finalizes
+    async def pending(*args):
+        return False
 
-
-async def test_failed_reset_task_is_logged_and_reaped(monkeypatch, caplog):
-    async def boom(member_id, ledger_character_id, character_uid):
-        raise RuntimeError("boom")
-
-    monkeypatch.setattr(chat_svc, "_close_active_run", boom)
-    with caplog.at_level(logging.ERROR, logger="app.services.character.chat_svc"):
-        chat_svc.reset_for_new_call(1, 2, _UID)
-        task = chat_svc._resets[(1, _UID)]
-        await asyncio.gather(task, return_exceptions=True)
-        await asyncio.sleep(0)
-
-    assert (1, _UID) not in chat_svc._resets
-    assert any("chat_svc.reset_failed" in r.getMessage() for r in caplog.records)
+    monkeypatch.setattr("app.db.session.AsyncSessionLocal", db_session_factory)
+    monkeypatch.setattr(chat_svc, "await_finalize", pending)
+    client, rest = _injected(handler)
+    chat_svc.set_transport(rest)
+    try:
+        assert (
+            await chat_svc._open_run(
+                identity.member_id, identity.character_id, _UID, prefix="test"
+            )
+            is None
+        )
+        async with db_session_factory() as db:
+            job = await db.get(ChatRunFinalization, identity.run_id)
+            assert job.state == "pending" and not job.force_finalize
+    finally:
+        chat_svc.set_transport(None)
+        await client.aclose()

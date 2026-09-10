@@ -62,7 +62,7 @@ uv run python -m scripts.seed load      # data/seed/content.json → DB
 원본과 **같은 id**로 들어가고, 넣은 뒤 시퀀스를 `max(id)` 뒤로 밀어 준다. 그래서 시드
 적재 후에 새로 만든 행이 기존 id와 부딪히지 않는다.
 
-**담기는 것**: `voice` · `character` · `character_chapter` · `character_stage` · `media` · `file_store` · `tag` ·
+**담기는 것**: `character` · `character_chapter` · `character_stage` · `media` · `file_store` · `tag` ·
 `character_media` · `character_photo` · `character_action` · `character_clip` ·
 `character_clip_slot` · `character_clip_trigger` · `character_video` · `gallery` ·
 `gallery_media` · `shorts` · `credit_package`.

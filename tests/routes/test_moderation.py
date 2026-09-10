@@ -13,7 +13,7 @@ def _auth(mid):
 
 async def _seed(db):
     db.add(Member(id=1, status="active"))
-    db.add(Character(id=10, voice_id=9, name="Vivian"))
+    db.add(Character(id=10, name="Vivian"))
     await db.flush()
 
 
@@ -94,7 +94,7 @@ async def test_unblock_without_block_is_idempotent(client, db):
 
 async def test_list_blocks_orders_latest_first(client, db):
     await _seed(db)
-    db.add(Character(id=11, voice_id=9, name="Luna"))
+    db.add(Character(id=11, name="Luna"))
     await db.flush()
 
     await client.post("/api/v1/characters/10/block", headers=_auth(1))

@@ -27,3 +27,4 @@ Use this skill before a PR, during weekly maintenance, or when raw/wiki drift is
 - Treat `raw/` as evidence, not current contract.
 - Current wiki promotion requires code/test evidence, human decision context, or explicit review.
 - Preserve identifiers, paths, endpoints, commands, enum values, JSON, URLs, and Markdown link targets.
+- Keep catalog table descriptions as faithful Korean localizations of the English frontmatter `description`; when its meaning changes, update the localized row in the same change.

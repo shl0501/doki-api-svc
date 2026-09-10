@@ -33,6 +33,8 @@ created_at: "2026-08-04"
 updated_at: "2026-08-04"
 review_after: "2027-02-04"
 ---
+> 2026-09-08: 저장 구조·내부 식별자 이름은 [ADR-0019](ADR-0019-stage-consolidation.md)가 갱신한다. chapter와 stage는 같은 비즈니스 단계이며 기존 외부 계약과 진행 소유권은 유지한다.
+
 # Context
 
 관계 단계가 오르면 통화 화면의 캐릭터가 통째로 달라진다. 의상도 장소도 바뀐다. 즉 단계 하나가 64편 안팎의 세트 한 벌이고, 캐릭터 한 명이 그 세트를 단계 수만큼 갖는다. ADR-0015가 정한 `member_character.stage`가 "이 사용자가 어느 세트를 볼 자격이 있는가"를 정한다.
@@ -66,12 +68,14 @@ character_clip
 `asset_id_for(clip_key, stage)`가 폴더 이름을 만든다.
 
 ```
-stage 1  →  characters/6/calls/bow/original.mp4          (기존 경로 그대로)
-stage 3  →  characters/6/calls/s3__bow/original.mp4
+stage 1  →  api-svc/characters/6/calls/bow/original.mp4          (기존 경로 그대로)
+stage 3  →  api-svc/characters/6/calls/s3__bow/original.mp4
 ```
 
+(서비스 최상위 접두사 `api-svc/`는 2026-09-07 ADR-0007 개정으로 붙었다 — 이 문서의 요지인 `assetId` 세그먼트 규칙과 무관하다.)
+
 - **1단계는 접두사가 없다.** 단계 축이 생기기 전에 올라간 파일이 전부 그 경로에 있고, 접두사를 붙이면 이미 서비스 중인 파일이 통째로 미아가 된다. S3 객체를 옮기는 마이그레이션을 피한다.
-- **구분자는 `/`가 아니라 `__`다.** 키 규약이 `characters/{cid}/{category}/{assetId}/{variant}.{ext}`라 `assetId`를 한 칸으로 읽는다(`storage.s3._parse_key`). 슬래시를 넣으면 그 파싱과 `list_assets`·`asset_id_from_key`가 어긋난다.
+- **구분자는 `/`가 아니라 `__`다.** 키 규약이 `api-svc/characters/{cid}/{category}/{assetId}/{variant}.{ext}`라 `assetId`를 한 칸으로 읽는다(`storage.s3._parse_key`). 슬래시를 넣으면 그 파싱과 `list_assets`·`asset_id_from_key`가 어긋난다.
 
 ## 3. 조회는 한 단계만 준다. 없으면 내려간다
 

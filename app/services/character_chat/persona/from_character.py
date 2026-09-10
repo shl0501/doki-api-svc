@@ -2,7 +2,7 @@
 
 캐릭터 정보의 원본은 `character` 테이블이다. 관리 화면에서 캐릭터를 만들면 파일을 따로
 배포하지 않고 바로 대화가 가능해야 하므로, 로컬 JSON(`data/characters/*.json`)에 의존하지
-않는다. 파일은 손으로 정교하게 쓴 페르소나가 있는 레거시 캐릭터(vivian)에만 남는다.
+않는다. 레거시 캐릭터(vivian) JSON은 tests/fixtures/characters에서 테스트용으로만 보관한다.
 
 DB 컬럼 → 페르소나 매핑:
     name/description  -> identity.name / identity.background

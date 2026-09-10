@@ -26,14 +26,14 @@ async def _add_call_video(db, character_id, play_type, *, emotion=None, key, tri
 
 
 async def test_call_videos_grouped_by_type_and_mood(client, db):
-    db.add(Character(id=1, voice_id=999, name="Minji"))
+    db.add(Character(id=1, name="Minji"))
     await db.flush()
-    await _add_call_video(db, 1, "idle", emotion="happy", key="characters/1/calls/i1/original.mp4")
-    await _add_call_video(db, 1, "idle", emotion="happy", key="characters/1/calls/i2/original.mp4")
-    await _add_call_video(db, 1, "idle", emotion="bad", key="characters/1/calls/i3/original.mp4")
-    await _add_call_video(db, 1, "idle", key="characters/1/calls/i4/original.mp4")  # emotion None → neutral
-    await _add_call_video(db, 1, "speaking", mood_from="neutral", emotion="happy", key="characters/1/calls/s1/original.mp4")
-    await _add_call_video(db, 1, "reaction", key="characters/1/calls/r1/original.mp4", triggers=["칭찬", "좋아"])
+    await _add_call_video(db, 1, "idle", emotion="happy", key="api-svc/characters/1/calls/i1/original.mp4")
+    await _add_call_video(db, 1, "idle", emotion="happy", key="api-svc/characters/1/calls/i2/original.mp4")
+    await _add_call_video(db, 1, "idle", emotion="bad", key="api-svc/characters/1/calls/i3/original.mp4")
+    await _add_call_video(db, 1, "idle", key="api-svc/characters/1/calls/i4/original.mp4")  # emotion None → neutral
+    await _add_call_video(db, 1, "speaking", mood_from="neutral", emotion="happy", key="api-svc/characters/1/calls/s1/original.mp4")
+    await _add_call_video(db, 1, "reaction", key="api-svc/characters/1/calls/r1/original.mp4", triggers=["칭찬", "좋아"])
 
     r = await client.get("/api/v1/characters/1/call-videos")
     assert r.status_code == 200
@@ -55,10 +55,10 @@ async def test_call_videos_grouped_by_type_and_mood(client, db):
 
 
 async def test_call_videos_excludes_videos_without_play_type(client, db):
-    db.add(Character(id=1, voice_id=999, name="Minji"))
+    db.add(Character(id=1, name="Minji"))
     await db.flush()
     # play_type 미지정(일반 카탈로그) → 통화 재생 대상 아님
-    await _add_call_video(db, 1, None, key="characters/1/calls/x/original.mp4")
+    await _add_call_video(db, 1, None, key="api-svc/characters/1/calls/x/original.mp4")
 
     r = await client.get("/api/v1/characters/1/call-videos")
     assert r.status_code == 200

@@ -2,6 +2,9 @@ import ast
 from pathlib import Path
 from runpy import run_path
 
+import pytest
+from alembic.config import Config
+from alembic.script import ScriptDirectory
 
 ROOT = Path(__file__).parents[2]
 VERSIONS = ROOT / "alembic/versions"
@@ -9,6 +12,42 @@ VERSIONS = ROOT / "alembic/versions"
 
 def _migration(filename: str) -> dict:
     return run_path(str(VERSIONS / filename))
+
+
+def _heads() -> list[str]:
+    config = Config(ROOT / "alembic.ini")
+    config.set_main_option("script_location", str(ROOT / "alembic"))
+    return ScriptDirectory.from_config(config).get_heads()
+
+
+# alembic 의 `alembic_version.version_num` 기본 폭. 리비전 id 가 이보다 길면
+# stamp UPDATE 가 `StringDataRightTruncation` 으로 죽는다.
+_VERSION_NUM_WIDTH = 32
+
+
+def test_every_revision_id_fits_the_alembic_version_column():
+    """리비전 id 는 `varchar(32)` 를 넘을 수 없다.
+
+    파일 이름은 더 길어도 되지만 id 는 안 된다. 넘으면 lint 도 import 도 통과하고
+    **첫 마이그레이션 실행**에서야 죽으므로, 그 전에 여기서 막는다.
+    """
+
+    too_long = {
+        revision: length
+        for revision, length in (
+            (_migration(path.name)["revision"], len(_migration(path.name)["revision"]))
+            for path in sorted(VERSIONS.glob("*.py"))
+        )
+        if length > _VERSION_NUM_WIDTH
+    }
+
+    assert too_long == {}
+
+
+def test_admin_chapter_writer_stays_retired():
+    root = Path(__file__).resolve().parents[2]
+    assert not (root / "app/services/character/chapter_sync.py").exists()
+    assert not (root / "tests/services/character/test_chapter_sync.py").exists()
 
 
 def test_uid_runtime_precedes_moderation_and_member_profile():
@@ -34,6 +73,18 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     terms_document = _migration("048_terms_document.py")
     terms_document_retirement = _migration("049_terms_document_retirement.py")
     payment_legal_retention = _migration("050_payment_legal_retention.py")
+    notice_config = _migration("051_notice_config.py")
+    history_occurrence = _migration("052_chatting_history_occurred_at.py")
+    chapter_mode = _migration("052_character_chapter_mode.py")
+    cdn_rehost = _migration("053_opening_audio_cdn_rehost.py")
+    chat_enabled = _migration("054_character_chat_enabled.py")
+    settlement = _migration("055_member_chapter_settlement.py")
+    mode_relax = _migration("056_chapter_contract_relax.py")
+    drop_opening = _migration("057_drop_stage_opening_columns.py")
+    key_prefix = _migration("058_file_store_service_prefix.py")
+    finalization = _migration("059_durable_call_finalization.py")
+    voice_uuid = _migration("060_character_voice_uuid.py")
+    history_references = _migration("061_chat_history_references.py")
     assert voice_repair["revision"] == "044_voice_set_repair"
     assert voice_repair["down_revision"] == "042_member_profile"
     assert stage_intro["revision"] == "045_stage_intro"
@@ -48,7 +99,82 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     assert terms_document_retirement["down_revision"] == "048_terms_document"
     assert payment_legal_retention["revision"] == "050_payment_legal_retention"
     assert payment_legal_retention["down_revision"] == "049_terms_document_retirement"
+    assert notice_config["revision"] == "051_notice_config"
+    assert notice_config["down_revision"] == "050_payment_legal_retention"
+    assert history_occurrence["revision"] == "052_chatting_history_occurred_at"
+    assert history_occurrence["down_revision"] == "051_notice_config"
+    assert history_occurrence["depends_on"] is None
+    assert chapter_mode["revision"] == "052_character_chapter_mode"
+    assert chapter_mode["down_revision"] == "052_chatting_history_occurred_at"
+    assert cdn_rehost["revision"] == "053_opening_audio_cdn_rehost"
+    assert cdn_rehost["down_revision"] == "052_character_chapter_mode"
+    assert chat_enabled["revision"] == "054_character_chat_enabled"
+    assert chat_enabled["down_revision"] == "053_opening_audio_cdn_rehost"
+    assert settlement["revision"] == "055_member_chapter_settlement"
+    assert settlement["down_revision"] == "054_character_chat_enabled"
+    assert mode_relax["revision"] == "056_chapter_contract_relax"
+    assert mode_relax["down_revision"] == "055_member_chapter_settlement"
+    assert drop_opening["revision"] == "057_drop_stage_opening_columns"
+    assert drop_opening["down_revision"] == "056_chapter_contract_relax"
+    assert key_prefix["revision"] == "058_file_store_service_prefix"
+    assert key_prefix["down_revision"] == "057_drop_stage_opening_columns"
+    assert finalization["revision"] == "059_durable_call_finalization"
+    assert finalization["down_revision"] == "058_file_store_service_prefix"
+    assert voice_uuid["revision"] == "060_character_voice_uuid"
+    assert voice_uuid["down_revision"] == "059_durable_call_finalization"
+    assert history_references["revision"] == "061_chat_history_refs"
+    assert history_references["down_revision"] == "060_character_voice_uuid"
+    stage = _migration("062_stage_consolidation.py")
+    assert stage["down_revision"] == history_references["revision"]
+    retries = _migration("063_finalization_retry_state.py")
+    sessions = _migration("064_call_session_intent.py")
+    assert retries["down_revision"] == stage["revision"]
+    assert sessions["down_revision"] == retries["revision"]
+    reconciliation = _migration("065_turn_reconcile_schedule.py")
+    assert reconciliation["down_revision"] == sessions["revision"]
+
+    # 결제·본인인증·쇼츠 정렬이 065 뒤에 한 줄로 이어진다. 이 단언이 잡는 것은
+    # "누가 head 를 갈라놓았는가"다 — 갈래가 둘이면 `alembic upgrade head` 가
+    # 어느 쪽으로 갈지 정하지 못하고 멈춘다.
+    payment = _migration("066_payment_pg.py")
+    consent = _migration("067_consent_source_android.py")
+    identity = _migration("068_member_identity.py")
+    shorts_order = _migration("069_shorts_sort_order.py")
+    assert payment["down_revision"] == reconciliation["revision"]
+    assert consent["down_revision"] == payment["revision"]
+    assert identity["down_revision"] == consent["revision"]
+    assert shorts_order["down_revision"] == identity["revision"]
+
+    assert len(_heads()) == 1, f"head 가 갈라졌다: {_heads()}"
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
+
+
+def test_history_reference_migration_refuses_lossy_downgrade():
+    migration = _migration("061_chat_history_references.py")
+
+    class Result:
+        def scalar(self):
+            return 1
+
+    class Bind:
+        def execute(self, statement):
+            assert "chat_stream_turn_id IS NOT NULL" in str(statement)
+            assert "user_message_fingerprint IS NOT NULL" in str(statement)
+            return Result()
+
+    class Operations:
+        def get_bind(self):
+            return Bind()
+
+        def drop_constraint(self, *args, **kwargs):  # pragma: no cover
+            raise AssertionError("destructive downgrade must not begin")
+
+        def drop_column(self, *args, **kwargs):  # pragma: no cover
+            raise AssertionError("destructive downgrade must not begin")
+
+    migration["downgrade"].__globals__["op"] = Operations()
+    with pytest.raises(RuntimeError, match="restore dialogue bodies first"):
+        migration["downgrade"]()
 
 
 def test_legal_consent_migrations_do_not_drop_records_on_downgrade():
@@ -58,7 +184,7 @@ def test_legal_consent_migrations_do_not_drop_records_on_downgrade():
         "049_terms_document_retirement.py",
         "050_payment_legal_retention.py",
     ):
-        tree = ast.parse((VERSIONS / filename).read_text())
+        tree = ast.parse((VERSIONS / filename).read_text(encoding="utf-8"))
         downgrade = next(
             node
             for node in tree.body

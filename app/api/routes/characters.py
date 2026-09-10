@@ -4,7 +4,7 @@ import random
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.api.deps import get_member_id_allow_dev, get_optional_member_id
 from app.api.schemas.action import CharacterActionItem, CharacterActionListResponse
@@ -25,7 +25,7 @@ from app.models.character.character import Character
 from app.models.character.character_photo import PhotoAccessTier
 from app.services import storage
 from app.services.character import action as action_service
-from app.services.character import chapter_sync as chapter_sync_service
+from app.services.character import stage_catalog as stage_catalog_service
 from app.services.character import clip as clip_service
 from app.services.character import photo as photo_service
 from app.services.character import get_character_profile, list_characters
@@ -35,9 +35,10 @@ from app.services.conversation import service as conversation_service
 from app.models.chatting.chat_stream_turn import ChatStreamTurn
 from app.models.chatting.chatting_history import ChattingHistory
 from app.services.chat_stream.ledger import ChatStreamLedger
+from app.services.chat_stream.retrieval import hydrate_history
 from datetime import datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from app.services.character import clip_picker
 from app.services.character.clip_picker import pick_clip
 from app.services.observability import events
@@ -95,7 +96,7 @@ async def character_call_videos(
 @router.get(
     "/characters/{character_id}/chapters", response_model=CharacterChaptersResponse
 )
-async def character_chapters(
+async def character_stages(
     character_id: int, db: AsyncSession = Depends(get_db)
 ):
     character = await db.scalar(
@@ -108,7 +109,7 @@ async def character_chapters(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="캐릭터를 찾을 수 없습니다.",
         )
-    rows = await chapter_sync_service.list_chapters(db, character_id)
+    rows = await stage_catalog_service.list_stages(db, character_id)
     return CharacterChaptersResponse(
         character_id=character_id,
         chapters=[
@@ -187,24 +188,22 @@ async def get_character(
     #   관계 단계  stage는 깬 단계 수다. 깬 곳의 다음 단계까지 열고, 첫 단계는 늘 연다.
     #   특전      관계 단계를 전부 깬 뒤에 열린다 — 여자친구 이후의 자리다.
     relationship_top = max(
-        (o["index"] for o in result.stage_options if o["kind"] != "bonus"), default=0
+        (o["index"] for o in result.stage_options if o["mode"] != "FREE_CHAT"), default=0
     )
     unlocked_relationship_top = min(stage + 1, relationship_top)
     stages = [
         CallStageOption(
             index=o["index"],
             label=o["label"],
-            kind=o["kind"],
+            kind="bonus" if o["mode"] == "FREE_CHAT" else "relationship",
             unlocked=(
                 stage >= relationship_top
-                if o["kind"] == "bonus"
+                if o["mode"] == "FREE_CHAT"
                 else (o["index"] <= unlocked_relationship_top)
             ),
             preview_url=result.stage_preview_urls.get(str(o["index"])),
             photo_url=result.stage_photo_urls.get(str(o["index"])),
             story=o.get("story"),
-            opening=o.get("opening"),
-            opening_audio=o.get("openingAudio"),
             intro=o.get("intro") or [],
         )
         for o in result.stage_options
@@ -370,7 +369,10 @@ async def pick_followup_clip(
             stmt = select(ChattingHistory).where(
                 ChattingHistory.chatting_room_id == room.id,
                 ChattingHistory.sender_type.in_(("user", "character")),
-                ChattingHistory.content.is_not(None),
+                or_(
+                    ChattingHistory.content.is_not(None),
+                    ChattingHistory.chat_stream_turn_id.is_not(None),
+                ),
             )
             if since is not None:
                 stmt = stmt.where(ChattingHistory.created_at >= since)
@@ -379,6 +381,12 @@ async def pick_followup_clip(
                     stmt.order_by(ChattingHistory.created_at.desc()).limit(10)
                 )
             ).scalars().all()
+            if any(row.chat_stream_turn_id is not None for row in rows):
+                session_factory = async_sessionmaker(db.bind, expire_on_commit=False)
+                await db.commit()
+                rows = await hydrate_history(
+                    session_factory, rows, member_id=member_id
+                )
             for h in reversed(rows):
                 who = "유저" if h.sender_type == "user" else "캐릭터"
                 lines.append(f"{who}: {h.content}")
@@ -394,6 +402,8 @@ async def pick_followup_clip(
 
     # 후보를 미리 깎지 않는다. 모델은 전부 보고 상위 3개를 점수와 함께 돌려주고,
     # 반복 회피는 그 순위 위에서 규칙이 판단한다 — 1위가 압도적이면 반복도 허용한다.
+    # All context is detached now; release the checkout before provider admission.
+    await db.commit()
     chosen = await pick_clip(
         pool,
         role="followup",

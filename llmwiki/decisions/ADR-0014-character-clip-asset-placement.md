@@ -53,7 +53,7 @@ review_after: "2027-01-27"
 
 - **자산과 배치를 분리한다.** `character_clip`이 "이 영상이 무엇인가", `character_clip_slot`이 "언제 재생하는가"를 담고 자산 1 : 배치 N이다. 파일은 자산당 하나다.
 - **`clip_key`가 식별자다.** 생성 카탈로그의 clip id를 그대로 쓰고 `(character_id, clip_key, generation)`에 unique를 건다. 같은 클립을 다시 올리면 행과 파일이 늘지 않고 갱신된다.
-- **S3 key의 asset 폴더도 `clip_key`다.** `storage.upload()`에 `asset_id` 인자를 추가해 `characters/{cid}/calls/bow/original.mp4`로 저장한다. 경로만 봐도 무슨 영상인지 알고, 재생성은 같은 키를 덮어쓴다.
+- **S3 key의 asset 폴더도 `clip_key`다.** `storage.upload()`에 `asset_id` 인자를 추가해 `api-svc/characters/{cid}/calls/bow/original.mp4`로 저장한다(서비스 접두사는 ADR-0007, 2026-09-07). 경로만 봐도 무슨 영상인지 알고, 재생성은 같은 키를 덮어쓴다.
 - **생성 계보는 `meta`(JSONB)에 통째로 담는다.** motion prompt·참조 사진·category·group·tier·valence·모델·QC 점수 등이다. 재생에 쓰지 않으므로 정규 컬럼으로 쪼개지 않는다.
 - **`play_type`은 5종이다**: `idle`·`speaking`·`reaction`(말하기 전)·`followup`(말하기 후)·`action`(유저 버튼). `followup`이 신설이고, `action`은 ADR-0013의 버튼 발동을 슬롯으로 흡수한 것이다.
 - **무드는 `good`·`bad` 2분법이다.** 생성 파이프라인이 클립마다 시작 사진을 미소(good)와 무표정(bad)으로 가르고 영상이 그 표정으로 되돌아오므로, 무드 축이 곧 시작 사진 축이다. 무드 미지정 클립은 idle 풀에서 `good`으로 묶는다.

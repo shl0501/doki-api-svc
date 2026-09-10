@@ -4,7 +4,7 @@ from app.services.character_chat.persona.drift import compute_drift
 from app.services.character_chat.persona.renderer import PERSONA_SECTION, render
 from app.services.character_chat.persona.spec import PersonaSpec
 
-DATA_DIR = Path("data/characters")
+DATA_DIR = Path(__file__).resolve().parents[2] / "fixtures" / "characters"
 
 
 def _load_spec() -> PersonaSpec:

@@ -15,13 +15,15 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Mapping
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 import httpx
 
 from app.config import Settings
+from app.services.common.capacity import CapacityExceeded, get_budgets
 from app.services.observability.request_context import (
     REQUEST_ID_HEADER,
     current_request_id,
@@ -59,6 +61,13 @@ class ChatSvcRest:
     def run_path(run_id: str, suffix: str = "") -> str:
         path = f"/v1/runs/{quote(run_id, safe='')}"
         return f"{path}/{suffix}" if suffix else path
+
+    @staticmethod
+    def generation_path(run_id: str, client_message_id: str) -> str:
+        return (
+            f"{ChatSvcRest.run_path(run_id, 'generation')}?"
+            f"{urlencode({'clientMessageId': client_message_id})}"
+        )
 
     @staticmethod
     def session_path(slug: str, chapter_id: str) -> str:
@@ -126,14 +135,16 @@ class ChatSvcRest:
             timeout if timeout is not None else self._settings.chat_svc_timeout_seconds
         )
         try:
-            if self._client is not None:
-                return await self._client.request(
-                    method, url, headers=headers, json=json, timeout=request_timeout
-                )
-            async with httpx.AsyncClient(timeout=request_timeout) as client:
-                return await client.request(
-                    method, url, headers=headers, json=json, timeout=request_timeout
-                )
-        except httpx.HTTPError:
+            async with get_budgets().permit(lookup="/generation?" in path):
+                async with asyncio.timeout(request_timeout):
+                    if self._client is not None:
+                        return await self._client.request(
+                            method, url, headers=headers, json=json, timeout=request_timeout
+                        )
+                    async with httpx.AsyncClient(timeout=request_timeout) as client:
+                        return await client.request(
+                            method, url, headers=headers, json=json, timeout=request_timeout
+                        )
+        except (httpx.HTTPError, CapacityExceeded, TimeoutError):
             logger.warning("chat_svc.transport_failed %s %s", method, path, exc_info=True)
             return None

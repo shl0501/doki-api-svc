@@ -24,7 +24,7 @@ async def test_auth_session_insert(db):
 async def test_character_profile_fields(db):
     c = Character(
         id=1,
-        voice_id=999,
+
         name="Vivian",
         gender="여성",
         age="17",
@@ -44,7 +44,7 @@ async def test_character_profile_fields(db):
 
 
 async def test_gallery_caption_and_created_at(db):
-    db.add(Character(id=1, voice_id=999))
+    db.add(Character(id=1))
     g = Gallery(id=1, character_id=1, caption="오늘의 나 🌙")
     db.add(g)
     await db.flush()

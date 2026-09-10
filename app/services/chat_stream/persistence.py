@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
+from datetime import datetime
 from enum import Enum
 from typing import Any
 
@@ -9,14 +11,21 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.models.chatting.chat_stream_turn import ChatStreamTurn
 from app.models.chatting.chatting_history import ChattingHistory
 from app.models.chatting.chatting_room import ChattingRoom
-from app.services.chat_stream.ledger import ChatStreamLedger
+from app.services.chat_stream.ledger import (
+    AttemptBindingOutcome,
+    ChatStreamLedger,
+    GenerationIdentityConflict,
+)
 from app.services.chat_stream.types import (
     TERMINAL_STREAM_EVENTS,
+    GenerationExecutionMode,
     NormalizedStreamFrame,
     OpeningSource,
     StreamOperationKind,
     StreamTurnStatus,
 )
+from app.services.conversation import finalization
+from app.services.conversation.last_chatting import advance_last_chatting
 
 
 class InvalidTerminalEvent(ValueError):
@@ -29,16 +38,88 @@ class TerminalPersistenceOutcome(Enum):
     REJECTED = "rejected"
 
 
+@dataclass(frozen=True, slots=True)
+class TerminalAttemptPersistenceResult:
+    binding: AttemptBindingOutcome
+    persistence: TerminalPersistenceOutcome | None
+
+
 async def persist_terminal(
     session_factory: async_sessionmaker[AsyncSession],
     turn_id: str,
     frame: NormalizedStreamFrame,
+    *,
+    occurred_at: datetime,
 ) -> TerminalPersistenceOutcome:
-    """Commit one terminal frame delivered by chat-svc's outbox worker.
+    """Commit one terminal frame, idempotently, for a bound stream turn."""
+    _validate_terminal_frame(frame)
 
-    The relay never writes history; this is the only path that turns a stream
-    result into platform state, so it is idempotent per (turn, attempt, job).
-    """
+    async with session_factory() as db:
+        try:
+            await _begin_terminal_transaction(db)
+            turn = await _locked_turn(db, turn_id)
+            outcome = await _persist_terminal_locked(
+                db,
+                turn=turn,
+                frame=frame,
+                occurred_at=occurred_at,
+            )
+            if outcome is TerminalPersistenceOutcome.REJECTED:
+                await db.rollback()
+            else:
+                await db.commit()
+            return outcome
+        except Exception:
+            await db.rollback()
+            raise
+
+
+async def persist_terminal_attempt(
+    session_factory: async_sessionmaker[AsyncSession],
+    turn_id: str,
+    frame: NormalizedStreamFrame,
+    *,
+    occurred_at: datetime,
+    run_id: str | None,
+    execution_mode: GenerationExecutionMode,
+) -> TerminalAttemptPersistenceResult:
+    """Atomically bind, validate, and persist one terminal attempt."""
+    _validate_terminal_frame(frame)
+
+    async with session_factory() as db:
+        try:
+            await _begin_terminal_transaction(db)
+            turn = await _locked_turn(db, turn_id)
+            binding = await ChatStreamLedger.bind_terminal_attempt(
+                db,
+                turn=turn,
+                event_id=frame.event_id,
+                generation_job_id=frame.generation_job_id,
+                attempt=frame.attempt,
+                execution_mode=execution_mode,
+                run_id=run_id,
+            )
+            if binding is AttemptBindingOutcome.OBSOLETE:
+                await db.rollback()
+                return TerminalAttemptPersistenceResult(binding, None)
+
+            outcome = await _persist_terminal_locked(
+                db,
+                turn=turn,
+                frame=frame,
+                occurred_at=occurred_at,
+            )
+            if outcome is TerminalPersistenceOutcome.REJECTED:
+                await db.rollback()
+            else:
+                await db.commit()
+            return TerminalAttemptPersistenceResult(binding, outcome)
+        except Exception:
+            await db.rollback()
+            raise
+
+
+def _validate_terminal_frame(frame: NormalizedStreamFrame) -> None:
     if (
         frame.event not in TERMINAL_STREAM_EVENTS
         or not frame.terminal
@@ -49,68 +130,92 @@ async def persist_terminal(
     ):
         raise ValueError("normalized terminal frame required")
 
-    async with session_factory() as db:
-        try:
-            await _begin_terminal_transaction(db)
-            turn = await _locked_turn(db, turn_id)
-            if frame.attempt != turn.generation_attempt:
-                await db.rollback()
-                return TerminalPersistenceOutcome.REJECTED
-            if frame.generation_job_id != turn.generation_job_id:
-                await db.rollback()
-                return TerminalPersistenceOutcome.REJECTED
 
-            kind = _validate_terminal_operation(
-                turn, event=frame.event, data=frame.data
-            )
-
-            if frame.event == "failed":
-                replay = turn.status == StreamTurnStatus.FAILED
-                persisted = await ChatStreamLedger.record_terminal_failure(
-                    db,
-                    turn=turn,
-                    event_id=frame.event_id,
-                    attempt=frame.attempt,
-                    code=_required_failure_code(frame.data),
-                    retryable=_required_retryable(frame.data),
+async def _persist_terminal_locked(
+    db: AsyncSession,
+    *,
+    turn: ChatStreamTurn,
+    frame: NormalizedStreamFrame,
+    occurred_at: datetime,
+) -> TerminalPersistenceOutcome:
+    if (
+        turn.status == StreamTurnStatus.PENDING
+        and turn.failure_retryable is True
+        and frame.attempt == turn.generation_attempt
+    ):
+        # A retry was admitted after this known failure. A delayed compatibility
+        # delivery of the old terminal must not erase the durable pending-retry
+        # marker before Chat exposes the next attempt.
+        if (
+            frame.event == "failed"
+            and frame.generation_job_id == turn.generation_job_id
+            and frame.event_id == turn.terminal_event_id
+        ):
+            _validate_terminal_operation(turn, event=frame.event, data=frame.data)
+            if (
+                _required_failure_code(frame.data) != turn.failure_code
+                or _required_retryable(frame.data) is not turn.failure_retryable
+            ):
+                raise GenerationIdentityConflict(
+                    "retry intent failure payload conflicts"
                 )
-                await db.commit()
-                if not persisted:
-                    return TerminalPersistenceOutcome.REJECTED
-                if replay:
-                    return TerminalPersistenceOutcome.REPLAY
-                return TerminalPersistenceOutcome.NEW
+            return TerminalPersistenceOutcome.REPLAY
+        raise GenerationIdentityConflict("retry intent terminal identity conflicts")
+    if frame.attempt != turn.generation_attempt:
+        return TerminalPersistenceOutcome.REJECTED
+    if frame.generation_job_id != turn.generation_job_id:
+        return TerminalPersistenceOutcome.REJECTED
+    if (
+        turn.status in (StreamTurnStatus.COMPLETED, StreamTurnStatus.FAILED)
+        and frame.event_id != turn.terminal_event_id
+    ):
+        raise GenerationIdentityConflict("terminal event identity conflicts")
 
-            if turn.status == StreamTurnStatus.COMPLETED:
-                await db.commit()
-                return TerminalPersistenceOutcome.REPLAY
-            if turn.status == StreamTurnStatus.FAILED:
-                await db.rollback()
-                return TerminalPersistenceOutcome.REJECTED
+    kind = _validate_terminal_operation(turn, event=frame.event, data=frame.data)
 
-            room = await _locked_room(db, turn.chatting_room_id)
-            if not await _skip_opening_history(db, turn, kind):
-                await _insert_output_ready_history(
-                    db,
-                    turn=turn,
-                    room=room,
-                    kind=kind,
-                    texts=_output_texts(frame.data),
-                )
-            changed = await ChatStreamLedger.mark_terminal(
-                db,
-                turn=turn,
-                event_id=frame.event_id,
-                status=StreamTurnStatus.COMPLETED,
-                attempt=frame.attempt,
-            )
-            if not changed:
-                raise InvalidTerminalEvent("OUTPUT_READY_TRANSITION_REJECTED")
-            await db.commit()
-            return TerminalPersistenceOutcome.NEW
-        except Exception:
-            await db.rollback()
-            raise
+    if frame.event == "failed":
+        replay = turn.status == StreamTurnStatus.FAILED
+        persisted = await ChatStreamLedger.record_terminal_failure(
+            db,
+            turn=turn,
+            event_id=frame.event_id,
+            attempt=frame.attempt,
+            code=_required_failure_code(frame.data),
+            retryable=_required_retryable(frame.data),
+        )
+        if not persisted:
+            return TerminalPersistenceOutcome.REJECTED
+        if replay:
+            return TerminalPersistenceOutcome.REPLAY
+        return TerminalPersistenceOutcome.NEW
+
+    if turn.status == StreamTurnStatus.COMPLETED:
+        return TerminalPersistenceOutcome.REPLAY
+    if turn.status == StreamTurnStatus.FAILED:
+        return TerminalPersistenceOutcome.REJECTED
+
+    room = await _locked_room(db, turn.chatting_room_id)
+    if not await _skip_opening_history(db, turn, kind):
+        await _insert_output_ready_history(
+            db,
+            turn=turn,
+            room=room,
+            kind=kind,
+            texts=_output_texts(frame.data),
+            occurred_at=occurred_at,
+        )
+    changed = await ChatStreamLedger.mark_terminal(
+        db,
+        turn=turn,
+        event_id=frame.event_id,
+        status=StreamTurnStatus.COMPLETED,
+        attempt=frame.attempt,
+    )
+    if not changed:
+        raise InvalidTerminalEvent("OUTPUT_READY_TRANSITION_REJECTED")
+    if kind is StreamOperationKind.MESSAGE:
+        await finalization.request_terminal_check(db, turn=turn, turn_no=frame.data.get("turnNo"))
+    return TerminalPersistenceOutcome.NEW
 
 
 async def _begin_terminal_transaction(db: AsyncSession) -> None:
@@ -120,6 +225,10 @@ async def _begin_terminal_transaction(db: AsyncSession) -> None:
 
 
 async def _locked_turn(db: AsyncSession, turn_id: str) -> ChatStreamTurn:
+    hint = await db.get(ChatStreamTurn, turn_id)
+    if hint is None:
+        raise LookupError(turn_id)
+    await finalization.lock_pair(db, hint.member_id, hint.character_id)
     turn = await ChatStreamLedger.lock_terminal(db, turn_id=turn_id)
     if turn is None:
         raise LookupError(turn_id)
@@ -177,6 +286,10 @@ async def _skip_opening_history(
             ChatStreamTurn.chat_svc_run_id == turn.chat_svc_run_id,
             ChatStreamTurn.operation_kind == StreamOperationKind.MESSAGE.value,
             ChatStreamTurn.status == StreamTurnStatus.COMPLETED.value,
+            # Recovery may persist the first greeting after a later message.
+            # Suppress only openings admitted after an earlier message, never
+            # infer admission order from the order of terminal persistence.
+            ChatStreamTurn.created_at < turn.created_at,
         )
         .limit(1)
     )
@@ -190,31 +303,37 @@ async def _insert_output_ready_history(
     room: ChattingRoom,
     kind: StreamOperationKind,
     texts: list[str],
+    occurred_at: datetime,
 ) -> None:
     if kind is StreamOperationKind.MESSAGE:
-        db.add(
-            ChattingHistory(
-                chatting_room_id=room.id,
-                sender_type="user",
-                message_type="text",
-                content=turn.user_message,
-            )
+        user_history = ChattingHistory(
+            chatting_room_id=room.id,
+            sender_type="user",
+            message_type="text",
+            content=None,
+            chat_stream_turn_id=turn.id,
+            chat_segment_index=-1,
+            occurred_at=turn.created_at,
         )
+        db.add(user_history)
         await db.flush()
 
     final_character_row: ChattingHistory | None = None
-    for output_text in texts:
+    for segment_index, _output_text in enumerate(texts):
         final_character_row = ChattingHistory(
             chatting_room_id=room.id,
             sender_type="character",
             message_type="text",
-            content=output_text,
+            content=None,
+            chat_stream_turn_id=turn.id,
+            chat_segment_index=segment_index,
+            occurred_at=occurred_at,
         )
         db.add(final_character_row)
         await db.flush()
 
     assert final_character_row is not None
-    room.last_chatting_id = final_character_row.id
+    await advance_last_chatting(db, room, final_character_row)
 
 
 def _output_texts(data: dict[str, Any] | None) -> list[str]:

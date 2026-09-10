@@ -6,7 +6,7 @@ from app.services.character import get_character_profile
 
 
 async def _make_character(db, character_id: int, name: str = "TestChar", handle: str | None = None):
-    c = Character(id=character_id, voice_id=999, name=name, handle=handle)
+    c = Character(id=character_id, name=name, handle=handle)
     db.add(c)
     await db.flush()
     return c

@@ -16,7 +16,6 @@ from app.models import (
     Media,
     Member,
     MemberCharacter,
-    Voice,
 )
 from app.models.character.character_photo import CharacterPhoto, PhotoAccessTier, PhotoStatus
 from app.models.member.member_photo_unlock import MemberPhotoUnlock
@@ -27,10 +26,8 @@ COOLDOWN_TURNS = 3
 
 
 async def _seed(db) -> tuple[int, int, int]:
-    voice = Voice(description="v")
-    db.add(voice)
     await db.flush()
-    character = Character(voice_id=voice.id, name="한소민", handle="somin")
+    character = Character(name="한소민", handle="somin")
     member = Member(nickname="t", status="active", email="t@example.com")
     db.add_all([character, member])
     await db.flush()
@@ -64,7 +61,7 @@ async def _add_photo(
         FileStore(
             media_id=media.id,
             variant_type="original",
-            key=f"characters/{character_id}/chat/{photo_key}/original.png",
+            key=f"api-svc/characters/{character_id}/chat/{photo_key}/original.png",
             size_byte=100,
         )
     )

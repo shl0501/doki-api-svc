@@ -11,6 +11,7 @@ tags:
   - "decision"
 verification: "corroborated"
 created_at: "2026-07-09"
+updated_at: "2026-09-08"
 updated_at: "2026-09-09"
 ---
 # Decisions
@@ -23,7 +24,7 @@ backend2의 장기 아키텍처·제품 결정 기록(ADR)이다. 각 줄 설명
 - [ADR-0004 Denormalized Counters](ADR-0004-denormalized-counters.md) — 캐시 카운터는 원자적 델타 UPDATE, 갤러리는 매 조회 COUNT로 나눈 이유.
 - [ADR-0005 Opaque Cursor](ADR-0005-opaque-cursor.md) — 목록 페이지네이션에 Base64(JSON) 불투명 커서를 공용 모듈로 쓰는 결정.
 - [ADR-0006 Pragmatic Layered](ADR-0006-pragmatic-layered.md) — route/service/model 3계층을 얇게 유지하고 repository 추상화를 두지 않는 결정.
-- [ADR-0007 S3 / CDN Media Key Structure](ADR-0007-s3-media-key-structure.md) — 미디어 S3 key를 `characters/{id}/{category}/{assetId}/{variant}` 규약(캐릭터 종속·UUID·불변 key)으로 두고, 결제 접근은 path 분리 대신 DB 필터링으로 하는 결정.
+- [ADR-0007 S3 / CDN Media Key Structure](ADR-0007-s3-media-key-structure.md) — 미디어 S3 key를 `api-svc/characters/{id}/{category}/{assetId}/{variant}` 규약(서비스 접두사·캐릭터 종속·UUID·불변 key)으로 두고, 결제 접근은 path 분리 대신 DB 필터링으로 하는 결정.
 - [ADR-0008 Character Chat Core Port](ADR-0008-character-chat-port.md) — 연구 레포의 검증된 페르소나 채팅 코어를 무의존 하이브리드 이식(lift+재작성)하고, LLM 성공 후 영속화·DEBUG 한정 dev 폴백을 규약화한 결정.
 - [ADR-0009 Reply Bubble Segmentation](ADR-0009-reply-bubble-segmentation.md) — LLM 응답을 서버에서 문단 분절해 세그먼트당 행 저장 + replies[] 배열 계약으로 반환하는 결정(스트리밍 호환).
 - [ADR-0010 Media-level Tagging and Profile usage_type](ADR-0010-media-tagging-and-profile-usage.md) — profile·shorts·gallery를 공유 media 행에 정규화 태그 사전(tag·media_tag)으로 태깅하고, 프로필을 explore_video·profile_photo로 구분하는 결정.
@@ -31,6 +32,10 @@ backend2의 장기 아키텍처·제품 결정 기록(ADR)이다. 각 줄 설명
 - [ADR-0012 Call Video Roles via play_type](ADR-0012-call-video-play-type.md) — (superseded by ADR-0014) 통화 영상을 idle·speaking·reaction으로 구분(character_video.play_type), emotion을 idle 무드로 재사용, GET /characters/{id}/call-videos로 묶어 제공.
 - [ADR-0013 Character Signature Actions](ADR-0013-character-signature-actions.md) — 영상통화에서 유저가 클릭으로 발동하는 캐릭터별 고유 행동을 전용 character_action 테이블(label·icon·순서)로 두는 결정(설계 확정, 미구현).
 - [ADR-0014 Character Clip Asset/Placement Split](ADR-0014-character-clip-asset-placement.md) — 생성 파이프라인 결과물을 담기 위해 영상을 자산(character_clip)과 배치(character_clip_slot)로 나누고, 카탈로그의 clip_key를 S3 key와 DB 식별자로 함께 쓰는 결정.
-- [ADR-0015 Relationship Stage Progression](ADR-0015-relationship-stage-progression.md) — (제안) 회원↔캐릭터 진행 단계를 member_character.stage에 두고 통화 미션 클리어로 올리며, stage 3(여자친구)을 텍스트 채팅의 서버측 게이트로 삼는 설계.
+- [ADR-0015 Relationship Stage Progression](ADR-0015-relationship-stage-progression.md) — (superseded by ADR-0017) 회원↔캐릭터 진행 단계를 member_character.stage에 두고 통화 미션 클리어로 올리며, stage 3(여자친구)을 텍스트 채팅의 서버측 게이트로 삼는 설계. 소유권 원칙만 살아남고 메커니즘은 폐기.
 - [ADR-0016 Per-Stage Call Clip Sets](ADR-0016-clip-stage-sets.md) — 관계 단계마다 의상·장소가 다른 통화 클립 세트를 한 벌씩 두기 위해 character_clip.stage를 더하고, 유일 제약과 S3 폴더를 단계별로 가르며, call-clips를 ?stage= 로 한 단계만 내려주는 결정.
+- [ADR-0017 Conversation Progression Ownership](ADR-0017-conversation-progression-ownership.md) — 관계 진행의 정본을 api-svc에 두고 chat-svc를 판정·생성 엔진으로 좁히는 결정. 엔진은 진행에 대한 거부권을 갖지 않고, 여정 완주 판정과 편성 위치 조회를 chat-svc에서 걷어낸다(ADR-0015 대체).
+- [ADR-0018 Character Voice Mapping as a voice-svc Voice UUID Column](ADR-0018-character-voice-id-uuid.md) — api-svc `voice` 표를 없애고 voice-svc Voice를 가리키는 nullable `character.voice_id` UUID로 대체하는 결정. NULL은 자막 전용 통화를 뜻하고, chat-svc 세션 pin 키는 `voiceId`가 된다.
+
+- [ADR-0019 Character Stage Consolidation](ADR-0019-stage-consolidation.md) — chapter 식별자·대화 콘텐츠를 stage 원장으로 합치고 외부 계약은 유지하는 결정.
 - [ADR-0017 PortOne V2 Payment Integration](ADR-0017-portone-payment-integration.md) — 나이스페이 직연동을 걷고 포트원 V2 를 경유하며, 결제 성공을 클라이언트가 아니라 서버 조회로 판정하고, 카드번호를 서버가 만지지 않도록 빌링키 발급을 클라이언트 SDK 로 옮긴 결정(다날 본인인증은 별도 채널).

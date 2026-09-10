@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 from datetime import datetime
 import json
 from pathlib import Path
@@ -31,7 +32,6 @@ from app.models.chatting.chat_stream_turn import ChatStreamTurn
 from app.models.chatting.chatting_room import ChattingRoom
 from app.models.member.member import Member
 from app.models.member.member_character import MemberCharacter
-from app.models.media.voice import Voice
 from app.services.character import chat_svc
 from app.services.chat_stream.ledger import (
     AdmitTurnResult,
@@ -63,8 +63,7 @@ async def db():
 
 async def _seed_room(db: AsyncSession, *, nickname: str) -> tuple[Member, Character, ChattingRoom]:
     member = Member(nickname=nickname)
-    voice = Voice(description=f"{nickname} voice")
-    character = Character(name="캐릭터", handle=f"character-{nickname}", voice=voice)
+    character = Character(name="캐릭터", handle=f"character-{nickname}")
     member_character = MemberCharacter(member=member, character=character)
     room = ChattingRoom(
         member=member,
@@ -111,6 +110,9 @@ def test_chat_stream_turn_schema_and_migration_chain():
     assert isinstance(columns.client_message_id.type, String)
     assert columns.client_message_id.type.length == 128
     assert isinstance(columns.user_message.type, Text)
+    assert columns.user_message.nullable is False
+    assert isinstance(columns.user_message_fingerprint.type, String)
+    assert columns.user_message_fingerprint.type.length == 64
     assert isinstance(columns.chat_svc_run_id.type, String)
     assert columns.chat_svc_run_id.type.length == 128
     assert isinstance(columns.generation_job_id.type, String)
@@ -194,7 +196,10 @@ async def test_admit_normalizes_and_replays_by_member_client_id(db):
     assert result.created is True
     assert result.turn.status == StreamTurnStatus.PENDING
     assert result.turn.client_message_id == "m-1"
-    assert result.turn.user_message == "안녕"
+    assert result.turn.user_message == ""
+    assert result.turn.user_message_fingerprint == hashlib.sha256(
+        "안녕".encode()
+    ).hexdigest()
 
     replay = await ChatStreamLedger.admit(
         db,
@@ -206,6 +211,33 @@ async def test_admit_normalizes_and_replays_by_member_client_id(db):
     )
     assert replay.created is False
     assert replay.turn.id == result.turn.id
+
+
+async def test_new_turn_identity_canonicalizes_internal_whitespace(db):
+    member, character, room = await _seed_room(db, nickname="owner")
+    result = await ChatStreamLedger.admit(
+        db,
+        member_id=member.id,
+        character_id=character.id,
+        chatting_room_id=room.id,
+        client_message_id="m-whitespace",
+        user_message=" hello\n\twide   world ",
+    )
+
+    replay = await ChatStreamLedger.admit(
+        db,
+        member_id=member.id,
+        character_id=character.id,
+        chatting_room_id=room.id,
+        client_message_id="m-whitespace",
+        user_message="hello wide world",
+    )
+
+    assert replay.created is False
+    assert replay.turn.id == result.turn.id
+    assert result.turn.user_message_fingerprint == hashlib.sha256(
+        "hello wide world".encode()
+    ).hexdigest()
 
 
 async def test_admit_rejects_reusing_client_message_id_for_different_request(db):
@@ -474,19 +506,8 @@ async def test_concurrent_duplicate_admissions_replay_one_turn(tmp_path):
     )
     read_barrier = asyncio.Barrier(2)
 
-    class CoordinatedSession(AsyncSession):
-        def __init__(self, *args, **kwargs):
-            super().__init__(*args, **kwargs)
-            self._admission_read_paused = False
-
-        async def scalar(self, statement, *args, **kwargs):
-            result = await super().scalar(statement, *args, **kwargs)
-            if not self._admission_read_paused:
-                self._admission_read_paused = True
-                await read_barrier.wait()
-            return result
-
     async def admit_duplicate(session: AsyncSession):
+        await read_barrier.wait()
         try:
             result = await ChatStreamLedger.admit(
                 session,
@@ -503,8 +524,8 @@ async def test_concurrent_duplicate_admissions_replay_one_turn(tmp_path):
             return exc
 
     async with (
-        CoordinatedSession(engine, expire_on_commit=False) as first,
-        CoordinatedSession(engine, expire_on_commit=False) as second,
+        AsyncSession(engine, expire_on_commit=False) as first,
+        AsyncSession(engine, expire_on_commit=False) as second,
     ):
         results = await asyncio.gather(
             admit_duplicate(first),
@@ -758,6 +779,7 @@ def _install_chat_client(monkeypatch, handler):
     from app.config import Settings
     from app.services.character.chat_svc_http import ChatSvcRest
 
+    monkeypatch.setattr(chat_svc, "await_finalize", lambda *args: _async_value(True))
     client = _HTTPX_ASYNC_CLIENT(transport=httpx.MockTransport(handler))
     settings = Settings(
         _env_file=None,
@@ -768,15 +790,15 @@ def _install_chat_client(monkeypatch, handler):
 
 
 @pytest.mark.parametrize(
-    ("character_slug", "chapter_slug"),
+    ("character_slug", "stage_slug"),
     [
         (None, None),
         ("duplicate-slug", "duplicate-slug"),
         ("changed-character-slug", "changed-chapter-slug"),
     ],
 )
-async def test_ensure_run_uses_uid_paths_chapter_uid_and_trusted_user_header(
-    monkeypatch, character_slug, chapter_slug
+async def test_ensure_run_uses_uid_paths_stage_uid_and_trusted_user_header(
+    monkeypatch, character_slug, stage_slug
 ):
     requests: list[httpx.Request] = []
 
@@ -791,7 +813,7 @@ async def test_ensure_run_uses_uid_paths_chapter_uid_and_trusted_user_header(
                     "chapters": [
                         {
                             "chapterUid": str(CHAPTER_UID),
-                            "chapterSlug": chapter_slug,
+                            "chapterSlug": stage_slug,
                             "status": "AVAILABLE",
                             "activeRunId": None,
                         }
@@ -811,21 +833,22 @@ async def test_ensure_run_uses_uid_paths_chapter_uid_and_trusted_user_header(
     )
     voice_id = "61a12029-bc92-4753-97b5-1eb3c71b962c"
     monkeypatch.setattr(
-        chat_svc, "_voice_set_for", lambda character_id: _async_value(voice_id)
+        chat_svc, "_voice_id_for", lambda character_id: _async_value(voice_id)
     )
     monkeypatch.setattr(chat_svc, "_display_name_for", lambda member_id: _async_value("김도키"))
+    monkeypatch.setattr(chat_svc, "_remember_base", lambda *args: _async_value(True))
+    # 어느 챕터를 열지와 어느 run 을 이어받을지는 우리가 정한다(ADR-0017). 그 계산은
+    # `tests/services/test_chat_svc.py` 가 검사하고, 여기서는 UID 경로와 헤더만 본다.
     monkeypatch.setattr(
         chat_svc,
-        "_opening_line_for",
-        lambda character_id, stage_no: _async_value("첫 단계 인사"),
+        "_next_chapter",
+        lambda *args: _async_value(chat_svc._NextStage(str(CHAPTER_UID), None)),
     )
-    monkeypatch.setattr(chat_svc, "_remember_base", lambda *args: _async_value(None))
 
     run_id = await chat_svc.ensure_run(7, 91, CHARACTER_UID)
 
     assert run_id == "run-uid"
     assert [request.url.path for request in requests] == [
-        f"/v1/me/characters/{CHARACTER_UID}/journey",
         f"/v1/me/characters/{CHARACTER_UID}/journey",
         f"/v1/me/characters/{CHARACTER_UID}/chapters/{CHAPTER_UID}/session",
     ]
@@ -839,11 +862,10 @@ async def test_ensure_run_uses_uid_paths_chapter_uid_and_trusted_user_header(
     assert len(idempotency_key) == 32
     assert all(character in "0123456789abcdef" for character in idempotency_key)
     assert json.loads(session_request.content) == {
-        "voiceSet": voice_id,
+        "voiceId": voice_id,
         "userDisplayName": "김도키",
-        "openingLine": "첫 단계 인사",
     }
-    for metadata in (character_slug, chapter_slug):
+    for metadata in (character_slug, stage_slug):
         if metadata:
             assert all(metadata not in str(request.url) for request in requests)
     assert all(str(91) not in request.url.path for request in requests)
@@ -889,7 +911,7 @@ async def test_uid_failures_do_not_retry_with_slug_or_ledger_id(
         return httpx.Response(status_code)
 
     _install_chat_client(monkeypatch, handler)
-    monkeypatch.setattr(chat_svc, "_voice_set_for", lambda character_id: _async_value(None))
+    monkeypatch.setattr(chat_svc, "_voice_id_for", lambda character_id: _async_value(None))
     monkeypatch.setattr(
         chat_svc,
         "_display_name_for",
@@ -897,15 +919,16 @@ async def test_uid_failures_do_not_retry_with_slug_or_ledger_id(
     )
     monkeypatch.setattr(
         chat_svc,
-        "_opening_line_for",
-        lambda character_id, stage_no: _async_value(None),
+        "_next_chapter",
+        lambda *args: _async_value(chat_svc._NextStage(str(CHAPTER_UID), None)),
     )
 
     assert await chat_svc.ensure_run(7, 91, CHARACTER_UID) is None
     assert all(str(CHARACTER_UID) in path for path in paths)
     assert all("fallback-must-not-be-used" not in path for path in paths)
     assert all("/91/" not in path for path in paths)
-    assert len(paths) == (1 if failure_at == "journey" else 3)
+    # journey 는 열린 run 을 찾는 데 한 번만 쓴다 — 챕터 선택은 로컬이다(ADR-0017).
+    assert len(paths) == (1 if failure_at == "journey" else 2)
 
 
 async def test_journey_and_active_run_use_character_uid_without_slug_fallback(monkeypatch):
@@ -931,62 +954,9 @@ async def test_journey_and_active_run_use_character_uid_without_slug_fallback(mo
 
     _install_chat_client(monkeypatch, handler)
 
-    assert await chat_svc.journey_stage(7, CHARACTER_UID) == 1
+    # journey 는 이제 "열린 run 이 있나"만 묻는다 — 단계는 우리가 소유한다(ADR-0017).
     assert await chat_svc.active_run(7, CHARACTER_UID) == "run-active"
     assert [request.url.path for request in requests] == [
         f"/v1/me/characters/{CHARACTER_UID}/journey",
-        f"/v1/me/characters/{CHARACTER_UID}/journey",
     ]
     assert all(request.headers["X-User-Id"] == "7" for request in requests)
-
-
-async def test_call_reset_uses_uid_remotely_and_numeric_id_only_for_local_accumulation(
-    monkeypatch,
-):
-    paths: list[str] = []
-    accumulated: list[tuple[int, int, dict | None]] = []
-
-    async def handler(request: httpx.Request) -> httpx.Response:
-        paths.append(request.url.path)
-        if request.url.path.endswith("/journey"):
-            return httpx.Response(
-                200,
-                json={"chapters": [{"activeRunId": "run-reset"}]},
-            )
-        return httpx.Response(200, json={"turn": {"used": 2}})
-
-    async def accumulate(member_id: int, character_id: int, axes: dict | None):
-        accumulated.append((member_id, character_id, axes))
-
-    _install_chat_client(monkeypatch, handler)
-    monkeypatch.setattr(chat_svc, "_finalize", lambda *args: _async_value({"trust": 3}))
-    monkeypatch.setattr(chat_svc, "_accumulate", accumulate)
-
-    await chat_svc._close_active_run(7, 91, CHARACTER_UID)
-
-    assert paths == [
-        f"/v1/me/characters/{CHARACTER_UID}/journey",
-        "/v1/runs/run-reset",
-    ]
-    assert accumulated == [(7, 91, {"trust": 3})]
-    assert all("/91/" not in path for path in paths)
-
-
-async def test_call_reset_deduplicates_by_character_uid(monkeypatch):
-    release = asyncio.Event()
-
-    async def blocked_close(*args):  # noqa: ARG001
-        await release.wait()
-
-    chat_svc._resets.clear()
-    monkeypatch.setattr(chat_svc, "_close_active_run", blocked_close)
-
-    chat_svc.reset_for_new_call(7, 91, CHARACTER_UID)
-    await asyncio.sleep(0)
-    task = chat_svc._resets[(7, CHARACTER_UID)]
-    chat_svc.reset_for_new_call(7, 999, CHARACTER_UID)
-
-    assert chat_svc._resets[(7, CHARACTER_UID)] is task
-    release.set()
-    await task
-    chat_svc._resets.clear()

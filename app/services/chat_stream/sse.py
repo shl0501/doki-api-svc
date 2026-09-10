@@ -1,5 +1,7 @@
 import json
+import uuid
 from collections.abc import AsyncIterable, AsyncIterator
+from dataclasses import replace
 
 from app.services.chat_stream.types import (
     GenerationExecutionMode,
@@ -296,10 +298,12 @@ def normalize_public_frame(
             state.last_event_id = frame.event_id
         return _ignored_frame(event, frame.event_id, generation_job_id, attempt)
 
-    if event == "accepted":
-        execution_mode = GenerationExecutionMode(
-            _required_string(data, "executionMode")
-        )
+    # 스트림의 identity 를 세우는 프레임. 생성 턴은 `accepted` 가, 이미 준비된 턴
+    # (저작 첫 마디 — chat-svc 가 콘텐츠로 들고 있어 생성 시도가 없다)은
+    # `output_ready` 하나가 그 역할을 한다. 준비된 턴은 오프닝에만 있다.
+    seeds_identity = event == "accepted" or _is_ready_opening_seed(state, event)
+    if seeds_identity:
+        execution_mode = _execution_mode_of(data)
         _validate_accepted_identity(
             state,
             generation_job_id=generation_job_id,
@@ -318,12 +322,17 @@ def normalize_public_frame(
         raise UpstreamProtocolError("event followed terminal")
 
     terminal = event in {"output_ready", "failed"}
+    if event == "output_ready" and "openingAssetId" in data:
+        # 저작 첫 마디의 음성. 정본은 voice-svc 오프닝 발행 기록 UUID(`openingAssetId`)다 — 그건 비동기로
+        # voice-svc 를 물어야 하므로 여기서는 `audioUrl: null` 자리만 잡고 `resolve_frame_audio` 가 채운다.
+        data["audioUrl"] = _resolve_audio_ref(data["openingAssetId"])
     raw = _canonical_frame(event, frame.event_id, data)
 
-    if event == "accepted":
+    if seeds_identity:
         state.generation_job_id = generation_job_id
         state.attempt = attempt
-        state.execution_mode = GenerationExecutionMode(str(data["executionMode"]))
+        if execution_mode is not None:
+            state.execution_mode = execution_mode
         state.allow_next_attempt = False
     if frame.event_id is not None:
         state.last_event_id = frame.event_id
@@ -374,21 +383,82 @@ def _ignored_frame(
     )
 
 
+def _is_ready_opening_seed(state: RelayContractState, event: str) -> bool:
+    """`accepted` 없이 `output_ready` 로 시작하는 준비된 오프닝인가.
+
+    원장이 아직 비어 있을 때(attempt 0, job 없음)만 해당한다. 전달이 끝나 원장에
+    identity 가 묶인 뒤의 재수신은 일반 경로(attempt·job 대조)로 간다.
+    """
+    return (
+        event == "output_ready"
+        and StreamOperationKind(state.operation_kind) is StreamOperationKind.OPENING
+        and state.attempt == 0
+        and state.generation_job_id is None
+    )
+
+
+def _execution_mode_of(data: dict[str, object]) -> GenerationExecutionMode | None:
+    """`accepted` 에는 필수, 준비된 오프닝 `output_ready` 에는 선택이다."""
+    value = data.get("executionMode")
+    if value is None:
+        return None
+    return GenerationExecutionMode(str(value))
+
+
+def is_opening_asset_id(value: object) -> bool:
+    """voice-svc 오프닝 자산 UUID 인가 — 소문자 canonical 형식만(chat-svc·voice-svc 와 같은 규칙)."""
+    if not isinstance(value, str):
+        return False
+    try:
+        return str(uuid.UUID(value)) == value
+    except ValueError:
+        return False
+
+
+def _resolve_audio_ref(opening_asset_id: object) -> str | None:
+    """동기 단계의 `audioUrl` — 언제나 None 자리다.
+
+    `openingAssetId` 의 정본은 voice-svc 오프닝 발행 기록 UUID 이고 그것은 비동기로 voice-svc 를
+    물어야 풀린다(`resolve_frame_audio`). UUID 가 아닌 값(옛 배치의 객체 키 — D2 이전 run 의
+    스냅샷)은 CDN 주소로 조립하지 않는다: 그 객체는 삭제됐고, 404 주소보다 null(자막만)이 맞다.
+    """
+    return None
+
+
+def opening_asset_id_of(frame: NormalizedStreamFrame) -> str | None:
+    """오프닝 `output_ready` 가 든 voice-svc 발행 기록 UUID(`openingAssetId`). 아니면 None."""
+    if frame.event != "output_ready" or frame.data is None:
+        return None
+    opening_asset_id = frame.data.get("openingAssetId")
+    if not is_opening_asset_id(opening_asset_id):
+        return None
+    return opening_asset_id  # type: ignore[return-value]
+
+
+def with_audio_url(
+    frame: NormalizedStreamFrame, audio_url: str | None
+) -> NormalizedStreamFrame:
+    """`audioUrl` 을 채운 사본. 공개 바이트(`raw`)를 같은 정규 형식으로 다시 직렬화한다."""
+    assert frame.event is not None and frame.data is not None
+    data = dict(frame.data)
+    data["audioUrl"] = audio_url
+    return replace(frame, raw=_canonical_frame(frame.event, frame.event_id, data), data=data)
+
+
 def _validate_accepted_identity(
     state: RelayContractState,
     *,
     generation_job_id: str,
     attempt: int,
-    execution_mode: GenerationExecutionMode,
+    execution_mode: GenerationExecutionMode | None,
 ) -> None:
     if state.attempt == 0:
         if state.generation_job_id is not None or state.execution_mode is not None:
             raise UpstreamProtocolError("unaccepted state contains upstream identity")
         return
     if attempt == state.attempt:
-        if (
-            generation_job_id != state.generation_job_id
-            or execution_mode != state.execution_mode
+        if generation_job_id != state.generation_job_id or (
+            execution_mode is not None and execution_mode != state.execution_mode
         ):
             raise UpstreamProtocolError("accepted identity conflicts with ledger")
         return
@@ -409,6 +479,10 @@ def _validate_operation_contract(
             raise UpstreamProtocolError("turnNo must be a positive integer")
         if event == "output_ready" and "source" in data:
             raise UpstreamProtocolError("message output_ready cannot include source")
+        if event == "output_ready" and ("openingAssetId" in data or "executionMode" in data):
+            raise UpstreamProtocolError(
+                "message output_ready cannot include opening fields"
+            )
         return
     if turn_no != 0:
         raise UpstreamProtocolError("opening turnNo must be 0")
@@ -466,6 +540,19 @@ def _normalize_event_data(
         common["segments"] = _segments(source)
         if "source" in source:
             common["source"] = _required_string(source, "source")
+        # 준비된 오프닝(저작 첫 마디)만 갖는 키. 생성 시도가 없어 `accepted` 가 오지
+        # 않으므로 실행 모드가 여기 실리고, 음성은 미디어 키로 온다(URL 은 우리가 푼다).
+        if "executionMode" in source:
+            try:
+                common["executionMode"] = GenerationExecutionMode(
+                    _required_string(source, "executionMode")
+                ).value
+            except ValueError as exc:
+                raise UpstreamProtocolError("invalid execution mode") from exc
+        # 발행 기록 UUID 의 이름은 `openingAssetId` 다(2026-09-07 이전 이름 `audioRef` 는 chat-svc
+        # 배포 뒤 더 오지 않는다 — 폴백 제거).
+        if "openingAssetId" in source:
+            common["openingAssetId"] = _required_nullable_string(source, "openingAssetId")
     elif event == "failed":
         common["errorCode"] = _required_string(source, "errorCode")
         common["retryable"] = _required_bool(source, "retryable")

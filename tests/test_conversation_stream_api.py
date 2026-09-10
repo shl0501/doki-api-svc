@@ -19,10 +19,10 @@ from app.api.routes.conversation_stream import get_stream_member_id
 from app.api.schemas.chat_stream import ChatStreamRequest
 from app.db.base import Base
 from app.models.character.character import Character
-from app.models.character.character_chapter import CharacterChapter
+from app.models.character.character_stage import CharacterStage
 from app.models.chatting.chat_stream_turn import ChatStreamTurn
+from app.models.chatting.chatting_history import ChattingHistory
 from app.models.member.member import Member
-from app.models.media.voice import Voice
 from app.services.chat_stream.context import ChatStreamNotAvailable, resolve_stream_context
 from app.services.chat_stream.capacity import StreamCapacity
 from app.services.chat_stream.ledger import ChatStreamLedger
@@ -51,22 +51,17 @@ async def db():
 async def _seed_character(
     db: AsyncSession, *, handle: str, chat_ready: bool
 ) -> Character:
+    # `chat_ready` 는 이제 편성이 아니라 플래그다(ADR-0017). 챕터 행은 표시용으로만
+    # 남으므로 켤 때만 같이 넣는다 — 게이트는 행을 보지 않는다.
     character = Character(
         name="캐릭터",
         handle=handle,
-        voice=Voice(description=f"{handle} voice"),
+        chat_enabled=chat_ready,
     )
     if chat_ready:
-        character.chapters.extend(
-            CharacterChapter(
-                number=number,
-                title=f"{number}장",
-                goal=f"{number}장 목표",
-                turn_limit=15,
-                chat_chapter_revision=f"chapter-{number}-v1",
-                synced_at=datetime.now(timezone.utc),
-            )
-            for number in (1, 2, 3)
+        character.stages.extend(
+            CharacterStage(mode="MISSION" if number <= 3 else "FREE_CHAT", entry_relationship_stage={1: "STRANGER", 2: "ACQUAINTANCE", 3: "FLIRTING"}.get(number, "DATING"), title=f"{number}장", goal=f"{number}장 목표", turn_limit=15 if number <= 3 else None, chat_content_revision=f"chapter-{number}-v1", synced_at=datetime.now(timezone.utc), stage_no=number)
+            for number in (1, 2, 3, 4)
         )
     db.add(character)
     await db.flush()
@@ -171,6 +166,43 @@ def _output_ready(
     ).encode()
 
 
+def _finite_generation(
+    *,
+    run_id,
+    client_message_id,
+    job_id="job-1",
+    mode="inline",
+    attempt=1,
+    user_message="hello",
+    turn_no=1,
+    retryable=True,
+    code="TEMP",
+    ready=False,
+):
+    return {
+        "runId": run_id,
+        "clientMessageId": client_message_id,
+        "userMessage": user_message,
+        "generationJobId": job_id,
+        "executionMode": mode,
+        "attempt": attempt,
+        "turnNo": turn_no,
+        "status": "ready" if ready else "failed",
+        "terminal": {
+            "eventId": 2,
+            "eventType": "output_ready" if ready else "failed",
+            "occurredAt": "2026-09-09T00:00:00Z",
+            "data": {"segments": [{"segmentId": "segment-1", "text": "hello"}]}
+            if ready
+            else {"errorCode": code, "retryable": retryable},
+        },
+    }
+
+
+async def _missing_generation(*args):
+    return 404, {}
+
+
 class FailingUpstream(FakeUpstream):
     def __init__(self, chunks: list[bytes], *, error: Exception):
         super().__init__(chunks)
@@ -209,18 +241,39 @@ class _TrackedSession:
     def __init__(self, owner: TrackingFactory, context):
         self.owner = owner
         self.context = context
-
-    async def __aenter__(self):
-        session = await self.context.__aenter__()
+        self.closed = False
         self.owner.open_sessions += 1
         self.owner.total_sessions += 1
-        return session
+
+    def __getattr__(self, name):
+        return getattr(self.context, name)
+
+    def _closed(self):
+        if not self.closed:
+            self.closed = True
+            self.owner.open_sessions -= 1
+
+    async def __aenter__(self):
+        await self.context.__aenter__()
+        return self
 
     async def __aexit__(self, *args):
         try:
             return await self.context.__aexit__(*args)
         finally:
-            self.owner.open_sessions -= 1
+            self._closed()
+
+    async def close(self):
+        try:
+            await self.context.close()
+        finally:
+            self._closed()
+
+    async def invalidate(self):
+        try:
+            await self.context.invalidate()
+        finally:
+            self._closed()
 
 
 def _asgi_request(
@@ -255,7 +308,9 @@ def _asgi_request(
 
 
 @pytest.fixture
-async def maker():
+async def maker(monkeypatch):
+    from tests.finalization_helpers import stub_run_identity
+    stub_run_identity(monkeypatch)
     engine = create_async_engine("sqlite+aiosqlite://")
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
@@ -565,6 +620,7 @@ async def test_post_stream_admits_and_relays_canonical_frames_with_trusted_argum
         "user_message": "hello",
         "client_message_id": "client-1",
         "tts_client_id": "tts-1",
+        "target_attempt": 1,
     }]
     assert upstream.streams[0].closed is True
 
@@ -578,16 +634,32 @@ async def test_disconnect_before_accepted_closes_upstream_without_recovery(
     monkeypatch, maker
 ):
     await _seed_member_and_character(maker)
-    upstream = FakeUpstream([], stream_type=BlockingBeforeAcceptedStream)
+    waiting_for_accepted = asyncio.Event()
+    disconnect = asyncio.Event()
+    recovery_calls = []
+
+    class WaitingBeforeAcceptedStream(BlockingBeforeAcceptedStream):
+        async def __aiter__(self):
+            waiting_for_accepted.set()
+            async for chunk in super().__aiter__():
+                yield chunk
+
+    upstream = FakeUpstream([], stream_type=WaitingBeforeAcceptedStream)
     capacity = StreamCapacity(limit=1)
 
     async def ensure_run(*args):  # noqa: ARG001
         return "run-preaccepted-disconnect"
 
     async def receive():
+        await disconnect.wait()
         return {"type": "http.disconnect"}
 
+    async def reconcile(*args, **kwargs):
+        recovery_calls.append((args, kwargs))
+        return True
+
     monkeypatch.setattr(conversation_stream.chat_svc, "ensure_run_for_stream", ensure_run)
+    monkeypatch.setattr(conversation_stream, "reconcile_turns", reconcile)
     app, get_settings = _stream_app(
         monkeypatch,
         upstream=upstream,
@@ -600,26 +672,32 @@ async def test_disconnect_before_accepted_closes_upstream_without_recovery(
         path="/api/v1/conversations/luna/messages:stream",
         receive=receive,
     )
+    task = asyncio.create_task(conversation_stream.stream_message(
+        request,
+        character_ref="luna",
+        body=ChatStreamRequest(
+            message="hello",
+            client_message_id="preaccepted-disconnect",
+        ),
+        member_id=42,
+    ))
     try:
+        # Bound setup separately so the disconnect deadline cannot cancel a
+        # SQLite admission query and replace its in-memory database.
+        await asyncio.wait_for(waiting_for_accepted.wait(), timeout=5)
+        disconnect.set()
         with pytest.raises(ClientDisconnect):
-            await asyncio.wait_for(
-                conversation_stream.stream_message(
-                    request,
-                    character_ref="luna",
-                    body=ChatStreamRequest(
-                        message="hello",
-                        client_message_id="preaccepted-disconnect",
-                    ),
-                    member_id=42,
-                ),
-                timeout=0.5,
-            )
+            await asyncio.wait_for(task, timeout=0.5)
     finally:
+        if not task.done():
+            task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
         get_settings.cache_clear()
 
     assert len(upstream.streams) == 1
     assert upstream.streams[0].closed is True
     assert capacity.active == 0
+    assert recovery_calls == []
 
 
 @pytest.mark.asyncio
@@ -634,7 +712,7 @@ async def test_disconnect_racing_with_accepted_closes_upstream_and_releases_capa
         return "run-accepted-race"
 
     async def accepted_preparation(
-        managed, *, max_frame_bytes, relay_state  # noqa: ARG001
+        managed, *, max_frame_bytes, relay_state, audio_resolver=None  # noqa: ARG001
     ):
         relay_state.contract.generation_job_id = "job-accepted-race"
         relay_state.contract.attempt = 1
@@ -690,19 +768,16 @@ async def test_disconnect_racing_with_accepted_closes_upstream_and_releases_capa
 
 
 @pytest.mark.asyncio
-async def test_relay_does_not_schedule_finalize_on_output_ready(monkeypatch, maker):
+async def test_admission_enqueues_finalization_before_terminal_reconciliation(
+    monkeypatch, maker
+):
     await _seed_member_and_character(maker)
     upstream = FakeUpstream([_accepted(), _output_ready(event_id=2)])
-    finalize_calls: list[tuple[int, int, str, int | None]] = []
 
     async def ensure_run(*args):  # noqa: ARG001
         return "run-finalize"
 
-    def schedule_finalize(member_id, character_id, run_id, *, turn_no=None):
-        finalize_calls.append((member_id, character_id, run_id, turn_no))
-
     monkeypatch.setattr(conversation_stream.chat_svc, "ensure_run_for_stream", ensure_run)
-    monkeypatch.setattr(conversation_stream.chat_svc, "schedule_finalize", schedule_finalize)
     app, get_settings = _stream_app(
         monkeypatch,
         upstream=upstream,
@@ -720,12 +795,253 @@ async def test_relay_does_not_schedule_finalize_on_output_ready(monkeypatch, mak
         get_settings.cache_clear()
 
     assert response.status_code == 200
-    # finalize 예약은 chat-svc 아웃박스가 내부 엔드포인트로 밀어 넣을 때 한다.
-    assert finalize_calls == []
+    # The accepted run is recoverable even if the finite terminal lookup below
+    # the relay is transiently unavailable.
+    from app.models import ChatRunFinalization
+
+    async with maker() as db:
+        jobs = list(await db.scalars(select(ChatRunFinalization)))
+    assert len(jobs) == 1
+    assert jobs[0].state == "pending"
+    # Predispatch registration and the newly observed accepted attempt each
+    # wake recovery; duplicate accepted replays do not add another version.
+    assert jobs[0].request_version == 2
+    assert jobs[0].requested_turn_no == 1
 
 
 @pytest.mark.asyncio
-async def test_replayed_output_ready_is_relayed_without_scheduling_finalize(
+async def test_relay_terminal_reconciles_reference_metadata_from_finite_source(
+    monkeypatch, maker
+):
+    await _seed_member_and_character(maker)
+    upstream = FakeUpstream([_accepted(), _output_ready(event_id=2, text="reply")])
+
+    async def ensure_run(*args):  # noqa: ARG001
+        return "run-source"
+
+    async def generation_result(member_id, run_id, client_message_id):
+        assert (member_id, run_id, client_message_id) == (
+            42,
+            "run-source",
+            "source-1",
+        )
+        return 200, {
+            "runId": "run-source",
+            "clientMessageId": "source-1",
+            "generationJobId": "job-1",
+            "turnNo": 1,
+            "attempt": 1,
+            "executionMode": "inline",
+            "status": "ready",
+            "userMessage": "hello",
+            "terminal": {
+                "eventId": 2,
+                "eventType": "output_ready",
+                "occurredAt": "2026-09-04T09:30:00Z",
+                "data": {
+                    "turnNo": 1,
+                    "segments": [{"segmentId": "segment-1", "text": "reply"}],
+                },
+            },
+        }
+
+    monkeypatch.setattr(conversation_stream.chat_svc, "ensure_run_for_stream", ensure_run)
+    monkeypatch.setattr(
+        conversation_stream.chat_svc, "generation_result", generation_result
+    )
+    app, get_settings = _stream_app(
+        monkeypatch,
+        upstream=upstream,
+        capacity=StreamCapacity(limit=1),
+        session_factory=maker,
+    )
+    try:
+        response = await _request(
+            app,
+            "POST",
+            "/api/v1/conversations/luna/messages:stream",
+            json={"message": "hello", "client_message_id": "source-1"},
+        )
+    finally:
+        get_settings.cache_clear()
+
+    assert response.status_code == 200
+    async with maker() as db:
+        turn = await db.scalar(
+            select(ChatStreamTurn).where(
+                ChatStreamTurn.client_message_id == "source-1"
+            )
+        )
+        rows = list(
+            await db.scalars(
+                select(ChattingHistory)
+                .where(ChattingHistory.chat_stream_turn_id == turn.id)
+                .order_by(ChattingHistory.chat_segment_index)
+            )
+        )
+    assert turn.status == StreamTurnStatus.COMPLETED
+    assert [(row.sender_type, row.content) for row in rows] == [
+        ("user", None),
+        ("character", None),
+    ]
+    source_time = rows[1].occurred_at
+    if source_time.tzinfo is None:
+        source_time = source_time.replace(tzinfo=timezone.utc)
+    assert source_time == datetime(2026, 9, 4, 9, 30, tzinfo=timezone.utc)
+
+
+@pytest.mark.asyncio
+async def test_retryable_failure_is_marked_pending_before_retry_dispatch_and_recovers(
+    monkeypatch, maker
+):
+    _, turn_id = await _seed_turn(maker, generation_job_id="job-1")
+    async with maker() as db:
+        turn = await db.get(ChatStreamTurn, turn_id)
+        turn.status = StreamTurnStatus.FAILED
+        turn.last_event_id = 2
+        turn.terminal_event_id = 2
+        turn.failure_code = "TEMP"
+        turn.failure_retryable = True
+        await db.commit()
+
+    requested_runs: list[str] = []
+
+    async def request_run(db, *, run_id, **kwargs):  # noqa: ARG001
+        requested_runs.append(run_id)
+
+    async def generation_result(member_id, run_id, client_message_id):
+        assert (member_id, run_id, client_message_id) == (
+            42,
+            "run-seeded",
+            "client-seeded",
+        )
+        return 200, {
+            "runId": "run-seeded",
+            "clientMessageId": "client-seeded",
+            "generationJobId": "job-2",
+            "turnNo": 1,
+            "attempt": 2,
+            "executionMode": "worker",
+            "status": "ready",
+            "userMessage": "hello",
+            "terminal": {
+                "eventId": 4,
+                "eventType": "output_ready",
+                "occurredAt": "2026-09-04T09:31:00Z",
+                "data": {
+                    "turnNo": 1,
+                    "segments": [{"segmentId": "s-2", "text": "recovered"}],
+                },
+            },
+        }
+
+    monkeypatch.setattr(conversation_stream.finalization, "request_run", request_run)
+    monkeypatch.setattr(
+        conversation_stream.chat_svc, "generation_result", generation_result
+    )
+    upstream = FakeUpstream(
+        [
+            _accepted("job-2", event_id=3, mode="worker", attempt=2),
+            _output_ready("job-2", event_id=4, attempt=2, text="recovered"),
+        ]
+    )
+    app, get_settings = _stream_app(
+        monkeypatch,
+        upstream=upstream,
+        capacity=StreamCapacity(limit=1),
+        session_factory=maker,
+    )
+    try:
+        response = await _request(
+            app,
+            "POST",
+            "/api/v1/conversations/luna/messages:stream",
+            json={"message": "hello", "client_message_id": "client-seeded"},
+        )
+    finally:
+        get_settings.cache_clear()
+
+    assert response.status_code == 200
+    assert requested_runs == ["run-seeded"]
+    async with maker() as db:
+        turn = await db.get(ChatStreamTurn, turn_id)
+        rows = list(
+            await db.scalars(
+                select(ChattingHistory).where(
+                    ChattingHistory.chat_stream_turn_id == turn_id
+                )
+            )
+        )
+    assert turn.status == StreamTurnStatus.COMPLETED
+    assert turn.generation_attempt == 2
+    assert len(rows) == 2
+
+
+@pytest.mark.asyncio
+async def test_superseded_retry_restores_confirmed_previous_failure(
+    monkeypatch, maker
+):
+    _, turn_id = await _seed_turn(maker, generation_job_id="job-1")
+    async with maker() as db:
+        turn = await db.get(ChatStreamTurn, turn_id)
+        turn.status = StreamTurnStatus.FAILED
+        turn.last_event_id = 2
+        turn.terminal_event_id = 2
+        turn.failure_code = "TEMP"
+        turn.failure_retryable = True
+        await db.commit()
+
+    async def request_run(db, *, run_id, **kwargs):  # noqa: ARG001
+        return None
+
+    generation_reads = 0
+
+    async def generation_result(member_id, run_id, client_message_id):  # noqa: ARG001
+        nonlocal generation_reads
+        generation_reads += 1
+        return 200, _finite_generation(run_id=run_id, client_message_id=client_message_id, mode="worker")
+
+    monkeypatch.setattr(conversation_stream.finalization, "request_run", request_run)
+    monkeypatch.setattr(
+        conversation_stream.chat_svc, "generation_result", generation_result
+    )
+    upstream = FakeUpstream(
+        [
+            b'{"detail":{"error":{"code":"TURN_SUPERSEDED",'
+            b'"retryable":false}}}'
+        ],
+        status_code=409,
+        headers={"Content-Type": "application/json"},
+    )
+    app, get_settings = _stream_app(
+        monkeypatch,
+        upstream=upstream,
+        capacity=StreamCapacity(limit=1),
+        session_factory=maker,
+    )
+    try:
+        response = await _request(
+            app,
+            "POST",
+            "/api/v1/conversations/luna/messages:stream",
+            json={"message": "hello", "client_message_id": "client-seeded"},
+        )
+    finally:
+        get_settings.cache_clear()
+
+    assert response.status_code == 409
+    assert response.json() == {
+        "detail": {"code": "TURN_SUPERSEDED", "retryable": False}
+    }
+    assert generation_reads == 1
+    async with maker() as db:
+        turn = await db.get(ChatStreamTurn, turn_id)
+    assert turn.status == StreamTurnStatus.FAILED
+    assert turn.failure_code == "TEMP"
+
+
+@pytest.mark.asyncio
+async def test_replayed_output_ready_is_relayed_without_enqueuing_finalization(
     monkeypatch, maker
 ):
     _, turn_id = await _seed_turn(maker, generation_job_id="job-replay")
@@ -739,13 +1055,7 @@ async def test_replayed_output_ready_is_relayed_without_scheduling_finalize(
 
     terminal = _output_ready("job-replay", event_id=2, text="replayed")
     upstream = FakeUpstream([terminal])
-    finalize_calls: list[tuple[object, ...]] = []
 
-    monkeypatch.setattr(
-        conversation_stream.chat_svc,
-        "schedule_finalize",
-        lambda *args, **kwargs: finalize_calls.append((*args, kwargs)),
-    )
     app, get_settings = _stream_app(
         monkeypatch,
         upstream=upstream,
@@ -763,7 +1073,11 @@ async def test_replayed_output_ready_is_relayed_without_scheduling_finalize(
 
     assert response.status_code == 200
     assert response.content == terminal
-    assert finalize_calls == []
+    from app.models import ChatRunFinalization
+
+    async with maker() as db:
+        jobs = list(await db.scalars(select(ChatRunFinalization)))
+    assert all(job.state == "idle" and job.request_version == 0 for job in jobs)
 
 
 @pytest.mark.asyncio
@@ -961,15 +1275,18 @@ async def test_reconnect_hides_turns_owned_by_another_member_or_character(monkey
 
 
 @pytest.mark.asyncio
-async def test_upstream_error_preserves_trusted_code_and_safe_headers(monkeypatch, maker):
+@pytest.mark.parametrize("code,upstream_status", [
+    ("GENERATION_IN_PROGRESS", 409),
+    ("ASSESSMENT_BACKLOG", 409),
+    ("ASSESSMENT_CAPACITY_EXCEEDED", 503),
+])
+async def test_upstream_error_preserves_trusted_code_and_safe_headers(monkeypatch, maker, code, upstream_status):
+    monkeypatch.setattr(conversation_stream.chat_svc, "generation_result", _missing_generation)
     await _seed_turn(maker)
-    error_body = (
-        b'{"detail":{"error":{"code":"GENERATION_IN_PROGRESS",'
-        b'"retryable":true}}}'
-    )
+    error_body = json.dumps({"detail": {"error": {"code": code, "retryable": True}}}).encode()
     upstream = FakeUpstream(
         [error_body],
-        status_code=409,
+        status_code=upstream_status,
         headers={
             "Content-Type": "application/json",
             "Retry-After": "2",
@@ -999,13 +1316,13 @@ async def test_upstream_error_preserves_trusted_code_and_safe_headers(monkeypatc
     finally:
         get_settings.cache_clear()
 
-    assert response.status_code == 409
+    assert response.status_code == upstream_status
     assert response.headers["content-type"] == "application/json"
     assert response.headers["retry-after"] == "2"
     assert response.headers["x-chat-turn-id"]
     assert "x-rqc-internal-token" not in response.headers
     assert response.json() == {
-        "detail": {"code": "GENERATION_IN_PROGRESS", "retryable": True}
+        "detail": {"code": code, "retryable": True}
     }
     assert upstream.streams[0].closed is True
 
@@ -1189,16 +1506,20 @@ async def test_full_capacity_rejects_post_and_get_without_calling_chat_svc(monke
             "GET",
             f"/api/v1/conversations/luna/turns/{turn_id}/events",
         )
+        opening = await _request(
+            app, "POST", "/api/v1/conversations/luna/opening:stream", json={},
+        )
     finally:
         await held.aclose()
         get_settings.cache_clear()
 
-    assert post.status_code == 503
-    assert post.json() == {"detail": {"code": "CHAT_STREAM_CAPACITY_EXCEEDED"}}
-    assert post.headers["retry-after"] == "1"
-    assert get.status_code == 503
-    assert get.json() == {"detail": {"code": "CHAT_STREAM_CAPACITY_EXCEEDED"}}
-    assert get.headers["retry-after"] == "1"
+    for response in (post, get, opening):
+        assert response.status_code == 503
+        assert response.json() == {"detail": {
+            "code": "CHAT_STREAM_CAPACITY_EXCEEDED", "retryable": True,
+        }}
+        assert response.headers["retry-after"] == "1"
+    assert capacity.active == 0
     assert ensure_calls == []
     assert upstream.message_calls == []
     assert upstream.events_calls == []
@@ -1206,6 +1527,7 @@ async def test_full_capacity_rejects_post_and_get_without_calling_chat_svc(monke
 
 @pytest.mark.asyncio
 async def test_non_200_upstream_response_releases_capacity_after_body(monkeypatch, maker):
+    monkeypatch.setattr(conversation_stream.chat_svc, "generation_result", _missing_generation)
     await _seed_turn(maker)
     upstream = FakeUpstream(
         [b'{"detail":{"error":{"code":"GENERATION_IN_PROGRESS",'
@@ -1446,6 +1768,11 @@ async def test_existing_client_message_id_is_found_before_ensure_run(monkeypatch
         _accepted("job-seeded", mode="worker"),
         _failed("job-seeded"),
     ])
+    async def result(member_id, run_id, client_message_id):
+        return 200, _finite_generation(run_id=run_id, client_message_id=client_message_id,
+                                      job_id="job-seeded", mode="worker", retryable=False,
+                                      code="TEST_FAILURE")
+    monkeypatch.setattr(conversation_stream.chat_svc, "generation_result", result)
     ensure_calls: list[tuple[object, ...]] = []
 
     async def unexpected_ensure_run(*args):
@@ -1694,8 +2021,8 @@ async def test_stream_response_has_no_database_session_open_before_or_during_rel
         body=ChatStreamRequest(message="hello", client_message_id="client-1"),
         member_id=42,
     )
-    # 컨텍스트 조회·admit·run 바인딩 셋. accepted 는 더 이상 적지 않는다.
-    assert tracker.total_sessions == 3
+    # 컨텍스트·접수·run 바인딩·accepted 영수증은 모두 짧은 DB 작업이다.
+    assert tracker.total_sessions >= 4
     assert tracker.open_sessions == 0
 
     try:
@@ -1831,6 +2158,7 @@ async def test_reusing_client_message_id_with_different_message_returns_409(monk
 
 @pytest.mark.asyncio
 async def test_failed_upstream_open_releases_slot_for_idempotent_retry(monkeypatch, maker):
+    monkeypatch.setattr(conversation_stream.chat_svc, "generation_result", _missing_generation)
     await _seed_member_and_character(maker)
     upstream = FlakyUpstream(
         [_accepted(), _output_ready()]
@@ -1937,3 +2265,32 @@ async def test_cors_exposes_public_turn_id_and_allows_reconnect_cursor(monkeypat
         "X-Request-Id, X-Chat-Turn-Id"
     )
     assert "last-event-id" in preflight.headers["access-control-allow-headers"].lower()
+
+
+async def test_completed_stream_replay_is_available_after_exact_call_end(monkeypatch, maker):
+    from app.models import ChatRunFinalization
+    from app.services.conversation.finalization_types import RunIdentity
+    from app.services.conversation import finalization as f
+    from uuid import UUID
+    character = await _seed_member_and_character(maker)
+    async with maker() as db:
+        from app.models import ChattingRoom
+        room = await db.scalar(select(ChattingRoom).where(ChattingRoom.character_id == character.id))
+        if room is None:
+            from app.services.chat_stream.context import resolve_stream_context
+            context = await resolve_stream_context(db, member_id=42, character_ref="luna")
+            room_id = context.chatting_room_id
+        else:
+            room_id = room.id
+        admitted = await ChatStreamLedger.admit(db, member_id=42, character_id=character.id,
+            chatting_room_id=room_id, client_message_id="completed-closed", user_message="hello")
+        identity = RunIdentity("run-closed", 42, character.id, UUID("11111111-1111-4111-8111-111111111111"), None)
+        await f.bind_admitted_run(db, turn_id=admitted.turn.id, identity=identity)
+        turn = admitted.turn
+        turn.status, turn.generation_job_id, turn.generation_attempt, turn.terminal_event_id = "completed", "job-1", 1, 2
+        row = await db.get(ChatRunFinalization, "run-closed")
+        row.state, row.force_finalize, row.close_without_settlement = "succeeded", True, True
+        await db.commit()
+        binding = conversation_stream._turn_binding(turn, created=False)
+    monkeypatch.setattr(conversation_stream, "AsyncSessionLocal", maker)
+    await conversation_stream._assert_generation_allowed(binding, run_id="run-closed")

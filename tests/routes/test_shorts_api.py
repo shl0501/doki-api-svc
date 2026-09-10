@@ -11,7 +11,7 @@ def _auth(mid):
 
 async def _seed(db):
     db.add(Member(id=1, status="active"))
-    db.add(Character(id=1, is_active=True, voice_id=9, name="Vivian", handle="vivian_ai"))
+    db.add(Character(id=1, is_active=True, name="Vivian", handle="vivian_ai"))
     db.add(Media(id=1, media_type="video"))
     db.add(Shorts(id=100, character_id=1, media_id=1, caption="오늘 밤", sound="Midnight", like_count=3))
     await db.flush()
@@ -19,10 +19,10 @@ async def _seed(db):
 
 async def _seed_more_characters(db):
     # character_id 필터 검증용: 활성 캐릭터 하나 더 + 비활성 캐릭터 하나
-    db.add(Character(id=2, is_active=True, voice_id=9, name="Luna", handle="luna_ai"))
+    db.add(Character(id=2, is_active=True, name="Luna", handle="luna_ai"))
     db.add(Media(id=2, media_type="video"))
     db.add(Shorts(id=200, character_id=2, media_id=2, caption="새벽", sound="Dawn"))
-    db.add(Character(id=3, is_active=False, voice_id=9, name="Ghost", handle="ghost_ai"))
+    db.add(Character(id=3, is_active=False, name="Ghost", handle="ghost_ai"))
     db.add(Media(id=3, media_type="video"))
     db.add(Shorts(id=300, character_id=3, media_id=3, caption="숨김", sound="Hidden"))
     await db.flush()
@@ -30,7 +30,7 @@ async def _seed_more_characters(db):
 
 async def _seed_many(db, *, count=10):
     """쇼츠 여러 편. 게스트 제한이 목록을 자르는지 보려면 3편보다 많아야 한다."""
-    db.add(Character(id=1, is_active=True, voice_id=9, name="Vivian", handle="vivian_ai"))
+    db.add(Character(id=1, is_active=True, name="Vivian", handle="vivian_ai"))
     for i in range(count):
         db.add(Media(id=i + 1, media_type="video"))
         db.add(Shorts(id=100 + i, character_id=1, media_id=i + 1, caption=f"{i}편"))

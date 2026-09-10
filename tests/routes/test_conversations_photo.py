@@ -7,7 +7,7 @@ photo 는 추가 필드다(CONTRACT-0001 Change Guidelines). 사진이 없는 �
 from sqlalchemy import select
 
 from app.main import app
-from app.models import Character, ChattingHistory, FileStore, Media, Voice
+from app.models import Character, ChattingHistory, FileStore, Media
 from app.models.character.character_photo import CharacterPhoto, PhotoAccessTier, PhotoStatus
 from app.services.character_chat.llm.types import ChatCompletion
 from app.services.character_chat.planner import TurnPlanner
@@ -27,10 +27,10 @@ def _override_llm():
 
 
 async def _seed(db, *, with_photo: bool, paid: bool = False) -> int:
-    voice = Voice(description="v")
-    db.add(voice)
     await db.flush()
-    character = Character(voice_id=voice.id, name="한소민", handle="somin")
+    character = Character(
+        name="한소민", handle="somin", chat_enabled=True
+    )
     db.add(character)
     await db.flush()
 
@@ -42,7 +42,7 @@ async def _seed(db, *, with_photo: bool, paid: bool = False) -> int:
             FileStore(
                 media_id=media.id,
                 variant_type="original",
-                key="characters/1/chat/selfie/original.png",
+                key="api-svc/characters/1/chat/selfie/original.png",
                 size_byte=100,
             )
         )
@@ -64,7 +64,8 @@ async def _seed(db, *, with_photo: bool, paid: bool = False) -> int:
     return character.id
 
 
-async def test_response_carries_photo(client, db):
+async def test_response_carries_photo(client, db, delegate_chat):
+    delegate_chat(["나 방금 씻고 나왔어."])
     await _seed(db, with_photo=True)
     _override_llm()
 
@@ -83,7 +84,8 @@ async def test_response_carries_photo(client, db):
     assert "scenario" not in photo
 
 
-async def test_paid_photo_locked_but_url_present(client, db):
+async def test_paid_photo_locked_but_url_present(client, db, delegate_chat):
+    delegate_chat(["나 방금 씻고 나왔어."])
     await _seed(db, with_photo=True, paid=True)
     _override_llm()
 
@@ -98,7 +100,8 @@ async def test_paid_photo_locked_but_url_present(client, db):
     assert photo["url"] is not None
 
 
-async def test_photo_is_null_when_none_available(client, db):
+async def test_photo_is_null_when_none_available(client, db, delegate_chat):
+    delegate_chat(["나 방금 씻고 나왔어."])
     await _seed(db, with_photo=False)
     _override_llm()
 
@@ -109,7 +112,8 @@ async def test_photo_is_null_when_none_available(client, db):
     assert response.json()["photo"] is None
 
 
-async def test_photo_survives_history_reload(client, db):
+async def test_photo_survives_history_reload(client, db, delegate_chat):
+    delegate_chat(["나 방금 씻고 나왔어."])
     """채팅방에 다시 들어와도 사진이 남아 있어야 한다."""
     character_id = await _seed(db, with_photo=True)
     _override_llm()
