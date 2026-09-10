@@ -77,6 +77,10 @@ class Settings(BaseSettings):
     upstage_base_url: str = "https://api.upstage.ai/v1"
     openai_api_key: str | None = None
     openai_model: str = "gpt-5.4-mini"
+    #: 통화 받아쓰기. whisper-1 보다 한국어가 낫고 더 싸고 빠르다.
+    stt_model: str = "gpt-4o-mini-transcribe"
+    #: 발화가 10초 안쪽이라 넉넉하다. 이보다 오래 걸리면 자판으로 치는 편이 빠르다.
+    stt_timeout_seconds: float = 20.0
     openai_base_url: str = "https://api.openai.com/v1"
     # planner: 검증 구성 유지(poc ADR-0010) — 비-reasoning grok 고정.
     # 전환 검토는 poc 별도 스펙(planner-model-switch predesign) 진행 중, env로 추종.
@@ -202,6 +206,40 @@ class Settings(BaseSettings):
     fcm_credentials_file: str = ""
     fcm_timeout_seconds: float = 10.0
 
+    # --- 포트원(PortOne) V2 결제 ---
+    # 시크릿이 비어 있으면 결제 라우트가 통째로 503 이다. 결제는 돈이 오가는 일이라
+    # "키가 없으면 조용히 성공한 척" 하는 degrade 를 두지 않는다.
+    #
+    # 운영과 테스트가 **같은 도메인**을 쓴다. 나이스페이처럼 샌드박스 호스트가 따로
+    # 있지 않고 채널(channelKey)로 갈리므로, base_url 로 테스트 여부를 판정하지
+    # 않는다 — 판정할 수 없다. 테스트로 돌리려면 채널키를 테스트 채널로 바꾼다.
+    portone_api_secret: str = ""
+    portone_store_id: str = ""
+    portone_base_url: str = "https://api.portone.io"
+    portone_timeout_seconds: float = 30.0
+    # 결제에 쓸 채널(KG이니시스). 관리자콘솔 > 결제연동 > 채널 관리에서 발급된다.
+    portone_channel_key: str = ""
+    # 본인인증에 쓸 채널(다날 휴대폰 본인인증). 결제 채널과 **다른 채널**이다.
+    # 비어 있으면 본인인증 라우트만 503 이고 결제에는 영향이 없다.
+    portone_identity_channel_key: str = ""
+    # 웹훅 시크릿(whsec_...). 관리자콘솔에서 웹훅을 등록할 때 발급된다.
+    # 비어 있으면 웹훅을 **검증할 수 없으므로 적립하지 않는다** — 받은 기록만 남긴다.
+    portone_webhook_secret: str = ""
+    # 결제가 끝난 뒤 사용자를 돌려보낼 곳(앱 스킴 또는 웹 URL). 모바일 결제창은
+    # 리다이렉트로 돌아오므로 이 값이 없으면 결제창을 띄울 수 없다.
+    portone_redirect_url: str = ""
+    # PG·카드사 심사용 웹 결제 페이지(`/checkout`)를 연다.
+    #
+    # 심사관이 결제창이 실제로 뜨는 것을 눈으로 봐야 입점 심사가 진행된다. 앱만
+    # 있으면 열어 볼 URL 을 낼 수 없어서 이 페이지가 필요하다.
+    #
+    # **기본값은 꺼짐이다.** 이 페이지는 게스트 로그인으로 아무나 주문을 만들 수
+    # 있으므로, 심사 기간에만 켜고 끝나면 다시 끈다.
+    portone_checkout_demo_enabled: bool = False
+    # 충전 보너스 크레딧의 유효기간(일). 0 이면 무기한 — 정책이 정해지기 전까지
+    # 만료일을 지어내지 않는다.
+    credit_bonus_expire_days: int = 0
+
     # S3 호환 오브젝트 스토리지 / CDN (미디어 저장)
     # 정적 키는 로컬·S3 호환 스토리지용. 배포에서는 비워 두고 태스크 역할(IAM)이 자격이다 —
     # infra 가 미디어 버킷의 `api-svc/` 접두사 권한을 그 역할에 준다(v3/006).
@@ -215,6 +253,16 @@ class Settings(BaseSettings):
     # file_store.key 가 상대 경로(`api-svc/...`)라 객체를 같은 키로 복사하면 DB 는 손댈 게 없다.
     aws_s3_endpoint_url: str = ""
     cdn_base_url: str = ""
+
+    @property
+    def portone_enabled(self) -> bool:
+        """시크릿과 상점 id 가 둘 다 있어야 결제를 연다. 검증기가 짝을 보장한다."""
+        return bool(self.portone_api_secret.strip())
+
+    @property
+    def portone_identity_enabled(self) -> bool:
+        """본인인증은 결제와 따로 켜진다 — 다날 계약이 KG이니시스보다 늦을 수 있다."""
+        return self.portone_enabled and bool(self.portone_identity_channel_key.strip())
 
     @property
     def hidden_character_id_set(self) -> frozenset[int]:
@@ -356,6 +404,14 @@ class Settings(BaseSettings):
                 "CHAT_STREAM_HTTP_MAX_CONNECTIONS must be at least "
                 "CHAT_STREAM_MAX_CONCURRENT_STREAMS"
             )
+
+        # 하나만 채워 두면 결제할 때 401 이나 "다른 상점" 으로 알게 된다. 부팅 때 잡는다.
+        if bool(self.portone_api_secret.strip()) != bool(self.portone_store_id.strip()):
+            raise ValueError(
+                "PORTONE_API_SECRET and PORTONE_STORE_ID must be set together"
+            )
+        if self.credit_bonus_expire_days < 0:
+            raise ValueError("CREDIT_BONUS_EXPIRE_DAYS must not be negative")
 
         if self.debug:
             return self

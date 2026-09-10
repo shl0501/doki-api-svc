@@ -67,6 +67,15 @@ async def lifespan(app: FastAPI):
     rest_client = None
     client = None
     worker = None
+    # 포트원. 호출 한 번이 길어야 30초라 chat-svc 풀과 타임아웃 성격이 전혀 다르고,
+    # 결제가 느릴 때 대화용 커넥션을 잡아먹으면 안 되므로 풀을 따로 둔다.
+    portone_client: httpx.AsyncClient | None = None
+    if settings.portone_enabled:
+        portone_client = httpx.AsyncClient(
+            timeout=settings.portone_timeout_seconds,
+            limits=httpx.Limits(max_connections=10, max_keepalive_connections=5),
+        )
+    app.state.portone_http = portone_client
     try:
         install_budgets(CapacityBudgets.from_settings(settings))
         rest_client = httpx.AsyncClient(
@@ -116,7 +125,11 @@ async def lifespan(app: FastAPI):
                     try:
                         await events.stop()
                     finally:
-                        await engine.dispose()
+                        try:
+                            if portone_client is not None:
+                                await portone_client.aclose()
+                        finally:
+                            await engine.dispose()
 
 
 def create_app() -> FastAPI:

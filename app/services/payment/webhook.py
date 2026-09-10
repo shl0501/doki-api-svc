@@ -1,0 +1,225 @@
+"""포트원 웹훅 수신 — 결제 결과를 놓쳤을 때의 안전망.
+
+## 이게 없으면 무엇이 깨지나
+
+두 구멍을 막는다.
+
+1. 빌링키 결제가 응답을 못 받고 끊기면 주문은 `APPROVING` 으로 남는다. 카드에서는
+   돈이 빠졌는데 크레딧이 없는 상태다.
+2. 결제창을 닫은 뒤 앱이 죽거나 네트워크가 끊겨 `/{order_id}/complete` 를 못 부르면
+   주문은 `READY` 로 남는다. 이쪽도 돈만 빠진 상태다.
+
+웹훅은 그 사실을 뒤늦게 알려 주는 유일한 경로다. 그래서 이 핸들러는 "이미 아는
+소식 확인"이 아니라 **적립까지 할 수 있어야 한다**.
+
+## 본문을 믿지 않는다
+
+포트원 웹훅 본문에는 식별자만 들어 있다.
+
+    {"type": "Transaction.Paid", "timestamp": ..., "data": {"paymentId", "storeId", "transactionId"}}
+
+금액도 상태도 없다. 그래서 서명을 검증한 뒤에도 **금액은 결제 조회로 다시 읽는다**.
+서명은 "포트원이 보낸 것이 맞다"만 보장하고, 얼마짜리인지는 보장하지 않는다.
+
+## 두 번 오는 것을 전제로 만든다
+
+포트원은 우리가 2xx 를 돌려줄 때까지 다시 보내고, 관리자콘솔에서 손으로 재전송할
+수도 있다. 그래서 방벽을 둘 둔다.
+
+    payment_webhook (tid, status) 유일 제약   같은 통지의 재삽입을 DB 가 막는다
+    finalize_paid 의 `이미 PAID 면 통과`      혹시 뚫려도 두 번 적립되지 않는다
+
+여기서 `tid` 는 `transactionId`, `status` 는 웹훅 `type` 이다. 재전송은 같은
+transactionId·type 으로 오므로 자동 재시도와 손으로 누른 재전송이 함께 걸린다.
+
+## 응답 규약
+
+무슨 일이 있어도 **200** 을 돌려준다(라우트가 담당). 우리 처리 실패를 이유로 5xx 를
+내면 포트원이 계속 재전송하는데, 재전송이 고쳐 줄 수 있는 실패가 아니다. 받았다는
+사실은 `payment_webhook` 에 남으므로 나중에 다시 처리할 수 있다.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from collections.abc import Mapping
+
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.config import Settings
+from app.models.credit.payment import PAYMENT_PAID
+from app.models.credit.payment_webhook import PaymentWebhook
+from app.services.payment.complete import finalize_paid, payment_total
+from app.services.payment.orders import get_order
+from app.services.payment.portone import webhook_signature
+from app.services.payment.portone.client import PortOneClient
+from app.services.payment.portone.errors import (
+    PortOneError,
+    PortOneWebhookVerificationError,
+)
+
+logger = logging.getLogger(__name__)
+
+#: 결제가 확정됐다는 통지. 이것만 적립으로 이어진다.
+WEBHOOK_PAID = "Transaction.Paid"
+#: 취소 통지. 우리가 건 취소는 이미 반영돼 있으므로 기록만 한다(아래 설명).
+WEBHOOK_CANCELLED = "Transaction.Cancelled"
+WEBHOOK_PARTIAL_CANCELLED = "Transaction.PartialCancelled"
+
+
+async def handle_webhook(
+    db: AsyncSession,
+    settings: Settings,
+    client: PortOneClient,
+    *,
+    body: bytes,
+    headers: Mapping[str, str],
+) -> str:
+    """웹훅 한 건을 처리하고 무슨 일을 했는지 한 단어로 낸다(로그·테스트용).
+
+    `body` 는 **파싱하기 전의 원문 바이트**여야 한다. 파싱한 dict 를 다시 직렬화하면
+    공백·키 순서가 달라져 서명이 100% 어긋난다.
+    """
+    secret = settings.portone_webhook_secret.strip()
+    verified = False
+    if not secret:
+        # 시크릿이 없으면 검증할 방법이 없다. 통지를 신뢰하지 않고 기록만 남긴다 —
+        # 여기서 통과시키면 누구나 "결제 완료"를 밀어 넣을 수 있다.
+        logger.warning("PORTONE_WEBHOOK_SECRET 이 없어 웹훅을 검증하지 못한다")
+    else:
+        try:
+            webhook_signature.verify(secret, body=body, headers=headers)
+            verified = True
+        except PortOneWebhookVerificationError as exc:
+            logger.warning("portone webhook 서명 검증 실패: %s", exc)
+
+    try:
+        payload = json.loads(body)
+    except ValueError:
+        logger.warning("portone webhook with non-JSON body")
+        return "ignored"
+    if not isinstance(payload, dict):
+        return "ignored"
+
+    event_type = str(payload.get("type") or "")
+    data = payload.get("data")
+    data = data if isinstance(data, dict) else {}
+    payment_id = str(data.get("paymentId") or "")
+    transaction_id = str(data.get("transactionId") or "")
+
+    if not event_type or not transaction_id:
+        logger.warning("portone webhook without type/transactionId: %s", event_type)
+        return "ignored"
+
+    event = PaymentWebhook(
+        tid=transaction_id,
+        order_id=payment_id or None,
+        status=event_type,
+        payload=body.decode("utf-8", "replace")[:65535],
+        verified=verified,
+        applied=False,
+    )
+    try:
+        # `db.add` 를 SAVEPOINT **안에서** 한다. 밖에서 add 하면 `begin_nested()` 가
+        # 진입하며 autoflush 를 돌려 INSERT 가 SAVEPOINT 밖에서 터지고, 세션 전체가
+        # 롤백 대기 상태가 된다(뒤이은 commit 이 전부 실패한다).
+        async with db.begin_nested():
+            db.add(event)
+            await db.flush()
+    except IntegrityError:
+        # (tid, type) 이 이미 있다. 재전송이다 — 아무것도 하지 않는다.
+        logger.info("portone webhook duplicate tid=%s type=%s", transaction_id, event_type)
+        await db.commit()
+        return "duplicate"
+
+    if not verified:
+        await db.commit()
+        return "unverified"
+
+    if event_type in (WEBHOOK_CANCELLED, WEBHOOK_PARTIAL_CANCELLED):
+        # 우리가 건 취소는 `cancel.py` 가 이미 반영했다. 여기서 상태를 덮어쓰면
+        # 크레딧 회수 없이 상태만 바뀔 수 있다.
+        #
+        # 다만 **관리자콘솔에서 사람이 직접 환불**하면 우리는 그 사실을 모른 채
+        # 크레딧이 남는다. 자동으로 회수하면 우리가 건 취소와 겹쳐 두 번 깎이므로,
+        # 여기서는 눈에 띄게 로그만 남기고 사람이 정리하게 둔다.
+        await _warn_if_external_cancel(db, payment_id, event_type)
+        await db.commit()
+        return "recorded"
+
+    if event_type != WEBHOOK_PAID:
+        # Ready·PayPending·VirtualAccountIssued·Dispute* 등. 기록만 남긴다.
+        await db.commit()
+        return "recorded"
+
+    if not payment_id:
+        logger.error("portone paid webhook without paymentId tid=%s", transaction_id)
+        await db.commit()
+        return "ignored"
+
+    # 본문에는 금액이 없다. 조회로 읽어 우리 주문과 대조한다.
+    try:
+        detail = await client.get_payment(payment_id=payment_id)
+    except PortOneError:
+        # 조회에 실패했다. 통지 기록은 남았으므로 다음 재전송이나 사람이 처리한다.
+        logger.exception("portone webhook 결제 조회 실패 paymentId=%s", payment_id)
+        await db.commit()
+        return "lookup-failed"
+
+    payment = await get_order(db, payment_id, lock=True)
+    if payment is None:
+        logger.error("portone webhook for unknown order=%s tid=%s", payment_id, transaction_id)
+        await db.commit()
+        return "unknown-order"
+
+    if str(detail.get("status") or "") != PAYMENT_PAID:
+        # 통지는 Paid 인데 조회는 아니다. 뒤이어 취소된 건일 수 있다 — 적립하지 않는다.
+        logger.warning(
+            "portone paid webhook 이지만 조회 상태가 %s 다 order=%s",
+            detail.get("status"),
+            payment_id,
+        )
+        await db.commit()
+        return "status-mismatch"
+
+    if int(payment.amount or 0) != payment_total(detail):
+        logger.error(
+            "portone webhook amount mismatch order=%s ours=%s theirs=%s",
+            payment_id,
+            payment.amount,
+            payment_total(detail),
+        )
+        await db.commit()
+        return "amount-mismatch"
+
+    already_paid = payment.status == PAYMENT_PAID
+    await finalize_paid(db, payment=payment, payload=detail, settings=settings)
+    event.applied = not already_paid
+    await db.commit()
+
+    if already_paid:
+        return "already-paid"
+    logger.warning(
+        "payment %s 를 웹훅으로 확정했다 — 결제 결과를 놓쳤다는 뜻이다", payment_id
+    )
+    return "applied"
+
+
+async def _warn_if_external_cancel(
+    db: AsyncSession, payment_id: str, event_type: str
+) -> None:
+    """우리가 취소한 적 없는 건에 취소 통지가 오면 크게 남긴다."""
+    if not payment_id:
+        return
+    payment = await get_order(db, payment_id)
+    if payment is None:
+        return
+    if not payment.cancelled_at:
+        logger.error(
+            "payment %s 에 %s 통지가 왔는데 우리 기록에는 취소가 없다 — "
+            "콘솔에서 환불된 건일 수 있다. 크레딧 회수를 사람이 확인해야 한다",
+            payment_id,
+            event_type,
+        )

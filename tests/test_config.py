@@ -117,3 +117,75 @@ def test_alembic_env_round_trips_reserved_database_url(
     assert parsed.host == "db.internal"
     assert parsed.port == 6543
     assert parsed.database == "db/name#fragment:@[]%"
+
+
+def _payment_settings(**overrides) -> dict:
+    """`.env` 값이 섞여 들어오지 않도록 결제 관련 키를 명시적으로 채운다."""
+    base = {
+        "portone_api_secret": "",
+        "portone_store_id": "",
+        "portone_identity_channel_key": "",
+    }
+    base.update(overrides)
+    return base
+
+
+def test_payment_is_off_by_default():
+    """키가 없으면 결제가 닫혀 있어야 한다. 기본값으로 열리면 안 된다."""
+    settings = Settings(**_payment_settings())
+    assert settings.portone_enabled is False
+
+
+def test_payment_opens_when_both_keys_present():
+    settings = Settings(
+        **_payment_settings(portone_api_secret="sk", portone_store_id="store-1")
+    )
+    assert settings.portone_enabled is True
+
+
+@pytest.mark.parametrize(
+    "keys",
+    [
+        {"portone_api_secret": "sk", "portone_store_id": ""},
+        {"portone_api_secret": "", "portone_store_id": "store-1"},
+    ],
+)
+def test_half_configured_payment_keys_fail_at_boot(keys):
+    """하나만 채워 두면 첫 호출에서 401 이나 "다른 상점"으로 알게 된다. 부팅 때 잡는다."""
+    with pytest.raises(ValueError):
+        Settings(**_payment_settings(**keys))
+
+
+def test_identity_needs_its_own_channel():
+    """본인인증(다날)은 결제(KG이니시스)와 채널이 다르다.
+
+    다날 계약이 늦어도 결제는 열려야 하므로, 결제 키만 있고 본인인증 채널이 없으면
+    본인인증만 닫힌다.
+    """
+    payment_only = Settings(
+        **_payment_settings(portone_api_secret="sk", portone_store_id="store-1")
+    )
+    assert payment_only.portone_enabled is True
+    assert payment_only.portone_identity_enabled is False
+
+    both = Settings(
+        **_payment_settings(
+            portone_api_secret="sk",
+            portone_store_id="store-1",
+            portone_identity_channel_key="channel-danal",
+        )
+    )
+    assert both.portone_identity_enabled is True
+
+
+def test_identity_stays_closed_without_payment_keys():
+    """채널키만 있고 시크릿이 없으면 호출할 방법이 없다 — 열린 것처럼 보이면 안 된다."""
+    settings = Settings(
+        **_payment_settings(portone_identity_channel_key="channel-danal")
+    )
+    assert settings.portone_identity_enabled is False
+
+
+def test_negative_bonus_expiry_is_rejected():
+    with pytest.raises(ValueError):
+        Settings(**_payment_settings(credit_bonus_expire_days=-1))

@@ -33,23 +33,24 @@ async def list_shorts(
     db: AsyncSession = Depends(get_db),
     member_id: int | None = Depends(get_optional_member_id),
 ):
-    cursor_id = decode_cursor(cursor)["id"] if cursor else None
+    decoded = decode_cursor(cursor) if cursor else None
     blocked = await moderation.blocked_character_ids(db, member_id)
-    # 게스트는 맛만 본다. 목록을 줄여서 돌려주면 앱이 그 끝에서 가입을 청한다 —
-    # 다음 장을 막는 것만으로는 부족하다. 첫 장이 20편이면 스무 편을 다 보게 된다.
+    # 게스트에게도 목록은 다 준다.
+    #
+    # 예전에는 여기서 세 편으로 잘랐다. 그런데 앱의 쇼츠 격자는 목록이 짧으면 같은 편을
+    # 반복해 채우므로, 세 편이 네 줄로 깔려 고장난 화면처럼 보였다. 무엇을 놓치는지조차
+    # 알 수 없으니 가입할 이유도 약해진다.
+    #
+    # 시청 제한(세 편)은 앱이 센다 — 펼쳐서 본 편만 세고 네 번째에 가입을 청한다
+    # (iOS `GuestShortsGate`, 같은 값 3). 목록을 보여 주는 것과 보게 해 주는 것은 다르다.
     guest = await guest_limits.is_guest(db, member_id)
-    if guest:
-        limit = min(limit, guest_limits.GUEST_SHORTS_LIMIT)
     rows, next_cursor = await get_shorts(
         db,
-        cursor_id=cursor_id,
+        cursor=decoded,
         limit=limit,
         excluded_character_ids=blocked,
         character_id=character_id,
     )
-    if guest:
-        # 더 있어도 알리지 않는다. 커서를 주면 앱이 계속 넘긴다.
-        next_cursor = None
     liked = await liked_shorts_ids(db, member_id, [s.id for s in rows]) if member_id else set()
     media_ids = [s.media_id for s in rows]
     urls = await shorts_video_urls(db, media_ids)

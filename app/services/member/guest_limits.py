@@ -18,6 +18,10 @@ from app.models.chatting.video_chatting import VideoChatting
 #: 게스트가 걸 수 있는 통화 수. 한 통화가 10턴이라 캐릭터가 어떤지 알기에는 충분하다.
 GUEST_CALL_LIMIT = 3
 #: 게스트가 볼 수 있는 쇼츠 수.
+#:
+#: 서버는 이 값으로 목록을 자르지 않는다 — 목록은 다 주고, 펼쳐서 본 편을 앱이 센다
+#: (iOS `GuestShortsGate.limit`). 여기 값은 그 정책을 한곳에 적어 두기 위한 것이고,
+#: 서버가 다시 강제하게 될 때(예: 재생 URL 발급 제한) 쓸 자리다.
 GUEST_SHORTS_LIMIT = 3
 
 

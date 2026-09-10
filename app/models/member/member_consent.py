@@ -32,7 +32,9 @@ class MemberConsent(Base):
             "terms_version IS NULL OR terms_version > 0",
             name="ck_member_consent_terms_version_positive",
         ),
-        CheckConstraint("last_source IN ('ios', 'web')", name="ck_member_consent_source"),
+        CheckConstraint(
+            "last_source IN ('ios', 'android', 'web')", name="ck_member_consent_source"
+        ),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
@@ -72,7 +74,10 @@ class MemberConsentHistory(Base):
             "terms_version IS NULL OR terms_version > 0",
             name="ck_member_consent_history_terms_version_positive",
         ),
-        CheckConstraint("source IN ('ios', 'web')", name="ck_member_consent_history_source"),
+        CheckConstraint(
+            "source IN ('ios', 'android', 'web')",
+            name="ck_member_consent_history_source",
+        ),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)

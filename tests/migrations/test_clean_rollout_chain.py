@@ -132,7 +132,20 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     assert sessions["down_revision"] == retries["revision"]
     reconciliation = _migration("065_turn_reconcile_schedule.py")
     assert reconciliation["down_revision"] == sessions["revision"]
-    assert _heads() == [reconciliation["revision"]]
+
+    # 결제·본인인증·쇼츠 정렬이 065 뒤에 한 줄로 이어진다. 이 단언이 잡는 것은
+    # "누가 head 를 갈라놓았는가"다 — 갈래가 둘이면 `alembic upgrade head` 가
+    # 어느 쪽으로 갈지 정하지 못하고 멈춘다.
+    payment = _migration("066_payment_pg.py")
+    consent = _migration("067_consent_source_android.py")
+    identity = _migration("068_member_identity.py")
+    shorts_order = _migration("069_shorts_sort_order.py")
+    assert payment["down_revision"] == reconciliation["revision"]
+    assert consent["down_revision"] == payment["revision"]
+    assert identity["down_revision"] == consent["revision"]
+    assert shorts_order["down_revision"] == identity["revision"]
+
+    assert len(_heads()) == 1, f"head 가 갈라졌다: {_heads()}"
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

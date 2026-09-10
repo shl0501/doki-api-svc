@@ -28,13 +28,16 @@ from app.models.member.member_auth import MemberAuth
 from app.models.member.member_character import MemberCharacter
 from app.models.member.member_stage_settlement import MemberStageSettlement
 from app.models.member.member_device import MemberDevice
+from app.models.member.member_identity import MemberIdentity
 from app.models.member.member_consent import MemberConsent, MemberConsentHistory
 from app.models.character.character_stage_intro_page import CharacterStageIntroPage
 from app.models.observability.event_log import EventLog
 from app.models.terms.terms_document import TermsDocument
 from app.models.member.member_social_auth import MemberSocialAuth
 from app.models.member.member_photo_unlock import MemberPhotoUnlock
+from app.models.credit.billing_key import BillingKey
 from app.models.credit.payment import Payment
+from app.models.credit.payment_webhook import PaymentWebhook
 from app.models.credit.user_credit import UserCredit
 from app.models.shorts.shorts import Shorts
 from app.models.shorts.shorts_like import ShortsLike
@@ -61,6 +64,7 @@ __all__ = [
     "ChattingMedia",
     "ChattingRoom",
     "ChatStreamTurn",
+    "BillingKey",
     "CreditHistory",
     "CreditLot",
     "CreditPackage",
@@ -75,6 +79,7 @@ __all__ = [
     "MemberCharacter",
     "MemberStageSettlement",
     "MemberDevice",
+    "MemberIdentity",
     "MemberConsent",
     "MemberConsentHistory",
     "CharacterStageIntroPage",
@@ -86,6 +91,7 @@ __all__ = [
     "Shorts",
     "ShortsLike",
     "Tag",
+    "PaymentWebhook",
     "UserCredit",
     "VideoChatting",
     "AppConfig",
