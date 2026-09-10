@@ -31,6 +31,17 @@ class Shorts(Base):
         nullable=False,
         index=True,
     )
+    #: 노출 순서. **큰 값이 먼저** 나온다. 같으면 최신(id 내림차순)이다.
+    #:
+    #: 기본값 0 은 "순서를 정하지 않았다"는 뜻이고, 그때 목록은 예전처럼 최신순이다.
+    #: 그래서 이 컬럼이 생겨도 손대지 않은 쇼츠의 순서는 바뀌지 않는다.
+    #:
+    #: 올리고 싶은 편에만 양수를 준다(예: 1000). 내리려면 음수를 준다.
+    #: 값을 촘촘히 쓰지 않는 이유는 사이에 하나를 끼울 때 전부 다시 매기지 않기
+    #: 위해서다 — 100·200·300 처럼 띄워 두면 150 으로 사이에 넣을 수 있다.
+    sort_order: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default="0", default=0
+    )
     caption: Mapped[Optional[str]] = mapped_column(Text)
     sound: Mapped[Optional[str]] = mapped_column(String(255))
     like_count: Mapped[int] = mapped_column(

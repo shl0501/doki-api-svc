@@ -33,7 +33,7 @@ async def list_shorts(
     db: AsyncSession = Depends(get_db),
     member_id: int | None = Depends(get_optional_member_id),
 ):
-    cursor_id = decode_cursor(cursor)["id"] if cursor else None
+    decoded = decode_cursor(cursor) if cursor else None
     blocked = await moderation.blocked_character_ids(db, member_id)
     # 게스트에게도 목록은 다 준다.
     #
@@ -46,7 +46,7 @@ async def list_shorts(
     guest = await guest_limits.is_guest(db, member_id)
     rows, next_cursor = await get_shorts(
         db,
-        cursor_id=cursor_id,
+        cursor=decoded,
         limit=limit,
         excluded_character_ids=blocked,
         character_id=character_id,
