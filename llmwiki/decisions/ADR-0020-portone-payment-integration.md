@@ -23,7 +23,7 @@ related_docs:
   - "ADR-0006-pragmatic-layered.md"
 verification: "corroborated"
 created_at: "2026-09-09"
-updated_at: "2026-09-09"
+updated_at: "2026-09-10"
 review_after: "2027-03-09"
 ---
 # Context
@@ -145,11 +145,38 @@ PG 를 하나 붙이는 것으로 끝나지 않는다. 세 가지를 함께 정�
 - `app/services/payment/portone/` — 어댑터(client·errors·webhook_signature).
 - `app/services/payment/complete.py` — 조회로 확정하는 경로.
 - `app/services/payment/webhook.py` — 놓친 결제의 구제 경로.
-- `app/services/identity/verification.py` — 다날 본인인증 확인과 성인 판정.
-- `alembic/versions/052_payment_pg.py`, `alembic/versions/054_member_identity.py`.
+- `app/services/identity/verification.py` — 본인인증 확인과 성인 판정.
+- `app/api/routes/admin_payments.py` — 관리자 강제 취소 창구.
+- `alembic/versions/066_payment_pg.py`, `alembic/versions/068_member_identity.py`,
+  `alembic/versions/070_payment_cancel_audit.py`.
 - [ADR-0006 Pragmatic Layered](ADR-0006-pragmatic-layered.md) — 커밋 위치 편차의 근거.
+
+# Amendments
+
+## 2026-09-10 — 관리자 강제 취소 창구를 열었다
+
+미결로 두었던 둘 중 하나를 닫는다. 회원 취소의 가드(본인 것만·크레딧이 온전할 때만)는
+그대로 두고, 그 바깥의 일(웹훅 유실·고객센터 환불·카드사 이의제기)을 위한 창구를
+따로 뒀다. **권한을 넓히려는 것이 아니라, 지금 DB 를 직접 만져 처리하던 일이 흔적을
+남기게 하려는 것**이다.
+
+```http
+POST /api/v1/admin/payments/{order_id}/cancel
+X-Admin-Token: <ADMIN_API_TOKEN>
+
+{ "reason": "웹훅 유실 보상", "actor": "ops:sanghyeon", "cancel_amount": 1100 }
+```
+
+`payment.cancel_reason`·`payment.cancelled_by` 를 070 으로 더했다. `cancelled_by` 가
+NULL 인지 아닌지가 "가드를 통과한 취소"와 "가드를 넘긴 취소"를 가른다.
+
+받아들인 빚: 관리자 계정 체계가 없어 **공유 토큰**이고, `actor` 는 호출자가 적은
+문자열이라 증명이 아니라 실마리다. `ADMIN_API_TOKEN` 이 비면 창구가 닫힌다(401) —
+설정을 안 했을 때 열려 있는 사고만은 막는다.
 
 # Open Questions
 
 - `member_identity.ci` 에 유일 제약을 걸어 계정 중복을 막을 것인가(제품 정책).
-- 관리자용 강제 취소 경로를 열 것인가. 지금 취소는 본인 것만, 크레딧이 온전할 때만 된다.
+- 본인인증 채널을 다날로 갈 것인가 KCP 로 갈 것인가. 이 문서를 쓸 때의 결정은
+  다날이었으나, 포트원 콘솔에는 **NHN KCP 휴대폰 본인인증**이 "PG사 접수 완료"로
+  올라가 있다(2026-09-10 확인). 가입비는 셋 다 무료라 비용으로는 갈리지 않는다.

@@ -95,6 +95,18 @@ class Payment(Base):
     granted_bonus_credit: Mapped[Optional[int]] = mapped_column(Integer)
 
     cancelled_amount: Mapped[Optional[int]] = mapped_column(Integer)
+    #: 취소 사유. 사용자가 스스로 취소한 것이든 관리자가 강제한 것이든 남긴다.
+    cancel_reason: Mapped[Optional[str]] = mapped_column(String(255))
+    #: **관리자가 강제로 취소했을 때만** 채워진다. 본인 취소는 NULL 이다.
+    #:
+    #: 이 값이 있다는 것은 평소 가드(본인 것만·크레딧이 온전할 때만)를 넘겨
+    #: 취소했다는 뜻이므로, 나중에 "왜 이 결제가 취소됐나"를 따질 때 가장 먼저
+    #: 보는 자리다. 누구인지는 호출자가 준 문자열을 그대로 담는다 — 관리자 계정
+    #: 체계가 아직 없어 회원 id 로 묶을 수 없다.
+    #:
+    #: 부분취소를 여러 번 걸면 마지막 것만 남는다. 취소 건별 이력이 필요해지면
+    #: 그때 별도 표로 뺀다 — 지금은 강제 취소 자체가 드물다.
+    cancelled_by: Mapped[Optional[str]] = mapped_column(String(100))
     receipt_url: Mapped[Optional[str]] = mapped_column(String(500))
     #: 실패했을 때 포트원이 준 오류 종류(`type`)와 사유. 문의가 오면 이것부터 본다.
     #: 나이스페이의 4자리 숫자 코드와 달리 포트원은 긴 대문자 문자열이다

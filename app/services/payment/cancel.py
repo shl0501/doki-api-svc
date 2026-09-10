@@ -67,11 +67,16 @@ async def cancel_payment(
     payment: Payment,
     reason: str,
     cancel_amount: int | None = None,
+    actor: str | None = None,
 ) -> Payment:
     """`payment` 를 취소한다. `cancel_amount` 를 주면 부분취소다.
 
     결제되지 않은 주문은 취소할 것이 없으므로 거부한다 — 포트원에 없는 결제를
     취소하려 들면 어차피 실패하고, 그 실패가 우리 상태를 흐린다.
+
+    `actor` 는 **관리자가 강제로 취소할 때만** 준다. 본인 취소는 None 이고, 그
+    구분이 나중에 "평소 가드를 통과한 취소인가"를 가른다(`payment.cancelled_by`).
+    이 함수는 가드를 보지 않는다 — 누가 취소할 수 있는지는 창구가 정한다.
     """
     if payment.status not in (PAYMENT_PAID, PAYMENT_PARTIAL_CANCELLED):
         raise PaymentConflict(f"결제된 주문이 아니다: {payment.status}")
@@ -92,6 +97,9 @@ async def cancel_payment(
 
     payment.cancelled_amount = cumulative
     payment.cancelled_at = _cancelled_at(payload)
+    payment.cancel_reason = (reason or "")[:255] or None
+    if actor is not None:
+        payment.cancelled_by = actor[:100]
     payment.status = (
         PAYMENT_CANCELLED if cumulative >= total > 0 else PAYMENT_PARTIAL_CANCELLED
     )
@@ -108,10 +116,11 @@ async def cancel_payment(
 
     await db.commit()
     logger.info(
-        "payment %s cancelled status=%s cancelled_amount=%s",
+        "payment %s cancelled status=%s cancelled_amount=%s by=%s",
         payment.order_no,
         payment.status,
         payment.cancelled_amount,
+        actor or "self",
     )
     return payment
 
