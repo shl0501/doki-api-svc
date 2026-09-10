@@ -39,6 +39,7 @@ class NormalizedStreamFrame:
     data: dict[str, object] | None
     terminal: bool = False
     ignored: bool = False
+    run_event: dict[str, object] | None = None
 
 
 @dataclass(slots=True)

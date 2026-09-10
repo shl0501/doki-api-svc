@@ -17,8 +17,16 @@ from app.api.schemas.chat_stream import ChatStreamRequest, OpeningStreamRequest
 from app.config import get_settings
 from app.db.session import AsyncSessionLocal
 from app.services.character import chat_svc
-from app.services.chat_stream.capacity import ChatStreamCapacityExceeded, StreamLease
-from app.services.chat_stream.context import StreamContext, resolve_stream_context
+from app.services.chat_stream.capacity import (
+    ChatStreamCapacityExceeded,
+    RequestLease,
+    StreamLease,
+)
+from app.services.chat_stream.context import (
+    StreamContext,
+    resolve_stream_character,
+    resolve_stream_context,
+)
 from app.services.chat_stream.ledger import (
     ChatStreamLedger,
     ClientMessageIdReused,
@@ -30,6 +38,7 @@ from app.services.chat_stream.opening_audio import (
     OpeningAudioResolver,
     resolve_frame_audio,
 )
+from app.services.chat_stream.persistence import terminal_is_applied
 from app.services.chat_stream.retrieval import (
     reconcile_turns,
     refresh_for_dispatch,
@@ -100,6 +109,7 @@ class _TurnBinding:
     failure_retryable: bool | None
     status: str
     created: bool
+    committed_turn_no: int | None = None
 
 
 def _turn_binding(turn, *, created: bool) -> _TurnBinding:
@@ -123,6 +133,7 @@ def _turn_binding(turn, *, created: bool) -> _TurnBinding:
         last_event_id=turn.last_event_id,
         terminal_event_id=turn.terminal_event_id,
         failure_retryable=turn.failure_retryable,
+        committed_turn_no=turn.committed_turn_no,
         status=str(turn.status),
         created=created,
     )
@@ -141,7 +152,7 @@ def _relay_state_for(
             attempt=binding.generation_attempt,
             execution_mode=binding.execution_mode,
             last_event_id=last_event_id,
-            allow_next_attempt=binding.failure_retryable is True,
+            allow_next_attempt=binding.failure_retryable is True and binding.committed_turn_no is None,
             operation_kind=binding.operation_kind,
         ),
         member_id=member_id,
@@ -173,6 +184,53 @@ async def _acquire_lease(request: Request) -> StreamLease:
             retryable=True,
             headers={"Retry-After": "1"},
         ) from exc
+
+
+async def _acquire_request_lease(request: Request) -> RequestLease:
+    try:
+        return await request.app.state.chat_stream_capacity.acquire_request()
+    except ChatStreamCapacityExceeded as exc:
+        raise _coded_error(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "CHAT_STREAM_CAPACITY_EXCEEDED",
+            retryable=True,
+            headers={"Retry-After": "1"},
+        ) from exc
+
+
+async def _promote_request_lease(lease: RequestLease):
+    try:
+        return await lease.promote_to_stream()
+    except ChatStreamCapacityExceeded as exc:
+        raise _coded_error(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "CHAT_STREAM_CAPACITY_EXCEEDED",
+            retryable=True,
+            headers={"Retry-After": "1"},
+        ) from exc
+
+
+async def _enter_binding_wait(lease: RequestLease) -> None:
+    try:
+        await lease.enter_binding_wait()
+    except ChatStreamCapacityExceeded as exc:
+        raise _coded_error(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "CHAT_STREAM_CAPACITY_EXCEEDED",
+            retryable=True,
+            headers={"Retry-After": "1"},
+        ) from exc
+
+
+async def _needs_binding_wait(context: StreamContext) -> bool:
+    """Known call bindings validate in place without spending preparation quota."""
+    if context.video_chatting_id is None:
+        return True
+    from app.models.chatting.call_finalization_intent import CallFinalizationIntent
+
+    async with AsyncSessionLocal() as db:
+        intent = await db.get(CallFinalizationIntent, context.video_chatting_id)
+        return intent is None or intent.run_id is None
 
 
 async def _resolve_context(
@@ -224,7 +282,7 @@ async def _admit_turn(
             ) from exc
         if retry_submitted:
             assert turn.chat_svc_run_id is not None
-            await finalization.request_run(db, run_id=turn.chat_svc_run_id)
+            await finalization.request_turn_recovery(db, turn=turn)
         await db.commit()
         return _turn_binding(turn, created=result.created)
 
@@ -385,7 +443,7 @@ async def _prepare_dispatch(binding: _TurnBinding) -> _TurnBinding:
                     headers={"Retry-After": "1"},
                 )
             if retry_submitted:
-                await finalization.request_run(db, run_id=binding.run_id)
+                await finalization.request_turn_recovery(db, turn=turn)
             await db.commit()
             return refreshed
     except UnfinishedTurnCapacityExceeded as exc:
@@ -421,7 +479,7 @@ async def _restore_immutable_retry_rejection(binding: _TurnBinding) -> None:
 async def _assert_generation_allowed(binding: _TurnBinding, *, run_id: str) -> None:
     if binding.terminal_event_id is not None and (
         binding.status == "completed"
-        or (binding.status == "failed" and binding.failure_retryable is False)
+        or (binding.status == "failed" and (binding.failure_retryable is False or binding.committed_turn_no is not None))
     ):
         return  # Immutable terminal replay starts no generation.
     try:
@@ -451,23 +509,42 @@ async def _relay_frames(
     Chat's finite result so API history keeps the source event timestamp.
     """
 
-    async def _reconcile_terminal() -> None:
+    async def _reconcile_terminal(frame: NormalizedStreamFrame) -> bool:
+        from app.services.conversation.finalization_worker import _session
+
         try:
-            await reconcile_turns(
+            if get_settings().chat_run_events_enabled and frame.run_event is not None:
+                from app.services.conversation.run_event_application import apply_stream_receipt
+                return await apply_stream_receipt(
+                    AsyncSessionLocal, turn_id=turn_id, frame=frame,
+                    member_id=relay_state.member_id, character_id=relay_state.character_id,
+                    run_id=relay_state.run_id,
+                )
+            complete = await reconcile_turns(
                 AsyncSessionLocal,
                 member_id=relay_state.member_id,
                 run_id=relay_state.run_id,
                 turn_ids=[turn_id],
-                strict=False,
+                strict=True,
             )
+            if not complete:
+                return False
+            async with _session(AsyncSessionLocal) as db:
+                return await terminal_is_applied(
+                    db, turn_id=turn_id, frame=frame,
+                    member_id=relay_state.member_id,
+                    character_id=relay_state.character_id,
+                    run_id=relay_state.run_id,
+                )
         except Exception:
-            # The durable finalization sweep retries the same finite lookup. A
-            # transient read must not hide a terminal frame from the client.
+            # Leave the durable recovery intent intact. HTTP already started;
+            # closing without a terminal lets the same immutable turn reconnect.
             logger.warning(
-                "chat stream terminal reconciliation failed",
+                "chat stream terminal apply unavailable",
                 extra={"turn_id": turn_id},
                 exc_info=True,
             )
+            return False
 
     def _log_terminal(normalized: NormalizedStreamFrame) -> None:
         logger.info(
@@ -498,7 +575,8 @@ async def _relay_frames(
             # 준비된 오프닝은 첫 프레임이 곧 terminal 이다. 업스트림 EOF 를 기다리지
             # 않고 여기서 닫는다.
             if first_frame.terminal:
-                await _reconcile_terminal()
+                if not await _reconcile_terminal(first_frame):
+                    return
                 _log_terminal(first_frame)
             yield first_frame.raw
             if first_frame.terminal:
@@ -512,7 +590,8 @@ async def _relay_frames(
                     normalized, audio_resolver, turn_id=turn_id
                 )
             if normalized.terminal:
-                await _reconcile_terminal()
+                if not await _reconcile_terminal(normalized):
+                    return
                 _log_terminal(normalized)
             yield normalized.raw
             if normalized.terminal:
@@ -650,11 +729,12 @@ def _managed_response(
         status_code=managed.response.status_code,
         headers=headers,
         close_callbacks=[managed.aclose, lease.aclose],
+        relay_observer=lease.relay_observer() if streaming else None,
     )
 
 
 async def _cleanup_pre_response(
-    managed: ManagedUpstream | None, lease: StreamLease
+    managed: ManagedUpstream | None, lease: RequestLease | StreamLease
 ) -> None:
     try:
         if managed is not None:
@@ -683,6 +763,12 @@ async def _relay_post_stream(
         if error.code in _IMMUTABLE_RETRY_REJECTIONS:
             await _restore_immutable_retry_rejection(binding)
         await lease.aclose()
+        if (
+            get_settings().chat_bound_run_admission_enabled
+            and binding.run_id
+            and error.code in {"RUN_NOT_FOUND", "CHAPTER_NOT_ACTIVE"}
+        ):
+            await chat_svc.enqueue_run(member_id, context.character_id, binding.run_id)
         return public_error_response(error, turn_id=binding.turn_id)
     relay_state = _relay_state_for(
         binding,
@@ -840,7 +926,8 @@ async def stream_message(
     if not get_settings().chat_stream_enabled:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
 
-    lease = await _acquire_lease(request)
+    request_lease = await _acquire_request_lease(request)
+    lease: RequestLease | StreamLease = request_lease
     managed: ManagedUpstream | None = None
     try:
         context = await _resolve_context(
@@ -871,6 +958,8 @@ async def stream_message(
                 )
         if binding.run_id is None:
             try:
+                if await _needs_binding_wait(context):
+                    await _enter_binding_wait(request_lease)
                 if binding.video_chatting_id is not None:
                     run_id = await chat_svc.ensure_run_for_call(
                         member_id, context.character_id, context.character_uid, binding.video_chatting_id
@@ -917,6 +1006,8 @@ async def stream_message(
 
         binding = await _prepare_dispatch(binding)
         await _assert_generation_allowed(binding, run_id=binding.run_id)
+        stream_lease = await _promote_request_lease(request_lease)
+        lease = stream_lease
         upstream = request.app.state.chat_stream_upstream
         try:
             managed = await upstream.open_message(
@@ -928,7 +1019,7 @@ async def stream_message(
                 target_attempt=_target_attempt(binding),
             )
         except ChatStreamUnavailable:
-            await lease.aclose()
+            await stream_lease.aclose()
             return _prestream_error_response(
                 turn_id=binding.turn_id,
                 code="CHAT_STREAM_UNAVAILABLE",
@@ -939,7 +1030,7 @@ async def stream_message(
             context=context,
             binding=binding,
             managed=managed,
-            lease=lease,
+            lease=stream_lease,
             member_id=member_id,
         )
     except BaseException:
@@ -959,12 +1050,15 @@ async def stream_opening(
     if not get_settings().chat_stream_enabled:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
 
-    lease = await _acquire_lease(request)
+    request_lease = await _acquire_request_lease(request)
+    lease: RequestLease | StreamLease = request_lease
     managed: ManagedUpstream | None = None
     try:
         context = await _resolve_context(
             member_id=member_id, character_ref=character_ref
         )
+        if await _needs_binding_wait(context):
+            await _enter_binding_wait(request_lease)
         try:
             if context.video_chatting_id is not None:
                 run_id = await chat_svc.ensure_run_for_call(
@@ -1016,6 +1110,8 @@ async def stream_opening(
         )
         binding = await _prepare_dispatch(binding)
         await _assert_generation_allowed(binding, run_id=run_id)
+        stream_lease = await _promote_request_lease(request_lease)
+        lease = stream_lease
         upstream = request.app.state.chat_stream_upstream
         try:
             managed = await upstream.open_opening(
@@ -1026,7 +1122,7 @@ async def stream_opening(
                 target_attempt=_target_attempt(binding),
             )
         except ChatStreamUnavailable:
-            await lease.aclose()
+            await stream_lease.aclose()
             return _prestream_error_response(
                 turn_id=binding.turn_id,
                 code="CHAT_STREAM_UNAVAILABLE",
@@ -1037,7 +1133,7 @@ async def stream_opening(
             context=context,
             binding=binding,
             managed=managed,
-            lease=lease,
+            lease=stream_lease,
             member_id=member_id,
         )
     except BaseException:
@@ -1065,20 +1161,25 @@ async def _owned_turn(
     *, member_id: int, character_ref: str, turn_id: str
 ) -> tuple[StreamContext, _TurnBinding]:
     async with AsyncSessionLocal() as db:
-        context = await resolve_stream_context(
-            db, member_id=member_id, character_ref=character_ref
-        )
+        character = await resolve_stream_character(db, character_ref=character_ref)
         turn = await ChatStreamLedger.owned(
             db,
             turn_id=turn_id,
             member_id=member_id,
-            character_id=context.character_id,
+            character_id=character.id,
         )
         if turn is None or not turn.chat_svc_run_id:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="턴을 찾을 수 없습니다.",
             )
+        context = StreamContext(
+            character_id=character.id,
+            character_uid=character.character_uid,
+            character_handle=character.handle,
+            chatting_room_id=turn.chatting_room_id,
+            video_chatting_id=turn.video_chatting_id,
+        )
         return context, _turn_binding(turn, created=False)
 
 

@@ -143,3 +143,47 @@ async def test_child_task_cannot_borrow_parent_transport_permit():
         async with other.permit():
             assert other.lanes["short"].active == 1
     assert budgets.lanes["short"].active == 0
+
+
+async def test_capacity_metrics_record_purpose_wait_outcome_and_cancel_cleanup():
+    from app.services.common.capacity import BoundedBudget
+
+    budget = BoundedBudget(1, max_waiters=1, wait_seconds=1, name="finalization")
+    entered = asyncio.Event()
+
+    async def queued():
+        async with budget.permit(purpose="end"):
+            entered.set()
+
+    async with budget.permit(purpose="check"):
+        task = asyncio.create_task(queued())
+        while budget.waiting != 1:
+            await asyncio.sleep(0)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    assert budget.active == budget.waiting == 0
+    cancelled = next(event for event in budget.events if event.outcome == "cancelled")
+    assert cancelled.purpose == "end"
+    assert cancelled.reason == "capacity_wait_cancelled"
+    assert cancelled.wait_ms >= 0
+    assert cancelled.active == 1
+    assert cancelled.waiting == 0
+    completed = budget.events[-1]
+    assert completed.purpose == "check"
+    assert completed.outcome == "completed"
+    assert completed.active == completed.waiting == 0
+
+
+async def test_capacity_wait_metric_excludes_time_spent_executing(monkeypatch):
+    from types import SimpleNamespace
+    from app.services.common import capacity
+
+    clock = [0.0]
+    monkeypatch.setattr(capacity, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    budget = capacity.BoundedBudget(1, max_waiters=1, wait_seconds=1)
+    async with budget.permit(purpose="end"):
+        clock[0] = 120.0
+    assert budget.events[-1].wait_ms == 0.0
+    assert budget.active == budget.waiting == 0

@@ -39,8 +39,13 @@ class _CapacityStream(httpx.AsyncByteStream):
         self.run_id = run_id
         self.release = release
         self.closed = False
+        self._iterator = None
 
-    async def __aiter__(self) -> AsyncIterator[bytes]:
+    def __aiter__(self) -> AsyncIterator[bytes]:
+        self._iterator = self._iterate()
+        return self._iterator
+
+    async def _iterate(self) -> AsyncIterator[bytes]:
         self.owner.active += 1
         self.owner.peak_active = max(self.owner.peak_active, self.owner.active)
         try:
@@ -60,6 +65,10 @@ class _CapacityStream(httpx.AsyncByteStream):
             self.owner.active -= 1
 
     async def aclose(self) -> None:
+        # Model HTTPX transport closure, not eventual async-generator GC.
+        if self._iterator is not None:
+            await self._iterator.aclose()
+            self._iterator = None
         self.closed = True
 
 
@@ -496,3 +505,20 @@ async def test_distinct_concurrent_posts_reach_ensure_run_without_global_admissi
         request["body"]["clientMessageId"] for request in upstream_requests
     } == {f"post-client-{index}" for index in range(len(targets))}
     assert all(stream.closed for stream in streams)
+
+
+async def test_fake_stream_close_releases_active_count_before_iterator_collection():
+    owner = _SharedFakeUpstream({'run-0': 1})
+    stream = _CapacityStream(owner, 'run-0', asyncio.Event())
+    iterator = stream.__aiter__()
+    try:
+        await anext(iterator)
+        assert owner.active == 1
+        await stream.aclose()
+        assert stream.closed
+        assert owner.active == 0
+        await stream.aclose()
+        assert owner.active == 0
+    finally:
+        await iterator.aclose()
+    assert owner.active == 0

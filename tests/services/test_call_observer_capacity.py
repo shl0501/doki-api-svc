@@ -1,5 +1,6 @@
 """Observer rejection preserves durable work and reports retryable backpressure."""
 
+import asyncio
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
 
@@ -157,6 +158,32 @@ async def test_pending_pair_capacity_is_distinct_from_timeout(
     assert worker._observer_count == 0 and worker.observations == {}
 
 
+async def test_observer_metrics_keep_purpose_and_return_gauge_after_cancellation(
+    db_session_factory, monkeypatch
+):
+    worker = observer_worker(monkeypatch, db_session_factory)
+    entered = asyncio.Event()
+
+    async def observe_until_cancelled():
+        async with worker.observe("opaque-run", purpose="session"):
+            entered.set()
+            await asyncio.Event().wait()
+
+    task = asyncio.create_task(observe_until_cancelled())
+    await entered.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    assert worker._observer_count == 0
+    assert worker.observations == {}
+    event = worker.observer_events[-1]
+    assert event.purpose == "session"
+    assert event.outcome == "cancelled"
+    assert event.active == 0
+    assert event.reason == "observer_cancelled"
+
+
 @pytest.mark.parametrize("winner", ["session_bound", "session_closed", "pair", "end"])
 async def test_observer_capacity_final_read_preserves_committed_winner(
     db, db_session_factory, monkeypatch, winner,
@@ -173,7 +200,7 @@ async def test_observer_capacity_final_read_preserves_committed_winner(
     observe = worker.observe
 
     @asynccontextmanager
-    async def complete_before_admission(run_id):
+    async def complete_before_admission(run_id, **kwargs):  # noqa: ARG001
         # The durable winner arrives after the waiter's first read, while the
         # observer slot is still held by another HTTP request.
         if winner.startswith("session"):

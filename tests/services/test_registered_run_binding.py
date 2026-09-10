@@ -178,3 +178,89 @@ async def test_bound_call_single_live_read_keeps_identity_checks(
     finally:
         chat_svc.set_transport(None)
         await client.aclose()
+
+
+@pytest.mark.parametrize("invalid", [None, "member_id", "character_id", "character_uid", "stage_uid", "version"])
+async def test_pinned_call_admission_has_no_remote_read(db_session_factory, monkeypatch, invalid):
+    from types import SimpleNamespace
+    from app.models import CallFinalizationIntent, Character
+
+    _, identity, call, _ = await admitted(db_session_factory)
+    async with db_session_factory() as db:
+        character_uid = (await db.get(Character, identity.character_id)).character_uid
+        intent = await db.get(CallFinalizationIntent, call.id)
+        request = {"version": 1, "member_id": identity.member_id,
+                   "character_id": identity.character_id, "character_uid": str(character_uid),
+                   "stage_uid": str(identity.stage_uid), "body": {}}
+        if invalid:
+            request[invalid] = 2 if invalid == "version" else "wrong"
+        intent.session_request = request
+        intent.session_idempotency_key = "pinned-session-key"
+        intent.session_requested_at = NOW
+        await db.commit()
+    monkeypatch.setattr("app.db.session.AsyncSessionLocal", db_session_factory)
+    monkeypatch.setattr(chat_svc, "get_settings", lambda: SimpleNamespace(chat_bound_run_admission_enabled=True))
+    remote = AsyncMock(side_effect=AssertionError("pinned admission performed remote read"))
+    monkeypatch.setattr(chat_svc, "_is_usable", remote)
+    if invalid:
+        with pytest.raises(ValueError, match="RUN_IDENTITY_CONFLICT"):
+            await chat_svc.ensure_run_for_call(identity.member_id, identity.character_id, character_uid, call.id)
+    else:
+        assert await chat_svc.ensure_run_for_call(identity.member_id, identity.character_id, character_uid, call.id) == identity.run_id
+    remote.assert_not_awaited()
+
+
+async def test_legacy_pin_uses_scalar_control_under_new_flag(db_session_factory, monkeypatch):
+    from types import SimpleNamespace
+    from app.models import Character
+    from app.services.character import chat_svc_control
+
+    _, identity, call, _ = await admitted(db_session_factory)
+    async with db_session_factory() as db:
+        uid = (await db.get(Character, identity.character_id)).character_uid
+    monkeypatch.setattr("app.db.session.AsyncSessionLocal", db_session_factory)
+    monkeypatch.setattr(chat_svc, "get_settings", lambda: SimpleNamespace(chat_bound_run_admission_enabled=True))
+    full = AsyncMock(side_effect=AssertionError("full run read"))
+    scalar = AsyncMock(return_value=SimpleNamespace(admits_generation=True))
+    monkeypatch.setattr(chat_svc, "_is_usable", full)
+    monkeypatch.setattr(chat_svc_control, "read_control", scalar)
+    assert await chat_svc.ensure_run_for_call(identity.member_id, identity.character_id, uid, call.id) == identity.run_id
+    scalar.assert_awaited_once_with(identity.member_id, identity.run_id, character_uid=uid, chapter_uid=identity.stage_uid)
+    full.assert_not_awaited()
+
+
+@pytest.mark.parametrize("code,expected", [("RUN_NOT_FOUND", 1), ("CHAPTER_NOT_ACTIVE", 1), ("GENERATION_IN_PROGRESS", 0)])
+async def test_authoritative_rejection_schedules_one_recovery(monkeypatch, code, expected):
+    from types import SimpleNamespace
+    monkeypatch.setattr(routes, "get_settings", lambda: SimpleNamespace(chat_bound_run_admission_enabled=True))
+    monkeypatch.setattr(routes, "normalize_upstream_error", AsyncMock(return_value=SimpleNamespace(code=code)))
+    monkeypatch.setattr(routes, "public_error_response", lambda error, **kwargs: error.code)
+    repair = AsyncMock()
+    monkeypatch.setattr(chat_svc, "enqueue_run", repair)
+    lease = SimpleNamespace(aclose=AsyncMock())
+    result = await routes._relay_post_stream(
+        None, managed=SimpleNamespace(response=SimpleNamespace(status_code=409)),
+        lease=lease, binding=SimpleNamespace(run_id="run", turn_id="turn"),
+        context=SimpleNamespace(character_id=2), member_id=1,
+    )
+    assert result == code and repair.await_count == expected
+    lease.aclose.assert_awaited_once()
+
+
+@pytest.mark.parametrize("fence", ["end_requested_at", "completed_at", "run_closed"])
+async def test_local_admission_keeps_completion_fences(db_session_factory, monkeypatch, fence):
+    from types import SimpleNamespace
+    from app.models import CallFinalizationIntent, Character
+    _, identity, call, _ = await admitted(db_session_factory)
+    async with db_session_factory() as db:
+        uid = (await db.get(Character, identity.character_id)).character_uid
+        if fence == "run_closed":
+            (await db.get(ChatRunFinalization, identity.run_id)).close_without_settlement = True
+        else:
+            setattr(await db.get(CallFinalizationIntent, call.id), fence, NOW)
+        await db.commit()
+    monkeypatch.setattr("app.db.session.AsyncSessionLocal", db_session_factory)
+    monkeypatch.setattr(chat_svc, "get_settings", lambda: SimpleNamespace(chat_bound_run_admission_enabled=True))
+    with pytest.raises(HTTPException) as exc:
+        await chat_svc.ensure_run_for_call(identity.member_id, identity.character_id, uid, call.id)
+    assert exc.value.status_code == 409

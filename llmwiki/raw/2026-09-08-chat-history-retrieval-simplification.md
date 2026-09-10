@@ -16,12 +16,12 @@ tags:
   - "history"
   - "service-boundary"
 related_docs:
-  - "../decisions/ADR-0017-conversation-progression-ownership.md"
+  - "../decisions/ADR-0020-conversation-progression-ownership.md"
 verification: "corroborated"
 created_at: "2026-09-08"
 updated_at: "2026-09-08"
 ingested_into:
-  - "../decisions/ADR-0017-conversation-progression-ownership.md"
+  - "../decisions/ADR-0020-conversation-progression-ownership.md"
 ---
 # Raw Input
 

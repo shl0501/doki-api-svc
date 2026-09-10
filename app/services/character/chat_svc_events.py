@@ -1,0 +1,214 @@
+# Wire validation mirrors Chat C6 domain/run_event.py; no runtime cross-repo dependency.
+"""Immutable, bounded wire facts; never contain dialogue or request bodies."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+import hashlib
+import json
+
+MAX_EVENT_BYTES = 16 * 1024
+COMMON = {'eventId','eventKind','schemaVersion','ownerId','runId','characterUid','chapterUid','stateVersion','committedAt'}
+GENERATION = {'jobId','attempt','turnNo','terminalEventId','outcome','canonicalResultRef','segmentCount'}
+FAILURE = {'errorCode','retryable','committedTurnNo'}
+STATE = {'admissionClosed','status','turnLimit','usedTurns','assessedThroughTurn','cutoffTurn','contentRef'}
+
+
+def canonical_json(payload: dict) -> str:
+    return json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(',', ':'), allow_nan=False)
+
+
+def _integer(value, name):
+    if type(value) is not int or not 0 <= value <= 9_223_372_036_854_775_807:
+        raise ValueError(f'{name} must be a nonnegative integer')
+
+
+def _identifier(value, name):
+    if not isinstance(value, str) or not 1 <= len(value) <= 128:
+        raise ValueError(f'{name} must be a bounded identifier')
+
+
+@dataclass(frozen=True, slots=True)
+class RunEventV1:
+    _wire_json: str
+
+    @classmethod
+    def parse(cls, payload: dict) -> RunEventV1:
+        data = json.loads(canonical_json(payload))
+        supplied_digest = data.pop('digest', None)
+        if not isinstance(supplied_digest, str) or len(supplied_digest) != 64:
+            raise ValueError('run event digest is required')
+        kind = data.get('eventKind')
+        required = COMMON | (GENERATION if kind == 'GENERATION_TERMINAL' else STATE)
+        if kind == 'GENERATION_TERMINAL' and data.get('outcome') == 'FAILED':
+            required |= FAILURE
+        if kind not in {'GENERATION_TERMINAL', 'RUN_STATE'} or set(data) != required:
+            raise ValueError('unknown or missing run event fields')
+        if type(data['schemaVersion']) is not int or data['schemaVersion'] != 1:
+            raise ValueError('unsupported schema version')
+        for name in ('eventId','ownerId','runId','characterUid','chapterUid'):
+            _identifier(data[name], name)
+        _integer(data['stateVersion'], 'stateVersion')
+        try:
+            instant = datetime.fromisoformat(data['committedAt'].replace('Z', '+00:00'))
+            if instant.utcoffset() != timedelta(0):
+                raise ValueError('timestamp must be UTC')
+        except (TypeError, AttributeError) as error:
+            raise ValueError('invalid committedAt') from error
+        if kind == 'GENERATION_TERMINAL':
+            for name in ('attempt','turnNo','segmentCount'):
+                _integer(data[name], name)
+            for name in ('jobId','terminalEventId'):
+                _identifier(data[name], name)
+            if data['outcome'] not in {'READY','FAILED'}:
+                raise ValueError('invalid generation outcome')
+            reference = data['canonicalResultRef']
+            committed = data.get('committedTurnNo')
+            if data['outcome'] == 'FAILED':
+                _identifier(data['errorCode'], 'errorCode')
+                if type(data['retryable']) is not bool:
+                    raise ValueError('retryable must be boolean')
+                if committed is not None:
+                    _integer(committed, 'committedTurnNo')
+            has_result = data['outcome'] == 'READY' or committed is not None
+            expected = {k: data[k] for k in ('ownerId','runId','jobId','attempt','terminalEventId')}
+            if reference != (expected if has_result else None):
+                raise ValueError('canonical reference does not match event identity')
+        else:
+            if type(data['admissionClosed']) is not bool:
+                raise ValueError('admissionClosed must be boolean')
+            for name in ('usedTurns','assessedThroughTurn'):
+                _integer(data[name], name)
+            for name in ('turnLimit','cutoffTurn'):
+                if data[name] is not None:
+                    _integer(data[name], name)
+            _identifier(data['status'], 'status')
+            _identifier(data['contentRef'], 'contentRef')
+        digest = hashlib.sha256(canonical_json(data).encode('utf-8')).hexdigest()
+        if supplied_digest is not None and supplied_digest != digest:
+            raise ValueError('run event digest mismatch')
+        data['digest'] = digest
+        serialized = canonical_json(data)
+        if len(serialized.encode('utf-8')) > MAX_EVENT_BYTES:
+            raise ValueError('run event exceeds 16KiB')
+        return cls(serialized)
+
+    def to_wire(self) -> dict:
+        return json.loads(self._wire_json)
+
+
+class RunEventTransportError(Exception):
+    pass
+
+
+@dataclass(frozen=True, slots=True)
+class ClaimedRunEvent:
+    event: RunEventV1
+    claim_token: str
+    claim_deadline: datetime
+
+    def acknowledgement(self):
+        data = self.event.to_wire()
+        return dict(eventId=data['eventId'], claimToken=self.claim_token,
+                    schemaVersion=1, digest=data['digest'])
+
+
+async def _request(path, body, *, max_bytes=384 * 1024):
+    # Share the existing bounded authenticated REST transport and reserved
+    # finalization HTTP capacity; no additional HTTP connection pool.
+    from app.services.character.chat_svc_lifecycle import _request as request, LifecycleTransportError
+    try:
+        return await request(path, body, max_bytes=max_bytes)
+    except LifecycleTransportError as exc:
+        raise RunEventTransportError('run event transport unavailable') from exc
+
+
+async def claim_events(*, limit=20):
+    if type(limit) is not int or not 1 <= limit <= 20:
+        raise ValueError('claim limit must be 1..20')
+    body = await _request('/internal/run-events:claim', {'limit': limit})
+    try:
+        if set(body) != {'events'} or not isinstance(body['events'], list) or len(body['events']) > limit:
+            raise ValueError('invalid claim envelope')
+        result = []
+        for value in body['events']:
+            if set(value) != {'event', 'claimToken', 'claimDeadline'}:
+                raise ValueError('invalid event claim')
+            _identifier(value['claimToken'], 'claimToken')
+            deadline = datetime.fromisoformat(value['claimDeadline'].replace('Z', '+00:00'))
+            if deadline.utcoffset() != timedelta(0):
+                raise ValueError('claim deadline must be UTC')
+            result.append(ClaimedRunEvent(RunEventV1.parse(value['event']), value['claimToken'], deadline))
+        return result
+    except (ValueError, TypeError, KeyError, AttributeError) as exc:
+        raise RunEventTransportError('invalid run event claim') from exc
+
+
+async def ack_event(reference):
+    body = await _request('/internal/run-events:ack', reference)
+    if set(body) != {'acknowledged'} or type(body['acknowledged']) is not bool:
+        raise RunEventTransportError('invalid run event acknowledgement')
+    return body['acknowledged']
+
+
+async def release_event(reference, *, retry_after_seconds):
+    if type(retry_after_seconds) is not int or not 1 <= retry_after_seconds <= 60:
+        raise ValueError('release retry must be 1..60 seconds')
+    body = await _request('/internal/run-events:release', {
+        **reference, 'retryAfterSeconds': retry_after_seconds,
+    })
+    if set(body) != {'released'} or type(body['released']) is not bool:
+        raise RunEventTransportError('invalid run event release')
+    return body['released']
+
+
+REFERENCE_FIELDS = {'ownerId', 'runId', 'jobId', 'attempt', 'terminalEventId'}
+MANIFEST_FIELDS = REFERENCE_FIELDS | {'clientMessageId', 'turnNo', 'executionMode', 'kind'}
+
+
+def validate_manifest(manifest, event):
+    if not isinstance(manifest, dict) or set(manifest) != MANIFEST_FIELDS:
+        raise ValueError('invalid generation manifest fields')
+    for field in REFERENCE_FIELDS | {'clientMessageId'}:
+        if field != 'attempt':
+            _identifier(manifest[field], field)
+    if ({field: manifest[field] for field in REFERENCE_FIELDS}
+        != {field: event[field] for field in REFERENCE_FIELDS}):
+        raise ValueError('generation manifest identity conflicts')
+    if type(manifest['attempt']) is not int or not 1 <= manifest['attempt'] <= 2**31 - 1:
+        raise ValueError('generation manifest attempt invalid')
+    terminal = manifest['terminalEventId']
+    if (not terminal.isascii() or not terminal.isdecimal() or len(terminal) > 19
+        or not 0 < int(terminal) <= 2**63 - 1 or str(int(terminal)) != terminal):
+        raise ValueError('generation manifest terminal invalid')
+    _integer(manifest['turnNo'], 'turnNo')
+    if manifest['turnNo'] != event['turnNo']:
+        raise ValueError('generation manifest turn conflicts')
+    if manifest['executionMode'] not in {'inline', 'worker'} or manifest['kind'] not in {'OPENING', 'MESSAGE'}:
+        raise ValueError('generation manifest operation invalid')
+    if (manifest['kind'] == 'OPENING') != (manifest['turnNo'] == 0):
+        raise ValueError('generation manifest operation conflicts')
+
+
+async def resolve_events(events):
+    if not 1 <= len(events) <= 20:
+        raise ValueError('resolve batch must contain 1..20 events')
+    data = [event.to_wire() for event in events]
+    if any(item['eventKind'] != 'GENERATION_TERMINAL' for item in data):
+        raise ValueError('only generation receipts have manifests')
+    references = [{field: item[field] for field in REFERENCE_FIELDS} for item in data]
+    body = {'references': references}
+    if len({canonical_json(item) for item in references}) != len(references):
+        raise ValueError('duplicate manifest reference')
+    if len(canonical_json(body).encode('utf-8')) > 16 * 1024:
+        raise RunEventTransportError('resolve request exceeds byte bound')
+    response = await _request('/internal/run-events:resolve', body, max_bytes=64 * 1024)
+    try:
+        if (not isinstance(response, dict) or set(response) != {'manifests'}
+            or not isinstance(response['manifests'], list) or len(response['manifests']) != len(events)):
+            raise ValueError('invalid manifest envelope')
+        for manifest, item in zip(response['manifests'], data, strict=True):
+            validate_manifest(manifest, item)
+        return response['manifests']
+    except (ValueError, TypeError, KeyError) as exc:
+        raise RunEventTransportError('invalid canonical generation manifest') from exc

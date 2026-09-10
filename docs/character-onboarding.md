@@ -21,7 +21,7 @@ api-svc는 공유 DB 스키마, 읽기 경로와 복원 가능한 seed snapshot�
 > ⚠️ Contradiction: slot 생성 권위에는 독립적인 불일치가 남아 있다.
 >
 > 이 온보딩과 현재 backoffice의 `create_character()`는 backoffice가 모든 slot UID를 발급한다고
-> 설명하지만, [ADR-0017](../llmwiki/decisions/ADR-0017-conversation-progression-ownership.md) §8은
+> 설명하지만, [ADR-0017](../llmwiki/decisions/ADR-0020-conversation-progression-ownership.md) §8은
 > deploy seed가 slot을 만들고 backoffice는 내용만 동기화한다고 설명한다. 현재 생성 API와 seed
 > snapshot을 모두 유지하며, 별도 소유권 결정 없이 어느 쓰기 경로도 제거하지 않는다.
 
@@ -35,7 +35,7 @@ UID 전역 유일성, 알려진 stage, predecessor continuity와
 `member_chapter_settlement` 원장이다. chat-svc의 `user_id × characterUid` journey는 run 재개와
 전사 carryover 같은 엔진 내부 계산에 남지만 제품 진행의 정본은 아니다. chat-svc는 run 결과를
 판정하고 api-svc가 그 settlement를 멱등하게 반영한다. 이 소유권은 ADR-0015를 대체한
-[ADR-0017](../llmwiki/decisions/ADR-0017-conversation-progression-ownership.md)을 따른다.
+[ADR-0017](../llmwiki/decisions/ADR-0020-conversation-progression-ownership.md)을 따른다.
 
 ## 사용자 신뢰 경계
 

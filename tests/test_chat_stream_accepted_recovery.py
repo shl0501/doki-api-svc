@@ -90,7 +90,8 @@ async def test_real_relay_records_acceptance_before_consuming_later_frames(
             json={"message": "hello", "client_message_id": "live"},
         )
         assert response.status_code == 200
-        assert b"event: output_ready" in response.content
+        # The source is unavailable: acceptance remains durable, terminal is withheld.
+        assert b"event: output_ready" not in response.content
         assert observed == [("streaming", "job-1", 1, "inline", 1)]
         assert capacity.active == 0
     finally:

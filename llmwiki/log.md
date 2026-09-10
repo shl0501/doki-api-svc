@@ -25,6 +25,15 @@ updated_at: "2026-09-09"
 ---
 # LLMWiki Maintenance Log
 
+## 2026-09-10 — API Process Role Separation
+
+- [승인된 역할 분리](raw/2026-09-10-api-process-roles.md)를 ADR-0017과 API Capacity에 합성했다. HTTP 관찰자와 durable control 소비자의 수명, rollback 중 ACK 지속, fleet 총량 검증의 별도 책임을 기록했다.
+
+## 2026-09-09 — Chat-Owned Lifecycle Execution
+
+- [사용자 승인](raw/2026-09-09-chat-owned-lifecycle-execution.md)을 ADR-0017에 합성했다. API의 사업 상태 소유권과 공개 종료 완료 계약을 유지하면서 Chat의 영속 종료 명령·평가 대기·완료 claim과 ACK 경계를 명시했다.
+- migration 070의 명령·digest·ACK 상태를 schema와 ERD에 반영했다. 유한 이력 batch와 준비·실행 슬롯 분리, 미ACK 작업의 rollback 보존과 별도 원격 확인 절차를 기록했다.
+
 ## 2026-09-09 — Retryable Observer Capacity Rejection
 
 - [공유 용량 원문](raw/2026-09-08-api-shared-capacity.md)에 세션 관찰자 거절이 opening 502로 바뀌던 원인과 승인된 수정 범위를 추가하고 `docs/api-capacity.md`에 합성했다. 상한 거절의 재시도 메타데이터, 마지막 완료 확인, 영속 세션·종료 작업의 보존과 반복 종료의 멱등성을 기록했다.
@@ -34,20 +43,20 @@ updated_at: "2026-09-09"
 
 ## 2026-09-09 — Durable Chat Stream Reconciliation and Backlog Capacity
 
-- [승인된 복구·적체 범위](raw/2026-09-09-chat-stream-reconciliation-capacity.md)를 캡처하고 [ADR-0017](decisions/ADR-0017-conversation-progression-ownership.md)에 합성했다. 미완료 참조의 due 순서·fenced lease·누락 backoff, 닫힘을 확인한 뒤의 퇴역, 회원·캐릭터별 DB 상한을 기록했다.
+- [승인된 복구·적체 범위](raw/2026-09-09-chat-stream-reconciliation-capacity.md)를 캡처하고 [ADR-0017](decisions/ADR-0020-conversation-progression-ownership.md)에 합성했다. 미완료 참조의 due 순서·fenced lease·누락 backoff, 닫힘을 확인한 뒤의 퇴역, 회원·캐릭터별 DB 상한을 기록했다.
 - `docs/schema.sql`과 `docs/erd.html`에 migration 065의 네 컬럼, 두 CHECK와 세 index를 반영했다. claim을 drain하고 호환 reader를 준비하기 전에는 downgrade하지 않는 복구 경계를 함께 기록했다.
 - `docs/api-capacity.md`에 065 전 로컬 100명 시험의 180/180·800/800 성공 범위와 합성 provider 조건을 남겼다. 065 이후 과부하, 1,000명, 실제 provider 및 iOS 검증은 완료되지 않은 범위로 구분했다.
 
 ## 2026-09-08 — Shared API Capacity
 
-- [승인된 용량 범위](raw/2026-09-08-api-shared-capacity.md)를 캡처하고 [ADR-0017](decisions/ADR-0017-conversation-progression-ownership.md)에 합성했다. 이력 압력에서 보호되는 정산 예약분과 HTTP 관찰자 수명, 제공자 할당량의 명시적 강제 적용 조건을 기록했다.
+- [승인된 용량 범위](raw/2026-09-08-api-shared-capacity.md)를 캡처하고 [ADR-0017](decisions/ADR-0020-conversation-progression-ownership.md)에 합성했다. 이력 압력에서 보호되는 정산 예약분과 HTTP 관찰자 수명, 제공자 할당량의 명시적 강제 적용 조건을 기록했다.
 - `docs/api-capacity.md`에 설정, 모바일 오류 fixture, 프로세스 합산 검증과 스키마를 변경하지 않는 배포 범위를 기록했다.
 - 통합 검토에 따라 PostgreSQL 풀·연결·SQL·잠금·명령 제한과 정산 DB 작업·정리 제한을 추가했다. 기존 풀 5+10을 유지하고 claim·취소 drain·재시도 기록을 포함한 기본 lease 402.75초의 계산식을 기록했다. SQLite 경계 검사를 유지하고 별도 PostgreSQL 검증 DB가 필요한 검사를 분리했다.
 - 후속 독립 리뷰에서 invalidate 시간 초과가 본문의 취소를 덮어 polling이 계속되는 경계를 발견했다. 취소 상태를 정리 완료까지 보존하고, 정리 오류와 별개로 취소를 다시 전달한다. 실제 작업자 종료와 timeout·연결 오류 회귀를 추가했다.
 
 ## 2026-09-08 — Chat-Owned History Retrieval
 
-- [사용자 피드백과 선택](raw/2026-09-08-chat-history-retrieval-simplification.md)을 [ADR-0017](decisions/ADR-0017-conversation-progression-ownership.md)에 합성했다. 새 스트리밍 본문은 Chat에서 조회하고 API에는 기존 메시지 ID와 연결 정보만 유지한다.
+- [사용자 피드백과 선택](raw/2026-09-08-chat-history-retrieval-simplification.md)을 [ADR-0017](decisions/ADR-0020-conversation-progression-ownership.md)에 합성했다. 새 스트리밍 본문은 Chat에서 조회하고 API에는 기존 메시지 ID와 연결 정보만 유지한다.
 - 기존 정산 작업자의 완료 확인, 기존 본문·사진·통화 호환성, migration 060과 참조 데이터의 롤백 제약을 기록했다.
 - `docs/schema.sql`과 `docs/erd.html`에 참조 필드와 요청 식별값을 반영했다. 실제 배포와 기존 데이터 삭제는 이번 변경 범위에 포함하지 않는다.
 
@@ -174,7 +183,7 @@ LLM maintenance session의 연속성 기준이다. 최근 entry만 유지하고 
 
 ## 2026-09-07 — Durable Finalization
 
-- 사용자가 선택한 추천 범위를 [raw source](raw/2026-09-07-durable-call-finalization.md)에 기록하고 [ADR-0017](decisions/ADR-0017-conversation-progression-ownership.md)에 합성했다.
+- 사용자가 선택한 추천 범위를 [raw source](raw/2026-09-07-durable-call-finalization.md)에 기록하고 [ADR-0017](decisions/ADR-0020-conversation-progression-ownership.md)에 합성했다.
 - 메모리 예약과 정산 outbox에 관한 기존 문장을 현재 결정에 맞췄다. api-svc의 영속 pull 작업, 통화와 run의 내부 연결, DB 시각과 lease, 명시적 종료와 자동 정산의 구분을 명시했다.
 - 공개 iOS 완료 계약과 미연결 통화의 처리 한계를 기록하고, migration 059에 해당하는 스키마·ERD·API 문서를 갱신했다. ADR은 변경 검토를 위해 draft로 전환했다.
 - 문서 검증에서 기존 raw 문서의 로컬 임시 task-brief 링크가 끊어진 것을 확인하여, 동일 작업의 저장된 계획 문서로 연결을 고쳤다. 과거 원문 본문은 유지했다.

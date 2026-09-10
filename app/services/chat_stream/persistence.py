@@ -5,7 +5,7 @@ from datetime import datetime
 from enum import Enum
 from typing import Any
 
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.models.chatting.chat_stream_turn import ChatStreamTurn
@@ -173,6 +173,24 @@ async def _persist_terminal_locked(
 
     kind = _validate_terminal_operation(turn, event=frame.event, data=frame.data)
 
+    if frame.event == "failed" and frame.run_event is not None:
+        from app.services.character.chat_svc_events import RunEventV1
+        from app.services.conversation.run_event_application import (
+            ApplyOutcome, apply_run_event, receipt_matches_frame,
+        )
+        receipt = RunEventV1.parse(dict(frame.run_event))
+        data = receipt.to_wire()
+        if not receipt_matches_frame(data, frame, run_id=turn.chat_svc_run_id, member_id=turn.member_id):
+            raise InvalidTerminalEvent("failure receipt identity conflicts")
+        if data.get("committedTurnNo") is not None:
+            outcome = await apply_run_event(db, receipt)
+            if outcome not in (ApplyOutcome.APPLIED, ApplyOutcome.DUPLICATE):
+                return TerminalPersistenceOutcome.REJECTED
+            return (TerminalPersistenceOutcome.NEW if outcome == ApplyOutcome.APPLIED
+                    else TerminalPersistenceOutcome.REPLAY)
+    if frame.event == "failed" and frame.data.get("committedTurnNo") is not None and turn.committed_turn_no is None:
+        raise InvalidTerminalEvent("committed failure requires a canonical receipt")
+
     if frame.event == "failed":
         replay = turn.status == StreamTurnStatus.FAILED
         persisted = await ChatStreamLedger.record_terminal_failure(
@@ -190,6 +208,23 @@ async def _persist_terminal_locked(
         return TerminalPersistenceOutcome.NEW
 
     if turn.status == StreamTurnStatus.COMPLETED:
+        if frame.data.get('turnNo') is not None and turn.committed_turn_no not in (None, frame.data['turnNo']):
+            raise InvalidTerminalEvent("committed turn identity conflicts")
+        if frame.data.get('turnNo') is not None and turn.committed_turn_no is None:
+            count = len(_output_texts(frame.data))
+            skipped = await _skip_opening_history(db, turn, kind)
+            expected = 0 if skipped else count + (kind == StreamOperationKind.MESSAGE)
+            history = ChattingHistory
+            actual, first, last, bad_time = (await db.execute(select(
+                func.count(), func.min(history.chat_segment_index), func.max(history.chat_segment_index),
+                func.count().filter((history.chat_segment_index >= 0) & (
+                    (history.occurred_at != occurred_at) | history.occurred_at.is_(None))),
+            ).where(history.chat_stream_turn_id == turn.id))).one()
+            lower = None if skipped else (-1 if kind == StreamOperationKind.MESSAGE else 0)
+            upper = None if skipped else count - 1
+            if (actual, first, last, bad_time) != (expected, lower, upper, 0):
+                raise InvalidTerminalEvent("legacy completed history references conflict")
+            turn.committed_turn_no = frame.data['turnNo']
         return TerminalPersistenceOutcome.REPLAY
     if turn.status == StreamTurnStatus.FAILED:
         return TerminalPersistenceOutcome.REJECTED
@@ -201,7 +236,7 @@ async def _persist_terminal_locked(
             turn=turn,
             room=room,
             kind=kind,
-            texts=_output_texts(frame.data),
+            segment_count=len(_output_texts(frame.data)),
             occurred_at=occurred_at,
         )
     changed = await ChatStreamLedger.mark_terminal(
@@ -213,6 +248,8 @@ async def _persist_terminal_locked(
     )
     if not changed:
         raise InvalidTerminalEvent("OUTPUT_READY_TRANSITION_REJECTED")
+    if frame.data.get('turnNo') is not None:
+        turn.committed_turn_no = frame.data['turnNo']
     if kind is StreamOperationKind.MESSAGE:
         await finalization.request_terminal_check(db, turn=turn, turn_no=frame.data.get("turnNo"))
     return TerminalPersistenceOutcome.NEW
@@ -302,7 +339,7 @@ async def _insert_output_ready_history(
     turn: ChatStreamTurn,
     room: ChattingRoom,
     kind: StreamOperationKind,
-    texts: list[str],
+    segment_count: int,
     occurred_at: datetime,
 ) -> None:
     if kind is StreamOperationKind.MESSAGE:
@@ -319,7 +356,7 @@ async def _insert_output_ready_history(
         await db.flush()
 
     final_character_row: ChattingHistory | None = None
-    for segment_index, _output_text in enumerate(texts):
+    for segment_index in range(segment_count):
         final_character_row = ChattingHistory(
             chatting_room_id=room.id,
             sender_type="character",
@@ -330,7 +367,9 @@ async def _insert_output_ready_history(
             occurred_at=occurred_at,
         )
         db.add(final_character_row)
-        await db.flush()
+        if (segment_index + 1) % 256 == 0:
+            await db.flush()
+    await db.flush()
 
     assert final_character_row is not None
     await advance_last_chatting(db, room, final_character_row)
@@ -366,3 +405,36 @@ def _required_retryable(data: dict[str, object]) -> bool:
     if not isinstance(retryable, bool):
         raise InvalidTerminalEvent("FAILURE_RETRYABLE_INVALID")
     return retryable
+
+
+async def terminal_is_applied(
+    db: AsyncSession,
+    *,
+    turn_id: str,
+    frame: NormalizedStreamFrame,
+    member_id: int,
+    character_id: int,
+    run_id: str,
+) -> bool:
+    """Check the exact committed terminal identity before public delivery.
+
+    A sweep may skip a leased row, retire an absent request, or observe a newer
+    attempt. Its aggregate completion boolean cannot authorize this frame.
+    """
+    _validate_terminal_frame(frame)
+    turn = await db.get(ChatStreamTurn, turn_id)
+    if turn is None or (
+        turn.member_id, turn.character_id, turn.chat_svc_run_id,
+        turn.generation_job_id, turn.generation_attempt, turn.terminal_event_id,
+    ) != (
+        member_id, character_id, run_id,
+        frame.generation_job_id, frame.attempt, frame.event_id,
+    ):
+        return False
+    if frame.event == "output_ready":
+        return turn.status == StreamTurnStatus.COMPLETED
+    return (
+        turn.status == StreamTurnStatus.FAILED
+        and turn.failure_code == frame.data.get("errorCode")
+        and turn.failure_retryable is frame.data.get("retryable")
+    )

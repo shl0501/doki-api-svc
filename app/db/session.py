@@ -11,6 +11,8 @@ def create_application_engine(settings: Settings, *, url: str | None = None):
     parsed = make_url(url)
     options = dict(echo=settings.debug, hide_parameters=True, pool_pre_ping=True)
     if parsed.drivername == "postgresql+asyncpg":
+        options["pool_size"] = settings.db_pool_size
+        options["max_overflow"] = settings.db_max_overflow
         options["pool_timeout"] = settings.db_pool_timeout_seconds
         options["connect_args"] = {
             "timeout": settings.db_connect_timeout_seconds,
@@ -28,7 +30,7 @@ def create_application_engine(settings: Settings, *, url: str | None = None):
             options["pool_timeout"] = settings.db_pool_timeout_seconds
     else:
         raise ValueError("unsupported async database driver for finite DB deadlines")
-    # Do not increase pool_size/max_overflow: retain the existing 5 + 10 total.
+
     return create_async_engine(url, **options)
 
 

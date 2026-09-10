@@ -1,0 +1,921 @@
+"""Durable command delivery and completion application, independent of HTTP waiters."""
+
+import asyncio
+import copy
+import gc
+import hashlib
+import json
+import weakref
+from datetime import timedelta
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import func, select
+
+from app.models import (
+    ChatRunFinalization,
+    ChatStreamTurn,
+    ChattingHistory,
+    ChattingRoom,
+    MemberStageSettlement,
+)
+from app.models.character.character import Character
+from app.services.conversation import finalization as f
+from app.services.conversation import finalization_lifecycle as lifecycle
+from app.services.character.chat_svc_lifecycle import Completion
+from tests.services.test_call_finalization import NOW, seed
+
+pytestmark = pytest.mark.asyncio
+
+
+def digest(result):
+    return hashlib.sha256(
+        json.dumps(
+            result, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+        ).encode()
+    ).hexdigest()
+
+
+async def prepared(db):
+    _, identity, call = await seed(db)
+    await f.request_call_end(db, member_id=identity.member_id, call_id=call.id, now=NOW)
+    claim = await f.claim_due(db, now=NOW + timedelta(seconds=1), lease_seconds=90)
+    body = await lifecycle.prepare_command(
+        db, claim=claim, command_kind="FINALIZE", now=NOW + timedelta(seconds=2)
+    )
+    await db.commit()
+    return identity, call, claim, body
+
+
+async def completion_for(db, identity, body):
+    character_uid = await db.scalar(
+        select(Character.character_uid).where(Character.id == identity.character_id)
+    )
+    result = {
+        "kind": "SETTLED",
+        "status": "COMPLETED",
+        "turnLimit": 10,
+        "cutoffTurn": 1,
+        "assessedThroughTurn": 1,
+        "settlement": {"outcome": "PASS", "reasonCodes": ["GOOD"]},
+        "axes": {"familiarity": 14},
+    }
+    return Completion.model_validate(
+        {
+            "operationId": body["operationId"],
+            "claimToken": str(uuid4()),
+            "resultVersion": 1,
+            "resultDigest": digest(result),
+            "userId": str(identity.member_id),
+            "runId": identity.run_id,
+            "characterUid": str(character_uid),
+            "chapterUid": str(identity.stage_uid),
+            "commandKind": "FINALIZE",
+            "result": result,
+        }
+    )
+
+
+async def prepared_abandoned_close(db):
+    _, identity, call = await seed(db)
+    await f.request_run(db, run_id=identity.run_id, force=False, turn_no=1)
+    claim = await f.claim_due(db, now=NOW + timedelta(seconds=1), lease_seconds=90)
+    body = await lifecycle.prepare_command(
+        db,
+        claim=claim,
+        command_kind="CLOSE_WITHOUT_SETTLEMENT",
+        now=NOW + timedelta(seconds=2),
+    )
+    assert await lifecycle.mark_dispatched(
+        db,
+        claim=claim,
+        operation_id=body["operationId"],
+        now=NOW + timedelta(seconds=3),
+    )
+    await db.commit()
+    result = {
+        "kind": "CLOSED",
+        "status": "ABANDONED",
+        "turnLimit": 10,
+        "cutoffTurn": 1,
+        "assessedThroughTurn": 1,
+        "settlement": None,
+        "axes": None,
+    }
+    character_uid = await db.scalar(
+        select(Character.character_uid).where(Character.id == identity.character_id)
+    )
+    event = Completion.model_validate(
+        {
+            "operationId": body["operationId"],
+            "claimToken": str(uuid4()),
+            "resultVersion": 1,
+            "resultDigest": digest(result),
+            "userId": str(identity.member_id),
+            "runId": identity.run_id,
+            "characterUid": str(character_uid),
+            "chapterUid": str(identity.stage_uid),
+            "commandKind": "CLOSE_WITHOUT_SETTLEMENT",
+            "result": result,
+        }
+    )
+    return identity, call, event
+
+
+async def test_command_identity_survives_retry_and_changed_request_does_not_replace_it(
+    db,
+):
+    identity, _, claim, body = await prepared(db)
+    again = await lifecycle.prepare_command(
+        db,
+        claim=claim,
+        command_kind="CLOSE_WITHOUT_SETTLEMENT",
+        now=NOW + timedelta(seconds=3),
+    )
+    assert again == body
+    row = await db.get(ChatRunFinalization, identity.run_id)
+    assert row.lifecycle_request == body
+    assert row.lifecycle_dispatched_at is None
+
+
+async def test_accepted_command_releases_execution_but_never_completes_public_end(db):
+    identity, call, claim, body = await prepared(db)
+    assert await lifecycle.mark_dispatched(
+        db,
+        claim=claim,
+        operation_id=body["operationId"],
+        now=NOW + timedelta(seconds=3),
+    )
+    state = await f.read_call_state(db, call_id=call.id)
+    assert not state.completed and state.settlement is None
+    assert (
+        await f.claim_due(db, now=NOW + timedelta(seconds=4), lease_seconds=90) is None
+    )
+    row = await db.get(ChatRunFinalization, identity.run_id)
+    assert row.lease_token is None
+
+
+async def test_lost_acceptance_response_retries_same_immutable_command(db):
+    _, _, claim, body = await prepared(db)
+    await f.record_retry(
+        db,
+        claim=claim,
+        error_code="LIFECYCLE_SEND_FAILED",
+        now=NOW + timedelta(seconds=3),
+    )
+    retry = await f.claim_due(db, now=NOW + timedelta(seconds=20), lease_seconds=90)
+    assert (
+        await lifecycle.prepare_command(
+            db, claim=retry, command_kind="FINALIZE", now=NOW + timedelta(seconds=21)
+        )
+        == body
+    )
+
+
+async def test_completion_and_business_dedup_commit_together_and_replay_once(db):
+    identity, call, _, body = await prepared(db)
+    event = await completion_for(db, identity, body)
+    claim, already = await lifecycle.claim_completion(
+        db, event=event, now=NOW + timedelta(seconds=3), lease_seconds=90
+    )
+    assert claim is not None and not already
+    assert (
+        await lifecycle.apply_completion(
+            db, claim=claim, event=event, now=NOW + timedelta(seconds=4)
+        )
+        == "succeeded"
+    )
+    await db.commit()
+    again, already = await lifecycle.claim_completion(
+        db, event=event, now=NOW + timedelta(seconds=5), lease_seconds=90
+    )
+    assert again is None and already
+    assert (await f.read_call_state(db, call_id=call.id)).completed
+    assert await db.scalar(select(func.count()).select_from(MemberStageSettlement)) == 1
+    assert await db.scalar(select(func.count()).select_from(ChattingHistory)) == 1
+    row = await db.get(ChatRunFinalization, identity.run_id)
+    assert row.lifecycle_result_digest == event.resultDigest
+    assert row.lifecycle_request is None  # no retained completed request payload
+
+
+async def test_rolled_back_completion_remains_replayable(db):
+    identity, _, _, body = await prepared(db)
+    event = await completion_for(db, identity, body)
+    claim, _ = await lifecycle.claim_completion(
+        db, event=event, now=NOW + timedelta(seconds=3), lease_seconds=90
+    )
+    await db.commit()
+    await lifecycle.apply_completion(
+        db, claim=claim, event=event, now=NOW + timedelta(seconds=4)
+    )
+    await db.rollback()
+    assert await db.scalar(select(func.count()).select_from(MemberStageSettlement)) == 0
+    claim2, already = await lifecycle.claim_completion(
+        db, event=event, now=NOW + timedelta(seconds=95), lease_seconds=90
+    )
+    assert claim2 is not None and not already
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("userId", "999"),
+        ("runId", "wrong-run"),
+        ("operationId", "wrong-operation"),
+        ("chapterUid", str(uuid4())),
+        ("characterUid", str(uuid4())),
+    ],
+)
+async def test_foreign_stale_completion_cannot_take_ownership_or_apply(
+    db, field, value
+):
+    identity, _, original_claim, body = await prepared(db)
+    event = await completion_for(db, identity, body)
+    event = event.model_copy(update={field: value})
+    assert await lifecycle.claim_completion(
+        db, event=event, now=NOW + timedelta(seconds=3), lease_seconds=90
+    ) == (None, False)
+    row = await db.get(ChatRunFinalization, identity.run_id)
+    assert row.lease_token == original_claim.lease_token
+    assert await db.scalar(select(func.count()).select_from(MemberStageSettlement)) == 0
+
+
+async def test_malformed_result_digest_or_cursor_gap_is_not_closure_proof(db):
+    identity, _, _, body = await prepared(db)
+    event = await completion_for(db, identity, body)
+    malformed = copy.deepcopy(event.model_dump(mode="json"))
+    malformed["result"]["assessedThroughTurn"] = 0
+    malformed["resultDigest"] = digest(malformed["result"])
+    with pytest.raises(ValueError):
+        Completion.model_validate(malformed)
+    malformed = event.model_dump(mode="json")
+    malformed["resultDigest"] = "0" * 64
+    with pytest.raises(ValueError):
+        Completion.model_validate(malformed)
+
+
+async def test_lost_ack_response_leaves_durable_retry_after_effects_commit(db):
+    identity, _, _, body = await prepared(db)
+    event = await completion_for(db, identity, body)
+    claim, _ = await lifecycle.claim_completion(
+        db, event=event, now=NOW + timedelta(seconds=3), lease_seconds=90
+    )
+    await lifecycle.apply_completion(
+        db, claim=claim, event=event, now=NOW + timedelta(seconds=4)
+    )
+    await db.commit()
+    row = await db.get(ChatRunFinalization, identity.run_id)
+    assert row.lifecycle_ack_pending_token == event.claimToken
+    assert row.lifecycle_acknowledged_at is None
+    assert await lifecycle.pending_acknowledgements(db) == (event.acknowledgement(),)
+    await lifecycle.mark_acknowledged(
+        db, acknowledgement=event.acknowledgement(), now=NOW + timedelta(seconds=5)
+    )
+    await db.commit()
+    assert not await lifecycle.pending_acknowledgements(db)
+    assert row.lifecycle_ack_pending_token is None
+
+
+async def test_stale_ack_response_does_not_clear_a_new_claim_token(db):
+    identity, _, _, body = await prepared(db)
+    event = await completion_for(db, identity, body)
+    claim, _ = await lifecycle.claim_completion(
+        db, event=event, now=NOW + timedelta(seconds=3), lease_seconds=90
+    )
+    await lifecycle.apply_completion(
+        db, claim=claim, event=event, now=NOW + timedelta(seconds=4)
+    )
+    newer = event.model_copy(update={"claimToken": uuid4()})
+    assert await lifecycle.claim_completion(
+        db, event=newer, now=NOW + timedelta(seconds=5), lease_seconds=90
+    ) == (None, True)
+    await lifecycle.mark_acknowledged(
+        db, acknowledgement=event.acknowledgement(), now=NOW + timedelta(seconds=6)
+    )
+    row = await db.get(ChatRunFinalization, identity.run_id)
+    assert row.lifecycle_ack_pending_token == newer.claimToken
+    assert row.lifecycle_acknowledged_at is None
+
+
+async def test_consumer_reclaims_expired_ack_without_reapplying_business_effects(
+    db, db_session_factory, monkeypatch
+):
+    from app.services.character import chat_svc_lifecycle as transport
+
+    identity, _, _, body = await prepared(db)
+    original = await completion_for(db, identity, body)
+    claim, _ = await lifecycle.claim_completion(
+        db, event=original, now=NOW + timedelta(seconds=3), lease_seconds=90
+    )
+    assert await lifecycle.apply_completion(
+        db, claim=claim, event=original, now=NOW + timedelta(seconds=4)
+    ) == "succeeded"
+    await db.commit()
+    settlements = await db.scalar(select(func.count()).select_from(MemberStageSettlement))
+    history = await db.scalar(select(func.count()).select_from(ChattingHistory))
+
+    reclaimed = original.model_copy(update={"claimToken": uuid4()})
+    claims = 0
+    new_ack_sent = False
+    acknowledged = asyncio.Event()
+
+    async def claim_completions(*, limit):
+        nonlocal claims
+        assert limit == 1
+        claims += 1
+        return (reclaimed,) if claims == 1 else ()
+
+    async def acknowledge_references(references):
+        nonlocal new_ack_sent
+        assert len(references) == 1
+        reference = references[0]
+        if reference["claimToken"] == str(original.claimToken):
+            return ()  # Chat's original completion lease expired before this ACK.
+        assert reference["claimToken"] == str(reclaimed.claimToken)
+        new_ack_sent = True
+        return (reference["operationId"],)
+
+    original_flush = lifecycle.flush_acknowledgements
+
+    async def flush_acknowledgements(session_factory):
+        await original_flush(session_factory)
+        if new_ack_sent:
+            acknowledged.set()  # The successful ACK is now committed locally too.
+
+    monkeypatch.setattr(transport, "claim_completions", claim_completions)
+    monkeypatch.setattr(transport, "acknowledge_references", acknowledge_references)
+    monkeypatch.setattr(lifecycle, "flush_acknowledgements", flush_acknowledgements)
+    consumer = asyncio.create_task(
+        lifecycle.consume_completions(db_session_factory, poll_seconds=0.01)
+    )
+    try:
+        await asyncio.wait_for(acknowledged.wait(), 0.5)
+    finally:
+        consumer.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await consumer
+
+    db.expire_all()
+    row = await db.get(ChatRunFinalization, identity.run_id)
+    assert row.lifecycle_ack_pending_token is None
+    assert row.lifecycle_acknowledged_at is not None
+    assert await db.scalar(select(func.count()).select_from(MemberStageSettlement)) == settlements
+    assert await db.scalar(select(func.count()).select_from(ChattingHistory)) == history
+
+
+async def test_completion_consumer_metrics_measure_success_after_capacity_release(
+    db, db_session_factory, monkeypatch
+):
+    from app.services.character import chat_svc_lifecycle as transport
+    from app.services.conversation import finalization_worker as worker
+
+    worker.completion_events.clear()
+    identity, _, _, body = await prepared(db)
+    event = await completion_for(db, identity, body)
+    claims = 0
+    ack_committed = asyncio.Event()
+    ack_sent = False
+
+    async def claim_completions(*, limit):
+        nonlocal claims
+        assert limit == 1
+        claims += 1
+        return (event,) if claims == 1 else ()
+
+    async def acknowledge_references(references):
+        nonlocal ack_sent
+        ack_sent = True
+        return tuple(reference["operationId"] for reference in references)
+
+    original_flush = lifecycle.flush_acknowledgements
+
+    async def flush_acknowledgements(session_factory):
+        await original_flush(session_factory)
+        if ack_sent:
+            ack_committed.set()
+
+    monkeypatch.setattr(transport, "claim_completions", claim_completions)
+    monkeypatch.setattr(transport, "acknowledge_references", acknowledge_references)
+    monkeypatch.setattr(lifecycle, "flush_acknowledgements", flush_acknowledgements)
+    consumer = asyncio.create_task(
+        lifecycle.consume_completions(db_session_factory, poll_seconds=0.01)
+    )
+    try:
+        await asyncio.wait_for(ack_committed.wait(), 0.5)
+    finally:
+        consumer.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await consumer
+
+    metric = worker.completion_events[-1]
+    assert metric.purpose == "end" and metric.outcome == "succeeded"
+    assert metric.active == 0 and metric.waiting == 0
+    assert metric.acquire_wait_ms >= 0
+    assert metric.claim_ms >= 0
+    assert metric.execution_ms >= 0
+    assert worker._execution_budget().active == 0
+
+
+async def test_completion_consumer_cancellation_releases_capacity_and_records_owner(
+    db, db_session_factory, monkeypatch
+):
+    from app.services.character import chat_svc_lifecycle as transport
+    from app.services.conversation import finalization_worker as worker
+
+    worker.completion_events.clear()
+    identity, _, _, body = await prepared(db)
+    event = await completion_for(db, identity, body)
+    entered = asyncio.Event()
+
+    async def claim_completions(*, limit):
+        assert limit == 1
+        return (event,)
+
+    async def blocked_apply(*args, **kwargs):
+        entered.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(transport, "claim_completions", claim_completions)
+    monkeypatch.setattr(lifecycle, "apply_completion", blocked_apply)
+    consumer = asyncio.create_task(
+        lifecycle.consume_completions(db_session_factory, poll_seconds=0.01)
+    )
+    await asyncio.wait_for(entered.wait(), 0.5)
+    consumer.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await consumer
+
+    metric = worker.completion_events[-1]
+    assert metric.purpose == "end" and metric.outcome == "cancelled"
+    assert metric.reason == "completion_apply_cancelled"
+    assert metric.active == 0 and metric.waiting == 0
+    assert worker._execution_budget().active == 0
+
+
+async def test_completion_consumer_apply_error_releases_capacity_and_records_error(
+    db, db_session_factory, monkeypatch
+):
+    from app.services.character import chat_svc_lifecycle as transport
+    from app.services.conversation import finalization_worker as worker
+
+    worker.completion_events.clear()
+    identity, _, _, body = await prepared(db)
+    event = await completion_for(db, identity, body)
+    claims = 0
+
+    async def claim_completions(*, limit):
+        nonlocal claims
+        assert limit == 1
+        claims += 1
+        return (event,) if claims == 1 else ()
+
+    async def failed_apply(*args, **kwargs):
+        raise RuntimeError("synthetic completion apply failure")
+
+    monkeypatch.setattr(transport, "claim_completions", claim_completions)
+    monkeypatch.setattr(lifecycle, "apply_completion", failed_apply)
+    consumer = asyncio.create_task(
+        lifecycle.consume_completions(db_session_factory, poll_seconds=0.01)
+    )
+    try:
+        async with asyncio.timeout(0.5):
+            while not worker.completion_events:
+                await asyncio.sleep(0)
+    finally:
+        consumer.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await consumer
+
+    metric = worker.completion_events[-1]
+    assert metric.purpose == "end" and metric.outcome == "error"
+    assert metric.reason == "completion_apply_error"
+    assert metric.active == 0 and metric.waiting == 0
+    assert worker._execution_budget().active == 0
+
+
+async def test_generation_pending_is_committed_before_release_and_lost_response_is_safe(
+    db_session_factory, monkeypatch
+):
+    from app.services.character import chat_svc_lifecycle as transport
+    from app.services.chat_stream.reconcile_schedule import SweepResult
+    from app.services.conversation import finalization_worker as worker
+
+    async with db_session_factory() as db:
+        identity, _, _, body = await prepared(db)
+        event = await completion_for(db, identity, body)
+
+    async def unfinished(*_args, **_kwargs):
+        return SweepResult(True, NOW + timedelta(seconds=30))
+
+    release_started = False
+
+    async def lost_release(references):
+        nonlocal release_started
+        assert references == (event.acknowledgement(),)
+        async with db_session_factory() as fresh:
+            row = await fresh.get(ChatRunFinalization, identity.run_id)
+            assert row.state == "pending"
+            assert row.last_error_code == "GENERATION_PENDING"
+            assert row.lease_token is None
+            assert row.lifecycle_result_digest is None
+            assert row.lifecycle_ack_pending_token is None
+        release_started = True
+        raise transport.LifecycleTransportError("lost response")
+
+    monkeypatch.setattr(worker, "_completed_turns_available", unfinished)
+    monkeypatch.setattr(transport, "release_references", lost_release)
+    assert not await lifecycle._process_completion(db_session_factory, event)
+    assert release_started
+
+    async with db_session_factory() as db:
+        row = await db.get(ChatRunFinalization, identity.run_id)
+        assert row.state == "pending"
+        assert row.last_error_code == "GENERATION_PENDING"
+        assert row.lifecycle_result_digest is None
+        assert row.lifecycle_ack_pending_token is None
+        assert await db.scalar(
+            select(func.count()).select_from(MemberStageSettlement)
+        ) == 0
+        assert await db.scalar(select(func.count()).select_from(ChattingHistory)) == 0
+
+
+async def test_distinct_completion_consumers_share_fixed_budget_and_release_all_capacity(
+    db_session_factory, monkeypatch
+):
+    from app.config import get_settings
+    from app.services.character import chat_svc_lifecycle as transport
+    from app.services.conversation import finalization_worker as worker
+
+    async with db_session_factory() as db:
+        identity, _, _, body = await prepared(db)
+        original = await completion_for(db, identity, body)
+
+    monkeypatch.setattr(get_settings(), "call_finalization_concurrency", 4)
+    monkeypatch.setattr(worker, "_execution", None)
+    monkeypatch.setattr(worker, "_execution_loop", None)
+    remaining = [
+        original.model_copy(update={"operationId": f"unknown-{index}"})
+        for index in range(4)
+    ]
+    entered = asyncio.Queue()
+    release = asyncio.Event()
+    active = maximum = 0
+
+    async def claim_completions(*, limit):
+        assert limit == 1
+        return (remaining.pop(),) if remaining else ()
+
+    async def process_completion(_factory, event, *, attempt):
+        nonlocal active, maximum
+        attempt.purpose = "end"
+        active += 1
+        maximum = max(maximum, active)
+        await entered.put(event.operationId)
+        try:
+            await release.wait()
+            return False
+        finally:
+            active -= 1
+
+    async def no_ack(_references):
+        pytest.fail("unknown completions must not be acknowledged")
+
+    monkeypatch.setattr(transport, "claim_completions", claim_completions)
+    monkeypatch.setattr(transport, "acknowledge_references", no_ack)
+    monkeypatch.setattr(lifecycle, "_process_completion", process_completion)
+    consumers = [
+        asyncio.create_task(
+            lifecycle.consume_completions(db_session_factory, poll_seconds=0.01)
+        )
+        for _ in range(4)
+    ]
+    observed = set()
+    try:
+        for _ in range(4):
+            observed.add(await asyncio.wait_for(entered.get(), 1))
+        assert len(observed) == 4 and maximum == 4
+        release.set()
+        async with asyncio.timeout(1):
+            while active:
+                await asyncio.sleep(0)
+    finally:
+        release.set()
+        for consumer in consumers:
+            consumer.cancel()
+        await asyncio.gather(*consumers, return_exceptions=True)
+
+    budget = worker._execution_budget()
+    assert not remaining and active == 0
+    assert budget.active == 0 and budget.waiting == 0
+
+
+async def test_parallel_receivers_send_one_ack_batch_inside_shared_capacity(
+    db_session_factory, monkeypatch
+):
+    from app.config import get_settings
+    from app.services.character import chat_svc_lifecycle as transport
+    from app.services.conversation import finalization_worker as worker
+
+    async with db_session_factory() as db:
+        identity, _, _, body = await prepared(db)
+        event = await completion_for(db, identity, body)
+        claim, _ = await lifecycle.claim_completion(
+            db, event=event, now=NOW + timedelta(seconds=3), lease_seconds=90
+        )
+        assert await lifecycle.apply_completion(
+            db, claim=claim, event=event, now=NOW + timedelta(seconds=4)
+        ) == "succeeded"
+        await db.commit()
+
+    monkeypatch.setattr(get_settings(), "call_finalization_concurrency", 4)
+    monkeypatch.setattr(worker, "_execution", None)
+    monkeypatch.setattr(worker, "_execution_loop", None)
+    release = asyncio.Event()
+    all_transport_active = asyncio.Event()
+    ack_committed = asyncio.Event()
+    active = maximum = ack_requests = 0
+
+    async def hold_transport():
+        nonlocal active, maximum
+        active += 1
+        maximum = max(maximum, active)
+        if active == 4:
+            all_transport_active.set()
+        try:
+            await release.wait()
+        finally:
+            active -= 1
+
+    async def acknowledge_references(references):
+        nonlocal ack_requests
+        ack_requests += 1
+        assert references == (event.acknowledgement(),)
+        await hold_transport()
+        return (event.operationId,)
+
+    async def claim_completions(*, limit):
+        assert limit == 1
+        await hold_transport()
+        return ()
+
+    monkeypatch.setattr(transport, "acknowledge_references", acknowledge_references)
+    monkeypatch.setattr(transport, "claim_completions", claim_completions)
+    original_flush = lifecycle.flush_acknowledgements
+
+    async def flush_acknowledgements(session_factory):
+        await original_flush(session_factory)
+        if ack_requests:
+            ack_committed.set()
+
+    monkeypatch.setattr(lifecycle, "flush_acknowledgements", flush_acknowledgements)
+    consumers = [
+        asyncio.create_task(
+            lifecycle.consume_completions(
+                db_session_factory,
+                poll_seconds=0.01,
+                flush_acks=index == 0,
+            )
+        )
+        for index in range(4)
+    ]
+    try:
+        await asyncio.wait_for(all_transport_active.wait(), 1)
+        budget = worker._execution_budget()
+        assert active == maximum == budget.active == 4
+        assert ack_requests == 1
+        release.set()
+        await asyncio.wait_for(ack_committed.wait(), 1)
+        async with asyncio.timeout(1):
+            while active:
+                await asyncio.sleep(0)
+    finally:
+        release.set()
+        for consumer in consumers:
+            consumer.cancel()
+        await asyncio.gather(*consumers, return_exceptions=True)
+
+    assert ack_requests == 1
+    assert worker._execution_budget().active == 0
+
+
+async def test_unknown_completion_event_is_released_from_consumer_memory(
+    db_session_factory, monkeypatch
+):
+    from app.services.character import chat_svc_lifecycle as transport
+
+    async with db_session_factory() as db:
+        identity, _, _, body = await prepared(db)
+        original = await completion_for(db, identity, body)
+    holder = [original.model_copy(update={"operationId": "unknown-operation"})]
+    retained = weakref.ref(holder[0])
+    claimed_empty = asyncio.Event()
+
+    async def claim_completions(*, limit):
+        assert limit == 1
+        if holder:
+            return (holder.pop(),)
+        claimed_empty.set()
+        return ()
+
+    async def no_ack(_references):
+        pytest.fail("unknown completion must not be acknowledged")
+
+    monkeypatch.setattr(transport, "claim_completions", claim_completions)
+    monkeypatch.setattr(transport, "acknowledge_references", no_ack)
+    consumer = asyncio.create_task(
+        lifecycle.consume_completions(
+            db_session_factory, poll_seconds=0.01, flush_acks=False
+        )
+    )
+    try:
+        await asyncio.wait_for(claimed_empty.wait(), 1)
+        gc.collect()
+        assert retained() is None
+    finally:
+        consumer.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await consumer
+
+
+async def test_receiver_can_win_before_acceptance_response_without_reopening_call(db):
+    identity, call, sender, body = await prepared(db)
+    event = await completion_for(db, identity, body)
+    receiver, _ = await lifecycle.claim_completion(
+        db, event=event, now=NOW + timedelta(seconds=3), lease_seconds=90
+    )
+    assert receiver is not None
+    assert (
+        await lifecycle.apply_completion(
+            db, claim=receiver, event=event, now=NOW + timedelta(seconds=4)
+        )
+        == "succeeded"
+    )
+    assert not await lifecycle.mark_dispatched(
+        db,
+        claim=sender,
+        operation_id=body["operationId"],
+        now=NOW + timedelta(seconds=5),
+    )
+    assert (await f.read_call_state(db, call_id=call.id)).completed
+
+
+async def test_verified_abandoned_close_converges_after_end_promotes_request_version(db):
+    identity, call, event = await prepared_abandoned_close(db)
+    row = await db.get(ChatRunFinalization, identity.run_id)
+    dispatched_version = row.request_version
+    pending = await f.request_call_end(
+        db,
+        member_id=identity.member_id,
+        call_id=call.id,
+        now=NOW + timedelta(seconds=4),
+    )
+    assert not pending.completed
+    assert row.request_version > dispatched_version and row.force_finalize
+
+    claim, applied = await lifecycle.claim_completion(
+        db, event=event, now=NOW + timedelta(seconds=5), lease_seconds=90
+    )
+    assert claim is not None and not applied
+    assert await lifecycle.apply_completion(
+        db, claim=claim, event=event, now=NOW + timedelta(seconds=6)
+    ) == "succeeded"
+    await db.commit()
+
+    state = await f.read_call_state(db, call_id=call.id)
+    assert state.completed and state.settlement is None
+    assert await db.scalar(select(func.count()).select_from(MemberStageSettlement)) == 0
+    assert await db.scalar(select(func.count()).select_from(ChattingHistory)) == 1
+    assert row.state == "succeeded" and row.close_without_settlement
+    assert row.lifecycle_result_digest == event.resultDigest
+
+
+async def test_verified_abandoned_close_waits_for_pending_accepted_reference(db):
+    identity, call, event = await prepared_abandoned_close(db)
+    room = await db.scalar(select(ChattingRoom))
+    db.add(
+        ChatStreamTurn(
+            member_id=identity.member_id,
+            character_id=identity.character_id,
+            chatting_room_id=room.id,
+            video_chatting_id=call.id,
+            client_message_id="accepted-before-close",
+            user_message="",
+            chat_svc_run_id=identity.run_id,
+            status="pending",
+            reconcile_available_at=NOW + timedelta(seconds=30),
+        )
+    )
+    await db.flush()
+    claim, _ = await lifecycle.claim_completion(
+        db, event=event, now=NOW + timedelta(seconds=4), lease_seconds=90
+    )
+
+    assert await lifecycle.apply_completion(
+        db, claim=claim, event=event, now=NOW + timedelta(seconds=5)
+    ) == "deferred"
+    row = await db.get(ChatRunFinalization, identity.run_id)
+    assert row.state == "pending"
+    assert row.last_error_code == "GENERATION_PENDING"
+    assert row.lifecycle_result_digest is None
+    assert row.lifecycle_ack_pending_token is None
+    assert await db.scalar(select(func.count()).select_from(ChattingHistory)) == 0
+
+
+async def test_end_after_acked_abandoned_close_is_idempotent_and_unjudged(db):
+    identity, call, event = await prepared_abandoned_close(db)
+    claim, _ = await lifecycle.claim_completion(
+        db, event=event, now=NOW + timedelta(seconds=4), lease_seconds=90
+    )
+    assert await lifecycle.apply_completion(
+        db, claim=claim, event=event, now=NOW + timedelta(seconds=5)
+    ) == "succeeded"
+    await lifecycle.mark_acknowledged(
+        db, acknowledgement=event.acknowledgement(), now=NOW + timedelta(seconds=6)
+    )
+    await db.commit()
+    assert call.status == "active"
+
+    state = await f.request_call_end(
+        db,
+        member_id=identity.member_id,
+        call_id=call.id,
+        now=NOW + timedelta(seconds=7),
+    )
+    repeated = await f.request_call_end(
+        db,
+        member_id=identity.member_id,
+        call_id=call.id,
+        now=NOW + timedelta(seconds=8),
+    )
+    assert state.completed and repeated == state and state.settlement is None
+    assert await db.scalar(select(func.count()).select_from(MemberStageSettlement)) == 0
+    assert await db.scalar(select(func.count()).select_from(ChattingHistory)) == 1
+
+
+async def test_unverified_finite_close_flags_do_not_bypass_legacy_end_guard(db):
+    _, identity, call = await seed(db)
+    row = await db.get(ChatRunFinalization, identity.run_id)
+    row.state = "succeeded"
+    row.close_without_settlement = True
+    row.completed_at = NOW
+    await db.flush()
+
+    state = await f.request_call_end(
+        db,
+        member_id=identity.member_id,
+        call_id=call.id,
+        now=NOW + timedelta(seconds=1),
+    )
+    assert not state.completed and state.settlement is None
+    assert call.status == "active"
+    assert await db.scalar(select(func.count()).select_from(ChattingHistory)) == 0
+
+
+async def test_pending_durable_command_uses_short_delivery_after_flag_rollback(
+    db, db_session_factory, monkeypatch
+):
+    from app.config import get_settings
+    from app.services.conversation import finalization_worker as worker
+    from app.services.character import chat_svc
+    from app.services.character import chat_svc_lifecycle as transport
+
+    identity, call, claim, body = await prepared(db)
+    await f.record_retry(
+        db, claim=claim, error_code="LOST_RESPONSE", now=NOW + timedelta(seconds=3)
+    )
+    retry = await f.claim_due(db, now=NOW + timedelta(seconds=20), lease_seconds=90)
+    await db.commit()
+    monkeypatch.setattr(get_settings(), "chat_lifecycle_commands_enabled", False)
+    sent = []
+
+    async def accept(member_id, run_id, request):
+        sent.append((member_id, run_id, request))
+        return "WAITING_ASSESSMENT"
+
+    async def forbidden(*args, **kwargs):
+        raise AssertionError("a durable command cannot fall back to blocking finalize")
+
+    monkeypatch.setattr(transport, "send_command", accept)
+    monkeypatch.setattr(chat_svc, "finalize_run", forbidden)
+    assert await worker.process_claim(db_session_factory, retry) == "deferred"
+    assert sent == [(identity.member_id, identity.run_id, body)]
+    await db.refresh(call)
+    assert call.status == "active"
+
+
+async def test_failed_remote_acceptance_stays_retryable_and_observable(
+    db, db_session_factory, monkeypatch
+):
+    from app.services.character import chat_svc_lifecycle as transport
+
+    identity, _, claim, _ = await prepared(db)
+
+    async def failed(*args, **kwargs):
+        return "FAILED"
+
+    monkeypatch.setattr(transport, "send_command", failed)
+    assert await lifecycle.dispatch_claim(db_session_factory, claim) == "retry"
+    row = await db.get(ChatRunFinalization, identity.run_id, populate_existing=True)
+    assert row.lifecycle_dispatched_at is None
+    assert row.last_error_code == "LIFECYCLE_REMOTE_FAILED"
+    assert row.state == "pending"

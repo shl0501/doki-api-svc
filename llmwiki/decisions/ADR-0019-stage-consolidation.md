@@ -17,7 +17,7 @@ source_refs:
   - kind: "raw"
     path: "llmwiki/raw/2026-09-08-stage-consolidation.md"
 related_docs:
-  - "ADR-0017-conversation-progression-ownership.md"
+  - "ADR-0020-conversation-progression-ownership.md"
   - "ADR-0016-clip-stage-sets.md"
 verification: "corroborated"
 created_at: "2026-09-08"

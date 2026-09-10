@@ -34,7 +34,7 @@ backend2의 사람·LLM 공용 knowledge portal이다. 작업 의도에 맞는 �
 | 미디어 저장·S3 key·CDN·업로드 경로 | [ADR-0007 S3 / CDN Media Key Structure](decisions/ADR-0007-s3-media-key-structure.md) |
 | 미디어 태그·추천 매핑·프로필 슬롯(usage_type) | [ADR-0010 Media-level Tagging and Profile usage_type](decisions/ADR-0010-media-tagging-and-profile-usage.md) |
 | 캐릭터 채팅·페르소나·LLM 파이프라인 | [ADR-0008 Character Chat Port](decisions/ADR-0008-character-chat-port.md), [ADR-0009 Bubble Segmentation](decisions/ADR-0009-reply-bubble-segmentation.md), [CONTRACT-0001](contracts/CONTRACT-0001-conversation-send-message.md) |
-| 스트리밍 참조 복구·적체 상한·정산 용량 | [ADR-0017 Conversation Progression Ownership](decisions/ADR-0017-conversation-progression-ownership.md), `docs/api-capacity.md` |
+| 스트리밍 참조 복구·적체 상한·정산 용량 | [ADR-0020 Conversation Progression Ownership](decisions/ADR-0020-conversation-progression-ownership.md), `docs/api-capacity.md` |
 | 캐릭터 음성 매핑·통화 세션 `voiceId`·voice-svc Voice UUID | [ADR-0018 Character Voice Mapping](decisions/ADR-0018-character-voice-id-uuid.md) |
 | API 표면 계약 확인 | `docs/api-spec.html`, `docs/implementation-status.html` |
 | 결제·PG·빌링키·본인인증 변경 | [ADR-0017 PortOne Payment Integration](decisions/ADR-0017-portone-payment-integration.md) |

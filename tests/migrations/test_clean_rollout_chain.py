@@ -146,6 +146,17 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     assert shorts_order["down_revision"] == identity["revision"]
 
     assert len(_heads()) == 1, f"head 가 갈라졌다: {_heads()}"
+    lifecycle = _migration("070_chat_lifecycle_commands.py")
+    assert lifecycle["down_revision"] == shorts_order["revision"]
+    receipts = _migration("071_chat_run_event_receipts.py")
+    assert receipts["down_revision"] == lifecycle["revision"]
+    committed = _migration("072_committed_turn_marker.py")
+    assert committed["down_revision"] == receipts["revision"]
+    control = _migration("073_run_control_projection.py")
+    assert control["down_revision"] == committed["revision"]
+    recovery = _migration("074_generation_recovery_due.py")
+    assert recovery["down_revision"] == control["revision"]
+    assert _heads() == [recovery["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

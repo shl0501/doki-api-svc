@@ -20,6 +20,9 @@ class Settings(BaseSettings):
 
     app_name: str = "dokilabs-backend"
     debug: bool = True
+    api_process_role: Literal["http", "control", "combined"] = "combined"
+    api_fleet_budget_manifest: str | None = None
+    api_fleet_process_group: str | None = None
 
     postgres_host: str = "localhost"
     postgres_port: int = 5432
@@ -28,7 +31,9 @@ class Settings(BaseSettings):
     postgres_db: str = "dokilabs"
 
     # Bound checkout, connection setup, server SQL/locks and network commands.
-    # Keep SQLAlchemy's existing pool size 5 and overflow 10.
+    # Defaults preserve the existing pool; fleet roles may allocate smaller pools.
+    db_pool_size: int = Field(default=5, ge=1)
+    db_max_overflow: int = Field(default=10, ge=0)
     db_pool_timeout_seconds: float = Field(default=2.0, gt=0, allow_inf_nan=False)
     db_connect_timeout_seconds: float = Field(default=3.0, gt=0, allow_inf_nan=False)
     db_statement_timeout_seconds: float = Field(default=5.0, ge=0.001, allow_inf_nan=False)
@@ -104,6 +109,8 @@ class Settings(BaseSettings):
     chat_svc_base_url: str = ""
     chat_svc_internal_token: str = ""
     chat_svc_timeout_seconds: float = Field(default=3.0, gt=0, allow_inf_nan=False)
+    # Chat batch endpoint가 먼저 배포되고 과거 결과 크기를 확인한 뒤 켠다.
+    chat_history_batch_enabled: bool = False
 
     #: 사용자 활동 기록(event_log). 기본은 꺼 둔다 — 켜기 전까지 record() 는
     #: 큐가 없어 즉시 반환하므로 어디서 불러도 비용이 없다.
@@ -128,17 +135,35 @@ class Settings(BaseSettings):
     chat_rest_max_waiters: int = Field(default=32, ge=0)
     chat_rest_wait_seconds: float = Field(default=0.25, gt=0, allow_inf_nan=False)
     call_finalization_concurrency: int = Field(default=2, ge=1)
+    chat_receipt_reserved_slot_enabled: bool = False
     call_finalization_max_observers: int = Field(default=128, ge=1)
+    # Durable lifecycle command transport rollout; legacy calls remain default.
+    chat_lifecycle_commands_enabled: bool = False
 
     # --- chat-svc 대화 SSE 중계 ---
     # 운영 스트림 라우트를 열지 여부. 기본은 꺼 둔다 — 마이그레이션만 먼저 올리고
     # 카나리로 확인한 뒤 켠다. 꺼져 있으면 :stream 라우트가 404 다.
     chat_stream_enabled: bool = False
+    # Enable only with process-owned Chat generation and compatible reconnect clients.
+    chat_stream_bounded_relay_enabled: bool = False
+    # Requires migration 074 and compatible Chat events; accepted work drains after disabling.
+    chat_event_driven_recovery_enabled: bool = False
+    chat_bound_run_admission_enabled: bool = False
+    chat_run_events_enabled: bool = False
+    chat_stream_relay_max_frames: int = Field(default=32, ge=1)
+    chat_stream_relay_max_bytes: int = Field(default=65_536, ge=1)
+    chat_stream_relay_process_max_bytes: int = Field(default=8_388_608, ge=1)
+    chat_stream_relay_max_age_seconds: float = Field(default=10.0, gt=0, allow_inf_nan=False)
+    chat_stream_relay_send_timeout_seconds: float = Field(default=5.0, gt=0, allow_inf_nan=False)
     # SSE 프레임 하나를 버퍼링할 최대 바이트. JSON 파싱 전에 자른다.
     chat_stream_max_frame_bytes: int = 262_144
     chat_stream_shutdown_grace_seconds: float = 5.0
     # 프로세스 하나가 동시에 물고 있을 다운스트림 스트림 수. 넘으면 503 이다.
     chat_stream_max_concurrent_streams: int = 100
+    chat_stream_max_preparing_requests: int | None = Field(default=None, ge=1)
+    chat_stream_max_active_streams: int | None = Field(default=None, ge=1)
+    # 전체 요청 소유권 안에서 run 연결을 기다릴 수 있는 준비 요청 상한.
+    chat_stream_max_binding_waiters: int = Field(default=32, ge=1)
     # 프로세스/replica 수와 무관한 회원·캐릭터별 영속 미완료 참조 상한.
     chat_stream_max_unfinished_per_pair: int = Field(default=64, ge=1)
     # 공유 httpx 풀. 다운스트림 스트림 수를 모두 담을 수 있어야 한다.
@@ -356,6 +381,10 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_security_settings(self) -> "Settings":
+        if self.chat_event_driven_recovery_enabled and not (
+            self.chat_run_events_enabled and self.chat_lifecycle_commands_enabled and self.chat_history_batch_enabled
+        ):
+            raise ValueError("CHAT_EVENT_DRIVEN_RECOVERY_ENABLED requires run events, lifecycle commands and batch history")
         if self.db_lock_timeout_seconds > self.db_statement_timeout_seconds:
             raise ValueError("DB_LOCK_TIMEOUT_SECONDS must not exceed DB_STATEMENT_TIMEOUT_SECONDS")
         if self.db_statement_timeout_seconds >= self.db_command_timeout_seconds:
@@ -375,6 +404,8 @@ class Settings(BaseSettings):
         if (self.chat_rest_short_concurrency + self.chat_history_lookup_concurrency
                 + self.chat_finalization_http_concurrency > self.chat_rest_http_max_connections):
             raise ValueError("finite REST lane totals must fit CHAT_REST_HTTP_MAX_CONNECTIONS")
+        if self.chat_receipt_reserved_slot_enabled and self.call_finalization_concurrency < 2:
+            raise ValueError("CHAT_RECEIPT_RESERVED_SLOT_ENABLED requires at least 2 control slots")
         if self.call_finalization_concurrency > self.chat_finalization_http_concurrency:
             raise ValueError("CALL_FINALIZATION_CONCURRENCY must fit finalization HTTP reserve")
         if self.terms_consent_version < 1:
@@ -412,6 +443,14 @@ class Settings(BaseSettings):
             )
         if self.credit_bonus_expire_days < 0:
             raise ValueError("CREDIT_BONUS_EXPIRE_DAYS must not be negative")
+        for phase_limit in (self.chat_stream_max_preparing_requests, self.chat_stream_max_active_streams):
+            if phase_limit is not None and phase_limit > self.chat_stream_max_concurrent_streams:
+                raise ValueError("stream phase capacity exceeds total request capacity")
+        if self.chat_stream_max_binding_waiters > self.chat_stream_max_concurrent_streams:
+            raise ValueError(
+                "CHAT_STREAM_MAX_BINDING_WAITERS must not exceed "
+                "CHAT_STREAM_MAX_CONCURRENT_STREAMS"
+            )
 
         if self.debug:
             return self

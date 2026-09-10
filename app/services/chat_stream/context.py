@@ -34,9 +34,9 @@ async def get_or_create_stream_room(
     )
 
 
-async def resolve_stream_context(
-    db: AsyncSession, *, member_id: int, character_ref: str
-) -> StreamContext:
+async def resolve_stream_character(
+    db: AsyncSession, *, character_ref: str
+) -> Character:
     identity = (
         Character.id == int(character_ref)
         if character_ref.isdigit()
@@ -51,6 +51,13 @@ async def resolve_stream_context(
     # 채팅을 내보낼지는 값이다 — 우리가 가진 챕터 사본의 모양이 아니다(ADR-0017).
     if not character.chat_enabled:
         raise ChatStreamNotAvailable(character.id)
+    return character
+
+
+async def resolve_stream_context(
+    db: AsyncSession, *, member_id: int, character_ref: str
+) -> StreamContext:
+    character = await resolve_stream_character(db, character_ref=character_ref)
     from app.services.conversation.finalization import lock_pair
     await lock_pair(db, member_id, character.id)
     room = await get_or_create_stream_room(

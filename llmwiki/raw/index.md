@@ -20,23 +20,26 @@ updated_at: "2026-09-09"
 | Source | 설명 |
 |---|---|
 | [backend2 reconstruction and Phase A session](2026-07-09-backend2-reconstruction-and-phase-a.md) | backend2 재구축·ERD v2·로그인 영속화·Phase A CRUD API 결정의 원문 근거이며 ADR-0001~0004로 합성됨 |
-| [Task 7 production debug gate review](2026-07-15-task-7-debug-gate-review.md) | Task 7 conversation dev 폴백의 운영 보안 게이트와 회귀 테스트 요구를 기록한 review constraint |
-| [Chat v1 handle contract gap](2026-07-15-chat-v1-handle-contract-gap.md) | 안드로이드 표시명 lowercase를 핸들로 쓰는 크로스레포 커플링 — 두 번째 캐릭터 전 해소 필요 |
 | [Chat v1.1 bubble split Task 1 intent](2026-07-15-chat-v1-1-bubble-split-task-1.md) | LLM 응답 세그먼트 저장과 `replies[]` 응답 계약 전환의 구현 의도 |
-| [Deploy roles manifest contract](2026-08-31-deploy-roles-manifest-contract.md) | 태스크 정의 소유권 Terraform→CD 이관에서 api-svc가 갖게 된 `deploy/roles.yaml` 배포 계약의 결정 근거 |
-| [Moderation router registration gap](2026-09-01-moderation-router-registration.md) | moderation 라우터 등록 누락 수정과 서비스 내 `db.commit()` vs ADR-0006 충돌 기록 |
-| [models/video boundary decision](2026-09-01-models-video-boundary.md) | models/video 해체 — 카탈로그 모델은 character/, 통화 세션 레코드는 chatting/으로 양 트리 동시 이동 |
-| [chat-svc REST transport consolidation](2026-09-01-chat-svc-rest-transport-consolidation.md) | chat_svc.py의 흩어진 HTTP 호출부를 `ChatSvcRest`로 통합 — lifespan 별도 클라이언트·모듈 setter 주입·None-계약 유지 결정 |
+| [Chat v1 Android-Backend Character Handle Contract Gap](2026-07-15-chat-v1-handle-contract-gap.md) | 안드로이드 표시명 lowercase를 핸들로 쓰는 크로스레포 커플링 — 두 번째 캐릭터 전 해소 필요 |
+| [Task 7 Production Debug Gate Review Constraint](2026-07-15-task-7-debug-gate-review.md) | Task 7 conversation dev 폴백의 운영 보안 게이트와 회귀 테스트 요구를 기록한 review constraint |
 | [Chat slot authority contradiction and integrated readiness boundary](2026-09-07-chat-slot-authority-and-readiness-reconciliation.md) | slot 생성 writer에 관한 backoffice와 ADR-0017의 충돌, flexible authoring, current-catalog readiness, 두 schema head와 FREE_CHAT-only runtime 경계를 기록한 근거다. |
-| [Opening audio moved to voice-svc (D2)](2026-09-07-opening-audio-voice-svc-uuid.md) | 저작 오프닝 mp3를 voice-svc `opening_assets` 소유·`voice-svc/public/openings/<uuid>.mp3` CDN 공개로 옮기고 `audioRef` UUID를 api-svc가 voice-svc로 풀기로 한 결정(ADR-0007 합성) |
-| [Durable call finalization scope](2026-09-07-durable-call-finalization.md) | 기존 iOS 완료 계약을 유지하는 영속 정산 범위와 동시성 제약을 ADR-0017에 반영했다. |
-| [Chat history retrieval simplification](2026-09-08-chat-history-retrieval-simplification.md) | 새 본문은 Chat에서 조회하고 API에는 이력 참조만 유지하는 선택과 기존 데이터·정산 계약의 보존 범위를 기록했다. |
-| [Opening synthesis + publish; openingAssetId](2026-09-07-opening-synthesis-publish-and-opening-asset-id.md) | D2 후속: 오프닝 mp3를 voice-svc 일반 합성 파이프라인(`POST /tts/openings`)으로 만들고 backoffice publish로 발행, `opening_assets`는 발행 기록으로 축소, chat-svc 참조 이름 `audioRef`→`openingAssetId`(api-svc는 전환기 두 이름 읽기) |
-| [Character voice mapping as a Voice UUID column](2026-09-08-character-voice-id-uuid.md) | 1:1 자리표시자 `voice` 표와 레거시 `voice_set` 컬럼을 은퇴시키고 voice-svc Voice UUID를 `character.voice_id`(nullable=자막 폴백)에 직접 두며, chat-svc 세션 pin 키를 `voiceSet`→`voiceId`로 바꾼 사용자 결정(ADR-0018 합성) |
-
-| [Stage and Chapter Business Identity](2026-09-08-stage-consolidation.md) | stage와 chapter의 동일성, stage 기준 통합 및 점검 전환에 대한 사용자 결정. |
+| [Durable Call Finalization Scope](2026-09-07-durable-call-finalization.md) | 기존 iOS 완료 계약을 유지하는 영속 정산 범위와 동시성 제약을 ADR-0017에 반영했다. |
+| [Authored opening audio moved to voice-svc ownership; audioRef becomes an opening asset UUID](2026-09-07-opening-audio-voice-svc-uuid.md) | 저작 오프닝 mp3를 voice-svc `opening_assets` 소유·`voice-svc/public/openings/<uuid>.mp3` CDN 공개로 옮기고 `audioRef` UUID를 api-svc가 voice-svc로 풀기로 한 결정(ADR-0007 합성) |
+| [Opening audio is produced by the regular TTS pipeline and published; chat-svc names the reference openingAssetId](2026-09-07-opening-synthesis-publish-and-opening-asset-id.md) | D2 후속: 오프닝 mp3를 voice-svc 일반 합성 파이프라인(`POST /tts/openings`)으로 만들고 backoffice publish로 발행, `opening_assets`는 발행 기록으로 축소, chat-svc 참조 이름 `audioRef`→`openingAssetId`(api-svc는 전환기 두 이름 읽기) |
+| [API Shared Capacity and Finalization Runner](2026-09-08-api-shared-capacity.md) | 이 raw 문서는 `ingested` 상태다. |
+| [Drop the api-svc voice table; character.voice_id stores the voice-svc Voice UUID](2026-09-08-character-voice-id-uuid.md) | 1:1 자리표시자 `voice` 표와 레거시 `voice_set` 컬럼을 은퇴시키고 voice-svc Voice UUID를 `character.voice_id`(nullable=자막 폴백)에 직접 두며, chat-svc 세션 pin 키를 `voiceSet`→`voiceId`로 바꾼 사용자 결정(ADR-0018 합성) |
+| [Chat History Retrieval Simplification](2026-09-08-chat-history-retrieval-simplification.md) | 새 본문은 Chat에서 조회하고 API에는 이력 참조만 유지하는 선택과 기존 데이터·정산 계약의 보존 범위를 기록했다. |
 | [Legacy Persona Loader Cleanup](2026-09-08-legacy-persona-loader-cleanup.md) | 이 raw 문서는 `ingested` 상태다. |
-
+| [Stage and Chapter Business Identity](2026-09-08-stage-consolidation.md) | stage와 chapter의 동일성, stage 기준 통합 및 점검 전환에 대한 사용자 결정. |
+| [Chat-Owned Lifecycle Execution](2026-09-09-chat-owned-lifecycle-execution.md) | 이 raw 문서는 `pending` 상태다. |
+| [Durable Chat Stream Reconciliation and Backlog Capacity](2026-09-09-chat-stream-reconciliation-capacity.md) | 이 raw 문서는 `ingested` 상태다. |
+| [Deploy roles manifest contract (deploy/roles.yaml)](2026-08-31-deploy-roles-manifest-contract.md) | 태스크 정의 소유권 Terraform→CD 이관에서 api-svc가 갖게 된 `deploy/roles.yaml` 배포 계약의 결정 근거 |
+| [chat-svc REST transport consolidated into ChatSvcRest with lifespan-shared client](2026-09-01-chat-svc-rest-transport-consolidation.md) | chat_svc.py의 흩어진 HTTP 호출부를 `ChatSvcRest`로 통합 — lifespan 별도 클라이언트·모듈 setter 주입·None-계약 유지 결정 |
+| [models/video dissolved — catalog models to character/, session record to chatting/](2026-09-01-models-video-boundary.md) | models/video 해체 — 카탈로그 모델은 character/, 통화 세션 레코드는 chatting/으로 양 트리 동시 이동 |
+| [Moderation router registration gap and service-level commit conflict](2026-09-01-moderation-router-registration.md) | moderation 라우터 등록 누락 수정과 서비스 내 `db.commit()` vs ADR-0006 충돌 기록 |
 | [API Shared Capacity and Finalization Runner](2026-09-08-api-shared-capacity.md) | 공유 HTTP 예약분, 정산 실행 경로, 제공자 제한과 모바일 오류 계약의 보존 범위를 기록했다. |
 | [Durable Chat Stream Reconciliation and Backlog Capacity](2026-09-09-chat-stream-reconciliation-capacity.md) | 미완료 Chat 참조의 영속 스케줄·회원과 캐릭터별 적체 상한·신뢰된 오류 경계 및 로컬 부하 검증 한계를 기록했다. |
 | [PortOne PG migration and Danal identity verification](2026-09-09-portone-pg-migration.md) | 나이스페이 직연동 철수와 포트원 V2 전면 이전, 다날 휴대폰 본인인증 추가의 원문 근거이며 ADR-0017 로 합성됨 |
+
+| [API Process Role Separation](2026-09-10-api-process-roles.md) | HTTP 관찰자와 durable control 소비자의 역할 및 총량 검증 경계를 ADR-0017에 합성했다. |
