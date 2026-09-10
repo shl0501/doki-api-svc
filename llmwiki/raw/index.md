@@ -9,7 +9,7 @@ source_refs:
     path: "llmwiki/raw/2026-07-09-backend2-reconstruction-and-phase-a.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-09-09"
+updated_at: "2026-09-10"
 ---
 # Raw Sources
 
@@ -40,3 +40,4 @@ updated_at: "2026-09-09"
 | [API Shared Capacity and Finalization Runner](2026-09-08-api-shared-capacity.md) | 공유 HTTP 예약분, 정산 실행 경로, 제공자 제한과 모바일 오류 계약의 보존 범위를 기록했다. |
 | [Durable Chat Stream Reconciliation and Backlog Capacity](2026-09-09-chat-stream-reconciliation-capacity.md) | 미완료 Chat 참조의 영속 스케줄·회원과 캐릭터별 적체 상한·신뢰된 오류 경계 및 로컬 부하 검증 한계를 기록했다. |
 | [PortOne PG migration and Danal identity verification](2026-09-09-portone-pg-migration.md) | 나이스페이 직연동 철수와 포트원 V2 전면 이전, 다날 휴대폰 본인인증 추가의 원문 근거이며 ADR-0017 로 합성됨 |
+| [Non-streaming turn path dead under inline generation](2026-09-10-nonstream-turn-dead-in-inline.md) | `POST /conversations/{id}/messages` 가 inline 배포에서 502 로 죽어 있다 — 스트림 경로만 살아 있고 앱은 그쪽을 쓴다 |

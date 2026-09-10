@@ -16,12 +16,12 @@ tags:
   - "raw"
   - "payment"
 related_docs:
-  - "../decisions/ADR-0017-portone-payment-integration.md"
+  - "../decisions/ADR-0020-portone-payment-integration.md"
 verification: "corroborated"
 created_at: "2026-09-09"
 updated_at: "2026-09-09"
 ingested_into:
-  - "../decisions/ADR-0017-portone-payment-integration.md"
+  - "../decisions/ADR-0020-portone-payment-integration.md"
 ---
 # PortOne PG migration and Danal identity verification
 

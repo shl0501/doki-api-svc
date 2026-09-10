@@ -37,7 +37,7 @@ backend2의 사람·LLM 공용 knowledge portal이다. 작업 의도에 맞는 �
 | 스트리밍 참조 복구·적체 상한·정산 용량 | [ADR-0017 Conversation Progression Ownership](decisions/ADR-0017-conversation-progression-ownership.md), `docs/api-capacity.md` |
 | 캐릭터 음성 매핑·통화 세션 `voiceId`·voice-svc Voice UUID | [ADR-0018 Character Voice Mapping](decisions/ADR-0018-character-voice-id-uuid.md) |
 | API 표면 계약 확인 | `docs/api-spec.html`, `docs/implementation-status.html` |
-| 결제·PG·빌링키·본인인증 변경 | [ADR-0017 PortOne Payment Integration](decisions/ADR-0017-portone-payment-integration.md) |
+| 결제·PG·빌링키·본인인증 변경 | [ADR-0020 PortOne Payment Integration](decisions/ADR-0020-portone-payment-integration.md) |
 | wiki 문서 작성·유지보수 | [Policy](policy.md), [Maintenance Log](log.md) |
 
 ## Knowledge Areas

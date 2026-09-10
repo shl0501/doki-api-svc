@@ -1,6 +1,6 @@
 ---
 schema_version: "llmwiki-1.0"
-id: "ADR-0017"
+id: "ADR-0020"
 type: "decision"
 title: "PortOne V2 as the Payment Gateway, with Danal Identity Verification"
 description: "Route all payments through PortOne V2 instead of a direct PG integration, verify results by server-side lookup rather than by trusting the client, and add Danal phone identity verification on a separate channel"
