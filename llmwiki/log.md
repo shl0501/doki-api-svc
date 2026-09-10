@@ -21,9 +21,17 @@ source_refs:
     path: "llmwiki/raw/2026-07-09-backend2-reconstruction-and-phase-a.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-09-09"
+updated_at: "2026-09-10"
 ---
 # LLMWiki Maintenance Log
+
+## 2026-09-10 — Call Speaker Mute and Turn Voice Replay
+
+- [사용자·설계 결정](raw/2026-09-10-call-speaker-toggle-and-voice-replay.md)을 캡처하고 CONTRACT-0003 을 신설했다. 커밋된 스트림 턴의 voice-svc 저장 WAV 를 매니페스트·파트 두 엔드포인트로 중계하며, signed URL 을 도입하지 않고 호출자 Bearer 아래 바이트를 넘긴다(ADR-0007 유예 유지). 소유권은 `resolve_owned_turn` 이 공용으로 판정하고, 오프닝이 `turn_no` 0 을 커밋하므로 준비 여부는 `is None` 으로만 본다.
+- 스피커 토글은 클라이언트 음소거 전용이라 전송 계약을 바꾸지 않는다. CONTRACT-0001 에는 `tts_client_id` 가 없으면 서버가 언제나 mp3 를 합성한다는 기존 규칙을 스피커 상태와 무관하다는 문장과 함께 명시했다 — 합성이 늘 일어나야 다시 듣기 자산이 남는다.
+- 같은 문서에서 기존 drift 를 보정했다. 요청 예시의 `tts_client_id`·`stage` 와 응답 예시의 `audio_url` 이 코드에는 있는데 문서에 없었다. 와이어 동작을 바꾸지 않는 누락 보정으로 기록했다.
+- `docs/api-capacity.md` 에 재생 클라이언트가 `CHAT_REST_SHORT_CONCURRENCY`·`CHAT_REST_HTTP_MAX_CONNECTIONS` 를 opening 해석과 공유하고 제한 시간이 10초라는 사실을 추가했다. 상한 값은 바꾸지 않았으며 실부하 계측은 하지 않았다.
+- 검증하지 못한 것: prod 는 `RQC_TEXT_ONLY_BETA=true` 라 재생할 소리 자체가 없어 실사용 확인이 불가능하다. iOS 이식은 사용자 결정에 따라 후속이다.
 
 ## 2026-09-10 — API Process Role Separation
 

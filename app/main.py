@@ -25,6 +25,7 @@ from app.services.chat_stream.relay_observer import RelayLimits
 from app.services.common.capacity import CapacityBudgets, install_budgets
 from app.services.common.fleet_startup import validate_startup_fleet
 from app.services.chat_stream.opening_audio import OpeningAudioResolver
+from app.services.conversation_voice.voice_assets import VoiceDeliveryClient
 from app.services.chat_stream.upstream import ChatSvcUpstream
 
 
@@ -95,6 +96,15 @@ async def lifespan(app: FastAPI):
             logger.info(
                 "opening audio resolver disabled — VOICE_SERVICE_URL/TOKEN unset; "
                 "UUID openings stream with audioUrl null"
+            )
+        # 커밋된 턴의 저장된 음성 재생도 같은 REST 풀·같은 자격을 쓴다. 이쪽은 캐시하지
+        # 않는다 — 자산 본문은 바이트라 프로세스에 들고 있을 물건이 아니다.
+        voice_delivery = VoiceDeliveryClient(rest_client, settings)
+        app.state.voice_delivery_client = voice_delivery
+        if not voice_delivery.configured:
+            logger.info(
+                "voice replay disabled — VOICE_SERVICE_URL/TOKEN unset; "
+                "turn voice endpoints answer 503"
             )
         worker = FinalizationWorker(
             AsyncSessionLocal, poll_seconds=settings.call_finalization_poll_seconds,

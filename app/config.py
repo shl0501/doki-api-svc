@@ -123,6 +123,14 @@ class Settings(BaseSettings):
     voice_service_timeout_seconds: float = Field(default=1.5, gt=0, allow_inf_nan=False)
     #: 해석 실패(404·장애)를 다시 묻지 않는 시간. 성공은 UUID 가 불변이라 프로세스 수명 동안 캐시한다.
     opening_audio_negative_cache_seconds: float = 30.0
+    #: 커밋된 스트림 턴의 저장된 음성을 다시 듣는 경로(`…/turns/{id}/voice`)가 voice-svc 배달
+    #: 원장·자산 본문을 부를 때의 제한. 오프닝(1.5초)보다 길다 — 오프닝은 통화를 막지 않으려고
+    #: 일찍 끊고 자막으로 내려가지만, 재생은 사용자가 결과를 기다리는 요청이라 끊으면 실패다.
+    voice_asset_timeout_seconds: float = Field(default=10.0, gt=0, allow_inf_nan=False)
+    #: 자산 한 개의 바이트 상한. voice-svc 가 잘못 답해도 프로세스 메모리를 삼키지 않게 막는다.
+    voice_asset_max_bytes: int = Field(default=16 * 1024 * 1024, ge=1)
+    #: 재생 응답의 `Cache-Control: private, max-age`. 커밋된 턴의 자산은 불변이라 길게 잡는다.
+    voice_replay_cache_seconds: int = Field(default=3600, ge=0)
     # 턴 하나는 대사 생성이 끝나야 해서 훨씬 길다.
     call_finalization_poll_seconds: float = Field(default=1.0, gt=0, allow_inf_nan=False)
     chat_svc_turn_timeout_seconds: float = Field(default=45.0, gt=0, allow_inf_nan=False)

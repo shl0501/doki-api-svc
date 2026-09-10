@@ -9,7 +9,7 @@ source_refs:
     path: "llmwiki/raw/2026-07-09-backend2-reconstruction-and-phase-a.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-09-09"
+updated_at: "2026-09-10"
 ---
 # Raw Sources
 
@@ -43,3 +43,4 @@ updated_at: "2026-09-09"
 | [PortOne PG migration and Danal identity verification](2026-09-09-portone-pg-migration.md) | 나이스페이 직연동 철수와 포트원 V2 전면 이전, 다날 휴대폰 본인인증 추가의 원문 근거이며 ADR-0017 로 합성됨 |
 
 | [API Process Role Separation](2026-09-10-api-process-roles.md) | HTTP 관찰자와 durable control 소비자의 역할 및 총량 검증 경계를 ADR-0017에 합성했다. |
+| [Client-side call speaker mute and turn voice replay relayed from voice-svc stored assets](2026-09-10-call-speaker-toggle-and-voice-replay.md) | 스피커 토글은 클라이언트 음소거 전용이고 서버 합성은 그대로 두며, 커밋된 스트림 턴은 signed URL 없이 voice-svc 저장 자산을 호출자 Bearer 아래 `audio/wav` 로 중계해 다시 듣는 결정(CONTRACT-0003·CONTRACT-0001 합성) |

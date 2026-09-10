@@ -17,14 +17,17 @@ applies_to:
 source_refs:
   - kind: "raw"
     path: "llmwiki/raw/2026-07-15-chat-v1-handle-contract-gap.md"
+  - kind: "raw"
+    path: "llmwiki/raw/2026-09-10-call-speaker-toggle-and-voice-replay.md"
   - kind: "test"
     path: "tests/routes/test_conversations_send.py"
 related_docs:
   - "../decisions/ADR-0008-character-chat-port.md"
   - "../decisions/ADR-0009-reply-bubble-segmentation.md"
+  - "CONTRACT-0003-conversation-turn-voice-replay.md"
 verification: "corroborated"
 created_at: "2026-07-15"
-updated_at: "2026-08-03"
+updated_at: "2026-09-10"
 review_after: "2027-01-15"
 ---
 # Contract
@@ -38,7 +41,14 @@ review_after: "2027-01-15"
 ## Stable Behavior
 
 - `character_ref`: 전부 숫자면 character id, 아니면 `character.handle`로 해석. 미해석 시 404.
-- Request: `{"message": "<text>"}` — 빈 문자열/공백만이면 422.
+- Request: `{"message": "<text>", "tts_client_id": null, "stage": 1}` —
+  `message` 가 빈 문자열/공백만이면 422. 나머지 둘은 선택이며 아래 두 줄이 의미다.
+- `tts_client_id`: 앱이 스트리밍 게이트웨이에 연 음성 채널 id. **있으면 서버가 mp3 를 만들지
+  않는다**(4초 넘게 걸리는데 그 경우 앱이 쓰지 않는다). capability 라서 로그에 남기지 않는다.
+  없으면 서버는 항상 mp3 를 합성한다 — 클라이언트 스피커가 꺼져 있어도 마찬가지다. 스피커는
+  클라이언트 음소거 전용이라 요청에 실리지 않는다.
+- `stage`(기본 `ClipStage.DEFAULT`): 이번 통화의 관계 단계(ADR-0015). 단계마다 의상·장소가
+  통째로 달라 이 값이 없으면 대기 영상과 반응·발화의 단계가 어긋난다. 허용값 밖이면 422.
 - Response `201 Created`:
 
 ```json
@@ -48,6 +58,7 @@ review_after: "2027-01-15"
   "model": "gemini-3.1-pro-preview",
   "audio_media_key": "",
   "video_media_key": "",
+  "audio_url": "https://.../reply.mp3",
   "playback": {
     "mood": "good",
     "reaction": {"clip_key": "smile", "url": "https://.../original.mp4", "title": "미소", "mood": "good", "mood_from": null},
@@ -69,6 +80,16 @@ review_after: "2027-01-15"
 - `message_id`는 각 세그먼트의 `chatting_history.id` — 이력 GET과 같은 식별자 공간.
 - `audio_media_key`/`video_media_key`는 예약 필드 — v1은 항상 빈 문자열, 클라이언트는 빈 값이면
   미디어 재생을 스킵한다.
+- `audio_url`은 응답을 읽는 mp3다. `tts_client_id`가 있거나 TTS 미설정·실패면 `null`이고
+  클라이언트는 무음으로 재생한다. 재생 길이는 싣지 않는다 — 클라이언트가 로드하며 얻은 값으로
+  발화 영상의 왕복 구간을 맞춘다(글자 수 추정보다 정확하다).
+  이 폴백 경로의 턴은 스트림 턴 id가 없으므로 [CONTRACT-0003](CONTRACT-0003-conversation-turn-voice-replay.md)
+  의 다시 듣기를 쓸 수 없고, `audio_url`이 있을 때만 클라이언트가 그 주소로 다시 튼다.
+
+- 문서 이력: 2026-09-10 이전의 이 문서는 요청 예시에서 `tts_client_id`·`stage`를, 응답 예시에서
+  `audio_url`을 빠뜨리고 있었다. 세 필드 모두 코드에는 그전부터 있었으므로
+  (`app/api/schemas/conversation.py`) 코드 기준으로 채웠다.
+  필드 추가가 아니라 누락 보정이며 와이어 동작을 바꾸지 않는다.
 - `playback`은 이번 턴의 통화 화면 재생 계획이다. `reaction` → `speaking` → `followup` 순으로
   재생하고 `mood` 무드의 idle 풀로 돌아간다. 각 자리는 해당 역할의 클립이 없으면 `null`이고
   클라이언트는 그 단계를 건너뛴다. 등록된 클립이 아예 없는 캐릭터면 `playback` 자체가 `null`이다.
@@ -137,6 +158,7 @@ review_after: "2027-01-15"
 ## Related Documents
 
 - [ADR-0008](../decisions/ADR-0008-character-chat-port.md), [ADR-0009](../decisions/ADR-0009-reply-bubble-segmentation.md)
+- [CONTRACT-0003](CONTRACT-0003-conversation-turn-voice-replay.md) — 같은 통화 턴의 음성 다시 듣기.
 
 ## Open Questions
 
