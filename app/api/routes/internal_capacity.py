@@ -33,4 +33,5 @@ async def read_capacity(request: Request, x_rqc_internal_token: str | None = Hea
     )
     from app.services.conversation.completion_diagnostics import snapshot as pending_snapshot
     from app.services.conversation.receipt_diagnostics import snapshot as receipt_snapshot
-    return snapshot | {"receipt_phases": receipt_snapshot(), "completion_pending": pending_snapshot(), "observed_at": datetime.now(UTC).isoformat().replace("+00:00", "Z")}
+    from app.services.conversation.completion_phase_diagnostics import snapshot as completion_snapshot
+    return snapshot | {"completion_phases": completion_snapshot(), "receipt_phases": receipt_snapshot(), "completion_pending": pending_snapshot(), "observed_at": datetime.now(UTC).isoformat().replace("+00:00", "Z")}

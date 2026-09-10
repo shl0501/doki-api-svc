@@ -27,6 +27,8 @@ from app.services.conversation.finalization_types import (
 )
 from app.services.conversation.lifecycle_types import LifecyclePurpose
 
+from app.services.conversation import completion_phase_diagnostics as phase_metrics
+
 logger = logging.getLogger(__name__)
 
 
@@ -325,7 +327,7 @@ async def release_deferred_completion(session_factory, *, claim, event):
     if not eligible:
         return False
     try:
-        released = await transport.release_references((event.acknowledgement(),))
+        released = await phase_metrics.observe("release", transport.release_references((event.acknowledgement(),)))
     except transport.LifecycleTransportError:
         logger.warning("lifecycle.release_failed error_type=LifecycleTransportError")
         return False
@@ -436,11 +438,12 @@ async def _process_completion(session_factory, event, *, attempt=None):
     trace, trace_token = diagnostics.start_trace()
     claim = None
     try:
-        async with worker._session(session_factory) as db:
-            claim, applied = await claim_completion(
-                db, event=event, now=worker.now(), lease_seconds=120
-            )
-            await db.commit()
+        with phase_metrics.phase('local_claim'):
+            async with worker._session(session_factory) as db:
+                claim, applied = await claim_completion(
+                    db, event=event, now=worker.now(), lease_seconds=120
+                )
+                await db.commit()
         if applied:
             return True
         if claim is None:
@@ -454,20 +457,20 @@ async def _process_completion(session_factory, event, *, attempt=None):
             attempt.outcome = "error"
             attempt.reason = "completion_apply_error"
         judged = event.result.kind == "SETTLED"
-        if not await worker._begin_closed_reconciliation(
+        if not await phase_metrics.observe('closed_reconciliation', worker._begin_closed_reconciliation(
             session_factory, claim, judged=judged
-        ):
+        )):
             if attempt is not None:
                 attempt.outcome = "lease_lost"
                 attempt.reason = "completion_lease_lost"
             return False
-        sweep = await worker._completed_turns_available(
+        sweep = await phase_metrics.observe('readiness', worker._completed_turns_available(
             session_factory, claim, confirmed_closed=True
-        )
+        ))
         if sweep.unfinished:
-            outcome = await worker._retry(
+            outcome = await phase_metrics.observe("retry", worker._retry(
                 session_factory, claim, "GENERATION_PENDING", next_due=sweep.next_due
-            )
+            ))
             if outcome is AttemptOutcome.DEFERRED:
                 await release_deferred_completion(
                     session_factory, claim=claim, event=event
@@ -476,11 +479,12 @@ async def _process_completion(session_factory, event, *, attempt=None):
                 attempt.outcome = "deferred"
                 attempt.reason = trace.reason or "generation_pending"
             return False
-        async with worker._session(session_factory) as db:
-            outcome = await apply_completion(
-                db, claim=claim, event=event, now=worker.now()
-            )
-            await db.commit()
+        with phase_metrics.phase('apply'):
+            async with worker._session(session_factory) as db:
+                outcome = await apply_completion(
+                    db, claim=claim, event=event, now=worker.now()
+                )
+                await db.commit()
         if outcome is AttemptOutcome.DEFERRED:
             await release_deferred_completion(session_factory, claim=claim, event=event)
         owner = worker._worker_for(session_factory)
@@ -500,7 +504,7 @@ async def _process_completion(session_factory, event, *, attempt=None):
             attempt.outcome = "deferred"
             attempt.reason = "local_due_future"
         try:
-            await transport.release_references((event.acknowledgement(),))
+            await phase_metrics.observe("release", transport.release_references((event.acknowledgement(),)))
         except transport.LifecycleTransportError:
             logger.warning("lifecycle.release_failed error_type=LifecycleTransportError")
         return False
@@ -515,7 +519,7 @@ async def _process_completion(session_factory, event, *, attempt=None):
             attempt.outcome = "error"
             attempt.reason = "completion_apply_error"
         if claim is not None:
-            await worker._retry(session_factory, claim, "LIFECYCLE_APPLY_FAILED")
+            await phase_metrics.observe("retry", worker._retry(session_factory, claim, "LIFECYCLE_APPLY_FAILED"))
         return False
 
     finally:
@@ -539,71 +543,75 @@ async def consume_completions(session_factory, *, poll_seconds, flush_acks=True)
         budget = worker._execution_budget()
         acquire_started = time.monotonic()
         metric = None
+        backoff_trigger = 'completed'
         try:
-            # Every DB and HTTP step is inside the same execution budget. Only
-            # one fixed receiver flushes ACKs, preventing a duplicate batch herd.
-            async with budget.permit():
-                acquired_at = time.monotonic()
-                if flush_acks:
-                    await flush_acknowledgements(session_factory)
-                async with worker._session(session_factory) as db:
-                    pending = await db.scalar(
-                        select(Run.run_id)
-                        .where(
-                            Run.lifecycle_operation_id.is_not(None),
-                            Run.lifecycle_acknowledged_at.is_(None),
-                        )
-                        .limit(1)
-                    )
-                if pending is not None:
-                    claim_started = time.monotonic()
-                    events = await transport.claim_completions(limit=1)
-                    claim_ms = max(0.0, (time.monotonic() - claim_started) * 1000)
-                    had_work = bool(events)
-                    event = None
-                    try:
-                        for event in events:
-                            attempt = _CompletionAttempt()
-                            execution_started = time.monotonic()
-                            execution_ms = None
-                            try:
-                                async with asyncio.timeout(60):
-                                    applied = await _process_completion(
-                                        session_factory, event, attempt=attempt
-                                    )
-                                execution_ms = max(
-                                    0.0,
-                                    (time.monotonic() - execution_started) * 1000,
+            with phase_metrics.loop_trace():
+                # Every DB and HTTP step is inside the same execution budget. Only
+                # one fixed receiver flushes ACKs, preventing a duplicate batch herd.
+                async with phase_metrics.permit(budget.permit()):
+                    acquired_at = time.monotonic()
+                    if flush_acks:
+                        await phase_metrics.observe("ack_batch", flush_acknowledgements(session_factory))
+                    with phase_metrics.phase('pending_lookup'):
+                        async with worker._session(session_factory) as db:
+                            pending = await db.scalar(
+                                select(Run.run_id)
+                                .where(
+                                    Run.lifecycle_operation_id.is_not(None),
+                                    Run.lifecycle_acknowledged_at.is_(None),
                                 )
-                                if applied and flush_acks:
-                                    await flush_acknowledgements(session_factory)
-                            except TimeoutError:
-                                attempt.outcome = "timeout"
-                                attempt.reason = "completion_apply_timeout"
-                                raise
-                            finally:
-                                if attempt.purpose is not None:
-                                    metric = (
-                                        attempt,
-                                        max(
-                                            0.0,
-                                            (acquired_at - acquire_started) * 1000,
-                                        ),
-                                        claim_ms,
-                                        execution_ms
-                                        if execution_ms is not None
-                                        else max(
-                                            0.0,
-                                            (time.monotonic() - execution_started)
-                                            * 1000,
-                                        ),
-                                    )
-                    finally:
+                                .limit(1)
+                            )
+                    if pending is not None:
+                        claim_started = time.monotonic()
+                        events = await phase_metrics.observe("remote_claim", transport.claim_completions(limit=1), result_count=True)
+                        claim_ms = max(0.0, (time.monotonic() - claim_started) * 1000)
+                        had_work = bool(events)
                         event = None
-                        events = ()
+                        try:
+                            for event in events:
+                                attempt = _CompletionAttempt()
+                                execution_started = time.monotonic()
+                                execution_ms = None
+                                try:
+                                    async with asyncio.timeout(60):
+                                        applied = await _process_completion(
+                                            session_factory, event, attempt=attempt
+                                        )
+                                    execution_ms = max(
+                                        0.0,
+                                        (time.monotonic() - execution_started) * 1000,
+                                    )
+                                    if applied and flush_acks:
+                                        await phase_metrics.observe("ack_batch", flush_acknowledgements(session_factory))
+                                except TimeoutError:
+                                    attempt.outcome = "timeout"
+                                    attempt.reason = "completion_apply_timeout"
+                                    raise
+                                finally:
+                                    if attempt.purpose is not None:
+                                        metric = (
+                                            attempt,
+                                            max(
+                                                0.0,
+                                                (acquired_at - acquire_started) * 1000,
+                                            ),
+                                            claim_ms,
+                                            execution_ms
+                                            if execution_ms is not None
+                                            else max(
+                                                0.0,
+                                                (time.monotonic() - execution_started)
+                                                * 1000,
+                                            ),
+                                        )
+                        finally:
+                            event = None
+                            events = ()
         except asyncio.CancelledError:
             raise
         except Exception as exc:
+            backoff_trigger = phase_metrics._outcome(exc)
             logger.warning("lifecycle.receive_failed error_type=%s", type(exc).__name__)
             had_work = False
         finally:
@@ -621,7 +629,8 @@ async def consume_completions(session_factory, *, poll_seconds, flush_acks=True)
                         reason=attempt.reason,
                     )
                 )
-        if had_work or runner is None:
-            await asyncio.sleep(0 if had_work else poll_seconds)
-        else:
-            await runner.wait_for_completion_change(revision, poll_seconds)
+        with phase_metrics.backoff(0 if had_work else poll_seconds, trigger_outcome=backoff_trigger):
+            if had_work or runner is None:
+                await asyncio.sleep(0 if had_work else poll_seconds)
+            else:
+                await runner.wait_for_completion_change(revision, poll_seconds)

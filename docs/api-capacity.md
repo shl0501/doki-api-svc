@@ -281,3 +281,34 @@ retain their durable due time; duplicate applied receipts do not reset it, and
 running completion leases remain untouched. The existing post-commit wake then
 makes the fixed completion worker eligible to claim promptly. Accepted completion
 cutoff validation still runs during application; this wake does not weaken it.
+
+## Completion Phase Diagnostics
+
+The protected `/internal/capacity` response includes `completion_phases` with
+process-local cumulative `counters` and the latest 64 scalar `recent` records.
+The fixed phases are `loop`, `permit`, `ack_batch`, `pending_lookup`,
+`remote_claim`, `local_claim`, `closed_reconciliation`, `readiness`, `apply`,
+`retry`, `release`, and `backoff`. The seven outcomes are `requested`,
+`acquired`, `completed`, `rejected`, `error`, `timeout`, and `cancelled`.
+No call, member, run, claim, exception message, or payload is retained.
+
+`permit.acquired` measures acquisition wait. `permit.completed` measures held
+time through context exit, including unsuccessful operations; it does not mean
+business completion. Nested phase durations overlap and must not be summed as
+independent wall time. `backoff` measures the existing sleep or wake wait,
+separately retaining scheduled milliseconds and fixed-label trigger totals.
+These totals distinguish rejected-loop backoff from completed-loop backoff even
+when the recent tail has rotated. Completed-loop backoff includes empty polls
+and successful work; it is not a dedicated idle-work counter.
+
+Counters saturate at 1,000,000 events/items and 1e12 cumulative milliseconds.
+Each aggregate and backoff trigger exposes `saturated`; a capped counter's flat
+delta must not be interpreted as inactivity. Individual durations are bounded
+at one day and item counts at 20. At most 84 phase/outcome aggregates and seven
+trigger labels per backoff aggregate exist. Snapshot copies cannot mutate the
+collector. The recent tail is not a latency distribution.
+
+Instrumentation adds no queries, tasks, timers, capacity, retry policy, claim
+release, or wake scheduling. Exceptions and cancellation retain their original
+identity; a handled child error cannot label a later unrelated timeout. These
+measurements describe execution phases, not database commit timestamps.
