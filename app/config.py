@@ -253,6 +253,17 @@ class Settings(BaseSettings):
     # file_store.key 가 상대 경로(`api-svc/...`)라 객체를 같은 키로 복사하면 DB 는 손댈 게 없다.
     aws_s3_endpoint_url: str = ""
     cdn_base_url: str = ""
+    # 읽기 URL 을 만들 때 `file_store.key` 앞에서 떼어 낼 접두사.
+    #
+    # 058 이 모든 키에 `api-svc/` 를 붙였다(환경의 미디어 버킷은 하나이고 서비스는
+    # 최상위 접두사로 갈린다 — ADR-0007). 그런데 **객체를 새 접두사로 복사하기 전에는**
+    # 그 키로 만든 URL 이 403 이다. 아직 옛 자리에만 파일이 있는 환경에서 이 값을
+    # `api-svc/` 로 두면, DB 는 정본 키를 그대로 들고 있으면서 URL 만 옛 자리를 가리킨다.
+    #
+    # 비우는 것이 정상이다. 복사가 끝난 환경에서는 절대 채우지 않는다.
+    # DB 를 손으로 고치는 대신 이 값을 쓰는 이유는, 시드가 정본 키를 담고 있어
+    # DB 를 다시 세울 때마다 되돌아오기 때문이다.
+    cdn_strip_key_prefix: str = ""
 
     @property
     def portone_enabled(self) -> bool:

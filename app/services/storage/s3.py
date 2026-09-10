@@ -68,6 +68,15 @@ def public_url(key: str) -> str:
     """
     s = get_settings()
     key = key.lstrip("/")
+    # 객체가 아직 옛 자리에만 있는 환경에서 접두사를 떼어 준다(설명은 설정 주석 참고).
+    # DB 의 키는 정본 그대로 두고 **읽는 순간에만** 바꾼다 — 저장된 값을 고치면
+    # 시드를 다시 심을 때마다 되돌아온다.
+    strip = s.cdn_strip_key_prefix.strip().lstrip("/")
+    if strip:
+        if not strip.endswith("/"):
+            strip += "/"
+        if key.startswith(strip):
+            key = key[len(strip):]
     if s.cdn_base_url.strip():
         return f"{s.cdn_base_url.rstrip('/')}/{key}"
     # S3 호환 스토리지는 path-style(엔드포인트/버킷/키)로 조립한다.
