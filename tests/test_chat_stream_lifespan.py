@@ -90,6 +90,11 @@ def _install_lifecycle_doubles(monkeypatch, events: list[str]) -> SimpleNamespac
         chat_stream_max_concurrent_streams=100,
         # 로컬 관측 기능. lifespan 이 함께 다루므로 값이 있어야 한다.
         event_log_enabled=False,
+        # 결제는 꺼 둔다. 이 테스트가 보는 건 chat stream 자원의 수명 순서이고,
+        # 켜면 클라이언트가 하나 더 생겨 아래 개수·순서 단언이 그쪽까지 떠안는다.
+        # 결제 클라이언트의 수명은 아래 포트원 테스트가 따로 본다.
+        portone_enabled=False,
+        portone_timeout_seconds=30.0,
     )
 
     RecordingClient.instances.clear()
@@ -224,3 +229,37 @@ def test_lifespan_disposes_engine_when_partial_client_cleanup_fails(monkeypatch)
         "client.close",
         "engine.dispose",
     ]
+
+
+def test_lifespan_opens_and_closes_a_separate_portone_client(monkeypatch):
+    """결제 클라이언트는 chat-svc 풀과 따로 연다.
+
+    승인 한 번이 길어야 30초라 타임아웃 성격이 전혀 다르고, 결제가 느릴 때 대화용
+    커넥션을 잡아먹으면 안 된다.
+    """
+    events: list[str] = []
+    settings = _install_lifecycle_doubles(monkeypatch, events)
+    settings.portone_enabled = True
+    settings.portone_timeout_seconds = 30.0
+
+    app = main.create_app()
+    with TestClient(app, base_url="http://localhost"):
+        portone = app.state.portone_http
+        assert portone in RecordingClient.instances
+
+    # REST · 포트원 · SSE 셋이 각자 열리고 각자 닫힌다.
+    assert len(RecordingClient.instances) == 3
+    # chat-svc 쪽 타임아웃(3초·45초)이 아니라 결제 전용 값을 쓴다.
+    assert portone.kwargs["timeout"] == 30.0
+    assert all(c.closed for c in RecordingClient.instances)
+
+
+def test_lifespan_skips_portone_client_when_payment_is_off(monkeypatch):
+    """키가 없으면 아예 열지 않는다 — 쓰지도 않을 풀을 띄울 이유가 없다."""
+    events: list[str] = []
+    _install_lifecycle_doubles(monkeypatch, events)
+
+    app = main.create_app()
+    with TestClient(app, base_url="http://localhost"):
+        assert app.state.portone_http is None
+    assert len(RecordingClient.instances) == 2

@@ -1,0 +1,33 @@
+"""휴대폰 본인인증 API 의 요청·응답 모양.
+
+클라이언트가 보내는 것은 **인증 건 id 하나뿐**이다. 이름·생년월일·성인 여부를
+같이 받으면 그 값을 고쳐 보내는 것만으로 미성년자가 성인이 되므로, 받지 않는다.
+"""
+
+from __future__ import annotations
+
+from datetime import date, datetime
+from typing import Optional
+
+from pydantic import BaseModel, Field
+
+
+class IdentityConfigResponse(BaseModel):
+    """본인인증창을 띄우는 데 필요한 값. 포트원 SDK 인자 이름과 맞춰 두었다."""
+
+    store_id: str
+    channel_key: str
+
+
+class IdentityConfirmRequest(BaseModel):
+    identity_verification_id: str = Field(min_length=1, max_length=255)
+
+
+class IdentityStatusResponse(BaseModel):
+    verified: bool
+    #: 연 나이 기준(청소년보호법). 서버가 계산해서 내려 준다 — 클라이언트가
+    #: 생년월일로 다시 계산하면 기준이 갈린다.
+    is_adult: bool
+    birth_date: Optional[date]
+    gender: Optional[str]
+    verified_at: Optional[datetime]

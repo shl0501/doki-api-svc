@@ -16,7 +16,7 @@ related_docs:
   - "log.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-07-15"
+updated_at: "2026-09-09"
 ---
 # LLMWiki Index
 
@@ -35,6 +35,7 @@ backend2의 사람·LLM 공용 knowledge portal이다. 작업 의도에 맞는 �
 | 미디어 태그·추천 매핑·프로필 슬롯(usage_type) | [ADR-0010 Media-level Tagging and Profile usage_type](decisions/ADR-0010-media-tagging-and-profile-usage.md) |
 | 캐릭터 채팅·페르소나·LLM 파이프라인 | [ADR-0008 Character Chat Port](decisions/ADR-0008-character-chat-port.md), [ADR-0009 Bubble Segmentation](decisions/ADR-0009-reply-bubble-segmentation.md), [CONTRACT-0001](contracts/CONTRACT-0001-conversation-send-message.md) |
 | API 표면 계약 확인 | `docs/api-spec.html`, `docs/implementation-status.html` |
+| 결제·PG·빌링키·본인인증 변경 | [ADR-0017 PortOne Payment Integration](decisions/ADR-0017-portone-payment-integration.md) |
 | wiki 문서 작성·유지보수 | [Policy](policy.md), [Maintenance Log](log.md) |
 
 ## Knowledge Areas

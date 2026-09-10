@@ -1,0 +1,155 @@
+---
+schema_version: "llmwiki-1.0"
+id: "ADR-0017"
+type: "decision"
+title: "PortOne V2 as the Payment Gateway, with Danal Identity Verification"
+description: "Route all payments through PortOne V2 instead of a direct PG integration, verify results by server-side lookup rather than by trusting the client, and add Danal phone identity verification on a separate channel"
+status: "current"
+owners:
+  - "TBD"
+tags:
+  - "decision"
+  - "payment"
+  - "security"
+applies_to:
+  - "app/services/payment"
+  - "app/services/identity"
+  - "app/api/routes/payments.py"
+  - "app/api/routes/identity.py"
+source_refs:
+  - kind: "raw"
+    path: "llmwiki/raw/2026-09-09-portone-pg-migration.md"
+related_docs:
+  - "ADR-0006-pragmatic-layered.md"
+verification: "corroborated"
+created_at: "2026-09-09"
+updated_at: "2026-09-09"
+review_after: "2027-03-09"
+---
+# Context
+
+크레딧 충전에 PG 를 붙여야 한다. 직전까지는 나이스페이 API v1 을 **직접** 연동한 코드가
+작업 트리에 있었고(커밋 전, 운영 키 없음, 미배포), 포트원(PortOne)을 통해 KG이니시스와
+계약하는 쪽으로 방향이 바뀌었다. 본인인증(성인 확인)은 다날 휴대폰 본인인증으로 간다.
+
+# Problem
+
+PG 를 하나 붙이는 것으로 끝나지 않는다. 세 가지를 함께 정해야 한다.
+
+1. PG 를 직접 연동할 것인가, 결제 게이트웨이(포트원)를 경유할 것인가.
+2. "결제가 성공했다"를 무엇으로 판정할 것인가 — 클라이언트가 가져온 결과인가, 서버가
+   조회한 결과인가.
+3. 카드번호·본인인증 결과 같은 민감정보가 우리 서버를 지나가게 할 것인가.
+
+# Decision Constraints
+
+- KG이니시스 입점 심사는 결제창 호출이 구현되어 있어야 진행된다(포트원 안내, 2026-09-09).
+- 다날 휴대폰 본인인증은 **테스트모드가 없다.** 계약 전에는 검증할 수 없다.
+- 결제는 되돌리기 어렵다. "설정이 없으면 조용히 넘어가는" degrade 를 둘 수 없다.
+- 테스트는 aiosqlite 인메모리로 외부 호출 없이 돌아야 한다(레포 규약).
+
+# Decision
+
+**포트원 V2 를 경유한다. 나이스페이 직연동은 걷어낸다.**
+
+- 어댑터는 `app/services/payment/portone/` 하나로 격리한다. 주문·원장·상태기계·환불
+  가드 같은 PG 무관 로직은 나이스페이 구현에서 그대로 살렸다.
+- 결제 식별자(`paymentId`)는 **우리가 만든다.** `payment.order_no` 가 곧 `paymentId` 이고,
+  조회·취소·웹훅이 전부 같은 키로 붙는다. PG 발급 tid 를 짝짓는 표가 필요 없다.
+- 상태 어휘는 포트원 것을 그대로 쓴다(`PAID`·`FAILED`·`CANCELLED`·`PARTIAL_CANCELLED`·
+  `READY`·`VIRTUAL_ACCOUNT_ISSUED`). 번역하면 조회·웹훅과 대조할 때마다 매핑표를 양쪽으로
+  태워야 한다. 우리만의 상태는 `APPROVING` 하나다.
+
+**성공 판정은 서버가 포트원에 물어본 값으로만 한다.**
+
+- 클라이언트는 `POST /payments/{order_id}/complete` 를 부를 뿐이고, 본문에 무엇을 실어도
+  서버는 읽지 않는다. 서버가 `GET /payments/{paymentId}` 로 상태·금액을 다시 읽는다.
+- 금액은 `POST /payments/prepare` 에서 서버가 정하고 포트원에 **사전등록**한다.
+  결제창이 다른 금액으로 요청하면 돈이 빠지기 전에 포트원이 거절한다.
+- 웹훅 본문에도 금액이 없으므로, 서명 검증을 통과한 뒤에도 금액은 조회로 다시 읽는다.
+
+**민감정보는 우리 서버를 지나가지 않게 한다.**
+
+- 빌링키는 클라이언트 SDK 가 포트원에 직접 발급받고, 서버는 빌링키 문자열만 받아
+  `GET /billing-keys/{key}` 로 우리 상점 것인지 확인한 뒤 표시값만 저장한다.
+  요청 스키마에 카드 필드가 없다.
+- 본인인증도 같다. 클라이언트는 인증 건 id 만 주고, 이름·생년월일·성인 여부는 서버가
+  포트원에서 읽는다. 이름·전화번호·DI 는 저장하지 않는다.
+
+**본인인증은 결제와 채널·설정을 분리한다.** 다날 계약이 KG이니시스보다 늦어도 결제는
+열 수 있어야 한다. `PORTONE_IDENTITY_CHANNEL_KEY` 가 비면 본인인증 라우트만 503 이다.
+
+# Decision Rationale
+
+- 게이트웨이 경유는 PG 추가·교체 비용을 낮춘다. 실제로 이 교체에서 PG 고유 코드는
+  어댑터 470줄뿐이었고 스키마는 한 컬럼도 바뀌지 않았다(`052` 마이그레이션 그대로).
+- 포트원 V2 는 결제창에서 이미 승인까지 끝나 클라이언트로 돌아온다. 서버 조회는 상태를
+  바꾸지 않으므로 몇 번을 다시 해도 안전하다 — 나이스페이의 "승인 요청은 보냈는데
+  응답을 못 받았다"는 위험 구간이 일반 결제에서 사라진다.
+- 서명 검증 코드가 크게 줄었다. 나이스페이는 엔드포인트마다 서명 조립 순서가 달라
+  전용 모듈이 필요했다. 포트원은 헤더 하나이고, 서명 계산은 **웹훅 수신에만** 남는다.
+- 카드번호를 아예 받지 않으면 "안전하게 다루는" 문제가 사라진다.
+
+# Alternatives Considered
+
+- 나이스페이 직연동 유지, 포트원은 본인인증만.
+- 포트원 V1(iamport) 사용.
+- 결제창 결과를 클라이언트에서 받아 서명으로 검증(나이스페이 방식 유지).
+
+# Why Alternatives Are Not Selected Now
+
+- 직연동 유지는 PG 를 하나 더 붙일 때마다 승인·취소·빌링·웹훅을 통째로 다시 쓰게 한다.
+- V1 은 KG이니시스·다날 본인인증 모두 V2 로 지원되고, V2 가 사전등록·웹훅 서명 규격
+  (Standard Webhooks)을 갖췄다.
+- 클라이언트가 가져온 결과는 사용자가 고칠 수 있는 값이다. 조회로 대체할 수 있는
+  검증을 굳이 서명으로 하지 않는다.
+
+# Evidence
+
+- 포트원 파이썬 서버 SDK 0.21.0 소스 — `Authorization: PortOne {secret}`,
+  base `https://api.portone.io`, 웹훅 서명 `HMAC-SHA256("{id}.{timestamp}.{body}")`.
+  공개 문서 페이지에는 access token 방식만 나와 SDK 소스를 규격 출처로 삼았다.
+- `tests/routes/test_payments_api.py` 40건, `tests/routes/test_identity_api.py` 17건,
+  `tests/services/test_portone_webhook_signature.py` 13건.
+- 웹훅 서명 테스트는 구현 함수를 쓰지 않고 규격을 손으로 다시 세워 검증한다.
+
+# Accepted Downsides And Technical Debt
+
+- 빌링키 결제는 **왕복이 한 번 더 든다.** 응답에 상태·금액이 없어(`pgTxId`·`paidAt` 뿐)
+  확정에 필요한 값을 조회로 따로 가져와야 한다.
+- 포트원 관리자콘솔에서 사람이 직접 환불하면 크레딧이 자동 회수되지 않는다. 자동
+  회수하면 우리가 건 취소와 겹쳐 두 번 깎이므로, 지금은 에러 로그만 남기고 사람이 정리한다.
+- 결제 서비스는 라우트가 아니라 **서비스 계층에서 `db.commit()`** 을 부른다. ADR-0006 의
+  "커밋은 요청 경계에서" 규약과 어긋나지만, 돈이 빠지기 전에 `APPROVING` 흔적을 커밋해
+  두어야 웹훅이 구제할 수 있다는 요구가 이긴다.
+- 다날 본인인증 경로는 **계약 전까지 실제로 검증할 수 없다**(테스트모드 없음).
+
+# Must Preserve
+
+- 금액은 서버가 정하고 포트원에 사전등록한다. 클라이언트가 보낸 금액을 읽지 않는다.
+- 결제 성공 판정은 `GET /payments/{paymentId}` 결과로만 한다.
+- 웹훅은 **원문 바이트**로 서명을 검증한다. 파싱한 dict 를 다시 직렬화하면 100% 실패한다.
+- 검증되지 않은 웹훅으로는 적립하지 않는다. 웹훅 시크릿이 없으면 기록만 남긴다.
+- 결제 요청 스키마에 카드번호 필드를 두지 않는다.
+- 성인 판정은 **연 나이**(청소년보호법)로 하고, 판정 결과가 아니라 생년월일을 저장한다.
+- `PORTONE_CHECKOUT_DEMO_ENABLED` 는 심사 기간에만 켠다(기본값 꺼짐).
+
+# Reconsider When
+
+- PG 를 더 붙이거나 해외 결제가 필요해질 때(어댑터 경계가 실제로 이득을 내는지 확인).
+- 콘솔 환불이 잦아져 크레딧 회수를 자동화해야 할 때.
+- 계정 중복 방지 정책이 정해져 `member_identity.ci` 에 유일 제약을 걸 때.
+
+# Related Code And Documents
+
+- `app/services/payment/portone/` — 어댑터(client·errors·webhook_signature).
+- `app/services/payment/complete.py` — 조회로 확정하는 경로.
+- `app/services/payment/webhook.py` — 놓친 결제의 구제 경로.
+- `app/services/identity/verification.py` — 다날 본인인증 확인과 성인 판정.
+- `alembic/versions/052_payment_pg.py`, `alembic/versions/054_member_identity.py`.
+- [ADR-0006 Pragmatic Layered](ADR-0006-pragmatic-layered.md) — 커밋 위치 편차의 근거.
+
+# Open Questions
+
+- `member_identity.ci` 에 유일 제약을 걸어 계정 중복을 막을 것인가(제품 정책).
+- 관리자용 강제 취소 경로를 열 것인가. 지금 취소는 본인 것만, 크레딧이 온전할 때만 된다.

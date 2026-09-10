@@ -10,7 +10,7 @@
 from alembic import op
 
 revision = "053_consent_source_android"
-down_revision = "052_nicepay_payment"
+down_revision = "052_payment_pg"
 branch_labels = None
 depends_on = None
 

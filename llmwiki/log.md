@@ -122,3 +122,12 @@ LLM maintenance session의 연속성 기준이다. 최근 entry만 유지하고 
 - 배포 실패 조사(deployments #113/#114, `DEBUG` 중복)에서 `.env`의 `AWS_S3_PREFIX=`(빈 값)가 SSM으로 올라갈 수 없다는 사실이 드러나 접두어의 실체를 확인했다: 버킷 `dokilabs-media-prod`는 `characters/`·`tts/`가 루트이고 `media/`는 0개, 시드의 `file_store.key` 1,682행도 접두어 없음. 이 서비스는 접두어를 쓰는 함수(`upload`·`list_assets`·`delete_asset`·`asset_prefix`)를 어디서도 부르지 않았고(관리자 업로드는 backoffice 레포로 이관), 실제 쓰기 경로 `put_bytes`는 키를 그대로 쓴다.
 - `aws_s3_prefix` 설정·`_prefixed`·호출자 없는 네 함수·`s3_on` 픽스처를 삭제했다. 같은 정리를 backoffice 레포(PR #1)와 `.env` 레포(PR #1)에 병행했다.
 - ADR-0007 Evidence의 "현행 코드" 서술이 이미 없는 `build_key`를 가리키고 있어 현재 모양(`put_bytes` + `public_url`)으로 고쳤다. 기각 대안으로 적힌 flat `media/{uuid}.ext`는 이력이라 그대로 둔다.
+
+## 2026-09-09 — 포트원 V2 PG 이전과 다날 본인인증 합성
+
+- 포트원 CS 안내(KG이니시스 심사에 테스트모드 설정 필요)와 사용자 결정(결제 전면 이전·다날 본인인증)을 `raw/2026-09-09-portone-pg-migration.md` 에 캡처하고 ADR-0017 로 합성했다.
+- 읽은 것: `index.md` Task Routing, `ADR-0006`(계층·커밋 위치), `policy.md`. 결제 관련 기존 wiki 문서는 없어 충돌 없음.
+- 갱신한 것: `decisions/index.md`·`raw/index.md`·`index.md`(결제 라우팅 행 추가).
+- 남긴 충돌 기록: 결제 서비스가 서비스 계층에서 `db.commit()` 을 부르는 것은 ADR-0006 의 "커밋은 요청 경계에서" 와 어긋난다. moderation 건과 같은 종류의 편차이며 ADR-0017 의 Accepted Downsides 에 근거와 함께 명시했다.
+- 검증 못 한 것: 다날 본인인증은 테스트모드가 없어 계약 전 검증 불가. `052`·`054` 마이그레이션의 Postgres 왕복도 미실행(로컬 Postgres 미기동) — 모델↔마이그레이션 컬럼 대조까지만 했다.
+

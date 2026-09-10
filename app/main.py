@@ -72,6 +72,16 @@ async def lifespan(app: FastAPI):
     # 스트림이 열려 있는 동안은 읽기 타임아웃이 걸리지 않는다.
     # 중계는 순수 pass-through 다. 끊긴 턴의 결과는 chat-svc 가 내부 API 로 밀어 주므로
     # 여기서 되살릴 것이 없다.
+    # 포트원. 호출 한 번이 길어야 30초라 chat-svc 풀과 타임아웃이 전혀 다르고,
+    # 결제가 느릴 때 대화용 커넥션을 잡아먹으면 안 되므로 풀을 따로 둔다.
+    portone_client: httpx.AsyncClient | None = None
+    if settings.portone_enabled:
+        portone_client = httpx.AsyncClient(
+            timeout=settings.portone_timeout_seconds,
+            limits=httpx.Limits(max_connections=10, max_keepalive_connections=5),
+        )
+    app.state.portone_http = portone_client
+
     client: httpx.AsyncClient | None = None
     try:
         client = httpx.AsyncClient(
@@ -88,6 +98,11 @@ async def lifespan(app: FastAPI):
 
         yield
     finally:
+        try:
+            if portone_client is not None:
+                await portone_client.aclose()
+        except Exception:  # pragma: no cover — 종료 경로에서 다른 정리를 막지 않는다
+            pass
         try:
             if client is not None:
                 await client.aclose()

@@ -11,7 +11,7 @@ tags:
   - "decision"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-07-15"
+updated_at: "2026-09-09"
 ---
 # Decisions
 
@@ -33,3 +33,4 @@ backend2의 장기 아키텍처·제품 결정 기록(ADR)이다. 각 줄 설명
 - [ADR-0014 Character Clip Asset/Placement Split](ADR-0014-character-clip-asset-placement.md) — 생성 파이프라인 결과물을 담기 위해 영상을 자산(character_clip)과 배치(character_clip_slot)로 나누고, 카탈로그의 clip_key를 S3 key와 DB 식별자로 함께 쓰는 결정.
 - [ADR-0015 Relationship Stage Progression](ADR-0015-relationship-stage-progression.md) — (제안) 회원↔캐릭터 진행 단계를 member_character.stage에 두고 통화 미션 클리어로 올리며, stage 3(여자친구)을 텍스트 채팅의 서버측 게이트로 삼는 설계.
 - [ADR-0016 Per-Stage Call Clip Sets](ADR-0016-clip-stage-sets.md) — 관계 단계마다 의상·장소가 다른 통화 클립 세트를 한 벌씩 두기 위해 character_clip.stage를 더하고, 유일 제약과 S3 폴더를 단계별로 가르며, call-clips를 ?stage= 로 한 단계만 내려주는 결정.
+- [ADR-0017 PortOne V2 Payment Integration](ADR-0017-portone-payment-integration.md) — 나이스페이 직연동을 걷고 포트원 V2 를 경유하며, 결제 성공을 클라이언트가 아니라 서버 조회로 판정하고, 카드번호를 서버가 만지지 않도록 빌링키 발급을 클라이언트 SDK 로 옮긴 결정(다날 본인인증은 별도 채널).
