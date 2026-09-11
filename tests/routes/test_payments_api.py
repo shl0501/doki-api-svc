@@ -42,6 +42,9 @@ from app.services.payment.portone.errors import PortOneApiError, PortOneTranspor
 
 STORE_ID = "store-test-0001"
 CHANNEL_KEY = "channel-key-inicis"
+#: 정기결제는 계약이 따로 돌아 채널이 다르다. 테스트에서도 다른 값으로 둬서
+#: 어느 경로가 어느 채널을 쓰는지가 단언에 드러나게 한다.
+BILLING_CHANNEL_KEY = "channel-key-inicis-billing"
 RAW_WEBHOOK_SECRET = b"0123456789abcdef0123456789abcdef"
 WEBHOOK_SECRET = "whsec_" + base64.b64encode(RAW_WEBHOOK_SECRET).decode()
 
@@ -99,6 +102,7 @@ class StubPortOne:
     def __init__(self):
         self.store_id = STORE_ID
         self.channel_key = CHANNEL_KEY
+        self.billing_channel_key = BILLING_CHANNEL_KEY
         self.calls: list[tuple] = []
         #: paymentId → 조회 응답. 없으면 PAYMENT_NOT_FOUND 로 답한다.
         self.payments: dict[str, dict] = {}
@@ -177,6 +181,9 @@ def portone_settings(monkeypatch):
     monkeypatch.setattr(settings, "portone_api_secret", "test-secret", raising=False)
     monkeypatch.setattr(settings, "portone_store_id", STORE_ID, raising=False)
     monkeypatch.setattr(settings, "portone_channel_key", CHANNEL_KEY, raising=False)
+    monkeypatch.setattr(
+        settings, "portone_billing_channel_key", BILLING_CHANNEL_KEY, raising=False
+    )
     monkeypatch.setattr(
         settings, "portone_redirect_url", "https://pay.doki.test/done", raising=False
     )
@@ -847,3 +854,86 @@ async def test_webhook_route_is_not_shadowed_by_order_id_route(client, db, stub)
         "/api/v1/payments/portone/webhook", content=body, headers=_webhook_headers(body)
     )
     assert response.status_code == 200
+
+
+# ── 정기결제만 아직 계약이 안 된 구간 ────────────────────────────
+#
+# 일반결제와 정기결제는 계약이 따로 돈다(카드사 심사가 더 붙는다). 그래서 "단건은
+# 되는데 정기는 아직" 인 구간이 실제로 생긴다. 그 구간에서 단건이 함께 막히면
+# 매출을 통째로 못 여는 것이고, 정기가 조용히 열려 있으면 결제창이 거절한다.
+
+
+@pytest.fixture
+def billing_not_contracted(monkeypatch, stub):
+    """정기결제 계약이 아직인 상태.
+
+    대역은 설정을 읽지 않고 값을 들고 있으므로 함께 비운다 — 실제 클라이언트는
+    `settings.portone_billing_channel_key` 를 그때그때 읽는다.
+    """
+    monkeypatch.setattr(
+        get_settings(), "portone_billing_channel_key", "", raising=False
+    )
+    stub.billing_channel_key = ""
+
+
+async def test_one_time_payment_still_opens(client, db, stub, billing_not_contracted):
+    """정기결제가 닫혀도 단건은 열려 있어야 한다 — 이게 이 분리의 요점이다."""
+    await _seed(db)
+    response = await client.post(
+        "/api/v1/payments/prepare",
+        json={"credit_package_id": 1},
+        headers=_auth(1),
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["channel_key"] == CHANNEL_KEY
+    assert body["billing_channel_key"] is None, "닫혔는데 채널을 내려보냈다"
+
+
+async def test_billing_key_registration_is_closed(
+    client, db, stub, billing_not_contracted
+):
+    await _seed(db)
+    response = await client.post(
+        "/api/v1/payments/billing/keys",
+        json={"billing_key": "billing-key-1"},
+        headers=_auth(1),
+    )
+    assert response.status_code == 503
+    assert not any(c[0] == "billing_key_info" for c in stub.calls)
+
+
+async def test_billing_charge_is_closed(client, db, stub, billing_not_contracted):
+    await _seed(db)
+    response = await client.post(
+        "/api/v1/payments/billing/charge",
+        json={"credit_package_id": 1, "billing_key_id": 1},
+        headers=_auth(1),
+    )
+    assert response.status_code == 503
+    assert not any(c[0] == "billing_pay" for c in stub.calls), "돈을 긁어 버렸다"
+
+
+async def test_listing_and_deleting_cards_stay_open(
+    client, db, stub, billing_not_contracted
+):
+    """정기결제를 닫아도 **이미 등록한 카드를 빼는 길**은 막지 않는다."""
+    await _seed(db)
+    listed = await client.get("/api/v1/payments/billing/keys", headers=_auth(1))
+    assert listed.status_code == 200
+
+    removed = await client.delete("/api/v1/payments/billing/keys/999", headers=_auth(1))
+    assert removed.status_code != 503
+
+
+async def test_prepare_hands_down_the_billing_channel_when_contracted(client, db, stub):
+    await _seed(db)
+    response = await client.post(
+        "/api/v1/payments/prepare",
+        json={"credit_package_id": 1},
+        headers=_auth(1),
+    )
+    body = response.json()
+    assert body["channel_key"] == CHANNEL_KEY
+    assert body["billing_channel_key"] == BILLING_CHANNEL_KEY
+    assert body["channel_key"] != body["billing_channel_key"], "둘이 갈리는지가 핵심이다"

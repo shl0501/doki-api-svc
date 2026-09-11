@@ -250,8 +250,20 @@ class Settings(BaseSettings):
     portone_store_id: str = ""
     portone_base_url: str = "https://api.portone.io"
     portone_timeout_seconds: float = 30.0
-    # 결제에 쓸 채널(KG이니시스). 관리자콘솔 > 결제연동 > 채널 관리에서 발급된다.
+    # 단건 결제에 쓸 채널(KG이니시스). 관리자콘솔 > 결제연동 > 채널 관리에서 발급된다.
     portone_channel_key: str = ""
+    # 정기결제(빌링키 발급)에 쓸 채널.
+    #
+    # **일반결제와 정기결제는 계약이 따로 돈다.** 정기결제는 카드사 심사가 더 붙어
+    # 늦게 열리고, 실제로 콘솔에서도 별개 건으로 진행된다. 채널 키를 하나만 두면
+    # 일반결제만 계약된 시점에 카드 등록 창이 그 채널로 열려 거절당한다 — 사용자
+    # 눈에는 "카드 등록이 중단되었습니다" 로만 보인다.
+    #
+    # 비어 있으면 빌링키 발급·정기결제 청구만 503 이고 단건 결제는 그대로 열린다.
+    # 한 채널이 둘을 다 덮는 환경(테스트 채널)에서는 `PORTONE_CHANNEL_KEY` 와 같은
+    # 값을 넣는다. 같은 값이라도 **적어 두게 하는 것**이 요점이다 — 정기결제가
+    # 열려 있는지를 설정 파일만 보고 알 수 있어야 한다.
+    portone_billing_channel_key: str = ""
     # 본인인증에 쓸 채널(다날 휴대폰 본인인증). 결제 채널과 **다른 채널**이다.
     # 비어 있으면 본인인증 라우트만 503 이고 결제에는 영향이 없다.
     portone_identity_channel_key: str = ""
@@ -311,8 +323,13 @@ class Settings(BaseSettings):
 
     @property
     def portone_identity_enabled(self) -> bool:
-        """본인인증은 결제와 따로 켜진다 — 다날 계약이 KG이니시스보다 늦을 수 있다."""
+        """본인인증은 결제와 따로 켜진다 — 본인인증 계약이 결제보다 늦을 수 있다."""
         return self.portone_enabled and bool(self.portone_identity_channel_key.strip())
+
+    @property
+    def portone_billing_enabled(self) -> bool:
+        """정기결제도 단건 결제와 따로 켜진다 — 계약이 따로 돌기 때문이다."""
+        return self.portone_enabled and bool(self.portone_billing_channel_key.strip())
 
     @property
     def hidden_character_id_set(self) -> frozenset[int]:
