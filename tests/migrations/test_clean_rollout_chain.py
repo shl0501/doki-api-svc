@@ -156,7 +156,9 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     assert control["down_revision"] == committed["revision"]
     recovery = _migration("074_generation_recovery_due.py")
     assert recovery["down_revision"] == control["revision"]
-    assert _heads() == [recovery["revision"]]
+    cancel_audit = _migration("075_payment_cancel_audit.py")
+    assert cancel_audit["down_revision"] == recovery["revision"]
+    assert _heads() == [cancel_audit["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

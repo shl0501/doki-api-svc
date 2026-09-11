@@ -70,6 +70,17 @@ class CancelPaymentRequest(BaseModel):
     cancel_amount: Optional[int] = Field(default=None, ge=1)
 
 
+class AdminCancelPaymentRequest(CancelPaymentRequest):
+    """관리자 강제 취소. 본인 취소와 달리 **누가 했는지**를 반드시 받는다.
+
+    가드를 넘겨 남의 결제를 취소하는 창구라, 사유만 남기고 사람을 안 남기면
+    나중에 물어볼 곳이 없다. 공유 토큰이라 서버가 신원을 알 수 없으므로 호출자가
+    적어 준 것을 그대로 믿는다 — 완전한 증명이 아니라 **추적의 실마리**다.
+    """
+
+    actor: str = Field(min_length=1, max_length=100)
+
+
 class BillingKeyRegisterRequest(BaseModel):
     """클라이언트 SDK 가 발급받아 온 빌링키.
 

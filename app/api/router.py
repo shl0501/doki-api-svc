@@ -2,6 +2,7 @@ from app.config import get_settings
 from fastapi import APIRouter
 
 from app.api.routes import (
+    admin_payments,
     auth,
     conversations,
     consent,
@@ -64,5 +65,6 @@ api_router.include_router(internal_chat_stream.router)
 api_router.include_router(dev_chat.router)
 api_router.include_router(credits.router)
 api_router.include_router(payments.router)
+api_router.include_router(admin_payments.router)
 api_router.include_router(likes.router)
 api_router.include_router(moderation.router)

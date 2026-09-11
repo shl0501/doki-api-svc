@@ -40,7 +40,7 @@ updated_at: "2026-09-10"
 | [Moderation router registration gap and service-level commit conflict](2026-09-01-moderation-router-registration.md) | moderation 라우터 등록 누락 수정과 서비스 내 `db.commit()` vs ADR-0006 충돌 기록 |
 | [API Shared Capacity and Finalization Runner](2026-09-08-api-shared-capacity.md) | 공유 HTTP 예약분, 정산 실행 경로, 제공자 제한과 모바일 오류 계약의 보존 범위를 기록했다. |
 | [Durable Chat Stream Reconciliation and Backlog Capacity](2026-09-09-chat-stream-reconciliation-capacity.md) | 미완료 Chat 참조의 영속 스케줄·회원과 캐릭터별 적체 상한·신뢰된 오류 경계 및 로컬 부하 검증 한계를 기록했다. |
-| [PortOne PG migration and Danal identity verification](2026-09-09-portone-pg-migration.md) | 나이스페이 직연동 철수와 포트원 V2 전면 이전, 다날 휴대폰 본인인증 추가의 원문 근거이며 ADR-0017 로 합성됨 |
-
+| [PortOne PG migration and Danal identity verification](2026-09-09-portone-pg-migration.md) | 나이스페이 직연동 철수와 포트원 V2 전면 이전, 다날 휴대폰 본인인증 추가의 원문 근거이며 ADR-0021 로 합성됨 |
+| [Non-streaming turn path dead under inline generation](2026-09-10-nonstream-turn-dead-in-inline.md) | `POST /conversations/{id}/messages` 가 inline 배포에서 502 로 죽어 있다 — 스트림 경로만 살아 있고 앱은 그쪽을 쓴다 |
 | [API Process Role Separation](2026-09-10-api-process-roles.md) | HTTP 관찰자와 durable control 소비자의 역할 및 총량 검증 경계를 ADR-0017에 합성했다. |
 | [Client-side call speaker mute and turn voice replay relayed from voice-svc stored assets](2026-09-10-call-speaker-toggle-and-voice-replay.md) | 스피커 토글은 클라이언트 음소거 전용이고 서버 합성은 그대로 두며, 커밋된 스트림 턴은 signed URL 없이 voice-svc 저장 자산을 호출자 Bearer 아래 `audio/wav` 로 중계해 다시 듣는 결정(CONTRACT-0003·CONTRACT-0001 합성) |

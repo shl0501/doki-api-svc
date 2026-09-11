@@ -16,12 +16,12 @@ tags:
   - "raw"
   - "payment"
 related_docs:
-  - "../decisions/ADR-0017-portone-payment-integration.md"
+  - "../decisions/ADR-0021-portone-payment-integration.md"
 verification: "corroborated"
 created_at: "2026-09-09"
 updated_at: "2026-09-09"
 ingested_into:
-  - "../decisions/ADR-0017-portone-payment-integration.md"
+  - "../decisions/ADR-0021-portone-payment-integration.md"
 ---
 # PortOne PG migration and Danal identity verification
 
@@ -56,7 +56,7 @@ ingested_into:
 
 ADR-0006(pragmatic layered)과의 관계: 결제 서비스는 라우트가 아니라 서비스 계층에서
 `db.commit()` 을 부른다. `moderation` 건과 같은 종류의 편차이며, 여기서는 "돈이 빠지기
-전에 흔적을 남긴다"는 요구가 근거다. ADR-0017 에 명시했다.
+전에 흔적을 남긴다"는 요구가 근거다. ADR-0021 에 명시했다.
 
 충돌 없음 — 기존 wiki 문서에 결제 관련 기술이 없었다.
 

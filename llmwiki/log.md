@@ -218,8 +218,8 @@ LLM maintenance session의 연속성 기준이다. 최근 entry만 유지하고 
 - 사용자 결정을 raw로 기록하고 ADR-0019에 합성했다. 025의 DB·ORM 드리프트와 기존 chapter 중심 통합 제안을 정정했다. 단계 통합·UUID 보존·외부 계약 경계·점검 복구 절차를 기록했다.
 ## 2026-09-09 — 포트원 V2 PG 이전과 다날 본인인증 합성
 
-- 포트원 CS 안내(KG이니시스 심사에 테스트모드 설정 필요)와 사용자 결정(결제 전면 이전·다날 본인인증)을 `raw/2026-09-09-portone-pg-migration.md` 에 캡처하고 ADR-0017 로 합성했다.
+- 포트원 CS 안내(KG이니시스 심사에 테스트모드 설정 필요)와 사용자 결정(결제 전면 이전·다날 본인인증)을 `raw/2026-09-09-portone-pg-migration.md` 에 캡처하고 ADR-0021 로 합성했다.
 - 읽은 것: `index.md` Task Routing, `ADR-0006`(계층·커밋 위치), `policy.md`. 결제 관련 기존 wiki 문서는 없어 충돌 없음.
 - 갱신한 것: `decisions/index.md`·`raw/index.md`·`index.md`(결제 라우팅 행 추가).
-- 남긴 충돌 기록: 결제 서비스가 서비스 계층에서 `db.commit()` 을 부르는 것은 ADR-0006 의 "커밋은 요청 경계에서" 와 어긋난다. moderation 건과 같은 종류의 편차이며 ADR-0017 의 Accepted Downsides 에 근거와 함께 명시했다.
+- 남긴 충돌 기록: 결제 서비스가 서비스 계층에서 `db.commit()` 을 부르는 것은 ADR-0006 의 "커밋은 요청 경계에서" 와 어긋난다. moderation 건과 같은 종류의 편차이며 ADR-0021 의 Accepted Downsides 에 근거와 함께 명시했다.
 - 검증 못 한 것: 다날 본인인증은 테스트모드가 없어 계약 전 검증 불가. `052`·`054` 마이그레이션의 Postgres 왕복도 미실행(로컬 Postgres 미기동) — 모델↔마이그레이션 컬럼 대조까지만 했다.
