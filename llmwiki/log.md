@@ -35,6 +35,19 @@ updated_at: "2026-09-14"
 - 검증: `MIGRATION_TEST_DATABASE_URL`을 붙인 전체 스위트에서 1767 passed, 73 skipped가 나왔다. 신규·관련 21개 테스트도 개별로 통과했고, `test_migrated_schema_matches_runtime_metadata`가 마이그레이션 결과와 런타임 메타데이터의 컬럼·제약·인덱스 일치를 확인한다.
 - 검증하지 못한 것: 077의 병합은 비가역이라 downgrade가 유니크 제약만 떼며 병합으로 지운 방은 복원되지 않는다. 재지정 대상 FK 테이블은 코드에 하드코딩되어 있어 새 참조 테이블이 생기면 함께 고쳐야 한다. 큰 중복 집합이 `statement_timeout` 10초 안에 끝난다는 보장은 없고, 경합 회귀는 실제 동시 트랜잭션이 아니라 monkeypatch로 `IntegrityError`를 주입한다. `declined`는 여전히 코드가 쓰지 않으며, 079가 `started_at`만 있는 행을 `active`로 백필한 결과가 실제 살아 있는 통화라는 보장도 없다. `docs/schema.sql`과 `docs/erd.html`에는 부록으로만 반영했으므로 문서 전체 재생성은 별도 작업이다.
 
+## 2026-09-11 — Voice Retire Guard Race Accepted
+
+- [사용자 결정](raw/2026-09-11-voice-retire-guard-race-accepted.md)을 캡처하고 ADR-0018에 합성했다. 사용처 조회와 retire 사이에 잠금이 없어 조회 직후 새로 지정된 Voice가 retire될 수 있는 창을 알려진 한계로 감수한다. Accepted Downsides로 옮기고 Reconsider When에 재검토 조건을 더했다.
+- 사용처 조회 경로가 backoffice 레포 로컬 `main`(`c9dae1b`)에 들어가 ADR-0018의 "미병합" 서술(Decision 구현 상태, Evidence)을 고쳤다. Open Questions에는 호출자(백오피스 voice-svc retire 차단) 구현과 `POST /voices/validate` 도입 여부만 남았다.
+- 경합 시 영향은 "통화 음성이 실패할 수 있다"까지만 적었다. retire된 Voice로 발화 접수가 거절된 뒤 자막으로 떨어지는지는 코드로 확인하지 않았다.
+
+## 2026-09-11 — Voice Usage Lookup Contract
+
+- [사용자 승인 계약](raw/2026-09-11-voice-character-lookup-contract.md)을 캡처하고 ADR-0018에 합성했다. 백오피스 voice-svc retire 가드가 쓰는 사용처 조회 경로는 backoffice api-svc `GET /api/v1/admin/voices/{voice_id}/characters`이고, 인증은 기존 어드민 Bearer JWT(`require_admin`)다.
+- 응답은 `character.voice_id`가 그 UUID인 캐릭터를 활성 여부와 무관하게 `id` 오름차순으로 담은 `items`다. 목록이 비어 있지 않거나 호출이 실패하면 retire를 막는다(fail-closed).
+- 구현은 backoffice 레포 `feat/voice-character-lookup` 브랜치에 있고 아직 병합되지 않았다. 호출자(백오피스 voice-svc) 구현과 `POST /voices/validate` 존재 검증 도입 여부는 ADR-0018 Open Questions에 남겼다.
+
+
 ## 2026-09-11 — Character Voice Authority Correction
 
 - [사용자 결정과 코드 확인](raw/2026-09-11-character-voice-authority-and-retire-guard.md)을 캡처하고 ADR-0018에 합성했다. 새 캐릭터의 처음 `voice_id`는 시드 번들이 싣고 이후 정본은 api-svc DB다. `scripts/seed.py` `load`가 PK가 이미 있는 행을 비교 없이 건너뛰므로 어드민에서 바꾼 값을 배포가 덮지 않는다. Voice UUID 발급자는 백오피스 voice-svc로 정정했다.
