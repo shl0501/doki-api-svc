@@ -35,6 +35,12 @@ updated_at: "2026-09-14"
 - 검증: `MIGRATION_TEST_DATABASE_URL`을 붙인 전체 스위트에서 1767 passed, 73 skipped가 나왔다. 신규·관련 21개 테스트도 개별로 통과했고, `test_migrated_schema_matches_runtime_metadata`가 마이그레이션 결과와 런타임 메타데이터의 컬럼·제약·인덱스 일치를 확인한다.
 - 검증하지 못한 것: 077의 병합은 비가역이라 downgrade가 유니크 제약만 떼며 병합으로 지운 방은 복원되지 않는다. 재지정 대상 FK 테이블은 코드에 하드코딩되어 있어 새 참조 테이블이 생기면 함께 고쳐야 한다. 큰 중복 집합이 `statement_timeout` 10초 안에 끝난다는 보장은 없고, 경합 회귀는 실제 동시 트랜잭션이 아니라 monkeypatch로 `IntegrityError`를 주입한다. `declined`는 여전히 코드가 쓰지 않으며, 079가 `started_at`만 있는 행을 `active`로 백필한 결과가 실제 살아 있는 통화라는 보장도 없다. `docs/schema.sql`과 `docs/erd.html`에는 부록으로만 반영했으므로 문서 전체 재생성은 별도 작업이다.
 
+## 2026-09-11 — Character Voice Authority Correction
+
+- [사용자 결정과 코드 확인](raw/2026-09-11-character-voice-authority-and-retire-guard.md)을 캡처하고 ADR-0018에 합성했다. 새 캐릭터의 처음 `voice_id`는 시드 번들이 싣고 이후 정본은 api-svc DB다. `scripts/seed.py` `load`가 PK가 이미 있는 행을 비교 없이 건너뛰므로 어드민에서 바꾼 값을 배포가 덮지 않는다. Voice UUID 발급자는 백오피스 voice-svc로 정정했다.
+- ADR-0018 Open Questions의 시드 번들 갱신 절차를 해소로 기록했다. 사용 중인 Voice의 retire 차단은 결정된 방향이지만 구현 전이라 열린 질문으로 남겼다. `POST /voices/validate` 존재 검증이 없다는 서술은 여전히 사실이다.
+- CONTRACT-0003 관련 문서 줄, `docs/character-onboarding.md` 배포 전제, `docs/schema.sql` 머리말, `app/models/character/character.py` 주석을 같은 표현으로 맞췄다. `docs/schema.sql`은 재생성하지 않았다.
+
 ## 2026-09-10 — Call Speaker Mute and Turn Voice Replay
 
 - [사용자·설계 결정](raw/2026-09-10-call-speaker-toggle-and-voice-replay.md)을 캡처하고 CONTRACT-0003 을 신설했다. 커밋된 스트림 턴의 voice-svc 저장 WAV 를 매니페스트·파트 두 엔드포인트로 중계하며, signed URL 을 도입하지 않고 호출자 Bearer 아래 바이트를 넘긴다(ADR-0007 유예 유지). 소유권은 `resolve_owned_turn` 이 공용으로 판정하고, 오프닝이 `turn_no` 0 을 커밋하므로 준비 여부는 `is None` 으로만 본다.

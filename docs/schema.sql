@@ -6,6 +6,11 @@
 -- 테이블 수 : 26개
 -- 주의      : 이 파일은 참조 문서다. 실제 스키마 반영은 alembic 마이그레이션
 --             (`uv run alembic upgrade head`)으로 수행하고, 이 문서는 재생성한다.
+-- 시점 주의 : 앞부분 ERD v2 DDL은 009 시점 스냅샷에 멈춰 있고, 뒤쪽에는 059 이후 일부
+--             마이그레이션 addendum만 덧붙어 있다. 아래 `voice` 표와 `character.voice_id
+--             BIGINT NOT NULL` FK는 옛 모양이다 — `voice` 표는 060_character_voice_uuid에서
+--             지워졌고 `character.voice_id`는 nullable UUID(FK·인덱스 없음, ADR-0018)다.
+--             현재 컬럼은 app/models/와 alembic 마이그레이션을 본다.
 -- 순환 FK   : chatting_room.last_chatting_id ↔ chatting_history.chatting_room_id가
 --             상호 참조하므로 이 파일을 그대로 실행하려면 둘 중 하나의 FK를
 --             ALTER TABLE로 분리해야 한다 (alembic 006은 이를 처리함).

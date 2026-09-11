@@ -274,8 +274,9 @@ background evidence를 제출한다. 별도의 공통 CHARACTER_DIALOGUE/SAFETY_
 아니다. 이 작업은 live RDS를 조회하거나 migration하지 않았으므로 배포 직전에 두 owner head와 구
 authoring migration의 미배포 전제를 확인한다. 전제가 다르면 rollout을 중단한다. platform `057_drop_stage_opening_columns`
 downgrade는 opening column을 다시 만들지만 삭제된 값은 복구하지 못한다. platform `060_character_voice_uuid`
-downgrade도 `voice` 표와 정수 `voice_id` 컬럼의 모양만 되살리고 값은 복구하지 못한다(캐릭터의 Voice UUID 는
-시드 번들이 정본).
+downgrade도 `voice` 표와 정수 `voice_id` 컬럼의 모양만 되살리고 값은 복구하지 못한다(새 캐릭터의 처음 Voice UUID 는
+시드 번들이 싣고 이후 정본은 api-svc DB 의 `character.voice_id` 다. 어드민에서 바꾼 값은 번들에 없으므로 시드로
+되살아나지 않는다).
 
 ## 오류 매핑
 

@@ -45,3 +45,4 @@ updated_at: "2026-09-14"
 | [Non-streaming turn path dead under inline generation](2026-09-10-nonstream-turn-dead-in-inline.md) | `POST /conversations/{id}/messages` 가 inline 배포에서 502 로 죽어 있다 — 스트림 경로만 살아 있고 앱은 그쪽을 쓴다 |
 | [API Process Role Separation](2026-09-10-api-process-roles.md) | HTTP 관찰자와 durable control 소비자의 역할 및 총량 검증 경계를 ADR-0017에 합성했다. |
 | [Client-side call speaker mute and turn voice replay relayed from voice-svc stored assets](2026-09-10-call-speaker-toggle-and-voice-replay.md) | 스피커 토글은 클라이언트 음소거 전용이고 서버 합성은 그대로 두며, 커밋된 스트림 턴은 signed URL 없이 voice-svc 저장 자산을 호출자 Bearer 아래 `audio/wav` 로 중계해 다시 듣는 결정(CONTRACT-0003·CONTRACT-0001 합성) |
+| [Character voice_id authority after seeding and retire guard direction](2026-09-11-character-voice-authority-and-retire-guard.md) | 시드 번들은 새 캐릭터의 처음 `voice_id`만 싣고 이후 정본은 api-svc DB이며, Voice UUID는 백오피스 voice-svc가 발급하고, 사용 중인 Voice의 retire를 막기로 한(미구현) 사용자 결정(ADR-0018·CONTRACT-0003 합성) |

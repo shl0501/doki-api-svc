@@ -30,7 +30,7 @@ related_docs:
   - "CONTRACT-0001-conversation-send-message.md"
 verification: "corroborated"
 created_at: "2026-09-10"
-updated_at: "2026-09-10"
+updated_at: "2026-09-11"
 review_after: "2027-03-10"
 ---
 # Contract
@@ -152,7 +152,7 @@ review_after: "2027-03-10"
 - [ADR-0007 S3 / CDN Media Key Structure](../decisions/ADR-0007-s3-media-key-structure.md) — signed URL
   미도입 근거.
 - [ADR-0018 Character Voice Mapping](../decisions/ADR-0018-character-voice-id-uuid.md) — 이 소리를 만든
-  voice-svc 음성 매핑.
+  api-svc `character.voice_id`(제품 voice-svc Voice UUID) 연결.
 - [ADR-0020 Conversation Progression Ownership](../decisions/ADR-0020-conversation-progression-ownership.md)
   — `chat_stream_turn` 원장과 턴 소유권.
 - [CONTRACT-0001](CONTRACT-0001-conversation-send-message.md) — 같은 통화 턴의 비스트림 폴백
