@@ -287,11 +287,17 @@ document.getElementById("billing").onclick = async () => {
       method: "POST",
       body: JSON.stringify({ credit_package_id: selected }),
     });
+    // 정기결제 계약이 아직이면 단건 채널로 대신 열지 않는다. 열어 봐야 포트원이
+    // 거절하고, 사용자에게는 원인 없는 "중단되었습니다" 로만 보인다.
+    if (!order.billing_channel_key) {
+      log("정기결제가 아직 준비되지 않았습니다. 단건 결제를 이용해 주세요.", "err");
+      return;
+    }
     const customer = buyer(order);
     if (!customer) return;
     const issued = await PortOne.requestIssueBillingKey({
       storeId: order.store_id,
-      channelKey: order.channel_key,
+      channelKey: order.billing_channel_key,
       billingKeyMethod: "CARD",
       customer: customer,
     });

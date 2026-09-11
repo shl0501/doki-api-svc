@@ -86,6 +86,20 @@ def get_portone_client(request: Request) -> PortOneClient:
     return PortOneClient(settings, client)
 
 
+def require_billing_channel() -> None:
+    """정기결제 계약이 아직이면 여기서 끊는다.
+
+    단건 결제와 **계약이 따로 돌기** 때문에, 단건만 열린 시점이 실제로 존재한다.
+    그때 정기결제를 단건 채널로 대신 열면 포트원이 거절하고 사용자에게는
+    "카드 등록이 중단되었습니다" 로만 보인다 — 우리 쪽에서 먼저 끊고 이유를 말한다.
+    """
+    if not get_settings().portone_billing_enabled:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="정기결제는 아직 준비되지 않았습니다.",
+        )
+
+
 def _payment_response(payment: Payment) -> PaymentResponse:
     granted = int(payment.granted_paid_credit or 0) + int(payment.granted_bonus_credit or 0)
     return PaymentResponse(
@@ -127,7 +141,12 @@ async def billing_keys(
     )
 
 
-@router.post("/billing/keys", response_model=BillingKeyItem, status_code=201)
+@router.post(
+    "/billing/keys",
+    response_model=BillingKeyItem,
+    status_code=201,
+    dependencies=[Depends(require_billing_channel)],
+)
 async def create_billing_key(
     body: BillingKeyRegisterRequest,
     db: AsyncSession = Depends(get_db),
@@ -173,7 +192,11 @@ async def delete_billing_key(
     return Response(status_code=204)
 
 
-@router.post("/billing/charge", response_model=PaymentResponse)
+@router.post(
+    "/billing/charge",
+    response_model=PaymentResponse,
+    dependencies=[Depends(require_billing_channel)],
+)
 async def billing_charge(
     body: BillingChargeRequest,
     db: AsyncSession = Depends(get_db),
@@ -293,6 +316,7 @@ async def prepare(
     return PreparePaymentResponse(
         store_id=client.store_id,
         channel_key=client.channel_key,
+        billing_channel_key=client.billing_channel_key or None,
         payment_id=order_id,
         order_name=payment.goods_name or "",
         total_amount=amount,

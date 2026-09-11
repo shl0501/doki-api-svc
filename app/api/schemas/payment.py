@@ -28,7 +28,15 @@ class PreparePaymentResponse(BaseModel):
     """
 
     store_id: str
+    #: 단건 결제(`requestPayment`)에 쓸 채널.
     channel_key: str
+    #: 빌링키 발급(`requestIssueBillingKey`)에 쓸 채널. **단건 것과 다를 수 있다** —
+    #: 일반결제와 정기결제는 계약이 따로 돌기 때문이다.
+    #:
+    #: 정기결제 계약이 아직이면 `None` 이다. 그때 클라이언트는 카드 등록 버튼을
+    #: 내려야 한다 — 단건 채널로 대신 열면 결제창이 거절하고, 사용자에게는
+    #: "카드 등록이 중단되었습니다" 로만 보인다.
+    billing_channel_key: Optional[str]
     #: 포트원 `paymentId`. 우리 주문번호와 같은 값이다.
     payment_id: str
     order_name: str

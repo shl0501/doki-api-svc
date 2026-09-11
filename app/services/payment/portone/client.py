@@ -63,7 +63,13 @@ class PortOneClient:
 
     @property
     def channel_key(self) -> str:
+        """단건 결제용 채널."""
         return self._settings.portone_channel_key.strip()
+
+    @property
+    def billing_channel_key(self) -> str:
+        """정기결제용 채널. 계약이 따로 돌아 단건 것과 다를 수 있다(config 설명 참고)."""
+        return self._settings.portone_billing_channel_key.strip()
 
     @property
     def _secret(self) -> str:
@@ -241,8 +247,10 @@ class PortOneClient:
                 "currency": currency,
             }
         )
-        if self.channel_key:
-            body["channelKey"] = self.channel_key
+        # 빌링키로 긁는 것이므로 **정기결제 채널**이다. 단건 채널을 쓰면 계약이
+        # 갈린 시점에 거절당한다.
+        if self.billing_channel_key:
+            body["channelKey"] = self.billing_channel_key
         # KG이니시스는 구매자 이메일을 요구한다 — 결제창 경로에서 "구매자 이메일은
         # 필수 입력입니다"로 막히는 것과 같은 규칙이 API 결제에도 걸린다.
         customer: dict[str, Any] = {}
