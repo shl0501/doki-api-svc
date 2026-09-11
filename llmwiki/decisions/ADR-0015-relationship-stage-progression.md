@@ -5,7 +5,7 @@ type: "decision"
 title: "Relationship Stage Progression per Member and Character"
 description: "Track how far a member has advanced with a character on member_character.stage, advance it by clearing call missions, and make stage 3 (girlfriend) the gate for text chat"
 status: "superseded"
-superseded_by: "ADR-0017-conversation-progression-ownership.md"
+superseded_by: "ADR-0020-conversation-progression-ownership.md"
 owners:
   - "TBD"
 tags:
@@ -27,7 +27,7 @@ source_refs:
   - kind: "human"
     ref: "iOS(dokilabs-ios-2) Models/RelationshipStage.swift·Models/CallMission.swift — 3단계 관계와 통화 미션이 앱 안에 하드코딩된 상태(백엔드 저장소 밖이라 경로 참조 불가)"
 related_docs:
-  - "ADR-0017-conversation-progression-ownership.md"
+  - "ADR-0020-conversation-progression-ownership.md"
   - "ADR-0003-erd-v2-restructure.md"
   - "ADR-0008-character-chat-port.md"
   - "../contracts/CONTRACT-0001-conversation-send-message.md"
@@ -38,10 +38,10 @@ review_after: "2027-02-03"
 ---
 # Context
 
-> ⚠️ **이 문서는 ADR-0017로 대체됐다(2026-09-05).** 소유권 원칙 — 회원×캐릭터의 진행 정도를
+> ⚠️ **이 문서는 ADR-0020으로 대체됐다(2026-09-05).** 소유권 원칙 — 회원×캐릭터의 진행 정도를
 > api-svc가 갖는다 — 은 살아 있지만, 그것을 떠받치던 **메커니즘은 전부 폐기됐다.**
 >
-> | | 본 문서(ADR-0015) | 현재(ADR-0017) |
+> | | 본 문서(ADR-0015) | 현재(ADR-0020) |
 > |---|---|---|
 > | 진행을 올리는 것 | 통화 미션 클리어(`video_chatting.mission_cleared`) | chat-svc 챕터 run의 `settlement` 판정 |
 > | 단계 축 | `member_character.stage` 0..3 | 통과한 챕터·해금이 제품 어휘의 정본, `stage`는 표시용 파생 |

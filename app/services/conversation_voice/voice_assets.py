@@ -1,0 +1,235 @@
+"""voice-svc 배달 원장 조회 — 커밋된 턴 하나의 저장된 WAV 를 찾아 바이트로 읽는다.
+
+`OpeningAudioResolver`(`app/services/chat_stream/opening_audio.py`)와 같은 규약을 따른다:
+클라이언트는 주입받아 소유하지 않고, `None` 이면 일회용 클라이언트를 연다(lifespan 없는 테스트).
+Bearer 는 voice-svc 제품 토큰이고 `X-Request-Id` 를 그대로 넘긴다.
+
+오프닝과 다른 점은 **실패를 삼키지 않는다**는 것이다. 오프닝은 소리가 없어도 첫 마디가
+성립하므로 `None`(자막만)으로 강등하지만, 재생은 소리가 곧 요청의 전부다 — 못 가져오면
+`VoiceUnavailable` 로 올려 라우트가 503 을 내고 앱이 다시 시도하게 한다.
+
+서명 자산(ADR-0007 이 미룬 CloudFront signed URL)은 쓰지 않는다. 바이트는 인증된 이 요청이
+직접 중계하므로 유출될 URL 자체가 생기지 않는다.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from dataclasses import dataclass
+from urllib.parse import quote
+
+import httpx
+
+from app.config import Settings
+from app.services.common.capacity import CapacityExceeded, capacity_scope, get_budgets
+from app.services.observability.request_context import (
+    REQUEST_ID_HEADER,
+    current_request_id,
+)
+
+logger = logging.getLogger(__name__)
+
+#: 사용자가 실제로 들은 발화만 재생한다. `script` 는 제작·검수용 배달이다.
+_UTTERANCE_KIND = "utterance"
+#: 아직 끝나지 않은 배달. 잠시 뒤 다시 물으면 될 수 있다는 뜻이다.
+_PENDING_STATUSES = frozenset({"accepted", "rendering"})
+#: 배달 목록은 최신 우선이고 한 턴의 파트 수는 문장 모드에서도 이보다 훨씬 작다.
+_DELIVERY_PAGE_LIMIT = 100
+
+
+class VoiceUnavailable(Exception):
+    """voice-svc 에 물어보지 못했다 — 전송 실패·타임아웃·용량 초과·5xx·미구현."""
+
+
+@dataclass(frozen=True, slots=True)
+class VoicePart:
+    seq: int
+    asset_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class VoiceLookup:
+    parts: tuple[VoicePart, ...]
+    #: 아직 만들어지는 중인 배달이 있다. 파트가 없으면 "없다"가 아니라 "아직"이다.
+    pending: bool
+
+
+def _is_seq(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
+def _combined_is_stored(assets: object, combined_asset_id: str) -> bool:
+    if not isinstance(assets, list):
+        return False
+    for asset in assets:
+        if not isinstance(asset, dict):
+            continue
+        if asset.get("asset_id") != combined_asset_id:
+            continue
+        return asset.get("status") == "stored"
+    return False
+
+
+class VoiceDeliveryClient:
+    def __init__(self, client: httpx.AsyncClient | None, settings: Settings):
+        self._client = client
+        self._settings = settings
+
+    @property
+    def configured(self) -> bool:
+        """주소와 토큰이 둘 다 있어야 묻는다. 아니면 라우트가 503 으로 막는다."""
+        return bool((self._settings.voice_service_url or "").strip()) and bool(
+            (self._settings.voice_service_token or "").strip()
+        )
+
+    async def lookup(
+        self, *, run_id: str, turn_ref: str, seq: int | None = None
+    ) -> VoiceLookup:
+        """이 run·턴의 발화 배달에서 재생할 자산을 고른다.
+
+        같은 seq 에 배달이 여러 번 있을 수 있다(재시도). 목록이 최신 우선이므로 먼저 만난
+        완료본을 쓴다. 완성되지 않은 배달은 파트가 아니라 `pending` 으로만 센다.
+        """
+        params: dict[str, str] = {
+            "run_id": run_id,
+            "turn_ref": turn_ref,
+            "limit": str(_DELIVERY_PAGE_LIMIT),
+        }
+        if seq is not None:
+            params["seq"] = str(seq)
+        response = await self._get(self._url("/api/v1/tts/deliveries"), params=params)
+        if response.status_code != 200:
+            logger.warning(
+                "voice_replay.deliveries_unavailable",
+                extra={"status_code": response.status_code},
+            )
+            raise VoiceUnavailable(
+                f"voice-svc deliveries responded {response.status_code}"
+            )
+        try:
+            payload = response.json()
+        except ValueError as exc:
+            raise VoiceUnavailable("voice-svc deliveries returned invalid JSON") from exc
+        if not isinstance(payload, dict) or not isinstance(
+            payload.get("deliveries"), list
+        ):
+            raise VoiceUnavailable("voice-svc deliveries returned an unexpected body")
+
+        ready: dict[int, str] = {}
+        pending = False
+        for entry in payload["deliveries"]:
+            if not isinstance(entry, dict) or entry.get("kind") != _UTTERANCE_KIND:
+                continue
+            trace = entry.get("trace")
+            if not isinstance(trace, dict) or not _is_seq(trace.get("seq")):
+                continue
+            entry_seq = int(trace["seq"])
+            status_value = entry.get("status")
+            if status_value in _PENDING_STATUSES:
+                pending = True
+                continue
+            if status_value != "completed":
+                continue
+            combined = entry.get("combined_asset_id")
+            if not isinstance(combined, str) or not combined:
+                pending = True
+                continue
+            if not _combined_is_stored(entry.get("assets"), combined):
+                pending = True
+                continue
+            ready.setdefault(entry_seq, combined)
+        parts = tuple(
+            VoicePart(seq=part_seq, asset_id=ready[part_seq]) for part_seq in sorted(ready)
+        )
+        return VoiceLookup(parts=parts, pending=pending)
+
+    async def read_asset(self, asset_id: str) -> bytes | None:
+        """자산 본문. 아직 저장 전(409)이거나 없는(404) 자산은 `None` 이다."""
+        url = self._url(f"/api/v1/tts/assets/{quote(asset_id, safe='')}/content")
+        return await self._read(url)
+
+    def _url(self, path: str) -> str:
+        base = self._settings.voice_service_url.strip().rstrip("/")
+        return f"{base}{path}"
+
+    def _headers(self) -> dict[str, str]:
+        headers = {
+            "Authorization": f"Bearer {self._settings.voice_service_token.strip()}"
+        }
+        if (request_id := current_request_id()) is not None:
+            headers[REQUEST_ID_HEADER] = request_id
+        return headers
+
+    async def _get(self, url: str, *, params: dict[str, str]) -> httpx.Response:
+        timeout = self._settings.voice_asset_timeout_seconds
+        headers = self._headers()
+        try:
+            with capacity_scope("short"):
+                async with get_budgets().permit():
+                    async with asyncio.timeout(timeout):
+                        if self._client is not None:
+                            return await self._client.get(
+                                url, params=params, headers=headers, timeout=timeout
+                            )
+                        async with httpx.AsyncClient(timeout=timeout) as client:
+                            return await client.get(
+                                url, params=params, headers=headers, timeout=timeout
+                            )
+        except (httpx.HTTPError, CapacityExceeded, TimeoutError) as exc:
+            logger.warning("voice_replay.transport_failed", exc_info=True)
+            raise VoiceUnavailable("voice-svc request failed") from exc
+
+    async def _read(self, url: str) -> bytes | None:
+        timeout = self._settings.voice_asset_timeout_seconds
+        headers = self._headers()
+        try:
+            with capacity_scope("short"):
+                async with get_budgets().permit():
+                    async with asyncio.timeout(timeout):
+                        if self._client is not None:
+                            return await self._read_bytes(
+                                self._client, url, headers=headers, timeout=timeout
+                            )
+                        async with httpx.AsyncClient(timeout=timeout) as client:
+                            return await self._read_bytes(
+                                client, url, headers=headers, timeout=timeout
+                            )
+        except (httpx.HTTPError, CapacityExceeded, TimeoutError) as exc:
+            logger.warning("voice_replay.transport_failed", exc_info=True)
+            raise VoiceUnavailable("voice-svc request failed") from exc
+
+    async def _read_bytes(
+        self,
+        client: httpx.AsyncClient,
+        url: str,
+        *,
+        headers: dict[str, str],
+        timeout: float,
+    ) -> bytes | None:
+        # 통째로 받기 전에 끊는다. 상한을 넘는 응답은 프로세스 메모리에 들이지 않는다.
+        limit = self._settings.voice_asset_max_bytes
+        async with client.stream(
+            "GET", url, headers=headers, timeout=timeout
+        ) as response:
+            if response.status_code in (404, 409):
+                return None
+            if response.status_code != 200:
+                logger.warning(
+                    "voice_replay.asset_unavailable",
+                    extra={"status_code": response.status_code},
+                )
+                raise VoiceUnavailable(
+                    f"voice-svc asset responded {response.status_code}"
+                )
+            declared = response.headers.get("Content-Length")
+            if declared is not None and declared.isdigit() and int(declared) > limit:
+                raise VoiceUnavailable("voice-svc asset exceeds the byte limit")
+            chunks: list[bytes] = []
+            size = 0
+            async for chunk in response.aiter_bytes():
+                size += len(chunk)
+                if size > limit:
+                    raise VoiceUnavailable("voice-svc asset exceeds the byte limit")
+                chunks.append(chunk)
+            return b"".join(chunks)

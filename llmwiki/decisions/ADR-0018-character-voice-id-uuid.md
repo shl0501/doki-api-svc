@@ -24,7 +24,7 @@ source_refs:
     path: "llmwiki/raw/2026-09-08-character-voice-id-uuid.md"
 related_docs:
   - "../raw/2026-09-08-character-voice-id-uuid.md"
-  - "ADR-0017-conversation-progression-ownership.md"
+  - "ADR-0020-conversation-progression-ownership.md"
   - "ADR-0007-s3-media-key-structure.md"
 verification: "corroborated"
 created_at: "2026-09-08"

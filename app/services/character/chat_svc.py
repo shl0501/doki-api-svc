@@ -14,6 +14,10 @@ from dataclasses import dataclass
 from app.config import get_settings
 from app.services.character import relationship
 from app.services.character.chat_svc_http import ChatSvcRest
+from app.services.character.chat_svc_batch import (
+    CanonicalGenerationResult,
+    GenerationReference,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -364,7 +368,7 @@ async def ensure_run_for_call(member_id: int, ledger_character_id: int, characte
         if call is None or (call.member_id, call.character_id) != (member_id, ledger_character_id):
             raise ValueError("CALL_IDENTITY_CONFLICT")
         intent = await db.get(CallFinalizationIntent, call_id)
-        if call.status != "active" or (intent and intent.end_requested_at):
+        if call.status != "active" or (intent and (intent.end_requested_at or intent.completed_at)):
             raise ended_error()
         run_id = intent.run_id if intent else None
         prepared = bool(intent and intent.session_request)
@@ -377,11 +381,46 @@ async def ensure_run_for_call(member_id: int, ledger_character_id: int, characte
                 row.run_id, row.member_id, row.character_id, row.stage_uid,
                 dict(row.affinity_base) if row.affinity_base is not None else None,
             )
+            if get_settings().chat_bound_run_admission_enabled and intent.session_request is not None:
+                # The fixed session request is the admission identity. Chat still
+                # checks mutable run admission atomically when accepting a turn.
+                request = intent.session_request
+                character = await db.get(Character, ledger_character_id)
+                if (
+                    not isinstance(request, dict)
+                    or type(request.get("version")) is not int
+                    or request.get("version") != 1
+                    or type(request.get("member_id")) is not int
+                    or request.get("member_id") != member_id
+                    or type(request.get("character_id")) is not int
+                    or request.get("character_id") != ledger_character_id
+                    or character is None
+                    or str(character.character_uid) != str(character_uid)
+                    or request.get("character_uid") != str(character_uid)
+                    or request.get("stage_uid") != str(row.stage_uid)
+                    or not intent.session_idempotency_key
+                    or intent.session_requested_at is None
+                ):
+                    raise ValueError("RUN_IDENTITY_CONFLICT")
+                return run_id
     if run_id:
-        if await _is_usable(
-            member_id, run_id, expected_identity=expected_identity,
-            character_uid=character_uid,
-        ):
+        if get_settings().chat_bound_run_admission_enabled:
+            from app.services.character.chat_svc_control import read_control
+            from app.services.character.chat_svc_lifecycle import LifecycleTransportError
+            try:
+                control = await read_control(
+                    member_id, run_id, character_uid=character_uid,
+                    chapter_uid=expected_identity.stage_uid,
+                )
+                usable = control.admits_generation
+            except LifecycleTransportError:
+                usable = False
+        else:
+            usable = await _is_usable(
+                member_id, run_id, expected_identity=expected_identity,
+                character_uid=character_uid,
+            )
+        if usable:
             return run_id
         # Unknown contracts cannot admit generation; the pinned job performs a
         # validated finite read and settles only if exhaustion is confirmed.
@@ -696,6 +735,7 @@ async def await_finalize(member_id: int, character_id: int) -> bool:
         member_id=member_id,
         character_id=character_id,
         timeout_seconds=get_settings().chat_svc_turn_timeout_seconds,
+        purpose="end",
     )
 
 
@@ -728,6 +768,18 @@ async def generation_result(
     except ValueError:
         return 502, None
     return 200, body if isinstance(body, dict) else None
+
+
+async def batch_generation_results(
+    references: tuple[GenerationReference, ...],
+    *,
+    member_id: int,
+    timeout: float,
+) -> tuple[CanonicalGenerationResult, ...]:
+    """Read exact READY generation results without point-read fallback."""
+    return await _rest().batch_generation_results(
+        references, member_id=member_id, timeout=timeout
+    )
 
 
 def _character_lines(body: dict | None) -> list[str]:

@@ -17,19 +17,23 @@
 둘 다 nullable 이다. 이미 취소된 옛 결제는 사유를 알 길이 없으므로 비워 둔다 —
 없는 값을 지어내 채우지 않는다.
 
-되돌리기: `alembic downgrade 056_paid_content_flag` 로 두 칸이 사라진다. 그동안 쌓인
+되돌리기: `alembic downgrade 074_generation_recovery_due` 로 두 칸이 사라진다. 그동안 쌓인
 취소 사유와 강제 취소자 기록은 잃는다.
 
-**주의:** `down_revision` 이 `056_paid_content_flag` 인 것은 그것이 지금 head 이기
-때문이다(파일 이름은 056 이지만 069 뒤에 붙어 있다). 그 마이그레이션은 다른 세션의
-작업이라 번호가 바뀔 수 있고, 그러면 아래 한 줄을 따라 고쳐야 한다.
+**번호를 두 번 옮겼다.** 처음 붙였을 때 head 는 다른 세션의 미커밋 마이그레이션
+(`056_paid_content_flag`)이었고 그 뒤에 이었는데, 그 파일은 **main 에 없다.** 그대로
+머지했으면 main 에서 `alembic upgrade` 가 없는 리비전을 찾다 멈췄다. 지금은 main 의
+체인 끝(`074_generation_recovery_due`) 뒤에 붙어 있다.
+
+교훈은 "번호가 겹치나"가 아니라 **"내가 가리키는 리비전이 main 에 있나"** 를 보라는
+것이다. 번호는 눈에 띄지만 없는 부모는 머지하기 전까지 안 보인다.
 """
 
 import sqlalchemy as sa
 from alembic import op
 
-revision = "070_payment_cancel_audit"
-down_revision = "056_paid_content_flag"
+revision = "075_payment_cancel_audit"
+down_revision = "074_generation_recovery_due"
 branch_labels = None
 depends_on = None
 

@@ -278,6 +278,9 @@ a { color: var(--accent); }
     <tr><td><span class="badge m-get">GET</span></td><td><code>/api/v1/conversations/{character_id}/messages</code></td><td>통합 로그 (채팅+통화 마커)</td><td>채팅방, 영상통화</td><td><span class="status s-new">신규</span></td></tr>
     <tr><td><span class="badge m-post">POST</span></td><td><code>/api/v1/conversations/{character_id}/calls</code></td><td>영상통화 시작 (call_start 마커 기록)</td><td>영상통화</td><td><span class="status s-new">신규</span></td></tr>
     <tr><td><span class="badge m-post">POST</span></td><td><code>/api/v1/calls/{id}/end</code></td><td>영상통화 종료 (call_end 마커 기록)</td><td>영상통화</td><td><span class="status s-new">신규</span></td></tr>
+    <tr><td><span class="badge m-post">POST</span></td><td><code>/api/v1/conversations/{character_ref}/messages</code></td><td>채팅 턴 (<code>tts_client_id</code> 있으면 mp3 미생성)</td><td>채팅방, 영상통화</td><td><span class="status s-new">신규</span></td></tr>
+    <tr><td><span class="badge m-get">GET</span></td><td><code>/api/v1/conversations/{character_ref}/turns/{turn_id}/voice</code></td><td>커밋된 턴 음성 매니페스트 <code>{turn_no, parts[]}</code></td><td>영상통화(다시 듣기)</td><td><span class="status s-new">신규</span></td></tr>
+    <tr><td><span class="badge m-get">GET</span></td><td><code>/api/v1/conversations/{character_ref}/turns/{turn_id}/voice/parts/{seq}</code></td><td>파트 바이트 (<code>audio/wav</code>, <code>Cache-Control: private</code>)</td><td>영상통화(다시 듣기)</td><td><span class="status s-new">신규</span></td></tr>
     <tr class="domain-row"><td colspan="5">캐릭터 Characters</td></tr>
     <tr><td><span class="badge m-get">GET</span></td><td><code>/api/v1/characters</code></td><td>캐릭터 목록 (스와이프·탐색)</td><td>탐색, 스와이프</td><td><span class="status s-new">신규</span></td></tr>
     <tr><td><span class="badge m-get">GET</span></td><td><code>/api/v1/characters/{id}</code></td><td>캐릭터 프로필 상세</td><td>프로필</td><td><span class="status s-new">신규</span></td></tr>

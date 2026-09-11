@@ -1,6 +1,6 @@
 ---
 schema_version: "llmwiki-1.0"
-id: "ADR-0020"
+id: "ADR-0021"
 type: "decision"
 title: "PortOne V2 as the Payment Gateway, with Danal Identity Verification"
 description: "Route all payments through PortOne V2 instead of a direct PG integration, verify results by server-side lookup rather than by trusting the client, and add Danal phone identity verification on a separate channel"
@@ -148,7 +148,7 @@ PG 를 하나 붙이는 것으로 끝나지 않는다. 세 가지를 함께 정�
 - `app/services/identity/verification.py` — 본인인증 확인과 성인 판정.
 - `app/api/routes/admin_payments.py` — 관리자 강제 취소 창구.
 - `alembic/versions/066_payment_pg.py`, `alembic/versions/068_member_identity.py`,
-  `alembic/versions/070_payment_cancel_audit.py`.
+  `alembic/versions/075_payment_cancel_audit.py`.
 - [ADR-0006 Pragmatic Layered](ADR-0006-pragmatic-layered.md) — 커밋 위치 편차의 근거.
 
 # Amendments

@@ -7,22 +7,52 @@ API는 프로세스당 하나의 ASGI 이벤트 루프와 lifespan을 기준으�
 | Environment | Default | Behavior |
 |---|---:|---|
 | `CHAT_REST_HTTP_MAX_CONNECTIONS` | 20 | 짧은 REST, 원본 조회, 정산이 함께 사용하는 연결 풀의 상한이다. |
-| `CHAT_REST_SHORT_CONCURRENCY` | 8 | journey, session, 일반 REST와 opening UUID 해석이 공유한다. |
+| `CHAT_REST_SHORT_CONCURRENCY` | 8 | journey, session, 일반 REST, opening UUID 해석과 통화 음성 replay 조회가 공유한다. |
 | `CHAT_HISTORY_LOOKUP_CONCURRENCY` | 8 | 서로 다른 이력·미리보기·복구 요청의 원본 조회가 공유한다. |
 | `CHAT_FINALIZATION_HTTP_CONCURRENCY` | 4 | 정산의 원본 조회·run 조회·finalize·close가 사용하며 다른 요청은 쓸 수 없다. |
 | `CHAT_REST_MAX_WAITERS` | 32 | 각 예약분에서 기다릴 수 있는 요청 수를 제한한다. |
 | `CHAT_REST_WAIT_SECONDS` | 0.25 | 각 예약분의 입장 대기 시간을 제한한다. |
-| `CALL_FINALIZATION_CONCURRENCY` | 2 | 프로세스에서 동시에 실행하는 정산 시도 수를 제한한다. |
+| `CALL_FINALIZATION_CONCURRENCY` | 2 | 기존 정산 시도와 Chat lifecycle 완료 반영이 공유하는 프로세스 실행 상한이다. 완료 수신자 수도 이 값으로 고정한다. |
 | `CALL_FINALIZATION_MAX_OBSERVERS` | 128 | 정산 변경을 기다리는 HTTP 요청 수를 제한한다. |
+| `CHAT_HISTORY_BATCH_ENABLED` | false | 메시지 페이지의 정본 hydration을 Chat batch endpoint로 전환한다. true일 때 point fallback은 없다. |
+| `CHAT_LIFECYCLE_COMMANDS_ENABLED` | false | 승인한 lifecycle 실행을 Chat의 영속 명령으로 전환한다. 공개 `/end` 계약은 바꾸지 않는다. |
+| `CHAT_STREAM_MAX_CONCURRENT_STREAMS` | 100 | 준비 요청과 열린 stream이 함께 사용하는 프로세스 요청 소유권 총량이다. |
+| `CHAT_STREAM_MAX_BINDING_WAITERS` | 32 | 총 소유권 안에서 run 연결을 기다리는 준비 요청의 상한이다. |
 | `CHAT_STREAM_MAX_UNFINISHED_PER_PAIR` | 64 | 회원·캐릭터별 `pending`·`streaming` 참조의 영속 상한이다. |
+
+통화 음성 replay(`app/services/conversation_voice/voice_assets.py::VoiceDeliveryClient`)는 voice-svc 배달 목록 조회와 자산 본문 읽기 각각에 짧은 예약분 permit 하나를 사용하며, opening UUID 해석과 같은 `CHAT_REST_SHORT_CONCURRENCY` 예약분과 `CHAT_REST_HTTP_MAX_CONNECTIONS` 연결 풀, 같은 `rest_client` 를 공유한다. `voice_asset_timeout_seconds` 기본값 10초는 opening 해석의 1.5초보다 훨씬 길므로 replay 가 몰리면 opening 해석의 입장 대기가 늘어난다. 자산 본문은 `voice_asset_max_bytes` 16 MiB 상한 안에서 버퍼로 받아 permit 을 오래 잡는 응답 본문을 만들지 않는다. 상한을 넘거나 전송이 실패하면 자막 폴백으로 강등하지 않고 재시도 가능한 503을 반환한다. 이 값들은 측정으로 검증한 처리량이 아니다.
 
 세 HTTP 예약분의 합이 연결 풀보다 크거나 정산 실행 수가 정산 HTTP 예약분보다 크면 설정을 거절한다. SSE는 기존 전용 풀과 스트림 제한을 유지한다. 일반 전송은 기존 실패 반환 규칙을 유지하고, 원본을 읽지 못한 엄격한 이력 요청은 503을 반환한다. opening UUID 실패는 기존 자막 전용 폴백을 유지한다.
 
-정산 작업자만 작업을 claim하고 실행한다. `/end`와 `ensure_run`은 lifespan 작업자를 깨우고 같은 run의 변경 알림을 공유한다. 다른 프로세스가 완료한 작업도 하나의 묶음 조회로 감지한다. lifespan 밖의 요청은 작업자를 임시로 만들지 않으며 미완료 상태를 반환한다. 관리용 단일 실행 `run_one_due`도 같은 프로세스 실행 제한을 거친다.
+message와 opening POST는 먼저 총 요청 소유권 하나를 얻는다. run 연결이 필요한 요청만 준비 상한을 사용하며, 이미 연결된 turn과 call은 이 단계 상한을 쓰지 않는다. 준비가 끝나면 같은 controller 잠금에서 준비 소유권을 stream 소유권으로 전환한다. 전환 과정에서 두 번째 총 소유권이나 별도 대기열을 만들지 않는다. 정상 종료·오류·client disconnect·취소는 현재 단계의 소유권을 한 번만 반환한다.
+
+유한 HTTP lane, lifecycle observer, history reconciliation·hydration, stream 준비·전환은 목적·활성 수·대기 수·대기 또는 실행 시간·결과·제한된 원인 코드를 bounded process-local event로 기록한다. 이벤트에는 call ID, 회원 ID, run ID, 사용자 본문을 넣지 않는다. 이 값은 작업 간 간섭을 진단하기 위한 것이며 영속 작업의 정본이나 replica 전체 합계가 아니다.
+
+## Canonical History Batch
+
+`CHAT_HISTORY_BATCH_ENABLED=true`이면 `list_messages`가 DB에서 논리 시각과 ID 커서로 확정한 페이지만 최대 20개 참조씩 `POST /v1/generation-results:batchGet`으로 조회한다. 최대 100개 서로 다른 참조는 순차 요청 5회가 상한이며 lookahead 행은 조회하지 않는다. 선행 reconciliation, 대화 목록 preview, 종료 확인은 기존 point read를 유지하므로 그 비용은 batch hydration과 별도로 계측한다.
+
+요청 참조는 run, client message, generation job, attempt, terminal event, execution mode의 여섯 값을 모두 포함한다. API는 응답의 개수·순서·여섯 값·READY와 `output_ready` terminal·사용자 입력 fingerprint·segment index를 다시 검증한다. 한 항목이라도 누락되거나 바뀌면 페이지 전체를 기존 `503 CHAT_HISTORY_UNAVAILABLE` 계열로 반환한다. 성공한 앞 chunk만 반환하거나 point endpoint로 자동 전환하지 않는다.
+
+transport는 explicit history lane을 사용한다. 각 응답은 `httpx`의 decoded byte iterator에서 1 MiB를 넘기기 전에 중단하고 그 뒤에만 JSON을 해석한다. 각 결과는 compact UTF-8 기준 48 KiB를 다시 확인한다. 전체 hydration deadline은 5초이며 각 chunk timeout은 남은 시간과 3초 중 작은 값이다. DB 페이지 transaction은 원격 hydration 전에 끝나고, 검증한 원문은 detached response DTO에만 옮기며 ORM이나 프로세스 공유 cache에 저장하지 않는다.
+
+flag 기본값은 false다. Chat endpoint 배포와 과거 결과 크기 조사를 먼저 마친 뒤 켠다. true에서 404·409·413·422·503·timeout·잘못된 JSON은 모두 strict history unavailable로 처리한다. rollback은 flag를 명시적으로 false로 되돌려 기존 point hydration을 선택한다.
+
+정산 작업자만 기존 정산 작업을 claim하고 실행한다. `/end`와 `ensure_run`은 lifespan 작업자를 깨우고 같은 run의 변경 알림을 공유한다. 다른 프로세스가 완료한 작업도 하나의 묶음 조회로 감지한다. lifespan 밖의 요청은 작업자를 임시로 만들지 않으며 미완료 상태를 반환한다. 관리용 단일 실행 `run_one_due`도 같은 프로세스 실행 제한을 거친다.
 
 관찰자 상한 때문에 세션 연결이나 이전 통화의 정산 완료를 기다릴 수 없으면, 제한된 DB 조회로 현재 상태를 한 번 더 확인한다. 그 사이 세션 연결이나 종료가 확정됐으면 해당 결과를 보존하고, 여전히 기다려야 하면 `503 CHAT_STREAM_CAPACITY_EXCEEDED`, `retryable=true`, `Retry-After: 1`을 반환한다. 이를 run 부재로 취급해 502로 바꾸지 않는다. 프로세스의 SSE 상한으로 거절한 message·opening·events 요청도 같은 재시도 메타데이터를 반환한다.
 
-`/end`의 관찰자 거절은 마지막 상태 조회 후에도 종료가 미완료일 때 기존 `503 CHAT_SETTLEMENT_UNAVAILABLE`에 `retryable=true`와 `Retry-After: 1`을 포함한다. HTTP 관찰을 거절해도 이미 저장된 세션 요청·멱등 키·종료 의도·claim은 유지하며, 기존 작업자가 계속 처리한다. 완료 뒤 같은 종료 요청을 반복하면 200을 반환하고 정산이나 `call_end` 이력은 중복 반영하지 않는다. 이 오류 계약 보완은 상한을 늘리지 않으며, 기존 1,000명 시험의 실패를 통과로 바꾸거나 처리량 개선을 입증하지 않는다. 변경된 애플리케이션 revision으로 별도 부하 검증이 필요하다.
+`/end`의 관찰자 거절은 마지막 상태 조회 후에도 종료가 미완료일 때 기존 `503 CHAT_SETTLEMENT_UNAVAILABLE`에 `retryable=true`와 `Retry-After: 1`을 포함한다. HTTP 관찰을 거절해도 이미 저장된 세션 요청·멱등 키·종료 의도·claim은 유지하며, 기존 작업자가 계속 처리한다. 완료 뒤 같은 종료 요청을 반복하면 200을 반환하고 정산이나 `call_end` 이력은 중복 반영하지 않는다.
+
+## Chat-Owned Lifecycle Completion
+
+`CHAT_LIFECYCLE_COMMANDS_ENABLED=true`이면 API는 승인한 `FINALIZE` 또는 `CLOSE_WITHOUT_SETTLEMENT` 명령을 먼저 영속화하고 Chat에 전달한다. Chat의 202 접수는 완료가 아니며 공개 `/end`의 200 의미도 바뀌지 않는다. API는 작은 lifecycle status 응답으로 Chat이 소유한 run 상태와 완료된 settlement 신호를 읽어 명령 정책을 결정하고, Chat이 저장한 명령 결과는 별도 completion claim 계약으로 받는다. 검증된 finite `ABANDONED`의 `CLOSE_WITHOUT_SETTLEMENT` 완료만 판정 없는 종료의 정본 근거가 될 수 있다. 단순 API close 의도나 구버전의 미검증 상태는 이 경로를 열지 않는다.
+
+lifespan은 `CALL_FINALIZATION_CONCURRENCY`와 같은 수의 완료 수신자를 고정해서 시작하며, 각 수신자는 한 번에 결과 하나만 claim한다. 기존 정산 시도와 완료 수신자는 같은 실행 permit을 사용한다. ACK leader 하나만 pending ACK를 조회·전송·반영하며 이 작업도 같은 permit 안에서 수행한다. 결과마다 task나 추가 queue를 만들지 않으며, 종료 시 고정 수신자 전체를 함께 취소하고 drain한다.
+
+완료 반영 트랜잭션은 operation·run·회원·캐릭터·단계·요청 버전·digest를 확인한 뒤 관계 진행, 통화 종료, 중복 방지 결과와 ACK 의도를 함께 저장한다. 비즈니스 반영 커밋 뒤 ACK 전에 프로세스가 끝나도 새 token으로 재전달된 결과는 효과를 반복하지 않고 정확한 ACK만 보낸다. 이전 token이나 version은 ACK할 수 없다.
+
+검증한 완료가 아직 접수된 generation 참조 때문에 `GENERATION_PENDING`이면 API는 무효과 retry와 로컬 claim 해제를 먼저 커밋한다. 그 상태를 다시 확인한 뒤 동일 token·version·digest로 `POST /internal/lifecycle-completions:release`를 호출한다. Chat은 현재의 만료 전 claim만 해제하고 기존 `available_at`에 1초 지연을 적용한다. release 응답 유실은 ACK가 아니므로 영속 retry가 남고 120초 completion lease 만료가 최종 복구 경계다. 알 수 없는 결과, 신원 충돌, 경쟁 claim, 이미 반영된 결과, 예외 또는 취소에는 release를 보내지 않는다.
 
 ## Durable Turn Reconciliation
 
@@ -90,7 +120,7 @@ API의 해당 호출 경로 전체가 하나의 보수적인 할당량을 공유
 
 Chat의 신뢰된 오류는 허용된 상태·코드·필드 조합과 16 KiB 이하 JSON envelope만 받아들인다. `message`와 run 메타데이터는 형식을 검증하는 데만 사용하고 공개 응답에는 오류 코드와 `retryable`만 보존한다. 429·503의 유효한 `Retry-After`는 클라이언트까지 전달한다. 알 수 없는 코드, 예상과 다른 필드, 과대한 본문은 내부 문구나 원문을 노출하지 않고 `502 CHAT_STREAM_UNAVAILABLE`로 정규화한다.
 
-### Attempt-targeted retry (IMPLEMENTED CANDIDATE; LIVE VALIDATION PENDING)
+### Attempt-targeted Retry
 
 API가 Chat에 보내는 비공개 message와 opening 요청에는 양의 정수 `targetAttempt`를 포함한다. Chat은 지정된 attempt만 시작하거나 재생한다. attempt 2의 중복 요청이 attempt 3을 자동으로 시작해서는 안 된다. 이 필드는 내부 서비스 계약이며 공개 iOS 요청·SSE 계약을 바꾸지 않는다.
 
@@ -98,15 +128,25 @@ API는 Chat POST 전에 유한한 preflight를 수행한다. 신규 요청임이
 
 각 요청은 finite preflight 전에 보낼 수 있는 최대 attempt를 고정한다. 경쟁 요청이 그 사이 더 새 실패를 반영해도 이 요청은 최대값을 넘는 attempt를 승인하지 않는다. 원장이 이미 최대값보다 앞서 있으면 Chat에 POST하지 않고 재시도 가능한 409를 반환한다. preflight가 실행 중이거나 불명확한 target도 POST하지 않는다. Chat은 같은 target 요청에서 기존 접수 또는 terminal을 재생하고 다음 attempt를 만들지 않는다. API는 변경 불가능한 completed·nonretryable failed terminal을 정확한 target으로 재생하며 새 provider 실행과 새 pair 용량을 만들지 않는다.
 
-재시도 `PENDING` 참조를 나이만으로 삭제하거나 용량에서 빼지 않는다. 이전 POST가 늦게 도착할 수 있으므로 정확한 target의 결과 또는 확인된 close/end로만 해소한다. 별도 provider generation worker와 만료 전 admission은 이번 범위에 포함하지 않는다. 후보 구현과 제한된 회귀는 준비됐지만 저장소 전체 gate, `faults100-065-01` 재시험 및 지속 부하는 아직 완료되지 않았다.
+재시도 `PENDING` 참조를 나이만으로 삭제하거나 용량에서 빼지 않는다. 이전 POST가 늦게 도착할 수 있으므로 정확한 target의 결과 또는 확인된 close/end로만 해소한다. 별도 provider generation worker와 만료 전 admission은 이 계약에 포함하지 않는다.
 
 닫힌 run의 정리는 검증된 원격 settlement, `ABANDONED`, 또는 FREE_CHAT `COMPLETED` 뒤에만 이전 FAILED target과 정확히 일치하는 예약을 해제한다. 종료 의도나 API의 force/close 장벽만으로 해제하지 않는다. pair 잠금, 턴 행 잠금, 활성 reconciliation claim과 job·attempt·terminal 신원을 다시 확인해 늦은 새 접수를 지우지 않는다. 기존 데이터의 attempt 공백은 추측하거나 새 POST로 메우지 않고 재시도 가능한 진단 오류로 fail closed한다. 이 변경은 과거 공백을 자동 복구하지 않는다.
 
-`/calls/{id}/end`의 200은 계속 완료된 정산 결과만 의미한다. 원격 용량 부족이나 지연이 발생해도 수락한 종료 의도와 정확한 run 신원을 유지하고 재시도한다. 미완료 상태를 200이나 202로 바꾸지 않는다.
+`/calls/{id}/end`의 200은 완료된 정산 또는 검증된 finite `CLOSE_WITHOUT_SETTLEMENT` 결과가 반영된 종료만 의미한다. 원격 용량 부족이나 지연이 발생해도 수락한 종료 의도와 정확한 run 신원을 유지하고 재시도한다. 미완료 상태를 200이나 202로 바꾸지 않는다.
 
 ## Verification And Rollout
 
-가짜 제공자로 독립 이력 요청의 공유 상한, 정산 예약분, 큐 초과와 취소, 실제 DB checkout 반환, SDK create/parse의 공유 제한, 정산 작업자와 HTTP 관찰자의 혼합 동시성, 프로세스 종료 후 lease 복구를 확인한다. DB 경계 검사는 풀 소진 후 시간 초과와 회복, 멈춘 명령의 유한한 drain, 반복 명령의 세션 제한, close 시간 초과 후 실제 checkout 반환을 포함한다. `tests/integration/test_db_capacity_postgres.py`는 명시적인 disposable `FINALIZATION_TEST_DATABASE_URL`이 있을 때만 실제 PostgreSQL SQL·잠금 시간 초과를 검사한다. 해당 환경이 없으면 건너뛰며 실제 PostgreSQL 검증을 수행했다고 보고하지 않는다. 유료 실모델 호출은 검증에 사용하지 않는다.
+현재 candidate의 source pin은 Chat `675e56d`, API `4873632`다. 이 pin에 lifecycle 명령, 고정 완료 수신자, 멱등 반영·ACK, generation-pending defer·release와 history batch가 구현되어 있다. `CHAT_HISTORY_BATCH_ENABLED`, `CHAT_LIFECYCLE_COMMANDS_ENABLED`, `RQC_LIFECYCLE_COMMANDS_ENABLED`는 모두 기본값 false이며 원격 배포·설정·데이터는 변경하지 않았다.
+
+가짜 제공자와 전용 PostgreSQL 환경에서 독립 이력 요청의 공유 상한, 정산 예약분, queue 초과와 취소, 실제 DB checkout 반환, lifecycle 명령의 멱등 반영, commit 후 ACK 전 복구, 완료 defer·release·reclaim, 고정 완료 수신자의 공유 실행 상한을 검사했다. API 전체 suite 1,047개, Chat general suite 2,858개, Chat PostgreSQL suite 459개(`b9dc7ef`), capacity tooling 383개가 통과했다. 유료 실모델 호출은 검증에 사용하지 않았다.
+
+최종 로컬 합성 workload의 `high100-02`는 100명 활성, 6.67 TPS, 120초 조건에서 800/800 turn, 실패 0건으로 통과했다. server-added latency p95는 196.216ms, `/end` latency p95는 2,120.986ms였다. `normal1000-03`은 1,000 logical calls, 300 actors, 15 TPS, 300초 조건에서 계획한 4,500 turn 중 4,468개를 시작하고 32개를 놓쳤으며, HTTP 실패 attempt 292개(opening 145, message 14, end 133)로 실패했다. server-added latency p95는 1,301.429ms, `/end` latency p95는 17,027.803ms였다. 상세 aggregate 결과는 sibling Chat 저장소의 `docs/durable-lifecycle-results-20260909.md`에 보존한다.
+
+따라서 100명 고부하 범위의 구현·정합성 근거는 통과했지만 동시 통화 1,000명의 일관된 경험은 qualification을 통과하지 못했다. 원격의 과거 48 KiB 초과 결과, 실제 provider 할당량, 실제 iOS 흐름은 아직 미확인 위험이며 flag를 활성화할 근거가 아니다.
+
+### Historical Workload Evidence
+
+아래 세 문단은 현재 lifecycle candidate 전의 API 측 시험 기록을 그대로 보존한 것이다. 현재 구현의 최종 qualification 결과로 해석하지 않는다.
 
 2026-09-09 로컬 합성 시험에서 Chat `ea8a6e5`, API `c918205` 조합은 연결 100명 중 활성 30명이 120초 동안 1.5턴/초를 보내는 일반 workload의 180/180턴과, 연결·활성 100명이 120초 동안 6.667턴/초를 보내는 high-100 workload의 800/800턴을 모두 성공했다. 두 시험 모두 누락과 오류는 0이었다. high-100의 서버 추가 지연 p95는 168.207ms, 전체 응답 p95는 676.830ms였다. 생성 0.5초와 평가는 1초로 고정한 가짜 제공자 결과이며 065의 영속 스케줄과 pair 상한을 포함하지 않은 선행 결과다.
 
@@ -114,6 +154,163 @@ API는 Chat POST 전에 유한한 preflight를 수행한다. 신규 요청임이
 
 parser와 065 스케줄 변경 및 attempt-targeted retry를 모두 포함한 동일한 live workload 재검증은 아직 완료하지 않았다. 1,000명, 실제 provider 할당량, 실제 iOS 동작도 검증하지 않았다. 위 로컬 수치를 이 세 범위의 준비 완료 근거로 사용하지 않는다.
 
-배포 순서는 migration `065_turn_reconcile_schedule` 적용 후 호환 애플리케이션을 올리는 방식이다. 기존 미완료 행은 migration 시점부터 즉시 확인 대상이 된다. claim을 drain하고 스케줄 컬럼이 없는 상태를 읽을 수 있는 호환 버전을 준비하기 전에는 downgrade하지 않는다.
+배포 전 API migration `070_chat_lifecycle_commands`와 Chat migration `0014_lifecycle_commands`를 적용한다. `CHAT_HISTORY_BATCH_ENABLED`, `CHAT_LIFECYCLE_COMMANDS_ENABLED`, Chat의 `RQC_LIFECYCLE_COMMANDS_ENABLED`는 모두 기본값 false를 유지한다. lifecycle 명령을 켜기 전에 모든 API replica를 dispatched 작업, completion claim·ACK·release를 이해하는 호환 버전으로 교체한다. 구 API worker와 새 Chat 명령 실행을 동시에 활성화하지 않는다.
 
-운영 강제 적용 전에 제공자·키·할당량 그룹별 총 RPM·TPM과 프로세스 수를 확인하고 Chat과 API 할당량을 합산한다. 확인되지 않은 값이 있으면 shadow를 유지한다. 이후 공개 오류 fixture와 실제 iOS의 재시도 동작을 확인한다.
+rollback은 새 명령 접수 flag를 false로 되돌리는 것부터 시작한다. 이미 접수된 명령이나 미ACK 완료가 있으면 API 완료 소비자와 Chat 명령 consumer·assessment projector를 유지하여 모두 drain한 뒤 schema downgrade를 검토한다. pending 또는 미ACK 명령이 남은 상태에서는 migration을 되돌리지 않는다.
+
+`CHAT_HISTORY_BATCH_ENABLED`를 켜기 전에 원격에 보존된 과거 결과 중 compact UTF-8 본문이 48 KiB를 넘는 항목을 조사하고 처리 방침을 확정한다. flag가 true일 때 point fallback은 없으므로 이 조사를 로컬 신규 데이터 검사로 대신하지 않는다. 공개 오류 fixture와 실제 iOS의 message·opening·end·retry 흐름도 원격 환경에서 확인한다.
+
+운영 강제 적용 전에 제공자·키·할당량 그룹별 총 RPM·TPM과 프로세스 수를 확인하고 Chat과 API 할당량을 합산한다. 확인되지 않은 값이 있으면 shadow를 유지한다.
+
+## Process Roles
+
+`API_PROCESS_ROLE`은 `http`, `control`, `combined`를 허용한다. 기본값 `combined`는 기존 로컬 실행을 유지한다. `http`는 공개 경로와 SSE를 제공하고 요청 관찰자만 실행한다. 관찰자는 `CALL_FINALIZATION_MAX_OBSERVERS` 한도 안에서 다른 프로세스가 커밋한 통화 생성·종료 변경을 조회한다. 생성 복구, 정산, lifecycle 완료, receipt 소비자는 시작하지 않는다. `control`은 이 소비자들을 실행하고 health 경로만 제공하며 SSE 연결 풀을 만들지 않는다. 역할은 시작 시 결정되고 실행 중 바꾸지 않는다.
+
+HTTP replica를 1개에서 2개 또는 4개로 늘려도 durable poller 수는 증가하지 않는다. control/combined 프로세스를 늘리면 실행 슬롯과 REST/DB 연결 예산도 증가하므로 fleet의 replica·process·surge를 포함한 총량 검증이 필요하다. 이 역할 설정 자체는 분산 semaphore가 아니다. 기존 전체 control 슬롯 수를 고정한 상태에서 역할을 분리하고 A6 fleet 검사를 함께 적용한다. combined를 여러 replica에서 실행하는 경우도 같은 검증 대상이다.
+
+완료 소비와 ACK 경로는 일반 복구와 별도의 task로 유지하며 기존 공용 실행·REST 예산을 사용한다. 종료 시 worker task와 그 DB 정리를 먼저 기다리고 HTTP 연결 및 DB engine을 닫는다. HTTP 관찰자 취소는 control 작업을 취소하지 않는다. 이미 접수된 작업의 receipt/completion 소비와 ACK가 남아 있으면 feature flag를 꺼도 호환 control 프로세스를 유지한다. 역할 rollback은 남은 작업을 처리할 control 또는 combined 용량을 먼저 확보한 뒤 진행한다.
+
+`tests/test_control_role_budget.py`는 역할 검증, HTTP replica별 일정한 소비자 수, 외부 커밋 관찰, health-only control 경로, SSE 풀 생략, 종료 순서를 확인한다. 이는 실제 다중 호스트 처리량이나 1,000명 부하의 증거를 대신하지 않는다.
+
+## Protocol Enrollment During Rollback
+
+`CHAT_RUN_EVENTS_ENABLED=false`는 새 최적화 경로의 도입을 멈추지만 이미 등록된 데이터베이스의 호환 이벤트 소비를 중단하지 않는다. control projection이나 receipt가 하나라도 남아 있으면 고정된 control 소비자가 후속 사실을 계속 확인한다. 아직 receipt가 없는 소유된 미완료 generation도 배출 대상이다. 조회는 기본 키 또는 소유권 인덱스를 이용한 제한된 존재 확인이며, run마다 소비자를 만들지 않는다. 기존 receipt를 모두 ACK한 뒤 늦게 도착하는 종료 상태도 이 경로로 반영한다. 이전 바이너리로 되돌리기 전에는 Chat publisher를 먼저 정지하고 등록된 작업과 사실을 모두 배출해야 한다.
+
+## Phase Capacity and Fleet Startup
+
+`CHAT_STREAM_MAX_CONCURRENT_STREAMS`는 전체 요청 소유권 상한이다. `CHAT_STREAM_MAX_PREPARING_REQUESTS`와 `CHAT_STREAM_MAX_ACTIVE_STREAMS`는 준비 단계와 활성 스트림의 독립 상한이며, 생략하면 전체 상한을 따른다. 연결 대기는 기존 `CHAT_STREAM_MAX_BINDING_WAITERS`를 사용한다. 단계 전환은 같은 잠금 안에서 목적지 여유를 확인하고 기존 소유권을 이전한다. 목적지가 가득 차면 소유권을 잃거나 중복 획득하지 않고 재시도 가능한 503을 반환한다. 기본값 100은 측정으로 검증한 처리량이 아니다.
+
+`DB_POOL_SIZE`와 `DB_MAX_OVERFLOW`는 PostgreSQL 엔진의 실제 프로세스별 풀 크기를 정한다. 기본값은 기존의 5와 10을 유지한다. HTTP replica를 늘리면서 전체 DB 예산을 고정하려면 각 프로세스의 이 값을 함께 조정해야 한다.
+
+`http`와 `control` 역할은 시작할 때 `API_FLEET_BUDGET_MANIFEST` 및 `API_FLEET_PROCESS_GROUP`을 요구한다. 기존 로컬 `combined` 실행은 manifest 없이 유지할 수 있다. manifest는 최대 64 KiB의 JSON이며 `{version:1, groups:[...], limits:{...}}` 형식이다. `groups`는 `ProcessGroup`, `limits`는 `FleetLimits` 필드를 사용한다. 단계별 필드는 `preparing_slots`, `binding_slots`, `active_stream_slots`이며 선택한 그룹의 모든 실행 자원은 실제 설정과 정확히 일치해야 한다. control 그룹의 HTTP 소유권·단계·provider 자원은 0이다. `replicas`에는 자동 확장의 최대 계획 수를 적고, `workers`, `surge`, `draining`까지 포함한 최댓값으로 예산을 합산한다. control 역할도 증가하면 전역 실행 예산에 합산되므로 HTTP 확장에 따라 control 실행 수가 함께 늘어나는 잘못된 계획은 기동 시 거부한다.
+
+이 검증은 선언된 배포 계획의 자원 상한을 확인한다. 실제 배포 목록을 조회하거나 여러 프로세스에 걸쳐 실행 권한을 조정하지 않는다. `fd_baseline`은 선언값이며 측정값이 아니다. 선언한 `fd_limit`이 실제 프로세스의 OS soft limit을 넘으면 시작하지 않는다. relay payload와 입력 프레임의 합계는 RSS가 아니므로 실제 메모리, 연결 분포 및 지연은 별도 부하 시험으로 확인해야 한다.
+
+## Process Capacity Observation
+
+`GET /internal/capacity`는 기존 `X-RQC-Internal-Token` 인증을 요구하며 모든 역할에서 제공한다. 응답에는 UTC 관측 시각, PID, 역할, manifest 그룹·버전, 단계별 현재 점유와 거부 횟수, 유지 중인 relay 바이트, DB 풀 점유, 고정 REST·control·provider 예산의 대기 누계가 들어간다. 조회 자체는 DB나 외부 서비스를 호출하지 않는다. 식별자·대화 본문을 수집하지 않고 고정된 필드만 반환한다.
+
+`budget_queue_wait`는 프로세스가 시작된 뒤 예산 획득을 기다린 시간의 누계·최댓값·평균이다. 실제 HTTP 풀이나 DB checkout 지연을 뜻하지 않는다. 측정하지 않은 `db_checkout_wait_ms`는 `null`로 반환한다. 이 응답은 프로세스별 관측값이며 fleet 합계나 RSS·FD 실측값을 주장하지 않는다.
+
+`preparing_requests`는 binding 대기를 포함한 전체 pre-stream 소유권이며 준비 상한도 이 합계에 적용된다. 서로 겹치지 않는 단계별 합계를 구할 때는 `preparing_without_binding + binding_waiters + active_streams`를 사용한다. 이 합계는 `request_owners`와 같다.
+
+### Owned-turn replay during call finalization
+
+An existing turn's GET events request resolves character eligibility and exact
+member/character/turn ownership without opening a room or capturing a newly
+admitted call. Its room and call identifiers come from the stored turn. Pending
+end requests and ended calls therefore do not block observation of already
+accepted generation. New message/opening admission retains its lifecycle gate.
+Cursor validation and upstream owner/run selection are unchanged. This read
+path does not create jobs, turns, rooms, or finalization effects.
+
+### Actual downstream send deadlines
+
+Request logging and security headers use direct ASGI send wrappers. They do not
+insert `BaseHTTPMiddleware` response channels between the managed SSE response
+and the server send. The existing relay deadline therefore covers the actual
+server send, and its request lease remains owned while that send is blocked.
+Header/body/final-send regressions exercise the full application middleware
+stack with both ASGI response paths and no client disconnect. Request logging
+still records response-start latency, not total stream duration.
+
+These application tests establish bounded request cleanup; actual TCP transport
+closure is checked separately by the no-read probe and must not be inferred
+from released application counters alone.
+
+### Bounded transport disposal
+
+The Docker and local Compose commands now use `python -m app.server`. This
+retains Uvicorn's automatic parser preference (installed httptools, otherwise
+h11), app import, lifespan/loop defaults, host and port. Both production parser
+classes provide the same internal `rqc.response_abort` ASGI capability.
+
+A bounded managed response invokes that capability when its observer detaches
+or a response send fails or times out. The server aborts the transport instead
+of waiting for a graceful close to flush an unread TCP buffer. Buffered bytes
+are discarded; the observer does not invent a public terminal event. Canonical
+generation remains owned by Chat and can be recovered through the same turn.
+Normal completed responses and legacy responses without a relay observer keep
+the existing close behavior.
+
+The capability is tied to the exact request cycle and current response
+generation, invalidated on completion or connection loss, and removed from the
+scope on exit. It holds weak references to the protocol and cycle. No new task,
+timer, queue, or connection is created. Tests cover both parsers, stalled
+header/body/final sends through the full app, and stale keep-alive callbacks.
+Actual TCP closure remains a separate live-probe gate until measured.
+
+Direct third-party ASGI launchers retain application send timeouts but do not
+provide this server-specific transport-abort guarantee. Runtime command
+overrides requiring bounded socket disposal must use `app.server` or the
+exported production protocol classes. No deployment configuration outside this
+repository has been changed.
+
+### Completion deferral due times and diagnostics
+
+A remotely redelivered completion cannot retake local execution while its exact
+registered run is pending `GENERATION_PENDING` with a future durable
+`available_at`. Identity, existing-result, and active-lease checks run first.
+The early delivery releases only its exact remote claim; it does not reconcile,
+apply settlement, increment the local attempt, or ACK an unapplied result.
+Other completions are not held behind a process-wide delay.
+
+The existing Chat completion-release contract makes an event available again
+after one second and has no caller-selected delay. This change honors the
+local due time for expensive work; it does not eliminate repeated remote
+claim/read/release traffic during that interval. No wire contract, public error,
+capacity, or worker count changes.
+
+`/internal/capacity` includes fixed `completion_pending` counters, capped at one
+million per reason and reset on process restart. Existing completion events use
+the same bounded diagnostic reasons: `unfinished_reference`, `control_missing`,
+`control_nonterminal`, `admission_open`, `cursor_gap`, `local_due_future`, or the
+legacy fallback `generation_pending`. They count deferred attempts, not unique
+calls, and contain no user/run identifiers. Readiness reasons are derived from
+already-read rows; no diagnostic query or persistent per-run state is added.
+
+Terminal RUN_STATE projection is committed even when its receipt is deferred
+for unfinished generation. Chat's predecessor ordering applies only between
+RUN_STATE events; generation terminal receipts remain independently claimable.
+A deferred state receipt therefore does not itself prevent the generation
+receipt needed to advance the local contiguous cursor.
+
+A newly applied generation receipt or ready terminal state advances an existing
+`GENERATION_PENDING` completion retry to database time once the local unfinished
+reference and projection fences are clear. This includes FREE close requests,
+whose accepted request version must not be incremented. Incomplete prerequisites
+retain their durable due time; duplicate applied receipts do not reset it, and
+running completion leases remain untouched. The existing post-commit wake then
+makes the fixed completion worker eligible to claim promptly. Accepted completion
+cutoff validation still runs during application; this wake does not weaken it.
+
+## Completion Phase Diagnostics
+
+The protected `/internal/capacity` response includes `completion_phases` with
+process-local cumulative `counters` and the latest 64 scalar `recent` records.
+The fixed phases are `loop`, `permit`, `ack_batch`, `pending_lookup`,
+`remote_claim`, `local_claim`, `closed_reconciliation`, `readiness`, `apply`,
+`retry`, `release`, and `backoff`. The seven outcomes are `requested`,
+`acquired`, `completed`, `rejected`, `error`, `timeout`, and `cancelled`.
+No call, member, run, claim, exception message, or payload is retained.
+
+`permit.acquired` measures acquisition wait. `permit.completed` measures held
+time through context exit, including unsuccessful operations; it does not mean
+business completion. Nested phase durations overlap and must not be summed as
+independent wall time. `backoff` measures the existing sleep or wake wait,
+separately retaining scheduled milliseconds and fixed-label trigger totals.
+These totals distinguish rejected-loop backoff from completed-loop backoff even
+when the recent tail has rotated. Completed-loop backoff includes empty polls
+and successful work; it is not a dedicated idle-work counter.
+
+Counters saturate at 1,000,000 events/items and 1e12 cumulative milliseconds.
+Each aggregate and backoff trigger exposes `saturated`; a capped counter's flat
+delta must not be interpreted as inactivity. Individual durations are bounded
+at one day and item counts at 20. At most 84 phase/outcome aggregates and seven
+trigger labels per backoff aggregate exist. Snapshot copies cannot mutate the
+collector. The recent tail is not a latency distribution.
+
+Instrumentation adds no queries, tasks, timers, capacity, retry policy, claim
+release, or wake scheduling. Exceptions and cancellation retain their original
+identity; a handled child error cannot label a later unrelated timeout. These
+measurements describe execution phases, not database commit timestamps.

@@ -398,7 +398,7 @@ async def test_production_stream_relays_fragmented_success_end_to_end(
         await client.aclose()
 
     assert response.status_code == 200
-    assert response.content == raw
+    assert response.content == (raw if finite_ready else b"".join(frames[:-1]))
     assert response.headers["x-chat-turn-id"]
     assert response.headers["x-request-id"] == "request-7"
     assert ensure_run_calls == [(42, character_id, character_uid)]
@@ -519,7 +519,9 @@ async def test_flag_rollback_preserves_reconnect_and_legacy_json_contract(
         )
         assert hidden.status_code == 404
         assert reconnect.status_code == 200
-        assert reconnect.content == output_ready
+        # Rollback keeps the observer route available, but an unavailable
+        # canonical apply cannot authorize terminal delivery.
+        assert reconnect.content == b""
         assert reconnect.headers["x-chat-turn-id"] == turn_id
         assert len(requests) == 1
         assert requests[0].method == "GET"

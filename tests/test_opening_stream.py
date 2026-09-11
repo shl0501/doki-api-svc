@@ -489,9 +489,23 @@ class _OpeningUpstream:
         return await self.open_opening(**kwargs)
 
 
+def _stub_opening_result(monkeypatch, upstream, *, mode="inline"):
+    terminal = next(chunk for chunk in reversed(upstream.chunks) if b"event: output_ready" in chunk)
+    data = json.loads(next(line[6:] for line in terminal.splitlines() if line.startswith(b"data: ")))
+    event_id = int(next(line[4:] for line in terminal.splitlines() if line.startswith(b"id: ")))
+    async def result(member_id, run_id, client_message_id):
+        return 200, dict(runId=run_id, clientMessageId=client_message_id,
+            generationJobId=data['generationJobId'], attempt=data['attempt'], turnNo=0,
+            executionMode=mode, status='ready', userMessage=None,
+            terminal=dict(eventId=event_id, eventType='output_ready',
+                occurredAt='2026-09-09T00:00:00Z', data=data))
+    monkeypatch.setattr(conversation_stream.chat_svc, 'generation_result', result)
+
+
 @pytest.mark.asyncio
-async def test_opening_route_relays_canonical_output_without_persisting(
-    monkeypatch, maker
+@pytest.mark.parametrize('with_receipt', [False, True])
+async def test_opening_route_commits_canonical_output_before_delivery(
+    monkeypatch, maker, with_receipt
 ):
     _, character_id, _ = await _seed_room(maker)
     async with maker() as db:
@@ -506,6 +520,22 @@ async def test_opening_route_relays_canonical_output_without_persisting(
             b'"source":"pinned","openingAssetId":"api-svc/characters/2/openings/stage-1.mp3"}\n\n',
         ]
     )
+    if with_receipt:
+        from tests.test_run_event_application import signed
+        body = json.loads(next(line[6:] for line in upstream.chunks[0].splitlines() if line.startswith(b'data: ')))
+        body['runEvent'] = signed(dict(eventId='generation:2', eventKind='GENERATION_TERMINAL', schemaVersion=1,
+            ownerId='42', runId='run-1', characterUid=str(character_uid),
+            chapterUid='11111111-1111-4111-8111-111111111111', stateVersion=1,
+            committedAt='2026-09-09T00:00:00Z', jobId='job-1', attempt=1, turnNo=0,
+            terminalEventId='2', outcome='READY', segmentCount=1,
+            canonicalResultRef=dict(ownerId='42',runId='run-1',jobId='job-1',attempt=1,terminalEventId='2')))
+        upstream.chunks = [b'id: 2\nevent: output_ready\ndata: ' + json.dumps(body).encode() + b'\n\n']
+        async def no_get(*args, **kwargs):
+            pytest.fail('pinned receipt terminal must not fetch canonical body')
+        monkeypatch.setattr(conversation_stream.chat_svc, 'generation_result', no_get)
+        monkeypatch.setenv('CHAT_RUN_EVENTS_ENABLED', 'true')
+    else:
+        _stub_opening_result(monkeypatch, upstream, mode="inline")
     monkeypatch.setenv("CHAT_STREAM_ENABLED", "true")
     monkeypatch.setenv("CDN_BASE_URL", "https://cdn.example.test")
     monkeypatch.setattr(conversation_stream, "AsyncSessionLocal", maker)
@@ -545,11 +575,11 @@ async def test_opening_route_relays_canonical_output_without_persisting(
     async with maker() as db:
         jobs = list(await db.scalars(select(ChatRunFinalization)))
     assert all(job.state == "idle" and job.request_version == 0 for job in jobs)
-    # The relay is a pure pass-through: history is written only when chat-svc
-    # delivers the terminal event through the internal endpoint.
+    # The opening terminal is delivered only after its character reference commits.
     async with maker() as db:
         histories = list(await db.scalars(select(ChattingHistory)))
-    assert histories == []
+    assert len(histories) == 1
+    assert histories[0].sender_type == "character"
 
 
 class _StubOpeningAudio:
@@ -590,6 +620,7 @@ async def test_opening_route_resolves_uuid_audio_ref_through_voice_svc(
     """
     _, character_id, _ = await _seed_room(maker)
     upstream = _uuid_opening_upstream()
+    _stub_opening_result(monkeypatch, upstream, mode="inline")
     monkeypatch.setenv("CHAT_STREAM_ENABLED", "true")
     monkeypatch.setenv("CDN_BASE_URL", "https://cdn.example.test")
     monkeypatch.setattr(conversation_stream, "AsyncSessionLocal", maker)
@@ -643,6 +674,7 @@ async def test_opening_events_replay_resolves_uuid_audio_ref_too(monkeypatch, ma
         turn_id = admitted.turn.id
 
     upstream = _uuid_opening_upstream()
+    _stub_opening_result(monkeypatch, upstream, mode="inline")
     monkeypatch.setenv("CHAT_STREAM_ENABLED", "true")
     monkeypatch.setenv("CDN_BASE_URL", "https://cdn.example.test")
     monkeypatch.setattr(conversation_stream, "AsyncSessionLocal", maker)
@@ -809,6 +841,7 @@ async def test_owned_opening_replay_seeds_identity_before_terminal_delivery(
             b'"source":"pinned"}\n\n'
         ]
     )
+    _stub_opening_result(monkeypatch, upstream, mode="inline")
     monkeypatch.setenv("CHAT_STREAM_ENABLED", "true")
     monkeypatch.setattr(conversation_stream, "AsyncSessionLocal", maker)
     from app.config import get_settings
@@ -865,6 +898,7 @@ async def test_owned_opening_replay_works_after_ledger_identity_is_bound(
             b'"source":"fallback"}\n\n'
         ]
     )
+    _stub_opening_result(monkeypatch, upstream, mode="worker")
     monkeypatch.setenv("CHAT_STREAM_ENABLED", "true")
     monkeypatch.setattr(conversation_stream, "AsyncSessionLocal", maker)
     from app.config import get_settings

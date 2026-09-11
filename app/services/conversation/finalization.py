@@ -258,9 +258,11 @@ async def bind_admitted_run(db, *, turn_id, identity):
     else:
         await register_run(db, identity=identity)
     turn.chat_svc_run_id = identity.run_id
-    if first_binding and turn.operation_kind == "message":
-        # Record the exact-run check before dispatching generation. A lost SSE
-        # response must not leave automatic settlement dependent on another visit.
+    from app.config import get_settings
+    if get_settings().chat_event_driven_recovery_enabled:
+        from app.services.conversation.event_driven_recovery import schedule_turn_recovery
+        await schedule_turn_recovery(db, turn.id, await database_now(db) + timedelta(seconds=30))
+    elif first_binding and turn.operation_kind == "message":
         await request_run(db, run_id=identity.run_id)
     await db.flush()
     return turn
@@ -309,7 +311,19 @@ async def request_run(db, *, run_id, force=False, turn_no=None):
     await db.flush()
 
 
+async def request_turn_recovery(db, *, turn):
+    from app.config import get_settings
+    if get_settings().chat_event_driven_recovery_enabled:
+        from app.services.conversation.event_driven_recovery import schedule_turn_recovery
+        await schedule_turn_recovery(db, turn.id, await database_now(db) + timedelta(seconds=30))
+    else:
+        await request_run(db, run_id=turn.chat_svc_run_id)
+
+
 async def request_terminal_check(db, *, turn, turn_no):
+    from app.config import get_settings
+    if get_settings().chat_event_driven_recovery_enabled:
+        return  # RUN_STATE triggers lifecycle work; terminal receipts are final.
     if turn.operation_kind != "message" or not turn.chat_svc_run_id:
         return
     # Unbound historical turns cannot safely manufacture run context.
@@ -372,6 +386,9 @@ async def request_call_end(db, *, member_id, call_id, now):
             run.available_at = await database_now(db)
             run.request_version += 1
     if intent.run_id:
+        if _verified_unjudged_lifecycle_close(run):
+            await complete_unjudged_call(db, call_id=call_id, now=now)
+            return await read_call_state(db, call_id=call_id)
         await request_run(db, run_id=intent.run_id, force=True)
     await db.flush()
     return await complete_requested_call(db, call_id=call_id, now=now)
@@ -452,6 +469,7 @@ async def claim_due(db, *, now, lease_seconds, run_id=None):
     await begin_write(db)
     now = await database_now(db, now)
     statement = select(Run).where(
+        Run.lifecycle_dispatched_at.is_(None),
         or_(
             and_(Run.state == "pending", Run.available_at <= now),
             and_(Run.state == "running", Run.lease_until <= now),
@@ -489,6 +507,7 @@ async def claim_due(db, *, now, lease_seconds, run_id=None):
         row.attempt_count,
         row.close_without_settlement,
         row.failure_count,
+        row.lifecycle_operation_id,
     )
 
 
@@ -640,7 +659,9 @@ async def finish_abandoned(db, *, claim, now, free_chat=False):
             row.last_error_code = None
             _release(row, now)
             await db.flush()
-            await complete_unjudged_call(db, call_id=intent.call_id, now=now)
+            await complete_unjudged_call(
+                db, call_id=intent.call_id, now=now, free_chat=True
+            )
             return AttemptOutcome.SUCCEEDED
         return await record_retry(
             db, claim=claim, error_code="ABANDONED_AFTER_EXPLICIT_END", now=now
@@ -716,13 +737,37 @@ async def begin_closed_reconciliation(db, *, claim, now, judged):
     return True
 
 
-async def _unfinished_reference_due(db, run_id):
+async def _unfinished_reference_due(db, run_id, *, required_turn_no=None):
     calls = select(Intent.call_id).where(Intent.run_id == run_id)
-    return await db.scalar(select(func.min(ChatStreamTurn.reconcile_available_at)).where(
+    due = await db.scalar(select(func.min(ChatStreamTurn.reconcile_available_at)).where(
         ChatStreamTurn.status.in_(("pending", "streaming")),
         or_(ChatStreamTurn.chat_svc_run_id == run_id,
             and_(ChatStreamTurn.chat_svc_run_id.is_(None), ChatStreamTurn.video_chatting_id.in_(calls))),
     ))
+    if due is not None:
+        from app.services.conversation.completion_diagnostics import record_readiness
+        record_readiness("unfinished_reference")
+        return due
+    from app.services.conversation.run_state_projection import completion_projection_due
+    return await completion_projection_due(db, run_id, required_turn_no=required_turn_no)
+
+
+async def wake_ready_completion(db, *, run_id):
+    """Advance an existing retry only after committed prerequisites are ready.
+
+    Receipt callers already hold the lifecycle pair/run locks. Do not create a
+    new request, replace an active lease, or change the accepted completion.
+    """
+    row = await _run(db, run_id)
+    if row is None or row.state != "pending" or row.last_error_code != "GENERATION_PENDING":
+        return
+    if await _unfinished_reference_due(db, run_id) is not None:
+        return
+    now = await database_now(db)
+    if _utc(row.available_at) > now:
+        row.available_at = now
+        row.updated_at = now
+        await db.flush()
 
 
 async def request_closed_reference_cleanup(db, *, run_id):
@@ -770,8 +815,22 @@ async def pending_barrier_run_id(db, *, member_id, character_id):
     ).order_by(Run.created_at).limit(1))
 
 
-async def complete_unjudged_call(db, *, call_id, now):
-    """Complete only the runner-confirmed FREE_CHAT close, never ABANDONED."""
+def _verified_unjudged_lifecycle_close(run):
+    return bool(
+        run is not None
+        and run.lifecycle_operation_id is not None
+        and run.lifecycle_command_kind == "CLOSE_WITHOUT_SETTLEMENT"
+        and run.lifecycle_result_digest is not None
+        and run.lifecycle_applied_at is not None
+        and run.state == "succeeded"
+        and run.close_without_settlement
+        and run.completed_at is not None
+        and run.settlement is None
+    )
+
+
+async def complete_unjudged_call(db, *, call_id, now, free_chat=False):
+    """Complete a runner-confirmed FREE close or an applied canonical lifecycle close."""
     call = await db.get(VideoChatting, call_id)
     if call is None:
         raise LookupError(call_id)
@@ -781,7 +840,14 @@ async def complete_unjudged_call(db, *, call_id, now):
     if intent is None or intent.end_reason != "USER_END" or intent.end_requested_at is None or intent.run_id is None:
         return await read_call_state(db, call_id=call_id)
     run = await _run(db, intent.run_id)
-    if run.state != "succeeded" or not run.close_without_settlement or run.completed_at is None or run.settlement is not None:
+    if not free_chat and not _verified_unjudged_lifecycle_close(run):
+        return await read_call_state(db, call_id=call_id)
+    if (
+        run.state != "succeeded"
+        or not run.close_without_settlement
+        or run.completed_at is None
+        or run.settlement is not None
+    ):
         return await read_call_state(db, call_id=call_id)
     return await _mark_call_completed(db, call=call, intent=intent, now=now)
 

@@ -240,6 +240,7 @@ class ChatStreamLedger:
         if not (
             turn.status == StreamTurnStatus.FAILED.value
             and turn.failure_retryable is True
+            and turn.committed_turn_no is None
         ):
             return False
         if turn.chat_svc_run_id is not None:
@@ -424,6 +425,7 @@ class ChatStreamLedger:
             turn.status in (StreamTurnStatus.FAILED, StreamTurnStatus.PENDING)
             and turn.failure_retryable is True
             and attempt == current_attempt + 1
+            and turn.committed_turn_no is None
         ):
             raise InvalidLedgerTransition("accepted cannot replace current attempt")
 
@@ -436,6 +438,10 @@ class ChatStreamLedger:
         turn.failure_code = None
         turn.failure_retryable = None
         invalidate(turn)
+        from app.config import get_settings
+        if get_settings().chat_event_driven_recovery_enabled:
+            from app.services.conversation import finalization as f
+            await f.request_turn_recovery(db, turn=turn)
         _touch(turn)
         await db.flush()
         return turn

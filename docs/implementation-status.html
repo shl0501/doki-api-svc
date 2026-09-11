@@ -188,11 +188,14 @@ footer { margin-top: 52px; padding-top: 18px; border-top: 1px solid var(--border
 </div>
 
 <div class="epgroup">
-  <div class="gh"><span class="dot" style="background:#15803D"></span><span class="gt">대화 · 영상통화</span><span class="gc">4 라우트 · 채팅과 통화가 로그 공유</span></div>
+  <div class="gh"><span class="dot" style="background:#15803D"></span><span class="gt">대화 · 영상통화</span><span class="gc">7 라우트 · 채팅과 통화가 로그 공유</span></div>
   <div class="eprow"><span class="m m-get">GET</span><span class="path">/api/v1/conversations<small>대화 목록(preview·urgent=수신 통화)</small></span><span class="pill p-done">구현</span></div>
   <div class="eprow"><span class="m m-get">GET</span><span class="path">/api/v1/conversations/{id}/messages<small>통합 로그(채팅+통화 마커, 최근순+커서)</small></span><span class="pill p-done">구현</span></div>
   <div class="eprow"><span class="m m-post">POST</span><span class="path">/api/v1/conversations/{id}/calls<small>통화 시작 → call_start 시스템 마커</small></span><span class="pill p-done">구현</span></div>
   <div class="eprow"><span class="m m-post">POST</span><span class="path">/api/v1/calls/{id}/end<small>통화 종료 → call_end 마커(멱등)</small></span><span class="pill p-done">구현</span></div>
+  <div class="eprow"><span class="m m-post">POST</span><span class="path">/api/v1/conversations/{ref}/messages<small>채팅 턴 · tts_client_id 있으면 mp3 미생성</small></span><span class="pill p-done">구현</span></div>
+  <div class="eprow"><span class="m m-get">GET</span><span class="path">/api/v1/conversations/{ref}/turns/{turn_id}/voice<small>커밋된 턴 음성 매니페스트(turn_no·parts)</small></span><span class="pill p-done">구현</span></div>
+  <div class="eprow"><span class="m m-get">GET</span><span class="path">/api/v1/conversations/{ref}/turns/{turn_id}/voice/parts/{seq}<small>파트 바이트(audio/wav, Cache-Control: private)</small></span><span class="pill p-done">구현</span></div>
 </div>
 
 <div class="epgroup">

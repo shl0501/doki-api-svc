@@ -6,7 +6,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.character.character import Character
+from app.models.chatting.chat_stream_turn import ChatStreamTurn
 from app.services.character_chat.service import _get_or_create_room
+from app.services.chat_stream.ledger import ChatStreamLedger
 
 
 class ChatStreamNotAvailable(HTTPException):
@@ -34,9 +36,9 @@ async def get_or_create_stream_room(
     )
 
 
-async def resolve_stream_context(
-    db: AsyncSession, *, member_id: int, character_ref: str
-) -> StreamContext:
+async def resolve_stream_character(
+    db: AsyncSession, *, character_ref: str
+) -> Character:
     identity = (
         Character.id == int(character_ref)
         if character_ref.isdigit()
@@ -51,6 +53,33 @@ async def resolve_stream_context(
     # 채팅을 내보낼지는 값이다 — 우리가 가진 챕터 사본의 모양이 아니다(ADR-0017).
     if not character.chat_enabled:
         raise ChatStreamNotAvailable(character.id)
+    return character
+
+
+async def resolve_owned_turn(
+    db: AsyncSession, *, member_id: int, character_ref: str, turn_id: str
+) -> tuple[Character, ChatStreamTurn]:
+    """이 회원·이 캐릭터의 턴인지 확인하고 캐릭터 행과 턴 행을 함께 돌려준다.
+
+    없는 턴과 남의 턴을 같은 404 로 답한다 — 구분해 주면 턴 id 로 존재 여부를 캐물을 수 있다.
+    run 이 아직 안 붙은 턴도 같은 404 다(관측할 원본이 없다).
+    """
+    character = await resolve_stream_character(db, character_ref=character_ref)
+    turn = await ChatStreamLedger.owned(
+        db, turn_id=turn_id, member_id=member_id, character_id=character.id
+    )
+    if turn is None or not turn.chat_svc_run_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="턴을 찾을 수 없습니다.",
+        )
+    return character, turn
+
+
+async def resolve_stream_context(
+    db: AsyncSession, *, member_id: int, character_ref: str
+) -> StreamContext:
+    character = await resolve_stream_character(db, character_ref=character_ref)
     from app.services.conversation.finalization import lock_pair
     await lock_pair(db, member_id, character.id)
     room = await get_or_create_stream_room(

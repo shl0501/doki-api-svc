@@ -347,6 +347,7 @@ def normalize_public_frame(
         attempt=attempt,
         data=data,
         terminal=terminal,
+        run_event=frame.data.get("runEvent") if terminal else None,
     )
 
 

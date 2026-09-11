@@ -32,22 +32,29 @@ DB 를 만지면 포트원에 환불이 걸리지 않고(돈은 그대로 있고
 
 ## 지금 진행 중인 것
 
-없다. 창구·마이그레이션·테스트가 다 붙었다.
-
-다만 **다른 세션의 미커밋 작업 위에 얹혀 있다.** 작업 트리에 카카오 웹 로그인과 유료
-콘텐츠 표시 변경이 함께 있고, 그중 `alembic/versions/056_paid_content_flag.py` 가
-지금 head 다(파일 이름은 056 이지만 `down_revision` 이 `069_shorts_sort_order` 다).
+없다. 창구·마이그레이션·테스트가 다 붙었고 main 을 받아 번호까지 비켰다.
 
 ## 다음 세션이 알아야 할 것
 
-### 마이그레이션이 남의 미커밋 파일에 매달려 있다
+### 마이그레이션 번호를 두 번 옮겼다 — 그리고 두 번째가 진짜 문제였다
+
+처음 붙였을 때 head 는 다른 세션의 **미커밋** 마이그레이션이었고, 갈래를 안 만들려고
+그 뒤에 이었다.
 
 ```
-070_payment_cancel_audit.down_revision = "056_paid_content_flag"
+075(당시 070).down_revision = "056_paid_content_flag"   ← 이 파일은 main 에 없다
 ```
 
-갈래를 만들지 않으려면 head 뒤에 붙는 수밖에 없었다. **그쪽이 번호를 바꾸면 이 한 줄을
-따라 고쳐야 한다.** 안 고치면 `alembic upgrade` 가 없는 리비전을 찾다 멈춘다.
+그대로 머지했으면 main 에서 `alembic upgrade` 가 없는 부모를 찾다 멈췄다. 지금은
+main 의 체인 끝 뒤에 붙어 있다.
+
+```
+075_payment_cancel_audit.down_revision = "074_generation_recovery_due"
+```
+
+**번호가 겹치나보다 "내가 가리키는 부모가 main 에 있나"를 먼저 봐라.** 번호 충돌은
+눈에 띄지만, 없는 부모는 머지하기 전까지 안 보인다. 이번에 ADR 번호도 같은 이유로
+두 번 옮겼다(0017 → 0020 → 0021). main 이 그 사이 0020 을 가져갔다.
 
 ### 열쇠가 공유 토큰이다
 
@@ -61,7 +68,7 @@ fail-closed 다.
 ### 되돌리는 법
 
 ```
-alembic downgrade 056_paid_content_flag     # 두 칸이 사라진다
+alembic downgrade 074_generation_recovery_due     # 두 칸이 사라진다
 ```
 
 라우트만 끄고 싶으면 `ADMIN_API_TOKEN` 을 비우면 된다. 코드를 되돌릴 필요가 없다.

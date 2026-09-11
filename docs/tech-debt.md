@@ -12,7 +12,7 @@
 
 ### D1. 진행 정본을 위치 정수에서 챕터 UID 집합으로
 
-**지금 모양.** ADR-0017 이 관계 진행의 정본을 api-svc 로 옮겼는데, 저장되는 값은 회원×캐릭터당
+**지금 모양.** ADR-0020 이 관계 진행의 정본을 api-svc 로 옮겼는데, 저장되는 값은 회원×캐릭터당
 정수 하나(`member_character.stage`)이고 그 의미는 "게이트 챕터 배열에서의 위치"다.
 
 - 쓰기: `app/services/character/relationship.py:156` `apply_settlement` 가 정산된 챕터 UID 를
@@ -36,9 +36,9 @@
 - 라이브 캐릭터의 챕터 사이에 게이트 챕터를 끼워 넣으면 단계 2 회원이 다른 챕터에 도전 중인
   것으로 바뀐다(깬 챕터 재도전 또는 안 깬 챕터 건너뛰기).
 - 게이트 챕터를 빼면 단계 3 회원이 게이트 개수 밖으로 나가 자유대화가 의도치 않게 열린다.
-- 분기 편성(같은 위치에 챕터 둘)은 인덱스로 표현할 수 없다. ADR-0017 Reconsider When 의
+- 분기 편성(같은 위치에 챕터 둘)은 인덱스로 표현할 수 없다. ADR-0020 Reconsider When 의
   "분기 편성" 항목이 이것이다.
-- chat-svc 는 ADR-0017 §5 로 "편성 배열의 위치를 읽지 않는다"를 기계적 가드로 걸어 위치 읽기를
+- chat-svc 는 ADR-0020 §5 로 "편성 배열의 위치를 읽지 않는다"를 기계적 가드로 걸어 위치 읽기를
   전부 지웠다(`67559d0`). 편성이 바뀌어도 chat-svc 는 영향이 없고, 시스템에서 가장 먼저 틀린
   답을 내는 곳이 이 함수 하나가 된다.
 - chat-svc 는 정산에 `settlement.targetStage`·`relationship.stage`(STRANGER/ACQUAINTANCE/
@@ -64,18 +64,18 @@
   (7곳), `app/api/routes/conversations.py:211`, `app/api/schemas/conversation.py:103`,
   `app/services/character/character_get.py`(5곳), `app/services/character/clip.py`(9곳),
   `app/services/character/media.py:32,156`. 전부 표시·선택용이라 파생값으로 대체 가능하다
-  (ADR-0017 Decision Rationale 셋째 항목이 이미 그렇게 진단했다).
+  (ADR-0020 Decision Rationale 셋째 항목이 이미 그렇게 진단했다).
 - 백필: 055 이전 정산은 `member_chapter_settlement` 에 행이 없어 `stage` 만 남아 있을 수 있다.
   초기 한 번만 "stage n 이면 게이트 1..n 을 PASS 로 간주"로 위치 변환을 하고, 이후에는 집합이
   정본이다. dev 회원 수가 적어 비용은 작다.
-- 문서: ADR-0017 Decision §1 정본 표의 "관계 진행 정도(단계, 통과한 챕터, …)"를 "통과한 챕터
+- 문서: ADR-0020 Decision §1 정본 표의 "관계 진행 정도(단계, 통과한 챕터, …)"를 "통과한 챕터
   UID 집합이 정본, 단계는 파생"으로 고친다. §7 의 판별자 서술은 그대로다.
 - chat-svc 변경 없음. 지금 진행 중인 playthrough 은퇴(chat-svc 0004·0005)와 독립이라 api-svc
   단독으로 할 수 있다.
 
 **지금 안 해도 되는 이유.** 현재 편성은 캐릭터마다 게이트 3개 선형 하나뿐이고, 그 조건에서는
 위치와 UID 집합이 같은 답을 낸다. 편성을 바꾸거나 분기를 넣으려 할 때 **먼저** 처리해야 하는
-선행 작업이다. ADR-0017 Reconsider When 이 그 조건을 이미 적어 두었다.
+선행 작업이다. ADR-0020 Reconsider When 이 그 조건을 이미 적어 두었다.
 
 **출처.** 2026-09-06 chat-svc playthrough 이력 조사(제품·프로세스 관점)에서 도출. 도입 커밋
 `3b5b26d`·`91d9d9c`(author YHK, co-author Claude Opus 5, 같은 세션).

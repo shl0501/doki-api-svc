@@ -21,9 +21,26 @@ source_refs:
     path: "llmwiki/raw/2026-07-09-backend2-reconstruction-and-phase-a.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-09-09"
+updated_at: "2026-09-10"
 ---
 # LLMWiki Maintenance Log
+
+## 2026-09-10 — Call Speaker Mute and Turn Voice Replay
+
+- [사용자·설계 결정](raw/2026-09-10-call-speaker-toggle-and-voice-replay.md)을 캡처하고 CONTRACT-0003 을 신설했다. 커밋된 스트림 턴의 voice-svc 저장 WAV 를 매니페스트·파트 두 엔드포인트로 중계하며, signed URL 을 도입하지 않고 호출자 Bearer 아래 바이트를 넘긴다(ADR-0007 유예 유지). 소유권은 `resolve_owned_turn` 이 공용으로 판정하고, 오프닝이 `turn_no` 0 을 커밋하므로 준비 여부는 `is None` 으로만 본다.
+- 스피커 토글은 클라이언트 음소거 전용이라 전송 계약을 바꾸지 않는다. CONTRACT-0001 에는 `tts_client_id` 가 없으면 서버가 언제나 mp3 를 합성한다는 기존 규칙을 스피커 상태와 무관하다는 문장과 함께 명시했다 — 합성이 늘 일어나야 다시 듣기 자산이 남는다.
+- 같은 문서에서 기존 drift 를 보정했다. 요청 예시의 `tts_client_id`·`stage` 와 응답 예시의 `audio_url` 이 코드에는 있는데 문서에 없었다. 와이어 동작을 바꾸지 않는 누락 보정으로 기록했다.
+- `docs/api-capacity.md` 에 재생 클라이언트가 `CHAT_REST_SHORT_CONCURRENCY`·`CHAT_REST_HTTP_MAX_CONNECTIONS` 를 opening 해석과 공유하고 제한 시간이 10초라는 사실을 추가했다. 상한 값은 바꾸지 않았으며 실부하 계측은 하지 않았다.
+- 검증하지 못한 것: prod 는 `RQC_TEXT_ONLY_BETA=true` 라 재생할 소리 자체가 없어 실사용 확인이 불가능하다. iOS 이식은 사용자 결정에 따라 후속이다.
+
+## 2026-09-10 — API Process Role Separation
+
+- [승인된 역할 분리](raw/2026-09-10-api-process-roles.md)를 ADR-0017과 API Capacity에 합성했다. HTTP 관찰자와 durable control 소비자의 수명, rollback 중 ACK 지속, fleet 총량 검증의 별도 책임을 기록했다.
+
+## 2026-09-09 — Chat-Owned Lifecycle Execution
+
+- [사용자 승인](raw/2026-09-09-chat-owned-lifecycle-execution.md)을 ADR-0017에 합성했다. API의 사업 상태 소유권과 공개 종료 완료 계약을 유지하면서 Chat의 영속 종료 명령·평가 대기·완료 claim과 ACK 경계를 명시했다.
+- migration 070의 명령·digest·ACK 상태를 schema와 ERD에 반영했다. 유한 이력 batch와 준비·실행 슬롯 분리, 미ACK 작업의 rollback 보존과 별도 원격 확인 절차를 기록했다.
 
 ## 2026-09-09 — Retryable Observer Capacity Rejection
 
@@ -34,20 +51,20 @@ updated_at: "2026-09-09"
 
 ## 2026-09-09 — Durable Chat Stream Reconciliation and Backlog Capacity
 
-- [승인된 복구·적체 범위](raw/2026-09-09-chat-stream-reconciliation-capacity.md)를 캡처하고 [ADR-0017](decisions/ADR-0017-conversation-progression-ownership.md)에 합성했다. 미완료 참조의 due 순서·fenced lease·누락 backoff, 닫힘을 확인한 뒤의 퇴역, 회원·캐릭터별 DB 상한을 기록했다.
+- [승인된 복구·적체 범위](raw/2026-09-09-chat-stream-reconciliation-capacity.md)를 캡처하고 [ADR-0017](decisions/ADR-0020-conversation-progression-ownership.md)에 합성했다. 미완료 참조의 due 순서·fenced lease·누락 backoff, 닫힘을 확인한 뒤의 퇴역, 회원·캐릭터별 DB 상한을 기록했다.
 - `docs/schema.sql`과 `docs/erd.html`에 migration 065의 네 컬럼, 두 CHECK와 세 index를 반영했다. claim을 drain하고 호환 reader를 준비하기 전에는 downgrade하지 않는 복구 경계를 함께 기록했다.
 - `docs/api-capacity.md`에 065 전 로컬 100명 시험의 180/180·800/800 성공 범위와 합성 provider 조건을 남겼다. 065 이후 과부하, 1,000명, 실제 provider 및 iOS 검증은 완료되지 않은 범위로 구분했다.
 
 ## 2026-09-08 — Shared API Capacity
 
-- [승인된 용량 범위](raw/2026-09-08-api-shared-capacity.md)를 캡처하고 [ADR-0017](decisions/ADR-0017-conversation-progression-ownership.md)에 합성했다. 이력 압력에서 보호되는 정산 예약분과 HTTP 관찰자 수명, 제공자 할당량의 명시적 강제 적용 조건을 기록했다.
+- [승인된 용량 범위](raw/2026-09-08-api-shared-capacity.md)를 캡처하고 [ADR-0017](decisions/ADR-0020-conversation-progression-ownership.md)에 합성했다. 이력 압력에서 보호되는 정산 예약분과 HTTP 관찰자 수명, 제공자 할당량의 명시적 강제 적용 조건을 기록했다.
 - `docs/api-capacity.md`에 설정, 모바일 오류 fixture, 프로세스 합산 검증과 스키마를 변경하지 않는 배포 범위를 기록했다.
 - 통합 검토에 따라 PostgreSQL 풀·연결·SQL·잠금·명령 제한과 정산 DB 작업·정리 제한을 추가했다. 기존 풀 5+10을 유지하고 claim·취소 drain·재시도 기록을 포함한 기본 lease 402.75초의 계산식을 기록했다. SQLite 경계 검사를 유지하고 별도 PostgreSQL 검증 DB가 필요한 검사를 분리했다.
 - 후속 독립 리뷰에서 invalidate 시간 초과가 본문의 취소를 덮어 polling이 계속되는 경계를 발견했다. 취소 상태를 정리 완료까지 보존하고, 정리 오류와 별개로 취소를 다시 전달한다. 실제 작업자 종료와 timeout·연결 오류 회귀를 추가했다.
 
 ## 2026-09-08 — Chat-Owned History Retrieval
 
-- [사용자 피드백과 선택](raw/2026-09-08-chat-history-retrieval-simplification.md)을 [ADR-0017](decisions/ADR-0017-conversation-progression-ownership.md)에 합성했다. 새 스트리밍 본문은 Chat에서 조회하고 API에는 기존 메시지 ID와 연결 정보만 유지한다.
+- [사용자 피드백과 선택](raw/2026-09-08-chat-history-retrieval-simplification.md)을 [ADR-0017](decisions/ADR-0020-conversation-progression-ownership.md)에 합성했다. 새 스트리밍 본문은 Chat에서 조회하고 API에는 기존 메시지 ID와 연결 정보만 유지한다.
 - 기존 정산 작업자의 완료 확인, 기존 본문·사진·통화 호환성, migration 060과 참조 데이터의 롤백 제약을 기록했다.
 - `docs/schema.sql`과 `docs/erd.html`에 참조 필드와 요청 식별값을 반영했다. 실제 배포와 기존 데이터 삭제는 이번 변경 범위에 포함하지 않는다.
 
@@ -174,7 +191,7 @@ LLM maintenance session의 연속성 기준이다. 최근 entry만 유지하고 
 
 ## 2026-09-07 — Durable Finalization
 
-- 사용자가 선택한 추천 범위를 [raw source](raw/2026-09-07-durable-call-finalization.md)에 기록하고 [ADR-0017](decisions/ADR-0017-conversation-progression-ownership.md)에 합성했다.
+- 사용자가 선택한 추천 범위를 [raw source](raw/2026-09-07-durable-call-finalization.md)에 기록하고 [ADR-0017](decisions/ADR-0020-conversation-progression-ownership.md)에 합성했다.
 - 메모리 예약과 정산 outbox에 관한 기존 문장을 현재 결정에 맞췄다. api-svc의 영속 pull 작업, 통화와 run의 내부 연결, DB 시각과 lease, 명시적 종료와 자동 정산의 구분을 명시했다.
 - 공개 iOS 완료 계약과 미연결 통화의 처리 한계를 기록하고, migration 059에 해당하는 스키마·ERD·API 문서를 갱신했다. ADR은 변경 검토를 위해 draft로 전환했다.
 - 문서 검증에서 기존 raw 문서의 로컬 임시 task-brief 링크가 끊어진 것을 확인하여, 동일 작업의 저장된 계획 문서로 연결을 고쳤다. 과거 원문 본문은 유지했다.
@@ -201,8 +218,8 @@ LLM maintenance session의 연속성 기준이다. 최근 entry만 유지하고 
 - 사용자 결정을 raw로 기록하고 ADR-0019에 합성했다. 025의 DB·ORM 드리프트와 기존 chapter 중심 통합 제안을 정정했다. 단계 통합·UUID 보존·외부 계약 경계·점검 복구 절차를 기록했다.
 ## 2026-09-09 — 포트원 V2 PG 이전과 다날 본인인증 합성
 
-- 포트원 CS 안내(KG이니시스 심사에 테스트모드 설정 필요)와 사용자 결정(결제 전면 이전·다날 본인인증)을 `raw/2026-09-09-portone-pg-migration.md` 에 캡처하고 ADR-0017 로 합성했다.
+- 포트원 CS 안내(KG이니시스 심사에 테스트모드 설정 필요)와 사용자 결정(결제 전면 이전·다날 본인인증)을 `raw/2026-09-09-portone-pg-migration.md` 에 캡처하고 ADR-0021 로 합성했다.
 - 읽은 것: `index.md` Task Routing, `ADR-0006`(계층·커밋 위치), `policy.md`. 결제 관련 기존 wiki 문서는 없어 충돌 없음.
 - 갱신한 것: `decisions/index.md`·`raw/index.md`·`index.md`(결제 라우팅 행 추가).
-- 남긴 충돌 기록: 결제 서비스가 서비스 계층에서 `db.commit()` 을 부르는 것은 ADR-0006 의 "커밋은 요청 경계에서" 와 어긋난다. moderation 건과 같은 종류의 편차이며 ADR-0017 의 Accepted Downsides 에 근거와 함께 명시했다.
+- 남긴 충돌 기록: 결제 서비스가 서비스 계층에서 `db.commit()` 을 부르는 것은 ADR-0006 의 "커밋은 요청 경계에서" 와 어긋난다. moderation 건과 같은 종류의 편차이며 ADR-0021 의 Accepted Downsides 에 근거와 함께 명시했다.
 - 검증 못 한 것: 다날 본인인증은 테스트모드가 없어 계약 전 검증 불가. `052`·`054` 마이그레이션의 Postgres 왕복도 미실행(로컬 Postgres 미기동) — 모델↔마이그레이션 컬럼 대조까지만 했다.
