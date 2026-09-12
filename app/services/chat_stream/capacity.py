@@ -36,7 +36,9 @@ class StreamLease:
         """Measure the remote open that this request owner is held across.
 
         Waiting for upstream headers is network time, not database occupancy, so
-        it is its own segment of the owner's lifetime.
+        it is its own segment of the owner's lifetime. The stream segment starts
+        where this one ends, so the five segments partition the owner's lifetime
+        instead of nesting inside one another.
         """
         started_ns = time.monotonic_ns()
         outcome = "ok"
@@ -46,9 +48,11 @@ class StreamLease:
             outcome = command_stages._outcome(exc)
             raise
         finally:
+            ended_ns = time.monotonic_ns()
+            self._stream_started_ns = ended_ns
             command_stages.emit_nested(
                 "request_owner", parent_phase=None, segment="upstream",
-                started_ns=started_ns, ended_ns=time.monotonic_ns(), outcome=outcome,
+                started_ns=started_ns, ended_ns=ended_ns, outcome=outcome,
             )
 
     def relay_observer(self) -> RelayObserver | None:
@@ -159,7 +163,7 @@ class StreamCapacity:
             self._record("preparation", lease._started, "promoted", None)
             if binding_started is not None:
                 self._record("binding", binding_started, "promoted", None)
-            self._record_segments(lease, "ok")
+            self._record_segments(lease, outcome="ok", reason="promoted_to_stream")
             return StreamLease(self, started=promoted_at)
 
     async def _release_request(self, lease: RequestLease) -> None:
@@ -183,7 +187,9 @@ class StreamCapacity:
             self._record("preparation", lease._started, "released", reason)
             if binding_started is not None:
                 self._record("binding", binding_started, "released", reason)
-            self._record_segments(lease, "ok")
+            # The owner gave up its lifetime without ever producing a stream, so
+            # the segments it did occupy are not recorded as a clean run.
+            self._record_segments(lease, outcome="cancelled", reason=reason)
 
     async def _release_stream(self, lease: StreamLease) -> None:
         async with self._lock:
@@ -210,11 +216,15 @@ class StreamCapacity:
                 started_ns=ended_ns, ended_ns=time.monotonic_ns(),
             )
 
-    def _record_segments(self, lease: "RequestLease", outcome: str) -> None:
+    def _record_segments(self, lease: "RequestLease", *, outcome: str, reason: str) -> None:
         """Publish this owner's preparation and binding segments as nested spans.
 
         Preparation ends where binding wait begins, so the two never overlap and a
         reducer may add them. Neither is summed into the phase that owns them.
+
+        The binding segment also names why this owner waited, because a wait on an
+        earlier run's end barrier and a wait for this call's own session bind are
+        different problems with different owners.
         """
         ended_ns = time.monotonic_ns()
         preparation_end = (
@@ -223,11 +233,13 @@ class StreamCapacity:
         command_stages.emit_nested(
             "request_owner", parent_phase=None, segment="preparation",
             started_ns=lease._started_ns, ended_ns=preparation_end, outcome=outcome,
+            reason=reason,
         )
         if lease._binding_started_ns is not None:
             command_stages.emit_nested(
                 "request_owner", parent_phase=None, segment="binding",
                 started_ns=lease._binding_started_ns, ended_ns=ended_ns, outcome=outcome,
+                reason=command_stages.binding_reason(),
             )
 
     def _record(
@@ -242,9 +254,12 @@ class StreamCapacity:
         if outcome == "rejected":
             # A rejection is an instantaneous decision that holds nothing, so it is
             # counted rather than turned into a zero length duration sample.
+            # An unfamiliar phase goes to its own bucket instead of being relabelled
+            # as preparation, which would silently inflate that segment's refusals.
             command_stages.rejection(
-                segment=phase if phase in command_stages.REQUEST_OWNER_SEGMENTS else "preparation",
+                segment=phase if phase in command_stages.REQUEST_OWNER_SEGMENTS else "unknown",
                 reason=reason,
+                phase=None,
             )
         self.events.append(
             StreamCapacityEvent(

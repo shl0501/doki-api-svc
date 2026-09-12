@@ -629,13 +629,16 @@ async def run_one_due(session_factory, *, run_id=None, prefer_session=False):
                 due_age_ms=due_age_ms if due_at is not None else None,
             )
             # Each attempt receives attempt_timeout_seconds again rather than the
-            # remaining share of the originating request's absolute deadline.
+            # remaining share of the originating request's absolute deadline. The
+            # sink resolves the originating request from the identity bound above,
+            # so the record can compare the two whenever this process served that
+            # request; the comparison is a measurement and changes no budget.
             command_stages.deadline(
                 command_kind=purpose,
                 absolute_deadline_ns=time.monotonic_ns() + int(deadline * 1e9),
-                first_request_ns=None,
                 budget_seconds=deadline,
                 budget_scope="attempt",
+                request_budget_seconds=settings.chat_svc_turn_timeout_seconds,
             )
             execution_started = time.monotonic()
             try:
@@ -806,6 +809,9 @@ async def wait_for_pair(
             return True
         if worker is None or time.monotonic() >= deadline:
             return False
+        # This request is now waiting for an earlier run of the same pair to
+        # finish settling, which is a different reason from opening its own run.
+        command_stages.mark_binding_reason("previous_end_barrier")
         try:
             async with worker.observe(run_id, purpose=purpose) as observation:
                 changed = observation.changed
@@ -1049,6 +1055,9 @@ async def wait_for_call_session(session_factory, *, member_id, character_id, cal
     if run_id or worker is None:
         return run_id
     deadline = time.monotonic() + timeout_seconds
+    # This request is waiting for the API-owned session request to bind a run to
+    # this call, not for an earlier run's end barrier.
+    command_stages.mark_binding_reason("call_session_bind")
     try:
         async with worker.observe(f"call:{call_id}", purpose="session") as observation:
             while True:

@@ -548,8 +548,26 @@ async def end_call(
     # One end request owns one call. The run id is unknown until this transaction
     # reads it, and it stays null rather than being guessed.
     command_stages.bind(request_id=current_request_id(), call_id=call_id)
+    # This is where the 45 second end contract starts counting, so a retry that
+    # claims this call later can report its own deadline against this arrival.
+    command_stages.note_first_request()
+    return await _end_call(db, member_id=member_id, call_id=call_id)
+
+
+def _ended(call, state) -> EndedCall:
+    """Build the response once the settlement is already known.
+
+    `response_end` measures only this construction. It is a sibling of
+    `intent_commit` and `observer_wait`, never their parent, so a reducer may
+    add the three without counting the same wall time twice.
+    """
     with command_stages.phase("response_end", command_kind="end"):
-        return await _end_call(db, member_id=member_id, call_id=call_id)
+        settlement = state.settlement if state is not None else None
+        return EndedCall(
+            call,
+            settlement.final_dialogue if settlement else None,
+            settlement.reason_codes if settlement else (),
+        )
 
 
 async def _end_call(db: AsyncSession, *, member_id: int, call_id: int) -> EndedCall:
@@ -572,11 +590,7 @@ async def _end_call(db: AsyncSession, *, member_id: int, call_id: int) -> EndedC
             )
             if intent.completed_at is None or (state.settlement is None and not confirmed_unjudged):
                 raise _settlement_unavailable()
-        return EndedCall(
-            call,
-            state.settlement.final_dialogue if state.settlement else None,
-            state.settlement.reason_codes if state.settlement else (),
-        )
+        return _ended(call, state)
     if character is None or not character.chat_enabled:
         call.status = "ended"
         call.ended_at = datetime.now(timezone.utc)
@@ -592,7 +606,7 @@ async def _end_call(db: AsyncSession, *, member_id: int, call_id: int) -> EndedC
                 )
             )
         await db.flush()
-        return EndedCall(call)
+        return _ended(call, None)
     with command_stages.phase("intent_commit", command_kind="end"):
         state = await finalization.request_call_end(
             db, member_id=member_id, call_id=call_id, now=datetime.now(timezone.utc)
@@ -602,6 +616,8 @@ async def _end_call(db: AsyncSession, *, member_id: int, call_id: int) -> EndedC
         accepted = intent is not None and intent.end_requested_at is not None
         await db.commit()
     command_stages.rebind(run_id=state.run_id)
+    # The run id is only known now, so the arrival is registered under it too.
+    command_stages.note_first_request()
     if not state.completed and not accepted:
         raise _settlement_unavailable()
     if not state.completed:
@@ -618,9 +634,4 @@ async def _end_call(db: AsyncSession, *, member_id: int, call_id: int) -> EndedC
         raise _settlement_unavailable()
     # Refresh after worker commits: the pre-wait identity map is stale.
     await db.refresh(call)
-    cached = state.settlement
-    return EndedCall(
-        call,
-        cached.final_dialogue if cached else None,
-        cached.reason_codes if cached else (),
-    )
+    return _ended(call, state)

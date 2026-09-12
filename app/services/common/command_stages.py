@@ -28,7 +28,7 @@ import asyncio
 import json
 import os
 import time
-from collections import deque
+from collections import OrderedDict, deque
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from pathlib import Path
@@ -61,6 +61,12 @@ NESTED_SPANS = ("db_pool_wait", "db_checkout", "runner_wait", "request_owner")
 NESTED_PARENTS = {name: "phase" for name in NESTED_SPANS}
 COMMAND_KINDS = ("session", "end", "check")
 REQUEST_OWNER_SEGMENTS = ("preparation", "binding", "upstream", "stream", "cleanup")
+REJECTION_SEGMENTS = REQUEST_OWNER_SEGMENTS + ("unknown",)
+# Why one request owner sat in binding wait. `previous_end_barrier` is the wait
+# for an earlier run of the same pair to finish settling; `call_session_bind` is
+# the wait for the API-owned session request to bind a run to this call. Anything
+# else is ordinary run opening.
+BINDING_REASONS = ("run_open", "previous_end_barrier", "call_session_bind")
 OUTCOMES = ("ok", "error", "timeout", "cancelled", "rejected")
 IDENTITY_FIELDS = ("request_id", "call_id", "run_id", "operation_id", "attempt")
 DUE_AT_SOURCES = ("database_default_now", "observed_eligible", "committed_transition", "unknown")
@@ -75,9 +81,16 @@ _session_span: ContextVar[dict | None] = ContextVar("command_stage_session", def
 # parent_phase=None and is reported as unattributed rather than being charged to
 # a command it does not belong to.
 _current_phase: ContextVar[str | None] = ContextVar("command_stage_current_phase", default=None)
+_binding_reason: ContextVar[str | None] = ContextVar("command_stage_binding_reason", default=None)
 _installed: set[int] = set()
 _pool_instrumented = False
 _UNSET = object()
+# When a request first arrived, keyed by the identities it owns. A retry that
+# claims the same command later reads this to report the deadline against the
+# first request instead of against its own start. Bounded, and holding only a
+# monotonic integer per identity.
+_FIRST_REQUEST_LIMIT = 20_000
+_first_requests: "OrderedDict[tuple[str, object], int]" = OrderedDict()
 
 
 def current_phase() -> str | None:
@@ -292,6 +305,56 @@ def emit_nested(span: str, *, started_ns: int, ended_ns: int | None, parent_phas
         )
 
 
+def mark_binding_reason(reason: str) -> None:
+    """Name why this request owner is waiting to be bound.
+
+    The first specific reason wins: a request that waits on an earlier run's end
+    barrier and then opens a run is attributed to the barrier it actually waited
+    on, not to the step that followed it.
+    """
+    if reason not in BINDING_REASONS:
+        raise ValueError("unknown binding reason")
+    if _binding_reason.get() is None:
+        _binding_reason.set(reason)
+
+
+def binding_reason() -> str:
+    return _binding_reason.get() or "run_open"
+
+
+def note_first_request() -> None:
+    """Remember when the request owning this identity first arrived.
+
+    Recorded under every identity currently known, first write wins, so a later
+    stage that only learns one of those ids can still find the request that
+    caused it. This is a monotonic value from this process; a command claimed in
+    another process finds nothing here and reports null rather than borrowing a
+    wall clock.
+    """
+    now_ns = time.monotonic_ns()
+    identity = current()
+    for field in ("call_id", "run_id"):
+        value = identity.get(field)
+        if value is None:
+            continue
+        key = (field, value)
+        if key not in _first_requests:
+            _first_requests[key] = now_ns
+            while len(_first_requests) > _FIRST_REQUEST_LIMIT:
+                _first_requests.popitem(last=False)
+
+
+def first_request_ns() -> int | None:
+    """The earliest arrival known for this identity, or None when unknown."""
+    identity = current()
+    found = [
+        _first_requests[(field, identity[field])]
+        for field in ("call_id", "run_id")
+        if identity.get(field) is not None and (field, identity[field]) in _first_requests
+    ]
+    return min(found) if found else None
+
+
 def rejection(*, segment: str, reason: str | None, phase: str | None = None) -> None:
     """Count an instantaneous refusal, which is never a duration sample.
 
@@ -299,7 +362,7 @@ def rejection(*, segment: str, reason: str | None, phase: str | None = None) -> 
     would make it indistinguishable from telemetry that was actually lost. It is
     counted on its own instead.
     """
-    if segment not in REQUEST_OWNER_SEGMENTS:
+    if segment not in REJECTION_SEGMENTS:
         raise ValueError("unknown request owner segment")
     if phase is not None and phase not in PHASES:
         raise ValueError("unknown command stage phase")
@@ -343,26 +406,41 @@ def readiness(*, command_kind: str | None = None, due_at_source: str,
 
 
 def deadline(*, command_kind: str | None = None, absolute_deadline_ns: int,
-             first_request_ns: int | None, budget_seconds: float,
-             budget_scope: str = "attempt") -> None:
-    """Track the deadline this attempt actually ran under, and where it came from.
+             budget_seconds: float, budget_scope: str = "attempt",
+             request_budget_seconds: float | None = None) -> None:
+    """Track the deadline this attempt ran under against the first request's.
 
-    `budget_scope="attempt"` means this attempt received a fresh budget rather
-    than inheriting the first request's absolute deadline. `first_request_ns`
-    stays null when the originating request's monotonic time is not known to this
-    process, because the absolute deadline may not be reconstructed from a wall
-    clock.
+    `budget_scope="attempt"` is an observation, not a policy: it says this
+    attempt received a fresh budget rather than the remaining share of the
+    originating request's absolute deadline. The originating request's arrival is
+    looked up from this process's own record of it, so `first_request_ns` and
+    `request_deadline_ns` stay null when the chain does not reach it rather than
+    being reconstructed from a wall clock. `exceeds_request_deadline` is only a
+    bool when both deadlines are known.
     """
     if command_kind is not None and command_kind not in COMMAND_KINDS:
         raise ValueError("unknown command kind")
     if budget_scope not in ("attempt", "first_request"):
         raise ValueError("unknown deadline budget scope")
+    first_ns = first_request_ns()
+    request_deadline_ns = (
+        first_ns + int(request_budget_seconds * 1e9)
+        if first_ns is not None and request_budget_seconds is not None
+        else None
+    )
     _emit(
         _base(
             event="command_stage_deadline",
             command_kind=command_kind,
             absolute_deadline_ns=absolute_deadline_ns,
-            first_request_ns=first_request_ns,
+            first_request_ns=first_ns,
+            request_deadline_ns=request_deadline_ns,
+            request_budget_seconds=request_budget_seconds,
+            exceeds_request_deadline=(
+                absolute_deadline_ns > request_deadline_ns
+                if request_deadline_ns is not None
+                else None
+            ),
             budget_seconds=budget_seconds,
             budget_scope=budget_scope,
             observed_ns=time.monotonic_ns(),
@@ -492,6 +570,8 @@ def reset() -> None:
     _records.clear()
     _dropped = 0
     _identity.set(None)
+    _binding_reason.set(None)
+    _first_requests.clear()
 
 
 def write_jsonl(path) -> int:

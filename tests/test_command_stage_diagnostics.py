@@ -68,6 +68,86 @@ def test_identity_learned_mid_span_is_published_beside_the_pairing_key():
     assert closed["attempt"] == 3
 
 
+def test_dispatch_claim_publishes_the_shape_the_reducer_pairs_on():
+    """The claim span opens before the claim exists, so its attempt arrives late.
+
+    The reducer pairs open and close on the identity the span opened with and
+    adopts an attempt that was null at open. This asserts the exact record shape
+    that rule depends on, from the same call order `run_one_due` uses.
+    """
+    d = diag()
+    d.bind()
+    with d.phase("dispatch_queue"):
+        with d.nested("runner_wait", reason="lifecycle_execution"):
+            pass
+    with d.phase("dispatch_claim"):
+        d.rebind(run_id="run-77", operation_id="op-77", attempt=2)
+    rows = d.drain()
+    opened = next(r for r in rows if r["event"] == "command_stage_open"
+                  and r["phase"] == "dispatch_claim")
+    closed = next(r for r in rows if r["event"] == "command_stage"
+                  and r["phase"] == "dispatch_claim")
+    assert opened["attempt"] is None and closed["attempt"] == 2
+    assert all(opened[key] == closed[key] for key in ("run_id", "call_id", "request_id"))
+    assert opened["started_ns"] == closed["started_ns"]
+    assert closed["learned"] == {"run_id": "run-77", "operation_id": "op-77", "attempt": 2}
+
+
+def test_a_retry_reports_its_deadline_against_the_first_request_that_arrived():
+    """Attempt budgets are observed, and compared to the originating deadline.
+
+    Nothing here changes a budget: `budget_seconds` is still whatever the attempt
+    received. What is added is the arrival this process recorded for the same
+    call, so the record can say that the attempt's deadline runs past the first
+    request's absolute deadline instead of leaving that unknowable.
+    """
+    d = diag()
+    d.bind(request_id="req-1", call_id=7)
+    d.note_first_request()
+    first = d.first_request_ns()
+    assert first is not None
+
+    # A later attempt claims the same call and knows only its own start.
+    d.bind(call_id=7, attempt=3)
+    d.deadline(
+        command_kind="end",
+        absolute_deadline_ns=first + 90 * 1_000_000_000,
+        budget_seconds=60.0,
+        budget_scope="attempt",
+        request_budget_seconds=45.0,
+    )
+    row = [r for r in d.drain() if r["event"] == "command_stage_deadline"][-1]
+    assert row["first_request_ns"] == first
+    assert row["request_deadline_ns"] == first + 45 * 1_000_000_000
+    assert row["exceeds_request_deadline"] is True
+    assert row["budget_scope"] == "attempt" and row["budget_seconds"] == 60.0
+
+
+def test_a_deadline_outside_this_process_stays_unknown_not_reconstructed():
+    d = diag()
+    d.bind(call_id=99, attempt=1)
+    d.deadline(
+        command_kind="end",
+        absolute_deadline_ns=1,
+        budget_seconds=60.0,
+        request_budget_seconds=45.0,
+    )
+    row = [r for r in d.drain() if r["event"] == "command_stage_deadline"][-1]
+    assert row["first_request_ns"] is None
+    assert row["request_deadline_ns"] is None
+    assert row["exceeds_request_deadline"] is None
+
+
+def test_the_first_specific_binding_reason_wins_over_a_later_step():
+    d = diag()
+    assert d.binding_reason() == "run_open"
+    d.mark_binding_reason("previous_end_barrier")
+    d.mark_binding_reason("call_session_bind")
+    assert d.binding_reason() == "previous_end_barrier"
+    with pytest.raises(ValueError):
+        d.mark_binding_reason("private-reason")
+
+
 def test_an_expired_lease_retry_is_a_separate_attempt():
     d = diag()
     for attempt in (1, 2):
@@ -203,6 +283,113 @@ def test_the_stream_capacity_lease_publishes_its_owner_segments():
     assert set(segments) == {"preparation", "binding", "upstream", "stream", "cleanup"}
 
 
+def test_owner_segments_carry_the_request_identity_that_produced_them():
+    """Without a bound identity the five segments cannot be joined to anything."""
+    from app.services.chat_stream.capacity import StreamCapacity
+
+    d = diag()
+
+    async def scenario():
+        d.bind(request_id="req-9", call_id=41)
+        capacity = StreamCapacity(2)
+        lease = await capacity.acquire_request()
+        await lease.enter_binding_wait()
+        d.rebind(run_id="run-9")
+        stream = await lease.promote_to_stream()
+        with stream.upstream_segment():
+            pass
+        await stream.aclose()
+
+    asyncio.run(scenario())
+    owners = [
+        row for row in d.drain()
+        if row["event"] == "command_stage_nested" and row["span"] == "request_owner"
+    ]
+    assert owners
+    for row in owners:
+        assert (row["request_id"], row["call_id"], row["run_id"]) == ("req-9", 41, "run-9")
+
+
+def test_the_binding_segment_names_why_the_owner_waited():
+    from app.services.chat_stream.capacity import StreamCapacity
+
+    d = diag()
+
+    async def scenario():
+        capacity = StreamCapacity(2)
+        lease = await capacity.acquire_request()
+        await lease.enter_binding_wait()
+        # The worker marks this when it actually waits on an earlier run's barrier.
+        d.mark_binding_reason("previous_end_barrier")
+        stream = await lease.promote_to_stream()
+        await stream.aclose()
+
+    asyncio.run(scenario())
+    binding = next(
+        row for row in d.drain()
+        if row.get("segment") == "binding" and row["event"] == "command_stage_nested"
+    )
+    assert binding["reason"] == "previous_end_barrier"
+
+
+def test_the_five_segments_partition_the_owner_lifetime_without_overlapping():
+    """upstream ran inside stream before; stream now starts where upstream ends."""
+    from app.services.chat_stream.capacity import StreamCapacity
+
+    d = diag()
+
+    async def scenario():
+        capacity = StreamCapacity(2)
+        lease = await capacity.acquire_request()
+        await lease.enter_binding_wait()
+        stream = await lease.promote_to_stream()
+        with stream.upstream_segment():
+            pass
+        await stream.aclose()
+
+    asyncio.run(scenario())
+    spans = {
+        row["segment"]: (row["started_ns"], row["ended_ns"])
+        for row in d.drain()
+        if row["event"] == "command_stage_nested" and row["span"] == "request_owner"
+    }
+    order = ["preparation", "binding", "upstream", "stream", "cleanup"]
+    for earlier, later in zip(order, order[1:]):
+        assert spans[earlier][1] <= spans[later][0], f"{earlier} overlaps {later}"
+
+
+def test_an_owner_released_before_promotion_is_not_recorded_as_a_clean_run():
+    from app.services.chat_stream.capacity import StreamCapacity
+
+    d = diag()
+
+    async def scenario():
+        capacity = StreamCapacity(2)
+        lease = await capacity.acquire_request()
+        await lease.enter_binding_wait()
+        await lease.aclose()
+
+    asyncio.run(scenario())
+    owners = {
+        row["segment"]: row for row in d.drain()
+        if row["event"] == "command_stage_nested" and row["span"] == "request_owner"
+    }
+    assert owners["preparation"]["outcome"] == "cancelled"
+    assert owners["binding"]["outcome"] == "cancelled"
+    assert owners["preparation"]["reason"] == "binding_owner_released"
+
+
+def test_an_unfamiliar_capacity_phase_is_not_relabelled_as_preparation():
+    from app.services.chat_stream.capacity import StreamCapacity
+
+    d = diag()
+    capacity = StreamCapacity(1)
+    capacity._record("relay", 0.0, "rejected", "relay_budget_full")
+    row = next(r for r in d.drain() if r["event"] == "command_stage_rejection")
+    assert row["segment"] == "unknown"
+    assert row["reason"] == "relay_budget_full"
+
+
 def test_request_owner_refusals_are_counted_per_segment():
     from app.services.chat_stream.capacity import (
         ChatStreamCapacityExceeded,
@@ -226,6 +413,9 @@ def test_request_owner_refusals_are_counted_per_segment():
 
 
 CONSUMERS = 4
+# Enough scheduler passes for every consumer task to reach its next await. No
+# clock advances here, so this bounds iterations rather than elapsed time.
+_SETTLE_PASSES = 20
 
 
 def _session_claim(call_id):
@@ -339,7 +529,7 @@ class _Harness:
 
 async def _settle():
     """Let every runnable task reach its next await without advancing a clock."""
-    for _ in range(20):
+    for _ in range(_SETTLE_PASSES):
         await asyncio.sleep(0)
 
 

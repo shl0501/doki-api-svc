@@ -18,6 +18,7 @@ from app.config import get_settings
 from app.db.session import AsyncSessionLocal
 from app.services.character import chat_svc
 from app.services.common import admission_phases
+from app.services.common import command_stages
 from app.services.chat_stream.capacity import (
     ChatStreamCapacityExceeded,
     RequestLease,
@@ -960,6 +961,10 @@ async def stream_message(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
 
     admission_phases.bind(current_request_id())
+    # The request owner's segments are emitted from StreamCapacity, which can only
+    # name the request that owns them if the handler binds its identity first.
+    # run_id is unknown until admission binds one and stays null until then.
+    command_stages.bind(request_id=current_request_id())
     request_lease = await _acquire_request_lease(request)
     lease: RequestLease | StreamLease = request_lease
     managed: ManagedUpstream | None = None
@@ -977,6 +982,9 @@ async def stream_message(
         else:
             context, binding = admission.context, admission.binding
         admission_phases.link(turn_id=binding.turn_id)
+        command_stages.rebind(
+            call_id=binding.video_chatting_id, run_id=binding.run_id
+        )
         if binding.run_id is None and not binding.created:
             stale_before = datetime.now(timezone.utc) - timedelta(
                 seconds=get_settings().chat_svc_turn_timeout_seconds
@@ -1047,6 +1055,7 @@ async def stream_message(
 
         binding = await _prepare_dispatch(binding)
         admission_phases.rebind(attempt=_target_attempt(binding))
+        command_stages.rebind(run_id=binding.run_id, attempt=_target_attempt(binding))
         admission_phases.link(
             turn_id=binding.turn_id,
             generation_job_id=binding.generation_job_id,
@@ -1103,6 +1112,7 @@ async def stream_opening(
     if not get_settings().chat_stream_enabled:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
 
+    command_stages.bind(request_id=current_request_id())
     request_lease = await _acquire_request_lease(request)
     lease: RequestLease | StreamLease = request_lease
     managed: ManagedUpstream | None = None
@@ -1110,6 +1120,7 @@ async def stream_opening(
         context = await _resolve_context(
             member_id=member_id, character_ref=character_ref
         )
+        command_stages.rebind(call_id=context.video_chatting_id)
         if await _needs_binding_wait(context):
             await _enter_binding_wait(request_lease)
         try:
@@ -1162,6 +1173,7 @@ async def stream_opening(
             },
         )
         binding = await _prepare_dispatch(binding)
+        command_stages.rebind(run_id=binding.run_id, attempt=_target_attempt(binding))
         await _assert_generation_allowed(binding, run_id=run_id)
         stream_lease = await _promote_request_lease(request_lease)
         lease = stream_lease
