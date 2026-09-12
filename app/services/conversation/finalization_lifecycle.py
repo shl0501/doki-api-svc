@@ -29,6 +29,7 @@ from app.services.conversation.finalization_types import (
 from app.services.conversation.lifecycle_types import LifecyclePurpose
 
 from app.services.conversation import completion_phase_diagnostics as phase_metrics
+from app.services.common import command_stages
 from app.services.common.db_work_budget import adopt_role
 
 logger = logging.getLogger(__name__)
@@ -458,6 +459,7 @@ async def flush_acknowledgements(session_factory):
 
 async def dispatch_claim(session_factory, claim):
     from app.services.conversation import finalization_worker as worker
+    from app.services.common import command_stages
 
     try:
         async with worker._session(session_factory) as db:
@@ -469,18 +471,27 @@ async def dispatch_claim(session_factory, claim):
             )
         if request is None:
             return AttemptOutcome.LEASE_LOST
-        remote_state = await transport.send_command(
-            claim.identity.member_id, claim.identity.run_id, request
+        kind = "end" if claim.force_finalize or claim.close_without_settlement else "check"
+        # The command's own id is only knowable here; publish the association so a
+        # Chat-side operation_id can be joined back to this run and attempt.
+        command_stages.rebind(
+            run_id=claim.identity.run_id, attempt=claim.attempt_count
         )
+        command_stages.link(operation_id=request["operationId"])
+        with command_stages.phase("http_send", command_kind=kind):
+            remote_state = await transport.send_command(
+                claim.identity.member_id, claim.identity.run_id, request
+            )
         if remote_state == "FAILED":
             return await worker._retry(
                 session_factory, claim, "LIFECYCLE_REMOTE_FAILED"
             )
-        async with worker._session(session_factory) as db:
-            sent = await mark_dispatched(
-                db, claim=claim, operation_id=request["operationId"], now=worker.now()
-            )
-            await db.commit()
+        with command_stages.phase("settlement_commit", command_kind=kind):
+            async with worker._session(session_factory) as db:
+                sent = await mark_dispatched(
+                    db, claim=claim, operation_id=request["operationId"], now=worker.now()
+                )
+                await db.commit()
         return AttemptOutcome.DEFERRED if sent else AttemptOutcome.LEASE_LOST
     except asyncio.CancelledError:
         raise
@@ -706,6 +717,9 @@ async def consume_completions(session_factory, *, poll_seconds, flush_acks=False
         runner = worker._worker_for(session_factory)
         revision = runner.completion_revision if runner is not None else None
         had_work = False
+        # Each pass starts with no identity, so a span opened before this pass
+        # claims anything cannot inherit the last item of the previous pass.
+        command_stages.bind()
         budget = worker.execution_budget()
         acquire_started = time.monotonic()
         metrics = []
@@ -734,15 +748,17 @@ async def consume_completions(session_factory, *, poll_seconds, flush_acks=False
                     claim_ms = 0.0
                     if not claimed and outstanding:
                         claim_started = time.monotonic()
-                        events = await phase_metrics.observe('remote_claim',
-                            transport.claim_completions(limit=20), result_count=True)
+                        with command_stages.phase('completion_receive'):
+                            events = await phase_metrics.observe('remote_claim',
+                                transport.claim_completions(limit=20), result_count=True)
                         claim_ms = (time.monotonic() - claim_started) * 1000
                         # Store the entire received batch before executing any
                         # business work. Cancellation cannot discard later proof.
-                        async with worker._session(session_factory) as db:
-                            for event in events:
-                                await receive_completion(db, event=event, now=worker.now())
-                            await db.commit()
+                        with command_stages.phase('settlement_commit'):
+                            async with worker._session(session_factory) as db:
+                                for event in events:
+                                    await receive_completion(db, event=event, now=worker.now())
+                                await db.commit()
                         if events:
                             async with worker._session(session_factory) as db:
                                 claimed = await claim_due_completions(
@@ -753,12 +769,17 @@ async def consume_completions(session_factory, *, poll_seconds, flush_acks=False
                     for item in claimed:
                         attempt = _CompletionAttempt()
                         execution_started = time.monotonic()
+                        command_stages.bind(
+                            run_id=getattr(item.event, 'runId', None),
+                            operation_id=getattr(item.event, 'operationId', None),
+                        )
                         try:
                             async with asyncio.timeout(60):
-                                progress = await _process_completion(
-                                    session_factory, item.event, attempt=attempt,
-                                    received=True, claim=item.claim,
-                                )
+                                with command_stages.phase('settlement_commit'):
+                                    progress = await _process_completion(
+                                        session_factory, item.event, attempt=attempt,
+                                        received=True, claim=item.claim,
+                                    )
                             # Only real settlement progress drains again; a
                             # duplicate or a deferral waits for its due time.
                             had_work = had_work or progress is CompletionProgress.ADVANCED

@@ -1,8 +1,10 @@
 import asyncio
 import time
 from collections import Counter, deque
+from contextlib import contextmanager
 from dataclasses import dataclass
 
+from app.services.common import command_stages
 from app.services.chat_stream.relay_observer import RelayBudget, RelayLimits, RelayObserver
 
 
@@ -27,6 +29,27 @@ class StreamLease:
         self._capacity = capacity
         self._started = started
         self._released = False
+        self._stream_started_ns = time.monotonic_ns()
+
+    @contextmanager
+    def upstream_segment(self):
+        """Measure the remote open that this request owner is held across.
+
+        Waiting for upstream headers is network time, not database occupancy, so
+        it is its own segment of the owner's lifetime.
+        """
+        started_ns = time.monotonic_ns()
+        outcome = "ok"
+        try:
+            yield
+        except BaseException as exc:
+            outcome = command_stages._outcome(exc)
+            raise
+        finally:
+            command_stages.emit_nested(
+                "request_owner", parent_phase=None, segment="upstream",
+                started_ns=started_ns, ended_ns=time.monotonic_ns(), outcome=outcome,
+            )
 
     def relay_observer(self) -> RelayObserver | None:
         if self._capacity._relay_limits is None:
@@ -43,6 +66,8 @@ class RequestLease:
         self._started = time.monotonic()
         self._binding_started: float | None = None
         self._phase = "request"
+        self._started_ns = time.monotonic_ns()
+        self._binding_started_ns: int | None = None
 
     async def enter_binding_wait(self) -> None:
         await self._capacity._enter_binding_wait(self)
@@ -113,6 +138,7 @@ class StreamCapacity:
                 raise RuntimeError("request lease cannot enter binding wait")
             self._binding_waiters += 1
             lease._binding_started = time.monotonic()
+            lease._binding_started_ns = time.monotonic_ns()
             lease._phase = "binding"
 
     async def _promote(self, lease: RequestLease) -> StreamLease:
@@ -133,6 +159,7 @@ class StreamCapacity:
             self._record("preparation", lease._started, "promoted", None)
             if binding_started is not None:
                 self._record("binding", binding_started, "promoted", None)
+            self._record_segments(lease, "ok")
             return StreamLease(self, started=promoted_at)
 
     async def _release_request(self, lease: RequestLease) -> None:
@@ -156,6 +183,7 @@ class StreamCapacity:
             self._record("preparation", lease._started, "released", reason)
             if binding_started is not None:
                 self._record("binding", binding_started, "released", reason)
+            self._record_segments(lease, "ok")
 
     async def _release_stream(self, lease: StreamLease) -> None:
         async with self._lock:
@@ -169,6 +197,38 @@ class StreamCapacity:
             self._record(
                 "stream", lease._started, "released", "stream_owner_released"
             )
+            ended_ns = time.monotonic_ns()
+            command_stages.emit_nested(
+                "request_owner", parent_phase=None, segment="stream",
+                started_ns=lease._stream_started_ns, ended_ns=ended_ns,
+            )
+            # Request ownership and the stream are released in the same critical
+            # section today, so cleanup is measured here rather than assumed to be
+            # zero. A later change that separates them will show up as a real one.
+            command_stages.emit_nested(
+                "request_owner", parent_phase=None, segment="cleanup",
+                started_ns=ended_ns, ended_ns=time.monotonic_ns(),
+            )
+
+    def _record_segments(self, lease: "RequestLease", outcome: str) -> None:
+        """Publish this owner's preparation and binding segments as nested spans.
+
+        Preparation ends where binding wait begins, so the two never overlap and a
+        reducer may add them. Neither is summed into the phase that owns them.
+        """
+        ended_ns = time.monotonic_ns()
+        preparation_end = (
+            lease._binding_started_ns if lease._binding_started_ns is not None else ended_ns
+        )
+        command_stages.emit_nested(
+            "request_owner", parent_phase=None, segment="preparation",
+            started_ns=lease._started_ns, ended_ns=preparation_end, outcome=outcome,
+        )
+        if lease._binding_started_ns is not None:
+            command_stages.emit_nested(
+                "request_owner", parent_phase=None, segment="binding",
+                started_ns=lease._binding_started_ns, ended_ns=ended_ns, outcome=outcome,
+            )
 
     def _record(
         self,
@@ -179,6 +239,13 @@ class StreamCapacity:
     ) -> None:
         if outcome == "rejected" and reason is not None:
             self.rejections[reason] += 1
+        if outcome == "rejected":
+            # A rejection is an instantaneous decision that holds nothing, so it is
+            # counted rather than turned into a zero length duration sample.
+            command_stages.rejection(
+                segment=phase if phase in command_stages.REQUEST_OWNER_SEGMENTS else "preparation",
+                reason=reason,
+            )
         self.events.append(
             StreamCapacityEvent(
                 phase=phase,

@@ -1061,15 +1061,16 @@ async def stream_message(
         lease = stream_lease
         upstream = request.app.state.chat_stream_upstream
         try:
-            with admission_phases.phase("upstream_headers"):
-                managed = await upstream.open_message(
-                    member_id=member_id,
-                    run_id=binding.run_id,
-                    user_message=body.message.strip(),
-                    client_message_id=binding.client_message_id,
-                    tts_client_id=body.tts_client_id,
-                    target_attempt=_target_attempt(binding),
-                )
+            with stream_lease.upstream_segment():
+                with admission_phases.phase("upstream_headers"):
+                    managed = await upstream.open_message(
+                        member_id=member_id,
+                        run_id=binding.run_id,
+                        user_message=body.message.strip(),
+                        client_message_id=binding.client_message_id,
+                        tts_client_id=body.tts_client_id,
+                        target_attempt=_target_attempt(binding),
+                    )
         except ChatStreamUnavailable:
             await stream_lease.aclose()
             return _prestream_error_response(
@@ -1166,13 +1167,14 @@ async def stream_opening(
         lease = stream_lease
         upstream = request.app.state.chat_stream_upstream
         try:
-            managed = await upstream.open_opening(
-                member_id=member_id,
-                run_id=run_id,
-                client_message_id=binding.client_message_id,
-                tts_client_id=body.tts_client_id,
-                target_attempt=_target_attempt(binding),
-            )
+            with stream_lease.upstream_segment():
+                managed = await upstream.open_opening(
+                    member_id=member_id,
+                    run_id=run_id,
+                    client_message_id=binding.client_message_id,
+                    tts_client_id=body.tts_client_id,
+                    target_attempt=_target_attempt(binding),
+                )
         except ChatStreamUnavailable:
             await stream_lease.aclose()
             return _prestream_error_response(

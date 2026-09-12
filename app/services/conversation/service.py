@@ -30,10 +30,12 @@ from app.services.chat_stream.retrieval import (
     reconcile_turns,
 )
 from app.services.common.cursor import encode_cursor
+from app.services.common import command_stages
 from app.services.conversation import finalization, finalization_worker
 from app.services.conversation.timeline import logical_time, logical_time_sql
 from app.services.member import guest_limits
 from app.services.observability import events
+from app.services.observability.request_context import current_request_id
 from app.services.storage import s3 as storage
 
 logger = logging.getLogger(__name__)
@@ -543,6 +545,14 @@ async def end_call(
     mission_cleared: bool | None = None,
 ) -> EndedCall:
     del mission_cleared
+    # One end request owns one call. The run id is unknown until this transaction
+    # reads it, and it stays null rather than being guessed.
+    command_stages.bind(request_id=current_request_id(), call_id=call_id)
+    with command_stages.phase("response_end", command_kind="end"):
+        return await _end_call(db, member_id=member_id, call_id=call_id)
+
+
+async def _end_call(db: AsyncSession, *, member_id: int, call_id: int) -> EndedCall:
     await finalization.begin_write(db)
     call = await db.get(VideoChatting, call_id)
     if call is None or call.member_id != member_id:
@@ -552,6 +562,7 @@ async def end_call(
     character = await db.get(Character, call.character_id)
     if call.status == "ended":
         state = await finalization.read_call_state(db, call_id=call_id)
+        command_stages.rebind(run_id=state.run_id)
         if character is not None and character.chat_enabled and state.run_id:
             intent = await finalization._intent(db, call_id)
             run = await finalization._run(db, state.run_id)
@@ -582,22 +593,27 @@ async def end_call(
             )
         await db.flush()
         return EndedCall(call)
-    state = await finalization.request_call_end(
-        db, member_id=member_id, call_id=call_id, now=datetime.now(timezone.utc)
-    )
-    # Durable acceptance is committed before the request waits or starts remote work.
-    intent = await finalization._intent(db, call_id)
-    accepted = intent is not None and intent.end_requested_at is not None
-    await db.commit()
+    with command_stages.phase("intent_commit", command_kind="end"):
+        state = await finalization.request_call_end(
+            db, member_id=member_id, call_id=call_id, now=datetime.now(timezone.utc)
+        )
+        # Durable acceptance is committed before the request waits or starts remote work.
+        intent = await finalization._intent(db, call_id)
+        accepted = intent is not None and intent.end_requested_at is not None
+        await db.commit()
+    command_stages.rebind(run_id=state.run_id)
     if not state.completed and not accepted:
         raise _settlement_unavailable()
     if not state.completed:
-        state = await finalization_worker.wait_for_call_end(
-            async_sessionmaker(db.bind, expire_on_commit=False),
-            member_id=member_id,
-            call_id=call_id,
-            timeout_seconds=get_settings().chat_svc_turn_timeout_seconds,
-        )
+        # Observation holds no database, execution or HTTP permit. It is recorded
+        # as its own phase so a reducer never charges this wait to DB occupancy.
+        with command_stages.phase("observer_wait", command_kind="end"):
+            state = await finalization_worker.wait_for_call_end(
+                async_sessionmaker(db.bind, expire_on_commit=False),
+                member_id=member_id,
+                call_id=call_id,
+                timeout_seconds=get_settings().chat_svc_turn_timeout_seconds,
+            )
     if not state.completed:
         raise _settlement_unavailable()
     # Refresh after worker commits: the pre-wait identity map is stale.

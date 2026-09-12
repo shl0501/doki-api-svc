@@ -16,6 +16,7 @@ from sqlalchemy import select
 
 from app.config import get_settings
 from app.services.common.capacity import BoundedBudget, CapacityExceeded, capacity_scope
+from app.services.common import command_stages
 from app.services.common.lane_sizing import execution_lane_slots
 from app.models.chatting.chat_run_finalization import ChatRunFinalization
 from app.models.chatting.video_chatting import VideoChatting
@@ -134,14 +135,21 @@ async def _session(session_factory, *, role=None):
     # AsyncSession.__aexit__ shields close but can return cancellation before the
     # spawned close completes. Own and drain that cleanup task explicitly so
     # a stopped runner/waiter cannot leave a checkout behind.
-    from app.services.common.db_work_budget import db_work_slot
+    from app.services.common.db_work_budget import current_role, db_work_slot
 
     # The permit is taken before the session exists and returned only after the
     # drain below finishes, so a cancelled body never leaves a checkout behind a
     # freed permit. Callers on a request path pass role="foreground".
-    async with db_work_slot(role):
-        async with _drained_session(session_factory) as operations:
-            yield operations
+    #
+    # db_pool_wait spans this whole acquisition, from asking for a session until a
+    # physical connection is in hand, so it keeps its meaning after R01 removes
+    # the foreground semaphore. mark_permit() records how much of that wait the
+    # semaphore owns while it still exists.
+    async with command_stages.db_session(role=role or current_role()):
+        async with db_work_slot(role):
+            command_stages.mark_permit()
+            async with _drained_session(session_factory) as operations:
+                yield operations
 
 
 @asynccontextmanager
@@ -491,12 +499,15 @@ async def process_call_session(session_factory, claim):
     request = claim.request
     try:
         rest = chat_svc._rest()
-        response = await rest.post(
-            rest.session_path(request["character_uid"], request["stage_uid"]),
-            member_id=request["member_id"],
-            extra_headers={"Idempotency-Key": claim.idempotency_key},
-            json=request["body"],
-        )
+        # The remote send is a network wait, not database occupancy. It is its own
+        # phase so the reduced report never charges it to a DB stage.
+        with command_stages.phase("http_send", command_kind="session"):
+            response = await rest.post(
+                rest.session_path(request["character_uid"], request["stage_uid"]),
+                member_id=request["member_id"],
+                extra_headers={"Idempotency-Key": claim.idempotency_key},
+                json=request["body"],
+            )
         if response is None or response.status_code not in (200, 201):
             return await _session_retry(session_factory, claim, "SESSION_UNAVAILABLE")
         body = response.json()
@@ -504,10 +515,11 @@ async def process_call_session(session_factory, claim):
         identity = await chat_svc.resolve_run_identity(request["member_id"], request["character_id"], run_id) if run_id else None
         if identity is None:
             return await _session_retry(session_factory, claim, "SESSION_IDENTITY_UNAVAILABLE")
-        async with _session(session_factory) as db:
-            result = await call_session.finish_call_session_bind(db, claim=claim, identity=identity, now=now())
-            await db.commit()
-            return result
+        with command_stages.phase("settlement_commit", command_kind="session"):
+            async with _session(session_factory) as db:
+                result = await call_session.finish_call_session_bind(db, claim=claim, identity=identity, now=now())
+                await db.commit()
+                return result
     except asyncio.CancelledError:
         raise
     except Exception as exc:
@@ -517,6 +529,8 @@ async def process_call_session(session_factory, claim):
 
 async def run_one_due(session_factory, *, run_id=None, prefer_session=False):
     """Session and finalization claims share the same fixed execution budget."""
+    from contextlib import AsyncExitStack
+
     from app.services.conversation import call_session
 
     settings = get_settings()
@@ -528,58 +542,101 @@ async def run_one_due(session_factory, *, run_id=None, prefer_session=False):
     execution_started: float | None = None
     outcome = "error"
     reason: str | None = "lifecycle_execution_error"
+    # A consumer starts with no identity at all. Every field stays null until the
+    # claim itself supplies it; nothing here is inferred.
+    command_stages.bind()
     try:
-        async with budget.permit():
+        async with AsyncExitStack() as stack:
+            # Waiting for an execution slot is queueing, not execution. Splitting
+            # it out is what lets R03 see whether one slow send blocked the rest.
+            with command_stages.phase("dispatch_queue"):
+                with command_stages.nested("runner_wait", reason="lifecycle_execution"):
+                    await stack.enter_async_context(budget.permit())
             deadline = attempt_timeout_seconds(settings)
-            async with _session(session_factory) as db:
-                claim = None
-                if prefer_session and run_id is None:
-                    claim = await call_session.claim_due_call_session(
-                        db,
-                        now=now(),
-                        lease_seconds=lease_timeout_seconds(settings),
+            eligible_observed_ns = time.monotonic_ns()
+            with command_stages.phase("dispatch_claim"):
+                async with _session(session_factory) as db:
+                    claim = None
+                    if prefer_session and run_id is None:
+                        claim = await call_session.claim_due_call_session(
+                            db,
+                            now=now(),
+                            lease_seconds=lease_timeout_seconds(settings),
+                        )
+                    if claim is None:
+                        claim = await f.claim_due(
+                            db,
+                            now=now(),
+                            lease_seconds=lease_timeout_seconds(settings),
+                            run_id=run_id,
+                        )
+                    if claim is None and run_id is None:
+                        claim = await call_session.claim_due_call_session(
+                            db,
+                            now=now(),
+                            lease_seconds=lease_timeout_seconds(settings),
+                        )
+                    if claim is None:
+                        await db.commit()
+                        return False
+                    is_session = isinstance(claim, call_session.CallSessionClaim)
+                    purpose = (
+                        "session"
+                        if is_session
+                        else "end"
+                        if claim.force_finalize or claim.close_without_settlement
+                        else "check"
                     )
-                if claim is None:
-                    claim = await f.claim_due(
-                        db,
-                        now=now(),
-                        lease_seconds=lease_timeout_seconds(settings),
-                        run_id=run_id,
-                    )
-                if claim is None and run_id is None:
-                    claim = await call_session.claim_due_call_session(
-                        db,
-                        now=now(),
-                        lease_seconds=lease_timeout_seconds(settings),
-                    )
-                if claim is None:
-                    await db.commit()
-                    return False
-                is_session = isinstance(claim, call_session.CallSessionClaim)
-                purpose = (
-                    "session"
-                    if is_session
-                    else "end"
-                    if claim.force_finalize or claim.close_without_settlement
-                    else "check"
-                )
-                if is_session:
-                    from app.models.chatting.call_finalization_intent import (
-                        CallFinalizationIntent as Intent,
-                    )
+                    # An expired lease reclaimed by another consumer arrives with a
+                    # higher attempt_count, which is how retries stay separate
+                    # samples instead of being averaged into the first attempt.
+                    if is_session:
+                        from app.models.chatting.call_finalization_intent import (
+                            CallFinalizationIntent as Intent,
+                        )
 
-                    row = await db.get(Intent, claim.call_id)
-                    due_at = row.session_available_at if row is not None else None
-                else:
-                    row = await db.get(ChatRunFinalization, claim.identity.run_id)
-                    due_at = row.available_at if row is not None else None
-                await db.commit()
+                        row = await db.get(Intent, claim.call_id)
+                        due_at = row.session_available_at if row is not None else None
+                        command_stages.rebind(
+                            call_id=claim.call_id,
+                            run_id=row.run_id if row is not None else None,
+                            attempt=claim.attempt_count,
+                        )
+                    else:
+                        row = await db.get(ChatRunFinalization, claim.identity.run_id)
+                        due_at = row.available_at if row is not None else None
+                        command_stages.rebind(
+                            run_id=claim.identity.run_id,
+                            operation_id=claim.lifecycle_operation_id,
+                            attempt=claim.attempt_count,
+                        )
+                    await db.commit()
             claim_wait_ms = max(0.0, (time.monotonic() - claim_started) * 1000)
             if due_at is not None:
                 due_age_ms = max(
                     0.0,
                     (now() - f._utc(due_at)).total_seconds() * 1000,
                 )
+            # due_at is a database wall clock value, so it says when the row claims
+            # it became due and not when any process could observe that. The moment
+            # this consumer actually saw it is the separate monotonic observation
+            # below; no ready-transition commit time is known here, so it is null.
+            command_stages.readiness(
+                command_kind=purpose,
+                due_at_source="database_default_now" if due_at is not None else "unknown",
+                eligible_observed_ns=eligible_observed_ns,
+                ready_commit_ns=None,
+                due_age_ms=due_age_ms if due_at is not None else None,
+            )
+            # Each attempt receives attempt_timeout_seconds again rather than the
+            # remaining share of the originating request's absolute deadline.
+            command_stages.deadline(
+                command_kind=purpose,
+                absolute_deadline_ns=time.monotonic_ns() + int(deadline * 1e9),
+                first_request_ns=None,
+                budget_seconds=deadline,
+                budget_scope="attempt",
+            )
             execution_started = time.monotonic()
             try:
                 with capacity_scope("finalization", purpose=purpose):

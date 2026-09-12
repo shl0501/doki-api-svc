@@ -15,6 +15,7 @@ from app.models.chatting.call_finalization_intent import (
     CallFinalizationIntent as Intent,
 )
 from app.models.chatting.video_chatting import VideoChatting
+from app.services.common import command_stages
 from app.services.conversation import finalization as f
 from app.services.conversation.finalization_policy import retry_delay_seconds
 
@@ -122,6 +123,15 @@ async def claim_due_call_session(
     row.session_claim_until = now + timedelta(seconds=lease_seconds)
     row.session_attempt_count += 1
     await db.flush()
+    # session_available_at is a database wall clock value, so the claim publishes
+    # where its due time came from rather than letting a reducer mistake it for a
+    # commit observation. Only this claim's own attempt is asserted.
+    command_stages.readiness(
+        command_kind="session",
+        due_at_source="database_default_now",
+        eligible_observed_ns=None,
+        ready_commit_ns=None,
+    )
     return CallSessionClaim(
         row.call_id,
         row.session_idempotency_key,
@@ -175,6 +185,11 @@ async def finish_call_session_bind(
     row.session_last_error_code = None
     _release(row)
     await db.flush()
+    # The binding commit is the only place a call id learns its run id. Publishing
+    # the association here is what lets a report follow one request from session
+    # due through API claim and the Chat response to this commit.
+    command_stages.link(call_id=claim.call_id, run_id=identity.run_id,
+                        attempt=claim.attempt_count)
     return True
 
 
