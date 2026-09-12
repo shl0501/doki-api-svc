@@ -16,7 +16,12 @@ async def recover_event(session_factory, event, manifest) -> bool:
         recovered = await recover_event_in_transaction(db, event, manifest)
         if recovered:
             await db.commit()
-        return recovered
+    if recovered:
+        from app.services.conversation.finalization_worker import _worker_for
+        runner = _worker_for(session_factory)
+        if runner is not None:
+            runner.wake_completions()
+    return recovered
 
 
 async def recover_event_in_transaction(db, event, manifest) -> bool:

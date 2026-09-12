@@ -148,6 +148,10 @@ async def recover_due_turns(session_factory, limit=20, *, owned_only=False):
                             outcome = await apply_run_event(db, event)
                             await db.commit()
                         if outcome in (ApplyOutcome.APPLIED, ApplyOutcome.DUPLICATE):
+                            from app.services.conversation.finalization_worker import _worker_for
+                            runner = _worker_for(session_factory)
+                            if runner is not None:
+                                runner.wake_completions()
                             continue
                         await _defer(session_factory, turn, 'RECEIPT_APPLY_' + outcome.value.upper(),
                             quarantine=outcome == ApplyOutcome.QUARANTINED)

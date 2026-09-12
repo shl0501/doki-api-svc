@@ -654,6 +654,14 @@ CREATE INDEX ix_lifecycle_delivery_due ON chat_run_finalization (available_at, r
 CREATE INDEX ix_lifecycle_unacknowledged ON chat_run_finalization (run_id)
     WHERE lifecycle_operation_id IS NOT NULL AND lifecycle_acknowledged_at IS NULL;
 
+-- Received completion inbox (migration 076). Proof survives local deferral and
+-- restart; business application compacts payload and retains ACK identity.
+ALTER TABLE chat_run_finalization
+    ADD COLUMN lifecycle_completion_payload JSONB,
+    ADD COLUMN lifecycle_received_at TIMESTAMPTZ;
+CREATE INDEX ix_lifecycle_completion_inbox ON chat_run_finalization (state, available_at, run_id)
+    WHERE lifecycle_completion_payload IS NOT NULL;
+
 -- Canonical generation receipts (migration 071). Apply/history and ACK intent
 -- commit together. Retain identity rows after ACK; only metadata payload compacts.
 CREATE TABLE chat_run_event_receipt (

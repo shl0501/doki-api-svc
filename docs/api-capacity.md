@@ -247,18 +247,28 @@ repository has been changed.
 
 ### Completion deferral due times and diagnostics
 
-A remotely redelivered completion cannot retake local execution while its exact
-registered run is pending `GENERATION_PENDING` with a future durable
-`available_at`. Identity, existing-result, and active-lease checks run first.
-The early delivery releases only its exact remote claim; it does not reconcile,
-apply settlement, increment the local attempt, or ACK an unapplied result.
-Other completions are not held behind a process-wide delay.
+Migration `076_lifecycle_completion_inbox` stores a validated completion payload
+and first receipt time on the existing run. A future local due time retains this
+proof without releasing and reclaiming it remotely. Fixed consumers scan the
+inbox after restart and flag rollback, using the existing execution lease and
+request-version fences. Business application compacts the payload and commits
+the result digest and ACK intent atomically. A redelivery can refresh the remote
+ACK token without replacing an active local execution lease or immutable result.
 
-The existing Chat completion-release contract makes an event available again
-after one second and has no caller-selected delay. This change honors the
-local due time for expensive work; it does not eliminate repeated remote
-claim/read/release traffic during that interval. No wire contract, public error,
-capacity, or worker count changes.
+The optional completion envelope `runState` contains the exact persisted terminal
+RUN_STATE event (including its original version, timestamp, and digest). It uses
+the normal receipt/projection application path; missing turns and cursor gaps
+still defer settlement. Producers may omit an already-ACKed state, and old
+completion envelopes remain supported. Upgrade the API schema and all API
+readers before enabling a Chat producer that emits this new envelope field.
+Before downgrading migration 076, drain every nonempty completion inbox.
+
+One fixed event ACK loop and one fixed completion ACK loop run independently of
+receipt/application work. Event ACKs use one HTTP request and one transaction per
+batch of up to 20; only exact references proven by the response are cleared.
+Control role capacity validation requires `2 * call_finalization_concurrency + 4`
+execution slots. The physical pool/execution budget and service process counts
+are unchanged. Normal completion retries honor all persisted future due times.
 
 `/internal/capacity` includes fixed `completion_pending` counters, capped at one
 million per reason and reset on process restart. Existing completion events use

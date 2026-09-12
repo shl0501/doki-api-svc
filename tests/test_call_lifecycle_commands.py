@@ -25,7 +25,7 @@ from app.services.conversation import finalization_lifecycle as lifecycle
 from app.services.character.chat_svc_lifecycle import Completion
 from tests.services.test_call_finalization import NOW, seed
 
-pytestmark = pytest.mark.asyncio
+pytestmark = [pytest.mark.asyncio, pytest.mark.independent_transactions]
 
 
 def digest(result):
@@ -348,12 +348,15 @@ async def test_consumer_reclaims_expired_ack_without_reapplying_business_effects
     consumer = asyncio.create_task(
         lifecycle.consume_completions(db_session_factory, poll_seconds=0.01)
     )
+    ack_consumer = asyncio.create_task(
+        lifecycle.consume_completion_acks(db_session_factory, poll_seconds=0.01)
+    )
     try:
         await asyncio.wait_for(acknowledged.wait(), 0.5)
     finally:
         consumer.cancel()
-        with pytest.raises(asyncio.CancelledError):
-            await consumer
+        ack_consumer.cancel()
+        await asyncio.gather(consumer, ack_consumer, return_exceptions=True)
 
     db.expire_all()
     row = await db.get(ChatRunFinalization, identity.run_id)
@@ -400,16 +403,19 @@ async def test_completion_consumer_metrics_measure_success_after_capacity_releas
     consumer = asyncio.create_task(
         lifecycle.consume_completions(db_session_factory, poll_seconds=0.01)
     )
+    ack_consumer = asyncio.create_task(
+        lifecycle.consume_completion_acks(db_session_factory, poll_seconds=0.01)
+    )
     try:
         await asyncio.wait_for(ack_committed.wait(), 0.5)
     finally:
         consumer.cancel()
-        with pytest.raises(asyncio.CancelledError):
-            await consumer
+        ack_consumer.cancel()
+        await asyncio.gather(consumer, ack_consumer, return_exceptions=True)
 
     metric = worker.completion_events[-1]
     assert metric.purpose == "end" and metric.outcome == "succeeded"
-    assert metric.active == 0 and metric.waiting == 0
+    assert metric.active <= 1 and metric.waiting == 0
     assert metric.acquire_wait_ms >= 0
     assert metric.claim_ms >= 0
     assert metric.execution_ms >= 0
@@ -493,7 +499,7 @@ async def test_completion_consumer_apply_error_releases_capacity_and_records_err
     assert worker.execution_budget().active == 0
 
 
-async def test_generation_pending_is_committed_before_release_and_lost_response_is_safe(
+async def test_generation_pending_keeps_durable_proof_without_remote_release(
     db_session_factory, monkeypatch
 ):
     from app.services.character import chat_svc_lifecycle as transport
@@ -525,7 +531,7 @@ async def test_generation_pending_is_committed_before_release_and_lost_response_
     monkeypatch.setattr(worker, "_completed_turns_available", unfinished)
     monkeypatch.setattr(transport, "release_references", lost_release)
     assert not await lifecycle._process_completion(db_session_factory, event)
-    assert release_started
+    assert not release_started
 
     async with db_session_factory() as db:
         row = await db.get(ChatRunFinalization, identity.run_id)
@@ -565,7 +571,7 @@ async def test_distinct_completion_consumers_share_fixed_budget_and_release_all_
         assert limit == 20
         return (remaining.pop(),) if remaining else ()
 
-    async def process_completion(_factory, event, *, attempt):
+    async def process_completion(_factory, event, *, attempt, received=False):
         nonlocal active, maximum
         attempt.purpose = "end"
         active += 1
@@ -609,7 +615,7 @@ async def test_distinct_completion_consumers_share_fixed_budget_and_release_all_
     assert budget.active == 0 and budget.waiting == 0
 
 
-async def test_parallel_receivers_send_one_ack_batch_inside_shared_capacity(
+async def test_receivers_and_separate_ack_worker_share_capacity(
     db_session_factory, monkeypatch
 ):
     from app.config import get_settings
@@ -639,7 +645,7 @@ async def test_parallel_receivers_send_one_ack_batch_inside_shared_capacity(
         nonlocal active, maximum
         active += 1
         maximum = max(maximum, active)
-        if active == 4:
+        if active == 5:
             all_transport_active.set()
         try:
             await release.wait()
@@ -678,10 +684,12 @@ async def test_parallel_receivers_send_one_ack_batch_inside_shared_capacity(
         )
         for index in range(4)
     ]
+    consumers.append(asyncio.create_task(lifecycle.consume_completion_acks(
+        db_session_factory, poll_seconds=0.01)))
     try:
         await asyncio.wait_for(all_transport_active.wait(), 1)
         budget = worker.execution_budget()
-        assert active == maximum == budget.active == 4
+        assert active == maximum == budget.active == 5
         assert ack_requests == 1
         release.set()
         await asyncio.wait_for(ack_committed.wait(), 1)

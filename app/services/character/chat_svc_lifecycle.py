@@ -92,6 +92,7 @@ class Completion(StrictBody):
     chapterUid: UUID
     commandKind: Kind
     result: LifecycleResult
+    runState: dict | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -110,6 +111,18 @@ class Completion(StrictBody):
         ).encode()
         if len(raw) > 16 * 1024 or hashlib.sha256(raw).hexdigest() != self.resultDigest:
             raise ValueError("invalid lifecycle result digest or size")
+        if self.runState is not None:
+            from app.services.character.chat_svc_events import RunEventV1
+            state = RunEventV1.parse(self.runState).to_wire()
+            if (state['eventKind'], state['ownerId'], state['runId'],
+                state['characterUid'], state['chapterUid']) != (
+                'RUN_STATE', self.userId, self.runId, str(self.characterUid), str(self.chapterUid)
+            ) or (state['status'], state['admissionClosed'], state['turnLimit'],
+                  state['usedTurns'], state['cutoffTurn'], state['assessedThroughTurn']) != (
+                self.result.status, True, self.result.turnLimit, self.result.cutoffTurn,
+                self.result.cutoffTurn, self.result.assessedThroughTurn
+            ):
+                raise ValueError('completion terminal state mismatch')
         return self
 
     def acknowledgement(self):

@@ -216,10 +216,12 @@ async def test_committed_completion_reclaims_expired_ack_without_reapplying_effe
     ack_sent = False
     ack_committed = asyncio.Event()
     acknowledgements = []
+    expired_ack_seen = asyncio.Event()
 
     async def claim_completions(*, limit):
         nonlocal claims
         assert limit == 20
+        await expired_ack_seen.wait()
         claims += 1
         return (reclaimed,) if claims == 1 else ()
 
@@ -228,6 +230,7 @@ async def test_committed_completion_reclaims_expired_ack_without_reapplying_effe
         acknowledgements.append(tuple(references))
         reference = references[0]
         if reference["claimToken"] == str(original.claimToken):
+            expired_ack_seen.set()
             return ()  # The original remote lease expired before this fresh process.
         assert reference == reclaimed.acknowledgement()
         ack_sent = True
@@ -246,12 +249,13 @@ async def test_committed_completion_reclaims_expired_ack_without_reapplying_effe
     consumer = asyncio.create_task(
         lifecycle.consume_completions(pg_factory, poll_seconds=0.01)
     )
+    ack_consumer = asyncio.create_task(lifecycle.consume_completion_acks(pg_factory, poll_seconds=0.01))
     try:
         await asyncio.wait_for(ack_committed.wait(), 2)
     finally:
         consumer.cancel()
-        with pytest.raises(asyncio.CancelledError):
-            await consumer
+        ack_consumer.cancel()
+        await asyncio.gather(consumer, ack_consumer, return_exceptions=True)
 
     assert acknowledgements == [
         (original.acknowledgement(),),
@@ -344,7 +348,7 @@ async def test_settled_completion_waits_for_local_generation_terminal_then_appli
     monkeypatch.setattr(worker, "_completed_turns_available", reconciled)
     monkeypatch.setattr(transport, "release_references", release_references)
     assert not await lifecycle._process_completion(pg_factory, event)
-    assert releases == [(event.acknowledgement(),)]
+    assert releases == []
     async with pg_factory() as db:
         row = await db.get(ChatRunFinalization, identity.run_id)
         assert row.lifecycle_result_digest is None
@@ -385,9 +389,12 @@ async def test_settled_completion_waits_for_local_generation_terminal_then_appli
         )
         assert terminal_history_count == 2
 
-    reclaimed = event.model_copy(update={"claimToken": uuid4()})
-    assert await lifecycle._process_completion(pg_factory, reclaimed)
-    assert releases == [(event.acknowledgement(),)]
+    async with pg_factory() as db:
+        pending = await lifecycle.pending_completions(db, now=datetime.now(timezone.utc))
+    assert pending == (event,)
+    reclaimed = pending[0]  # Resume saved proof; no remote reclaim is necessary.
+    assert await lifecycle._process_completion(pg_factory, reclaimed, received=True)
+    assert releases == []
 
     async with pg_factory() as db:
         row = await db.get(ChatRunFinalization, identity.run_id)

@@ -112,7 +112,13 @@ async def persist_terminal_attempt(
             if outcome is TerminalPersistenceOutcome.REJECTED:
                 await db.rollback()
             else:
+                if turn.chat_svc_run_id:
+                    await finalization.wake_ready_completion(db, run_id=turn.chat_svc_run_id)
                 await db.commit()
+                from app.services.conversation.finalization_worker import _worker_for
+                runner = _worker_for(session_factory)
+                if runner is not None:
+                    runner.wake_completions()
             return TerminalAttemptPersistenceResult(binding, outcome)
         except Exception:
             await db.rollback()

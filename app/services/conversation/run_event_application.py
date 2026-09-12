@@ -208,7 +208,11 @@ async def apply_stream_receipt(session_factory, *, turn_id, frame, member_id, ch
         exact = await terminal_is_applied(db, turn_id=turn_id, frame=frame,
             member_id=member_id, character_id=character_id, run_id=run_id)
         await db.commit()
-        return exact
+    from app.services.conversation.finalization_worker import _worker_for
+    runner = _worker_for(session_factory)
+    if runner is not None:
+        runner.wake_completions()
+    return exact
 
 
 def receipt_matches_frame(data, frame, *, run_id, member_id):

@@ -95,7 +95,7 @@ async def db_session_factory(request, tmp_path):
     # Real background runners need independent transactions; SQLite StaticPool
     # reuses one connection and a worker rollback can erase request setup.
     url = (f"sqlite+aiosqlite:///{tmp_path / 'finalization.db'}"
-           if "finalization_runtime" in request.fixturenames else TEST_DB_URL)
+           if "finalization_runtime" in request.fixturenames or request.node.get_closest_marker("independent_transactions") else TEST_DB_URL)
     engine = create_async_engine(url)
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)

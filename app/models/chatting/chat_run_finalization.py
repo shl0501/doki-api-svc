@@ -44,6 +44,8 @@ class ChatRunFinalization(Base):
               postgresql_where=text("state IN ('pending','running') AND lifecycle_dispatched_at IS NULL")),
         Index("ix_lifecycle_unacknowledged", "run_id",
               postgresql_where=text("lifecycle_operation_id IS NOT NULL AND lifecycle_acknowledged_at IS NULL")),
+        Index("ix_lifecycle_completion_inbox", "state", "available_at", "run_id",
+              postgresql_where=text("lifecycle_completion_payload IS NOT NULL")),
     )
     run_id: Mapped[str] = mapped_column(String(128), primary_key=True)
     member_id: Mapped[int] = mapped_column(
@@ -109,3 +111,7 @@ class ChatRunFinalization(Base):
     lifecycle_applied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     lifecycle_ack_pending_token: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True))
     lifecycle_acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    lifecycle_completion_payload: Mapped[dict | None] = mapped_column(
+        JSON(none_as_null=True).with_variant(JSONB(none_as_null=True), "postgresql")
+    )
+    lifecycle_received_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
