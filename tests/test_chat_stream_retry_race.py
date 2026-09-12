@@ -595,6 +595,8 @@ async def test_only_confirmed_closed_run_can_retire_exact_pending_retry(
     from app.models.chatting.chat_run_finalization import ChatRunFinalization
     from app.services.chat_stream.ledger import ChatStreamLedger
     from app.services.chat_stream.retrieval import reconcile_turns_detailed
+    from datetime import datetime, UTC, timedelta
+    from app.services.conversation import finalization as f
 
     await setup(monkeypatch, maker)
     upstream = RetryUpstream(operation="messages")
@@ -611,7 +613,10 @@ async def test_only_confirmed_closed_run_can_retire_exact_pending_retry(
         async with maker() as db:
             turn = await db.get(ChatStreamTurn, turn_id)
             await ChatStreamLedger.mark_retry_submitted(db, turn=turn)
-            (await db.get(ChatRunFinalization, "run-1")).force_finalize = barrier
+            run = await db.get(ChatRunFinalization, "run-1")
+            run.force_finalize = barrier
+            run.state, run.last_error_code = 'pending', 'GENERATION_PENDING'
+            run.available_at = datetime.now(UTC) + timedelta(seconds=30)
             await db.commit()
         monkeypatch.setattr(
             conversation_stream.chat_svc, "generation_result", source_failure(upstream)
@@ -622,6 +627,8 @@ async def test_only_confirmed_closed_run_can_retire_exact_pending_retry(
         retired = confirmed_closed and barrier
         assert result.unfinished is not retired
         async with maker() as db:
+            run = await db.get(ChatRunFinalization, 'run-1')
+            assert (f._utc(run.available_at) <= datetime.now(UTC)) is retired
             turn = await db.get(ChatStreamTurn, turn_id)
             assert (
                 turn.status,

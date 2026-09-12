@@ -521,6 +521,8 @@ async def _retire_closed_retry(session_factory, observed, frame, *, canonical_cl
             generation_attempt=turn.generation_attempt,
             terminal_event_id=turn.terminal_event_id,
         )
+        if restored:
+            await f.wake_ready_completion(db, run_id=observed.chat_svc_run_id)
         await db.commit()
         return restored
 
@@ -552,6 +554,7 @@ async def _retire_unadmitted_closed_turn(session_factory, observed):
             turn.failure_code = "RUN_CLOSED_BEFORE_ACCEPTED"
             turn.failure_retryable = False
             schedule.invalidate(turn)
+            await f.wake_ready_completion(db, run_id=observed.chat_svc_run_id)
             await db.commit()
             return True
         return False

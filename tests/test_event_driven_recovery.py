@@ -208,6 +208,7 @@ async def test_schedule_retains_one_due_intent_and_does_not_extend_live_lease(ma
 
 async def test_closed_canonical_state_and_fresh_404_retire_unaccepted_request(maker, monkeypatch):
     from app.services.character import chat_svc
+    from app.models import ChatRunFinalization
     from app.services.conversation.run_event_application import apply_run_event
     from tests.test_run_state_projection import state_event
     turn_id, base = await seed_event(maker)
@@ -219,6 +220,9 @@ async def test_closed_canonical_state_and_fresh_404_retire_unaccepted_request(ma
         turn.last_event_id = 0
         turn.status = 'pending'
         await apply_run_event(db, state_event(base, status='COMPLETED'))
+        run = await db.get(ChatRunFinalization, base['runId'])
+        run.state, run.last_error_code = 'pending', 'GENERATION_PENDING'
+        run.available_at = datetime.now(UTC) + timedelta(seconds=30)
         await db.commit()
     remote = AsyncMock(return_value=(404, None))
     monkeypatch.setattr(chat_svc, 'generation_result', remote)
@@ -227,4 +231,6 @@ async def test_closed_canonical_state_and_fresh_404_retire_unaccepted_request(ma
     async with maker() as db:
         turn = await db.get(ChatStreamTurn, turn_id)
         assert turn.status == 'failed' and turn.failure_code == 'RUN_CLOSED_BEFORE_ACCEPTED'
+        run = await db.get(ChatRunFinalization, base['runId'])
+        assert recovery.f._utc(run.available_at) <= datetime.now(UTC)
         assert not list(await db.scalars(select(ChattingHistory)))
