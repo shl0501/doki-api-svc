@@ -228,7 +228,8 @@ async def apply_completion(db, *, claim, event, now):
     ) != (event.operationId, event.commandKind):
         return AttemptOutcome.LEASE_LOST
     result = event.result
-    next_due = await f._unfinished_reference_due(db, row.run_id, required_turn_no=result.cutoffTurn)
+    next_due = await phase_metrics.observe('readiness',
+        f._unfinished_reference_due(db, row.run_id, required_turn_no=result.cutoffTurn))
     if next_due is not None:
         return await f.record_retry(db, claim=claim, error_code="GENERATION_PENDING", now=now, next_due=next_due)
     verified_abandoned_close = (
@@ -502,17 +503,21 @@ async def _process_completion(session_factory, event, *, attempt=None, received=
                 attempt.outcome = "lease_lost"
                 attempt.reason = "completion_lease_lost"
             return False
-        sweep = await phase_metrics.observe('readiness', worker._completed_turns_available(
-            session_factory, claim, confirmed_closed=True
-        ))
-        if sweep.unfinished:
-            outcome = await phase_metrics.observe("retry", worker._retry(
-                session_factory, claim, "GENERATION_PENDING", next_due=sweep.next_due
+        if not get_settings().chat_event_driven_recovery_enabled:
+            sweep = await phase_metrics.observe('readiness', worker._completed_turns_available(
+                session_factory, claim, confirmed_closed=True
             ))
-            if attempt is not None:
-                attempt.outcome = "deferred"
-                attempt.reason = trace.reason or "generation_pending"
-            return False
+            if sweep.unfinished:
+                await phase_metrics.observe("retry", worker._retry(
+                    session_factory, claim, "GENERATION_PENDING", next_due=sweep.next_due
+                ))
+                if attempt is not None:
+                    attempt.outcome = "deferred"
+                    attempt.reason = trace.reason or "generation_pending"
+                return False
+        # Canonical readiness and retry commit share apply_completion's pair
+        # lock. An earlier unlocked observation could miss a generation commit
+        # while our lease was running, then install a stale future retry due.
         with phase_metrics.phase('apply'):
             async with worker._session(session_factory) as db:
                 outcome = await apply_completion(

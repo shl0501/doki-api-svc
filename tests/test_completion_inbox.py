@@ -82,9 +82,14 @@ async def test_conflicting_result_cannot_replace_received_proof(db):
 
 async def test_bundled_state_is_applied_but_cursor_gap_still_defers_locally(db, db_session_factory, monkeypatch):
     from app.services.conversation import finalization_worker as worker
+    from app.config import get_settings
     identity, _, _, body = await prepared(db)
     event = with_state(await completion_for(db, identity, body))
     monkeypatch.setattr(worker, 'now', lambda: NOW)
+    monkeypatch.setattr(get_settings(), 'chat_event_driven_recovery_enabled', True)
+    async def unfenced_sweep(*args, **kwargs):
+        pytest.fail('canonical completion must check readiness under its apply transaction lock')
+    monkeypatch.setattr(worker, '_completed_turns_available', unfenced_sweep)
     async def unexpected_release(*args, **kwargs):
         pytest.fail('durably received completion must not be remotely released')
     monkeypatch.setattr(lifecycle.transport, 'release_references', unexpected_release)
@@ -143,8 +148,10 @@ async def test_closed_state_can_have_null_cutoff_and_later_assessment(db):
 
 
 
-async def test_terminal_bundle_finishes_without_separate_state_delivery(db, db_session_factory, monkeypatch):
+@pytest.mark.parametrize('canonical', [False, True])
+async def test_terminal_bundle_finishes_without_separate_state_delivery(db, db_session_factory, monkeypatch, canonical):
     from app.services.conversation import finalization_worker as worker
+    from app.config import get_settings
     from app.models.chatting.chat_run_event_receipt import ChatRunEventReceipt as Receipt
     identity, _, _, body = await prepared(db)
     original = await completion_for(db, identity, body)
@@ -153,6 +160,7 @@ async def test_terminal_bundle_finishes_without_separate_state_delivery(db, db_s
     data['resultDigest'] = digest(data['result'])
     event = with_state(Completion.model_validate(data))
     monkeypatch.setattr(worker, 'now', lambda: NOW)
+    monkeypatch.setattr(get_settings(), 'chat_event_driven_recovery_enabled', canonical)
     assert await lifecycle._process_completion(db_session_factory, event)
     db.expire_all()
     row = await db.get(Run, identity.run_id)
