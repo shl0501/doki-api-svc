@@ -219,7 +219,7 @@ async def test_committed_completion_reclaims_expired_ack_without_reapplying_effe
 
     async def claim_completions(*, limit):
         nonlocal claims
-        assert limit == 1
+        assert limit == 20
         claims += 1
         return (reclaimed,) if claims == 1 else ()
 

@@ -321,7 +321,7 @@ async def test_consumer_reclaims_expired_ack_without_reapplying_business_effects
 
     async def claim_completions(*, limit):
         nonlocal claims
-        assert limit == 1
+        assert limit == 20
         claims += 1
         return (reclaimed,) if claims == 1 else ()
 
@@ -378,7 +378,7 @@ async def test_completion_consumer_metrics_measure_success_after_capacity_releas
 
     async def claim_completions(*, limit):
         nonlocal claims
-        assert limit == 1
+        assert limit == 20
         claims += 1
         return (event,) if claims == 1 else ()
 
@@ -428,7 +428,7 @@ async def test_completion_consumer_cancellation_releases_capacity_and_records_ow
     entered = asyncio.Event()
 
     async def claim_completions(*, limit):
-        assert limit == 1
+        assert limit == 20
         return (event,)
 
     async def blocked_apply(*args, **kwargs):
@@ -465,7 +465,7 @@ async def test_completion_consumer_apply_error_releases_capacity_and_records_err
 
     async def claim_completions(*, limit):
         nonlocal claims
-        assert limit == 1
+        assert limit == 20
         claims += 1
         return (event,) if claims == 1 else ()
 
@@ -562,7 +562,7 @@ async def test_distinct_completion_consumers_share_fixed_budget_and_release_all_
     active = maximum = 0
 
     async def claim_completions(*, limit):
-        assert limit == 1
+        assert limit == 20
         return (remaining.pop(),) if remaining else ()
 
     async def process_completion(_factory, event, *, attempt):
@@ -654,7 +654,7 @@ async def test_parallel_receivers_send_one_ack_batch_inside_shared_capacity(
         return (event.operationId,)
 
     async def claim_completions(*, limit):
-        assert limit == 1
+        assert limit == 20
         await hold_transport()
         return ()
 
@@ -711,7 +711,7 @@ async def test_unknown_completion_event_is_released_from_consumer_memory(
     claimed_empty = asyncio.Event()
 
     async def claim_completions(*, limit):
-        assert limit == 1
+        assert limit == 20
         if holder:
             return (holder.pop(),)
         claimed_empty.set()

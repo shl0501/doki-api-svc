@@ -564,7 +564,7 @@ async def consume_completions(session_factory, *, poll_seconds, flush_acks=True)
                             )
                     if pending is not None:
                         claim_started = time.monotonic()
-                        events = await phase_metrics.observe("remote_claim", transport.claim_completions(limit=1), result_count=True)
+                        events = await phase_metrics.observe("remote_claim", transport.claim_completions(limit=20), result_count=True)
                         claim_ms = max(0.0, (time.monotonic() - claim_started) * 1000)
                         had_work = bool(events)
                         event = None

@@ -85,7 +85,7 @@ async def test_preclaim_failures_keep_order_phase_and_original_retry(monkeypatch
         if where == 'ack_batch': raise error
     async def claim(**kw):
         calls.append('remote_claim')
-        assert kw == {'limit':1}
+        assert kw == {'limit':20}
         raise error
     @asynccontextmanager
     async def session(_):
