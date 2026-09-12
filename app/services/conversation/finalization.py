@@ -570,7 +570,7 @@ async def record_retry(db, *, claim, error_code, now, next_due=None):
         delay = 0
     row.available_at = now + timedelta(seconds=delay)
     if normal_wait and next_due is not None and row.request_version == claim.claimed_version:
-        row.available_at = max(now, _utc(next_due))
+        row.available_at = max(row.available_at, _utc(next_due))
     row.last_error_code = code
     _release(row, now)
     await db.flush()

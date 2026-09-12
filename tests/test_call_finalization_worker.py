@@ -231,7 +231,10 @@ async def test_stale_requested_turn_number_does_not_finalize_and_wait_uses_earli
         run = await db.get(ChatRunFinalization, identity.run_id)
         turn = await db.scalar(select(ChatStreamTurn))
         assert run.state == "pending" and run.last_error_code == "GENERATION_PENDING"
-        assert run.available_at == turn.reconcile_available_at
+        # The remote due is a lower bound next to the local backoff, not a replacement:
+        # the run waits at least the 1s GENERATION_PENDING floor and at most that floor
+        # past the earliest unfinished reference.
+        assert turn.reconcile_available_at <= run.available_at <= turn.reconcile_available_at + timedelta(seconds=1)
         assert run.failure_count == 0
     assert not await w.run_one_due(db_session_factory)
 
@@ -274,6 +277,11 @@ async def test_finite_settlement_drains_missing_references_before_completion(db_
         assert run.state == "pending" and run.settlement is None
         assert (await db.get(CallFinalizationIntent, call_id)).completed_at is None
         assert len(list(await db.scalars(select(ChatStreamTurn).where(ChatStreamTurn.status == "failed")))) == 32
+        # A retry now keeps the 1s local backoff floor even when the remaining
+        # reference is already overdue. Model the floor having elapsed.
+        run = await db.get(ChatRunFinalization, identity.run_id)
+        run.available_at = run.available_at - timedelta(seconds=2)
+        await db.commit()
     assert await w.run_one_due(db_session_factory)
     async with db_session_factory() as db:
         assert (await db.get(ChatRunFinalization, identity.run_id)).state == "succeeded"

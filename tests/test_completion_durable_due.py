@@ -26,6 +26,23 @@ async def test_remote_one_second_redelivery_cannot_reclaim_five_second_local_due
     assert row.attempt_count == attempts + 1
 
 
+async def test_past_remote_due_still_waits_the_local_backoff(db):
+    identity, _, _, body = await prepared(db)
+    event = await completion_for(db, identity, body)
+    claim, _ = await lifecycle.claim_completion(db, event=event, now=NOW, lease_seconds=90)
+    # 원격 due 가 이미 지나 있으면 옛 코드는 available_at 을 NOW 로 당겼다(즉시 재클레임).
+    await f.record_retry(db, claim=claim, error_code="GENERATION_PENDING",
+        now=NOW, next_due=NOW - timedelta(seconds=5))
+    await db.commit()
+    row = await db.get(ChatRunFinalization, identity.run_id)
+    # SQLite 대역은 tzinfo 를 떨어뜨리므로 저장된 값을 UTC 로 되돌려 비교한다.
+    assert f._utc(row.available_at) == NOW + timedelta(seconds=1)
+    with pytest.raises(RuntimeError, match="completion is not locally due"):
+        await lifecycle.claim_completion(db, event=event, now=NOW + timedelta(seconds=0.5), lease_seconds=90)
+    ready, applied = await lifecycle.claim_completion(db, event=event, now=NOW + timedelta(seconds=1), lease_seconds=90)
+    assert ready is not None and not applied
+
+
 async def test_not_due_releases_exact_claim_without_reconcile_or_ack(db_session_factory, monkeypatch):
     from app.services.conversation import finalization_worker as worker
     from app.services.character import chat_svc_lifecycle as transport
