@@ -23,6 +23,7 @@ from app.services.character.chat_svc_http import ChatSvcRest
 from app.services.chat_stream.capacity import StreamCapacity
 from app.services.chat_stream.relay_observer import RelayLimits
 from app.services.common.capacity import CapacityBudgets, install_budgets
+from app.services.common import admission_phases
 from app.services.common.fleet_startup import validate_startup_fleet
 from app.services.chat_stream.opening_audio import OpeningAudioResolver
 from app.services.conversation_voice.voice_assets import VoiceDeliveryClient
@@ -64,6 +65,8 @@ async def lifespan(app: FastAPI):
         events.start()
     # AI 판단을 메모리 링 버퍼에 담는다. 개발용 페이지가 이걸 읽는다.
     ai_log.install()
+    # 접수 단계 계측. 요청 경로는 유한한 링 버퍼에만 쓰고, 파일 쓰기는 종료 시 한 번이다.
+    admission_phases.install(engine)
 
     # chat-svc REST(journey 조회·run 열기·정산·턴). SSE 풀과 분리한다 — SSE 풀은
     # `validate_security_settings` 가 스트림+복구 수만큼 커넥션을 보장하는 전용
@@ -159,7 +162,10 @@ async def lifespan(app: FastAPI):
                             if portone_client is not None:
                                 await portone_client.aclose()
                         finally:
-                            await engine.dispose()
+                            try:
+                                admission_phases.drain_on_shutdown()
+                            finally:
+                                await engine.dispose()
 
 
 def create_app() -> FastAPI:

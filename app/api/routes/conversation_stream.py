@@ -17,6 +17,7 @@ from app.api.schemas.chat_stream import ChatStreamRequest, OpeningStreamRequest
 from app.config import get_settings
 from app.db.session import AsyncSessionLocal
 from app.services.character import chat_svc
+from app.services.common import admission_phases
 from app.services.chat_stream.capacity import (
     ChatStreamCapacityExceeded,
     RequestLease,
@@ -62,6 +63,7 @@ from app.services.chat_stream.upstream import (
     safe_response_headers,
 )
 from app.services.conversation import finalization
+from app.services.observability.request_context import current_request_id
 
 router = APIRouter(prefix="/api/v1", tags=["conversation-stream"])
 logger = logging.getLogger(__name__)
@@ -236,13 +238,16 @@ async def _needs_binding_wait(context: StreamContext) -> bool:
 async def _resolve_context(
     *, member_id: int, character_ref: str
 ) -> StreamContext:
-    async with AsyncSessionLocal() as db:
-        await finalization.begin_write(db)
-        context = await resolve_stream_context(
-            db, member_id=member_id, character_ref=character_ref
-        )
-        await db.commit()
-        return context
+    with admission_phases.phase("context"):
+        async with admission_phases.db_session(
+            AsyncSessionLocal(), phase_name="resolve_context"
+        ) as db:
+            await finalization.begin_write(db)
+            context = await resolve_stream_context(
+                db, member_id=member_id, character_ref=character_ref
+            )
+            await db.commit()
+            return context
 
 
 async def _admit_turn(
@@ -251,7 +256,19 @@ async def _admit_turn(
     context: StreamContext,
     body: ChatStreamRequest,
 ) -> _TurnBinding:
-    async with AsyncSessionLocal() as db:
+    with admission_phases.phase("admission_tx"):
+        return await _admit_turn_tx(member_id=member_id, context=context, body=body)
+
+
+async def _admit_turn_tx(
+    *,
+    member_id: int,
+    context: StreamContext,
+    body: ChatStreamRequest,
+) -> _TurnBinding:
+    async with admission_phases.db_session(
+        AsyncSessionLocal(), phase_name="admit_turn"
+    ) as db:
         try:
             result = await ChatStreamLedger.admit(
                 db,
@@ -300,7 +317,21 @@ async def _admit_opening(
     context: StreamContext,
     run_id: str,
 ) -> _TurnBinding:
-    async with AsyncSessionLocal() as db:
+    with admission_phases.phase("admission_tx"):
+        return await _admit_opening_tx(
+            member_id=member_id, context=context, run_id=run_id
+        )
+
+
+async def _admit_opening_tx(
+    *,
+    member_id: int,
+    context: StreamContext,
+    run_id: str,
+) -> _TurnBinding:
+    async with admission_phases.db_session(
+        AsyncSessionLocal(), phase_name="admit_opening"
+    ) as db:
         try:
             result = await ChatStreamLedger.admit(
                 db,
@@ -334,7 +365,9 @@ async def _admit_opening(
 async def _bind_run(binding: _TurnBinding, *, run_id: str) -> _TurnBinding:
     from app.models.chatting.chat_stream_turn import ChatStreamTurn
 
-    async with AsyncSessionLocal() as db:
+    async with admission_phases.db_session(
+        AsyncSessionLocal(), phase_name="bind_run_lookup"
+    ) as db:
         turn = await db.get(ChatStreamTurn, binding.turn_id)
         if turn is None:
             # Expired unbound admission cleanup fenced this predispatch owner.
@@ -350,7 +383,9 @@ async def _bind_run(binding: _TurnBinding, *, run_id: str) -> _TurnBinding:
         identity = await chat_svc.resolve_run_identity(member_id, character_id, run_id)
     if identity is None:
         raise _coded_error(502, "CHAT_STREAM_UNAVAILABLE", retryable=True)
-    async with AsyncSessionLocal() as db:
+    async with admission_phases.db_session(
+        AsyncSessionLocal(), phase_name="bind_run_commit"
+    ) as db:
         try:
             turn = await finalization.bind_admitted_run(
                 db, turn_id=binding.turn_id, identity=identity
@@ -387,6 +422,11 @@ def _target_attempt(binding: _TurnBinding) -> int:
 
 
 async def _prepare_dispatch(binding: _TurnBinding) -> _TurnBinding:
+    with admission_phases.phase("admission_tx"):
+        return await _prepare_dispatch_tx(binding)
+
+
+async def _prepare_dispatch_tx(binding: _TurnBinding) -> _TurnBinding:
     from app.services.conversation.finalization_worker import _session
 
     if binding.created:
@@ -407,7 +447,9 @@ async def _prepare_dispatch(binding: _TurnBinding) -> _TurnBinding:
             # remains replayable after closure.
             await _assert_generation_allowed(binding, run_id=binding.run_id)
             raise
-        async with _session(AsyncSessionLocal) as db:
+        async with admission_phases.db_session(
+            _session(AsyncSessionLocal), phase_name="prepare_dispatch"
+        ) as db:
             await finalization.lock_pair(db, binding.member_id, binding.character_id)
             turn = await ChatStreamLedger.lock_terminal(db, turn_id=binding.turn_id)
             if turn is None or (
@@ -828,8 +870,6 @@ async def _record_stream_accepted(binding, relay_state, frame):
     The shared short-transaction wrapper drains DB cancellation before returning
     the connection. A lost client response cannot undo a committed receipt.
     """
-    from app.services.conversation.finalization_worker import _session
-
     if frame.attempt != _target_attempt(binding):
         raise UpstreamProtocolError("accepted does not match dispatched target attempt")
     if (
@@ -842,54 +882,63 @@ async def _record_stream_accepted(binding, relay_state, frame):
     ):
         raise UpstreamProtocolError("targeted retry changed generation identity")
     try:
-        async with _session(AsyncSessionLocal) as db:
-            turn = await ChatStreamLedger.lock_terminal(db, turn_id=binding.turn_id)
-            if turn is None or (
-                turn.member_id,
-                turn.character_id,
-                turn.chat_svc_run_id,
-            ) != (
-                relay_state.member_id,
-                relay_state.character_id,
-                binding.run_id,
-            ):
-                raise UpstreamProtocolError("accepted receipt ownership conflicts")
-            if turn.generation_attempt > frame.attempt and (
-                turn.generation_job_id == frame.generation_job_id
-                and turn.execution_mode == frame.data["executionMode"]
-            ):
-                raise _coded_error(
-                    409,
-                    "GENERATION_IN_PROGRESS",
-                    retryable=True,
-                    headers={"Retry-After": "1", "X-Chat-Turn-Id": binding.turn_id},
-                )
-            new_identity = (
-                turn.generation_job_id,
-                turn.generation_attempt,
-                turn.execution_mode,
-            ) != (
-                frame.generation_job_id,
-                frame.attempt,
-                frame.data["executionMode"],
-            )
-            turn = await ChatStreamLedger.record_accepted(
-                db,
-                turn_id=turn.id,
-                event_id=frame.event_id,
-                generation_job_id=frame.generation_job_id,
-                attempt=frame.attempt,
-                execution_mode=GenerationExecutionMode(frame.data["executionMode"]),
-            )
-            if new_identity:
-                await finalization.request_terminal_check(
-                    db, turn=turn, turn_no=frame.data["turnNo"]
-                )
-            await db.commit()
+        with admission_phases.phase("accepted_commit"):
+            await _record_stream_accepted_tx(binding, relay_state, frame)
     except (GenerationIdentityConflict, InvalidLedgerTransition, ValueError) as exc:
         raise UpstreamProtocolError(
             "accepted receipt conflicts with current attempt"
         ) from exc
+
+
+async def _record_stream_accepted_tx(binding, relay_state, frame):
+    from app.services.conversation.finalization_worker import _session
+
+    async with admission_phases.db_session(
+        _session(AsyncSessionLocal), phase_name="record_accepted"
+    ) as db:
+        turn = await ChatStreamLedger.lock_terminal(db, turn_id=binding.turn_id)
+        if turn is None or (
+            turn.member_id,
+            turn.character_id,
+            turn.chat_svc_run_id,
+        ) != (
+            relay_state.member_id,
+            relay_state.character_id,
+            binding.run_id,
+        ):
+            raise UpstreamProtocolError("accepted receipt ownership conflicts")
+        if turn.generation_attempt > frame.attempt and (
+            turn.generation_job_id == frame.generation_job_id
+            and turn.execution_mode == frame.data["executionMode"]
+        ):
+            raise _coded_error(
+                409,
+                "GENERATION_IN_PROGRESS",
+                retryable=True,
+                headers={"Retry-After": "1", "X-Chat-Turn-Id": binding.turn_id},
+            )
+        new_identity = (
+            turn.generation_job_id,
+            turn.generation_attempt,
+            turn.execution_mode,
+        ) != (
+            frame.generation_job_id,
+            frame.attempt,
+            frame.data["executionMode"],
+        )
+        turn = await ChatStreamLedger.record_accepted(
+            db,
+            turn_id=turn.id,
+            event_id=frame.event_id,
+            generation_job_id=frame.generation_job_id,
+            attempt=frame.attempt,
+            execution_mode=GenerationExecutionMode(frame.data["executionMode"]),
+        )
+        if new_identity:
+            await finalization.request_terminal_check(
+                db, turn=turn, turn_no=frame.data["turnNo"]
+            )
+        await db.commit()
 
 
 def _opening_audio_resolver(request: Request) -> OpeningAudioResolver:
@@ -926,6 +975,7 @@ async def stream_message(
     if not get_settings().chat_stream_enabled:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
 
+    admission_phases.bind(current_request_id())
     request_lease = await _acquire_request_lease(request)
     lease: RequestLease | StreamLease = request_lease
     managed: ManagedUpstream | None = None
@@ -936,6 +986,7 @@ async def stream_message(
         binding = await _admit_turn(
             member_id=member_id, context=context, body=body
         )
+        admission_phases.link(turn_id=binding.turn_id)
         if binding.run_id is None and not binding.created:
             stale_before = datetime.now(timezone.utc) - timedelta(
                 seconds=get_settings().chat_svc_turn_timeout_seconds
@@ -1005,19 +1056,26 @@ async def stream_message(
         )
 
         binding = await _prepare_dispatch(binding)
+        admission_phases.rebind(attempt=_target_attempt(binding))
+        admission_phases.link(
+            turn_id=binding.turn_id,
+            generation_job_id=binding.generation_job_id,
+            attempt=_target_attempt(binding),
+        )
         await _assert_generation_allowed(binding, run_id=binding.run_id)
         stream_lease = await _promote_request_lease(request_lease)
         lease = stream_lease
         upstream = request.app.state.chat_stream_upstream
         try:
-            managed = await upstream.open_message(
-                member_id=member_id,
-                run_id=binding.run_id,
-                user_message=body.message.strip(),
-                client_message_id=binding.client_message_id,
-                tts_client_id=body.tts_client_id,
-                target_attempt=_target_attempt(binding),
-            )
+            with admission_phases.phase("upstream_headers"):
+                managed = await upstream.open_message(
+                    member_id=member_id,
+                    run_id=binding.run_id,
+                    user_message=body.message.strip(),
+                    client_message_id=binding.client_message_id,
+                    tts_client_id=body.tts_client_id,
+                    target_attempt=_target_attempt(binding),
+                )
         except ChatStreamUnavailable:
             await stream_lease.aclose()
             return _prestream_error_response(
