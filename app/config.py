@@ -143,7 +143,6 @@ class Settings(BaseSettings):
     chat_rest_max_waiters: int | None = Field(default=None, ge=0)
     chat_rest_wait_seconds: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     call_finalization_concurrency: int = Field(default=2, ge=1)
-    chat_receipt_reserved_slot_enabled: bool = False
     call_finalization_max_observers: int = Field(default=128, ge=1)
     # Durable lifecycle command transport rollout; legacy calls remain default.
     chat_lifecycle_commands_enabled: bool = False
@@ -446,10 +445,8 @@ class Settings(BaseSettings):
         if (self.chat_rest_short_concurrency + self.chat_history_lookup_concurrency
                 + self.chat_finalization_http_concurrency > self.chat_rest_http_max_connections):
             raise ValueError("finite REST lane totals must fit CHAT_REST_HTTP_MAX_CONNECTIONS")
-        if self.chat_receipt_reserved_slot_enabled and self.call_finalization_concurrency < 2:
-            raise ValueError("CHAT_RECEIPT_RESERVED_SLOT_ENABLED requires at least 2 control slots")
-        if self.call_finalization_concurrency > self.chat_finalization_http_concurrency:
-            raise ValueError("CALL_FINALIZATION_CONCURRENCY must fit finalization HTTP reserve")
+        # The execution lane is sized from DB_POOL_SIZE + DB_MAX_OVERFLOW, so it
+        # no longer shares a budget with the finalization HTTP reserve.
         if (
             self.api_process_role != "http"
             and 2 * self.call_finalization_concurrency + 2

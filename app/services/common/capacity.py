@@ -59,10 +59,6 @@ class BoundedBudget:
     def permit(self, *, purpose: LifecyclePurpose | None = None):
         return self._permit(self._semaphore, purpose=purpose)
 
-    def receipt_permit(self, *, purpose: LifecyclePurpose | None = None):
-        # Default OFF uses exactly the same pool as every other owner.
-        return self.permit(purpose=purpose)
-
     def _change(self, field, delta, partition):
         setattr(self, field, getattr(self, field) + delta)
         if partition is not None:
@@ -156,34 +152,6 @@ class BoundedBudget:
                 reason=reason,
             )
         )
-
-
-class ReceiptReservedBudget(BoundedBudget):
-    """One non-borrowable receipt slot within the same aggregate budget."""
-
-    def __init__(self, limit, **kwargs):
-        if limit < 2:
-            raise ValueError("receipt reservation requires at least 2 slots")
-        super().__init__(limit, **kwargs)
-        self._semaphore = asyncio.Semaphore(limit - 1)
-        self._receipt_semaphore = asyncio.Semaphore(1)
-        self._partitions = {
-            'normal': {'limit': limit - 1, 'active': 0, 'waiting': 0},
-            'receipt': {'limit': 1, 'active': 0, 'waiting': 0},
-        }
-
-    def permit(self, *, purpose: LifecyclePurpose | None = None):
-        return self._permit(self._semaphore, purpose=purpose,
-                            partition=self._partitions['normal'])
-
-    def receipt_permit(self, *, purpose: LifecyclePurpose | None = None):
-        return self._permit(self._receipt_semaphore, purpose=purpose,
-                            partition=self._partitions['receipt'])
-
-    def snapshot(self):
-        return super().snapshot() | {
-            'partitions': {name: dict(values) for name, values in self._partitions.items()}
-        }
 
 
 _lane: ContextVar[str] = ContextVar("finite_io_lane", default="short")

@@ -4,7 +4,8 @@ from app.db.session import create_application_engine
 
 
 def test_database_pool_config_controls_actual_postgres_pool():
-    settings = Settings(_env_file=None, db_pool_size=2, db_max_overflow=0)
+    # HTTP replicas run no control consumers, so a small pool is still valid.
+    settings = Settings(_env_file=None, api_process_role="http", db_pool_size=2, db_max_overflow=0)
     engine = create_application_engine(settings)
     assert engine.pool.size() == 2
     assert engine.pool._max_overflow == 0

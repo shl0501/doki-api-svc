@@ -136,7 +136,7 @@ async def test_transport_and_opening_share_short_lane_and_leave_history_and_fina
 
 @pytest.mark.parametrize("overrides", [
     {"chat_rest_http_max_connections": 19},
-    {"call_finalization_concurrency": 5},
+    {"call_finalization_concurrency": 99, "api_process_role": "control"},
     {"chat_rest_max_waiters": -1},
     {"chat_rest_wait_seconds": float("inf")},
     {"chat_svc_timeout_seconds": 0},

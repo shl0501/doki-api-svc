@@ -47,15 +47,7 @@ def _budget(source):
         return None
     count = _number(value.get('wait_count'))
     total = _number(value.get('wait_ms_total'))
-    partitions = value.get('partitions')
-    partition_snapshot = {}
-    if isinstance(partitions, dict) and all(isinstance(partitions.get(name), dict) for name in ('normal', 'receipt')):
-        partition_snapshot['partitions'] = {
-            name: {field: _number(partitions[name].get(field)) for field in ('limit', 'active', 'waiting')}
-            for name in ('normal', 'receipt')
-        }
     return {
-        **partition_snapshot,
         **{name: _number(value.get(name)) for name in ('active', 'waiting', 'limit', 'max_waiters')},
         'budget_queue_wait': {
             'count': count,

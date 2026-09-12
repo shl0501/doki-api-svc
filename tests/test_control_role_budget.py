@@ -18,8 +18,7 @@ def test_role_default_and_validation():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('http_replicas', [1, 2, 4])
-@pytest.mark.parametrize('reserved_receipt', [False, True])
-async def test_http_replicas_add_observers_but_zero_control_pollers(monkeypatch, http_replicas, reserved_receipt):
+async def test_http_replicas_add_observers_but_zero_control_pollers(monkeypatch, http_replicas):
     from app.services.conversation import finalization_worker as module
     from app.services.conversation import finalization_lifecycle, run_event_consumer, event_driven_recovery
     from types import SimpleNamespace
@@ -31,7 +30,7 @@ async def test_http_replicas_add_observers_but_zero_control_pollers(monkeypatch,
             await asyncio.Event().wait()
         return run
 
-    monkeypatch.setattr(module, 'get_settings', lambda: SimpleNamespace(call_finalization_concurrency=2, chat_receipt_reserved_slot_enabled=reserved_receipt))
+    monkeypatch.setattr(module, 'get_settings', lambda: SimpleNamespace(call_finalization_concurrency=2))
     monkeypatch.setattr(FinalizationWorker, '_observe_changes', loop('observer'))
     monkeypatch.setattr(FinalizationWorker, '_consume', loop('finalization'))
     monkeypatch.setattr(finalization_lifecycle, 'consume_completions', loop('completion'))

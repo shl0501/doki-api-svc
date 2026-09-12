@@ -66,12 +66,18 @@ def test_unsupported_pool_measurement_is_unavailable():
     assert value['db_pool'] == {'size': None, 'checked_out': 0, 'overflow': None}
 
 
-def test_partition_snapshot_excludes_unknown_labels_and_values():
+def test_budget_snapshot_excludes_retired_partitions_and_unknown_values():
     from app.services.common.capacity_metrics import _budget
+
     class Source:
         def snapshot(self):
-            return {'partitions': {'normal': {'limit':3,'active':1,'waiting':0,'private':'secret'},
-                'receipt': {'limit':1,'active':0,'waiting':0}, 'secret-run': {'limit':99}}}
-    result = _budget(Source())['partitions']
-    assert set(result) == {'normal', 'receipt'}
-    assert all(set(p) == {'limit', 'active', 'waiting'} for p in result.values())
+            return {'active': 1, 'waiting': 0, 'limit': 3, 'max_waiters': 4,
+                    'partitions': {'normal': {'limit': 3, 'active': 1, 'waiting': 0,
+                                              'private': 'secret'}},
+                    'secret-run': 99}
+
+    result = _budget(Source())
+    assert 'partitions' not in result
+    assert set(result) == {'active', 'waiting', 'limit', 'max_waiters', 'budget_queue_wait',
+                           'rejections'}
+    assert 'secret' not in json.dumps(result, allow_nan=False)
