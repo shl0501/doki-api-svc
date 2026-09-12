@@ -7,7 +7,7 @@ from app.services.common.fleet_budget import FleetLimits, ProcessGroup, validate
 
 def group(**changes):
     base = ProcessGroup(name='http', role='http', replicas=2, workers=1, surge=1,
-                        draining=1, request_slots=100, end_observers=128,
+                        draining=1, request_slots=100,
                         stream_http_connections=120, rest_http_connections=20,
                         rest_short_slots=8, history_slots=8, control_http_slots=4,
                         control_execution_slots=0, db_pool=5, db_overflow=10,
@@ -27,13 +27,13 @@ def test_peak_includes_draining_and_surge_and_parser_memory():
     assert result['peak']['processes'] == 4
     assert result['peak']['db_connections'] == 60
     assert result['peak']['queue_bytes'] == 4 * (8_388_608 + 100 * 262_144)
-    assert result['groups'][0]['fd_required_per_process'] == 447
+    assert result['groups'][0]['fd_required_per_process'] == 319
     assert result['capacity_validated'] is False
 
 
 def test_http_replica_scaling_does_not_multiply_control_workers():
     control = group(name='control', role='control', replicas=1, surge=0, draining=0,
-                    request_slots=0, end_observers=0, stream_http_connections=0,
+                    request_slots=0, stream_http_connections=0,
                     control_execution_slots=2, relay_bytes=0)
     report = validate_fleet_budget([group(replicas=4, surge=0, draining=0), control], limits())
     assert report['peak']['control_execution_slots'] == 2
@@ -45,7 +45,7 @@ def test_http_replica_scaling_does_not_multiply_control_workers():
     ({'workers': 2}, 'db_connections'),
     ({'stream_http_connections': 99}, 'stream HTTP'),
     ({'rest_http_connections': 19}, 'REST lanes'),
-    ({'fd_limit': 400}, 'file descriptors'),
+    ({'fd_limit': 300}, 'file descriptors'),
     ({'control_execution_slots': 1}, 'HTTP role'),
 ])
 def test_unsafe_topology_rejected(change, reason):

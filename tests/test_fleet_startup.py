@@ -54,7 +54,7 @@ def test_startup_matches_actual_slots_and_peak_control_budget():
         validate_startup_fleet(settings)
 
 
-@pytest.mark.parametrize('field', ['request_slots', 'preparing_slots', 'active_stream_slots', 'end_observers', 'stream_http_connections', 'rest_http_connections', 'provider_slots', 'relay_bytes', 'frame_bytes', 'db_overflow'])
+@pytest.mark.parametrize('field', ['request_slots', 'preparing_slots', 'active_stream_slots', 'stream_http_connections', 'rest_http_connections', 'provider_slots', 'relay_bytes', 'frame_bytes', 'db_overflow'])
 def test_each_runtime_allocation_mismatch_fails_closed(field):
     import json
     from app.services.common.fleet_startup import validate_startup_fleet

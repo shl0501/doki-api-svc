@@ -13,7 +13,6 @@ def runtime_allocation(settings):
         preparing_slots=(settings.chat_stream_max_preparing_requests or settings.chat_stream_max_concurrent_streams) if http else 0,
         active_stream_slots=(settings.chat_stream_max_active_streams or settings.chat_stream_max_concurrent_streams) if http else 0,
         request_slots=settings.chat_stream_max_concurrent_streams if http else 0,
-        end_observers=settings.call_finalization_max_observers if http else 0,
         stream_http_connections=settings.chat_stream_http_max_connections if http else 0,
         rest_http_connections=settings.chat_rest_http_max_connections,
         rest_short_slots=settings.chat_rest_short_concurrency,

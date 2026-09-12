@@ -143,7 +143,6 @@ class Settings(BaseSettings):
     chat_rest_max_waiters: int | None = Field(default=None, ge=0)
     chat_rest_wait_seconds: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     call_finalization_concurrency: int = Field(default=2, ge=1)
-    call_finalization_max_observers: int = Field(default=128, ge=1)
     # Durable lifecycle command transport rollout; legacy calls remain default.
     chat_lifecycle_commands_enabled: bool = False
 

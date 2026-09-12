@@ -11,7 +11,6 @@ class ProcessGroup:
     surge: int
     draining: int
     request_slots: int
-    end_observers: int
     stream_http_connections: int
     rest_http_connections: int
     rest_short_slots: int
@@ -78,7 +77,7 @@ def validate_fleet_budget(groups, limits):
             raise ValueError('phase allocation exceeds request slots')
         if group.role == 'http' and group.control_execution_slots:
             raise ValueError('HTTP role cannot own control execution slots')
-        if group.role == 'control' and (group.request_slots or group.end_observers
+        if group.role == 'control' and (group.request_slots
                                         or group.stream_http_connections or group.relay_bytes):
             raise ValueError('control role cannot own HTTP observer resources')
         if group.stream_http_connections < group.request_slots:
@@ -90,7 +89,7 @@ def validate_fleet_budget(groups, limits):
         if group.request_slots and (not group.frame_bytes or not group.relay_bytes):
             raise ValueError('HTTP observers require finite frame and relay payload budgets')
         database = group.db_pool + group.db_overflow
-        descriptors = (group.fd_baseline + group.request_slots + group.end_observers
+        descriptors = (group.fd_baseline + group.request_slots
                        + group.stream_http_connections + group.rest_http_connections + database)
         if descriptors > group.fd_limit:
             raise ValueError('file descriptors exceed process limit')
