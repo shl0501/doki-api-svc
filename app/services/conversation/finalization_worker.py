@@ -437,7 +437,9 @@ async def process_claim(session_factory, claim):
 def attempt_timeout_seconds(settings):
     from app.services.chat_stream.retrieval import MAX_RECONCILE_TURNS
 
-    wait = settings.chat_rest_wait_seconds
+    # Unlimited lane waits are not part of the attempt deadline: queueing is
+    # bounded by the connection cap and by service time, not by a wait budget.
+    wait = settings.chat_rest_wait_seconds if settings.chat_rest_wait_seconds is not None else 0.0
     # Serial worst case includes shared-lane wait before every request. The
     # local lookup fan-out is an optimization, never a lease-safety assumption.
     return max(

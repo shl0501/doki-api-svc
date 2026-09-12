@@ -29,9 +29,10 @@ def execution_seconds():
     settings = get_settings()
     # One whole sweep has this deadline, including its claim and all serial
     # persistence/defer sessions. An unfinished suffix keeps recoverable leases.
+    wait = settings.chat_rest_wait_seconds if settings.chat_rest_wait_seconds is not None else 0.0
     return (
         MAX_RECONCILE_TURNS
-        * (settings.chat_rest_wait_seconds + settings.chat_svc_timeout_seconds)
+        * (wait + settings.chat_svc_timeout_seconds)
         + settings.call_finalization_db_timeout_seconds
     )
 

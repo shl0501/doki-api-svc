@@ -209,7 +209,7 @@ def capacity_scope(lane: str, *, purpose: LifecyclePurpose | None = None):
 
 
 class CapacityBudgets:
-    def __init__(self, *, short=8, history=8, finalization=4, max_waiters=32, wait_seconds=0.25):
+    def __init__(self, *, short=8, history=8, finalization=4, max_waiters=None, wait_seconds=None):
         self.lanes = {
             name: BoundedBudget(
                 size,

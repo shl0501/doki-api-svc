@@ -140,8 +140,8 @@ class Settings(BaseSettings):
     chat_rest_short_concurrency: int = Field(default=8, ge=1)
     chat_history_lookup_concurrency: int = Field(default=8, ge=1)
     chat_finalization_http_concurrency: int = Field(default=4, ge=1)
-    chat_rest_max_waiters: int = Field(default=32, ge=0)
-    chat_rest_wait_seconds: float = Field(default=0.25, gt=0, allow_inf_nan=False)
+    chat_rest_max_waiters: int | None = Field(default=None, ge=0)
+    chat_rest_wait_seconds: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     call_finalization_concurrency: int = Field(default=2, ge=1)
     chat_receipt_reserved_slot_enabled: bool = False
     call_finalization_max_observers: int = Field(default=128, ge=1)
