@@ -1,10 +1,17 @@
-"""Split one connection pool between request work and fixed background work.
+"""Cap concurrent background database work inside one shared connection pool.
 
-The pool is a single physical budget, so a saturated background stage used to
-leave a request waiting for a connection that only a worker could release, and
-the reverse. This splits the same `pool_size + max_overflow` total into a
-foreground share and a background share without adding a second engine or
-raising the database's connection total.
+The pool is a single physical budget. Fixed background loops and request work
+both draw from it, and a saturated set of loops used to leave a request waiting
+for a connection that only a worker could release. What prevents that is a
+ceiling on how many background database operations may hold a connection at
+once, not a second engine and not a second queue in front of requests.
+
+So there is one number here, B, and it applies to background work only. Request
+work takes no permit: the physical pool and the existing request-ownership limit
+already bound it, and a semaphore on top of those only added a queue whose
+protected resource nobody could name. B is a ceiling on background occupancy. It
+is not a reservation, and it promises neither role a minimum number of
+connections.
 
 A permit is taken before the session opens and returned only after rollback,
 close and drain finish, so a cancelled body cannot leave a checkout behind a
@@ -28,9 +35,11 @@ logger = logging.getLogger(__name__)
 DbWorkRole = Literal["foreground", "background"]
 ROLES: tuple[DbWorkRole, ...] = ("foreground", "background")
 
-# The running context decides the role, and every session still takes a permit.
-# Request work is the default because it is the larger and more varied set; the
-# few fixed loops declare themselves background once, at their entry point.
+# The running context classifies the work. Request work is the default because
+# it is the larger and more varied set; the few fixed loops declare themselves
+# background once, at their entry point. This is a classification, not an
+# inherited right to execute: a child task that opens its own session asks for
+# its own permit and waits for it like anyone else.
 _role: ContextVar[DbWorkRole] = ContextVar("db_work_role", default="foreground")
 
 
@@ -57,26 +66,26 @@ def adopt_role(role: DbWorkRole) -> None:
 
 
 class DbWorkBudget:
-    """Two shares of one pool. Waiting is the contract; there is no new 503."""
+    """One ceiling on concurrent background DB work. Waiting is the contract."""
 
-    def __init__(self, *, foreground: int, background: int):
-        if type(foreground) is not int or type(background) is not int:
-            raise ValueError("db work budget shares must be integers")
-        if foreground < 0 or background < 0 or foreground + background < 1:
-            raise ValueError("db work budget shares must be nonnegative and nonzero in total")
-        self.limits = {"foreground": foreground, "background": background}
-        self.active = {"foreground": 0, "background": 0}
-        self.waiting = {"foreground": 0, "background": 0}
-        self.max_observed = {"foreground": 0, "background": 0}
+    def __init__(self, *, background: int):
+        if type(background) is not int:
+            raise ValueError("the background db work share must be an integer")
+        if background < 1:
+            raise ValueError("the background db work share must be at least one")
+        self.limit = background
+        self.active = 0
+        self.waiting = 0
+        self.max_observed = 0
         # A close that had to be recovered by an invalidate discarded a physical
         # connection. Counting it is how a wedged close can be told apart from
         # ordinary latency while a load run is happening.
         self.close_failed = 0
         self._loop = None
-        self._semaphores: dict = {}
+        self._semaphore: asyncio.Semaphore | None = None
 
-    def _slots(self):
-        """Semaphores belong to one event loop; a new loop gets new semaphores.
+    def _slot(self) -> asyncio.Semaphore:
+        """A semaphore belongs to one event loop; a new loop gets a new one.
 
         The process runs a single loop, but a long-lived budget object must not
         hand a waiter from a finished loop to the next one. Counters are a
@@ -86,54 +95,53 @@ class DbWorkBudget:
         it. Waiters do not carry over, because a waiter parked on a finished loop
         can never be resumed. Two loops running at the same time are outside this
         contract: a carried owner releases the semaphore it acquired, not the new
-        one, so the new loop's cap is not enforced against it.
+        one, so the new loop's ceiling is not enforced against it.
         """
         loop = asyncio.get_running_loop()
         if self._loop is not loop:
             self._loop = loop
-            self._semaphores = {
-                role: asyncio.Semaphore(limit) if limit else None
-                for role, limit in self.limits.items()
-            }
-            for role in self.waiting:
-                self.waiting[role] = 0
-        return self._semaphores
-
-    @property
-    def total(self) -> int:
-        return self.limits["foreground"] + self.limits["background"]
+            self._semaphore = asyncio.Semaphore(self.limit)
+            self.waiting = 0
+        return self._semaphore
 
     @asynccontextmanager
     async def slot(self, role: DbWorkRole):
-        if role not in self.limits:
+        if role not in ROLES:
             raise ValueError("unknown db work role")
-        if not self.limits[role]:
-            # A single-role process owns the whole pool under its own role, so
-            # stray work of the other kind waits there instead of failing.
-            role = "foreground" if role == "background" else "background"
-        semaphore = self._slots()[role]
-        if semaphore is None:
-            raise ValueError(f"this process holds no {role} database share")
-        self.waiting[role] += 1
+        if role == "foreground":
+            # Request work is not budgeted here. The physical pool decides when a
+            # connection is available and request ownership decides how many
+            # requests exist at all; a third queue in front of those protected
+            # nothing and only moved the wait somewhere less observable.
+            yield
+            return
+        semaphore = self._slot()
+        self.waiting += 1
         try:
             await semaphore.acquire()
         finally:
-            self.waiting[role] -= 1
-        self.active[role] += 1
-        self.max_observed[role] = max(self.max_observed[role], self.active[role])
+            self.waiting -= 1
+        self.active += 1
+        self.max_observed = max(self.max_observed, self.active)
         try:
             yield
         finally:
-            self.active[role] -= 1
+            self.active -= 1
             semaphore.release()
 
     def snapshot(self) -> dict:
+        """Report what the number is: a ceiling on background occupancy.
+
+        The name says background_db_work because that is all it governs. Nothing
+        here claims a reserved share of the pool for requests or for workers.
+        """
         return {
-            "limits": dict(self.limits),
-            "active": dict(self.active),
-            "waiting": dict(self.waiting),
-            "max_observed": dict(self.max_observed),
-            "total": self.total,
+            "background_db_work": {
+                "limit": self.limit,
+                "active": self.active,
+                "waiting": self.waiting,
+                "max_observed": self.max_observed,
+            },
             # Cleanup failures belong to neither share: both roles discard the
             # connection the same way, so this is a process counter.
             "session_cleanup": {"close_failed": self.close_failed},
@@ -143,24 +151,25 @@ class DbWorkBudget:
 _budget: DbWorkBudget | None = None
 
 
-def shares(settings) -> dict:
-    """Derive each role's share from the single pool total and the process role.
+def background_limit(settings) -> int:
+    """How many background DB operations may hold a connection at once.
 
     An HTTP process runs no fixed background task and a control process serves no
-    request, so each of those owns the whole pool for its own role. Only a mixed
-    process splits, and its split must leave both sides able to run.
+    request, so neither has a second role to protect and background work is
+    capped only by the pool itself. A mixed process uses the configured ceiling,
+    which must stay below the pool total so requests can still use that pool.
+    Staying below the total is not a reservation for either side.
     """
     total = settings.db_pool_size + settings.db_max_overflow
-    if settings.api_process_role == "http":
-        return {"foreground": total, "background": 0}
-    if settings.api_process_role == "control":
-        return {"foreground": 0, "background": total}
+    if settings.api_process_role in ("http", "control"):
+        return total
     background = settings.db_background_max_connections
     if not 1 <= background < total:
         raise ValueError(
-            "DB_BACKGROUND_MAX_CONNECTIONS must leave both roles a share of the pool"
+            "DB_BACKGROUND_MAX_CONNECTIONS must be at least 1 and stay below the "
+            "pool total so requests can still use the pool"
         )
-    return {"foreground": total - background, "background": background}
+    return background
 
 
 def install(budget: DbWorkBudget | None) -> None:
@@ -173,7 +182,7 @@ def budget() -> DbWorkBudget:
     if _budget is None:
         from app.config import get_settings
 
-        _budget = DbWorkBudget(**shares(get_settings()))
+        _budget = DbWorkBudget(background=background_limit(get_settings()))
     return _budget
 
 
@@ -185,7 +194,7 @@ async def db_work_slot(role: DbWorkRole | None = None):
 
 @asynccontextmanager
 async def db_work_session(role: DbWorkRole | None = None, session_factory=None):
-    """Open one budgeted session; the permit outlives close, not the body."""
+    """Open one session; a background permit outlives close, not the body."""
     if session_factory is None:
         from app.db.session import AsyncSessionLocal
 

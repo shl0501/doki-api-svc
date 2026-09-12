@@ -10,8 +10,3 @@ def required_slots(*, arrival_per_second: float, stages: int, hold_seconds: floa
             or hold_seconds <= 0 or utilization <= 0 or type(stages) is not int or stages < 1):
         raise ValueError("lane sizing requires finite positive measurements")
     return max(1, math.ceil(arrival_per_second * stages * hold_seconds / utilization))
-
-
-def execution_lane_slots(settings) -> int:
-    """The process-wide execution lane cannot exceed its DB connection cap."""
-    return settings.db_pool_size + settings.db_max_overflow

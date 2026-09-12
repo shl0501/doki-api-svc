@@ -129,25 +129,26 @@ def test_fixed_loops_are_bounded_by_their_task_budget_not_one_connection_each(
 
     The old rule demanded one pool slot per dispatcher, receiver, recovery,
     events and ACK loop. The database share is now its own budget, so the loops
-    are bounded by their fixed task count and the pool only has to leave each
-    role a usable share.
+    are bounded by their fixed task count, and the only remaining requirement is
+    that the background ceiling stays below the pool total so requests can still
+    use that pool. Nothing here is reserved for either side.
     """
-    from app.services.common.db_work_budget import shares
+    from app.services.common.db_work_budget import background_limit
 
     settings = Settings(_env_file=None, api_process_role=role,
                         call_finalization_concurrency=2,
                         db_pool_size=pool, db_max_overflow=overflow)
-    split = shares(settings)
-    assert split['foreground'] + split['background'] == pool + overflow
     if role == 'control':
-        assert split == {'foreground': 0, 'background': pool + overflow}
+        # A control process serves no request, so there is no second role to
+        # protect and the pool itself is the only ceiling.
+        assert background_limit(settings) == pool + overflow
     else:
-        assert split['background'] == settings.db_background_max_connections
-        assert split['foreground'] > 0
+        assert background_limit(settings) == settings.db_background_max_connections
+        assert background_limit(settings) < pool + overflow
     http = Settings(_env_file=None, api_process_role='http',
                     call_finalization_concurrency=2,
                     db_pool_size=pool, db_max_overflow=overflow)
-    assert shares(http) == {'foreground': pool + overflow, 'background': 0}
+    assert background_limit(http) == pool + overflow
 
 
 @pytest.mark.parametrize('background', [0, 15, 16])

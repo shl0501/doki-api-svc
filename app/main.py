@@ -71,8 +71,11 @@ async def lifespan(app: FastAPI):
     admission_phases.install(engine)
     # 명령 단계 계측. 같은 규칙을 따르며 pool checkout/checkin 을 직접 관측한다.
     command_stages.install(engine)
-    # 같은 pool을 요청 몫과 고정 배경 작업 몫으로 나눈다. 총 연결 수는 그대로다.
-    db_work_budget.install(db_work_budget.DbWorkBudget(**db_work_budget.shares(settings)))
+    # 같은 pool 안에서 배경 작업의 동시 점유만 제한한다. 요청 경로는 물리 pool과
+    # 기존 요청 소유권이 관리하므로 별도 permit을 두지 않는다. 총 연결 수는 그대로다.
+    db_work_budget.install(
+        db_work_budget.DbWorkBudget(background=db_work_budget.background_limit(settings))
+    )
 
     # chat-svc REST(journey 조회·run 열기·정산·턴). SSE 풀과 분리한다 — SSE 풀은
     # `validate_security_settings` 가 스트림+복구 수만큼 커넥션을 보장하는 전용

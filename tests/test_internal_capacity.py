@@ -36,11 +36,24 @@ async def test_capacity_requires_internal_token_and_reads_existing_resources(mon
     await lease.aclose()
 
 
-async def test_control_execution_reports_one_lane():
+def test_the_control_lane_is_gone_and_background_db_work_is_what_remains():
+    """No lane gates the fixed consumers, so 'control' reports null.
+
+    Reporting an always-empty lane would read like spare capacity. The number
+    that still bounds those loops' database stages is the background ceiling, and
+    that is what db_work carries.
+    """
+    from app.services.common.capacity_metrics import capacity_snapshot
     from app.services.conversation import finalization_worker as worker
 
-    budget = worker.execution_budget()
-    snapshot = budget.snapshot()
-    assert snapshot["limit"] == get_settings().db_pool_size + get_settings().db_max_overflow
-    assert snapshot["max_waiters"] is None
-    assert "partitions" not in snapshot
+    assert not hasattr(worker, "execution_budget")
+    assert not hasattr(worker, "control_budget")
+    snapshot = capacity_snapshot(role="combined", process_id=1, group_name=None,
+                                 manifest_version=None)
+    assert snapshot["control"] is None
+    assert set(snapshot["db_work"]) == {"background_db_work", "session_cleanup"}
+    assert snapshot["db_work"]["background_db_work"]["limit"] == (
+        get_settings().db_background_max_connections
+    )
+    # R04 needs a wedged close to be visible as something other than latency.
+    assert snapshot["db_work"]["session_cleanup"]["close_failed"] >= 0

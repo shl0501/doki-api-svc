@@ -15,10 +15,9 @@ from fastapi import HTTPException
 from sqlalchemy import select
 
 from app.config import get_settings
-from app.services.common.capacity import BoundedBudget, CapacityExceeded, capacity_scope
+from app.services.common.capacity import CapacityExceeded, capacity_scope
 from app.services.common import command_stages
 from app.services.common import session_cleanup
-from app.services.common.lane_sizing import execution_lane_slots
 from app.models.chatting.chat_run_finalization import ChatRunFinalization
 from app.models.chatting.video_chatting import VideoChatting
 from app.services.character import chat_svc
@@ -70,6 +69,34 @@ class CompletionExecutionEvent:
 
 lifecycle_events: deque[LifecycleExecutionEvent] = deque(maxlen=512)
 completion_events: deque[CompletionExecutionEvent] = deque(maxlen=512)
+
+
+class InFlight:
+    """A gauge of work in progress. It counts; it never blocks.
+
+    Dispatch and completion are bounded by the fixed number of consumer tasks
+    the runner starts, so there is no queue in front of them and `waiting` is
+    always zero. Keeping the count lets the execution events go on reporting how
+    many consumers were busy, which is what those records were read for.
+    """
+
+    __slots__ = ("active", "waiting")
+
+    def __init__(self):
+        self.active = 0
+        self.waiting = 0
+
+    @asynccontextmanager
+    async def running(self):
+        self.active += 1
+        try:
+            yield
+        finally:
+            self.active -= 1
+
+
+dispatch_in_flight = InFlight()
+completion_in_flight = InFlight()
 
 
 def now():
@@ -134,17 +161,19 @@ async def _session(session_factory, *, role=None):
     # a stopped runner/waiter cannot leave a checkout behind.
     from app.services.common.db_work_budget import current_role, db_work_slot
 
-    # The permit is taken before the session exists and returned only after the
-    # drain below finishes, so a cancelled body never leaves a checkout behind a
-    # freed permit. Callers on a request path pass role="foreground".
+    # A background permit is taken before the session exists and returned only
+    # after the drain below finishes, so a cancelled body never leaves a checkout
+    # behind a freed permit. Callers on a request path pass role="foreground" and
+    # take no permit at all.
     #
     # db_pool_wait spans this whole acquisition, from asking for a session until a
-    # physical connection is in hand, so it keeps its meaning after R01 removes
-    # the foreground semaphore. mark_permit() records how much of that wait the
-    # semaphore owns while it still exists.
-    async with command_stages.db_session(role=role or current_role()):
-        async with db_work_slot(role):
-            command_stages.mark_permit()
+    # physical connection is in hand, so it means the same thing on both paths.
+    # mark_permit() only fires where a permit actually exists.
+    effective = role or current_role()
+    async with command_stages.db_session(role=effective):
+        async with db_work_slot(effective):
+            if effective == "background":
+                command_stages.mark_permit()
             async with _drained_session(session_factory) as operations:
                 yield operations
 
@@ -514,13 +543,12 @@ async def process_call_session(session_factory, claim):
 
 
 async def run_one_due(session_factory, *, run_id=None, prefer_session=False):
-    """Session and finalization claims share the same fixed execution budget."""
+    """Session and finalization claims share the same fixed consumer set."""
     from contextlib import AsyncExitStack
 
     from app.services.conversation import call_session
 
     settings = get_settings()
-    budget = execution_budget()
     claim_started = time.monotonic()
     purpose: LifecyclePurpose | None = None
     claim_wait_ms = 0.0
@@ -533,11 +561,13 @@ async def run_one_due(session_factory, *, run_id=None, prefer_session=False):
     command_stages.bind()
     try:
         async with AsyncExitStack() as stack:
-            # Waiting for an execution slot is queueing, not execution. Splitting
-            # it out is what lets R03 see whether one slow send blocked the rest.
+            # Nothing queues in front of this any more. The fixed consumer set is
+            # the bound, so the phase now measures entering a pass rather than
+            # waiting for a permit, and no runner_wait span is emitted because
+            # there is no permit to wait for. What R03 wants is still visible:
+            # a consumer that is busy elsewhere never reaches this phase at all.
             with command_stages.phase("dispatch_queue"):
-                with command_stages.nested("runner_wait", reason="lifecycle_execution"):
-                    await stack.enter_async_context(budget.permit())
+                await stack.enter_async_context(dispatch_in_flight.running())
             deadline = attempt_timeout_seconds(settings)
             eligible_observed_ns = time.monotonic_ns()
             with command_stages.phase("dispatch_claim"):
@@ -671,8 +701,8 @@ async def run_one_due(session_factory, *, run_id=None, prefer_session=False):
             lifecycle_events.append(
                 LifecycleExecutionEvent(
                     purpose=purpose,
-                    active=budget.active,
-                    waiting=budget.waiting,
+                    active=dispatch_in_flight.active,
+                    waiting=dispatch_in_flight.waiting,
                     due_age_ms=due_age_ms,
                     claim_wait_ms=claim_wait_ms,
                     execution_ms=max(
@@ -682,31 +712,6 @@ async def run_one_due(session_factory, *, run_id=None, prefer_session=False):
                     reason=reason,
                 )
             )
-
-
-execution_lane = None
-execution_lane_loop = None
-
-
-def execution_budget():
-    """One lane per process, sized by the DB connections it protects."""
-    global execution_lane, execution_lane_loop
-    loop = asyncio.get_running_loop()
-    if execution_lane is None or execution_lane_loop is not loop:
-        settings = get_settings()
-        execution_lane = BoundedBudget(
-            execution_lane_slots(settings),
-            max_waiters=None,
-            wait_seconds=None,
-            name="lifecycle_execution",
-        )
-        execution_lane_loop = loop
-    return execution_lane
-
-
-def control_budget():
-    """The already-created execution lane, or None before its first use."""
-    return execution_lane
 
 
 _workers = {}

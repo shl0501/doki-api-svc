@@ -15,15 +15,16 @@ import pytest
 from app.services.common import db_work_budget as budgets
 from app.services.common.db_work_budget import DbWorkBudget
 
-# Task 1 reproduces the defect on the path a request actually uses today.
-# Task 2 removes the foreground semaphore and moves this constant to
-# "background" so the identical lifetime assertions keep running.
-ROLE = "foreground"
+# Task 1 reproduced this on the foreground path, which is where a request used
+# to take a permit. Task 2 removed that semaphore, so the identical lifetime
+# assertions now run on the background path, which is the one that still has a
+# permit to return early.
+ROLE = "background"
 
 
 @pytest.fixture
 def installed():
-    budget = DbWorkBudget(foreground=2, background=1)
+    budget = DbWorkBudget(background=2)
     budgets.install(budget)
     yield budget
     budgets.install(None)
@@ -91,20 +92,20 @@ async def test_a_cancelled_owner_holds_its_permit_until_close_finishes(installed
     session = GatedSession()
     task = start(session)
     await asyncio.wait_for(session.close_started.wait(), 1)
-    assert installed.active[ROLE] == 1
+    assert installed.active == 1
 
     task.cancel()
     await settle()
 
     assert not session.closed.is_set()
     assert not task.done(), "the owner returned before its close finished"
-    assert installed.active[ROLE] == 1, "the permit came back before close finished"
+    assert installed.active == 1, "the permit came back before close finished"
 
     session.allow_close.set()
     await asyncio.wait_for(session.closed.wait(), 1)
     with pytest.raises(asyncio.CancelledError):
         await task
-    assert installed.active[ROLE] == 0
+    assert installed.active == 0
 
 
 async def test_a_second_cancellation_during_close_does_not_shorten_the_permit(installed):
@@ -119,13 +120,13 @@ async def test_a_second_cancellation_during_close_does_not_shorten_the_permit(in
 
     assert not session.closed.is_set()
     assert not task.done(), "a repeated cancellation ended the owner early"
-    assert installed.active[ROLE] == 1, "a repeated cancellation returned the permit early"
+    assert installed.active == 1, "a repeated cancellation returned the permit early"
 
     session.allow_close.set()
     await asyncio.wait_for(session.closed.wait(), 1)
     with pytest.raises(asyncio.CancelledError):
         await task
-    assert installed.active[ROLE] == 0
+    assert installed.active == 0
 
 
 async def test_a_failed_close_holds_the_permit_until_invalidate_finishes(installed):
@@ -146,13 +147,13 @@ async def test_a_failed_close_holds_the_permit_until_invalidate_finishes(install
 
     assert not session.invalidated.is_set()
     assert not task.done(), "the owner returned before its invalidate finished"
-    assert installed.active[ROLE] == 1, "the permit came back before invalidate finished"
+    assert installed.active == 1, "the permit came back before invalidate finished"
 
     session.allow_invalidate.set()
     await asyncio.wait_for(session.invalidated.wait(), 1)
     with pytest.raises(asyncio.CancelledError):
         await task
-    assert installed.active[ROLE] == 0
+    assert installed.active == 0
     assert not session.closed.is_set()
 
 
@@ -162,32 +163,32 @@ async def test_each_cancelled_task_on_one_loop_keeps_its_own_permit(installed):
     tasks = [start(session) for session in sessions]
     for session in sessions:
         await asyncio.wait_for(session.close_started.wait(), 1)
-    assert installed.active[ROLE] == 2
+    assert installed.active == 2
 
     tasks[0].cancel()
     await settle()
-    assert installed.active[ROLE] == 2, "one cancellation returned more than its own permit"
+    assert installed.active == 2, "one cancellation returned more than its own permit"
 
     sessions[0].allow_close.set()
     await asyncio.wait_for(sessions[0].closed.wait(), 1)
     with pytest.raises(asyncio.CancelledError):
         await tasks[0]
-    assert installed.active[ROLE] == 1
+    assert installed.active == 1
 
     sessions[1].allow_close.set()
     await asyncio.wait_for(tasks[1], 1)
-    assert installed.active[ROLE] == 0
+    assert installed.active == 0
 
 
 async def test_an_uncancelled_body_still_returns_its_permit_after_close(installed):
     session = GatedSession()
     task = start(session)
     await asyncio.wait_for(session.close_started.wait(), 1)
-    assert installed.active[ROLE] == 1
+    assert installed.active == 1
     session.allow_close.set()
     await asyncio.wait_for(task, 1)
     assert session.closed.is_set()
-    assert installed.active[ROLE] == 0
+    assert installed.active == 0
 
 
 async def test_a_cancelled_body_discards_its_connection_without_closing(installed):
@@ -212,7 +213,7 @@ async def test_a_cancelled_body_discards_its_connection_without_closing(installe
         await task
 
     assert session.calls == ["invalidate"]
-    assert installed.active[ROLE] == 0
+    assert installed.active == 0
 
 
 async def test_a_cancelled_body_whose_cleanup_fails_still_ends_cancelled(installed):
@@ -235,7 +236,7 @@ async def test_a_cancelled_body_whose_cleanup_fails_still_ends_cancelled(install
     with pytest.raises(asyncio.CancelledError):
         await task
 
-    assert installed.active[ROLE] == 0
+    assert installed.active == 0
 
 
 async def test_a_recovered_close_failure_is_counted_and_not_raised(installed):
@@ -253,7 +254,7 @@ async def test_a_recovered_close_failure_is_counted_and_not_raised(installed):
     assert session.calls == ["close", "invalidate"]
     assert installed.close_failed == before + 1
     assert installed.snapshot()["session_cleanup"]["close_failed"] == before + 1
-    assert installed.active[ROLE] == 0
+    assert installed.active == 0
 
 
 async def test_each_call_site_states_its_own_close_failure_policy():
@@ -291,7 +292,7 @@ def test_a_new_event_loop_does_not_erase_a_live_owner():
     same time are outside this contract, and the new loop's cap is not enforced
     against an owner that belongs to the old one.
     """
-    budget = DbWorkBudget(foreground=2, background=1)
+    budget = DbWorkBudget(background=2)
     # The manager is kept alive on purpose: dropping it would let the garbage
     # collector close the generator and release the permit, which is the
     # ordinary case and not the one under test.
@@ -304,17 +305,17 @@ def test_a_new_event_loop_does_not_erase_a_live_owner():
 
     async def probe():
         async with budget.slot(ROLE):
-            return budget.active[ROLE]
+            return budget.active
 
     # asyncio.run() shuts down async generators on its way out, which would end
     # the owner for us. Driving the loops directly is what keeps it alive.
     first, second = asyncio.new_event_loop(), asyncio.new_event_loop()
     try:
         first.run_until_complete(leak())
-        assert budget.active[ROLE] == 1
+        assert budget.active == 1
         assert second.run_until_complete(probe()) == 2, "the live owner was erased"
-        assert budget.active[ROLE] == 1
-        assert budget.waiting[ROLE] == 0
+        assert budget.active == 1
+        assert budget.waiting == 0
     finally:
         holders.clear()
         first.run_until_complete(first.shutdown_asyncgens())

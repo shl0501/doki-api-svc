@@ -475,12 +475,8 @@ class _Harness:
         async def session(factory, *, role=None):
             yield Session()
 
-        budget = BoundedBudget(
-            CONSUMERS, max_waiters=None, wait_seconds=None, name="r00_test_lane"
-        )
         monkeypatch.setattr(worker, "_session", session)
         monkeypatch.setattr(worker, "_worker_for", lambda _: None)
-        monkeypatch.setattr(worker, "execution_budget", lambda: budget)
 
         async def claim_session(db, *, now, lease_seconds):
             return self.sessions.popleft() if self.sessions else None

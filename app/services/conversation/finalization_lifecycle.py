@@ -689,11 +689,12 @@ async def consume_completion_acks(session_factory, *, poll_seconds):
         backoff_trigger = 'completed'
         try:
             with phase_metrics.loop_trace():
-                async with phase_metrics.permit(worker.execution_budget().permit()):
-                    async with asyncio.timeout(60):
-                        with phase_metrics.phase('ack_batch') as batch:
-                            acknowledged = await flush_acknowledgements(session_factory)
-                            batch.count = acknowledged or 0
+                # One fixed ACK task; the task count is the bound. Its database
+                # stages still take the background DB permit.
+                async with asyncio.timeout(60):
+                    with phase_metrics.phase('ack_batch') as batch:
+                        acknowledged = await flush_acknowledgements(session_factory)
+                        batch.count = acknowledged or 0
         except asyncio.CancelledError:
             raise
         except Exception as exc:
@@ -720,7 +721,10 @@ async def consume_completions(session_factory, *, poll_seconds, flush_acks=False
         # Each pass starts with no identity, so a span opened before this pass
         # claims anything cannot inherit the last item of the previous pass.
         command_stages.bind()
-        budget = worker.execution_budget()
+        # A gauge, not a budget: the fixed number of completion consumers is the
+        # bound, so nothing waits here and the metrics below report how many
+        # consumers were busy rather than how full a lane was.
+        in_flight = worker.completion_in_flight
         acquire_started = time.monotonic()
         metrics = []
         backoff_trigger = 'completed'
@@ -728,7 +732,7 @@ async def consume_completions(session_factory, *, poll_seconds, flush_acks=False
         event = None
         try:
             with phase_metrics.loop_trace():
-                async with phase_metrics.permit(budget.permit()):
+                async with phase_metrics.permit(in_flight.running()):
                     acquired_at = time.monotonic()
                     with phase_metrics.phase('pending_lookup'):
                         async with worker._session(session_factory) as db:
@@ -802,7 +806,7 @@ async def consume_completions(session_factory, *, poll_seconds, flush_acks=False
             claimed = ()
             for attempt, acquire_wait_ms, claim_ms, execution_ms in metrics:
                 worker.completion_events.append(worker.CompletionExecutionEvent(
-                    purpose=attempt.purpose, active=budget.active, waiting=budget.waiting,
+                    purpose=attempt.purpose, active=in_flight.active, waiting=in_flight.waiting,
                     acquire_wait_ms=acquire_wait_ms, claim_ms=claim_ms, execution_ms=execution_ms,
                     outcome=attempt.outcome, reason=attempt.reason))
         with phase_metrics.backoff(0 if had_work else poll_seconds, trigger_outcome=backoff_trigger):

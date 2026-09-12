@@ -532,6 +532,7 @@ async def test_process_stop_after_cancelled_waiter_recovers_by_expired_lease(
         MemberStageSettlement,
         VideoChatting,
     )
+    from app.config import get_settings
     from app.services.conversation import finalization_worker as w
 
     engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'cancel.db'}")
@@ -575,11 +576,13 @@ async def test_process_stop_after_cancelled_waiter_recovers_by_expired_lease(
         event for event in w.lifecycle_events if event.outcome == "cancelled"
     )
     assert cancelled_event.purpose == "end"
-    lane = w.execution_budget()
-    assert cancelled_event.active < lane.limit
-    assert cancelled_event.waiting <= lane.limit
-    assert lane.active == 0
-    assert lane.waiting == 0
+    # Dispatch is bounded by the fixed consumer count, so the recorded occupancy
+    # cannot exceed it and nothing ever waits in front of it.
+    concurrency = get_settings().call_finalization_concurrency
+    assert cancelled_event.active <= concurrency
+    assert cancelled_event.waiting == 0
+    assert w.dispatch_in_flight.active == 0
+    assert w.dispatch_in_flight.waiting == 0
     assert cancelled_event.reason == "lifecycle_execution_cancelled"
     # Match the real lifespan's process-stop boundary: close its pool as well.
     await engine.dispose()
@@ -1147,7 +1150,7 @@ async def test_attempt_deadline_records_retry_and_releases_slot(db_session_facto
     async with db_session_factory() as db:
         job = await db.get(ChatRunFinalization, identity.run_id)
         assert job.state == "pending" and job.last_error_code == "ATTEMPT_TIMEOUT"
-    assert w.execution_budget().active == 0
+    assert w.dispatch_in_flight.active == 0
 
 
 async def test_waiter_cancellation_drains_session_close_before_returning(db_session_factory):

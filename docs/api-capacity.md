@@ -52,9 +52,17 @@ lifespan은 `CALL_FINALIZATION_CONCURRENCY`와 같은 수의 완료 수신자를
 
 완료 시도의 결과는 `ADVANCED`·`DEFERRED`·`DUPLICATE`·`NO_WORK`로 구분한다. 이미 반영된 같은 digest가 다시 전달되면 ACK token은 갱신하되 `DUPLICATE`로 분류하고, 소비자는 즉시 재실행하지 않고 기존 poll 간격만큼 쉰다. 완료 wake는 완료 소비자만 깨우며 dispatch 루프를 깨우지 않는다. 이벤트 적용은 해당 run의 완료가 실제로 준비됐을 때만 wake를 요청한다. 이미 due인 항목도 이전 알림이 유실됐을 수 있으므로 `available_at` 변화 여부가 아니라 커밋된 준비 상태를 기준으로 판단하며, 알림이 유실돼도 유한한 due scan이 회복한다.
 
-DB 연결은 하나의 pool을 요청 몫(foreground)과 고정 배경 작업 몫(background)으로 나눠 쓴다. 총량은 `DB_POOL_SIZE + DB_MAX_OVERFLOW` 그대로이며 별도 engine을 만들거나 DB 총 연결 상한을 중복 계산하지 않는다. 기본 배치는 총 15 중 background 4, foreground 11이다. HTTP 전용 프로세스는 전부 foreground, control 전용 프로세스는 전부 background이며, 혼합 프로세스는 양쪽에 최소 1을 남겨야 한다. 미사용 permit의 역할 간 대여는 하지 않는다.
+DB 연결은 하나의 pool을 쓰고, 그 위에 상한은 하나만 둔다. 배경 작업이 동시에 잡을 수 있는 연결 수 B이며 기본값은 4다. 총량은 `DB_POOL_SIZE + DB_MAX_OVERFLOW`(기본 15) 그대로이고 별도 engine을 만들거나 DB 총 연결 상한을 중복 계산하지 않는다. **B는 배경 점유의 천장이지 예약이 아니다.** foreground 11 같은 연결 예약은 존재하지 않으며, 어느 쪽에도 최소 연결 수를 보장하지 않는다. 요청 경로는 permit을 받지 않는다. 물리 pool이 연결 가용성을, 기존 요청 소유권 100이 요청 수를 이미 제한하므로 그 앞에 semaphore를 하나 더 두면 무엇을 보호하는지 말할 수 없는 대기열만 늘어난다. HTTP 전용·control 전용 프로세스는 보호할 다른 역할이 없으므로 B가 pool 총량과 같고, 혼합 프로세스는 설정값이 요청에 쓸 몫을 남겨야 한다.
+
+`GET /internal/capacity`의 `db_work`는 이 값을 `background_db_work`로 보고한다. 이름이 곧 범위이며 역할별 예약을 주장하지 않는다.
 
 permit은 session을 열기 전에 받고 rollback·close·drain이 끝난 뒤 돌려준다. 취소된 본문이 permit만 반납하고 checkout을 남기는 일이 없다. permit은 task가 아니라 session에 속한다. 기존 session을 넘겨받은 helper는 permit을 다시 얻지 않고, 자기 session을 여는 child task는 부모의 permit을 물려받지 않고 자기 permit을 받는다. 역할은 실행 문맥이 정한다. 요청 경로가 기본이고 고정 loop(`_run`, 완료 소비자, ACK, 이벤트 소비자, 복구)만 진입점에서 background를 선언한다. 원격 HTTP 대기는 기존 REST lane이, 고정 작업 수는 고정 task 수가 계속 관리하며 DB permit은 DB 단계에만 걸린다.
+
+역할 ContextVar는 분류에만 쓴다. 실행권을 물려주지 않으며, 자기 session을 여는 child task는 자기 permit을 새로 기다린다. 관측 대기는 어느 쪽으로도 세지 않는다. 정산을 기다리는 `/end` 100건이 동시에 대기해도 permit 0, checkout 0이며 다른 요청과 worker의 짧은 트랜잭션은 그대로 진행한다.
+
+DB 연결 수로 크기를 정하던 `execution_budget` lane은 제거했다. 이 lane을 얻던 호출자는 모두 lifespan이 고정 수로 띄우는 loop였다. dispatch `run_one_due` `CALL_FINALIZATION_CONCURRENCY`개, 완료 소비자 같은 수, 그리고 완료 ACK·이벤트·이벤트 ACK·생성 복구 각 1개다. 기본 설정에서 이 8개 task가 15칸짜리 lane을 기다린 적은 없다. 즉 이 permit은 고정 task 수가 이미 만든 상한을 중복으로 표시했을 뿐이고, 동시에 DB 연결 수라는 단위로 원격 HTTP 대기까지 감쌌다. 제거 뒤 남는 상한은 세 가지다. task 수는 고정 loop 수가, DB 점유는 B가, 원격 HTTP는 기존 REST lane이 제한한다. 무제한 task는 생기지 않는다. **이것은 성능 개선이 아니라 보호 대상을 말할 수 없는 예산의 제거다.** `/internal/capacity`의 `control`은 항상 비어 있는 lane을 보고하는 대신 null이 된다.
+
+`dispatch_queue` phase는 남지만 이제 permit 대기를 담지 않으므로 사실상 0에 가깝다. 대기가 있다면 그것은 소비자가 다른 명령을 처리하는 중이라 이 phase에 도달하지 못한 것이며, `runner_wait` 중첩 구간은 API 쪽에서 더 이상 나오지 않는다. Chat의 runner thread 대기는 실제 대기이므로 그대로 남는다.
 
 정리 대기는 `app/services/common/session_cleanup.py`의 공통 drain 하나로 수행한다. drain은 정리를 자기 task로 소유하고, 그 task가 끝날 때까지 도착한 취소를 모두 흡수한 뒤 마지막에 `CancelledError`를 다시 올린다. `asyncio.shield` 한 번으로는 부족하다. shield는 안쪽 close가 취소되는 것만 막고 바깥 task가 close 완료 전에 빠져나가는 것은 막지 못하므로, 그 순간 permit·lease·slot이 드라이버가 아직 연결을 쥔 채로 반환된다. 첫 취소든 정리 대기 중의 두 번째 취소든 결과는 같다.
 

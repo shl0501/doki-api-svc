@@ -9,7 +9,6 @@ from app.config import get_settings
 from app.db.session import engine
 from app.services.common.capacity_metrics import capacity_snapshot
 from app.services.common import provider_capacity
-from app.services.conversation import finalization_worker
 
 router = APIRouter()
 
@@ -27,7 +26,10 @@ async def read_capacity(request: Request, x_rqc_internal_token: str | None = Hea
         stream_capacity=getattr(state, 'chat_stream_capacity', None),
         worker=getattr(state, 'call_finalization_worker', None),
         rest_budgets=getattr(state, 'capacity_budgets', None),
-        control_budget=finalization_worker.control_budget() if role != 'http' else None,
+        # There is no control execution lane any more. The fixed consumer count
+        # bounds those loops and the background DB ceiling bounds their database
+        # stages, so 'control' reports null rather than a lane that is always
+        # empty. db_work carries the number that still means something.
         provider_budget=provider_capacity._budget if role != 'control' else None,
         db_pool=engine.pool,
     )

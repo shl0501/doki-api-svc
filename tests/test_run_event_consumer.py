@@ -111,7 +111,6 @@ async def test_batch_ack_commit_failure_keeps_entire_batch_retryable(maker, monk
 async def test_blocked_ack_worker_allows_receive_and_drains_on_cancel(maker, monkeypatch):
     from app.services.conversation import finalization_worker as worker
     from app.services.conversation import run_event_consumer as consumer
-    from app.services.common.capacity import BoundedBudget
     from app.config import get_settings
     from tests.test_run_state_projection import state_event
 
@@ -122,8 +121,6 @@ async def test_blocked_ack_worker_allows_receive_and_drains_on_cancel(maker, mon
     later = transport.ClaimedRunEvent(state_event(payload, version=3, used=1),
         str(uuid4()), datetime.now(UTC) + timedelta(seconds=120))
     entered, applied = asyncio.Event(), asyncio.Event()
-    budget = BoundedBudget(2, max_waiters=None, wait_seconds=None)
-    monkeypatch.setattr(worker, 'execution_budget', lambda: budget)
     monkeypatch.setattr(get_settings(), 'chat_run_events_enabled', False)
 
     async def request(path, body):
@@ -152,7 +149,8 @@ async def test_blocked_ack_worker_allows_receive_and_drains_on_cancel(maker, mon
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
-    assert budget.active == budget.waiting == 0
+    # The ACK loop and the receive loop are separate fixed tasks, so a blocked
+    # ACK never held anything the receive loop had to wait for.
     async with maker() as db:
         assert (await db.get(ChatRunEventReceipt, 'generation:7')).ack_pending
         assert (await db.get(ChatRunEventReceipt, 'state:3')).state == 'applied'

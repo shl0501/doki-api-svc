@@ -120,23 +120,26 @@ async def consume_events(session_factory, *, poll_seconds):
         had_work = False
         try:
             with diagnostics.loop_trace():
-                async with diagnostics.permit(worker.execution_budget().permit()):
-                    async with asyncio.timeout(60):
-                        with diagnostics.phase('enrollment'):
-                            async with worker._session(session_factory) as db:
-                                # Protocol enrollment survives flag rollback: an unseen
-                                # successor may arrive after every existing fact was ACKed.
-                                pending = await db.scalar(select(Control.run_id).limit(1))
-                                if pending is None:
-                                    pending = await db.scalar(select(Receipt.event_id).limit(1))
-                                if pending is None:
-                                    pending = await db.scalar(select(ChatStreamTurn.id).where(
-                                        ChatStreamTurn.recovery_owner_version == 1,
-                                        ChatStreamTurn.reconcile_quarantined_at.is_(None),
-                                        ChatStreamTurn.status.in_(['pending', 'streaming']),
-                                    ).limit(1))
-                        if get_settings().chat_run_events_enabled or pending is not None:
-                            had_work = bool(await consume_once(session_factory, limit=20))
+                # This is one fixed task. It cannot run twice at once, so an
+                # execution permit here bounded nothing that the task count did
+                # not already bound. Its database stages still take the
+                # background DB permit through worker._session.
+                async with asyncio.timeout(60):
+                    with diagnostics.phase('enrollment'):
+                        async with worker._session(session_factory) as db:
+                            # Protocol enrollment survives flag rollback: an unseen
+                            # successor may arrive after every existing fact was ACKed.
+                            pending = await db.scalar(select(Control.run_id).limit(1))
+                            if pending is None:
+                                pending = await db.scalar(select(Receipt.event_id).limit(1))
+                            if pending is None:
+                                pending = await db.scalar(select(ChatStreamTurn.id).where(
+                                    ChatStreamTurn.recovery_owner_version == 1,
+                                    ChatStreamTurn.reconcile_quarantined_at.is_(None),
+                                    ChatStreamTurn.status.in_(['pending', 'streaming']),
+                                ).limit(1))
+                    if get_settings().chat_run_events_enabled or pending is not None:
+                        had_work = bool(await consume_once(session_factory, limit=20))
         except asyncio.CancelledError:
             raise
         except Exception as exc:
@@ -146,18 +149,16 @@ async def consume_events(session_factory, *, poll_seconds):
 
 
 async def consume_event_acks(session_factory, *, poll_seconds):
-    """Drain ACKs in one fixed task using the existing physical execution budget."""
+    """Drain ACKs in one fixed task; the task itself is the bound."""
     adopt_role("background")
-    from app.services.conversation import finalization_worker as worker
     while True:
         acknowledged = 0
         try:
             with diagnostics.loop_trace():
-                async with diagnostics.permit(worker.execution_budget().permit()):
-                    async with asyncio.timeout(60):
-                        # Already accepted receipts drain after rollout is disabled.
-                        with diagnostics.phase('ack_batch') as batch:
-                            batch.count = acknowledged = await flush_event_acks(session_factory)
+                async with asyncio.timeout(60):
+                    # Already accepted receipts drain after rollout is disabled.
+                    with diagnostics.phase('ack_batch') as batch:
+                        batch.count = acknowledged = await flush_event_acks(session_factory)
         except asyncio.CancelledError:
             raise
         except Exception as exc:

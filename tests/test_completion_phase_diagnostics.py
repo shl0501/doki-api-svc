@@ -10,16 +10,23 @@ def diag():
     return completion_phase_diagnostics
 
 
-async def test_prepermit_rejection_records_loop_and_actual_backoff(monkeypatch):
+async def test_a_rejection_before_the_work_starts_records_loop_and_actual_backoff(monkeypatch):
+    """The gauge that replaced the execution permit cannot reject in production.
+
+    What is under test is the loop's handling of a rejection that arrives before
+    any work begins, so the rejection is injected here rather than produced.
+    """
     from app.services.conversation import finalization_lifecycle as consumer, finalization_worker as worker
     from app.services.common.capacity import CapacityExceeded
     d = diag()
-    class Budget:
+    class Rejecting:
+        active = waiting = 0
+
         @asynccontextmanager
-        async def permit(self):
+        async def running(self):
             raise CapacityExceeded('private')
             yield
-    monkeypatch.setattr(worker, 'execution_budget', Budget)
+    monkeypatch.setattr(worker, 'completion_in_flight', Rejecting())
     monkeypatch.setattr(worker, '_worker_for', lambda _: None)
     async def stop(seconds):
         assert seconds == .25
@@ -74,10 +81,7 @@ async def test_handled_exception_does_not_label_later_timeout():
 async def test_independent_loop_failures_keep_phase_and_backoff(monkeypatch, where):
     from types import SimpleNamespace
     from app.services.conversation import finalization_lifecycle as c, finalization_worker as w
-    from app.services.common.capacity import BoundedBudget
     d = diag(); calls = []
-    budget = BoundedBudget(1, max_waiters=0, wait_seconds=.1)
-    monkeypatch.setattr(w, 'execution_budget', lambda: budget)
     monkeypatch.setattr(w, '_worker_for', lambda _: None)
     error = ValueError('private')
     async def ack(_):
@@ -109,7 +113,7 @@ async def test_independent_loop_failures_keep_phase_and_backoff(monkeypatch, whe
     consume = c.consume_completion_acks if where == 'ack_batch' else c.consume_completions
     with pytest.raises(asyncio.CancelledError): await consume(None, poll_seconds=.25)
     assert calls == (['ack_batch','backoff'] if where == 'ack_batch' else ['pending_lookup','remote_claim','backoff'])
-    assert budget.active == 0 and budget.waiting == 0
+    assert w.completion_in_flight.active == 0 and w.completion_in_flight.waiting == 0
     rows = d.snapshot()['recent']
     loop = next(r for r in reversed(rows) if r['phase']=='loop')
     assert loop['outcome']=='error' and loop['interrupted_phase']==where

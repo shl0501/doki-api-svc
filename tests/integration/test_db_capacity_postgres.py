@@ -91,8 +91,8 @@ async def test_postgres_cancelled_query_drains_native_timeout_and_returns_checko
 
 @pytest_asyncio.fixture
 async def split_pool(deadline_engine):
-    """Three real connections split two foreground and one background."""
-    budget = DbWorkBudget(foreground=2, background=1)
+    """One real background connection at a time; requests are uncapped here."""
+    budget = DbWorkBudget(background=1)
     budgets.install(budget)
     try:
         yield budget, async_sessionmaker(deadline_engine, expire_on_commit=False)
@@ -112,7 +112,7 @@ async def test_a_saturated_background_share_never_blocks_a_request(split_pool):
     ready, release = asyncio.Semaphore(0), asyncio.Event()
     workers = [
         asyncio.create_task(held_session(factory, "background", ready, release))
-        for _ in range(budget.limits["background"])
+        for _ in range(budget.limit)
     ]
     for _ in workers:
         await ready.acquire()
@@ -123,15 +123,16 @@ async def test_a_saturated_background_share_never_blocks_a_request(split_pool):
 
     release.set()
     await asyncio.gather(*workers)
-    assert budget.active == {"foreground": 0, "background": 0}
+    assert budget.active == 0
 
 
-async def test_a_saturated_request_share_never_blocks_the_worker(split_pool):
+async def test_concurrent_requests_never_block_the_worker(split_pool):
+    """Requests hold no permit, so a worker's permit is never behind theirs."""
     budget, factory = split_pool
     ready, release = asyncio.Semaphore(0), asyncio.Event()
     requests = [
         asyncio.create_task(held_session(factory, "foreground", ready, release))
-        for _ in range(budget.limits["foreground"])
+        for _ in range(2)
     ]
     for _ in requests:
         await ready.acquire()
@@ -142,8 +143,7 @@ async def test_a_saturated_request_share_never_blocks_the_worker(split_pool):
 
     release.set()
     await asyncio.gather(*requests)
-    assert budget.max_observed["foreground"] == budget.limits["foreground"]
-    assert budget.max_observed["background"] == 1
+    assert budget.max_observed == 1
 
 
 async def test_a_worker_waiting_on_http_holds_no_connection_and_no_permit(split_pool):
@@ -159,15 +159,15 @@ async def test_a_worker_waiting_on_http_holds_no_connection_and_no_permit(split_
             await db.execute(text("SELECT 1"))
 
     task = asyncio.create_task(work())
-    while budget.max_observed["background"] == 0:
+    while budget.max_observed == 0:
         await asyncio.sleep(0)
     await asyncio.sleep(0.05)
 
-    assert budget.active["background"] == 0
+    assert budget.active == 0
     assert deadline_pool_checkedout(factory) == 0
     response.set()
     await task
-    assert budget.active["background"] == 0
+    assert budget.active == 0
 
 
 def deadline_pool_checkedout(factory):
@@ -190,7 +190,7 @@ async def test_a_cancelled_statement_returns_its_permit_and_its_connection(split
     with pytest.raises((asyncio.CancelledError, Exception)):
         await task
 
-    assert budget.active["background"] == 0
+    assert budget.active == 0
     assert deadline_pool_checkedout(factory) == 0
 
 
@@ -239,7 +239,7 @@ async def test_a_cancelled_statement_checks_the_connection_in_before_the_permit(
     sessions = []
 
     def record(*_):
-        permits_at_checkin.append(budget.active["background"])
+        permits_at_checkin.append(budget.active)
 
     def gated():
         sessions.append(GatedCleanupSession(factory()))
@@ -265,7 +265,7 @@ async def test_a_cancelled_statement_checks_the_connection_in_before_the_permit(
             await asyncio.sleep(0)
 
         assert not task.done(), "the owner left while its cleanup was still running"
-        assert budget.active["background"] == 1, "the permit came back during cleanup"
+        assert budget.active == 1, "the permit came back during cleanup"
         # The cancelled statement already discarded its physical connection, so
         # what the checkin listener recorded above is the ordering that matters:
         # the permit was still held at that moment.
@@ -286,5 +286,5 @@ async def test_a_cancelled_statement_checks_the_connection_in_before_the_permit(
         "the permit was returned before the connection was checked in: "
         f"{permits_at_checkin}"
     )
-    assert budget.active["background"] == 0
+    assert budget.active == 0
     assert deadline_pool_checkedout(factory) == 0

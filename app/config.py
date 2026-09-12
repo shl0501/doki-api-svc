@@ -446,18 +446,19 @@ class Settings(BaseSettings):
         if (self.chat_rest_short_concurrency + self.chat_history_lookup_concurrency
                 + self.chat_finalization_http_concurrency > self.chat_rest_http_max_connections):
             raise ValueError("finite REST lane totals must fit CHAT_REST_HTTP_MAX_CONNECTIONS")
-        # The execution lane is sized from DB_POOL_SIZE + DB_MAX_OVERFLOW, so it
-        # no longer shares a budget with the finalization HTTP reserve.
-        # The fixed task count is bounded by its own task budget, not by one
-        # connection per task: a consumer holds a database connection only during
-        # its DB stage. What must hold is that the background share of the pool
-        # is usable and still leaves requests a share of their own.
+        # There is no execution lane any more. The fixed loops are bounded by
+        # their own task count, their remote calls by the REST lanes, and their
+        # database stages by the ceiling below: a consumer holds a connection
+        # only during its DB stage. What must hold is that the background ceiling
+        # is usable and still leaves requests room in the same pool. It is a
+        # ceiling on background occupancy, not a reservation for either role.
         if self.api_process_role == "combined" and not (
             1 <= self.db_background_max_connections
             < self.db_pool_size + self.db_max_overflow
         ):
             raise ValueError(
-                "DB_BACKGROUND_MAX_CONNECTIONS must leave both roles a share of the pool"
+                "DB_BACKGROUND_MAX_CONNECTIONS must be at least 1 and stay below "
+                "the pool total so requests can still use the pool"
             )
         if self.terms_consent_version < 1:
             raise ValueError("TERMS_CONSENT_VERSION must be greater than zero")
