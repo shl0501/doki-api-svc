@@ -26,6 +26,10 @@ from app.services.conversation.lifecycle_types import LifecyclePurpose
 
 logger = logging.getLogger(__name__)
 
+# One polling SELECT per chunk of observed runs. Observer count is unbounded now,
+# so a single IN (...) list would grow the SQL parameters and plan cost with it.
+_OBSERVE_CHUNK = 200
+
 
 @dataclass(frozen=True, slots=True)
 class ObserverEvent:
@@ -809,18 +813,10 @@ class FinalizationWorker:
         self, run_id, *, purpose: LifecyclePurpose = "check"
     ):
         started = time.monotonic()
-        if self._observer_count >= get_settings().call_finalization_max_observers:
-            self.observer_events.append(
-                ObserverEvent(
-                    purpose,
-                    self._observer_count,
-                    0,
-                    0.0,
-                    "rejected",
-                    "observer_capacity_full",
-                )
-            )
-            raise CapacityExceeded("finalization observer capacity full")
+        # An observer is a wait indicator, not a physical resource: it costs one
+        # entry in `observations`, and the real ceiling is the DB connection and
+        # HTTP slot budget, which rejects long before memory would. Waiting `end`
+        # requests therefore hold no shared slot and cannot starve one another.
         observation = self.observations.setdefault(run_id, _Observation())
         observation.references += 1
         self._observer_count += 1
@@ -919,20 +915,25 @@ class FinalizationWorker:
                 ids = tuple(self.observations)
                 if ids:
                     from app.models.chatting.call_finalization_intent import CallFinalizationIntent as Intent
-                    call_ids = [int(key[5:]) for key in ids if key.startswith("call:")]
-                    async with _session(self.session_factory) as db:
-                        calls = (await db.execute(select(
-                            Intent.call_id, Intent.run_id, Intent.session_attempt_count,
-                            Intent.session_claim_token, Intent.session_last_error_code,
-                            Intent.end_requested_at, Intent.completed_at,
-                        ).where(Intent.call_id.in_(call_ids)))).all() if call_ids else []
-                        rows = (await db.execute(select(
-                            ChatRunFinalization.run_id, ChatRunFinalization.state,
-                            ChatRunFinalization.request_version, ChatRunFinalization.attempt_count,
-                            ChatRunFinalization.updated_at,
-                        ).where(ChatRunFinalization.run_id.in_(ids)))).all()
-                    fingerprints = {row[0]: tuple(row[1:]) for row in rows}
-                    fingerprints.update({f"call:{row[0]}": tuple(row[1:]) for row in calls})
+                    fingerprints = {}
+                    for start in range(0, len(ids), _OBSERVE_CHUNK):
+                        chunk = ids[start:start + _OBSERVE_CHUNK]
+                        call_ids = [int(key[5:]) for key in chunk if key.startswith("call:")]
+                        async with _session(self.session_factory) as db:
+                            calls = (await db.execute(select(
+                                Intent.call_id, Intent.run_id, Intent.session_attempt_count,
+                                Intent.session_claim_token, Intent.session_last_error_code,
+                                Intent.end_requested_at, Intent.completed_at,
+                            ).where(Intent.call_id.in_(call_ids)))).all() if call_ids else []
+                            rows = (await db.execute(select(
+                                ChatRunFinalization.run_id, ChatRunFinalization.state,
+                                ChatRunFinalization.request_version, ChatRunFinalization.attempt_count,
+                                ChatRunFinalization.updated_at,
+                            ).where(ChatRunFinalization.run_id.in_(chunk)))).all()
+                        fingerprints.update({row[0]: tuple(row[1:]) for row in rows})
+                        fingerprints.update({f"call:{row[0]}": tuple(row[1:]) for row in calls})
+                    # Collected across every chunk first, then notified together, so a
+                    # single polling pass still wakes all waiters it can see.
                     for run_id in ids:
                         observation = self.observations.get(run_id)
                         if observation is not None:
