@@ -516,25 +516,31 @@ async def process_call_session(session_factory, claim):
         rest = chat_svc._rest()
         # The remote send is a network wait, not database occupancy. It is its own
         # phase so the reduced report never charges it to a DB stage.
+        # Each stage is also published to the waiters on this call, which is how a
+        # request's binding wait is attributed to the stage that actually held it.
         with command_stages.phase("http_send", command_kind="session"):
-            response = await rest.post(
-                rest.session_path(request["character_uid"], request["stage_uid"]),
-                member_id=request["member_id"],
-                extra_headers={"Idempotency-Key": claim.idempotency_key},
-                json=request["body"],
-            )
+            with command_stages.session_command_stage(claim.call_id, "session_http"):
+                response = await rest.post(
+                    rest.session_path(request["character_uid"], request["stage_uid"]),
+                    member_id=request["member_id"],
+                    extra_headers={"Idempotency-Key": claim.idempotency_key},
+                    json=request["body"],
+                )
         if response is None or response.status_code not in (200, 201):
             return await _session_retry(session_factory, claim, "SESSION_UNAVAILABLE")
         body = response.json()
         run_id = body.get("runId") or (body.get("run") or {}).get("runId")
-        identity = await chat_svc.resolve_run_identity(request["member_id"], request["character_id"], run_id) if run_id else None
+        with command_stages.phase("http_send", command_kind="session", reason="identity_lookup"):
+            with command_stages.session_command_stage(claim.call_id, "identity_lookup"):
+                identity = await chat_svc.resolve_run_identity(request["member_id"], request["character_id"], run_id) if run_id else None
         if identity is None:
             return await _session_retry(session_factory, claim, "SESSION_IDENTITY_UNAVAILABLE")
         with command_stages.phase("settlement_commit", command_kind="session"):
-            async with _session(session_factory) as db:
-                result = await call_session.finish_call_session_bind(db, claim=claim, identity=identity, now=now())
-                await db.commit()
-                return result
+            with command_stages.session_command_stage(claim.call_id, "binding_commit"):
+                async with _session(session_factory) as db:
+                    result = await call_session.finish_call_session_bind(db, claim=claim, identity=identity, now=now())
+                    await db.commit()
+                    return result
     except asyncio.CancelledError:
         raise
     except Exception as exc:
@@ -802,14 +808,14 @@ async def wait_for_pair(
             return False
         # This request is now waiting for an earlier run of the same pair to
         # finish settling, which is a different reason from opening its own run.
-        command_stages.mark_binding_reason("previous_end_barrier")
         try:
-            async with worker.observe(run_id, purpose=purpose) as observation:
-                changed = observation.changed
-                # Subscribe before the second read to close the completion race.
-                if await _pending_run(session_factory, member_id, character_id) != run_id:
-                    continue
-                await asyncio.wait_for(changed.wait(), max(0, deadline - time.monotonic()))
+            with command_stages.binding_wait("previous_call_barrier"):
+                async with worker.observe(run_id, purpose=purpose) as observation:
+                    changed = observation.changed
+                    # Subscribe before the second read to close the completion race.
+                    if await _pending_run(session_factory, member_id, character_id) != run_id:
+                        continue
+                    await asyncio.wait_for(changed.wait(), max(0, deadline - time.monotonic()))
         except TimeoutError:
             return await _pending_run(session_factory, member_id, character_id) is None
         except CapacityExceeded as exc:
@@ -1047,8 +1053,10 @@ async def wait_for_call_session(session_factory, *, member_id, character_id, cal
         return run_id
     deadline = time.monotonic() + timeout_seconds
     # This request is waiting for the API-owned session request to bind a run to
-    # this call, not for an earlier run's end barrier.
-    command_stages.mark_binding_reason("call_session_bind")
+    # this call, not for an earlier run's end barrier. Which part of that command
+    # it actually waited on is measured from the command's own published stages
+    # when the wait ends, so the split is durations and not one sample.
+    binding_started_ns = time.monotonic_ns()
     try:
         async with worker.observe(f"call:{call_id}", purpose="session") as observation:
             while True:
@@ -1068,3 +1076,5 @@ async def wait_for_call_session(session_factory, *, member_id, character_id, cal
         if run_id:
             return run_id
         raise _observer_capacity_error() from exc
+    finally:
+        command_stages.absorb_session_wait(call_id, started_ns=binding_started_ns)

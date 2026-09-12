@@ -62,11 +62,26 @@ NESTED_PARENTS = {name: "phase" for name in NESTED_SPANS}
 COMMAND_KINDS = ("session", "end", "check")
 REQUEST_OWNER_SEGMENTS = ("preparation", "binding", "upstream", "stream", "cleanup")
 REJECTION_SEGMENTS = REQUEST_OWNER_SEGMENTS + ("unknown",)
-# Why one request owner sat in binding wait. `previous_end_barrier` is the wait
-# for an earlier run of the same pair to finish settling; `call_session_bind` is
-# the wait for the API-owned session request to bind a run to this call. Anything
-# else is ordinary run opening.
-BINDING_REASONS = ("run_open", "previous_end_barrier", "call_session_bind")
+# Why one request owner sat in binding wait, decomposed far enough to name an
+# owner. `previous_call_barrier` is the wait for an earlier run of the same pair
+# to finish settling. The other four split what R00 recorded as one undivided
+# `call_session_bind`: `session_due` is time the session command was not
+# executing at all (never claimed, between attempts, or backing off) and belongs
+# to API dispatch; `session_http` and `identity_lookup` are remote waits on Chat;
+# `binding_commit` is this API's own bind transaction. Anything else is ordinary
+# run opening.
+BINDING_REASONS = (
+    "run_open",
+    "previous_call_barrier",
+    "session_due",
+    "session_http",
+    "identity_lookup",
+    "binding_commit",
+)
+# The stages a session command publishes about itself so that requests waiting on
+# a different task can attribute their own wait to measured time rather than to
+# whatever the command happened to be doing when they last looked.
+SESSION_COMMAND_STAGES = ("session_http", "identity_lookup", "binding_commit")
 OUTCOMES = ("ok", "error", "timeout", "cancelled", "rejected")
 IDENTITY_FIELDS = ("request_id", "call_id", "run_id", "operation_id", "attempt")
 DUE_AT_SOURCES = ("database_default_now", "observed_eligible", "committed_transition", "unknown")
@@ -81,7 +96,10 @@ _session_span: ContextVar[dict | None] = ContextVar("command_stage_session", def
 # parent_phase=None and is reported as unattributed rather than being charged to
 # a command it does not belong to.
 _current_phase: ContextVar[str | None] = ContextVar("command_stage_current_phase", default=None)
-_binding_reason: ContextVar[str | None] = ContextVar("command_stage_binding_reason", default=None)
+# Measured nanoseconds per binding reason for the request owner running in this
+# context. A duration, never a sample: a reason is only credited with time it was
+# actually observed to hold.
+_binding_waits: ContextVar[dict | None] = ContextVar("command_stage_binding_waits", default=None)
 _installed: set[int] = set()
 _pool_instrumented = False
 _UNSET = object()
@@ -91,6 +109,12 @@ _UNSET = object()
 # monotonic integer per identity.
 _FIRST_REQUEST_LIMIT = 20_000
 _first_requests: "OrderedDict[tuple[str, object], int]" = OrderedDict()
+# What each call's session command was doing, published by the dispatch consumer
+# that runs it and read by the requests waiting on that call. Bounded in both
+# directions: a finite number of calls, a finite number of attempts per call.
+_SESSION_PROGRESS_LIMIT = 4_096
+_SESSION_STAGE_LIMIT = 32
+_session_progress: "OrderedDict[object, deque]" = OrderedDict()
 
 
 def current_phase() -> str | None:
@@ -147,6 +171,11 @@ def _known(values: dict) -> dict:
 def bind(**values) -> None:
     """Replace this task's identity. Unsupplied fields stay null, never invented."""
     _identity.set({**_blank(), **_known(values)})
+    # A new command or request starts a new binding accounting. Carrying the
+    # previous one over would credit this owner with another owner's wait. The
+    # dictionary is installed now rather than on first use so that a helper
+    # awaited in a child task still accumulates into the owner that spawned it.
+    _binding_waits.set({})
 
 
 def rebind(**values) -> None:
@@ -305,21 +334,109 @@ def emit_nested(span: str, *, started_ns: int, ended_ns: int | None, parent_phas
         )
 
 
-def mark_binding_reason(reason: str) -> None:
-    """Name why this request owner is waiting to be bound.
+def add_binding_wait(reason: str, nanoseconds: int) -> None:
+    """Credit one binding reason with time this owner was measured waiting on it.
 
-    The first specific reason wins: a request that waits on an earlier run's end
-    barrier and then opens a run is attributed to the barrier it actually waited
-    on, not to the step that followed it.
+    Reasons accumulate rather than compete, so an owner that waits on an earlier
+    call's barrier and then on its own session bind reports both. A reason that
+    was never measured stays absent instead of appearing as a zero.
     """
     if reason not in BINDING_REASONS:
         raise ValueError("unknown binding reason")
-    if _binding_reason.get() is None:
-        _binding_reason.set(reason)
+    if nanoseconds <= 0:
+        return
+    waits = _binding_waits.get()
+    if waits is None:
+        waits = {}
+        _binding_waits.set(waits)
+    waits[reason] = waits.get(reason, 0) + int(nanoseconds)
+
+
+@contextmanager
+def binding_wait(reason: str):
+    """Measure one stretch of binding wait against `reason`."""
+    if reason not in BINDING_REASONS:
+        raise ValueError("unknown binding reason")
+    started_ns = time.monotonic_ns()
+    try:
+        yield
+    finally:
+        add_binding_wait(reason, time.monotonic_ns() - started_ns)
+
+
+def binding_breakdown() -> dict:
+    """Milliseconds per reason for this owner, in declaration order."""
+    waits = _binding_waits.get() or {}
+    return {reason: waits[reason] / 1e6 for reason in BINDING_REASONS if reason in waits}
 
 
 def binding_reason() -> str:
-    return _binding_reason.get() or "run_open"
+    """The reason that held this owner longest, not the one it last looked at.
+
+    A single label cannot describe a wait that moved through several stages, so
+    it names the dominant one and `binding_breakdown()` carries the rest. Ties go
+    to the earlier reason in `BINDING_REASONS`, which keeps the answer stable.
+    """
+    waits = _binding_waits.get() or {}
+    if not waits:
+        return "run_open"
+    return max(waits, key=lambda reason: (waits[reason], -BINDING_REASONS.index(reason)))
+
+
+def _session_stages(call_id):
+    stages = _session_progress.get(call_id)
+    if stages is None:
+        stages = deque(maxlen=_SESSION_STAGE_LIMIT)
+        _session_progress[call_id] = stages
+        while len(_session_progress) > _SESSION_PROGRESS_LIMIT:
+            _session_progress.popitem(last=False)
+    else:
+        _session_progress.move_to_end(call_id)
+    return stages
+
+
+@contextmanager
+def session_command_stage(call_id, stage: str):
+    """Publish, for waiters on this call, what its session command is doing now.
+
+    Registry only: the command's own duration is already a phase record, and
+    emitting it twice would let a reducer count the same wall time twice.
+    """
+    if stage not in SESSION_COMMAND_STAGES:
+        raise ValueError("unknown session command stage")
+    entry = [stage, time.monotonic_ns(), None]
+    _session_stages(call_id).append(entry)
+    try:
+        yield
+    finally:
+        entry[2] = time.monotonic_ns()
+
+
+def absorb_session_wait(call_id, *, started_ns: int) -> None:
+    """Split one request's wait for a call binding by what the command was doing.
+
+    Overlap is computed against measured stage intervals, so this is a duration
+    decomposition and not a sample taken at one instant. Whatever the window is
+    not covered by a published stage is time the command was not executing, which
+    is `session_due` and belongs to API dispatch rather than to Chat.
+
+    Stages of one call do not normally overlap, because one lease owner runs them
+    in order. An expired lease can put two attempts on the same call, and then the
+    overlapping time is credited to both reasons and the negative remainder is
+    dropped rather than subtracted from `session_due`. The result stays an
+    attribution of the wait, not an exact partition of it.
+    """
+    ended_ns = time.monotonic_ns()
+    window = ended_ns - started_ns
+    if window <= 0:
+        return
+    covered = 0
+    for stage, stage_started_ns, stage_ended_ns in _session_progress.get(call_id, ()):
+        overlap = min(ended_ns, stage_ended_ns or ended_ns) - max(started_ns, stage_started_ns)
+        if overlap > 0:
+            add_binding_wait(stage, overlap)
+            covered += overlap
+    add_binding_wait("session_due", window - covered)
 
 
 def note_first_request() -> None:
@@ -570,7 +687,8 @@ def reset() -> None:
     _records.clear()
     _dropped = 0
     _identity.set(None)
-    _binding_reason.set(None)
+    _binding_waits.set(None)
+    _session_progress.clear()
     _first_requests.clear()
 
 

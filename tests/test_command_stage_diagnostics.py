@@ -138,14 +138,23 @@ def test_a_deadline_outside_this_process_stays_unknown_not_reconstructed():
     assert row["exceeds_request_deadline"] is None
 
 
-def test_the_first_specific_binding_reason_wins_over_a_later_step():
+def test_the_binding_reason_is_the_measured_dominant_one_not_the_first_seen():
+    """R03 replaced first-reason-wins with measured time per reason.
+
+    A wait that moves through several stages has no single true label, so the
+    reasons accumulate and the longest one names the segment.
+    """
     d = diag()
     assert d.binding_reason() == "run_open"
-    d.mark_binding_reason("previous_end_barrier")
-    d.mark_binding_reason("call_session_bind")
-    assert d.binding_reason() == "previous_end_barrier"
+    d.add_binding_wait("previous_call_barrier", 3_000_000)
+    d.add_binding_wait("session_http", 9_000_000)
+    d.add_binding_wait("previous_call_barrier", 1_000_000)
+    assert d.binding_reason() == "session_http"
+    assert d.binding_breakdown() == {
+        "previous_call_barrier": 4.0, "session_http": 9.0,
+    }
     with pytest.raises(ValueError):
-        d.mark_binding_reason("private-reason")
+        d.add_binding_wait("private-reason", 1)
 
 
 def test_an_expired_lease_retry_is_a_separate_attempt():
@@ -319,8 +328,8 @@ def test_the_binding_segment_names_why_the_owner_waited():
         capacity = StreamCapacity(2)
         lease = await capacity.acquire_request()
         await lease.enter_binding_wait()
-        # The worker marks this when it actually waits on an earlier run's barrier.
-        d.mark_binding_reason("previous_end_barrier")
+        # The worker measures this while it waits on an earlier call's barrier.
+        d.add_binding_wait("previous_call_barrier", 5_000_000)
         stream = await lease.promote_to_stream()
         await stream.aclose()
 
@@ -329,7 +338,8 @@ def test_the_binding_segment_names_why_the_owner_waited():
         row for row in d.drain()
         if row.get("segment") == "binding" and row["event"] == "command_stage_nested"
     )
-    assert binding["reason"] == "previous_end_barrier"
+    assert binding["reason"] == "previous_call_barrier"
+    assert binding["reason_ms"] == {"previous_call_barrier": 5.0}
 
 
 def test_the_five_segments_partition_the_owner_lifetime_without_overlapping():

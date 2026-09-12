@@ -225,6 +225,17 @@ class StreamCapacity:
         The binding segment also names why this owner waited, because a wait on an
         earlier run's end barrier and a wait for this call's own session bind are
         different problems with different owners.
+
+        The reason is the stage that held the owner longest and `reason_ms` carries
+        the whole measured split, so a reader never has to infer a cause from one
+        instant. Reasons that were never measured are absent rather than zero, and
+        their total may be shorter than the segment when part of the wait was not
+        attributable to any of them.
+
+        The total can also exceed the segment. An expired lease lets two attempts
+        on one call publish overlapping stages, and the overlap is credited to
+        both reasons while the leftover is clamped away. Read the split as an
+        attribution of this segment, not as an exact partition of it.
         """
         ended_ns = time.monotonic_ns()
         preparation_end = (
@@ -240,6 +251,7 @@ class StreamCapacity:
                 "request_owner", parent_phase=None, segment="binding",
                 started_ns=lease._binding_started_ns, ended_ns=ended_ns, outcome=outcome,
                 reason=command_stages.binding_reason(),
+                reason_ms=command_stages.binding_breakdown(),
             )
 
     def _record(

@@ -88,6 +88,39 @@ async def test_binding_wait_never_spends_stream_capacity_or_rejects():
 
 
 @pytest.mark.asyncio
+async def test_a_binding_owner_keeps_its_ownership_and_publishes_why_it_waited():
+    """A finer binding reason must not move the owner out of the request limit.
+
+    The wait is attributed by measured time, so an owner that waited on an
+    earlier call's barrier and then on its own session bind reports both and is
+    named after the longer one. It stays one owner throughout.
+    """
+    from app.services.common import command_stages
+
+    command_stages.reset()
+    command_stages.bind(request_id="request-1", call_id=7)
+    capacity = StreamCapacity(limit=2)
+    lease = await capacity.acquire_request()
+    await lease.enter_binding_wait()
+    command_stages.add_binding_wait("previous_call_barrier", 2_000_000)
+    command_stages.add_binding_wait("session_due", 8_000_000)
+    assert capacity.request_owners == 1 and capacity.binding_waiters == 1
+    stream = await lease.promote_to_stream()
+    assert capacity.request_owners == 1 and capacity.binding_waiters == 0
+    await stream.aclose()
+    assert capacity.request_owners == 0
+
+    binding = next(
+        row for row in command_stages.drain()
+        if row["event"] == "command_stage_nested" and row.get("segment") == "binding"
+    )
+    assert binding["call_id"] == 7 and binding["request_id"] == "request-1"
+    assert binding["reason"] == "session_due"
+    assert binding["reason_ms"] == {"previous_call_barrier": 2.0, "session_due": 8.0}
+    command_stages.reset()
+
+
+@pytest.mark.asyncio
 async def test_promote_transfers_single_owner_and_all_closes_are_idempotent():
     """A non-atomic promotion can double-return or briefly add an owner."""
     capacity = StreamCapacity(limit=1)
