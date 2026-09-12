@@ -15,10 +15,15 @@ takes its own permit instead of inheriting one.
 from __future__ import annotations
 
 import asyncio
+import logging
 from contextlib import asynccontextmanager
 from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Literal
+
+from app.services.common import session_cleanup
+
+logger = logging.getLogger(__name__)
 
 DbWorkRole = Literal["foreground", "background"]
 ROLES: tuple[DbWorkRole, ...] = ("foreground", "background")
@@ -63,14 +68,25 @@ class DbWorkBudget:
         self.active = {"foreground": 0, "background": 0}
         self.waiting = {"foreground": 0, "background": 0}
         self.max_observed = {"foreground": 0, "background": 0}
+        # A close that had to be recovered by an invalidate discarded a physical
+        # connection. Counting it is how a wedged close can be told apart from
+        # ordinary latency while a load run is happening.
+        self.close_failed = 0
         self._loop = None
         self._semaphores: dict = {}
 
     def _slots(self):
-        """Semaphores belong to one event loop; a new loop starts a new count.
+        """Semaphores belong to one event loop; a new loop gets new semaphores.
 
         The process runs a single loop, but a long-lived budget object must not
-        hand a waiter from a finished loop to the next one.
+        hand a waiter from a finished loop to the next one. Counters are a
+        different matter. An owner that outlived the old loop is still holding a
+        physical connection, so its count carries over instead of being zeroed;
+        zeroing it would report a connection as free while the driver still owns
+        it. Waiters do not carry over, because a waiter parked on a finished loop
+        can never be resumed. Two loops running at the same time are outside this
+        contract: a carried owner releases the semaphore it acquired, not the new
+        one, so the new loop's cap is not enforced against it.
         """
         loop = asyncio.get_running_loop()
         if self._loop is not loop:
@@ -79,9 +95,8 @@ class DbWorkBudget:
                 role: asyncio.Semaphore(limit) if limit else None
                 for role, limit in self.limits.items()
             }
-            for counter in (self.active, self.waiting, self.max_observed):
-                for role in counter:
-                    counter[role] = 0
+            for role in self.waiting:
+                self.waiting[role] = 0
         return self._semaphores
 
     @property
@@ -119,6 +134,9 @@ class DbWorkBudget:
             "waiting": dict(self.waiting),
             "max_observed": dict(self.max_observed),
             "total": self.total,
+            # Cleanup failures belong to neither share: both roles discard the
+            # connection the same way, so this is a process counter.
+            "session_cleanup": {"close_failed": self.close_failed},
         }
 
 
@@ -174,16 +192,37 @@ async def db_work_session(role: DbWorkRole | None = None, session_factory=None):
         session_factory = AsyncSessionLocal
     async with db_work_slot(role):
         session = session_factory()
+        interrupted = False
+        body_cancelled = False
         try:
             yield session
+        except asyncio.CancelledError:
+            body_cancelled = interrupted = True
+            raise
+        except TimeoutError:
+            interrupted = True
+            raise
         finally:
-            await asyncio.shield(_close(session))
+            # Not a bare shield: a shield keeps the close itself from being
+            # cancelled but lets this task leave before the close finishes, which
+            # is exactly how the permit used to come back early.
+            await session_cleanup.drain(
+                _close(session, interrupted=interrupted), cancelled=body_cancelled
+            )
 
 
-async def _close(session):
-    try:
-        await session.close()
-    except Exception:
-        # A connection that cannot be closed cleanly must not be returned to the
-        # pool while its permit is released; drop it instead.
-        await session.invalidate()
+async def _close(session, *, interrupted: bool):
+    from app.config import get_settings
+
+    # The request path reports a recovered close failure rather than raising it:
+    # a request that already committed should not become a 500 because its own
+    # cleanup needed an invalidate. The connection is discarded either way.
+    failure = await session_cleanup.close_session(
+        session,
+        interrupted=interrupted,
+        timeout=get_settings().db_cleanup_timeout_seconds,
+        propagate_failure=False,
+    )
+    if failure is not None:
+        budget().close_failed += 1
+        logger.warning("db_work.close_failed error_type=%s", type(failure).__name__)

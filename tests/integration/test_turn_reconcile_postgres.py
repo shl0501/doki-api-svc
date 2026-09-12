@@ -50,23 +50,29 @@ async def test_sweep_deadline_drains_postgres_statement_before_reclaim(
     owner = asyncio.create_task(
         retrieval.reconcile_turns_detailed(pg_factory, turn_ids=[turn_id], strict=False)
     )
-    await asyncio.wait_for(entered.wait(), 1)
+    await asyncio.wait_for(entered.wait(), 5)
     filters = schedule.conditions(turn_ids=[turn_id])
     assert not await schedule.claim(pg_factory, filters, targeted=True)
-    result = await asyncio.wait_for(owner, 1)
+    result = await asyncio.wait_for(owner, 5)
     assert result.unfinished and result.next_due is None
     assert drained.is_set() and not after_cancel
     assert not await schedule.claim(pg_factory, filters, targeted=True)
+    monkeypatch.setattr(retrieval, "persist_terminal_attempt", real_persist)
+    # The 60 ms fault window above proves cancellation and lease exclusion.
+    # Healthy recovery needs a separate finite budget, not that injected deadline.
+    monkeypatch.setattr(schedule, "execution_seconds", lambda: 1.0)
+    # What this pins is an order, not a duration: the cancelled owner drained its
+    # PostgreSQL statement before returning, so the lease is the only thing left
+    # to expire. Polling for PostgreSQL's own clock keeps a loaded machine from
+    # turning that order into a failure, which one margin sleep used to do.
     async with pg_factory() as db:
         turn = await db.get(ChatStreamTurn, turn_id)
-        lease_until = turn.reconcile_lease_until
-    await asyncio.sleep(
-        max(0, (lease_until - datetime.now(UTC)).total_seconds()) + 0.02
-    )
-    monkeypatch.setattr(retrieval, "persist_terminal_attempt", real_persist)
-    assert not (
-        await retrieval.reconcile_turns_detailed(pg_factory, turn_ids=[turn_id])
-    ).unfinished
+        assert turn.reconcile_lease_until is not None
+    async with asyncio.timeout(10):
+        while (
+            await retrieval.reconcile_turns_detailed(pg_factory, turn_ids=[turn_id])
+        ).unfinished:
+            await asyncio.sleep(0.02)
 
 
 async def test_closure_barrier_serializes_admission_and_fences_prebind_owner(

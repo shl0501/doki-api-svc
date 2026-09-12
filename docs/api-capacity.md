@@ -56,6 +56,18 @@ DB 연결은 하나의 pool을 요청 몫(foreground)과 고정 배경 작업 �
 
 permit은 session을 열기 전에 받고 rollback·close·drain이 끝난 뒤 돌려준다. 취소된 본문이 permit만 반납하고 checkout을 남기는 일이 없다. permit은 task가 아니라 session에 속한다. 기존 session을 넘겨받은 helper는 permit을 다시 얻지 않고, 자기 session을 여는 child task는 부모의 permit을 물려받지 않고 자기 permit을 받는다. 역할은 실행 문맥이 정한다. 요청 경로가 기본이고 고정 loop(`_run`, 완료 소비자, ACK, 이벤트 소비자, 복구)만 진입점에서 background를 선언한다. 원격 HTTP 대기는 기존 REST lane이, 고정 작업 수는 고정 task 수가 계속 관리하며 DB permit은 DB 단계에만 걸린다.
 
+정리 대기는 `app/services/common/session_cleanup.py`의 공통 drain 하나로 수행한다. drain은 정리를 자기 task로 소유하고, 그 task가 끝날 때까지 도착한 취소를 모두 흡수한 뒤 마지막에 `CancelledError`를 다시 올린다. `asyncio.shield` 한 번으로는 부족하다. shield는 안쪽 close가 취소되는 것만 막고 바깥 task가 close 완료 전에 빠져나가는 것은 막지 못하므로, 그 순간 permit·lease·slot이 드라이버가 아직 연결을 쥔 채로 반환된다. 첫 취소든 정리 대기 중의 두 번째 취소든 결과는 같다.
+
+정리는 같은 `session_cleanup.close_session`이 수행하며 다리(leg)가 둘이다. **본문이 취소되거나 마감을 넘긴 경우에는 close를 건너뛰고 바로 invalidate한다.** 방금 취소된 커서를 쥔 세션을 close하는 것이 정확히 걸리기 쉬운 경우이기 때문이며, worker가 원래 하던 방식과 같다. 그렇지 않은 경우에만 close를 시도하고, 실패하면 invalidate로 연결을 버린다.
+
+**`DB_CLEANUP_TIMEOUT_SECONDS`는 정리 전체가 아니라 각 다리를 따로 제한한다.** 취소된 본문은 다리를 하나만 쓰므로 이 값 안에서 끝난다. close가 실패해 invalidate로 넘어가는 경우에는 다리를 둘 쓰므로 **최악의 경우 이 값의 두 배**가 걸릴 수 있다. 실패한 close는 성공으로 표시하지 않는다. invalidate까지 실패하면 그 예외를 올려 불확실한 연결을 닫힌 것으로 보고하지 않는다.
+
+close 실패를 예외로 올릴지 여부는 호출자가 명시한 정책(`propagate_failure`)이다. worker는 올린다. 깨진 정리가 polling loop에 평범한 재시도 가능 오류처럼 보이면 안 되기 때문이다. 요청 경로는 올리지 않는다. 이미 commit에 성공한 요청이 자기 정리 문제로 500이 되면 안 되기 때문이며, 대신 예외를 돌려받아 기록하고 `session_cleanup.close_failed`로 센다. 어느 쪽이든 연결은 pool로 돌아가지 않고 버려진다.
+
+`GET /internal/capacity`의 `db_work.session_cleanup.close_failed`가 그 누적 수다. **부하 중 걸린 close를 평범한 지연과 구분하려면 이 값을 먼저 봐야 한다.**
+
+budget 객체는 event loop보다 오래 산다. loop가 바뀌면 semaphore는 새로 만든다. 끝난 loop에 걸린 대기자는 다시 깨울 수 없기 때문이다. 반면 counter는 무조건 초기화하지 않는다. 이전 loop의 소유자가 아직 물리 연결을 쥐고 있으면 그 수를 이어받는다. 초기화하면 드라이버가 연결을 쥔 상태를 비어 있는 것으로 보고하게 된다. 대기자 수만 0으로 되돌린다. 두 loop를 동시에 돌리는 것은 지원 계약 밖이며, 이어받은 소유자는 자기가 얻은 semaphore를 반환하므로 새 loop의 상한에 반영되지 않는다.
+
 고정 loop 수를 DB 연결 수의 강제 최소값으로 보던 검증은 없앴다. loop는 DB 단계에서만 연결을 잡으므로, 남은 요구는 혼합 프로세스가 양쪽 역할에 쓸 수 있는 몫을 남기는 것뿐이다.
 
 완료 반영 트랜잭션은 operation·run·회원·캐릭터·단계·요청 버전·digest를 확인한 뒤 관계 진행, 통화 종료, 중복 방지 결과와 ACK 의도를 함께 저장한다. 비즈니스 반영 커밋 뒤 ACK 전에 프로세스가 끝나도 새 token으로 재전달된 결과는 효과를 반복하지 않고 정확한 ACK만 보낸다. 이전 token이나 version은 ACK할 수 없다.
@@ -91,7 +103,7 @@ HTTP 취소는 관찰만 해제한다. 이미 시작한 짧은 DB 연산과 세�
 | `DB_STATEMENT_TIMEOUT_SECONDS` | 5 | PostgreSQL의 각 SQL 실행 제한이며 연결 시 `statement_timeout`으로 적용한다. |
 | `DB_LOCK_TIMEOUT_SECONDS` | 2 | PostgreSQL의 잠금 대기 제한이며 연결 시 `lock_timeout`으로 적용한다. |
 | `DB_COMMAND_TIMEOUT_SECONDS` | 6 | asyncpg 명령의 클라이언트 제한으로 네트워크 응답 대기도 포함한다. |
-| `DB_CLEANUP_TIMEOUT_SECONDS` | 8 | 정산 세션의 close와 실패 후 invalidate를 각각 제한한다. |
+| `DB_CLEANUP_TIMEOUT_SECONDS` | 8 | 세션 정리의 각 다리를 따로 제한한다. close와 실패 후 invalidate가 각각 이 값을 받으므로 최악의 경우 두 배가 걸린다. 취소된 본문은 invalidate 한 다리만 쓴다. |
 | `CALL_FINALIZATION_DB_TIMEOUT_SECONDS` | 15 | 정산의 각 DB 명령 및 DB 세션 전체에 각각 적용한다. |
 
 모든 값은 양수이며 유한해야 한다. 서버 SQL·잠금 제한은 최소 1ms다. 잠금 제한은 SQL 제한 이하, SQL 제한은 클라이언트 명령 제한 미만이어야 한다. 정산 DB 제한은 풀 대기 + 연결 + 클라이언트 명령 제한보다 커야 한다. 정리 제한은 명령 제한에 asyncpg 어댑터의 연결 종료 여유 2초를 더한 값 이상이어야 한다. 관계가 맞지 않으면 앱 설정을 거절한다. 앱의 PostgreSQL 런타임 엔진에 직접 적용하므로 운영 서버의 미확인 기본값에 의존하지 않는다. 기존 풀 크기 5개와 추가 연결 10개는 유지한다. migration용 동기 엔진은 이 설정을 사용하지 않는다.

@@ -6,6 +6,7 @@ import uuid
 
 import pytest
 import pytest_asyncio
+from sqlalchemy import event
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError, TimeoutError as PoolTimeoutError
 from sqlalchemy.ext.asyncio import async_sessionmaker
@@ -192,3 +193,98 @@ async def test_a_cancelled_statement_returns_its_permit_and_its_connection(split
     assert budget.active["background"] == 0
     assert deadline_pool_checkedout(factory) == 0
 
+
+class GatedCleanupSession:
+    """A real session whose cleanup is held open long enough to cancel again.
+
+    Everything else is the genuine AsyncSession, so the statement, its native
+    cancellation and the pool's checkin are all real. Only the moment cleanup
+    finishes is under the test's control, which is what makes the second
+    cancellation land inside the cleanup instead of near it. Both legs are gated
+    because a cancelled body goes straight to invalidate and never calls close.
+    """
+
+    def __init__(self, session):
+        self._session = session
+        self.cleanup_started = asyncio.Event()
+        self.allow_cleanup = asyncio.Event()
+
+    def __getattr__(self, name):
+        return getattr(self._session, name)
+
+    async def _gate(self):
+        self.cleanup_started.set()
+        await self.allow_cleanup.wait()
+
+    async def close(self):
+        await self._gate()
+        await self._session.close()
+
+    async def invalidate(self):
+        await self._gate()
+        await self._session.invalidate()
+
+
+async def test_a_cancelled_statement_checks_the_connection_in_before_the_permit(split_pool):
+    """Order, not just the end state: the pool gets the connection back first.
+
+    Cancelling once is not enough to show the defect, because the first
+    cancellation has already been delivered by the time cleanup starts. The
+    second cancellation is the one that used to let the owner leave while the
+    driver still held the connection, so the permit came back first.
+    """
+    budget, factory = split_pool
+    engine = factory.kw["bind"]
+    permits_at_checkin = []
+    sessions = []
+
+    def record(*_):
+        permits_at_checkin.append(budget.active["background"])
+
+    def gated():
+        sessions.append(GatedCleanupSession(factory()))
+        return sessions[-1]
+
+    event.listen(engine.sync_engine, "checkin", record)
+    started = asyncio.Event()
+
+    async def work():
+        async with budgets.db_work_session("background", gated) as db:
+            started.set()
+            await db.execute(text("SELECT pg_sleep(30)"))
+
+    try:
+        task = asyncio.create_task(work())
+        await asyncio.wait_for(started.wait(), 2)
+        await asyncio.sleep(0.05)
+        task.cancel()
+        await asyncio.wait_for(sessions[0].cleanup_started.wait(), 2)
+
+        task.cancel()
+        for _ in range(20):
+            await asyncio.sleep(0)
+
+        assert not task.done(), "the owner left while its cleanup was still running"
+        assert budget.active["background"] == 1, "the permit came back during cleanup"
+        # The cancelled statement already discarded its physical connection, so
+        # what the checkin listener recorded above is the ordering that matters:
+        # the permit was still held at that moment.
+        assert permits_at_checkin == [1], permits_at_checkin
+
+        sessions[0].allow_cleanup.set()
+        with pytest.raises(BaseException):
+            await asyncio.wait_for(task, 5)
+    finally:
+        event.remove(engine.sync_engine, "checkin", record)
+        # The work task may die before the gated session exists; releasing a
+        # session that was never built would mask the real failure.
+        if sessions:
+            sessions[0].allow_cleanup.set()
+
+    assert permits_at_checkin, "the connection never returned to the pool"
+    assert all(held == 1 for held in permits_at_checkin), (
+        "the permit was returned before the connection was checked in: "
+        f"{permits_at_checkin}"
+    )
+    assert budget.active["background"] == 0
+    assert deadline_pool_checkedout(factory) == 0

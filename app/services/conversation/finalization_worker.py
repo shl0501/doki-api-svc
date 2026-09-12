@@ -17,6 +17,7 @@ from sqlalchemy import select
 from app.config import get_settings
 from app.services.common.capacity import BoundedBudget, CapacityExceeded, capacity_scope
 from app.services.common import command_stages
+from app.services.common import session_cleanup
 from app.services.common.lane_sizing import execution_lane_slots
 from app.models.chatting.chat_run_finalization import ChatRunFinalization
 from app.models.chatting.video_chatting import VideoChatting
@@ -113,21 +114,17 @@ class _SessionOperations:
 
 
 async def _close_session(db, interrupted):
-    timeout = get_settings().db_cleanup_timeout_seconds
-    if interrupted:
-        async with asyncio.timeout(timeout):
-            await db.invalidate()
-        return
-    try:
-        async with asyncio.timeout(timeout):
-            await db.close()
-    except Exception:
-        # A failed/timed-out rollback must not return an uncertain connection.
-        # The asyncpg adapter terminates invalidated connections after at most
-        # its 2s graceful-close allowance, including on cancellation.
-        async with asyncio.timeout(timeout):
-            await db.invalidate()
-        raise
+    # The runner propagates a recovered close failure: a broken cleanup must not
+    # reach the polling loop looking like an ordinary retryable error. A failed
+    # or timed-out rollback must not return an uncertain connection either; the
+    # asyncpg adapter terminates invalidated connections after at most its 2s
+    # graceful-close allowance, including on cancellation.
+    await session_cleanup.close_session(
+        db,
+        interrupted=interrupted,
+        timeout=get_settings().db_cleanup_timeout_seconds,
+        propagate_failure=True,
+    )
 
 
 @asynccontextmanager
@@ -172,26 +169,15 @@ async def _drained_session(session_factory):
         # A cancelled driver read may retain an unfinished cursor even after
         # rollback (notably SQLite). Discard its physical connection rather than
         # return that uncertain connection to the pool.
-        closing = asyncio.create_task(_close_session(db, interrupted))
         # Cleanup failure must never turn a canceled runner into an ordinary
         # retryable failure that its polling loop would swallow and continue.
-        cancelled = body_cancelled
-        while not closing.done():
-            try:
-                await asyncio.shield(closing)
-            except asyncio.CancelledError:
-                cancelled = True
-            except Exception:
-                break
-        try:
-            closing.result()
-        except Exception as exc:
-            if cancelled:
-                logger.warning("finalization.cleanup_failed error_type=%s", type(exc).__name__)
-            raise
-        finally:
-            if cancelled:
-                raise asyncio.CancelledError
+        await session_cleanup.drain(
+            _close_session(db, interrupted),
+            cancelled=body_cancelled,
+            on_error=lambda exc: logger.warning(
+                "finalization.cleanup_failed error_type=%s", type(exc).__name__
+            ),
+        )
 
 
 async def _retry(session_factory, claim, code, *, next_due=None):

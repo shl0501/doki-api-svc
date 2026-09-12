@@ -56,10 +56,10 @@ async def test_sweep_deadline_drains_current_db_work_before_lease_recovery(db_se
     monkeypatch.setattr(retrieval if slow_phase == "persist" else schedule,
                         "persist_terminal_attempt" if slow_phase == "persist" else "defer", slow_operation)
     old = asyncio.create_task(retrieval.reconcile_turns_detailed(db_session_factory, turn_ids=[turn_id], strict=False))
-    await asyncio.wait_for(entered.wait(), 1)
+    await asyncio.wait_for(entered.wait(), 5)
     filters = schedule.conditions(turn_ids=[turn_id])
     assert not await schedule.claim(db_session_factory, filters, targeted=True)
-    result = await asyncio.wait_for(old, 1)
+    result = await asyncio.wait_for(old, 5)
     assert finished.is_set() and not after_cancel and result.unfinished
     assert not await schedule.claim(db_session_factory, filters, targeted=True)
     monkeypatch.setattr(retrieval, "persist_terminal_attempt", original_persist)
@@ -69,15 +69,21 @@ async def test_sweep_deadline_drains_current_db_work_before_lease_recovery(db_se
         return ready(client_id)
     monkeypatch.setattr(chat_svc, "generation_result", completed)
     assert result.next_due is None
-    async with db_session_factory() as db:
-        turn = await db.get(ChatStreamTurn, turn_id)
-        lease_until = turn.reconcile_lease_until.replace(tzinfo=timezone.utc)
-    await asyncio.sleep(max(0, (lease_until - datetime.now(timezone.utc)).total_seconds()) + 0.02)
     # The 60 ms fault window above proves cancellation and lease exclusion.
     # Healthy recovery needs a separate finite budget, not that injected deadline.
     monkeypatch.setattr(schedule, "execution_seconds", lambda: 1.0)
-    recovered = await retrieval.reconcile_turns_detailed(db_session_factory, turn_ids=[turn_id])
-    assert not recovered.unfinished
+    # What this pins is an order, not a duration: the cancelled owner's cleanup
+    # already finished above, so the lease is the only thing left to expire.
+    # Waiting for that expiry by polling keeps a loaded machine from turning the
+    # order into a failure, which is what a single margin sleep used to do.
+    async with db_session_factory() as db:
+        turn = await db.get(ChatStreamTurn, turn_id)
+        assert turn.reconcile_lease_until is not None
+    async with asyncio.timeout(10):
+        while (
+            await retrieval.reconcile_turns_detailed(db_session_factory, turn_ids=[turn_id])
+        ).unfinished:
+            await asyncio.sleep(0.02)
 
 
 async def test_closed_reconciliation_fences_new_admission_and_late_binding(db_session_factory):
