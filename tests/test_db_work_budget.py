@@ -219,6 +219,27 @@ async def test_a_single_role_process_does_not_reject_stray_work():
         budgets.install(None)
 
 
+async def test_a_request_waiting_on_settlement_holds_no_role_permit(installed):
+    """The request-scoped dependency session must never hold a share while idle.
+
+    A waiting /end holds its session for the whole request but releases its
+    connection between transactions. Budgeting that lifetime let a few waiters
+    own the entire foreground share and blocked every other request.
+    """
+    from app.db.session import get_db
+
+    generator = get_db()
+    session = await anext(generator)
+    try:
+        assert installed.active["foreground"] == 0
+        async with installed.slot("foreground"):
+            assert installed.active["foreground"] == 1
+    finally:
+        await session.close()
+        await generator.aclose()
+    assert installed.active["foreground"] == 0
+
+
 def test_every_application_checkout_goes_through_a_role():
     """No unclassified path may open a session behind the budget's back."""
     import pathlib

@@ -45,8 +45,13 @@ AsyncSessionLocal = async_sessionmaker(
 
 
 async def get_db() -> AsyncGenerator[AsyncSession, None]:
-    from app.services.common.db_work_budget import db_work_session
-
-    # Every request-scoped session is foreground work.
-    async with db_work_session("foreground", AsyncSessionLocal) as session:
+    # Deliberately unbudgeted. This session lives for the whole request, but its
+    # connection does not: SQLAlchemy returns it to the pool when each
+    # transaction ends. /end holds this session while it waits up to 45s for a
+    # settlement, so taking a role permit here would let a handful of waiting
+    # requests hold the entire foreground share while holding no connection, and
+    # every other request would block before it could write anything. Short
+    # sessions opened through db_work_session or the worker helper are where
+    # occupancy actually happens, and that is where the budget applies.
+    async with AsyncSessionLocal() as session:
         yield session
