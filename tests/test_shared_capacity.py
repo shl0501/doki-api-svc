@@ -7,6 +7,29 @@ from app.services.character import chat_svc
 from app.services.chat_stream import retrieval
 
 
+def test_unlimited_wait_mode_accepts_none():
+    from app.services.common.capacity import BoundedBudget
+
+    budget = BoundedBudget(4, max_waiters=None, wait_seconds=None)
+    assert budget.max_waiters is None
+    assert budget.wait_seconds is None
+    assert budget.snapshot()["max_waiters"] is None
+
+
+@pytest.mark.parametrize("kwargs", [
+    {"max_waiters": -1, "wait_seconds": 0.25},
+    {"max_waiters": True, "wait_seconds": 0.25},
+    {"max_waiters": 1, "wait_seconds": 0.0},
+    {"max_waiters": 1, "wait_seconds": float("inf")},
+    {"max_waiters": 1, "wait_seconds": float("nan")},
+])
+def test_still_rejects_invalid_wait_configuration(kwargs):
+    from app.services.common.capacity import BoundedBudget
+
+    with pytest.raises(ValueError):
+        BoundedBudget(4, **kwargs)
+
+
 async def test_independent_history_sweeps_share_limit_and_leave_finalization_reserve(monkeypatch):
     from app.services.common.capacity import CapacityBudgets, capacity_scope, install_budgets
 

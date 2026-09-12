@@ -32,11 +32,15 @@ class BoundedBudget:
         self,
         limit: int,
         *,
-        max_waiters: int,
-        wait_seconds: float,
+        max_waiters: int | None,
+        wait_seconds: float | None,
         name: str = "unnamed",
     ):
-        if limit < 1 or max_waiters < 0 or wait_seconds <= 0 or not math.isfinite(wait_seconds):
+        if (
+            limit < 1
+            or (max_waiters is not None and (type(max_waiters) is not int or max_waiters < 0))
+            or (wait_seconds is not None and (wait_seconds <= 0 or not math.isfinite(wait_seconds)))
+        ):
             raise ValueError("capacity requires positive limit/time and nonnegative waiters")
         self.limit = limit
         self.max_waiters = max_waiters
@@ -68,7 +72,7 @@ class BoundedBudget:
     async def _permit(self, semaphore, *, purpose=None, partition=None):
         started = time.monotonic()
         waiting = semaphore.locked()
-        if waiting and self.waiting >= self.max_waiters:
+        if waiting and self.max_waiters is not None and self.waiting >= self.max_waiters:
             self._record(started, purpose, "rejected", "capacity_queue_full")
             raise CapacityExceeded("capacity queue full")
         if waiting:
