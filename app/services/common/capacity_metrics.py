@@ -18,7 +18,7 @@ _STREAM_FIELDS = (
     'request_owners', 'preparing_requests', 'preparing_without_binding', 'binding_waiters',
     'active_streams', 'relay_retained_bytes',
 )
-_STREAM_LIMITS = ('request_owners', 'preparing_requests', 'binding_waiters', 'active_streams', 'relay_bytes')
+_STREAM_LIMITS = ('request_owners', 'preparing_requests', 'active_streams', 'relay_bytes')
 
 
 def _number(value, *, negative=False):

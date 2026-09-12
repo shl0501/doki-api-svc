@@ -123,7 +123,6 @@ async def lifespan(app: FastAPI):
             upstream = ChatSvcUpstream(client, settings)
             capacity = StreamCapacity(
                 settings.chat_stream_max_concurrent_streams,
-                binding_wait_limit=settings.chat_stream_max_binding_waiters,
                 preparing_limit=settings.chat_stream_max_preparing_requests,
                 stream_limit=settings.chat_stream_max_active_streams,
                 relay_limits=(RelayLimits(

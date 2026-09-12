@@ -56,7 +56,7 @@ class RequestLease:
 
 class StreamCapacity:
     def __init__(
-        self, limit: int, binding_wait_limit: int | None = None, *,
+        self, limit: int, *,
         relay_limits: RelayLimits | None = None,
         preparing_limit: int | None = None,
         stream_limit: int | None = None,
@@ -66,12 +66,6 @@ class StreamCapacity:
         self._relay_budget = RelayBudget(relay_process_max_bytes)
         if limit <= 0:
             raise ValueError("limit must be greater than zero")
-        if binding_wait_limit is None:
-            binding_wait_limit = min(32, limit)
-        if binding_wait_limit <= 0:
-            raise ValueError("binding_wait_limit must be greater than zero")
-        if binding_wait_limit > limit:
-            raise ValueError("binding_wait_limit must not exceed limit")
         preparing_limit = limit if preparing_limit is None else preparing_limit
         stream_limit = limit if stream_limit is None else stream_limit
         if any(type(value) is not int or not 1 <= value <= limit for value in (preparing_limit, stream_limit)):
@@ -80,7 +74,6 @@ class StreamCapacity:
         self._stream_limit = stream_limit
         self.rejections: Counter[str] = Counter()
         self._limit = limit
-        self._binding_wait_limit = binding_wait_limit
         self._request_owners = 0
         self._binding_waiters = 0
         self._active_streams = 0
@@ -118,14 +111,6 @@ class StreamCapacity:
                 return
             if lease._phase != "request":
                 raise RuntimeError("request lease cannot enter binding wait")
-            if self._binding_waiters >= self._binding_wait_limit:
-                self._record(
-                    "binding",
-                    lease._started,
-                    "rejected",
-                    "binding_wait_capacity_full",
-                )
-                raise ChatStreamCapacityExceeded
             self._binding_waiters += 1
             lease._binding_started = time.monotonic()
             lease._phase = "binding"
@@ -238,7 +223,7 @@ class StreamCapacity:
             "binding_waiters": self.binding_waiters, "active_streams": self.active_streams,
             "relay_retained_bytes": self._relay_budget.retained_bytes,
             "limits": {"request_owners": self._limit, "preparing_requests": self._preparing_limit,
-                       "binding_waiters": self._binding_wait_limit, "active_streams": self._stream_limit,
+                       "active_streams": self._stream_limit,
                        "relay_bytes": self._relay_budget.max_bytes},
             "rejections": dict(self.rejections),
         }

@@ -26,7 +26,6 @@ class ProcessGroup:
     fd_baseline: int
     fd_limit: int
     preparing_slots: int = 0
-    binding_slots: int = 0
     active_stream_slots: int = 0
 
 
@@ -75,7 +74,7 @@ def validate_fleet_budget(groups, limits):
         for name, value in asdict(group).items():
             if name not in {'name', 'role'}:
                 _integer(value, name, 1 if name in {'replicas', 'workers', 'fd_limit'} else 0)
-        if max(group.preparing_slots, group.binding_slots, group.active_stream_slots) > group.request_slots:
+        if max(group.preparing_slots, group.active_stream_slots) > group.request_slots:
             raise ValueError('phase allocation exceeds request slots')
         if group.role == 'http' and group.control_execution_slots:
             raise ValueError('HTTP role cannot own control execution slots')

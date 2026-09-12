@@ -17,7 +17,6 @@ API는 프로세스당 하나의 ASGI 이벤트 루프와 lifespan을 기준으�
 | `CHAT_HISTORY_BATCH_ENABLED` | false | 메시지 페이지의 정본 hydration을 Chat batch endpoint로 전환한다. true일 때 point fallback은 없다. |
 | `CHAT_LIFECYCLE_COMMANDS_ENABLED` | false | 승인한 lifecycle 실행을 Chat의 영속 명령으로 전환한다. 공개 `/end` 계약은 바꾸지 않는다. |
 | `CHAT_STREAM_MAX_CONCURRENT_STREAMS` | 100 | 준비 요청과 열린 stream이 함께 사용하는 프로세스 요청 소유권 총량이다. |
-| `CHAT_STREAM_MAX_BINDING_WAITERS` | 32 | 총 소유권 안에서 run 연결을 기다리는 준비 요청의 상한이다. |
 | `CHAT_STREAM_MAX_UNFINISHED_PER_PAIR` | 64 | 회원·캐릭터별 `pending`·`streaming` 참조의 영속 상한이다. |
 
 통화 음성 replay(`app/services/conversation_voice/voice_assets.py::VoiceDeliveryClient`)는 voice-svc 배달 목록 조회와 자산 본문 읽기 각각에 짧은 예약분 permit 하나를 사용하며, opening UUID 해석과 같은 `CHAT_REST_SHORT_CONCURRENCY` 예약분과 `CHAT_REST_HTTP_MAX_CONNECTIONS` 연결 풀, 같은 `rest_client` 를 공유한다. `voice_asset_timeout_seconds` 기본값 10초는 opening 해석의 1.5초보다 훨씬 길므로 replay 가 몰리면 opening 해석의 입장 대기가 늘어난다. 자산 본문은 `voice_asset_max_bytes` 16 MiB 상한 안에서 버퍼로 받아 permit 을 오래 잡는 응답 본문을 만들지 않는다. 상한을 넘거나 전송이 실패하면 자막 폴백으로 강등하지 않고 재시도 가능한 503을 반환한다. 이 값들은 측정으로 검증한 처리량이 아니다.
@@ -178,11 +177,11 @@ HTTP replica를 1개에서 2개 또는 4개로 늘려도 durable poller 수는 �
 
 ## Phase Capacity and Fleet Startup
 
-`CHAT_STREAM_MAX_CONCURRENT_STREAMS`는 전체 요청 소유권 상한이다. `CHAT_STREAM_MAX_PREPARING_REQUESTS`와 `CHAT_STREAM_MAX_ACTIVE_STREAMS`는 준비 단계와 활성 스트림의 독립 상한이며, 생략하면 전체 상한을 따른다. 연결 대기는 기존 `CHAT_STREAM_MAX_BINDING_WAITERS`를 사용한다. 단계 전환은 같은 잠금 안에서 목적지 여유를 확인하고 기존 소유권을 이전한다. 목적지가 가득 차면 소유권을 잃거나 중복 획득하지 않고 재시도 가능한 503을 반환한다. 기본값 100은 측정으로 검증한 처리량이 아니다.
+`CHAT_STREAM_MAX_CONCURRENT_STREAMS`는 전체 요청 소유권 상한이다. `CHAT_STREAM_MAX_PREPARING_REQUESTS`와 `CHAT_STREAM_MAX_ACTIVE_STREAMS`는 준비 단계와 활성 스트림의 독립 상한이며, 생략하면 전체 상한을 따른다. 연결 대기에는 자체 상한이 없고 전체 요청 소유권만 적용된다 — 대기자 수는 이미 요청 소유권 안에 있으므로 새로 여는 자원이 없다. 단계 전환은 같은 잠금 안에서 목적지 여유를 확인하고 기존 소유권을 이전한다. 목적지가 가득 차면 소유권을 잃거나 중복 획득하지 않고 재시도 가능한 503을 반환한다. 기본값 100은 측정으로 검증한 처리량이 아니다.
 
 `DB_POOL_SIZE`와 `DB_MAX_OVERFLOW`는 PostgreSQL 엔진의 실제 프로세스별 풀 크기를 정한다. 기본값은 기존의 5와 10을 유지한다. HTTP replica를 늘리면서 전체 DB 예산을 고정하려면 각 프로세스의 이 값을 함께 조정해야 한다.
 
-`http`와 `control` 역할은 시작할 때 `API_FLEET_BUDGET_MANIFEST` 및 `API_FLEET_PROCESS_GROUP`을 요구한다. 기존 로컬 `combined` 실행은 manifest 없이 유지할 수 있다. manifest는 최대 64 KiB의 JSON이며 `{version:1, groups:[...], limits:{...}}` 형식이다. `groups`는 `ProcessGroup`, `limits`는 `FleetLimits` 필드를 사용한다. 단계별 필드는 `preparing_slots`, `binding_slots`, `active_stream_slots`이며 선택한 그룹의 모든 실행 자원은 실제 설정과 정확히 일치해야 한다. control 그룹의 HTTP 소유권·단계·provider 자원은 0이다. `replicas`에는 자동 확장의 최대 계획 수를 적고, `workers`, `surge`, `draining`까지 포함한 최댓값으로 예산을 합산한다. control 역할도 증가하면 전역 실행 예산에 합산되므로 HTTP 확장에 따라 control 실행 수가 함께 늘어나는 잘못된 계획은 기동 시 거부한다.
+`http`와 `control` 역할은 시작할 때 `API_FLEET_BUDGET_MANIFEST` 및 `API_FLEET_PROCESS_GROUP`을 요구한다. 기존 로컬 `combined` 실행은 manifest 없이 유지할 수 있다. manifest는 최대 64 KiB의 JSON이며 `{version:1, groups:[...], limits:{...}}` 형식이다. `groups`는 `ProcessGroup`, `limits`는 `FleetLimits` 필드를 사용한다. 단계별 필드는 `preparing_slots`, `active_stream_slots`이며 선택한 그룹의 모든 실행 자원은 실제 설정과 정확히 일치해야 한다. control 그룹의 HTTP 소유권·단계·provider 자원은 0이다. `replicas`에는 자동 확장의 최대 계획 수를 적고, `workers`, `surge`, `draining`까지 포함한 최댓값으로 예산을 합산한다. control 역할도 증가하면 전역 실행 예산에 합산되므로 HTTP 확장에 따라 control 실행 수가 함께 늘어나는 잘못된 계획은 기동 시 거부한다.
 
 이 검증은 선언된 배포 계획의 자원 상한을 확인한다. 실제 배포 목록을 조회하거나 여러 프로세스에 걸쳐 실행 권한을 조정하지 않는다. `fd_baseline`은 선언값이며 측정값이 아니다. 선언한 `fd_limit`이 실제 프로세스의 OS soft limit을 넘으면 시작하지 않는다. relay payload와 입력 프레임의 합계는 RSS가 아니므로 실제 메모리, 연결 분포 및 지연은 별도 부하 시험으로 확인해야 한다.
 

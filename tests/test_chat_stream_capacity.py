@@ -63,41 +63,34 @@ async def test_one_hundred_concurrent_holders_release_all_capacity():
 
 
 @pytest.mark.asyncio
-async def test_binding_wait_is_bounded_without_spending_stream_capacity():
-    """Removing the binding phase or counting it as a stream breaks this."""
-    capacity = StreamCapacity(limit=4, binding_wait_limit=2)
-    first = await capacity.acquire_request()
-    second = await capacity.acquire_request()
-    already_bound = await capacity.acquire_request()
+async def test_binding_wait_never_spends_stream_capacity_or_rejects():
+    """A binding-wait bound would reject the third lease here."""
+    capacity = StreamCapacity(limit=4)
+    leases = [await capacity.acquire_request() for _ in range(4)]
+    for lease in leases:
+        await lease.enter_binding_wait()
 
-    await first.enter_binding_wait()
-    await second.enter_binding_wait()
-
-    assert capacity.request_owners == 3
-    assert capacity.binding_waiters == 2
+    assert capacity.binding_waiters == 4
     assert capacity.active_streams == 0
+    assert capacity.request_owners == 4
+
     with pytest.raises(ChatStreamCapacityExceeded):
-        extra = await capacity.acquire_request()
-        try:
-            await extra.enter_binding_wait()
-        finally:
-            await extra.aclose()
+        await capacity.acquire_request()
+    assert capacity.events[-1].reason == "request_owner_capacity_full"
 
-    stream = await already_bound.promote_to_stream()
-    assert capacity.request_owners == 3
-    assert capacity.binding_waiters == 2
-    assert capacity.active_streams == 1
+    await asyncio.gather(*(lease.aclose() for lease in leases))
+    assert capacity.binding_waiters == capacity.request_owners == 0
 
-    await asyncio.gather(first.aclose(), second.aclose(), stream.aclose())
-    assert capacity.request_owners == 0
-    assert capacity.binding_waiters == 0
-    assert capacity.active_streams == 0
+    # 상한 매개변수와 스냅샷 limits 항목이 함께 사라진다.
+    with pytest.raises(TypeError):
+        StreamCapacity(limit=4, binding_wait_limit=4)
+    assert "binding_waiters" not in capacity.snapshot()["limits"]
 
 
 @pytest.mark.asyncio
 async def test_promote_transfers_single_owner_and_all_closes_are_idempotent():
     """A non-atomic promotion can double-return or briefly add an owner."""
-    capacity = StreamCapacity(limit=1, binding_wait_limit=1)
+    capacity = StreamCapacity(limit=1)
     request = await capacity.acquire_request()
     await request.enter_binding_wait()
     stream = await request.promote_to_stream()
@@ -114,7 +107,7 @@ async def test_promote_transfers_single_owner_and_all_closes_are_idempotent():
 @pytest.mark.asyncio
 async def test_cancelled_binding_owner_releases_every_phase_counter():
     """Cancellation during run preparation must not strand request capacity."""
-    capacity = StreamCapacity(limit=1, binding_wait_limit=1)
+    capacity = StreamCapacity(limit=1)
     entered = asyncio.Event()
 
     async def prepare_forever():
@@ -150,7 +143,7 @@ async def test_cancelled_binding_owner_releases_every_phase_counter():
 
 @pytest.mark.asyncio
 async def test_phase_metrics_record_atomic_promotion_and_stream_release():
-    capacity = StreamCapacity(limit=1, binding_wait_limit=1)
+    capacity = StreamCapacity(limit=1)
     request = await capacity.acquire_request()
     await request.enter_binding_wait()
     stream = await request.promote_to_stream()
@@ -171,12 +164,12 @@ async def test_phase_metrics_record_atomic_promotion_and_stream_release():
     assert released.request_owners == released.active_streams == 0
 
 
-def test_binding_wait_configuration_defaults_to_32_and_fits_total_owners():
+def test_binding_wait_setting_is_gone_and_phase_limits_still_validate():
     settings = Settings(_env_file=None)
-    assert settings.chat_stream_max_binding_waiters == 32
+    assert not hasattr(settings, "chat_stream_max_binding_waiters")
     with pytest.raises(ValidationError):
         Settings(
             _env_file=None,
             chat_stream_max_concurrent_streams=31,
-            chat_stream_max_binding_waiters=32,
+            chat_stream_max_preparing_requests=32,
         )

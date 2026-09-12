@@ -11,7 +11,6 @@ def runtime_allocation(settings):
     return dict(
         role=settings.api_process_role,
         preparing_slots=(settings.chat_stream_max_preparing_requests or settings.chat_stream_max_concurrent_streams) if http else 0,
-        binding_slots=settings.chat_stream_max_binding_waiters if http else 0,
         active_stream_slots=(settings.chat_stream_max_active_streams or settings.chat_stream_max_concurrent_streams) if http else 0,
         request_slots=settings.chat_stream_max_concurrent_streams if http else 0,
         end_observers=settings.call_finalization_max_observers if http else 0,

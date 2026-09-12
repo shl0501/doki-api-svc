@@ -169,8 +169,6 @@ class Settings(BaseSettings):
     chat_stream_max_concurrent_streams: int = 100
     chat_stream_max_preparing_requests: int | None = Field(default=None, ge=1)
     chat_stream_max_active_streams: int | None = Field(default=None, ge=1)
-    # 전체 요청 소유권 안에서 run 연결을 기다릴 수 있는 준비 요청 상한.
-    chat_stream_max_binding_waiters: int = Field(default=32, ge=1)
     # 프로세스/replica 수와 무관한 회원·캐릭터별 영속 미완료 참조 상한.
     chat_stream_max_unfinished_per_pair: int = Field(default=64, ge=1)
     # 공유 httpx 풀. 다운스트림 스트림 수를 모두 담을 수 있어야 한다.
@@ -493,11 +491,6 @@ class Settings(BaseSettings):
         for phase_limit in (self.chat_stream_max_preparing_requests, self.chat_stream_max_active_streams):
             if phase_limit is not None and phase_limit > self.chat_stream_max_concurrent_streams:
                 raise ValueError("stream phase capacity exceeds total request capacity")
-        if self.chat_stream_max_binding_waiters > self.chat_stream_max_concurrent_streams:
-            raise ValueError(
-                "CHAT_STREAM_MAX_BINDING_WAITERS must not exceed "
-                "CHAT_STREAM_MAX_CONCURRENT_STREAMS"
-            )
 
         if self.debug:
             return self

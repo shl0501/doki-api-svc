@@ -15,7 +15,7 @@ async def test_capacity_requires_internal_token_and_reads_existing_resources(mon
     monkeypatch.setattr('app.api.routes.internal_capacity.get_settings', lambda: settings)
     app = FastAPI()
     app.include_router(router)
-    app.state.chat_stream_capacity = StreamCapacity(2, binding_wait_limit=1)
+    app.state.chat_stream_capacity = StreamCapacity(2)
     app.state.capacity_budgets = CapacityBudgets()
     app.state.fleet_budget = None
     lease = await app.state.chat_stream_capacity.acquire_request()

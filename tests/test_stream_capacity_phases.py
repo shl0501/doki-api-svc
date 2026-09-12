@@ -5,7 +5,7 @@ from app.services.chat_stream.capacity import StreamCapacity, ChatStreamCapacity
 
 
 async def test_preparation_and_destination_caps_preserve_aggregate_ownership():
-    capacity = StreamCapacity(4, binding_wait_limit=2, preparing_limit=2, stream_limit=1)
+    capacity = StreamCapacity(4, preparing_limit=2, stream_limit=1)
     first = await capacity.acquire_request()
     second = await capacity.acquire_request()
     with pytest.raises(ChatStreamCapacityExceeded):
@@ -76,7 +76,7 @@ async def test_budget_snapshot_reports_live_occupancy_and_cumulative_waits():
 
 
 async def test_exclusive_phase_gauges_partition_owners():
-    capacity = StreamCapacity(4, binding_wait_limit=2)
+    capacity = StreamCapacity(4)
     preparing = await capacity.acquire_request()
     binding = await capacity.acquire_request()
     active = await capacity.acquire()
