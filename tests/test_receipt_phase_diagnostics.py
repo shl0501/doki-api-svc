@@ -68,7 +68,7 @@ async def test_consumer_keeps_error_retry_and_cancellation_behavior(monkeypatch,
     from app.services.common.capacity import BoundedBudget
     d = diagnostics()
     budget = BoundedBudget(1, max_waiters=0, wait_seconds=.1)
-    monkeypatch.setattr(worker, '_execution_budget', lambda: budget)
+    monkeypatch.setattr(worker, 'execution_budget', lambda: budget)
     async def broken_ack(_):
         raise failure
     async def stop(_):
@@ -90,7 +90,7 @@ async def test_consumer_cancellation_releases_permit_and_propagates(monkeypatch)
     from app.services.common.capacity import BoundedBudget
     d = diagnostics()
     budget = BoundedBudget(1, max_waiters=0, wait_seconds=.1)
-    monkeypatch.setattr(worker, '_execution_budget', lambda: budget)
+    monkeypatch.setattr(worker, 'execution_budget', lambda: budget)
     error = asyncio.CancelledError()
     async def cancelled(_):
         raise error

@@ -232,7 +232,7 @@ async def test_runner_stop_finishes_when_cancelled_claim_invalidation_times_out(
     assert claims == 1
     assert runner_task.cancelled()
     assert runner._task is None and w._worker_for(StuckInvalidation) is None
-    assert w._execution_budget().active == 0
+    assert w.execution_budget().active == 0
 
 
 async def test_close_timeout_returns_real_sqlite_checkout(tmp_path, monkeypatch):

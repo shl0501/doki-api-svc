@@ -413,7 +413,7 @@ async def test_completion_consumer_metrics_measure_success_after_capacity_releas
     assert metric.acquire_wait_ms >= 0
     assert metric.claim_ms >= 0
     assert metric.execution_ms >= 0
-    assert worker._execution_budget().active == 0
+    assert worker.execution_budget().active == 0
 
 
 async def test_completion_consumer_cancellation_releases_capacity_and_records_owner(
@@ -449,7 +449,7 @@ async def test_completion_consumer_cancellation_releases_capacity_and_records_ow
     assert metric.purpose == "end" and metric.outcome == "cancelled"
     assert metric.reason == "completion_apply_cancelled"
     assert metric.active == 0 and metric.waiting == 0
-    assert worker._execution_budget().active == 0
+    assert worker.execution_budget().active == 0
 
 
 async def test_completion_consumer_apply_error_releases_capacity_and_records_error(
@@ -490,7 +490,7 @@ async def test_completion_consumer_apply_error_releases_capacity_and_records_err
     assert metric.purpose == "end" and metric.outcome == "error"
     assert metric.reason == "completion_apply_error"
     assert metric.active == 0 and metric.waiting == 0
-    assert worker._execution_budget().active == 0
+    assert worker.execution_budget().active == 0
 
 
 async def test_generation_pending_is_committed_before_release_and_lost_response_is_safe(
@@ -551,8 +551,8 @@ async def test_distinct_completion_consumers_share_fixed_budget_and_release_all_
         original = await completion_for(db, identity, body)
 
     monkeypatch.setattr(get_settings(), "call_finalization_concurrency", 4)
-    monkeypatch.setattr(worker, "_execution", None)
-    monkeypatch.setattr(worker, "_execution_loop", None)
+    monkeypatch.setattr(worker, "execution_lane", None)
+    monkeypatch.setattr(worker, "execution_lane_loop", None)
     remaining = [
         original.model_copy(update={"operationId": f"unknown-{index}"})
         for index in range(4)
@@ -604,7 +604,7 @@ async def test_distinct_completion_consumers_share_fixed_budget_and_release_all_
             consumer.cancel()
         await asyncio.gather(*consumers, return_exceptions=True)
 
-    budget = worker._execution_budget()
+    budget = worker.execution_budget()
     assert not remaining and active == 0
     assert budget.active == 0 and budget.waiting == 0
 
@@ -628,8 +628,8 @@ async def test_parallel_receivers_send_one_ack_batch_inside_shared_capacity(
         await db.commit()
 
     monkeypatch.setattr(get_settings(), "call_finalization_concurrency", 4)
-    monkeypatch.setattr(worker, "_execution", None)
-    monkeypatch.setattr(worker, "_execution_loop", None)
+    monkeypatch.setattr(worker, "execution_lane", None)
+    monkeypatch.setattr(worker, "execution_lane_loop", None)
     release = asyncio.Event()
     all_transport_active = asyncio.Event()
     ack_committed = asyncio.Event()
@@ -680,7 +680,7 @@ async def test_parallel_receivers_send_one_ack_batch_inside_shared_capacity(
     ]
     try:
         await asyncio.wait_for(all_transport_active.wait(), 1)
-        budget = worker._execution_budget()
+        budget = worker.execution_budget()
         assert active == maximum == budget.active == 4
         assert ack_requests == 1
         release.set()
@@ -695,7 +695,7 @@ async def test_parallel_receivers_send_one_ack_batch_inside_shared_capacity(
         await asyncio.gather(*consumers, return_exceptions=True)
 
     assert ack_requests == 1
-    assert worker._execution_budget().active == 0
+    assert worker.execution_budget().active == 0
 
 
 async def test_unknown_completion_event_is_released_from_consumer_memory(

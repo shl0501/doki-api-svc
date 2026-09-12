@@ -19,7 +19,7 @@ async def test_prepermit_rejection_records_loop_and_actual_backoff(monkeypatch):
         async def permit(self):
             raise CapacityExceeded('private')
             yield
-    monkeypatch.setattr(worker, '_execution_budget', Budget)
+    monkeypatch.setattr(worker, 'execution_budget', Budget)
     monkeypatch.setattr(worker, '_worker_for', lambda _: None)
     async def stop(seconds):
         assert seconds == .25
@@ -77,7 +77,7 @@ async def test_preclaim_failures_keep_order_phase_and_original_retry(monkeypatch
     from app.services.common.capacity import BoundedBudget
     d = diag(); calls = []
     budget = BoundedBudget(1, max_waiters=0, wait_seconds=.1)
-    monkeypatch.setattr(w, '_execution_budget', lambda: budget)
+    monkeypatch.setattr(w, 'execution_budget', lambda: budget)
     monkeypatch.setattr(w, '_worker_for', lambda _: None)
     error = ValueError('private')
     async def ack(_):

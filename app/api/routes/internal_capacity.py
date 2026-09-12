@@ -27,7 +27,7 @@ async def read_capacity(request: Request, x_rqc_internal_token: str | None = Hea
         stream_capacity=getattr(state, 'chat_stream_capacity', None),
         worker=getattr(state, 'call_finalization_worker', None),
         rest_budgets=getattr(state, 'capacity_budgets', None),
-        control_budget=finalization_worker._execution if role != 'http' else None,
+        control_budget=finalization_worker.control_budget() if role != 'http' else None,
         provider_budget=provider_capacity._budget if role != 'control' else None,
         db_pool=engine.pool,
     )

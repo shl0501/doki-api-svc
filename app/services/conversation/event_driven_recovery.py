@@ -173,11 +173,11 @@ async def consume_recovery(session_factory, *, poll_seconds):
         count = 0
         try:
             owned_only = not get_settings().chat_event_driven_recovery_enabled
-            async with worker._execution_budget().permit():
+            async with worker.execution_budget().permit():
                 count = await recover_due_turns(session_factory, owned_only=owned_only)
             # Release the shared execution slot between bounded kinds so ACK and
             # lifecycle consumers have a chance to make progress.
-            async with worker._execution_budget().permit():
+            async with worker.execution_budget().permit():
                 count += await recover_legacy_markers(session_factory, owned_only=owned_only)
         except asyncio.CancelledError:
             raise

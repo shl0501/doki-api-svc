@@ -118,9 +118,9 @@ async def test_worker_budget_factory_selects_partition_only_when_enabled(monkeyp
     settings = get_settings().model_copy(update={
         'call_finalization_concurrency': 4, 'chat_receipt_reserved_slot_enabled': enabled})
     monkeypatch.setattr(worker, 'get_settings', lambda: settings)
-    monkeypatch.setattr(worker, '_execution', None)
-    monkeypatch.setattr(worker, '_execution_loop', None)
-    budget = worker._execution_budget()
+    monkeypatch.setattr(worker, 'execution_lane', None)
+    monkeypatch.setattr(worker, 'execution_lane_loop', None)
+    budget = worker.execution_budget()
     assert isinstance(budget, ReceiptReservedBudget) == enabled
     assert budget.limit == budget.max_waiters == 4
-    assert worker._execution_budget() is budget
+    assert worker.execution_budget() is budget

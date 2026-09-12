@@ -44,7 +44,7 @@ async def test_protected_control_partitions_match_aggregate(monkeypatch, reserve
     monkeypatch.setattr('app.api.routes.internal_chat_stream.get_settings', lambda: settings)
     monkeypatch.setattr('app.api.routes.internal_capacity.get_settings', lambda: settings)
     budget = (ReceiptReservedBudget if reserved else BoundedBudget)(4, max_waiters=4, wait_seconds=1)
-    monkeypatch.setattr('app.services.conversation.finalization_worker._execution', budget)
+    monkeypatch.setattr('app.services.conversation.finalization_worker.execution_lane', budget)
     app = FastAPI()
     app.include_router(router)
     async with budget.permit(), budget.receipt_permit():

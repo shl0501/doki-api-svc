@@ -110,7 +110,7 @@ async def consume_events(session_factory, *, poll_seconds):
         had_work = False
         try:
             with diagnostics.loop_trace():
-                async with diagnostics.permit(worker._execution_budget().receipt_permit()):
+                async with diagnostics.permit(worker.execution_budget().permit()):
                     async with asyncio.timeout(60):
                         # ACK work remains enabled after rollout is switched off.
                         with diagnostics.phase('ack_batch') as batch:

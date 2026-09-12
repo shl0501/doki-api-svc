@@ -450,6 +450,14 @@ class Settings(BaseSettings):
             raise ValueError("CHAT_RECEIPT_RESERVED_SLOT_ENABLED requires at least 2 control slots")
         if self.call_finalization_concurrency > self.chat_finalization_http_concurrency:
             raise ValueError("CALL_FINALIZATION_CONCURRENCY must fit finalization HTTP reserve")
+        if (
+            self.api_process_role != "http"
+            and 2 * self.call_finalization_concurrency + 2
+            > self.db_pool_size + self.db_max_overflow
+        ):
+            raise ValueError(
+                "CALL_FINALIZATION_CONCURRENCY consumers must fit DB_POOL_SIZE + DB_MAX_OVERFLOW"
+            )
         if self.terms_consent_version < 1:
             raise ValueError("TERMS_CONSENT_VERSION must be greater than zero")
         positive_chat_stream_limits = {

@@ -16,6 +16,7 @@ from sqlalchemy import select
 
 from app.config import get_settings
 from app.services.common.capacity import BoundedBudget, CapacityExceeded, capacity_scope
+from app.services.common.lane_sizing import execution_lane_slots
 from app.models.chatting.chat_run_finalization import ChatRunFinalization
 from app.models.chatting.video_chatting import VideoChatting
 from app.services.character import chat_svc
@@ -502,7 +503,7 @@ async def run_one_due(session_factory, *, run_id=None, prefer_session=False):
     from app.services.conversation import call_session
 
     settings = get_settings()
-    budget = _execution_budget()
+    budget = execution_budget()
     claim_started = time.monotonic()
     purpose: LifecyclePurpose | None = None
     claim_wait_ms = 0.0
@@ -620,25 +621,29 @@ async def run_one_due(session_factory, *, run_id=None, prefer_session=False):
             )
 
 
-_execution = None
-_execution_loop = None
+execution_lane = None
+execution_lane_loop = None
 
 
-def _execution_budget():
-    global _execution, _execution_loop
+def execution_budget():
+    """One lane per process, sized by the DB connections it protects."""
+    global execution_lane, execution_lane_loop
     loop = asyncio.get_running_loop()
-    if _execution is None or _execution_loop is not loop:
+    if execution_lane is None or execution_lane_loop is not loop:
         settings = get_settings()
-        from app.services.common.capacity import ReceiptReservedBudget
-        budget_type = ReceiptReservedBudget if settings.chat_receipt_reserved_slot_enabled else BoundedBudget
-        _execution = budget_type(
-            settings.call_finalization_concurrency,
-            max_waiters=settings.call_finalization_concurrency,
-            wait_seconds=settings.chat_rest_wait_seconds,
+        execution_lane = BoundedBudget(
+            execution_lane_slots(settings),
+            max_waiters=None,
+            wait_seconds=None,
             name="lifecycle_execution",
         )
-        _execution_loop = loop
-    return _execution
+        execution_lane_loop = loop
+    return execution_lane
+
+
+def control_budget():
+    """The already-created execution lane, or None before its first use."""
+    return execution_lane
 
 
 _workers = {}
