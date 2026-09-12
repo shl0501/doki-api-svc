@@ -23,6 +23,12 @@ from app.services.chat_stream.capacity import (
     RequestLease,
     StreamLease,
 )
+from app.services.chat_stream.admission import (
+    BoundAdmission,
+    MessageBinding as _TurnBinding,
+    admit_bound_message,
+    message_binding as _turn_binding,
+)
 from app.services.chat_stream.context import (
     StreamContext,
     resolve_owned_turn,
@@ -91,54 +97,6 @@ class _RelayState:
     character_id: int | None = None
     started_at: float = field(default_factory=time.monotonic)
     run_id: str | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class _TurnBinding:
-    turn_id: str
-    member_id: int
-    character_id: int
-    user_message: str
-    client_message_id: str
-    operation_kind: StreamOperationKind
-    run_id: str | None
-    video_chatting_id: int | None
-    generation_job_id: str | None
-    generation_attempt: int
-    execution_mode: GenerationExecutionMode | None
-    last_event_id: int
-    terminal_event_id: int | None
-    failure_retryable: bool | None
-    status: str
-    created: bool
-    committed_turn_no: int | None = None
-
-
-def _turn_binding(turn, *, created: bool) -> _TurnBinding:
-    mode = (
-        GenerationExecutionMode(turn.execution_mode)
-        if turn.execution_mode is not None
-        else None
-    )
-    return _TurnBinding(
-        turn_id=turn.id,
-        member_id=turn.member_id,
-        character_id=turn.character_id,
-        user_message=turn.user_message,
-        client_message_id=turn.client_message_id,
-        operation_kind=StreamOperationKind(turn.operation_kind),
-        run_id=turn.chat_svc_run_id,
-        video_chatting_id=turn.video_chatting_id,
-        generation_job_id=turn.generation_job_id,
-        generation_attempt=turn.generation_attempt,
-        execution_mode=mode,
-        last_event_id=turn.last_event_id,
-        terminal_event_id=turn.terminal_event_id,
-        failure_retryable=turn.failure_retryable,
-        committed_turn_no=turn.committed_turn_no,
-        status=str(turn.status),
-        created=created,
-    )
 
 
 def _relay_state_for(
@@ -248,6 +206,31 @@ async def _resolve_context(
             )
             await db.commit()
             return context
+
+
+async def _bound_admission(
+    *, member_id: int, character_ref: str, body: ChatStreamRequest
+) -> BoundAdmission | None:
+    """Admit an already bound call message with one commit, or decline to.
+
+    A decline leaves nothing behind: the read-only transaction is rolled back
+    before the original resolve/admit/bind flow starts from the beginning.
+    """
+    from app.services.conversation.finalization_worker import _session
+
+    with admission_phases.phase("admission_tx"):
+        async with admission_phases.db_session(
+            _session(AsyncSessionLocal), phase_name="bound_admission"
+        ) as db:
+            await finalization.begin_write(db)
+            admission = await admit_bound_message(
+                db, member_id=member_id, character_ref=character_ref, body=body
+            )
+            if admission is None:
+                await db.rollback()
+                return None
+            await db.commit()
+            return admission
 
 
 async def _admit_turn(
@@ -980,12 +963,18 @@ async def stream_message(
     lease: RequestLease | StreamLease = request_lease
     managed: ManagedUpstream | None = None
     try:
-        context = await _resolve_context(
-            member_id=member_id, character_ref=character_ref
+        admission = await _bound_admission(
+            member_id=member_id, character_ref=character_ref, body=body
         )
-        binding = await _admit_turn(
-            member_id=member_id, context=context, body=body
-        )
+        if admission is None:
+            context = await _resolve_context(
+                member_id=member_id, character_ref=character_ref
+            )
+            binding = await _admit_turn(
+                member_id=member_id, context=context, body=body
+            )
+        else:
+            context, binding = admission.context, admission.binding
         admission_phases.link(turn_id=binding.turn_id)
         if binding.run_id is None and not binding.created:
             stale_before = datetime.now(timezone.utc) - timedelta(
@@ -1062,7 +1051,11 @@ async def stream_message(
             generation_job_id=binding.generation_job_id,
             attempt=_target_attempt(binding),
         )
-        await _assert_generation_allowed(binding, run_id=binding.run_id)
+        if admission is None:
+            # The single-commit path already evaluated this fence under the pair
+            # lock in the same transaction that created and bound the turn, and
+            # Chat re-checks admission when it accepts the turn.
+            await _assert_generation_allowed(binding, run_id=binding.run_id)
         stream_lease = await _promote_request_lease(request_lease)
         lease = stream_lease
         upstream = request.app.state.chat_stream_upstream
