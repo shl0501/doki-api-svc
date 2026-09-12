@@ -757,17 +757,32 @@ async def wake_ready_completion(db, *, run_id):
 
     Receipt callers already hold the lifecycle pair/run locks. Do not create a
     new request, replace an active lease, or change the accepted completion.
+
+    Returns whether a committed completion for this run is now ready, so the
+    caller can notify the fixed consumers for that run only. Readiness, not a
+    changed `available_at`, is the signal: an item that was already due may have
+    lost its earlier notification, and a lost notification must still recover.
     """
     row = await _run(db, run_id)
     if row is None or row.state != "pending" or row.last_error_code != "GENERATION_PENDING":
-        return
+        return False
     if await _unfinished_reference_due(db, run_id) is not None:
-        return
+        return False
     now = await database_now(db)
     if _utc(row.available_at) > now:
         row.available_at = now
         row.updated_at = now
         await db.flush()
+    # Recorded on the session so a caller that commits later can notify without
+    # reopening a transaction or guessing which runs became ready.
+    db.info.setdefault("completion_ready_runs", set()).add(run_id)
+    return True
+
+
+def ready_completions(db):
+    """Runs this session proved ready; cleared so one commit notifies once."""
+    ready = db.info.pop("completion_ready_runs", None)
+    return frozenset(ready or ())
 
 
 async def request_closed_reference_cleanup(db, *, run_id):

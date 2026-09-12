@@ -796,7 +796,6 @@ class FinalizationWorker:
         if self.control_enabled:
             self.completion_revision += 1
             self._completion_wake.set()
-            self.wake()
 
     async def wait_for_completion_change(self, revision, poll_seconds):
         # A signal received during a DB/HTTP batch must survive until its wait.

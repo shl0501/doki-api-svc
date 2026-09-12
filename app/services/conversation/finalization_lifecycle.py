@@ -8,6 +8,7 @@ import time
 import uuid
 from dataclasses import dataclass
 from datetime import timedelta
+from enum import Enum
 
 from sqlalchemy import and_, or_, select
 
@@ -36,6 +37,33 @@ class _CompletionNotDue(RuntimeError):
     def __init__(self, purpose):
         super().__init__("completion is not locally due")
         self.purpose = purpose
+
+
+class CompletionProgress(Enum):
+    """Why one completion attempt ended, so only real progress drains again.
+
+    A duplicate of an already applied result may still refresh an ACK token, but
+    it moves no settlement forward. Treating it as work made the consumer spin.
+    """
+
+    ADVANCED = "advanced"
+    DEFERRED = "deferred"
+    DUPLICATE = "duplicate"
+    NO_WORK = "no_work"
+
+    def __bool__(self):
+        return self is CompletionProgress.ADVANCED
+
+
+@dataclass(frozen=True, slots=True)
+class ClaimedCompletion:
+    claim: FinalizationClaim
+    event: transport.Completion
+
+
+# One consumer applies one completion at a time, so claiming more only risks
+# expiring the leases of the ones still queued behind it.
+LOCAL_COMPLETION_CLAIMS = 1
 
 
 @dataclass(slots=True)
@@ -136,6 +164,78 @@ async def pending_completions(db, *, now, limit=20):
             and_(Run.state == 'running', Run.lease_until <= now)),
     ).order_by(Run.available_at, Run.run_id).limit(limit))
     return tuple(transport.Completion.model_validate(payload) for payload in payloads)
+
+
+async def claim_due_completions(db, *, now, lease_seconds, limit=20):
+    """Select and lease due completions in one short transaction.
+
+    The previous unlocked scan let every consumer read the same candidates and
+    then race on the lease. `FOR UPDATE SKIP LOCKED` gives each consumer rows no
+    other consumer is claiming, keeping the same `available_at, run_id` order and
+    the same 20 row ceiling. Only the run lease is written here: settlement and
+    anything needing the pair lock happens after this commit, in the existing
+    pair then run order, so no new reverse ordering is introduced.
+    """
+    if type(limit) is not int or not 1 <= limit <= 20:
+        raise ValueError("completion batch must be 1..20")
+    if now is not None and now.tzinfo is None:
+        raise ValueError("completion claim requires an aware timestamp")
+    await f.begin_write(db)
+    now = await f.database_now(db, now)
+    rows = (
+        await db.scalars(
+            select(Run)
+            .where(
+                Run.lifecycle_completion_payload.is_not(None),
+                Run.lifecycle_applied_at.is_(None),
+                or_(
+                    and_(Run.state == "pending", Run.available_at <= now),
+                    and_(Run.state == "running", Run.lease_until <= now),
+                ),
+            )
+            .order_by(Run.available_at, Run.run_id)
+            .limit(limit)
+            .with_for_update(skip_locked=True)
+            .execution_options(populate_existing=True)
+        )
+    ).all()
+    claimed = []
+    for row in rows:
+        event = transport.Completion.model_validate(row.lifecycle_completion_payload)
+        row.state = "running"
+        row.lifecycle_dispatched_at = row.lifecycle_dispatched_at or now
+        row.lease_token = uuid.uuid4()
+        row.lease_until = now + timedelta(seconds=lease_seconds)
+        # Recovering an expired lease keeps the existing request/claimed version
+        # fencing: a request that arrived meanwhile raises the request version
+        # and this claim records the version it actually observed.
+        row.claimed_version = row.request_version
+        row.attempt_count += 1
+        row.updated_at = now
+        claimed.append(
+            ClaimedCompletion(
+                FinalizationClaim(
+                    RunIdentity(
+                        row.run_id,
+                        row.member_id,
+                        row.character_id,
+                        row.stage_uid,
+                        row.affinity_base,
+                    ),
+                    row.lease_token,
+                    row.claimed_version,
+                    row.force_finalize,
+                    row.requested_turn_no,
+                    row.attempt_count,
+                    row.close_without_settlement,
+                    row.failure_count,
+                    row.lifecycle_operation_id,
+                ),
+                event,
+            )
+        )
+    await db.flush()
+    return tuple(claimed)
 
 
 async def claim_completion(db, *, event, now, lease_seconds, refresh_ack=True):
@@ -451,34 +551,37 @@ async def process_if_enabled(session_factory, claim):
     return await dispatch_claim(session_factory, claim)
 
 
-async def _process_completion(session_factory, event, *, attempt=None, received=False):
+async def _process_completion(session_factory, event, *, attempt=None, received=False, claim=None):
     from app.services.conversation import finalization_worker as worker
 
     from app.services.conversation import completion_diagnostics as diagnostics
 
     trace, trace_token = diagnostics.start_trace()
-    claim = None
+    preclaimed = claim is not None
     try:
         if not received:
             async with worker._session(session_factory) as db:
                 accepted = await receive_completion(db, event=event, now=worker.now())
                 await db.commit()
             if not accepted:
-                return False
-        with phase_metrics.phase('local_claim'):
-            async with worker._session(session_factory) as db:
-                claim, applied = await claim_completion(
-                    db, event=event, now=worker.now(), lease_seconds=120, refresh_ack=False
-                )
-                if claim is not None:
-                    row = await db.get(Run, event.runId)
-                    if row.lifecycle_completion_payload is not None:
-                        event = transport.Completion.model_validate(row.lifecycle_completion_payload)
-                await db.commit()
-        if applied:
-            return True
-        if claim is None:
-            return False
+                return CompletionProgress.NO_WORK
+        if not preclaimed:
+            with phase_metrics.phase('local_claim'):
+                async with worker._session(session_factory) as db:
+                    claim, applied = await claim_completion(
+                        db, event=event, now=worker.now(), lease_seconds=120, refresh_ack=False
+                    )
+                    if claim is not None:
+                        row = await db.get(Run, event.runId)
+                        if row.lifecycle_completion_payload is not None:
+                            event = transport.Completion.model_validate(row.lifecycle_completion_payload)
+                    await db.commit()
+            if applied:
+                # The stored result already matched; an ACK token refresh is not
+                # settlement progress and must not restart the drain.
+                return CompletionProgress.DUPLICATE
+            if claim is None:
+                return CompletionProgress.NO_WORK
         if attempt is not None:
             attempt.purpose = (
                 "end"
@@ -502,7 +605,7 @@ async def _process_completion(session_factory, event, *, attempt=None, received=
             if attempt is not None:
                 attempt.outcome = "lease_lost"
                 attempt.reason = "completion_lease_lost"
-            return False
+            return CompletionProgress.NO_WORK
         if not get_settings().chat_event_driven_recovery_enabled:
             sweep = await phase_metrics.observe('readiness', worker._completed_turns_available(
                 session_factory, claim, confirmed_closed=True
@@ -514,7 +617,7 @@ async def _process_completion(session_factory, event, *, attempt=None, received=
                 if attempt is not None:
                     attempt.outcome = "deferred"
                     attempt.reason = trace.reason or "generation_pending"
-                return False
+                return CompletionProgress.DEFERRED
         # Canonical readiness and retry commit share apply_completion's pair
         # lock. An earlier unlocked observation could miss a generation commit
         # while our lease was running, then install a stale future retry due.
@@ -534,13 +637,17 @@ async def _process_completion(session_factory, event, *, attempt=None, received=
                 if outcome is AttemptOutcome.DEFERRED
                 else None
             )
-        return outcome in (AttemptOutcome.SUCCEEDED, AttemptOutcome.NOT_EXHAUSTED)
+        if outcome in (AttemptOutcome.SUCCEEDED, AttemptOutcome.NOT_EXHAUSTED):
+            return CompletionProgress.ADVANCED
+        if outcome is AttemptOutcome.DEFERRED:
+            return CompletionProgress.DEFERRED
+        return CompletionProgress.NO_WORK
     except _CompletionNotDue as exc:
         if attempt is not None:
             attempt.purpose = exc.purpose
             attempt.outcome = "deferred"
             attempt.reason = "local_due_future"
-        return False
+        return CompletionProgress.DEFERRED
     except asyncio.CancelledError:
         if attempt is not None and attempt.purpose is not None:
             attempt.outcome = "cancelled"
@@ -553,7 +660,7 @@ async def _process_completion(session_factory, event, *, attempt=None, received=
             attempt.reason = "completion_apply_error"
         if claim is not None:
             await phase_metrics.observe("retry", worker._retry(session_factory, claim, "LIFECYCLE_APPLY_FAILED"))
-        return False
+        return CompletionProgress.NO_WORK
 
     finally:
         if attempt is not None and attempt.outcome == "deferred":
@@ -600,7 +707,7 @@ async def consume_completions(session_factory, *, poll_seconds, flush_acks=False
         acquire_started = time.monotonic()
         metrics = []
         backoff_trigger = 'completed'
-        events = ()
+        claimed = ()
         event = None
         try:
             with phase_metrics.loop_trace():
@@ -608,13 +715,21 @@ async def consume_completions(session_factory, *, poll_seconds, flush_acks=False
                     acquired_at = time.monotonic()
                     with phase_metrics.phase('pending_lookup'):
                         async with worker._session(session_factory) as db:
-                            events = await pending_completions(db, now=worker.now())
-                            pending = bool(events) or await db.scalar(select(Run.run_id).where(
+                            claimed = await claim_due_completions(
+                                db, now=worker.now(), lease_seconds=120,
+                                limit=LOCAL_COMPLETION_CLAIMS,
+                            )
+                            # An unacknowledged operation still justifies a remote
+                            # claim: redelivery is how an expired ACK token is
+                            # refreshed. What changed is that the duplicate it
+                            # returns is no longer counted as settlement progress.
+                            outstanding = bool(claimed) or await db.scalar(select(Run.run_id).where(
                                 Run.lifecycle_operation_id.is_not(None),
                                 Run.lifecycle_acknowledged_at.is_(None),
                             ).limit(1))
+                            await db.commit()
                     claim_ms = 0.0
-                    if not events and pending:
+                    if not claimed and outstanding:
                         claim_started = time.monotonic()
                         events = await phase_metrics.observe('remote_claim',
                             transport.claim_completions(limit=20), result_count=True)
@@ -625,13 +740,25 @@ async def consume_completions(session_factory, *, poll_seconds, flush_acks=False
                             for event in events:
                                 await receive_completion(db, event=event, now=worker.now())
                             await db.commit()
-                    for event in events:
+                        if events:
+                            async with worker._session(session_factory) as db:
+                                claimed = await claim_due_completions(
+                                    db, now=worker.now(), lease_seconds=120,
+                                    limit=LOCAL_COMPLETION_CLAIMS,
+                                )
+                                await db.commit()
+                    for item in claimed:
                         attempt = _CompletionAttempt()
                         execution_started = time.monotonic()
                         try:
                             async with asyncio.timeout(60):
-                                applied = await _process_completion(session_factory, event, attempt=attempt, received=True)
-                            had_work = had_work or applied
+                                progress = await _process_completion(
+                                    session_factory, item.event, attempt=attempt,
+                                    received=True, claim=item.claim,
+                                )
+                            # Only real settlement progress drains again; a
+                            # duplicate or a deferral waits for its due time.
+                            had_work = had_work or progress is CompletionProgress.ADVANCED
                         except TimeoutError:
                             attempt.outcome = 'timeout'
                             attempt.reason = 'completion_apply_timeout'
@@ -648,7 +775,7 @@ async def consume_completions(session_factory, *, poll_seconds, flush_acks=False
             had_work = False
         finally:
             event = None
-            events = ()
+            claimed = ()
             for attempt, acquire_wait_ms, claim_ms, execution_ms in metrics:
                 worker.completion_events.append(worker.CompletionExecutionEvent(
                     purpose=attempt.purpose, active=budget.active, waiting=budget.waiting,

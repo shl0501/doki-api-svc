@@ -89,16 +89,20 @@ async def test_independent_loop_failures_keep_phase_and_backoff(monkeypatch, whe
         raise error
     async def pending(*args, **kwargs):
         return ()
+    async def claim_due(*args, **kwargs):
+        return ()
     @asynccontextmanager
     async def session(_):
         async def scalar(query): calls.append('pending_lookup'); return 'pending'
-        yield SimpleNamespace(scalar=scalar)
+        async def commit(): pass
+        yield SimpleNamespace(scalar=scalar, commit=commit)
     async def stop(seconds):
         calls.append('backoff')
         assert seconds == .25
         raise asyncio.CancelledError
     monkeypatch.setattr(c, 'flush_acknowledgements', ack)
     monkeypatch.setattr(c, 'pending_completions', pending)
+    monkeypatch.setattr(c, 'claim_due_completions', claim_due)
     monkeypatch.setattr(c.transport, 'claim_completions', claim)
     monkeypatch.setattr(w, '_session', session)
     monkeypatch.setattr(c.asyncio, 'sleep', stop)

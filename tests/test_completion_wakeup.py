@@ -14,7 +14,10 @@ async def test_completion_wake_coalesces_and_retains_signal_during_work():
     for _ in range(100):
         runner.wake_completions()
     await asyncio.wait_for(runner.wait_for_completion_change(revision, 60), .1)
-    assert runner._wake.is_set()
+    # A completion wake belongs to the completion consumers alone. The dispatch
+    # loop keeps its own wake, so redelivery that only refreshes an ACK token
+    # can no longer spin it.
+    assert not runner._wake.is_set()
     # Consuming the revision restores the finite polling fallback.
     await runner.wait_for_completion_change(runner.completion_revision, .001)
 

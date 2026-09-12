@@ -566,12 +566,25 @@ async def test_distinct_completion_consumers_share_fixed_budget_and_release_all_
     entered = asyncio.Queue()
     release = asyncio.Event()
     active = maximum = 0
+    delivered = []
 
     async def claim_completions(*, limit):
         assert limit == 20
-        return (remaining.pop(),) if remaining else ()
+        if not remaining:
+            return ()
+        event = remaining.pop()
+        delivered.append(event)
+        return (event,)
 
-    async def process_completion(_factory, event, *, attempt, received=False):
+    async def claim_due(db, *, now, lease_seconds, limit):
+        # Unknown operation ids are never locally claimable, so the fixed budget
+        # is exercised through the delivered batch instead.
+        return tuple(
+            lifecycle.ClaimedCompletion(claim=None, event=delivered.pop())
+            for _ in range(min(limit, len(delivered)))
+        )
+
+    async def process_completion(_factory, event, *, attempt, received=False, claim=None):
         nonlocal active, maximum
         attempt.purpose = "end"
         active += 1
@@ -579,7 +592,7 @@ async def test_distinct_completion_consumers_share_fixed_budget_and_release_all_
         await entered.put(event.operationId)
         try:
             await release.wait()
-            return False
+            return lifecycle.CompletionProgress.NO_WORK
         finally:
             active -= 1
 
@@ -588,6 +601,7 @@ async def test_distinct_completion_consumers_share_fixed_budget_and_release_all_
 
     monkeypatch.setattr(transport, "claim_completions", claim_completions)
     monkeypatch.setattr(transport, "acknowledge_references", no_ack)
+    monkeypatch.setattr(lifecycle, "claim_due_completions", claim_due)
     monkeypatch.setattr(lifecycle, "_process_completion", process_completion)
     consumers = [
         asyncio.create_task(

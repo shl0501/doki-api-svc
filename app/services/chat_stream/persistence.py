@@ -114,10 +114,12 @@ async def persist_terminal_attempt(
             else:
                 if turn.chat_svc_run_id:
                     await finalization.wake_ready_completion(db, run_id=turn.chat_svc_run_id)
+                ready = bool(finalization.ready_completions(db))
                 await db.commit()
                 from app.services.conversation.finalization_worker import _worker_for
                 runner = _worker_for(session_factory)
-                if runner is not None:
+                # A terminal that leaves no completion ready wakes nobody.
+                if runner is not None and ready:
                     runner.wake_completions()
             return TerminalAttemptPersistenceResult(binding, outcome)
         except Exception:

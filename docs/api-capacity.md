@@ -47,7 +47,9 @@ flag 기본값은 false다. Chat endpoint 배포와 과거 결과 크기 조사�
 
 `CHAT_LIFECYCLE_COMMANDS_ENABLED=true`이면 API는 승인한 `FINALIZE` 또는 `CLOSE_WITHOUT_SETTLEMENT` 명령을 먼저 영속화하고 Chat에 전달한다. Chat의 202 접수는 완료가 아니며 공개 `/end`의 200 의미도 바뀌지 않는다. API는 작은 lifecycle status 응답으로 Chat이 소유한 run 상태와 완료된 settlement 신호를 읽어 명령 정책을 결정하고, Chat이 저장한 명령 결과는 별도 completion claim 계약으로 받는다. 검증된 finite `ABANDONED`의 `CLOSE_WITHOUT_SETTLEMENT` 완료만 판정 없는 종료의 정본 근거가 될 수 있다. 단순 API close 의도나 구버전의 미검증 상태는 이 경로를 열지 않는다.
 
-lifespan은 `CALL_FINALIZATION_CONCURRENCY`와 같은 수의 완료 수신자를 고정해서 시작하며, 각 수신자는 한 번에 결과 하나만 claim한다. 기존 정산 시도와 완료 수신자는 같은 실행 permit을 사용한다. ACK leader 하나만 pending ACK를 조회·전송·반영하며 이 작업도 같은 permit 안에서 수행한다. 결과마다 task나 추가 queue를 만들지 않으며, 종료 시 고정 수신자 전체를 함께 취소하고 drain한다.
+lifespan은 `CALL_FINALIZATION_CONCURRENCY`와 같은 수의 완료 수신자를 고정해서 시작하며, 각 수신자는 한 번에 결과 하나만 claim한다. 후보 선택과 lease 갱신은 `FOR UPDATE SKIP LOCKED`를 쓰는 하나의 짧은 트랜잭션이다. 같은 due run을 여러 수신자가 동시에 고르지 않으며, 다른 run은 서로를 기다리지 않는다. 선택 순서는 `available_at, run_id`이고 한 번에 최대 20건이지만, 로컬 수신자는 즉시 처리할 수 있는 만큼만(기본 1건) claim해서 뒤에 남은 lease가 만료되지 않게 한다. 이 트랜잭션은 run lease만 기록하고, pair 잠금이 필요한 정산 반영은 claim commit 뒤 기존 pair→run 순서로 수행한다. 기존 정산 시도와 완료 수신자는 같은 실행 permit을 사용한다. ACK leader 하나만 pending ACK를 조회·전송·반영하며 이 작업도 같은 permit 안에서 수행한다. 결과마다 task나 추가 queue를 만들지 않으며, 종료 시 고정 수신자 전체를 함께 취소하고 drain한다.
+
+완료 시도의 결과는 `ADVANCED`·`DEFERRED`·`DUPLICATE`·`NO_WORK`로 구분한다. 이미 반영된 같은 digest가 다시 전달되면 ACK token은 갱신하되 `DUPLICATE`로 분류하고, 소비자는 즉시 재실행하지 않고 기존 poll 간격만큼 쉰다. 완료 wake는 완료 소비자만 깨우며 dispatch 루프를 깨우지 않는다. 이벤트 적용은 해당 run의 완료가 실제로 준비됐을 때만 wake를 요청한다. 이미 due인 항목도 이전 알림이 유실됐을 수 있으므로 `available_at` 변화 여부가 아니라 커밋된 준비 상태를 기준으로 판단하며, 알림이 유실돼도 유한한 due scan이 회복한다.
 
 완료 반영 트랜잭션은 operation·run·회원·캐릭터·단계·요청 버전·digest를 확인한 뒤 관계 진행, 통화 종료, 중복 방지 결과와 ACK 의도를 함께 저장한다. 비즈니스 반영 커밋 뒤 ACK 전에 프로세스가 끝나도 새 token으로 재전달된 결과는 효과를 반복하지 않고 정확한 ACK만 보낸다. 이전 token이나 version은 ACK할 수 없다.
 
