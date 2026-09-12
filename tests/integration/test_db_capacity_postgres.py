@@ -12,6 +12,8 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.config import Settings
 from app.db.session import create_application_engine
+from app.services.common import db_work_budget as budgets
+from app.services.common.db_work_budget import DbWorkBudget
 
 
 @pytest_asyncio.fixture
@@ -84,3 +86,109 @@ async def test_postgres_cancelled_query_drains_native_timeout_and_returns_checko
     with pytest.raises(asyncio.CancelledError):
         await asyncio.wait_for(task, 1)
     assert deadline_engine.pool.checkedout() == 0
+
+
+@pytest_asyncio.fixture
+async def split_pool(deadline_engine):
+    """Three real connections split two foreground and one background."""
+    budget = DbWorkBudget(foreground=2, background=1)
+    budgets.install(budget)
+    try:
+        yield budget, async_sessionmaker(deadline_engine, expire_on_commit=False)
+    finally:
+        budgets.install(None)
+
+
+async def held_session(factory, role, ready, release):
+    async with budgets.db_work_session(role, factory) as db:
+        await db.execute(text("SELECT 1"))
+        ready.release()
+        await release.wait()
+
+
+async def test_a_saturated_background_share_never_blocks_a_request(split_pool):
+    budget, factory = split_pool
+    ready, release = asyncio.Semaphore(0), asyncio.Event()
+    workers = [
+        asyncio.create_task(held_session(factory, "background", ready, release))
+        for _ in range(budget.limits["background"])
+    ]
+    for _ in workers:
+        await ready.acquire()
+
+    async with asyncio.timeout(5):
+        async with budgets.db_work_session("foreground", factory) as db:
+            assert await db.scalar(text("SELECT 1")) == 1
+
+    release.set()
+    await asyncio.gather(*workers)
+    assert budget.active == {"foreground": 0, "background": 0}
+
+
+async def test_a_saturated_request_share_never_blocks_the_worker(split_pool):
+    budget, factory = split_pool
+    ready, release = asyncio.Semaphore(0), asyncio.Event()
+    requests = [
+        asyncio.create_task(held_session(factory, "foreground", ready, release))
+        for _ in range(budget.limits["foreground"])
+    ]
+    for _ in requests:
+        await ready.acquire()
+
+    async with asyncio.timeout(5):
+        async with budgets.db_work_session("background", factory) as db:
+            assert await db.scalar(text("SELECT 1")) == 1
+
+    release.set()
+    await asyncio.gather(*requests)
+    assert budget.max_observed["foreground"] == budget.limits["foreground"]
+    assert budget.max_observed["background"] == 1
+
+
+async def test_a_worker_waiting_on_http_holds_no_connection_and_no_permit(split_pool):
+    """The DB stage ends before the remote call; only the fixed task remains."""
+    budget, factory = split_pool
+    response = asyncio.Event()
+
+    async def work():
+        async with budgets.db_work_session("background", factory) as db:
+            await db.execute(text("SELECT 1"))
+        await response.wait()  # the remote call happens outside the DB stage
+        async with budgets.db_work_session("background", factory) as db:
+            await db.execute(text("SELECT 1"))
+
+    task = asyncio.create_task(work())
+    while budget.max_observed["background"] == 0:
+        await asyncio.sleep(0)
+    await asyncio.sleep(0.05)
+
+    assert budget.active["background"] == 0
+    assert deadline_pool_checkedout(factory) == 0
+    response.set()
+    await task
+    assert budget.active["background"] == 0
+
+
+def deadline_pool_checkedout(factory):
+    return factory.kw["bind"].pool.checkedout()
+
+
+async def test_a_cancelled_statement_returns_its_permit_and_its_connection(split_pool):
+    budget, factory = split_pool
+    started = asyncio.Event()
+
+    async def work():
+        async with budgets.db_work_session("background", factory) as db:
+            started.set()
+            await db.execute(text("SELECT pg_sleep(30)"))
+
+    task = asyncio.create_task(work())
+    await started.wait()
+    await asyncio.sleep(0.05)
+    task.cancel()
+    with pytest.raises((asyncio.CancelledError, Exception)):
+        await task
+
+    assert budget.active["background"] == 0
+    assert deadline_pool_checkedout(factory) == 0
+

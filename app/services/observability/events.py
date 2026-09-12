@@ -22,6 +22,7 @@ import json
 import logging
 from datetime import datetime, timezone
 from typing import Any
+from app.services.common.db_work_budget import db_work_session
 
 logger = logging.getLogger("dokilabs.event")
 
@@ -89,7 +90,7 @@ async def _drain() -> None:
         for e in done:
             logger.info("%s", json.dumps(e, ensure_ascii=False))
         try:
-            async with AsyncSessionLocal() as db:
+            async with db_work_session(session_factory=AsyncSessionLocal) as db:
                 db.add_all(
                     EventLog(
                         kind=e["kind"],
@@ -106,7 +107,7 @@ async def _drain() -> None:
     # 종료 중이다. 남은 것을 마저 쓴다.
     if batch:
         with contextlib.suppress(Exception):
-            async with AsyncSessionLocal() as db:
+            async with db_work_session(session_factory=AsyncSessionLocal) as db:
                 db.add_all(
                     EventLog(
                         kind=e["kind"],

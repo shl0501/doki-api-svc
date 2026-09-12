@@ -23,6 +23,7 @@ from app.services.character import chat_svc
 from app.services.conversation import finalization as f
 from app.services.conversation.finalization_types import AttemptOutcome
 from app.services.conversation.lifecycle_types import LifecyclePurpose
+from app.services.common.db_work_budget import adopt_role
 
 logger = logging.getLogger(__name__)
 
@@ -129,10 +130,22 @@ async def _close_session(db, interrupted):
 
 
 @asynccontextmanager
-async def _session(session_factory):
+async def _session(session_factory, *, role=None):
     # AsyncSession.__aexit__ shields close but can return cancellation before the
     # spawned close completes. Own and drain that cleanup task explicitly so
     # a stopped runner/waiter cannot leave a checkout behind.
+    from app.services.common.db_work_budget import db_work_slot
+
+    # The permit is taken before the session exists and returned only after the
+    # drain below finishes, so a cancelled body never leaves a checkout behind a
+    # freed permit. Callers on a request path pass role="foreground".
+    async with db_work_slot(role):
+        async with _drained_session(session_factory) as operations:
+            yield operations
+
+
+@asynccontextmanager
+async def _drained_session(session_factory):
     db = session_factory()
     interrupted = False
     body_cancelled = False
@@ -869,6 +882,7 @@ class FinalizationWorker:
                     observation.notify()
 
     async def _run(self):
+        adopt_role("background")
         from app.services.conversation.finalization_lifecycle import (
             consume_completions, consume_completion_acks,
         )

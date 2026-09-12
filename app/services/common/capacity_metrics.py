@@ -106,4 +106,16 @@ def capacity_snapshot(*, role, process_id, group_name, manifest_version,
             'overflow': _pool_value(db_pool, 'overflow'),
         },
         'db_checkout_wait_ms': None,
+        'db_work': _db_work(),
     }
+
+
+def _db_work():
+    """Report the role split of the same pool; never acquires a permit."""
+    from app.services.common.db_work_budget import DbWorkBudget, budget
+
+    try:
+        value = budget()
+    except ValueError:
+        return None
+    return value.snapshot() if isinstance(value, DbWorkBudget) else None

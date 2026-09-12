@@ -29,6 +29,7 @@ from app.services.conversation.finalization_types import (
 from app.services.conversation.lifecycle_types import LifecyclePurpose
 
 from app.services.conversation import completion_phase_diagnostics as phase_metrics
+from app.services.common.db_work_budget import adopt_role
 
 logger = logging.getLogger(__name__)
 
@@ -670,6 +671,7 @@ async def _process_completion(session_factory, event, *, attempt=None, received=
 
 async def consume_completion_acks(session_factory, *, poll_seconds):
     """One fixed ACK loop, independent of result receipt and application."""
+    adopt_role("background")
     from app.services.conversation import finalization_worker as worker
     while True:
         acknowledged = 0
@@ -697,6 +699,7 @@ async def consume_completions(session_factory, *, poll_seconds, flush_acks=False
     only consume_completion_acks performs network acknowledgements. Due scans
     also drain work after restart and rollout rollback, without HTTP waiters.
     """
+    adopt_role("background")
     from app.services.conversation import finalization_worker as worker
 
     while True:

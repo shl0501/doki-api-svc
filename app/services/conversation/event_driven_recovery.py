@@ -10,6 +10,7 @@ from app.models import ChatStreamTurn as Turn
 from app.services.character import chat_svc_recovery as transport
 from app.services.conversation import finalization as f
 from app.services.conversation.run_event_application import apply_run_event, ApplyOutcome
+from app.services.common.db_work_budget import adopt_role
 
 logger = logging.getLogger(__name__)
 def lease_seconds():
@@ -175,6 +176,7 @@ async def recover_due_turns(session_factory, limit=20, *, owned_only=False):
 
 
 async def consume_recovery(session_factory, *, poll_seconds):
+    adopt_role("background")
     from app.config import get_settings
     from app.services.conversation import finalization_worker as worker
     from app.services.conversation.run_marker_recovery import recover_legacy_markers

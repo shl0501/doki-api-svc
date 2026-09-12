@@ -23,6 +23,7 @@ from app.services.conversation_voice.voice_assets import (
     VoiceLookup,
     VoiceUnavailable,
 )
+from app.services.common.db_work_budget import db_work_session
 
 router = APIRouter(prefix="/api/v1", tags=["conversation-voice"])
 logger = logging.getLogger(__name__)
@@ -54,7 +55,7 @@ async def _turn_voice(
     seq: int | None = None,
 ) -> tuple[int, VoiceLookup]:
     """소유권을 확인하고 이 턴의 재생 가능한 파트를 찾는다. `(turn_no, lookup)`."""
-    async with AsyncSessionLocal() as db:
+    async with db_work_session(session_factory=AsyncSessionLocal) as db:
         _character, turn = await resolve_owned_turn(
             db, member_id=member_id, character_ref=character_ref, turn_id=turn_id
         )

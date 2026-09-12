@@ -122,12 +122,37 @@ def test_lifespan_role_wiring_and_control_routes(monkeypatch, role, client_count
 
 @pytest.mark.parametrize('role', ['control', 'combined'])
 @pytest.mark.parametrize('pool,overflow', [(5, 2), (7, 0)])
-def test_fixed_ack_loops_must_fit_existing_physical_pool(role, pool, overflow):
-    # Two dispatchers, two receivers, recovery, events, and two ACK loops.
-    with pytest.raises(ValidationError, match='DB_POOL_SIZE'):
-        Settings(_env_file=None, api_process_role=role, call_finalization_concurrency=2,
-                 db_pool_size=pool, db_max_overflow=overflow)
-    Settings(_env_file=None, api_process_role=role, call_finalization_concurrency=2,
-             db_pool_size=pool, db_max_overflow=overflow + 1)
-    Settings(_env_file=None, api_process_role='http', call_finalization_concurrency=2,
-             db_pool_size=pool, db_max_overflow=overflow)
+def test_fixed_loops_are_bounded_by_their_task_budget_not_one_connection_each(
+    role, pool, overflow
+):
+    """A fixed loop holds a connection only during its DB stage.
+
+    The old rule demanded one pool slot per dispatcher, receiver, recovery,
+    events and ACK loop. The database share is now its own budget, so the loops
+    are bounded by their fixed task count and the pool only has to leave each
+    role a usable share.
+    """
+    from app.services.common.db_work_budget import shares
+
+    settings = Settings(_env_file=None, api_process_role=role,
+                        call_finalization_concurrency=2,
+                        db_pool_size=pool, db_max_overflow=overflow)
+    split = shares(settings)
+    assert split['foreground'] + split['background'] == pool + overflow
+    if role == 'control':
+        assert split == {'foreground': 0, 'background': pool + overflow}
+    else:
+        assert split['background'] == settings.db_background_max_connections
+        assert split['foreground'] > 0
+    http = Settings(_env_file=None, api_process_role='http',
+                    call_finalization_concurrency=2,
+                    db_pool_size=pool, db_max_overflow=overflow)
+    assert shares(http) == {'foreground': pool + overflow, 'background': 0}
+
+
+@pytest.mark.parametrize('background', [0, 15, 16])
+def test_a_mixed_process_must_leave_both_roles_a_share(background):
+    with pytest.raises(ValidationError, match='DB_BACKGROUND_MAX_CONNECTIONS'):
+        Settings(_env_file=None, api_process_role='combined',
+                 db_pool_size=5, db_max_overflow=10,
+                 db_background_max_connections=background)

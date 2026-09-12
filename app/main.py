@@ -24,6 +24,7 @@ from app.services.chat_stream.capacity import StreamCapacity
 from app.services.chat_stream.relay_observer import RelayLimits
 from app.services.common.capacity import CapacityBudgets, install_budgets
 from app.services.common import admission_phases
+from app.services.common import db_work_budget
 from app.services.common.fleet_startup import validate_startup_fleet
 from app.services.chat_stream.opening_audio import OpeningAudioResolver
 from app.services.conversation_voice.voice_assets import VoiceDeliveryClient
@@ -67,6 +68,8 @@ async def lifespan(app: FastAPI):
     ai_log.install()
     # 접수 단계 계측. 요청 경로는 유한한 링 버퍼에만 쓰고, 파일 쓰기는 종료 시 한 번이다.
     admission_phases.install(engine)
+    # 같은 pool을 요청 몫과 고정 배경 작업 몫으로 나눈다. 총 연결 수는 그대로다.
+    db_work_budget.install(db_work_budget.DbWorkBudget(**db_work_budget.shares(settings)))
 
     # chat-svc REST(journey 조회·run 열기·정산·턴). SSE 풀과 분리한다 — SSE 풀은
     # `validate_security_settings` 가 스트림+복구 수만큼 커넥션을 보장하는 전용
@@ -165,6 +168,7 @@ async def lifespan(app: FastAPI):
                             try:
                                 admission_phases.drain_on_shutdown()
                             finally:
+                                db_work_budget.install(None)
                                 await engine.dispose()
 
 

@@ -34,6 +34,10 @@ class Settings(BaseSettings):
     # Defaults preserve the existing pool; fleet roles may allocate smaller pools.
     db_pool_size: int = Field(default=5, ge=1)
     db_max_overflow: int = Field(default=10, ge=0)
+    # Background DB occupancy inside the same pool. Four is the starting policy
+    # that lets the fixed completion consumers share a database stage; it is not
+    # a measured optimum and is pinned in the capacity manifest before P05.
+    db_background_max_connections: int = Field(default=4, ge=0)
     db_pool_timeout_seconds: float = Field(default=2.0, gt=0, allow_inf_nan=False)
     db_connect_timeout_seconds: float = Field(default=3.0, gt=0, allow_inf_nan=False)
     db_statement_timeout_seconds: float = Field(default=5.0, ge=0.001, allow_inf_nan=False)
@@ -444,14 +448,16 @@ class Settings(BaseSettings):
             raise ValueError("finite REST lane totals must fit CHAT_REST_HTTP_MAX_CONNECTIONS")
         # The execution lane is sized from DB_POOL_SIZE + DB_MAX_OVERFLOW, so it
         # no longer shares a budget with the finalization HTTP reserve.
-        # Dispatch and completion consumers plus recovery, events, and two ACK loops.
-        if (
-            self.api_process_role != "http"
-            and 2 * self.call_finalization_concurrency + 4
-            > self.db_pool_size + self.db_max_overflow
+        # The fixed task count is bounded by its own task budget, not by one
+        # connection per task: a consumer holds a database connection only during
+        # its DB stage. What must hold is that the background share of the pool
+        # is usable and still leaves requests a share of their own.
+        if self.api_process_role == "combined" and not (
+            1 <= self.db_background_max_connections
+            < self.db_pool_size + self.db_max_overflow
         ):
             raise ValueError(
-                "CALL_FINALIZATION_CONCURRENCY consumers must fit DB_POOL_SIZE + DB_MAX_OVERFLOW"
+                "DB_BACKGROUND_MAX_CONNECTIONS must leave both roles a share of the pool"
             )
         if self.terms_consent_version < 1:
             raise ValueError("TERMS_CONSENT_VERSION must be greater than zero")

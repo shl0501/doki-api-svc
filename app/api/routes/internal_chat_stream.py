@@ -42,6 +42,7 @@ from app.services.chat_stream.types import (
     NormalizedStreamFrame,
     StreamOperationKind,
 )
+from app.services.common.db_work_budget import db_work_session
 
 
 router = APIRouter(prefix="/internal/chat-stream", tags=["internal-chat-stream"])
@@ -137,7 +138,7 @@ def _frame(body: TerminalDeliveryBody) -> NormalizedStreamFrame:
 
 
 async def _resolve_turn(member_id: int, client_message_id: str) -> ChatStreamTurn:
-    async with AsyncSessionLocal() as db:
+    async with db_work_session(session_factory=AsyncSessionLocal) as db:
         turn = await db.scalar(
             select(ChatStreamTurn).where(
                 ChatStreamTurn.member_id == member_id,

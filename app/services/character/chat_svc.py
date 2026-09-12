@@ -18,6 +18,7 @@ from app.services.character.chat_svc_batch import (
     CanonicalGenerationResult,
     GenerationReference,
 )
+from app.services.common.db_work_budget import db_work_session
 
 logger = logging.getLogger(__name__)
 
@@ -306,7 +307,7 @@ async def _next_chapter(member_id: int, ledger_character_id: int) -> _NextStage 
     from app.db.session import AsyncSessionLocal
 
     try:
-        async with AsyncSessionLocal() as db:
+        async with db_work_session(session_factory=AsyncSessionLocal) as db:
             return await resolve_next_chapter(db, member_id, ledger_character_id)
     except Exception:  # noqa: BLE001 — 카탈로그 조회 실패는 "열 챕터 없음"으로 떨어뜨린다
         logger.warning(
@@ -472,7 +473,7 @@ async def _voice_id_for(character_id: int) -> str | None:
     from app.models.character.character import Character
 
     try:
-        async with AsyncSessionLocal() as db:
+        async with db_work_session(session_factory=AsyncSessionLocal) as db:
             voice_id = await db.scalar(
                 select(Character.voice_id).where(Character.id == character_id)
             )
@@ -501,7 +502,7 @@ async def _display_name_for(member_id: int) -> str | None:
     from app.models.member.member import Member
 
     try:
-        async with AsyncSessionLocal() as db:
+        async with db_work_session(session_factory=AsyncSessionLocal) as db:
             row = (
                 await db.execute(
                     select(Member.nickname, Member.status).where(Member.id == member_id)
@@ -636,7 +637,7 @@ async def resolve_run_identity(member_id: int, character_id: int, run_id: str):
     from app.db.session import AsyncSessionLocal
     from app.models.character.character import Character
 
-    async with AsyncSessionLocal() as db:
+    async with db_work_session(session_factory=AsyncSessionLocal) as db:
         character_uid = await db.scalar(
             select(Character.character_uid).where(Character.id == character_id)
         )
@@ -686,7 +687,7 @@ async def _remember_base(member_id: int, character_id: int, run_id: str) -> bool
     identity = await resolve_run_identity(member_id, character_id, run_id)
     if identity is None:
         return False
-    async with AsyncSessionLocal() as db:
+    async with db_work_session(session_factory=AsyncSessionLocal) as db:
         await register_run(db, identity=identity)
         await db.commit()
     return True
@@ -707,7 +708,7 @@ async def enqueue_run(
         return False
     # Normal producers registered before generation. A transient identity GET must
     # not discard the now-confirmed terminal work for a known run.
-    async with AsyncSessionLocal() as db:
+    async with db_work_session(session_factory=AsyncSessionLocal) as db:
         await lock_pair(db, member_id, character_id)
         row = await db.get(ChatRunFinalization, run_id)
         if row is not None:
@@ -719,7 +720,7 @@ async def enqueue_run(
     identity = await resolve_run_identity(member_id, character_id, run_id)
     if identity is None:
         return False
-    async with AsyncSessionLocal() as db:
+    async with db_work_session(session_factory=AsyncSessionLocal) as db:
         await register_run(db, identity=identity)
         await request_run(db, run_id=run_id, force=force, turn_no=turn_no)
         await db.commit()

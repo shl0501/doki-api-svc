@@ -14,6 +14,7 @@ from app.services.conversation import finalization as f
 from app.services.conversation.run_event_application import apply_run_event, ApplyOutcome
 
 from app.services.conversation import receipt_diagnostics as diagnostics
+from app.services.common.db_work_budget import adopt_role
 
 logger = logging.getLogger(__name__)
 
@@ -113,6 +114,7 @@ async def flush_event_acks(session_factory, limit=20):
 
 
 async def consume_events(session_factory, *, poll_seconds):
+    adopt_role("background")
     from app.services.conversation import finalization_worker as worker
     while True:
         had_work = False
@@ -145,6 +147,7 @@ async def consume_events(session_factory, *, poll_seconds):
 
 async def consume_event_acks(session_factory, *, poll_seconds):
     """Drain ACKs in one fixed task using the existing physical execution budget."""
+    adopt_role("background")
     from app.services.conversation import finalization_worker as worker
     while True:
         acknowledged = 0

@@ -70,6 +70,7 @@ from app.services.chat_stream.upstream import (
 )
 from app.services.conversation import finalization
 from app.services.observability.request_context import current_request_id
+from app.services.common.db_work_budget import db_work_session
 
 router = APIRouter(prefix="/api/v1", tags=["conversation-stream"])
 logger = logging.getLogger(__name__)
@@ -188,7 +189,7 @@ async def _needs_binding_wait(context: StreamContext) -> bool:
         return True
     from app.models.chatting.call_finalization_intent import CallFinalizationIntent
 
-    async with AsyncSessionLocal() as db:
+    async with db_work_session(session_factory=AsyncSessionLocal) as db:
         intent = await db.get(CallFinalizationIntent, context.video_chatting_id)
         return intent is None or intent.run_id is None
 
@@ -198,7 +199,7 @@ async def _resolve_context(
 ) -> StreamContext:
     with admission_phases.phase("context"):
         async with admission_phases.db_session(
-            AsyncSessionLocal(), phase_name="resolve_context"
+            db_work_session(session_factory=AsyncSessionLocal), phase_name="resolve_context"
         ) as db:
             await finalization.begin_write(db)
             context = await resolve_stream_context(
@@ -250,7 +251,7 @@ async def _admit_turn_tx(
     body: ChatStreamRequest,
 ) -> _TurnBinding:
     async with admission_phases.db_session(
-        AsyncSessionLocal(), phase_name="admit_turn"
+        db_work_session(session_factory=AsyncSessionLocal), phase_name="admit_turn"
     ) as db:
         try:
             result = await ChatStreamLedger.admit(
@@ -313,7 +314,7 @@ async def _admit_opening_tx(
     run_id: str,
 ) -> _TurnBinding:
     async with admission_phases.db_session(
-        AsyncSessionLocal(), phase_name="admit_opening"
+        db_work_session(session_factory=AsyncSessionLocal), phase_name="admit_opening"
     ) as db:
         try:
             result = await ChatStreamLedger.admit(
@@ -349,7 +350,7 @@ async def _bind_run(binding: _TurnBinding, *, run_id: str) -> _TurnBinding:
     from app.models.chatting.chat_stream_turn import ChatStreamTurn
 
     async with admission_phases.db_session(
-        AsyncSessionLocal(), phase_name="bind_run_lookup"
+        db_work_session(session_factory=AsyncSessionLocal), phase_name="bind_run_lookup"
     ) as db:
         turn = await db.get(ChatStreamTurn, binding.turn_id)
         if turn is None:
@@ -367,7 +368,7 @@ async def _bind_run(binding: _TurnBinding, *, run_id: str) -> _TurnBinding:
     if identity is None:
         raise _coded_error(502, "CHAT_STREAM_UNAVAILABLE", retryable=True)
     async with admission_phases.db_session(
-        AsyncSessionLocal(), phase_name="bind_run_commit"
+        db_work_session(session_factory=AsyncSessionLocal), phase_name="bind_run_commit"
     ) as db:
         try:
             turn = await finalization.bind_admitted_run(
@@ -390,7 +391,7 @@ async def _bind_run(binding: _TurnBinding, *, run_id: str) -> _TurnBinding:
 async def _delete_unbound_turn(
     turn_id: str, *, updated_before: datetime | None = None
 ) -> bool:
-    async with AsyncSessionLocal() as db:
+    async with db_work_session(session_factory=AsyncSessionLocal) as db:
         deleted = await ChatStreamLedger.delete_unbound(
             db, turn_id=turn_id, updated_before=updated_before
         )
@@ -490,7 +491,7 @@ async def _restore_immutable_retry_rejection(binding: _TurnBinding) -> None:
         or binding.terminal_event_id is None
     ):
         return
-    async with AsyncSessionLocal() as db:
+    async with db_work_session(session_factory=AsyncSessionLocal) as db:
         await ChatStreamLedger.cancel_retry_submission(
             db,
             turn_id=binding.turn_id,
@@ -508,12 +509,12 @@ async def _assert_generation_allowed(binding: _TurnBinding, *, run_id: str) -> N
     ):
         return  # Immutable terminal replay starts no generation.
     try:
-        async with AsyncSessionLocal() as db:
+        async with db_work_session(session_factory=AsyncSessionLocal) as db:
             await finalization.assert_generation_allowed(db, run_id=run_id)
     except HTTPException:
         # An end intent alone does not prove an old target command cannot
         # arrive. Confirmed remote closure retires its reservation in the sweep.
-        async with AsyncSessionLocal() as db:
+        async with db_work_session(session_factory=AsyncSessionLocal) as db:
             await finalization.request_closed_reference_cleanup(db, run_id=run_id)
             await db.commit()
         raise
@@ -941,7 +942,7 @@ async def get_stream_member_id(
     확인도 같은 방식으로 한다 — get_db 로 열면 그 세션이 스트림이 끝날 때까지 커넥션을 점유한다.
     """
     member_id = deps.decode_member_id(credentials)
-    async with AsyncSessionLocal() as db:
+    async with db_work_session(session_factory=AsyncSessionLocal) as db:
         exists = await deps.member_exists(db, member_id)
     if not exists:
         raise deps.unauthorized(deps.MISSING_MEMBER_MESSAGE)
@@ -1211,7 +1212,7 @@ def _parse_cursor(value: str | None) -> int:
 async def _owned_turn(
     *, member_id: int, character_ref: str, turn_id: str
 ) -> tuple[StreamContext, _TurnBinding]:
-    async with AsyncSessionLocal() as db:
+    async with db_work_session(session_factory=AsyncSessionLocal) as db:
         character, turn = await resolve_owned_turn(
             db,
             member_id=member_id,

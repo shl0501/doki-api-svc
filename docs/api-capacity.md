@@ -13,6 +13,7 @@ API는 프로세스당 하나의 ASGI 이벤트 루프와 lifespan을 기준으�
 | `CHAT_REST_MAX_WAITERS` | 32 | 각 예약분에서 기다릴 수 있는 요청 수를 제한한다. |
 | `CHAT_REST_WAIT_SECONDS` | 0.25 | 각 예약분의 입장 대기 시간을 제한한다. |
 | `CALL_FINALIZATION_CONCURRENCY` | 2 | 기존 정산 시도와 Chat lifecycle 완료 반영이 공유하는 프로세스 실행 상한이다. 완료 수신자 수도 이 값으로 고정한다. |
+| `DB_BACKGROUND_MAX_CONNECTIONS` | 4 | 같은 pool 안에서 고정 배경 작업이 동시에 점유할 수 있는 DB 연결 수다. 나머지는 요청 몫이다. 측정으로 증명된 최적값이 아니라 최초 배치 정책이다. |
 | `CALL_FINALIZATION_MAX_OBSERVERS` | 128 | 정산 변경을 기다리는 HTTP 요청 수를 제한한다. |
 | `CHAT_HISTORY_BATCH_ENABLED` | false | 메시지 페이지의 정본 hydration을 Chat batch endpoint로 전환한다. true일 때 point fallback은 없다. |
 | `CHAT_LIFECYCLE_COMMANDS_ENABLED` | false | 승인한 lifecycle 실행을 Chat의 영속 명령으로 전환한다. 공개 `/end` 계약은 바꾸지 않는다. |
@@ -50,6 +51,12 @@ flag 기본값은 false다. Chat endpoint 배포와 과거 결과 크기 조사�
 lifespan은 `CALL_FINALIZATION_CONCURRENCY`와 같은 수의 완료 수신자를 고정해서 시작하며, 각 수신자는 한 번에 결과 하나만 claim한다. 후보 선택과 lease 갱신은 `FOR UPDATE SKIP LOCKED`를 쓰는 하나의 짧은 트랜잭션이다. 같은 due run을 여러 수신자가 동시에 고르지 않으며, 다른 run은 서로를 기다리지 않는다. 선택 순서는 `available_at, run_id`이고 한 번에 최대 20건이지만, 로컬 수신자는 즉시 처리할 수 있는 만큼만(기본 1건) claim해서 뒤에 남은 lease가 만료되지 않게 한다. 이 트랜잭션은 run lease만 기록하고, pair 잠금이 필요한 정산 반영은 claim commit 뒤 기존 pair→run 순서로 수행한다. 기존 정산 시도와 완료 수신자는 같은 실행 permit을 사용한다. ACK leader 하나만 pending ACK를 조회·전송·반영하며 이 작업도 같은 permit 안에서 수행한다. 결과마다 task나 추가 queue를 만들지 않으며, 종료 시 고정 수신자 전체를 함께 취소하고 drain한다.
 
 완료 시도의 결과는 `ADVANCED`·`DEFERRED`·`DUPLICATE`·`NO_WORK`로 구분한다. 이미 반영된 같은 digest가 다시 전달되면 ACK token은 갱신하되 `DUPLICATE`로 분류하고, 소비자는 즉시 재실행하지 않고 기존 poll 간격만큼 쉰다. 완료 wake는 완료 소비자만 깨우며 dispatch 루프를 깨우지 않는다. 이벤트 적용은 해당 run의 완료가 실제로 준비됐을 때만 wake를 요청한다. 이미 due인 항목도 이전 알림이 유실됐을 수 있으므로 `available_at` 변화 여부가 아니라 커밋된 준비 상태를 기준으로 판단하며, 알림이 유실돼도 유한한 due scan이 회복한다.
+
+DB 연결은 하나의 pool을 요청 몫(foreground)과 고정 배경 작업 몫(background)으로 나눠 쓴다. 총량은 `DB_POOL_SIZE + DB_MAX_OVERFLOW` 그대로이며 별도 engine을 만들거나 DB 총 연결 상한을 중복 계산하지 않는다. 기본 배치는 총 15 중 background 4, foreground 11이다. HTTP 전용 프로세스는 전부 foreground, control 전용 프로세스는 전부 background이며, 혼합 프로세스는 양쪽에 최소 1을 남겨야 한다. 미사용 permit의 역할 간 대여는 하지 않는다.
+
+permit은 session을 열기 전에 받고 rollback·close·drain이 끝난 뒤 돌려준다. 취소된 본문이 permit만 반납하고 checkout을 남기는 일이 없다. permit은 task가 아니라 session에 속한다. 기존 session을 넘겨받은 helper는 permit을 다시 얻지 않고, 자기 session을 여는 child task는 부모의 permit을 물려받지 않고 자기 permit을 받는다. 역할은 실행 문맥이 정한다. 요청 경로가 기본이고 고정 loop(`_run`, 완료 소비자, ACK, 이벤트 소비자, 복구)만 진입점에서 background를 선언한다. 원격 HTTP 대기는 기존 REST lane이, 고정 작업 수는 고정 task 수가 계속 관리하며 DB permit은 DB 단계에만 걸린다.
+
+고정 loop 수를 DB 연결 수의 강제 최소값으로 보던 검증은 없앴다. loop는 DB 단계에서만 연결을 잡으므로, 남은 요구는 혼합 프로세스가 양쪽 역할에 쓸 수 있는 몫을 남기는 것뿐이다.
 
 완료 반영 트랜잭션은 operation·run·회원·캐릭터·단계·요청 버전·digest를 확인한 뒤 관계 진행, 통화 종료, 중복 방지 결과와 ACK 의도를 함께 저장한다. 비즈니스 반영 커밋 뒤 ACK 전에 프로세스가 끝나도 새 token으로 재전달된 결과는 효과를 반복하지 않고 정확한 ACK만 보낸다. 이전 token이나 version은 ACK할 수 없다.
 

@@ -45,5 +45,8 @@ AsyncSessionLocal = async_sessionmaker(
 
 
 async def get_db() -> AsyncGenerator[AsyncSession, None]:
-    async with AsyncSessionLocal() as session:
+    from app.services.common.db_work_budget import db_work_session
+
+    # Every request-scoped session is foreground work.
+    async with db_work_session("foreground", AsyncSessionLocal) as session:
         yield session
