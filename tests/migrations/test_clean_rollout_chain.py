@@ -158,7 +158,9 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     assert recovery["down_revision"] == control["revision"]
     cancel_audit = _migration("075_payment_cancel_audit.py")
     assert cancel_audit["down_revision"] == recovery["revision"]
-    assert _heads() == [cancel_audit["revision"]]
+    inbox = _migration("076_lifecycle_completion_inbox.py")
+    assert inbox["down_revision"] == cancel_audit["revision"]
+    assert _heads() == [inbox["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

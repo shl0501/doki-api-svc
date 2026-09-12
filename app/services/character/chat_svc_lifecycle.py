@@ -117,12 +117,18 @@ class Completion(StrictBody):
             if (state['eventKind'], state['ownerId'], state['runId'],
                 state['characterUid'], state['chapterUid']) != (
                 'RUN_STATE', self.userId, self.runId, str(self.characterUid), str(self.chapterUid)
-            ) or (state['status'], state['admissionClosed'], state['turnLimit'],
-                  state['usedTurns'], state['cutoffTurn'], state['assessedThroughTurn']) != (
-                self.result.status, True, self.result.turnLimit, self.result.cutoffTurn,
-                self.result.cutoffTurn, self.result.assessedThroughTurn
+            ) or (state['status'], state['admissionClosed'], state['turnLimit']) != (
+                self.result.status, True, self.result.turnLimit
             ):
                 raise ValueError('completion terminal state mismatch')
+            # Closure can retain a null cutoff, and a later scalar snapshot can
+            # include a proposal turn or assessment beyond the frozen result.
+            # Readiness still requires the entire state's contiguous used cursor.
+            if (state['cutoffTurn'] != self.result.cutoffTurn
+                and not (self.result.kind == 'CLOSED' and state['cutoffTurn'] is None)
+                or state['usedTurns'] < self.result.cutoffTurn
+                or not self.result.assessedThroughTurn <= state['assessedThroughTurn'] <= state['usedTurns']):
+                raise ValueError('completion terminal cursor mismatch')
         return self
 
     def acknowledgement(self):

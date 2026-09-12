@@ -41,7 +41,7 @@ async def test_optional_terminal_state_preserves_existing_result_digest(db):
 @pytest.mark.parametrize('changes', [dict(ownerId='999'), dict(runId='another'),
     dict(characterUid=str(uuid4())), dict(chapterUid=str(uuid4())),
     dict(status='ACTIVE'), dict(admissionClosed=False), dict(cutoffTurn=0),
-    dict(usedTurns=2), dict(assessedThroughTurn=0), dict(turnLimit=11)])
+    dict(usedTurns=0), dict(assessedThroughTurn=0), dict(turnLimit=11), dict(cutoffTurn=None)])
 async def test_foreign_or_incoherent_terminal_bundle_is_rejected(db, changes):
     identity, _, _, body = await prepared(db)
     event = await completion_for(db, identity, body)
@@ -114,6 +114,7 @@ async def test_received_legacy_result_applies_once_and_compacts_inbox(db, db_ses
     db.expire_all()
     row = await db.get(Run, identity.run_id)
     assert row.lifecycle_completion_payload is None
+
     assert await db.scalar(select(Run.run_id).where(Run.run_id == identity.run_id,
         Run.lifecycle_completion_payload.is_(None))) == identity.run_id
     assert (await f.read_call_state(db, call_id=call_id)).completed
@@ -121,6 +122,25 @@ async def test_received_legacy_result_applies_once_and_compacts_inbox(db, db_ses
     await db.commit()
     assert await db.scalar(select(func.count()).select_from(MemberStageSettlement)) == 1
     assert row.lifecycle_ack_pending_token == event.claimToken
+
+async def test_legacy_proposal_state_can_include_turn_after_settlement_cutoff(db):
+    identity, _, _, body = await prepared(db)
+    event = await completion_for(db, identity, body)
+    bundled = with_state(event, usedTurns=2)
+    assert bundled.runState['usedTurns'] > bundled.result.cutoffTurn
+
+
+async def test_closed_state_can_have_null_cutoff_and_later_assessment(db):
+    identity, _, _, body = await prepared(db)
+    data = (await completion_for(db, identity, body)).model_dump(mode='json')
+    data['commandKind'] = 'CLOSE_WITHOUT_SETTLEMENT'
+    data['result'].update(kind='CLOSED', status='ABANDONED', settlement=None, axes=None,
+        assessedThroughTurn=0)
+    data['resultDigest'] = digest(data['result'])
+    event = Completion.model_validate(data)
+    bundled = with_state(event, cutoffTurn=None, assessedThroughTurn=1)
+    assert bundled.runState['assessedThroughTurn'] > bundled.result.assessedThroughTurn
+
 
 
 async def test_terminal_bundle_finishes_without_separate_state_delivery(db, db_session_factory, monkeypatch):

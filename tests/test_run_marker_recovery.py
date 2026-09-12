@@ -67,7 +67,13 @@ async def test_legacy_marker_recovery_uses_exact_batch_and_preserves_history(mak
                 data={'segments': [{'segmentId': 'a', 'text': 'first'}, {'segmentId': 'b', 'text': 'second'}]}))
         return (CanonicalGenerationResult(ref, body),)
     monkeypatch.setattr(recovery.chat_svc, 'batch_generation_results', batch)
+    from types import SimpleNamespace
+    from app.services.conversation import finalization_worker as worker
+    wakes = []
+    monkeypatch.setattr(worker, '_worker_for', lambda factory:
+        SimpleNamespace(wake_completions=lambda: wakes.append(factory)) if factory is maker else None)
     assert await recovery.recover_legacy_markers(maker, limit=1) == 1
+    assert wakes == [maker]
     assert await recovery.recover_legacy_markers(maker, limit=1) == 0
     assert len(calls) == 1
     async with maker() as db:

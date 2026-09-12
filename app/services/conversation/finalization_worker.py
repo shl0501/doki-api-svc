@@ -662,6 +662,13 @@ def _worker_for(session_factory):
     return _workers.get(_worker_key(session_factory))
 
 
+def wake_completion_consumers(session_factory):
+    """Call after commit with the original factory, not a cleanup wrapper."""
+    worker = _worker_for(session_factory)
+    if worker is not None:
+        worker.wake_completions()
+
+
 async def _call_state(session_factory, member_id, call_id):
     async with _session(session_factory) as db:
         call = await db.get(VideoChatting, call_id)

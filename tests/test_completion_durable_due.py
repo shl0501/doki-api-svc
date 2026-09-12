@@ -43,7 +43,7 @@ async def test_past_remote_due_still_waits_the_local_backoff(db):
     assert ready is not None and not applied
 
 
-async def test_not_due_releases_exact_claim_without_reconcile_or_ack(db_session_factory, monkeypatch):
+async def test_not_due_keeps_received_claim_without_reconcile_release_or_ack(db_session_factory, monkeypatch):
     from app.services.conversation import finalization_worker as worker
     from app.services.character import chat_svc_lifecycle as transport
     from app.services.conversation import completion_diagnostics as diagnostics
@@ -69,13 +69,14 @@ async def test_not_due_releases_exact_claim_without_reconcile_or_ack(db_session_
     before = diagnostics.snapshot()["local_due_future"]
     attempt = lifecycle._CompletionAttempt()
     assert not await lifecycle._process_completion(db_session_factory, event, attempt=attempt)
-    assert released == [event.acknowledgement()]
+    assert released == []
     assert attempt.reason == "local_due_future" and attempt.outcome == "deferred"
     assert diagnostics.snapshot()["local_due_future"] == before + 1
     async with db_session_factory() as db:
         row = await db.get(ChatRunFinalization, identity.run_id)
         assert row.attempt_count == before_attempts and row.lease_token is None
         assert row.lifecycle_applied_at is None and row.lifecycle_ack_pending_token is None
+        assert row.lifecycle_completion_payload['resultDigest'] == event.resultDigest
 
 
 async def test_wrong_identity_is_rejected_before_due_disposition(db):

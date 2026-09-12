@@ -108,6 +108,8 @@ async def recover_legacy_markers(session_factory, limit=20, *, owned_only=False)
                         await _defer(session_factory, turn, 'LEGACY_APPLY_UNAVAILABLE')
                     else:
                         await _defer(session_factory, turn, None)
+                        from app.services.conversation.finalization_worker import wake_completion_consumers
+                        wake_completion_consumers(session_factory)
             return len(turns)
         finally:
             turns.clear()

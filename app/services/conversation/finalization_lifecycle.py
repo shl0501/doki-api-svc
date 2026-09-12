@@ -561,15 +561,21 @@ async def consume_completion_acks(session_factory, *, poll_seconds):
     from app.services.conversation import finalization_worker as worker
     while True:
         acknowledged = 0
+        backoff_trigger = 'completed'
         try:
-            async with worker.execution_budget().permit():
-                async with asyncio.timeout(60):
-                    acknowledged = await flush_acknowledgements(session_factory)
+            with phase_metrics.loop_trace():
+                async with phase_metrics.permit(worker.execution_budget().permit()):
+                    async with asyncio.timeout(60):
+                        with phase_metrics.phase('ack_batch') as batch:
+                            acknowledged = await flush_acknowledgements(session_factory)
+                            batch.count = acknowledged or 0
         except asyncio.CancelledError:
             raise
         except Exception as exc:
+            backoff_trigger = phase_metrics._outcome(exc)
             logger.warning("lifecycle.ack_failed error_type=%s", type(exc).__name__)
-        await asyncio.sleep(0 if acknowledged else poll_seconds)
+        with phase_metrics.backoff(0 if acknowledged else poll_seconds, trigger_outcome=backoff_trigger):
+            await asyncio.sleep(0 if acknowledged else poll_seconds)
 
 
 async def consume_completions(session_factory, *, poll_seconds, flush_acks=False):

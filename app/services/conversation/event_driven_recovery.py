@@ -76,6 +76,7 @@ async def _defer(session_factory, observed, code, *, quarantine=False):
 async def _legacy_recovery(session_factory, turn):
     from fastapi import HTTPException
     from app.services.chat_stream.retrieval import refresh_for_dispatch
+    from app.services.conversation.finalization_worker import wake_completion_consumers
     try:
         from app.models.chatting.chat_run_control_projection import ChatRunControlProjection as Control
         from app.services.conversation.finalization_worker import _session
@@ -88,6 +89,7 @@ async def _legacy_recovery(session_factory, turn):
             code, body = (await retrieval._read_many([turn], cache={}))[turn.id]
             if code == 404:
                 if await retrieval._retire_unadmitted_closed_turn(lambda: _session(session_factory), turn):
+                    wake_completion_consumers(session_factory)
                     return
             elif code == 200 and isinstance(body, dict):
                 terminal = retrieval._terminal_frame(turn, body)
@@ -97,15 +99,18 @@ async def _legacy_recovery(session_factory, turn):
                         if not retrieval._is_exact_previous_failure(turn, frame) or mode.value != turn.execution_mode:
                             raise ValueError('closed retry reference conflicts')
                         if await retrieval._retire_closed_retry(lambda: _session(session_factory), turn, frame, canonical_closed=True):
+                            wake_completion_consumers(session_factory)
                             return
                     else:
                         result = await persist_terminal_attempt(lambda: _session(session_factory), turn.id, frame,
                             occurred_at=occurred_at, run_id=turn.chat_svc_run_id, execution_mode=mode)
                         if result.persistence is None or result.persistence.value == 'rejected':
                             raise ValueError('closed generation reference conflicts')
+                        wake_completion_consumers(session_factory)
             await _defer(session_factory, turn, 'LEGACY_RESULT_PENDING')
             return
         await refresh_for_dispatch(session_factory, turn_id=turn.id)
+        wake_completion_consumers(session_factory)
     except ValueError:
         await _defer(session_factory, turn, 'LEGACY_RESULT_INVALID', quarantine=True)
     except HTTPException as exc:

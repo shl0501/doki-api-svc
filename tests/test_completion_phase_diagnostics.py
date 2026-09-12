@@ -71,7 +71,7 @@ async def test_handled_exception_does_not_label_later_timeout():
 
 
 @pytest.mark.parametrize('where', ['ack_batch', 'remote_claim'])
-async def test_preclaim_failures_keep_order_phase_and_original_retry(monkeypatch, where):
+async def test_independent_loop_failures_keep_phase_and_backoff(monkeypatch, where):
     from types import SimpleNamespace
     from app.services.conversation import finalization_lifecycle as c, finalization_worker as w
     from app.services.common.capacity import BoundedBudget
@@ -87,6 +87,8 @@ async def test_preclaim_failures_keep_order_phase_and_original_retry(monkeypatch
         calls.append('remote_claim')
         assert kw == {'limit':20}
         raise error
+    async def pending(*args, **kwargs):
+        return ()
     @asynccontextmanager
     async def session(_):
         async def scalar(query): calls.append('pending_lookup'); return 'pending'
@@ -96,11 +98,13 @@ async def test_preclaim_failures_keep_order_phase_and_original_retry(monkeypatch
         assert seconds == .25
         raise asyncio.CancelledError
     monkeypatch.setattr(c, 'flush_acknowledgements', ack)
+    monkeypatch.setattr(c, 'pending_completions', pending)
     monkeypatch.setattr(c.transport, 'claim_completions', claim)
     monkeypatch.setattr(w, '_session', session)
     monkeypatch.setattr(c.asyncio, 'sleep', stop)
-    with pytest.raises(asyncio.CancelledError): await c.consume_completions(None, poll_seconds=.25)
-    assert calls == (['ack_batch','backoff'] if where == 'ack_batch' else ['ack_batch','pending_lookup','remote_claim','backoff'])
+    consume = c.consume_completion_acks if where == 'ack_batch' else c.consume_completions
+    with pytest.raises(asyncio.CancelledError): await consume(None, poll_seconds=.25)
+    assert calls == (['ack_batch','backoff'] if where == 'ack_batch' else ['pending_lookup','remote_claim','backoff'])
     assert budget.active == 0 and budget.waiting == 0
     rows = d.snapshot()['recent']
     loop = next(r for r in reversed(rows) if r['phase']=='loop')
