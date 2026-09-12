@@ -1,10 +1,12 @@
 """Which kind of command a freed dispatch slot takes, and what a request waited on.
 
-When a request sits in binding wait, the reason has to name an owner, so the wait
-is split by measured time into the barrier of an earlier call, the API's own
-dispatch delay, the two remote waits on Chat and the bind transaction. The stall
-reproductions here show which kind of command takes the next freed dispatch slot
-when every consumer is held inside one real operation.
+Two questions live here. The first is measurement: when a request sits in binding
+wait, the reason has to name an owner, so the wait is split by measured time into
+the barrier of an earlier call, the API's own dispatch delay, the two remote waits
+on Chat and the bind transaction. The second is policy: session creation, end and
+check share one fixed consumer set, and end and check additionally share one
+durable table ordered only by due time, so a due end could sit behind an arbitrary
+backlog of older checks.
 
 Nothing here sleeps to make an assertion true. A consumer that must not claim is
 one that is blocked inside a gated attempt, and a claim that must happen is
@@ -18,6 +20,7 @@ import pytest
 from sqlalchemy import select
 
 from app.models import MemberCharacter, VideoChatting
+from app.models.chatting.call_finalization_intent import CallFinalizationIntent
 from app.models.chatting.chat_run_finalization import ChatRunFinalization
 from app.services.character import chat_svc
 from app.services.common import command_stages
@@ -328,6 +331,173 @@ async def test_a_stalled_bind_commit_holds_a_real_checkout_and_the_freed_slot_ta
     finally:
         stall.release_all()
         await pool.stop()
+
+
+# ---------------------------------------------------------------------------
+# Task 2: the proven blocking, and the limits the fix must not cross.
+# ---------------------------------------------------------------------------
+
+
+async def test_a_due_end_is_not_queued_behind_a_backlog_of_older_checks(
+    db_session_factory, monkeypatch
+):
+    """End and check share one table ordered by due time, so age alone starves end.
+
+    Before the kind rotation the first three claims were three checks and the end
+    waited for the whole backlog to drain. The backlog here is small enough to
+    write down; nothing bounds it in production.
+    """
+    identity, _, _ = await seeded(db_session_factory)
+    base = datetime.now(timezone.utc) - timedelta(minutes=5)
+    for index in range(6):
+        await run_due(
+            db_session_factory, identity, f"check-{index}", end=False,
+            at=base + timedelta(seconds=index),
+        )
+    await run_due(
+        db_session_factory, identity, "run-end", end=True, at=base + timedelta(minutes=1)
+    )
+    picked = selection_only(monkeypatch)
+    for _ in range(3):
+        assert await w.run_one_due(db_session_factory)
+    kinds = [kind for kind, _ in picked]
+    assert kinds.count("end") == 1
+    assert kinds.index("end") == 0
+    assert [name for kind, name in picked if kind == "check"] == ["check-0", "check-1"]
+
+
+async def test_one_waiting_kind_keeps_every_dispatch_slot(
+    db_session_factory, monkeypatch
+):
+    """Alternating must not idle a slot while the other kind has nothing due."""
+    identity, _, _ = await seeded(db_session_factory)
+    for index in range(4):
+        await run_due(db_session_factory, identity, f"check-{index}", end=False)
+    picked = selection_only(monkeypatch)
+    for _ in range(4):
+        assert await w.run_one_due(db_session_factory)
+    assert [kind for kind, _ in picked] == ["check"] * 4
+    assert not await w.run_one_due(db_session_factory)
+
+
+async def test_three_waiting_kinds_take_turns_instead_of_one_taking_every_slot(
+    db_session_factory, monkeypatch
+):
+    identity, call_id, request = await seeded(db_session_factory)
+    await session_due(db_session_factory, call_id, request)
+    await another_call_session_due(db_session_factory, identity, request)
+    for index in range(2):
+        await run_due(db_session_factory, identity, f"check-{index}", end=False)
+        await run_due(db_session_factory, identity, f"end-{index}", end=True)
+    picked = selection_only(monkeypatch)
+    for _ in range(6):
+        assert await w.run_one_due(db_session_factory)
+    kinds = [kind for kind, _ in picked]
+    assert sorted(kinds) == ["check", "check", "end", "end", "session", "session"]
+    # No kind takes two slots in a row while the others are still waiting.
+    assert kinds[:3] == kinds[3:]
+
+
+async def test_a_run_targeted_call_still_takes_that_run_and_never_a_session(
+    db_session_factory, monkeypatch
+):
+    identity, call_id, request = await seeded(db_session_factory)
+    await session_due(db_session_factory, call_id, request)
+    await run_due(db_session_factory, identity, "run-end", end=True)
+    picked = selection_only(monkeypatch)
+    assert await w.run_one_due(db_session_factory, run_id="run-end")
+    assert picked == [("end", "run-end")]
+    assert not await w.run_one_due(db_session_factory, run_id="run-missing")
+    assert picked == [("end", "run-end")]
+
+
+async def test_prefer_session_takes_a_due_session_out_of_rotation_order(
+    db_session_factory, monkeypatch
+):
+    """The preserved bias still overrides whose turn it is, and only then.
+
+    The rotation is left pointing past session in both halves, so the only thing
+    that differs between them is the argument.
+    """
+    identity, call_id, request = await seeded(db_session_factory)
+    await session_due(db_session_factory, call_id, request)
+    await another_call_session_due(db_session_factory, identity, request)
+    for index in range(2):
+        await run_due(db_session_factory, identity, f"end-{index}", end=True)
+    picked = selection_only(monkeypatch)
+
+    w.dispatch_rotation.assign("session")
+    assert await w.run_one_due(db_session_factory)
+    assert picked[0][0] == "end"
+
+    w.dispatch_rotation.assign("session")
+    assert await w.run_one_due(db_session_factory, prefer_session=True)
+    assert picked[1][0] == "session"
+async def test_the_candidate_read_never_reports_work_the_claims_cannot_take(
+    db_session_factory,
+):
+    """A read that drifts from the claim would send a slot to an empty kind.
+
+    Retry backoff, the lease fence and the end barrier all live in the claim's
+    condition, so the read has to be the same condition or the policy is deciding
+    on rows that do not exist.
+    """
+    identity, call_id, request = await seeded(db_session_factory)
+    await session_due(db_session_factory, call_id, request)
+    await run_due(db_session_factory, identity, "run-end", end=True)
+    await run_due(db_session_factory, identity, "run-check", end=False)
+    later = datetime.now(timezone.utc) + timedelta(days=1)
+    async with db_session_factory() as db:
+        # Retry backoff on every kind: nothing is due, and the read must say so.
+        for run_id in ("run-end", "run-check"):
+            (await db.get(ChatRunFinalization, run_id)).available_at = later
+        (await db.get(CallFinalizationIntent, call_id)).session_available_at = later
+        await db.commit()
+    async with db_session_factory() as db:
+        assert await w._due_kinds(db, now=await f.database_now(db, w.now())) == frozenset()
+    assert not await w.run_one_due(db_session_factory)
+
+    async with db_session_factory() as db:
+        now = await f.database_now(db, w.now())
+        for run_id in ("run-end", "run-check"):
+            (await db.get(ChatRunFinalization, run_id)).available_at = now
+        (await db.get(CallFinalizationIntent, call_id)).session_available_at = now
+        await db.commit()
+    async with db_session_factory() as db:
+        assert await w._due_kinds(db, now=await f.database_now(db, w.now())) == frozenset(
+            {"session", "end", "check"}
+        )
+
+
+async def test_a_command_already_dispatched_to_chat_is_not_a_dispatch_candidate(
+    db_session_factory,
+):
+    """A long assessment wait is Chat's durable state, not a held execution slot."""
+    identity, _, _ = await seeded(db_session_factory)
+    await run_due(db_session_factory, identity, "run-end", end=True)
+    async with db_session_factory() as db:
+        row = await db.get(ChatRunFinalization, "run-end")
+        row.lifecycle_dispatched_at = datetime.now(timezone.utc)
+        await db.commit()
+    async with db_session_factory() as db:
+        assert await w._due_kinds(db, now=await f.database_now(db, w.now())) == frozenset()
+    assert not await w.run_one_due(db_session_factory)
+
+
+async def test_the_candidate_read_takes_no_lease_and_leaves_the_row_claimable(
+    db_session_factory, monkeypatch
+):
+    identity, _, _ = await seeded(db_session_factory)
+    await run_due(db_session_factory, identity, "run-end", end=True)
+    async with db_session_factory() as db:
+        assert "end" in await w._due_kinds(db, now=await f.database_now(db, w.now()))
+        await db.commit()
+    async with db_session_factory() as db:
+        row = await db.get(ChatRunFinalization, "run-end")
+        assert row.state == "pending" and row.lease_token is None
+    picked = selection_only(monkeypatch)
+    assert await w.run_one_due(db_session_factory)
+    assert picked == [("end", "run-end")]
 
 
 # ---------------------------------------------------------------------------

@@ -64,7 +64,11 @@ DB 연결 수로 크기를 정하던 `execution_budget` lane은 제거했다. �
 
 `dispatch_queue` phase는 남지만 이제 permit 대기를 담지 않으므로 사실상 0에 가깝다. 대기가 있다면 그것은 소비자가 다른 명령을 처리하는 중이라 이 phase에 도달하지 못한 것이며, `runner_wait` 중첩 구간은 API 쪽에서 더 이상 나오지 않는다. Chat의 runner thread 대기는 실제 대기이므로 그대로 남는다.
 
-요청이 바인딩을 기다린 이유는 `previous_call_barrier`·`session_due`·`session_http`·`identity_lookup`·`binding_commit`으로 나눈다. session 명령을 실행하는 소비자가 자기 단계를 공표하고, 기다리던 요청이 끝날 때 그 구간과 자기 대기 창의 겹침을 계산해 나눈다. **표본이 아니라 측정된 시간이다.** 어느 단계도 덮지 않은 시간은 명령이 실행 중이 아니었다는 뜻이므로 `session_due`로 둔다. `request_owner`의 binding 구간은 가장 오래 잡은 이유를 `reason`에, 전체 분해를 `reason_ms`에 담는다.
+고정 dispatch 소비자가 어떤 종류를 집는지는 이제 소비자마다의 교대 flag가 아니라 프로세스가 공유하는 하나의 rotation이 정한다. 종류는 `session`·`end`·`check` 셋이고, 소비자는 claim 전에 종류별 due 후보를 한 번의 읽기로 확인한 뒤 직전에 배정한 종류 다음부터 순서를 돌린다. **이 읽기는 잠금도 lease도 아니다.** 실제 소유권은 기존 `claim_due`·`claim_due_call_session`의 `FOR UPDATE SKIP LOCKED`가 정하며, 경쟁에서 밀린 소비자는 순서의 나머지 종류로 넘어가 슬롯을 낭비하지 않는다. 대기 중인 종류가 하나뿐이면 그 종류가 모든 슬롯을 그대로 쓴다.
+
+**이 변경이 고치는 것은 `end`가 `check` 뒤에 줄 서던 문제다.** 두 종류는 한 테이블에 살고 due 시각만으로 정렬되므로, 먼저 due가 된 `check`가 아무리 많아도 그 전부가 빠질 때까지 방금 요청된 종료가 슬롯을 얻지 못했다. 상한은 하나도 올리지 않았고 소비자 수도 그대로다. `run_one_due`의 `run_id` 지정 호출은 이 rotation을 타지 않고 예전처럼 그 run만 집는다. **처리량 개선을 주장하지 않는다. 이 문단의 어떤 서술도 부하로 확인한 것이 아니다.**
+
+요청이 바인딩을 기다린 이유는 `previous_call_barrier`·`session_due`·`session_http`·`identity_lookup`·`binding_commit`으로 나눈다. session 명령을 실행하는 소비자가 자기 단계를 공표하고, 기다리던 요청이 끝날 때 그 구간과 자기 대기 창의 겹침을 계산해 나눈다. **표본이 아니라 측정된 시간이다.** 어느 단계도 덮지 않은 시간은 명령이 실행 중이 아니었다는 뜻이므로 `session_due`로 두며 이것만이 API dispatch의 몫이다. `request_owner`의 binding 구간은 가장 오래 잡은 이유를 `reason`에, 전체 분해를 `reason_ms`에 담는다.
 
 정리 대기는 `app/services/common/session_cleanup.py`의 공통 drain 하나로 수행한다. drain은 정리를 자기 task로 소유하고, 그 task가 끝날 때까지 도착한 취소를 모두 흡수한 뒤 마지막에 `CancelledError`를 다시 올린다. `asyncio.shield` 한 번으로는 부족하다. shield는 안쪽 close가 취소되는 것만 막고 바깥 task가 close 완료 전에 빠져나가는 것은 막지 못하므로, 그 순간 permit·lease·slot이 드라이버가 아직 연결을 쥔 채로 반환된다. 첫 취소든 정리 대기 중의 두 번째 취소든 결과는 같다.
 

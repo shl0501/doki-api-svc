@@ -151,6 +151,13 @@ async def test_automatic_lease_includes_bounded_source_lookup_budget(
         captured.append(kwargs["lease_seconds"])
 
     monkeypatch.setattr(worker.f, "claim_due", claim_due)
+    # The consumer reads which kinds have a due candidate before it claims one.
+    # This test is about the lease budget the claim receives, so it just says an
+    # end is waiting instead of seeding a run for it.
+    async def due_kinds(db, *, now):
+        return frozenset({"end"})
+
+    monkeypatch.setattr(worker, "_due_kinds", due_kinds)
     monkeypatch.setattr(worker, "get_settings", lambda: SimpleNamespace(
         chat_svc_turn_timeout_seconds=45, chat_svc_timeout_seconds=30,
         chat_rest_wait_seconds=0.25, call_finalization_concurrency=2,

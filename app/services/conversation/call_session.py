@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
-from sqlalchemy import or_, select
+from sqlalchemy import and_, or_, select
 
 from app.models.chatting.call_finalization_intent import (
     CallFinalizationIntent as Intent,
@@ -91,6 +91,23 @@ async def prepare_call_session_request(db, *, call_id: int, request: dict) -> No
     await db.flush()
 
 
+def due_session_condition(now: datetime):
+    """The rows `claim_due_call_session` may take, shared with the candidate read.
+
+    A dispatch consumer reads candidates per kind before it decides which kind to
+    run. That read must describe exactly the same set as the claim, or the policy
+    would choose a kind that then turns out to have nothing to take.
+    """
+    return and_(
+        Intent.run_id.is_(None),
+        Intent.completed_at.is_(None),
+        Intent.session_request.is_not(None),
+        Intent.session_available_at <= now,
+        or_(Intent.session_claim_until.is_(None), Intent.session_claim_until <= now),
+        or_(Intent.end_requested_at.is_(None), Intent.session_requested_at.is_not(None)),
+    )
+
+
 async def claim_due_call_session(
     db, *, now: datetime, lease_seconds: float
 ) -> CallSessionClaim | None:
@@ -98,19 +115,7 @@ async def claim_due_call_session(
     now = await f.database_now(db, now)
     row = await db.scalar(
         select(Intent)
-        .where(
-            Intent.run_id.is_(None),
-            Intent.completed_at.is_(None),
-            Intent.session_request.is_not(None),
-            Intent.session_available_at <= now,
-            or_(
-                Intent.session_claim_until.is_(None), Intent.session_claim_until <= now
-            ),
-            or_(
-                Intent.end_requested_at.is_(None),
-                Intent.session_requested_at.is_not(None),
-            ),
-        )
+        .where(due_session_condition(now))
         .order_by(Intent.session_available_at, Intent.call_id)
         .limit(1)
         .with_for_update(skip_locked=True)

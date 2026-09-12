@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from functools import wraps
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import literal, select
 
 from app.config import get_settings
 from app.services.common.capacity import CapacityExceeded, capacity_scope
@@ -548,8 +548,128 @@ async def process_call_session(session_factory, claim):
         return await _session_retry(session_factory, claim, "SESSION_ATTEMPT_FAILED")
 
 
+# The kinds one dispatch consumer chooses between. They share the fixed consumer
+# set, and end and check additionally share one durable table and one due order.
+DISPATCH_KINDS = ("session", "end", "check")
+
+
+class _KindRotation:
+    """Round robin over the kinds that actually have due work, one per process.
+
+    The previous policy was each consumer's own alternating flag, so which kind a
+    freed slot took followed where that one consumer happened to be rather than
+    which kinds were waiting, and an end could sit behind an arbitrarily long
+    backlog of older checks. One rotation shared by the fixed consumers is what
+    makes "both waiting, so alternate" a policy instead of a coincidence.
+    """
+
+    __slots__ = ("last",)
+
+    def __init__(self):
+        self.last = None
+
+    def reset(self):
+        self.last = None
+
+    def reserve(self, waiting, *, prefer=None):
+        """Take this pass's turn and return the order it should try.
+
+        The turn is taken here rather than after the claim returns. Two consumers
+        entering a pass in the same window would otherwise read the same `last`,
+        derive the same order and go for the same kind, and `SKIP LOCKED` would
+        simply hand the second one another row of that kind. That is the
+        behaviour this rotation exists to replace, and it would come back under
+        exactly the concurrency it was added for.
+
+        Reserving is not a guarantee. The kind reserved here can turn out to have
+        nothing left by the time the claim runs, in which case the pass falls
+        through the rest of the order and `assign` records what it really took.
+        """
+        start = DISPATCH_KINDS.index(self.last) + 1 if self.last in DISPATCH_KINDS else 0
+        rotated = DISPATCH_KINDS[start:] + DISPATCH_KINDS[:start]
+        # A kind with nothing due keeps its place but goes last, so one waiting
+        # kind still uses every slot instead of idling until its turn comes round.
+        # It stays in the order at all so a lost claim race falls through to real
+        # work rather than wasting the slot.
+        order = tuple(sorted(rotated, key=lambda kind: kind not in waiting))
+        if prefer in waiting:
+            order = (prefer, *(kind for kind in order if kind != prefer))
+        if waiting:
+            self.last = order[0]
+        return order
+
+    def assign(self, kind):
+        """Record the kind a pass actually took when it was not the reserved one."""
+        self.last = kind
+
+
+dispatch_rotation = _KindRotation()
+
+
+async def _due_kinds(db, *, now):
+    """Read which kinds have a due candidate. A read is not a lease.
+
+    Nothing here claims, locks or reserves a row. The row this consumer runs is
+    decided by the claim below, which another consumer may take first; the read
+    only chooses which kind this consumer asks for.
+    """
+    from app.services.conversation import call_session
+
+    probes = (
+        select(literal(1)).where(call_session.due_session_condition(now)).exists(),
+        select(literal(1)).where(f.due_run_condition(now, kind="end")).exists(),
+        select(literal(1)).where(f.due_run_condition(now, kind="check")).exists(),
+    )
+    row = (await db.execute(select(*probes))).one()
+    return frozenset(kind for kind, due in zip(DISPATCH_KINDS, row) if due)
+
+
+async def _claim_next_kind(db, *, lease_seconds, prefer_session):
+    """Choose a waiting kind, then let the existing claim take the durable lease.
+
+    The write transaction opens before the candidate read so the claim that
+    follows keeps the write ordering it had. The read is advisory and nothing
+    more: `begin_write` only promotes the transaction on SQLite, and PostgreSQL
+    under READ COMMITTED gives each statement its own snapshot, so the rows the
+    read saw may be gone by the time the claim asks for them. The order below
+    tolerates that instead of relying on a snapshot this does not hold.
+    """
+    from app.services.conversation import call_session
+
+    await f.begin_write(db)
+    waiting = await _due_kinds(db, now=await f.database_now(db, now()))
+    if not waiting:
+        return None
+    order = dispatch_rotation.reserve(
+        waiting, prefer="session" if prefer_session else None
+    )
+    reserved = order[0]
+    for kind in order:
+        if kind == "session":
+            claim = await call_session.claim_due_call_session(
+                db, now=now(), lease_seconds=lease_seconds
+            )
+        else:
+            claim = await f.claim_due(
+                db, now=now(), lease_seconds=lease_seconds, kind=kind
+            )
+        if claim is not None:
+            # Correcting only a wrong reservation keeps a concurrent pass's own
+            # reservation intact; re-recording the reserved kind would undo it.
+            if kind != reserved:
+                dispatch_rotation.assign(kind)
+            return claim
+    return None
+
+
 async def run_one_due(session_factory, *, run_id=None, prefer_session=False):
-    """Session and finalization claims share the same fixed consumer set."""
+    """Claim and run one due command from the shared fixed consumer set.
+
+    Session creation, end and check all draw from these consumers, so which kind
+    a freed slot takes is a policy. `prefer_session` remains an explicit bias for
+    a caller that wants one; the fixed consumer loop states no preference and
+    lets the shared rotation answer. `run_id` still means this run or nothing.
+    """
     from contextlib import AsyncExitStack
 
     from app.services.conversation import call_session
@@ -578,25 +698,20 @@ async def run_one_due(session_factory, *, run_id=None, prefer_session=False):
             eligible_observed_ns = time.monotonic_ns()
             with command_stages.phase("dispatch_claim"):
                 async with _session(session_factory) as db:
-                    claim = None
-                    if prefer_session and run_id is None:
-                        claim = await call_session.claim_due_call_session(
-                            db,
-                            now=now(),
-                            lease_seconds=lease_timeout_seconds(settings),
-                        )
-                    if claim is None:
+                    if run_id is not None:
+                        # A run-targeted call stays exactly what it was: this run
+                        # or nothing, with no session claim and no rotation.
                         claim = await f.claim_due(
                             db,
                             now=now(),
                             lease_seconds=lease_timeout_seconds(settings),
                             run_id=run_id,
                         )
-                    if claim is None and run_id is None:
-                        claim = await call_session.claim_due_call_session(
+                    else:
+                        claim = await _claim_next_kind(
                             db,
-                            now=now(),
                             lease_seconds=lease_timeout_seconds(settings),
+                            prefer_session=prefer_session,
                         )
                     if claim is None:
                         await db.commit()
@@ -976,12 +1091,12 @@ class FinalizationWorker:
                 )
 
     async def _consume(self):
-        prefer_session = False
         while True:
             self._wake.clear()
             try:
-                prefer_session = not prefer_session
-                if await run_one_due(self.session_factory, prefer_session=prefer_session):
+                # No per-consumer preference any more: which kind a freed slot
+                # takes is the shared rotation's answer, not this task's turn.
+                if await run_one_due(self.session_factory):
                     continue
             except asyncio.CancelledError:
                 raise

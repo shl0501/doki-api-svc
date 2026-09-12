@@ -31,6 +31,20 @@ TEST_DB_URL = "sqlite+aiosqlite:///:memory:"
 
 
 @pytest.fixture(autouse=True)
+def reset_dispatch_rotation():
+    """dispatch 종류 rotation 은 프로세스 상태다. 시험이 앞 시험의 차례를 물려받으면 안 된다.
+
+    `run_one_due` 를 부르는 시험이 여러 파일에 흩어져 있어서, 초기화를 각 파일이 따로
+    선언하면 빠진 파일이 실행 순서에 의존하게 된다. 그래서 공용 conftest 에 둔다.
+    """
+    from app.services.conversation.finalization_worker import dispatch_rotation
+
+    dispatch_rotation.reset()
+    yield
+    dispatch_rotation.reset()
+
+
+@pytest.fixture(autouse=True)
 def external_llm_off(monkeypatch):
     """테스트에서 외부 API 를 부르는 부가 기능을 전부 끈다.
 

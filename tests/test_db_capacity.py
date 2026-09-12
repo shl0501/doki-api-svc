@@ -207,6 +207,18 @@ async def test_runner_stop_finishes_when_cancelled_claim_invalidation_times_out(
         async def commit(self):
             pass
 
+        def get_bind(self):
+            return SimpleNamespace(dialect=SimpleNamespace(name="memory"))
+
+        async def execute(self, *args, **kwargs):
+            # The candidate read the consumer makes before claiming: one due end.
+            # Keyed by name so reordering DISPATCH_KINDS cannot silently make this
+            # fake answer for a different kind.
+            due = {"session": False, "end": True, "check": False}
+            return SimpleNamespace(
+                one=lambda: tuple(due[kind] for kind in w.DISPATCH_KINDS)
+            )
+
     async def claim_due(db, **kwargs):
         nonlocal claims
         consumers.add(asyncio.current_task())

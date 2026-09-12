@@ -8,6 +8,7 @@ import asyncio
 import json
 from collections import deque
 from contextlib import asynccontextmanager
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -481,6 +482,12 @@ class _Harness:
             async def commit(self):
                 return None
 
+            def get_bind(self):
+                # The selection asks the store what is due before it claims. This
+                # harness answers that with its deques, so the bind only has to
+                # name a dialect that needs no explicit write transaction.
+                return SimpleNamespace(dialect=SimpleNamespace(name="memory"))
+
         @asynccontextmanager
         async def session(factory, *, role=None):
             yield Session()
@@ -488,10 +495,20 @@ class _Harness:
         monkeypatch.setattr(worker, "_session", session)
         monkeypatch.setattr(worker, "_worker_for", lambda _: None)
 
+        async def due_kinds(db, *, now):
+            return frozenset(
+                kind
+                for kind, pending in (("session", self.sessions), ("end", self.ends))
+                if pending
+            )
+
+        monkeypatch.setattr(worker, "_due_kinds", due_kinds)
+        worker.dispatch_rotation.reset()
+
         async def claim_session(db, *, now, lease_seconds):
             return self.sessions.popleft() if self.sessions else None
 
-        async def claim_run(db, *, now, lease_seconds, run_id=None):
+        async def claim_run(db, *, now, lease_seconds, run_id=None, kind=None):
             return self.ends.popleft() if self.ends else None
 
         monkeypatch.setattr(call_session, "claim_due_call_session", claim_session)
@@ -523,11 +540,10 @@ class _Harness:
 
     async def consumers(self):
         async def consume():
-            # The same alternation the real fixed consumer loop uses.
-            prefer_session = False
             while True:
-                prefer_session = not prefer_session
-                if not await self.worker.run_one_due(None, prefer_session=prefer_session):
+                # The same call the real fixed consumer loop makes: no preference
+                # of its own, because the rotation is shared by all of them now.
+                if not await self.worker.run_one_due(None):
                     return
 
         return [asyncio.create_task(consume()) for _ in range(CONSUMERS)]
@@ -593,27 +609,24 @@ async def test_busy_ends_delay_a_due_session_until_one_slot_returns(monkeypatch)
     await asyncio.wait_for(asyncio.gather(*tasks), 10)
 
 
-async def test_a_returned_slot_is_assigned_by_consumer_alternation_not_by_due_age(
+async def test_a_returned_slot_is_assigned_by_the_shared_kind_rotation(
     monkeypatch,
 ):
-    """Record which due set a returned slot actually picks when both are waiting.
+    """R00 recorded the old answer here: each consumer's own alternating flag.
 
-    `_consume` flips its own `prefer_session` flag on every pass, so the choice
-    follows where that one consumer is in its alternation, not how long either
-    kind has been due. Here the freed consumer took its first claim on a
-    prefer_session pass, so its next pass is the other way round and it takes a
-    second end while a session has been due at least as long.
-
-    R03 owns deciding whether that is the policy it wants. R00 only records that
-    the current answer does not depend on due age.
+    R03 replaced that flag with one rotation shared by the fixed consumers, so a
+    returned slot goes to a kind that did not get the last one rather than to
+    wherever the freed consumer happened to be. Due age still does not decide it;
+    the difference is that the answer is now a policy instead of per-task state.
+    The end/check half of that policy, which this fake store cannot express, is
+    in tests/test_command_dispatch_fairness.py.
     """
     harness = _Harness(monkeypatch)
     harness.ends.extend(_end_claim(f"run-{index}") for index in range(CONSUMERS))
     tasks = await harness.consumers()
     await harness.entered.wait()
 
-    # Both kinds are due before any slot is returned, and the session was made due
-    # first, so due age would select it under an age-ordered policy.
+    # Both kinds are due before any slot is returned.
     harness.sessions.append(_session_claim(99))
     harness.ends.append(_end_claim("run-late"))
     await _settle()
@@ -621,14 +634,12 @@ async def test_a_returned_slot_is_assigned_by_consumer_alternation_not_by_due_ag
 
     harness.open(("end", "run-0"))
     await _settle()
-    assert harness.selection[CONSUMERS] == ("end", "run-late")
+    # The last four assignments were all ends, so the session takes this slot.
+    assert harness.selection[CONSUMERS] == ("session", 99)
 
-    # The session is still due and still unclaimed; only the next returned slot
-    # whose alternation lands on prefer_session picks it up.
-    assert ("session", 99) not in harness.selection
     harness.open(("end", "run-1"))
     await _settle()
-    assert harness.selection[CONSUMERS + 1] == ("session", 99)
+    assert harness.selection[CONSUMERS + 1] == ("end", "run-late")
 
     for key in list(harness.gates):
         harness.open(key)

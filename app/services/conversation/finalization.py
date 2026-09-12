@@ -465,16 +465,32 @@ async def _mark_call_completed(db, *, call, intent, now):
     return await read_call_state(db, call_id=call_id)
 
 
-async def claim_due(db, *, now, lease_seconds, run_id=None):
-    await begin_write(db)
-    now = await database_now(db, now)
-    statement = select(Run).where(
+def due_run_condition(now, *, kind=None):
+    """The rows `claim_due` may take, so a candidate read cannot drift from it.
+
+    `end` is a run whose exit was requested and `check` is ordinary progression.
+    They live in one table and one due order, which is why a selection policy has
+    to name them apart rather than trust arrival order to keep them fair.
+    """
+    condition = and_(
         Run.lifecycle_dispatched_at.is_(None),
         or_(
             and_(Run.state == "pending", Run.available_at <= now),
             and_(Run.state == "running", Run.lease_until <= now),
-        )
+        ),
     )
+    if kind is None:
+        return condition
+    if kind not in ("end", "check"):
+        raise ValueError("unknown finalization due kind")
+    terminal = or_(Run.force_finalize.is_(True), Run.close_without_settlement.is_(True))
+    return and_(condition, terminal if kind == "end" else ~terminal)
+
+
+async def claim_due(db, *, now, lease_seconds, run_id=None, kind=None):
+    await begin_write(db)
+    now = await database_now(db, now)
+    statement = select(Run).where(due_run_condition(now, kind=kind))
     if run_id is not None:
         statement = statement.where(Run.run_id == run_id)
     row = await db.scalar(
