@@ -1,9 +1,9 @@
-"""Fixed sequential receipt consumer with durable, token-fenced ACK retries."""
+"""Fixed receipt and ACK loops with durable, token-fenced retries."""
 import asyncio
 import logging
 from datetime import timedelta
 
-from sqlalchemy import or_, select, update
+from sqlalchemy import select, update
 
 from app.config import get_settings
 from app.models.chatting.chat_run_event_receipt import ChatRunEventReceipt as Receipt
@@ -82,25 +82,33 @@ async def flush_event_acks(session_factory, limit=20):
         ).where(Receipt.state == 'applied', Receipt.ack_pending.is_(True),
                 Receipt.claim_token.is_not(None), Receipt.next_due <= now)
           .order_by(Receipt.next_due, Receipt.event_id).limit(limit))).all()
+    if not rows:
+        return 0
+    references = [
+        dict(eventId=event_id, claimToken=token, schemaVersion=version, digest=digest)
+        for event_id, token, version, digest in rows
+    ]
+    # The read session is closed before HTTP. Missing proof retains the exact
+    # durable reference for retry; an old response cannot clear a newer lease.
+    try:
+        proven = set(await diagnostics.observe('ack', transport.ack_events(references)))
+    except transport.RunEventTransportError:
+        proven = set()
     acknowledged = 0
-    for event_id, token, version, digest in rows:
-        reference = dict(eventId=event_id, claimToken=token, schemaVersion=version, digest=digest)
-        try:
-            success = await diagnostics.observe('ack', transport.ack_event(reference))
-        except transport.RunEventTransportError:
-            success = False
-        async with _session(session_factory) as db:
-            now = await f.database_now(db)
+    async with _session(session_factory) as db:
+        now = await f.database_now(db)
+        for event_id, token, version, digest in rows:
             values = {'next_due': now + timedelta(seconds=5)}
-            if success:
+            if event_id in proven:
                 values.update(ack_pending=False, payload=None)
             result = await db.execute(update(Receipt).where(
                 Receipt.event_id == event_id, Receipt.claim_token == token,
-                Receipt.digest == digest, Receipt.ack_pending.is_(True),
+                Receipt.schema_version == version, Receipt.digest == digest,
+                Receipt.state == 'applied', Receipt.ack_pending.is_(True),
             ).values(**values))
-            await db.commit()
-            if success and result.rowcount:
+            if event_id in proven and result.rowcount:
                 acknowledged += 1
+        await db.commit()
     return acknowledged
 
 
@@ -112,9 +120,6 @@ async def consume_events(session_factory, *, poll_seconds):
             with diagnostics.loop_trace():
                 async with diagnostics.permit(worker.execution_budget().permit()):
                     async with asyncio.timeout(60):
-                        # ACK work remains enabled after rollout is switched off.
-                        with diagnostics.phase('ack_batch') as batch:
-                            batch.count = await flush_event_acks(session_factory)
                         with diagnostics.phase('enrollment'):
                             async with worker._session(session_factory) as db:
                                 # Protocol enrollment survives flag rollback: an unseen
@@ -136,3 +141,22 @@ async def consume_events(session_factory, *, poll_seconds):
             logger.warning('run event consumer failed error_type=%s', type(exc).__name__)
         if not had_work:
             await asyncio.sleep(poll_seconds)
+
+
+async def consume_event_acks(session_factory, *, poll_seconds):
+    """Drain ACKs in one fixed task using the existing physical execution budget."""
+    from app.services.conversation import finalization_worker as worker
+    while True:
+        acknowledged = 0
+        try:
+            with diagnostics.loop_trace():
+                async with diagnostics.permit(worker.execution_budget().permit()):
+                    async with asyncio.timeout(60):
+                        # Already accepted receipts drain after rollout is disabled.
+                        with diagnostics.phase('ack_batch') as batch:
+                            batch.count = acknowledged = await flush_event_acks(session_factory)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.warning('run event ack worker failed error_type=%s', type(exc).__name__)
+        await asyncio.sleep(0 if acknowledged else poll_seconds)

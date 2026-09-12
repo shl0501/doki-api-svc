@@ -35,6 +35,8 @@ async def test_http_replicas_add_observers_but_zero_control_pollers(monkeypatch,
     monkeypatch.setattr(FinalizationWorker, '_consume', loop('finalization'))
     monkeypatch.setattr(finalization_lifecycle, 'consume_completions', loop('completion'))
     monkeypatch.setattr(run_event_consumer, 'consume_events', loop('receipt'))
+    monkeypatch.setattr(run_event_consumer, 'consume_event_acks', loop('receipt_ack'), raising=False)
+    monkeypatch.setattr(finalization_lifecycle, 'consume_completion_acks', loop('completion_ack'), raising=False)
     monkeypatch.setattr(event_driven_recovery, 'consume_recovery', loop('recovery'))
     workers = [FinalizationWorker(SimpleNamespace(kw={"bind": object()}), control_enabled=False) for _ in range(http_replicas)]
     workers.append(FinalizationWorker(SimpleNamespace(kw={"bind": object()}), control_enabled=True, observers_enabled=False))
@@ -46,6 +48,7 @@ async def test_http_replicas_add_observers_but_zero_control_pollers(monkeypatch,
     assert calls.count('finalization') == 2
     assert calls.count('completion') == 2
     assert calls.count('receipt') == calls.count('recovery') == 1
+    assert calls.count('receipt_ack') == calls.count('completion_ack') == 1
     for worker in workers:
         await worker.stop()
         assert worker._task is None
@@ -115,3 +118,16 @@ def test_lifespan_role_wiring_and_control_routes(monkeypatch, role, client_count
             assert hasattr(app.state, 'chat_stream_upstream')
     assert all(client.closed for client in RecordingClient.instances)
     assert events.index('worker.stop') < events.index('engine.dispose')
+
+
+@pytest.mark.parametrize('role', ['control', 'combined'])
+@pytest.mark.parametrize('pool,overflow', [(5, 2), (7, 0)])
+def test_fixed_ack_loops_must_fit_existing_physical_pool(role, pool, overflow):
+    # Two dispatchers, two receivers, recovery, events, and two ACK loops.
+    with pytest.raises(ValidationError, match='DB_POOL_SIZE'):
+        Settings(_env_file=None, api_process_role=role, call_finalization_concurrency=2,
+                 db_pool_size=pool, db_max_overflow=overflow)
+    Settings(_env_file=None, api_process_role=role, call_finalization_concurrency=2,
+             db_pool_size=pool, db_max_overflow=overflow + 1)
+    Settings(_env_file=None, api_process_role='http', call_finalization_concurrency=2,
+             db_pool_size=pool, db_max_overflow=overflow)

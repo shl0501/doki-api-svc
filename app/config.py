@@ -444,9 +444,10 @@ class Settings(BaseSettings):
             raise ValueError("finite REST lane totals must fit CHAT_REST_HTTP_MAX_CONNECTIONS")
         # The execution lane is sized from DB_POOL_SIZE + DB_MAX_OVERFLOW, so it
         # no longer shares a budget with the finalization HTTP reserve.
+        # Dispatch and completion consumers plus recovery, events, and two ACK loops.
         if (
             self.api_process_role != "http"
-            and 2 * self.call_finalization_concurrency + 2
+            and 2 * self.call_finalization_concurrency + 4
             > self.db_pool_size + self.db_max_overflow
         ):
             raise ValueError(

@@ -863,9 +863,11 @@ class FinalizationWorker:
                     observation.notify()
 
     async def _run(self):
-        from app.services.conversation.finalization_lifecycle import consume_completions
+        from app.services.conversation.finalization_lifecycle import (
+            consume_completions, consume_completion_acks,
+        )
 
-        from app.services.conversation.run_event_consumer import consume_events
+        from app.services.conversation.run_event_consumer import consume_events, consume_event_acks
 
         async with asyncio.TaskGroup() as group:
             if self.observers_enabled:
@@ -878,6 +880,10 @@ class FinalizationWorker:
                               name="chat-generation-recovery")
             group.create_task(consume_events(self.session_factory, poll_seconds=self.poll_seconds),
                               name="chat-run-event-consumer")
+            group.create_task(consume_event_acks(self.session_factory, poll_seconds=self.poll_seconds),
+                              name="chat-run-event-acks")
+            group.create_task(consume_completion_acks(self.session_factory, poll_seconds=self.poll_seconds),
+                              name="call-lifecycle-completion-acks")
             for index in range(concurrency):
                 group.create_task(self._consume(), name=f"call-finalization-{index}")
             for index in range(concurrency):
@@ -885,7 +891,6 @@ class FinalizationWorker:
                     consume_completions(
                         self.session_factory,
                         poll_seconds=self.poll_seconds,
-                        flush_acks=index == 0,
                     ),
                     name=f"call-lifecycle-completions-{index}",
                 )

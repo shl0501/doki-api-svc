@@ -62,7 +62,7 @@ def test_fixed_bounded_records_counts_and_unknown_label_rejection():
 
 
 @pytest.mark.parametrize('failure', [ValueError('private'), TimeoutError('private')])
-async def test_consumer_keeps_error_retry_and_cancellation_behavior(monkeypatch, failure):
+async def test_ack_worker_keeps_error_retry_and_cancellation_behavior(monkeypatch, failure):
     from app.services.conversation import run_event_consumer as consumer
     from app.services.conversation import finalization_worker as worker
     from app.services.common.capacity import BoundedBudget
@@ -76,7 +76,7 @@ async def test_consumer_keeps_error_retry_and_cancellation_behavior(monkeypatch,
     monkeypatch.setattr(consumer, 'flush_event_acks', broken_ack)
     monkeypatch.setattr(consumer.asyncio, 'sleep', stop)
     with pytest.raises(asyncio.CancelledError):
-        await consumer.consume_events(None, poll_seconds=.25)
+        await consumer.consume_event_acks(None, poll_seconds=.25)
     assert budget.active == 0 and budget.waiting == 0
     record = d.snapshot()['recent'][-1]
     assert record['phase'] == 'loop'
@@ -84,7 +84,7 @@ async def test_consumer_keeps_error_retry_and_cancellation_behavior(monkeypatch,
     assert record['interrupted_phase'] == 'ack_batch'
 
 
-async def test_consumer_cancellation_releases_permit_and_propagates(monkeypatch):
+async def test_ack_worker_cancellation_releases_permit_and_propagates(monkeypatch):
     from app.services.conversation import run_event_consumer as consumer
     from app.services.conversation import finalization_worker as worker
     from app.services.common.capacity import BoundedBudget
@@ -96,7 +96,7 @@ async def test_consumer_cancellation_releases_permit_and_propagates(monkeypatch)
         raise error
     monkeypatch.setattr(consumer, 'flush_event_acks', cancelled)
     with pytest.raises(asyncio.CancelledError) as caught:
-        await consumer.consume_events(None, poll_seconds=.25)
+        await consumer.consume_event_acks(None, poll_seconds=.25)
     assert caught.value is error and budget.active == 0
     assert d.snapshot()['recent'][-1]['outcome'] == 'cancelled'
 

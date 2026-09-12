@@ -151,6 +151,26 @@ async def ack_event(reference):
     return body['acknowledged']
 
 
+async def ack_events(references):
+    """ACK a bounded batch, returning only ids proven for the submitted leases."""
+    if not references:
+        return ()
+    if len(references) > 20:
+        raise ValueError('ack batch must be 1..20')
+    expected = {reference['eventId'] for reference in references}
+    if len(expected) != len(references):
+        raise ValueError('duplicate event acknowledgement')
+    body = await _request('/internal/run-events:ackBatch', {'acks': list(references)})
+    if not isinstance(body, dict) or set(body) != {'acknowledged'}:
+        raise RunEventTransportError('invalid run event acknowledgement')
+    acknowledged = body['acknowledged']
+    if (not isinstance(acknowledged, list)
+            or any(type(value) is not str or value not in expected for value in acknowledged)
+            or len(set(acknowledged)) != len(acknowledged)):
+        raise RunEventTransportError('invalid run event acknowledgement')
+    return tuple(acknowledged)
+
+
 async def release_event(reference, *, retry_after_seconds):
     if type(retry_after_seconds) is not int or not 1 <= retry_after_seconds <= 60:
         raise ValueError('release retry must be 1..60 seconds')

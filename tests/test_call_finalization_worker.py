@@ -353,38 +353,43 @@ async def test_worker_starts_and_drains_fixed_completion_consumers(
     from app.config import get_settings
     from app.services.conversation import finalization_lifecycle as lifecycle
     from app.services.conversation import finalization_worker as worker_module
+    from app.services.conversation import run_event_consumer, event_driven_recovery
 
     monkeypatch.setattr(get_settings(), "call_finalization_concurrency", 4)
-    started = {"ordinary": 0, "completion": 0, "observer": 0}
-    stopped = {"ordinary": 0, "completion": 0, "observer": 0}
-    completion_flush_flags = []
-    all_completions_started = asyncio.Event()
+    expected = {"ordinary": 4, "completion": 4, "observer": 1,
+                "event": 1, "recovery": 1, "event_ack": 1, "completion_ack": 1}
+    started = dict.fromkeys(expected, 0)
+    stopped = dict.fromkeys(expected, 0)
+    all_started = asyncio.Event()
 
     async def block(kind):
         started[kind] += 1
-        if started["completion"] == 4:
-            all_completions_started.set()
+        if started == expected:
+            all_started.set()
         try:
             await asyncio.Event().wait()
         finally:
             stopped[kind] += 1
 
+    def fixed_loop(kind):
+        async def consume(_factory, *, poll_seconds):
+            assert _factory is db_session_factory and poll_seconds == 0.01
+            await block(kind)
+        return consume
+
     runner = worker_module.FinalizationWorker(db_session_factory, poll_seconds=0.01)
     monkeypatch.setattr(runner, "_consume", lambda: block("ordinary"))
     monkeypatch.setattr(runner, "_observe_changes", lambda: block("observer"))
-
-    async def consume_completions(_factory, *, poll_seconds, flush_acks):
-        assert poll_seconds == 0.01
-        completion_flush_flags.append(flush_acks)
-        await block("completion")
-
-    monkeypatch.setattr(lifecycle, "consume_completions", consume_completions)
+    monkeypatch.setattr(lifecycle, "consume_completions", fixed_loop("completion"))
+    monkeypatch.setattr(lifecycle, "consume_completion_acks", fixed_loop("completion_ack"), raising=False)
+    monkeypatch.setattr(run_event_consumer, "consume_events", fixed_loop("event"))
+    monkeypatch.setattr(run_event_consumer, "consume_event_acks", fixed_loop("event_ack"), raising=False)
+    monkeypatch.setattr(event_driven_recovery, "consume_recovery", fixed_loop("recovery"))
     runner.start()
     runner.start()
     try:
-        await asyncio.wait_for(all_completions_started.wait(), 1)
-        assert started == {"ordinary": 4, "completion": 4, "observer": 1}
-        assert sorted(completion_flush_flags) == [False, False, False, True]
+        await asyncio.wait_for(all_started.wait(), 1)
+        assert started == expected
     finally:
         await runner.stop()
 
