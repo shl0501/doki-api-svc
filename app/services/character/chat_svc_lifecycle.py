@@ -1,0 +1,367 @@
+"""Bounded, authenticated operational command/result transport; no dialogue payloads."""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+from typing import Annotated, Literal, NamedTuple
+from uuid import UUID
+
+import httpx
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+
+from app.services.character import chat_svc
+from app.services.common.capacity import (
+    CapacityExceeded,
+    capacity_scope,
+    current_capacity_purpose,
+    get_budgets,
+)
+
+Token = Annotated[str, StringConstraints(min_length=1, max_length=128)]
+Count = Annotated[int, Field(strict=True, ge=0, le=2**31 - 1)]
+Kind = Literal["FINALIZE", "CLOSE_WITHOUT_SETTLEMENT"]
+MAX_RESPONSE_BYTES = 384 * 1024
+
+
+class LifecycleTransportError(Exception):
+    pass
+
+
+class StrictBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class SettlementResult(StrictBody):
+    outcome: Literal["PASS", "FAIL"]
+    reasonCodes: list[Annotated[str, StringConstraints(max_length=256)]] = Field(
+        max_length=32
+    )
+
+
+class LifecycleResult(StrictBody):
+    kind: Literal["SETTLED", "CLOSED"]
+    status: Literal["COMPLETED", "ABANDONED"]
+    turnLimit: Annotated[int, Field(strict=True, ge=1, le=2**31 - 1)] | None
+    cutoffTurn: Count
+    assessedThroughTurn: Count
+    settlement: SettlementResult | None
+    axes: (
+        dict[
+            Annotated[str, StringConstraints(min_length=1, max_length=64)],
+            Annotated[int, Field(strict=True, ge=-(2**31), le=2**31 - 1)],
+        ]
+        | None
+    )
+
+    @model_validator(mode="after")
+    def coherent(self):
+        if self.axes is not None and len(self.axes) > 16:
+            raise ValueError("too many axes")
+        if self.kind == "SETTLED":
+            if (
+                self.status != "COMPLETED"
+                or self.turnLimit is None
+                or self.settlement is None
+            ):
+                raise ValueError("invalid settled closure")
+            if (
+                self.assessedThroughTurn != self.cutoffTurn
+                or self.cutoffTurn > self.turnLimit
+            ):
+                raise ValueError("unassessed settlement")
+        elif self.settlement is not None or not (
+            self.status == "ABANDONED"
+            and self.turnLimit is not None
+            or self.status == "COMPLETED"
+            and self.turnLimit is None
+        ):
+            raise ValueError("invalid unjudged closure")
+        return self
+
+
+class Completion(StrictBody):
+    operationId: Token
+    claimToken: UUID
+    resultVersion: Literal[1]
+    resultDigest: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
+    userId: Token
+    runId: Token
+    characterUid: UUID
+    chapterUid: UUID
+    commandKind: Kind
+    result: LifecycleResult
+    runState: dict | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def strict_version(cls, value):
+        if isinstance(value, dict) and type(value.get("resultVersion")) is not int:
+            raise ValueError("result version must be an integer")
+        return value
+
+    @model_validator(mode="after")
+    def verify_result(self):
+        raw = json.dumps(
+            self.result.model_dump(mode="json"),
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode()
+        if len(raw) > 16 * 1024 or hashlib.sha256(raw).hexdigest() != self.resultDigest:
+            raise ValueError("invalid lifecycle result digest or size")
+        if self.runState is not None:
+            from app.services.character.chat_svc_events import RunEventV1
+            state = RunEventV1.parse(self.runState).to_wire()
+            if (state['eventKind'], state['ownerId'], state['runId'],
+                state['characterUid'], state['chapterUid']) != (
+                'RUN_STATE', self.userId, self.runId, str(self.characterUid), str(self.chapterUid)
+            ) or (state['status'], state['admissionClosed'], state['turnLimit']) != (
+                self.result.status, True, self.result.turnLimit
+            ):
+                raise ValueError('completion terminal state mismatch')
+            # Closure can retain a null cutoff, and a later scalar snapshot can
+            # include a proposal turn or assessment beyond the frozen result.
+            # Readiness still requires the entire state's contiguous used cursor.
+            if (state['cutoffTurn'] != self.result.cutoffTurn
+                and not (self.result.kind == 'CLOSED' and state['cutoffTurn'] is None)
+                or state['usedTurns'] < self.result.cutoffTurn
+                or not self.result.assessedThroughTurn <= state['assessedThroughTurn'] <= state['usedTurns']):
+                raise ValueError('completion terminal cursor mismatch')
+        return self
+
+    def acknowledgement(self):
+        return {
+            "operationId": self.operationId,
+            "claimToken": str(self.claimToken),
+            "resultVersion": self.resultVersion,
+            "resultDigest": self.resultDigest,
+        }
+
+
+class CompletionReference(StrictBody):
+    operationId: Token
+    claimToken: UUID
+    resultVersion: Literal[1]
+    resultDigest: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
+
+    @model_validator(mode="before")
+    @classmethod
+    def strict_version(cls, value):
+        if isinstance(value, dict) and type(value.get("resultVersion")) is not int:
+            raise ValueError("result version must be an integer")
+        return value
+
+
+class LifecycleStatus(StrictBody):
+    runId: Token
+    characterUid: UUID
+    chapterUid: UUID
+    status: Literal["ACTIVE", "RESOLVING", "COMPLETED", "ABANDONED"]
+    turnLimit: Annotated[int, Field(strict=True, ge=1, le=2**31 - 1)] | None
+    usedTurns: Count
+    remainingTurns: Count | None
+
+    @model_validator(mode="after")
+    def coherent(self):
+        expected = (
+            None if self.turnLimit is None else max(0, self.turnLimit - self.usedTurns)
+        )
+        if self.remainingTurns != expected:
+            raise ValueError("invalid lifecycle turn budget")
+        return self
+
+
+async def _request(
+    path,
+    body=None,
+    *,
+    member_id=None,
+    expected_status=200,
+    method="POST",
+    max_bytes=MAX_RESPONSE_BYTES,
+    with_status=False,
+):
+    rest = chat_svc._rest()
+    if not rest.configured:
+        raise LifecycleTransportError("not configured")
+    settings = rest._settings
+    headers = {"X-RQC-Internal-Token": settings.chat_svc_internal_token}
+    if member_id is not None:
+        headers["X-User-Id"] = str(member_id)
+    url = settings.chat_svc_base_url.rstrip("/") + path
+    timeout = settings.chat_svc_timeout_seconds
+
+    async def receive(client):
+        async with client.stream(
+            method, url, headers=headers, json=body, timeout=timeout
+        ) as response:
+            accepted = (
+                expected_status if isinstance(expected_status, tuple) else (expected_status,)
+            )
+            if response.status_code not in accepted:
+                raise LifecycleTransportError("unexpected lifecycle response")
+            raw = bytearray()
+            async for chunk in response.aiter_bytes():
+                if len(raw) + len(chunk) > max_bytes:
+                    raise LifecycleTransportError("lifecycle response too large")
+                raw.extend(chunk)
+        value = json.loads(raw)
+        if not isinstance(value, dict):
+            raise LifecycleTransportError("invalid lifecycle body")
+        return (value, response.status_code) if with_status else value
+
+    try:
+        with capacity_scope(
+            "finalization", purpose=current_capacity_purpose() or "end"
+        ):
+            async with asyncio.timeout(timeout):
+                async with get_budgets().permit():
+                    if rest._client is not None:
+                        return await receive(rest._client)
+                    async with httpx.AsyncClient(trust_env=False) as client:
+                        return await receive(client)
+    except (httpx.HTTPError, CapacityExceeded, TimeoutError, ValueError) as exc:
+        raise LifecycleTransportError("lifecycle transport unavailable") from exc
+
+
+async def read_status(member_id, run_id):
+    body = await _request(
+        chat_svc.ChatSvcRest.run_path(run_id, "lifecycle-status"),
+        member_id=member_id,
+        method="GET",
+        max_bytes=16 * 1024,
+    )
+    try:
+        result = LifecycleStatus.model_validate(body)
+    except ValueError as exc:
+        raise LifecycleTransportError("invalid lifecycle status") from exc
+    if result.runId != run_id:
+        raise LifecycleTransportError("lifecycle status identity mismatch")
+    return result
+
+
+class CommandAcceptance(NamedTuple):
+    """What Chat answered to one command POST.
+
+    202 is the barrier alone: the command is durable and a consumer will finish
+    it. 200 means Chat finished it inside admission and `completion` carries
+    the same leased result its claim endpoint would have returned, so the
+    caller can apply it through the receive path at once instead of polling.
+    """
+
+    state: str
+    completion: Completion | None = None
+
+
+async def send_command(member_id, run_id, body):
+    response, status = await _request(
+        chat_svc.ChatSvcRest.run_path(run_id, "lifecycle"),
+        body,
+        member_id=member_id,
+        expected_status=(200, 202),
+        with_status=True,
+    )
+    keys = {"operationId", "runId", "commandKind", "state"}
+    if status == 200:
+        keys = keys | {"completion"}
+    if (
+        set(response) != keys
+        or (
+            response.get("operationId"),
+            response.get("runId"),
+            response.get("commandKind"),
+        )
+        != (body["operationId"], run_id, body["commandKind"])
+        or response.get("state")
+        not in {"PENDING", "WAITING_ASSESSMENT", "SUCCEEDED", "FAILED"}
+    ):
+        raise LifecycleTransportError("command acceptance identity mismatch")
+    if status != 200:
+        return CommandAcceptance(response["state"])
+    if response["state"] != "SUCCEEDED":
+        raise LifecycleTransportError("settled acceptance without a succeeded state")
+    try:
+        completion = Completion.model_validate(response["completion"])
+    except ValueError as exc:
+        raise LifecycleTransportError("invalid settled completion") from exc
+    if (completion.operationId, completion.runId, completion.commandKind) != (
+        body["operationId"], run_id, body["commandKind"]
+    ):
+        raise LifecycleTransportError("settled completion identity mismatch")
+    return CommandAcceptance("SUCCEEDED", completion)
+
+
+async def claim_completions(*, limit=20):
+    body = await _request("/internal/lifecycle-completions:claim", {"limit": limit})
+    values = body.get("completions")
+    if (
+        set(body) != {"completions"}
+        or not isinstance(values, list)
+        or len(values) > limit
+    ):
+        raise LifecycleTransportError("invalid completion batch")
+    try:
+        events = tuple(Completion.model_validate(value) for value in values)
+    except ValueError as exc:
+        raise LifecycleTransportError("invalid completion") from exc
+    if len({event.operationId for event in events}) != len(events):
+        raise LifecycleTransportError("duplicate completion")
+    return events
+
+
+async def acknowledge(events):
+    if not events:
+        return ()
+    return await acknowledge_references(tuple(e.acknowledgement() for e in events))
+
+
+async def acknowledge_references(references):
+    if not references:
+        return ()
+    body = await _request(
+        "/internal/lifecycle-completions:ack", {"acks": list(references)}
+    )
+    acknowledged = body.get("acked")
+    expected = {reference["operationId"] for reference in references}
+    if (
+        set(body) != {"acked"}
+        or not isinstance(acknowledged, list)
+        or any(
+            not isinstance(value, str) or value not in expected
+            for value in acknowledged
+        )
+        or len(set(acknowledged)) != len(acknowledged)
+    ):
+        raise LifecycleTransportError("invalid acknowledgement")
+    return tuple(acknowledged)
+
+
+async def release_references(references):
+    if not references:
+        return ()
+    if len(references) > 20:
+        raise LifecycleTransportError("too many completion releases")
+    try:
+        releases = [
+            CompletionReference.model_validate(reference).model_dump(mode="json")
+            for reference in references
+        ]
+    except ValueError as exc:
+        raise LifecycleTransportError("invalid completion release") from exc
+    body = await _request(
+        "/internal/lifecycle-completions:release",
+        {"releases": releases},
+        max_bytes=16 * 1024,
+    )
+    released = body.get("released")
+    expected = {reference["operationId"] for reference in releases}
+    if (
+        set(body) != {"released"}
+        or not isinstance(released, list)
+        or any(not isinstance(value, str) or value not in expected for value in released)
+        or len(set(released)) != len(released)
+    ):
+        raise LifecycleTransportError("invalid completion release")
+    return tuple(released)

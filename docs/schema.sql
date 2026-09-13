@@ -17,39 +17,39 @@
 -- ────────────────────── 회원 ──────────────────────
 -- status: 'active' | 'guest' | 'deleted' — 게스트는 별도 테이블 없이 값 규약으로 식별
 CREATE TABLE member (
-	id BIGSERIAL NOT NULL, 
-	nickname VARCHAR(255), 
-	status VARCHAR(50), 
+	id BIGSERIAL NOT NULL,
+	nickname VARCHAR(255),
+	status VARCHAR(50),
 	PRIMARY KEY (id)
 );
 
 CREATE TABLE member_auth (
-	id BIGSERIAL NOT NULL, 
-	member_id BIGINT NOT NULL, 
-	username VARCHAR(255), 
-	password VARCHAR(255) NOT NULL, 
-	PRIMARY KEY (id), 
-	CONSTRAINT uq_member_auth_member_id UNIQUE (member_id), 
+	id BIGSERIAL NOT NULL,
+	member_id BIGINT NOT NULL,
+	username VARCHAR(255),
+	password VARCHAR(255) NOT NULL,
+	PRIMARY KEY (id),
+	CONSTRAINT uq_member_auth_member_id UNIQUE (member_id),
 	FOREIGN KEY(member_id) REFERENCES member (id) ON DELETE CASCADE
 );
 CREATE INDEX ix_member_auth_member_id ON member_auth (member_id);
 
 CREATE TABLE member_social_auth (
-	id BIGSERIAL NOT NULL, 
-	member_id BIGINT NOT NULL, 
-	social_account VARCHAR(255), 
-	social_type VARCHAR(50) NOT NULL, 
-	PRIMARY KEY (id), 
+	id BIGSERIAL NOT NULL,
+	member_id BIGINT NOT NULL,
+	social_account VARCHAR(255),
+	social_type VARCHAR(50) NOT NULL,
+	PRIMARY KEY (id),
 	FOREIGN KEY(member_id) REFERENCES member (id) ON DELETE CASCADE
 );
 CREATE INDEX ix_member_social_auth_member_id ON member_social_auth (member_id);
 
 CREATE TABLE member_device (
-	id BIGSERIAL NOT NULL, 
-	member_id BIGINT NOT NULL, 
-	fcm_token VARCHAR(512), 
-	device_type VARCHAR(50), 
-	PRIMARY KEY (id), 
+	id BIGSERIAL NOT NULL,
+	member_id BIGINT NOT NULL,
+	fcm_token VARCHAR(512),
+	device_type VARCHAR(50),
+	PRIMARY KEY (id),
 	FOREIGN KEY(member_id) REFERENCES member (id) ON DELETE CASCADE
 );
 CREATE INDEX ix_member_device_member_id ON member_device (member_id);
@@ -111,12 +111,12 @@ CREATE INDEX ix_terms_document_doc_key ON terms_document (doc_key);
 
 -- 리프레시 토큰 세션 (해시만 저장). 게스트 세션도 동일 테이블
 CREATE TABLE auth_session (
-	id BIGSERIAL NOT NULL, 
-	member_id BIGINT NOT NULL, 
-	refresh_token_hash VARCHAR(255) NOT NULL, 
-	expires_at TIMESTAMP WITH TIME ZONE NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	PRIMARY KEY (id), 
+	id BIGSERIAL NOT NULL,
+	member_id BIGINT NOT NULL,
+	refresh_token_hash VARCHAR(255) NOT NULL,
+	expires_at TIMESTAMP WITH TIME ZONE NOT NULL,
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+	PRIMARY KEY (id),
 	FOREIGN KEY(member_id) REFERENCES member (id) ON DELETE CASCADE
 );
 CREATE INDEX ix_auth_session_expires_at ON auth_session (expires_at);
@@ -126,29 +126,29 @@ CREATE UNIQUE INDEX ix_auth_session_refresh_token_hash ON auth_session (refresh_
 
 -- ────────────────────── 미디어 ──────────────────────
 CREATE TABLE voice (
-	id SERIAL NOT NULL, 
-	description TEXT, 
+	id SERIAL NOT NULL,
+	description TEXT,
 	PRIMARY KEY (id)
 );
 
 CREATE TABLE media (
-	id BIGSERIAL NOT NULL, 
-	media_type VARCHAR(50) NOT NULL, 
-	status VARCHAR(50), 
+	id BIGSERIAL NOT NULL,
+	media_type VARCHAR(50) NOT NULL,
+	status VARCHAR(50),
 	PRIMARY KEY (id)
 );
 
 CREATE TABLE file_store (
-	id BIGSERIAL NOT NULL, 
-	media_id BIGINT NOT NULL, 
-	variant_type VARCHAR(100), 
-	key VARCHAR(512), 
-	description TEXT, 
-	size_byte BIGINT NOT NULL, 
-	width INTEGER, 
-	height INTEGER, 
-	length INTEGER, 
-	PRIMARY KEY (id), 
+	id BIGSERIAL NOT NULL,
+	media_id BIGINT NOT NULL,
+	variant_type VARCHAR(100),
+	key VARCHAR(512),
+	description TEXT,
+	size_byte BIGINT NOT NULL,
+	width INTEGER,
+	height INTEGER,
+	length INTEGER,
+	PRIMARY KEY (id),
 	FOREIGN KEY(media_id) REFERENCES media (id) ON DELETE CASCADE
 );
 CREATE INDEX ix_file_store_media_id ON file_store (media_id);
@@ -156,36 +156,36 @@ CREATE INDEX ix_file_store_media_id ON file_store (media_id);
 
 -- ────────────────────── 캐릭터 ──────────────────────
 CREATE TABLE character (
-	id BIGSERIAL NOT NULL, 
-	voice_id BIGINT NOT NULL, 
-	name VARCHAR(255), 
-	handle VARCHAR(100), 
-	total_follower INTEGER, 
-	introduce TEXT, 
-	is_online BOOLEAN DEFAULT 'false' NOT NULL, 
-	PRIMARY KEY (id), 
-	FOREIGN KEY(voice_id) REFERENCES voice (id), 
+	id BIGSERIAL NOT NULL,
+	voice_id BIGINT NOT NULL,
+	name VARCHAR(255),
+	handle VARCHAR(100),
+	total_follower INTEGER,
+	introduce TEXT,
+	is_online BOOLEAN DEFAULT 'false' NOT NULL,
+	PRIMARY KEY (id),
+	FOREIGN KEY(voice_id) REFERENCES voice (id),
 	UNIQUE (handle)
 );
 CREATE INDEX ix_character_voice_id ON character (voice_id);
 
 CREATE TABLE member_character (
-	id BIGSERIAL NOT NULL, 
-	character_id BIGINT NOT NULL, 
-	member_id BIGINT NOT NULL, 
-	PRIMARY KEY (id), 
-	FOREIGN KEY(character_id) REFERENCES character (id) ON DELETE CASCADE, 
+	id BIGSERIAL NOT NULL,
+	character_id BIGINT NOT NULL,
+	member_id BIGINT NOT NULL,
+	PRIMARY KEY (id),
+	FOREIGN KEY(character_id) REFERENCES character (id) ON DELETE CASCADE,
 	FOREIGN KEY(member_id) REFERENCES member (id) ON DELETE CASCADE
 );
 CREATE INDEX ix_member_character_character_id ON member_character (character_id);
 CREATE INDEX ix_member_character_member_id ON member_character (member_id);
 
 CREATE TABLE character_follow (
-	id BIGSERIAL NOT NULL, 
-	member_id BIGINT NOT NULL, 
-	character_id BIGINT NOT NULL, 
-	PRIMARY KEY (id), 
-	CONSTRAINT uq_character_follow_member_character UNIQUE (member_id, character_id), 
+	id BIGSERIAL NOT NULL,
+	member_id BIGINT NOT NULL,
+	character_id BIGINT NOT NULL,
+	PRIMARY KEY (id),
+	CONSTRAINT uq_character_follow_member_character UNIQUE (member_id, character_id),
 	FOREIGN KEY(member_id) REFERENCES member (id) ON DELETE CASCADE,
 	FOREIGN KEY(character_id) REFERENCES character (id) ON DELETE CASCADE
 );
@@ -194,13 +194,13 @@ CREATE INDEX ix_character_follow_member_id ON character_follow (member_id);
 
 -- usage_type: 'avatar' | 'banner' | 'profile_video' — 프로필 고정 슬롯
 CREATE TABLE character_media (
-	id BIGSERIAL NOT NULL, 
-	character_id BIGINT NOT NULL, 
-	media_id BIGINT NOT NULL, 
-	usage_type VARCHAR(100) NOT NULL, 
-	content_order INTEGER, 
-	PRIMARY KEY (id), 
-	FOREIGN KEY(character_id) REFERENCES character (id) ON DELETE CASCADE, 
+	id BIGSERIAL NOT NULL,
+	character_id BIGINT NOT NULL,
+	media_id BIGINT NOT NULL,
+	usage_type VARCHAR(100) NOT NULL,
+	content_order INTEGER,
+	PRIMARY KEY (id),
+	FOREIGN KEY(character_id) REFERENCES character (id) ON DELETE CASCADE,
 	FOREIGN KEY(media_id) REFERENCES media (id) ON DELETE CASCADE
 );
 CREATE INDEX ix_character_media_character_id ON character_media (character_id);
@@ -209,15 +209,15 @@ CREATE INDEX ix_character_media_media_id ON character_media (media_id);
 
 -- ────────────────────── 채팅·영상통화 ──────────────────────
 CREATE TABLE chatting_room (
-	id BIGSERIAL NOT NULL, 
-	member_character_id BIGINT NOT NULL, 
-	member_id BIGINT NOT NULL, 
-	character_id BIGINT NOT NULL, 
-	last_chatting_id BIGINT, 
-	PRIMARY KEY (id), 
-	FOREIGN KEY(member_character_id) REFERENCES member_character (id) ON DELETE CASCADE, 
-	FOREIGN KEY(member_id) REFERENCES member (id) ON DELETE CASCADE, 
-	FOREIGN KEY(character_id) REFERENCES character (id) ON DELETE CASCADE, 
+	id BIGSERIAL NOT NULL,
+	member_character_id BIGINT NOT NULL,
+	member_id BIGINT NOT NULL,
+	character_id BIGINT NOT NULL,
+	last_chatting_id BIGINT,
+	PRIMARY KEY (id),
+	FOREIGN KEY(member_character_id) REFERENCES member_character (id) ON DELETE CASCADE,
+	FOREIGN KEY(member_id) REFERENCES member (id) ON DELETE CASCADE,
+	FOREIGN KEY(character_id) REFERENCES character (id) ON DELETE CASCADE,
 	FOREIGN KEY(last_chatting_id) REFERENCES chatting_history (id) ON DELETE SET NULL
 );
 CREATE INDEX ix_chatting_room_character_id ON chatting_room (character_id);
@@ -227,15 +227,15 @@ CREATE INDEX ix_chatting_room_member_id ON chatting_room (member_id);
 
 -- 채팅+영상통화 공용 로그. sender_type: 'user'|'character'|'system', message_type: 'text'|'call_start'|'call_end' (통화 구분선 마커)
 CREATE TABLE chatting_history (
-	id BIGSERIAL NOT NULL, 
-	chatting_room_id BIGINT NOT NULL, 
-	video_chatting_id BIGINT, 
-	content TEXT, 
-	sender_type VARCHAR(50), 
-	message_type VARCHAR(50), 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	PRIMARY KEY (id), 
-	FOREIGN KEY(chatting_room_id) REFERENCES chatting_room (id) ON DELETE CASCADE, 
+	id BIGSERIAL NOT NULL,
+	chatting_room_id BIGINT NOT NULL,
+	video_chatting_id BIGINT,
+	content TEXT,
+	sender_type VARCHAR(50),
+	message_type VARCHAR(50),
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+	PRIMARY KEY (id),
+	FOREIGN KEY(chatting_room_id) REFERENCES chatting_room (id) ON DELETE CASCADE,
 	FOREIGN KEY(video_chatting_id) REFERENCES video_chatting (id) ON DELETE SET NULL
 );
 CREATE INDEX ix_chatting_history_chatting_room_id ON chatting_history (chatting_room_id);
@@ -243,12 +243,12 @@ CREATE INDEX ix_chatting_history_room_created ON chatting_history (chatting_room
 CREATE INDEX ix_chatting_history_video_chatting_id ON chatting_history (video_chatting_id);
 
 CREATE TABLE chatting_media (
-	id BIGSERIAL NOT NULL, 
-	media_id BIGINT NOT NULL, 
-	chatting_history_id BIGINT NOT NULL, 
-	content_order INTEGER, 
-	PRIMARY KEY (id), 
-	FOREIGN KEY(media_id) REFERENCES media (id) ON DELETE CASCADE, 
+	id BIGSERIAL NOT NULL,
+	media_id BIGINT NOT NULL,
+	chatting_history_id BIGINT NOT NULL,
+	content_order INTEGER,
+	PRIMARY KEY (id),
+	FOREIGN KEY(media_id) REFERENCES media (id) ON DELETE CASCADE,
 	FOREIGN KEY(chatting_history_id) REFERENCES chatting_history (id) ON DELETE CASCADE
 );
 CREATE INDEX ix_chatting_media_chatting_history_id ON chatting_media (chatting_history_id);
@@ -256,16 +256,16 @@ CREATE INDEX ix_chatting_media_media_id ON chatting_media (media_id);
 
 -- status: 'requested' | 'active' | 'ended' | 'declined' — requested=수신 통화 배너
 CREATE TABLE video_chatting (
-	id BIGSERIAL NOT NULL, 
-	member_character_id BIGINT NOT NULL, 
-	character_id BIGINT NOT NULL, 
-	member_id BIGINT NOT NULL, 
-	started_at TIMESTAMP WITH TIME ZONE, 
-	ended_at TIMESTAMP WITH TIME ZONE, 
-	status VARCHAR(20), 
-	PRIMARY KEY (id), 
-	FOREIGN KEY(member_character_id) REFERENCES member_character (id) ON DELETE CASCADE, 
-	FOREIGN KEY(character_id) REFERENCES character (id) ON DELETE CASCADE, 
+	id BIGSERIAL NOT NULL,
+	member_character_id BIGINT NOT NULL,
+	character_id BIGINT NOT NULL,
+	member_id BIGINT NOT NULL,
+	started_at TIMESTAMP WITH TIME ZONE,
+	ended_at TIMESTAMP WITH TIME ZONE,
+	status VARCHAR(20),
+	PRIMARY KEY (id),
+	FOREIGN KEY(member_character_id) REFERENCES member_character (id) ON DELETE CASCADE,
+	FOREIGN KEY(character_id) REFERENCES character (id) ON DELETE CASCADE,
 	FOREIGN KEY(member_id) REFERENCES member (id) ON DELETE CASCADE
 );
 CREATE INDEX ix_video_chatting_character_id ON video_chatting (character_id);
@@ -276,28 +276,28 @@ CREATE INDEX ix_video_chatting_member_id ON video_chatting (member_id);
 -- ────────────────────── 쇼츠 ──────────────────────
 -- like_count/comment_count는 비정규 캐시 (원본은 shorts_like, 댓글 테이블은 2차)
 CREATE TABLE shorts (
-	id BIGSERIAL NOT NULL, 
-	character_id BIGINT NOT NULL, 
-	media_id BIGINT NOT NULL, 
-	caption TEXT, 
-	sound VARCHAR(255), 
-	like_count INTEGER DEFAULT '0' NOT NULL, 
-	comment_count INTEGER DEFAULT '0' NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	PRIMARY KEY (id), 
-	FOREIGN KEY(character_id) REFERENCES character (id) ON DELETE CASCADE, 
+	id BIGSERIAL NOT NULL,
+	character_id BIGINT NOT NULL,
+	media_id BIGINT NOT NULL,
+	caption TEXT,
+	sound VARCHAR(255),
+	like_count INTEGER DEFAULT '0' NOT NULL,
+	comment_count INTEGER DEFAULT '0' NOT NULL,
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+	PRIMARY KEY (id),
+	FOREIGN KEY(character_id) REFERENCES character (id) ON DELETE CASCADE,
 	FOREIGN KEY(media_id) REFERENCES media (id) ON DELETE CASCADE
 );
 CREATE INDEX ix_shorts_character_id ON shorts (character_id);
 CREATE INDEX ix_shorts_media_id ON shorts (media_id);
 
 CREATE TABLE shorts_like (
-	id BIGSERIAL NOT NULL, 
-	member_id BIGINT NOT NULL, 
-	shorts_id BIGINT NOT NULL, 
-	PRIMARY KEY (id), 
-	CONSTRAINT uq_shorts_like_member_shorts UNIQUE (member_id, shorts_id), 
-	FOREIGN KEY(member_id) REFERENCES member (id) ON DELETE CASCADE, 
+	id BIGSERIAL NOT NULL,
+	member_id BIGINT NOT NULL,
+	shorts_id BIGINT NOT NULL,
+	PRIMARY KEY (id),
+	CONSTRAINT uq_shorts_like_member_shorts UNIQUE (member_id, shorts_id),
+	FOREIGN KEY(member_id) REFERENCES member (id) ON DELETE CASCADE,
 	FOREIGN KEY(shorts_id) REFERENCES shorts (id) ON DELETE CASCADE
 );
 CREATE INDEX ix_shorts_like_member_id ON shorts_like (member_id);
@@ -307,33 +307,33 @@ CREATE INDEX ix_shorts_like_shorts_id ON shorts_like (shorts_id);
 -- ────────────────────── 갤러리 ──────────────────────
 -- 프로필 하단 인스타그램 게시글형 사진첩 — 1행 = 게시글 1개
 CREATE TABLE gallery (
-	id BIGSERIAL NOT NULL, 
-	character_id BIGINT NOT NULL, 
-	caption TEXT, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	PRIMARY KEY (id), 
+	id BIGSERIAL NOT NULL,
+	character_id BIGINT NOT NULL,
+	caption TEXT,
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+	PRIMARY KEY (id),
 	FOREIGN KEY(character_id) REFERENCES character (id) ON DELETE CASCADE
 );
 CREATE INDEX ix_gallery_character_id ON gallery (character_id);
 
 CREATE TABLE gallery_media (
-	id BIGSERIAL NOT NULL, 
-	gallery_id BIGINT NOT NULL, 
-	media_id BIGINT NOT NULL, 
-	content_order INTEGER, 
-	PRIMARY KEY (id), 
-	FOREIGN KEY(gallery_id) REFERENCES gallery (id) ON DELETE CASCADE, 
+	id BIGSERIAL NOT NULL,
+	gallery_id BIGINT NOT NULL,
+	media_id BIGINT NOT NULL,
+	content_order INTEGER,
+	PRIMARY KEY (id),
+	FOREIGN KEY(gallery_id) REFERENCES gallery (id) ON DELETE CASCADE,
 	FOREIGN KEY(media_id) REFERENCES media (id) ON DELETE CASCADE
 );
 CREATE INDEX ix_gallery_media_gallery_id ON gallery_media (gallery_id);
 CREATE INDEX ix_gallery_media_media_id ON gallery_media (media_id);
 
 CREATE TABLE gallery_like (
-	id BIGSERIAL NOT NULL, 
-	gallery_id BIGINT NOT NULL, 
-	member_id BIGINT NOT NULL, 
-	PRIMARY KEY (id), 
-	FOREIGN KEY(gallery_id) REFERENCES gallery (id) ON DELETE CASCADE, 
+	id BIGSERIAL NOT NULL,
+	gallery_id BIGINT NOT NULL,
+	member_id BIGINT NOT NULL,
+	PRIMARY KEY (id),
+	FOREIGN KEY(gallery_id) REFERENCES gallery (id) ON DELETE CASCADE,
 	FOREIGN KEY(member_id) REFERENCES member (id) ON DELETE CASCADE
 );
 CREATE INDEX ix_gallery_like_gallery_id ON gallery_like (gallery_id);
@@ -342,48 +342,48 @@ CREATE INDEX ix_gallery_like_member_id ON gallery_like (member_id);
 
 -- ────────────────────── 크레딧·결제 ──────────────────────
 CREATE TABLE credit_package (
-	id BIGSERIAL NOT NULL, 
-	paid_credit INTEGER, 
-	bonus_credit INTEGER, 
-	price INTEGER, 
+	id BIGSERIAL NOT NULL,
+	paid_credit INTEGER,
+	bonus_credit INTEGER,
+	price INTEGER,
 	PRIMARY KEY (id)
 );
 
 CREATE TABLE user_credit (
-	id BIGSERIAL NOT NULL, 
-	user_id BIGINT NOT NULL, 
-	paid_credit INTEGER, 
-	free_credit INTEGER, 
-	total_credit INTEGER, 
-	PRIMARY KEY (id), 
+	id BIGSERIAL NOT NULL,
+	user_id BIGINT NOT NULL,
+	paid_credit INTEGER,
+	free_credit INTEGER,
+	total_credit INTEGER,
+	PRIMARY KEY (id),
 	FOREIGN KEY(user_id) REFERENCES member (id) ON DELETE CASCADE
 );
 CREATE INDEX ix_user_credit_user_id ON user_credit (user_id);
 
 CREATE TABLE credit_lot (
-	id BIGSERIAL NOT NULL, 
-	user_credit_id BIGINT NOT NULL, 
-	credit_type VARCHAR(50), 
-	initial_amount INTEGER, 
-	remaining_amount INTEGER, 
-	expires_at TIMESTAMP WITH TIME ZONE, 
-	PRIMARY KEY (id), 
+	id BIGSERIAL NOT NULL,
+	user_credit_id BIGINT NOT NULL,
+	credit_type VARCHAR(50),
+	initial_amount INTEGER,
+	remaining_amount INTEGER,
+	expires_at TIMESTAMP WITH TIME ZONE,
+	PRIMARY KEY (id),
 	FOREIGN KEY(user_credit_id) REFERENCES user_credit (id) ON DELETE CASCADE
 );
 CREATE INDEX ix_credit_lot_user_credit_id ON credit_lot (user_credit_id);
 
 CREATE TABLE credit_history (
-	id BIGSERIAL NOT NULL, 
-	member_id BIGINT NOT NULL, 
-	user_credit_id BIGINT NOT NULL, 
-	transaction_type VARCHAR(50), 
-	change_amount INTEGER, 
-	paid_amount INTEGER, 
-	free_amount INTEGER, 
-	paid_balance_after INTEGER, 
-	free_balance_after INTEGER, 
-	PRIMARY KEY (id), 
-	FOREIGN KEY(member_id) REFERENCES member (id) ON DELETE CASCADE, 
+	id BIGSERIAL NOT NULL,
+	member_id BIGINT NOT NULL,
+	user_credit_id BIGINT NOT NULL,
+	transaction_type VARCHAR(50),
+	change_amount INTEGER,
+	paid_amount INTEGER,
+	free_amount INTEGER,
+	paid_balance_after INTEGER,
+	free_balance_after INTEGER,
+	PRIMARY KEY (id),
+	FOREIGN KEY(member_id) REFERENCES member (id) ON DELETE CASCADE,
 	FOREIGN KEY(user_credit_id) REFERENCES user_credit (id) ON DELETE CASCADE
 );
 CREATE INDEX ix_credit_history_member_id ON credit_history (member_id);
@@ -391,17 +391,17 @@ CREATE INDEX ix_credit_history_user_credit_id ON credit_history (user_credit_id)
 
 -- provider_payment_id = IAP 트랜잭션 ID (UNIQUE 권장 — 중복 영수증 409 근거)
 CREATE TABLE payment (
-	id BIGSERIAL NOT NULL, 
+	id BIGSERIAL NOT NULL,
 	member_id BIGINT,
-	credit_package_id BIGINT NOT NULL, 
-	order_no VARCHAR(100), 
-	provider VARCHAR(50), 
-	provider_payment_id VARCHAR(255), 
-	status VARCHAR(50), 
-	currency VARCHAR(10), 
+	credit_package_id BIGINT NOT NULL,
+	order_no VARCHAR(100),
+	provider VARCHAR(50),
+	provider_payment_id VARCHAR(255),
+	status VARCHAR(50),
+	currency VARCHAR(10),
 	amount NUMERIC(12, 2),
 	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
-	PRIMARY KEY (id), 
+	PRIMARY KEY (id),
 	FOREIGN KEY(member_id) REFERENCES member (id) ON DELETE SET NULL,
 	FOREIGN KEY(credit_package_id) REFERENCES credit_package (id)
 );
@@ -426,6 +426,7 @@ CREATE TABLE chat_run_finalization (
 	claimed_version INTEGER,
 	requested_turn_no INTEGER,
 	attempt_count INTEGER DEFAULT '0' NOT NULL,
+	failure_count INTEGER DEFAULT '0' NOT NULL,
 	available_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
 	lease_token UUID,
 	lease_until TIMESTAMP WITH TIME ZONE,
@@ -436,7 +437,7 @@ CREATE TABLE chat_run_finalization (
 	completed_at TIMESTAMP WITH TIME ZONE,
 	PRIMARY KEY (run_id),
 	CONSTRAINT ck_chat_run_finalization_state CHECK (state IN ('idle','pending','running','succeeded')),
-	CONSTRAINT ck_chat_run_finalization_counters CHECK (request_version >= 0 AND attempt_count >= 0 AND (claimed_version IS NULL OR claimed_version >= 0)),
+	CONSTRAINT ck_chat_run_finalization_counters CHECK (request_version >= 0 AND attempt_count >= 0 AND failure_count >= 0 AND (claimed_version IS NULL OR claimed_version >= 0)),
 	CONSTRAINT ck_chat_run_finalization_lease CHECK (state != 'running' OR (lease_token IS NOT NULL AND lease_until IS NOT NULL AND claimed_version IS NOT NULL)),
 	FOREIGN KEY(member_id) REFERENCES member (id) ON DELETE CASCADE,
 	FOREIGN KEY(character_id) REFERENCES character (id) ON DELETE CASCADE
@@ -445,6 +446,16 @@ CREATE INDEX ix_chat_run_finalization_due ON chat_run_finalization (state, avail
 CREATE INDEX ix_chat_run_finalization_lease ON chat_run_finalization (state, lease_until);
 CREATE INDEX ix_chat_run_finalization_pair ON chat_run_finalization (member_id, character_id, state);
 CREATE TABLE call_finalization_intent (
+	session_idempotency_key VARCHAR(64),
+	session_request JSONB,
+	session_requested_at TIMESTAMP WITH TIME ZONE,
+	session_available_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+	session_claim_token UUID,
+	session_claim_until TIMESTAMP WITH TIME ZONE,
+	session_attempt_count INTEGER DEFAULT '0' NOT NULL,
+	session_failure_count INTEGER DEFAULT '0' NOT NULL,
+	session_last_error_code VARCHAR(64),
+	end_reason VARCHAR(32),
 	call_id BIGINT NOT NULL,
 	run_id VARCHAR(128),
 	end_requested_at TIMESTAMP WITH TIME ZONE,
@@ -452,11 +463,19 @@ CREATE TABLE call_finalization_intent (
 	call_end_history_id BIGINT,
 	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
 	PRIMARY KEY (call_id),
+	CONSTRAINT ck_call_session_counters CHECK (session_attempt_count >= 0 AND session_failure_count >= 0),
+	CONSTRAINT ck_call_session_request CHECK ((session_idempotency_key IS NULL) = (session_request IS NULL)),
+	CONSTRAINT ck_call_session_requested CHECK (session_requested_at IS NULL OR session_request IS NOT NULL),
+	CONSTRAINT ck_call_session_lease CHECK ((session_claim_token IS NULL) = (session_claim_until IS NULL)),
+	CONSTRAINT ck_call_session_claim_request CHECK (session_claim_token IS NULL OR session_requested_at IS NOT NULL),
+	CONSTRAINT ck_call_end_reason CHECK (end_reason IS NULL OR end_reason IN ('USER_END','ABANDONED_REENTRY')),
+	UNIQUE (session_idempotency_key),
 	FOREIGN KEY(call_id) REFERENCES video_chatting (id) ON DELETE CASCADE,
 	UNIQUE (run_id),
 	FOREIGN KEY(run_id) REFERENCES chat_run_finalization (run_id),
 	FOREIGN KEY(call_end_history_id) REFERENCES chatting_history (id) ON DELETE SET NULL
 );
+CREATE INDEX ix_call_session_due ON call_finalization_intent (session_available_at, call_id);
 ALTER TABLE chat_stream_turn ADD COLUMN video_chatting_id BIGINT;
 ALTER TABLE chat_stream_turn ADD CONSTRAINT fk_chat_stream_turn_video_chatting
     FOREIGN KEY (video_chatting_id) REFERENCES video_chatting(id) ON DELETE SET NULL;
@@ -479,3 +498,224 @@ ALTER TABLE chatting_history ADD CONSTRAINT ck_chatting_history_stream_reference
      ((chat_segment_index = -1 AND sender_type = 'user') OR
       (chat_segment_index >= 0 AND sender_type = 'character')))
 );
+
+-- 062 stage consolidation: current definitions; preceding DDL is historical.
+
+CREATE TABLE character_stage (
+	id BIGSERIAL NOT NULL,
+	stage_uid UUID NOT NULL,
+	character_id BIGINT NOT NULL,
+	stage_no SMALLINT NOT NULL,
+	mode VARCHAR(20) NOT NULL,
+	entry_relationship_stage VARCHAR(20) NOT NULL,
+	display_name VARCHAR(100),
+	title VARCHAR(200),
+	intro_story TEXT,
+	goal TEXT,
+	turn_limit SMALLINT,
+	appearance_note TEXT,
+	unlock_rule TEXT,
+	stage_slug TEXT,
+	chat_content_revision VARCHAR(200),
+	synced_at TIMESTAMP WITH TIME ZONE,
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+	PRIMARY KEY (id),
+	CONSTRAINT uq_character_stage_no UNIQUE (character_id, stage_no),
+	CONSTRAINT uq_character_stage_character_id UNIQUE (character_id, id),
+	CONSTRAINT uq_character_stage_uid UNIQUE (stage_uid),
+	CONSTRAINT ck_character_stage_no CHECK (stage_no >= 1),
+	CONSTRAINT ck_character_stage_mode CHECK (mode IN ('MISSION','FREE_CHAT')),
+	CONSTRAINT ck_character_stage_entry_relationship CHECK (entry_relationship_stage IN ('STRANGER','ACQUAINTANCE','FLIRTING','DATING')),
+	CONSTRAINT ck_character_stage_turn_limit CHECK (turn_limit IS NULL OR turn_limit >= 1),
+	CONSTRAINT ck_character_stage_mode_contract CHECK ((mode = 'FREE_CHAT') = (turn_limit IS NULL)),
+	FOREIGN KEY(character_id) REFERENCES character (id) ON DELETE CASCADE
+)
+
+;
+
+
+CREATE TABLE character_clip (
+	id BIGSERIAL NOT NULL,
+	character_stage_id BIGINT NOT NULL,
+	media_id BIGINT NOT NULL,
+	clip_key VARCHAR(100) NOT NULL,
+	generation VARCHAR(20) DEFAULT 'v1' NOT NULL,
+	title VARCHAR(200),
+	description TEXT,
+	mood VARCHAR(20),
+	status VARCHAR(20) DEFAULT 'draft' NOT NULL,
+	source VARCHAR(30),
+	meta JSONB,
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+	PRIMARY KEY (id),
+	CONSTRAINT uq_character_clip_key_generation UNIQUE (character_stage_id, clip_key, generation),
+	FOREIGN KEY(character_stage_id) REFERENCES character_stage (id) ON DELETE RESTRICT,
+	FOREIGN KEY(media_id) REFERENCES media (id) ON DELETE CASCADE
+)
+
+;
+CREATE INDEX ix_character_clip_media_id ON character_clip (media_id);
+CREATE INDEX ix_character_clip_stage_status ON character_clip (character_stage_id, status);
+
+CREATE TABLE character_media (
+	id BIGSERIAL NOT NULL,
+	character_id BIGINT NOT NULL,
+	media_id BIGINT NOT NULL,
+	usage_type VARCHAR(100) NOT NULL,
+	content_order INTEGER,
+	character_stage_id BIGINT,
+	PRIMARY KEY (id),
+	CONSTRAINT fk_character_media_stage_owner FOREIGN KEY(character_id, character_stage_id) REFERENCES character_stage (character_id, id) ON DELETE RESTRICT,
+	CONSTRAINT ck_character_media_stage_scope CHECK ((usage_type IN ('stage_preview','stage_photo','stage_success','stage_fail')) = (character_stage_id IS NOT NULL)),
+	FOREIGN KEY(character_id) REFERENCES character (id) ON DELETE CASCADE,
+	FOREIGN KEY(media_id) REFERENCES media (id) ON DELETE CASCADE
+)
+
+;
+CREATE INDEX ix_character_media_character_stage_id ON character_media (character_stage_id);
+CREATE INDEX ix_character_media_media_id ON character_media (media_id);
+CREATE INDEX ix_character_media_character_id ON character_media (character_id);
+
+CREATE TABLE character_stage_intro_page (
+	id BIGSERIAL NOT NULL,
+	character_stage_id BIGINT NOT NULL,
+	page_no SMALLINT NOT NULL,
+	title TEXT NOT NULL,
+	body TEXT,
+	image_url TEXT,
+	PRIMARY KEY (id),
+	CONSTRAINT uq_stage_intro_page UNIQUE (character_stage_id, page_no),
+	FOREIGN KEY(character_stage_id) REFERENCES character_stage (id) ON DELETE RESTRICT
+)
+
+;
+
+
+CREATE TABLE member_stage_settlement (
+	id BIGSERIAL NOT NULL,
+	member_id BIGINT NOT NULL,
+	character_id BIGINT NOT NULL,
+	stage_uid UUID NOT NULL,
+	run_id TEXT NOT NULL,
+	outcome VARCHAR(8) NOT NULL,
+	axes JSONB,
+	applied_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+	PRIMARY KEY (id),
+	CONSTRAINT uq_member_stage_settlement_run UNIQUE (run_id),
+	CONSTRAINT ck_member_stage_settlement_outcome CHECK (outcome IN ('PASS','FAIL')),
+	FOREIGN KEY(member_id) REFERENCES member (id) ON DELETE CASCADE,
+	FOREIGN KEY(character_id) REFERENCES character (id) ON DELETE CASCADE
+)
+
+;
+CREATE INDEX idx_member_stage_settlement_pair ON member_stage_settlement (member_id, character_id, stage_uid);
+CREATE INDEX ix_member_stage_settlement_member_id ON member_stage_settlement (member_id);
+
+-- Durable Chat reference reconciliation (2026-09-09, migration 065).
+-- Existing unfinished rows are immediately due. Claims are fenced by the paired
+-- token/lease columns. The downgrade is intentionally blocked until claims have
+-- drained and all readers can tolerate removal of this recovery state.
+ALTER TABLE chat_stream_turn
+    ADD COLUMN reconcile_available_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL;
+ALTER TABLE chat_stream_turn ADD COLUMN reconcile_claim_token UUID;
+ALTER TABLE chat_stream_turn ADD COLUMN reconcile_lease_until TIMESTAMP WITH TIME ZONE;
+ALTER TABLE chat_stream_turn
+    ADD COLUMN reconcile_miss_count INTEGER DEFAULT '0' NOT NULL;
+ALTER TABLE chat_stream_turn ADD CONSTRAINT ck_chat_stream_turn_reconcile_misses
+    CHECK (reconcile_miss_count >= 0);
+ALTER TABLE chat_stream_turn ADD CONSTRAINT ck_chat_stream_turn_reconcile_lease
+    CHECK ((reconcile_claim_token IS NULL) = (reconcile_lease_until IS NULL));
+CREATE INDEX ix_chat_stream_turn_pair_unfinished
+    ON chat_stream_turn (member_id, character_id)
+    WHERE status IN ('pending', 'streaming');
+CREATE INDEX ix_chat_stream_turn_pair_due
+    ON chat_stream_turn
+    (member_id, character_id, status, reconcile_available_at, id);
+CREATE INDEX ix_chat_stream_turn_run_due
+    ON chat_stream_turn
+    (chat_svc_run_id, status, reconcile_available_at, id);
+
+-- Durable lifecycle delivery/application/ACK (migration 070).
+-- Downgrade is forbidden until all saved operations have been acknowledged.
+ALTER TABLE chat_run_finalization
+    ADD COLUMN lifecycle_operation_id VARCHAR(128),
+    ADD COLUMN lifecycle_command_kind VARCHAR(32),
+    ADD COLUMN lifecycle_request JSONB,
+    ADD COLUMN lifecycle_dispatched_at TIMESTAMPTZ,
+    ADD COLUMN lifecycle_result_digest VARCHAR(64),
+    ADD COLUMN lifecycle_applied_at TIMESTAMPTZ,
+    ADD COLUMN lifecycle_ack_pending_token UUID,
+    ADD COLUMN lifecycle_acknowledged_at TIMESTAMPTZ,
+    ADD CONSTRAINT uq_chat_run_finalization_lifecycle_operation_id
+        UNIQUE (lifecycle_operation_id);
+CREATE INDEX ix_lifecycle_delivery_due ON chat_run_finalization (available_at, run_id)
+    WHERE state IN ('pending','running') AND lifecycle_dispatched_at IS NULL;
+CREATE INDEX ix_lifecycle_unacknowledged ON chat_run_finalization (run_id)
+    WHERE lifecycle_operation_id IS NOT NULL AND lifecycle_acknowledged_at IS NULL;
+
+-- Received completion inbox (migration 076). Proof survives local deferral and
+-- restart; business application compacts payload and retains ACK identity.
+ALTER TABLE chat_run_finalization
+    ADD COLUMN lifecycle_completion_payload JSONB,
+    ADD COLUMN lifecycle_received_at TIMESTAMPTZ;
+CREATE INDEX ix_lifecycle_completion_inbox ON chat_run_finalization (state, available_at, run_id)
+    WHERE lifecycle_completion_payload IS NOT NULL;
+
+-- Canonical generation receipts (migration 071). Apply/history and ACK intent
+-- commit together. Retain identity rows after ACK; only metadata payload compacts.
+CREATE TABLE chat_run_event_receipt (
+    event_id VARCHAR(128) PRIMARY KEY,
+    run_id VARCHAR(128) NOT NULL,
+    job_id VARCHAR(128),
+    attempt BIGINT,
+    terminal_event_id VARCHAR(128),
+    state_version BIGINT NOT NULL,
+    turn_no BIGINT,
+    digest VARCHAR(64) NOT NULL,
+    schema_version BIGINT NOT NULL,
+    state VARCHAR(16) NOT NULL,
+    payload JSONB,
+    applied_at TIMESTAMPTZ,
+    ack_pending BOOLEAN DEFAULT false NOT NULL,
+    claim_token VARCHAR(128),
+    claim_until TIMESTAMPTZ,
+    next_due TIMESTAMPTZ DEFAULT now() NOT NULL,
+    error_code VARCHAR(64),
+    CONSTRAINT uq_run_event_generation UNIQUE(job_id, attempt, terminal_event_id),
+    CONSTRAINT ck_run_event_state CHECK (state IN ('deferred','applied','quarantined')),
+    CONSTRAINT ck_run_event_ack_applied CHECK (NOT ack_pending OR state = 'applied'),
+    CONSTRAINT ck_run_event_claim_pair CHECK ((claim_token IS NULL) = (claim_until IS NULL))
+);
+CREATE INDEX ix_run_event_ack_due ON chat_run_event_receipt(ack_pending, next_due);
+CREATE INDEX ix_run_event_apply_due ON chat_run_event_receipt(state, next_due);
+CREATE INDEX ix_run_event_run_turn ON chat_run_event_receipt(run_id, turn_no);
+
+-- 072: A committed failure consumed this dialogue turn and cannot be retried.
+ALTER TABLE chat_stream_turn ADD COLUMN committed_turn_no BIGINT;
+
+-- 073: latest complete Chat state and contiguous applied committed dialogue.
+CREATE TABLE chat_run_control_projection (
+    run_id VARCHAR(128) PRIMARY KEY REFERENCES chat_run_finalization(run_id) ON DELETE CASCADE,
+    state_version BIGINT NOT NULL, state_digest VARCHAR(64) NOT NULL,
+    admission_closed BOOLEAN NOT NULL, status VARCHAR(16) NOT NULL,
+    turn_limit BIGINT, used_turns BIGINT NOT NULL, assessed_through_turn BIGINT NOT NULL,
+    cutoff_turn BIGINT, content_ref VARCHAR(128) NOT NULL,
+    applied_through_turn BIGINT NOT NULL DEFAULT 0,
+    CONSTRAINT ck_run_control_counters CHECK (state_version >= 0 AND used_turns >= 0 AND assessed_through_turn >= 0 AND applied_through_turn >= 0),
+    CONSTRAINT ck_run_control_status CHECK (status IN ('ACTIVE','RESOLVING','COMPLETED','ABANDONED'))
+);
+CREATE INDEX ix_chat_stream_turn_run_committed ON chat_stream_turn(chat_svc_run_id, committed_turn_no);
+CREATE UNIQUE INDEX uq_run_event_state_version ON chat_run_event_receipt(run_id, state_version) WHERE job_id IS NULL;
+
+-- 074: bounded receipt recovery; no historical DML in migration.
+ALTER TABLE chat_stream_turn ADD COLUMN recovery_owner_version INTEGER;
+ALTER TABLE chat_stream_turn ADD CONSTRAINT ck_chat_turn_recovery_owner CHECK (recovery_owner_version IS NULL OR recovery_owner_version = 1);
+ALTER TABLE chat_stream_turn ADD COLUMN reconcile_error_code VARCHAR(64);
+ALTER TABLE chat_stream_turn ADD COLUMN reconcile_quarantined_at TIMESTAMPTZ;
+CREATE INDEX ix_chat_stream_turn_recovery_due ON chat_stream_turn(reconcile_available_at, id)
+WHERE reconcile_quarantined_at IS NULL AND status IN ('pending','streaming') AND chat_svc_run_id IS NOT NULL;
+CREATE INDEX ix_chat_stream_turn_marker_due ON chat_stream_turn(reconcile_available_at, id)
+WHERE reconcile_quarantined_at IS NULL AND status = 'completed' AND committed_turn_no IS NULL;
+CREATE INDEX ix_chat_stream_turn_owned_due ON chat_stream_turn(reconcile_available_at, id)
+WHERE recovery_owner_version = 1 AND reconcile_quarantined_at IS NULL AND (status IN ('pending','streaming') OR (status = 'completed' AND committed_turn_no IS NULL));

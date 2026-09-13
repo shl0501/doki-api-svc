@@ -1,5 +1,4 @@
 from functools import lru_cache
-from pathlib import Path
 from typing import Literal
 
 from pydantic import model_validator
@@ -21,12 +20,31 @@ class Settings(BaseSettings):
 
     app_name: str = "dokilabs-backend"
     debug: bool = True
+    api_process_role: Literal["http", "control", "combined"] = "combined"
+    api_fleet_budget_manifest: str | None = None
+    api_fleet_process_group: str | None = None
 
     postgres_host: str = "localhost"
     postgres_port: int = 5432
     postgres_user: str = "postgres"
     postgres_password: str = "password"
     postgres_db: str = "dokilabs"
+
+    # Bound checkout, connection setup, server SQL/locks and network commands.
+    # Defaults preserve the existing pool; fleet roles may allocate smaller pools.
+    db_pool_size: int = Field(default=5, ge=1)
+    db_max_overflow: int = Field(default=10, ge=0)
+    # Background DB occupancy inside the same pool. Four is the starting policy
+    # that lets the fixed completion consumers share a database stage; it is not
+    # a measured optimum and is pinned in the capacity manifest before P05.
+    db_background_max_connections: int = Field(default=4, ge=0)
+    db_pool_timeout_seconds: float = Field(default=2.0, gt=0, allow_inf_nan=False)
+    db_connect_timeout_seconds: float = Field(default=3.0, gt=0, allow_inf_nan=False)
+    db_statement_timeout_seconds: float = Field(default=5.0, ge=0.001, allow_inf_nan=False)
+    db_lock_timeout_seconds: float = Field(default=2.0, ge=0.001, allow_inf_nan=False)
+    db_command_timeout_seconds: float = Field(default=6.0, gt=0, allow_inf_nan=False)
+    db_cleanup_timeout_seconds: float = Field(default=8.0, gt=0, allow_inf_nan=False)
+    call_finalization_db_timeout_seconds: float = Field(default=15.0, gt=0, allow_inf_nan=False)
 
     google_ios_client_id: str = (
         "442075169906-n0u8tkfdrkbvjml117bvhhcame5n55aj.apps.googleusercontent.com"
@@ -68,15 +86,18 @@ class Settings(BaseSettings):
     upstage_base_url: str = "https://api.upstage.ai/v1"
     openai_api_key: str | None = None
     openai_model: str = "gpt-5.4-mini"
+    #: 통화 받아쓰기. whisper-1 보다 한국어가 낫고 더 싸고 빠르다.
+    stt_model: str = "gpt-4o-mini-transcribe"
+    #: 발화가 10초 안쪽이라 넉넉하다. 이보다 오래 걸리면 자판으로 치는 편이 빠르다.
+    stt_timeout_seconds: float = 20.0
     openai_base_url: str = "https://api.openai.com/v1"
     # planner: 검증 구성 유지(poc ADR-0010) — 비-reasoning grok 고정.
     # 전환 검토는 poc 별도 스펙(planner-model-switch predesign) 진행 중, env로 추종.
     planner_enabled: bool = True
     planner_llm_provider: ChatLLMProvider = "grok"
     planner_llm_model: str | None = "grok-4.20-0309-non-reasoning"
-    planner_timeout_seconds: float = 3.0
+    planner_timeout_seconds: float = Field(default=3.0, gt=0, allow_inf_nan=False)
     context_turn_limit: int = 80
-    character_data_dir: Path = Path("data/characters")
 
     # 채팅 사진: 직전 사진 이후 이만큼의 텍스트 턴이 쌓여야 다음 사진을 보낸다.
     # 0이면 매 턴 보낸다(테스트 기본값). 중복 제외가 방 단위라 총량은 캐릭터가 가진
@@ -91,7 +112,9 @@ class Settings(BaseSettings):
     # 관계 진행 정산을 chat-svc 에 위임한다. 비어 있으면 로컬 값만 쓴다.
     chat_svc_base_url: str = ""
     chat_svc_internal_token: str = ""
-    chat_svc_timeout_seconds: float = 3.0
+    chat_svc_timeout_seconds: float = Field(default=3.0, gt=0, allow_inf_nan=False)
+    # Chat batch endpoint가 먼저 배포되고 과거 결과 크기를 확인한 뒤 켠다.
+    chat_history_batch_enabled: bool = False
 
     #: 사용자 활동 기록(event_log). 기본은 꺼 둔다 — 켜기 전까지 record() 는
     #: 큐가 없어 즉시 반환하므로 어디서 불러도 비용이 없다.
@@ -101,22 +124,60 @@ class Settings(BaseSettings):
     #: 비우면 묻지 않고, UUID 오프닝은 자막만 나간다(`audioUrl: null`).
     voice_service_url: str = ""
     voice_service_token: str = ""
-    voice_service_timeout_seconds: float = 1.5
+    voice_service_timeout_seconds: float = Field(default=1.5, gt=0, allow_inf_nan=False)
     #: 해석 실패(404·장애)를 다시 묻지 않는 시간. 성공은 UUID 가 불변이라 프로세스 수명 동안 캐시한다.
     opening_audio_negative_cache_seconds: float = 30.0
+    #: 커밋된 스트림 턴의 저장된 음성을 다시 듣는 경로(`…/turns/{id}/voice`)가 voice-svc 배달
+    #: 원장·자산 본문을 부를 때의 제한. 오프닝(1.5초)보다 길다 — 오프닝은 통화를 막지 않으려고
+    #: 일찍 끊고 자막으로 내려가지만, 재생은 사용자가 결과를 기다리는 요청이라 끊으면 실패다.
+    voice_asset_timeout_seconds: float = Field(default=10.0, gt=0, allow_inf_nan=False)
+    #: 자산 한 개의 바이트 상한. voice-svc 가 잘못 답해도 프로세스 메모리를 삼키지 않게 막는다.
+    voice_asset_max_bytes: int = Field(default=16 * 1024 * 1024, ge=1)
+    #: 재생 응답의 `Cache-Control: private, max-age`. 커밋된 턴의 자산은 불변이라 길게 잡는다.
+    voice_replay_cache_seconds: int = Field(default=3600, ge=0)
     # 턴 하나는 대사 생성이 끝나야 해서 훨씬 길다.
-    call_finalization_poll_seconds: float = Field(default=1.0, gt=0)
-    chat_svc_turn_timeout_seconds: float = 45.0
+    call_finalization_poll_seconds: float = Field(default=1.0, gt=0, allow_inf_nan=False)
+    chat_svc_turn_timeout_seconds: float = Field(default=45.0, gt=0, allow_inf_nan=False)
+
+    # Finite REST lanes share one pool; history cannot spend finalization reserve.
+    chat_rest_http_max_connections: int = Field(default=20, ge=1)
+    chat_rest_short_concurrency: int = Field(default=8, ge=1)
+    chat_history_lookup_concurrency: int = Field(default=8, ge=1)
+    chat_finalization_http_concurrency: int = Field(default=4, ge=1)
+    chat_rest_max_waiters: int | None = Field(default=None, ge=0)
+    chat_rest_wait_seconds: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    call_finalization_concurrency: int = Field(default=2, ge=1)
+    # Durable lifecycle command transport rollout; legacy calls remain default.
+    chat_lifecycle_commands_enabled: bool = False
+    # The request that commits a session or end intent performs that command's
+    # first dispatch itself instead of waiting for a fixed consumer. The fixed
+    # consumers keep running for recovery and for anything a request left.
+    chat_inline_dispatch_enabled: bool = True
 
     # --- chat-svc 대화 SSE 중계 ---
     # 운영 스트림 라우트를 열지 여부. 기본은 꺼 둔다 — 마이그레이션만 먼저 올리고
     # 카나리로 확인한 뒤 켠다. 꺼져 있으면 :stream 라우트가 404 다.
     chat_stream_enabled: bool = False
+    # Enable only with process-owned Chat generation and compatible reconnect clients.
+    chat_stream_bounded_relay_enabled: bool = False
+    # Requires migration 074 and compatible Chat events; accepted work drains after disabling.
+    chat_event_driven_recovery_enabled: bool = False
+    chat_bound_run_admission_enabled: bool = False
+    chat_run_events_enabled: bool = False
+    chat_stream_relay_max_frames: int = Field(default=32, ge=1)
+    chat_stream_relay_max_bytes: int = Field(default=65_536, ge=1)
+    chat_stream_relay_process_max_bytes: int = Field(default=8_388_608, ge=1)
+    chat_stream_relay_max_age_seconds: float = Field(default=10.0, gt=0, allow_inf_nan=False)
+    chat_stream_relay_send_timeout_seconds: float = Field(default=5.0, gt=0, allow_inf_nan=False)
     # SSE 프레임 하나를 버퍼링할 최대 바이트. JSON 파싱 전에 자른다.
     chat_stream_max_frame_bytes: int = 262_144
     chat_stream_shutdown_grace_seconds: float = 5.0
     # 프로세스 하나가 동시에 물고 있을 다운스트림 스트림 수. 넘으면 503 이다.
     chat_stream_max_concurrent_streams: int = 100
+    chat_stream_max_preparing_requests: int | None = Field(default=None, ge=1)
+    chat_stream_max_active_streams: int | None = Field(default=None, ge=1)
+    # 프로세스/replica 수와 무관한 회원·캐릭터별 영속 미완료 참조 상한.
+    chat_stream_max_unfinished_per_pair: int = Field(default=64, ge=1)
     # 공유 httpx 풀. 다운스트림 스트림 수를 모두 담을 수 있어야 한다.
     chat_stream_http_max_connections: int = 120
     chat_stream_http_max_keepalive_connections: int = 20
@@ -153,7 +214,16 @@ class Settings(BaseSettings):
     # 평소엔 끈다. 이상한 몸짓이 나온 걸 쫓을 때만 CLIP_PICK_JUDGMENT=true 로 켠다.
     clip_pick_judgment: bool = False
     # planner(3초)보다 짧게. 있으면 좋은 선택이지 기다릴 것이 아니다.
-    clip_pick_timeout_seconds: float = 2.5
+    clip_pick_timeout_seconds: float = Field(default=2.5, gt=0, allow_inf_nan=False)
+
+    # Concurrency is always bounded. Only RPM/TPM have shadow/off modes.
+    api_provider_capacity_mode: Literal["off", "shadow", "enforce"] = "shadow"
+    api_provider_max_concurrent: int = Field(default=4, ge=1)
+    api_provider_max_waiters: int = Field(default=16, ge=0)
+    api_provider_wait_seconds: float = Field(default=0.25, gt=0, allow_inf_nan=False)
+    api_provider_rpm: int | None = Field(default=None, ge=1)
+    api_provider_tpm: int | None = Field(default=None, ge=1)
+    api_provider_output_token_reserve: int | None = Field(default=None, ge=1)
 
     # --- TTS (통화 음성) ---
     # 끄면 응답의 audio_url 이 항상 null 이고 클라이언트는 무음으로 재생한다.
@@ -173,6 +243,58 @@ class Settings(BaseSettings):
     fcm_credentials_file: str = ""
     fcm_timeout_seconds: float = 10.0
 
+    # --- 포트원(PortOne) V2 결제 ---
+    # 시크릿이 비어 있으면 결제 라우트가 통째로 503 이다. 결제는 돈이 오가는 일이라
+    # "키가 없으면 조용히 성공한 척" 하는 degrade 를 두지 않는다.
+    #
+    # 운영과 테스트가 **같은 도메인**을 쓴다. 나이스페이처럼 샌드박스 호스트가 따로
+    # 있지 않고 채널(channelKey)로 갈리므로, base_url 로 테스트 여부를 판정하지
+    # 않는다 — 판정할 수 없다. 테스트로 돌리려면 채널키를 테스트 채널로 바꾼다.
+    portone_api_secret: str = ""
+    portone_store_id: str = ""
+    portone_base_url: str = "https://api.portone.io"
+    portone_timeout_seconds: float = 30.0
+    # 단건 결제에 쓸 채널(KG이니시스). 관리자콘솔 > 결제연동 > 채널 관리에서 발급된다.
+    portone_channel_key: str = ""
+    # 정기결제(빌링키 발급)에 쓸 채널.
+    #
+    # **일반결제와 정기결제는 계약이 따로 돈다.** 정기결제는 카드사 심사가 더 붙어
+    # 늦게 열리고, 실제로 콘솔에서도 별개 건으로 진행된다. 채널 키를 하나만 두면
+    # 일반결제만 계약된 시점에 카드 등록 창이 그 채널로 열려 거절당한다 — 사용자
+    # 눈에는 "카드 등록이 중단되었습니다" 로만 보인다.
+    #
+    # 비어 있으면 빌링키 발급·정기결제 청구만 503 이고 단건 결제는 그대로 열린다.
+    # 한 채널이 둘을 다 덮는 환경(테스트 채널)에서는 `PORTONE_CHANNEL_KEY` 와 같은
+    # 값을 넣는다. 같은 값이라도 **적어 두게 하는 것**이 요점이다 — 정기결제가
+    # 열려 있는지를 설정 파일만 보고 알 수 있어야 한다.
+    portone_billing_channel_key: str = ""
+    # 본인인증에 쓸 채널(다날 휴대폰 본인인증). 결제 채널과 **다른 채널**이다.
+    # 비어 있으면 본인인증 라우트만 503 이고 결제에는 영향이 없다.
+    portone_identity_channel_key: str = ""
+    # 웹훅 시크릿(whsec_...). 관리자콘솔에서 웹훅을 등록할 때 발급된다.
+    # 비어 있으면 웹훅을 **검증할 수 없으므로 적립하지 않는다** — 받은 기록만 남긴다.
+    portone_webhook_secret: str = ""
+    # 결제가 끝난 뒤 사용자를 돌려보낼 곳(앱 스킴 또는 웹 URL). 모바일 결제창은
+    # 리다이렉트로 돌아오므로 이 값이 없으면 결제창을 띄울 수 없다.
+    portone_redirect_url: str = ""
+    # PG·카드사 심사용 웹 결제 페이지(`/checkout`)를 연다.
+    #
+    # 심사관이 결제창이 실제로 뜨는 것을 눈으로 봐야 입점 심사가 진행된다. 앱만
+    # 있으면 열어 볼 URL 을 낼 수 없어서 이 페이지가 필요하다.
+    #
+    # **기본값은 꺼짐이다.** 이 페이지는 게스트 로그인으로 아무나 주문을 만들 수
+    # 있으므로, 심사 기간에만 켜고 끝나면 다시 끈다.
+    portone_checkout_demo_enabled: bool = False
+    # 충전 보너스 크레딧의 유효기간(일). 0 이면 무기한 — 정책이 정해지기 전까지
+    # 만료일을 지어내지 않는다.
+    credit_bonus_expire_days: int = 0
+    # 관리자 강제 취소 창구(`/api/v1/admin/payments/...`)를 여는 열쇠.
+    #
+    # **비어 있으면 창구가 닫힌다(401).** 관리자 계정 체계가 아직 없어 공유 토큰으로
+    # 대신하는데, 그렇다면 "설정을 안 했을 때 열려 있는" 사고만은 막아야 한다.
+    # 회원 토큰과 섞지 않는다 — 이 창구는 남의 결제를 취소할 수 있다.
+    admin_api_token: str = ""
+
     # S3 호환 오브젝트 스토리지 / CDN (미디어 저장)
     # 정적 키는 로컬·S3 호환 스토리지용. 배포에서는 비워 두고 태스크 역할(IAM)이 자격이다 —
     # infra 가 미디어 버킷의 `api-svc/` 접두사 권한을 그 역할에 준다(v3/006).
@@ -186,6 +308,32 @@ class Settings(BaseSettings):
     # file_store.key 가 상대 경로(`api-svc/...`)라 객체를 같은 키로 복사하면 DB 는 손댈 게 없다.
     aws_s3_endpoint_url: str = ""
     cdn_base_url: str = ""
+    # 읽기 URL 을 만들 때 `file_store.key` 앞에서 떼어 낼 접두사.
+    #
+    # 058 이 모든 키에 `api-svc/` 를 붙였다(환경의 미디어 버킷은 하나이고 서비스는
+    # 최상위 접두사로 갈린다 — ADR-0007). 그런데 **객체를 새 접두사로 복사하기 전에는**
+    # 그 키로 만든 URL 이 403 이다. 아직 옛 자리에만 파일이 있는 환경에서 이 값을
+    # `api-svc/` 로 두면, DB 는 정본 키를 그대로 들고 있으면서 URL 만 옛 자리를 가리킨다.
+    #
+    # 비우는 것이 정상이다. 복사가 끝난 환경에서는 절대 채우지 않는다.
+    # DB 를 손으로 고치는 대신 이 값을 쓰는 이유는, 시드가 정본 키를 담고 있어
+    # DB 를 다시 세울 때마다 되돌아오기 때문이다.
+    cdn_strip_key_prefix: str = ""
+
+    @property
+    def portone_enabled(self) -> bool:
+        """시크릿과 상점 id 가 둘 다 있어야 결제를 연다. 검증기가 짝을 보장한다."""
+        return bool(self.portone_api_secret.strip())
+
+    @property
+    def portone_identity_enabled(self) -> bool:
+        """본인인증은 결제와 따로 켜진다 — 본인인증 계약이 결제보다 늦을 수 있다."""
+        return self.portone_enabled and bool(self.portone_identity_channel_key.strip())
+
+    @property
+    def portone_billing_enabled(self) -> bool:
+        """정기결제도 단건 결제와 따로 켜진다 — 계약이 따로 돌기 때문이다."""
+        return self.portone_enabled and bool(self.portone_billing_channel_key.strip())
 
     @property
     def hidden_character_id_set(self) -> frozenset[int]:
@@ -279,6 +427,43 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_security_settings(self) -> "Settings":
+        if self.chat_event_driven_recovery_enabled and not (
+            self.chat_run_events_enabled and self.chat_lifecycle_commands_enabled and self.chat_history_batch_enabled
+        ):
+            raise ValueError("CHAT_EVENT_DRIVEN_RECOVERY_ENABLED requires run events, lifecycle commands and batch history")
+        if self.db_lock_timeout_seconds > self.db_statement_timeout_seconds:
+            raise ValueError("DB_LOCK_TIMEOUT_SECONDS must not exceed DB_STATEMENT_TIMEOUT_SECONDS")
+        if self.db_statement_timeout_seconds >= self.db_command_timeout_seconds:
+            raise ValueError("DB_COMMAND_TIMEOUT_SECONDS must exceed DB_STATEMENT_TIMEOUT_SECONDS")
+        if self.call_finalization_db_timeout_seconds <= (
+            self.db_pool_timeout_seconds + self.db_connect_timeout_seconds + self.db_command_timeout_seconds
+        ):
+            raise ValueError("CALL_FINALIZATION_DB_TIMEOUT_SECONDS must exceed pool + connect + command deadlines")
+        # asyncpg's SQLAlchemy adapter allows 2s for graceful termination before
+        # force-closing; leave that allowance after a command-limited rollback.
+        if self.db_cleanup_timeout_seconds < self.db_command_timeout_seconds + 2:
+            raise ValueError("DB_CLEANUP_TIMEOUT_SECONDS must cover command timeout plus 2s termination")
+        if self.api_provider_capacity_mode == "enforce" and any(value is None for value in (
+            self.api_provider_rpm, self.api_provider_tpm, self.api_provider_output_token_reserve
+        )):
+            raise ValueError("API provider enforcement requires explicit RPM, TPM, and output token cap")
+        if (self.chat_rest_short_concurrency + self.chat_history_lookup_concurrency
+                + self.chat_finalization_http_concurrency > self.chat_rest_http_max_connections):
+            raise ValueError("finite REST lane totals must fit CHAT_REST_HTTP_MAX_CONNECTIONS")
+        # There is no execution lane any more. The fixed loops are bounded by
+        # their own task count, their remote calls by the REST lanes, and their
+        # database stages by the ceiling below: a consumer holds a connection
+        # only during its DB stage. What must hold is that the background ceiling
+        # is usable and still leaves requests room in the same pool. It is a
+        # ceiling on background occupancy, not a reservation for either role.
+        if self.api_process_role == "combined" and not (
+            1 <= self.db_background_max_connections
+            < self.db_pool_size + self.db_max_overflow
+        ):
+            raise ValueError(
+                "DB_BACKGROUND_MAX_CONNECTIONS must be at least 1 and stay below "
+                "the pool total so requests can still use the pool"
+            )
         if self.terms_consent_version < 1:
             raise ValueError("TERMS_CONSENT_VERSION must be greater than zero")
         positive_chat_stream_limits = {
@@ -306,6 +491,17 @@ class Settings(BaseSettings):
                 "CHAT_STREAM_HTTP_MAX_CONNECTIONS must be at least "
                 "CHAT_STREAM_MAX_CONCURRENT_STREAMS"
             )
+
+        # 하나만 채워 두면 결제할 때 401 이나 "다른 상점" 으로 알게 된다. 부팅 때 잡는다.
+        if bool(self.portone_api_secret.strip()) != bool(self.portone_store_id.strip()):
+            raise ValueError(
+                "PORTONE_API_SECRET and PORTONE_STORE_ID must be set together"
+            )
+        if self.credit_bonus_expire_days < 0:
+            raise ValueError("CREDIT_BONUS_EXPIRE_DAYS must not be negative")
+        for phase_limit in (self.chat_stream_max_preparing_requests, self.chat_stream_max_active_streams):
+            if phase_limit is not None and phase_limit > self.chat_stream_max_concurrent_streams:
+                raise ValueError("stream phase capacity exceeds total request capacity")
 
         if self.debug:
             return self

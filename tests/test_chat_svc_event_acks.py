@@ -1,0 +1,56 @@
+import pytest
+
+from app.services.character import chat_svc_events as transport
+
+
+def references(count=2):
+    return [dict(eventId=f'state:{index}', claimToken=f'token-{index}',
+                 schemaVersion=1, digest='a' * 64) for index in range(count)]
+
+
+@pytest.mark.parametrize('acknowledged', [[], ['state:1'], ['state:1', 'state:0']])
+async def test_batch_ack_accepts_only_explicit_proof(monkeypatch, acknowledged):
+    assert callable(getattr(transport, 'ack_events', None))
+    requests = []
+
+    async def request(path, body):
+        requests.append((path, body))
+        return {'acknowledged': acknowledged}
+
+    monkeypatch.setattr(transport, '_request', request)
+    assert await transport.ack_events(references()) == tuple(acknowledged)
+    assert requests == [('/internal/run-events:ackBatch', {'acks': references()})]
+
+
+@pytest.mark.parametrize('body', [None, [], {}, {'acknowledged': True},
+    {'acknowledged': ['state:0', 'state:0']}, {'acknowledged': ['unknown']},
+    {'acknowledged': [1]}, {'acknowledged': [{}]},
+    {'acknowledged': [], 'extra': True}])
+async def test_batch_ack_rejects_malformed_or_unrelated_proof(monkeypatch, body):
+    assert callable(getattr(transport, 'ack_events', None))
+
+    async def request(path, request_body):
+        return body
+
+    monkeypatch.setattr(transport, '_request', request)
+    with pytest.raises(transport.RunEventTransportError):
+        await transport.ack_events(references())
+
+
+async def test_batch_ack_enforces_existing_bound_and_unique_references(monkeypatch):
+    assert callable(getattr(transport, 'ack_events', None))
+    requests = []
+
+    async def request(path, body):
+        requests.append(body)
+        return {'acknowledged': []}
+
+    monkeypatch.setattr(transport, '_request', request)
+    assert await transport.ack_events([]) == ()
+    with pytest.raises(ValueError):
+        await transport.ack_events(references(21))
+    with pytest.raises(ValueError):
+        await transport.ack_events([references()[0], references()[0]])
+    assert requests == []
+    assert await transport.ack_events(references(20)) == ()
+    assert requests == [{'acks': references(20)}]

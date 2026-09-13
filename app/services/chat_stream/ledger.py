@@ -2,14 +2,15 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from enum import StrEnum
 
-from sqlalchemy import case, delete, select, update
+from sqlalchemy import case, delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.chatting.chat_stream_turn import ChatStreamTurn
+from app.services.chat_stream.reconcile_schedule import invalidate, invalidation_values
 from app.services.chat_stream.types import (
     GenerationExecutionMode,
     StreamOperationKind,
@@ -29,6 +30,48 @@ class ClientMessageIdReused(ValueError):
 
 class InvalidLedgerTransition(ValueError):
     pass
+
+
+class UnfinishedTurnCapacityExceeded(Exception):
+    """The pair's durable unfinished-reference budget is exhausted."""
+
+
+async def _check_unfinished_capacity(db, member_id, character_id):
+    from app.config import get_settings
+
+    limit = get_settings().chat_stream_max_unfinished_per_pair
+    at_limit = await db.scalar(
+        select(ChatStreamTurn.id)
+        .where(
+            ChatStreamTurn.member_id == member_id,
+            ChatStreamTurn.character_id == character_id,
+            ChatStreamTurn.status.in_(("pending", "streaming")),
+        )
+        .offset(limit - 1)
+        .limit(1)
+    )
+    if at_limit is not None:
+        # Expiration is safe only for never-bound admissions: a slow owner must
+        # still pass bind_admitted_run's pair-locked row-existence/state fence.
+        # The existing same-ID retry path uses this same predispatch deletion.
+        from app.services.conversation import finalization
+        cutoff = await finalization.database_now(db) - timedelta(
+            seconds=get_settings().chat_svc_turn_timeout_seconds
+        )
+        await db.execute(delete(ChatStreamTurn).where(
+            ChatStreamTurn.member_id == member_id, ChatStreamTurn.character_id == character_id,
+            ChatStreamTurn.status == "pending", ChatStreamTurn.chat_svc_run_id.is_(None),
+            ChatStreamTurn.generation_job_id.is_(None), ChatStreamTurn.generation_attempt == 0,
+            ChatStreamTurn.execution_mode.is_(None),
+            ChatStreamTurn.last_event_id == 0, ChatStreamTurn.terminal_event_id.is_(None),
+            ChatStreamTurn.created_at <= cutoff,
+        ))
+        at_limit = await db.scalar(select(ChatStreamTurn.id).where(
+            ChatStreamTurn.member_id == member_id, ChatStreamTurn.character_id == character_id,
+            ChatStreamTurn.status.in_(("pending", "streaming")),
+        ).offset(limit - 1).limit(1))
+    if at_limit is not None:
+        raise UnfinishedTurnCapacityExceeded
 
 
 class AttemptBindingOutcome(StrEnum):
@@ -127,8 +170,13 @@ class ChatStreamLedger:
         )
         if existing is not None:
             return existing
+        await _check_unfinished_capacity(db, member_id, character_id)
         if video_chatting_id is _CAPTURE_CALL:
             video_chatting_id = await finalization.capture_admitted_call(db, member_id=member_id, character_id=character_id)
+        if video_chatting_id is not None:
+            await finalization.assert_call_admission_allowed(
+                db, member_id=member_id, character_id=character_id, call_id=video_chatting_id,
+            )
         turn = ChatStreamTurn(
             member_id=member_id,
             character_id=character_id,
@@ -140,6 +188,11 @@ class ChatStreamLedger:
             status=StreamTurnStatus.PENDING,
             video_chatting_id=video_chatting_id,
         )
+        if db.get_bind().dialect.name == "postgresql":
+            # The pair lock orders admissions across replicas. Stamp the INSERT
+            # using its execution time, not a host or transaction-start clock;
+            # RETURNING loads the value without another database round trip.
+            turn.created_at = func.clock_timestamp()
         try:
             async with db.begin_nested():
                 db.add(turn)
@@ -165,6 +218,7 @@ class ChatStreamLedger:
         if turn.chat_svc_run_id not in (None, run_id):
             raise GenerationIdentityConflict("turn run identity conflicts")
         turn.chat_svc_run_id = run_id
+        invalidate(turn)
         _touch(turn)
         await db.flush()
         return turn
@@ -179,12 +233,21 @@ class ChatStreamLedger:
         next attempt. `pending` plus the retained retryable failure is the
         durable marker that reconciliation must wait for a newer attempt.
         """
+        from app.services.conversation import finalization
+
+        await finalization.lock_pair(db, turn.member_id, turn.character_id)
+        await db.refresh(turn, with_for_update=True)
         if not (
             turn.status == StreamTurnStatus.FAILED.value
             and turn.failure_retryable is True
+            and turn.committed_turn_no is None
         ):
             return False
+        if turn.chat_svc_run_id is not None:
+            await finalization.assert_generation_allowed(db, run_id=turn.chat_svc_run_id)
+        await _check_unfinished_capacity(db, turn.member_id, turn.character_id)
         turn.status = StreamTurnStatus.PENDING
+        invalidate(turn)
         _touch(turn)
         await db.flush()
         return True
@@ -210,6 +273,7 @@ class ChatStreamLedger:
             )
             .values(
                 status=StreamTurnStatus.FAILED.value,
+                **invalidation_values(),
                 updated_at=datetime.now(timezone.utc),
             )
         )
@@ -297,6 +361,10 @@ class ChatStreamLedger:
             ),
             "updated_at": datetime.now(timezone.utc),
         }
+        if turn.status == StreamTurnStatus.PENDING.value or (
+            generation_job_id is not None and turn.generation_job_id != generation_job_id
+        ):
+            values.update(invalidation_values())
         if generation_job_id is not None:
             values["generation_job_id"] = generation_job_id
         await db.execute(
@@ -357,6 +425,7 @@ class ChatStreamLedger:
             turn.status in (StreamTurnStatus.FAILED, StreamTurnStatus.PENDING)
             and turn.failure_retryable is True
             and attempt == current_attempt + 1
+            and turn.committed_turn_no is None
         ):
             raise InvalidLedgerTransition("accepted cannot replace current attempt")
 
@@ -368,6 +437,11 @@ class ChatStreamLedger:
         turn.terminal_event_id = None
         turn.failure_code = None
         turn.failure_retryable = None
+        invalidate(turn)
+        from app.config import get_settings
+        if get_settings().chat_event_driven_recovery_enabled:
+            from app.services.conversation import finalization as f
+            await f.request_turn_recovery(db, turn=turn)
         _touch(turn)
         await db.flush()
         return turn
@@ -487,6 +561,7 @@ class ChatStreamLedger:
         turn.status = status
         turn.last_event_id = max(turn.last_event_id, event_id)
         turn.terminal_event_id = event_id
+        invalidate(turn)
         _touch(turn)
         await db.flush()
         return True
@@ -519,6 +594,7 @@ class ChatStreamLedger:
         turn.failure_retryable = retryable
         turn.last_event_id = max(turn.last_event_id, event_id)
         turn.terminal_event_id = event_id
+        invalidate(turn)
         _touch(turn)
         await db.flush()
         return True

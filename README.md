@@ -31,7 +31,7 @@ cp .env.example .env
 docker compose up -d postgres    # PostgreSQL만 컨테이너로
 uv run alembic upgrade head      # 마이그레이션
 uv run python -m scripts.seed load  # 콘텐츠 시드 적재
-uv run uvicorn app.main:app --reload
+uv run python -m app.server --host 127.0.0.1 --reload
 ```
 
 ## 시드 데이터 — 스냅샷 번들과 authored 약관 (팀원이 같은 콘텐츠로 시작하기)

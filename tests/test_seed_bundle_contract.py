@@ -5,8 +5,21 @@ import uuid
 from pathlib import Path
 
 import sqlalchemy as sa
+import pytest
 
 from scripts.seed import DEFAULT_PATH, SEED_TABLES, TERMS_TABLE, _decode, _encode
+
+
+@pytest.mark.parametrize("tables", [
+    {"character_chapter": {}},
+    {"character_stage_intro": {}},
+    {"character_stage": {"columns": ["id", "stage_no"]}},
+])
+def test_legacy_stage_seed_is_rejected(tables):
+    from scripts.seed import validate_stage_bundle
+
+    with pytest.raises(ValueError):
+        validate_stage_bundle({"tables": tables})
 
 
 EXPECTED_HANDLES = {
@@ -119,10 +132,10 @@ READY_HANDLES = {
 }
 UNAVAILABLE_HANDLES = {"yui", "daeun"}
 SYNC_CONTENT_FIELDS = (
-    "chapter_slug",
+    "stage_slug",
     "title",
     "goal",
-    "chat_chapter_revision",
+    "chat_content_revision",
     "synced_at",
 )
 
@@ -151,9 +164,9 @@ def test_seed_exporter_encodes_uuid_columns() -> None:
 def test_seed_bundle_declares_the_final_catalog_revision_and_table_order() -> None:
     bundle = _bundle()
 
-    assert bundle["alembic_revision"] == "060_character_voice_uuid"
-    assert SEED_TABLES.index("character_chapter") == SEED_TABLES.index("character") + 1
-    assert bundle["table_order"].index("character_chapter") > bundle["table_order"].index("character")
+    assert bundle["alembic_revision"] == "062_stage_consolidation"
+    assert SEED_TABLES.index("character_stage") == SEED_TABLES.index("character") + 1
+    assert bundle["table_order"].index("character_stage") > bundle["table_order"].index("character")
     # 약관은 authored 시드(data/seed/terms/)다 — 스냅샷 번들에 들어오면 안 된다.
     assert TERMS_TABLE not in SEED_TABLES
     assert TERMS_TABLE not in bundle["table_order"]
@@ -182,16 +195,13 @@ def test_seed_bundle_preserves_canonical_character_identities_and_activation() -
 
 
 def test_seed_bundle_contains_complete_free_chat_ledger() -> None:
-    chapters = _records(_bundle()["tables"]["character_chapter"])
+    chapters = _records(_bundle()["tables"]["character_stage"])
     handles_by_id = EXPECTED_HANDLES
 
     assert len(chapters) == 26
-    assert _bundle()["tables"]["character_chapter"]["columns"][-2:] == [
-        "mode",
-        "entry_stage",
-    ]
+    assert {"stage_uid", "mode", "entry_relationship_stage", "display_name", "title"} <= set(_bundle()["tables"]["character_stage"]["columns"])
     assert {
-        (handles_by_id[row["character_id"]], row["number"]): row["chapter_uid"]
+        (handles_by_id[row["character_id"]], row["stage_no"]): row["stage_uid"]
         for row in chapters
     } == {
         (handle, number): uid
@@ -199,7 +209,7 @@ def test_seed_bundle_contains_complete_free_chat_ledger() -> None:
         for number, uid in enumerate(uids, start=1)
     }
     assert all(
-        row["mode"] == ("CHAPTER" if row["number"] <= 3 else "FREE_CHAT")
+        row["mode"] == ("MISSION" if row["stage_no"] <= 3 else "FREE_CHAT")
         for row in chapters
     )
     ready = [row for row in chapters if handles_by_id[row["character_id"]] in READY_HANDLES]
@@ -212,23 +222,23 @@ def test_seed_bundle_contains_complete_free_chat_ledger() -> None:
     assert len(unavailable) == 6
     assert all(row[field] is None for row in unavailable for field in SYNC_CONTENT_FIELDS)
     assert all(
-        row["entry_stage"] == {1: "STRANGER", 2: "ACQUAINTANCE", 3: "FLIRTING"}.get(
-            row["number"], "DATING"
+        row["entry_relationship_stage"] == {1: "STRANGER", 2: "ACQUAINTANCE", 3: "FLIRTING"}.get(
+            row["stage_no"], "DATING"
         )
         for row in chapters
     )
     assert all(
-        row["turn_limit"] == (10 if row["mode"] == "CHAPTER" else None)
+        row["turn_limit"] == (10 if row["mode"] == "MISSION" else None)
         for row in chapters
     )
     assert {
-        handles_by_id[row["character_id"]]: row["chapter_uid"]
+        handles_by_id[row["character_id"]]: row["stage_uid"]
         for row in chapters
         if row["mode"] == "FREE_CHAT"
     } == EXPECTED_FREE_CHAT_UIDS
     assert {
-        (handles_by_id[row["character_id"]], row["number"]): row[
-            "chat_chapter_revision"
+        (handles_by_id[row["character_id"]], row["stage_no"]): row[
+            "chat_content_revision"
         ]
         for row in chapters
     } == {
@@ -236,4 +246,4 @@ def test_seed_bundle_contains_complete_free_chat_ledger() -> None:
         for handle, revisions in EXPECTED_REVISIONS.items()
         for number, revision in enumerate(revisions, start=1)
     }
-    assert "chat_chapter_id" not in _bundle()["tables"]["character_chapter"]["columns"]
+    assert "chat_chapter_id" not in _bundle()["tables"]["character_stage"]["columns"]

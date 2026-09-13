@@ -30,4 +30,4 @@ EXPOSE 8000
 # 동시에 시도하고, 롤링 배포 중에는 구버전 컨테이너가 새 스키마를 보게 된다.
 # 마이그레이션은 배포 직전 일회성 작업(ECS RunTask)으로 분리했다. 그래서 ENTRYPOINT를 두지
 # 않는다 — CD가 같은 이미지로 command를 통째로 덮어써야 하기 때문이다.
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["python", "-m", "app.server", "--host", "0.0.0.0", "--port", "8000"]

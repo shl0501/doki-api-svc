@@ -334,9 +334,14 @@ async def send_message(
         from app.services.conversation import finalization
         admitted_call_id = await finalization.capture_admitted_call(db, member_id=member_id, character_id=character.id)
         await db.commit()
-        run_id = await chat_svc.ensure_run(
-            member_id, character.id, character.character_uid
-        )
+        if admitted_call_id is not None:
+            run_id = await chat_svc.ensure_run_for_call(
+                member_id, character.id, character.character_uid, admitted_call_id
+            )
+        else:
+            run_id = await chat_svc.ensure_run(
+                member_id, character.id, character.character_uid
+            )
         if not run_id:
             raise _delegation_unavailable(
                 room_id=room.id, character_id=character.id, reason="ensure_run"

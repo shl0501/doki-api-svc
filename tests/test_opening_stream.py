@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import httpx
 import pytest
@@ -20,8 +20,8 @@ from app.config import Settings
 from app.db.base import Base
 from app.main import create_app
 from app.models.character.character import Character
-from app.models.character.character_chapter import CharacterChapter
 from app.models.chatting.chat_stream_turn import ChatStreamTurn
+from app.models.character.character_stage import CharacterStage
 from app.models.chatting.chatting_history import ChattingHistory
 from app.models.chatting.chatting_room import ChattingRoom
 from app.models.member.member import Member
@@ -228,17 +228,8 @@ async def _seed_room(maker):
             handle="luna",
             chat_enabled=True,
         )
-        character.chapters.extend(
-            CharacterChapter(
-                number=number,
-                mode="CHAPTER" if number <= 3 else "FREE_CHAT",
-                entry_stage={1: "STRANGER", 2: "ACQUAINTANCE", 3: "FLIRTING"}.get(number, "DATING"),
-                title=f"{number}장",
-                goal=f"{number}장 목표",
-                turn_limit=15 if number <= 3 else None,
-                chat_chapter_revision=f"chapter-{number}-v1",
-                synced_at=datetime.now(timezone.utc),
-            )
+        character.stages.extend(
+            CharacterStage(mode="MISSION" if number <= 3 else "FREE_CHAT", entry_relationship_stage={1: "STRANGER", 2: "ACQUAINTANCE", 3: "FLIRTING"}.get(number, "DATING"), title=f"{number}장", goal=f"{number}장 목표", turn_limit=15 if number <= 3 else None, chat_content_revision=f"chapter-{number}-v1", synced_at=datetime.now(timezone.utc), stage_no=number)
             for number in (1, 2, 3, 4)
         )
         room = ChattingRoom(
@@ -366,6 +357,93 @@ async def test_opening_persistence_is_character_only_and_late_opening_is_skipped
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("source", [OpeningSource.PINNED.value, OpeningSource.GENERATED.value])
+@pytest.mark.parametrize("same_admission_time", [False, True])
+async def test_first_opening_recovered_after_message_keeps_history_and_latest_pointer(
+    maker, source, same_admission_time,
+):
+    from app.services.chat_stream.persistence import (
+        TerminalPersistenceOutcome,
+        persist_terminal_attempt,
+    )
+    from app.services.conversation.timeline import logical_time_sql
+
+    member_id, character_id, room_id = await _seed_room(maker)
+    message_admitted_at = datetime(2026, 9, 4, 9, 30, tzinfo=timezone.utc)
+    opening_admitted_at = message_admitted_at - timedelta(
+        seconds=0 if same_admission_time else 2,
+    )
+    opening_occurred_at = message_admitted_at + timedelta(
+        seconds=1 if same_admission_time else -1,
+    )
+    message_occurred_at = message_admitted_at + timedelta(seconds=2)
+    async with maker() as db:
+        opening = await ChatStreamLedger.admit(
+            db, member_id=member_id, character_id=character_id,
+            chatting_room_id=room_id, client_message_id="opening:first",
+            user_message="", operation_kind=StreamOperationKind.OPENING,
+        )
+        opening.turn.created_at = opening_admitted_at
+        await ChatStreamLedger.bind_run(db, turn_id=opening.turn.id, run_id="run-1")
+        await db.commit()
+
+    # Earlier admission models a greeting delivered before the first message.
+    # Equal admission timestamps establish no order; that case checks retention
+    # and canonical event ordering without claiming greeting-before-user order.
+    # In both cases finite opening recovery follows message persistence.
+    async with maker() as db:
+        message = await ChatStreamLedger.admit(
+            db, member_id=member_id, character_id=character_id,
+            chatting_room_id=room_id, client_message_id="message:first",
+            user_message="hello", operation_kind=StreamOperationKind.MESSAGE,
+        )
+        message.turn.created_at = message_admitted_at
+        await ChatStreamLedger.bind_run(db, turn_id=message.turn.id, run_id="run-1")
+        await db.commit()
+    message_frame = NormalizedStreamFrame(
+        raw=b"output", event="output_ready", event_id=4,
+        generation_job_id="message-job", attempt=1, terminal=True,
+        data={
+            "generationJobId": "message-job", "turnNo": 1, "attempt": 1,
+            "segments": [{"segmentId": "reply-1", "text": "canonical reply"}],
+        },
+    )
+    result = await persist_terminal_attempt(
+        maker, message.turn.id, message_frame, occurred_at=message_occurred_at,
+        run_id="run-1", execution_mode=GenerationExecutionMode.INLINE,
+    )
+    assert result.persistence is TerminalPersistenceOutcome.NEW
+    async with maker() as db:
+        original_latest = (await db.get(ChattingRoom, room_id)).last_chatting_id
+        assert original_latest is not None
+
+    opening_frame = _output_ready("canonical first greeting")
+    opening_frame.data["source"] = source
+    for expected_outcome in (TerminalPersistenceOutcome.NEW, TerminalPersistenceOutcome.REPLAY):
+        result = await persist_terminal_attempt(
+            maker, opening.turn.id, opening_frame, occurred_at=opening_occurred_at,
+            run_id="run-1", execution_mode=GenerationExecutionMode.INLINE,
+        )
+        assert result.persistence is expected_outcome
+        async with maker() as db:
+            history = list(await db.scalars(
+                select(ChattingHistory).where(ChattingHistory.chatting_room_id == room_id)
+                .order_by(logical_time_sql(), ChattingHistory.id)
+            ))
+            first_refs = [(opening.turn.id, 0), (message.turn.id, -1)]
+            if same_admission_time:
+                first_refs.reverse()
+            assert [(row.chat_stream_turn_id, row.chat_segment_index) for row in history] == (
+                first_refs + [(message.turn.id, 0)]
+            )
+            greeting = next(row for row in history if row.chat_stream_turn_id == opening.turn.id)
+            assert greeting.sender_type == "character"
+            assert greeting.occurred_at.replace(tzinfo=timezone.utc) == opening_occurred_at
+            assert all(row.content is None for row in history)
+            assert (await db.get(ChattingRoom, room_id)).last_chatting_id == original_latest
+
+
+@pytest.mark.asyncio
 async def test_ledger_rejects_reusing_message_identity_for_opening(maker):
     member_id, character_id, room_id = await _seed_room(maker)
     async with maker() as db:
@@ -411,9 +489,23 @@ class _OpeningUpstream:
         return await self.open_opening(**kwargs)
 
 
+def _stub_opening_result(monkeypatch, upstream, *, mode="inline"):
+    terminal = next(chunk for chunk in reversed(upstream.chunks) if b"event: output_ready" in chunk)
+    data = json.loads(next(line[6:] for line in terminal.splitlines() if line.startswith(b"data: ")))
+    event_id = int(next(line[4:] for line in terminal.splitlines() if line.startswith(b"id: ")))
+    async def result(member_id, run_id, client_message_id):
+        return 200, dict(runId=run_id, clientMessageId=client_message_id,
+            generationJobId=data['generationJobId'], attempt=data['attempt'], turnNo=0,
+            executionMode=mode, status='ready', userMessage=None,
+            terminal=dict(eventId=event_id, eventType='output_ready',
+                occurredAt='2026-09-09T00:00:00Z', data=data))
+    monkeypatch.setattr(conversation_stream.chat_svc, 'generation_result', result)
+
+
 @pytest.mark.asyncio
-async def test_opening_route_relays_canonical_output_without_persisting(
-    monkeypatch, maker
+@pytest.mark.parametrize('with_receipt', [False, True])
+async def test_opening_route_commits_canonical_output_before_delivery(
+    monkeypatch, maker, with_receipt
 ):
     _, character_id, _ = await _seed_room(maker)
     async with maker() as db:
@@ -428,6 +520,22 @@ async def test_opening_route_relays_canonical_output_without_persisting(
             b'"source":"pinned","openingAssetId":"api-svc/characters/2/openings/stage-1.mp3"}\n\n',
         ]
     )
+    if with_receipt:
+        from tests.test_run_event_application import signed
+        body = json.loads(next(line[6:] for line in upstream.chunks[0].splitlines() if line.startswith(b'data: ')))
+        body['runEvent'] = signed(dict(eventId='generation:2', eventKind='GENERATION_TERMINAL', schemaVersion=1,
+            ownerId='42', runId='run-1', characterUid=str(character_uid),
+            chapterUid='11111111-1111-4111-8111-111111111111', stateVersion=1,
+            committedAt='2026-09-09T00:00:00Z', jobId='job-1', attempt=1, turnNo=0,
+            terminalEventId='2', outcome='READY', segmentCount=1,
+            canonicalResultRef=dict(ownerId='42',runId='run-1',jobId='job-1',attempt=1,terminalEventId='2')))
+        upstream.chunks = [b'id: 2\nevent: output_ready\ndata: ' + json.dumps(body).encode() + b'\n\n']
+        async def no_get(*args, **kwargs):
+            pytest.fail('pinned receipt terminal must not fetch canonical body')
+        monkeypatch.setattr(conversation_stream.chat_svc, 'generation_result', no_get)
+        monkeypatch.setenv('CHAT_RUN_EVENTS_ENABLED', 'true')
+    else:
+        _stub_opening_result(monkeypatch, upstream, mode="inline")
     monkeypatch.setenv("CHAT_STREAM_ENABLED", "true")
     monkeypatch.setenv("CDN_BASE_URL", "https://cdn.example.test")
     monkeypatch.setattr(conversation_stream, "AsyncSessionLocal", maker)
@@ -467,11 +575,11 @@ async def test_opening_route_relays_canonical_output_without_persisting(
     async with maker() as db:
         jobs = list(await db.scalars(select(ChatRunFinalization)))
     assert all(job.state == "idle" and job.request_version == 0 for job in jobs)
-    # The relay is a pure pass-through: history is written only when chat-svc
-    # delivers the terminal event through the internal endpoint.
+    # The opening terminal is delivered only after its character reference commits.
     async with maker() as db:
         histories = list(await db.scalars(select(ChattingHistory)))
-    assert histories == []
+    assert len(histories) == 1
+    assert histories[0].sender_type == "character"
 
 
 class _StubOpeningAudio:
@@ -512,6 +620,7 @@ async def test_opening_route_resolves_uuid_audio_ref_through_voice_svc(
     """
     _, character_id, _ = await _seed_room(maker)
     upstream = _uuid_opening_upstream()
+    _stub_opening_result(monkeypatch, upstream, mode="inline")
     monkeypatch.setenv("CHAT_STREAM_ENABLED", "true")
     monkeypatch.setenv("CDN_BASE_URL", "https://cdn.example.test")
     monkeypatch.setattr(conversation_stream, "AsyncSessionLocal", maker)
@@ -565,6 +674,7 @@ async def test_opening_events_replay_resolves_uuid_audio_ref_too(monkeypatch, ma
         turn_id = admitted.turn.id
 
     upstream = _uuid_opening_upstream()
+    _stub_opening_result(monkeypatch, upstream, mode="inline")
     monkeypatch.setenv("CHAT_STREAM_ENABLED", "true")
     monkeypatch.setenv("CDN_BASE_URL", "https://cdn.example.test")
     monkeypatch.setattr(conversation_stream, "AsyncSessionLocal", maker)
@@ -731,6 +841,7 @@ async def test_owned_opening_replay_seeds_identity_before_terminal_delivery(
             b'"source":"pinned"}\n\n'
         ]
     )
+    _stub_opening_result(monkeypatch, upstream, mode="inline")
     monkeypatch.setenv("CHAT_STREAM_ENABLED", "true")
     monkeypatch.setattr(conversation_stream, "AsyncSessionLocal", maker)
     from app.config import get_settings
@@ -787,6 +898,7 @@ async def test_owned_opening_replay_works_after_ledger_identity_is_bound(
             b'"source":"fallback"}\n\n'
         ]
     )
+    _stub_opening_result(monkeypatch, upstream, mode="worker")
     monkeypatch.setenv("CHAT_STREAM_ENABLED", "true")
     monkeypatch.setattr(conversation_stream, "AsyncSessionLocal", maker)
     from app.config import get_settings

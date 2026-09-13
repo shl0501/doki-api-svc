@@ -12,6 +12,7 @@ if TYPE_CHECKING:
     from app.models.character.character_follow import CharacterFollow
     from app.models.character.character_swipe import CharacterSwipe
     from app.models.chatting.chatting_room import ChattingRoom
+    from app.models.credit.billing_key import BillingKey
     from app.models.credit.credit_history import CreditHistory
     from app.models.gallery.gallery_like import GalleryLike
     from app.models.member.auth_session import AuthSession
@@ -19,6 +20,7 @@ if TYPE_CHECKING:
     from app.models.member.member_character import MemberCharacter
     from app.models.member.member_consent import MemberConsent, MemberConsentHistory
     from app.models.member.member_device import MemberDevice
+    from app.models.member.member_identity import MemberIdentity
     from app.models.member.member_photo_unlock import MemberPhotoUnlock
     from app.models.member.member_social_auth import MemberSocialAuth
     from app.models.credit.payment import Payment
@@ -70,6 +72,12 @@ class Member(Base):
         back_populates="member",
         passive_deletes=True,
     )
+    # 결제 원장과 달리 빌키는 탈퇴와 함께 지운다. 남길 법적 이유가 없고,
+    # 남기면 "탈퇴한 회원의 결제수단"이 서버에 계속 있는 셈이 된다.
+    billing_keys: Mapped[list["BillingKey"]] = relationship(
+        back_populates="member",
+        cascade="all, delete-orphan",
+    )
     user_credits: Mapped[list["UserCredit"]] = relationship(
         back_populates="member",
         cascade="all, delete-orphan",
@@ -101,6 +109,9 @@ class Member(Base):
     character_swipes: Mapped[list["CharacterSwipe"]] = relationship(
         back_populates="member",
         cascade="all, delete-orphan",
+    )
+    identity: Mapped[Optional["MemberIdentity"]] = relationship(
+        back_populates="member", uselist=False, cascade="all, delete-orphan"
     )
     consent: Mapped[Optional["MemberConsent"]] = relationship(
         back_populates="member",

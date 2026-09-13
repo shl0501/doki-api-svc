@@ -31,6 +31,20 @@ TEST_DB_URL = "sqlite+aiosqlite:///:memory:"
 
 
 @pytest.fixture(autouse=True)
+def reset_dispatch_rotation():
+    """dispatch 종류 rotation 은 프로세스 상태다. 시험이 앞 시험의 차례를 물려받으면 안 된다.
+
+    `run_one_due` 를 부르는 시험이 여러 파일에 흩어져 있어서, 초기화를 각 파일이 따로
+    선언하면 빠진 파일이 실행 순서에 의존하게 된다. 그래서 공용 conftest 에 둔다.
+    """
+    from app.services.conversation.finalization_worker import dispatch_rotation
+
+    dispatch_rotation.reset()
+    yield
+    dispatch_rotation.reset()
+
+
+@pytest.fixture(autouse=True)
 def external_llm_off(monkeypatch):
     """테스트에서 외부 API 를 부르는 부가 기능을 전부 끈다.
 
@@ -44,6 +58,10 @@ def external_llm_off(monkeypatch):
     # 목록 숨김도 끈다. 테스트는 id 1부터 캐릭터를 만드는데, 운영 기본값(1 숨김)이
     # 그대로 적용되면 목록·탐색 테스트가 환경 설정에 따라 깨진다.
     monkeypatch.setattr(settings, "hidden_character_ids", "", raising=False)
+    # 키 접두사 제거도 끈다. 이 값은 "S3 복사가 아직인 환경"에만 채우는 것이라
+    # 개발자마다 다르고, 켜져 있으면 URL 을 단언하는 테스트가 그 기계에서만 깨진다.
+    # 이 동작 자체는 tests/services/test_storage_public_url.py 가 따로 본다.
+    monkeypatch.setattr(settings, "cdn_strip_key_prefix", "", raising=False)
 
 
 
@@ -87,8 +105,12 @@ def _sqlite_bigint_as_integer(element, compiler, **kw):  # noqa: ANN001, ANN202
 
 
 @pytest_asyncio.fixture
-async def db_session_factory():
-    engine = create_async_engine(TEST_DB_URL)
+async def db_session_factory(request, tmp_path):
+    # Real background runners need independent transactions; SQLite StaticPool
+    # reuses one connection and a worker rollback can erase request setup.
+    url = (f"sqlite+aiosqlite:///{tmp_path / 'finalization.db'}"
+           if "finalization_runtime" in request.fixturenames or request.node.get_closest_marker("independent_transactions") else TEST_DB_URL)
+    engine = create_async_engine(url)
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
@@ -140,6 +162,7 @@ async def request_scoped_client(db_session_factory):
 async def add_call_stage_catalog(db, monkeypatch):
     from app.models.character.character_clip import CharacterClip
     from app.models.character.character_stage import CharacterStage
+    from app.services.character.stage_lookup import require_stage_id
     from app.models.media.media import Media
 
     monkeypatch.setattr(
@@ -156,23 +179,20 @@ async def add_call_stage_catalog(db, monkeypatch):
         ),
     ) -> None:
         for stage_no, kind, label in stages:
-            db.add(
-                CharacterStage(
-                    character_id=character_id,
-                    stage_no=stage_no,
-                    kind=kind,
-                    label=label,
-                )
-            )
+            from sqlalchemy import select
+            row = await db.scalar(select(CharacterStage).where(CharacterStage.character_id == character_id, CharacterStage.stage_no == stage_no))
+            if row is None:
+                row = CharacterStage(character_id=character_id, stage_no=stage_no, mode="FREE_CHAT" if kind == "bonus" else "MISSION", entry_relationship_stage="STRANGER", turn_limit=None if kind == "bonus" else 10)
+                db.add(row)
+            row.display_name = label
             media = Media(media_type="video", status="ready")
             db.add(media)
             await db.flush()
             db.add(
                 CharacterClip(
-                    character_id=character_id,
+                    character_stage_id=await require_stage_id(db, character_id, stage_no),
                     media_id=media.id,
                     clip_key=f"stage-{stage_no}-idle",
-                    stage=stage_no,
                     status="live",
                 )
             )
@@ -196,3 +216,19 @@ def isolate_background_finalization(monkeypatch):
         async def stop(self):
             pass
     monkeypatch.setattr('app.main.FinalizationWorker', DisabledWorker)
+
+
+@pytest_asyncio.fixture
+async def finalization_runtime(db_session_factory, monkeypatch):
+    """Explicit lifespan for endpoint tests that await durable completion."""
+    from app.services.conversation.finalization_worker import FinalizationWorker
+    from tests.finalization_helpers import stub_registered_run_reads
+    stub_registered_run_reads(monkeypatch, db_session_factory)
+
+    monkeypatch.setattr(get_settings(), "call_finalization_concurrency", 1)
+    runner = FinalizationWorker(db_session_factory, poll_seconds=0.01)
+    runner.start()
+    try:
+        yield runner
+    finally:
+        await runner.stop()

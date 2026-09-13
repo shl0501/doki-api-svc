@@ -1,6 +1,6 @@
 """내보낼 준비가 됐는가는 계산이 아니라 값이다(ADR-0017).
 
-이 파일은 원래 `is_chat_ready` 술어를 검사했다 — `character_chapter` 사본이 1~3번
+이 파일은 원래 `is_chat_ready` 술어를 검사했다 — `character_stage` 사본이 1~3번
 CHAPTER + 4번 FREE_CHAT 편성이고 `synced_at` 이 찍혔는지. 그 술어는 삭제됐다. 사본에
 쓰는 프로덕션 경로가 없어서 아무도 만족시킬 수 없는 조건이었고, 2026-09-05 dev 스트리밍이
 그것 때문에 전량 409 로 막혔다.
@@ -12,7 +12,7 @@ CHAPTER + 4번 FREE_CHAT 편성이고 `synced_at` 이 찍혔는지. 그 술어�
 import pytest
 
 from app.models import Character
-from app.models.character.character_chapter import CharacterChapter
+from app.models.character.character_stage import CharacterStage
 from app.services.character import availability
 
 pytestmark = pytest.mark.asyncio
@@ -71,28 +71,8 @@ async def test_chapter_ledger_shape_no_longer_decides(db):
     character = await _character(db, chat_enabled=True)
     db.add_all(
         [
-            CharacterChapter(
-                character_id=character.id,
-                number=2,
-                mode="CHAPTER",
-                entry_stage="ACQUAINTANCE",
-                title="",
-                goal="",
-                turn_limit=15,
-                chat_chapter_revision=None,
-                synced_at=None,
-            ),
-            CharacterChapter(
-                character_id=character.id,
-                number=7,
-                mode="FREE_CHAT",
-                entry_stage="DATING",
-                title="통화",
-                goal="통화",
-                turn_limit=None,
-                chat_chapter_revision=None,
-                synced_at=None,
-            ),
+            CharacterStage(character_id=character.id, mode="MISSION", entry_relationship_stage="ACQUAINTANCE", title="", goal="", turn_limit=15, chat_content_revision=None, synced_at=None, stage_no=2),
+            CharacterStage(character_id=character.id, mode="FREE_CHAT", entry_relationship_stage="DATING", title="통화", goal="통화", turn_limit=None, chat_content_revision=None, synced_at=None, stage_no=7),
         ]
     )
     await db.flush()

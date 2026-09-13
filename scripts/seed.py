@@ -54,9 +54,8 @@ DEFAULT_PATH = Path("data/seed/content.json")
 #: 약관(terms_document)은 여기 넣지 않는다 — AUTHORED_TABLES 참고.
 SEED_TABLES = [
     "character",
-    "character_chapter",
     "character_stage",
-    "character_stage_intro",
+    "character_stage_intro_page",
     "media",
     "file_store",
     "tag",
@@ -84,7 +83,7 @@ EXCLUDED_TABLES = [
     "member_social_auth",
     "member_device",
     "member_character",
-    "member_chapter_settlement",
+    "member_stage_settlement",
     "member_photo_unlock",
     "auth_session",
     "chatting_room",
@@ -449,10 +448,21 @@ def _reset_sequences(conn, table: Table) -> None:
         )
 
 
+def validate_stage_bundle(bundle: dict) -> None:
+    """구 stage/chapter 스냅샷을 일부만 적재하는 사고를 연결 전에 막는다."""
+    tables = bundle["tables"]
+    if "character_chapter" in tables or "character_stage_intro" in tables:
+        raise ValueError("Legacy stage seed: migrate the legacy database to 062 and export again")
+    stage_spec = tables.get("character_stage")
+    if stage_spec is not None and "stage_uid" not in stage_spec["columns"]:
+        raise ValueError("Stage seed requires stage_uid (062_stage_consolidation)")
+
+
 def cmd_load(
     path: Path, *, replace: bool, dry_run: bool, terms_dir: Path = DEFAULT_TERMS_DIR
 ) -> int:
     bundle = _load_bundle(path)
+    validate_stage_bundle(bundle)
     # 약관 파일은 DB 에 손대기 전에 먼저 읽는다 — 형식 오류는 트랜잭션 밖에서 잡힌다.
     terms_docs = read_terms_dir(terms_dir)
 

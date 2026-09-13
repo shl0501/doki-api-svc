@@ -18,12 +18,13 @@ from app.db.base import Base
 from app.db.session import get_db
 from app.main import create_app
 from app.models.character.character import Character
-from app.models.character.character_chapter import CharacterChapter
+from app.models.character.character_stage import CharacterStage
 from app.models.chatting.chat_stream_turn import ChatStreamTurn
 from app.models.chatting.chatting_history import ChattingHistory
 from app.models.chatting.chatting_room import ChattingRoom
 from app.models.member.member import Member
 from app.services.auth.jwt_tokens import create_access_token
+from app.services.character.chat_svc_http import ChatSvcRest
 from app.services.character_chat.service import get_chat_llm_client, get_turn_planner
 from app.services.chat_stream.capacity import StreamCapacity
 from app.services.chat_stream.context import resolve_stream_context
@@ -200,17 +201,8 @@ async def _seed_character(
             chat_enabled=delegated,
         )
         if delegated:
-            character.chapters.extend(
-                CharacterChapter(
-                    number=number,
-                    mode="CHAPTER" if number <= 3 else "FREE_CHAT",
-                    entry_stage={1: "STRANGER", 2: "ACQUAINTANCE", 3: "FLIRTING"}.get(number, "DATING"),
-                    title=f"{number}장",
-                    goal=f"{number}장 목표",
-                    turn_limit=15 if number <= 3 else None,
-                    chat_chapter_revision=f"chapter-{number}-v1",
-                    synced_at=datetime.now(timezone.utc),
-                )
+            character.stages.extend(
+                CharacterStage(mode="MISSION" if number <= 3 else "FREE_CHAT", entry_relationship_stage={1: "STRANGER", 2: "ACQUAINTANCE", 3: "FLIRTING"}.get(number, "DATING"), title=f"{number}장", goal=f"{number}장 목표", turn_limit=15 if number <= 3 else None, chat_content_revision=f"chapter-{number}-v1", synced_at=datetime.now(timezone.utc), stage_no=number)
                 for number in (1, 2, 3, 4)
             )
         db.add(character)
@@ -317,8 +309,9 @@ async def _wait_for_turn_status(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("finite_ready", [False, True])
 async def test_production_stream_relays_fragmented_success_end_to_end(
-    monkeypatch, maker
+    monkeypatch, maker, finite_ready
 ):
     _configure(monkeypatch, enabled=True)
     character_id, room_id = await _seed_character(maker, member_id=42, handle="luna")
@@ -337,8 +330,29 @@ async def test_production_stream_relays_fragmented_success_end_to_end(
     raw = b"".join(frames)
     stream = _Chunks([raw[:5], raw[5:17], raw[17:46], raw[46:91], raw[91:]])
     captured: dict[str, object] = {}
+    finite_requests = []
+    source_time = datetime(2026, 9, 4, 9, 30, tzinfo=timezone.utc)
 
     async def chat_svc(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            finite_requests.append(request)
+            assert request.url.path == "/v1/runs/run-7/generation"
+            assert request.url.params["clientMessageId"] == "client-7"
+            if not finite_ready:
+                return httpx.Response(503)
+            return httpx.Response(200, json={
+                "runId": "run-7", "clientMessageId": "client-7",
+                "generationJobId": "job-7", "turnNo": 1, "attempt": 1,
+                "executionMode": "inline", "status": "ready", "userMessage": "hello",
+                "terminal": {
+                    "eventId": 3, "eventType": "output_ready",
+                    "occurredAt": source_time.isoformat(),
+                    "data": {"turnNo": 1, "segments": [
+                        {"segmentId": "segment-1", "text": "Hello."},
+                        {"segmentId": "segment-2", "text": "How are you?"},
+                    ]},
+                },
+            })
         captured["method"] = request.method
         captured["url"] = str(request.url)
         captured["headers"] = dict(request.headers)
@@ -353,6 +367,7 @@ async def test_production_stream_relays_fragmented_success_end_to_end(
         )
 
     client = httpx.AsyncClient(transport=httpx.MockTransport(chat_svc))
+    monkeypatch.setattr(conversation_stream.chat_svc, "_transport", ChatSvcRest(client, get_settings()))
     upstream = ChatSvcUpstream(client, get_settings())
     app = _app_with_stream_resources(
         monkeypatch,
@@ -383,7 +398,7 @@ async def test_production_stream_relays_fragmented_success_end_to_end(
         await client.aclose()
 
     assert response.status_code == 200
-    assert response.content == raw
+    assert response.content == (raw if finite_ready else b"".join(frames[:-1]))
     assert response.headers["x-chat-turn-id"]
     assert response.headers["x-request-id"] == "request-7"
     assert ensure_run_calls == [(42, character_id, character_uid)]
@@ -395,14 +410,18 @@ async def test_production_stream_relays_fragmented_success_end_to_end(
         "userMessage": "hello",
         "clientMessageId": "client-7",
         "ttsClientId": "tts-7",
+        "targetAttempt": 1,
     }
     headers = captured["headers"]
     assert isinstance(headers, dict)
     assert headers["x-user-id"] == "42"
     assert headers["x-rqc-internal-token"] == "integration-internal-token"
+    assert len(finite_requests) == 1
+    assert finite_requests[0].headers["x-user-id"] == "42"
+    assert finite_requests[0].headers["x-rqc-internal-token"] == "integration-internal-token"
 
-    # The relay never writes history or terminal state; chat-svc delivers the
-    # terminal event through the internal endpoint instead.
+    # Accepted identity is durable before relay. Only the finite canonical result
+    # authorizes terminal/history writes; an SSE terminal alone cannot do so.
     async with maker() as db:
         turn = await db.get(ChatStreamTurn, response.headers["x-chat-turn-id"])
         rows = list(
@@ -415,12 +434,25 @@ async def test_production_stream_relays_fragmented_success_end_to_end(
         room = await db.get(ChattingRoom, room_id)
 
     assert turn is not None
-    assert turn.status == StreamTurnStatus.PENDING
-    assert turn.generation_job_id is None
-    assert turn.terminal_event_id is None
-    assert rows == []
+    assert turn.status == (StreamTurnStatus.COMPLETED if finite_ready else StreamTurnStatus.STREAMING)
+    assert turn.generation_job_id == "job-7"
+    assert turn.generation_attempt == 1
+    assert turn.execution_mode == GenerationExecutionMode.INLINE
     assert room is not None
-    assert room.last_chatting_id is None
+    if finite_ready:
+        assert turn.terminal_event_id == 3
+        assert [(row.chat_segment_index, row.sender_type, row.content) for row in rows] == [
+            (-1, "user", None), (0, "character", None), (1, "character", None),
+        ]
+        assert all(row.chat_stream_turn_id == turn.id for row in rows)
+        assert rows[0].occurred_at == turn.created_at
+        assert all(row.occurred_at.replace(tzinfo=timezone.utc) == source_time for row in rows[1:])
+        assert room.last_chatting_id == rows[-1].id
+    else:
+        assert turn.last_event_id == 1
+        assert turn.terminal_event_id is None
+        assert rows == []
+        assert room.last_chatting_id is None
     assert stream.closed is True
 
 
@@ -441,8 +473,14 @@ async def test_flag_rollback_preserves_reconnect_and_legacy_json_contract(
     )
     streams: list[_Chunks] = []
     requests: list[httpx.Request] = []
+    finite_requests: list[httpx.Request] = []
 
     async def chat_svc(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/runs/run-existing/generation":
+            finite_requests.append(request)
+            assert request.method == "GET"
+            assert request.url.params["clientMessageId"] == "client-existing"
+            return httpx.Response(503)
         requests.append(request)
         stream = _Chunks([output_ready])
         streams.append(stream)
@@ -452,6 +490,7 @@ async def test_flag_rollback_preserves_reconnect_and_legacy_json_contract(
 
     _configure(monkeypatch, enabled=False)
     client = httpx.AsyncClient(transport=httpx.MockTransport(chat_svc))
+    monkeypatch.setattr(conversation_stream.chat_svc, "_transport", ChatSvcRest(client, get_settings()))
     upstream = ChatSvcUpstream(client, get_settings())
     app = _app_with_stream_resources(
         monkeypatch,
@@ -480,11 +519,14 @@ async def test_flag_rollback_preserves_reconnect_and_legacy_json_contract(
         )
         assert hidden.status_code == 404
         assert reconnect.status_code == 200
-        assert reconnect.content == output_ready
+        # Rollback keeps the observer route available, but an unavailable
+        # canonical apply cannot authorize terminal delivery.
+        assert reconnect.content == b""
         assert reconnect.headers["x-chat-turn-id"] == turn_id
         assert len(requests) == 1
         assert requests[0].method == "GET"
         assert requests[0].headers["last-event-id"] == "3"
+        assert len(finite_requests) == 1
 
         _configure(monkeypatch, enabled=False, debug=False)
         production_app = create_app()

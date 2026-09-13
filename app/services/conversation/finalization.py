@@ -12,7 +12,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException
-from sqlalchemy import and_, func, or_, select, text
+from sqlalchemy import and_, func, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.chatting.call_finalization_intent import (
@@ -24,6 +24,7 @@ from app.models.chatting.chatting_history import ChattingHistory
 from app.models.chatting.chatting_room import ChattingRoom
 from app.models.chatting.video_chatting import VideoChatting
 from app.services.character import relationship
+from app.services.conversation.finalization_policy import retry_delay_seconds
 from app.services.conversation.finalization_types import (
     AttemptOutcome,
     CallEndState,
@@ -46,11 +47,30 @@ async def database_now(db, now=None):
 
 async def lock_pair(db, member_id, character_id):
     await begin_write(db)
-    if db.get_bind().dialect.name == "postgresql":
-        await db.execute(
-            text("SELECT pg_advisory_xact_lock(hashtext(:key))"),
-            {"key": f"{member_id}:{character_id}"},
-        )
+    if db.get_bind().dialect.name != "postgresql":
+        return
+    pair = (member_id, character_id)
+    transaction = db.get_transaction()
+    nested = db.in_nested_transaction()
+    cached_transaction, pairs = db.info.get("lifecycle_pair_locks", (None, set()))
+    # PostgreSQL holds the advisory lock until this outer transaction ends.
+    # Savepoint rollback can release a lock acquired inside it, so never record
+    # nested acquisitions. Commit/rollback must also invalidate the local proof.
+    if (
+        not nested and transaction is not None
+        and cached_transaction is transaction and pair in pairs
+    ):
+        return
+    await db.execute(
+        text("SELECT pg_advisory_xact_lock(hashtext(:key))"),
+        {"key": f"{member_id}:{character_id}"},
+    )
+    if not nested:
+        transaction = db.get_transaction()
+        if cached_transaction is not transaction:
+            pairs = set()
+        pairs.add(pair)
+        db.info["lifecycle_pair_locks"] = (transaction, pairs)
 
 
 async def _call(db, call_id):
@@ -106,11 +126,32 @@ async def capture_admitted_call(db, *, member_id, character_id):
     )
     if len(calls) > 1:
         raise ValueError("CALL_IDENTITY_CONFLICT")
+    if calls:
+        await check_lifecycle_conflict(db, calls[0].id)
     return calls[0].id if calls else None
 
 
+async def registered_run_identity(db, *, member_id, character_id, run_id):
+    """Reuse immutable identity already validated at registration, never live status.
+
+    Call usability is still read from Chat and binding still takes the lifecycle
+    locks. This avoids a second full run/history GET for every admitted message.
+    """
+    row = await db.get(Run, run_id)
+    if row is None:
+        return None
+    if (row.member_id, row.character_id) != (member_id, character_id):
+        raise ValueError("RUN_IDENTITY_CONFLICT")
+    if row.affinity_base is None:
+        # Legacy first-turn rows may still learn their baseline from Chat.
+        return None
+    return RunIdentity(
+        row.run_id, row.member_id, row.character_id, row.stage_uid, dict(row.affinity_base),
+    )
+
+
 async def register_run(db, *, identity: RunIdentity):
-    if not identity.run_id or not isinstance(identity.chapter_uid, uuid.UUID):
+    if not identity.run_id or not isinstance(identity.stage_uid, uuid.UUID):
         raise ValueError("RUN_IDENTITY_INVALID")
     await lock_pair(db, identity.member_id, identity.character_id)
     row = await _run(db, identity.run_id)
@@ -120,16 +161,16 @@ async def register_run(db, *, identity: RunIdentity):
                 run_id=identity.run_id,
                 member_id=identity.member_id,
                 character_id=identity.character_id,
-                chapter_uid=identity.chapter_uid,
+                stage_uid=identity.stage_uid,
                 affinity_base=identity.affinity_base,
             )
         )
         await db.flush()
         return
-    if (row.member_id, row.character_id, row.chapter_uid) != (
+    if (row.member_id, row.character_id, row.stage_uid) != (
         identity.member_id,
         identity.character_id,
-        identity.chapter_uid,
+        identity.stage_uid,
     ):
         raise ValueError("RUN_IDENTITY_CONFLICT")
     if identity.affinity_base is not None:
@@ -151,8 +192,19 @@ async def bind_call_run(db, *, call_id, identity):
         identity.character_id,
     ):
         raise ValueError("CALL_IDENTITY_CONFLICT")
+    from app.models.character.character_stage import CharacterStage
+    stage_id = await db.scalar(select(CharacterStage.id).where(
+        CharacterStage.stage_uid == identity.stage_uid,
+        CharacterStage.character_id == identity.character_id,
+    ))
+    if call.character_stage_id is not None and call.character_stage_id != stage_id:
+        raise ValueError("CALL_STAGE_CONFLICT")
+    if stage_id is not None:
+        call.character_stage_id = stage_id
     await create_call_intent(db, call_id=call_id)
     intent = await _intent(db, call_id)
+    if intent.completed_at is not None and intent.run_id is None:
+        raise ValueError("CALL_ALREADY_COMPLETED")
     if intent.run_id is not None and intent.run_id != identity.run_id:
         raise ValueError("CALL_RUN_CONFLICT")
     other = await db.scalar(
@@ -167,7 +219,9 @@ async def bind_call_run(db, *, call_id, identity):
     await db.flush()
     if call.status == "ended" and intent.end_requested_at is None:
         await request_exact_run_cleanup(db, run_id=identity.run_id)
-    if intent.end_requested_at is not None:
+    if intent.end_reason == "ABANDONED_REENTRY":
+        await request_exact_run_cleanup(db, run_id=identity.run_id)
+    elif intent.end_requested_at is not None:
         await request_run(db, run_id=identity.run_id, force=True)
         await complete_requested_call(db, call_id=call_id, now=await database_now(db))
 
@@ -176,6 +230,7 @@ async def bind_admitted_run(db, *, turn_id, identity):
     await lock_pair(db, identity.member_id, identity.character_id)
     turn = await db.scalar(
         select(ChatStreamTurn).where(ChatStreamTurn.id == turn_id).with_for_update()
+        .execution_options(populate_existing=True)
     )
     if turn is None:
         raise LookupError(turn_id)
@@ -185,14 +240,29 @@ async def bind_admitted_run(db, *, turn_id, identity):
     ) or turn.chat_svc_run_id not in (None, identity.run_id):
         raise ValueError("TURN_RUN_CONFLICT")
     first_binding = turn.chat_svc_run_id is None
+    if not first_binding:
+        return turn  # Immutable replay must not re-open lifecycle work.
+    if (turn.status != "pending" or turn.generation_job_id is not None
+        or turn.generation_attempt != 0 or turn.execution_mode is not None
+        or turn.last_event_id != 0 or turn.terminal_event_id is not None):
+        raise _generation_blocked()
+    # This pair-serialized predispatch fence also prevents a deleted/retired
+    # unbound admission from reviving when a slow session response arrives.
+    await assert_generation_allowed(db, run_id=identity.run_id)
     if turn.video_chatting_id is not None:
+        await assert_call_admission_allowed(
+            db, member_id=identity.member_id, character_id=identity.character_id,
+            call_id=turn.video_chatting_id,
+        )
         await bind_call_run(db, call_id=turn.video_chatting_id, identity=identity)
     else:
         await register_run(db, identity=identity)
     turn.chat_svc_run_id = identity.run_id
-    if first_binding and turn.operation_kind == "message":
-        # Record the exact-run check before dispatching generation. A lost SSE
-        # response must not leave automatic settlement dependent on another visit.
+    from app.config import get_settings
+    if get_settings().chat_event_driven_recovery_enabled:
+        from app.services.conversation.event_driven_recovery import schedule_turn_recovery
+        await schedule_turn_recovery(db, turn.id, await database_now(db) + timedelta(seconds=30))
+    elif first_binding and turn.operation_kind == "message":
         await request_run(db, run_id=identity.run_id)
     await db.flush()
     return turn
@@ -231,14 +301,29 @@ async def request_run(db, *, run_id, force=False, turn_no=None):
         row.force_finalize = row.force_finalize or force
         if new_turn:
             row.requested_turn_no = turn_no
-        if row.state == "idle" or promoted and row.state == "pending":
+        if row.state == "idle" or (
+            row.state == "pending"
+            and row.last_error_code in (None, "GENERATION_PENDING")
+        ):
             row.state = "pending"
             row.available_at = await database_now(db)
         row.updated_at = await database_now(db)
     await db.flush()
 
 
+async def request_turn_recovery(db, *, turn):
+    from app.config import get_settings
+    if get_settings().chat_event_driven_recovery_enabled:
+        from app.services.conversation.event_driven_recovery import schedule_turn_recovery
+        await schedule_turn_recovery(db, turn.id, await database_now(db) + timedelta(seconds=30))
+    else:
+        await request_run(db, run_id=turn.chat_svc_run_id)
+
+
 async def request_terminal_check(db, *, turn, turn_no):
+    from app.config import get_settings
+    if get_settings().chat_event_driven_recovery_enabled:
+        return  # RUN_STATE triggers lifecycle work; terminal receipts are final.
     if turn.operation_kind != "message" or not turn.chat_svc_run_id:
         return
     # Unbound historical turns cannot safely manufacture run context.
@@ -278,24 +363,32 @@ async def request_call_end(db, *, member_id, call_id, now):
     if intent is None:
         await create_call_intent(db, call_id=call_id)
         intent = await _intent(db, call_id)
-    if intent.run_id is None:
-        return await read_call_state(db, call_id=call_id)
-    from app.models.character.character_chapter import CharacterChapter
-
-    run = await _run(db, intent.run_id)
-    if run.close_without_settlement and run.state != "succeeded":
-        return await read_call_state(db, call_id=call_id)
-    chapter = await db.scalar(
-        select(CharacterChapter).where(
-            CharacterChapter.character_id == call.character_id,
-            CharacterChapter.chapter_uid == run.chapter_uid,
-        )
-    )
-    if chapter is not None and chapter.turn_limit is None:
-        return await read_call_state(db, call_id=call_id)
     if intent.end_requested_at is None:
         intent.end_requested_at = now
+        intent.end_reason = "USER_END"
+    await retire_closed_unbound(db, member_id=member_id, character_id=call.character_id)
+    if intent.run_id is None:
+        if intent.session_requested_at is None:
+            legacy_run = await has_legacy_run_evidence(db, call_id=call_id)
+            if legacy_run:
+                intent.session_last_error_code = "LEGACY_SESSION_RECOVERY_REQUIRED"
+                await db.flush()
+                return await read_call_state(db, call_id=call_id)
+            return await _mark_call_completed(db, call=call, intent=intent, now=now)
+        await db.flush()
+        return await read_call_state(db, call_id=call_id)
+    run = await _run(db, intent.run_id)
+    if run.close_without_settlement and run.state != "succeeded":
+        # An already retired finite ABANDONED run still cannot fabricate a
+        # verdict. The runner must validate a pinned FREE_CHAT close instead.
+        if run.state == "idle":
+            run.state = "pending"
+            run.available_at = await database_now(db)
+            run.request_version += 1
     if intent.run_id:
+        if _verified_unjudged_lifecycle_close(run):
+            await complete_unjudged_call(db, call_id=call_id, now=now)
+            return await read_call_state(db, call_id=call_id)
         await request_run(db, run_id=intent.run_id, force=True)
     await db.flush()
     return await complete_requested_call(db, call_id=call_id, now=now)
@@ -332,6 +425,11 @@ async def complete_requested_call(db, *, call_id, now):
         return await read_call_state(db, call_id=call_id)
     cached = StoredSettlement.from_json(run.settlement)
     call.mission_cleared = cached.passed
+    return await _mark_call_completed(db, call=call, intent=intent, now=now)
+
+
+async def _mark_call_completed(db, *, call, intent, now):
+    call_id = call.id
     call.status = "ended"
     marker = await db.scalar(
         select(ChattingHistory)
@@ -367,15 +465,32 @@ async def complete_requested_call(db, *, call_id, now):
     return await read_call_state(db, call_id=call_id)
 
 
-async def claim_due(db, *, now, lease_seconds, run_id=None):
-    await begin_write(db)
-    now = await database_now(db, now)
-    statement = select(Run).where(
+def due_run_condition(now, *, kind=None):
+    """The rows `claim_due` may take, so a candidate read cannot drift from it.
+
+    `end` is a run whose exit was requested and `check` is ordinary progression.
+    They live in one table and one due order, which is why a selection policy has
+    to name them apart rather than trust arrival order to keep them fair.
+    """
+    condition = and_(
+        Run.lifecycle_dispatched_at.is_(None),
         or_(
             and_(Run.state == "pending", Run.available_at <= now),
             and_(Run.state == "running", Run.lease_until <= now),
-        )
+        ),
     )
+    if kind is None:
+        return condition
+    if kind not in ("end", "check"):
+        raise ValueError("unknown finalization due kind")
+    terminal = or_(Run.force_finalize.is_(True), Run.close_without_settlement.is_(True))
+    return and_(condition, terminal if kind == "end" else ~terminal)
+
+
+async def claim_due(db, *, now, lease_seconds, run_id=None, kind=None):
+    await begin_write(db)
+    now = await database_now(db, now)
+    statement = select(Run).where(due_run_condition(now, kind=kind))
     if run_id is not None:
         statement = statement.where(Run.run_id == run_id)
     row = await db.scalar(
@@ -398,7 +513,7 @@ async def claim_due(db, *, now, lease_seconds, run_id=None):
             row.run_id,
             row.member_id,
             row.character_id,
-            row.chapter_uid,
+            row.stage_uid,
             row.affinity_base,
         ),
         row.lease_token,
@@ -407,6 +522,8 @@ async def claim_due(db, *, now, lease_seconds, run_id=None):
         row.requested_turn_no,
         row.attempt_count,
         row.close_without_settlement,
+        row.failure_count,
+        row.lifecycle_operation_id,
     )
 
 
@@ -421,6 +538,8 @@ async def _fenced(db, claim, now):
         row is None
         or row.state != "running"
         or row.lease_token != claim.lease_token
+        or row.claimed_version != claim.claimed_version
+        or row.attempt_count != claim.attempt_count
         or _utc(row.lease_until) <= now
     ):
         return None, now
@@ -446,22 +565,32 @@ async def finish_check(db, *, claim, now):
         else "idle"
     )
     row.available_at = now
+    row.failure_count = 0
+    row.last_error_code = None
     _release(row, now)
     await db.flush()
     return AttemptOutcome.NOT_EXHAUSTED
 
 
-async def record_retry(db, *, claim, error_code, now):
+async def record_retry(db, *, claim, error_code, now, next_due=None):
     row, now = await _fenced(db, claim, now)
     if row is None:
         return AttemptOutcome.LEASE_LOST
     row.state = "pending"
-    delay = min(60.0, 2 ** min(max(row.attempt_count - 1, 0), 6))
+    code = re.sub("[^A-Z0-9_]", "_", error_code.upper())[:64]
+    normal_wait = code == "GENERATION_PENDING"
+    if not normal_wait:
+        row.failure_count += 1
+    delay = retry_delay_seconds(error_code=code, failure_count=row.failure_count)
+    if normal_wait and row.request_version != claim.claimed_version:
+        delay = 0
     row.available_at = now + timedelta(seconds=delay)
-    row.last_error_code = re.sub("[^A-Z0-9_]", "_", error_code.upper())[:64]
+    if normal_wait and next_due is not None and row.request_version == claim.claimed_version:
+        row.available_at = max(row.available_at, _utc(next_due))
+    row.last_error_code = code
     _release(row, now)
     await db.flush()
-    return AttemptOutcome.RETRY
+    return AttemptOutcome.DEFERRED if normal_wait else AttemptOutcome.RETRY
 
 
 async def ingest_settlement(db, *, claim, remote, now):
@@ -476,19 +605,22 @@ async def ingest_settlement(db, *, claim, remote, now):
     row, now = await _fenced(db, claim, now)
     if row is None:
         return AttemptOutcome.LEASE_LOST
-    if (row.member_id, row.character_id, row.chapter_uid, row.run_id) != (
+    if (row.member_id, row.character_id, row.stage_uid, row.run_id) != (
         identity.member_id,
         identity.character_id,
-        remote.chapter_uid,
+        remote.stage_uid,
         remote.run_id,
     ) or type(remote.passed) is not bool:
         raise ValueError("SETTLEMENT_IDENTITY_INVALID")
+    next_due = await _unfinished_reference_due(db, row.run_id)
+    if next_due is not None:
+        return await record_retry(db, claim=claim, error_code="GENERATION_PENDING", now=now, next_due=next_due)
     await relationship.apply_settlement(
         db,
         member_id=row.member_id,
         character_id=row.character_id,
         run_id=row.run_id,
-        chapter_uid=row.chapter_uid,
+        stage_uid=row.stage_uid,
         passed=remote.passed,
         axes=remote.axes,
         affinity_base=row.affinity_base,
@@ -498,7 +630,7 @@ async def ingest_settlement(db, *, claim, remote, now):
     )
     row.settlement = StoredSettlement(
         row.run_id,
-        row.chapter_uid,
+        row.stage_uid,
         remote.passed,
         remote.axes,
         tuple(remote.reason_codes),
@@ -507,6 +639,7 @@ async def ingest_settlement(db, *, claim, remote, now):
     ).to_json()
     row.state = "succeeded"
     row.completed_at = now
+    row.failure_count = 0
     row.last_error_code = "MISSING_AFFINITY_BASE" if row.affinity_base is None else None
     _release(row, now)
     await db.flush()
@@ -515,16 +648,37 @@ async def ingest_settlement(db, *, claim, remote, now):
     return AttemptOutcome.SUCCEEDED
 
 
-async def finish_abandoned(db, *, claim, now):
+async def finish_abandoned(db, *, claim, now, free_chat=False):
     # Pair first: end admission and an unjudged close must not both win.
     await lock_pair(db, claim.identity.member_id, claim.identity.character_id)
     intent = await db.scalar(
         select(Intent).where(Intent.run_id == claim.identity.run_id)
     )
+    if intent is not None:
+        await _call(db, intent.call_id)
+        intent = await _intent(db, intent.call_id)
     row, now = await _fenced(db, claim, now)
     if row is None:
         return AttemptOutcome.LEASE_LOST
-    if intent is not None and intent.end_requested_at is not None:
+    next_due = await _unfinished_reference_due(db, row.run_id)
+    if next_due is not None:
+        return await record_retry(db, claim=claim, error_code="GENERATION_PENDING", now=now, next_due=next_due)
+    if intent is not None and intent.end_reason == "ABANDONED_REENTRY":
+        if intent.session_requested_at is not None:
+            intent.completed_at = now
+    elif intent is not None and intent.end_requested_at is not None:
+        if free_chat and intent.end_reason == "USER_END":
+            row.state = "succeeded"
+            row.close_without_settlement = True
+            row.completed_at = now
+            row.failure_count = 0
+            row.last_error_code = None
+            _release(row, now)
+            await db.flush()
+            await complete_unjudged_call(
+                db, call_id=intent.call_id, now=now, free_chat=True
+            )
+            return AttemptOutcome.SUCCEEDED
         return await record_retry(
             db, claim=claim, error_code="ABANDONED_AFTER_EXPLICIT_END", now=now
         )
@@ -536,11 +690,214 @@ async def finish_abandoned(db, *, claim, now):
     return AttemptOutcome.NOT_EXHAUSTED
 
 
+def _generation_blocked():
+    return HTTPException(409, detail={"code": "CALL_FINALIZATION_IN_PROGRESS"}, headers={"Retry-After": "1"})
+
+
 async def assert_generation_allowed(db, *, run_id):
-    row = await db.get(Run, run_id)
-    if row is not None and row.close_without_settlement:
-        raise HTTPException(
-            409,
-            detail={"code": "CALL_FINALIZATION_IN_PROGRESS"},
-            headers={"Retry-After": "1"},
-        )
+    row = await db.scalar(select(Run).where(Run.run_id == run_id).execution_options(populate_existing=True))
+    if row is not None and (row.close_without_settlement or row.force_finalize or row.state == "succeeded"):
+        raise _generation_blocked()
+    return row
+
+
+async def assert_call_admission_allowed(db, *, member_id, character_id, call_id):
+    """Caller holds the pair lock; admission and first binding share this fence."""
+    call = await _call(db, call_id)
+    if call is None or (call.member_id, call.character_id) != (member_id, character_id):
+        raise ValueError("CALL_IDENTITY_CONFLICT")
+    intent = await _intent(db, call_id)
+    if call.status != "active" or (intent and (intent.end_requested_at is not None or intent.completed_at is not None)):
+        raise _generation_blocked()
+    if intent is not None and intent.run_id is not None:
+        await assert_generation_allowed(db, run_id=intent.run_id)
+
+
+async def retire_closed_unbound(db, *, member_id, character_id):
+    """Retire only API admissions that cannot have dispatched a generation.
+
+    The pair lock and bind_admitted_run's current-state/lifecycle checks fence
+    slow prebind callers. The status is an API tombstone, not a Chat terminal.
+    """
+    from app.services.chat_stream.reconcile_schedule import invalidation_values
+
+    closed_calls = select(VideoChatting.id).outerjoin(Intent, Intent.call_id == VideoChatting.id).outerjoin(Run, Run.run_id == Intent.run_id).where(
+        VideoChatting.member_id == member_id, VideoChatting.character_id == character_id,
+        or_(VideoChatting.status == "ended", Intent.end_requested_at.is_not(None), Intent.completed_at.is_not(None),
+            Run.force_finalize.is_(True), Run.close_without_settlement.is_(True), Run.state == "succeeded"),
+    )
+    await db.execute(update(ChatStreamTurn).where(
+        ChatStreamTurn.member_id == member_id, ChatStreamTurn.character_id == character_id,
+        ChatStreamTurn.video_chatting_id.in_(closed_calls), ChatStreamTurn.status == "pending",
+        ChatStreamTurn.chat_svc_run_id.is_(None), ChatStreamTurn.generation_job_id.is_(None),
+        ChatStreamTurn.generation_attempt == 0, ChatStreamTurn.execution_mode.is_(None), ChatStreamTurn.last_event_id == 0,
+        ChatStreamTurn.terminal_event_id.is_(None),
+    ).values(status="failed", failure_code="CALL_CLOSED_BEFORE_BIND", failure_retryable=False,
+             **invalidation_values()).execution_options(synchronize_session=False))
+
+
+async def begin_closed_reconciliation(db, *, claim, now, judged):
+    """Persist a generation barrier before reading remote terminal references."""
+    await lock_pair(db, claim.identity.member_id, claim.identity.character_id)
+    row, now = await _fenced(db, claim, now)
+    if row is None:
+        return False
+    if judged:
+        row.force_finalize = True
+    elif not row.force_finalize:
+        # An accepted explicit finite end remains a settlement request even if
+        # Chat reports ABANDONED. Its existing force flag already fences writes.
+        row.close_without_settlement = True
+    await db.flush()
+    await retire_closed_unbound(db, member_id=row.member_id, character_id=row.character_id)
+    return True
+
+
+async def _unfinished_reference_due(db, run_id, *, required_turn_no=None):
+    calls = select(Intent.call_id).where(Intent.run_id == run_id)
+    due = await db.scalar(select(func.min(ChatStreamTurn.reconcile_available_at)).where(
+        ChatStreamTurn.status.in_(("pending", "streaming")),
+        or_(ChatStreamTurn.chat_svc_run_id == run_id,
+            and_(ChatStreamTurn.chat_svc_run_id.is_(None), ChatStreamTurn.video_chatting_id.in_(calls))),
+    ))
+    if due is not None:
+        from app.services.conversation.completion_diagnostics import record_readiness
+        record_readiness("unfinished_reference")
+        return due
+    from app.services.conversation.run_state_projection import completion_projection_due
+    return await completion_projection_due(db, run_id, required_turn_no=required_turn_no)
+
+
+async def wake_ready_completion(db, *, run_id):
+    """Advance an existing retry only after committed prerequisites are ready.
+
+    Receipt callers already hold the lifecycle pair/run locks. Do not create a
+    new request, replace an active lease, or change the accepted completion.
+
+    Returns whether a committed completion for this run is now ready, so the
+    caller can notify the fixed consumers for that run only. Readiness, not a
+    changed `available_at`, is the signal: an item that was already due may have
+    lost its earlier notification, and a lost notification must still recover.
+    """
+    row = await _run(db, run_id)
+    if row is None or row.state != "pending" or row.last_error_code != "GENERATION_PENDING":
+        return False
+    if await _unfinished_reference_due(db, run_id) is not None:
+        return False
+    now = await database_now(db)
+    if _utc(row.available_at) > now:
+        row.available_at = now
+        row.updated_at = now
+        await db.flush()
+    # Recorded on the session so a caller that commits later can notify without
+    # reopening a transaction or guessing which runs became ready.
+    db.info.setdefault("completion_ready_runs", set()).add(run_id)
+    return True
+
+
+def ready_completions(db):
+    """Runs this session proved ready; cleared so one commit notifies once."""
+    ready = db.info.pop("completion_ready_runs", None)
+    return frozenset(ready or ())
+
+
+async def request_closed_reference_cleanup(db, *, run_id):
+    """Repair old completed jobs with unfinished references, retaining settlement.
+
+    Current writers cannot bind across the closure barrier. This also repairs
+    rows left by a pre-barrier writer when their blocked retry is observed.
+    """
+    identity = await db.get(Run, run_id)
+    if identity is None:
+        return False
+    await lock_pair(db, identity.member_id, identity.character_id)
+    row = await _run(db, run_id)
+    next_due = await _unfinished_reference_due(db, run_id)
+    if row.state != "succeeded" or next_due is None:
+        return False
+    row.state = "pending"
+    if row.settlement is not None:
+        row.force_finalize = True
+    else:
+        row.close_without_settlement = True
+    row.request_version += 1
+    row.available_at = await database_now(db)
+    await db.flush()
+    return True
+
+
+async def pending_barrier_run_id(db, *, member_id, character_id):
+    """Only current-call progress checks may be bypassed before a finite run GET.
+
+    Unknown/unbound and prior-run jobs remain barriers. Exhaustion discovered by
+    the finite GET is promoted to force_finalize before waiting.
+    """
+    current = select(Intent.run_id).join(VideoChatting, VideoChatting.id == Intent.call_id).where(
+        VideoChatting.member_id == member_id,
+        VideoChatting.character_id == character_id,
+        VideoChatting.status == "active",
+        Intent.end_requested_at.is_(None),
+        Intent.run_id.is_not(None),
+    )
+    return await db.scalar(select(Run.run_id).where(
+        Run.member_id == member_id, Run.character_id == character_id,
+        Run.state.in_(["pending", "running"]),
+        or_(Run.force_finalize.is_(True), Run.close_without_settlement.is_(True), Run.run_id.not_in(current)),
+    ).order_by(Run.created_at).limit(1))
+
+
+def _verified_unjudged_lifecycle_close(run):
+    return bool(
+        run is not None
+        and run.lifecycle_operation_id is not None
+        and run.lifecycle_command_kind == "CLOSE_WITHOUT_SETTLEMENT"
+        and run.lifecycle_result_digest is not None
+        and run.lifecycle_applied_at is not None
+        and run.state == "succeeded"
+        and run.close_without_settlement
+        and run.completed_at is not None
+        and run.settlement is None
+    )
+
+
+async def complete_unjudged_call(db, *, call_id, now, free_chat=False):
+    """Complete a runner-confirmed FREE close or an applied canonical lifecycle close."""
+    call = await db.get(VideoChatting, call_id)
+    if call is None:
+        raise LookupError(call_id)
+    await lock_pair(db, call.member_id, call.character_id)
+    call = await _call(db, call_id)
+    intent = await _intent(db, call_id)
+    if intent is None or intent.end_reason != "USER_END" or intent.end_requested_at is None or intent.run_id is None:
+        return await read_call_state(db, call_id=call_id)
+    run = await _run(db, intent.run_id)
+    if not free_chat and not _verified_unjudged_lifecycle_close(run):
+        return await read_call_state(db, call_id=call_id)
+    if (
+        run.state != "succeeded"
+        or not run.close_without_settlement
+        or run.completed_at is None
+        or run.settlement is not None
+    ):
+        return await read_call_state(db, call_id=call_id)
+    return await _mark_call_completed(db, call=call, intent=intent, now=now)
+
+
+async def has_legacy_run_evidence(db, *, call_id):
+    remote_turn = await db.scalar(select(ChatStreamTurn.id).where(
+        ChatStreamTurn.video_chatting_id == call_id, ChatStreamTurn.chat_svc_run_id.is_not(None),
+    ).limit(1))
+    if remote_turn is not None:
+        return True
+    return await db.scalar(select(ChattingHistory.id).where(
+        ChattingHistory.video_chatting_id == call_id,
+        ChattingHistory.sender_type.in_(["user", "character"]),
+    ).limit(1)) is not None
+
+
+async def pending_session_cleanup_call_id(db, *, member_id, character_id):
+    return await db.scalar(select(Intent.call_id).join(VideoChatting, VideoChatting.id == Intent.call_id).where(
+        VideoChatting.member_id == member_id, VideoChatting.character_id == character_id,
+        VideoChatting.status == "ended", Intent.run_id.is_(None),
+        Intent.session_requested_at.is_not(None), Intent.completed_at.is_(None),
+    ).order_by(Intent.call_id).limit(1))

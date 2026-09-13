@@ -10,7 +10,7 @@
 
 **Workspace:** `/Users/johnhuh619/projects/api-svc/.worktrees/durable-finalization-20260907`.
 
-**Spec:** ../specs/2026-09-07-durable-finalization-design.md. Repository decision sources are `AGENTS.md`, `llmwiki/index.md`, `llmwiki/decisions/ADR-0003-erd-v2-restructure.md`, `llmwiki/decisions/ADR-0006-pragmatic-layered.md`, and `llmwiki/decisions/ADR-0017-conversation-progression-ownership.md`.
+**Spec:** ../specs/2026-09-07-durable-finalization-design.md. Repository decision sources are `AGENTS.md`, `llmwiki/index.md`, `llmwiki/decisions/ADR-0003-erd-v2-restructure.md`, `llmwiki/decisions/ADR-0006-pragmatic-layered.md`, and `llmwiki/decisions/ADR-0020-conversation-progression-ownership.md`.
 
 ## Global Constraints
 
@@ -57,7 +57,7 @@ Modify:
 - `app/services/character/chat_svc.py`, `app/services/character/relationship.py`, and the delegated synchronous send call site in `app/services/character_chat/service.py`.
 - `app/main.py`, `app/config.py`, `scripts/seed.py`.
 - Existing call, stream, lifecycle, migration-chain, and non-resumable-contract tests listed in the validation section.
-- `llmwiki/decisions/ADR-0017-conversation-progression-ownership.md`, relevant wiki index/log, and schema/API reference documents affected by the change. Read `llmwiki/policy.md` before writing wiki prose; its body prose must be Korean.
+- `llmwiki/decisions/ADR-0020-conversation-progression-ownership.md`, relevant wiki index/log, and schema/API reference documents affected by the change. Read `llmwiki/policy.md` before writing wiki prose; its body prose must be Korean.
 
 Do not create `app/services/conversation/call_runtime.py` or restore removed resume migrations/response snapshots on `VideoChatting`.
 

@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Mapping
 from urllib.parse import quote, urlencode
@@ -22,6 +23,21 @@ from urllib.parse import quote, urlencode
 import httpx
 
 from app.config import Settings
+from app.services.character.chat_svc_batch import (
+    CanonicalGenerationResult,
+    ChatSvcBatchError,
+    ChatSvcBatchTooLarge,
+    ChatSvcBatchUnavailable,
+    GenerationReference,
+    MAX_BATCH_RESPONSE_BYTES,
+    decode_batch_response,
+    encode_batch_request,
+)
+from app.services.common.capacity import (
+    CapacityExceeded,
+    capacity_scope,
+    get_budgets,
+)
 from app.services.observability.request_context import (
     REQUEST_ID_HEADER,
     current_request_id,
@@ -74,6 +90,10 @@ class ChatSvcRest:
             f"/chapters/{quote(chapter_id, safe='')}/session"
         )
 
+    @staticmethod
+    def generation_batch_path() -> str:
+        return "/v1/generation-results:batchGet"
+
     # ── 요청 실행 ──────────────────────────────────────────────
 
     async def get(
@@ -98,6 +118,66 @@ class ChatSvcRest:
             timeout=timeout,
             extra_headers=extra_headers,
         )
+
+    async def batch_generation_results(
+        self,
+        references: tuple[GenerationReference, ...],
+        *,
+        member_id: int,
+        timeout: float,
+    ) -> tuple[CanonicalGenerationResult, ...]:
+        request_body = encode_batch_request(references)
+        base = (self._settings.chat_svc_base_url or "").strip()
+        if not base:
+            raise ChatSvcBatchUnavailable("chat service is not configured")
+        url = f"{base.rstrip('/')}{self.generation_batch_path()}"
+        headers = {
+            "X-User-Id": str(member_id),
+            "X-RQC-Internal-Token": self._settings.chat_svc_internal_token,
+            "Content-Type": "application/json",
+        }
+        if (request_id := current_request_id()) is not None:
+            headers[REQUEST_ID_HEADER] = request_id
+
+        async def read(client: httpx.AsyncClient) -> tuple[CanonicalGenerationResult, ...]:
+            async with client.stream(
+                "POST", url, headers=headers, content=request_body, timeout=timeout
+            ) as response:
+                if response.status_code != 200:
+                    raise ChatSvcBatchUnavailable(
+                        f"chat history batch returned {response.status_code}"
+                    )
+                declared = response.headers.get("Content-Length")
+                if declared is not None:
+                    try:
+                        if int(declared) > MAX_BATCH_RESPONSE_BYTES:
+                            raise ChatSvcBatchTooLarge("batch response exceeds byte limit")
+                    except ValueError:
+                        pass
+                body = bytearray()
+                async for chunk in response.aiter_bytes():
+                    if len(body) + len(chunk) > MAX_BATCH_RESPONSE_BYTES:
+                        raise ChatSvcBatchTooLarge("batch response exceeds byte limit")
+                    body.extend(chunk)
+                return decode_batch_response(bytes(body), references)
+
+        try:
+            with capacity_scope("history"):
+                async with get_budgets().permit():
+                    async with asyncio.timeout(timeout):
+                        if self._client is not None:
+                            return await read(self._client)
+                        async with httpx.AsyncClient(timeout=timeout) as client:
+                            return await read(client)
+        except ChatSvcBatchError:
+            raise
+        except (httpx.HTTPError, CapacityExceeded, TimeoutError) as exc:
+            logger.warning(
+                "chat_svc.history_batch_failed POST %s",
+                self.generation_batch_path(),
+                exc_info=True,
+            )
+            raise ChatSvcBatchUnavailable("chat history batch unavailable") from exc
 
     async def _request(
         self,
@@ -132,15 +212,28 @@ class ChatSvcRest:
         request_timeout = (
             timeout if timeout is not None else self._settings.chat_svc_timeout_seconds
         )
+        async def request(client):
+            if method == "GET" and "/generation?" in path:
+                # Compatibility recovery remains finite even when the feed is
+                # unavailable. Only this one generation body is buffered.
+                async with client.stream(method, url, headers=headers, timeout=request_timeout) as response:
+                    if response.status_code != 200:
+                        return httpx.Response(response.status_code, request=response.request)
+                    body = bytearray()
+                    async for chunk in response.aiter_bytes():
+                        if len(body) + len(chunk) > MAX_BATCH_RESPONSE_BYTES:
+                            raise httpx.ReadError("generation result exceeds byte limit")
+                        body.extend(chunk)
+                    return httpx.Response(200, content=bytes(body), request=response.request)
+            return await client.request(method, url, headers=headers, json=json, timeout=request_timeout)
+
         try:
-            if self._client is not None:
-                return await self._client.request(
-                    method, url, headers=headers, json=json, timeout=request_timeout
-                )
-            async with httpx.AsyncClient(timeout=request_timeout) as client:
-                return await client.request(
-                    method, url, headers=headers, json=json, timeout=request_timeout
-                )
-        except httpx.HTTPError:
+            async with get_budgets().permit(lookup="/generation?" in path):
+                async with asyncio.timeout(request_timeout):
+                    if self._client is not None:
+                        return await request(self._client)
+                    async with httpx.AsyncClient(timeout=request_timeout) as client:
+                        return await request(client)
+        except (httpx.HTTPError, CapacityExceeded, TimeoutError):
             logger.warning("chat_svc.transport_failed %s %s", method, path, exc_info=True)
             return None

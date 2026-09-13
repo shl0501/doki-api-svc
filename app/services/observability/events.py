@@ -22,6 +22,7 @@ import json
 import logging
 from datetime import datetime, timezone
 from typing import Any
+from app.services.common.db_work_budget import adopt_role, db_work_session
 
 logger = logging.getLogger("dokilabs.event")
 
@@ -63,11 +64,35 @@ def record(
             logger.warning("event.dropped 총 %d건 — 워커가 못 따라간다", _dropped)
 
 
-async def _drain() -> None:
-    """큐를 비워 DB 와 stdout 으로 보낸다."""
+async def _persist(rows: list[dict[str, Any]]) -> None:
+    """한 묶음을 배경 DB 작업으로 기록한다.
+
+    이 워커는 요청이 아니라 고정 배경 task 이므로 B(배경 동시 점유 상한) 안에서
+    연결을 잡아야 한다. role 을 여기서 명시하는 이유는 종료 배출이 다른 곳으로
+    옮겨 가더라도 분류가 따라가게 하기 위해서다. 상한을 넘겨 잡으면 배경 gauge 가
+    4 를 보고하는 동안 실제 점유는 5 가 된다.
+    """
     from app.db.session import AsyncSessionLocal
     from app.models import EventLog
 
+    async with db_work_session("background", session_factory=AsyncSessionLocal) as db:
+        db.add_all(
+            EventLog(
+                kind=e["kind"],
+                member_id=e["member_id"],
+                character_id=e["character_id"],
+                detail=e["detail"],
+            )
+            for e in rows
+        )
+        await db.commit()
+
+
+async def _drain() -> None:
+    """큐를 비워 DB 와 stdout 으로 보낸다."""
+    # 이 task 의 문맥 전체를 배경으로 분류한다. task 는 요청 문맥을 복사해서
+    # 만들어지므로 이 선언이 없으면 기본값인 foreground 로 남는다.
+    adopt_role("background")
     assert _queue is not None
     batch: list[dict[str, Any]] = []
     while True:
@@ -89,34 +114,14 @@ async def _drain() -> None:
         for e in done:
             logger.info("%s", json.dumps(e, ensure_ascii=False))
         try:
-            async with AsyncSessionLocal() as db:
-                db.add_all(
-                    EventLog(
-                        kind=e["kind"],
-                        member_id=e["member_id"],
-                        character_id=e["character_id"],
-                        detail=e["detail"],
-                    )
-                    for e in rows
-                )
-                await db.commit()
+            await _persist(rows)
         except Exception:  # noqa: BLE001 — 기록 실패로 서비스를 세우지 않는다
             logger.warning("event.persist_failed %d건", len(rows), exc_info=True)
 
     # 종료 중이다. 남은 것을 마저 쓴다.
     if batch:
         with contextlib.suppress(Exception):
-            async with AsyncSessionLocal() as db:
-                db.add_all(
-                    EventLog(
-                        kind=e["kind"],
-                        member_id=e["member_id"],
-                        character_id=e["character_id"],
-                        detail=e["detail"],
-                    )
-                    for e in batch
-                )
-                await db.commit()
+            await _persist(batch)
 
 
 def start() -> None:

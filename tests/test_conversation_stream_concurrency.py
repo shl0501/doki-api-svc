@@ -24,7 +24,7 @@ from app.services.chat_stream.ledger import ChatStreamLedger
 from app.services.chat_stream.upstream import ChatSvcUpstream
 from app.config import get_settings
 from app.models.character.character import Character
-from app.models.character.character_chapter import CharacterChapter
+from app.models.character.character_stage import CharacterStage
 from app.models.member.member import Member
 
 
@@ -39,8 +39,13 @@ class _CapacityStream(httpx.AsyncByteStream):
         self.run_id = run_id
         self.release = release
         self.closed = False
+        self._iterator = None
 
-    async def __aiter__(self) -> AsyncIterator[bytes]:
+    def __aiter__(self) -> AsyncIterator[bytes]:
+        self._iterator = self._iterate()
+        return self._iterator
+
+    async def _iterate(self) -> AsyncIterator[bytes]:
         self.owner.active += 1
         self.owner.peak_active = max(self.owner.peak_active, self.owner.active)
         try:
@@ -60,6 +65,10 @@ class _CapacityStream(httpx.AsyncByteStream):
             self.owner.active -= 1
 
     async def aclose(self) -> None:
+        # Model HTTPX transport closure, not eventual async-generator GC.
+        if self._iterator is not None:
+            await self._iterator.aclose()
+            self._iterator = None
         self.closed = True
 
 
@@ -109,17 +118,36 @@ class _TrackedSession:
     def __init__(self, owner: _SessionProbe, context):
         self.owner = owner
         self.context = context
+        self.closed = False
+        # Count every constructed, unclosed session, including the explicit
+        # close/invalidate API used by the cancellation-draining DB wrapper.
+        self.owner.open_sessions += 1
+
+    def __getattr__(self, name):
+        return getattr(self.context, name)
 
     async def __aenter__(self):
-        session = await self.context.__aenter__()
-        self.owner.open_sessions += 1
-        return session
+        await self.context.__aenter__()
+        return self
 
     async def __aexit__(self, *args):
         try:
             return await self.context.__aexit__(*args)
         finally:
+            self._released()
+
+    def _released(self):
+        if not self.closed:
+            self.closed = True
             self.owner.open_sessions -= 1
+
+    async def close(self):
+        await self.context.close()
+        self._released()
+
+    async def invalidate(self):
+        await self.context.invalidate()
+        self._released()
 
 
 class _Exchange:
@@ -195,6 +223,12 @@ def _clear_settings_cache():
 async def maker(tmp_path, monkeypatch):
     from tests.finalization_helpers import stub_run_identity
     stub_run_identity(monkeypatch)
+    async def missing_generation(*args, **kwargs):
+        return 404, None
+
+    monkeypatch.setattr(
+        "app.services.character.chat_svc.generation_result", missing_generation
+    )
     engine = create_async_engine(
         f"sqlite+aiosqlite:///{tmp_path / 'capacity.db'}",
         connect_args={"timeout": 10.0},
@@ -221,17 +255,8 @@ async def _seed_stream_turns(maker, count: int) -> list[tuple[int, str, str]]:
                 handle=handle,
                 chat_enabled=True,
             )
-            character.chapters.extend(
-                CharacterChapter(
-                    number=number,
-                    mode="CHAPTER" if number <= 3 else "FREE_CHAT",
-                    entry_stage={1: "STRANGER", 2: "ACQUAINTANCE", 3: "FLIRTING"}.get(number, "DATING"),
-                    title=f"{number}장",
-                    goal=f"{number}장 목표",
-                    turn_limit=15 if number <= 3 else None,
-                    chat_chapter_revision=f"chapter-{number}-v1",
-                    synced_at=datetime.now(timezone.utc),
-                )
+            character.stages.extend(
+                CharacterStage(mode="MISSION" if number <= 3 else "FREE_CHAT", entry_relationship_stage={1: "STRANGER", 2: "ACQUAINTANCE", 3: "FLIRTING"}.get(number, "DATING"), title=f"{number}장", goal=f"{number}장 목표", turn_limit=15 if number <= 3 else None, chat_content_revision=f"chapter-{number}-v1", synced_at=datetime.now(timezone.utc), stage_no=number)
                 for number in (1, 2, 3, 4)
             )
             db.add_all([member, character])
@@ -327,7 +352,7 @@ async def test_process_capacity_allows_100_rejects_101_reuses_slot_and_returns_t
         await asyncio.wait_for(rejected.run(), timeout=5.0)
         assert rejected.status == 503
         assert json.loads(rejected.response_body) == {
-            "detail": {"code": "CHAT_STREAM_CAPACITY_EXCEEDED"}
+            "detail": {"code": "CHAT_STREAM_CAPACITY_EXCEEDED", "retryable": True}
         }
         assert rejected.response_headers["retry-after"] == "1"
         assert len(fake_upstream.calls) == 100
@@ -480,3 +505,20 @@ async def test_distinct_concurrent_posts_reach_ensure_run_without_global_admissi
         request["body"]["clientMessageId"] for request in upstream_requests
     } == {f"post-client-{index}" for index in range(len(targets))}
     assert all(stream.closed for stream in streams)
+
+
+async def test_fake_stream_close_releases_active_count_before_iterator_collection():
+    owner = _SharedFakeUpstream({'run-0': 1})
+    stream = _CapacityStream(owner, 'run-0', asyncio.Event())
+    iterator = stream.__aiter__()
+    try:
+        await anext(iterator)
+        assert owner.active == 1
+        await stream.aclose()
+        assert stream.closed
+        assert owner.active == 0
+        await stream.aclose()
+        assert owner.active == 0
+    finally:
+        await iterator.aclose()
+    assert owner.active == 0

@@ -17,14 +17,40 @@ from app.api.schemas.chat_stream import ChatStreamRequest, OpeningStreamRequest
 from app.config import get_settings
 from app.db.session import AsyncSessionLocal
 from app.services.character import chat_svc
-from app.services.chat_stream.capacity import ChatStreamCapacityExceeded, StreamLease
-from app.services.chat_stream.context import StreamContext, resolve_stream_context
-from app.services.chat_stream.ledger import ChatStreamLedger, ClientMessageIdReused
+from app.services.common import admission_phases
+from app.services.common import command_stages
+from app.services.chat_stream.capacity import (
+    ChatStreamCapacityExceeded,
+    RequestLease,
+    StreamLease,
+)
+from app.services.chat_stream.admission import (
+    BoundAdmission,
+    MessageBinding as _TurnBinding,
+    admit_bound_message,
+    message_binding as _turn_binding,
+)
+from app.services.chat_stream.context import (
+    StreamContext,
+    resolve_owned_turn,
+    resolve_stream_context,
+)
+from app.services.chat_stream.ledger import (
+    ChatStreamLedger,
+    ClientMessageIdReused,
+    GenerationIdentityConflict,
+    InvalidLedgerTransition,
+    UnfinishedTurnCapacityExceeded,
+)
 from app.services.chat_stream.opening_audio import (
     OpeningAudioResolver,
     resolve_frame_audio,
 )
-from app.services.chat_stream.retrieval import cancel_rejected_retry, reconcile_turns
+from app.services.chat_stream.persistence import terminal_is_applied
+from app.services.chat_stream.retrieval import (
+    reconcile_turns,
+    refresh_for_dispatch,
+)
 from app.services.chat_stream.sse import iter_sse_frames, normalize_public_frame
 from app.services.chat_stream.types import (
     GenerationExecutionMode,
@@ -44,6 +70,8 @@ from app.services.chat_stream.upstream import (
     safe_response_headers,
 )
 from app.services.conversation import finalization
+from app.services.observability.request_context import current_request_id
+from app.services.common.db_work_budget import db_work_session
 
 router = APIRouter(prefix="/api/v1", tags=["conversation-stream"])
 logger = logging.getLogger(__name__)
@@ -73,46 +101,6 @@ class _RelayState:
     run_id: str | None = None
 
 
-@dataclass(frozen=True, slots=True)
-class _TurnBinding:
-    turn_id: str
-    user_message: str
-    client_message_id: str
-    operation_kind: StreamOperationKind
-    run_id: str | None
-    generation_job_id: str | None
-    generation_attempt: int
-    execution_mode: GenerationExecutionMode | None
-    last_event_id: int
-    terminal_event_id: int | None
-    failure_retryable: bool | None
-    status: str
-    created: bool
-
-
-def _turn_binding(turn, *, created: bool) -> _TurnBinding:
-    mode = (
-        GenerationExecutionMode(turn.execution_mode)
-        if turn.execution_mode is not None
-        else None
-    )
-    return _TurnBinding(
-        turn_id=turn.id,
-        user_message=turn.user_message,
-        client_message_id=turn.client_message_id,
-        operation_kind=StreamOperationKind(turn.operation_kind),
-        run_id=turn.chat_svc_run_id,
-        generation_job_id=turn.generation_job_id,
-        generation_attempt=turn.generation_attempt,
-        execution_mode=mode,
-        last_event_id=turn.last_event_id,
-        terminal_event_id=turn.terminal_event_id,
-        failure_retryable=turn.failure_retryable,
-        status=str(turn.status),
-        created=created,
-    )
-
-
 def _relay_state_for(
     binding: _TurnBinding,
     *,
@@ -126,7 +114,7 @@ def _relay_state_for(
             attempt=binding.generation_attempt,
             execution_mode=binding.execution_mode,
             last_event_id=last_event_id,
-            allow_next_attempt=binding.failure_retryable is True,
+            allow_next_attempt=binding.failure_retryable is True and binding.committed_turn_no is None,
             operation_kind=binding.operation_kind,
         ),
         member_id=member_id,
@@ -155,20 +143,96 @@ async def _acquire_lease(request: Request) -> StreamLease:
         raise _coded_error(
             status.HTTP_503_SERVICE_UNAVAILABLE,
             "CHAT_STREAM_CAPACITY_EXCEEDED",
+            retryable=True,
             headers={"Retry-After": "1"},
         ) from exc
+
+
+async def _acquire_request_lease(request: Request) -> RequestLease:
+    try:
+        return await request.app.state.chat_stream_capacity.acquire_request()
+    except ChatStreamCapacityExceeded as exc:
+        raise _coded_error(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "CHAT_STREAM_CAPACITY_EXCEEDED",
+            retryable=True,
+            headers={"Retry-After": "1"},
+        ) from exc
+
+
+async def _promote_request_lease(lease: RequestLease):
+    try:
+        return await lease.promote_to_stream()
+    except ChatStreamCapacityExceeded as exc:
+        raise _coded_error(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "CHAT_STREAM_CAPACITY_EXCEEDED",
+            retryable=True,
+            headers={"Retry-After": "1"},
+        ) from exc
+
+
+async def _enter_binding_wait(lease: RequestLease) -> None:
+    try:
+        await lease.enter_binding_wait()
+    except ChatStreamCapacityExceeded as exc:
+        raise _coded_error(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "CHAT_STREAM_CAPACITY_EXCEEDED",
+            retryable=True,
+            headers={"Retry-After": "1"},
+        ) from exc
+
+
+async def _needs_binding_wait(context: StreamContext) -> bool:
+    """Known call bindings validate in place without spending preparation quota."""
+    if context.video_chatting_id is None:
+        return True
+    from app.models.chatting.call_finalization_intent import CallFinalizationIntent
+
+    async with db_work_session(session_factory=AsyncSessionLocal) as db:
+        intent = await db.get(CallFinalizationIntent, context.video_chatting_id)
+        return intent is None or intent.run_id is None
 
 
 async def _resolve_context(
     *, member_id: int, character_ref: str
 ) -> StreamContext:
-    async with AsyncSessionLocal() as db:
-        await finalization.begin_write(db)
-        context = await resolve_stream_context(
-            db, member_id=member_id, character_ref=character_ref
-        )
-        await db.commit()
-        return context
+    with admission_phases.phase("context"):
+        async with admission_phases.db_session(
+            db_work_session(session_factory=AsyncSessionLocal), phase_name="resolve_context"
+        ) as db:
+            await finalization.begin_write(db)
+            context = await resolve_stream_context(
+                db, member_id=member_id, character_ref=character_ref
+            )
+            await db.commit()
+            return context
+
+
+async def _bound_admission(
+    *, member_id: int, character_ref: str, body: ChatStreamRequest
+) -> BoundAdmission | None:
+    """Admit an already bound call message with one commit, or decline to.
+
+    A decline leaves nothing behind: the read-only transaction is rolled back
+    before the original resolve/admit/bind flow starts from the beginning.
+    """
+    from app.services.conversation.finalization_worker import _session
+
+    with admission_phases.phase("admission_tx"):
+        async with admission_phases.db_session(
+            _session(AsyncSessionLocal), phase_name="bound_admission"
+        ) as db:
+            await finalization.begin_write(db)
+            admission = await admit_bound_message(
+                db, member_id=member_id, character_ref=character_ref, body=body
+            )
+            if admission is None:
+                await db.rollback()
+                return None
+            await db.commit()
+            return admission
 
 
 async def _admit_turn(
@@ -177,7 +241,19 @@ async def _admit_turn(
     context: StreamContext,
     body: ChatStreamRequest,
 ) -> _TurnBinding:
-    async with AsyncSessionLocal() as db:
+    with admission_phases.phase("admission_tx"):
+        return await _admit_turn_tx(member_id=member_id, context=context, body=body)
+
+
+async def _admit_turn_tx(
+    *,
+    member_id: int,
+    context: StreamContext,
+    body: ChatStreamRequest,
+) -> _TurnBinding:
+    async with admission_phases.db_session(
+        db_work_session(session_factory=AsyncSessionLocal), phase_name="admit_turn"
+    ) as db:
         try:
             result = await ChatStreamLedger.admit(
                 db,
@@ -188,18 +264,27 @@ async def _admit_turn(
                 user_message=body.message,
                 operation_kind=StreamOperationKind.MESSAGE,
             )
+            turn = result.turn
+            if turn.chat_svc_run_id is None and turn.status == "failed":
+                raise _coded_error(409, "CALL_FINALIZATION_IN_PROGRESS")
+            retry_submitted = (
+                not result.created
+                and await ChatStreamLedger.mark_retry_submitted(db, turn=turn)
+            )
         except ClientMessageIdReused as exc:
             raise _coded_error(
                 status.HTTP_409_CONFLICT, "CLIENT_MESSAGE_ID_REUSED"
             ) from exc
-        turn = result.turn
-        retry_submitted = (
-            not result.created
-            and await ChatStreamLedger.mark_retry_submitted(db, turn=turn)
-        )
+        except UnfinishedTurnCapacityExceeded as exc:
+            raise _coded_error(
+                status.HTTP_503_SERVICE_UNAVAILABLE,
+                "CHAT_STREAM_CAPACITY_EXCEEDED",
+                headers={"Retry-After": "1"},
+                retryable=True,
+            ) from exc
         if retry_submitted:
             assert turn.chat_svc_run_id is not None
-            await finalization.request_run(db, run_id=turn.chat_svc_run_id)
+            await finalization.request_turn_recovery(db, turn=turn)
         await db.commit()
         return _turn_binding(turn, created=result.created)
 
@@ -217,7 +302,21 @@ async def _admit_opening(
     context: StreamContext,
     run_id: str,
 ) -> _TurnBinding:
-    async with AsyncSessionLocal() as db:
+    with admission_phases.phase("admission_tx"):
+        return await _admit_opening_tx(
+            member_id=member_id, context=context, run_id=run_id
+        )
+
+
+async def _admit_opening_tx(
+    *,
+    member_id: int,
+    context: StreamContext,
+    run_id: str,
+) -> _TurnBinding:
+    async with admission_phases.db_session(
+        db_work_session(session_factory=AsyncSessionLocal), phase_name="admit_opening"
+    ) as db:
         try:
             result = await ChatStreamLedger.admit(
                 db,
@@ -229,12 +328,21 @@ async def _admit_opening(
                 operation_kind=StreamOperationKind.OPENING,
                 video_chatting_id=context.video_chatting_id,
             )
+            if result.turn.chat_svc_run_id is None and result.turn.status == "failed":
+                raise _coded_error(409, "CALL_FINALIZATION_IN_PROGRESS")
+            if not result.created:
+                await ChatStreamLedger.mark_retry_submitted(db, turn=result.turn)
         except ClientMessageIdReused as exc:
             raise _coded_error(
                 status.HTTP_409_CONFLICT, "CLIENT_MESSAGE_ID_REUSED"
             ) from exc
-        if not result.created:
-            await ChatStreamLedger.mark_retry_submitted(db, turn=result.turn)
+        except UnfinishedTurnCapacityExceeded as exc:
+            raise _coded_error(
+                status.HTTP_503_SERVICE_UNAVAILABLE,
+                "CHAT_STREAM_CAPACITY_EXCEEDED",
+                headers={"Retry-After": "1"},
+                retryable=True,
+            ) from exc
         await db.commit()
         return _turn_binding(result.turn, created=result.created)
 
@@ -242,25 +350,49 @@ async def _admit_opening(
 async def _bind_run(binding: _TurnBinding, *, run_id: str) -> _TurnBinding:
     from app.models.chatting.chat_stream_turn import ChatStreamTurn
 
-    async with AsyncSessionLocal() as db:
+    async with admission_phases.db_session(
+        db_work_session(session_factory=AsyncSessionLocal), phase_name="bind_run_lookup"
+    ) as db:
         turn = await db.get(ChatStreamTurn, binding.turn_id)
+        if turn is None:
+            # Expired unbound admission cleanup fenced this predispatch owner.
+            raise _coded_error(
+                409, "CHAT_STREAM_ADMISSION_IN_PROGRESS",
+                headers={"Retry-After": "1"}, retryable=True,
+            )
         member_id, character_id = turn.member_id, turn.character_id
-    identity = await chat_svc.resolve_run_identity(member_id, character_id, run_id)
+        identity = await finalization.registered_run_identity(
+            db, member_id=member_id, character_id=character_id, run_id=run_id
+        )
+    if identity is None:
+        identity = await chat_svc.resolve_run_identity(member_id, character_id, run_id)
     if identity is None:
         raise _coded_error(502, "CHAT_STREAM_UNAVAILABLE", retryable=True)
-    async with AsyncSessionLocal() as db:
-        turn = await finalization.bind_admitted_run(
-            db, turn_id=binding.turn_id, identity=identity
-        )
-        await db.commit()
-        await finalization.assert_generation_allowed(db, run_id=run_id)
+    async with admission_phases.db_session(
+        db_work_session(session_factory=AsyncSessionLocal), phase_name="bind_run_commit"
+    ) as db:
+        try:
+            turn = await finalization.bind_admitted_run(
+                db, turn_id=binding.turn_id, identity=identity
+            )
+            await db.commit()
+            await finalization.assert_generation_allowed(db, run_id=run_id)
+        except HTTPException:
+            await finalization.request_closed_reference_cleanup(db, run_id=run_id)
+            await db.commit()
+            raise
+        except LookupError as exc:
+            raise _coded_error(
+                409, "CHAT_STREAM_ADMISSION_IN_PROGRESS",
+                headers={"Retry-After": "1"}, retryable=True,
+            ) from exc
         return _turn_binding(turn, created=binding.created)
 
 
 async def _delete_unbound_turn(
     turn_id: str, *, updated_before: datetime | None = None
 ) -> bool:
-    async with AsyncSessionLocal() as db:
+    async with db_work_session(session_factory=AsyncSessionLocal) as db:
         deleted = await ChatStreamLedger.delete_unbound(
             db, turn_id=turn_id, updated_before=updated_before
         )
@@ -268,10 +400,89 @@ async def _delete_unbound_turn(
         return deleted
 
 
-async def _cancel_retry_submission(binding: _TurnBinding) -> None:
-    if binding.failure_retryable is not True:
-        return
-    await cancel_rejected_retry(AsyncSessionLocal, binding.turn_id)
+def _target_attempt(binding: _TurnBinding) -> int:
+    if binding.status == "pending" and binding.failure_retryable is True:
+        return binding.generation_attempt + 1
+    return binding.generation_attempt or 1
+
+
+async def _prepare_dispatch(binding: _TurnBinding) -> _TurnBinding:
+    with admission_phases.phase("admission_tx"):
+        return await _prepare_dispatch_tx(binding)
+
+
+async def _prepare_dispatch_tx(binding: _TurnBinding) -> _TurnBinding:
+    from app.services.conversation.finalization_worker import _session
+
+    if binding.created:
+        return binding
+    # Pin this request before finite I/O. A failure learned from another
+    # request's newer attempt does not authorize yet another retry here.
+    ceiling = binding.generation_attempt or 1
+    if binding.generation_attempt > 0 and (
+        binding.status in ("pending", "streaming") or binding.failure_retryable is True
+    ):
+        ceiling += 1
+    try:
+        try:
+            await refresh_for_dispatch(AsyncSessionLocal, turn_id=binding.turn_id)
+        except HTTPException:
+            # Prefer an existing end barrier and wake its cleanup even when
+            # source lookup is unavailable. A successful READY refresh below
+            # remains replayable after closure.
+            await _assert_generation_allowed(binding, run_id=binding.run_id)
+            raise
+        async with admission_phases.db_session(
+            _session(AsyncSessionLocal), phase_name="prepare_dispatch"
+        ) as db:
+            await finalization.lock_pair(db, binding.member_id, binding.character_id)
+            turn = await ChatStreamLedger.lock_terminal(db, turn_id=binding.turn_id)
+            if turn is None or (
+                turn.member_id,
+                turn.character_id,
+                turn.chat_svc_run_id,
+            ) != (
+                binding.member_id,
+                binding.character_id,
+                binding.run_id,
+            ):
+                raise _coded_error(
+                    503, "CHAT_STREAM_UNAVAILABLE", retryable=True,
+                    headers={"Retry-After": "1"},
+                )
+            if turn.generation_attempt > ceiling or turn.status == "streaming":
+                raise _coded_error(
+                    409,
+                    "GENERATION_IN_PROGRESS",
+                    retryable=True,
+                    headers={"Retry-After": "1"},
+                )
+            retry_submitted = (
+                turn.generation_attempt < ceiling
+                and await ChatStreamLedger.mark_retry_submitted(db, turn=turn)
+            )
+            refreshed = _turn_binding(turn, created=False)
+            if _target_attempt(refreshed) > ceiling:
+                raise _coded_error(
+                    409,
+                    "GENERATION_IN_PROGRESS",
+                    retryable=True,
+                    headers={"Retry-After": "1"},
+                )
+            if retry_submitted:
+                await finalization.request_turn_recovery(db, turn=turn)
+            await db.commit()
+            return refreshed
+    except UnfinishedTurnCapacityExceeded as exc:
+        raise _coded_error(
+            503,
+            "CHAT_STREAM_CAPACITY_EXCEEDED",
+            retryable=True,
+            headers={"Retry-After": "1", "X-Chat-Turn-Id": binding.turn_id},
+        ) from exc
+    except HTTPException as exc:
+        exc.headers = {**(exc.headers or {}), "X-Chat-Turn-Id": binding.turn_id}
+        raise
 
 
 async def _restore_immutable_retry_rejection(binding: _TurnBinding) -> None:
@@ -281,7 +492,7 @@ async def _restore_immutable_retry_rejection(binding: _TurnBinding) -> None:
         or binding.terminal_event_id is None
     ):
         return
-    async with AsyncSessionLocal() as db:
+    async with db_work_session(session_factory=AsyncSessionLocal) as db:
         await ChatStreamLedger.cancel_retry_submission(
             db,
             turn_id=binding.turn_id,
@@ -293,11 +504,20 @@ async def _restore_immutable_retry_rejection(binding: _TurnBinding) -> None:
 
 
 async def _assert_generation_allowed(binding: _TurnBinding, *, run_id: str) -> None:
+    if binding.terminal_event_id is not None and (
+        binding.status == "completed"
+        or (binding.status == "failed" and (binding.failure_retryable is False or binding.committed_turn_no is not None))
+    ):
+        return  # Immutable terminal replay starts no generation.
     try:
-        async with AsyncSessionLocal() as db:
+        async with db_work_session(session_factory=AsyncSessionLocal) as db:
             await finalization.assert_generation_allowed(db, run_id=run_id)
     except HTTPException:
-        await _cancel_retry_submission(binding)
+        # An end intent alone does not prove an old target command cannot
+        # arrive. Confirmed remote closure retires its reservation in the sweep.
+        async with db_work_session(session_factory=AsyncSessionLocal) as db:
+            await finalization.request_closed_reference_cleanup(db, run_id=run_id)
+            await db.commit()
         raise
 
 
@@ -316,23 +536,42 @@ async def _relay_frames(
     Chat's finite result so API history keeps the source event timestamp.
     """
 
-    async def _reconcile_terminal() -> None:
+    async def _reconcile_terminal(frame: NormalizedStreamFrame) -> bool:
+        from app.services.conversation.finalization_worker import _session
+
         try:
-            await reconcile_turns(
+            if get_settings().chat_run_events_enabled and frame.run_event is not None:
+                from app.services.conversation.run_event_application import apply_stream_receipt
+                return await apply_stream_receipt(
+                    AsyncSessionLocal, turn_id=turn_id, frame=frame,
+                    member_id=relay_state.member_id, character_id=relay_state.character_id,
+                    run_id=relay_state.run_id,
+                )
+            complete = await reconcile_turns(
                 AsyncSessionLocal,
                 member_id=relay_state.member_id,
                 run_id=relay_state.run_id,
                 turn_ids=[turn_id],
-                strict=False,
+                strict=True,
             )
+            if not complete:
+                return False
+            async with _session(AsyncSessionLocal) as db:
+                return await terminal_is_applied(
+                    db, turn_id=turn_id, frame=frame,
+                    member_id=relay_state.member_id,
+                    character_id=relay_state.character_id,
+                    run_id=relay_state.run_id,
+                )
         except Exception:
-            # The durable finalization sweep retries the same finite lookup. A
-            # transient read must not hide a terminal frame from the client.
+            # Leave the durable recovery intent intact. HTTP already started;
+            # closing without a terminal lets the same immutable turn reconnect.
             logger.warning(
-                "chat stream terminal reconciliation failed",
+                "chat stream terminal apply unavailable",
                 extra={"turn_id": turn_id},
                 exc_info=True,
             )
+            return False
 
     def _log_terminal(normalized: NormalizedStreamFrame) -> None:
         logger.info(
@@ -363,7 +602,8 @@ async def _relay_frames(
             # 준비된 오프닝은 첫 프레임이 곧 terminal 이다. 업스트림 EOF 를 기다리지
             # 않고 여기서 닫는다.
             if first_frame.terminal:
-                await _reconcile_terminal()
+                if not await _reconcile_terminal(first_frame):
+                    return
                 _log_terminal(first_frame)
             yield first_frame.raw
             if first_frame.terminal:
@@ -377,7 +617,8 @@ async def _relay_frames(
                     normalized, audio_resolver, turn_id=turn_id
                 )
             if normalized.terminal:
-                await _reconcile_terminal()
+                if not await _reconcile_terminal(normalized):
+                    return
                 _log_terminal(normalized)
             yield normalized.raw
             if normalized.terminal:
@@ -515,11 +756,12 @@ def _managed_response(
         status_code=managed.response.status_code,
         headers=headers,
         close_callbacks=[managed.aclose, lease.aclose],
+        relay_observer=lease.relay_observer() if streaming else None,
     )
 
 
 async def _cleanup_pre_response(
-    managed: ManagedUpstream | None, lease: StreamLease
+    managed: ManagedUpstream | None, lease: RequestLease | StreamLease
 ) -> None:
     try:
         if managed is not None:
@@ -548,6 +790,12 @@ async def _relay_post_stream(
         if error.code in _IMMUTABLE_RETRY_REJECTIONS:
             await _restore_immutable_retry_rejection(binding)
         await lease.aclose()
+        if (
+            get_settings().chat_bound_run_admission_enabled
+            and binding.run_id
+            and error.code in {"RUN_NOT_FOUND", "CHAPTER_NOT_ACTIVE"}
+        ):
+            await chat_svc.enqueue_run(member_id, context.character_id, binding.run_id)
         return public_error_response(error, turn_id=binding.turn_id)
     relay_state = _relay_state_for(
         binding,
@@ -563,6 +811,10 @@ async def _relay_post_stream(
             relay_state=relay_state,
             audio_resolver=audio_resolver,
         )
+        if accepted.attempt != _target_attempt(binding):
+            raise UpstreamProtocolError("first frame does not match dispatched target attempt")
+        if accepted.event == "accepted":
+            await _record_stream_accepted(binding, relay_state, accepted)
     except ClientDisconnect:
         # 끊긴 쪽은 앱이다. pre-dispatch에 등록한 finalization sweep가 Chat의 유한
         # 결과를 확인하며, 앱은 `/turns/{id}/events` 로 다시 붙을 수도 있다.
@@ -597,6 +849,83 @@ async def _relay_post_stream(
     )
 
 
+async def _record_stream_accepted(binding, relay_state, frame):
+    """Record the verified receipt before relay; only finite results create history.
+
+    The shared short-transaction wrapper drains DB cancellation before returning
+    the connection. A lost client response cannot undo a committed receipt.
+    """
+    if frame.attempt != _target_attempt(binding):
+        raise UpstreamProtocolError("accepted does not match dispatched target attempt")
+    if (
+        binding.generation_job_id is not None
+        and frame.attempt > binding.generation_attempt
+        and (
+            frame.generation_job_id != binding.generation_job_id
+            or frame.data["executionMode"] != binding.execution_mode.value
+        )
+    ):
+        raise UpstreamProtocolError("targeted retry changed generation identity")
+    try:
+        with admission_phases.phase("accepted_commit"):
+            await _record_stream_accepted_tx(binding, relay_state, frame)
+    except (GenerationIdentityConflict, InvalidLedgerTransition, ValueError) as exc:
+        raise UpstreamProtocolError(
+            "accepted receipt conflicts with current attempt"
+        ) from exc
+
+
+async def _record_stream_accepted_tx(binding, relay_state, frame):
+    from app.services.conversation.finalization_worker import _session
+
+    async with admission_phases.db_session(
+        _session(AsyncSessionLocal), phase_name="record_accepted"
+    ) as db:
+        turn = await ChatStreamLedger.lock_terminal(db, turn_id=binding.turn_id)
+        if turn is None or (
+            turn.member_id,
+            turn.character_id,
+            turn.chat_svc_run_id,
+        ) != (
+            relay_state.member_id,
+            relay_state.character_id,
+            binding.run_id,
+        ):
+            raise UpstreamProtocolError("accepted receipt ownership conflicts")
+        if turn.generation_attempt > frame.attempt and (
+            turn.generation_job_id == frame.generation_job_id
+            and turn.execution_mode == frame.data["executionMode"]
+        ):
+            raise _coded_error(
+                409,
+                "GENERATION_IN_PROGRESS",
+                retryable=True,
+                headers={"Retry-After": "1", "X-Chat-Turn-Id": binding.turn_id},
+            )
+        new_identity = (
+            turn.generation_job_id,
+            turn.generation_attempt,
+            turn.execution_mode,
+        ) != (
+            frame.generation_job_id,
+            frame.attempt,
+            frame.data["executionMode"],
+        )
+        turn = await ChatStreamLedger.record_accepted(
+            db,
+            turn_id=turn.id,
+            event_id=frame.event_id,
+            generation_job_id=frame.generation_job_id,
+            attempt=frame.attempt,
+            execution_mode=GenerationExecutionMode(frame.data["executionMode"]),
+        )
+        if new_identity:
+            await finalization.request_terminal_check(
+                db, turn=turn, turn_no=frame.data["turnNo"]
+            )
+        await db.commit()
+
+
 def _opening_audio_resolver(request: Request) -> OpeningAudioResolver:
     """lifespan 이 배선한 리졸버. 없으면(lifespan 없는 테스트) 설정만 보는 일회용 — 미설정이면 네트워크 없이 None."""
     resolver = getattr(request.app.state, "opening_audio_resolver", None)
@@ -614,7 +943,7 @@ async def get_stream_member_id(
     확인도 같은 방식으로 한다 — get_db 로 열면 그 세션이 스트림이 끝날 때까지 커넥션을 점유한다.
     """
     member_id = deps.decode_member_id(credentials)
-    async with AsyncSessionLocal() as db:
+    async with db_work_session(session_factory=AsyncSessionLocal) as db:
         exists = await deps.member_exists(db, member_id)
     if not exists:
         raise deps.unauthorized(deps.MISSING_MEMBER_MESSAGE)
@@ -631,14 +960,30 @@ async def stream_message(
     if not get_settings().chat_stream_enabled:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
 
-    lease = await _acquire_lease(request)
+    admission_phases.bind(current_request_id())
+    # The request owner's segments are emitted from StreamCapacity, which can only
+    # name the request that owns them if the handler binds its identity first.
+    # run_id is unknown until admission binds one and stays null until then.
+    command_stages.bind(request_id=current_request_id())
+    request_lease = await _acquire_request_lease(request)
+    lease: RequestLease | StreamLease = request_lease
     managed: ManagedUpstream | None = None
     try:
-        context = await _resolve_context(
-            member_id=member_id, character_ref=character_ref
+        admission = await _bound_admission(
+            member_id=member_id, character_ref=character_ref, body=body
         )
-        binding = await _admit_turn(
-            member_id=member_id, context=context, body=body
+        if admission is None:
+            context = await _resolve_context(
+                member_id=member_id, character_ref=character_ref
+            )
+            binding = await _admit_turn(
+                member_id=member_id, context=context, body=body
+            )
+        else:
+            context, binding = admission.context, admission.binding
+        admission_phases.link(turn_id=binding.turn_id)
+        command_stages.rebind(
+            call_id=binding.video_chatting_id, run_id=binding.run_id
         )
         if binding.run_id is None and not binding.created:
             stale_before = datetime.now(timezone.utc) - timedelta(
@@ -662,9 +1007,16 @@ async def stream_message(
                 )
         if binding.run_id is None:
             try:
-                run_id = await chat_svc.ensure_run_for_stream(
-                    member_id, context.character_id, context.character_uid
-                )
+                if await _needs_binding_wait(context):
+                    await _enter_binding_wait(request_lease)
+                if binding.video_chatting_id is not None:
+                    run_id = await chat_svc.ensure_run_for_call(
+                        member_id, context.character_id, context.character_uid, binding.video_chatting_id
+                    )
+                else:
+                    run_id = await chat_svc.ensure_run_for_stream(
+                        member_id, context.character_id, context.character_uid
+                    )
             except ChatStreamUnavailable as exc:
                 await _delete_unbound_turn(binding.turn_id)
                 raise _coded_error(
@@ -701,18 +1053,35 @@ async def stream_message(
             },
         )
 
-        await _assert_generation_allowed(binding, run_id=binding.run_id)
+        binding = await _prepare_dispatch(binding)
+        admission_phases.rebind(attempt=_target_attempt(binding))
+        command_stages.rebind(run_id=binding.run_id, attempt=_target_attempt(binding))
+        admission_phases.link(
+            turn_id=binding.turn_id,
+            generation_job_id=binding.generation_job_id,
+            attempt=_target_attempt(binding),
+        )
+        if admission is None:
+            # The single-commit path already evaluated this fence under the pair
+            # lock in the same transaction that created and bound the turn, and
+            # Chat re-checks admission when it accepts the turn.
+            await _assert_generation_allowed(binding, run_id=binding.run_id)
+        stream_lease = await _promote_request_lease(request_lease)
+        lease = stream_lease
         upstream = request.app.state.chat_stream_upstream
         try:
-            managed = await upstream.open_message(
-                member_id=member_id,
-                run_id=binding.run_id,
-                user_message=body.message.strip(),
-                client_message_id=binding.client_message_id,
-                tts_client_id=body.tts_client_id,
-            )
+            with stream_lease.upstream_segment():
+                with admission_phases.phase("upstream_headers"):
+                    managed = await upstream.open_message(
+                        member_id=member_id,
+                        run_id=binding.run_id,
+                        user_message=body.message.strip(),
+                        client_message_id=binding.client_message_id,
+                        tts_client_id=body.tts_client_id,
+                        target_attempt=_target_attempt(binding),
+                    )
         except ChatStreamUnavailable:
-            await lease.aclose()
+            await stream_lease.aclose()
             return _prestream_error_response(
                 turn_id=binding.turn_id,
                 code="CHAT_STREAM_UNAVAILABLE",
@@ -723,7 +1092,7 @@ async def stream_message(
             context=context,
             binding=binding,
             managed=managed,
-            lease=lease,
+            lease=stream_lease,
             member_id=member_id,
         )
     except BaseException:
@@ -743,16 +1112,26 @@ async def stream_opening(
     if not get_settings().chat_stream_enabled:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
 
-    lease = await _acquire_lease(request)
+    command_stages.bind(request_id=current_request_id())
+    request_lease = await _acquire_request_lease(request)
+    lease: RequestLease | StreamLease = request_lease
     managed: ManagedUpstream | None = None
     try:
         context = await _resolve_context(
             member_id=member_id, character_ref=character_ref
         )
+        command_stages.rebind(call_id=context.video_chatting_id)
+        if await _needs_binding_wait(context):
+            await _enter_binding_wait(request_lease)
         try:
-            run_id = await chat_svc.ensure_run(
-                member_id, context.character_id, context.character_uid
-            )
+            if context.video_chatting_id is not None:
+                run_id = await chat_svc.ensure_run_for_call(
+                    member_id, context.character_id, context.character_uid, context.video_chatting_id
+                )
+            else:
+                run_id = await chat_svc.ensure_run(
+                    member_id, context.character_id, context.character_uid
+                )
         except ChatStreamUnavailable as exc:
             raise _coded_error(
                 status.HTTP_502_BAD_GATEWAY,
@@ -793,17 +1172,23 @@ async def stream_opening(
                 "admitted": binding.created,
             },
         )
+        binding = await _prepare_dispatch(binding)
+        command_stages.rebind(run_id=binding.run_id, attempt=_target_attempt(binding))
         await _assert_generation_allowed(binding, run_id=run_id)
+        stream_lease = await _promote_request_lease(request_lease)
+        lease = stream_lease
         upstream = request.app.state.chat_stream_upstream
         try:
-            managed = await upstream.open_opening(
-                member_id=member_id,
-                run_id=run_id,
-                client_message_id=binding.client_message_id,
-                tts_client_id=body.tts_client_id,
-            )
+            with stream_lease.upstream_segment():
+                managed = await upstream.open_opening(
+                    member_id=member_id,
+                    run_id=run_id,
+                    client_message_id=binding.client_message_id,
+                    tts_client_id=body.tts_client_id,
+                    target_attempt=_target_attempt(binding),
+                )
         except ChatStreamUnavailable:
-            await lease.aclose()
+            await stream_lease.aclose()
             return _prestream_error_response(
                 turn_id=binding.turn_id,
                 code="CHAT_STREAM_UNAVAILABLE",
@@ -814,7 +1199,7 @@ async def stream_opening(
             context=context,
             binding=binding,
             managed=managed,
-            lease=lease,
+            lease=stream_lease,
             member_id=member_id,
         )
     except BaseException:
@@ -841,21 +1226,20 @@ def _parse_cursor(value: str | None) -> int:
 async def _owned_turn(
     *, member_id: int, character_ref: str, turn_id: str
 ) -> tuple[StreamContext, _TurnBinding]:
-    async with AsyncSessionLocal() as db:
-        context = await resolve_stream_context(
-            db, member_id=member_id, character_ref=character_ref
-        )
-        turn = await ChatStreamLedger.owned(
+    async with db_work_session(session_factory=AsyncSessionLocal) as db:
+        character, turn = await resolve_owned_turn(
             db,
-            turn_id=turn_id,
             member_id=member_id,
-            character_id=context.character_id,
+            character_ref=character_ref,
+            turn_id=turn_id,
         )
-        if turn is None or not turn.chat_svc_run_id:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="턴을 찾을 수 없습니다.",
-            )
+        context = StreamContext(
+            character_id=character.id,
+            character_uid=character.character_uid,
+            character_handle=character.handle,
+            chatting_room_id=turn.chatting_room_id,
+            video_chatting_id=turn.video_chatting_id,
+        )
         return context, _turn_binding(turn, created=False)
 
 

@@ -195,7 +195,7 @@ async def test_stage_unlock_contract_for_authenticated_member(
 ):
     await _make_character(db, 1)
     await _make_member(db, 99)
-    db.add(MemberCharacter(member_id=99, character_id=1, stage=current_stage))
+    db.add(MemberCharacter(member_id=99, character_id=1, cleared_stage_count=current_stage))
     await add_call_stage_catalog(1)
     await db.flush()
 
@@ -227,7 +227,7 @@ async def test_missing_relationship_content_does_not_skip_to_later_stage(
 ):
     await _make_character(db, 1)
     await _make_member(db, 99)
-    db.add(MemberCharacter(member_id=99, character_id=1, stage=1))
+    db.add(MemberCharacter(member_id=99, character_id=1, cleared_stage_count=1))
     await add_call_stage_catalog(
         1,
         stages=(

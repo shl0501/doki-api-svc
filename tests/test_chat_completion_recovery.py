@@ -37,33 +37,40 @@ async def test_binding_records_completion_check_before_remote_generation(db_sess
         assert not row.force_finalize
 
 
-async def test_automatic_check_waits_for_source_completion(db_session_factory, monkeypatch):
+async def test_automatic_check_waits_for_source_completion(db_session_factory, monkeypatch, caplog):
     async with db_session_factory() as db:
         f, identity, _ = await seed(db)
         await f.request_run(db, run_id=identity.run_id, turn_no=10)
         claim = await f.claim_due(db, now=NOW + timedelta(seconds=1), lease_seconds=90)
         await db.commit()
 
-    async def unfinished(_factory, _claim):
-        return False
+    from app.services.chat_stream.reconcile_schedule import SweepResult
 
-    async def read_run_too_early(*_args):
-        raise RuntimeError("run must not be judged before its submitted turn is known")
+    async def unfinished(_factory, _claim):
+        return SweepResult(True, NOW + timedelta(seconds=5))
+
+    async def active_run(*_args):
+        # The authoritative snapshot must be read even with missing references,
+        # so exhaustion/closure cannot remain hidden behind a rejected prefix.
+        return {"chapter": {"status": "ACTIVE", "turnLimit": 10}, "turn": {"remaining": 1}}
 
     monkeypatch.setattr(worker, "_completed_turns_available", unfinished, raising=False)
-    monkeypatch.setattr(worker, "_read_run", read_run_too_early)
+    monkeypatch.setattr(worker, "_read_run", active_run)
     monkeypatch.setattr(worker, "now", lambda: NOW + timedelta(seconds=2))
-    assert await worker.process_claim(db_session_factory, claim) == "retry"
+    with caplog.at_level("INFO"):
+        assert await worker.process_claim(db_session_factory, claim) == "deferred"
+    assert any("outcome=deferred" in record.message and "finalization.attempt " in record.message for record in caplog.records)
     async with db_session_factory() as db:
         row = await db.get(ChatRunFinalization, identity.run_id)
         assert row.state == "pending"
         assert row.last_error_code == "GENERATION_PENDING"
+        assert row.available_at.replace(tzinfo=NOW.tzinfo) == NOW + timedelta(seconds=5)
 
 
 async def test_lost_sse_recovers_references_and_settles_without_user_return(
     db_session_factory, monkeypatch
 ):
-    from app.models import ChattingHistory, MemberChapterSettlement, VideoChatting
+    from app.models import ChattingHistory, MemberStageSettlement, VideoChatting
     from app.models.chatting.chat_stream_turn import ChatStreamTurn
     from app.services.character import chat_svc
     from tests.test_call_finalization_worker import snapshot
@@ -108,7 +115,7 @@ async def test_lost_sse_recovers_references_and_settles_without_user_return(
     async def finalize(mid, rid):
         finalized.append(rid)
         return chat_svc.Settlement(
-            True, run_id=rid, chapter_uid=identity.chapter_uid
+            True, run_id=rid, stage_uid=identity.stage_uid
         )
 
     monkeypatch.setattr(chat_svc, "generation_result", generation)
@@ -123,7 +130,7 @@ async def test_lost_sse_recovers_references_and_settles_without_user_return(
         assert len(history) == 2
         assert all(row.content is None and row.chat_stream_turn_id == turn_id for row in history)
         assert (await db.get(ChatRunFinalization, identity.run_id)).state == "succeeded"
-        assert await db.scalar(select(MemberChapterSettlement)) is not None
+        assert await db.scalar(select(MemberStageSettlement)) is not None
         assert (await db.get(VideoChatting, call_id)).status == "active"
     assert finalized == [identity.run_id]
 
@@ -144,8 +151,18 @@ async def test_automatic_lease_includes_bounded_source_lookup_budget(
         captured.append(kwargs["lease_seconds"])
 
     monkeypatch.setattr(worker.f, "claim_due", claim_due)
+    # The consumer reads which kinds have a due candidate before it claims one.
+    # This test is about the lease budget the claim receives, so it just says an
+    # end is waiting instead of seeding a run for it.
+    async def due_kinds(db, *, now):
+        return frozenset({"end"})
+
+    monkeypatch.setattr(worker, "_due_kinds", due_kinds)
     monkeypatch.setattr(worker, "get_settings", lambda: SimpleNamespace(
-        chat_svc_turn_timeout_seconds=45, chat_svc_timeout_seconds=30
+        chat_svc_turn_timeout_seconds=45, chat_svc_timeout_seconds=30,
+        chat_rest_wait_seconds=0.25, call_finalization_concurrency=2,
+        db_pool_size=5, db_max_overflow=10,
+        call_finalization_db_timeout_seconds=15, db_cleanup_timeout_seconds=8,
     ))
     assert not await worker.run_one_due(db_session_factory)
     batches = (MAX_RECONCILE_TURNS + MAX_LOOKUP_CONCURRENCY - 1) // MAX_LOOKUP_CONCURRENCY

@@ -1,4 +1,4 @@
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select, update, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -14,18 +14,29 @@ from app.services.common.cursor import encode_cursor
 async def get_shorts(
     db: AsyncSession,
     *,
-    cursor_id: int | None = None,
+    cursor: dict | None = None,
     limit: int = 20,
     excluded_character_ids: set[int] | None = None,
     character_id: int | None = None,
 ) -> tuple[list[Shorts], str | None]:
+    """피드 한 장. 정렬은 `sort_order` 내림차순, 같으면 최신(id 내림차순)이다.
+
+    ## 왜 id 만으로 자르지 않는가
+
+    예전에는 `id DESC` 하나로 정렬하고 커서도 `id < ?` 였다. 순서를 손으로 정할 수
+    있게 되면서 그 커서로는 페이지가 어긋난다 — 정렬 기준이 둘인데 커서는 하나라,
+    `sort_order` 가 큰 뒤쪽 항목이 다음 장에서 다시 나오거나 통째로 건너뛴다.
+
+    그래서 커서에 `(sort_order, id)` 를 함께 담고 **행 값 비교**로 자른다.
+    Postgres·SQLite 모두 튜플 비교를 지원하므로 조건이 한 줄로 끝난다.
+    """
     stmt = (
         select(Shorts)
         # 비활성 캐릭터의 쇼츠는 피드에서 뺀다. 행은 남겨 둔다 — 다시 열면 돌아온다.
         .join(Character, Character.id == Shorts.character_id)
         .options(selectinload(Shorts.character))
         .where(Character.is_active.is_(True))
-        .order_by(Shorts.id.desc())
+        .order_by(Shorts.sort_order.desc(), Shorts.id.desc())
     )
     # 차단한 캐릭터의 쇼츠는 그 회원에게 안 나온다. 비활성 숨김과 별개다 —
     # 하나는 서비스가 안 여는 것이고, 하나는 그 사람이 안 보겠다고 한 것이다.
@@ -34,14 +45,22 @@ async def get_shorts(
     # 프로필 "이 캐릭터 영상 탭" 용 필터. 비활성 숨김·차단 제외는 그대로 겹쳐 적용된다.
     if character_id is not None:
         stmt = stmt.where(Shorts.character_id == character_id)
-    if cursor_id is not None:
-        stmt = stmt.where(Shorts.id < cursor_id)
+    if cursor is not None:
+        # 예전 커서에는 sort_order 가 없다. 그때는 기본값 0 으로 본다 — 손으로 순서를
+        # 정하지 않은 목록에서는 예전 커서와 결과가 같다.
+        after_sort = int(cursor.get("sort_order") or 0)
+        after_id = int(cursor["id"])
+        stmt = stmt.where(
+            tuple_(Shorts.sort_order, Shorts.id) < tuple_(after_sort, after_id)
+        )
     stmt = stmt.limit(limit + 1)
     rows = list(await db.scalars(stmt))
     next_cursor = None
     if len(rows) > limit:
         rows = rows[:limit]
-        next_cursor = encode_cursor({"id": rows[-1].id})
+        next_cursor = encode_cursor(
+            {"sort_order": int(rows[-1].sort_order or 0), "id": rows[-1].id}
+        )
     return rows, next_cursor
 
 

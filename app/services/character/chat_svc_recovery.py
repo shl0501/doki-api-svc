@@ -1,0 +1,64 @@
+"""Bounded exact-attempt receipt recovery when the terminal cursor is unknown."""
+import json
+
+from app.services.character.chat_svc_events import RunEventV1
+from app.services.character.chat_svc_lifecycle import LifecycleTransportError, _request
+
+
+class RecoveryTransportError(LifecycleTransportError):
+    pass
+
+
+def validate_reference(ref):
+    if not isinstance(ref, dict) or set(ref) != {
+        'ownerId', 'runId', 'jobId', 'attempt', 'clientMessageId', 'executionMode',
+    }:
+        raise ValueError('invalid recovery reference')
+    if any(type(ref[key]) is not str or not 1 <= len(ref[key]) <= 128
+           for key in ('ownerId', 'runId', 'jobId', 'clientMessageId')):
+        raise ValueError('invalid recovery identity')
+    if type(ref['attempt']) is not int or not 1 <= ref['attempt'] <= 2**31-1:
+        raise ValueError('invalid recovery attempt')
+    if type(ref['executionMode']) is not str or ref['executionMode'] not in {'inline', 'worker'}:
+        raise ValueError('invalid recovery mode')
+
+
+async def recover_generations(references):
+    if not 1 <= len(references) <= 20:
+        raise ValueError('recovery batch must contain 1..20 references')
+    for ref in references:
+        validate_reference(ref)
+    encoded = [json.dumps(ref, sort_keys=True) for ref in references]
+    if len(set(encoded)) != len(encoded):
+        raise ValueError('duplicate recovery reference')
+    body = {'references': references}
+    if len(json.dumps(body, ensure_ascii=False).encode()) > 16*1024:
+        raise ValueError('recovery request too large')
+    try:
+        response = await _request('/internal/generations:recover', body, max_bytes=384*1024)
+        items = response.get('results')
+        if set(response) != {'results'} or not isinstance(items, list) or len(items) != len(references):
+            raise ValueError('invalid recovery envelope')
+        results = []
+        for ref, item in zip(references, items, strict=True):
+            if not isinstance(item, dict) or set(item) != {'reference', 'runEvent', 'errorCode'}:
+                raise ValueError('invalid recovery item')
+            validate_reference(item['reference'])
+            if item['reference'] != ref:
+                raise ValueError('recovery reference mismatch')
+            error = item['errorCode']
+            if error not in {None, 'GENERATION_NOT_FOUND', 'GENERATION_IDENTITY_CONFLICT', 'GENERATION_RECEIPT_UNAVAILABLE'}:
+                raise ValueError('invalid recovery error')
+            if item['runEvent'] is not None and not isinstance(item['runEvent'], dict):
+                raise ValueError('invalid recovery receipt')
+            event = RunEventV1.parse(item['runEvent']) if item['runEvent'] is not None else None
+            if event is not None:
+                wire = event.to_wire()
+                if error is not None or wire['eventKind'] != 'GENERATION_TERMINAL' or any(
+                    wire[key] != ref[key] for key in ('ownerId', 'runId', 'jobId', 'attempt')
+                ):
+                    raise ValueError('recovery receipt mismatch')
+            results.append((event, error))
+        return results
+    except (ValueError, TypeError, KeyError, LifecycleTransportError) as exc:
+        raise RecoveryTransportError('generation recovery unavailable') from exc

@@ -21,7 +21,14 @@ from app.middleware.security_headers import SecurityHeadersMiddleware
 from app.services.character import chat_svc
 from app.services.character.chat_svc_http import ChatSvcRest
 from app.services.chat_stream.capacity import StreamCapacity
+from app.services.chat_stream.relay_observer import RelayLimits
+from app.services.common.capacity import CapacityBudgets, install_budgets
+from app.services.common import admission_phases
+from app.services.common import command_stages
+from app.services.common import db_work_budget
+from app.services.common.fleet_startup import validate_startup_fleet
 from app.services.chat_stream.opening_audio import OpeningAudioResolver
+from app.services.conversation_voice.voice_assets import VoiceDeliveryClient
 from app.services.chat_stream.upstream import ChatSvcUpstream
 
 
@@ -51,6 +58,8 @@ async def _request_validation_error_response(
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = get_settings()
+    role = getattr(settings, "api_process_role", "combined")
+    app.state.fleet_budget = validate_startup_fleet(settings)
     configure_logging(settings.debug)
     # 기록 워커. 요청 경로는 큐에 던지기만 하고, 쓰는 일은 이쪽이 한다.
     # 기본은 꺼져 있다 — 켜려면 EVENT_LOG_ENABLED=true.
@@ -58,18 +67,42 @@ async def lifespan(app: FastAPI):
         events.start()
     # AI 판단을 메모리 링 버퍼에 담는다. 개발용 페이지가 이걸 읽는다.
     ai_log.install()
+    # 접수 단계 계측. 요청 경로는 유한한 링 버퍼에만 쓰고, 파일 쓰기는 종료 시 한 번이다.
+    admission_phases.install(engine)
+    # 명령 단계 계측. 같은 규칙을 따르며 pool checkout/checkin 을 직접 관측한다.
+    command_stages.install(engine)
+    # 목적지가 지정돼 있으면 링 버퍼를 주기적으로 비운다. 종료 때 한 번만 쓰면
+    # 링보다 오래 사는 실행은 앞부분을 잃고도 파일은 멀쩡해 보인다. 쓰기는 별도
+    # thread 에서 하고 요청 경로는 링에만 닿는다.
+    command_stages.start_collection()
+    # 같은 pool 안에서 배경 작업의 동시 점유만 제한한다. 요청 경로는 물리 pool과
+    # 기존 요청 소유권이 관리하므로 별도 permit을 두지 않는다. 총 연결 수는 그대로다.
+    db_work_budget.install(
+        db_work_budget.DbWorkBudget(background=db_work_budget.background_limit(settings))
+    )
 
     # chat-svc REST(journey 조회·run 열기·정산·턴). SSE 풀과 분리한다 — SSE 풀은
     # `validate_security_settings` 가 스트림+복구 수만큼 커넥션을 보장하는 전용
     # 풀이고, 기본 타임아웃도 read=None 이라 REST 에 그대로 쓰면 위험하다.
-    # limits 는 턴당 수 건 + 배경 정산 수준이라 설정으로 빼지 않고 여기 박는다.
+    # 짧은 REST·원본 조회·정산 예약분의 합은 이 풀의 크기 이하다.
     rest_client = None
     client = None
     worker = None
+    # 포트원. 호출 한 번이 길어야 30초라 chat-svc 풀과 타임아웃 성격이 전혀 다르고,
+    # 결제가 느릴 때 대화용 커넥션을 잡아먹으면 안 되므로 풀을 따로 둔다.
+    portone_client: httpx.AsyncClient | None = None
+    if settings.portone_enabled:
+        portone_client = httpx.AsyncClient(
+            timeout=settings.portone_timeout_seconds,
+            limits=httpx.Limits(max_connections=10, max_keepalive_connections=5),
+        )
+    app.state.portone_http = portone_client
     try:
+        app.state.capacity_budgets = CapacityBudgets.from_settings(settings)
+        install_budgets(app.state.capacity_budgets)
         rest_client = httpx.AsyncClient(
             timeout=settings.chat_svc_timeout_seconds,
-            limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
+            limits=httpx.Limits(max_connections=settings.chat_rest_http_max_connections, max_keepalive_connections=min(10, settings.chat_rest_http_max_connections)),
         )
         chat_svc.set_transport(ChatSvcRest(rest_client, settings))
         # 저작 오프닝 음성은 같은 REST 풀로 UUID를 해석하고 성공 결과를 캐시한다.
@@ -80,20 +113,44 @@ async def lifespan(app: FastAPI):
                 "opening audio resolver disabled — VOICE_SERVICE_URL/TOKEN unset; "
                 "UUID openings stream with audioUrl null"
             )
-        worker = FinalizationWorker(AsyncSessionLocal, poll_seconds=settings.call_finalization_poll_seconds)
+        # 커밋된 턴의 저장된 음성 재생도 같은 REST 풀·같은 자격을 쓴다. 이쪽은 캐시하지
+        # 않는다 — 자산 본문은 바이트라 프로세스에 들고 있을 물건이 아니다.
+        voice_delivery = VoiceDeliveryClient(rest_client, settings)
+        app.state.voice_delivery_client = voice_delivery
+        if not voice_delivery.configured:
+            logger.info(
+                "voice replay disabled — VOICE_SERVICE_URL/TOKEN unset; "
+                "turn voice endpoints answer 503"
+            )
+        worker = FinalizationWorker(
+            AsyncSessionLocal, poll_seconds=settings.call_finalization_poll_seconds,
+            control_enabled=role != "http", observers_enabled=role != "control",
+        )
         app.state.call_finalization_worker = worker
         worker.start()
-        client = httpx.AsyncClient(
-            limits=httpx.Limits(
-                max_connections=settings.chat_stream_http_max_connections,
-                max_keepalive_connections=settings.chat_stream_http_max_keepalive_connections,
-            ),
-            timeout=httpx.Timeout(settings.chat_svc_turn_timeout_seconds, read=None),
-        )
-        upstream = ChatSvcUpstream(client, settings)
-        capacity = StreamCapacity(settings.chat_stream_max_concurrent_streams)
-        app.state.chat_stream_upstream = upstream
-        app.state.chat_stream_capacity = capacity
+        if role != "control":
+            client = httpx.AsyncClient(
+                limits=httpx.Limits(
+                    max_connections=settings.chat_stream_http_max_connections,
+                    max_keepalive_connections=settings.chat_stream_http_max_keepalive_connections,
+                ),
+                timeout=httpx.Timeout(settings.chat_svc_turn_timeout_seconds, read=None),
+            )
+            upstream = ChatSvcUpstream(client, settings)
+            capacity = StreamCapacity(
+                settings.chat_stream_max_concurrent_streams,
+                preparing_limit=settings.chat_stream_max_preparing_requests,
+                stream_limit=settings.chat_stream_max_active_streams,
+                relay_limits=(RelayLimits(
+                    max_frames=settings.chat_stream_relay_max_frames,
+                    max_bytes=settings.chat_stream_relay_max_bytes,
+                    max_age_seconds=settings.chat_stream_relay_max_age_seconds,
+                    send_timeout_seconds=settings.chat_stream_relay_send_timeout_seconds,
+                ) if settings.chat_stream_bounded_relay_enabled else None),
+                relay_process_max_bytes=settings.chat_stream_relay_process_max_bytes,
+            )
+            app.state.chat_stream_upstream = upstream
+            app.state.chat_stream_capacity = capacity
 
         yield
     finally:
@@ -107,13 +164,28 @@ async def lifespan(app: FastAPI):
             finally:
                 try:
                     chat_svc.set_transport(None)
+                    install_budgets(None)
                     if rest_client is not None:
                         await rest_client.aclose()
                 finally:
                     try:
                         await events.stop()
                     finally:
-                        await engine.dispose()
+                        try:
+                            if portone_client is not None:
+                                await portone_client.aclose()
+                        finally:
+                            try:
+                                admission_phases.drain_on_shutdown()
+                            finally:
+                                try:
+                                    # 수집기를 먼저 멈춰 마지막 배출의 기록자가
+                                    # 하나만 남게 한다.
+                                    # 멈춤이 취소로 끝나도 최종 표지는 남긴다.
+                                    await command_stages.stop_and_drain()
+                                finally:
+                                    db_work_budget.install(None)
+                                    await engine.dispose()
 
 
 def create_app() -> FastAPI:
@@ -148,7 +220,13 @@ def create_app() -> FastAPI:
             expose_headers=["X-Request-Id", "X-Chat-Turn-Id"],
         )
 
-    app.include_router(api_router)
+    from app.api.routes.internal_capacity import router as capacity_router
+    app.include_router(capacity_router)
+    if getattr(settings, "api_process_role", "combined") == "control":
+        from app.api.routes.health import router as health_router
+        app.include_router(health_router)
+    else:
+        app.include_router(api_router)
 
     return app
 

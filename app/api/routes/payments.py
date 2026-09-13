@@ -1,0 +1,418 @@
+"""포트원 결제 라우트.
+
+## 경로 순서에 주의
+
+`/payments/billing/...` 을 `/payments/{order_id}` **보다 먼저** 선언한다. FastAPI 는
+선언 순서로 매칭하므로 반대로 두면 "billing" 이 주문번호로 잡혀 빌링 라우트가
+영영 안 열린다.
+
+## 인증이 없는 라우트는 하나뿐이다
+
+`/portone/webhook` 만 우리 JWT 없이 열려 있다. 포트원 서버가 부르기 때문이고,
+대신 **웹훅 서명으로 인증한다**(`portone/webhook_signature.py`). 여기서 서명 검증을
+빼면 누구나 임의의 결제 성공을 밀어 넣을 수 있다.
+
+나이스페이 때 있던 `/nicepay/return` 은 사라졌다. 포트원은 결제 결과를 우리 서버로
+POST 하지 않는다 — 클라이언트가 `/{order_id}/complete` 를 부르고, 서버는 그 말을
+믿지 않고 포트원에 직접 조회한다. 그래서 이 라우트는 **로그인한 본인만** 부를 수
+있고, 남의 주문번호를 넣어도 자기 것이 아니면 404 다.
+"""
+
+from __future__ import annotations
+
+import logging
+
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import get_required_member_id
+from app.api.schemas.payment import (
+    BillingChargeRequest,
+    BillingKeyItem,
+    BillingKeyListResponse,
+    BillingKeyRegisterRequest,
+    CancelPaymentRequest,
+    PaymentResponse,
+    PreparePaymentRequest,
+    PreparePaymentResponse,
+)
+from app.config import Settings, get_settings
+from app.db.session import get_db
+from app.models.credit.payment import Payment
+from app.models.member.member import Member
+from app.services.credit import get_balance
+from app.services.payment import (
+    BillingKeyNotFound,
+    PaymentAmountMismatch,
+    PaymentConflict,
+    cancel_payment,
+    charge_with_billing_key,
+    complete_payment,
+    create_order,
+    expire_billing_key,
+    get_member_order,
+    get_package,
+    handle_webhook,
+    list_billing_keys,
+    register_billing_key,
+)
+from app.services.payment.portone.client import PortOneClient
+from app.services.payment.portone.errors import (
+    PortOneApiError,
+    PortOneNotConfigured,
+    PortOneTransportError,
+)
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter(prefix="/api/v1/payments", tags=["payments"])
+
+
+def get_portone_client(request: Request) -> PortOneClient:
+    """lifespan 이 만들어 둔 공유 클라이언트를 쓴다. 없으면 일회용으로 연다.
+
+    시크릿이 없으면 여기서 503 으로 끊는다 — 결제는 "설정이 없으면 조용히 넘어가는"
+    기능이 아니다.
+    """
+    settings = get_settings()
+    if not settings.portone_enabled:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="결제가 설정되지 않았습니다.",
+        )
+    client: httpx.AsyncClient | None = getattr(request.app.state, "portone_http", None)
+    return PortOneClient(settings, client)
+
+
+def require_billing_channel() -> None:
+    """정기결제 계약이 아직이면 여기서 끊는다.
+
+    단건 결제와 **계약이 따로 돌기** 때문에, 단건만 열린 시점이 실제로 존재한다.
+    그때 정기결제를 단건 채널로 대신 열면 포트원이 거절하고 사용자에게는
+    "카드 등록이 중단되었습니다" 로만 보인다 — 우리 쪽에서 먼저 끊고 이유를 말한다.
+    """
+    if not get_settings().portone_billing_enabled:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="정기결제는 아직 준비되지 않았습니다.",
+        )
+
+
+def _payment_response(payment: Payment) -> PaymentResponse:
+    granted = int(payment.granted_paid_credit or 0) + int(payment.granted_bonus_credit or 0)
+    return PaymentResponse(
+        order_id=payment.order_no,
+        status=payment.status,
+        amount=int(payment.amount) if payment.amount is not None else None,
+        goods_name=payment.goods_name,
+        pay_method=payment.pay_method,
+        receipt_url=payment.receipt_url,
+        result_code=payment.result_code,
+        result_msg=payment.result_msg,
+        approved_at=payment.approved_at,
+        cancelled_at=payment.cancelled_at,
+        cancelled_amount=payment.cancelled_amount,
+        granted_credit=granted or None,
+    )
+
+
+# ── 빌링(정기결제) ────────────────────────────────────────────────
+# `/{order_id}` 보다 먼저 선언한다(모듈 설명 참고).
+
+
+@router.get("/billing/keys", response_model=BillingKeyListResponse)
+async def billing_keys(
+    db: AsyncSession = Depends(get_db),
+    member_id: int = Depends(get_required_member_id),
+):
+    rows = await list_billing_keys(db, member_id)
+    return BillingKeyListResponse(
+        items=[
+            BillingKeyItem(
+                id=r.id,
+                card_name=r.card_name,
+                masked_card_no=r.masked_card_no,
+                created_at=r.created_at,
+            )
+            for r in rows
+        ]
+    )
+
+
+@router.post(
+    "/billing/keys",
+    response_model=BillingKeyItem,
+    status_code=201,
+    dependencies=[Depends(require_billing_channel)],
+)
+async def create_billing_key(
+    body: BillingKeyRegisterRequest,
+    db: AsyncSession = Depends(get_db),
+    member_id: int = Depends(get_required_member_id),
+    client: PortOneClient = Depends(get_portone_client),
+):
+    """클라이언트 SDK 가 발급받아 온 빌링키를 확인하고 등록한다.
+
+    카드정보는 이 서버를 지나가지 않는다 — 앱이 포트원에 직접 넘긴다.
+    """
+    try:
+        row = await register_billing_key(
+            db, client, member_id=member_id, billing_key=body.billing_key
+        )
+    except BillingKeyNotFound as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except PortOneApiError:
+        # 우리 상점의 빌링키가 아니거나 이미 삭제됐다. 자세히 알려 줄 것이 없다.
+        raise HTTPException(status_code=400, detail="등록할 수 없는 결제수단입니다.")
+    except PortOneTransportError:
+        raise HTTPException(status_code=502, detail="결제사와 통신하지 못했습니다.")
+    return BillingKeyItem(
+        id=row.id,
+        card_name=row.card_name,
+        masked_card_no=row.masked_card_no,
+        created_at=row.created_at,
+    )
+
+
+@router.delete("/billing/keys/{billing_key_id}", status_code=204)
+async def delete_billing_key(
+    billing_key_id: int,
+    db: AsyncSession = Depends(get_db),
+    member_id: int = Depends(get_required_member_id),
+    client: PortOneClient = Depends(get_portone_client),
+):
+    try:
+        await expire_billing_key(
+            db, client, member_id=member_id, billing_key_id=billing_key_id
+        )
+    except BillingKeyNotFound:
+        raise HTTPException(status_code=404, detail="등록된 결제수단이 아닙니다.")
+    return Response(status_code=204)
+
+
+@router.post(
+    "/billing/charge",
+    response_model=PaymentResponse,
+    dependencies=[Depends(require_billing_channel)],
+)
+async def billing_charge(
+    body: BillingChargeRequest,
+    db: AsyncSession = Depends(get_db),
+    member_id: int = Depends(get_required_member_id),
+    client: PortOneClient = Depends(get_portone_client),
+    settings: Settings = Depends(get_settings),
+):
+    """등록된 빌링키로 결제창 없이 바로 충전한다."""
+    package = await get_package(db, body.credit_package_id)
+    if package is None:
+        raise HTTPException(status_code=404, detail="크레딧 패키지를 찾을 수 없습니다.")
+    try:
+        payment = await charge_with_billing_key(
+            db,
+            client,
+            settings,
+            member_id=member_id,
+            billing_key_id=body.billing_key_id,
+            package=package,
+            customer_email=await db.scalar(
+                select(Member.email).where(Member.id == member_id)
+            ),
+        )
+    except BillingKeyNotFound:
+        raise HTTPException(status_code=404, detail="등록된 결제수단이 아닙니다.")
+    except PortOneTransportError:
+        # 결제됐는지 모른다. 주문은 APPROVING 으로 남아 웹훅이 정리한다.
+        raise HTTPException(status_code=502, detail="결제 결과를 확인하지 못했습니다.")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return _payment_response(payment)
+
+
+# ── 웹훅 ──────────────────────────────────────────────────────────
+# `/{order_id}` 보다 먼저 선언한다 — "portone" 이 주문번호로 잡히면 안 된다.
+
+
+@router.post("/portone/webhook")
+async def portone_webhook(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    client: PortOneClient = Depends(get_portone_client),
+    settings: Settings = Depends(get_settings),
+):
+    """포트원 결제 상태 통지.
+
+    **무슨 일이 있어도 200 을 돌려준다.** 우리 처리 실패로 5xx 를 내면 포트원이
+    계속 재전송하는데, 재전송으로 고쳐질 실패가 아니다. 받은 사실은
+    `payment_webhook` 에 남으므로 나중에 다시 처리할 수 있다.
+
+    본문을 **파싱하지 않고 바이트 그대로** 넘긴다 — 서명이 원문에 대해 계산되므로
+    여기서 dict 로 바꿨다가 다시 직렬화하면 검증이 100% 실패한다.
+    """
+    ok = Response(content="OK", media_type="text/plain;charset=utf-8")
+    body = await request.body()
+    try:
+        result = await handle_webhook(
+            db, settings, client, body=body, headers=request.headers
+        )
+        logger.info("portone webhook handled: %s", result)
+    except Exception:
+        logger.exception("portone webhook 처리에 실패했다 — 기록은 남아 있다")
+    return ok
+
+
+# ── 일반 결제 ─────────────────────────────────────────────────────
+
+
+@router.post("/prepare", response_model=PreparePaymentResponse)
+async def prepare(
+    body: PreparePaymentRequest,
+    db: AsyncSession = Depends(get_db),
+    member_id: int = Depends(get_required_member_id),
+    client: PortOneClient = Depends(get_portone_client),
+    settings: Settings = Depends(get_settings),
+):
+    """주문을 만들고 결제창에 넘길 값을 낸다. 금액은 서버가 정한다.
+
+    금액을 포트원에도 **사전등록**한다. 그래야 결제창이 다른 금액으로 요청했을 때
+    돈이 빠지기 전에 포트원이 거절한다.
+    """
+    if not settings.portone_redirect_url.strip():
+        raise HTTPException(
+            status_code=503, detail="결제 redirectUrl 이 설정되지 않았습니다."
+        )
+    if not client.channel_key:
+        raise HTTPException(status_code=503, detail="결제 채널이 설정되지 않았습니다.")
+
+    package = await get_package(db, body.credit_package_id)
+    if package is None:
+        raise HTTPException(status_code=404, detail="크레딧 패키지를 찾을 수 없습니다.")
+    try:
+        payment = await create_order(db, member_id=member_id, package=package)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    await db.commit()
+
+    order_id = payment.order_no or ""
+    amount = int(payment.amount or 0)
+    currency = payment.currency or "KRW"
+    try:
+        await client.pre_register_payment(
+            payment_id=order_id, total_amount=amount, currency=currency
+        )
+    except PortOneTransportError:
+        raise HTTPException(status_code=502, detail="결제사와 통신하지 못했습니다.")
+    except PortOneApiError:
+        logger.exception("portone pre-register 실패 order=%s", order_id)
+        raise HTTPException(status_code=502, detail="결제를 준비하지 못했습니다.")
+
+    buyer = (
+        await db.execute(
+            select(Member.email, Member.nickname).where(Member.id == member_id)
+        )
+    ).first()
+
+    return PreparePaymentResponse(
+        store_id=client.store_id,
+        channel_key=client.channel_key,
+        billing_channel_key=client.billing_channel_key or None,
+        payment_id=order_id,
+        order_name=payment.goods_name or "",
+        total_amount=amount,
+        currency=currency,
+        redirect_url=settings.portone_redirect_url.strip(),
+        customer_email=buyer.email if buyer else None,
+        customer_name=buyer.nickname if buyer else None,
+    )
+
+
+@router.get("/{order_id}", response_model=PaymentResponse)
+async def payment_detail(
+    order_id: str,
+    db: AsyncSession = Depends(get_db),
+    member_id: int = Depends(get_required_member_id),
+):
+    payment = await get_member_order(db, member_id=member_id, order_no=order_id)
+    if payment is None:
+        raise HTTPException(status_code=404, detail="결제 내역을 찾을 수 없습니다.")
+    return _payment_response(payment)
+
+
+@router.post("/{order_id}/complete", response_model=PaymentResponse)
+async def complete(
+    order_id: str,
+    db: AsyncSession = Depends(get_db),
+    member_id: int = Depends(get_required_member_id),
+    client: PortOneClient = Depends(get_portone_client),
+    settings: Settings = Depends(get_settings),
+):
+    """결제창이 닫힌 뒤 클라이언트가 부르는 자리. 여기서 확정까지 끝낸다.
+
+    클라이언트가 보내는 것은 주문번호 하나뿐이고, 그마저도 **자기 주문이어야** 한다.
+    금액·성공 여부는 전부 포트원에 직접 물어 확인한다.
+
+    이 호출을 못 해도 결제가 사라지지 않는다 — 웹훅이 같은 일을 한다. 그래서 앱이
+    죽거나 네트워크가 끊겨도 크레딧은 결국 들어간다.
+    """
+    owned = await get_member_order(db, member_id=member_id, order_no=order_id)
+    if owned is None:
+        raise HTTPException(status_code=404, detail="결제 내역을 찾을 수 없습니다.")
+
+    try:
+        payment = await complete_payment(db, client, settings, order_id=order_id)
+    except PaymentAmountMismatch:
+        logger.exception("portone complete amount mismatch order=%s", order_id)
+        raise HTTPException(status_code=400, detail="결제 금액이 올바르지 않습니다.")
+    except PaymentConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except PortOneTransportError:
+        raise HTTPException(status_code=502, detail="결제 결과를 확인하지 못했습니다.")
+    except PortOneNotConfigured:
+        raise HTTPException(status_code=503, detail="결제가 설정되지 않았습니다.")
+    return _payment_response(payment)
+
+
+@router.post("/{order_id}/cancel", response_model=PaymentResponse)
+async def cancel(
+    order_id: str,
+    body: CancelPaymentRequest,
+    db: AsyncSession = Depends(get_db),
+    member_id: int = Depends(get_required_member_id),
+    client: PortOneClient = Depends(get_portone_client),
+    settings: Settings = Depends(get_settings),
+):
+    """본인 결제를 취소한다.
+
+    **적립된 크레딧이 그대로 남아 있을 때만 허용한다.** 이 가드가 없으면 300개를
+    사서 다 쓰고 환불받는 길이 열린다 — 회수는 잔액 0 에서 멈추므로 그대로 공짜가
+    된다. 일부라도 썼으면 고객센터를 거치게 한다(사람이 판단할 문제다).
+    """
+    payment = await get_member_order(db, member_id=member_id, order_no=order_id)
+    if payment is None:
+        raise HTTPException(status_code=404, detail="결제 내역을 찾을 수 없습니다.")
+
+    granted = int(payment.granted_paid_credit or 0) + int(payment.granted_bonus_credit or 0)
+    total, _paid, _free = await get_balance(db, member_id)
+    if total < granted:
+        raise HTTPException(
+            status_code=409,
+            detail="이미 사용한 크레딧이 있어 자동 취소할 수 없습니다. 고객센터로 문의해 주세요.",
+        )
+
+    try:
+        payment = await cancel_payment(
+            db,
+            client,
+            settings,
+            payment=payment,
+            reason=body.reason,
+            cancel_amount=body.cancel_amount,
+        )
+    except PaymentConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except PortOneApiError as exc:
+        raise HTTPException(status_code=400, detail=exc.message or "취소에 실패했습니다.")
+    except PortOneTransportError:
+        raise HTTPException(status_code=502, detail="결제사와 통신하지 못했습니다.")
+    return _payment_response(payment)

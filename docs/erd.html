@@ -160,6 +160,14 @@ a { color: var(--accent); }
 </style>
 </head>
 <body>
+<section style="margin:24px;padding:20px;border:2px solid #5B54D9;border-radius:12px">
+<h2>061 — Character Stage Consolidation</h2>
+<p>현재 단계의 기준 테이블은 <code>character_stage</code>입니다. chapter 정보를 통합하며 <code>display_name</code>과 <code>title</code>은 각각 유지합니다.</p>
+<p><code>character → character_stage → character_clip / character_stage_intro_page</code><br>
+단계 미디어는 <code>character_media.character_stage_id</code>로 연결합니다. 회원 진행은 <code>member_character.cleared_stage_count</code>로 저장합니다.</p>
+<p>기존 chapter UUID는 <code>stage_uid</code>로 보존합니다. 정산 테이블은 <code>member_stage_settlement</code>입니다. 아래 ERD v2는 통합 이전의 기록입니다. 현재 설계와 전환 절차는 <a href="stage-consolidation.md">Stage Consolidation</a> 및 <a href="schema.sql">DDL의 062 부록</a>을 참조하세요.</p>
+</section>
+
 <div class="wrap">
 
 <header class="doc">
@@ -355,22 +363,27 @@ a { color: var(--accent); }
   </div>
 </div>
 
-<h3>Durable finalization · migration 059</h3>
-<p class="section-sub">아래 두 테이블은 api-svc가 소유하는 런타임 상태입니다. 통화와 run의 연결은 내부 정산에만 사용하며 공개 통화 재개 계약은 추가하지 않습니다. 콘텐츠 seed에는 포함하지 않습니다.</p>
+<h3>Durable lifecycle · migrations 059, 060, 063–065, 070</h3>
+<p class="section-sub">아래 두 테이블과 <code>chat_stream_turn</code>의 복구 스케줄은 api-svc가 소유하는 런타임 상태입니다. 통화와 run의 연결은 내부 정산에만 사용하며 공개 통화 재개 계약은 추가하지 않습니다. 콘텐츠 seed에는 포함하지 않습니다.</p>
 <div class="erd-grid">
   <div class="tbl is-new">
     <div class="tname">chat_run_finalization</div>
     <ul class="cols">
       <li class="pk"><span class="cname">run_id</span><span class="ctype">VARCHAR(128) PK</span></li>
       <li class="fk"><span class="cname">member_id · character_id</span><span class="ctype">FK · CASCADE</span></li>
-      <li><span class="cname">chapter_uid · affinity_base</span><span class="ctype">UUID · JSONB</span></li>
+      <li><span class="cname">stage_uid · affinity_base</span><span class="ctype">UUID · JSONB</span></li>
       <li><span class="cname">state · force_finalize</span><span class="ctype">idle / pending / running / succeeded · BOOL</span></li>
       <li><span class="cname">close_without_settlement</span><span class="ctype">BOOL DEFAULT false</span></li>
       <li><span class="cname">request_version · claimed_version</span><span class="ctype">INT · INT NULL</span></li>
-      <li><span class="cname">requested_turn_no · attempt_count</span><span class="ctype">INT NULL · INT</span></li>
+      <li><span class="cname">requested_turn_no · attempt_count · failure_count</span><span class="ctype">INT NULL · INT · INT</span></li>
       <li><span class="cname">available_at · lease_until</span><span class="ctype">TIMESTAMPTZ</span></li>
       <li><span class="cname">lease_token · last_error_code</span><span class="ctype">UUID · VARCHAR(64)</span></li>
       <li><span class="cname">settlement</span><span class="ctype">JSONB NULL</span></li>
+      <li class="added"><span class="cname">lifecycle_operation_id · lifecycle_command_kind</span><span class="ctype">VARCHAR(128) UNIQUE NULL · VARCHAR(32) NULL</span></li>
+      <li class="added"><span class="cname">lifecycle_request · lifecycle_result_digest</span><span class="ctype">JSONB NULL · VARCHAR(64) NULL</span></li>
+      <li class="added"><span class="cname">lifecycle_dispatched_at · lifecycle_applied_at</span><span class="ctype">TIMESTAMPTZ NULL</span></li>
+      <li class="added"><span class="cname">lifecycle_ack_pending_token · lifecycle_acknowledged_at</span><span class="ctype">UUID NULL · TIMESTAMPTZ NULL</span></li>
+      <li class="added"><span class="cname">lifecycle_completion_payload · lifecycle_received_at</span><span class="ctype">JSONB NULL · TIMESTAMPTZ NULL (migration 076); 수신 결과를 정산까지 보존</span></li>
       <li><span class="cname">created_at · updated_at · completed_at</span><span class="ctype">TIMESTAMPTZ</span></li>
     </ul>
     <p class="tnote">DB 시각으로 lease를 획득하고 token을 확인한 작업자만 결과를 반영합니다. run별 원장·호감도·진행·완료 캐시는 한 트랜잭션에서 반영합니다. 자동 정산 완료만으로 통화를 종료하지 않습니다.</p>
@@ -380,15 +393,52 @@ a { color: var(--accent); }
     <ul class="cols">
       <li class="pk"><span class="cname">call_id</span><span class="ctype">PK / FK → video_chatting.id · CASCADE</span></li>
       <li class="fk"><span class="cname">run_id</span><span class="ctype">UNIQUE NULL / FK → chat_run_finalization.run_id</span></li>
+      <li><span class="cname">session_idempotency_key · session_request</span><span class="ctype">VARCHAR(64) UNIQUE NULL · JSONB NULL</span></li>
+      <li><span class="cname">session_requested_at · session_available_at</span><span class="ctype">TIMESTAMPTZ NULL · TIMESTAMPTZ</span></li>
+      <li><span class="cname">session_claim_token · session_claim_until</span><span class="ctype">UUID NULL · TIMESTAMPTZ NULL</span></li>
+      <li><span class="cname">session_attempt_count · session_failure_count</span><span class="ctype">INT · INT DEFAULT 0</span></li>
+      <li><span class="cname">session_last_error_code · end_reason</span><span class="ctype">VARCHAR(64) NULL · VARCHAR(32) NULL</span></li>
       <li><span class="cname">end_requested_at · completed_at</span><span class="ctype">TIMESTAMPTZ NULL</span></li>
       <li class="fk"><span class="cname">call_end_history_id</span><span class="ctype">FK → chatting_history.id · SET NULL</span></li>
       <li><span class="cname">created_at</span><span class="ctype">TIMESTAMPTZ</span></li>
     </ul>
-    <p class="tnote">확인된 run에 대해서만 명시적 종료 요청을 수락합니다. 종료 시각과 call_end 마커 시각은 같으며, 같은 통화의 재시도는 저장된 결과를 반환합니다.</p>
+    <p class="tnote">통화별 생성 키와 요청 본문을 고정하고 제한된 실행기가 미완료 생성을 회수합니다. 생성 전 빈 통화는 run 없이 종료하며, 이미 시작된 요청은 동일 키로 연결한 뒤 종료합니다. FREE_CHAT은 원격 종료와 이력을 확인한 뒤 정산 없이 완료합니다. 종료 시각과 call_end 마커 시각은 같고 재시도는 같은 결과를 반환합니다.</p>
+  </div>
+  <div class="tbl is-changed">
+    <div class="tname">chat_stream_turn <span class="status s-new">복구 스케줄 추가</span></div>
+    <ul class="cols">
+      <li class="pk"><span class="cname">id</span><span class="ctype">VARCHAR(36) PK</span></li>
+      <li class="fk"><span class="cname">member_id · character_id</span><span class="ctype">FK · pair scope</span></li>
+      <li><span class="cname">status</span><span class="ctype">pending / streaming / completed / failed</span></li>
+      <li class="added"><span class="cname">reconcile_available_at</span><span class="ctype">TIMESTAMPTZ NOT NULL DEFAULT now()</span></li>
+      <li class="added"><span class="cname">reconcile_claim_token · reconcile_lease_until</span><span class="ctype">UUID NULL · TIMESTAMPTZ NULL · paired</span></li>
+      <li class="added"><span class="cname">reconcile_miss_count</span><span class="ctype">INT NOT NULL DEFAULT 0 · CHECK ≥ 0</span></li>
+    </ul>
+    <p class="tnote">미완료 참조를 예정 시각 순으로 제한된 묶음만 claim합니다. token과 lease가 함께 있어야 하며, 결과 반영은 claim과 턴 신원을 다시 확인합니다. 회원·캐릭터별 미완료 partial index는 프로세스 수와 무관한 적체 상한을 집계하고, pair/run due index는 전체 스캔 없이 복구 대상을 찾습니다.</p>
   </div>
 </div>
 <p class="section-sub"><code>chat_stream_turn.video_chatting_id</code>는 nullable FK로 <code>video_chatting.id</code>를 참조합니다(ON DELETE SET NULL, index 포함). 원격 run 생성 전 통화를 고정하여 늦게 도착한 응답이 새 통화에 연결되지 않도록 합니다. 동일 회원·캐릭터의 종료·정산·새 통화·abandon은 공통 잠금 순서를 사용합니다.</p>
 <p class="section-sub">migration 060은 <code>chat_stream_turn.user_message_fingerprint VARCHAR(64)</code>를 추가합니다. 새 요청은 Chat과 동일하게 공백을 정규화한 식별값을 보관하고 <code>user_message</code>에는 빈 문자열을 저장합니다. 이전 요청의 본문 비교는 유지합니다. 참조나 식별값이 저장된 뒤에는 단순 downgrade로 연결 정보를 삭제할 수 없습니다.</p>
+<p class="section-sub">migration 065는 기존 미완료 참조를 즉시 복구 대상으로 두고, 이후 조회 실패를 1·2·4·8·16·30초 간격으로 연기합니다. 대상이 지정된 조회는 backoff를 기다리지 않지만 활성 lease는 침범하지 않습니다. claim이 남아 있거나 구 reader가 스케줄 컬럼을 이해하지 못하는 상태에서는 downgrade하지 않습니다.</p>
+
+<p class="section-sub">migration 070은 고정 명령·완료 digest·ACK 재시도 의도를 기존 run 행에 저장합니다. Chat 접수와 사업 효과 완료를 구분하며, 완료 반영과 중복 방지·ACK 의도는 같은 트랜잭션에서 커밋합니다. ACK 전 downgrade를 거절하고 ACK 후에는 요청 본문을 비웁니다.</p>
+
+<h3>Canonical event receipts · migration 071</h3>
+<div class="erd-grid"><div class="tbl is-new">
+<div class="tname">chat_run_event_receipt</div>
+<ul class="cols">
+<li class="pk"><span class="cname">event_id</span><span class="ctype">VARCHAR(128) PK</span></li>
+<li><span class="cname">chat_run_control_projection</span><span class="ctype">run_id PK/FK; latest scalar stateVersion + digest; contiguous applied_through_turn; completion fence</span></li>
+<li><span class="cname">chat_stream_turn.recovery_owner_version</span><span class="ctype">Nullable INT = 1; rollback-safe due ownership</span></li>
+<li><span class="cname">chat_stream_turn.reconcile_error_code / reconcile_quarantined_at</span><span class="ctype">Bounded recovery backoff and explicit quarantine; partial due indexes</span></li>
+<li><span class="cname">chat_stream_turn.committed_turn_no</span><span class="ctype">Nullable BIGINT; durable consumed-turn retry fence</span></li>
+<li><span class="cname">run_id · job_id · attempt · terminal_event_id</span><span class="ctype">Exact canonical reference; generation tuple UNIQUE</span></li>
+<li><span class="cname">state_version · turn_no · schema_version · digest</span><span class="ctype">BIGINT / VARCHAR(64)</span></li>
+<li><span class="cname">state · error_code · payload</span><span class="ctype">deferred / applied / quarantined; bounded JSONB metadata</span></li>
+<li><span class="cname">applied_at · next_due · ack_pending</span><span class="ctype">TIMESTAMPTZ / BOOLEAN</span></li>
+<li><span class="cname">claim_token · claim_until</span><span class="ctype">VARCHAR(128) / TIMESTAMPTZ; both null or both set</span></li>
+</ul><p class="tnote">History references, terminal state and ACK intent commit atomically. ACK compacts payload; immutable identity remains. Unsupported facts stay deferred and unacknowledged.</p>
+</div></div>
 
 <!-- ═══════ 4. 쇼츠 ═══════ -->
 <h2><span class="section-no">4</span>쇼츠 Shorts</h2>

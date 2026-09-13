@@ -790,15 +790,15 @@ def _install_chat_client(monkeypatch, handler):
 
 
 @pytest.mark.parametrize(
-    ("character_slug", "chapter_slug"),
+    ("character_slug", "stage_slug"),
     [
         (None, None),
         ("duplicate-slug", "duplicate-slug"),
         ("changed-character-slug", "changed-chapter-slug"),
     ],
 )
-async def test_ensure_run_uses_uid_paths_chapter_uid_and_trusted_user_header(
-    monkeypatch, character_slug, chapter_slug
+async def test_ensure_run_uses_uid_paths_stage_uid_and_trusted_user_header(
+    monkeypatch, character_slug, stage_slug
 ):
     requests: list[httpx.Request] = []
 
@@ -813,7 +813,7 @@ async def test_ensure_run_uses_uid_paths_chapter_uid_and_trusted_user_header(
                     "chapters": [
                         {
                             "chapterUid": str(CHAPTER_UID),
-                            "chapterSlug": chapter_slug,
+                            "chapterSlug": stage_slug,
                             "status": "AVAILABLE",
                             "activeRunId": None,
                         }
@@ -842,7 +842,7 @@ async def test_ensure_run_uses_uid_paths_chapter_uid_and_trusted_user_header(
     monkeypatch.setattr(
         chat_svc,
         "_next_chapter",
-        lambda *args: _async_value(chat_svc._NextChapter(str(CHAPTER_UID), None)),
+        lambda *args: _async_value(chat_svc._NextStage(str(CHAPTER_UID), None)),
     )
 
     run_id = await chat_svc.ensure_run(7, 91, CHARACTER_UID)
@@ -865,7 +865,7 @@ async def test_ensure_run_uses_uid_paths_chapter_uid_and_trusted_user_header(
         "voiceId": voice_id,
         "userDisplayName": "김도키",
     }
-    for metadata in (character_slug, chapter_slug):
+    for metadata in (character_slug, stage_slug):
         if metadata:
             assert all(metadata not in str(request.url) for request in requests)
     assert all(str(91) not in request.url.path for request in requests)
@@ -920,7 +920,7 @@ async def test_uid_failures_do_not_retry_with_slug_or_ledger_id(
     monkeypatch.setattr(
         chat_svc,
         "_next_chapter",
-        lambda *args: _async_value(chat_svc._NextChapter(str(CHAPTER_UID), None)),
+        lambda *args: _async_value(chat_svc._NextStage(str(CHAPTER_UID), None)),
     )
 
     assert await chat_svc.ensure_run(7, 91, CHARACTER_UID) is None

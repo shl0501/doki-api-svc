@@ -4,7 +4,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 
-ConsentSource = Literal["ios", "web"]
+ConsentSource = Literal["ios", "android", "web"]
 
 
 class ConsentAcceptRequest(BaseModel):

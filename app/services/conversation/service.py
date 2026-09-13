@@ -26,13 +26,16 @@ from app.services.chat_stream.retrieval import (
     GenerationCache,
     HistoryMessage,
     hydrate_history,
+    hydrate_history_page,
     reconcile_turns,
 )
 from app.services.common.cursor import encode_cursor
+from app.services.common import command_stages
 from app.services.conversation import finalization, finalization_worker
 from app.services.conversation.timeline import logical_time, logical_time_sql
 from app.services.member import guest_limits
 from app.services.observability import events
+from app.services.observability.request_context import current_request_id
 from app.services.storage import s3 as storage
 
 logger = logging.getLogger(__name__)
@@ -106,9 +109,10 @@ async def list_conversations(db: AsyncSession, member_id: int) -> list[dict]:
     # Authentication may have opened a read transaction on the request session.
     # Close it before the finite Chat lookup; retrieval uses its own short DB units.
     await db.commit()
-    await reconcile_turns(
-        session_factory, member_id=member_id, strict=True, cache=retrieval_cache
-    )
+    if not get_settings().chat_event_driven_recovery_enabled:
+        await reconcile_turns(
+            session_factory, member_id=member_id, strict=False, cache=retrieval_cache
+        )
     rooms = list(
         await db.scalars(
             select(ChattingRoom)
@@ -156,12 +160,12 @@ async def list_conversations(db: AsyncSession, member_id: int) -> list[dict]:
             latest_rows.append(last)
     await db.commit()
     if latest_rows:
-        hydrated = await hydrate_history(
-            session_factory,
-            latest_rows,
-            member_id=member_id,
-            cache=retrieval_cache,
-        )
+        if get_settings().chat_event_driven_recovery_enabled:
+            hydrated = await hydrate_history_page(session_factory, latest_rows, member_id=member_id)
+        else:
+            hydrated = await hydrate_history(
+                session_factory, latest_rows, member_id=member_id, cache=retrieval_cache,
+            )
         previews = {row.id: row.content for row in hydrated}
         for conversation, latest in zip(
             (item for item in out if item["last_message_at"] is not None), latest_rows
@@ -183,13 +187,14 @@ async def list_messages(
     session_factory = async_sessionmaker(db.bind, expire_on_commit=False)
     retrieval_cache: GenerationCache = {}
     await db.commit()
-    await reconcile_turns(
-        session_factory,
-        member_id=member_id,
-        character_id=character_id,
-        strict=True,
-        cache=retrieval_cache,
-    )
+    if not get_settings().chat_event_driven_recovery_enabled:
+        await reconcile_turns(
+            session_factory,
+            member_id=member_id,
+            character_id=character_id,
+            strict=False,
+            cache=retrieval_cache,
+        )
     room = await _room_for(db, member_id, character_id)
     if cursor_id is not None:
         if room is None:
@@ -240,12 +245,19 @@ async def list_messages(
         )
     rows.reverse()  # 표시용 오름차순(오래된→최근)
     await db.commit()
-    hydrated = await hydrate_history(
-        session_factory,
-        rows,
-        member_id=member_id,
-        cache=retrieval_cache,
-    )
+    if get_settings().chat_history_batch_enabled or get_settings().chat_event_driven_recovery_enabled:
+        hydrated = await hydrate_history_page(
+            session_factory,
+            rows,
+            member_id=member_id,
+        )
+    else:
+        hydrated = await hydrate_history(
+            session_factory,
+            rows,
+            member_id=member_id,
+            cache=retrieval_cache,
+        )
     return hydrated, next_cursor
 
 
@@ -337,13 +349,17 @@ async def start_call(
         )
         .limit(1)
     )
-    if cleanup_pending:
+    session_cleanup_pending = await finalization.pending_session_cleanup_call_id(
+        db, member_id=member_id, character_id=character_id
+    )
+    if cleanup_pending or session_cleanup_pending:
         await db.commit()
         ready = await finalization_worker.wait_for_pair(
             async_sessionmaker(db.bind, expire_on_commit=False),
             member_id=member_id,
             character_id=character_id,
             timeout_seconds=get_settings().chat_svc_turn_timeout_seconds,
+            purpose="session",
         )
         if not ready:
             raise _settlement_unavailable()
@@ -380,15 +396,16 @@ async def start_call(
             return existing
         if intent is not None and intent.run_id is not None:
             old_run = await db.get(ChatRunFinalization, intent.run_id)
-            from app.models.character.character_chapter import CharacterChapter
+            from app.models.character.character_stage import CharacterStage
 
             chapter = await db.scalar(
-                select(CharacterChapter).where(
-                    CharacterChapter.character_id == character_id,
-                    CharacterChapter.chapter_uid == old_run.chapter_uid,
+                select(CharacterStage).where(
+                    CharacterStage.character_id == character_id,
+                    CharacterStage.stage_uid == old_run.stage_uid,
                 )
             )
             if chapter is not None and chapter.turn_limit is None:
+                intent.end_reason = "ABANDONED_REENTRY"
                 existing.status = "ended"
                 existing.ended_at = datetime.now(timezone.utc)
                 await finalization.request_exact_run_cleanup(db, run_id=old_run.run_id)
@@ -406,6 +423,7 @@ async def start_call(
                     member_id=member_id,
                     character_id=character_id,
                     timeout_seconds=get_settings().chat_svc_turn_timeout_seconds,
+                    purpose="session",
                 )
                 if not ready:
                     raise _settlement_unavailable()
@@ -475,6 +493,12 @@ async def abandon_call(db: AsyncSession, *, member_id: int, call_id: int) -> Non
     run_id = intent.run_id if intent and character and character.chat_enabled else None
     call.ended_at = datetime.now(timezone.utc)
     call.status = "ended"
+    if intent is not None:
+        intent.end_reason = "ABANDONED_REENTRY"
+        if intent.run_id is None:
+            intent.end_requested_at = call.ended_at
+            if intent.session_requested_at is None:
+                intent.completed_at = call.ended_at
     if run_id:
         await finalization.request_exact_run_cleanup(db, run_id=run_id)
     await db.commit()
@@ -485,10 +509,32 @@ def _settlement_unavailable():
         503,
         detail={
             "code": "CHAT_SETTLEMENT_UNAVAILABLE",
+            "retryable": True,
             "message": "통화 결과를 아직 확인할 수 없습니다. 잠시 후 다시 시도해 주세요.",
         },
         headers={"Retry-After": "1"},
     )
+
+
+async def active_call_for(
+    db: AsyncSession, *, member_id: int, call_id: int
+) -> VideoChatting | None:
+    """그 통화가 **이 회원의 것이고 아직 살아 있으면** 돌려준다. 아니면 None.
+
+    통화 안에서만 열려야 하는 기능(받아쓰기 등)이 붙는 자리다. 소유자와 생존을
+    함께 보는 이유는 둘 중 하나만 보면 각각 구멍이 나기 때문이다.
+
+        소유자만 본다   →  끝난 통화의 id 로 영원히 쓸 수 있다
+        생존만 본다     →  남의 활성 통화 id 를 찍어 쓸 수 있다
+
+    이 함수에 묶어 두면 게스트 한도(`GUEST_CALL_LIMIT`)가 **저절로 따라온다.**
+    게스트는 통화를 3번밖에 못 여니, 통화에 묶인 기능도 그 안에서만 쓸 수 있다.
+    한도를 여기서 다시 세지 않는 이유이기도 하다 — 두 곳에서 세면 언젠가 갈린다.
+    """
+    call = await db.get(VideoChatting, call_id)
+    if call is None or call.member_id != member_id or call.status != "active":
+        return None
+    return call
 
 
 async def end_call(
@@ -499,6 +545,32 @@ async def end_call(
     mission_cleared: bool | None = None,
 ) -> EndedCall:
     del mission_cleared
+    # One end request owns one call. The run id is unknown until this transaction
+    # reads it, and it stays null rather than being guessed.
+    command_stages.bind(request_id=current_request_id(), call_id=call_id)
+    # This is where the 45 second end contract starts counting, so a retry that
+    # claims this call later can report its own deadline against this arrival.
+    command_stages.note_first_request()
+    return await _end_call(db, member_id=member_id, call_id=call_id)
+
+
+def _ended(call, state) -> EndedCall:
+    """Build the response once the settlement is already known.
+
+    `response_end` measures only this construction. It is a sibling of
+    `intent_commit` and `observer_wait`, never their parent, so a reducer may
+    add the three without counting the same wall time twice.
+    """
+    with command_stages.phase("response_end", command_kind="end"):
+        settlement = state.settlement if state is not None else None
+        return EndedCall(
+            call,
+            settlement.final_dialogue if settlement else None,
+            settlement.reason_codes if settlement else (),
+        )
+
+
+async def _end_call(db: AsyncSession, *, member_id: int, call_id: int) -> EndedCall:
     await finalization.begin_write(db)
     call = await db.get(VideoChatting, call_id)
     if call is None or call.member_id != member_id:
@@ -508,15 +580,17 @@ async def end_call(
     character = await db.get(Character, call.character_id)
     if call.status == "ended":
         state = await finalization.read_call_state(db, call_id=call_id)
+        command_stages.rebind(run_id=state.run_id)
         if character is not None and character.chat_enabled and state.run_id:
             intent = await finalization._intent(db, call_id)
-            if state.settlement is None or intent.completed_at is None:
+            run = await finalization._run(db, state.run_id)
+            confirmed_unjudged = (
+                intent.end_reason == "USER_END" and run.state == "succeeded"
+                and run.close_without_settlement and run.completed_at is not None
+            )
+            if intent.completed_at is None or (state.settlement is None and not confirmed_unjudged):
                 raise _settlement_unavailable()
-        return EndedCall(
-            call,
-            state.settlement.final_dialogue if state.settlement else None,
-            state.settlement.reason_codes if state.settlement else (),
-        )
+        return _ended(call, state)
     if character is None or not character.chat_enabled:
         call.status = "ended"
         call.ended_at = datetime.now(timezone.utc)
@@ -532,30 +606,43 @@ async def end_call(
                 )
             )
         await db.flush()
-        return EndedCall(call)
-    state = await finalization.request_call_end(
-        db, member_id=member_id, call_id=call_id, now=datetime.now(timezone.utc)
-    )
-    # Durable acceptance is committed before the request waits or starts remote work.
-    intent = await finalization._intent(db, call_id)
-    accepted = intent is not None and intent.end_requested_at is not None
-    await db.commit()
+        return _ended(call, None)
+    with command_stages.phase("intent_commit", command_kind="end"):
+        state = await finalization.request_call_end(
+            db, member_id=member_id, call_id=call_id, now=datetime.now(timezone.utc)
+        )
+        # Durable acceptance is committed before the request waits or starts remote work.
+        intent = await finalization._intent(db, call_id)
+        accepted = intent is not None and intent.end_requested_at is not None
+        await db.commit()
+    command_stages.rebind(run_id=state.run_id)
+    # The run id is only known now, so the arrival recorded under the call id is
+    # republished under it. The value is the original arrival, not this instant:
+    # finalization dispatch usually knows only the run id, and re-reading the
+    # clock here would hide acceptance, lock and commit delay from its deadline.
+    command_stages.note_first_request()
     if not state.completed and not accepted:
         raise _settlement_unavailable()
     if not state.completed:
-        state = await finalization_worker.wait_for_call_end(
-            async_sessionmaker(db.bind, expire_on_commit=False),
-            member_id=member_id,
-            call_id=call_id,
-            timeout_seconds=get_settings().chat_svc_turn_timeout_seconds,
+        # The intent is durable; this request now does the first dispatch pass
+        # for it rather than waiting for a fixed consumer to reach it. When Chat
+        # settles the command at admission the observer wait below returns at
+        # once, because the completion was applied on this same path.
+        await finalization_worker.dispatch_inline(
+            async_sessionmaker(db.bind, expire_on_commit=False), run_id=state.run_id
         )
+    if not state.completed:
+        # Observation holds no database, execution or HTTP permit. It is recorded
+        # as its own phase so a reducer never charges this wait to DB occupancy.
+        with command_stages.phase("observer_wait", command_kind="end"):
+            state = await finalization_worker.wait_for_call_end(
+                async_sessionmaker(db.bind, expire_on_commit=False),
+                member_id=member_id,
+                call_id=call_id,
+                timeout_seconds=get_settings().chat_svc_turn_timeout_seconds,
+            )
     if not state.completed:
         raise _settlement_unavailable()
     # Refresh after worker commits: the pre-wait identity map is stale.
     await db.refresh(call)
-    cached = state.settlement
-    return EndedCall(
-        call,
-        cached.final_dialogue if cached else None,
-        cached.reason_codes if cached else (),
-    )
+    return _ended(call, state)

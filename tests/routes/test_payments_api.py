@@ -1,0 +1,939 @@
+"""포트원 결제 라우트.
+
+돈이 오가는 경로라 "잘 되는 경우"보다 **틀렸을 때 막히는지**를 더 많이 본다:
+금액 위변조·서명 위조·중복 수신·결제 후 적립 실패.
+
+포트원 호출은 전부 대역으로 바꾼다. 실제로 부르면 테스트가 외부 서비스에 묶이고,
+무엇보다 결제는 되돌릴 수 있는 일이 아니다.
+
+## 나이스페이 때와 달라진 검증의 축
+
+나이스페이 테스트는 "결제창이 보내온 폼의 서명을 우리가 제대로 검증하는가"를 크게
+봤다. 포트원에서는 **클라이언트가 보내오는 값을 아예 쓰지 않으므로** 그 축이 사라졌다.
+대신 "클라이언트가 뭐라 하든 서버는 포트원에 물어본 값만 쓰는가"를 본다.
+"""
+
+import base64
+import hashlib
+import hmac
+import json
+import time
+
+import pytest
+from sqlalchemy import select
+
+from app.api.routes.payments import get_portone_client
+from app.config import get_settings
+from app.main import app
+from app.models.credit.credit_package import CreditPackage
+from app.models.credit.payment import (
+    PAYMENT_APPROVING,
+    PAYMENT_FAILED,
+    PAYMENT_PAID,
+    PAYMENT_READY,
+    PAYMENT_VIRTUAL_ACCOUNT_ISSUED,
+    Payment,
+)
+from app.models.credit.user_credit import UserCredit
+from app.models.member.member import Member
+from app.services.auth import create_access_token
+from app.services.credit import get_balance
+from app.services.payment.portone.errors import PortOneApiError, PortOneTransportError
+
+STORE_ID = "store-test-0001"
+CHANNEL_KEY = "channel-key-inicis"
+#: 정기결제는 계약이 따로 돌아 채널이 다르다. 테스트에서도 다른 값으로 둬서
+#: 어느 경로가 어느 채널을 쓰는지가 단언에 드러나게 한다.
+BILLING_CHANNEL_KEY = "channel-key-inicis-billing"
+RAW_WEBHOOK_SECRET = b"0123456789abcdef0123456789abcdef"
+WEBHOOK_SECRET = "whsec_" + base64.b64encode(RAW_WEBHOOK_SECRET).decode()
+
+
+def _auth(mid):
+    return {"Authorization": f"Bearer {create_access_token(mid)}"}
+
+
+def _paid_payload(*, order_id, amount=3300, transaction_id="tx_1", status=PAYMENT_PAID):
+    """포트원 결제 조회 응답. `amount` 가 **객체**인 것이 나이스페이와 다르다."""
+    return {
+        "id": order_id,
+        "transactionId": transaction_id,
+        "status": status,
+        "orderName": "크레딧 330개",
+        "amount": {
+            "total": amount,
+            "taxFree": 0,
+            "vat": 0,
+            "supply": amount,
+            "discount": 0,
+            "paid": amount,
+            "cancelled": 0,
+            "cancelledTaxFree": 0,
+        },
+        "currency": "KRW",
+        "method": {"type": "PaymentMethodCard", "card": {"name": "신한카드"}},
+        "receiptUrl": "https://receipt.portone.io/1",
+        "paidAt": "2026-09-09T10:00:00Z",
+    }
+
+
+def _billing_key_payload(billing_key="billing-key-1"):
+    return {
+        "billingKey": billing_key,
+        "storeId": STORE_ID,
+        "issuedAt": "2026-09-09T10:00:00Z",
+        "methods": [
+            {
+                "type": "BillingKeyPaymentMethodCard",
+                "card": {
+                    "publisher": "신한",
+                    "issuer": "신한",
+                    "name": "신한카드",
+                    "number": "123456******1234",
+                },
+            }
+        ],
+    }
+
+
+class StubPortOne:
+    """PortOneClient 대역. 부른 기록을 남기고 정해진 응답을 돌려준다."""
+
+    def __init__(self):
+        self.store_id = STORE_ID
+        self.channel_key = CHANNEL_KEY
+        self.billing_channel_key = BILLING_CHANNEL_KEY
+        self.calls: list[tuple] = []
+        #: paymentId → 조회 응답. 없으면 PAYMENT_NOT_FOUND 로 답한다.
+        self.payments: dict[str, dict] = {}
+        self.get_payment_error: Exception | None = None
+        self.billing_pay_error: Exception | None = None
+        self.billing_key_error: Exception | None = None
+        self.pre_register_error: Exception | None = None
+
+    async def pre_register_payment(self, *, payment_id, total_amount, currency):
+        self.calls.append(("pre_register", payment_id, total_amount, currency))
+        if self.pre_register_error is not None:
+            raise self.pre_register_error
+        return {}
+
+    async def get_payment(self, *, payment_id):
+        self.calls.append(("get_payment", payment_id))
+        if self.get_payment_error is not None:
+            raise self.get_payment_error
+        payload = self.payments.get(payment_id)
+        if payload is None:
+            raise PortOneApiError(
+                "PAYMENT_NOT_FOUND", "결제 건이 존재하지 않습니다", status_code=404
+            )
+        return payload
+
+    async def cancel_payment(self, *, payment_id, reason, amount=None):
+        self.calls.append(("cancel", payment_id, reason, amount))
+        existing = self.payments.get(payment_id) or {}
+        total = (existing.get("amount") or {}).get("total", 0)
+        return {
+            "cancellation": {
+                "id": "cancel_1",
+                "status": "SUCCEEDED",
+                "totalAmount": amount if amount is not None else total,
+                "taxFreeAmount": 0,
+                "vatAmount": 0,
+                "reason": reason,
+                "requestedAt": "2026-09-09T11:00:00Z",
+                "cancelledAt": "2026-09-09T11:00:00Z",
+            }
+        }
+
+    async def pay_with_billing_key(
+        self,
+        *,
+        payment_id,
+        billing_key,
+        order_name,
+        amount,
+        currency,
+        customer_id=None,
+        customer_email=None,
+    ):
+        self.calls.append(("billing_pay", payment_id, billing_key, amount))
+        if self.billing_pay_error is not None:
+            raise self.billing_pay_error
+        self.payments[payment_id] = _paid_payload(
+            order_id=payment_id, amount=amount, transaction_id="tx_billing"
+        )
+        return {"payment": {"pgTxId": "pg_1", "paidAt": "2026-09-09T10:00:00Z"}}
+
+    async def get_billing_key_info(self, *, billing_key):
+        self.calls.append(("get_billing_key", billing_key))
+        if self.billing_key_error is not None:
+            raise self.billing_key_error
+        return _billing_key_payload(billing_key)
+
+    async def delete_billing_key(self, *, billing_key, reason=None):
+        self.calls.append(("delete_billing_key", billing_key))
+        return {}
+
+
+@pytest.fixture(autouse=True)
+def portone_settings(monkeypatch):
+    settings = get_settings()
+    monkeypatch.setattr(settings, "portone_api_secret", "test-secret", raising=False)
+    monkeypatch.setattr(settings, "portone_store_id", STORE_ID, raising=False)
+    monkeypatch.setattr(settings, "portone_channel_key", CHANNEL_KEY, raising=False)
+    monkeypatch.setattr(
+        settings, "portone_billing_channel_key", BILLING_CHANNEL_KEY, raising=False
+    )
+    monkeypatch.setattr(
+        settings, "portone_redirect_url", "https://pay.doki.test/done", raising=False
+    )
+    monkeypatch.setattr(
+        settings, "portone_webhook_secret", WEBHOOK_SECRET, raising=False
+    )
+    monkeypatch.setattr(settings, "credit_bonus_expire_days", 0, raising=False)
+    return settings
+
+
+@pytest.fixture
+def stub():
+    stub = StubPortOne()
+    app.dependency_overrides[get_portone_client] = lambda: stub
+    yield stub
+    app.dependency_overrides.pop(get_portone_client, None)
+
+
+async def _seed(db, *, price=3300, paid=300, bonus=30, mid=1):
+    db.add(Member(id=mid, status="active"))
+    db.add(CreditPackage(id=1, paid_credit=paid, bonus_credit=bonus, price=price))
+    await db.flush()
+
+
+async def _prepare(client, stub, *, mid=1):
+    """주문을 하나 만들고 주문번호를 낸다."""
+    response = await client.post(
+        "/api/v1/payments/prepare", json={"credit_package_id": 1}, headers=_auth(mid)
+    )
+    assert response.status_code == 200, response.text
+    return response.json()["payment_id"]
+
+
+def _webhook_headers(body: bytes, *, webhook_id="msg_1", timestamp=None, secret=None):
+    stamp = str(int(time.time())) if timestamp is None else str(timestamp)
+    raw = RAW_WEBHOOK_SECRET if secret is None else secret
+    digest = hmac.new(
+        raw, f"{webhook_id}.{stamp}.".encode() + body, hashlib.sha256
+    ).digest()
+    return {
+        "webhook-id": webhook_id,
+        "webhook-timestamp": stamp,
+        "webhook-signature": "v1," + base64.b64encode(digest).decode(),
+        "content-type": "application/json",
+    }
+
+
+def _webhook_body(*, order_id, transaction_id="tx_1", event="Transaction.Paid"):
+    return json.dumps(
+        {
+            "type": event,
+            "timestamp": "2026-09-09T10:00:01Z",
+            "data": {
+                "storeId": STORE_ID,
+                "paymentId": order_id,
+                "transactionId": transaction_id,
+            },
+        }
+    ).encode()
+
+
+# ── 준비 ──────────────────────────────────────────────────────────
+
+
+async def test_prepare_creates_ready_order_with_server_side_amount(client, db, stub):
+    await _seed(db, price=3300)
+    response = await client.post(
+        "/api/v1/payments/prepare", json={"credit_package_id": 1}, headers=_auth(1)
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["total_amount"] == 3300
+    assert body["store_id"] == STORE_ID
+    assert body["channel_key"] == CHANNEL_KEY
+    assert body["redirect_url"] == "https://pay.doki.test/done"
+
+    payment = await db.scalar(select(Payment).where(Payment.order_no == body["payment_id"]))
+    assert payment.status == PAYMENT_READY
+    assert int(payment.amount) == 3300
+
+
+async def test_prepare_locks_the_amount_at_portone(client, db, stub):
+    """사전등록을 빼면 결제창이 금액을 고쳐도 돈이 먼저 빠진다."""
+    await _seed(db, price=3300)
+    order_id = await _prepare(client, stub)
+    assert ("pre_register", order_id, 3300, "KRW") in stub.calls
+
+
+async def test_prepare_fails_loudly_when_pre_register_fails(client, db, stub):
+    """사전등록이 실패했는데 결제창을 띄우면 금액 보호 없이 결제된다."""
+    await _seed(db)
+    stub.pre_register_error = PortOneTransportError("boom")
+    response = await client.post(
+        "/api/v1/payments/prepare", json={"credit_package_id": 1}, headers=_auth(1)
+    )
+    assert response.status_code == 502
+
+
+async def test_prepare_requires_auth(client, db, stub):
+    await _seed(db)
+    response = await client.post(
+        "/api/v1/payments/prepare", json={"credit_package_id": 1}
+    )
+    assert response.status_code in (401, 403)
+
+
+async def test_prepare_404_for_unknown_package(client, db, stub):
+    await _seed(db)
+    response = await client.post(
+        "/api/v1/payments/prepare", json={"credit_package_id": 999}, headers=_auth(1)
+    )
+    assert response.status_code == 404
+
+
+# ── 확정 ──────────────────────────────────────────────────────────
+
+
+async def test_complete_grants_credits(client, db, stub):
+    await _seed(db, price=3300, paid=300, bonus=30)
+    order_id = await _prepare(client, stub)
+    stub.payments[order_id] = _paid_payload(order_id=order_id, amount=3300)
+
+    response = await client.post(
+        f"/api/v1/payments/{order_id}/complete", headers=_auth(1)
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == PAYMENT_PAID
+
+    total, paid, free = await get_balance(db, 1)
+    assert (paid, free) == (300, 30)
+    assert total == 330
+
+    payment = await db.scalar(select(Payment).where(Payment.order_no == order_id))
+    assert payment.provider_payment_id == "tx_1"
+    assert payment.pay_method == "Card"
+    assert payment.receipt_url == "https://receipt.portone.io/1"
+
+
+async def test_complete_ignores_what_the_client_claims(client, db, stub):
+    """클라이언트가 본문에 무엇을 실어 보내도 서버는 포트원 조회만 본다.
+
+    나이스페이는 결제창이 보낸 폼의 금액을 읽어야 했다. 포트원에서는 읽을 것이
+    없으므로, 본문을 붙여 보내도 결과가 달라지지 않아야 한다.
+    """
+    await _seed(db, price=3300)
+    order_id = await _prepare(client, stub)
+    stub.payments[order_id] = _paid_payload(order_id=order_id, amount=3300)
+
+    response = await client.post(
+        f"/api/v1/payments/{order_id}/complete",
+        json={"amount": 100, "status": "PAID"},
+        headers=_auth(1),
+    )
+    assert response.status_code == 200
+    payment = await db.scalar(select(Payment).where(Payment.order_no == order_id))
+    assert int(payment.amount) == 3300
+
+
+async def test_complete_cancels_when_paid_amount_differs(client, db, stub):
+    """사전등록이 막고 있어 올 수 없는 길이지만, 와도 받지 않는다."""
+    await _seed(db, price=3300)
+    order_id = await _prepare(client, stub)
+    stub.payments[order_id] = _paid_payload(order_id=order_id, amount=100)
+
+    response = await client.post(
+        f"/api/v1/payments/{order_id}/complete", headers=_auth(1)
+    )
+    assert response.status_code == 400
+
+    assert any(c[0] == "cancel" for c in stub.calls), "되돌리지 않았다"
+    payment = await db.scalar(select(Payment).where(Payment.order_no == order_id))
+    assert payment.status == PAYMENT_FAILED
+    total, _, _ = await get_balance(db, 1)
+    assert total == 0
+
+
+async def test_complete_is_idempotent(client, db, stub):
+    """사용자가 새로고침해 두 번 불러도 크레딧은 한 번만 들어간다."""
+    await _seed(db, price=3300, paid=300, bonus=30)
+    order_id = await _prepare(client, stub)
+    stub.payments[order_id] = _paid_payload(order_id=order_id, amount=3300)
+
+    for _ in range(3):
+        response = await client.post(
+            f"/api/v1/payments/{order_id}/complete", headers=_auth(1)
+        )
+        assert response.status_code == 200
+
+    total, _, _ = await get_balance(db, 1)
+    assert total == 330
+
+
+async def test_complete_records_failure_when_portone_says_failed(client, db, stub):
+    await _seed(db)
+    order_id = await _prepare(client, stub)
+    stub.payments[order_id] = {
+        "id": order_id,
+        "transactionId": "tx_1",
+        "status": PAYMENT_FAILED,
+        "amount": {"total": 3300},
+        "failure": {"reason": "카드 한도 초과", "pgCode": "CARD_LIMIT"},
+    }
+
+    response = await client.post(
+        f"/api/v1/payments/{order_id}/complete", headers=_auth(1)
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == PAYMENT_FAILED
+    assert body["result_msg"] == "카드 한도 초과"
+
+    total, _, _ = await get_balance(db, 1)
+    assert total == 0
+
+
+async def test_complete_keeps_order_ready_when_window_was_closed(client, db, stub):
+    """결제창을 띄우기만 하고 닫으면 포트원에는 그 건이 없다.
+
+    실패로 적으면 같은 주문으로 다시 시도할 수 없게 된다.
+    """
+    await _seed(db)
+    order_id = await _prepare(client, stub)
+    # stub.payments 에 넣지 않는다 → PAYMENT_NOT_FOUND
+
+    response = await client.post(
+        f"/api/v1/payments/{order_id}/complete", headers=_auth(1)
+    )
+    assert response.status_code == 200
+    assert response.json()["status"] == PAYMENT_READY
+
+
+async def test_complete_grants_nothing_for_virtual_account(client, db, stub):
+    """가상계좌는 발급만 됐고 아직 입금 전이다. 여기서 주면 공짜가 된다."""
+    await _seed(db, price=3300)
+    order_id = await _prepare(client, stub)
+    payload = _paid_payload(order_id=order_id, amount=3300)
+    payload["status"] = PAYMENT_VIRTUAL_ACCOUNT_ISSUED
+    stub.payments[order_id] = payload
+
+    response = await client.post(
+        f"/api/v1/payments/{order_id}/complete", headers=_auth(1)
+    )
+    assert response.status_code == 200
+    assert response.json()["status"] == PAYMENT_VIRTUAL_ACCOUNT_ISSUED
+    total, _, _ = await get_balance(db, 1)
+    assert total == 0
+
+
+async def test_cannot_complete_someone_elses_order(client, db, stub):
+    await _seed(db, price=3300)
+    db.add(Member(id=2, status="active"))
+    await db.flush()
+    order_id = await _prepare(client, stub, mid=1)
+    stub.payments[order_id] = _paid_payload(order_id=order_id, amount=3300)
+
+    response = await client.post(
+        f"/api/v1/payments/{order_id}/complete", headers=_auth(2)
+    )
+    assert response.status_code == 404
+    total, _, _ = await get_balance(db, 1)
+    assert total == 0
+
+
+async def test_complete_502_when_portone_is_unreachable(client, db, stub):
+    """결제됐는지 모르는 상태다. 실패로 적지 않는다 — 웹훅이 정리한다."""
+    await _seed(db)
+    order_id = await _prepare(client, stub)
+    stub.get_payment_error = PortOneTransportError("timeout")
+
+    response = await client.post(
+        f"/api/v1/payments/{order_id}/complete", headers=_auth(1)
+    )
+    assert response.status_code == 502
+    payment = await db.scalar(select(Payment).where(Payment.order_no == order_id))
+    assert payment.status == PAYMENT_READY
+
+
+# ── 웹훅 ──────────────────────────────────────────────────────────
+
+
+async def _stuck_order(client, db, stub):
+    """결제는 됐는데 `complete` 를 못 부른 주문(앱이 죽었거나 네트워크가 끊겼다)."""
+    await _seed(db, price=3300, paid=300, bonus=30)
+    order_id = await _prepare(client, stub)
+    stub.payments[order_id] = _paid_payload(order_id=order_id, amount=3300)
+    payment = await db.scalar(select(Payment).where(Payment.order_no == order_id))
+    assert payment.status == PAYMENT_READY
+    return order_id
+
+
+async def test_webhook_rescues_payment_the_client_never_completed(client, db, stub):
+    order_id = await _stuck_order(client, db, stub)
+    body = _webhook_body(order_id=order_id)
+
+    response = await client.post(
+        "/api/v1/payments/portone/webhook", content=body, headers=_webhook_headers(body)
+    )
+    assert response.status_code == 200
+
+    payment = await db.scalar(select(Payment).where(Payment.order_no == order_id))
+    assert payment.status == PAYMENT_PAID
+    total, _, _ = await get_balance(db, 1)
+    assert total == 330
+
+
+async def test_webhook_retry_does_not_grant_credits_twice(client, db, stub):
+    order_id = await _stuck_order(client, db, stub)
+    body = _webhook_body(order_id=order_id)
+    headers = _webhook_headers(body)
+
+    for _ in range(3):
+        response = await client.post(
+            "/api/v1/payments/portone/webhook", content=body, headers=headers
+        )
+        assert response.status_code == 200
+
+    total, _, _ = await get_balance(db, 1)
+    assert total == 330
+
+
+async def test_webhook_with_forged_signature_grants_nothing(client, db, stub):
+    """서명이 없으면 누구나 "결제 완료"를 밀어 넣을 수 있다."""
+    order_id = await _stuck_order(client, db, stub)
+    body = _webhook_body(order_id=order_id)
+    headers = _webhook_headers(body, secret=b"x" * 32)
+
+    response = await client.post(
+        "/api/v1/payments/portone/webhook", content=body, headers=headers
+    )
+    assert response.status_code == 200  # 재전송을 유발하지 않는다
+
+    payment = await db.scalar(select(Payment).where(Payment.order_no == order_id))
+    assert payment.status == PAYMENT_READY
+    total, _, _ = await get_balance(db, 1)
+    assert total == 0
+
+
+async def test_webhook_without_signature_headers_grants_nothing(client, db, stub):
+    order_id = await _stuck_order(client, db, stub)
+    body = _webhook_body(order_id=order_id)
+
+    response = await client.post(
+        "/api/v1/payments/portone/webhook",
+        content=body,
+        headers={"content-type": "application/json"},
+    )
+    assert response.status_code == 200
+    total, _, _ = await get_balance(db, 1)
+    assert total == 0
+
+
+async def test_replayed_webhook_grants_nothing(client, db, stub):
+    """가로챈 통지를 한참 뒤에 다시 밀어 넣는 것을 막는다."""
+    order_id = await _stuck_order(client, db, stub)
+    body = _webhook_body(order_id=order_id)
+    headers = _webhook_headers(body, timestamp=int(time.time()) - 3600)
+
+    response = await client.post(
+        "/api/v1/payments/portone/webhook", content=body, headers=headers
+    )
+    assert response.status_code == 200
+    total, _, _ = await get_balance(db, 1)
+    assert total == 0
+
+
+async def test_webhook_trusts_the_lookup_not_the_notification(client, db, stub):
+    """통지는 Paid 인데 조회는 아니다. 통지만 믿으면 안 준 돈으로 크레딧이 나간다."""
+    order_id = await _stuck_order(client, db, stub)
+    stub.payments[order_id]["status"] = PAYMENT_FAILED
+    body = _webhook_body(order_id=order_id)
+
+    response = await client.post(
+        "/api/v1/payments/portone/webhook", content=body, headers=_webhook_headers(body)
+    )
+    assert response.status_code == 200
+    total, _, _ = await get_balance(db, 1)
+    assert total == 0
+
+
+async def test_webhook_with_mismatched_amount_grants_nothing(client, db, stub):
+    order_id = await _stuck_order(client, db, stub)
+    stub.payments[order_id]["amount"]["total"] = 100
+    body = _webhook_body(order_id=order_id)
+
+    response = await client.post(
+        "/api/v1/payments/portone/webhook", content=body, headers=_webhook_headers(body)
+    )
+    assert response.status_code == 200
+    total, _, _ = await get_balance(db, 1)
+    assert total == 0
+
+
+async def test_webhook_always_returns_200_even_on_garbage(client, db, stub):
+    """5xx 를 내면 포트원이 계속 재전송하는데, 재전송이 고칠 실패가 아니다."""
+    body = b"not json at all"
+    response = await client.post(
+        "/api/v1/payments/portone/webhook", content=body, headers=_webhook_headers(body)
+    )
+    assert response.status_code == 200
+
+
+# ── 취소 ──────────────────────────────────────────────────────────
+
+
+async def _paid_order(client, db, stub):
+    await _seed(db, price=3300, paid=300, bonus=30)
+    order_id = await _prepare(client, stub)
+    stub.payments[order_id] = _paid_payload(order_id=order_id, amount=3300)
+    response = await client.post(
+        f"/api/v1/payments/{order_id}/complete", headers=_auth(1)
+    )
+    assert response.status_code == 200
+    return order_id
+
+
+async def test_cancel_refunds_and_revokes_credits(client, db, stub):
+    order_id = await _paid_order(client, db, stub)
+
+    response = await client.post(
+        f"/api/v1/payments/{order_id}/cancel",
+        json={"reason": "단순 변심"},
+        headers=_auth(1),
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == "CANCELLED"
+
+    total, _, _ = await get_balance(db, 1)
+    assert total == 0
+
+
+async def test_cancel_blocked_when_credits_already_spent(client, db, stub):
+    """다 쓰고 환불받으면 공짜가 된다 — 회수는 잔액 0 에서 멈추기 때문이다."""
+    order_id = await _paid_order(client, db, stub)
+    # 330개 중 100개를 썼다고 두면 잔액(230)이 적립분(330)보다 적어진다.
+    row = await db.scalar(select(UserCredit).where(UserCredit.user_id == 1))
+    row.paid_credit = int(row.paid_credit or 0) - 100
+    row.total_credit = int(row.total_credit or 0) - 100
+    await db.commit()
+
+    response = await client.post(
+        f"/api/v1/payments/{order_id}/cancel",
+        json={"reason": "단순 변심"},
+        headers=_auth(1),
+    )
+    assert response.status_code == 409
+    assert not any(c[0] == "cancel" for c in stub.calls), "환불을 걸어 버렸다"
+
+
+async def test_partial_cancel_revokes_only_that_share(client, db, stub):
+    order_id = await _paid_order(client, db, stub)
+
+    response = await client.post(
+        f"/api/v1/payments/{order_id}/cancel",
+        json={"reason": "부분 환불", "cancel_amount": 1100},
+        headers=_auth(1),
+    )
+    assert response.status_code == 200
+    assert response.json()["status"] == "PARTIAL_CANCELLED"
+
+    # 1/3 만 환불했으므로 1/3 만 회수한다(내림).
+    total, paid, free = await get_balance(db, 1)
+    assert paid == 300 - 100
+    assert free == 30 - 10
+
+
+async def test_cannot_cancel_someone_elses_payment(client, db, stub):
+    order_id = await _paid_order(client, db, stub)
+    db.add(Member(id=2, status="active"))
+    await db.commit()
+
+    response = await client.post(
+        f"/api/v1/payments/{order_id}/cancel",
+        json={"reason": "남의 결제"},
+        headers=_auth(2),
+    )
+    assert response.status_code == 404
+
+
+async def test_cannot_read_someone_elses_payment(client, db, stub):
+    order_id = await _paid_order(client, db, stub)
+    db.add(Member(id=2, status="active"))
+    await db.commit()
+
+    response = await client.get(f"/api/v1/payments/{order_id}", headers=_auth(2))
+    assert response.status_code == 404
+
+
+async def test_payment_detail_shows_owner_their_order(client, db, stub):
+    order_id = await _paid_order(client, db, stub)
+    response = await client.get(f"/api/v1/payments/{order_id}", headers=_auth(1))
+    assert response.status_code == 200
+    assert response.json()["granted_credit"] == 330
+
+
+# ── 정기결제(빌링) ────────────────────────────────────────────────
+
+
+async def test_billing_key_registration_never_receives_card_numbers(client, db, stub):
+    """서버는 빌링키 문자열만 받는다. 카드번호를 받는 필드가 있으면 안 된다."""
+    await _seed(db)
+    response = await client.post(
+        "/api/v1/payments/billing/keys",
+        json={"billing_key": "billing-key-1"},
+        headers=_auth(1),
+    )
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["masked_card_no"] == "123456******1234"
+    assert body["card_name"] == "신한카드"
+
+
+async def test_billing_key_registration_rejects_card_fields(client, db, stub):
+    """카드번호를 보내면 스키마가 막는다 — 서버가 PAN 을 만지지 않는다."""
+    await _seed(db)
+    response = await client.post(
+        "/api/v1/payments/billing/keys",
+        json={"card_no": "4111111111111111", "exp_year": "30", "exp_month": "12"},
+        headers=_auth(1),
+    )
+    assert response.status_code == 422
+
+
+async def test_billing_key_from_another_store_is_rejected(client, db, stub):
+    """클라이언트가 아무 문자열이나 "내 빌링키"라고 보낼 수 있다."""
+    await _seed(db)
+    stub.billing_key_error = PortOneApiError(
+        "BILLING_KEY_NOT_FOUND", "빌링키가 존재하지 않습니다", status_code=404
+    )
+    response = await client.post(
+        "/api/v1/payments/billing/keys",
+        json={"billing_key": "someone-elses-key"},
+        headers=_auth(1),
+    )
+    assert response.status_code == 400
+
+
+async def test_registering_the_same_billing_key_twice_is_idempotent(client, db, stub):
+    """네트워크가 끊겨 앱이 재시도하면 같은 빌링키가 두 번 온다."""
+    await _seed(db)
+    first = await client.post(
+        "/api/v1/payments/billing/keys",
+        json={"billing_key": "billing-key-1"},
+        headers=_auth(1),
+    )
+    second = await client.post(
+        "/api/v1/payments/billing/keys",
+        json={"billing_key": "billing-key-1"},
+        headers=_auth(1),
+    )
+    assert first.json()["id"] == second.json()["id"]
+
+    listed = await client.get("/api/v1/payments/billing/keys", headers=_auth(1))
+    assert len(listed.json()["items"]) == 1
+
+
+async def _register_key(client, mid=1, key="billing-key-1"):
+    response = await client.post(
+        "/api/v1/payments/billing/keys", json={"billing_key": key}, headers=_auth(mid)
+    )
+    assert response.status_code == 201, response.text
+    return response.json()["id"]
+
+
+async def test_billing_charge_grants_credits_without_payment_window(client, db, stub):
+    await _seed(db, price=3300, paid=300, bonus=30)
+    key_id = await _register_key(client)
+
+    response = await client.post(
+        "/api/v1/payments/billing/charge",
+        json={"billing_key_id": key_id, "credit_package_id": 1},
+        headers=_auth(1),
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == PAYMENT_PAID
+
+    total, _, _ = await get_balance(db, 1)
+    assert total == 330
+
+
+async def test_billing_charge_leaves_approving_when_response_is_lost(client, db, stub):
+    """응답을 못 받으면 결제 여부를 **모른다**. 실패로 적으면 돈만 빠진 채 끝난다."""
+    await _seed(db, price=3300)
+    key_id = await _register_key(client)
+    stub.billing_pay_error = PortOneTransportError("timeout")
+
+    response = await client.post(
+        "/api/v1/payments/billing/charge",
+        json={"billing_key_id": key_id, "credit_package_id": 1},
+        headers=_auth(1),
+    )
+    assert response.status_code == 502
+
+    payment = await db.scalar(
+        select(Payment).where(Payment.status == PAYMENT_APPROVING)
+    )
+    assert payment is not None, "APPROVING 흔적이 없어 웹훅이 구제할 수 없다"
+
+
+async def test_billing_charge_marks_failed_when_portone_declines(client, db, stub):
+    await _seed(db, price=3300)
+    key_id = await _register_key(client)
+    stub.billing_pay_error = PortOneApiError(
+        "PAYMENT_FAILED", "한도 초과", status_code=400
+    )
+
+    response = await client.post(
+        "/api/v1/payments/billing/charge",
+        json={"billing_key_id": key_id, "credit_package_id": 1},
+        headers=_auth(1),
+    )
+    assert response.status_code == 200
+    assert response.json()["status"] == PAYMENT_FAILED
+    total, _, _ = await get_balance(db, 1)
+    assert total == 0
+
+
+async def test_billing_charge_rejects_someone_elses_key(client, db, stub):
+    await _seed(db, price=3300)
+    db.add(Member(id=2, status="active"))
+    await db.flush()
+    key_id = await _register_key(client, mid=1)
+
+    response = await client.post(
+        "/api/v1/payments/billing/charge",
+        json={"billing_key_id": key_id, "credit_package_id": 1},
+        headers=_auth(2),
+    )
+    assert response.status_code == 404
+
+
+async def test_billing_keys_list_only_shows_own_active_keys(client, db, stub):
+    await _seed(db)
+    db.add(Member(id=2, status="active"))
+    await db.flush()
+    await _register_key(client, mid=1, key="key-mine")
+    await _register_key(client, mid=2, key="key-theirs")
+
+    response = await client.get("/api/v1/payments/billing/keys", headers=_auth(1))
+    assert len(response.json()["items"]) == 1
+
+
+async def test_deleted_billing_key_disappears_from_list(client, db, stub):
+    await _seed(db)
+    key_id = await _register_key(client)
+
+    deleted = await client.delete(
+        f"/api/v1/payments/billing/keys/{key_id}", headers=_auth(1)
+    )
+    assert deleted.status_code == 204
+    assert ("delete_billing_key", "billing-key-1") in stub.calls
+
+    response = await client.get("/api/v1/payments/billing/keys", headers=_auth(1))
+    assert response.json()["items"] == []
+
+
+async def test_billing_routes_are_not_shadowed_by_order_id_route(client, db, stub):
+    """`/{order_id}` 를 먼저 선언하면 "billing" 이 주문번호로 잡혀 여기가 404 가 된다."""
+    await _seed(db)
+    response = await client.get("/api/v1/payments/billing/keys", headers=_auth(1))
+    assert response.status_code == 200
+    assert "items" in response.json()
+
+
+async def test_webhook_route_is_not_shadowed_by_order_id_route(client, db, stub):
+    """`/portone/webhook` 도 마찬가지다 — 주문번호로 잡히면 포트원이 404 를 받는다."""
+    body = b"{}"
+    response = await client.post(
+        "/api/v1/payments/portone/webhook", content=body, headers=_webhook_headers(body)
+    )
+    assert response.status_code == 200
+
+
+# ── 정기결제만 아직 계약이 안 된 구간 ────────────────────────────
+#
+# 일반결제와 정기결제는 계약이 따로 돈다(카드사 심사가 더 붙는다). 그래서 "단건은
+# 되는데 정기는 아직" 인 구간이 실제로 생긴다. 그 구간에서 단건이 함께 막히면
+# 매출을 통째로 못 여는 것이고, 정기가 조용히 열려 있으면 결제창이 거절한다.
+
+
+@pytest.fixture
+def billing_not_contracted(monkeypatch, stub):
+    """정기결제 계약이 아직인 상태.
+
+    대역은 설정을 읽지 않고 값을 들고 있으므로 함께 비운다 — 실제 클라이언트는
+    `settings.portone_billing_channel_key` 를 그때그때 읽는다.
+    """
+    monkeypatch.setattr(
+        get_settings(), "portone_billing_channel_key", "", raising=False
+    )
+    stub.billing_channel_key = ""
+
+
+async def test_one_time_payment_still_opens(client, db, stub, billing_not_contracted):
+    """정기결제가 닫혀도 단건은 열려 있어야 한다 — 이게 이 분리의 요점이다."""
+    await _seed(db)
+    response = await client.post(
+        "/api/v1/payments/prepare",
+        json={"credit_package_id": 1},
+        headers=_auth(1),
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["channel_key"] == CHANNEL_KEY
+    assert body["billing_channel_key"] is None, "닫혔는데 채널을 내려보냈다"
+
+
+async def test_billing_key_registration_is_closed(
+    client, db, stub, billing_not_contracted
+):
+    await _seed(db)
+    response = await client.post(
+        "/api/v1/payments/billing/keys",
+        json={"billing_key": "billing-key-1"},
+        headers=_auth(1),
+    )
+    assert response.status_code == 503
+    assert not any(c[0] == "billing_key_info" for c in stub.calls)
+
+
+async def test_billing_charge_is_closed(client, db, stub, billing_not_contracted):
+    await _seed(db)
+    response = await client.post(
+        "/api/v1/payments/billing/charge",
+        json={"credit_package_id": 1, "billing_key_id": 1},
+        headers=_auth(1),
+    )
+    assert response.status_code == 503
+    assert not any(c[0] == "billing_pay" for c in stub.calls), "돈을 긁어 버렸다"
+
+
+async def test_listing_and_deleting_cards_stay_open(
+    client, db, stub, billing_not_contracted
+):
+    """정기결제를 닫아도 **이미 등록한 카드를 빼는 길**은 막지 않는다."""
+    await _seed(db)
+    listed = await client.get("/api/v1/payments/billing/keys", headers=_auth(1))
+    assert listed.status_code == 200
+
+    removed = await client.delete("/api/v1/payments/billing/keys/999", headers=_auth(1))
+    assert removed.status_code != 503
+
+
+async def test_prepare_hands_down_the_billing_channel_when_contracted(client, db, stub):
+    await _seed(db)
+    response = await client.post(
+        "/api/v1/payments/prepare",
+        json={"credit_package_id": 1},
+        headers=_auth(1),
+    )
+    body = response.json()
+    assert body["channel_key"] == CHANNEL_KEY
+    assert body["billing_channel_key"] == BILLING_CHANNEL_KEY
+    assert body["channel_key"] != body["billing_channel_key"], "둘이 갈리는지가 핵심이다"

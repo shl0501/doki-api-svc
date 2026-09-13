@@ -5,7 +5,7 @@ from fastapi import HTTPException
 from sqlalchemy import func, select
 
 from app.models import Character, ChattingHistory, ChattingRoom, Member
-from app.models.character.character_chapter import CharacterChapter
+from app.models.character.character_stage import CharacterStage
 from app.services.character_chat import service as character_chat_service
 from app.services.character_chat.llm.types import ChatCompletion, LLMError
 from app.services.character_chat.planner import TurnPlanner
@@ -63,17 +63,7 @@ async def _seed(db) -> tuple[int, int]:
 async def _mark_chat_ready(db, character: Character) -> None:
     db.add_all(
         [
-            CharacterChapter(
-                character_id=character.id,
-                number=number,
-                mode="CHAPTER" if number <= 3 else "FREE_CHAT",
-                entry_stage={1: "STRANGER", 2: "ACQUAINTANCE", 3: "FLIRTING"}.get(number, "DATING"),
-                title=f"{number}장",
-                goal=f"{number}장 목표",
-                turn_limit=15 if number <= 3 else None,
-                chat_chapter_revision=f"chapter-{number}-v1",
-                synced_at=datetime.now(timezone.utc),
-            )
+            CharacterStage(character_id=character.id, mode="MISSION" if number <= 3 else "FREE_CHAT", entry_relationship_stage={1: "STRANGER", 2: "ACQUAINTANCE", 3: "FLIRTING"}.get(number, "DATING"), title=f"{number}장", goal=f"{number}장 목표", turn_limit=15 if number <= 3 else None, chat_content_revision=f"chapter-{number}-v1", synced_at=datetime.now(timezone.utc), stage_no=number)
             for number in (1, 2, 3, 4)
         ]
     )

@@ -44,9 +44,9 @@ def _read_identities(database_url: str) -> SeedIdentities:
             "SELECT id, handle, character_uid, is_active FROM character"
         ).fetchall()
         chapters = connection.execute(
-            "SELECT id, character_id, number, chapter_uid, chapter_slug, title, goal, "
-            "turn_limit, chat_chapter_revision, mode, entry_stage "
-            "FROM character_chapter"
+            "SELECT id, character_id, stage_no, stage_uid, stage_slug, title, goal, "
+            "turn_limit, chat_content_revision, mode, entry_relationship_stage "
+            "FROM character_stage"
         ).fetchall()
     return SeedIdentities(frozenset(characters), frozenset(chapters))
 
@@ -60,7 +60,7 @@ def test_seed_bundle_loads_twice_without_changing_catalog_identities(migration_d
     assert len(first_terms) == len(read_terms_dir(DEFAULT_TERMS_DIR))
     assert len(first.characters) == 7
     assert len(first.chapters) == 26
-    assert sum(chapter[9] == "CHAPTER" for chapter in first.chapters) == 21
+    assert sum(chapter[9] == "MISSION" for chapter in first.chapters) == 21
     assert sum(chapter[9] == "FREE_CHAT" for chapter in first.chapters) == 5
     assert sum(chapter[4] is not None for chapter in first.chapters) == 20
 

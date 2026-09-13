@@ -8,7 +8,7 @@ import pytest
 from sqlalchemy import select
 
 from app.models.character.character import Character
-from app.models.character.character_chapter import CharacterChapter
+from app.models.character.character_stage import CharacterStage
 from app.models.chatting.chatting_history import ChattingHistory
 from app.models.chatting.chatting_room import ChattingRoom
 from app.models.chatting.chat_stream_turn import ChatStreamTurn
@@ -48,16 +48,7 @@ async def _room(db):
     # 없으면 반영할 자리가 없다.
     db.add_all(
         [
-            CharacterChapter(
-                character_id=1,
-                chapter_uid=UUID(f"{number}1111111-1111-4111-8111-111111111111"),
-                number=number,
-                mode="CHAPTER" if number <= 3 else "FREE_CHAT",
-                entry_stage={1: "STRANGER", 2: "ACQUAINTANCE", 3: "FLIRTING"}.get(number, "DATING"),
-                title=f"{number}장",
-                goal=f"{number}장 목표",
-                turn_limit=15 if number <= 3 else None,
-            )
+            CharacterStage(character_id=1, stage_uid=UUID(f"{number}1111111-1111-4111-8111-111111111111"), mode="MISSION" if number <= 3 else "FREE_CHAT", entry_relationship_stage={1: "STRANGER", 2: "ACQUAINTANCE", 3: "FLIRTING"}.get(number, "DATING"), title=f"{number}장", goal=f"{number}장 목표", turn_limit=15 if number <= 3 else None, stage_no=number)
             for number in (1, 2, 3, 4)
         ]
     )
@@ -207,6 +198,154 @@ async def test_pending_turn_missing_in_chat_does_not_hide_legacy_history(
     assert [item["content"] for item in response.json()["messages"]] == [
         "older history"
     ]
+
+
+@pytest.mark.parametrize(
+    "unrelated_result",
+    [
+        (404, None),
+        (None, None),
+        (200, {"runId": "run-unrelated", "terminal": "malformed"}),
+    ],
+    ids=["missing", "unavailable", "malformed"],
+)
+@pytest.mark.parametrize(
+    "path", ["/api/v1/conversations/1/messages", "/api/v1/conversations"]
+)
+async def test_unrelated_pending_reconciliation_cannot_hide_selected_history(
+    client, db, monkeypatch, unrelated_result, path
+):
+    await _room(db)
+    selected = await ChatStreamLedger.admit(
+        db,
+        member_id=1,
+        character_id=1,
+        chatting_room_id=1,
+        client_message_id="selected",
+        user_message="selected user message",
+    )
+    selected.turn.chat_svc_run_id = "run-selected"
+    selected.turn.generation_job_id = "job-selected"
+    selected.turn.generation_attempt = 1
+    selected.turn.execution_mode = "inline"
+    selected.turn.status = "completed"
+    selected.turn.last_event_id = 7
+    selected.turn.terminal_event_id = 7
+    db.add_all(
+        [
+            ChattingHistory(
+                chatting_room_id=1,
+                sender_type="user",
+                message_type="text",
+                content="legacy message",
+                occurred_at=datetime(2026, 9, 4, 11, 59, tzinfo=timezone.utc),
+            ),
+            ChattingHistory(
+                chatting_room_id=1,
+                chat_stream_turn_id=selected.turn.id,
+                chat_segment_index=0,
+                sender_type="character",
+                message_type="text",
+                content=None,
+                occurred_at=datetime(2026, 9, 4, 12, 0, tzinfo=timezone.utc),
+            ),
+        ]
+    )
+    unrelated = await ChatStreamLedger.admit(
+        db,
+        member_id=1,
+        character_id=1,
+        chatting_room_id=1,
+        client_message_id="unrelated",
+        user_message="unrelated pending message",
+    )
+    unrelated.turn.chat_svc_run_id = "run-unrelated"
+    await db.commit()
+
+    async def lookup(member_id, run_id, client_message_id):
+        if client_message_id == "unrelated":
+            return unrelated_result
+        assert (member_id, run_id, client_message_id) == (
+            1,
+            "run-selected",
+            "selected",
+        )
+        return 200, {
+            "runId": "run-selected",
+            "clientMessageId": "selected",
+            "generationJobId": "job-selected",
+            "turnNo": 1,
+            "attempt": 1,
+            "executionMode": "inline",
+            "status": "ready",
+            "userMessage": "selected user message",
+            "terminal": {
+                "eventId": 7,
+                "eventType": "output_ready",
+                "occurredAt": "2026-09-04T12:00:00Z",
+                "data": {
+                    "turnNo": 1,
+                    "segments": [{"segmentId": "s-1", "text": "selected reply"}],
+                },
+            },
+        }
+
+    monkeypatch.setattr(chat_svc, "generation_result", lookup)
+    response = await client.get(path, headers=_auth(1))
+
+    assert response.status_code == 200
+    if path.endswith("/messages"):
+        assert [item["content"] for item in response.json()["messages"]] == [
+            "legacy message",
+            "selected reply",
+        ]
+    else:
+        assert response.json()["conversations"][0]["preview"] == "selected reply"
+
+
+@pytest.mark.parametrize(
+    "path", ["/api/v1/conversations/1/messages", "/api/v1/conversations"]
+)
+async def test_invalid_selected_reference_still_fails_history_strictly(
+    client, db, monkeypatch, path
+):
+    await _room(db)
+    selected = await ChatStreamLedger.admit(
+        db,
+        member_id=1,
+        character_id=1,
+        chatting_room_id=1,
+        client_message_id="selected-invalid",
+        user_message="selected user message",
+    )
+    selected.turn.chat_svc_run_id = "run-selected"
+    selected.turn.generation_job_id = "job-selected"
+    selected.turn.generation_attempt = 1
+    selected.turn.execution_mode = "inline"
+    selected.turn.status = "completed"
+    selected.turn.last_event_id = 7
+    selected.turn.terminal_event_id = 7
+    db.add(
+        ChattingHistory(
+            chatting_room_id=1,
+            chat_stream_turn_id=selected.turn.id,
+            chat_segment_index=0,
+            sender_type="character",
+            message_type="text",
+            content=None,
+            occurred_at=datetime(2026, 9, 4, 12, 0, tzinfo=timezone.utc),
+        )
+    )
+    await db.commit()
+
+    async def malformed(*_args):
+        return 200, {"runId": "wrong-run", "terminal": "malformed"}
+
+    monkeypatch.setattr(chat_svc, "generation_result", malformed)
+    response = await client.get(path, headers=_auth(1))
+
+    assert response.status_code == 503
+    assert response.json()["detail"]["code"] == "CHAT_HISTORY_INVALID_RESULT"
 
 
 async def test_messages_are_ordered_by_occurrence_not_insert_time(client, db):
@@ -582,6 +721,7 @@ async def test_legacy_cursor_is_invalid_when_conversation_room_is_missing(client
     assert response.json()["detail"] == "cursor가 유효하지 않습니다."
 
 
+@pytest.mark.usefixtures("finalization_runtime")
 async def test_call_lifecycle_preserves_marker_occurrence(client, db, monkeypatch):
     _settle_remotely(monkeypatch)
     await _room(db)
@@ -618,12 +758,13 @@ def _settle_remotely(monkeypatch, *, passed: bool = True, run_id: str = "run-1")
         return run_id
 
     async def finalize_run(*args, **kwargs):
-        return Settlement(passed=passed,run_id=run_id,chapter_uid=UUID("11111111-1111-4111-8111-111111111111"))
+        return Settlement(passed=passed,run_id=run_id,stage_uid=UUID("11111111-1111-4111-8111-111111111111"))
 
     monkeypatch.setattr("app.services.character.chat_svc.active_run", active_run)
     monkeypatch.setattr("app.services.character.chat_svc.finalize_run", finalize_run)
 
 
+@pytest.mark.usefixtures("finalization_runtime")
 async def test_call_lifecycle_writes_markers(client, db, monkeypatch):
     _settle_remotely(monkeypatch)
     await _room(db)
@@ -797,6 +938,7 @@ async def test_start_call_creates_missing_relationship_and_room(client, db):
     assert room.member_character_id == pair.id
 
 
+@pytest.mark.usefixtures("finalization_runtime")
 async def test_successful_end_advances_stage_and_retry_is_idempotent(
     request_scoped_client, db, db_session_factory, monkeypatch, add_call_stage_catalog
 ):
@@ -830,7 +972,7 @@ async def test_successful_end_advances_stage_and_retry_is_idempotent(
             )
         )
     assert pair is not None
-    assert pair.stage == 1
+    assert pair.cleared_stage_count == 1
     profile = await request_scoped_client.get(
         "/api/v1/characters/1", headers=_auth(1)
     )
@@ -856,9 +998,10 @@ async def test_successful_end_advances_stage_and_retry_is_idempotent(
             )
         )
     assert pair_after_retry is not None
-    assert pair_after_retry.stage == 1
+    assert pair_after_retry.cleared_stage_count == 1
 
 
+@pytest.mark.usefixtures("finalization_runtime")
 async def test_retry_after_end_creates_new_call_for_next_stage(client, db, monkeypatch):
     await _room(db)
 
@@ -921,9 +1064,10 @@ async def test_chat_disabled_call_neither_delegates_nor_advances(client, db, mon
     assert ended.json()["mission_cleared"] is None
     assert ended.json()["stage"] == 0
     pair = await db.get(MemberCharacter, 1)
-    assert pair.stage == 0
+    assert pair.cleared_stage_count == 0
 
 
+@pytest.mark.usefixtures("finalization_runtime")
 async def test_delegated_end_requires_server_settlement_and_can_retry(
     client, db, monkeypatch
 ):
@@ -944,6 +1088,7 @@ async def test_delegated_end_requires_server_settlement_and_can_retry(
     assert journey_calls == []
 
     call_id = started.json()["call_id"]
+    await _bind_call(db, call_id)
     unavailable = await client.post(
         f"/api/v1/calls/{call_id}/end",
         headers=_auth(1),
@@ -957,7 +1102,7 @@ async def test_delegated_end_requires_server_settlement_and_can_retry(
     assert call.ended_at is None
     assert call.mission_cleared is None
     pair = await db.get(MemberCharacter, 1)
-    assert pair.stage == 0
+    assert pair.cleared_stage_count == 0
     call_end = await db.scalar(
         select(ChattingHistory)
         .where(ChattingHistory.video_chatting_id == call_id)
@@ -970,7 +1115,7 @@ async def test_delegated_end_requires_server_settlement_and_can_retry(
         return "run-1"
 
     async def settled(*args, **kwargs):
-        return Settlement(passed=True,run_id="run-1",chapter_uid=UUID("11111111-1111-4111-8111-111111111111"))
+        return Settlement(passed=True,run_id="run-1",stage_uid=UUID("11111111-1111-4111-8111-111111111111"))
 
     monkeypatch.setattr("app.services.character.chat_svc.active_run", active_run)
     monkeypatch.setattr("app.services.character.chat_svc.finalize_run", settled)
@@ -1056,7 +1201,7 @@ async def test_auto_pass_then_abandon_does_not_project_partial_end_result(client
             True,
             reason_codes=("GOOD",),
             run_id="run-1",
-            chapter_uid=claim.identity.chapter_uid,
+            stage_uid=claim.identity.stage_uid,
         ),
         now=datetime.now(timezone.utc),
     )
