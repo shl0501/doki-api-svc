@@ -495,17 +495,39 @@ async def dispatch_claim(session_factory, claim):
                 sent = await mark_dispatched(
                     db, claim=claim, operation_id=request["operationId"], now=worker.now()
                 )
+                local = None
+                if sent and completion is not None:
+                    # Chat leased us the result in its 200. Store the proof and take
+                    # the local applier's lease in the same transaction that released
+                    # the sender's: same row, no pair lock, two commits fewer.
+                    try:
+                        if await receive_completion(db, event=completion, now=worker.now()):
+                            local, already = await claim_completion(
+                                db, event=completion, now=worker.now(), lease_seconds=120,
+                                refresh_ack=False,
+                            )
+                            if already:
+                                await db.commit()
+                                return AttemptOutcome.SUCCEEDED
+                    except _CompletionNotDue:
+                        # Not locally due yet: keep the proof, the consumers apply it.
+                        local = None
                 await db.commit()
         if not sent:
             return AttemptOutcome.LEASE_LOST
         if completion is None:
             return AttemptOutcome.DEFERRED
+        if local is None:
+            # Received but not claimable now (another applier holds it, or it is
+            # not due yet): the consumers finish it from the stored proof.
+            return AttemptOutcome.DEFERRED
         # Chat settled the command inside admission and leased us the result.
-        # It goes through the same receive, local claim and apply path a polled
-        # completion takes, so every fence and the ACK lane are unchanged; only
-        # the wait for a consumer and a poll to meet is gone. mark_dispatched
-        # released our lease above, so the completion path claims its own.
-        progress = await _process_completion(session_factory, completion, received=False)
+        # From here it takes the same apply path a polled completion takes, so
+        # every fence and the ACK lane are unchanged; only the wait for a
+        # consumer and a poll to meet is gone.
+        progress = await _process_completion(
+            session_factory, completion, received=True, claim=local
+        )
         return (
             AttemptOutcome.SUCCEEDED
             if progress is CompletionProgress.ADVANCED

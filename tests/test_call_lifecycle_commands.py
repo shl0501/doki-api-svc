@@ -6,11 +6,12 @@ import gc
 import hashlib
 import json
 import weakref
+from contextlib import contextmanager
 from datetime import timedelta
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import event, func, select
 
 from app.models import (
     ChatRunFinalization,
@@ -26,6 +27,21 @@ from app.services.character.chat_svc_lifecycle import Completion
 from tests.services.test_call_finalization import NOW, seed
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.independent_transactions]
+
+
+@contextmanager
+def count_commits(db_session_factory):
+    engine = db_session_factory.kw["bind"].sync_engine
+    commits = []
+
+    def committed(conn):
+        commits.append(1)
+
+    event.listen(engine, "commit", committed)
+    try:
+        yield commits
+    finally:
+        event.remove(engine, "commit", committed)
 
 
 def digest(result):
@@ -955,7 +971,11 @@ async def test_a_settled_acceptance_is_applied_through_the_receive_path_at_once(
         return transport.CommandAcceptance("SUCCEEDED", event)
 
     monkeypatch.setattr(transport, "send_command", settled)
-    assert await lifecycle.dispatch_claim(db_session_factory, claim) == "succeeded"
+    with count_commits(db_session_factory) as commits:
+        assert await lifecycle.dispatch_claim(db_session_factory, claim) == "succeeded"
+    # One admission transaction (mark + receive + claim), run event,
+    # reconciliation, apply. Six before this task; the request read has none.
+    assert len(commits) <= 4, len(commits)
 
     async with db_session_factory() as fresh:
         assert (await f.read_call_state(fresh, call_id=call.id)).completed
@@ -1044,5 +1064,3 @@ async def test_an_end_request_dispatches_its_own_command_and_returns_settled(
         assert (await f.read_call_state(fresh, call_id=call.id)).completed
         row = await fresh.get(ChatRunFinalization, identity.run_id)
         assert row.lifecycle_applied_at is not None
-
-
