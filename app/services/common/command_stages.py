@@ -115,6 +115,16 @@ _writer_lock = threading.Lock()
 # records far faster than the ring holds them still loses nothing, long enough
 # that the write stays rare compared with the work it observes.
 DEFAULT_COLLECT_SECONDS = 5.0
+# Upper bound on joining the collector at shutdown. Long enough for any real
+# append; short enough that a blocked local write cannot hold a process open.
+DEFAULT_STOP_TIMEOUT_SECONDS = 10.0
+
+
+def _note_join_timeout() -> None:
+    """A join that timed out is a write the evidence cannot vouch for."""
+    global _write_failures
+    with _lock:
+        _write_failures += 1
 _identity: ContextVar[dict | None] = ContextVar("command_stage_identity", default=None)
 _session_span: ContextVar[dict | None] = ContextVar("command_stage_session", default=None)
 # The innermost open phase, so a nested span can name its own parent instead of
@@ -813,21 +823,38 @@ def start_collection(*, interval_seconds: float | None = None) -> bool:
     return True
 
 
-async def stop_collection() -> None:
+async def stop_collection(*, join_timeout_seconds: float | None = None) -> None:
     """Wake and join, never cancel an executor write that is already running.
 
     Concurrent callers join the same task. Cancellation of a caller is deferred
-    until the writer has completed (including recording any loss).
+    until the writer has completed (including recording any loss). The join is
+    bounded: a local append that blocks indefinitely must not turn a shutdown
+    into a hang, so after the timeout the collector is left to finish on its own
+    and the timeout is recorded as a write failure the integrity gate will see.
     """
     global _collector, _collector_stop
     collector = _collector
     if collector is None:
         return
     _collector_stop.set()
+    timeout = DEFAULT_STOP_TIMEOUT_SECONDS if join_timeout_seconds is None else join_timeout_seconds
+    deadline = time.monotonic() + timeout
     cancelled = False
     while not collector.done():
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            logger.warning("command_stage.collector_join_timeout timeout_seconds=%s", timeout)
+            _note_join_timeout()
+            if _collector is collector:
+                _collector = None
+                _collector_stop = None
+            if cancelled:
+                raise asyncio.CancelledError
+            return
         try:
-            await asyncio.shield(collector)
+            await asyncio.wait_for(asyncio.shield(collector), timeout=remaining)
+        except TimeoutError:
+            continue
         except asyncio.CancelledError:
             cancelled = True
     if _collector is collector:
