@@ -660,14 +660,33 @@ async def _process_completion(session_factory, event, *, attempt=None, received=
             if outcome is ApplyOutcome.QUARANTINED:
                 raise ValueError('completion terminal state was quarantined')
         judged = event.result.kind == "SETTLED"
-        if not await phase_metrics.observe('closed_reconciliation', worker._begin_closed_reconciliation(
-            session_factory, claim, judged=judged
-        )):
-            if attempt is not None:
-                attempt.outcome = "lease_lost"
-                attempt.reason = "completion_lease_lost"
-            return CompletionProgress.NO_WORK
-        if not get_settings().chat_event_driven_recovery_enabled:
+        if get_settings().chat_event_driven_recovery_enabled:
+            # No sweep sits between the barrier and the settlement here, so both
+            # run under one pair lock in one transaction: the barrier is only
+            # meaningful together with the settlement it protects.
+            with phase_metrics.phase('apply'):
+                async with worker._session(session_factory) as db:
+                    if not await phase_metrics.observe(
+                        'closed_reconciliation',
+                        f.begin_closed_reconciliation(db, claim=claim, now=worker.now(), judged=judged),
+                    ):
+                        await db.commit()
+                        if attempt is not None:
+                            attempt.outcome = "lease_lost"
+                            attempt.reason = "completion_lease_lost"
+                        return CompletionProgress.NO_WORK
+                    outcome = await apply_completion(
+                        db, claim=claim, event=event, now=worker.now()
+                    )
+                    await db.commit()
+        else:
+            if not await phase_metrics.observe('closed_reconciliation', worker._begin_closed_reconciliation(
+                session_factory, claim, judged=judged
+            )):
+                if attempt is not None:
+                    attempt.outcome = "lease_lost"
+                    attempt.reason = "completion_lease_lost"
+                return CompletionProgress.NO_WORK
             sweep = await phase_metrics.observe('readiness', worker._completed_turns_available(
                 session_factory, claim, confirmed_closed=True
             ))
@@ -679,15 +698,15 @@ async def _process_completion(session_factory, event, *, attempt=None, received=
                     attempt.outcome = "deferred"
                     attempt.reason = trace.reason or "generation_pending"
                 return CompletionProgress.DEFERRED
-        # Canonical readiness and retry commit share apply_completion's pair
-        # lock. An earlier unlocked observation could miss a generation commit
-        # while our lease was running, then install a stale future retry due.
-        with phase_metrics.phase('apply'):
-            async with worker._session(session_factory) as db:
-                outcome = await apply_completion(
-                    db, claim=claim, event=event, now=worker.now()
-                )
-                await db.commit()
+            # Canonical readiness and retry commit share apply_completion's pair
+            # lock. An earlier unlocked observation could miss a generation commit
+            # while our lease was running, then install a stale future retry due.
+            with phase_metrics.phase('apply'):
+                async with worker._session(session_factory) as db:
+                    outcome = await apply_completion(
+                        db, claim=claim, event=event, now=worker.now()
+                    )
+                    await db.commit()
         owner = worker._worker_for(session_factory)
         if owner is not None:
             owner.notify(event.runId)

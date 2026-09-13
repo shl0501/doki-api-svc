@@ -961,6 +961,7 @@ async def test_a_settled_acceptance_is_applied_through_the_receive_path_at_once(
     db, db_session_factory, monkeypatch
 ):
     """Chat answered 200 with the leased result: no consumer, no poll, same fences."""
+    from app.config import get_settings
     from app.services.character import chat_svc_lifecycle as transport
 
     identity, call, claim, body = await prepared(db)
@@ -971,11 +972,16 @@ async def test_a_settled_acceptance_is_applied_through_the_receive_path_at_once(
         return transport.CommandAcceptance("SUCCEEDED", event)
 
     monkeypatch.setattr(transport, "send_command", settled)
+    # Event-driven recovery has no sweep between the barrier and the settlement,
+    # so both run in one transaction; the sweep path keeps its separate session.
+    monkeypatch.setattr(get_settings(), "chat_event_driven_recovery_enabled", True)
     with count_commits(db_session_factory) as commits:
         assert await lifecycle.dispatch_claim(db_session_factory, claim) == "succeeded"
-    # One admission transaction (mark + receive + claim), run event,
-    # reconciliation, apply. Six before this task; the request read has none.
-    assert len(commits) <= 4, len(commits)
+    # One admission transaction (mark + receive + claim) and one transaction
+    # for the closed-reconciliation barrier plus apply. Three before this task
+    # on this path; the request read has none, and this event carries no
+    # runState, so no run-event transaction runs.
+    assert len(commits) <= 2, len(commits)
 
     async with db_session_factory() as fresh:
         assert (await f.read_call_state(fresh, call_id=call.id)).completed
