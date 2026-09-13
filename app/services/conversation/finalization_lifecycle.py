@@ -519,7 +519,11 @@ async def dispatch_claim(session_factory, claim):
                                         row.lifecycle_completion_payload
                                     )
                     except _CompletionNotDue:
-                        # Not locally due yet: keep the proof, the consumers apply it.
+                        # Defence only: unreachable here, because mark_dispatched
+                        # cleared last_error_code in this same session, so the
+                        # not-due check in claim_completion cannot trip. Kept so a
+                        # future change to that ordering degrades to "keep the
+                        # proof, the consumers apply it" instead of a raise.
                         local = None
                 await db.commit()
         if not sent:
@@ -527,8 +531,12 @@ async def dispatch_claim(session_factory, claim):
         if completion is None:
             return AttemptOutcome.DEFERRED
         if local is None:
-            # Received but not claimable now (another applier holds it, or it is
-            # not due yet): the consumers finish it from the stored proof.
+            # Only receive_completion returning False lands here: the row is
+            # already applied, acknowledged, or holds a different digest. Inside
+            # this transaction no other applier can hold the lease and the row
+            # cannot be not-due, because mark_dispatched just set the state to
+            # pending and cleared last_error_code. The consumers finish whatever
+            # is left from the stored proof.
             return AttemptOutcome.DEFERRED
         # Chat settled the command inside admission and leased us the result.
         # From here it takes the same apply path a polled completion takes, so
@@ -664,6 +672,18 @@ async def _process_completion(session_factory, event, *, attempt=None, received=
             # No sweep sits between the barrier and the settlement here, so both
             # run under one pair lock in one transaction: the barrier is only
             # meaningful together with the settlement it protects.
+            #
+            # Effective lock order of this transaction:
+            #   pair advisory lock
+            #   -> run row via _fenced (begin_closed_reconciliation)
+            #   -> unbound turn rows
+            #   -> call row -> intent row
+            #   -> run row again (apply_completion).
+            # It cannot cycle: every call/intent writer in the codebase takes the
+            # pair lock first, so nobody holds call or intent while waiting for
+            # the pair lock, and the run-only lockers (claim, receive, mark, retry,
+            # ack) lock nothing after the run row, so they never wait on
+            # something a pair-lock holder owns.
             with phase_metrics.phase('apply'):
                 async with worker._session(session_factory) as db:
                     if not await phase_metrics.observe(

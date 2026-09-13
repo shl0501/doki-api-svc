@@ -957,8 +957,13 @@ async def test_failed_remote_acceptance_stays_retryable_and_observable(
     assert row.state == "pending"
 
 
+@pytest.mark.parametrize(
+    ("event_driven", "commit_bound"),
+    [(True, 2), (False, 4)],
+    ids=["event_driven", "sweep"],
+)
 async def test_a_settled_acceptance_is_applied_through_the_receive_path_at_once(
-    db, db_session_factory, monkeypatch
+    db, db_session_factory, monkeypatch, event_driven, commit_bound
 ):
     """Chat answered 200 with the leased result: no consumer, no poll, same fences."""
     from app.config import get_settings
@@ -974,14 +979,16 @@ async def test_a_settled_acceptance_is_applied_through_the_receive_path_at_once(
     monkeypatch.setattr(transport, "send_command", settled)
     # Event-driven recovery has no sweep between the barrier and the settlement,
     # so both run in one transaction; the sweep path keeps its separate session.
-    monkeypatch.setattr(get_settings(), "chat_event_driven_recovery_enabled", True)
+    monkeypatch.setattr(get_settings(), "chat_event_driven_recovery_enabled", event_driven)
     with count_commits(db_session_factory) as commits:
         assert await lifecycle.dispatch_claim(db_session_factory, claim) == "succeeded"
-    # One admission transaction (mark + receive + claim) and one transaction
-    # for the closed-reconciliation barrier plus apply. Three before this task
-    # on this path; the request read has none, and this event carries no
-    # runState, so no run-event transaction runs.
-    assert len(commits) <= 2, len(commits)
+    # Event-driven: one admission transaction (mark + receive + claim) and one
+    # transaction for the closed-reconciliation barrier plus apply. Three before
+    # this task on this path; the request read has none, and this event carries
+    # no runState, so no run-event transaction runs. Sweep (the config default):
+    # the barrier, the readiness sweep and the apply keep their own sessions,
+    # so four.
+    assert len(commits) <= commit_bound, len(commits)
 
     async with db_session_factory() as fresh:
         assert (await f.read_call_state(fresh, call_id=call.id)).completed
