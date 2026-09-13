@@ -509,6 +509,15 @@ async def dispatch_claim(session_factory, claim):
                             if already:
                                 await db.commit()
                                 return AttemptOutcome.SUCCEEDED
+                            if local is not None:
+                                # Apply what was stored, as the polling consumer
+                                # does: a redelivery without runState keeps the
+                                # one an earlier proof carried.
+                                row = await db.get(Run, completion.runId)
+                                if row.lifecycle_completion_payload is not None:
+                                    completion = transport.Completion.model_validate(
+                                        row.lifecycle_completion_payload
+                                    )
                     except _CompletionNotDue:
                         # Not locally due yet: keep the proof, the consumers apply it.
                         local = None

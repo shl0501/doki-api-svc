@@ -989,6 +989,36 @@ async def test_a_settled_acceptance_is_applied_through_the_receive_path_at_once(
         assert await fresh.scalar(select(func.count()).select_from(MemberStageSettlement)) == 1
 
 
+async def test_a_settled_acceptance_applies_the_run_state_kept_from_an_earlier_proof(
+    db, db_session_factory, monkeypatch
+):
+    """A legacy redelivery without runState must still apply the stored one."""
+    from app.models.chatting.chat_run_event_receipt import ChatRunEventReceipt as Receipt
+    from app.services.character import chat_svc_lifecycle as transport
+    from tests.test_completion_inbox import with_state
+
+    identity, call, claim, body = await prepared(db)
+    data = (await completion_for(db, identity, body)).model_dump(mode="json")
+    data["result"].update(cutoffTurn=0, assessedThroughTurn=0)
+    data["resultDigest"] = digest(data["result"])
+    event = Completion.model_validate(data)
+    bundled = with_state(event)
+    row = await db.get(ChatRunFinalization, identity.run_id)
+    row.lifecycle_completion_payload = bundled.model_dump(mode="json")
+    await db.commit()
+
+    async def settled(*args, **kwargs):
+        return transport.CommandAcceptance("SUCCEEDED", event)
+
+    monkeypatch.setattr(transport, "send_command", settled)
+    assert await lifecycle.dispatch_claim(db_session_factory, claim) == "succeeded"
+
+    async with db_session_factory() as fresh:
+        assert (await f.read_call_state(fresh, call_id=call.id)).completed
+        receipt = await fresh.get(Receipt, bundled.runState["eventId"])
+        assert receipt is not None and receipt.state == "applied"
+
+
 async def test_a_settled_acceptance_that_cannot_apply_yet_is_kept_as_durable_proof(
     db, db_session_factory, monkeypatch
 ):
