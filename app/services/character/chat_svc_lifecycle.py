@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
-from typing import Annotated, Literal
+from typing import Annotated, Literal, NamedTuple
 from uuid import UUID
 
 import httpx
@@ -181,6 +181,7 @@ async def _request(
     expected_status=200,
     method="POST",
     max_bytes=MAX_RESPONSE_BYTES,
+    with_status=False,
 ):
     rest = chat_svc._rest()
     if not rest.configured:
@@ -196,7 +197,10 @@ async def _request(
         async with client.stream(
             method, url, headers=headers, json=body, timeout=timeout
         ) as response:
-            if response.status_code != expected_status:
+            accepted = (
+                expected_status if isinstance(expected_status, tuple) else (expected_status,)
+            )
+            if response.status_code not in accepted:
                 raise LifecycleTransportError("unexpected lifecycle response")
             raw = bytearray()
             async for chunk in response.aiter_bytes():
@@ -206,7 +210,7 @@ async def _request(
         value = json.loads(raw)
         if not isinstance(value, dict):
             raise LifecycleTransportError("invalid lifecycle body")
-        return value
+        return (value, response.status_code) if with_status else value
 
     try:
         with capacity_scope(
@@ -238,15 +242,32 @@ async def read_status(member_id, run_id):
     return result
 
 
+class CommandAcceptance(NamedTuple):
+    """What Chat answered to one command POST.
+
+    202 is the barrier alone: the command is durable and a consumer will finish
+    it. 200 means Chat finished it inside admission and `completion` carries
+    the same leased result its claim endpoint would have returned, so the
+    caller can apply it through the receive path at once instead of polling.
+    """
+
+    state: str
+    completion: Completion | None = None
+
+
 async def send_command(member_id, run_id, body):
-    response = await _request(
+    response, status = await _request(
         chat_svc.ChatSvcRest.run_path(run_id, "lifecycle"),
         body,
         member_id=member_id,
-        expected_status=202,
+        expected_status=(200, 202),
+        with_status=True,
     )
+    keys = {"operationId", "runId", "commandKind", "state"}
+    if status == 200:
+        keys = keys | {"completion"}
     if (
-        set(response) != {"operationId", "runId", "commandKind", "state"}
+        set(response) != keys
         or (
             response.get("operationId"),
             response.get("runId"),
@@ -257,7 +278,19 @@ async def send_command(member_id, run_id, body):
         not in {"PENDING", "WAITING_ASSESSMENT", "SUCCEEDED", "FAILED"}
     ):
         raise LifecycleTransportError("command acceptance identity mismatch")
-    return response["state"]
+    if status != 200:
+        return CommandAcceptance(response["state"])
+    if response["state"] != "SUCCEEDED":
+        raise LifecycleTransportError("settled acceptance without a succeeded state")
+    try:
+        completion = Completion.model_validate(response["completion"])
+    except ValueError as exc:
+        raise LifecycleTransportError("invalid settled completion") from exc
+    if (completion.operationId, completion.runId, completion.commandKind) != (
+        body["operationId"], run_id, body["commandKind"]
+    ):
+        raise LifecycleTransportError("settled completion identity mismatch")
+    return CommandAcceptance("SUCCEEDED", completion)
 
 
 async def claim_completions(*, limit=20):

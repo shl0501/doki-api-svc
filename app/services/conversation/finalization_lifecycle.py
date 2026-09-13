@@ -479,9 +479,13 @@ async def dispatch_claim(session_factory, claim):
         )
         command_stages.link(operation_id=request["operationId"])
         with command_stages.phase("http_send", command_kind=kind):
-            remote_state = await transport.send_command(
+            remote = await transport.send_command(
                 claim.identity.member_id, claim.identity.run_id, request
             )
+        # A bare state is the 202 shape; a settled 200 also carries the result.
+        remote_state, completion = (
+            (remote, None) if isinstance(remote, str) else (remote.state, remote.completion)
+        )
         if remote_state == "FAILED":
             return await worker._retry(
                 session_factory, claim, "LIFECYCLE_REMOTE_FAILED"
@@ -492,7 +496,21 @@ async def dispatch_claim(session_factory, claim):
                     db, claim=claim, operation_id=request["operationId"], now=worker.now()
                 )
                 await db.commit()
-        return AttemptOutcome.DEFERRED if sent else AttemptOutcome.LEASE_LOST
+        if not sent:
+            return AttemptOutcome.LEASE_LOST
+        if completion is None:
+            return AttemptOutcome.DEFERRED
+        # Chat settled the command inside admission and leased us the result.
+        # It goes through the same receive, local claim and apply path a polled
+        # completion takes, so every fence and the ACK lane are unchanged; only
+        # the wait for a consumer and a poll to meet is gone. mark_dispatched
+        # released our lease above, so the completion path claims its own.
+        progress = await _process_completion(session_factory, completion, received=False)
+        return (
+            AttemptOutcome.SUCCEEDED
+            if progress is CompletionProgress.ADVANCED
+            else AttemptOutcome.DEFERRED
+        )
     except asyncio.CancelledError:
         raise
     except Exception as exc:

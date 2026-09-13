@@ -229,3 +229,71 @@ async def test_lifecycle_transport_preserves_callers_purpose(connection):
     with capacity_scope("finalization", purpose="check"):
         await transport.claim_completions(limit=1)
     assert budgets.lanes["finalization"].events[-1].purpose == "check"
+
+
+def _acceptance(body, state, **extra):
+    return {
+        "operationId": body["operationId"],
+        "runId": None,
+        "commandKind": body["commandKind"],
+        "state": state,
+        **extra,
+    }
+
+
+async def test_send_command_reads_the_barrier_202_and_the_settled_200(db, connection):
+    identity, _, _, body = await prepared(db)
+    event = await completion_for(db, identity, body)
+    responses = []
+
+    def handler(request):
+        assert request.url.path.endswith("/lifecycle")
+        assert request.headers["X-User-Id"] == str(identity.member_id)
+        return responses.pop(0)
+
+    connection(handler)
+    barrier = _acceptance(body, "WAITING_ASSESSMENT") | {"runId": identity.run_id}
+    responses.append(httpx.Response(202, json=barrier))
+    accepted = await transport.send_command(identity.member_id, identity.run_id, body)
+    assert accepted == transport.CommandAcceptance("WAITING_ASSESSMENT", None)
+
+    settled = _acceptance(body, "SUCCEEDED", completion=event.model_dump(mode="json")) | {
+        "runId": identity.run_id
+    }
+    responses.append(httpx.Response(200, json=settled))
+    accepted = await transport.send_command(identity.member_id, identity.run_id, body)
+    assert accepted.state == "SUCCEEDED"
+    assert accepted.completion == event
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        # A 200 must carry the completion; the bare envelope is a 202 shape.
+        lambda body, event: (200, _acceptance(body, "SUCCEEDED")),
+        # A 202 must not carry one.
+        lambda body, event: (202, _acceptance(body, "SUCCEEDED", completion=event)),
+        # A settled response cannot be in any other state.
+        lambda body, event: (200, _acceptance(body, "PENDING", completion=event)),
+        # The completion must be the command that was sent.
+        lambda body, event: (
+            200,
+            _acceptance(body, "SUCCEEDED", completion={**event, "operationId": "other-op"}),
+        ),
+        # And it must verify like any polled completion.
+        lambda body, event: (
+            200,
+            _acceptance(body, "SUCCEEDED", completion={**event, "resultDigest": "0" * 64}),
+        ),
+    ],
+)
+async def test_send_command_rejects_a_settled_response_that_does_not_verify(
+    db, connection, mutate
+):
+    identity, _, _, body = await prepared(db)
+    event = (await completion_for(db, identity, body)).model_dump(mode="json")
+    status, payload = mutate(body, event)
+    payload["runId"] = identity.run_id
+    connection(lambda request: httpx.Response(status, json=payload))
+    with pytest.raises(transport.LifecycleTransportError):
+        await transport.send_command(identity.member_id, identity.run_id, body)

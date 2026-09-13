@@ -939,3 +939,60 @@ async def test_failed_remote_acceptance_stays_retryable_and_observable(
     assert row.lifecycle_dispatched_at is None
     assert row.last_error_code == "LIFECYCLE_REMOTE_FAILED"
     assert row.state == "pending"
+
+
+async def test_a_settled_acceptance_is_applied_through_the_receive_path_at_once(
+    db, db_session_factory, monkeypatch
+):
+    """Chat answered 200 with the leased result: no consumer, no poll, same fences."""
+    from app.services.character import chat_svc_lifecycle as transport
+
+    identity, call, claim, body = await prepared(db)
+    event = await completion_for(db, identity, body)
+
+    async def settled(member_id, run_id, request):
+        assert (member_id, run_id, request) == (identity.member_id, identity.run_id, body)
+        return transport.CommandAcceptance("SUCCEEDED", event)
+
+    monkeypatch.setattr(transport, "send_command", settled)
+    assert await lifecycle.dispatch_claim(db_session_factory, claim) == "succeeded"
+
+    async with db_session_factory() as fresh:
+        assert (await f.read_call_state(fresh, call_id=call.id)).completed
+        row = await fresh.get(ChatRunFinalization, identity.run_id)
+        assert row.lifecycle_dispatched_at is not None
+        assert row.lifecycle_result_digest == event.resultDigest
+        assert row.lifecycle_applied_at is not None
+        # The lease Chat handed over is what the ACK lane will retire.
+        assert row.lifecycle_ack_pending_token == event.claimToken
+        assert row.lifecycle_acknowledged_at is None
+        assert await fresh.scalar(select(func.count()).select_from(MemberStageSettlement)) == 1
+
+
+async def test_a_settled_acceptance_that_cannot_apply_yet_is_kept_as_durable_proof(
+    db, db_session_factory, monkeypatch
+):
+    from app.services.character import chat_svc_lifecycle as transport
+    from app.services.chat_stream.reconcile_schedule import SweepResult
+    from app.services.conversation import finalization_worker as worker
+
+    identity, call, claim, body = await prepared(db)
+    event = await completion_for(db, identity, body)
+
+    async def settled(*args, **kwargs):
+        return transport.CommandAcceptance("SUCCEEDED", event)
+
+    async def unfinished(*args, **kwargs):
+        return SweepResult(True, NOW + timedelta(seconds=30))
+
+    monkeypatch.setattr(transport, "send_command", settled)
+    monkeypatch.setattr(worker, "_completed_turns_available", unfinished)
+    assert await lifecycle.dispatch_claim(db_session_factory, claim) == "deferred"
+
+    async with db_session_factory() as fresh:
+        assert not (await f.read_call_state(fresh, call_id=call.id)).completed
+        row = await fresh.get(ChatRunFinalization, identity.run_id)
+        # Received and stored, so a later pass applies it without another POST.
+        assert row.lifecycle_completion_payload is not None
+        assert row.lifecycle_applied_at is None
+        assert row.last_error_code == "GENERATION_PENDING"
