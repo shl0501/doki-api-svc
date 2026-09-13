@@ -109,13 +109,22 @@ def due_session_condition(now: datetime):
 
 
 async def claim_due_call_session(
-    db, *, now: datetime, lease_seconds: float
+    db, *, now: datetime, lease_seconds: float, call_id: int | None = None
 ) -> CallSessionClaim | None:
+    """Lease the next due session request, or exactly one call's when asked.
+
+    A requester that performs its own dispatch names its call; it takes that
+    row if it is due and unleased, and nothing otherwise, so it can never walk
+    off with another caller's session.
+    """
     await f.begin_write(db)
     now = await f.database_now(db, now)
+    condition = due_session_condition(now)
+    if call_id is not None:
+        condition = and_(condition, Intent.call_id == call_id)
     row = await db.scalar(
         select(Intent)
-        .where(due_session_condition(now))
+        .where(condition)
         .order_by(Intent.session_available_at, Intent.call_id)
         .limit(1)
         .with_for_update(skip_locked=True)

@@ -668,13 +668,14 @@ async def _claim_next_kind(db, *, lease_seconds, prefer_session):
     return None
 
 
-async def run_one_due(session_factory, *, run_id=None, prefer_session=False):
+async def run_one_due(session_factory, *, run_id=None, call_id=None, prefer_session=False):
     """Claim and run one due command from the shared fixed consumer set.
 
     Session creation, end and check all draw from these consumers, so which kind
     a freed slot takes is a policy. `prefer_session` remains an explicit bias for
     a caller that wants one; the fixed consumer loop states no preference and
-    lets the shared rotation answer. `run_id` still means this run or nothing.
+    lets the shared rotation answer. `run_id` still means this run or nothing,
+    and `call_id` means this call's session request or nothing.
     """
     from contextlib import AsyncExitStack
 
@@ -712,6 +713,13 @@ async def run_one_due(session_factory, *, run_id=None, prefer_session=False):
                             now=now(),
                             lease_seconds=lease_timeout_seconds(settings),
                             run_id=run_id,
+                        )
+                    elif call_id is not None:
+                        claim = await call_session.claim_due_call_session(
+                            db,
+                            now=now(),
+                            lease_seconds=lease_timeout_seconds(settings),
+                            call_id=call_id,
                         )
                     else:
                         claim = await _claim_next_kind(
@@ -842,6 +850,38 @@ async def run_one_due(session_factory, *, run_id=None, prefer_session=False):
 
 
 _workers = {}
+
+
+async def dispatch_inline(session_factory, *, run_id=None, call_id=None):
+    """Let the requester perform its own command's dispatch, right now.
+
+    The command is already durable, so nothing here changes what happens if
+    the request is lost: the lease it takes expires like any consumer's and a
+    fixed consumer finishes the work. What changes is who does it first. A
+    request that has just committed its intent does not wait for one of the
+    fixed consumers to come round and then for a poll to notice the result; it
+    claims its own command, sends it, and applies what Chat answers, on its own
+    connection and without a background permit.
+
+    It runs as a child task because a dispatch pass rebinds the command-stage
+    identity to nothing and then to what it claims; the request's own binding
+    must survive for the phases that follow. The child inherits the request's
+    context, so its spans still carry the request id for joining.
+    """
+    if not get_settings().chat_inline_dispatch_enabled:
+        return False
+    task = asyncio.create_task(
+        run_one_due(session_factory, run_id=run_id, call_id=call_id),
+        name=f"inline-dispatch:{run_id or call_id}",
+    )
+    try:
+        return await task
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        # The durable command is untouched by a failed pass; the consumers own it.
+        logger.warning("finalization.inline_dispatch_failed error_type=%s", type(exc).__name__)
+        return False
 
 
 def _worker_key(session_factory):

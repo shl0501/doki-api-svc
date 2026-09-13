@@ -996,3 +996,53 @@ async def test_a_settled_acceptance_that_cannot_apply_yet_is_kept_as_durable_pro
         assert row.lifecycle_completion_payload is not None
         assert row.lifecycle_applied_at is None
         assert row.last_error_code == "GENERATION_PENDING"
+async def test_an_end_request_dispatches_its_own_command_and_returns_settled(
+    db, db_session_factory, monkeypatch
+):
+    """The whole end path on one request: intent, inline dispatch, settled answer.
+
+    No fixed consumer runs and no observer is registered, so if the request did
+    not perform the dispatch itself it could only come back unsettled.
+    """
+    from app.config import get_settings
+    from app.services.character import chat_svc_lifecycle as transport
+    from app.services.conversation import service
+
+    _, identity, call = await seed(db)
+    (await db.get(Character, identity.character_id)).chat_enabled = True
+    await db.commit()
+    character_uid = await db.scalar(
+        select(Character.character_uid).where(Character.id == identity.character_id)
+    )
+    monkeypatch.setattr(get_settings(), "chat_lifecycle_commands_enabled", True)
+    monkeypatch.setattr(get_settings(), "chat_event_driven_recovery_enabled", False)
+
+    async def exhausted(member_id, run_id):
+        return transport.LifecycleStatus(
+            runId=run_id, characterUid=character_uid, chapterUid=identity.stage_uid,
+            status="ACTIVE", turnLimit=10, usedTurns=10, remainingTurns=0,
+        )
+
+    sent = []
+
+    async def settled(member_id, run_id, request):
+        sent.append(request["operationId"])
+        return transport.CommandAcceptance(
+            "SUCCEEDED", await completion_for(db, identity, request)
+        )
+
+    monkeypatch.setattr(transport, "read_status", exhausted)
+    monkeypatch.setattr(transport, "send_command", settled)
+
+    async with db_session_factory() as request_db:
+        ended = await service.end_call(request_db, member_id=identity.member_id, call_id=call.id)
+
+    assert ended.call.status == "ended"
+    assert ended.reason_codes == ("GOOD",)
+    assert len(sent) == 1
+    async with db_session_factory() as fresh:
+        assert (await f.read_call_state(fresh, call_id=call.id)).completed
+        row = await fresh.get(ChatRunFinalization, identity.run_id)
+        assert row.lifecycle_applied_at is not None
+
+

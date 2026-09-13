@@ -624,6 +624,14 @@ async def _end_call(db: AsyncSession, *, member_id: int, call_id: int) -> EndedC
     if not state.completed and not accepted:
         raise _settlement_unavailable()
     if not state.completed:
+        # The intent is durable; this request now does the first dispatch pass
+        # for it rather than waiting for a fixed consumer to reach it. When Chat
+        # settles the command at admission the observer wait below returns at
+        # once, because the completion was applied on this same path.
+        await finalization_worker.dispatch_inline(
+            async_sessionmaker(db.bind, expire_on_commit=False), run_id=state.run_id
+        )
+    if not state.completed:
         # Observation holds no database, execution or HTTP permit. It is recorded
         # as its own phase so a reducer never charges this wait to DB occupancy.
         with command_stages.phase("observer_wait", command_kind="end"):

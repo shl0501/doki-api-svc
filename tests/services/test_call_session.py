@@ -189,6 +189,80 @@ async def test_unbound_legacy_dialogue_requires_recovery_instead_of_new_session(
     assert not state.completed and intent.end_reason == "USER_END"
 
 
+async def test_a_call_targeted_claim_takes_only_its_own_due_session(db):
+    from app.services.conversation import call_session as s
+
+    _, identity, call, request = await unbound(db)
+    await s.prepare_call_session_request(db, call_id=call.id, request=request)
+
+    # Another call's id takes nothing, and leaves this one due.
+    assert await s.claim_due_call_session(
+        db, now=NOW, lease_seconds=90, call_id=call.id + 1000
+    ) is None
+    own = await s.claim_due_call_session(db, now=NOW, lease_seconds=90, call_id=call.id)
+    assert own is not None and own.call_id == call.id
+    # Leased now, so neither the targeted nor the untargeted claim sees it.
+    assert await s.claim_due_call_session(db, now=NOW, lease_seconds=90, call_id=call.id) is None
+    assert await s.claim_due_call_session(db, now=NOW, lease_seconds=90) is None
+
+
+async def test_the_requester_dispatches_its_own_session_before_any_consumer(
+    db_session_factory, monkeypatch
+):
+    """dispatch_inline opens the session on the request's own pass.
+
+    The command stays durable: a consumer pass afterwards finds nothing due.
+    """
+    from app.services.character import chat_svc
+    from app.services.conversation import call_session as s
+    from app.services.conversation import finalization_worker as w
+
+    async with db_session_factory() as db:
+        _, identity, call, request = await unbound(db)
+        await s.prepare_call_session_request(db, call_id=call.id, request=request)
+        await db.commit()
+
+    class Response:
+        status_code = 201
+
+        def json(self):
+            return {"runId": identity.run_id}
+
+    class Rest:
+        configured = True
+        session_path = staticmethod(chat_svc.ChatSvcRest.session_path)
+
+        async def post(self, path, **kwargs):
+            return Response()
+
+    monkeypatch.setattr(chat_svc, "_rest", lambda: Rest())
+
+    async def resolve(*args):
+        return identity
+
+    monkeypatch.setattr(chat_svc, "resolve_run_identity", resolve)
+    assert await w.dispatch_inline(db_session_factory, call_id=call.id)
+    async with db_session_factory() as db:
+        assert (await db.get(CallFinalizationIntent, call.id)).run_id == identity.run_id
+    assert not await w.run_one_due(db_session_factory)
+
+
+async def test_inline_dispatch_can_be_switched_off(db_session_factory, monkeypatch):
+    from app.config import get_settings
+    from app.services.conversation import call_session as s
+    from app.services.conversation import finalization_worker as w
+
+    async with db_session_factory() as db:
+        _, identity, call, request = await unbound(db)
+        await s.prepare_call_session_request(db, call_id=call.id, request=request)
+        await db.commit()
+    monkeypatch.setattr(get_settings(), "chat_inline_dispatch_enabled", False)
+    assert not await w.dispatch_inline(db_session_factory, call_id=call.id)
+    async with db_session_factory() as db:
+        intent = await db.get(CallFinalizationIntent, call.id)
+        assert intent.run_id is None and intent.session_claim_token is None
+
+
 async def test_abandon_during_session_creation_blocks_reentry_until_pinned_cleanup(
     db_session_factory, monkeypatch
 ):

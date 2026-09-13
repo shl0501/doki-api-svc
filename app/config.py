@@ -149,6 +149,10 @@ class Settings(BaseSettings):
     call_finalization_concurrency: int = Field(default=2, ge=1)
     # Durable lifecycle command transport rollout; legacy calls remain default.
     chat_lifecycle_commands_enabled: bool = False
+    # The request that commits a session or end intent performs that command's
+    # first dispatch itself instead of waiting for a fixed consumer. The fixed
+    # consumers keep running for recovery and for anything a request left.
+    chat_inline_dispatch_enabled: bool = True
 
     # --- chat-svc 대화 SSE 중계 ---
     # 운영 스트림 라우트를 열지 여부. 기본은 꺼 둔다 — 마이그레이션만 먼저 올리고

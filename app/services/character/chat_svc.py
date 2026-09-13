@@ -455,6 +455,9 @@ async def ensure_run_for_call(member_id: int, ledger_character_id: int, characte
             await db.commit()
             if recovery_required:
                 return None
+        # The session request is durable; open it from this request rather than
+        # from whichever fixed consumer reaches it next.
+        await w.dispatch_inline(AsyncSessionLocal, call_id=call_id)
     return await w.wait_for_call_session(
         AsyncSessionLocal, member_id=member_id, character_id=ledger_character_id,
         call_id=call_id, timeout_seconds=get_settings().chat_svc_turn_timeout_seconds,
