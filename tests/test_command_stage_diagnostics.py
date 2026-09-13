@@ -6,9 +6,11 @@ fast the host happens to be. No load is generated and no database is used.
 
 import asyncio
 import json
+import os
 from collections import deque
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
+from unittest import mock
 from uuid import uuid4
 
 import pytest
@@ -647,3 +649,137 @@ async def test_a_returned_slot_is_assigned_by_the_shared_kind_rotation(
     for key in list(harness.gates):
         harness.open(key)
     await asyncio.wait_for(asyncio.gather(*tasks), 10)
+
+
+def test_arrival_is_captured_once_and_carried_to_identities_learned_later():
+    """call-only -> call-and-run -> run-only must report one arrival, the first.
+
+    `end_call` binds the call id and records arrival before the intent commit.
+    The run id is only readable after that commit, so a second call republishes
+    the arrival under it. Finalization dispatch then looks the request up by run
+    id alone. If the second call re-read the clock, that lookup would return the
+    post-commit instant and the deadline would omit acceptance, lock and commit
+    delay.
+    """
+    d = diag()
+    clock = iter([100, 200, 300, 400])
+    with mock.patch.object(d.time, "monotonic_ns", lambda: next(clock)):
+        # The request arrives knowing only its call id.
+        d.bind(request_id="req-1", call_id=7)
+        d.note_first_request()
+        arrival = d.first_request_ns()
+        assert arrival == 100
+
+        # The intent commit returns the run id; the same request notes it again.
+        d.rebind(run_id="run-7")
+        d.note_first_request()
+        assert d.first_request_ns() == 100
+
+        # Dispatch, in another task, knows only the run id.
+        d.bind(run_id="run-7", attempt=1)
+        assert d.first_request_ns() == 100
+
+
+def test_a_later_request_does_not_move_an_arrival_that_is_already_recorded():
+    d = diag()
+    clock = iter([100, 500])
+    with mock.patch.object(d.time, "monotonic_ns", lambda: next(clock)):
+        d.bind(call_id=11)
+        d.note_first_request()
+        d.bind(call_id=11)
+        d.note_first_request()
+        assert d.first_request_ns() == 100
+
+
+def test_an_identity_with_no_arrival_yet_still_reads_the_clock_once():
+    """A run first seen by a worker records its own arrival, not a borrowed one."""
+    d = diag()
+    clock = iter([700, 900])
+    with mock.patch.object(d.time, "monotonic_ns", lambda: next(clock)):
+        d.bind(run_id="run-orphan")
+        d.note_first_request()
+        assert d.first_request_ns() == 700
+        d.bind(call_id=42)
+        d.note_first_request()
+        assert d.first_request_ns() == 900
+
+
+async def test_periodic_collection_empties_the_ring_before_shutdown(tmp_path, monkeypatch):
+    """A destination alone is not collection: something has to keep emptying it.
+
+    The ring holds 20,000 records and a run produces far more than that, so a
+    sink that only writes at shutdown loses the beginning of the run while the
+    file it leaves behind still looks clean.
+    """
+    d = diag()
+    path = tmp_path / "command-stages.jsonl"
+    monkeypatch.setenv("COMMAND_STAGE_LOG", str(path))
+    d.bind(call_id=5)
+    with d.phase("intent_commit", command_kind="end"):
+        pass
+
+    assert d.start_collection(interval_seconds=0) is True
+    try:
+        async with asyncio.timeout(5):
+            while not path.exists():
+                await asyncio.sleep(0)
+        async with asyncio.timeout(5):
+            while not any(
+                row.get("event") == "command_stage_drain"
+                for row in _written(path)
+            ):
+                await asyncio.sleep(0)
+    finally:
+        await d.stop_collection()
+
+    rows = _written(path)
+    assert [row["phase"] for row in rows if row["event"] == "command_stage"] == ["intent_commit"]
+    markers = [row for row in rows if row["event"] == "command_stage_drain"]
+    # Nothing is final while the process is still running.
+    assert markers and all(row["final"] is False for row in markers)
+    assert all(row["pid"] == os.getpid() for row in markers)
+
+    d.drain_on_shutdown()
+    final = [row for row in _written(path) if row["event"] == "command_stage_drain"][-1]
+    assert final["final"] is True and final["sequence"] == len(markers) + 1
+
+
+async def test_a_started_collector_is_not_started_twice(tmp_path, monkeypatch):
+    d = diag()
+    monkeypatch.setenv("COMMAND_STAGE_LOG", str(tmp_path / "c.jsonl"))
+    assert d.start_collection(interval_seconds=0) is True
+    try:
+        assert d.start_collection(interval_seconds=0) is False
+    finally:
+        await d.stop_collection()
+
+
+def test_collection_without_a_destination_does_nothing(monkeypatch):
+    d = diag()
+    monkeypatch.delenv("COMMAND_STAGE_LOG", raising=False)
+    assert d.start_collection(interval_seconds=0) is False
+    assert d.drain_on_shutdown() is None
+
+
+def test_a_failed_write_counts_the_records_it_took_as_dropped(tmp_path):
+    """Records leave the ring before the file is written, so a failed write is loss.
+
+    Reporting those as still buffered, or as nothing at all, is how a broken
+    destination turns into a clean-looking report.
+    """
+    d = diag()
+    blocked = tmp_path / "occupied"
+    blocked.write_text("not a directory")
+    d.bind(call_id=5)
+    with d.phase("intent_commit", command_kind="end"):
+        pass
+    before = d.dropped()
+    with pytest.raises(OSError):
+        d.write_jsonl(blocked / "command-stages.jsonl")
+    assert d.dropped() == before + 2
+    assert d.snapshot()["write_failures"] == 1
+    assert d.snapshot()["buffered"] == 0
+
+
+def _written(path):
+    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]

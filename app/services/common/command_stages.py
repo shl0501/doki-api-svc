@@ -21,17 +21,29 @@ never presented as the moment a transition became visible.
 Records live in a finite in-memory ring. A full ring counts drops, and any drop
 fails the reduced report's integrity gate rather than quietly lowering a
 percentile.
+
+A ring alone cannot survive a long run, so a collector drains it to the
+configured destination on a fixed period, off the request path and off the event
+loop. Every drain writes a marker, and the last one is marked `final`. Evidence
+that ends without a final marker is incomplete, not clean: the reducer says so
+instead of reporting a full ring's worth of survivors as if nothing was lost. A
+drain whose write fails counts the records it had already taken as dropped,
+because they are gone.
 """
 from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import time
+import threading
 from collections import OrderedDict, deque
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 SCHEMA_VERSION = 1
 ROLE = "api"
@@ -89,6 +101,17 @@ _CAPACITY = 20_000
 
 _records: deque[dict] = deque(maxlen=_CAPACITY)
 _dropped = 0
+# The ring is written from the event loop and drained by the collector thread,
+# so both sides take this lock. It is held only around the deque itself, never
+# across a file write.
+_lock = threading.Lock()
+_drains = 0
+_write_failures = 0
+_collector: asyncio.Task | None = None
+# How often the collector empties the ring. Short enough that a run producing
+# records far faster than the ring holds them still loses nothing, long enough
+# that the write stays rare compared with the work it observes.
+DEFAULT_COLLECT_SECONDS = 5.0
 _identity: ContextVar[dict | None] = ContextVar("command_stage_identity", default=None)
 _session_span: ContextVar[dict | None] = ContextVar("command_stage_session", default=None)
 # The innermost open phase, so a nested span can name its own parent instead of
@@ -131,9 +154,10 @@ def _parent(parent_phase) -> str | None:
 
 def _emit(record: dict) -> None:
     global _dropped
-    if len(_records) == _CAPACITY:
-        _dropped += 1
-    _records.append(record)
+    with _lock:
+        if len(_records) == _CAPACITY:
+            _dropped += 1
+        _records.append(record)
 
 
 def _outcome(exc: BaseException | None) -> str:
@@ -442,21 +466,31 @@ def absorb_session_wait(call_id, *, started_ns: int) -> None:
 def note_first_request() -> None:
     """Remember when the request owning this identity first arrived.
 
-    Recorded under every identity currently known, first write wins, so a later
-    stage that only learns one of those ids can still find the request that
-    caused it. This is a monotonic value from this process; a command claimed in
-    another process finds nothing here and reports null rather than borrowing a
-    wall clock.
+    Arrival is captured once per request and then carried, unchanged, to every
+    identity that request later learns. The first call reads the clock; a call
+    that shares an identity with an earlier one republishes that earlier instant
+    under the newly learned key instead of taking a second reading. Without
+    that, a request that arrives under its call id and only learns its run id
+    after the intent commit would hand dispatch - which normally knows the run
+    id alone - a timestamp taken after acceptance, locking and commit, and the
+    deadline comparison would silently drop that delay.
+
+    First write still wins per key, so a later request against the same call
+    cannot move an arrival that is already recorded. This is a monotonic value
+    from this process; a command claimed in another process finds nothing here
+    and reports null rather than borrowing a wall clock.
     """
-    now_ns = time.monotonic_ns()
     identity = current()
-    for field in ("call_id", "run_id"):
-        value = identity.get(field)
-        if value is None:
-            continue
-        key = (field, value)
+    keys = [
+        (field, identity[field])
+        for field in ("call_id", "run_id")
+        if identity.get(field) is not None
+    ]
+    known = [_first_requests[key] for key in keys if key in _first_requests]
+    arrival = min(known) if known else time.monotonic_ns()
+    for key in keys:
         if key not in _first_requests:
-            _first_requests[key] = now_ns
+            _first_requests[key] = arrival
             while len(_first_requests) > _FIRST_REQUEST_LIMIT:
                 _first_requests.popitem(last=False)
 
@@ -665,58 +699,129 @@ def dropped() -> int:
 
 
 def snapshot() -> dict:
+    with _lock:
+        records = [dict(record) for record in _records]
     return {
         "schema_version": SCHEMA_VERSION,
         "role": ROLE,
         "dropped": _dropped,
-        "buffered": len(_records),
+        "buffered": len(records),
         "capacity": _CAPACITY,
+        "drains": _drains,
+        "write_failures": _write_failures,
         "pool_instrumented": _pool_instrumented,
-        "records": [dict(record) for record in _records],
+        "records": records,
     }
 
 
 def drain() -> list[dict]:
-    records = [dict(record) for record in _records]
-    _records.clear()
+    """Take everything buffered now. `_dropped` is cumulative and is not reset."""
+    with _lock:
+        records = [dict(record) for record in _records]
+        _records.clear()
     return records
 
 
 def reset() -> None:
-    global _dropped
-    _records.clear()
+    global _dropped, _drains, _write_failures
+    with _lock:
+        _records.clear()
     _dropped = 0
+    _drains = 0
+    _write_failures = 0
     _identity.set(None)
     _binding_waits.set(None)
     _session_progress.clear()
     _first_requests.clear()
 
 
-def write_jsonl(path) -> int:
-    """Drain to disk outside the request path; callers own the destination."""
+def write_jsonl(path, *, final: bool = False) -> int:
+    """Drain to disk outside the request path; callers own the destination.
+
+    The marker carries this process's identity and whether it is the last drain,
+    so a reducer can tell "this process finished and said so" from "this file
+    just stops". A write that fails loses records this call already took out of
+    the ring, so they are counted as drops rather than forgotten.
+    """
+    global _drains, _dropped, _write_failures
     records = drain()
     destination = Path(path)
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    with destination.open("a") as handle:
-        for record in records:
-            handle.write(json.dumps(record, separators=(",", ":")) + "\n")
-        handle.write(
-            json.dumps(
-                {
-                    "schema_version": SCHEMA_VERSION,
-                    "event": "command_stage_drain",
-                    "role": ROLE,
-                    "records": len(records),
-                    "dropped": _dropped,
-                },
-                separators=(",", ":"),
+    try:
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        with destination.open("a") as handle:
+            for record in records:
+                handle.write(json.dumps(record, separators=(",", ":")) + "\n")
+            _drains += 1
+            handle.write(
+                json.dumps(
+                    {
+                        "schema_version": SCHEMA_VERSION,
+                        "event": "command_stage_drain",
+                        "role": ROLE,
+                        "records": len(records),
+                        "dropped": _dropped,
+                        "final": final,
+                        "sequence": _drains,
+                        "pid": os.getpid(),
+                        "write_failures": _write_failures,
+                    },
+                    separators=(",", ":"),
+                )
+                + "\n"
             )
-            + "\n"
-        )
+    except OSError:
+        _write_failures += 1
+        _dropped += len(records)
+        raise
     return len(records)
 
 
+def destination() -> str | None:
+    return os.environ.get("COMMAND_STAGE_LOG") or None
+
+
+async def _collect(interval_seconds: float, path: str) -> None:
+    """Empty the ring on a period. Diagnostics never take the process down."""
+    while True:
+        await asyncio.sleep(interval_seconds)
+        try:
+            await asyncio.to_thread(write_jsonl, path)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("command_stage.collect_failed")
+
+
+def start_collection(*, interval_seconds: float | None = None) -> bool:
+    """Start periodic collection when a destination is configured.
+
+    Without this, a destination supplies somewhere to write but nothing that
+    writes there until shutdown, and a run that outlives the ring loses its
+    beginning while the file still looks clean.
+    """
+    global _collector
+    path = destination()
+    if path is None or (_collector is not None and not _collector.done()):
+        return False
+    interval = interval_seconds if interval_seconds is not None else DEFAULT_COLLECT_SECONDS
+    _collector = asyncio.create_task(_collect(interval, path))
+    return True
+
+
+async def stop_collection() -> None:
+    """Stop the collector before the final drain, so one writer is left."""
+    global _collector
+    collector, _collector = _collector, None
+    if collector is None:
+        return
+    collector.cancel()
+    try:
+        await collector
+    except asyncio.CancelledError:
+        pass
+
+
 def drain_on_shutdown() -> int | None:
-    """Write the ring when the operator configured a destination, else keep it."""
-    path = os.environ.get("COMMAND_STAGE_LOG")
-    return write_jsonl(path) if path else None
+    """Write the ring one last time and mark the evidence complete."""
+    path = destination()
+    return write_jsonl(path, final=True) if path else None

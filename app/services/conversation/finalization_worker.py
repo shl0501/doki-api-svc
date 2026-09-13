@@ -654,8 +654,14 @@ async def _claim_next_kind(db, *, lease_seconds, prefer_session):
                 db, now=now(), lease_seconds=lease_seconds, kind=kind
             )
         if claim is not None:
-            # Correcting only a wrong reservation keeps a concurrent pass's own
-            # reservation intact; re-recording the reserved kind would undo it.
+            # A pass that took what it reserved records nothing, because the
+            # rotation already moved when it reserved; re-recording would undo a
+            # concurrent pass's reservation made in between. Correcting a wrong
+            # reservation does write `last`, so it can overwrite a reservation
+            # another pass made in the same window and let both take the same
+            # kind. That is the acknowledged cost of not wasting the slot, and it
+            # is why the fairness guarantee holds only while the reserved kind
+            # still has a row at claim time.
             if kind != reserved:
                 dispatch_rotation.assign(kind)
             return claim

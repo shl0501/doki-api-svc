@@ -616,7 +616,10 @@ async def _end_call(db: AsyncSession, *, member_id: int, call_id: int) -> EndedC
         accepted = intent is not None and intent.end_requested_at is not None
         await db.commit()
     command_stages.rebind(run_id=state.run_id)
-    # The run id is only known now, so the arrival is registered under it too.
+    # The run id is only known now, so the arrival recorded under the call id is
+    # republished under it. The value is the original arrival, not this instant:
+    # finalization dispatch usually knows only the run id, and re-reading the
+    # clock here would hide acceptance, lock and commit delay from its deadline.
     command_stages.note_first_request()
     if not state.completed and not accepted:
         raise _settlement_unavailable()

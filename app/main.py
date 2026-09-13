@@ -71,6 +71,10 @@ async def lifespan(app: FastAPI):
     admission_phases.install(engine)
     # 명령 단계 계측. 같은 규칙을 따르며 pool checkout/checkin 을 직접 관측한다.
     command_stages.install(engine)
+    # 목적지가 지정돼 있으면 링 버퍼를 주기적으로 비운다. 종료 때 한 번만 쓰면
+    # 링보다 오래 사는 실행은 앞부분을 잃고도 파일은 멀쩡해 보인다. 쓰기는 별도
+    # thread 에서 하고 요청 경로는 링에만 닿는다.
+    command_stages.start_collection()
     # 같은 pool 안에서 배경 작업의 동시 점유만 제한한다. 요청 경로는 물리 pool과
     # 기존 요청 소유권이 관리하므로 별도 permit을 두지 않는다. 총 연결 수는 그대로다.
     db_work_budget.install(
@@ -175,6 +179,9 @@ async def lifespan(app: FastAPI):
                                 admission_phases.drain_on_shutdown()
                             finally:
                                 try:
+                                    # 수집기를 먼저 멈춰 마지막 배출의 기록자가
+                                    # 하나만 남게 한다.
+                                    await command_stages.stop_collection()
                                     command_stages.drain_on_shutdown()
                                 finally:
                                     db_work_budget.install(None)
