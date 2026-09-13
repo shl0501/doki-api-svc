@@ -181,8 +181,8 @@ async def lifespan(app: FastAPI):
                                 try:
                                     # 수집기를 먼저 멈춰 마지막 배출의 기록자가
                                     # 하나만 남게 한다.
-                                    await command_stages.stop_collection()
-                                    command_stages.drain_on_shutdown()
+                                    # 멈춤이 취소로 끝나도 최종 표지는 남긴다.
+                                    await command_stages.stop_and_drain()
                                 finally:
                                     db_work_budget.install(None)
                                     await engine.dispose()

@@ -57,7 +57,7 @@ PHASES = (
     "observer_wait",
     "response_end",
 )
-# No phase nests inside another, so a reducer may sum them for one command. The
+# Only command-scoped phases are additive; observer_wait is concurrent. The
 # four nested spans below are children of whichever phase opened them and are
 # reported separately for exactly that reason: adding a parent to its own child
 # double counts the same wall time.
@@ -108,6 +108,9 @@ _lock = threading.Lock()
 _drains = 0
 _write_failures = 0
 _collector: asyncio.Task | None = None
+_collector_stop: asyncio.Event | None = None
+# Serialize drains without holding the request-path ring lock during disk I/O.
+_writer_lock = threading.Lock()
 # How often the collector empties the ring. Short enough that a run producing
 # records far faster than the ring holds them still loses nothing, long enough
 # that the write stays rare compared with the work it observes.
@@ -743,85 +746,114 @@ def write_jsonl(path, *, final: bool = False) -> int:
     just stops". A write that fails loses records this call already took out of
     the ring, so they are counted as drops rather than forgotten.
     """
-    global _drains, _dropped, _write_failures
-    records = drain()
-    destination = Path(path)
-    try:
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        with destination.open("a") as handle:
-            for record in records:
-                handle.write(json.dumps(record, separators=(",", ":")) + "\n")
-            _drains += 1
-            handle.write(
-                json.dumps(
-                    {
-                        "schema_version": SCHEMA_VERSION,
-                        "event": "command_stage_drain",
-                        "role": ROLE,
-                        "records": len(records),
-                        "dropped": _dropped,
-                        "final": final,
-                        "sequence": _drains,
-                        "pid": os.getpid(),
-                        "write_failures": _write_failures,
-                    },
-                    separators=(",", ":"),
+    with _writer_lock:
+        global _drains, _dropped, _write_failures
+        records = drain()
+        destination = Path(path)
+        try:
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            with destination.open("a") as handle:
+                for record in records:
+                    handle.write(json.dumps(record, separators=(",", ":")) + "\n")
+                _drains += 1
+                handle.write(
+                    json.dumps(
+                        {
+                            "schema_version": SCHEMA_VERSION,
+                            "event": "command_stage_drain",
+                            "role": ROLE,
+                            "records": len(records),
+                            "dropped": _dropped,
+                            "final": final,
+                            "sequence": _drains,
+                            "pid": os.getpid(),
+                            "write_failures": _write_failures,
+                        },
+                        separators=(",", ":"),
+                    )
+                    + "\n"
                 )
-                + "\n"
-            )
-    except OSError:
-        _write_failures += 1
-        _dropped += len(records)
-        raise
-    return len(records)
+        except Exception:
+            with _lock:
+                _write_failures += 1
+                _dropped += len(records)
+            raise
+        return len(records)
 
 
 def destination() -> str | None:
     return os.environ.get("COMMAND_STAGE_LOG") or None
 
 
-async def _collect(interval_seconds: float, path: str) -> None:
-    """Empty the ring on a period. Diagnostics never take the process down."""
-    while True:
-        await asyncio.sleep(interval_seconds)
+async def _collect(interval_seconds: float, path: str, stop: asyncio.Event) -> None:
+    """One bounded batch at a time; stopping wakes the timer and joins the writer."""
+    while not stop.is_set():
+        try:
+            await asyncio.wait_for(stop.wait(), timeout=interval_seconds)
+            return
+        except TimeoutError:
+            pass
+        if stop.is_set():
+            return
         try:
             await asyncio.to_thread(write_jsonl, path)
-        except asyncio.CancelledError:
-            raise
         except Exception:
             logger.exception("command_stage.collect_failed")
 
 
 def start_collection(*, interval_seconds: float | None = None) -> bool:
-    """Start periodic collection when a destination is configured.
-
-    Without this, a destination supplies somewhere to write but nothing that
-    writes there until shutdown, and a run that outlives the ring loses its
-    beginning while the file still looks clean.
-    """
-    global _collector
+    """Start one off-request-path collector when a destination is configured."""
+    global _collector, _collector_stop
     path = destination()
     if path is None or (_collector is not None and not _collector.done()):
         return False
     interval = interval_seconds if interval_seconds is not None else DEFAULT_COLLECT_SECONDS
-    _collector = asyncio.create_task(_collect(interval, path))
+    _collector_stop = asyncio.Event()
+    _collector = asyncio.create_task(_collect(interval, path, _collector_stop))
     return True
 
 
 async def stop_collection() -> None:
-    """Stop the collector before the final drain, so one writer is left."""
-    global _collector
-    collector, _collector = _collector, None
+    """Wake and join, never cancel an executor write that is already running.
+
+    Concurrent callers join the same task. Cancellation of a caller is deferred
+    until the writer has completed (including recording any loss).
+    """
+    global _collector, _collector_stop
+    collector = _collector
     if collector is None:
         return
-    collector.cancel()
-    try:
-        await collector
-    except asyncio.CancelledError:
-        pass
+    _collector_stop.set()
+    cancelled = False
+    while not collector.done():
+        try:
+            await asyncio.shield(collector)
+        except asyncio.CancelledError:
+            cancelled = True
+    if _collector is collector:
+        _collector = None
+        _collector_stop = None
+    collector.result()
+    if cancelled:
+        raise asyncio.CancelledError
 
 
 def drain_on_shutdown() -> int | None:
     """Write the ring one last time and mark the evidence complete."""
     path = destination()
     return write_jsonl(path, final=True) if path else None
+
+
+async def stop_and_drain() -> int | None:
+    """Join the collector, then mark the evidence complete even under cancellation.
+
+    A cancelled shutdown makes `stop_collection()` re-raise that cancellation.
+    Skipping the final drain there would leave a file that simply stops, and the
+    gate would read live evidence as incomplete. Draining from `finally` keeps
+    the marker and still hands the cancellation back to the caller.
+    """
+    try:
+        await stop_collection()
+    finally:
+        written = drain_on_shutdown()
+    return written
