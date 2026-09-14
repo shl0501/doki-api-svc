@@ -19,7 +19,7 @@ from app.services.common.capacity import CapacityExceeded, capacity_scope
 from app.services.common import command_stages
 from app.services.common import session_cleanup
 from app.models.chatting.chat_run_finalization import ChatRunFinalization
-from app.models.chatting.video_chatting import VideoChatting
+from app.models.chatting.video_chatting import VideoChatting, VideoChattingStatus
 from app.services.character import chat_svc
 from app.services.conversation import finalization as f
 from app.services.conversation.finalization_types import AttemptOutcome
@@ -1204,7 +1204,7 @@ async def wait_for_call_session(session_factory, *, member_id, character_id, cal
             if call is None or (call.member_id, call.character_id) != (member_id, character_id):
                 raise ValueError("CALL_IDENTITY_CONFLICT")
             intent = await db.get(Intent, call_id)
-            if call.status != "active" or (intent and intent.end_requested_at):
+            if call.status != VideoChattingStatus.ACTIVE or (intent and intent.end_requested_at):
                 raise ended_error()
             return intent.run_id if intent else None
 

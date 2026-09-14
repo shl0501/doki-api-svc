@@ -22,7 +22,7 @@ from app.models.chatting.chat_run_finalization import ChatRunFinalization as Run
 from app.models.chatting.chat_stream_turn import ChatStreamTurn
 from app.models.chatting.chatting_history import ChattingHistory
 from app.models.chatting.chatting_room import ChattingRoom
-from app.models.chatting.video_chatting import VideoChatting
+from app.models.chatting.video_chatting import VideoChatting, VideoChattingStatus
 from app.services.character import relationship
 from app.services.conversation.finalization_policy import retry_delay_seconds
 from app.services.conversation.finalization_types import (
@@ -119,7 +119,7 @@ async def capture_admitted_call(db, *, member_id, character_id):
             .where(
                 VideoChatting.member_id == member_id,
                 VideoChatting.character_id == character_id,
-                VideoChatting.status == "active",
+                VideoChatting.status == VideoChattingStatus.ACTIVE,
             )
             .with_for_update()
         )
@@ -217,7 +217,7 @@ async def bind_call_run(db, *, call_id, identity):
     await register_run(db, identity=identity)
     intent.run_id = identity.run_id
     await db.flush()
-    if call.status == "ended" and intent.end_requested_at is None:
+    if call.status == VideoChattingStatus.ENDED and intent.end_requested_at is None:
         await request_exact_run_cleanup(db, run_id=identity.run_id)
     if intent.end_reason == "ABANDONED_REENTRY":
         await request_exact_run_cleanup(db, run_id=identity.run_id)
@@ -358,7 +358,7 @@ async def request_call_end(db, *, member_id, call_id, now):
     await lock_pair(db, member_id, call.character_id)
     call = await _call(db, call_id)
     intent = await _intent(db, call_id)
-    if call.status == "ended":
+    if call.status == VideoChattingStatus.ENDED:
         return await read_call_state(db, call_id=call_id)
     if intent is None:
         await create_call_intent(db, call_id=call_id)
@@ -401,7 +401,7 @@ async def read_call_state(db, *, call_id):
     return CallEndState(
         call_id,
         intent.run_id if intent else None,
-        bool((intent and intent.completed_at) or (call and call.status == "ended")),
+        bool((intent and intent.completed_at) or (call and call.status == VideoChattingStatus.ENDED)),
         StoredSettlement.from_json(row.settlement) if row and row.settlement else None,
     )
 
@@ -430,7 +430,7 @@ async def complete_requested_call(db, *, call_id, now):
 
 async def _mark_call_completed(db, *, call, intent, now):
     call_id = call.id
-    call.status = "ended"
+    call.status = VideoChattingStatus.ENDED
     marker = await db.scalar(
         select(ChattingHistory)
         .where(
@@ -707,7 +707,7 @@ async def assert_call_admission_allowed(db, *, member_id, character_id, call_id)
     if call is None or (call.member_id, call.character_id) != (member_id, character_id):
         raise ValueError("CALL_IDENTITY_CONFLICT")
     intent = await _intent(db, call_id)
-    if call.status != "active" or (intent and (intent.end_requested_at is not None or intent.completed_at is not None)):
+    if call.status != VideoChattingStatus.ACTIVE or (intent and (intent.end_requested_at is not None or intent.completed_at is not None)):
         raise _generation_blocked()
     if intent is not None and intent.run_id is not None:
         await assert_generation_allowed(db, run_id=intent.run_id)
@@ -723,7 +723,7 @@ async def retire_closed_unbound(db, *, member_id, character_id):
 
     closed_calls = select(VideoChatting.id).outerjoin(Intent, Intent.call_id == VideoChatting.id).outerjoin(Run, Run.run_id == Intent.run_id).where(
         VideoChatting.member_id == member_id, VideoChatting.character_id == character_id,
-        or_(VideoChatting.status == "ended", Intent.end_requested_at.is_not(None), Intent.completed_at.is_not(None),
+        or_(VideoChatting.status == VideoChattingStatus.ENDED, Intent.end_requested_at.is_not(None), Intent.completed_at.is_not(None),
             Run.force_finalize.is_(True), Run.close_without_settlement.is_(True), Run.state == "succeeded"),
     )
     await db.execute(update(ChatStreamTurn).where(
@@ -835,7 +835,7 @@ async def pending_barrier_run_id(db, *, member_id, character_id):
     current = select(Intent.run_id).join(VideoChatting, VideoChatting.id == Intent.call_id).where(
         VideoChatting.member_id == member_id,
         VideoChatting.character_id == character_id,
-        VideoChatting.status == "active",
+        VideoChatting.status == VideoChattingStatus.ACTIVE,
         Intent.end_requested_at.is_(None),
         Intent.run_id.is_not(None),
     )
@@ -898,6 +898,6 @@ async def has_legacy_run_evidence(db, *, call_id):
 async def pending_session_cleanup_call_id(db, *, member_id, character_id):
     return await db.scalar(select(Intent.call_id).join(VideoChatting, VideoChatting.id == Intent.call_id).where(
         VideoChatting.member_id == member_id, VideoChatting.character_id == character_id,
-        VideoChatting.status == "ended", Intent.run_id.is_(None),
+        VideoChatting.status == VideoChattingStatus.ENDED, Intent.run_id.is_(None),
         Intent.session_requested_at.is_not(None), Intent.completed_at.is_(None),
     ).order_by(Intent.call_id).limit(1))

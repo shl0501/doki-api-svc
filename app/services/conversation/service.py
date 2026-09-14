@@ -14,7 +14,7 @@ from app.models.character.character_photo import CharacterPhoto, PhotoAccessTier
 from app.models.chatting.chatting_history import ChattingHistory
 from app.models.chatting.chatting_media import ChattingMedia
 from app.models.chatting.chatting_room import ChattingRoom
-from app.models.chatting.video_chatting import VideoChatting
+from app.models.chatting.video_chatting import VideoChatting, VideoChattingStatus
 from app.models.media.file_store import FileStore
 from app.services.character import clip_picker, relationship
 from app.services.character.photo import ORIGINAL, unlocked_photo_ids
@@ -107,7 +107,7 @@ async def list_conversations(db: AsyncSession, member_id: int) -> list[dict]:
             select(VideoChatting.id).where(
                 VideoChatting.member_id == member_id,
                 VideoChatting.character_id == room.character_id,
-                VideoChatting.status == "requested",
+                VideoChatting.status == VideoChattingStatus.REQUESTED,
             )
         )
         out.append(
@@ -295,7 +295,7 @@ async def start_call(
         select(VideoChatting).where(
             VideoChatting.member_id == member_id,
             VideoChatting.character_id == character_id,
-            VideoChatting.status == "active",
+            VideoChatting.status == VideoChattingStatus.ACTIVE,
         )
     )
     intent = (
@@ -372,7 +372,7 @@ async def start_call(
             )
             if chapter is not None and chapter.turn_limit is None:
                 intent.end_reason = "ABANDONED_REENTRY"
-                existing.status = "ended"
+                existing.status = VideoChattingStatus.ENDED
                 existing.ended_at = datetime.now(timezone.utc)
                 await finalization.request_exact_run_cleanup(db, run_id=old_run.run_id)
                 await db.commit()
@@ -396,7 +396,7 @@ async def start_call(
                 return await start_call(
                     db, member_id=member_id, character_id=character_id
                 )
-        existing.status = "ended"
+        existing.status = VideoChattingStatus.ENDED
         existing.ended_at = datetime.now(timezone.utc)
         await db.flush()
     # 이 통화가 무엇에 도전하는지 지금 박아 둔다. 통화 도중에 단계가 바뀌더라도
@@ -409,7 +409,7 @@ async def start_call(
         member_id=member_id,
         character_id=character_id,
         started_at=datetime.now(timezone.utc),
-        status="active",
+        status=VideoChattingStatus.ACTIVE,
         mission_stage=min(current + 1, relationship.GIRLFRIEND_STAGE),
     )
     db.add(call)
@@ -452,13 +452,13 @@ async def abandon_call(db: AsyncSession, *, member_id: int, call_id: int) -> Non
         return
     await _lock_call_pair(db, member_id, call.character_id)
     call = await finalization._call(db, call_id)
-    if call.status == "ended":
+    if call.status == VideoChattingStatus.ENDED:
         return
     intent = await finalization.check_lifecycle_conflict(db, call_id)
     character = await db.get(Character, call.character_id)
     run_id = intent.run_id if intent and character and character.chat_enabled else None
     call.ended_at = datetime.now(timezone.utc)
-    call.status = "ended"
+    call.status = VideoChattingStatus.ENDED
     if intent is not None:
         intent.end_reason = "ABANDONED_REENTRY"
         if intent.run_id is None:
@@ -498,7 +498,7 @@ async def active_call_for(
     한도를 여기서 다시 세지 않는 이유이기도 하다 — 두 곳에서 세면 언젠가 갈린다.
     """
     call = await db.get(VideoChatting, call_id)
-    if call is None or call.member_id != member_id or call.status != "active":
+    if call is None or call.member_id != member_id or call.status != VideoChattingStatus.ACTIVE:
         return None
     return call
 
@@ -544,7 +544,7 @@ async def _end_call(db: AsyncSession, *, member_id: int, call_id: int) -> EndedC
     await _lock_call_pair(db, member_id, call.character_id)
     call = await finalization._call(db, call_id)
     character = await db.get(Character, call.character_id)
-    if call.status == "ended":
+    if call.status == VideoChattingStatus.ENDED:
         state = await finalization.read_call_state(db, call_id=call_id)
         command_stages.rebind(run_id=state.run_id)
         if character is not None and character.chat_enabled and state.run_id:
@@ -558,7 +558,7 @@ async def _end_call(db: AsyncSession, *, member_id: int, call_id: int) -> EndedC
                 raise _settlement_unavailable()
         return _ended(call, state)
     if character is None or not character.chat_enabled:
-        call.status = "ended"
+        call.status = VideoChattingStatus.ENDED
         call.ended_at = datetime.now(timezone.utc)
         room = await _room_for(db, member_id, call.character_id)
         if room is not None:

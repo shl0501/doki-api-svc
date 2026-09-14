@@ -361,6 +361,7 @@ async def ensure_run_for_call(member_id: int, ledger_character_id: int, characte
     """Pin one session per call; HTTP requests only observe the lifespan runner."""
     from app.db.session import AsyncSessionLocal
     from app.models import CallFinalizationIntent, Character, Member, VideoChatting
+    from app.models.chatting.video_chatting import VideoChattingStatus
     from app.services.conversation import finalization as f, finalization_worker as w
     from app.services.conversation.call_session import prepare_call_session_request, ended_error
 
@@ -369,7 +370,7 @@ async def ensure_run_for_call(member_id: int, ledger_character_id: int, characte
         if call is None or (call.member_id, call.character_id) != (member_id, ledger_character_id):
             raise ValueError("CALL_IDENTITY_CONFLICT")
         intent = await db.get(CallFinalizationIntent, call_id)
-        if call.status != "active" or (intent and (intent.end_requested_at or intent.completed_at)):
+        if call.status != VideoChattingStatus.ACTIVE or (intent and (intent.end_requested_at or intent.completed_at)):
             raise ended_error()
         run_id = intent.run_id if intent else None
         prepared = bool(intent and intent.session_request)
