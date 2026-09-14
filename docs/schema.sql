@@ -719,3 +719,21 @@ CREATE INDEX ix_chat_stream_turn_marker_due ON chat_stream_turn(reconcile_availa
 WHERE reconcile_quarantined_at IS NULL AND status = 'completed' AND committed_turn_no IS NULL;
 CREATE INDEX ix_chat_stream_turn_owned_due ON chat_stream_turn(reconcile_available_at, id)
 WHERE recovery_owner_version = 1 AND reconcile_quarantined_at IS NULL AND (status IN ('pending','streaming') OR (status = 'completed' AND committed_turn_no IS NULL));
+
+-- Schema review fixes (2026-09-14, migrations 077–079).
+-- 077: 회원·캐릭터 한 쌍에 방 하나. 이미 중복이 있던 DB 는 (member_id, character_id)
+--      별로 최소 id 방을 생존자로 남기고, 이를 참조하는 FK(chatting_history·
+--      chat_stream_turn, 둘 다 ON DELETE CASCADE)를 재지정한 뒤 나머지를 지우고
+--      생존자의 last_chatting_id 를 병합된 이력 중 최신으로 다시 계산한다.
+--      downgrade 는 제약만 떼며 병합으로 지운 방은 돌아오지 않는다.
+-- 078: 죽은 정산 기준값 member_character.affinity_base 를 지운다(027 이 만들고 여기서
+--      제거). run 의 시작 4축은 chat_run_finalization.affinity_base 하나가 정본이다.
+--      downgrade 는 빈 JSONB 컬럼을 되살리며 값은 복원하지 못한다.
+-- 079: video_chatting.status 를 타임스탬프에서 백필한 뒤 NOT NULL + CHECK 로 못 박는다.
+--      이미 유효한 값(예: 'declined')은 덮지 않는다.
+ALTER TABLE chatting_room ADD CONSTRAINT uq_chatting_room_member_character
+    UNIQUE (member_id, character_id);
+ALTER TABLE member_character DROP COLUMN affinity_base;
+ALTER TABLE video_chatting ALTER COLUMN status SET NOT NULL;
+ALTER TABLE video_chatting ADD CONSTRAINT ck_video_chatting_status
+    CHECK (status IN ('requested', 'active', 'ended', 'declined'));

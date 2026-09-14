@@ -160,7 +160,16 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     assert cancel_audit["down_revision"] == recovery["revision"]
     inbox = _migration("076_lifecycle_completion_inbox.py")
     assert inbox["down_revision"] == cancel_audit["revision"]
-    assert _heads() == [inbox["revision"]]
+
+    # 스키마 리뷰 지적 1·3·4를 고친 세 리비전이 076 뒤에 한 줄로 이어진다.
+    pair_unique = _migration("077_chatting_room_pair_unique.py")
+    assert pair_unique["down_revision"] == inbox["revision"]
+    affinity_base = _migration("078_drop_member_affinity_base.py")
+    assert affinity_base["down_revision"] == pair_unique["revision"]
+    video_status = _migration("079_video_chatting_status_check.py")
+    assert video_status["down_revision"] == affinity_base["revision"]
+
+    assert _heads() == [video_status["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

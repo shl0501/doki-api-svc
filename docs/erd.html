@@ -258,6 +258,7 @@ a { color: var(--accent); }
       <li class="pk"><span class="cname">id</span><span class="ctype">BIGINT PK</span></li>
       <li class="fk"><span class="cname">member_id</span><span class="ctype">FK → member.id</span></li>
       <li class="fk"><span class="cname">character_id</span><span class="ctype">FK → character.id</span></li>
+      <li><span class="cname">affinity_base</span><span class="ctype">JSONB — 삭제 (migration 078, 정산 기준값은 chat_run_finalization.affinity_base)</span></li>
     </ul>
     <p class="tnote">회원-캐릭터 관계 앵커. chatting_room·video_chatting의 부모.</p>
   </div>
@@ -318,6 +319,7 @@ a { color: var(--accent); }
       <li class="fk"><span class="cname">member_id</span><span class="ctype">FK → member.id · CASCADE</span></li>
       <li class="fk"><span class="cname">character_id</span><span class="ctype">FK → character.id · CASCADE</span></li>
       <li class="fk"><span class="cname">last_chatting_id</span><span class="ctype">FK → chatting_history.id · SET NULL</span></li>
+      <li class="added"><span class="cname">UNIQUE(member_id, character_id)</span><span class="ctype">uq_chatting_room_member_character — 회원·캐릭터당 방 1개 (migration 077)</span></li>
     </ul>
     <p class="tnote"><code>GET /conversations</code>의 원천 — preview는 last_chatting, 정렬은 그 created_at.</p>
   </div>
@@ -357,7 +359,7 @@ a { color: var(--accent); }
       <li class="fk"><span class="cname">character_id</span><span class="ctype">FK → character.id</span></li>
       <li><span class="cname">started_at</span><span class="ctype">TIMESTAMPTZ</span></li>
       <li><span class="cname">ended_at</span><span class="ctype">TIMESTAMPTZ</span></li>
-      <li class="added"><span class="cname">status</span><span class="ctype">VARCHAR(20) — 'requested'|'active'|'ended'|'declined'</span></li>
+      <li class="added"><span class="cname">status</span><span class="ctype">VARCHAR(20) NOT NULL — 'requested'|'active'|'ended'|'declined' · CHECK ck_video_chatting_status (migration 079)</span></li>
     </ul>
     <p class="tnote"><code>status='requested'</code>가 대화 목록의 <strong>수신 통화 배너(urgent)</strong> 원천. started_at/ended_at이 마커 행의 시간 원천. <strong>video_chatting_history는 삭제</strong> — 통화 자막도 chatting_history에 기록.</p>
   </div>
@@ -649,7 +651,7 @@ a { color: var(--accent); }
     <tr><td><code>member.status</code></td><td>'active' | 'guest' | 'deleted'</td><td>게스트 식별, 탈퇴 소프트 삭제</td></tr>
     <tr><td><code>chatting_history.sender_type</code></td><td>'user' | 'character' | 'system'</td><td>메시지 방향, 'system' = 통화 마커</td></tr>
     <tr><td><code>chatting_history.message_type</code></td><td>'text' | 'call_start' | 'call_end'</td><td>클라이언트가 통화 구분선 렌더링에 사용</td></tr>
-    <tr><td><code>video_chatting.status</code></td><td>'requested' | 'active' | 'ended' | 'declined'</td><td>수신 통화 배너·통화 상태</td></tr>
+    <tr><td><code>video_chatting.status</code></td><td>'requested' | 'active' | 'ended' | 'declined'</td><td>수신 통화 배너·통화 상태 · NOT NULL + CHECK로 강제 (migration 079)</td></tr>
     <tr><td><code>character_media.usage_type</code></td><td>'avatar' | 'banner' | 'profile_video'</td><td>프로필 고정 슬롯 구분 (기존 컬럼 재사용)</td></tr>
   </tbody>
 </table>

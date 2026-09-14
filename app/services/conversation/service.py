@@ -5,7 +5,6 @@ from datetime import datetime, timezone
 
 from fastapi import HTTPException, status
 from sqlalchemy import func, select, tuple_
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import selectinload
 
@@ -15,13 +14,13 @@ from app.models.character.character_photo import CharacterPhoto, PhotoAccessTier
 from app.models.chatting.chatting_history import ChattingHistory
 from app.models.chatting.chatting_media import ChattingMedia
 from app.models.chatting.chatting_room import ChattingRoom
-from app.models.chatting.video_chatting import VideoChatting
+from app.models.chatting.video_chatting import VideoChatting, VideoChattingStatus
 from app.models.media.file_store import FileStore
-from app.models.member.member_character import MemberCharacter
 from app.services.character import clip_picker, relationship
 from app.services.character.photo import ORIGINAL, unlocked_photo_ids
 from app.services.character.photo_plan import PHOTO_MESSAGE_TYPE
 from app.services.character.profile_photo import profile_photo_urls
+from app.services.chatting_room import get_or_create_room
 from app.services.chat_stream.retrieval import (
     GenerationCache,
     HistoryMessage,
@@ -60,47 +59,14 @@ async def _lock_call_pair(db: AsyncSession, member_id: int, character_id: int) -
 
 
 async def _ensure_room(db: AsyncSession, member_id: int, character_id: int) -> ChattingRoom:
-    """프로필에서 바로 통화해도 관계 행과 대화방을 먼저 준비한다."""
-    room = await _room_for(db, member_id, character_id)
-    if room is not None:
-        return room
-    pair = await db.scalar(
-        select(MemberCharacter).where(
-            MemberCharacter.member_id == member_id,
-            MemberCharacter.character_id == character_id,
-        )
-    )
-    if pair is None:
-        # 이 쌍을 만드는 곳이 여기만이 아니다 — `character_chat.service` 도 만들고,
-        # 그쪽은 위 자문 잠금을 잡지 않는다. 통화에 들어갈 때 두 경로가 같이 도는
-        # 바람에, 조회와 삽입 사이에 남이 먼저 넣어 `uq_member_character_pair` 로
-        # 통화 시작이 500 이 됐다. 그러면 앱은 callID 를 못 받고, 그걸 보는
-        # 고백 버튼이 통화 내내 비활성으로 남는다.
-        #
-        # 세이브포인트 안에서 넣고, 부딪히면 남이 넣은 행을 읽는다. 어느 쪽이
-        # 이기든 결과는 같아야 하는 자리다.
-        try:
-            async with db.begin_nested():
-                pair = MemberCharacter(member_id=member_id, character_id=character_id)
-                db.add(pair)
-                await db.flush()
-        except IntegrityError:
-            pair = await db.scalar(
-                select(MemberCharacter).where(
-                    MemberCharacter.member_id == member_id,
-                    MemberCharacter.character_id == character_id,
-                )
-            )
-            if pair is None:
-                raise
-    room = ChattingRoom(
-        member_character_id=pair.id,
-        member_id=member_id,
-        character_id=character_id,
-    )
-    db.add(room)
-    await db.flush()
-    return room
+    """프로필에서 바로 통화해도 관계 행과 대화방을 먼저 준비한다.
+
+    이 자리에는 예전에 조회 후 삽입 경합으로 `uq_member_character_pair` 위반 500 이
+    났던 이력이 있다 — 남이 먼저 그 쌍을 넣으면 통화 시작이 죽고, 앱은 callID 를
+    못 받아 고백 버튼이 통화 내내 비활성으로 남았다. 세이브포인트 + 재조회 방어는
+    이제 `services.chatting_room` 한 곳에 있고 채팅 턴 경로와 함께 그걸 쓴다.
+    """
+    return await get_or_create_room(db, member_id=member_id, character_id=character_id)
 
 
 async def list_conversations(db: AsyncSession, member_id: int) -> list[dict]:
@@ -141,7 +107,7 @@ async def list_conversations(db: AsyncSession, member_id: int) -> list[dict]:
             select(VideoChatting.id).where(
                 VideoChatting.member_id == member_id,
                 VideoChatting.character_id == room.character_id,
-                VideoChatting.status == "requested",
+                VideoChatting.status == VideoChattingStatus.REQUESTED,
             )
         )
         out.append(
@@ -329,7 +295,7 @@ async def start_call(
         select(VideoChatting).where(
             VideoChatting.member_id == member_id,
             VideoChatting.character_id == character_id,
-            VideoChatting.status == "active",
+            VideoChatting.status == VideoChattingStatus.ACTIVE,
         )
     )
     intent = (
@@ -406,7 +372,7 @@ async def start_call(
             )
             if chapter is not None and chapter.turn_limit is None:
                 intent.end_reason = "ABANDONED_REENTRY"
-                existing.status = "ended"
+                existing.status = VideoChattingStatus.ENDED
                 existing.ended_at = datetime.now(timezone.utc)
                 await finalization.request_exact_run_cleanup(db, run_id=old_run.run_id)
                 await db.commit()
@@ -430,7 +396,7 @@ async def start_call(
                 return await start_call(
                     db, member_id=member_id, character_id=character_id
                 )
-        existing.status = "ended"
+        existing.status = VideoChattingStatus.ENDED
         existing.ended_at = datetime.now(timezone.utc)
         await db.flush()
     # 이 통화가 무엇에 도전하는지 지금 박아 둔다. 통화 도중에 단계가 바뀌더라도
@@ -443,7 +409,7 @@ async def start_call(
         member_id=member_id,
         character_id=character_id,
         started_at=datetime.now(timezone.utc),
-        status="active",
+        status=VideoChattingStatus.ACTIVE,
         mission_stage=min(current + 1, relationship.GIRLFRIEND_STAGE),
     )
     db.add(call)
@@ -486,13 +452,13 @@ async def abandon_call(db: AsyncSession, *, member_id: int, call_id: int) -> Non
         return
     await _lock_call_pair(db, member_id, call.character_id)
     call = await finalization._call(db, call_id)
-    if call.status == "ended":
+    if call.status == VideoChattingStatus.ENDED:
         return
     intent = await finalization.check_lifecycle_conflict(db, call_id)
     character = await db.get(Character, call.character_id)
     run_id = intent.run_id if intent and character and character.chat_enabled else None
     call.ended_at = datetime.now(timezone.utc)
-    call.status = "ended"
+    call.status = VideoChattingStatus.ENDED
     if intent is not None:
         intent.end_reason = "ABANDONED_REENTRY"
         if intent.run_id is None:
@@ -532,7 +498,7 @@ async def active_call_for(
     한도를 여기서 다시 세지 않는 이유이기도 하다 — 두 곳에서 세면 언젠가 갈린다.
     """
     call = await db.get(VideoChatting, call_id)
-    if call is None or call.member_id != member_id or call.status != "active":
+    if call is None or call.member_id != member_id or call.status != VideoChattingStatus.ACTIVE:
         return None
     return call
 
@@ -578,7 +544,7 @@ async def _end_call(db: AsyncSession, *, member_id: int, call_id: int) -> EndedC
     await _lock_call_pair(db, member_id, call.character_id)
     call = await finalization._call(db, call_id)
     character = await db.get(Character, call.character_id)
-    if call.status == "ended":
+    if call.status == VideoChattingStatus.ENDED:
         state = await finalization.read_call_state(db, call_id=call_id)
         command_stages.rebind(run_id=state.run_id)
         if character is not None and character.chat_enabled and state.run_id:
@@ -592,7 +558,7 @@ async def _end_call(db: AsyncSession, *, member_id: int, call_id: int) -> EndedC
                 raise _settlement_unavailable()
         return _ended(call, state)
     if character is None or not character.chat_enabled:
-        call.status = "ended"
+        call.status = VideoChattingStatus.ENDED
         call.ended_at = datetime.now(timezone.utc)
         room = await _room_for(db, member_id, call.character_id)
         if room is not None:

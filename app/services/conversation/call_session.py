@@ -14,7 +14,7 @@ from sqlalchemy import and_, or_, select
 from app.models.chatting.call_finalization_intent import (
     CallFinalizationIntent as Intent,
 )
-from app.models.chatting.video_chatting import VideoChatting
+from app.models.chatting.video_chatting import VideoChatting, VideoChattingStatus
 from app.services.common import command_stages
 from app.services.conversation import finalization as f
 from app.services.conversation.finalization_policy import retry_delay_seconds
@@ -47,7 +47,7 @@ async def prepare_call_session_request(db, *, call_id: int, request: dict) -> No
     call = await f._call(db, call_id)
     await f.create_call_intent(db, call_id=call_id)
     intent = await f._intent(db, call_id)
-    if call.status != "active" or intent.end_requested_at or intent.completed_at:
+    if call.status != VideoChattingStatus.ACTIVE or intent.end_requested_at or intent.completed_at:
         raise ended_error()
     if intent.run_id or intent.session_request is not None:
         return

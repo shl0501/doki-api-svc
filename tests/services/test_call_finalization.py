@@ -177,13 +177,12 @@ async def test_explicit_end_during_nonexhausted_check_cannot_be_lost(db):
     assert row.state == "pending" and row.force_finalize and row.request_version == 2
 
 
-async def test_late_run_uses_own_baseline_and_does_not_clear_new_pair_baseline(db):
+async def test_late_run_uses_its_own_baseline(db):
     from app.services.character.chat_svc import Settlement
 
     f, identity, call = await seed(db)
     pair = await db.scalar(select(MemberCharacter))
     pair.cleared_stage_count = 2
-    pair.affinity_base = {"familiarity": 99}
     await f.request_run(db, run_id=identity.run_id, force=True)
     claim = await f.claim_due(db, now=NOW + timedelta(seconds=1), lease_seconds=90)
     await f.ingest_settlement(
@@ -198,7 +197,6 @@ async def test_late_run_uses_own_baseline_and_does_not_clear_new_pair_baseline(d
         now=NOW + timedelta(seconds=2),
     )
     assert pair.cleared_stage_count == 2 and pair.affinity_familiarity == 4
-    assert pair.affinity_base == {"familiarity": 99}
 
 
 @pytest.mark.parametrize(
@@ -439,7 +437,6 @@ async def test_missing_baseline_never_fabricates_affinity_delta(db):
     job = await db.get(ChatRunFinalization, identity.run_id)
     job.affinity_base = None
     pair = await db.scalar(select(MemberCharacter))
-    pair.affinity_base = {"familiarity": 99}
     await f.request_run(db, run_id=identity.run_id, force=True)
     claim = await f.claim_due(db, now=NOW + timedelta(seconds=1), lease_seconds=90)
     await f.ingest_settlement(

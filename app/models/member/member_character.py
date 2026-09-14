@@ -6,7 +6,6 @@ from datetime import datetime
 from typing import Optional
 
 from sqlalchemy import (
-    JSON,
     BigInteger,
     DateTime,
     ForeignKey,
@@ -14,7 +13,6 @@ from sqlalchemy import (
     SmallInteger,
     UniqueConstraint,
 )
-from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -77,14 +75,6 @@ class MemberCharacter(Base):
         Integer, nullable=False, default=0, server_default="0"
     )
     affinity_updated_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
-
-    #: 진행 중인 판의 시작 4축. 끝날 때 이 값을 빼서 그 판의 성과를 구한다.
-    #:
-    #: 기준값을 코드에 박지 않는 이유는 챕터마다 다를 수 있어서다(`entryStage`).
-    #: 판이 열릴 때 chat-svc 에서 읽어 여기 적어 둔다. 판이 없으면 NULL.
-    affinity_base: Mapped[Optional[dict]] = mapped_column(
-        JSON().with_variant(JSONB, "postgresql")
-    )
 
     character: Mapped["Character"] = relationship(back_populates="member_characters")
     member: Mapped["Member"] = relationship(back_populates="member_characters")
