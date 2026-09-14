@@ -7,8 +7,8 @@ import pytest
 
 from tests.migrations.conftest import _downgrade, _rows, _upgrade
 
-BASE_REVISION = "061_chat_history_refs"
-PAIR_UNIQUE_REVISION = "062_chatting_room_pair_unique"
+BASE_REVISION = "076_lifecycle_completion_inbox"
+PAIR_UNIQUE_REVISION = "077_chatting_room_pair_unique"
 
 
 def _insert_room(connection, member_character_id: int, member_id: int, character_id: int) -> int:

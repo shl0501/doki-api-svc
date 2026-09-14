@@ -21,9 +21,19 @@ source_refs:
     path: "llmwiki/raw/2026-07-09-backend2-reconstruction-and-phase-a.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-09-10"
+updated_at: "2026-09-14"
 ---
 # LLMWiki Maintenance Log
+
+## 2026-09-14 — Schema Review Fixes: Room Pair Unique, affinity_base, video_chatting.status
+
+- 심층 스키마 리뷰 지적 가운데 1·3·4번을 [원문 근거](raw/2026-09-14-schema-review-fixes-room-unique-affinity-status.md)로 캡처하고 `docs/schema.sql`의 077–079 부록과 `docs/erd.html`에 합성했다. 세 변경 모두 저장소가 이미 지키던 규약을 데이터 모델이 강제하게 만드는 작업이다.
+- 1번은 `chatting_room`에 `uq_chatting_room_member_character`(`member_id`, `character_id`)를 더했다. 이미 생긴 중복 방은 쌍별 최소 id를 생존자로 삼아 병합하고, `chatting_room.id`를 참조하는 `chatting_history`와 `chat_stream_turn`의 FK를 생존자로 재지정한 뒤 생존자의 `last_chatting_id`를 최신 이력으로 다시 계산했다. 방 생성 경로는 `app/services/chatting_room.py`의 `get_or_create_room`·`get_or_create_member_character`로 모으고, SAVEPOINT 안에서 INSERT가 `IntegrityError`를 내면 재조회해 경합을 흡수한다.
+- 3번은 `member_character.affinity_base`를 지우고 그 값을 읽고 쓰던 `relationship.start_run`·`settle_run`을 제거했다(migration 078). run의 시작 4축 정본은 `chat_run_finalization.affinity_base`이고 델타를 내는 곳도 정산 경로 하나뿐이었다.
+- 4번은 `video_chatting.status`를 `NOT NULL`로 올리고 `ck_video_chatting_status` CHECK를 걸었다(migration 079). 백필은 타임스탬프를 원천으로 삼되 이미 유효한 값은 덮지 않았고, 값 집합은 `VideoChattingStatus`(StrEnum)에서 만들어 두 곳에 손으로 적지 않는다.
+- 세 작업은 서로 다른 워크트리에서 병렬로 구현했는데, 세 리비전이 모두 `061_chat_history_refs`를 부모로 삼아 head가 넷으로 갈라졌다. `test_clean_rollout_chain`의 `_heads()` 단언과 `alembic upgrade head`가 성립하도록 076 뒤에 이어 붙이는 방식을 택해 077·078·079로 재번호했고, 통합 워크트리에서 체리픽으로 합쳤다.
+- 검증: `MIGRATION_TEST_DATABASE_URL`을 붙인 전체 스위트에서 1767 passed, 73 skipped가 나왔다. 신규·관련 21개 테스트도 개별로 통과했고, `test_migrated_schema_matches_runtime_metadata`가 마이그레이션 결과와 런타임 메타데이터의 컬럼·제약·인덱스 일치를 확인한다.
+- 검증하지 못한 것: 077의 병합은 비가역이라 downgrade가 유니크 제약만 떼며 병합으로 지운 방은 복원되지 않는다. 재지정 대상 FK 테이블은 코드에 하드코딩되어 있어 새 참조 테이블이 생기면 함께 고쳐야 한다. 큰 중복 집합이 `statement_timeout` 10초 안에 끝난다는 보장은 없고, 경합 회귀는 실제 동시 트랜잭션이 아니라 monkeypatch로 `IntegrityError`를 주입한다. `declined`는 여전히 코드가 쓰지 않으며, 079가 `started_at`만 있는 행을 `active`로 백필한 결과가 실제 살아 있는 통화라는 보장도 없다. `docs/schema.sql`과 `docs/erd.html`에는 부록으로만 반영했으므로 문서 전체 재생성은 별도 작업이다.
 
 ## 2026-09-10 — Call Speaker Mute and Turn Voice Replay
 

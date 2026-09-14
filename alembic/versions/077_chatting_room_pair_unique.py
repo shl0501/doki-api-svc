@@ -1,7 +1,7 @@
 """chatting_room (member_id, character_id) 유니크 — 회원·캐릭터당 방 1개
 
-Revision ID: 062_chatting_room_pair_unique
-Revises: 061_chat_history_refs
+Revision ID: 077_chatting_room_pair_unique
+Revises: 076_lifecycle_completion_inbox
 
 모델에 `uq_chatting_room_member_character` 를 추가한다. 지금까지 중복 방이 생기지
 않은 것은 데이터 모델이 막아서가 아니라, 방을 만드는 경로가 자문 잠금
@@ -24,8 +24,8 @@ Revises: 061_chat_history_refs
 import sqlalchemy as sa
 from alembic import op
 
-revision = "062_chatting_room_pair_unique"
-down_revision = "061_chat_history_refs"
+revision = "077_chatting_room_pair_unique"
+down_revision = "076_lifecycle_completion_inbox"
 branch_labels = None
 depends_on = None
 

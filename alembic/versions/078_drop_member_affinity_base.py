@@ -10,8 +10,8 @@
 downgrade 는 컬럼을 되살리되 값은 돌려주지 못한다 — 진행 중인 판의 시작값이 필요하면
 `chat_run_finalization.affinity_base` 에서 읽는다.
 
-Revision ID: 063_drop_member_affinity_base
-Revises: 061_chat_history_refs
+Revision ID: 078_drop_member_affinity_base
+Revises: 077_chatting_room_pair_unique
 Create Date: 2026-09-14
 """
 
@@ -19,8 +19,8 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision = "063_drop_member_affinity_base"
-down_revision = "061_chat_history_refs"
+revision = "078_drop_member_affinity_base"
+down_revision = "077_chatting_room_pair_unique"
 branch_labels = None
 depends_on = None
 

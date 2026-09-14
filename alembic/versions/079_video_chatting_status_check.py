@@ -1,13 +1,26 @@
-"""Constrain video_chatting.status to the four documented values."""
+"""video_chatting.status 를 네 값으로 못 박는다 — NOT NULL 과 CHECK.
+
+status 는 지금까지 자유 문자열이라 NULL 이 남을 수 있었고, 값 규약은 주석과
+`docs/schema.sql`·ADR-0015 에만 있었다. 저장소가 그 규약을 강제하게 한다.
+
+기존 행은 타임스탬프에서 복원한다 — `start_call` 은 started_at 과 함께 행을 만들고,
+모든 종료 경로(end_call · abandon_call · finalization)는 ended_at 을 세팅한다.
+둘 다 없는 행은 수신 통화 배너(status='requested')뿐이다. 이미 유효한 값이 박혀
+있으면 덮지 않는다 — 'declined' 처럼 타임스탬프로 복원할 수 없는 값이 지워지면 안 된다.
+
+downgrade 는 CHECK 를 떼고 nullable 로 되돌리되, 백필한 값을 NULL 로 지우지는 않는다.
+
+Revision ID: 079_video_chatting_status_check
+Revises: 078_drop_member_affinity_base
+Create Date: 2026-09-14
+"""
 
 import sqlalchemy as sa
 
 from alembic import op
 
-#: 병렬 작업 안내에 따른 임시 체인 연결이다. 다른 두 세션도 각자 마이그레이션을
-#: 061 뒤에 붙이므로, 통합 담당자가 세 head 를 다시 한 줄로 잇는다.
-revision = "064_video_chatting_status_check"
-down_revision = "061_chat_history_refs"
+revision = "079_video_chatting_status_check"
+down_revision = "078_drop_member_affinity_base"
 branch_labels = None
 depends_on = None
 

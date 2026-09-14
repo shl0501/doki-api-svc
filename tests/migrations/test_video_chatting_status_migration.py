@@ -1,4 +1,4 @@
-"""064 마이그레이션이 기존 통화 행을 정확히 백필하고 제약을 세우는지 확인한다.
+"""079 마이그레이션이 기존 통화 행을 정확히 백필하고 제약을 세우는지 확인한다.
 
 PostgreSQL 이 필요하다(`MIGRATION_TEST_DATABASE_URL`). 통합 환경에서 돈다.
 """
@@ -36,7 +36,7 @@ def test_status_is_backfilled_from_timestamps_then_constrained(migration_db):
     with psycopg.connect(migration_db) as db:
         _seed_statuses(db)
 
-    _upgrade("064_video_chatting_status_check")
+    _upgrade("079_video_chatting_status_check")
 
     assert _rows(migration_db, "SELECT id, status FROM video_chatting ORDER BY id") == [
         {"id": 1, "status": "active"},
@@ -58,9 +58,9 @@ def test_status_is_backfilled_from_timestamps_then_constrained(migration_db):
 def test_downgrade_returns_the_column_to_free_string(migration_db):
     _upgrade("061_chat_history_refs")
     seed_old(migration_db)
-    _upgrade("064_video_chatting_status_check")
+    _upgrade("079_video_chatting_status_check")
 
-    _downgrade("061_chat_history_refs")
+    _downgrade("078_drop_member_affinity_base")
 
     with psycopg.connect(migration_db) as db:
         db.execute(
