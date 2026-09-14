@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Optional
 
-from sqlalchemy import BigInteger, ForeignKey
+from sqlalchemy import BigInteger, ForeignKey, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -16,6 +16,15 @@ if TYPE_CHECKING:
 
 class ChattingRoom(Base):
     __tablename__ = "chatting_room"
+    __table_args__ = (
+        # 회원·캐릭터 한 쌍에는 방이 하나여야 한다. 예전에는 이 제약이 없었고,
+        # 중복 방을 막은 것은 데이터 모델이 아니라 방 생성 경로가 자문 잠금
+        # (pg_advisory_xact_lock)을 먼저 잡던 순서였다 — 그 순서가 달라지면
+        # 곧바로 중복이 열린다. 제약을 여기에 둬서 저장소가 막게 한다.
+        UniqueConstraint(
+            "member_id", "character_id", name="uq_chatting_room_member_character"
+        ),
+    )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     member_character_id: Mapped[int] = mapped_column(

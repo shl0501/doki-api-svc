@@ -23,7 +23,7 @@ from app.models.character.character_clip import ClipStage
 from app.models.chatting.chatting_history import ChattingHistory
 from app.models.chatting.chatting_media import ChattingMedia
 from app.models.chatting.chatting_room import ChattingRoom
-from app.models.member.member_character import MemberCharacter
+from app.services.chatting_room import get_or_create_room
 from app.services.character_chat.llm.client import (
     build_chat_llm_client,
     build_planner_llm_client,
@@ -120,32 +120,9 @@ async def _resolve_character(db: AsyncSession, character_ref: str) -> Character:
 async def _get_or_create_room(
     db: AsyncSession, *, member_id: int, character_id: int
 ) -> ChattingRoom:
-    room = await db.scalar(
-        select(ChattingRoom).where(
-            ChattingRoom.member_id == member_id,
-            ChattingRoom.character_id == character_id,
-        )
-    )
-    if room is not None:
-        return room
-    member_character = await db.scalar(
-        select(MemberCharacter).where(
-            MemberCharacter.member_id == member_id,
-            MemberCharacter.character_id == character_id,
-        )
-    )
-    if member_character is None:
-        member_character = MemberCharacter(member_id=member_id, character_id=character_id)
-        db.add(member_character)
-        await db.flush()
-    room = ChattingRoom(
-        member_character_id=member_character.id,
-        member_id=member_id,
-        character_id=character_id,
-    )
-    db.add(room)
-    await db.flush()
-    return room
+    # 통화 시작 경로와 같은 구현을 쓴다. 조회와 삽입 사이에 남이 먼저 넣어도
+    # 유니크 위반으로 죽지 않고 재조회로 흡수된다(`services.chatting_room`).
+    return await get_or_create_room(db, member_id=member_id, character_id=character_id)
 
 
 async def _recent_turns(

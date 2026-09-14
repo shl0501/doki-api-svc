@@ -5,7 +5,6 @@ from datetime import datetime, timezone
 
 from fastapi import HTTPException, status
 from sqlalchemy import func, select, tuple_
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import selectinload
 
@@ -17,11 +16,11 @@ from app.models.chatting.chatting_media import ChattingMedia
 from app.models.chatting.chatting_room import ChattingRoom
 from app.models.chatting.video_chatting import VideoChatting
 from app.models.media.file_store import FileStore
-from app.models.member.member_character import MemberCharacter
 from app.services.character import clip_picker, relationship
 from app.services.character.photo import ORIGINAL, unlocked_photo_ids
 from app.services.character.photo_plan import PHOTO_MESSAGE_TYPE
 from app.services.character.profile_photo import profile_photo_urls
+from app.services.chatting_room import get_or_create_room
 from app.services.chat_stream.retrieval import (
     GenerationCache,
     HistoryMessage,
@@ -60,47 +59,14 @@ async def _lock_call_pair(db: AsyncSession, member_id: int, character_id: int) -
 
 
 async def _ensure_room(db: AsyncSession, member_id: int, character_id: int) -> ChattingRoom:
-    """프로필에서 바로 통화해도 관계 행과 대화방을 먼저 준비한다."""
-    room = await _room_for(db, member_id, character_id)
-    if room is not None:
-        return room
-    pair = await db.scalar(
-        select(MemberCharacter).where(
-            MemberCharacter.member_id == member_id,
-            MemberCharacter.character_id == character_id,
-        )
-    )
-    if pair is None:
-        # 이 쌍을 만드는 곳이 여기만이 아니다 — `character_chat.service` 도 만들고,
-        # 그쪽은 위 자문 잠금을 잡지 않는다. 통화에 들어갈 때 두 경로가 같이 도는
-        # 바람에, 조회와 삽입 사이에 남이 먼저 넣어 `uq_member_character_pair` 로
-        # 통화 시작이 500 이 됐다. 그러면 앱은 callID 를 못 받고, 그걸 보는
-        # 고백 버튼이 통화 내내 비활성으로 남는다.
-        #
-        # 세이브포인트 안에서 넣고, 부딪히면 남이 넣은 행을 읽는다. 어느 쪽이
-        # 이기든 결과는 같아야 하는 자리다.
-        try:
-            async with db.begin_nested():
-                pair = MemberCharacter(member_id=member_id, character_id=character_id)
-                db.add(pair)
-                await db.flush()
-        except IntegrityError:
-            pair = await db.scalar(
-                select(MemberCharacter).where(
-                    MemberCharacter.member_id == member_id,
-                    MemberCharacter.character_id == character_id,
-                )
-            )
-            if pair is None:
-                raise
-    room = ChattingRoom(
-        member_character_id=pair.id,
-        member_id=member_id,
-        character_id=character_id,
-    )
-    db.add(room)
-    await db.flush()
-    return room
+    """프로필에서 바로 통화해도 관계 행과 대화방을 먼저 준비한다.
+
+    이 자리에는 예전에 조회 후 삽입 경합으로 `uq_member_character_pair` 위반 500 이
+    났던 이력이 있다 — 남이 먼저 그 쌍을 넣으면 통화 시작이 죽고, 앱은 callID 를
+    못 받아 고백 버튼이 통화 내내 비활성으로 남았다. 세이브포인트 + 재조회 방어는
+    이제 `services.chatting_room` 한 곳에 있고 채팅 턴 경로와 함께 그걸 쓴다.
+    """
+    return await get_or_create_room(db, member_id=member_id, character_id=character_id)
 
 
 async def list_conversations(db: AsyncSession, member_id: int) -> list[dict]:
