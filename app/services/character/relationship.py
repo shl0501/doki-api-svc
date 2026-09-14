@@ -116,43 +116,6 @@ def band_for_stage(stage: int) -> str:
 # 판정은 chat-svc 가 한다. 이쪽은 그 결과를 누적해 들고 있을 뿐이다.
 
 
-async def start_run(
-    db: AsyncSession, *, member_id: int, character_id: int, axes: dict[str, int]
-) -> None:
-    """판이 열렸다. 시작 4축을 적어 둔다.
-
-    기준값을 코드에 박지 않는 이유는 챕터마다 다를 수 있어서다(`entryStage`).
-    """
-    row = await _pair(db, member_id, character_id)
-    if row is None:
-        return
-    row.affinity_base = {a: int(axes.get(a, 0)) for a in AXES}
-    await db.flush()
-
-
-async def settle_run(
-    db: AsyncSession, *, member_id: int, character_id: int, axes: dict[str, int]
-) -> dict[str, int] | None:
-    """판이 끝났다. 시작값과의 차이를 누적하고 결과를 돌려준다.
-
-    시작값을 모르면 아무것도 하지 않는다 — 기준을 모른 채 절대값을 더하면
-    한 판 만에 호감도가 통째로 뛴다.
-    """
-    row = await _pair(db, member_id, character_id)
-    if row is None or not row.affinity_base:
-        return None
-
-    base = row.affinity_base
-    for axis in AXES:
-        delta = int(axes.get(axis, 0)) - int(base.get(axis, 0))
-        setattr(row, f"affinity_{axis}", getattr(row, f"affinity_{axis}") + delta)
-    row.affinity_base = None
-    row.affinity_updated_at = datetime.now(timezone.utc)
-    await db.flush()
-    return {a: getattr(row, f"affinity_{a}") for a in AXES}
-
-
-
 async def apply_settlement(
     db: AsyncSession,
     *,
@@ -167,10 +130,10 @@ async def apply_settlement(
     """chat-svc 가 낸 정산 하나를 반영한다. 이미 반영했으면 아무것도 하지 않는다.
 
     **멱등성이 이 함수의 존재 이유다**(ADR-0017). 호감도 누적은 절대값이 아니라 델타를
-    더하므로 같은 정산이 두 번 도착하면 두 번 오른다. 지금까지 중복이 막힌 유일한 이유는
-    `affinity_base` 가 지워진다는 부수효과였지 이벤트를 dedupe 해서가 아니었다 — 정산을
-    당기는 경로가 둘(`end_call` 의 동기 호출, 턴 종료 뒤 `schedule_finalize`)이라 같은 run
-    을 두 번 반영할 창이 실재한다.
+    더하므로 같은 정산이 두 번 도착하면 두 번 오른다. 정산을 당기는 경로가 둘
+    (`end_call` 의 동기 호출, 턴 종료 뒤 `schedule_finalize`)이라 같은 run 을 두 번
+    반영할 창이 실재한다. 한동안은 쌍 단위 `member_character.affinity_base` 가 지워지는
+    부수효과만이 중복을 막았고, 그 컬럼은 063 에서 사라졌다.
 
     `run_id` UNIQUE 가 그 문을 닫는다. 새 정산이면 그 자리에서 호감도를 누적하고 단계를
     올린다. 단계는 `max()` 라 원래 멱등하지만 같은 트랜잭션에 묶어 둔다.

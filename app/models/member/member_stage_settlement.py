@@ -25,10 +25,10 @@ from app.db.base import Base
 class MemberStageSettlement(Base):
     """chat-svc 가 낸 정산을 우리가 반영한 기록(ADR-0017).
 
-    **이 표의 존재 이유는 멱등성이다.** 호감도 누적(`relationship.settle_run`)은 절대값이
-    아니라 **델타**를 더하므로, 같은 정산이 두 번 도착하면 호감도가 두 번 오른다. 지금까지
-    중복이 막힌 유일한 이유는 `affinity_base` 가 지워진다는 부수효과였지 이벤트를 dedupe
-    해서가 아니었다. `run_id` UNIQUE 가 그 자리를 대신한다.
+    **이 표의 존재 이유는 멱등성이다.** 호감도 누적은 절대값이 아니라 **델타**를 더하므로,
+    같은 정산이 두 번 도착하면 호감도가 두 번 오른다. 한동안은 쌍 단위
+    `member_character.affinity_base` 가 지워지는 부수효과만이 중복을 막았고, 그 컬럼은
+    063 에서 사라졌다. `run_id` UNIQUE 가 그 자리를 대신한다.
 
     부수적으로 이 표가 **챕터별 PASS run id** 를 남긴다. playthrough 를 은퇴시키면
     chat-svc 는 "어느 run 에서 이어받나"를 스스로 계산할 수 없고 우리가

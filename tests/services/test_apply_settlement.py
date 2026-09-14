@@ -70,12 +70,6 @@ async def test_replaying_one_run_does_not_advance_twice(db):
 
 async def test_replaying_one_run_does_not_accumulate_affinity_twice(db):
     member_id, character_id = await _pair(db)
-    await relationship.start_run(
-        db,
-        member_id=member_id,
-        character_id=character_id,
-        axes={"familiarity": 10, "trust": 10, "comfort": 10, "attraction": 5},
-    )
     axes = {"familiarity": 14, "trust": 12, "comfort": 10, "attraction": 5}
 
     assert await _apply(db, member_id, character_id, run_id="run-1", axes=axes) is True
