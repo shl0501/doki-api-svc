@@ -100,3 +100,22 @@ DB       pg_restore < /home/ubuntu/backups/20260915-premigration/*.dump
 env      compose.*-override.yaml 에서 추가한 줄(GENERATION_EXECUTION_MODE ·
          CDN_STRIP_KEY_PREFIX)을 빼고 다시 up
 ```
+
+## 추기 (2026-09-16) — 비밀값 교체에서 발견한 우선순위 함정
+
+OpenAI 키를 갈면서 확인했다. chat·voice 컨테이너의 환경변수는 **compose 프로젝트
+옆의 숨은 `.env`**(`api-server-deprecated/services/.env`)가 정본이다.
+
+```
+compose.yaml 인라인   OPENAI_API_KEY: ${OPENAI_API_KEY:-}   ← 이게 이긴다
+그 변수의 출처         services/.env (compose 가 자동으로 읽는 프로젝트 .env)
+env_file 로 걸린 파일  /home/ubuntu/doki-new/.env/prod/*/.env  ← 져서 장식이 된다
+```
+
+그래서 비밀값 교체 절차는 둘이다: **`services/.env` 를 바꾸고 `--force-recreate`**.
+compose 는 env 파일 내용 변경을 감지하지 못하므로 force 없이는 "Running" 으로
+지나간다. 포트원 키(`PORTONE_*`)를 채울 때 같은 자리를 밟는다.
+
+같은 날 마무리: 운영 credit_package 4행 seed(가격 0=미정, 계약 후 UPDATE),
+오프닝 음성 복구(dev 에서 mp3 17개 복사 + seed 15행 + VOICE_SERVICE_TOKEN 배선),
+로컬 voice 재빌드(9/4 이미지가 /openings 이전 코드였다).
