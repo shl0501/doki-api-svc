@@ -50,6 +50,9 @@ class Settings(BaseSettings):
         "442075169906-n0u8tkfdrkbvjml117bvhhcame5n55aj.apps.googleusercontent.com"
     )
     google_web_client_id: str = ""
+    # Kakao.Auth.authorize가 반환한 웹 인가 코드를 access token으로 교환할 때만 사용한다.
+    kakao_rest_api_key: str = ""
+    kakao_client_secret: str = ""
     apple_bundle_id: str = "com.dokilabs.dokilabs"
     jwt_secret: str = DEV_JWT_SECRET
     jwt_expire_minutes: int = 60 * 24 * 7

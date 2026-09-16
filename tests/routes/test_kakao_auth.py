@@ -44,3 +44,40 @@ async def test_kakao_rejects_empty_access_token(client, db):
             }
         ]
     }
+
+
+async def test_kakao_web_code_is_exchanged_server_side(client, db, monkeypatch):
+    seen = {}
+
+    async def _exchange(code, redirect_uri):
+        seen.update(code=code, redirect_uri=redirect_uri)
+        return "server-issued-access-token"
+
+    async def _verify(token):
+        seen["token"] = token
+        return {"sub": "kakao-web-1", "email": "web@ex.com", "name": "웹유저"}
+
+    monkeypatch.setattr("app.api.routes.auth.exchange_kakao_authorization_code", _exchange)
+    monkeypatch.setattr("app.api.routes.auth.verify_kakao_access_token", _verify)
+
+    response = await client.post(
+        "/api/v1/auth/kakao/code",
+        json={"code": "authorization-code", "redirect_uri": "https://dev.dokilabs.com/login"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["member"]["email"] == "web@ex.com"
+    assert seen == {
+        "code": "authorization-code",
+        "redirect_uri": "https://dev.dokilabs.com/login",
+        "token": "server-issued-access-token",
+    }
+
+
+async def test_kakao_web_code_rejects_non_http_redirect(client):
+    response = await client.post(
+        "/api/v1/auth/kakao/code",
+        json={"code": "authorization-code", "redirect_uri": "javascript:alert(1)"},
+    )
+
+    assert response.status_code == 422
