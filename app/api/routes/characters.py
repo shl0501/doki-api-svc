@@ -12,7 +12,7 @@ from app.api.schemas.call_video import CallVideosResponse
 from app.api.schemas.character import CallStageOption, CharacterProfileResponse
 from app.api.schemas.chapter import ChapterItem, CharacterChaptersResponse
 from app.api.schemas.character_list import CharacterCard, CharacterListResponse
-from app.services.character.relationship import get_affinity, get_stage
+from app.services.character.relationship import get_stage
 from app.api.schemas.clip import CallClipsResponse
 from app.api.schemas.conversation import (
     FollowupPickRequest,
@@ -233,7 +233,9 @@ async def get_character(
         call_enabled=result.character.call_enabled,
         stage=stage,
         stages=stages,
-        affinity=await get_affinity(db, member_id=member_id, character_id=character_id),
+        # 4축 누적은 은퇴했다. 앱이 이 값을 읽지 않아 비워 두지만, 필드를 지우면 계약이
+        # 바뀌므로 스키마에는 남긴다.
+        affinity={},
     )
 
 

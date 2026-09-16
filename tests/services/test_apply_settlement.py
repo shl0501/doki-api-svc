@@ -1,8 +1,11 @@
 """정산 반영은 멱등하다(ADR-0017).
 
-**이 파일이 `member_stage_settlement` 원장의 존재 이유다.** 호감도 누적은 절대값이 아니라
-델타를 더하므로 같은 정산이 두 번 반영되면 두 번 오른다. 정산을 당기는 경로가 둘
-(`end_call` 의 동기 호출, 턴 종료 뒤 `schedule_finalize`)이라 그 창이 실재한다.
+**이 파일이 `member_stage_settlement` 원장의 존재 이유다.** 정산을 당기는 경로가 둘
+(`end_call` 의 동기 호출, 턴 종료 뒤 `schedule_finalize`)이라 같은 run 이 두 번 도착할
+창이 실재한다. 한 판은 원장에 한 줄이어야 하고, 그 문을 `run_id` UNIQUE 가 닫는다.
+
+4축은 더 이상 쌍에 누적되지 않는다. 그 판에서 chat-svc 가 무엇을 보고했는지의 기록으로
+원장 행에만 남는다.
 """
 
 import uuid
@@ -48,7 +51,6 @@ async def _apply(db, member_id, character_id, *, run_id, passed=True, axes=None)
         stage_uid=_CHAPTER,
         passed=passed,
         axes=axes,
-        affinity_base={"familiarity": 10, "trust": 10, "comfort": 10, "attraction": 5} if axes else None,
     )
 
 
@@ -68,23 +70,36 @@ async def test_replaying_one_run_does_not_advance_twice(db):
     assert rows == 1
 
 
-async def test_replaying_one_run_does_not_accumulate_affinity_twice(db):
+async def test_axes_are_recorded_in_the_ledger_and_never_accumulated(db):
+    """축은 원장에만 남는다 — 쌍의 `affinity_*` 는 정산이 와도 움직이지 않는다."""
     member_id, character_id = await _pair(db)
     axes = {"familiarity": 14, "trust": 12, "comfort": 10, "attraction": 5}
 
     assert await _apply(db, member_id, character_id, run_id="run-1", axes=axes) is True
-    after_first = await relationship.get_affinity(
-        db, member_id=member_id, character_id=character_id
-    )
-    assert after_first["familiarity"] == 4 and after_first["trust"] == 2
 
-    assert await _apply(db, member_id, character_id, run_id="run-1", axes=axes) is False
-    assert (
-        await relationship.get_affinity(
-            db, member_id=member_id, character_id=character_id
+    pair = await db.scalar(
+        select(MemberCharacter).where(
+            MemberCharacter.member_id == member_id,
+            MemberCharacter.character_id == character_id,
         )
-        == after_first
     )
+    assert (
+        pair.affinity_familiarity == 0
+        and pair.affinity_trust == 0
+        and pair.affinity_comfort == 0
+        and pair.affinity_attraction == 0
+        and pair.affinity_updated_at is None
+    )
+    # 그 판이 무엇을 보고했는지는 원장이 기억한다.
+    row = await db.scalar(
+        select(MemberStageSettlement).where(MemberStageSettlement.run_id == "run-1")
+    )
+    assert row.axes == axes
+
+    # 재시도로 같은 판이 또 와도 원장은 한 줄이고 쌍은 여전히 0 이다.
+    assert await _apply(db, member_id, character_id, run_id="run-1", axes=axes) is False
+    assert await db.scalar(select(func.count()).select_from(MemberStageSettlement)) == 1
+    assert pair.affinity_familiarity == 0
 
 
 async def test_a_different_run_is_a_new_settlement(db):

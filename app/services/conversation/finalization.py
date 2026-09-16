@@ -623,7 +623,6 @@ async def ingest_settlement(db, *, claim, remote, now):
         stage_uid=row.stage_uid,
         passed=remote.passed,
         axes=remote.axes,
-        affinity_base=row.affinity_base,
     )
     stage = await relationship.get_stage(
         db, member_id=row.member_id, character_id=row.character_id
@@ -640,7 +639,7 @@ async def ingest_settlement(db, *, claim, remote, now):
     row.state = "succeeded"
     row.completed_at = now
     row.failure_count = 0
-    row.last_error_code = "MISSING_AFFINITY_BASE" if row.affinity_base is None else None
+    row.last_error_code = None
     _release(row, now)
     await db.flush()
     if call_id is not None:

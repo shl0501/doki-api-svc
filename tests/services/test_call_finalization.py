@@ -177,7 +177,8 @@ async def test_explicit_end_during_nonexhausted_check_cannot_be_lost(db):
     assert row.state == "pending" and row.force_finalize and row.request_version == 2
 
 
-async def test_late_run_uses_its_own_baseline(db):
+async def test_a_late_run_moves_no_affinity_and_does_not_pull_the_stage_back(db):
+    """뒤늦게 도착한 앞 챕터 정산은 단계를 되돌리지 않는다. 축은 이제 아예 움직이지 않는다."""
     from app.services.character.chat_svc import Settlement
 
     f, identity, call = await seed(db)
@@ -196,7 +197,7 @@ async def test_late_run_uses_its_own_baseline(db):
         ),
         now=NOW + timedelta(seconds=2),
     )
-    assert pair.cleared_stage_count == 2 and pair.affinity_familiarity == 4
+    assert pair.cleared_stage_count == 2 and pair.affinity_familiarity == 0
 
 
 @pytest.mark.parametrize(
@@ -429,7 +430,9 @@ async def test_cached_result_closes_exact_call_after_later_call_started(db):
     )
 
 
-async def test_missing_baseline_never_fabricates_affinity_delta(db):
+async def test_a_settlement_never_moves_pair_affinity(db):
+    """축 누적은 은퇴했다. 기준값이 있든 없든 쌍의 `affinity_*` 는 움직이지 않고,
+    기준값이 비어 있다는 이유로 정산에 오류 코드를 남기지도 않는다."""
     from app.models import ChatRunFinalization
     from app.services.character.chat_svc import Settlement
 
@@ -451,7 +454,9 @@ async def test_missing_baseline_never_fabricates_affinity_delta(db):
         now=NOW + timedelta(seconds=2),
     )
     assert pair.affinity_familiarity == 0 and pair.cleared_stage_count == 1
-    assert job.last_error_code == "MISSING_AFFINITY_BASE"
+    assert job.state == "succeeded" and job.last_error_code is None
+    # 축은 그대로 정산 결과에 실려 나간다 — 누적만 사라졌다.
+    assert job.settlement["axes"] == {"familiarity": 14}
 
 
 @pytest.mark.usefixtures("finalization_runtime")

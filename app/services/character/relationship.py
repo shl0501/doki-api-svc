@@ -28,9 +28,6 @@ GIRLFRIEND_STAGE = 3
 #: 아직 첫 미션도 깨지 않은 상태.
 NOT_STARTED = 0
 
-#: 호감도 축. chat-svc 가 쓰는 이름 그대로다.
-AXES = ("familiarity", "trust", "comfort", "attraction")
-
 logger = logging.getLogger(__name__)
 
 
@@ -74,12 +71,15 @@ async def advance_stage(
     """단계를 `to_stage` 까지 올린다. 이미 그 이상이면 그대로 둔다. 최종 단계를 반환한다.
 
     행이 없으면 만들지 않는다 — 통화를 시작했다면 `start_call` 이 이미 만들어 뒀다.
+
+    읽고-고쳐-쓰기이므로 세션에 남은 예전 인스턴스를 그대로 믿으면 낮은 값을 덮어쓸 수
+    있다. `populate_existing` 으로 이 조회가 언제나 DB 의 현재 값을 싣게 한다.
     """
     row = await db.scalar(
         select(MemberCharacter).where(
             MemberCharacter.member_id == member_id,
             MemberCharacter.character_id == character_id,
-        )
+        ).execution_options(populate_existing=True)
     )
     if row is None:
         return NOT_STARTED
@@ -107,13 +107,12 @@ def band_for_stage(stage: int) -> str:
     return "early"
 
 
-# ─────────────────────────── 누적 호감도 ───────────────────────────
+# ─────────────────────────── 정산 반영 ───────────────────────────
 #
-# chat-svc 의 4축은 판 하나 안에서만 산다. 새 판은 늘 기준값에서 다시 시작하므로
-# 그대로 미러하면 통화할 때마다 0 으로 돌아간다. 그래서 판이 끝날 때
-# **그 판의 성과(끝값 − 시작값)** 만 여기에 더한다.
+# 판정은 chat-svc 가 한다. 이쪽은 그 결과를 원장에 남기고 단계를 올릴 뿐이다.
 #
-# 판정은 chat-svc 가 한다. 이쪽은 그 결과를 누적해 들고 있을 뿐이다.
+# chat-svc 의 4축은 판 하나 안에서만 사는 값이라 쌍 단위로 누적하지 않는다. 축은
+# "그 판에서 chat-svc 가 무엇을 보고했는가"의 기록으로 원장 행에만 남는다.
 
 
 async def apply_settlement(
@@ -125,31 +124,21 @@ async def apply_settlement(
     stage_uid: uuid.UUID,
     passed: bool,
     axes: dict[str, int] | None,
-    affinity_base: dict[str, int] | None = None,
 ) -> bool:
     """chat-svc 가 낸 정산 하나를 반영한다. 이미 반영했으면 아무것도 하지 않는다.
 
-    **멱등성이 이 함수의 존재 이유다**(ADR-0017). 호감도 누적은 절대값이 아니라 델타를
-    더하므로 같은 정산이 두 번 도착하면 두 번 오른다. 정산을 당기는 경로가 둘
-    (`end_call` 의 동기 호출, 턴 종료 뒤 `schedule_finalize`)이라 같은 run 을 두 번
-    반영할 창이 실재한다. 한동안은 쌍 단위 `member_character.affinity_base` 가 지워지는
-    부수효과만이 중복을 막았고, 그 컬럼은 063 에서 사라졌다.
+    **멱등성이 이 함수의 존재 이유다**(ADR-0017). 정산을 당기는 경로가 둘(`end_call` 의
+    동기 호출, 턴 종료 뒤 `schedule_finalize`)이라 같은 run 이 두 번 도착할 창이 실재한다.
+    한 판이 원장에 두 줄로 남으면 그 챕터를 어느 run 이 깼는지(`last_passed_run_id`)가
+    흔들리고, 정산 건수를 세는 쪽에서도 같은 판이 두 번 잡힌다.
 
-    `run_id` UNIQUE 가 그 문을 닫는다. 새 정산이면 그 자리에서 호감도를 누적하고 단계를
-    올린다. 단계는 `max()` 라 원래 멱등하지만 같은 트랜잭션에 묶어 둔다.
+    `member_stage_settlement.run_id` UNIQUE 가 그 문을 닫는다. 이미 있는 run 이면 신원만
+    맞춰 보고 아무것도 하지 않는다. 단계 상승은 `advance_stage` 의 `max()` 라 그 자체로도
+    멱등하지만, 원장 기록과 같은 트랜잭션에 묶어 둘이 갈라지지 않게 한다.
 
     반환값은 "이번에 반영했는가"다. 재시도로 들어온 것과 처음 들어온 것을 호출부가
     구분해야 하는 자리가 있어서 True/False 로 나눈다.
     """
-    pair = await db.scalar(
-        select(MemberCharacter)
-        .where(
-            MemberCharacter.member_id == member_id,
-            MemberCharacter.character_id == character_id,
-        )
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    )
     existing = await db.scalar(
         select(MemberStageSettlement).where(MemberStageSettlement.run_id == run_id)
     )
@@ -171,12 +160,6 @@ async def apply_settlement(
     )
     db.add(ledger)
     await db.flush()
-    if axes is not None and affinity_base is not None and pair is not None:
-        for axis in AXES:
-            delta = int(axes.get(axis, 0)) - int(affinity_base.get(axis, 0))
-            setattr(pair, f"affinity_{axis}", getattr(pair, f"affinity_{axis}") + delta)
-        pair.affinity_updated_at = datetime.now(timezone.utc)
-        await db.flush()
     if passed:
         # 단계는 **깬 챕터의 번호**다 — 정산 건수가 아니다. 재도전이 열려 있으므로
         # (ADR-0017 §3) 같은 챕터를 두 번 깨도 단계가 두 번 오르면 안 된다.
@@ -224,24 +207,4 @@ async def last_passed_run_id(
         )
         .order_by(MemberStageSettlement.id.desc())
         .limit(1)
-    )
-
-
-async def get_affinity(
-    db: AsyncSession, *, member_id: int | None, character_id: int
-) -> dict[str, int]:
-    if member_id is None:
-        return {a: 0 for a in AXES}
-    row = await _pair(db, member_id, character_id)
-    if row is None:
-        return {a: 0 for a in AXES}
-    return {a: getattr(row, f"affinity_{a}") for a in AXES}
-
-
-async def _pair(db: AsyncSession, member_id: int, character_id: int) -> MemberCharacter | None:
-    return await db.scalar(
-        select(MemberCharacter).where(
-            MemberCharacter.member_id == member_id,
-            MemberCharacter.character_id == character_id,
-        )
     )
