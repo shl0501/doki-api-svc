@@ -1,5 +1,4 @@
 import json
-import uuid
 from collections.abc import AsyncIterable, AsyncIterator
 from dataclasses import replace
 
@@ -322,10 +321,6 @@ def normalize_public_frame(
         raise UpstreamProtocolError("event followed terminal")
 
     terminal = event in {"output_ready", "failed"}
-    if event == "output_ready" and "openingAssetId" in data:
-        # 저작 첫 마디의 음성. 정본은 voice-svc 오프닝 발행 기록 UUID(`openingAssetId`)다 — 그건 비동기로
-        # voice-svc 를 물어야 하므로 여기서는 `audioUrl: null` 자리만 잡고 `resolve_frame_audio` 가 채운다.
-        data["audioUrl"] = _resolve_audio_ref(data["openingAssetId"])
     raw = _canonical_frame(event, frame.event_id, data)
 
     if seeds_identity:
@@ -406,46 +401,6 @@ def _execution_mode_of(data: dict[str, object]) -> GenerationExecutionMode | Non
     return GenerationExecutionMode(str(value))
 
 
-def is_opening_asset_id(value: object) -> bool:
-    """voice-svc 오프닝 자산 UUID 인가 — 소문자 canonical 형식만(chat-svc·voice-svc 와 같은 규칙)."""
-    if not isinstance(value, str):
-        return False
-    try:
-        return str(uuid.UUID(value)) == value
-    except ValueError:
-        return False
-
-
-def _resolve_audio_ref(opening_asset_id: object) -> str | None:
-    """동기 단계의 `audioUrl` — 언제나 None 자리다.
-
-    `openingAssetId` 의 정본은 voice-svc 오프닝 발행 기록 UUID 이고 그것은 비동기로 voice-svc 를
-    물어야 풀린다(`resolve_frame_audio`). UUID 가 아닌 값(옛 배치의 객체 키 — D2 이전 run 의
-    스냅샷)은 CDN 주소로 조립하지 않는다: 그 객체는 삭제됐고, 404 주소보다 null(자막만)이 맞다.
-    """
-    return None
-
-
-def opening_asset_id_of(frame: NormalizedStreamFrame) -> str | None:
-    """오프닝 `output_ready` 가 든 voice-svc 발행 기록 UUID(`openingAssetId`). 아니면 None."""
-    if frame.event != "output_ready" or frame.data is None:
-        return None
-    opening_asset_id = frame.data.get("openingAssetId")
-    if not is_opening_asset_id(opening_asset_id):
-        return None
-    return opening_asset_id  # type: ignore[return-value]
-
-
-def with_audio_url(
-    frame: NormalizedStreamFrame, audio_url: str | None
-) -> NormalizedStreamFrame:
-    """`audioUrl` 을 채운 사본. 공개 바이트(`raw`)를 같은 정규 형식으로 다시 직렬화한다."""
-    assert frame.event is not None and frame.data is not None
-    data = dict(frame.data)
-    data["audioUrl"] = audio_url
-    return replace(frame, raw=_canonical_frame(frame.event, frame.event_id, data), data=data)
-
-
 def _validate_accepted_identity(
     state: RelayContractState,
     *,
@@ -480,7 +435,7 @@ def _validate_operation_contract(
             raise UpstreamProtocolError("turnNo must be a positive integer")
         if event == "output_ready" and "source" in data:
             raise UpstreamProtocolError("message output_ready cannot include source")
-        if event == "output_ready" and ("openingAssetId" in data or "executionMode" in data):
+        if event == "output_ready" and "executionMode" in data:
             raise UpstreamProtocolError(
                 "message output_ready cannot include opening fields"
             )
@@ -542,7 +497,9 @@ def _normalize_event_data(
         if "source" in source:
             common["source"] = _required_string(source, "source")
         # 준비된 오프닝(저작 첫 마디)만 갖는 키. 생성 시도가 없어 `accepted` 가 오지
-        # 않으므로 실행 모드가 여기 실리고, 음성은 미디어 키로 온다(URL 은 우리가 푼다).
+        # 않으므로 실행 모드가 여기 실린다. 소리는 프레임에 없다 — 첫 마디도 다른 턴처럼 voice-svc
+        # 발화 발행으로 회선에 나간다(2026-09-17). 옛 chat-svc 의 `openingAssetId`/`audioRef` 는
+        # 공개 프레임에 싣지 않는다(정규화가 아는 키만 옮기므로 그냥 떨어진다).
         if "executionMode" in source:
             try:
                 common["executionMode"] = GenerationExecutionMode(
@@ -550,10 +507,6 @@ def _normalize_event_data(
                 ).value
             except ValueError as exc:
                 raise UpstreamProtocolError("invalid execution mode") from exc
-        # 발행 기록 UUID 의 이름은 `openingAssetId` 다(2026-09-07 이전 이름 `audioRef` 는 chat-svc
-        # 배포 뒤 더 오지 않는다 — 폴백 제거).
-        if "openingAssetId" in source:
-            common["openingAssetId"] = _required_nullable_string(source, "openingAssetId")
     elif event == "failed":
         common["errorCode"] = _required_string(source, "errorCode")
         common["retryable"] = _required_bool(source, "retryable")

@@ -1,12 +1,12 @@
 """voice-svc 배달 원장 조회 — 커밋된 턴 하나의 저장된 WAV 를 찾아 바이트로 읽는다.
 
-`OpeningAudioResolver`(`app/services/chat_stream/opening_audio.py`)와 같은 규약을 따른다:
+`ChatSvcRest`(`app/services/character/chat_svc_http.py`)와 같은 규약을 따른다:
 클라이언트는 주입받아 소유하지 않고, `None` 이면 일회용 클라이언트를 연다(lifespan 없는 테스트).
 Bearer 는 voice-svc 제품 토큰이고 `X-Request-Id` 를 그대로 넘긴다.
 
-오프닝과 다른 점은 **실패를 삼키지 않는다**는 것이다. 오프닝은 소리가 없어도 첫 마디가
-성립하므로 `None`(자막만)으로 강등하지만, 재생은 소리가 곧 요청의 전부다 — 못 가져오면
-`VoiceUnavailable` 로 올려 라우트가 503 을 내고 앱이 다시 시도하게 한다.
+**실패를 삼키지 않는다.** 재생은 소리가 곧 요청의 전부다 — 못 가져오면 `VoiceUnavailable` 로
+올려 라우트가 503 을 내고 앱이 다시 시도하게 한다. (저작 첫 마디도 이제 다른 턴처럼 회선으로
+나가고 같은 원장에 남으므로 turn 0 재생도 이 경로다 — 2026-09-17.)
 
 서명 자산(ADR-0007 이 미룬 CloudFront signed URL)은 쓰지 않는다. 바이트는 인증된 이 요청이
 직접 중계하므로 유출될 URL 자체가 생기지 않는다.

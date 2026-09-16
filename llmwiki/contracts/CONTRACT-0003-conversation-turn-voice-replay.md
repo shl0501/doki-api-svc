@@ -119,7 +119,7 @@ review_after: "2027-03-10"
 - 소유권: `app/services/chat_stream/context.py::resolve_owned_turn`
   (`conversation_stream._owned_turn` 과 공용).
 - 원본 조회: `app/services/conversation_voice/voice_assets.py::VoiceDeliveryClient`.
-  lifespan 이 `app.state.voice_delivery_client` 로 배선하며 `rest_client` 풀을 `OpeningAudioResolver`
+  lifespan 이 `app.state.voice_delivery_client` 로 배선하며 `rest_client` 풀을 `ChatSvcRest`
   와 공유한다. 배선이 없는 컨텍스트(테스트)는 설정만 보는 일회용 클라이언트로 돈다.
 
 ## Change Guidelines
@@ -129,8 +129,10 @@ review_after: "2027-03-10"
   갱신한다.
 - 파트 URL 을 절대 URL 이나 외부 CDN 주소로 바꾸면 Bearer 전달 전제가 깨진다. 클라이언트는
   `<audio src>` 에 그대로 걸 수 없다고 가정하고 만들어져 있다.
-- 실패를 조용히 강등하지 않는다. `OpeningAudioResolver` 는 실패를 `audioUrl: null` 자막 폴백으로
-  삼키지만, 재생은 소리가 요청의 전부라 503 으로 올려 앱이 다시 시도하게 한다.
+- 실패를 조용히 강등하지 않는다. 재생은 소리가 요청의 전부라 503 으로 올려 앱이 다시 시도하게 한다.
+- 저작 첫 마디(turn 0)도 이 경로로 재생된다(2026-09-17). chat-svc 가 첫 마디를 다른 턴처럼 voice-svc
+  발화 발행으로 보내고, voice-svc 가 발행된 오프닝 자산을 그 배달의 `combined_asset_id` 로 원장에
+  남긴다 — turn 0 이 원장에 없으면 그것은 회선 없이 열린 통화다(자막만, 다른 턴과 같다).
 - `retryable` 이 붙은 오류를 붙지 않은 것으로 바꾸면 클라이언트가 "아직 준비 중"을 영구 실패로
   표시한다. 오류 코드 추가는 안전하지만 의미 변경은 WEB 배포와 동기화해야 한다.
 - 용량: 이 두 라우트의 원격 호출은 `CHAT_REST_SHORT_CONCURRENCY` 예약분과

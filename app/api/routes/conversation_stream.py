@@ -42,10 +42,6 @@ from app.services.chat_stream.ledger import (
     InvalidLedgerTransition,
     UnfinishedTurnCapacityExceeded,
 )
-from app.services.chat_stream.opening_audio import (
-    OpeningAudioResolver,
-    resolve_frame_audio,
-)
 from app.services.chat_stream.persistence import terminal_is_applied
 from app.services.chat_stream.retrieval import (
     reconcile_turns,
@@ -527,13 +523,12 @@ async def _relay_frames(
     turn_id: str,
     relay_state: _RelayState,
     first_frame: NormalizedStreamFrame | None = None,
-    audio_resolver: OpeningAudioResolver | None = None,
 ) -> AsyncIterator[bytes]:
-    """Validate and relay frames, resolving opening audio and terminal metadata.
+    """Validate and relay frames, reconciling terminal metadata.
 
-    Opening ``output_ready`` frames carry a voice-svc asset reference, which is
-    resolved to a public URL before relay. Terminal metadata is reconciled from
-    Chat's finite result so API history keeps the source event timestamp.
+    Terminal metadata is reconciled from Chat's finite result so API history
+    keeps the source event timestamp. Opening audio is not stitched here any
+    more — the first line reaches the app over the voice line like every turn.
     """
 
     async def _reconcile_terminal(frame: NormalizedStreamFrame) -> bool:
@@ -612,10 +607,6 @@ async def _relay_frames(
             normalized = normalize_public_frame(frame, relay_state.contract)
             if normalized.ignored:
                 continue
-            if normalized.event == "output_ready":
-                normalized = await resolve_frame_audio(
-                    normalized, audio_resolver, turn_id=turn_id
-                )
             if normalized.terminal:
                 if not await _reconcile_terminal(normalized):
                     return
@@ -643,7 +634,6 @@ async def _prepare_post_stream(
     *,
     max_frame_bytes: int,
     relay_state: _RelayState,
-    audio_resolver: OpeningAudioResolver | None = None,
 ) -> tuple[AsyncIterator[ParsedSSEFrame], NormalizedStreamFrame]:
     """스트림의 identity 프레임을 확인한 뒤에야 StreamingResponse 가 HTTP 200 을 낼 수 있다.
 
@@ -668,9 +658,8 @@ async def _prepare_post_stream(
                 and StreamOperationKind(relay_state.contract.operation_kind)
                 is StreamOperationKind.OPENING
             ):
-                # 준비된 오프닝의 음성 주소는 여기서 채운다 — 이 프레임이 곧 terminal 이라
-                # `_relay_frames` 의 본문 루프를 타지 않는다.
-                return frames, await resolve_frame_audio(normalized, audio_resolver)
+                # 준비된 오프닝은 이 프레임이 곧 terminal 이다 — `_relay_frames` 의 본문 루프를 타지 않는다.
+                return frames, normalized
             raise UpstreamProtocolError(
                 "accepted must be the first business event"
             )
@@ -687,14 +676,12 @@ async def _prepare_post_stream_until_disconnect(
     *,
     max_frame_bytes: int,
     relay_state: _RelayState,
-    audio_resolver: OpeningAudioResolver | None = None,
 ) -> tuple[AsyncIterator[ParsedSSEFrame], NormalizedStreamFrame]:
     preparation = asyncio.create_task(
         _prepare_post_stream(
             managed,
             max_frame_bytes=max_frame_bytes,
             relay_state=relay_state,
-            audio_resolver=audio_resolver,
         )
     )
     disconnect = asyncio.create_task(_wait_for_disconnect(request))
@@ -802,14 +789,12 @@ async def _relay_post_stream(
         member_id=member_id,
         character_id=context.character_id,
     )
-    audio_resolver = _opening_audio_resolver(request)
     try:
         frames, accepted = await _prepare_post_stream_until_disconnect(
             request,
             managed,
             max_frame_bytes=get_settings().chat_stream_max_frame_bytes,
             relay_state=relay_state,
-            audio_resolver=audio_resolver,
         )
         if accepted.attempt != _target_attempt(binding):
             raise UpstreamProtocolError("first frame does not match dispatched target attempt")
@@ -842,7 +827,6 @@ async def _relay_post_stream(
             turn_id=binding.turn_id,
             relay_state=relay_state,
             first_frame=accepted,
-            audio_resolver=audio_resolver,
         ),
         turn_id=binding.turn_id,
         streaming=True,
@@ -925,13 +909,6 @@ async def _record_stream_accepted_tx(binding, relay_state, frame):
             )
         await db.commit()
 
-
-def _opening_audio_resolver(request: Request) -> OpeningAudioResolver:
-    """lifespan 이 배선한 리졸버. 없으면(lifespan 없는 테스트) 설정만 보는 일회용 — 미설정이면 네트워크 없이 None."""
-    resolver = getattr(request.app.state, "opening_audio_resolver", None)
-    if resolver is None:
-        resolver = OpeningAudioResolver(None, get_settings())
-    return resolver
 
 
 async def get_stream_member_id(
@@ -1294,7 +1271,6 @@ async def stream_events(
                 ),
                 turn_id=turn_id,
                 relay_state=relay_state,
-                audio_resolver=_opening_audio_resolver(request),
             ),
             turn_id=turn_id,
             streaming=True,

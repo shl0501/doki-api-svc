@@ -31,8 +31,8 @@ class CallStageOption(BaseModel):
     #: 이 단계의 이야기. 통화 전 안내 화면이 소설처럼 읽어 준다. 없으면 앱이
     #: 제 안의 기본 문구로 떨어진다.
     story: str | None = None
-    #: 첫 마디(문장·소리)는 카탈로그에 없다 — `opening:stream` 의 `output_ready`
-    #: (`segments`·`audioUrl`)로 온다.
+    #: 첫 마디는 카탈로그에 없다 — 문장은 `opening:stream` 의 `output_ready`(`segments`)로,
+    #: 소리는 다른 턴처럼 회선으로 온다.
     #: 넘겨 읽는 소개. 비어 있으면 앱이 `story` 로 떨어진다.
     intro: list[StageIntroPage] = Field(default_factory=list)
 

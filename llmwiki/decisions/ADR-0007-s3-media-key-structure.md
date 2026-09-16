@@ -119,6 +119,10 @@ api-svc/tts/{voice}/{digest}.mp3                      # 캐릭터 무관 TTS 캐
 - 경로만으로는 어떤 `media`인지 알 수 없어(UUID) 운영 시 DB 조회가 필요하다. 의도된 tradeoff다.
 - "key가 진실" 원칙의 예외는 이제 없다. 옛 예외였던 `character_stage.opening_audio_url`(조립된 절대 URL 저장, 옛 `scripts/build_opening_audio.py`)은 2026-09-07 057 마이그레이션에서 `opening_line`·`opening_audio_line`과 함께 삭제했고, 카탈로그 응답 `stages[].opening`/`opening_audio`와 적재 시 재호스팅 장치(`scripts/seed.py` `CDN_URL_COLUMNS`, 053의 역할)도 같이 은퇴했다. 첫 마디(문장·소리)의 정본은 chat-svc 챕터 콘텐츠(`chapterDefinition.opening`의 `text`·`openingAssetId`) 하나이며, api-svc는 `opening:stream` 중계 시 `output_ready.audioUrl`을 조립해 내보낼 뿐 저장하지 않는다.
 - `openingAssetId`(2026-09-07 이름 변경 전 `audioRef`. chat-svc 4c968fff dev 배포 확인 뒤 api-svc의 옛 이름 폴백은 제거했다 — `sse.py` `opening_asset_id_of`는 새 이름만 읽는다)는 2026-09-07 D2(infra v3/006 §D2)부터 **voice-svc 오프닝 발행 기록 UUID**다. 객체(`voice-svc/public/openings/<uuid>.mp3`)와 그 행(`opening_assets` — 0007부터 합성 자산 `tts_audio_assets` source=opening 을 `asset_id`로 참조하는 발행 기록이고, 소리는 `POST /tts/openings` 가 일반 발화와 같은 파이프라인으로 만든다)은 voice-svc 소유이고, api-svc는 `app/services/chat_stream/opening_audio.py`(`OpeningAudioResolver`)가 voice-svc `GET /api/v1/openings/:id`로 `object_key`를 받아 `public_url`로 조립한다(성공은 프로세스 캐시, 실패는 `audioUrl: null`로 강등 — 오프닝을 깨지 않는다). 옛 배치의 객체 키(`api-svc/characters/<id>/openings/stage-<n>.mp3`)는 2026-09-07 객체 삭제와 함께 더 이상 조립하지 않는다 — D2 이전 run의 스냅샷이 그 모양을 내면 `audioUrl: null`(자막만)이다(옛 run은 폐기 대상, 사용자 결정). 이 서비스 접두사 밖의 키를 CDN 주소로 만드는 유일한 자리이며, 그 접두사는 CDN 정책이 명시적으로 연 `voice-svc/public/*`뿐이다.
+- 2026-09-17: 저작 첫 마디의 CDN mp3 경로 자체를 폐지했다. chat-svc 는 `openingAssetId` 를 더 내지 않고
+  (콘텐츠 정본은 `opening{text}`), api-svc 의 `OpeningAudioResolver`·`audioUrl` 덧씌우기·`voice-svc/public/
+  openings/` 접두사 의존이 사라졌다. 첫 마디는 다른 턴처럼 voice-svc 발화 발행으로 회선에 나가고, voice-svc 가
+  (voice_id, 문장) 으로 발행본을 찾아 합성 대신 흘린다. 다시 듣기는 전달 원장 경로 하나다(CONTRACT-0003).
 
 # Must Preserve
 

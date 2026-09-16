@@ -96,12 +96,12 @@ async def test_budget_queue_overflow_timeout_and_cancellation_return_every_permi
     assert budget.active == budget.waiting == 0
 
 
-async def test_transport_and_opening_share_short_lane_and_leave_history_and_finalization(monkeypatch):
+async def test_transport_and_voice_replay_share_short_lane_and_leave_history_and_finalization(monkeypatch):
     import httpx
     from app.config import Settings
     from app.services.character.chat_svc_http import ChatSvcRest
-    from app.services.chat_stream.opening_audio import OpeningAudioResolver
     from app.services.common.capacity import CapacityBudgets, capacity_scope, install_budgets
+    from app.services.conversation_voice.voice_assets import VoiceDeliveryClient, VoiceUnavailable
 
     budgets = CapacityBudgets(short=1, history=1, finalization=1, max_waiters=0, wait_seconds=0.03)
     install_budgets(budgets)
@@ -115,10 +115,12 @@ async def test_transport_and_opening_share_short_lane_and_leave_history_and_fina
         voice_service_url="https://voice.test", voice_service_token="fake")
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
         rest = ChatSvcRest(client, opts)
-        opening = OpeningAudioResolver(client, opts)
+        replay = VoiceDeliveryClient(client, opts)
         first = asyncio.create_task(rest.get("/short", member_id=1))
         await asyncio.wait_for(entered.get(), 1)
-        assert await opening.public_url("unique-id") is None
+        # 다시 듣기 조회도 같은 short 레인이다 — 레인이 차 있으면 voice-svc 를 두드리지 않고 올린다.
+        with pytest.raises(VoiceUnavailable):
+            await replay.lookup(run_id="run", turn_ref="0")
         history = asyncio.create_task(rest.get(rest.generation_path("run", "client"), member_id=1))
         assert await asyncio.wait_for(entered.get(), 1) == "/v1/runs/run/generation"
         with capacity_scope("finalization"):
