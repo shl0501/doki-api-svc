@@ -34,6 +34,7 @@ review_after: "2027-01-09"
 ## Login
 
 - `POST /api/v1/auth/apple`·`/google` — provider ID 토큰을 OIDC 검증한 뒤 `(social_type, sub)`로 Member를 upsert하고 access + refresh 토큰을 반환한다. 상세 결정은 [ADR-0001](../decisions/ADR-0001-member-identity-persistence.md).
+- `POST /api/v1/auth/kakao` — 네이티브 SDK의 access token을 검증한다. `POST /api/v1/auth/kakao/code`는 웹 authorization code를 서버 보관 REST API key로 access token에 교환한 뒤 같은 로그인 흐름을 사용한다.
 - `POST /api/v1/auth/guest` — `member.status='guest'` 회원을 만들고 토큰을 발급한다. 현재 사용량 제한·기기 dedup은 없다(Phase B).
 - `POST /api/v1/auth/refresh` — 리프레시 토큰을 회전한다(옛 토큰 무효). 상세는 [ADR-0002](../decisions/ADR-0002-hybrid-session-tokens.md).
 

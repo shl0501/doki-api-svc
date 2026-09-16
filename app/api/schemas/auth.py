@@ -15,6 +15,11 @@ class KakaoAuthRequest(BaseModel):
     access_token: str = Field(min_length=1, max_length=8192)
 
 
+class KakaoCodeAuthRequest(BaseModel):
+    code: str = Field(min_length=1, max_length=2048)
+    redirect_uri: str = Field(min_length=1, max_length=2048, pattern=r"^https?://")
+
+
 class MemberResponse(BaseModel):
     id: int
     email: Optional[str]

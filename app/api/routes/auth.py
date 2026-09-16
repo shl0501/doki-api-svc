@@ -9,6 +9,7 @@ from app.api.schemas.auth import (
     GoogleAuthResponse,
     GuestRequest,
     KakaoAuthRequest,
+    KakaoCodeAuthRequest,
     MemberResponse,
     RefreshRequest,
 )
@@ -17,6 +18,7 @@ from app.models.member.member import Member
 from app.services.auth import (
     AUTH_FAILED_MESSAGE,
     create_access_token,
+    exchange_kakao_authorization_code,
     issue_session,
     rotate_session,
     verify_apple_id_token,
@@ -71,6 +73,13 @@ async def google_auth(body: GoogleAuthRequest, db: AsyncSession = Depends(get_db
 @router.post("/kakao", response_model=GoogleAuthResponse)
 async def kakao_auth(body: KakaoAuthRequest, db: AsyncSession = Depends(get_db)):
     claims = await verify_kakao_access_token(body.access_token)
+    return await _login(db, social_type="kakao", claims=claims)
+
+
+@router.post("/kakao/code", response_model=GoogleAuthResponse)
+async def kakao_code_auth(body: KakaoCodeAuthRequest, db: AsyncSession = Depends(get_db)):
+    access_token = await exchange_kakao_authorization_code(body.code, body.redirect_uri)
+    claims = await verify_kakao_access_token(access_token)
     return await _login(db, social_type="kakao", claims=claims)
 
 
