@@ -16,7 +16,15 @@ from app.services.chat_stream.types import (
 
 MAX_SSE_EVENT_ID = 2**63 - 1
 _DURABLE_EVENTS = frozenset(
-    {"accepted", "sentence", "output_ready", "failed", "audio", "video"}
+    {
+        "accepted",
+        "sentence",
+        "output_ready",
+        "failed",
+        "audio",
+        "video",
+        "assessment_ready",
+    }
 )
 _EPHEMERAL_EVENTS = frozenset({"draft_delta", "draft_reset"})
 _PUBLIC_EVENTS = _DURABLE_EVENTS | _EPHEMERAL_EVENTS
@@ -273,10 +281,12 @@ def normalize_public_frame(
     data = _normalize_event_data(event, frame.data)
     _validate_operation_contract(state, event, data)
     generation_job_id = _required_string(data, "generationJobId")
-    if event in _EPHEMERAL_EVENTS:
+    if event in _EPHEMERAL_EVENTS or event == "assessment_ready":
         # 일시 프레임은 자기 시도 번호를 들고 오지 않는다. 지금 중계 중인 시도에
         # 속하므로 그 값을 채워 내보낸다 — 앱은 초안에서도 attempt 를 대조해,
-        # 비어 있으면 프로토콜 위반으로 보고 복구 모드로 빠진다.
+        # 비어 있으면 프로토콜 위반으로 보고 복구 모드로 빠진다. 칩(`assessment_ready`)
+        # 도 마찬가지다 — chat-svc 계약에 `attempt` 가 없고, 지금 중계 중인 시도에
+        # 속한다(충돌 1).
         attempt = state.attempt
         # 자리도 지킨다. 중계 바이트는 키 순서까지 계약이라, 뒤에 덧붙이면 같은
         # 내용인데 다른 프레임이 된다 — `turnNo` 다음이 그 자리다.
@@ -504,7 +514,9 @@ def _normalize_event_data(
     # 일시 프레임에는 `attempt` 가 없다. 그 자리를 `draftId` 가 대신하고, 저쪽 계약이
     # 그렇게 적혀 있다("ephemeral event라서 SSE id가 없다"). 요구하면 초안이 흐르기
     # 시작하는 순간 매 턴 스트림이 끊기고 복구 왕복이 한 번씩 더 붙는다.
-    if event not in _EPHEMERAL_EVENTS:
+    # 칩(`assessment_ready`)도 `attempt` 가 없다 — 일시 프레임과 같은 이유다.
+    # 프레임의 `attempt` 는 중계 상태의 값으로 채운다(normalize_public_frame).
+    if event not in _EPHEMERAL_EVENTS and event != "assessment_ready":
         common["attempt"] = _required_positive_int(source, "attempt")
     if event == "accepted":
         common["status"] = _required_string(source, "status")
@@ -572,6 +584,13 @@ def _normalize_event_data(
                 "presetRef": _required_nullable_string(source, "presetRef"),
             }
         )
+    elif event == "assessment_ready":
+        # 칩의 속은 해석하지 않는다 — 점수·어휘·이유 코드는 chat-svc 의 몫이다
+        # (SDD 09 §10). `affinity` 는 dict 인지만 확인하고, `reaction` 은 `None` 을
+        # 허용하므로 있을 때만 그대로 넘긴다.
+        common["affinity"] = _required_mapping(source, "affinity")
+        if "reaction" in source:
+            common["reaction"] = source["reaction"]
     else:  # pragma: no cover
         raise UpstreamProtocolError("unknown SSE event")
     return common
@@ -613,6 +632,18 @@ def _required_bool(source: dict[str, object], key: str) -> bool:
     value = source.get(key)
     if not isinstance(value, bool):
         raise UpstreamProtocolError(f"{key} must be boolean")
+    return value
+
+
+def _required_mapping(source: dict[str, object], key: str) -> dict[str, object]:
+    """Require a JSON object without inspecting what is inside it.
+
+    칩(`assessment_ready`)의 `affinity` 는 우리가 해석하지 않는 블록이다. dict 인지만
+    확인하고 속은 그대로 흘린다 — 점수 계산은 chat-svc 의 몫이다(SDD 09 §10).
+    """
+    value = source.get(key)
+    if not isinstance(value, dict):
+        raise UpstreamProtocolError(f"{key} must be an object")
     return value
 
 
