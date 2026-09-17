@@ -3,11 +3,12 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Optional
 
-from sqlalchemy import BigInteger, DateTime, ForeignKey, Text
+from sqlalchemy import BigInteger, DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.sql import func
 
 from app.db.base import Base
+from app.models.media.access_tier import ContentAccessTier
 
 if TYPE_CHECKING:
     from app.models.character.character import Character
@@ -25,6 +26,21 @@ class Gallery(Base):
         nullable=False,
         index=True,
     )
+    #: 유료 표시. 게시글 단위다 — 한 게시글 안의 사진 몇 장만 유료로 두지 않는다.
+    #: 그리드에서 잠금을 보여 주는 자리가 게시글 한 칸이라, 장 단위로 나누면 칸 하나에
+    #: 유료·무료가 섞여 무엇을 그려야 할지 정할 수 없다. 장 단위가 필요해지면
+    #: `gallery_media` 에 같은 컬럼을 더한다.
+    #:
+    #: 쇼츠와 마찬가지로 **표시**까지다. 해금 기록은 아직 없고, 원본 URL 은 그대로
+    #: 나간다.
+    access_tier: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        default=ContentAccessTier.DEFAULT,
+        server_default=ContentAccessTier.DEFAULT,
+    )
+    #: 해금에 드는 크레딧. free 면 NULL.
+    unlock_cost: Mapped[Optional[int]] = mapped_column(Integer)
     caption: Mapped[Optional[str]] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

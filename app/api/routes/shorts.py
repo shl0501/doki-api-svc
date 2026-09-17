@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_optional_member_id, get_required_member_id
 from app.api.schemas.shorts import LikeResponse, ShortsItem, ShortsListResponse
 from app.db.session import get_db
+from app.models.media.access_tier import ContentAccessTier
 from app.services import moderation
 from app.services.member import guest_limits
 from app.services.character.profile_photo import profile_photo_urls
@@ -78,6 +79,8 @@ async def list_shorts(
             like_count=s.like_count,
             comment_count=s.comment_count,
             liked=s.id in liked,
+            is_paid=s.access_tier == ContentAccessTier.PAID,
+            unlock_cost=s.unlock_cost,
             created_at=s.created_at,
         )
         for s in rows

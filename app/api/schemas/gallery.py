@@ -21,6 +21,10 @@ class GalleryItem(BaseModel):
     thumb_urls: list[str] = []
     like_count: int
     liked: bool
+    # 유료 컨텐츠 표시. 게시글 단위다(한 칸 전체가 유료거나 무료거나).
+    is_paid: bool = False
+    # 해금 값(크레딧). 무료면 null.
+    unlock_cost: Optional[int] = None
     # 올린 시각. 프로필에서 게시글과 숏츠를 한 줄로 섞어 세우는 데 쓴다.
     created_at: Optional[datetime] = None
 

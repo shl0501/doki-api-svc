@@ -32,6 +32,21 @@ async def test_gallery_lists_posts_with_photos(client, db):
     assert item["media_ids"] == [1, 2]  # content_order 순
     assert item["liked"] is False
     assert item["like_count"] == 0
+    assert item["is_paid"] is False
+    assert item["unlock_cost"] is None
+
+
+async def test_paid_gallery_exposes_lock_metadata_without_hiding_photos(client, db):
+    await _seed(db)
+    row = await db.get(Gallery, 50)
+    row.access_tier = "paid"
+    row.unlock_cost = 50
+    await db.flush()
+
+    item = (await client.get("/api/v1/characters/1/gallery")).json()["items"][0]
+    assert item["is_paid"] is True
+    assert item["unlock_cost"] == 50
+    assert item["media_ids"] == [1, 2]
 
 
 async def test_gallery_like_flow(client, db):

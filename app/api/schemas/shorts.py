@@ -32,6 +32,12 @@ class ShortsItem(BaseModel):
     like_count: int
     comment_count: int
     liked: bool
+    # 유료 컨텐츠 표시. true 면 앱이 썸네일 위에 자물쇠를 얹는다.
+    # 예전 클라이언트는 이 값을 모르므로 지금까지처럼 그냥 재생한다 — 그래서 서버가
+    # URL 을 숨기지 않는다(해금 기록이 아직 없어, 숨기면 되돌릴 방법도 없다).
+    is_paid: bool = False
+    # 해금 값(크레딧). 무료면 null. 자물쇠 옆에 띄우는 숫자다.
+    unlock_cost: Optional[int] = None
     # 올린 시각. 프로필에서 게시글과 숏츠를 한 줄로 섞어 세우는 데 쓴다.
     created_at: Optional[datetime] = None
 
