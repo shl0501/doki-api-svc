@@ -50,6 +50,16 @@ from app.services.common.cursor import decode_cursor
 router = APIRouter(prefix="/api/v1", tags=["characters"])
 
 
+def _clip_context_user_message(value: str) -> str:
+    """영상 판독에서만 짧은 초성 표현의 뜻을 보충한다.
+
+    원문 저장이나 캐릭터 답변에는 손대지 않는다. 의미가 하나로 고정된 표현만
+    확장해 모델이 `none`으로 놓치지 않게 한다.
+    """
+    stripped = value.strip()
+    return "ㄷㅊ (닥쳐)" if stripped == "ㄷㅊ" else stripped
+
+
 @router.get("/characters/search", response_model=CharacterListResponse)
 async def search_characters(
     q: Annotated[str, Query(min_length=1, max_length=100)],
@@ -357,7 +367,7 @@ async def pick_followup_clip(
     # 앱이 안 실어 보내는 옛 버전이면 예전처럼 DB 에서 읽는다.
     lines: list[str] = []
     if body.user_message.strip():
-        lines.append(f"유저: {body.user_message.strip()}")
+        lines.append(f"유저: {_clip_context_user_message(body.user_message)}")
     elif member_id is not None:
         room = await conversation_service._room_for(db, member_id, character_id)
         if room is not None:

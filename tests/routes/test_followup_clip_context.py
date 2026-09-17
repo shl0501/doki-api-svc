@@ -83,6 +83,11 @@ async def test_no_run_means_no_boundary(db):
     assert await characters_route._current_run_started_at(db, 1, 1) is None
 
 
+def test_clip_context_expands_hostile_initialism_without_changing_normal_text():
+    assert characters_route._clip_context_user_message("ㄷㅊ") == "ㄷㅊ (닥쳐)"
+    assert characters_route._clip_context_user_message("  안녕하세요  ") == "안녕하세요"
+
+
 @pytest.mark.asyncio
 async def test_old_client_followup_context_reads_chat_reference_body(db, monkeypatch):
     from app.api.schemas.conversation import FollowupPickRequest
