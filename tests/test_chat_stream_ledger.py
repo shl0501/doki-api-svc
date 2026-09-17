@@ -836,7 +836,7 @@ async def test_ensure_run_uses_uid_paths_stage_uid_and_trusted_user_header(
         chat_svc, "_voice_id_for", lambda character_id: _async_value(voice_id)
     )
     monkeypatch.setattr(chat_svc, "_display_name_for", lambda member_id: _async_value("김도키"))
-    monkeypatch.setattr(chat_svc, "_remember_base", lambda *args: _async_value(True))
+    monkeypatch.setattr(chat_svc, "_register_run", lambda *args: _async_value(True))
     # 어느 챕터를 열지와 어느 run 을 이어받을지는 우리가 정한다(ADR-0017). 그 계산은
     # `tests/services/test_chat_svc.py` 가 검사하고, 여기서는 UID 경로와 헤더만 본다.
     monkeypatch.setattr(

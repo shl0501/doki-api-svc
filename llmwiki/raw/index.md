@@ -9,7 +9,7 @@ source_refs:
     path: "llmwiki/raw/2026-07-09-backend2-reconstruction-and-phase-a.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-09-14"
+updated_at: "2026-09-18"
 ---
 # Raw Sources
 
@@ -19,6 +19,7 @@ updated_at: "2026-09-14"
 
 | Source | 설명 |
 |---|---|
+| [Retire relationship axes and run baseline plumbing](2026-09-18-retire-relationship-axes.md) | Task 1 이후 쓰이지 않던 쌍 단위 4축·갱신시각과 run 기준값을 migration 080으로 제거하고, `RunIdentity` 및 등록 빠른 경로에서 기준값 배관을 은퇴한 구현 기록이다. 과거 정산의 `axes` 기록과 wire 계약은 유지한다. |
 | [Schema review fixes: one room per member-character pair, drop member_character.affinity_base, constrain video_chatting.status](2026-09-14-schema-review-fixes-room-unique-affinity-status.md) | 심층 스키마 리뷰 지적 1·3·4를 구현한 근거다. `chatting_room`의 `(member_id, character_id)` 유일성, 죽은 `member_character.affinity_base`와 `start_run`·`settle_run` 제거, `video_chatting.status`의 `NOT NULL`과 CHECK 강제를 migration 077–079로 반영했다. |
 | [backend2 reconstruction and Phase A session](2026-07-09-backend2-reconstruction-and-phase-a.md) | backend2 재구축·ERD v2·로그인 영속화·Phase A CRUD API 결정의 원문 근거이며 ADR-0001~0004로 합성됨 |
 | [Chat v1.1 bubble split Task 1 intent](2026-07-15-chat-v1-1-bubble-split-task-1.md) | LLM 응답 세그먼트 저장과 `replies[]` 응답 계약 전환의 구현 의도 |

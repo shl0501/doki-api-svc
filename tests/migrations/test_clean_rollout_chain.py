@@ -168,8 +168,11 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     assert affinity_base["down_revision"] == pair_unique["revision"]
     video_status = _migration("079_video_chatting_status_check.py")
     assert video_status["down_revision"] == affinity_base["revision"]
+    # 은퇴한 4축과 run 기준값 제거를 079 뒤에 잇는다.
+    retire_axes = _migration("080_retire_relationship_axes.py")
+    assert retire_axes["down_revision"] == video_status["revision"]
 
-    assert _heads() == [video_status["revision"]]
+    assert _heads() == [retire_axes["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

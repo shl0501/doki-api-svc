@@ -23,7 +23,7 @@ def body(client_message_id="client-1", message="안녕"):
     return ChatStreamRequest(client_message_id=client_message_id, message=message)
 
 
-async def bound_call(db, monkeypatch, *, enabled=True, session_request=True, baseline=True):
+async def bound_call(db, monkeypatch, *, enabled=True, session_request=True):
     """An active call whose intent already pinned a run, as the fast path needs."""
     from app.models import Character
 
@@ -33,9 +33,6 @@ async def bound_call(db, monkeypatch, *, enabled=True, session_request=True, bas
     _, identity, call = await seed(db)
     character = await db.get(Character, identity.character_id)
     character.chat_enabled = True
-    run = await db.get(ChatRunFinalization, identity.run_id)
-    if not baseline:
-        run.affinity_base = None
     intent = await db.get(CallFinalizationIntent, call.id)
     if session_request:
         intent.session_request = {
@@ -171,8 +168,11 @@ async def test_declines_without_writing_a_turn(db, monkeypatch, reason):
     assert await turn_count(db) == 0
 
 
-async def test_legacy_run_without_a_baseline_declines(db, monkeypatch):
-    identity, _, character = await bound_call(db, monkeypatch, baseline=False)
+async def test_unregistered_run_declines_without_writing(db, monkeypatch):
+    identity, call, character = await bound_call(db, monkeypatch)
+    intent = await db.get(CallFinalizationIntent, call.id)
+    intent.run_id = "missing-run"
+    await db.flush()
 
     assert await admit_bound_message(
         db, member_id=identity.member_id, character_ref=character.handle, body=body()

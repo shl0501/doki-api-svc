@@ -25,6 +25,20 @@ updated_at: "2026-09-14"
 ---
 # LLMWiki Maintenance Log
 
+## 2026-09-18 — Retire Relationship Axes and Run Baseline Plumbing
+
+- [원문 근거](raw/2026-09-18-retire-relationship-axes.md)를 캡처하고 migration 080으로
+  `member_character`의 은퇴한 4축·갱신시각과 `chat_run_finalization.affinity_base`를
+  제거했다. `RunIdentity.affinity_base`와 등록·claim·lifecycle 기준값 배관도 함께 정리했다.
+- `registered_run_identity`가 기준값 NULL을 이유로 원격 조회로 빠지는 죽은 최적화 경로를
+  없앴다. 등록된 행은 member·character·stage identity만으로 재사용한다.
+- `Settlement.axes`, `StoredSettlement.axes`, `LifecycleResult.axes`,
+  `MemberStageSettlement.axes` 및 `apply_settlement(..., axes=...)`는 wire 계약과 과거
+  원장 기록으로 유지했다.
+- migration lane은 56 passed였고, 전체 스위트는 1725 passed, 117 skipped였다. 별도
+  임시 PostgreSQL DB에서 080 upgrade가 컬럼을 제거하고 downgrade가 값을 복구하지 않은
+  채 server default 없는 컬럼을 되살리는 것도 확인했다.
+
 ## 2026-09-14 — Schema Review Fixes: Room Pair Unique, affinity_base, video_chatting.status
 
 - 심층 스키마 리뷰 지적 가운데 1·3·4번을 [원문 근거](raw/2026-09-14-schema-review-fixes-room-unique-affinity-status.md)로 캡처하고 `docs/schema.sql`의 077–079 부록과 `docs/erd.html`에 합성했다. 세 변경 모두 저장소가 이미 지키던 규약을 데이터 모델이 강제하게 만드는 작업이다.

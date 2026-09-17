@@ -9,7 +9,6 @@ class RunIdentity:
     member_id: int
     character_id: int
     stage_uid: UUID
-    affinity_base: dict[str, int] | None
 
 
 @dataclass(frozen=True, slots=True)

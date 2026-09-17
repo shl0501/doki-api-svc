@@ -58,7 +58,6 @@ async def ready(factory, count=1):
                 identity.member_id,
                 identity.character_id,
                 identity.stage_uid,
-                identity.affinity_base,
             )
             await f.register_run(db, identity=ident)
             await f.request_run(db, run_id=ident.run_id, force=True)
@@ -142,7 +141,8 @@ async def test_concurrent_different_runs_accumulate_pair_once_each(pg_factory):
     ]
     async with pg_factory() as db:
         pair = await db.scalar(select(MemberCharacter))
-        assert pair.affinity_familiarity == 8 and pair.cleared_stage_count == 1
+        # 쌍 단위 affinity 컬럼은 은퇴했으므로 단계와 원장만 검증한다.
+        assert pair.cleared_stage_count == 1
         assert (
             await db.scalar(select(func.count()).select_from(MemberStageSettlement))
             == 2

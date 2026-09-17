@@ -9,7 +9,6 @@ from sqlalchemy import (
     BigInteger,
     DateTime,
     ForeignKey,
-    Integer,
     SmallInteger,
     UniqueConstraint,
 )
@@ -55,26 +54,6 @@ class MemberCharacter(Base):
     #: 되돌아가지 않는다 — 올릴 때 항상 max() 로 갱신한다.
     cleared_stage_count: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0, server_default="0")
     progress_updated_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
-
-    #: 누적 호감도. chat-svc 의 4축과 같은 이름이되 **의미가 다르다.**
-    #:
-    #: 저쪽 값은 판(run) 하나 안에서만 산다 — 새 판은 늘 기준값(10/10/10/5)에서
-    #: 다시 시작한다. 그건 "이 판을 얼마나 잘 풀고 있나"를 재는 판정 재료다.
-    #: 여기 값은 판이 끝날 때마다 그 판의 성과(끝값 − 시작값)를 더한 **누적치**다 —
-    #: "이 사람이 나를 얼마나 좋아하는가".
-    affinity_familiarity: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=0, server_default="0"
-    )
-    affinity_trust: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=0, server_default="0"
-    )
-    affinity_comfort: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=0, server_default="0"
-    )
-    affinity_attraction: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=0, server_default="0"
-    )
-    affinity_updated_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
 
     character: Mapped["Character"] = relationship(back_populates="member_characters")
     member: Mapped["Member"] = relationship(back_populates="member_characters")

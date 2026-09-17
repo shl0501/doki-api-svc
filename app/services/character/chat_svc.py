@@ -61,12 +61,6 @@ async def _is_usable(
             )
             if actual is None or actual.stage_uid != expected_identity.stage_uid:
                 return None
-            if (
-                expected_identity.affinity_base is not None
-                and actual.affinity_base is not None
-                and actual.affinity_base != expected_identity.affinity_base
-            ):
-                return None
         chapter, turn = body["chapter"], body["turn"]
         status, limit, remaining = chapter["status"], chapter["turnLimit"], turn["remaining"]
         if status not in {"ACTIVE", "RESOLVING", "COMPLETED", "ABANDONED"}:
@@ -87,7 +81,7 @@ class Settlement:
 
     #: PASS 면 그 챕터를 깬 것이다.
     passed: bool
-    #: 4축 최종값. 누적 호감도에 더할 재료다.
+    #: chat-svc가 보고한 4축. 쌍에 누적하지 않고 정산 기록에 보존한다.
     axes: dict | None = None
     #: 왜 그렇게 판정됐는지. 실패 사유를 화면에 쓰려면 이걸 본다.
     reason_codes: tuple[str, ...] = ()
@@ -381,7 +375,6 @@ async def ensure_run_for_call(member_id: int, ledger_character_id: int, characte
             from app.services.conversation.finalization_types import RunIdentity
             expected_identity = RunIdentity(
                 row.run_id, row.member_id, row.character_id, row.stage_uid,
-                dict(row.affinity_base) if row.affinity_base is not None else None,
             )
             if get_settings().chat_bound_run_admission_enabled and intent.session_request is not None:
                 # The fixed session request is the admission identity. Chat still
@@ -570,7 +563,7 @@ async def _open_run(
                 await enqueue_run(member_id, ledger_character_id, run_id)
                 return None
             if usable:
-                if not await _remember_base(member_id, ledger_character_id, run_id):
+                if not await _register_run(member_id, ledger_character_id, run_id):
                     return None
                 return run_id
             logger.info("%s.run_exhausted run=%s → 정산", prefix, run_id)
@@ -625,8 +618,7 @@ async def _open_run(
         if run_id is None:
             logger.warning("%s.session_no_run keys=%s", prefix, list(body))
             return None
-        # 새로 연 판의 시작 4축을 적어 둔다. 이게 없으면 끝날 때 성과를 못 구한다.
-        if not await _remember_base(member_id, ledger_character_id, run_id):
+        if not await _register_run(member_id, ledger_character_id, run_id):
             return None
         return run_id
     except Exception:  # noqa: BLE001
@@ -635,7 +627,7 @@ async def _open_run(
 
 
 async def resolve_run_identity(member_id: int, character_id: int, run_id: str):
-    """Read actual run context. Recovery axes are never used as an initial baseline."""
+    """Read the actual run identity from Chat."""
     from sqlalchemy import select
 
     from app.db.session import AsyncSessionLocal
@@ -667,24 +659,10 @@ def _identity_from_run_body(body, *, member_id, character_id, character_uid, run
         stage_uid = uuid.UUID(body["chapterUid"])
     except (KeyError, ValueError, TypeError):
         return None
-    axes = (body.get("relationship") or {}).get("axes")
-    used = (body.get("turn") or {}).get("used")
-    has_user_turns = any(
-        message.get("role") == "user" for message in body.get("messages", [])
-    )
-    initial = (
-        dict(axes)
-        if type(used) is int
-        and used == 0
-        and not has_user_turns
-        and isinstance(axes, dict)
-        and all(isinstance(k, str) and type(v) is int for k, v in axes.items())
-        else None
-    )
-    return RunIdentity(run_id, member_id, character_id, stage_uid, initial)
+    return RunIdentity(run_id, member_id, character_id, stage_uid)
 
 
-async def _remember_base(member_id: int, character_id: int, run_id: str) -> bool:
+async def _register_run(member_id: int, character_id: int, run_id: str) -> bool:
     from app.db.session import AsyncSessionLocal
     from app.services.conversation.finalization import register_run
 

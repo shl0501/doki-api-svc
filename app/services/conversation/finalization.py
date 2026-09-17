@@ -142,11 +142,8 @@ async def registered_run_identity(db, *, member_id, character_id, run_id):
         return None
     if (row.member_id, row.character_id) != (member_id, character_id):
         raise ValueError("RUN_IDENTITY_CONFLICT")
-    if row.affinity_base is None:
-        # Legacy first-turn rows may still learn their baseline from Chat.
-        return None
     return RunIdentity(
-        row.run_id, row.member_id, row.character_id, row.stage_uid, dict(row.affinity_base),
+        row.run_id, row.member_id, row.character_id, row.stage_uid,
     )
 
 
@@ -162,7 +159,6 @@ async def register_run(db, *, identity: RunIdentity):
                 member_id=identity.member_id,
                 character_id=identity.character_id,
                 stage_uid=identity.stage_uid,
-                affinity_base=identity.affinity_base,
             )
         )
         await db.flush()
@@ -173,14 +169,6 @@ async def register_run(db, *, identity: RunIdentity):
         identity.stage_uid,
     ):
         raise ValueError("RUN_IDENTITY_CONFLICT")
-    if identity.affinity_base is not None:
-        if (
-            row.affinity_base is not None
-            and row.affinity_base != identity.affinity_base
-        ):
-            raise ValueError("RUN_BASELINE_CONFLICT")
-        if row.affinity_base is None:
-            row.affinity_base = dict(identity.affinity_base)
     await db.flush()
 
 
@@ -514,7 +502,6 @@ async def claim_due(db, *, now, lease_seconds, run_id=None, kind=None):
             row.member_id,
             row.character_id,
             row.stage_uid,
-            row.affinity_base,
         ),
         row.lease_token,
         row.claimed_version,

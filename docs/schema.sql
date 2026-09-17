@@ -736,9 +736,17 @@ WHERE recovery_owner_version = 1 AND reconcile_quarantined_at IS NULL AND (statu
 --      downgrade 는 빈 JSONB 컬럼을 되살리며 값은 복원하지 못한다.
 -- 079: video_chatting.status 를 타임스탬프에서 백필한 뒤 NOT NULL + CHECK 로 못 박는다.
 --      이미 유효한 값(예: 'declined')은 덮지 않는다.
+-- 080: 은퇴한 쌍 단위 4축·갱신시각과 run 시작 기준값을 지운다. 027·059가 만든
+--      컬럼을 제거하며, downgrade 는 값 없이 컬럼 모양만 되살린다.
 ALTER TABLE chatting_room ADD CONSTRAINT uq_chatting_room_member_character
     UNIQUE (member_id, character_id);
 ALTER TABLE member_character DROP COLUMN affinity_base;
+ALTER TABLE member_character DROP COLUMN affinity_familiarity;
+ALTER TABLE member_character DROP COLUMN affinity_trust;
+ALTER TABLE member_character DROP COLUMN affinity_comfort;
+ALTER TABLE member_character DROP COLUMN affinity_attraction;
+ALTER TABLE member_character DROP COLUMN affinity_updated_at;
+ALTER TABLE chat_run_finalization DROP COLUMN affinity_base;
 ALTER TABLE video_chatting ALTER COLUMN status SET NOT NULL;
 ALTER TABLE video_chatting ADD CONSTRAINT ck_video_chatting_status
     CHECK (status IN ('requested', 'active', 'ended', 'declined'));

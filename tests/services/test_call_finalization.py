@@ -36,7 +36,6 @@ async def seed(db):
         mid,
         cid,
         _CHAPTER,
-        {"familiarity": 10, "trust": 0, "comfort": 0, "attraction": 0},
     )
     await f.create_call_intent(db, call_id=call.id)
     await f.bind_call_run(db, call_id=call.id, identity=identity)
@@ -114,12 +113,11 @@ async def test_end_before_binding_finishes_empty_call_and_fences_late_binding(db
     assert intent.end_requested_at is not None
 
 
-async def test_identity_and_baseline_are_immutable(db):
+async def test_identity_fields_are_immutable(db):
     f, identity, call = await seed(db)
     for changed in [
         replace(identity, member_id=identity.member_id + 1),
         replace(identity, stage_uid=uuid.uuid4()),
-        replace(identity, affinity_base={"familiarity": 20}),
     ]:
         with pytest.raises(ValueError):
             await f.register_run(db, identity=changed)
@@ -197,7 +195,8 @@ async def test_a_late_run_moves_no_affinity_and_does_not_pull_the_stage_back(db)
         ),
         now=NOW + timedelta(seconds=2),
     )
-    assert pair.cleared_stage_count == 2 and pair.affinity_familiarity == 0
+    # 쌍 단위 affinity 컬럼은 은퇴했으므로 단계가 되돌아가지 않는 계약만 확인한다.
+    assert pair.cleared_stage_count == 2
 
 
 @pytest.mark.parametrize(
@@ -430,15 +429,13 @@ async def test_cached_result_closes_exact_call_after_later_call_started(db):
     )
 
 
-async def test_a_settlement_never_moves_pair_affinity(db):
-    """축 누적은 은퇴했다. 기준값이 있든 없든 쌍의 `affinity_*` 는 움직이지 않고,
-    기준값이 비어 있다는 이유로 정산에 오류 코드를 남기지도 않는다."""
+async def test_a_settlement_records_axes_without_a_baseline_conflict(db):
+    """축은 원장에 기록하고, 은퇴한 기준값이 없어도 정산을 막지 않는다."""
     from app.models import ChatRunFinalization
     from app.services.character.chat_svc import Settlement
 
     f, identity, call = await seed(db)
     job = await db.get(ChatRunFinalization, identity.run_id)
-    job.affinity_base = None
     pair = await db.scalar(select(MemberCharacter))
     await f.request_run(db, run_id=identity.run_id, force=True)
     claim = await f.claim_due(db, now=NOW + timedelta(seconds=1), lease_seconds=90)
@@ -453,7 +450,8 @@ async def test_a_settlement_never_moves_pair_affinity(db):
         ),
         now=NOW + timedelta(seconds=2),
     )
-    assert pair.affinity_familiarity == 0 and pair.cleared_stage_count == 1
+    # 쌍 단위 affinity 컬럼은 은퇴했으므로 단계와 원장 결과만 검증한다.
+    assert pair.cleared_stage_count == 1
     assert job.state == "succeeded" and job.last_error_code is None
     # 축은 그대로 정산 결과에 실려 나간다 — 누적만 사라졌다.
     assert job.settlement["axes"] == {"familiarity": 14}

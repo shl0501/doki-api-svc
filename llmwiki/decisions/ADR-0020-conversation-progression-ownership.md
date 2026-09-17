@@ -253,6 +253,7 @@ opening 중 원래 통화가 종료된 뒤 run 응답이 도착하면, `close_wi
 > ⚠️ Contradiction: 위 문단의 "호감도 누적은 한 번만 반영하고, 각 run에 저장된 기준값으로 델타를 계산한다"가 현재 코드와 어긋난다.
 > - 문서 주장(ADR-0020, 이 문단): 정산이 `chat_run_finalization.affinity_base`를 기준으로 4축 델타를 내어 `member_character.affinity_*`에 누적한다.
 > - 코드 주장(`app/services/character/relationship.py`의 `apply_settlement`, 2026-09-16 이후): 쌍 단위 4축 누적을 하지 않는다. 축은 `member_stage_settlement.axes`에 그 판의 기록으로만 남고, 멱등성은 `run_id` UNIQUE와 단계 `max()`가 보장한다. `member_character.affinity_*` 네 컬럼과 `affinity_updated_at`은 되돌릴 수 있도록 남아 있으나 더 이상 쓰이지 않는다.
+> - 080 이후에는 해당 컬럼들이 실제로 삭제되어 문서 주장과 코드 주장의 간극이 더 벌어졌다.
 > - 근거: chat-svc 실측 120턴에서 4축 합은 8턴 뒤 41~47로 수렴해 대화 품질을 거의 구분하지 못했고, 단계 상승은 `stage_catalog.gated_index`에서만 나오며, frontend와 chat-svc 정산 판정 어디에서도 이 값을 읽지 않는다.
 > - 이 문단을 어떻게 다시 쓸지는 사람의 맥락이 필요하다. 4축 은퇴가 최종 결정이면 이 ADR의 해당 문장을 고치거나 후속 ADR로 대체한다.
 

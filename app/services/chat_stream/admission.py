@@ -139,7 +139,7 @@ async def admit_bound_message(
         db, member_id=member_id, character_id=character.id, run_id=run_id
     )
     if identity is None:
-        return None  # Legacy row without a baseline still learns it from Chat.
+        return None  # Only a registered run can use the bound admission shortcut.
     if not _session_request_matches(
         intent,
         member_id=member_id,

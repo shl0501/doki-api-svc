@@ -71,35 +71,22 @@ async def test_replaying_one_run_does_not_advance_twice(db):
 
 
 async def test_axes_are_recorded_in_the_ledger_and_never_accumulated(db):
-    """축은 원장에만 남는다 — 쌍의 `affinity_*` 는 정산이 와도 움직이지 않는다."""
+    """축은 원장에만 남고 쌍 상태에는 누적되지 않는다."""
     member_id, character_id = await _pair(db)
     axes = {"familiarity": 14, "trust": 12, "comfort": 10, "attraction": 5}
 
     assert await _apply(db, member_id, character_id, run_id="run-1", axes=axes) is True
 
-    pair = await db.scalar(
-        select(MemberCharacter).where(
-            MemberCharacter.member_id == member_id,
-            MemberCharacter.character_id == character_id,
-        )
-    )
-    assert (
-        pair.affinity_familiarity == 0
-        and pair.affinity_trust == 0
-        and pair.affinity_comfort == 0
-        and pair.affinity_attraction == 0
-        and pair.affinity_updated_at is None
-    )
     # 그 판이 무엇을 보고했는지는 원장이 기억한다.
     row = await db.scalar(
         select(MemberStageSettlement).where(MemberStageSettlement.run_id == "run-1")
     )
     assert row.axes == axes
 
-    # 재시도로 같은 판이 또 와도 원장은 한 줄이고 쌍은 여전히 0 이다.
+    # 재시도로 같은 판이 또 와도 원장은 한 줄이다.
     assert await _apply(db, member_id, character_id, run_id="run-1", axes=axes) is False
     assert await db.scalar(select(func.count()).select_from(MemberStageSettlement)) == 1
-    assert pair.affinity_familiarity == 0
+    # 쌍 단위 affinity 컬럼은 은퇴했으므로 재시도 후 값을 확인하지 않는다.
 
 
 async def test_a_different_run_is_a_new_settlement(db):

@@ -2362,7 +2362,7 @@ async def test_completed_stream_replay_is_available_after_exact_call_end(monkeyp
             room_id = room.id
         admitted = await ChatStreamLedger.admit(db, member_id=42, character_id=character.id,
             chatting_room_id=room_id, client_message_id="completed-closed", user_message="hello")
-        identity = RunIdentity("run-closed", 42, character.id, UUID("11111111-1111-4111-8111-111111111111"), None)
+        identity = RunIdentity("run-closed", 42, character.id, UUID("11111111-1111-4111-8111-111111111111"))
         await f.bind_admitted_run(db, turn_id=admitted.turn.id, identity=identity)
         turn = admitted.turn
         turn.status, turn.generation_job_id, turn.generation_attempt, turn.terminal_event_id = "completed", "job-1", 1, 2
