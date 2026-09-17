@@ -360,13 +360,15 @@ async def apply_completion(db, *, claim, event, now):
                 intent.completed_at = now
         outcome = AttemptOutcome.SUCCEEDED
     elif result.kind == "SETTLED":
+        # 정산 이벤트는 공략도 점수를 싣지 않는다 — 4축(`result.axes`)은 080 에서 은퇴했고
+        # 새 점수는 `/finalize` 응답의 `settlement.affinityScore` 로만 온다. 원장에는
+        # 단계와 PASS/FAIL 만 반영된다.
         remote = Settlement(
-            result.settlement.outcome == "PASS",
-            result.axes,
-            tuple(result.settlement.reasonCodes),
-            None,
-            event.runId,
-            event.chapterUid,
+            passed=result.settlement.outcome == "PASS",
+            reason_codes=tuple(result.settlement.reasonCodes),
+            dialogue=None,
+            run_id=event.runId,
+            stage_uid=event.chapterUid,
         )
         outcome = await f.ingest_settlement(db, claim=claim, remote=remote, now=now)
     else:

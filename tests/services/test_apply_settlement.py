@@ -4,14 +4,14 @@
 (`end_call` 의 동기 호출, 턴 종료 뒤 `schedule_finalize`)이라 같은 run 이 두 번 도착할
 창이 실재한다. 한 판은 원장에 한 줄이어야 하고, 그 문을 `run_id` UNIQUE 가 닫는다.
 
-4축은 더 이상 쌍에 누적되지 않는다. 그 판에서 chat-svc 가 무엇을 보고했는지의 기록으로
-원장 행에만 남는다.
+4축은 080 에서 은퇴했다. 정산이 원장에 남기는 것은 챕터 공략도의 **절대 점수**와 그
+챕터의 **목표**다 — 경계를 넘는 값은 절대 점수뿐이고 증감은 없다(쌍 단위 확정 설계).
 """
 
 import uuid
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 
 from app.models import Character, Member, MemberCharacter
 from app.models.character.character_stage import CharacterStage
@@ -42,7 +42,16 @@ async def _pair(db) -> tuple[int, int]:
     return member.id, character.id
 
 
-async def _apply(db, member_id, character_id, *, run_id, passed=True, axes=None):
+async def _apply(
+    db,
+    member_id,
+    character_id,
+    *,
+    run_id,
+    passed=True,
+    affinity_score=None,
+    affinity_target=None,
+):
     return await relationship.apply_settlement(
         db,
         member_id=member_id,
@@ -50,8 +59,14 @@ async def _apply(db, member_id, character_id, *, run_id, passed=True, axes=None)
         run_id=run_id,
         stage_uid=_CHAPTER,
         passed=passed,
-        axes=axes,
+        affinity_score=affinity_score,
+        affinity_target=affinity_target,
     )
+
+
+async def _pair_row(db):
+    """이 쌍의 원장 행. `populate_existing` 으로 읽은 값이 인메모리 인스턴스에도 실린다."""
+    return await db.scalar(select(MemberCharacter))
 
 
 async def test_replaying_one_run_does_not_advance_twice(db):
@@ -70,23 +85,107 @@ async def test_replaying_one_run_does_not_advance_twice(db):
     assert rows == 1
 
 
-async def test_axes_are_recorded_in_the_ledger_and_never_accumulated(db):
-    """축은 원장에만 남고 쌍 상태에는 누적되지 않는다."""
+async def test_a_pass_writes_the_absolute_score_and_adds_the_target_to_the_offset(db):
+    """경계를 넘는 값은 절대 점수다 — score 는 덮어쓰고 offset 에만 target 을 더한다."""
     member_id, character_id = await _pair(db)
-    axes = {"familiarity": 14, "trust": 12, "comfort": 10, "attraction": 5}
 
-    assert await _apply(db, member_id, character_id, run_id="run-1", axes=axes) is True
-
-    # 그 판이 무엇을 보고했는지는 원장이 기억한다.
-    row = await db.scalar(
-        select(MemberStageSettlement).where(MemberStageSettlement.run_id == "run-1")
+    assert (
+        await _apply(
+            db,
+            member_id,
+            character_id,
+            run_id="run-1",
+            affinity_score=42,
+            affinity_target=60,
+        )
+        is True
     )
-    assert row.axes == axes
 
-    # 재시도로 같은 판이 또 와도 원장은 한 줄이다.
-    assert await _apply(db, member_id, character_id, run_id="run-1", axes=axes) is False
+    pair = await _pair_row(db)
+    assert pair.affinity_score == 42
+    assert pair.affinity_offset == 60
+    assert pair.affinity_stage_targets == {str(_CHAPTER): 60}
+
+
+async def test_replaying_a_settlement_does_not_add_the_target_twice(db):
+    """offset 이 더하기여도 멱등하다 — 같은 run 은 함수 첫머리에서 빠진다."""
+    member_id, character_id = await _pair(db)
+    await _apply(
+        db, member_id, character_id, run_id="run-1", affinity_score=42, affinity_target=60
+    )
+
+    assert (
+        await _apply(
+            db,
+            member_id,
+            character_id,
+            run_id="run-1",
+            affinity_score=42,
+            affinity_target=60,
+        )
+        is False
+    )
+
+    pair = await _pair_row(db)
+    assert pair.affinity_score == 42 and pair.affinity_offset == 60
     assert await db.scalar(select(func.count()).select_from(MemberStageSettlement)) == 1
-    # 쌍 단위 affinity 컬럼은 은퇴했으므로 재시도 후 값을 확인하지 않는다.
+
+
+async def test_a_pass_without_a_target_only_writes_the_score(db):
+    """옛 계약의 정산에는 목표가 없다 — offset 은 그대로 두고 score 만 쓴다."""
+    member_id, character_id = await _pair(db)
+
+    assert (
+        await _apply(db, member_id, character_id, run_id="run-1", affinity_score=42) is True
+    )
+
+    pair = await _pair_row(db)
+    assert pair.affinity_score == 42 and pair.affinity_offset == 0
+
+
+async def test_a_failed_settlement_moves_neither_the_score_nor_the_offset(db):
+    member_id, character_id = await _pair(db)
+
+    assert (
+        await _apply(
+            db,
+            member_id,
+            character_id,
+            run_id="run-1",
+            passed=False,
+            affinity_score=42,
+            affinity_target=60,
+        )
+        is True
+    )
+
+    pair = await _pair_row(db)
+    assert pair.affinity_score == 0 and pair.affinity_offset == 0
+
+
+async def test_a_stale_row_in_the_session_does_not_clobber_a_bigger_offset(db):
+    """세션에 남은 옛 인스턴스를 믿으면 그 사이 올라간 offset 을 낮은 값으로 덮어쓴다.
+
+    읽고-고쳐-쓰기이므로 원장 행을 `populate_existing` 으로 다시 읽어야 한다.
+    """
+    member_id, character_id = await _pair(db)
+    pair = await _pair_row(db)
+    assert pair.affinity_offset == 0
+    # 다른 경로가 이미 올려 둔 값을 흉내 낸다. ORM 인스턴스는 옛 값을 들고 있다.
+    await db.execute(text("UPDATE member_character SET affinity_offset = 40"))
+
+    assert (
+        await _apply(
+            db,
+            member_id,
+            character_id,
+            run_id="run-late",
+            affinity_score=20,
+            affinity_target=60,
+        )
+        is True
+    )
+    assert pair.affinity_offset == 100
 
 
 async def test_a_different_run_is_a_new_settlement(db):
@@ -105,7 +204,6 @@ async def test_a_different_run_is_a_new_settlement(db):
             run_id="run-3",
             stage_uid=_CHAPTERS[1],
             passed=True,
-            axes=None,
         )
         is True
     )

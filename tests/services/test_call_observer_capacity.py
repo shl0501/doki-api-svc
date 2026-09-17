@@ -69,8 +69,13 @@ async def settle(factory, f, identity):
             db,
             claim=claim,
             remote=chat_svc.Settlement(
-                True, {"familiarity": 14}, ("GOOD",), "done",
-                identity.run_id, identity.stage_uid,
+                passed=True,
+                affinity_score=14,
+                affinity_target=60,
+                reason_codes=("GOOD",),
+                dialogue="done",
+                run_id=identity.run_id,
+                stage_uid=identity.stage_uid,
             ),
             now=NOW,
         ) == "succeeded"

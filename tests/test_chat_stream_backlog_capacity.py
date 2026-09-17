@@ -300,7 +300,14 @@ async def test_rejected_historical_pending_reference_requeues_closed_cleanup(
                 )
                 run = await db.get(ChatRunFinalization, "run-1")
                 cached = StoredSettlement(
-                    "run-1", identity.stage_uid, True, None, (), None, 1
+                    run_id="run-1",
+                    stage_uid=identity.stage_uid,
+                    passed=True,
+                    affinity_score=None,
+                    affinity_target=None,
+                    reason_codes=(),
+                    final_dialogue=None,
+                    applied_stage=1,
                 ).to_json()
                 completed = datetime(2026, 9, 1, tzinfo=UTC)
                 run.state, run.settlement, run.completed_at = (

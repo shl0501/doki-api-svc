@@ -111,8 +111,9 @@ def band_for_stage(stage: int) -> str:
 #
 # 판정은 chat-svc 가 한다. 이쪽은 그 결과를 원장에 남기고 단계를 올릴 뿐이다.
 #
-# chat-svc 의 4축은 판 하나 안에서만 사는 값이라 쌍 단위로 누적하지 않는다. 축은
-# "그 판에서 chat-svc 가 무엇을 보고했는가"의 기록으로 원장 행에만 남는다.
+# chat-svc 가 판정한 값은 그 판 하나의 결과다. 우리는 그것을 **절대 점수**로만 받는다 —
+# 증감(±n)을 주고받으면 키 기록과 적용 사이의 크래시 창에서 이중 계상이 생긴다.
+# 4축(`affinity_{axis}`)은 080 에서 은퇴했고 `member_stage_settlement.axes` 는 이력으로만 남는다.
 
 
 async def apply_settlement(
@@ -123,7 +124,8 @@ async def apply_settlement(
     run_id: str,
     stage_uid: uuid.UUID,
     passed: bool,
-    axes: dict[str, int] | None,
+    affinity_score: int | None = None,
+    affinity_target: int | None = None,
 ) -> bool:
     """chat-svc 가 낸 정산 하나를 반영한다. 이미 반영했으면 아무것도 하지 않는다.
 
@@ -156,11 +158,20 @@ async def apply_settlement(
         stage_uid=stage_uid,
         run_id=run_id,
         outcome="PASS" if passed else "FAIL",
-        axes=dict(axes) if axes else None,
+        # 4축은 080 에서 은퇴했다. 컬럼은 과거 정산 기록이라 남기고 새 행에는 쓰지 않는다.
+        axes=None,
     )
     db.add(ledger)
     await db.flush()
     if passed:
+        await _record_affinity(
+            db,
+            member_id=member_id,
+            character_id=character_id,
+            stage_uid=stage_uid,
+            affinity_score=affinity_score,
+            affinity_target=affinity_target,
+        )
         # 단계는 **깬 챕터의 번호**다 — 정산 건수가 아니다. 재도전이 열려 있으므로
         # (ADR-0017 §3) 같은 챕터를 두 번 깨도 단계가 두 번 오르면 안 된다.
         from app.services.character import stage_catalog
@@ -184,6 +195,49 @@ async def apply_settlement(
                 to_stage=index + 1,
             )
     return True
+
+
+async def _record_affinity(
+    db: AsyncSession,
+    *,
+    member_id: int,
+    character_id: int,
+    stage_uid: uuid.UUID,
+    affinity_score: int | None,
+    affinity_target: int | None,
+) -> None:
+    """PASS 정산의 챕터 점수와 목표를 `member_character` 원장에 옮긴다.
+
+    `affinity_score` 는 **절대값으로 덮어쓴다** — 이번 챕터에서 모은 점수다. `affinity_offset`
+    에는 통과한 챕터의 목표를 **더한다**. 더하기인데도 멱등한 이유는 같은 정산이 두 번
+    들어오면 `apply_settlement` 첫머리의 `run_id` UNIQUE 검사가 두 번째를 돌려보내기 때문이다.
+
+    읽고-고쳐-쓰기이므로 `advance_stage` 와 같은 이유로 `populate_existing` 을 쓴다 — 세션에
+    남은 옛 인스턴스를 그대로 믿으면 그 사이 올라간 offset 을 낮은 값으로 덮어쓴다.
+
+    점수도 목표도 없으면(옛 계약의 정산) 아무것도 하지 않는다. 원장의 `affinity_score` 는
+    NOT NULL 이므로 없는 값을 0 으로 눌러 담지 않는다.
+    """
+    if affinity_score is None and affinity_target is None:
+        return
+    row = await db.scalar(
+        select(MemberCharacter)
+        .where(
+            MemberCharacter.member_id == member_id,
+            MemberCharacter.character_id == character_id,
+        )
+        .execution_options(populate_existing=True)
+    )
+    if row is None:
+        return
+    if affinity_score is not None:
+        row.affinity_score = affinity_score
+    if affinity_target is not None:
+        row.affinity_offset = (row.affinity_offset or 0) + affinity_target
+        targets = dict(row.affinity_stage_targets or {})
+        targets[str(stage_uid)] = affinity_target
+        row.affinity_stage_targets = targets
+    await db.flush()
 
 
 async def last_passed_run_id(

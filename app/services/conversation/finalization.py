@@ -609,19 +609,21 @@ async def ingest_settlement(db, *, claim, remote, now):
         run_id=row.run_id,
         stage_uid=row.stage_uid,
         passed=remote.passed,
-        axes=remote.axes,
+        affinity_score=remote.affinity_score,
+        affinity_target=remote.affinity_target,
     )
     stage = await relationship.get_stage(
         db, member_id=row.member_id, character_id=row.character_id
     )
     row.settlement = StoredSettlement(
-        row.run_id,
-        row.stage_uid,
-        remote.passed,
-        remote.axes,
-        tuple(remote.reason_codes),
-        remote.dialogue,
-        stage,
+        run_id=row.run_id,
+        stage_uid=row.stage_uid,
+        passed=remote.passed,
+        affinity_score=remote.affinity_score,
+        affinity_target=remote.affinity_target,
+        reason_codes=tuple(remote.reason_codes),
+        final_dialogue=remote.dialogue,
+        applied_stage=stage,
     ).to_json()
     row.state = "succeeded"
     row.completed_at = now

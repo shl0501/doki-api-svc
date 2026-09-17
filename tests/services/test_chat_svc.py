@@ -95,7 +95,6 @@ async def _clear(db, member_id, character, number, run_id):
         run_id=run_id,
         stage_uid=chapter.stage_uid,
         passed=True,
-        axes=None,
     )
 
 

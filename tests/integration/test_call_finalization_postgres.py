@@ -126,7 +126,8 @@ async def test_concurrent_different_runs_accumulate_pair_once_each(pg_factory):
                 claim=c,
                 remote=Settlement(
                     True,
-                    {"familiarity": 14},
+                    affinity_score=14,
+                    affinity_target=7,
                     run_id=c.identity.run_id,
                     stage_uid=c.identity.stage_uid,
                 ),

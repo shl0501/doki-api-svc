@@ -54,12 +54,13 @@ async def test_automatic_settlement_does_not_close_call_but_explicit_end_uses_ca
         db,
         claim=claim,
         remote=Settlement(
-            True,
-            {"familiarity": 14},
-            ("GOOD",),
-            "yes",
-            identity.run_id,
-            identity.stage_uid,
+            passed=True,
+            affinity_score=14,
+            affinity_target=60,
+            reason_codes=("GOOD",),
+            dialogue="yes",
+            run_id=identity.run_id,
+            stage_uid=identity.stage_uid,
         ),
         now=NOW + timedelta(seconds=2),
     )
@@ -189,7 +190,6 @@ async def test_a_late_run_moves_no_affinity_and_does_not_pull_the_stage_back(db)
         claim=claim,
         remote=Settlement(
             True,
-            {"familiarity": 14},
             run_id=identity.run_id,
             stage_uid=identity.stage_uid,
         ),
@@ -429,8 +429,8 @@ async def test_cached_result_closes_exact_call_after_later_call_started(db):
     )
 
 
-async def test_a_settlement_records_axes_without_a_baseline_conflict(db):
-    """축은 원장에 기록하고, 은퇴한 기준값이 없어도 정산을 막지 않는다."""
+async def test_a_settlement_records_affinity_without_a_baseline_conflict(db):
+    """정산이 챕터 점수와 목표를 원장 행에 남기고, 단계 상승도 함께 한다."""
     from app.models import ChatRunFinalization
     from app.services.character.chat_svc import Settlement
 
@@ -444,17 +444,21 @@ async def test_a_settlement_records_axes_without_a_baseline_conflict(db):
         claim=claim,
         remote=Settlement(
             True,
-            {"familiarity": 14},
+            affinity_score=42,
+            affinity_target=60,
             run_id=identity.run_id,
             stage_uid=identity.stage_uid,
         ),
         now=NOW + timedelta(seconds=2),
     )
-    # 쌍 단위 affinity 컬럼은 은퇴했으므로 단계와 원장 결과만 검증한다.
     assert pair.cleared_stage_count == 1
+    # 점수는 절대값으로 덮어쓰고 목표는 offset 에 더한다. 인메모리 인스턴스도 함께 갱신된다.
+    assert pair.affinity_score == 42 and pair.affinity_offset == 60
     assert job.state == "succeeded" and job.last_error_code is None
-    # 축은 그대로 정산 결과에 실려 나간다 — 누적만 사라졌다.
-    assert job.settlement["axes"] == {"familiarity": 14}
+    assert job.settlement["affinity_score"] == 42
+    assert job.settlement["affinity_target"] == 60
+    # 은퇴한 4축은 새 정산 기록에 남기지 않는다 — 과거 원장 행만 그 값을 든다.
+    assert "axes" not in job.settlement
 
 
 @pytest.mark.usefixtures("finalization_runtime")
