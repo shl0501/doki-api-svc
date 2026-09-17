@@ -521,6 +521,52 @@ async def _assert_generation_allowed(binding: _TurnBinding, *, run_id: str) -> N
         raise
 
 
+async def _drain_late_chip(
+    frames: AsyncIterator[ParsedSSEFrame],
+    *,
+    relay_state: _RelayState,
+    turn_id: str,
+) -> AsyncIterator[bytes]:
+    """종단을 흘린 뒤 유예 동안만 더 읽어 칩을 기다린다.
+
+    칩(assessment_ready)은 종단 뒤에 정상적으로 온다 — chat-svc 계약이 그렇게 적혀
+    있고, 지금은 그 프레임이 종단에서 곧바로 닫혀 사라진다. 종단 뒤에 올 수 있는 것은
+    칩 하나뿐이라, 다른 업무 이벤트가 오면 normalize_public_frame 이
+    "event followed terminal" 로 죽는다 — 그 예외는 _relay_frames 가 삼키고 연결이
+    닫힌다. 유예가 지나거나 업스트림이 끝나면 조용히 닫는다.
+    """
+    chip: bytes | None = None
+    try:
+        async with asyncio.timeout(
+            get_settings().chat_stream_assessment_grace_seconds
+        ):
+            async for frame in frames:
+                normalized = normalize_public_frame(frame, relay_state.contract)
+                if normalized.ignored:
+                    continue
+                if normalized.event is None:
+                    # keepalive. 유예 동안 커넥션을 살려 두는 프레임이다.
+                    yield normalized.raw
+                    continue
+                if normalized.event != "assessment_ready":
+                    return
+                chip = normalized.raw
+                break
+    except TimeoutError:
+        logger.debug(
+            "chat stream assessment grace expired",
+            extra={
+                "turn_id": turn_id,
+                "member_id": relay_state.member_id,
+                "character_id": relay_state.character_id,
+            },
+        )
+        return
+    if chip is not None:
+        # 유예 컨텍스트 밖에서 흘린다 — 느린 다운스트림 전송이 유예 만료로 끊기지 않게.
+        yield chip
+
+
 async def _relay_frames(
     frames: AsyncIterator[ParsedSSEFrame],
     *,
@@ -620,9 +666,15 @@ async def _relay_frames(
                 if not await _reconcile_terminal(normalized):
                     return
                 _log_terminal(normalized)
-            yield normalized.raw
-            if normalized.terminal:
+                yield normalized.raw
+                # 종단 뒤에도 칩은 온다. 유예 동안만 더 읽는다 — 칩을 만나면 그 자리에서
+                # 닫는다. 이 자리에서 곧바로 닫으면 칩이 잘린다.
+                async for late in _drain_late_chip(
+                    frames, relay_state=relay_state, turn_id=turn_id
+                ):
+                    yield late
                 return
+            yield normalized.raw
     except (UpstreamProtocolError, ValueError):
         logger.warning(
             "chat stream upstream protocol failure",

@@ -328,7 +328,10 @@ def normalize_public_frame(
         if generation_job_id != state.generation_job_id:
             raise UpstreamProtocolError("event job does not match current attempt")
 
-    if state.terminal:
+    if state.terminal and event != "assessment_ready":
+        # 칩(`assessment_ready`)은 종단 뒤에 정상적으로 온다 — chat-svc 계약이 그렇게
+        # 적혀 있다. 그 하나만 예외로 두고, 종단 상태는 그대로 유지한다(칩이 왔다고 이
+        # 턴의 종단이 무효가 되는 것이 아니다). 다른 이벤트는 예전처럼 계약 위반이다.
         raise UpstreamProtocolError("event followed terminal")
 
     terminal = event in {"output_ready", "failed"}

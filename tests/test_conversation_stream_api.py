@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 from datetime import datetime, timedelta, timezone
 import json
+import time
 
 import httpx
 import pytest
@@ -88,6 +89,29 @@ class HangingAfterFirstStream(BytesStream):
         await asyncio.Event().wait()
 
 
+class HangingAfterAllStream(BytesStream):
+    """모든 청크를 흘린 뒤 연결을 붙들고 있는다 — 종단 뒤 유예 창을 재는 데 쓴다."""
+
+    async def __aiter__(self):
+        for chunk in self.chunks:
+            yield chunk
+        await asyncio.Event().wait()
+
+
+class DelayedTailStream(BytesStream):
+    """마지막 청크만 잠시 뒤에 보낸다 — 종단 뒤 늦게 오는 칩을 흉내낸다."""
+
+    def __init__(self, chunks: list[bytes], *, delay: float = 0.05):
+        super().__init__(chunks)
+        self.delay = delay
+
+    async def __aiter__(self):
+        for index, chunk in enumerate(self.chunks):
+            if index == len(self.chunks) - 1:
+                await asyncio.sleep(self.delay)
+            yield chunk
+
+
 class BlockingBeforeAcceptedStream(BytesStream):
     async def __aiter__(self):
         await asyncio.Event().wait()
@@ -163,6 +187,40 @@ def _output_ready(
         f'id: {event_id}\nevent: output_ready\ndata: {{"generationJobId":"{job_id}",'
         f'"turnNo":1,"attempt":{attempt},"segments":['
         f'{{"segmentId":"segment-1","text":"{text}"}}]}}\n\n'
+    ).encode()
+
+
+def _assessment_ready(
+    job_id: str = "job-1",
+    *,
+    event_id: int = 3,
+    run_id: str = "run-seeded",
+    turn_no: int = 1,
+    score: int = 42,
+    target: int = 60,
+) -> bytes:
+    """칩 프레임. chat-svc 계약대로 attempt 를 싣지 않는다."""
+    return (
+        f'id: {event_id}\nevent: assessment_ready\ndata: {{"generationJobId":"{job_id}",'
+        f'"runId":"{run_id}","turnNo":{turn_no},'
+        f'"affinity":{{"score":{score},"target":{target}}}}}\n\n'
+    ).encode()
+
+
+def _relayed_chip(
+    job_id: str = "job-1",
+    *,
+    event_id: int = 3,
+    attempt: int = 1,
+    turn_no: int = 1,
+    score: int = 42,
+    target: int = 60,
+) -> bytes:
+    """정규화를 지난 칩의 공개 바이트. 중계 키(runId)는 빠지고 attempt 자리는 지킨다."""
+    return (
+        f'id: {event_id}\nevent: assessment_ready\ndata: {{"generationJobId":"{job_id}",'
+        f'"turnNo":{turn_no},"attempt":{attempt},'
+        f'"affinity":{{"score":{score},"target":{target}}}}}\n\n'
     ).encode()
 
 
@@ -382,6 +440,24 @@ async def _seed_turn(
             admitted.turn.status = StreamTurnStatus.STREAMING
         await session.commit()
         return character, admitted.turn.id
+
+
+async def _seed_completed_turn(
+    maker: async_sessionmaker[AsyncSession],
+    *,
+    job_id: str = "job-seeded",
+    event_id: int = 2,
+) -> str:
+    """종단까지 끝난 턴. 재생 스트림은 이 턴의 종단을 그대로 흘린다."""
+    _, turn_id = await _seed_turn(maker, generation_job_id=job_id)
+    async with maker() as session:
+        turn = await session.get(ChatStreamTurn, turn_id)
+        assert turn is not None
+        turn.status = StreamTurnStatus.COMPLETED
+        turn.last_event_id = event_id
+        turn.terminal_event_id = event_id
+        await session.commit()
+    return turn_id
 
 
 def _stream_app(
@@ -1095,6 +1171,127 @@ async def test_replayed_output_ready_is_relayed_without_enqueuing_finalization(
     async with maker() as db:
         jobs = list(await db.scalars(select(ChatRunFinalization)))
     assert all(job.state == "idle" and job.request_version == 0 for job in jobs)
+
+
+@pytest.mark.asyncio
+async def test_relay_forwards_the_chip_that_follows_the_terminal_frame(monkeypatch, maker):
+    """종단 뒤에 오는 칩은 잘리지 않는다.
+
+    chat-svc 계약은 칩이 output_ready 뒤에도 올 수 있다고 적는다. 예전에는 종단에서
+    곧바로 닫아 그 프레임이 사라졌다. 종단을 흘린 뒤 유예 동안 더 읽고, 칩을 만나면
+    그 자리에서 닫는다.
+    """
+    turn_id = await _seed_completed_turn(maker)
+    terminal = _output_ready("job-seeded", event_id=2, text="reply")
+    upstream = FakeUpstream([terminal, _assessment_ready("job-seeded", event_id=3)])
+    monkeypatch.setenv("CHAT_STREAM_ASSESSMENT_GRACE_SECONDS", "0.5")
+    app, get_settings = _stream_app(
+        monkeypatch,
+        upstream=upstream,
+        capacity=StreamCapacity(limit=1),
+        session_factory=maker,
+    )
+    try:
+        response = await _request(
+            app,
+            "GET",
+            f"/api/v1/conversations/luna/turns/{turn_id}/events",
+        )
+    finally:
+        get_settings.cache_clear()
+
+    assert response.status_code == 200
+    # 칩은 정규화를 지나 공개 바이트로 흐른다 — 중계 전용 키(runId)는 빠진다.
+    assert response.content == terminal + _relayed_chip("job-seeded", event_id=3)
+
+
+@pytest.mark.asyncio
+async def test_relay_waits_out_the_grace_for_a_chip_that_arrives_late(monkeypatch, maker):
+    """칩이 종단보다 늦게 오는 경우에도 유예 안이면 도달한다."""
+    turn_id = await _seed_completed_turn(maker)
+    terminal = _output_ready("job-seeded", event_id=2, text="reply")
+    chip = _assessment_ready("job-seeded", event_id=3)
+    upstream = FakeUpstream([terminal, chip], stream_type=DelayedTailStream)
+    monkeypatch.setenv("CHAT_STREAM_ASSESSMENT_GRACE_SECONDS", "1")
+    app, get_settings = _stream_app(
+        monkeypatch,
+        upstream=upstream,
+        capacity=StreamCapacity(limit=1),
+        session_factory=maker,
+    )
+    try:
+        response = await _request(
+            app,
+            "GET",
+            f"/api/v1/conversations/luna/turns/{turn_id}/events",
+        )
+    finally:
+        get_settings.cache_clear()
+
+    assert response.status_code == 200
+    assert response.content == terminal + _relayed_chip("job-seeded", event_id=3)
+
+
+@pytest.mark.asyncio
+async def test_relay_closes_when_the_grace_expires_without_a_chip(monkeypatch, maker):
+    """유예가 지나면 닫는다. 업스트림이 계속 붙들고 있어도 여기서 끊는다."""
+    turn_id = await _seed_completed_turn(maker)
+    terminal = _output_ready("job-seeded", event_id=2, text="reply")
+    upstream = FakeUpstream([terminal], stream_type=HangingAfterAllStream)
+    monkeypatch.setenv("CHAT_STREAM_ASSESSMENT_GRACE_SECONDS", "0.1")
+    app, get_settings = _stream_app(
+        monkeypatch,
+        upstream=upstream,
+        capacity=StreamCapacity(limit=1),
+        session_factory=maker,
+    )
+    started = time.monotonic()
+    try:
+        # 업스트림은 영원히 붙들리므로, 응답이 끝난다는 것 자체가 유예가 닫았다는 증거다.
+        async with asyncio.timeout(10):
+            response = await _request(
+                app,
+                "GET",
+                f"/api/v1/conversations/luna/turns/{turn_id}/events",
+            )
+    finally:
+        get_settings.cache_clear()
+    elapsed = time.monotonic() - started
+
+    assert response.status_code == 200
+    assert response.content == terminal
+    assert elapsed < 5
+
+
+@pytest.mark.asyncio
+async def test_relay_cuts_a_non_chip_event_after_the_terminal(monkeypatch, maker):
+    """유예는 칩에만 적용한다. 종단 뒤 다른 업무 이벤트는 예전처럼 계약 위반이다."""
+    turn_id = await _seed_completed_turn(maker)
+    terminal = _output_ready("job-seeded", event_id=2, text="reply")
+    late_sentence = (
+        b'id: 3\nevent: sentence\ndata: {"generationJobId":"job-seeded",'
+        b'"turnNo":1,"attempt":1,"seq":0,"segmentId":"segment-1","text":"late"}\n\n'
+    )
+    upstream = FakeUpstream([terminal, late_sentence])
+    monkeypatch.setenv("CHAT_STREAM_ASSESSMENT_GRACE_SECONDS", "1")
+    app, get_settings = _stream_app(
+        monkeypatch,
+        upstream=upstream,
+        capacity=StreamCapacity(limit=1),
+        session_factory=maker,
+    )
+    try:
+        response = await _request(
+            app,
+            "GET",
+            f"/api/v1/conversations/luna/turns/{turn_id}/events",
+        )
+    finally:
+        get_settings.cache_clear()
+
+    assert response.status_code == 200
+    assert response.content == terminal
+    assert b"sentence" not in response.content
 
 
 @pytest.mark.asyncio

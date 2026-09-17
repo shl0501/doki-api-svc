@@ -220,6 +220,72 @@ def test_opening_contract_rejects_nonzero_turn_or_unknown_source(turn_no, source
         normalize_public_frame(frame, state)
 
 
+def _terminal_message_state() -> RelayContractState:
+    """종단(`output_ready`)을 이미 지난 턴의 계약 상태. 칩은 이 뒤에 온다."""
+    return RelayContractState(
+        generation_job_id="job-1",
+        attempt=1,
+        execution_mode=GenerationExecutionMode.INLINE,
+        last_event_id=1,
+        terminal=True,
+    )
+
+
+def test_chip_after_terminal_is_still_normalized():
+    """칩(`assessment_ready`)은 종단 뒤에 정상적으로 온다 — 그 하나만 예외다.
+
+    chat-svc 계약은 이 프레임이 `output_ready` 앞뒤 어디든 올 수 있다고 적는다.
+    종단 뒤 프레임 거부 규칙이 이벤트를 통째로 막으면 공략도 게이지가 앱까지
+    도달하지 못한다. 종단 상태 자체는 그대로 둔다 — 칩이 왔다고 이 턴의 종단이
+    무효가 되는 것이 아니다.
+    """
+    state = _terminal_message_state()
+
+    normalized = normalize_public_frame(
+        ParsedSSEFrame(
+            raw=b"private",
+            event="assessment_ready",
+            event_id=2,
+            data={
+                "generationJobId": "job-1",
+                "runId": "run-1",
+                "turnNo": 1,
+                "affinity": {"score": 42, "target": 60},
+            },
+        ),
+        state,
+    )
+
+    assert normalized.event == "assessment_ready"
+    assert normalized.terminal is False
+    # `attempt` 는 중계 상태의 값으로 채운다(칩에는 없다).
+    assert normalized.attempt == 1
+    assert normalized.data["affinity"] == {"score": 42, "target": 60}
+    # 칩이 왔다고 종단이 풀리지 않는다.
+    assert state.terminal is True
+
+
+def test_sentence_after_terminal_is_still_rejected():
+    """예외는 칩 하나뿐이다. 다른 업무 이벤트는 예전처럼 계약 위반으로 죽는다."""
+    with pytest.raises(UpstreamProtocolError, match="event followed terminal"):
+        normalize_public_frame(
+            ParsedSSEFrame(
+                raw=b"private",
+                event="sentence",
+                event_id=2,
+                data={
+                    "generationJobId": "job-1",
+                    "turnNo": 1,
+                    "attempt": 1,
+                    "seq": 0,
+                    "segmentId": "segment-1",
+                    "text": "late",
+                },
+            ),
+            _terminal_message_state(),
+        )
+
+
 async def _seed_room(maker):
     async with maker() as db:
         member = Member(id=42, nickname="owner")
