@@ -4,10 +4,26 @@ id: "RAW-2026-09-18-RETIRE-RELATIONSHIP-AXES"
 type: "raw"
 title: "Retire relationship axes and run baseline plumbing"
 description: "Task 4에서 은퇴한 쌍 단위 축 컬럼과 run 기준값 배관을 api-svc에서 제거한 구현 기록"
-status: "current"
+status: "archived"
 source_layer: "raw"
+event_type: "decision"
+sensitivity: "normal"
+synthesis_status: "ingested"
+owners:
+  - "johnhuh619"
+tags:
+  - "affinity"
+  - "migration"
+  - "schema"
+  - "retirement"
+related_docs:
+  - "../decisions/ADR-0020-conversation-progression-ownership.md"
+  - "../../alembic/versions/080_retire_relationship_axes.py"
+verification: "corroborated"
 created_at: "2026-09-18"
 updated_at: "2026-09-18"
+ingested_into:
+  - "../decisions/ADR-0020-conversation-progression-ownership.md"
 ---
 # Retire relationship axes and run baseline plumbing
 
@@ -41,8 +57,8 @@ Task 1 이후 쌍 단위 4축 누적은 멈췄고, chat-svc의 run 응답도 `re
 
 ## Verification
 
-- migration lane: 56 passed.
-- full suite: 1725 passed, 117 skipped.
+- 마이그레이션 레인: 56건 통과.
+- 전체 스위트: 1725건 통과, 117건 스킵.
 - migration 080 upgrade: 삭제 컬럼 부재 확인.
 - migration 080 downgrade: 컬럼 복원 및 server default 부재 확인.
 
