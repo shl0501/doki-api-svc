@@ -8,8 +8,9 @@ ADR-0012 가 트리거 매칭을 버린 이유는 "상황 태그와 클립 트�
 매칭이 어긋난다"였다. 어휘가 달라도 의미로 고르는 건 LLM 이 잘하는 일이라, 같은 데이터를
 다른 방식으로 다시 쓴다.
 
-실패·타임아웃·후보 밖 응답은 전부 무작위로 떨어진다. 최악의 경우가 곧 기존 동작이므로
-이 기능이 통화를 깨뜨릴 수 없다.
+실패·타임아웃 때는 강한 감정 신호만 보수적인 규칙으로 복구한다. 평범한 말은 none 을
+유지하고, 감정 클립이 필수인 기존 경로(`allow_none=False`)만 예전처럼 무작위로 떨어진다.
+공급자 장애가 곧 "감정 없음"이 되어 욕설에도 화면이 멈추는 일은 없어야 한다.
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ from typing import Any, Sequence
 from functools import lru_cache
 
 from app.config import get_settings
+from app.services.character import clip_taxonomy
 from app.services.character_chat.llm.client import build_clip_pick_llm_client
 from app.services.character_chat.llm.types import ChatCompletionRequest, ChatMessage
 
@@ -57,6 +59,61 @@ _ROLE_GUIDE = {
 # 매 턴 문자열을 다시 조립할 이유가 없다. 후보 자체가 캐시되므로(clip.call_clips) 여기서는
 # clip_key 순서만 키로 잡으면 충분하다.
 _PROMPT_CACHE: dict[tuple[str, tuple[str, ...]], str] = {}
+
+
+# 모델 호출 자체가 실패했을 때만 쓰는 보수적인 안전망이다. 정상 응답의 `none`은 아래
+# 규칙을 거치지 않는다. 단어 하나만으로 미묘한 몸짓까지 지어내지 않고, 화면이 멈췄다고
+# 느껴질 만큼 명확한 감정만 복구한다. 각 튜플의 뒤쪽은 우선순위다.
+_FAILURE_FALLBACK_RULES: tuple[tuple[re.Pattern[str], tuple[str, ...]], ...] = (
+    (
+        re.compile(r"시발|씨발|지랄|닥쳐|꺼져|개새끼|병신|좆|모욕|무례|불쾌|거슬|화가\s*나|화났|짜증"),
+        ("angry", "stern", "disgust", "stop_palm", "cross_arms_x"),
+    ),
+    (
+        re.compile(r"죽여|죽인다|해칠|가만\s*안\s*둬|위협|무서|두려|겁나|겁이\s*나"),
+        ("fear", "stern", "angry", "worried"),
+    ),
+    (
+        re.compile(r"슬프|상처|서운|실망|눈물|울고|울었|헤어|마음이\s*아"),
+        ("sad", "disappointed", "sigh", "pity", "worried"),
+    ),
+    (
+        re.compile(r"미안|죄송|사과할|잘못했|내\s*잘못"),
+        ("apology", "sorry", "sad", "scratch_head"),
+    ),
+    (
+        re.compile(r"깜짝|놀랐|놀라워|말도\s*안\s*돼|진짜[?!]|정말[?!]"),
+        ("surprised", "surprise_good", "head_tilt"),
+    ),
+    (
+        re.compile(r"부끄|수줍|쑥스럽|민망|얼굴이\s*빨"),
+        ("embarrassed", "shy", "scratch_head"),
+    ),
+    (
+        re.compile(r"축하|해냈|합격|성공|최고|기뻐|행복|신나|너무\s*좋|사랑해|고마워"),
+        ("happy", "clap", "cheer", "touched", "big_laugh", "smile"),
+    ),
+    (
+        re.compile(r"아프|다쳤|괜찮아[?？]|걱정돼|걱정했|힘들었|안타까"),
+        ("worried", "sick", "pity", "cheer_up", "head_pat"),
+    ),
+)
+
+
+def _failure_fallback(
+    candidates: Sequence[dict[str, Any]], context: str
+) -> dict[str, Any] | None:
+    """공급자 장애 때만, 명확한 감정과 일치하는 실제 후보를 하나 고른다."""
+
+    by_base: dict[str, dict[str, Any]] = {}
+    for candidate in candidates:
+        base = clip_taxonomy.base_key(str(candidate.get("clip_key") or ""))
+        by_base.setdefault(base, candidate)
+
+    for pattern, preferred_keys in _FAILURE_FALLBACK_RULES:
+        if pattern.search(context):
+            return next((by_base[key] for key in preferred_keys if key in by_base), None)
+    return None
 
 
 def _system_prompt(
@@ -202,10 +259,24 @@ async def pick_clip(
             ),
             timeout=settings.clip_pick_timeout_seconds,
         )
-    except Exception as exc:  # 타임아웃 포함 — 무엇이 나든 무작위로 떨어진다
+    except Exception as exc:  # 타임아웃·공급자 오류 — 강한 감정만 안전하게 복구한다
         logger.warning("clip_pick.failed role=%s error=%s", role, type(exc).__name__)
         if allow_none:
-            decision.info("ai.clip_pick role=%s chose=none(%s)", role, type(exc).__name__)
+            recovered = _failure_fallback(candidates, context)
+            if recovered is not None:
+                recovered_key = str(recovered.get("clip_key"))
+                decision.info(
+                    "ai.clip_pick role=%s chose=%s(규칙 폴백 — %s)",
+                    role,
+                    recovered_key,
+                    type(exc).__name__,
+                )
+                return recovered
+            decision.info(
+                "ai.clip_pick role=%s chose=none(%s — 강한 감정 신호 없음)",
+                role,
+                type(exc).__name__,
+            )
             return None
         decision.info("ai.clip_pick role=%s chose=%s(무작위 — %s)",
                       role, fb_key, type(exc).__name__)

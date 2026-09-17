@@ -28,6 +28,9 @@ def test_character_chat_settings_defaults():
     assert settings.chat_llm_provider == "gemini"
     assert settings.gemini_model == "gemini-3.1-pro-preview"
     assert settings.gemini_base_url == "https://generativelanguage.googleapis.com/v1beta/openai/"
+    assert settings.clip_pick_llm_provider == "gemini"
+    assert settings.clip_pick_llm_model == "gemini-3.5-flash"
+    assert settings.clip_pick_reasoning_effort == "none"
     assert settings.planner_enabled is True
     assert settings.planner_llm_provider == "grok"
     assert settings.planner_llm_model == "grok-4.20-0309-non-reasoning"

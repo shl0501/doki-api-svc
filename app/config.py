@@ -184,13 +184,12 @@ class Settings(BaseSettings):
     # 응답 생성과 분리한다. 하는 일이 "후보 7개 중 하나 고르기"라 큰 모델이 필요 없고,
     # 매 턴 두 번(reaction·followup) 부르므로 단가가 그대로 비용이 된다.
     #
-    # 실측(후보 7개 · 상황 7종): gpt-4.1-nano 6/7 0.64초, gpt-4o-mini 7/7 0.62초,
-    # gpt-5-nano 7/7 2.55초(reasoning 이라 아래 타임아웃을 넘긴다).
-    # nano 가 틀린 1건은 "칭찬에 부끄러워하나 장난스럽게 웃나"로 캐릭터 성격 문제였다.
-    # 틀려도 몸짓 하나가 덜 어울릴 뿐이고 지금은 아예 무작위라, 단가를 택했다.
     clip_pick_enabled: bool = True
-    clip_pick_llm_provider: ChatLLMProvider = "openai"
-    clip_pick_llm_model: str = "gpt-4.1-nano"
+    # OpenAI 잔액 소진이 곧 모든 후속 영상을 none 으로 만들었던 장애를 겪었다. API가
+    # 이미 사용하는 Gemini 키를 기본으로 삼아, 별도 CLIP_PICK 설정이 없는 배포도
+    # 검증된 공급자를 사용하게 한다.
+    clip_pick_llm_provider: ChatLLMProvider = "gemini"
+    clip_pick_llm_model: str = "gemini-3.5-flash"
     # 생각을 끄고 쓴다. flash 계열은 기본값이 생각을 켜 두는데, 이 일은 후보 40개를
     # 보고 하나 고르는 분류라 생각이 붙는 만큼 그대로 지연이 된다.
     # 실측(후보 40편·프롬프트 1.8k토큰, 3회 중앙):
@@ -200,9 +199,8 @@ class Settings(BaseSettings):
     #   3.1-flash-lite none 1.04s  giggle 을 1위로 — 가장 빠르지만 덜 맞는다
     # 0.2초 더 쓰고 판단을 사는 쪽을 택했다. 이 클립은 말이 끝난 뒤에 쓰여서
     # 6~10초의 여유가 있고, 속도보다 "삐진 말에 삐진 몸짓"이 나오는 게 중요하다.
-    # gemini flash 계열로 되돌릴 때만 "none" 으로 켠다 — 그 계열은 기본이 생각을
-    # 켜 두고 있어서 끄지 않으면 5초가 넘는다. gpt 계열은 이 인자를 받지 않는다.
-    clip_pick_reasoning_effort: str | None = None
+    # flash 계열은 기본이 생각을 켜 두므로 이 분류에서는 명시적으로 끈다.
+    clip_pick_reasoning_effort: str | None = "none"
     # 모델에게 판단 한 문장을 함께 쓰게 할지.
     #
     # 이 문장은 화면에 안 나가고 로그에만 남는다. 대신 출력이 30토큰쯤 늘어 그만큼
