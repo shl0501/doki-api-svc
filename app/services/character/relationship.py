@@ -65,6 +65,31 @@ async def get_stages(
     return {cid: (stage or NOT_STARTED) for cid, stage in rows.all()}
 
 
+async def get_affinity_gauge(
+    db: AsyncSession, *, member_id: int | None, character_id: int
+) -> dict[str, int]:
+    """앱이 게이지로 그리는 값. 지나온 챕터 목표 합(offset) + 이번 챕터 점수(score) 다.
+
+    비로그인이거나 행이 없으면 빈 사전이다. 키를 하나만 두는 이유는 앱이 그릴 게이지가
+    하나뿐이기 때문이다 — 챕터별 내역은 affinity_stage_targets 가 이미 들고 있다.
+    """
+    if member_id is None:
+        return {}
+
+    row = (
+        await db.execute(
+            select(MemberCharacter.affinity_offset, MemberCharacter.affinity_score).where(
+                MemberCharacter.member_id == member_id,
+                MemberCharacter.character_id == character_id,
+            )
+        )
+    ).one_or_none()
+    if row is None:
+        return {}
+    offset, score = row
+    return {"total": (offset or 0) + (score or 0)}
+
+
 async def advance_stage(
     db: AsyncSession, *, member_id: int, character_id: int, to_stage: int
 ) -> int:
