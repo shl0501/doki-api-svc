@@ -171,8 +171,11 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     # 은퇴한 4축과 run 기준값 제거를 079 뒤에 잇는다.
     retire_axes = _migration("080_retire_relationship_axes.py")
     assert retire_axes["down_revision"] == video_status["revision"]
+    # 챕터 단위 공략도 원장을 080 뒤에 잇는다.
+    affinity_ledger = _migration("081_member_character_affinity.py")
+    assert affinity_ledger["down_revision"] == retire_axes["revision"]
 
-    assert _heads() == [retire_axes["revision"]]
+    assert _heads() == [affinity_ledger["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 
