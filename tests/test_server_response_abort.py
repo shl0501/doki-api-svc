@@ -67,13 +67,13 @@ async def test_production_protocol_abort_discards_buffer_and_fences_finished_req
     transport = BufferedTransport(protocol)
     protocol.connection_made(transport)
     protocol.data_received(b"GET /first HTTP/1.1\r\nHost: localhost\r\n\r\n")
-    await asyncio.wait_for(first_done.wait(), 0.5)
+    await asyncio.wait_for(first_done.wait(), 5)
     await asyncio.sleep(0)
     assert "rqc.response_abort" not in scopes[0]["extensions"]
     assert callbacks[0]() is False
     assert transport.aborted == 0
     protocol.data_received(b"GET /second HTTP/1.1\r\nHost: localhost\r\n\r\n")
-    await asyncio.wait_for(second_started.wait(), 0.5)
+    await asyncio.wait_for(second_started.wait(), 5)
     assert callbacks[0]() is False
     assert transport.buffer
     assert callbacks[1]() is True
@@ -132,7 +132,8 @@ async def test_complete_app_timeout_aborts_production_transport(parser, blocked_
     if blocked_phase == "start":
         protocol.pause_writing()
     protocol.data_received(b"GET /blocked HTTP/1.1\r\nHost: localhost\r\n\r\n")
-    await asyncio.wait_for(asyncio.gather(*state.tasks), 0.5)
+    # 상한은 '언젠가 abort 된다'의 안전망이다 — 느린 러너에서 첫 요청 준비만으로 0.5초를 넘긴 적이 있다(2026-09-17).
+    await asyncio.wait_for(asyncio.gather(*state.tasks), 5)
     assert transport.aborted == 1, "graceful close retained the stalled TCP buffer"
     assert transport.lost.is_set() and not transport.buffer
     assert capacity.request_owners == 0

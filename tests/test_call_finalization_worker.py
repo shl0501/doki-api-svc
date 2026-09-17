@@ -22,10 +22,12 @@ async def test_sweep_deadline_drains_current_db_work_before_lease_recovery(db_se
 
     turn_id, _ = await bind_run(db_session_factory)
     settings = get_settings()
-    monkeypatch.setattr(settings, "call_finalization_db_timeout_seconds", 0.2)
-    monkeypatch.setattr(settings, "db_cleanup_timeout_seconds", 0.02)
-    monkeypatch.setattr(schedule, "execution_seconds", lambda: 0.06)
-    monkeypatch.setattr(schedule, "SWEEP_SCHEDULING_MARGIN_SECONDS", 0.02)
+    # 결함 창은 비율이 본질이다(느린 flush 0.7s > 실행 예산 0.3s). 느린 러너에서 `db.get` 만으로 예산을
+    # 넘겨 느린 flush 에 들어가기 전에 잘리면 `entered` 가 서지 않는다(2026-09-17 CI) — 5배로 넓혔다.
+    monkeypatch.setattr(settings, "call_finalization_db_timeout_seconds", 1.0)
+    monkeypatch.setattr(settings, "db_cleanup_timeout_seconds", 0.1)
+    monkeypatch.setattr(schedule, "execution_seconds", lambda: 0.3)
+    monkeypatch.setattr(schedule, "SWEEP_SCHEDULING_MARGIN_SECONDS", 0.1)
     entered, finished = asyncio.Event(), asyncio.Event()
     after_cancel = []
     original_flush = AsyncSession.flush
@@ -35,7 +37,7 @@ async def test_sweep_deadline_drains_current_db_work_before_lease_recovery(db_se
         if db.info.get("delay_reconcile"):
             entered.set()
             try:
-                await asyncio.sleep(0.14)
+                await asyncio.sleep(0.7)
                 return await original_flush(db, *args, **kwargs)
             finally:
                 finished.set()
@@ -69,7 +71,7 @@ async def test_sweep_deadline_drains_current_db_work_before_lease_recovery(db_se
         return ready(client_id)
     monkeypatch.setattr(chat_svc, "generation_result", completed)
     assert result.next_due is None
-    # The 60 ms fault window above proves cancellation and lease exclusion.
+    # The 300 ms fault window above proves cancellation and lease exclusion.
     # Healthy recovery needs a separate finite budget, not that injected deadline.
     monkeypatch.setattr(schedule, "execution_seconds", lambda: 1.0)
     # What this pins is an order, not a duration: the cancelled owner's cleanup

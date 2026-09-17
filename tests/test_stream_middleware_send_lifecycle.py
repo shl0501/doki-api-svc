@@ -53,7 +53,7 @@ async def test_complete_middleware_stack_bounds_actual_send_without_disconnect(b
         "query_string": b"", "headers": [(b"host", b"localhost"), (b"origin", b"http://localhost:3000")],
         "client": ("127.0.0.1", 1234), "server": ("localhost", 80)}
     task = asyncio.create_task(app(scope, receive, send))
-    await asyncio.wait_for(entered.wait(), 0.5)
+    await asyncio.wait_for(entered.wait(), 5)
     done, _ = await asyncio.wait({task}, timeout=0.3)
     if not done:
         task.cancel()
