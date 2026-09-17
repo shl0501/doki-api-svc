@@ -521,6 +521,64 @@ async def _assert_generation_allowed(binding: _TurnBinding, *, run_id: str) -> N
         raise
 
 
+async def _write_chip_to_ledger(
+    normalized: NormalizedStreamFrame,
+    *,
+    relay_state: _RelayState,
+    turn_id: str,
+) -> None:
+    """칩 하나를 회원×캐릭터 원장에 반영한다. 실패해도 중계는 막지 않는다.
+
+    api-svc 가 점수의 원장이다. 중계는 칩을 앱까지 흘리면서 동시에 자기 원장에 절대
+    점수를 남긴다. 둘은 한 동작이 아니다 — 원장 쓰기 실패는 삼켜 로그만 남기고 칩은
+    그대로 간다. 여기서 예외를 올리면 게이지의 정본을 잃는 대신 화면의 칩까지 잃는다.
+
+    세션은 `_reconcile_terminal` 과 같은 짧은 트랜잭션 하나다. 비로그인(`member_id is
+    None`)은 원장이 없으므로 쓰지 않는다. `run_id` 도 함께 본다 — run 신원 없이는
+    어느 run 의 점수인지 정할 수 없고, `None` 을 새 run 으로 오인하면 옛 점수를 지운다.
+    """
+    if (
+        relay_state.member_id is None
+        or relay_state.character_id is None
+        or relay_state.run_id is None
+    ):
+        return
+    data = normalized.data or {}
+    affinity = data.get("affinity")
+    turn_no = data.get("turnNo")
+    if (
+        not isinstance(affinity, dict)
+        or not isinstance(turn_no, int)
+        or isinstance(turn_no, bool)
+    ):
+        return
+    from app.services.character.affinity_ledger import apply_turn_chip
+    from app.services.conversation.finalization_worker import _session
+
+    try:
+        async with _session(AsyncSessionLocal) as db:
+            await apply_turn_chip(
+                db,
+                member_id=relay_state.member_id,
+                character_id=relay_state.character_id,
+                run_id=relay_state.run_id,
+                turn_no=turn_no,
+                score=affinity.get("score"),
+                target=affinity.get("target"),
+            )
+            await db.commit()
+    except Exception:
+        logger.warning(
+            "chat stream affinity ledger write failed",
+            extra={
+                "turn_id": turn_id,
+                "member_id": relay_state.member_id,
+                "character_id": relay_state.character_id,
+            },
+            exc_info=True,
+        )
+
+
 async def _drain_late_chip(
     frames: AsyncIterator[ParsedSSEFrame],
     *,
@@ -536,6 +594,7 @@ async def _drain_late_chip(
     닫힌다. 유예가 지나거나 업스트림이 끝나면 조용히 닫는다.
     """
     chip: bytes | None = None
+    chip_frame: NormalizedStreamFrame | None = None
     try:
         async with asyncio.timeout(
             get_settings().chat_stream_assessment_grace_seconds
@@ -551,6 +610,7 @@ async def _drain_late_chip(
                 if normalized.event != "assessment_ready":
                     return
                 chip = normalized.raw
+                chip_frame = normalized
                 break
     except TimeoutError:
         logger.debug(
@@ -564,6 +624,12 @@ async def _drain_late_chip(
         return
     if chip is not None:
         # 유예 컨텍스트 밖에서 흘린다 — 느린 다운스트림 전송이 유예 만료로 끊기지 않게.
+        # 원장 반영도 여기서 한다. 유예 안에서 하면 느린 DB 쓰기가 만료에 취소되어
+        # 칩을 잃는다 — 원장 실패는 로그로 족하고 칩은 가야 한다.
+        if chip_frame is not None:
+            await _write_chip_to_ledger(
+                chip_frame, relay_state=relay_state, turn_id=turn_id
+            )
         yield chip
 
 
@@ -658,6 +724,12 @@ async def _relay_frames(
             normalized = normalize_public_frame(frame, relay_state.contract)
             if normalized.ignored:
                 continue
+            if normalized.event == "assessment_ready":
+                # 계약상 칩은 종단 뒤에 오지만(_drain_late_chip), 어느 자리로 들어와도
+                # 원장에는 같은 규칙으로 반영한다.
+                await _write_chip_to_ledger(
+                    normalized, relay_state=relay_state, turn_id=turn_id
+                )
             if normalized.event == "output_ready":
                 normalized = await resolve_frame_audio(
                     normalized, audio_resolver, turn_id=turn_id

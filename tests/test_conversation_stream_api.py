@@ -24,6 +24,7 @@ from app.models.character.character_stage import CharacterStage
 from app.models.chatting.chat_stream_turn import ChatStreamTurn
 from app.models.chatting.chatting_history import ChattingHistory
 from app.models.member.member import Member
+from app.models.member.member_character import MemberCharacter
 from app.services.chat_stream.context import ChatStreamNotAvailable, resolve_stream_context
 from app.services.chat_stream.capacity import StreamCapacity
 from app.services.chat_stream.ledger import ChatStreamLedger
@@ -1230,6 +1231,91 @@ async def test_relay_waits_out_the_grace_for_a_chip_that_arrives_late(monkeypatc
 
     assert response.status_code == 200
     assert response.content == terminal + _relayed_chip("job-seeded", event_id=3)
+
+
+@pytest.mark.asyncio
+async def test_relaying_the_chip_writes_the_absolute_score_to_the_ledger(monkeypatch, maker):
+    """칩은 앱까지 가면서 동시에 원장에 남는다 — api-svc 가 점수의 원장이다.
+
+    칩이 싣고 오는 `score` 를 그대로 쓴다. `target` 은 원장에 쓰지 않는다 — 칩
+    프레임에는 챕터 신원이 없어 `affinity_stage_targets` 의 키를 지어낼 수 없다.
+    """
+    turn_id = await _seed_completed_turn(maker)
+    terminal = _output_ready("job-seeded", event_id=2, text="reply")
+    upstream = FakeUpstream(
+        [terminal, _assessment_ready("job-seeded", event_id=3, turn_no=1, score=42)]
+    )
+    monkeypatch.setenv("CHAT_STREAM_ASSESSMENT_GRACE_SECONDS", "0.5")
+    app, get_settings = _stream_app(
+        monkeypatch,
+        upstream=upstream,
+        capacity=StreamCapacity(limit=1),
+        session_factory=maker,
+    )
+    try:
+        response = await _request(
+            app,
+            "GET",
+            f"/api/v1/conversations/luna/turns/{turn_id}/events",
+        )
+    finally:
+        get_settings.cache_clear()
+
+    assert response.status_code == 200
+    assert response.content == terminal + _relayed_chip("job-seeded", event_id=3)
+
+    async with maker() as db:
+        row = await db.scalar(
+            select(MemberCharacter).where(MemberCharacter.member_id == 42)
+        )
+    assert row is not None
+    assert row.affinity_score == 42
+    assert row.affinity_last_turn == 1
+    assert row.affinity_run_id == "run-seeded"
+    # offset 은 통과한 챕터 목표의 합이다 — 정산만 더하고 칩은 건드리지 않는다.
+    assert row.affinity_offset == 0
+    assert row.affinity_stage_targets is None
+
+
+@pytest.mark.asyncio
+async def test_a_ledger_write_failure_still_relays_the_chip(monkeypatch, maker):
+    """원장 쓰기가 죽어도 칩은 앱까지 간다. 실패는 로그로만 남는다."""
+    turn_id = await _seed_completed_turn(maker)
+    terminal = _output_ready("job-seeded", event_id=2, text="reply")
+
+    async def _broken_ledger(*args, **kwargs):
+        raise RuntimeError("ledger unavailable")
+
+    monkeypatch.setattr(
+        "app.services.character.affinity_ledger.apply_turn_chip", _broken_ledger
+    )
+    upstream = FakeUpstream([terminal, _assessment_ready("job-seeded", event_id=3)])
+    monkeypatch.setenv("CHAT_STREAM_ASSESSMENT_GRACE_SECONDS", "0.5")
+    app, get_settings = _stream_app(
+        monkeypatch,
+        upstream=upstream,
+        capacity=StreamCapacity(limit=1),
+        session_factory=maker,
+    )
+    try:
+        response = await _request(
+            app,
+            "GET",
+            f"/api/v1/conversations/luna/turns/{turn_id}/events",
+        )
+    finally:
+        get_settings.cache_clear()
+
+    assert response.status_code == 200
+    assert response.content == terminal + _relayed_chip("job-seeded", event_id=3)
+
+    async with maker() as db:
+        row = await db.scalar(
+            select(MemberCharacter).where(MemberCharacter.member_id == 42)
+        )
+    assert row is not None
+    assert row.affinity_score == 0
+    assert row.affinity_last_turn is None
 
 
 @pytest.mark.asyncio

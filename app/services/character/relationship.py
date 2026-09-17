@@ -169,6 +169,7 @@ async def apply_settlement(
             member_id=member_id,
             character_id=character_id,
             stage_uid=stage_uid,
+            run_id=run_id,
             affinity_score=affinity_score,
             affinity_target=affinity_target,
         )
@@ -203,6 +204,7 @@ async def _record_affinity(
     member_id: int,
     character_id: int,
     stage_uid: uuid.UUID,
+    run_id: str,
     affinity_score: int | None,
     affinity_target: int | None,
 ) -> None:
@@ -217,6 +219,11 @@ async def _record_affinity(
 
     점수도 목표도 없으면(옛 계약의 정산) 아무것도 하지 않는다. 원장의 `affinity_score` 는
     NOT NULL 이므로 없는 값을 0 으로 눌러 담지 않는다.
+
+    `run_id` 는 **점수의 신원**이다. 이 값을 남겨야 "이 점수가 어느 run 것인가"가 원장에
+    남고, 다음 run 의 첫 칩이 `affinity_run_id != run_id` 로 걸려 점수를 0 에서 다시 센다.
+    `affinity_last_turn` 은 여기서 건드리지 않는다 — 그 값은 턴 칩이 남기는 것이고,
+    정산만 지나간 run 은 `None` 인 채로 남는다(칩 쪽 가드가 `is not None` 으로 받는다).
     """
     if affinity_score is None and affinity_target is None:
         return
@@ -232,6 +239,7 @@ async def _record_affinity(
         return
     if affinity_score is not None:
         row.affinity_score = affinity_score
+        row.affinity_run_id = run_id
     if affinity_target is not None:
         row.affinity_offset = (row.affinity_offset or 0) + affinity_target
         targets = dict(row.affinity_stage_targets or {})
