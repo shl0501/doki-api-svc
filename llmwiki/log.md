@@ -21,9 +21,15 @@ source_refs:
     path: "llmwiki/raw/2026-07-09-backend2-reconstruction-and-phase-a.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-09-14"
+updated_at: "2026-09-18"
 ---
 # LLMWiki Maintenance Log
+
+## 2026-09-18 — Durable Payment Preparation and Outbox
+
+- [결제 사전등록과 메일 outbox 결정](raw/2026-09-18-payment-preparation-outbox.md)을 캡처하고 ADR-0021에 합성했다. DB와 PortOne 사이 중간 장애는 `PREPARING` 주문과 lease worker가 복구하며, 결제 확정·크레딧 지급·메일 outbox는 같은 DB transaction에서 커밋한다.
+- migration 081과 `docs/schema.sql`·`docs/erd.html`에 회원별 멱등성 키, 준비 재시도 필드, 범용 `outbox_event`를 반영했다. 대기 작업이나 준비 중 주문이 있으면 downgrade가 데이터를 버리지 못하게 막았다.
+- 검증: 기존 결제·관리자 API, 신규 멱등성·worker 테스트와 실제 PostgreSQL 임시 DB migration 왕복이 통과했다. 실제 PortOne 결제와 SES 메일은 운영 키·verified sender가 없어 검증하지 않았다.
 
 ## 2026-09-18 — Retire Relationship Axes and Run Baseline Plumbing
 
@@ -266,3 +272,18 @@ LLM maintenance session의 연속성 기준이다. 최근 entry만 유지하고 
 - 갱신한 것: `decisions/index.md`·`raw/index.md`·`index.md`(결제 라우팅 행 추가).
 - 남긴 충돌 기록: 결제 서비스가 서비스 계층에서 `db.commit()` 을 부르는 것은 ADR-0006 의 "커밋은 요청 경계에서" 와 어긋난다. moderation 건과 같은 종류의 편차이며 ADR-0021 의 Accepted Downsides 에 근거와 함께 명시했다.
 - 검증 못 한 것: 다날 본인인증은 테스트모드가 없어 계약 전 검증 불가. `052`·`054` 마이그레이션의 Postgres 왕복도 미실행(로컬 Postgres 미기동) — 모델↔마이그레이션 컬럼 대조까지만 했다.
+# 2026-09-18 — Atomic credit commerce and free-credit lifecycle
+
+- 상품·상품-쇼츠 연결·구매 snapshot·회원 쇼츠 권한·lot movement를 migration 082로 추가했다.
+- 구매는 wallet 잠금 아래 가격 버전 검증, 무료 만료 반영, 무료 우선/만료 임박순 차감,
+  구매·권한 부여를 한 transaction으로 커밋한다. 회원 범위 `Idempotency-Key`가 재시도를
+  같은 구매로 수렴시킨다.
+- paid 쇼츠는 활성 권한이 없으면 원본 URL과 variants를 숨긴다. 기존 paid 쇼츠는
+  migration에서 1편짜리 legacy 상품으로 승격한다.
+- product/product_shorts는 콘텐츠 seed export/load에 포함하고, 회원 구매·권한·lot
+  movement는 개인정보/런타임 원장이라 seed에서 제외했다.
+- 무료 크레딧 환불은 원래 lot과 만료일을 보존하고, 환불 시 이미 만료된 무료 몫은
+  복원하지 않는다. 공개 자동 환불 라우트는 정책 확정 전 열지 않았다.
+- 근거를 raw source에 캡처하고 ADR-0022와 Credit Commerce Domain으로 합성했다.
+- 검증: 비마이그레이션 전체 1,717건 통과(샌드박스 TCP bind 실패 1건은 권한 허용
+  재실행에서 통과), PostgreSQL migration 전체 60건 통과.

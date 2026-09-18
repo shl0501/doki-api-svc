@@ -285,6 +285,16 @@ class Settings(BaseSettings):
     # **기본값은 꺼짐이다.** 이 페이지는 게스트 로그인으로 아무나 주문을 만들 수
     # 있으므로, 심사 기간에만 켜고 끝나면 다시 끈다.
     portone_checkout_demo_enabled: bool = False
+    # PREPARING 주문 복구와 결제 메일 outbox를 소비하는 전용 경량 worker.
+    # 여러 프로세스에서 켜져도 DB lease와 SKIP LOCKED로 한 건은 하나만 잡는다.
+    payment_worker_enabled: bool = True
+    payment_worker_poll_seconds: float = Field(default=1.0, gt=0, allow_inf_nan=False)
+    payment_worker_lease_seconds: int = Field(default=60, ge=60)
+    payment_worker_max_attempts: int = Field(default=8, ge=1)
+    # 비어 있으면 메일 outbox는 안전하게 PENDING으로 남고 성공 처리하지 않는다.
+    # AWS SES verified identity 주소를 넣으면 boto3 기본 자격 체인으로 발송한다.
+    payment_email_from: str = ""
+    payment_email_region: str = "ap-northeast-2"
     # 충전 보너스 크레딧의 유효기간(일). 0 이면 무기한 — 정책이 정해지기 전까지
     # 만료일을 지어내지 않는다.
     credit_bonus_expire_days: int = 0

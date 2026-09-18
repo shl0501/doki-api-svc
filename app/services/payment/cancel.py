@@ -111,7 +111,13 @@ async def cancel_payment(
         ratio_paid, ratio_bonus = _revoke_amounts(payment, this_time)
         if ratio_paid or ratio_bonus:
             await revoke_credits(
-                db, member_id=payment.member_id, paid=ratio_paid, bonus=ratio_bonus
+                db,
+                member_id=payment.member_id,
+                paid=ratio_paid,
+                bonus=ratio_bonus,
+                reason=payment.cancel_reason or "결제 취소 회수",
+                reference_type="payment_cancel",
+                reference_id=payment.id,
             )
 
     await db.commit()

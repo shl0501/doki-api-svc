@@ -4,7 +4,7 @@ id: "ADR-0021"
 type: "decision"
 title: "PortOne V2 as the Payment Gateway, with Danal Identity Verification"
 description: "Route all payments through PortOne V2 instead of a direct PG integration, verify results by server-side lookup rather than by trusting the client, and add Danal phone identity verification on a separate channel"
-status: "current"
+status: "draft"
 owners:
   - "TBD"
 tags:
@@ -19,11 +19,13 @@ applies_to:
 source_refs:
   - kind: "raw"
     path: "llmwiki/raw/2026-09-09-portone-pg-migration.md"
+  - kind: "raw"
+    path: "llmwiki/raw/2026-09-18-payment-preparation-outbox.md"
 related_docs:
   - "ADR-0006-pragmatic-layered.md"
 verification: "corroborated"
 created_at: "2026-09-09"
-updated_at: "2026-09-11"
+updated_at: "2026-09-18"
 review_after: "2027-03-09"
 ---
 # Context
@@ -58,7 +60,8 @@ PG 를 하나 붙이는 것으로 끝나지 않는다. 세 가지를 함께 정�
   조회·취소·웹훅이 전부 같은 키로 붙는다. PG 발급 tid 를 짝짓는 표가 필요 없다.
 - 상태 어휘는 포트원 것을 그대로 쓴다(`PAID`·`FAILED`·`CANCELLED`·`PARTIAL_CANCELLED`·
   `READY`·`VIRTUAL_ACCOUNT_ISSUED`). 번역하면 조회·웹훅과 대조할 때마다 매핑표를 양쪽으로
-  태워야 한다. 우리만의 상태는 `APPROVING` 하나다.
+  태워야 한다. 외부 I/O 경계를 복구하기 위한 로컬 상태는 `APPROVING`·`PREPARING`·
+  `PREPARE_FAILED`·`PREPARE_CONFLICT`·`EXPIRED`다.
 
 **성공 판정은 서버가 포트원에 물어본 값으로만 한다.**
 
@@ -152,6 +155,23 @@ PG 를 하나 붙이는 것으로 끝나지 않는다. 세 가지를 함께 정�
 - [ADR-0006 Pragmatic Layered](ADR-0006-pragmatic-layered.md) — 커밋 위치 편차의 근거.
 
 # Amendments
+
+## 2026-09-18 — 사전등록 복구와 결제 완료 outbox를 추가했다
+
+DB commit과 PortOne 사전등록은 하나의 ACID transaction이 아니다. 주문을 먼저
+`PREPARING`으로 커밋하고, 회원 범위 `Idempotency-Key`로 중복 요청을 같은 주문에
+수렴시킨다. 외부 호출 중에는 DB transaction이나 row lock을 잡지 않으며, 성공을
+확인한 뒤에만 `READY`로 바꿔 결제창 값을 반환한다. 통신 실패는 due time과 lease가
+있는 worker가 재시도하고, 30분 기한이 지난 미완료 준비는 `EXPIRED`가 된다.
+
+결제 확정 시 `payment=PAID`, 크레딧 지급, `payment.receipt.email` outbox 생성을 같은
+DB transaction에 둔다. worker는 `FOR UPDATE SKIP LOCKED`와 만료 lease로 outbox를
+claim하고, 메일 공급자의 수락 응답 뒤에만 `SENT`로 표시한다. 현재 공급자는 AWS SES
+v2이며 `PAYMENT_EMAIL_FROM`이 비어 있으면 성공한 척 버리지 않고 `PENDING`으로 남긴다.
+
+SES는 이 호출에 애플리케이션 idempotency key를 받지 않는다. 따라서 전송 성공 뒤
+`SENT` commit 전에 프로세스가 죽는 좁은 구간에는 중복 메일이 갈 수 있다. 돈과
+크레딧은 payment row lock과 원장 제약으로 멱등하지만 메일 전달은 at-least-once다.
 
 ## 2026-09-10 — 관리자 강제 취소 창구를 열었다
 

@@ -297,6 +297,7 @@ a { color: var(--accent); }
     <tr><td><span class="badge m-delete">DELETE</span></td><td><code>/api/v1/shorts/{id}/like</code></td><td>숏츠 좋아요 취소</td><td>숏츠</td><td><span class="status s-new">신규</span></td></tr>
     <tr class="domain-row"><td colspan="5">크레딧 · 결제 Credits</td></tr>
     <tr><td><span class="badge m-get">GET</span></td><td><code>/api/v1/members/me/credits</code></td><td>크레딧 잔액</td><td>설정</td><td><span class="status s-new">신규</span></td></tr>
+    <tr><td><span class="badge m-post">POST</span></td><td><code>/api/v1/products/{id}/purchase</code></td><td>크레딧 상품 구매·쇼츠 권한 부여</td><td>유료 콘텐츠</td><td><span class="status s-new">082 구현</span></td></tr>
     <tr><td><span class="badge m-get">GET</span></td><td><code>/api/v1/credits/packages</code></td><td>충전 패키지 목록</td><td>설정</td><td><span class="status s-new">신규</span></td></tr>
     <tr><td><span class="badge m-post">POST</span></td><td><code>/api/v1/credits/purchase</code></td><td>충전 (IAP 영수증 검증)</td><td>설정</td><td><span class="status s-new">신규</span></td></tr>
     <tr><td><span class="badge m-get">GET</span></td><td><code>/api/v1/members/me/payments</code></td><td>결제·사용 내역</td><td>설정 &gt; 결제 내역</td><td><span class="status s-new">신규</span></td></tr>
@@ -829,6 +830,8 @@ a { color: var(--accent); }
         <li><span class="badge m-post">POST</span> <code>/api/v1/credits/purchase</code> — Body <code>{"product_id", "transaction_receipt"}</code> → App Store 영수증 검증 후 서버가 적립하고 <code>{"balance": 2700, "credited": 300}</code> 반환. 중복 영수증은 409. <strong>클라이언트가 보낸 크레딧 수량·잔액은 절대 신뢰하지 않습니다.</strong></li>
         <li>채팅·통화 크레딧 차감도 서버가 <code>/api/chat</code> 처리 시점에 수행하고, 잔액 부족 시 <strong>402</strong> <code>{"detail": "Insufficient credits"}</code>를 반환합니다.</li>
         <li><span class="badge m-get">GET</span> <code>/api/v1/members/me/payments</code> → 충전·사용(채팅/통화 차감) 내역 배열. “결제 내역” 메뉴용.</li>
+        <li><span class="badge m-post">POST</span> <code>/api/v1/products/{id}/purchase</code> — <code>Idempotency-Key</code> 필수, Body <code>{"expected_credit_price", "expected_price_version"}</code>. 서버 상품 가격과 다르면 409, 잔액 부족은 402. 무료 크레딧을 만료 임박순으로 먼저 쓰고 구매·차감·쇼츠 권한을 한 트랜잭션으로 커밋합니다.</li>
+        <li>유료 쇼츠는 활성 <code>member_shorts_entitlement</code>가 없으면 <code>video_url=null</code>, <code>variants={}</code>입니다. 목록 응답의 <code>product_id</code>·<code>price_version</code>·<code>unlock_cost</code>로 구매 요청을 구성합니다.</li>
         <li>무료 크레딧(출석 체크) 메뉴가 있어 <span class="badge m-post">POST</span> <code>/api/v1/credits/daily-check-in</code>을 2차 범위로 검토.</li>
       </ul>
     </div>

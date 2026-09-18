@@ -24,6 +24,7 @@ from app.services.payment.orders import (
     goods_name_for,
     new_order_no,
 )
+from app.services.payment.prepare import PaymentPrepareConflict, prepare_payment
 from app.services.payment.webhook import handle_webhook
 
 __all__ = [
@@ -32,6 +33,7 @@ __all__ = [
     "BillingKeyNotFound",
     "PaymentAmountMismatch",
     "PaymentConflict",
+    "PaymentPrepareConflict",
     "cancel_payment",
     "charge_with_billing_key",
     "complete_payment",
@@ -47,5 +49,6 @@ __all__ = [
     "list_billing_keys",
     "new_order_no",
     "payment_total",
+    "prepare_payment",
     "register_billing_key",
 ]

@@ -362,10 +362,13 @@ CREATE TABLE credit_package (
 CREATE TABLE user_credit (
 	id BIGSERIAL NOT NULL,
 	user_id BIGINT NOT NULL,
-	paid_credit INTEGER,
-	free_credit INTEGER,
-	total_credit INTEGER,
+	paid_credit INTEGER DEFAULT 0 NOT NULL,
+	free_credit INTEGER DEFAULT 0 NOT NULL,
+	total_credit INTEGER DEFAULT 0 NOT NULL,
 	PRIMARY KEY (id),
+	CONSTRAINT uq_user_credit_user UNIQUE (user_id),
+	CONSTRAINT ck_user_credit_nonnegative CHECK (paid_credit >= 0 AND free_credit >= 0 AND total_credit >= 0),
+	CONSTRAINT ck_user_credit_total_matches CHECK (total_credit = paid_credit + free_credit),
 	FOREIGN KEY(user_id) REFERENCES member (id) ON DELETE CASCADE
 );
 CREATE INDEX ix_user_credit_user_id ON user_credit (user_id);
@@ -373,11 +376,13 @@ CREATE INDEX ix_user_credit_user_id ON user_credit (user_id);
 CREATE TABLE credit_lot (
 	id BIGSERIAL NOT NULL,
 	user_credit_id BIGINT NOT NULL,
-	credit_type VARCHAR(50),
-	initial_amount INTEGER,
-	remaining_amount INTEGER,
+	credit_type VARCHAR(50) NOT NULL,
+	initial_amount INTEGER NOT NULL,
+	remaining_amount INTEGER NOT NULL,
 	expires_at TIMESTAMP WITH TIME ZONE,
 	PRIMARY KEY (id),
+	CONSTRAINT ck_credit_lot_type CHECK (credit_type IN ('paid','free')),
+	CONSTRAINT ck_credit_lot_amounts CHECK (initial_amount >= 0 AND remaining_amount >= 0 AND remaining_amount <= initial_amount),
 	FOREIGN KEY(user_credit_id) REFERENCES user_credit (id) ON DELETE CASCADE
 );
 CREATE INDEX ix_credit_lot_user_credit_id ON credit_lot (user_credit_id);
@@ -392,12 +397,83 @@ CREATE TABLE credit_history (
 	free_amount INTEGER,
 	paid_balance_after INTEGER,
 	free_balance_after INTEGER,
+	reason VARCHAR(255),
+	reference_type VARCHAR(50),
+	reference_id BIGINT,
+	idempotency_key VARCHAR(100),
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
 	PRIMARY KEY (id),
 	FOREIGN KEY(member_id) REFERENCES member (id) ON DELETE CASCADE,
 	FOREIGN KEY(user_credit_id) REFERENCES user_credit (id) ON DELETE CASCADE
 );
 CREATE INDEX ix_credit_history_member_id ON credit_history (member_id);
 CREATE INDEX ix_credit_history_user_credit_id ON credit_history (user_credit_id);
+CREATE UNIQUE INDEX uq_credit_history_member_idempotency ON credit_history (member_id, idempotency_key);
+
+-- migration 082: 원장 한 행이 어느 적립 lot을 움직였는지 추적한다.
+CREATE TABLE credit_lot_movement (
+	id BIGSERIAL PRIMARY KEY,
+	credit_history_id BIGINT NOT NULL REFERENCES credit_history(id) ON DELETE CASCADE,
+	credit_lot_id BIGINT NOT NULL REFERENCES credit_lot(id) ON DELETE RESTRICT,
+	amount_delta INTEGER NOT NULL CHECK (amount_delta <> 0),
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+	CONSTRAINT uq_credit_lot_movement UNIQUE (credit_history_id, credit_lot_id)
+);
+
+-- 판매 가격은 콘텐츠(shorts.unlock_cost)가 아니라 product가 정본이다.
+CREATE TABLE product (
+	id BIGSERIAL PRIMARY KEY,
+	code VARCHAR(100) NOT NULL UNIQUE,
+	product_type VARCHAR(30) DEFAULT 'shorts' NOT NULL,
+	name VARCHAR(200) NOT NULL,
+	credit_price INTEGER NOT NULL CHECK (credit_price > 0),
+	price_version INTEGER DEFAULT 1 NOT NULL CHECK (price_version > 0),
+	is_active BOOLEAN DEFAULT true NOT NULL,
+	available_from TIMESTAMP WITH TIME ZONE,
+	available_to TIMESTAMP WITH TIME ZONE,
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+	CONSTRAINT ck_product_sale_window CHECK (available_to IS NULL OR available_from IS NULL OR available_to > available_from)
+);
+
+CREATE TABLE product_shorts (
+	id BIGSERIAL PRIMARY KEY,
+	product_id BIGINT NOT NULL REFERENCES product(id) ON DELETE CASCADE,
+	shorts_id BIGINT NOT NULL REFERENCES shorts(id) ON DELETE CASCADE,
+	is_primary_offer BOOLEAN DEFAULT true NOT NULL,
+	CONSTRAINT uq_product_shorts_pair UNIQUE (product_id, shorts_id)
+);
+CREATE UNIQUE INDEX uq_product_shorts_primary_offer ON product_shorts(shorts_id) WHERE is_primary_offer;
+
+CREATE TABLE member_product_purchase (
+	id BIGSERIAL PRIMARY KEY,
+	member_id BIGINT NOT NULL REFERENCES member(id) ON DELETE CASCADE,
+	product_id BIGINT NOT NULL REFERENCES product(id),
+	credit_history_id BIGINT NOT NULL UNIQUE REFERENCES credit_history(id),
+	idempotency_key VARCHAR(64) NOT NULL,
+	status VARCHAR(20) DEFAULT 'COMPLETED' NOT NULL CHECK (status IN ('COMPLETED','REFUNDED')),
+	product_code VARCHAR(100) NOT NULL,
+	product_name VARCHAR(200) NOT NULL,
+	credit_price INTEGER NOT NULL CHECK (credit_price > 0),
+	price_version INTEGER NOT NULL CHECK (price_version > 0),
+	spent_paid_credit INTEGER DEFAULT 0 NOT NULL,
+	spent_free_credit INTEGER DEFAULT 0 NOT NULL,
+	purchased_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+	refunded_at TIMESTAMP WITH TIME ZONE,
+	CONSTRAINT uq_purchase_member_idempotency UNIQUE (member_id, idempotency_key),
+	CONSTRAINT ck_purchase_spent_credit CHECK (spent_paid_credit >= 0 AND spent_free_credit >= 0),
+	CONSTRAINT ck_purchase_spent_matches_price CHECK (spent_paid_credit + spent_free_credit = credit_price)
+);
+
+CREATE TABLE member_shorts_entitlement (
+	id BIGSERIAL PRIMARY KEY,
+	member_id BIGINT NOT NULL REFERENCES member(id) ON DELETE CASCADE,
+	shorts_id BIGINT NOT NULL REFERENCES shorts(id) ON DELETE CASCADE,
+	purchase_id BIGINT NOT NULL REFERENCES member_product_purchase(id) ON DELETE CASCADE,
+	granted_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+	revoked_at TIMESTAMP WITH TIME ZONE,
+	CONSTRAINT uq_member_shorts_entitlement UNIQUE (member_id, shorts_id)
+);
 
 -- provider_payment_id = IAP 트랜잭션 ID (UNIQUE 권장 — 중복 영수증 409 근거)
 CREATE TABLE payment (
@@ -755,3 +831,45 @@ ALTER TABLE chat_run_finalization DROP COLUMN affinity_base;
 ALTER TABLE video_chatting ALTER COLUMN status SET NOT NULL;
 ALTER TABLE video_chatting ADD CONSTRAINT ck_video_chatting_status
     CHECK (status IN ('requested', 'active', 'ended', 'declined'));
+
+-- Payment preparation recovery and external side-effect outbox (migration 081).
+ALTER TABLE payment ADD COLUMN idempotency_key VARCHAR(64);
+ALTER TABLE payment ADD COLUMN expires_at TIMESTAMPTZ;
+ALTER TABLE payment ADD COLUMN prepare_attempt_count INTEGER DEFAULT 0 NOT NULL;
+ALTER TABLE payment ADD COLUMN prepare_available_at TIMESTAMPTZ;
+ALTER TABLE payment ADD COLUMN prepare_claim_token UUID;
+ALTER TABLE payment ADD COLUMN prepare_claim_until TIMESTAMPTZ;
+ALTER TABLE payment ADD COLUMN prepare_last_error_code VARCHAR(64);
+ALTER TABLE payment ADD COLUMN portone_pre_registered_at TIMESTAMPTZ;
+CREATE UNIQUE INDEX uq_payment_member_idempotency_key
+    ON payment(member_id, idempotency_key);
+CREATE INDEX ix_payment_prepare_due ON payment(prepare_available_at, id);
+
+CREATE TABLE outbox_event (
+    id BIGSERIAL PRIMARY KEY,
+    event_type VARCHAR(100) NOT NULL,
+    aggregate_type VARCHAR(50) NOT NULL,
+    aggregate_id BIGINT NOT NULL,
+    deduplication_key VARCHAR(200) NOT NULL,
+    payload JSON NOT NULL,
+    status VARCHAR(20) DEFAULT 'PENDING' NOT NULL,
+    attempts INTEGER DEFAULT 0 NOT NULL,
+    available_at TIMESTAMPTZ DEFAULT now() NOT NULL,
+    lease_token UUID,
+    locked_at TIMESTAMPTZ,
+    locked_until TIMESTAMPTZ,
+    last_error TEXT,
+    provider_message_id VARCHAR(255),
+    created_at TIMESTAMPTZ DEFAULT now() NOT NULL,
+    delivered_at TIMESTAMPTZ,
+    CONSTRAINT uq_outbox_event_deduplication_key UNIQUE(deduplication_key),
+    CONSTRAINT ck_outbox_event_status
+        CHECK (status IN ('PENDING','PROCESSING','SENT','DEAD')),
+    CONSTRAINT ck_outbox_event_attempts CHECK (attempts >= 0),
+    CONSTRAINT ck_outbox_event_lease CHECK (
+        (lease_token IS NULL AND locked_until IS NULL) OR
+        (lease_token IS NOT NULL AND locked_until IS NOT NULL)
+    )
+);
+CREATE INDEX ix_outbox_event_due ON outbox_event(status, available_at, id);
+CREATE INDEX ix_outbox_event_expired_lease ON outbox_event(status, locked_until, id);

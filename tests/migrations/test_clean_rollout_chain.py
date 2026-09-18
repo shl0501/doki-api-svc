@@ -185,7 +185,11 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
         affinity_ledger["revision"],
         paid_content["revision"],
     }
-    assert _heads() == [paid_merge["revision"]]
+    payment_outbox = _migration("081_payment_outbox.py")
+    assert payment_outbox["down_revision"] == paid_merge["revision"]
+    credit_commerce = _migration("082_credit_commerce.py")
+    assert credit_commerce["down_revision"] == payment_outbox["revision"]
+    assert _heads() == [credit_commerce["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

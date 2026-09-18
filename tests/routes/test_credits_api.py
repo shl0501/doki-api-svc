@@ -35,9 +35,22 @@ async def test_packages_list(client, db):
     assert pkg["price"] == 3300
 
 
+async def test_packages_list_hides_zero_price_placeholders(client, db):
+    db.add(CreditPackage(id=1, paid_credit=100, bonus_credit=0, price=0))
+    db.add(CreditPackage(id=2, paid_credit=100, bonus_credit=10, price=1000))
+    await db.flush()
+
+    r = await client.get("/api/v1/credits/packages")
+
+    assert r.status_code == 200
+    assert r.json() == {
+        "packages": [{"id": 2, "credits": 110, "price": 1000}]
+    }
+
+
 async def test_payments_history(client, db):
     db.add(Member(id=1, status="active"))
-    db.add(UserCredit(id=1, user_id=1, total_credit=100))
+    db.add(UserCredit(id=1, user_id=1, paid_credit=100, free_credit=0, total_credit=100))
     db.add(CreditHistory(id=1, member_id=1, user_credit_id=1,
                          transaction_type="충전", change_amount=300))
     await db.flush()
@@ -58,8 +71,8 @@ async def test_user_credit_unique_per_member(db):
     from sqlalchemy.exc import IntegrityError
     from app.models.member.member import Member
     db.add(Member(id=1, status="active"))
-    db.add(UserCredit(id=1, user_id=1, total_credit=100))
+    db.add(UserCredit(id=1, user_id=1, paid_credit=100, free_credit=0, total_credit=100))
     await db.flush()
-    db.add(UserCredit(id=2, user_id=1, total_credit=200))
+    db.add(UserCredit(id=2, user_id=1, paid_credit=200, free_credit=0, total_credit=200))
     with pytest.raises(IntegrityError):
         await db.flush()

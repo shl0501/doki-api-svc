@@ -16,7 +16,19 @@ async def get_balance(db: AsyncSession, member_id: int) -> tuple[int, int, int]:
 
 
 async def list_packages(db: AsyncSession) -> list[CreditPackage]:
-    return list(await db.scalars(select(CreditPackage).order_by(CreditPackage.id)))
+    # 과거 콘텐츠 시드에는 가격을 정하기 전 만들어 둔 0원 placeholder가 있다.
+    # 결제 준비는 0원 패키지를 거절하므로 목록에서도 처음부터 노출하지 않는다.
+    return list(
+        await db.scalars(
+            select(CreditPackage)
+            .where(
+                CreditPackage.price > 0,
+                CreditPackage.paid_credit.is_not(None),
+                CreditPackage.paid_credit > 0,
+            )
+            .order_by(CreditPackage.id)
+        )
+    )
 
 
 async def list_payments(db: AsyncSession, member_id: int, limit: int = 50) -> list[CreditHistory]:

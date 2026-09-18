@@ -14,6 +14,8 @@ from app.models.chatting.chatting_media import ChattingMedia
 from app.models.chatting.chat_stream_turn import ChatStreamTurn
 from app.models.credit.credit_history import CreditHistory
 from app.models.credit.credit_lot import CreditLot
+from app.models.credit.credit_lot_movement import CreditLotMovement
+from app.models.credit.product import Product, ProductShorts, MemberProductPurchase, MemberShortsEntitlement
 from app.models.credit.credit_package import CreditPackage
 from app.models.gallery.gallery import Gallery
 from app.models.gallery.gallery_like import GalleryLike
@@ -32,6 +34,7 @@ from app.models.member.member_identity import MemberIdentity
 from app.models.member.member_consent import MemberConsent, MemberConsentHistory
 from app.models.character.character_stage_intro_page import CharacterStageIntroPage
 from app.models.observability.event_log import EventLog
+from app.models.outbox_event import OutboxEvent
 from app.models.terms.terms_document import TermsDocument
 from app.models.member.member_social_auth import MemberSocialAuth
 from app.models.member.member_photo_unlock import MemberPhotoUnlock
@@ -67,6 +70,11 @@ __all__ = [
     "BillingKey",
     "CreditHistory",
     "CreditLot",
+    "CreditLotMovement",
+    "Product",
+    "ProductShorts",
+    "MemberProductPurchase",
+    "MemberShortsEntitlement",
     "CreditPackage",
     "FileStore",
     "Gallery",
@@ -96,6 +104,7 @@ __all__ = [
     "VideoChatting",
     "AppConfig",
     "Notice",
+    "OutboxEvent",
 ]
 from app.models.chatting.chat_run_finalization import ChatRunFinalization
 from app.models.chatting.call_finalization_intent import CallFinalizationIntent

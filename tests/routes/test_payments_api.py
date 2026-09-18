@@ -30,10 +30,12 @@ from app.models.credit.payment import (
     PAYMENT_APPROVING,
     PAYMENT_FAILED,
     PAYMENT_PAID,
+    PAYMENT_PREPARING,
     PAYMENT_READY,
     PAYMENT_VIRTUAL_ACCOUNT_ISSUED,
     Payment,
 )
+from app.models.outbox_event import OUTBOX_PENDING, OutboxEvent
 from app.models.credit.user_credit import UserCredit
 from app.models.member.member import Member
 from app.services.auth import create_access_token
@@ -202,8 +204,8 @@ def stub():
     app.dependency_overrides.pop(get_portone_client, None)
 
 
-async def _seed(db, *, price=3300, paid=300, bonus=30, mid=1):
-    db.add(Member(id=mid, status="active"))
+async def _seed(db, *, price=3300, paid=300, bonus=30, mid=1, email=None):
+    db.add(Member(id=mid, status="active", email=email))
     db.add(CreditPackage(id=1, paid_credit=paid, bonus_credit=bonus, price=price))
     await db.flush()
 
@@ -272,6 +274,36 @@ async def test_prepare_locks_the_amount_at_portone(client, db, stub):
     assert ("pre_register", order_id, 3300, "KRW") in stub.calls
 
 
+async def test_prepare_idempotency_key_reuses_the_same_ready_order(client, db, stub):
+    await _seed(db)
+    headers = {**_auth(1), "Idempotency-Key": "checkout-click-1"}
+    first = await client.post(
+        "/api/v1/payments/prepare", json={"credit_package_id": 1}, headers=headers
+    )
+    second = await client.post(
+        "/api/v1/payments/prepare", json={"credit_package_id": 1}, headers=headers
+    )
+    assert first.status_code == second.status_code == 200
+    assert first.json()["payment_id"] == second.json()["payment_id"]
+    assert [call[0] for call in stub.calls].count("pre_register") == 1
+
+
+async def test_prepare_transport_failure_leaves_recoverable_order(client, db, stub):
+    await _seed(db)
+    stub.pre_register_error = PortOneTransportError("timeout")
+    response = await client.post(
+        "/api/v1/payments/prepare",
+        json={"credit_package_id": 1},
+        headers={**_auth(1), "Idempotency-Key": "retry-me"},
+    )
+    assert response.status_code == 502
+    payment = await db.scalar(
+        select(Payment).where(Payment.idempotency_key == "retry-me")
+    )
+    assert payment.status == PAYMENT_PREPARING
+    assert payment.prepare_available_at is not None
+
+
 async def test_prepare_fails_loudly_when_pre_register_fails(client, db, stub):
     """사전등록이 실패했는데 결제창을 띄우면 금액 보호 없이 결제된다."""
     await _seed(db)
@@ -320,6 +352,22 @@ async def test_complete_grants_credits(client, db, stub):
     assert payment.provider_payment_id == "tx_1"
     assert payment.pay_method == "Card"
     assert payment.receipt_url == "https://receipt.portone.io/1"
+
+
+async def test_complete_commits_receipt_outbox_with_credit_grant(client, db, stub):
+    await _seed(db, email="buyer@example.com")
+    order_id = await _prepare(client, stub)
+    stub.payments[order_id] = _paid_payload(order_id=order_id, amount=3300)
+
+    response = await client.post(
+        f"/api/v1/payments/{order_id}/complete", headers=_auth(1)
+    )
+    assert response.status_code == 200
+    event = await db.scalar(select(OutboxEvent))
+    assert event is not None
+    assert event.status == OUTBOX_PENDING
+    assert event.payload["to"] == "buyer@example.com"
+    assert event.payload["paymentId"] == order_id
 
 
 async def test_complete_ignores_what_the_client_claims(client, db, stub):

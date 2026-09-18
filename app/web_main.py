@@ -13,11 +13,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.config import get_settings
-from app.db.session import engine
+from app.db.session import AsyncSessionLocal, engine
 from app.logging_config import configure_logging
 from app.middleware.request_logging import RequestLoggingMiddleware
 from app.middleware.security_headers import SecurityHeadersMiddleware
 from app.web_router import web_api_router
+from app.services.payment.email import build_payment_email_sender
+from app.services.payment.portone.client import PortOneClient
+from app.services.payment.worker import PaymentWorker
 
 
 @asynccontextmanager
@@ -31,9 +34,21 @@ async def lifespan(app: FastAPI):
             limits=httpx.Limits(max_connections=10, max_keepalive_connections=5),
         )
     app.state.portone_http = portone_client
+    payment_worker = None
+    if settings.portone_enabled and settings.payment_worker_enabled:
+        payment_worker = PaymentWorker(
+            AsyncSessionLocal,
+            PortOneClient(settings, portone_client),
+            settings,
+            build_payment_email_sender(settings),
+        )
+        payment_worker.start()
+    app.state.payment_worker = payment_worker
     try:
         yield
     finally:
+        if payment_worker is not None:
+            await payment_worker.stop()
         if portone_client is not None:
             await portone_client.aclose()
         await engine.dispose()
@@ -60,7 +75,7 @@ def create_web_app() -> FastAPI:
             allow_origins=settings.cors_origin_list,
             allow_credentials=True,
             allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-            allow_headers=["Authorization", "Content-Type"],
+            allow_headers=["Authorization", "Content-Type", "Idempotency-Key"],
             expose_headers=["X-Request-Id"],
         )
 

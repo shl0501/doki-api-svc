@@ -2,7 +2,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Optional
 
-from sqlalchemy import BigInteger, ForeignKey, Integer, String
+from datetime import datetime
+
+from sqlalchemy import BigInteger, DateTime, ForeignKey, Index, Integer, String, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -14,6 +16,14 @@ if TYPE_CHECKING:
 
 class CreditHistory(Base):
     __tablename__ = "credit_history"
+    __table_args__ = (
+        Index(
+            "uq_credit_history_member_idempotency",
+            "member_id",
+            "idempotency_key",
+            unique=True,
+        ),
+    )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     member_id: Mapped[int] = mapped_column(
@@ -34,6 +44,13 @@ class CreditHistory(Base):
     free_amount: Mapped[Optional[int]] = mapped_column(Integer)
     paid_balance_after: Mapped[Optional[int]] = mapped_column(Integer)
     free_balance_after: Mapped[Optional[int]] = mapped_column(Integer)
+    reason: Mapped[Optional[str]] = mapped_column(String(255))
+    reference_type: Mapped[Optional[str]] = mapped_column(String(50))
+    reference_id: Mapped[Optional[int]] = mapped_column(BigInteger)
+    idempotency_key: Mapped[Optional[str]] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
 
     member: Mapped["Member"] = relationship(back_populates="credit_histories")
     user_credit: Mapped["UserCredit"] = relationship(back_populates="histories")

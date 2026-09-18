@@ -22,6 +22,7 @@ from app.services.shorts import (
     shorts_video_urls,
     unlike_shorts,
 )
+from app.services.credit.commerce import member_shorts_entitlements, primary_shorts_offers
 
 router = APIRouter(prefix="/api/v1", tags=["shorts"])
 
@@ -60,6 +61,11 @@ async def list_shorts(
     kinds = await shorts_media_types(db, media_ids)
     sizes = await shorts_dimensions(db, media_ids)
     photos = await profile_photo_urls(db, [s.character_id for s in rows])
+    shorts_ids = [s.id for s in rows]
+    entitled = await member_shorts_entitlements(
+        db, member_id=member_id, shorts_ids=shorts_ids
+    )
+    offers = await primary_shorts_offers(db, shorts_ids)
     items = [
         ShortsItem(
             id=s.id,
@@ -71,16 +77,28 @@ async def list_shorts(
             sound=s.sound,
             media_id=s.media_id,
             media_type=kinds.get(s.media_id, "video"),
-            video_url=urls.get(s.media_id),
+            video_url=(
+                urls.get(s.media_id)
+                if s.access_tier != ContentAccessTier.PAID or s.id in entitled
+                else None
+            ),
             thumbnail_url=thumbs.get(s.media_id),
-            variants=variants.get(s.media_id, {}),
+            variants=(
+                variants.get(s.media_id, {})
+                if s.access_tier != ContentAccessTier.PAID or s.id in entitled
+                else {}
+            ),
             width=(sizes.get(s.media_id) or (None, None))[0],
             height=(sizes.get(s.media_id) or (None, None))[1],
             like_count=s.like_count,
             comment_count=s.comment_count,
             liked=s.id in liked,
             is_paid=s.access_tier == ContentAccessTier.PAID,
-            unlock_cost=s.unlock_cost,
+            locked=s.access_tier == ContentAccessTier.PAID and s.id not in entitled,
+            unlocked=s.access_tier != ContentAccessTier.PAID or s.id in entitled,
+            product_id=offers[s.id].id if s.id in offers else None,
+            price_version=offers[s.id].price_version if s.id in offers else None,
+            unlock_cost=(offers[s.id].credit_price if s.id in offers else s.unlock_cost),
             created_at=s.created_at,
         )
         for s in rows

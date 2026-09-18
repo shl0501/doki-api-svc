@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from typing import TYPE_CHECKING, Optional
+from uuid import UUID
 
 from sqlalchemy import (
     BigInteger,
@@ -12,6 +13,7 @@ from sqlalchemy import (
     Numeric,
     String,
     Text,
+    Uuid,
     func,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -28,8 +30,16 @@ if TYPE_CHECKING:
 #: 값과 대조할 때마다 매핑표를 양쪽으로 태워야 하고, 매핑에 없는 상태가 오면 조용히
 #: 떨어진다. 그래서 대문자 표기까지 포트원 그대로다.
 #:
-#: `READY` 는 우리가 주문을 만든 시점에도 쓴다 — 결제창을 띄우기 전이라 포트원에는
-#: 아직 결제가 없는 상태이고, 포트원도 사전등록만 된 건을 `READY` 라 부른다.
+#: 사전등록 요청을 보내기 전/결과를 확정하지 못한 로컬 상태. 이 상태의 행은
+#: 복구 worker가 다시 사전등록한다. 결제창에는 절대 넘기지 않는다.
+PAYMENT_PREPARING = "PREPARING"
+#: 포트원이 사전등록을 확정 거절했다. 같은 paymentId로 결제창을 열지 않는다.
+PAYMENT_PREPARE_FAILED = "PREPARE_FAILED"
+#: 사전등록은 됐지만 우리 주문 내용과 충돌하는 정황이 있다. 자동 진행하지 않는다.
+PAYMENT_PREPARE_CONFLICT = "PREPARE_CONFLICT"
+#: 결제창을 열 수 있는 로컬 기한이 지났다. 이미 결제된 건은 조회로 PAID가 된다.
+PAYMENT_EXPIRED = "EXPIRED"
+#: 포트원 사전등록까지 끝나 결제창에 넘겨도 되는 상태.
 PAYMENT_READY = "READY"
 PAYMENT_PAID = "PAID"
 PAYMENT_FAILED = "FAILED"
@@ -54,6 +64,15 @@ class Payment(Base):
         # transactionId 는 결제 전까지 없다. 부분취소는 별도 행을 만들지 않고
         # 이 행의 취소 누계로 적으므로 여기서도 유일하다.
         Index("uq_payment_provider_tid", "provider", "provider_payment_id", unique=True),
+        # 브라우저가 prepare 응답을 잃고 같은 요청을 다시 보내도 주문은 하나다.
+        Index(
+            "uq_payment_member_idempotency_key",
+            "member_id",
+            "idempotency_key",
+            unique=True,
+        ),
+        # 준비 복구 worker가 전체 payment 표를 훑지 않고 due row만 찾는다.
+        Index("ix_payment_prepare_due", "prepare_available_at", "id"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
@@ -70,6 +89,8 @@ class Payment(Base):
         index=True,
     )
     order_no: Mapped[Optional[str]] = mapped_column(String(100))
+    #: 클라이언트의 결제 준비 요청 멱등성 키. 회원 범위에서 유일하다.
+    idempotency_key: Mapped[Optional[str]] = mapped_column(String(64))
     provider: Mapped[Optional[str]] = mapped_column(String(50))
     #: 포트원 `transactionId`. 결제 전에는 비어 있다.
     #: 포트원의 `paymentId` 는 우리가 만드는 값이라 `order_no` 에 그대로 들어간다.
@@ -77,6 +98,21 @@ class Payment(Base):
     status: Mapped[Optional[str]] = mapped_column(String(50))
     currency: Mapped[Optional[str]] = mapped_column(String(10))
     amount: Mapped[Optional[int]] = mapped_column(Numeric(12, 2))
+    #: 결제창을 새로 열 수 있는 기한. 지난 주문은 새 paymentId로 다시 준비한다.
+    expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+
+    #: PortOne 사전등록은 외부 HTTP라 DB와 원자적으로 묶을 수 없다. 아래 필드는
+    #: PREPARING 행을 durable job으로 삼아 장애 뒤에도 다시 조회·시도하게 한다.
+    prepare_attempt_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    prepare_available_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    prepare_claim_token: Mapped[Optional[UUID]] = mapped_column(Uuid(as_uuid=True))
+    prepare_claim_until: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    prepare_last_error_code: Mapped[Optional[str]] = mapped_column(String(64))
+    portone_pre_registered_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True)
+    )
 
     #: 결제 수단(card·vbank·bank·cellphone…). 승인 응답이 알려준다.
     pay_method: Mapped[Optional[str]] = mapped_column(String(30))

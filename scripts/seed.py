@@ -1,7 +1,8 @@
 """콘텐츠 시드: 빈 DB 를 서비스 가능한 상태로 채운다. 시드는 두 종류다.
 
-1. 스냅샷 번들 `data/seed/content.json` — 캐릭터·미디어·클립·갤러리·쇼츠. 백오피스에서
-   만든 콘텐츠라 원저작 도구가 DB 이고, export 로 뽑아 load 로 같은 id 그대로 넣는다.
+1. 스냅샷 번들 `data/seed/content.json` — 캐릭터·미디어·클립·갤러리·쇼츠·상품.
+   백오피스에서 만든 콘텐츠라 원저작 도구가 DB 이고, export 로 뽑아 load 로 같은 id
+   그대로 넣는다. 회원 구매·권한·크레딧 원장은 포함하지 않는다.
 2. authored 약관 `data/seed/terms/*.md` — 원저작 도구가 레포다. (doc_key, version) 별
    파일 하나가 정본이고, load 는 없는 버전만 넣고 있는 버전은 내용이 같은지만 확인한다.
    회원이 동의한 본문이 법적 증빙이라 절대 덮어쓰거나 지우지 않는다. `--replace` 와
@@ -71,6 +72,8 @@ SEED_TABLES = [
     "gallery",
     "gallery_media",
     "shorts",
+    "product",
+    "product_shorts",
     "credit_package",
 ]
 
@@ -97,7 +100,10 @@ EXCLUDED_TABLES = [
     "shorts_like",
     "credit_history",
     "credit_lot",
+    "credit_lot_movement",
     "user_credit",
+    "member_product_purchase",
+    "member_shorts_entitlement",
     "payment",
     "event_log",
     "alembic_version",

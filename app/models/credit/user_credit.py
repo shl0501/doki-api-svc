@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Optional
 
-from sqlalchemy import BigInteger, ForeignKey, Integer, UniqueConstraint
+from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, Integer, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -17,6 +17,14 @@ class UserCredit(Base):
     __tablename__ = "user_credit"
     __table_args__ = (
         UniqueConstraint("user_id", name="uq_user_credit_user"),
+        CheckConstraint(
+            "paid_credit >= 0 AND free_credit >= 0 AND total_credit >= 0",
+            name="ck_user_credit_nonnegative",
+        ),
+        CheckConstraint(
+            "total_credit = paid_credit + free_credit",
+            name="ck_user_credit_total_matches",
+        ),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
@@ -26,9 +34,9 @@ class UserCredit(Base):
         nullable=False,
         index=True,
     )
-    paid_credit: Mapped[Optional[int]] = mapped_column(Integer)
-    free_credit: Mapped[Optional[int]] = mapped_column(Integer)
-    total_credit: Mapped[Optional[int]] = mapped_column(Integer)
+    paid_credit: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    free_credit: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    total_credit: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
 
     member: Mapped["Member"] = relationship(back_populates="user_credits")
     credit_lots: Mapped[list["CreditLot"]] = relationship(

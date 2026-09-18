@@ -28,6 +28,9 @@ from app.services.common import command_stages
 from app.services.common import db_work_budget
 from app.services.common.fleet_startup import validate_startup_fleet
 from app.services.conversation_voice.voice_assets import VoiceDeliveryClient
+from app.services.payment.email import build_payment_email_sender
+from app.services.payment.portone.client import PortOneClient
+from app.services.payment.worker import PaymentWorker
 from app.services.chat_stream.upstream import ChatSvcUpstream
 
 
@@ -90,12 +93,22 @@ async def lifespan(app: FastAPI):
     # 포트원. 호출 한 번이 길어야 30초라 chat-svc 풀과 타임아웃 성격이 전혀 다르고,
     # 결제가 느릴 때 대화용 커넥션을 잡아먹으면 안 되므로 풀을 따로 둔다.
     portone_client: httpx.AsyncClient | None = None
+    payment_worker: PaymentWorker | None = None
     if settings.portone_enabled:
         portone_client = httpx.AsyncClient(
             timeout=settings.portone_timeout_seconds,
             limits=httpx.Limits(max_connections=10, max_keepalive_connections=5),
         )
     app.state.portone_http = portone_client
+    if settings.portone_enabled and settings.payment_worker_enabled:
+        payment_worker = PaymentWorker(
+            AsyncSessionLocal,
+            PortOneClient(settings, portone_client),
+            settings,
+            build_payment_email_sender(settings),
+        )
+        payment_worker.start()
+    app.state.payment_worker = payment_worker
     try:
         app.state.capacity_budgets = CapacityBudgets.from_settings(settings)
         install_budgets(app.state.capacity_budgets)
@@ -147,37 +160,41 @@ async def lifespan(app: FastAPI):
         yield
     finally:
         try:
-            if worker is not None:
-                await worker.stop()
+            if payment_worker is not None:
+                await payment_worker.stop()
         finally:
             try:
-                if client is not None:
-                    await client.aclose()
+                if worker is not None:
+                    await worker.stop()
             finally:
                 try:
-                    chat_svc.set_transport(None)
-                    install_budgets(None)
-                    if rest_client is not None:
-                        await rest_client.aclose()
+                    if client is not None:
+                        await client.aclose()
                 finally:
                     try:
-                        await events.stop()
+                        chat_svc.set_transport(None)
+                        install_budgets(None)
+                        if rest_client is not None:
+                            await rest_client.aclose()
                     finally:
                         try:
-                            if portone_client is not None:
-                                await portone_client.aclose()
+                            await events.stop()
                         finally:
                             try:
-                                admission_phases.drain_on_shutdown()
+                                if portone_client is not None:
+                                    await portone_client.aclose()
                             finally:
                                 try:
-                                    # 수집기를 먼저 멈춰 마지막 배출의 기록자가
-                                    # 하나만 남게 한다.
-                                    # 멈춤이 취소로 끝나도 최종 표지는 남긴다.
-                                    await command_stages.stop_and_drain()
+                                    admission_phases.drain_on_shutdown()
                                 finally:
-                                    db_work_budget.install(None)
-                                    await engine.dispose()
+                                    try:
+                                        # 수집기를 먼저 멈춰 마지막 배출의 기록자가
+                                        # 하나만 남게 한다.
+                                        # 멈춤이 취소로 끝나도 최종 표지는 남긴다.
+                                        await command_stages.stop_and_drain()
+                                    finally:
+                                        db_work_budget.install(None)
+                                        await engine.dispose()
 
 
 def create_app() -> FastAPI:
@@ -208,7 +225,12 @@ def create_app() -> FastAPI:
             allow_origins=settings.cors_origin_list,
             allow_credentials=True,
             allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-            allow_headers=["Authorization", "Content-Type", "Last-Event-ID"],
+            allow_headers=[
+                "Authorization",
+                "Content-Type",
+                "Last-Event-ID",
+                "Idempotency-Key",
+            ],
             expose_headers=["X-Request-Id", "X-Chat-Turn-Id"],
         )
 
