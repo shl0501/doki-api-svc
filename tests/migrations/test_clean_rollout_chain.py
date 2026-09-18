@@ -145,6 +145,11 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     assert identity["down_revision"] == consent["revision"]
     assert shorts_order["down_revision"] == identity["revision"]
 
+    # 유료 콘텐츠 표시는 069에서 병렬로 먼저 적용된 로컬 DB가 있어 revision을
+    # 다시 쓰지 않는다. 최신 직렬 체인과는 080 merge revision에서 합류한다.
+    paid_content = _migration("056_paid_content_flag.py")
+    assert paid_content["down_revision"] == shorts_order["revision"]
+
     assert len(_heads()) == 1, f"head 가 갈라졌다: {_heads()}"
     lifecycle = _migration("070_chat_lifecycle_commands.py")
     assert lifecycle["down_revision"] == shorts_order["revision"]
@@ -169,7 +174,12 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     video_status = _migration("079_video_chatting_status_check.py")
     assert video_status["down_revision"] == affinity_base["revision"]
 
-    assert _heads() == [video_status["revision"]]
+    paid_merge = _migration("080_merge_paid_content_heads.py")
+    assert set(paid_merge["down_revision"]) == {
+        video_status["revision"],
+        paid_content["revision"],
+    }
+    assert _heads() == [paid_merge["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

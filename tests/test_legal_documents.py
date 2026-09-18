@@ -66,6 +66,60 @@ def test_documents_are_split_and_remove_unconsented_secondary_use():
     assert "2026년 9월 15일" in combined
 
 
+def test_terms_cover_pg_card_payment_not_only_app_store():
+    """결제가 App Store 인앱결제에서 PG 카드결제로 바뀌었다.
+
+    약관이 예전처럼 Apple 절차만 말하면, 카드로 결제한 사람에게 안내할 환불 경로가
+    문서에 없다. 두 경로가 **함께** 적혀 있어야 한다.
+    """
+    terms = build_documents(_settings(), date(2026, 9, 15))[0].body
+
+    assert "전자지급결제대행사를 통해 신용·체크카드" in terms
+    assert "App Store 결제 환불은 Apple의 환불 절차" in terms
+    # 카드번호를 우리가 들고 있지 않다는 사실은 약관에 적힌 약속이다.
+    # 빌링키 저장 방식을 바꾸려면 이 문장부터 봐야 한다.
+    assert "결제수단 정보를 직접 저장하지 않습니다" in terms
+
+
+def test_terms_state_the_refund_rule_the_code_actually_implements():
+    """약관의 환불 규정과 코드의 동작이 어긋나면 안 된다.
+
+    코드는 크레딧이 온전할 때만 셀프 취소를 허용하고(그 외 409), 환불 시 무상
+    크레딧까지 함께 회수한다. 약관도 같은 말을 해야 한다.
+    """
+    terms = build_documents(_settings(), date(2026, 9, 15))[0].body
+
+    assert "전혀 사용하지 않은 경우 전액을 환불합니다" in terms
+    assert "일부 사용한 경우" in terms
+    assert "무상·이벤트 크레딧을 포함해 회수됩니다" in terms
+
+
+def test_terms_declare_credit_is_not_cashable():
+    """환금성 상품 심사에서 PG 가 확인하는 지점이다."""
+    terms = build_documents(_settings(), date(2026, 9, 15))[0].body
+
+    assert "현금이나 다른 재화로 환급되지 않으며" in terms
+    assert "양도·대여·매매할 수 없습니다" in terms
+
+
+def test_seller_disclosure_appears_once_commerce_fields_are_filled():
+    """유료 판매 전에는 '아직 안 판다'고 밝히고, 값이 차면 표시사항이 나온다."""
+    filled = build_documents(_settings(), date(2026, 9, 15))[0].body
+    assert "제2026-서울-0000호" in filled
+    assert "유료 상품을 판매하지 않으며" not in filled
+
+    blank = build_documents(
+        _settings(
+            legal_business_registration_number="",
+            legal_mail_order_registration_number="",
+            legal_address="",
+            legal_phone="",
+        ),
+        date(2026, 9, 15),
+    )[0].body
+    assert "유료 상품을 판매하지 않으며" in blank
+
+
 def test_documents_refuse_to_render_without_real_legal_identity():
     with pytest.raises(ValueError, match="LEGAL_COMPANY_NAME"):
         build_documents(_settings(legal_company_name=""), date(2026, 9, 15))

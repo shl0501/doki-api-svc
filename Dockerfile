@@ -24,7 +24,7 @@ COPY app ./app
 # (docker compose exec api python -m scripts.seed load).
 COPY scripts ./scripts
 COPY data/seed ./data/seed
-EXPOSE 8000
+EXPOSE 8000 8001
 
 # alembic은 여기서 돌지 않는다 — 컨테이너가 뜰 때마다 DDL이 돌면 replica가 둘 이상일 때
 # 동시에 시도하고, 롤링 배포 중에는 구버전 컨테이너가 새 스키마를 보게 된다.

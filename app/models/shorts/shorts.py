@@ -8,6 +8,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.sql import func
 
 from app.db.base import Base
+from app.models.media.access_tier import ContentAccessTier
 
 if TYPE_CHECKING:
     from app.models.character.character import Character
@@ -42,6 +43,24 @@ class Shorts(Base):
     sort_order: Mapped[int] = mapped_column(
         Integer, nullable=False, server_default="0", default=0
     )
+    #: 유료 표시. paid 면 앱이 피드·그리드에 자물쇠를 얹는다.
+    #:
+    #: 기본값이 free 라 기존 쇼츠는 전부 무료로 남는다 — 컬럼이 생겼다고 이미 올라간
+    #: 편이 잠기면 안 된다.
+    #:
+    #: 여기까지는 **표시**만이다. 실제로 잠그고 크레딧을 받는 흐름(해금 기록)은 아직
+    #: 없다 — 사진의 `member_photo_unlock` 에 해당하는 표가 쇼츠·갤러리에는 없으므로,
+    #: 이 값만 보고 원본 URL 을 숨기면 푼 사람도 다시 잠긴다. 그래서 응답의 URL 은
+    #: 지금도 그대로 나가고, 가림은 클라이언트가 한다.
+    access_tier: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        default=ContentAccessTier.DEFAULT,
+        server_default=ContentAccessTier.DEFAULT,
+    )
+    #: 해금에 드는 크레딧. free 면 NULL 이다. 값이 있으면 앱이 자물쇠 옆에 이 숫자를
+    #: 띄운다. 나중에 해금이 붙어도 차감 금액은 그때 기록에 따로 남긴다(사진과 같다).
+    unlock_cost: Mapped[Optional[int]] = mapped_column(Integer)
     caption: Mapped[Optional[str]] = mapped_column(Text)
     sound: Mapped[Optional[str]] = mapped_column(String(255))
     like_count: Mapped[int] = mapped_column(

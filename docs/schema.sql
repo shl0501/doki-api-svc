@@ -284,6 +284,9 @@ CREATE TABLE shorts (
 	id BIGSERIAL NOT NULL,
 	character_id BIGINT NOT NULL,
 	media_id BIGINT NOT NULL,
+	sort_order INTEGER DEFAULT '0' NOT NULL,
+	access_tier VARCHAR(20) DEFAULT 'free' NOT NULL,
+	unlock_cost INTEGER,
 	caption TEXT,
 	sound VARCHAR(255),
 	like_count INTEGER DEFAULT '0' NOT NULL,
@@ -314,6 +317,8 @@ CREATE INDEX ix_shorts_like_shorts_id ON shorts_like (shorts_id);
 CREATE TABLE gallery (
 	id BIGSERIAL NOT NULL,
 	character_id BIGINT NOT NULL,
+	access_tier VARCHAR(20) DEFAULT 'free' NOT NULL,
+	unlock_cost INTEGER,
 	caption TEXT,
 	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
 	PRIMARY KEY (id),

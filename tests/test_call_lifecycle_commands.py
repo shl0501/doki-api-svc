@@ -462,7 +462,9 @@ async def test_completion_consumer_cancellation_releases_capacity_and_records_ow
     consumer = asyncio.create_task(
         lifecycle.consume_completions(db_session_factory, poll_seconds=0.01)
     )
-    await asyncio.wait_for(entered.wait(), 0.5)
+    # 이 상한은 이벤트가 언젠가 기록된다는 안전망이다. 느린 CI PostgreSQL 러너에서
+    # 세션 준비만으로 0.5초를 넘을 수 있으며, 아래 단언이 취소·용량 해제를 따로 검증한다.
+    await asyncio.wait_for(entered.wait(), 5)
     consumer.cancel()
     with pytest.raises(asyncio.CancelledError):
         await consumer
@@ -500,7 +502,9 @@ async def test_completion_consumer_apply_error_releases_capacity_and_records_err
         lifecycle.consume_completions(db_session_factory, poll_seconds=0.01)
     )
     try:
-        async with asyncio.timeout(0.5):
+        # 기간이 아니라 error metric 기록 순서를 검증하는 테스트다. 2026-09-18 CI에서
+        # PostgreSQL 세션 준비가 0.5초를 넘어 실패해, 동일한 순서 테스트와 같이 5초로 맞춘다.
+        async with asyncio.timeout(5):
             while not worker.completion_events:
                 await asyncio.sleep(0)
     finally:

@@ -169,6 +169,21 @@ async def test_list_shorts_anonymous(client, db):
     assert item["character_name"] == "Vivian"
     assert item["like_count"] == 3
     assert item["liked"] is False
+    assert item["is_paid"] is False
+    assert item["unlock_cost"] is None
+
+
+async def test_paid_short_exposes_lock_metadata_without_hiding_media(client, db):
+    await _seed(db)
+    row = await db.get(Shorts, 100)
+    row.access_tier = "paid"
+    row.unlock_cost = 30
+    await db.flush()
+
+    item = (await client.get("/api/v1/shorts?limit=10")).json()["shorts"][0]
+    assert item["is_paid"] is True
+    assert item["unlock_cost"] == 30
+    assert item["media_id"] == 1
 
 
 async def test_list_shorts_with_stale_token_degrades_to_anonymous(client, db):

@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_optional_member_id, get_required_member_id
 from app.api.schemas.gallery import GalleryItem, GalleryListResponse, LikeResponse
 from app.db.session import get_db
+from app.models.media.access_tier import ContentAccessTier
 from app.services.common.cursor import decode_cursor
 from app.services.gallery import (
     get_galleries,
@@ -45,6 +46,8 @@ async def list_gallery(
             thumb_urls=thumb_map.get(g.id, []),
             like_count=like_counts.get(g.id, 0),
             liked=g.id in liked,
+            is_paid=g.access_tier == ContentAccessTier.PAID,
+            unlock_cost=g.unlock_cost,
             created_at=g.created_at,
         )
         for g in rows
