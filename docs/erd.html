@@ -452,6 +452,9 @@ a { color: var(--accent); }
     <ul class="cols">
       <li class="pk"><span class="cname">id</span><span class="ctype">BIGINT PK</span></li>
       <li class="fk"><span class="cname">character_id</span><span class="ctype">FK → character.id · idx</span></li>
+      <li class="added"><span class="cname">sort_order</span><span class="ctype">INT DEFAULT 0 — 노출 우선순위</span></li>
+      <li class="added"><span class="cname">access_tier</span><span class="ctype">VARCHAR(20) DEFAULT 'free' — free|paid</span></li>
+      <li class="added"><span class="cname">unlock_cost</span><span class="ctype">INT NULL — 표시할 해금 크레딧</span></li>
       <li class="added"><span class="cname">caption</span><span class="ctype">TEXT</span></li>
       <li class="added"><span class="cname">sound</span><span class="ctype">VARCHAR(255) — 사운드명</span></li>
       <li class="fk"><span class="cname">media_id</span><span class="ctype">FK → media.id — 영상 1개</span></li>
@@ -459,7 +462,7 @@ a { color: var(--accent); }
       <li class="added"><span class="cname">comment_count</span><span class="ctype">INT DEFAULT 0</span></li>
       <li class="added"><span class="cname">created_at</span><span class="ctype">TIMESTAMPTZ</span></li>
     </ul>
-    <p class="tnote"><code>comment_count</code>는 집계값만 — <strong>댓글 테이블은 2차 범위</strong>. like_count는 shorts_like 집계의 캐시.</p>
+    <p class="tnote"><code>comment_count</code>는 집계값만 — <strong>댓글 테이블은 2차 범위</strong>. like_count는 shorts_like 집계의 캐시. access_tier·unlock_cost는 현재 표시용이며 서버 해금·URL 보호는 후속 범위.</p>
   </div>
 
   <div class="tbl is-new">
@@ -584,10 +587,12 @@ a { color: var(--accent); }
     <ul class="cols">
       <li class="pk"><span class="cname">id</span><span class="ctype">BIGINT PK</span></li>
       <li class="fk"><span class="cname">character_id</span><span class="ctype">FK → character.id · idx</span></li>
+      <li class="added"><span class="cname">access_tier</span><span class="ctype">VARCHAR(20) DEFAULT 'free' — free|paid</span></li>
+      <li class="added"><span class="cname">unlock_cost</span><span class="ctype">INT NULL — 표시할 해금 크레딧</span></li>
       <li class="added"><span class="cname">caption</span><span class="ctype">TEXT NULL</span></li>
       <li class="added"><span class="cname">created_at</span><span class="ctype">TIMESTAMPTZ</span></li>
     </ul>
-    <p class="tnote">게시글 단위 — 캐릭터 정체성을 강화하는 사진 묶음.</p>
+    <p class="tnote">게시글 단위 — 캐릭터 정체성을 강화하는 사진 묶음. access_tier·unlock_cost는 현재 표시용이며 서버 해금·URL 보호는 후속 범위.</p>
   </div>
   <div class="tbl">
     <div class="tname">gallery_media <span class="status s-keep">유지</span></div>

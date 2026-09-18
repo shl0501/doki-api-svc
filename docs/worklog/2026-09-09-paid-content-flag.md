@@ -45,8 +45,8 @@ NULL) 를 더했다. 목록 응답(`GET /api/v1/shorts`, `GET /api/v1/characters
 - 되돌리기: `uv run alembic downgrade 079_video_chatting_status_check`. 어떤 게시물을 유료로
   표시했는지는 잃는다(전부 무료로 돌아간다). 결제 원장과는 무관하다 — 이 컬럼으로 돈이
   오가지 않는다.
-- `python scripts/llmwiki validate` 가 실패하지만 **이 변경 이전부터 실패한다**
-  (`llmwiki/raw/2026-07-15-chat-v1-1-bubble-split-task-1.md` 의 related_docs 가 없는 파일을
-  가리킨다). `uv run pytest` 는 643 통과 · 10 스킵으로 통과한다.
-- `docs/schema.sql` 은 갱신하지 않았다. 이미 055(`sort_order`)부터 뒤처져 있는 참조 문서라
-  이번 것만 넣으면 오히려 어긋난다.
+- 2026-09-18 최신 `main` 기준으로 마이그레이션 머지 head를 추가했고,
+  `docs/schema.sql`·`docs/erd.html`에 `sort_order`·`access_tier`·`unlock_cost`를 반영했다.
+- 병합 전 검증: `uv run pytest` 1,719 통과 · 117 스킵,
+  `python scripts/llmwiki validate` 통과,
+  `python scripts/sync-agent-skills --check` 통과.
