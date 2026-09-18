@@ -25,6 +25,12 @@ updated_at: "2026-09-14"
 ---
 # LLMWiki Maintenance Log
 
+## 2026-09-18 — Durable Payment Preparation and Outbox
+
+- [결제 사전등록과 메일 outbox 결정](raw/2026-09-18-payment-preparation-outbox.md)을 캡처하고 ADR-0021에 합성했다. DB와 PortOne 사이 중간 장애는 `PREPARING` 주문과 lease worker가 복구하며, 결제 확정·크레딧 지급·메일 outbox는 같은 DB transaction에서 커밋한다.
+- migration 081과 `docs/schema.sql`·`docs/erd.html`에 회원별 멱등성 키, 준비 재시도 필드, 범용 `outbox_event`를 반영했다. 대기 작업이나 준비 중 주문이 있으면 downgrade가 데이터를 버리지 못하게 막았다.
+- 검증: 기존 결제·관리자 API, 신규 멱등성·worker 테스트와 실제 PostgreSQL 임시 DB migration 왕복이 통과했다. 실제 PortOne 결제와 SES 메일은 운영 키·verified sender가 없어 검증하지 않았다.
+
 ## 2026-09-14 — Schema Review Fixes: Room Pair Unique, affinity_base, video_chatting.status
 
 - 심층 스키마 리뷰 지적 가운데 1·3·4번을 [원문 근거](raw/2026-09-14-schema-review-fixes-room-unique-affinity-status.md)로 캡처하고 `docs/schema.sql`의 077–079 부록과 `docs/erd.html`에 합성했다. 세 변경 모두 저장소가 이미 지키던 규약을 데이터 모델이 강제하게 만드는 작업이다.

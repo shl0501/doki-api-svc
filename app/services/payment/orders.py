@@ -23,6 +23,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from uuid import uuid4
 
 from sqlalchemy import select
@@ -60,8 +61,11 @@ async def create_order(
     member_id: int,
     package: CreditPackage,
     billing_key_id: int | None = None,
+    status: str = PAYMENT_READY,
+    idempotency_key: str | None = None,
+    expires_at: datetime | None = None,
 ) -> Payment:
-    """`READY` 상태의 주문 행을 만든다. 아직 포트원에는 아무것도 없다.
+    """주문 snapshot 행을 만든다. 아직 포트원에는 아무것도 없다.
 
     커밋하지 않는다 — 호출한 라우트가 커밋한다.
     """
@@ -74,7 +78,9 @@ async def create_order(
         credit_package_id=package.id,
         order_no=new_order_no(),
         provider=PROVIDER_PORTONE,
-        status=PAYMENT_READY,
+        status=status,
+        idempotency_key=idempotency_key,
+        expires_at=expires_at,
         currency=CURRENCY_KRW,
         amount=price,
         goods_name=goods_name_for(package),

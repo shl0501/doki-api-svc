@@ -216,6 +216,8 @@ def isolate_background_finalization(monkeypatch):
         async def stop(self):
             pass
     monkeypatch.setattr('app.main.FinalizationWorker', DisabledWorker)
+    monkeypatch.setattr('app.main.PaymentWorker', DisabledWorker)
+    monkeypatch.setattr('app.web_main.PaymentWorker', DisabledWorker)
 
 
 @pytest_asyncio.fixture

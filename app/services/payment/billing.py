@@ -51,7 +51,7 @@ from app.services.payment.complete import (
     payment_total,
     record_result,
 )
-from app.services.payment.orders import CURRENCY_KRW, create_order
+from app.services.payment.orders import CURRENCY_KRW, create_order, get_order
 from app.services.payment.portone.client import PortOneClient
 from app.services.payment.portone.errors import (
     PortOneApiError,
@@ -265,10 +265,13 @@ async def charge_with_billing_key(
         return payment
 
     try:
-        await finalize_paid(db, payment=payment, payload=detail, settings=settings)
+        locked = await get_order(db, order_id, lock=True)
+        if locked is None:
+            raise RuntimeError(f"payment disappeared: {order_id}")
+        await finalize_paid(db, payment=locked, payload=detail, settings=settings)
         await db.commit()
     except Exception:
         await db.rollback()
         await compensating_cancel(client, payment_id=order_id, reason="크레딧 적립 실패")
         raise
-    return payment
+    return locked

@@ -179,7 +179,9 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
         video_status["revision"],
         paid_content["revision"],
     }
-    assert _heads() == [paid_merge["revision"]]
+    payment_outbox = _migration("081_payment_outbox.py")
+    assert payment_outbox["down_revision"] == paid_merge["revision"]
+    assert _heads() == [payment_outbox["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

@@ -747,3 +747,45 @@ ALTER TABLE member_character DROP COLUMN affinity_base;
 ALTER TABLE video_chatting ALTER COLUMN status SET NOT NULL;
 ALTER TABLE video_chatting ADD CONSTRAINT ck_video_chatting_status
     CHECK (status IN ('requested', 'active', 'ended', 'declined'));
+
+-- Payment preparation recovery and external side-effect outbox (migration 081).
+ALTER TABLE payment ADD COLUMN idempotency_key VARCHAR(64);
+ALTER TABLE payment ADD COLUMN expires_at TIMESTAMPTZ;
+ALTER TABLE payment ADD COLUMN prepare_attempt_count INTEGER DEFAULT 0 NOT NULL;
+ALTER TABLE payment ADD COLUMN prepare_available_at TIMESTAMPTZ;
+ALTER TABLE payment ADD COLUMN prepare_claim_token UUID;
+ALTER TABLE payment ADD COLUMN prepare_claim_until TIMESTAMPTZ;
+ALTER TABLE payment ADD COLUMN prepare_last_error_code VARCHAR(64);
+ALTER TABLE payment ADD COLUMN portone_pre_registered_at TIMESTAMPTZ;
+CREATE UNIQUE INDEX uq_payment_member_idempotency_key
+    ON payment(member_id, idempotency_key);
+CREATE INDEX ix_payment_prepare_due ON payment(prepare_available_at, id);
+
+CREATE TABLE outbox_event (
+    id BIGSERIAL PRIMARY KEY,
+    event_type VARCHAR(100) NOT NULL,
+    aggregate_type VARCHAR(50) NOT NULL,
+    aggregate_id BIGINT NOT NULL,
+    deduplication_key VARCHAR(200) NOT NULL,
+    payload JSON NOT NULL,
+    status VARCHAR(20) DEFAULT 'PENDING' NOT NULL,
+    attempts INTEGER DEFAULT 0 NOT NULL,
+    available_at TIMESTAMPTZ DEFAULT now() NOT NULL,
+    lease_token UUID,
+    locked_at TIMESTAMPTZ,
+    locked_until TIMESTAMPTZ,
+    last_error TEXT,
+    provider_message_id VARCHAR(255),
+    created_at TIMESTAMPTZ DEFAULT now() NOT NULL,
+    delivered_at TIMESTAMPTZ,
+    CONSTRAINT uq_outbox_event_deduplication_key UNIQUE(deduplication_key),
+    CONSTRAINT ck_outbox_event_status
+        CHECK (status IN ('PENDING','PROCESSING','SENT','DEAD')),
+    CONSTRAINT ck_outbox_event_attempts CHECK (attempts >= 0),
+    CONSTRAINT ck_outbox_event_lease CHECK (
+        (lease_token IS NULL AND locked_until IS NULL) OR
+        (lease_token IS NOT NULL AND locked_until IS NOT NULL)
+    )
+);
+CREATE INDEX ix_outbox_event_due ON outbox_event(status, available_at, id);
+CREATE INDEX ix_outbox_event_expired_lease ON outbox_event(status, locked_until, id);

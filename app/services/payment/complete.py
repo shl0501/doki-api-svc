@@ -49,6 +49,7 @@ from app.models.credit.payment import (
     Payment,
 )
 from app.services.credit import grant_credits
+from app.services.payment.outbox import enqueue_payment_receipt_email
 from app.services.payment.portone.client import PortOneClient
 from app.services.payment.portone.errors import PortOneApiError, PortOneError
 from app.services.payment.orders import get_order
@@ -160,6 +161,7 @@ async def finalize_paid(
         bonus=int(payment.granted_bonus_credit or 0),
         bonus_expire_days=settings.credit_bonus_expire_days,
     )
+    await enqueue_payment_receipt_email(db, payment=payment)
     await db.flush()
     return payment
 
@@ -190,7 +192,9 @@ async def complete_payment(
     호출자가 사용자에게 사유를 보여 줘야 하기 때문이다. 예외는 "우리가 처리할 수
     없는 상황"(주문 없음·금액 불일치·통신 두절)에만 쓴다.
     """
-    payment = await get_order(db, order_id, lock=True)
+    # 조회 HTTP 동안 행 잠금과 DB connection을 잡지 않는다. 먼저 존재 여부만 보고
+    # transaction을 닫은 뒤 PortOne에 묻고, 결과를 적용할 때 다시 잠근다.
+    payment = await get_order(db, order_id)
     if payment is None:
         # 우리가 만들지 않은 주문번호다. 남의 장난이거나 다른 상점의 결제다.
         raise PaymentConflict(f"알 수 없는 주문번호다: {order_id}")
@@ -198,6 +202,8 @@ async def complete_payment(
     if payment.status == PAYMENT_PAID:
         await db.commit()
         return payment  # 같은 알림이 두 번 왔다. 이미 끝난 일이다.
+
+    await db.commit()
 
     try:
         payload = await client.get_payment(payment_id=order_id)
@@ -210,6 +216,12 @@ async def complete_payment(
         raise
 
     status = str(payload.get("status") or "")
+    payment = await get_order(db, order_id, lock=True)
+    if payment is None:
+        raise PaymentConflict(f"알 수 없는 주문번호다: {order_id}")
+    if payment.status == PAYMENT_PAID:
+        await db.commit()
+        return payment
 
     if status == PAYMENT_PAID:
         actual = payment_total(payload)
@@ -217,12 +229,13 @@ async def complete_payment(
         if actual != expected:
             # 사전등록(`pre-register`)이 막고 있어 여기까지 오면 안 되는 길이다.
             # 그래도 왔다면 받을 수 없는 돈이므로 되돌린다.
-            await compensating_cancel(
-                client, payment_id=order_id, reason="결제 금액 불일치"
-            )
             payment.status = PAYMENT_FAILED
             payment.result_msg = "결제 금액이 주문 금액과 다르다"
             await db.commit()
+            # 외부 취소 호출 동안 payment row lock/DB transaction을 잡지 않는다.
+            await compensating_cancel(
+                client, payment_id=order_id, reason="결제 금액 불일치"
+            )
             raise PaymentAmountMismatch(
                 f"order={order_id} paid={actual} expected={expected}"
             )

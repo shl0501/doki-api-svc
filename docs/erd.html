@@ -541,8 +541,24 @@ a { color: var(--accent); }
       <li><span class="cname">provider</span><span class="ctype">VARCHAR(50) — 'apple_iap'</span></li>
       <li><span class="cname">provider_payment_id</span><span class="ctype">VARCHAR(255) — IAP 트랜잭션 ID</span></li>
       <li><span class="cname">status / currency / amount</span><span class="ctype">VARCHAR / VARCHAR / INT</span></li>
+      <li><span class="cname">idempotency_key / expires_at</span><span class="ctype">VARCHAR(64) / TIMESTAMPTZ</span></li>
+      <li><span class="cname">prepare_*</span><span class="ctype">사전등록 재시도 시각·lease·오류</span></li>
     </ul>
-    <p class="tnote"><strong>provider_payment_id UNIQUE 권장</strong> — 중복 영수증 409 판정의 근거.</p>
+    <p class="tnote">회원별 멱등성 키가 주문 중복을 막고, <code>PREPARING</code> 행이 PortOne 사전등록 중간 장애를 복구합니다.</p>
+  </div>
+
+  <div class="tbl">
+    <div class="tname">outbox_event <span class="status s-new">081 추가</span></div>
+    <ul class="cols">
+      <li class="pk"><span class="cname">id</span><span class="ctype">BIGINT PK</span></li>
+      <li><span class="cname">event_type / aggregate</span><span class="ctype">외부 side effect 종류와 원인 엔터티</span></li>
+      <li><span class="cname">deduplication_key</span><span class="ctype">VARCHAR(200) UNIQUE</span></li>
+      <li><span class="cname">payload</span><span class="ctype">JSON</span></li>
+      <li><span class="cname">status / attempts / available_at</span><span class="ctype">재시도 상태</span></li>
+      <li><span class="cname">lease_token / locked_until</span><span class="ctype">다중 worker claim</span></li>
+      <li><span class="cname">provider_message_id / delivered_at</span><span class="ctype">공급자 수락 증거</span></li>
+    </ul>
+    <p class="tnote"><code>PAID</code>·크레딧 지급과 같은 트랜잭션에서 생성되고, 외부 메일 발송은 worker가 트랜잭션 밖에서 수행합니다.</p>
   </div>
 </div>
 

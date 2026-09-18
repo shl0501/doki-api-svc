@@ -21,9 +21,10 @@ POST 하지 않는다 — 클라이언트가 `/{order_id}/complete` 를 부르�
 from __future__ import annotations
 
 import logging
+from uuid import uuid4
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -47,15 +48,16 @@ from app.services.payment import (
     BillingKeyNotFound,
     PaymentAmountMismatch,
     PaymentConflict,
+    PaymentPrepareConflict,
     cancel_payment,
     charge_with_billing_key,
     complete_payment,
-    create_order,
     expire_billing_key,
     get_member_order,
     get_package,
     handle_webhook,
     list_billing_keys,
+    prepare_payment,
     register_billing_key,
 )
 from app.services.payment.portone.client import PortOneClient
@@ -268,6 +270,7 @@ async def portone_webhook(
 @router.post("/prepare", response_model=PreparePaymentResponse)
 async def prepare(
     body: PreparePaymentRequest,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     db: AsyncSession = Depends(get_db),
     member_id: int = Depends(get_required_member_id),
     client: PortOneClient = Depends(get_portone_client),
@@ -288,24 +291,30 @@ async def prepare(
     package = await get_package(db, body.credit_package_id)
     if package is None:
         raise HTTPException(status_code=404, detail="크레딧 패키지를 찾을 수 없습니다.")
+    request_key = (idempotency_key or uuid4().hex).strip()
+    if not request_key or len(request_key) > 64:
+        raise HTTPException(status_code=400, detail="Idempotency-Key가 올바르지 않습니다.")
     try:
-        payment = await create_order(db, member_id=member_id, package=package)
+        payment = await prepare_payment(
+            db,
+            client,
+            member_id=member_id,
+            package=package,
+            idempotency_key=request_key,
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
-    await db.commit()
+    except PaymentPrepareConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except PortOneTransportError:
+        raise HTTPException(status_code=502, detail="결제사와 통신하지 못했습니다.")
+    except PortOneApiError:
+        logger.exception("portone pre-register 실패")
+        raise HTTPException(status_code=502, detail="결제를 준비하지 못했습니다.")
 
     order_id = payment.order_no or ""
     amount = int(payment.amount or 0)
     currency = payment.currency or "KRW"
-    try:
-        await client.pre_register_payment(
-            payment_id=order_id, total_amount=amount, currency=currency
-        )
-    except PortOneTransportError:
-        raise HTTPException(status_code=502, detail="결제사와 통신하지 못했습니다.")
-    except PortOneApiError:
-        logger.exception("portone pre-register 실패 order=%s", order_id)
-        raise HTTPException(status_code=502, detail="결제를 준비하지 못했습니다.")
 
     buyer = (
         await db.execute(
