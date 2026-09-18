@@ -368,7 +368,9 @@ async def test_consumer_reclaims_expired_ack_without_reapplying_business_effects
         lifecycle.consume_completion_acks(db_session_factory, poll_seconds=0.01)
     )
     try:
-        await asyncio.wait_for(acknowledged.wait(), 0.5)
+        # ACK 순서를 검증하며 소요 시간은 계약이 아니다. 느린 CI PostgreSQL 러너에서
+        # 두 consumer의 세션 준비가 0.5초를 넘을 수 있어 다른 이벤트 안전망과 같이 5초로 둔다.
+        await asyncio.wait_for(acknowledged.wait(), 5)
     finally:
         consumer.cancel()
         ack_consumer.cancel()
@@ -423,7 +425,7 @@ async def test_completion_consumer_metrics_measure_success_after_capacity_releas
         lifecycle.consume_completion_acks(db_session_factory, poll_seconds=0.01)
     )
     try:
-        await asyncio.wait_for(ack_committed.wait(), 0.5)
+        await asyncio.wait_for(ack_committed.wait(), 5)
     finally:
         consumer.cancel()
         ack_consumer.cancel()
