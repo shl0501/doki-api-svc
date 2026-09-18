@@ -11,7 +11,9 @@ MAX_EVENT_BYTES = 16 * 1024
 COMMON = {'eventId','eventKind','schemaVersion','ownerId','runId','characterUid','chapterUid','stateVersion','committedAt'}
 GENERATION = {'jobId','attempt','turnNo','terminalEventId','outcome','canonicalResultRef','segmentCount'}
 FAILURE = {'errorCode','retryable','committedTurnNo'}
+ASSESSMENT = {'jobId','attempt','turnNo','affinity'}
 STATE = {'admissionClosed','status','turnLimit','usedTurns','assessedThroughTurn','cutoffTurn','contentRef'}
+KIND_FIELDS = {'GENERATION_TERMINAL': GENERATION, 'RUN_STATE': STATE, 'ASSESSMENT_READY': ASSESSMENT}
 
 
 def canonical_json(payload: dict) -> str:
@@ -39,10 +41,13 @@ class RunEventV1:
         if not isinstance(supplied_digest, str) or len(supplied_digest) != 64:
             raise ValueError('run event digest is required')
         kind = data.get('eventKind')
-        required = COMMON | (GENERATION if kind == 'GENERATION_TERMINAL' else STATE)
+        if kind not in KIND_FIELDS:
+            raise ValueError('unknown or missing run event fields')
         if kind == 'GENERATION_TERMINAL' and data.get('outcome') == 'FAILED':
-            required |= FAILURE
-        if kind not in {'GENERATION_TERMINAL', 'RUN_STATE'} or set(data) != required:
+            required = COMMON | GENERATION | FAILURE
+        else:
+            required = COMMON | KIND_FIELDS[kind]
+        if set(data) != required:
             raise ValueError('unknown or missing run event fields')
         if type(data['schemaVersion']) is not int or data['schemaVersion'] != 1:
             raise ValueError('unsupported schema version')
@@ -74,6 +79,32 @@ class RunEventV1:
             expected = {k: data[k] for k in ('ownerId','runId','jobId','attempt','terminalEventId')}
             if reference != (expected if has_result else None):
                 raise ValueError('canonical reference does not match event identity')
+        elif kind == 'ASSESSMENT_READY':
+            _identifier(data['jobId'], 'jobId')
+            for name in ('attempt','turnNo'):
+                _integer(data[name], name)
+            affinity = data['affinity']
+            if not isinstance(affinity, dict) or set(affinity) != {
+                'score','target','rulesVersion','categoryTotals','lastTurn',
+            }:
+                raise ValueError('unknown or missing affinity fields')
+            _integer(affinity['target'], 'target')
+            _identifier(affinity['rulesVersion'], 'rulesVersion')
+            if not isinstance(affinity['categoryTotals'], dict):
+                raise ValueError('categoryTotals must be an object')
+            for category, total in affinity['categoryTotals'].items():
+                _identifier(category, 'category')
+                _integer(total, 'category total')
+            last = affinity['lastTurn']
+            if last is not None:
+                if not isinstance(last, dict):
+                    raise ValueError('lastTurn must be an object or null')
+                _integer(last.get('turnNo'), 'lastTurn.turnNo')
+                if last['turnNo'] != data['turnNo']:
+                    raise ValueError('lastTurn does not match the assessed turn')
+            # score 는 여기서 못박지 않는다. 파서가 던지면 클레임 배치 전체가
+            # 전송 오류로 돌고 같은 이벤트를 영원히 다시 클레임한다 — 정수가 아닌
+            # 점수는 적용 경로에서 해당 이벤트만 격리한다(루프 보호).
         else:
             if type(data['admissionClosed']) is not bool:
                 raise ValueError('admissionClosed must be boolean')
