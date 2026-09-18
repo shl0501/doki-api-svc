@@ -51,6 +51,10 @@ class RelayContractState:
     terminal: bool = False
     allow_next_attempt: bool = False
     operation_kind: StreamOperationKind = StreamOperationKind.MESSAGE
+    # 이 턴의 번호. 알면 다른 턴의 프레임은 중계하지 않는다. run 단위 재생은 run 전체를
+    # 처음부터 흘리므로, 그대로 두면 오프닝(turnNo=0)이 이 턴의 첫 업무 이벤트 자리를
+    # 차지해 계약 검사에서 죽는다. 모르면(None) 예전처럼 프레임을 가리지 않는다.
+    expected_turn_no: int | None = None
 
 
 class UpstreamProtocolError(ValueError):

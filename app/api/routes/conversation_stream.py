@@ -108,6 +108,11 @@ def _relay_state_for(
     character_id: int,
     last_event_id: int = 0,
 ) -> _RelayState:
+    # 이 턴의 번호를 알면 다른 턴의 프레임을 중계하지 않는다. 재생은 run 단위라
+    # 오프닝(turnNo=0)과 앞선 턴들이 함께 흘러오고, 그 첫 프레임이 이 턴의 종류로
+    # 재단되는 계약 검사에서 죽는다. 원장이 커밋한 번호가 그 신원이다 — 오프닝은 0 이라
+    # 같은 규칙 하나로 덮인다. 아직 커밋 전(None)이면 가리지 않는다.
+    expected_turn_no = binding.committed_turn_no
     return _RelayState(
         contract=RelayContractState(
             generation_job_id=binding.generation_job_id,
@@ -116,6 +121,7 @@ def _relay_state_for(
             last_event_id=last_event_id,
             allow_next_attempt=binding.failure_retryable is True and binding.committed_turn_no is None,
             operation_kind=binding.operation_kind,
+            expected_turn_no=expected_turn_no,
         ),
         member_id=member_id,
         character_id=character_id,

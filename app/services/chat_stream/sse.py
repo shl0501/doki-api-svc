@@ -278,6 +278,11 @@ def normalize_public_frame(
 
     if frame.data is None:
         raise UpstreamProtocolError("event data must be a JSON object")
+    if not _belongs_to_expected_turn(state, frame.data):
+        # 남의 턴 프레임이다. run 단위 재생은 run 전체를 처음부터 흘리므로 오프닝과
+        # 다른 턴의 프레임이 섞여 온다. 계약 검사는 이 턴의 종류로 프레임을 재단하니,
+        # 남의 프레임을 그대로 넘기면 첫 프레임에서 죽는다.
+        return _ignored_frame(event, frame.event_id)
     data = _normalize_event_data(event, frame.data)
     _validate_operation_contract(state, event, data)
     generation_job_id = _required_string(data, "generationJobId")
@@ -409,6 +414,22 @@ def _is_ready_opening_seed(state: RelayContractState, event: str) -> bool:
         and state.attempt == 0
         and state.generation_job_id is None
     )
+
+
+def _belongs_to_expected_turn(
+    state: RelayContractState, frame_data: dict[str, object]
+) -> bool:
+    """이 프레임이 중계하려는 턴의 것인가.
+
+    재생은 run 단위인데 이 턴의 번호를 알면 다른 턴의 프레임을 걸러낸다. 알 수 없거나
+    `turnNo` 가 정수가 아니면 가리지 않는다 — 그 판정은 정규화가 맡는다.
+    """
+    if state.expected_turn_no is None:
+        return True
+    turn_no = frame_data.get("turnNo")
+    if isinstance(turn_no, bool) or not isinstance(turn_no, int):
+        return True
+    return turn_no == state.expected_turn_no
 
 
 def _execution_mode_of(data: dict[str, object]) -> GenerationExecutionMode | None:

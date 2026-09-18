@@ -208,6 +208,17 @@ def _assessment_ready(
     ).encode()
 
 
+def _opening_output_ready(
+    job_id: str = "job-opening", *, event_id: int = 1, text: str = "opening"
+) -> bytes:
+    """저작 첫 마디의 종단. run 단위 재생은 언제나 이 프레임부터 흘린다."""
+    return (
+        f'id: {event_id}\nevent: output_ready\ndata: {{"generationJobId":"{job_id}",'
+        f'"turnNo":0,"attempt":1,"segments":['
+        f'{{"segmentId":"segment-0","text":"{text}"}}]}}\n\n'
+    ).encode()
+
+
 def _relayed_chip(
     job_id: str = "job-1",
     *,
@@ -1275,6 +1286,47 @@ async def test_relaying_the_chip_writes_the_absolute_score_to_the_ledger(monkeyp
     # offset 은 통과한 챕터 목표의 합이다 — 정산만 더하고 칩은 건드리지 않는다.
     assert row.affinity_offset == 0
     assert row.affinity_stage_targets is None
+
+
+@pytest.mark.asyncio
+async def test_replay_skips_frames_of_other_turns(monkeypatch, maker):
+    """run 단위 재생이 흘리는 남의 턴 프레임은 이 턴의 것만 남기고 건너뛴다.
+
+    재생 업스트림은 run 전체를 처음부터 흘리므로 첫 프레임이 오프닝(turnNo=0)이다.
+    이 턴은 message 턴이라 계약 검사가 turnNo 0 을 거부하고, 그 예외가 연결을 닫아
+    칩까지 사라진다. 이 턴의 번호를 알면 그 프레임을 건너뛰어야 한다.
+    """
+    turn_id = await _seed_completed_turn(maker)
+    async with maker() as session:
+        turn = await session.get(ChatStreamTurn, turn_id)
+        assert turn is not None
+        turn.committed_turn_no = 1
+        await session.commit()
+
+    opening = _opening_output_ready("job-opening", event_id=1)
+    terminal = _output_ready("job-seeded", event_id=2, text="reply")
+    upstream = FakeUpstream(
+        [opening, terminal, _assessment_ready("job-seeded", event_id=3)]
+    )
+    monkeypatch.setenv("CHAT_STREAM_ASSESSMENT_GRACE_SECONDS", "0.5")
+    app, get_settings = _stream_app(
+        monkeypatch,
+        upstream=upstream,
+        capacity=StreamCapacity(limit=1),
+        session_factory=maker,
+    )
+    try:
+        response = await _request(
+            app,
+            "GET",
+            f"/api/v1/conversations/luna/turns/{turn_id}/events",
+        )
+    finally:
+        get_settings.cache_clear()
+
+    assert response.status_code == 200
+    # 오프닝 프레임은 사라지고 이 턴의 종단과 칩만 흐른다.
+    assert response.content == terminal + _relayed_chip("job-seeded", event_id=3)
 
 
 @pytest.mark.asyncio
