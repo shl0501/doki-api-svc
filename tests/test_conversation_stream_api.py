@@ -1245,16 +1245,25 @@ async def test_relay_waits_out_the_grace_for_a_chip_that_arrives_late(monkeypatc
 
 
 @pytest.mark.asyncio
-async def test_relaying_the_chip_writes_the_absolute_score_to_the_ledger(monkeypatch, maker):
-    """칩은 앱까지 가면서 동시에 원장에 남는다 — api-svc 가 점수의 원장이다.
+async def test_relaying_the_chip_does_not_write_the_ledger(monkeypatch, maker):
+    """칩 프레임은 그대로 흐르지만 GET 중계는 원장에 쓰지 않는다.
 
-    칩이 싣고 오는 `score` 를 그대로 쓴다. `target` 은 원장에 쓰지 않는다 — 칩
-    프레임에는 챕터 신원이 없어 `affinity_stage_targets` 의 키를 지어낼 수 없다.
+    칩 원장 반영은 이제 서버 인박스 경로(RunEventV1 ASSESSMENT_READY →
+    apply_run_event → apply_turn_chip)가 담당한다. GET 중계는 apply_turn_chip 을
+    호출하지 않고 칩을 앱까지 흘리기만 한다.
     """
     turn_id = await _seed_completed_turn(maker)
     terminal = _output_ready("job-seeded", event_id=2, text="reply")
     upstream = FakeUpstream(
         [terminal, _assessment_ready("job-seeded", event_id=3, turn_no=1, score=42)]
+    )
+    apply_calls = []
+
+    async def _record_apply(*args, **kwargs):
+        apply_calls.append((args, kwargs))
+
+    monkeypatch.setattr(
+        "app.services.character.affinity_ledger.apply_turn_chip", _record_apply
     )
     monkeypatch.setenv("CHAT_STREAM_ASSESSMENT_GRACE_SECONDS", "0.5")
     app, get_settings = _stream_app(
@@ -1274,18 +1283,15 @@ async def test_relaying_the_chip_writes_the_absolute_score_to_the_ledger(monkeyp
 
     assert response.status_code == 200
     assert response.content == terminal + _relayed_chip("job-seeded", event_id=3)
+    assert apply_calls == []
 
     async with maker() as db:
         row = await db.scalar(
             select(MemberCharacter).where(MemberCharacter.member_id == 42)
         )
     assert row is not None
-    assert row.affinity_score == 42
-    assert row.affinity_last_turn == 1
-    assert row.affinity_run_id == "run-seeded"
-    # offset 은 통과한 챕터 목표의 합이다 — 정산만 더하고 칩은 건드리지 않는다.
-    assert row.affinity_offset == 0
-    assert row.affinity_stage_targets is None
+    assert row.affinity_score == 0
+    assert row.affinity_last_turn is None
 
 
 @pytest.mark.asyncio
@@ -1330,18 +1336,21 @@ async def test_replay_skips_frames_of_other_turns(monkeypatch, maker):
 
 
 @pytest.mark.asyncio
-async def test_a_ledger_write_failure_still_relays_the_chip(monkeypatch, maker):
-    """원장 쓰기가 죽어도 칩은 앱까지 간다. 실패는 로그로만 남는다."""
+async def test_late_chip_relay_does_not_write_the_ledger(monkeypatch, maker):
+    """유예로 늦게 흘린 칩도 중계만 하고 원장에 쓰지 않는다."""
     turn_id = await _seed_completed_turn(maker)
     terminal = _output_ready("job-seeded", event_id=2, text="reply")
+    chip = _assessment_ready("job-seeded", event_id=3)
 
-    async def _broken_ledger(*args, **kwargs):
-        raise RuntimeError("ledger unavailable")
+    apply_calls = []
+
+    async def _record_apply(*args, **kwargs):
+        apply_calls.append((args, kwargs))
 
     monkeypatch.setattr(
-        "app.services.character.affinity_ledger.apply_turn_chip", _broken_ledger
+        "app.services.character.affinity_ledger.apply_turn_chip", _record_apply
     )
-    upstream = FakeUpstream([terminal, _assessment_ready("job-seeded", event_id=3)])
+    upstream = FakeUpstream([terminal, chip], stream_type=DelayedTailStream)
     monkeypatch.setenv("CHAT_STREAM_ASSESSMENT_GRACE_SECONDS", "0.5")
     app, get_settings = _stream_app(
         monkeypatch,
@@ -1360,6 +1369,7 @@ async def test_a_ledger_write_failure_still_relays_the_chip(monkeypatch, maker):
 
     assert response.status_code == 200
     assert response.content == terminal + _relayed_chip("job-seeded", event_id=3)
+    assert apply_calls == []
 
     async with maker() as db:
         row = await db.scalar(
