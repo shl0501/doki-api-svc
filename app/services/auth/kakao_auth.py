@@ -11,6 +11,8 @@ KAKAO_TOKEN_URL = "https://kauth.kakao.com/oauth/token"
 AUTH_FAILED_MESSAGE = "Authentication failed"
 KAKAO_CODE_EXPIRED_MESSAGE = "카카오 인증이 만료되었거나 이미 처리되었습니다. 다시 로그인해 주세요."
 KAKAO_CONFIGURATION_MESSAGE = "카카오 로그인 설정에 문제가 있습니다. 잠시 후 다시 시도해 주세요."
+KAKAO_TOKEN_FAILURE_MESSAGE = "카카오 토큰 발급에 실패했습니다."
+KAKAO_PROFILE_FAILURE_MESSAGE = "카카오 사용자 정보를 확인하지 못했습니다."
 
 
 def _raise_auth_failed(reason: str, *, public_message: str | None = None) -> None:
@@ -66,7 +68,11 @@ async def exchange_kakao_authorization_code(code: str, redirect_uri: str) -> str
             _raise_auth_failed(reason, public_message=KAKAO_CODE_EXPIRED_MESSAGE)
         if kakao_code in {"KOE010", "KOE101"}:
             _raise_auth_failed(reason, public_message=KAKAO_CONFIGURATION_MESSAGE)
-        _raise_auth_failed(reason)
+        safe_code = kakao_code if isinstance(kakao_code, str) and kakao_code.startswith("KOE") else None
+        public_message = KAKAO_TOKEN_FAILURE_MESSAGE
+        if safe_code:
+            public_message = f"{public_message} ({safe_code})"
+        _raise_auth_failed(reason, public_message=public_message)
 
     try:
         data = response.json()
@@ -98,7 +104,10 @@ async def verify_kakao_access_token(access_token: str) -> Dict[str, Any]:
         _raise_auth_failed(f"Kakao API unreachable: {type(error).__name__}: {error}")
 
     if response.status_code != 200:
-        _raise_auth_failed(f"Kakao token invalid: status={response.status_code}")
+        _raise_auth_failed(
+            f"Kakao token invalid: status={response.status_code}",
+            public_message=f"{KAKAO_PROFILE_FAILURE_MESSAGE} (HTTP {response.status_code})",
+        )
 
     try:
         data = response.json()
@@ -107,7 +116,10 @@ async def verify_kakao_access_token(access_token: str) -> Dict[str, Any]:
 
     kakao_id = data.get("id")
     if not kakao_id:
-        _raise_auth_failed("Kakao response missing id")
+        _raise_auth_failed(
+            "Kakao response missing id",
+            public_message=KAKAO_PROFILE_FAILURE_MESSAGE,
+        )
 
     account = data.get("kakao_account") or {}
     profile = account.get("profile") or {}
