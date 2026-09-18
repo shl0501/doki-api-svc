@@ -160,6 +160,10 @@ async def finalize_paid(
         paid=int(payment.granted_paid_credit or 0),
         bonus=int(payment.granted_bonus_credit or 0),
         bonus_expire_days=settings.credit_bonus_expire_days,
+        reason=f"결제 적립: {payment.goods_name or payment.order_no}",
+        reference_type="payment",
+        reference_id=payment.id,
+        idempotency_key=f"payment:{payment.id}:grant",
     )
     await enqueue_payment_receipt_email(db, payment=payment)
     await db.flush()

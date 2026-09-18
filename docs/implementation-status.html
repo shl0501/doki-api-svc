@@ -199,10 +199,11 @@ footer { margin-top: 52px; padding-top: 18px; border-top: 1px solid var(--border
 </div>
 
 <div class="epgroup">
-  <div class="gh"><span class="dot" style="background:#2563EB"></span><span class="gt">크레딧 · 결제</span><span class="gc">3 라우트(조회만)</span></div>
+  <div class="gh"><span class="dot" style="background:#2563EB"></span><span class="gt">크레딧 · 결제</span><span class="gc">조회 + 콘텐츠 구매</span></div>
   <div class="eprow"><span class="m m-get">GET</span><span class="path">/api/v1/members/me/credits<small>잔액(total·paid·free, 지갑 없으면 0)</small></span><span class="pill p-done">구현</span></div>
   <div class="eprow"><span class="m m-get">GET</span><span class="path">/api/v1/credits/packages<small>충전 패키지 목록(공개)</small></span><span class="pill p-done">구현</span></div>
   <div class="eprow"><span class="m m-get">GET</span><span class="path">/api/v1/members/me/payments<small>충전·사용 내역</small></span><span class="pill p-done">구현</span></div>
+  <div class="eprow"><span class="m m-post">POST</span><span class="path">/api/v1/products/{id}/purchase<small>멱등 크레딧 차감 + 쇼츠 권한 부여</small></span><span class="pill p-done">구현</span></div>
 </div>
 
 <div class="epgroup">

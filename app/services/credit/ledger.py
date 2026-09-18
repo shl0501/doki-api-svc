@@ -22,12 +22,13 @@ from __future__ import annotations
 import logging
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import select
+from sqlalchemy import case, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.credit.credit_history import CreditHistory
 from app.models.credit.credit_lot import CreditLot
+from app.models.credit.credit_lot_movement import CreditLotMovement
 from app.models.credit.user_credit import UserCredit
 
 logger = logging.getLogger(__name__)
@@ -39,6 +40,15 @@ LOT_FREE = "free"
 
 TX_CHARGE = "충전"
 TX_REFUND = "환불"
+TX_SPEND = "사용"
+TX_EXPIRE = "만료"
+
+
+class InsufficientCredit(ValueError):
+    def __init__(self, *, required: int, available: int):
+        super().__init__("크레딧이 부족합니다.")
+        self.required = required
+        self.available = available
 
 
 async def _locked_user_credit(db: AsyncSession, member_id: int) -> UserCredit:
@@ -85,6 +95,10 @@ async def grant_credits(
     transaction_type: str = TX_CHARGE,
     bonus_expire_days: int = 0,
     now: datetime | None = None,
+    reason: str | None = None,
+    reference_type: str | None = None,
+    reference_id: int | None = None,
+    idempotency_key: str | None = None,
 ) -> CreditHistory:
     """유상 `paid` 개와 무상 `bonus` 개를 적립한다.
 
@@ -102,28 +116,29 @@ async def grant_credits(
     moment = now or datetime.now(timezone.utc)
     user_credit = await _locked_user_credit(db, member_id)
 
+    lots: list[tuple[CreditLot, int]] = []
     if paid:
-        db.add(
-            CreditLot(
-                user_credit_id=user_credit.id,
-                credit_type=LOT_PAID,
-                initial_amount=paid,
-                remaining_amount=paid,
-                expires_at=None,
-            )
+        paid_lot = CreditLot(
+            user_credit_id=user_credit.id,
+            credit_type=LOT_PAID,
+            initial_amount=paid,
+            remaining_amount=paid,
+            expires_at=None,
         )
+        db.add(paid_lot)
+        lots.append((paid_lot, paid))
     if bonus:
-        db.add(
-            CreditLot(
-                user_credit_id=user_credit.id,
-                credit_type=LOT_FREE,
-                initial_amount=bonus,
-                remaining_amount=bonus,
-                expires_at=(
-                    moment + timedelta(days=bonus_expire_days) if bonus_expire_days else None
-                ),
-            )
+        free_lot = CreditLot(
+            user_credit_id=user_credit.id,
+            credit_type=LOT_FREE,
+            initial_amount=bonus,
+            remaining_amount=bonus,
+            expires_at=(
+                moment + timedelta(days=bonus_expire_days) if bonus_expire_days else None
+            ),
         )
+        db.add(free_lot)
+        lots.append((free_lot, bonus))
 
     user_credit.paid_credit = int(user_credit.paid_credit or 0) + paid
     user_credit.free_credit = int(user_credit.free_credit or 0) + bonus
@@ -138,23 +153,218 @@ async def grant_credits(
         free_amount=bonus,
         paid_balance_after=user_credit.paid_credit,
         free_balance_after=user_credit.free_credit,
+        reason=reason,
+        reference_type=reference_type,
+        reference_id=reference_id,
+        idempotency_key=idempotency_key,
     )
     db.add(history)
+    await db.flush()
+    for lot, amount in lots:
+        db.add(
+            CreditLotMovement(
+                credit_history_id=history.id,
+                credit_lot_id=lot.id,
+                amount_delta=amount,
+            )
+        )
     await db.flush()
     return history
 
 
+async def _record_expired_free_lots(
+    db: AsyncSession,
+    *,
+    user_credit: UserCredit,
+    member_id: int,
+    now: datetime,
+) -> CreditHistory | None:
+    """이미 만료된 무료 lot을 잔액과 원장에서 함께 제거한다.
+
+    잔액 조회 worker가 늦어도 구매 시점에는 반드시 실행된다. 그래서 만료된 무료
+    크레딧으로 결제하는 틈이 생기지 않는다.
+    """
+    lots = list(
+        await db.scalars(
+            select(CreditLot)
+            .where(
+                CreditLot.user_credit_id == user_credit.id,
+                CreditLot.credit_type == LOT_FREE,
+                CreditLot.remaining_amount > 0,
+                CreditLot.expires_at.is_not(None),
+                CreditLot.expires_at <= now,
+            )
+            .order_by(CreditLot.expires_at, CreditLot.id)
+            .with_for_update()
+        )
+    )
+    expired_lot_amounts = [(lot, int(lot.remaining_amount)) for lot in lots]
+    expired = sum(amount for _, amount in expired_lot_amounts)
+    if not expired:
+        return None
+    if int(user_credit.free_credit) < expired:
+        raise RuntimeError("credit lot total exceeds cached free balance")
+
+    for lot, _ in expired_lot_amounts:
+        lot.remaining_amount = 0
+    user_credit.free_credit -= expired
+    _sync_total(user_credit)
+    history = CreditHistory(
+        member_id=member_id,
+        user_credit_id=user_credit.id,
+        transaction_type=TX_EXPIRE,
+        change_amount=-expired,
+        paid_amount=0,
+        free_amount=-expired,
+        paid_balance_after=user_credit.paid_credit,
+        free_balance_after=user_credit.free_credit,
+        reason="무료 크레딧 유효기간 만료",
+        reference_type="credit_expiry",
+    )
+    db.add(history)
+    await db.flush()
+    for lot, amount in expired_lot_amounts:
+        db.add(
+            CreditLotMovement(
+                credit_history_id=history.id,
+                credit_lot_id=lot.id,
+                amount_delta=-amount,
+            )
+        )
+    await db.flush()
+    return history
+
+
+async def settle_expired_credits(
+    db: AsyncSession,
+    *,
+    member_id: int,
+    now: datetime | None = None,
+    create_wallet: bool = True,
+) -> tuple[UserCredit | None, CreditHistory | None]:
+    wallet = (
+        await _locked_user_credit(db, member_id)
+        if create_wallet
+        else await db.scalar(
+            select(UserCredit)
+            .where(UserCredit.user_id == member_id)
+            .with_for_update()
+        )
+    )
+    if wallet is None:
+        return None, None
+    history = await _record_expired_free_lots(
+        db, user_credit=wallet, member_id=member_id, now=now or datetime.now(timezone.utc)
+    )
+    return wallet, history
+
+
+async def spend_credits(
+    db: AsyncSession,
+    *,
+    member_id: int,
+    amount: int,
+    transaction_type: str = TX_SPEND,
+    reason: str | None = None,
+    reference_type: str | None = None,
+    reference_id: int | None = None,
+    idempotency_key: str | None = None,
+    now: datetime | None = None,
+) -> tuple[CreditHistory, int, int]:
+    """무료(만료 임박순) 다음 유료(FIFO) 순으로 소비한다."""
+    if amount <= 0:
+        raise ValueError("spend amount must be positive")
+    moment = now or datetime.now(timezone.utc)
+    wallet = await _locked_user_credit(db, member_id)
+    await _record_expired_free_lots(
+        db, user_credit=wallet, member_id=member_id, now=moment
+    )
+    available = int(wallet.total_credit)
+    if available < amount:
+        raise InsufficientCredit(required=amount, available=available)
+
+    lots = list(
+        await db.scalars(
+            select(CreditLot)
+            .where(
+                CreditLot.user_credit_id == wallet.id,
+                CreditLot.remaining_amount > 0,
+                (
+                    (CreditLot.credit_type == LOT_PAID)
+                    | (CreditLot.expires_at.is_(None))
+                    | (CreditLot.expires_at > moment)
+                ),
+            )
+            .order_by(
+                case((CreditLot.credit_type == LOT_FREE, 0), else_=1),
+                case((CreditLot.expires_at.is_(None), 1), else_=0),
+                CreditLot.expires_at,
+                CreditLot.id,
+            )
+            .with_for_update()
+        )
+    )
+    remaining = amount
+    used: list[tuple[CreditLot, int]] = []
+    spent_free = 0
+    spent_paid = 0
+    for lot in lots:
+        if remaining == 0:
+            break
+        take = min(int(lot.remaining_amount), remaining)
+        lot.remaining_amount -= take
+        remaining -= take
+        used.append((lot, take))
+        if lot.credit_type == LOT_FREE:
+            spent_free += take
+        else:
+            spent_paid += take
+    if remaining:
+        # 캐시 잔액과 lot 합계가 다르면 임의로 음수를 만들지 않고 거래를 멈춘다.
+        raise RuntimeError("credit lot total is lower than cached balance")
+
+    wallet.free_credit -= spent_free
+    wallet.paid_credit -= spent_paid
+    _sync_total(wallet)
+    history = CreditHistory(
+        member_id=member_id,
+        user_credit_id=wallet.id,
+        transaction_type=transaction_type,
+        change_amount=-amount,
+        paid_amount=-spent_paid,
+        free_amount=-spent_free,
+        paid_balance_after=wallet.paid_credit,
+        free_balance_after=wallet.free_credit,
+        reason=reason,
+        reference_type=reference_type,
+        reference_id=reference_id,
+        idempotency_key=idempotency_key,
+    )
+    db.add(history)
+    await db.flush()
+    for lot, take in used:
+        db.add(
+            CreditLotMovement(
+                credit_history_id=history.id,
+                credit_lot_id=lot.id,
+                amount_delta=-take,
+            )
+        )
+    await db.flush()
+    return history, spent_paid, spent_free
+
+
 async def _drain_lots(
     db: AsyncSession, user_credit_id: int, credit_type: str, amount: int
-) -> int:
+) -> tuple[int, list[tuple[CreditLot, int]]]:
     """`credit_type` lot 에서 최대 `amount` 개를 덜어내고 실제로 덜어낸 수를 낸다.
 
     **늦게 받은 것부터** 깎는다(후입선출). 환불은 방금 산 것을 무르는 일이므로
     방금 들어온 lot 을 되돌리는 게 맞다. 소비는 반대로 먼저 받은 것·먼저 만료되는
-    것부터 쓰는 게 맞지만, 소비는 아직 이 코드베이스에 없다.
+    것부터 쓴다(`spend_credits`).
     """
     if amount <= 0:
-        return 0
+        return 0, []
     lots = list(
         await db.scalars(
             select(CreditLot)
@@ -168,13 +378,15 @@ async def _drain_lots(
         )
     )
     drained = 0
+    changes: list[tuple[CreditLot, int]] = []
     for lot in lots:
         if drained >= amount:
             break
         take = min(int(lot.remaining_amount or 0), amount - drained)
         lot.remaining_amount = int(lot.remaining_amount or 0) - take
         drained += take
-    return drained
+        changes.append((lot, take))
+    return drained, changes
 
 
 async def revoke_credits(
@@ -184,6 +396,9 @@ async def revoke_credits(
     paid: int,
     bonus: int,
     transaction_type: str = TX_REFUND,
+    reason: str | None = None,
+    reference_type: str | None = None,
+    reference_id: int | None = None,
 ) -> tuple[CreditHistory | None, int, int]:
     """적립했던 크레딧을 되돌린다. `(내역, 회수한 유상, 회수한 무상)` 을 낸다.
 
@@ -196,13 +411,14 @@ async def revoke_credits(
     """
     user_credit = await _locked_user_credit(db, member_id)
 
-    took_paid = await _drain_lots(db, user_credit.id, LOT_PAID, paid)
-    took_bonus = await _drain_lots(db, user_credit.id, LOT_FREE, bonus)
+    took_paid, paid_changes = await _drain_lots(db, user_credit.id, LOT_PAID, paid)
+    took_bonus, bonus_changes = await _drain_lots(db, user_credit.id, LOT_FREE, bonus)
 
-    # lot 합계보다 user_credit 이 적을 수도 있다(과거 데이터·수기 조정). 잔액 쪽도
-    # 각자 0 에서 멈춘다.
-    took_paid = min(took_paid, int(user_credit.paid_credit or 0))
-    took_bonus = min(took_bonus, int(user_credit.free_credit or 0))
+    # DB CHECK는 wallet 내부 합계만 보장하고 lot 합계까지는 보지 못한다. lot이 wallet보다
+    # 많다면 일부만 조용히 고치지 않는다. 호출자 transaction을 실패시켜 운영 점검 대상으로
+    # 남긴다.
+    if took_paid > int(user_credit.paid_credit) or took_bonus > int(user_credit.free_credit):
+        raise RuntimeError("credit lot total exceeds cached balance")
 
     if took_paid < paid or took_bonus < bonus:
         logger.warning(
@@ -232,7 +448,19 @@ async def revoke_credits(
         free_amount=-took_bonus,
         paid_balance_after=user_credit.paid_credit,
         free_balance_after=user_credit.free_credit,
+        reason=reason,
+        reference_type=reference_type,
+        reference_id=reference_id,
     )
     db.add(history)
+    await db.flush()
+    for lot, amount in paid_changes + bonus_changes:
+        db.add(
+            CreditLotMovement(
+                credit_history_id=history.id,
+                credit_lot_id=lot.id,
+                amount_delta=-amount,
+            )
+        )
     await db.flush()
     return history, took_paid, took_bonus

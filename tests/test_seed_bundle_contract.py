@@ -172,6 +172,20 @@ def test_seed_bundle_declares_the_final_catalog_revision_and_table_order() -> No
     assert TERMS_TABLE not in bundle["table_order"]
 
 
+def test_seed_bundle_contains_one_chargeable_credit_package() -> None:
+    packages = _records(_bundle()["tables"]["credit_package"])
+    chargeable = [row for row in packages if int(row["price"] or 0) > 0]
+
+    assert chargeable == [
+        {
+            "id": 5,
+            "paid_credit": 100,
+            "bonus_credit": 10,
+            "price": 1000,
+        }
+    ]
+
+
 def test_seed_bundle_preserves_canonical_character_identities_and_activation() -> None:
     records = _records(_bundle()["tables"]["character"])
 

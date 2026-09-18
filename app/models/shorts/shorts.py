@@ -48,18 +48,15 @@ class Shorts(Base):
     #: 기본값이 free 라 기존 쇼츠는 전부 무료로 남는다 — 컬럼이 생겼다고 이미 올라간
     #: 편이 잠기면 안 된다.
     #:
-    #: 여기까지는 **표시**만이다. 실제로 잠그고 크레딧을 받는 흐름(해금 기록)은 아직
-    #: 없다 — 사진의 `member_photo_unlock` 에 해당하는 표가 쇼츠·갤러리에는 없으므로,
-    #: 이 값만 보고 원본 URL 을 숨기면 푼 사람도 다시 잠긴다. 그래서 응답의 URL 은
-    #: 지금도 그대로 나가고, 가림은 클라이언트가 한다.
+    #: 실제 가격과 권한은 product/product_shorts/member_shorts_entitlement가 관리한다.
+    #: paid인데 권한이 없으면 서버가 원본 URL을 숨긴다.
     access_tier: Mapped[str] = mapped_column(
         String(20),
         nullable=False,
         default=ContentAccessTier.DEFAULT,
         server_default=ContentAccessTier.DEFAULT,
     )
-    #: 해금에 드는 크레딧. free 면 NULL 이다. 값이 있으면 앱이 자물쇠 옆에 이 숫자를
-    #: 띄운다. 나중에 해금이 붙어도 차감 금액은 그때 기록에 따로 남긴다(사진과 같다).
+    #: 과거 클라이언트·관리 화면 호환용 표시값. 실제 차감액은 product.credit_price다.
     unlock_cost: Mapped[Optional[int]] = mapped_column(Integer)
     caption: Mapped[Optional[str]] = mapped_column(Text)
     sound: Mapped[Optional[str]] = mapped_column(String(255))

@@ -462,7 +462,7 @@ a { color: var(--accent); }
       <li class="added"><span class="cname">comment_count</span><span class="ctype">INT DEFAULT 0</span></li>
       <li class="added"><span class="cname">created_at</span><span class="ctype">TIMESTAMPTZ</span></li>
     </ul>
-    <p class="tnote"><code>comment_count</code>는 집계값만 — <strong>댓글 테이블은 2차 범위</strong>. like_count는 shorts_like 집계의 캐시. access_tier·unlock_cost는 현재 표시용이며 서버 해금·URL 보호는 후속 범위.</p>
+    <p class="tnote"><code>comment_count</code>는 집계값만 — <strong>댓글 테이블은 2차 범위</strong>. like_count는 shorts_like 집계의 캐시. 실제 가격은 product가 정본이며, paid 원본 URL은 member_shorts_entitlement가 없으면 서버가 숨깁니다.</p>
   </div>
 
   <div class="tbl is-new">
@@ -478,7 +478,7 @@ a { color: var(--accent); }
 
 <!-- ═══════ 5. 크레딧 · 결제 ═══════ -->
 <h2><span class="section-no">5</span>크레딧 · 결제 Credit / Payment</h2>
-<p class="section-sub">변경 없음 — API 명세(잔액·패키지·구매·내역·차감) 커버가 확인된 도메인입니다. 잔액의 단일 진실 원천은 서버의 이 테이블들입니다.</p>
+<p class="section-sub">migration 082에서 상품·구매·권한과 lot 이동 감사를 추가했습니다. 잔액·lot·내역·권한 부여는 한 DB transaction으로 움직입니다.</p>
 
 <div class="erd-grid">
   <div class="tbl">
@@ -486,11 +486,11 @@ a { color: var(--accent); }
     <ul class="cols">
       <li class="pk"><span class="cname">id</span><span class="ctype">BIGINT PK</span></li>
       <li class="fk"><span class="cname">user_id</span><span class="ctype">FK → member.id · CASCADE</span></li>
-      <li><span class="cname">paid_credit</span><span class="ctype">INT</span></li>
-      <li><span class="cname">free_credit</span><span class="ctype">INT</span></li>
-      <li><span class="cname">total_credit</span><span class="ctype">INT</span></li>
+      <li><span class="cname">paid_credit</span><span class="ctype">INT NOT NULL CHECK ≥ 0</span></li>
+      <li><span class="cname">free_credit</span><span class="ctype">INT NOT NULL CHECK ≥ 0</span></li>
+      <li><span class="cname">total_credit</span><span class="ctype">INT = paid + free</span></li>
     </ul>
-    <p class="tnote"><code>GET /members/me/credits</code>의 원천. 유료/무료 분리 관리.</p>
+    <p class="tnote"><code>GET /members/me/credits</code>의 캐시. 회원별 UNIQUE, 음수와 합계 불일치는 DB CHECK가 거부합니다.</p>
   </div>
 
   <div class="tbl">
@@ -503,7 +503,7 @@ a { color: var(--accent); }
       <li><span class="cname">remaining_amount</span><span class="ctype">INT</span></li>
       <li><span class="cname">expires_at</span><span class="ctype">TIMESTAMPTZ</span></li>
     </ul>
-    <p class="tnote">적립 단위(로트)별 만료 관리 — 선입선출 차감의 기반.</p>
+    <p class="tnote">적립 단위별 만료 관리. 무료는 만료 임박순, 유료는 FIFO로 소비합니다.</p>
   </div>
 
   <div class="tbl">
@@ -516,8 +516,54 @@ a { color: var(--accent); }
       <li><span class="cname">change_amount</span><span class="ctype">INT</span></li>
       <li><span class="cname">paid_amount / free_amount</span><span class="ctype">INT</span></li>
       <li><span class="cname">paid_balance_after / free_balance_after</span><span class="ctype">INT</span></li>
+      <li class="added"><span class="cname">reason / reference_type / reference_id</span><span class="ctype">감사 사유·원인</span></li>
+      <li class="added"><span class="cname">idempotency_key / created_at</span><span class="ctype">중복 방지·발생 시각</span></li>
     </ul>
-    <p class="tnote">채팅·통화 차감 기록 포함 — <code>GET /me/payments</code>의 사용 내역 원천.</p>
+    <p class="tnote">충전·사용·만료·환불의 원장. 회원별 idempotency key가 같은 사건의 중복 기록을 막습니다.</p>
+  </div>
+
+  <div class="tbl is-new">
+    <div class="tname">credit_lot_movement <span class="status s-new">082 추가</span></div>
+    <ul class="cols">
+      <li class="pk"><span class="cname">id</span><span class="ctype">BIGINT PK</span></li>
+      <li class="fk"><span class="cname">credit_history_id</span><span class="ctype">FK → credit_history.id</span></li>
+      <li class="fk"><span class="cname">credit_lot_id</span><span class="ctype">FK → credit_lot.id</span></li>
+      <li><span class="cname">amount_delta</span><span class="ctype">INT NOT NULL, 0 금지</span></li>
+    </ul>
+    <p class="tnote">소비·만료·환불이 어느 무료/유료 lot을 움직였는지 역추적합니다.</p>
+  </div>
+
+  <div class="tbl is-new">
+    <div class="tname">product / product_shorts <span class="status s-new">082 추가</span></div>
+    <ul class="cols">
+      <li class="pk"><span class="cname">product.id / code</span><span class="ctype">PK / UNIQUE</span></li>
+      <li><span class="cname">credit_price / price_version</span><span class="ctype">INT &gt; 0</span></li>
+      <li><span class="cname">is_active / available_*</span><span class="ctype">판매 상태·기간</span></li>
+      <li class="fk"><span class="cname">product_shorts</span><span class="ctype">product ↔ shorts</span></li>
+    </ul>
+    <p class="tnote">상품이 실제 가격의 정본입니다. 한 상품은 여러 쇼츠를 묶을 수 있고 쇼츠당 primary offer는 하나입니다.</p>
+  </div>
+
+  <div class="tbl is-new">
+    <div class="tname">member_product_purchase <span class="status s-new">082 추가</span></div>
+    <ul class="cols">
+      <li class="pk"><span class="cname">id</span><span class="ctype">BIGINT PK</span></li>
+      <li class="fk"><span class="cname">member_id / product_id</span><span class="ctype">FK</span></li>
+      <li class="fk"><span class="cname">credit_history_id</span><span class="ctype">FK UNIQUE</span></li>
+      <li><span class="cname">idempotency_key</span><span class="ctype">회원 범위 UNIQUE</span></li>
+      <li><span class="cname">price snapshot / spent split</span><span class="ctype">구매 당시 가격·유/무료 사용량</span></li>
+    </ul>
+    <p class="tnote">가격 변경 뒤에도 구매 당시 금액을 보존하고, 버튼 재시도는 같은 구매로 수렴합니다.</p>
+  </div>
+
+  <div class="tbl is-new">
+    <div class="tname">member_shorts_entitlement <span class="status s-new">082 추가</span></div>
+    <ul class="cols">
+      <li class="pk"><span class="cname">id</span><span class="ctype">BIGINT PK</span></li>
+      <li class="fk"><span class="cname">member_id / shorts_id / purchase_id</span><span class="ctype">FK</span></li>
+      <li><span class="cname">granted_at / revoked_at</span><span class="ctype">TIMESTAMPTZ</span></li>
+    </ul>
+    <p class="tnote">활성 권한이 있을 때만 paid 쇼츠의 원본 URL과 variants를 응답합니다.</p>
   </div>
 
   <div class="tbl">

@@ -10,7 +10,7 @@ from app.api.schemas.credit import (
     PaymentRow,
 )
 from app.db.session import get_db
-from app.services.credit import get_balance, list_packages, list_payments
+from app.services.credit import list_packages, list_payments, settle_expired_credits
 
 router = APIRouter(prefix="/api/v1", tags=["credits"])
 
@@ -20,8 +20,17 @@ async def credits_balance(
     db: AsyncSession = Depends(get_db),
     member_id: int = Depends(get_required_member_id),
 ):
-    total, paid, free = await get_balance(db, member_id)
-    return BalanceResponse(balance=total, paid_credit=paid, free_credit=free)
+    wallet, _ = await settle_expired_credits(
+        db, member_id=member_id, create_wallet=False
+    )
+    if wallet is None:
+        return BalanceResponse(balance=0, paid_credit=0, free_credit=0)
+    await db.commit()
+    return BalanceResponse(
+        balance=wallet.total_credit,
+        paid_credit=wallet.paid_credit,
+        free_credit=wallet.free_credit,
+    )
 
 
 @router.get("/credits/packages", response_model=PackageListResponse)

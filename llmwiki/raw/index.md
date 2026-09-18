@@ -9,7 +9,7 @@ source_refs:
     path: "llmwiki/raw/2026-07-09-backend2-reconstruction-and-phase-a.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-09-17"
+updated_at: "2026-09-18"
 ---
 # Raw Sources
 
@@ -19,6 +19,7 @@ updated_at: "2026-09-17"
 
 | Source | 설명 |
 |---|---|
+| [Credit commerce, entitlements, and expiring free credit](2026-09-18-credit-commerce-and-free-credit.md) | 서버 상품 가격, lot 단위 무료 우선 소비·만료·환불, 멱등 콘텐츠 구매와 paid 쇼츠 권한을 ADR-0022와 credit domain에 합성한 근거다. |
 | [Durable payment preparation and receipt email outbox](2026-09-18-payment-preparation-outbox.md) | PortOne 사전등록 전 상태 커밋, 회원별 멱등성, 결제·크레딧·메일 outbox의 원자적 기록과 lease worker 결정을 ADR-0021에 합성한 근거다. |
 | [Schema review fixes: one room per member-character pair, drop member_character.affinity_base, constrain video_chatting.status](2026-09-14-schema-review-fixes-room-unique-affinity-status.md) | 심층 스키마 리뷰 지적 1·3·4를 구현한 근거다. `chatting_room`의 `(member_id, character_id)` 유일성, 죽은 `member_character.affinity_base`와 `start_run`·`settle_run` 제거, `video_chatting.status`의 `NOT NULL`과 CHECK 강제를 migration 077–079로 반영했다. |
 | [backend2 reconstruction and Phase A session](2026-07-09-backend2-reconstruction-and-phase-a.md) | backend2 재구축·ERD v2·로그인 영속화·Phase A CRUD API 결정의 원문 근거이며 ADR-0001~0004로 합성됨 |

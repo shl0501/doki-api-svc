@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class ShortsItem(BaseModel):
@@ -24,7 +24,7 @@ class ShortsItem(BaseModel):
     # 목록·그리드용 정지 이미지. 없으면 클라이언트가 영상 첫 프레임으로 떨어진다.
     thumbnail_url: Optional[str] = None
     # 화질 변형 {이름: URL}. 회선에 따라 클라이언트가 고른다.
-    variants: dict[str, str] = {}
+    variants: dict[str, str] = Field(default_factory=dict)
     # 원본 크기. 목록을 원본 비율대로 놓는 데 쓴다. 모르면 null 이고,
     # 그때는 클라이언트가 세로 기본값으로 자리를 잡는다.
     width: Optional[int] = None
@@ -32,11 +32,13 @@ class ShortsItem(BaseModel):
     like_count: int
     comment_count: int
     liked: bool
-    # 유료 컨텐츠 표시. true 면 앱이 썸네일 위에 자물쇠를 얹는다.
-    # 예전 클라이언트는 이 값을 모르므로 지금까지처럼 그냥 재생한다 — 그래서 서버가
-    # URL 을 숨기지 않는다(해금 기록이 아직 없어, 숨기면 되돌릴 방법도 없다).
+    # 유료 컨텐츠 표시. 권한이 없으면 서버가 video_url/variants를 내려주지 않는다.
     is_paid: bool = False
-    # 해금 값(크레딧). 무료면 null. 자물쇠 옆에 띄우는 숫자다.
+    locked: bool = False
+    unlocked: bool = True
+    product_id: Optional[int] = None
+    price_version: Optional[int] = None
+    # 실제 차감 기준은 product.credit_price다. unlock_cost는 호환 응답이다.
     unlock_cost: Optional[int] = None
     # 올린 시각. 프로필에서 게시글과 숏츠를 한 줄로 섞어 세우는 데 쓴다.
     created_at: Optional[datetime] = None

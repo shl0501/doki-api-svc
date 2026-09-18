@@ -14,6 +14,8 @@ from app.models.chatting.chatting_media import ChattingMedia
 from app.models.chatting.chat_stream_turn import ChatStreamTurn
 from app.models.credit.credit_history import CreditHistory
 from app.models.credit.credit_lot import CreditLot
+from app.models.credit.credit_lot_movement import CreditLotMovement
+from app.models.credit.product import Product, ProductShorts, MemberProductPurchase, MemberShortsEntitlement
 from app.models.credit.credit_package import CreditPackage
 from app.models.gallery.gallery import Gallery
 from app.models.gallery.gallery_like import GalleryLike
@@ -68,6 +70,11 @@ __all__ = [
     "BillingKey",
     "CreditHistory",
     "CreditLot",
+    "CreditLotMovement",
+    "Product",
+    "ProductShorts",
+    "MemberProductPurchase",
+    "MemberShortsEntitlement",
     "CreditPackage",
     "FileStore",
     "Gallery",

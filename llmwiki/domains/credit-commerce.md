@@ -1,0 +1,74 @@
+---
+schema_version: "llmwiki-1.0"
+id: "DOMAIN-CREDIT-COMMERCE-001"
+type: "domain"
+title: "Credit Commerce Domain"
+description: "Operational invariants for credit lots, product purchase, paid-content entitlement, expiry, and refund"
+status: "draft"
+owners:
+  - "TBD"
+tags:
+  - "domain"
+  - "credit"
+  - "commerce"
+applies_to:
+  - "app/services/credit"
+  - "app/models/credit"
+  - "app/api/routes/products.py"
+  - "app/api/routes/shorts.py"
+source_refs:
+  - kind: "raw"
+    path: "llmwiki/raw/2026-09-18-credit-commerce-and-free-credit.md"
+related_docs:
+  - "../decisions/ADR-0022-credit-commerce.md"
+verification: "corroborated"
+created_at: "2026-09-18"
+updated_at: "2026-09-18"
+review_after: "2027-03-18"
+---
+# Credit Commerce Domain
+
+## Sources Of Truth
+
+- 현재 표시 잔액: `user_credit` 캐시.
+- 실제 잔여 출처·만료: `credit_lot`.
+- 사건별 증감: `credit_history`.
+- 사건↔lot 연결: `credit_lot_movement`.
+- 판매 가격·활성 상태: `product`.
+- 구매 당시 계약: `member_product_purchase` snapshot.
+- paid 쇼츠 재생 권한: revoked되지 않은 `member_shorts_entitlement`.
+
+`user_credit.total_credit = paid_credit + free_credit`이고 모든 잔액은 0 이상이어야 한다.
+wallet과 lot이 어긋나면 구매를 중단한다. 한쪽을 조용히 정답으로 채택하지 않는다.
+
+## Purchase Contract
+
+`POST /api/v1/products/{product_id}/purchase`는 Bearer 인증과 8~64자
+`Idempotency-Key`를 요구한다. 본문은 `expected_credit_price`,
+`expected_price_version`뿐이다. 성공하면 구매 id, 실제 유/무료 소비량, 남은 잔액,
+해금된 쇼츠 id를 반환한다.
+
+- 402 `INSUFFICIENT_CREDIT`: 만료 반영 뒤 잔액 부족.
+- 404 `PRODUCT_NOT_FOUND`: 상품 없음.
+- 409 `PRICE_CHANGED`: 화면 가격/버전이 서버와 다름.
+- 409 `PRODUCT_NOT_AVAILABLE`: 비활성 또는 판매 기간 밖.
+- 409 `IDEMPOTENCY_KEY_REUSED`: 같은 키를 다른 상품에 사용.
+- 409 `ALREADY_OWNED`/`PARTIALLY_OWNED`: 중복 또는 bundle 부분 소유.
+
+같은 키·같은 상품 재요청은 기존 구매를 반환하며 잔액을 다시 차감하지 않는다.
+
+## Free Credit Lifecycle
+
+적립 때 유료와 무료는 별도 lot으로 만든다. `bonus_expire_days=0`은 만료 없음이다.
+소비 전 만료 lot을 0으로 만들고 `만료` history/movement를 남긴다. 소비 순서는 유효한
+무료 만료일 오름차순, 만료 없는 무료, 유료 id 오름차순이다.
+
+콘텐츠 구매 환불은 원래 소비 movement를 따라 같은 lot으로 되돌린다. 이미 만료된 무료
+몫은 복원하지 않고, 유료와 아직 유효한 무료만 복원한다. 권한은 같은 transaction에서
+revoked 처리한다.
+
+## Content Delivery
+
+무료 쇼츠는 기존처럼 URL을 응답한다. paid 쇼츠는 활성 entitlement가 있을 때만 원본과
+재생 variants를 응답한다. 썸네일과 상품 메타데이터는 잠긴 상태에서도 노출할 수 있다.
+primary 상품이 빠진 paid 쇼츠는 fail-closed로 URL을 숨긴다.

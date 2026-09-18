@@ -13,8 +13,7 @@ from sqlalchemy import select
 
 from app.config import get_settings
 from app.models.credit.payment import Payment
-from app.models.credit.user_credit import UserCredit
-from app.services.credit import get_balance
+from app.services.credit import get_balance, spend_credits
 from tests.routes.test_payments_api import (  # noqa: F401 — 픽스처를 끌어온다
     _auth,
     _paid_payload,
@@ -49,9 +48,7 @@ async def _paid_order(client, db, stub, *, mid=1):
 
 async def _spend(db, mid, amount):
     """`amount` 만큼 이미 썼다고 둔다 — 회원 창구가 막히는 상태를 만든다."""
-    row = await db.scalar(select(UserCredit).where(UserCredit.user_id == mid))
-    row.paid_credit = int(row.paid_credit or 0) - amount
-    row.total_credit = int(row.total_credit or 0) - amount
+    await spend_credits(db, member_id=mid, amount=amount, reason="테스트 선소비")
     await db.commit()
 
 
