@@ -76,6 +76,6 @@ class CharacterProfileResponse(BaseModel):
     #: 통화에서 고를 수 있는 단계들. 잠긴 것도 함께 준다 — 앱이 "다음에 열려요"를
     #: 보여 줄 수 있어야 한다.
     stages: list[CallStageOption] = []
-    # 누적 호감도 4축. chat-svc 가 판마다 매기는 점수를 판이 끝날 때 더한 값이다.
-    # 저쪽 값은 판이 바뀌면 리셋되지만 이건 쌓인다. 비로그인이면 전부 0.
+    # 이 회원×캐릭터의 게이지 위치. offset(지나온 챕터 목표 합)과 score(이번 챕터 점수)의
+    # 합이다. 비로그인이면 빈 사전.
     affinity: dict[str, int] = {}

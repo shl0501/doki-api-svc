@@ -1140,7 +1140,7 @@ async def _bind_call(db,call_id):
         db,
         call_id=call_id,
         identity=RunIdentity(
-            "run-1", 1, 1, UUID("11111111-1111-4111-8111-111111111111"), None
+            "run-1", 1, 1, UUID("11111111-1111-4111-8111-111111111111")
         ),
     )
     await db.commit()

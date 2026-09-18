@@ -6,7 +6,7 @@
 """
 
 revision = "080_merge_paid_content_heads"
-down_revision = ("079_video_chatting_status_check", "056_paid_content_flag")
+down_revision = ("081_member_character_affinity", "056_paid_content_flag")
 branch_labels = None
 depends_on = None
 

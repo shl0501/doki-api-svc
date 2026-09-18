@@ -65,6 +65,15 @@ def _injected(handler) -> tuple[httpx.AsyncClient, ChatSvcRest]:
 _UID = UUID("abcdefab-cdef-4abc-8def-abcdefabcdef")
 
 
+def _settled_body(settlement: dict, *, chapter_status: str = "COMPLETED") -> dict:
+    return {
+        "runId": "run-1",
+        "chapterUid": str(_UID),
+        "chapter": {"status": chapter_status},
+        "settlement": settlement,
+    }
+
+
 async def test_finalize_run_maps_settlement_fields():
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.url.path == "/v1/runs/run-1/finalize"
@@ -75,6 +84,7 @@ async def test_finalize_run_maps_settlement_fields():
                 "runId": "run-1", "chapterUid": str(_UID),
                 "chapter": {"status": "COMPLETED"},
                 "settlement": {"outcome": "PASS", "reasonCodes": ["MISSION_DONE"]},
+                # 은퇴한 4축. 남아 있어도 공략도로 읽지 않는다.
                 "relationship": {"axes": {"trust": 3}},
                 # 우리가 읽지 않는 키. 와도 무시된다.
                 "unlockedChapterUid": str(_UID),
@@ -87,10 +97,72 @@ async def test_finalize_run_maps_settlement_fields():
         settled = await chat_svc.finalize_run(1, "run-1")
         assert settled is not None
         assert settled.passed is True
-        assert settled.axes == {"trust": 3}
+        # 4축은 080 에서 은퇴했다. 본문에 남아 있어도 점수로 해석하지 않는다.
+        assert settled.affinity_score is None and settled.affinity_target is None
         assert settled.reason_codes == ("MISSION_DONE",)
         assert not hasattr(settled, "next_stage_uid")
         assert settled.dialogue is None
+    finally:
+        chat_svc.set_transport(None)
+        await client.aclose()
+
+
+async def test_finalize_run_reads_the_chapter_affinity():
+    body = _settled_body(
+        {
+            "outcome": "PASS",
+            "reasonCodes": ["MISSION_DONE"],
+            "affinityScore": 42,
+            "affinityTarget": 60,
+        }
+    )
+    client, rest = _injected(lambda request: httpx.Response(200, json=body))
+    chat_svc.set_transport(rest)
+    try:
+        settled = await chat_svc.finalize_run(1, "run-1")
+        assert settled is not None
+        assert settled.affinity_score == 42 and settled.affinity_target == 60
+    finally:
+        chat_svc.set_transport(None)
+        await client.aclose()
+
+
+async def test_finalize_run_tolerates_a_settlement_that_predates_affinity():
+    """축이 은퇴하기 전 모양의 정산에도 점수는 None 으로 통과한다."""
+    body = _settled_body({"outcome": "PASS", "reasonCodes": ["MISSION_DONE"]})
+    client, rest = _injected(lambda request: httpx.Response(200, json=body))
+    chat_svc.set_transport(rest)
+    try:
+        settled = await chat_svc.finalize_run(1, "run-1")
+        assert settled is not None
+        assert settled.affinity_score is None and settled.affinity_target is None
+    finally:
+        chat_svc.set_transport(None)
+        await client.aclose()
+
+
+@pytest.mark.parametrize(
+    "affinity",
+    [
+        {"affinityScore": "42"},
+        {"affinityScore": 1.5},
+        {"affinityScore": -1},
+        # bool 은 int 의 하위형이라 따로 막는다 — True 가 점수 1 로 원장에 들어가면 안 된다.
+        {"affinityScore": True},
+        {"affinityTarget": "60"},
+        {"affinityTarget": -1},
+        {"affinityTarget": True},
+    ],
+)
+async def test_finalize_rejects_a_malformed_affinity(affinity):
+    """잘못된 점수를 원장에 쓰느니 정산을 거부한다."""
+    body = _settled_body(
+        {"outcome": "PASS", "reasonCodes": ["MISSION_DONE"], **affinity}
+    )
+    client, rest = _injected(lambda request: httpx.Response(200, json=body))
+    chat_svc.set_transport(rest)
+    try:
+        assert await chat_svc.finalize_run(1, "run-1") is None
     finally:
         chat_svc.set_transport(None)
         await client.aclose()

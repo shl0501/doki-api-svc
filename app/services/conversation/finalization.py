@@ -142,11 +142,8 @@ async def registered_run_identity(db, *, member_id, character_id, run_id):
         return None
     if (row.member_id, row.character_id) != (member_id, character_id):
         raise ValueError("RUN_IDENTITY_CONFLICT")
-    if row.affinity_base is None:
-        # Legacy first-turn rows may still learn their baseline from Chat.
-        return None
     return RunIdentity(
-        row.run_id, row.member_id, row.character_id, row.stage_uid, dict(row.affinity_base),
+        row.run_id, row.member_id, row.character_id, row.stage_uid,
     )
 
 
@@ -162,10 +159,20 @@ async def register_run(db, *, identity: RunIdentity):
                 member_id=identity.member_id,
                 character_id=identity.character_id,
                 stage_uid=identity.stage_uid,
-                affinity_base=identity.affinity_base,
             )
         )
         await db.flush()
+        # 새 run 의 첫 등록이 이 쌍의 공략도 0점 리셋 시점이다. 첫 칩을 기다리면
+        # 게이지가 옛 점수를 보이는 창이 남는다 — PASS 직후 목표 초과분과 실패 판의
+        # 잔여 점수가 여기서 걷힌다.
+        from app.services.character.affinity_ledger import register_run_ledger
+
+        await register_run_ledger(
+            db,
+            member_id=identity.member_id,
+            character_id=identity.character_id,
+            run_id=identity.run_id,
+        )
         return
     if (row.member_id, row.character_id, row.stage_uid) != (
         identity.member_id,
@@ -173,14 +180,6 @@ async def register_run(db, *, identity: RunIdentity):
         identity.stage_uid,
     ):
         raise ValueError("RUN_IDENTITY_CONFLICT")
-    if identity.affinity_base is not None:
-        if (
-            row.affinity_base is not None
-            and row.affinity_base != identity.affinity_base
-        ):
-            raise ValueError("RUN_BASELINE_CONFLICT")
-        if row.affinity_base is None:
-            row.affinity_base = dict(identity.affinity_base)
     await db.flush()
 
 
@@ -514,7 +513,6 @@ async def claim_due(db, *, now, lease_seconds, run_id=None, kind=None):
             row.member_id,
             row.character_id,
             row.stage_uid,
-            row.affinity_base,
         ),
         row.lease_token,
         row.claimed_version,
@@ -622,25 +620,26 @@ async def ingest_settlement(db, *, claim, remote, now):
         run_id=row.run_id,
         stage_uid=row.stage_uid,
         passed=remote.passed,
-        axes=remote.axes,
-        affinity_base=row.affinity_base,
+        affinity_score=remote.affinity_score,
+        affinity_target=remote.affinity_target,
     )
     stage = await relationship.get_stage(
         db, member_id=row.member_id, character_id=row.character_id
     )
     row.settlement = StoredSettlement(
-        row.run_id,
-        row.stage_uid,
-        remote.passed,
-        remote.axes,
-        tuple(remote.reason_codes),
-        remote.dialogue,
-        stage,
+        run_id=row.run_id,
+        stage_uid=row.stage_uid,
+        passed=remote.passed,
+        affinity_score=remote.affinity_score,
+        affinity_target=remote.affinity_target,
+        reason_codes=tuple(remote.reason_codes),
+        final_dialogue=remote.dialogue,
+        applied_stage=stage,
     ).to_json()
     row.state = "succeeded"
     row.completed_at = now
     row.failure_count = 0
-    row.last_error_code = "MISSING_AFFINITY_BASE" if row.affinity_base is None else None
+    row.last_error_code = None
     _release(row, now)
     await db.flush()
     if call_id is not None:

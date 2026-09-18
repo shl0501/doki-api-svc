@@ -450,7 +450,7 @@ def _end_claim(run_id):
     from app.services.conversation.finalization_types import FinalizationClaim, RunIdentity
 
     return FinalizationClaim(
-        identity=RunIdentity(run_id, 1, 2, uuid4(), None),
+        identity=RunIdentity(run_id, 1, 2, uuid4()),
         lease_token=uuid4(),
         claimed_version=1,
         force_finalize=True,

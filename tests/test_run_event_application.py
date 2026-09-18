@@ -6,7 +6,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import select
 
-from app.models import Character, ChatRunFinalization, ChatStreamTurn, ChattingHistory
+from app.models import Character, ChatRunFinalization, ChatStreamTurn, ChattingHistory, MemberCharacter
 from app.models.chatting.chat_run_event_receipt import ChatRunEventReceipt
 from app.services.character.chat_svc_events import RunEventV1
 from app.services.conversation.run_event_application import apply_run_event, ApplyOutcome
@@ -38,6 +38,36 @@ async def seed_event(maker):
             jobId='job-1', attempt=1, turnNo=1, terminalEventId='7', outcome='READY',
             segmentCount=2, canonicalResultRef=dict(ownerId=str(turn.member_id), runId='run-events-1',
                 jobId='job-1', attempt=1, terminalEventId='7'))
+    return turn_id, signed(data)
+
+
+def chip_payload(**overrides):
+    data = dict(eventId='assessment:1', eventKind='ASSESSMENT_READY', schemaVersion=1,
+        ownerId='member-1', runId='run-events-1', characterUid='char-1',
+        chapterUid='stage-1', stateVersion=1, committedAt='2026-09-09T00:00:00Z',
+        jobId='job-1', attempt=1, turnNo=1,
+        affinity=dict(score=12, target=70, rulesVersion='v1',
+            categoryTotals={'affection': 3}, lastTurn=dict(turnNo=1)))
+    data.update(overrides)
+    return data
+
+
+async def seed_chip_event(maker, *, event_id='assessment:1', turn_no=1, score=12):
+    turn_id, room_id = await _seed_turn(maker)
+    async with maker() as db:
+        turn = await db.get(ChatStreamTurn, turn_id)
+        character = await db.get(Character, turn.character_id)
+        stage = uuid4()
+        db.add(ChatRunFinalization(run_id='run-events-1', member_id=turn.member_id,
+            character_id=turn.character_id, stage_uid=stage))
+        await db.commit()
+        data = dict(eventId=event_id, eventKind='ASSESSMENT_READY', schemaVersion=1,
+            ownerId=str(turn.member_id), runId='run-events-1',
+            characterUid=str(character.character_uid), chapterUid=str(stage),
+            stateVersion=1, committedAt='2026-09-09T00:00:00Z',
+            jobId='job-1', attempt=1, turnNo=turn_no,
+            affinity=dict(score=score, target=70, rulesVersion='v1',
+                categoryTotals={'affection': 3}, lastTurn=dict(turnNo=turn_no)))
     return turn_id, signed(data)
 
 
@@ -219,3 +249,97 @@ async def test_pinned_opening_first_terminal_binds_and_applies_without_accepted_
         turn = await db.get(ChatStreamTurn, turn_id)
         assert (turn.status, turn.generation_job_id, turn.generation_attempt, turn.execution_mode) == ('completed','job-1',1,'inline')
         assert [row.chat_segment_index for row in await db.scalars(select(ChattingHistory).order_by(ChattingHistory.chat_segment_index))] == [0,1]
+
+
+def test_wire_accepts_assessment_ready_and_still_rejects_unknown_kinds():
+    event = RunEventV1.parse(signed(chip_payload()))
+    assert event.to_wire()['eventKind'] == 'ASSESSMENT_READY'
+    with pytest.raises(ValueError):
+        RunEventV1.parse(signed(chip_payload(eventId='assessment:x', eventKind='ASSESSMENT_LATE')))
+    with pytest.raises(ValueError):
+        RunEventV1.parse(signed(chip_payload(eventId='assessment:y', extraField=1)))
+    corrupted = RunEventV1.parse(signed(chip_payload())).to_wire()
+    corrupted['affinity']['score'] = 13
+    with pytest.raises(ValueError):
+        RunEventV1.parse(corrupted)
+
+
+async def test_chip_reflects_ledger_once_across_reclaims(maker):
+    _, payload = await seed_chip_event(maker)
+    event = RunEventV1.parse(payload)
+    async with maker() as db:
+        assert await apply_run_event(db, event) == ApplyOutcome.APPLIED
+        await db.commit()
+    async with maker() as db:
+        assert await apply_run_event(db, event) == ApplyOutcome.DUPLICATE
+        await db.commit()
+    async with maker() as db:
+        row = await db.scalar(select(MemberCharacter))
+        assert (row.affinity_score, row.affinity_last_turn, row.affinity_run_id) == (12, 1, 'run-events-1')
+        receipt = await db.get(ChatRunEventReceipt, payload['eventId'])
+        assert (receipt.state, receipt.ack_pending) == ('applied', True)
+
+
+async def test_chip_rollback_then_reapply_reflects_once(maker):
+    _, payload = await seed_chip_event(maker)
+    event = RunEventV1.parse(payload)
+    async with maker() as db:
+        assert await apply_run_event(db, event) == ApplyOutcome.APPLIED
+        await db.rollback()
+    async with maker() as db:
+        assert await db.get(ChatRunEventReceipt, payload['eventId']) is None
+        assert (await db.scalar(select(MemberCharacter))).affinity_score == 0
+    async with maker() as db:
+        assert await apply_run_event(db, event) == ApplyOutcome.APPLIED
+        await db.commit()
+    async with maker() as db:
+        assert (await db.scalar(select(MemberCharacter))).affinity_score == 12
+
+
+async def test_next_turn_chip_advances_ledger_and_retransmission_is_discarded(maker):
+    _, first = await seed_chip_event(maker, event_id='assessment:1', turn_no=1, score=12)
+    async with maker() as db:
+        assert await apply_run_event(db, RunEventV1.parse(first)) == ApplyOutcome.APPLIED
+        await db.commit()
+    later = signed(dict(first, eventId='assessment:2', turnNo=2,
+        affinity=dict(first['affinity'], score=30, lastTurn=dict(turnNo=2))))
+    async with maker() as db:
+        assert await apply_run_event(db, RunEventV1.parse(later)) == ApplyOutcome.APPLIED
+        await db.commit()
+    stale = dict(later)
+    stale['eventId'] = 'assessment:3'
+    stale['affinity'] = dict(later['affinity'], score=99)
+    async with maker() as db:
+        assert await apply_run_event(db, RunEventV1.parse(signed(stale))) == ApplyOutcome.DUPLICATE
+        await db.commit()
+        row = await db.scalar(select(MemberCharacter))
+        assert (row.affinity_score, row.affinity_last_turn, row.affinity_run_id) == (30, 2, 'run-events-1')
+        receipt = await db.get(ChatRunEventReceipt, 'assessment:3')
+        assert (receipt.state, receipt.ack_pending) == ('applied', True)
+
+
+async def test_chip_without_ledger_row_is_quarantined(maker):
+    _, payload = await seed_chip_event(maker)
+    async with maker() as db:
+        await db.delete(await db.scalar(select(MemberCharacter)))
+        await db.commit()
+    async with maker() as db:
+        assert await apply_run_event(db, RunEventV1.parse(payload)) == ApplyOutcome.QUARANTINED
+        await db.commit()
+        receipt = await db.get(ChatRunEventReceipt, payload['eventId'])
+        assert (receipt.state, receipt.error_code) == ('quarantined', 'LEDGER_ROW_MISSING')
+
+
+async def test_chip_with_non_integer_score_is_quarantined_not_wedged(maker):
+    _, payload = await seed_chip_event(maker)
+    payload['affinity']['score'] = '12'
+    event = RunEventV1.parse(signed(payload))
+    async with maker() as db:
+        assert await apply_run_event(db, event) == ApplyOutcome.QUARANTINED
+        await db.commit()
+        receipt = await db.get(ChatRunEventReceipt, payload['eventId'])
+        assert (receipt.state, receipt.error_code) == ('quarantined', 'CHIP_SCORE_INVALID')
+    async with maker() as db:
+        assert await apply_run_event(db, event) == ApplyOutcome.QUARANTINED
+        await db.commit()
+        assert (await db.scalar(select(MemberCharacter))).affinity_score == 0

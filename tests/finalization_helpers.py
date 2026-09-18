@@ -12,7 +12,6 @@ def stub_run_identity(monkeypatch):
             member_id,
             character_id,
             UUID("11111111-1111-4111-8111-111111111111"),
-            None,
         )
 
     monkeypatch.setattr("app.services.character.chat_svc.resolve_run_identity", resolve)

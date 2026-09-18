@@ -36,7 +36,6 @@ async def seed(db):
         mid,
         cid,
         _CHAPTER,
-        {"familiarity": 10, "trust": 0, "comfort": 0, "attraction": 0},
     )
     await f.create_call_intent(db, call_id=call.id)
     await f.bind_call_run(db, call_id=call.id, identity=identity)
@@ -55,12 +54,13 @@ async def test_automatic_settlement_does_not_close_call_but_explicit_end_uses_ca
         db,
         claim=claim,
         remote=Settlement(
-            True,
-            {"familiarity": 14},
-            ("GOOD",),
-            "yes",
-            identity.run_id,
-            identity.stage_uid,
+            passed=True,
+            affinity_score=14,
+            affinity_target=60,
+            reason_codes=("GOOD",),
+            dialogue="yes",
+            run_id=identity.run_id,
+            stage_uid=identity.stage_uid,
         ),
         now=NOW + timedelta(seconds=2),
     )
@@ -114,12 +114,11 @@ async def test_end_before_binding_finishes_empty_call_and_fences_late_binding(db
     assert intent.end_requested_at is not None
 
 
-async def test_identity_and_baseline_are_immutable(db):
+async def test_identity_fields_are_immutable(db):
     f, identity, call = await seed(db)
     for changed in [
         replace(identity, member_id=identity.member_id + 1),
         replace(identity, stage_uid=uuid.uuid4()),
-        replace(identity, affinity_base={"familiarity": 20}),
     ]:
         with pytest.raises(ValueError):
             await f.register_run(db, identity=changed)
@@ -177,7 +176,8 @@ async def test_explicit_end_during_nonexhausted_check_cannot_be_lost(db):
     assert row.state == "pending" and row.force_finalize and row.request_version == 2
 
 
-async def test_late_run_uses_its_own_baseline(db):
+async def test_a_late_run_moves_no_affinity_and_does_not_pull_the_stage_back(db):
+    """뒤늦게 도착한 앞 챕터 정산은 단계를 되돌리지 않는다. 축은 이제 아예 움직이지 않는다."""
     from app.services.character.chat_svc import Settlement
 
     f, identity, call = await seed(db)
@@ -190,13 +190,13 @@ async def test_late_run_uses_its_own_baseline(db):
         claim=claim,
         remote=Settlement(
             True,
-            {"familiarity": 14},
             run_id=identity.run_id,
             stage_uid=identity.stage_uid,
         ),
         now=NOW + timedelta(seconds=2),
     )
-    assert pair.cleared_stage_count == 2 and pair.affinity_familiarity == 4
+    # 쌍 단위 affinity 컬럼은 은퇴했으므로 단계가 되돌아가지 않는 계약만 확인한다.
+    assert pair.cleared_stage_count == 2
 
 
 @pytest.mark.parametrize(
@@ -429,13 +429,13 @@ async def test_cached_result_closes_exact_call_after_later_call_started(db):
     )
 
 
-async def test_missing_baseline_never_fabricates_affinity_delta(db):
+async def test_a_settlement_records_affinity_without_a_baseline_conflict(db):
+    """정산이 챕터 점수와 목표를 원장 행에 남기고, 단계 상승도 함께 한다."""
     from app.models import ChatRunFinalization
     from app.services.character.chat_svc import Settlement
 
     f, identity, call = await seed(db)
     job = await db.get(ChatRunFinalization, identity.run_id)
-    job.affinity_base = None
     pair = await db.scalar(select(MemberCharacter))
     await f.request_run(db, run_id=identity.run_id, force=True)
     claim = await f.claim_due(db, now=NOW + timedelta(seconds=1), lease_seconds=90)
@@ -444,14 +444,21 @@ async def test_missing_baseline_never_fabricates_affinity_delta(db):
         claim=claim,
         remote=Settlement(
             True,
-            {"familiarity": 14},
+            affinity_score=42,
+            affinity_target=60,
             run_id=identity.run_id,
             stage_uid=identity.stage_uid,
         ),
         now=NOW + timedelta(seconds=2),
     )
-    assert pair.affinity_familiarity == 0 and pair.cleared_stage_count == 1
-    assert job.last_error_code == "MISSING_AFFINITY_BASE"
+    assert pair.cleared_stage_count == 1
+    # 점수는 절대값으로 덮어쓰고 목표는 offset 에 더한다. 인메모리 인스턴스도 함께 갱신된다.
+    assert pair.affinity_score == 42 and pair.affinity_offset == 60
+    assert job.state == "succeeded" and job.last_error_code is None
+    assert job.settlement["affinity_score"] == 42
+    assert job.settlement["affinity_target"] == 60
+    # 은퇴한 4축은 새 정산 기록에 남기지 않는다 — 과거 원장 행만 그 값을 든다.
+    assert "axes" not in job.settlement
 
 
 @pytest.mark.usefixtures("finalization_runtime")
@@ -677,3 +684,48 @@ async def test_current_call_progress_is_not_a_barrier_but_end_is(db):
     assert await f.pending_barrier_run_id(db, member_id=identity.member_id, character_id=identity.character_id) is None
     await f.request_call_end(db, member_id=identity.member_id, call_id=call.id, now=NOW)
     assert await f.pending_barrier_run_id(db, member_id=identity.member_id, character_id=identity.character_id) == identity.run_id
+
+
+async def test_registering_a_new_run_resets_the_pair_affinity_ledger(db):
+    """register_run 의 첫 등록 분기가 공략도 원장을 0점으로 되돌린다.
+
+    첫 칩 전 창을 닫는 배선이다 — PASS 직후 목표 초과분과 실패 판의 잔여 점수가
+    run 등록 시점에 걷히고, 같은 run 의 재등록은 진행 중 점수를 지우지 않는다.
+    """
+    from app.services.character import affinity_ledger
+    from app.services.conversation.finalization_types import RunIdentity
+
+    f, identity, _ = await seed(db)
+    pair = await db.scalar(select(MemberCharacter))
+    pair.affinity_score = 55
+    pair.affinity_last_turn = 9
+    pair.affinity_run_id = identity.run_id
+    await db.flush()
+
+    retry = RunIdentity("run-B", identity.member_id, identity.character_id, _CHAPTER)
+    await f.register_run(db, identity=retry)
+
+    pair = await db.scalar(
+        select(MemberCharacter).execution_options(populate_existing=True)
+    )
+    assert (pair.affinity_score, pair.affinity_last_turn, pair.affinity_run_id) == (
+        0,
+        None,
+        "run-B",
+    )
+    assert (
+        await affinity_ledger.apply_turn_chip(
+            db,
+            member_id=identity.member_id,
+            character_id=identity.character_id,
+            run_id="run-B",
+            turn_no=1,
+            score=12,
+        )
+        is True
+    )
+    await f.register_run(db, identity=retry)
+    pair = await db.scalar(
+        select(MemberCharacter).execution_options(populate_existing=True)
+    )
+    assert pair.affinity_score == 12 and pair.affinity_last_turn == 1

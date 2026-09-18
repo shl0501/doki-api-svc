@@ -32,7 +32,7 @@ async def admitted(factory):
         return f, identity, call, routes._turn_binding(result.turn, created=True)
 
 
-async def test_registered_binding_needs_no_remote_identity_refetch(
+async def test_registered_binding_reuses_persisted_identity_without_remote_refetch(
     db_session_factory, monkeypatch
 ):
     _, identity, call, binding = await admitted(db_session_factory)
@@ -46,10 +46,7 @@ async def test_registered_binding_needs_no_remote_identity_refetch(
     resolve.assert_not_awaited()
     async with db_session_factory() as db:
         row = await db.get(ChatRunFinalization, identity.run_id)
-        assert (
-            row.affinity_base == identity.affinity_base
-            and row.stage_uid == identity.stage_uid
-        )
+        assert row.stage_uid == identity.stage_uid
 
 
 async def test_registered_binding_keeps_end_barrier(db_session_factory, monkeypatch):
@@ -112,26 +109,8 @@ async def test_unregistered_binding_still_validates_remote_identity(
     )
 
 
-async def test_legacy_missing_baseline_still_refetches_and_backfills(
-    db_session_factory, monkeypatch
-):
-    _, identity, _, binding = await admitted(db_session_factory)
-    async with db_session_factory() as db:
-        row = await db.get(ChatRunFinalization, identity.run_id)
-        row.affinity_base = None
-        await db.commit()
-    monkeypatch.setattr(routes, "AsyncSessionLocal", db_session_factory)
-    resolver = AsyncMock(return_value=identity)
-    monkeypatch.setattr(chat_svc, "resolve_run_identity", resolver)
-    await routes._bind_run(binding, run_id=identity.run_id)
-    resolver.assert_awaited_once()
-    async with db_session_factory() as db:
-        assert (
-            await db.get(ChatRunFinalization, identity.run_id)
-        ).affinity_base == identity.affinity_base
-
-
-@pytest.mark.parametrize("invalid", ["run", "character", "chapter", "baseline", None])
+# 기준값 없는 레거시 행 재조회 시나리오는 기준값 컬럼 은퇴로 제거했다.
+@pytest.mark.parametrize("invalid", ["run", "character", "chapter", None])
 async def test_bound_call_single_live_read_keeps_identity_checks(
     db_session_factory, monkeypatch, invalid
 ):
@@ -149,7 +128,6 @@ async def test_bound_call_single_live_read_keeps_identity_checks(
         "chapterUid": str(identity.stage_uid),
         "chapter": {"status": "ACTIVE", "turnLimit": 10},
         "turn": {"used": 0, "remaining": 10},
-        "relationship": {"axes": identity.affinity_base},
         "messages": [],
     }
     if invalid in {"run", "character", "chapter"}:
@@ -158,8 +136,6 @@ async def test_bound_call_single_live_read_keeps_identity_checks(
                 invalid
             ]
         ] = "wrong"
-    if invalid == "baseline":
-        body["relationship"] = {"axes": {"trust": 999}}
     requests = []
 
     def respond(request):

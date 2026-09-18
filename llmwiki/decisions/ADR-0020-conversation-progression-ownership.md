@@ -50,7 +50,7 @@ related_docs:
   - "ADR-0016-clip-stage-sets.md"
 verification: "corroborated"
 created_at: "2026-09-05"
-updated_at: "2026-09-09"
+updated_at: "2026-09-17"
 review_after: "2027-03-05"
 ---
 > 2026-09-08: 저장 구조·내부 식별자 이름은 [ADR-0019](ADR-0019-stage-consolidation.md)가 갱신한다. chapter와 stage는 같은 비즈니스 단계이며 기존 외부 계약과 진행 소유권은 유지한다.
@@ -248,7 +248,9 @@ opening 중 원래 통화가 종료된 뒤 run 응답이 도착하면, `close_wi
 
 새 SSE POST에서 검증한 첫 `accepted`의 generation 신원 기록과 terminal 확인 예약은 HTTP 응답을 시작하기 전 같은 DB 트랜잭션에서 처리한다. terminal 본문과 정본 이력은 이후 유한 결과 조회에서만 만든다. 작업자는 DB 시각을 기준으로 lease를 획득하고, 결과 반영 시 유효한 lease token을 다시 확인한다. 명시적 종료 요청은 요청 버전을 올리므로 먼저 시작한 자동 작업이 새 종료 요청을 지울 수 없다.
 
-동일 회원·캐릭터의 종료 수락, 정산 반영, 새 통화 시작 및 abandon은 같은 pair lock을 먼저 획득한다. 정산 원장과 호감도 누적은 한 번만 반영하고, 각 run에 저장된 기준값으로 델타를 계산한다. 네트워크 호출과 대기는 DB 트랜잭션 밖에서 수행한다. 작업자는 별도의 짧은 세션을 사용하고, 애플리케이션 종료 시 transport와 engine보다 먼저 종료한다.
+동일 회원·캐릭터의 종료 수락, 정산 반영, 새 통화 시작 및 abandon은 같은 pair lock을 먼저 획득한다. 정산 원장과 호감도 점수는 한 번만 반영한다. 경계를 넘는 값은 `(runId, turnNo)` 멱등키가 붙은 절대 점수이며 증감이 아니고, `chat_run_finalization.affinity_base` 기준 델타 계산은 더 이상 하지 않는다. 네트워크 호출과 대기는 DB 트랜잭션 밖에서 수행한다. 작업자는 별도의 짧은 세션을 사용하고, 애플리케이션 종료 시 transport와 engine보다 먼저 종료한다.
+
+관계 진행의 원장은 `member_character.affinity_score` 하나다. 4축(`affinity_{axis}`)은 migration 080에서 실제로 삭제되었고 되살리지 않는다. 판정은 chat-svc가 계속한다. 단계 통과 여부와 게이지가 어떻게 움직이는지는 chat-svc가 정하고, 점수의 원장은 api-svc가 소유한다. 경계를 넘는 값은 `(runId, turnNo)` 멱등키가 붙은 **절대 점수**이며 델타가 아니다. 델타를 보내면 키 기록과 적용 사이의 크래시 창에서 이중 계상이 생긴다. 새 챕터 세션과 리트라이 모두 점수를 0에서 시작하며, 챕터를 넘어 이어지는 누적 게이지는 만들지 않는다. 이 결정은 2026-09-18에 확정되어 앞선 4축 누적 서술과 `affinity_base` 델타 계산을 대체한다.
 
 chat-svc는 완료 진입과 새 생성 예약을 저장소에서 직렬화하고, 완료된 run에 대한 새 생성과 재시도를 거절한다. 만료된 inline generation lease는 해당 run 범위에서 회수하며, 이전 소유자의 늦은 결과 저장을 차단한다.
 

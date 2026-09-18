@@ -15,7 +15,15 @@ from app.services.chat_stream.types import (
 
 MAX_SSE_EVENT_ID = 2**63 - 1
 _DURABLE_EVENTS = frozenset(
-    {"accepted", "sentence", "output_ready", "failed", "audio", "video"}
+    {
+        "accepted",
+        "sentence",
+        "output_ready",
+        "failed",
+        "audio",
+        "video",
+        "assessment_ready",
+    }
 )
 _EPHEMERAL_EVENTS = frozenset({"draft_delta", "draft_reset"})
 _PUBLIC_EVENTS = _DURABLE_EVENTS | _EPHEMERAL_EVENTS
@@ -269,13 +277,25 @@ def normalize_public_frame(
 
     if frame.data is None:
         raise UpstreamProtocolError("event data must be a JSON object")
+    if not _belongs_to_expected_turn(state, frame.data):
+        # 남의 턴 프레임이다. run 단위 재생은 run 전체를 처음부터 흘리므로 오프닝과
+        # 다른 턴의 프레임이 섞여 온다. 계약 검사는 이 턴의 종류로 프레임을 재단하니,
+        # 남의 프레임을 그대로 넘기면 첫 프레임에서 죽는다.
+        return _ignored_frame(event, frame.event_id)
+    if not _frame_job_is_current(state, event, frame.data):
+        # 턴 번호로는 가릴 수 없는 커밋 전 턴(실패 커밋 포함)도 잡 아이디는 알고 있다.
+        # run 재생이 함께 흘리는 다른 턴과 다른 시도의 프레임을 여기서 가리고, 계약
+        # 검사는 내 잡의 프레임만 재단한다.
+        return _ignored_frame(event, frame.event_id)
     data = _normalize_event_data(event, frame.data)
     _validate_operation_contract(state, event, data)
     generation_job_id = _required_string(data, "generationJobId")
-    if event in _EPHEMERAL_EVENTS:
+    if event in _EPHEMERAL_EVENTS or event == "assessment_ready":
         # 일시 프레임은 자기 시도 번호를 들고 오지 않는다. 지금 중계 중인 시도에
         # 속하므로 그 값을 채워 내보낸다 — 앱은 초안에서도 attempt 를 대조해,
-        # 비어 있으면 프로토콜 위반으로 보고 복구 모드로 빠진다.
+        # 비어 있으면 프로토콜 위반으로 보고 복구 모드로 빠진다. 칩(`assessment_ready`)
+        # 도 마찬가지다 — chat-svc 계약에 `attempt` 가 없고, 지금 중계 중인 시도에
+        # 속한다(충돌 1).
         attempt = state.attempt
         # 자리도 지킨다. 중계 바이트는 키 순서까지 계약이라, 뒤에 덧붙이면 같은
         # 내용인데 다른 프레임이 된다 — `turnNo` 다음이 그 자리다.
@@ -317,7 +337,10 @@ def normalize_public_frame(
         if generation_job_id != state.generation_job_id:
             raise UpstreamProtocolError("event job does not match current attempt")
 
-    if state.terminal:
+    if state.terminal and event != "assessment_ready":
+        # 칩(`assessment_ready`)은 종단 뒤에 정상적으로 온다 — chat-svc 계약이 그렇게
+        # 적혀 있다. 그 하나만 예외로 두고, 종단 상태는 그대로 유지한다(칩이 왔다고 이
+        # 턴의 종단이 무효가 되는 것이 아니다). 다른 이벤트는 예전처럼 계약 위반이다.
         raise UpstreamProtocolError("event followed terminal")
 
     terminal = event in {"output_ready", "failed"}
@@ -393,6 +416,44 @@ def _is_ready_opening_seed(state: RelayContractState, event: str) -> bool:
     )
 
 
+def _belongs_to_expected_turn(
+    state: RelayContractState, frame_data: dict[str, object]
+) -> bool:
+    """이 프레임이 중계하려는 턴의 것인가.
+
+    재생은 run 단위인데 이 턴의 번호를 알면 다른 턴의 프레임을 걸러낸다. 알 수 없거나
+    `turnNo` 가 정수가 아니면 가리지 않는다 — 그 판정은 정규화가 맡는다.
+    """
+    if state.expected_turn_no is None:
+        return True
+    turn_no = frame_data.get("turnNo")
+    if isinstance(turn_no, bool) or not isinstance(turn_no, int):
+        return True
+    return turn_no == state.expected_turn_no
+
+
+def _frame_job_is_current(
+    state: RelayContractState, event: str, frame_data: dict[str, object]
+) -> bool:
+    """이 프레임이 지금 중계하려는 시도의 잡에서 나온 것인가.
+
+    유일한 예외는 재시도 수용이다: 다음 시도의 `accepted` 는 새 잡으로 신원을
+    갱신하는 프레임이라, 계약 전환(allow_next_attempt)이 허용할 때만 통과한다.
+    """
+    if not state.replay:
+        return True
+    if state.generation_job_id is None:
+        return True
+    if frame_data.get("generationJobId") == state.generation_job_id:
+        return True
+    return (
+        event == "accepted"
+        and state.allow_next_attempt
+        and type(frame_data.get("attempt")) is int
+        and frame_data["attempt"] == state.attempt + 1
+    )
+
+
 def _execution_mode_of(data: dict[str, object]) -> GenerationExecutionMode | None:
     """`accepted` 에는 필수, 준비된 오프닝 `output_ready` 에는 선택이다."""
     value = data.get("executionMode")
@@ -459,7 +520,9 @@ def _normalize_event_data(
     # 일시 프레임에는 `attempt` 가 없다. 그 자리를 `draftId` 가 대신하고, 저쪽 계약이
     # 그렇게 적혀 있다("ephemeral event라서 SSE id가 없다"). 요구하면 초안이 흐르기
     # 시작하는 순간 매 턴 스트림이 끊기고 복구 왕복이 한 번씩 더 붙는다.
-    if event not in _EPHEMERAL_EVENTS:
+    # 칩(`assessment_ready`)도 `attempt` 가 없다 — 일시 프레임과 같은 이유다.
+    # 프레임의 `attempt` 는 중계 상태의 값으로 채운다(normalize_public_frame).
+    if event not in _EPHEMERAL_EVENTS and event != "assessment_ready":
         common["attempt"] = _required_positive_int(source, "attempt")
     if event == "accepted":
         common["status"] = _required_string(source, "status")
@@ -525,6 +588,13 @@ def _normalize_event_data(
                 "presetRef": _required_nullable_string(source, "presetRef"),
             }
         )
+    elif event == "assessment_ready":
+        # 칩의 속은 해석하지 않는다 — 점수·어휘·이유 코드는 chat-svc 의 몫이다
+        # (SDD 09 §10). `affinity` 는 dict 인지만 확인하고, `reaction` 은 `None` 을
+        # 허용하므로 있을 때만 그대로 넘긴다.
+        common["affinity"] = _required_mapping(source, "affinity")
+        if "reaction" in source:
+            common["reaction"] = source["reaction"]
     else:  # pragma: no cover
         raise UpstreamProtocolError("unknown SSE event")
     return common
@@ -566,6 +636,18 @@ def _required_bool(source: dict[str, object], key: str) -> bool:
     value = source.get(key)
     if not isinstance(value, bool):
         raise UpstreamProtocolError(f"{key} must be boolean")
+    return value
+
+
+def _required_mapping(source: dict[str, object], key: str) -> dict[str, object]:
+    """Require a JSON object without inspecting what is inside it.
+
+    칩(`assessment_ready`)의 `affinity` 는 우리가 해석하지 않는 블록이다. dict 인지만
+    확인하고 속은 그대로 흘린다 — 점수 계산은 chat-svc 의 몫이다(SDD 09 §10).
+    """
+    value = source.get(key)
+    if not isinstance(value, dict):
+        raise UpstreamProtocolError(f"{key} must be an object")
     return value
 
 

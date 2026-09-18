@@ -9,7 +9,6 @@ class RunIdentity:
     member_id: int
     character_id: int
     stage_uid: UUID
-    affinity_base: dict[str, int] | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -17,7 +16,10 @@ class StoredSettlement:
     run_id: str
     stage_uid: UUID
     passed: bool
-    axes: dict[str, int] | None
+    #: chat-svc 가 판정한 이번 챕터의 절대 점수와 목표. 옛 계약의 정산은 None 이다.
+    #: 4축(`axes`)은 080 에서 은퇴했다 — 과거 행은 `member_stage_settlement.axes` 가 든다.
+    affinity_score: int | None
+    affinity_target: int | None
     reason_codes: tuple[str, ...]
     final_dialogue: str | None
     applied_stage: int

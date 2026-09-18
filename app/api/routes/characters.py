@@ -12,7 +12,7 @@ from app.api.schemas.call_video import CallVideosResponse
 from app.api.schemas.character import CallStageOption, CharacterProfileResponse
 from app.api.schemas.chapter import ChapterItem, CharacterChaptersResponse
 from app.api.schemas.character_list import CharacterCard, CharacterListResponse
-from app.services.character.relationship import get_affinity, get_stage
+from app.services.character.relationship import get_affinity_gauge, get_stage
 from app.api.schemas.clip import CallClipsResponse
 from app.api.schemas.conversation import (
     FollowupPickRequest,
@@ -192,6 +192,9 @@ async def get_character(
             detail="캐릭터를 찾을 수 없습니다.",
         )
     stage = await get_stage(db, member_id=member_id, character_id=character_id)
+    affinity = await get_affinity_gauge(
+        db, member_id=member_id, character_id=character_id
+    )
 
     # 잠금은 진행으로 정한다.
     #
@@ -243,7 +246,9 @@ async def get_character(
         call_enabled=result.character.call_enabled,
         stage=stage,
         stages=stages,
-        affinity=await get_affinity(db, member_id=member_id, character_id=character_id),
+        # 앱이 그리는 게이지 하나. 지나온 챕터 목표 합 + 이번 챕터 점수다. 비로그인이면
+        # 빈 사전 — 앱은 그때 게이지를 그리지 않는다.
+        affinity=affinity,
     )
 
 

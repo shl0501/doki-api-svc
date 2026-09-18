@@ -167,6 +167,10 @@ class Settings(BaseSettings):
     chat_stream_relay_process_max_bytes: int = Field(default=8_388_608, ge=1)
     chat_stream_relay_max_age_seconds: float = Field(default=10.0, gt=0, allow_inf_nan=False)
     chat_stream_relay_send_timeout_seconds: float = Field(default=5.0, gt=0, allow_inf_nan=False)
+    # 종단(output_ready·failed)을 흘린 뒤 칩(assessment_ready)을 더 기다리는 창.
+    # chat-svc 의 ASSESSMENT_GRACE_SECONDS 와 같은 값이어야 한다 — 저쪽이 이만큼
+    # 연결을 붙들고 있으므로 이쪽이 더 짧으면 칩을 놓친다. 칩이 오면 즉시 닫는다.
+    chat_stream_assessment_grace_seconds: float = Field(default=20.0, gt=0)
     # SSE 프레임 하나를 버퍼링할 최대 바이트. JSON 파싱 전에 자른다.
     chat_stream_max_frame_bytes: int = 262_144
     chat_stream_shutdown_grace_seconds: float = 5.0
