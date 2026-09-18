@@ -55,6 +55,10 @@ class RelayContractState:
     # 처음부터 흘리므로, 그대로 두면 오프닝(turnNo=0)이 이 턴의 첫 업무 이벤트 자리를
     # 차지해 계약 검사에서 죽는다. 모르면(None) 예전처럼 프레임을 가리지 않는다.
     expected_turn_no: int | None = None
+    # 이 중계가 run 단위 재생(GET)인가. 재생은 run 전체를 흘리므로 다른 턴과 다른
+    # 시도의 프레임이 정상적으로 섞여 온다. 라이브 중계는 이 턴의 시도만 온다 —
+    # 잡이 다르면 위반이다(예전 계약 유지).
+    replay: bool = False
 
 
 class UpstreamProtocolError(ValueError):

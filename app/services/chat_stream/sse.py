@@ -283,6 +283,11 @@ def normalize_public_frame(
         # 다른 턴의 프레임이 섞여 온다. 계약 검사는 이 턴의 종류로 프레임을 재단하니,
         # 남의 프레임을 그대로 넘기면 첫 프레임에서 죽는다.
         return _ignored_frame(event, frame.event_id)
+    if not _frame_job_is_current(state, event, frame.data):
+        # 턴 번호로는 가릴 수 없는 커밋 전 턴(실패 커밋 포함)도 잡 아이디는 알고 있다.
+        # run 재생이 함께 흘리는 다른 턴과 다른 시도의 프레임을 여기서 가리고, 계약
+        # 검사는 내 잡의 프레임만 재단한다.
+        return _ignored_frame(event, frame.event_id)
     data = _normalize_event_data(event, frame.data)
     _validate_operation_contract(state, event, data)
     generation_job_id = _required_string(data, "generationJobId")
@@ -430,6 +435,28 @@ def _belongs_to_expected_turn(
     if isinstance(turn_no, bool) or not isinstance(turn_no, int):
         return True
     return turn_no == state.expected_turn_no
+
+
+def _frame_job_is_current(
+    state: RelayContractState, event: str, frame_data: dict[str, object]
+) -> bool:
+    """이 프레임이 지금 중계하려는 시도의 잡에서 나온 것인가.
+
+    유일한 예외는 재시도 수용이다: 다음 시도의 `accepted` 는 새 잡으로 신원을
+    갱신하는 프레임이라, 계약 전환(allow_next_attempt)이 허용할 때만 통과한다.
+    """
+    if not state.replay:
+        return True
+    if state.generation_job_id is None:
+        return True
+    if frame_data.get("generationJobId") == state.generation_job_id:
+        return True
+    return (
+        event == "accepted"
+        and state.allow_next_attempt
+        and type(frame_data.get("attempt")) is int
+        and frame_data["attempt"] == state.attempt + 1
+    )
 
 
 def _execution_mode_of(data: dict[str, object]) -> GenerationExecutionMode | None:

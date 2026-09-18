@@ -107,6 +107,7 @@ def _relay_state_for(
     member_id: int,
     character_id: int,
     last_event_id: int = 0,
+    replay: bool = False,
 ) -> _RelayState:
     # 이 턴의 번호를 알면 다른 턴의 프레임을 중계하지 않는다. 재생은 run 단위라
     # 오프닝(turnNo=0)과 앞선 턴들이 함께 흘러오고, 그 첫 프레임이 이 턴의 종류로
@@ -122,6 +123,7 @@ def _relay_state_for(
             allow_next_attempt=binding.failure_retryable is True and binding.committed_turn_no is None,
             operation_kind=binding.operation_kind,
             expected_turn_no=expected_turn_no,
+            replay=replay,
         ),
         member_id=member_id,
         character_id=character_id,
@@ -1413,6 +1415,7 @@ async def stream_events(
             member_id=member_id,
             character_id=context.character_id,
             last_event_id=cursor,
+            replay=True,
         )
         return _managed_response(
             managed,
