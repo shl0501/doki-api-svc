@@ -193,3 +193,55 @@ async def test_a_chip_without_a_pair_row_writes_nothing(db):
         await _chip(db, 4242, 2424, turn_no=1, score=42) is False
     )
     assert await db.scalar(select(func.count()).select_from(MemberCharacter)) == 0
+
+
+async def test_registering_a_new_run_resets_the_score_and_the_stale_turn_guard(db):
+    """새 run 등록이 점수를 0 으로 되돌리고 옛 단조 가드까지 지운다.
+
+    옛 run 이 남긴 `affinity_last_turn`(예: 9)을 지우지 않으면 새 run 의 첫 칩
+    (turnNo=1)이 단조 가드에 걸려 버려진다 — 리셋은 두 필드를 함께 되돌려야 한다.
+    """
+    member_id, character_id = await _pair(
+        db, affinity_score=55, affinity_run_id="run-1", affinity_last_turn=9
+    )
+
+    assert (
+        await affinity_ledger.register_run_ledger(
+            db, member_id=member_id, character_id=character_id, run_id="run-2"
+        )
+        is True
+    )
+
+    row = await _row(db)
+    assert (row.affinity_score, row.affinity_last_turn, row.affinity_run_id) == (
+        0,
+        None,
+        "run-2",
+    )
+    assert (
+        await _chip(db, member_id, character_id, run_id="run-2", turn_no=1, score=12)
+        is True
+    )
+    row = await _row(db)
+    assert row.affinity_score == 12 and row.affinity_last_turn == 1
+
+
+async def test_registering_the_run_already_on_the_ledger_resets_nothing(db):
+    """같은 run 의 재등록은 진행 중 점수를 지우지 않는다(멱등)."""
+    member_id, character_id = await _pair(
+        db, affinity_score=30, affinity_run_id="run-1", affinity_last_turn=4
+    )
+
+    assert (
+        await affinity_ledger.register_run_ledger(
+            db, member_id=member_id, character_id=character_id, run_id="run-1"
+        )
+        is False
+    )
+
+    row = await _row(db)
+    assert (row.affinity_score, row.affinity_last_turn, row.affinity_run_id) == (
+        30,
+        4,
+        "run-1",
+    )

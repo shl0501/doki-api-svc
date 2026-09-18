@@ -162,6 +162,17 @@ async def register_run(db, *, identity: RunIdentity):
             )
         )
         await db.flush()
+        # 새 run 의 첫 등록이 이 쌍의 공략도 0점 리셋 시점이다. 첫 칩을 기다리면
+        # 게이지가 옛 점수를 보이는 창이 남는다 — PASS 직후 목표 초과분과 실패 판의
+        # 잔여 점수가 여기서 걷힌다.
+        from app.services.character.affinity_ledger import register_run_ledger
+
+        await register_run_ledger(
+            db,
+            member_id=identity.member_id,
+            character_id=identity.character_id,
+            run_id=identity.run_id,
+        )
         return
     if (row.member_id, row.character_id, row.stage_uid) != (
         identity.member_id,

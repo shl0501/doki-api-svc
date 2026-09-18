@@ -684,3 +684,48 @@ async def test_current_call_progress_is_not_a_barrier_but_end_is(db):
     assert await f.pending_barrier_run_id(db, member_id=identity.member_id, character_id=identity.character_id) is None
     await f.request_call_end(db, member_id=identity.member_id, call_id=call.id, now=NOW)
     assert await f.pending_barrier_run_id(db, member_id=identity.member_id, character_id=identity.character_id) == identity.run_id
+
+
+async def test_registering_a_new_run_resets_the_pair_affinity_ledger(db):
+    """register_run 의 첫 등록 분기가 공략도 원장을 0점으로 되돌린다.
+
+    첫 칩 전 창을 닫는 배선이다 — PASS 직후 목표 초과분과 실패 판의 잔여 점수가
+    run 등록 시점에 걷히고, 같은 run 의 재등록은 진행 중 점수를 지우지 않는다.
+    """
+    from app.services.character import affinity_ledger
+    from app.services.conversation.finalization_types import RunIdentity
+
+    f, identity, _ = await seed(db)
+    pair = await db.scalar(select(MemberCharacter))
+    pair.affinity_score = 55
+    pair.affinity_last_turn = 9
+    pair.affinity_run_id = identity.run_id
+    await db.flush()
+
+    retry = RunIdentity("run-B", identity.member_id, identity.character_id, _CHAPTER)
+    await f.register_run(db, identity=retry)
+
+    pair = await db.scalar(
+        select(MemberCharacter).execution_options(populate_existing=True)
+    )
+    assert (pair.affinity_score, pair.affinity_last_turn, pair.affinity_run_id) == (
+        0,
+        None,
+        "run-B",
+    )
+    assert (
+        await affinity_ledger.apply_turn_chip(
+            db,
+            member_id=identity.member_id,
+            character_id=identity.character_id,
+            run_id="run-B",
+            turn_no=1,
+            score=12,
+        )
+        is True
+    )
+    await f.register_run(db, identity=retry)
+    pair = await db.scalar(
+        select(MemberCharacter).execution_options(populate_existing=True)
+    )
+    assert pair.affinity_score == 12 and pair.affinity_last_turn == 1

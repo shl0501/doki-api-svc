@@ -11,6 +11,10 @@
 리트라이) 점수와 마지막 턴을 새 run 의 것으로 갈아 끼우고, 같으면 `affinity_last_turn`
 단조 가드가 이미 반영한 턴 이하의 늦은 칩을 버린다.
 
+0점 리셋의 시점은 새 run 이 처음 등록되는 순간이다(`register_run_ledger`). 첫 칩을
+기다리면 그 앞에 창이 남는다 — PASS 직후 게이지는 offset 에 더해진 target 위에 지난
+챕터 점수까지 겹쳐 보이고, 리트라이 시작 화면은 실패한 판의 점수를 그대로 보인다.
+
 정산은 점수와 offset 만 쓰고 `affinity_last_turn` 을 남기지 않는다. 그래서 그 값이
 `None` 인 상태가 정상이고, 비교는 `is not None` 으로 감싼다.
 """
@@ -70,5 +74,45 @@ async def apply_turn_chip(
         return False
     row.affinity_score = score
     row.affinity_last_turn = turn_no
+    await db.flush()
+    return True
+
+
+async def register_run_ledger(
+    db: AsyncSession,
+    *,
+    member_id: int,
+    character_id: int,
+    run_id: str,
+) -> bool:
+    """새 run 등록에 즈음해 이번 챕터 점수를 0 으로 되돌린다. 되돌렸으면 `True`.
+
+    칩은 절대 점수를 실어 오니 첫 칩이 오면 어차피 맞는 값으로 덮이지만, 첫 칩 전에는
+    게이지가 옛 점수를 그대로 보인다. run 등록 시점에 `affinity_score` 를 0 으로
+    되돌려 그 창을 닫는다.
+
+    `affinity_last_turn` 을 함께 지우는 것이 핵심이다 — 옛 run 이 남긴 turnNo(예: 9)가
+    새 run 의 첫 칩(turnNo=1)보다 크면 단조 가드가 정상 칩을 버린다.
+
+    이미 원장이 같은 run 을 가리키면 아무것도 하지 않는다(멱등 — 같은 run 의 재등록이
+    진행 중 점수를 지우지 않는다). 행이 없으면 만들지 않는다 — 그런 쌍은 아직 점수를
+    가진 적이 없고 기본값이 0 이다.
+    """
+    from app.services.conversation.finalization import lock_pair
+
+    await lock_pair(db, member_id, character_id)
+    row = await db.scalar(
+        select(MemberCharacter)
+        .where(
+            MemberCharacter.member_id == member_id,
+            MemberCharacter.character_id == character_id,
+        )
+        .execution_options(populate_existing=True)
+    )
+    if row is None or row.affinity_run_id == run_id:
+        return False
+    row.affinity_score = 0
+    row.affinity_last_turn = None
+    row.affinity_run_id = run_id
     await db.flush()
     return True
