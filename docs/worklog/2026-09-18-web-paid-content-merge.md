@@ -16,6 +16,9 @@
 - 첫 CI는 `test_completion_consumer_apply_error_releases_capacity_and_records_error`의
   0.5초 이벤트 대기 상한에서 한 번 실패했다. 기능 실패가 아니라 느린 CI 러너 타이밍
   문제였고, 순서·용량 단언은 그대로 둔 채 대기 안전망만 5초로 늘렸다.
+- 병합 후 `main` CI에서도 같은 파일의 ACK 이벤트 0.5초 상한이 다음으로 흔들렸다.
+  두 completion/ACK consumer가 겹쳐 세션을 준비하는 경로와 이어진 동일 유형 상한 두 곳도
+  5초로 통일했다. ACK 재처리·중복 방지 단언은 바꾸지 않았다.
 
 ## Verification
 
