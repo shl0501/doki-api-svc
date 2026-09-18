@@ -24,7 +24,7 @@ async def received(factory, *, extra_runs=()):
         for run_id in extra_runs:
             other = RunIdentity(
                 run_id, identity.member_id, identity.character_id,
-                identity.stage_uid, identity.affinity_base,
+                identity.stage_uid,
             )
             await f.register_run(db, identity=other)
             await f.request_run(db, run_id=run_id, force=True)

@@ -61,12 +61,6 @@ async def _is_usable(
             )
             if actual is None or actual.stage_uid != expected_identity.stage_uid:
                 return None
-            if (
-                expected_identity.affinity_base is not None
-                and actual.affinity_base is not None
-                and actual.affinity_base != expected_identity.affinity_base
-            ):
-                return None
         chapter, turn = body["chapter"], body["turn"]
         status, limit, remaining = chapter["status"], chapter["turnLimit"], turn["remaining"]
         if status not in {"ACTIVE", "RESOLVING", "COMPLETED", "ABANDONED"}:
@@ -87,8 +81,11 @@ class Settlement:
 
     #: PASS 면 그 챕터를 깬 것이다.
     passed: bool
-    #: 4축 최종값. 누적 호감도에 더할 재료다.
-    axes: dict | None = None
+    #: chat-svc 가 판정한 이번 챕터의 **절대 점수**. 옛 계약의 run 은 None 이다.
+    #: 4축(`affinity_{axis}`)은 080 에서 은퇴했다 — 축별 값은 오지 않는다.
+    affinity_score: int | None = None
+    #: 이번 챕터의 목표. PASS 정산에서만 원장의 offset 에 더한다. 옛 run 은 None 이다.
+    affinity_target: int | None = None
     #: 왜 그렇게 판정됐는지. 실패 사유를 화면에 쓰려면 이걸 본다.
     reason_codes: tuple[str, ...] = ()
     #: 캐릭터의 마지막 대사. **정산 전용 finalize 이후로는 항상 None 이다.**
@@ -108,6 +105,17 @@ async def finalize_run(member_id: int, run_id: str) -> Settlement | None:
     return normalize_settlement(body, run_id=run_id)
 
 
+def _rejected_affinity(value: object) -> bool:
+    """원장에 쓸 수 없는 점수인가. None 은 "그 값이 없다"라 거부하지 않는다.
+
+    `bool` 은 `int` 의 하위형이라 `type(value) is not int` 로 따로 막는다 — True 가
+    점수 1 로 원장에 들어가면 조용히 틀린 값이 쌓인다.
+    """
+    if value is None:
+        return False
+    return type(value) is not int or value < 0
+
+
 def normalize_settlement(body: dict, *, run_id: str) -> Settlement | None:
     try:
         # A typed settlement is also closure proof for retiring missing stream
@@ -119,17 +127,14 @@ def normalize_settlement(body: dict, *, run_id: str) -> Settlement | None:
         outcome = settlement["outcome"]
         stage_uid = uuid.UUID(body["chapterUid"])
         actual_run_id = body["runId"]
-        axes = (body.get("relationship") or {}).get("axes")
+        affinity_score = settlement.get("affinityScore")
+        affinity_target = settlement.get("affinityTarget")
         reasons = settlement.get("reasonCodes")
         dialogue = body.get("characterDialogue")
         if outcome not in ("PASS", "FAIL") or actual_run_id != run_id:
             return None
-        if axes is not None and (
-            not isinstance(axes, dict)
-            or any(
-                not isinstance(k, str) or type(v) is not int for k, v in axes.items()
-            )
-        ):
+        # 잘못된 점수를 원장에 쓰느니 정산을 거부한다.
+        if _rejected_affinity(affinity_score) or _rejected_affinity(affinity_target):
             return None
         if not isinstance(reasons, list) or any(
             not isinstance(value, str) for value in reasons
@@ -138,12 +143,13 @@ def normalize_settlement(body: dict, *, run_id: str) -> Settlement | None:
         if dialogue is not None and not isinstance(dialogue, str):
             return None
         return Settlement(
-            outcome == "PASS",
-            axes,
-            tuple(reasons),
-            dialogue,
-            actual_run_id,
-            stage_uid,
+            passed=outcome == "PASS",
+            affinity_score=affinity_score,
+            affinity_target=affinity_target,
+            reason_codes=tuple(reasons),
+            dialogue=dialogue,
+            run_id=actual_run_id,
+            stage_uid=stage_uid,
         )
     except (KeyError, TypeError, ValueError, AttributeError):
         return None
@@ -152,7 +158,7 @@ def normalize_settlement(body: dict, *, run_id: str) -> Settlement | None:
 async def _finalize_raw(member_id: int, run_id: str) -> dict | None:
     """턴을 다 쓴 run 을 정산한다.
 
-    chat-svc 는 여기서 4축을 평가해 챕터를 PASSED/FAILED 로 확정한다. 이걸 안 부르면
+    chat-svc 는 여기서 챕터 공략도를 판정해 PASSED/FAILED 로 확정한다. 이걸 안 부르면
     챕터가 RESOLVING 에 머물러 **다음 run 을 열 수도, 단계가 오를 수도 없다.**
     미션 성공이 단계로 이어지는 지점이 바로 여기다.
     """
@@ -161,7 +167,7 @@ async def _finalize_raw(member_id: int, run_id: str) -> dict | None:
             ChatSvcRest.run_path(run_id, "finalize"),
             member_id=member_id,
             json={"clientActionId": uuid.uuid5(uuid.NAMESPACE_URL, "api-svc:finalize:" + run_id).hex},
-            # 정산은 4축 평가라 수십 초가 걸린다 — 조회용 3초로는 반드시 끊긴다.
+            # 정산은 챕터 판정이라 수십 초가 걸린다 — 조회용 3초로는 반드시 끊긴다.
             timeout=get_settings().chat_svc_turn_timeout_seconds,
         )
         if res is None:
@@ -252,6 +258,35 @@ async def active_run(member_id: int, character_uid: uuid.UUID) -> str | None:
     except Exception:  # noqa: BLE001 — 못 찾으면 판정을 못 할 뿐이다
         logger.warning(
             "chat_svc.active_run_failed character_uid=%s", character_uid, exc_info=True
+        )
+        return None
+
+
+async def free_chat_turn_count(member_id: int, character_uid: uuid.UUID) -> int | None:
+    """이 사람이 이 캐릭터 FREE_CHAT에서 누적한 턴 — 관계도 표시값.
+
+    누적의 정본은 chat-svc run 원장이고, journey 의 FREE_CHAT 카드가 `turnCount`
+    로 실어 준다. 여기서 다시 계산하지 않는다. FREE_CHAT 카드만 이 필드를 싣는다
+    (게이트 카드는 없다). 못 읽으면 None — 표시가 화면을 깨면 안 된다.
+    """
+    rest = _rest()
+    if not rest.configured:
+        return None
+    try:
+        res = await rest.get(rest.journey_path(str(character_uid)), member_id=member_id)
+        if res is None or res.status_code != 200:
+            return None
+        return next(
+            (
+                c["turnCount"]
+                for c in (res.json().get("chapters") or [])
+                if c.get("turnCount") is not None
+            ),
+            None,
+        )
+    except Exception:  # noqa: BLE001 — 못 읽으면 표시만 비운다
+        logger.warning(
+            "chat_svc.turn_count_failed character_uid=%s", character_uid, exc_info=True
         )
         return None
 
@@ -381,7 +416,6 @@ async def ensure_run_for_call(member_id: int, ledger_character_id: int, characte
             from app.services.conversation.finalization_types import RunIdentity
             expected_identity = RunIdentity(
                 row.run_id, row.member_id, row.character_id, row.stage_uid,
-                dict(row.affinity_base) if row.affinity_base is not None else None,
             )
             if get_settings().chat_bound_run_admission_enabled and intent.session_request is not None:
                 # The fixed session request is the admission identity. Chat still
@@ -570,7 +604,7 @@ async def _open_run(
                 await enqueue_run(member_id, ledger_character_id, run_id)
                 return None
             if usable:
-                if not await _remember_base(member_id, ledger_character_id, run_id):
+                if not await _register_run(member_id, ledger_character_id, run_id):
                     return None
                 return run_id
             logger.info("%s.run_exhausted run=%s → 정산", prefix, run_id)
@@ -625,8 +659,7 @@ async def _open_run(
         if run_id is None:
             logger.warning("%s.session_no_run keys=%s", prefix, list(body))
             return None
-        # 새로 연 판의 시작 4축을 적어 둔다. 이게 없으면 끝날 때 성과를 못 구한다.
-        if not await _remember_base(member_id, ledger_character_id, run_id):
+        if not await _register_run(member_id, ledger_character_id, run_id):
             return None
         return run_id
     except Exception:  # noqa: BLE001
@@ -635,7 +668,7 @@ async def _open_run(
 
 
 async def resolve_run_identity(member_id: int, character_id: int, run_id: str):
-    """Read actual run context. Recovery axes are never used as an initial baseline."""
+    """Read the actual run identity from Chat."""
     from sqlalchemy import select
 
     from app.db.session import AsyncSessionLocal
@@ -667,24 +700,10 @@ def _identity_from_run_body(body, *, member_id, character_id, character_uid, run
         stage_uid = uuid.UUID(body["chapterUid"])
     except (KeyError, ValueError, TypeError):
         return None
-    axes = (body.get("relationship") or {}).get("axes")
-    used = (body.get("turn") or {}).get("used")
-    has_user_turns = any(
-        message.get("role") == "user" for message in body.get("messages", [])
-    )
-    initial = (
-        dict(axes)
-        if type(used) is int
-        and used == 0
-        and not has_user_turns
-        and isinstance(axes, dict)
-        and all(isinstance(k, str) and type(v) is int for k, v in axes.items())
-        else None
-    )
-    return RunIdentity(run_id, member_id, character_id, stage_uid, initial)
+    return RunIdentity(run_id, member_id, character_id, stage_uid)
 
 
-async def _remember_base(member_id: int, character_id: int, run_id: str) -> bool:
+async def _register_run(member_id: int, character_id: int, run_id: str) -> bool:
     from app.db.session import AsyncSessionLocal
     from app.services.conversation.finalization import register_run
 

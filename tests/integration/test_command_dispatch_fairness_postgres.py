@@ -49,7 +49,6 @@ async def run_due(factory, identity, run_id, *, end, at=None):
                     identity.member_id,
                     identity.character_id,
                     identity.stage_uid,
-                    identity.affinity_base,
                 ),
             )
         await f.request_run(db, run_id=run_id, force=end, turn_no=None if end else 1)

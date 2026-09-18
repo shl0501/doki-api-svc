@@ -306,7 +306,7 @@ async def test_expired_never_bound_rows_free_budget_and_cannot_late_bind(
                 db,
                 turn_id=turn_id,
                 identity=RunIdentity(
-                    "slow-response-run", member_id, character_id, uuid4(), None
+                    "slow-response-run", member_id, character_id, uuid4()
                 ),
             )
         assert await db.get(ChatStreamTurn, turn_id) is None

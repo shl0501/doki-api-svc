@@ -258,7 +258,9 @@ a { color: var(--accent); }
       <li class="pk"><span class="cname">id</span><span class="ctype">BIGINT PK</span></li>
       <li class="fk"><span class="cname">member_id</span><span class="ctype">FK → member.id</span></li>
       <li class="fk"><span class="cname">character_id</span><span class="ctype">FK → character.id</span></li>
-      <li><span class="cname">affinity_base</span><span class="ctype">JSONB — 삭제 (migration 078, 정산 기준값은 chat_run_finalization.affinity_base)</span></li>
+      <li><span class="cname">affinity_base</span><span class="ctype">JSONB — 삭제 (migration 078)</span></li>
+      <li><span class="cname">affinity_familiarity · affinity_trust · affinity_comfort · affinity_attraction</span><span class="ctype">INT × 4 — 삭제 (migration 080, 쌍 단위 축 누적 은퇴)</span></li>
+      <li><span class="cname">affinity_updated_at</span><span class="ctype">TIMESTAMPTZ — 삭제 (migration 080)</span></li>
     </ul>
     <p class="tnote">회원-캐릭터 관계 앵커. chatting_room·video_chatting의 부모.</p>
   </div>
@@ -373,7 +375,7 @@ a { color: var(--accent); }
     <ul class="cols">
       <li class="pk"><span class="cname">run_id</span><span class="ctype">VARCHAR(128) PK</span></li>
       <li class="fk"><span class="cname">member_id · character_id</span><span class="ctype">FK · CASCADE</span></li>
-      <li><span class="cname">stage_uid · affinity_base</span><span class="ctype">UUID · JSONB</span></li>
+      <li><span class="cname">stage_uid</span><span class="ctype">UUID</span></li>
       <li><span class="cname">state · force_finalize</span><span class="ctype">idle / pending / running / succeeded · BOOL</span></li>
       <li><span class="cname">close_without_settlement</span><span class="ctype">BOOL DEFAULT false</span></li>
       <li><span class="cname">request_version · claimed_version</span><span class="ctype">INT · INT NULL</span></li>

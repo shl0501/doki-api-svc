@@ -408,3 +408,120 @@ def test_message_stream_never_seeds_identity_from_output_ready():
                 execution_mode=GenerationExecutionMode.INLINE,
             ),
         )
+
+
+def _assessment_frame(data: str) -> bytes:
+    return f'id: 91\nevent: assessment_ready\ndata: {data}\n\n'.encode()
+
+
+def _chip_state(**overrides):
+    values = {
+        "generation_job_id": "gen_01",
+        "attempt": 2,
+        "execution_mode": GenerationExecutionMode.WORKER,
+        "last_event_id": 90,
+    }
+    values.update(overrides)
+    return _contract_state(**values)
+
+
+def test_assessment_ready_chip_is_relayed_with_state_attempt_and_key_order():
+    """칩(`assessment_ready`)은 durable 이지만 `attempt` 를 들고 오지 않는다.
+
+    chat-svc 의 `publish_assessment_ready` 는 `{generationJobId, runId, turnNo, affinity,
+    reaction}` 만 발행한다. 요구하면 칩이 올 때마다 UPSTREAM_PROTOCOL_ERROR 로 죽어
+    공략도 게이지가 앱까지 도달하지 못한다. 지금 중계 중인 시도에 속하므로 일시
+    프레임과 같은 규칙으로 `state.attempt` 를 채운다. 중계 바이트는 키 순서까지
+    계약이라 `attempt` 의 자리도 일시 프레임과 같다.
+    """
+    state = _chip_state()
+    frame = _decoded(
+        _assessment_frame(
+            '{"generationJobId":"gen_01","runId":"run_01","turnNo":3,'
+            '"affinity":{"score":42,"target":60},'
+            '"reaction":{"polarity":"POSITIVE","category":"EXPRESSION",'
+            '"turnTotal":5,"label":"표현이 통했어요"}}'
+        )
+    )
+
+    normalized = normalize_public_frame(frame, state)
+
+    assert not normalized.ignored
+    assert normalized.event == "assessment_ready"
+    assert normalized.terminal is False
+    # 프레임에는 attempt 가 없지만 지금 중계 중인 시도 번호로 채워 나간다.
+    assert normalized.attempt == 2
+    assert list(normalized.data) == [
+        "generationJobId",
+        "turnNo",
+        "attempt",
+        "affinity",
+        "reaction",
+    ]
+    # 우리가 해석하지 않는다 — 값도 모양도 그대로 흘린다.
+    assert normalized.data["affinity"] == {"score": 42, "target": 60}
+    assert normalized.data["reaction"] == {
+        "polarity": "POSITIVE",
+        "category": "EXPRESSION",
+        "turnTotal": 5,
+        "label": "표현이 통했어요",
+    }
+    assert normalized.raw == (
+        'id: 91\nevent: assessment_ready\n'
+        'data: {"generationJobId":"gen_01","turnNo":3,"attempt":2,'
+        '"affinity":{"score":42,"target":60},'
+        '"reaction":{"polarity":"POSITIVE","category":"EXPRESSION",'
+        '"turnTotal":5,"label":"표현이 통했어요"}}\n\n'
+    ).encode()
+    # 중계 전용 키는 앱으로 새지 않는다.
+    assert b"runId" not in normalized.raw
+    assert b"run_01" not in normalized.raw
+
+
+def test_assessment_ready_chip_with_null_reaction_is_relayed():
+    """`reaction` 은 `null` 일 수 있다 — 있을 때만 그대로 넘긴다."""
+    state = _chip_state()
+    normalized = normalize_public_frame(
+        _decoded(
+            _assessment_frame(
+                '{"generationJobId":"gen_01","runId":"run_01","turnNo":3,'
+                '"affinity":{"score":42,"target":60},"reaction":null}'
+            )
+        ),
+        state,
+    )
+
+    assert normalized.event == "assessment_ready"
+    assert normalized.terminal is False
+    assert list(normalized.data) == [
+        "generationJobId",
+        "turnNo",
+        "attempt",
+        "affinity",
+        "reaction",
+    ]
+    assert normalized.data["reaction"] is None
+    assert state.last_event_id == 91
+
+
+def test_assessment_ready_chip_requires_object_affinity():
+    with pytest.raises(UpstreamProtocolError, match="affinity"):
+        normalize_public_frame(
+            _decoded(
+                _assessment_frame(
+                    '{"generationJobId":"gen_01","turnNo":3,"affinity":42}'
+                )
+            ),
+            _chip_state(),
+        )
+
+
+def test_assessment_ready_chip_requires_a_durable_event_id():
+    with pytest.raises(UpstreamProtocolError, match="durable"):
+        normalize_public_frame(
+            _decoded(
+                b'event: assessment_ready\ndata: {"generationJobId":"gen_01",'
+                b'"turnNo":3,"affinity":{"score":42,"target":60}}\n\n'
+            ),
+            _chip_state(),
+        )

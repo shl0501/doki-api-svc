@@ -28,9 +28,6 @@ GIRLFRIEND_STAGE = 3
 #: 아직 첫 미션도 깨지 않은 상태.
 NOT_STARTED = 0
 
-#: 호감도 축. chat-svc 가 쓰는 이름 그대로다.
-AXES = ("familiarity", "trust", "comfort", "attraction")
-
 logger = logging.getLogger(__name__)
 
 
@@ -68,18 +65,46 @@ async def get_stages(
     return {cid: (stage or NOT_STARTED) for cid, stage in rows.all()}
 
 
+async def get_affinity_gauge(
+    db: AsyncSession, *, member_id: int | None, character_id: int
+) -> dict[str, int]:
+    """앱이 게이지로 그리는 값. 지나온 챕터 목표 합(offset) + 이번 챕터 점수(score) 다.
+
+    비로그인이거나 행이 없으면 빈 사전이다. 키를 하나만 두는 이유는 앱이 그릴 게이지가
+    하나뿐이기 때문이다 — 챕터별 내역은 affinity_stage_targets 가 이미 들고 있다.
+    """
+    if member_id is None:
+        return {}
+
+    row = (
+        await db.execute(
+            select(MemberCharacter.affinity_offset, MemberCharacter.affinity_score).where(
+                MemberCharacter.member_id == member_id,
+                MemberCharacter.character_id == character_id,
+            )
+        )
+    ).one_or_none()
+    if row is None:
+        return {}
+    offset, score = row
+    return {"total": (offset or 0) + (score or 0)}
+
+
 async def advance_stage(
     db: AsyncSession, *, member_id: int, character_id: int, to_stage: int
 ) -> int:
     """단계를 `to_stage` 까지 올린다. 이미 그 이상이면 그대로 둔다. 최종 단계를 반환한다.
 
     행이 없으면 만들지 않는다 — 통화를 시작했다면 `start_call` 이 이미 만들어 뒀다.
+
+    읽고-고쳐-쓰기이므로 세션에 남은 예전 인스턴스를 그대로 믿으면 낮은 값을 덮어쓸 수
+    있다. `populate_existing` 으로 이 조회가 언제나 DB 의 현재 값을 싣게 한다.
     """
     row = await db.scalar(
         select(MemberCharacter).where(
             MemberCharacter.member_id == member_id,
             MemberCharacter.character_id == character_id,
-        )
+        ).execution_options(populate_existing=True)
     )
     if row is None:
         return NOT_STARTED
@@ -107,13 +132,13 @@ def band_for_stage(stage: int) -> str:
     return "early"
 
 
-# ─────────────────────────── 누적 호감도 ───────────────────────────
+# ─────────────────────────── 정산 반영 ───────────────────────────
 #
-# chat-svc 의 4축은 판 하나 안에서만 산다. 새 판은 늘 기준값에서 다시 시작하므로
-# 그대로 미러하면 통화할 때마다 0 으로 돌아간다. 그래서 판이 끝날 때
-# **그 판의 성과(끝값 − 시작값)** 만 여기에 더한다.
+# 판정은 chat-svc 가 한다. 이쪽은 그 결과를 원장에 남기고 단계를 올릴 뿐이다.
 #
-# 판정은 chat-svc 가 한다. 이쪽은 그 결과를 누적해 들고 있을 뿐이다.
+# chat-svc 가 판정한 값은 그 판 하나의 결과다. 우리는 그것을 **절대 점수**로만 받는다 —
+# 증감(±n)을 주고받으면 키 기록과 적용 사이의 크래시 창에서 이중 계상이 생긴다.
+# 4축(`affinity_{axis}`)은 080 에서 은퇴했고 `member_stage_settlement.axes` 는 이력으로만 남는다.
 
 
 async def apply_settlement(
@@ -124,32 +149,23 @@ async def apply_settlement(
     run_id: str,
     stage_uid: uuid.UUID,
     passed: bool,
-    axes: dict[str, int] | None,
-    affinity_base: dict[str, int] | None = None,
+    affinity_score: int | None = None,
+    affinity_target: int | None = None,
 ) -> bool:
     """chat-svc 가 낸 정산 하나를 반영한다. 이미 반영했으면 아무것도 하지 않는다.
 
-    **멱등성이 이 함수의 존재 이유다**(ADR-0017). 호감도 누적은 절대값이 아니라 델타를
-    더하므로 같은 정산이 두 번 도착하면 두 번 오른다. 정산을 당기는 경로가 둘
-    (`end_call` 의 동기 호출, 턴 종료 뒤 `schedule_finalize`)이라 같은 run 을 두 번
-    반영할 창이 실재한다. 한동안은 쌍 단위 `member_character.affinity_base` 가 지워지는
-    부수효과만이 중복을 막았고, 그 컬럼은 063 에서 사라졌다.
+    **멱등성이 이 함수의 존재 이유다**(ADR-0017). 정산을 당기는 경로가 둘(`end_call` 의
+    동기 호출, 턴 종료 뒤 `schedule_finalize`)이라 같은 run 이 두 번 도착할 창이 실재한다.
+    한 판이 원장에 두 줄로 남으면 그 챕터를 어느 run 이 깼는지(`last_passed_run_id`)가
+    흔들리고, 정산 건수를 세는 쪽에서도 같은 판이 두 번 잡힌다.
 
-    `run_id` UNIQUE 가 그 문을 닫는다. 새 정산이면 그 자리에서 호감도를 누적하고 단계를
-    올린다. 단계는 `max()` 라 원래 멱등하지만 같은 트랜잭션에 묶어 둔다.
+    `member_stage_settlement.run_id` UNIQUE 가 그 문을 닫는다. 이미 있는 run 이면 신원만
+    맞춰 보고 아무것도 하지 않는다. 단계 상승은 `advance_stage` 의 `max()` 라 그 자체로도
+    멱등하지만, 원장 기록과 같은 트랜잭션에 묶어 둘이 갈라지지 않게 한다.
 
     반환값은 "이번에 반영했는가"다. 재시도로 들어온 것과 처음 들어온 것을 호출부가
     구분해야 하는 자리가 있어서 True/False 로 나눈다.
     """
-    pair = await db.scalar(
-        select(MemberCharacter)
-        .where(
-            MemberCharacter.member_id == member_id,
-            MemberCharacter.character_id == character_id,
-        )
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    )
     existing = await db.scalar(
         select(MemberStageSettlement).where(MemberStageSettlement.run_id == run_id)
     )
@@ -167,17 +183,21 @@ async def apply_settlement(
         stage_uid=stage_uid,
         run_id=run_id,
         outcome="PASS" if passed else "FAIL",
-        axes=dict(axes) if axes else None,
+        # 4축은 080 에서 은퇴했다. 컬럼은 과거 정산 기록이라 남기고 새 행에는 쓰지 않는다.
+        axes=None,
     )
     db.add(ledger)
     await db.flush()
-    if axes is not None and affinity_base is not None and pair is not None:
-        for axis in AXES:
-            delta = int(axes.get(axis, 0)) - int(affinity_base.get(axis, 0))
-            setattr(pair, f"affinity_{axis}", getattr(pair, f"affinity_{axis}") + delta)
-        pair.affinity_updated_at = datetime.now(timezone.utc)
-        await db.flush()
     if passed:
+        await _record_affinity(
+            db,
+            member_id=member_id,
+            character_id=character_id,
+            stage_uid=stage_uid,
+            run_id=run_id,
+            affinity_score=affinity_score,
+            affinity_target=affinity_target,
+        )
         # 단계는 **깬 챕터의 번호**다 — 정산 건수가 아니다. 재도전이 열려 있으므로
         # (ADR-0017 §3) 같은 챕터를 두 번 깨도 단계가 두 번 오르면 안 된다.
         from app.services.character import stage_catalog
@@ -203,6 +223,56 @@ async def apply_settlement(
     return True
 
 
+async def _record_affinity(
+    db: AsyncSession,
+    *,
+    member_id: int,
+    character_id: int,
+    stage_uid: uuid.UUID,
+    run_id: str,
+    affinity_score: int | None,
+    affinity_target: int | None,
+) -> None:
+    """PASS 정산의 챕터 점수와 목표를 `member_character` 원장에 옮긴다.
+
+    `affinity_score` 는 **절대값으로 덮어쓴다** — 이번 챕터에서 모은 점수다. `affinity_offset`
+    에는 통과한 챕터의 목표를 **더한다**. 더하기인데도 멱등한 이유는 같은 정산이 두 번
+    들어오면 `apply_settlement` 첫머리의 `run_id` UNIQUE 검사가 두 번째를 돌려보내기 때문이다.
+
+    읽고-고쳐-쓰기이므로 `advance_stage` 와 같은 이유로 `populate_existing` 을 쓴다 — 세션에
+    남은 옛 인스턴스를 그대로 믿으면 그 사이 올라간 offset 을 낮은 값으로 덮어쓴다.
+
+    점수도 목표도 없으면(옛 계약의 정산) 아무것도 하지 않는다. 원장의 `affinity_score` 는
+    NOT NULL 이므로 없는 값을 0 으로 눌러 담지 않는다.
+
+    `run_id` 는 **점수의 신원**이다. 이 값을 남겨야 "이 점수가 어느 run 것인가"가 원장에
+    남고, 다음 run 의 첫 칩이 `affinity_run_id != run_id` 로 걸려 점수를 0 에서 다시 센다.
+    `affinity_last_turn` 은 여기서 건드리지 않는다 — 그 값은 턴 칩이 남기는 것이고,
+    정산만 지나간 run 은 `None` 인 채로 남는다(칩 쪽 가드가 `is not None` 으로 받는다).
+    """
+    if affinity_score is None and affinity_target is None:
+        return
+    row = await db.scalar(
+        select(MemberCharacter)
+        .where(
+            MemberCharacter.member_id == member_id,
+            MemberCharacter.character_id == character_id,
+        )
+        .execution_options(populate_existing=True)
+    )
+    if row is None:
+        return
+    if affinity_score is not None:
+        row.affinity_score = affinity_score
+        row.affinity_run_id = run_id
+    if affinity_target is not None:
+        row.affinity_offset = (row.affinity_offset or 0) + affinity_target
+        targets = dict(row.affinity_stage_targets or {})
+        targets[str(stage_uid)] = affinity_target
+        row.affinity_stage_targets = targets
+    await db.flush()
+
+
 async def last_passed_run_id(
     db: AsyncSession, *, member_id: int, character_id: int, stage_uid: uuid.UUID
 ) -> str | None:
@@ -224,24 +294,4 @@ async def last_passed_run_id(
         )
         .order_by(MemberStageSettlement.id.desc())
         .limit(1)
-    )
-
-
-async def get_affinity(
-    db: AsyncSession, *, member_id: int | None, character_id: int
-) -> dict[str, int]:
-    if member_id is None:
-        return {a: 0 for a in AXES}
-    row = await _pair(db, member_id, character_id)
-    if row is None:
-        return {a: 0 for a in AXES}
-    return {a: getattr(row, f"affinity_{a}") for a in AXES}
-
-
-async def _pair(db: AsyncSession, member_id: int, character_id: int) -> MemberCharacter | None:
-    return await db.scalar(
-        select(MemberCharacter).where(
-            MemberCharacter.member_id == member_id,
-            MemberCharacter.character_id == character_id,
-        )
     )

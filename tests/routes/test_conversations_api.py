@@ -785,6 +785,39 @@ async def test_call_lifecycle_writes_markers(client, db, monkeypatch):
     assert "call_start" in types and "call_end" in types
 
 
+@pytest.mark.usefixtures("finalization_runtime")
+async def test_call_responses_carry_free_chat_turn_count(client, db, monkeypatch):
+    """통화 시작·종료 응답에 누적 턴이 실린다 — 앱의 관계도 표시값.
+
+    누적의 정본은 chat-svc run 원장이고 라우트는 journey 에서 읽어 온 값을 싣는다.
+    이 테스트는 라우트가 어떤 uid·누구의 journey 을 읽는지(배선)만 본다. 카드 해석은
+    test_chat_svc.py 가, 못 읽은 None 은 기존 통화 테스트가 이미 본다.
+    """
+    _settle_remotely(monkeypatch)
+    await _room(db)
+    asked = []
+
+    async def turn_count(member_id, character_uid):
+        asked.append((member_id, character_uid))
+        return 7
+
+    monkeypatch.setattr("app.api.routes.conversations.free_chat_turn_count", turn_count)
+
+    started = await client.post("/api/v1/conversations/1/calls", headers=_auth(1))
+    assert started.status_code == 201
+    call_id = started.json()["call_id"]
+    assert started.json()["turn_count"] == 7
+
+    await _bind_call(db, call_id)
+    ended = await client.post(f"/api/v1/calls/{call_id}/end", headers=_auth(1))
+    assert ended.status_code == 200
+    assert ended.json()["turn_count"] == 7
+    character_uid = await db.scalar(
+        select(Character.character_uid).where(Character.id == 1)
+    )
+    assert asked == [(1, character_uid), (1, character_uid)]
+
+
 async def test_abandon_call_persists_exact_run_cleanup_without_settlement(
     client, db, monkeypatch
 ):
@@ -1140,7 +1173,7 @@ async def _bind_call(db,call_id):
         db,
         call_id=call_id,
         identity=RunIdentity(
-            "run-1", 1, 1, UUID("11111111-1111-4111-8111-111111111111"), None
+            "run-1", 1, 1, UUID("11111111-1111-4111-8111-111111111111")
         ),
     )
     await db.commit()

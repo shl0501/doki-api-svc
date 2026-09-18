@@ -86,7 +86,7 @@ async def _seed_turn(
             from app.services.conversation.finalization import register_run
             from app.services.conversation.finalization_types import RunIdentity
             from uuid import UUID
-            await register_run(db,identity=RunIdentity(run_id,member.id,character.id,UUID('11111111-1111-4111-8111-111111111111'),None))
+            await register_run(db,identity=RunIdentity(run_id,member.id,character.id,UUID('11111111-1111-4111-8111-111111111111')))
             await ChatStreamLedger.bind_run(db, turn_id=turn_id, run_id=run_id)
         if accepted is not None:
             job_id, attempt = accepted

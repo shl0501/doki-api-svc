@@ -83,7 +83,6 @@ async def run_due(factory, identity, run_id, *, end, at=None):
                     identity.member_id,
                     identity.character_id,
                     identity.stage_uid,
-                    identity.affinity_base,
                 ),
             )
         await f.request_run(db, run_id=run_id, force=end, turn_no=None if end else 1)
@@ -230,7 +229,6 @@ def session_send(monkeypatch, identity, *, stall=None):
     async def resolve(member_id, character_id, run_id):
         return RunIdentity(
             run_id, identity.member_id, identity.character_id, identity.stage_uid,
-            identity.affinity_base,
         )
 
     monkeypatch.setattr(chat_svc, "_rest", lambda: Rest())

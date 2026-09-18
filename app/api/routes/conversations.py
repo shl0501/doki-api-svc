@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_member_id_allow_dev, get_required_member_id
@@ -18,8 +19,10 @@ from app.api.schemas.conversation import (
     SendMessageResponse,
 )
 from app.db.session import get_db
+from app.models.character.character import Character
 from app.services.character.availability import call_allowed
 from app.services.character import media as media_service
+from app.services.character.chat_svc import free_chat_turn_count
 from app.services.character.relationship import get_stage
 from app.services.common.cursor import decode_cursor
 from app.services.conversation import end_call, list_conversations, list_messages, start_call
@@ -130,11 +133,20 @@ async def start(
         )
     call = await start_call(db, member_id=member_id, character_id=character_id)
     await db.commit()
+    character_uid = await db.scalar(
+        select(Character.character_uid).where(Character.id == character_id)
+    )
+    turn_count = (
+        await free_chat_turn_count(member_id, character_uid)
+        if character_uid is not None
+        else None
+    )
     return CallResponse(
         call_id=call.id,
         status=call.status,
         started_at=call.started_at,
         mission_stage=call.mission_stage,
+        turn_count=turn_count,
     )
 
 
@@ -175,6 +187,14 @@ async def end(
         result_video_url = await media_service.stage_result_video_url(
             db, call.character_id, stage=call.mission_stage, cleared=call.mission_cleared
         )
+    character_uid = await db.scalar(
+        select(Character.character_uid).where(Character.id == call.character_id)
+    )
+    turn_count = (
+        await free_chat_turn_count(member_id, character_uid)
+        if character_uid is not None
+        else None
+    )
     await db.commit()
     return CallResponse(
         call_id=call.id,
@@ -187,6 +207,7 @@ async def end(
         result_video_url=result_video_url,
         final_dialogue=ended.final_dialogue,
         reason_codes=list(ended.reason_codes),
+        turn_count=turn_count,
     )
 
 

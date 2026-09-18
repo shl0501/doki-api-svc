@@ -63,6 +63,8 @@ async def apply_run_event(db, event: RunEventV1) -> ApplyOutcome:
         data['ownerId'], data['characterUid'], data['chapterUid'],
     ):
         return finish(ApplyOutcome.QUARANTINED, 'RUN_IDENTITY_MISMATCH')
+    if data['eventKind'] == 'ASSESSMENT_READY':
+        return await _apply_assessment_chip(db, hint, data, receipt, now=now)
     if data['eventKind'] == 'RUN_STATE':
         from app.models import CallFinalizationIntent
         call_id = await db.scalar(select(CallFinalizationIntent.call_id).where(
@@ -173,6 +175,53 @@ async def apply_run_event(db, event: RunEventV1) -> ApplyOutcome:
     receipt.next_due = now
     await db.flush()
     return ApplyOutcome.APPLIED
+
+
+async def _apply_assessment_chip(db, hint, data, receipt, *, now) -> ApplyOutcome:
+    """Bind the run hint to a chat-svc turn chip and reflect it in the ledger.
+
+    Receipt state and the ledger row share this transaction; a crash between
+    them leaves both absent, so a re-claim re-applies the absolute score once.
+    """
+    from app.models import MemberCharacter
+    from app.services.character.affinity_ledger import apply_turn_chip
+    bound = await db.scalar(select(MemberCharacter.member_id).where(
+        MemberCharacter.member_id == hint.member_id,
+        MemberCharacter.character_id == hint.character_id,
+    ))
+    def quarantine(code):
+        receipt.state = 'quarantined'
+        receipt.error_code = code
+        receipt.next_due = now + timedelta(seconds=5)
+        return ApplyOutcome.QUARANTINED
+
+    async def complete(outcome):
+        receipt.state = 'applied'
+        receipt.error_code = None
+        receipt.applied_at = now
+        receipt.ack_pending = True
+        receipt.next_due = now
+        await db.flush()
+        return outcome
+
+    if bound is None:
+        return quarantine('LEDGER_ROW_MISSING')
+    affinity = data['affinity']
+    try:
+        reflected = await apply_turn_chip(
+            db, member_id=hint.member_id, character_id=hint.character_id,
+            run_id=data['runId'], turn_no=data['turnNo'], score=affinity['score'],
+            target=affinity['target'],
+        )
+    except ValueError:
+        # apply_turn_chip rejects only a non-integer score; quarantine this one
+        # event so the claim loop keeps draining the rest of the batch.
+        return quarantine('CHIP_SCORE_INVALID')
+    if not reflected:
+        # The monotonic guard discarded a retransmitted (runId, turnNo). The
+        # event is done: mark it applied so ACK stops the publisher resending.
+        return await complete(ApplyOutcome.DUPLICATE)
+    return await complete(ApplyOutcome.APPLIED)
 
 
 async def apply_stream_receipt(session_factory, *, turn_id, frame, member_id, character_id, run_id):

@@ -9,11 +9,13 @@ from app.services.auth.auth_logging import logger
 KAKAO_USER_ME_URL = "https://kapi.kakao.com/v2/user/me"
 KAKAO_TOKEN_URL = "https://kauth.kakao.com/oauth/token"
 AUTH_FAILED_MESSAGE = "Authentication failed"
+KAKAO_CODE_EXPIRED_MESSAGE = "카카오 인증이 만료되었거나 이미 처리되었습니다. 다시 로그인해 주세요."
+KAKAO_CONFIGURATION_MESSAGE = "카카오 로그인 설정에 문제가 있습니다. 잠시 후 다시 시도해 주세요."
 
 
-def _raise_auth_failed(reason: str) -> None:
+def _raise_auth_failed(reason: str, *, public_message: str | None = None) -> None:
     settings = get_settings()
-    detail = reason if settings.debug else AUTH_FAILED_MESSAGE
+    detail = reason if settings.debug else (public_message or AUTH_FAILED_MESSAGE)
     logger.warning("kakao verify failed | %s", reason)
     raise HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
@@ -48,7 +50,23 @@ async def exchange_kakao_authorization_code(code: str, redirect_uri: str) -> str
         _raise_auth_failed(f"Kakao token endpoint unreachable: {type(error).__name__}: {error}")
 
     if response.status_code != 200:
-        _raise_auth_failed(f"Kakao code invalid: status={response.status_code}")
+        # Kakao's description can contain the submitted authorization code. Log and expose only
+        # the documented error identifier; never copy the raw response into logs or HTTP output.
+        try:
+            error_body = response.json()
+        except ValueError:
+            error_body = {}
+        kakao_error = error_body.get("error") if isinstance(error_body, dict) else None
+        kakao_code = error_body.get("error_code") if isinstance(error_body, dict) else None
+        reason = (
+            f"Kakao code invalid: status={response.status_code} "
+            f"error={kakao_error or 'unknown'} code={kakao_code or 'unknown'}"
+        )
+        if kakao_code == "KOE320":
+            _raise_auth_failed(reason, public_message=KAKAO_CODE_EXPIRED_MESSAGE)
+        if kakao_code in {"KOE010", "KOE101"}:
+            _raise_auth_failed(reason, public_message=KAKAO_CONFIGURATION_MESSAGE)
+        _raise_auth_failed(reason)
 
     try:
         data = response.json()

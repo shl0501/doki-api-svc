@@ -479,7 +479,7 @@ async def test_worker_survives_iteration_failure(monkeypatch):
     assert calls >= 2
 
 
-async def test_remote_identity_rejects_wrong_character_and_never_recaptures_used_axes(
+async def test_remote_identity_rejects_wrong_character_and_recovers_without_axes(
     db_session_factory, monkeypatch
 ):
     from app.models import Character
@@ -493,9 +493,6 @@ async def test_remote_identity_rejects_wrong_character_and_never_recaptures_used
         "runId": identity.run_id,
         "chapterUid": str(identity.stage_uid),
         "characterUid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-        "turn": {"used": 0},
-        "relationship": {"axes": {"trust": 10}},
-        "messages": [],
     }
 
     async def read(*args, **kwargs):
@@ -513,12 +510,12 @@ async def test_remote_identity_rejects_wrong_character_and_never_recaptures_used
     initial = await chat_svc.resolve_run_identity(
         identity.member_id, identity.character_id, identity.run_id
     )
-    assert initial.affinity_base == {"trust": 10}
-    body["turn"]["used"] = 2
     recovered = await chat_svc.resolve_run_identity(
         identity.member_id, identity.character_id, identity.run_id
     )
-    assert recovered.affinity_base is None
+    # RunIdentity no longer carries a baseline; recovery must preserve its identity fields.
+    assert initial == recovered
+    assert initial.stage_uid == identity.stage_uid
 
 
 async def test_process_stop_after_cancelled_waiter_recovers_by_expired_lease(

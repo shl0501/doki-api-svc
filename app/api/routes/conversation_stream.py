@@ -103,7 +103,13 @@ def _relay_state_for(
     member_id: int,
     character_id: int,
     last_event_id: int = 0,
+    replay: bool = False,
 ) -> _RelayState:
+    # 이 턴의 번호를 알면 다른 턴의 프레임을 중계하지 않는다. 재생은 run 단위라
+    # 오프닝(turnNo=0)과 앞선 턴들이 함께 흘러오고, 그 첫 프레임이 이 턴의 종류로
+    # 재단되는 계약 검사에서 죽는다. 원장이 커밋한 번호가 그 신원이다 — 오프닝은 0 이라
+    # 같은 규칙 하나로 덮인다. 아직 커밋 전(None)이면 가리지 않는다.
+    expected_turn_no = binding.committed_turn_no
     return _RelayState(
         contract=RelayContractState(
             generation_job_id=binding.generation_job_id,
@@ -112,6 +118,8 @@ def _relay_state_for(
             last_event_id=last_event_id,
             allow_next_attempt=binding.failure_retryable is True and binding.committed_turn_no is None,
             operation_kind=binding.operation_kind,
+            expected_turn_no=expected_turn_no,
+            replay=replay,
         ),
         member_id=member_id,
         character_id=character_id,
@@ -517,6 +525,54 @@ async def _assert_generation_allowed(binding: _TurnBinding, *, run_id: str) -> N
         raise
 
 
+async def _drain_late_chip(
+    frames: AsyncIterator[ParsedSSEFrame],
+    *,
+    relay_state: _RelayState,
+    turn_id: str,
+) -> AsyncIterator[bytes]:
+    """종단을 흘린 뒤 유예 동안만 더 읽어 칩을 기다린다.
+
+    칩(assessment_ready)은 종단 뒤에 정상적으로 온다 — chat-svc 계약이 그렇게 적혀
+    있고, 지금은 그 프레임이 종단에서 곧바로 닫혀 사라진다. 종단 뒤에 올 수 있는 것은
+    칩 하나뿐이라, 다른 업무 이벤트가 오면 normalize_public_frame 이
+    "event followed terminal" 로 죽는다 — 그 예외는 _relay_frames 가 삼키고 연결이
+    닫힌다. 유예가 지나거나 업스트림이 끝나면 조용히 닫는다.
+    """
+    chip: bytes | None = None
+    try:
+        async with asyncio.timeout(
+            get_settings().chat_stream_assessment_grace_seconds
+        ):
+            async for frame in frames:
+                normalized = normalize_public_frame(frame, relay_state.contract)
+                if normalized.ignored:
+                    continue
+                if normalized.event is None:
+                    # keepalive. 유예 동안 커넥션을 살려 두는 프레임이다.
+                    yield normalized.raw
+                    continue
+                if normalized.event != "assessment_ready":
+                    return
+                chip = normalized.raw
+                break
+    except TimeoutError:
+        logger.debug(
+            "chat stream assessment grace expired",
+            extra={
+                "turn_id": turn_id,
+                "member_id": relay_state.member_id,
+                "character_id": relay_state.character_id,
+            },
+        )
+        return
+    if chip is not None:
+        # 유예 컨텍스트 밖에서 흘린다 — 느린 다운스트림 전송이 유예 만료로 끊기지 않게.
+        # 칩 원장 반영은 이제 서버 인박스 경로(RunEventV1 ASSESSMENT_READY →
+        # apply_run_event → apply_turn_chip)가 담당한다. 중계는 프레임만 흘린다.
+        yield chip
+
+
 async def _relay_frames(
     frames: AsyncIterator[ParsedSSEFrame],
     *,
@@ -611,9 +667,15 @@ async def _relay_frames(
                 if not await _reconcile_terminal(normalized):
                     return
                 _log_terminal(normalized)
-            yield normalized.raw
-            if normalized.terminal:
+                yield normalized.raw
+                # 종단 뒤에도 칩은 온다. 유예 동안만 더 읽는다 — 칩을 만나면 그 자리에서
+                # 닫는다. 이 자리에서 곧바로 닫으면 칩이 잘린다.
+                async for late in _drain_late_chip(
+                    frames, relay_state=relay_state, turn_id=turn_id
+                ):
+                    yield late
                 return
+            yield normalized.raw
     except (UpstreamProtocolError, ValueError):
         logger.warning(
             "chat stream upstream protocol failure",
@@ -1260,6 +1322,7 @@ async def stream_events(
             member_id=member_id,
             character_id=context.character_id,
             last_event_id=cursor,
+            replay=True,
         )
         return _managed_response(
             managed,

@@ -69,3 +69,59 @@ async def test_exchange_kakao_code_rejects_missing_rest_key(monkeypatch):
 
     assert caught.value.status_code == 401
     assert caught.value.detail == kakao_auth.AUTH_FAILED_MESSAGE
+
+
+@pytest.mark.parametrize(
+    ("error_code", "expected_message"),
+    [
+        ("KOE320", kakao_auth.KAKAO_CODE_EXPIRED_MESSAGE),
+        ("KOE101", kakao_auth.KAKAO_CONFIGURATION_MESSAGE),
+        ("KOE999", kakao_auth.AUTH_FAILED_MESSAGE),
+    ],
+)
+async def test_exchange_kakao_code_exposes_only_safe_error_category(
+    monkeypatch,
+    error_code,
+    expected_message,
+):
+    class Response:
+        status_code = 400
+
+        @staticmethod
+        def json():
+            return {
+                "error": "invalid_grant",
+                "error_code": error_code,
+                "error_description": "contains-sensitive-authorization-code",
+            }
+
+    class Client:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def post(self, *_args, **_kwargs):
+            return Response()
+
+    monkeypatch.setattr(
+        kakao_auth,
+        "get_settings",
+        lambda: SimpleNamespace(
+            kakao_rest_api_key="rest-key",
+            kakao_client_secret="client-secret",
+            debug=False,
+        ),
+    )
+    monkeypatch.setattr(kakao_auth.httpx, "AsyncClient", lambda **_kwargs: Client())
+
+    with pytest.raises(HTTPException) as caught:
+        await kakao_auth.exchange_kakao_authorization_code(
+            "authorization-code",
+            "https://dev.dokilabs.com/login",
+        )
+
+    assert caught.value.status_code == 401
+    assert caught.value.detail == expected_message
+    assert "contains-sensitive" not in caught.value.detail

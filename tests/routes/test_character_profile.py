@@ -245,3 +245,41 @@ async def test_missing_relationship_content_does_not_skip_to_later_stage(
     assert [item["index"] for item in body["stages"]] == [1, 3, 4]
     assert [item["index"] for item in body["stages"] if item["unlocked"]] == [1]
     assert body["available_stages"] == [1]
+
+
+class TestAffinityGauge:
+    async def test_returns_offset_plus_score_for_member(self, client, db):
+        await _make_character(db, 1)
+        await _make_member(db, 99)
+        db.add(
+            MemberCharacter(
+                member_id=99,
+                character_id=1,
+                affinity_score=30,
+                affinity_offset=100,
+            )
+        )
+        await db.flush()
+
+        body = (
+            await client.get("/api/v1/characters/1", headers=_auth_headers(99))
+        ).json()
+
+        assert body["affinity"] == {"total": 130}
+
+    async def test_empty_for_anonymous(self, client, db):
+        await _make_character(db, 1)
+
+        body = (await client.get("/api/v1/characters/1")).json()
+
+        assert body["affinity"] == {}
+
+    async def test_empty_without_member_character_row(self, client, db):
+        await _make_character(db, 1)
+        await _make_member(db, 99)
+
+        body = (
+            await client.get("/api/v1/characters/1", headers=_auth_headers(99))
+        ).json()
+
+        assert body["affinity"] == {}
