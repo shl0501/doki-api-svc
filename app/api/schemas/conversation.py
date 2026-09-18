@@ -88,6 +88,10 @@ class CallResponse(BaseModel):
     final_dialogue: Optional[str] = None
     #: 왜 그렇게 판정됐는지. 실패 안내에 쓴다.
     reason_codes: list[str] = []
+    #: 이 캐릭터 FREE_CHAT에서 누적한 턴 — 앱이 "관계도: N"으로 보여 주는 값이다.
+    #: 누적의 정본은 chat-svc run 원장이라 통화 시작·종료 시점 기준이고, 이번 통화의
+    #: 새 턴은 다음 응답부터 반영된다. None이면 읽기에 실패한 것이므로 표시를 숨긴다.
+    turn_count: Optional[int] = None
 
 
 class SendMessageRequest(BaseModel):

@@ -262,6 +262,35 @@ async def active_run(member_id: int, character_uid: uuid.UUID) -> str | None:
         return None
 
 
+async def free_chat_turn_count(member_id: int, character_uid: uuid.UUID) -> int | None:
+    """이 사람이 이 캐릭터 FREE_CHAT에서 누적한 턴 — 관계도 표시값.
+
+    누적의 정본은 chat-svc run 원장이고, journey 의 FREE_CHAT 카드가 `turnCount`
+    로 실어 준다. 여기서 다시 계산하지 않는다. FREE_CHAT 카드만 이 필드를 싣는다
+    (게이트 카드는 없다). 못 읽으면 None — 표시가 화면을 깨면 안 된다.
+    """
+    rest = _rest()
+    if not rest.configured:
+        return None
+    try:
+        res = await rest.get(rest.journey_path(str(character_uid)), member_id=member_id)
+        if res is None or res.status_code != 200:
+            return None
+        return next(
+            (
+                c["turnCount"]
+                for c in (res.json().get("chapters") or [])
+                if c.get("turnCount") is not None
+            ),
+            None,
+        )
+    except Exception:  # noqa: BLE001 — 못 읽으면 표시만 비운다
+        logger.warning(
+            "chat_svc.turn_count_failed character_uid=%s", character_uid, exc_info=True
+        )
+        return None
+
+
 
 # ─────────────────────── 통화 한 판 = 챕터 한 판 ───────────────────────
 #

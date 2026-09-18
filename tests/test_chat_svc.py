@@ -272,6 +272,59 @@ async def test_send_turn_returns_only_new_lines():
         await client.aclose()
 
 
+@pytest.mark.parametrize("value", [42, 0])
+async def test_free_chat_turn_count_reads_free_chat_card(value):
+    """FREE_CHAT 카드의 turnCount 가 관계도 표시값이다.
+
+    게이트 카드는 이 필드를 싣지 않는다 — 게이트가 몇 턴인지는 관계도가 아니라
+    진행이므로, 필드가 실린 카드(FREE_CHAT)를 찾아 읽는다. 0도 값이다. 첫 통화
+    전에는 0이 화면에 그대로 보여야 하므로, 0을 값 없음으로 흘리면 안 된다.
+    """
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.method == "GET"
+        assert request.url.path == f"/v1/me/characters/{_UID}/journey"
+        assert request.headers["X-User-Id"] == "1"
+        return httpx.Response(
+            200,
+            json={
+                "chapters": [
+                    # 게이트 카드 — turnCount 를 싣지 않는다. 건너뛴다.
+                    {"chapterUid": str(_UID), "status": "CLEARED", "activeRunId": None},
+                    {
+                        "chapterUid": str(_UID),
+                        "status": "AVAILABLE",
+                        "activeRunId": None,
+                        "turnCount": value,
+                    },
+                ]
+            },
+        )
+
+    client, rest = _injected(handler)
+    chat_svc.set_transport(rest)
+    try:
+        assert await chat_svc.free_chat_turn_count(1, _UID) == value
+    finally:
+        chat_svc.set_transport(None)
+        await client.aclose()
+
+
+async def test_free_chat_turn_count_returns_none_when_journey_unreadable():
+    """journey 읽기에 실패하면 None — 표시가 화면을 깨면 안 된다."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(503)
+
+    client, rest = _injected(handler)
+    chat_svc.set_transport(rest)
+    try:
+        assert await chat_svc.free_chat_turn_count(1, _UID) is None
+    finally:
+        chat_svc.set_transport(None)
+        await client.aclose()
+
+
 async def test_is_usable_branches():
     responses: dict[str, httpx.Response] = {}
 
