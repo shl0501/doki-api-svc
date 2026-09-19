@@ -268,9 +268,17 @@ class Settings(BaseSettings):
     # 값을 넣는다. 같은 값이라도 **적어 두게 하는 것**이 요점이다 — 정기결제가
     # 열려 있는지를 설정 파일만 보고 알 수 있어야 한다.
     portone_billing_channel_key: str = ""
-    # 본인인증에 쓸 채널(다날 휴대폰 본인인증). 결제 채널과 **다른 채널**이다.
+    # 본인인증에 쓸 채널(KCP 휴대폰 본인인증). 결제 채널과 **다른 채널**이다.
     # 비어 있으면 본인인증 라우트만 503 이고 결제에는 영향이 없다.
     portone_identity_channel_key: str = ""
+    # 성인인증 없이는 결제를 막는다.
+    #
+    # 본인인증(KCP) 계약이 열린 뒤에 켠다. 켜면 `/payments/prepare` 와
+    # `/payments/billing/charge` 가 인증된 성인(연 나이 19 이상)만 통과시킨다 —
+    # 인증 전이면 IDENTITY_VERIFICATION_REQUIRED, 인증했지만 미성년이면
+    # ADULT_REQUIRED 로 끊는다. 본인인증 채널이 닫혀 있는데 이 플래그만 켜면
+    # 모든 결제가 출구 없이 막히므로, 그 조합은 부팅에서 거절한다.
+    payment_adult_required: bool = False
     # 웹훅 시크릿(whsec_...). 관리자콘솔에서 웹훅을 등록할 때 발급된다.
     # 비어 있으면 웹훅을 **검증할 수 없으므로 적립하지 않는다** — 받은 기록만 남긴다.
     portone_webhook_secret: str = ""
@@ -506,6 +514,13 @@ class Settings(BaseSettings):
         if bool(self.portone_api_secret.strip()) != bool(self.portone_store_id.strip()):
             raise ValueError(
                 "PORTONE_API_SECRET and PORTONE_STORE_ID must be set together"
+            )
+        # 성인 게이트만 켜고 본인인증 라우트가 닫혀 있으면, 인증할 길 없이 모든
+        # 결제가 막힌다. 그 조합은 설정 실수다 — 부팅에서 잡는다.
+        if self.payment_adult_required and not self.portone_identity_enabled:
+            raise ValueError(
+                "PAYMENT_ADULT_REQUIRED needs PORTONE_API_SECRET and "
+                "PORTONE_IDENTITY_CHANNEL_KEY so members can actually verify"
             )
         if self.credit_bonus_expire_days < 0:
             raise ValueError("CREDIT_BONUS_EXPIRE_DAYS must not be negative")
