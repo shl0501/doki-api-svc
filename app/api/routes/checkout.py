@@ -261,7 +261,10 @@ document.getElementById("pay").onclick = async () => {
       paymentId: order.payment_id,
       orderName: order.order_name,
       totalAmount: order.total_amount,
-      currency: "CURRENCY_" + order.currency,
+      // PortOne V2 expects the ISO 4217 code itself (for example "KRW").
+      // Prefixing it with "CURRENCY_" makes the KG Inicis HTML5 channel
+      // reject the request before opening the payment window.
+      currency: order.currency,
       payMethod: "CARD",
       customer: customer,
       // 모바일 결제창은 새 창으로 갔다가 이 주소로 돌아온다.
