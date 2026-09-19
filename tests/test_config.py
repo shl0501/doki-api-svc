@@ -128,6 +128,7 @@ def _payment_settings(**overrides) -> dict:
         "portone_api_secret": "",
         "portone_store_id": "",
         "portone_identity_channel_key": "",
+        "payment_adult_required": False,
     }
     base.update(overrides)
     return base
@@ -160,10 +161,10 @@ def test_half_configured_payment_keys_fail_at_boot(keys):
 
 
 def test_identity_needs_its_own_channel():
-    """본인인증(다날)은 결제(KG이니시스)와 채널이 다르다.
+    """본인인증(KCP)은 결제(KG이니시스)와 채널이 다르다.
 
-    다날 계약이 늦어도 결제는 열려야 하므로, 결제 키만 있고 본인인증 채널이 없으면
-    본인인증만 닫힌다.
+    본인인증 계약이 늦어도 결제는 열려야 하므로, 결제 키만 있고 본인인증 채널이
+    없으면 본인인증만 닫힌다.
     """
     payment_only = Settings(
         **_payment_settings(portone_api_secret="sk", portone_store_id="store-1")
@@ -175,7 +176,7 @@ def test_identity_needs_its_own_channel():
         **_payment_settings(
             portone_api_secret="sk",
             portone_store_id="store-1",
-            portone_identity_channel_key="channel-danal",
+            portone_identity_channel_key="channel-kcp",
         )
     )
     assert both.portone_identity_enabled is True
@@ -184,9 +185,31 @@ def test_identity_needs_its_own_channel():
 def test_identity_stays_closed_without_payment_keys():
     """채널키만 있고 시크릿이 없으면 호출할 방법이 없다 — 열린 것처럼 보이면 안 된다."""
     settings = Settings(
-        **_payment_settings(portone_identity_channel_key="channel-danal")
+        **_payment_settings(portone_identity_channel_key="channel-kcp")
     )
     assert settings.portone_identity_enabled is False
+
+
+def test_adult_gate_requires_identity_channel():
+    """게이트만 켜고 본인인증 채널이 없으면 모든 결제가 출구 없이 막힌다. 부팅 때 잡는다."""
+    with pytest.raises(ValueError):
+        Settings(
+            **_payment_settings(
+                portone_api_secret="sk",
+                portone_store_id="store-1",
+                payment_adult_required=True,
+            )
+        )
+
+    ok = Settings(
+        **_payment_settings(
+            portone_api_secret="sk",
+            portone_store_id="store-1",
+            portone_identity_channel_key="channel-kcp",
+            payment_adult_required=True,
+        )
+    )
+    assert ok.payment_adult_required is True
 
 
 def test_negative_bonus_expiry_is_rejected():

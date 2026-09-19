@@ -18,6 +18,7 @@ import hashlib
 import hmac
 import json
 import time
+from datetime import date, datetime, timezone
 
 import pytest
 from sqlalchemy import select
@@ -38,6 +39,7 @@ from app.models.credit.payment import (
 from app.models.outbox_event import OUTBOX_PENDING, OutboxEvent
 from app.models.credit.user_credit import UserCredit
 from app.models.member.member import Member
+from app.models.member.member_identity import MemberIdentity
 from app.services.auth import create_access_token
 from app.services.credit import get_balance
 from app.services.payment.portone.errors import PortOneApiError, PortOneTransportError
@@ -985,3 +987,84 @@ async def test_prepare_hands_down_the_billing_channel_when_contracted(client, db
     assert body["channel_key"] == CHANNEL_KEY
     assert body["billing_channel_key"] == BILLING_CHANNEL_KEY
     assert body["channel_key"] != body["billing_channel_key"], "둘이 갈리는지가 핵심이다"
+
+
+# ── 성인인증 게이트 ───────────────────────────────────────────────
+# PAYMENT_ADULT_REQUIRED 가 켜지면 결제 진입점(prepare·billing/charge)은
+# 본인인증(KCP)을 마친 성인만 통과시킨다. 근거는 서버가 저장한 member_identity
+# 뿐이다 — 클라이언트가 뭐라고 주장해도 읽지 않는다.
+
+
+@pytest.fixture
+def adult_gate(portone_settings, monkeypatch):
+    monkeypatch.setattr(portone_settings, "payment_adult_required", True, raising=False)
+    monkeypatch.setattr(
+        portone_settings,
+        "portone_identity_channel_key",
+        "channel-kcp-identity",
+        raising=False,
+    )
+    return portone_settings
+
+
+async def _verify_identity(db, *, mid=1, birth_year=1995):
+    db.add(
+        MemberIdentity(
+            member_id=mid,
+            identity_verification_id=f"iv-{mid}",
+            birth_date=date(birth_year, 6, 15),
+            verified_at=datetime.now(timezone.utc),
+        )
+    )
+    await db.flush()
+
+
+async def test_prepare_blocks_unverified_member_when_gate_is_on(
+    client, db, stub, adult_gate
+):
+    await _seed(db)
+    response = await client.post(
+        "/api/v1/payments/prepare", json={"credit_package_id": 1}, headers=_auth(1)
+    )
+    assert response.status_code == 403
+    assert response.json()["detail"]["code"] == "IDENTITY_VERIFICATION_REQUIRED"
+    assert stub.calls == [], "막았으면 포트원에 사전등록도 하면 안 된다"
+
+
+async def test_prepare_blocks_verified_minor(client, db, stub, adult_gate):
+    """인증을 했어도 연 나이 미성년이면 결제할 수 없다. 코드도 다르다 —
+
+    IDENTITY_VERIFICATION_REQUIRED 를 주면 클라이언트가 인증 화면으로 보내는데,
+    미성년에게는 그게 출구가 아니다.
+    """
+    await _seed(db)
+    await _verify_identity(db, birth_year=date.today().year - 18)  # 연 나이 18
+    response = await client.post(
+        "/api/v1/payments/prepare", json={"credit_package_id": 1}, headers=_auth(1)
+    )
+    assert response.status_code == 403
+    assert response.json()["detail"]["code"] == "ADULT_REQUIRED"
+
+
+async def test_prepare_passes_verified_adult(client, db, stub, adult_gate):
+    """연 나이 19(그해 1월 1일을 맞은 사람)는 생일 전이어도 성인이다."""
+    await _seed(db)
+    await _verify_identity(db, birth_year=date.today().year - 19)
+    response = await client.post(
+        "/api/v1/payments/prepare", json={"credit_package_id": 1}, headers=_auth(1)
+    )
+    assert response.status_code == 200, response.text
+
+
+async def test_billing_charge_blocks_unverified_member_when_gate_is_on(
+    client, db, stub, adult_gate
+):
+    await _seed(db)
+    response = await client.post(
+        "/api/v1/payments/billing/charge",
+        json={"credit_package_id": 1, "billing_key_id": 1},
+        headers=_auth(1),
+    )
+    assert response.status_code == 403
+    assert response.json()["detail"]["code"] == "IDENTITY_VERIFICATION_REQUIRED"
+    assert not any(c[0] == "billing_pay" for c in stub.calls), "돈을 긁어 버렸다"

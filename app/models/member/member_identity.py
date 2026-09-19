@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 
 
 class MemberIdentity(Base):
-    """휴대폰 본인인증(다날) 결과. 회원당 한 행이다.
+    """휴대폰 본인인증(KCP) 결과. 회원당 한 행이다.
 
     ## member.birth_date 와 무엇이 다른가
 
@@ -43,7 +43,7 @@ class MemberIdentity(Base):
 
     저장하지 않는다.
 
-        이름·전화번호  우리 서비스가 다시 쓸 곳이 없다. 다날과 포트원이 갖고 있고,
+        이름·전화번호  우리 서비스가 다시 쓸 곳이 없다. 본인확인기관과 포트원이 갖고 있고,
                       필요하면 `identity_verification_id` 로 다시 조회할 수 있다.
         di            상점별 식별자라 ci 가 있으면 우리에게 추가 정보가 없다.
 

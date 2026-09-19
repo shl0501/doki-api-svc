@@ -1,4 +1,4 @@
-"""휴대폰 본인인증(다날) 라우트.
+"""휴대폰 본인인증(KCP) 라우트.
 
 핵심은 하나다. **클라이언트가 "성인이다"라고 말하는 것을 서버가 받아들이면 안 된다.**
 클라이언트가 보내는 것은 인증 건 id 뿐이고, 나이·이름·성별은 포트원에 직접 물어 읽는다.
@@ -19,7 +19,7 @@ from app.services.identity import is_adult
 from app.services.payment.portone.errors import PortOneApiError, PortOneTransportError
 
 STORE_ID = "store-test-0001"
-IDENTITY_CHANNEL = "channel-danal"
+IDENTITY_CHANNEL = "channel-kcp"
 
 
 def _auth(mid):
@@ -34,7 +34,7 @@ def _verified_payload(
         "status": status,
         "requestedAt": "2026-09-09T10:00:00Z",
         "verifiedAt": "2026-09-09T10:00:05Z",
-        "pgTxId": "danal_tx_1",
+        "pgTxId": "kcp_tx_1",
         "verifiedCustomer": {
             "id": "cust_1",
             "name": "홍길동",
@@ -106,8 +106,8 @@ async def test_config_requires_auth(client, db, stub):
     assert response.status_code in (401, 403)
 
 
-async def test_routes_are_503_when_danal_channel_is_missing(client, db, monkeypatch):
-    """다날은 테스트 모드가 없다. 계약 전에는 이 경로가 닫혀 있어야 한다."""
+async def test_routes_are_503_when_identity_channel_is_missing(client, db, monkeypatch):
+    """계약 전(채널 키 없음)에는 이 경로가 닫혀 있어야 한다."""
     await _seed(db)
     monkeypatch.setattr(
         get_settings(), "portone_identity_channel_key", "", raising=False

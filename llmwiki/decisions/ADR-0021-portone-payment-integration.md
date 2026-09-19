@@ -2,8 +2,8 @@
 schema_version: "llmwiki-1.0"
 id: "ADR-0021"
 type: "decision"
-title: "PortOne V2 as the Payment Gateway, with Danal Identity Verification"
-description: "Route all payments through PortOne V2 instead of a direct PG integration, verify results by server-side lookup rather than by trusting the client, and add Danal phone identity verification on a separate channel"
+title: "PortOne V2 as the Payment Gateway, with KCP Identity Verification"
+description: "Route all payments through PortOne V2 instead of a direct PG integration, verify results by server-side lookup rather than by trusting the client, and add KCP phone identity verification on a separate channel with an optional adult gate on payment entry points"
 status: "draft"
 owners:
   - "TBD"
@@ -25,7 +25,7 @@ related_docs:
   - "ADR-0006-pragmatic-layered.md"
 verification: "corroborated"
 created_at: "2026-09-09"
-updated_at: "2026-09-18"
+updated_at: "2026-09-19"
 review_after: "2027-03-09"
 ---
 # Context
@@ -156,6 +156,34 @@ PG 를 하나 붙이는 것으로 끝나지 않는다. 세 가지를 함께 정�
 
 # Amendments
 
+## 2026-09-19 — 본인인증 채널을 KCP 로 확정하고, 결제에 성인인증 게이트를 달았다
+
+Open Questions 에 있던 "다날이냐 KCP 냐"를 닫는다. **NHN KCP 휴대폰 본인인증으로
+간다.** 다날은 쓰지 않는다. KCP 는 방통위 지정 본인확인기관이고, 계약구비서류
+심사가 완료됐다(2026-09-19 안내 수신, 희망 개시일 2026-09-18). 포트원 V2 가 PG 를
+추상화하므로 코드 변경은 없다 — `PORTONE_IDENTITY_CHANNEL_KEY` 에 KCP 채널 키를
+넣는 것이 전환의 전부다. 계약이 열리기 전 개발 검증은 KG이니시스 통합인증 공용
+테스트 MID 채널로 할 수 있다.
+
+본인인증을 **성인인증으로 실제로 집행하는 자리**도 이번에 생겼다. 이전까지는
+인증 결과를 저장만 했고(web 클라이언트는 `IDENTITY_VERIFICATION_REQUIRED` 에러
+코드를 처리할 준비까지 해 두었다), 서버 어디에도 그 코드를 내보내는 곳이 없었다.
+
+```text
+PAYMENT_ADULT_REQUIRED=false (기본)   지금과 같다. 게이트 없음
+PAYMENT_ADULT_REQUIRED=true           /payments/prepare 와 /payments/billing/charge 가
+                                      인증된 성인(연 나이 19 이상)만 통과시킨다
+```
+
+거절은 둘로 갈린다. 클라이언트의 다음 행동이 다르기 때문이다.
+
+    IDENTITY_VERIFICATION_REQUIRED   인증 전 → 인증 화면으로 안내한다
+    ADULT_REQUIRED                   인증했지만 미성년 → 안내할 곳이 없다
+
+카드 등록·조회·삭제와 이미 만든 주문의 complete·cancel 은 막지 않는다 — 게이트는
+새 돈이 나가는 진입점에만 선다. 게이트만 켜고 본인인증 채널이 비어 있으면 모든
+결제가 출구 없이 막히므로, 그 조합은 부팅에서 거절한다(config 검증).
+
 ## 2026-09-18 — 사전등록 복구와 결제 완료 outbox를 추가했다
 
 DB commit과 PortOne 사전등록은 하나의 ACID transaction이 아니다. 주문을 먼저
@@ -216,6 +244,3 @@ NULL 인지 아닌지가 "가드를 통과한 취소"와 "가드를 넘긴 취�
 # Open Questions
 
 - `member_identity.ci` 에 유일 제약을 걸어 계정 중복을 막을 것인가(제품 정책).
-- 본인인증 채널을 다날로 갈 것인가 KCP 로 갈 것인가. 이 문서를 쓸 때의 결정은
-  다날이었으나, 포트원 콘솔에는 **NHN KCP 휴대폰 본인인증**이 "PG사 접수 완료"로
-  올라가 있다(2026-09-10 확인). 가입비는 셋 다 무료라 비용으로는 갈리지 않는다.

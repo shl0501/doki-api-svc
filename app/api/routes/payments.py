@@ -44,6 +44,7 @@ from app.db.session import get_db
 from app.models.credit.payment import Payment
 from app.models.member.member import Member
 from app.services.credit import get_balance
+from app.services.identity import get_identity, is_adult
 from app.services.payment import (
     BillingKeyNotFound,
     PaymentAmountMismatch,
@@ -86,6 +87,45 @@ def get_portone_client(request: Request) -> PortOneClient:
         )
     client: httpx.AsyncClient | None = getattr(request.app.state, "portone_http", None)
     return PortOneClient(settings, client)
+
+
+async def require_adult_member(
+    db: AsyncSession = Depends(get_db),
+    member_id: int = Depends(get_required_member_id),
+) -> int:
+    """성인인증(휴대폰 본인인증)을 통과한 회원만 결제에 들여보낸다.
+
+    `PAYMENT_ADULT_REQUIRED` 가 꺼져 있으면 통과다 — 본인인증(KCP) 계약이 열리기
+    전에도 결제는 열려 있어야 한다.
+
+    켜져 있으면 두 가지를 구분해서 끊는다. 클라이언트가 다음 행동을 달리해야
+    하기 때문이다.
+
+        IDENTITY_VERIFICATION_REQUIRED   아직 인증을 안 했다 → 인증 화면으로 안내
+        ADULT_REQUIRED                   인증했지만 연 나이 미성년 → 안내해도 소용없다
+
+    성인 판정(연 나이, 청소년보호법)은 `services.identity.is_adult` 가 한다.
+    """
+    if not get_settings().payment_adult_required:
+        return member_id
+    identity = await get_identity(db, member_id)
+    if identity is None or identity.verified_at is None:
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": "IDENTITY_VERIFICATION_REQUIRED",
+                "message": "결제 전에 휴대폰 본인인증이 필요합니다.",
+            },
+        )
+    if not is_adult(identity):
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": "ADULT_REQUIRED",
+                "message": "미성년 회원은 크레딧을 결제할 수 없습니다.",
+            },
+        )
+    return member_id
 
 
 def require_billing_channel() -> None:
@@ -202,7 +242,7 @@ async def delete_billing_key(
 async def billing_charge(
     body: BillingChargeRequest,
     db: AsyncSession = Depends(get_db),
-    member_id: int = Depends(get_required_member_id),
+    member_id: int = Depends(require_adult_member),
     client: PortOneClient = Depends(get_portone_client),
     settings: Settings = Depends(get_settings),
 ):
@@ -272,7 +312,7 @@ async def prepare(
     body: PreparePaymentRequest,
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     db: AsyncSession = Depends(get_db),
-    member_id: int = Depends(get_required_member_id),
+    member_id: int = Depends(require_adult_member),
     client: PortOneClient = Depends(get_portone_client),
     settings: Settings = Depends(get_settings),
 ):
