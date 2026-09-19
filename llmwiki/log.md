@@ -287,3 +287,19 @@ LLM maintenance session의 연속성 기준이다. 최근 entry만 유지하고 
 - 근거를 raw source에 캡처하고 ADR-0022와 Credit Commerce Domain으로 합성했다.
 - 검증: 비마이그레이션 전체 1,717건 통과(샌드박스 TCP bind 실패 1건은 권한 허용
   재실행에서 통과), PostgreSQL migration 전체 60건 통과.
+# 2026-09-19 — Dev metadata DB가 공략도 마이그레이션 체인을 건너뛴 사건 수리
+
+- 결제 브랜치의 DAG 사본에는 `080_retire_relationship_axes`·`081_member_character_affinity`가
+  없어 dev metadata DB가 결제 체인만 적용하고 `082_credit_commerce`로 stamp 됐다. 머지 뒤 DAG는
+  재배선됐지만 head가 여전히 082라 `alembic upgrade head`는 no-op로 끝났고, DB는 옛 4축을 남긴
+  채 원장 컬럼을 놓쳤다. 배포된 모델과 어긋나 `member_character` 읽기가 전부 UndefinedColumn
+  500이었고 migrate job 재실행으로도 낫지 않았다.
+- 멱등 repair 리비전 `083_repair_affinity_ledger`(down_revision = `082_credit_commerce`)로
+  복원한다 — 정상 체인 DB에서는 no-op, 누락 DB에서는 옛 4축·`chat_run_finalization.affinity_base`를
+  지우고 원장 컬럼 5개를 세운다. `alembic downgrade`는 결제 테이블을 지우므로 되돌림 경로로 쓰지
+  않는다.
+- 검증: metadata DB에서 수리 SQL을 트랜잭션 안에서 실행 후 rollback으로 원장 컬럼 타입·default와
+  원상 복원을 확인, `tests/migrations/test_clean_rollout_chain.py` 체인 단언을 083으로 갱신(6건
+  통과), ruff 통과. repair 시나리오 테스트(`tests/migrations/test_repair_affinity_ledger_migration.py`)
+  추가 — 로컬 PostgreSQL이 없어 `MIGRATION_TEST_DATABASE_URL`이 있는 통합 환경(CI)에서 돈다.
+- 근거를 raw source에 캡처했다(`raw/2026-09-19-dev-metadata-affinity-chain-drift.md`).
