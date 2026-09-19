@@ -189,7 +189,11 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     assert payment_outbox["down_revision"] == paid_merge["revision"]
     credit_commerce = _migration("082_credit_commerce.py")
     assert credit_commerce["down_revision"] == payment_outbox["revision"]
-    assert _heads() == [credit_commerce["revision"]]
+    # 재배선 전 DAG 사본으로 082 에 도달한 DB 는 080_retire·081_member_character_affinity
+    # 를 건너뛰었다. repair 리비전이 그 누락을 복원하고 head 를 이어 받는다.
+    repair = _migration("083_repair_affinity_ledger.py")
+    assert repair["down_revision"] == credit_commerce["revision"]
+    assert _heads() == [repair["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 
