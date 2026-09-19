@@ -14,7 +14,10 @@ UndefinedColumn 으로 실패한다.
 080·081 이 이미 한 일이라 아무것도 하지 않고, 누락된 DB 에서는 옛 4축과 run
 기준값을 지우고 원장 컬럼을 세운다. 어느 쪽에서 와도 같은 스키마에 수렴한다.
 
-downgrade 는 컬럼의 모양만 되살린다. 값은 복원하지 않는다 — 080·081 과 같은 규칙이다.
+downgrade 는 no-op 이다. 083 은 이미 적용된 리비전들을 다시 적용하는 수리이므로,
+원장 컬럼의 제거는 081 의 downgrade 가, 4축과 run 기준값의 복원은 080 의
+downgrade 가 각자 맡는다. 여기서 같은 일을 반복하면 중복 DROP 으로 downgrade
+체인이 깨지므로 아무것도 하지 않는다.
 
 Revision ID: 083_repair_affinity_ledger
 Revises: 082_credit_commerce
@@ -22,9 +25,6 @@ Create Date: 2026-09-19
 """
 
 from __future__ import annotations
-
-import sqlalchemy as sa
-from sqlalchemy.dialects import postgresql
 
 from alembic import op
 
@@ -56,23 +56,5 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_column("member_character", "affinity_run_id")
-    op.drop_column("member_character", "affinity_last_turn")
-    op.drop_column("member_character", "affinity_stage_targets")
-    op.drop_column("member_character", "affinity_offset")
-    op.drop_column("member_character", "affinity_score")
-    for axis in _AXES:
-        column = f"affinity_{axis}"
-        op.add_column(
-            "member_character",
-            sa.Column(column, sa.Integer(), nullable=False, server_default=sa.text("0")),
-        )
-        op.alter_column("member_character", column, server_default=None)
-    op.add_column(
-        "member_character",
-        sa.Column("affinity_updated_at", sa.DateTime(timezone=True), nullable=True),
-    )
-    op.add_column(
-        "chat_run_finalization",
-        sa.Column("affinity_base", postgresql.JSONB(astext_type=sa.Text()), nullable=True),
-    )
+    # 수리 리비전이므로 downgrade 는 아래 081·080 의 downgrade 가 맡는다.
+    pass
