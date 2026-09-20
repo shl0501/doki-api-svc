@@ -52,6 +52,10 @@ def test_documents_are_split_and_remove_unconsented_secondary_use():
         "privacy_policy",
         "privacy_consent",
         "marketing",
+        "payment_terms",
+        "payment_privacy_consent",
+        "payment_third_party",
+        "identity_privacy_consent",
     ]
     assert [document.doc_key for document in documents if document.is_required] == [
         "terms_of_service",
@@ -132,11 +136,11 @@ def test_publish_writes_frozen_files_and_is_idempotent(tmp_path: Path):
     _seed_legacy(out)
 
     # dry-run 은 아무것도 쓰지 않는다.
-    assert publish_legal_v2.publish(out, settings=settings, effective_at=effective_at, dry_run=True) == (4, 0)
+    assert publish_legal_v2.publish(out, settings=settings, effective_at=effective_at, dry_run=True) == (8, 0)
     assert sorted(p.name for p in out.iterdir()) == ["privacy.v1.md"]
     assert parse_terms_file(out / "privacy.v1.md").retired_at is None
 
-    assert publish_legal_v2.publish(out, settings=settings, effective_at=effective_at, dry_run=False) == (4, 0)
+    assert publish_legal_v2.publish(out, settings=settings, effective_at=effective_at, dry_run=False) == (8, 0)
     docs = {doc.key: doc for doc in read_terms_dir(out)}
     assert set(docs) == {
         ("privacy", 1),
@@ -144,6 +148,10 @@ def test_publish_writes_frozen_files_and_is_idempotent(tmp_path: Path):
         ("privacy_policy", 1),
         ("privacy_consent", 1),
         ("marketing", 2),
+        ("payment_terms", 1),
+        ("payment_privacy_consent", 1),
+        ("payment_third_party", 1),
+        ("identity_privacy_consent", 1),
     }
     for item in build_documents(settings, effective_at):
         assert docs[(item.doc_key, item.version)] == TermsSeed(
@@ -160,7 +168,7 @@ def test_publish_writes_frozen_files_and_is_idempotent(tmp_path: Path):
     assert b"\r" not in (out / "terms_of_service.v2.md").read_bytes()
 
     # 같은 입력으로 다시 돌리면 아무것도 바뀌지 않는다.
-    assert publish_legal_v2.publish(out, settings=settings, effective_at=effective_at, dry_run=False) == (0, 4)
+    assert publish_legal_v2.publish(out, settings=settings, effective_at=effective_at, dry_run=False) == (0, 8)
     assert {doc.key: doc for doc in read_terms_dir(out)} == docs
 
 
@@ -197,7 +205,7 @@ def test_publish_tolerates_a_later_retirement_of_its_own_output(tmp_path: Path):
     retired = replace(parse_terms_file(path), retired_at=date(2026, 12, 1))
     path.write_bytes(render_terms_file(retired).encode("utf-8"))
 
-    assert publish_legal_v2.publish(out, settings=_settings(), effective_at=effective_at, dry_run=False) == (0, 4)
+    assert publish_legal_v2.publish(out, settings=_settings(), effective_at=effective_at, dry_run=False) == (0, 8)
     assert parse_terms_file(path) == retired
 
 
@@ -213,5 +221,5 @@ def test_publish_refuses_placeholder_identity_unless_confirmed(tmp_path: Path):
         effective_at=date(2026, 9, 15),
         dry_run=True,
         allow_placeholder_identity=True,
-    ) == (4, 0)
+    ) == (8, 0)
     assert publish_legal_v2.placeholder_identity_fields(_settings()) == ()
