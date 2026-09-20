@@ -193,7 +193,9 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     # 를 건너뛰었다. repair 리비전이 그 누락을 복원하고 head 를 이어 받는다.
     repair = _migration("083_repair_affinity_ledger.py")
     assert repair["down_revision"] == credit_commerce["revision"]
-    assert _heads() == [repair["revision"]]
+    audience = _migration("084_character_audience_rating.py")
+    assert audience["down_revision"] == repair["revision"]
+    assert _heads() == [audience["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

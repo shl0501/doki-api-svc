@@ -16,7 +16,7 @@ related_docs:
   - "log.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-09-18"
+updated_at: "2026-09-21"
 ---
 # LLMWiki Index
 
@@ -39,6 +39,7 @@ backend2의 사람·LLM 공용 knowledge portal이다. 작업 의도에 맞는 �
 | 통화 음성 다시 듣기·스피커 음소거 | [CONTRACT-0003](contracts/CONTRACT-0003-conversation-turn-voice-replay.md), [ADR-0018](decisions/ADR-0018-character-voice-id-uuid.md), [ADR-0007](decisions/ADR-0007-s3-media-key-structure.md) |
 | API 표면 계약 확인 | `docs/api-spec.html`, `docs/implementation-status.html` |
 | 결제·PG·빌링키·본인인증 변경 | [ADR-0021 PortOne Payment Integration](decisions/ADR-0021-portone-payment-integration.md) |
+| 성인 콘텐츠 등급·회원별 노출·접근·구매 인가 | [Content Access Domain](domains/content-access.md), [Auth Domain](domains/auth-domain.md) |
 | 크레딧 소비·무료 크레딧 만료·상품·유료 콘텐츠 권한 | [Credit Commerce Domain](domains/credit-commerce.md), [ADR-0022](decisions/ADR-0022-credit-commerce.md) |
 | wiki 문서 작성·유지보수 | [Policy](policy.md), [Maintenance Log](log.md) |
 

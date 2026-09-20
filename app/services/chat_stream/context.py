@@ -2,13 +2,13 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.character.character import Character
 from app.models.chatting.chat_stream_turn import ChatStreamTurn
 from app.services.character_chat.service import _get_or_create_room
 from app.services.chat_stream.ledger import ChatStreamLedger
+from app.services.content_access import ContentAccessDenied, require_character_ref_access
 
 
 class ChatStreamNotAvailable(HTTPException):
@@ -37,14 +37,17 @@ async def get_or_create_stream_room(
 
 
 async def resolve_stream_character(
-    db: AsyncSession, *, character_ref: str
+    db: AsyncSession, *, character_ref: str, member_id: int
 ) -> Character:
-    identity = (
-        Character.id == int(character_ref)
-        if character_ref.isdigit()
-        else Character.handle == character_ref
-    )
-    character = await db.scalar(select(Character).where(identity))
+    try:
+        character = await require_character_ref_access(
+            db, character_ref=character_ref, member_id=member_id
+        )
+    except ContentAccessDenied as exc:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"code": exc.code, "message": exc.message},
+        ) from exc
     if character is None or not character.handle:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -64,7 +67,9 @@ async def resolve_owned_turn(
     없는 턴과 남의 턴을 같은 404 로 답한다 — 구분해 주면 턴 id 로 존재 여부를 캐물을 수 있다.
     run 이 아직 안 붙은 턴도 같은 404 다(관측할 원본이 없다).
     """
-    character = await resolve_stream_character(db, character_ref=character_ref)
+    character = await resolve_stream_character(
+        db, character_ref=character_ref, member_id=member_id
+    )
     turn = await ChatStreamLedger.owned(
         db, turn_id=turn_id, member_id=member_id, character_id=character.id
     )
@@ -79,7 +84,9 @@ async def resolve_owned_turn(
 async def resolve_stream_context(
     db: AsyncSession, *, member_id: int, character_ref: str
 ) -> StreamContext:
-    character = await resolve_stream_character(db, character_ref=character_ref)
+    character = await resolve_stream_character(
+        db, character_ref=character_ref, member_id=member_id
+    )
     from app.services.conversation.finalization import lock_pair
     await lock_pair(db, member_id, character.id)
     room = await get_or_create_stream_room(

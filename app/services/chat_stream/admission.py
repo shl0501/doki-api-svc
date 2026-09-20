@@ -118,7 +118,9 @@ async def admit_bound_message(
 
     if not get_settings().chat_bound_run_admission_enabled:
         return None
-    character = await resolve_stream_character(db, character_ref=character_ref)
+    character = await resolve_stream_character(
+        db, character_ref=character_ref, member_id=member_id
+    )
     # The pair lock orders this admission against end, binding and recovery
     # exactly as the original flow does, and every check below runs under it.
     await finalization.lock_pair(db, member_id, character.id)

@@ -21,7 +21,7 @@ source_refs:
     path: "llmwiki/raw/2026-07-09-backend2-reconstruction-and-phase-a.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-09-18"
+updated_at: "2026-09-21"
 ---
 # LLMWiki Maintenance Log
 
@@ -309,3 +309,11 @@ LLM maintenance session의 연속성 기준이다. 최근 entry만 유지하고 
   통과), ruff 통과. repair 시나리오 테스트(`tests/migrations/test_repair_affinity_ledger_migration.py`)
   추가 — 로컬 PostgreSQL이 없어 `MIGRATION_TEST_DATABASE_URL`이 있는 통합 환경(CI)에서 돈다.
 - 근거를 raw source에 캡처했다(`raw/2026-09-19-dev-metadata-affinity-chain-drift.md`).
+# 2026-09-21 — Binary content audience access
+
+- 사용자 결정에 따라 캐릭터 콘텐츠 등급을 `ALL`·`ADULT` 두 종류로 고정했다. 설정 나이
+  `character.age`는 판정에서 제외하고, 검증된 `member_identity.birth_date`로만 성인 여부를 계산한다.
+- migration 084와 공통 접근 정책을 추가해 목록·상세·미디어·채팅·통화·구매에 같은 규칙을 적용했다.
+- 연령 자격과 유료 entitlement는 독립 조건으로 유지했다. CDN URL 유출은 아직 회수하지 못하는
+  알려진 한계로 기록했다.
+- 근거를 raw source에 캡처하고 Content Access Domain으로 합성했다.

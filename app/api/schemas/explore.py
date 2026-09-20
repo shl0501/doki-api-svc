@@ -11,6 +11,7 @@ class ExploreCharacter(BaseModel):
     stage: int = 0
     #: 통화 버튼을 열어 줄지. 준비가 안 된 캐릭터는 false 다.
     call_enabled: bool = True
+    audience_rating: str = "ALL"
     name: Optional[str]
     handle: Optional[str]
     gender: Optional[str]

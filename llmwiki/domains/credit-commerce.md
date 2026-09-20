@@ -69,6 +69,9 @@ revoked 처리한다.
 
 ## Content Delivery
 
+캐릭터가 `ADULT`이면 Content Access Domain의 연령 자격을 먼저 만족해야 한다. 연령 자격은
+구매 권한을 대신하지 않고 구매 권한도 연령 자격을 우회하지 않는다.
+
 무료 쇼츠는 기존처럼 URL을 응답한다. paid 쇼츠는 활성 entitlement가 있을 때만 원본과
 재생 variants를 응답한다. 썸네일과 상품 메타데이터는 잠긴 상태에서도 노출할 수 있다.
 primary 상품이 빠진 paid 쇼츠는 fail-closed로 URL을 숨긴다.

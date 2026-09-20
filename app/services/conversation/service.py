@@ -69,7 +69,9 @@ async def _ensure_room(db: AsyncSession, member_id: int, character_id: int) -> C
     return await get_or_create_room(db, member_id=member_id, character_id=character_id)
 
 
-async def list_conversations(db: AsyncSession, member_id: int) -> list[dict]:
+async def list_conversations(
+    db: AsyncSession, member_id: int, *, adult: bool = False
+) -> list[dict]:
     session_factory = async_sessionmaker(db.bind, expire_on_commit=False)
     retrieval_cache: GenerationCache = {}
     # Authentication may have opened a read transaction on the request session.
@@ -82,8 +84,16 @@ async def list_conversations(db: AsyncSession, member_id: int) -> list[dict]:
     rooms = list(
         await db.scalars(
             select(ChattingRoom)
+            .join(Character, Character.id == ChattingRoom.character_id)
             .options(selectinload(ChattingRoom.character))
-            .where(ChattingRoom.member_id == member_id)
+            .where(
+                ChattingRoom.member_id == member_id,
+                (
+                    Character.audience_rating.in_(("ALL", "ADULT"))
+                    if adult
+                    else Character.audience_rating == "ALL"
+                ),
+            )
         )
     )
     # 목록 아바타에 쓸 프로필 사진. 방마다 따로 조회하면 N+1 이라 한 번에 모은다.

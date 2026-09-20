@@ -3,6 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.character.character import Character
 from app.models.character.character_follow import CharacterFollow
+from app.services.content_access import audience_filter
 
 
 async def follow(db: AsyncSession, *, member_id: int, character_id: int) -> bool:
@@ -43,11 +44,16 @@ async def unfollow(db: AsyncSession, *, member_id: int, character_id: int) -> bo
     return True
 
 
-async def list_following(db: AsyncSession, member_id: int) -> list[Character]:
+async def list_following(
+    db: AsyncSession, member_id: int, *, adult: bool = False
+) -> list[Character]:
     stmt = (
         select(Character)
         .join(CharacterFollow, CharacterFollow.character_id == Character.id)
-        .where(CharacterFollow.member_id == member_id)
+        .where(
+            CharacterFollow.member_id == member_id,
+            audience_filter(adult=adult),
+        )
         .order_by(CharacterFollow.id.desc())
     )
     return list(await db.scalars(stmt))

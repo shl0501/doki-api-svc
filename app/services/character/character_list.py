@@ -4,6 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import get_settings
 from app.models.character.character import Character
 from app.services.common.cursor import encode_cursor
+from app.services.content_access import audience_filter
 
 
 async def list_characters(
@@ -12,8 +13,11 @@ async def list_characters(
     query: str | None = None,
     cursor_id: int | None = None,
     limit: int = 20,
+    adult: bool = False,
 ) -> tuple[list[Character], str | None]:
-    stmt = select(Character).where(Character.is_active.is_(True))
+    stmt = select(Character).where(
+        Character.is_active.is_(True), audience_filter(adult=adult)
+    )
     # 자산이 덜 준비된 캐릭터는 목록·검색에서 뺀다(HIDDEN_CHARACTER_IDS).
     hidden = get_settings().hidden_character_id_set
     if hidden:

@@ -11,6 +11,7 @@ from app.models.media.file_store import FileStore
 from app.models.media.media import Media
 from app.services import storage
 from app.services.common.cursor import encode_cursor
+from app.services.content_access import audience_filter
 from app.services.media.tags import tags_for_media_ids
 
 
@@ -68,6 +69,7 @@ async def list_explore(
     cursor_id: int | None = None,
     limit: int = 20,
     excluded_character_ids: set[int] | None = None,
+    adult: bool = False,
 ) -> tuple[list[dict], str | None]:
     """탐색 피드: explore_video를 가진 캐릭터를 id 순으로, 신상·영상·태그와 함께 반환.
 
@@ -76,7 +78,9 @@ async def list_explore(
     has_video = select(CharacterMedia.character_id).where(
         CharacterMedia.usage_type == ProfileUsage.EXPLORE_VIDEO
     )
-    stmt = select(Character).where(Character.id.in_(has_video))
+    stmt = select(Character).where(
+        Character.id.in_(has_video), audience_filter(adult=adult)
+    )
     # 목록에서 감춘 캐릭터는 탐색에도 안 나온다(HIDDEN_CHARACTER_IDS).
     hidden = get_settings().hidden_character_id_set
     if hidden:
@@ -119,6 +123,7 @@ async def list_explore(
                 "likes": c.likes,
                 "tmi": c.tmi,
                 "call_enabled": c.call_enabled,
+                "audience_rating": c.audience_rating,
                 "profile_video_url": storage.public_url(vkey) if vkey else None,
                 "profile_photo_url": storage.public_url(pkey) if pkey else None,
                 "variants": variant_map.get(vmedia, {}) if vmedia is not None else {},

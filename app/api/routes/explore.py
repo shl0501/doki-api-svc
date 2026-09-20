@@ -16,6 +16,8 @@ from app.services import moderation
 from app.services.character import relationship
 from app.services.character.explore import list_explore, record_swipe
 from app.services.common.cursor import decode_cursor
+from app.services.content_access import viewer_is_adult
+from app.api.content_access import require_character
 
 router = APIRouter(prefix="/api/v1", tags=["explore"])
 
@@ -36,7 +38,11 @@ async def explore_feed(
     cursor_id = decode_cursor(cursor)["id"] if cursor else None
     blocked = await moderation.blocked_character_ids(db, member_id)
     cards, next_cursor = await list_explore(
-        db, cursor_id=cursor_id, limit=limit, excluded_character_ids=blocked
+        db,
+        cursor_id=cursor_id,
+        limit=limit,
+        excluded_character_ids=blocked,
+        adult=await viewer_is_adult(db, member_id),
     )
     stages = await relationship.get_stages(
         db, member_id=member_id, character_ids=[c["id"] for c in cards]
@@ -57,6 +63,7 @@ async def swipe_character(
     member_id: int = Depends(get_required_member_id),
 ):
     """탐색 스와이프 기록(defer·reject). 로그인 필요."""
+    await require_character(db, character_id=character_id, member_id=member_id)
     ok = await record_swipe(
         db, member_id=member_id, character_id=character_id, action=body.action
     )

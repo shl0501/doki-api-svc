@@ -6,6 +6,8 @@ from app.api.schemas.products import ProductPurchaseRequest, ProductPurchaseResp
 from app.db.session import get_db
 from app.services.credit.commerce import CommerceError, purchase_product
 from app.services.credit.ledger import InsufficientCredit
+from app.services.content_access import ContentAccessDenied, require_product_access
+from app.api.content_access import access_denied
 
 
 router = APIRouter(prefix="/api/v1", tags=["products"])
@@ -25,6 +27,12 @@ async def purchase(
     db: AsyncSession = Depends(get_db),
     member_id: int = Depends(get_required_member_id),
 ):
+    try:
+        await require_product_access(
+            db, product_id=product_id, member_id=member_id
+        )
+    except ContentAccessDenied as exc:
+        raise access_denied(exc) from exc
     try:
         result = await purchase_product(
             db,

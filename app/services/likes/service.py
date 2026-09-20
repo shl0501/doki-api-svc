@@ -15,6 +15,8 @@ from app.models.media.file_store import FileStore
 from app.models.media.media import Media
 from app.models.shorts.shorts import Shorts
 from app.models.shorts.shorts_like import ShortsLike
+from app.models.character.character import Character
+from app.services.content_access import audience_filter
 from app.services.storage import s3 as storage
 
 # 목록은 작은 그림이 여러 개 깔리는 자리다. 원본 대신 축소본을 쓴다.
@@ -40,14 +42,20 @@ async def _preview_urls(db: AsyncSession, media_ids: list[int]) -> dict[int, str
     return out
 
 
-async def liked_shorts(db: AsyncSession, *, member_id: int, limit: int) -> list[dict]:
+async def liked_shorts(
+    db: AsyncSession, *, member_id: int, limit: int, adult: bool = False
+) -> list[dict]:
     """좋아요한 쇼츠 — 좋아요 최신순. 응답 필드 그대로의 dict 를 돌려준다."""
     rows = list(
         await db.scalars(
             select(Shorts)
             .join(ShortsLike, ShortsLike.shorts_id == Shorts.id)
+            .join(Character, Character.id == Shorts.character_id)
             .options(selectinload(Shorts.character))
-            .where(ShortsLike.member_id == member_id)
+            .where(
+                ShortsLike.member_id == member_id,
+                audience_filter(adult=adult),
+            )
             .order_by(ShortsLike.id.desc())
             .limit(limit)
         )
@@ -65,7 +73,9 @@ async def liked_shorts(db: AsyncSession, *, member_id: int, limit: int) -> list[
     ]
 
 
-async def liked_gallery_media(db: AsyncSession, *, member_id: int, limit: int) -> list[dict]:
+async def liked_gallery_media(
+    db: AsyncSession, *, member_id: int, limit: int, adult: bool = False
+) -> list[dict]:
     """좋아요한 게시글에 담긴 미디어를 한 장씩 편다 — 좋아요 최신순.
 
     게시글 단위로 주면 화면이 캡션·묶음을 다시 풀어야 한다. MY 탭은 사진·영상만
@@ -83,11 +93,13 @@ async def liked_gallery_media(db: AsyncSession, *, member_id: int, limit: int) -
                 GalleryMedia.content_order,
             )
             .join(GalleryLike, GalleryLike.gallery_id == Gallery.id)
+            .join(Character, Character.id == Gallery.character_id)
             .join(GalleryMedia, GalleryMedia.gallery_id == Gallery.id)
             .join(Media, Media.id == GalleryMedia.media_id)
             .join(FileStore, FileStore.media_id == Media.id)
             .where(
                 GalleryLike.member_id == member_id,
+                audience_filter(adult=adult),
                 FileStore.variant_type.in_(("thumb", "large", "original")),
             )
             .order_by(GalleryLike.id.desc(), GalleryMedia.content_order, GalleryMedia.id)
