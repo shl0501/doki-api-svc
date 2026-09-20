@@ -25,6 +25,12 @@ updated_at: "2026-09-18"
 ---
 # LLMWiki Maintenance Log
 
+## 2026-09-20 — Reply Suggestions
+
+- 사용자 요청을 [원문 근거](raw/2026-09-20-reply-suggestions.md)로 캡처하고 [public 계약](contracts/CONTRACT-0004-reply-suggestions.md)에 합성했다. 인증과 추천 생성의 책임, 읽기 전용 원장 조회, 시간 제한과 입력창 선택 동작을 기록했다.
+- main의 CONTRACT-0003은 이미 커밋된 턴 음성 다시 듣기가 쓰고 있어, 충돌 해소 과정에서 추천 답변 계약을 CONTRACT-0004로 재번호했다.
+- 검증하지 못한 것: 실제 모델 품질과 운영 활성화는 코드 구현과 분리된 후속이다.
+
 ## 2026-09-18 — Durable Payment Preparation and Outbox
 
 - [결제 사전등록과 메일 outbox 결정](raw/2026-09-18-payment-preparation-outbox.md)을 캡처하고 ADR-0021에 합성했다. DB와 PortOne 사이 중간 장애는 `PREPARING` 주문과 lease worker가 복구하며, 결제 확정·크레딧 지급·메일 outbox는 같은 DB transaction에서 커밋한다.

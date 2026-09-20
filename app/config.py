@@ -156,6 +156,7 @@ class Settings(BaseSettings):
     # 운영 스트림 라우트를 열지 여부. 기본은 꺼 둔다 — 마이그레이션만 먼저 올리고
     # 카나리로 확인한 뒤 켠다. 꺼져 있으면 :stream 라우트가 404 다.
     chat_stream_enabled: bool = False
+    chat_reply_suggestions_enabled: bool = False
     # Enable only with process-owned Chat generation and compatible reconnect clients.
     chat_stream_bounded_relay_enabled: bool = False
     # Requires migration 074 and compatible Chat events; accepted work drains after disabling.

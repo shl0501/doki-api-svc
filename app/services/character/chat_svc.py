@@ -776,12 +776,20 @@ async def _run_body(
 
 
 async def generation_result(
-    member_id: int, run_id: str, client_message_id: str
+    member_id: int,
+    run_id: str,
+    client_message_id: str,
+    *,
+    timeout: float | None = None,
 ) -> tuple[int | None, dict | None]:
-    """Read one finite, stored generation result without starting or waiting for work."""
+    """Read one finite, stored generation result without starting or waiting for work.
+
+    timeout 은 남은 deadline 을 넘기기 위한 선택 인자다. 생략하면 client 기본값을 쓴다.
+    """
     res = await _rest().get(
         ChatSvcRest.generation_path(run_id, client_message_id),
         member_id=member_id,
+        timeout=timeout,
     )
     if res is None:
         return None, None

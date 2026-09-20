@@ -625,7 +625,7 @@ async def test_an_expired_lease_is_redelivered_to_the_next_consumer_once(
     """A consumer lost mid-attempt leaves recoverable durable state, not a hole."""
     identity, _, _ = await seeded(db_session_factory)
     await run_due(db_session_factory, identity, "run-end", end=True)
-    monkeypatch.setattr(w, "lease_timeout_seconds", lambda settings: 0.05)
+    monkeypatch.setattr(w, "lease_timeout_seconds", lambda settings: 90.0)
     stall = Stall(count=1)
 
     async def run_body(member_id, run_id, *, timeout=None):

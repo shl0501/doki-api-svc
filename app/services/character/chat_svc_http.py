@@ -94,6 +94,17 @@ class ChatSvcRest:
     def generation_batch_path() -> str:
         return "/v1/generation-results:batchGet"
 
+    @staticmethod
+    def reply_suggestions_path(run_id: str, based_on_turn_no: int | None = None) -> str:
+        """추천 답변 경로. turnNo 를 주면 조회용 query 가 붙는다(생략은 POST body 용).
+
+        runId 는 우리가 만들지 않은 값이라 다른 경로들과 같은 규약으로 이스케이프한다.
+        """
+        path = ChatSvcRest.run_path(run_id, "reply-suggestions")
+        if based_on_turn_no is None:
+            return path
+        return f"{path}?{urlencode({'basedOnTurnNo': based_on_turn_no})}"
+
     # ── 요청 실행 ──────────────────────────────────────────────
 
     async def get(
