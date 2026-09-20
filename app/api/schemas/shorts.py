@@ -9,6 +9,7 @@ class ShortsItem(BaseModel):
     character_id: int
     character_name: Optional[str]
     handle: Optional[str]
+    audience_rating: str = "ALL"
     # 하단 작성자 아바타용. 없으면 클라이언트가 기본 아트로 떨어진다.
     profile_photo_url: Optional[str] = None
     caption: Optional[str]

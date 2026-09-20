@@ -83,6 +83,24 @@ async def test_purchase_spends_free_first_and_replay_is_idempotent(client, db):
     assert len(list(await db.scalars(select(MemberShortsEntitlement)))) == 1
 
 
+async def test_adult_product_requires_verified_adult_before_spending_credit(client, db):
+    product = await _catalog(db)
+    character = await db.get(Character, 1)
+    character.audience_rating = "ADULT"
+    await grant_credits(db, member_id=1, paid=100, bonus=0)
+    await db.commit()
+
+    response = await client.post(
+        f"/api/v1/products/{product.id}/purchase",
+        headers={**_auth(1), "Idempotency-Key": "adult-shorts-10"},
+        json={"expected_credit_price": 70, "expected_price_version": 1},
+    )
+
+    assert response.status_code == 403
+    assert response.json()["detail"]["code"] == "IDENTITY_VERIFICATION_REQUIRED"
+    assert len(list(await db.scalars(select(MemberProductPurchase)))) == 0
+
+
 async def test_stale_price_and_insufficient_balance_do_not_partially_write(client, db):
     product = await _catalog(db, price=90)
     product_id = product.id

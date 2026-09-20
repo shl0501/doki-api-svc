@@ -49,6 +49,7 @@ class CharacterProfileResponse(BaseModel):
     hobby: str | None
     likes: str | None
     tmi: str | None
+    audience_rating: str = "ALL"
     gallery_count: int
     is_following: bool | None
     # 프로필 슬롯(ADR-0010) 미디어 URL. 없으면 null.

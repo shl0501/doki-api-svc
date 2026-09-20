@@ -34,6 +34,8 @@ from app.services.character_chat.service import (
     get_turn_planner,
     send_message,
 )
+from app.api.content_access import require_character, require_character_ref
+from app.services.content_access import viewer_is_adult
 
 router = APIRouter(prefix="/api/v1", tags=["conversations"])
 MAX_BIGINT = 2**63 - 1
@@ -56,7 +58,9 @@ async def conversations(
     db: AsyncSession = Depends(get_db),
     member_id: int = Depends(get_required_member_id),
 ):
-    rows = await list_conversations(db, member_id)
+    rows = await list_conversations(
+        db, member_id, adult=await viewer_is_adult(db, member_id)
+    )
     return ConversationListResponse(conversations=[ConversationRow(**r) for r in rows])
 
 
@@ -68,6 +72,7 @@ async def messages(
     db: AsyncSession = Depends(get_db),
     member_id: int = Depends(get_required_member_id),
 ):
+    await require_character(db, character_id=character_id, member_id=member_id)
     cursor_occurred_at = None
     cursor_id = None
     if cursor:
@@ -125,6 +130,7 @@ async def start(
     db: AsyncSession = Depends(get_db),
     member_id: int = Depends(get_required_member_id),
 ):
+    await require_character(db, character_id=character_id, member_id=member_id)
     # 앱만 막으면 우회된다. 준비 안 된 캐릭터는 여기서도 거절한다.
     if not await call_allowed(db, character_id):
         raise HTTPException(
@@ -224,6 +230,9 @@ async def send_conversation_message(
     chat_client=Depends(get_chat_llm_client),
     planner: TurnPlanner = Depends(get_turn_planner),
 ):
+    await require_character_ref(
+        db, character_ref=character_ref, member_id=member_id
+    )
     result = await send_message(
         db,
         member_id=member_id,

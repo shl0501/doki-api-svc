@@ -9,7 +9,7 @@ source_refs:
     path: "llmwiki/raw/2026-07-09-backend2-reconstruction-and-phase-a.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-09-19"
+updated_at: "2026-09-21"
 ---
 # Raw Sources
 
@@ -19,6 +19,7 @@ updated_at: "2026-09-19"
 
 | Source | 설명 |
 |---|---|
+| [Binary content audience and verified-adult access](2026-09-21-binary-content-audience.md) | 캐릭터 콘텐츠를 `ALL`·`ADULT`로만 분류하고 검증된 회원 나이에 따라 노출·접근·구매를 다르게 하는 결정의 근거다. |
 | [Continuous Reply Suggestions](2026-09-20-reply-suggestions.md) | 매 확정 캐릭터 응답의 추천 발화를 chat-svc가 생성·저장하고 api-svc가 public 인증·turn 해석을 맡는 결정으로, CONTRACT-0004로 합성한 근거다. |
 | [Dev metadata DB skipped the affinity migration chain](2026-09-19-dev-metadata-affinity-chain-drift.md) | 재배선 전 DAG 사본으로 dev metadata DB 가 `080_retire`·`081` 없이 `082_credit_commerce` 로 stamp 된 사건과 멱등 repair 리비전 `083_repair_affinity_ledger` 의 근거다. |
 | [Credit commerce, entitlements, and expiring free credit](2026-09-18-credit-commerce-and-free-credit.md) | 서버 상품 가격, lot 단위 무료 우선 소비·만료·환불, 멱등 콘텐츠 구매와 paid 쇼츠 권한을 ADR-0022와 credit domain에 합성한 근거다. |

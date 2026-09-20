@@ -14,6 +14,7 @@ from app.api.routes.conversation_stream import get_stream_member_id
 from app.api.schemas.reply_suggestions import ReplySuggestionsResponse
 from app.config import get_settings
 from app.db.session import get_db
+from app.api.content_access import require_character_ref
 
 
 class _NoStoreRoute(APIRoute):
@@ -52,6 +53,9 @@ async def _handle(
     request: Request, character_ref: str, turn_id: str, member_id: int, db: AsyncSession
 ):
     global _active
+    await require_character_ref(
+        db, character_ref=character_ref, member_id=member_id
+    )
     if request.query_params:
         return _error(422, "INVALID_REQUEST")
     if request.method == "POST":

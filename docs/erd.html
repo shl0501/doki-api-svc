@@ -280,9 +280,10 @@ a { color: var(--accent); }
       <li><span class="cname">handle</span><span class="ctype">VARCHAR(100) UNIQUE</span></li>
       <li><span class="cname">total_follower</span><span class="ctype">INT — 비정규 카운트</span></li>
       <li><span class="cname">introduce</span><span class="ctype">TEXT</span></li>
+      <li class="added"><span class="cname">audience_rating</span><span class="ctype">VARCHAR(10) NOT NULL — ALL | ADULT (migration 084)</span></li>
       <li class="added"><span class="cname">is_online</span><span class="ctype">BOOLEAN DEFAULT false</span></li>
     </ul>
-    <p class="tnote"><code>total_follower</code>는 character_follow 집계의 캐시 — 팔로우/언팔로우 시 함께 갱신.</p>
+    <p class="tnote"><code>audience_rating</code>은 하위 프로필·쇼츠·갤러리·채팅·통화·상품이 상속하는 이용 등급입니다. 설정 나이 <code>age</code>는 접근 판정에 쓰지 않습니다.</p>
   </div>
 
   <div class="tbl">

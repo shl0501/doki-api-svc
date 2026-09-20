@@ -23,6 +23,11 @@ async def client(monkeypatch):
         "get_settings",
         lambda: SimpleNamespace(chat_reply_suggestions_enabled=False),
     )
+
+    async def allow_character(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(routes, "require_character_ref", allow_character)
     calls = []
 
     async def suggestions_for_turn(db, **kwargs):

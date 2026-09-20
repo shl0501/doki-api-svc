@@ -8,6 +8,7 @@ class CharacterCard(BaseModel):
     name: Optional[str]
     handle: Optional[str]
     description: Optional[str]
+    audience_rating: str = "ALL"
     # 목록 아바타용. 없으면 클라이언트가 빈 자리를 그린다.
     profile_photo_url: Optional[str] = None
     # 이 회원과의 관계 단계. 비로그인이면 0.
@@ -22,6 +23,7 @@ class CharacterCard(BaseModel):
             name=c.name,
             handle=c.handle,
             description=c.description,
+            audience_rating=c.audience_rating,
             profile_photo_url=profile_photo_url,
             stage=stage,
         )

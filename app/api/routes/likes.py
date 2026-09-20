@@ -16,6 +16,7 @@ from app.api.deps import get_required_member_id
 from app.api.schemas.likes import LikedGalleryListResponse, LikedShortsListResponse
 from app.db.session import get_db
 from app.services import likes
+from app.services.content_access import viewer_is_adult
 
 router = APIRouter(prefix="/api/v1/members/me/likes", tags=["likes"])
 
@@ -26,7 +27,12 @@ async def liked_shorts(
     db: AsyncSession = Depends(get_db),
     member_id: int = Depends(get_required_member_id),
 ):
-    items = await likes.liked_shorts(db, member_id=member_id, limit=limit)
+    items = await likes.liked_shorts(
+        db,
+        member_id=member_id,
+        limit=limit,
+        adult=await viewer_is_adult(db, member_id),
+    )
     return LikedShortsListResponse(items=items)
 
 
@@ -41,5 +47,10 @@ async def liked_gallery(
     게시글 단위로 주면 화면이 캡션·묶음을 다시 풀어야 한다. MY 탭은 사진·영상만
     훑는 자리라 여기서 펴서 내려보낸다.
     """
-    items = await likes.liked_gallery_media(db, member_id=member_id, limit=limit)
+    items = await likes.liked_gallery_media(
+        db,
+        member_id=member_id,
+        limit=limit,
+        adult=await viewer_is_adult(db, member_id),
+    )
     return LikedGalleryListResponse(items=items)

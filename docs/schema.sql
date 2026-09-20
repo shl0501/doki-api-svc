@@ -873,3 +873,8 @@ CREATE TABLE outbox_event (
 );
 CREATE INDEX ix_outbox_event_due ON outbox_event(status, available_at, id);
 CREATE INDEX ix_outbox_event_expired_lease ON outbox_event(status, locked_until, id);
+
+-- Binary character audience rating (migration 084).
+ALTER TABLE character ADD COLUMN audience_rating VARCHAR(10) DEFAULT 'ALL' NOT NULL;
+ALTER TABLE character ADD CONSTRAINT ck_character_audience_rating
+    CHECK (audience_rating IN ('ALL','ADULT'));

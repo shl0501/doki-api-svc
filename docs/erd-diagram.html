@@ -166,7 +166,7 @@ footer code { font-family: ui-monospace, Consolas, monospace; font-size: 11.5px;
       ["id", "PK", "pk"], ["member_id", "FK", "fk"], ["character_id", "FK", "fk"], ["UQ(member,character)", "", "new"]]],
     ["character", 820, 180, "character", 0, [
       ["id", "PK", "pk"], ["voice_id", "UUID", ""], ["name", "VC255", ""], ["handle", "U", ""],
-      ["total_follower", "INT", ""], ["introduce", "TEXT", ""], ["is_online", "BOOL", "new"]]],
+      ["total_follower", "INT", ""], ["introduce", "TEXT", ""], ["audience_rating", "ALL|ADULT", "new"], ["is_online", "BOOL", "new"]]],
     ["character_media", 1090, 150, "character", 0, [
       ["id", "PK", "pk"], ["character_id", "FK", "fk"], ["media_id", "FK", "fk"],
       ["usage_type", "avatar|banner|…", ""], ["content_order", "INT", ""]]],

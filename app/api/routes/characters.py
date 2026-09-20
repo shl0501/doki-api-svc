@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.api.deps import get_member_id_allow_dev, get_optional_member_id
+from app.api.content_access import require_character
 from app.api.schemas.action import CharacterActionItem, CharacterActionListResponse
 from app.api.schemas.call_video import CallVideosResponse
 from app.api.schemas.character import CallStageOption, CharacterProfileResponse
@@ -46,6 +47,7 @@ from app.services.observability import events
 #: 클립 선택 판단을 모아 보는 채널(dokilabs.ai). clip_picker 와 같은 곳에 남긴다.
 _decision = logging.getLogger("dokilabs.ai")
 from app.services.common.cursor import decode_cursor
+from app.services.content_access import viewer_is_adult
 
 router = APIRouter(prefix="/api/v1", tags=["characters"])
 
@@ -69,7 +71,13 @@ async def search_characters(
     member_id: int | None = Depends(get_optional_member_id),
 ):
     cursor_id = decode_cursor(cursor)["id"] if cursor else None
-    rows, next_cursor = await list_characters(db, query=q, cursor_id=cursor_id, limit=limit)
+    rows, next_cursor = await list_characters(
+        db,
+        query=q,
+        cursor_id=cursor_id,
+        limit=limit,
+        adult=await viewer_is_adult(db, member_id),
+    )
     return CharacterListResponse(
         characters=await CharacterCard.from_models(db, rows, member_id), next_cursor=next_cursor
     )
@@ -83,7 +91,12 @@ async def list_all_characters(
     member_id: int | None = Depends(get_optional_member_id),
 ):
     cursor_id = decode_cursor(cursor)["id"] if cursor else None
-    rows, next_cursor = await list_characters(db, cursor_id=cursor_id, limit=limit)
+    rows, next_cursor = await list_characters(
+        db,
+        cursor_id=cursor_id,
+        limit=limit,
+        adult=await viewer_is_adult(db, member_id),
+    )
     return CharacterListResponse(
         characters=await CharacterCard.from_models(db, rows, member_id), next_cursor=next_cursor
     )
@@ -93,12 +106,10 @@ async def list_all_characters(
 async def character_call_videos(
     character_id: int,
     db: AsyncSession = Depends(get_db),
+    member_id: int | None = Depends(get_optional_member_id),
 ):
     """통화 재생용 영상을 play_type별(idle 무드 풀·speaking·reaction)로 반환."""
-    if not await video_service.character_exists(db, character_id):
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="캐릭터를 찾을 수 없습니다."
-        )
+    await require_character(db, character_id=character_id, member_id=member_id)
     data = await video_service.call_videos(db, character_id)
     return CallVideosResponse(**data)
 
@@ -107,8 +118,11 @@ async def character_call_videos(
     "/characters/{character_id}/chapters", response_model=CharacterChaptersResponse
 )
 async def character_stages(
-    character_id: int, db: AsyncSession = Depends(get_db)
+    character_id: int,
+    db: AsyncSession = Depends(get_db),
+    member_id: int | None = Depends(get_optional_member_id),
 ):
+    await require_character(db, character_id=character_id, member_id=member_id)
     character = await db.scalar(
         select(Character).where(
             Character.id == character_id, Character.is_active.is_(True)
@@ -133,6 +147,7 @@ async def character_call_clips(
     character_id: int,
     stage: int = Query(ClipStage.DEFAULT, ge=ClipStage.MIN, le=ClipStage.MAX),
     db: AsyncSession = Depends(get_db),
+    member_id: int | None = Depends(get_optional_member_id),
 ):
     """통화 재생용 클립을 재생 역할별로 반환(idle 무드 풀·speaking·reaction·followup·action).
 
@@ -142,10 +157,7 @@ async def character_call_clips(
     통째로 다른 세트를 한 벌씩 두므로 한 통화는 한 단계의 세트만 튼다. 요청한 단계의 세트가
     아직 없으면 아래 단계로 내려가고, 실제로 고른 단계를 응답의 stage로 돌려준다.
     """
-    if not await video_service.character_exists(db, character_id):
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="캐릭터를 찾을 수 없습니다."
-        )
+    await require_character(db, character_id=character_id, member_id=member_id)
     data = await clip_service.call_clips(db, character_id, stage=stage)
     return CallClipsResponse(**data)
 
@@ -154,12 +166,10 @@ async def character_call_clips(
 async def character_actions(
     character_id: int,
     db: AsyncSession = Depends(get_db),
+    member_id: int | None = Depends(get_optional_member_id),
 ):
     """캐릭터 고유 행동(유저 클릭 발동). 활성 행동만 순서대로 반환(ADR-0013)."""
-    if not await video_service.character_exists(db, character_id):
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="캐릭터를 찾을 수 없습니다."
-        )
+    await require_character(db, character_id=character_id, member_id=member_id)
     rows = await action_service.list_actions(db, character_id, active_only=True)
     items = [
         CharacterActionItem(
@@ -185,6 +195,7 @@ async def get_character(
     db: AsyncSession = Depends(get_db),
     member_id: int | None = Depends(get_optional_member_id),
 ):
+    await require_character(db, character_id=character_id, member_id=member_id)
     result = await get_character_profile(db, character_id, member_id)
     if result is None:
         raise HTTPException(
@@ -234,6 +245,7 @@ async def get_character(
         hobby=result.character.hobby,
         likes=result.character.likes,
         tmi=result.character.tmi,
+        audience_rating=result.character.audience_rating,
         gallery_count=result.gallery_count,
         is_following=result.is_following,
         profile_photo_url=result.profile_photo_url,
@@ -264,6 +276,7 @@ async def character_chat_photos(
     유료 사진 중 아직 해금하지 않은 것은 locked=true 로 내려가고 url 이 비어 있다. URL 을
     주고 나서 클라이언트가 가리는 방식은 네트워크 탭에서 그냥 보이므로 아예 주지 않는다.
     """
+    await require_character(db, character_id=character_id, member_id=member_id)
     return await photo_service.chat_photos(
         db, character_id, member_id=member_id, scenario=scenario
     )
@@ -281,6 +294,7 @@ async def unlock_chat_photo(
     크레딧 차감은 아직 붙이지 않았다 — 해금 기록(member_photo_unlock)만 남긴다. 결제 연동
     시 이 자리에서 credit 서비스를 부르고 credit_history_id 를 함께 기록하면 된다.
     """
+    await require_character(db, character_id=character_id, member_id=member_id)
     photo = await photo_service.get_photo(db, photo_id)
     if photo is None or photo.character_id != character_id:
         raise HTTPException(
@@ -347,6 +361,7 @@ async def pick_followup_clip(
     말하기 클립을 기본 연출로 줬는데, 대기 영상 위에 또 말하는 몸이 겹쳐 뜨는
     셈이라 어색했다. 감정이 안 잡히는 평범한 말은 그냥 가만히 있는 게 낫다.
     """
+    await require_character(db, character_id=character_id, member_id=member_id)
     # 화면이 고른 단계가 정본이다. 안 주면 그때만 회원 단계로 추측한다.
     stage = body.stage or max(
         await get_stage(db, member_id=member_id, character_id=character_id),
@@ -473,6 +488,7 @@ async def special_clips(
     모인다. 사용자가 눌러서 바로 트는 용도라, 기존 행동 시트 응답 모양 그대로
     돌려준다 — 앱은 주소만 바꾸면 된다.
     """
+    await require_character(db, character_id=character_id, member_id=member_id)
     resolved = stage if stage is not None else max(
         await get_stage(db, member_id=member_id, character_id=character_id),
         ClipStage.DEFAULT,

@@ -17,6 +17,8 @@ from app.services.gallery import (
     unlike_gallery,
 )
 from app.services.gallery.service import media_ids_in_order
+from app.api.content_access import require_character
+from app.models.gallery.gallery import Gallery
 
 router = APIRouter(prefix="/api/v1", tags=["gallery"])
 
@@ -29,6 +31,7 @@ async def list_gallery(
     db: AsyncSession = Depends(get_db),
     member_id: int | None = Depends(get_optional_member_id),
 ):
+    await require_character(db, character_id=character_id, member_id=member_id)
     cursor_id = decode_cursor(cursor)["id"] if cursor else None
     rows, like_counts, next_cursor = await get_galleries(
         db, character_id=character_id, cursor_id=cursor_id, limit=limit
@@ -61,6 +64,11 @@ async def like(
     db: AsyncSession = Depends(get_db),
     member_id: int = Depends(get_required_member_id),
 ):
+    gallery = await db.get(Gallery, gallery_id)
+    if gallery is not None:
+        await require_character(
+            db, character_id=gallery.character_id, member_id=member_id
+        )
     count = await like_gallery(db, member_id=member_id, gallery_id=gallery_id)
     if count is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="갤러리를 찾을 수 없습니다.")
@@ -74,6 +82,11 @@ async def unlike(
     db: AsyncSession = Depends(get_db),
     member_id: int = Depends(get_required_member_id),
 ):
+    gallery = await db.get(Gallery, gallery_id)
+    if gallery is not None:
+        await require_character(
+            db, character_id=gallery.character_id, member_id=member_id
+        )
     count = await unlike_gallery(db, member_id=member_id, gallery_id=gallery_id)
     if count is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="갤러리를 찾을 수 없습니다.")
