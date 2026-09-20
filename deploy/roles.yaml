@@ -35,4 +35,7 @@ roles:
       AWS_S3_BUCKET: "${infra.buckets.media}"
       AWS_S3_REGION: "${infra.aws.region}"
       CDN_BASE_URL: "${infra.urls.media_cdn}"
+      # 확정 턴 추천 답변 API(CONTRACT-0004). 앱 기본값은 false이며 chat-svc의
+      # RQC_REPLY_SUGGESTIONS_ENABLED 와 함께 켠다.
+      CHAT_REPLY_SUGGESTIONS_ENABLED: "true"
     replace: rolling
