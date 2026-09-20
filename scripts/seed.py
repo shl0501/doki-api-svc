@@ -118,7 +118,18 @@ DEFAULT_TERMS_DIR = Path("data/seed/terms")
 TERMS_TABLE = "terms_document"
 #: 프론트(TERMS_DOC_KEY_MAP)와 맞춘 문서 키. `privacy` 는 분리 전 통합 문서(v1)다.
 TERMS_DOC_KEYS = frozenset(
-    {"terms_of_service", "privacy_policy", "privacy_consent", "marketing", "privacy"}
+    {
+        "terms_of_service",
+        "privacy_policy",
+        "privacy_consent",
+        "marketing",
+        "privacy",
+        # 결제·본인확인 시점 동의 문서 (documents_v2 참고)
+        "payment_terms",
+        "payment_privacy_consent",
+        "payment_third_party",
+        "identity_privacy_consent",
+    }
 )
 _TERMS_META_KEYS = (
     "format",
