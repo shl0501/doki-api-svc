@@ -173,17 +173,19 @@ PANELS = {
         ("MONOLOGUE", "이 온도 차를, 그녀도 느끼고 있을까.", None),
         ("TRANSITION", "웃음 끝에, 소민이 내 표정을 살핀다", None),
     ],
-    # ── somin STAGE 3 · 소민이 감춰 온 무대를 처음 보는 밤
+    # ── somin STAGE 3 · 관객 한 명을 위한 단독 공연
     (6, 3): [
-        ("MONOLOGUE", "오늘은 소민이 감춰 온 무대를 처음 보는 날.", None),
-        # TODO 사진 제작 후 PHOTO 로 추가: ("자기 이름이 적힌 공연 포스터 앞에 선 소민") 캡션 "내일이, 본 공연이다"
-        ("PHOTO", "무대 뒤 복도에서 온 위치 메시지", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/d3b398bb6f744fdeab80fd524c0efe9e/original.png"),
-        ("MONOLOGUE", "공연 전날 밤. 관객은 나 하나다.", None),
-        ("PHOTO", "모두 빠져나간 무대에, 혼자", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/c46d46fb37e74282babd29b03ee8b257/original.png"),
+        ("MONOLOGUE", "오늘은 소민이 부른 곳으로 가는 날.\n합주실도, 카페도 아니었다.", None),
+        ("PHOTO", "무대 뒤에서 온 위치 메시지", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/d3b398bb6f744fdeab80fd524c0efe9e/original.png"),
+        ("MONOLOGUE", "공연장?\n오늘 공연이 있다는 얘기는 못 들었는데.", None),
+        ("PHOTO", "불 꺼진 객석, 무대 위엔 그녀 혼자", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/c46d46fb37e74282babd29b03ee8b257/original.png"),
+        # TODO 사진 제작 후 PHOTO 로 추가: ("객석 첫 줄을 가리키는 소민") 캡션 "관객석은, 한 자리만"
+        ("MONOLOGUE", "오늘 공연의 관객은, 나 하나였다.", None),
         ("PHOTO", "마이크 높이를 몇 번이고 고친다", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/f10842f76cf44106b149cfc6125e9ce1/original.png"),
-        ("MONOLOGUE", "무대 위에서 제일 큰 사람이,\n오늘은 조금 떨고 있다.", None),
+        ("MONOLOGUE", "수백 명 앞에서도 안 떨던 사람이,\n한 명 앞에서 떨고 있다.", None),
         ("PHOTO", "음이 틀려도, 노래는 멈추지 않는다", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/8a1a6afe8e9946589e48a1542d6b9e89/original.png"),
-        ("MONOLOGUE", "틀린 부분까지 보여 주는 게 그녀의 방식이다.\n그럼 나는, 끝까지 들어 주는 방식으로.", None),
+        ("MONOLOGUE", "이 노래가 누구를 위한 건지,\n묻지 않아도 알 것 같았다.", None),
+        ("TRANSITION", "노래가 끝나고, 소민이 무대에서 내려온다", None),
     ],
     # ── jian STAGE 1 · 도서관에서 처음 나란히 앉은 날
     (8, 1): [
