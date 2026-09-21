@@ -197,7 +197,9 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     assert audience["down_revision"] == repair["revision"]
     gallery_cleanup = _migration("085_dev_gallery_cleanup.py")
     assert gallery_cleanup["down_revision"] == audience["revision"]
-    assert _heads() == [gallery_cleanup["revision"]]
+    media_review_fix = _migration("086_dev_media_review_fix.py")
+    assert media_review_fix["down_revision"] == gallery_cleanup["revision"]
+    assert _heads() == [media_review_fix["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

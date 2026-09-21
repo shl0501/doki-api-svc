@@ -50,6 +50,37 @@ from app.config import get_settings
 FORMAT = "dokilabs-seed/1"
 DEFAULT_PATH = Path("data/seed/content.json")
 
+# 2026-09-21 dev 미디어 검수 결과. 운영 콘텐츠 스냅샷은 그대로 보존하고,
+# dev.dokilabs.com 시드 적재 때만 선택 항목을 제외한다. 마이그레이션이 먼저 DB를
+# 정리해도 바로 뒤의 seed job이 원본 스냅샷을 되살리지 않게 하는 정책이다.
+DEV_MEDIA_REVIEW_REMOVED_MEDIA_IDS = frozenset(
+    {
+        1025,
+        1026,
+        1027,
+        1163,
+        1164,
+        1168,
+        1170,
+        1171,
+        1577,
+        1699,
+        1701,
+        1724,
+        1737,
+        1740,
+        1741,
+        1742,
+        1743,
+    }
+)
+DEV_MEDIA_REVIEW_REMOVED_GALLERY_IDS = frozenset(
+    {32, 84, 86, 107, 121, 124, 125, 126, 127}
+)
+DEV_MEDIA_REVIEW_REMOVED_SHORTS_IDS = frozenset(
+    {11, 61, 63, 81, 89, 102, 105, 106, 107, 108}
+)
+
 #: 스냅샷 번들에 담는 테이블. "이 서비스의 콘텐츠"이지 "이 DB 를 쓴 사람의 흔적"이 아닌 것만
 #: 넣는다. 실제 삽입 순서는 여기 적힌 순서가 아니라 reflect 한 FK 의존성 순으로 정해진다.
 #: 약관(terms_document)은 여기 넣지 않는다 — AUTHORED_TABLES 참고.
@@ -475,10 +506,108 @@ def validate_stage_bundle(bundle: dict) -> None:
         raise ValueError("Stage seed requires stage_uid (062_stage_consolidation)")
 
 
+def apply_dev_media_review(bundle: dict, *, cdn_base_url: str | None = None) -> dict:
+    """dev 검수 제외·갤러리 1미디어 정책을 적재 직전 번들에 적용한다.
+
+    같은 content.json을 prod에서도 사용하므로 파일 자체는 운영 스냅샷으로 남긴다.
+    dev CDN이 아닌 환경에서는 입력을 전혀 바꾸지 않는다.
+    """
+
+    cdn = get_settings().cdn_base_url if cdn_base_url is None else cdn_base_url
+    if "cdn.dev.dokilabs.com" not in cdn:
+        return bundle
+
+    tables = bundle["tables"]
+
+    # 선택한 media/shorts를 참조하는 콘텐츠 행도 함께 제외한다. file_store,
+    # media_tag, product_shorts처럼 종속 테이블이 늘어도 column 이름으로 따라간다.
+    for spec in tables.values():
+        columns = spec["columns"]
+        if "media_id" in columns:
+            index = columns.index("media_id")
+            spec["rows"] = [
+                row
+                for row in spec["rows"]
+                if row[index] not in DEV_MEDIA_REVIEW_REMOVED_MEDIA_IDS
+            ]
+        if "shorts_id" in columns:
+            index = columns.index("shorts_id")
+            spec["rows"] = [
+                row
+                for row in spec["rows"]
+                if row[index] not in DEV_MEDIA_REVIEW_REMOVED_SHORTS_IDS
+            ]
+
+    media = tables["media"]
+    media_id_index = media["columns"].index("id")
+    media["rows"] = [
+        row
+        for row in media["rows"]
+        if row[media_id_index] not in DEV_MEDIA_REVIEW_REMOVED_MEDIA_IDS
+    ]
+
+    shorts = tables["shorts"]
+    shorts_id_index = shorts["columns"].index("id")
+    shorts["rows"] = [
+        row
+        for row in shorts["rows"]
+        if row[shorts_id_index] not in DEV_MEDIA_REVIEW_REMOVED_SHORTS_IDS
+    ]
+
+    gallery = tables["gallery"]
+    gallery_id_index = gallery["columns"].index("id")
+    gallery["rows"] = [
+        row
+        for row in gallery["rows"]
+        if row[gallery_id_index] not in DEV_MEDIA_REVIEW_REMOVED_GALLERY_IDS
+    ]
+    gallery_by_id = {row[gallery_id_index]: row for row in gallery["rows"]}
+
+    gallery_media = tables["gallery_media"]
+    link_id_index = gallery_media["columns"].index("id")
+    link_gallery_index = gallery_media["columns"].index("gallery_id")
+    content_order_index = gallery_media["columns"].index("content_order")
+    gallery_media["rows"] = [
+        row
+        for row in gallery_media["rows"]
+        if row[link_gallery_index] not in DEV_MEDIA_REVIEW_REMOVED_GALLERY_IDS
+    ]
+
+    grouped: dict[int, list[list]] = {}
+    for row in gallery_media["rows"]:
+        grouped.setdefault(row[link_gallery_index], []).append(row)
+
+    next_gallery_id = max(gallery_by_id)
+    split_gallery_rows: list[list] = []
+    for source_gallery_id in sorted(grouped):
+        links = sorted(
+            grouped[source_gallery_id],
+            key=lambda row: (
+                row[content_order_index] is not None,
+                row[content_order_index] if row[content_order_index] is not None else 0,
+                row[link_id_index],
+            ),
+        )
+        links[0][content_order_index] = 0
+        for link in links[1:]:
+            next_gallery_id += 1
+            new_gallery = list(gallery_by_id[source_gallery_id])
+            new_gallery[gallery_id_index] = next_gallery_id
+            split_gallery_rows.append(new_gallery)
+            link[link_gallery_index] = next_gallery_id
+            link[content_order_index] = 0
+
+    gallery["rows"].extend(split_gallery_rows)
+    gallery["rows"].sort(key=lambda row: row[gallery_id_index])
+    gallery_media["rows"].sort(key=lambda row: row[link_id_index])
+    return bundle
+
+
 def cmd_load(
     path: Path, *, replace: bool, dry_run: bool, terms_dir: Path = DEFAULT_TERMS_DIR
 ) -> int:
     bundle = _load_bundle(path)
+    apply_dev_media_review(bundle)
     validate_stage_bundle(bundle)
     # 약관 파일은 DB 에 손대기 전에 먼저 읽는다 — 형식 오류는 트랜잭션 밖에서 잡힌다.
     terms_docs = read_terms_dir(terms_dir)
