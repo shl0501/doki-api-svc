@@ -21,7 +21,7 @@ from app.models.character.character_stage_intro_panel import CharacterStageIntro
 
 #: 캐릭터 훅 한 줄(character.tagline). 상세 소개(description)는 건드리지 않는다.
 TAGLINES = {
-    2: "얼굴보다 사진이 먼저 도착한 사람. 서연의 카메라는 늘, 남들이 지나치는 것 앞에서 멈춘다.",
+    2: "선배는 '말수가 적은 후배'라고만 했다. 그러나 말이 없는 것과 마음이 없는 것은, 다른 얘기였다.",
     4: "미국의 파티, 모두의 시선 한가운데서 분위기를 주도하던 그녀가 — 문득 한국말을 했다.",
     5: "모두가 아는 과 퀸카. 그런 그녀가 하필, 있는 듯 없는 듯하던 나에게 먼저 말을 걸었다.",
     6: "무대 위에선 제일 큰 목소리. 무대 아래에선 제일 솔직한 마음.",
@@ -33,15 +33,14 @@ PANELS = {
     # ── seoyeon STAGE 1 · 소개팅 상대가 먼저 보내 온 자기소개
     (2, 1): [
         ("MONOLOGUE", "오늘은, 소개받은 그녀를 처음 만나는 날.", None),
-        ("MONOLOGUE", "시작은 사진 한 장이었다. 선배가 별 설명도 없이 보낸.", None),
-        # TODO 사진 제작 후 PHOTO 로 추가: ("골목에서 카메라를 눈에 대고 무언가를 찍는 서연") 캡션 "선배가 보낸 사진 속, 그녀는 찍는 중이었다"
-        ("PHOTO", "필름 카메라를 메고 골목을 걷는 사람", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/ab7b487451794602a9a8c9206672f8f6/original.png"),
-        ("MONOLOGUE", "말수가 적은 후배라고만 했다. 사진 찍는 걸 좋아한다고.", None),
+        ("MONOLOGUE", "선배는 그녀를 ‘말수가 적은 후배’라고만 했다.", None),
+        ("PHOTO", "선배가 보낸 사진 한 장 — 골목을 걷는 서연", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/ab7b487451794602a9a8c9206672f8f6/original.png"),
+        ("MONOLOGUE", "사진 한 장으로, 먼저 알게 된 사람.", None),
         ("PHOTO", "화면으로 먼저 알게 된 얼굴", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/f9d7025e6f5a4b4f8b6874c072961b6f/original.png"),
         ("MONOLOGUE", "며칠 연락을 주고받았다. 짧은 문장들.\n그런데 이상하게, 온도가 있었다.", None),
         ("PHOTO", "약속 장소로 걸어가는 서연", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/f674fa63cc304162adea5c71866d2f21/original.png"),
         ("MONOLOGUE", "먼저 도착해 있겠다고 했다. 창가 쪽이라고.", None),
-        ("PHOTO", "창가 자리, 테이블 위의 필름 카메라", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/c254be327f234908b4de270198a61997/original.png"),
+        ("PHOTO", "창가 자리에서 기다리는 서연", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/c254be327f234908b4de270198a61997/original.png"),
         ("MONOLOGUE", "문 앞에서 한 번, 숨을 골랐다.", None),
         ("TRANSITION", "문이 열리는 소리에, 그녀가 고개를 든다", None),
     ],
@@ -67,9 +66,9 @@ PANELS = {
         ("MONOLOGUE", "목소리가 평소와 달랐다.\n만나서 얘기하고 싶다고 했다.", None),
         ("PHOTO", "밤의 테라스로 들어오는 서연", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/9343823186dd4c688b842cab1d2de578/original.png"),
         ("PHOTO", "빈 맞은편을 두고, 그녀가 기다린다", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/4978a5f1f52940f4b78af5e924d7d018/original.png"),
-        ("MONOLOGUE", "자리에 앉으며 알았다.\n오늘은 테이블 위에 카메라가 없다.", None),
+        ("MONOLOGUE", "자리에 앉는데, 평소와 공기가 달랐다.", None),
         ("PHOTO", "두 손을 모으고, 긴 이야기를 꺼내는 서연", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/b0402cd160a14cea8ef9d7e264347dc5/original.png"),
-        ("MONOLOGUE", "늘 찍는 쪽이던 사람이, 오늘은 말하는 쪽을 골랐다.\n이제 대답은 내 몫이다.", None),
+        ("MONOLOGUE", "말을 아끼던 사람이, 오늘은 전부 말하기로 했다.\n이제 대답은 내 몫이다.", None),
     ],
     # ── sera STAGE 1 · 미국 친구가 추천한 파티에서 처음 본 세라
     (4, 1): [
