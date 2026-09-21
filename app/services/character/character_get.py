@@ -9,6 +9,7 @@ from app.models.character.character_follow import CharacterFollow
 from app.models.character.character_media import ProfileUsage
 from app.models.character.character_stage import CharacterStage
 from app.models.character.character_stage_intro_page import CharacterStageIntroPage
+from app.models.character.character_stage_intro_panel import CharacterStageIntroPanel
 from app.models.gallery.gallery import Gallery
 from app.services import storage
 from app.services.character.media import list_media_links
@@ -154,6 +155,27 @@ async def get_character_profile(
             {"page": int(page_no), "title": title, "body": body, "image": image_url}
         )
 
+    # 웹툰 인트로(독백+사진 패널). 채워진 단계는 새 앱이 intro(넘김 장) 대신 이걸 그린다.
+    panel_rows = (
+        await db.execute(
+            select(
+                CharacterStage.stage_no,
+                CharacterStageIntroPanel.panel_no,
+                CharacterStageIntroPanel.panel_type,
+                CharacterStageIntroPanel.text,
+                CharacterStageIntroPanel.image_url,
+            )
+            .join(CharacterStage, CharacterStage.id == CharacterStageIntroPanel.character_stage_id)
+            .where(CharacterStage.character_id == character_id)
+            .order_by(CharacterStage.stage_no, CharacterStageIntroPanel.panel_no)
+        )
+    ).all()
+    intro_panels: dict[int, list[dict]] = {}
+    for stage_no, panel_no, panel_type, panel_text, image_url in panel_rows:
+        intro_panels.setdefault(int(stage_no), []).append(
+            {"no": int(panel_no), "type": panel_type, "text": panel_text, "image": image_url}
+        )
+
     stage_options = [
         {
             "index": n,
@@ -161,6 +183,7 @@ async def get_character_profile(
             "mode": labels.get(n, ("MISSION", "", None))[0],
             "story": labels.get(n, ("MISSION", "", None))[2],
             "intro": intro_pages.get(n, []),
+            "intro_panels": intro_panels.get(n, []),
         }
         for n in available_stages
     ]

@@ -12,6 +12,21 @@ class StageIntroPage(BaseModel):
     image: str | None = None
 
 
+class StageIntroPanel(BaseModel):
+    """웹툰 인트로의 패널 한 칸(독백·사진·전환).
+
+    앱은 패널을 순서대로 그리는 렌더러다 — **모르는 `type` 은 조용히 건너뛴다**는
+    계약이라, 서버가 종류를 늘려도 구버전 앱이 깨지지 않는다(재심사 불필요).
+    """
+
+    no: int
+    #: MONOLOGUE(속마음 말풍선) · PHOTO(사진+캡션) · TRANSITION(전환 라인). 늘어날 수 있다.
+    type: str
+    #: 독백·전환의 본문, 사진의 캡션. 줄바꿈 `\n` 포함.
+    text: str | None = None
+    image: str | None = None
+
+
 class CallStageOption(BaseModel):
     """통화에서 고를 수 있는 단계 하나.
 
@@ -35,11 +50,17 @@ class CallStageOption(BaseModel):
     #: 소리는 다른 턴처럼 회선으로 온다.
     #: 넘겨 읽는 소개. 비어 있으면 앱이 `story` 로 떨어진다.
     intro: list[StageIntroPage] = Field(default_factory=list)
+    #: 웹툰 인트로(독백+사진). 값이 있으면 새 앱은 `intro` 대신 이걸 그린다 — DB 에
+    #: 패널을 채우는 순간 전환되고, 행을 지우면 구형으로 돌아간다(재심사 없는 스위치).
+    #: 구버전 앱은 모르는 필드라 무시하고 `intro` 를 계속 쓴다.
+    intro_panels: list[StageIntroPanel] = Field(default_factory=list)
 
 
 class CharacterProfileResponse(BaseModel):
     id: int
     name: str | None
+    #: 카드·리스트용 훅 한 줄. 상세 소개는 description.
+    tagline: str | None = None
     handle: str | None
     gender: str | None
     age: str | None

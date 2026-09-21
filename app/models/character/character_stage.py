@@ -12,6 +12,7 @@ if TYPE_CHECKING:
     from app.models.character.character import Character
     from app.models.character.character_clip import CharacterClip
     from app.models.character.character_stage_intro_page import CharacterStageIntroPage
+    from app.models.character.character_stage_intro_panel import CharacterStageIntroPanel
 
 class StageMode:
     MISSION = "MISSION"
@@ -57,3 +58,4 @@ class CharacterStage(Base):
     character: Mapped["Character"] = relationship(back_populates="stages")
     clips: Mapped[list["CharacterClip"]] = relationship(back_populates="character_stage", cascade="all, delete-orphan")
     intro_pages: Mapped[list["CharacterStageIntroPage"]] = relationship(back_populates="character_stage", cascade="all, delete-orphan")
+    intro_panels: Mapped[list["CharacterStageIntroPanel"]] = relationship(back_populates="character_stage", cascade="all, delete-orphan")
