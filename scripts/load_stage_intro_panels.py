@@ -130,10 +130,9 @@ PANELS = {
         ("MONOLOGUE", "심장이 먼저 알아봤다.", None),
         ("PHOTO", "높은 칸으로 손을 뻗는다", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/5/stage_intro/f45d19c31b3d4bff92ed4453e4734ff6/original.png"),
         ("PHOTO", "이번엔 앉아서, 아래 칸을 살핀다", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/5/stage_intro/88485ad520864211843387be6a82e703/original.png"),
-        # TODO 사진 제작 후 PHOTO 로 추가: ("같은 책 두 권을 품에 안은 하은") 캡션 "같은 책이, 두 권"
         ("MONOLOGUE", "여기는 교내 서점.\n과 사람들이 다 지나다니는 곳이다.", None),
         ("MONOLOGUE", "그녀가 알은척하면 내일 소문이 날 텐데 —\n우연이 두 번이면, 이번엔 내 차례다.", None),
-        ("TRANSITION", "책 두 권을 안은 하은이 돌아본다", None),
+        ("TRANSITION", "책을 고르던 하은이, 이쪽을 돌아본다", None),
     ],
     # ── haeun STAGE 3 · 미리 준비된 두 사람의 자리
     (5, 3): [
