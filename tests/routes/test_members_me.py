@@ -31,6 +31,32 @@ async def test_me_returns_profile(client, db):
     assert body["email"] == "u@ex.com"
     assert body["credit_balance"] == 2400
     assert body["following_count"] == 1
+    assert body["preferred_locale"] is None
+
+
+async def test_member_can_update_preferred_locale(client, db):
+    await _make_member(db, 1)
+
+    response = await client.patch(
+        "/api/v1/members/me/preferences",
+        headers=_auth(1),
+        json={"preferred_locale": "en-US"},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"preferred_locale": "en-US"}
+    me = await client.get("/api/v1/members/me", headers=_auth(1))
+    assert me.json()["preferred_locale"] == "en-US"
+
+
+async def test_member_locale_rejects_unsupported_value(client, db):
+    await _make_member(db, 1)
+    response = await client.patch(
+        "/api/v1/members/me/preferences",
+        headers=_auth(1),
+        json={"preferred_locale": "ja-JP"},
+    )
+    assert response.status_code == 422
 
 
 async def test_me_requires_auth(client, db):

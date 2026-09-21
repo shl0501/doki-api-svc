@@ -25,6 +25,8 @@ CREATE TABLE member (
 	id BIGSERIAL NOT NULL,
 	nickname VARCHAR(255),
 	status VARCHAR(50),
+	preferred_locale VARCHAR(10),
+	CONSTRAINT ck_member_preferred_locale CHECK (preferred_locale IS NULL OR preferred_locale IN ('ko-KR', 'en-US')),
 	PRIMARY KEY (id)
 );
 

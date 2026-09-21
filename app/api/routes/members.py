@@ -4,10 +4,15 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_required_member_id
-from app.api.schemas.member import MeResponse, ProfileUpdateRequest
+from app.api.schemas.member import (
+    MeResponse,
+    PreferencesResponse,
+    PreferencesUpdateRequest,
+    ProfileUpdateRequest,
+)
 from app.db.session import get_db
 from app.services.member import delete_me, get_me
-from app.services.member.profile import update_profile
+from app.services.member.profile import update_preferred_locale, update_profile
 
 router = APIRouter(prefix="/api/v1", tags=["members"])
 
@@ -28,6 +33,7 @@ async def read_me(
         following_count=result.following_count,
         birth_date=result.member.birth_date.isoformat() if result.member.birth_date else None,
         gender=result.member.gender,
+        preferred_locale=result.member.preferred_locale,
     )
 
 
@@ -76,7 +82,25 @@ async def update_my_profile(
         following_count=result.following_count if result else 0,
         birth_date=member.birth_date.isoformat() if member.birth_date else None,
         gender=member.gender,
+        preferred_locale=member.preferred_locale,
     )
+
+
+@router.patch("/members/me/preferences", response_model=PreferencesResponse)
+async def update_my_preferences(
+    body: PreferencesUpdateRequest,
+    db: AsyncSession = Depends(get_db),
+    member_id: int = Depends(get_required_member_id),
+):
+    """회원의 기기 공통 UI 언어를 저장한다."""
+    member = await update_preferred_locale(
+        db,
+        member_id,
+        preferred_locale=body.preferred_locale,
+    )
+    if member is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="회원을 찾을 수 없습니다.")
+    return PreferencesResponse(preferred_locale=body.preferred_locale)
 
 
 @router.delete("/members/me", status_code=status.HTTP_204_NO_CONTENT)

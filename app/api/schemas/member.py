@@ -12,6 +12,15 @@ class MeResponse(BaseModel):
     following_count: int
     birth_date: Optional[str] = None
     gender: Optional[str] = None
+    preferred_locale: Optional[str] = None
+
+
+class PreferencesUpdateRequest(BaseModel):
+    preferred_locale: str = Field(pattern="^(ko-KR|en-US)$")
+
+
+class PreferencesResponse(BaseModel):
+    preferred_locale: str
 
 
 class ProfileUpdateRequest(BaseModel):

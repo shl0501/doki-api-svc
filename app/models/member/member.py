@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import TYPE_CHECKING, Optional
 
-from sqlalchemy import BigInteger, Date, DateTime, String, func
+from sqlalchemy import BigInteger, CheckConstraint, Date, DateTime, String, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -31,6 +31,12 @@ if TYPE_CHECKING:
 
 class Member(Base):
     __tablename__ = "member"
+    __table_args__ = (
+        CheckConstraint(
+            "preferred_locale IS NULL OR preferred_locale IN ('ko-KR', 'en-US')",
+            name="ck_member_preferred_locale",
+        ),
+    )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     nickname: Mapped[Optional[str]] = mapped_column(String(255))
@@ -39,6 +45,8 @@ class Member(Base):
     #: 가입 직후 프로필 입력 화면에서 받는다. 닉네임이 비어 있으면 앱이 그 화면을 띄운다.
     birth_date: Mapped[Optional[date]] = mapped_column(Date)
     gender: Mapped[Optional[str]] = mapped_column(String(10))
+    #: 사용자가 설정에서 고른 UI 언어. NULL이면 각 클라이언트가 기기 언어를 따른다.
+    preferred_locale: Mapped[Optional[str]] = mapped_column(String(10))
     created_at: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

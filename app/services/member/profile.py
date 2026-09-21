@@ -48,3 +48,19 @@ async def update_profile(
     await db.commit()
     await db.refresh(member)
     return member
+
+
+async def update_preferred_locale(
+    db: AsyncSession,
+    member_id: int,
+    *,
+    preferred_locale: str,
+) -> Member | None:
+    """설정의 앱 언어만 갱신한다. 가입 프로필 PATCH와 분리해 부분 갱신을 보장한다."""
+    member = await db.get(Member, member_id)
+    if member is None:
+        return None
+    member.preferred_locale = preferred_locale
+    await db.commit()
+    await db.refresh(member)
+    return member
