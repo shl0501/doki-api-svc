@@ -80,10 +80,10 @@ def get_portone_client(request: Request) -> PortOneClient:
     기능이 아니다.
     """
     settings = get_settings()
-    if not settings.portone_enabled:
+    if not settings.commerce_ready:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="결제가 설정되지 않았습니다.",
+            detail="결제를 준비 중입니다.",
         )
     client: httpx.AsyncClient | None = getattr(request.app.state, "portone_http", None)
     return PortOneClient(settings, client)

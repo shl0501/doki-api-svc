@@ -345,8 +345,17 @@ class Settings(BaseSettings):
 
     @property
     def portone_enabled(self) -> bool:
-        """시크릿과 상점 id 가 둘 다 있어야 결제를 연다. 검증기가 짝을 보장한다."""
+        """포트원 서버 API를 호출할 수 있는지 나타낸다.
+
+        본인인증과 결제가 같은 API 시크릿을 공유하므로 이것만으로 유료 결제가
+        열렸다고 보면 안 된다. 실제 결제 가능 여부는 ``commerce_ready`` 로 본다.
+        """
         return bool(self.portone_api_secret.strip())
+
+    @property
+    def commerce_ready(self) -> bool:
+        """포트원 연결과 통신판매업자 표시정보가 모두 준비돼야 결제를 연다."""
+        return self.portone_enabled and not self.commerce_missing_fields
 
     @property
     def portone_identity_enabled(self) -> bool:
@@ -520,13 +529,9 @@ class Settings(BaseSettings):
             raise ValueError(
                 "PORTONE_API_SECRET and PORTONE_STORE_ID must be set together"
             )
-        # 돈을 받을 수 있는 환경에서 사업자 표시를 비워 둔 채 부팅하면 랜딩·약관이
-        # 실제 판매 상태와 어긋난다. 결제 기능보다 법정 표시정보가 먼저 준비돼야 한다.
-        if not self.debug and self.portone_enabled and self.commerce_missing_fields:
-            raise ValueError(
-                "paid service requires commerce disclosure fields: "
-                + ", ".join(self.commerce_missing_fields)
-            )
+        # 통신판매업자 표시정보가 덜 채워졌다고 서버 전체를 죽이지 않는다. 포트원
+        # 시크릿은 본인인증에도 필요하기 때문이다. 대신 ``commerce_ready`` 가 결제
+        # 라우트와 워커를 닫고, 약관 생성기는 미완성 유료 약관의 발행을 계속 거부한다.
         # 성인 게이트만 켜고 본인인증 라우트가 닫혀 있으면, 인증할 길 없이 모든
         # 결제가 막힌다. 그 조합은 설정 실수다 — 부팅에서 잡는다.
         if self.payment_adult_required and not self.portone_identity_enabled:

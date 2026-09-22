@@ -35,7 +35,7 @@ async def lifespan(app: FastAPI):
         )
     app.state.portone_http = portone_client
     payment_worker = None
-    if settings.portone_enabled and settings.payment_worker_enabled:
+    if settings.commerce_ready and settings.payment_worker_enabled:
         payment_worker = PaymentWorker(
             AsyncSessionLocal,
             PortOneClient(settings, portone_client),

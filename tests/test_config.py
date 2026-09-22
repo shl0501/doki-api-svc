@@ -145,6 +145,40 @@ def test_payment_opens_when_both_keys_present():
         **_payment_settings(portone_api_secret="sk", portone_store_id="store-1")
     )
     assert settings.portone_enabled is True
+    assert settings.commerce_ready is False
+
+
+def test_incomplete_commerce_does_not_block_production_boot():
+    """법정 표시정보 누락은 결제만 닫고 마이그레이션·본인인증 부팅은 막지 않는다."""
+    settings = Settings(
+        **_payment_settings(
+            debug=False,
+            jwt_secret="production-secret-longer-than-thirty-two-characters",
+            allowed_hosts="api.example.com",
+            portone_api_secret="sk",
+            portone_store_id="store-1",
+            portone_identity_channel_key="channel-kcp",
+        )
+    )
+    assert settings.portone_enabled is True
+    assert settings.portone_identity_enabled is True
+    assert settings.commerce_ready is False
+
+
+def test_payment_requires_commerce_disclosures_without_blocking_portone():
+    """표시정보가 미완성이어도 본인인증용 포트원 연결과 서버 부팅은 살아 있어야 한다."""
+    settings = Settings(
+        **_payment_settings(
+            portone_api_secret="sk",
+            portone_store_id="store-1",
+            legal_business_registration_number="459-10-03154",
+            legal_mail_order_registration_number="2026-서울노원-0001",
+            legal_address="서울특별시 노원구 테스트로 1",
+            legal_phone="02-0000-0000",
+        )
+    )
+    assert settings.portone_enabled is True
+    assert settings.commerce_ready is True
 
 
 @pytest.mark.parametrize(

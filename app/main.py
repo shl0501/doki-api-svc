@@ -100,7 +100,7 @@ async def lifespan(app: FastAPI):
             limits=httpx.Limits(max_connections=10, max_keepalive_connections=5),
         )
     app.state.portone_http = portone_client
-    if settings.portone_enabled and settings.payment_worker_enabled:
+    if settings.commerce_ready and settings.payment_worker_enabled:
         payment_worker = PaymentWorker(
             AsyncSessionLocal,
             PortOneClient(settings, portone_client),

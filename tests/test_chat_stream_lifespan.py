@@ -115,6 +115,7 @@ def _install_lifecycle_doubles(monkeypatch, events: list[str]) -> SimpleNamespac
         # 켜면 클라이언트가 하나 더 생겨 아래 개수·순서 단언이 그쪽까지 떠안는다.
         # 결제 클라이언트의 수명은 아래 포트원 테스트가 따로 본다.
         portone_enabled=False,
+        commerce_ready=False,
         portone_timeout_seconds=30.0,
     )
 
