@@ -14,6 +14,11 @@ jobs:
     command: ["alembic", "upgrade", "head"]
   - name: seed
     command: ["python", "-m", "scripts.seed", "load"]
+  # 웹툰 스테이지 인트로 콘텐츠. 검수본에서 생성한 스크립트가 정본이고 스테이지 단위
+  # 전체 교체(멱등)라 매 배포 실행이 안전하다 — 대본을 고치는 일 = 커밋 + 배포.
+  # 어드민에서 패널을 편집하게 되는 날 이 잡을 빼고 DB 를 정본으로 돌린다.
+  - name: stage-intro-panels
+    command: ["python", "-m", "scripts.load_stage_intro_panels"]
 
 roles:
   - name: api
