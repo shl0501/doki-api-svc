@@ -38,9 +38,9 @@ PANELS = {
         ("MONOLOGUE", "사진 한 장으로, 먼저 알게 된 사람.", None),
         ("PHOTO", "화면으로 먼저 알게 된 얼굴", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/f9d7025e6f5a4b4f8b6874c072961b6f/original.png"),
         ("MONOLOGUE", "며칠 연락을 주고받았다. 짧은 문장들.\n그런데 이상하게, 온도가 있었다.", None),
-        ("PHOTO", "약속 장소로 걸어가는 서연", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/f674fa63cc304162adea5c71866d2f21/original.png"),
+        ("PHOTO", "약속 장소로 걸어가는 서연", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/c254be327f234908b4de270198a61997/original.png"),
         ("MONOLOGUE", "먼저 도착해 있겠다고 했다. 창가 쪽이라고.", None),
-        ("PHOTO", "창가 자리에서 기다리는 서연", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/c254be327f234908b4de270198a61997/original.png"),
+        ("PHOTO", "창가 자리에서 기다리는 서연", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/f674fa63cc304162adea5c71866d2f21/original.png"),
         ("MONOLOGUE", "문 앞에서 한 번, 숨을 골랐다.", None),
         ("TRANSITION", "문이 열리는 소리에, 그녀가 고개를 든다", None),
     ],
@@ -48,14 +48,14 @@ PANELS = {
     (2, 2): [
         ("MONOLOGUE", "오늘은 그녀와 전시를 보는 날.", None),
         ("MONOLOGUE", "먼저 보자고 한 건 서연이었다.\n좋아하는 작가의 전시가 이번 주까지라고.", None),
-        ("PHOTO", "전시 포스터 앞에서 기다리던 서연", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/ee36b36737714544a0470ce3fe85ad95/original.png"),
+        ("PHOTO", "전시 포스터 앞에서 기다리던 서연", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/06a703ba28c56bae497d0e7428a83507/original.png"),
         ("MONOLOGUE", "인사가 끝나기도 전에, 그녀의 걸음이 빨라졌다.", None),
-        ("PHOTO", "먼저 들어가는 뒷모습", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/ff3df70f4f3644739afb27dee5bbfe68/original.png"),
+        ("PHOTO", "먼저 들어가는 뒷모습", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/ee36b36737714544a0470ce3fe85ad95/original.png"),
         ("MONOLOGUE", "보고 싶은 것이 정해져 있는 사람의 걸음이었다.", None),
-        ("PHOTO", "한 작품 앞에서, 그녀가 멈춘다", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/7a0a84ac4b29495a91749a6d3bacd449/original.png"),
-        # TODO 사진 제작 후 PHOTO 로 추가: ("좋아하는 그림 앞에 선 서연의 뒷모습") 캡션 "그녀가 좋아하는 그림 앞"
+        ("PHOTO", "한 작품 앞에서, 그녀가 멈춘다", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/ff3df70f4f3644739afb27dee5bbfe68/original.png"),
+        ("PHOTO", "그녀가 좋아하는 그림 앞", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/72409c162d632f73c251d94f3a4a1769/original.png"),
         ("MONOLOGUE", "제일 좋아하는 그림이라고 했다.\n나는 그림보다, 그림을 보는 그녀를 봤다.", None),
-        ("PHOTO", "설명을 오래 읽는 옆모습", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/11decd66e2424499b49364a11373d11d/original.png"),
+        ("PHOTO", "설명을 오래 읽는 옆모습", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/4b1d77854f6633c42725765a539b428a/original.png"),
         ("MONOLOGUE", "어떻게 생각하냐고 물어 올 것 같다.\n그림 얘기가 아닐지도 모른다.", None),
         ("TRANSITION", "서연이 천천히 이쪽을 돌아본다", None),
     ],
@@ -227,10 +227,38 @@ PANELS = {
 }
 
 
+def _upload_new_photos(dry_run: bool) -> None:
+    """검수 보드에서 업로드된 신규 컷을 S3 에 올린다(내용 해시 키, 멱등).
+
+    파일 이름 규약: data/stage_intro_uploads/<character_id>-<md5>.png
+    → api-svc/characters/<id>/stage_intro/<md5>/original.png
+    PANELS 의 해당 URL 은 이 키를 CDN 으로 가리킨다 — 업로드가 행 삽입보다 먼저다.
+    """
+    from pathlib import Path
+
+    from app.services.storage import s3
+
+    updir = Path(__file__).resolve().parents[1] / "data" / "stage_intro_uploads"
+    if not updir.is_dir():
+        return
+    for path in sorted(updir.glob("*.png")):
+        character_id, digest = path.stem.split("-", 1)
+        key = s3.service_key("characters", character_id, "stage_intro", digest, "original.png")
+        if s3.exists(key):
+            print(f"skip upload(이미 있음): {key}")
+            continue
+        print(f"upload: {key} ({path.stat().st_size // 1024}KB)")
+        if dry_run:
+            continue
+        s3.put_bytes(key=key, content=path.read_bytes(), content_type="image/png")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dry-run", action="store_true", help="쓰지 않고 무엇을 할지 출력만 한다")
     args = parser.parse_args(argv)
+
+    _upload_new_photos(args.dry_run)
 
     engine = create_engine(get_settings().database_url_sync, pool_pre_ping=True)
     with engine.begin() as conn:
