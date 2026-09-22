@@ -350,8 +350,15 @@ def _describe_terms_diff(field: str, want: Any, have: Any) -> str:
 
 
 def load_terms(conn, docs: list[TermsSeed], *, dry_run: bool) -> tuple[int, int, int]:
-    """(doc_key, version) 기준 추가 전용 적재. 반환: (추가, 확인, 노출 종료)."""
+    """문서 키·버전·지역 기준 추가 전용 적재. 반환: (추가, 확인, 노출 종료)."""
     table = _terms_table(conn)
+    localized_schema = "locale" in table.c and "jurisdiction" in table.c
+    if not localized_schema and any(
+        doc.locale != "ko-KR" or doc.jurisdiction != "KR" for doc in docs
+    ):
+        raise TermsSeedError(
+            "번역 약관을 적재하려면 먼저 terms localization 마이그레이션을 적용하세요."
+        )
     existing = {
         (
             row["doc_key"],
@@ -367,20 +374,22 @@ def load_terms(conn, docs: list[TermsSeed], *, dry_run: bool) -> tuple[int, int,
         row = existing.get(doc.key)
         if row is None:
             if not dry_run:
-                conn.execute(
-                    table.insert().values(
-                        doc_key=doc.doc_key,
-                        version=doc.version,
-                        consent_version=doc.consent_version,
+                values = {
+                    "doc_key": doc.doc_key,
+                    "version": doc.version,
+                    "consent_version": doc.consent_version,
+                    "title": doc.title,
+                    "body": doc.body,
+                    "is_required": doc.is_required,
+                    "effective_at": doc.effective_at,
+                    "retired_at": doc.retired_at,
+                }
+                if localized_schema:
+                    values.update(
                         locale=doc.locale,
                         jurisdiction=doc.jurisdiction,
-                        title=doc.title,
-                        body=doc.body,
-                        is_required=doc.is_required,
-                        effective_at=doc.effective_at,
-                        retired_at=doc.retired_at,
                     )
-                )
+                conn.execute(table.insert().values(**values))
             inserted += 1
             print(f"  {label:<28} insert")
             continue
@@ -795,21 +804,18 @@ def cmd_info(path: Path, terms_dir: Path = DEFAULT_TERMS_DIR) -> int:
         file_keys = {doc.key for doc in terms_docs}
         if TERMS_TABLE in present:
             table = Table(TERMS_TABLE, meta, autoload_with=engine)
+            localized_schema = "locale" in table.c and "jurisdiction" in table.c
+            columns = [table.c.doc_key, table.c.version]
+            if localized_schema:
+                columns.extend([table.c.locale, table.c.jurisdiction])
             db_keys = {
                 (
-                    row.doc_key,
-                    row.version,
-                    row.locale or "ko-KR",
-                    row.jurisdiction or "KR",
+                    row["doc_key"],
+                    row["version"],
+                    row.get("locale") or "ko-KR",
+                    row.get("jurisdiction") or "KR",
                 )
-                for row in conn.execute(
-                    select(
-                        table.c.doc_key,
-                        table.c.version,
-                        table.c.locale,
-                        table.c.jurisdiction,
-                    )
-                )
+                for row in conn.execute(select(*columns)).mappings()
             }
             print(f"약관(authored): {terms_dir} 파일 {len(file_keys)} · DB {len(db_keys)}")
             only_file = sorted(file_keys - db_keys)

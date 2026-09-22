@@ -25,5 +25,24 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # 어떤 번역본·법역 문서에 동의했는지는 감사 증빙이므로 자동 삭제하지 않는다.
-    raise RuntimeError("consent document locale cannot be removed without data loss")
+    # 아직 지역 증빙을 기록한 회원이 없을 때만 옛 스키마로 돌아간다. 한 건이라도 있으면
+    # 어떤 문서를 제시했는지 잃으므로 자동 downgrade를 거부한다.
+    bind = op.get_bind()
+    recorded = bind.execute(
+        sa.text(
+            "SELECT EXISTS ("
+            "SELECT 1 FROM member_consent "
+            "WHERE terms_locale IS NOT NULL OR terms_jurisdiction IS NOT NULL "
+            "UNION ALL "
+            "SELECT 1 FROM member_consent_history "
+            "WHERE terms_locale IS NOT NULL OR terms_jurisdiction IS NOT NULL"
+            ")"
+        )
+    ).scalar()
+    if recorded:
+        raise RuntimeError("consent document locale cannot be removed without data loss")
+
+    op.drop_column("member_consent_history", "terms_jurisdiction")
+    op.drop_column("member_consent_history", "terms_locale")
+    op.drop_column("member_consent", "terms_jurisdiction")
+    op.drop_column("member_consent", "terms_locale")

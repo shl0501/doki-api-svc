@@ -37,6 +37,29 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # 번역·지역별 게시본은 회원 동의의 증빙이다. 컬럼을 지우면 서로 다른 문서가
-    # 같은 (doc_key, version)으로 충돌하므로 자동 downgrade를 허용하지 않는다.
-    raise RuntimeError("localized legal documents cannot be collapsed without data loss")
+    # 기본 한국 게시본만 있으면 옛 유니크 키로 안전하게 돌아갈 수 있다. 다른 언어·법역
+    # 게시본이 하나라도 있으면 컬럼 삭제가 실제 법적 문서를 잃으므로 중단한다.
+    bind = op.get_bind()
+    localized = bind.execute(
+        sa.text(
+            "SELECT EXISTS ("
+            "SELECT 1 FROM terms_document "
+            "WHERE locale <> 'ko-KR' OR jurisdiction <> 'KR'"
+            ")"
+        )
+    ).scalar()
+    if localized:
+        raise RuntimeError(
+            "localized legal documents cannot be collapsed without data loss"
+        )
+
+    op.drop_index(op.f("ix_terms_document_jurisdiction"), table_name="terms_document")
+    op.drop_index(op.f("ix_terms_document_locale"), table_name="terms_document")
+    op.drop_constraint(
+        "uq_terms_doc_version_locale_region", "terms_document", type_="unique"
+    )
+    op.create_unique_constraint(
+        "uq_terms_doc_version", "terms_document", ["doc_key", "version"]
+    )
+    op.drop_column("terms_document", "jurisdiction")
+    op.drop_column("terms_document", "locale")
