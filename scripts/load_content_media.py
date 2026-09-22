@@ -133,6 +133,11 @@ def main(argv: list[str] | None = None) -> int:
                         "variant_type": "thumb",
                         "key": entry["thumb_key"],
                         "size_byte": entry["thumb_size_byte"],
+                        # executemany compiles one statement shape from the
+                        # first row, so optional columns must also be present
+                        # in every subsequent parameter group.
+                        "width": None,
+                        "height": None,
                     },
                 ],
             )
