@@ -115,9 +115,9 @@ PANELS = {
         ("MONOLOGUE", "늘 가던 카페 구석 자리.\n오늘도 혼자였다.", None),
         ("PHOTO", "창가 자리에서 혼자 책을 읽는 하은", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/5/stage_intro/8a0ebcb0f2fe40e89e2bf65a1a7bb870/original.png"),
         ("MONOLOGUE", "…어? 왜 여기에.", None),
-        ("PHOTO", "형광펜과 스콘 — 소문과는 다른, 조용한 오후", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/5/stage_intro/1f76076eb6274ce885ecb48879375bd0/original.png"),
+        ("PHOTO", "형광펜과 스콘 — 소문과는 다른, 조용한 오후", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/5/stage_intro/f80830e3e44b579d3771fbc38dc5e0e6/original.png"),
         ("MONOLOGUE", "쳐다본 것도 아닌데, 눈이 마주쳤다.\n그리고 그녀가, 책을 덮고 일어난다.", None),
-        # TODO 사진 제작 후 PHOTO 로 추가: ("책을 덮고 이쪽 테이블로 걸어오는 하은") 캡션 "그녀가, 이쪽으로 온다"
+        ("PHOTO", "그녀가, 이쪽으로 온다", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/5/stage_intro/1f76076eb6274ce885ecb48879375bd0/original.png"),
         ("TRANSITION", "하은이 내 테이블 앞에 멈춰 선다", None),
     ],
     # ── haeun STAGE 2 · 서점에서 다시 마주친 우연
@@ -141,9 +141,9 @@ PANELS = {
         ("MONOLOGUE", "몇 달 전의 나라면, 상상도 못 했을 길이다.", None),
         ("PHOTO", "늘 인사하고 돌아서던 대문 앞", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/5/stage_intro/049108f7f3264c75a766b6a065b1c723/original.png"),
         ("MONOLOGUE", "그런데 오늘은, 그녀가 문을 열고 돌아봤다.", None),
-        ("PHOTO", "들어오라는 듯한 눈", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/5/stage_intro/5f44ed69195b46f9ab72c3ee47401b29/original.png"),
-        ("PHOTO", "먼저 들어가는 거실, 따뜻한 불빛", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/5/stage_intro/fc7127f0ad364f2591d015d57e1c2d74/original.png"),
-        # TODO 사진 제작 후 PHOTO 로 추가: ("잔 두 개가 놓인 식탁 앞에 선 하은") 캡션 "식탁 위에는, 잔이 두 개"
+        ("PHOTO", "들어오라는 듯한 눈", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/5/stage_intro/c7665ae276b7f4b82a9fe6be0844422f/original.png"),
+        ("PHOTO", "먼저 들어가는 거실, 따뜻한 불빛", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/5/stage_intro/5f44ed69195b46f9ab72c3ee47401b29/original.png"),
+        ("PHOTO", "식탁 위에는, 잔이 두 개", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/5/stage_intro/fc7127f0ad364f2591d015d57e1c2d74/original.png"),
         ("MONOLOGUE", "돌아와서 꺼낸 게 아니었다.\n나가기 전부터, 준비된 자리.", None),
         ("MONOLOGUE", "모두가 아는 그녀와, 아무도 모르는 나 —\n오늘부터는 그냥, 우리였으면 좋겠다.", None),
     ],
