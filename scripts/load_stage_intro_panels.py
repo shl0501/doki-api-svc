@@ -153,7 +153,7 @@ PANELS = {
         ("PHOTO", "카페 옆 테이블, 처음 본 사람", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/7bba83b6d254472eb7dfb69a8e331c20/original.png"),
         ("MONOLOGUE", "한 번 보고, 두 번 보고.\n…계속 보게 된다.", None),
         ("PHOTO", "뭔가를 쓰다, 지우다, 다시 쓴다", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/1b178f247d904d809f0179abda08f8d8/original.png"),
-        # TODO 사진 제작 후 PHOTO 로 추가: ("펜 끝을 문 채 노트를 내려다보는 소민") 캡션 "가사일까, 편지일까"
+        ("PHOTO", "가사일까, 편지일까", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/4c298d18959fbf608555f9d173b7823b/original.png"),
         ("MONOLOGUE", "악보 가방. 밴드 하는 사람인가.\n말을 걸 핑계를, 하나씩 세어 본다.", None),
         ("PHOTO", "음료가 식는 줄도 모르는 얼굴", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/2145787bf2aa49e7ac6adba76aac56d4/original.png"),
         ("MONOLOGUE", "모르는 사람한테 번호를 물어본 적,\n한 번도 없다.", None),
@@ -164,8 +164,8 @@ PANELS = {
     # ── somin STAGE 2 · 처음 따로 만난 두 사람의 온도 차
     (6, 2): [
         ("MONOLOGUE", "오늘은 소민과 처음 따로 만나는 날.\n용기 내서 번호를 물어본 지, 일주일 만이다.", None),
-        ("PHOTO", "먼저 와서 펴 놓은 자리", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/e0320cddc5b140d0ac3d9e8f0f3e00d1/original.png"),
-        ("PHOTO", "멀리서부터, 크게 흔드는 손", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/cd739e105dd642a89bf8167c47e554cc/original.png"),
+        ("PHOTO", "먼저 와서 펴 놓은 자리", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/cd739e105dd642a89bf8167c47e554cc/original.png"),
+        ("PHOTO", "멀리서부터, 크게 흔드는 손", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/e0320cddc5b140d0ac3d9e8f0f3e00d1/original.png"),
         ("MONOLOGUE", "소민의 마음은 늘 소리가 크다.\n좋으면 좋다고, 그 자리에서.", None),
         ("PHOTO", "돗자리 가득, 준비해 온 것들", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/b03b685346324b0081e03c17d8ac7c8a/original.png"),
         ("PHOTO", "몸을 숙일 만큼 웃는 사람", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/075af223c8e44922a3942ad428f978e6/original.png"),
@@ -179,7 +179,7 @@ PANELS = {
         ("PHOTO", "무대 뒤에서 온 위치 메시지", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/d3b398bb6f744fdeab80fd524c0efe9e/original.png"),
         ("MONOLOGUE", "공연장?\n오늘 공연이 있다는 얘기는 못 들었는데.", None),
         ("PHOTO", "불 꺼진 객석, 무대 위엔 그녀 혼자", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/c46d46fb37e74282babd29b03ee8b257/original.png"),
-        # TODO 사진 제작 후 PHOTO 로 추가: ("객석 첫 줄을 가리키는 소민") 캡션 "관객석은, 한 자리만"
+        ("PHOTO", "관객석은, 한 자리만", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/7ed8d7ad381bafc8fb87cb8caf67dad0/original.png"),
         ("MONOLOGUE", "오늘 공연의 관객은, 나 하나였다.", None),
         ("PHOTO", "마이크 높이를 몇 번이고 고친다", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/f10842f76cf44106b149cfc6125e9ce1/original.png"),
         ("MONOLOGUE", "수백 명 앞에서도 안 떨던 사람이,\n한 명 앞에서 떨고 있다.", None),
