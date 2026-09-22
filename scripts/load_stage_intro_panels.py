@@ -85,20 +85,20 @@ PANELS = {
     # ── sera STAGE 2 · 다시 만나기로 한 호텔의 정체
     (4, 2): [
         ("MONOLOGUE", "오늘은 세라를 다시 만나는 날.\n그녀가 보낸 주소는, 호텔이었다.", None),
-        # TODO 사진 제작 후 PHOTO 로 추가: ("호텔 방 창가에서 메시지를 보내는 세라") 캡션 "주소를 보내온 밤"
-        ("PHOTO", "입구에서, 그녀가 먼저 와 있다", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/4/stage_intro/e7c61765f925419f817eb16f5a7b20f7/original.png"),
+        ("PHOTO", "주소를 보내온 밤", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/4/stage_intro/e7c61765f925419f817eb16f5a7b20f7/original.png"),
+        ("PHOTO", "입구에서, 그녀가 먼저 와 있다", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/4/stage_intro/86c859b46544494698bec594b811f3fc/original.png"),
         ("MONOLOGUE", "들어서자 직원들이 이름을 부르기도 전에 움직였다.\n여기는 그녀의 세계였다.", None),
-        ("PHOTO", "라운지 안쪽, 익숙하게 앉은 세라", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/4/stage_intro/1d8205980fff4f12841b93ecee20c793/original.png"),
+        ("PHOTO", "라운지 안쪽, 익숙하게 앉은 세라", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/4/stage_intro/7243a34238220c2c5c13cc68393aef00/original.png"),
         ("MONOLOGUE", "그 세계 한가운데서, 그녀는 나를 기다리고 있었다.", None),
-        ("PHOTO", "휴대폰을 내려놓고, 아무렇지 않게", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/4/stage_intro/f15cca256eeb4834b75e8ef10057e3d7/original.png"),
+        ("PHOTO", "휴대폰을 내려놓고, 아무렇지 않게", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/4/stage_intro/1d8205980fff4f12841b93ecee20c793/original.png"),
         ("PHOTO", "먼저 건네지는 잔", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/4/stage_intro/86c859b46544494698bec594b811f3fc/original.png"),
         ("MONOLOGUE", "호의는 쉽게 베푸는 사람이다.\n그래서 더 궁금해졌다 — 마음도 그럴까.", None),
     ],
     # ── sera STAGE 3 · 미국에서의 마지막 밤
     (4, 3): [
         ("MONOLOGUE", "오늘은 세라가 미국에 있는 마지막 밤.", None),
-        # TODO 사진 제작 후 PHOTO 로 추가: ("여행 가방을 꾸리다 손을 멈춘 세라") 캡션 "내일, 이라는 숫자 앞에서"
-        ("PHOTO", "출국 일정을 확인하던 그녀의 표정", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/4/stage_intro/08abc299c773493db0933b28629614cf/original.png"),
+        ("PHOTO", "내일, 이라는 숫자 앞에서", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/4/stage_intro/8d0bcf04c024abce5492b95c872b1048/original.png"),
+        ("PHOTO", "출국 일정을 확인하던 그녀의 표정", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/4/stage_intro/495c5ae86c1fcecd1333b53f98300db3/original.png"),
         ("MONOLOGUE", "돌아가는 날짜를 말할 때,\n그녀는 처음으로 웃지 않았다.", None),
         ("PHOTO", "밝은 로비에서, 혼자 기다리는 세라", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/4/stage_intro/842f3a7db7d34122a398cb948eebf5fa/original.png"),
         ("PHOTO", "옆자리 가방을 치우며, 자리를 내준다", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/4/stage_intro/59e2c79cfab548a8a758414a156eee10/original.png"),
