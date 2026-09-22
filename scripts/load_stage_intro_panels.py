@@ -38,9 +38,9 @@ PANELS = {
         ("MONOLOGUE", "사진 한 장으로, 먼저 알게 된 사람.", None),
         ("PHOTO", "화면으로 먼저 알게 된 얼굴", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/f9d7025e6f5a4b4f8b6874c072961b6f/original.png"),
         ("MONOLOGUE", "며칠 연락을 주고받았다. 짧은 문장들.\n그런데 이상하게, 온도가 있었다.", None),
-        ("PHOTO", "약속 장소로 걸어가는 서연", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/f674fa63cc304162adea5c71866d2f21/original.png"),
+        ("PHOTO", "약속 장소로 걸어가는 서연", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/c254be327f234908b4de270198a61997/original.png"),
         ("MONOLOGUE", "먼저 도착해 있겠다고 했다. 창가 쪽이라고.", None),
-        ("PHOTO", "창가 자리에서 기다리는 서연", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/c254be327f234908b4de270198a61997/original.png"),
+        ("PHOTO", "창가 자리에서 기다리는 서연", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/f674fa63cc304162adea5c71866d2f21/original.png"),
         ("MONOLOGUE", "문 앞에서 한 번, 숨을 골랐다.", None),
         ("TRANSITION", "문이 열리는 소리에, 그녀가 고개를 든다", None),
     ],
@@ -48,14 +48,14 @@ PANELS = {
     (2, 2): [
         ("MONOLOGUE", "오늘은 그녀와 전시를 보는 날.", None),
         ("MONOLOGUE", "먼저 보자고 한 건 서연이었다.\n좋아하는 작가의 전시가 이번 주까지라고.", None),
-        ("PHOTO", "전시 포스터 앞에서 기다리던 서연", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/ee36b36737714544a0470ce3fe85ad95/original.png"),
+        ("PHOTO", "전시 포스터 앞에서 기다리던 서연", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/06a703ba28c56bae497d0e7428a83507/original.png"),
         ("MONOLOGUE", "인사가 끝나기도 전에, 그녀의 걸음이 빨라졌다.", None),
-        ("PHOTO", "먼저 들어가는 뒷모습", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/ff3df70f4f3644739afb27dee5bbfe68/original.png"),
+        ("PHOTO", "먼저 들어가는 뒷모습", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/ee36b36737714544a0470ce3fe85ad95/original.png"),
         ("MONOLOGUE", "보고 싶은 것이 정해져 있는 사람의 걸음이었다.", None),
-        ("PHOTO", "한 작품 앞에서, 그녀가 멈춘다", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/7a0a84ac4b29495a91749a6d3bacd449/original.png"),
-        # TODO 사진 제작 후 PHOTO 로 추가: ("좋아하는 그림 앞에 선 서연의 뒷모습") 캡션 "그녀가 좋아하는 그림 앞"
+        ("PHOTO", "한 작품 앞에서, 그녀가 멈춘다", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/ff3df70f4f3644739afb27dee5bbfe68/original.png"),
+        ("PHOTO", "그녀가 좋아하는 그림 앞", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/72409c162d632f73c251d94f3a4a1769/original.png"),
         ("MONOLOGUE", "제일 좋아하는 그림이라고 했다.\n나는 그림보다, 그림을 보는 그녀를 봤다.", None),
-        ("PHOTO", "설명을 오래 읽는 옆모습", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/11decd66e2424499b49364a11373d11d/original.png"),
+        ("PHOTO", "설명을 오래 읽는 옆모습", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/4b1d77854f6633c42725765a539b428a/original.png"),
         ("MONOLOGUE", "어떻게 생각하냐고 물어 올 것 같다.\n그림 얘기가 아닐지도 모른다.", None),
         ("TRANSITION", "서연이 천천히 이쪽을 돌아본다", None),
     ],
@@ -85,20 +85,20 @@ PANELS = {
     # ── sera STAGE 2 · 다시 만나기로 한 호텔의 정체
     (4, 2): [
         ("MONOLOGUE", "오늘은 세라를 다시 만나는 날.\n그녀가 보낸 주소는, 호텔이었다.", None),
-        # TODO 사진 제작 후 PHOTO 로 추가: ("호텔 방 창가에서 메시지를 보내는 세라") 캡션 "주소를 보내온 밤"
-        ("PHOTO", "입구에서, 그녀가 먼저 와 있다", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/4/stage_intro/e7c61765f925419f817eb16f5a7b20f7/original.png"),
+        ("PHOTO", "주소를 보내온 밤", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/4/stage_intro/e7c61765f925419f817eb16f5a7b20f7/original.png"),
+        ("PHOTO", "입구에서, 그녀가 먼저 와 있다", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/4/stage_intro/86c859b46544494698bec594b811f3fc/original.png"),
         ("MONOLOGUE", "들어서자 직원들이 이름을 부르기도 전에 움직였다.\n여기는 그녀의 세계였다.", None),
-        ("PHOTO", "라운지 안쪽, 익숙하게 앉은 세라", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/4/stage_intro/1d8205980fff4f12841b93ecee20c793/original.png"),
+        ("PHOTO", "라운지 안쪽, 익숙하게 앉은 세라", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/4/stage_intro/7243a34238220c2c5c13cc68393aef00/original.png"),
         ("MONOLOGUE", "그 세계 한가운데서, 그녀는 나를 기다리고 있었다.", None),
-        ("PHOTO", "휴대폰을 내려놓고, 아무렇지 않게", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/4/stage_intro/f15cca256eeb4834b75e8ef10057e3d7/original.png"),
+        ("PHOTO", "휴대폰을 내려놓고, 아무렇지 않게", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/4/stage_intro/1d8205980fff4f12841b93ecee20c793/original.png"),
         ("PHOTO", "먼저 건네지는 잔", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/4/stage_intro/86c859b46544494698bec594b811f3fc/original.png"),
         ("MONOLOGUE", "호의는 쉽게 베푸는 사람이다.\n그래서 더 궁금해졌다 — 마음도 그럴까.", None),
     ],
     # ── sera STAGE 3 · 미국에서의 마지막 밤
     (4, 3): [
         ("MONOLOGUE", "오늘은 세라가 미국에 있는 마지막 밤.", None),
-        # TODO 사진 제작 후 PHOTO 로 추가: ("여행 가방을 꾸리다 손을 멈춘 세라") 캡션 "내일, 이라는 숫자 앞에서"
-        ("PHOTO", "출국 일정을 확인하던 그녀의 표정", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/4/stage_intro/08abc299c773493db0933b28629614cf/original.png"),
+        ("PHOTO", "내일, 이라는 숫자 앞에서", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/4/stage_intro/8d0bcf04c024abce5492b95c872b1048/original.png"),
+        ("PHOTO", "출국 일정을 확인하던 그녀의 표정", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/4/stage_intro/495c5ae86c1fcecd1333b53f98300db3/original.png"),
         ("MONOLOGUE", "돌아가는 날짜를 말할 때,\n그녀는 처음으로 웃지 않았다.", None),
         ("PHOTO", "밝은 로비에서, 혼자 기다리는 세라", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/4/stage_intro/842f3a7db7d34122a398cb948eebf5fa/original.png"),
         ("PHOTO", "옆자리 가방을 치우며, 자리를 내준다", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/4/stage_intro/59e2c79cfab548a8a758414a156eee10/original.png"),
@@ -115,9 +115,9 @@ PANELS = {
         ("MONOLOGUE", "늘 가던 카페 구석 자리.\n오늘도 혼자였다.", None),
         ("PHOTO", "창가 자리에서 혼자 책을 읽는 하은", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/5/stage_intro/8a0ebcb0f2fe40e89e2bf65a1a7bb870/original.png"),
         ("MONOLOGUE", "…어? 왜 여기에.", None),
-        ("PHOTO", "형광펜과 스콘 — 소문과는 다른, 조용한 오후", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/5/stage_intro/1f76076eb6274ce885ecb48879375bd0/original.png"),
+        ("PHOTO", "형광펜과 스콘 — 소문과는 다른, 조용한 오후", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/5/stage_intro/f80830e3e44b579d3771fbc38dc5e0e6/original.png"),
         ("MONOLOGUE", "쳐다본 것도 아닌데, 눈이 마주쳤다.\n그리고 그녀가, 책을 덮고 일어난다.", None),
-        # TODO 사진 제작 후 PHOTO 로 추가: ("책을 덮고 이쪽 테이블로 걸어오는 하은") 캡션 "그녀가, 이쪽으로 온다"
+        ("PHOTO", "그녀가, 이쪽으로 온다", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/5/stage_intro/1f76076eb6274ce885ecb48879375bd0/original.png"),
         ("TRANSITION", "하은이 내 테이블 앞에 멈춰 선다", None),
     ],
     # ── haeun STAGE 2 · 서점에서 다시 마주친 우연
@@ -141,9 +141,9 @@ PANELS = {
         ("MONOLOGUE", "몇 달 전의 나라면, 상상도 못 했을 길이다.", None),
         ("PHOTO", "늘 인사하고 돌아서던 대문 앞", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/5/stage_intro/049108f7f3264c75a766b6a065b1c723/original.png"),
         ("MONOLOGUE", "그런데 오늘은, 그녀가 문을 열고 돌아봤다.", None),
-        ("PHOTO", "들어오라는 듯한 눈", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/5/stage_intro/5f44ed69195b46f9ab72c3ee47401b29/original.png"),
-        ("PHOTO", "먼저 들어가는 거실, 따뜻한 불빛", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/5/stage_intro/fc7127f0ad364f2591d015d57e1c2d74/original.png"),
-        # TODO 사진 제작 후 PHOTO 로 추가: ("잔 두 개가 놓인 식탁 앞에 선 하은") 캡션 "식탁 위에는, 잔이 두 개"
+        ("PHOTO", "들어오라는 듯한 눈", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/5/stage_intro/c7665ae276b7f4b82a9fe6be0844422f/original.png"),
+        ("PHOTO", "먼저 들어가는 거실, 따뜻한 불빛", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/5/stage_intro/5f44ed69195b46f9ab72c3ee47401b29/original.png"),
+        ("PHOTO", "식탁 위에는, 잔이 두 개", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/5/stage_intro/fc7127f0ad364f2591d015d57e1c2d74/original.png"),
         ("MONOLOGUE", "돌아와서 꺼낸 게 아니었다.\n나가기 전부터, 준비된 자리.", None),
         ("MONOLOGUE", "모두가 아는 그녀와, 아무도 모르는 나 —\n오늘부터는 그냥, 우리였으면 좋겠다.", None),
     ],
@@ -153,7 +153,7 @@ PANELS = {
         ("PHOTO", "카페 옆 테이블, 처음 본 사람", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/7bba83b6d254472eb7dfb69a8e331c20/original.png"),
         ("MONOLOGUE", "한 번 보고, 두 번 보고.\n…계속 보게 된다.", None),
         ("PHOTO", "뭔가를 쓰다, 지우다, 다시 쓴다", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/1b178f247d904d809f0179abda08f8d8/original.png"),
-        # TODO 사진 제작 후 PHOTO 로 추가: ("펜 끝을 문 채 노트를 내려다보는 소민") 캡션 "가사일까, 편지일까"
+        ("PHOTO", "가사일까, 편지일까", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/4c298d18959fbf608555f9d173b7823b/original.png"),
         ("MONOLOGUE", "악보 가방. 밴드 하는 사람인가.\n말을 걸 핑계를, 하나씩 세어 본다.", None),
         ("PHOTO", "음료가 식는 줄도 모르는 얼굴", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/2145787bf2aa49e7ac6adba76aac56d4/original.png"),
         ("MONOLOGUE", "모르는 사람한테 번호를 물어본 적,\n한 번도 없다.", None),
@@ -164,8 +164,8 @@ PANELS = {
     # ── somin STAGE 2 · 처음 따로 만난 두 사람의 온도 차
     (6, 2): [
         ("MONOLOGUE", "오늘은 소민과 처음 따로 만나는 날.\n용기 내서 번호를 물어본 지, 일주일 만이다.", None),
-        ("PHOTO", "먼저 와서 펴 놓은 자리", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/e0320cddc5b140d0ac3d9e8f0f3e00d1/original.png"),
-        ("PHOTO", "멀리서부터, 크게 흔드는 손", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/cd739e105dd642a89bf8167c47e554cc/original.png"),
+        ("PHOTO", "먼저 와서 펴 놓은 자리", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/cd739e105dd642a89bf8167c47e554cc/original.png"),
+        ("PHOTO", "멀리서부터, 크게 흔드는 손", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/e0320cddc5b140d0ac3d9e8f0f3e00d1/original.png"),
         ("MONOLOGUE", "소민의 마음은 늘 소리가 크다.\n좋으면 좋다고, 그 자리에서.", None),
         ("PHOTO", "돗자리 가득, 준비해 온 것들", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/b03b685346324b0081e03c17d8ac7c8a/original.png"),
         ("PHOTO", "몸을 숙일 만큼 웃는 사람", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/075af223c8e44922a3942ad428f978e6/original.png"),
@@ -179,7 +179,7 @@ PANELS = {
         ("PHOTO", "무대 뒤에서 온 위치 메시지", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/d3b398bb6f744fdeab80fd524c0efe9e/original.png"),
         ("MONOLOGUE", "공연장?\n오늘 공연이 있다는 얘기는 못 들었는데.", None),
         ("PHOTO", "불 꺼진 객석, 무대 위엔 그녀 혼자", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/c46d46fb37e74282babd29b03ee8b257/original.png"),
-        # TODO 사진 제작 후 PHOTO 로 추가: ("객석 첫 줄을 가리키는 소민") 캡션 "관객석은, 한 자리만"
+        ("PHOTO", "관객석은, 한 자리만", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/7ed8d7ad381bafc8fb87cb8caf67dad0/original.png"),
         ("MONOLOGUE", "오늘 공연의 관객은, 나 하나였다.", None),
         ("PHOTO", "마이크 높이를 몇 번이고 고친다", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/f10842f76cf44106b149cfc6125e9ce1/original.png"),
         ("MONOLOGUE", "수백 명 앞에서도 안 떨던 사람이,\n한 명 앞에서 떨고 있다.", None),
@@ -227,10 +227,38 @@ PANELS = {
 }
 
 
+def _upload_new_photos(dry_run: bool) -> None:
+    """검수 보드에서 업로드된 신규 컷을 S3 에 올린다(내용 해시 키, 멱등).
+
+    파일 이름 규약: data/stage_intro_uploads/<character_id>-<md5>.png
+    → api-svc/characters/<id>/stage_intro/<md5>/original.png
+    PANELS 의 해당 URL 은 이 키를 CDN 으로 가리킨다 — 업로드가 행 삽입보다 먼저다.
+    """
+    from pathlib import Path
+
+    from app.services.storage import s3
+
+    updir = Path(__file__).resolve().parents[1] / "data" / "stage_intro_uploads"
+    if not updir.is_dir():
+        return
+    for path in sorted(updir.glob("*.png")):
+        character_id, digest = path.stem.split("-", 1)
+        key = s3.service_key("characters", character_id, "stage_intro", digest, "original.png")
+        if s3.exists(key):
+            print(f"skip upload(이미 있음): {key}")
+            continue
+        print(f"upload: {key} ({path.stat().st_size // 1024}KB)")
+        if dry_run:
+            continue
+        s3.put_bytes(key=key, content=path.read_bytes(), content_type="image/png")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dry-run", action="store_true", help="쓰지 않고 무엇을 할지 출력만 한다")
     args = parser.parse_args(argv)
+
+    _upload_new_photos(args.dry_run)
 
     engine = create_engine(get_settings().database_url_sync, pool_pre_ping=True)
     with engine.begin() as conn:

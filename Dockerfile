@@ -24,6 +24,8 @@ COPY app ./app
 # (docker compose exec api python -m scripts.seed load).
 COPY scripts ./scripts
 COPY data/seed ./data/seed
+# 웹툰 인트로의 신규 사진 — 배포 잡(stage-intro-panels)이 S3 에 올린다(내용 해시 키, 멱등).
+COPY data/stage_intro_uploads ./data/stage_intro_uploads
 EXPOSE 8000 8001
 
 # alembic은 여기서 돌지 않는다 — 컨테이너가 뜰 때마다 DDL이 돌면 replica가 둘 이상일 때
