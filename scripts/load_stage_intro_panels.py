@@ -190,13 +190,13 @@ PANELS = {
     # ── jian STAGE 1 · 도서관에서 처음 나란히 앉은 날
     (8, 1): [
         ("MONOLOGUE", "오늘은 과제 때문에 도서관에 온 날이었다.", None),
-        ("PHOTO", "자료실 입구 — 먼저 알아본 건 지안이었다", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/8/stage_intro/c00203f4f1c8450ba74da0be97370bcc/original.png"),
+        ("PHOTO", "자료실 입구 — 먼저 알아본 건 지안이었다", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/8/stage_intro/0db4a78e4f6ba7d2d060f3a4ebf349f6/original.png"),
         ("MONOLOGUE", "같은 과 동기.\n얘기해 본 건 조별 과제 때가 전부다.", None),
-        ("PHOTO", "말없이, 옆자리 의자를 빼 준다", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/8/stage_intro/19478cad6b5b4e1a863f677b4311f34b/original.png"),
-        ("PHOTO", "두 시간 동안, 페이지 넘기는 소리만", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/8/stage_intro/3d1b16a3dcfa409894bc62bf9bec9ef2/original.png"),
-        # TODO 사진 제작 후 PHOTO 로 추가: ("형광펜을 늘어놓고 노트를 정리하는 지안") 캡션 "형광펜 색까지 규칙이 있는 사람"
+        ("PHOTO", "말없이, 옆자리 의자를 빼 준다", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/8/stage_intro/1ac8fdca85dbe8f0ee17dd6296958225/original.png"),
+        ("PHOTO", "두 시간 동안, 페이지 넘기는 소리만", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/8/stage_intro/e476380aee814e8c5709b469fca4dc1e/original.png"),
+        ("PHOTO", "형광펜 색까지 규칙이 있는 사람", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/8/stage_intro/ba9e697ba7f3716a0751d15428a82a5a/original.png"),
         ("MONOLOGUE", "이상하게, 그 조용함이 편했다.", None),
-        ("PHOTO", "먼저 책을 덮고, 그녀가 일어난다", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/8/stage_intro/8d7458137ecf41e2a9fe2cea56a68598/original.png"),
+        ("PHOTO", "먼저 책을 덮고, 그녀가 일어난다", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/8/stage_intro/16138e805450746d0d6efbfad251441c/original.png"),
         ("MONOLOGUE", "내일도 오냐고 물어봤다.\n공부는, 언제까지 핑계가 될 수 있을까.", None),
     ],
     # ── jian STAGE 2 · 같은 열차를 기다리는 짧은 몇 분
@@ -215,7 +215,6 @@ PANELS = {
     (8, 3): [
         ("MONOLOGUE", "오늘은 지안과 처음으로,\n공부가 아닌 이유로 만나는 날.", None),
         ("MONOLOGUE", "그녀의 계획표에 ‘데이트’가 적힌 첫날이기도 하다.", None),
-        # TODO 사진 제작 후 PHOTO 로 추가: ("‘데이트’라고 적힌 계획표를 들여다보는 지안") 캡션 "그녀의 계획표에 처음 적힌 단어"
         ("PHOTO", "그런데 — 가려던 가게가 문을 닫았다", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/8/stage_intro/fd9572a6711c454e94f5c328f746cedc/original.png"),
         ("MONOLOGUE", "지안은 몇 번이나 미안하다고 했다.\n자기가 영업시간을 잘못 봤다고.", None),
         ("PHOTO", "계획에 없던 골목, 계획에 없던 꽃", "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/8/stage_intro/4e49452a986c4d1eac7345a0037eb8e8/original.png"),
