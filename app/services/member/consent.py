@@ -25,6 +25,8 @@ async def accept_terms(
     terms_version: int,
     marketing_opt_in: bool,
     source: str,
+    locale: str,
+    jurisdiction: str,
 ) -> MemberConsent | None:
     """필수 약관과 선택 마케팅 동의를 함께 저장하고 제출 이력을 남긴다."""
     if await _lock_member(db, member_id) is None:
@@ -37,6 +39,8 @@ async def accept_terms(
         db.add(row)
 
     row.terms_version = terms_version
+    row.terms_locale = locale
+    row.terms_jurisdiction = jurisdiction
     row.required_terms_agreed_at = now
     row.marketing_opt_in = marketing_opt_in
     row.marketing_updated_at = now
@@ -47,6 +51,8 @@ async def accept_terms(
             member_id=member_id,
             event_type="terms_accepted",
             terms_version=terms_version,
+            terms_locale=locale,
+            terms_jurisdiction=jurisdiction,
             marketing_opt_in=marketing_opt_in,
             source=source,
             occurred_at=now,
@@ -94,6 +100,8 @@ async def update_marketing(
                 member_id=member_id,
                 event_type="marketing_opted_in" if marketing_opt_in else "marketing_opted_out",
                 terms_version=row.terms_version,
+                terms_locale=row.terms_locale,
+                terms_jurisdiction=row.terms_jurisdiction,
                 marketing_opt_in=marketing_opt_in,
                 source=source,
                 occurred_at=now,

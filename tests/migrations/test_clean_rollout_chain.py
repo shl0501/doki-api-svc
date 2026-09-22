@@ -206,7 +206,13 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     assert intro_panels["down_revision"] == member_locale["revision"]
     content_locale = _migration("089_member_content_locale.py")
     assert content_locale["down_revision"] == intro_panels["revision"]
-    assert _heads() == [content_locale["revision"]]
+    action_consent = _migration("090_action_consent.py")
+    assert action_consent["down_revision"] == content_locale["revision"]
+    terms_localization = _migration("091_terms_localization.py")
+    consent_region = _migration("092_consent_document_region.py")
+    assert terms_localization["down_revision"] == action_consent["revision"]
+    assert consent_region["down_revision"] == terms_localization["revision"]
+    assert _heads() == [consent_region["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 
@@ -244,6 +250,7 @@ def test_legal_consent_migrations_do_not_drop_records_on_downgrade():
         "048_terms_document.py",
         "049_terms_document_retirement.py",
         "050_payment_legal_retention.py",
+        "090_action_consent.py",
     ):
         tree = ast.parse((VERSIONS / filename).read_text(encoding="utf-8"))
         downgrade = next(

@@ -11,13 +11,48 @@ from app.models.terms.terms_document import TermsDocument
 
 
 async def latest_documents(
-    db: AsyncSession, *, effective_on: date | None = None
+    db: AsyncSession,
+    *,
+    locale: str = "ko-KR",
+    jurisdiction: str = "KR",
+    effective_on: date | None = None,
 ) -> list[TermsDocument]:
-    """문서 종류별로 현재 효력이 있는 최신 버전을 반환한다."""
+    """요청 언어·법역에 맞는 문서 종류별 최신 버전을 반환한다.
+
+    우선순위는 정확한 법역 → 같은 언어 GLOBAL → 한국어 KR이다. 해외 문서가 아직
+    게시되지 않은 상태에서도 빈 약관 화면을 만들지 않되, 응답에는 실제 선택된
+    locale/jurisdiction을 돌려 클라이언트가 무엇을 보여 줬는지 기록할 수 있게 한다.
+    """
     effective_on = effective_on or date.today()
+    candidates = (
+        (locale, jurisdiction),
+        (locale, "GLOBAL"),
+        ("ko-KR", "KR"),
+    )
+    for candidate_locale, candidate_jurisdiction in dict.fromkeys(candidates):
+        documents = await _latest_documents_exact(
+            db,
+            locale=candidate_locale,
+            jurisdiction=candidate_jurisdiction,
+            effective_on=effective_on,
+        )
+        if documents:
+            return documents
+    return []
+
+
+async def _latest_documents_exact(
+    db: AsyncSession,
+    *,
+    locale: str,
+    jurisdiction: str,
+    effective_on: date,
+) -> list[TermsDocument]:
     latest = (
         select(TermsDocument.doc_key, func.max(TermsDocument.version).label("version"))
         .where(
+            TermsDocument.locale == locale,
+            TermsDocument.jurisdiction == jurisdiction,
             TermsDocument.effective_at <= effective_on,
             or_(
                 TermsDocument.retired_at.is_(None),
@@ -32,7 +67,9 @@ async def latest_documents(
         .join(
             latest,
             (TermsDocument.doc_key == latest.c.doc_key)
-            & (TermsDocument.version == latest.c.version),
+            & (TermsDocument.version == latest.c.version)
+            & (TermsDocument.locale == locale)
+            & (TermsDocument.jurisdiction == jurisdiction),
         )
         .order_by(TermsDocument.id)
     )

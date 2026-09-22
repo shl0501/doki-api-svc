@@ -13,6 +13,7 @@ class PackageItem(BaseModel):
     id: int
     credits: int
     price: Optional[int]
+    currency: str = "KRW"
 
 
 class PackageListResponse(BaseModel):

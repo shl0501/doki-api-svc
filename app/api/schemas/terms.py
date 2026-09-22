@@ -6,6 +6,8 @@ from pydantic import BaseModel
 class TermsDocumentResponse(BaseModel):
     doc_key: str
     version: int
+    locale: str
+    jurisdiction: str
     title: str
     body: str
     is_required: bool
@@ -14,4 +16,6 @@ class TermsDocumentResponse(BaseModel):
 
 class TermsResponse(BaseModel):
     consent_version: int
+    locale: str
+    jurisdiction: str
     documents: list[TermsDocumentResponse]

@@ -146,6 +146,7 @@ EXCLUDED_TABLES = [
 AUTHORED_TABLES = ["terms_document"]
 
 TERMS_FORMAT = "dokilabs-terms/1"
+TERMS_FORMAT_LOCALIZED = "dokilabs-terms/2"
 DEFAULT_TERMS_DIR = Path("data/seed/terms")
 TERMS_TABLE = "terms_document"
 #: 프론트(TERMS_DOC_KEY_MAP)와 맞춘 문서 키. `privacy` 는 분리 전 통합 문서(v1)다.
@@ -173,6 +174,18 @@ _TERMS_META_KEYS = (
     "effective_at",
     "retired_at",
 )
+_TERMS_LOCALIZED_META_KEYS = (
+    "format",
+    "doc_key",
+    "version",
+    "consent_version",
+    "locale",
+    "jurisdiction",
+    "title",
+    "is_required",
+    "effective_at",
+    "retired_at",
+)
 _TERMS_SEPARATOR = "\n---\n"
 #: 이미 게시된 버전과 파일을 대조하는 필드. 다르면 파일이 잘못된 것이지 DB 를 고칠 일이 아니다.
 _TERMS_VERIFY_FIELDS = ("title", "body", "is_required", "consent_version", "effective_at")
@@ -194,23 +207,35 @@ class TermsSeed:
     is_required: bool
     effective_at: date
     retired_at: date | None
+    locale: str = "ko-KR"
+    jurisdiction: str = "KR"
 
     @property
-    def key(self) -> tuple[str, int]:
-        return (self.doc_key, self.version)
+    def key(self) -> tuple[str, int, str, str]:
+        return (self.doc_key, self.version, self.locale, self.jurisdiction)
 
     @property
     def filename(self) -> str:
+        if self.locale != "ko-KR" or self.jurisdiction != "KR":
+            return (
+                f"{self.doc_key}.{self.locale}.{self.jurisdiction}.v{self.version}.md"
+            )
         return f"{self.doc_key}.v{self.version}.md"
 
 
 def render_terms_file(doc: TermsSeed) -> str:
     """파일 형식: JSON 헤더, `---` 한 줄, 본문 그대로, 끝에 개행 하나. LF 만 쓴다."""
+    localized = doc.locale != "ko-KR" or doc.jurisdiction != "KR"
     meta = {
-        "format": TERMS_FORMAT,
+        "format": TERMS_FORMAT_LOCALIZED if localized else TERMS_FORMAT,
         "doc_key": doc.doc_key,
         "version": doc.version,
         "consent_version": doc.consent_version,
+        **(
+            {"locale": doc.locale, "jurisdiction": doc.jurisdiction}
+            if localized
+            else {}
+        ),
         "title": doc.title,
         "is_required": doc.is_required,
         "effective_at": doc.effective_at.isoformat(),
@@ -231,10 +256,20 @@ def parse_terms_text(text: str, *, name: str) -> TermsSeed:
         meta = json.loads(head)
     except json.JSONDecodeError as exc:
         raise TermsSeedError(f"{name}: 헤더 JSON 오류: {exc}") from None
-    if not isinstance(meta, dict) or set(meta) != set(_TERMS_META_KEYS):
-        raise TermsSeedError(f"{name}: 헤더 키는 정확히 {', '.join(_TERMS_META_KEYS)} 여야 합니다.")
-    if meta["format"] != TERMS_FORMAT:
-        raise TermsSeedError(f"{name}: 알 수 없는 형식 {meta['format']!r} (기대: {TERMS_FORMAT})")
+    if not isinstance(meta, dict):
+        raise TermsSeedError(f"{name}: 헤더는 JSON 객체여야 합니다.")
+    expected_keys = (
+        _TERMS_LOCALIZED_META_KEYS
+        if meta.get("format") == TERMS_FORMAT_LOCALIZED
+        else _TERMS_META_KEYS
+    )
+    if set(meta) != set(expected_keys):
+        raise TermsSeedError(f"{name}: 헤더 키는 정확히 {', '.join(expected_keys)} 여야 합니다.")
+    if meta["format"] not in (TERMS_FORMAT, TERMS_FORMAT_LOCALIZED):
+        raise TermsSeedError(
+            f"{name}: 알 수 없는 형식 {meta['format']!r} "
+            f"(기대: {TERMS_FORMAT} 또는 {TERMS_FORMAT_LOCALIZED})"
+        )
     if meta["doc_key"] not in TERMS_DOC_KEYS:
         raise TermsSeedError(f"{name}: doc_key {meta['doc_key']!r} 는 허용 목록에 없습니다: {sorted(TERMS_DOC_KEYS)}")
     for field in ("version", "consent_version"):
@@ -242,6 +277,14 @@ def parse_terms_text(text: str, *, name: str) -> TermsSeed:
             raise TermsSeedError(f"{name}: {field} 는 1 이상의 정수여야 합니다: {meta[field]!r}")
     if not isinstance(meta["title"], str) or not meta["title"].strip():
         raise TermsSeedError(f"{name}: title 이 비어 있습니다.")
+    locale = str(meta.get("locale") or "ko-KR")
+    jurisdiction = str(meta.get("jurisdiction") or "KR")
+    if not locale.strip() or len(locale) > 20:
+        raise TermsSeedError(f"{name}: locale 이 올바르지 않습니다: {locale!r}")
+    if not jurisdiction.isupper() or not jurisdiction.isalpha() or len(jurisdiction) > 16:
+        raise TermsSeedError(
+            f"{name}: jurisdiction 이 올바르지 않습니다: {jurisdiction!r}"
+        )
     if not isinstance(meta["is_required"], bool):
         raise TermsSeedError(f"{name}: is_required 는 true/false 여야 합니다.")
     try:
@@ -260,6 +303,8 @@ def parse_terms_text(text: str, *, name: str) -> TermsSeed:
         is_required=meta["is_required"],
         effective_at=effective_at,
         retired_at=retired_at,
+        locale=locale,
+        jurisdiction=jurisdiction,
     )
     if name != doc.filename:
         raise TermsSeedError(f"{name}: 파일명은 헤더대로 {doc.filename} 이어야 합니다.")
@@ -275,10 +320,13 @@ def read_terms_dir(directory: Path) -> list[TermsSeed]:
     if not directory.is_dir():
         raise TermsSeedError(f"약관 시드 디렉터리가 없습니다: {directory}")
     docs = [parse_terms_file(path) for path in sorted(directory.glob("*.md"))]
-    seen: dict[tuple[str, int], str] = {}
+    seen: dict[tuple[str, int, str, str], str] = {}
     for doc in docs:
         if doc.key in seen:
-            raise TermsSeedError(f"{doc.filename}: {seen[doc.key]} 와 같은 (doc_key, version) 입니다.")
+            raise TermsSeedError(
+                f"{doc.filename}: {seen[doc.key]} 와 같은 "
+                "(doc_key, version, locale, jurisdiction) 입니다."
+            )
         seen[doc.key] = doc.filename
     return docs
 
@@ -305,11 +353,17 @@ def load_terms(conn, docs: list[TermsSeed], *, dry_run: bool) -> tuple[int, int,
     """(doc_key, version) 기준 추가 전용 적재. 반환: (추가, 확인, 노출 종료)."""
     table = _terms_table(conn)
     existing = {
-        (row["doc_key"], row["version"]): row for row in conn.execute(select(table)).mappings()
+        (
+            row["doc_key"],
+            row["version"],
+            row.get("locale") or "ko-KR",
+            row.get("jurisdiction") or "KR",
+        ): row
+        for row in conn.execute(select(table)).mappings()
     }
     inserted = verified = retired = 0
     for doc in docs:
-        label = f"{doc.doc_key} v{doc.version}"
+        label = f"{doc.doc_key} v{doc.version} {doc.locale}/{doc.jurisdiction}"
         row = existing.get(doc.key)
         if row is None:
             if not dry_run:
@@ -318,6 +372,8 @@ def load_terms(conn, docs: list[TermsSeed], *, dry_run: bool) -> tuple[int, int,
                         doc_key=doc.doc_key,
                         version=doc.version,
                         consent_version=doc.consent_version,
+                        locale=doc.locale,
+                        jurisdiction=doc.jurisdiction,
                         title=doc.title,
                         body=doc.body,
                         is_required=doc.is_required,
@@ -740,16 +796,34 @@ def cmd_info(path: Path, terms_dir: Path = DEFAULT_TERMS_DIR) -> int:
         if TERMS_TABLE in present:
             table = Table(TERMS_TABLE, meta, autoload_with=engine)
             db_keys = {
-                (row.doc_key, row.version)
-                for row in conn.execute(select(table.c.doc_key, table.c.version))
+                (
+                    row.doc_key,
+                    row.version,
+                    row.locale or "ko-KR",
+                    row.jurisdiction or "KR",
+                )
+                for row in conn.execute(
+                    select(
+                        table.c.doc_key,
+                        table.c.version,
+                        table.c.locale,
+                        table.c.jurisdiction,
+                    )
+                )
             }
             print(f"약관(authored): {terms_dir} 파일 {len(file_keys)} · DB {len(db_keys)}")
             only_file = sorted(file_keys - db_keys)
             only_db = sorted(db_keys - file_keys)
             if only_file:
-                print("  DB에 없음(다음 load 가 넣음): " + ", ".join(f"{k} v{v}" for k, v in only_file))
+                print(
+                    "  DB에 없음(다음 load 가 넣음): "
+                    + ", ".join(f"{k} v{v} {locale}/{region}" for k, v, locale, region in only_file)
+                )
             if only_db:
-                print("  파일에 없음(DB에만 있음): " + ", ".join(f"{k} v{v}" for k, v in only_db))
+                print(
+                    "  파일에 없음(DB에만 있음): "
+                    + ", ".join(f"{k} v{v} {locale}/{region}" for k, v, locale, region in only_db)
+                )
         else:
             print(f"약관(authored): {terms_dir} 파일 {len(file_keys)} · DB (없음)")
     return 0

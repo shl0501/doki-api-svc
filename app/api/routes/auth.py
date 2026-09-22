@@ -54,7 +54,13 @@ async def _login(db, *, social_type, claims) -> GoogleAuthResponse:
         access_token=access,
         refresh_token=refresh,
         is_new_user=is_new,
-        member=MemberResponse(id=member.id, email=member.email, nickname=member.nickname),
+        member=MemberResponse(
+            id=member.id,
+            email=member.email,
+            nickname=member.nickname,
+            birth_date=member.birth_date.isoformat() if member.birth_date else None,
+            gender=member.gender,
+        ),
     )
 
 
@@ -97,6 +103,8 @@ async def refresh(body: RefreshRequest, db: AsyncSession = Depends(get_db)):
             id=member_id,
             email=member.email,
             nickname=member.nickname,
+            birth_date=member.birth_date.isoformat() if member.birth_date else None,
+            gender=member.gender,
         ),
     )
 
@@ -114,5 +122,5 @@ async def guest(body: GuestRequest, db: AsyncSession = Depends(get_db)):
         access_token=access,
         refresh_token=refresh,
         is_new_user=True,
-        member=MemberResponse(id=member.id, email=None, nickname=None),
+        member=MemberResponse(id=member.id, email=None, nickname=None, birth_date=None, gender=None),
     )

@@ -38,7 +38,12 @@ async def packages(db: AsyncSession = Depends(get_db)):
     rows = await list_packages(db)
     return PackageListResponse(
         packages=[
-            PackageItem(id=p.id, credits=(p.paid_credit or 0) + (p.bonus_credit or 0), price=p.price)
+            PackageItem(
+                id=p.id,
+                credits=(p.paid_credit or 0) + (p.bonus_credit or 0),
+                price=p.price,
+                currency="KRW",
+            )
             for p in rows
         ]
     )

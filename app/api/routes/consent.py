@@ -1,19 +1,32 @@
+from datetime import date
+
 from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_required_member_id
 from app.api.schemas.consent import (
+    ActionConsentRequest,
+    ActionConsentResponse,
     ConsentAcceptRequest,
     ConsentResponse,
     MarketingConsentUpdateRequest,
     MemberConsentResponse,
 )
 from app.db.session import get_db
+from app.models.member.action_consent import ActionConsent
+from app.models.member.member import Member
 from app.models.member.member_consent import MemberConsent
 from app.services import terms
 from app.services.member import consent
 
 router = APIRouter(prefix="/api/v1/members/me/consent", tags=["consent"])
+
+_ACTION_DOCUMENTS = {
+    "payment": ("payment_terms", "payment_privacy_consent", "payment_third_party"),
+    "subscription": ("payment_terms", "payment_privacy_consent", "payment_third_party"),
+    "identity_verification": ("identity_privacy_consent",),
+}
 
 
 def _response(row: MemberConsent | None, *, current_version: int) -> ConsentResponse:
@@ -23,6 +36,8 @@ def _response(row: MemberConsent | None, *, current_version: int) -> ConsentResp
         if row is None
         else MemberConsentResponse(
             terms_version=row.terms_version,
+            terms_locale=row.terms_locale,
+            terms_jurisdiction=row.terms_jurisdiction,
             required_terms_agreed_at=row.required_terms_agreed_at,
             marketing_opt_in=row.marketing_opt_in,
             marketing_updated_at=row.marketing_updated_at,
@@ -45,11 +60,27 @@ async def accept_consent(
     db: AsyncSession = Depends(get_db),
     member_id: int = Depends(get_required_member_id),
 ) -> ConsentResponse:
-    current_version = await terms.current_consent_version(db)
+    documents = await terms.latest_documents(
+        db, locale=body.locale, jurisdiction=body.jurisdiction
+    )
+    current_version = terms.consent_version(documents)
+    actual_locale = documents[0].locale if documents else body.locale
+    actual_jurisdiction = (
+        documents[0].jurisdiction if documents else body.jurisdiction
+    )
     if body.terms_version != current_version:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="약관 버전이 변경되었습니다. 최신 약관을 확인해 주세요.",
+        )
+    member = await db.get(Member, member_id)
+    if member is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="회원을 찾을 수 없습니다.")
+    cutoff = date.today().replace(year=date.today().year - 18)
+    if member.birth_date is not None and member.birth_date > cutoff:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="만 18세 이상만 서비스를 이용할 수 있습니다.",
         )
     row = await consent.accept_terms(
         db,
@@ -57,6 +88,8 @@ async def accept_consent(
         terms_version=current_version,
         marketing_opt_in=body.marketing_opt_in,
         source=body.source,
+        locale=actual_locale,
+        jurisdiction=actual_jurisdiction,
     )
     if row is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="회원을 찾을 수 없습니다.")
@@ -79,3 +112,46 @@ async def update_marketing_consent(
     if row is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="회원을 찾을 수 없습니다.")
     return _response(row, current_version=current_version)
+
+
+@router.post("/actions", response_model=ActionConsentResponse)
+async def record_action_consent(
+    body: ActionConsentRequest,
+    db: AsyncSession = Depends(get_db),
+    member_id: int = Depends(get_required_member_id),
+) -> ActionConsent:
+    """거래·인증 시작 직전 동의를 현재 게시 문서 버전과 요청 식별자에 묶어 남긴다."""
+    existing = await db.scalar(
+        select(ActionConsent).where(
+            ActionConsent.member_id == member_id,
+            ActionConsent.action == body.action,
+            ActionConsent.request_id == body.request_id,
+        )
+    )
+    if existing is not None:
+        return existing
+
+    documents = await terms.latest_documents(
+        db, locale=body.locale, jurisdiction=body.jurisdiction
+    )
+    latest = {document.doc_key: document for document in documents}
+    required_keys = _ACTION_DOCUMENTS[body.action]
+    missing = [key for key in required_keys if key not in latest]
+    if missing:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="동의 문서를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.",
+        )
+    row = ActionConsent(
+        member_id=member_id,
+        action=body.action,
+        request_id=body.request_id,
+        document_versions={key: latest[key].version for key in required_keys},
+        locale=documents[0].locale,
+        jurisdiction=documents[0].jurisdiction,
+        source=body.source,
+    )
+    db.add(row)
+    await db.commit()
+    await db.refresh(row)
+    return row

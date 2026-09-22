@@ -6,6 +6,7 @@ import pytest
 
 from app.config import Settings
 from app.legal.documents_v2 import build_documents
+from app.legal.documents_en import build_english_documents
 from scripts import publish_legal_v2
 from scripts.seed import TermsSeed, parse_terms_file, read_terms_dir, render_terms_file
 
@@ -21,6 +22,7 @@ def _settings(**overrides) -> Settings:
         "legal_support_email": "support@example.com",
         "privacy_officer_name": "개인정보 담당자",
         "privacy_officer_email": "privacy@example.com",
+        "gemini_data_use_mode": "paid",
     }
     values.update(overrides)
     return Settings(_env_file=None, **values)
@@ -64,10 +66,28 @@ def test_documents_are_split_and_remove_unconsented_secondary_use():
     combined = "\n".join(document.body for document in documents)
     assert "본 약관은 초안" not in combined
     assert "별도 동의 없이 이를 광고, 홍보 또는 AI 모델 학습 목적으로 이용하지 않습니다" in combined
-    assert "Google LLC (Gemini API" in combined
+    assert "Google LLC (Gemini Developer API" in combined
     assert "SpaceXAI LLC (Grok API" in combined
     assert "OpenAI, L.L.C. (API" in combined
+    assert "만 18세 미만은 가입할 수 없습니다" in combined
+    assert "Firebase Analytics" in combined
+    assert "Firebase Analytics 수집도 운영 설정상 비활성화" not in combined
+    assert "원본 마이크 음성은 전사 처리 후 회사가 저장하지 않으며" in combined
     assert "2026년 9월 15일" in combined
+
+
+def test_english_global_documents_cover_service_payment_and_stt():
+    documents = build_english_documents(_settings(), date(2026, 9, 15))
+
+    assert len(documents) == 8
+    assert {document.locale for document in documents} == {"en-US"}
+    assert {document.jurisdiction for document in documents} == {"GLOBAL"}
+    combined = "\n".join(document.body for document in documents)
+    assert "generative AI" in combined
+    assert "microphone audio is not stored" in combined
+    assert "OpenAI, L.L.C." in combined
+    assert "amount and currency" in combined
+    assert "mandatory protections" in combined
 
 
 def test_terms_cover_pg_card_payment_not_only_app_store():
@@ -129,6 +149,16 @@ def test_documents_refuse_to_render_without_real_legal_identity():
         build_documents(_settings(legal_company_name=""), date(2026, 9, 15))
 
 
+def test_publish_refuses_free_gemini_data_terms(tmp_path: Path):
+    with pytest.raises(RuntimeError, match="무료 Gemini"):
+        publish_legal_v2.publish(
+            tmp_path / "terms",
+            settings=_settings(gemini_data_use_mode="free"),
+            effective_at=date(2026, 9, 15),
+            dry_run=True,
+        )
+
+
 def test_publish_writes_frozen_files_and_is_idempotent(tmp_path: Path):
     effective_at = date(2026, 9, 15)
     settings = _settings()
@@ -136,25 +166,19 @@ def test_publish_writes_frozen_files_and_is_idempotent(tmp_path: Path):
     _seed_legacy(out)
 
     # dry-run 은 아무것도 쓰지 않는다.
-    assert publish_legal_v2.publish(out, settings=settings, effective_at=effective_at, dry_run=True) == (8, 0)
+    assert publish_legal_v2.publish(out, settings=settings, effective_at=effective_at, dry_run=True) == (16, 0)
     assert sorted(p.name for p in out.iterdir()) == ["privacy.v1.md"]
     assert parse_terms_file(out / "privacy.v1.md").retired_at is None
 
-    assert publish_legal_v2.publish(out, settings=settings, effective_at=effective_at, dry_run=False) == (8, 0)
+    assert publish_legal_v2.publish(out, settings=settings, effective_at=effective_at, dry_run=False) == (16, 0)
     docs = {doc.key: doc for doc in read_terms_dir(out)}
-    assert set(docs) == {
-        ("privacy", 1),
-        ("terms_of_service", 2),
-        ("privacy_policy", 1),
-        ("privacy_consent", 1),
-        ("marketing", 2),
-        ("payment_terms", 1),
-        ("payment_privacy_consent", 1),
-        ("payment_third_party", 1),
-        ("identity_privacy_consent", 1),
-    }
-    for item in build_documents(settings, effective_at):
-        assert docs[(item.doc_key, item.version)] == TermsSeed(
+    expected_documents = (
+        *build_documents(settings, effective_at),
+        *build_english_documents(settings, effective_at),
+    )
+    assert len(docs) == 17  # legacy privacy + 한국어 8종 + 영문 8종
+    for item in expected_documents:
+        assert docs[(item.doc_key, item.version, item.locale, item.jurisdiction)] == TermsSeed(
             doc_key=item.doc_key,
             version=item.version,
             consent_version=2,
@@ -163,12 +187,14 @@ def test_publish_writes_frozen_files_and_is_idempotent(tmp_path: Path):
             is_required=item.is_required,
             effective_at=effective_at,
             retired_at=None,
+            locale=item.locale,
+            jurisdiction=item.jurisdiction,
         )
-    assert docs[("privacy", 1)] == _legacy_privacy(retired_at=effective_at)
+    assert docs[("privacy", 1, "ko-KR", "KR")] == _legacy_privacy(retired_at=effective_at)
     assert b"\r" not in (out / "terms_of_service.v2.md").read_bytes()
 
     # 같은 입력으로 다시 돌리면 아무것도 바뀌지 않는다.
-    assert publish_legal_v2.publish(out, settings=settings, effective_at=effective_at, dry_run=False) == (0, 8)
+    assert publish_legal_v2.publish(out, settings=settings, effective_at=effective_at, dry_run=False) == (0, 16)
     assert {doc.key: doc for doc in read_terms_dir(out)} == docs
 
 
@@ -205,12 +231,12 @@ def test_publish_tolerates_a_later_retirement_of_its_own_output(tmp_path: Path):
     retired = replace(parse_terms_file(path), retired_at=date(2026, 12, 1))
     path.write_bytes(render_terms_file(retired).encode("utf-8"))
 
-    assert publish_legal_v2.publish(out, settings=_settings(), effective_at=effective_at, dry_run=False) == (0, 8)
+    assert publish_legal_v2.publish(out, settings=_settings(), effective_at=effective_at, dry_run=False) == (0, 16)
     assert parse_terms_file(path) == retired
 
 
 def test_publish_refuses_placeholder_identity_unless_confirmed(tmp_path: Path):
-    defaults = Settings(_env_file=None)
+    defaults = Settings(_env_file=None, gemini_data_use_mode="paid")
     out = tmp_path / "terms"
 
     with pytest.raises(RuntimeError, match="LEGAL_COMPANY_NAME"):
@@ -221,5 +247,5 @@ def test_publish_refuses_placeholder_identity_unless_confirmed(tmp_path: Path):
         effective_at=date(2026, 9, 15),
         dry_run=True,
         allow_placeholder_identity=True,
-    ) == (8, 0)
+    ) == (16, 0)
     assert publish_legal_v2.placeholder_identity_fields(_settings()) == ()

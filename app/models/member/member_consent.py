@@ -45,6 +45,8 @@ class MemberConsent(Base):
         index=True,
     )
     terms_version: Mapped[Optional[int]] = mapped_column(Integer)
+    terms_locale: Mapped[Optional[str]] = mapped_column(String(20))
+    terms_jurisdiction: Mapped[Optional[str]] = mapped_column(String(16))
     required_terms_agreed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     marketing_opt_in: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"
@@ -89,6 +91,8 @@ class MemberConsentHistory(Base):
     )
     event_type: Mapped[str] = mapped_column(String(32), nullable=False)
     terms_version: Mapped[Optional[int]] = mapped_column(Integer)
+    terms_locale: Mapped[Optional[str]] = mapped_column(String(20))
+    terms_jurisdiction: Mapped[Optional[str]] = mapped_column(String(16))
     marketing_opt_in: Mapped[bool] = mapped_column(Boolean, nullable=False)
     source: Mapped[str] = mapped_column(String(16), nullable=False)
     occurred_at: Mapped[datetime] = mapped_column(

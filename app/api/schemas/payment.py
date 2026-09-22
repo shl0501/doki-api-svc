@@ -61,6 +61,7 @@ class PaymentResponse(BaseModel):
     order_id: Optional[str]
     status: Optional[str]
     amount: Optional[int]
+    currency: Optional[str]
     goods_name: Optional[str]
     pay_method: Optional[str]
     receipt_url: Optional[str]

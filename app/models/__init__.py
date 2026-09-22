@@ -32,6 +32,7 @@ from app.models.member.member_stage_settlement import MemberStageSettlement
 from app.models.member.member_device import MemberDevice
 from app.models.member.member_identity import MemberIdentity
 from app.models.member.member_consent import MemberConsent, MemberConsentHistory
+from app.models.member.action_consent import ActionConsent
 from app.models.character.character_stage_intro_page import CharacterStageIntroPage
 from app.models.character.character_stage_intro_panel import CharacterStageIntroPanel
 from app.models.observability.event_log import EventLog
@@ -91,6 +92,7 @@ __all__ = [
     "MemberIdentity",
     "MemberConsent",
     "MemberConsentHistory",
+    "ActionConsent",
     "CharacterStageIntroPage",
     "EventLog",
     "TermsDocument",

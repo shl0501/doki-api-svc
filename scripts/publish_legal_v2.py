@@ -1,4 +1,4 @@
-"""운영 약관 v2 4종을 authored 시드 파일(data/seed/terms/)로 동결한다. DB 에는 쓰지 않는다.
+"""운영 약관·동의 문서를 authored 시드 파일(data/seed/terms/)로 동결한다. DB 에는 쓰지 않는다.
 
 예시:
   uv run python -m scripts.publish_legal_v2 --effective-date 2026-09-15 --dry-run
@@ -20,6 +20,7 @@ from datetime import date
 from pathlib import Path
 
 from app.config import Settings, get_settings
+from app.legal.documents_en import build_english_documents
 from app.legal.documents_v2 import build_documents
 from scripts.seed import (
     DEFAULT_TERMS_DIR,
@@ -46,6 +47,7 @@ PROVIDER_FIELDS = (
     "clip_pick_llm_provider",
     "clip_pick_enabled",
     "tts_enabled",
+    "gemini_data_use_mode",
 )
 
 
@@ -72,7 +74,20 @@ def publish(
     allow_placeholder_identity: bool = False,
 ) -> tuple[int, int]:
     """반환: (새로 쓴 파일 수, 이미 같은 내용으로 있던 파일 수). dry_run 이면 쓰지 않는다."""
-    documents = build_documents(settings, effective_at)
+    documents = (
+        *build_documents(settings, effective_at),
+        *build_english_documents(settings, effective_at),
+    )
+    active_providers = {
+        settings.chat_llm_provider,
+        settings.planner_llm_provider if settings.planner_enabled else "stub",
+        settings.clip_pick_llm_provider if settings.clip_pick_enabled else "stub",
+    }
+    if "gemini" in active_providers and settings.gemini_data_use_mode != "paid":
+        raise RuntimeError(
+            "운영 약관은 무료 Gemini 데이터 이용 조건으로 게시할 수 없습니다. "
+            "Cloud Billing 연결을 확인하고 GEMINI_DATA_USE_MODE=paid 로 설정하세요."
+        )
     placeholders = placeholder_identity_fields(settings)
     if placeholders and not allow_placeholder_identity:
         raise RuntimeError(
@@ -99,8 +114,10 @@ def publish(
             is_required=item.is_required,
             effective_at=effective_at,
             retired_at=None,
+            locale=item.locale,
+            jurisdiction=item.jurisdiction,
         )
-        label = f"{doc.doc_key} v{doc.version}"
+        label = f"{doc.doc_key} v{doc.version} {doc.locale}/{doc.jurisdiction}"
         path = out_dir / doc.filename
         if path.exists():
             existing = parse_terms_file(path)

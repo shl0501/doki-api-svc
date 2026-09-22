@@ -68,6 +68,8 @@ CREATE TABLE member_consent (
 	id BIGSERIAL NOT NULL,
 	member_id BIGINT NOT NULL,
 	terms_version INTEGER,
+	terms_locale VARCHAR(20),
+	terms_jurisdiction VARCHAR(16),
 	required_terms_agreed_at TIMESTAMP WITH TIME ZONE,
 	marketing_opt_in BOOLEAN DEFAULT false NOT NULL,
 	marketing_updated_at TIMESTAMP WITH TIME ZONE,
@@ -77,7 +79,7 @@ CREATE TABLE member_consent (
 	PRIMARY KEY (id),
 	CONSTRAINT uq_member_consent_member_id UNIQUE (member_id),
 	CONSTRAINT ck_member_consent_terms_version_positive CHECK (terms_version IS NULL OR terms_version > 0),
-	CONSTRAINT ck_member_consent_source CHECK (last_source IN ('ios', 'web')),
+	CONSTRAINT ck_member_consent_source CHECK (last_source IN ('ios', 'android', 'web')),
 	FOREIGN KEY(member_id) REFERENCES member (id) ON DELETE CASCADE
 );
 CREATE INDEX ix_member_consent_member_id ON member_consent (member_id);
@@ -87,23 +89,47 @@ CREATE TABLE member_consent_history (
 	member_id BIGINT NOT NULL,
 	event_type VARCHAR(32) NOT NULL,
 	terms_version INTEGER,
+	terms_locale VARCHAR(20),
+	terms_jurisdiction VARCHAR(16),
 	marketing_opt_in BOOLEAN NOT NULL,
 	source VARCHAR(16) NOT NULL,
 	occurred_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
 	PRIMARY KEY (id),
 	CONSTRAINT ck_member_consent_history_event_type CHECK (event_type IN ('terms_accepted', 'marketing_opted_in', 'marketing_opted_out')),
 	CONSTRAINT ck_member_consent_history_terms_version_positive CHECK (terms_version IS NULL OR terms_version > 0),
-	CONSTRAINT ck_member_consent_history_source CHECK (source IN ('ios', 'web')),
+	CONSTRAINT ck_member_consent_history_source CHECK (source IN ('ios', 'android', 'web')),
 	FOREIGN KEY(member_id) REFERENCES member (id) ON DELETE CASCADE
 );
 CREATE INDEX ix_member_consent_history_member_id ON member_consent_history (member_id);
 CREATE INDEX ix_member_consent_history_occurred_at ON member_consent_history (occurred_at);
+
+-- 결제·구독·본인인증 요청마다 실제로 제시한 문서 묶음을 append-only로 보존한다.
+CREATE TABLE action_consent (
+	id BIGSERIAL NOT NULL,
+	member_id BIGINT NOT NULL,
+	action VARCHAR(32) NOT NULL,
+	request_id VARCHAR(255) NOT NULL,
+	document_versions JSON NOT NULL,
+	locale VARCHAR(20) DEFAULT 'ko-KR' NOT NULL,
+	jurisdiction VARCHAR(16) DEFAULT 'KR' NOT NULL,
+	source VARCHAR(16) NOT NULL,
+	occurred_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+	PRIMARY KEY (id),
+	CONSTRAINT uq_action_consent_request UNIQUE (member_id, action, request_id),
+	CONSTRAINT ck_action_consent_action CHECK (action IN ('payment', 'subscription', 'identity_verification')),
+	CONSTRAINT ck_action_consent_source CHECK (source IN ('ios', 'android', 'web')),
+	FOREIGN KEY(member_id) REFERENCES member (id) ON DELETE CASCADE
+);
+CREATE INDEX ix_action_consent_member_id ON action_consent (member_id);
+CREATE INDEX ix_action_consent_occurred_at ON action_consent (occurred_at);
 
 -- 게시된 약관 본문은 수정하지 않고 개정마다 새 행을 추가한다.
 CREATE TABLE terms_document (
 	id BIGSERIAL NOT NULL,
 	doc_key VARCHAR(50) NOT NULL,
 	version SMALLINT DEFAULT 1 NOT NULL,
+	locale VARCHAR(20) DEFAULT 'ko-KR' NOT NULL,
+	jurisdiction VARCHAR(16) DEFAULT 'KR' NOT NULL,
 	consent_version SMALLINT DEFAULT 1 NOT NULL,
 	title VARCHAR(200) NOT NULL,
 	body TEXT NOT NULL,
@@ -112,11 +138,13 @@ CREATE TABLE terms_document (
 	retired_at DATE,
 	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
 	PRIMARY KEY (id),
-	CONSTRAINT uq_terms_doc_version UNIQUE (doc_key, version),
+	CONSTRAINT uq_terms_doc_version_locale_region UNIQUE (doc_key, version, locale, jurisdiction),
 	CONSTRAINT ck_terms_document_version_positive CHECK (version > 0),
 	CONSTRAINT ck_terms_document_consent_version_positive CHECK (consent_version > 0)
 );
 CREATE INDEX ix_terms_document_doc_key ON terms_document (doc_key);
+CREATE INDEX ix_terms_document_locale ON terms_document (locale);
+CREATE INDEX ix_terms_document_jurisdiction ON terms_document (jurisdiction);
 
 -- 리프레시 토큰 세션 (해시만 저장). 게스트 세션도 동일 테이블
 CREATE TABLE auth_session (

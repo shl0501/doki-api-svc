@@ -32,10 +32,10 @@ def _audio(content=b"fake-audio-bytes"):
 def stub_transcribe(monkeypatch):
     """전사기 대역. 부른 횟수를 세어 "부르지 않았다"를 검증할 수 있게 한다."""
 
-    calls: list[int] = []
+    calls: list[tuple[int, str | None]] = []
 
-    async def fake(audio: bytes, *, filename: str) -> str:
-        calls.append(len(audio))
+    async def fake(audio: bytes, *, filename: str, language: str | None = None) -> str:
+        calls.append((len(audio), language))
         return "안녕하세요"
 
     monkeypatch.setattr("app.api.routes.speech.transcribe", fake)
@@ -89,6 +89,36 @@ async def test_guest_can_transcribe_during_a_live_call(client, db, stub_transcri
     assert response.status_code == 200, response.text
     assert response.json()["text"] == "안녕하세요"
     assert len(stub_transcribe) == 1
+
+
+async def test_spoken_language_hint_is_forwarded(client, db, stub_transcribe):
+    call_id = await _seed_call(db, member_id=1, status="active")
+
+    response = await client.post(
+        URL,
+        files=_audio(),
+        data={"call_id": call_id, "language": "en-US"},
+        headers=_auth(1),
+    )
+
+    assert response.status_code == 200, response.text
+    assert stub_transcribe == [(len(b"fake-audio-bytes"), "en-US")]
+
+
+async def test_invalid_spoken_language_is_rejected_before_billing(
+    client, db, stub_transcribe
+):
+    call_id = await _seed_call(db, member_id=1, status="active")
+
+    response = await client.post(
+        URL,
+        files=_audio(),
+        data={"call_id": call_id, "language": "../../ko"},
+        headers=_auth(1),
+    )
+
+    assert response.status_code == 422
+    assert stub_transcribe == []
 
 
 async def test_ended_call_cannot_transcribe(client, db, stub_transcribe):
@@ -175,7 +205,9 @@ async def test_oversized_recording_is_rejected_before_billing(client, db, stub_t
 async def test_provider_failure_does_not_leak_the_reason(client, db, monkeypatch):
     """키 부재나 공급사 오류가 그대로 앱에 뜰 이유가 없다."""
 
-    async def boom(audio: bytes, *, filename: str) -> str:
+    async def boom(
+        audio: bytes, *, filename: str, language: str | None = None
+    ) -> str:
         raise TranscriptionUnavailable("OPENAI_API_KEY가 없습니다")
 
     monkeypatch.setattr("app.api.routes.speech.transcribe", boom)
@@ -192,7 +224,9 @@ async def test_provider_failure_does_not_leak_the_reason(client, db, monkeypatch
 async def test_silence_returns_empty_text_not_an_error(client, db, monkeypatch):
     """말 없이 눌렀다 뗀 경우다. 오류가 아니므로 앱은 입력창을 그대로 둔다."""
 
-    async def silent(audio: bytes, *, filename: str) -> str:
+    async def silent(
+        audio: bytes, *, filename: str, language: str | None = None
+    ) -> str:
         return ""
 
     monkeypatch.setattr("app.api.routes.speech.transcribe", silent)

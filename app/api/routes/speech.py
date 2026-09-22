@@ -29,6 +29,7 @@ from app.services.conversation.service import active_call_for
 from app.services.speech.transcribe import (
     MAX_AUDIO_BYTES,
     TranscriptionUnavailable,
+    normalize_language,
     transcribe,
 )
 
@@ -39,6 +40,7 @@ router = APIRouter(prefix="/api/v1", tags=["speech"])
 async def transcribe_speech(
     audio: Annotated[UploadFile, File()],
     call_id: Annotated[int, Form()],
+    language: Annotated[str, Form()] = "auto",
     db: AsyncSession = Depends(get_db),
     member_id: int = Depends(get_required_member_id),
 ) -> dict[str, str]:
@@ -70,7 +72,20 @@ async def transcribe_speech(
         )
 
     try:
-        text = await transcribe(data, filename=audio.filename or "speech.m4a")
+        # 먼저 검증해 잘못된 값은 공급사 호출 전에 거절한다.
+        normalize_language(language)
+    except ValueError as error:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(error),
+        ) from None
+
+    try:
+        text = await transcribe(
+            data,
+            filename=audio.filename or "speech.m4a",
+            language=language,
+        )
     except TranscriptionUnavailable:
         # 사유를 그대로 내려보내지 않는다 — 키 부재나 공급사 오류가 그대로 앱에
         # 뜰 이유가 없다. 앱은 자판으로 떨어지면 된다.

@@ -28,7 +28,13 @@ class TermsDocument(Base):
 
     __tablename__ = "terms_document"
     __table_args__ = (
-        UniqueConstraint("doc_key", "version", name="uq_terms_doc_version"),
+        UniqueConstraint(
+            "doc_key",
+            "version",
+            "locale",
+            "jurisdiction",
+            name="uq_terms_doc_version_locale_region",
+        ),
         CheckConstraint("version > 0", name="ck_terms_document_version_positive"),
         CheckConstraint(
             "consent_version > 0", name="ck_terms_document_consent_version_positive"
@@ -39,6 +45,14 @@ class TermsDocument(Base):
     #: terms_of_service / privacy_policy / privacy_consent / marketing.
     doc_key: Mapped[str] = mapped_column(String(50), index=True)
     version: Mapped[int] = mapped_column(SmallInteger, default=1)
+    #: 본문 언어. UI 언어와 독립적으로 요청하며 BCP 47 형태를 쓴다.
+    locale: Mapped[str] = mapped_column(
+        String(20), default="ko-KR", server_default="ko-KR", index=True
+    )
+    #: 적용 법역. GLOBAL은 특정 지역 문서가 없을 때 쓰는 공통본이다.
+    jurisdiction: Mapped[str] = mapped_column(
+        String(16), default="KR", server_default="KR", index=True
+    )
     #: 필수 문서 중 하나라도 바뀔 때 올리는 전체 동의 묶음 버전.
     consent_version: Mapped[int] = mapped_column(SmallInteger, default=1, server_default="1")
     title: Mapped[str] = mapped_column(String(200))

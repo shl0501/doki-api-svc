@@ -44,7 +44,7 @@ async def test_packages_list_hides_zero_price_placeholders(client, db):
 
     assert r.status_code == 200
     assert r.json() == {
-        "packages": [{"id": 2, "credits": 110, "price": 1000}]
+        "packages": [{"id": 2, "credits": 110, "price": 1000, "currency": "KRW"}]
     }
 
 

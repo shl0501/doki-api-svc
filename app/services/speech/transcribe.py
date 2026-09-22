@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import logging
+import re
 
 from openai import AsyncOpenAI
 
@@ -29,7 +30,30 @@ class TranscriptionUnavailable(RuntimeError):
     """전사기를 쓸 수 없다. 앱은 자판으로 떨어진다."""
 
 
-async def transcribe(audio: bytes, *, filename: str) -> str:
+_LANGUAGE_CODE = re.compile(r"^[a-z]{2,3}(?:-[a-z0-9]{2,8})?$")
+
+
+def normalize_language(value: str | None) -> str | None:
+    """클라이언트 언어 선택을 OpenAI 전사 힌트로 정규화한다.
+
+    `auto`/빈 값은 힌트를 보내지 않아 모델이 직접 감지하게 한다. UI locale과
+    발화 언어는 다를 수 있으므로 `ko-KR`을 서버가 임의로 기본값으로 삼지 않는다.
+    """
+    normalized = (value or "").strip().lower().replace("_", "-")
+    if not normalized or normalized == "auto":
+        return None
+    if not _LANGUAGE_CODE.fullmatch(normalized):
+        raise ValueError("지원하지 않는 음성 언어 코드입니다")
+    # 현재 파일 전사 모델은 ISO 639-1/639-3 언어 힌트를 받는다. 지역 locale은
+    # 언어 부분만 전달하되 중국어는 API가 지원하는 zh locale을 보존한다.
+    if normalized.startswith("zh-"):
+        return normalized
+    return normalized.split("-", 1)[0]
+
+
+async def transcribe(
+    audio: bytes, *, filename: str, language: str | None = None
+) -> str:
     """녹음을 글로 바꾼다. 실패하면 TranscriptionUnavailable.
 
     빈 문자열을 돌려줄 수 있다 — 아무 말도 없이 눌렀다 뗀 경우다. 그건 오류가
@@ -47,15 +71,16 @@ async def transcribe(audio: bytes, *, filename: str) -> str:
         max_retries=1,
     )
     try:
-        result = await client.audio.transcriptions.create(
-            model=settings.stt_model,
-            file=(filename, audio),
-            # 한국어로 못박는다. 자동 감지에 맡기면 짧은 발화에서 영어나 일본어로
-            # 새는 일이 있고, 이 앱의 대화는 전부 한국어다.
-            language="ko",
-            # 통화 맥락을 힌트로 준다. 같은 소리라도 대화체로 읽게 만든다.
-            prompt="친구와 나누는 편한 대화입니다.",
-        )
+        hint = normalize_language(language)
+        request: dict[str, object] = {
+            "model": settings.stt_model,
+            "file": (filename, audio),
+            # 특정 문장을 유도하지 않고 대화체와 서비스 고유명사만 알려 준다.
+            "prompt": "A casual conversation in dokilabs. 도키랩스 캐릭터와 나누는 편한 대화입니다.",
+        }
+        if hint is not None:
+            request["language"] = hint
+        result = await client.audio.transcriptions.create(**request)
     except Exception as error:  # noqa: BLE001
         logger.warning("stt.failed bytes=%d", len(audio), exc_info=True)
         raise TranscriptionUnavailable(str(error)) from error

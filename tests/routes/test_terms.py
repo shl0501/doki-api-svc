@@ -19,6 +19,8 @@ async def test_terms_are_public_and_empty_db_uses_configured_version(client):
     assert response.status_code == 200
     assert response.json() == {
         "consent_version": get_settings().terms_consent_version,
+        "locale": "ko-KR",
+        "jurisdiction": "KR",
         "documents": [],
     }
 
@@ -124,6 +126,49 @@ async def test_terms_hides_retired_document_without_deleting_history(client, db)
     ) == 1
 
 
+async def test_terms_uses_global_english_then_falls_back_to_korean(client, db):
+    today = date.today()
+    db.add_all(
+        [
+            TermsDocument(
+                doc_key="terms_of_service",
+                version=2,
+                consent_version=2,
+                locale="ko-KR",
+                jurisdiction="KR",
+                title="서비스 이용약관",
+                body="한국어",
+                is_required=True,
+                effective_at=today,
+            ),
+            TermsDocument(
+                doc_key="terms_of_service",
+                version=2,
+                consent_version=2,
+                locale="en-US",
+                jurisdiction="GLOBAL",
+                title="Terms of Service",
+                body="English",
+                is_required=True,
+                effective_at=today,
+            ),
+        ]
+    )
+    await db.commit()
+
+    english = await client.get("/api/v1/terms?locale=en-US&jurisdiction=US")
+    assert english.status_code == 200
+    assert english.json()["locale"] == "en-US"
+    assert english.json()["jurisdiction"] == "GLOBAL"
+    assert english.json()["documents"][0]["body"] == "English"
+
+    fallback = await client.get("/api/v1/terms?locale=ja-JP&jurisdiction=JP")
+    assert fallback.status_code == 200
+    assert fallback.json()["locale"] == "ko-KR"
+    assert fallback.json()["jurisdiction"] == "KR"
+    assert fallback.json()["documents"][0]["body"] == "한국어"
+
+
 async def test_consent_rejects_version_older_than_db_document(client, db):
     db.add(Member(id=1, status="active", email="terms@test.local"))
     db.add(
@@ -154,4 +199,3 @@ async def test_consent_rejects_version_older_than_db_document(client, db):
     )
     assert current.status_code == 200
     assert current.json()["current_version"] == 2
-

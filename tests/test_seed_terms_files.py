@@ -79,11 +79,15 @@ def _rows(conn) -> list[tuple]:
 def test_repo_terms_files_cover_v1_and_stay_out_of_the_snapshot_bundle() -> None:
     docs = {doc.key: doc for doc in read_terms_dir(DEFAULT_TERMS_DIR)}
 
-    assert {("terms_of_service", 1), ("privacy", 1), ("marketing", 1)} <= set(docs)
+    assert {
+        ("terms_of_service", 1, "ko-KR", "KR"),
+        ("privacy", 1, "ko-KR", "KR"),
+        ("marketing", 1, "ko-KR", "KR"),
+    } <= set(docs)
     for key, required in (
-        (("terms_of_service", 1), True),
-        (("privacy", 1), True),
-        (("marketing", 1), False),
+        (("terms_of_service", 1, "ko-KR", "KR"), True),
+        (("privacy", 1, "ko-KR", "KR"), True),
+        (("marketing", 1, "ko-KR", "KR"), False),
     ):
         doc = docs[key]
         assert doc.consent_version == 1

@@ -24,6 +24,8 @@ class MemberResponse(BaseModel):
     id: int
     email: Optional[str]
     nickname: Optional[str]
+    birth_date: Optional[str] = None
+    gender: Optional[str] = None
 
 
 class GoogleAuthResponse(BaseModel):

@@ -1,3 +1,5 @@
+from datetime import date
+
 import pytest
 
 from app.models.character.character import Character
@@ -57,6 +59,35 @@ async def test_member_locale_rejects_unsupported_value(client, db):
         json={"preferred_locale": "ja-JP"},
     )
     assert response.status_code == 422
+
+
+async def test_profile_rejects_member_younger_than_18(client, db):
+    await _make_member(db, 1)
+    today = date.today()
+    too_young = today.replace(year=today.year - 17)
+
+    response = await client.patch(
+        "/api/v1/members/me",
+        headers=_auth(1),
+        json={"nickname": "테스트", "birth_date": too_young.isoformat(), "gender": "none"},
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "만 18세 이상만 이용할 수 있습니다."
+
+
+async def test_profile_accepts_member_on_18th_birthday(client, db):
+    await _make_member(db, 1)
+    today = date.today()
+    birthday = today.replace(year=today.year - 18)
+
+    response = await client.patch(
+        "/api/v1/members/me",
+        headers=_auth(1),
+        json={"nickname": "테스트", "birth_date": birthday.isoformat(), "gender": "none"},
+    )
+
+    assert response.status_code == 200
 
 
 async def test_me_requires_auth(client, db):

@@ -81,6 +81,10 @@ class Settings(BaseSettings):
     gemini_model: str = "gemini-3.1-pro-preview"
     gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai/"
     gemini_reasoning_effort: str | None = None  # None=모델 기본. pro-preview 바닥은 "low"
+    # Gemini Developer API 는 유료 서비스와 무료 서비스의 입력 데이터 이용 조건이
+    # 다르다. 법적 문서를 게시할 때 어느 조건인지 추측하지 않도록 배포가 명시한다.
+    # 소비자 대화를 다루는 운영 환경은 반드시 billing 이 연결된 paid 로 둔다.
+    gemini_data_use_mode: Literal["free", "paid"] = "free"
     xai_api_key: str | None = None
     grok_model: str = "grok-4.5"
     xai_base_url: str = "https://api.x.ai/v1"
@@ -516,12 +520,36 @@ class Settings(BaseSettings):
             raise ValueError(
                 "PORTONE_API_SECRET and PORTONE_STORE_ID must be set together"
             )
+        # 돈을 받을 수 있는 환경에서 사업자 표시를 비워 둔 채 부팅하면 랜딩·약관이
+        # 실제 판매 상태와 어긋난다. 결제 기능보다 법정 표시정보가 먼저 준비돼야 한다.
+        if not self.debug and self.portone_enabled and self.commerce_missing_fields:
+            raise ValueError(
+                "paid service requires commerce disclosure fields: "
+                + ", ".join(self.commerce_missing_fields)
+            )
         # 성인 게이트만 켜고 본인인증 라우트가 닫혀 있으면, 인증할 길 없이 모든
         # 결제가 막힌다. 그 조합은 설정 실수다 — 부팅에서 잡는다.
         if self.payment_adult_required and not self.portone_identity_enabled:
             raise ValueError(
                 "PAYMENT_ADULT_REQUIRED needs PORTONE_API_SECRET and "
                 "PORTONE_IDENTITY_CHANNEL_KEY so members can actually verify"
+            )
+        # 무료 Gemini Developer API 는 입력·출력이 제품 개선에 사용될 수 있고,
+        # 현재 약관상 API Client 를 18세 미만 대상으로 제공할 수도 없다. 운영에서
+        # 소비자 대화를 보내면서 이 차이를 묵시적으로 넘기지 않는다.
+        active_llm_providers = {
+            self.chat_llm_provider,
+            self.planner_llm_provider if self.planner_enabled else "stub",
+            self.clip_pick_llm_provider if self.clip_pick_enabled else "stub",
+        }
+        if (
+            not self.debug
+            and self.gemini_api_key
+            and "gemini" in active_llm_providers
+            and self.gemini_data_use_mode != "paid"
+        ):
+            raise ValueError(
+                "production Gemini use requires GEMINI_DATA_USE_MODE=paid"
             )
         if self.credit_bonus_expire_days < 0:
             raise ValueError("CREDIT_BONUS_EXPIRE_DAYS must not be negative")

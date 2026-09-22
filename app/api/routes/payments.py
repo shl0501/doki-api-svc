@@ -148,6 +148,7 @@ def _payment_response(payment: Payment) -> PaymentResponse:
         order_id=payment.order_no,
         status=payment.status,
         amount=int(payment.amount) if payment.amount is not None else None,
+        currency=payment.currency,
         goods_name=payment.goods_name,
         pay_method=payment.pay_method,
         receipt_url=payment.receipt_url,
