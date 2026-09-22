@@ -82,7 +82,8 @@ async def prepare_call_session_request(db, *, call_id: int, request: dict) -> No
         }
         or not isinstance(request["body"], dict)
         or set(request["body"])
-        - {"voiceId", "userDisplayName", "carryoverFromRunId", "background"}
+        - {"voiceId", "userDisplayName", "carryoverFromRunId", "background", "locale"}
+        or request["body"].get("locale", "ko") not in ("ko", "en", "ja")
     ):
         raise ValueError("CALL_SESSION_REQUEST_INVALID")
     call.character_stage_id = stage.id

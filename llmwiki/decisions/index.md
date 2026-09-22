@@ -39,3 +39,5 @@ backend2의 장기 아키텍처·제품 결정 기록(ADR)이다. 각 줄 설명
 - [ADR-0019 Character Stage Consolidation](ADR-0019-stage-consolidation.md) — chapter 식별자·대화 콘텐츠를 stage 원장으로 합치고 외부 계약은 유지하는 결정.
 - [ADR-0021 PortOne V2 Payment Integration](ADR-0021-portone-payment-integration.md) — 나이스페이 직연동을 걷고 포트원 V2 를 경유하며, 결제 성공을 클라이언트가 아니라 서버 조회로 판정하고, 카드번호를 서버가 만지지 않도록 빌링키 발급을 클라이언트 SDK 로 옮긴 결정(KCP 본인인증은 별도 채널, 결제 진입점에 선택적 성인인증 게이트).
 - [ADR-0022 Atomic Credit Commerce](ADR-0022-credit-commerce.md) — 서버 상품 가격, lot 단위 무료 우선 소비·만료·환불, 멱등 구매 트랜잭션과 paid 쇼츠 서버 권한을 묶은 결정.
+
+- [ADR-0023 Account Content Locale](ADR-0023-account-content-locale.md) — 계정의 콘텐츠 언어를 저장하고 새 chat-svc 세션에만 전달하며 진행 중인 run은 유지하는 결정이다.

@@ -7,6 +7,7 @@ from sqlalchemy import BigInteger, CheckConstraint, Date, DateTime, String, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
+from app.models.member.content_locale import DEFAULT_CONTENT_LOCALE
 
 if TYPE_CHECKING:
     from app.models.character.character_follow import CharacterFollow
@@ -36,6 +37,7 @@ class Member(Base):
             "preferred_locale IS NULL OR preferred_locale IN ('ko-KR', 'en-US')",
             name="ck_member_preferred_locale",
         ),
+        CheckConstraint("content_locale IN ('ko', 'en', 'ja')", name="ck_member_content_locale"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
@@ -47,6 +49,10 @@ class Member(Base):
     gender: Mapped[Optional[str]] = mapped_column(String(10))
     #: 사용자가 설정에서 고른 UI 언어. NULL이면 각 클라이언트가 기기 언어를 따른다.
     preferred_locale: Mapped[Optional[str]] = mapped_column(String(10))
+    content_locale: Mapped[str] = mapped_column(
+        String(16), nullable=False,
+        default=DEFAULT_CONTENT_LOCALE, server_default=DEFAULT_CONTENT_LOCALE,
+    )
     created_at: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

@@ -204,7 +204,9 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     # 웹툰 스테이지 인트로 패널이 087 뒤를 잇고 head 를 이어 받는다.
     intro_panels = _migration("088_stage_intro_panels.py")
     assert intro_panels["down_revision"] == member_locale["revision"]
-    assert _heads() == [intro_panels["revision"]]
+    content_locale = _migration("089_member_content_locale.py")
+    assert content_locale["down_revision"] == intro_panels["revision"]
+    assert _heads() == [content_locale["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

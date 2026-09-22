@@ -2901,3 +2901,38 @@ async def test_owned_turn_observation_retains_identity_and_eligibility(monkeypat
     with pytest.raises(HTTPException) as exc:
         await conversation_stream._owned_turn(member_id=member_id, character_ref=character_ref, turn_id=turn_id)
     assert exc.value.status_code == expected
+
+
+@pytest.mark.parametrize(
+    ('action', 'ensure_method', 'body'),
+    [
+        ('messages:stream', 'ensure_run_for_stream', {'message': 'hello', 'client_message_id': 'locale-rejected'}),
+        ('opening:stream', 'ensure_run', {}),
+    ],
+)
+async def test_locale_unavailable_is_409_and_releases_admission(
+    monkeypatch, maker, action, ensure_method, body,
+):
+    await _seed_member_and_character(maker)
+    upstream = FakeUpstream([])
+    capacity = StreamCapacity(limit=1)
+
+    async def reject_locale(*args):
+        raise HTTPException(409, detail={'code': 'LOCALE_NOT_AVAILABLE', 'locale': 'ja'})
+
+    monkeypatch.setattr(conversation_stream.chat_svc, ensure_method, reject_locale)
+    app, settings_getter = _stream_app(
+        monkeypatch, upstream=upstream, capacity=capacity, session_factory=maker,
+    )
+    try:
+        response = await _request(
+            app, 'POST', f'/api/v1/conversations/luna/{action}', json=body,
+        )
+    finally:
+        settings_getter.cache_clear()
+    assert response.status_code == 409
+    assert response.json() == {'detail': {'code': 'LOCALE_NOT_AVAILABLE', 'locale': 'ja'}}
+    assert capacity.active == 0
+    assert upstream.message_calls == []
+    async with maker() as session:
+        assert await session.scalar(select(ChatStreamTurn.id)) is None

@@ -526,6 +526,10 @@ async def process_call_session(session_factory, claim):
                     extra_headers={"Idempotency-Key": claim.idempotency_key},
                     json=request["body"],
                 )
+        if response is not None and response.status_code == 409:
+            error = (response.json().get("detail") or {}).get("error") or {}
+            if error.get("code") == "LOCALE_NOT_AVAILABLE":
+                return await _session_retry(session_factory, claim, "LOCALE_NOT_AVAILABLE")
         if response is None or response.status_code not in (200, 201):
             return await _session_retry(session_factory, claim, "SESSION_UNAVAILABLE")
         body = response.json()
@@ -1206,6 +1210,12 @@ async def wait_for_call_session(session_factory, *, member_id, character_id, cal
             intent = await db.get(Intent, call_id)
             if call.status != VideoChattingStatus.ACTIVE or (intent and intent.end_requested_at):
                 raise ended_error()
+            if intent and not intent.run_id and intent.session_last_error_code == "LOCALE_NOT_AVAILABLE":
+                from fastapi import HTTPException
+                raise HTTPException(status_code=409, detail={
+                    "code": "LOCALE_NOT_AVAILABLE",
+                    "locale": (intent.session_request or {}).get("body", {}).get("locale", "ko"),
+                })
             return intent.run_id if intent else None
 
     run_id = await read()

@@ -6,12 +6,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_required_member_id
 from app.api.schemas.member import (
     MeResponse,
+    ContentPreferencesUpdateRequest,
     PreferencesResponse,
     PreferencesUpdateRequest,
     ProfileUpdateRequest,
 )
 from app.db.session import get_db
 from app.services.member import delete_me, get_me
+from app.services.member.preferences import update_content_locale
 from app.services.member.profile import update_preferred_locale, update_profile
 
 router = APIRouter(prefix="/api/v1", tags=["members"])
@@ -26,6 +28,7 @@ async def read_me(
     if result is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="회원을 찾을 수 없습니다.")
     return MeResponse(
+        content_locale=result.member.content_locale,
         id=result.member.id,
         email=result.member.email,
         nickname=result.member.nickname,
@@ -75,6 +78,7 @@ async def update_my_profile(
 
     result = await get_me(db, member_id)
     return MeResponse(
+        content_locale=member.content_locale,
         id=member.id,
         email=member.email,
         nickname=member.nickname,
@@ -86,13 +90,18 @@ async def update_my_profile(
     )
 
 
-@router.patch("/members/me/preferences", response_model=PreferencesResponse)
+@router.patch("/members/me/preferences", response_model=PreferencesResponse | ContentPreferencesUpdateRequest)
 async def update_my_preferences(
-    body: PreferencesUpdateRequest,
+    body: PreferencesUpdateRequest | ContentPreferencesUpdateRequest,
     db: AsyncSession = Depends(get_db),
     member_id: int = Depends(get_required_member_id),
 ):
     """회원의 기기 공통 UI 언어를 저장한다."""
+    if isinstance(body, ContentPreferencesUpdateRequest):
+        member = await update_content_locale(db, member_id, content_locale=body.content_locale)
+        if member is None:
+            raise HTTPException(status_code=404, detail="회원을 찾을 수 없습니다.")
+        return ContentPreferencesUpdateRequest(content_locale=member.content_locale)
     member = await update_preferred_locale(
         db,
         member_id,

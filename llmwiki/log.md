@@ -317,3 +317,7 @@ LLM maintenance session의 연속성 기준이다. 최근 entry만 유지하고 
 - 연령 자격과 유료 entitlement는 독립 조건으로 유지했다. CDN URL 유출은 아직 회수하지 못하는
   알려진 한계로 기록했다.
 - 근거를 raw source에 캡처하고 Content Access Domain으로 합성했다.
+
+## 2026-09-22 — Account Content Locale
+
+- [ADR-0023](decisions/ADR-0023-account-content-locale.md)에 계정 콘텐츠 언어 저장과 기존 UI 언어 설정의 공존을 기록했다.

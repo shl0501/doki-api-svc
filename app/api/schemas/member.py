@@ -1,10 +1,13 @@
 from datetime import date
 from typing import Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.models.member.content_locale import ContentLocale
 
 
 class MeResponse(BaseModel):
+    content_locale: ContentLocale
     id: int
     email: Optional[str]
     nickname: Optional[str]
@@ -16,6 +19,8 @@ class MeResponse(BaseModel):
 
 
 class PreferencesUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     preferred_locale: str = Field(pattern="^(ko-KR|en-US)$")
 
 
@@ -30,3 +35,9 @@ class ProfileUpdateRequest(BaseModel):
     birth_date: date
     #: male / female / none — 선택 안 함도 값이다(안 물어본 것과 구분).
     gender: str = Field(pattern="^(male|female|none)$")
+
+
+class ContentPreferencesUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    content_locale: ContentLocale

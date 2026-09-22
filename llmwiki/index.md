@@ -57,3 +57,5 @@ backend2의 사람·LLM 공용 knowledge portal이다. 작업 의도에 맞는 �
 ## HTML Reference Docs
 
 wiki 밖의 시각 문서: `docs/erd.html`(테이블 명세)·`docs/erd-diagram.html`(관계도)·`docs/schema.sql`(DDL)·`docs/api-spec.html`(API 명세)·`docs/implementation-status.html`(구현 현황)·`docs/login-comparison.html`(로그인 비교).
+
+| 계정 콘텐츠 언어·새 대화 언어 선택 | [ADR-0023 Account Content Locale](decisions/ADR-0023-account-content-locale.md) |

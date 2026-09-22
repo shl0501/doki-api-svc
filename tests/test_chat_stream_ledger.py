@@ -780,6 +780,7 @@ def _install_chat_client(monkeypatch, handler):
     from app.services.character.chat_svc_http import ChatSvcRest
 
     monkeypatch.setattr(chat_svc, "await_finalize", lambda *args: _async_value(True))
+    monkeypatch.setattr(chat_svc, "_content_locale_for", lambda *args: _async_value("ko"))
     client = _HTTPX_ASYNC_CLIENT(transport=httpx.MockTransport(handler))
     settings = Settings(
         _env_file=None,
@@ -864,6 +865,7 @@ async def test_ensure_run_uses_uid_paths_stage_uid_and_trusted_user_header(
     assert json.loads(session_request.content) == {
         "voiceId": voice_id,
         "userDisplayName": "김도키",
+        "locale": "ko",
     }
     for metadata in (character_slug, stage_slug):
         if metadata:

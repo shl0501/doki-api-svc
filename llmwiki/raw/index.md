@@ -55,3 +55,5 @@ updated_at: "2026-09-21"
 | [Voice usage lookup contract for the backoffice voice-svc retire guard](2026-09-11-voice-character-lookup-contract.md) | backoffice api-svc `GET /api/v1/admin/voices/{voice_id}/characters`가 그 Voice UUID를 쓰는 캐릭터를 활성 여부와 무관하게 돌려주고, 목록이 비어 있지 않거나 호출이 실패하면 백오피스 voice-svc가 retire를 막는 사용자 승인 계약(ADR-0018 합성) |
 | [Voice retire guard race between usage lookup and retire accepted as a known limitation](2026-09-11-voice-retire-guard-race-accepted.md) | 사용처 조회와 retire 사이 잠금이 없어 생기는 경합 창을 알려진 한계로 감수한 사용자 결정과, 조회 경로가 backoffice 로컬 `main`(`c9dae1b`)에 들어간 사실(ADR-0018 합성) |
 | [The authored first line reaches the app over the voice line like every turn; the CDN mp3 chain is retired](2026-09-17-opening-voice-over-the-line.md) | 저작 첫 마디도 다른 턴처럼 voice-svc 발화 발행으로 회선에 나가고, voice-svc 가 (voice_id, 문장) 으로 발행본을 찾아 합성 대신 흘린다. api-svc 의 openingAssetId→CDN audioUrl 해석과 mp3·seed 잡 폐지. | decision | archived | 2026-09-17 |
+
+| [Account content locale persistence](2026-09-22-account-content-locale.md) | 계정별 언어 기억과 새 대화에만 적용한다는 사용자 합의와 구현 범위를 기록했다. |

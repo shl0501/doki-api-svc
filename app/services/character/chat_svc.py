@@ -11,6 +11,8 @@ import logging
 import uuid
 from dataclasses import dataclass
 
+from fastapi import HTTPException
+
 from app.config import get_settings
 from app.services.character import relationship
 from app.services.character.chat_svc_http import ChatSvcRest
@@ -475,6 +477,7 @@ async def ensure_run_for_call(member_id: int, ledger_character_id: int, characte
             character = await db.get(Character, ledger_character_id)
             member = await db.get(Member, member_id)
             body = {
+                "locale": member.content_locale,
                 "voiceId": str(character.voice_id) if character.voice_id else None,
                 "userDisplayName": (member.nickname or "").strip() or (GUEST_DISPLAY_NAME if member.status == "guest" else None),
             }
@@ -560,6 +563,23 @@ async def _display_name_for(member_id: int) -> str | None:
     return GUEST_DISPLAY_NAME if status == "guest" else None
 
 
+async def _content_locale_for(member_id: int) -> str:
+    """새 run에 고정할 계정 언어를 읽는다. 실패하면 기본 언어로 대체하지 않는다."""
+    from sqlalchemy import select
+
+    from app.db.session import AsyncSessionLocal
+    from app.models.member.content_locale import SUPPORTED_CONTENT_LOCALES
+    from app.models.member.member import Member
+
+    async with db_work_session(session_factory=AsyncSessionLocal) as db:
+        locale = await db.scalar(
+            select(Member.content_locale).where(Member.id == member_id)
+        )
+    if locale not in SUPPORTED_CONTENT_LOCALES:
+        raise ValueError("member content locale is missing or invalid")
+    return locale
+
+
 async def _open_run(
     member_id: int,
     ledger_character_id: int,
@@ -627,6 +647,7 @@ async def _open_run(
 
         # 조상은 게이트 챕터에만 실린다(`_next_chapter` 참조) — 통화에 실으면 저쪽이 400 이다.
         session_body: dict[str, object] = {
+            "locale": await _content_locale_for(member_id),
             "voiceId": await _voice_id_for(ledger_character_id),
             "userDisplayName": await _display_name_for(member_id),
         }
@@ -650,6 +671,16 @@ async def _open_run(
             # 우리 쪽 옛 사본(`character_stage.opening_*`)은 057 에서 지웠다.
             json=session_body,
         )
+        if res is not None and res.status_code == 409:
+            error = (res.json().get("detail") or {}).get("error") or {}
+            if error.get("code") == "LOCALE_NOT_AVAILABLE":
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "code": "LOCALE_NOT_AVAILABLE",
+                        "locale": session_body["locale"],
+                    },
+                )
         if res is None or res.status_code not in (200, 201):
             status = res.status_code if res is not None else None
             logger.warning("%s.session status=%s chapter=%s", prefix, status, chapter)
@@ -662,6 +693,8 @@ async def _open_run(
         if not await _register_run(member_id, ledger_character_id, run_id):
             return None
         return run_id
+    except HTTPException:
+        raise
     except Exception:  # noqa: BLE001
         logger.warning("%s.session_failed chapter=%s", prefix, chapter, exc_info=True)
         return None
