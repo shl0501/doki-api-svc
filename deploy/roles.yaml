@@ -40,6 +40,9 @@ roles:
       AWS_S3_BUCKET: "${infra.buckets.media}"
       AWS_S3_REGION: "${infra.aws.region}"
       CDN_BASE_URL: "${infra.urls.media_cdn}"
+      # 운영 Gemini 프로젝트는 Cloud Billing이 연결된 유료 모드다. 키 자체는 env profile의
+      # secret으로 주입하고, 여기에는 데이터 이용 조건을 결정하는 비밀 아닌 사실만 둔다.
+      GEMINI_DATA_USE_MODE: "paid"
       # 확정 턴 추천 답변 API(CONTRACT-0004). 앱 기본값은 false이며 chat-svc의
       # RQC_REPLY_SUGGESTIONS_ENABLED 와 함께 켠다.
       CHAT_REPLY_SUGGESTIONS_ENABLED: "true"
