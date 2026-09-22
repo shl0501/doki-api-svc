@@ -35,8 +35,12 @@
    - 현재 보관된 KCP 문서: `서울특별시 노원구 광운로15길 45, 2층 203호 (월계동, 리치빌)`
    - 과거 랜딩 점검 기록의 다른 주소와 충돌하므로 사업자등록증·신고증 기준으로 확정한다.
 4. 개인정보 보호책임자 이름·전용 이메일·전화번호의 실제 운영 여부
-5. 운영 Gemini 프로젝트에 Cloud Billing이 연결되어 있는지 (`GEMINI_DATA_USE_MODE=paid`)
-6. Firebase Analytics의 실제 데이터 보존 설정과 Crashlytics 수집 설정
+5. Firebase Analytics의 실제 데이터 보존 설정과 Crashlytics 수집 설정
+
+확인 완료:
+
+- 운영 Gemini 프로젝트는 유료(Cloud Billing 연결)로 사용한다. 운영 배포 설정에
+  `GEMINI_DATA_USE_MODE=paid`를 넣고, 키나 결제 정보는 저장소에 커밋하지 않는다.
 
 확인된 값은 다음 형식으로 운영 비밀 설정에 넣는다. 값을 저장소에 직접 커밋하지 않는다.
 
