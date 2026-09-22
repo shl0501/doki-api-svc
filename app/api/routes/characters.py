@@ -229,6 +229,7 @@ async def get_character(
             photo_url=result.stage_photo_urls.get(str(o["index"])),
             story=o.get("story"),
             intro=o.get("intro") or [],
+            intro_panels=o.get("intro_panels") or [],
         )
         for o in result.stage_options
     ]
@@ -236,6 +237,7 @@ async def get_character(
     return CharacterProfileResponse(
         id=result.character.id,
         name=result.character.name,
+        tagline=result.character.tagline,
         handle=result.character.handle,
         gender=result.character.gender,
         age=result.character.age,

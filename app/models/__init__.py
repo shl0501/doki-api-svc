@@ -33,6 +33,7 @@ from app.models.member.member_device import MemberDevice
 from app.models.member.member_identity import MemberIdentity
 from app.models.member.member_consent import MemberConsent, MemberConsentHistory
 from app.models.character.character_stage_intro_page import CharacterStageIntroPage
+from app.models.character.character_stage_intro_panel import CharacterStageIntroPanel
 from app.models.observability.event_log import EventLog
 from app.models.outbox_event import OutboxEvent
 from app.models.terms.terms_document import TermsDocument

@@ -48,6 +48,9 @@ class Character(Base):
     gender: Mapped[Optional[str]] = mapped_column(String(50))
     age: Mapped[Optional[str]] = mapped_column(String(20))
     description: Mapped[Optional[str]] = mapped_column(Text)
+    #: 카드·리스트에 띄우는 훅 한 줄("모두가 아는 과 퀸카. 그런 그녀가…").
+    #: 상세 소개는 description 이 정본이고, 이건 한 문장짜리 낚싯바늘이다.
+    tagline: Mapped[Optional[str]] = mapped_column(String(200))
     job: Mapped[Optional[str]] = mapped_column(String(100))
     height: Mapped[Optional[str]] = mapped_column(String(20))
     hobby: Mapped[Optional[str]] = mapped_column(String(255))
