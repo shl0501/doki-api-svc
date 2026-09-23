@@ -57,3 +57,4 @@ updated_at: "2026-09-21"
 | [The authored first line reaches the app over the voice line like every turn; the CDN mp3 chain is retired](2026-09-17-opening-voice-over-the-line.md) | 저작 첫 마디도 다른 턴처럼 voice-svc 발화 발행으로 회선에 나가고, voice-svc 가 (voice_id, 문장) 으로 발행본을 찾아 합성 대신 흘린다. api-svc 의 openingAssetId→CDN audioUrl 해석과 mp3·seed 잡 폐지. | decision | archived | 2026-09-17 |
 
 | [Account content locale persistence](2026-09-22-account-content-locale.md) | 계정별 언어 기억과 새 대화에만 적용한다는 사용자 합의와 구현 범위를 기록했다. |
+| [Resumable video call decision](2026-09-22-resumable-call.md) | 이탈한 통화를 finalize·포기 전까지 같은 call_id·run 으로 이어가고, 이탈은 `/leave`, 오프닝 미재생, 기한 없음이라는 사용자 결정과 chat-svc 무변경 근거(ADR-0024 합성) |

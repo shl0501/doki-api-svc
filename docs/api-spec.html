@@ -277,6 +277,9 @@ a { color: var(--accent); }
     <tr><td><span class="badge m-get">GET</span></td><td><code>/api/v1/conversations</code></td><td>대화 목록 (미리보기·수신 통화)</td><td>대화 탭</td><td><span class="status s-new">신규</span></td></tr>
     <tr><td><span class="badge m-get">GET</span></td><td><code>/api/v1/conversations/{character_id}/messages</code></td><td>통합 로그 (채팅+통화 마커)</td><td>채팅방, 영상통화</td><td><span class="status s-new">신규</span></td></tr>
     <tr><td><span class="badge m-post">POST</span></td><td><code>/api/v1/conversations/{character_id}/calls</code></td><td>영상통화 시작 (call_start 마커 기록)</td><td>영상통화</td><td><span class="status s-new">신규</span></td></tr>
+    <tr><td><span class="badge m-get">GET</span></td><td><code>/api/v1/calls/{id}</code></td><td>통화 조회 (run 세션·전사·남은 턴) — 이어하기 재진입</td><td>영상통화</td><td><span class="status s-new">신규</span></td></tr>
+    <tr><td><span class="badge m-post">POST</span></td><td><code>/api/v1/calls/{id}/leave</code></td><td>통화 화면 이탈 (call_leave 마커, 판 유지)</td><td>영상통화</td><td><span class="status s-new">신규</span></td></tr>
+    <tr><td><span class="badge m-post">POST</span></td><td><code>/api/v1/calls/{id}/abandon</code></td><td>명시적 포기 (정산 없이 판 닫기)</td><td>영상통화</td><td><span class="status s-new">신규</span></td></tr>
     <tr><td><span class="badge m-post">POST</span></td><td><code>/api/v1/calls/{id}/end</code></td><td>영상통화 종료 (call_end 마커 기록)</td><td>영상통화</td><td><span class="status s-new">신규</span></td></tr>
     <tr><td><span class="badge m-post">POST</span></td><td><code>/api/v1/conversations/{character_ref}/messages</code></td><td>채팅 턴 (<code>tts_client_id</code> 있으면 mp3 미생성)</td><td>채팅방, 영상통화</td><td><span class="status s-new">신규</span></td></tr>
     <tr><td><span class="badge m-get">GET</span></td><td><code>/api/v1/conversations/{character_ref}/turns/{turn_id}/voice</code></td><td>커밋된 턴 음성 매니페스트 <code>{turn_no, parts[]}</code></td><td>영상통화(다시 듣기)</td><td><span class="status s-new">신규</span></td></tr>
@@ -636,7 +639,10 @@ a { color: var(--accent); }
       <pre><code>{
   "call_id": 77,
   "status": "active",
-  "started_at": "2026-07-07T12:45:00Z"
+  "started_at": "2026-07-07T12:45:00Z",
+  "mission_stage": 1,
+  "turn_count": null,
+  "resumed": false     <span class="c">// true 면 살아 있는 지난 통화로 돌아온 것 — 오프닝 생략, GET /calls/{id} 로 전사</span>
 }</code></pre>
     </div>
     <div>
@@ -657,7 +663,47 @@ a { color: var(--accent); }
   </div>
   <p class="ep-note"><strong>종료 완료 계약 (2026-09-07)</strong> — 기존 완료 응답을 유지합니다. chat-svc 판정과 진행 반영이 끝난 뒤 200을 반환하며, 미완료 상태를 200 또는 202로 반환하지 않습니다. 제한된 대기 안에 완료되지 않으면 <code>503 CHAT_SETTLEMENT_UNAVAILABLE</code>과 <code>Retry-After: 1</code>을 반환합니다. 수락한 종료 작업은 서버 DB에 남아 HTTP 연결이나 프로세스가 종료되어도 재시도합니다. 앱은 같은 call_id로 종료를 재요청해 완료 결과를 받습니다.</p>
   <p class="ep-note">자동 정산은 관계 진행을 반영하되 사용자 종료 요청 전에는 통화와 call_end 마커를 닫지 않습니다. 필요한 이전 정산을 반영한 뒤 새 통화의 도전 단계를 고정합니다. 수락한 종료가 진행 중인 통화의 시작·abandon 경합은 <code>409 CALL_FINALIZATION_IN_PROGRESS</code>로 보호합니다.</p>
-  <p class="ep-note">run 연결을 확인할 수 없는 기존 통화·opening 취소와 PASS/FAIL이 없는 FREE_CHAT의 명시적 종료에는 기존 503을 유지하며 종료 요청을 수락한 상태로 만들지 않습니다. 내부 run 연결을 공개 응답에 추가하거나 통화 재개 API를 복원하지 않습니다.</p>
+  <p class="ep-note">run 연결을 확인할 수 없는 기존 통화·opening 취소와 PASS/FAIL이 없는 FREE_CHAT의 명시적 종료에는 기존 503을 유지하며 종료 요청을 수락한 상태로 만들지 않습니다. 내부 run 식별자는 공개하지 않으며, 통화 이어하기는 아래 계약을 따릅니다.</p>
+  <p class="ep-note"><strong>이어하기 (2026-09-22, ADR-0024)</strong> — 정산(<code>/end</code>)·포기(<code>/abandon</code>) 전의 통화는 이탈해도 <code>active</code>로 남습니다. 같은 캐릭터로 다시 <code>POST …/calls</code>를 부르면 그 run이 살아 있는 한(chat-svc ACTIVE·턴 소진·RESOLVING, 또는 턴 소진으로 자동 정산은 끝났지만 <code>/end</code>를 안 누른 판) 같은 <code>call_id</code>를 돌려주고, run에 사용자 발화가 있으면 <code>resumed: true</code>입니다. 기한은 없습니다. 오프닝만 듣고 나간 판과 같은 화면의 중복 요청은 <code>resumed: false</code>이며 오프닝을 다시 요청할 수 있습니다. run이 이미 닫혔을 때만 지난 판을 접고 새 통화를 엽니다. chat-svc를 잠시 못 읽어도 새 통화를 열지 않으며, 그때 <code>resumed</code>는 서버에 기록된 이 통화의 사용자 발화 여부로 정합니다.</p>
+  <p class="ep-note">chat-svc가 <code>404 RUN_NOT_FOUND</code>를 연속 3회·120초 이상 반환하면 해당 정산 작업을 <code>RUN_GONE</code>으로 은퇴시키고 통화를 닫습니다. 기록과 접수된 종료 요청을 보존하며 PASS/FAIL·관계 단계는 바꾸지 않습니다. 이 통화의 <code>/end</code>는 대기 중인 요청을 포함해 <code>409 CALL_RUN_CLOSED</code>를 반환합니다. 새 통화는 시작할 수 있습니다. 일반 404·5xx·연결 실패는 소실 확정으로 세지 않습니다.</p>
+  <p class="ep-note">클라이언트 계약: 통화 화면 이탈(뒤로가기·앱 종료)은 <code>POST /calls/{id}/leave</code>(204, 응답 대기 없음). <code>resumed</code>면 <code>opening:stream</code>을 건너뛰고 <code>GET /calls/{id}</code>의 <code>session.messages</code>로 지난 전사를 그린 뒤 입력부터 이어갑니다. <code>session.turns_remaining == 0</code> 또는 <code>run_status != "ACTIVE"</code>이면 입력을 닫고 종료(정산)만 노출합니다(자동 정산이 끝난 판은 <code>COMPLETED</code>로 돌아옵니다). 통화에 묶인 run이 발화를 못 받으면 <code>messages:stream</code>·<code>opening:stream</code>은 새 run을 열지 않고 <code>409 CALL_RUN_EXHAUSTED</code>(턴 소진 — 종료만 가능) 또는 <code>409 CALL_RUN_CLOSED</code>(닫힌 run — 통화를 다시 시작)로 거절합니다. chat-svc를 잠시 못 읽어도 묶인 run을 그대로 씁니다. 바인딩 DB 조회 실패는 <code>503 CALL_RUN_LOOKUP_UNAVAILABLE</code>(재시도 가능)입니다. 사용자 발화가 있는 run에 <code>opening:stream</code>을 부르면 <code>409 OPENING_ALREADY_PLAYED</code>입니다. 대화 목록 <code>conversations[].active_call{call_id, mission_stage, started_at}</code>로 이어하기 배지를 그립니다.</p>
+  <div class="ep-grid">
+    <div>
+      <p class="ep-block-label">GET /calls/{id} → Response 200</p>
+      <pre><code>{
+  "call_id": 77,
+  "status": "active",
+  "started_at": "2026-07-07T12:45:00Z",
+  "ended_at": null,
+  "mission_stage": 1,
+  "mission_cleared": null,
+  "stage": 0,
+  "result_video_url": null,
+  "final_dialogue": null,
+  "reason_codes": [],
+  "turn_count": null,
+  "session": {                  <span class="c">// run 이 없거나 chat-svc 를 못 읽으면 null</span>
+    "run_status": "ACTIVE",
+    "turns_used": 6,
+    "turns_remaining": 4,
+    "turn_limit": 10,
+    "messages": [
+      {"turn_no": 0, "role": "character", "text": "안녕하세요, 반가워요."},
+      {"turn_no": 1, "role": "user", "text": "안녕하세요"},
+      {"turn_no": 1, "role": "character", "text": "오늘 어떻게 오셨어요?"}
+    ]
+  }
+}</code></pre>
+    </div>
+    <div>
+      <p class="ep-block-label">POST /calls/{id}/leave → 204 · POST /calls/{id}/abandon → 204</p>
+      <ul class="plain" style="margin-top:6px">
+        <li><code>/leave</code>: 통화·run 불변, 타임라인에 <code>call_leave</code> system 마커. 남의 통화·끝난 통화는 조용히 204(멱등).</li>
+        <li><code>/abandon</code>: 정산 없이 닫는다. 게이트 챕터는 chat-svc ABANDONED(재도전 가능), FREE_CHAT은 COMPLETED.</li>
+        <li><code>GET /calls/{id}</code>: 소유자가 아니면 404. 끝난 통화도 전사와 정산 결과를 돌려준다.</li>
+      </ul>
+    </div>
+  </div>
   <p class="ep-note"><strong>비고</strong> — 통화 중 메시지는 기존 <code>POST /api/chat</code>을 그대로 사용(같은 로그에 기록). 캐릭터 발신 통화(수신 배너)는 서버가 <code>status='requested'</code> 세션을 만들고 APNs로 알립니다.</p>
 </div>
 

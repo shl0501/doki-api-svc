@@ -10,6 +10,7 @@ import asyncio
 import logging
 import uuid
 from dataclasses import dataclass
+from typing import Literal
 
 from fastapi import HTTPException
 
@@ -878,6 +879,99 @@ def _run_usable(body: dict | None) -> bool:
         return False
     remaining = _remaining_turns(body)
     return remaining is None or remaining > 0
+
+
+# ─────────────────────────── run 생존 판정(이어하기) ───────────────────────────
+#
+# 통화 재진입은 "이 run 이 아직 살아 있는가"로 가른다. `_is_usable` 은 "발화를 더 받을 수
+# 있는가"만 답하고 404 를 '못 쓴다'로 보는데, 이어하기에서는 그 둘을 구분해야 한다 —
+# 턴을 다 쓴 run 은 발화는 못 받아도 정산이 남은 살아 있는 판이고, 일시 장애는 판을 접을
+# 근거가 아니다.
+
+RunLivenessState = Literal["usable", "awaiting_finalize", "terminal", "unknown"]
+
+
+@dataclass(frozen=True)
+class RunLiveness:
+    """chat-svc run 스냅샷 한 번에서 읽은 생존 상태와 투영값."""
+
+    state: RunLivenessState
+    turns_used: int | None = None
+    turns_remaining: int | None = None
+    turn_limit: int | None = None
+    run_status: str | None = None
+    #: 원본 스냅샷. 전사(`messages`)를 읽는 쪽이 같은 응답을 재사용한다.
+    body: dict | None = None
+
+
+def _int_or_none(value: object) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def liveness_of(body: dict | None) -> RunLiveness:
+    """순수 투영. `None`·상태 문자열 부재는 모른다, `ACTIVE` 에 턴이 남았으면 쓴다,
+    턴 소진·`RESOLVING` 은 정산 대기, 그 밖의 상태 문자열(COMPLETED·ABANDONED·미지)은
+    끝난 판이다. 깨진 응답을 terminal 로 읽으면 게이트 챕터를 강제 정산하게 되므로,
+    모양이 어긋난 본문은 전부 unknown 이다."""
+    if body is None:
+        return RunLiveness("unknown")
+    chapter = body.get("chapter")
+    turn = body.get("turn")
+    chapter = chapter if isinstance(chapter, dict) else {}
+    turn = turn if isinstance(turn, dict) else {}
+    status = chapter.get("status")
+    remaining = _int_or_none(turn.get("remaining"))
+    if not isinstance(status, str):
+        state: RunLivenessState = "unknown"
+    elif status == "ACTIVE" and (remaining is None or remaining > 0):
+        state = "usable"
+    elif status in ("ACTIVE", "RESOLVING"):
+        state = "awaiting_finalize"
+    else:
+        state = "terminal"
+    return RunLiveness(
+        state,
+        turns_used=_int_or_none(turn.get("used")),
+        turns_remaining=remaining,
+        turn_limit=_int_or_none(chapter.get("turnLimit")),
+        run_status=status if isinstance(status, str) else None,
+        body=body,
+    )
+
+
+async def run_liveness(member_id: int, run_id: str) -> RunLiveness:
+    """run 을 한 번 읽는다. 구조화된 RUN_NOT_FOUND 404 만 terminal, 나머지 실패는 unknown."""
+    res = await _rest().get(ChatSvcRest.run_path(run_id), member_id=member_id)
+    if res is None:
+        return RunLiveness("unknown")
+    if _run_not_found(res):
+        return RunLiveness("terminal")
+    if res.status_code != 200:
+        return RunLiveness("unknown")
+    try:
+        body = res.json()
+    except ValueError:
+        return RunLiveness("unknown")
+    return liveness_of(body if isinstance(body, dict) else None)
+
+
+def _run_not_found(res) -> bool:
+    """라우터·프록시의 404 는 run 유실 증거가 아니다. chat-svc 오류 envelope 만 믿는다."""
+    if res is None or res.status_code != 404:
+        return False
+    try:
+        body = res.json()
+    except ValueError:
+        return False
+    detail = body.get("detail") if isinstance(body, dict) else None
+    error = detail.get("error") if isinstance(detail, dict) else None
+    return isinstance(error, dict) and error.get("code") == "RUN_NOT_FOUND"
+
+
+async def run_is_gone(member_id: int, run_id: str) -> bool:
+    """chat-svc 가 RUN_NOT_FOUND 404 로 확답했는가. 그 밖의 실패는 False(모른다)."""
+    res = await _rest().get(ChatSvcRest.run_path(run_id), member_id=member_id)
+    return _run_not_found(res)
 
 
 async def send_turn(

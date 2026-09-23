@@ -117,6 +117,13 @@ async def test_opening_request_admits_past_an_existing_observer_and_preserves_se
     )
     monkeypatch.setattr("app.db.session.AsyncSessionLocal", db_session_factory)
     monkeypatch.setattr(chat_svc, "_rest", lambda: SimpleNamespace(configured=True))
+
+    async def unknown_liveness(member_id, run_id):
+        return chat_svc.RunLiveness("unknown")
+
+    # 오프닝 재생 차단(OPENING_ALREADY_PLAYED)은 run 스냅샷을 한 번 읽는다. 이 테스트는
+    # 관측자 용량만 보므로 모른다(unknown)로 통과시킨다.
+    monkeypatch.setattr(chat_svc, "run_liveness", unknown_liveness)
     monkeypatch.setattr(get_settings(), "chat_svc_turn_timeout_seconds", 2.0)
     worker = observer_worker(monkeypatch, db_session_factory)
     try:

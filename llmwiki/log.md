@@ -321,3 +321,15 @@ LLM maintenance session의 연속성 기준이다. 최근 entry만 유지하고 
 ## 2026-09-22 — Account Content Locale
 
 - [ADR-0023](decisions/ADR-0023-account-content-locale.md)에 계정 콘텐츠 언어 저장과 기존 UI 언어 설정의 공존을 기록했다.
+
+## 2026-09-22 — Resumable video call (ADR-0024)
+
+- 사용자 결정을 [raw source](raw/2026-09-22-resumable-call.md)에 기록하고 [ADR-0024](decisions/ADR-0024-resumable-call.md)으로 합성했다. 2026-08-31 "재진입은 새 도전"과 2026-09-07 "이어하기 미추가"를 대체한다. 설계 `docs/superpowers/specs/2026-09-22-resumable-call-design.md`, 계획 `docs/superpowers/plans/2026-09-22-resumable-call.md`.
+- `start_call`이 살아 있는 run 의 통화를 그대로 돌려주고 `resumed`를 싣는다. `POST /calls/{id}/leave`, `GET /calls/{id}`(run 세션·전사), `ConversationRow.active_call`, 오프닝 `409 OPENING_ALREADY_PLAYED`를 추가했다. 스키마 변경 없음. `tests/test_non_resumable_call_contract.py`를 `tests/test_resumable_call_contract.py`로 교체했다.
+- chat-svc 는 바꾸지 않았다. 클라이언트(이탈 시 `/leave`, `resumed` 처리)는 후속이다.
+
+
+## 2026-09-23 — Resumable Call Follow-up
+
+- [추가 승인](raw/2026-09-22-resumable-call.md)에 따라 묶인 run의 조회 실패 시 새 run을 열지 않도록 보호하고, 반복 확인된 `RUN_NOT_FOUND`는 기록을 보존한 채 작업과 통화를 종료하도록 [ADR-0024](decisions/ADR-0024-resumable-call.md)을 보완했다.
+- 종료 요청이 접수된 소실 run도 `409 CALL_RUN_CLOSED`로 수렴하며 정산 결과·단계를 만들지 않는다. DB 시각·lease 검증·정상 조회 후 누적 관찰 초기화를 명시했다. 게스트 마지막 허용 통화의 재진입도 기존 횟수 안에서 허용한다.

@@ -1184,6 +1184,13 @@ async def stream_opening(
                 retryable=True,
             )
 
+        # 이어하기 재진입: 사용자 발화가 쌓인 run 은 오프닝(턴 0)을 다시 읽지 않는다.
+        liveness = await chat_svc.run_liveness(member_id, run_id)
+        if isinstance(liveness.turns_used, int) and liveness.turns_used > 0:
+            raise _coded_error(
+                status.HTTP_409_CONFLICT, "OPENING_ALREADY_PLAYED"
+            )
+
         binding = await _admit_opening(
             member_id=member_id, context=context, run_id=run_id
         )

@@ -358,6 +358,46 @@ async def test_is_usable_branches():
         await client.aclose()
 
 
+@pytest.mark.parametrize(
+    "response,gone",
+    [
+        pytest.param(
+            httpx.Response(404, json={"detail": {"error": {
+                "code": "RUN_NOT_FOUND", "retryable": False, "runId": "run-1",
+            }}}), True, id="confirmed-run-not-found",
+        ),
+        pytest.param(httpx.Response(404, json={"detail": "Not Found"}), False, id="router-404"),
+        pytest.param(httpx.Response(404, text="<html>Not Found</html>"), False, id="proxy-404"),
+        pytest.param(httpx.Response(404), False, id="empty-404"),
+        pytest.param(httpx.Response(404, json=[]), False, id="non-object"),
+        pytest.param(httpx.Response(404, json={"detail": []}), False, id="bad-detail"),
+        pytest.param(httpx.Response(404, json={"detail": {"error": []}}), False, id="bad-error"),
+        pytest.param(httpx.Response(404, json={"detail": {"code": "RUN_NOT_FOUND"}}), False, id="wrong-envelope"),
+        pytest.param(httpx.Response(404, json={"detail": {"error": {"code": "CANONICAL_RESULTS_UNAVAILABLE"}}}), False, id="other-error"),
+        pytest.param(httpx.Response(503, json={"detail": {"error": {"code": "RUN_NOT_FOUND"}}}), False, id="wrong-status"),
+        pytest.param(httpx.ReadTimeout("run lookup timed out"), False, id="timeout"),
+    ],
+)
+@pytest.mark.parametrize("reader", ["run_is_gone", "run_liveness"])
+async def test_run_not_found_requires_exact_http_envelope(response, gone, reader, monkeypatch):
+    def handler(request):
+        assert (request.method, request.url.path) == ("GET", "/v1/runs/run-1")
+        if isinstance(response, Exception):
+            raise response
+        return response
+
+    client, rest = _injected(handler)
+    monkeypatch.setattr(chat_svc, "_rest", lambda: rest)
+    try:
+        result = await getattr(chat_svc, reader)(1, "run-1")
+        if reader == "run_is_gone":
+            assert result is gone
+        else:
+            assert result.state == ("terminal" if gone else "unknown")
+    finally:
+        await client.aclose()
+
+
 async def test_open_recovery_get_failure_queues_check_without_forcing_judgment(
     db_session_factory, monkeypatch
 ):
@@ -390,6 +430,82 @@ async def test_open_recovery_get_failure_queues_check_without_forcing_judgment(
         async with db_session_factory() as db:
             job = await db.get(ChatRunFinalization, identity.run_id)
             assert job.state == "pending" and not job.force_finalize
+    finally:
+        chat_svc.set_transport(None)
+        await client.aclose()
+
+
+# ─────────────────── run 생존 판정(이어하기) ───────────────────
+
+
+def test_liveness_of_pure_branches():
+    """스냅샷 하나로 usable/awaiting_finalize/terminal/unknown 을 가른다."""
+    assert chat_svc.liveness_of(None).state == "unknown"
+    active = chat_svc.liveness_of(
+        {"chapter": {"status": "ACTIVE", "turnLimit": 10}, "turn": {"used": 3, "remaining": 7}}
+    )
+    assert active.state == "usable"
+    assert (active.turns_used, active.turns_remaining, active.turn_limit) == (3, 7, 10)
+    assert active.run_status == "ACTIVE"
+    # 턴을 다 썼으면 발화는 못 받지만 판은 살아 있다 — 정산만 남았다.
+    assert (
+        chat_svc.liveness_of({"chapter": {"status": "ACTIVE"}, "turn": {"remaining": 0}}).state
+        == "awaiting_finalize"
+    )
+    assert (
+        chat_svc.liveness_of({"chapter": {"status": "RESOLVING"}, "turn": {"remaining": 0}}).state
+        == "awaiting_finalize"
+    )
+    # FREE_CHAT 은 remaining 이 None 이다 — ACTIVE 면 계속 쓴다.
+    assert (
+        chat_svc.liveness_of(
+            {"chapter": {"status": "ACTIVE", "turnLimit": None}, "turn": {"used": 12, "remaining": None}}
+        ).state
+        == "usable"
+    )
+    for closed in ("COMPLETED", "ABANDONED", "SOMETHING_NEW"):
+        assert chat_svc.liveness_of({"chapter": {"status": closed}}).state == "terminal"
+    # 상태 문자열이 없거나 모양이 깨진 200 은 '모른다'다 — terminal 로 읽으면 강제 정산이 난다.
+    for broken in ({}, {"chapter": {"status": None}}, {"chapter": "ACTIVE"}, {"chapter": {"status": "ACTIVE"}, "turn": 3}):
+        got = chat_svc.liveness_of(broken)
+        assert got.state in ("unknown", "usable"), broken
+    empty = chat_svc.liveness_of({})
+    assert empty.state == "unknown"
+    assert (empty.turns_used, empty.turns_remaining, empty.turn_limit, empty.run_status) == (
+        None,
+        None,
+        None,
+        None,
+    )
+    assert chat_svc.liveness_of({"chapter": {"status": "ACTIVE"}, "turn": 3}).state == "usable"
+
+
+async def test_run_liveness_transport_branches():
+    """404 만 terminal 이다. 전송 실패·5xx 는 '모른다'이지 판을 접을 근거가 아니다."""
+    responses: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        res = responses["next"]
+        if isinstance(res, Exception):
+            raise res
+        return res
+
+    client, rest = _injected(handler)
+    chat_svc.set_transport(rest)
+    try:
+        responses["next"] = httpx.ConnectError("boom")
+        assert (await chat_svc.run_liveness(1, "run-1")).state == "unknown"
+        responses["next"] = httpx.Response(500)
+        assert (await chat_svc.run_liveness(1, "run-1")).state == "unknown"
+        responses["next"] = httpx.Response(
+            404, json={"detail": {"error": {"code": "RUN_NOT_FOUND", "retryable": False}}}
+        )
+        gone = await chat_svc.run_liveness(1, "run-1")
+        assert gone.state == "terminal" and gone.body is None
+        body = {"chapter": {"status": "ACTIVE", "turnLimit": 10}, "turn": {"used": 1, "remaining": 9}}
+        responses["next"] = httpx.Response(200, json=body)
+        live = await chat_svc.run_liveness(1, "run-1")
+        assert live == chat_svc.liveness_of(body) and live.body == body
     finally:
         chat_svc.set_transport(None)
         await client.aclose()

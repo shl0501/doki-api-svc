@@ -120,6 +120,17 @@ async def list_conversations(
                 VideoChatting.status == VideoChattingStatus.REQUESTED,
             )
         )
+        # 정산·포기 전인 열린 통화 — 이어하기 배지용. chat-svc 왕복 없이 우리 행만 읽는다.
+        active_call = await db.scalar(
+            select(VideoChatting)
+            .where(
+                VideoChatting.member_id == member_id,
+                VideoChatting.character_id == room.character_id,
+                VideoChatting.status == VideoChattingStatus.ACTIVE,
+            )
+            .order_by(VideoChatting.id.desc())
+            .limit(1)
+        )
         out.append(
             {
                 "character_id": room.character_id,
@@ -130,6 +141,15 @@ async def list_conversations(
                 "urgent": pending_call is not None,
                 "profile_photo_url": photos.get(room.character_id),
                 "stage": stages.get(room.character_id, 0),
+                "active_call": (
+                    {
+                        "call_id": active_call.id,
+                        "mission_stage": active_call.mission_stage,
+                        "started_at": active_call.started_at,
+                    }
+                    if active_call is not None
+                    else None
+                ),
             }
         )
         if last is not None:
@@ -279,24 +299,62 @@ async def photos_for_messages(
     return out
 
 
+def _ledger_liveness(run):
+    """우리 원장만으로 판정되는 run 생존 상태. 모르면 None(chat-svc 를 묻는다).
+
+    정산이 끝난 run(`succeeded`)의 통화가 아직 active 면 사용자가 `/end` 를 안 누른 것이다 —
+    턴을 다 써 자동 정산된 판이 여기 온다. 같은 통화로 돌아가 `/end` 만 남긴다(결과 화면).
+    정리 대기가 고정된 run 은 끝난 판이다.
+    """
+    from app.services.character.chat_svc import RunLiveness
+
+    if run.state == "succeeded":
+        return RunLiveness("awaiting_finalize")
+    if run.close_without_settlement:
+        return RunLiveness("terminal")
+    return None
+
+
+async def _spoken_in_call(db: AsyncSession, room: ChattingRoom, call: VideoChatting) -> bool:
+    """이 통화가 열린 뒤 사용자 발화가 하나라도 기록됐는가."""
+    started = call.started_at
+    if started is None:
+        return False
+    if started.tzinfo is None:
+        started = started.replace(tzinfo=timezone.utc)
+    count = await db.scalar(
+        select(func.count())
+        .select_from(ChattingHistory)
+        .where(
+            ChattingHistory.chatting_room_id == room.id,
+            ChattingHistory.sender_type == "user",
+            ChattingHistory.created_at >= started,
+        )
+    )
+    return bool(count)
+
+
+@dataclass(frozen=True)
+class StartedCall:
+    """통화 시작 결과. `resumed` 는 살아 있는 지난 통화로 돌아갔고 그 run 에 사용자 발화가
+    한 번이라도 있을 때만 True 다 — 오프닝만 듣고 나간 판은 재시도와 같아서 False."""
+
+    call: VideoChatting
+    resumed: bool = False
+
+
 async def start_call(
     db: AsyncSession, *, member_id: int, character_id: int
 ) -> VideoChatting:
-    await finalization.begin_write(db)
-    # 게스트는 체험 분량이 정해져 있다. **여는 자리에서 막는다** — 통화를 만들고 나서
-    # 막으면 빈 판이 남고, 그 판이 active 로 걸려 다음 통화까지 못 걸게 된다.
-    if await guest_limits.is_guest(db, member_id):
-        used = await guest_limits.calls_used(db, member_id)
-        if used >= guest_limits.GUEST_CALL_LIMIT:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail={
-                    "code": "GUEST_CALL_LIMIT_REACHED",
-                    "limit": guest_limits.GUEST_CALL_LIMIT,
-                    "used": used,
-                },
-            )
+    """`start_or_resume_call` 의 통화 행만. 기존 호출자·테스트 호환용."""
+    result = await start_or_resume_call(db, member_id=member_id, character_id=character_id)
+    return result.call
 
+
+async def start_or_resume_call(
+    db: AsyncSession, *, member_id: int, character_id: int
+) -> StartedCall:
+    await finalization.begin_write(db)
     # React 개발 모드나 네트워크 재시도가 같은 요청을 동시에 보낼 수 있다. 조회부터
     # 생성까지 한 쌍씩 직렬화해야 둘 다 "active 없음"을 보고 두 행을 만들지 않는다.
     await _lock_call_pair(db, member_id, character_id)
@@ -339,76 +397,107 @@ async def start_call(
         )
         if not ready:
             raise _settlement_unavailable()
-        return await start_call(db, member_id=member_id, character_id=character_id)
+        return await start_or_resume_call(db, member_id=member_id, character_id=character_id)
     if existing is not None:
-        # 통화 화면에 다시 들어온 것은 **새 판**이다. 예전에는 열려 있던 판을 그대로
-        # 돌려줬는데, 그러면 지난 판의 대화와 남은 턴을 그대로 물려받았다. 통화를
-        # 제대로 끝내지 않고 나가면 그 행이 영영 active 로 남아서, 그 뒤로는 아무리
-        # 다시 들어와도 첫 판이 계속 이어졌다.
+        # 통화 화면에 다시 들어온 것은 **같은 판**이다(2026-09-22 이어하기 결정,
+        # docs/superpowers/specs/2026-09-22-resumable-call-design.md). 정산(/end)이나
+        # 포기(/abandon) 전까지 통화는 active 로 남고, 재진입은 같은 call_id·같은 run 으로
+        # 돌아가 남은 턴을 이어 쓴다. 기한은 없다.
         #
-        # 다만 화면 하나 여는 동안 요청이 두 번 올 수 있다(재시도·중복 호출).
-        # 그건 같은 판으로 봐야 하므로 그대로 돌려준다.
+        # 예외는 판이 이미 끝난 경우뿐이다 — chat-svc 가 run 을 닫았거나(터미널), 우리 원장에
+        # 정리 대기가 고정돼 있으면 지난 판을 접고 새 판을 연다. 우리 원장이 답을 아는 경우
+        # (정산 완료·정리 대기)는 chat-svc 를 묻지 않고, 모를 때만 스냅샷 한 번
+        # (`run_liveness`)으로 판정한다. 조회 실패는 '모른다'라 판을 접을 근거가 아니다.
         #
-        # 가르는 기준은 **아직 한 마디도 안 했는가**다. 예전에는 "연 지 30초 안"으로
-        # 봤는데, 스테이지는 다시 들어가는 것이 곧 새 도전이라 30초 안에 나갔다
-        # 들어오면 지난 대화가 그대로 이어졌다 — 캐릭터가 "아까도 인사하셨는데"라고
-        # 했다. 새 판은 고정된 이전 run의 정산 또는 종료가 확인된 뒤 열린다.
-        #
-        # 빈 판이면 재시도이고, 한 마디라도 오갔으면 사람이 다시 들어온 것이다.
-        # 느린 망에서 초를 재는 것보다 이쪽이 흔들리지 않는다.
-        started = existing.started_at
-        if started.tzinfo is None:
-            started = started.replace(tzinfo=timezone.utc)
-        spoken = await db.scalar(
-            select(func.count())
-            .select_from(ChattingHistory)
-            .where(
-                ChattingHistory.chatting_room_id == room.id,
-                ChattingHistory.sender_type == "user",
-                ChattingHistory.created_at >= started,
+        # run 이 아직 안 묶였으면 오프닝 전 중복 요청(재시도)이라 그대로 돌려준다.
+        if intent is None or intent.run_id is None:
+            return StartedCall(existing)
+        from app.services.character import chat_svc
+
+        existing_id = existing.id
+        old_run = await finalization._run(db, intent.run_id)
+        liveness = _ledger_liveness(old_run)
+        if liveness is None:
+            # 원격 조회 동안 트랜잭션(=pair lock)을 잡고 있지 않는다. 돌아와서 다시 잡고
+            # 통화·intent·run 을 재조회한다 — 그 사이 다른 요청이 접었거나 종료를 접수했을
+            # 수 있다(잠금 순서: pair → call → intent → run).
+            await db.commit()
+            remote = await chat_svc.run_liveness(member_id, intent.run_id)
+            await _lock_call_pair(db, member_id, character_id)
+            existing = await finalization._call(db, existing_id)
+            if existing is None or existing.status != VideoChattingStatus.ACTIVE:
+                return await start_or_resume_call(
+                    db, member_id=member_id, character_id=character_id
+                )
+            intent = await finalization.check_lifecycle_conflict(db, existing_id)
+            if intent is None or intent.run_id is None:
+                return StartedCall(existing)
+            old_run = await finalization._run(db, intent.run_id)
+            liveness = _ledger_liveness(old_run) or remote
+            room = await _ensure_room(db, member_id, character_id)
+        if liveness.state != "terminal":
+            if liveness.turns_used is not None:
+                resumed = liveness.turns_used > 0
+            else:
+                # 스냅샷이 없으면(정산 완료·조회 실패) 우리 기록으로 가른다 — 이 통화 동안
+                # 사용자 발화가 하나라도 있었는가.
+                resumed = await _spoken_in_call(db, room, existing)
+            return StartedCall(existing, resumed=resumed)
+        from app.models.character.character_stage import CharacterStage
+
+        chapter = await db.scalar(
+            select(CharacterStage).where(
+                CharacterStage.character_id == character_id,
+                CharacterStage.stage_uid == old_run.stage_uid,
             )
         )
-        if not spoken:
-            return existing
-        if intent is not None and intent.run_id is not None:
-            old_run = await db.get(ChatRunFinalization, intent.run_id)
-            from app.models.character.character_stage import CharacterStage
-
-            chapter = await db.scalar(
-                select(CharacterStage).where(
-                    CharacterStage.character_id == character_id,
-                    CharacterStage.stage_uid == old_run.stage_uid,
-                )
+        if chapter is not None and chapter.turn_limit is None:
+            # 정산이 없는 FREE_CHAT — 지난 run 의 정리만 고정하고 새 판을 연다.
+            intent.end_reason = "ABANDONED_REENTRY"
+            existing.status = VideoChattingStatus.ENDED
+            existing.ended_at = datetime.now(timezone.utc)
+            await finalization.request_exact_run_cleanup(db, run_id=old_run.run_id)
+            await db.commit()
+            return await start_or_resume_call(
+                db, member_id=member_id, character_id=character_id
             )
-            if chapter is not None and chapter.turn_limit is None:
-                intent.end_reason = "ABANDONED_REENTRY"
-                existing.status = VideoChattingStatus.ENDED
-                existing.ended_at = datetime.now(timezone.utc)
-                await finalization.request_exact_run_cleanup(db, run_id=old_run.run_id)
-                await db.commit()
-                return await start_call(
+        if old_run.state != "succeeded" and not old_run.close_without_settlement:
+            # 게이트 챕터의 끝난 run 은 결과를 우리 원장에 반영한 뒤에야 다음 판을 연다.
+            await finalization.request_run(db, run_id=old_run.run_id, force=True)
+            await db.commit()
+            ready = await finalization_worker.wait_for_pair(
+                async_sessionmaker(db.bind, expire_on_commit=False),
+                member_id=member_id,
+                character_id=character_id,
+                timeout_seconds=get_settings().chat_svc_turn_timeout_seconds,
+                purpose="session",
+            )
+            if not ready:
+                raise _settlement_unavailable()
+            await _lock_call_pair(db, member_id, character_id)
+            existing = await finalization._call(db, existing_id)
+            if existing is None or existing.status != VideoChattingStatus.ACTIVE:
+                return await start_or_resume_call(
                     db, member_id=member_id, character_id=character_id
                 )
-            if old_run.state != "succeeded" and not (
-                old_run.state == "idle" and old_run.close_without_settlement
-            ):
-                await finalization.request_run(db, run_id=old_run.run_id, force=True)
-                await db.commit()
-                ready = await finalization_worker.wait_for_pair(
-                    async_sessionmaker(db.bind, expire_on_commit=False),
-                    member_id=member_id,
-                    character_id=character_id,
-                    timeout_seconds=get_settings().chat_svc_turn_timeout_seconds,
-                    purpose="session",
-                )
-                if not ready:
-                    raise _settlement_unavailable()
-                return await start_call(
-                    db, member_id=member_id, character_id=character_id
-                )
+            await finalization.check_lifecycle_conflict(db, existing_id)
+            room = await _ensure_room(db, member_id, character_id)
         existing.status = VideoChattingStatus.ENDED
         existing.ended_at = datetime.now(timezone.utc)
         await db.flush()
+    # 이어하기는 횟수를 쓰지 않는다. 새 통화 행을 만들 때만 체험 한도를 검사한다.
+    if await guest_limits.is_guest(db, member_id):
+        used = await guest_limits.calls_used(db, member_id)
+        if used >= guest_limits.GUEST_CALL_LIMIT:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail={
+                    "code": "GUEST_CALL_LIMIT_REACHED",
+                    "limit": guest_limits.GUEST_CALL_LIMIT,
+                    "used": used,
+                },
+            )
+
     # 이 통화가 무엇에 도전하는지 지금 박아 둔다. 통화 도중에 단계가 바뀌더라도
     # 이 판의 목표는 시작 시점 기준으로 남아야 한다.
     current = await relationship.get_stage(
@@ -442,7 +531,7 @@ async def start_call(
         )
     )
     await db.flush()
-    return call
+    return StartedCall(call)
 
 
 @dataclass(frozen=True)
@@ -453,6 +542,79 @@ class EndedCall:
     #: 캐릭터의 마지막 대사(수락·거절). chat-svc 가 판정과 함께 쓴다.
     final_dialogue: str | None = None
     reason_codes: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class CallSessionView:
+    """chat-svc run 스냅샷의 투영. 전사는 저쪽 `messages` 를 그대로 옮긴다."""
+
+    run_status: str
+    turns_used: int | None
+    turns_remaining: int | None
+    turn_limit: int | None
+    #: (turn_no, role, text). role 은 user|character 만.
+    messages: tuple[tuple[int, str, str], ...]
+
+
+@dataclass(frozen=True)
+class CallDetail:
+    """GET /calls/{id}. 통화 + 묶인 run 세션 + (끝났으면) 정산 결과."""
+
+    call: VideoChatting
+    session: CallSessionView | None
+    final_dialogue: str | None = None
+    reason_codes: tuple[str, ...] = ()
+
+
+def _session_view(liveness) -> CallSessionView | None:
+    body = liveness.body
+    if not isinstance(body, dict) or liveness.run_status is None:
+        return None
+    messages = []
+    for m in body.get("messages") or []:
+        if not isinstance(m, dict):
+            continue
+        turn_no, role, text = m.get("turnNo"), m.get("role"), m.get("text")
+        if role not in ("user", "character") or not isinstance(text, str):
+            continue
+        if type(turn_no) is not int:
+            continue
+        messages.append((turn_no, role, text))
+    return CallSessionView(
+        run_status=liveness.run_status,
+        turns_used=liveness.turns_used,
+        turns_remaining=liveness.turns_remaining,
+        turn_limit=liveness.turn_limit,
+        messages=tuple(messages),
+    )
+
+
+async def read_call_detail(
+    db: AsyncSession, *, member_id: int, call_id: int
+) -> CallDetail:
+    """소유자의 통화 하나를 run 세션과 함께 읽는다. 남의 통화·없는 통화는 404.
+
+    끝난 통화도 전사를 돌려준다 — 결과 화면 재조회와 지난 통화 열람이 같은 경로다.
+    run 이 없거나(오프닝 전) chat-svc 를 못 읽으면 session 은 None 이고 나머지는 정상이다.
+    """
+    from app.services.character import chat_svc
+
+    call = await db.get(VideoChatting, call_id)
+    if call is None or call.member_id != member_id:
+        raise HTTPException(404, detail="통화를 찾을 수 없습니다.")
+    state = await finalization.read_call_state(db, call_id=call_id)
+    settlement = state.settlement
+    # 원격 조회 동안 읽기 트랜잭션을 들고 있지 않는다.
+    await db.commit()
+    session = None
+    if state.run_id:
+        session = _session_view(await chat_svc.run_liveness(member_id, state.run_id))
+    return CallDetail(
+        call,
+        session,
+        settlement.final_dialogue if settlement else None,
+        settlement.reason_codes if settlement else (),
+    )
 
 
 async def abandon_call(db: AsyncSession, *, member_id: int, call_id: int) -> None:
@@ -478,6 +640,37 @@ async def abandon_call(db: AsyncSession, *, member_id: int, call_id: int) -> Non
     if run_id:
         await finalization.request_exact_run_cleanup(db, run_id=run_id)
     await db.commit()
+
+
+async def leave_call(db: AsyncSession, *, member_id: int, call_id: int) -> None:
+    """통화 화면 이탈. 통화는 active 로, run 은 열린 채로 둔다 — 다음 진입이 같은 판이다.
+
+    남는 것은 타임라인의 `call_leave` system 마커뿐이다. 남의 통화·이미 끝난 통화는
+    조용히 무시한다(멱등). 클라이언트는 응답을 기다리지 않으므로 호출이 유실돼도
+    데이터는 깨지지 않는다.
+    """
+    await finalization.begin_write(db)
+    call = await db.get(VideoChatting, call_id)
+    if call is None or call.member_id != member_id:
+        return
+    await _lock_call_pair(db, member_id, call.character_id)
+    call = await finalization._call(db, call_id)
+    if call is None or call.status != VideoChattingStatus.ACTIVE:
+        return
+    room = await _room_for(db, member_id, call.character_id)
+    if room is None:
+        return
+    db.add(
+        ChattingHistory(
+            chatting_room_id=room.id,
+            video_chatting_id=call.id,
+            sender_type="system",
+            message_type="call_leave",
+            occurred_at=datetime.now(timezone.utc),
+        )
+    )
+    await db.flush()
+    events.record("call.leave", member_id=member_id, character_id=call.character_id)
 
 
 def _settlement_unavailable():
@@ -554,8 +747,10 @@ async def _end_call(db: AsyncSession, *, member_id: int, call_id: int) -> EndedC
     await _lock_call_pair(db, member_id, call.character_id)
     call = await finalization._call(db, call_id)
     character = await db.get(Character, call.character_id)
+    state = await finalization.read_call_state(db, call_id=call_id)
+    if state.failure_code:
+        raise HTTPException(409, detail={"code": state.failure_code})
     if call.status == VideoChattingStatus.ENDED:
-        state = await finalization.read_call_state(db, call_id=call_id)
         command_stages.rebind(run_id=state.run_id)
         if character is not None and character.chat_enabled and state.run_id:
             intent = await finalization._intent(db, call_id)
@@ -617,6 +812,9 @@ async def _end_call(db: AsyncSession, *, member_id: int, call_id: int) -> EndedC
                 call_id=call_id,
                 timeout_seconds=get_settings().chat_svc_turn_timeout_seconds,
             )
+    if state.failure_code:
+        # 사라진 run(RUN_GONE)은 정산이 영영 없다 — 기다리게 하지 않고 닫혔다고 답한다.
+        raise HTTPException(409, detail={"code": state.failure_code})
     if not state.completed:
         raise _settlement_unavailable()
     # Refresh after worker commits: the pre-wait identity map is stale.

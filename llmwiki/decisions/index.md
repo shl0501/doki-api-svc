@@ -41,3 +41,4 @@ backend2의 장기 아키텍처·제품 결정 기록(ADR)이다. 각 줄 설명
 - [ADR-0022 Atomic Credit Commerce](ADR-0022-credit-commerce.md) — 서버 상품 가격, lot 단위 무료 우선 소비·만료·환불, 멱등 구매 트랜잭션과 paid 쇼츠 서버 권한을 묶은 결정.
 
 - [ADR-0023 Account Content Locale](ADR-0023-account-content-locale.md) — 계정의 콘텐츠 언어를 저장하고 새 chat-svc 세션에만 전달하며 진행 중인 run은 유지하는 결정이다.
+- [ADR-0024 Resumable Video Call](ADR-0024-resumable-call.md) — finalize·포기 전의 통화는 이탈해도 active 로 남고 재진입이 같은 call_id·같은 run 으로 돌아가며 전사 조회와 정산이 가능하다는 결정이다.

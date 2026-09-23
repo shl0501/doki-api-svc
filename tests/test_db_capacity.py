@@ -306,5 +306,6 @@ def test_lease_covers_claim_attempt_drain_retry_and_cleanup():
     operation = settings.call_finalization_db_timeout_seconds
     cleanup = 2 * settings.db_cleanup_timeout_seconds  # close then invalidate fallback
     transaction = 2 * operation + cleanup  # session deadline, current command drain
-    assert attempt == 241.0
+    # 244 = 241 + RUN_NOT_FOUND 확인 GET 한 번(chat_svc_timeout_seconds)
+    assert attempt == 244.0
     assert w.lease_timeout_seconds(settings) >= attempt + 2 * transaction + operation + cleanup + 30
