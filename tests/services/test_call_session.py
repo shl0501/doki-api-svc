@@ -27,7 +27,7 @@ async def unbound(db):
             (await db.get(Character, identity.character_id)).character_uid
         ),
         "stage_uid": str(identity.stage_uid),
-        "body": {"voiceId": str(uuid.uuid4()), "userDisplayName": "original"},
+        "body": {"voiceId": str(uuid.uuid4()), "locale": "ko", "userDisplayName": "original"},
     }
     return f, identity, call, request
 

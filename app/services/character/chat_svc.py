@@ -21,6 +21,11 @@ from app.services.character.chat_svc_batch import (
     CanonicalGenerationResult,
     GenerationReference,
 )
+from app.services.character.voice_lookup import (
+    VoiceLanguageUnavailable,
+    pick_voice,
+    resolve_call_voice,
+)
 from app.services.common.db_work_budget import db_work_session
 
 logger = logging.getLogger(__name__)
@@ -475,11 +480,14 @@ async def ensure_run_for_call(member_id: int, ledger_character_id: int, characte
             chapter = await resolve_next_chapter(db, member_id, ledger_character_id)
             if chapter is None:
                 return None
-            character = await db.get(Character, ledger_character_id)
             member = await db.get(Member, member_id)
+            # 언어와 Voice 는 한 결정이다(ADR-0023). 언어 행이 없으면 여기서 409 가 올라간다
+            # — 통화 시작(`POST /calls`)이 먼저 걸렀어야 하지만 그 사이 어드민이 바꿨을 수 있다.
+            voice = await resolve_call_voice(
+                db, member_id=member_id, character_id=ledger_character_id
+            )
             body = {
-                "locale": member.content_locale,
-                "voiceId": str(character.voice_id) if character.voice_id else None,
+                **voice.session_fields(),
                 "userDisplayName": (member.nickname or "").strip() or (GUEST_DISPLAY_NAME if member.status == "guest" else None),
             }
             if chapter.carryover_from_run_id is not None:
@@ -501,28 +509,6 @@ async def ensure_run_for_call(member_id: int, ledger_character_id: int, characte
         AsyncSessionLocal, member_id=member_id, character_id=ledger_character_id,
         call_id=call_id, timeout_seconds=get_settings().chat_svc_turn_timeout_seconds,
     )
-
-
-async def _voice_id_for(character_id: int) -> str | None:
-    """캐릭터에 매핑된 voice-svc Voice UUID(`character.voice_id`)를 문자열로 읽는다.
-
-    미지정·조회 실패는 None — 세션은 음성 없이 열리고(자막 폴백) 통화 자체를
-    막지 않는다. 이 경로는 요청 세션 밖에서도 불리므로 별도 세션을 연다.
-    """
-    from sqlalchemy import select
-
-    from app.db.session import AsyncSessionLocal
-    from app.models.character.character import Character
-
-    try:
-        async with db_work_session(session_factory=AsyncSessionLocal) as db:
-            voice_id = await db.scalar(
-                select(Character.voice_id).where(Character.id == character_id)
-            )
-    except Exception:  # noqa: BLE001 — 매핑 조회 실패가 통화를 깨면 안 된다
-        logger.warning("voice_id.lookup_failed character=%s", character_id, exc_info=True)
-        return None
-    return str(voice_id) if voice_id is not None else None
 
 
 #: 게스트가 통화할 때 캐릭터가 부르는 이름.
@@ -579,6 +565,25 @@ async def _content_locale_for(member_id: int) -> str:
     if locale not in SUPPORTED_CONTENT_LOCALES:
         raise ValueError("member content locale is missing or invalid")
     return locale
+
+
+async def _voice_id_for(ledger_character_id: int, *, language: str) -> str | None:
+    """캐릭터 음성 묶음에서 그 언어의 voice-svc Voice UUID 를 고른다(ADR-0025).
+
+    언어 행이 없거나 묶음이 없으면 `VoiceLanguageUnavailable` — 통화는 열리지 않는다(409).
+    조회 자체가 죽는 인프라 실패만 삼켜 None(자막 폴백)으로 연다. 요청 세션 밖에서도
+    불리므로 별도 세션을 연다.
+    """
+    from app.db.session import AsyncSessionLocal
+
+    try:
+        async with db_work_session(session_factory=AsyncSessionLocal) as db:
+            return await pick_voice(db, character_id=ledger_character_id, language=language)
+    except VoiceLanguageUnavailable:
+        raise
+    except Exception:  # noqa: BLE001 — 매핑 조회 실패가 통화를 깨면 안 된다
+        logger.warning("voice_id.lookup_failed character=%s", ledger_character_id, exc_info=True)
+        return None
 
 
 async def _open_run(
@@ -647,9 +652,11 @@ async def _open_run(
         chapter = next_chapter.stage_uid
 
         # 조상은 게이트 챕터에만 실린다(`_next_chapter` 참조) — 통화에 실으면 저쪽이 400 이다.
+        # 언어는 계정 콘텐츠 언어(ADR-0023) 하나이고 Voice 는 그 언어로 고른다(ADR-0025).
+        locale = await _content_locale_for(member_id)
         session_body: dict[str, object] = {
-            "locale": await _content_locale_for(member_id),
-            "voiceId": await _voice_id_for(ledger_character_id),
+            "locale": locale,
+            "voiceId": await _voice_id_for(ledger_character_id, language=locale),
             "userDisplayName": await _display_name_for(member_id),
         }
         if next_chapter.carryover_from_run_id is not None:
@@ -659,9 +666,11 @@ async def _open_run(
             rest.session_path(str(character_uid), chapter),
             member_id=member_id,
             extra_headers={"Idempotency-Key": uuid.uuid4().hex},
-            # voiceId: 캐릭터→성우 매핑(`character.voice_id`, voice-svc Voice UUID)을 run에
-            # pin시킨다. 매핑의 정본은 우리 DB고, chat-svc는 이 값을 발화 접수(voice_id)에
-            # 그대로 나른다. None이면 그 run은 음성 없이(자막만) 돈다.
+            # voiceId·locale: 계정 콘텐츠 언어로 고른 voice-svc Voice UUID 와 그 언어(ADR-0025).
+            # 매핑의 정본은 우리 DB(`character_voice_language`)고, chat-svc는 둘 다 run에
+            # pin만 한다 — voiceId 는 발화 접수(voice_id)로 그대로 나르고 locale 은
+            # 콘텐츠 언어가 된다. 언어 행이 없으면 여기까지 오지 않는다(409).
+            # voiceId 가 None 인 것은 매핑 조회의 인프라 실패뿐이고 그 run 은 자막만 돈다.
             #
             # userDisplayName: 캐릭터가 이 사람을 부를 이름. 이것도 정본은 우리
             # DB(member.nickname)이고 chat-svc는 run에 pin만 한다. None이면 저쪽이
@@ -694,7 +703,7 @@ async def _open_run(
         if not await _register_run(member_id, ledger_character_id, run_id):
             return None
         return run_id
-    except HTTPException:
+    except (HTTPException, VoiceLanguageUnavailable):
         raise
     except Exception:  # noqa: BLE001
         logger.warning("%s.session_failed chapter=%s", prefix, chapter, exc_info=True)

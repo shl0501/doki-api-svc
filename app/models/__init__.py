@@ -35,6 +35,7 @@ from app.models.member.member_consent import MemberConsent, MemberConsentHistory
 from app.models.member.action_consent import ActionConsent
 from app.models.character.character_stage_intro_page import CharacterStageIntroPage
 from app.models.character.character_stage_intro_panel import CharacterStageIntroPanel
+from app.models.character.character_voice import CharacterVoice, CharacterVoiceLanguage
 from app.models.observability.event_log import EventLog
 from app.models.outbox_event import OutboxEvent
 from app.models.terms.terms_document import TermsDocument
@@ -94,6 +95,9 @@ __all__ = [
     "MemberConsentHistory",
     "ActionConsent",
     "CharacterStageIntroPage",
+    "CharacterStageIntroPanel",
+    "CharacterVoice",
+    "CharacterVoiceLanguage",
     "EventLog",
     "TermsDocument",
     "MemberSocialAuth",

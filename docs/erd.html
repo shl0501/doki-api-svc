@@ -277,7 +277,7 @@ a { color: var(--accent); }
     <div class="tname">character <span class="status s-new">컬럼 추가</span></div>
     <ul class="cols">
       <li class="pk"><span class="cname">id</span><span class="ctype">BIGINT PK</span></li>
-      <li><span class="cname">voice_id</span><span class="ctype">UUID NULL — voice-svc Voice UUID(FK 없음, 060; NULL=자막 폴백)</span></li>
+      <li><span class="cname">voice_id</span><span class="ctype">BIGINT NULL FK → character_voice.id (093, ADR-0025) — 언어별 voice-svc Voice UUID 묶음. NULL이거나 계정 콘텐츠 언어 행이 없으면 위임 통화는 409</span></li>
       <li><span class="cname">name</span><span class="ctype">VARCHAR(255)</span></li>
       <li><span class="cname">handle</span><span class="ctype">VARCHAR(100) UNIQUE</span></li>
       <li><span class="cname">total_follower</span><span class="ctype">INT — 비정규 카운트</span></li>
@@ -641,7 +641,7 @@ a { color: var(--accent); }
     <p class="tnote"><code>/videos/{filename}</code>·<code>/audio/{filename}</code> 서빙의 물리 파일 원천.</p>
   </div>
 
-  <!-- voice 표는 060 에서 지웠다 — character.voice_id 가 voice-svc Voice UUID 를 직접 든다. -->
+  <!-- voice 표는 060 에서 지웠다. 093 부터는 character_voice(id, name) + character_voice_language(character_voice_id FK, language, voice_id UUID, UNIQUE(묶음, 언어)) 가 캐릭터 음성 묶음이고 character.voice_id 가 그 묶음을 가리킨다(ADR-0025). -->
 </div>
 
 <!-- ═══════ 7. 프로필 갤러리 ═══════ -->

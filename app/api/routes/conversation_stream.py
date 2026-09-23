@@ -17,6 +17,7 @@ from app.api.schemas.chat_stream import ChatStreamRequest, OpeningStreamRequest
 from app.config import get_settings
 from app.db.session import AsyncSessionLocal
 from app.services.character import chat_svc
+from app.services.character.voice_lookup import VoiceLanguageUnavailable
 from app.services.common import admission_phases
 from app.services.common import command_stages
 from app.services.chat_stream.capacity import (
@@ -1063,6 +1064,9 @@ async def stream_message(
                     "CHAT_STREAM_UNAVAILABLE",
                     retryable=True,
                 ) from exc
+            except VoiceLanguageUnavailable as exc:
+                await _delete_unbound_turn(binding.turn_id)
+                raise exc.http_error() from None
             except BaseException:
                 await _delete_unbound_turn(binding.turn_id)
                 raise
@@ -1177,6 +1181,8 @@ async def stream_opening(
                 "CHAT_STREAM_UNAVAILABLE",
                 retryable=True,
             ) from exc
+        except VoiceLanguageUnavailable as exc:
+            raise exc.http_error() from None
         if not run_id:
             raise _coded_error(
                 status.HTTP_502_BAD_GATEWAY,

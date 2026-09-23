@@ -27,6 +27,7 @@ from app.services.character.availability import call_allowed
 from app.services.character import media as media_service
 from app.services.character.chat_svc import free_chat_turn_count
 from app.services.character.relationship import get_stage
+from app.services.character.voice_lookup import VoiceLanguageUnavailable, resolve_call_voice
 from app.services.common.cursor import decode_cursor
 from app.services.conversation import (
     end_call,
@@ -150,6 +151,14 @@ async def start(
             status_code=status.HTTP_409_CONFLICT,
             detail="아직 통화를 준비 중인 캐릭터입니다.",
         )
+    # 회원 언어의 Voice 가 없으면 통화를 열지 않는다(ADR-0025). 첫 턴에서 터지게 두지 않고
+    # 통화 행을 만들기 전에(이어하기 재진입도 포함) 거절한다. chat-svc 에 위임하는 캐릭터만
+    # voice-svc 를 쓴다.
+    if await db.scalar(select(Character.chat_enabled).where(Character.id == character_id)):
+        try:
+            await resolve_call_voice(db, member_id=member_id, character_id=character_id)
+        except VoiceLanguageUnavailable as exc:
+            raise exc.http_error() from None
     started = await start_or_resume_call(
         db, member_id=member_id, character_id=character_id
     )

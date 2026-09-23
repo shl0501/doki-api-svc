@@ -9,7 +9,9 @@
 -- 시점 주의 : 앞부분 ERD v2 DDL은 009 시점 스냅샷에 멈춰 있고, 뒤쪽에는 059 이후 일부
 --             마이그레이션 addendum만 덧붙어 있다. 아래 `voice` 표와 `character.voice_id
 --             BIGINT NOT NULL` FK는 옛 모양이다 — `voice` 표는 060_character_voice_uuid에서
---             지워졌고 `character.voice_id`는 nullable UUID(FK·인덱스 없음, ADR-0018)다.
+--             지워졌고, 093_character_voice_language부터 `character.voice_id`는 nullable
+--             BIGINT FK → `character_voice`(묶음)이며 언어별 voice-svc Voice UUID는
+--             `character_voice_language`에 있다(ADR-0025).
 --             현재 컬럼은 app/models/와 alembic 마이그레이션을 본다.
 -- 순환 FK   : chatting_room.last_chatting_id ↔ chatting_history.chatting_room_id가
 --             상호 참조하므로 이 파일을 그대로 실행하려면 둘 중 하나의 FK를

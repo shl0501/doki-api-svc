@@ -9,6 +9,7 @@ from sqlalchemy import select
 
 from app.models.character.character import Character
 from app.models.character.character_stage import CharacterStage
+from app.models.character.character_voice import CharacterVoice, CharacterVoiceLanguage
 from app.models.chatting.chatting_history import ChattingHistory
 from app.models.chatting.chatting_room import ChattingRoom
 from app.models.chatting.chat_stream_turn import ChatStreamTurn
@@ -35,11 +36,22 @@ def _cursor_payload(cursor):
     return json.loads(base64.urlsafe_b64decode(cursor.encode() + b"=="))
 
 
-async def _room(db):
-    db.add(Member(id=1, status="active"))
+KO_VOICE = "61a12029-bc92-4753-97b5-1eb3c71b962c"
+
+
+async def _room(db, *, locale: str = "ko", voice_languages: tuple[str, ...] = ("ko",)):
+    db.add(Member(id=1, status="active", content_locale=locale))
+    # 위임 캐릭터의 통화는 계정 콘텐츠 언어의 Voice 가 있어야 열린다(ADR-0025).
+    db.add(CharacterVoice(id=1, name="vivian_ai"))
+    db.add_all(
+        [
+            CharacterVoiceLanguage(character_voice_id=1, language=tag, voice_id=UUID(KO_VOICE))
+            for tag in voice_languages
+        ]
+    )
     db.add(
         Character(
-            id=1, name="Vivian", handle="vivian_ai", chat_enabled=True
+            id=1, name="Vivian", handle="vivian_ai", chat_enabled=True, voice_id=1
         )
     )
     db.add(MemberCharacter(id=1, member_id=1, character_id=1))
@@ -1437,3 +1449,39 @@ async def test_conversations_list_exposes_active_call_for_resume(client, db):
     await db.commit()
     rows = (await client.get("/api/v1/conversations", headers=_auth(1))).json()["conversations"]
     assert rows[0]["active_call"] is None
+
+# ---------------- 통화 시작의 언어별 Voice 게이트(ADR-0025) ----------------
+async def test_call_start_rejects_when_the_member_language_has_no_voice(client, db):
+    await _room(db, locale="en", voice_languages=("ko",))
+
+    response = await client.post("/api/v1/conversations/1/calls", headers=_auth(1))
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == {
+        "code": "VOICE_LANGUAGE_NOT_AVAILABLE",
+        "retryable": False,
+        "locale": "en",
+        "available": ["ko"],
+    }
+    # 통화 행을 만들기 전에 거절한다 — 첫 턴에서 터지는 통화를 남기지 않는다.
+    assert await db.scalar(select(VideoChatting)) is None
+
+
+async def test_call_start_opens_when_the_member_language_has_a_voice(client, db):
+    await _room(db, locale="en", voice_languages=("ko", "en"))
+
+    response = await client.post("/api/v1/conversations/1/calls", headers=_auth(1))
+
+    assert response.status_code == 201
+
+
+async def test_call_start_ignores_voices_for_characters_not_delegated_to_chat(client, db):
+    """chat-svc 에 위임하지 않는 캐릭터는 voice-svc 를 쓰지 않으므로 묶음이 없어도 통화가 열린다."""
+    await _room(db, locale="en", voice_languages=("ko",))
+    character = await db.get(Character, 1)
+    character.chat_enabled = False
+    await db.flush()
+
+    response = await client.post("/api/v1/conversations/1/calls", headers=_auth(1))
+
+    assert response.status_code == 201

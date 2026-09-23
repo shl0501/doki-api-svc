@@ -833,9 +833,7 @@ async def test_ensure_run_uses_uid_paths_stage_uid_and_trusted_user_header(
         ),
     )
     voice_id = "61a12029-bc92-4753-97b5-1eb3c71b962c"
-    monkeypatch.setattr(
-        chat_svc, "_voice_id_for", lambda character_id: _async_value(voice_id)
-    )
+    monkeypatch.setattr(chat_svc, "_voice_id_for", lambda *a, **k: _async_value(voice_id))
     monkeypatch.setattr(chat_svc, "_display_name_for", lambda member_id: _async_value("김도키"))
     monkeypatch.setattr(chat_svc, "_register_run", lambda *args: _async_value(True))
     # 어느 챕터를 열지와 어느 run 을 이어받을지는 우리가 정한다(ADR-0017). 그 계산은
@@ -862,10 +860,11 @@ async def test_ensure_run_uses_uid_paths_stage_uid_and_trusted_user_header(
     idempotency_key = session_request.headers["Idempotency-Key"]
     assert len(idempotency_key) == 32
     assert all(character in "0123456789abcdef" for character in idempotency_key)
+    # 회원 언어로 고른 Voice 와 그 언어를 함께 pin 한다(ADR-0023).
     assert json.loads(session_request.content) == {
         "voiceId": voice_id,
-        "userDisplayName": "김도키",
         "locale": "ko",
+        "userDisplayName": "김도키",
     }
     for metadata in (character_slug, stage_slug):
         if metadata:
@@ -913,7 +912,7 @@ async def test_uid_failures_do_not_retry_with_slug_or_ledger_id(
         return httpx.Response(status_code)
 
     _install_chat_client(monkeypatch, handler)
-    monkeypatch.setattr(chat_svc, "_voice_id_for", lambda character_id: _async_value(None))
+    monkeypatch.setattr(chat_svc, "_voice_id_for", lambda *a, **k: _async_value(None))
     monkeypatch.setattr(
         chat_svc,
         "_display_name_for",

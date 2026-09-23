@@ -48,6 +48,7 @@ from app.services.character_chat.segmentation import split_reply
 from app.services.conversation.last_chatting import advance_last_chatting
 from app.services.observability import events
 from app.services.character import chat_svc, relationship
+from app.services.character.voice_lookup import VoiceLanguageUnavailable
 from app.services.tts import synthesize_reply
 
 logger = logging.getLogger(__name__)
@@ -311,14 +312,17 @@ async def send_message(
         from app.services.conversation import finalization
         admitted_call_id = await finalization.capture_admitted_call(db, member_id=member_id, character_id=character.id)
         await db.commit()
-        if admitted_call_id is not None:
-            run_id = await chat_svc.ensure_run_for_call(
-                member_id, character.id, character.character_uid, admitted_call_id
-            )
-        else:
-            run_id = await chat_svc.ensure_run(
-                member_id, character.id, character.character_uid
-            )
+        try:
+            if admitted_call_id is not None:
+                run_id = await chat_svc.ensure_run_for_call(
+                    member_id, character.id, character.character_uid, admitted_call_id
+                )
+            else:
+                run_id = await chat_svc.ensure_run(
+                    member_id, character.id, character.character_uid
+                )
+        except VoiceLanguageUnavailable as exc:
+            raise exc.http_error() from None
         if not run_id:
             raise _delegation_unavailable(
                 room_id=room.id, character_id=character.id, reason="ensure_run"

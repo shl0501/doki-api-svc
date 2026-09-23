@@ -57,7 +57,8 @@ def test_preflight_fails_before_schema_changes(migration_db,corrupt_sql):
     assert _rows(migration_db,"SELECT count(*) AS n FROM information_schema.columns WHERE table_name='character_stage' AND column_name='stage_uid'")[0]['n']==0
 
 def test_fresh_schema_and_current_seed_roundtrip(migration_db):
-    _upgrade(NEW)
+    # 번들은 head 리비전(093, `character.voice_id` BIGINT FK + 음성 묶음 표)을 전제한다.
+    _upgrade("head")
     import scripts.seed as seed
     from app.config import get_settings
     engine=create_engine(get_settings().database_url_sync)
@@ -72,6 +73,8 @@ def test_fresh_schema_and_current_seed_roundtrip(migration_db):
     assert _rows(migration_db,'SELECT count(*) AS n FROM character_stage')[0]['n']==26
     assert _rows(migration_db,'SELECT count(*) AS n FROM character_clip')[0]['n']==1059
     assert _rows(migration_db,'SELECT count(*) AS n FROM member_stage_settlement')[0]['n']==0
+    # 캐릭터마다 음성 묶음 하나와 ko 행 하나(ADR-0025).
+    assert _rows(migration_db,"SELECT count(*) AS n FROM character c JOIN character_voice v ON v.id=c.voice_id JOIN character_voice_language l ON l.character_voice_id=v.id AND l.language='ko'")[0]['n']==7
 
 
 def test_migrated_schema_matches_runtime_metadata(migration_db):

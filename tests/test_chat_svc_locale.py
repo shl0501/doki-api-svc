@@ -42,7 +42,7 @@ async def transport(monkeypatch, db_session_factory):
     monkeypatch.setattr(chat_svc, 'await_finalize', lambda *a: value(True))
     monkeypatch.setattr(chat_svc, '_register_run', lambda *a: value(True))
     monkeypatch.setattr(chat_svc, '_is_usable', lambda *a: value(True))
-    monkeypatch.setattr(chat_svc, '_voice_id_for', lambda *a: value(None))
+    monkeypatch.setattr(chat_svc, '_voice_id_for', lambda *a, **k: value(None))
     monkeypatch.setattr(chat_svc, '_display_name_for', lambda *a: value('Tester'))
     monkeypatch.setattr(
         chat_svc, '_next_chapter',
@@ -155,6 +155,13 @@ async def test_call_creation_pins_locale_before_dispatch(db_session_factory, mon
         _, identity, call, request = await unbound(db)
         member = await db.get(Member, identity.member_id)
         member.content_locale = 'en'
+        # 위임 통화는 그 언어의 Voice 가 있어야 세션 요청을 고정한다(ADR-0025).
+        from uuid import uuid4
+        from app.models import Character, CharacterVoice, CharacterVoiceLanguage
+        bundle = CharacterVoice(name='b', languages=[CharacterVoiceLanguage(language='en', voice_id=uuid4())])
+        db.add(bundle)
+        await db.flush()
+        (await db.get(Character, identity.character_id)).voice_id = bundle.id
         await db.commit()
 
     async def ready(*args, **kwargs):

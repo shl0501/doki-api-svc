@@ -21,9 +21,13 @@ source_refs:
     path: "llmwiki/raw/2026-07-09-backend2-reconstruction-and-phase-a.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-09-21"
+updated_at: "2026-09-23"
 ---
 # LLMWiki Maintenance Log
+
+## 2026-09-23 — Character Voice per Member Language
+
+- 사용자 결정을 [원문 근거](raw/2026-09-23-character-voice-language.md)로 캡처하고 [ADR-0025](decisions/ADR-0025-character-voice-language.md)에 합성했다. [ADR-0018](decisions/ADR-0018-character-voice-id-uuid.md)을 `superseded`로 내리고 루트 라우팅·decisions·raw 카탈로그를 갱신했다.
 
 ## 2026-09-20 — Reply Suggestions
 

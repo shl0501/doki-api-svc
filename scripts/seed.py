@@ -85,6 +85,8 @@ DEV_MEDIA_REVIEW_REMOVED_SHORTS_IDS = frozenset(
 #: 넣는다. 실제 삽입 순서는 여기 적힌 순서가 아니라 reflect 한 FK 의존성 순으로 정해진다.
 #: 약관(terms_document)은 여기 넣지 않는다 — AUTHORED_TABLES 참고.
 SEED_TABLES = [
+    "character_voice",
+    "character_voice_language",
     "character",
     "character_stage",
     "character_stage_intro_page",
