@@ -23,7 +23,7 @@ related_docs:
   - "../raw/2026-09-22-account-content-locale.md"
 verification: "corroborated"
 created_at: "2026-09-22"
-updated_at: "2026-09-22"
+updated_at: "2026-09-23"
 ---
 # Context
 
@@ -52,4 +52,4 @@ updated_at: "2026-09-22"
 
 ## Main Integration
 
-기존 preferred_locale(ko-KR/en-US)는 UI 언어다. 같은 preferences endpoint에서 content_locale 또는 preferred_locale 중 한 필드만 받아 각각 저장한다. 일반 대화는 새 session 요청에, 통화는 최초 durable session_request에 콘텐츠 언어를 고정한다. 저장된 통화 요청과 기존 run은 이후 설정 변경으로 다시 쓰지 않는다. 통화 생성 작업자의 LOCALE_NOT_AVAILABLE도 관찰 요청에 409로 전달한다.
+기존 preferred_locale은 UI 언어이며 `ko-KR | en-US | ja-JP`를 허용한다. 같은 preferences endpoint에서 content_locale 또는 preferred_locale 중 한 필드만 받아 각각 저장한다. 일반 대화는 새 session 요청에, 통화는 최초 durable session_request에 콘텐츠 언어를 고정한다. 저장된 통화 요청과 기존 run은 이후 설정 변경으로 다시 쓰지 않는다. 통화 생성 작업자의 LOCALE_NOT_AVAILABLE도 관찰 요청에 409로 전달한다.

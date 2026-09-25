@@ -210,9 +210,11 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     assert action_consent["down_revision"] == content_locale["revision"]
     terms_localization = _migration("091_terms_localization.py")
     consent_region = _migration("092_consent_document_region.py")
+    preferred_locale_ja = _migration("093_member_preferred_locale_ja.py")
     assert terms_localization["down_revision"] == action_consent["revision"]
     assert consent_region["down_revision"] == terms_localization["revision"]
-    assert _heads() == [consent_region["revision"]]
+    assert preferred_locale_ja["down_revision"] == consent_region["revision"]
+    assert _heads() == [preferred_locale_ja["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 
