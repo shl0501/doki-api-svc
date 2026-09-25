@@ -337,6 +337,12 @@ LLM maintenance session의 연속성 기준이다. 최근 entry만 유지하고 
 
 - [ADR-0023](decisions/ADR-0023-account-content-locale.md)에 계정 콘텐츠 언어 저장과 기존 UI 언어 설정의 공존을 기록했다.
 
+## 2026-09-23 — Japanese UI Locale
+
+- 사용자 요청에 따라 `preferred_locale`에 `ja-JP`를 추가하고 웹·iOS·Android의 회원가입 및 설정에서 일본어 UI를 선택할 수 있도록 확장했다.
+- [ADR-0023](decisions/ADR-0023-account-content-locale.md)과 ERD·DDL 문서를 실제 허용값에 맞췄다.
+- 일본어 약관 원문은 아직 발행되지 않았으므로 한국어 약관으로 묵시 대체하지 않고 동의를 차단한다.
+
 ## 2026-09-22 — Resumable video call (ADR-0024)
 
 - 사용자 결정을 [raw source](raw/2026-09-22-resumable-call.md)에 기록하고 [ADR-0024](decisions/ADR-0024-resumable-call.md)으로 합성했다. 2026-08-31 "재진입은 새 도전"과 2026-09-07 "이어하기 미추가"를 대체한다. 설계 `docs/superpowers/specs/2026-09-22-resumable-call-design.md`, 계획 `docs/superpowers/plans/2026-09-22-resumable-call.md`.
