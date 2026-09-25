@@ -19,6 +19,9 @@ async def create_action(
     icon: str | None,
     description: str | None,
     sort_order: int | None,
+    access_tier: str = "free",
+    audience_rating: str = "ALL",
+    action_category: str | None = None,
 ) -> CharacterAction:
     """S3에 올라간 행동 영상을 media/file_store로 등록하고 character_action 행을 만든다.
 
@@ -45,6 +48,9 @@ async def create_action(
         icon=icon,
         description=description,
         sort_order=sort_order,
+        access_tier=access_tier,
+        audience_rating=audience_rating,
+        action_category=action_category,
     )
     db.add(action)
     await db.flush()

@@ -621,6 +621,18 @@ ALTER TABLE chatting_history ADD CONSTRAINT ck_chatting_history_stream_reference
 
 -- 062 stage consolidation: current definitions; preceding DDL is historical.
 
+-- 093 special-action content flags: legacy actions remain alongside character_clip.
+ALTER TABLE character_action
+	ADD COLUMN access_tier VARCHAR(20) DEFAULT 'free' NOT NULL,
+	ADD COLUMN audience_rating VARCHAR(10) DEFAULT 'ALL' NOT NULL,
+	ADD COLUMN action_category VARCHAR(20),
+	ADD CONSTRAINT ck_character_action_access_tier
+		CHECK (access_tier IN ('free','paid')),
+	ADD CONSTRAINT ck_character_action_audience_rating
+		CHECK (audience_rating IN ('ALL','ADULT')),
+	ADD CONSTRAINT ck_character_action_action_category
+		CHECK (action_category IN ('aegyo','touch','sexy','private'));
+
 CREATE TABLE character_stage (
 	id BIGSERIAL NOT NULL,
 	stage_uid UUID NOT NULL,
@@ -665,11 +677,17 @@ CREATE TABLE character_clip (
 	description TEXT,
 	mood VARCHAR(20),
 	status VARCHAR(20) DEFAULT 'draft' NOT NULL,
+	access_tier VARCHAR(20) DEFAULT 'free' NOT NULL,
+	audience_rating VARCHAR(10) DEFAULT 'ALL' NOT NULL,
+	action_category VARCHAR(20),
 	source VARCHAR(30),
 	meta JSONB,
 	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
 	PRIMARY KEY (id),
 	CONSTRAINT uq_character_clip_key_generation UNIQUE (character_stage_id, clip_key, generation),
+	CONSTRAINT ck_character_clip_access_tier CHECK (access_tier IN ('free','paid')),
+	CONSTRAINT ck_character_clip_audience_rating CHECK (audience_rating IN ('ALL','ADULT')),
+	CONSTRAINT ck_character_clip_action_category CHECK (action_category IN ('aegyo','touch','sexy','private')),
 	FOREIGN KEY(character_stage_id) REFERENCES character_stage (id) ON DELETE RESTRICT,
 	FOREIGN KEY(media_id) REFERENCES media (id) ON DELETE CASCADE
 )

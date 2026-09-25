@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any, Optional
 from sqlalchemy import (
     JSON,
     BigInteger,
+    CheckConstraint,
     DateTime,
     ForeignKey,
     Index,
@@ -19,6 +20,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.sql import func
 
 from app.db.base import Base
+from app.models.media.access_tier import ContentAccessTier
 
 if TYPE_CHECKING:
     from app.models.character.character_stage import CharacterStage
@@ -123,6 +125,18 @@ class CharacterClip(Base):
         ),
 
         Index("ix_character_clip_stage_status", "character_stage_id", "status"),
+        CheckConstraint(
+            "access_tier IN ('free','paid')",
+            name="ck_character_clip_access_tier",
+        ),
+        CheckConstraint(
+            "audience_rating IN ('ALL','ADULT')",
+            name="ck_character_clip_audience_rating",
+        ),
+        CheckConstraint(
+            "action_category IN ('aegyo','touch','sexy','private')",
+            name="ck_character_clip_action_category",
+        ),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
@@ -148,6 +162,19 @@ class CharacterClip(Base):
     status: Mapped[str] = mapped_column(
         String(20), nullable=False, default=ClipStatus.DRAFT, server_default=ClipStatus.DRAFT
     )
+    # 클립별 유료 표시. 실제 가격·구매 권한·URL 보호는 후속 commerce 범위다.
+    access_tier: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        default=ContentAccessTier.DEFAULT,
+        server_default=ContentAccessTier.DEFAULT,
+    )
+    # 클립별 성인 콘텐츠 표시. 현재 접근 제어의 정본은 character.audience_rating이다.
+    audience_rating: Mapped[str] = mapped_column(
+        String(10), nullable=False, default="ALL", server_default="ALL"
+    )
+    # 특별행동 4개 섹터. 일반 통화 클립이나 아직 분류 전인 자산은 NULL이다.
+    action_category: Mapped[Optional[str]] = mapped_column(String(20))
     # 'pipeline' | 'manual'
     source: Mapped[Optional[str]] = mapped_column(String(30))
     # 생성 계보(motion_prompt·reference_image·category·group·tier·valence·model·loop_score 등).

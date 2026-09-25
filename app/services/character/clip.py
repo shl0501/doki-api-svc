@@ -21,6 +21,7 @@ from app.models.character.character_clip_slot import CharacterClipSlot
 from app.models.character.character_clip_trigger import CharacterClipTrigger
 from app.models.media.file_store import FileStore
 from app.models.media.media import Media
+from app.models.media.access_tier import ContentAccessTier
 from app.services import storage
 
 #: 립싱크 세그먼트 세트를 가리키는 variant. 값은 manifest.json 의 key 다.
@@ -61,6 +62,9 @@ async def register_clip(
     description: str | None = None,
     mood: str | None = None,
     status: str = ClipStatus.DRAFT,
+    access_tier: str | None = None,
+    audience_rating: str | None = None,
+    action_category: str | None = None,
     source: str | None = None,
     meta: dict[str, Any] | None = None,
     width: int | None = None,
@@ -92,7 +96,8 @@ async def register_clip(
         )
     )
 
-    if clip is None:
+    is_new = clip is None
+    if is_new:
         media = Media(media_type="video" if is_video else "image", status="ready")
         db.add(media)
         await db.flush()
@@ -110,6 +115,17 @@ async def register_clip(
     clip.description = description
     clip.mood = mood
     clip.status = status
+    # 재업로드가 운영자의 유료·성인 분류를 풀지 않게, 생략한 값은 보존한다.
+    if access_tier is not None:
+        clip.access_tier = access_tier
+    elif is_new:
+        clip.access_tier = ContentAccessTier.DEFAULT
+    if audience_rating is not None:
+        clip.audience_rating = audience_rating
+    elif is_new:
+        clip.audience_rating = "ALL"
+    if action_category is not None:
+        clip.action_category = action_category
     clip.source = source
     clip.meta = meta
 
@@ -357,6 +373,9 @@ async def _load_call_clips(
                 "title": clip.title,
                 "description": clip.description,
                 "mood": clip.mood,
+                "access_tier": clip.access_tier,
+                "audience_rating": clip.audience_rating,
+                "action_category": clip.action_category,
                 "triggers": triggers,
             }
             if slot.play_type == ClipPlayType.IDLE:

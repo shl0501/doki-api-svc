@@ -23,7 +23,7 @@ related_docs:
   - "../decisions/ADR-0022-credit-commerce.md"
 verification: "corroborated"
 created_at: "2026-09-18"
-updated_at: "2026-09-18"
+updated_at: "2026-09-23"
 review_after: "2027-03-18"
 ---
 # Credit Commerce Domain
@@ -75,3 +75,7 @@ revoked 처리한다.
 무료 쇼츠는 기존처럼 URL을 응답한다. paid 쇼츠는 활성 entitlement가 있을 때만 원본과
 재생 variants를 응답한다. 썸네일과 상품 메타데이터는 잠긴 상태에서도 노출할 수 있다.
 primary 상품이 빠진 paid 쇼츠는 fail-closed로 URL을 숨긴다.
+
+`character_clip.access_tier`와 레거시 `character_action.access_tier`는 현재 표시 메타데이터일
+뿐이다. 특별행동 영상에는 아직 `product`·구매 snapshot·entitlement가 연결되지 않았으므로,
+`paid`를 가격이나 소유 권한의 정본으로 사용하지 않는다.
