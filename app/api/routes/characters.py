@@ -3,12 +3,21 @@ import random
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.api.deps import get_member_id_allow_dev, get_optional_member_id
+from app.api.deps import (
+    get_member_id_allow_dev,
+    get_optional_member_id,
+    get_required_member_id,
+)
 from app.api.content_access import require_character
-from app.api.schemas.action import CharacterActionItem, CharacterActionListResponse
+from app.api.schemas.action import (
+    CharacterActionItem,
+    CharacterActionListResponse,
+    SpecialClipPurchaseRequest,
+    SpecialClipPurchaseResponse,
+)
 from app.api.schemas.call_video import CallVideosResponse
 from app.api.schemas.character import CallStageOption, CharacterProfileResponse
 from app.api.schemas.chapter import ChapterItem, CharacterChaptersResponse
@@ -22,6 +31,7 @@ from app.api.schemas.conversation import (
 )
 from app.db.session import get_db
 from app.models.character.character_clip import ClipStage
+from app.models.character.character_clip import ClipPlayType
 from app.models.character.character import Character
 from app.models.character.character_photo import PhotoAccessTier
 from app.services import storage
@@ -47,7 +57,22 @@ from app.services.observability import events
 #: 클립 선택 판단을 모아 보는 채널(dokilabs.ai). clip_picker 와 같은 곳에 남긴다.
 _decision = logging.getLogger("dokilabs.ai")
 from app.services.common.cursor import decode_cursor
-from app.services.content_access import viewer_is_adult
+from app.services.content_access import (
+    ContentAccessDenied,
+    audience_lock_reason,
+    require_audience_access,
+    viewer_is_adult,
+)
+from app.services.credit.ledger import InsufficientCredit
+from app.services.credit.special_clip import (
+    SpecialClipCommerceError,
+    get_special_clip_asset,
+    member_special_clip_entitlements,
+    purchase_special_clip,
+    special_clip_price,
+    special_clip_storage_key,
+)
+from app.api.content_access import access_denied
 
 router = APIRouter(prefix="/api/v1", tags=["characters"])
 
@@ -171,23 +196,46 @@ async def character_actions(
     """캐릭터 고유 행동(유저 클릭 발동). 활성 행동만 순서대로 반환(ADR-0013)."""
     await require_character(db, character_id=character_id, member_id=member_id)
     rows = await action_service.list_actions(db, character_id, active_only=True)
-    items = [
-        CharacterActionItem(
-            id=a.id,
-            label=a.label,
-            icon=a.icon,
-            description=a.description,
-            sort_order=a.sort_order,
-            is_active=a.is_active,
-            url=storage.public_url(key),
-            asset_id=storage.asset_id_from_key(key),
-            category=a.action_category,
-            access_tier=a.access_tier,
-            audience_rating=a.audience_rating,
-            action_category=a.action_category,
+    _, owned_actions = await member_special_clip_entitlements(
+        db,
+        member_id=member_id,
+        clip_ids=[],
+        action_ids=[action.id for action, _ in rows],
+    )
+    price = (
+        await special_clip_price(db)
+        if any(action.access_tier == "paid" for action, _ in rows)
+        else None
+    )
+    items = []
+    for action, key in rows:
+        owned = action.access_tier != "paid" or action.id in owned_actions
+        reason = await audience_lock_reason(
+            db, audience_rating=action.audience_rating, member_id=member_id
         )
-        for a, key in rows
-    ]
+        if reason is None and not owned:
+            reason = "purchase_required"
+        items.append(
+            CharacterActionItem(
+                id=action.id,
+                label=action.label,
+                icon=action.icon,
+                description=action.description,
+                sort_order=action.sort_order,
+                is_active=action.is_active,
+                url=None if reason else storage.public_url(key),
+                asset_id=storage.asset_id_from_key(key),
+                asset_ref=f"action:{action.id}",
+                category=action.action_category,
+                access_tier=action.access_tier,
+                audience_rating=action.audience_rating,
+                action_category=action.action_category,
+                locked=reason is not None,
+                lock_reason=reason,
+                owned=owned,
+                credit_price=price if action.access_tier == "paid" else None,
+            )
+        )
     return CharacterActionListResponse(
         character_id=character_id, actions=items, count=len(items)
     )
@@ -499,34 +547,83 @@ async def special_clips(
         await get_stage(db, member_id=member_id, character_id=character_id),
         ClipStage.DEFAULT,
     )
-    data = await clip_service.call_clips(db, character_id, stage=resolved)
-    items: list[CharacterActionItem] = []
+    resolved = await clip_service.resolve_stage(db, character_id, resolved)
+    clip_rows = await clip_service.list_clips(
+        db, character_id, status="live", stage=resolved
+    )
+    clip_candidates = []
     seen: set[str] = set()
-    for c in [*data["followup"], *data["reaction"], *data["action"]]:
-        key = c["clip_key"]
+    for clip, file_store in clip_rows:
+        key = clip.clip_key
         if key in seen or clip_taxonomy.mode(key) != "special":
             continue
+        slots = [
+            slot
+            for slot in clip.slots
+            if slot.is_active
+            and slot.play_type
+            in {ClipPlayType.FOLLOWUP, ClipPlayType.REACTION, ClipPlayType.ACTION}
+        ]
+        if not slots:
+            continue
         seen.add(key)
-        items.append(
-            CharacterActionItem(
-                id=len(items) + 1,
-                label=c.get("title") or key,
-                icon=c.get("icon"),
-                description=c.get("description"),
-                url=c["url"],
-                asset_id=key,
-                clip_key=key,
-                category=c.get("action_category"),
-                access_tier=c.get("access_tier", "free"),
-                audience_rating=c.get("audience_rating", "ALL"),
-                action_category=c.get("action_category"),
-            )
+        action_slot = next(
+            (slot for slot in slots if slot.play_type == ClipPlayType.ACTION), slots[0]
         )
+        clip_candidates.append((clip, file_store.key, action_slot))
+
     # stage가 없던 구 character_action도 특별행동 시트에 함께 싣는다. 이 자산은 모든
     # stage에서 쓸 수 있는 공용 행동이고, 음수 id로 신규 clip의 화면용 순번과 충돌을 피한다.
     legacy_rows = await action_service.list_actions(db, character_id, active_only=True)
+
+    owned_clips, owned_actions = await member_special_clip_entitlements(
+        db,
+        member_id=member_id,
+        clip_ids=[clip.id for clip, _, _ in clip_candidates],
+        action_ids=[action.id for action, _ in legacy_rows],
+    )
+    has_paid = any(clip.access_tier == "paid" for clip, _, _ in clip_candidates) or any(
+        action.access_tier == "paid" for action, _ in legacy_rows
+    )
+    price = await special_clip_price(db) if has_paid else None
+    items: list[CharacterActionItem] = []
+
+    for clip, storage_key, slot in clip_candidates:
+        owned = clip.access_tier != "paid" or clip.id in owned_clips
+        reason = await audience_lock_reason(
+            db, audience_rating=clip.audience_rating, member_id=member_id
+        )
+        if reason is None and not owned:
+            reason = "purchase_required"
+        items.append(
+            CharacterActionItem(
+                id=clip.id,
+                label=clip.title or slot.label or clip.clip_key,
+                icon=slot.icon,
+                description=clip.description,
+                url=None if reason else storage.public_url(storage_key),
+                asset_id=clip.clip_key,
+                clip_key=clip.clip_key,
+                asset_ref=f"clip:{clip.id}",
+                category=clip.action_category,
+                access_tier=clip.access_tier,
+                audience_rating=clip.audience_rating,
+                action_category=clip.action_category,
+                locked=reason is not None,
+                lock_reason=reason,
+                owned=owned,
+                credit_price=price if clip.access_tier == "paid" else None,
+            )
+        )
+
     for action, storage_key in legacy_rows:
         asset_id = storage.asset_id_from_key(storage_key)
+        owned = action.access_tier != "paid" or action.id in owned_actions
+        reason = await audience_lock_reason(
+            db, audience_rating=action.audience_rating, member_id=member_id
+        )
+        if reason is None and not owned:
+            reason = "purchase_required"
         items.append(
             CharacterActionItem(
                 id=-action.id,
@@ -534,13 +631,101 @@ async def special_clips(
                 icon=action.icon,
                 description=action.description,
                 is_active=action.is_active,
-                url=storage.public_url(storage_key),
+                url=None if reason else storage.public_url(storage_key),
                 asset_id=asset_id,
                 clip_key=f"legacy__{asset_id}",
+                asset_ref=f"action:{action.id}",
                 category=action.action_category,
                 action_category=action.action_category,
                 access_tier=action.access_tier,
                 audience_rating=action.audience_rating,
+                locked=reason is not None,
+                lock_reason=reason,
+                owned=owned,
+                credit_price=price if action.access_tier == "paid" else None,
             )
         )
     return CharacterActionListResponse(character_id=character_id, actions=items, count=len(items))
+
+
+@router.post(
+    "/characters/{character_id}/special-clips/{asset_ref}/purchase",
+    response_model=SpecialClipPurchaseResponse,
+)
+async def purchase_special_action_clip(
+    character_id: int,
+    asset_ref: str,
+    payload: SpecialClipPurchaseRequest,
+    idempotency_key: Annotated[
+        str, Header(alias="Idempotency-Key", min_length=8, max_length=64)
+    ],
+    db: AsyncSession = Depends(get_db),
+    member_id: int = Depends(get_required_member_id),
+) -> SpecialClipPurchaseResponse:
+    """크레딧으로 특별행동 한 편을 영구 해금한다."""
+    await require_character(db, character_id=character_id, member_id=member_id)
+    try:
+        asset = await get_special_clip_asset(
+            db, character_id=character_id, asset_ref=asset_ref
+        )
+        if asset is None:
+            raise SpecialClipCommerceError(
+                "SPECIAL_CLIP_NOT_FOUND", "특별행동 영상을 찾을 수 없습니다."
+            )
+        await require_audience_access(
+            db, audience_rating=asset.audience_rating, member_id=member_id
+        )
+        result = await purchase_special_clip(
+            db,
+            member_id=member_id,
+            character_id=character_id,
+            asset_ref=asset_ref,
+            idempotency_key=idempotency_key,
+            expected_credit_price=payload.expected_credit_price,
+        )
+        storage_key = await special_clip_storage_key(db, asset=result.asset)
+        if storage_key is None:
+            raise SpecialClipCommerceError(
+                "SPECIAL_CLIP_NOT_FOUND", "특별행동 영상 파일을 찾을 수 없습니다."
+            )
+        await db.commit()
+    except ContentAccessDenied as exc:
+        await db.rollback()
+        raise access_denied(exc) from exc
+    except InsufficientCredit as exc:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_402_PAYMENT_REQUIRED,
+            detail={
+                "code": "INSUFFICIENT_CREDIT",
+                "message": "크레딧이 부족합니다.",
+                "required": exc.required,
+                "available": exc.available,
+            },
+        ) from exc
+    except SpecialClipCommerceError as exc:
+        await db.rollback()
+        status_code = (
+            status.HTTP_404_NOT_FOUND
+            if exc.code == "SPECIAL_CLIP_NOT_FOUND"
+            else status.HTTP_409_CONFLICT
+        )
+        raise HTTPException(
+            status_code=status_code,
+            detail={"code": exc.code, "message": exc.message, **exc.context},
+        ) from exc
+
+    entitlement = result.entitlement
+    wallet = result.wallet
+    return SpecialClipPurchaseResponse(
+        entitlement_id=entitlement.id,
+        asset_ref=result.asset.ref,
+        credit_price=entitlement.credit_price,
+        spent_paid_credit=entitlement.spent_paid_credit,
+        spent_free_credit=entitlement.spent_free_credit,
+        balance=wallet.total_credit,
+        paid_credit=wallet.paid_credit,
+        free_credit=wallet.free_credit,
+        already_purchased=result.already_purchased,
+        url=storage.public_url(storage_key),
+    )

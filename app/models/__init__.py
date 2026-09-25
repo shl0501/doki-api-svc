@@ -16,6 +16,7 @@ from app.models.credit.credit_history import CreditHistory
 from app.models.credit.credit_lot import CreditLot
 from app.models.credit.credit_lot_movement import CreditLotMovement
 from app.models.credit.product import Product, ProductShorts, MemberProductPurchase, MemberShortsEntitlement
+from app.models.credit.special_clip_entitlement import MemberSpecialClipEntitlement
 from app.models.credit.credit_package import CreditPackage
 from app.models.gallery.gallery import Gallery
 from app.models.gallery.gallery_like import GalleryLike
@@ -78,6 +79,7 @@ __all__ = [
     "ProductShorts",
     "MemberProductPurchase",
     "MemberShortsEntitlement",
+    "MemberSpecialClipEntitlement",
     "CreditPackage",
     "FileStore",
     "Gallery",

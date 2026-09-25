@@ -287,6 +287,8 @@ a { color: var(--accent); }
     <tr class="domain-row"><td colspan="5">캐릭터 Characters</td></tr>
     <tr><td><span class="badge m-get">GET</span></td><td><code>/api/v1/characters</code></td><td>캐릭터 목록 (스와이프·탐색)</td><td>탐색, 스와이프</td><td><span class="status s-new">신규</span></td></tr>
     <tr><td><span class="badge m-get">GET</span></td><td><code>/api/v1/characters/{id}</code></td><td>캐릭터 프로필 상세</td><td>프로필</td><td><span class="status s-new">신규</span></td></tr>
+    <tr><td><span class="badge m-get">GET</span></td><td><code>/api/v1/characters/{id}/special-clips</code></td><td>단계별 특별행동·잠금·가격 조회</td><td>영상통화</td><td><span class="status s-new">096 구현</span></td></tr>
+    <tr><td><span class="badge m-post">POST</span></td><td><code>/api/v1/characters/{id}/special-clips/{asset_ref}/purchase</code></td><td>크레딧 차감·특별행동 영구 해금</td><td>영상통화</td><td><span class="status s-new">096 구현</span></td></tr>
     <tr><td><span class="badge m-get">GET</span></td><td><code>/api/v1/characters/search</code></td><td>캐릭터 검색</td><td>검색</td><td><span class="status s-new">신규</span></td></tr>
     <tr><td><span class="badge m-post">POST</span></td><td><code>/api/v1/characters/{id}/follow</code></td><td>팔로우</td><td>프로필, 설정</td><td><span class="status s-new">신규</span></td></tr>
     <tr><td><span class="badge m-delete">DELETE</span></td><td><code>/api/v1/characters/{id}/follow</code></td><td>언팔로우</td><td>프로필, 설정</td><td><span class="status s-new">신규</span></td></tr>
@@ -896,6 +898,7 @@ a { color: var(--accent); }
         <li><span class="badge m-post">POST</span> <code>/api/v1/products/{id}/purchase</code> — <code>Idempotency-Key</code> 필수, Body <code>{"expected_credit_price", "expected_price_version"}</code>. 서버 상품 가격과 다르면 409, 잔액 부족은 402. 무료 크레딧을 만료 임박순으로 먼저 쓰고 구매·차감·쇼츠 권한을 한 트랜잭션으로 커밋합니다.</li>
         <li>연결된 쇼츠 중 하나라도 <code>ADULT</code> 캐릭터 것이면 구매 전 본인인증·성인 검사를 통과해야 합니다. entitlement는 연령 검사를 우회하지 않습니다.</li>
         <li>유료 쇼츠는 활성 <code>member_shorts_entitlement</code>가 없으면 <code>video_url=null</code>, <code>variants={}</code>입니다. 목록 응답의 <code>product_id</code>·<code>price_version</code>·<code>unlock_cost</code>로 구매 요청을 구성합니다.</li>
+        <li><span class="badge m-post">POST</span> <code>/api/v1/characters/{id}/special-clips/{asset_ref}/purchase</code> — Bearer와 <code>Idempotency-Key</code> 필수, Body <code>{"expected_credit_price": 10}</code>. 서버 공통 가격을 재검증하고 한 편을 영구 해금합니다. 유료 또는 성인 잠금 중에는 목록의 <code>url=null</code>이며, 성인 자격 검사를 크레딧 차감보다 먼저 수행합니다.</li>
         <li>무료 크레딧(출석 체크) 메뉴가 있어 <span class="badge m-post">POST</span> <code>/api/v1/credits/daily-check-in</code>을 2차 범위로 검토.</li>
       </ul>
     </div>

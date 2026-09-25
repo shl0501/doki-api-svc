@@ -16,17 +16,20 @@ applies_to:
   - "app/services/credit"
   - "app/api/routes/products.py"
   - "app/api/routes/shorts.py"
+  - "app/api/routes/characters.py"
   - "app/models/credit"
 source_refs:
   - kind: "raw"
     path: "llmwiki/raw/2026-09-18-credit-commerce-and-free-credit.md"
+  - kind: "raw"
+    path: "llmwiki/raw/2026-09-25-special-clip-purchase-access.md"
 related_docs:
   - "ADR-0006-pragmatic-layered.md"
   - "ADR-0021-portone-payment-integration.md"
   - "../domains/credit-commerce.md"
 verification: "corroborated"
 created_at: "2026-09-18"
-updated_at: "2026-09-18"
+updated_at: "2026-09-25"
 review_after: "2027-03-18"
 ---
 # Context
@@ -59,6 +62,13 @@ paid 쇼츠 원본 주소는 서버 권한으로 보호한다. 로그인 여부�
 없으면 `video_url=null`, `variants={}`로 응답한다. 클라이언트 자물쇠 UI는 보조 표현이지
 접근 통제가 아니다.
 
+특별행동은 기존 credit lot 원장을 재사용하되 별도 판매 계약을 둔다. 가격 정본은
+`app_config.price.call_action_cost`(초기 10)이고, `member_special_clip_entitlement`가 신규
+`character_clip` 또는 레거시 `character_action` 중 정확히 하나를 가리킨다. 구매 route는
+회원 wallet 잠금, 멱등성, 서버 가격, 영상 소유 캐릭터, 성인 자격을 확인하고 크레딧 차감과
+영구 entitlement를 한 transaction으로 커밋한다. 권한이 없거나 성인 자격이 없으면 원본 URL을
+응답하지 않는다.
+
 # Free Credit Rules
 
 - 무료 크레딧을 유료보다 먼저 쓴다.
@@ -89,6 +99,7 @@ DB product에서 읽는다. 화면 가격이나 버전이 다르면 새 가격�
   settlement 함수를 worker에서 호출한다.
 - bundle에 이미 일부 보유한 콘텐츠가 있으면 할인 계산 없이 409로 막는다. 부분 소유 가격
   정책이 정해질 때까지 전액 재결제하지 않는다.
+- 특별행동은 현재 영구 해금만 지원한다. 환불·회수·기간제 권한과 영상별 개별 가격은 후속이다.
 
 # Must Preserve
 
@@ -98,6 +109,7 @@ DB product에서 읽는다. 화면 가격이나 버전이 다르면 새 가격�
 - paid 원본 URL은 활성 entitlement 없이 응답하지 않는다.
 - 동일 idempotency key 재시도는 추가 차감하지 않는다.
 - 구매 시점 가격 snapshot은 상품 가격 변경 뒤에도 수정하지 않는다.
+- 특별행동도 성인 자격을 차감 전에 검사하며, 권한 없는 응답에 원본 URL을 넣지 않는다.
 
 # Evidence
 
@@ -106,6 +118,9 @@ DB product에서 읽는다. 화면 가격이나 버전이 다르면 새 가격�
 - `tests/migrations/test_credit_commerce_migration.py` — PostgreSQL upgrade/downgrade와 legacy
   paid 쇼츠 상품 backfill.
 - migration `082_credit_commerce`.
+- `tests/routes/test_public_character_assets.py` — 영상별 URL 차단, 성인 선검사, 10크레딧 차감,
+  멱등 재시도와 해금 후 URL 노출.
+- migration `096_special_clip_entitlement`.
 
 # Reconsider When
 

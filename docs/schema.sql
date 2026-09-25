@@ -696,6 +696,48 @@ CREATE TABLE character_clip (
 CREATE INDEX ix_character_clip_media_id ON character_clip (media_id);
 CREATE INDEX ix_character_clip_stage_status ON character_clip (character_stage_id, status);
 
+-- 096 paid special-action permanent ownership. Exactly one asset FK is populated;
+-- credit_history preserves the atomic spend and this row preserves the purchase snapshot.
+CREATE TABLE member_special_clip_entitlement (
+	id BIGSERIAL NOT NULL,
+	member_id BIGINT NOT NULL,
+	character_clip_id BIGINT,
+	character_action_id BIGINT,
+	credit_history_id BIGINT NOT NULL,
+	idempotency_key VARCHAR(64) NOT NULL,
+	credit_price INTEGER NOT NULL,
+	spent_paid_credit INTEGER NOT NULL,
+	spent_free_credit INTEGER NOT NULL,
+	granted_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+	PRIMARY KEY (id),
+	UNIQUE (credit_history_id),
+	CONSTRAINT uq_special_clip_entitlement_member_idempotency
+		UNIQUE (member_id, idempotency_key),
+	CONSTRAINT ck_special_clip_entitlement_one_asset CHECK (
+		(character_clip_id IS NOT NULL AND character_action_id IS NULL) OR
+		(character_clip_id IS NULL AND character_action_id IS NOT NULL)),
+	CONSTRAINT ck_special_clip_entitlement_price CHECK (credit_price > 0),
+	CONSTRAINT ck_special_clip_entitlement_spent_nonnegative CHECK (
+		spent_paid_credit >= 0 AND spent_free_credit >= 0),
+	CONSTRAINT ck_special_clip_entitlement_spent_matches_price CHECK (
+		spent_paid_credit + spent_free_credit = credit_price),
+	FOREIGN KEY(member_id) REFERENCES member (id) ON DELETE CASCADE,
+	FOREIGN KEY(character_clip_id) REFERENCES character_clip (id) ON DELETE CASCADE,
+	FOREIGN KEY(character_action_id) REFERENCES character_action (id) ON DELETE CASCADE,
+	FOREIGN KEY(credit_history_id) REFERENCES credit_history (id) ON DELETE RESTRICT
+);
+CREATE INDEX ix_member_special_clip_entitlement_member_id
+	ON member_special_clip_entitlement (member_id);
+CREATE UNIQUE INDEX uq_special_clip_entitlement_clip
+	ON member_special_clip_entitlement (member_id, character_clip_id)
+	WHERE character_clip_id IS NOT NULL;
+CREATE UNIQUE INDEX uq_special_clip_entitlement_action
+	ON member_special_clip_entitlement (member_id, character_action_id)
+	WHERE character_action_id IS NOT NULL;
+
+INSERT INTO app_config (key, value) VALUES ('price.call_action_cost', '10')
+	ON CONFLICT (key) DO NOTHING;
+
 CREATE TABLE character_media (
 	id BIGSERIAL NOT NULL,
 	character_id BIGINT NOT NULL,

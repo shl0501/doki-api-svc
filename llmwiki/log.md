@@ -25,6 +25,11 @@ updated_at: "2026-09-25"
 ---
 # LLMWiki Maintenance Log
 
+## 2026-09-25 — Special-action credit purchase and adult enforcement
+
+- [사용자 결정](raw/2026-09-25-special-clip-purchase-access.md)에 따라 특별행동 `paid`·`ADULT`를 실제 서버 접근 통제로 승격했다.
+- migration 096이 10크레딧 공통 가격과 영구 entitlement를 추가하고, 구매·원장 차감을 원자적으로 묶는다. 잠긴 원본 URL은 API에서 제거하며 웹·iOS·Android가 동일한 잠금·구매 계약을 사용한다.
+
 ## 2026-09-25 — Legacy special-action live audit
 
 - 094 dev 배포 후 전 캐릭터의 공개 특별행동 API를 확인해, 이서연 레거시 행동 12개가 DB에서는 미분류이고 클라이언트 `aegyo` 폴백에만 의존하는 것을 발견했다.
