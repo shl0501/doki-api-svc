@@ -28,6 +28,7 @@ class CharacterActionItem(BaseModel):
             "identity_verification_required",
             "adult_required",
             "purchase_required",
+            "platform_restricted",
         ]
     ] = None
     owned: bool = False

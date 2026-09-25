@@ -16,7 +16,7 @@ from app.models.media.media import Media
 from app.models.shorts.shorts import Shorts
 from app.models.shorts.shorts_like import ShortsLike
 from app.models.character.character import Character
-from app.services.content_access import audience_filter
+from app.services.content_access import audience_filter, item_audience_filter
 from app.services.storage import s3 as storage
 
 # 목록은 작은 그림이 여러 개 깔리는 자리다. 원본 대신 축소본을 쓴다.
@@ -55,6 +55,7 @@ async def liked_shorts(
             .where(
                 ShortsLike.member_id == member_id,
                 audience_filter(adult=adult),
+                item_audience_filter(Shorts.audience_rating, adult=adult),
             )
             .order_by(ShortsLike.id.desc())
             .limit(limit)
@@ -100,6 +101,7 @@ async def liked_gallery_media(
             .where(
                 GalleryLike.member_id == member_id,
                 audience_filter(adult=adult),
+                item_audience_filter(Gallery.audience_rating, adult=adult),
                 FileStore.variant_type.in_(("thumb", "large", "original")),
             )
             .order_by(GalleryLike.id.desc(), GalleryMedia.content_order, GalleryMedia.id)

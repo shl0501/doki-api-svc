@@ -23,8 +23,12 @@ from app.services.shorts import (
     unlike_shorts,
 )
 from app.services.credit.commerce import member_shorts_entitlements, primary_shorts_offers
-from app.services.content_access import viewer_is_adult
-from app.api.content_access import require_character
+from app.services.content_access import (
+    ContentAccessDenied,
+    require_audience_access,
+    viewer_sees_adult,
+)
+from app.api.content_access import access_denied, require_character
 from app.models.shorts.shorts import Shorts
 
 router = APIRouter(prefix="/api/v1", tags=["shorts"])
@@ -55,7 +59,7 @@ async def list_shorts(
         limit=limit,
         excluded_character_ids=blocked,
         character_id=character_id,
-        adult=await viewer_is_adult(db, member_id),
+        adult=await viewer_sees_adult(db, member_id),
     )
     liked = await liked_shorts_ids(db, member_id, [s.id for s in rows]) if member_id else set()
     media_ids = [s.media_id for s in rows]
@@ -122,6 +126,12 @@ async def like(
         await require_character(
             db, character_id=shorts.character_id, member_id=member_id
         )
+        try:
+            await require_audience_access(
+                db, audience_rating=shorts.audience_rating, member_id=member_id
+            )
+        except ContentAccessDenied as exc:
+            raise access_denied(exc) from exc
     count = await like_shorts(db, member_id=member_id, shorts_id=shorts_id)
     if count is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="쇼츠를 찾을 수 없습니다.")
@@ -140,6 +150,12 @@ async def unlike(
         await require_character(
             db, character_id=shorts.character_id, member_id=member_id
         )
+        try:
+            await require_audience_access(
+                db, audience_rating=shorts.audience_rating, member_id=member_id
+            )
+        except ContentAccessDenied as exc:
+            raise access_denied(exc) from exc
     count = await unlike_shorts(db, member_id=member_id, shorts_id=shorts_id)
     if count is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="쇼츠를 찾을 수 없습니다.")

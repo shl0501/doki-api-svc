@@ -39,6 +39,12 @@ class Gallery(Base):
         default=ContentAccessTier.DEFAULT,
         server_default=ContentAccessTier.DEFAULT,
     )
+    #: 이 게시글의 이용 등급. 캐릭터 등급과 별개다 — 전체 이용가 캐릭터에도 성인용
+    #: 게시글이 있을 수 있다. ADULT 는 웹 + 인증 성인에게만 나간다(content_access).
+    #: 유료(access_tier)와 마찬가지로 게시글 단위다.
+    audience_rating: Mapped[str] = mapped_column(
+        String(10), nullable=False, server_default="ALL", default="ALL"
+    )
     #: 해금에 드는 크레딧. free 면 NULL.
     unlock_cost: Mapped[Optional[int]] = mapped_column(Integer)
     caption: Mapped[Optional[str]] = mapped_column(Text)

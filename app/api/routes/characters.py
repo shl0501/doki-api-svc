@@ -61,7 +61,7 @@ from app.services.content_access import (
     ContentAccessDenied,
     audience_lock_reason,
     require_audience_access,
-    viewer_is_adult,
+    viewer_sees_adult,
 )
 from app.services.credit.ledger import InsufficientCredit
 from app.services.credit.special_clip import (
@@ -101,7 +101,7 @@ async def search_characters(
         query=q,
         cursor_id=cursor_id,
         limit=limit,
-        adult=await viewer_is_adult(db, member_id),
+        adult=await viewer_sees_adult(db, member_id),
     )
     return CharacterListResponse(
         characters=await CharacterCard.from_models(db, rows, member_id), next_cursor=next_cursor
@@ -120,7 +120,7 @@ async def list_all_characters(
         db,
         cursor_id=cursor_id,
         limit=limit,
-        adult=await viewer_is_adult(db, member_id),
+        adult=await viewer_sees_adult(db, member_id),
     )
     return CharacterListResponse(
         characters=await CharacterCard.from_models(db, rows, member_id), next_cursor=next_cursor

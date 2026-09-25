@@ -49,7 +49,7 @@ from app.services.character_chat.service import (
     send_message,
 )
 from app.api.content_access import require_character, require_character_ref
-from app.services.content_access import viewer_is_adult
+from app.services.content_access import viewer_sees_adult
 
 router = APIRouter(prefix="/api/v1", tags=["conversations"])
 MAX_BIGINT = 2**63 - 1
@@ -73,7 +73,7 @@ async def conversations(
     member_id: int = Depends(get_required_member_id),
 ):
     rows = await list_conversations(
-        db, member_id, adult=await viewer_is_adult(db, member_id)
+        db, member_id, adult=await viewer_sees_adult(db, member_id)
     )
     return ConversationListResponse(conversations=[ConversationRow(**r) for r in rows])
 
