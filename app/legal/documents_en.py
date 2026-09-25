@@ -21,15 +21,21 @@ def _company(settings: Settings) -> str:
     )
 
 def _seller(settings: Settings) -> str:
-    rows = [
-        f"- Business name: {settings.legal_company_name}",
-        f"- Representative: {settings.legal_representative_name}",
-        f"- Business registration number: {settings.legal_business_registration_number}",
-        f"- Mail-order business registration: {settings.legal_mail_order_registration_number}",
-        f"- Address: {settings.legal_address}",
-        f"- Telephone: {settings.legal_phone}",
-        f"- Customer support: {settings.legal_support_email}",
-    ]
+    values = (
+        ("Business name", settings.legal_company_name),
+        ("Representative", settings.legal_representative_name),
+        ("Business registration number", settings.legal_business_registration_number),
+        ("Mail-order business registration", settings.legal_mail_order_registration_number),
+        ("Address", settings.legal_address),
+        ("Telephone", settings.legal_phone),
+        ("Customer support", settings.legal_support_email),
+    )
+    rows = [f"- {label}: {value}" for label, value in values if value.strip()]
+    if settings.commerce_missing_fields:
+        rows.append(
+            "- Paid products are not currently offered. The legally required seller "
+            "disclosures will be added before paid web sales begin."
+        )
     return "\n".join(rows)
 
 
@@ -83,12 +89,6 @@ def build_english_documents(
     missing = settings.legal_missing_fields
     if missing:
         raise ValueError("Missing legal identity fields: " + ", ".join(missing))
-    if settings.portone_enabled and settings.commerce_missing_fields:
-        raise ValueError(
-            "Missing commerce disclosure fields: "
-            + ", ".join(settings.commerce_missing_fields)
-        )
-
     company = _company(settings)
     seller = _seller(settings)
     processors = _ai_processors(settings)

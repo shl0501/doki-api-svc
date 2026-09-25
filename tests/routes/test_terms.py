@@ -152,6 +152,17 @@ async def test_terms_uses_global_english_then_falls_back_to_korean(client, db):
                 is_required=True,
                 effective_at=today,
             ),
+            TermsDocument(
+                doc_key="terms_of_service",
+                version=2,
+                consent_version=2,
+                locale="ja-JP",
+                jurisdiction="GLOBAL",
+                title="利用規約",
+                body="日本語",
+                is_required=True,
+                effective_at=today,
+            ),
         ]
     )
     await db.commit()
@@ -162,7 +173,13 @@ async def test_terms_uses_global_english_then_falls_back_to_korean(client, db):
     assert english.json()["jurisdiction"] == "GLOBAL"
     assert english.json()["documents"][0]["body"] == "English"
 
-    fallback = await client.get("/api/v1/terms?locale=ja-JP&jurisdiction=JP")
+    japanese = await client.get("/api/v1/terms?locale=ja-JP&jurisdiction=JP")
+    assert japanese.status_code == 200
+    assert japanese.json()["locale"] == "ja-JP"
+    assert japanese.json()["jurisdiction"] == "GLOBAL"
+    assert japanese.json()["documents"][0]["body"] == "日本語"
+
+    fallback = await client.get("/api/v1/terms?locale=fr-FR&jurisdiction=FR")
     assert fallback.status_code == 200
     assert fallback.json()["locale"] == "ko-KR"
     assert fallback.json()["jurisdiction"] == "KR"

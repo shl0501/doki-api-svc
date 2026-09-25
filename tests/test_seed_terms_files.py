@@ -76,7 +76,7 @@ def _rows(conn) -> list[tuple]:
 # --- 레포에 실린 파일 ---
 
 
-def test_repo_terms_files_cover_v1_and_stay_out_of_the_snapshot_bundle() -> None:
+def test_repo_terms_files_cover_history_and_three_locales() -> None:
     docs = {doc.key: doc for doc in read_terms_dir(DEFAULT_TERMS_DIR)}
 
     assert {
@@ -95,6 +95,31 @@ def test_repo_terms_files_cover_v1_and_stay_out_of_the_snapshot_bundle() -> None
         assert doc.is_required is required
         assert doc.title
         assert len(doc.body) > 100
+
+    for locale, jurisdiction in (
+        ("ko-KR", "KR"),
+        ("en-US", "GLOBAL"),
+        ("ja-JP", "GLOBAL"),
+    ):
+        localized = {
+            key[0]: doc
+            for key, doc in docs.items()
+            if key[2:] == (locale, jurisdiction) and doc.consent_version == 2
+        }
+        assert {
+            "terms_of_service",
+            "privacy_policy",
+            "privacy_consent",
+            "marketing",
+            "payment_terms",
+            "payment_privacy_consent",
+            "payment_third_party",
+            "identity_privacy_consent",
+        } <= set(localized)
+        assert localized["terms_of_service"].is_required is True
+        assert localized["privacy_consent"].is_required is True
+
+    assert docs[("privacy", 1, "ko-KR", "KR")].retired_at == date(2026, 9, 25)
     assert TERMS_TABLE not in SEED_TABLES
 
 
