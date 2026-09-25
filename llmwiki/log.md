@@ -21,9 +21,14 @@ source_refs:
     path: "llmwiki/raw/2026-07-09-backend2-reconstruction-and-phase-a.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-09-23"
+updated_at: "2026-09-25"
 ---
 # LLMWiki Maintenance Log
+
+## 2026-09-25 — Legacy special-action live audit
+
+- 094 dev 배포 후 전 캐릭터의 공개 특별행동 API를 확인해, 이서연 레거시 행동 12개가 DB에서는 미분류이고 클라이언트 `aegyo` 폴백에만 의존하는 것을 발견했다.
+- [감사 근거](raw/2026-09-25-special-clip-live-audit.md)를 캡처하고 095에서 12개를 `aegyo`로 백필해 자산 분포를 총 132편(`aegyo=90`·`sexy=40`·`private=2`·`touch=0`)으로 확정했다.
 
 ## 2026-09-23 — Character Voice per Member Language
 

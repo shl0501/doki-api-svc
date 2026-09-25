@@ -211,13 +211,15 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     terms_localization = _migration("091_terms_localization.py")
     consent_region = _migration("092_consent_document_region.py")
     clip_flags = _migration("094_clip_content_flags.py")
+    legacy_action_categories = _migration("095_classify_legacy_special_actions.py")
     assert terms_localization["down_revision"] == action_consent["revision"]
     assert consent_region["down_revision"] == terms_localization["revision"]
     # 캐릭터 음성의 언어별 묶음(ADR-0025)이 092 뒤를 잇고 head 를 이어 받는다.
     voice_language = _migration("093_character_voice_language.py")
     assert voice_language["down_revision"] == consent_region["revision"]
     assert clip_flags["down_revision"] == voice_language["revision"]
-    assert _heads() == [clip_flags["revision"]]
+    assert legacy_action_categories["down_revision"] == clip_flags["revision"]
+    assert _heads() == [legacy_action_categories["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

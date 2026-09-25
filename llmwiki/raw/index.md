@@ -9,7 +9,7 @@ source_refs:
     path: "llmwiki/raw/2026-07-09-backend2-reconstruction-and-phase-a.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-09-23"
+updated_at: "2026-09-25"
 ---
 # Raw Sources
 
@@ -19,9 +19,9 @@ updated_at: "2026-09-23"
 
 | Source | 설명 |
 |---|---|
+| [Special clip live classification audit](2026-09-25-special-clip-live-audit.md) | 094 배포 후 공개 API 감사에서 이서연 레거시 행동 12개가 DB 미분류로 남아 클라이언트 폴백에 의존한 사실과 095 `aegyo` 백필의 근거다. |
 | [Character voice per member language: character_voice bundle and character_voice_language rows](2026-09-23-character-voice-language.md) | 회원 언어별로 다른 voice-svc Voice를 쓰기 위해 캐릭터를 `character_voice` 묶음과 `character_voice_language` 행으로 옮기고, 계정 콘텐츠 언어(ADR-0023)가 Voice와 세션 `locale`을 고르며, 언어 행이 없으면 409로 거절하고, 09-22 voice-svc 다국어 설계를 폐기한 사용자 결정(ADR-0025 합성) |
 | [Special clip paid and adult content flags](2026-09-23-special-clip-content-flags.md) | 신규·레거시 특별행동 영상별 유료·성인 표시를 DB에 저장하되, 구매 권한과 성인 접근 차단은 후속 범위로 둔 사용자 요청의 근거다. |
-| [Character voice per member language: character_voice bundle and character_voice_language rows](2026-09-23-character-voice-language.md) | 회원 언어별로 다른 voice-svc Voice를 쓰기 위해 캐릭터를 `character_voice` 묶음과 `character_voice_language` 행으로 옮기고, 계정 콘텐츠 언어(ADR-0023)가 Voice와 세션 `locale`을 고르며, 언어 행이 없으면 409로 거절하고, 09-22 voice-svc 다국어 설계를 폐기한 사용자 결정(ADR-0025 합성) |
 | [Binary content audience and verified-adult access](2026-09-21-binary-content-audience.md) | 캐릭터 콘텐츠를 `ALL`·`ADULT`로만 분류하고 검증된 회원 나이에 따라 노출·접근·구매를 다르게 하는 결정의 근거다. |
 | [Continuous Reply Suggestions](2026-09-20-reply-suggestions.md) | 매 확정 캐릭터 응답의 추천 발화를 chat-svc가 생성·저장하고 api-svc가 public 인증·turn 해석을 맡는 결정으로, CONTRACT-0004로 합성한 근거다. |
 | [Dev metadata DB skipped the affinity migration chain](2026-09-19-dev-metadata-affinity-chain-drift.md) | 재배선 전 DAG 사본으로 dev metadata DB 가 `080_retire`·`081` 없이 `082_credit_commerce` 로 stamp 된 사건과 멱등 repair 리비전 `083_repair_affinity_ledger` 의 근거다. |
