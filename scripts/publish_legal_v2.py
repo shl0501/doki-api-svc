@@ -21,6 +21,7 @@ from pathlib import Path
 
 from app.config import Settings, get_settings
 from app.legal.documents_en import build_english_documents
+from app.legal.documents_ja import build_japanese_documents
 from app.legal.documents_v2 import build_documents
 from scripts.seed import (
     DEFAULT_TERMS_DIR,
@@ -77,6 +78,7 @@ def publish(
     documents = (
         *build_documents(settings, effective_at),
         *build_english_documents(settings, effective_at),
+        *build_japanese_documents(settings, effective_at),
     )
     active_providers = {
         settings.chat_llm_provider,

@@ -88,12 +88,6 @@ def build_documents(settings: Settings, effective_at: date) -> tuple[LegalDocume
     missing = settings.legal_missing_fields
     if missing:
         raise ValueError("운영 법정정보가 비어 있습니다: " + ", ".join(missing))
-    if settings.portone_enabled and settings.commerce_missing_fields:
-        raise ValueError(
-            "유료 서비스의 통신판매업자 표시정보가 비어 있습니다: "
-            + ", ".join(settings.commerce_missing_fields)
-        )
-
     company = _company(settings)
     # strftime 의 %-m 은 glibc 확장이라 Windows 에서 ValueError 다. 출력은 같다.
     effective = f"{effective_at.year}년 {effective_at.month}월 {effective_at.day}일"

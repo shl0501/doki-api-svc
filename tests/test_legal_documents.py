@@ -5,8 +5,9 @@ from pathlib import Path
 import pytest
 
 from app.config import Settings
-from app.legal.documents_v2 import build_documents
 from app.legal.documents_en import build_english_documents
+from app.legal.documents_ja import build_japanese_documents
+from app.legal.documents_v2 import build_documents
 from scripts import publish_legal_v2
 from scripts.seed import TermsSeed, parse_terms_file, read_terms_dir, render_terms_file
 
@@ -90,6 +91,43 @@ def test_english_global_documents_cover_service_payment_and_stt():
     assert "mandatory protections" in combined
 
 
+def test_japanese_global_documents_cover_service_payment_and_stt():
+    documents = build_japanese_documents(_settings(), date(2026, 9, 15))
+
+    assert len(documents) == 8
+    assert {document.locale for document in documents} == {"ja-JP"}
+    assert {document.jurisdiction for document in documents} == {"GLOBAL"}
+    assert [document.doc_key for document in documents if document.is_required] == [
+        "terms_of_service",
+        "privacy_consent",
+    ]
+    combined = "\n".join(document.body for document in documents)
+    assert "生成AI" in combined
+    assert "マイク原音声は文字起こし後" in combined
+    assert "OpenAI, L.L.C." in combined
+    assert "金額および通貨" in combined
+    assert "居住国の消費者強行法規" in combined
+
+
+def test_localized_seller_disclosure_omits_unknown_values_until_paid_sales():
+    settings = _settings(
+        legal_mail_order_registration_number="",
+        legal_phone="",
+        portone_api_secret="identity-only-secret",
+        portone_store_id="identity-only-store",
+    )
+
+    english = build_english_documents(settings, date(2026, 9, 15))[0].body
+    japanese = build_japanese_documents(settings, date(2026, 9, 15))[0].body
+
+    assert "Mail-order business registration:" not in english
+    assert "Telephone:" not in english
+    assert "Paid products are not currently offered" in english
+    assert "通信販売業届出番号：" not in japanese
+    assert "電話番号：" not in japanese
+    assert "現在、有料商品は販売していません" in japanese
+
+
 def test_terms_cover_pg_card_payment_not_only_app_store():
     """결제가 App Store 인앱결제에서 PG 카드결제로 바뀌었다.
 
@@ -166,17 +204,18 @@ def test_publish_writes_frozen_files_and_is_idempotent(tmp_path: Path):
     _seed_legacy(out)
 
     # dry-run 은 아무것도 쓰지 않는다.
-    assert publish_legal_v2.publish(out, settings=settings, effective_at=effective_at, dry_run=True) == (16, 0)
+    assert publish_legal_v2.publish(out, settings=settings, effective_at=effective_at, dry_run=True) == (24, 0)
     assert sorted(p.name for p in out.iterdir()) == ["privacy.v1.md"]
     assert parse_terms_file(out / "privacy.v1.md").retired_at is None
 
-    assert publish_legal_v2.publish(out, settings=settings, effective_at=effective_at, dry_run=False) == (16, 0)
+    assert publish_legal_v2.publish(out, settings=settings, effective_at=effective_at, dry_run=False) == (24, 0)
     docs = {doc.key: doc for doc in read_terms_dir(out)}
     expected_documents = (
         *build_documents(settings, effective_at),
         *build_english_documents(settings, effective_at),
+        *build_japanese_documents(settings, effective_at),
     )
-    assert len(docs) == 17  # legacy privacy + 한국어 8종 + 영문 8종
+    assert len(docs) == 25  # legacy privacy + 한국어·영문·일문 각 8종
     for item in expected_documents:
         assert docs[(item.doc_key, item.version, item.locale, item.jurisdiction)] == TermsSeed(
             doc_key=item.doc_key,
@@ -194,7 +233,7 @@ def test_publish_writes_frozen_files_and_is_idempotent(tmp_path: Path):
     assert b"\r" not in (out / "terms_of_service.v2.md").read_bytes()
 
     # 같은 입력으로 다시 돌리면 아무것도 바뀌지 않는다.
-    assert publish_legal_v2.publish(out, settings=settings, effective_at=effective_at, dry_run=False) == (0, 16)
+    assert publish_legal_v2.publish(out, settings=settings, effective_at=effective_at, dry_run=False) == (0, 24)
     assert {doc.key: doc for doc in read_terms_dir(out)} == docs
 
 
@@ -231,7 +270,7 @@ def test_publish_tolerates_a_later_retirement_of_its_own_output(tmp_path: Path):
     retired = replace(parse_terms_file(path), retired_at=date(2026, 12, 1))
     path.write_bytes(render_terms_file(retired).encode("utf-8"))
 
-    assert publish_legal_v2.publish(out, settings=_settings(), effective_at=effective_at, dry_run=False) == (0, 16)
+    assert publish_legal_v2.publish(out, settings=_settings(), effective_at=effective_at, dry_run=False) == (0, 24)
     assert parse_terms_file(path) == retired
 
 
@@ -247,5 +286,5 @@ def test_publish_refuses_placeholder_identity_unless_confirmed(tmp_path: Path):
         effective_at=date(2026, 9, 15),
         dry_run=True,
         allow_placeholder_identity=True,
-    ) == (16, 0)
+    ) == (24, 0)
     assert publish_legal_v2.placeholder_identity_fields(_settings()) == ()
