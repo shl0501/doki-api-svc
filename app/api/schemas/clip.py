@@ -26,6 +26,9 @@ class ClipItem(BaseModel):
     description: Optional[str] = None
     mood: Optional[str] = None
     status: str
+    access_tier: str = "free"
+    audience_rating: str = "ALL"
+    action_category: Optional[str] = None
     source: Optional[str] = None
     url: str
     key: str
@@ -63,6 +66,9 @@ class CallClip(BaseModel):
     title: Optional[str] = None
     description: Optional[str] = None
     mood: Optional[str] = None
+    access_tier: str = "free"
+    audience_rating: str = "ALL"
+    action_category: Optional[str] = None
     triggers: list[str] = []
     # speaking 전용: 시작 무드(mood_from → mood 전환)
     mood_from: Optional[str] = None

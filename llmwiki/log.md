@@ -29,6 +29,12 @@ updated_at: "2026-09-23"
 
 - 사용자 결정을 [원문 근거](raw/2026-09-23-character-voice-language.md)로 캡처하고 [ADR-0025](decisions/ADR-0025-character-voice-language.md)에 합성했다. [ADR-0018](decisions/ADR-0018-character-voice-id-uuid.md)을 `superseded`로 내리고 루트 라우팅·decisions·raw 카탈로그를 갱신했다.
 
+## 2026-09-23 — Special-action paid and adult display flags
+
+- 특별행동 영상별 유료·성인 분류 요청을 [원문 근거](raw/2026-09-23-special-clip-content-flags.md)로 캡처하고 ADR-0014·Content Access·Credit Commerce에 합성했다.
+- 신규 `character_clip`과 레거시 `character_action` 모두 `action_category`·`access_tier`·`audience_rating`을 저장한다. 특별행동 4개 섹터는 `aegyo`·`touch`·`sexy`·`private`이고 분류 전 일반 클립은 `NULL`이다. 기존 유료·성인 표시값은 `free`·`ALL`로 보존하며, 실제 구매 권한과 성인 접근 차단은 이번 범위에 포함하지 않는다.
+- `touch`와 `aegyo` 분류는 별도로 유지하되, 내보낸 검수값에 따라 현재 `touch` 28편은 `aegyo`로 저장한다. 박세라 `다리 벌려 앉기`·`끈 내리기`만 `paid`·`ADULT`로 초기화하고, 나머지는 `free`로 둔다.
+
 ## 2026-09-20 — Reply Suggestions
 
 - 사용자 요청을 [원문 근거](raw/2026-09-20-reply-suggestions.md)로 캡처하고 [public 계약](contracts/CONTRACT-0004-reply-suggestions.md)에 합성했다. 인증과 추천 생성의 책임, 읽기 전용 원장 조회, 시간 제한과 입력창 선택 동작을 기록했다.
