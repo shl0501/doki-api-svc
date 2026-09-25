@@ -1,4 +1,4 @@
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel
 
@@ -12,14 +12,45 @@ class CharacterActionItem(BaseModel):
     description: Optional[str] = None
     sort_order: Optional[int] = None
     is_active: bool = True
-    url: str
+    # 잠긴 유료·성인 영상은 원본 URL을 절대 보내지 않는다.
+    url: Optional[str] = None
     asset_id: Optional[str] = None
     clip_key: Optional[str] = None
+    asset_ref: Optional[str] = None
     # 클라이언트 호환 이름. action_category와 같은 값이다.
     category: Optional[str] = None
     access_tier: str = "free"
     audience_rating: str = "ALL"
     action_category: Optional[str] = None
+    locked: bool = False
+    lock_reason: Optional[
+        Literal[
+            "identity_verification_required",
+            "adult_required",
+            "purchase_required",
+        ]
+    ] = None
+    owned: bool = False
+    credit_price: Optional[int] = None
+
+
+class SpecialClipPurchaseRequest(BaseModel):
+    expected_credit_price: int
+
+
+class SpecialClipPurchaseResponse(BaseModel):
+    entitlement_id: int
+    asset_ref: str
+    credit_price: int
+    spent_paid_credit: int
+    spent_free_credit: int
+    balance: int
+    paid_credit: int
+    free_credit: int
+    already_purchased: bool
+    url: str
+    locked: bool = False
+    owned: bool = True
 
 
 class CharacterActionListResponse(BaseModel):

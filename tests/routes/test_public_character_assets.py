@@ -5,11 +5,23 @@
 """
 
 import uuid
+from datetime import date, datetime, timezone
+
+from sqlalchemy import select
 
 from app.models.character.character import Character
 from app.models.character.character_stage import CharacterStage
+from app.models.credit.special_clip_entitlement import MemberSpecialClipEntitlement
+from app.models.member.member import Member
+from app.models.member.member_identity import MemberIdentity
 from app.services.character import action as action_service
 from app.services.character import clip as clip_service
+from app.services.auth import create_access_token
+from app.services.credit.ledger import grant_credits
+
+
+def _auth(member_id: int) -> dict[str, str]:
+    return {"Authorization": f"Bearer {create_access_token(member_id)}"}
 
 
 async def _seed_character(db, cid=1, *, is_active=False):
@@ -162,6 +174,155 @@ async def test_special_clips_include_stage_independent_legacy_actions(client, db
     assert action["category"] == "private"
     assert action["access_tier"] == "paid"
     assert action["audience_rating"] == "ADULT"
+
+
+async def test_paid_adult_special_clip_hides_url_until_verified_purchase(client, db):
+    cid = await _seed_character(db, cid=89)
+    paid = await _seed_action(
+        db,
+        cid,
+        "끈 내리기",
+        access_tier="paid",
+        audience_rating="ADULT",
+        action_category="private",
+    )
+    db.add(Member(id=301, status="active"))
+    db.add(
+        MemberIdentity(
+            member_id=301,
+            identity_verification_id="iv-special-clip-adult",
+            birth_date=date(1995, 1, 1),
+            verified_at=datetime.now(timezone.utc),
+        )
+    )
+    await db.flush()
+    await grant_credits(db, member_id=301, paid=20, bonus=0)
+    await db.commit()
+
+    anonymous = (
+        await client.get(f"/api/v1/characters/{cid}/special-clips?stage=1")
+    ).json()["actions"][0]
+    assert anonymous["url"] is None
+    assert anonymous["locked"] is True
+    assert anonymous["lock_reason"] == "identity_verification_required"
+    assert anonymous["credit_price"] == 10
+
+    adult = (
+        await client.get(
+            f"/api/v1/characters/{cid}/special-clips?stage=1", headers=_auth(301)
+        )
+    ).json()["actions"][0]
+    assert adult["url"] is None
+    assert adult["lock_reason"] == "purchase_required"
+    assert adult["asset_ref"] == f"action:{paid.id}"
+
+    headers = {**_auth(301), "Idempotency-Key": "special-action-301"}
+    purchased = await client.post(
+        f"/api/v1/characters/{cid}/special-clips/action:{paid.id}/purchase",
+        headers=headers,
+        json={"expected_credit_price": 10},
+    )
+    assert purchased.status_code == 200
+    assert purchased.json()["balance"] == 10
+    assert purchased.json()["url"].endswith("actions/끈 내리기/original")
+
+    replay = await client.post(
+        f"/api/v1/characters/{cid}/special-clips/action:{paid.id}/purchase",
+        headers=headers,
+        json={"expected_credit_price": 10},
+    )
+    assert replay.status_code == 200
+    assert replay.json()["already_purchased"] is True
+    assert replay.json()["balance"] == 10
+    assert len(list(await db.scalars(select(MemberSpecialClipEntitlement)))) == 1
+
+    unlocked = (
+        await client.get(
+            f"/api/v1/characters/{cid}/special-clips?stage=1", headers=_auth(301)
+        )
+    ).json()["actions"][0]
+    assert unlocked["locked"] is False
+    assert unlocked["owned"] is True
+    assert unlocked["url"].endswith("actions/끈 내리기/original")
+
+
+async def test_paid_adult_special_clip_rejects_unverified_before_spending(client, db):
+    cid = await _seed_character(db, cid=90)
+    paid = await _seed_action(
+        db,
+        cid,
+        "다리 벌려 앉기",
+        access_tier="paid",
+        audience_rating="ADULT",
+        action_category="private",
+    )
+    db.add(Member(id=302, status="active"))
+    await db.flush()
+    await grant_credits(db, member_id=302, paid=20, bonus=0)
+    await db.commit()
+
+    response = await client.post(
+        f"/api/v1/characters/{cid}/special-clips/action:{paid.id}/purchase",
+        headers={**_auth(302), "Idempotency-Key": "special-action-302"},
+        json={"expected_credit_price": 10},
+    )
+
+    assert response.status_code == 403
+    assert response.json()["detail"]["code"] == "IDENTITY_VERIFICATION_REQUIRED"
+    assert list(await db.scalars(select(MemberSpecialClipEntitlement))) == []
+
+
+async def test_paid_character_clip_can_be_purchased_and_unlocked(client, db):
+    cid = await _seed_character(db, cid=92)
+    clip = await _seed_clip(
+        db,
+        cid,
+        "paid_aegyo",
+        play_type="action",
+        label="유료 애교",
+        title="유료 애교",
+        status="live",
+        access_tier="paid",
+        audience_rating="ALL",
+        action_category="aegyo",
+    )
+    db.add(Member(id=303, status="active"))
+    await db.flush()
+    await grant_credits(db, member_id=303, paid=0, bonus=10)
+    await db.commit()
+
+    response = await client.post(
+        f"/api/v1/characters/{cid}/special-clips/clip:{clip.id}/purchase",
+        headers={**_auth(303), "Idempotency-Key": "special-clip-303"},
+        json={"expected_credit_price": 10},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["spent_free_credit"] == 10
+    assert response.json()["balance"] == 0
+    entitlement = await db.scalar(select(MemberSpecialClipEntitlement))
+    assert entitlement.character_clip_id == clip.id
+    assert entitlement.character_action_id is None
+
+
+async def test_protected_clip_does_not_leak_through_call_clips(client, db):
+    cid = await _seed_character(db, cid=91)
+    await _seed_clip(
+        db,
+        cid,
+        "private_pose",
+        play_type="followup",
+        title="프라이빗 포즈",
+        status="live",
+        access_tier="paid",
+        audience_rating="ADULT",
+        action_category="private",
+    )
+
+    response = await client.get(f"/api/v1/characters/{cid}/call-clips?stage=1")
+
+    assert response.status_code == 200
+    assert response.json()["followup"] == []
 
 
 async def test_call_clips_404_for_unknown_character(client, db):

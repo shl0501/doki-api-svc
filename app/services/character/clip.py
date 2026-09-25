@@ -358,6 +358,10 @@ async def _load_call_clips(
     }
 
     for clip, fs in rows:
+        # 유료·성인 특별행동을 일반 통화 묶음으로 보내면 /special-clips의 잠금을
+        # 우회해 원본 URL을 얻을 수 있다. 보호 자산은 명시적 행동 조회에서만 전달한다.
+        if clip.access_tier == "paid" or clip.audience_rating == "ADULT":
+            continue
         url = storage.public_url(fs.key)
         triggers = [t.value for t in clip.triggers]
         for slot in clip.slots:

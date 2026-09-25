@@ -40,6 +40,46 @@ async def viewer_is_adult(db: AsyncSession, member_id: int | None) -> bool:
     )
 
 
+async def require_audience_access(
+    db: AsyncSession, *, audience_rating: str, member_id: int | None
+) -> None:
+    """영상처럼 캐릭터와 별도 등급을 가진 자산의 성인 접근을 검사한다."""
+    if audience_rating != AUDIENCE_ADULT:
+        return
+    if member_id is None:
+        raise ContentAccessDenied(
+            IDENTITY_VERIFICATION_REQUIRED,
+            "성인 콘텐츠를 이용하려면 로그인 후 본인인증이 필요합니다.",
+        )
+    identity = await get_identity(db, member_id)
+    if identity is None or identity.verified_at is None:
+        raise ContentAccessDenied(
+            IDENTITY_VERIFICATION_REQUIRED,
+            "성인 콘텐츠를 이용하려면 본인인증이 필요합니다.",
+        )
+    if not is_adult(identity):
+        raise ContentAccessDenied(
+            ADULT_REQUIRED,
+            "미성년 회원은 성인 콘텐츠를 이용할 수 없습니다.",
+        )
+
+
+async def audience_lock_reason(
+    db: AsyncSession, *, audience_rating: str, member_id: int | None
+) -> str | None:
+    try:
+        await require_audience_access(
+            db, audience_rating=audience_rating, member_id=member_id
+        )
+    except ContentAccessDenied as exc:
+        return (
+            "identity_verification_required"
+            if exc.code == IDENTITY_VERIFICATION_REQUIRED
+            else "adult_required"
+        )
+    return None
+
+
 def audience_filter(*, adult: bool) -> ColumnElement[bool]:
     """목록 쿼리에 붙이는 등급 조건. 성인은 두 등급을 모두 볼 수 있다."""
     return (
@@ -62,22 +102,9 @@ async def require_character_access(
     if character.audience_rating != AUDIENCE_ADULT:
         return character
 
-    if member_id is None:
-        raise ContentAccessDenied(
-            IDENTITY_VERIFICATION_REQUIRED,
-            "성인 콘텐츠를 이용하려면 로그인 후 본인인증이 필요합니다.",
-        )
-    identity = await get_identity(db, member_id)
-    if identity is None or identity.verified_at is None:
-        raise ContentAccessDenied(
-            IDENTITY_VERIFICATION_REQUIRED,
-            "성인 콘텐츠를 이용하려면 본인인증이 필요합니다.",
-        )
-    if not is_adult(identity):
-        raise ContentAccessDenied(
-            ADULT_REQUIRED,
-            "미성년 회원은 성인 콘텐츠를 이용할 수 없습니다.",
-        )
+    await require_audience_access(
+        db, audience_rating=character.audience_rating, member_id=member_id
+    )
     return character
 
 

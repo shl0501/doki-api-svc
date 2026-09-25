@@ -175,6 +175,7 @@ footer { margin-top: 52px; padding-top: 18px; border-top: 1px solid var(--border
   <div class="gh"><span class="dot" style="background:#0E7490"></span><span class="gt">캐릭터 · 프로필 · 팔로우</span><span class="gc">7 라우트</span></div>
   <div class="eprow"><span class="m m-get">GET</span><span class="path">/api/v1/characters · /characters/search<small>목록·검색(커서 페이지네이션)</small></span><span class="pill p-done">구현</span></div>
   <div class="eprow"><span class="m m-get">GET</span><span class="path">/api/v1/characters/{id}<small>프로필 상세(gallery_count·is_following)</small></span><span class="pill p-done">구현</span></div>
+  <div class="eprow"><span class="m m-get">GET</span><span class="path">/api/v1/characters/{id}/special-clips<small>단계별 특별행동 + 성인·유료 잠금(잠기면 URL 미노출)</small></span><span class="pill p-done">구현</span></div>
   <div class="eprow"><span class="m m-post">POST</span><span class="path">/api/v1/characters/{id}/follow · <span style="color:var(--ink-3)">DELETE</span><small>팔로우/언팔로우(멱등, total_follower 델타)</small></span><span class="pill p-done">구현</span></div>
   <div class="eprow"><span class="m m-get">GET</span><span class="path">/api/v1/members/me/following<small>팔로잉 캐릭터 목록</small></span><span class="pill p-done">구현</span></div>
   <div class="eprow"><span class="m m-get">GET</span><span class="path">/api/v1/characters/{id}/gallery<small>프로필 갤러리(인스타 게시글형, 사진 배열)</small></span><span class="pill p-done">구현</span></div>
@@ -204,6 +205,7 @@ footer { margin-top: 52px; padding-top: 18px; border-top: 1px solid var(--border
   <div class="eprow"><span class="m m-get">GET</span><span class="path">/api/v1/credits/packages<small>충전 패키지 목록(공개)</small></span><span class="pill p-done">구현</span></div>
   <div class="eprow"><span class="m m-get">GET</span><span class="path">/api/v1/members/me/payments<small>충전·사용 내역</small></span><span class="pill p-done">구현</span></div>
   <div class="eprow"><span class="m m-post">POST</span><span class="path">/api/v1/products/{id}/purchase<small>멱등 크레딧 차감 + 쇼츠 권한 부여</small></span><span class="pill p-done">구현</span></div>
+  <div class="eprow"><span class="m m-post">POST</span><span class="path">/api/v1/characters/{id}/special-clips/{asset_ref}/purchase<small>성인 선검사 + 멱등 크레딧 차감 + 특별행동 영구 해금</small></span><span class="pill p-done">구현</span></div>
 </div>
 
 <div class="epgroup">

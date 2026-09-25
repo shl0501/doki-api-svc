@@ -16,14 +16,17 @@ applies_to:
   - "app/models/credit"
   - "app/api/routes/products.py"
   - "app/api/routes/shorts.py"
+  - "app/api/routes/characters.py"
 source_refs:
   - kind: "raw"
     path: "llmwiki/raw/2026-09-18-credit-commerce-and-free-credit.md"
+  - kind: "raw"
+    path: "llmwiki/raw/2026-09-25-special-clip-purchase-access.md"
 related_docs:
   - "../decisions/ADR-0022-credit-commerce.md"
 verification: "corroborated"
 created_at: "2026-09-18"
-updated_at: "2026-09-23"
+updated_at: "2026-09-25"
 review_after: "2027-03-18"
 ---
 # Credit Commerce Domain
@@ -37,6 +40,7 @@ review_after: "2027-03-18"
 - 판매 가격·활성 상태: `product`.
 - 구매 당시 계약: `member_product_purchase` snapshot.
 - paid 쇼츠 재생 권한: revoked되지 않은 `member_shorts_entitlement`.
+- paid 특별행동 영구 재생 권한: `member_special_clip_entitlement`.
 
 `user_credit.total_credit = paid_credit + free_credit`이고 모든 잔액은 0 이상이어야 한다.
 wallet과 lot이 어긋나면 구매를 중단한다. 한쪽을 조용히 정답으로 채택하지 않는다.
@@ -57,6 +61,13 @@ wallet과 lot이 어긋나면 구매를 중단한다. 한쪽을 조용히 정답
 
 같은 키·같은 상품 재요청은 기존 구매를 반환하며 잔액을 다시 차감하지 않는다.
 
+`POST /api/v1/characters/{character_id}/special-clips/{asset_ref}/purchase`도 Bearer 인증과
+8~64자 `Idempotency-Key`를 요구한다. `asset_ref`는 `clip:{id}` 또는 `action:{id}`이고,
+본문의 `expected_credit_price`는 stale UI 탐지값이다. 실제 가격은
+`app_config.price.call_action_cost`(초기값 10)이며 한 transaction에서 lot 소비, history,
+구매 snapshot 성격의 entitlement를 함께 만든다. 같은 회원·같은 영상은 영구 해금되며 재시도나
+재구매로 다시 차감하지 않는다.
+
 ## Free Credit Lifecycle
 
 적립 때 유료와 무료는 별도 lot으로 만든다. `bonus_expire_days=0`은 만료 없음이다.
@@ -76,6 +87,7 @@ revoked 처리한다.
 재생 variants를 응답한다. 썸네일과 상품 메타데이터는 잠긴 상태에서도 노출할 수 있다.
 primary 상품이 빠진 paid 쇼츠는 fail-closed로 URL을 숨긴다.
 
-`character_clip.access_tier`와 레거시 `character_action.access_tier`는 현재 표시 메타데이터일
-뿐이다. 특별행동 영상에는 아직 `product`·구매 snapshot·entitlement가 연결되지 않았으므로,
-`paid`를 가격이나 소유 권한의 정본으로 사용하지 않는다.
+`character_clip.access_tier`와 레거시 `character_action.access_tier`가 `paid`이면 특별행동
+entitlement가 없을 때 URL을 숨긴다. 목록은 `locked`, `lock_reason`, `owned`, `credit_price`,
+`asset_ref`를 제공한다. 자동 재생용 `/call-clips`에서는 유료·성인 특별행동을 아예 제외한다.
+특별행동에는 기간제·환불 상태가 아직 없으며 구매는 영구 권한이다.

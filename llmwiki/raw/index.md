@@ -19,6 +19,7 @@ updated_at: "2026-09-25"
 
 | Source | 설명 |
 |---|---|
+| [Special clip credit purchase and adult access enforcement](2026-09-25-special-clip-purchase-access.md) | 특별행동 `paid`·`ADULT`를 서버 URL 차단, 10크레딧 영구 해금 entitlement, 성인 선검사와 웹·iOS·Android 구매 흐름으로 연결한 결정의 근거다. |
 | [Special clip live classification audit](2026-09-25-special-clip-live-audit.md) | 094 배포 후 공개 API 감사에서 이서연 레거시 행동 12개가 DB 미분류로 남아 클라이언트 폴백에 의존한 사실과 095 `aegyo` 백필의 근거다. |
 | [Character voice per member language: character_voice bundle and character_voice_language rows](2026-09-23-character-voice-language.md) | 회원 언어별로 다른 voice-svc Voice를 쓰기 위해 캐릭터를 `character_voice` 묶음과 `character_voice_language` 행으로 옮기고, 계정 콘텐츠 언어(ADR-0023)가 Voice와 세션 `locale`을 고르며, 언어 행이 없으면 409로 거절하고, 09-22 voice-svc 다국어 설계를 폐기한 사용자 결정(ADR-0025 합성) |
 | [Special clip paid and adult content flags](2026-09-23-special-clip-content-flags.md) | 신규·레거시 특별행동 영상별 유료·성인 표시를 DB에 저장하되, 구매 권한과 성인 접근 차단은 후속 범위로 둔 사용자 요청의 근거다. |
