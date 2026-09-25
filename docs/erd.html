@@ -165,6 +165,7 @@ a { color: var(--accent); }
 <p>현재 단계의 기준 테이블은 <code>character_stage</code>입니다. chapter 정보를 통합하며 <code>display_name</code>과 <code>title</code>은 각각 유지합니다.</p>
 <p><code>character → character_stage → character_clip / character_stage_intro_page</code><br>
 단계 미디어는 <code>character_media.character_stage_id</code>로 연결합니다. 회원 진행은 <code>member_character.cleared_stage_count</code>로 저장합니다.</p>
+<p><code>character_clip</code>과 레거시 <code>character_action</code>의 <code>action_category</code>(aegyo|touch|sexy|private, 분류 전은 NULL)·<code>access_tier</code>(free|paid)·<code>audience_rating</code>(ALL|ADULT)은 특별행동 영상별 분류·표시 메타데이터입니다. 현재 가격·구매 권한과 성인 접근 차단은 기존 정책을 유지하며, 영상별 정책 확장은 후속 범위입니다.</p>
 <p>기존 chapter UUID는 <code>stage_uid</code>로 보존합니다. 정산 테이블은 <code>member_stage_settlement</code>입니다. 아래 ERD v2는 통합 이전의 기록입니다. 현재 설계와 전환 절차는 <a href="stage-consolidation.md">Stage Consolidation</a> 및 <a href="schema.sql">DDL의 062 부록</a>을 참조하세요.</p>
 </section>
 
@@ -277,7 +278,7 @@ a { color: var(--accent); }
     <div class="tname">character <span class="status s-new">컬럼 추가</span></div>
     <ul class="cols">
       <li class="pk"><span class="cname">id</span><span class="ctype">BIGINT PK</span></li>
-      <li><span class="cname">voice_id</span><span class="ctype">UUID NULL — voice-svc Voice UUID(FK 없음, 060; NULL=자막 폴백)</span></li>
+      <li><span class="cname">voice_id</span><span class="ctype">BIGINT NULL FK → character_voice.id (093, ADR-0025) — 언어별 voice-svc Voice UUID 묶음. NULL이거나 계정 콘텐츠 언어 행이 없으면 위임 통화는 409</span></li>
       <li><span class="cname">name</span><span class="ctype">VARCHAR(255)</span></li>
       <li><span class="cname">handle</span><span class="ctype">VARCHAR(100) UNIQUE</span></li>
       <li><span class="cname">total_follower</span><span class="ctype">INT — 비정규 카운트</span></li>
@@ -641,7 +642,7 @@ a { color: var(--accent); }
     <p class="tnote"><code>/videos/{filename}</code>·<code>/audio/{filename}</code> 서빙의 물리 파일 원천.</p>
   </div>
 
-  <!-- voice 표는 060 에서 지웠다 — character.voice_id 가 voice-svc Voice UUID 를 직접 든다. -->
+  <!-- voice 표는 060 에서 지웠다. 093 부터는 character_voice(id, name) + character_voice_language(character_voice_id FK, language, voice_id UUID, UNIQUE(묶음, 언어)) 가 캐릭터 음성 묶음이고 character.voice_id 가 그 묶음을 가리킨다(ADR-0025). -->
 </div>
 
 <!-- ═══════ 7. 프로필 갤러리 ═══════ -->

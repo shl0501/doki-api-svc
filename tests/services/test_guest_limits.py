@@ -10,7 +10,8 @@ from fastapi import HTTPException
 from app.models.character.character import Character
 from app.models.member.member import Member
 from app.models.member.member_character import MemberCharacter
-from app.services.conversation.service import start_call
+from app.services.character import chat_svc
+from app.services.conversation.service import start_call, start_or_resume_call
 from app.services.member import guest_limits
 
 
@@ -63,34 +64,56 @@ async def test_anonymous_counts_as_guest(db):
 
 
 @pytest.mark.asyncio
-async def test_reentering_after_talking_starts_a_new_call(db):
-    """한 마디라도 나눴으면 다시 들어가는 것은 **새 도전**이다.
+async def test_guest_can_resume_last_allowed_call(db):
+    await _seed(db, status="guest")
+    for _ in range(guest_limits.GUEST_CALL_LIMIT - 1):
+        previous = await start_call(db, member_id=1, character_id=1)
+        previous.status = "ended"
+        await db.flush()
+    last = await start_call(db, member_id=1, character_id=1)
+    resumed = await start_or_resume_call(db, member_id=1, character_id=1)
+    assert resumed.call.id == last.id
+    assert await guest_limits.calls_used(db, 1) == 3
+    last.status = "ended"
+    await db.flush()
+    with pytest.raises(HTTPException) as exc:
+        await start_call(db, member_id=1, character_id=1)
+    assert exc.value.detail["code"] == "GUEST_CALL_LIMIT_REACHED"
 
-    스테이지는 들어갈 때마다 처음부터다. 예전에는 "연 지 30초 안"이면 같은 판으로 봐서,
-    나갔다 바로 들어오면 지난 대화가 이어졌다 — 캐릭터가 "아까도 인사하셨는데" 라고 했다.
-    그 경로는 `reset_for_new_call` 앞에서 돌아가 판도 안 접혔다.
+
+@pytest.mark.asyncio
+async def test_reentering_after_talking_resumes_the_same_call(db, monkeypatch):
+    """한 마디라도 나눴고 run 이 살아 있으면 다시 들어가는 것은 **같은 판**이다.
+
+    2026-09-22 이어하기 결정(docs/superpowers/specs/2026-09-22-resumable-call-design.md).
+    정산·포기 전까지 통화는 active 로 남고 재진입은 같은 call_id·같은 run 으로 돌아간다.
+    게스트 통화 횟수는 새 행이 생길 때만 늘므로 이어하기는 횟수를 쓰지 않는다.
     """
-    from app.models.chatting.chatting_history import ChattingHistory
-    from app.services.conversation.service import _ensure_room
+    import uuid
+
+    from app.services.conversation import finalization
+    from app.services.conversation.finalization_types import RunIdentity
 
     await _seed(db, status="active")
     first = await start_call(db, member_id=1, character_id=1)
     await db.flush()
+    identity = RunIdentity("run-A", 1, 1, uuid.uuid4())
+    await finalization.create_call_intent(db, call_id=first.id)
+    await finalization.bind_call_run(db, call_id=first.id, identity=identity)
+    await db.commit()
 
-    room = await _ensure_room(db, 1, 1)
-    db.add(
-        ChattingHistory(
-            chatting_room_id=room.id,
-            sender_type="user",
-            message_type="text",
-            content="안녕하세요",
+    async def read(member_id, run_id):
+        assert (member_id, run_id) == (1, "run-A")
+        return chat_svc.liveness_of(
+            {"chapter": {"status": "ACTIVE", "turnLimit": 10}, "turn": {"used": 3, "remaining": 7}}
         )
-    )
-    await db.flush()
 
-    second = await start_call(db, member_id=1, character_id=1)
-    assert second.id != first.id
-    assert first.status == "ended"
+    monkeypatch.setattr(chat_svc, "run_liveness", read)
+    second = await start_or_resume_call(db, member_id=1, character_id=1)
+    assert second.call.id == first.id
+    assert second.resumed is True
+    assert second.call.status == "active"
+    assert await guest_limits.calls_used(db, 1) == 1
 
 
 @pytest.mark.asyncio
@@ -100,5 +123,7 @@ async def test_duplicate_request_before_talking_reuses_the_call(db):
     first = await start_call(db, member_id=1, character_id=1)
     await db.flush()
 
-    second = await start_call(db, member_id=1, character_id=1)
-    assert second.id == first.id
+    second = await start_or_resume_call(db, member_id=1, character_id=1)
+    assert second.call.id == first.id
+    # run 이 아직 안 묶였으면 이어하기가 아니라 같은 화면의 재시도다.
+    assert second.resumed is False

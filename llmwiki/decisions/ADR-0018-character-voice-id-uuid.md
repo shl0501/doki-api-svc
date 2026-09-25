@@ -4,7 +4,8 @@ id: "ADR-0018"
 type: "decision"
 title: "Character Voice Mapping as a voice-svc Voice UUID Column"
 description: "Replace the api-svc voice table with a nullable character.voice_id UUID that references a voice-svc Voice; NULL means subtitles-only calls, and the chat-svc session pin key becomes voiceId"
-status: "draft"
+status: "superseded"
+superseded_by: "ADR-0025-character-voice-language.md"
 owners:
   - "TBD"
 tags:
@@ -33,14 +34,17 @@ related_docs:
   - "../raw/2026-09-11-character-voice-authority-and-retire-guard.md"
   - "../raw/2026-09-11-voice-character-lookup-contract.md"
   - "../raw/2026-09-11-voice-retire-guard-race-accepted.md"
+  - "ADR-0025-character-voice-language.md"
   - "ADR-0020-conversation-progression-ownership.md"
   - "ADR-0007-s3-media-key-structure.md"
 verification: "corroborated"
 created_at: "2026-09-08"
-updated_at: "2026-09-11"
+updated_at: "2026-09-23"
 review_after: "2026-12-08"
 ---
 # Context
+
+> 2026-09-23 [ADR-0025](ADR-0025-character-voice-language.md)로 대체되었다. `character.voice_id`는 이제 `character_voice` 묶음 id이고 언어별 Voice UUID는 `character_voice_language`에 있다. 아래 retire 가드 계약(경로·응답)은 그대로 살아 있고 조회 기준만 새 표로 옮겨갔다. NULL의 뜻도 바뀌었다(자막만 → 위임 통화 409).
 
 캐릭터의 목소리는 백오피스 voice-svc가 발급하고 제품 voice-svc에 발행된 영구 Voice UUID로 정해진다(제품 voice-svc는 발행본을 등록해 합성에 쓴다). 그 UUID는 통화 세션을 열 때 api-svc가 읽어 chat-svc에 싣고, chat-svc가 run에 pin해 발화 접수의 `voice_id`로 나른다. 매핑의 정본이 api-svc라는 원칙은 2026-08-19에 정해졌고(voice-svc는 매핑을 갖지 않는다), 값이 세트 이름에서 UUID로 바뀐 것은 2026-09-02다.
 
@@ -118,6 +122,7 @@ review_after: "2026-12-08"
 - `voiceId` 존재 검증은 아직 없다. api-svc와 backoffice api-svc 모두 제품 voice-svc `POST /voices/validate`를 호출하지 않는다.
 - 번들의 `voice_id` 값을 고쳐도 이미 있는 캐릭터 행에는 배포로 반영되지 않는다. 기존 캐릭터는 어드민에서 바꿔야 한다.
 - 사용처 조회와 retire 사이에는 잠금이 없다(매핑과 Voice 원장이 서로 다른 DB에 있다). 조회 직후 어드민에서 그 Voice를 새로 지정하면 retire가 통과할 수 있다. 운영자가 같은 Voice를 동시에 다루는 일은 드물어 알려진 한계로 감수한다(2026-09-11 사용자 결정). 그런 캐릭터는 retire된 Voice를 가리키므로 통화 음성이 실패할 수 있고, 캐릭터의 `voiceId`를 바꾸거나 그 Voice를 다시 publish하면 회복된다.
+- 백오피스 voice-svc 에 **하드 삭제**(`DELETE /voices/:id`, 2026-09-23)가 생겼다. 같은 사용처 가드를 같은 순서로 거치지만, 위의 경합 창에 걸린 캐릭터는 "다시 publish 해서 회복" 이 더는 없다 — 제품 voice-svc 의 행과 버전 이력이 사라진다. 회복은 캐릭터의 `voiceId` 를 바꾸는 것뿐이다. 발행된 적 있는 Voice 는 retire 를 거쳐야만 지울 수 있어 창이 두 번 열리지만, 가드는 살아 있는 캐릭터↔Voice 매핑(ADR-0025 이후 `character_voice_language`)만 보므로 chat-svc `chapter_runs.voice_id` 의 과거 pin 은 죽은 UUID 로 남는다(통화는 자막 폴백). 존재 검증이 없는 것은 그대로다 — 죽은 Voice UUID 를 아무것도 감지하지 않는다.
 
 # Must Preserve
 

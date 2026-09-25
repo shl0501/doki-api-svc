@@ -10,6 +10,7 @@ import asyncio
 import logging
 import uuid
 from dataclasses import dataclass
+from typing import Literal
 
 from fastapi import HTTPException
 
@@ -19,6 +20,11 @@ from app.services.character.chat_svc_http import ChatSvcRest
 from app.services.character.chat_svc_batch import (
     CanonicalGenerationResult,
     GenerationReference,
+)
+from app.services.character.voice_lookup import (
+    VoiceLanguageUnavailable,
+    pick_voice,
+    resolve_call_voice,
 )
 from app.services.common.db_work_budget import db_work_session
 
@@ -474,11 +480,14 @@ async def ensure_run_for_call(member_id: int, ledger_character_id: int, characte
             chapter = await resolve_next_chapter(db, member_id, ledger_character_id)
             if chapter is None:
                 return None
-            character = await db.get(Character, ledger_character_id)
             member = await db.get(Member, member_id)
+            # 언어와 Voice 는 한 결정이다(ADR-0023). 언어 행이 없으면 여기서 409 가 올라간다
+            # — 통화 시작(`POST /calls`)이 먼저 걸렀어야 하지만 그 사이 어드민이 바꿨을 수 있다.
+            voice = await resolve_call_voice(
+                db, member_id=member_id, character_id=ledger_character_id
+            )
             body = {
-                "locale": member.content_locale,
-                "voiceId": str(character.voice_id) if character.voice_id else None,
+                **voice.session_fields(),
                 "userDisplayName": (member.nickname or "").strip() or (GUEST_DISPLAY_NAME if member.status == "guest" else None),
             }
             if chapter.carryover_from_run_id is not None:
@@ -500,28 +509,6 @@ async def ensure_run_for_call(member_id: int, ledger_character_id: int, characte
         AsyncSessionLocal, member_id=member_id, character_id=ledger_character_id,
         call_id=call_id, timeout_seconds=get_settings().chat_svc_turn_timeout_seconds,
     )
-
-
-async def _voice_id_for(character_id: int) -> str | None:
-    """캐릭터에 매핑된 voice-svc Voice UUID(`character.voice_id`)를 문자열로 읽는다.
-
-    미지정·조회 실패는 None — 세션은 음성 없이 열리고(자막 폴백) 통화 자체를
-    막지 않는다. 이 경로는 요청 세션 밖에서도 불리므로 별도 세션을 연다.
-    """
-    from sqlalchemy import select
-
-    from app.db.session import AsyncSessionLocal
-    from app.models.character.character import Character
-
-    try:
-        async with db_work_session(session_factory=AsyncSessionLocal) as db:
-            voice_id = await db.scalar(
-                select(Character.voice_id).where(Character.id == character_id)
-            )
-    except Exception:  # noqa: BLE001 — 매핑 조회 실패가 통화를 깨면 안 된다
-        logger.warning("voice_id.lookup_failed character=%s", character_id, exc_info=True)
-        return None
-    return str(voice_id) if voice_id is not None else None
 
 
 #: 게스트가 통화할 때 캐릭터가 부르는 이름.
@@ -578,6 +565,25 @@ async def _content_locale_for(member_id: int) -> str:
     if locale not in SUPPORTED_CONTENT_LOCALES:
         raise ValueError("member content locale is missing or invalid")
     return locale
+
+
+async def _voice_id_for(ledger_character_id: int, *, language: str) -> str | None:
+    """캐릭터 음성 묶음에서 그 언어의 voice-svc Voice UUID 를 고른다(ADR-0025).
+
+    언어 행이 없거나 묶음이 없으면 `VoiceLanguageUnavailable` — 통화는 열리지 않는다(409).
+    조회 자체가 죽는 인프라 실패만 삼켜 None(자막 폴백)으로 연다. 요청 세션 밖에서도
+    불리므로 별도 세션을 연다.
+    """
+    from app.db.session import AsyncSessionLocal
+
+    try:
+        async with db_work_session(session_factory=AsyncSessionLocal) as db:
+            return await pick_voice(db, character_id=ledger_character_id, language=language)
+    except VoiceLanguageUnavailable:
+        raise
+    except Exception:  # noqa: BLE001 — 매핑 조회 실패가 통화를 깨면 안 된다
+        logger.warning("voice_id.lookup_failed character=%s", ledger_character_id, exc_info=True)
+        return None
 
 
 async def _open_run(
@@ -646,9 +652,11 @@ async def _open_run(
         chapter = next_chapter.stage_uid
 
         # 조상은 게이트 챕터에만 실린다(`_next_chapter` 참조) — 통화에 실으면 저쪽이 400 이다.
+        # 언어는 계정 콘텐츠 언어(ADR-0023) 하나이고 Voice 는 그 언어로 고른다(ADR-0025).
+        locale = await _content_locale_for(member_id)
         session_body: dict[str, object] = {
-            "locale": await _content_locale_for(member_id),
-            "voiceId": await _voice_id_for(ledger_character_id),
+            "locale": locale,
+            "voiceId": await _voice_id_for(ledger_character_id, language=locale),
             "userDisplayName": await _display_name_for(member_id),
         }
         if next_chapter.carryover_from_run_id is not None:
@@ -658,9 +666,11 @@ async def _open_run(
             rest.session_path(str(character_uid), chapter),
             member_id=member_id,
             extra_headers={"Idempotency-Key": uuid.uuid4().hex},
-            # voiceId: 캐릭터→성우 매핑(`character.voice_id`, voice-svc Voice UUID)을 run에
-            # pin시킨다. 매핑의 정본은 우리 DB고, chat-svc는 이 값을 발화 접수(voice_id)에
-            # 그대로 나른다. None이면 그 run은 음성 없이(자막만) 돈다.
+            # voiceId·locale: 계정 콘텐츠 언어로 고른 voice-svc Voice UUID 와 그 언어(ADR-0025).
+            # 매핑의 정본은 우리 DB(`character_voice_language`)고, chat-svc는 둘 다 run에
+            # pin만 한다 — voiceId 는 발화 접수(voice_id)로 그대로 나르고 locale 은
+            # 콘텐츠 언어가 된다. 언어 행이 없으면 여기까지 오지 않는다(409).
+            # voiceId 가 None 인 것은 매핑 조회의 인프라 실패뿐이고 그 run 은 자막만 돈다.
             #
             # userDisplayName: 캐릭터가 이 사람을 부를 이름. 이것도 정본은 우리
             # DB(member.nickname)이고 chat-svc는 run에 pin만 한다. None이면 저쪽이
@@ -693,7 +703,7 @@ async def _open_run(
         if not await _register_run(member_id, ledger_character_id, run_id):
             return None
         return run_id
-    except HTTPException:
+    except (HTTPException, VoiceLanguageUnavailable):
         raise
     except Exception:  # noqa: BLE001
         logger.warning("%s.session_failed chapter=%s", prefix, chapter, exc_info=True)
@@ -878,6 +888,99 @@ def _run_usable(body: dict | None) -> bool:
         return False
     remaining = _remaining_turns(body)
     return remaining is None or remaining > 0
+
+
+# ─────────────────────────── run 생존 판정(이어하기) ───────────────────────────
+#
+# 통화 재진입은 "이 run 이 아직 살아 있는가"로 가른다. `_is_usable` 은 "발화를 더 받을 수
+# 있는가"만 답하고 404 를 '못 쓴다'로 보는데, 이어하기에서는 그 둘을 구분해야 한다 —
+# 턴을 다 쓴 run 은 발화는 못 받아도 정산이 남은 살아 있는 판이고, 일시 장애는 판을 접을
+# 근거가 아니다.
+
+RunLivenessState = Literal["usable", "awaiting_finalize", "terminal", "unknown"]
+
+
+@dataclass(frozen=True)
+class RunLiveness:
+    """chat-svc run 스냅샷 한 번에서 읽은 생존 상태와 투영값."""
+
+    state: RunLivenessState
+    turns_used: int | None = None
+    turns_remaining: int | None = None
+    turn_limit: int | None = None
+    run_status: str | None = None
+    #: 원본 스냅샷. 전사(`messages`)를 읽는 쪽이 같은 응답을 재사용한다.
+    body: dict | None = None
+
+
+def _int_or_none(value: object) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def liveness_of(body: dict | None) -> RunLiveness:
+    """순수 투영. `None`·상태 문자열 부재는 모른다, `ACTIVE` 에 턴이 남았으면 쓴다,
+    턴 소진·`RESOLVING` 은 정산 대기, 그 밖의 상태 문자열(COMPLETED·ABANDONED·미지)은
+    끝난 판이다. 깨진 응답을 terminal 로 읽으면 게이트 챕터를 강제 정산하게 되므로,
+    모양이 어긋난 본문은 전부 unknown 이다."""
+    if body is None:
+        return RunLiveness("unknown")
+    chapter = body.get("chapter")
+    turn = body.get("turn")
+    chapter = chapter if isinstance(chapter, dict) else {}
+    turn = turn if isinstance(turn, dict) else {}
+    status = chapter.get("status")
+    remaining = _int_or_none(turn.get("remaining"))
+    if not isinstance(status, str):
+        state: RunLivenessState = "unknown"
+    elif status == "ACTIVE" and (remaining is None or remaining > 0):
+        state = "usable"
+    elif status in ("ACTIVE", "RESOLVING"):
+        state = "awaiting_finalize"
+    else:
+        state = "terminal"
+    return RunLiveness(
+        state,
+        turns_used=_int_or_none(turn.get("used")),
+        turns_remaining=remaining,
+        turn_limit=_int_or_none(chapter.get("turnLimit")),
+        run_status=status if isinstance(status, str) else None,
+        body=body,
+    )
+
+
+async def run_liveness(member_id: int, run_id: str) -> RunLiveness:
+    """run 을 한 번 읽는다. 구조화된 RUN_NOT_FOUND 404 만 terminal, 나머지 실패는 unknown."""
+    res = await _rest().get(ChatSvcRest.run_path(run_id), member_id=member_id)
+    if res is None:
+        return RunLiveness("unknown")
+    if _run_not_found(res):
+        return RunLiveness("terminal")
+    if res.status_code != 200:
+        return RunLiveness("unknown")
+    try:
+        body = res.json()
+    except ValueError:
+        return RunLiveness("unknown")
+    return liveness_of(body if isinstance(body, dict) else None)
+
+
+def _run_not_found(res) -> bool:
+    """라우터·프록시의 404 는 run 유실 증거가 아니다. chat-svc 오류 envelope 만 믿는다."""
+    if res is None or res.status_code != 404:
+        return False
+    try:
+        body = res.json()
+    except ValueError:
+        return False
+    detail = body.get("detail") if isinstance(body, dict) else None
+    error = detail.get("error") if isinstance(detail, dict) else None
+    return isinstance(error, dict) and error.get("code") == "RUN_NOT_FOUND"
+
+
+async def run_is_gone(member_id: int, run_id: str) -> bool:
+    """chat-svc 가 RUN_NOT_FOUND 404 로 확답했는가. 그 밖의 실패는 False(모른다)."""
+    res = await _rest().get(ChatSvcRest.run_path(run_id), member_id=member_id)
+    return _run_not_found(res)
 
 
 async def send_turn(

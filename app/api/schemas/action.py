@@ -14,6 +14,12 @@ class CharacterActionItem(BaseModel):
     is_active: bool = True
     url: str
     asset_id: Optional[str] = None
+    clip_key: Optional[str] = None
+    # 클라이언트 호환 이름. action_category와 같은 값이다.
+    category: Optional[str] = None
+    access_tier: str = "free"
+    audience_rating: str = "ALL"
+    action_category: Optional[str] = None
 
 
 class CharacterActionListResponse(BaseModel):

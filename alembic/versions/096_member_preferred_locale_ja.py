@@ -1,15 +1,15 @@
 """UI 선호 언어에 일본어를 추가한다.
 
-Revision ID: 093_member_preferred_locale_ja
-Revises: 092_consent_document_region
-Create Date: 2026-09-23
+Revision ID: 096_member_preferred_locale_ja
+Revises: 095_legacy_action_categories
+Create Date: 2026-09-25
 """
 
 from alembic import op
 
 
-revision = "093_member_preferred_locale_ja"
-down_revision = "092_consent_document_region"
+revision = "096_member_preferred_locale_ja"
+down_revision = "095_legacy_action_categories"
 branch_labels = None
 depends_on = None
 

@@ -11,7 +11,7 @@ tags:
   - "decision"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-09-18"
+updated_at: "2026-09-23"
 ---
 # Decisions
 
@@ -34,10 +34,12 @@ backend2의 장기 아키텍처·제품 결정 기록(ADR)이다. 각 줄 설명
 - [ADR-0015 Relationship Stage Progression](ADR-0015-relationship-stage-progression.md) — (superseded by ADR-0020) 회원↔캐릭터 진행 단계를 member_character.stage에 두고 통화 미션 클리어로 올리며, stage 3(여자친구)을 텍스트 채팅의 서버측 게이트로 삼는 설계. 소유권 원칙만 살아남고 메커니즘은 폐기.
 - [ADR-0016 Per-Stage Call Clip Sets](ADR-0016-clip-stage-sets.md) — 관계 단계마다 의상·장소가 다른 통화 클립 세트를 한 벌씩 두기 위해 character_clip.stage를 더하고, 유일 제약과 S3 폴더를 단계별로 가르며, call-clips를 ?stage= 로 한 단계만 내려주는 결정.
 - [ADR-0020 Conversation Progression Ownership](ADR-0020-conversation-progression-ownership.md) — 관계 진행의 정본을 api-svc에 두고 chat-svc를 판정·생성 엔진으로 좁히는 결정. 엔진은 진행에 대한 거부권을 갖지 않고, 여정 완주 판정과 편성 위치 조회를 chat-svc에서 걷어낸다(ADR-0015 대체).
-- [ADR-0018 Character Voice Mapping as a voice-svc Voice UUID Column](ADR-0018-character-voice-id-uuid.md) — api-svc `voice` 표를 없애고 voice-svc Voice를 가리키는 nullable `character.voice_id` UUID로 대체하는 결정. NULL은 자막 전용 통화를 뜻하고, chat-svc 세션 pin 키는 `voiceId`가 된다.
+- [ADR-0018 Character Voice Mapping as a voice-svc Voice UUID Column](ADR-0018-character-voice-id-uuid.md) — (superseded by ADR-0023) api-svc `voice` 표를 없애고 voice-svc Voice를 가리키는 nullable `character.voice_id` UUID로 대체하는 결정. NULL은 자막 전용 통화를 뜻하고, chat-svc 세션 pin 키는 `voiceId`가 된다.
 
 - [ADR-0019 Character Stage Consolidation](ADR-0019-stage-consolidation.md) — chapter 식별자·대화 콘텐츠를 stage 원장으로 합치고 외부 계약은 유지하는 결정.
 - [ADR-0021 PortOne V2 Payment Integration](ADR-0021-portone-payment-integration.md) — 나이스페이 직연동을 걷고 포트원 V2 를 경유하며, 결제 성공을 클라이언트가 아니라 서버 조회로 판정하고, 카드번호를 서버가 만지지 않도록 빌링키 발급을 클라이언트 SDK 로 옮긴 결정(KCP 본인인증은 별도 채널, 결제 진입점에 선택적 성인인증 게이트).
 - [ADR-0022 Atomic Credit Commerce](ADR-0022-credit-commerce.md) — 서버 상품 가격, lot 단위 무료 우선 소비·만료·환불, 멱등 구매 트랜잭션과 paid 쇼츠 서버 권한을 묶은 결정.
 
 - [ADR-0023 Account Content Locale](ADR-0023-account-content-locale.md) — 계정의 콘텐츠 언어를 저장하고 새 chat-svc 세션에만 전달하며 진행 중인 run은 유지하는 결정이다.
+- [ADR-0024 Resumable Video Call](ADR-0024-resumable-call.md) — finalize·포기 전의 통화는 이탈해도 active 로 남고 재진입이 같은 call_id·같은 run 으로 돌아가며 전사 조회와 정산이 가능하다는 결정이다.
+- [ADR-0025 Character Voice per Member Language via character_voice Bundles](ADR-0025-character-voice-language.md) — 캐릭터를 `character_voice` 묶음에 잇고 `character_voice_language` 행이 언어별 voice-svc Voice UUID를 들며, 통화를 열 때 계정 콘텐츠 언어(ADR-0023)가 Voice와 chat-svc 세션 `locale`을 고르고, 언어 행이 없으면 409 `VOICE_LANGUAGE_NOT_AVAILABLE`로 거절하는 결정(ADR-0018 대체).

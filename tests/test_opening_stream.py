@@ -21,6 +21,7 @@ from app.db.base import Base
 from app.main import create_app
 from app.models.character.character import Character
 from app.models.chatting.chat_stream_turn import ChatStreamTurn
+from app.services.character.chat_svc import RunLiveness
 from app.models.character.character_stage import CharacterStage
 from app.models.chatting.chatting_history import ChattingHistory
 from app.models.chatting.chatting_room import ChattingRoom
@@ -868,3 +869,46 @@ async def test_owned_opening_replay_works_after_ledger_identity_is_bound(
     assert replay.status_code == 200
     assert b'"turnNo":0' in replay.content
     assert b'"source":"fallback"' in replay.content
+
+
+@pytest.mark.asyncio
+async def test_opening_route_rejects_already_played_when_run_has_user_turns(
+    monkeypatch, maker
+):
+    """사용자 발화가 쌓인 run 재진입은 첫 마디 재생을 막는다 — 409 OPENING_ALREADY_PLAYED."""
+    _, character_id, _ = await _seed_room(maker)
+    async with maker() as db:
+        character_uid = (await db.get(Character, character_id)).character_uid
+    upstream = _OpeningUpstream([])
+    monkeypatch.setenv("CHAT_STREAM_ENABLED", "true")
+    monkeypatch.setattr(conversation_stream, "AsyncSessionLocal", maker)
+
+    async def ensure_run(member_id, ledger_character_id, received_character_uid):
+        assert (member_id, ledger_character_id, received_character_uid) == (
+            42,
+            character_id,
+            character_uid,
+        )
+        return "run-1"
+
+    async def run_liveness(member_id, run_id):
+        assert (member_id, run_id) == (42, "run-1")
+        return RunLiveness(state="usable", turns_used=2, run_status="ACTIVE")
+
+    monkeypatch.setattr(conversation_stream.chat_svc, "ensure_run", ensure_run)
+    monkeypatch.setattr(conversation_stream.chat_svc, "run_liveness", run_liveness)
+    from app.config import get_settings
+
+    get_settings.cache_clear()
+    app = create_app()
+    app.state.chat_stream_upstream = upstream
+    app.state.chat_stream_capacity = StreamCapacity(limit=1)
+    app.dependency_overrides[get_stream_member_id] = lambda: 42
+    try:
+        response = await _request(app, "POST", OPENING_PATH, json={})
+    finally:
+        get_settings.cache_clear()
+
+    assert response.status_code == 409
+    assert response.json() == {"detail": {"code": "OPENING_ALREADY_PLAYED"}}
+    assert upstream.opening_calls == []

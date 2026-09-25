@@ -164,9 +164,12 @@ def test_seed_exporter_encodes_uuid_columns() -> None:
 def test_seed_bundle_declares_the_final_catalog_revision_and_table_order() -> None:
     bundle = _bundle()
 
-    assert bundle["alembic_revision"] == "062_stage_consolidation"
+    assert bundle["alembic_revision"] == "093_character_voice_language"
     assert SEED_TABLES.index("character_stage") == SEED_TABLES.index("character") + 1
     assert bundle["table_order"].index("character_stage") > bundle["table_order"].index("character")
+    # 음성 묶음은 캐릭터가 FK 로 가리키므로 캐릭터보다 먼저 들어간다(ADR-0025).
+    assert SEED_TABLES.index("character_voice") < SEED_TABLES.index("character_voice_language") < SEED_TABLES.index("character")
+    assert bundle["table_order"].index("character_voice_language") < bundle["table_order"].index("character")
     # 약관은 authored 시드(data/seed/terms/)다 — 스냅샷 번들에 들어오면 안 된다.
     assert TERMS_TABLE not in SEED_TABLES
     assert TERMS_TABLE not in bundle["table_order"]
@@ -206,6 +209,20 @@ def test_seed_bundle_preserves_canonical_character_identities_and_activation() -
         record["handle"] for record in records if record["chat_enabled"] is False
     } == UNAVAILABLE_HANDLES
     assert "chat_character_id" not in _bundle()["tables"]["character"]["columns"]
+
+
+def test_seed_bundle_gives_every_character_a_korean_voice_bundle() -> None:
+    """캐릭터마다 묶음 하나(이름 = handle)와 ko 행 하나. 통화가 409 로 떨어지는 캐릭터가 없어야 한다."""
+    bundle = _bundle()
+    characters = _records(bundle["tables"]["character"])
+    voices = {row["id"]: row for row in _records(bundle["tables"]["character_voice"])}
+    languages = _records(bundle["tables"]["character_voice_language"])
+
+    assert {voices[record["voice_id"]]["name"] for record in characters} == set(EXPECTED_HANDLES.values())
+    assert {row["character_voice_id"] for row in languages} == set(voices)
+    assert {row["language"] for row in languages} == {"ko"}
+    assert len({(row["character_voice_id"], row["language"]) for row in languages}) == len(languages)
+    assert all(uuid.UUID(row["voice_id"]) for row in languages)
 
 
 def test_seed_bundle_contains_complete_free_chat_ledger() -> None:

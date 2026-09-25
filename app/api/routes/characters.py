@@ -181,6 +181,10 @@ async def character_actions(
             is_active=a.is_active,
             url=storage.public_url(key),
             asset_id=storage.asset_id_from_key(key),
+            category=a.action_category,
+            access_tier=a.access_tier,
+            audience_rating=a.audience_rating,
+            action_category=a.action_category,
         )
         for a, key in rows
     ]
@@ -510,6 +514,33 @@ async def special_clips(
                 icon=c.get("icon"),
                 description=c.get("description"),
                 url=c["url"],
+                asset_id=key,
+                clip_key=key,
+                category=c.get("action_category"),
+                access_tier=c.get("access_tier", "free"),
+                audience_rating=c.get("audience_rating", "ALL"),
+                action_category=c.get("action_category"),
+            )
+        )
+    # stage가 없던 구 character_action도 특별행동 시트에 함께 싣는다. 이 자산은 모든
+    # stage에서 쓸 수 있는 공용 행동이고, 음수 id로 신규 clip의 화면용 순번과 충돌을 피한다.
+    legacy_rows = await action_service.list_actions(db, character_id, active_only=True)
+    for action, storage_key in legacy_rows:
+        asset_id = storage.asset_id_from_key(storage_key)
+        items.append(
+            CharacterActionItem(
+                id=-action.id,
+                label=action.label,
+                icon=action.icon,
+                description=action.description,
+                is_active=action.is_active,
+                url=storage.public_url(storage_key),
+                asset_id=asset_id,
+                clip_key=f"legacy__{asset_id}",
+                category=action.action_category,
+                action_category=action.action_category,
+                access_tier=action.access_tier,
+                audience_rating=action.audience_rating,
             )
         )
     return CharacterActionListResponse(character_id=character_id, actions=items, count=len(items))

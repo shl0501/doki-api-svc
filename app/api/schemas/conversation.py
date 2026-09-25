@@ -1,9 +1,17 @@
 from datetime import datetime
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
 from app.models.character.character_clip import ClipStage
+
+
+class ActiveCallSummary(BaseModel):
+    """목록에서 '이어하기'를 그리기 위한 열린 통화 요약. 턴 수는 GET /calls/{id} 에 있다."""
+
+    call_id: int
+    mission_stage: Optional[int] = None
+    started_at: Optional[datetime] = None
 
 
 class ConversationRow(BaseModel):
@@ -17,6 +25,8 @@ class ConversationRow(BaseModel):
     profile_photo_url: Optional[str] = None
     # 이 회원과 이 캐릭터의 관계 단계. 0=첫 미션 전, 3=여자친구.
     stage: int = 0
+    #: 정산·포기 전인 열린 통화. 있으면 앱은 새 통화 대신 이어하기 배지를 그린다.
+    active_call: Optional[ActiveCallSummary] = None
 
 
 class ConversationListResponse(BaseModel):
@@ -69,7 +79,9 @@ class EndCallRequest(BaseModel):
     mission_cleared: Optional[bool] = None
 
 
-class CallResponse(BaseModel):
+class CallFields(BaseModel):
+    """통화 시작·종료·조회 응답이 공유하는 통화 필드."""
+
     call_id: int
     status: str
     started_at: datetime
@@ -92,6 +104,41 @@ class CallResponse(BaseModel):
     #: 누적의 정본은 chat-svc run 원장이라 통화 시작·종료 시점 기준이고, 이번 통화의
     #: 새 턴은 다음 응답부터 반영된다. None이면 읽기에 실패한 것이므로 표시를 숨긴다.
     turn_count: Optional[int] = None
+
+
+class CallResponse(CallFields):
+    """POST …/calls, POST /calls/{id}/end."""
+
+    #: 살아 있는 지난 통화로 돌아갔고 그 run 에 사용자 발화가 있다(이어하기). 클라이언트는
+    #: 오프닝을 요청하지 않고 GET /calls/{id} 로 지난 전사를 그린 뒤 입력부터 이어간다.
+    #: 오프닝만 듣고 나간 판이나 같은 화면의 중복 요청은 false 다.
+    resumed: bool = False
+
+
+class CallSessionMessage(BaseModel):
+    """chat-svc run 전사 한 줄. turn 0 은 캐릭터 첫 마디다."""
+
+    turn_no: int
+    role: Literal["user", "character"]
+    text: str
+
+
+class CallSession(BaseModel):
+    """통화에 묶인 chat-svc run 의 현재 스냅샷. 전사의 정본은 저쪽이라 복사본을 두지 않는다."""
+
+    #: chat-svc chapter.status 원문. ACTIVE | RESOLVING | COMPLETED | ABANDONED
+    run_status: str
+    turns_used: Optional[int] = None
+    #: 0 이면 발화는 못 받고 종료(정산)만 남았다. FREE_CHAT 은 None.
+    turns_remaining: Optional[int] = None
+    turn_limit: Optional[int] = None
+    messages: list[CallSessionMessage] = []
+
+
+class CallDetailResponse(CallFields):
+    """GET /calls/{id}. 통화 필드 + run 세션. run 이 없거나 chat-svc 를 못 읽으면 session 은 null."""
+
+    session: Optional[CallSession] = None
 
 
 class SendMessageRequest(BaseModel):

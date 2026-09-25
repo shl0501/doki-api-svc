@@ -491,6 +491,11 @@ async def test_start_waits_for_pinned_prior_settlement_before_mission_stage(
         return Settlement(True, run_id=rid, stage_uid=identity.stage_uid)
 
     monkeypatch.setattr("app.services.character.chat_svc.finalize_run", complete)
+    # chat-svc 가 이미 닫은 run 이다 — 이어하기 대상이 아니므로 정산 뒤 새 통화다.
+    monkeypatch.setattr(
+        "app.services.character.chat_svc.run_liveness",
+        _liveness({"chapter": {"status": "COMPLETED", "turnLimit": 10}, "turn": {"used": 10, "remaining": 0}}),
+    )
     later = await service.start_call(
         db, member_id=identity.member_id, character_id=identity.character_id
     )
@@ -555,6 +560,11 @@ async def test_start_resets_free_chat_with_pinned_unjudged_close(db, monkeypatch
 
     monkeypatch.setattr("app.services.character.chat_svc._run_body", read)
     monkeypatch.setattr("app.services.character.chat_svc.close_run_on_exit", close)
+    # chat-svc 가 이미 닫은 FREE_CHAT run 은 정리 요청을 고정하고 새 통화를 연다.
+    monkeypatch.setattr(
+        "app.services.character.chat_svc.run_liveness",
+        _liveness({"chapter": {"status": "COMPLETED", "turnLimit": None}, "turn": {"used": 1, "remaining": None}}),
+    )
     later = await service.start_call(
         db, member_id=identity.member_id, character_id=identity.character_id
     )
@@ -729,3 +739,301 @@ async def test_registering_a_new_run_resets_the_pair_affinity_ledger(db):
         select(MemberCharacter).execution_options(populate_existing=True)
     )
     assert pair.affinity_score == 12 and pair.affinity_last_turn == 1
+
+
+def _liveness(body):
+    from app.services.character import chat_svc
+
+    async def read(member_id, run_id):
+        return chat_svc.liveness_of(body)
+
+    return read
+
+
+async def _talked_free_chat_call(db):
+    """FREE_CHAT 챕터에 묶인 active 통화 + 사용자 발화 1건."""
+    from app.models import Character, CharacterStage, ChatRunFinalization
+
+    f, identity, call = await seed(db)
+    (await db.get(Character, identity.character_id)).chat_enabled = True
+    chapter = await db.scalar(
+        select(CharacterStage).where(
+            CharacterStage.stage_uid == identity.stage_uid
+        )
+    )
+    chapter.mode = "FREE_CHAT"
+    chapter.turn_limit = None
+    room = await db.scalar(select(ChattingRoom))
+    db.add(
+        ChattingHistory(
+            chatting_room_id=room.id,
+            sender_type="user",
+            message_type="text",
+            content="hello",
+            created_at=NOW,
+            occurred_at=NOW,
+        )
+    )
+    await db.commit()
+    return f, identity, call, ChatRunFinalization
+
+
+@pytest.mark.parametrize("winner", ["reclaimed", "settled"])
+async def test_gone_observation_cannot_overwrite_new_owner_or_settlement(db, winner):
+    from app.models import ChatRunFinalization
+    from app.services.character.chat_svc import Settlement
+
+    f, identity, call = await seed(db)
+    await f.request_call_end(db, member_id=identity.member_id, call_id=call.id, now=NOW)
+    old = await f.claim_due(db, now=NOW, lease_seconds=90)
+    row = await db.get(ChatRunFinalization, identity.run_id)
+    row.last_error_code = f"RUN_GONE_2_{int(NOW.timestamp()) - 130}"
+    await db.flush()
+    if winner == "settled":
+        await f.ingest_settlement(
+            db, claim=old,
+            remote=Settlement(True, run_id=identity.run_id, stage_uid=identity.stage_uid),
+            now=NOW + timedelta(seconds=1),
+        )
+        observation_time = NOW + timedelta(seconds=2)
+    else:
+        await f.claim_due(db, now=NOW + timedelta(seconds=91), lease_seconds=90)
+        observation_time = NOW + timedelta(seconds=92)
+    result = await f.record_run_gone(db, claim=old, now=observation_time)
+    assert result == "lease_lost"
+    assert row.last_error_code != "RUN_GONE"
+    if winner == "settled":
+        assert row.state == "succeeded" and row.settlement["passed"] is True
+        assert call.mission_cleared is True
+    else:
+        assert row.state == "running" and row.lease_token != old.lease_token
+        assert call.status == "active"
+
+
+async def test_start_resumes_live_free_chat_call(db, monkeypatch):
+    """살아 있는 FREE_CHAT 통화에 다시 들어오면 같은 통화·같은 run 이다(이어하기)."""
+    from app.services.character import chat_svc
+    from app.services.conversation import service
+
+    f, identity, call, ChatRunFinalization = await _talked_free_chat_call(db)
+    requested = []
+
+    async def close(mid, rid):
+        requested.append(rid)
+        return True
+
+    monkeypatch.setattr(chat_svc, "close_run_on_exit", close)
+    monkeypatch.setattr(
+        chat_svc,
+        "run_liveness",
+        _liveness({"chapter": {"status": "ACTIVE", "turnLimit": None}, "turn": {"used": 1, "remaining": None}}),
+    )
+    later = await service.start_or_resume_call(
+        db, member_id=identity.member_id, character_id=identity.character_id
+    )
+    assert later.call.id == call.id and later.resumed is True
+    assert requested == []
+    job = await db.get(ChatRunFinalization, identity.run_id)
+    assert job.state == "idle" and not job.close_without_settlement
+
+
+async def test_start_resumes_when_run_awaits_finalize(db, monkeypatch):
+    """턴을 다 쓴(RESOLVING) 판도 살아 있다 — 같은 통화로 돌아가 /end 만 남는다."""
+    from app.models import Character
+    from app.services.character import chat_svc
+    from app.services.conversation import service
+
+    f, identity, call = await seed(db)
+    (await db.get(Character, identity.character_id)).chat_enabled = True
+    await db.commit()
+    requested = []
+
+    async def complete(mid, rid):
+        requested.append(rid)
+
+    monkeypatch.setattr(chat_svc, "finalize_run", complete)
+    monkeypatch.setattr(
+        chat_svc,
+        "run_liveness",
+        _liveness({"chapter": {"status": "RESOLVING", "turnLimit": 10}, "turn": {"used": 10, "remaining": 0}}),
+    )
+    later = await service.start_or_resume_call(
+        db, member_id=identity.member_id, character_id=identity.character_id
+    )
+    assert later.call.id == call.id and later.resumed is True
+    assert requested == []
+
+
+async def test_start_resumes_optimistically_when_chat_svc_unreachable(db, monkeypatch):
+    """chat-svc 조회 실패는 '모른다'다 — 판을 접지 않고 같은 통화로 돌아간다."""
+    from app.models import Character
+    from app.services.character import chat_svc
+    from app.services.conversation import service
+
+    f, identity, call = await seed(db)
+    (await db.get(Character, identity.character_id)).chat_enabled = True
+    await db.commit()
+    monkeypatch.setattr(chat_svc, "run_liveness", _liveness(None))
+    later = await service.start_or_resume_call(
+        db, member_id=identity.member_id, character_id=identity.character_id
+    )
+    assert later.call.id == call.id
+    # 사용자 턴 수를 모르므로 이어하기라고 단정하지 않는다.
+    assert later.resumed is False
+    assert await db.scalar(select(func.count()).select_from(VideoChatting)) == 1
+
+
+async def test_leave_keeps_call_and_run_open_and_marks_timeline(db):
+    """이탈(/leave)은 통화·run 을 그대로 두고 타임라인 마커만 남긴다."""
+    from app.models import CallFinalizationIntent, ChatRunFinalization
+    from app.services.conversation import service
+
+    f, identity, call = await seed(db)
+    await db.commit()
+    await service.leave_call(db, member_id=identity.member_id, call_id=call.id)
+    await db.commit()
+    await db.refresh(call)
+    assert call.status == "active" and call.ended_at is None
+    intent = await db.get(CallFinalizationIntent, call.id)
+    assert intent.end_requested_at is None and intent.run_id == identity.run_id
+    job = await db.get(ChatRunFinalization, identity.run_id)
+    assert job.state == "idle" and not job.close_without_settlement
+    markers = list(
+        await db.scalars(
+            select(ChattingHistory).where(ChattingHistory.message_type == "call_leave")
+        )
+    )
+    assert len(markers) == 1
+    assert markers[0].video_chatting_id == call.id and markers[0].sender_type == "system"
+
+
+@pytest.mark.parametrize("case", ["other_member", "ended_call"])
+async def test_leave_is_a_noop_for_foreign_or_ended_calls(db, case):
+    from app.services.conversation import service
+
+    f, identity, call = await seed(db)
+    member_id = identity.member_id
+    if case == "other_member":
+        member_id = identity.member_id + 999
+    else:
+        call.status = "ended"
+        call.ended_at = NOW
+    await db.commit()
+    await service.leave_call(db, member_id=member_id, call_id=call.id)
+    await db.commit()
+    assert (
+        await db.scalar(
+            select(func.count())
+            .select_from(ChattingHistory)
+            .where(ChattingHistory.message_type == "call_leave")
+        )
+        == 0
+    )
+
+
+async def test_start_detects_end_accepted_during_remote_lookup_window(
+    db, db_session_factory, monkeypatch
+):
+    """원격 조회 동안 /end 가 접수되면 재잠금 뒤 409 다 — 정산 중인 통화를 이어하기로 내주지 않는다."""
+    from fastapi import HTTPException
+
+    from app.models import Character
+    from app.services.character import chat_svc
+    from app.services.conversation import service
+
+    f, identity, call = await seed(db)
+    (await db.get(Character, identity.character_id)).chat_enabled = True
+    await db.commit()
+
+    async def end_lands_meanwhile(member_id, run_id):
+        async with db_session_factory() as other:
+            await f.request_call_end(
+                other, member_id=identity.member_id, call_id=call.id, now=NOW
+            )
+            await other.commit()
+        return chat_svc.liveness_of(
+            {"chapter": {"status": "ACTIVE", "turnLimit": 10}, "turn": {"used": 3, "remaining": 7}}
+        )
+
+    monkeypatch.setattr(chat_svc, "run_liveness", end_lands_meanwhile)
+    with pytest.raises(HTTPException) as error:
+        await service.start_or_resume_call(
+            db, member_id=identity.member_id, character_id=identity.character_id
+        )
+    assert error.value.status_code == 409
+    assert error.value.detail["code"] == "CALL_FINALIZATION_IN_PROGRESS"
+
+
+async def test_start_returns_auto_settled_call_for_end_without_remote_lookup(
+    db, monkeypatch
+):
+    """턴을 다 써 자동 정산된 run 의 통화(active)는 같은 통화다 — /end 만 남아 결과 화면을 본다."""
+    from app.models import Character, ChatRunFinalization
+    from app.services.character import chat_svc
+    from app.services.conversation import service
+
+    f, identity, call = await seed(db)
+    (await db.get(Character, identity.character_id)).chat_enabled = True
+    job = await db.get(ChatRunFinalization, identity.run_id)
+    job.state = "succeeded"
+    job.settlement = {
+        "run_id": identity.run_id,
+        "stage_uid": str(identity.stage_uid),
+        "passed": True,
+        "axes": None,
+        "reason_codes": [],
+        "final_dialogue": None,
+        "applied_stage": 1,
+    }
+    room = await db.scalar(select(ChattingRoom))
+    db.add(
+        ChattingHistory(
+            chatting_room_id=room.id,
+            sender_type="user",
+            message_type="text",
+            content="hello",
+            created_at=NOW,
+            occurred_at=NOW,
+        )
+    )
+    await db.commit()
+
+    async def must_not_be_called(member_id, run_id):
+        raise AssertionError("ledger already knows the run is settled")
+
+    monkeypatch.setattr(chat_svc, "run_liveness", must_not_be_called)
+    later = await service.start_or_resume_call(
+        db, member_id=identity.member_id, character_id=identity.character_id
+    )
+    assert later.call.id == call.id and later.resumed is True
+    assert later.call.status == "active"
+
+
+async def test_start_uses_local_history_for_resumed_when_chat_svc_unreachable(
+    db, monkeypatch
+):
+    """조회 실패는 '모른다'다. resumed 는 이 통화 동안의 사용자 발화 기록으로 가른다."""
+    from app.models import Character
+    from app.services.character import chat_svc
+    from app.services.conversation import service
+
+    f, identity, call = await seed(db)
+    (await db.get(Character, identity.character_id)).chat_enabled = True
+    room = await db.scalar(select(ChattingRoom))
+    db.add(
+        ChattingHistory(
+            chatting_room_id=room.id,
+            video_chatting_id=call.id,
+            sender_type="user",
+            message_type="text",
+            content="hello",
+            created_at=NOW + timedelta(seconds=1),
+            occurred_at=NOW + timedelta(seconds=1),
+        )
+    )
+    await db.commit()
+    monkeypatch.setattr(chat_svc, "run_liveness", _liveness(None))
+    later = await service.start_or_resume_call(
+        db, member_id=identity.member_id, character_id=identity.character_id
+    )
+    assert later.call.id == call.id and later.resumed is True

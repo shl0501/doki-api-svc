@@ -24,6 +24,9 @@ async def _seed_action(db, cid, label, **kw):
         size=10, is_video=True, label=label,
         icon=kw.get("icon"), description=kw.get("description"),
         sort_order=kw.get("sort_order"),
+        access_tier=kw.get("access_tier", "free"),
+        audience_rating=kw.get("audience_rating", "ALL"),
+        action_category=kw.get("action_category"),
     )
 
 
@@ -54,6 +57,26 @@ async def test_public_actions_list_active_ordered(client, db):
     assert [a["label"] for a in body["actions"]] == ["머리 쓰다듬기", "하트 뿅"]
     assert body["actions"][0]["icon"] == "hand.wave"
     assert body["actions"][1]["sort_order"] == 1
+
+
+async def test_public_legacy_actions_expose_content_flags(client, db):
+    cid = await _seed_character(db)
+    await _seed_action(
+        db,
+        cid,
+        "다리 벌려 앉기",
+        access_tier="paid",
+        audience_rating="ADULT",
+        action_category="private",
+    )
+
+    response = await client.get(f"/api/v1/characters/{cid}/actions")
+
+    assert response.status_code == 200
+    action = response.json()["actions"][0]
+    assert action["access_tier"] == "paid"
+    assert action["audience_rating"] == "ADULT"
+    assert action["action_category"] == "private"
 
 
 async def test_public_actions_404_for_missing_character(client, db):
@@ -87,6 +110,58 @@ async def test_call_clips_groups_by_role_and_hides_draft(client, db):
     # draft(not_ready)는 빠지고, 한 클립이 followup·action 양쪽에 배치될 수 있다
     assert sorted(c["clip_key"] for c in data["followup"]) == ["cheek_poke", "finger_heart"]
     assert data["action"][0]["label"] == "하트 뿅"
+
+
+async def test_special_clips_expose_paid_and_adult_content_flags(client, db):
+    """특별행동은 클립별 유료·성인 표시를 응답한다."""
+    cid = await _seed_character(db)
+    await _seed_clip(
+        db,
+        cid,
+        "aegyo_bbuing",
+        play_type="followup",
+        title="뽅뽅 애교",
+        status="live",
+        access_tier="paid",
+        audience_rating="ADULT",
+        action_category="aegyo",
+    )
+
+    response = await client.get(f"/api/v1/characters/{cid}/special-clips?stage=1")
+
+    assert response.status_code == 200
+    action = response.json()["actions"][0]
+    assert action["label"] == "뽅뽅 애교"
+    assert action["asset_id"] == "aegyo_bbuing"
+    assert action["access_tier"] == "paid"
+    assert action["audience_rating"] == "ADULT"
+    assert action["action_category"] == "aegyo"
+    assert action["category"] == "aegyo"
+    assert action["clip_key"] == "aegyo_bbuing"
+
+
+async def test_special_clips_include_stage_independent_legacy_actions(client, db):
+    # The public clip service keeps a short-lived per-character cache. Use a
+    # dedicated id so this assertion cannot observe a previous test's clips.
+    cid = await _seed_character(db, cid=88)
+    await _seed_action(
+        db,
+        cid,
+        "끈 내리기",
+        access_tier="paid",
+        audience_rating="ADULT",
+        action_category="private",
+    )
+
+    response = await client.get(f"/api/v1/characters/{cid}/special-clips?stage=1")
+
+    assert response.status_code == 200
+    action = response.json()["actions"][0]
+    assert action["id"] < 0
+    assert action["label"] == "끈 내리기"
+    assert action["category"] == "private"
+    assert action["access_tier"] == "paid"
+    assert action["audience_rating"] == "ADULT"
 
 
 async def test_call_clips_404_for_unknown_character(client, db):

@@ -3,13 +3,14 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING, Optional
 
-from sqlalchemy import BigInteger, Boolean, CheckConstraint, String, Text, Uuid, text
+from sqlalchemy import BigInteger, Boolean, CheckConstraint, ForeignKey, String, Text, Uuid, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
 
 if TYPE_CHECKING:
     from app.models.character.character_stage import CharacterStage
+    from app.models.character.character_voice import CharacterVoice
     from app.models.character.character_follow import CharacterFollow
     from app.models.character.character_media import CharacterMedia
     from app.models.chatting.chatting_room import ChattingRoom
@@ -37,12 +38,16 @@ class Character(Base):
     character_uid: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True), nullable=False, unique=True, default=uuid.uuid4
     )
-    #: voice-svc 의 영구 Voice UUID — 캐릭터→성우 매핑의 정본. 통화 세션을 열 때 chat-svc 에
-    #: `voiceId` 로 실려 run 에 pin 되고, chat-svc 가 발화 접수의 voice_id 로 나른다.
-    #: NULL 이면 그 캐릭터의 통화는 음성 없이(자막만) 돈다. voice-svc 는 다른 DB 라 FK 는
-    #: 없다(060). 처음 값은 시드 번들(data/seed/content.json)이 싣고, 이후 정본은 이 DB 다
-    #: (어드민 `voiceId` 로 수정 — 배포의 seed load 는 이미 있는 행을 덮지 않는다).
-    voice_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    #: 캐릭터 음성 묶음(`character_voice`) — 캐릭터→성우 매핑의 정본(ADR-0025). 묶음 안의
+    #: 언어별 행(`character_voice_language`)에서 계정 콘텐츠 언어(ADR-0023)에 맞는 voice-svc Voice UUID 를 골라
+    #: 통화 세션을 열 때 chat-svc 에 `voiceId` 로 싣고, chat-svc 가 발화 접수의 voice_id 로
+    #: 나른다. 묶음이 NULL 이거나 그 언어의 행이 없으면 통화는 409 로 거절된다. 처음 값은
+    #: 시드 번들(data/seed/content.json)이 싣고, 이후 정본은 이 DB 다(어드민으로 수정 —
+    #: 배포의 seed load 는 이미 있는 행을 덮지 않는다). 060~092 사이에는 이 컬럼이
+    #: voice-svc UUID 를 직접 들었다.
+    voice_id: Mapped[Optional[int]] = mapped_column(
+        BigInteger, ForeignKey("character_voice.id", ondelete="RESTRICT"), nullable=True, index=True
+    )
     name: Mapped[Optional[str]] = mapped_column(String(255))
     handle: Mapped[Optional[str]] = mapped_column(String(100), unique=True)
     gender: Mapped[Optional[str]] = mapped_column(String(50))
@@ -80,6 +85,7 @@ class Character(Base):
     is_active: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default=text("true"), default=False
     )
+    voice: Mapped[Optional["CharacterVoice"]] = relationship(back_populates="characters")
     media_links: Mapped[list["CharacterMedia"]] = relationship(
         back_populates="character",
         cascade="all, delete-orphan",

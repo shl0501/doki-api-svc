@@ -16,7 +16,7 @@ related_docs:
   - "log.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-09-21"
+updated_at: "2026-09-23"
 ---
 # LLMWiki Index
 
@@ -27,6 +27,7 @@ backend2의 사람·LLM 공용 knowledge portal이다. 작업 의도에 맞는 �
 | 작업 의도 | 먼저 읽을 문서 |
 |---|---|
 | 로그인·회원 식별·JWT·토큰·인가 변경 | [Auth Domain](domains/auth-domain.md), [ADR-0001](decisions/ADR-0001-member-identity-persistence.md), [ADR-0002](decisions/ADR-0002-hybrid-session-tokens.md) |
+| 통화 이어하기·재진입·`/leave`·`GET /calls/{id}` | [ADR-0024 Resumable Video Call](decisions/ADR-0024-resumable-call.md) |
 | 스키마·마이그레이션·테이블 관계 | [ADR-0019](decisions/ADR-0019-stage-consolidation.md), [ADR-0003 ERD v2](decisions/ADR-0003-erd-v2-restructure.md), `docs/erd.html`, `docs/schema.sql` |
 | 좋아요·팔로워·카운터 로직 | [ADR-0004 Denormalized Counters](decisions/ADR-0004-denormalized-counters.md) |
 | 목록·페이지네이션·커서 | [ADR-0005 Opaque Cursor](decisions/ADR-0005-opaque-cursor.md) |
@@ -35,8 +36,8 @@ backend2의 사람·LLM 공용 knowledge portal이다. 작업 의도에 맞는 �
 | 미디어 태그·추천 매핑·프로필 슬롯(usage_type) | [ADR-0010 Media-level Tagging and Profile usage_type](decisions/ADR-0010-media-tagging-and-profile-usage.md) |
 | 캐릭터 채팅·페르소나·LLM 파이프라인 | [ADR-0008 Character Chat Port](decisions/ADR-0008-character-chat-port.md), [ADR-0009 Bubble Segmentation](decisions/ADR-0009-reply-bubble-segmentation.md), [CONTRACT-0001](contracts/CONTRACT-0001-conversation-send-message.md) |
 | 스트리밍 참조 복구·적체 상한·정산 용량 | [ADR-0020 Conversation Progression Ownership](decisions/ADR-0020-conversation-progression-ownership.md), `docs/api-capacity.md` |
-| 캐릭터 음성 매핑·통화 세션 `voiceId`·voice-svc Voice UUID | [ADR-0018 Character Voice Mapping](decisions/ADR-0018-character-voice-id-uuid.md) |
-| 통화 음성 다시 듣기·스피커 음소거 | [CONTRACT-0003](contracts/CONTRACT-0003-conversation-turn-voice-replay.md), [ADR-0018](decisions/ADR-0018-character-voice-id-uuid.md), [ADR-0007](decisions/ADR-0007-s3-media-key-structure.md) |
+| 캐릭터 음성 매핑·계정 언어별 Voice·통화 세션 `voiceId`/`locale`·voice-svc Voice UUID | [ADR-0025 Character Voice per Member Language](decisions/ADR-0025-character-voice-language.md), [ADR-0018](decisions/ADR-0018-character-voice-id-uuid.md)(대체됨, retire 가드 계약) |
+| 통화 음성 다시 듣기·스피커 음소거 | [CONTRACT-0003](contracts/CONTRACT-0003-conversation-turn-voice-replay.md), [ADR-0025](decisions/ADR-0025-character-voice-language.md), [ADR-0007](decisions/ADR-0007-s3-media-key-structure.md) |
 | API 표면 계약 확인 | `docs/api-spec.html`, `docs/implementation-status.html` |
 | 결제·PG·빌링키·본인인증 변경 | [ADR-0021 PortOne Payment Integration](decisions/ADR-0021-portone-payment-integration.md) |
 | 성인 콘텐츠 등급·회원별 노출·접근·구매 인가 | [Content Access Domain](domains/content-access.md), [Auth Domain](domains/auth-domain.md) |

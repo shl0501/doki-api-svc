@@ -870,6 +870,15 @@ async def test_bound_exit_recovers_after_request_loss_before_remote_close(
 
         monkeypatch.setattr(w, "wait_for_pair", request_lost)
         monkeypatch.setattr(chat_svc, "close_run_on_exit", request_lost)
+        if exit_kind == "free_reset":
+            # 이어하기(ADR-0024) 이후 재진입은 살아 있는 run 을 접지 않는다. 정리 요청이
+            # 고정되는 재진입은 chat-svc 가 이미 run 을 닫은 경우다.
+            async def closed_remotely(member_id, run_id):
+                return chat_svc.liveness_of(
+                    {"chapter": {"status": "COMPLETED", "turnLimit": None}, "turn": {"used": 1, "remaining": None}}
+                )
+
+            monkeypatch.setattr(chat_svc, "run_liveness", closed_remotely)
         try:
             if exit_kind == "abandon":
                 await service.abandon_call(
@@ -1256,3 +1265,194 @@ async def test_confirmed_free_chat_close_retires_never_admitted_turn_without_his
         turn = await db.get(ChatStreamTurn, turn_id)
         assert turn.status == "failed" and turn.failure_code == "RUN_CLOSED_BEFORE_ACCEPTED"
         assert turn.generation_job_id is None and turn.terminal_event_id is None
+
+
+async def _due(factory, run_id):
+    from app.models.chatting.chat_run_finalization import ChatRunFinalization
+
+    async with factory() as db:
+        row = await db.get(ChatRunFinalization, run_id)
+        row.available_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+        await db.commit()
+
+
+async def test_end_waiter_reports_confirmed_missing_run_as_closed(db_session_factory, monkeypatch):
+    from fastapi import HTTPException
+    from app.models import Character, ChatRunFinalization
+    from app.services.conversation import service
+
+    async with db_session_factory() as db:
+        f, identity, call = await seed(db)
+        character = await db.get(Character, identity.character_id)
+        character.chat_enabled = True
+        await f.request_run(db, run_id=identity.run_id, force=True)
+        row = await db.get(ChatRunFinalization, identity.run_id)
+        first_seen = int(datetime.now(timezone.utc).timestamp()) - 130
+        row.last_error_code = f"RUN_GONE_2_{first_seen}"
+        await db.commit()
+        call_id = call.id
+
+    async def missing(*args, **kwargs):
+        return None
+
+    async def gone(*args, **kwargs):
+        return True
+
+    monkeypatch.setattr(chat_svc, "finalize_run", missing)
+    monkeypatch.setattr(chat_svc, "_run_body", missing)
+    monkeypatch.setattr(chat_svc, "run_is_gone", gone)
+    async with db_session_factory() as db:
+        with pytest.raises(HTTPException) as exc:
+            async with asyncio.timeout(3):
+                await service.end_call(db, member_id=identity.member_id, call_id=call_id)
+        assert exc.value.status_code == 409
+        assert exc.value.detail["code"] == "CALL_RUN_CLOSED"
+
+
+@pytest.mark.parametrize("request_kind", ["force", "explicit_end", "cleanup", "check", "check_pending"])
+async def test_confirmed_gone_run_retires_unjudged_after_repeated_404(
+    db_session_factory, monkeypatch, request_kind
+):
+    """chat-svc 가 run 을 모른다(404)고 거듭 답하면 판정 없이 은퇴시켜 통화 쌍을 풀어 준다.
+
+    은퇴는 원장 작업의 관점이다 — 행·통화·전사는 그대로 두고 close_without_settlement 로
+    닫아 다음 start_call 이 새 통화를 열게 한다. 관계 단계는 건드리지 않는다.
+    """
+    from app.models.chatting.chat_run_finalization import ChatRunFinalization
+    from app.services.character import relationship
+    from app.services.conversation import finalization_worker as w
+    from app.services.conversation import service
+
+    async with db_session_factory() as db:
+        f, identity, call = await seed(db)
+        if request_kind == "explicit_end":
+            await f.request_call_end(
+                db, member_id=identity.member_id, call_id=call.id,
+                now=datetime.now(timezone.utc),
+            )
+        elif request_kind == "cleanup":
+            await f.request_exact_run_cleanup(db, run_id=identity.run_id)
+        elif request_kind in ("check", "check_pending"):
+            await f.request_run(db, run_id=identity.run_id, turn_no=1)
+        else:
+            await f.request_run(db, run_id=identity.run_id, force=True)
+        await db.commit()
+        stage_before = await relationship.get_stage(
+            db, member_id=identity.member_id, character_id=identity.character_id
+        )
+
+    async def missing(*args, **kwargs):
+        return None
+
+    async def gone(member_id, run_id):
+        return True
+
+    async def no_result(member_id, run_id):
+        return None
+
+    async def generation_pending(*args, **kwargs):
+        return False
+
+    monkeypatch.setattr(chat_svc, "_run_body", missing)
+    monkeypatch.setattr(chat_svc, "run_is_gone", gone)
+    monkeypatch.setattr(chat_svc, "finalize_run", no_result)
+    if request_kind == "check_pending":
+        monkeypatch.setattr(w, "_completed_turns_available", generation_pending)
+    clock = {"now": datetime.now(timezone.utc)}
+    monkeypatch.setattr(w, "now", lambda: clock["now"])
+
+    # 1·2회째: 아직 은퇴하지 않는다 — 배포 중 라우팅 오류·복제 지연일 수 있다.
+    for expected in (1, 2):
+        assert await w.run_one_due(db_session_factory)
+        async with db_session_factory() as db:
+            row = await db.get(ChatRunFinalization, identity.run_id)
+            assert row.state == "pending"
+            assert row.close_without_settlement == (request_kind == "cleanup")
+            assert row.last_error_code.startswith(f"RUN_GONE_{expected}_")
+        await _due(db_session_factory, identity.run_id)
+
+    # 3회째지만 최소 관찰 시간이 안 찼다 — 여전히 재시도.
+    assert await w.run_one_due(db_session_factory)
+    async with db_session_factory() as db:
+        row = await db.get(ChatRunFinalization, identity.run_id)
+        assert row.state == "pending" and row.last_error_code.startswith("RUN_GONE_3_")
+    await _due(db_session_factory, identity.run_id)
+
+    # 관찰 시간이 찬 뒤의 404 — 은퇴.
+    clock["now"] = clock["now"] + timedelta(seconds=f.RUN_GONE_MIN_SECONDS + 1)
+    assert await w.run_one_due(db_session_factory)
+    async with db_session_factory() as db:
+        row = await db.get(ChatRunFinalization, identity.run_id)
+        assert row.state == "idle" and row.close_without_settlement
+        assert row.last_error_code == "RUN_GONE" and row.settlement is None
+        from app.models import CallFinalizationIntent, VideoChatting
+        from fastapi import HTTPException
+
+        retired_call = await db.get(VideoChatting, call.id)
+        intent = await db.get(CallFinalizationIntent, call.id)
+        assert retired_call.status == "ended" and retired_call.ended_at is not None
+        assert retired_call.mission_cleared is None
+        assert intent.run_id == identity.run_id and intent.completed_at is None
+        assert (intent.end_requested_at is not None) == (request_kind == "explicit_end")
+        with pytest.raises(HTTPException) as exc:
+            await service.end_call(db, member_id=identity.member_id, call_id=call.id)
+        assert exc.value.status_code == 409
+        assert exc.value.detail["code"] == "CALL_RUN_CLOSED"
+        stage_after = await relationship.get_stage(
+            db, member_id=identity.member_id, character_id=identity.character_id
+        )
+        assert stage_after == stage_before
+        # 다음 통화 시작이 지난 판을 접고 새 판을 연다 — 사용자가 풀린다.
+        later = await service.start_call(
+            db, member_id=identity.member_id, character_id=identity.character_id
+        )
+        assert later.id != call.id
+        await db.commit()
+    # 은퇴한 작업은 더 이상 due 가 아니다.
+    assert not await w.run_one_due(db_session_factory)
+
+
+@pytest.mark.parametrize("force", [True, False])
+async def test_gone_streak_resets_when_run_reappears(db_session_factory, monkeypatch, force):
+    """404 뒤에 다시 읽히면 은퇴 카운트는 처음부터다."""
+    from app.models.chatting.chat_run_finalization import ChatRunFinalization
+    from app.services.conversation import finalization_worker as w
+
+    async with db_session_factory() as db:
+        f, identity, call = await seed(db)
+        await f.request_run(db, run_id=identity.run_id, force=force, turn_no=1)
+        await db.commit()
+    state = {"gone": True}
+
+    async def body(*args, **kwargs):
+        if state["gone"]:
+            return None
+        return await snapshot(db_session_factory, identity)
+
+    async def gone(member_id, run_id):
+        return state["gone"]
+
+    async def no_result(member_id, run_id):
+        return None
+
+    monkeypatch.setattr(chat_svc, "_run_body", body)
+    monkeypatch.setattr(chat_svc, "run_is_gone", gone)
+    monkeypatch.setattr(chat_svc, "finalize_run", no_result)
+    assert await w.run_one_due(db_session_factory)
+    await _due(db_session_factory, identity.run_id)
+    state["gone"] = False
+    assert await w.run_one_due(db_session_factory)
+    async with db_session_factory() as db:
+        row = await db.get(ChatRunFinalization, identity.run_id)
+        assert row.state == ("pending" if force else "idle")
+        assert not row.close_without_settlement
+        assert not (row.last_error_code or "").startswith("RUN_GONE")
+        # A later 404 starts a fresh observation window, even after an idle check.
+        await f.request_run(db, run_id=identity.run_id, turn_no=2)
+        await db.commit()
+    await _due(db_session_factory, identity.run_id)
+    state["gone"] = True
+    assert await w.run_one_due(db_session_factory)
+    async with db_session_factory() as db:
+        row = await db.get(ChatRunFinalization, identity.run_id)
+        assert row.state == "pending" and row.last_error_code.startswith("RUN_GONE_1_")

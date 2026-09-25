@@ -577,7 +577,7 @@ async def process_if_enabled(session_factory, claim):
         else:
             status = await transport.read_status(claim.identity.member_id, claim.identity.run_id)
     except transport.LifecycleTransportError:
-        return await worker._retry(session_factory, claim, "RUN_UNAVAILABLE")
+        return await worker._run_unavailable(session_factory, claim)
     if (
         str(status.chapterUid) != str(claim.identity.stage_uid)
         or str(status.characterUid) != str(character_uid)

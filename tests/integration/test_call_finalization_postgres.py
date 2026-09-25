@@ -84,6 +84,43 @@ async def test_independent_claimants_and_skip_locked(pg_factory):
     assert await claim(pg_factory) is None
 
 
+async def test_gone_retirement_uses_database_time_and_preserves_end_intent(pg_factory):
+    identity, call_id = await ready(pg_factory)
+    async with pg_factory() as db:
+        await f.request_call_end(
+            db, member_id=identity.member_id, call_id=call_id,
+            now=datetime.now(timezone.utc),
+        )
+        job = await db.get(ChatRunFinalization, identity.run_id)
+        db_now = await f.database_now(db)
+        job.last_error_code = f"RUN_GONE_2_{int(db_now.timestamp()) - 30}"
+        await db.commit()
+    current = await claim(pg_factory)
+    async with pg_factory() as db:
+        # A worker clock years ahead must not skip the two-minute floor.
+        assert await f.record_run_gone(
+            db, claim=current, now=datetime(2100, 1, 1, tzinfo=timezone.utc)
+        ) == "retry"
+        job = await db.get(ChatRunFinalization, identity.run_id)
+        assert job.state == "pending" and not job.close_without_settlement
+        db_now = await f.database_now(db)
+        job.last_error_code = f"RUN_GONE_3_{int(db_now.timestamp()) - 130}"
+        job.available_at = db_now - timedelta(seconds=1)
+        await db.commit()
+    current = await claim(pg_factory)
+    async with pg_factory() as db:
+        # A clock years behind must not prevent confirmed absence from retiring.
+        assert await f.record_run_gone(
+            db, claim=current, now=datetime(2000, 1, 1, tzinfo=timezone.utc)
+        ) == "run_gone"
+        await db.commit()
+        state = await f.read_call_state(db, call_id=call_id)
+        intent = await db.get(CallFinalizationIntent, call_id)
+        assert state.failure_code == "CALL_RUN_CLOSED" and state.settlement is None
+        assert intent.end_requested_at is not None and intent.completed_at is None
+        assert (await db.scalar(select(MemberCharacter))).stage == 0
+
+
 async def test_db_clock_and_expired_lease_fencing(pg_factory):
     identity, _ = await ready(pg_factory)
     first = await claim(pg_factory)

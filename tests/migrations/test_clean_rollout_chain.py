@@ -201,7 +201,7 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     assert media_review_fix["down_revision"] == gallery_cleanup["revision"]
     member_locale = _migration("087_member_preferred_locale.py")
     assert member_locale["down_revision"] == media_review_fix["revision"]
-    # 웹툰 스테이지 인트로 패널이 087 뒤를 잇고 head 를 이어 받는다.
+    # 웹툰 스테이지 인트로 패널이 087 뒤를 잇는다.
     intro_panels = _migration("088_stage_intro_panels.py")
     assert intro_panels["down_revision"] == member_locale["revision"]
     content_locale = _migration("089_member_content_locale.py")
@@ -210,10 +210,17 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     assert action_consent["down_revision"] == content_locale["revision"]
     terms_localization = _migration("091_terms_localization.py")
     consent_region = _migration("092_consent_document_region.py")
-    preferred_locale_ja = _migration("093_member_preferred_locale_ja.py")
+    clip_flags = _migration("094_clip_content_flags.py")
+    legacy_action_categories = _migration("095_classify_legacy_special_actions.py")
+    preferred_locale_ja = _migration("096_member_preferred_locale_ja.py")
     assert terms_localization["down_revision"] == action_consent["revision"]
     assert consent_region["down_revision"] == terms_localization["revision"]
-    assert preferred_locale_ja["down_revision"] == consent_region["revision"]
+    # 캐릭터 음성의 언어별 묶음(ADR-0025)이 092 뒤를 잇고 head 를 이어 받는다.
+    voice_language = _migration("093_character_voice_language.py")
+    assert voice_language["down_revision"] == consent_region["revision"]
+    assert clip_flags["down_revision"] == voice_language["revision"]
+    assert legacy_action_categories["down_revision"] == clip_flags["revision"]
+    assert preferred_locale_ja["down_revision"] == legacy_action_categories["revision"]
     assert _heads() == [preferred_locale_ja["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 

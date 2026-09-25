@@ -60,6 +60,7 @@ class AttemptOutcome(StrEnum):
     RETRY = "retry"
     DEFERRED = "deferred"
     LEASE_LOST = "lease_lost"
+    RUN_GONE = "run_gone"
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,3 +69,4 @@ class CallEndState:
     run_id: str | None
     completed: bool
     settlement: StoredSettlement | None
+    failure_code: str | None = None

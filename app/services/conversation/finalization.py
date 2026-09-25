@@ -7,6 +7,7 @@ lock the pair, then turn and run; no path acquires pair ownership after a run lo
 
 from __future__ import annotations
 
+import math
 import re
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -402,6 +403,7 @@ async def read_call_state(db, *, call_id):
         intent.run_id if intent else None,
         bool((intent and intent.completed_at) or (call and call.status == VideoChattingStatus.ENDED)),
         StoredSettlement.from_json(row.settlement) if row and row.settlement else None,
+        "CALL_RUN_CLOSED" if row and row.last_error_code == "RUN_GONE" else None,
     )
 
 
@@ -589,6 +591,61 @@ async def record_retry(db, *, claim, error_code, now, next_due=None):
     _release(row, now)
     await db.flush()
     return AttemptOutcome.DEFERRED if normal_wait else AttemptOutcome.RETRY
+
+
+RUN_GONE_ATTEMPTS = 3
+RUN_GONE_MIN_SECONDS = 120.0
+_RUN_GONE_CODE = re.compile(r"^RUN_GONE_(\d+)_(\d+)$")
+
+
+async def clear_run_gone_streak(db, *, claim, now):
+    """A validated snapshot breaks consecutive absence, even if later I/O fails."""
+    row, now = await _fenced(db, claim, now)
+    if row is not None and _RUN_GONE_CODE.fullmatch(row.last_error_code or ""):
+        row.last_error_code = None
+        row.updated_at = now
+        await db.flush()
+
+
+async def record_run_gone(db, *, claim, now):
+    """Record an authoritative RUN_NOT_FOUND; retire only after sustained absence.
+
+    Keep the run, call and accepted end intent for audit. A missing run cannot
+    produce a settlement, so close the call without completing that intent.
+    """
+    await lock_pair(db, claim.identity.member_id, claim.identity.character_id)
+    call_id = await db.scalar(
+        select(Intent.call_id).where(Intent.run_id == claim.identity.run_id)
+    )
+    call = None
+    if call_id is not None:
+        call = await _call(db, call_id)
+        await _intent(db, call_id)
+    row, now = await _fenced(db, claim, now)
+    if row is None:
+        return AttemptOutcome.LEASE_LOST
+    # Use the fenced row and database clock, not an old claim or a worker clock.
+    # Round up so fractional seconds cannot shorten the observation floor.
+    count, first_seen = 1, math.ceil(now.timestamp())
+    match = _RUN_GONE_CODE.fullmatch(row.last_error_code or "")
+    if match:
+        count, first_seen = int(match[1]) + 1, int(match[2])
+    if (
+        count < RUN_GONE_ATTEMPTS
+        or now.timestamp() - first_seen < RUN_GONE_MIN_SECONDS
+    ):
+        return await record_retry(
+            db, claim=claim, now=now, error_code=f"RUN_GONE_{count}_{first_seen}"
+        )
+    row.state = "idle"
+    row.close_without_settlement = True
+    row.last_error_code = "RUN_GONE"
+    if call is not None and call.status == VideoChattingStatus.ACTIVE:
+        call.status = VideoChattingStatus.ENDED
+        call.ended_at = now
+    _release(row, now)
+    await db.flush()
+    return AttemptOutcome.RUN_GONE
 
 
 async def ingest_settlement(db, *, claim, remote, now):

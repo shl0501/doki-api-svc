@@ -7,7 +7,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_member_id_allow_dev, get_required_member_id
 from app.api.schemas.conversation import (
+    CallDetailResponse,
     CallResponse,
+    CallSession,
+    CallSessionMessage,
     ChatPhoto,
     EndCallRequest,
     ConversationListResponse,
@@ -24,9 +27,20 @@ from app.services.character.availability import call_allowed
 from app.services.character import media as media_service
 from app.services.character.chat_svc import free_chat_turn_count
 from app.services.character.relationship import get_stage
+from app.services.character.voice_lookup import VoiceLanguageUnavailable, resolve_call_voice
 from app.services.common.cursor import decode_cursor
-from app.services.conversation import end_call, list_conversations, list_messages, start_call
-from app.services.conversation.service import abandon_call, photos_for_messages
+from app.services.conversation import (
+    end_call,
+    list_conversations,
+    list_messages,
+    start_or_resume_call,
+)
+from app.services.conversation.service import (
+    abandon_call,
+    leave_call,
+    photos_for_messages,
+    read_call_detail,
+)
 from app.services.conversation.timeline import logical_time
 from app.services.character_chat.planner import TurnPlanner
 from app.services.character_chat.service import (
@@ -137,7 +151,18 @@ async def start(
             status_code=status.HTTP_409_CONFLICT,
             detail="아직 통화를 준비 중인 캐릭터입니다.",
         )
-    call = await start_call(db, member_id=member_id, character_id=character_id)
+    # 회원 언어의 Voice 가 없으면 통화를 열지 않는다(ADR-0025). 첫 턴에서 터지게 두지 않고
+    # 통화 행을 만들기 전에(이어하기 재진입도 포함) 거절한다. chat-svc 에 위임하는 캐릭터만
+    # voice-svc 를 쓴다.
+    if await db.scalar(select(Character.chat_enabled).where(Character.id == character_id)):
+        try:
+            await resolve_call_voice(db, member_id=member_id, character_id=character_id)
+        except VoiceLanguageUnavailable as exc:
+            raise exc.http_error() from None
+    started = await start_or_resume_call(
+        db, member_id=member_id, character_id=character_id
+    )
+    call = started.call
     await db.commit()
     character_uid = await db.scalar(
         select(Character.character_uid).where(Character.id == character_id)
@@ -153,6 +178,7 @@ async def start(
         started_at=call.started_at,
         mission_stage=call.mission_stage,
         turn_count=turn_count,
+        resumed=started.resumed,
     )
 
 
@@ -171,6 +197,20 @@ async def abandon(
     await db.commit()
 
 
+@router.post("/calls/{call_id}/leave", status_code=status.HTTP_204_NO_CONTENT)
+async def leave(
+    call_id: int,
+    db: AsyncSession = Depends(get_db),
+    member_id: int = Depends(get_required_member_id),
+):
+    """통화 화면 이탈. 판을 닫지 않는다 — 다음 진입은 같은 통화·같은 run 이다(이어하기).
+
+    포기는 `/abandon`, 정산은 `/end`. 이 호출은 타임라인 마커만 남기고 멱등이다.
+    """
+    await leave_call(db, member_id=member_id, call_id=call_id)
+    await db.commit()
+
+
 @router.post("/calls/{call_id}/end", response_model=CallResponse)
 async def end(
     call_id: int,
@@ -184,7 +224,17 @@ async def end(
         call_id=call_id,
         mission_cleared=body.mission_cleared if body else None,
     )
-    call = ended.call
+    fields = await _call_outcome_fields(db, member_id=member_id, call=ended.call)
+    await db.commit()
+    return CallResponse(
+        **fields,
+        final_dialogue=ended.final_dialogue,
+        reason_codes=list(ended.reason_codes),
+    )
+
+
+async def _call_outcome_fields(db: AsyncSession, *, member_id: int, call) -> dict:
+    """종료·조회 응답이 공유하는 통화 필드. 정산 결과 필드는 호출부가 얹는다."""
     stage = await get_stage(db, member_id=member_id, character_id=call.character_id)
     # 판정이 났으면 그 결과를 보여 줄 영상을 함께 준다. 아직 안 만든 단계면 null 이고
     # 앱은 결말 영상 없이 넘어간다 — 영상이 없다고 판정이 막히면 안 된다.
@@ -201,8 +251,7 @@ async def end(
         if character_uid is not None
         else None
     )
-    await db.commit()
-    return CallResponse(
+    return dict(
         call_id=call.id,
         status=call.status,
         started_at=call.started_at,
@@ -211,9 +260,38 @@ async def end(
         mission_cleared=call.mission_cleared,
         stage=stage,
         result_video_url=result_video_url,
-        final_dialogue=ended.final_dialogue,
-        reason_codes=list(ended.reason_codes),
         turn_count=turn_count,
+    )
+
+
+@router.get("/calls/{call_id}", response_model=CallDetailResponse)
+async def call_detail(
+    call_id: int,
+    db: AsyncSession = Depends(get_db),
+    member_id: int = Depends(get_required_member_id),
+):
+    """통화 하나와 그에 묶인 run 세션(전사·남은 턴). 이어하기 재진입 화면과 지난 통화
+    열람이 이 경로다. 소유자가 아니면 404."""
+    detail = await read_call_detail(db, member_id=member_id, call_id=call_id)
+    fields = await _call_outcome_fields(db, member_id=member_id, call=detail.call)
+    await db.commit()
+    session = None
+    if detail.session is not None:
+        session = CallSession(
+            run_status=detail.session.run_status,
+            turns_used=detail.session.turns_used,
+            turns_remaining=detail.session.turns_remaining,
+            turn_limit=detail.session.turn_limit,
+            messages=[
+                CallSessionMessage(turn_no=turn_no, role=role, text=text)
+                for turn_no, role, text in detail.session.messages
+            ],
+        )
+    return CallDetailResponse(
+        **fields,
+        final_dialogue=detail.final_dialogue,
+        reason_codes=list(detail.reason_codes),
+        session=session,
     )
 
 

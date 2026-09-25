@@ -28,7 +28,7 @@ related_docs:
   - "../decisions/ADR-0021-portone-payment-integration.md"
 verification: "corroborated"
 created_at: "2026-09-21"
-updated_at: "2026-09-21"
+updated_at: "2026-09-23"
 review_after: "2027-03-21"
 ---
 # Content Access Domain
@@ -71,3 +71,7 @@ review_after: "2027-03-21"
 현재 CDN URL은 URL 보유자에게 공개된다. API는 허용되지 않은 회원에게 URL을 새로 주지 않지만,
 이미 유출된 URL을 회수하지는 못한다. 강한 미디어 접근 통제가 필요해지면 ADR-0007의 재검토
 조건에 따라 private behavior와 짧은 signed URL 또는 인증 프록시를 도입한다.
+
+`character_clip.audience_rating`과 레거시 `character_action.audience_rating`은 특별행동 영상별
+검수·표시값이다. 현재 런타임 접근 판정은 이 값을 읽지 않고 여전히 캐릭터의 등급을 상속한다.
+영상별 차단을 도입하기 전에 목록 숨김·직접 접근·통화 중 재생의 모든 경계를 함께 정의해야 한다.

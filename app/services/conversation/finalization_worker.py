@@ -209,6 +209,24 @@ async def _drained_session(session_factory):
         )
 
 
+async def _run_unavailable(session_factory, claim, *, retry_code="RUN_UNAVAILABLE"):
+    """RUN_UNAVAILABLE 자리에서 부른다. chat-svc 가 구조화된 RUN_NOT_FOUND 404 로 확답할 때만
+    소실 관찰을 쌓고, 그 밖의 실패는 지금까지처럼 재시도한다. 연속·기간 조건을 채우면
+    작업을 RUN_GONE 으로 은퇴시키고 통화를 닫는다(정산 없음, 행은 보존)."""
+    if not await chat_svc.run_is_gone(claim.identity.member_id, claim.identity.run_id):
+        return await _retry(session_factory, claim, retry_code)
+    async with _session(session_factory) as db:
+        await f.begin_write(db)
+        outcome = await f.record_run_gone(db, claim=claim, now=now())
+        await db.commit()
+    if outcome == AttemptOutcome.RUN_GONE:
+        logger.error(
+            "finalization.run_gone run_id=%s member_id=%s character_id=%s",
+            claim.identity.run_id, claim.identity.member_id, claim.identity.character_id,
+        )
+    return outcome
+
+
 async def _retry(session_factory, claim, code, *, next_due=None):
     async with _session(session_factory) as db:
         await f.begin_write(db)
@@ -266,8 +284,10 @@ async def _read_run(session_factory, claim):
                 Character.id == claim.identity.character_id
             )
         )
-    if character_uid is None or body.get("characterUid") != str(character_uid):
-        return None
+        if character_uid is None or body.get("characterUid") != str(character_uid):
+            return None
+        await f.clear_run_gone_streak(db, claim=claim, now=now())
+        await db.commit()
     return body
 
 
@@ -360,7 +380,7 @@ async def _process_claim(session_factory, claim):
         if claim.force_finalize:
             body = await _read_run(session_factory, claim)
             if body is None:
-                return await _retry(session_factory, claim, "RUN_UNAVAILABLE")
+                return await _run_unavailable(session_factory, claim)
             if body["chapter"]["turnLimit"] is None:
                 if body["chapter"]["status"] != "COMPLETED":
                     if not await chat_svc.close_run_on_exit(claim.identity.member_id, claim.identity.run_id):
@@ -373,7 +393,8 @@ async def _process_claim(session_factory, claim):
         if claim.close_without_settlement:
             body = await _read_run(session_factory, claim)
             if body is None:
-                return await _retry(session_factory, claim, "RUN_UNAVAILABLE")
+                outcome = await _run_unavailable(session_factory, claim)
+                return outcome
             settled = chat_svc.normalize_settlement(body, run_id=claim.identity.run_id)
             if settled is not None:
                 outcome = await _apply(session_factory, claim, settled)
@@ -392,7 +413,8 @@ async def _process_claim(session_factory, claim):
                 # before retiring the job; never discard a committed judgment.
                 body = await _read_run(session_factory, claim)
                 if body is None:
-                    return await _retry(session_factory, claim, "RUN_UNAVAILABLE")
+                    outcome = await _run_unavailable(session_factory, claim)
+                    return outcome
                 settled = chat_svc.normalize_settlement(
                     body, run_id=claim.identity.run_id
                 )
@@ -406,7 +428,8 @@ async def _process_claim(session_factory, claim):
         if not claim.force_finalize:
             body = await _read_run(session_factory, claim)
             if body is None:
-                return await _retry(session_factory, claim, "RUN_UNAVAILABLE")
+                outcome = await _run_unavailable(session_factory, claim)
+                return outcome
             settled = chat_svc.normalize_settlement(body, run_id=claim.identity.run_id)
             if settled is not None:
                 outcome = await _apply(session_factory, claim, settled)
@@ -442,6 +465,10 @@ async def _process_claim(session_factory, claim):
                 return outcome
             if body and _terminal_without_judgment(body):
                 outcome = await _retire_unjudged(session_factory, claim, body=body)
+                return outcome
+            if body is None:
+                # finalize 도 스냅샷도 못 받았다 — 404 확답이면 은퇴 관찰을 잇는다.
+                outcome = await _run_unavailable(session_factory, claim)
                 return outcome
             outcome = await _retry(session_factory, claim, "SETTLEMENT_UNAVAILABLE")
             return outcome
@@ -488,7 +515,7 @@ def attempt_timeout_seconds(settings):
         + 3 * (wait + settings.chat_svc_turn_timeout_seconds),
         2 * (wait + settings.chat_svc_turn_timeout_seconds)
         + 2 * (wait + settings.chat_svc_timeout_seconds),
-    ) + 10.0
+    ) + (wait + settings.chat_svc_timeout_seconds) + 10.0  # RUN_NOT_FOUND confirm GET
 
 
 def lease_timeout_seconds(settings):
@@ -917,7 +944,7 @@ async def wait_for_call_end(session_factory, *, member_id, call_id, timeout_seco
     deadline = time.monotonic() + timeout_seconds
     state = await _call_state(session_factory, member_id, call_id)
     worker = _worker_for(session_factory)
-    if state.completed or worker is None:
+    if state.completed or state.failure_code or worker is None:
         return state
     try:
         async with worker.observe(
@@ -927,7 +954,7 @@ async def wait_for_call_end(session_factory, *, member_id, call_id, timeout_seco
                 changed = observation.changed
                 state = await _call_state(session_factory, member_id, call_id)
                 remaining = deadline - time.monotonic()
-                if state.completed or remaining <= 0:
+                if state.completed or state.failure_code or remaining <= 0:
                     return state
                 try:
                     await asyncio.wait_for(changed.wait(), remaining)

@@ -9,6 +9,7 @@ from sqlalchemy import select
 
 from app.models.character.character import Character
 from app.models.character.character_stage import CharacterStage
+from app.models.character.character_voice import CharacterVoice, CharacterVoiceLanguage
 from app.models.chatting.chatting_history import ChattingHistory
 from app.models.chatting.chatting_room import ChattingRoom
 from app.models.chatting.chat_stream_turn import ChatStreamTurn
@@ -35,11 +36,22 @@ def _cursor_payload(cursor):
     return json.loads(base64.urlsafe_b64decode(cursor.encode() + b"=="))
 
 
-async def _room(db):
-    db.add(Member(id=1, status="active"))
+KO_VOICE = "61a12029-bc92-4753-97b5-1eb3c71b962c"
+
+
+async def _room(db, *, locale: str = "ko", voice_languages: tuple[str, ...] = ("ko",)):
+    db.add(Member(id=1, status="active", content_locale=locale))
+    # 위임 캐릭터의 통화는 계정 콘텐츠 언어의 Voice 가 있어야 열린다(ADR-0025).
+    db.add(CharacterVoice(id=1, name="vivian_ai"))
+    db.add_all(
+        [
+            CharacterVoiceLanguage(character_voice_id=1, language=tag, voice_id=UUID(KO_VOICE))
+            for tag in voice_languages
+        ]
+    )
     db.add(
         Character(
-            id=1, name="Vivian", handle="vivian_ai", chat_enabled=True
+            id=1, name="Vivian", handle="vivian_ai", chat_enabled=True, voice_id=1
         )
     )
     db.add(MemberCharacter(id=1, member_id=1, character_id=1))
@@ -1247,3 +1259,229 @@ async def test_auto_pass_then_abandon_does_not_project_partial_end_result(client
     assert (await db.get(CallFinalizationIntent, call.id)).end_requested_at is None
     await db.refresh(call)
     assert call.mission_cleared is None
+
+
+async def test_start_call_marks_resumed_only_when_run_has_user_turns(
+    client, db, monkeypatch
+):
+    """재진입은 같은 call_id 다. `resumed` 는 run 에 사용자 발화가 있을 때만 true."""
+    from app.services.character import chat_svc
+
+    await _room(db)
+    await db.commit()
+    first = (await client.post("/api/v1/conversations/1/calls", headers=_auth(1))).json()
+    assert first["resumed"] is False
+    await _bind_call(db, first["call_id"])
+
+    snapshot = {"chapter": {"status": "ACTIVE", "turnLimit": 10}, "turn": {"used": 0, "remaining": 10}}
+
+    async def read(member_id, run_id):
+        return chat_svc.liveness_of(snapshot)
+
+    monkeypatch.setattr(chat_svc, "run_liveness", read)
+    # 오프닝만 듣고 나간 판 — 같은 통화지만 이어하기는 아니다.
+    again = (await client.post("/api/v1/conversations/1/calls", headers=_auth(1))).json()
+    assert again["call_id"] == first["call_id"] and again["resumed"] is False
+
+    snapshot["turn"] = {"used": 4, "remaining": 6}
+    resumed = (await client.post("/api/v1/conversations/1/calls", headers=_auth(1)))
+    assert resumed.status_code == 201
+    assert resumed.json()["call_id"] == first["call_id"]
+    assert resumed.json()["resumed"] is True
+
+
+
+async def test_leave_route_returns_204_and_marker_shows_in_timeline(client, db):
+    await _room(db)
+    await db.commit()
+    started = (await client.post("/api/v1/conversations/1/calls", headers=_auth(1))).json()
+    call_id = started["call_id"]
+
+    left = await client.post(f"/api/v1/calls/{call_id}/leave", headers=_auth(1))
+    assert left.status_code == 204
+
+    # 남의 통화는 조용히 무시한다 — 존재 여부도 새지 않는다.
+    db.add(Member(id=3, status="active"))
+    await db.commit()
+    foreign = await client.post(f"/api/v1/calls/{call_id}/leave", headers=_auth(3))
+    assert foreign.status_code == 204
+
+    msgs = (await client.get("/api/v1/conversations/1/messages", headers=_auth(1))).json()["messages"]
+    leaves = [m for m in msgs if m["message_type"] == "call_leave"]
+    assert len(leaves) == 1
+    assert leaves[0]["role"] == "system" and leaves[0]["call_id"] == call_id
+    # 통화는 여전히 열려 있다 — 다시 들어가면 같은 판이다.
+    again = (await client.post("/api/v1/conversations/1/calls", headers=_auth(1))).json()
+    assert again["call_id"] == call_id
+
+
+async def test_leave_requires_auth(client):
+    assert (await client.post("/api/v1/calls/1/leave")).status_code == 401
+
+
+
+def _run_snapshot(**overrides):
+    body = {
+        "runId": "run-1",
+        "chapter": {"status": "ACTIVE", "turnLimit": 10},
+        "turn": {"used": 1, "remaining": 9},
+        "messages": [
+            {"turnNo": 0, "role": "character", "text": "안녕하세요, 반가워요."},
+            {"turnNo": 1, "role": "user", "text": "안녕하세요"},
+            {"turnNo": 1, "role": "character", "text": "오늘 어떻게 오셨어요?"},
+            {"turnNo": 1, "role": "system", "text": "무시할 행"},
+        ],
+    }
+    body.update(overrides)
+    return body
+
+
+async def test_get_call_returns_session_transcript_for_active_call(client, db, monkeypatch):
+    from app.services.character import chat_svc
+
+    await _room(db)
+    await db.commit()
+    call_id = (await client.post("/api/v1/conversations/1/calls", headers=_auth(1))).json()["call_id"]
+    await _bind_call(db, call_id)
+    body = _run_snapshot()
+
+    async def read(member_id, run_id):
+        assert (member_id, run_id) == (1, "run-1")
+        return chat_svc.liveness_of(body)
+
+    monkeypatch.setattr(chat_svc, "run_liveness", read)
+    res = await client.get(f"/api/v1/calls/{call_id}", headers=_auth(1))
+    assert res.status_code == 200
+    payload = res.json()
+    assert payload["call_id"] == call_id and payload["status"] == "active"
+    assert "resumed" not in payload
+    session = payload["session"]
+    assert session["run_status"] == "ACTIVE"
+    assert (session["turns_used"], session["turns_remaining"], session["turn_limit"]) == (1, 9, 10)
+    assert session["messages"] == [
+        {"turn_no": 0, "role": "character", "text": "안녕하세요, 반가워요."},
+        {"turn_no": 1, "role": "user", "text": "안녕하세요"},
+        {"turn_no": 1, "role": "character", "text": "오늘 어떻게 오셨어요?"},
+    ]
+
+
+async def test_get_call_is_owner_scoped(client, db):
+    await _room(db)
+    db.add(Member(id=3, status="active"))
+    await db.commit()
+    call_id = (await client.post("/api/v1/conversations/1/calls", headers=_auth(1))).json()["call_id"]
+    assert (await client.get(f"/api/v1/calls/{call_id}", headers=_auth(3))).status_code == 404
+    assert (await client.get("/api/v1/calls/999999", headers=_auth(1))).status_code == 404
+
+
+async def test_get_call_without_run_or_with_unreachable_chat_svc_has_null_session(
+    client, db, monkeypatch
+):
+    from app.services.character import chat_svc
+
+    await _room(db)
+    await db.commit()
+    call_id = (await client.post("/api/v1/conversations/1/calls", headers=_auth(1))).json()["call_id"]
+    res = await client.get(f"/api/v1/calls/{call_id}", headers=_auth(1))
+    assert res.status_code == 200 and res.json()["session"] is None
+
+    await _bind_call(db, call_id)
+
+    async def unreachable(member_id, run_id):
+        return chat_svc.liveness_of(None)
+
+    monkeypatch.setattr(chat_svc, "run_liveness", unreachable)
+    res = await client.get(f"/api/v1/calls/{call_id}", headers=_auth(1))
+    assert res.status_code == 200 and res.json()["session"] is None
+
+
+@pytest.mark.usefixtures("finalization_runtime")
+async def test_get_call_after_end_returns_settlement_and_transcript(
+    request_scoped_client, db, monkeypatch, add_call_stage_catalog
+):
+    from app.services.character import chat_svc
+
+    await _room(db)
+    await add_call_stage_catalog(1)
+    await db.commit()
+    _settle_remotely(monkeypatch)
+    call_id = (
+        await request_scoped_client.post("/api/v1/conversations/1/calls", headers=_auth(1))
+    ).json()["call_id"]
+    await _bind_call(db, call_id)
+    ended = await request_scoped_client.post(
+        f"/api/v1/calls/{call_id}/end", headers=_auth(1), json={}
+    )
+    assert ended.status_code == 200
+
+    body = _run_snapshot(chapter={"status": "COMPLETED", "turnLimit": 10}, turn={"used": 10, "remaining": 0})
+
+    async def read(member_id, run_id):
+        return chat_svc.liveness_of(body)
+
+    monkeypatch.setattr(chat_svc, "run_liveness", read)
+    res = await request_scoped_client.get(f"/api/v1/calls/{call_id}", headers=_auth(1))
+    assert res.status_code == 200
+    payload = res.json()
+    assert payload["status"] == "ended" and payload["mission_cleared"] is True
+    assert payload["stage"] == ended.json()["stage"]
+    assert payload["reason_codes"] == ended.json()["reason_codes"]
+    assert payload["session"]["run_status"] == "COMPLETED"
+    assert len(payload["session"]["messages"]) == 3
+
+
+
+async def test_conversations_list_exposes_active_call_for_resume(client, db):
+    await _room(db)
+    await db.commit()
+    before = (await client.get("/api/v1/conversations", headers=_auth(1))).json()["conversations"]
+    assert before[0]["active_call"] is None
+
+    started = (await client.post("/api/v1/conversations/1/calls", headers=_auth(1))).json()
+    rows = (await client.get("/api/v1/conversations", headers=_auth(1))).json()["conversations"]
+    active = rows[0]["active_call"]
+    assert active["call_id"] == started["call_id"]
+    assert active["mission_stage"] == started["mission_stage"]
+    assert active["started_at"] is not None
+
+    call = await db.get(VideoChatting, started["call_id"])
+    call.status = "ended"
+    await db.commit()
+    rows = (await client.get("/api/v1/conversations", headers=_auth(1))).json()["conversations"]
+    assert rows[0]["active_call"] is None
+
+# ---------------- 통화 시작의 언어별 Voice 게이트(ADR-0025) ----------------
+async def test_call_start_rejects_when_the_member_language_has_no_voice(client, db):
+    await _room(db, locale="en", voice_languages=("ko",))
+
+    response = await client.post("/api/v1/conversations/1/calls", headers=_auth(1))
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == {
+        "code": "VOICE_LANGUAGE_NOT_AVAILABLE",
+        "retryable": False,
+        "locale": "en",
+        "available": ["ko"],
+    }
+    # 통화 행을 만들기 전에 거절한다 — 첫 턴에서 터지는 통화를 남기지 않는다.
+    assert await db.scalar(select(VideoChatting)) is None
+
+
+async def test_call_start_opens_when_the_member_language_has_a_voice(client, db):
+    await _room(db, locale="en", voice_languages=("ko", "en"))
+
+    response = await client.post("/api/v1/conversations/1/calls", headers=_auth(1))
+
+    assert response.status_code == 201
+
+
+async def test_call_start_ignores_voices_for_characters_not_delegated_to_chat(client, db):
+    """chat-svc 에 위임하지 않는 캐릭터는 voice-svc 를 쓰지 않으므로 묶음이 없어도 통화가 열린다."""
+    await _room(db, locale="en", voice_languages=("ko",))
+    character = await db.get(Character, 1)
+    character.chat_enabled = False
+    await db.flush()
+
+    response = await client.post("/api/v1/conversations/1/calls", headers=_auth(1))
+
+    assert response.status_code == 201

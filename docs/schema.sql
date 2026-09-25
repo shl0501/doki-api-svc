@@ -9,7 +9,9 @@
 -- 시점 주의 : 앞부분 ERD v2 DDL은 009 시점 스냅샷에 멈춰 있고, 뒤쪽에는 059 이후 일부
 --             마이그레이션 addendum만 덧붙어 있다. 아래 `voice` 표와 `character.voice_id
 --             BIGINT NOT NULL` FK는 옛 모양이다 — `voice` 표는 060_character_voice_uuid에서
---             지워졌고 `character.voice_id`는 nullable UUID(FK·인덱스 없음, ADR-0018)다.
+--             지워졌고, 093_character_voice_language부터 `character.voice_id`는 nullable
+--             BIGINT FK → `character_voice`(묶음)이며 언어별 voice-svc Voice UUID는
+--             `character_voice_language`에 있다(ADR-0025).
 --             현재 컬럼은 app/models/와 alembic 마이그레이션을 본다.
 -- 순환 FK   : chatting_room.last_chatting_id ↔ chatting_history.chatting_room_id가
 --             상호 참조하므로 이 파일을 그대로 실행하려면 둘 중 하나의 FK를
@@ -619,6 +621,18 @@ ALTER TABLE chatting_history ADD CONSTRAINT ck_chatting_history_stream_reference
 
 -- 062 stage consolidation: current definitions; preceding DDL is historical.
 
+-- 093 special-action content flags: legacy actions remain alongside character_clip.
+ALTER TABLE character_action
+	ADD COLUMN access_tier VARCHAR(20) DEFAULT 'free' NOT NULL,
+	ADD COLUMN audience_rating VARCHAR(10) DEFAULT 'ALL' NOT NULL,
+	ADD COLUMN action_category VARCHAR(20),
+	ADD CONSTRAINT ck_character_action_access_tier
+		CHECK (access_tier IN ('free','paid')),
+	ADD CONSTRAINT ck_character_action_audience_rating
+		CHECK (audience_rating IN ('ALL','ADULT')),
+	ADD CONSTRAINT ck_character_action_action_category
+		CHECK (action_category IN ('aegyo','touch','sexy','private'));
+
 CREATE TABLE character_stage (
 	id BIGSERIAL NOT NULL,
 	stage_uid UUID NOT NULL,
@@ -663,11 +677,17 @@ CREATE TABLE character_clip (
 	description TEXT,
 	mood VARCHAR(20),
 	status VARCHAR(20) DEFAULT 'draft' NOT NULL,
+	access_tier VARCHAR(20) DEFAULT 'free' NOT NULL,
+	audience_rating VARCHAR(10) DEFAULT 'ALL' NOT NULL,
+	action_category VARCHAR(20),
 	source VARCHAR(30),
 	meta JSONB,
 	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
 	PRIMARY KEY (id),
 	CONSTRAINT uq_character_clip_key_generation UNIQUE (character_stage_id, clip_key, generation),
+	CONSTRAINT ck_character_clip_access_tier CHECK (access_tier IN ('free','paid')),
+	CONSTRAINT ck_character_clip_audience_rating CHECK (audience_rating IN ('ALL','ADULT')),
+	CONSTRAINT ck_character_clip_action_category CHECK (action_category IN ('aegyo','touch','sexy','private')),
 	FOREIGN KEY(character_stage_id) REFERENCES character_stage (id) ON DELETE RESTRICT,
 	FOREIGN KEY(media_id) REFERENCES media (id) ON DELETE CASCADE
 )
