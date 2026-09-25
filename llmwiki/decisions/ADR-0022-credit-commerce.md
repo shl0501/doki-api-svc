@@ -120,7 +120,7 @@ DB product에서 읽는다. 화면 가격이나 버전이 다르면 새 가격�
 - migration `082_credit_commerce`.
 - `tests/routes/test_public_character_assets.py` — 영상별 URL 차단, 성인 선검사, 10크레딧 차감,
   멱등 재시도와 해금 후 URL 노출.
-- migration `096_special_clip_entitlement`.
+- migration `097_special_clip_entitlement`.
 
 # Reconsider When
 

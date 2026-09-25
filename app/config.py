@@ -62,17 +62,16 @@ class Settings(BaseSettings):
     terms_consent_version: int = 1
 
     # --- 운영자·통신판매업자·개인정보 보호책임자 표시 ---
-    # 상호·대표자·연락처는 지어낼 수 없는 값이 아니라 이미 정해진 값이므로 기본값을 둔다.
-    # 반면 사업자등록번호·통신판매업 신고번호·주소·전화는 등록 후에만 알 수 있는
-    # 법정 번호라 비워 둔다 — 예시값을 넣으면 그대로 게시돼 허위 표시가 된다.
-    legal_company_name: str = "dokilabs"
-    legal_representative_name: str = "dokilabs"
-    legal_business_registration_number: str = ""
+    # 2026-09-25에 운영자가 확정한 값만 기본값으로 둔다. 통신판매업 신고번호와 전화는
+    # 아직 없으므로 비워 두며, 예시값으로 결제 공개 조건을 우회하지 않는다.
+    legal_company_name: str = "도키랩스"
+    legal_representative_name: str = "이상현"
+    legal_business_registration_number: str = "459-10-03154"
     legal_mail_order_registration_number: str = ""
-    legal_address: str = ""
+    legal_address: str = "서울시 노원구 월계동 500-17"
     legal_phone: str = ""
     legal_support_email: str = "owner@example.com"
-    privacy_officer_name: str = "dokilabs"
+    privacy_officer_name: str = "이상현"
     privacy_officer_email: str = "owner@example.com"
 
     # --- character chat (poc 이식 — docs/superpowers/specs/2026-07-15-character-chat-port-design.md) ---

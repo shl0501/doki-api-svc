@@ -21,7 +21,7 @@ class MeResponse(BaseModel):
 class PreferencesUpdateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    preferred_locale: str = Field(pattern="^(ko-KR|en-US)$")
+    preferred_locale: str = Field(pattern="^(ko-KR|en-US|ja-JP)$")
 
 
 class PreferencesResponse(BaseModel):

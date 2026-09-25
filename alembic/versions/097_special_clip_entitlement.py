@@ -1,7 +1,7 @@
 """Add credit-backed permanent entitlement for paid special clips.
 
-Revision ID: 096_special_clip_entitlement
-Revises: 095_legacy_action_categories
+Revision ID: 097_special_clip_entitlement
+Revises: 096_member_preferred_locale_ja
 Create Date: 2026-09-25
 """
 
@@ -9,8 +9,8 @@ import sqlalchemy as sa
 from alembic import op
 
 
-revision = "096_special_clip_entitlement"
-down_revision = "095_legacy_action_categories"
+revision = "097_special_clip_entitlement"
+down_revision = "096_member_preferred_locale_ja"
 branch_labels = None
 depends_on = None
 

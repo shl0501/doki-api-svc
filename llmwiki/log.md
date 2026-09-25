@@ -28,7 +28,7 @@ updated_at: "2026-09-25"
 ## 2026-09-25 — Special-action credit purchase and adult enforcement
 
 - [사용자 결정](raw/2026-09-25-special-clip-purchase-access.md)에 따라 특별행동 `paid`·`ADULT`를 실제 서버 접근 통제로 승격했다.
-- migration 096이 10크레딧 공통 가격과 영구 entitlement를 추가하고, 구매·원장 차감을 원자적으로 묶는다. 잠긴 원본 URL은 API에서 제거하며 웹·iOS·Android가 동일한 잠금·구매 계약을 사용한다.
+- migration 097이 10크레딧 공통 가격과 영구 entitlement를 추가하고, 구매·원장 차감을 원자적으로 묶는다. 잠긴 원본 URL은 API에서 제거하며 웹·iOS·Android가 동일한 잠금·구매 계약을 사용한다.
 
 ## 2026-09-25 — Legacy special-action live audit
 
@@ -341,6 +341,12 @@ LLM maintenance session의 연속성 기준이다. 최근 entry만 유지하고 
 ## 2026-09-22 — Account Content Locale
 
 - [ADR-0023](decisions/ADR-0023-account-content-locale.md)에 계정 콘텐츠 언어 저장과 기존 UI 언어 설정의 공존을 기록했다.
+
+## 2026-09-23 — Japanese UI Locale
+
+- 사용자 요청에 따라 `preferred_locale`에 `ja-JP`를 추가하고 웹·iOS·Android의 회원가입 및 설정에서 일본어 UI를 선택할 수 있도록 확장했다.
+- [ADR-0023](decisions/ADR-0023-account-content-locale.md)과 ERD·DDL 문서를 실제 허용값에 맞췄다.
+- 일본어 약관 원문은 아직 발행되지 않았으므로 한국어 약관으로 묵시 대체하지 않고 동의를 차단한다.
 
 ## 2026-09-22 — Resumable video call (ADR-0024)
 

@@ -3,8 +3,8 @@ import psycopg
 from tests.migrations.conftest import _downgrade, _rows, _upgrade
 
 
-BASE = "095_legacy_action_categories"
-REVISION = "096_special_clip_entitlement"
+BASE = "096_member_preferred_locale_ja"
+REVISION = "097_special_clip_entitlement"
 
 
 def test_special_clip_entitlement_upgrade_seeds_price_and_downgrades_when_empty(

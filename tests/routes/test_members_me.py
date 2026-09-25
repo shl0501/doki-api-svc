@@ -50,13 +50,21 @@ async def test_member_can_update_preferred_locale(client, db):
     me = await client.get("/api/v1/members/me", headers=_auth(1))
     assert me.json()["preferred_locale"] == "en-US"
 
+    japanese = await client.patch(
+        "/api/v1/members/me/preferences",
+        headers=_auth(1),
+        json={"preferred_locale": "ja-JP"},
+    )
+    assert japanese.status_code == 200
+    assert japanese.json() == {"preferred_locale": "ja-JP"}
+
 
 async def test_member_locale_rejects_unsupported_value(client, db):
     await _make_member(db, 1)
     response = await client.patch(
         "/api/v1/members/me/preferences",
         headers=_auth(1),
-        json={"preferred_locale": "ja-JP"},
+        json={"preferred_locale": "fr-FR"},
     )
     assert response.status_code == 422
 

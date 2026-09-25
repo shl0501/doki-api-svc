@@ -30,7 +30,7 @@ CREATE TABLE member (
 	preferred_locale VARCHAR(10),
 	content_locale VARCHAR(16) DEFAULT 'ko' NOT NULL,
 	CONSTRAINT ck_member_content_locale CHECK (content_locale IN ('ko', 'en', 'ja')),
-	CONSTRAINT ck_member_preferred_locale CHECK (preferred_locale IS NULL OR preferred_locale IN ('ko-KR', 'en-US')),
+	CONSTRAINT ck_member_preferred_locale CHECK (preferred_locale IS NULL OR preferred_locale IN ('ko-KR', 'en-US', 'ja-JP')),
 	PRIMARY KEY (id)
 );
 
@@ -696,7 +696,7 @@ CREATE TABLE character_clip (
 CREATE INDEX ix_character_clip_media_id ON character_clip (media_id);
 CREATE INDEX ix_character_clip_stage_status ON character_clip (character_stage_id, status);
 
--- 096 paid special-action permanent ownership. Exactly one asset FK is populated;
+-- 097 paid special-action permanent ownership. Exactly one asset FK is populated;
 -- credit_history preserves the atomic spend and this row preserves the purchase snapshot.
 CREATE TABLE member_special_clip_entitlement (
 	id BIGSERIAL NOT NULL,
