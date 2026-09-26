@@ -16,7 +16,7 @@ from app.api.deps import get_required_member_id
 from app.api.schemas.likes import LikedGalleryListResponse, LikedShortsListResponse
 from app.db.session import get_db
 from app.services import likes
-from app.services.content_access import viewer_is_adult
+from app.services.content_access import viewer_sees_adult
 
 router = APIRouter(prefix="/api/v1/members/me/likes", tags=["likes"])
 
@@ -31,7 +31,7 @@ async def liked_shorts(
         db,
         member_id=member_id,
         limit=limit,
-        adult=await viewer_is_adult(db, member_id),
+        adult=await viewer_sees_adult(db, member_id),
     )
     return LikedShortsListResponse(items=items)
 
@@ -51,6 +51,6 @@ async def liked_gallery(
         db,
         member_id=member_id,
         limit=limit,
-        adult=await viewer_is_adult(db, member_id),
+        adult=await viewer_sees_adult(db, member_id),
     )
     return LikedGalleryListResponse(items=items)

@@ -223,7 +223,10 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     assert legacy_action_categories["down_revision"] == clip_flags["revision"]
     assert preferred_locale_ja["down_revision"] == legacy_action_categories["revision"]
     assert special_clip_entitlement["down_revision"] == preferred_locale_ja["revision"]
-    assert _heads() == [special_clip_entitlement["revision"]]
+    # 쇼츠·게시글의 항목 단위 이용 등급(웹 전용 성인 콘텐츠 축)이 head 를 이어 받는다.
+    item_audience = _migration("098_item_audience_rating.py")
+    assert item_audience["down_revision"] == special_clip_entitlement["revision"]
+    assert _heads() == [item_audience["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

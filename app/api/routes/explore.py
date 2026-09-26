@@ -16,7 +16,7 @@ from app.services import moderation
 from app.services.character import relationship
 from app.services.character.explore import list_explore, record_swipe
 from app.services.common.cursor import decode_cursor
-from app.services.content_access import viewer_is_adult
+from app.services.content_access import viewer_sees_adult
 from app.api.content_access import require_character
 
 router = APIRouter(prefix="/api/v1", tags=["explore"])
@@ -42,7 +42,7 @@ async def explore_feed(
         cursor_id=cursor_id,
         limit=limit,
         excluded_character_ids=blocked,
-        adult=await viewer_is_adult(db, member_id),
+        adult=await viewer_sees_adult(db, member_id),
     )
     stages = await relationship.get_stages(
         db, member_id=member_id, character_ids=[c["id"] for c in cards]

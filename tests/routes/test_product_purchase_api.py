@@ -90,9 +90,10 @@ async def test_adult_product_requires_verified_adult_before_spending_credit(clie
     await grant_credits(db, member_id=1, paid=100, bonus=0)
     await db.commit()
 
+    # 성인 상품 구매는 웹 전용 흐름 — 인증 축을 검증하려면 웹 표식을 싣는다.
     response = await client.post(
         f"/api/v1/products/{product.id}/purchase",
-        headers={**_auth(1), "Idempotency-Key": "adult-shorts-10"},
+        headers={**_auth(1), "X-Client-Platform": "web", "Idempotency-Key": "adult-shorts-10"},
         json={"expected_credit_price": 70, "expected_price_version": 1},
     )
 

@@ -9,7 +9,7 @@ from app.models.shorts.shorts import Shorts
 from app.models.shorts.shorts_like import ShortsLike
 from app.services import storage
 from app.services.common.cursor import encode_cursor
-from app.services.content_access import audience_filter
+from app.services.content_access import audience_filter, item_audience_filter
 
 
 async def get_shorts(
@@ -37,7 +37,12 @@ async def get_shorts(
         # 비활성 캐릭터의 쇼츠는 피드에서 뺀다. 행은 남겨 둔다 — 다시 열면 돌아온다.
         .join(Character, Character.id == Shorts.character_id)
         .options(selectinload(Shorts.character))
-        .where(Character.is_active.is_(True), audience_filter(adult=adult))
+        .where(
+            Character.is_active.is_(True),
+            audience_filter(adult=adult),
+            # 캐릭터는 전체 이용가라도 성인용 편은 뺀다 — 항목 단위 등급.
+            item_audience_filter(Shorts.audience_rating, adult=adult),
+        )
         .order_by(Shorts.sort_order.desc(), Shorts.id.desc())
     )
     # 차단한 캐릭터의 쇼츠는 그 회원에게 안 나온다. 비활성 숨김과 별개다 —

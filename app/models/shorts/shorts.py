@@ -56,6 +56,12 @@ class Shorts(Base):
         default=ContentAccessTier.DEFAULT,
         server_default=ContentAccessTier.DEFAULT,
     )
+    #: 이 한 편의 이용 등급. 캐릭터 등급과 별개다 — 전체 이용가 캐릭터에도 성인용
+    #: 편이 있을 수 있다(이서연·이하은의 일부 편). ADULT 는 웹 + 인증 성인에게만
+    #: 나간다(content_access). 기본 ALL 이라 기존 편은 그대로 공개로 남는다.
+    audience_rating: Mapped[str] = mapped_column(
+        String(10), nullable=False, server_default="ALL", default="ALL"
+    )
     #: 과거 클라이언트·관리 화면 호환용 표시값. 실제 차감액은 product.credit_price다.
     unlock_cost: Mapped[Optional[int]] = mapped_column(Integer)
     caption: Mapped[Optional[str]] = mapped_column(Text)

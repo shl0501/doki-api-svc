@@ -17,7 +17,12 @@ from app.services.gallery import (
     unlike_gallery,
 )
 from app.services.gallery.service import media_ids_in_order
-from app.api.content_access import require_character
+from app.services.content_access import (
+    ContentAccessDenied,
+    require_audience_access,
+    viewer_sees_adult,
+)
+from app.api.content_access import access_denied, require_character
 from app.models.gallery.gallery import Gallery
 
 router = APIRouter(prefix="/api/v1", tags=["gallery"])
@@ -34,7 +39,11 @@ async def list_gallery(
     await require_character(db, character_id=character_id, member_id=member_id)
     cursor_id = decode_cursor(cursor)["id"] if cursor else None
     rows, like_counts, next_cursor = await get_galleries(
-        db, character_id=character_id, cursor_id=cursor_id, limit=limit
+        db,
+        character_id=character_id,
+        cursor_id=cursor_id,
+        limit=limit,
+        adult=await viewer_sees_adult(db, member_id),
     )
     liked = await liked_gallery_ids(db, member_id, [g.id for g in rows]) if member_id else set()
     entry_map = await media_entries_for_galleries(db, [g.id for g in rows])
@@ -69,6 +78,12 @@ async def like(
         await require_character(
             db, character_id=gallery.character_id, member_id=member_id
         )
+        try:
+            await require_audience_access(
+                db, audience_rating=gallery.audience_rating, member_id=member_id
+            )
+        except ContentAccessDenied as exc:
+            raise access_denied(exc) from exc
     count = await like_gallery(db, member_id=member_id, gallery_id=gallery_id)
     if count is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="갤러리를 찾을 수 없습니다.")
@@ -87,6 +102,12 @@ async def unlike(
         await require_character(
             db, character_id=gallery.character_id, member_id=member_id
         )
+        try:
+            await require_audience_access(
+                db, audience_rating=gallery.audience_rating, member_id=member_id
+            )
+        except ContentAccessDenied as exc:
+            raise access_denied(exc) from exc
     count = await unlike_gallery(db, member_id=member_id, gallery_id=gallery_id)
     if count is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="갤러리를 찾을 수 없습니다.")

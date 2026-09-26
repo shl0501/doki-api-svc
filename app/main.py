@@ -18,6 +18,7 @@ from app.logging_config import configure_logging
 from app.middleware.request_logging import RequestLoggingMiddleware
 from app.services.observability import ai_log, events
 from app.middleware.security_headers import SecurityHeadersMiddleware
+from app.services.client_platform import ClientPlatformMiddleware
 from app.services.character import chat_svc
 from app.services.character.chat_svc_http import ChatSvcRest
 from app.services.chat_stream.capacity import StreamCapacity
@@ -211,6 +212,8 @@ def create_app() -> FastAPI:
 
     app.add_middleware(RequestLoggingMiddleware)
     app.add_middleware(SecurityHeadersMiddleware)
+    # 성인 콘텐츠의 "웹 전용" 축 — X-Client-Platform 헤더를 요청 문맥에 싣는다.
+    app.add_middleware(ClientPlatformMiddleware)
     app.add_exception_handler(
         RequestValidationError,
         _request_validation_error_response,
@@ -230,6 +233,7 @@ def create_app() -> FastAPI:
                 "Content-Type",
                 "Last-Event-ID",
                 "Idempotency-Key",
+                "X-Client-Platform",
             ],
             expose_headers=["X-Request-Id", "X-Chat-Turn-Id"],
         )

@@ -20,6 +20,10 @@ from app.services.auth import create_access_token
 from app.services.credit.ledger import grant_credits
 
 
+#: 성인 클립 상거래는 웹 전용이다 — 인증 축을 검증하는 요청은 웹 표식을 싣는다.
+WEB = {"X-Client-Platform": "web"}
+
+
 def _auth(member_id: int) -> dict[str, str]:
     return {"Authorization": f"Bearer {create_access_token(member_id)}"}
 
@@ -200,7 +204,7 @@ async def test_paid_adult_special_clip_hides_url_until_verified_purchase(client,
     await db.commit()
 
     anonymous = (
-        await client.get(f"/api/v1/characters/{cid}/special-clips?stage=1")
+        await client.get(f"/api/v1/characters/{cid}/special-clips?stage=1", headers=WEB)
     ).json()["actions"][0]
     assert anonymous["url"] is None
     assert anonymous["locked"] is True
@@ -209,14 +213,14 @@ async def test_paid_adult_special_clip_hides_url_until_verified_purchase(client,
 
     adult = (
         await client.get(
-            f"/api/v1/characters/{cid}/special-clips?stage=1", headers=_auth(301)
+            f"/api/v1/characters/{cid}/special-clips?stage=1", headers=_auth(301) | WEB
         )
     ).json()["actions"][0]
     assert adult["url"] is None
     assert adult["lock_reason"] == "purchase_required"
     assert adult["asset_ref"] == f"action:{paid.id}"
 
-    headers = {**_auth(301), "Idempotency-Key": "special-action-301"}
+    headers = {**_auth(301), **WEB, "Idempotency-Key": "special-action-301"}
     purchased = await client.post(
         f"/api/v1/characters/{cid}/special-clips/action:{paid.id}/purchase",
         headers=headers,
@@ -238,7 +242,7 @@ async def test_paid_adult_special_clip_hides_url_until_verified_purchase(client,
 
     unlocked = (
         await client.get(
-            f"/api/v1/characters/{cid}/special-clips?stage=1", headers=_auth(301)
+            f"/api/v1/characters/{cid}/special-clips?stage=1", headers=_auth(301) | WEB
         )
     ).json()["actions"][0]
     assert unlocked["locked"] is False
@@ -263,7 +267,7 @@ async def test_paid_adult_special_clip_rejects_unverified_before_spending(client
 
     response = await client.post(
         f"/api/v1/characters/{cid}/special-clips/action:{paid.id}/purchase",
-        headers={**_auth(302), "Idempotency-Key": "special-action-302"},
+        headers={**_auth(302), **WEB, "Idempotency-Key": "special-action-302"},
         json={"expected_credit_price": 10},
     )
 

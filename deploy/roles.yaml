@@ -24,6 +24,11 @@ jobs:
   # 멱등(원본 key 로 판정)이라 매 배포 실행이 안전하다.
   - name: content-media
     command: ["python", "-m", "scripts.load_content_media"]
+  # 성인 등급 지정(App Store 1.1.4 대응). 캐릭터 4명(박세라·한소민·정다은·서지안)
+  # 통째 + 이서연·이하은의 몇 편을 ADULT 로 표시한다. UPDATE 만 하는 멱등 잡이고,
+  # seed 는 audience_rating 을 만지지 않으므로 서로 되돌리지 않는다.
+  - name: audience-flags
+    command: ["python", "-m", "scripts.set_audience_flags"]
 
 roles:
   - name: api

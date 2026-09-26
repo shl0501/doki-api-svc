@@ -9,15 +9,25 @@ from app.models.media.file_store import FileStore
 from app.models.media.media import Media
 from app.services import storage
 from app.services.common.cursor import encode_cursor
+from app.services.content_access import item_audience_filter
 
 
 async def get_galleries(
-    db: AsyncSession, *, character_id: int, cursor_id: int | None = None, limit: int = 20
+    db: AsyncSession,
+    *,
+    character_id: int,
+    cursor_id: int | None = None,
+    limit: int = 20,
+    adult: bool = False,
 ) -> tuple[list[Gallery], dict[int, int], str | None]:
     stmt = (
         select(Gallery)
         .options(selectinload(Gallery.media_links))
-        .where(Gallery.character_id == character_id)
+        .where(
+            Gallery.character_id == character_id,
+            # 전체 이용가 캐릭터의 성인용 게시글을 뺀다 — 항목 단위 등급.
+            item_audience_filter(Gallery.audience_rating, adult=adult),
+        )
         .order_by(Gallery.id.desc())
     )
     if cursor_id is not None:
