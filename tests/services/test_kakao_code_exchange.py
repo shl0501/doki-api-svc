@@ -76,7 +76,7 @@ async def test_exchange_kakao_code_rejects_missing_rest_key(monkeypatch):
     [
         ("KOE320", kakao_auth.KAKAO_CODE_EXPIRED_MESSAGE),
         ("KOE101", kakao_auth.KAKAO_CONFIGURATION_MESSAGE),
-        ("KOE999", kakao_auth.AUTH_FAILED_MESSAGE),
+        ("KOE999", f"{kakao_auth.KAKAO_TOKEN_FAILURE_MESSAGE} (KOE999)"),
     ],
 )
 async def test_exchange_kakao_code_exposes_only_safe_error_category(
@@ -125,3 +125,31 @@ async def test_exchange_kakao_code_exposes_only_safe_error_category(
     assert caught.value.status_code == 401
     assert caught.value.detail == expected_message
     assert "contains-sensitive" not in caught.value.detail
+
+
+async def test_verify_kakao_token_exposes_only_profile_failure_stage(monkeypatch):
+    class Response:
+        status_code = 403
+
+    class Client:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def get(self, *_args, **_kwargs):
+            return Response()
+
+    monkeypatch.setattr(
+        kakao_auth,
+        "get_settings",
+        lambda: SimpleNamespace(debug=False),
+    )
+    monkeypatch.setattr(kakao_auth.httpx, "AsyncClient", lambda **_kwargs: Client())
+
+    with pytest.raises(HTTPException) as caught:
+        await kakao_auth.verify_kakao_access_token("issued-access-token")
+
+    assert caught.value.status_code == 401
+    assert caught.value.detail == f"{kakao_auth.KAKAO_PROFILE_FAILURE_MESSAGE} (HTTP 403)"
