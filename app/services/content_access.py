@@ -60,6 +60,17 @@ async def viewer_sees_adult(db: AsyncSession, member_id: int | None) -> bool:
     return await viewer_is_adult(db, member_id)
 
 
+def viewer_lists_adult() -> bool:
+    """탐색·목록 노출용 — 웹은 인증 전에도 성인 항목을 내려 준다.
+
+    웹 클라이언트가 `audience_rating` 을 보고 흐림(모자이크) + 성인인증 안내를
+    그리기 위한 축이다. 앱은 스토어 정책(1.1.4)상 목록에서도 숨긴다.
+    노출까지만이다 — 재생·좋아요·통화 같은 소비는 여전히
+    `require_audience_access` 가 인증 성인을 요구한다.
+    """
+    return client_is_web()
+
+
 async def require_audience_access(
     db: AsyncSession, *, audience_rating: str, member_id: int | None
 ) -> None:

@@ -26,7 +26,7 @@ from app.services.credit.commerce import member_shorts_entitlements, primary_sho
 from app.services.content_access import (
     ContentAccessDenied,
     require_audience_access,
-    viewer_sees_adult,
+    viewer_lists_adult,
 )
 from app.api.content_access import access_denied, require_character
 from app.models.shorts.shorts import Shorts
@@ -59,7 +59,7 @@ async def list_shorts(
         limit=limit,
         excluded_character_ids=blocked,
         character_id=character_id,
-        adult=await viewer_sees_adult(db, member_id),
+        adult=viewer_lists_adult(),
     )
     liked = await liked_shorts_ids(db, member_id, [s.id for s in rows]) if member_id else set()
     media_ids = [s.media_id for s in rows]

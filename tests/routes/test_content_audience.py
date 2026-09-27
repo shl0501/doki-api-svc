@@ -83,7 +83,9 @@ async def _seed_rated_items(db) -> None:
     await db.flush()
 
 
-async def test_character_list_hides_adult_until_verified_adult_on_web(client, db):
+async def test_character_list_shows_adult_with_rating_to_all_web_viewers(client, db):
+    """웹은 인증 전에도 성인 캐릭터를 목록에 내려 준다 — 클라이언트가
+    audience_rating 을 보고 흐림 + 성인인증 안내를 그린다. 소비는 별도 게이트."""
     await _seed_viewers(db)
 
     anonymous = await client.get("/api/v1/characters", headers=WEB)
@@ -91,11 +93,9 @@ async def test_character_list_hides_adult_until_verified_adult_on_web(client, db
     minor = await client.get("/api/v1/characters", headers=_auth(2) | WEB)
     adult = await client.get("/api/v1/characters", headers=_auth(3) | WEB)
 
-    assert [row["id"] for row in anonymous.json()["characters"]] == [1]
-    assert [row["id"] for row in unverified.json()["characters"]] == [1]
-    assert [row["id"] for row in minor.json()["characters"]] == [1]
-    assert [row["id"] for row in adult.json()["characters"]] == [1, 2]
-    assert adult.json()["characters"][1]["audience_rating"] == "ADULT"
+    for response in (anonymous, unverified, minor, adult):
+        assert [row["id"] for row in response.json()["characters"]] == [1, 2]
+        assert response.json()["characters"][1]["audience_rating"] == "ADULT"
 
 
 async def test_character_list_never_shows_adult_to_app_clients(client, db):
@@ -133,19 +133,26 @@ async def test_direct_adult_profile_explains_verification_and_age_failures(clien
     assert app_adult.json()["detail"]["code"] == "PLATFORM_RESTRICTED"
 
 
-async def test_item_rating_hides_individual_posts_from_non_adult_viewers(client, db):
-    """전체 이용가 캐릭터의 성인용 몇 편(항목 단위)이 목록에서 빠진다."""
+async def test_item_rating_hides_individual_posts_from_app_but_lists_on_web(client, db):
+    """항목 단위 성인 편은 앱 목록에서만 빠진다. 웹은 인증 여부와 무관하게
+    등급과 함께 내려 준다 — 흐림 처리는 클라이언트 몫이다."""
     await _seed_viewers(db)
     await _seed_rated_items(db)
 
     app_shorts = await client.get("/api/v1/shorts", headers=_auth(3))
     web_shorts = await client.get("/api/v1/shorts", headers=_auth(3) | WEB)
+    web_unverified_shorts = await client.get("/api/v1/shorts", headers=_auth(1) | WEB)
     app_gallery = await client.get("/api/v1/characters/1/gallery", headers=_auth(3))
     web_gallery = await client.get(
         "/api/v1/characters/1/gallery", headers=_auth(3) | WEB
     )
+    web_unverified_gallery = await client.get(
+        "/api/v1/characters/1/gallery", headers=_auth(1) | WEB
+    )
 
     assert [row["id"] for row in app_shorts.json()["shorts"]] == [11]
     assert sorted(row["id"] for row in web_shorts.json()["shorts"]) == [11, 12]
+    assert sorted(row["id"] for row in web_unverified_shorts.json()["shorts"]) == [11, 12]
     assert [row["id"] for row in app_gallery.json()["items"]] == [11]
     assert sorted(row["id"] for row in web_gallery.json()["items"]) == [11, 12]
+    assert sorted(row["id"] for row in web_unverified_gallery.json()["items"]) == [11, 12]
