@@ -20,7 +20,7 @@ from app.services.gallery.service import media_ids_in_order
 from app.services.content_access import (
     ContentAccessDenied,
     require_audience_access,
-    viewer_sees_adult,
+    viewer_lists_adult,
 )
 from app.api.content_access import access_denied, require_character
 from app.models.gallery.gallery import Gallery
@@ -43,7 +43,7 @@ async def list_gallery(
         character_id=character_id,
         cursor_id=cursor_id,
         limit=limit,
-        adult=await viewer_sees_adult(db, member_id),
+        adult=viewer_lists_adult(),
     )
     liked = await liked_gallery_ids(db, member_id, [g.id for g in rows]) if member_id else set()
     entry_map = await media_entries_for_galleries(db, [g.id for g in rows])
