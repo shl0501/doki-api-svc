@@ -29,6 +29,11 @@ jobs:
   # seed 는 audience_rating 을 만지지 않으므로 서로 되돌리지 않는다.
   - name: audience-flags
     command: ["python", "-m", "scripts.set_audience_flags"]
+  # 캐릭터 대표 사진 교체(App Store 1.1.4 대응의 '교체' 축). 성인 등급 컬럼은
+  # 게시글·쇼츠에만 있어 프로필에는 걸 수 없고, 가리면 첫인상이 비어 버린다.
+  # 파일 키로 자산을 찾아 character_media 를 다시 가리키는 UPDATE 만 하는 멱등 잡.
+  - name: profile-photos
+    command: ["python", "-m", "scripts.set_profile_photos"]
 
 roles:
   - name: api
