@@ -5,10 +5,13 @@ from pydantic import model_validator
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL
+from urllib.parse import urlsplit
 
 DEV_JWT_SECRET = "dokilabs-dev-secret-change-in-production"
 MIN_JWT_SECRET_LENGTH = 32
 ChatLLMProvider = Literal["stub", "solar", "grok", "openai", "gemini"]
+#: 약관의 AI 처리업체 고지에 적을 수 있는 이름. 문구는 app/legal 이 갖는다.
+LEGAL_AI_PROVIDER_NAMES = frozenset({"gemini", "openai", "fish", "langfuse", "grok", "solar"})
 
 
 def _comma_separated(raw: str) -> tuple[str, ...]:
@@ -23,7 +26,11 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    app_name: str = "dokilabs-backend"
+    app_name: str = "ping-backend"
+    # 사용자에게 보이는 서비스 이름. 회사명(LEGAL_COMPANY_NAME)과 다르다.
+    service_display_name: str = "Ping"
+    # 웹 서비스 주소(예: https://example.com). 안내 문구에 쓴다. 비우면 주소 없이 안내한다.
+    web_base_url: str = ""
     # 기본은 꺼 둔다. 켜면 운영 검증(JWT 시크릿·ALLOWED_HOSTS)을 건너뛰고 개발 라우트와
     # 인증 우회가 함께 열리므로, 배포 env 에서 빠졌을 때 닫힌 쪽으로 떨어져야 한다.
     # 로컬은 .env 에 DEBUG=true 를 적는다.
@@ -102,9 +109,20 @@ class Settings(BaseSettings):
     legal_support_email: str = "owner@example.com"
     privacy_officer_name: str = "이상현"
     privacy_officer_email: str = "owner@example.com"
+    # 이용자의 대화·음성이 실제로 넘어가는 외부 AI 처리업체(쉼표 구분). 개인정보처리방침의
+    # 국외 이전 고지가 이 목록으로 만들어진다.
+    #
+    # 이 서비스의 설정에서 유도하지 않는다. 대사는 chat-svc 가, 음성은 voice-svc 가,
+    # 받아쓰기는 streaming-gateway 가 만들어서 이 서비스의 설정만 봐서는 알 수 없다.
+    # 어느 서비스든 업체를 더하거나 빼면 이 값을 고치고 약관을 개정한다.
+    legal_ai_providers: str = "gemini,openai,fish,langfuse"
+    # Fish Audio 는 무료 모델과 유료 플랜의 데이터 이용 조건이 다르다. 무료 모델은 요청이
+    # 모델 개선에 쓰일 수 있고, 유료 플랜은 요청 내용을 보관하지 않는다. 음성을 만드는
+    # 것은 voice-svc 라 이 값은 그쪽의 FISH_AUDIO_MODEL 과 맞아야 한다. Gemini 와 같이
+    # 운영 약관은 paid 로만 동결할 수 있다.
+    fish_data_use_mode: Literal["free", "paid"] = "free"
 
-    # --- character chat (poc 이식 — docs/superpowers/specs/2026-07-15-character-chat-port-design.md) ---
-    chat_llm_provider: ChatLLMProvider = "gemini"
+    # --- LLM 제공자. 이 서비스가 부르는 곳은 통화 클립 선택뿐이다 ---
     gemini_api_key: str | None = None
     gemini_model: str = "gemini-3.1-pro-preview"
     gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai/"
@@ -125,11 +143,6 @@ class Settings(BaseSettings):
     #: 발화가 10초 안쪽이라 넉넉하다. 이보다 오래 걸리면 자판으로 치는 편이 빠르다.
     stt_timeout_seconds: float = 20.0
     openai_base_url: str = "https://api.openai.com/v1"
-    # CHAT_LLM_PROVIDER 와 아래 둘은 더는 호출을 만들지 않는다 — 대사는 chat-svc 가 만든다.
-    # 약관의 AI 처리업체 고지가 아직 이 값을 읽고 있어 남아 있고, 고지의 근거를 옮길 때
-    # 함께 지운다.
-    planner_enabled: bool = True
-    planner_llm_provider: ChatLLMProvider = "grok"
 
     # 사진 쿨다운·감출 캐릭터·게스트 한도 같은 제품 정책은 여기 없다. 배포 없이 바꾸는
     # 값이라 DB(`app_config`)가 갖는다 — app/services/app_settings.py.
@@ -415,6 +428,15 @@ class Settings(BaseSettings):
         return self.portone_enabled and bool(self.portone_billing_channel_key.strip())
 
     @property
+    def legal_ai_provider_names(self) -> tuple[str, ...]:
+        return _comma_separated(self.legal_ai_providers)
+
+    @property
+    def web_host(self) -> str:
+        """안내 문구에 쓰는 웹 주소의 호스트. 설정하지 않았으면 빈 문자열."""
+        return urlsplit(self.web_base_url.strip()).netloc
+
+    @property
     def apple_audiences(self) -> tuple[str, ...]:
         return _comma_separated(self.apple_bundle_id)
 
@@ -588,18 +610,25 @@ class Settings(BaseSettings):
                 "PAYMENT_ADULT_REQUIRED needs PORTONE_API_SECRET and "
                 "PORTONE_IDENTITY_CHANNEL_KEY so members can actually verify"
             )
+        unknown = set(self.legal_ai_provider_names) - LEGAL_AI_PROVIDER_NAMES
+        if unknown:
+            raise ValueError(
+                "LEGAL_AI_PROVIDERS has unknown names: " + ", ".join(sorted(unknown))
+            )
         # 무료 Gemini Developer API 는 입력·출력이 제품 개선에 사용될 수 있고,
         # 현재 약관상 API Client 를 18세 미만 대상으로 제공할 수도 없다. 운영에서
         # 소비자 대화를 보내면서 이 차이를 묵시적으로 넘기지 않는다.
-        active_llm_providers = {
-            self.chat_llm_provider,
-            self.planner_llm_provider if self.planner_enabled else "stub",
-            self.clip_pick_llm_provider if self.clip_pick_enabled else "stub",
-        }
+        #
+        # 여기서는 이 프로세스가 직접 부르는 호출(통화 클립 선택)만 본다. 다른 서비스가
+        # 쓰는 Gemini 의 조건은 약관을 동결할 때(scripts.publish_legal_v2) 확인한다.
+        calls_gemini = (
+            self.clip_pick_enabled
+            and self.clip_pick_llm_provider == "gemini"
+            and bool(self.gemini_api_key)
+        )
         if (
             not self.debug
-            and self.gemini_api_key
-            and "gemini" in active_llm_providers
+            and calls_gemini
             and self.gemini_data_use_mode != "paid"
         ):
             raise ValueError(

@@ -47,7 +47,7 @@ class SesPaymentEmailSender:
         currency = str(payload.get("currency") or "KRW")
         receipt = str(payload.get("receiptUrl") or "").strip()
         lines = [
-            "dokilabs 결제가 완료되었습니다.",
+            f"{self.settings.service_display_name} 결제가 완료되었습니다.",
             "",
             f"상품: {payload.get('orderName') or '크레딧'}",
             f"결제금액: {amount:,} {currency}",
@@ -61,7 +61,10 @@ class SesPaymentEmailSender:
             Destination={"ToAddresses": [str(payload["to"])]},
             Content={
                 "Simple": {
-                    "Subject": {"Data": "[dokilabs] 결제 완료 안내", "Charset": "UTF-8"},
+                    "Subject": {
+                        "Data": f"[{self.settings.service_display_name}] 결제 완료 안내",
+                        "Charset": "UTF-8",
+                    },
                     "Body": {"Text": {"Data": "\n".join(lines), "Charset": "UTF-8"}},
                 }
             },

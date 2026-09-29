@@ -19,6 +19,8 @@ KG이니시스 입점 심사는 **결제창이 실제로 뜨는 것을 사람이
 
 from __future__ import annotations
 
+import html
+
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import HTMLResponse
 
@@ -32,7 +34,7 @@ PAGE = """<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>도키 크레딧 충전</title>
+<title>__SERVICE_NAME__ 크레딧 충전</title>
 <script src="https://cdn.portone.io/v2/browser-sdk.js"></script>
 <style>
   :root { color-scheme: light dark; }
@@ -97,7 +99,7 @@ PAGE = """<!doctype html>
 </head>
 <body>
 <main>
-  <h1>도키 크레딧 충전</h1>
+  <h1>__SERVICE_NAME__ 크레딧 충전</h1>
   <p class="sub">캐릭터 대화에 쓰는 크레딧을 충전합니다.</p>
 
   <section>
@@ -389,4 +391,7 @@ async def checkout_page(settings: Settings = Depends(get_settings)) -> HTMLRespo
     """
     if not settings.portone_checkout_demo_enabled:
         raise HTTPException(status_code=404, detail="Not Found")
-    return HTMLResponse(PAGE)
+    # 페이지에 CSS·JS 의 중괄호가 많아 format 대신 자리표시자를 바꾼다.
+    return HTMLResponse(
+        PAGE.replace("__SERVICE_NAME__", html.escape(settings.service_display_name))
+    )

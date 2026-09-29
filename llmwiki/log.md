@@ -25,6 +25,13 @@ updated_at: "2026-09-29"
 ---
 # LLMWiki Maintenance Log
 
+## 2026-09-29 — Service name and AI processor disclosure
+
+- [사용자 결정](raw/2026-09-29-service-name-and-ai-processor-disclosure.md)을 [ADR-0027](decisions/ADR-0027-legal-ai-processor-disclosure.md)로 합성했다. 서비스 이름은 Ping 이고 회사명 dokilabs 와 나눠 적는다.
+- 개인정보처리방침의 AI 처리업체 목록을 선언한 목록(`LEGAL_AI_PROVIDERS`)에서 렌더링한다. 호출하지 않던 Grok 을 빼고 Fish Audio 와 Langfuse 를 더했다.
+- 이용약관 v3 와 개인정보처리방침 v2 를 세 언어로 동결했다(시행일 2026-09-29). 묶음 동의 버전이 3 으로 올라 전 회원이 다시 동의한다.
+- ADR-0027 에 충돌 표시를 남겼다. 약관은 Fish Audio 유료 플랜을 전제로 하는데 voice-svc 의 배포 설정은 무료 모델을 가리킨다. 운영을 열기 전에 맞춰야 한다.
+
 ## 2026-09-29 — Local chat generation path removed
 
 - [사용자 승인](raw/2026-09-29-local-generation-removal.md)에 따라 도달할 수 없던 로컬 페르소나·플래너·프롬프트·LLM 완성 경로와 그 설정을 지웠다. 대사는 chat-svc가 만든다.

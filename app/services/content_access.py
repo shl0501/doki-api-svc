@@ -16,6 +16,7 @@ from sqlalchemy import ColumnElement, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
 
+from app.config import get_settings
 from app.models.character.character import Character
 from app.models.credit.product import Product, ProductShorts
 from app.models.shorts.shorts import Shorts
@@ -78,9 +79,11 @@ async def require_audience_access(
     if audience_rating != AUDIENCE_ADULT:
         return
     if not client_is_web():
+        host = get_settings().web_host
+        where = f"웹({host})" if host else "웹"
         raise ContentAccessDenied(
             PLATFORM_RESTRICTED,
-            "이 콘텐츠는 웹(dokilabs.com)에서만 이용할 수 있습니다.",
+            f"이 콘텐츠는 {where}에서만 이용할 수 있습니다.",
         )
     if member_id is None:
         raise ContentAccessDenied(

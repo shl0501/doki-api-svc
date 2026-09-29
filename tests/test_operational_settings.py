@@ -125,3 +125,32 @@ def test_capacity_accepts_only_the_ops_token_once_it_is_set(monkeypatch):
         with pytest.raises(HTTPException) as exc:
             check(wrong)
         assert exc.value.status_code == 401
+
+
+async def test_platform_restriction_names_the_configured_web_host(db, monkeypatch):
+    from app.services import content_access
+
+    monkeypatch.setattr(content_access, "client_is_web", lambda: False)
+    settings = get_settings()
+
+    monkeypatch.setattr(settings, "web_base_url", "https://ping.example.com")
+    with pytest.raises(content_access.ContentAccessDenied) as exc:
+        await content_access.require_audience_access(
+            db, audience_rating=content_access.AUDIENCE_ADULT, member_id=None
+        )
+    assert "웹(ping.example.com)" in str(exc.value.args)
+
+    monkeypatch.setattr(settings, "web_base_url", "")
+    with pytest.raises(content_access.ContentAccessDenied) as exc:
+        await content_access.require_audience_access(
+            db, audience_rating=content_access.AUDIENCE_ADULT, member_id=None
+        )
+    assert "웹에서만" in str(exc.value.args)
+    assert "dokilabs" not in str(exc.value.args)
+
+
+def test_checkout_page_shows_the_service_name(monkeypatch):
+    from app.api.routes import checkout
+
+    assert "__SERVICE_NAME__ 크레딧 충전" in checkout.PAGE
+    assert "도키" not in checkout.PAGE

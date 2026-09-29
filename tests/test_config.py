@@ -91,6 +91,9 @@ def test_local_generation_settings_are_gone():
     from app.config import Settings
 
     for name in (
+        "chat_llm_provider",
+        "planner_enabled",
+        "planner_llm_provider",
         "planner_llm_model",
         "planner_timeout_seconds",
         "context_turn_limit",
@@ -383,3 +386,39 @@ def test_payment_email_must_finish_inside_the_worker_lease():
 def test_inconsistent_limits_fail_at_boot(overrides):
     with pytest.raises(ValueError):
         Settings(_env_file=None, debug=True, **overrides)
+
+
+def test_production_gemini_must_be_paid_when_this_process_calls_it(monkeypatch):
+    monkeypatch.delenv("DEBUG", raising=False)
+
+    with pytest.raises(ValueError, match="GEMINI_DATA_USE_MODE"):
+        Settings(
+            **_production_settings(
+                gemini_api_key="key",
+                clip_pick_enabled=True,
+                clip_pick_llm_provider="gemini",
+                gemini_data_use_mode="free",
+            )
+        )
+
+    # 부르지 않으면 부팅을 막지 않는다. 다른 서비스가 쓰는 Gemini 는 약관 동결 때 본다.
+    ok = Settings(
+        **_production_settings(
+            gemini_api_key="key", clip_pick_enabled=False, gemini_data_use_mode="free"
+        )
+    )
+    assert ok.debug is False
+
+
+def test_declared_processors_are_a_comma_separated_list():
+    settings = Settings(_env_file=None, debug=True, legal_ai_providers=" gemini, openai ,fish")
+
+    assert settings.legal_ai_provider_names == ("gemini", "openai", "fish")
+
+
+def test_web_host_is_empty_until_the_address_is_set():
+    assert Settings(_env_file=None, debug=True).web_host == ""
+    assert (
+        Settings(_env_file=None, debug=True, web_base_url="https://ping.example.com/").web_host
+        == "ping.example.com"
+    )

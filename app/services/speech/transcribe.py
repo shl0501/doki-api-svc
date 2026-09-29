@@ -76,7 +76,10 @@ async def transcribe(
             "model": settings.stt_model,
             "file": (filename, audio),
             # 특정 문장을 유도하지 않고 대화체와 서비스 고유명사만 알려 준다.
-            "prompt": "A casual conversation in dokilabs. 도키랩스 캐릭터와 나누는 편한 대화입니다.",
+            "prompt": (
+                f"A casual conversation in {settings.service_display_name}. "
+                "캐릭터와 나누는 편한 대화입니다."
+            ),
         }
         if hint is not None:
             request["language"] = hint
