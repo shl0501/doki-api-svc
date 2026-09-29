@@ -8,6 +8,7 @@ from urllib.parse import quote
 import httpx
 from fastapi.responses import JSONResponse, StreamingResponse
 
+from app.services.common.retry_after import RETRY_AFTER_SECONDS
 from app.config import Settings
 from app.services.chat_stream.relay_observer import RelayObserver
 from app.services.observability.request_context import current_request_id
@@ -101,11 +102,11 @@ async def normalize_upstream_error(
                 retry_after = candidate
         if trusted[0] == "ASSESSMENT_CAPACITY_EXCEEDED":
             if retry_after is None or not retry_after.isdecimal() or int(retry_after) < 1:
-                retry_after = "1"
+                retry_after = RETRY_AFTER_SECONDS
         elif trusted[0] == "GENERATION_CAPACITY_EXCEEDED" and (
             retry_after is None or (retry_after.isdecimal() and int(retry_after) < 1)
         ):
-            retry_after = "1"
+            retry_after = RETRY_AFTER_SECONDS
         return NormalizedUpstreamError(
             status_code=response.status_code,
             code=trusted[0],

@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.services.payment.orders import CURRENCY_KRW
 from app.config import get_settings
 from app.models.credit.credit_package import CreditPackage
 from app.models.credit.payment import (
@@ -124,7 +125,7 @@ async def prepare_payment(
         await client.pre_register_payment(
             payment_id=order_id,
             total_amount=int(payment.amount or 0),
-            currency=payment.currency or "KRW",
+            currency=payment.currency or CURRENCY_KRW,
         )
     except PortOneTransportError:
         locked = await get_order(db, order_id, lock=True)

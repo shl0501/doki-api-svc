@@ -7,7 +7,9 @@ from datetime import datetime, timedelta
 import hashlib
 import json
 
-MAX_EVENT_BYTES = 16 * 1024
+from app.services.character import chat_svc_limits as limits
+
+MAX_EVENT_BYTES = limits.MAX_ITEM_BYTES
 COMMON = {'eventId','eventKind','schemaVersion','ownerId','runId','characterUid','chapterUid','stateVersion','committedAt'}
 GENERATION = {'jobId','attempt','turnNo','terminalEventId','outcome','canonicalResultRef','segmentCount'}
 FAILURE = {'errorCode','retryable','committedTurnNo'}
@@ -144,7 +146,7 @@ class ClaimedRunEvent:
                     schemaVersion=1, digest=data['digest'])
 
 
-async def _request(path, body, *, max_bytes=384 * 1024):
+async def _request(path, body, *, max_bytes=limits.MAX_RESPONSE_BYTES):
     # Share the existing bounded authenticated REST transport and reserved
     # finalization HTTP capacity; no additional HTTP connection pool.
     from app.services.character.chat_svc_lifecycle import _request as request, LifecycleTransportError
@@ -154,8 +156,8 @@ async def _request(path, body, *, max_bytes=384 * 1024):
         raise RunEventTransportError('run event transport unavailable') from exc
 
 
-async def claim_events(*, limit=20):
-    if type(limit) is not int or not 1 <= limit <= 20:
+async def claim_events(*, limit=limits.MAX_BATCH_ITEMS):
+    if type(limit) is not int or not 1 <= limit <= limits.MAX_BATCH_ITEMS:
         raise ValueError('claim limit must be 1..20')
     body = await _request('/internal/run-events:claim', {'limit': limit})
     try:
@@ -186,7 +188,7 @@ async def ack_events(references):
     """ACK a bounded batch, returning only ids proven for the submitted leases."""
     if not references:
         return ()
-    if len(references) > 20:
+    if len(references) > limits.MAX_BATCH_ITEMS:
         raise ValueError('ack batch must be 1..20')
     expected = {reference['eventId'] for reference in references}
     if len(expected) != len(references):
@@ -242,7 +244,7 @@ def validate_manifest(manifest, event):
 
 
 async def resolve_events(events):
-    if not 1 <= len(events) <= 20:
+    if not 1 <= len(events) <= limits.MAX_BATCH_ITEMS:
         raise ValueError('resolve batch must contain 1..20 events')
     data = [event.to_wire() for event in events]
     if any(item['eventKind'] != 'GENERATION_TERMINAL' for item in data):
@@ -251,7 +253,7 @@ async def resolve_events(events):
     body = {'references': references}
     if len({canonical_json(item) for item in references}) != len(references):
         raise ValueError('duplicate manifest reference')
-    if len(canonical_json(body).encode('utf-8')) > 16 * 1024:
+    if len(canonical_json(body).encode('utf-8')) > limits.MAX_ITEM_BYTES:
         raise RunEventTransportError('resolve request exceeds byte bound')
     response = await _request('/internal/run-events:resolve', body, max_bytes=64 * 1024)
     try:

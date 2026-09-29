@@ -11,6 +11,11 @@ from uuid import UUID, uuid4
 from fastapi import HTTPException
 from sqlalchemy import and_, or_, select
 
+from app.models.member.content_locale import (
+    DEFAULT_CONTENT_LOCALE,
+    SUPPORTED_CONTENT_LOCALES,
+)
+from app.services.common.retry_after import RETRY_AFTER_SECONDS
 from app.models.chatting.call_finalization_intent import (
     CallFinalizationIntent as Intent,
 )
@@ -35,7 +40,7 @@ def ended_error():
     return HTTPException(
         409,
         detail={"code": "CALL_FINALIZATION_IN_PROGRESS"},
-        headers={"Retry-After": "1"},
+        headers={"Retry-After": RETRY_AFTER_SECONDS},
     )
 
 
@@ -83,7 +88,8 @@ async def prepare_call_session_request(db, *, call_id: int, request: dict) -> No
         or not isinstance(request["body"], dict)
         or set(request["body"])
         - {"voiceId", "userDisplayName", "carryoverFromRunId", "background", "locale"}
-        or request["body"].get("locale", "ko") not in ("ko", "en", "ja")
+        or request["body"].get("locale", DEFAULT_CONTENT_LOCALE)
+        not in SUPPORTED_CONTENT_LOCALES
     ):
         raise ValueError("CALL_SESSION_REQUEST_INVALID")
     call.character_stage_id = stage.id

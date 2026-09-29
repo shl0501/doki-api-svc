@@ -10,6 +10,7 @@ from uuid import uuid4
 
 from sqlalchemy import case, func, or_, select, update
 
+from app.services.common import worker_timing as timing
 from app.config import get_settings
 from app.models.chatting.chat_stream_turn import ChatStreamTurn as Turn
 from app.services.conversation import finalization as f
@@ -137,8 +138,16 @@ async def defer(session_factory, observed, *, missing=False):
     async with session_factory() as db:
         await f.begin_write(db)
         now = await f.database_now(db)
-        misses = min(observed.reconcile_miss_count + 1, 6) if missing else 0
-        delay = min(30, 2 ** (misses - 1)) if missing else 1
+        misses = (
+            min(observed.reconcile_miss_count + 1, timing.RECONCILE_MISS_CAP)
+            if missing
+            else 0
+        )
+        delay = (
+            timing.reconcile_backoff_seconds(misses)
+            if missing
+            else timing.RECONCILE_NORMAL_DELAY_SECONDS
+        )
         await db.execute(
             update(Turn)
             .where(*observed_fence(observed), Turn.reconcile_lease_until > now)

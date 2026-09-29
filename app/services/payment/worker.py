@@ -11,6 +11,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.services.payment.orders import CURRENCY_KRW
 from app.config import Settings, get_settings
 from app.models.credit.payment import (
     PAYMENT_EXPIRED,
@@ -101,7 +102,7 @@ async def claim_prepare(
         payment_id=row.id,
         order_no=row.order_no or "",
         amount=int(row.amount or 0),
-        currency=row.currency or "KRW",
+        currency=row.currency or CURRENCY_KRW,
         token=token,
         attempt=row.prepare_attempt_count,
     )

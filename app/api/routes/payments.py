@@ -29,6 +29,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.services.payment.orders import CURRENCY_KRW
 from app.api.deps import get_required_member_id
 from app.api.schemas.payment import (
     BillingChargeRequest,
@@ -357,7 +358,7 @@ async def prepare(
 
     order_id = payment.order_no or ""
     amount = int(payment.amount or 0)
-    currency = payment.currency or "KRW"
+    currency = payment.currency or CURRENCY_KRW
 
     buyer = (
         await db.execute(

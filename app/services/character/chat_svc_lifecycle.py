@@ -11,6 +11,7 @@ from uuid import UUID
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
+from app.services.character import chat_svc_limits as limits
 from app.services.character import chat_svc
 from app.services.common.capacity import (
     CapacityExceeded,
@@ -22,7 +23,7 @@ from app.services.common.capacity import (
 Token = Annotated[str, StringConstraints(min_length=1, max_length=128)]
 Count = Annotated[int, Field(strict=True, ge=0, le=2**31 - 1)]
 Kind = Literal["FINALIZE", "CLOSE_WITHOUT_SETTLEMENT"]
-MAX_RESPONSE_BYTES = 384 * 1024
+MAX_RESPONSE_BYTES = limits.MAX_RESPONSE_BYTES
 
 
 class LifecycleTransportError(Exception):
@@ -109,7 +110,7 @@ class Completion(StrictBody):
             sort_keys=True,
             separators=(",", ":"),
         ).encode()
-        if len(raw) > 16 * 1024 or hashlib.sha256(raw).hexdigest() != self.resultDigest:
+        if len(raw) > limits.MAX_ITEM_BYTES or hashlib.sha256(raw).hexdigest() != self.resultDigest:
             raise ValueError("invalid lifecycle result digest or size")
         if self.runState is not None:
             from app.services.character.chat_svc_events import RunEventV1
@@ -231,7 +232,7 @@ async def read_status(member_id, run_id):
         chat_svc.ChatSvcRest.run_path(run_id, "lifecycle-status"),
         member_id=member_id,
         method="GET",
-        max_bytes=16 * 1024,
+        max_bytes=limits.MAX_ITEM_BYTES,
     )
     try:
         result = LifecycleStatus.model_validate(body)
@@ -293,7 +294,7 @@ async def send_command(member_id, run_id, body):
     return CommandAcceptance("SUCCEEDED", completion)
 
 
-async def claim_completions(*, limit=20):
+async def claim_completions(*, limit=limits.MAX_BATCH_ITEMS):
     body = await _request("/internal/lifecycle-completions:claim", {"limit": limit})
     values = body.get("completions")
     if (
@@ -341,7 +342,7 @@ async def acknowledge_references(references):
 async def release_references(references):
     if not references:
         return ()
-    if len(references) > 20:
+    if len(references) > limits.MAX_BATCH_ITEMS:
         raise LifecycleTransportError("too many completion releases")
     try:
         releases = [
@@ -353,7 +354,7 @@ async def release_references(references):
     body = await _request(
         "/internal/lifecycle-completions:release",
         {"releases": releases},
-        max_bytes=16 * 1024,
+        max_bytes=limits.MAX_ITEM_BYTES,
     )
     released = body.get("released")
     expected = {reference["operationId"] for reference in releases}

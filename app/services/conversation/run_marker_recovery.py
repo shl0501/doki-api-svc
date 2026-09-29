@@ -1,6 +1,7 @@
 """Restartable exact-receipt backfill; never infer dialogue order from history."""
 from sqlalchemy import String, cast, select
 
+from app.services.common import worker_timing as timing
 from app.models import ChatRunFinalization, ChatStreamTurn
 from app.models.chatting.chat_run_event_receipt import ChatRunEventReceipt as Receipt
 from app.services.conversation import finalization as f
@@ -35,7 +36,7 @@ async def backfill_committed_markers(db, run_id, *, limit=100, after_id=None):
 from app.services.character import chat_svc
 
 
-async def recover_legacy_markers(session_factory, limit=20, *, owned_only=False):
+async def recover_legacy_markers(session_factory, limit=timing.LOOP_BATCH_LIMIT, *, owned_only=False):
     """Bounded exact canonical batches for completed pre-receipt references."""
     import asyncio
     from collections import defaultdict
@@ -48,9 +49,9 @@ async def recover_legacy_markers(session_factory, limit=20, *, owned_only=False)
     from app.services.chat_stream.retrieval import _terminal_frame
     from app.services.conversation.finalization_worker import _session
     from app.services.conversation.event_driven_recovery import _defer, lease_seconds
-    if type(limit) is not int or not 1 <= limit <= 20:
+    if type(limit) is not int or not 1 <= limit <= timing.LOOP_BATCH_LIMIT:
         raise ValueError('legacy marker batch must be 1..20')
-    async with asyncio.timeout(60):
+    async with asyncio.timeout(timing.LOOP_PASS_TIMEOUT_SECONDS):
         async with _session(session_factory) as db:
             await f.begin_write(db)
             now = await f.database_now(db)

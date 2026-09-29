@@ -5,6 +5,7 @@ from urllib.parse import quote
 
 from pydantic import Field, model_validator
 
+from app.services.character import chat_svc_limits as limits
 from app.services.character.chat_svc_lifecycle import (
     LifecycleTransportError, StrictBody, Token, _request,
 )
@@ -58,7 +59,7 @@ class RunControl(StrictBody):
 async def read_control(member_id, run_id, *, character_uid, chapter_uid):
     body = await _request(
         f"/internal/v2/runs/{quote(run_id, safe='')}/control",
-        member_id=member_id, method="GET", max_bytes=16 * 1024,
+        member_id=member_id, method="GET", max_bytes=limits.MAX_ITEM_BYTES,
     )
     try:
         result = RunControl.model_validate(body)

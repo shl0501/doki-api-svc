@@ -8,6 +8,7 @@ from sqlalchemy import func, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import selectinload
 
+from app.services.common.retry_after import RETRY_AFTER_SECONDS
 from app.config import get_settings
 from app.models.character.character import Character
 from app.models.character.character_photo import CharacterPhoto, PhotoAccessTier
@@ -682,7 +683,7 @@ def _settlement_unavailable():
             "retryable": True,
             "message": "통화 결과를 아직 확인할 수 없습니다. 잠시 후 다시 시도해 주세요.",
         },
-        headers={"Retry-After": "1"},
+        headers={"Retry-After": RETRY_AFTER_SECONDS},
     )
 
 

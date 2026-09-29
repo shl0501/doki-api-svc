@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials
 from starlette.requests import ClientDisconnect
 
+from app.services.common.retry_after import RETRY_AFTER_SECONDS
 from app.api import deps
 from app.api.schemas.chat_stream import ChatStreamRequest, OpeningStreamRequest
 from app.config import get_settings
@@ -149,7 +150,7 @@ async def _acquire_lease(request: Request) -> StreamLease:
             status.HTTP_503_SERVICE_UNAVAILABLE,
             "CHAT_STREAM_CAPACITY_EXCEEDED",
             retryable=True,
-            headers={"Retry-After": "1"},
+            headers={"Retry-After": RETRY_AFTER_SECONDS},
         ) from exc
 
 
@@ -161,7 +162,7 @@ async def _acquire_request_lease(request: Request) -> RequestLease:
             status.HTTP_503_SERVICE_UNAVAILABLE,
             "CHAT_STREAM_CAPACITY_EXCEEDED",
             retryable=True,
-            headers={"Retry-After": "1"},
+            headers={"Retry-After": RETRY_AFTER_SECONDS},
         ) from exc
 
 
@@ -173,7 +174,7 @@ async def _promote_request_lease(lease: RequestLease):
             status.HTTP_503_SERVICE_UNAVAILABLE,
             "CHAT_STREAM_CAPACITY_EXCEEDED",
             retryable=True,
-            headers={"Retry-After": "1"},
+            headers={"Retry-After": RETRY_AFTER_SECONDS},
         ) from exc
 
 
@@ -185,7 +186,7 @@ async def _enter_binding_wait(lease: RequestLease) -> None:
             status.HTTP_503_SERVICE_UNAVAILABLE,
             "CHAT_STREAM_CAPACITY_EXCEEDED",
             retryable=True,
-            headers={"Retry-After": "1"},
+            headers={"Retry-After": RETRY_AFTER_SECONDS},
         ) from exc
 
 
@@ -284,7 +285,7 @@ async def _admit_turn_tx(
             raise _coded_error(
                 status.HTTP_503_SERVICE_UNAVAILABLE,
                 "CHAT_STREAM_CAPACITY_EXCEEDED",
-                headers={"Retry-After": "1"},
+                headers={"Retry-After": RETRY_AFTER_SECONDS},
                 retryable=True,
             ) from exc
         if retry_submitted:
@@ -345,7 +346,7 @@ async def _admit_opening_tx(
             raise _coded_error(
                 status.HTTP_503_SERVICE_UNAVAILABLE,
                 "CHAT_STREAM_CAPACITY_EXCEEDED",
-                headers={"Retry-After": "1"},
+                headers={"Retry-After": RETRY_AFTER_SECONDS},
                 retryable=True,
             ) from exc
         await db.commit()
@@ -363,7 +364,7 @@ async def _bind_run(binding: _TurnBinding, *, run_id: str) -> _TurnBinding:
             # Expired unbound admission cleanup fenced this predispatch owner.
             raise _coded_error(
                 409, "CHAT_STREAM_ADMISSION_IN_PROGRESS",
-                headers={"Retry-After": "1"}, retryable=True,
+                headers={"Retry-After": RETRY_AFTER_SECONDS}, retryable=True,
             )
         member_id, character_id = turn.member_id, turn.character_id
         identity = await finalization.registered_run_identity(
@@ -389,7 +390,7 @@ async def _bind_run(binding: _TurnBinding, *, run_id: str) -> _TurnBinding:
         except LookupError as exc:
             raise _coded_error(
                 409, "CHAT_STREAM_ADMISSION_IN_PROGRESS",
-                headers={"Retry-After": "1"}, retryable=True,
+                headers={"Retry-After": RETRY_AFTER_SECONDS}, retryable=True,
             ) from exc
         return _turn_binding(turn, created=binding.created)
 
@@ -453,14 +454,14 @@ async def _prepare_dispatch_tx(binding: _TurnBinding) -> _TurnBinding:
             ):
                 raise _coded_error(
                     503, "CHAT_STREAM_UNAVAILABLE", retryable=True,
-                    headers={"Retry-After": "1"},
+                    headers={"Retry-After": RETRY_AFTER_SECONDS},
                 )
             if turn.generation_attempt > ceiling or turn.status == "streaming":
                 raise _coded_error(
                     409,
                     "GENERATION_IN_PROGRESS",
                     retryable=True,
-                    headers={"Retry-After": "1"},
+                    headers={"Retry-After": RETRY_AFTER_SECONDS},
                 )
             retry_submitted = (
                 turn.generation_attempt < ceiling
@@ -472,7 +473,7 @@ async def _prepare_dispatch_tx(binding: _TurnBinding) -> _TurnBinding:
                     409,
                     "GENERATION_IN_PROGRESS",
                     retryable=True,
-                    headers={"Retry-After": "1"},
+                    headers={"Retry-After": RETRY_AFTER_SECONDS},
                 )
             if retry_submitted:
                 await finalization.request_turn_recovery(db, turn=turn)
@@ -483,7 +484,7 @@ async def _prepare_dispatch_tx(binding: _TurnBinding) -> _TurnBinding:
             503,
             "CHAT_STREAM_CAPACITY_EXCEEDED",
             retryable=True,
-            headers={"Retry-After": "1", "X-Chat-Turn-Id": binding.turn_id},
+            headers={"Retry-After": RETRY_AFTER_SECONDS, "X-Chat-Turn-Id": binding.turn_id},
         ) from exc
     except HTTPException as exc:
         exc.headers = {**(exc.headers or {}), "X-Chat-Turn-Id": binding.turn_id}
@@ -947,7 +948,7 @@ async def _record_stream_accepted_tx(binding, relay_state, frame):
                 409,
                 "GENERATION_IN_PROGRESS",
                 retryable=True,
-                headers={"Retry-After": "1", "X-Chat-Turn-Id": binding.turn_id},
+                headers={"Retry-After": RETRY_AFTER_SECONDS, "X-Chat-Turn-Id": binding.turn_id},
             )
         new_identity = (
             turn.generation_job_id,
@@ -1041,7 +1042,7 @@ async def stream_message(
                     status.HTTP_409_CONFLICT,
                     "CHAT_STREAM_ADMISSION_IN_PROGRESS",
                     headers={
-                        "Retry-After": "1",
+                        "Retry-After": RETRY_AFTER_SECONDS,
                         "X-Chat-Turn-Id": binding.turn_id,
                     },
                 )

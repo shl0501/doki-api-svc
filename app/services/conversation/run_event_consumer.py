@@ -5,6 +5,7 @@ from datetime import timedelta
 
 from sqlalchemy import select, update
 
+from app.services.common import worker_timing as timing
 from app.config import get_settings
 from app.models.chatting.chat_run_event_receipt import ChatRunEventReceipt as Receipt
 from app.models.chatting.chat_run_control_projection import ChatRunControlProjection as Control
@@ -19,7 +20,7 @@ from app.services.common.db_work_budget import adopt_role
 logger = logging.getLogger(__name__)
 
 
-async def consume_once(session_factory, limit=20):
+async def consume_once(session_factory, limit=timing.LOOP_BATCH_LIMIT):
     from app.services.conversation.finalization_worker import _session, _worker_for
     claims = await diagnostics.observe('claim', transport.claim_events(limit=limit), result_count=True)
     applied = 0
@@ -63,7 +64,7 @@ async def consume_once(session_factory, limit=20):
             elif outcome == ApplyOutcome.DEFERRED:
                 # next_due and the absence of a product effect are committed
                 # before releasing the exact remote lease.
-                await diagnostics.observe('release', transport.release_event(claim.acknowledgement(), retry_after_seconds=5))
+                await diagnostics.observe('release', transport.release_event(claim.acknowledgement(), retry_after_seconds=timing.RECEIPT_RETRY_SECONDS))
             else:
                 logger.warning('run event quarantined')
     finally:
@@ -72,9 +73,9 @@ async def consume_once(session_factory, limit=20):
     return applied
 
 
-async def flush_event_acks(session_factory, limit=20):
+async def flush_event_acks(session_factory, limit=timing.LOOP_BATCH_LIMIT):
     from app.services.conversation.finalization_worker import _session
-    if type(limit) is not int or not 1 <= limit <= 20:
+    if type(limit) is not int or not 1 <= limit <= timing.LOOP_BATCH_LIMIT:
         raise ValueError('ack batch must be 1..20')
     async with _session(session_factory) as db:
         now = await f.database_now(db)
@@ -99,7 +100,7 @@ async def flush_event_acks(session_factory, limit=20):
     async with _session(session_factory) as db:
         now = await f.database_now(db)
         for event_id, token, version, digest in rows:
-            values = {'next_due': now + timedelta(seconds=5)}
+            values = {'next_due': now + timedelta(seconds=timing.RECEIPT_RETRY_SECONDS)}
             if event_id in proven:
                 values.update(ack_pending=False, payload=None)
             result = await db.execute(update(Receipt).where(
@@ -124,7 +125,7 @@ async def consume_events(session_factory, *, poll_seconds):
                 # execution permit here bounded nothing that the task count did
                 # not already bound. Its database stages still take the
                 # background DB permit through worker._session.
-                async with asyncio.timeout(60):
+                async with asyncio.timeout(timing.LOOP_PASS_TIMEOUT_SECONDS):
                     with diagnostics.phase('enrollment'):
                         async with worker._session(session_factory) as db:
                             # Protocol enrollment survives flag rollback: an unseen
@@ -139,7 +140,7 @@ async def consume_events(session_factory, *, poll_seconds):
                                     ChatStreamTurn.status.in_(['pending', 'streaming']),
                                 ).limit(1))
                     if get_settings().chat_run_events_enabled or pending is not None:
-                        had_work = bool(await consume_once(session_factory, limit=20))
+                        had_work = bool(await consume_once(session_factory, limit=timing.LOOP_BATCH_LIMIT))
         except asyncio.CancelledError:
             raise
         except Exception as exc:
@@ -155,7 +156,7 @@ async def consume_event_acks(session_factory, *, poll_seconds):
         acknowledged = 0
         try:
             with diagnostics.loop_trace():
-                async with asyncio.timeout(60):
+                async with asyncio.timeout(timing.LOOP_PASS_TIMEOUT_SECONDS):
                     # Already accepted receipts drain after rollout is disabled.
                     with diagnostics.phase('ack_batch') as batch:
                         batch.count = acknowledged = await flush_event_acks(session_factory)

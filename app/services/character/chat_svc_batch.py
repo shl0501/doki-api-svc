@@ -6,9 +6,10 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any
 
+from app.services.character import chat_svc_limits as limits
 from app.services.chat_stream.types import GenerationExecutionMode
 
-MAX_BATCH_REFERENCES = 20
+MAX_BATCH_REFERENCES = limits.MAX_BATCH_ITEMS
 MAX_BATCH_REQUEST_BYTES = 64 * 1024
 MAX_BATCH_RESPONSE_BYTES = 1024 * 1024
 MAX_BATCH_ITEM_BYTES = 48 * 1024

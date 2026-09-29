@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.schemas.terms import TermsDocumentResponse, TermsResponse
 from app.db.session import get_db
+from app.models.member.ui_locale import DEFAULT_UI_LOCALE
 from app.services import terms
 
 router = APIRouter(prefix="/api/v1", tags=["terms"])
@@ -12,7 +13,7 @@ router = APIRouter(prefix="/api/v1", tags=["terms"])
 
 @router.get("/terms", response_model=TermsResponse)
 async def read_terms(
-    locale: Annotated[str, Query(pattern=r"^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})?$")] = "ko-KR",
+    locale: Annotated[str, Query(pattern=r"^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})?$")] = DEFAULT_UI_LOCALE,
     jurisdiction: Annotated[str, Query(pattern=r"^[A-Z]{2,8}$")] = "KR",
     db: AsyncSession = Depends(get_db),
 ) -> TermsResponse:

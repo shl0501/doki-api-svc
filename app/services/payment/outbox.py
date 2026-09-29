@@ -5,6 +5,7 @@ from __future__ import annotations
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.services.payment.orders import CURRENCY_KRW
 from app.models.member.member import Member
 from app.models.outbox_event import OutboxEvent
 
@@ -40,7 +41,7 @@ async def enqueue_payment_receipt_email(db: AsyncSession, *, payment) -> None:
                 "paymentId": payment.order_no,
                 "orderName": payment.goods_name,
                 "amount": int(payment.amount or 0),
-                "currency": payment.currency or "KRW",
+                "currency": payment.currency or CURRENCY_KRW,
                 "paidCredit": int(payment.granted_paid_credit or 0),
                 "bonusCredit": int(payment.granted_bonus_credit or 0),
                 "receiptUrl": payment.receipt_url,

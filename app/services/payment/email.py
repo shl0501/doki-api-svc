@@ -6,6 +6,7 @@ import asyncio
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+from app.services.payment.orders import CURRENCY_KRW
 from app.config import Settings
 
 
@@ -44,7 +45,7 @@ class SesPaymentEmailSender:
         paid = int(payload.get("paidCredit") or 0)
         bonus = int(payload.get("bonusCredit") or 0)
         amount = int(payload.get("amount") or 0)
-        currency = str(payload.get("currency") or "KRW")
+        currency = str(payload.get("currency") or CURRENCY_KRW)
         receipt = str(payload.get("receiptUrl") or "").strip()
         lines = [
             f"{self.settings.service_display_name} 결제가 완료되었습니다.",

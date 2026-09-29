@@ -16,6 +16,8 @@ from fastapi import HTTPException
 from sqlalchemy import and_, func, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.services.common import worker_timing as timing
+from app.services.common.retry_after import RETRY_AFTER_SECONDS
 from app.models.chatting.call_finalization_intent import (
     CallFinalizationIntent as Intent,
 )
@@ -261,7 +263,7 @@ async def bind_admitted_run(db, *, turn_id, identity):
     from app.config import get_settings
     if get_settings().chat_event_driven_recovery_enabled:
         from app.services.conversation.event_driven_recovery import schedule_turn_recovery
-        await schedule_turn_recovery(db, turn.id, await database_now(db) + timedelta(seconds=30))
+        await schedule_turn_recovery(db, turn.id, await database_now(db) + timedelta(seconds=timing.TURN_RECOVERY_FIRST_DUE_SECONDS))
     elif first_binding and turn.operation_kind == "message":
         await request_run(db, run_id=identity.run_id)
     await db.flush()
@@ -315,7 +317,7 @@ async def request_turn_recovery(db, *, turn):
     from app.config import get_settings
     if get_settings().chat_event_driven_recovery_enabled:
         from app.services.conversation.event_driven_recovery import schedule_turn_recovery
-        await schedule_turn_recovery(db, turn.id, await database_now(db) + timedelta(seconds=30))
+        await schedule_turn_recovery(db, turn.id, await database_now(db) + timedelta(seconds=timing.TURN_RECOVERY_FIRST_DUE_SECONDS))
     else:
         await request_run(db, run_id=turn.chat_svc_run_id)
 
@@ -345,7 +347,7 @@ async def check_lifecycle_conflict(db, call_id):
         raise HTTPException(
             409,
             detail={"code": "CALL_FINALIZATION_IN_PROGRESS"},
-            headers={"Retry-After": "1"},
+            headers={"Retry-After": RETRY_AFTER_SECONDS},
         )
     return intent
 
@@ -747,7 +749,7 @@ async def finish_abandoned(db, *, claim, now, free_chat=False):
 
 
 def _generation_blocked():
-    return HTTPException(409, detail={"code": "CALL_FINALIZATION_IN_PROGRESS"}, headers={"Retry-After": "1"})
+    return HTTPException(409, detail={"code": "CALL_FINALIZATION_IN_PROGRESS"}, headers={"Retry-After": RETRY_AFTER_SECONDS})
 
 
 async def assert_generation_allowed(db, *, run_id):
