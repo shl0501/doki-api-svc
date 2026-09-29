@@ -108,7 +108,6 @@ class Settings(BaseSettings):
     gemini_api_key: str | None = None
     gemini_model: str = "gemini-3.1-pro-preview"
     gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai/"
-    gemini_reasoning_effort: str | None = None  # None=모델 기본. pro-preview 바닥은 "low"
     # Gemini Developer API 는 유료 서비스와 무료 서비스의 입력 데이터 이용 조건이
     # 다르다. 법적 문서를 게시할 때 어느 조건인지 추측하지 않도록 배포가 명시한다.
     # 소비자 대화를 다루는 운영 환경은 반드시 billing 이 연결된 paid 로 둔다.
@@ -126,13 +125,11 @@ class Settings(BaseSettings):
     #: 발화가 10초 안쪽이라 넉넉하다. 이보다 오래 걸리면 자판으로 치는 편이 빠르다.
     stt_timeout_seconds: float = 20.0
     openai_base_url: str = "https://api.openai.com/v1"
-    # planner: 검증 구성 유지(poc ADR-0010) — 비-reasoning grok 고정.
-    # 전환 검토는 poc 별도 스펙(planner-model-switch predesign) 진행 중, env로 추종.
+    # CHAT_LLM_PROVIDER 와 아래 둘은 더는 호출을 만들지 않는다 — 대사는 chat-svc 가 만든다.
+    # 약관의 AI 처리업체 고지가 아직 이 값을 읽고 있어 남아 있고, 고지의 근거를 옮길 때
+    # 함께 지운다.
     planner_enabled: bool = True
     planner_llm_provider: ChatLLMProvider = "grok"
-    planner_llm_model: str | None = "grok-4.20-0309-non-reasoning"
-    planner_timeout_seconds: float = Field(default=3.0, gt=0, allow_inf_nan=False)
-    context_turn_limit: int = 80
 
     # 사진 쿨다운·감출 캐릭터·게스트 한도 같은 제품 정책은 여기 없다. 배포 없이 바꾸는
     # 값이라 DB(`app_config`)가 갖는다 — app/services/app_settings.py.
@@ -249,7 +246,7 @@ class Settings(BaseSettings):
     #
     # 평소엔 끈다. 이상한 몸짓이 나온 걸 쫓을 때만 CLIP_PICK_JUDGMENT=true 로 켠다.
     clip_pick_judgment: bool = False
-    # planner(3초)보다 짧게. 있으면 좋은 선택이지 기다릴 것이 아니다.
+    # 있으면 좋은 선택이지 기다릴 것이 아니다. 넘기면 무작위 선택으로 떨어진다.
     clip_pick_timeout_seconds: float = Field(default=2.5, gt=0, allow_inf_nan=False)
     # 통화 클립 목록을 프로세스 메모리에 담아 두는 시간. 클립을 올린 뒤 통화에 반영되기까지의
     # 최대 지연이다. 0 이면 담아 두지 않는다.

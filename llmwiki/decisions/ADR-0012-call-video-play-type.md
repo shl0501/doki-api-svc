@@ -42,7 +42,7 @@ review_after: "2027-01-20"
 > | 조회 API | `GET /characters/{id}/call-videos` | `GET /characters/{id}/call-clips` |
 >
 > `character_video`에 남은 데이터는 2026-07-20에 등록된 캐릭터 2의 idle 영상 9건뿐이고
-> 이후 추가되지 않았다. `plan_playback`은 이 테이블을 읽지 않는다.
+> 이후 추가되지 않았다. 재생 계획을 세우던 `plan_playback`은 2026-09-29에 지웠다.
 
 # Context
 

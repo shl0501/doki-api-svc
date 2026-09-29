@@ -75,21 +75,28 @@ def test_app_env_defaults_to_local_and_rejects_unknown(monkeypatch):
         Settings(_env_file=None, debug=True, app_env="staging")
 
 
-def test_character_chat_settings_defaults():
+def test_clip_pick_settings_defaults():
     from app.config import Settings
 
     settings = Settings(_env_file=None)
-    assert settings.chat_llm_provider == "gemini"
     assert settings.gemini_model == "gemini-3.1-pro-preview"
     assert settings.gemini_base_url == "https://generativelanguage.googleapis.com/v1beta/openai/"
     assert settings.clip_pick_llm_provider == "gemini"
     assert settings.clip_pick_llm_model == "gemini-3.5-flash"
     assert settings.clip_pick_reasoning_effort == "none"
-    assert settings.planner_enabled is True
-    assert settings.planner_llm_provider == "grok"
-    assert settings.planner_llm_model == "grok-4.20-0309-non-reasoning"
-    assert settings.planner_timeout_seconds == 3.0
-    assert settings.context_turn_limit == 80
+
+
+def test_local_generation_settings_are_gone():
+    """대사는 chat-svc 가 만든다. 로컬 생성 경로의 설정이 되살아나면 실패해야 한다."""
+    from app.config import Settings
+
+    for name in (
+        "planner_llm_model",
+        "planner_timeout_seconds",
+        "context_turn_limit",
+        "gemini_reasoning_effort",
+    ):
+        assert name not in Settings.model_fields
 
 
 @pytest.mark.parametrize(

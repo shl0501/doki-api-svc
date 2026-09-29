@@ -7,31 +7,7 @@ from sqlalchemy import func, select
 from app.models import Character, ChattingHistory, ChattingRoom, Member
 from app.models.character.character_stage import CharacterStage
 from app.services.character_chat import service as character_chat_service
-from app.services.character_chat.llm.types import ChatCompletion, LLMError
-from app.services.character_chat.planner import TurnPlanner
 from app.services.character_chat.service import send_message
-
-
-class FakeChatClient:
-    def __init__(self, *, fail: bool = False):
-        self.fail = fail
-
-    async def complete(self, request):
-        if self.fail:
-            raise LLMError("provider down")
-        return ChatCompletion(
-            content="나라끼리 붙는 거라고? 스케일 크네.\n\n근데 네가 뛰는 것도 아닌데 왜 그래?",
-            model="fake-model",
-        )
-
-
-class UnexpectedChatClient:
-    async def complete(self, request):
-        raise AssertionError("delegated character must not use the local LLM")
-
-
-def _planner_off() -> TurnPlanner:
-    return TurnPlanner(client=None, enabled=False)
 
 
 def _freeze_service_times(monkeypatch, *times: datetime) -> None:
@@ -83,8 +59,6 @@ async def test_send_message_creates_room_and_persists_turns(db, delegate_chat):
         member_id=member_id,
         character_ref="vivian",
         message="안녕!",
-        chat_client=FakeChatClient(),
-        planner=_planner_off(),
     )
     assert [seg.content for seg in result.replies] == [
         "나라끼리 붙는 거라고? 스케일 크네.",
@@ -128,8 +102,6 @@ async def test_send_message_stamps_request_and_response_occurrence_times(
         member_id=member_id,
         character_ref="vivian",
         message="안녕!",
-        chat_client=FakeChatClient(),
-        planner=_planner_off(),
     )
 
     rows = list(
@@ -170,16 +142,12 @@ async def test_late_direct_response_does_not_rewind_last_chatting_id(
         member_id=member_id,
         character_ref="vivian",
         message="나중 요청",
-        chat_client=FakeChatClient(),
-        planner=_planner_off(),
     )
     await send_message(
         db,
         member_id=member_id,
         character_ref="vivian",
         message="먼저 도착했어야 할 요청",
-        chat_client=FakeChatClient(),
-        planner=_planner_off(),
     )
 
     room = await db.get(ChattingRoom, later.room_id)
@@ -200,8 +168,6 @@ async def test_second_message_reuses_room(db, delegate_chat):
             member_id=member_id,
             character_ref="vivian",
             message=msg,
-            chat_client=FakeChatClient(),
-            planner=_planner_off(),
         )
     room_count = await db.scalar(select(func.count()).select_from(ChattingRoom))
     assert room_count == 1
@@ -222,8 +188,6 @@ async def test_numeric_character_ref_resolves_by_id(db, delegate_chat):
         member_id=member_id,
         character_ref=str(character_id),
         message="안녕!",
-        chat_client=FakeChatClient(),
-        planner=_planner_off(),
     )
     assert result.room_id > 0
 
@@ -236,13 +200,12 @@ async def test_unknown_character_raises_404(db):
             member_id=member_id,
             character_ref="nobody",
             message="안녕!",
-            chat_client=FakeChatClient(),
-            planner=_planner_off(),
         )
     assert exc_info.value.status_code == 404
 
 
-async def test_llm_failure_persists_nothing(db):
+async def test_unreachable_chat_service_persists_nothing(db):
+    """chat-svc 가 설정되지 않았으면 run 을 못 얻는다. 대사를 지어내지 않고 502 다."""
     member_id, _ = await _seed(db)
     with pytest.raises(HTTPException) as exc_info:
         await send_message(
@@ -250,8 +213,6 @@ async def test_llm_failure_persists_nothing(db):
             member_id=member_id,
             character_ref="vivian",
             message="안녕!",
-            chat_client=FakeChatClient(fail=True),
-            planner=_planner_off(),
         )
     assert exc_info.value.status_code == 502
     history_count = await db.scalar(select(func.count()).select_from(ChattingHistory))
@@ -259,7 +220,7 @@ async def test_llm_failure_persists_nothing(db):
 
 
 @pytest.mark.parametrize("run_available", [False, True])
-async def test_delegation_failure_never_falls_back_to_local_llm(
+async def test_delegation_failure_is_reported_and_persists_nothing(
     db, monkeypatch, run_available
 ):
     from tests.finalization_helpers import stub_run_identity
@@ -289,8 +250,6 @@ async def test_delegation_failure_never_falls_back_to_local_llm(
             member_id=member_id,
             character_ref="vivian",
             message="안녕!",
-            chat_client=UnexpectedChatClient(),
-            planner=_planner_off(),
         )
 
     assert exc_info.value.status_code == 502

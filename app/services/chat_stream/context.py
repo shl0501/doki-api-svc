@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.character.character import Character
 from app.models.chatting.chat_stream_turn import ChatStreamTurn
-from app.services.character_chat.service import _get_or_create_room
+from app.services.chatting_room import get_or_create_room
 from app.services.chat_stream.ledger import ChatStreamLedger
 from app.services.content_access import ContentAccessDenied, require_character_ref_access
 
@@ -31,7 +31,7 @@ class StreamContext:
 async def get_or_create_stream_room(
     db: AsyncSession, *, member_id: int, character_id: int
 ):
-    return await _get_or_create_room(
+    return await get_or_create_room(
         db, member_id=member_id, character_id=character_id
     )
 

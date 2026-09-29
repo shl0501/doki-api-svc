@@ -243,11 +243,6 @@ async def test_first_synchronous_send_and_start_share_pair_lock_order(
     from app.models import Character, Member, VideoChatting
     from app.services.character_chat import service as messages
     from app.services.conversation import service as calls
-    from tests.services.character_chat.test_send_message import (
-        FakeChatClient,
-        _planner_off,
-    )
-
     async with pg_factory() as db:
         await db.flush()
         member = Member(nickname="owner", status="active")
@@ -260,7 +255,7 @@ async def test_first_synchronous_send_and_start_share_pair_lock_order(
     room_created = asyncio.Event()
     start_waiting = asyncio.Event()
     release_send = asyncio.Event()
-    original_room = messages._get_or_create_room
+    original_room = messages.get_or_create_room
     original_lock = f.lock_pair
 
     async def room(*args, **kwargs):
@@ -277,7 +272,7 @@ async def test_first_synchronous_send_and_start_share_pair_lock_order(
     async def unavailable(*args, **kwargs):
         return None
 
-    monkeypatch.setattr(messages, "_get_or_create_room", room)
+    monkeypatch.setattr(messages, "get_or_create_room", room)
     monkeypatch.setattr(f, "lock_pair", pair_lock)
     monkeypatch.setattr(messages.chat_svc, "ensure_run", unavailable)
 
@@ -289,8 +284,6 @@ async def test_first_synchronous_send_and_start_share_pair_lock_order(
                     member_id=member_id,
                     character_ref="race",
                     message="hello",
-                    chat_client=FakeChatClient(),
-                    planner=_planner_off(),
                 )
 
     async def start():

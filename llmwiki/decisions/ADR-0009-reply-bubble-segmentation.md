@@ -4,7 +4,8 @@ id: "ADR-0009"
 type: "decision"
 title: "Reply Bubble Segmentation — Server-Side Paragraph Split, replies[] Contract"
 description: "Split LLM replies on 2+ consecutive newlines into per-segment chatting_history rows and return a replies[] array, so history stays consistent and the rule is reusable for streaming"
-status: "draft"
+status: "superseded"
+superseded_by: "ADR-0020-conversation-progression-ownership.md"
 owners:
   - "johnhuh619"
 tags:
@@ -12,7 +13,6 @@ tags:
   - "contract"
   - "ux"
 applies_to:
-  - "app/services/character_chat/segmentation.py"
   - "app/services/character_chat/service.py"
   - "app/api/schemas/conversation.py"
 source_refs:
@@ -20,16 +20,24 @@ source_refs:
     ref: "버블 분절 제안·결정 대화 (2026-07-15) — 분절 기준·계약 교체·순차 표시 확정"
   - kind: "raw"
     path: "llmwiki/raw/2026-07-15-chat-v1-1-bubble-split-task-1.md"
+  - kind: "raw"
+    path: "llmwiki/raw/2026-09-29-local-generation-removal.md"
   - kind: "test"
-    path: "tests/services/character_chat/test_segmentation.py"
+    path: "tests/services/character_chat/test_send_message.py"
 related_docs:
   - "ADR-0008-character-chat-port.md"
   - "../contracts/CONTRACT-0001-conversation-send-message.md"
 verification: "corroborated"
 created_at: "2026-07-15"
-updated_at: "2026-07-15"
+updated_at: "2026-09-29"
 review_after: "2027-01-15"
 ---
+# Superseded
+
+문단을 나누는 일은 이제 chat-svc 가 한다. 이 서비스는 chat-svc 가 준 세그먼트를 다시 나누지 않고 그대로 저장한다. 서버 쪽 분절기(`segmentation.py`)는 2026-09-29 에 지웠다([제거 기록](../raw/2026-09-29-local-generation-removal.md)).
+
+이 문서의 결정 가운데 **계약은 그대로다.** 세그먼트마다 `chatting_history` 한 행을 남기고 `replies[]` 배열로 돌려준다. 계약의 기준은 [CONTRACT-0001](../contracts/CONTRACT-0001-conversation-send-message.md)이다.
+
 # Context
 
 LLM이 자연 생성하는 응답은 문단(빈 줄)로 나뉘는 경우가 많다. 이를 한 덩어리 버블로 보여주면

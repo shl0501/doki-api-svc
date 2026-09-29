@@ -4,8 +4,8 @@
 먼저 판정한다는 것이다. 통화는 매 턴 무언가를 재생해야 하지만(빈 화면보다 낫다),
 채팅은 사진이 없는 턴이 기본이다. 매 턴 사진이 오면 값이 떨어진다.
 
-고르는 신호는 turn planner가 이미 뽑아 둔 situation_tags·emotion이다. 사진을 고르려고
-LLM을 다시 부르지 않는다. 무드 판정은 playback.mood_for_turn을 그대로 쓴다 — 통화 클립과
+고르는 신호는 호출부가 넘기는 situation_tags·emotion이다. 사진을 고르려고
+LLM을 부르지 않는다. 무드 판정은 playback.mood_for_turn을 그대로 쓴다 — 통화 클립과
 채팅 사진이 같은 무드 어휘를 쓰게 하려는 것이다.
 """
 

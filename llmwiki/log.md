@@ -25,6 +25,13 @@ updated_at: "2026-09-29"
 ---
 # LLMWiki Maintenance Log
 
+## 2026-09-29 — Local chat generation path removed
+
+- [사용자 승인](raw/2026-09-29-local-generation-removal.md)에 따라 도달할 수 없던 로컬 페르소나·플래너·프롬프트·LLM 완성 경로와 그 설정을 지웠다. 대사는 chat-svc가 만든다.
+- [CONTRACT-0001](contracts/CONTRACT-0001-conversation-send-message.md)을 현재 동작에 맞췄다. `playback`은 항상 `null`, `model`은 `"chat-svc"`, `stage`는 받기만 한다. 오류 코드도 실제 값으로 고쳤다.
+- [ADR-0008](decisions/ADR-0008-character-chat-port.md)과 [ADR-0009](decisions/ADR-0009-reply-bubble-segmentation.md)를 대체됨으로 표시했다. ADR-0012·0016·0020의 `plan_playback`·planner 서술을 고쳤다.
+- 코드 주석이 가리키던 "ADR-0017"은 파일이 없다. 그 번호로 부르던 결정은 [ADR-0020](decisions/ADR-0020-conversation-progression-ownership.md)이다.
+
 ## 2026-09-29 — Environment settings versus database policy settings
 
 - [사용자 결정](raw/2026-09-29-app-settings-store.md)에 따라 설정의 경계를 [ADR-0026](decisions/ADR-0026-app-settings-store.md)으로 기록했다. 환경마다 달라지는 값은 환경 설정에, 배포 없이 바꾸는 제품 정책은 `app_config` 행에 둔다.

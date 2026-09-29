@@ -6,7 +6,7 @@ from pydantic import BaseModel, ValidationError
 
 from app.config import Settings
 from app.services.character_chat.llm import client as llm
-from app.services.character_chat.llm.types import ChatCompletionRequest, ChatMessage, StructuredCompletionRequest
+from app.services.character_chat.llm.types import ChatCompletionRequest, ChatMessage
 
 
 def settings(**kwargs):
@@ -18,27 +18,27 @@ def test_provider_enforcement_requires_explicit_confirmed_budget():
         settings(api_provider_capacity_mode="enforce")
 
 
-async def test_actual_create_and_parse_share_concurrency_and_release_on_disconnect(monkeypatch):
+async def test_clients_share_concurrency_and_release_on_disconnect(monkeypatch):
     entered = asyncio.Queue()
     release = asyncio.Event()
     opts = settings(api_provider_max_concurrent=1, api_provider_max_waiters=1, api_provider_wait_seconds=0.03)
     async def call(**kwargs):
         await entered.put(kwargs)
         await release.wait()
-        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="ok", parsed=Result(value="ok"), refusal=None))], model="fake", usage=None)
-    monkeypatch.setattr(llm, "AsyncOpenAI", lambda **kwargs: SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=call, parse=call))))
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="ok"))], model="fake", usage=None)
+    monkeypatch.setattr(llm, "AsyncOpenAI", lambda **kwargs: SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=call))))
     clients = [llm.AsyncOpenAICompatibleLLMClient(api_key="fake", model="fake", capacity_settings=opts) for _ in range(2)]
     request = ChatCompletionRequest([ChatMessage("user", "hi")])
     first = asyncio.create_task(clients[0].complete(request))
     await asyncio.wait_for(entered.get(), 1)
     from app.services.common.capacity import CapacityExceeded
     with pytest.raises(CapacityExceeded):
-        await clients[1].complete_structured(StructuredCompletionRequest(request.messages), Result)
+        await clients[1].complete(request)
     first.cancel()
     with pytest.raises(asyncio.CancelledError):
         await first
     release.set()
-    assert (await clients[1].complete_structured(StructuredCompletionRequest(request.messages), Result)).value == "ok"
+    assert (await clients[1].complete(request)).content == "ok"
 
 
 class Result(BaseModel):

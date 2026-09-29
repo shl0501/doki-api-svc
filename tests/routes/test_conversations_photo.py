@@ -9,22 +9,6 @@ from sqlalchemy import select
 from app.main import app
 from app.models import Character, ChattingHistory, FileStore, Media
 from app.models.character.character_photo import CharacterPhoto, PhotoAccessTier, PhotoStatus
-from app.services.character_chat.llm.types import ChatCompletion
-from app.services.character_chat.planner import TurnPlanner
-from app.services.character_chat.service import get_chat_llm_client, get_turn_planner
-
-
-class FakeChatClient:
-    async def complete(self, request):
-        return ChatCompletion(content="나 방금 씻고 나왔어.", model="fake-model")
-
-
-def _override_llm():
-    app.dependency_overrides[get_chat_llm_client] = lambda: FakeChatClient()
-    app.dependency_overrides[get_turn_planner] = lambda: TurnPlanner(
-        client=None, enabled=False
-    )
-
 
 async def _seed(db, *, with_photo: bool, paid: bool = False) -> int:
     await db.flush()
@@ -67,7 +51,6 @@ async def _seed(db, *, with_photo: bool, paid: bool = False) -> int:
 async def test_response_carries_photo(client, db, delegate_chat):
     delegate_chat(["나 방금 씻고 나왔어."])
     await _seed(db, with_photo=True)
-    _override_llm()
 
     response = await client.post(
         "/api/v1/conversations/somin/messages", json={"message": "뭐해?"}
@@ -87,7 +70,6 @@ async def test_response_carries_photo(client, db, delegate_chat):
 async def test_paid_photo_locked_but_url_present(client, db, delegate_chat):
     delegate_chat(["나 방금 씻고 나왔어."])
     await _seed(db, with_photo=True, paid=True)
-    _override_llm()
 
     response = await client.post(
         "/api/v1/conversations/somin/messages", json={"message": "뭐해?"}
@@ -103,7 +85,6 @@ async def test_paid_photo_locked_but_url_present(client, db, delegate_chat):
 async def test_photo_is_null_when_none_available(client, db, delegate_chat):
     delegate_chat(["나 방금 씻고 나왔어."])
     await _seed(db, with_photo=False)
-    _override_llm()
 
     response = await client.post(
         "/api/v1/conversations/somin/messages", json={"message": "뭐해?"}
@@ -116,7 +97,6 @@ async def test_photo_survives_history_reload(client, db, delegate_chat):
     delegate_chat(["나 방금 씻고 나왔어."])
     """채팅방에 다시 들어와도 사진이 남아 있어야 한다."""
     character_id = await _seed(db, with_photo=True)
-    _override_llm()
 
     post = await client.post(
         "/api/v1/conversations/somin/messages", json={"message": "뭐해?"}

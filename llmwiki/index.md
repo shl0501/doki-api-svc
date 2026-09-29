@@ -34,7 +34,7 @@ backend2의 사람·LLM 공용 knowledge portal이다. 작업 의도에 맞는 �
 | 계층·서비스 경계·아키텍처 | [ADR-0006 Pragmatic Layered](decisions/ADR-0006-pragmatic-layered.md) |
 | 미디어 저장·S3 key·CDN·업로드 경로 | [ADR-0007 S3 / CDN Media Key Structure](decisions/ADR-0007-s3-media-key-structure.md) |
 | 미디어 태그·추천 매핑·프로필 슬롯(usage_type) | [ADR-0010 Media-level Tagging and Profile usage_type](decisions/ADR-0010-media-tagging-and-profile-usage.md) |
-| 캐릭터 채팅·페르소나·LLM 파이프라인 | [ADR-0008 Character Chat Port](decisions/ADR-0008-character-chat-port.md), [ADR-0009 Bubble Segmentation](decisions/ADR-0009-reply-bubble-segmentation.md), [CONTRACT-0001](contracts/CONTRACT-0001-conversation-send-message.md) |
+| 캐릭터 채팅 턴(`POST /conversations/{ref}/messages`)·chat-svc 위임 | [CONTRACT-0001](contracts/CONTRACT-0001-conversation-send-message.md), [ADR-0020](decisions/ADR-0020-conversation-progression-ownership.md). 로컬 페르소나·LLM 파이프라인은 지워졌다 — 경위는 [ADR-0008](decisions/ADR-0008-character-chat-port.md) |
 | 스트리밍 참조 복구·적체 상한·정산 용량 | [ADR-0020 Conversation Progression Ownership](decisions/ADR-0020-conversation-progression-ownership.md), `docs/api-capacity.md` |
 | 캐릭터 음성 매핑·계정 언어별 Voice·통화 세션 `voiceId`/`locale`·voice-svc Voice UUID | [ADR-0025 Character Voice per Member Language](decisions/ADR-0025-character-voice-language.md), [ADR-0018](decisions/ADR-0018-character-voice-id-uuid.md)(대체됨, retire 가드 계약) |
 | 통화 음성 다시 듣기·스피커 음소거 | [CONTRACT-0003](contracts/CONTRACT-0003-conversation-turn-voice-replay.md), [ADR-0025](decisions/ADR-0025-character-voice-language.md), [ADR-0007](decisions/ADR-0007-s3-media-key-structure.md) |

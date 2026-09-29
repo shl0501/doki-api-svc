@@ -19,15 +19,18 @@ source_refs:
     path: "llmwiki/raw/2026-07-15-chat-v1-handle-contract-gap.md"
   - kind: "raw"
     path: "llmwiki/raw/2026-09-10-call-speaker-toggle-and-voice-replay.md"
+  - kind: "raw"
+    path: "llmwiki/raw/2026-09-29-local-generation-removal.md"
   - kind: "test"
     path: "tests/routes/test_conversations_send.py"
 related_docs:
+  - "../decisions/ADR-0020-conversation-progression-ownership.md"
   - "../decisions/ADR-0008-character-chat-port.md"
   - "../decisions/ADR-0009-reply-bubble-segmentation.md"
   - "CONTRACT-0003-conversation-turn-voice-replay.md"
 verification: "corroborated"
 created_at: "2026-07-15"
-updated_at: "2026-09-10"
+updated_at: "2026-09-29"
 review_after: "2027-01-15"
 ---
 # Contract
@@ -47,24 +50,19 @@ review_after: "2027-01-15"
   않는다**(4초 넘게 걸리는데 그 경우 앱이 쓰지 않는다). capability 라서 로그에 남기지 않는다.
   없으면 서버는 항상 mp3 를 합성한다 — 클라이언트 스피커가 꺼져 있어도 마찬가지다. 스피커는
   클라이언트 음소거 전용이라 요청에 실리지 않는다.
-- `stage`(기본 `ClipStage.DEFAULT`): 이번 통화의 관계 단계(ADR-0015). 단계마다 의상·장소가
-  통째로 달라 이 값이 없으면 대기 영상과 반응·발화의 단계가 어긋난다. 허용값 밖이면 422.
+- `stage`(기본 `ClipStage.DEFAULT`): 받기만 하고 쓰지 않는다. 서버가 재생 계획을 세우던 때의
+  입력이다. 허용값 밖이면 지금도 422다.
 - Response `201 Created`:
 
 ```json
 {
   "replies": [{"message_id": 41, "reply": "..."}],
   "room_id": 1,
-  "model": "gemini-3.1-pro-preview",
+  "model": "chat-svc",
   "audio_media_key": "",
   "video_media_key": "",
   "audio_url": "https://.../reply.mp3",
-  "playback": {
-    "mood": "good",
-    "reaction": {"clip_key": "smile", "url": "https://.../original.mp4", "title": "미소", "mood": "good", "mood_from": null},
-    "speaking": {"clip_key": "speak_good", "url": "https://.../original.mp4", "title": "말하기 (good)", "mood": "good", "mood_from": "good"},
-    "followup": {"clip_key": "cheer", "url": "https://.../original.mp4", "title": "응원", "mood": "good", "mood_from": null}
-  },
+  "playback": null,
   "photo": {
     "message_id": 43,
     "photo_id": 2,
@@ -76,7 +74,9 @@ review_after: "2027-01-15"
 }
 ```
 
-- `replies`는 생성 순서를 보존한 문단 세그먼트 배열이며 최소 1개 원소를 가진다(ADR-0009).
+- 대사는 chat-svc가 만든다. 이 서비스는 턴을 위임하고, 돌려받은 세그먼트를 저장해 응답한다.
+- `replies`는 생성 순서를 보존한 문단 세그먼트 배열이며 최소 1개 원소를 가진다. 나누는 일은
+  chat-svc가 하고 이 서비스는 다시 나누지 않는다.
 - `message_id`는 각 세그먼트의 `chatting_history.id` — 이력 GET과 같은 식별자 공간.
 - `audio_media_key`/`video_media_key`는 예약 필드 — v1은 항상 빈 문자열, 클라이언트는 빈 값이면
   미디어 재생을 스킵한다.
@@ -90,16 +90,12 @@ review_after: "2027-01-15"
   `audio_url`을 빠뜨리고 있었다. 세 필드 모두 코드에는 그전부터 있었으므로
   (`app/api/schemas/conversation.py`) 코드 기준으로 채웠다.
   필드 추가가 아니라 누락 보정이며 와이어 동작을 바꾸지 않는다.
-- `playback`은 이번 턴의 통화 화면 재생 계획이다. `reaction` → `speaking` → `followup` 순으로
-  재생하고 `mood` 무드의 idle 풀로 돌아간다. 각 자리는 해당 역할의 클립이 없으면 `null`이고
-  클라이언트는 그 단계를 건너뛴다. 등록된 클립이 아예 없는 캐릭터면 `playback` 자체가 `null`이다.
-- `playback.mood`는 `good`/`bad` 2분법이다(ADR-0014 `ClipMood`). planner의 `situation_tags`를
-  1차 신호로, `emotion`을 보조로 써서 정한다 — `emotion`은 자유 문자열이라 단독으로는 놓치는 값이
-  많다(실측: `depressed`가 planner 공용 `NEGATIVE_EMOTIONS` 목록에 없어 무드가 뒤집혔다).
-- idle 클립 목록 자체는 이 응답에 포함하지 않는다. `GET /characters/{id}/call-clips`의
-  `idle`(무드별 dict)을 미리 받아 두고 `playback.mood`로 풀을 고른다.
+- `playback`은 항상 `null`이다. 서버는 재생 계획을 세우지 않는다. 입이 움직이는 세그먼트로
+  바뀐 뒤로 말한 뒤의 몸짓만 앱이 `POST /characters/{id}/followup-clip`으로 따로 청한다.
+  필드는 계약에 있는 자리라 남아 있다.
+- idle 클립 목록은 `GET /characters/{id}/call-clips`의 `idle`(무드별 dict)로 받는다.
 - `photo`는 이번 턴에 캐릭터가 보낸 사진이고, 없으면 `null`이다. 사진을 보낼지는 서버가
-  정한다 — 쿨다운(직전 사진 이후 텍스트 3턴)과 후보 소진 여부를 통과해야 한다.
+  정한다 — 쿨다운(운영 설정 `photo.cooldown_turns`, ADR-0026)과 후보 소진 여부를 통과해야 한다.
   **상황 태그로는 막지 않는다.** 유저가 사진을 직접 요구한 턴(`사진 보내봐` 등)은
   쿨다운도 건너뛴다.
 - 한 방에서 나갈 수 있는 사진은 그 캐릭터의 `live` 자산 수가 상한이다(`chatting_media`
@@ -118,13 +114,14 @@ review_after: "2027-01-15"
 - 같은 사진은 한 방에 두 번 나가지 않는다(`chatting_media` 기록으로 후보에서 제외).
 - 인증: `Authorization: Bearer` 있으면 해당 member. 없으면 `DEBUG=true`에서만 dev 멤버 폴백,
   `DEBUG=false`면 401 + `WWW-Authenticate: Bearer`.
-- 에러: 404(캐릭터), 422(검증), 502(LLM 실패 — 이때 이력 0행 보장, 재시도 안전).
+- 에러: 404(캐릭터), 422(검증), 409 `CHAT_STREAM_NOT_AVAILABLE`(채팅을 열지 않은 캐릭터),
+  502 `CHAT_DELEGATION_UNAVAILABLE`(chat-svc에 턴을 맡기지 못함 — 이때 이력 0행 보장, 재시도 안전).
 
 ## Unstable Or Internal Details
 
-- `model` 문자열 값(프로바이더 전환에 따라 변동) — 표시는 가능하나 분기 금지.
-- 세그먼트 분절 기준의 내부 구현(`segmentation.py`) — 클라이언트는 배열만 소비한다.
-- 응답 지연(현재 planner ~1s + 생성 8~15s) — 클라이언트 read timeout은 60s 이상 권장.
+- `model` 문자열 값 — 지금은 늘 `"chat-svc"`다. 표시는 가능하나 분기 금지.
+- 세그먼트 분절 기준 — chat-svc의 내부 구현이다. 클라이언트는 배열만 소비한다.
+- 응답 지연(chat-svc 생성 시간에 달렸다) — 클라이언트 read timeout은 60s 이상 권장.
 
 ## Consumers
 
@@ -135,7 +132,7 @@ review_after: "2027-01-15"
 
 - `app/api/routes/conversations.py::send_conversation_message` →
   `app/services/character_chat/service.py::send_message`.
-- 재생 계획: `app/services/character/playback.py::plan_playback`.
+- 대사: chat-svc(`app/services/character/chat_svc.py::send_turn`).
 - 사진 선택: `app/services/character/photo_plan.py::plan_photo`.
   이력 복원: `app/services/conversation/service.py::photos_for_messages`.
 
@@ -153,11 +150,12 @@ review_after: "2027-01-15"
 - `tests/services/character_chat/test_send_message.py` — 무저장 invariant, 세그먼트 순서.
 - `tests/routes/test_conversations_photo.py` — `photo` 필드 형태, 잠금 시 `url` 미노출, 이력 복원.
 - `tests/services/test_photo_plan.py` — 태그 게이트·쿨다운·후보 소진·무드 우선순위.
-- `tests/services/character_chat/test_send_message_photo.py` — 사진 행 기록, 프롬프트 컨텍스트 격리.
+- `tests/services/character_chat/test_send_message_photo.py` — 사진 행 기록, 대화 글과의 구분.
 
 ## Related Documents
 
-- [ADR-0008](../decisions/ADR-0008-character-chat-port.md), [ADR-0009](../decisions/ADR-0009-reply-bubble-segmentation.md)
+- [ADR-0020](../decisions/ADR-0020-conversation-progression-ownership.md) — 대사 생성과 진행 판정의 소유.
+- [ADR-0008](../decisions/ADR-0008-character-chat-port.md), [ADR-0009](../decisions/ADR-0009-reply-bubble-segmentation.md) — 대체된 옛 결정.
 - [CONTRACT-0003](CONTRACT-0003-conversation-turn-voice-replay.md) — 같은 통화 턴의 음성 다시 듣기.
 
 ## Open Questions

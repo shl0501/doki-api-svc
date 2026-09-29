@@ -32,8 +32,7 @@ class ChattingHistory(Base):
     message_type: 'text' | 'photo' | 'call_start' | 'call_end'
     통화 마커 행은 video_chatting_id로 세션과 연결된다.
     'photo' 행은 content 에 제목만 담고 실제 사진은 chatting_media 로 media 에 연결된다.
-    프롬프트 컨텍스트는 'text' 만 읽으므로(character_chat.service._recent_turns) 사진 행은
-    다음 턴의 LLM 입력에 섞이지 않는다.
+    대화 글을 읽는 쪽은 'text' 만 고르므로 사진 행은 섞이지 않는다.
     """
 
     __tablename__ = "chatting_history"

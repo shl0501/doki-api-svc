@@ -4,18 +4,6 @@ import app.api.deps as deps
 from app.main import app
 from app.config import Settings
 from app.models import Character, ChattingHistory, Member
-from app.services.character_chat.llm.types import ChatCompletion
-from app.services.character_chat.planner import TurnPlanner
-from app.services.character_chat.service import get_chat_llm_client, get_turn_planner
-
-
-class FakeChatClient:
-    async def complete(self, request):
-        return ChatCompletion(
-            content="나라끼리 붙는 거라고? 스케일 크네.\n\n근데 네가 뛰는 것도 아닌데 왜 그래?",
-            model="fake-model",
-        )
-
 
 def _prod_settings() -> Settings:
     return Settings(
@@ -36,16 +24,8 @@ async def _seed_character(db) -> int:
     return character.id
 
 
-def _override_llm():
-    app.dependency_overrides[get_chat_llm_client] = lambda: FakeChatClient()
-    app.dependency_overrides[get_turn_planner] = lambda: TurnPlanner(
-        client=None, enabled=False
-    )
-
-
 async def test_send_message_with_dev_fallback_creates_member(client, db, delegate_chat):
     await _seed_character(db)
-    _override_llm()
     delegate_chat(
         [
             "나라끼리 붙는 거라고? 스케일 크네.",
@@ -73,7 +53,6 @@ async def test_send_message_with_dev_fallback_creates_member(client, db, delegat
 
 
 async def test_send_message_unknown_character_404(client, db):
-    _override_llm()
     response = await client.post(
         "/api/v1/conversations/nobody/messages", json={"message": "안녕!"}
     )
@@ -82,7 +61,6 @@ async def test_send_message_unknown_character_404(client, db):
 
 async def test_blank_message_422(client, db):
     await _seed_character(db)
-    _override_llm()
     response = await client.post(
         "/api/v1/conversations/vivian/messages", json={"message": "   "}
     )
@@ -93,7 +71,6 @@ async def test_blank_message_422(client, db):
 
 async def test_history_visible_via_existing_get_endpoint(client, db, delegate_chat):
     character_id = await _seed_character(db)
-    _override_llm()
     delegate_chat(
         [
             "나라끼리 붙는 거라고? 스케일 크네.",

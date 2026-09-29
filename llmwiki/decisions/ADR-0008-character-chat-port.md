@@ -4,7 +4,8 @@ id: "ADR-0008"
 type: "decision"
 title: "Character Chat Core Port — Hybrid Lift From Research Repo, No Runtime Dependency"
 description: "Port the validated persona-chat core (v9 persona + turn planner + renderer + prompt builder) into backend2 as first-class async code, with LLM-success-gated persistence and a DEBUG-only dev member fallback"
-status: "draft"
+status: "superseded"
+superseded_by: "ADR-0020-conversation-progression-ownership.md"
 owners:
   - "johnhuh619"
 tags:
@@ -15,8 +16,9 @@ tags:
 applies_to:
   - "app/services/character_chat"
   - "app/api/routes/conversations.py"
-  - "tests/fixtures/characters"
 source_refs:
+  - kind: "raw"
+    path: "llmwiki/raw/2026-09-29-local-generation-removal.md"
   - kind: "raw"
     path: "llmwiki/raw/2026-09-08-legacy-persona-loader-cleanup.md"
   - kind: "human"
@@ -33,9 +35,15 @@ related_docs:
   - "../contracts/CONTRACT-0001-conversation-send-message.md"
 verification: "corroborated"
 created_at: "2026-07-15"
-updated_at: "2026-09-08"
+updated_at: "2026-09-29"
 review_after: "2027-01-15"
 ---
+# Superseded
+
+대사는 chat-svc 가 만든다([ADR-0020](ADR-0020-conversation-progression-ownership.md)). 이 문서가 이식한 페르소나·플래너·렌더러·프롬프트 빌더와 로컬 LLM 완성은 그 뒤로 도달할 수 없는 코드였고, 2026-09-29 사용자 승인으로 지웠다. `app/services/character_chat` 에 남은 것은 위임 경로의 `send_message` 와, 통화 클립 선택이 쓰는 `llm` 클라이언트뿐이다. 근거는 [제거 기록](../raw/2026-09-29-local-generation-removal.md)에 있다.
+
+아래는 당시 결정의 기록이다. 그 가운데 두 가지는 지금도 유효하다. 영속화는 대사를 얻은 뒤에만 하고, 인증 없는 요청의 dev 회원 폴백은 `DEBUG` 에서만 열린다.
+
 # Current Implementation Note
 
 2026-09-08 사용자 승인에 따라 미사용 파일 로더를 제거했다. 아래 이식 결정은 당시의
