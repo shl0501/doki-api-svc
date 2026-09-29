@@ -403,3 +403,37 @@ async def test_inactive_character_stages_are_404(client, db):
 
     r = await client.get(f"/api/v1/characters/{cid}/chapters")
     assert r.status_code == 404
+
+
+async def test_special_clip_is_not_sold_when_the_price_row_is_missing(client, db):
+    """가격의 출처는 DB 하나다. 행이 사라졌을 때 코드가 값을 지어내 계속 받으면 안 된다."""
+    from tests.app_settings_seed import delete_app_setting
+
+    cid = await _seed_character(db, cid=93)
+    clip = await _seed_clip(
+        db,
+        cid,
+        "paid_aegyo",
+        play_type="action",
+        label="유료 애교",
+        title="유료 애교",
+        status="live",
+        access_tier="paid",
+        audience_rating="ALL",
+        action_category="aegyo",
+    )
+    db.add(Member(id=304, status="active"))
+    await db.flush()
+    await grant_credits(db, member_id=304, paid=0, bonus=10)
+    await delete_app_setting(db, "price.call_action_cost")
+    await db.commit()
+
+    response = await client.post(
+        f"/api/v1/characters/{cid}/special-clips/clip:{clip.id}/purchase",
+        headers={**_auth(304), "Idempotency-Key": "special-clip-304"},
+        json={"expected_credit_price": 10},
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "SPECIAL_CLIP_PRICE_UNAVAILABLE"
+    assert await db.scalar(select(MemberSpecialClipEntitlement)) is None

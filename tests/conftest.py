@@ -29,6 +29,7 @@ from app.config import get_settings
 from app.db.base import Base
 from app.db.session import get_db
 from app.main import app
+from tests.app_settings_seed import seed_app_settings, set_app_setting
 
 TEST_DB_URL = "sqlite+aiosqlite:///:memory:"
 
@@ -58,9 +59,6 @@ def external_llm_off(monkeypatch):
     settings = get_settings()
     monkeypatch.setattr(settings, "tts_enabled", False, raising=False)
     monkeypatch.setattr(settings, "clip_pick_enabled", False, raising=False)
-    # 목록 숨김도 끈다. 테스트는 id 1부터 캐릭터를 만드는데, 운영 기본값(1 숨김)이
-    # 그대로 적용되면 목록·탐색 테스트가 환경 설정에 따라 깨진다.
-    monkeypatch.setattr(settings, "hidden_character_ids", "", raising=False)
     # 키 접두사 제거도 끈다. 이 값은 "S3 복사가 아직인 환경"에만 채우는 것이라
     # 개발자마다 다르고, 켜져 있으면 URL 을 단언하는 테스트가 그 기계에서만 깨진다.
     # 이 동작 자체는 tests/services/test_storage_public_url.py 가 따로 본다.
@@ -107,6 +105,16 @@ def _sqlite_bigint_as_integer(element, compiler, **kw):  # noqa: ANN001, ANN202
     return "INTEGER"
 
 
+@pytest.fixture(autouse=True)
+def reset_app_settings_cache():
+    """운영 설정은 프로세스 메모리에 잠깐 담긴다. 앞 시험의 DB 값을 물려받으면 안 된다."""
+    from app.services import app_settings
+
+    app_settings.invalidate()
+    yield
+    app_settings.invalidate()
+
+
 @pytest_asyncio.fixture
 async def db_session_factory(request, tmp_path):
     # Real background runners need independent transactions; SQLite StaticPool
@@ -117,6 +125,11 @@ async def db_session_factory(request, tmp_path):
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+    # 운영에서는 마이그레이션이 설정 행을 넣는다. 스위트는 create_all 로 표를 세우므로
+    # 여기서 넣는다 — 행이 없으면 설정을 읽는 코드가 전부 실패한다(의도한 동작).
+    async with factory() as session:
+        await seed_app_settings(session)
+        await session.commit()
     yield factory
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)
@@ -168,9 +181,7 @@ async def add_call_stage_catalog(db, monkeypatch):
     from app.services.character.stage_lookup import require_stage_id
     from app.models.media.media import Media
 
-    monkeypatch.setattr(
-        "app.services.character.character_get.MIN_CLIPS_PER_STAGE", 1
-    )
+    await set_app_setting(db, "stage.min_clips", "1")
 
     async def add(
         character_id: int,

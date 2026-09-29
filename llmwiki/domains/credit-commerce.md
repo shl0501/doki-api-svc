@@ -64,7 +64,8 @@ wallet과 lot이 어긋나면 구매를 중단한다. 한쪽을 조용히 정답
 `POST /api/v1/characters/{character_id}/special-clips/{asset_ref}/purchase`도 Bearer 인증과
 8~64자 `Idempotency-Key`를 요구한다. `asset_ref`는 `clip:{id}` 또는 `action:{id}`이고,
 본문의 `expected_credit_price`는 stale UI 탐지값이다. 실제 가격은
-`app_config.price.call_action_cost`(초기값 10)이며 한 transaction에서 lot 소비, history,
+`app_config.price.call_action_cost`(초기값 10)이고 행이 없거나 값이 1 미만이면
+`409 SPECIAL_CLIP_PRICE_UNAVAILABLE`로 거절하며(ADR-0026) 한 transaction에서 lot 소비, history,
 구매 snapshot 성격의 entitlement를 함께 만든다. 같은 회원·같은 영상은 영구 해금되며 재시도나
 재구매로 다시 차감하지 않는다.
 

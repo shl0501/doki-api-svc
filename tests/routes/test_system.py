@@ -28,3 +28,32 @@ async def test_public_config_exposes_only_complete_company_info(client, monkeypa
     assert response.status_code == 200
     assert "도키랩스 주식회사" in response.json()["company_info"]
     assert response.json()["support_email"] == "support@example.com"
+
+
+async def test_public_config_returns_only_public_rows(client):
+    """`app_config` 에는 앱에 내려주면 안 되는 운영 설정도 산다."""
+    response = await client.get("/api/v1/app/config")
+
+    payload = response.json()
+    assert payload["price.call_action_cost"] == "10"
+    assert payload["guest.call_limit"] == "3"
+    assert payload["guest.shorts_limit"] == "3"
+    for private_key in (
+        "stage.min_clips",
+        "photo.cooldown_turns",
+        "character.hidden_ids",
+        "credit.bonus_expire_days",
+        "payment.self_cancel_days",
+    ):
+        assert private_key not in payload
+
+
+async def test_new_config_row_is_private_until_marked_public(client, db):
+    from app.models.system.app_config import AppConfig
+
+    db.add(AppConfig(key="ops.internal_note", value="secret"))
+    await db.flush()
+
+    payload = (await client.get("/api/v1/app/config")).json()
+
+    assert "ops.internal_note" not in payload

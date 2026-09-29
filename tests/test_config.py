@@ -300,6 +300,11 @@ def test_adult_gate_requires_identity_channel():
     assert ok.payment_adult_required is True
 
 
-def test_negative_bonus_expiry_is_rejected():
-    with pytest.raises(ValueError):
-        Settings(**_payment_settings(credit_bonus_expire_days=-1))
+def test_product_policy_is_not_an_environment_setting():
+    """배포 없이 바꾸는 정책은 DB(app_config)가 갖는다. env 로 되돌아오면 출처가 둘이 된다."""
+    for name in (
+        "photo_cooldown_turns",
+        "hidden_character_ids",
+        "credit_bonus_expire_days",
+    ):
+        assert name not in Settings.model_fields

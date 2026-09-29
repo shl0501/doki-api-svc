@@ -21,6 +21,7 @@ POST 하지 않는다 — 클라이언트가 `/{order_id}/complete` 를 부르�
 from __future__ import annotations
 
 import logging
+from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 import httpx
@@ -43,6 +44,7 @@ from app.config import Settings, get_settings
 from app.db.session import get_db
 from app.models.credit.payment import Payment
 from app.models.member.member import Member
+from app.services import app_settings
 from app.services.credit import get_balance
 from app.services.identity import get_identity, is_adult
 from app.services.payment import (
@@ -437,10 +439,33 @@ async def cancel(
     **적립된 크레딧이 그대로 남아 있을 때만 허용한다.** 이 가드가 없으면 300개를
     사서 다 쓰고 환불받는 길이 열린다 — 회수는 잔액 0 에서 멈추므로 그대로 공짜가
     된다. 일부라도 썼으면 고객센터를 거치게 한다(사람이 판단할 문제다).
+
+    **승인 뒤 정해진 기간 안에서만 허용한다**(`payment.self_cancel_days`). 약관의
+    청약철회 기간과 같은 값이다. 기간이 지난 결제는 고객센터가 관리자 취소로 처리한다.
     """
     payment = await get_member_order(db, member_id=member_id, order_no=order_id)
     if payment is None:
         raise HTTPException(status_code=404, detail="결제 내역을 찾을 수 없습니다.")
+
+    if payment.approved_at is not None:
+        cancel_days = await app_settings.read_in_transaction(
+            db, app_settings.PAYMENT_SELF_CANCEL_DAYS
+        )
+        approved_at = payment.approved_at
+        if approved_at.tzinfo is None:
+            approved_at = approved_at.replace(tzinfo=timezone.utc)
+        if datetime.now(timezone.utc) - approved_at > timedelta(days=cancel_days):
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "SELF_CANCEL_WINDOW_EXPIRED",
+                    "message": (
+                        f"결제 후 {cancel_days}일이 지나 직접 취소할 수 없습니다. "
+                        "고객센터로 문의해 주세요."
+                    ),
+                    "cancel_days": cancel_days,
+                },
+            )
 
     granted = int(payment.granted_paid_credit or 0) + int(payment.granted_bonus_credit or 0)
     total, _paid, _free = await get_balance(db, member_id)

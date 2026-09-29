@@ -63,7 +63,8 @@ paid 쇼츠 원본 주소는 서버 권한으로 보호한다. 로그인 여부�
 접근 통제가 아니다.
 
 특별행동은 기존 credit lot 원장을 재사용하되 별도 판매 계약을 둔다. 가격 정본은
-`app_config.price.call_action_cost`(초기 10)이고, `member_special_clip_entitlement`가 신규
+`app_config.price.call_action_cost`(초기 10)이고 코드에는 대신 쓸 값이 없어 행이 없으면
+구매를 거절하며(ADR-0026), `member_special_clip_entitlement`가 신규
 `character_clip` 또는 레거시 `character_action` 중 정확히 하나를 가리킨다. 구매 route는
 회원 wallet 잠금, 멱등성, 서버 가격, 영상 소유 캐릭터, 성인 자격을 확인하고 크레딧 차감과
 영구 entitlement를 한 transaction으로 커밋한다. 권한이 없거나 성인 자격이 없으면 원본 URL을

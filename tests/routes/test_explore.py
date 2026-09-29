@@ -23,7 +23,7 @@ async def _add_media(db, character_id, usage_type, key, media_type="video"):
 
 
 async def _make_explore_char(db, cid, name, *, tags=None, photo=False):
-    db.add(Character(id=cid, name=name, handle=name.lower(), age="21"))
+    db.add(Character(id=cid, name=name, handle=name.lower(), age="21", is_active=True))
     await db.flush()
     vm = await _add_media(db, cid, "explore_video", f"api-svc/characters/{cid}/profile/vid{cid}/original.mp4")
     if tags:
@@ -103,3 +103,28 @@ async def test_swipe_invalid_action_422(client, db):
     await db.flush()
     r = await client.post("/api/v1/explore/1/swipe", headers=_auth(1), json={"action": "nope"})
     assert r.status_code == 422
+
+
+async def test_explore_excludes_inactive_characters(client, db):
+    """내린 캐릭터는 탐색 영상이 남아 있어도 피드에 나오지 않는다. 목록·쇼츠와 같다."""
+    await _make_explore_char(db, 1, "Live")
+    await _make_explore_char(db, 2, "Retired")
+    retired = await db.get(Character, 2)
+    retired.is_active = False
+    await db.flush()
+
+    body = (await client.get("/api/v1/explore")).json()
+
+    assert [c["id"] for c in body["characters"]] == [1]
+
+
+async def test_explore_excludes_hidden_characters(client, db):
+    from tests.app_settings_seed import set_app_setting
+
+    await _make_explore_char(db, 1, "Shown")
+    await _make_explore_char(db, 2, "Hidden")
+    await set_app_setting(db, "character.hidden_ids", "2")
+
+    body = (await client.get("/api/v1/explore")).json()
+
+    assert [c["id"] for c in body["characters"]] == [1]

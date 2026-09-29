@@ -18,7 +18,6 @@ from typing import Any, Sequence
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import get_settings
 from app.models.character.character_photo import (
     CharacterPhoto,
     PhotoAccessTier,
@@ -27,6 +26,7 @@ from app.models.character.character_photo import (
 from app.models.chatting.chatting_history import ChattingHistory
 from app.models.chatting.chatting_media import ChattingMedia
 from app.models.media.file_store import FileStore
+from app.services import app_settings
 from app.services.character.playback import mood_for_turn
 from app.services.character.photo import ORIGINAL, unlocked_photo_ids
 from app.services.storage import s3 as storage
@@ -37,11 +37,11 @@ from app.services.storage import s3 as storage
 # 사진을 가장 원하는 순간을 가장 확실하게 막는 규칙이었다.
 BLOCKED_TAGS: frozenset[str] = frozenset()
 
-# 쿨다운 기본값은 settings.photo_cooldown_turns 다(기본 0 = 매 턴 발송).
+# 쿨다운은 운영 설정 `photo.cooldown_turns` 다(0 = 매 턴 발송).
 #
 # 중복 제외가 방 단위라 한 방에서 나갈 수 있는 사진은 캐릭터가 가진 장수가 전부다.
 # 쿨다운은 총량을 줄이지 않고 소진 속도만 정한다 — 0이면 초반 몇 턴에 다 쓰고 그 뒤로는
-# 사진이 없는 방이 된다. 운영에서는 PHOTO_COOLDOWN_TURNS 로 올려 잡는다.
+# 사진이 없는 방이 된다. 운영에서는 이 값을 올려 잡는다.
 
 # 유저가 사진을 직접 요구하면 쿨다운을 무시한다. 대놓고 달라는 순간이 전환이 가장
 # 잘 되는 지점이라, 여기서 막으면 손해가 크다.
@@ -119,7 +119,9 @@ async def plan_photo(
         return None
 
     cooldown = (
-        get_settings().photo_cooldown_turns if cooldown_turns is None else cooldown_turns
+        await app_settings.get(db, app_settings.PHOTO_COOLDOWN_TURNS)
+        if cooldown_turns is None
+        else cooldown_turns
     )
     if cooldown > 0 and not is_photo_request(user_message):
         since = await _turns_since_last_photo(db, room_id)

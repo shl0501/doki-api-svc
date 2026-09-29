@@ -11,7 +11,7 @@ tags:
   - "decision"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-09-23"
+updated_at: "2026-09-29"
 ---
 # Decisions
 
@@ -43,3 +43,4 @@ backend2의 장기 아키텍처·제품 결정 기록(ADR)이다. 각 줄 설명
 - [ADR-0023 Account Content Locale](ADR-0023-account-content-locale.md) — 계정의 콘텐츠 언어를 저장하고 새 chat-svc 세션에만 전달하며 진행 중인 run은 유지하는 결정이다.
 - [ADR-0024 Resumable Video Call](ADR-0024-resumable-call.md) — finalize·포기 전의 통화는 이탈해도 active 로 남고 재진입이 같은 call_id·같은 run 으로 돌아가며 전사 조회와 정산이 가능하다는 결정이다.
 - [ADR-0025 Character Voice per Member Language via character_voice Bundles](ADR-0025-character-voice-language.md) — 캐릭터를 `character_voice` 묶음에 잇고 `character_voice_language` 행이 언어별 voice-svc Voice UUID를 들며, 통화를 열 때 계정 콘텐츠 언어(ADR-0023)가 Voice와 chat-svc 세션 `locale`을 고르고, 언어 행이 없으면 409 `VOICE_LANGUAGE_NOT_AVAILABLE`로 거절하는 결정(ADR-0018 대체).
+- [ADR-0026 Environment Settings versus Database Policy Settings](ADR-0026-app-settings-store.md) — 환경마다 달라지는 값은 닫힌 쪽으로 떨어지는 기본값과 함께 환경 설정에 두고, 배포 없이 바꾸는 제품 정책은 공개 구분이 있고 코드 기본값이 없는 `app_config` 행에 두는 결정이다.

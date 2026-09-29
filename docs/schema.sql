@@ -738,6 +738,14 @@ CREATE UNIQUE INDEX uq_special_clip_entitlement_action
 INSERT INTO app_config (key, value) VALUES ('price.call_action_cost', '10')
 	ON CONFLICT (key) DO NOTHING;
 
+-- 099_app_config_settings_store: app_config 를 운영 설정 저장소로 쓴다(ADR-0026).
+-- 새 행의 값은 alembic/versions/099_app_config_settings_store.py 를 본다 — 환경변수였던
+-- 세 값은 migration 실행 시점의 환경변수에서 옮겨 오므로 여기 고정값으로 적지 않는다.
+ALTER TABLE app_config ADD COLUMN is_public BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE app_config ADD COLUMN description TEXT;
+ALTER TABLE app_config ADD COLUMN updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now();
+UPDATE app_config SET is_public = true WHERE key = 'price.call_action_cost';
+
 CREATE TABLE character_media (
 	id BIGSERIAL NOT NULL,
 	character_id BIGINT NOT NULL,

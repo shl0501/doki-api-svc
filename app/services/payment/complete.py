@@ -48,6 +48,7 @@ from app.models.credit.payment import (
     PAYMENT_VIRTUAL_ACCOUNT_ISSUED,
     Payment,
 )
+from app.services import app_settings
 from app.services.credit import grant_credits
 from app.services.payment.outbox import enqueue_payment_receipt_email
 from app.services.payment.portone.client import PortOneClient
@@ -159,7 +160,10 @@ async def finalize_paid(
         member_id=payment.member_id,
         paid=int(payment.granted_paid_credit or 0),
         bonus=int(payment.granted_bonus_credit or 0),
-        bonus_expire_days=settings.credit_bonus_expire_days,
+        # 담아 둔 값을 거치지 않는다 — 정책을 바꾼 직후의 적립이 옛 만료일로 나가면 안 된다.
+        bonus_expire_days=await app_settings.read_in_transaction(
+            db, app_settings.CREDIT_BONUS_EXPIRE_DAYS
+        ),
         reason=f"결제 적립: {payment.goods_name or payment.order_no}",
         reference_type="payment",
         reference_id=payment.id,

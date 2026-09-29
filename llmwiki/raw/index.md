@@ -9,7 +9,7 @@ source_refs:
     path: "llmwiki/raw/2026-07-09-backend2-reconstruction-and-phase-a.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-09-25"
+updated_at: "2026-09-29"
 ---
 # Raw Sources
 
@@ -19,6 +19,7 @@ updated_at: "2026-09-25"
 
 | Source | 설명 |
 |---|---|
+| [Hardcoded settings audit and the split between environment and database settings](2026-09-29-app-settings-store.md) | 하드코딩 설정값 전수조사 뒤 `DEBUG` 기본값을 닫힌 쪽으로 뒤집고, `app_config`를 공개 구분이 있고 코드 기본값이 없는 정책 저장소로 삼으며, 어떤 값을 env·DB·코드에 둘지 고른 사용자 결정의 근거다(ADR-0026 합성). |
 | [Special clip credit purchase and adult access enforcement](2026-09-25-special-clip-purchase-access.md) | 특별행동 `paid`·`ADULT`를 서버 URL 차단, 10크레딧 영구 해금 entitlement, 성인 선검사와 웹·iOS·Android 구매 흐름으로 연결한 결정의 근거다. |
 | [Special clip live classification audit](2026-09-25-special-clip-live-audit.md) | 094 배포 후 공개 API 감사에서 이서연 레거시 행동 12개가 DB 미분류로 남아 클라이언트 폴백에 의존한 사실과 095 `aegyo` 백필의 근거다. |
 | [Character voice per member language: character_voice bundle and character_voice_language rows](2026-09-23-character-voice-language.md) | 회원 언어별로 다른 voice-svc Voice를 쓰기 위해 캐릭터를 `character_voice` 묶음과 `character_voice_language` 행으로 옮기고, 계정 콘텐츠 언어(ADR-0023)가 Voice와 세션 `locale`을 고르며, 언어 행이 없으면 409로 거절하고, 09-22 voice-svc 다국어 설계를 폐기한 사용자 결정(ADR-0025 합성) |

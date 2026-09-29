@@ -1,0 +1,179 @@
+"""DB 로 관리하는 운영 설정(`app_config`).
+
+배포 없이 바꿔야 하는 제품 정책이 여기 산다 — 게스트 한도, 가격, 노출 목록 같은 것.
+환경마다 달라지는 값(주소·타임아웃)은 `app.config.Settings` 가 갖는다.
+
+**값의 출처는 DB 하나다.** 키마다 타입과 허용 범위는 여기 선언하지만 기본값은 두지
+않는다. 행이 없으면 코드가 조용히 어떤 값을 지어내는 대신 실패한다 — 정책 값이
+코드와 DB 두 곳에 있으면 어느 쪽이 맞는지 알 수 없게 된다. 행은 마이그레이션이 넣는다.
+
+읽는 길은 둘이다.
+
+- `get`: 프로세스 메모리에 잠깐 담아 둔 값을 준다. 요청마다 읽는 정책에 쓴다.
+- `read_in_transaction`: 담아 둔 값을 거치지 않고 지금 트랜잭션에서 읽는다. 돈이
+  움직이는 자리(가격·만료일)는 이쪽을 쓴다 — 값이 바뀐 직후의 결제가 옛 값으로
+  처리되면 안 된다.
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from dataclasses import dataclass
+from typing import Callable, Generic, TypeVar
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.system.app_config import AppConfig
+
+logger = logging.getLogger(__name__)
+
+T = TypeVar("T")
+
+#: 담아 둔 값을 믿는 시간(초). 운영자가 행을 고치면 이 안에 모든 프로세스에 반영된다.
+CACHE_TTL_SECONDS = 30.0
+
+
+class AppSettingError(RuntimeError):
+    def __init__(self, key: str, message: str) -> None:
+        super().__init__(f"app_config[{key}]: {message}")
+        self.key = key
+
+
+class AppSettingMissing(AppSettingError):
+    """행이 없다. 마이그레이션이 돌지 않았거나 누가 행을 지웠다."""
+
+
+class AppSettingInvalid(AppSettingError):
+    """행은 있는데 값이 선언한 타입·범위를 벗어난다."""
+
+
+@dataclass(frozen=True)
+class AppSetting(Generic[T]):
+    key: str
+    parse: Callable[[str], T]
+    #: `GET /api/v1/app/config` 로 앱에 내려가도 되는 값인가.
+    is_public: bool
+    description: str
+
+
+def _integer(*, minimum: int) -> Callable[[str], int]:
+    def parse(raw: str) -> int:
+        value = int(raw.strip())
+        if value < minimum:
+            raise ValueError(f"must be at least {minimum}")
+        return value
+
+    return parse
+
+
+def _id_set(raw: str) -> frozenset[int]:
+    """쉼표로 구분한 양의 정수 id. 빈 문자열은 빈 집합이다."""
+    parts = [part.strip() for part in raw.split(",") if part.strip()]
+    values = frozenset(int(part) for part in parts)
+    if any(value <= 0 for value in values):
+        raise ValueError("ids must be positive")
+    return values
+
+
+SPECIAL_CLIP_PRICE = AppSetting(
+    "price.call_action_cost",
+    _integer(minimum=1),
+    is_public=True,
+    description="특별행동 영상 한 편의 크레딧 가격",
+)
+GUEST_CALL_LIMIT = AppSetting(
+    "guest.call_limit",
+    _integer(minimum=0),
+    is_public=True,
+    description="게스트가 가입 없이 걸 수 있는 통화 수. 서버가 센다",
+)
+GUEST_SHORTS_LIMIT = AppSetting(
+    "guest.shorts_limit",
+    _integer(minimum=0),
+    is_public=True,
+    description="게스트가 볼 수 있는 쇼츠 수. 앱이 센다(서버는 목록을 자르지 않는다)",
+)
+STAGE_MIN_CLIPS = AppSetting(
+    "stage.min_clips",
+    _integer(minimum=1),
+    is_public=False,
+    description="라이브 클립이 이 편수 미만인 단계는 통화할 수 없는 것으로 본다",
+)
+PHOTO_COOLDOWN_TURNS = AppSetting(
+    "photo.cooldown_turns",
+    _integer(minimum=0),
+    is_public=False,
+    description="직전 사진 이후 이만큼의 텍스트 턴이 쌓여야 다음 사진을 보낸다. 0 이면 매 턴",
+)
+HIDDEN_CHARACTER_IDS = AppSetting(
+    "character.hidden_ids",
+    _id_set,
+    is_public=False,
+    description="목록·탐색·검색에서 감출 캐릭터 id(쉼표 구분). 상세 조회와 통화는 막지 않는다",
+)
+CREDIT_BONUS_EXPIRE_DAYS = AppSetting(
+    "credit.bonus_expire_days",
+    _integer(minimum=0),
+    is_public=False,
+    description="충전 보너스 크레딧의 유효기간(일). 0 이면 무기한",
+)
+PAYMENT_SELF_CANCEL_DAYS = AppSetting(
+    "payment.self_cancel_days",
+    _integer(minimum=1),
+    is_public=False,
+    description="결제 승인 뒤 회원이 직접 취소할 수 있는 기간(일)",
+)
+
+ALL_SETTINGS: tuple[AppSetting, ...] = (
+    SPECIAL_CLIP_PRICE,
+    GUEST_CALL_LIMIT,
+    GUEST_SHORTS_LIMIT,
+    STAGE_MIN_CLIPS,
+    PHOTO_COOLDOWN_TURNS,
+    HIDDEN_CHARACTER_IDS,
+    CREDIT_BONUS_EXPIRE_DAYS,
+    PAYMENT_SELF_CANCEL_DAYS,
+)
+
+_rows: dict[str, str] = {}
+_loaded_at: float | None = None
+
+
+def invalidate() -> None:
+    """담아 둔 값을 버린다. 다음 `get` 이 DB 에서 다시 읽는다."""
+    global _loaded_at
+    _rows.clear()
+    _loaded_at = None
+
+
+def _parsed(setting: AppSetting[T], raw: str | None) -> T:
+    if raw is None:
+        logger.error("app setting row is missing: %s", setting.key)
+        raise AppSettingMissing(setting.key, "row is missing")
+    try:
+        return setting.parse(raw)
+    except (TypeError, ValueError) as exc:
+        logger.error("app setting value is invalid: %s", setting.key)
+        raise AppSettingInvalid(setting.key, str(exc)) from exc
+
+
+async def get(db: AsyncSession, setting: AppSetting[T]) -> T:
+    global _loaded_at
+    now = time.monotonic()
+    if _loaded_at is None or now - _loaded_at >= CACHE_TTL_SECONDS:
+        rows = (await db.execute(select(AppConfig.key, AppConfig.value))).all()
+        _rows.clear()
+        _rows.update({key: value for key, value in rows})
+        _loaded_at = now
+    return _parsed(setting, _rows.get(setting.key))
+
+
+async def read_in_transaction(
+    db: AsyncSession, setting: AppSetting[T], *, for_update: bool = False
+) -> T:
+    stmt = select(AppConfig.value).where(AppConfig.key == setting.key)
+    if for_update:
+        stmt = stmt.with_for_update(read=True)
+    return _parsed(setting, await db.scalar(stmt))

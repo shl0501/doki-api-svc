@@ -110,15 +110,8 @@ class Settings(BaseSettings):
     planner_timeout_seconds: float = Field(default=3.0, gt=0, allow_inf_nan=False)
     context_turn_limit: int = 80
 
-    # 채팅 사진: 직전 사진 이후 이만큼의 텍스트 턴이 쌓여야 다음 사진을 보낸다.
-    # 0이면 매 턴 보낸다(테스트 기본값). 중복 제외가 방 단위라 총량은 캐릭터가 가진
-    # 장수가 상한이고, 이 값은 소진 속도만 정한다 — 운영에서는 올려 잡는다.
-    photo_cooldown_turns: int = 0
-
-    # 서비스 목록에서 감출 캐릭터 id(쉼표 구분). 자산이 덜 준비된 테스트 캐릭터를
-    # 목록·탐색·검색에서 빼는 용도다. 상세 조회는 막지 않는다 — 이미 대화 중인 사람의
-    # 화면이 깨지면 안 되고, 감추는 것과 지우는 것은 다르다.
-    hidden_character_ids: str = "1"
+    # 사진 쿨다운·감출 캐릭터·게스트 한도 같은 제품 정책은 여기 없다. 배포 없이 바꾸는
+    # 값이라 DB(`app_config`)가 갖는다 — app/services/app_settings.py.
 
     # 관계 진행 정산을 chat-svc 에 위임한다. 비어 있으면 로컬 값만 쓴다.
     chat_svc_base_url: str = ""
@@ -311,9 +304,6 @@ class Settings(BaseSettings):
     # AWS SES verified identity 주소를 넣으면 boto3 기본 자격 체인으로 발송한다.
     payment_email_from: str = ""
     payment_email_region: str = "ap-northeast-2"
-    # 충전 보너스 크레딧의 유효기간(일). 0 이면 무기한 — 정책이 정해지기 전까지
-    # 만료일을 지어내지 않는다.
-    credit_bonus_expire_days: int = 0
     # 앱이 흐름 기록을 보내는 `/api/v1/trace` 를 달지 여부. 인증 없이 받아 로그로만
     # 남기는 경로라, 필요 없는 환경에서는 끌 수 있게 둔다.
     trace_endpoint_enabled: bool = True
@@ -372,11 +362,6 @@ class Settings(BaseSettings):
     def portone_billing_enabled(self) -> bool:
         """정기결제도 단건 결제와 따로 켜진다 — 계약이 따로 돌기 때문이다."""
         return self.portone_enabled and bool(self.portone_billing_channel_key.strip())
-
-    @property
-    def hidden_character_id_set(self) -> frozenset[int]:
-        values = (part.strip() for part in self.hidden_character_ids.split(","))
-        return frozenset(int(v) for v in values if v.isdigit())
 
     @property
     def google_audiences(self) -> tuple[str, ...]:
@@ -561,8 +546,6 @@ class Settings(BaseSettings):
             raise ValueError(
                 "production Gemini use requires GEMINI_DATA_USE_MODE=paid"
             )
-        if self.credit_bonus_expire_days < 0:
-            raise ValueError("CREDIT_BONUS_EXPIRE_DAYS must not be negative")
         for phase_limit in (self.chat_stream_max_preparing_requests, self.chat_stream_max_active_streams):
             if phase_limit is not None and phase_limit > self.chat_stream_max_concurrent_streams:
                 raise ValueError("stream phase capacity exceeds total request capacity")
