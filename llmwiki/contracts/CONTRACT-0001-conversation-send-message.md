@@ -103,6 +103,7 @@ review_after: "2027-01-15"
 - `photo.url`은 **잠금과 무관하게 항상 채워진다.** `locked=true`면 클라이언트가 가림
   처리(모자이크·블러)를 하고 해금 버튼을 띄운다. 해금은
   `POST /characters/{id}/photos/{photo_id}/unlock`이고, 해금 뒤에는 `locked`가 `false`로 바뀐다.
+  해금은 크레딧을 뺀다. 요청 모양과 오류는 [Credit Commerce Domain](../domains/credit-commerce.md)에 있다.
 
   > ⚠️ Contradiction: 잠긴 사진도 원본 URL이 나가므로 유료 경계가 클라이언트에만 있다.
   > 네트워크 프록시로 원본 열람이 가능하다(제품 결정, 2026-08-03). 서버에서 막으려면

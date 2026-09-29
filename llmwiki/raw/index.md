@@ -19,6 +19,7 @@ updated_at: "2026-09-29"
 
 | Source | 설명 |
 |---|---|
+| [Defects found during the settings audit and which ones the user chose to fix](2026-09-29-defects-found-in-settings-audit.md) | 유료 사진 해금이 크레딧을 빼지 않던 것, FCM 400 응답이 멀쩡한 토큰을 지우던 것, 동의 경로가 2월 29일에 예외를 내던 것의 원인과 수정, 그리고 재수신 경로가 스트림 스위치를 보지 않는 것이 의도한 동작이었다는 확인이다. |
 | [Service name Ping, and the AI processor disclosure rebuilt from vendors actually called](2026-09-29-service-name-and-ai-processor-disclosure.md) | 서비스 이름을 Ping으로 하고 회사명 dokilabs와 나눈 결정, 개인정보처리방침의 AI 처리업체 목록을 실제로 이용자 데이터를 받는 업체의 선언 목록으로 바꾼 근거, 이용약관 v3·개인정보처리방침 v2 동결과 재동의의 근거다(ADR-0027 합성). |
 | [Removal of the unreachable local chat generation path](2026-09-29-local-generation-removal.md) | 대사 생성이 chat-svc로 옮겨 간 뒤 도달할 수 없게 된 로컬 페르소나·플래너·프롬프트·LLM 완성 경로와 그 설정을 사용자 승인으로 지운 근거다(CONTRACT-0001·ADR-0008·ADR-0009 합성). |
 | [Hardcoded settings audit and the split between environment and database settings](2026-09-29-app-settings-store.md) | 하드코딩 설정값 전수조사 뒤 `DEBUG` 기본값을 닫힌 쪽으로 뒤집고, `app_config`를 공개 구분이 있고 코드 기본값이 없는 정책 저장소로 삼으며, 어떤 값을 env·DB·코드에 둘지 고른 사용자 결정의 근거다(ADR-0026 합성). |

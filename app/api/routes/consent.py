@@ -19,6 +19,7 @@ from app.models.member.member import Member
 from app.models.member.member_consent import MemberConsent
 from app.services import terms
 from app.services.member import consent
+from app.services.member.age import is_old_enough_to_sign_up
 
 router = APIRouter(prefix="/api/v1/members/me/consent", tags=["consent"])
 
@@ -76,8 +77,9 @@ async def accept_consent(
     member = await db.get(Member, member_id)
     if member is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="회원을 찾을 수 없습니다.")
-    cutoff = date.today().replace(year=date.today().year - 18)
-    if member.birth_date is not None and member.birth_date > cutoff:
+    if member.birth_date is not None and not is_old_enough_to_sign_up(
+        member.birth_date, date.today()
+    ):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="만 18세 이상만 서비스를 이용할 수 있습니다.",

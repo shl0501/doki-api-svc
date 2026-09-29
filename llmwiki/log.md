@@ -25,6 +25,12 @@ updated_at: "2026-09-29"
 ---
 # LLMWiki Maintenance Log
 
+## 2026-09-29 — Defects fixed from the settings audit
+
+- [조사 중 나온 결함](raw/2026-09-29-defects-found-in-settings-audit.md)을 기록했다. 유료 사진 해금이 크레딧을 빼게 했고, FCM 오류는 상태 코드가 아니라 오류 코드로 판정하며, 가입 연령 기준일 계산을 한 곳으로 모아 2월 29일 예외를 없앴다.
+- [Credit Commerce Domain](domains/credit-commerce.md)에 사진 해금의 요청 모양과 오류를 더했다.
+- 재수신 경로가 스트림 스위치를 보지 않는 것은 의도한 동작이라 고치지 않았다.
+
 ## 2026-09-29 — Service name and AI processor disclosure
 
 - [사용자 결정](raw/2026-09-29-service-name-and-ai-processor-disclosure.md)을 [ADR-0027](decisions/ADR-0027-legal-ai-processor-disclosure.md)로 합성했다. 서비스 이름은 Ping 이고 회사명 dokilabs 와 나눠 적는다.
