@@ -13,8 +13,8 @@
 #   ARCHIVE_DIR  번들 보관 디렉터리 (기본 ~/dokilabs-archives)
 #   KEEP         보관할 세대 수 (기본 12)
 #   CONTAINER    Postgres 컨테이너 이름 (기본 dokilabs-postgres)
-#   PGUSER       DB 유저 (기본 postgres)
-#   PGDATABASE   DB 이름 (기본 dokilabs)
+#   PGUSER       DB 유저 (기본 dokilabs)
+#   PGDATABASE   DB 이름 (기본 api_svc)
 #   REPO_DIR     git SHA 를 읽을 저장소 경로 (기본: 이 스크립트의 상위 디렉터리)
 #   VERIFY       1 이면 임시 DB 에 실제로 복원해 행 수를 대조한다 (기본 1)
 #   S3_DEST      비어 있지 않으면 tar.gz 를 이 s3:// 경로로 올린다 (오프사이트 사본)
@@ -34,8 +34,8 @@ set -eu
 ARCHIVE_DIR="${ARCHIVE_DIR:-$HOME/dokilabs-archives}"
 KEEP="${KEEP:-12}"
 CONTAINER="${CONTAINER:-dokilabs-postgres}"
-PGUSER="${PGUSER:-postgres}"
-PGDATABASE="${PGDATABASE:-dokilabs}"
+PGUSER="${PGUSER:-dokilabs}"
+PGDATABASE="${PGDATABASE:-api_svc}"
 VERIFY="${VERIFY:-1}"
 S3_DEST="${S3_DEST:-}"
 
@@ -212,7 +212,7 @@ DB 를 잃어도 \`media-manifest.csv\` 가 있으면 각 S3 키가 무엇인지
 
 ## 5. 같이 있어야 복원되는 것
 
-- \`.env\` (레포에 없음): JWT_SECRET, ADMIN_PASSWORD, AWS_*, CDN_BASE_URL, LLM 키
+- \`.env\` (레포에 없음): JWT_SECRET, ADMIN_API_TOKEN, AWS_*, CDN_BASE_URL, LLM 키
 - 코드 리비전 \`$SHA\`
 EOF
 

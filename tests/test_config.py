@@ -11,14 +11,68 @@ from sqlalchemy.engine import make_url
 from app.config import Settings
 
 
-def test_default_settings_are_development_safe(monkeypatch):
+def _production_settings(**overrides) -> dict:
+    base = {
+        "_env_file": None,
+        "jwt_secret": "production-secret-longer-than-thirty-two-characters",
+        "allowed_hosts": "api.example.com",
+    }
+    base.update(overrides)
+    return base
+
+
+def test_default_settings_fail_closed(monkeypatch):
+    """DEBUG 가 env 에서 빠지면 운영 검증이 돌아야 한다. 열린 쪽으로 떨어지면 안 된다."""
     monkeypatch.delenv("DEBUG", raising=False)
     monkeypatch.delenv("JWT_SECRET", raising=False)
     monkeypatch.delenv("ALLOWED_HOSTS", raising=False)
 
-    settings = Settings()
+    assert Settings.model_fields["debug"].default is False
+    with pytest.raises(ValueError, match="JWT_SECRET"):
+        Settings(_env_file=None)
 
-    assert settings.debug is True
+
+def test_production_requires_allowed_hosts(monkeypatch):
+    monkeypatch.delenv("DEBUG", raising=False)
+    monkeypatch.setenv("ALLOWED_HOSTS", "")
+
+    with pytest.raises(ValueError, match="ALLOWED_HOSTS"):
+        Settings(**_production_settings(allowed_hosts=""))
+
+
+def test_production_requires_cdn_when_bucket_is_set(monkeypatch):
+    """CDN 이 비면 비공개 버킷의 직접 URL 이 200 에 실려 나가 앱에서만 403 이 난다."""
+    monkeypatch.delenv("DEBUG", raising=False)
+
+    with pytest.raises(ValueError, match="CDN_BASE_URL"):
+        Settings(**_production_settings(aws_s3_bucket="media", cdn_base_url=""))
+
+    ok = Settings(
+        **_production_settings(aws_s3_bucket="media", cdn_base_url="https://cdn.example.com")
+    )
+    assert ok.debug is False
+
+    # 로컬은 CDN 없이 스토리지 직접 URL 로 돈다.
+    local = Settings(_env_file=None, debug=True, aws_s3_bucket="media", cdn_base_url="")
+    assert local.cdn_base_url == ""
+
+
+def test_social_login_audiences_have_no_code_default(monkeypatch):
+    monkeypatch.delenv("GOOGLE_IOS_CLIENT_ID", raising=False)
+    monkeypatch.delenv("APPLE_BUNDLE_ID", raising=False)
+
+    settings = Settings(_env_file=None, debug=True)
+
+    assert settings.google_ios_client_id == ""
+    assert settings.apple_bundle_id == ""
+    assert settings.google_audiences == ()
+
+
+def test_app_env_defaults_to_local_and_rejects_unknown(monkeypatch):
+    monkeypatch.delenv("APP_ENV", raising=False)
+    assert Settings(_env_file=None, debug=True).app_env == "local"
+    with pytest.raises(ValueError):
+        Settings(_env_file=None, debug=True, app_env="staging")
 
 
 def test_character_chat_settings_defaults():

@@ -8,8 +8,8 @@
 #   BACKUP_DIR   백업 보관 디렉터리 (기본 ~/dokilabs-backups)
 #   KEEP         보관할 세대 수 (기본 30)
 #   CONTAINER    Postgres 컨테이너 이름 (기본 dokilabs-postgres)
-#   PGUSER       DB 유저 (기본 postgres)
-#   PGDATABASE   DB 이름 (기본 dokilabs)
+#   PGUSER       DB 유저 (기본 dokilabs)
+#   PGDATABASE   DB 이름 (기본 api_svc)
 #   REPO_DIR     git SHA를 읽을 저장소 경로 (기본: 이 스크립트의 상위 디렉터리)
 #
 # launchd 로 돌릴 때: ~/Desktop 등 TCC 보호 디렉터리 안의 스크립트는 에이전트가
@@ -28,8 +28,8 @@ set -eu
 BACKUP_DIR="${BACKUP_DIR:-$HOME/dokilabs-backups}"
 KEEP="${KEEP:-30}"
 CONTAINER="${CONTAINER:-dokilabs-postgres}"
-PGUSER="${PGUSER:-postgres}"
-PGDATABASE="${PGDATABASE:-dokilabs}"
+PGUSER="${PGUSER:-dokilabs}"
+PGDATABASE="${PGDATABASE:-api_svc}"
 
 DOCKER="$(command -v docker || echo /usr/local/bin/docker)"
 if [ ! -x "$DOCKER" ]; then

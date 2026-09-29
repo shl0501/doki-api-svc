@@ -27,13 +27,13 @@ def test_prod_seed_keeps_reviewed_media_snapshot_unchanged():
     bundle = _bundle()
     before = copy.deepcopy(bundle)
 
-    assert apply_dev_media_review(bundle, cdn_base_url="https://cdn.dokilabs.com") is bundle
+    assert apply_dev_media_review(bundle, app_env="prod") is bundle
     assert bundle == before
 
 
 def test_dev_seed_removes_reviewed_gallery_and_linked_shorts():
     bundle = apply_dev_media_review(
-        _bundle(), cdn_base_url="https://cdn.dev.dokilabs.com"
+        _bundle(), app_env="dev"
     )
 
     assert DEV_MEDIA_REVIEW_REMOVED_MEDIA_IDS.isdisjoint(
@@ -61,7 +61,7 @@ def test_dev_seed_removes_reviewed_gallery_and_linked_shorts():
 
 def test_dev_seed_splits_every_gallery_to_one_media():
     bundle = apply_dev_media_review(
-        _bundle(), cdn_base_url="https://cdn.dev.dokilabs.com"
+        _bundle(), app_env="dev"
     )
     spec = bundle["tables"]["gallery_media"]
     gallery_index = spec["columns"].index("gallery_id")

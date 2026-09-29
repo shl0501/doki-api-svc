@@ -68,8 +68,10 @@ async def lifespan(app: FastAPI):
     # 기본은 꺼져 있다 — 켜려면 EVENT_LOG_ENABLED=true.
     if settings.event_log_enabled:
         events.start()
-    # AI 판단을 메모리 링 버퍼에 담는다. 개발용 페이지가 이걸 읽는다.
-    ai_log.install()
+    # AI 판단을 메모리 링 버퍼에 담는다. 읽는 쪽(개발용 페이지)이 DEBUG 에서만 열리므로
+    # 담는 쪽도 그때만 켠다 — 운영 프로세스가 대사를 메모리에 쌓아 둘 이유가 없다.
+    if settings.debug:
+        ai_log.install()
     # 접수 단계 계측. 요청 경로는 유한한 링 버퍼에만 쓰고, 파일 쓰기는 종료 시 한 번이다.
     admission_phases.install(engine)
     # 명령 단계 계측. 같은 규칙을 따르며 pool checkout/checkin 을 직접 관측한다.

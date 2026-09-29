@@ -31,6 +31,7 @@ services:
     environment:
       POSTGRES_HOST: postgres
       POSTGRES_PORT: 5432
+      DEBUG: ${DEBUG:-true}
     volumes:
       - ./app:/app/app
       - ./alembic:/app/alembic
@@ -52,6 +53,8 @@ services:
     environment:
       POSTGRES_HOST: postgres
       POSTGRES_PORT: 5432
+      # 설정 기본값은 운영(false)이다. 로컬 compose 는 .env 에 없을 때 개발 모드로 띄운다.
+      DEBUG: ${DEBUG:-true}
       WATCHFILES_FORCE_POLLING: "true"
     volumes:
       - ./app:/app/app
@@ -79,6 +82,7 @@ services:
     environment:
       POSTGRES_HOST: postgres
       POSTGRES_PORT: 5432
+      DEBUG: ${DEBUG:-true}
       GOOGLE_WEB_CLIENT_ID: ${GOOGLE_WEB_CLIENT_ID:-}
       WATCHFILES_FORCE_POLLING: "true"
     volumes:

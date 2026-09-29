@@ -19,16 +19,21 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "dokilabs-backend"
-    debug: bool = True
+    # 기본은 꺼 둔다. 켜면 운영 검증(JWT 시크릿·ALLOWED_HOSTS)을 건너뛰고 개발 라우트와
+    # 인증 우회가 함께 열리므로, 배포 env 에서 빠졌을 때 닫힌 쪽으로 떨어져야 한다.
+    # 로컬은 .env 에 DEBUG=true 를 적는다.
+    debug: bool = False
+    # 이 프로세스가 도는 환경. CDN 주소 같은 값으로 환경을 짐작하지 않도록 배포가 명시한다.
+    app_env: Literal["local", "dev", "prod"] = "local"
     api_process_role: Literal["http", "control", "combined"] = "combined"
     api_fleet_budget_manifest: str | None = None
     api_fleet_process_group: str | None = None
 
     postgres_host: str = "localhost"
     postgres_port: int = 5432
-    postgres_user: str = "postgres"
-    postgres_password: str = "password"
-    postgres_db: str = "dokilabs"
+    postgres_user: str = "dokilabs"
+    postgres_password: str = "dokilabs-local"
+    postgres_db: str = "api_svc"
 
     # Bound checkout, connection setup, server SQL/locks and network commands.
     # Defaults preserve the existing pool; fleet roles may allocate smaller pools.
@@ -46,14 +51,14 @@ class Settings(BaseSettings):
     db_cleanup_timeout_seconds: float = Field(default=8.0, gt=0, allow_inf_nan=False)
     call_finalization_db_timeout_seconds: float = Field(default=15.0, gt=0, allow_inf_nan=False)
 
-    google_ios_client_id: str = (
-        "442075169906-n0u8tkfdrkbvjml117bvhhcame5n55aj.apps.googleusercontent.com"
-    )
+    # 앱·환경에 묶인 값이라 기본값을 두지 않는다. 비어 있으면 그 로그인 수단은 대상이
+    # 없어 모든 토큰이 거절된다.
+    google_ios_client_id: str = ""
     google_web_client_id: str = ""
     # Kakao.Auth.authorize가 반환한 웹 인가 코드를 access token으로 교환할 때만 사용한다.
     kakao_rest_api_key: str = ""
     kakao_client_secret: str = ""
-    apple_bundle_id: str = "com.dokilabs.dokilabs"
+    apple_bundle_id: str = ""
     jwt_secret: str = DEV_JWT_SECRET
     jwt_expire_minutes: int = 60 * 24 * 7
     cors_origins: str = ""
@@ -177,7 +182,6 @@ class Settings(BaseSettings):
     chat_stream_assessment_grace_seconds: float = Field(default=20.0, gt=0)
     # SSE 프레임 하나를 버퍼링할 최대 바이트. JSON 파싱 전에 자른다.
     chat_stream_max_frame_bytes: int = 262_144
-    chat_stream_shutdown_grace_seconds: float = 5.0
     # 프로세스 하나가 동시에 물고 있을 다운스트림 스트림 수. 넘으면 503 이다.
     chat_stream_max_concurrent_streams: int = 100
     chat_stream_max_preparing_requests: int | None = Field(default=None, ge=1)
@@ -310,6 +314,9 @@ class Settings(BaseSettings):
     # 충전 보너스 크레딧의 유효기간(일). 0 이면 무기한 — 정책이 정해지기 전까지
     # 만료일을 지어내지 않는다.
     credit_bonus_expire_days: int = 0
+    # 앱이 흐름 기록을 보내는 `/api/v1/trace` 를 달지 여부. 인증 없이 받아 로그로만
+    # 남기는 경로라, 필요 없는 환경에서는 끌 수 있게 둔다.
+    trace_endpoint_enabled: bool = True
     # 관리자 강제 취소 창구(`/api/v1/admin/payments/...`)를 여는 열쇠.
     #
     # **비어 있으면 창구가 닫힌다(401).** 관리자 계정 체계가 아직 없어 공유 토큰으로
@@ -499,7 +506,6 @@ class Settings(BaseSettings):
             raise ValueError("TERMS_CONSENT_VERSION must be greater than zero")
         positive_chat_stream_limits = {
             "CHAT_STREAM_MAX_FRAME_BYTES": self.chat_stream_max_frame_bytes,
-            "CHAT_STREAM_SHUTDOWN_GRACE_SECONDS": self.chat_stream_shutdown_grace_seconds,
             "CHAT_STREAM_MAX_CONCURRENT_STREAMS": self.chat_stream_max_concurrent_streams,
             "CHAT_STREAM_HTTP_MAX_CONNECTIONS": self.chat_stream_http_max_connections,
             "CHAT_STREAM_HTTP_MAX_KEEPALIVE_CONNECTIONS": self.chat_stream_http_max_keepalive_connections,
@@ -571,6 +577,11 @@ class Settings(BaseSettings):
 
         if not self.allowed_host_list:
             raise ValueError("ALLOWED_HOSTS must be set in production")
+
+        # 비우면 스토리지 직접 URL 로 폴백하는데, 버킷이 비공개면 API 는 200 에 그 URL 을
+        # 담아 돌려주고 앱에서만 미디어가 403 으로 안 나온다. 부팅에서 잡는다.
+        if self.aws_s3_bucket.strip() and not self.cdn_base_url.strip():
+            raise ValueError("CDN_BASE_URL must be set in production when AWS_S3_BUCKET is set")
 
         return self
 

@@ -9,7 +9,6 @@ def test_chat_stream_environment_defaults():
     settings = Settings(_env_file=None)
     assert settings.chat_stream_enabled is False
     assert settings.chat_stream_max_frame_bytes == 262_144
-    assert settings.chat_stream_shutdown_grace_seconds == 5.0
     assert settings.chat_stream_max_concurrent_streams == 100
     assert settings.chat_stream_http_max_connections == 120
     assert settings.chat_stream_http_max_keepalive_connections == 20
@@ -30,7 +29,6 @@ def test_chat_stream_environment_overrides(monkeypatch):
     overrides = {
         "CHAT_STREAM_ENABLED": "true",
         "CHAT_STREAM_MAX_FRAME_BYTES": "131072",
-        "CHAT_STREAM_SHUTDOWN_GRACE_SECONDS": "7.5",
         "CHAT_STREAM_MAX_CONCURRENT_STREAMS": "50",
         "CHAT_STREAM_HTTP_MAX_CONNECTIONS": "70",
         "CHAT_STREAM_HTTP_MAX_KEEPALIVE_CONNECTIONS": "10",
@@ -42,7 +40,6 @@ def test_chat_stream_environment_overrides(monkeypatch):
 
     assert settings.chat_stream_enabled is True
     assert settings.chat_stream_max_frame_bytes == 131072
-    assert settings.chat_stream_shutdown_grace_seconds == 7.5
     assert settings.chat_stream_max_concurrent_streams == 50
     assert settings.chat_stream_http_max_connections == 70
     assert settings.chat_stream_http_max_keepalive_connections == 10
@@ -52,7 +49,6 @@ def test_chat_stream_environment_overrides(monkeypatch):
     "environment_name",
     [
         "CHAT_STREAM_MAX_FRAME_BYTES",
-        "CHAT_STREAM_SHUTDOWN_GRACE_SECONDS",
         "CHAT_STREAM_MAX_CONCURRENT_STREAMS",
         "CHAT_STREAM_HTTP_MAX_CONNECTIONS",
         "CHAT_STREAM_HTTP_MAX_KEEPALIVE_CONNECTIONS",
@@ -91,5 +87,7 @@ def test_chat_stream_recovery_settings_are_gone():
         "chat_stream_recovery_timeout_seconds",
         "chat_stream_recovery_retry_seconds",
         "chat_stream_max_concurrent_recoveries",
+        # 정의만 있고 읽는 곳이 없던 설정이다.
+        "chat_stream_shutdown_grace_seconds",
     ):
         assert not hasattr(settings, name)

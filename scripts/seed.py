@@ -574,15 +574,15 @@ def validate_stage_bundle(bundle: dict) -> None:
         raise ValueError("Stage seed requires stage_uid (062_stage_consolidation)")
 
 
-def apply_dev_media_review(bundle: dict, *, cdn_base_url: str | None = None) -> dict:
+def apply_dev_media_review(bundle: dict, *, app_env: str | None = None) -> dict:
     """dev 검수 제외·갤러리 1미디어 정책을 적재 직전 번들에 적용한다.
 
     같은 content.json을 prod에서도 사용하므로 파일 자체는 운영 스냅샷으로 남긴다.
-    dev CDN이 아닌 환경에서는 입력을 전혀 바꾸지 않는다.
+    dev 가 아닌 환경에서는 입력을 전혀 바꾸지 않는다.
     """
 
-    cdn = get_settings().cdn_base_url if cdn_base_url is None else cdn_base_url
-    if "cdn.dev.dokilabs.com" not in cdn:
+    env = get_settings().app_env if app_env is None else app_env
+    if env != "dev":
         return bundle
 
     tables = bundle["tables"]

@@ -14,6 +14,9 @@ import os
 
 # 앱을 들여오기 **전에** 정한다. `app.main` 이 import 되는 순간 미들웨어가 선다.
 os.environ["ALLOWED_HOSTS"] = ""
+# 설정 기본값은 운영(DEBUG=false)이다. 스위트는 개발 모드에서 돈다 — 개발 회원 폴백과
+# 개발 라우트를 쓰는 테스트가 있고, 운영 검증은 tests/test_config.py 가 따로 본다.
+os.environ["DEBUG"] = "true"
 
 import pytest
 import pytest_asyncio
