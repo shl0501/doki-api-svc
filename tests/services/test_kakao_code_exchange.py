@@ -33,6 +33,7 @@ async def test_exchange_kakao_code_sends_server_credentials(monkeypatch):
         lambda: SimpleNamespace(
             kakao_rest_api_key="rest-key",
             kakao_client_secret="client-secret",
+            kakao_allowed_redirect_uri_set=frozenset(),
             debug=False,
         ),
     )
@@ -58,7 +59,12 @@ async def test_exchange_kakao_code_rejects_missing_rest_key(monkeypatch):
     monkeypatch.setattr(
         kakao_auth,
         "get_settings",
-        lambda: SimpleNamespace(kakao_rest_api_key="", kakao_client_secret="", debug=False),
+        lambda: SimpleNamespace(
+            kakao_rest_api_key="",
+            kakao_client_secret="",
+            kakao_allowed_redirect_uri_set=frozenset(),
+            debug=False,
+        ),
     )
 
     with pytest.raises(HTTPException) as caught:
@@ -111,6 +117,7 @@ async def test_exchange_kakao_code_exposes_only_safe_error_category(
         lambda: SimpleNamespace(
             kakao_rest_api_key="rest-key",
             kakao_client_secret="client-secret",
+            kakao_allowed_redirect_uri_set=frozenset(),
             debug=False,
         ),
     )

@@ -11,7 +11,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.config import Settings
+from app.config import Settings, get_settings
 from app.models.credit.payment import (
     PAYMENT_EXPIRED,
     PAYMENT_PREPARE_FAILED,
@@ -45,7 +45,10 @@ def _utc(value: datetime) -> datetime:
 
 
 def _backoff(attempt: int) -> timedelta:
-    return timedelta(seconds=min(3600, 15 * (2 ** min(max(attempt - 1, 0), 8))))
+    settings = get_settings()
+    # 지수는 8 에서 멈춘다 — 시도 횟수가 커져도 곱이 끝없이 자라지 않게 한다.
+    grown = settings.payment_worker_backoff_base_seconds * (2 ** min(max(attempt - 1, 0), 8))
+    return timedelta(seconds=min(settings.payment_worker_backoff_max_seconds, grown))
 
 
 @dataclass(frozen=True)

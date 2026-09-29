@@ -45,8 +45,8 @@ review_after: "2027-01-09"
 
 **하이브리드**: 짧게 쓸 stateless 액세스 JWT + 서버에 저장되는 stateful 리프레시 토큰.
 
-- 액세스 토큰: HS256 JWT, `sub=member.id`, `type=access`. `decode_access_token`이 서명·`exp`·`iss`·`type`만 검증하고 DB를 조회하지 않는다.
-- 리프레시 토큰: `secrets.token_urlsafe(48)` 불투명 문자열. `auth_session`에 **sha256 해시만** 저장하고 원문은 클라이언트에만 있다. TTL 14일.
+- 액세스 토큰: HS256 JWT, `sub=member.id`, `type=access`. `decode_access_token`이 서명·`exp`·`iss`·`type`만 검증하고 DB를 조회하지 않는다. `iss`는 앱 이름이 아니라 `JWT_ISSUER`(기본 `ping`)다. 이 값을 바꾸면 발급된 access 토큰이 전부 거절되고 클라이언트는 리프레시로 다시 받는다(ADR-0026).
+- 리프레시 토큰: `secrets.token_urlsafe(48)` 불투명 문자열. `auth_session`에 **sha256 해시만** 저장하고 원문은 클라이언트에만 있다. TTL은 `JWT_REFRESH_TTL_DAYS`(기본 14일)다.
 - 회전: `rotate_session`이 옛 세션을 삭제하고 새 토큰을 발급한다 → 옛 토큰은 즉시 무효.
 - `auth_session`은 `/auth/refresh`에서만 접근하며 매 API 요청에서 조회하지 않는다.
 

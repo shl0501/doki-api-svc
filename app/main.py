@@ -100,7 +100,10 @@ async def lifespan(app: FastAPI):
     if settings.portone_enabled:
         portone_client = httpx.AsyncClient(
             timeout=settings.portone_timeout_seconds,
-            limits=httpx.Limits(max_connections=10, max_keepalive_connections=5),
+            limits=httpx.Limits(
+                max_connections=settings.portone_http_max_connections,
+                max_keepalive_connections=settings.portone_http_max_keepalive_connections,
+            ),
         )
     app.state.portone_http = portone_client
     if settings.commerce_ready and settings.payment_worker_enabled:
@@ -117,7 +120,7 @@ async def lifespan(app: FastAPI):
         install_budgets(app.state.capacity_budgets)
         rest_client = httpx.AsyncClient(
             timeout=settings.chat_svc_timeout_seconds,
-            limits=httpx.Limits(max_connections=settings.chat_rest_http_max_connections, max_keepalive_connections=min(10, settings.chat_rest_http_max_connections)),
+            limits=httpx.Limits(max_connections=settings.chat_rest_http_max_connections, max_keepalive_connections=settings.chat_rest_http_max_keepalive_connections),
         )
         chat_svc.set_transport(ChatSvcRest(rest_client, settings))
         # 커밋된 턴의 저장된 음성 재생은 같은 REST 풀(chat-svc 와 공유)로 voice-svc 를 부른다. 캐시하지
@@ -142,7 +145,10 @@ async def lifespan(app: FastAPI):
                     max_connections=settings.chat_stream_http_max_connections,
                     max_keepalive_connections=settings.chat_stream_http_max_keepalive_connections,
                 ),
-                timeout=httpx.Timeout(settings.chat_svc_turn_timeout_seconds, read=None),
+                timeout=httpx.Timeout(
+                    settings.chat_svc_turn_timeout_seconds,
+                    read=settings.chat_stream_idle_read_timeout_seconds,
+                ),
             )
             upstream = ChatSvcUpstream(client, settings)
             capacity = StreamCapacity(

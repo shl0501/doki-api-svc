@@ -47,7 +47,7 @@ review_after: "2027-01-09"
 ## Token Model
 
 - 액세스 토큰: HS256 JWT, 검증은 서명·만료만(DB 조회 없음). 현재 수명 7일(단축은 하드닝 과제).
-- 리프레시 토큰: 불투명 문자열, `auth_session`에 sha256 해시만 저장, TTL 14일, 회전 시 옛 세션 삭제.
+- 리프레시 토큰: 불투명 문자열, `auth_session`에 sha256 해시만 저장, TTL은 `JWT_REFRESH_TTL_DAYS`(기본 14일)이고 access 토큰 수명보다 길어야 하며, 회전 시 옛 세션 삭제.
 
 ## Request Authorization
 

@@ -41,11 +41,19 @@ def s3_enabled() -> bool:
 def _client():
     try:
         import boto3
+        from botocore.config import Config
     except ImportError as exc:  # pragma: no cover - 의존성 미설치 방어
         raise StorageError("boto3가 설치되어 있지 않습니다. `uv sync`를 실행하세요.") from exc
 
     s = get_settings()
-    kwargs: dict[str, str] = {"region_name": s.aws_s3_region}
+    kwargs: dict = {
+        "region_name": s.aws_s3_region,
+        "config": Config(
+            connect_timeout=s.s3_connect_timeout_seconds,
+            read_timeout=s.s3_read_timeout_seconds,
+            retries={"max_attempts": s.s3_max_attempts, "mode": "standard"},
+        ),
+    }
     # 정적 키는 로컬 실행·S3 호환 스토리지용이다. 배포에서는 비워 두면 boto3 기본 자격 체인이
     # 태스크 역할을 탄다(infra 가 `api-svc/*` 접두사 권한을 그 역할에 준다).
     if s.aws_access_key_id.strip() and s.aws_secret_access_key.strip():

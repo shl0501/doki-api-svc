@@ -9,6 +9,7 @@ from datetime import date, datetime, timezone
 
 from sqlalchemy import select
 
+from app.config import get_settings
 from app.models.character.character import Character
 from app.models.character.character_stage import CharacterStage
 from app.models.credit.special_clip_entitlement import MemberSpecialClipEntitlement
@@ -353,7 +354,7 @@ async def test_call_clips_cache_respects_ttl(db, monkeypatch):
     assert [c["clip_key"] for c in cached["followup"]] == ["first"]
 
     # TTL 이 지나면 다시 읽어 새 클립이 보인다
-    monkeypatch.setattr(clip_service, "_CALL_CLIPS_TTL_SECONDS", 0.0)
+    monkeypatch.setattr(get_settings(), "call_clips_cache_seconds", 0.0)
     after = await clip_service.call_clips(db, cid)
     assert sorted(c["clip_key"] for c in after["followup"]) == ["first", "second"]
 

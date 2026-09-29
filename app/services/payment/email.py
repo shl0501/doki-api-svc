@@ -29,9 +29,12 @@ class SesPaymentEmailSender:
             # 기본 boto timeout은 worker lease보다 길 수 있다. lease가 먼저 풀리면
             # 다른 worker가 같은 메일을 겹쳐 보낼 수 있으므로 호출 상한을 lease 안에 둔다.
             "config": Config(
-                connect_timeout=5,
-                read_timeout=15,
-                retries={"max_attempts": 2, "mode": "standard"},
+                connect_timeout=self.settings.payment_email_connect_timeout_seconds,
+                read_timeout=self.settings.payment_email_read_timeout_seconds,
+                retries={
+                    "max_attempts": self.settings.payment_email_max_attempts,
+                    "mode": "standard",
+                },
             ),
         }
         if self.settings.aws_access_key_id.strip() and self.settings.aws_secret_access_key.strip():

@@ -30,6 +30,7 @@ updated_at: "2026-09-29"
 - [사용자 결정](raw/2026-09-29-app-settings-store.md)에 따라 설정의 경계를 [ADR-0026](decisions/ADR-0026-app-settings-store.md)으로 기록했다. 환경마다 달라지는 값은 환경 설정에, 배포 없이 바꾸는 제품 정책은 `app_config` 행에 둔다.
 - `DEBUG` 기본값을 false 로 뒤집고 `APP_ENV` 를 더했다. `.env.example` 과 `Settings` 의 키가 같은지 테스트로 고정했다.
 - migration 099 가 `app_config` 에 공개 구분을 더하고 정책 행 일곱을 넣는다. 환경변수였던 세 값은 실행 시점의 환경변수에서 옮긴다. `GET /api/v1/app/config` 는 공개 행만 돌려준다.
+- 같은 결정의 환경 설정 쪽을 반영했다. 토큰 발급자(`JWT_ISSUER`)를 앱 이름에서 분리하고, refresh 수명·Apple 대상 목록·카카오 `redirect_uri` 허용 목록·시계 오차, 스토리지와 메일 호출 상한, 결제 backoff 를 설정으로 뺐다. [Auth Domain](domains/auth-domain.md)과 [ADR-0002](decisions/ADR-0002-hybrid-session-tokens.md)를 맞췄다.
 - 결제 자가 취소에 기간(승인 뒤 7일)을 두었고, 특별행동 가격의 코드 폴백을 없앴으며, 탐색 피드가 내린 캐릭터를 거르게 했다. [ADR-0022](decisions/ADR-0022-credit-commerce.md)와 [Credit Commerce Domain](domains/credit-commerce.md)의 가격 서술을 맞췄다.
 
 ## 2026-09-25 — Special-action credit purchase and adult enforcement

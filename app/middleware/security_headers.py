@@ -22,9 +22,10 @@ class SecurityHeadersMiddleware:
                 headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
                 headers.setdefault("Cache-Control", "no-store")
                 if not settings.debug:
-                    headers["Strict-Transport-Security"] = (
-                        "max-age=31536000; includeSubDomains"
-                    )
+                    hsts = f"max-age={settings.hsts_max_age_seconds}"
+                    if settings.hsts_include_subdomains:
+                        hsts += "; includeSubDomains"
+                    headers["Strict-Transport-Security"] = hsts
             await send(message)
 
         await self.app(scope, receive, send_response)

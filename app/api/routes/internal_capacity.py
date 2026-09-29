@@ -2,7 +2,9 @@
 import os
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Header, Request
+import hmac
+
+from fastapi import APIRouter, Header, HTTPException, Request, status
 
 from app.api.routes.internal_chat_stream import _require_internal_token
 from app.config import get_settings
@@ -13,9 +15,22 @@ from app.services.common import provider_capacity
 router = APIRouter()
 
 
+def _require_ops_token(token: str | None) -> None:
+    """운영 조회용 열쇠를 확인한다. 설정하지 않았으면 예전처럼 chat-svc 토큰을 받는다."""
+    expected = get_settings().internal_ops_token.strip()
+    if not expected:
+        _require_internal_token(token)
+        return
+    if token is None or not hmac.compare_digest(token.strip(), expected):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="internal token required",
+        )
+
+
 @router.get('/internal/capacity', include_in_schema=False)
 async def read_capacity(request: Request, x_rqc_internal_token: str | None = Header(default=None)):
-    _require_internal_token(x_rqc_internal_token)
+    _require_ops_token(x_rqc_internal_token)
     settings = get_settings()
     state = request.app.state
     fleet = getattr(state, 'fleet_budget', None) or {}

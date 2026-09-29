@@ -55,6 +55,7 @@ async def test_verify_google_preserves_security_options_without_sensitive_logs(m
         lambda: SimpleNamespace(
             google_audiences=("ios-client", "web-client"),
             debug=True,
+            jwt_clock_skew_seconds=60,
         ),
     )
     monkeypatch.setattr(google_auth.jwt, "decode", fake_decode)
@@ -67,6 +68,7 @@ async def test_verify_google_preserves_security_options_without_sensitive_logs(m
     assert seen["algorithms"] == ["RS256"]
     assert seen["issuer"] == list(google_auth.GOOGLE_ISSUERS)
     assert seen["options"] == {"require": ["exp", "sub", "iss", "aud"]}
+    assert seen["leeway"] == 60
     assert "token-canary" not in caplog.text
     assert "subject-canary-93af" not in caplog.text
     assert "email-canary-93af@example.com" not in caplog.text
@@ -85,7 +87,11 @@ async def test_verify_google_maps_wrong_audience_to_401_without_token_log(monkey
     monkeypatch.setattr(
         google_auth,
         "get_settings",
-        lambda: SimpleNamespace(google_audiences=("ios-client", "web-client"), debug=False),
+        lambda: SimpleNamespace(
+            google_audiences=("ios-client", "web-client"),
+            debug=False,
+            jwt_clock_skew_seconds=60,
+        ),
     )
     monkeypatch.setattr(
         google_auth.jwt,

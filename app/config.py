@@ -11,6 +11,11 @@ MIN_JWT_SECRET_LENGTH = 32
 ChatLLMProvider = Literal["stub", "solar", "grok", "openai", "gemini"]
 
 
+def _comma_separated(raw: str) -> tuple[str, ...]:
+    """쉼표로 구분한 값을 순서를 지키며 중복 없이 돌려준다."""
+    return tuple(dict.fromkeys(part.strip() for part in raw.split(",") if part.strip()))
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -58,11 +63,30 @@ class Settings(BaseSettings):
     # Kakao.Auth.authorize가 반환한 웹 인가 코드를 access token으로 교환할 때만 사용한다.
     kakao_rest_api_key: str = ""
     kakao_client_secret: str = ""
+    # 쉼표로 여럿 적는다. 앱은 번들 id, 웹 Sign in with Apple 은 Services ID 가 대상이다.
     apple_bundle_id: str = ""
+    # 웹 카카오 로그인이 인가 코드와 함께 보내는 redirect_uri 의 허용 목록(쉼표 구분).
+    # 운영에서 카카오 REST 키가 있는데 이 목록이 비면 부팅을 거절한다.
+    kakao_allowed_redirect_uris: str = ""
     jwt_secret: str = DEV_JWT_SECRET
+    # 토큰의 `iss`. 앱 이름과 따로 둔다 — 이름을 바꿨다고 발급된 토큰이 전부 거절되면 안 된다.
+    # 이 값을 바꾸면 그 순간 모든 access 토큰이 무효가 되고 클라이언트는 refresh 로 다시 받는다.
+    jwt_issuer: str = "ping"
     jwt_expire_minutes: int = 60 * 24 * 7
+    jwt_refresh_ttl_days: int = Field(default=14, ge=1)
+    # 소셜 로그인 id_token 을 검증할 때 허용하는 시계 오차(초). Apple·Google 공통.
+    jwt_clock_skew_seconds: int = Field(default=60, ge=0)
     cors_origins: str = ""
     allowed_hosts: str = ""
+    # HSTS. DEBUG 가 아닐 때만 나간다. includeSubDomains 는 도메인 전체에 걸리므로
+    # 같은 도메인 아래에 HTTPS 가 아닌 호스트가 있으면 끈다.
+    hsts_max_age_seconds: int = Field(default=31_536_000, ge=0)
+    hsts_include_subdomains: bool = True
+    # uvicorn 이 프록시(ALB) 뒤에서 클라이언트 주소를 읽는 방법과 유휴 연결 유지 시간.
+    # keep-alive 는 로드밸런서의 유휴 제한보다 길어야 끊긴 연결로 요청이 가지 않는다.
+    server_proxy_headers: bool = True
+    server_forwarded_allow_ips: str = "127.0.0.1"
+    server_keep_alive_timeout_seconds: int = Field(default=5, ge=1)
     # 필수 약관을 개정할 때 올린다. 클라이언트는 이 값과 회원 동의 버전을 비교한다.
     terms_consent_version: int = 1
 
@@ -116,6 +140,9 @@ class Settings(BaseSettings):
     # 관계 진행 정산을 chat-svc 에 위임한다. 비어 있으면 로컬 값만 쓴다.
     chat_svc_base_url: str = ""
     chat_svc_internal_token: str = ""
+    # `/internal/capacity` 를 읽는 열쇠. 비우면 chat-svc 토큰을 그대로 받는다(예전 동작).
+    # 채우면 이 값만 받는다 — 운영 조회용 열쇠가 새도 서비스 간 호출 권한은 넘어가지 않는다.
+    internal_ops_token: str = ""
     chat_svc_timeout_seconds: float = Field(default=3.0, gt=0, allow_inf_nan=False)
     # Chat batch endpoint가 먼저 배포되고 과거 결과 크기를 확인한 뒤 켠다.
     chat_history_batch_enabled: bool = False
@@ -140,6 +167,7 @@ class Settings(BaseSettings):
 
     # Finite REST lanes share one pool; history cannot spend finalization reserve.
     chat_rest_http_max_connections: int = Field(default=20, ge=1)
+    chat_rest_http_max_keepalive_connections: int = Field(default=10, ge=0)
     chat_rest_short_concurrency: int = Field(default=8, ge=1)
     chat_history_lookup_concurrency: int = Field(default=8, ge=1)
     chat_finalization_http_concurrency: int = Field(default=4, ge=1)
@@ -158,6 +186,8 @@ class Settings(BaseSettings):
     # 카나리로 확인한 뒤 켠다. 꺼져 있으면 :stream 라우트가 404 다.
     chat_stream_enabled: bool = False
     chat_reply_suggestions_enabled: bool = False
+    # 프로세스 하나가 동시에 처리하는 추천 발화 요청 수. 넘으면 503 이다.
+    chat_reply_suggestions_max_active: int = Field(default=32, ge=1)
     # Enable only with process-owned Chat generation and compatible reconnect clients.
     chat_stream_bounded_relay_enabled: bool = False
     # Requires migration 074 and compatible Chat events; accepted work drains after disabling.
@@ -184,6 +214,11 @@ class Settings(BaseSettings):
     # 공유 httpx 풀. 다운스트림 스트림 수를 모두 담을 수 있어야 한다.
     chat_stream_http_max_connections: int = 120
     chat_stream_http_max_keepalive_connections: int = 20
+    # 업스트림 스트림에서 이 시간 동안 아무 바이트도 오지 않으면 끊는다. 비우면 기다림에
+    # 끝이 없다(예전 동작). chat-svc 는 10초마다 keepalive 를 보내므로 그보다 넉넉히 길게 둔다.
+    chat_stream_idle_read_timeout_seconds: float | None = Field(
+        default=None, gt=0, allow_inf_nan=False
+    )
 
     # --- 통화 클립 선택 LLM ---
     # 응답 생성과 분리한다. 하는 일이 "후보 7개 중 하나 고르기"라 큰 모델이 필요 없고,
@@ -216,6 +251,9 @@ class Settings(BaseSettings):
     clip_pick_judgment: bool = False
     # planner(3초)보다 짧게. 있으면 좋은 선택이지 기다릴 것이 아니다.
     clip_pick_timeout_seconds: float = Field(default=2.5, gt=0, allow_inf_nan=False)
+    # 통화 클립 목록을 프로세스 메모리에 담아 두는 시간. 클립을 올린 뒤 통화에 반영되기까지의
+    # 최대 지연이다. 0 이면 담아 두지 않는다.
+    call_clips_cache_seconds: float = Field(default=60.0, ge=0, allow_inf_nan=False)
 
     # Concurrency is always bounded. Only RPM/TPM have shadow/off modes.
     api_provider_capacity_mode: Literal["off", "shadow", "enforce"] = "shadow"
@@ -255,6 +293,8 @@ class Settings(BaseSettings):
     portone_store_id: str = ""
     portone_base_url: str = "https://api.portone.io"
     portone_timeout_seconds: float = 30.0
+    portone_http_max_connections: int = Field(default=10, ge=1)
+    portone_http_max_keepalive_connections: int = Field(default=5, ge=0)
     # 단건 결제에 쓸 채널(KG이니시스). 관리자콘솔 > 결제연동 > 채널 관리에서 발급된다.
     portone_channel_key: str = ""
     # 정기결제(빌링키 발급)에 쓸 채널.
@@ -300,10 +340,20 @@ class Settings(BaseSettings):
     payment_worker_poll_seconds: float = Field(default=1.0, gt=0, allow_inf_nan=False)
     payment_worker_lease_seconds: int = Field(default=60, ge=60)
     payment_worker_max_attempts: int = Field(default=8, ge=1)
+    # 실패한 작업을 다시 잡기까지의 대기. base × 2^(시도-1) 로 늘고 max 에서 멈춘다.
+    payment_worker_backoff_base_seconds: int = Field(default=15, ge=1)
+    payment_worker_backoff_max_seconds: int = Field(default=3600, ge=1)
+    # 준비된 주문이 결제 없이 살아 있는 시간.
+    payment_prepare_ttl_minutes: int = Field(default=30, ge=1)
     # 비어 있으면 메일 outbox는 안전하게 PENDING으로 남고 성공 처리하지 않는다.
     # AWS SES verified identity 주소를 넣으면 boto3 기본 자격 체인으로 발송한다.
     payment_email_from: str = ""
     payment_email_region: str = "ap-northeast-2"
+    # 메일 호출 한 번의 상한. 재시도까지 합친 최악 시간이 worker lease 보다 길면 lease 가
+    # 먼저 풀려 다른 worker 가 같은 메일을 겹쳐 보낼 수 있다(부팅에서 검사한다).
+    payment_email_connect_timeout_seconds: float = Field(default=5.0, gt=0, allow_inf_nan=False)
+    payment_email_read_timeout_seconds: float = Field(default=15.0, gt=0, allow_inf_nan=False)
+    payment_email_max_attempts: int = Field(default=2, ge=1)
     # 앱이 흐름 기록을 보내는 `/api/v1/trace` 를 달지 여부. 인증 없이 받아 로그로만
     # 남기는 경로라, 필요 없는 환경에서는 끌 수 있게 둔다.
     trace_endpoint_enabled: bool = True
@@ -326,6 +376,10 @@ class Settings(BaseSettings):
     # https://<account_id>.r2.cloudflarestorage.com, region 은 auto).
     # file_store.key 가 상대 경로(`api-svc/...`)라 객체를 같은 키로 복사하면 DB 는 손댈 게 없다.
     aws_s3_endpoint_url: str = ""
+    # 스토리지 호출의 상한. 요청 경로에서 부르므로 boto 기본값(60초·60초)에 맡기지 않는다.
+    s3_connect_timeout_seconds: float = Field(default=5.0, gt=0, allow_inf_nan=False)
+    s3_read_timeout_seconds: float = Field(default=30.0, gt=0, allow_inf_nan=False)
+    s3_max_attempts: int = Field(default=3, ge=1)
     cdn_base_url: str = ""
     # 읽기 URL 을 만들 때 `file_store.key` 앞에서 떼어 낼 접두사.
     #
@@ -362,6 +416,14 @@ class Settings(BaseSettings):
     def portone_billing_enabled(self) -> bool:
         """정기결제도 단건 결제와 따로 켜진다 — 계약이 따로 돌기 때문이다."""
         return self.portone_enabled and bool(self.portone_billing_channel_key.strip())
+
+    @property
+    def apple_audiences(self) -> tuple[str, ...]:
+        return _comma_separated(self.apple_bundle_id)
+
+    @property
+    def kakao_allowed_redirect_uri_set(self) -> frozenset[str]:
+        return frozenset(_comma_separated(self.kakao_allowed_redirect_uris))
 
     @property
     def google_audiences(self) -> tuple[str, ...]:
@@ -546,6 +608,32 @@ class Settings(BaseSettings):
             raise ValueError(
                 "production Gemini use requires GEMINI_DATA_USE_MODE=paid"
             )
+        if self.jwt_refresh_ttl_days * 24 * 60 <= self.jwt_expire_minutes:
+            raise ValueError("JWT_REFRESH_TTL_DAYS must outlive JWT_EXPIRE_MINUTES")
+        if self.chat_rest_http_max_keepalive_connections > self.chat_rest_http_max_connections:
+            raise ValueError(
+                "CHAT_REST_HTTP_MAX_KEEPALIVE_CONNECTIONS must not exceed "
+                "CHAT_REST_HTTP_MAX_CONNECTIONS"
+            )
+        if self.portone_http_max_keepalive_connections > self.portone_http_max_connections:
+            raise ValueError(
+                "PORTONE_HTTP_MAX_KEEPALIVE_CONNECTIONS must not exceed "
+                "PORTONE_HTTP_MAX_CONNECTIONS"
+            )
+        if self.payment_worker_backoff_base_seconds > self.payment_worker_backoff_max_seconds:
+            raise ValueError(
+                "PAYMENT_WORKER_BACKOFF_BASE_SECONDS must not exceed "
+                "PAYMENT_WORKER_BACKOFF_MAX_SECONDS"
+            )
+        email_worst_case = self.payment_email_max_attempts * (
+            self.payment_email_connect_timeout_seconds
+            + self.payment_email_read_timeout_seconds
+        )
+        if email_worst_case >= self.payment_worker_lease_seconds:
+            raise ValueError(
+                "payment email attempts x (connect + read timeout) must stay below "
+                "PAYMENT_WORKER_LEASE_SECONDS"
+            )
         for phase_limit in (self.chat_stream_max_preparing_requests, self.chat_stream_max_active_streams):
             if phase_limit is not None and phase_limit > self.chat_stream_max_concurrent_streams:
                 raise ValueError("stream phase capacity exceeds total request capacity")
@@ -560,6 +648,13 @@ class Settings(BaseSettings):
 
         if not self.allowed_host_list:
             raise ValueError("ALLOWED_HOSTS must be set in production")
+
+        # 허용 목록이 없으면 클라이언트가 보낸 redirect_uri 를 그대로 카카오에 넘기게 된다.
+        if self.kakao_rest_api_key.strip() and not self.kakao_allowed_redirect_uri_set:
+            raise ValueError(
+                "KAKAO_ALLOWED_REDIRECT_URIS must be set in production when "
+                "KAKAO_REST_API_KEY is set"
+            )
 
         # 비우면 스토리지 직접 URL 로 폴백하는데, 버킷이 비공개면 API 는 200 에 그 URL 을
         # 담아 돌려주고 앱에서만 미디어가 403 으로 안 나온다. 부팅에서 잡는다.

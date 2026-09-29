@@ -37,7 +37,6 @@ router = APIRouter(
     prefix="/api/v1", tags=["conversation-suggestions"], route_class=_NoStoreRoute
 )
 _active = 0
-_MAX_ACTIVE = 32
 _PATH = "/conversations/{character_ref}/turns/{turn_id}/reply-suggestions"
 
 
@@ -72,7 +71,7 @@ async def _handle(
             return _error(422, "INVALID_REQUEST")
         except TimeoutError:
             return _error(408, "REQUEST_TIMEOUT")
-    if _active >= _MAX_ACTIVE:
+    if _active >= get_settings().chat_reply_suggestions_max_active:
         return _error(503, "SUGGESTIONS_CAPACITY_EXCEEDED")
     _active += 1
     try:

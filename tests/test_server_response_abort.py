@@ -153,7 +153,30 @@ def test_server_entrypoint_keeps_app_host_port_and_auto_defaults(monkeypatch):
     monkeypatch.setattr(server.uvicorn, "run", lambda *args, **kwargs: calls.append((args, kwargs)))
     server.main()
     assert calls == [(("app.main:app",), {"host": "0.0.0.0", "port": 8000,
-        "reload": False, "workers": None, "http": auto_protocol()})]
+        "reload": False, "workers": None, "http": auto_protocol(),
+        # uvicorn 자체 기본값과 같다 — 설정으로 뺐을 뿐 동작은 그대로다.
+        "proxy_headers": True, "forwarded_allow_ips": "127.0.0.1",
+        "timeout_keep_alive": 5})]
+
+
+def test_server_entrypoint_passes_proxy_settings(monkeypatch):
+    import sys
+    from app import server
+    from app.config import get_settings
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "server_proxy_headers", False)
+    monkeypatch.setattr(settings, "server_forwarded_allow_ips", "10.0.0.0/8")
+    monkeypatch.setattr(settings, "server_keep_alive_timeout_seconds", 75)
+    calls = []
+    monkeypatch.setattr(sys, "argv", ["app.server"])
+    monkeypatch.setattr(server.uvicorn, "run", lambda *args, **kwargs: calls.append(kwargs))
+
+    server.main()
+
+    assert calls[0]["proxy_headers"] is False
+    assert calls[0]["forwarded_allow_ips"] == "10.0.0.0/8"
+    assert calls[0]["timeout_keep_alive"] == 75
 
 
 def test_server_auto_falls_back_without_optional_parser(monkeypatch):

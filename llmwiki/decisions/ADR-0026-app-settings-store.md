@@ -13,6 +13,8 @@ tags:
   - "settings"
 applies_to:
   - "app/config.py"
+  - "app/services/auth/jwt_tokens.py"
+  - "app/services/auth/kakao_auth.py"
   - "app/services/app_settings.py"
   - "app/models/system/app_config.py"
   - "app/api/routes/system.py"
@@ -54,6 +56,23 @@ updated_at: "2026-09-29"
 - 운영에서 `AWS_S3_BUCKET` 이 있는데 `CDN_BASE_URL` 이 비면 부팅을 거절한다.
 - 소셜 로그인 대상(`GOOGLE_IOS_CLIENT_ID`, `APPLE_BUNDLE_ID`)은 코드 기본값이 없다. 비어 있으면 그 로그인 수단은 전부 거절된다.
 - `.env.example` 의 키 집합은 `Settings` 의 필드 집합과 같아야 한다. `tests/test_env_example_contract.py` 가 고정한다.
+- 운영에서 `KAKAO_REST_API_KEY` 가 있는데 `KAKAO_ALLOWED_REDIRECT_URIS` 가 비면 부팅을 거절한다. 웹 카카오 로그인은 클라이언트가 보낸 `redirect_uri` 를 이 목록과 대조한 뒤에만 카카오에 넘긴다.
+- `APPLE_BUNDLE_ID` 는 쉼표로 여럿 적는다. 앱 번들 id 와 웹 Services ID 가 다르기 때문이다.
+- 토큰의 `iss` 는 `JWT_ISSUER` 다. 앱 이름과 분리했으므로 이름을 바꿔도 토큰은 유효하다.
+- `/internal/capacity` 는 `INTERNAL_OPS_TOKEN` 이 있으면 그 값만 받는다. 비어 있으면 예전처럼 chat-svc 토큰을 받는다.
+
+## 값이 서로 묶인 환경 설정
+
+설정으로 뺀 값 가운데 몇은 다른 값과 부등식으로 묶여 있다. 부팅 검증이 고정한다.
+
+| 조건 | 어기면 생기는 일 |
+|---|---|
+| refresh 수명 > access 수명 | access 가 만료됐을 때 되살릴 refresh 가 이미 죽어 있다 |
+| 메일 시도 횟수 × (연결 + 읽기 상한) < `PAYMENT_WORKER_LEASE_SECONDS` | lease 가 먼저 풀려 다른 worker 가 같은 메일을 겹쳐 보낸다 |
+| keepalive 연결 수 ≤ 전체 연결 수(chat REST, PortOne) | 풀 설정이 성립하지 않는다 |
+| 결제 backoff base ≤ max | 첫 재시도부터 상한에 걸린다 |
+
+`CHAT_STREAM_IDLE_READ_TIMEOUT_SECONDS` 는 기본이 비어 있다(끝없이 기다린다). chat-svc 가 10초마다 keepalive 를 보내므로 채운다면 그보다 넉넉히 길게 둔다. 모든 스트림 구간에서 keepalive 가 끊기지 않는지는 아직 확인하지 않았으므로 기본값을 바꾸지 않았다.
 
 ## DB 정책 설정
 
@@ -89,7 +108,7 @@ updated_at: "2026-09-29"
 
 환경변수였던 `PHOTO_COOLDOWN_TURNS`, `HIDDEN_CHARACTER_IDS`, `CREDIT_BONUS_EXPIRE_DAYS` 는 migration 이 실행 시점의 환경변수 값을 먼저 읽어 옮긴다. 없을 때만 예전 코드 기본값을 넣는다. 그래서 **배포 env 에서 이 세 키를 지우는 것은 migration 이 돈 뒤여야 한다.**
 
-배포 전에 env 에 있어야 하는 키는 `GOOGLE_IOS_CLIENT_ID`, `APPLE_BUNDLE_ID`, `APP_ENV` 다. `APP_ENV` 는 환경마다 값이 달라 `deploy/roles.yaml` 에 고정하지 못한다. 인프라가 게시하는 사실에 환경 이름이 없기 때문이다.
+배포 전에 env 에 있어야 하는 키는 `GOOGLE_IOS_CLIENT_ID`, `APPLE_BUNDLE_ID`, `APP_ENV`, 그리고 카카오 웹 로그인을 쓰는 환경의 `KAKAO_ALLOWED_REDIRECT_URIS` 다. `APP_ENV` 는 환경마다 값이 달라 `deploy/roles.yaml` 에 고정하지 못한다. 인프라가 게시하는 사실에 환경 이름이 없기 때문이다.
 
 downgrade 는 새 행과 컬럼을 지운다. 운영자가 고친 값은 함께 사라진다.
 

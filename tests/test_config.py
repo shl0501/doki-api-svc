@@ -308,3 +308,71 @@ def test_product_policy_is_not_an_environment_setting():
         "credit_bonus_expire_days",
     ):
         assert name not in Settings.model_fields
+
+
+def test_refresh_token_must_outlive_the_access_token():
+    with pytest.raises(ValueError, match="JWT_REFRESH_TTL_DAYS"):
+        Settings(_env_file=None, debug=True, jwt_expire_minutes=60 * 24 * 14)
+
+    ok = Settings(_env_file=None, debug=True, jwt_refresh_ttl_days=30)
+    assert ok.jwt_refresh_ttl_days == 30
+
+
+def test_token_issuer_is_independent_of_the_app_name():
+    settings = Settings(_env_file=None, debug=True, app_name="renamed")
+
+    assert settings.jwt_issuer == "ping"
+
+
+def test_apple_audiences_accept_a_comma_separated_list():
+    settings = Settings(
+        _env_file=None,
+        debug=True,
+        apple_bundle_id=" com.example.app , com.example.web ,com.example.app",
+    )
+
+    assert settings.apple_audiences == ("com.example.app", "com.example.web")
+
+
+def test_production_requires_the_kakao_redirect_allow_list(monkeypatch):
+    monkeypatch.delenv("DEBUG", raising=False)
+
+    with pytest.raises(ValueError, match="KAKAO_ALLOWED_REDIRECT_URIS"):
+        Settings(**_production_settings(kakao_rest_api_key="rest-key"))
+
+    ok = Settings(
+        **_production_settings(
+            kakao_rest_api_key="rest-key",
+            kakao_allowed_redirect_uris="https://app.example.com/auth/kakao",
+        )
+    )
+    assert ok.kakao_allowed_redirect_uri_set == {"https://app.example.com/auth/kakao"}
+
+
+def test_payment_email_must_finish_inside_the_worker_lease():
+    """lease 가 먼저 풀리면 다른 worker 가 같은 메일을 겹쳐 보낸다."""
+    with pytest.raises(ValueError, match="PAYMENT_WORKER_LEASE_SECONDS"):
+        Settings(
+            _env_file=None,
+            debug=True,
+            payment_worker_lease_seconds=60,
+            payment_email_max_attempts=3,
+            payment_email_read_timeout_seconds=15,
+            payment_email_connect_timeout_seconds=5,
+        )
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"chat_rest_http_max_connections": 20, "chat_rest_http_max_keepalive_connections": 21},
+        {"portone_http_max_connections": 4, "portone_http_max_keepalive_connections": 5},
+        {
+            "payment_worker_backoff_base_seconds": 120,
+            "payment_worker_backoff_max_seconds": 60,
+        },
+    ],
+)
+def test_inconsistent_limits_fail_at_boot(overrides):
+    with pytest.raises(ValueError):
+        Settings(_env_file=None, debug=True, **overrides)
