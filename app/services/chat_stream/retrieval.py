@@ -11,6 +11,8 @@ from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.services.character.chat_svc_batch import MAX_BATCH_REFERENCES
+from app.services.common.retry_after import RETRY_AFTER_SECONDS
 from app.models.chatting.chat_stream_turn import ChatStreamTurn
 from app.models.chatting.chatting_history import ChattingHistory
 from app.services.character import chat_svc
@@ -71,7 +73,7 @@ def _unavailable(code: str = "CHAT_HISTORY_UNAVAILABLE") -> HTTPException:
     return HTTPException(
         status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
         detail={"code": code, "retryable": True},
-        headers={"Retry-After": "1"},
+        headers={"Retry-After": RETRY_AFTER_SECONDS},
     )
 
 
@@ -306,7 +308,7 @@ async def refresh_for_dispatch(session_factory, *, turn_id: str) -> None:
             raise HTTPException(
                 status_code=409,
                 detail={"code": "GENERATION_IN_PROGRESS", "retryable": True},
-                headers={"Retry-After": "1"},
+                headers={"Retry-After": RETRY_AFTER_SECONDS},
             )
         frame, occurred_at, execution_mode = terminal
         if (
@@ -773,8 +775,8 @@ async def hydrate_history_page(
     request_count = 0
     try:
         async with asyncio.timeout_at(deadline):
-            for offset in range(0, len(references), 20):
-                chunk = references[offset : offset + 20]
+            for offset in range(0, len(references), MAX_BATCH_REFERENCES):
+                chunk = references[offset : offset + MAX_BATCH_REFERENCES]
                 remaining = deadline - asyncio.get_running_loop().time()
                 if remaining <= 0:
                     raise TimeoutError

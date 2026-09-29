@@ -14,15 +14,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.member.member import Member
 from app.models.chatting.video_chatting import VideoChatting
+from app.services import app_settings
 
-#: 게스트가 걸 수 있는 통화 수. 한 통화가 10턴이라 캐릭터가 어떤지 알기에는 충분하다.
-GUEST_CALL_LIMIT = 3
-#: 게스트가 볼 수 있는 쇼츠 수.
-#:
-#: 서버는 이 값으로 목록을 자르지 않는다 — 목록은 다 주고, 펼쳐서 본 편을 앱이 센다
-#: (iOS `GuestShortsGate.limit`). 여기 값은 그 정책을 한곳에 적어 두기 위한 것이고,
-#: 서버가 다시 강제하게 될 때(예: 재생 URL 발급 제한) 쓸 자리다.
-GUEST_SHORTS_LIMIT = 3
+
+async def call_limit(db: AsyncSession) -> int:
+    """게스트가 걸 수 있는 통화 수(`guest.call_limit`).
+
+    쇼츠 한도(`guest.shorts_limit`)는 서버가 세지 않는다 — 목록은 다 주고, 펼쳐서 본
+    편을 앱이 센다. 두 값 모두 `GET /api/v1/app/config` 로 앱에 내려간다.
+    """
+    return await app_settings.get(db, app_settings.GUEST_CALL_LIMIT)
 
 
 async def is_guest(db: AsyncSession, member_id: int | None) -> bool:

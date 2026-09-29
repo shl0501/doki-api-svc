@@ -1,4 +1,4 @@
-"""dokilabs の日本語向けグローバル法的文書。
+"""日本語向けグローバル法的文書。
 
 韓国で運営される同一サービスについて、韓国語の基準文書と同じ機能・処理を
 日本語で説明する。特定国の強行法規を置き換えるものではなく、必要になった場合は
@@ -37,20 +37,15 @@ def _seller(settings: Settings) -> str:
 
 
 def _ai_processors(settings: Settings) -> str:
-    providers = {
-        settings.chat_llm_provider,
-        settings.planner_llm_provider if settings.planner_enabled else "stub",
-        settings.clip_pick_llm_provider if settings.clip_pick_enabled else "stub",
-        "openai",  # マイク音声の文字起こし
-    }
-    if settings.tts_enabled:
-        providers.add("openai")
+    # 一覧は LEGAL_AI_PROVIDERS が決める。このサービス自身の呼び出し設定からは導かない。
+    providers = set(settings.legal_ai_provider_names)
 
     rows: list[str] = []
     if "gemini" in providers:
         rows.append(
             "- Google LLC（米国およびグローバル処理施設）：会話入力、必要な会話文脈、"
-            "AI出力および安全性シグナル／応答生成・安全性確認／利用時に暗号化通信で随時移転／"
+            "AI出力および安全性シグナル／応答生成・安全性確認、会話の評価と返信候補の生成、"
+            "コンテンツ選択、音声合成のための感情分類／利用時に暗号化通信で随時移転／"
             "有料APIでは不正利用監視データを最大55日保持する場合があり、当社が別途選択しない限り"
             "Googleのモデル改善には使用されません。"
         )
@@ -65,6 +60,27 @@ def _ai_processors(settings: Settings) -> str:
             "応答・音声生成、コンテンツ選択／利用時に暗号化通信で随時移転／当社は文字起こし後の"
             "原音声を保存せず、API事業者の不正利用監視ログは原則最大30日保持される場合があります。"
             "別途オプトインしない限りAPIデータはモデル学習に使用されません。"
+        )
+    if "fish" in providers:
+        if settings.fish_data_use_mode == "paid":
+            rows.append(
+                "- Hanabi AI Inc.（Fish Audio API 有料プラン、米国）：AI応答文／キャラクター音声の合成／"
+                "利用時に暗号化通信で随時移転／有料プランでは合成リクエストの内容は保持されません"
+                "（お問い合わせ：support@fish.audio）。"
+            )
+        else:
+            rows.append(
+                "- Hanabi AI Inc.（Fish Audio API 無料モデル、米国）：AI応答文／キャラクター音声の合成／"
+                "利用時に暗号化通信で随時移転／Fish Audioのポリシーに定める期間保持され、"
+                "同社のサービスおよびAIモデルの改善に利用される場合があります。"
+                "本番サービスではこのモードを使用しません（お問い合わせ：support@fish.audio）。"
+            )
+    if "langfuse" in providers:
+        rows.append(
+            "- ClickHouse, Inc.（Langfuse Cloud、日本・東京リージョンのAmazon Web Services施設）："
+            "会話入力、必要な会話文脈およびAI出力／AI応答の品質確認と障害分析のための処理記録／"
+            "利用時に暗号化通信で随時移転／当社が削除するか契約が終了するまで保持され、"
+            "契約終了後1か月以内に削除されます（お問い合わせ：privacy@clickhouse.com）。"
         )
     if "solar" in providers:
         rows.append(
@@ -82,14 +98,15 @@ def build_japanese_documents(
         raise ValueError("法的表示に必要な情報がありません: " + ", ".join(missing))
 
     company = _company(settings)
+    service = settings.service_display_name
     seller = _seller(settings)
     processors = _ai_processors(settings)
     effective = f"{effective_at.year}年{effective_at.month}月{effective_at.day}日"
 
-    terms = f"""dokilabs 利用規約
+    terms = f"""{service} 利用規約
 
 第1条（目的および運営者）
-本規約は、{company}が提供するAIキャラクター会話サービス「dokilabs」および関連機能の利用条件を定めます。
+本規約は、{company}が提供するAIキャラクター会話サービス「{service}」および関連機能の利用条件を定めます。
 
 第2条（生成AIに関する表示）
 1. 本サービスの会話、音声、画像、動画、推薦および関係ステージ機能には生成AIが使用されます。
@@ -133,9 +150,9 @@ def build_japanese_documents(
 
 施行日：{effective}"""
 
-    privacy = f"""dokilabs プライバシーポリシー
+    privacy = f"""{service} プライバシーポリシー
 
-{company}は、次のとおり個人情報を取り扱います。
+{company}は、{service}サービスの提供にあたり、次のとおり個人情報を取り扱います。
 
 1. 取り扱う情報、目的および保存期間
 - アカウント・認証：ソーシャルログイン事業者と識別子、提供されたメール、ニックネーム、生年月日、任意の性別、優先言語、登録・ログイン日時、アカウント状態／認証、年齢確認、多言語表示／退会まで。
@@ -257,8 +274,12 @@ def build_japanese_documents(
 
     common = {"locale": "ja-JP", "jurisdiction": "GLOBAL"}
     return (
-        LegalDocument("terms_of_service", 2, "利用規約", terms, True, **common),
-        LegalDocument("privacy_policy", 1, "プライバシーポリシー", privacy, False, **common),
+        LegalDocument(
+            "terms_of_service", 3, "利用規約", terms, True, consent_version=3, **common
+        ),
+        LegalDocument(
+            "privacy_policy", 2, "プライバシーポリシー", privacy, False, consent_version=3, **common
+        ),
         LegalDocument(
             "privacy_consent", 1, "個人情報の収集・利用への同意", privacy_consent, True, **common
         ),

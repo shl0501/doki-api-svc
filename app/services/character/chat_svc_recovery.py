@@ -1,6 +1,7 @@
 """Bounded exact-attempt receipt recovery when the terminal cursor is unknown."""
 import json
 
+from app.services.character import chat_svc_limits as limits
 from app.services.character.chat_svc_events import RunEventV1
 from app.services.character.chat_svc_lifecycle import LifecycleTransportError, _request
 
@@ -24,7 +25,7 @@ def validate_reference(ref):
 
 
 async def recover_generations(references):
-    if not 1 <= len(references) <= 20:
+    if not 1 <= len(references) <= limits.MAX_BATCH_ITEMS:
         raise ValueError('recovery batch must contain 1..20 references')
     for ref in references:
         validate_reference(ref)
@@ -32,10 +33,10 @@ async def recover_generations(references):
     if len(set(encoded)) != len(encoded):
         raise ValueError('duplicate recovery reference')
     body = {'references': references}
-    if len(json.dumps(body, ensure_ascii=False).encode()) > 16*1024:
+    if len(json.dumps(body, ensure_ascii=False).encode()) > limits.MAX_ITEM_BYTES:
         raise ValueError('recovery request too large')
     try:
-        response = await _request('/internal/generations:recover', body, max_bytes=384*1024)
+        response = await _request('/internal/generations:recover', body, max_bytes=limits.MAX_RESPONSE_BYTES)
         items = response.get('results')
         if set(response) != {'results'} or not isinstance(items, list) or len(items) != len(references):
             raise ValueError('invalid recovery envelope')

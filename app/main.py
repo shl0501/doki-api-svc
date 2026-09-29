@@ -68,8 +68,10 @@ async def lifespan(app: FastAPI):
     # 기본은 꺼져 있다 — 켜려면 EVENT_LOG_ENABLED=true.
     if settings.event_log_enabled:
         events.start()
-    # AI 판단을 메모리 링 버퍼에 담는다. 개발용 페이지가 이걸 읽는다.
-    ai_log.install()
+    # AI 판단을 메모리 링 버퍼에 담는다. 읽는 쪽(개발용 페이지)이 DEBUG 에서만 열리므로
+    # 담는 쪽도 그때만 켠다 — 운영 프로세스가 대사를 메모리에 쌓아 둘 이유가 없다.
+    if settings.debug:
+        ai_log.install()
     # 접수 단계 계측. 요청 경로는 유한한 링 버퍼에만 쓰고, 파일 쓰기는 종료 시 한 번이다.
     admission_phases.install(engine)
     # 명령 단계 계측. 같은 규칙을 따르며 pool checkout/checkin 을 직접 관측한다.
@@ -98,7 +100,10 @@ async def lifespan(app: FastAPI):
     if settings.portone_enabled:
         portone_client = httpx.AsyncClient(
             timeout=settings.portone_timeout_seconds,
-            limits=httpx.Limits(max_connections=10, max_keepalive_connections=5),
+            limits=httpx.Limits(
+                max_connections=settings.portone_http_max_connections,
+                max_keepalive_connections=settings.portone_http_max_keepalive_connections,
+            ),
         )
     app.state.portone_http = portone_client
     if settings.commerce_ready and settings.payment_worker_enabled:
@@ -115,7 +120,7 @@ async def lifespan(app: FastAPI):
         install_budgets(app.state.capacity_budgets)
         rest_client = httpx.AsyncClient(
             timeout=settings.chat_svc_timeout_seconds,
-            limits=httpx.Limits(max_connections=settings.chat_rest_http_max_connections, max_keepalive_connections=min(10, settings.chat_rest_http_max_connections)),
+            limits=httpx.Limits(max_connections=settings.chat_rest_http_max_connections, max_keepalive_connections=settings.chat_rest_http_max_keepalive_connections),
         )
         chat_svc.set_transport(ChatSvcRest(rest_client, settings))
         # 커밋된 턴의 저장된 음성 재생은 같은 REST 풀(chat-svc 와 공유)로 voice-svc 를 부른다. 캐시하지
@@ -140,7 +145,10 @@ async def lifespan(app: FastAPI):
                     max_connections=settings.chat_stream_http_max_connections,
                     max_keepalive_connections=settings.chat_stream_http_max_keepalive_connections,
                 ),
-                timeout=httpx.Timeout(settings.chat_svc_turn_timeout_seconds, read=None),
+                timeout=httpx.Timeout(
+                    settings.chat_svc_turn_timeout_seconds,
+                    read=settings.chat_stream_idle_read_timeout_seconds,
+                ),
             )
             upstream = ChatSvcUpstream(client, settings)
             capacity = StreamCapacity(
@@ -223,6 +231,9 @@ def create_app() -> FastAPI:
         app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.allowed_host_list)
 
     if settings.cors_origin_list:
+        # 헤더 목록은 web_main 과 일부러 다르다. 프로세스마다 실제로 받는 헤더만 허용한다 —
+        # Last-Event-ID 는 대화 스트림 재수신이, X-Client-Platform 은 웹 전용 콘텐츠
+        # 판정(ClientPlatformMiddleware)이 읽고, 둘 다 이 프로세스에만 있다.
         app.add_middleware(
             CORSMiddleware,
             allow_origins=settings.cors_origin_list,

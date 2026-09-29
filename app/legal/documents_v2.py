@@ -1,7 +1,10 @@
 """2026 운영 약관 묶음.
 
-문서는 실행 중 동적으로 바뀌지 않는다. 게시 스크립트가 그 시점의 사업자 정보와
-실제 AI 공급자 설정을 본문에 렌더링해 DB의 불변 버전 행으로 저장한다.
+문서는 실행 중 동적으로 바뀌지 않는다. 게시 스크립트가 그 시점의 사업자 정보, 서비스
+이름과 AI 처리업체 목록(`LEGAL_AI_PROVIDERS`)을 본문에 렌더링해 불변 버전으로 고정한다.
+
+회사와 서비스는 이름이 다르다. 회사는 `LEGAL_COMPANY_NAME`, 서비스는
+`SERVICE_DISPLAY_NAME` 이다.
 """
 
 from __future__ import annotations
@@ -21,6 +24,9 @@ class LegalDocument:
     is_required: bool
     locale: str = "ko-KR"
     jurisdiction: str = "KR"
+    #: 회원 동의 판정에 쓰는 묶음 버전. 필수 문서의 이 값이 오르면 전 회원이 다시 동의한다.
+    #: 본문이 바뀌지 않은 문서는 올리지 않는다 — 동결된 파일과 달라져 게시가 막힌다.
+    consent_version: int = 2
 
 
 def _company(settings: Settings) -> str:
@@ -31,22 +37,20 @@ def _company(settings: Settings) -> str:
 
 
 def _ai_processors(settings: Settings) -> str:
-    providers = {
-        settings.chat_llm_provider,
-        settings.planner_llm_provider if settings.planner_enabled else "stub",
-        settings.clip_pick_llm_provider if settings.clip_pick_enabled else "stub",
-    }
-    if settings.tts_enabled:
-        providers.add("openai")
-    # 받아쓰기는 TTS/대화 모델 선택과 무관하게 OpenAI Transcriptions API 를 쓴다.
-    providers.add("openai")
+    """이용자의 대화·음성이 넘어가는 외부 AI 처리업체.
+
+    목록은 `LEGAL_AI_PROVIDERS` 가 정한다. 이 서비스의 호출 설정에서 유도하지 않는다 —
+    대사·음성·받아쓰기는 다른 서비스가 만들어서 여기 설정만으로는 알 수 없다.
+    """
+    providers = set(settings.legal_ai_provider_names)
 
     rows: list[str] = []
     if "gemini" in providers:
         if settings.gemini_data_use_mode == "paid":
             rows.append(
                 "- Google LLC (Gemini Developer API 유료 서비스, 미국 및 Google의 글로벌 처리시설): "
-                "대화 입력·필요한 대화 문맥·AI 응답과 안전 필터 정보 / 응답 생성·안전성 점검 / "
+                "대화 입력·필요한 대화 문맥·AI 응답과 안전 필터 정보 / 응답 생성·안전성 점검, "
+                "대화 평가와 추천 답변 생성, 콘텐츠 선택, 음성 합성을 위한 감정 분류 / "
                 "서비스 이용 시 암호화 통신으로 수시 이전 / 남용 방지 목적으로 최대 55일 보관, "
                 "회사가 별도로 공유를 선택하지 않는 한 Google 제품 개선·모델 학습에 사용하지 않음 "
                 "(문의: https://support.google.com/policies/contact/general_privacy_form)"
@@ -74,6 +78,27 @@ def _ai_processors(settings: Settings) -> str:
             "방지 로그는 기본 최대 30일 보관 / 별도 옵트인 없이는 모델 학습에 사용하지 않음 "
             "(문의: privacy@openai.com)"
         )
+    if "fish" in providers:
+        if settings.fish_data_use_mode == "paid":
+            rows.append(
+                "- Hanabi AI Inc. (Fish Audio API 유료 플랜, 미국): AI 응답 문장 / 캐릭터 음성 합성 / "
+                "서비스 이용 시 암호화 통신으로 수시 이전 / 유료 플랜에서는 합성 요청 내용을 "
+                "보관하지 않음 (문의: support@fish.audio)"
+            )
+        else:
+            rows.append(
+                "- Hanabi AI Inc. (Fish Audio API 무료 모델, 미국): AI 응답 문장 / 캐릭터 음성 합성 / "
+                "서비스 이용 시 암호화 통신으로 수시 이전 / Fish Audio 정책에 따른 기간 동안 "
+                "보관되며, Fish Audio의 서비스와 AI 모델 개선에 이용될 수 있음 "
+                "(운영 서비스에서는 이 모드를 사용할 수 없음, 문의: support@fish.audio)"
+            )
+    if "langfuse" in providers:
+        rows.append(
+            "- ClickHouse, Inc. (Langfuse Cloud, 일본 도쿄 리전의 Amazon Web Services 시설): "
+            "대화 입력·필요한 대화 문맥·AI 응답 / AI 응답 품질 점검과 장애 분석을 위한 처리 기록 / "
+            "서비스 이용 시 암호화 통신으로 수시 이전 / 회사가 삭제하거나 계약이 끝날 때까지 "
+            "보관하고 계약 종료 후 1개월 이내 삭제 (문의: privacy@clickhouse.com)"
+        )
     if "solar" in providers:
         rows.append(
             "- 업스테이지 주식회사 (Solar API, 대한민국): 대화 입력·대화 문맥·AI 응답, "
@@ -89,6 +114,7 @@ def build_documents(settings: Settings, effective_at: date) -> tuple[LegalDocume
     if missing:
         raise ValueError("운영 법정정보가 비어 있습니다: " + ", ".join(missing))
     company = _company(settings)
+    service = settings.service_display_name
     # strftime 의 %-m 은 glibc 확장이라 Windows 에서 ValueError 다. 출력은 같다.
     effective = f"{effective_at.year}년 {effective_at.month}월 {effective_at.day}일"
     processors = _ai_processors(settings)
@@ -109,7 +135,7 @@ def build_documents(settings: Settings, effective_at: date) -> tuple[LegalDocume
     terms = f"""서비스 이용약관
 
 제1조 (목적)
-이 약관은 {company}가 제공하는 dokilabs AI 캐릭터 대화 서비스와 부가 서비스의 이용 조건, 회사와 회원의 권리·의무 및 책임을 정합니다.
+이 약관은 {company}가 제공하는 {service} AI 캐릭터 대화 서비스(이하 ‘서비스’)와 부가 서비스의 이용 조건, 회사와 회원의 권리·의무 및 책임을 정합니다.
 
 제2조 (생성형 인공지능 고지)
 1. 서비스의 대화, 음성, 이미지, 영상 등에는 생성형 인공지능이 사용됩니다.
@@ -192,7 +218,7 @@ def build_documents(settings: Settings, effective_at: date) -> tuple[LegalDocume
 
     privacy_policy = f"""개인정보처리방침
 
-{company}는 개인정보 보호법 등 관계 법령에 따라 다음과 같이 개인정보를 처리합니다.
+{company}는 {service} 서비스를 제공하면서 개인정보 보호법 등 관계 법령에 따라 다음과 같이 개인정보를 처리합니다.
 
 1. 처리 목적·항목·보유기간
 - 가입·인증·회원관리: 소셜 로그인 제공자, 소셜 계정 식별자, 제공자가 전달한 이메일, 닉네임, 생년월일, 선택한 성별·선호 언어, 가입·최근 로그인 일시와 계정 상태 / 가입자 식별, 연령 확인, 로그인과 다국어 서비스 제공 / 회원 탈퇴 시까지
@@ -216,7 +242,7 @@ def build_documents(settings: Settings, effective_at: date) -> tuple[LegalDocume
 - Apple Inc.(미국 등): Apple 계정 토큰과 거래 식별정보 / Apple 로그인·App Store 결제 / 이용자가 기능을 선택할 때 암호화 통신으로 이전 / Apple 정책과 법정 기간. 문의: https://www.apple.com/legal/privacy/contact/
 - 주식회사 포트원 및 결제·본인확인 제공사: 주문·결제 정보 또는 본인확인 요청·결과 / 결제창 연동, 거래 검증, 휴대폰 본인확인 / 이용자가 기능을 선택할 때 처리 / 관계 법령 및 각 사업자 정책에 따른 기간
 
-AI 기능에 사용되는 처리업체는 게시 시점 서버 설정을 기준으로 다음과 같습니다.
+AI 기능에 사용되는 처리업체는 이 방침의 게시 시점을 기준으로 다음과 같습니다.
 {processors}
 
 국외 이전은 해당 로그인·푸시·분석·AI 기능 제공에 필요합니다. 이용자는 앱 알림·분석 권한 또는 해당 기능 이용을 중단하고 {settings.privacy_officer_email}로 이전 거부를 요청할 수 있습니다. 다만 필수 AI 처리 이전을 거부하면 AI 대화·통화 기능을 제공할 수 없습니다. 회사는 수탁자·국가·목적·항목·보유기간이 실질적으로 바뀌면 시행 전에 이 방침을 개정합니다.
@@ -405,8 +431,14 @@ Firebase Analytics는 화면·버튼·통화·쇼츠·결제 이용 이벤트를
 문의: {settings.privacy_officer_email}"""
 
     return (
-        LegalDocument("terms_of_service", 2, "서비스 이용약관", terms, True),
-        LegalDocument("privacy_policy", 1, "개인정보처리방침", privacy_policy, False),
+        # v3·v2: 서비스 이름을 회사명과 분리하고(Ping), AI 처리업체 목록을 실제로 쓰는
+        # 업체로 고쳤다. 국외 이전 수탁자가 바뀌었으므로 다시 동의를 받는다.
+        LegalDocument(
+            "terms_of_service", 3, "서비스 이용약관", terms, True, consent_version=3
+        ),
+        LegalDocument(
+            "privacy_policy", 2, "개인정보처리방침", privacy_policy, False, consent_version=3
+        ),
         LegalDocument(
             "privacy_consent", 1, "개인정보 수집·이용 동의", privacy_consent, True
         ),

@@ -3,6 +3,7 @@ from typing import Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.models.member.ui_locale import UI_LOCALE_PATTERN
 from app.models.member.content_locale import ContentLocale
 
 
@@ -21,7 +22,7 @@ class MeResponse(BaseModel):
 class PreferencesUpdateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    preferred_locale: str = Field(pattern="^(ko-KR|en-US|ja-JP)$")
+    preferred_locale: str = Field(pattern=UI_LOCALE_PATTERN)
 
 
 class PreferencesResponse(BaseModel):

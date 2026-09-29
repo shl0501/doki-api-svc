@@ -3,13 +3,12 @@ from __future__ import annotations
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import get_settings
 from app.models.character.character import Character
 from app.models.character.character_media import CharacterMedia, ProfileUsage
 from app.models.character.character_swipe import CharacterSwipe
 from app.models.media.file_store import FileStore
 from app.models.media.media import Media
-from app.services import storage
+from app.services import app_settings, storage
 from app.services.common.cursor import encode_cursor
 from app.services.content_access import audience_filter
 from app.services.media.tags import tags_for_media_ids
@@ -78,11 +77,14 @@ async def list_explore(
     has_video = select(CharacterMedia.character_id).where(
         CharacterMedia.usage_type == ProfileUsage.EXPLORE_VIDEO
     )
+    # 내린 캐릭터(`is_active`)는 탐색 영상이 남아 있어도 나오지 않는다. 목록·쇼츠와 같다.
     stmt = select(Character).where(
-        Character.id.in_(has_video), audience_filter(adult=adult)
+        Character.id.in_(has_video),
+        Character.is_active.is_(True),
+        audience_filter(adult=adult),
     )
-    # 목록에서 감춘 캐릭터는 탐색에도 안 나온다(HIDDEN_CHARACTER_IDS).
-    hidden = get_settings().hidden_character_id_set
+    # 목록에서 감춘 캐릭터는 탐색에도 안 나온다(`character.hidden_ids`).
+    hidden = await app_settings.get(db, app_settings.HIDDEN_CHARACTER_IDS)
     if hidden:
         stmt = stmt.where(Character.id.notin_(hidden))
     # 회원이 차단한 캐릭터도 탐색에서 뺀다.

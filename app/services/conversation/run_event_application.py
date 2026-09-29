@@ -6,6 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
+from app.services.common import worker_timing as timing
 from app.models import Character, ChatRunFinalization, ChatStreamTurn, ChattingHistory
 from app.models.chatting.chat_run_event_receipt import ChatRunEventReceipt as Receipt
 from app.services.character.chat_svc_events import RunEventV1
@@ -53,7 +54,7 @@ async def apply_run_event(db, event: RunEventV1) -> ApplyOutcome:
     def finish(outcome, code):
         receipt.state = outcome.value
         receipt.error_code = code
-        receipt.next_due = now + timedelta(seconds=5)
+        receipt.next_due = now + timedelta(seconds=timing.RECEIPT_RETRY_SECONDS)
         return outcome
 
     if hint is None:
@@ -192,7 +193,7 @@ async def _apply_assessment_chip(db, hint, data, receipt, *, now) -> ApplyOutcom
     def quarantine(code):
         receipt.state = 'quarantined'
         receipt.error_code = code
-        receipt.next_due = now + timedelta(seconds=5)
+        receipt.next_due = now + timedelta(seconds=timing.RECEIPT_RETRY_SECONDS)
         return ApplyOutcome.QUARANTINED
 
     async def complete(outcome):

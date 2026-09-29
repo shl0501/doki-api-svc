@@ -298,7 +298,7 @@ migration `061_chat_history_refs`를 새 API 코드보다 먼저 적용한다. �
 
 취소 시 DB 정리를 기다리는 경로에는 유한한 DB 제한을 전제로 둔다. PostgreSQL 풀 획득·연결·SQL·잠금·클라이언트 명령 시간을 앱 엔진에서 직접 설정하고, 정산의 개별 DB 명령·세션 전체·정리에도 제한을 적용한다. 기존 DB 풀 크기 5개와 추가 연결 10개는 늘리지 않는다. 시도 제한은 249.75초를 유지하며, claim 커밋·취소 drain·재시도 기록·정리까지 포함한 기본 lease는 402.75초다. 이 값의 계산식과 설정 관계는 API Capacity Runtime에서 관리한다. 실제 PostgreSQL 시간 초과 검사는 명시적인 별도 검증 DB에서 수행한다.
 
-클립 후보와 맥락은 짧은 트랜잭션에서 읽고 제공자 호출 전에 DB 연결을 반환한다. 실제 SDK의 분류·planner 및 클립 호출은 공유 동시성 제한을 적용한다. RPM·TPM은 확인된 운영 할당량을 요구하며 기본 shadow는 할당량을 지어내지 않는다. 강제 적용 시 명시적인 출력 상한을 예약하고 `max_completion_tokens`로 전달한다. 프롬프트·모델·콘텐츠는 변경하지 않는다.
+클립 후보와 맥락은 짧은 트랜잭션에서 읽고 제공자 호출 전에 DB 연결을 반환한다. 실제 SDK의 클립 호출은 공유 동시성 제한을 적용한다(분류·planner 호출은 2026-09-29에 지웠다). RPM·TPM은 확인된 운영 할당량을 요구하며 기본 shadow는 할당량을 지어내지 않는다. 강제 적용 시 명시적인 출력 상한을 예약하고 `max_completion_tokens`로 전달한다. 프롬프트·모델·콘텐츠는 변경하지 않는다.
 
 Chat의 새 용량 오류는 `503 ASSESSMENT_CAPACITY_EXCEEDED`, `retryable=true`, 1초 이상의 `Retry-After`를 공개 HTTP 경계까지 보존한다. 기존 `ASSESSMENT_BACKLOG`도 유지한다. 자세한 설정·제공자 할당량 검증·검증 범위는 [API Capacity Runtime](../../docs/api-capacity.md)에 기록한다.
 

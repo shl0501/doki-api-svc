@@ -4,11 +4,13 @@
   uv run python -m scripts.publish_legal_v2 --effective-date 2026-09-15 --dry-run
   uv run python -m scripts.publish_legal_v2 --effective-date 2026-09-15
 
-본문은 실행 시점의 사업자 정보와 AI 공급자 설정(Settings)으로 렌더링된다. 같은 "v2" 가
+본문은 실행 시점의 사업자 정보, 서비스 이름, AI 처리업체 목록(Settings)으로 렌더링된다. 같은 "v2" 가
 환경마다 다른 글이 되면 불변 버전이 아니므로, 렌더 결과를 파일로 고정해 커밋하고 게시는
 `python -m scripts.seed load` 가 어느 환경에서든 같은 파일로 한다.
 
 이미 동결된 버전 파일과 내용이 다르면 중단한다 — 파일을 고치지 말고 버전을 올린다.
+일부 문서만 개정할 때 나머지 문서는 예전 시행일 그대로 남는다. 그래서 이미 동결된 문서는
+**그 문서의 시행일로** 다시 렌더링해 비교한다. 요청한 시행일은 새로 쓰는 문서에만 붙는다.
 구형 통합 문서(privacy v1)는 새 문서의 시행일로 노출을 끝낸다(retired_at). 지우지 않는다.
 """
 
@@ -22,7 +24,7 @@ from pathlib import Path
 from app.config import Settings, get_settings
 from app.legal.documents_en import build_english_documents
 from app.legal.documents_ja import build_japanese_documents
-from app.legal.documents_v2 import build_documents
+from app.legal.documents_v2 import LegalDocument, build_documents
 from scripts.seed import (
     DEFAULT_TERMS_DIR,
     TermsSeed,
@@ -31,7 +33,6 @@ from scripts.seed import (
     render_terms_file,
 )
 
-CONSENT_VERSION = 2
 LEGACY_PRIVACY_KEY = "privacy"
 #: 코드 기본값 그대로면 "이 값이 맞다" 는 확인 없이는 법적 문서에 박지 않는다.
 IDENTITY_FIELDS = (
@@ -41,14 +42,11 @@ IDENTITY_FIELDS = (
     "privacy_officer_name",
     "privacy_officer_email",
 )
-PROVIDER_FIELDS = (
-    "chat_llm_provider",
-    "planner_llm_provider",
-    "planner_enabled",
-    "clip_pick_llm_provider",
-    "clip_pick_enabled",
-    "tts_enabled",
+RENDERED_FIELDS = (
+    "service_display_name",
+    "legal_ai_providers",
     "gemini_data_use_mode",
+    "fish_data_use_mode",
 )
 
 
@@ -66,6 +64,29 @@ def _write(path: Path, doc: TermsSeed) -> None:
         handle.write(render_terms_file(doc))
 
 
+def _render(settings: Settings, effective_at: date) -> tuple[LegalDocument, ...]:
+    return (
+        *build_documents(settings, effective_at),
+        *build_english_documents(settings, effective_at),
+        *build_japanese_documents(settings, effective_at),
+    )
+
+
+def _seed(item: LegalDocument, effective_at: date) -> TermsSeed:
+    return TermsSeed(
+        doc_key=item.doc_key,
+        version=item.version,
+        consent_version=item.consent_version,
+        title=item.title,
+        body=item.body,
+        is_required=item.is_required,
+        effective_at=effective_at,
+        retired_at=None,
+        locale=item.locale,
+        jurisdiction=item.jurisdiction,
+    )
+
+
 def publish(
     out_dir: Path,
     *,
@@ -75,20 +96,29 @@ def publish(
     allow_placeholder_identity: bool = False,
 ) -> tuple[int, int]:
     """반환: (새로 쓴 파일 수, 이미 같은 내용으로 있던 파일 수). dry_run 이면 쓰지 않는다."""
-    documents = (
-        *build_documents(settings, effective_at),
-        *build_english_documents(settings, effective_at),
-        *build_japanese_documents(settings, effective_at),
-    )
-    active_providers = {
-        settings.chat_llm_provider,
-        settings.planner_llm_provider if settings.planner_enabled else "stub",
-        settings.clip_pick_llm_provider if settings.clip_pick_enabled else "stub",
-    }
-    if "gemini" in active_providers and settings.gemini_data_use_mode != "paid":
+    rendered: dict[date, dict[tuple[str, int, str, str], TermsSeed]] = {}
+
+    def at(day: date) -> dict[tuple[str, int, str, str], TermsSeed]:
+        if day not in rendered:
+            seeds = (_seed(item, day) for item in _render(settings, day))
+            rendered[day] = {seed.key: seed for seed in seeds}
+        return rendered[day]
+
+    if (
+        "gemini" in settings.legal_ai_provider_names
+        and settings.gemini_data_use_mode != "paid"
+    ):
         raise RuntimeError(
             "운영 약관은 무료 Gemini 데이터 이용 조건으로 게시할 수 없습니다. "
             "Cloud Billing 연결을 확인하고 GEMINI_DATA_USE_MODE=paid 로 설정하세요."
+        )
+    if (
+        "fish" in settings.legal_ai_provider_names
+        and settings.fish_data_use_mode != "paid"
+    ):
+        raise RuntimeError(
+            "운영 약관은 무료 Fish Audio 데이터 이용 조건으로 게시할 수 없습니다. "
+            "voice-svc 가 유료 플랜의 모델을 쓰는지 확인하고 FISH_DATA_USE_MODE=paid 로 설정하세요."
         )
     placeholders = placeholder_identity_fields(settings)
     if placeholders and not allow_placeholder_identity:
@@ -100,31 +130,20 @@ def publish(
     print("사업자 정보(본문에 고정됨):")
     for line in settings.company_info.splitlines():
         print(f"  {line}")
-    print("AI 공급자 설정(개인정보처리방침의 국외 처리자 목록을 정함):")
-    for name in PROVIDER_FIELDS:
+    print("서비스 이름과 AI 처리업체(본문에 고정됨):")
+    for name in RENDERED_FIELDS:
         print(f"  {name.upper()}={getattr(settings, name)}")
 
     pending: list[tuple[Path, TermsSeed]] = []
     written = unchanged = 0
-    for item in documents:
-        doc = TermsSeed(
-            doc_key=item.doc_key,
-            version=item.version,
-            consent_version=CONSENT_VERSION,
-            title=item.title,
-            body=item.body,
-            is_required=item.is_required,
-            effective_at=effective_at,
-            retired_at=None,
-            locale=item.locale,
-            jurisdiction=item.jurisdiction,
-        )
+    for doc in at(effective_at).values():
         label = f"{doc.doc_key} v{doc.version} {doc.locale}/{doc.jurisdiction}"
         path = out_dir / doc.filename
         if path.exists():
             existing = parse_terms_file(path)
+            # 동결된 문서는 그 문서의 시행일로 다시 렌더링해 비교한다(본문에 시행일이 들어간다).
             # 나중에 다음 버전이 노출을 끝냈을 수 있으므로 retired_at 은 비교하지 않는다.
-            if replace(existing, retired_at=None) != doc:
+            if replace(existing, retired_at=None) != at(existing.effective_at)[doc.key]:
                 raise RuntimeError(
                     f"{label} 은 이미 다른 내용으로 동결돼 있습니다({path}). "
                     "파일을 고치지 말고 app/legal/documents_v2.py 의 버전을 올리세요."
@@ -136,9 +155,15 @@ def publish(
         written += 1
         print(f"  {label:<28} write")
 
+    # 구형 통합 문서를 대신한 문서(개인정보처리방침)가 이미 동결돼 있으면, 그 시행일에 끝난
+    # 노출은 정리된 것이다. 뒤이은 개정이 그것을 다시 건드리지 않는다.
+    settled = {
+        parse_terms_file(path).effective_at
+        for path in (out_dir.glob("privacy_policy*.md") if out_dir.is_dir() else [])
+    }
     for path in sorted(out_dir.glob(f"{LEGACY_PRIVACY_KEY}.v*.md")) if out_dir.is_dir() else []:
         legacy = parse_terms_file(path)
-        if legacy.retired_at == effective_at:
+        if legacy.retired_at == effective_at or legacy.retired_at in settled:
             continue
         if legacy.retired_at is not None:
             raise RuntimeError(

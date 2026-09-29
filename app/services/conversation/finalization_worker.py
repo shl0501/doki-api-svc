@@ -14,6 +14,9 @@ from functools import wraps
 from fastapi import HTTPException
 from sqlalchemy import literal, select
 
+from app.models.member.content_locale import DEFAULT_CONTENT_LOCALE
+from app.services.common import worker_timing as timing
+from app.services.common.retry_after import RETRY_AFTER_SECONDS
 from app.config import get_settings
 from app.services.common.capacity import CapacityExceeded, capacity_scope
 from app.services.common import command_stages
@@ -515,7 +518,7 @@ def attempt_timeout_seconds(settings):
         + 3 * (wait + settings.chat_svc_turn_timeout_seconds),
         2 * (wait + settings.chat_svc_turn_timeout_seconds)
         + 2 * (wait + settings.chat_svc_timeout_seconds),
-    ) + (wait + settings.chat_svc_timeout_seconds) + 10.0  # RUN_NOT_FOUND confirm GET
+    ) + (wait + settings.chat_svc_timeout_seconds) + timing.RUN_GONE_CONFIRM_ALLOWANCE_SECONDS
 
 
 def lease_timeout_seconds(settings):
@@ -525,7 +528,14 @@ def lease_timeout_seconds(settings):
     # The DB clock is captured inside claim, before its commit and cleanup.
     # Allow the claim transaction, attempt, one cancellation drain, retry
     # transaction and 30s scheduling margin before another process may reclaim.
-    return max(90.0, attempt_timeout_seconds(settings) + 2 * transaction + operation + cleanup + 30)
+    return max(
+        timing.DISPATCH_LEASE_FLOOR_SECONDS,
+        attempt_timeout_seconds(settings)
+        + 2 * transaction
+        + operation
+        + cleanup
+        + timing.DISPATCH_LEASE_MARGIN_SECONDS,
+    )
 
 
 async def _session_retry(session_factory, claim, code):
@@ -978,7 +988,7 @@ def _observer_capacity_error():
     return HTTPException(
         503,
         detail={"code": "CHAT_STREAM_CAPACITY_EXCEEDED", "retryable": True},
-        headers={"Retry-After": "1"},
+        headers={"Retry-After": RETRY_AFTER_SECONDS},
     )
 
 
@@ -1241,7 +1251,7 @@ async def wait_for_call_session(session_factory, *, member_id, character_id, cal
                 from fastapi import HTTPException
                 raise HTTPException(status_code=409, detail={
                     "code": "LOCALE_NOT_AVAILABLE",
-                    "locale": (intent.session_request or {}).get("body", {}).get("locale", "ko"),
+                    "locale": (intent.session_request or {}).get("body", {}).get("locale", DEFAULT_CONTENT_LOCALE),
                 })
             return intent.run_id if intent else None
 

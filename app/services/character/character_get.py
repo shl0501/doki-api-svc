@@ -11,7 +11,7 @@ from app.models.character.character_stage import CharacterStage
 from app.models.character.character_stage_intro_page import CharacterStageIntroPage
 from app.models.character.character_stage_intro_panel import CharacterStageIntroPanel
 from app.models.gallery.gallery import Gallery
-from app.services import storage
+from app.services import app_settings, storage
 from app.services.character.media import list_media_links
 
 
@@ -39,11 +39,6 @@ class CharacterProfileResult:
     stage_photo_urls: dict[str, str] = field(default_factory=dict)
 
 
-#: 이 편수 미만인 단계는 "세트가 없다"고 본다. 대기·말하기만 있고 감정 클립이
-#: 없으면 통화가 성립하지 않는다.
-MIN_CLIPS_PER_STAGE = 10
-
-
 async def get_character_profile(
     db: AsyncSession,
     character_id: int,
@@ -59,6 +54,8 @@ async def get_character_profile(
 
     # 실제로 세트가 있는 단계. 클립이 한 편뿐인 단계(서지안 2단계처럼 자산이
     # 덜 올라온 자리)를 목록에 넣으면 빈 통화로 들어가므로 최소 편수로 거른다.
+    # 대기·말하기만 있고 감정 클립이 없으면 통화가 성립하지 않는다(`stage.min_clips`).
+    min_clips = await app_settings.get(db, app_settings.STAGE_MIN_CLIPS)
     available_stages = list(
         (
             await db.execute(
@@ -68,7 +65,7 @@ async def get_character_profile(
                     CharacterClip.status == "live",
                 )
                 .group_by(CharacterStage.stage_no)
-                .having(func.count(CharacterClip.id) >= MIN_CLIPS_PER_STAGE)
+                .having(func.count(CharacterClip.id) >= min_clips)
                 .order_by(CharacterStage.stage_no)
             )
         ).scalars()

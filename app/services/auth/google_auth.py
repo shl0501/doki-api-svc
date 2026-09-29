@@ -45,6 +45,7 @@ async def verify_google_id_token(id_token: str) -> Dict[str, Any]:
             algorithms=["RS256"],
             audience=expected_audiences,
             issuer=list(GOOGLE_ISSUERS),
+            leeway=settings.jwt_clock_skew_seconds,
             options={"require": ["exp", "sub", "iss", "aud"]},
         )
     except PyJWTError as error:

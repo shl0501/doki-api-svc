@@ -3,6 +3,7 @@ from datetime import timedelta
 
 from sqlalchemy import select
 
+from app.services.common import worker_timing as timing
 from app.models.chatting.chat_run_control_projection import ChatRunControlProjection as Control
 from app.models.chatting.chat_stream_turn import ChatStreamTurn
 from app.services.conversation import finalization as f
@@ -46,7 +47,7 @@ async def completion_projection_due(db, run_id, *, required_turn_no=None):
               "control_nonterminal" if control.status not in TERMINAL_STATUSES else
               "admission_open" if not control.admission_closed else "cursor_gap")
     record_readiness(reason)
-    return await f.database_now(db) + timedelta(seconds=5)
+    return await f.database_now(db) + timedelta(seconds=timing.RECEIPT_RETRY_SECONDS)
 
 
 async def apply_state_snapshot(db, data):

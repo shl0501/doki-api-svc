@@ -5,10 +5,18 @@ from pydantic import model_validator
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL
+from urllib.parse import urlsplit
 
 DEV_JWT_SECRET = "dokilabs-dev-secret-change-in-production"
 MIN_JWT_SECRET_LENGTH = 32
 ChatLLMProvider = Literal["stub", "solar", "grok", "openai", "gemini"]
+#: 약관의 AI 처리업체 고지에 적을 수 있는 이름. 문구는 app/legal 이 갖는다.
+LEGAL_AI_PROVIDER_NAMES = frozenset({"gemini", "openai", "fish", "langfuse", "grok", "solar"})
+
+
+def _comma_separated(raw: str) -> tuple[str, ...]:
+    """쉼표로 구분한 값을 순서를 지키며 중복 없이 돌려준다."""
+    return tuple(dict.fromkeys(part.strip() for part in raw.split(",") if part.strip()))
 
 
 class Settings(BaseSettings):
@@ -18,17 +26,26 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    app_name: str = "dokilabs-backend"
-    debug: bool = True
+    app_name: str = "ping-backend"
+    # 사용자에게 보이는 서비스 이름. 회사명(LEGAL_COMPANY_NAME)과 다르다.
+    service_display_name: str = "Ping"
+    # 웹 서비스 주소(예: https://example.com). 안내 문구에 쓴다. 비우면 주소 없이 안내한다.
+    web_base_url: str = ""
+    # 기본은 꺼 둔다. 켜면 운영 검증(JWT 시크릿·ALLOWED_HOSTS)을 건너뛰고 개발 라우트와
+    # 인증 우회가 함께 열리므로, 배포 env 에서 빠졌을 때 닫힌 쪽으로 떨어져야 한다.
+    # 로컬은 .env 에 DEBUG=true 를 적는다.
+    debug: bool = False
+    # 이 프로세스가 도는 환경. CDN 주소 같은 값으로 환경을 짐작하지 않도록 배포가 명시한다.
+    app_env: Literal["local", "dev", "prod"] = "local"
     api_process_role: Literal["http", "control", "combined"] = "combined"
     api_fleet_budget_manifest: str | None = None
     api_fleet_process_group: str | None = None
 
     postgres_host: str = "localhost"
     postgres_port: int = 5432
-    postgres_user: str = "postgres"
-    postgres_password: str = "password"
-    postgres_db: str = "dokilabs"
+    postgres_user: str = "dokilabs"
+    postgres_password: str = "dokilabs-local"
+    postgres_db: str = "api_svc"
 
     # Bound checkout, connection setup, server SQL/locks and network commands.
     # Defaults preserve the existing pool; fleet roles may allocate smaller pools.
@@ -46,18 +63,37 @@ class Settings(BaseSettings):
     db_cleanup_timeout_seconds: float = Field(default=8.0, gt=0, allow_inf_nan=False)
     call_finalization_db_timeout_seconds: float = Field(default=15.0, gt=0, allow_inf_nan=False)
 
-    google_ios_client_id: str = (
-        "442075169906-n0u8tkfdrkbvjml117bvhhcame5n55aj.apps.googleusercontent.com"
-    )
+    # 앱·환경에 묶인 값이라 기본값을 두지 않는다. 비어 있으면 그 로그인 수단은 대상이
+    # 없어 모든 토큰이 거절된다.
+    google_ios_client_id: str = ""
     google_web_client_id: str = ""
     # Kakao.Auth.authorize가 반환한 웹 인가 코드를 access token으로 교환할 때만 사용한다.
     kakao_rest_api_key: str = ""
     kakao_client_secret: str = ""
-    apple_bundle_id: str = "com.dokilabs.dokilabs"
+    # 쉼표로 여럿 적는다. 앱은 번들 id, 웹 Sign in with Apple 은 Services ID 가 대상이다.
+    apple_bundle_id: str = ""
+    # 웹 카카오 로그인이 인가 코드와 함께 보내는 redirect_uri 의 허용 목록(쉼표 구분).
+    # 운영에서 카카오 REST 키가 있는데 이 목록이 비면 부팅을 거절한다.
+    kakao_allowed_redirect_uris: str = ""
     jwt_secret: str = DEV_JWT_SECRET
+    # 토큰의 `iss`. 앱 이름과 따로 둔다 — 이름을 바꿨다고 발급된 토큰이 전부 거절되면 안 된다.
+    # 이 값을 바꾸면 그 순간 모든 access 토큰이 무효가 되고 클라이언트는 refresh 로 다시 받는다.
+    jwt_issuer: str = "ping"
     jwt_expire_minutes: int = 60 * 24 * 7
+    jwt_refresh_ttl_days: int = Field(default=14, ge=1)
+    # 소셜 로그인 id_token 을 검증할 때 허용하는 시계 오차(초). Apple·Google 공통.
+    jwt_clock_skew_seconds: int = Field(default=60, ge=0)
     cors_origins: str = ""
     allowed_hosts: str = ""
+    # HSTS. DEBUG 가 아닐 때만 나간다. includeSubDomains 는 도메인 전체에 걸리므로
+    # 같은 도메인 아래에 HTTPS 가 아닌 호스트가 있으면 끈다.
+    hsts_max_age_seconds: int = Field(default=31_536_000, ge=0)
+    hsts_include_subdomains: bool = True
+    # uvicorn 이 프록시(ALB) 뒤에서 클라이언트 주소를 읽는 방법과 유휴 연결 유지 시간.
+    # keep-alive 는 로드밸런서의 유휴 제한보다 길어야 끊긴 연결로 요청이 가지 않는다.
+    server_proxy_headers: bool = True
+    server_forwarded_allow_ips: str = "127.0.0.1"
+    server_keep_alive_timeout_seconds: int = Field(default=5, ge=1)
     # 필수 약관을 개정할 때 올린다. 클라이언트는 이 값과 회원 동의 버전을 비교한다.
     terms_consent_version: int = 1
 
@@ -73,13 +109,23 @@ class Settings(BaseSettings):
     legal_support_email: str = "owner@example.com"
     privacy_officer_name: str = "이상현"
     privacy_officer_email: str = "owner@example.com"
+    # 이용자의 대화·음성이 실제로 넘어가는 외부 AI 처리업체(쉼표 구분). 개인정보처리방침의
+    # 국외 이전 고지가 이 목록으로 만들어진다.
+    #
+    # 이 서비스의 설정에서 유도하지 않는다. 대사는 chat-svc 가, 음성은 voice-svc 가,
+    # 받아쓰기는 streaming-gateway 가 만들어서 이 서비스의 설정만 봐서는 알 수 없다.
+    # 어느 서비스든 업체를 더하거나 빼면 이 값을 고치고 약관을 개정한다.
+    legal_ai_providers: str = "gemini,openai,fish,langfuse"
+    # Fish Audio 는 무료 모델과 유료 플랜의 데이터 이용 조건이 다르다. 무료 모델은 요청이
+    # 모델 개선에 쓰일 수 있고, 유료 플랜은 요청 내용을 보관하지 않는다. 음성을 만드는
+    # 것은 voice-svc 라 이 값은 그쪽의 FISH_AUDIO_MODEL 과 맞아야 한다. Gemini 와 같이
+    # 운영 약관은 paid 로만 동결할 수 있다.
+    fish_data_use_mode: Literal["free", "paid"] = "free"
 
-    # --- character chat (poc 이식 — docs/superpowers/specs/2026-07-15-character-chat-port-design.md) ---
-    chat_llm_provider: ChatLLMProvider = "gemini"
+    # --- LLM 제공자. 이 서비스가 부르는 곳은 통화 클립 선택뿐이다 ---
     gemini_api_key: str | None = None
     gemini_model: str = "gemini-3.1-pro-preview"
     gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai/"
-    gemini_reasoning_effort: str | None = None  # None=모델 기본. pro-preview 바닥은 "low"
     # Gemini Developer API 는 유료 서비스와 무료 서비스의 입력 데이터 이용 조건이
     # 다르다. 법적 문서를 게시할 때 어느 조건인지 추측하지 않도록 배포가 명시한다.
     # 소비자 대화를 다루는 운영 환경은 반드시 billing 이 연결된 paid 로 둔다.
@@ -97,27 +143,16 @@ class Settings(BaseSettings):
     #: 발화가 10초 안쪽이라 넉넉하다. 이보다 오래 걸리면 자판으로 치는 편이 빠르다.
     stt_timeout_seconds: float = 20.0
     openai_base_url: str = "https://api.openai.com/v1"
-    # planner: 검증 구성 유지(poc ADR-0010) — 비-reasoning grok 고정.
-    # 전환 검토는 poc 별도 스펙(planner-model-switch predesign) 진행 중, env로 추종.
-    planner_enabled: bool = True
-    planner_llm_provider: ChatLLMProvider = "grok"
-    planner_llm_model: str | None = "grok-4.20-0309-non-reasoning"
-    planner_timeout_seconds: float = Field(default=3.0, gt=0, allow_inf_nan=False)
-    context_turn_limit: int = 80
 
-    # 채팅 사진: 직전 사진 이후 이만큼의 텍스트 턴이 쌓여야 다음 사진을 보낸다.
-    # 0이면 매 턴 보낸다(테스트 기본값). 중복 제외가 방 단위라 총량은 캐릭터가 가진
-    # 장수가 상한이고, 이 값은 소진 속도만 정한다 — 운영에서는 올려 잡는다.
-    photo_cooldown_turns: int = 0
-
-    # 서비스 목록에서 감출 캐릭터 id(쉼표 구분). 자산이 덜 준비된 테스트 캐릭터를
-    # 목록·탐색·검색에서 빼는 용도다. 상세 조회는 막지 않는다 — 이미 대화 중인 사람의
-    # 화면이 깨지면 안 되고, 감추는 것과 지우는 것은 다르다.
-    hidden_character_ids: str = "1"
+    # 사진 쿨다운·감출 캐릭터·게스트 한도 같은 제품 정책은 여기 없다. 배포 없이 바꾸는
+    # 값이라 DB(`app_config`)가 갖는다 — app/services/app_settings.py.
 
     # 관계 진행 정산을 chat-svc 에 위임한다. 비어 있으면 로컬 값만 쓴다.
     chat_svc_base_url: str = ""
     chat_svc_internal_token: str = ""
+    # `/internal/capacity` 를 읽는 열쇠. 비우면 chat-svc 토큰을 그대로 받는다(예전 동작).
+    # 채우면 이 값만 받는다 — 운영 조회용 열쇠가 새도 서비스 간 호출 권한은 넘어가지 않는다.
+    internal_ops_token: str = ""
     chat_svc_timeout_seconds: float = Field(default=3.0, gt=0, allow_inf_nan=False)
     # Chat batch endpoint가 먼저 배포되고 과거 결과 크기를 확인한 뒤 켠다.
     chat_history_batch_enabled: bool = False
@@ -142,6 +177,7 @@ class Settings(BaseSettings):
 
     # Finite REST lanes share one pool; history cannot spend finalization reserve.
     chat_rest_http_max_connections: int = Field(default=20, ge=1)
+    chat_rest_http_max_keepalive_connections: int = Field(default=10, ge=0)
     chat_rest_short_concurrency: int = Field(default=8, ge=1)
     chat_history_lookup_concurrency: int = Field(default=8, ge=1)
     chat_finalization_http_concurrency: int = Field(default=4, ge=1)
@@ -160,6 +196,8 @@ class Settings(BaseSettings):
     # 카나리로 확인한 뒤 켠다. 꺼져 있으면 :stream 라우트가 404 다.
     chat_stream_enabled: bool = False
     chat_reply_suggestions_enabled: bool = False
+    # 프로세스 하나가 동시에 처리하는 추천 발화 요청 수. 넘으면 503 이다.
+    chat_reply_suggestions_max_active: int = Field(default=32, ge=1)
     # Enable only with process-owned Chat generation and compatible reconnect clients.
     chat_stream_bounded_relay_enabled: bool = False
     # Requires migration 074 and compatible Chat events; accepted work drains after disabling.
@@ -177,7 +215,6 @@ class Settings(BaseSettings):
     chat_stream_assessment_grace_seconds: float = Field(default=20.0, gt=0)
     # SSE 프레임 하나를 버퍼링할 최대 바이트. JSON 파싱 전에 자른다.
     chat_stream_max_frame_bytes: int = 262_144
-    chat_stream_shutdown_grace_seconds: float = 5.0
     # 프로세스 하나가 동시에 물고 있을 다운스트림 스트림 수. 넘으면 503 이다.
     chat_stream_max_concurrent_streams: int = 100
     chat_stream_max_preparing_requests: int | None = Field(default=None, ge=1)
@@ -187,6 +224,11 @@ class Settings(BaseSettings):
     # 공유 httpx 풀. 다운스트림 스트림 수를 모두 담을 수 있어야 한다.
     chat_stream_http_max_connections: int = 120
     chat_stream_http_max_keepalive_connections: int = 20
+    # 업스트림 스트림에서 이 시간 동안 아무 바이트도 오지 않으면 끊는다. 비우면 기다림에
+    # 끝이 없다(예전 동작). chat-svc 는 10초마다 keepalive 를 보내므로 그보다 넉넉히 길게 둔다.
+    chat_stream_idle_read_timeout_seconds: float | None = Field(
+        default=None, gt=0, allow_inf_nan=False
+    )
 
     # --- 통화 클립 선택 LLM ---
     # 응답 생성과 분리한다. 하는 일이 "후보 7개 중 하나 고르기"라 큰 모델이 필요 없고,
@@ -217,8 +259,11 @@ class Settings(BaseSettings):
     #
     # 평소엔 끈다. 이상한 몸짓이 나온 걸 쫓을 때만 CLIP_PICK_JUDGMENT=true 로 켠다.
     clip_pick_judgment: bool = False
-    # planner(3초)보다 짧게. 있으면 좋은 선택이지 기다릴 것이 아니다.
+    # 있으면 좋은 선택이지 기다릴 것이 아니다. 넘기면 무작위 선택으로 떨어진다.
     clip_pick_timeout_seconds: float = Field(default=2.5, gt=0, allow_inf_nan=False)
+    # 통화 클립 목록을 프로세스 메모리에 담아 두는 시간. 클립을 올린 뒤 통화에 반영되기까지의
+    # 최대 지연이다. 0 이면 담아 두지 않는다.
+    call_clips_cache_seconds: float = Field(default=60.0, ge=0, allow_inf_nan=False)
 
     # Concurrency is always bounded. Only RPM/TPM have shadow/off modes.
     api_provider_capacity_mode: Literal["off", "shadow", "enforce"] = "shadow"
@@ -258,6 +303,8 @@ class Settings(BaseSettings):
     portone_store_id: str = ""
     portone_base_url: str = "https://api.portone.io"
     portone_timeout_seconds: float = 30.0
+    portone_http_max_connections: int = Field(default=10, ge=1)
+    portone_http_max_keepalive_connections: int = Field(default=5, ge=0)
     # 단건 결제에 쓸 채널(KG이니시스). 관리자콘솔 > 결제연동 > 채널 관리에서 발급된다.
     portone_channel_key: str = ""
     # 정기결제(빌링키 발급)에 쓸 채널.
@@ -303,13 +350,23 @@ class Settings(BaseSettings):
     payment_worker_poll_seconds: float = Field(default=1.0, gt=0, allow_inf_nan=False)
     payment_worker_lease_seconds: int = Field(default=60, ge=60)
     payment_worker_max_attempts: int = Field(default=8, ge=1)
+    # 실패한 작업을 다시 잡기까지의 대기. base × 2^(시도-1) 로 늘고 max 에서 멈춘다.
+    payment_worker_backoff_base_seconds: int = Field(default=15, ge=1)
+    payment_worker_backoff_max_seconds: int = Field(default=3600, ge=1)
+    # 준비된 주문이 결제 없이 살아 있는 시간.
+    payment_prepare_ttl_minutes: int = Field(default=30, ge=1)
     # 비어 있으면 메일 outbox는 안전하게 PENDING으로 남고 성공 처리하지 않는다.
     # AWS SES verified identity 주소를 넣으면 boto3 기본 자격 체인으로 발송한다.
     payment_email_from: str = ""
     payment_email_region: str = "ap-northeast-2"
-    # 충전 보너스 크레딧의 유효기간(일). 0 이면 무기한 — 정책이 정해지기 전까지
-    # 만료일을 지어내지 않는다.
-    credit_bonus_expire_days: int = 0
+    # 메일 호출 한 번의 상한. 재시도까지 합친 최악 시간이 worker lease 보다 길면 lease 가
+    # 먼저 풀려 다른 worker 가 같은 메일을 겹쳐 보낼 수 있다(부팅에서 검사한다).
+    payment_email_connect_timeout_seconds: float = Field(default=5.0, gt=0, allow_inf_nan=False)
+    payment_email_read_timeout_seconds: float = Field(default=15.0, gt=0, allow_inf_nan=False)
+    payment_email_max_attempts: int = Field(default=2, ge=1)
+    # 앱이 흐름 기록을 보내는 `/api/v1/trace` 를 달지 여부. 인증 없이 받아 로그로만
+    # 남기는 경로라, 필요 없는 환경에서는 끌 수 있게 둔다.
+    trace_endpoint_enabled: bool = True
     # 관리자 강제 취소 창구(`/api/v1/admin/payments/...`)를 여는 열쇠.
     #
     # **비어 있으면 창구가 닫힌다(401).** 관리자 계정 체계가 아직 없어 공유 토큰으로
@@ -329,6 +386,10 @@ class Settings(BaseSettings):
     # https://<account_id>.r2.cloudflarestorage.com, region 은 auto).
     # file_store.key 가 상대 경로(`api-svc/...`)라 객체를 같은 키로 복사하면 DB 는 손댈 게 없다.
     aws_s3_endpoint_url: str = ""
+    # 스토리지 호출의 상한. 요청 경로에서 부르므로 boto 기본값(60초·60초)에 맡기지 않는다.
+    s3_connect_timeout_seconds: float = Field(default=5.0, gt=0, allow_inf_nan=False)
+    s3_read_timeout_seconds: float = Field(default=30.0, gt=0, allow_inf_nan=False)
+    s3_max_attempts: int = Field(default=3, ge=1)
     cdn_base_url: str = ""
     # 읽기 URL 을 만들 때 `file_store.key` 앞에서 떼어 낼 접두사.
     #
@@ -367,9 +428,21 @@ class Settings(BaseSettings):
         return self.portone_enabled and bool(self.portone_billing_channel_key.strip())
 
     @property
-    def hidden_character_id_set(self) -> frozenset[int]:
-        values = (part.strip() for part in self.hidden_character_ids.split(","))
-        return frozenset(int(v) for v in values if v.isdigit())
+    def legal_ai_provider_names(self) -> tuple[str, ...]:
+        return _comma_separated(self.legal_ai_providers)
+
+    @property
+    def web_host(self) -> str:
+        """안내 문구에 쓰는 웹 주소의 호스트. 설정하지 않았으면 빈 문자열."""
+        return urlsplit(self.web_base_url.strip()).netloc
+
+    @property
+    def apple_audiences(self) -> tuple[str, ...]:
+        return _comma_separated(self.apple_bundle_id)
+
+    @property
+    def kakao_allowed_redirect_uri_set(self) -> frozenset[str]:
+        return frozenset(_comma_separated(self.kakao_allowed_redirect_uris))
 
     @property
     def google_audiences(self) -> tuple[str, ...]:
@@ -499,7 +572,6 @@ class Settings(BaseSettings):
             raise ValueError("TERMS_CONSENT_VERSION must be greater than zero")
         positive_chat_stream_limits = {
             "CHAT_STREAM_MAX_FRAME_BYTES": self.chat_stream_max_frame_bytes,
-            "CHAT_STREAM_SHUTDOWN_GRACE_SECONDS": self.chat_stream_shutdown_grace_seconds,
             "CHAT_STREAM_MAX_CONCURRENT_STREAMS": self.chat_stream_max_concurrent_streams,
             "CHAT_STREAM_HTTP_MAX_CONNECTIONS": self.chat_stream_http_max_connections,
             "CHAT_STREAM_HTTP_MAX_KEEPALIVE_CONNECTIONS": self.chat_stream_http_max_keepalive_connections,
@@ -538,25 +610,56 @@ class Settings(BaseSettings):
                 "PAYMENT_ADULT_REQUIRED needs PORTONE_API_SECRET and "
                 "PORTONE_IDENTITY_CHANNEL_KEY so members can actually verify"
             )
+        unknown = set(self.legal_ai_provider_names) - LEGAL_AI_PROVIDER_NAMES
+        if unknown:
+            raise ValueError(
+                "LEGAL_AI_PROVIDERS has unknown names: " + ", ".join(sorted(unknown))
+            )
         # 무료 Gemini Developer API 는 입력·출력이 제품 개선에 사용될 수 있고,
         # 현재 약관상 API Client 를 18세 미만 대상으로 제공할 수도 없다. 운영에서
         # 소비자 대화를 보내면서 이 차이를 묵시적으로 넘기지 않는다.
-        active_llm_providers = {
-            self.chat_llm_provider,
-            self.planner_llm_provider if self.planner_enabled else "stub",
-            self.clip_pick_llm_provider if self.clip_pick_enabled else "stub",
-        }
+        #
+        # 여기서는 이 프로세스가 직접 부르는 호출(통화 클립 선택)만 본다. 다른 서비스가
+        # 쓰는 Gemini 의 조건은 약관을 동결할 때(scripts.publish_legal_v2) 확인한다.
+        calls_gemini = (
+            self.clip_pick_enabled
+            and self.clip_pick_llm_provider == "gemini"
+            and bool(self.gemini_api_key)
+        )
         if (
             not self.debug
-            and self.gemini_api_key
-            and "gemini" in active_llm_providers
+            and calls_gemini
             and self.gemini_data_use_mode != "paid"
         ):
             raise ValueError(
                 "production Gemini use requires GEMINI_DATA_USE_MODE=paid"
             )
-        if self.credit_bonus_expire_days < 0:
-            raise ValueError("CREDIT_BONUS_EXPIRE_DAYS must not be negative")
+        if self.jwt_refresh_ttl_days * 24 * 60 <= self.jwt_expire_minutes:
+            raise ValueError("JWT_REFRESH_TTL_DAYS must outlive JWT_EXPIRE_MINUTES")
+        if self.chat_rest_http_max_keepalive_connections > self.chat_rest_http_max_connections:
+            raise ValueError(
+                "CHAT_REST_HTTP_MAX_KEEPALIVE_CONNECTIONS must not exceed "
+                "CHAT_REST_HTTP_MAX_CONNECTIONS"
+            )
+        if self.portone_http_max_keepalive_connections > self.portone_http_max_connections:
+            raise ValueError(
+                "PORTONE_HTTP_MAX_KEEPALIVE_CONNECTIONS must not exceed "
+                "PORTONE_HTTP_MAX_CONNECTIONS"
+            )
+        if self.payment_worker_backoff_base_seconds > self.payment_worker_backoff_max_seconds:
+            raise ValueError(
+                "PAYMENT_WORKER_BACKOFF_BASE_SECONDS must not exceed "
+                "PAYMENT_WORKER_BACKOFF_MAX_SECONDS"
+            )
+        email_worst_case = self.payment_email_max_attempts * (
+            self.payment_email_connect_timeout_seconds
+            + self.payment_email_read_timeout_seconds
+        )
+        if email_worst_case >= self.payment_worker_lease_seconds:
+            raise ValueError(
+                "payment email attempts x (connect + read timeout) must stay below "
+                "PAYMENT_WORKER_LEASE_SECONDS"
+            )
         for phase_limit in (self.chat_stream_max_preparing_requests, self.chat_stream_max_active_streams):
             if phase_limit is not None and phase_limit > self.chat_stream_max_concurrent_streams:
                 raise ValueError("stream phase capacity exceeds total request capacity")
@@ -571,6 +674,18 @@ class Settings(BaseSettings):
 
         if not self.allowed_host_list:
             raise ValueError("ALLOWED_HOSTS must be set in production")
+
+        # 허용 목록이 없으면 클라이언트가 보낸 redirect_uri 를 그대로 카카오에 넘기게 된다.
+        if self.kakao_rest_api_key.strip() and not self.kakao_allowed_redirect_uri_set:
+            raise ValueError(
+                "KAKAO_ALLOWED_REDIRECT_URIS must be set in production when "
+                "KAKAO_REST_API_KEY is set"
+            )
+
+        # 비우면 스토리지 직접 URL 로 폴백하는데, 버킷이 비공개면 API 는 200 에 그 URL 을
+        # 담아 돌려주고 앱에서만 미디어가 403 으로 안 나온다. 부팅에서 잡는다.
+        if self.aws_s3_bucket.strip() and not self.cdn_base_url.strip():
+            raise ValueError("CDN_BASE_URL must be set in production when AWS_S3_BUCKET is set")
 
         return self
 

@@ -8,6 +8,7 @@ from sqlalchemy import func, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import selectinload
 
+from app.services.common.retry_after import RETRY_AFTER_SECONDS
 from app.config import get_settings
 from app.models.character.character import Character
 from app.models.character.character_photo import CharacterPhoto, PhotoAccessTier
@@ -488,12 +489,13 @@ async def start_or_resume_call(
     # 이어하기는 횟수를 쓰지 않는다. 새 통화 행을 만들 때만 체험 한도를 검사한다.
     if await guest_limits.is_guest(db, member_id):
         used = await guest_limits.calls_used(db, member_id)
-        if used >= guest_limits.GUEST_CALL_LIMIT:
+        limit = await guest_limits.call_limit(db)
+        if used >= limit:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail={
                     "code": "GUEST_CALL_LIMIT_REACHED",
-                    "limit": guest_limits.GUEST_CALL_LIMIT,
+                    "limit": limit,
                     "used": used,
                 },
             )
@@ -681,7 +683,7 @@ def _settlement_unavailable():
             "retryable": True,
             "message": "통화 결과를 아직 확인할 수 없습니다. 잠시 후 다시 시도해 주세요.",
         },
-        headers={"Retry-After": "1"},
+        headers={"Retry-After": RETRY_AFTER_SECONDS},
     )
 
 
@@ -696,7 +698,7 @@ async def active_call_for(
         소유자만 본다   →  끝난 통화의 id 로 영원히 쓸 수 있다
         생존만 본다     →  남의 활성 통화 id 를 찍어 쓸 수 있다
 
-    이 함수에 묶어 두면 게스트 한도(`GUEST_CALL_LIMIT`)가 **저절로 따라온다.**
+    이 함수에 묶어 두면 게스트 한도(`guest.call_limit`)가 **저절로 따라온다.**
     게스트는 통화를 3번밖에 못 여니, 통화에 묶인 기능도 그 안에서만 쓸 수 있다.
     한도를 여기서 다시 세지 않는 이유이기도 하다 — 두 곳에서 세면 언젠가 갈린다.
     """

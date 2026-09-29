@@ -6,6 +6,7 @@ from uuid import uuid4
 
 from sqlalchemy import or_, select, update
 
+from app.services.common import worker_timing as timing
 from app.models import ChatStreamTurn as Turn
 from app.services.character import chat_svc_recovery as transport
 from app.services.conversation import finalization as f
@@ -16,7 +17,12 @@ logger = logging.getLogger(__name__)
 def lease_seconds():
     from app.config import get_settings
     settings = get_settings()
-    return 60 + 2 * settings.call_finalization_db_timeout_seconds + 2 * settings.db_cleanup_timeout_seconds + 30
+    return (
+        timing.LOOP_PASS_TIMEOUT_SECONDS
+        + 2 * settings.call_finalization_db_timeout_seconds
+        + 2 * settings.db_cleanup_timeout_seconds
+        + timing.RECOVERY_LEASE_MARGIN_SECONDS
+    )
 
 
 async def schedule_turn_recovery(db, turn_id, due_at):
@@ -58,7 +64,7 @@ async def _defer(session_factory, observed, code, *, quarantine=False):
     from app.services.conversation.finalization_worker import _session
     async with _session(session_factory) as db:
         now = await f.database_now(db)
-        misses = min(observed.reconcile_miss_count + 1, 6)
+        misses = min(observed.reconcile_miss_count + 1, timing.RECOVERY_MISS_CAP)
         await db.execute(update(Turn).where(
             Turn.id == observed.id, Turn.status == observed.status,
             Turn.generation_job_id == observed.generation_job_id,
@@ -66,7 +72,7 @@ async def _defer(session_factory, observed, code, *, quarantine=False):
             Turn.reconcile_claim_token == observed.reconcile_claim_token,
             Turn.reconcile_lease_until > now,
         ).values(reconcile_claim_token=None, reconcile_lease_until=None,
-            reconcile_available_at=now + timedelta(seconds=min(60, 5 * 2**(misses-1))),
+            reconcile_available_at=now + timedelta(seconds=timing.recovery_backoff_seconds(misses)),
             reconcile_miss_count=misses, reconcile_error_code=code,
             reconcile_quarantined_at=now if quarantine else None))
         await db.commit()
@@ -130,11 +136,11 @@ def _reference(turn):
         clientMessageId=turn.client_message_id, executionMode=turn.execution_mode)
 
 
-async def recover_due_turns(session_factory, limit=20, *, owned_only=False):
+async def recover_due_turns(session_factory, limit=timing.LOOP_BATCH_LIMIT, *, owned_only=False):
     from app.services.conversation.finalization_worker import _session
-    if type(limit) is not int or not 1 <= limit <= 20:
+    if type(limit) is not int or not 1 <= limit <= timing.LOOP_BATCH_LIMIT:
         raise ValueError('recovery limit must be 1..20')
-    async with asyncio.timeout(60):
+    async with asyncio.timeout(timing.LOOP_PASS_TIMEOUT_SECONDS):
         turns = await _claim(session_factory, limit, owned_only=owned_only)
         if not turns:
             return 0

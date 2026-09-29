@@ -11,8 +11,8 @@
 #
 # 환경변수:
 #   CONTAINER    Postgres 컨테이너 이름 (기본 dokilabs-postgres)
-#   PGUSER       DB 유저 (기본 postgres)
-#   PGDATABASE   DB 이름 (기본 dokilabs)
+#   PGUSER       DB 유저 (기본 dokilabs)
+#   PGDATABASE   DB 이름 (기본 api_svc)
 #
 # 지우는 것: chatting_media, chatting_history, chatting_room.last_chatting_id
 # 남기는 것: 방 자체, 사진 자산(character_photo), 해금 기록(member_photo_unlock)
@@ -22,8 +22,8 @@ set -eu
 CHARACTER_ID="${1:-}"
 ROOM_ID="${2:-}"
 CONTAINER="${CONTAINER:-dokilabs-postgres}"
-PGUSER="${PGUSER:-postgres}"
-PGDATABASE="${PGDATABASE:-dokilabs}"
+PGUSER="${PGUSER:-dokilabs}"
+PGDATABASE="${PGDATABASE:-api_svc}"
 
 if [ -z "$CHARACTER_ID" ]; then
   echo "usage: $0 <character_id> [room_id]" >&2

@@ -1,0 +1,56 @@
+"""스위트가 쓰는 운영 설정 행.
+
+운영에서는 마이그레이션 099 가 넣는 행이다. 값은 그쪽과 같게 두되 둘만 다르다.
+
+- `character.hidden_ids`: 비운다. 테스트는 id 1 부터 캐릭터를 만드는데 운영 값(1 숨김)이
+  그대로 적용되면 목록·탐색 테스트가 설정 때문에 깨진다.
+- `price.call_action_cost`: 097 이 넣는 행이라 여기서 함께 넣는다.
+"""
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.system.app_config import AppConfig
+from app.services import app_settings
+
+TEST_VALUES: dict[str, str] = {
+    "price.call_action_cost": "10",
+    "guest.call_limit": "3",
+    "guest.shorts_limit": "3",
+    "stage.min_clips": "10",
+    "photo.cooldown_turns": "0",
+    "character.hidden_ids": "",
+    "credit.bonus_expire_days": "0",
+    "payment.self_cancel_days": "7",
+}
+
+
+async def seed_app_settings(db: AsyncSession) -> None:
+    for setting in app_settings.ALL_SETTINGS:
+        db.add(
+            AppConfig(
+                key=setting.key,
+                value=TEST_VALUES[setting.key],
+                is_public=setting.is_public,
+                description=setting.description,
+            )
+        )
+    await db.flush()
+
+
+async def set_app_setting(db: AsyncSession, key: str, value: str) -> None:
+    """한 행의 값을 바꾸고, 담아 둔 값을 버려 다음 읽기가 이 값을 보게 한다."""
+    row = await db.scalar(select(AppConfig).where(AppConfig.key == key))
+    if row is None:
+        raise KeyError(key)
+    row.value = value
+    await db.flush()
+    app_settings.invalidate()
+
+
+async def delete_app_setting(db: AsyncSession, key: str) -> None:
+    row = await db.scalar(select(AppConfig).where(AppConfig.key == key))
+    if row is not None:
+        await db.delete(row)
+        await db.flush()
+    app_settings.invalidate()

@@ -42,12 +42,7 @@ from app.services.conversation.service import (
     read_call_detail,
 )
 from app.services.conversation.timeline import logical_time
-from app.services.character_chat.planner import TurnPlanner
-from app.services.character_chat.service import (
-    get_chat_llm_client,
-    get_turn_planner,
-    send_message,
-)
+from app.services.character_chat.service import send_message
 from app.api.content_access import require_character, require_character_ref
 from app.services.content_access import viewer_sees_adult
 
@@ -305,20 +300,17 @@ async def send_conversation_message(
     request: SendMessageRequest,
     db: AsyncSession = Depends(get_db),
     member_id: int = Depends(get_member_id_allow_dev),
-    chat_client=Depends(get_chat_llm_client),
-    planner: TurnPlanner = Depends(get_turn_planner),
 ):
     await require_character_ref(
         db, character_ref=character_ref, member_id=member_id
     )
+    # `request.stage` 는 받기만 한다. 서버가 재생 계획을 세우던 때의 입력이고, 계약에
+    # 있는 필드라 남겨 두었다.
     result = await send_message(
         db,
         member_id=member_id,
         character_ref=character_ref,
         message=request.message,
-        stage=request.stage,
-        chat_client=chat_client,
-        planner=planner,
         tts_client_id=request.tts_client_id,
     )
     await db.commit()

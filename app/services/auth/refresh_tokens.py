@@ -6,9 +6,8 @@ from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import get_settings
 from app.models.member.auth_session import AuthSession
-
-REFRESH_TTL_DAYS = 14
 
 
 def generate_refresh_token() -> str:
@@ -25,7 +24,7 @@ async def issue_session(db: AsyncSession, *, member_id: int) -> str:
         AuthSession(
             member_id=member_id,
             refresh_token_hash=hash_refresh_token(raw),
-            expires_at=datetime.now(timezone.utc) + timedelta(days=REFRESH_TTL_DAYS),
+            expires_at=datetime.now(timezone.utc) + timedelta(days=get_settings().jwt_refresh_ttl_days),
         )
     )
     await db.flush()

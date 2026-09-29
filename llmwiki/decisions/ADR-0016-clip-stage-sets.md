@@ -138,7 +138,7 @@ POST /admin/characters/6/media
 # Accepted Downsides And Technical Debt
 
 - S3 경로 규칙이 단계마다 다르다(1단계만 접두사 없음). `asset_id_for`를 거치지 않고 키를 직접 조립하는 코드가 생기면 어긋난다.
-- `plan_playback`이 `stage` 인자를 받지만 호출측(채팅 서비스)이 아직 기본값 1을 넘긴다. ADR-0015의 `member_character.stage`가 붙어야 실제 값이 흐른다.
+- 서버가 한 턴의 재생 계획을 세우던 `plan_playback`은 2026-09-29에 지웠다. 단계는 앱이 `GET /characters/{id}/call-clips?stage=`와 `POST /characters/{id}/followup-clip`에 실어 보낸다.
 - 단계별 세트를 다 갖춘 캐릭터가 나오기 전까지 폴백이 상시 동작한다. 폴백이 도는지 아닌지는 응답의 `stage`로만 구분된다.
 
 # Must Preserve

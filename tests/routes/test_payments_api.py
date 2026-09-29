@@ -194,7 +194,6 @@ def portone_settings(monkeypatch):
     monkeypatch.setattr(
         settings, "portone_webhook_secret", WEBHOOK_SECRET, raising=False
     )
-    monkeypatch.setattr(settings, "credit_bonus_expire_days", 0, raising=False)
     return settings
 
 
@@ -1068,3 +1067,87 @@ async def test_billing_charge_blocks_unverified_member_when_gate_is_on(
     assert response.status_code == 403
     assert response.json()["detail"]["code"] == "IDENTITY_VERIFICATION_REQUIRED"
     assert not any(c[0] == "billing_pay" for c in stub.calls), "돈을 긁어 버렸다"
+
+
+async def _age_payment(db, order_id, *, days, seconds=0):
+    from datetime import datetime, timedelta, timezone
+
+    payment = await db.scalar(select(Payment).where(Payment.order_no == order_id))
+    payment.approved_at = datetime.now(timezone.utc) - timedelta(days=days, seconds=seconds)
+    await db.commit()
+
+
+async def test_self_cancel_is_allowed_inside_the_window(client, db, stub):
+    order_id = await _paid_order(client, db, stub)
+    await _age_payment(db, order_id, days=6)
+
+    response = await client.post(
+        f"/api/v1/payments/{order_id}/cancel",
+        json={"reason": "단순 변심"},
+        headers=_auth(1),
+    )
+
+    assert response.status_code == 200, response.text
+
+
+async def test_self_cancel_is_refused_after_the_window(client, db, stub):
+    """기간이 지난 결제는 고객센터(관리자 취소)를 거친다."""
+    order_id = await _paid_order(client, db, stub)
+    await _age_payment(db, order_id, days=7, seconds=60)
+
+    response = await client.post(
+        f"/api/v1/payments/{order_id}/cancel",
+        json={"reason": "단순 변심"},
+        headers=_auth(1),
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "SELF_CANCEL_WINDOW_EXPIRED"
+    assert response.json()["detail"]["cancel_days"] == 7
+    assert not any(c[0] == "cancel" for c in stub.calls), "환불을 걸어 버렸다"
+    total, _, _ = await get_balance(db, 1)
+    assert total == 330
+
+
+async def test_self_cancel_window_follows_the_database_row(client, db, stub):
+    from tests.app_settings_seed import set_app_setting
+
+    order_id = await _paid_order(client, db, stub)
+    await _age_payment(db, order_id, days=10)
+    await set_app_setting(db, "payment.self_cancel_days", "14")
+    await db.commit()
+
+    response = await client.post(
+        f"/api/v1/payments/{order_id}/cancel",
+        json={"reason": "단순 변심"},
+        headers=_auth(1),
+    )
+
+    assert response.status_code == 200, response.text
+
+
+async def test_bonus_credit_expiry_follows_the_database_row(client, db, stub):
+    from datetime import timedelta
+
+    from app.models.credit.credit_lot import CreditLot
+    from tests.app_settings_seed import set_app_setting
+
+    await _seed(db, price=3300, paid=300, bonus=30)
+    await set_app_setting(db, "credit.bonus_expire_days", "30")
+    await db.commit()
+    order_id = await _prepare(client, stub)
+    stub.payments[order_id] = _paid_payload(order_id=order_id, amount=3300)
+
+    response = await client.post(
+        f"/api/v1/payments/{order_id}/complete", headers=_auth(1)
+    )
+
+    assert response.status_code == 200, response.text
+    lots = (await db.scalars(select(CreditLot))).all()
+    expiring = [lot for lot in lots if lot.expires_at is not None]
+    assert len(expiring) == 1, "보너스 크레딧에 만료일이 붙지 않았다"
+    expires_at = expiring[0].expires_at
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    remaining = expires_at - datetime.now(timezone.utc)
+    assert timedelta(days=29) < remaining <= timedelta(days=30)

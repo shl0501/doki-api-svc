@@ -25,6 +25,11 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.schemas.reply_suggestions import (
+    GENERATING_RETRY_AFTER_MS,
+    MAX_SUGGESTION_LENGTH,
+    SUGGESTION_COUNT,
+)
 from app.models.character.character import Character
 from app.models.chatting.chat_stream_turn import ChatStreamTurn
 from app.services.character import chat_svc
@@ -36,9 +41,9 @@ from app.services.chat_stream.types import StreamTurnStatus
 TOTAL_BUDGET_SECONDS = 2.0
 _READY = "ready"
 _GENERATING = "generating"
-_RETRY_AFTER_MS = 250
-_SUGGESTION_COUNT = 3
-_MAX_TEXT_LENGTH = 80
+_RETRY_AFTER_MS = GENERATING_RETRY_AFTER_MS
+_SUGGESTION_COUNT = SUGGESTION_COUNT
+_MAX_TEXT_LENGTH = MAX_SUGGESTION_LENGTH
 _MIN_TEXT_LENGTH = 1
 _MAX_TURN_NO = 2**31 - 1
 _MAX_CHARACTER_ID = 2**63 - 1

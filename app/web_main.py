@@ -31,7 +31,10 @@ async def lifespan(app: FastAPI):
     if settings.portone_enabled:
         portone_client = httpx.AsyncClient(
             timeout=settings.portone_timeout_seconds,
-            limits=httpx.Limits(max_connections=10, max_keepalive_connections=5),
+            limits=httpx.Limits(
+                max_connections=settings.portone_http_max_connections,
+                max_keepalive_connections=settings.portone_http_max_keepalive_connections,
+            ),
         )
     app.state.portone_http = portone_client
     payment_worker = None
@@ -70,6 +73,8 @@ def create_web_app() -> FastAPI:
     if settings.allowed_host_list:
         app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.allowed_host_list)
     if settings.cors_origin_list:
+        # 헤더 목록은 main 보다 좁다. 이 프로세스에는 대화 스트림도 웹 전용 콘텐츠 판정도
+        # 없어서 Last-Event-ID 와 X-Client-Platform 을 받을 이유가 없다.
         app.add_middleware(
             CORSMiddleware,
             allow_origins=settings.cors_origin_list,

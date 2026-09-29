@@ -6,6 +6,7 @@ import asyncio
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+from app.services.payment.orders import CURRENCY_KRW
 from app.config import Settings
 
 
@@ -29,9 +30,12 @@ class SesPaymentEmailSender:
             # 기본 boto timeout은 worker lease보다 길 수 있다. lease가 먼저 풀리면
             # 다른 worker가 같은 메일을 겹쳐 보낼 수 있으므로 호출 상한을 lease 안에 둔다.
             "config": Config(
-                connect_timeout=5,
-                read_timeout=15,
-                retries={"max_attempts": 2, "mode": "standard"},
+                connect_timeout=self.settings.payment_email_connect_timeout_seconds,
+                read_timeout=self.settings.payment_email_read_timeout_seconds,
+                retries={
+                    "max_attempts": self.settings.payment_email_max_attempts,
+                    "mode": "standard",
+                },
             ),
         }
         if self.settings.aws_access_key_id.strip() and self.settings.aws_secret_access_key.strip():
@@ -41,10 +45,10 @@ class SesPaymentEmailSender:
         paid = int(payload.get("paidCredit") or 0)
         bonus = int(payload.get("bonusCredit") or 0)
         amount = int(payload.get("amount") or 0)
-        currency = str(payload.get("currency") or "KRW")
+        currency = str(payload.get("currency") or CURRENCY_KRW)
         receipt = str(payload.get("receiptUrl") or "").strip()
         lines = [
-            "dokilabs 결제가 완료되었습니다.",
+            f"{self.settings.service_display_name} 결제가 완료되었습니다.",
             "",
             f"상품: {payload.get('orderName') or '크레딧'}",
             f"결제금액: {amount:,} {currency}",
@@ -58,7 +62,10 @@ class SesPaymentEmailSender:
             Destination={"ToAddresses": [str(payload["to"])]},
             Content={
                 "Simple": {
-                    "Subject": {"Data": "[dokilabs] 결제 완료 안내", "Charset": "UTF-8"},
+                    "Subject": {
+                        "Data": f"[{self.settings.service_display_name}] 결제 완료 안내",
+                        "Charset": "UTF-8",
+                    },
                     "Body": {"Text": {"Data": "\n".join(lines), "Charset": "UTF-8"}},
                 }
             },

@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 
+from app.services.common.worker_timing import LOOP_BATCH_LIMIT
 from app.services.common.capacity import CapacityExceeded
 
 PHASES = frozenset({'loop', 'permit', 'ack_batch', 'pending_lookup', 'remote_claim', 'local_claim', 'closed_reconciliation', 'readiness', 'apply', 'retry', 'release', 'backoff'})
@@ -38,7 +39,7 @@ def _record(name, outcome, started, count=0, interrupted=None, scheduled_ms=0, t
     elapsed = min(86_400_000.0, max(0.0, (time.monotonic() - started) * 1000))
     key = name + '.' + outcome
     aggregate = _counters.setdefault(key, {'events': 0, 'items': 0, 'duration_ms_total': 0.0, 'duration_ms_max': 0.0, 'scheduled_ms_total': 0.0})
-    count = min(20, max(0, count))
+    count = min(LOOP_BATCH_LIMIT, max(0, count))
     aggregate['events'] = min(_LIMIT, aggregate['events'] + 1)
     aggregate['items'] = min(_LIMIT, aggregate['items'] + count)
     aggregate['duration_ms_total'] = min(1e12, aggregate['duration_ms_total'] + elapsed)

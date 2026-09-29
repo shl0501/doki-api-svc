@@ -9,6 +9,8 @@ from app.services.auth.auth_logging import logger
 KAKAO_USER_ME_URL = "https://kapi.kakao.com/v2/user/me"
 KAKAO_TOKEN_URL = "https://kauth.kakao.com/oauth/token"
 AUTH_FAILED_MESSAGE = "Authentication failed"
+KAKAO_HTTP_TIMEOUT_SECONDS = 10.0
+KAKAO_REDIRECT_MESSAGE = "허용되지 않은 로그인 경로입니다."
 KAKAO_CODE_EXPIRED_MESSAGE = "카카오 인증이 만료되었거나 이미 처리되었습니다. 다시 로그인해 주세요."
 KAKAO_CONFIGURATION_MESSAGE = "카카오 로그인 설정에 문제가 있습니다. 잠시 후 다시 시도해 주세요."
 KAKAO_TOKEN_FAILURE_MESSAGE = "카카오 토큰 발급에 실패했습니다."
@@ -31,6 +33,13 @@ async def exchange_kakao_authorization_code(code: str, redirect_uri: str) -> str
     settings = get_settings()
     if not settings.kakao_rest_api_key:
         _raise_auth_failed("Kakao REST API key configuration missing")
+    # 목록이 비는 것은 개발 모드뿐이다(운영은 부팅이 거절한다). 그때는 검사하지 않는다.
+    allowed = settings.kakao_allowed_redirect_uri_set
+    if allowed and redirect_uri not in allowed:
+        _raise_auth_failed(
+            "Kakao redirect_uri is not in KAKAO_ALLOWED_REDIRECT_URIS",
+            public_message=KAKAO_REDIRECT_MESSAGE,
+        )
 
     form = {
         "grant_type": "authorization_code",
@@ -42,7 +51,7 @@ async def exchange_kakao_authorization_code(code: str, redirect_uri: str) -> str
         form["client_secret"] = settings.kakao_client_secret
 
     try:
-        async with httpx.AsyncClient(timeout=10.0) as http:
+        async with httpx.AsyncClient(timeout=KAKAO_HTTP_TIMEOUT_SECONDS) as http:
             response = await http.post(
                 KAKAO_TOKEN_URL,
                 headers={"Content-Type": "application/x-www-form-urlencoded;charset=utf-8"},
@@ -95,7 +104,7 @@ async def verify_kakao_access_token(access_token: str) -> Dict[str, Any]:
     logger.info("kakao verify start")
 
     try:
-        async with httpx.AsyncClient(timeout=10.0) as http:
+        async with httpx.AsyncClient(timeout=KAKAO_HTTP_TIMEOUT_SECONDS) as http:
             response = await http.get(
                 KAKAO_USER_ME_URL,
                 headers={"Authorization": f"Bearer {access_token}"},

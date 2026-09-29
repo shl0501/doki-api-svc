@@ -11,7 +11,7 @@ tags:
   - "decision"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-09-23"
+updated_at: "2026-09-29"
 ---
 # Decisions
 
@@ -24,8 +24,8 @@ backend2의 장기 아키텍처·제품 결정 기록(ADR)이다. 각 줄 설명
 - [ADR-0005 Opaque Cursor](ADR-0005-opaque-cursor.md) — 목록 페이지네이션에 Base64(JSON) 불투명 커서를 공용 모듈로 쓰는 결정.
 - [ADR-0006 Pragmatic Layered](ADR-0006-pragmatic-layered.md) — route/service/model 3계층을 얇게 유지하고 repository 추상화를 두지 않는 결정.
 - [ADR-0007 S3 / CDN Media Key Structure](ADR-0007-s3-media-key-structure.md) — 미디어 S3 key를 `api-svc/characters/{id}/{category}/{assetId}/{variant}` 규약(서비스 접두사·캐릭터 종속·UUID·불변 key)으로 두고, 결제 접근은 path 분리 대신 DB 필터링으로 하는 결정.
-- [ADR-0008 Character Chat Core Port](ADR-0008-character-chat-port.md) — 연구 레포의 검증된 페르소나 채팅 코어를 무의존 하이브리드 이식(lift+재작성)하고, LLM 성공 후 영속화·DEBUG 한정 dev 폴백을 규약화한 결정.
-- [ADR-0009 Reply Bubble Segmentation](ADR-0009-reply-bubble-segmentation.md) — LLM 응답을 서버에서 문단 분절해 세그먼트당 행 저장 + replies[] 배열 계약으로 반환하는 결정(스트리밍 호환).
+- [ADR-0008 Character Chat Core Port](ADR-0008-character-chat-port.md) — (superseded by ADR-0020, 코드는 2026-09-29 제거) 연구 레포의 검증된 페르소나 채팅 코어를 무의존 하이브리드 이식(lift+재작성)하고, LLM 성공 후 영속화·DEBUG 한정 dev 폴백을 규약화한 결정.
+- [ADR-0009 Reply Bubble Segmentation](ADR-0009-reply-bubble-segmentation.md) — (superseded by ADR-0020, `replies[]` 계약은 유지) LLM 응답을 서버에서 문단 분절해 세그먼트당 행 저장 + replies[] 배열 계약으로 반환하는 결정(스트리밍 호환).
 - [ADR-0010 Media-level Tagging and Profile usage_type](ADR-0010-media-tagging-and-profile-usage.md) — profile·shorts·gallery를 공유 media 행에 정규화 태그 사전(tag·media_tag)으로 태깅하고, 프로필을 explore_video·profile_photo로 구분하는 결정.
 - [ADR-0011 Character as a Profile Entity](ADR-0011-character-profile-fields.md) — character에서 total_follower·is_online·introduce를 제거하고 신상 필드(gender·age·description·job·height·hobby·likes·tmi)를 추가, follower_count 기능을 접는 결정.
 - [ADR-0012 Call Video Roles via play_type](ADR-0012-call-video-play-type.md) — (superseded by ADR-0014) 통화 영상을 idle·speaking·reaction으로 구분(character_video.play_type), emotion을 idle 무드로 재사용, GET /characters/{id}/call-videos로 묶어 제공.
@@ -43,3 +43,5 @@ backend2의 장기 아키텍처·제품 결정 기록(ADR)이다. 각 줄 설명
 - [ADR-0023 Account Content Locale](ADR-0023-account-content-locale.md) — 계정의 콘텐츠 언어를 저장하고 새 chat-svc 세션에만 전달하며 진행 중인 run은 유지하는 결정이다.
 - [ADR-0024 Resumable Video Call](ADR-0024-resumable-call.md) — finalize·포기 전의 통화는 이탈해도 active 로 남고 재진입이 같은 call_id·같은 run 으로 돌아가며 전사 조회와 정산이 가능하다는 결정이다.
 - [ADR-0025 Character Voice per Member Language via character_voice Bundles](ADR-0025-character-voice-language.md) — 캐릭터를 `character_voice` 묶음에 잇고 `character_voice_language` 행이 언어별 voice-svc Voice UUID를 들며, 통화를 열 때 계정 콘텐츠 언어(ADR-0023)가 Voice와 chat-svc 세션 `locale`을 고르고, 언어 행이 없으면 409 `VOICE_LANGUAGE_NOT_AVAILABLE`로 거절하는 결정(ADR-0018 대체).
+- [ADR-0026 Environment Settings versus Database Policy Settings](ADR-0026-app-settings-store.md) — 환경마다 달라지는 값은 닫힌 쪽으로 떨어지는 기본값과 함께 환경 설정에 두고, 배포 없이 바꾸는 제품 정책은 공개 구분이 있고 코드 기본값이 없는 `app_config` 행에 두는 결정이다.
+- [ADR-0027 Service Name Separation and Declared AI Processor Disclosure](ADR-0027-legal-ai-processor-disclosure.md) — 약관이 서비스 이름(Ping)을 회사명과 나눠 적고, 개인정보처리방침의 AI 처리업체 목록을 이 서비스의 호출 설정이 아니라 실제로 이용자 데이터를 받는 업체의 선언 목록에서 렌더링하는 결정이다.

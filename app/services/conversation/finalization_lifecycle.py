@@ -12,6 +12,7 @@ from enum import Enum
 
 from sqlalchemy import and_, or_, select
 
+from app.services.common import worker_timing as timing
 from app.config import get_settings
 from app.models.character.character import Character
 from app.models.chatting.call_finalization_intent import (
@@ -156,8 +157,8 @@ async def receive_completion(db, *, event, now):
     return True
 
 
-async def pending_completions(db, *, now, limit=20):
-    if type(limit) is not int or not 1 <= limit <= 20:
+async def pending_completions(db, *, now, limit=timing.LOOP_BATCH_LIMIT):
+    if type(limit) is not int or not 1 <= limit <= timing.LOOP_BATCH_LIMIT:
         raise ValueError('completion batch must be 1..20')
     now = await f.database_now(db, now)
     payloads = await db.scalars(select(Run.lifecycle_completion_payload).where(
@@ -168,7 +169,7 @@ async def pending_completions(db, *, now, limit=20):
     return tuple(transport.Completion.model_validate(payload) for payload in payloads)
 
 
-async def claim_due_completions(db, *, now, lease_seconds, limit=20):
+async def claim_due_completions(db, *, now, lease_seconds, limit=timing.LOOP_BATCH_LIMIT):
     """Select and lease due completions in one short transaction.
 
     The previous unlocked scan let every consumer read the same candidates and
@@ -178,7 +179,7 @@ async def claim_due_completions(db, *, now, lease_seconds, limit=20):
     anything needing the pair lock happens after this commit, in the existing
     pair then run order, so no new reverse ordering is introduced.
     """
-    if type(limit) is not int or not 1 <= limit <= 20:
+    if type(limit) is not int or not 1 <= limit <= timing.LOOP_BATCH_LIMIT:
         raise ValueError("completion batch must be 1..20")
     if now is not None and now.tzinfo is None:
         raise ValueError("completion claim requires an aware timestamp")
@@ -503,7 +504,7 @@ async def dispatch_claim(session_factory, claim):
                     try:
                         if await receive_completion(db, event=completion, now=worker.now()):
                             local, already = await claim_completion(
-                                db, event=completion, now=worker.now(), lease_seconds=120,
+                                db, event=completion, now=worker.now(), lease_seconds=timing.COMPLETION_APPLY_LEASE_SECONDS,
                                 refresh_ack=False,
                             )
                             if already:
@@ -638,7 +639,7 @@ async def _process_completion(session_factory, event, *, attempt=None, received=
             with phase_metrics.phase('local_claim'):
                 async with worker._session(session_factory) as db:
                     claim, applied = await claim_completion(
-                        db, event=event, now=worker.now(), lease_seconds=120, refresh_ack=False
+                        db, event=event, now=worker.now(), lease_seconds=timing.COMPLETION_APPLY_LEASE_SECONDS, refresh_ack=False
                     )
                     if claim is not None:
                         row = await db.get(Run, event.runId)
@@ -779,7 +780,7 @@ async def consume_completion_acks(session_factory, *, poll_seconds):
             with phase_metrics.loop_trace():
                 # One fixed ACK task; the task count is the bound. Its database
                 # stages still take the background DB permit.
-                async with asyncio.timeout(60):
+                async with asyncio.timeout(timing.LOOP_PASS_TIMEOUT_SECONDS):
                     with phase_metrics.phase('ack_batch') as batch:
                         acknowledged = await flush_acknowledgements(session_factory)
                         batch.count = acknowledged or 0
@@ -825,7 +826,7 @@ async def consume_completions(session_factory, *, poll_seconds, flush_acks=False
                     with phase_metrics.phase('pending_lookup'):
                         async with worker._session(session_factory) as db:
                             claimed = await claim_due_completions(
-                                db, now=worker.now(), lease_seconds=120,
+                                db, now=worker.now(), lease_seconds=timing.COMPLETION_APPLY_LEASE_SECONDS,
                                 limit=LOCAL_COMPLETION_CLAIMS,
                             )
                             # An unacknowledged operation still justifies a remote
@@ -842,7 +843,7 @@ async def consume_completions(session_factory, *, poll_seconds, flush_acks=False
                         claim_started = time.monotonic()
                         with command_stages.phase('completion_receive'):
                             events = await phase_metrics.observe('remote_claim',
-                                transport.claim_completions(limit=20), result_count=True)
+                                transport.claim_completions(limit=timing.LOOP_BATCH_LIMIT), result_count=True)
                         claim_ms = (time.monotonic() - claim_started) * 1000
                         # Store the entire received batch before executing any
                         # business work. Cancellation cannot discard later proof.
@@ -854,7 +855,7 @@ async def consume_completions(session_factory, *, poll_seconds, flush_acks=False
                         if events:
                             async with worker._session(session_factory) as db:
                                 claimed = await claim_due_completions(
-                                    db, now=worker.now(), lease_seconds=120,
+                                    db, now=worker.now(), lease_seconds=timing.COMPLETION_APPLY_LEASE_SECONDS,
                                     limit=LOCAL_COMPLETION_CLAIMS,
                                 )
                                 await db.commit()
@@ -866,7 +867,7 @@ async def consume_completions(session_factory, *, poll_seconds, flush_acks=False
                             operation_id=getattr(item.event, 'operationId', None),
                         )
                         try:
-                            async with asyncio.timeout(60):
+                            async with asyncio.timeout(timing.LOOP_PASS_TIMEOUT_SECONDS):
                                 with command_stages.phase('settlement_commit'):
                                     progress = await _process_completion(
                                         session_factory, item.event, attempt=attempt,

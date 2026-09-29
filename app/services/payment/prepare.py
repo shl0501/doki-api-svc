@@ -8,6 +8,8 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.services.payment.orders import CURRENCY_KRW
+from app.config import get_settings
 from app.models.credit.credit_package import CreditPackage
 from app.models.credit.payment import (
     PAYMENT_EXPIRED,
@@ -20,9 +22,6 @@ from app.models.credit.payment import (
 from app.services.payment.orders import create_order, get_order
 from app.services.payment.portone.client import PortOneClient
 from app.services.payment.portone.errors import PortOneApiError, PortOneTransportError
-
-
-PREPARE_TTL = timedelta(minutes=30)
 
 
 class PaymentPrepareConflict(Exception):
@@ -67,7 +66,8 @@ async def _create_or_reuse(
             package=package,
             status=PAYMENT_PREPARING,
             idempotency_key=idempotency_key,
-            expires_at=now + PREPARE_TTL,
+            expires_at=now
+            + timedelta(minutes=get_settings().payment_prepare_ttl_minutes),
         )
         payment.prepare_available_at = now
         await db.commit()
@@ -125,14 +125,17 @@ async def prepare_payment(
         await client.pre_register_payment(
             payment_id=order_id,
             total_amount=int(payment.amount or 0),
-            currency=payment.currency or "KRW",
+            currency=payment.currency or CURRENCY_KRW,
         )
     except PortOneTransportError:
         locked = await get_order(db, order_id, lock=True)
         if locked is not None and locked.status == PAYMENT_PREPARING:
             locked.prepare_attempt_count += 1
             locked.prepare_last_error_code = "TRANSPORT"
-            locked.prepare_available_at = now + timedelta(seconds=30)
+            # 첫 재시도는 worker 의 backoff 첫 단계와 같은 간격으로 둔다.
+            locked.prepare_available_at = now + timedelta(
+                seconds=get_settings().payment_worker_backoff_base_seconds
+            )
         await db.commit()
         raise
     except PortOneApiError as exc:

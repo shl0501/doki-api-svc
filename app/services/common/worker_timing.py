@@ -1,0 +1,64 @@
+"""배경 루프(정산·완료 적용·이벤트 영수증·생성 복구)가 쓰는 시간과 배치 값.
+
+여기 값은 **설정이 아니다.** 서로 부등식으로 묶여 있어서 하나만 바꾸면 lease 가 실행
+시간보다 짧아지고, 그러면 아직 일하고 있는 작업을 다른 프로세스가 다시 잡는다. 바꿀 때는
+`tests/test_worker_timing.py` 가 고정한 관계를 함께 본다.
+
+lease 자체는 상수가 아니라 계산값이다. 환경 설정(DB·REST 타임아웃)과 아래 값으로
+각 모듈이 계산한다.
+"""
+
+# ── 한 번의 루프 패스 ─────────────────────────────────────────────
+#: 소비·ACK·복구·완료 적용의 패스 하나가 쓸 수 있는 시간. 복구 lease 가 이 값을 품는다.
+LOOP_PASS_TIMEOUT_SECONDS = 60
+#: 한 패스가 잡는 건수. chat-svc 가 한 번에 받는 상한(`chat_svc_limits.MAX_BATCH_ITEMS`)을
+#: 넘을 수 없고, 진단 집계도 같은 수에서 자른다.
+LOOP_BATCH_LIMIT = 20
+
+# ── 완료 적용 ─────────────────────────────────────────────────────
+#: 완료 하나를 적용하는 동안 쥐는 lease. 패스 시간과 DB 세션 상한을 합친 것보다 길어야 한다.
+COMPLETION_APPLY_LEASE_SECONDS = 120
+
+# ── 이벤트 영수증 ─────────────────────────────────────────────────
+#: 미뤄진 영수증·ACK·투영을 다시 볼 때까지의 시간.
+RECEIPT_RETRY_SECONDS = 5
+
+# ── 생성 복구(event-driven) ───────────────────────────────────────
+#: 턴을 묶은 뒤 첫 복구 점검까지의 시간. 정상 스트림이 끝날 시간을 준다.
+TURN_RECOVERY_FIRST_DUE_SECONDS = 30
+#: 복구 lease 에 얹는 스케줄링 여유.
+RECOVERY_LEASE_MARGIN_SECONDS = 30
+#: 연속으로 놓친 횟수의 상한. backoff 의 지수가 여기서 멈춘다.
+RECOVERY_MISS_CAP = 6
+RECOVERY_BACKOFF_BASE_SECONDS = 5
+RECOVERY_BACKOFF_MAX_SECONDS = 60
+
+# ── 스트림 참조 reconcile ─────────────────────────────────────────
+RECONCILE_MISS_CAP = 6
+RECONCILE_BACKOFF_MAX_SECONDS = 30
+#: 결과를 놓치지 않았을 때 다음 점검까지의 시간.
+RECONCILE_NORMAL_DELAY_SECONDS = 1
+
+# ── 정산 재시도 ───────────────────────────────────────────────────
+#: 대사가 아직 만들어지는 중일 때의 폴링 간격.
+FINALIZATION_PENDING_POLL_SECONDS = 1.0
+FINALIZATION_BACKOFF_MAX_SECONDS = 60.0
+#: backoff 지수의 상한. 2**6 = 64 가 위 최대값을 넘으므로 실제 상한은 최대값이다.
+FINALIZATION_BACKOFF_EXPONENT_CAP = 6
+
+# ── 정산 dispatch ────────────────────────────────────────────────
+#: run 이 사라졌는지 확인하는 조회 한 번의 몫.
+RUN_GONE_CONFIRM_ALLOWANCE_SECONDS = 10.0
+DISPATCH_LEASE_FLOOR_SECONDS = 90.0
+DISPATCH_LEASE_MARGIN_SECONDS = 30
+
+
+def recovery_backoff_seconds(misses: int) -> int:
+    return min(
+        RECOVERY_BACKOFF_MAX_SECONDS,
+        RECOVERY_BACKOFF_BASE_SECONDS * 2 ** (misses - 1),
+    )
+
+
+def reconcile_backoff_seconds(misses: int) -> int:
+    return min(RECONCILE_BACKOFF_MAX_SECONDS, 2 ** (misses - 1))

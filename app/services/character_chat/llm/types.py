@@ -1,8 +1,6 @@
 # Ported from character-chat-poc src/character_chat_poc/ports/llm.py (2026-07-15) — stream 필드 제거 외 계약 유지.
 from dataclasses import dataclass
-from typing import Any, Literal, TypeVar
-
-from pydantic import BaseModel
+from typing import Any, Literal
 
 ChatRole = Literal["system", "user", "assistant"]
 
@@ -34,11 +32,3 @@ class ChatCompletion:
 class LLMError(RuntimeError):
     """포트 레벨 LLM 실패 베이스 — 어댑터 에러는 이를 상속한다."""
 
-
-TSchema = TypeVar("TSchema", bound=BaseModel)
-
-
-@dataclass(frozen=True)
-class StructuredCompletionRequest:
-    messages: list[ChatMessage]
-    temperature: float | None = None

@@ -6,6 +6,7 @@ from datetime import date
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.member.ui_locale import DEFAULT_JURISDICTION, DEFAULT_UI_LOCALE
 from app.config import get_settings
 from app.models.terms.terms_document import TermsDocument
 
@@ -13,7 +14,7 @@ from app.models.terms.terms_document import TermsDocument
 async def latest_documents(
     db: AsyncSession,
     *,
-    locale: str = "ko-KR",
+    locale: str = DEFAULT_UI_LOCALE,
     jurisdiction: str = "KR",
     effective_on: date | None = None,
 ) -> list[TermsDocument]:
@@ -27,7 +28,7 @@ async def latest_documents(
     candidates = (
         (locale, jurisdiction),
         (locale, "GLOBAL"),
-        ("ko-KR", "KR"),
+        (DEFAULT_UI_LOCALE, DEFAULT_JURISDICTION),
     )
     for candidate_locale, candidate_jurisdiction in dict.fromkeys(candidates):
         documents = await _latest_documents_exact(

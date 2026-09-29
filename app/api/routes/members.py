@@ -13,6 +13,7 @@ from app.api.schemas.member import (
 )
 from app.db.session import get_db
 from app.services.member import delete_me, get_me
+from app.services.member.age import is_old_enough_to_sign_up
 from app.services.member.preferences import update_content_locale
 from app.services.member.profile import update_preferred_locale, update_profile
 
@@ -50,12 +51,7 @@ async def update_my_profile(
 
     만 18세 미만은 약관과 AI 공급자 이용 조건상 가입할 수 없다. 동의 화면 체크에 더해 생년월일로도 거른다.
     """
-    today = date.today()
-    try:
-        cutoff = today.replace(year=today.year - 18)
-    except ValueError:  # 2월 29일생 보정
-        cutoff = today.replace(year=today.year - 18, day=28)
-    if body.birth_date > cutoff:
+    if not is_old_enough_to_sign_up(body.birth_date, date.today()):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="만 18세 이상만 이용할 수 있습니다.",

@@ -1,6 +1,7 @@
 """인증 전에 필요한 공개 운영 설정과 공지.
 
-비밀값을 통째로 직렬화하지 않고 앱에 공개해도 되는 키만 명시적으로 반환한다.
+`app_config` 에는 앱에 내려주면 안 되는 운영 설정도 산다. 공개로 표시된 행
+(`is_public`)만 반환한다.
 """
 
 from fastapi import APIRouter, Depends
@@ -63,8 +64,8 @@ async def read_public_app_config(db: AsyncSession = Depends(get_db)) -> dict[str
     """앱에 내려주는 운영 설정.
 
     두 곳에서 온다. 사업자 정보·고객센터 메일처럼 배포와 함께 정해지는 값은
-    settings 가 갖고, 그 밖의 값은 `app_config` 표에서 온다 — 앱을 다시 심지
-    않고 바꾸려고 표를 둔 것이므로 **표가 설정을 이긴다.**
+    settings 가 갖고, 그 밖의 값은 `app_config` 표의 공개 행에서 온다 — 앱을 다시
+    심지 않고 바꾸려고 표를 둔 것이므로 **표가 설정을 이긴다.**
     """
     config: dict[str, str] = {}
     settings = get_settings()
@@ -72,6 +73,10 @@ async def read_public_app_config(db: AsyncSession = Depends(get_db)) -> dict[str
         config["company_info"] = settings.company_info
     if settings.legal_support_email.strip():
         config["support_email"] = settings.legal_support_email.strip()
-    rows = (await db.execute(select(AppConfig.key, AppConfig.value))).all()
+    rows = (
+        await db.execute(
+            select(AppConfig.key, AppConfig.value).where(AppConfig.is_public.is_(True))
+        )
+    ).all()
     config.update({key: value for key, value in rows})
     return config

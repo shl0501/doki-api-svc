@@ -3,6 +3,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from app.models.member.ui_locale import DEFAULT_UI_LOCALE
+
 
 ConsentSource = Literal["ios", "android", "web"]
 ActionConsentType = Literal["payment", "subscription", "identity_verification"]
@@ -12,7 +14,7 @@ class ConsentAcceptRequest(BaseModel):
     terms_version: int = Field(ge=1)
     marketing_opt_in: bool
     source: ConsentSource
-    locale: str = Field(default="ko-KR", pattern=r"^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})?$")
+    locale: str = Field(default=DEFAULT_UI_LOCALE, pattern=r"^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})?$")
     jurisdiction: str = Field(default="KR", pattern=r"^[A-Z]{2,8}$")
 
 
@@ -39,7 +41,7 @@ class ActionConsentRequest(BaseModel):
     action: ActionConsentType
     request_id: str = Field(min_length=1, max_length=255)
     source: ConsentSource
-    locale: str = Field(default="ko-KR", pattern=r"^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})?$")
+    locale: str = Field(default=DEFAULT_UI_LOCALE, pattern=r"^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})?$")
     jurisdiction: str = Field(default="KR", pattern=r"^[A-Z]{2,8}$")
 
 

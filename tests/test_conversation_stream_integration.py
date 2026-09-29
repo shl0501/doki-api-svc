@@ -25,7 +25,6 @@ from app.models.chatting.chatting_room import ChattingRoom
 from app.models.member.member import Member
 from app.services.auth.jwt_tokens import create_access_token
 from app.services.character.chat_svc_http import ChatSvcRest
-from app.services.character_chat.service import get_chat_llm_client, get_turn_planner
 from app.services.chat_stream.capacity import StreamCapacity
 from app.services.chat_stream.context import resolve_stream_context
 from app.services.chat_stream.ledger import ChatStreamLedger
@@ -566,8 +565,6 @@ async def test_flag_rollback_preserves_reconnect_and_legacy_json_contract(
 
         legacy_app.dependency_overrides[get_db] = override_db
         legacy_app.dependency_overrides[get_member_id_allow_dev] = lambda: 42
-        legacy_app.dependency_overrides[get_chat_llm_client] = lambda: object()
-        legacy_app.dependency_overrides[get_turn_planner] = lambda: object()
         legacy = await _http_request(
             legacy_app,
             "POST",

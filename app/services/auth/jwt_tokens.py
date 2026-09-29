@@ -16,7 +16,7 @@ def create_access_token(member_id: int) -> str:
 
     payload = {
         "sub": str(member_id),
-        "iss": settings.app_name,
+        "iss": settings.jwt_issuer,
         "iat": issued_at,
         "exp": expires_at,
         "type": "access",
@@ -33,7 +33,7 @@ def decode_access_token(token: str) -> dict:
             token,
             settings.jwt_secret,
             algorithms=["HS256"],
-            issuer=settings.app_name,
+            issuer=settings.jwt_issuer,
             options={"require": ["exp", "sub", "iat", "iss", "type"]},
         )
     except PyJWTError:

@@ -12,13 +12,9 @@ from app.models.character.character_action import CharacterAction
 from app.models.character.character_clip import CharacterClip, ClipStatus
 from app.models.credit.special_clip_entitlement import MemberSpecialClipEntitlement
 from app.models.credit.user_credit import UserCredit
-from app.models.system.app_config import AppConfig
 from app.models.media.file_store import FileStore
+from app.services import app_settings
 from app.services.credit.ledger import _locked_user_credit, spend_credits
-
-
-PRICE_CONFIG_KEY = "price.call_action_cost"
-DEFAULT_PRICE = 10
 
 
 class SpecialClipCommerceError(ValueError):
@@ -122,22 +118,18 @@ async def get_special_clip_asset(
 
 
 async def special_clip_price(db: AsyncSession, *, for_update: bool = False) -> int:
-    stmt = select(AppConfig).where(AppConfig.key == PRICE_CONFIG_KEY)
-    if for_update:
-        stmt = stmt.with_for_update(read=True)
-    row = await db.scalar(stmt)
-    raw = row.value if row is not None else str(DEFAULT_PRICE)
+    """가격은 `app_config` 한 곳에만 있다. 행이 없거나 값이 틀리면 팔지 않는다.
+
+    코드가 대신 값을 정해 주면, 행이 사라진 것을 아무도 모른 채 그 값으로 계속 받게 된다.
+    """
     try:
-        value = int(raw)
-    except (TypeError, ValueError) as exc:
+        return await app_settings.read_in_transaction(
+            db, app_settings.SPECIAL_CLIP_PRICE, for_update=for_update
+        )
+    except app_settings.AppSettingError as exc:
         raise SpecialClipCommerceError(
             "SPECIAL_CLIP_PRICE_UNAVAILABLE", "특별행동 가격 설정을 확인해 주세요."
         ) from exc
-    if value <= 0:
-        raise SpecialClipCommerceError(
-            "SPECIAL_CLIP_PRICE_UNAVAILABLE", "특별행동 가격 설정을 확인해 주세요."
-        )
-    return value
 
 
 async def member_special_clip_entitlements(

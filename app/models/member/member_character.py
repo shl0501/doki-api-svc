@@ -31,7 +31,7 @@ class MemberCharacter(Base):
     """회원↔캐릭터 한 쌍. 이 쌍의 관계 진행 단계를 함께 들고 있다(ADR-0015).
 
     별도 표를 두지 않은 이유는 채팅 턴이 이미 이 행을 적재하기 때문이다
-    (`_get_or_create_room`). 따로 두면 모든 메시지에 조회가 하나 붙는다.
+    (`services.chatting_room.get_or_create_room`). 따로 두면 모든 메시지에 조회가 하나 붙는다.
     """
 
     __tablename__ = "member_character"

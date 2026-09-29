@@ -29,9 +29,32 @@ logger = logging.getLogger(__name__)
 FCM_SCOPE = "https://www.googleapis.com/auth/firebase.messaging"
 FCM_ENDPOINT = "https://fcm.googleapis.com/v1/projects/{project_id}/messages:send"
 
-# 이 토큰으로는 다시 보내도 소용없다는 응답들. 받는 즉시 행을 지운다 —
+# 이 토큰으로는 다시 보내도 소용없다는 FCM 오류 코드. 받는 즉시 행을 지운다 —
 # 재설치·기기 초기화로 죽은 토큰이 쌓이면 발송 때마다 헛수고가 늘어난다.
-_DEAD_TOKEN_STATUSES = frozenset({400, 403, 404})
+#
+# 상태 코드만으로 판정하지 않는다. 400(INVALID_ARGUMENT)은 토큰이 틀렸을 때도 나오지만
+# 우리가 보낸 메시지가 틀렸을 때도 나온다. 그걸 죽은 토큰으로 보면 메시지 하나를
+# 잘못 만든 순간 멀쩡한 기기의 토큰이 전부 지워진다.
+_DEAD_TOKEN_ERROR_CODES = frozenset({"UNREGISTERED", "SENDER_ID_MISMATCH"})
+_INVALID_ARGUMENT = "INVALID_ARGUMENT"
+
+
+def _fcm_error_code(response) -> str | None:
+    """FCM v1 오류 응답의 `errorCode`. 읽지 못하면 None."""
+    try:
+        error = response.json().get("error") or {}
+    except (ValueError, AttributeError):
+        return None
+    for detail in error.get("details") or []:
+        code = detail.get("errorCode") if isinstance(detail, dict) else None
+        if code:
+            return str(code)
+    status = error.get("status")
+    # details 없이 status 만 오는 응답이 있다. 그 status 는 HTTP 수준의 이름이라
+    # NOT_FOUND 는 등록이 풀린 토큰이다.
+    if status == "NOT_FOUND":
+        return "UNREGISTERED"
+    return str(status) if status else None
 
 
 @lru_cache
@@ -144,6 +167,7 @@ async def send_to_tokens(
             return_exceptions=True,
         )
 
+    invalid: list[str] = []
     for token, result in zip(tokens, results, strict=True):
         if isinstance(result, BaseException):
             logger.warning("[push] 발송 실패(네트워크) %s: %s", token[:12], result)
@@ -151,11 +175,29 @@ async def send_to_tokens(
         if result.status_code == 200:
             delivered += 1
             continue
-        if result.status_code in _DEAD_TOKEN_STATUSES:
-            logger.info("[push] 죽은 토큰 제거 %s (%d)", token[:12], result.status_code)
+        code = _fcm_error_code(result)
+        if code in _DEAD_TOKEN_ERROR_CODES:
+            logger.info("[push] 죽은 토큰 제거 %s (%s)", token[:12], code)
             dead.append(token)
             continue
-        logger.warning("[push] 발송 실패 %s (%d): %s", token[:12], result.status_code, result.text)
+        if code == _INVALID_ARGUMENT:
+            invalid.append(token)
+            continue
+        logger.warning(
+            "[push] 발송 실패 %s (%d %s)", token[:12], result.status_code, code
+        )
+
+    # 같은 메시지가 다른 기기에는 접수됐다면 메시지는 멀쩡하고 그 토큰이 틀린 것이다.
+    # 하나도 접수되지 않았다면 메시지가 틀렸을 수 있으므로 토큰을 남긴다.
+    if invalid:
+        if delivered:
+            logger.info("[push] 형식이 틀린 토큰 제거 %d개", len(invalid))
+            dead.extend(invalid)
+        else:
+            logger.warning(
+                "[push] INVALID_ARGUMENT %d개 — 접수된 기기가 없어 토큰을 남긴다(메시지 확인 필요)",
+                len(invalid),
+            )
 
     if dead and db is not None:
         await push_token.drop_tokens(db, dead)

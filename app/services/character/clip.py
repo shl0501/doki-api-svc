@@ -299,8 +299,7 @@ async def resolve_stage(db: AsyncSession, character_id: int, stage: int) -> int:
 #
 # 클립 등록·삭제는 백오피스(별도 프로세스)에서 일어나 이 프로세스의 캐시를 직접
 # 비울 수 없다. 그래서 TTL 로 갱신한다 — 백오피스에서 올린 클립은 최대 TTL 뒤에
-# 통화에 반영된다.
-_CALL_CLIPS_TTL_SECONDS = 60.0
+# 통화에 반영된다(`CALL_CLIPS_CACHE_SECONDS`).
 _CALL_CLIPS_CACHE: dict[tuple[int, int, str], tuple[float, dict]] = {}
 
 
@@ -322,7 +321,7 @@ async def call_clips(
     cached = _CALL_CLIPS_CACHE.get(cache_key)
     if cached is not None:
         cached_at, result = cached
-        if time.monotonic() - cached_at < _CALL_CLIPS_TTL_SECONDS:
+        if time.monotonic() - cached_at < get_settings().call_clips_cache_seconds:
             return result
     result = await _load_call_clips(db, character_id, stage=stage)
     _CALL_CLIPS_CACHE[cache_key] = (time.monotonic(), result)

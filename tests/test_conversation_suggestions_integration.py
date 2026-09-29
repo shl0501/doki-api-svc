@@ -18,7 +18,9 @@ async def test_public_route_binds_owned_turn_and_never_admits_a_conversation(db,
     before = await _row_counts(db)
     fake = _FakeRest(generation=(200, _generation_body()), internal=(200, _internal_body()))
     monkeypatch.setattr(chat_svc, "_rest", lambda: fake)
-    monkeypatch.setattr(routes, "get_settings", lambda: SimpleNamespace(chat_reply_suggestions_enabled=True))
+    monkeypatch.setattr(routes, "get_settings", lambda: SimpleNamespace(
+        chat_reply_suggestions_enabled=True, chat_reply_suggestions_max_active=32
+    ))
     app = FastAPI()
     app.include_router(routes.router)
     app.dependency_overrides[get_db] = lambda: db

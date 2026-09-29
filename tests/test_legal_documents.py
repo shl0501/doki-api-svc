@@ -24,6 +24,8 @@ def _settings(**overrides) -> Settings:
         "privacy_officer_name": "개인정보 담당자",
         "privacy_officer_email": "privacy@example.com",
         "gemini_data_use_mode": "paid",
+        "fish_data_use_mode": "paid",
+        "debug": True,
     }
     values.update(overrides)
     return Settings(_env_file=None, **values)
@@ -68,8 +70,10 @@ def test_documents_are_split_and_remove_unconsented_secondary_use():
     assert "본 약관은 초안" not in combined
     assert "별도 동의 없이 이를 광고, 홍보 또는 AI 모델 학습 목적으로 이용하지 않습니다" in combined
     assert "Google LLC (Gemini Developer API" in combined
-    assert "SpaceXAI LLC (Grok API" in combined
+    assert "SpaceXAI LLC (Grok API" not in combined
     assert "OpenAI, L.L.C. (API" in combined
+    assert "Hanabi AI Inc. (Fish Audio API 유료 플랜" in combined
+    assert "ClickHouse, Inc. (Langfuse Cloud" in combined
     assert "만 18세 미만은 가입할 수 없습니다" in combined
     assert "Firebase Analytics" in combined
     assert "Firebase Analytics 수집도 운영 설정상 비활성화" not in combined
@@ -220,7 +224,7 @@ def test_publish_writes_frozen_files_and_is_idempotent(tmp_path: Path):
         assert docs[(item.doc_key, item.version, item.locale, item.jurisdiction)] == TermsSeed(
             doc_key=item.doc_key,
             version=item.version,
-            consent_version=2,
+            consent_version=item.consent_version,
             title=item.title,
             body=item.body,
             is_required=item.is_required,
@@ -230,7 +234,7 @@ def test_publish_writes_frozen_files_and_is_idempotent(tmp_path: Path):
             jurisdiction=item.jurisdiction,
         )
     assert docs[("privacy", 1, "ko-KR", "KR")] == _legacy_privacy(retired_at=effective_at)
-    assert b"\r" not in (out / "terms_of_service.v2.md").read_bytes()
+    assert b"\r" not in (out / "terms_of_service.v3.md").read_bytes()
 
     # 같은 입력으로 다시 돌리면 아무것도 바뀌지 않는다.
     assert publish_legal_v2.publish(out, settings=settings, effective_at=effective_at, dry_run=False) == (0, 24)
@@ -275,7 +279,9 @@ def test_publish_tolerates_a_later_retirement_of_its_own_output(tmp_path: Path):
 
 
 def test_publish_refuses_placeholder_identity_unless_confirmed(tmp_path: Path):
-    defaults = Settings(_env_file=None, gemini_data_use_mode="paid")
+    defaults = Settings(
+        _env_file=None, debug=True, gemini_data_use_mode="paid", fish_data_use_mode="paid"
+    )
     out = tmp_path / "terms"
 
     with pytest.raises(RuntimeError, match="LEGAL_COMPANY_NAME"):
@@ -288,3 +294,147 @@ def test_publish_refuses_placeholder_identity_unless_confirmed(tmp_path: Path):
         allow_placeholder_identity=True,
     ) == (24, 0)
     assert publish_legal_v2.placeholder_identity_fields(_settings()) == ()
+
+
+ALL_BUILDERS = (build_documents, build_english_documents, build_japanese_documents)
+
+
+def _doc(builder, key: str, settings: Settings | None = None):
+    documents = builder(settings or _settings(), date(2026, 10, 1))
+    return next(item for item in documents if item.doc_key == key)
+
+
+@pytest.mark.parametrize("builder", ALL_BUILDERS)
+def test_service_name_is_separate_from_the_company_name(builder):
+    """회사는 도키랩스, 서비스는 Ping 이다. 서비스 이름 자리에 회사명이 남으면 안 된다."""
+    settings = _settings(service_display_name="Ping")
+
+    terms = _doc(builder, "terms_of_service", settings)
+    privacy = _doc(builder, "privacy_policy", settings)
+
+    assert "Ping" in terms.body
+    assert "Ping" in privacy.body
+    assert "dokilabs" not in terms.body
+    assert "dokilabs" not in privacy.body
+    # 운영 주체 표시는 그대로다.
+    assert "도키랩스 주식회사" in terms.body
+
+
+@pytest.mark.parametrize("builder", ALL_BUILDERS)
+def test_processor_list_names_the_vendors_that_actually_receive_data(builder):
+    body = _doc(builder, "privacy_policy").body
+
+    for vendor in ("Google LLC", "OpenAI, L.L.C.", "Hanabi AI Inc.", "ClickHouse, Inc."):
+        assert vendor in body
+    # 플래너가 쓰던 Grok 은 호출되지 않는다. 호출하지 않는 업체를 적지 않는다.
+    assert "SpaceXAI" not in body
+    assert "Upstage" not in body and "업스테이지" not in body
+
+
+@pytest.mark.parametrize("builder", ALL_BUILDERS)
+def test_processor_list_follows_the_declared_list_only(builder):
+    """목록은 LEGAL_AI_PROVIDERS 가 정한다. 이 서비스의 호출 설정은 보지 않는다."""
+    settings = _settings(
+        legal_ai_providers="openai",
+        clip_pick_llm_provider="gemini",
+        clip_pick_enabled=True,
+        tts_enabled=False,
+    )
+
+    body = _doc(builder, "privacy_policy", settings).body
+
+    assert "OpenAI, L.L.C." in body
+    assert "Google LLC (Gemini" not in body and "Google LLC (United States and" not in body
+    assert "Google LLC（米国およびグローバル処理施設）：会話入力" not in body
+    assert "Hanabi AI Inc." not in body
+
+
+@pytest.mark.parametrize("builder", ALL_BUILDERS)
+def test_changed_documents_carry_a_new_version_and_require_reconsent(builder):
+    documents = {item.doc_key: item for item in builder(_settings(), date(2026, 10, 1))}
+
+    assert (documents["terms_of_service"].version, documents["terms_of_service"].consent_version) == (3, 3)
+    assert (documents["privacy_policy"].version, documents["privacy_policy"].consent_version) == (2, 3)
+    # 필수 문서의 묶음 버전이 오르면 전 회원이 다시 동의한다.
+    assert documents["terms_of_service"].is_required is True
+    # 본문이 바뀌지 않은 문서는 그대로다.
+    for key in (
+        "privacy_consent",
+        "marketing",
+        "payment_terms",
+        "payment_privacy_consent",
+        "payment_third_party",
+        "identity_privacy_consent",
+    ):
+        assert documents[key].consent_version == 2
+
+
+def test_unknown_processor_name_is_rejected():
+    with pytest.raises(ValueError, match="LEGAL_AI_PROVIDERS"):
+        _settings(legal_ai_providers="gemini,chatgpt")
+
+
+def test_partial_revision_keeps_untouched_documents_on_their_original_date(tmp_path: Path):
+    """일부 문서만 개정하면 나머지는 예전 시행일 그대로 남는다. 그것을 충돌로 보면 안 된다."""
+    first, second = date(2026, 9, 15), date(2026, 10, 15)
+    out = tmp_path / "terms"
+    publish_legal_v2.publish(out, settings=_settings(), effective_at=first, dry_run=False)
+    before = {doc.key: doc for doc in read_terms_dir(out)}
+
+    # 같은 버전 묶음을 다른 시행일로 다시 돌려도 이미 동결된 문서는 그대로다.
+    assert publish_legal_v2.publish(
+        out, settings=_settings(), effective_at=second, dry_run=False
+    ) == (0, 24)
+    assert {doc.key: doc for doc in read_terms_dir(out)} == before
+    assert all(doc.effective_at == first for doc in before.values())
+
+
+def test_partial_revision_still_refuses_a_changed_body(tmp_path: Path):
+    first, second = date(2026, 9, 15), date(2026, 10, 15)
+    out = tmp_path / "terms"
+    publish_legal_v2.publish(out, settings=_settings(), effective_at=first, dry_run=False)
+
+    with pytest.raises(RuntimeError, match="다른 내용으로 동결"):
+        publish_legal_v2.publish(
+            out,
+            settings=_settings(service_display_name="Pong"),
+            effective_at=second,
+            dry_run=False,
+        )
+
+
+def test_publish_refuses_free_fish_audio_terms(tmp_path: Path):
+    """무료 모델은 요청이 모델 개선에 쓰일 수 있다. 그 조건으로 운영 약관을 동결하지 않는다."""
+    with pytest.raises(RuntimeError, match="무료 Fish Audio"):
+        publish_legal_v2.publish(
+            tmp_path / "terms",
+            settings=_settings(fish_data_use_mode="free"),
+            effective_at=date(2026, 9, 15),
+            dry_run=True,
+        )
+
+
+@pytest.mark.parametrize("builder", ALL_BUILDERS)
+def test_fish_audio_row_states_the_data_terms_of_the_plan_in_use(builder):
+    paid = _doc(builder, "privacy_policy", _settings(fish_data_use_mode="paid")).body
+    free = _doc(builder, "privacy_policy", _settings(fish_data_use_mode="free")).body
+
+    assert paid != free
+    # 유료 플랜의 고지에 "모델 개선" 이 남으면 안 된다.
+    fish_row = next(line for line in paid.splitlines() if "Hanabi AI Inc." in line)
+    for phrase in ("모델 개선", "improve", "改善"):
+        assert phrase not in fish_row
+
+
+def test_later_revision_leaves_an_already_retired_legacy_document_alone(tmp_path: Path):
+    """첫 게시가 구형 통합 문서의 노출을 끝냈다. 뒤이은 개정이 그 날짜를 문제 삼으면 안 된다."""
+    first, second = date(2026, 9, 15), date(2026, 10, 15)
+    out = tmp_path / "terms"
+    _seed_legacy(out)
+    publish_legal_v2.publish(out, settings=_settings(), effective_at=first, dry_run=False)
+    assert parse_terms_file(out / "privacy.v1.md").retired_at == first
+
+    assert publish_legal_v2.publish(
+        out, settings=_settings(), effective_at=second, dry_run=False
+    ) == (0, 24)
+    assert parse_terms_file(out / "privacy.v1.md").retired_at == first

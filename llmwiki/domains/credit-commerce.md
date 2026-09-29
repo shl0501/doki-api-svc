@@ -26,7 +26,7 @@ related_docs:
   - "../decisions/ADR-0022-credit-commerce.md"
 verification: "corroborated"
 created_at: "2026-09-18"
-updated_at: "2026-09-25"
+updated_at: "2026-09-29"
 review_after: "2027-03-18"
 ---
 # Credit Commerce Domain
@@ -64,9 +64,26 @@ wallet과 lot이 어긋나면 구매를 중단한다. 한쪽을 조용히 정답
 `POST /api/v1/characters/{character_id}/special-clips/{asset_ref}/purchase`도 Bearer 인증과
 8~64자 `Idempotency-Key`를 요구한다. `asset_ref`는 `clip:{id}` 또는 `action:{id}`이고,
 본문의 `expected_credit_price`는 stale UI 탐지값이다. 실제 가격은
-`app_config.price.call_action_cost`(초기값 10)이며 한 transaction에서 lot 소비, history,
+`app_config.price.call_action_cost`(초기값 10)이고 행이 없거나 값이 1 미만이면
+`409 SPECIAL_CLIP_PRICE_UNAVAILABLE`로 거절하며(ADR-0026) 한 transaction에서 lot 소비, history,
 구매 snapshot 성격의 entitlement를 함께 만든다. 같은 회원·같은 영상은 영구 해금되며 재시도나
 재구매로 다시 차감하지 않는다.
+
+`POST /api/v1/characters/{character_id}/photos/{photo_id}/unlock`은 유료 채팅 사진을 크레딧으로
+해금한다. 같은 얼개다. Bearer 인증과 8~64자 `Idempotency-Key`를 요구하고 본문의
+`expected_credit_price`로 화면의 가격이 옛 것인지 확인한다. 가격은 사진마다 다르며
+`character_photo.unlock_cost`가 갖는다. 한 transaction에서 lot 소비, history, `member_photo_unlock`
+행을 함께 만들고 그 행이 history를 가리킨다.
+
+- 402 `INSUFFICIENT_CREDIT`: 잔액 부족. 해금 기록을 남기지 않는다.
+- 404 `PHOTO_NOT_FOUND`: 사진이 없거나 다른 캐릭터의 사진이다.
+- 409 `PRICE_CHANGED`: 기대 가격과 실제 가격이 다르다.
+- 409 `PHOTO_PRICE_UNAVAILABLE`: 유료로 표시됐는데 가격이 없다. 공짜로 풀지 않는다.
+- 409 `IDEMPOTENCY_KEY_REUSED`: 같은 키가 다른 사진의 해금에 이미 쓰였다.
+
+이미 푼 사진은 어떤 키로 다시 요청해도 차감 없이 돌려준다(`(member_id, character_photo_id)` 유일
+제약). 무료 사진은 차감도 기록도 없이 URL만 돌려준다. 2026-09-29 이전에는 이 경로가 해금 기록만
+남기고 크레딧을 빼지 않았다.
 
 ## Free Credit Lifecycle
 

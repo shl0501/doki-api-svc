@@ -10,6 +10,7 @@ from app.api.routes.conversation_stream import get_stream_member_id
 from app.db.session import get_db
 
 PATH = "/api/v1/conversations/character/turns/turn/reply-suggestions"
+MAX_ACTIVE = 32
 
 
 @pytest.fixture
@@ -21,7 +22,10 @@ async def client(monkeypatch):
     monkeypatch.setattr(
         routes,
         "get_settings",
-        lambda: SimpleNamespace(chat_reply_suggestions_enabled=False),
+        lambda: SimpleNamespace(
+            chat_reply_suggestions_enabled=False,
+            chat_reply_suggestions_max_active=MAX_ACTIVE,
+        ),
     )
 
     async def allow_character(*args, **kwargs):
@@ -81,7 +85,7 @@ async def test_auth_and_service_errors_are_never_cached(client):
 
 async def test_capacity_rejects_without_upstream(client, monkeypatch):
     http, calls, _ = client
-    monkeypatch.setattr(routes, "_active", routes._MAX_ACTIVE)
+    monkeypatch.setattr(routes, "_active", MAX_ACTIVE)
     response = await http.post(PATH, json={})
     assert response.status_code == 503
     assert calls == []

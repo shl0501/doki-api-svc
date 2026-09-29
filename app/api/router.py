@@ -46,14 +46,16 @@ api_router.include_router(speech.router)
 api_router.include_router(system.router)
 api_router.include_router(push.router)
 api_router.include_router(identity.router)
-# PG 심사용 결제 페이지. 라우터는 늘 달아 두고, 꺼져 있으면 핸들러가 404 를 낸다
-# — 설정을 바꿀 때 재기동 없이 여닫을 수 있어야 심사 기간에 다루기 쉽다.
+# PG 심사용 결제 페이지. 라우터는 늘 달아 두고, 꺼져 있으면 핸들러가 404 를 낸다.
+# 여닫는 스위치(PORTONE_CHECKOUT_DEMO_ENABLED)는 프로세스가 뜰 때 한 번 읽히므로
+# 바꾸려면 재기동해야 한다.
 api_router.include_router(checkout.router)
 # 개발용 판단 로그 페이지. 운영에서 열면 대사가 노출된다.
 if get_settings().debug:
     api_router.include_router(devlog.router)
     api_router.include_router(clip_usage.router)
-api_router.include_router(trace.router)
+if get_settings().trace_endpoint_enabled:
+    api_router.include_router(trace.router)
 api_router.include_router(follows.router)
 api_router.include_router(shorts.router)
 api_router.include_router(gallery.router)

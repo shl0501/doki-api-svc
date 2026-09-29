@@ -13,6 +13,10 @@ from app.models.member.member_character import MemberCharacter
 from app.services.character import chat_svc
 from app.services.conversation.service import start_call, start_or_resume_call
 from app.services.member import guest_limits
+from tests.app_settings_seed import TEST_VALUES, set_app_setting
+
+#: 스위트가 넣는 `guest.call_limit` 행의 값.
+GUEST_CALL_LIMIT = int(TEST_VALUES["guest.call_limit"])
 
 
 async def _seed(db, *, status: str):
@@ -28,7 +32,7 @@ async def test_guest_is_blocked_after_three_calls(db):
     """세 번째까지는 열리고 네 번째에서 가입을 청한다."""
     await _seed(db, status="guest")
 
-    for _ in range(guest_limits.GUEST_CALL_LIMIT):
+    for _ in range(GUEST_CALL_LIMIT):
         call = await start_call(db, member_id=1, character_id=1)
         await db.flush()
         call.status = "ended"
@@ -40,7 +44,7 @@ async def test_guest_is_blocked_after_three_calls(db):
     assert exc.value.status_code == 403
     # 앱이 무엇 때문에 막혔는지 알아야 가입 화면을 띄운다.
     assert exc.value.detail["code"] == "GUEST_CALL_LIMIT_REACHED"
-    assert exc.value.detail["limit"] == guest_limits.GUEST_CALL_LIMIT
+    assert exc.value.detail["limit"] == GUEST_CALL_LIMIT
 
 
 @pytest.mark.asyncio
@@ -48,7 +52,7 @@ async def test_member_is_not_limited(db):
     """가입한 회원에게는 한도가 없다."""
     await _seed(db, status="active")
 
-    for _ in range(guest_limits.GUEST_CALL_LIMIT + 2):
+    for _ in range(GUEST_CALL_LIMIT + 2):
         call = await start_call(db, member_id=1, character_id=1)
         await db.flush()
         call.status = "ended"
@@ -66,7 +70,7 @@ async def test_anonymous_counts_as_guest(db):
 @pytest.mark.asyncio
 async def test_guest_can_resume_last_allowed_call(db):
     await _seed(db, status="guest")
-    for _ in range(guest_limits.GUEST_CALL_LIMIT - 1):
+    for _ in range(GUEST_CALL_LIMIT - 1):
         previous = await start_call(db, member_id=1, character_id=1)
         previous.status = "ended"
         await db.flush()
@@ -127,3 +131,21 @@ async def test_duplicate_request_before_talking_reuses_the_call(db):
     assert second.call.id == first.id
     # run 이 아직 안 묶였으면 이어하기가 아니라 같은 화면의 재시도다.
     assert second.resumed is False
+
+
+@pytest.mark.asyncio
+async def test_guest_limit_follows_the_database_row(db):
+    """한도는 DB 행이 정한다. 행을 바꾸면 배포 없이 벽의 위치가 바뀐다."""
+    await _seed(db, status="guest")
+    await set_app_setting(db, "guest.call_limit", "1")
+
+    call = await start_call(db, member_id=1, character_id=1)
+    await db.flush()
+    call.status = "ended"
+    await db.flush()
+
+    with pytest.raises(HTTPException) as exc:
+        await start_call(db, member_id=1, character_id=1)
+
+    assert exc.value.detail["code"] == "GUEST_CALL_LIMIT_REACHED"
+    assert exc.value.detail["limit"] == 1

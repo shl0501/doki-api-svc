@@ -45,7 +45,7 @@ async def verify_apple_id_token(id_token: str) -> Dict[str, Any]:
     preview = jwt_payload_preview(id_token)
     logger.info(
         "apple verify start | expected_aud=%s jwt_preview=%s",
-        settings.apple_bundle_id,
+        settings.apple_audiences,
         preview,
     )
 
@@ -56,7 +56,7 @@ async def verify_apple_id_token(id_token: str) -> Dict[str, Any]:
             signing_key.key,
             algorithms=["RS256"],
             issuer=APPLE_ISSUER,
-            leeway=60,
+            leeway=settings.jwt_clock_skew_seconds,
             options={
                 "verify_aud": False,
                 "require": ["exp", "sub", "iss"],
@@ -73,9 +73,9 @@ async def verify_apple_id_token(id_token: str) -> Dict[str, Any]:
     else:
         _auth_failed_detail("Apple token missing audience")
 
-    if settings.apple_bundle_id not in audiences:
+    if not set(settings.apple_audiences) & set(audiences):
         _auth_failed_detail(
-            f"Apple audience mismatch: expected {settings.apple_bundle_id}, got {audiences}"
+            f"Apple audience mismatch: expected {settings.apple_audiences}, got {audiences}"
         )
 
     logger.info("apple verify success | sub=%s aud=%s", claims.get("sub"), claims.get("aud"))

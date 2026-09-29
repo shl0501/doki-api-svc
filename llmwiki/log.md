@@ -21,9 +21,37 @@ source_refs:
     path: "llmwiki/raw/2026-07-09-backend2-reconstruction-and-phase-a.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-09-25"
+updated_at: "2026-09-29"
 ---
 # LLMWiki Maintenance Log
+
+## 2026-09-29 — Defects fixed from the settings audit
+
+- [조사 중 나온 결함](raw/2026-09-29-defects-found-in-settings-audit.md)을 기록했다. 유료 사진 해금이 크레딧을 빼게 했고, FCM 오류는 상태 코드가 아니라 오류 코드로 판정하며, 가입 연령 기준일 계산을 한 곳으로 모아 2월 29일 예외를 없앴다.
+- [Credit Commerce Domain](domains/credit-commerce.md)에 사진 해금의 요청 모양과 오류를 더했다.
+- 재수신 경로가 스트림 스위치를 보지 않는 것은 의도한 동작이라 고치지 않았다.
+
+## 2026-09-29 — Service name and AI processor disclosure
+
+- [사용자 결정](raw/2026-09-29-service-name-and-ai-processor-disclosure.md)을 [ADR-0027](decisions/ADR-0027-legal-ai-processor-disclosure.md)로 합성했다. 서비스 이름은 Ping 이고 회사명 dokilabs 와 나눠 적는다.
+- 개인정보처리방침의 AI 처리업체 목록을 선언한 목록(`LEGAL_AI_PROVIDERS`)에서 렌더링한다. 호출하지 않던 Grok 을 빼고 Fish Audio 와 Langfuse 를 더했다.
+- 이용약관 v3 와 개인정보처리방침 v2 를 세 언어로 동결했다(시행일 2026-09-29). 묶음 동의 버전이 3 으로 올라 전 회원이 다시 동의한다.
+- ADR-0027 에 충돌 표시를 남겼다. 약관은 Fish Audio 유료 플랜을 전제로 하는데 voice-svc 의 배포 설정은 무료 모델을 가리킨다. 운영을 열기 전에 맞춰야 한다.
+
+## 2026-09-29 — Local chat generation path removed
+
+- [사용자 승인](raw/2026-09-29-local-generation-removal.md)에 따라 도달할 수 없던 로컬 페르소나·플래너·프롬프트·LLM 완성 경로와 그 설정을 지웠다. 대사는 chat-svc가 만든다.
+- [CONTRACT-0001](contracts/CONTRACT-0001-conversation-send-message.md)을 현재 동작에 맞췄다. `playback`은 항상 `null`, `model`은 `"chat-svc"`, `stage`는 받기만 한다. 오류 코드도 실제 값으로 고쳤다.
+- [ADR-0008](decisions/ADR-0008-character-chat-port.md)과 [ADR-0009](decisions/ADR-0009-reply-bubble-segmentation.md)를 대체됨으로 표시했다. ADR-0012·0016·0020의 `plan_playback`·planner 서술을 고쳤다.
+- 코드 주석이 가리키던 "ADR-0017"은 파일이 없다. 그 번호로 부르던 결정은 [ADR-0020](decisions/ADR-0020-conversation-progression-ownership.md)이다.
+
+## 2026-09-29 — Environment settings versus database policy settings
+
+- [사용자 결정](raw/2026-09-29-app-settings-store.md)에 따라 설정의 경계를 [ADR-0026](decisions/ADR-0026-app-settings-store.md)으로 기록했다. 환경마다 달라지는 값은 환경 설정에, 배포 없이 바꾸는 제품 정책은 `app_config` 행에 둔다.
+- `DEBUG` 기본값을 false 로 뒤집고 `APP_ENV` 를 더했다. `.env.example` 과 `Settings` 의 키가 같은지 테스트로 고정했다.
+- migration 099 가 `app_config` 에 공개 구분을 더하고 정책 행 일곱을 넣는다. 환경변수였던 세 값은 실행 시점의 환경변수에서 옮긴다. `GET /api/v1/app/config` 는 공개 행만 돌려준다.
+- 같은 결정의 환경 설정 쪽을 반영했다. 토큰 발급자(`JWT_ISSUER`)를 앱 이름에서 분리하고, refresh 수명·Apple 대상 목록·카카오 `redirect_uri` 허용 목록·시계 오차, 스토리지와 메일 호출 상한, 결제 backoff 를 설정으로 뺐다. [Auth Domain](domains/auth-domain.md)과 [ADR-0002](decisions/ADR-0002-hybrid-session-tokens.md)를 맞췄다.
+- 결제 자가 취소에 기간(승인 뒤 7일)을 두었고, 특별행동 가격의 코드 폴백을 없앴으며, 탐색 피드가 내린 캐릭터를 거르게 했다. [ADR-0022](decisions/ADR-0022-credit-commerce.md)와 [Credit Commerce Domain](domains/credit-commerce.md)의 가격 서술을 맞췄다.
 
 ## 2026-09-25 — Special-action credit purchase and adult enforcement
 

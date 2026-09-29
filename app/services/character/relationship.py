@@ -119,19 +119,6 @@ async def advance_stage(
     return row.cleared_stage_count
 
 
-def band_for_stage(stage: int) -> str:
-    """말투 밴드. 페르소나의 `relationship_policy` 키와 같은 값이어야 한다.
-
-    게이트가 서면 채팅에는 3단계만 들어오지만, 게이트를 낮추거나 미리보기를 열 때
-    말투가 저절로 따라오도록 매핑을 남겨 둔다.
-    """
-    if stage >= GIRLFRIEND_STAGE:
-        return "intimate"
-    if stage == 2:
-        return "established"
-    return "early"
-
-
 # ─────────────────────────── 정산 반영 ───────────────────────────
 #
 # 판정은 chat-svc 가 한다. 이쪽은 그 결과를 원장에 남기고 단계를 올릴 뿐이다.

@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.services.payment.orders import CURRENCY_KRW
 from app.api.deps import get_required_member_id
 from app.api.schemas.credit import (
     BalanceResponse,
@@ -42,7 +43,7 @@ async def packages(db: AsyncSession = Depends(get_db)):
                 id=p.id,
                 credits=(p.paid_credit or 0) + (p.bonus_credit or 0),
                 price=p.price,
-                currency="KRW",
+                currency=CURRENCY_KRW,
             )
             for p in rows
         ]

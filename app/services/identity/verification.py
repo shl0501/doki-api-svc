@@ -36,6 +36,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.member.member_identity import MemberIdentity
+from app.services.member.age import ADULT_YEAR_AGE
 from app.services.payment.portone.client import PortOneClient
 from app.services.payment.portone.errors import PortOneError
 
@@ -45,8 +46,6 @@ IDENTITY_VERIFIED = "VERIFIED"
 IDENTITY_FAILED = "FAILED"
 IDENTITY_READY = "READY"
 
-#: 연 나이 기준 성인. 청소년보호법 제2조 제1호.
-ADULT_YEAR_AGE = 19
 
 
 class IdentityVerificationFailed(PortOneError):

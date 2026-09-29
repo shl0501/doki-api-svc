@@ -11,31 +11,95 @@ from sqlalchemy.engine import make_url
 from app.config import Settings
 
 
-def test_default_settings_are_development_safe(monkeypatch):
+def _production_settings(**overrides) -> dict:
+    base = {
+        "_env_file": None,
+        "jwt_secret": "production-secret-longer-than-thirty-two-characters",
+        "allowed_hosts": "api.example.com",
+    }
+    base.update(overrides)
+    return base
+
+
+def test_default_settings_fail_closed(monkeypatch):
+    """DEBUG 가 env 에서 빠지면 운영 검증이 돌아야 한다. 열린 쪽으로 떨어지면 안 된다."""
     monkeypatch.delenv("DEBUG", raising=False)
     monkeypatch.delenv("JWT_SECRET", raising=False)
     monkeypatch.delenv("ALLOWED_HOSTS", raising=False)
 
-    settings = Settings()
+    assert Settings.model_fields["debug"].default is False
+    with pytest.raises(ValueError, match="JWT_SECRET"):
+        Settings(_env_file=None)
 
-    assert settings.debug is True
+
+def test_production_requires_allowed_hosts(monkeypatch):
+    monkeypatch.delenv("DEBUG", raising=False)
+    monkeypatch.setenv("ALLOWED_HOSTS", "")
+
+    with pytest.raises(ValueError, match="ALLOWED_HOSTS"):
+        Settings(**_production_settings(allowed_hosts=""))
 
 
-def test_character_chat_settings_defaults():
+def test_production_requires_cdn_when_bucket_is_set(monkeypatch):
+    """CDN 이 비면 비공개 버킷의 직접 URL 이 200 에 실려 나가 앱에서만 403 이 난다."""
+    monkeypatch.delenv("DEBUG", raising=False)
+
+    with pytest.raises(ValueError, match="CDN_BASE_URL"):
+        Settings(**_production_settings(aws_s3_bucket="media", cdn_base_url=""))
+
+    ok = Settings(
+        **_production_settings(aws_s3_bucket="media", cdn_base_url="https://cdn.example.com")
+    )
+    assert ok.debug is False
+
+    # 로컬은 CDN 없이 스토리지 직접 URL 로 돈다.
+    local = Settings(_env_file=None, debug=True, aws_s3_bucket="media", cdn_base_url="")
+    assert local.cdn_base_url == ""
+
+
+def test_social_login_audiences_have_no_code_default(monkeypatch):
+    monkeypatch.delenv("GOOGLE_IOS_CLIENT_ID", raising=False)
+    monkeypatch.delenv("APPLE_BUNDLE_ID", raising=False)
+
+    settings = Settings(_env_file=None, debug=True)
+
+    assert settings.google_ios_client_id == ""
+    assert settings.apple_bundle_id == ""
+    assert settings.google_audiences == ()
+
+
+def test_app_env_defaults_to_local_and_rejects_unknown(monkeypatch):
+    monkeypatch.delenv("APP_ENV", raising=False)
+    assert Settings(_env_file=None, debug=True).app_env == "local"
+    with pytest.raises(ValueError):
+        Settings(_env_file=None, debug=True, app_env="staging")
+
+
+def test_clip_pick_settings_defaults():
     from app.config import Settings
 
     settings = Settings(_env_file=None)
-    assert settings.chat_llm_provider == "gemini"
     assert settings.gemini_model == "gemini-3.1-pro-preview"
     assert settings.gemini_base_url == "https://generativelanguage.googleapis.com/v1beta/openai/"
     assert settings.clip_pick_llm_provider == "gemini"
     assert settings.clip_pick_llm_model == "gemini-3.5-flash"
     assert settings.clip_pick_reasoning_effort == "none"
-    assert settings.planner_enabled is True
-    assert settings.planner_llm_provider == "grok"
-    assert settings.planner_llm_model == "grok-4.20-0309-non-reasoning"
-    assert settings.planner_timeout_seconds == 3.0
-    assert settings.context_turn_limit == 80
+
+
+def test_local_generation_settings_are_gone():
+    """대사는 chat-svc 가 만든다. 로컬 생성 경로의 설정이 되살아나면 실패해야 한다."""
+    from app.config import Settings
+
+    for name in (
+        "chat_llm_provider",
+        "planner_enabled",
+        "planner_llm_provider",
+        "planner_llm_model",
+        "planner_timeout_seconds",
+        "context_turn_limit",
+        "gemini_reasoning_effort",
+    ):
+        assert name not in Settings.model_fields
 
 
 @pytest.mark.parametrize(
@@ -246,6 +310,115 @@ def test_adult_gate_requires_identity_channel():
     assert ok.payment_adult_required is True
 
 
-def test_negative_bonus_expiry_is_rejected():
+def test_product_policy_is_not_an_environment_setting():
+    """배포 없이 바꾸는 정책은 DB(app_config)가 갖는다. env 로 되돌아오면 출처가 둘이 된다."""
+    for name in (
+        "photo_cooldown_turns",
+        "hidden_character_ids",
+        "credit_bonus_expire_days",
+    ):
+        assert name not in Settings.model_fields
+
+
+def test_refresh_token_must_outlive_the_access_token():
+    with pytest.raises(ValueError, match="JWT_REFRESH_TTL_DAYS"):
+        Settings(_env_file=None, debug=True, jwt_expire_minutes=60 * 24 * 14)
+
+    ok = Settings(_env_file=None, debug=True, jwt_refresh_ttl_days=30)
+    assert ok.jwt_refresh_ttl_days == 30
+
+
+def test_token_issuer_is_independent_of_the_app_name():
+    settings = Settings(_env_file=None, debug=True, app_name="renamed")
+
+    assert settings.jwt_issuer == "ping"
+
+
+def test_apple_audiences_accept_a_comma_separated_list():
+    settings = Settings(
+        _env_file=None,
+        debug=True,
+        apple_bundle_id=" com.example.app , com.example.web ,com.example.app",
+    )
+
+    assert settings.apple_audiences == ("com.example.app", "com.example.web")
+
+
+def test_production_requires_the_kakao_redirect_allow_list(monkeypatch):
+    monkeypatch.delenv("DEBUG", raising=False)
+
+    with pytest.raises(ValueError, match="KAKAO_ALLOWED_REDIRECT_URIS"):
+        Settings(**_production_settings(kakao_rest_api_key="rest-key"))
+
+    ok = Settings(
+        **_production_settings(
+            kakao_rest_api_key="rest-key",
+            kakao_allowed_redirect_uris="https://app.example.com/auth/kakao",
+        )
+    )
+    assert ok.kakao_allowed_redirect_uri_set == {"https://app.example.com/auth/kakao"}
+
+
+def test_payment_email_must_finish_inside_the_worker_lease():
+    """lease 가 먼저 풀리면 다른 worker 가 같은 메일을 겹쳐 보낸다."""
+    with pytest.raises(ValueError, match="PAYMENT_WORKER_LEASE_SECONDS"):
+        Settings(
+            _env_file=None,
+            debug=True,
+            payment_worker_lease_seconds=60,
+            payment_email_max_attempts=3,
+            payment_email_read_timeout_seconds=15,
+            payment_email_connect_timeout_seconds=5,
+        )
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"chat_rest_http_max_connections": 20, "chat_rest_http_max_keepalive_connections": 21},
+        {"portone_http_max_connections": 4, "portone_http_max_keepalive_connections": 5},
+        {
+            "payment_worker_backoff_base_seconds": 120,
+            "payment_worker_backoff_max_seconds": 60,
+        },
+    ],
+)
+def test_inconsistent_limits_fail_at_boot(overrides):
     with pytest.raises(ValueError):
-        Settings(**_payment_settings(credit_bonus_expire_days=-1))
+        Settings(_env_file=None, debug=True, **overrides)
+
+
+def test_production_gemini_must_be_paid_when_this_process_calls_it(monkeypatch):
+    monkeypatch.delenv("DEBUG", raising=False)
+
+    with pytest.raises(ValueError, match="GEMINI_DATA_USE_MODE"):
+        Settings(
+            **_production_settings(
+                gemini_api_key="key",
+                clip_pick_enabled=True,
+                clip_pick_llm_provider="gemini",
+                gemini_data_use_mode="free",
+            )
+        )
+
+    # 부르지 않으면 부팅을 막지 않는다. 다른 서비스가 쓰는 Gemini 는 약관 동결 때 본다.
+    ok = Settings(
+        **_production_settings(
+            gemini_api_key="key", clip_pick_enabled=False, gemini_data_use_mode="free"
+        )
+    )
+    assert ok.debug is False
+
+
+def test_declared_processors_are_a_comma_separated_list():
+    settings = Settings(_env_file=None, debug=True, legal_ai_providers=" gemini, openai ,fish")
+
+    assert settings.legal_ai_provider_names == ("gemini", "openai", "fish")
+
+
+def test_web_host_is_empty_until_the_address_is_set():
+    assert Settings(_env_file=None, debug=True).web_host == ""
+    assert (
+        Settings(_env_file=None, debug=True, web_base_url="https://ping.example.com/").web_host
+        == "ping.example.com"
+    )

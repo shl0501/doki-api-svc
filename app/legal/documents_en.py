@@ -1,4 +1,4 @@
-"""English global legal-document drafts for the Korean dokilabs service.
+"""English global legal-document drafts for the service operated from Korea.
 
 These documents describe the same operated service as ``documents_v2``. They are a
 global English baseline, not a claim that one document satisfies every local law.
@@ -40,21 +40,17 @@ def _seller(settings: Settings) -> str:
 
 
 def _ai_processors(settings: Settings) -> str:
-    providers = {
-        settings.chat_llm_provider,
-        settings.planner_llm_provider if settings.planner_enabled else "stub",
-        settings.clip_pick_llm_provider if settings.clip_pick_enabled else "stub",
-        "openai",  # microphone transcription
-    }
-    if settings.tts_enabled:
-        providers.add("openai")
+    # The list comes from LEGAL_AI_PROVIDERS, not from this service's own call settings.
+    providers = set(settings.legal_ai_provider_names)
 
     rows: list[str] = []
     if "gemini" in providers:
         rows.append(
             "- Google LLC (United States and global processing facilities): conversation "
             "input, necessary context, AI output and safety signals; response generation "
-            "and safety review; transferred as the service is used over encrypted channels; "
+            "and safety review, conversation assessment and suggested replies, content "
+            "selection, and emotion classification for speech synthesis; transferred as "
+            "the service is used over encrypted channels; "
             "abuse-monitoring data may be retained for up to 55 days in paid API mode and "
             "is not used to improve Google models unless the Company separately opts in."
         )
@@ -74,6 +70,31 @@ def _ai_processors(settings: Settings) -> str:
             "abuse-monitoring logs may be retained by the provider for up to 30 days by "
             "default; API data is not used for model training unless separately opted in."
         )
+    if "fish" in providers:
+        if settings.fish_data_use_mode == "paid":
+            rows.append(
+                "- Hanabi AI Inc. (Fish Audio API, paid plan, United States): AI response "
+                "text; character speech synthesis; transferred as the service is used over "
+                "encrypted channels; synthesis requests are not retained under the paid plan "
+                "(contact: support@fish.audio)."
+            )
+        else:
+            rows.append(
+                "- Hanabi AI Inc. (Fish Audio API, free model, United States): AI response "
+                "text; character speech synthesis; transferred as the service is used over "
+                "encrypted channels; retained for the period set by Fish Audio's policies, "
+                "and may be used to improve Fish Audio's services and AI models; this mode "
+                "is not used in the production service (contact: support@fish.audio)."
+            )
+    if "langfuse" in providers:
+        rows.append(
+            "- ClickHouse, Inc. (Langfuse Cloud, Amazon Web Services facilities in the Tokyo, "
+            "Japan region): conversation input, necessary context and AI output; processing "
+            "records used to review AI response quality and diagnose failures; transferred "
+            "as the service is used over encrypted channels; retained until the Company "
+            "deletes it or the contract ends, and deleted within one month after the contract "
+            "ends (contact: privacy@clickhouse.com)."
+        )
     if "solar" in providers:
         rows.append(
             "- Upstage Co., Ltd. (Republic of Korea): conversation input, necessary context "
@@ -90,14 +111,15 @@ def build_english_documents(
     if missing:
         raise ValueError("Missing legal identity fields: " + ", ".join(missing))
     company = _company(settings)
+    service = settings.service_display_name
     seller = _seller(settings)
     processors = _ai_processors(settings)
     effective = effective_at.strftime("%B %d, %Y")
 
-    terms = f"""dokilabs Terms of Service
+    terms = f"""{service} Terms of Service
 
 1. Purpose and operator
-These Terms govern use of the dokilabs AI character conversation service and related features operated by {company}.
+These Terms govern use of the {service} AI character conversation service and related features operated by {company}.
 
 2. Generative-AI notice
 The Service uses generative AI for conversations, audio, images, video, recommendations and relationship-stage features. AI characters are fictional and AI output may be inaccurate, inappropriate or similar to output provided to others. The Service is entertainment and does not replace medical, legal, psychological, financial or emergency advice. Affinity scores, relationship stages and confession results are in-service game states and do not create a real relationship, promise or legal right.
@@ -137,9 +159,9 @@ This English version is provided for accessibility. If it conflicts with the Kor
 
 Effective date: {effective}"""
 
-    privacy = f"""dokilabs Privacy Policy
+    privacy = f"""{service} Privacy Policy
 
-{company} processes personal information as described below.
+{company} operates the {service} service and processes personal information as described below.
 
 1. Information, purposes and retention
 - Account and authentication: social-login provider and identifier, provider-supplied email, nickname, date of birth, optional gender, preferred language, registration and login times, and account status; used for account access, age checks and localization; retained until account deletion.
@@ -261,8 +283,12 @@ Contact: {settings.privacy_officer_email}"""
 
     common = {"locale": "en-US", "jurisdiction": "GLOBAL"}
     return (
-        LegalDocument("terms_of_service", 2, "Terms of Service", terms, True, **common),
-        LegalDocument("privacy_policy", 1, "Privacy Policy", privacy, False, **common),
+        LegalDocument(
+            "terms_of_service", 3, "Terms of Service", terms, True, consent_version=3, **common
+        ),
+        LegalDocument(
+            "privacy_policy", 2, "Privacy Policy", privacy, False, consent_version=3, **common
+        ),
         LegalDocument(
             "privacy_consent",
             1,
