@@ -73,6 +73,8 @@ def create_web_app() -> FastAPI:
     if settings.allowed_host_list:
         app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.allowed_host_list)
     if settings.cors_origin_list:
+        # 헤더 목록은 main 보다 좁다. 이 프로세스에는 대화 스트림도 웹 전용 콘텐츠 판정도
+        # 없어서 Last-Event-ID 와 X-Client-Platform 을 받을 이유가 없다.
         app.add_middleware(
             CORSMiddleware,
             allow_origins=settings.cors_origin_list,

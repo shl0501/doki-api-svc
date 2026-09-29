@@ -4,6 +4,42 @@
 근거 경로를 적어 처리할 때 다시 조사하지 않게 하고, 상태는 `미착수` / `진행` / `완료(커밋)` 으로
 갱신한다. 처리한 항목은 지우지 말고 완료 표시만 한다.
 
+## S. 설정과 상수 — 2026-09-29 전수조사에서 남긴 것
+
+하드코딩 설정값 전수조사(결정은 `llmwiki/decisions/ADR-0026-app-settings-store.md`,
+`ADR-0027-legal-ai-processor-disclosure.md`)에서 **하지 않기로 했거나 범위 밖으로 둔 것**이다.
+조사 시점의 HEAD 는 `89f8383` 이다.
+
+| # | 대상 | 조치 | 근거 | 상태 |
+|---|---|---|---|---|
+| S1 | 배포 잡이 매번 덮어쓰는 콘텐츠 값. 성인 캐릭터·게시글·쇼츠 id 목록, 대표 사진 선택, 스테이지 소개 문구와 패널 | 백오피스에 쓰기 경로가 생기면 DB 를 정본으로 돌리고 잡을 뺀다 | `scripts/set_audience_flags.py:37-82`, `scripts/set_profile_photos.py:40-42`, `scripts/load_stage_intro_panels.py:23-223`. 컬럼은 DB 에 있는데 운영자가 고쳐도 다음 배포에 되돌아간다 | 미착수 |
+| S2 | 스테이지 소개 패널의 이미지 주소가 특정 CloudFront 호스트의 절대 주소로 DB 에 들어간다 | 키만 저장하고 `storage.public_url` 로 조립한다 | `scripts/load_stage_intro_panels.py:37-223`. `CDN_BASE_URL` 을 쓰지 않아 환경을 가리지 않고 같은 호스트를 가리킨다 | 미착수 |
+| S3 | 클립 분류의 기준이 둘이다 | 한쪽을 정본으로 정한다 | 코드의 `app/services/character/clip_taxonomy.py:22-100`(`USE_WHEN`)과 DB 의 `character_clip.action_category`(migration 094 가 채움) | 미착수 |
+| S4 | `character_stage.unlock_rule` 컬럼을 쓰지 않는다 | 쓰거나 지운다. D1 과 함께 본다 | 해금 규칙은 `app/api/routes/characters.py` 가 "다음 단계 = 지금 + 1"로 갖는다. 컬럼은 `app/models/character/character_stage.py` | 미착수 |
+| S5 | 잠긴 사진의 원본 주소가 통화 중 사진 계획으로 나간다 | 가림 처리한 variant 를 만들어 잠긴 사람에게 그 주소만 준다 | `app/services/character/photo_plan.py` 의 주석이 제품 결정이라고 적는다. 사진 목록 경로는 반대로 주소를 비운다. CONTRACT-0001 에 충돌 표시가 있다 | 미착수(제품 결정) |
+| S6 | 사용자에게 보이는 글이 한국어로 코드에 박혀 있다. 오류 메시지, 결제 메일, 게스트 표시 이름, 크레딧 내역 사유 | 별도 계획으로 다국어 카탈로그를 설계한다 | 제품은 `ko`·`en`·`ja` 를 지원한다. 대표 위치는 `app/services/payment/email.py`, `app/services/character/chat_svc.py`(`GUEST_DISPLAY_NAME`), `app/services/credit/ledger.py`(`TX_*`). 오류 응답은 `code` 가 계약이라 앱이 번역할 수 있다 | 미착수(별도 계획) |
+| S7 | 설정 검증에 빠진 부등식 | 검증을 더하거나 기본값을 맞춘다 | `CHAT_STREAM_RELAY_MAX_BYTES`(기본 65,536)가 `CHAT_STREAM_MAX_FRAME_BYTES`(기본 262,144)보다 작다. bounded relay 를 켜면 64KiB 를 넘는 프레임에서 relay 가 떨어진다는 보고가 있다(`app/services/chat_stream/relay_observer.py`, 동작은 확인하지 않았다). 조회 동시성(`retrieval.MAX_LOOKUP_CONCURRENCY`)과 lane 크기의 관계는 `tests/test_worker_timing.py` 가 기본값에서만 본다 | 미착수(사용자 보류) |
+| S8 | 코드의 기본 인자가 설정 기본값을 복제한다 | 기본 인자를 없애고 늘 설정에서 받는다 | `app/services/chat_stream/relay_observer.py:21-35`, `app/services/common/capacity.py`. lifespan 이 설정을 넘기므로 지금은 어긋나지 않는다 | 미착수(사용자 보류) |
+| S9 | `EVENT_LOG_ENABLED` 의 기본값은 켜짐인데 주석 두 곳이 기본 꺼짐이라고 적는다 | 주석을 고친다 | `app/config.py`, `app/main.py` | 미착수(사용자 보류) |
+| S10 | `CHAT_SVC_TURN_TIMEOUT_SECONDS` 하나가 여러 역할을 한다. 턴 타임아웃, 묶이지 않은 턴의 stale 기준, `/end` 대기, pair-barrier 대기 | 역할마다 설정을 나누고 "턴 타임아웃 이상"을 검증한다 | `app/services/chat_stream/ledger.py`, `app/api/routes/conversation_stream.py`, `app/services/conversation/service.py` | 미착수(사용자 보류) |
+| S11 | 진단 기록 경로를 `Settings` 를 거치지 않고 읽는다 | `Settings` 필드로 옮긴다 | `ADMISSION_PHASE_LOG`(`app/services/common/admission_phases.py`), `COMMAND_STAGE_LOG`(`app/services/common/command_stages.py`). `.env.example` 에도 없다 | 미착수(사용자 보류) |
+| S12 | 배경 루프의 시간 값을 환경 설정으로 빼지 않았다 | 용량 시험을 할 때 입력과 여유분만 설정으로 뺀다. lease 는 계산값으로 둔다 | 값은 `app/services/common/worker_timing.py` 에 모았고 관계는 `tests/test_worker_timing.py` 가 고정한다 | 미착수(용량 시험 때) |
+| S13 | 추천 발화의 동시 처리 수가 fleet 예산에 없다 | fleet manifest 의 형식을 늘리고 chat-svc 의 용량 측정 스크립트와 함께 바꾼다 | `CHAT_REPLY_SUGGESTIONS_MAX_ACTIVE` 는 환경 설정이다. manifest 에 필드를 더하면 부팅 검증(`app/services/common/fleet_startup.py`)이 필드 없는 manifest 를 거절한다. 추천 발화는 이미 예산에 잡힌 REST 풀을 쓴다 | 미착수 |
+| S14 | 업스트림 스트림의 유휴 읽기 상한이 기본으로 비어 있다 | chat-svc 의 keepalive 가 모든 구간에서 끊기지 않는지 확인하고 기본값을 준다 | `CHAT_STREAM_IDLE_READ_TIMEOUT_SECONDS`. chat-svc 는 이벤트 루프에서 10초마다 keepalive 를 보낸다(`chat-svc/src/relationship_quest_chat/adapters/http/generation_sse.py`). DB 조회가 멈춘 동안에도 나가는지는 확인하지 않았다 | 미착수 |
+| S15 | 웹 전용 API 프로세스(`app/web_main.py`)가 배포되지 않고 웹 클라이언트도 부르지 않는다 | 분리 배포할 계획이 있으면 둔다. 없으면 지운다 | `deploy/roles.yaml` 은 `api` 역할만 선언한다. 웹은 `API_BASE_URL` 하나로 앱 API 를 부른다. 로컬 compose 에서만 뜬다 | 미착수(제품 결정) |
+| S16 | `POST /api/v1/speech/transcribe` 를 부르는 클라이언트를 찾지 못했다 | 옛 앱 빌드가 부르는지 확인하고 지운다 | 받아쓰기는 streaming-gateway 가 한다. 경로는 `app/api/routes/speech.py` | 미착수 |
+| S17 | `chat.turn` 기록의 `path`·`model`·`followup` 이 값 하나로 굳었다 | 읽는 대시보드나 질의가 있는지 확인하고 정리한다 | `app/services/character_chat/service.py`. 로컬 생성 경로를 지운 뒤로 늘 `"chat-svc"`·`"chat-svc"`·`null` 이다 | 미착수 |
+| S18 | 간헐적으로 실패하는 테스트 | 원인을 찾는다 | `tests/test_call_finalization_worker.py` 의 `test_confirmed_gone_run_retires_unjudged_after_repeated_404[force]` 와 `test_mixed_runs_and_http_waiters_share_fixed_execution_max`. 전체 스위트 부하에서 가끔 실패한다. 뒤의 것은 단독으로 돌리면 `89f8383` 이후 커밋에서도 실패했다 | 미착수 |
+| S19 | 다른 서비스의 사실을 이 서비스의 설정이 적는다 | 어느 서비스든 AI 업체나 등급을 바꾸면 사람이 이 값을 맞춘다 | `LEGAL_AI_PROVIDERS`, `GEMINI_DATA_USE_MODE`, `FISH_DATA_USE_MODE`. 이 서비스는 chat-svc·voice-svc·streaming-gateway 의 설정을 읽지 못한다(ADR-0027) | 열려 있음 |
+| S20 | Fish Audio 유료 플랜이 요청 내용을 보관하지 않는다는 근거가 제품 안내 글뿐이다 | 유료 플랜의 계약 조건을 확인한다. 다르면 약관 문구를 고쳐 새 버전을 낸다 | ADR-0027 의 충돌 표시 | 미착수(사용자 확인) |
+
+클라이언트 쪽 후속은 이 저장소의 일이 아니지만 여기서 비롯했다.
+
+- 앱이 게스트 한도를 자체 상수로 갖는다. `GET /api/v1/app/config` 의 `guest.call_limit`, `guest.shorts_limit` 을 읽게 한다.
+- 앱이 사진 해금을 붙일 때 `Idempotency-Key` 와 `expected_credit_price` 를 보낸다.
+- 자가 취소 기간이 지난 결제의 안내를 `SELF_CANCEL_WINDOW_EXPIRED` 코드로 처리한다.
+- Android 는 access 토큰이 만료되면 refresh 하지 않는다. iOS 는 대화·통화 API 에서만 한다.
+
 ## D. 제품 판단 필요 — 결정 뒤 실행
 
 | # | 대상 | 조치 | 근거 | 상태 |
