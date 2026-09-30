@@ -1,0 +1,22 @@
+# API 마이그레이션 100 적용 후, API와 같은 이미지/환경 파일로 실행한다.
+# API_IMAGE, API_ENV_FILE, FCM_CREDENTIALS_HOST_FILE은 배포 환경에서 지정한다.
+services:
+  morning-call-worker:
+    image: ${API_IMAGE:?API image digest is required}
+    command: ["python", "-m", "app.morning_call_worker", "--role", "all"]
+    restart: unless-stopped
+    env_file:
+      - ${API_ENV_FILE:?API environment file is required}
+    environment:
+      FCM_CREDENTIALS_FILE: /run/secrets/firebase-admin.json
+    secrets:
+      - source: firebase-admin
+        target: firebase-admin.json
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+secrets:
+  firebase-admin:
+    file: ${FCM_CREDENTIALS_HOST_FILE:?Firebase service account file is required}

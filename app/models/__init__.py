@@ -39,6 +39,7 @@ from app.models.character.character_stage_intro_panel import CharacterStageIntro
 from app.models.character.character_voice import CharacterVoice, CharacterVoiceLanguage
 from app.models.observability.event_log import EventLog
 from app.models.outbox_event import OutboxEvent
+from app.models.morning_call import MorningCallSchedule, MorningCallOccurrence
 from app.models.terms.terms_document import TermsDocument
 from app.models.member.member_social_auth import MemberSocialAuth
 from app.models.member.member_photo_unlock import MemberPhotoUnlock
@@ -115,6 +116,8 @@ __all__ = [
     "AppConfig",
     "Notice",
     "OutboxEvent",
+    "MorningCallSchedule",
+    "MorningCallOccurrence",
 ]
 from app.models.chatting.chat_run_finalization import ChatRunFinalization
 from app.models.chatting.call_finalization_intent import CallFinalizationIntent

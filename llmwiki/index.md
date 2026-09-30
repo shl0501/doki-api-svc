@@ -16,7 +16,7 @@ related_docs:
   - "log.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-09-29"
+updated_at: "2026-09-30"
 ---
 # LLMWiki Index
 
@@ -26,6 +26,7 @@ backend2의 사람·LLM 공용 knowledge portal이다. 작업 의도에 맞는 �
 
 | 작업 의도 | 먼저 읽을 문서 |
 |---|---|
+| 모닝콜 예약·시간대·스케줄러·푸시 큐·수락 | [Morning Call Domain](domains/morning-call.md), `docs/morning-call.md` |
 | 로그인·회원 식별·JWT·토큰·인가 변경 | [Auth Domain](domains/auth-domain.md), [ADR-0001](decisions/ADR-0001-member-identity-persistence.md), [ADR-0002](decisions/ADR-0002-hybrid-session-tokens.md) |
 | 통화 이어하기·재진입·`/leave`·`GET /calls/{id}` | [ADR-0024 Resumable Video Call](decisions/ADR-0024-resumable-call.md) |
 | 스키마·마이그레이션·테이블 관계 | [ADR-0019](decisions/ADR-0019-stage-consolidation.md), [ADR-0003 ERD v2](decisions/ADR-0003-erd-v2-restructure.md), `docs/erd.html`, `docs/schema.sql` |

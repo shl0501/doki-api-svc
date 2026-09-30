@@ -358,6 +358,13 @@ class Settings(BaseSettings):
     payment_worker_backoff_max_seconds: int = Field(default=3600, ge=1)
     # 준비된 주문이 결제 없이 살아 있는 시간.
     payment_prepare_ttl_minutes: int = Field(default=30, ge=1)
+    # API 안에서 시작하지 않는다. python -m app.morning_call_worker 전용 프로세스.
+    morning_call_poll_seconds: float = Field(default=1.0, gt=0, allow_inf_nan=False)
+    morning_call_batch_size: int = Field(default=500, ge=1, le=1000)
+    morning_call_delivery_concurrency: int = Field(default=8, ge=1, le=64)
+    morning_call_expiry_seconds: int = Field(default=120, ge=30, le=600)
+    morning_call_lease_seconds: int = Field(default=60, ge=30, le=300)
+    morning_call_max_attempts: int = Field(default=6, ge=1, le=20)
     # 비어 있으면 메일 outbox는 안전하게 PENDING으로 남고 성공 처리하지 않는다.
     # AWS SES verified identity 주소를 넣으면 boto3 기본 자격 체인으로 발송한다.
     payment_email_from: str = ""

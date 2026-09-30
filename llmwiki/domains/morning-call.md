@@ -1,0 +1,77 @@
+---
+schema_version: "llmwiki-1.0"
+id: "DOMAIN-MORNING-CALL-001"
+type: "domain"
+title: "Morning Call Domain"
+description: "Timezone-aware recurring morning calls with transactional PostgreSQL outbox, expiring device delivery, and idempotent call acceptance"
+status: "draft"
+owners:
+  - "TBD"
+tags:
+  - "morning-call"
+  - "scheduling"
+  - "outbox"
+applies_to:
+  - "app/services/morning_call"
+  - "app/api/routes/morning_call.py"
+  - "app/models/morning_call.py"
+  - "app/morning_call_worker.py"
+  - "alembic/versions/101_morning_call.py"
+source_refs:
+  - kind: "raw"
+    path: "llmwiki/raw/2026-09-27-morning-call.md"
+related_docs:
+  - "auth-domain.md"
+  - "content-access.md"
+  - "../decisions/ADR-0024-resumable-call.md"
+verification: "corroborated"
+created_at: "2026-09-27"
+updated_at: "2026-09-30"
+---
+# Morning Call Domain
+
+## Ownership
+
+`morning_call_schedule`은 사용자 현지 시간·IANA 시간대·요일·버전·다음 UTC 실행의 원본이다.
+`morning_call_occurrence`는 특정 회차와 수락한 통화를 보존한다. `outbox_event`의
+`morning_call.push`는 기기별 전달·재시도만 소유한다. 클라이언트 로컬 예약은 서버 원본이 아니다.
+
+## Invariants
+
+- 회차 생성·Outbox 삽입·다음 실행 갱신을 하나의 트랜잭션으로 커밋한다.
+- 회원·캐릭터당 반복 예약은 하나이고, 예약·예정 시각당 회차도 하나다. 재시도로 같은 회차를 다시 만들지 않는다.
+- 시간 변경·해지는 버전을 올리고 미수락 회차를 취소한다. 외부 발송 직전에도 버전과 권한을 확인한다.
+- 선점은 `SKIP LOCKED`와 유한 lease로 처리하며 외부 HTTP 중에는 DB 잠금을 유지하지 않는다.
+- 결과 반영은 현재 lease 토큰과 만료 시각을 검사한다. 중복 외부 전달은 가능하므로 클라이언트도 회차 ID로 중복을 억제한다.
+- 기기 ID·토큰 해시·현재 소유자가 일치해야 발송한다. 토큰 원문은 큐와 로그에 남기지 않는다.
+- DB 시각으로 예약·만료·선점을 판단하고 외부 전송의 TTL도 회차 만료에 맞춘다.
+- 수락한 통화 ID는 다시 수락해도 바뀌지 않는다. 기존 통화의 이어하기 계약과 콘텐츠 접근 정책을 우회하지 않는다.
+
+## Initial Product Policy
+
+활성 회원의 여자친구 단계 캐릭터를 대상으로 무료 예약을 제공한다. 과금은 연결하지 않는다.
+기본 유효 기간은 120초이며 기간이 지난 회차는 장애 복구 후 발송하지 않는다. 누락된 모든
+과거 회차를 만들지 않고 다음 미래 예약으로 이동한다. 서머타임 gap은 건너뛰고 fold는 첫
+시각만 사용한다. 앱이 시간대를 갱신하기 전까지 저장된 시간대를 유지한다.
+
+FCM 접수와 실제 기기 수신, 수락은 별도다. 수신 확인은 클라이언트가 보내야 하며 FCM 접수
+성공으로 추정하지 않는다. 잠금화면 전화 UI, 아침 전용 오프닝·음성, 결제는 이 구현 밖이다.
+
+## Runtime And Validation
+
+API 프로세스와 별도로 `python -m app.morning_call_worker`를 실행한다. 초기에는 두 루프를
+같은 프로세스에 두고 필요 시 `--role`로 스케줄러와 발송을 분리한다. SQS·Redis 큐는 추가하지 않는다.
+스케줄러와 발송의 짧은 DB 작업은 `db_work_session("background", ...)`을 통과한다.
+외부 푸시 HTTP 전에는 세션과 DB 작업 permit을 반환하고 취소 시에도 세션 정리를 끝낸다.
+PostgreSQL 동시성 테스트는 중복 회차·중복 수락·최초 예약 경합·작업 선점을 검증한다.
+배포·API·실기기 후속 범위는 [운영 문서](../../docs/morning-call.md)에 있다.
+
+## Client Integration
+
+iOS·웹·Android는 서버 예약을 원본으로 사용한다. 웹·Android는 예약 관리, iOS는 FCM 수신과
+회차 수락·거절 및 기존 통화 화면 진입까지 제공한다. iOS의 기존 기기 전용 예약은 서버 조회
+성공 뒤 취소하며, 계정 정보 없는 예약을 임의로 이전하지 않는다. 로그인·로그아웃은 푸시 기기
+등록·해제를 수행하고 회차 접근 권한은 서버에서 매번 확인한다.
+
+자동 테스트는 사업자 요청을 대체하므로 실제 기기에서 울렸다는 증거가 아니다. 실제 수신은
+FCM/APNs 설정, 워커 운영, 새 iOS 빌드 설치 후 별도 검증한다.

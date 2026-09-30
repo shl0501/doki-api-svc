@@ -738,6 +738,19 @@ a { color: var(--accent); }
   <li><strong>이 문서는 설계 문서</strong>이며 코드(SQLAlchemy 모델·alembic 마이그레이션) 반영은 별도 작업입니다.</li>
 </ul>
 
+<h2>Morning Call Addendum · migration 100</h2>
+<div class="table-scroll">
+<table>
+  <thead><tr><th>Table</th><th>역할</th><th>주요 관계·제약</th></tr></thead>
+  <tbody>
+    <tr><td><code>morning_call_schedule</code></td><td>현지 시각·IANA 시간대·요일·버전·다음 UTC 실행</td><td>member·character FK, (member_id, character_id) UNIQUE, 활성 next_fire_at 인덱스</td></tr>
+    <tr><td><code>morning_call_occurrence</code></td><td>회차·만료·기기 수신 확인·수락한 통화</td><td>schedule FK, video_chatting FK, (schedule_id, scheduled_at) UNIQUE</td></tr>
+    <tr><td><code>outbox_event</code></td><td>morning_call.push 기기별 발송·lease·재시도</td><td>aggregate_id는 회차 ID, payload에는 기기 ID·토큰 해시, deduplication_key UNIQUE</td></tr>
+  </tbody>
+</table>
+</div>
+<p>회차와 발송 작업, 다음 실행 갱신을 같은 트랜잭션으로 커밋한다. API·상태·실행 정책은 <a href="morning-call.md">Morning Call Backend</a>에 있다.</p>
+
 <footer class="doc">
   근거: 이관 모델 <code>app/models/</code> 27개 테이블 + 제품 v1 콘텐츠 계획(프로필·쇼츠·탐색·영상통화·채팅) + <code>docs/api-spec.html</code> · 설계 결정 기록 <code>docs/superpowers/specs/2026-07-07-erd-design.md</code> (v2) · 개정 2026-07-07
 </footer>

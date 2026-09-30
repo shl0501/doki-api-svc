@@ -48,6 +48,8 @@ class OutboxEvent(Base):
         ),
         Index("ix_outbox_event_due", "status", "available_at", "id"),
         Index("ix_outbox_event_expired_lease", "status", "locked_until", "id"),
+        Index("ix_outbox_event_type_due", "event_type", "status", "available_at", "id"),
+        Index("ix_outbox_event_type_lease", "event_type", "status", "locked_until", "id"),
     )
 
     id: Mapped[int] = mapped_column(

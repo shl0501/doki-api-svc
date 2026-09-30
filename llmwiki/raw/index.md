@@ -23,6 +23,7 @@ updated_at: "2026-09-30"
 | [Service name Ping, and the AI processor disclosure rebuilt from vendors actually called](2026-09-29-service-name-and-ai-processor-disclosure.md) | 서비스 이름을 Ping으로 하고 회사명 dokilabs와 나눈 결정, 개인정보처리방침의 AI 처리업체 목록을 실제로 이용자 데이터를 받는 업체의 선언 목록으로 바꾼 근거, 이용약관 v3·개인정보처리방침 v2 동결과 재동의의 근거다(ADR-0027 합성). |
 | [Removal of the unreachable local chat generation path](2026-09-29-local-generation-removal.md) | 대사 생성이 chat-svc로 옮겨 간 뒤 도달할 수 없게 된 로컬 페르소나·플래너·프롬프트·LLM 완성 경로와 그 설정을 사용자 승인으로 지운 근거다(CONTRACT-0001·ADR-0008·ADR-0009 합성). |
 | [Hardcoded settings audit and the split between environment and database settings](2026-09-29-app-settings-store.md) | 하드코딩 설정값 전수조사 뒤 `DEBUG` 기본값을 닫힌 쪽으로 뒤집고, `app_config`를 공개 구분이 있고 코드 기본값이 없는 정책 저장소로 삼으며, 어떤 값을 env·DB·코드에 둘지 고른 사용자 결정의 근거다(ADR-0026 합성). |
+| [Morning Call Backend Implementation](2026-09-27-morning-call.md) | 사용자가 승인한 반복 예약·PostgreSQL Outbox·전용 스케줄러와 발송 워커·멱등 수락 구현의 근거다. |
 | [App pre-registration window with a one-time credit offer](2026-09-30-preregister-offer.md) | 웹 사전신청 창과 그 창에서만 파는 크레딧 특가를 요청한 원문과, 맡겨진 범위에서 정한 노출 시점·1회 노출·24시간 결제 기한·동의·운영 스위치의 근거다(Credit Commerce Domain 합성). |
 | [Special clip credit purchase and adult access enforcement](2026-09-25-special-clip-purchase-access.md) | 특별행동 `paid`·`ADULT`를 서버 URL 차단, 10크레딧 영구 해금 entitlement, 성인 선검사와 웹·iOS·Android 구매 흐름으로 연결한 결정의 근거다. |
 | [Special clip live classification audit](2026-09-25-special-clip-live-audit.md) | 094 배포 후 공개 API 감사에서 이서연 레거시 행동 12개가 DB 미분류로 남아 클라이언트 폴백에 의존한 사실과 095 `aegyo` 백필의 근거다. |

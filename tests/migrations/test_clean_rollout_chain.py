@@ -231,7 +231,9 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     assert settings_store["down_revision"] == item_audience["revision"]
     preregister_offer = _migration("100_preregister_offer.py")
     assert preregister_offer["down_revision"] == settings_store["revision"]
-    assert _heads() == [preregister_offer["revision"]]
+    morning_call = _migration("101_morning_call.py")
+    assert morning_call["down_revision"] == preregister_offer["revision"]
+    assert _heads() == [morning_call["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

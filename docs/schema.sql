@@ -980,3 +980,57 @@ CREATE INDEX ix_outbox_event_expired_lease ON outbox_event(status, locked_until,
 ALTER TABLE character ADD COLUMN audience_rating VARCHAR(10) DEFAULT 'ALL' NOT NULL;
 ALTER TABLE character ADD CONSTRAINT ck_character_audience_rating
     CHECK (audience_rating IN ('ALL','ADULT'));
+
+-- Morning Call Addendum (migration 098). 실제 적용은 Alembic으로 수행한다.
+
+CREATE TABLE morning_call_schedule (
+	id BIGSERIAL NOT NULL,
+	member_id BIGINT NOT NULL,
+	character_id BIGINT NOT NULL,
+	minute_of_day INTEGER NOT NULL,
+	timezone VARCHAR(64) NOT NULL,
+	weekdays_mask INTEGER NOT NULL,
+	enabled BOOLEAN NOT NULL,
+	revision INTEGER NOT NULL,
+	next_fire_at TIMESTAMP WITH TIME ZONE,
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+	PRIMARY KEY (id),
+	CONSTRAINT uq_morning_call_schedule_pair UNIQUE (member_id, character_id),
+	CONSTRAINT ck_morning_call_time CHECK (minute_of_day BETWEEN 0 AND 1439),
+	CONSTRAINT ck_morning_call_weekdays CHECK (weekdays_mask BETWEEN 1 AND 127),
+	CONSTRAINT ck_morning_call_revision CHECK (revision > 0),
+	CONSTRAINT ck_morning_call_next CHECK (NOT enabled OR next_fire_at IS NOT NULL),
+	FOREIGN KEY(member_id) REFERENCES member (id) ON DELETE CASCADE,
+	FOREIGN KEY(character_id) REFERENCES character (id) ON DELETE CASCADE
+);
+
+CREATE INDEX ix_morning_call_due ON morning_call_schedule (next_fire_at, id) WHERE enabled;
+
+CREATE TABLE morning_call_occurrence (
+	id BIGSERIAL NOT NULL,
+	schedule_id BIGINT NOT NULL,
+	schedule_revision INTEGER NOT NULL,
+	scheduled_at TIMESTAMP WITH TIME ZONE NOT NULL,
+	expires_at TIMESTAMP WITH TIME ZONE NOT NULL,
+	status VARCHAR(20) NOT NULL,
+	call_id BIGINT,
+	accepted_at TIMESTAMP WITH TIME ZONE,
+	received_at TIMESTAMP WITH TIME ZONE,
+	resumed BOOLEAN NOT NULL,
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+	PRIMARY KEY (id),
+	CONSTRAINT uq_morning_call_occurrence UNIQUE (schedule_id, scheduled_at),
+	CONSTRAINT ck_morning_call_occurrence_status CHECK (status IN ('pending','accepted','declined','cancelled','expired','no_devices')),
+	CONSTRAINT ck_morning_call_expiration CHECK (expires_at > scheduled_at),
+	FOREIGN KEY(schedule_id) REFERENCES morning_call_schedule (id) ON DELETE CASCADE,
+	FOREIGN KEY(call_id) REFERENCES video_chatting (id) ON DELETE SET NULL
+);
+
+CREATE INDEX ix_morning_call_expiry ON morning_call_occurrence (status, expires_at, id);
+
+CREATE INDEX ix_morning_call_occurrence_schedule_id ON morning_call_occurrence (schedule_id);
+
+CREATE INDEX ix_outbox_event_type_due ON outbox_event (event_type, status, available_at, id);
+
+CREATE INDEX ix_outbox_event_type_lease ON outbox_event (event_type, status, locked_until, id);

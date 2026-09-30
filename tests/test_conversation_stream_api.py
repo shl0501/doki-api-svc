@@ -1929,9 +1929,11 @@ async def test_binding_wait_admits_past_the_old_quota_and_releases_owner_on_canc
         # 두 번째 요청을 곧바로 겹쳐 띄우면 단일 연결 SQLite 대역에서 admission
         # 트랜잭션이 중첩된다. 첫 요청이 run 바인딩 대기에 들어간 뒤에 띄운다.
         tasks.append(_send("one"))
-        await asyncio.wait_for(first_entered.wait(), 1)
+        # This is a rendezvous deadline, not a latency assertion. Shared CI
+        # runners may need more than one second for request admission.
+        await asyncio.wait_for(first_entered.wait(), 5)
         tasks.append(_send("two"))
-        await asyncio.wait_for(entered.wait(), 1)
+        await asyncio.wait_for(entered.wait(), 5)
         # 옛 상한(1)이라면 두 번째가 503 이었고 두 번째 요청 소유권은 남지 않았다.
         assert capacity.request_owners == 2
         assert capacity.binding_waiters == 2

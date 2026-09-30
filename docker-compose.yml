@@ -68,6 +68,24 @@ services:
       migrate:
         condition: service_completed_successfully
 
+  morning-call-worker:
+    build: .
+    profiles: [morning-call]
+    restart: unless-stopped
+    command: ["python", "-m", "app.morning_call_worker", "--role", "all"]
+    env_file:
+      - .env
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+    volumes:
+      - ./app:/app/app
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
   # 웹 로그인·본인인증·결제만 담당한다. 앱 API(8000)와 이미지/DB/JWT는 공유하지만
   # 프로세스를 분리해 웹 트래픽을 독립적으로 배포하고 조정할 수 있게 한다.
   web-api:

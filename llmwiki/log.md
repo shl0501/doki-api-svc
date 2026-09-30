@@ -21,9 +21,16 @@ source_refs:
     path: "llmwiki/raw/2026-07-09-backend2-reconstruction-and-phase-a.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-09-29"
+updated_at: "2026-09-30"
 ---
 # LLMWiki Maintenance Log
+
+## 2026-09-30 — Morning call integration
+
+- 전체 CI에서 발견한 모닝콜 워커의 DB 역할 누락을 고쳤다. 스케줄러와 발송 단계에 공통 DB 작업 제한·취소 정리를 적용하고 외부 HTTP 중 permit을 반환하는 회귀 검증을 추가했다.
+- 보존된 모닝콜 예약·스케줄러·발송 워커를 최신 main에 통합했고 마이그레이션을 `101_morning_call`로 옮겼다.
+- iOS·웹·Android 예약 화면은 서버를 원본으로 사용한다. iOS는 알림 회차를 조회한 뒤 수락한 통화 ID로 진입하며, 이전 기기 전용 예약을 정리한다.
+- [Morning Call Domain](domains/morning-call.md)과 [운영 안내](../docs/morning-call.md)에 지원 범위와 검증 조건을 기록했다. 실기기 수신은 FCM 발송 자격증명과 APNs 설정을 준비한 뒤 별도로 검증해야 한다.
 
 ## 2026-09-29 — Defects fixed from the settings audit
 

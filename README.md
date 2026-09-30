@@ -4,6 +4,8 @@ dokilabs의 유일한 `api-svc` 소스다. FastAPI + SQLAlchemy 2.x(async) + Pos
 배포와 로컬 초기화 모두 `alembic upgrade head`를 먼저 실행한 뒤
 `python -m scripts.seed load`로 통합 콘텐츠를 적재한다.
 
+모닝콜 예약 API와 별도 스케줄러·발송 워커의 실행 방법은 [Morning Call Backend](docs/morning-call.md)를 참고한다.
+
 ## Quick Start — Docker (팀 공용)
 
 Docker만 있으면 DB·마이그레이션·API가 한 번에 뜬다. 별도 Python 설치 불필요.
