@@ -29,6 +29,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.services.credit.offers import is_package_on_sale
 from app.services.payment.orders import CURRENCY_KRW
 from app.api.deps import get_required_member_id
 from app.api.schemas.payment import (
@@ -254,6 +255,14 @@ async def billing_charge(
     package = await get_package(db, body.credit_package_id)
     if package is None:
         raise HTTPException(status_code=404, detail="크레딧 패키지를 찾을 수 없습니다.")
+    if not await is_package_on_sale(db, package):
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "OFFER_NOT_AVAILABLE",
+                "message": "지금은 구매할 수 없는 상품입니다.",
+            },
+        )
     try:
         payment = await charge_with_billing_key(
             db,
@@ -335,6 +344,14 @@ async def prepare(
     package = await get_package(db, body.credit_package_id)
     if package is None:
         raise HTTPException(status_code=404, detail="크레딧 패키지를 찾을 수 없습니다.")
+    if not await is_package_on_sale(db, package):
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "OFFER_NOT_AVAILABLE",
+                "message": "지금은 구매할 수 없는 상품입니다.",
+            },
+        )
     request_key = (idempotency_key or uuid4().hex).strip()
     if not request_key or len(request_key) > 64:
         raise HTTPException(status_code=400, detail="Idempotency-Key가 올바르지 않습니다.")

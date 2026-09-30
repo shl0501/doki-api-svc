@@ -22,6 +22,8 @@ TEST_VALUES: dict[str, str] = {
     "character.hidden_ids": "",
     "credit.bonus_expire_days": "0",
     "payment.self_cancel_days": "7",
+    "promo.preregister.enabled": "true",
+    "promo.preregister.bonus_credits": "30",
 }
 
 

@@ -39,6 +39,7 @@ from app.models.member.member_identity import MemberIdentity
 from app.services.member.age import ADULT_YEAR_AGE
 from app.services.payment.portone.client import PortOneClient
 from app.services.payment.portone.errors import PortOneError
+from app.services.preregistration_bonus import grant_for_verified_phone
 
 logger = logging.getLogger(__name__)
 
@@ -128,6 +129,12 @@ async def confirm_verification(
     is_foreigner = customer.get("isForeigner")
     row.is_foreigner = bool(is_foreigner) if is_foreigner is not None else None
     row.verified_at = datetime.now(timezone.utc)
+
+    # 사전신청 때 이 번호를 적었으면 보너스를 준다. 번호는 여기서 읽기만 하고 저장하지 않는다.
+    # 준 수량은 열로 두지 않고 응답에 싣기 위해 인스턴스에 잠깐 붙인다.
+    row.preregister_bonus_granted = await grant_for_verified_phone(  # type: ignore[attr-defined]
+        db, member_id=member_id, verified_phone=str(customer.get("phoneNumber") or "")
+    )
 
     await db.commit()
     # 로그에 이름·전화번호·ci 를 남기지 않는다. 남기면 로그가 곧 개인정보가 된다.

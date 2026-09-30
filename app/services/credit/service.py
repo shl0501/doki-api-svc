@@ -25,8 +25,26 @@ async def list_packages(db: AsyncSession) -> list[CreditPackage]:
                 CreditPackage.price > 0,
                 CreditPackage.paid_credit.is_not(None),
                 CreditPackage.paid_credit > 0,
+                # 특가 창 전용 상품은 상시 가격표에 섞지 않는다.
+                CreditPackage.offer_code.is_(None),
             )
             .order_by(CreditPackage.id)
+        )
+    )
+
+
+async def list_offer_packages(db: AsyncSession, offer_code: str) -> list[CreditPackage]:
+    """특가 창 하나에 걸린 상품. 싼 것부터 낸다."""
+    return list(
+        await db.scalars(
+            select(CreditPackage)
+            .where(
+                CreditPackage.offer_code == offer_code,
+                CreditPackage.price > 0,
+                CreditPackage.paid_credit.is_not(None),
+                CreditPackage.paid_credit > 0,
+            )
+            .order_by(CreditPackage.price, CreditPackage.id)
         )
     )
 

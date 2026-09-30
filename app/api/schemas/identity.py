@@ -31,3 +31,5 @@ class IdentityStatusResponse(BaseModel):
     birth_date: Optional[date]
     gender: Optional[str]
     verified_at: Optional[datetime]
+    #: 이번 인증으로 받은 사전신청 보너스 크레딧. 받지 않았으면 0.
+    preregister_bonus_credits: int = 0

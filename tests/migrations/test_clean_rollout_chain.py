@@ -229,7 +229,9 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     # 운영 설정 저장소(app_config 공개 구분과 정책 행)가 head 를 이어 받는다.
     settings_store = _migration("099_app_config_settings_store.py")
     assert settings_store["down_revision"] == item_audience["revision"]
-    assert _heads() == [settings_store["revision"]]
+    preregister_offer = _migration("100_preregister_offer.py")
+    assert preregister_offer["down_revision"] == settings_store["revision"]
+    assert _heads() == [preregister_offer["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

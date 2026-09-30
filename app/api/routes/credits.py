@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.services.payment.orders import CURRENCY_KRW
@@ -11,7 +11,13 @@ from app.api.schemas.credit import (
     PaymentRow,
 )
 from app.db.session import get_db
-from app.services.credit import list_packages, list_payments, settle_expired_credits
+from app.services.credit import (
+    list_offer_packages,
+    list_packages,
+    list_payments,
+    settle_expired_credits,
+)
+from app.services.credit.offers import is_known_offer, is_offer_open
 
 router = APIRouter(prefix="/api/v1", tags=["credits"])
 
@@ -37,6 +43,31 @@ async def credits_balance(
 @router.get("/credits/packages", response_model=PackageListResponse)
 async def packages(db: AsyncSession = Depends(get_db)):
     rows = await list_packages(db)
+    return PackageListResponse(
+        packages=[
+            PackageItem(
+                id=p.id,
+                credits=(p.paid_credit or 0) + (p.bonus_credit or 0),
+                price=p.price,
+                currency=CURRENCY_KRW,
+            )
+            for p in rows
+        ]
+    )
+
+
+@router.get("/credits/offers/{offer_code}", response_model=PackageListResponse)
+async def offer_packages(offer_code: str, db: AsyncSession = Depends(get_db)):
+    """특가 창 하나에 걸린 상품. 창이 닫혀 있으면 빈 목록이다.
+
+    닫힌 창을 404 로 하지 않는 이유: 화면은 "지금 보여 줄 게 없다"만 알면 되고, 운영자가
+    스위치를 끈 것과 상품을 다 내린 것을 구분할 필요가 없다.
+    """
+    if not is_known_offer(offer_code):
+        raise HTTPException(status_code=404, detail="특가를 찾을 수 없습니다.")
+    if not await is_offer_open(db, offer_code):
+        return PackageListResponse(packages=[])
+    rows = await list_offer_packages(db, offer_code)
     return PackageListResponse(
         packages=[
             PackageItem(

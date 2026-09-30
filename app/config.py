@@ -333,6 +333,9 @@ class Settings(BaseSettings):
     # 웹훅 시크릿(whsec_...). 관리자콘솔에서 웹훅을 등록할 때 발급된다.
     # 비어 있으면 웹훅을 **검증할 수 없으므로 적립하지 않는다** — 받은 기록만 남긴다.
     portone_webhook_secret: str = ""
+    # 사전신청이 들어오면 알릴 곳. Discord 또는 Slack 의 수신 웹훅 주소다. 비어 있으면
+    # 알리지 않는다. 주소를 아는 사람은 그 채널에 글을 쓸 수 있으므로 비밀로 다룬다.
+    preregister_notify_webhook_url: str = ""
     # 결제가 끝난 뒤 사용자를 돌려보낼 곳(앱 스킴 또는 웹 URL). 모바일 결제창은
     # 리다이렉트로 돌아오므로 이 값이 없으면 결제창을 띄울 수 없다.
     portone_redirect_url: str = ""

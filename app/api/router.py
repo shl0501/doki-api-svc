@@ -10,6 +10,7 @@ from app.api.routes import (
     conversation_voice,
     conversation_suggestions,
     credits,
+    preregistrations,
     dev_chat,
     follows,
     gallery,
@@ -69,6 +70,7 @@ api_router.include_router(internal_chat_stream.router)
 # 운영 SSE 중계의 저수준 진단용. 라우터 안에서 DEBUG 를 다시 확인한다.
 api_router.include_router(dev_chat.router)
 api_router.include_router(credits.router)
+api_router.include_router(preregistrations.router)
 api_router.include_router(payments.router)
 api_router.include_router(products.router)
 api_router.include_router(admin_payments.router)

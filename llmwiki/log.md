@@ -387,3 +387,11 @@ LLM maintenance session의 연속성 기준이다. 최근 entry만 유지하고 
 
 - [추가 승인](raw/2026-09-22-resumable-call.md)에 따라 묶인 run의 조회 실패 시 새 run을 열지 않도록 보호하고, 반복 확인된 `RUN_NOT_FOUND`는 기록을 보존한 채 작업과 통화를 종료하도록 [ADR-0024](decisions/ADR-0024-resumable-call.md)을 보완했다.
 - 종료 요청이 접수된 소실 run도 `409 CALL_RUN_CLOSED`로 수렴하며 정산 결과·단계를 만들지 않는다. DB 시각·lease 검증·정상 조회 후 누적 관찰 초기화를 명시했다. 게스트 마지막 허용 통화의 재진입도 기존 횟수 안에서 허용한다.
+
+## 2026-09-30 — Pre-registration Offer Window
+
+- 사용자 요청을 [raw source](raw/2026-09-30-preregister-offer.md)에 기록하고 [Credit Commerce Domain](domains/credit-commerce.md)에 `Credit Packages And Offer Windows` 절로 합성했다.
+- migration 100 으로 `credit_package.offer_code`, `app_preregistration`, 특가 상품 네 줄, 꺼진 스위치 `promo.preregister.enabled`를 넣었다. `GET /credits/offers/{offer_code}`와 `POST /preregistrations`를 추가했고 결제 준비는 닫힌 창의 상품을 `409 OFFER_NOT_AVAILABLE`로 거절한다.
+- 개인정보처리방침에 사전신청 연락처 수집이 아직 없다. 스위치를 켜기 전에 개정해야 한다.
+- 같은 날 사전신청 알림 웹훅과 사전신청 보너스 크레딧(`promo.preregister.bonus_credits`, `POST /preregistrations/bonus`)을 더했다. 아직 배포 전이라 migration 100 을 고쳐 넣었다.
+- 보너스 지급 조건을 "신청한 휴대폰 번호로 본인인증"으로 바꿨다. `POST /preregistrations/bonus` 와 `claim_token` 을 걷고 `contact_phone` 을 두었다.

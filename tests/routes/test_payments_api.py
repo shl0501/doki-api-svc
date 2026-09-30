@@ -43,6 +43,7 @@ from app.models.member.member_identity import MemberIdentity
 from app.services.auth import create_access_token
 from app.services.credit import get_balance
 from app.services.payment.portone.errors import PortOneApiError, PortOneTransportError
+from tests.app_settings_seed import set_app_setting
 
 STORE_ID = "store-test-0001"
 CHANNEL_KEY = "channel-key-inicis"
@@ -329,6 +330,44 @@ async def test_prepare_404_for_unknown_package(client, db, stub):
         "/api/v1/payments/prepare", json={"credit_package_id": 999}, headers=_auth(1)
     )
     assert response.status_code == 404
+
+
+async def test_prepare_sells_offer_package_while_the_offer_is_open(client, db, stub):
+    await _seed(db)
+    db.add(
+        CreditPackage(
+            id=101, paid_credit=300, bonus_credit=30, price=2500, offer_code="preregister"
+        )
+    )
+    await db.flush()
+
+    response = await client.post(
+        "/api/v1/payments/prepare", json={"credit_package_id": 101}, headers=_auth(1)
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["total_amount"] == 2500
+
+
+async def test_prepare_refuses_offer_package_when_the_offer_is_closed(client, db, stub):
+    """화면에서 창을 감추는 것만으로는 상품 번호를 아는 요청을 막지 못한다."""
+    await _seed(db)
+    db.add(
+        CreditPackage(
+            id=101, paid_credit=300, bonus_credit=30, price=2500, offer_code="preregister"
+        )
+    )
+    await db.flush()
+    await set_app_setting(db, "promo.preregister.enabled", "false")
+
+    response = await client.post(
+        "/api/v1/payments/prepare", json={"credit_package_id": 101}, headers=_auth(1)
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "OFFER_NOT_AVAILABLE"
+    assert await db.scalar(select(Payment.id)) is None
+    assert stub.calls == []
 
 
 # ── 확정 ──────────────────────────────────────────────────────────

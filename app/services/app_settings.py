@@ -68,6 +68,14 @@ def _integer(*, minimum: int) -> Callable[[str], int]:
     return parse
 
 
+def _flag(raw: str) -> bool:
+    """`true` 또는 `false`. 다른 글자는 받지 않는다 — 오타가 조용히 꺼짐이 되면 안 된다."""
+    value = raw.strip().lower()
+    if value not in ("true", "false"):
+        raise ValueError("must be true or false")
+    return value == "true"
+
+
 def _id_set(raw: str) -> frozenset[int]:
     """쉼표로 구분한 양의 정수 id. 빈 문자열은 빈 집합이다."""
     parts = [part.strip() for part in raw.split(",") if part.strip()]
@@ -125,6 +133,18 @@ PAYMENT_SELF_CANCEL_DAYS = AppSetting(
     is_public=False,
     description="결제 승인 뒤 회원이 직접 취소할 수 있는 기간(일)",
 )
+PREREGISTER_OFFER_ENABLED = AppSetting(
+    "promo.preregister.enabled",
+    _flag,
+    is_public=True,
+    description="앱 사전신청 창과 그 창의 특가 상품을 연다. false 면 창도 결제도 닫힌다",
+)
+PREREGISTER_BONUS_CREDITS = AppSetting(
+    "promo.preregister.bonus_credits",
+    _integer(minimum=0),
+    is_public=True,
+    description="휴대폰 번호로 사전신청하고 그 번호로 본인인증한 회원에게 주는 무료 크레딧. 0 이면 주지 않는다",
+)
 
 ALL_SETTINGS: tuple[AppSetting, ...] = (
     SPECIAL_CLIP_PRICE,
@@ -135,6 +155,8 @@ ALL_SETTINGS: tuple[AppSetting, ...] = (
     HIDDEN_CHARACTER_IDS,
     CREDIT_BONUS_EXPIRE_DAYS,
     PAYMENT_SELF_CANCEL_DAYS,
+    PREREGISTER_OFFER_ENABLED,
+    PREREGISTER_BONUS_CREDITS,
 )
 
 _rows: dict[str, str] = {}

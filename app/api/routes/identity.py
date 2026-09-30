@@ -117,4 +117,6 @@ async def verify(
         raise HTTPException(status_code=400, detail="본인인증 정보를 확인하지 못했습니다.")
     except PortOneTransportError:
         raise HTTPException(status_code=502, detail="인증사와 통신하지 못했습니다.")
-    return _status(identity)
+    response = _status(identity)
+    response.preregister_bonus_credits = getattr(identity, "preregister_bonus_granted", 0) or 0
+    return response

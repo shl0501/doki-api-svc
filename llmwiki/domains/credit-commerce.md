@@ -22,11 +22,13 @@ source_refs:
     path: "llmwiki/raw/2026-09-18-credit-commerce-and-free-credit.md"
   - kind: "raw"
     path: "llmwiki/raw/2026-09-25-special-clip-purchase-access.md"
+  - kind: "raw"
+    path: "llmwiki/raw/2026-09-30-preregister-offer.md"
 related_docs:
   - "../decisions/ADR-0022-credit-commerce.md"
 verification: "corroborated"
 created_at: "2026-09-18"
-updated_at: "2026-09-29"
+updated_at: "2026-09-30"
 review_after: "2027-03-18"
 ---
 # Credit Commerce Domain
@@ -84,6 +86,52 @@ wallet과 lot이 어긋나면 구매를 중단한다. 한쪽을 조용히 정답
 이미 푼 사진은 어떤 키로 다시 요청해도 차감 없이 돌려준다(`(member_id, character_photo_id)` 유일
 제약). 무료 사진은 차감도 기록도 없이 URL만 돌려준다. 2026-09-29 이전에는 이 경로가 해금 기록만
 남기고 크레딧을 빼지 않았다.
+
+## Credit Packages And Offer Windows
+
+현금으로 사는 크레딧 상품은 `credit_package` 한 표에 있다. `offer_code` 가 비어 있으면 상시
+상품이고, 값이 있으면 그 이름의 특가 창에서만 판다.
+
+- `GET /api/v1/credits/packages` 는 상시 상품만 낸다. 특가 상품은 섞이지 않는다.
+- `GET /api/v1/credits/offers/{offer_code}` 는 그 창의 상품을 싼 것부터 낸다. 창이 닫혀 있으면
+  빈 목록이고, 모르는 이름은 404 다.
+- 두 목록 모두 가격이 0 이하이거나 유료 크레딧이 없는 행은 내지 않는다.
+- 결제 준비(`POST /api/v1/payments/prepare`)와 빌링키 결제는 특가 상품의 창이 닫혀 있으면
+  `409 OFFER_NOT_AVAILABLE` 로 거절하고 주문을 만들지 않는다. 화면에서 감추는 것만으로는 상품
+  번호를 아는 요청을 막지 못한다. 이 확인은 트랜잭션 안에서 스위치를 직접 읽는다.
+
+지금 있는 창은 `preregister` 하나다. 스위치는 `app_config.promo.preregister.enabled`
+(`true`/`false`)이고 사전신청 접수(`POST /api/v1/preregistrations`)도 같은 스위치를 본다.
+migration 100 은 상품 네 줄(id 101~104), 꺼진 스위치, 보너스 수량(30)을 넣는다.
+
+운영자는 `credit_package` 의 `paid_credit`·`bonus_credit`·`price` 를 직접 고친다. 화면에 보이는
+크레딧은 `paid_credit + bonus_credit` 이다. 상품 하나를 내리려면 가격을 0 으로 둔다. 이미 결제가
+걸린 행은 지우지 않는다 — 주문 기록이 그 행을 가리킨다.
+
+사전신청은 로그인 없이 받는다. 연락처는 적은 글 그대로 `app_preregistration.contact` 에 두고
+이메일인지 전화번호인지 가르지 않는다. 개인정보 수집·이용 동의 없이는 받지 않으며, 같은 연락처를
+다시 적으면 한 줄만 남긴다.
+
+사전신청 보너스는 `app_config.promo.preregister.bonus_credits` 만큼의 무료 크레딧이다. 0 이면
+주지 않는다. 조건은 둘이다 — 사전신청 때 **휴대폰 번호**를 적었고, 나중에 **그 번호로 본인인증**을
+마쳤다.
+
+- 신청할 때는 주지 않는다. 번호만 적어 받게 하면 남의 번호를 적어 남의 보너스를 가져간다.
+  본인인증이 그 번호의 주인임을 통신사가 확인해 준다.
+- 신청의 연락처가 국내 휴대폰 번호면 숫자만 `app_preregistration.contact_phone` 에 둔다.
+  `+82` 로 적어도 같은 번호로 본다. 이메일로 신청하면 보너스가 없다.
+- `POST /api/v1/identity/verify` 가 성공하면 포트원 응답의 `verifiedCustomer.phoneNumber` 를 잠깐
+  읽어 맞는 신청을 찾는다. 번호는 저장하지 않는다(`member_identity` 는 번호를 두지 않는다).
+  응답의 `preregister_bonus_credits` 가 이번에 준 수량이다.
+- 번호 하나에 한 번, 회원 한 명에 한 번. `app_preregistration.bonus_member_id` 의 유일 제약과
+  `credit_history` 의 `(member_id, idempotency_key)` 유일 제약이 DB 에서 막는다.
+- 보너스를 줄 수 없어도 본인인증은 성공한다. 게스트에게는 주지 않는다.
+- 이미 본인인증한 회원이 나중에 신청하면 다시 인증해야 받는다(재인증도 같은 경로를 탄다).
+- 원장에는 `transaction_type` `보너스`, `reference_type` `preregistration` 으로 남는다.
+
+새 신청이 저장되면 `PREREGISTER_NOTIFY_WEBHOOK_URL`(Discord 또는 Slack 수신 웹훅)로 운영자에게
+알린다. 응답을 보낸 뒤에 보내고 실패해도 신청에는 영향이 없다. 알림에는 연락처를 가려서 싣는다 —
+채널은 회사 밖의 서비스이고 거기 남은 글은 지울 수 없다. 같은 연락처의 재신청은 알리지 않는다.
 
 ## Free Credit Lifecycle
 

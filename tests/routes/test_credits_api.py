@@ -3,6 +3,7 @@ from app.models.credit.credit_package import CreditPackage
 from app.models.credit.user_credit import UserCredit
 from app.models.member.member import Member
 from app.services.auth import create_access_token
+from tests.app_settings_seed import set_app_setting
 
 
 def _auth(mid):
@@ -46,6 +47,70 @@ async def test_packages_list_hides_zero_price_placeholders(client, db):
     assert r.json() == {
         "packages": [{"id": 2, "credits": 110, "price": 1000, "currency": "KRW"}]
     }
+
+
+async def test_packages_list_leaves_out_offer_only_packages(client, db):
+    db.add(CreditPackage(id=5, paid_credit=100, bonus_credit=10, price=1000))
+    db.add(
+        CreditPackage(
+            id=101, paid_credit=300, bonus_credit=30, price=2500, offer_code="preregister"
+        )
+    )
+    await db.flush()
+
+    r = await client.get("/api/v1/credits/packages")
+
+    assert [p["id"] for p in r.json()["packages"]] == [5]
+
+
+async def test_offer_packages_are_listed_cheapest_first(client, db):
+    db.add(CreditPackage(id=5, paid_credit=100, bonus_credit=10, price=1000))
+    db.add(
+        CreditPackage(
+            id=102, paid_credit=550, bonus_credit=80, price=4500, offer_code="preregister"
+        )
+    )
+    db.add(
+        CreditPackage(
+            id=101, paid_credit=300, bonus_credit=30, price=2500, offer_code="preregister"
+        )
+    )
+    db.add(
+        CreditPackage(
+            id=103, paid_credit=100, bonus_credit=0, price=0, offer_code="preregister"
+        )
+    )
+    await db.flush()
+
+    r = await client.get("/api/v1/credits/offers/preregister")
+
+    assert r.status_code == 200
+    assert r.json() == {
+        "packages": [
+            {"id": 101, "credits": 330, "price": 2500, "currency": "KRW"},
+            {"id": 102, "credits": 630, "price": 4500, "currency": "KRW"},
+        ]
+    }
+
+
+async def test_offer_packages_are_empty_when_the_offer_is_closed(client, db):
+    db.add(
+        CreditPackage(
+            id=101, paid_credit=300, bonus_credit=30, price=2500, offer_code="preregister"
+        )
+    )
+    await db.flush()
+    await set_app_setting(db, "promo.preregister.enabled", "false")
+
+    r = await client.get("/api/v1/credits/offers/preregister")
+
+    assert r.status_code == 200
+    assert r.json() == {"packages": []}
+
+
+async def test_unknown_offer_is_404(client, db):
+    r = await client.get("/api/v1/credits/offers/black-friday")
+    assert r.status_code == 404
 
 
 async def test_payments_history(client, db):

@@ -290,3 +290,96 @@ def test_unknown_birth_date_is_not_adult():
     """모를 때 성인으로 두면 미성년자를 통과시킨다 — 손해가 한쪽으로만 크다."""
     assert is_adult(None) is False
     assert is_adult(MemberIdentity(member_id=1, identity_verification_id="iv")) is False
+
+
+
+# ── 사전신청 보너스 ────────────────────────────────────────────────
+# 사전신청 때 휴대폰 번호를 적고, 나중에 그 번호로 본인인증하면 보너스를 준다.
+# 인증 응답의 번호는 `_verified_payload` 의 01012345678 이다.
+
+from app.models.system.preregistration import Preregistration  # noqa: E402
+from app.services.credit import get_balance  # noqa: E402
+
+
+async def _preregister(client, contact):
+    r = await client.post(
+        "/api/v1/preregistrations", json={"contact": contact, "privacy_agreed": True}
+    )
+    assert r.status_code == 201, r.text
+
+
+async def _verify(client, mid, iv_id="iv_1"):
+    r = await client.post(
+        "/api/v1/identity/verify", json={"identity_verification_id": iv_id}, headers=_auth(mid)
+    )
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+async def test_verifying_the_registered_number_pays_the_bonus(client, db, stub):
+    db.add(Member(id=7, status="active"))
+    await db.flush()
+    await _preregister(client, "010-1234-5678")
+
+    body = await _verify(client, 7)
+
+    assert body["preregister_bonus_credits"] == 30
+    assert await get_balance(db, 7) == (30, 0, 30)
+    row = await db.scalar(select(Preregistration))
+    assert row.bonus_member_id == 7
+    assert row.member_id == 7
+
+
+async def test_a_different_number_pays_nothing(client, db, stub):
+    db.add(Member(id=7, status="active"))
+    await db.flush()
+    await _preregister(client, "010-9999-0000")
+
+    body = await _verify(client, 7)
+
+    assert body["preregister_bonus_credits"] == 0
+    assert await get_balance(db, 7) == (0, 0, 0)
+
+
+async def test_the_number_pays_out_once_even_across_accounts(client, db, stub):
+    db.add(Member(id=7, status="active"))
+    db.add(Member(id=8, status="active"))
+    await db.flush()
+    await _preregister(client, "01012345678")
+    await _preregister(client, "+82 10-1234-5678")
+
+    first = await _verify(client, 7, "iv_1")
+    again = await _verify(client, 7, "iv_1")
+    stub.payload = {**_verified_payload(iv_id="iv_2")}
+    other = await _verify(client, 8, "iv_2")
+
+    assert first["preregister_bonus_credits"] == 30
+    assert again["preregister_bonus_credits"] == 0
+    assert other["preregister_bonus_credits"] == 0
+    assert await get_balance(db, 7) == (30, 0, 30)
+    assert await get_balance(db, 8) == (0, 0, 0)
+
+
+async def test_email_registration_never_pays(client, db, stub):
+    db.add(Member(id=7, status="active"))
+    await db.flush()
+    await _preregister(client, "mail@example.com")
+
+    body = await _verify(client, 7)
+
+    assert body["preregister_bonus_credits"] == 0
+
+
+async def test_verification_works_when_the_bonus_is_switched_off(client, db, stub):
+    from tests.app_settings_seed import set_app_setting
+
+    db.add(Member(id=7, status="active"))
+    await db.flush()
+    await _preregister(client, "010-1234-5678")
+    await set_app_setting(db, "promo.preregister.bonus_credits", "0")
+
+    body = await _verify(client, 7)
+
+    assert body["verified"] is True
+    assert body["preregister_bonus_credits"] == 0
+    assert await get_balance(db, 7) == (0, 0, 0)
