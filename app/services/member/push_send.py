@@ -60,7 +60,26 @@ def _fcm_error_code(response) -> str | None:
 @lru_cache
 def _credentials() -> tuple[object, str] | None:
     """서비스 계정 자격증명과 project_id. 키 파일이 없으면 None(=발송 비활성)."""
-    path = get_settings().fcm_credentials_file.strip()
+    settings = get_settings()
+    path = settings.fcm_credentials_file.strip()
+    raw = settings.fcm_credentials_json.get_secret_value().strip()
+    if raw:
+        if path:
+            raise RuntimeError("Configure only one FCM credentials source")
+        from google.oauth2 import service_account
+
+        try:
+            info = json.loads(raw)
+            project_id = info["project_id"]
+            if not isinstance(project_id, str) or not project_id.strip():
+                raise ValueError()
+            creds = service_account.Credentials.from_service_account_info(
+                info, scopes=[FCM_SCOPE]
+            )
+        except Exception:
+            # SDK/JSON 파싱 예외에는 비공개 키 내용이 포함될 수 있다.
+            raise RuntimeError("Invalid FCM_CREDENTIALS_JSON") from None
+        return creds, project_id
     if not path:
         return None
 

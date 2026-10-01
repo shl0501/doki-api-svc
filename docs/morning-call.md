@@ -105,9 +105,19 @@ uv run python -m app.morning_call_worker --role all
 
 API와 같은 이미지·DB 설정을 쓰되 API 프로세스 안에서 워커를 자동 시작하지 않는다.
 프로세스를 분리하려면 각각 `--role scheduler`, `--role delivery`로 실행한다.
-발송 역할은 읽을 수 있는 `FCM_CREDENTIALS_FILE`이 없으면 시작에 실패한다.
-운영 ECS에서는 같은 이미지의 전용 서비스와 DB 접근·로그·자격증명 파일 주입을 구성해야 한다.
-이 변경은 운영 서비스를 생성하거나 실제 푸시를 발송하지 않는다.
+발송 역할은 `FCM_CREDENTIALS_FILE` 또는 `FCM_CREDENTIALS_JSON`이 없으면 시작에 실패한다.
+두 자격증명 설정을 동시에 지정하지 않는다. JSON은 SecretStr로 다루고 파싱 오류에 키 내용을 남기지 않는다.
+
+ECS API task는 `python -m app.service_processes`로 API와 발송 워커를 별도 자식 프로세스로
+실행한다. 현재 배포 권한으로 관리되는 기존 ECS 서비스에 함께 배치하며 API task당 워커 풀은
+2개 연결, overflow 0이다. API의 기존 DB 풀에 이 수량을 더해 fleet 연결 수를 계산한다.
+어느 자식이든 종료하면 나머지도 종료하여 ECS가 task를 재시작한다. 종료 신호 뒤 20초 안에
+자식을 정리하며 task stop timeout은 30초다. API와 워커는 함께 롤링 배포되고 독립 확장은 불가하다.
+독립 확장이 필요하면 인프라에 전용 ECS 서비스를 추가하고 기존 워커 명령을 사용한다.
+
+개인키의 정본은 deployments 저장소의 환경별 GitHub Secret `FCM_CREDENTIALS_JSON`이다.
+배포 시 runner의 임시 env 파일에만 합성한 뒤 기존 SSM SecureString 동기화와 ECS secrets
+주입을 사용한다. 키를 env Git 저장소·이미지·워크플로 로그에 넣지 않는다.
 
 로컬 Compose에는 `morning-call` 프로필을 추가했다.
 
@@ -117,8 +127,8 @@ docker compose --profile morning-call up -d morning-call-worker
 
 `.env`의 FCM 파일 경로는 컨테이너 내부 경로여야 한다. 키 파일은 별도 Compose override의
 읽기 전용 volume 또는 secret으로 주입한다. 키를 이미지나 저장소에 복사하지 않는다.
-API에도 100 이상의 스키마가 필요하다. 구버전 API로 롤백할 때 추가 테이블은 남겨 둔다.
-100 downgrade는 예약 또는 모닝콜 Outbox 이력이 있으면 거부한다.
+API에도 101 이상의 스키마가 필요하다. 구버전 API로 롤백할 때 추가 테이블은 남겨 둔다.
+101 downgrade는 예약 또는 모닝콜 Outbox 이력이 있으면 거부한다.
 
 | Setting | 기본값 | 의미 |
 |---|---|---|

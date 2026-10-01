@@ -39,6 +39,8 @@ roles:
   - name: api
     port: 8000
     env_profile: api-svc
+    command: ["python", "-m", "app.service_processes"]
+    stop_timeout: 30
     # ${infra.*} 는 인프라가 게시한 사실을 이 앱의 이름에 붙이는 것이다. 이름은 여기가, 값은
     # terraform 이 소유한다 — 그래서 terraform 은 이 앱이 무엇을 읽는지 알 필요가 없다.
     # 해석은 CD 렌더러가 하고, 풀리지 않으면 태스크 정의 등록 전에 죽는다.

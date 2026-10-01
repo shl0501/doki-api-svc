@@ -26,7 +26,7 @@ related_docs:
   - "../decisions/ADR-0024-resumable-call.md"
 verification: "corroborated"
 created_at: "2026-09-27"
-updated_at: "2026-09-30"
+updated_at: "2026-10-01"
 ---
 # Morning Call Domain
 
@@ -61,6 +61,9 @@ FCM 접수와 실제 기기 수신, 수락은 별도다. 수신 확인은 클라
 
 API 프로세스와 별도로 `python -m app.morning_call_worker`를 실행한다. 초기에는 두 루프를
 같은 프로세스에 두고 필요 시 `--role`로 스케줄러와 발송을 분리한다. SQS·Redis 큐는 추가하지 않는다.
+ECS에서는 `app.service_processes`가 기존 API task 안에서 두 프로세스를 감독한다. 자식 하나라도
+종료하면 task 전체를 종료하며 워커 전용 DB 풀은 task당 최대 2개다. 독립 확장에는 별도
+서비스가 필요하다. 발송 자격증명은 파일 또는 SecureString으로 주입한 JSON 중 하나를 쓴다.
 스케줄러와 발송의 짧은 DB 작업은 `db_work_session("background", ...)`을 통과한다.
 외부 푸시 HTTP 전에는 세션과 DB 작업 permit을 반환하고 취소 시에도 세션 정리를 끝낸다.
 PostgreSQL 동시성 테스트는 중복 회차·중복 수락·최초 예약 경합·작업 선점을 검증한다.

@@ -47,6 +47,9 @@ async def test_fcm_expiration_and_deduplication_identity(monkeypatch):
     result, requests = await invoke(monkeypatch)
     assert result.accepted
     message = requests[0]["message"]
+    assert "notification" not in message
+    assert "notification" not in message["android"]
+    assert message["apns"]["payload"]["aps"]["alert"]["title"] == "유나"
     assert 0 < int(message["android"]["ttl"][:-1]) <= 90
     assert message["apns"]["payload"]["aps"]["category"] == "MORNING_CALL"
     assert message["apns"]["headers"]["apns-push-type"] == "alert"

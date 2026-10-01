@@ -70,12 +70,15 @@ class FCMSender:
                     token, title=title, body=body, data=data
                 )
                 message = payload["message"]
+                # Android는 data message로 받아 앱이 만료·중복과 알림 채널을 처리한다.
+                # 공통 notification이 있으면 배경에서는 SDK가 직접 표시해 앱 검증을 건너뛴다.
+                alert = message.pop("notification")
                 message["android"] = {
                     "priority": "high",
                     "ttl": f"{remaining}s",
-                    "notification": {"tag": data["occurrence_id"]},
                 }
-                message["webpush"] = {"headers": {"TTL": str(remaining)}}
+                message["webpush"] = {"headers": {"TTL": str(remaining)}, "notification": alert}
+                message["apns"]["payload"]["aps"]["alert"] = alert
                 message["apns"]["payload"]["aps"]["category"] = "MORNING_CALL"
                 message["apns"]["headers"] = {
                     "apns-push-type": "alert",

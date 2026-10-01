@@ -2,7 +2,7 @@ from functools import lru_cache
 from typing import Literal
 
 from pydantic import model_validator
-from pydantic import Field
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL
 from urllib.parse import urlsplit
@@ -290,6 +290,8 @@ class Settings(BaseSettings):
     # 비워 두면 발송기가 통째로 꺼진다 — 토큰 등록은 그대로 되고 보내기만 안 한다.
     # 키 파일은 절대 리포에 넣지 않는다(.gitignore 확인).
     fcm_credentials_file: str = ""
+    # ECS SecureString 주입용. 파일과 동시에 지정하면 발송 시작을 거절한다.
+    fcm_credentials_json: SecretStr = SecretStr("")
     fcm_timeout_seconds: float = 10.0
 
     # --- 포트원(PortOne) V2 결제 ---

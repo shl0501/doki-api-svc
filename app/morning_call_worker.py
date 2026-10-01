@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 async def run(role):
     settings = get_settings()
     if role != "scheduler" and _credentials() is None:
-        raise RuntimeError("morning call delivery requires FCM_CREDENTIALS_FILE")
+        raise RuntimeError("morning call delivery requires FCM credentials")
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):
