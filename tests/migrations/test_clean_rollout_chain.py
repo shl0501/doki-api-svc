@@ -233,7 +233,10 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     assert preregister_offer["down_revision"] == settings_store["revision"]
     morning_call = _migration("101_morning_call.py")
     assert morning_call["down_revision"] == preregister_offer["revision"]
-    assert _heads() == [morning_call["revision"]]
+    # 사전신청 창을 한 번 여는 데이터 리비전이 head 를 이어 받는다.
+    enable_preregister = _migration("102_enable_preregister_offer.py")
+    assert enable_preregister["down_revision"] == morning_call["revision"]
+    assert _heads() == [enable_preregister["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 
