@@ -394,6 +394,32 @@ async def test_complete_grants_credits(client, db, stub):
     assert payment.receipt_url == "https://receipt.portone.io/1"
 
 
+async def test_complete_stamps_one_year_expiry_on_purchased_credits(client, db, stub):
+    """결제로 산 유상 크레딧은 적립하는 순간 1년 기한이 박힌다.
+
+    충전 화면이 "결제한 시점부터 1년 이내 사용, 미사용분 소멸"이라고 고지한다
+    (포인트 충전 업종 입점조건). 원장이 무기한으로 적립하면 화면이 거짓말이 된다.
+    """
+    from datetime import datetime, timedelta, timezone
+
+    from app.models.credit.credit_lot import CreditLot
+
+    await _seed(db, price=3300, paid=300, bonus=30)
+    order_id = await _prepare(client, stub)
+    stub.payments[order_id] = _paid_payload(order_id=order_id, amount=3300)
+
+    before = datetime.now(timezone.utc).replace(tzinfo=None)
+    response = await client.post(
+        f"/api/v1/payments/{order_id}/complete", headers=_auth(1)
+    )
+    assert response.status_code == 200, response.text
+
+    paid_lot = await db.scalar(select(CreditLot).where(CreditLot.credit_type == "paid"))
+    assert paid_lot.expires_at is not None, "유상 크레딧이 무기한으로 적립됐다"
+    lifetime = paid_lot.expires_at.replace(tzinfo=None) - before
+    assert timedelta(days=365) <= lifetime <= timedelta(days=366, minutes=1)
+
+
 async def test_complete_commits_receipt_outbox_with_credit_grant(client, db, stub):
     await _seed(db, email="buyer@example.com")
     order_id = await _prepare(client, stub)
@@ -1182,7 +1208,8 @@ async def test_bonus_credit_expiry_follows_the_database_row(client, db, stub):
     )
 
     assert response.status_code == 200, response.text
-    lots = (await db.scalars(select(CreditLot))).all()
+    # 유상 lot 에도 기한(1년)이 붙으므로 무상 lot 만 본다.
+    lots = (await db.scalars(select(CreditLot).where(CreditLot.credit_type == "free"))).all()
     expiring = [lot for lot in lots if lot.expires_at is not None]
     assert len(expiring) == 1, "보너스 크레딧에 만료일이 붙지 않았다"
     expires_at = expiring[0].expires_at

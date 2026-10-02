@@ -21,6 +21,7 @@ TEST_VALUES: dict[str, str] = {
     "photo.cooldown_turns": "0",
     "character.hidden_ids": "",
     "credit.bonus_expire_days": "0",
+    "credit.paid_expire_months": "12",
     "payment.self_cancel_days": "7",
     "promo.preregister.enabled": "true",
     "promo.preregister.bonus_credits": "30",

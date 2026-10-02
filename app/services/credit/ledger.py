@@ -19,6 +19,7 @@ SQLite(테스트)는 이 절을 무시하지만 어차피 직렬 실행이라 �
 
 from __future__ import annotations
 
+import calendar
 import logging
 from datetime import datetime, timedelta, timezone
 
@@ -80,6 +81,20 @@ async def _locked_user_credit(db: AsyncSession, member_id: int) -> UserCredit:
     return row
 
 
+def _months_after(moment: datetime, months: int) -> datetime:
+    """달력으로 `months` 개월 뒤의 같은 시각.
+
+    일수(365일)로 세지 않는다. "결제한 시점부터 1년"이라고 고지했는데 윤년이 낀
+    해에 365일을 더하면 하루 먼저 끝난다. 그 달에 같은 날이 없으면(1월 31일의
+    한 달 뒤) 그 달 말일로 당긴다.
+    """
+    index = moment.month - 1 + months
+    year = moment.year + index // 12
+    month = index % 12 + 1
+    day = min(moment.day, calendar.monthrange(year, month)[1])
+    return moment.replace(year=year, month=month, day=day)
+
+
 def _sync_total(user_credit: UserCredit) -> None:
     user_credit.total_credit = int(user_credit.paid_credit or 0) + int(
         user_credit.free_credit or 0
@@ -94,6 +109,7 @@ async def grant_credits(
     bonus: int,
     transaction_type: str = TX_CHARGE,
     bonus_expire_days: int = 0,
+    paid_expire_months: int = 0,
     now: datetime | None = None,
     reason: str | None = None,
     reference_type: str | None = None,
@@ -102,14 +118,19 @@ async def grant_credits(
 ) -> CreditHistory:
     """유상 `paid` 개와 무상 `bonus` 개를 적립한다.
 
-    유·무상을 **다른 lot 으로 나눈다**. 환불할 때 유상만 돌려주고, 소멸시효도
-    무상에만 걸리기 때문이다. 하나로 합치면 나중에 갈라낼 수가 없다.
+    유·무상을 **다른 lot 으로 나눈다**. 환불할 때 유상만 돌려주고, 유효기간도
+    둘이 따로 돌기 때문이다. 하나로 합치면 나중에 갈라낼 수가 없다.
 
-    `bonus_expire_days` 가 0 이면 만료 없음(`expires_at=None`)이다. 정책이 정해지기
-    전까지 만료일을 지어내지 않는다.
+    `bonus_expire_days`·`paid_expire_months` 가 0 이면 만료 없음(`expires_at=None`)
+    이다. 호출자가 정책 값을 넘기지 않으면 만료일을 지어내지 않는다.
+
+    유상 만료일은 **적립하는 순간에** lot 에 박는다. 나중에 정책을 바꿔도 이미 산
+    크레딧의 기한은 구매 화면에 고지한 그대로 남는다.
     """
     if paid < 0 or bonus < 0:
         raise ValueError("credit amounts must not be negative")
+    if bonus_expire_days < 0 or paid_expire_months < 0:
+        raise ValueError("expiry must not be negative")
     if paid == 0 and bonus == 0:
         raise ValueError("nothing to grant")
 
@@ -123,7 +144,9 @@ async def grant_credits(
             credit_type=LOT_PAID,
             initial_amount=paid,
             remaining_amount=paid,
-            expires_at=None,
+            expires_at=(
+                _months_after(moment, paid_expire_months) if paid_expire_months else None
+            ),
         )
         db.add(paid_lot)
         lots.append((paid_lot, paid))
@@ -172,24 +195,26 @@ async def grant_credits(
     return history
 
 
-async def _record_expired_free_lots(
+async def _record_expired_lots(
     db: AsyncSession,
     *,
     user_credit: UserCredit,
     member_id: int,
     now: datetime,
 ) -> CreditHistory | None:
-    """이미 만료된 무료 lot을 잔액과 원장에서 함께 제거한다.
+    """이미 만료된 lot 을 잔액과 원장에서 함께 제거한다. 유상·무상을 가리지 않는다.
 
-    잔액 조회 worker가 늦어도 구매 시점에는 반드시 실행된다. 그래서 만료된 무료
+    잔액 조회 worker가 늦어도 구매 시점에는 반드시 실행된다. 그래서 만료된
     크레딧으로 결제하는 틈이 생기지 않는다.
+
+    `expires_at` 이 없는 lot 은 건드리지 않는다 — 유효기간을 고지하기 전에 산 유상
+    크레딧에 사후에 기한을 씌우지 않는다.
     """
     lots = list(
         await db.scalars(
             select(CreditLot)
             .where(
                 CreditLot.user_credit_id == user_credit.id,
-                CreditLot.credit_type == LOT_FREE,
                 CreditLot.remaining_amount > 0,
                 CreditLot.expires_at.is_not(None),
                 CreditLot.expires_at <= now,
@@ -199,26 +224,35 @@ async def _record_expired_free_lots(
         )
     )
     expired_lot_amounts = [(lot, int(lot.remaining_amount)) for lot in lots]
-    expired = sum(amount for _, amount in expired_lot_amounts)
-    if not expired:
+    expired_paid = sum(
+        amount for lot, amount in expired_lot_amounts if lot.credit_type == LOT_PAID
+    )
+    expired_free = sum(
+        amount for lot, amount in expired_lot_amounts if lot.credit_type == LOT_FREE
+    )
+    if not expired_paid and not expired_free:
         return None
-    if int(user_credit.free_credit) < expired:
+    if int(user_credit.free_credit) < expired_free:
         raise RuntimeError("credit lot total exceeds cached free balance")
+    if int(user_credit.paid_credit) < expired_paid:
+        raise RuntimeError("credit lot total exceeds cached paid balance")
 
     for lot, _ in expired_lot_amounts:
         lot.remaining_amount = 0
-    user_credit.free_credit -= expired
+    user_credit.paid_credit -= expired_paid
+    user_credit.free_credit -= expired_free
     _sync_total(user_credit)
     history = CreditHistory(
         member_id=member_id,
         user_credit_id=user_credit.id,
         transaction_type=TX_EXPIRE,
-        change_amount=-expired,
-        paid_amount=0,
-        free_amount=-expired,
+        change_amount=-(expired_paid + expired_free),
+        paid_amount=-expired_paid,
+        free_amount=-expired_free,
         paid_balance_after=user_credit.paid_credit,
         free_balance_after=user_credit.free_credit,
-        reason="무료 크레딧 유효기간 만료",
+        # 무상만 만료된 내역은 예전 문구 그대로 둔다 — 이미 쌓인 내역과 같은 글이어야 한다.
+        reason="크레딧 유효기간 만료" if expired_paid else "무료 크레딧 유효기간 만료",
         reference_type="credit_expiry",
     )
     db.add(history)
@@ -253,7 +287,7 @@ async def settle_expired_credits(
     )
     if wallet is None:
         return None, None
-    history = await _record_expired_free_lots(
+    history = await _record_expired_lots(
         db, user_credit=wallet, member_id=member_id, now=now or datetime.now(timezone.utc)
     )
     return wallet, history
@@ -271,12 +305,12 @@ async def spend_credits(
     idempotency_key: str | None = None,
     now: datetime | None = None,
 ) -> tuple[CreditHistory, int, int]:
-    """무료(만료 임박순) 다음 유료(FIFO) 순으로 소비한다."""
+    """무료(만료 임박순) 다음 유료(만료 임박순, 기한 없는 것은 맨 뒤) 순으로 소비한다."""
     if amount <= 0:
         raise ValueError("spend amount must be positive")
     moment = now or datetime.now(timezone.utc)
     wallet = await _locked_user_credit(db, member_id)
-    await _record_expired_free_lots(
+    await _record_expired_lots(
         db, user_credit=wallet, member_id=member_id, now=moment
     )
     available = int(wallet.total_credit)
@@ -289,11 +323,7 @@ async def spend_credits(
             .where(
                 CreditLot.user_credit_id == wallet.id,
                 CreditLot.remaining_amount > 0,
-                (
-                    (CreditLot.credit_type == LOT_PAID)
-                    | (CreditLot.expires_at.is_(None))
-                    | (CreditLot.expires_at > moment)
-                ),
+                (CreditLot.expires_at.is_(None)) | (CreditLot.expires_at > moment),
             )
             .order_by(
                 case((CreditLot.credit_type == LOT_FREE, 0), else_=1),

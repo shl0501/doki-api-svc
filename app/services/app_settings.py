@@ -127,6 +127,12 @@ CREDIT_BONUS_EXPIRE_DAYS = AppSetting(
     is_public=False,
     description="충전 보너스 크레딧의 유효기간(일). 0 이면 무기한",
 )
+CREDIT_PAID_EXPIRE_MONTHS = AppSetting(
+    "credit.paid_expire_months",
+    _integer(minimum=0),
+    is_public=False,
+    description="결제로 충전한 유상 크레딧의 유효기간(개월). 결제 시점부터 센다. 0 이면 무기한",
+)
 PAYMENT_SELF_CANCEL_DAYS = AppSetting(
     "payment.self_cancel_days",
     _integer(minimum=1),
@@ -154,6 +160,7 @@ ALL_SETTINGS: tuple[AppSetting, ...] = (
     PHOTO_COOLDOWN_TURNS,
     HIDDEN_CHARACTER_IDS,
     CREDIT_BONUS_EXPIRE_DAYS,
+    CREDIT_PAID_EXPIRE_MONTHS,
     PAYMENT_SELF_CANCEL_DAYS,
     PREREGISTER_OFFER_ENABLED,
     PREREGISTER_BONUS_CREDITS,

@@ -402,3 +402,10 @@ LLM maintenance session의 연속성 기준이다. 최근 entry만 유지하고 
 - 개인정보처리방침에 사전신청 연락처 수집이 아직 없다. 스위치를 켜기 전에 개정해야 한다.
 - 같은 날 사전신청 알림 웹훅과 사전신청 보너스 크레딧(`promo.preregister.bonus_credits`, `POST /preregistrations/bonus`)을 더했다. 아직 배포 전이라 migration 100 을 고쳐 넣었다.
 - 보너스 지급 조건을 "신청한 휴대폰 번호로 본인인증"으로 바꿨다. `POST /preregistrations/bonus` 와 `claim_token` 을 걷고 `contact_phone` 을 두었다.
+
+## 2026-10-02 — Paid Credit Expiry
+
+- KG이니시스의 포인트 충전 입점조건과 사용자의 진행 결정을 [raw source](raw/2026-10-02-paid-credit-expiry.md)에 기록하고 [Credit Commerce Domain](domains/credit-commerce.md)의 `Credit Expiry Lifecycle` 절로 합성했다.
+- migration 103 으로 `credit.paid_expire_months`(12)를 넣었다. 결제 확정이 유상 lot 에 달력 기준 만료일을 기록하고, 만료 정산과 콘텐츠 구매 환불이 유상 lot 의 만료도 본다. 기존 유상 lot 은 건드리지 않는다.
+- `GET /members/me/payments` 가 `paid_amount`, `free_amount`, `created_at`, `expires_at` 을 낸다.
+- 이용약관 제8조 2항 문구는 아직 고치지 않았다. 약관 재게시 때 함께 고친다.

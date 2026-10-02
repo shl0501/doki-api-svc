@@ -24,11 +24,13 @@ source_refs:
     path: "llmwiki/raw/2026-09-25-special-clip-purchase-access.md"
   - kind: "raw"
     path: "llmwiki/raw/2026-09-30-preregister-offer.md"
+  - kind: "raw"
+    path: "llmwiki/raw/2026-10-02-paid-credit-expiry.md"
 related_docs:
   - "../decisions/ADR-0022-credit-commerce.md"
 verification: "corroborated"
 created_at: "2026-09-18"
-updated_at: "2026-09-30"
+updated_at: "2026-10-02"
 review_after: "2027-03-18"
 ---
 # Credit Commerce Domain
@@ -133,15 +135,28 @@ migration 100 은 상품 네 줄(id 101~104), 꺼진 스위치, 보너스 수량
 알린다. 응답을 보낸 뒤에 보내고 실패해도 신청에는 영향이 없다. 알림에는 연락처를 가려서 싣는다 —
 채널은 회사 밖의 서비스이고 거기 남은 글은 지울 수 없다. 같은 연락처의 재신청은 알리지 않는다.
 
-## Free Credit Lifecycle
+## Credit Expiry Lifecycle
 
-적립 때 유료와 무료는 별도 lot으로 만든다. `bonus_expire_days=0`은 만료 없음이다.
-소비 전 만료 lot을 0으로 만들고 `만료` history/movement를 남긴다. 소비 순서는 유효한
-무료 만료일 오름차순, 만료 없는 무료, 유료 id 오름차순이다.
+적립 때 유료와 무료는 별도 lot으로 만든다. `bonus_expire_days=0`과 `paid_expire_months=0`은
+만료 없음이다.
 
-콘텐츠 구매 환불은 원래 소비 movement를 따라 같은 lot으로 되돌린다. 이미 만료된 무료
-몫은 복원하지 않고, 유료와 아직 유효한 무료만 복원한다. 권한은 같은 transaction에서
+결제로 산 유료 크레딧은 결제 시점부터 `credit.paid_expire_months`(처음 값 12)개월 뒤에
+소멸한다. KG이니시스 포인트 충전 입점조건이 "결제 시점부터 1년 이내 사용, 미사용분 소멸"을
+요구하고 충전 화면이 그렇게 고지한다. 기간은 달력으로 센다 — 일수로 세면 윤일을 건너는 해에
+하루 먼저 끝난다. 만료일은 적립하는 순간 lot에 기록하므로 설정을 바꿔도 이미 산 크레딧의
+기한은 달라지지 않는다. migration 103 이전에 팔린 유료 lot은 `expires_at`이 비어 있고
+소멸하지 않는다 — 고지하지 않은 유효기간을 사후에 적용하지 않는다.
+
+소비 전 만료 lot을 0으로 만들고 `만료` history/movement를 남긴다. 유료와 무료를 가리지
+않는다. 소비 순서는 유효한 무료 만료일 오름차순, 만료 없는 무료, 유료 만료일 오름차순,
+만료 없는 유료다.
+
+콘텐츠 구매 환불은 원래 소비 movement를 따라 같은 lot으로 되돌린다. 이미 만료된 lot의
+몫은 유료든 무료든 복원하지 않고, 아직 유효한 몫만 복원한다. 권한은 같은 transaction에서
 revoked 처리한다.
+
+`GET /members/me/payments`는 내역마다 `paid_amount`, `free_amount`, `created_at`과 그
+내역으로 들어온 크레딧의 `expires_at`을 낸다. 유료와 무료의 기한이 다르면 유료 것을 낸다.
 
 ## Content Delivery
 

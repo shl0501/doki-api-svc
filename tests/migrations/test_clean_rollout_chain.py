@@ -236,7 +236,9 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     # 사전신청 창을 한 번 여는 데이터 리비전이 head 를 이어 받는다.
     enable_preregister = _migration("102_enable_preregister_offer.py")
     assert enable_preregister["down_revision"] == morning_call["revision"]
-    assert _heads() == [enable_preregister["revision"]]
+    paid_credit_expiry = _migration("103_paid_credit_expiry.py")
+    assert paid_credit_expiry["down_revision"] == enable_preregister["revision"]
+    assert _heads() == [paid_credit_expiry["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

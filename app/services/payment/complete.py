@@ -164,6 +164,9 @@ async def finalize_paid(
         bonus_expire_days=await app_settings.read_in_transaction(
             db, app_settings.CREDIT_BONUS_EXPIRE_DAYS
         ),
+        paid_expire_months=await app_settings.read_in_transaction(
+            db, app_settings.CREDIT_PAID_EXPIRE_MONTHS
+        ),
         reason=f"결제 적립: {payment.goods_name or payment.order_no}",
         reference_type="payment",
         reference_id=payment.id,

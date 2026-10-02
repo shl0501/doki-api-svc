@@ -1,5 +1,7 @@
 """크레딧 적립·회수. 잔액·lot·내역 셋이 항상 서로 맞아야 한다."""
 
+from datetime import datetime, timezone
+
 import pytest
 from sqlalchemy import select
 
@@ -10,9 +12,12 @@ from app.models.member.member import Member
 from app.services.credit import (
     LOT_FREE,
     LOT_PAID,
+    InsufficientCredit,
     get_balance,
     grant_credits,
     revoke_credits,
+    settle_expired_credits,
+    spend_credits,
 )
 
 
@@ -141,3 +146,102 @@ async def test_revoke_drains_newest_lot_first(db):
 
     lots = list(await db.scalars(select(CreditLot).order_by(CreditLot.id)))
     assert [lot.remaining_amount for lot in lots] == [100, 0]
+
+
+def _naive(moment):
+    """SQLite 는 tz 를 떼고 돌려준다. 비교할 때만 맞춘다."""
+    return moment.replace(tzinfo=None)
+
+
+async def test_paid_expiry_is_none_when_months_is_zero(db):
+    """정책 값을 넘기지 않으면 유상 크레딧에 기한을 지어내지 않는다."""
+    mid = await _member(db)
+    await grant_credits(db, member_id=mid, paid=300, bonus=0)
+
+    lot = await db.scalar(select(CreditLot).where(CreditLot.credit_type == LOT_PAID))
+    assert lot.expires_at is None
+
+
+@pytest.mark.parametrize(
+    ("bought", "expires"),
+    [
+        (datetime(2026, 10, 2, 9, 30, tzinfo=timezone.utc), datetime(2027, 10, 2, 9, 30)),
+        # 윤일을 건너는 1년은 366일이다. 365일을 더하면 고지한 날보다 하루 먼저 끝난다.
+        (datetime(2027, 3, 1, 0, 0, tzinfo=timezone.utc), datetime(2028, 3, 1, 0, 0)),
+        # 다음 해에 같은 날이 없으면 그 달 말일.
+        (datetime(2028, 2, 29, 12, 0, tzinfo=timezone.utc), datetime(2029, 2, 28, 12, 0)),
+    ],
+)
+async def test_paid_expiry_is_one_calendar_year_after_payment(db, bought, expires):
+    mid = await _member(db)
+    await grant_credits(
+        db, member_id=mid, paid=300, bonus=30, paid_expire_months=12, now=bought
+    )
+
+    paid = await db.scalar(select(CreditLot).where(CreditLot.credit_type == LOT_PAID))
+    free = await db.scalar(select(CreditLot).where(CreditLot.credit_type == LOT_FREE))
+    assert _naive(paid.expires_at) == expires
+    assert free.expires_at is None, "유상 기한이 무상 lot 으로 번졌다"
+
+
+async def test_expired_paid_credits_leave_the_balance_and_the_ledger(db):
+    mid = await _member(db)
+    bought = datetime(2026, 10, 2, tzinfo=timezone.utc)
+    await grant_credits(
+        db, member_id=mid, paid=300, bonus=30, paid_expire_months=12, now=bought
+    )
+
+    _, before = await settle_expired_credits(
+        db, member_id=mid, now=datetime(2027, 10, 1, 23, 59, tzinfo=timezone.utc)
+    )
+    assert before is None, "1년이 되기 전에 소멸했다"
+    assert await get_balance(db, mid) == (330, 300, 30)
+
+    _, history = await settle_expired_credits(
+        db, member_id=mid, now=datetime(2027, 10, 2, tzinfo=timezone.utc)
+    )
+    assert await get_balance(db, mid) == (30, 0, 30)
+    assert history.transaction_type == "만료"
+    assert (history.change_amount, history.paid_amount, history.free_amount) == (-300, -300, 0)
+    assert (history.paid_balance_after, history.free_balance_after) == (0, 30)
+    lot = await db.scalar(select(CreditLot).where(CreditLot.credit_type == LOT_PAID))
+    assert lot.remaining_amount == 0
+
+
+async def test_paid_credits_bought_without_expiry_never_expire(db):
+    """유효기간을 고지하기 전에 판 크레딧에는 사후에 기한을 씌우지 않는다."""
+    mid = await _member(db)
+    await grant_credits(
+        db, member_id=mid, paid=100, bonus=0, now=datetime(2026, 9, 19, tzinfo=timezone.utc)
+    )
+
+    _, history = await settle_expired_credits(
+        db, member_id=mid, now=datetime(2036, 1, 1, tzinfo=timezone.utc)
+    )
+    assert history is None
+    assert await get_balance(db, mid) == (100, 100, 0)
+
+
+async def test_expired_paid_credits_cannot_be_spent(db):
+    mid = await _member(db)
+    bought = datetime(2026, 10, 2, tzinfo=timezone.utc)
+    await grant_credits(db, member_id=mid, paid=100, bonus=0, paid_expire_months=12, now=bought)
+
+    with pytest.raises(InsufficientCredit):
+        await spend_credits(
+            db, member_id=mid, amount=10, now=datetime(2027, 10, 3, tzinfo=timezone.utc)
+        )
+    assert await get_balance(db, mid) == (0, 0, 0)
+
+
+async def test_spend_uses_paid_credits_that_expire_first(db):
+    """기한이 있는 유상을 기한 없는 유상보다 먼저 쓴다 — 소멸로 잃는 몫을 줄인다."""
+    mid = await _member(db)
+    base = datetime(2026, 10, 2, tzinfo=timezone.utc)
+    await grant_credits(db, member_id=mid, paid=100, bonus=0, now=base)
+    await grant_credits(db, member_id=mid, paid=100, bonus=0, paid_expire_months=12, now=base)
+
+    await spend_credits(db, member_id=mid, amount=60, now=base)
+
+    lots = list(await db.scalars(select(CreditLot).order_by(CreditLot.id)))
+    assert [lot.remaining_amount for lot in lots] == [100, 40]

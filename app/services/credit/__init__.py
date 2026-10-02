@@ -12,6 +12,7 @@ from app.services.credit.ledger import (
 )
 from app.services.credit.service import (
     get_balance,
+    granted_lot_expiries,
     list_offer_packages,
     list_packages,
     list_payments,
@@ -26,6 +27,7 @@ __all__ = [
     "InsufficientCredit",
     "get_balance",
     "grant_credits",
+    "granted_lot_expiries",
     "list_offer_packages",
     "list_packages",
     "list_payments",

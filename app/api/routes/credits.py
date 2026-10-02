@@ -12,6 +12,7 @@ from app.api.schemas.credit import (
 )
 from app.db.session import get_db
 from app.services.credit import (
+    granted_lot_expiries,
     list_offer_packages,
     list_packages,
     list_payments,
@@ -87,9 +88,18 @@ async def payments(
     member_id: int = Depends(get_required_member_id),
 ):
     rows = await list_payments(db, member_id)
+    expiries = await granted_lot_expiries(db, [r.id for r in rows])
     return PaymentListResponse(
         items=[
-            PaymentRow(id=r.id, transaction_type=r.transaction_type, change_amount=r.change_amount)
+            PaymentRow(
+                id=r.id,
+                transaction_type=r.transaction_type,
+                change_amount=r.change_amount,
+                paid_amount=r.paid_amount,
+                free_amount=r.free_amount,
+                created_at=r.created_at,
+                expires_at=expiries.get(r.id),
+            )
             for r in rows
         ]
     )

@@ -93,6 +93,7 @@ updated_at: "2026-09-29"
 | `photo.cooldown_turns` | 비공개 | 사진과 사진 사이에 쌓여야 하는 텍스트 턴 수 |
 | `character.hidden_ids` | 비공개 | 목록·탐색·검색에서 감출 캐릭터. 상세 조회와 통화는 막지 않는다 |
 | `credit.bonus_expire_days` | 비공개 | 충전 보너스 크레딧의 유효기간. 0 이면 무기한 |
+| `credit.paid_expire_months` | 비공개 | 결제로 충전한 유상 크레딧의 유효기간(개월). 결제 시점부터 달력으로 센다. 0 이면 무기한. migration 103 이 12 로 넣는다 |
 | `payment.self_cancel_days` | 비공개 | 결제 승인 뒤 회원이 직접 취소할 수 있는 기간 |
 
 # Behavior Changes

@@ -1,7 +1,11 @@
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from datetime import datetime
+
 from app.models.credit.credit_history import CreditHistory
+from app.models.credit.credit_lot import CreditLot
+from app.models.credit.credit_lot_movement import CreditLotMovement
 from app.models.credit.credit_package import CreditPackage
 from app.models.credit.user_credit import UserCredit
 
@@ -58,3 +62,41 @@ async def list_payments(db: AsyncSession, member_id: int, limit: int = 50) -> li
             .limit(limit)
         )
     )
+
+
+async def granted_lot_expiries(
+    db: AsyncSession, history_ids: list[int]
+) -> dict[int, datetime | None]:
+    """내역마다, 그 내역으로 들어온 크레딧의 유효기간.
+
+    한 번의 충전은 유상 lot 과 무상 lot 을 따로 만든다. 둘의 기한이 다르면 **유상 것**을
+    낸다. 유상이 없으면(이벤트 지급) 무상 것 중 가장 이른 날이다. 크레딧이 들어온 적이
+    없는 내역은 결과에 없다.
+    """
+    if not history_ids:
+        return {}
+    rows = (
+        await db.execute(
+            select(
+                CreditLotMovement.credit_history_id,
+                CreditLot.credit_type,
+                CreditLot.expires_at,
+            )
+            .join(CreditLot, CreditLot.id == CreditLotMovement.credit_lot_id)
+            .where(
+                CreditLotMovement.credit_history_id.in_(history_ids),
+                CreditLotMovement.amount_delta > 0,
+            )
+            .order_by(CreditLotMovement.id)
+        )
+    ).all()
+    paid: dict[int, datetime | None] = {}
+    free: dict[int, datetime | None] = {}
+    for history_id, credit_type, expires_at in rows:
+        bucket = paid if credit_type == "paid" else free
+        current = bucket.get(history_id)
+        if history_id not in bucket or (
+            expires_at is not None and (current is None or expires_at < current)
+        ):
+            bucket[history_id] = expires_at
+    return {**free, **paid}

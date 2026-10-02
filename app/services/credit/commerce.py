@@ -249,14 +249,14 @@ async def refund_product_purchase(
 ) -> tuple[MemberProductPurchase, int]:
     """구매 권한을 회수하고 원래 lot에 환불한다. 커밋은 호출자가 한다.
 
-    무료 크레딧은 원래 만료일을 되살리지 않는다. 환불 시점에 이미 만료된 lot이면
-    그 몫은 복원하지 않아, 환불로 만료 정책을 우회할 수 없게 한다.
+    크레딧은 원래 만료일을 되살리지 않는다. 환불 시점에 이미 만료된 lot이면(유상·무상
+    모두) 그 몫은 복원하지 않아, 환불로 만료 정책을 우회할 수 없게 한다.
     """
     moment = now or datetime.now(timezone.utc)
-    from app.services.credit.ledger import _locked_user_credit, _record_expired_free_lots
+    from app.services.credit.ledger import _locked_user_credit, _record_expired_lots
 
     wallet = await _locked_user_credit(db, member_id)
-    await _record_expired_free_lots(
+    await _record_expired_lots(
         db, user_credit=wallet, member_id=member_id, now=moment
     )
     purchase = await db.scalar(
@@ -290,7 +290,7 @@ async def refund_product_purchase(
     for movement, lot in rows:
         amount = -int(movement.amount_delta)
         expires_at = _aware(lot.expires_at)
-        if lot.credit_type == LOT_FREE and expires_at is not None and expires_at <= moment:
+        if expires_at is not None and expires_at <= moment:
             continue
         if lot.remaining_amount + amount > lot.initial_amount:
             raise CommerceError(

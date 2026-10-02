@@ -141,3 +141,32 @@ async def test_user_credit_unique_per_member(db):
     db.add(UserCredit(id=2, user_id=1, paid_credit=200, free_credit=0, total_credit=200))
     with pytest.raises(IntegrityError):
         await db.flush()
+
+
+async def test_payments_history_shows_when_purchased_credits_expire(client, db):
+    """충전 내역은 유상 크레딧의 기한을 낸다. 크레딧이 나간 내역에는 기한이 없다."""
+    from datetime import datetime, timezone
+
+    from app.services.credit import grant_credits, spend_credits
+
+    db.add(Member(id=1, status="active"))
+    await db.flush()
+    bought = datetime(2026, 10, 2, 9, 0, tzinfo=timezone.utc)
+    await grant_credits(
+        db, member_id=1, paid=100, bonus=10, bonus_expire_days=30,
+        paid_expire_months=12, now=bought,
+    )
+    await spend_credits(db, member_id=1, amount=5, now=bought)
+    await db.flush()
+
+    r = await client.get("/api/v1/members/me/payments", headers=_auth(1))
+    assert r.status_code == 200
+    spent, charged = r.json()["items"]
+    assert charged["transaction_type"] == "충전"
+    assert (charged["paid_amount"], charged["free_amount"]) == (100, 10)
+    assert charged["created_at"] is not None
+    assert charged["expires_at"].startswith("2027-10-02T09:00:00"), (
+        "무상 lot 의 기한(30일)을 유상 것 대신 냈다"
+    )
+    assert spent["change_amount"] == -5
+    assert spent["expires_at"] is None
