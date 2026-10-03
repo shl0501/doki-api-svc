@@ -26,7 +26,9 @@ from app.models.media.file_store import FileStore
 from app.models.media.media import Media
 from app.models.shorts.shorts import Shorts
 
-#: 등록할 콘텐츠. 한 미디어를 쇼츠·게시물 양쪽에 연결할 수 있다(자산 1 : 배치 N).
+#: 등록할 콘텐츠. **한 미디어를 쇼츠와 게시물 양쪽에 함께 건다** — 쇼츠에 뜨는 것과
+#: 갤러리에 뜨는 것은 같은 콘텐츠다(2026-10-04 운영 규칙). 한쪽에만 올리는 항목은 `main` 이
+#: 거절한다. 19금은 `"audience_rating": "ADULT"` 를 적는다(안 적으면 ALL). 등급도 양쪽이 같다.
 ENTRIES = [
     {
         # 지안 — 꽃길 산책 영상. 3단계 서사(계획에 없던 골목·꽃길)와 같은 결.
@@ -89,11 +91,24 @@ def _upload_assets(entry: dict, *, dry_run: bool) -> None:
             s3.put_bytes(key=key, content=path.read_bytes(), content_type=content_type)
 
 
+def _require_both_placements(entry: dict) -> None:
+    """쇼츠와 게시물은 같은 콘텐츠다. 한쪽에만 올리면 두 화면이 다시 어긋난다."""
+    if not (entry.get("shorts") and entry.get("gallery")):
+        raise RuntimeError(
+            "content media must be placed on both shorts and gallery: "
+            f"{entry.get('original_key')}"
+        )
+    if entry.get("audience_rating", "ALL") not in ("ALL", "ADULT"):
+        raise RuntimeError(f"unknown audience_rating: {entry.get('audience_rating')!r}")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dry-run", action="store_true", help="쓰지 않고 무엇을 할지 출력만 한다")
     args = parser.parse_args(argv)
 
+    for entry in ENTRIES:
+        _require_both_placements(entry)
     for entry in ENTRIES:
         _upload_assets(entry, dry_run=args.dry_run)
 
@@ -149,13 +164,20 @@ def main(argv: list[str] | None = None) -> int:
                             "character_id": entry["character_id"],
                             "media_id": media_id,
                             "caption": entry["caption"],
+                            "audience_rating": entry.get("audience_rating", "ALL"),
                         }
                     ],
                 )
             if entry["gallery"]:
                 gallery_id = conn.execute(
                     Gallery.__table__.insert().returning(Gallery.__table__.c.id),
-                    [{"character_id": entry["character_id"], "caption": entry["caption"]}],
+                    [
+                        {
+                            "character_id": entry["character_id"],
+                            "caption": entry["caption"],
+                            "audience_rating": entry.get("audience_rating", "ALL"),
+                        }
+                    ],
                 ).scalar_one()
                 conn.execute(
                     GalleryMedia.__table__.insert(),

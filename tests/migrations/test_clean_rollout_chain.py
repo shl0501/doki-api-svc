@@ -240,7 +240,9 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     assert paid_credit_expiry["down_revision"] == enable_preregister["revision"]
     content_review = _migration("104_dev_content_review_20261004.py")
     assert content_review["down_revision"] == paid_credit_expiry["revision"]
-    assert _heads() == [content_review["revision"]]
+    video_parity = _migration("105_dev_video_parity.py")
+    assert video_parity["down_revision"] == content_review["revision"]
+    assert _heads() == [video_parity["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 
