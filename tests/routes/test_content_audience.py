@@ -156,3 +156,57 @@ async def test_item_rating_hides_individual_posts_from_app_but_lists_on_web(clie
     assert [row["id"] for row in app_gallery.json()["items"]] == [11]
     assert sorted(row["id"] for row in web_gallery.json()["items"]) == [11, 12]
     assert sorted(row["id"] for row in web_unverified_gallery.json()["items"]) == [11, 12]
+
+
+async def _seed_rated_media_files(db) -> None:
+    """등급이 붙은 편에 실제 파일을 단다 — 원본 주소가 나가는지 보려면 주소가 있어야 한다."""
+    from app.models.gallery.gallery_media import GalleryMedia
+    from app.models.media.file_store import FileStore
+
+    for media_id in (11, 12):
+        db.add(FileStore(media_id=media_id, variant_type="original", key=f"c/1/g/{media_id}/original.mp4", size_byte=1))
+        db.add(FileStore(media_id=media_id, variant_type="thumb", key=f"c/1/g/{media_id}/original_thumb.jpg", size_byte=1))
+        db.add(GalleryMedia(gallery_id=media_id, media_id=media_id, content_order=0))
+    await db.flush()
+
+
+async def test_web_is_told_the_item_rating_so_it_can_blur(client, db):
+    """전체 이용가 캐릭터의 성인용 편. 웹이 흐리려면 **편의 등급**을 받아야 한다.
+
+    예전에는 게시글은 등급을 아예 안 보냈고 숏츠는 캐릭터 등급(ALL)을 보냈다 —
+    웹이 흐리지 못해서 인증 전의 방문자가 그대로 봤다.
+    """
+    await _seed_viewers(db)
+    await _seed_rated_items(db)
+    await _seed_rated_media_files(db)
+
+    shorts = {row["id"]: row for row in (await client.get("/api/v1/shorts", headers=_auth(1) | WEB)).json()["shorts"]}
+    gallery = {row["id"]: row for row in (await client.get("/api/v1/characters/1/gallery", headers=_auth(1) | WEB)).json()["items"]}
+
+    assert (shorts[11]["audience_rating"], shorts[12]["audience_rating"]) == ("ALL", "ADULT")
+    assert (gallery[11]["audience_rating"], gallery[12]["audience_rating"]) == ("ALL", "ADULT")
+
+
+async def test_adult_item_original_is_withheld_until_the_viewer_is_a_verified_adult(client, db):
+    await _seed_viewers(db)
+    await _seed_rated_items(db)
+    await _seed_rated_media_files(db)
+
+    async def fetch(headers):
+        shorts = {row["id"]: row for row in (await client.get("/api/v1/shorts", headers=headers)).json()["shorts"]}
+        gallery = {row["id"]: row for row in (await client.get("/api/v1/characters/1/gallery", headers=headers)).json()["items"]}
+        return shorts, gallery
+
+    for label, headers in (("게스트", WEB), ("미인증 회원", _auth(1) | WEB), ("인증 미성년", _auth(2) | WEB)):
+        shorts, gallery = await fetch(headers)
+        assert shorts[12]["video_url"] is None, f"{label}에게 성인 숏츠 원본이 나갔다"
+        assert shorts[12]["variants"] == {}
+        assert gallery[12]["media_urls"] == [], f"{label}에게 성인 게시글 원본이 나갔다"
+        # 미리보기는 준다 — 웹이 그 위에 흐림과 인증 안내를 그린다.
+        assert gallery[12]["thumb_urls"]
+        # 전체 이용가 편은 그대로다.
+        assert shorts[11]["video_url"] and gallery[11]["media_urls"]
+
+    shorts, gallery = await fetch(_auth(3) | WEB)
+    assert shorts[12]["video_url"], "인증 성인에게 성인 숏츠가 안 열렸다"
+    assert gallery[12]["media_urls"], "인증 성인에게 성인 게시글이 안 열렸다"

@@ -26,7 +26,10 @@ from app.services.credit.commerce import member_shorts_entitlements, primary_sho
 from app.services.content_access import (
     ContentAccessDenied,
     require_audience_access,
+    AUDIENCE_ADULT,
+    AUDIENCE_ALL,
     viewer_lists_adult,
+    viewer_sees_adult,
 )
 from app.api.content_access import access_denied, require_character
 from app.models.shorts.shorts import Shorts
@@ -74,29 +77,40 @@ async def list_shorts(
         db, member_id=member_id, shorts_ids=shorts_ids
     )
     offers = await primary_shorts_offers(db, shorts_ids)
+
+    # 성인 등급은 **편 자체의 등급과 캐릭터 등급 중 센 쪽**이다. 예전에는 캐릭터 등급만 실어
+    # 보내서, 전체 이용가 캐릭터의 성인용 편(이서연·이하은의 몇 편)이 ALL 로 나갔다 — 웹이
+    # 흐리지 못했고 인증 전의 방문자도 그대로 볼 수 있었다. 인증 성인이 아니면 원본도 안 준다.
+    sees_adult = await viewer_sees_adult(db, member_id)
+
+    def rating_of(s: Shorts) -> str:
+        character_rating = s.character.audience_rating if s.character else AUDIENCE_ALL
+        return (
+            AUDIENCE_ADULT
+            if AUDIENCE_ADULT in (s.audience_rating, character_rating)
+            else AUDIENCE_ALL
+        )
+
+    def playable(s: Shorts) -> bool:
+        if rating_of(s) == AUDIENCE_ADULT and not sees_adult:
+            return False
+        return s.access_tier != ContentAccessTier.PAID or s.id in entitled
+
     items = [
         ShortsItem(
             id=s.id,
             character_id=s.character_id,
             character_name=s.character.name if s.character else None,
             handle=s.character.handle if s.character else None,
-            audience_rating=s.character.audience_rating if s.character else "ALL",
+            audience_rating=rating_of(s),
             profile_photo_url=photos.get(s.character_id),
             caption=s.caption,
             sound=s.sound,
             media_id=s.media_id,
             media_type=kinds.get(s.media_id, "video"),
-            video_url=(
-                urls.get(s.media_id)
-                if s.access_tier != ContentAccessTier.PAID or s.id in entitled
-                else None
-            ),
+            video_url=urls.get(s.media_id) if playable(s) else None,
             thumbnail_url=thumbs.get(s.media_id),
-            variants=(
-                variants.get(s.media_id, {})
-                if s.access_tier != ContentAccessTier.PAID or s.id in entitled
-                else {}
-            ),
+            variants=variants.get(s.media_id, {}) if playable(s) else {},
             width=(sizes.get(s.media_id) or (None, None))[0],
             height=(sizes.get(s.media_id) or (None, None))[1],
             like_count=s.like_count,

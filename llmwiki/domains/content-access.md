@@ -31,7 +31,7 @@ related_docs:
   - "../decisions/ADR-0021-portone-payment-integration.md"
 verification: "corroborated"
 created_at: "2026-09-21"
-updated_at: "2026-09-25"
+updated_at: "2026-10-04"
 review_after: "2027-03-21"
 ---
 # Content Access Domain
@@ -72,6 +72,32 @@ review_after: "2027-03-21"
 - 특별행동 구매는 영상별 성인 검사를 크레딧 차감보다 먼저 수행한다.
 - 연령 자격과 구매 권한은 별개다. 성인이어도 유료 권한이 없으면 원본 URL을 받지 못하고,
   구매 권한이 있어도 성인 자격이 없으면 접근하지 못한다.
+
+## Item Rating On Web Lists
+
+웹은 인증 전에도 항목 단위 `ADULT` 쇼츠·게시글을 목록에 넣어 준다(흐림과 성인인증 안내를 그리기
+위해서다). 그래서 목록 응답은 다음 둘을 지킨다.
+
+- `audience_rating` 은 **항목 등급과 캐릭터 등급 중 센 쪽**이다. 2026-10-04 이전에는 게시글이
+  등급을 아예 싣지 않았고 쇼츠가 캐릭터 등급만 실어서, 전체 이용가 캐릭터의 성인용 편이 웹에서
+  흐려지지 않았다.
+- `ADULT` 항목은 인증된 성인이 아니면 원본 주소를 주지 않는다(쇼츠 `video_url`·`variants`, 게시글
+  `media_urls`). 축소본은 준다 — 웹이 그 위에 흐림을 얹는다.
+
+## Shorts And Gallery Are The Same Content
+
+2026-10-04 운영 규칙: 숏츠에 뜨는 것과 갤러리(게시글)에 뜨는 것은 같은 콘텐츠다. 같은 미디어를
+양쪽에 함께 올리고, 등급과 설명도 같다(`scripts/load_content_media.py` 가 강제한다).
+
+유료는 숏츠 쪽에만 적는다(`shorts.access_tier`, `product`, `member_shorts_entitlement`). 게시글은 같은
+미디어의 숏츠가 유료이면 프로필의 "너에게만" 탭 글이 된다(`GalleryItem.visibility = "girlfriend"`).
+이 글은 두 조건을 모두 채워야 열린다.
+
+- 여자친구 단계(`cleared_stage_count >= 3`) — 탭이 열린다. 그 전에는 원본도 축소본도 주지 않는다.
+- 숏츠 상품 구매 — 그 글이 열린다. 숏츠에서 산 것이 게시글에서도 열린다.
+
+`gallery.access_tier` 는 옛 표시용 값으로 남아 있고 잠금에는 쓰지 않는다. 2026-10-04 기준 유료
+숏츠는 없고, 숏츠 상품을 살 수 있는 클라이언트 화면도 없다(특별행동 구매만 있다).
 
 ## Known Limitation
 

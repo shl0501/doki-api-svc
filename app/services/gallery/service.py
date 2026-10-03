@@ -6,7 +6,9 @@ from app.models.gallery.gallery import Gallery
 from app.models.gallery.gallery_like import GalleryLike
 from app.models.gallery.gallery_media import GalleryMedia
 from app.models.media.file_store import FileStore
+from app.models.media.access_tier import ContentAccessTier
 from app.models.media.media import Media
+from app.models.shorts.shorts import Shorts
 from app.services import storage
 from app.services.common.cursor import encode_cursor
 from app.services.content_access import item_audience_filter
@@ -48,6 +50,34 @@ async def get_galleries(
         )
         like_counts = {gid: cnt for gid, cnt in result.all()}
     return rows, like_counts, next_cursor
+
+
+async def exclusive_shorts_for_galleries(
+    db: AsyncSession, gallery_ids: list[int]
+) -> dict[int, Shorts]:
+    """gallery_id → 같은 미디어를 쓰는 **유료 숏츠**.
+
+    숏츠에 뜨는 것과 갤러리에 뜨는 것은 같은 콘텐츠다(2026-10-04 운영 규칙). 그래서 게시물의
+    유료 여부를 따로 적지 않고 짝 숏츠에서 읽는다 — 값과 구매 기록(product·entitlement)이
+    숏츠 쪽에 이미 있고, 두 곳에 적으면 언젠가 어긋난다.
+
+    짝 숏츠가 유료인 게시물은 프로필의 "너에게만" 탭으로 간다. 결과에 없는 게시물은 공개다.
+    """
+    if not gallery_ids:
+        return {}
+    rows = await db.execute(
+        select(GalleryMedia.gallery_id, Shorts)
+        .join(Shorts, Shorts.media_id == GalleryMedia.media_id)
+        .where(
+            GalleryMedia.gallery_id.in_(gallery_ids),
+            Shorts.access_tier == ContentAccessTier.PAID,
+        )
+        .order_by(GalleryMedia.gallery_id, Shorts.id)
+    )
+    found: dict[int, Shorts] = {}
+    for gallery_id, shorts in rows.all():
+        found.setdefault(gallery_id, shorts)
+    return found
 
 
 async def liked_gallery_ids(db: AsyncSession, member_id: int, ids: list[int]) -> set[int]:

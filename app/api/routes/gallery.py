@@ -9,6 +9,7 @@ from app.db.session import get_db
 from app.models.media.access_tier import ContentAccessTier
 from app.services.common.cursor import decode_cursor
 from app.services.gallery import (
+    exclusive_shorts_for_galleries,
     get_galleries,
     like_gallery,
     liked_gallery_ids,
@@ -17,10 +18,15 @@ from app.services.gallery import (
     unlike_gallery,
 )
 from app.services.gallery.service import media_ids_in_order
+from app.services.character.relationship import GIRLFRIEND_STAGE, get_stage
+from app.services.credit.commerce import member_shorts_entitlements, primary_shorts_offers
 from app.services.content_access import (
     ContentAccessDenied,
+    AUDIENCE_ADULT,
+    AUDIENCE_ALL,
     require_audience_access,
     viewer_lists_adult,
+    viewer_sees_adult,
 )
 from app.api.content_access import access_denied, require_character
 from app.models.gallery.gallery import Gallery
@@ -36,7 +42,9 @@ async def list_gallery(
     db: AsyncSession = Depends(get_db),
     member_id: int | None = Depends(get_optional_member_id),
 ):
-    await require_character(db, character_id=character_id, member_id=member_id)
+    character = await require_character(
+        db, character_id=character_id, member_id=member_id
+    )
     cursor_id = decode_cursor(cursor)["id"] if cursor else None
     rows, like_counts, next_cursor = await get_galleries(
         db,
@@ -48,22 +56,68 @@ async def list_gallery(
     liked = await liked_gallery_ids(db, member_id, [g.id for g in rows]) if member_id else set()
     entry_map = await media_entries_for_galleries(db, [g.id for g in rows])
     thumb_map = await media_thumb_urls_for_galleries(db, [g.id for g in rows])
-    items = [
-        GalleryItem(
-            id=g.id,
-            caption=g.caption,
-            media_ids=media_ids_in_order(g),
-            media_urls=[u for u, _ in entry_map.get(g.id, [])],
-            media_types=[t for _, t in entry_map.get(g.id, [])],
-            thumb_urls=thumb_map.get(g.id, []),
-            like_count=like_counts.get(g.id, 0),
-            liked=g.id in liked,
-            is_paid=g.access_tier == ContentAccessTier.PAID,
-            unlock_cost=g.unlock_cost,
-            created_at=g.created_at,
+
+    # "너에게만" — 같은 미디어의 숏츠가 유료인 글. 두 문을 다 지나야 열린다:
+    # 여자친구 단계(탭이 열린다) + 크레딧 구매(그 글이 열린다). 구매 기록은 숏츠 것을 쓴다.
+    exclusive = await exclusive_shorts_for_galleries(db, [g.id for g in rows])
+    exclusive_shorts_ids = [s.id for s in exclusive.values()]
+    entitled = await member_shorts_entitlements(
+        db, member_id=member_id, shorts_ids=exclusive_shorts_ids
+    )
+    offers = await primary_shorts_offers(db, exclusive_shorts_ids)
+    is_girlfriend = bool(exclusive) and (
+        await get_stage(db, member_id=member_id, character_id=character_id)
+    ) >= GIRLFRIEND_STAGE
+
+    # 성인 등급. 웹은 인증 전에도 성인 글을 목록에 넣어 준다(흐림 + 인증 안내를 그리라고).
+    # 그러려면 **등급을 알려 줘야** 하고 원본은 주지 말아야 한다 — 예전에는 등급을 안 실어
+    # 보내서 웹이 흐리지 못했고, 원본 주소까지 나가 인증 전의 방문자가 그대로 볼 수 있었다.
+    sees_adult = await viewer_sees_adult(db, member_id)
+
+    items = []
+    for g in rows:
+        twin = exclusive.get(g.id)
+        offer = offers.get(twin.id) if twin is not None else None
+        rating = (
+            AUDIENCE_ADULT
+            if AUDIENCE_ADULT in (g.audience_rating, character.audience_rating)
+            else AUDIENCE_ALL
         )
-        for g in rows
-    ]
+        adult_locked = rating == AUDIENCE_ADULT and not sees_adult
+        locked = twin is not None and not (is_girlfriend and twin.id in entitled)
+        items.append(
+            GalleryItem(
+                id=g.id,
+                caption=g.caption,
+                media_ids=media_ids_in_order(g),
+                media_urls=(
+                    []
+                    if locked or adult_locked
+                    else [u for u, _ in entry_map.get(g.id, [])]
+                ),
+                media_types=[t for _, t in entry_map.get(g.id, [])],
+                # 탭이 닫힌 사람(여자친구 전)에게는 미리보기도 주지 않는다. 여자친구인데 아직
+                # 안 산 글은 미리보기까지 준다 — 무엇을 사는지는 보여야 한다.
+                thumb_urls=(
+                    [] if twin is not None and not is_girlfriend else thumb_map.get(g.id, [])
+                ),
+                like_count=like_counts.get(g.id, 0),
+                liked=g.id in liked,
+                is_paid=twin is not None or g.access_tier == ContentAccessTier.PAID,
+                unlock_cost=(
+                    (offer.credit_price if offer is not None else twin.unlock_cost)
+                    if twin is not None
+                    else g.unlock_cost
+                ),
+                created_at=g.created_at,
+                audience_rating=rating,
+                visibility="girlfriend" if twin is not None else "public",
+                locked=locked,
+                shorts_id=twin.id if twin is not None else None,
+                product_id=offer.id if offer is not None else None,
+                price_version=offer.price_version if offer is not None else None,
+            )
+        )
     return GalleryListResponse(items=items, next_cursor=next_cursor)
 
 

@@ -1,6 +1,7 @@
 from app.services.gallery.service import (
     create_gallery_post,
     delete_gallery_post,
+    exclusive_shorts_for_galleries,
     get_galleries,
     like_gallery,
     liked_gallery_ids,
@@ -13,6 +14,7 @@ from app.services.gallery.service import (
 __all__ = [
     "create_gallery_post",
     "delete_gallery_post",
+    "exclusive_shorts_for_galleries",
     "get_galleries",
     "like_gallery",
     "liked_gallery_ids",

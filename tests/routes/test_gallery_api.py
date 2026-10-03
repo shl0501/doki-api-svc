@@ -72,3 +72,97 @@ async def test_gallery_like_missing_404(client, db):
     await db.flush()
     r = await client.post("/api/v1/gallery/999/like", headers=_auth(1))
     assert r.status_code == 404
+
+
+# ---------------- "너에게만" — 짝 숏츠가 유료인 글 ----------------
+
+
+async def _seed_exclusive(db, *, stage=0, entitled=False):
+    """게시글 60 과 숏츠 10 이 같은 영상(미디어 7)이고, 숏츠가 유료(30 크레딧)다."""
+    from app.models.credit.product import Product, ProductShorts
+    from app.models.media.file_store import FileStore
+    from app.services.credit.commerce import purchase_product
+    from app.services.credit.ledger import grant_credits
+    from app.models.member.member_character import MemberCharacter
+    from app.models.shorts.shorts import Shorts
+
+    await _seed(db)
+    db.add(Media(id=7, media_type="video"))
+    db.add(FileStore(media_id=7, variant_type="original", key="c/1/gallery/v7/original.mp4", size_byte=1))
+    db.add(FileStore(media_id=7, variant_type="thumb", key="c/1/gallery/v7/original_thumb.jpg", size_byte=1))
+    db.add(Gallery(id=60, character_id=1, caption="너만 봐"))
+    db.add(GalleryMedia(id=7, gallery_id=60, media_id=7, content_order=0))
+    db.add(Shorts(id=10, character_id=1, media_id=7, caption="너만 봐", access_tier="paid"))
+    product = Product(
+        id=900, code="shorts-10", product_type="shorts", name="너만 봐",
+        credit_price=30, price_version=2, is_active=True,
+    )
+    db.add(product)
+    await db.flush()
+    db.add(ProductShorts(product_id=900, shorts_id=10, is_primary_offer=True))
+    if stage:
+        db.add(MemberCharacter(member_id=1, character_id=1, cleared_stage_count=stage))
+    if entitled:
+        # 지어낸 행이 아니라 실제 구매 경로로 권한을 만든다 — 숏츠에서 산 것과 같은 기록이다.
+        await grant_credits(db, member_id=1, paid=100, bonus=0)
+        await purchase_product(
+            db, member_id=1, product_id=900, idempotency_key="k-12345678",
+            expected_credit_price=30, expected_price_version=2,
+        )
+    await db.flush()
+
+
+def _post(body, gallery_id):
+    return next(item for item in body["items"] if item["id"] == gallery_id)
+
+
+async def test_post_whose_short_is_paid_goes_to_the_exclusive_tab(client, db):
+    await _seed_exclusive(db)
+    body = (await client.get("/api/v1/characters/1/gallery", headers=_auth(1))).json()
+
+    exclusive = _post(body, 60)
+    assert exclusive["visibility"] == "girlfriend"
+    assert exclusive["is_paid"] is True
+    assert (exclusive["shorts_id"], exclusive["product_id"], exclusive["price_version"]) == (10, 900, 2)
+    assert exclusive["unlock_cost"] == 30
+    # 숏츠가 무료인 글은 그대로 공개 탭이다.
+    assert _post(body, 50)["visibility"] == "public"
+    assert _post(body, 50)["locked"] is False
+
+
+async def test_before_becoming_a_girlfriend_nothing_of_the_post_is_shown(client, db):
+    """탭이 닫힌 사람에게는 원본도 미리보기도 주지 않는다. 개수만 알 수 있다."""
+    await _seed_exclusive(db, stage=2, entitled=True)
+    item = _post((await client.get("/api/v1/characters/1/gallery", headers=_auth(1))).json(), 60)
+
+    assert item["locked"] is True, "샀더라도 여자친구가 되기 전에는 게시글 탭에서 열리지 않는다"
+    assert item["media_urls"] == []
+    assert item["thumb_urls"] == []
+
+
+async def test_a_girlfriend_who_has_not_bought_sees_the_preview_and_the_price(client, db):
+    await _seed_exclusive(db, stage=3)
+    item = _post((await client.get("/api/v1/characters/1/gallery", headers=_auth(1))).json(), 60)
+
+    assert item["locked"] is True
+    assert item["media_urls"] == [], "안 산 글의 원본 주소가 나갔다"
+    assert len(item["thumb_urls"]) == 1, "무엇을 사는지는 보여야 한다"
+    assert item["unlock_cost"] == 30
+
+
+async def test_a_girlfriend_who_bought_the_short_sees_the_post(client, db):
+    """숏츠에서 산 것이 게시글에서도 열린다 — 같은 콘텐츠라 한 번만 산다."""
+    await _seed_exclusive(db, stage=3, entitled=True)
+    item = _post((await client.get("/api/v1/characters/1/gallery", headers=_auth(1))).json(), 60)
+
+    assert item["locked"] is False
+    assert len(item["media_urls"]) == 1
+    assert item["visibility"] == "girlfriend"
+
+
+async def test_exclusive_post_stays_locked_for_guests(client, db):
+    await _seed_exclusive(db)
+    item = _post((await client.get("/api/v1/characters/1/gallery")).json(), 60)
+
+    assert item["locked"] is True
+    assert item["media_urls"] == [] and item["thumb_urls"] == []

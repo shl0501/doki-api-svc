@@ -409,3 +409,9 @@ LLM maintenance session의 연속성 기준이다. 최근 entry만 유지하고 
 - migration 103 으로 `credit.paid_expire_months`(12)를 넣었다. 결제 확정이 유상 lot 에 달력 기준 만료일을 기록하고, 만료 정산과 콘텐츠 구매 환불이 유상 lot 의 만료도 본다. 기존 유상 lot 은 건드리지 않는다.
 - `GET /members/me/payments` 가 `paid_amount`, `free_amount`, `created_at`, `expires_at` 을 낸다.
 - 이용약관 제8조 2항 문구는 아직 고치지 않았다. 약관 재게시 때 함께 고친다.
+
+## 2026-10-04 — Item Rating Disclosure And Exclusive Gallery Posts
+
+- [Content Access Domain](domains/content-access.md)에 `Item Rating On Web Lists`, `Shorts And Gallery Are The Same Content` 절을 더했다.
+- 목록 응답의 `audience_rating` 을 항목·캐릭터 중 센 쪽으로 고치고, 인증 성인이 아니면 `ADULT` 항목의 원본 주소를 주지 않게 했다. 웹이 항목 단위 성인 편을 흐리지 못하던 결함이다.
+- 게시글의 "너에게만" 여부와 잠금을 같은 미디어의 유료 숏츠에서 읽는다. 스키마 변경은 없다.
