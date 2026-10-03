@@ -1,0 +1,129 @@
+import copy
+import json
+import pytest
+from pydantic import ValidationError
+from sqlalchemy import select
+from app.api.schemas.character import StageIntroPanel
+from app.models.character.character import Character
+from app.models.character.character_stage import CharacterStage
+from app.models.character.character_stage_intro_panel import CharacterStageIntroPanel as Panel
+from scripts.load_interactive_stage_stories import load_document, prepare_rows, replace_rows
+
+
+def test_all_approved_stages_have_three_images_and_an_arrival():
+    document = load_document()
+    assert len(document['stages']) == 18
+    assert len({s['character_handle'] for s in document['stages']}) == 6
+    for stage in document['stages']:
+        photos = {p['image'] for p in stage['panels'] if p['type'] == 'PHOTO'}
+        # 사진이 아직 없는 캐릭터(윤채린)는 사진 패널 없이 글만 싣는다.
+        assert len(photos) == (0 if stage.get('photos_pending') else 3)
+        assert sum(p['type'] == 'CHOICE' for p in stage['panels']) == 1
+        assert stage['panels'][-1]['action_text']
+        assert stage['panels'][0]['presentation']['prologue_panel_nos'] == [1,2]
+    pending = {s['character_handle'] for s in document['stages'] if s.get('photos_pending')}
+    assert pending == {'yoon-chaerin'}
+
+
+def test_pending_stage_cannot_smuggle_photos_and_locales_are_checked(tmp_path):
+    stage = copy.deepcopy(load_document()['stages'][0])
+    stage['photos_pending'] = True
+    path = tmp_path / 'bundle.json'
+    path.write_text(json.dumps({'stages': [stage]}))
+    with pytest.raises(ValueError, match='photos_pending'):
+        load_document(path)
+    stage.pop('photos_pending')
+    stage['locale'] = 'fr'
+    path.write_text(json.dumps({'stages': [stage]}))
+    with pytest.raises(ValueError, match='unsupported locale'):
+        load_document(path)
+
+
+@pytest.mark.parametrize('options', [[], [{'id':'same','text':'a','response':'b'}, {'id':'same','text':'c','response':'d'}]])
+def test_malformed_choices_are_rejected(options):
+    with pytest.raises(ValidationError):
+        StageIntroPanel(no=1, type='CHOICE', text='pick', choices=options)
+
+
+async def test_profile_roundtrips_choices_and_import_preserves_identity(client, db, add_call_stage_catalog):
+    db.add(Character(id=2, name='이서연', handle='lee-seoyeon'))
+    await db.flush()
+    await add_call_stage_catalog(2)
+    before = (await db.execute(select(CharacterStage.id, CharacterStage.stage_uid).where(CharacterStage.character_id == 2))).all()
+    document = {'stages': [load_document()['stages'][0]]}
+    prepared = await db.run_sync(lambda session: prepare_rows(session.connection(), document))
+    await db.run_sync(lambda session: replace_rows(session.connection(), prepared))
+    after = (await db.execute(select(CharacterStage.id, CharacterStage.stage_uid).where(CharacterStage.character_id == 2))).all()
+    assert before == after
+    response = await client.get('/api/v1/characters/2')
+    assert response.status_code == 200
+    panels = response.json()['stages'][0]['intro_panels']
+    assert panels[0]['presentation'] == document['stages'][0]['panels'][0]['presentation']
+    assert [p['no'] for p in panels] == list(range(1, 12))
+    choice = next(p for p in panels if p['type'] == 'CHOICE')
+    assert len(choice['choices']) == 2
+    assert choice['choices'][0]['response_type'] == 'MESSAGE'
+    assert panels[-1]['type'] == 'ARRIVAL'
+    assert panels[-1]['label'] == document['stages'][0]['panels'][-1]['label']
+    await db.run_sync(lambda session: replace_rows(session.connection(), prepared))
+    assert len((await db.scalars(select(Panel).where(Panel.character_stage_id == prepared[0]['stage_id']))).all()) == 11
+
+
+async def test_missing_target_preflight_preserves_existing_intro(db, add_call_stage_catalog):
+    db.add(Character(id=2, name='이서연', handle='lee-seoyeon'))
+    await db.flush()
+    await add_call_stage_catalog(2)
+    stage = await db.scalar(select(CharacterStage).where(CharacterStage.character_id == 2, CharacterStage.stage_no == 1))
+    db.add(Panel(character_stage_id=stage.id, panel_no=1, panel_type='MONOLOGUE', text='기존 이야기'))
+    await db.flush()
+    document = {'stages': copy.deepcopy(load_document()['stages'][:2])}
+    document['stages'][1]['character_handle'] = 'missing-character'
+    with pytest.raises(ValueError, match='stage missing'):
+        await db.run_sync(lambda session: prepare_rows(session.connection(), document))
+    assert (await db.scalar(select(Panel).where(Panel.character_stage_id == stage.id))).text == '기존 이야기'
+
+@pytest.mark.parametrize('field', ['id', 'text', 'response'])
+def test_blank_choice_content_is_rejected(field):
+    options = [{'id':'a','text':'first','response':'reply'}, {'id':'b','text':'second','response':'another'}]
+    options[0][field] = '   '
+    with pytest.raises(ValidationError):
+        StageIntroPanel(no=1, type='CHOICE', text='pick', choices=options)
+
+
+async def test_requested_locale_gets_its_own_panel_set_and_falls_back_to_korean(client, db, add_call_stage_catalog):
+    db.add(Character(id=2, name='이서연', handle='lee-seoyeon'))
+    await db.flush()
+    await add_call_stage_catalog(2)
+    stages = load_document()['stages']
+    english = copy.deepcopy(stages[0])
+    english['locale'] = 'en'
+    english['panels'][2]['text'] = 'Hi, this is Seoyeon :)'
+    document = {'stages': [stages[0], stages[1], english]}
+    prepared = await db.run_sync(lambda session: prepare_rows(session.connection(), document))
+    await db.run_sync(lambda session: replace_rows(session.connection(), prepared))
+    # 다시 돌려도 언어별 한 벌씩만 남는다.
+    await db.run_sync(lambda session: replace_rows(session.connection(), prepared))
+
+    korean = (await client.get('/api/v1/characters/2')).json()
+    assert korean['content_locale'] == 'ko'
+    assert korean['stages'][0]['intro_panels'][2]['text'] == stages[0]['panels'][2]['text']
+
+    body = (await client.get('/api/v1/characters/2', params={'locale': 'en'})).json()
+    assert body['content_locale'] == 'en'
+    first, second = body['stages'][0]['intro_panels'], body['stages'][1]['intro_panels']
+    assert [p['no'] for p in first] == list(range(1, 12))
+    assert first[2]['text'] == 'Hi, this is Seoyeon :)'
+    # 번역이 없는 단계는 한국어 벌 그대로다.
+    assert second[2]['text'] == stages[1]['panels'][2]['text']
+
+    assert (await client.get('/api/v1/characters/2', params={'locale': 'fr'})).status_code == 422
+
+
+async def test_deploy_path_skips_characters_this_environment_lacks(db, add_call_stage_catalog):
+    db.add(Character(id=2, name='이서연', handle='lee-seoyeon'))
+    await db.flush()
+    await add_call_stage_catalog(2)
+    document = {'stages': copy.deepcopy(load_document()['stages'][:2])}
+    document['stages'][1]['character_handle'] = 'missing-character'
+    prepared = await db.run_sync(lambda session: prepare_rows(session.connection(), document, skip_missing=True))
+    assert len(prepared) == 1 and prepared[0]['locale'] == 'ko'

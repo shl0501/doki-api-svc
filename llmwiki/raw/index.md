@@ -19,6 +19,8 @@ updated_at: "2026-09-30"
 
 | Source | 설명 |
 |---|---|
+| [Register Yoon Chaerin, Apply Stage Chats, Profile Card, and Locale-ready Content](2026-10-04-profile-card-and-content-locale.md) | 윤채린 등록, 여섯 명의 만남 전 이야기 적용, TMI 와 프로필 카드, 백엔드만으로 바뀌는 내용과 영어·일본어 지원 요청이다(ADR-0029 합성). |
+| [Approved Existing Stories and Occupational Roleplay](2026-10-02-interactive-stage-story.md) | 기존 이야기 구현 승인과 새 직업 캐릭터를 플레이어 역할이 있는 현장 롤플레잉으로 수정한 요청이다(ADR-0028 합성). |
 | [Defects found during the settings audit and which ones the user chose to fix](2026-09-29-defects-found-in-settings-audit.md) | 유료 사진 해금이 크레딧을 빼지 않던 것, FCM 400 응답이 멀쩡한 토큰을 지우던 것, 동의 경로가 2월 29일에 예외를 내던 것의 원인과 수정, 그리고 재수신 경로가 스트림 스위치를 보지 않는 것이 의도한 동작이었다는 확인이다. |
 | [Service name Ping, and the AI processor disclosure rebuilt from vendors actually called](2026-09-29-service-name-and-ai-processor-disclosure.md) | 서비스 이름을 Ping으로 하고 회사명 dokilabs와 나눈 결정, 개인정보처리방침의 AI 처리업체 목록을 실제로 이용자 데이터를 받는 업체의 선언 목록으로 바꾼 근거, 이용약관 v3·개인정보처리방침 v2 동결과 재동의의 근거다(ADR-0027 합성). |
 | [Removal of the unreachable local chat generation path](2026-09-29-local-generation-removal.md) | 대사 생성이 chat-svc로 옮겨 간 뒤 도달할 수 없게 된 로컬 페르소나·플래너·프롬프트·LLM 완성 경로와 그 설정을 사용자 승인으로 지운 근거다(CONTRACT-0001·ADR-0008·ADR-0009 합성). |

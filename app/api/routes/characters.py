@@ -19,7 +19,7 @@ from app.api.schemas.action import (
     SpecialClipPurchaseResponse,
 )
 from app.api.schemas.call_video import CallVideosResponse
-from app.api.schemas.character import CallStageOption, CharacterProfileResponse
+from app.api.schemas.character import CallStageOption, CharacterProfileResponse, ProfileTmiItem
 from app.api.schemas.chapter import ChapterItem, CharacterChaptersResponse
 from app.api.schemas.character_list import CharacterCard, CharacterListResponse
 from app.services.character.relationship import get_affinity_gauge, get_stage
@@ -49,6 +49,8 @@ from app.services.chat_stream.retrieval import hydrate_history
 from datetime import datetime
 
 from sqlalchemy import func, or_, select
+from app.models.member.content_locale import DEFAULT_CONTENT_LOCALE, ContentLocale
+from app.models.member.member import Member
 from app.services.character import clip_picker
 from app.services.character.clip_picker import pick_clip
 from app.services.observability import events
@@ -244,11 +246,20 @@ async def character_actions(
 @router.get("/characters/{character_id}", response_model=CharacterProfileResponse)
 async def get_character(
     character_id: int,
+    locale: ContentLocale | None = Query(
+        None, description="콘텐츠 언어. 없으면 회원의 콘텐츠 언어, 비로그인이면 ko"
+    ),
     db: AsyncSession = Depends(get_db),
     member_id: int | None = Depends(get_optional_member_id),
 ):
     await require_character(db, character_id=character_id, member_id=member_id)
-    result = await get_character_profile(db, character_id, member_id)
+    # 신상과 만남 전 이야기는 캐릭터가 쓰는 언어를 따른다 — 통화·채팅과 같은 축이다.
+    # 화면 언어(`preferred_locale`)와는 다르다(ADR-0023).
+    content_locale = locale
+    if content_locale is None and member_id is not None:
+        content_locale = await db.scalar(select(Member.content_locale).where(Member.id == member_id))
+    content_locale = content_locale or DEFAULT_CONTENT_LOCALE
+    result = await get_character_profile(db, character_id, member_id, locale=content_locale)
     if result is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -286,19 +297,38 @@ async def get_character(
         for o in result.stage_options
     ]
 
+    card = result.card
+    # TMI 는 관계가 오른 만큼만 문장을 준다. 잠긴 줄은 자리만 보여 준다.
+    tmi_items = [
+        ProfileTmiItem(
+            reveal_stage=int(item.get("reveal_stage", 0)),
+            locked=stage < int(item.get("reveal_stage", 0)),
+            text=None if stage < int(item.get("reveal_stage", 0)) else item.get("text"),
+        )
+        for item in (card["tmi_items"] or [])
+    ]
+
     return CharacterProfileResponse(
         id=result.character.id,
-        name=result.character.name,
-        tagline=result.character.tagline,
+        name=card["name"],
+        tagline=card["tagline"],
         handle=result.character.handle,
         gender=result.character.gender,
         age=result.character.age,
-        description=result.character.description,
-        job=result.character.job,
+        description=card["description"],
+        job=card["job"],
         height=result.character.height,
-        hobby=result.character.hobby,
-        likes=result.character.likes,
-        tmi=result.character.tmi,
+        hobby=card["hobby"],
+        likes=card["likes"],
+        tmi=card["tmi"],
+        mbti=card["mbti"],
+        favorite_foods=card["favorite_foods"],
+        favorite_drink=card["favorite_drink"],
+        dislikes=card["dislikes"],
+        ideal_date=card["ideal_date"],
+        everyday_habit=card["everyday_habit"],
+        tmi_items=tmi_items,
+        content_locale=content_locale,
         audience_rating=result.character.audience_rating,
         gallery_count=result.gallery_count,
         is_following=result.is_following,

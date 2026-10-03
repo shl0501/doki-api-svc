@@ -26,6 +26,8 @@ COPY scripts ./scripts
 COPY data/seed ./data/seed
 # 웹툰 인트로의 신규 사진 — 배포 잡(stage-intro-panels)이 S3 에 올린다(내용 해시 키, 멱등).
 COPY data/stage_intro_uploads ./data/stage_intro_uploads
+# 만남 전 이야기·프로필 카드 묶음 — stage-intro-panels 잡이 읽는다. 없으면 잡이 실패한다.
+COPY data/approved_stage_stories.json data/character_profile_cards.json ./data/
 # 쇼츠·게시물 신규 원본/썸네일 — content-media 잡이 DB 행보다 먼저 S3에 멱등 업로드한다.
 COPY data/content_media_uploads ./data/content_media_uploads
 EXPOSE 8000 8001

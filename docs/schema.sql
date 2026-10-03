@@ -780,6 +780,64 @@ CREATE TABLE character_stage_intro_page (
 ;
 
 
+-- Interactive stage intro panels: migrations 088, 106 and 107.
+
+CREATE TABLE character_stage_intro_panel (
+	id BIGSERIAL NOT NULL,
+	character_stage_id BIGINT NOT NULL,
+	locale VARCHAR(5) DEFAULT 'ko' NOT NULL,
+	panel_no SMALLINT NOT NULL,
+	panel_type VARCHAR(20) NOT NULL,
+	text TEXT,
+	image_url TEXT,
+	choices JSONB,
+	presentation JSONB,
+	label VARCHAR(200),
+	action_text VARCHAR(100),
+	PRIMARY KEY (id),
+	CONSTRAINT uq_stage_intro_panel UNIQUE (character_stage_id, locale, panel_no),
+	CONSTRAINT ck_stage_intro_panel_locale CHECK (locale IN ('ko','en','ja')),
+	CONSTRAINT ck_stage_intro_panel_no CHECK (panel_no >= 1),
+	CONSTRAINT ck_stage_intro_panel_type CHECK (panel_type IN ('MONOLOGUE','PHOTO','TRANSITION','MESSAGE','CHOICE','ARRIVAL')),
+	CONSTRAINT ck_stage_intro_panel_image_scope CHECK ((panel_type = 'PHOTO') = (image_url IS NOT NULL)),
+	CONSTRAINT ck_stage_intro_panel_text_required CHECK (panel_type = 'PHOTO' OR text IS NOT NULL),
+	CONSTRAINT ck_stage_intro_panel_choices_scope CHECK ((panel_type = 'CHOICE') = (choices IS NOT NULL)),
+	CONSTRAINT ck_stage_intro_panel_action_scope CHECK ((panel_type = 'ARRIVAL') = (action_text IS NOT NULL)),
+	FOREIGN KEY(character_stage_id) REFERENCES character_stage (id) ON DELETE RESTRICT
+)
+
+;
+CREATE INDEX ix_character_stage_intro_panel_character_stage_id ON character_stage_intro_panel (character_stage_id);
+
+-- Per-locale profile card: migration 108.
+
+CREATE TABLE character_profile_card (
+	id BIGSERIAL NOT NULL,
+	character_id BIGINT NOT NULL,
+	locale VARCHAR(5) DEFAULT 'ko' NOT NULL,
+	name VARCHAR(255),
+	tagline VARCHAR(200),
+	description TEXT,
+	job VARCHAR(100),
+	hobby VARCHAR(255),
+	likes VARCHAR(255),
+	tmi TEXT,
+	mbti VARCHAR(4),
+	favorite_foods VARCHAR(255),
+	favorite_drink VARCHAR(100),
+	dislikes VARCHAR(255),
+	ideal_date VARCHAR(255),
+	everyday_habit VARCHAR(255),
+	tmi_items JSONB,
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+	PRIMARY KEY (id),
+	CONSTRAINT uq_character_profile_card UNIQUE (character_id, locale),
+	CONSTRAINT ck_character_profile_card_locale CHECK (locale IN ('ko','en','ja')),
+	FOREIGN KEY(character_id) REFERENCES character (id) ON DELETE CASCADE
+)
+
+;
+
 CREATE TABLE member_stage_settlement (
 	id BIGSERIAL NOT NULL,
 	member_id BIGINT NOT NULL,

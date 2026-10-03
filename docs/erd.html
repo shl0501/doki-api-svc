@@ -160,6 +160,16 @@ a { color: var(--accent); }
 </style>
 </head>
 <body>
+<section style="margin:24px;padding:20px;border:2px solid #587A45;border-radius:12px">
+<h2>Interactive Stage Intro · migrations 088 / 106 / 107</h2>
+<p><code>character → character_stage → character_stage_intro_panel</code>. 스테이지 ID·UUID·정산과 진행 기록을 보존하고, 만남 전 이야기만 교체합니다. 기존 <code>character_stage_intro_page</code>도 폴백용으로 유지합니다.</p>
+<p><code>id BIGSERIAL PK</code>, <code>character_stage_id BIGINT FK RESTRICT</code>, <code>panel_no SMALLINT</code>(단계 안에서 유일·1 이상), <code>panel_type VARCHAR(20)</code>, <code>text TEXT</code>, <code>image_url TEXT</code>, <code>choices JSONB</code>, <code>presentation JSONB</code>, <code>label VARCHAR(200)</code>, <code>action_text VARCHAR(100)</code>.</p>
+<p>타입: <code>MONOLOGUE / PHOTO / TRANSITION / MESSAGE / CHOICE / ARRIVAL</code>. 사진만 image_url을 가지며, 선택 패널만 choices, 도착 패널만 action_text를 가집니다. 선택지 2~4개와 고유 ID는 API·입력 스크립트가 검증합니다. presentation은 표지의 제목·관계·장소·시각과 별도 도입 독백 번호를 보존합니다. 선택 반응은 화면 안에서만 재생하고 실제 통화 첫 대사는 chat-svc가 제공합니다.</p>
+<p><code>locale VARCHAR(5)</code>(ko·en·ja, 107)로 패널 한 벌이 언어마다 따로 있고 유일성 키는 <code>(character_stage_id, locale, panel_no)</code>입니다. 요청한 언어의 벌이 없는 단계는 한국어 벌을 줍니다.</p>
+<p><code>character → character_profile_card</code>(108): 캐릭터와 언어마다 한 줄. MBTI·좋아하는 음식·음료·싫어하는 것·데이트 취향·생활 습관·<code>tmi_items JSONB</code>와 기존 신상 항목의 번역을 둡니다.</p>
+<p>106은 열·제약만 변경합니다. 콘텐츠는 배포 잡이 묶음 파일에서 적재합니다. 새 타입의 행이 남아 있으면 downgrade를 차단합니다. <a href="stage-story-romance.md">적용 절차와 계약</a>를 참조하세요.</p>
+</section>
+
 <section style="margin:24px;padding:20px;border:2px solid #5B54D9;border-radius:12px">
 <h2>061 — Character Stage Consolidation</h2>
 <p>현재 단계의 기준 테이블은 <code>character_stage</code>입니다. chapter 정보를 통합하며 <code>display_name</code>과 <code>title</code>은 각각 유지합니다.</p>

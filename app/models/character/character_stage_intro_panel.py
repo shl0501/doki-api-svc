@@ -2,7 +2,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, SmallInteger, String, Text, UniqueConstraint
+from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, JSON, SmallInteger, String, Text, UniqueConstraint
+from sqlalchemy import text as sa_text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -14,19 +16,23 @@ if TYPE_CHECKING:
 class IntroPanelType:
     """웹툰 인트로 패널 종류.
 
-    앱은 모르는 값을 조용히 건너뛰는 계약이라, 종류를 늘려도(예: DIALOGUE·VIDEO)
-    CHECK 완화 마이그레이션 한 번이면 되고 앱 재심사가 필요 없다.
+    앱은 모르는 값을 건너뛴다. 새 타입 콘텐츠를 적용하기 전에 해당 타입을
+    지원하는 클라이언트를 먼저 배포한다.
     """
 
     MONOLOGUE = "MONOLOGUE"  # 주인공 속마음 말풍선
     PHOTO = "PHOTO"  # 장면 사진. text 는 캡션(선택)
     TRANSITION = "TRANSITION"  # "그녀가 돌아본다" 같은 전환 라인 — 이 뒤에 통화가 열린다
 
-    ALL = frozenset({MONOLOGUE, PHOTO, TRANSITION})
+    MESSAGE = "MESSAGE"  # 연락처 교환 뒤 상대 메시지
+    CHOICE = "CHOICE"  # 내 답장 또는 속마음의 선택과 반응
+    ARRIVAL = "ARRIVAL"  # 실제 만남 직전 장소·행동
+
+    ALL = frozenset({MONOLOGUE, PHOTO, TRANSITION, MESSAGE, CHOICE, ARRIVAL})
 
 
 class CharacterStageIntroPanel(Base):
-    """통화 직전 웹툰 인트로의 패널 한 칸(독백·사진·전환).
+    """만남 전 이야기의 패널 한 칸(독백·사진·연락·선택·도착).
 
     `character_stage_intro_page`(제목+본문 넘김 4장)를 대체하는 새 형식. 패널을
     순서대로 스크롤해 읽고, 끝나면 통화 버튼이 열린다. 내용·순서·개수·형식이 전부
@@ -38,10 +44,11 @@ class CharacterStageIntroPanel(Base):
 
     __tablename__ = "character_stage_intro_panel"
     __table_args__ = (
-        UniqueConstraint("character_stage_id", "panel_no", name="uq_stage_intro_panel"),
+        UniqueConstraint("character_stage_id", "locale", "panel_no", name="uq_stage_intro_panel"),
+        CheckConstraint("locale IN ('ko','en','ja')", name="ck_stage_intro_panel_locale"),
         CheckConstraint("panel_no >= 1", name="ck_stage_intro_panel_no"),
         CheckConstraint(
-            "panel_type IN ('MONOLOGUE','PHOTO','TRANSITION')",
+            "panel_type IN ('MONOLOGUE','PHOTO','TRANSITION','MESSAGE','CHOICE','ARRIVAL')",
             name="ck_stage_intro_panel_type",
         ),
         # 사진 패널만 이미지를 갖는다. 컷이 제작되기 전에는 행을 넣지 않는다 —
@@ -55,16 +62,30 @@ class CharacterStageIntroPanel(Base):
             "panel_type = 'PHOTO' OR text IS NOT NULL",
             name="ck_stage_intro_panel_text_required",
         ),
+        CheckConstraint("(panel_type = 'CHOICE') = (choices IS NOT NULL)", name="ck_stage_intro_panel_choices_scope"),
+        CheckConstraint("(panel_type = 'ARRIVAL') = (action_text IS NOT NULL)", name="ck_stage_intro_panel_action_scope"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     character_stage_id: Mapped[int] = mapped_column(
         BigInteger, ForeignKey("character_stage.id", ondelete="RESTRICT"), nullable=False, index=True
     )
+    #: 콘텐츠 언어(`ko`·`en`·`ja`). 패널 한 벌이 언어마다 따로 있다. 요청한 언어의 벌이
+    #: 없는 단계는 한국어 벌로 떨어진다.
+    locale: Mapped[str] = mapped_column(String(5), nullable=False, server_default=sa_text("'ko'"), default="ko")
     panel_no: Mapped[int] = mapped_column(SmallInteger, nullable=False)
     panel_type: Mapped[str] = mapped_column(String(20), nullable=False)
     #: MONOLOGUE·TRANSITION 은 본문, PHOTO 는 캡션. 줄바꿈은 `\n` 그대로 저장한다.
     text: Mapped[str | None] = mapped_column(Text)
     image_url: Mapped[str | None] = mapped_column(Text)
+
+    choices: Mapped[list[dict] | None] = mapped_column(
+        JSON(none_as_null=True).with_variant(JSONB(none_as_null=True), "postgresql")
+    )
+    presentation: Mapped[dict | None] = mapped_column(
+        JSON(none_as_null=True).with_variant(JSONB(none_as_null=True), "postgresql")
+    )
+    label: Mapped[str | None] = mapped_column(String(200))
+    action_text: Mapped[str | None] = mapped_column(String(100))
 
     character_stage: Mapped["CharacterStage"] = relationship(back_populates="intro_panels")

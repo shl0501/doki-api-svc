@@ -1,0 +1,132 @@
+"""프로필 카드 — 새 신상 항목, 단계별로 열리는 TMI, 언어별 번역과 한국어 폴백."""
+
+import json
+
+import pytest
+from sqlalchemy import select
+
+from app.models.character.character import Character
+from app.models.character.character_profile_card import CharacterProfileCard
+from scripts.load_stage_intro_panels import CARD_FIELDS, apply_profile_cards, load_profile_cards
+
+TMI = [
+    {"text": "처음부터 보이는 이야기", "reveal_stage": 0},
+    {"text": "첫 단계를 깨면 열리는 이야기", "reveal_stage": 1},
+    {"text": "여자친구가 되면 열리는 이야기", "reveal_stage": 3},
+]
+
+
+async def _character(db, **overrides) -> Character:
+    character = Character(
+        id=2, name="이서연", handle="lee-seoyeon", job="대학생", hobby="산책", likes="흐린 날",
+        tmi="티켓을 모은다", description="사진을 전공한다", is_active=True, **overrides,
+    )
+    db.add(character)
+    await db.flush()
+    return character
+
+
+async def test_profile_without_a_card_keeps_the_old_shape(client, db):
+    await _character(db)
+    body = (await client.get("/api/v1/characters/2")).json()
+    assert body["tmi"] == "티켓을 모은다"
+    assert body["mbti"] is None
+    assert body["tmi_items"] == []
+    assert body["content_locale"] == "ko"
+
+
+async def test_card_fields_and_locked_tmi_for_a_newcomer(client, db):
+    await _character(db)
+    db.add(CharacterProfileCard(
+        character_id=2, locale="ko", mbti="ISFP", favorite_foods="리조토, 케이크",
+        favorite_drink="아메리카노", dislikes="재촉", ideal_date="사진 산책",
+        everyday_habit="필름 케이스에 메모", tmi_items=TMI,
+    ))
+    await db.flush()
+    body = (await client.get("/api/v1/characters/2")).json()
+    assert body["mbti"] == "ISFP"
+    assert body["favorite_foods"] == "리조토, 케이크"
+    assert body["ideal_date"] == "사진 산책"
+    # 기존 항목의 정본은 계속 character 다.
+    assert body["description"] == "사진을 전공한다"
+    items = body["tmi_items"]
+    assert [i["locked"] for i in items] == [False, True, True]
+    assert items[0]["text"] == "처음부터 보이는 이야기"
+    # 잠긴 줄은 문장이 내려가지 않는다.
+    assert items[1]["text"] is None and items[2]["text"] is None
+    assert [i["reveal_stage"] for i in items] == [0, 1, 3]
+
+
+async def test_translated_card_overrides_field_by_field(client, db):
+    await _character(db)
+    db.add(CharacterProfileCard(character_id=2, locale="ko", mbti="ISFP", favorite_drink="아메리카노", tmi_items=TMI))
+    db.add(CharacterProfileCard(
+        character_id=2, locale="ja", name="イ・ソヨン", description="写真を専攻している",
+        favorite_drink="ホットアメリカーノ",
+        tmi_items=[{"text": "最初から見える話", "reveal_stage": 0}],
+    ))
+    await db.flush()
+    body = (await client.get("/api/v1/characters/2", params={"locale": "ja"})).json()
+    assert body["content_locale"] == "ja"
+    assert body["name"] == "イ・ソヨン"
+    assert body["description"] == "写真を専攻している"
+    assert body["favorite_drink"] == "ホットアメリカーノ"
+    assert body["tmi_items"] == [{"text": "最初から見える話", "reveal_stage": 0, "locked": False}]
+    # 번역이 없는 칸은 한국어 값으로 떨어진다.
+    assert body["mbti"] == "ISFP"
+    assert body["job"] == "대학생"
+
+    english = (await client.get("/api/v1/characters/2", params={"locale": "en"})).json()
+    assert english["name"] == "이서연"
+    assert english["favorite_drink"] == "아메리카노"
+
+
+def test_bundle_covers_the_six_characters_with_four_staged_tmi():
+    cards = load_profile_cards()
+    assert {c["character_handle"] for c in cards} == {
+        "lee-seoyeon", "park-sera", "lee-haeun", "han-somin", "seo-jian", "yoon-chaerin",
+    }
+    for card in cards:
+        assert [i["reveal_stage"] for i in card["tmi_items"]] == [0, 1, 2, 3]
+        assert len(card["mbti"]) == 4
+        for name in ("favorite_foods", "favorite_drink", "dislikes", "ideal_date", "everyday_habit"):
+            assert card[name]
+            limit = CharacterProfileCard.__table__.c[name].type.length
+            assert len(card[name]) <= limit, (card["character_handle"], name)
+
+
+@pytest.mark.parametrize("patch, message", [
+    ({"locale": "fr"}, "unsupported locale"),
+    ({"nickname": "오타"}, "unknown profile card fields"),
+    ({"tmi_items": [{"text": "x", "reveal_stage": 9}]}, "reveal_stage"),
+    ({"tmi_items": [{"text": " ", "reveal_stage": 1}]}, "tmi item"),
+])
+def test_bad_bundle_is_rejected_before_anything_is_written(tmp_path, patch, message):
+    card = {"character_handle": "lee-seoyeon", "mbti": "ISFP", **patch}
+    path = tmp_path / "cards.json"
+    path.write_text(json.dumps({"cards": [card]}))
+    with pytest.raises(ValueError, match=message):
+        load_profile_cards(path)
+
+
+async def test_loader_replaces_cards_fills_empty_height_and_skips_missing_characters(db):
+    await _character(db, height=None)
+    cards = [
+        {"character_handle": "lee-seoyeon", "height": "167cm", "mbti": "ISFP", "tmi_items": TMI},
+        {"character_handle": "nobody", "mbti": "ENFP"},
+    ]
+    for _ in range(2):  # 몇 번을 돌려도 한 줄이다
+        applied = await db.run_sync(lambda session: apply_profile_cards(session.connection(), cards))
+        assert applied == 1
+    rows = (await db.scalars(select(CharacterProfileCard))).all()
+    assert len(rows) == 1 and rows[0].mbti == "ISFP" and rows[0].tmi_items == TMI
+    assert set(CARD_FIELDS) <= set(CharacterProfileCard.__table__.c.keys())
+    character = await db.get(Character, 2)
+    await db.refresh(character)
+    assert character.height == "167cm"
+
+    # 이미 키가 있으면 덮지 않는다.
+    cards[0]["height"] = "999cm"
+    await db.run_sync(lambda session: apply_profile_cards(session.connection(), cards))
+    await db.refresh(character)
+    assert character.height == "167cm"

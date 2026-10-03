@@ -1,4 +1,6 @@
-from pydantic import BaseModel, Field
+from typing import Literal
+
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class StageIntroPage(BaseModel):
@@ -12,11 +14,42 @@ class StageIntroPage(BaseModel):
     image: str | None = None
 
 
+class StageIntroChoice(BaseModel):
+    id: str = Field(min_length=1, max_length=100)
+    text: str = Field(min_length=1)
+    response: str = Field(min_length=1)
+    response_type: Literal["MESSAGE", "MONOLOGUE"] = "MESSAGE"
+
+    @field_validator("id", "text", "response")
+    @classmethod
+    def reject_blank_choice(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("choice fields cannot be blank")
+        return value
+
+
+class StageIntroPresentation(BaseModel):
+    """The approved cover and prologue, presented before the message feed."""
+    title: str = Field(min_length=1, max_length=200)
+    subtitle: str = Field(min_length=1, max_length=300)
+    relationship: str = Field(min_length=1, max_length=100)
+    place: str = Field(min_length=1, max_length=200)
+    time: str = Field(min_length=1, max_length=100)
+    prologue_panel_nos: list[int] = Field(min_length=1, max_length=5)
+
+    @field_validator("prologue_panel_nos")
+    @classmethod
+    def unique_prologue_numbers(cls, value: list[int]) -> list[int]:
+        if any(n < 1 for n in value) or len(set(value)) != len(value):
+            raise ValueError("prologue panel numbers must be positive and unique")
+        return value
+
+
 class StageIntroPanel(BaseModel):
-    """웹툰 인트로의 패널 한 칸(독백·사진·전환).
+    """만남 전 이야기의 패널 한 칸(독백·사진·연락·선택·도착).
 
     앱은 패널을 순서대로 그리는 렌더러다 — **모르는 `type` 은 조용히 건너뛴다**는
-    계약이라, 서버가 종류를 늘려도 구버전 앱이 깨지지 않는다(재심사 불필요).
+    계약이다. 새 타입 콘텐츠를 적용하기 전에 지원하는 클라이언트를 배포한다.
     """
 
     no: int
@@ -25,6 +58,25 @@ class StageIntroPanel(BaseModel):
     #: 독백·전환의 본문, 사진의 캡션. 줄바꿈 `\n` 포함.
     text: str | None = None
     image: str | None = None
+    presentation: StageIntroPresentation | None = None
+    choices: list[StageIntroChoice] | None = None
+    label: str | None = Field(default=None, max_length=200)
+    action_text: str | None = Field(default=None, max_length=100)
+
+    @model_validator(mode="after")
+    def validate_interactive_panel(self):
+        if self.type == "CHOICE":
+            if not self.choices or not 2 <= len(self.choices) <= 4:
+                raise ValueError("CHOICE requires 2..4 options")
+            if len({c.id for c in self.choices}) != len(self.choices):
+                raise ValueError("choice ids must be unique within a panel")
+        elif self.choices is not None:
+            raise ValueError("choices belong only to CHOICE")
+        if self.type == "ARRIVAL" and not (self.action_text or "").strip():
+            raise ValueError("ARRIVAL requires an action_text")
+        if self.type != "ARRIVAL" and self.action_text is not None:
+            raise ValueError("action_text belongs only to ARRIVAL")
+        return self
 
 
 class CallStageOption(BaseModel):
@@ -56,6 +108,18 @@ class CallStageOption(BaseModel):
     intro_panels: list[StageIntroPanel] = Field(default_factory=list)
 
 
+class ProfileTmiItem(BaseModel):
+    """가까워지며 알게 되는 TMI 한 줄.
+
+    `reveal_stage` 단계에 닿아야 열린다(0=처음부터). 아직 못 닿은 줄은 `locked` 이고
+    `text` 가 없다 — 문장은 열린 뒤에만 내려간다.
+    """
+
+    text: str | None = None
+    reveal_stage: int = 0
+    locked: bool = False
+
+
 class CharacterProfileResponse(BaseModel):
     id: int
     name: str | None
@@ -70,6 +134,17 @@ class CharacterProfileResponse(BaseModel):
     hobby: str | None
     likes: str | None
     tmi: str | None
+    # 프로필 카드 항목. 요청한 콘텐츠 언어의 값이 없으면 한국어 값이 온다.
+    mbti: str | None = None
+    favorite_foods: str | None = None
+    favorite_drink: str | None = None
+    dislikes: str | None = None
+    ideal_date: str | None = None
+    everyday_habit: str | None = None
+    #: 단계별로 열리는 TMI. 구버전 앱은 모르는 필드라 무시하고 `tmi` 한 줄을 계속 쓴다.
+    tmi_items: list[ProfileTmiItem] = Field(default_factory=list)
+    #: 이 응답의 신상·만남 전 이야기를 고른 콘텐츠 언어(`ko`·`en`·`ja`).
+    content_locale: str = "ko"
     audience_rating: str = "ALL"
     gallery_count: int
     is_following: bool | None

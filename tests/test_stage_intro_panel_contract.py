@@ -9,7 +9,8 @@ from app.models.character.character_stage_intro_panel import (
     CharacterStageIntroPanel,
     IntroPanelType,
 )
-from scripts.load_stage_intro_panels import PANELS, TAGLINES
+from scripts.load_interactive_stage_stories import load_document
+from scripts.load_stage_intro_panels import TAGLINES
 from scripts.seed import SEED_TABLES
 
 
@@ -27,6 +28,7 @@ def test_panel_constraints_enforce_the_authoring_rules() -> None:
         "ck_stage_intro_panel_type",
         "ck_stage_intro_panel_image_scope",
         "ck_stage_intro_panel_text_required",
+        "ck_stage_intro_panel_locale",
     } <= names
 
 
@@ -39,12 +41,25 @@ def test_call_stage_option_defaults_keep_old_clients_untouched() -> None:
 
 
 def test_loader_content_passes_the_db_checks() -> None:
-    assert PANELS and TAGLINES
-    for (character_id, stage_no), panels in PANELS.items():
-        assert panels, (character_id, stage_no)
-        for panel_type, text, image_url in panels:
-            assert panel_type in IntroPanelType.ALL
-            assert (panel_type == "PHOTO") == (image_url is not None)
-            assert panel_type == "PHOTO" or text
+    stages = load_document()["stages"]
+    assert stages and TAGLINES
+    for stage in stages:
+        key = (stage["character_handle"], stage["stage_no"])
+        assert stage["panels"], key
+        for panel in stage["panels"]:
+            assert panel["type"] in IntroPanelType.ALL
+            assert (panel["type"] == "PHOTO") == (panel.get("image") is not None)
+            assert panel["type"] == "PHOTO" or panel.get("text")
+            assert (panel["type"] == "CHOICE") == (panel.get("choices") is not None)
+            assert (panel["type"] == "ARRIVAL") == (panel.get("action_text") is not None)
     for tagline in TAGLINES.values():
         assert 0 < len(tagline) <= 200
+
+
+def test_image_ships_the_bundles_the_deploy_job_reads() -> None:
+    # 배포 잡은 이미지 안에서 돈다. 묶음 파일이 이미지에 없으면 잡이 실패해 배포가 멈춘다.
+    from pathlib import Path
+
+    dockerfile = (Path(__file__).resolve().parents[1] / "Dockerfile").read_text()
+    for name in ("data/approved_stage_stories.json", "data/character_profile_cards.json"):
+        assert name in dockerfile, name

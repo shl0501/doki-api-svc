@@ -415,3 +415,21 @@ LLM maintenance session의 연속성 기준이다. 최근 entry만 유지하고 
 - [Content Access Domain](domains/content-access.md)에 `Item Rating On Web Lists`, `Shorts And Gallery Are The Same Content` 절을 더했다.
 - 목록 응답의 `audience_rating` 을 항목·캐릭터 중 센 쪽으로 고치고, 인증 성인이 아니면 `ADULT` 항목의 원본 주소를 주지 않게 했다. 웹이 항목 단위 성인 편을 흐리지 못하던 결함이다.
 - 게시글의 "너에게만" 여부와 잠금을 같은 미디어의 유료 숏츠에서 읽는다. 스키마 변경은 없다.
+## 2026-10-02 — Interactive Stage Prelude
+
+- 기존 스토리 구현 승인과 새 캐릭터 직장 롤플레잉 요구를 [raw source](raw/2026-10-02-interactive-stage-story.md)에 기록하고 [ADR-0028](decisions/ADR-0028-interactive-stage-story.md)으로 합성했다.
+- 106(작업 브랜치에서는 103)과 API 필드, 기존 열다섯 단계 입력 번들, 백업 필수 입력 및 검증을 추가했다. 운영 적용 없이 격리 브랜치에서 검증했다.
+- DDL·ERD에 기존 088 패널 표 누락과 이번 확장 내용을 함께 기록했다.
+
+### Opening Flow Restoration
+
+- 사용자 지적에 따라 표지·도입 두 장을 별도 화면으로 복원하고 presentation 계약을 추가했다. 숨겨진 피드의 진행 중단과 표지까지 돌아가도 선택을 보존하는 동작을 검증한다.
+- 실제 WEB 미리보기에서 첫 인사 예시까지 연결하고 15개 단계의 화면별 자료를 작성한다. 운영 변경은 수행하지 않는다.
+
+## 2026-10-04 — Profile Card, Content Locale, Yoon Chaerin
+
+- 사용자 지시를 [raw source](raw/2026-10-04-profile-card-and-content-locale.md)에 기록하고 [ADR-0029](decisions/ADR-0029-character-profile-card-and-content-locale.md)로 합성했다. [ADR-0028](decisions/ADR-0028-interactive-stage-story.md)에는 배포 잡 적용과 사진 대기 단계를 더했다.
+- 다른 작업 브랜치에 있던 만남 전 이야기 구현을 main 위로 옮기고 리비전을 106으로 다시 매겼다.
+- 107로 패널에 `locale` 을, 108로 `character_profile_card` 를, 109로 윤채린과 단계 세 개를 넣었다. 윤채린은 내린 채다.
+- `GET /characters/{id}` 가 `locale` 쿼리와 프로필 카드 항목·`tmi_items`·`content_locale` 을 낸다.
+- 배포 잡의 `scripts.load_stage_intro_panels` 가 `data/approved_stage_stories.json` 과 `data/character_profile_cards.json` 을 적재한다. 영어·일본어 번역문은 아직 없다.

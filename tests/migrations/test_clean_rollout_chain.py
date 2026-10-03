@@ -242,7 +242,16 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     assert content_review["down_revision"] == paid_credit_expiry["revision"]
     video_parity = _migration("105_dev_video_parity.py")
     assert video_parity["down_revision"] == content_review["revision"]
-    assert _heads() == [video_parity["revision"]]
+    # 만남 전 이야기(선택·도착) → 패널 언어 → 프로필 카드 → 윤채린 등록 순으로 head 를 잇는다.
+    interactive_intro = _migration("106_interactive_stage_intro.py")
+    assert interactive_intro["down_revision"] == video_parity["revision"]
+    panel_locale = _migration("107_stage_intro_panel_locale.py")
+    assert panel_locale["down_revision"] == interactive_intro["revision"]
+    profile_card = _migration("108_character_profile_card.py")
+    assert profile_card["down_revision"] == panel_locale["revision"]
+    chaerin = _migration("109_register_yoon_chaerin.py")
+    assert chaerin["down_revision"] == profile_card["revision"]
+    assert _heads() == [chaerin["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

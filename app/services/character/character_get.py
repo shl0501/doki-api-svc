@@ -7,10 +7,12 @@ from app.models.character.character import Character
 from app.models.character.character_clip import CharacterClip
 from app.models.character.character_follow import CharacterFollow
 from app.models.character.character_media import ProfileUsage
+from app.models.character.character_profile_card import CharacterProfileCard
 from app.models.character.character_stage import CharacterStage
 from app.models.character.character_stage_intro_page import CharacterStageIntroPage
 from app.models.character.character_stage_intro_panel import CharacterStageIntroPanel
 from app.models.gallery.gallery import Gallery
+from app.models.member.content_locale import DEFAULT_CONTENT_LOCALE
 from app.services import app_settings, storage
 from app.services.character.media import list_media_links
 
@@ -37,12 +39,44 @@ class CharacterProfileResult:
     # 관계 단계 → 그 단계의 대표 사진. 카드를 여러 장 띄우는 화면(옷 고르기 등)이
     # 영상 대신 쓴다. 아직 안 만든 단계는 키가 없다.
     stage_photo_urls: dict[str, str] = field(default_factory=dict)
+    #: 프로필 카드에 실을 신상. 요청한 언어의 값이 없으면 한국어 값이다.
+    card: dict = field(default_factory=dict)
+
+
+#: `character` 에 한국어 정본이 있는 신상 항목. 다른 언어는 프로필 카드 줄의 번역으로 덮는다.
+_BASE_CARD_FIELDS = ("name", "tagline", "description", "job", "hobby", "likes", "tmi")
+#: 프로필 카드 표에만 있는 항목.
+_EXTRA_CARD_FIELDS = (
+    "mbti", "favorite_foods", "favorite_drink", "dislikes", "ideal_date", "everyday_habit", "tmi_items",
+)
+
+
+async def _profile_card(db: AsyncSession, character: Character, locale: str) -> dict:
+    """신상 항목을 칸마다 고른다 — 요청한 언어 → 한국어 카드 → `character` 컬럼."""
+    rows = (
+        await db.scalars(
+            select(CharacterProfileCard).where(
+                CharacterProfileCard.character_id == character.id,
+                CharacterProfileCard.locale.in_({locale, DEFAULT_CONTENT_LOCALE}),
+            )
+        )
+    ).all()
+    by_locale = {row.locale: row for row in rows}
+    ordered = [by_locale[code] for code in (locale, DEFAULT_CONTENT_LOCALE) if code in by_locale]
+    card: dict = {}
+    for name in _BASE_CARD_FIELDS + _EXTRA_CARD_FIELDS:
+        value = next((getattr(row, name) for row in ordered if getattr(row, name)), None)
+        if value is None and name in _BASE_CARD_FIELDS:
+            value = getattr(character, name)
+        card[name] = value
+    return card
 
 
 async def get_character_profile(
     db: AsyncSession,
     character_id: int,
     member_id: int | None = None,
+    locale: str = DEFAULT_CONTENT_LOCALE,
 ) -> CharacterProfileResult | None:
     character = await db.get(Character, character_id)
     if not character:
@@ -157,21 +191,36 @@ async def get_character_profile(
         await db.execute(
             select(
                 CharacterStage.stage_no,
+                CharacterStageIntroPanel.locale,
                 CharacterStageIntroPanel.panel_no,
                 CharacterStageIntroPanel.panel_type,
                 CharacterStageIntroPanel.text,
                 CharacterStageIntroPanel.image_url,
+                CharacterStageIntroPanel.choices,
+                CharacterStageIntroPanel.label,
+                CharacterStageIntroPanel.action_text,
+                CharacterStageIntroPanel.presentation,
             )
             .join(CharacterStage, CharacterStage.id == CharacterStageIntroPanel.character_stage_id)
-            .where(CharacterStage.character_id == character_id)
+            .where(
+                CharacterStage.character_id == character_id,
+                CharacterStageIntroPanel.locale.in_({locale, DEFAULT_CONTENT_LOCALE}),
+            )
             .order_by(CharacterStage.stage_no, CharacterStageIntroPanel.panel_no)
         )
     ).all()
-    intro_panels: dict[int, list[dict]] = {}
-    for stage_no, panel_no, panel_type, panel_text, image_url in panel_rows:
-        intro_panels.setdefault(int(stage_no), []).append(
-            {"no": int(panel_no), "type": panel_type, "text": panel_text, "image": image_url}
+    # 단계마다 한 벌만 준다. 요청한 언어의 벌이 있으면 그것을, 없으면 한국어 벌을 쓴다 —
+    # 두 언어의 패널을 섞지 않는다(번호가 같아도 내용의 흐름이 다를 수 있다).
+    panels_by_locale: dict[int, dict[str, list[dict]]] = {}
+    for stage_no, panel_locale, panel_no, panel_type, panel_text, image_url, choices, label, action_text, presentation in panel_rows:
+        panels_by_locale.setdefault(int(stage_no), {}).setdefault(panel_locale, []).append(
+            {"no": int(panel_no), "type": panel_type, "text": panel_text, "image": image_url,
+             "choices": choices, "label": label, "action_text": action_text, "presentation": presentation}
         )
+    intro_panels: dict[int, list[dict]] = {
+        stage_no: sets.get(locale) or sets.get(DEFAULT_CONTENT_LOCALE) or []
+        for stage_no, sets in panels_by_locale.items()
+    }
 
     stage_options = [
         {
@@ -197,4 +246,5 @@ async def get_character_profile(
         stage_success_urls=stage_success_urls,
         stage_fail_urls=stage_fail_urls,
         stage_photo_urls=stage_photo_urls,
+        card=await _profile_card(db, character, locale),
     )
