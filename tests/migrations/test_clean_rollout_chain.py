@@ -238,7 +238,9 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     assert enable_preregister["down_revision"] == morning_call["revision"]
     paid_credit_expiry = _migration("103_paid_credit_expiry.py")
     assert paid_credit_expiry["down_revision"] == enable_preregister["revision"]
-    assert _heads() == [paid_credit_expiry["revision"]]
+    content_review = _migration("104_dev_content_review_20261004.py")
+    assert content_review["down_revision"] == paid_credit_expiry["revision"]
+    assert _heads() == [content_review["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

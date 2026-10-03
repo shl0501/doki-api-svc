@@ -81,6 +81,16 @@ DEV_MEDIA_REVIEW_REMOVED_SHORTS_IDS = frozenset(
     {11, 61, 63, 81, 89, 102, 105, 106, 107, 108}
 )
 
+# 2026-10-04 dev 콘텐츠 검수 결과(게시물 22개, 숏츠 3개).
+#
+# 위 세 집합과 따로 두는 이유: 저 집합은 묶음 게시물을 분리해 **번호를 매기기 전에**
+# 빠진다. 여기에 더하면 분리 번호가 전부 다시 매겨져 dev 에 이미 떠 있는 게시물의 id 가
+# 밀린다(좋아요가 엉뚱한 게시물에 붙는다). 이 집합은 번호를 매긴 **뒤에** 빠진다 —
+# 남는 게시물의 id 는 그대로다. 마이그레이션 104 와 같은 목록이어야 한다.
+DEV_CONTENT_REVIEW_LATE_REMOVED_MEDIA_IDS = frozenset(
+    {993, 1046, 1047, 1055, 1057, 1101, 1102, 1103, 1104, 1105, 1115, 1116, 1117, 1118, 1124, 1125, 1131, 1132, 1166, 1167, 1182, 1721}
+)
+
 #: 스냅샷 번들에 담는 테이블. "이 서비스의 콘텐츠"이지 "이 DB 를 쓴 사람의 흔적"이 아닌 것만
 #: 넣는다. 실제 삽입 순서는 여기 적힌 순서가 아니라 reflect 한 FK 의존성 순으로 정해진다.
 #: 약관(terms_document)은 여기 넣지 않는다 — AUTHORED_TABLES 참고.
@@ -666,8 +676,39 @@ def apply_dev_media_review(bundle: dict, *, app_env: str | None = None) -> dict:
             link[content_order_index] = 0
 
     gallery["rows"].extend(split_gallery_rows)
+
+    # 번호를 매긴 뒤에 빼는 검수분. 미디어와 그 미디어에 매달린 행(게시물 연결·숏츠·
+    # 파일·태그 등)을 걷고, 그 때문에 미디어가 하나도 안 남은 게시물과 사라진 숏츠를
+    # 가리키던 행도 함께 걷는다.
+    late = DEV_CONTENT_REVIEW_LATE_REMOVED_MEDIA_IDS
+    link_media_index = gallery_media["columns"].index("media_id")
+    emptied = {
+        row[link_gallery_index] for row in gallery_media["rows"] if row[link_media_index] in late
+    }
+    shorts_media_index = shorts["columns"].index("media_id")
+    late_shorts = {
+        row[shorts_id_index] for row in shorts["rows"] if row[shorts_media_index] in late
+    }
+    for spec in tables.values():
+        columns = spec["columns"]
+        if "media_id" in columns:
+            index = columns.index("media_id")
+            spec["rows"] = [row for row in spec["rows"] if row[index] not in late]
+        if "shorts_id" in columns:
+            index = columns.index("shorts_id")
+            spec["rows"] = [row for row in spec["rows"] if row[index] not in late_shorts]
+    media["rows"] = [row for row in media["rows"] if row[media_id_index] not in late]
+    still_linked = {row[link_gallery_index] for row in tables["gallery_media"]["rows"]}
+    emptied -= still_linked
+    gallery["rows"] = [row for row in gallery["rows"] if row[gallery_id_index] not in emptied]
+    for spec in tables.values():
+        columns = spec["columns"]
+        if "gallery_id" in columns:
+            index = columns.index("gallery_id")
+            spec["rows"] = [row for row in spec["rows"] if row[index] not in emptied]
+
     gallery["rows"].sort(key=lambda row: row[gallery_id_index])
-    gallery_media["rows"].sort(key=lambda row: row[link_id_index])
+    tables["gallery_media"]["rows"].sort(key=lambda row: row[link_id_index])
     return bundle
 
 
