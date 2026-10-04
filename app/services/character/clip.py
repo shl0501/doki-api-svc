@@ -72,6 +72,8 @@ async def register_clip(
     duration: int | None = None,
     slots: list[dict[str, Any]] | None = None,
     triggers: list[str] | None = None,
+    use_when: str | None = None,
+    pick_role: str | None = None,
 ) -> CharacterClip:
     """S3에 올라간 영상을 자산(character_clip)으로 등록한다. 같은 클립이면 갱신한다.
 
@@ -128,6 +130,11 @@ async def register_clip(
         clip.action_category = action_category
     clip.source = source
     clip.meta = meta
+    # 생략하면 보존한다 — 어드민이 다시 올려도 세트가 정한 문구가 지워지지 않게.
+    if use_when is not None:
+        clip.use_when = use_when
+    if pick_role is not None:
+        clip.pick_role = pick_role
 
     # 파일 정보(file_store)도 원본 variant 한 행으로 유지한다. 재등록이면 덮어쓴다.
     fs = await db.scalar(
@@ -380,6 +387,9 @@ async def _load_call_clips(
                 "audience_rating": clip.audience_rating,
                 "action_category": clip.action_category,
                 "triggers": triggers,
+                # 고르는 AI 에게만 쓴다. 응답 스키마(CallClip)에는 없어 앱으로 나가지 않는다.
+                "use_when": clip.use_when,
+                "pick_role": clip.pick_role,
             }
             if slot.play_type == ClipPlayType.IDLE:
                 idle.setdefault(clip.mood or ClipMood.DEFAULT, []).append(

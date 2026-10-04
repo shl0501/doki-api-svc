@@ -251,7 +251,10 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     assert profile_card["down_revision"] == panel_locale["revision"]
     chaerin = _migration("109_register_yoon_chaerin.py")
     assert chaerin["down_revision"] == profile_card["revision"]
-    assert _heads() == [chaerin["revision"]]
+    # 클립마다 고르는 문구·역할을 둔다(세트·캐릭터마다 다르다).
+    pick_guide = _migration("110_clip_pick_guide.py")
+    assert pick_guide["down_revision"] == chaerin["revision"]
+    assert _heads() == [pick_guide["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

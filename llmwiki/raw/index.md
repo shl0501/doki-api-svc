@@ -19,6 +19,7 @@ updated_at: "2026-09-30"
 
 | Source | 설명 |
 |---|---|
+| [Upload Call Clip Sets Like Shorts and Register the Emotion 51 Set](2026-10-04-call-clip-sets-via-deploy-job.md) | 통화 영상을 쇼츠처럼 레포·배포 잡으로 올리고 감정 51편 세트를 서버에 준비하라는 요청이다(ADR-0030 합성). |
 | [Register Yoon Chaerin, Apply Stage Chats, Profile Card, and Locale-ready Content](2026-10-04-profile-card-and-content-locale.md) | 윤채린 등록, 여섯 명의 만남 전 이야기 적용, TMI 와 프로필 카드, 백엔드만으로 바뀌는 내용과 영어·일본어 지원 요청이다(ADR-0029 합성). |
 | [Approved Existing Stories and Occupational Roleplay](2026-10-02-interactive-stage-story.md) | 기존 이야기 구현 승인과 새 직업 캐릭터를 플레이어 역할이 있는 현장 롤플레잉으로 수정한 요청이다(ADR-0028 합성). |
 | [Defects found during the settings audit and which ones the user chose to fix](2026-09-29-defects-found-in-settings-audit.md) | 유료 사진 해금이 크레딧을 빼지 않던 것, FCM 400 응답이 멀쩡한 토큰을 지우던 것, 동의 경로가 2월 29일에 예외를 내던 것의 원인과 수정, 그리고 재수신 경로가 스트림 스위치를 보지 않는 것이 의도한 동작이었다는 확인이다. |

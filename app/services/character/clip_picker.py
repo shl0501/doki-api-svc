@@ -67,19 +67,19 @@ _PROMPT_CACHE: dict[tuple[str, tuple[str, ...]], str] = {}
 _FAILURE_FALLBACK_RULES: tuple[tuple[re.Pattern[str], tuple[str, ...]], ...] = (
     (
         re.compile(r"시발|씨발|지랄|닥쳐|꺼져|개새끼|병신|좆|모욕|무례|불쾌|거슬|화가\s*나|화났|짜증"),
-        ("angry", "stern", "disgust", "stop_palm", "cross_arms_x"),
+        ("angry", "displeased", "stern", "disgust", "stop_palm", "cross_arms_x"),
     ),
     (
         re.compile(r"죽여|죽인다|해칠|가만\s*안\s*둬|위협|무서|두려|겁나|겁이\s*나"),
-        ("fear", "stern", "angry", "worried"),
+        ("fear", "wary", "stern", "angry", "worried"),
     ),
     (
         re.compile(r"슬프|상처|서운|실망|눈물|울고|울었|헤어|마음이\s*아"),
-        ("sad", "disappointed", "sigh", "pity", "worried"),
+        ("sad", "hurt", "disappointed", "sigh", "pity", "sympathy", "worried"),
     ),
     (
         re.compile(r"미안|죄송|사과할|잘못했|내\s*잘못"),
-        ("apology", "sorry", "sad", "scratch_head"),
+        ("apology", "sorry", "sad", "scratch_head", "sheepish"),
     ),
     (
         re.compile(r"깜짝|놀랐|놀라워|말도\s*안\s*돼|진짜[?!]|정말[?!]"),
@@ -87,15 +87,15 @@ _FAILURE_FALLBACK_RULES: tuple[tuple[re.Pattern[str], tuple[str, ...]], ...] = (
     ),
     (
         re.compile(r"부끄|수줍|쑥스럽|민망|얼굴이\s*빨"),
-        ("embarrassed", "shy", "scratch_head"),
+        ("embarrassed", "shy", "scratch_head", "sheepish"),
     ),
     (
         re.compile(r"축하|해냈|합격|성공|최고|기뻐|행복|신나|너무\s*좋|사랑해|고마워"),
-        ("happy", "clap", "cheer", "touched", "big_laugh", "smile"),
+        ("happy", "joy", "clap", "cheer", "touched", "grateful", "big_laugh", "smile"),
     ),
     (
         re.compile(r"아프|다쳤|괜찮아[?？]|걱정돼|걱정했|힘들었|안타까"),
-        ("worried", "sick", "pity", "cheer_up", "head_pat"),
+        ("worried", "sick", "pity", "sympathy", "cheer_up", "head_pat"),
     ),
 )
 

@@ -130,6 +130,10 @@ class CharacterClip(Base):
             name="ck_character_clip_access_tier",
         ),
         CheckConstraint(
+            "pick_role IS NULL OR pick_role IN ('emotion','special')",
+            name="ck_character_clip_pick_role",
+        ),
+        CheckConstraint(
             "audience_rating IN ('ALL','ADULT')",
             name="ck_character_clip_audience_rating",
         ),
@@ -159,6 +163,13 @@ class CharacterClip(Base):
     title: Mapped[Optional[str]] = mapped_column(String(200))
     description: Mapped[Optional[str]] = mapped_column(Text)
     mood: Mapped[Optional[str]] = mapped_column(String(20))
+    #: 통화 중 이 영상을 고르는 AI 에게 보여 줄 "언제 쓰는지". 세트마다·캐릭터마다 같은 이름의
+    #: 영상이라도 연기가 달라 문구가 달라야 한다. 비어 있으면 코드의 공용 문구
+    #: (`clip_taxonomy.USE_WHEN`)로 떨어진다.
+    use_when: Mapped[Optional[str]] = mapped_column(Text)
+    #: 자동 감정 선택(emotion)인가, 사용자가 누르는 지정 행동(special)인가. 비어 있으면 이름으로
+    #: 코드가 판정한다(`clip_taxonomy.mode`). idle·speaking 은 이름으로 늘 구조 부품이다.
+    pick_role: Mapped[Optional[str]] = mapped_column(String(20))
     status: Mapped[str] = mapped_column(
         String(20), nullable=False, default=ClipStatus.DRAFT, server_default=ClipStatus.DRAFT
     )

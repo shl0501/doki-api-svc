@@ -25,6 +25,11 @@ jobs:
   # 멱등(원본 key 로 판정)이라 매 배포 실행이 안전하다.
   - name: content-media
     command: ["python", "-m", "scripts.load_content_media"]
+  # 통화 영상 세트(감정 51편 등). image-pipeline 이 만든 묶음(data/call_clips.json +
+  # data/call_clip_uploads)을 S3 에 올리고 클립·슬롯·트리거를 등록한다. 세트가 live 가 되면
+  # 같은 단계의 옛 세대 대기·반응 클립을 내린다(말하기·행동 버튼은 남긴다). 멱등.
+  - name: call-clips
+    command: ["python", "-m", "scripts.load_call_clips"]
   # 성인 등급 지정(App Store 1.1.4 대응). 캐릭터 4명(박세라·한소민·정다은·서지안)
   # 통째 + 이서연·이하은의 몇 편을 ADULT 로 표시한다. UPDATE 만 하는 멱등 잡이고,
   # seed 는 audience_rating 을 만지지 않으므로 서로 되돌리지 않는다.

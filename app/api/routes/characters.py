@@ -488,10 +488,10 @@ async def pick_followup_clip(
     seen: set[str] = set()
     for c in [*data["reaction"], *data["followup"], *data["action"]]:
         key = c["clip_key"]
-        if key in seen or clip_taxonomy.mode(key) != "emotion":
+        if key in seen or clip_taxonomy.clip_mode(key, c.get("pick_role")) != "emotion":
             continue
         seen.add(key)
-        pool.append({**c, "use_when": clip_taxonomy.use_when(key)})
+        pool.append({**c, "use_when": clip_taxonomy.clip_use_when(key, c.get("use_when"))})
 
     # 맥락은 **유저의 직전 한 마디 + 캐릭터가 방금 한 말** 두 줄이면 된다.
     #
@@ -616,7 +616,7 @@ async def special_clips(
     seen: set[str] = set()
     for clip, file_store in clip_rows:
         key = clip.clip_key
-        if key in seen or clip_taxonomy.mode(key) != "special":
+        if key in seen or clip_taxonomy.clip_mode(key, clip.pick_role) != "special":
             continue
         slots = [
             slot

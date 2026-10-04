@@ -676,6 +676,8 @@ CREATE TABLE character_clip (
 	title VARCHAR(200),
 	description TEXT,
 	mood VARCHAR(20),
+	use_when TEXT,
+	pick_role VARCHAR(20),
 	status VARCHAR(20) DEFAULT 'draft' NOT NULL,
 	access_tier VARCHAR(20) DEFAULT 'free' NOT NULL,
 	audience_rating VARCHAR(10) DEFAULT 'ALL' NOT NULL,

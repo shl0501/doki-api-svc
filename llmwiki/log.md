@@ -433,3 +433,10 @@ LLM maintenance session의 연속성 기준이다. 최근 entry만 유지하고 
 - 107로 패널에 `locale` 을, 108로 `character_profile_card` 를, 109로 윤채린과 단계 세 개를 넣었다. 윤채린은 내린 채다.
 - `GET /characters/{id}` 가 `locale` 쿼리와 프로필 카드 항목·`tmi_items`·`content_locale` 을 낸다.
 - 배포 잡의 `scripts.load_stage_intro_panels` 가 `data/approved_stage_stories.json` 과 `data/character_profile_cards.json` 을 적재한다. 영어·일본어 번역문은 아직 없다.
+
+## 2026-10-04 — Call Clip Sets via Deploy Job
+
+- 사용자 지시를 [raw source](raw/2026-10-04-call-clip-sets-via-deploy-job.md)에 기록하고 [ADR-0030](decisions/ADR-0030-call-clip-sets-via-deploy-job.md)으로 합성했다.
+- 배포 잡 `call-clips`(`scripts/load_call_clips.py`)와 빈 목록 `data/call_clips.json` 을 더했다. 이미지에 묶음을 싣는다.
+- 감정 분류에 새 감정 20종과 강한 버전 3종을 더하고, 변형 번호를 떼게 했다. 실패 때 보수 규칙에도 새 이름을 더했다.
+- 110으로 `character_clip.use_when`·`pick_role` 을 더했다. 세트·캐릭터마다 다른 선택 문구와 역할을 클립 행에 두고, 비면 코드의 공용 판정으로 떨어진다.

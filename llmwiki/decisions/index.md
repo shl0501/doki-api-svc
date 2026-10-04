@@ -47,4 +47,5 @@ backend2의 장기 아키텍처·제품 결정 기록(ADR)이다. 각 줄 설명
 - [ADR-0027 Service Name Separation and Declared AI Processor Disclosure](ADR-0027-legal-ai-processor-disclosure.md) — 약관이 서비스 이름(Ping)을 회사명과 나눠 적고, 개인정보처리방침의 AI 처리업체 목록을 이 서비스의 호출 설정이 아니라 실제로 이용자 데이터를 받는 업체의 선언 목록에서 렌더링하는 결정이다.
 
 - [ADR-0028 Interactive Stage Prelude and In-person Arrival](ADR-0028-interactive-stage-story.md) — 만남 전 선택·연락·도착을 패널로 표현하고 기존 단계 식별자와 진행·정산을 보존하는 계약이다.
+- [ADR-0030 Call Clip Sets via Repository Bundle and Deploy Job](ADR-0030-call-clip-sets-via-deploy-job.md) — 생성한 통화 영상 세트를 레포 묶음과 배포 잡으로 등록하고, 세대로 구분해 공개 시 옛 세트를 내리며, 감정 51편 이름을 분류에 더하는 결정이다.
 - [ADR-0029 Character Profile Card and Content Locale for Authored Content](ADR-0029-character-profile-card-and-content-locale.md) — 언어별 프로필 카드 표와 단계별로 열리는 TMI, 패널의 언어 축과 한국어 폴백, 윤채린을 내린 채로 등록하는 결정이다.
