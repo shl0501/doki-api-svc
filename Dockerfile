@@ -30,6 +30,8 @@ COPY data/stage_intro_uploads ./data/stage_intro_uploads
 COPY data/approved_stage_stories.json data/character_profile_cards.json ./data/
 # 쇼츠·게시물 신규 원본/썸네일 — content-media 잡이 DB 행보다 먼저 S3에 멱등 업로드한다.
 COPY data/content_media_uploads ./data/content_media_uploads
+# 새 대표 사진 — profile-photos 잡이 S3 에 올리고 가리킨다(내용 해시 키, 멱등).
+COPY data/profile_photo_uploads ./data/profile_photo_uploads
 EXPOSE 8000 8001
 
 # alembic은 여기서 돌지 않는다 — 컨테이너가 뜰 때마다 DDL이 돌면 replica가 둘 이상일 때

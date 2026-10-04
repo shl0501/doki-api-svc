@@ -15,6 +15,11 @@ App Store 1.1.4 대응의 **교체** 축이다. 성인 등급(set_audience_flags
 이 잡은 표에 있는 것만 쓰고, 지운 줄은 더 이상 건드리지 않을 뿐이다
 (set_audience_flags 의 RESTORED_* 와 같은 함정이다).
 
+새 그림은 `data/profile_photo_uploads/<캐릭터 id>-<md5>.<확장자>` 에 넣는다. 이 잡이 먼저
+`api-svc/characters/<id>/profile/<md5>/original.<확장자>` 로 S3 에 올리고(내용 해시 키, 멱등),
+그 키의 media·file_store 가 없으면 만든 뒤 아래 표대로 가리킨다. 표의 키 조각은 그 md5 다.
+대표 사진 행이 아직 없는 캐릭터(새로 등록한 캐릭터)는 행을 새로 만든다.
+
 실행:
   uv run python -m scripts.set_profile_photos [--dry-run]
 """
@@ -22,13 +27,18 @@ App Store 1.1.4 대응의 **교체** 축이다. 성인 등급(set_audience_flags
 from __future__ import annotations
 
 import argparse
+from pathlib import Path
 
-from sqlalchemy import create_engine, select, update
+from sqlalchemy import create_engine, insert, select, update
 
 from app.config import get_settings
 from app.models.character.character import Character
 from app.models.character.character_media import CharacterMedia, ProfileUsage
 from app.models.media.file_store import FileStore
+from app.models.media.media import Media
+
+UPLOAD_DIR = Path(__file__).resolve().parents[1] / "data" / "profile_photo_uploads"
+CONTENT_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
 
 #: 캐릭터 이름 -> 대표 사진으로 쓸 자산의 키 조각(경로의 UUID).
 #:
@@ -39,13 +49,41 @@ from app.models.media.file_store import FileStore
 #: 가리키므로 자산을 새로 올리지 않는다.
 PROFILE_PHOTOS = {
     "서지안": "1679276ff5b24399bc4684c17d0f8f76",
+    # 윤채린(2026-10-04): 첫 대표 사진. 사용자가 지정한 무대 의상 상반신 사진이다.
+    # 캐릭터는 아직 비공개(is_active=false)라 목록에는 켤 때 함께 나온다.
+    "윤채린": "77c295baa2cd797a92dcf0a8814463fc",
 }
+
+
+def upload_new_photos(*, dry_run: bool) -> dict[str, tuple[str, int]]:
+    """새 그림을 S3 에 올린다. 돌려주는 값: md5 -> (S3 키, 바이트 수)."""
+    from app.services.storage import s3
+
+    uploaded: dict[str, tuple[str, int]] = {}
+    if not UPLOAD_DIR.is_dir():
+        return uploaded
+    for path in sorted(UPLOAD_DIR.iterdir()):
+        content_type = CONTENT_TYPES.get(path.suffix.lower())
+        if content_type is None:
+            continue
+        character_id, digest = path.stem.split("-", 1)
+        key = s3.service_key("characters", character_id, "profile", digest, f"original{path.suffix.lower()}")
+        uploaded[digest] = (key, path.stat().st_size)
+        if s3.exists(key):
+            print(f"skip upload(이미 있음): {key}")
+            continue
+        print(f"upload: {key} ({path.stat().st_size // 1024}KB)")
+        if not dry_run:
+            s3.put_bytes(key=key, content=path.read_bytes(), content_type=content_type)
+    return uploaded
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dry-run", action="store_true", help="쓰지 않고 무엇을 할지 출력만 한다")
     args = parser.parse_args(argv)
+
+    uploaded = upload_new_photos(dry_run=args.dry_run)
 
     engine = create_engine(get_settings().database_url_sync, pool_pre_ping=True)
     with engine.begin() as conn:
@@ -63,6 +101,18 @@ def main(argv: list[str] | None = None) -> int:
                 .where(FileStore.key.contains(key_part))
                 .limit(1)
             ).scalar_one_or_none()
+            if media_id is None and key_part in uploaded:
+                # 이 잡이 방금(또는 예전에) 올린 새 그림. 행이 없으면 만든다.
+                key, size = uploaded[key_part]
+                print(f"{name}: 새 그림 등록 {key}")
+                if args.dry_run:
+                    continue
+                media_id = conn.execute(
+                    insert(Media).values(media_type="image", status="ready").returning(Media.id)
+                ).scalar_one()
+                conn.execute(insert(FileStore).values(
+                    media_id=media_id, variant_type="original", key=key, size_byte=size
+                ))
             if media_id is None:
                 # 캐릭터는 있는데 그림이 없다 = 이 환경의 자산이 어긋났다. 조용히
                 # 넘기면 선정적인 예전 사진이 그대로 남는다.
@@ -75,10 +125,14 @@ def main(argv: list[str] | None = None) -> int:
                 )
             ).scalars().all()
             if not current:
-                raise SystemExit(
-                    f"{name}(id={character_id}): profile_photo 행이 없다 — "
-                    "바꿀 대상이 없으니 사진이 그대로 남는다"
-                )
+                # 새로 등록한 캐릭터라 대표 사진 자리가 아직 없다. 하나 만든다.
+                print(f"character {character_id} {name}: profile_photo 행 생성 -> media {media_id}")
+                if not args.dry_run:
+                    conn.execute(insert(CharacterMedia).values(
+                        character_id=character_id, media_id=media_id,
+                        usage_type=ProfileUsage.PROFILE_PHOTO, content_order=0,
+                    ))
+                continue
             if len(current) > 1:
                 # 프로필 슬롯이 여럿이면 어느 것이 보일지는 content_order 가 정한다.
                 # 전부 같은 그림으로 맞추면 어느 쪽이 뽑혀도 결과가 같다.
