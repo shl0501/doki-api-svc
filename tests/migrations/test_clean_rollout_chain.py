@@ -254,7 +254,9 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     # 클립마다 고르는 문구·역할을 둔다(세트·캐릭터마다 다르다).
     pick_guide = _migration("110_clip_pick_guide.py")
     assert pick_guide["down_revision"] == chaerin["revision"]
-    assert _heads() == [pick_guide["revision"]]
+    show_chaerin = _migration("111_dev_show_yoon_chaerin.py")
+    assert show_chaerin["down_revision"] == pick_guide["revision"]
+    assert _heads() == [show_chaerin["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 
