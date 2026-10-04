@@ -11,7 +11,7 @@ def test_explore_and_stage_preview_are_created_and_repeatable(migration_db, monk
 
     _upgrade("head")
     with psycopg.connect(migration_db) as c:
-        c.execute("INSERT INTO character(id,name,handle,character_uid) VALUES (9,'윤채린','yoon-chaerin',gen_random_uuid())")
+        c.execute("INSERT INTO character(id,name,handle,character_uid) VALUES (9,'남규리','yoon-chaerin',gen_random_uuid())")
         c.execute("INSERT INTO character_stage(id,character_id,stage_no,stage_uid,mode,entry_relationship_stage,turn_limit) "
                   "VALUES (91,9,1,gen_random_uuid(),'MISSION','STRANGER',10)")
     stored: dict[str, int] = {}
@@ -22,8 +22,8 @@ def test_explore_and_stage_preview_are_created_and_repeatable(migration_db, monk
         assert job.main([]) == 0
 
     digest = "899ad235df9b3c43548149e0bef048b6"
-    assert sorted(stored) == [f"api-svc/characters/9/profile/{digest}/original.mp4",
-                              f"api-svc/characters/9/profile/{digest}/standard.mp4"]
+    assert {f"api-svc/characters/9/profile/{digest}/original.mp4",
+            f"api-svc/characters/9/profile/{digest}/standard.mp4"} <= set(stored)
     rows = _rows(migration_db,
         "SELECT cm.usage_type, cm.character_stage_id, f.variant_type FROM character_media cm "
         "JOIN file_store f ON f.media_id = cm.media_id ORDER BY cm.usage_type, f.variant_type")
@@ -46,3 +46,22 @@ def test_missing_character_is_skipped(migration_db, monkeypatch):
     monkeypatch.setattr(s3, "exists", lambda key: True)
     assert job.main([]) == 0
     assert _rows(migration_db, "SELECT id FROM character_media") == []
+
+
+def test_existing_explore_video_is_repointed_not_duplicated(migration_db, monkeypatch):
+    from app.services.storage import s3
+    from scripts import load_character_media as job
+
+    _upgrade("head")
+    with psycopg.connect(migration_db) as c:
+        c.execute("INSERT INTO character(id,name,handle,character_uid) VALUES (2,'이서연','lee-seoyeon',gen_random_uuid())")
+        c.execute("INSERT INTO media(id,media_type,status) VALUES (700,'video','ready')")
+        c.execute("INSERT INTO file_store(media_id,variant_type,key,size_byte) VALUES (700,'original','api-svc/characters/2/profile/old/original.mp4',1)")
+        c.execute("INSERT INTO character_media(character_id,media_id,usage_type,content_order) VALUES (2,700,'explore_video',0)")
+    monkeypatch.setattr(s3, "exists", lambda key: False)
+    monkeypatch.setattr(s3, "put_bytes", lambda *, key, content, content_type: key)
+    assert job.main([]) == 0
+    rows = _rows(migration_db,
+        "SELECT f.key FROM character_media cm JOIN file_store f ON f.media_id = cm.media_id AND f.variant_type='original' "
+        "WHERE cm.character_id = 2 AND cm.usage_type = 'explore_video'")
+    assert rows == [{"key": "api-svc/characters/2/profile/d593f93d30323a5e6b6fbd5ac71b2b06/original.mp4"}]

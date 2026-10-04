@@ -4,7 +4,7 @@ import psycopg
 
 from tests.migrations.conftest import _rows, _upgrade
 
-CHAERIN_KEY = "77c295baa2cd797a92dcf0a8814463fc"
+CHAERIN_KEY = "6ee7a3f6a8e01fec61f0e3f0ae245212"
 
 
 def test_new_photo_is_uploaded_registered_and_linked(migration_db, monkeypatch):
@@ -21,7 +21,7 @@ def test_new_photo_is_uploaded_registered_and_linked(migration_db, monkeypatch):
                   "(801,'original','api-svc/characters/8/stage/1679276ff5b24399bc4684c17d0f8f76/original.png',1)")
         c.execute("INSERT INTO character_media(character_id,media_id,usage_type,content_order) VALUES (8,800,'profile_photo',0)")
         # 윤채린: 대표 사진 자리가 없다
-        c.execute("INSERT INTO character(id,name,handle,character_uid,is_active) VALUES (9,'윤채린','yoon-chaerin',gen_random_uuid(),false)")
+        c.execute("INSERT INTO character(id,name,handle,character_uid,is_active) VALUES (9,'남규리','yoon-chaerin',gen_random_uuid(),false)")
 
     stored: dict[str, int] = {}
     monkeypatch.setattr(s3, "exists", lambda key: key in stored)
@@ -31,7 +31,8 @@ def test_new_photo_is_uploaded_registered_and_linked(migration_db, monkeypatch):
         assert job.main([]) == 0
 
     key = f"api-svc/characters/9/profile/{CHAERIN_KEY}/original.png"
-    assert list(stored) == [key]
+    # 예전 그림(77c295ba…)도 폴더에 남아 있어 함께 올라간다. 가리키는 것은 새 그림이다.
+    assert key in stored
     linked = _rows(migration_db,
         "SELECT cm.character_id, cm.content_order, f.key FROM character_media cm "
         "JOIN file_store f ON f.media_id = cm.media_id AND f.variant_type='original' "

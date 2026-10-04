@@ -256,7 +256,11 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     assert pick_guide["down_revision"] == chaerin["revision"]
     show_chaerin = _migration("111_dev_show_yoon_chaerin.py")
     assert show_chaerin["down_revision"] == pick_guide["revision"]
-    assert _heads() == [show_chaerin["revision"]]
+    rename = _migration("112_rename_chaerin_to_gyuri.py")
+    assert rename["down_revision"] == show_chaerin["revision"]
+    hide = _migration("113_hide_yui_and_daeun.py")
+    assert hide["down_revision"] == rename["revision"]
+    assert _heads() == [hide["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

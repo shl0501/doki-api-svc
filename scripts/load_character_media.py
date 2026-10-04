@@ -36,9 +36,17 @@ VARIANTS = ("original", "standard")
 
 #: (캐릭터 이름, 자리, 단계 번호 또는 None, 업로드 폴더 이름)
 ENTRIES: list[tuple[str, str, int | None, str]] = [
-    # 윤채린(2026-10-05): 팬사인회 장면. 사용자가 1단계 영상이자 대표 영상으로 지정했다.
-    ("윤채린", ProfileUsage.EXPLORE_VIDEO, None, "9-899ad235df9b3c43548149e0bef048b6"),
-    ("윤채린", ProfileUsage.STAGE_PREVIEW, 1, "9-899ad235df9b3c43548149e0bef048b6"),
+    # 남규리(구 윤채린, 2026-10-05): 팬사인회 장면. 사용자가 1단계 영상이자 대표 영상으로 지정했다.
+    ("남규리", ProfileUsage.EXPLORE_VIDEO, None, "9-899ad235df9b3c43548149e0bef048b6"),
+    ("남규리", ProfileUsage.STAGE_PREVIEW, 1, "9-899ad235df9b3c43548149e0bef048b6"),
+    # 2026-10-05 사용자 지정: 2단계 프로필 영상.
+    ("남규리", ProfileUsage.STAGE_PREVIEW, 2, "9-67757b74436c7a311c91fbb3f6ed1100"),
+    # 2026-10-05 사용자 지정: 3단계 프로필 영상.
+    ("남규리", ProfileUsage.STAGE_PREVIEW, 3, "9-b2a29095c1103a09bbb8fb88ae743c12"),
+    # 2026-10-05 사용자 교체: 탐색(스와이프) 대표 영상. 6초 카페 장면들이다.
+    ("이서연", ProfileUsage.EXPLORE_VIDEO, None, "2-d593f93d30323a5e6b6fbd5ac71b2b06"),
+    ("이하은", ProfileUsage.EXPLORE_VIDEO, None, "5-7f0391b2c315834003ed7c8820ecfaba"),
+    ("한소민", ProfileUsage.EXPLORE_VIDEO, None, "6-298ea3ce19c204c71beea6f8483333dc"),
 ]
 
 
