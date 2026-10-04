@@ -40,6 +40,10 @@ jobs:
   # 파일 키로 자산을 찾아 character_media 를 다시 가리키는 UPDATE 만 하는 멱등 잡.
   - name: profile-photos
     command: ["python", "-m", "scripts.set_profile_photos"]
+  # 캐릭터 탐색 대표 영상·단계 미리보기 영상. data/character_media_uploads 의 영상을 S3 에
+  # 올리고(내용 해시 키) character_media 자리를 만들거나 다시 가리킨다. 멱등.
+  - name: character-media
+    command: ["python", "-m", "scripts.load_character_media"]
 
 roles:
   - name: api

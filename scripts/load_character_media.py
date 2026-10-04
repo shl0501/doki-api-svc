@@ -1,0 +1,121 @@
+"""캐릭터 프로필 영상(탐색 대표 영상·단계 미리보기 등)을 올리고 자리에 연결한다 — 배포 잡(character-media)용.
+
+새 캐릭터의 탐색 영상·단계 영상을 dev 에 넣을 길이 없었다. 어드민(backoffice)은 배포되어 있지
+않고 dev DB·버킷에는 직접 쓸 수 없다. 숏츠·대표 사진과 같은 방식으로 레포에 파일을 넣고
+이 잡이 올린다.
+
+파일: data/character_media_uploads/<캐릭터 id>-<md5>/original.mp4 (+ standard.mp4)
+  → S3 api-svc/characters/<id>/profile/<md5>/<variant>.mp4 (내용 해시 키, 멱등)
+  md5 는 사용자가 준 원본 파일의 해시다.
+
+아래 ENTRIES 한 줄이 (캐릭터, 자리, 단계) 하나다. 그 자리에 행이 없으면 만들고, 있으면 이
+그림을 가리키게 바꾼다. 여러 행이 있으면 전부 같은 그림으로 맞춘다(대표 사진 잡과 같은 규칙).
+그 환경에 캐릭터나 단계가 없으면 건너뛴다. 되돌리려면 줄을 지우는 게 아니라 예전 키로 바꾼다.
+
+실행:
+  uv run python -m scripts.load_character_media [--dry-run]
+"""
+
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+
+from sqlalchemy import create_engine, insert, select, update
+
+from app.config import get_settings
+from app.models.character.character import Character
+from app.models.character.character_media import CharacterMedia, ProfileUsage
+from app.models.character.character_stage import CharacterStage
+from app.models.media.file_store import FileStore
+from app.models.media.media import Media
+
+UPLOAD_DIR = Path(__file__).resolve().parents[1] / "data" / "character_media_uploads"
+#: 재생 화면이 고르는 순서대로. standard 는 탐색 카드가 가볍게 받는 압축본이다.
+VARIANTS = ("original", "standard")
+
+#: (캐릭터 이름, 자리, 단계 번호 또는 None, 업로드 폴더 이름)
+ENTRIES: list[tuple[str, str, int | None, str]] = [
+    # 윤채린(2026-10-05): 팬사인회 장면. 사용자가 1단계 영상이자 대표 영상으로 지정했다.
+    ("윤채린", ProfileUsage.EXPLORE_VIDEO, None, "9-899ad235df9b3c43548149e0bef048b6"),
+    ("윤채린", ProfileUsage.STAGE_PREVIEW, 1, "9-899ad235df9b3c43548149e0bef048b6"),
+]
+
+
+def upload(folder: str, *, dry_run: bool) -> dict[str, tuple[str, int]]:
+    """폴더의 영상을 올린다. 돌려주는 값: variant -> (S3 키, 바이트 수)."""
+    from app.services.storage import s3
+
+    character_id, digest = folder.split("-", 1)
+    files: dict[str, tuple[str, int]] = {}
+    for variant in VARIANTS:
+        path = UPLOAD_DIR / folder / f"{variant}.mp4"
+        key = s3.service_key("characters", character_id, "profile", digest, f"{variant}.mp4")
+        if s3.exists(key):
+            size = path.stat().st_size if path.exists() else 0
+            files[variant] = (key, size)
+            continue
+        if not path.exists():
+            if variant == "original":
+                raise SystemExit(f"원본이 레포에도 S3 에도 없다: {path}")
+            continue
+        files[variant] = (key, path.stat().st_size)
+        print(f"upload: {key} ({path.stat().st_size // 1024}KB)")
+        if not dry_run:
+            s3.put_bytes(key=key, content=path.read_bytes(), content_type="video/mp4")
+    return files
+
+
+def ensure_media(conn, files: dict[str, tuple[str, int]], *, dry_run: bool) -> int | None:
+    original_key = files["original"][0]
+    media_id = conn.execute(select(FileStore.media_id).where(FileStore.key == original_key)).scalar_one_or_none()
+    if media_id is not None or dry_run:
+        return media_id
+    media_id = conn.execute(insert(Media).values(media_type="video", status="ready").returning(Media.id)).scalar_one()
+    for variant, (key, size) in files.items():
+        conn.execute(insert(FileStore).values(media_id=media_id, variant_type=variant, key=key, size_byte=size))
+    return media_id
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--dry-run", action="store_true", help="쓰지 않고 무엇을 할지 출력만 한다")
+    args = parser.parse_args(argv)
+
+    uploaded = {folder: upload(folder, dry_run=args.dry_run) for folder in {e[3] for e in ENTRIES}}
+
+    engine = create_engine(get_settings().database_url_sync, pool_pre_ping=True)
+    with engine.begin() as conn:
+        for name, usage, stage_no, folder in ENTRIES:
+            character_id = conn.execute(select(Character.id).where(Character.name == name)).scalar_one_or_none()
+            if character_id is None:
+                print(f"skip: 캐릭터 없음 — {name}")
+                continue
+            stage_id = None
+            if stage_no is not None:
+                stage_id = conn.execute(select(CharacterStage.id).where(
+                    CharacterStage.character_id == character_id, CharacterStage.stage_no == stage_no
+                )).scalar_one_or_none()
+                if stage_id is None:
+                    print(f"skip: {name} {stage_no}단계 없음")
+                    continue
+            media_id = ensure_media(conn, uploaded[folder], dry_run=args.dry_run)
+            where = [CharacterMedia.character_id == character_id, CharacterMedia.usage_type == usage]
+            where.append(CharacterMedia.character_stage_id == stage_id if stage_id is not None
+                         else CharacterMedia.character_stage_id.is_(None))
+            current = conn.execute(select(CharacterMedia.media_id).where(*where)).scalars().all()
+            print(f"character {character_id} {name} {usage}{f' s{stage_no}' if stage_no else ''}: {current or '없음'} -> {media_id or '(새 media)'}")
+            if args.dry_run:
+                continue
+            if current:
+                conn.execute(update(CharacterMedia).where(*where).values(media_id=media_id))
+            else:
+                conn.execute(insert(CharacterMedia).values(
+                    character_id=character_id, media_id=media_id, usage_type=usage,
+                    character_stage_id=stage_id, content_order=stage_no if stage_no is not None else 0,
+                ))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

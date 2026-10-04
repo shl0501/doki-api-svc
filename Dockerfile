@@ -32,6 +32,8 @@ COPY data/approved_stage_stories.json data/character_profile_cards.json ./data/
 COPY data/content_media_uploads ./data/content_media_uploads
 # 새 대표 사진 — profile-photos 잡이 S3 에 올리고 가리킨다(내용 해시 키, 멱등).
 COPY data/profile_photo_uploads ./data/profile_photo_uploads
+# 캐릭터 탐색·단계 영상 — character-media 잡이 S3 에 올리고 자리에 연결한다.
+COPY data/character_media_uploads ./data/character_media_uploads
 # 통화 영상 세트 — call-clips 잡이 S3 에 올리고 DB 에 등록한다(scripts/load_call_clips.py).
 COPY data/call_clips.json ./data/call_clips.json
 COPY data/call_clip_uploads ./data/call_clip_uploads

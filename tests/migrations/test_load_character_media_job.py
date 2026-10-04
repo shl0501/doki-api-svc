@@ -1,0 +1,48 @@
+"""캐릭터 영상 잡 — 영상 두 벌을 올리고, 대표 영상·단계 영상 자리를 만들거나 다시 가리킨다."""
+
+import psycopg
+
+from tests.migrations.conftest import _rows, _upgrade
+
+
+def test_explore_and_stage_preview_are_created_and_repeatable(migration_db, monkeypatch):
+    from app.services.storage import s3
+    from scripts import load_character_media as job
+
+    _upgrade("head")
+    with psycopg.connect(migration_db) as c:
+        c.execute("INSERT INTO character(id,name,handle,character_uid) VALUES (9,'윤채린','yoon-chaerin',gen_random_uuid())")
+        c.execute("INSERT INTO character_stage(id,character_id,stage_no,stage_uid,mode,entry_relationship_stage,turn_limit) "
+                  "VALUES (91,9,1,gen_random_uuid(),'MISSION','STRANGER',10)")
+    stored: dict[str, int] = {}
+    monkeypatch.setattr(s3, "exists", lambda key: key in stored)
+    monkeypatch.setattr(s3, "put_bytes", lambda *, key, content, content_type: stored.setdefault(key, len(content)) and key)
+
+    for _ in range(2):
+        assert job.main([]) == 0
+
+    digest = "899ad235df9b3c43548149e0bef048b6"
+    assert sorted(stored) == [f"api-svc/characters/9/profile/{digest}/original.mp4",
+                              f"api-svc/characters/9/profile/{digest}/standard.mp4"]
+    rows = _rows(migration_db,
+        "SELECT cm.usage_type, cm.character_stage_id, f.variant_type FROM character_media cm "
+        "JOIN file_store f ON f.media_id = cm.media_id ORDER BY cm.usage_type, f.variant_type")
+    assert rows == [
+        {"usage_type": "explore_video", "character_stage_id": None, "variant_type": "original"},
+        {"usage_type": "explore_video", "character_stage_id": None, "variant_type": "standard"},
+        {"usage_type": "stage_preview", "character_stage_id": 91, "variant_type": "original"},
+        {"usage_type": "stage_preview", "character_stage_id": 91, "variant_type": "standard"},
+    ]
+    # 두 자리가 같은 영상 하나를 가리킨다
+    assert _rows(migration_db, "SELECT count(DISTINCT media_id) AS n FROM character_media")[0]["n"] == 1
+    assert _rows(migration_db, "SELECT media_type FROM media")[0]["media_type"] == "video"
+
+
+def test_missing_character_is_skipped(migration_db, monkeypatch):
+    from app.services.storage import s3
+    from scripts import load_character_media as job
+
+    _upgrade("head")
+    monkeypatch.setattr(s3, "exists", lambda key: True)
+    assert job.main([]) == 0
+    assert _rows(migration_db, "SELECT id FROM character_media") == []
