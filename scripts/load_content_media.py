@@ -313,6 +313,12 @@ def main(argv: list[str] | None = None) -> int:
                     GalleryMedia.__table__.insert(),
                     [{"gallery_id": gallery_id, "media_id": media_id, "content_order": 0}],
                 )
+    # 잠긴 사람에게 줄 흐린 미리보기. 새로 넣은 것뿐 아니라 시드로 들어온 기존 미디어도
+    # 여기서 한 번에 채운다 — 이미 만든 것은 건너뛴다. 실패해도 콘텐츠 적재는 되돌리지 않는다.
+    from scripts.make_blurred_thumbs import run as make_blurred_thumbs
+
+    with engine.begin() as conn:
+        make_blurred_thumbs(conn, dry_run=args.dry_run)
     return 0
 
 

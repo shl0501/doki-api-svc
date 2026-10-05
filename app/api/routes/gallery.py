@@ -18,6 +18,7 @@ from app.services.gallery import (
     unlike_gallery,
 )
 from app.services.gallery.service import media_ids_in_order
+from app.services.media.blur import blurred_thumb_urls
 from app.services.character.relationship import GIRLFRIEND_STAGE, get_stage
 from app.services.credit.commerce import member_shorts_entitlements, primary_shorts_offers
 from app.services.content_access import (
@@ -56,6 +57,9 @@ async def list_gallery(
     liked = await liked_gallery_ids(db, member_id, [g.id for g in rows]) if member_id else set()
     entry_map = await media_entries_for_galleries(db, [g.id for g in rows])
     thumb_map = await media_thumb_urls_for_galleries(db, [g.id for g in rows])
+    blurred = await blurred_thumb_urls(
+        db, [m for g in rows for m in media_ids_in_order(g)]
+    )
 
     # "너에게만" — 같은 미디어의 숏츠가 유료인 글. 두 문을 다 지나야 열린다:
     # 여자친구 단계(탭이 열린다) + 크레딧 구매(그 글이 열린다). 구매 기록은 숏츠 것을 쓴다.
@@ -96,10 +100,17 @@ async def list_gallery(
                     else [u for u, _ in entry_map.get(g.id, [])]
                 ),
                 media_types=[t for _, t in entry_map.get(g.id, [])],
-                # 탭이 닫힌 사람(여자친구 전)에게는 미리보기도 주지 않는다. 여자친구인데 아직
-                # 안 산 글은 미리보기까지 준다 — 무엇을 사는지는 보여야 한다.
+                # 탭이 닫힌 사람(여자친구 전)에게는 미리보기도 주지 않는다. 못 여는 글(성인 인증
+                # 전·여자친구인데 아직 안 산 글)은 **흐린 사본**만 준다 — 무엇이 있는지는 보이되
+                # 원본 썸네일(사진 글은 원본 그림 자체)이 새지 않게. 흐린 사본이 없는 장은 뺀다.
                 thumb_urls=(
-                    [] if twin is not None and not is_girlfriend else thumb_map.get(g.id, [])
+                    []
+                    if twin is not None and not is_girlfriend
+                    else [
+                        blurred[m] for m in media_ids_in_order(g) if m in blurred
+                    ]
+                    if locked or adult_locked
+                    else thumb_map.get(g.id, [])
                 ),
                 like_count=like_counts.get(g.id, 0),
                 liked=g.id in liked,

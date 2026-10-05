@@ -8,6 +8,7 @@ from app.api.schemas.shorts import LikeResponse, ShortsItem, ShortsListResponse
 from app.db.session import get_db
 from app.models.media.access_tier import ContentAccessTier
 from app.services import moderation
+from app.services.media.blur import blurred_thumb_urls
 from app.services.member import guest_limits
 from app.services.character.profile_photo import profile_photo_urls
 from app.services.common.cursor import decode_cursor
@@ -68,6 +69,7 @@ async def list_shorts(
     media_ids = [s.media_id for s in rows]
     urls = await shorts_video_urls(db, media_ids)
     thumbs = await shorts_thumbnail_urls(db, media_ids)
+    blurred = await blurred_thumb_urls(db, media_ids)
     variants = await shorts_variant_urls(db, media_ids)
     kinds = await shorts_media_types(db, media_ids)
     sizes = await shorts_dimensions(db, media_ids)
@@ -96,6 +98,11 @@ async def list_shorts(
             return False
         return s.access_tier != ContentAccessTier.PAID or s.id in entitled
 
+    def preview(s: Shorts) -> str | None:
+        # 못 보는 편(성인 인증 전·유료 미구매)에는 흐린 사본만 준다. 흐린 사본이 없으면
+        # 아무것도 안 준다 — 원본 썸네일로 떨어지면 인증·구매 없이 원본이 보인다.
+        return thumbs.get(s.media_id) if playable(s) else blurred.get(s.media_id)
+
     items = [
         ShortsItem(
             id=s.id,
@@ -109,7 +116,7 @@ async def list_shorts(
             media_id=s.media_id,
             media_type=kinds.get(s.media_id, "video"),
             video_url=urls.get(s.media_id) if playable(s) else None,
-            thumbnail_url=thumbs.get(s.media_id),
+            thumbnail_url=preview(s),
             variants=variants.get(s.media_id, {}) if playable(s) else {},
             width=(sizes.get(s.media_id) or (None, None))[0],
             height=(sizes.get(s.media_id) or (None, None))[1],

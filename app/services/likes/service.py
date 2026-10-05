@@ -16,7 +16,11 @@ from app.models.media.media import Media
 from app.models.shorts.shorts import Shorts
 from app.models.shorts.shorts_like import ShortsLike
 from app.models.character.character import Character
+from app.models.media.access_tier import ContentAccessTier
 from app.services.content_access import audience_filter, item_audience_filter
+from app.services.credit.commerce import member_shorts_entitlements
+from app.services.gallery.service import exclusive_shorts_for_galleries
+from app.services.media.blur import blurred_thumb_urls
 from app.services.storage import s3 as storage
 
 # 목록은 작은 그림이 여러 개 깔리는 자리다. 원본 대신 축소본을 쓴다.
@@ -62,13 +66,23 @@ async def liked_shorts(
         )
     )
     previews = await _preview_urls(db, [s.media_id for s in rows])
+    # 좋아요는 잠긴 편에도 누를 수 있다. 아직 안 산 유료 편은 흐린 사본만 보여 준다 —
+    # 원본 미리보기를 주면 MY 탭이 구매를 건너뛰는 문이 된다.
+    paid = [s for s in rows if s.access_tier == ContentAccessTier.PAID]
+    entitled = await member_shorts_entitlements(
+        db, member_id=member_id, shorts_ids=[s.id for s in paid]
+    )
+    locked = {s.id for s in paid if s.id not in entitled}
+    blurred = await blurred_thumb_urls(db, [s.media_id for s in rows if s.id in locked])
     return [
         {
             "id": s.id,
             "character_id": s.character_id,
             "character_name": s.character.name if s.character else None,
             "caption": s.caption,
-            "thumb_url": previews.get(s.media_id),
+            "thumb_url": (
+                blurred.get(s.media_id) if s.id in locked else previews.get(s.media_id)
+            ),
         }
         for s in rows
     ]
@@ -131,8 +145,29 @@ async def liked_gallery_media(
             if current is None or score < current[0]:
                 fulls[media_id] = (score, url)
 
+    # "너에게만" 글(짝 숏츠가 유료)은 산 사람에게만 원본을 준다. 안 산 글은 흐린 사본만,
+    # 크게 볼 주소는 비운다(목록 `/gallery` 와 같은 문).
+    picked = order[:limit]
+    exclusive = await exclusive_shorts_for_galleries(db, list({g for g, _, _ in picked}))
+    entitled = await member_shorts_entitlements(
+        db, member_id=member_id, shorts_ids=[s.id for s in exclusive.values()]
+    )
+    locked = {g for g, twin in exclusive.items() if twin.id not in entitled}
+    blurred = await blurred_thumb_urls(db, [m for g, _, m in picked if g in locked])
+
     items = []
-    for gallery_id, character_id, media_id in order[:limit]:
+    for gallery_id, character_id, media_id in picked:
+        if gallery_id in locked:
+            items.append(
+                {
+                    "gallery_id": gallery_id,
+                    "character_id": character_id,
+                    "is_video": kinds.get(media_id, False),
+                    "thumb_url": blurred.get(media_id),
+                    "url": None,
+                }
+            )
+            continue
         is_video = kinds.get(media_id, False)
         full = fulls.get(media_id, (9, None))[1]
         items.append(

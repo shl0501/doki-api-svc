@@ -166,6 +166,7 @@ async def _seed_rated_media_files(db) -> None:
     for media_id in (11, 12):
         db.add(FileStore(media_id=media_id, variant_type="original", key=f"c/1/g/{media_id}/original.mp4", size_byte=1))
         db.add(FileStore(media_id=media_id, variant_type="thumb", key=f"c/1/g/{media_id}/original_thumb.jpg", size_byte=1))
+        db.add(FileStore(media_id=media_id, variant_type="thumb_blur", key=f"c/1/g/{media_id}/thumb_blur.jpg", size_byte=1))
         db.add(GalleryMedia(gallery_id=media_id, media_id=media_id, content_order=0))
     await db.flush()
 
@@ -202,11 +203,19 @@ async def test_adult_item_original_is_withheld_until_the_viewer_is_a_verified_ad
         assert shorts[12]["video_url"] is None, f"{label}에게 성인 숏츠 원본이 나갔다"
         assert shorts[12]["variants"] == {}
         assert gallery[12]["media_urls"] == [], f"{label}에게 성인 게시글 원본이 나갔다"
-        # 미리보기는 준다 — 웹이 그 위에 흐림과 인증 안내를 그린다.
-        assert gallery[12]["thumb_urls"]
+        # 미리보기는 **흐린 사본**만 준다. 원본 썸네일을 주면 화면의 흐림을 걷어 내고 원본을 볼
+        # 수 있었다 — 주소만 알면 인증 없이 열렸다.
+        assert gallery[12]["thumb_urls"] and all("thumb_blur" in u for u in gallery[12]["thumb_urls"]), (
+            f"{label}에게 성인 게시글의 원본 썸네일이 나갔다"
+        )
+        assert shorts[12]["thumbnail_url"] and "thumb_blur" in shorts[12]["thumbnail_url"], (
+            f"{label}에게 성인 숏츠의 원본 썸네일이 나갔다"
+        )
         # 전체 이용가 편은 그대로다.
         assert shorts[11]["video_url"] and gallery[11]["media_urls"]
 
     shorts, gallery = await fetch(_auth(3) | WEB)
     assert shorts[12]["video_url"], "인증 성인에게 성인 숏츠가 안 열렸다"
+    assert "original_thumb" in shorts[12]["thumbnail_url"], "인증 성인에게 흐린 썸네일이 나갔다"
+    assert all("original_thumb" in u for u in gallery[12]["thumb_urls"])
     assert gallery[12]["media_urls"], "인증 성인에게 성인 게시글이 안 열렸다"

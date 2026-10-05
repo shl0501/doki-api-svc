@@ -132,6 +132,20 @@ def exists(key: str) -> bool:
         return False
 
 
+def get_bytes(key: str) -> bytes:
+    """객체를 통째로 읽는다. 썸네일처럼 작은 파일을 가공할 때만 쓴다."""
+    if not s3_enabled():
+        raise StorageError("S3가 설정되지 않았습니다(.env의 AWS_S3_BUCKET 확인).")
+
+    from botocore.exceptions import BotoCoreError, ClientError
+
+    try:
+        obj = _client().get_object(Bucket=get_settings().aws_s3_bucket, Key=key)
+        return obj["Body"].read()
+    except (ClientError, BotoCoreError) as exc:
+        raise StorageError(str(exc)) from exc
+
+
 def put_bytes(*, key: str, content: bytes, content_type: str) -> str:
     """키를 직접 지정해 올린다. characters/... 규약 밖의 자산(TTS 음성 등)용.
 

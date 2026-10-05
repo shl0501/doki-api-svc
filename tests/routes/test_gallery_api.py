@@ -90,6 +90,7 @@ async def _seed_exclusive(db, *, stage=0, entitled=False):
     db.add(Media(id=7, media_type="video"))
     db.add(FileStore(media_id=7, variant_type="original", key="c/1/gallery/v7/original.mp4", size_byte=1))
     db.add(FileStore(media_id=7, variant_type="thumb", key="c/1/gallery/v7/original_thumb.jpg", size_byte=1))
+    db.add(FileStore(media_id=7, variant_type="thumb_blur", key="c/1/gallery/v7/thumb_blur.jpg", size_byte=1))
     db.add(Gallery(id=60, character_id=1, caption="너만 봐"))
     db.add(GalleryMedia(id=7, gallery_id=60, media_id=7, content_order=0))
     db.add(Shorts(id=10, character_id=1, media_id=7, caption="너만 봐", access_tier="paid"))
@@ -147,6 +148,8 @@ async def test_a_girlfriend_who_has_not_bought_sees_the_preview_and_the_price(cl
     assert item["locked"] is True
     assert item["media_urls"] == [], "안 산 글의 원본 주소가 나갔다"
     assert len(item["thumb_urls"]) == 1, "무엇을 사는지는 보여야 한다"
+    # 미리보기는 흐린 사본이다 — 원본 썸네일을 주면 사지 않고도 볼 수 있다.
+    assert "thumb_blur" in item["thumb_urls"][0], "안 산 글의 원본 썸네일이 나갔다"
     assert item["unlock_cost"] == 30
 
 
@@ -166,3 +169,56 @@ async def test_exclusive_post_stays_locked_for_guests(client, db):
 
     assert item["locked"] is True
     assert item["media_urls"] == [] and item["thumb_urls"] == []
+
+
+async def test_unbought_paid_short_shows_only_the_blurred_preview(client, db):
+    """숏츠 목록도 같은 문이다 — 안 산 유료 편은 흐린 사본만, 사면 원본 썸네일."""
+    await _seed_exclusive(db, stage=3)
+    # 숏츠 목록은 활성 캐릭터만 싣는다.
+    (await db.get(Character, 1)).is_active = True
+    await db.flush()
+    item = next(s for s in (await client.get("/api/v1/shorts", headers=_auth(1))).json()["shorts"] if s["id"] == 10)
+    assert item["locked"] is True
+    assert item["video_url"] is None
+    assert "thumb_blur" in item["thumbnail_url"], "안 산 숏츠의 원본 썸네일이 나갔다"
+
+
+async def test_bought_paid_short_shows_the_original_preview(client, db):
+    await _seed_exclusive(db, stage=3, entitled=True)
+    # 숏츠 목록은 활성 캐릭터만 싣는다.
+    (await db.get(Character, 1)).is_active = True
+    await db.flush()
+    item = next(s for s in (await client.get("/api/v1/shorts", headers=_auth(1))).json()["shorts"] if s["id"] == 10)
+    assert item["video_url"]
+    assert "original_thumb" in item["thumbnail_url"]
+
+
+async def test_liking_a_locked_post_does_not_open_it_in_my_tab(client, db):
+    """좋아요는 잠긴 글에도 누를 수 있다. MY 탭이 구매를 건너뛰는 문이 되면 안 된다."""
+    from app.models.gallery.gallery_like import GalleryLike
+    from app.models.shorts.shorts_like import ShortsLike
+
+    await _seed_exclusive(db, stage=3)
+    db.add(GalleryLike(member_id=1, gallery_id=60))
+    db.add(ShortsLike(member_id=1, shorts_id=10))
+    await db.flush()
+
+    gallery = (await client.get("/api/v1/members/me/likes/gallery", headers=_auth(1))).json()["items"]
+    shorts = (await client.get("/api/v1/members/me/likes/shorts", headers=_auth(1))).json()["items"]
+    post = next(i for i in gallery if i["gallery_id"] == 60)
+    assert post["url"] is None, "안 산 글의 원본 주소가 MY 탭으로 나갔다"
+    assert "thumb_blur" in post["thumb_url"]
+    assert "thumb_blur" in next(i for i in shorts if i["id"] == 10)["thumb_url"]
+
+
+async def test_liked_post_opens_after_buying(client, db):
+    from app.models.gallery.gallery_like import GalleryLike
+
+    await _seed_exclusive(db, stage=3, entitled=True)
+    db.add(GalleryLike(member_id=1, gallery_id=60))
+    await db.flush()
+    post = next(
+        i for i in (await client.get("/api/v1/members/me/likes/gallery", headers=_auth(1))).json()["items"]
+        if i["gallery_id"] == 60
+    )
+    assert post["url"] and "original" in post["url"]
