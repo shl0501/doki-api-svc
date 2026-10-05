@@ -54,8 +54,12 @@ ENTRIES: list[tuple[str, str, int | None, str]] = [
     ("강하린", ProfileUsage.STAGE_PHOTO, 1, "10-fdfc152ea4f4f5cca2c37fdb55cce8e1"),
     # 2026-10-06 사용자 지정: 2단계 사진 — 밤 경기장 관중석, 응원복 위 흰 셔츠.
     ("강하린", ProfileUsage.STAGE_PHOTO, 2, "10-73b9daf002daecd79175281b641037b4"),
-    # 2026-10-06 사용자 지정: 3단계 사진 — 낮 경기, 3루 관중석 난간에 기댄 사복(분홍 가디건).
-    ("강하린", ProfileUsage.STAGE_PHOTO, 3, "10-d5b7fe0e578072652ff55c76d620cb9a"),
+    # 2026-10-06 사용자 지정: 3단계 사진 — 낮 경기, 3루 관중석 난간에 기댄 사복(분홍 가디건). 같은 날 수정본으로 교체(이전: d5b7fe0e…).
+    ("강하린", ProfileUsage.STAGE_PHOTO, 3, "10-06b3bb2cf042671a08cb23b49d32db5e"),
+    # 2026-10-06 사용자 지정: 1~3단계 프로필 영상(단계 미리보기).
+    ("강하린", ProfileUsage.STAGE_PREVIEW, 1, "10-77e8c5a38e12d33358f04145d1bf516e"),
+    ("강하린", ProfileUsage.STAGE_PREVIEW, 2, "10-a706be54639bf3578214f40bd36adfb8"),
+    ("강하린", ProfileUsage.STAGE_PREVIEW, 3, "10-248c659b6d7365faf38270b162bc77b1"),
 ]
 
 

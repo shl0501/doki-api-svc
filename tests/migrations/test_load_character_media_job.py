@@ -88,5 +88,6 @@ def test_stage_photo_uploads_an_image_and_makes_image_media(migration_db, monkey
     assert stored[key] == "image/png"
     rows = _rows(migration_db,
         "SELECT cm.usage_type, cm.character_stage_id, m.media_type, f.variant_type FROM character_media cm "
-        "JOIN media m ON m.id = cm.media_id JOIN file_store f ON f.media_id = cm.media_id")
+        "JOIN media m ON m.id = cm.media_id JOIN file_store f ON f.media_id = cm.media_id "
+        "WHERE cm.usage_type = 'stage_photo'")
     assert rows == [{"usage_type": "stage_photo", "character_stage_id": 101, "media_type": "image", "variant_type": "original"}]
