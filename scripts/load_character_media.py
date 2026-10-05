@@ -6,6 +6,7 @@
 
 파일: data/character_media_uploads/<캐릭터 id>-<md5>/original.mp4 (+ standard.mp4)
   → S3 api-svc/characters/<id>/profile/<md5>/<variant>.mp4 (내용 해시 키, 멱등)
+사진 자리(stage_photo)는 original.png 또는 original.jpg 하나를 둔다.
   md5 는 사용자가 준 원본 파일의 해시다.
 
 아래 ENTRIES 한 줄이 (캐릭터, 자리, 단계) 하나다. 그 자리에 행이 없으면 만들고, 있으면 이
@@ -47,15 +48,38 @@ ENTRIES: list[tuple[str, str, int | None, str]] = [
     ("이서연", ProfileUsage.EXPLORE_VIDEO, None, "2-d593f93d30323a5e6b6fbd5ac71b2b06"),
     ("이하은", ProfileUsage.EXPLORE_VIDEO, None, "5-7f0391b2c315834003ed7c8820ecfaba"),
     ("한소민", ProfileUsage.EXPLORE_VIDEO, None, "6-298ea3ce19c204c71beea6f8483333dc"),
+    # 강하린(치어리더, 2026-10-06): 사용자가 1단계 사진이자 대표 사진으로 지정했다(대표 사진은
+    # set_profile_photos). 폴더의 10 은 dev 에서 받을 id 다 — 찾기는 이름으로 한다.
+    ("강하린", ProfileUsage.STAGE_PHOTO, 1, "10-71842bfb930271840069ac447d64bea2"),
 ]
 
 
+IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg"}
+
+
+def _image_original(folder: str) -> Path | None:
+    for ext in IMAGE_TYPES:
+        path = UPLOAD_DIR / folder / f"original{ext}"
+        if path.exists():
+            return path
+    return None
+
+
 def upload(folder: str, *, dry_run: bool) -> dict[str, tuple[str, int]]:
-    """폴더의 영상을 올린다. 돌려주는 값: variant -> (S3 키, 바이트 수)."""
+    """폴더의 영상(또는 사진 한 장)을 올린다. 돌려주는 값: variant -> (S3 키, 바이트 수)."""
     from app.services.storage import s3
 
     character_id, digest = folder.split("-", 1)
     files: dict[str, tuple[str, int]] = {}
+    image = _image_original(folder)
+    if image is not None:
+        key = s3.service_key("characters", character_id, "profile", digest, f"original{image.suffix}")
+        files["original"] = (key, image.stat().st_size)
+        if not s3.exists(key):
+            print(f"upload: {key} ({image.stat().st_size // 1024}KB)")
+            if not dry_run:
+                s3.put_bytes(key=key, content=image.read_bytes(), content_type=IMAGE_TYPES[image.suffix])
+        return files
     for variant in VARIANTS:
         path = UPLOAD_DIR / folder / f"{variant}.mp4"
         key = s3.service_key("characters", character_id, "profile", digest, f"{variant}.mp4")
@@ -79,7 +103,8 @@ def ensure_media(conn, files: dict[str, tuple[str, int]], *, dry_run: bool) -> i
     media_id = conn.execute(select(FileStore.media_id).where(FileStore.key == original_key)).scalar_one_or_none()
     if media_id is not None or dry_run:
         return media_id
-    media_id = conn.execute(insert(Media).values(media_type="video", status="ready").returning(Media.id)).scalar_one()
+    kind = "image" if original_key.rsplit(".", 1)[-1] in ("png", "jpg", "jpeg") else "video"
+    media_id = conn.execute(insert(Media).values(media_type=kind, status="ready").returning(Media.id)).scalar_one()
     for variant, (key, size) in files.items():
         conn.execute(insert(FileStore).values(media_id=media_id, variant_type=variant, key=key, size_byte=size))
     return media_id

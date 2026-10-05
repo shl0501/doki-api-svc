@@ -264,7 +264,9 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     assert hindi_locale["down_revision"] == hide["revision"]
     remote_config = _migration("115_remote_config_admin.py")
     assert remote_config["down_revision"] == hindi_locale["revision"]
-    assert _heads() == [remote_config["revision"]]
+    harin = _migration("116_register_kang_harin.py")
+    assert harin["down_revision"] == remote_config["revision"]
+    assert _heads() == [harin["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

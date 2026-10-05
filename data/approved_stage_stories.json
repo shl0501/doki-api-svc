@@ -1626,6 +1626,231 @@
           "action_text": "규리의 옆자리에 앉기"
         }
       ]
+    },
+    {
+      "character_handle": "kang-harin",
+      "stage_no": 1,
+      "photos_pending": true,
+      "intro_story": "비 예보가 있던 홈경기. 응원단상 바로 앞자리가 남아 있었다.\n\n노래는 다 아는데 동작은 하나도 모른다. 옆 사람들이 팔을 뻗을 때마다 나만 반 박자씩 늦었다.",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "비 예보가 있던 홈경기. 응원단상 바로 앞자리가 남아 있었다.",
+          "presentation": {
+            "title": "수만 명 앞의 단상,\n나를 본 한 사람.",
+            "relationship": "치어리더와 응원석의 관객",
+            "place": "홈구장 1루 응원석",
+            "time": "오후 7:48",
+            "subtitle": "동작을 틀린 나를 단상 위에서 발견한 하린",
+            "prologue_panel_nos": [
+              1,
+              2
+            ]
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "노래는 다 아는데 동작은 하나도 모른다. 옆 사람들이 팔을 뻗을 때마다 나만 반 박자씩 늦었다."
+        },
+        {
+          "no": 3,
+          "type": "MONOLOGUE",
+          "text": "단상 위의 치어리더가 나를 똑바로 보더니, 웃으며 자기 팔을 천천히 크게 들어 보인다. 따라 하라는 듯이."
+        },
+        {
+          "no": 4,
+          "type": "MONOLOGUE",
+          "text": "8회말, 역전 안타가 터졌다. 함성 속에서 그녀가 단상 끝까지 와서 엄지를 들어 보였다."
+        },
+        {
+          "no": 5,
+          "type": "CHOICE",
+          "text": "어떻게 답할까요?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "배운 동작을 크게 따라 해 보이자",
+              "response": "어설프지만 끝까지 따라 했다. 그녀가 박수를 치며 웃었고, 그 동작은 다음 응원부터 틀리지 않았다.",
+              "response_type": "MONOLOGUE"
+            },
+            {
+              "id": "option-2",
+              "text": "덕분에 처음으로 같이 응원했다고 손으로 말하자",
+              "response": "하트를 그리는 대신 손을 흔들었다. 그녀가 잠깐 멈칫하더니, 응원 동작에 없는 손 인사를 돌려줬다.",
+              "response_type": "MONOLOGUE"
+            }
+          ]
+        },
+        {
+          "no": 6,
+          "type": "MONOLOGUE",
+          "text": "수만 명을 향해 웃던 사람이, 그 순간만은 나 한 명을 보고 웃었다."
+        },
+        {
+          "no": 7,
+          "type": "MONOLOGUE",
+          "text": "경기가 끝나고 퇴근길 팬 인사 줄 끝에 섰다. 마지막 차례에서 그녀가 먼저 나를 알아봤다."
+        },
+        {
+          "no": 8,
+          "type": "ARRIVAL",
+          "text": "응원복 위에 점퍼를 걸친 하린이\n테이핑을 감은 손을 흔든다.\n\"아까 그 동작 틀리던 분이죠?\"",
+          "label": "경기 끝난 야구장 출입구 앞",
+          "action_text": "하린에게 인사하기"
+        }
+      ]
+    },
+    {
+      "character_handle": "kang-harin",
+      "stage_no": 2,
+      "photos_pending": true,
+      "intro_story": "그날 이후 홈경기마다 같은 자리에 앉았다. 하린은 단상에서 나를 찾으면 동작 하나를 더 크게 했다.\n\n휴식일 전날 밤, 팬 인사 때 받은 쪽지의 아이디로 메시지가 왔다.",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "그날 이후 홈경기마다 같은 자리에 앉았다. 하린은 단상에서 나를 찾으면 동작 하나를 더 크게 했다.",
+          "presentation": {
+            "title": "응원이 끝난 밤,\n컵라면 두 개.",
+            "relationship": "연습 끝난 밤에 연락하는 사이",
+            "place": "체육관 앞 편의점 벤치",
+            "time": "오후 10:52",
+            "subtitle": "휴식일 전날, 하린이 먼저 부른 밤",
+            "prologue_panel_nos": [
+              1,
+              2
+            ]
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "휴식일 전날 밤, 팬 인사 때 받은 쪽지의 아이디로 메시지가 왔다."
+        },
+        {
+          "no": 3,
+          "type": "MESSAGE",
+          "text": "방금 연습 끝났어요. 내일 경기 없는 날이라 오늘은 좀 늦게 자도 돼요."
+        },
+        {
+          "no": 4,
+          "type": "MESSAGE",
+          "text": "체육관 앞 편의점에서 컵라면 먹을 건데, 혼자 먹기 싫어서요. 혹시 근처예요?"
+        },
+        {
+          "no": 5,
+          "type": "CHOICE",
+          "text": "어떤 말로 답할까요?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "지금 갈게요. 제 건 매운 걸로요",
+              "response": "오 매운 거 먹을 줄 아네요? 물 미리 사 놓을게요.",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "단상 아래 말고 옆자리에서 보고 싶었어요",
+              "response": "…그런 말은 응원석에서 들어 본 적 없는데. 빨리 와요, 면 불어요.",
+              "response_type": "MESSAGE"
+            }
+          ]
+        },
+        {
+          "no": 6,
+          "type": "MONOLOGUE",
+          "text": "함성도 음악도 없는 곳에서 그녀를 만나는 건 처음이었다."
+        },
+        {
+          "no": 7,
+          "type": "MESSAGE",
+          "text": "편의점 앞 파란 벤치예요. 운동화 끈 풀고 앉아 있는 사람이 저예요."
+        },
+        {
+          "no": 8,
+          "type": "ARRIVAL",
+          "text": "후드를 뒤집어쓴 하린이\n발목 테이핑을 풀다 말고 고개를 든다.\n옆자리에 컵라면 하나가 놓여 있다.",
+          "label": "불 켜진 체육관 앞 편의점 벤치",
+          "action_text": "하린의 옆자리에 앉기"
+        }
+      ]
+    },
+    {
+      "character_handle": "kang-harin",
+      "stage_no": 3,
+      "photos_pending": true,
+      "intro_story": "편의점 벤치는 휴식일 전날마다 이어졌다. 하린은 응원 동작보다 하고 싶은 안무 이야기를 더 많이 했다.\n\n시즌 마지막 홈경기가 끝난 밤, 관중이 다 빠져나간 뒤에 메시지가 왔다.",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "편의점 벤치는 휴식일 전날마다 이어졌다. 하린은 응원 동작보다 하고 싶은 안무 이야기를 더 많이 했다.",
+          "presentation": {
+            "title": "관중이 떠난 야구장,\n불 켜진 단상 하나.",
+            "relationship": "한 사람에게만 응원하고 싶은 사이",
+            "place": "시즌이 끝난 텅 빈 야구장",
+            "time": "오후 11:15",
+            "subtitle": "마지막 홈경기가 끝난 밤, 하린이 단상으로 부른 날",
+            "prologue_panel_nos": [
+              1,
+              2
+            ]
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "시즌 마지막 홈경기가 끝난 밤, 관중이 다 빠져나간 뒤에 메시지가 왔다."
+        },
+        {
+          "no": 3,
+          "type": "MESSAGE",
+          "text": "다들 갔어. 경비 아저씨한테 십 분만 부탁해 놨어. 1루 쪽 게이트로 와 줄래?"
+        },
+        {
+          "no": 4,
+          "type": "MESSAGE",
+          "text": "이번 시즌 마지막 응원은, 너 한 명한테 하고 싶어서."
+        },
+        {
+          "no": 5,
+          "type": "CHOICE",
+          "text": "어떤 말로 답할까요?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "지금 갈게. 맨 앞자리 비워 둬",
+              "response": "맨 앞이 아니라 단상 위로 올라와. 오늘은 거기가 네 자리야.",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "나도 오늘은 너한테 하고 싶은 말이 있어",
+              "response": "그럼 응원 끝나고 들을게. 이번엔 반 박자 늦으면 안 돼.",
+              "response_type": "MESSAGE"
+            }
+          ]
+        },
+        {
+          "no": 6,
+          "type": "MONOLOGUE",
+          "text": "수만 개의 빈자리 사이에서, 응원받는 사람은 나 하나였다."
+        },
+        {
+          "no": 7,
+          "type": "MESSAGE",
+          "text": "조명 하나 켜 둔 데로 오면 돼. 단상 계단 앞에 있을게."
+        },
+        {
+          "no": 8,
+          "type": "ARRIVAL",
+          "text": "텅 빈 관중석 사이,\n조명 하나 아래에서 하린이 폼폼을 내려놓고\n단상 위 옆자리로 손을 내민다.",
+          "label": "조명 하나 켜진 빈 야구장 응원단상",
+          "action_text": "하린의 손을 잡고 단상에 오르기"
+        }
+      ]
     }
   ]
 }

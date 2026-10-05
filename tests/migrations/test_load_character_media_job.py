@@ -65,3 +65,28 @@ def test_existing_explore_video_is_repointed_not_duplicated(migration_db, monkey
         "SELECT f.key FROM character_media cm JOIN file_store f ON f.media_id = cm.media_id AND f.variant_type='original' "
         "WHERE cm.character_id = 2 AND cm.usage_type = 'explore_video'")
     assert rows == [{"key": "api-svc/characters/2/profile/d593f93d30323a5e6b6fbd5ac71b2b06/original.mp4"}]
+
+
+def test_stage_photo_uploads_an_image_and_makes_image_media(migration_db, monkeypatch):
+    """사진 자리(stage_photo)는 사진 한 장을 올리고 image 미디어로 만든다(강하린 1단계 사진)."""
+    from app.services.storage import s3
+    from scripts import load_character_media as job
+
+    _upgrade("head")
+    with psycopg.connect(migration_db) as c:
+        c.execute("INSERT INTO character(id,name,handle,character_uid) VALUES (10,'강하린','kang-harin',gen_random_uuid())")
+        c.execute("INSERT INTO character_stage(id,character_id,stage_no,stage_uid,mode,entry_relationship_stage,turn_limit) "
+                  "VALUES (101,10,1,gen_random_uuid(),'MISSION','STRANGER',10)")
+    stored: dict[str, str] = {}
+    monkeypatch.setattr(s3, "exists", lambda key: key in stored)
+    monkeypatch.setattr(s3, "put_bytes", lambda *, key, content, content_type: stored.setdefault(key, content_type) and key)
+
+    for _ in range(2):
+        assert job.main([]) == 0
+
+    key = "api-svc/characters/10/profile/71842bfb930271840069ac447d64bea2/original.png"
+    assert stored[key] == "image/png"
+    rows = _rows(migration_db,
+        "SELECT cm.usage_type, cm.character_stage_id, m.media_type, f.variant_type FROM character_media cm "
+        "JOIN media m ON m.id = cm.media_id JOIN file_store f ON f.media_id = cm.media_id")
+    assert rows == [{"usage_type": "stage_photo", "character_stage_id": 101, "media_type": "image", "variant_type": "original"}]

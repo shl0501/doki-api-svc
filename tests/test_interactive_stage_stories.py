@@ -12,17 +12,17 @@ from scripts.load_interactive_stage_stories import load_document, prepare_rows, 
 
 def test_all_approved_stages_have_three_images_and_an_arrival():
     document = load_document()
-    assert len(document['stages']) == 18
-    assert len({s['character_handle'] for s in document['stages']}) == 6
+    assert len(document['stages']) == 21
+    assert len({s['character_handle'] for s in document['stages']}) == 7
     for stage in document['stages']:
         photos = {p['image'] for p in stage['panels'] if p['type'] == 'PHOTO'}
-        # 사진이 아직 없는 캐릭터(윤채린)는 사진 패널 없이 글만 싣는다.
+        # 사진이 아직 없는 캐릭터(윤채린·강하린)는 사진 패널 없이 글만 싣는다.
         assert len(photos) == (0 if stage.get('photos_pending') else 3)
         assert sum(p['type'] == 'CHOICE' for p in stage['panels']) == 1
         assert stage['panels'][-1]['action_text']
         assert stage['panels'][0]['presentation']['prologue_panel_nos'] == [1,2]
     pending = {s['character_handle'] for s in document['stages'] if s.get('photos_pending')}
-    assert pending == {'yoon-chaerin'}
+    assert pending == {'yoon-chaerin', 'kang-harin'}
 
 
 def test_pending_stage_cannot_smuggle_photos_and_locales_are_checked(tmp_path):
