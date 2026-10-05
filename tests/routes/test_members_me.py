@@ -113,3 +113,16 @@ async def test_me_401_when_member_missing(client, db):
     # member 행을 만들지 않고 토큰만 발급 — 탈퇴·삭제된 회원의 토큰과 같은 상태. 인증 단계에서 끊는다.
     r = await client.get("/api/v1/members/me", headers=_auth(12345))
     assert r.status_code == 401
+
+
+async def test_hindi_ui_preference_persists_without_changing_content_language(client, db):
+    await _make_member(db, 1, content_locale="en")
+    response = await client.patch(
+        "/api/v1/members/me/preferences", headers=_auth(1),
+        json={"preferred_locale": "hi-IN"},
+    )
+    assert response.status_code == 200
+    assert response.json() == {"preferred_locale": "hi-IN"}
+    me = await client.get("/api/v1/members/me", headers=_auth(1))
+    assert me.json()["preferred_locale"] == "hi-IN"
+    assert me.json()["content_locale"] == "en"

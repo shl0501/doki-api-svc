@@ -213,7 +213,7 @@ a { color: var(--accent); }
     <ul class="cols">
       <li class="pk"><span class="cname">id</span><span class="ctype">BIGINT PK</span></li>
       <li><span class="cname">nickname</span><span class="ctype">VARCHAR(255)</span></li>
-      <li class="added"><span class="cname">preferred_locale</span><span class="ctype">VARCHAR(10) NULL — ko-KR|en-US|ja-JP</span></li>
+      <li class="added"><span class="cname">preferred_locale</span><span class="ctype">VARCHAR(10) NULL — ko-KR|en-US|ja-JP|hi-IN</span></li>
       <li><span class="cname">status</span><span class="ctype">VARCHAR(50) — 'active'|'guest'|'deleted'</span></li>
       <li><span class="cname">content_locale</span><span class="ctype">VARCHAR(16) NOT NULL DEFAULT 'ko' · ko|en|ja</span></li>
     </ul>
@@ -733,7 +733,7 @@ a { color: var(--accent); }
   <thead><tr><th>컬럼</th><th>허용 값</th><th>용도</th></tr></thead>
   <tbody>
     <tr><td><code>member.status</code></td><td>'active' | 'guest' | 'deleted'</td><td>게스트 식별, 탈퇴 소프트 삭제</td></tr>
-    <tr><td><code>member.preferred_locale</code></td><td>NULL | 'ko-KR' | 'en-US' | 'ja-JP'</td><td>NULL은 기기 언어 자동 선택, 값이 있으면 계정 간 UI 언어 동기화</td></tr>
+    <tr><td><code>member.preferred_locale</code></td><td>NULL | 'ko-KR' | 'en-US' | 'ja-JP' | 'hi-IN'</td><td>NULL은 기기 언어 자동 선택, 값이 있으면 계정 간 UI 언어 동기화</td></tr>
     <tr><td><code>chatting_history.sender_type</code></td><td>'user' | 'character' | 'system'</td><td>메시지 방향, 'system' = 통화 마커</td></tr>
     <tr><td><code>chatting_history.message_type</code></td><td>'text' | 'call_start' | 'call_end'</td><td>클라이언트가 통화 구분선 렌더링에 사용</td></tr>
     <tr><td><code>video_chatting.status</code></td><td>'requested' | 'active' | 'ended' | 'declined'</td><td>수신 통화 배너·통화 상태 · NOT NULL + CHECK로 강제 (migration 079)</td></tr>

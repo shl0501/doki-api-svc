@@ -34,7 +34,7 @@ class Member(Base):
     __tablename__ = "member"
     __table_args__ = (
         CheckConstraint(
-            "preferred_locale IS NULL OR preferred_locale IN ('ko-KR', 'en-US', 'ja-JP')",
+            "preferred_locale IS NULL OR preferred_locale IN ('ko-KR', 'en-US', 'ja-JP', 'hi-IN')",
             name="ck_member_preferred_locale",
         ),
         CheckConstraint("content_locale IN ('ko', 'en', 'ja')", name="ck_member_content_locale"),

@@ -260,7 +260,9 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     assert rename["down_revision"] == show_chaerin["revision"]
     hide = _migration("113_hide_yui_and_daeun.py")
     assert hide["down_revision"] == rename["revision"]
-    assert _heads() == [hide["revision"]]
+    hindi_locale = _migration("114_member_preferred_locale_hi.py")
+    assert hindi_locale["down_revision"] == hide["revision"]
+    assert _heads() == [hindi_locale["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

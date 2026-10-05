@@ -24,6 +24,7 @@ from pathlib import Path
 from app.config import Settings, get_settings
 from app.legal.documents_en import build_english_documents
 from app.legal.documents_ja import build_japanese_documents
+from app.legal.documents_hi import build_hindi_documents
 from app.legal.documents_v2 import LegalDocument, build_documents
 from scripts.seed import (
     DEFAULT_TERMS_DIR,
@@ -33,6 +34,7 @@ from scripts.seed import (
     render_terms_file,
 )
 
+LEGAL_DOCUMENT_LOCALES = ("ko-KR", "en-US", "ja-JP", "hi-IN")
 LEGACY_PRIVACY_KEY = "privacy"
 #: 코드 기본값 그대로면 "이 값이 맞다" 는 확인 없이는 법적 문서에 박지 않는다.
 IDENTITY_FIELDS = (
@@ -69,6 +71,7 @@ def _render(settings: Settings, effective_at: date) -> tuple[LegalDocument, ...]
         *build_documents(settings, effective_at),
         *build_english_documents(settings, effective_at),
         *build_japanese_documents(settings, effective_at),
+        *build_hindi_documents(settings, effective_at),
     )
 
 
@@ -94,8 +97,11 @@ def publish(
     effective_at: date,
     dry_run: bool,
     allow_placeholder_identity: bool = False,
+    locales: frozenset[str] | None = None,
 ) -> tuple[int, int]:
     """반환: (새로 쓴 파일 수, 이미 같은 내용으로 있던 파일 수). dry_run 이면 쓰지 않는다."""
+    if locales is not None and (not locales or not locales.issubset(LEGAL_DOCUMENT_LOCALES)):
+        raise ValueError("Unsupported or empty locale selection")
     rendered: dict[date, dict[tuple[str, int, str, str], TermsSeed]] = {}
 
     def at(day: date) -> dict[tuple[str, int, str, str], TermsSeed]:
@@ -137,6 +143,8 @@ def publish(
     pending: list[tuple[Path, TermsSeed]] = []
     written = unchanged = 0
     for doc in at(effective_at).values():
+        if locales is not None and doc.locale not in locales:
+            continue
         label = f"{doc.doc_key} v{doc.version} {doc.locale}/{doc.jurisdiction}"
         path = out_dir / doc.filename
         if path.exists():
@@ -157,21 +165,22 @@ def publish(
 
     # 구형 통합 문서를 대신한 문서(개인정보처리방침)가 이미 동결돼 있으면, 그 시행일에 끝난
     # 노출은 정리된 것이다. 뒤이은 개정이 그것을 다시 건드리지 않는다.
-    settled = {
-        parse_terms_file(path).effective_at
-        for path in (out_dir.glob("privacy_policy*.md") if out_dir.is_dir() else [])
-    }
-    for path in sorted(out_dir.glob(f"{LEGACY_PRIVACY_KEY}.v*.md")) if out_dir.is_dir() else []:
-        legacy = parse_terms_file(path)
-        if legacy.retired_at == effective_at or legacy.retired_at in settled:
-            continue
-        if legacy.retired_at is not None:
-            raise RuntimeError(
-                f"{path.name} 의 retired_at={legacy.retired_at} 가 요청일 {effective_at} 와 다릅니다. "
-                "수동 확인이 필요합니다."
-            )
-        pending.append((path, replace(legacy, retired_at=effective_at)))
-        print(f"  {legacy.doc_key} v{legacy.version:<25} retire→{effective_at}")
+    if locales is None or "ko-KR" in locales:
+        settled = {
+            parse_terms_file(path).effective_at
+            for path in (out_dir.glob("privacy_policy*.md") if out_dir.is_dir() else [])
+        }
+        for path in sorted(out_dir.glob(f"{LEGACY_PRIVACY_KEY}.v*.md")) if out_dir.is_dir() else []:
+            legacy = parse_terms_file(path)
+            if legacy.retired_at == effective_at or legacy.retired_at in settled:
+                continue
+            if legacy.retired_at is not None:
+                raise RuntimeError(
+                    f"{path.name} 의 retired_at={legacy.retired_at} 가 요청일 {effective_at} 와 다릅니다. "
+                    "수동 확인이 필요합니다."
+                )
+            pending.append((path, replace(legacy, retired_at=effective_at)))
+            print(f"  {legacy.doc_key} v{legacy.version:<25} retire→{effective_at}")
 
     if not dry_run:
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -184,6 +193,7 @@ def _args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--effective-date", type=date.fromisoformat, required=True, help="시행일 YYYY-MM-DD")
     parser.add_argument("--out", type=Path, default=DEFAULT_TERMS_DIR, help=f"출력 디렉터리(기본 {DEFAULT_TERMS_DIR})")
+    parser.add_argument("--locale", choices=LEGAL_DOCUMENT_LOCALES, action="append", help="이 언어만 동결한다(여러 번 지정 가능)")
     parser.add_argument("--dry-run", action="store_true", help="무엇이 고정되는지 보여 주고 쓰지 않는다")
     parser.add_argument(
         "--allow-placeholder-identity",
@@ -202,6 +212,7 @@ def main() -> None:
             effective_at=args.effective_date,
             dry_run=args.dry_run,
             allow_placeholder_identity=args.allow_placeholder_identity,
+            locales=frozenset(args.locale) if args.locale else None,
         )
     except (ValueError, RuntimeError, TermsSeedError) as error:
         raise SystemExit(f"동결 중단: {error}") from None

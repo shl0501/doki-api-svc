@@ -17,13 +17,15 @@ applies_to:
   - "app/services/character/chat_svc.py"
 source_refs:
   - kind: "raw"
+    path: "llmwiki/raw/2026-10-05-hindi-ui-locale.md"
+  - kind: "raw"
     path: "llmwiki/raw/2026-09-22-account-content-locale.md"
 related_docs:
   - "ADR-0020-conversation-progression-ownership.md"
   - "../raw/2026-09-22-account-content-locale.md"
 verification: "corroborated"
 created_at: "2026-09-22"
-updated_at: "2026-09-23"
+updated_at: "2026-10-05"
 ---
 # Context
 
@@ -52,4 +54,12 @@ updated_at: "2026-09-23"
 
 ## Main Integration
 
-기존 preferred_locale은 UI 언어이며 `ko-KR | en-US | ja-JP`를 허용한다. 같은 preferences endpoint에서 content_locale 또는 preferred_locale 중 한 필드만 받아 각각 저장한다. 일반 대화는 새 session 요청에, 통화는 최초 durable session_request에 콘텐츠 언어를 고정한다. 저장된 통화 요청과 기존 run은 이후 설정 변경으로 다시 쓰지 않는다. 통화 생성 작업자의 LOCALE_NOT_AVAILABLE도 관찰 요청에 409로 전달한다.
+기존 preferred_locale은 UI 언어이며 `ko-KR | en-US | ja-JP | hi-IN`를 허용한다. 같은 preferences endpoint에서 content_locale 또는 preferred_locale 중 한 필드만 받아 각각 저장한다. 일반 대화는 새 session 요청에, 통화는 최초 durable session_request에 콘텐츠 언어를 고정한다. 저장된 통화 요청과 기존 run은 이후 설정 변경으로 다시 쓰지 않는다. 통화 생성 작업자의 LOCALE_NOT_AVAILABLE도 관찰 요청에 409로 전달한다.
+
+## Hindi UI Support
+
+2026-10-05 요청은 기존 영어·일본어와 같은 화면 번역 추가다. 웹·iOS·Android의 화면 언어 `hi-IN`을 계정에 저장한다. `103_member_preferred_locale_hi`는 UI 언어 CHECK만 확장하며 `content_locale`과 기존 run·Voice 선택은 바꾸지 않는다. 힌디어 선호가 있는 동안 downgrade는 거절해 데이터 손실을 막는다.
+
+힌디어 법적 문서 8종은 `hi-IN/GLOBAL`로 준비하고 게시 스크립트의 `--locale hi-IN`으로 해당 언어만 동결한다. 다른 언어의 불변 파일과 한국어 레거시 약관 retirement는 이 작업으로 바꾸지 않는다. 배포는 API migration과 힌디어 약관 seed load 후 클라이언트 순서다. 운영에 요청한 언어의 문서가 없으면 기존 클라이언트 계약대로 다른 언어 문서로 동의를 완료하지 않는다.
+
+콘텐츠와 음성의 힌디어 제공 여부는 별도 확인 사항이다. `content_locale` 허용값은 여전히 `ko | en | ja`다. 화면 언어를 보고 콘텐츠 언어나 Voice를 임의로 바꾸지 않는다.

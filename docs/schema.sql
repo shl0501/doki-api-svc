@@ -30,7 +30,7 @@ CREATE TABLE member (
 	preferred_locale VARCHAR(10),
 	content_locale VARCHAR(16) DEFAULT 'ko' NOT NULL,
 	CONSTRAINT ck_member_content_locale CHECK (content_locale IN ('ko', 'en', 'ja')),
-	CONSTRAINT ck_member_preferred_locale CHECK (preferred_locale IS NULL OR preferred_locale IN ('ko-KR', 'en-US', 'ja-JP')),
+	CONSTRAINT ck_member_preferred_locale CHECK (preferred_locale IS NULL OR preferred_locale IN ('ko-KR', 'en-US', 'ja-JP', 'hi-IN')),
 	PRIMARY KEY (id)
 );
 
