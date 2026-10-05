@@ -127,3 +127,51 @@ async def test_deploy_path_skips_characters_this_environment_lacks(db, add_call_
     document['stages'][1]['character_handle'] = 'missing-character'
     prepared = await db.run_sync(lambda session: prepare_rows(session.connection(), document, skip_missing=True))
     assert len(prepared) == 1 and prepared[0]['locale'] == 'ko'
+
+
+PHOTO_CHAT_STAGES = {('lee-seoyeon', 2), ('lee-haeun', 2), ('park-sera', 2)}
+
+
+def test_photo_chat_stages_open_with_messages_then_scenes():
+    """photo_chat 은 '대화 → 그녀가 보낸 사진 → 장면 자막 → 도착' 순서로 읽힌다.
+
+    첫 사진 앞에는 연락(MESSAGE)이 있어야 사진 메시지로 열 수 있고, 사진 뒤 독백은 자막이 된다.
+    """
+    stages = {(s['character_handle'], s['stage_no']): s for s in load_document()['stages'] if s.get('locale', 'ko') == 'ko'}
+    on = {key for key, s in stages.items() if (s['panels'][0]['presentation'] or {}).get('layout') == 'photo_chat'}
+    assert on == PHOTO_CHAT_STAGES
+    for key in PHOTO_CHAT_STAGES:
+        panels = stages[key]['panels']
+        presentation = panels[0]['presentation']
+        assert presentation['ending_line']
+        types = [p['type'] for p in panels]
+        first_photo = types.index('PHOTO')
+        assert 'MESSAGE' in types[:first_photo] and 'CHOICE' in types[:first_photo]
+        assert 'MESSAGE' not in types[first_photo:]  # 만난 뒤에는 문자를 주고받지 않는다
+        assert types[-1] == 'ARRIVAL'
+
+
+def test_presentation_rejects_unknown_layout_and_timing_keys():
+    base = load_document()['stages'][0]['panels'][0]
+    ok = copy.deepcopy(base)
+    ok['presentation'].update(layout='photo_chat', ending_line='안녕하세요', timing={'typing_ms': 600})
+    assert StageIntroPanel.model_validate(ok).presentation.timing == {'typing_ms': 600}
+    for bad in ({'layout': 'carousel'}, {'timing': {'typo_ms': 1}}, {'timing': {'typing_ms': 99999}}, {'ending_line': ''}):
+        panel = copy.deepcopy(base)
+        panel['presentation'].update(bad)
+        with pytest.raises(ValidationError):
+            StageIntroPanel.model_validate(panel)
+
+
+async def test_photo_chat_fields_reach_the_app(client, db, add_call_stage_catalog):
+    db.add(Character(id=2, name='이서연', handle='lee-seoyeon'))
+    await db.flush()
+    await add_call_stage_catalog(2)
+    stage = next(s for s in load_document()['stages'] if (s['character_handle'], s['stage_no']) == ('lee-seoyeon', 2))
+    prepared = await db.run_sync(lambda session: prepare_rows(session.connection(), {'stages': [stage]}))
+    await db.run_sync(lambda session: replace_rows(session.connection(), prepared))
+    response = await client.get('/api/v1/characters/2')
+    stage_two = next(s for s in response.json()['stages'] if s['intro_panels'] and s['intro_panels'][0].get('presentation', {}).get('layout'))
+    presentation = stage_two['intro_panels'][0]['presentation']
+    assert presentation['layout'] == 'photo_chat'
+    assert presentation['ending_line'] == '이거예요, 제가 제일 좋아하는 그림.'

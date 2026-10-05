@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, field_validator, model_serializer, model_validator
 
 
 class StageIntroPage(BaseModel):
@@ -28,6 +28,13 @@ class StageIntroChoice(BaseModel):
         return value
 
 
+#: photo_chat 연출 속도 키. 앱 명세(frontend docs/specs/2026-10-05-stage-photo-chat.md)와 같은 목록이다.
+STAGE_INTRO_TIMING_KEYS = frozenset({
+    "typing_ms", "message_gap_ms", "char_ms", "sub_char_ms", "prologue_hold_ms", "sub_hold_ms",
+    "photo_loading_ms", "photo_hold_ms", "expand_ms", "crossfade_ms", "choice_confirm_ms",
+})
+
+
 class StageIntroPresentation(BaseModel):
     """The approved cover and prologue, presented before the message feed."""
     title: str = Field(min_length=1, max_length=200)
@@ -36,6 +43,35 @@ class StageIntroPresentation(BaseModel):
     place: str = Field(min_length=1, max_length=200)
     time: str = Field(min_length=1, max_length=100)
     prologue_panel_nos: list[int] = Field(min_length=1, max_length=5)
+    #: 화면 형식. "photo_chat" 이면 사진이 배경이 되는 채팅 화면으로 그린다. 없으면 기존 화면.
+    #: 서버가 스테이지마다 켜고 끈다 — 앱은 값이 없거나 모르는 값이면 기존 화면을 쓴다.
+    layout: Literal["photo_chat"] | None = None
+    #: photo_chat 마지막에 그녀가 처음 건네는 한마디. 없으면 그 단계를 건너뛴다.
+    ending_line: str | None = Field(default=None, min_length=1, max_length=200)
+    #: 연출 속도(ms) 덮어쓰기. 키는 STAGE_INTRO_TIMING_KEYS 안에서만 받는다 — 오타 난 키가
+    #: 조용히 무시되면 왜 안 바뀌는지 찾기 어렵다. 앱은 모르는 키를 무시한다.
+    timing: dict[str, int] | None = None
+
+    @model_serializer(mode="wrap")
+    def omit_unset_options(self, handler):
+        # 새 칸은 쓰는 스테이지에만 싣는다 — 옛 화면 스테이지의 응답 모양은 그대로 둔다.
+        data = handler(self)
+        for key in ("layout", "ending_line", "timing"):
+            if data.get(key) is None:
+                data.pop(key, None)
+        return data
+
+    @field_validator("timing")
+    @classmethod
+    def known_timing_keys(cls, value: dict[str, int] | None) -> dict[str, int] | None:
+        if value is None:
+            return value
+        unknown = set(value) - STAGE_INTRO_TIMING_KEYS
+        if unknown:
+            raise ValueError(f"unknown timing keys: {sorted(unknown)}")
+        if any(not 0 <= v <= 10_000 for v in value.values()):
+            raise ValueError("timing values must be 0..10000 ms")
+        return value
 
     @field_validator("prologue_panel_nos")
     @classmethod

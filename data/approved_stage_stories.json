@@ -111,7 +111,9 @@
             "prologue_panel_nos": [
               1,
               2
-            ]
+            ],
+            "layout": "photo_chat",
+            "ending_line": "이거예요, 제가 제일 좋아하는 그림."
           }
         },
         {
@@ -126,17 +128,11 @@
         },
         {
           "no": 4,
-          "type": "PHOTO",
-          "text": "좋아하는 그림 앞에서 걸음이 느려진다.",
-          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/ee36b36737714544a0470ce3fe85ad95/original.png"
-        },
-        {
-          "no": 5,
           "type": "MESSAGE",
           "text": "제일 좋아하는 그림이 있어요.\n꼭 같이 보고 싶었어요."
         },
         {
-          "no": 6,
+          "no": 5,
           "type": "CHOICE",
           "text": "어떤 말로 답할까요?",
           "choices": [
@@ -155,10 +151,15 @@
           ]
         },
         {
+          "no": 6,
+          "type": "MESSAGE",
+          "text": "이 그림은 설명 먼저 안 읽으셨으면 좋겠어요.\n어떻게 보이는지 먼저 듣고 싶어서요."
+        },
+        {
           "no": 7,
           "type": "PHOTO",
-          "text": "그림을 보는 서연의 옆모습. 말보다 시선이 먼저 머문다.",
-          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/ff3df70f4f3644739afb27dee5bbfe68/original.png"
+          "text": "좋아하는 그림 앞에서 걸음이 느려진다.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/ee36b36737714544a0470ce3fe85ad95/original.png"
         },
         {
           "no": 8,
@@ -168,18 +169,24 @@
         {
           "no": 9,
           "type": "PHOTO",
+          "text": "그림을 보는 서연의 옆모습. 말보다 시선이 먼저 머문다.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/ff3df70f4f3644739afb27dee5bbfe68/original.png"
+        },
+        {
+          "no": 10,
+          "type": "MONOLOGUE",
+          "text": "좋아하는 그림 앞에서 걸음이 느려진다.\n말보다 시선이 먼저 머문다."
+        },
+        {
+          "no": 11,
+          "type": "PHOTO",
           "text": "내 생각을 듣고 싶다며, 서연이 이쪽으로 돌아본다.",
           "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/7a0a84ac4b29495a91749a6d3bacd449/original.png"
         },
         {
-          "no": 10,
-          "type": "MESSAGE",
-          "text": "이 그림은 설명 먼저 안 읽으셨으면 좋겠어요.\n어떻게 보이는지 먼저 듣고 싶어서요."
-        },
-        {
-          "no": 11,
+          "no": 12,
           "type": "ARRIVAL",
-          "text": "그림을 보던 그녀가\n내 기척에 돌아본다.\n눈이 조금 반짝인다.",
+          "text": "그림을 보던 그녀가\n내 기척에 돌아본다.",
           "label": "전시장, 그녀가 좋아하는 그림 앞",
           "action_text": "서연의 옆에 서기"
         }
@@ -387,7 +394,9 @@
             "prologue_panel_nos": [
               1,
               2
-            ]
+            ],
+            "layout": "photo_chat",
+            "ending_line": "잘 찾아왔네. 놀랐지?"
           }
         },
         {
@@ -402,17 +411,11 @@
         },
         {
           "no": 4,
-          "type": "PHOTO",
-          "text": "내가 들어오기를 기다리며, 그녀가 휴대폰을 본다.",
-          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/4/stage_intro/e7c61765f925419f817eb16f5a7b20f7/original.png"
-        },
-        {
-          "no": 5,
           "type": "MESSAGE",
           "text": "나 먼저 와 있어. 들어오면 왼쪽 봐."
         },
         {
-          "no": 6,
+          "no": 5,
           "type": "CHOICE",
           "text": "어떤 말로 답할까요?",
           "choices": [
@@ -431,31 +434,42 @@
           ]
         },
         {
+          "no": 6,
+          "type": "MESSAGE",
+          "text": "뭐 마실지는 오면 고르자.\n오늘은 네 얘기도 좀 듣고 싶네."
+        },
+        {
           "no": 7,
+          "type": "PHOTO",
+          "text": "내가 들어오기를 기다리며, 그녀가 휴대폰을 본다.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/4/stage_intro/e7c61765f925419f817eb16f5a7b20f7/original.png"
+        },
+        {
+          "no": 8,
+          "type": "MONOLOGUE",
+          "text": "들어서서 왼쪽을 봤다.\n휴대폰을 보며, 그녀가 나를 기다리고 있다."
+        },
+        {
+          "no": 9,
           "type": "PHOTO",
           "text": "자기 공간이라 그런지, 오늘은 조금 더 편안한 얼굴이다.",
           "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/4/stage_intro/86c859b46544494698bec594b811f3fc/original.png"
         },
         {
-          "no": 8,
+          "no": 10,
           "type": "MONOLOGUE",
-          "text": "직원들이 움직이는 사이, 익숙한 얼굴이 나를 기다리고 있다."
+          "text": "자기 공간이라 그런지,\n오늘은 조금 더 편안한 얼굴이다."
         },
         {
-          "no": 9,
+          "no": 11,
           "type": "PHOTO",
           "text": "맞은편에 앉자, 그녀가 몸을 조금 앞으로 기울인다.",
           "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/4/stage_intro/1d8205980fff4f12841b93ecee20c793/original.png"
         },
         {
-          "no": 10,
-          "type": "MESSAGE",
-          "text": "뭐 마실지는 오면 고르자.\n오늘은 네 얘기도 좀 듣고 싶네."
-        },
-        {
-          "no": 11,
+          "no": 12,
           "type": "ARRIVAL",
-          "text": "그녀가 빈 의자를\n손끝으로 가리킨다.\n여기는 그녀의 세계였다.",
+          "text": "그녀가 빈 의자를\n손끝으로 가리킨다.",
           "label": "호텔 라운지, 세라가 잡아 둔 자리",
           "action_text": "세라의 맞은편에 앉기"
         }
@@ -663,7 +677,9 @@
             "prologue_panel_nos": [
               1,
               2
-            ]
+            ],
+            "layout": "photo_chat",
+            "ending_line": "어, 또 만났네요?"
           }
         },
         {
@@ -678,17 +694,11 @@
         },
         {
           "no": 4,
-          "type": "PHOTO",
-          "text": "교내 서점에서 다시 발견한, 익숙한 얼굴.",
-          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/5/stage_intro/d857b1d8e7304212b2185f807ba1f8c1/original.png"
-        },
-        {
-          "no": 5,
           "type": "MESSAGE",
           "text": "저 교재 사러 서점 왔는데,\n혹시 그쪽도 필요한 책 있어요?"
         },
         {
-          "no": 6,
+          "no": 5,
           "type": "CHOICE",
           "text": "어떤 말로 답할까요?",
           "choices": [
@@ -707,31 +717,42 @@
           ]
         },
         {
+          "no": 6,
+          "type": "MESSAGE",
+          "text": "책만 고르고 바로 가지 말아요.\n오늘은 제가 물어보고 싶은 게 있어서요."
+        },
+        {
           "no": 7,
+          "type": "PHOTO",
+          "text": "교내 서점에서 다시 발견한, 익숙한 얼굴.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/5/stage_intro/d857b1d8e7304212b2185f807ba1f8c1/original.png"
+        },
+        {
+          "no": 8,
+          "type": "MONOLOGUE",
+          "text": "과 사람들이 다 지나다니는 곳.\n그런데 심장이 먼저 그녀를 알아봤다."
+        },
+        {
+          "no": 9,
           "type": "PHOTO",
           "text": "같은 책장 앞에서 잠깐, 고르던 책을 잊었다.",
           "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/5/stage_intro/8e54750bec6c4e01ab20e31e51b2296a/original.png"
         },
         {
-          "no": 8,
+          "no": 10,
           "type": "MONOLOGUE",
-          "text": "과 사람들이 다 지나다니는 곳. 그런데 심장이 먼저 그녀를 알아봤다."
+          "text": "같은 책장 앞에서 잠깐,\n고르던 책을 잊었다."
         },
         {
-          "no": 9,
+          "no": 11,
           "type": "PHOTO",
           "text": "책을 내려다보던 그녀가, 내 기척에 고개를 든다.",
           "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/5/stage_intro/88485ad520864211843387be6a82e703/original.png"
         },
         {
-          "no": 10,
-          "type": "MESSAGE",
-          "text": "책만 고르고 바로 가지 말아요.\n오늘은 제가 물어보고 싶은 게 있어서요."
-        },
-        {
-          "no": 11,
+          "no": 12,
           "type": "ARRIVAL",
-          "text": "책을 고르던 그녀가\n이쪽을 돌아본다.\n이번에는, 내가 먼저 웃는다.",
+          "text": "책을 내려다보던 그녀가\n내 기척에 고개를 든다.",
           "label": "교내 서점, 같은 책장 앞",
           "action_text": "하은의 옆에 서기"
         }
