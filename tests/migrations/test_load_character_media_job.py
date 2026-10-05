@@ -84,7 +84,7 @@ def test_stage_photo_uploads_an_image_and_makes_image_media(migration_db, monkey
     for _ in range(2):
         assert job.main([]) == 0
 
-    key = "api-svc/characters/10/profile/71842bfb930271840069ac447d64bea2/original.png"
+    key = "api-svc/characters/10/profile/fdfc152ea4f4f5cca2c37fdb55cce8e1/original.png"
     assert stored[key] == "image/png"
     rows = _rows(migration_db,
         "SELECT cm.usage_type, cm.character_stage_id, m.media_type, f.variant_type FROM character_media cm "

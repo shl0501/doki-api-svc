@@ -50,7 +50,12 @@ ENTRIES: list[tuple[str, str, int | None, str]] = [
     ("한소민", ProfileUsage.EXPLORE_VIDEO, None, "6-298ea3ce19c204c71beea6f8483333dc"),
     # 강하린(치어리더, 2026-10-06): 사용자가 1단계 사진이자 대표 사진으로 지정했다(대표 사진은
     # set_profile_photos). 폴더의 10 은 dev 에서 받을 id 다 — 찾기는 이름으로 한다.
-    ("강하린", ProfileUsage.STAGE_PHOTO, 1, "10-71842bfb930271840069ac447d64bea2"),
+    # 2026-10-06 사용자 교체: 1단계 사진만 응원석 난간 전신 사진으로(이전: 0741a466…, 그 전: 71842bfb…).
+    ("강하린", ProfileUsage.STAGE_PHOTO, 1, "10-fdfc152ea4f4f5cca2c37fdb55cce8e1"),
+    # 2026-10-06 사용자 지정: 2단계 사진 — 밤 경기장 관중석, 응원복 위 흰 셔츠.
+    ("강하린", ProfileUsage.STAGE_PHOTO, 2, "10-73b9daf002daecd79175281b641037b4"),
+    # 2026-10-06 사용자 지정: 3단계 사진 — 낮 경기, 3루 관중석 난간에 기댄 사복(분홍 가디건).
+    ("강하린", ProfileUsage.STAGE_PHOTO, 3, "10-d5b7fe0e578072652ff55c76d620cb9a"),
 ]
 
 
