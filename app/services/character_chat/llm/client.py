@@ -115,6 +115,15 @@ def _provider_config(
     return (None, "stub", None)
 
 
+#: reasoning_effort 를 받지 않는 OpenAI 모델(생각하지 않는 모델). 이 모델에 그 인자를 보내면
+#: 400 "Unrecognized request argument supplied: reasoning_effort" 로 즉시 거절된다.
+_OPENAI_NO_REASONING_PREFIXES = ("gpt-4", "gpt-3.5", "chatgpt-4o")
+
+
+def _accepts_reasoning_effort(provider: str, model: str) -> bool:
+    return not (provider == "openai" and model.startswith(_OPENAI_NO_REASONING_PREFIXES))
+
+
 def build_clip_pick_llm_client(settings: Settings) -> AsyncOpenAICompatibleLLMClient | None:
     """통화 클립 선택용. 후보 가운데 하나를 고르는 분류라 작은 모델을 붙인다.
 
@@ -126,6 +135,10 @@ def build_clip_pick_llm_client(settings: Settings) -> AsyncOpenAICompatibleLLMCl
     api_key, model, base_url = _provider_config(settings, provider)
     model = settings.clip_pick_llm_model or model
     effort = settings.clip_pick_reasoning_effort
+    # 기본값("none")은 flash 계열의 생각을 끄려고 둔 것이다. 생각하지 않는 OpenAI 모델
+    # (dev 의 gpt-4.1-nano)에 그대로 보내면 매 호출이 400 으로 거절돼 규칙 폴백만 돈다.
+    if not _accepts_reasoning_effort(provider, model):
+        effort = None
     if not api_key:
         logger.warning(
             "clip pick LLM unavailable: provider=%s (api key missing) — 무작위 선택으로 대체",
