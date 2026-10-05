@@ -19,7 +19,9 @@
             "prologue_panel_nos": [
               1,
               2
-            ]
+            ],
+            "layout": "photo_chat",
+            "ending_line": "안녕하세요… 와 주셨네요."
           }
         },
         {
@@ -34,17 +36,11 @@
         },
         {
           "no": 4,
-          "type": "PHOTO",
-          "text": "약속 장소로 가던 서연. 사진으로 먼저 알게 된 얼굴.",
-          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/c254be327f234908b4de270198a61997/original.png"
-        },
-        {
-          "no": 5,
           "type": "MESSAGE",
           "text": "저 조금 일찍 도착했어요.\n혹시 어디쯤 오셨어요?"
         },
         {
-          "no": 6,
+          "no": 5,
           "type": "CHOICE",
           "text": "어떤 말로 답할까요?",
           "choices": [
@@ -63,31 +59,52 @@
           ]
         },
         {
+          "no": 6,
+          "type": "MESSAGE",
+          "text": "커피는 오시면 같이 고를까요?\n천천히 오셔도 괜찮아요."
+        },
+        {
           "no": 7,
+          "type": "MESSAGE",
+          "text": "참, 저 오늘 이렇게 입고 왔어요.\n찾기 쉬우시라고 ㅎㅎ"
+        },
+        {
+          "no": 8,
+          "type": "PHOTO",
+          "text": "약속 장소로 가던 서연. 사진으로 먼저 알게 된 얼굴.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/c254be327f234908b4de270198a61997/original.png"
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "사진으로 먼저 알게 된 얼굴.\n선배가 보내 준 사진보다, 더 잘 웃는다."
+        },
+        {
+          "no": 10,
           "type": "PHOTO",
           "text": "선배가 보내준 사진. 설명보다 오래 들여다봤다.",
           "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/ab7b487451794602a9a8c9206672f8f6/original.png"
         },
         {
-          "no": 8,
+          "no": 11,
           "type": "MONOLOGUE",
-          "text": "문 앞에 섰다. 사진으로 보던 사람이, 이 안에 있다."
+          "text": "선배가 보내 준 사진을 다시 떠올렸다.\n설명보다 오래 들여다봤던 얼굴."
         },
         {
-          "no": 9,
+          "no": 12,
+          "type": "MONOLOGUE",
+          "text": "문 앞에 섰다.\n사진으로 보던 사람이, 이 안에 있다."
+        },
+        {
+          "no": 13,
           "type": "PHOTO",
           "text": "카페 창가, 내 맞은편에 앉아 있는 서연.",
           "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/f674fa63cc304162adea5c71866d2f21/original.png"
         },
         {
-          "no": 10,
-          "type": "MESSAGE",
-          "text": "커피는 오시면 같이 고를까요?\n천천히 오셔도 괜찮아요."
-        },
-        {
-          "no": 11,
+          "no": 14,
           "type": "ARRIVAL",
-          "text": "문이 열리는 소리에,\n창가에 앉아 있던 그녀가\n고개를 든다.",
+          "text": "문이 열리는 소리에,\n창가에 앉아 있던 그녀가 고개를 든다.",
           "label": "카페, 창가 맞은편",
           "action_text": "서연의 맞은편에 앉기"
         }
@@ -210,7 +227,9 @@
             "prologue_panel_nos": [
               1,
               2
-            ]
+            ],
+            "layout": "photo_chat",
+            "ending_line": "와 줘서 고마워요."
           }
         },
         {
@@ -225,17 +244,11 @@
         },
         {
           "no": 4,
-          "type": "PHOTO",
-          "text": "밤의 테라스, 나를 기다리는 익숙한 뒷모습.",
-          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/1ca241fc6b214a6d8f8218a7888807bf/original.png"
-        },
-        {
-          "no": 5,
           "type": "MESSAGE",
           "text": "오늘은 그냥…\n만나서 조금 더 얘기하고 싶어서요."
         },
         {
-          "no": 6,
+          "no": 5,
           "type": "CHOICE",
           "text": "어떤 말로 답할까요?",
           "choices": [
@@ -254,31 +267,52 @@
           ]
         },
         {
+          "no": 6,
+          "type": "MESSAGE",
+          "text": "오늘은 제가 먼저 이야기해도 될까요?\n문자로는 잘 안 되는 말이 있어서요."
+        },
+        {
           "no": 7,
+          "type": "MESSAGE",
+          "text": "테라스 제일 안쪽 자리예요.\n먼저 앉아 있을게요."
+        },
+        {
+          "no": 8,
           "type": "PHOTO",
           "text": "오늘은 평소보다 조용히, 내 자리를 비워 두었다.",
           "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/9343823186dd4c688b842cab1d2de578/original.png"
         },
         {
-          "no": 8,
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "오늘은 평소보다 조용히,\n내 자리를 비워 두었다."
+        },
+        {
+          "no": 10,
           "type": "MONOLOGUE",
           "text": "자리에 가까워질수록, 평소와 다른 공기가 느껴진다."
         },
         {
-          "no": 9,
+          "no": 11,
+          "type": "PHOTO",
+          "text": "밤의 테라스, 나를 기다리는 익숙한 뒷모습.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/1ca241fc6b214a6d8f8218a7888807bf/original.png"
+        },
+        {
+          "no": 12,
+          "type": "MONOLOGUE",
+          "text": "익숙한 뒷모습이 보인다.\n내 발소리에, 그녀가 천천히 돌아본다."
+        },
+        {
+          "no": 13,
           "type": "PHOTO",
           "text": "맞은편에 앉자, 그녀가 천천히 이야기를 꺼낸다.",
           "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/4978a5f1f52940f4b78af5e924d7d018/original.png"
         },
         {
-          "no": 10,
-          "type": "MESSAGE",
-          "text": "오늘은 제가 먼저 이야기해도 될까요?\n문자로는 잘 안 되는 말이 있어서요."
-        },
-        {
-          "no": 11,
+          "no": 14,
           "type": "ARRIVAL",
-          "text": "익숙한 뒷모습이 보인다.\n내 발소리에,\n그녀가 천천히 돌아본다.",
+          "text": "맞은편에 앉자,\n그녀가 천천히 이야기를 꺼낸다.",
           "label": "밤의 테라스, 둘만의 자리",
           "action_text": "서연의 맞은편에 앉기"
         }
@@ -302,7 +336,9 @@
             "prologue_panel_nos": [
               1,
               2
-            ]
+            ],
+            "ending_line": "어? 한국말 알아듣죠?",
+            "layout": "photo_chat"
           }
         },
         {
@@ -354,23 +390,23 @@
         {
           "no": 8,
           "type": "MONOLOGUE",
-          "text": "구경만 하다 갈 줄 알았다. 그때, 그녀가 한국말을 했다."
+          "text": "웃는 얼굴이 보이면,\n시선도 그쪽으로 따라간다."
         },
         {
           "no": 9,
+          "type": "MONOLOGUE",
+          "text": "구경만 하다 갈 줄 알았다. 그때, 그녀가 한국말을 했다."
+        },
+        {
+          "no": 10,
           "type": "PHOTO",
           "text": "사람들 사이를 지나, 그녀가 내 앞에 멈춰 선다.",
           "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/4/stage_intro/ed771c2655404a00aa28d4e60eab216e/original.png"
         },
         {
-          "no": 10,
-          "type": "MONOLOGUE",
-          "text": "그녀가 사람들 사이를 빠져나온다.\n이번에는, 나를 향해서."
-        },
-        {
           "no": 11,
           "type": "ARRIVAL",
-          "text": "음악 소리가 한 걸음 멀어진다.\n그녀가 바로 앞에 서서\n장난스럽게 웃는다.",
+          "text": "음악 소리가 한 걸음 멀어진다.\n그녀가 바로 앞에서 장난스럽게 웃는다.",
           "label": "파티장, 음악이 조금 잦아든 자리",
           "action_text": "눈을 마주치고 인사하기"
         }
@@ -493,7 +529,9 @@
             "prologue_panel_nos": [
               1,
               2
-            ]
+            ],
+            "layout": "photo_chat",
+            "ending_line": "왔구나."
           }
         },
         {
@@ -508,17 +546,11 @@
         },
         {
           "no": 4,
-          "type": "PHOTO",
-          "text": "떠나기 전 마지막 약속. 로비에서 익숙한 얼굴을 찾았다.",
-          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/4/stage_intro/cddda20bfedc4881857a169bdfd4f14b/original.png"
-        },
-        {
-          "no": 5,
           "type": "MESSAGE",
           "text": "오늘 밤은… 나한테 시간 좀 줄래?"
         },
         {
-          "no": 6,
+          "no": 5,
           "type": "CHOICE",
           "text": "어떤 말로 답할까요?",
           "choices": [
@@ -537,31 +569,47 @@
           ]
         },
         {
+          "no": 6,
+          "type": "MESSAGE",
+          "text": "짐은 다 쌌어.\n이제 오늘 밤만 남았네."
+        },
+        {
           "no": 7,
+          "type": "MESSAGE",
+          "text": "로비에 있을게. 창가 쪽."
+        },
+        {
+          "no": 8,
+          "type": "PHOTO",
+          "text": "떠나기 전 마지막 약속. 로비에서 익숙한 얼굴을 찾았다.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/4/stage_intro/cddda20bfedc4881857a169bdfd4f14b/original.png"
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "지나는 사람들은 그녀를 알아본다.\n그런데 그녀는 나를 숨기지 않는다."
+        },
+        {
+          "no": 10,
           "type": "PHOTO",
           "text": "늘 당당하던 사람이, 오늘은 조용히 기다린다.",
           "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/4/stage_intro/842f3a7db7d34122a398cb948eebf5fa/original.png"
         },
         {
-          "no": 8,
+          "no": 11,
           "type": "MONOLOGUE",
-          "text": "지나는 사람들은 그녀를 알아본다. 그런데 그녀는 나를 숨기지 않는다."
+          "text": "늘 당당하던 사람이,\n오늘은 조용히 기다린다."
         },
         {
-          "no": 9,
+          "no": 12,
           "type": "PHOTO",
           "text": "내 자리를 비워 둔 그녀가, 피하지 않고 눈을 맞춘다.",
           "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/4/stage_intro/59e2c79cfab548a8a758414a156eee10/original.png"
         },
         {
-          "no": 10,
-          "type": "MESSAGE",
-          "text": "짐은 다 쌌어.\n이제 오늘 밤만 남았네."
-        },
-        {
-          "no": 11,
+          "no": 13,
           "type": "ARRIVAL",
-          "text": "나를 발견한 그녀가\n옆자리를 조금 내준다.\n오늘은 장난부터 치지 않는다.",
+          "text": "나를 발견한 그녀가 옆자리를 조금 내준다.\n오늘은 장난부터 치지 않는다.",
           "label": "호텔 로비, 떠나기 전 마지막 자리",
           "action_text": "세라의 옆에 앉기"
         }
@@ -585,7 +633,9 @@
             "prologue_panel_nos": [
               1,
               2
-            ]
+            ],
+            "ending_line": "저기… 같은 과 맞죠?",
+            "layout": "photo_chat"
           }
         },
         {
@@ -637,23 +687,23 @@
         {
           "no": 8,
           "type": "MONOLOGUE",
-          "text": "그녀가 책을 덮고 일어났다. 그리고 내 쪽으로 걸어온다."
+          "text": "같은 카페 안에 있는 그녀.\n가까운 곳에 앉아 있었다."
         },
         {
           "no": 9,
+          "type": "MONOLOGUE",
+          "text": "그녀가 책을 덮고 일어났다. 그리고 내 쪽으로 걸어온다."
+        },
+        {
+          "no": 10,
           "type": "PHOTO",
           "text": "마침내 눈이 마주쳤다. 그녀가 웃음을 조금 숨긴다.",
           "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/5/stage_intro/1f76076eb6274ce885ecb48879375bd0/original.png"
         },
         {
-          "no": 10,
-          "type": "MONOLOGUE",
-          "text": "그녀가 내 테이블 앞에 멈춰 선다.\n옆자리 의자를 한 번 바라본다."
-        },
-        {
           "no": 11,
           "type": "ARRIVAL",
-          "text": "가까이서 보니,\n생각보다 다정한 표정이다.\n그녀가 먼저 입을 연다.",
+          "text": "가까이서 보니, 생각보다 다정한 표정이다.\n그녀가 먼저 입을 연다.",
           "label": "교내 카페, 내가 앉아 있는 테이블",
           "action_text": "옆자리 의자를 내어 주기"
         }
@@ -776,7 +826,9 @@
             "prologue_panel_nos": [
               1,
               2
-            ]
+            ],
+            "layout": "photo_chat",
+            "ending_line": "들어와요. …놀랐죠?"
           }
         },
         {
@@ -791,17 +843,11 @@
         },
         {
           "no": 4,
-          "type": "PHOTO",
-          "text": "집 앞까지 데려다주는 길. 오늘은 여기서 끝이 아니었다.",
-          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/5/stage_intro/b2bf07bef602455aa4431974e3ddbe7c/original.png"
-        },
-        {
-          "no": 5,
           "type": "MESSAGE",
           "text": "사실… 미리 준비해 둔 게 있어서요."
         },
         {
-          "no": 6,
+          "no": 5,
           "type": "CHOICE",
           "text": "어떤 말로 답할까요?",
           "choices": [
@@ -820,31 +866,47 @@
           ]
         },
         {
+          "no": 6,
+          "type": "MESSAGE",
+          "text": "집 앞까지 왔다가 그냥 가지 말아요.\n오늘은 안에서 조금 더 얘기해요."
+        },
+        {
           "no": 7,
+          "type": "PHOTO",
+          "text": "집 앞까지 데려다주는 길. 오늘은 여기서 끝이 아니었다.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/5/stage_intro/b2bf07bef602455aa4431974e3ddbe7c/original.png"
+        },
+        {
+          "no": 8,
+          "type": "MONOLOGUE",
+          "text": "집 앞까지 데려다주는 길.\n오늘은 여기서 끝이 아니었다."
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "문 앞에서 그녀가 돌아봤다.\n오늘은 안녕이라는 말을 하지 않았다."
+        },
+        {
+          "no": 10,
           "type": "PHOTO",
           "text": "그녀가 문을 열고, 먼저 안으로 들어간다.",
           "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/5/stage_intro/5f44ed69195b46f9ab72c3ee47401b29/original.png"
         },
         {
-          "no": 8,
+          "no": 11,
           "type": "MONOLOGUE",
-          "text": "문 앞에서 그녀가 돌아봤다. 오늘은 안녕이라는 말을 하지 않았다."
+          "text": "그녀가 문을 열고,\n먼저 안으로 들어간다."
         },
         {
-          "no": 9,
+          "no": 12,
           "type": "PHOTO",
           "text": "미리 준비된 두 자리. 나를 기다리던 쪽에 앉았다.",
           "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/5/stage_intro/fc7127f0ad364f2591d015d57e1c2d74/original.png"
         },
         {
-          "no": 10,
-          "type": "MESSAGE",
-          "text": "집 앞까지 왔다가 그냥 가지 말아요.\n오늘은 안에서 조금 더 얘기해요."
-        },
-        {
-          "no": 11,
+          "no": 13,
           "type": "ARRIVAL",
-          "text": "문이 열리고,\n미리 준비된 자리가 보인다.\n그녀가 내 손을 가볍게 당긴다.",
+          "text": "미리 준비된 두 자리.\n그녀가 내 손을 가볍게 당긴다.",
           "label": "하은의 집, 두 사람을 위한 테이블",
           "action_text": "준비된 자리에 앉기"
         }
@@ -868,7 +930,9 @@
             "prologue_panel_nos": [
               1,
               2
-            ]
+            ],
+            "ending_line": "네? 저요? 번호요? 푸흡—",
+            "layout": "photo_chat"
           }
         },
         {
@@ -920,23 +984,23 @@
         {
           "no": 8,
           "type": "MONOLOGUE",
-          "text": "말 걸 핑계보다, 말 걸지 못했을 때의 아쉬움이 커졌다."
+          "text": "말을 걸 핑계를 고르는 동안,\n그녀가 잠깐 웃었다."
         },
         {
           "no": 9,
+          "type": "MONOLOGUE",
+          "text": "말 걸 핑계보다, 말 걸지 못했을 때의 아쉬움이 커졌다."
+        },
+        {
+          "no": 10,
           "type": "PHOTO",
           "text": "테이블 앞에 섰다. 고개를 든 그녀와 눈이 마주쳤다.",
           "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/3c1cb82ac3a4482da98def99a59be814/original.png"
         },
         {
-          "no": 10,
-          "type": "MONOLOGUE",
-          "text": "지금 아니면 끝이다.\n심장이 시키는 대로, 가자."
-        },
-        {
           "no": 11,
           "type": "ARRIVAL",
-          "text": "그녀의 테이블 앞에 섰다.\n눈이 마주쳤다.\n이제, 말을 꺼낼 차례다.",
+          "text": "테이블 앞에 섰다.\n고개를 든 그녀와 눈이 마주쳤다.",
           "label": "카페, 그녀가 앉아 있는 테이블",
           "action_text": "용기 내서 말 걸기"
         }
@@ -960,7 +1024,9 @@
             "prologue_panel_nos": [
               1,
               2
-            ]
+            ],
+            "layout": "photo_chat",
+            "ending_line": "…나만 이렇게 신나요?"
           }
         },
         {
@@ -975,17 +1041,11 @@
         },
         {
           "no": 4,
-          "type": "PHOTO",
-          "text": "멀리서도 알아볼 수 있게, 크게 손을 흔드는 소민.",
-          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/cd739e105dd642a89bf8167c47e554cc/original.png"
-        },
-        {
-          "no": 5,
           "type": "MESSAGE",
           "text": "나만 이렇게 신나면 좀 민망하잖아 ㅋㅋ"
         },
         {
-          "no": 6,
+          "no": 5,
           "type": "CHOICE",
           "text": "어떤 말로 답할까요?",
           "choices": [
@@ -1004,31 +1064,52 @@
           ]
         },
         {
+          "no": 6,
+          "type": "MESSAGE",
+          "text": "오면 일단 내 옆에 앉아.\n오늘은 조금 가까이서 얘기하고 싶으니까."
+        },
+        {
           "no": 7,
+          "type": "MESSAGE",
+          "text": "큰 나무 아래 돗자리 펴 놨어!\n얼른 와 ㅎㅎ"
+        },
+        {
+          "no": 8,
           "type": "PHOTO",
           "text": "공원 그늘 아래, 먼저 와서 기다리던 자리.",
           "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/e0320cddc5b140d0ac3d9e8f0f3e00d1/original.png"
         },
         {
-          "no": 8,
+          "no": 9,
           "type": "MONOLOGUE",
-          "text": "웃음은 여전했다. 그런데 그 끝에서, 그녀가 내 표정을 살핀다."
+          "text": "공원 그늘 아래,\n먼저 와서 기다리던 자리."
         },
         {
-          "no": 9,
+          "no": 10,
+          "type": "PHOTO",
+          "text": "멀리서도 알아볼 수 있게, 크게 손을 흔드는 소민.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/cd739e105dd642a89bf8167c47e554cc/original.png"
+        },
+        {
+          "no": 11,
+          "type": "MONOLOGUE",
+          "text": "멀리서도 알아볼 수 있게,\n크게 손을 흔드는 소민."
+        },
+        {
+          "no": 12,
+          "type": "MONOLOGUE",
+          "text": "웃음은 여전했다.\n그런데 그 끝에서, 그녀가 내 표정을 살핀다."
+        },
+        {
+          "no": 13,
           "type": "PHOTO",
           "text": "옆에 앉자, 그녀가 내 표정을 살핀다.",
           "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/b03b685346324b0081e03c17d8ac7c8a/original.png"
         },
         {
-          "no": 10,
-          "type": "MESSAGE",
-          "text": "오면 일단 내 옆에 앉아.\n오늘은 조금 가까이서 얘기하고 싶으니까."
-        },
-        {
-          "no": 11,
+          "no": 14,
           "type": "ARRIVAL",
-          "text": "나를 발견한 소민이\n크게 손을 흔든다.\n내 표정도, 숨기지 않기로 했다.",
+          "text": "옆에 앉았다.\n내 표정도, 숨기지 않기로 했다.",
           "label": "공원, 그늘 아래 펼친 자리",
           "action_text": "소민의 옆에 앉기"
         }
@@ -1052,7 +1133,9 @@
             "prologue_panel_nos": [
               1,
               2
-            ]
+            ],
+            "layout": "photo_chat",
+            "ending_line": "…어땠어요?"
           }
         },
         {
@@ -1067,17 +1150,11 @@
         },
         {
           "no": 4,
-          "type": "PHOTO",
-          "text": "불이 켜진 무대. 오늘의 관객은 나 한 사람이다.",
-          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/c46d46fb37e74282babd29b03ee8b257/original.png"
-        },
-        {
-          "no": 5,
           "type": "MESSAGE",
           "text": "무슨 일인지는… 오면 알게 돼. 딱 너만."
         },
         {
-          "no": 6,
+          "no": 5,
           "type": "CHOICE",
           "text": "어떤 말로 답할까요?",
           "choices": [
@@ -1096,31 +1173,52 @@
           ]
         },
         {
+          "no": 6,
+          "type": "MESSAGE",
+          "text": "노래 끝나면,\n나한테 솔직하게 얘기해 줘."
+        },
+        {
           "no": 7,
+          "type": "MESSAGE",
+          "text": "들어오면 맨 앞자리에 앉아.\n불 꺼지면 시작할게."
+        },
+        {
+          "no": 8,
+          "type": "PHOTO",
+          "text": "불이 켜진 무대. 오늘의 관객은 나 한 사람이다.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/c46d46fb37e74282babd29b03ee8b257/original.png"
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "불이 켜진 무대.\n오늘의 관객은 나 한 사람이다."
+        },
+        {
+          "no": 10,
           "type": "PHOTO",
           "text": "나를 향한 노래가, 객석 끝까지 조용히 닿는다.",
           "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/d3b398bb6f744fdeab80fd524c0efe9e/original.png"
         },
         {
-          "no": 8,
+          "no": 11,
           "type": "MONOLOGUE",
-          "text": "수백 명 앞에서도 안 떨던 사람이, 한 명 앞에서 떨고 있다."
+          "text": "나를 향한 노래가,\n객석 끝까지 조용히 닿는다."
         },
         {
-          "no": 9,
+          "no": 12,
+          "type": "MONOLOGUE",
+          "text": "수백 명 앞에서도 안 떨던 사람이,\n한 명 앞에서 떨고 있다."
+        },
+        {
+          "no": 13,
           "type": "PHOTO",
           "text": "노래를 끝낸 그녀가, 무대에서 내려와 내 앞에 앉는다.",
           "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/8a1a6afe8e9946589e48a1542d6b9e89/original.png"
         },
         {
-          "no": 10,
-          "type": "MESSAGE",
-          "text": "노래 끝나면,\n나한테 솔직하게 얘기해 줘."
-        },
-        {
-          "no": 11,
+          "no": 14,
           "type": "ARRIVAL",
-          "text": "마지막 음이 조용히 사라진다.\n그녀가 무대에서 내려와\n내 앞에 멈춰 선다.",
+          "text": "마지막 음이 조용히 사라진다.\n그녀가 무대에서 내려와 내 앞에 앉는다.",
           "label": "작은 공연장, 비워 둔 첫 번째 자리",
           "action_text": "노래가 끝난 소민과 마주하기"
         }
@@ -1144,7 +1242,9 @@
             "prologue_panel_nos": [
               1,
               2
-            ]
+            ],
+            "ending_line": "아, 맞다. 내일도 올 거예요?",
+            "layout": "photo_chat"
           }
         },
         {
@@ -1154,14 +1254,14 @@
         },
         {
           "no": 3,
-          "type": "MONOLOGUE",
-          "text": "필기를 넘기는 소리,\n볼펜을 내려놓는 작은 소리."
-        },
-        {
-          "no": 4,
           "type": "PHOTO",
           "text": "도서관에서 먼저 알아본, 같은 과 동기.",
           "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/8/stage_intro/c00203f4f1c8450ba74da0be97370bcc/original.png"
+        },
+        {
+          "no": 4,
+          "type": "MONOLOGUE",
+          "text": "필기를 넘기는 소리,\n볼펜을 내려놓는 작은 소리."
         },
         {
           "no": 5,
@@ -1196,23 +1296,23 @@
         {
           "no": 8,
           "type": "MONOLOGUE",
-          "text": "공부가 끝나 갈 무렵, 그녀가 내일도 오냐고 물었다."
+          "text": "나란히 앉아 넘기던 책장.\n말이 없어도 어색하지 않다."
         },
         {
           "no": 9,
+          "type": "MONOLOGUE",
+          "text": "공부가 끝나 갈 무렵, 그녀가 내일도 오냐고 물었다."
+        },
+        {
+          "no": 10,
           "type": "PHOTO",
           "text": "책을 덮은 그녀가, 조용히 나를 바라본다.",
           "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/8/stage_intro/8d7458137ecf41e2a9fe2cea56a68598/original.png"
         },
         {
-          "no": 10,
-          "type": "MONOLOGUE",
-          "text": "공부는,\n언제까지 핑계가 될 수 있을까."
-        },
-        {
           "no": 11,
           "type": "ARRIVAL",
-          "text": "책장을 덮는 손이 멈춘다.\n그녀가 옆으로 고개를 돌려\n조용히 말을 건다.",
+          "text": "책장을 덮는 손이 멈춘다.\n그녀가 고개를 돌려 조용히 말을 건다.",
           "label": "도서관, 나란한 두 자리",
           "action_text": "지안 쪽으로 고개 돌리기"
         }
@@ -1236,7 +1336,9 @@
             "prologue_panel_nos": [
               1,
               2
-            ]
+            ],
+            "layout": "photo_chat",
+            "ending_line": "…할 말 있죠?"
           }
         },
         {
@@ -1251,17 +1353,11 @@
         },
         {
           "no": 4,
-          "type": "PHOTO",
-          "text": "공부가 끝난 뒤, 오늘도 같은 방향으로 내려간다.",
-          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/8/stage_intro/7c475169c91b45a282fa764399236c01/original.png"
-        },
-        {
-          "no": 5,
           "type": "MESSAGE",
           "text": "저 먼저 정리하고 있을게요. 천천히 마무리해요."
         },
         {
-          "no": 6,
+          "no": 5,
           "type": "CHOICE",
           "text": "어떤 말로 답할까요?",
           "choices": [
@@ -1280,31 +1376,52 @@
           ]
         },
         {
+          "no": 6,
+          "type": "MESSAGE",
+          "text": "오늘은 책 얘기 말고도 괜찮아요.\n기다리는 동안, 들을게요."
+        },
+        {
           "no": 7,
+          "type": "MESSAGE",
+          "text": "저 먼저 내려가 있을게요.\n2번 승강장이요."
+        },
+        {
+          "no": 8,
+          "type": "PHOTO",
+          "text": "공부가 끝난 뒤, 오늘도 같은 방향으로 내려간다.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/8/stage_intro/7c475169c91b45a282fa764399236c01/original.png"
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "공부가 끝난 뒤,\n오늘도 같은 방향으로 내려간다."
+        },
+        {
+          "no": 10,
           "type": "PHOTO",
           "text": "승강장까지의 짧은 길. 보폭도 어느새 맞아 있다.",
           "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/8/stage_intro/51230916674f4d24aeb5d4fdc54cb808/original.png"
         },
         {
-          "no": 8,
+          "no": 11,
           "type": "MONOLOGUE",
-          "text": "도착 안내가 뜬다. 열차가 오기까지, 아직 몇 분 남았다."
+          "text": "승강장까지의 짧은 길.\n보폭도 어느새 맞아 있다."
         },
         {
-          "no": 9,
+          "no": 12,
+          "type": "MONOLOGUE",
+          "text": "도착 안내가 뜬다.\n열차가 오기까지, 아직 몇 분 남았다."
+        },
+        {
+          "no": 13,
           "type": "PHOTO",
           "text": "같은 열차를 기다리는 동안, 그녀가 내 말을 기다린다.",
           "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/8/stage_intro/8bc9cc3eeb10467db1621cf1d575732d/original.png"
         },
         {
-          "no": 10,
-          "type": "MESSAGE",
-          "text": "오늘은 책 얘기 말고도 괜찮아요.\n기다리는 동안, 들을게요."
-        },
-        {
-          "no": 11,
+          "no": 14,
           "type": "ARRIVAL",
-          "text": "같은 열차를 기다리는 동안,\n그녀가 내 쪽으로 돌아선다.\n할 말이 있다는 걸, 이미 안다.",
+          "text": "같은 열차를 기다리는 동안,\n그녀가 내 쪽으로 돌아선다.",
           "label": "지하철 승강장, 같은 열차를 기다리며",
           "action_text": "열차가 오기 전에 말 꺼내기"
         }
@@ -1328,7 +1445,9 @@
             "prologue_panel_nos": [
               1,
               2
-            ]
+            ],
+            "layout": "photo_chat",
+            "ending_line": "저… 남자랑 이렇게 하루 종일 놀아 본 거, 처음이에요."
           }
         },
         {
@@ -1343,17 +1462,11 @@
         },
         {
           "no": 4,
-          "type": "PHOTO",
-          "text": "처음으로 데이트라고 부르는, 조금 서툰 하루.",
-          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/8/stage_intro/fd9572a6711c454e94f5c328f746cedc/original.png"
-        },
-        {
-          "no": 5,
           "type": "MESSAGE",
           "text": "계획한 데는 못 갈 것 같은데,\n그래도 오늘 만나는 거 괜찮아요?"
         },
         {
-          "no": 6,
+          "no": 5,
           "type": "CHOICE",
           "text": "어떤 말로 답할까요?",
           "choices": [
@@ -1372,31 +1485,52 @@
           ]
         },
         {
+          "no": 6,
+          "type": "MESSAGE",
+          "text": "그럼 역 앞 꽃집에서 만나요.\n제가 먼저 가 있을게요."
+        },
+        {
           "no": 7,
+          "type": "PHOTO",
+          "text": "처음으로 데이트라고 부르는, 조금 서툰 하루.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/8/stage_intro/fd9572a6711c454e94f5c328f746cedc/original.png"
+        },
+        {
+          "no": 8,
+          "type": "MONOLOGUE",
+          "text": "처음으로 데이트라고 부르는,\n조금 서툰 하루."
+        },
+        {
+          "no": 9,
           "type": "PHOTO",
           "text": "계획표 대신 함께 걷기로 한 길. 이상하게도 좋았다.",
           "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/8/stage_intro/4e49452a986c4d1eac7345a0037eb8e8/original.png"
         },
         {
-          "no": 8,
+          "no": 10,
           "type": "MONOLOGUE",
-          "text": "집으로 갈라지는 길이 가까워진다. 월요일에 다시 동기로 만나고 싶지는 않았다."
+          "text": "계획표 대신 함께 걷기로 한 길.\n이상하게도 좋았다."
         },
         {
-          "no": 9,
+          "no": 11,
+          "type": "MONOLOGUE",
+          "text": "집으로 갈라지는 길이 가까워진다.\n월요일에 다시 동기로 만나고 싶지는 않았다."
+        },
+        {
+          "no": 12,
+          "type": "MONOLOGUE",
+          "text": "\"집에 가기 전에, 조금만 더 같이 걸을래요?\"\n그녀가 조심스럽게 물었다."
+        },
+        {
+          "no": 13,
           "type": "PHOTO",
           "text": "골목 끝에서, 그녀가 뒤돌아본다. 아직 헤어지기는 싫다.",
           "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/8/stage_intro/d445e63dff5d4ae2a0527d04f17f44d3/original.png"
         },
         {
-          "no": 10,
-          "type": "MESSAGE",
-          "text": "집에 가기 전에,\n조금만 더 같이 걸을래요?"
-        },
-        {
-          "no": 11,
+          "no": 14,
           "type": "ARRIVAL",
-          "text": "갈림길 앞에서 발이 멈춘다.\n그녀도 돌아서지 않는다.\n오늘 하루를, 아직 끝내고 싶지 않다.",
+          "text": "골목 끝에서, 그녀가 뒤돌아본다.\n아직 헤어지기는 싫다.",
           "label": "데이트 끝, 집으로 갈라지는 골목",
           "action_text": "갈림길에서 지안과 마주하기"
         }
@@ -1421,7 +1555,9 @@
             "prologue_panel_nos": [
               1,
               2
-            ]
+            ],
+            "layout": "photo_chat",
+            "ending_line": "오늘 처음 오신 거죠? 포스트잇 글씨가 엄청 떨렸던데."
           }
         },
         {
@@ -1432,15 +1568,20 @@
         {
           "no": 3,
           "type": "MONOLOGUE",
-          "text": "자리를 옮겨 앉자, 펜 뚜껑을 닫던 사람이 고개를 든다."
+          "text": "화면에서만 보던 얼굴이,\n테이블 하나 건너에 있다."
         },
         {
           "no": 4,
           "type": "MONOLOGUE",
-          "text": "화면에서만 보던 얼굴이 테이블 하나 건너에 있다. 밤새 준비한 말은 세 문장이었는데, 첫 문장이 사라졌다."
+          "text": "밤새 준비한 말은 세 문장이었는데,\n첫 문장이 사라졌다."
         },
         {
           "no": 5,
+          "type": "MONOLOGUE",
+          "text": "자리를 옮겨 앉자,\n펜 뚜껑을 닫던 사람이 고개를 든다."
+        },
+        {
+          "no": 6,
           "type": "CHOICE",
           "text": "어떤 마음으로 말을 꺼낼까요?",
           "choices": [
@@ -1459,19 +1600,19 @@
           ]
         },
         {
-          "no": 6,
-          "type": "MONOLOGUE",
-          "text": "무대에 서는 사람도, 그 앞에 처음 앉은 사람도 떨리기는 마찬가지인 모양이다."
-        },
-        {
           "no": 7,
           "type": "MONOLOGUE",
-          "text": "그녀가 앨범을 자기 쪽으로 당긴다. 진행 요원이 시간을 알리기 전, 잠깐 이야기를 나누자고."
+          "text": "무대에 서는 사람도, 그 앞에 처음 앉은 사람도\n떨리기는 마찬가지인 모양이다."
         },
         {
           "no": 8,
+          "type": "MONOLOGUE",
+          "text": "그녀가 앨범을 자기 쪽으로 당긴다.\n진행 요원이 시간을 알리기 전, 잠깐 이야기를 나누자고."
+        },
+        {
+          "no": 9,
           "type": "ARRIVAL",
-          "text": "행사장 소음이 잠깐 멀어진다.\n규리가 앨범 대신\n내 쪽을 본다.",
+          "text": "행사장 소음이 잠깐 멀어진다.\n규리가 앨범 대신 내 쪽을 본다.",
           "label": "팬사인회장, 규리의 사인 테이블 앞",
           "action_text": "규리 앞에 앉아 인사하기"
         }
@@ -1496,7 +1637,9 @@
             "prologue_panel_nos": [
               1,
               2
-            ]
+            ],
+            "layout": "photo_chat",
+            "ending_line": "진짜 왔네요. …여기서는 시간 다 됐다고 말하는 사람 없으니까, 천천히 걸어요."
           }
         },
         {
@@ -1535,18 +1678,28 @@
         },
         {
           "no": 6,
-          "type": "MONOLOGUE",
-          "text": "줄을 서지 않아도, 시간을 재지 않아도 되는 만남은 처음이었다."
-        },
-        {
-          "no": 7,
           "type": "MESSAGE",
           "text": "편의점 지나서 두 번째 가로등 아래예요. 모자 쓴 사람이 저예요."
         },
         {
+          "no": 7,
+          "type": "MESSAGE",
+          "text": "혹시 몰라서… 이렇게 하고 있어요."
+        },
+        {
           "no": 8,
+          "type": "MONOLOGUE",
+          "text": "줄을 서지 않아도, 시간을 재지 않아도 되는\n만남은 처음이었다."
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "편의점을 지나, 두 번째 가로등.\n모자를 눌러쓴 사람이 휴대폰을 보고 있다."
+        },
+        {
+          "no": 10,
           "type": "ARRIVAL",
-          "text": "가로등 아래,\n모자를 눌러쓴 규리가 마스크를 내린다.\n주머니에서 손을 빼 작게 흔든다.",
+          "text": "가로등 아래,\n규리가 마스크를 내리고 작게 손을 흔든다.",
           "label": "가로등 켜진 주택가 골목",
           "action_text": "규리의 옆에 서서 걷기"
         }
@@ -1571,7 +1724,9 @@
             "prologue_panel_nos": [
               1,
               2
-            ]
+            ],
+            "layout": "photo_chat",
+            "ending_line": "왔어? 방금 그거, 본 사람 네가 처음이야."
           }
         },
         {
@@ -1610,18 +1765,28 @@
         },
         {
           "no": 6,
-          "type": "MONOLOGUE",
-          "text": "수많은 객석 중 한 자리였던 내가, 오늘은 유일한 관객이었다."
-        },
-        {
-          "no": 7,
           "type": "MESSAGE",
           "text": "3층 끝 방이야. 문 열어 놨어. 음악 소리 나는 데로 오면 돼."
         },
         {
+          "no": 7,
+          "type": "MESSAGE",
+          "text": "준비 다 됐어. 이 방이야."
+        },
+        {
           "no": 8,
+          "type": "MONOLOGUE",
+          "text": "수많은 객석 중 한 자리였던 내가,\n오늘은 유일한 관객이었다."
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "문틈으로 음악이 새어 나온다.\n거울 앞에서, 그녀가 혼자 춤을 추고 있다."
+        },
+        {
+          "no": 10,
           "type": "ARRIVAL",
-          "text": "음악이 멈춘다.\n거울 앞에서 숨을 고르던 규리가 돌아보고,\n바닥의 옆자리를 손으로 두드린다.",
+          "text": "음악이 멈춘다.\n숨을 고르던 규리가 돌아보고, 바닥의 옆자리를 두드린다.",
           "label": "늦은 밤의 작은 연습실",
           "action_text": "규리의 옆자리에 앉기"
         }
@@ -1646,7 +1811,8 @@
             "prologue_panel_nos": [
               1,
               2
-            ]
+            ],
+            "layout": "photo_chat"
           }
         },
         {
@@ -1721,7 +1887,8 @@
             "prologue_panel_nos": [
               1,
               2
-            ]
+            ],
+            "layout": "photo_chat"
           }
         },
         {
@@ -1796,7 +1963,8 @@
             "prologue_panel_nos": [
               1,
               2
-            ]
+            ],
+            "layout": "photo_chat"
           }
         },
         {

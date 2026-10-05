@@ -162,8 +162,10 @@ def test_deploy_loader_fills_story_and_card_on_postgres_and_is_repeatable(migrat
         "JOIN character_stage s ON s.id = p.character_stage_id JOIN character c ON c.id = s.character_id "
         "WHERE c.handle = 'yoon-chaerin' ORDER BY s.stage_no, p.panel_no",
     )
-    # 이 DB 에는 윤채린만 있다 — 다른 캐릭터는 건너뛴다. 단계마다 8칸, 사진은 아직 없다.
-    assert len(panels) == 24 and {p["locale"] for p in panels} == {"ko"}
+    # 이 DB 에는 윤채린(남규리)만 있다 — 다른 캐릭터는 건너뛴다. 칸 수는 묶음 파일 그대로, 사진은 아직 없다.
+    from scripts.load_interactive_stage_stories import load_document
+    expected = sum(len(s["panels"]) for s in load_document()["stages"] if s["character_handle"] == "yoon-chaerin" and s.get("locale", "ko") == "ko")
+    assert len(panels) == expected and {p["locale"] for p in panels} == {"ko"}
     assert not any(p["panel_type"] == "PHOTO" for p in panels)
     assert panels[0]["presentation"]["prologue_panel_nos"] == [1, 2]
     assert [len(p["choices"]) for p in panels if p["panel_type"] == "CHOICE"] == [2, 2, 2]

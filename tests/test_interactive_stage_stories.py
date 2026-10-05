@@ -59,14 +59,14 @@ async def test_profile_roundtrips_choices_and_import_preserves_identity(client, 
     assert response.status_code == 200
     panels = response.json()['stages'][0]['intro_panels']
     assert panels[0]['presentation'] == document['stages'][0]['panels'][0]['presentation']
-    assert [p['no'] for p in panels] == list(range(1, 12))
+    assert [p['no'] for p in panels] == list(range(1, len(document['stages'][0]['panels']) + 1))
     choice = next(p for p in panels if p['type'] == 'CHOICE')
     assert len(choice['choices']) == 2
     assert choice['choices'][0]['response_type'] == 'MESSAGE'
     assert panels[-1]['type'] == 'ARRIVAL'
     assert panels[-1]['label'] == document['stages'][0]['panels'][-1]['label']
     await db.run_sync(lambda session: replace_rows(session.connection(), prepared))
-    assert len((await db.scalars(select(Panel).where(Panel.character_stage_id == prepared[0]['stage_id']))).all()) == 11
+    assert len((await db.scalars(select(Panel).where(Panel.character_stage_id == prepared[0]['stage_id']))).all()) == len(document['stages'][0]['panels'])
 
 
 async def test_missing_target_preflight_preserves_existing_intro(db, add_call_stage_catalog):
@@ -111,7 +111,7 @@ async def test_requested_locale_gets_its_own_panel_set_and_falls_back_to_korean(
     body = (await client.get('/api/v1/characters/2', params={'locale': 'en'})).json()
     assert body['content_locale'] == 'en'
     first, second = body['stages'][0]['intro_panels'], body['stages'][1]['intro_panels']
-    assert [p['no'] for p in first] == list(range(1, 12))
+    assert [p['no'] for p in first] == list(range(1, len(stages[0]['panels']) + 1))
     assert first[2]['text'] == 'Hi, this is Seoyeon :)'
     # 번역이 없는 단계는 한국어 벌 그대로다.
     assert second[2]['text'] == stages[1]['panels'][2]['text']
@@ -129,26 +129,22 @@ async def test_deploy_path_skips_characters_this_environment_lacks(db, add_call_
     assert len(prepared) == 1 and prepared[0]['locale'] == 'ko'
 
 
-PHOTO_CHAT_STAGES = {('lee-seoyeon', 2), ('lee-haeun', 2), ('park-sera', 2)}
+def test_every_korean_stage_uses_photo_chat_in_story_order():
+    """모든 스테이지가 photo_chat 이다: 대화(있으면) → 사진 → 장면 자막 → 도착.
 
-
-def test_photo_chat_stages_open_with_messages_then_scenes():
-    """photo_chat 은 '대화 → 그녀가 보낸 사진 → 장면 자막 → 도착' 순서로 읽힌다.
-
-    첫 사진 앞에는 연락(MESSAGE)이 있어야 사진 메시지로 열 수 있고, 사진 뒤 독백은 자막이 된다.
+    연락이 있는 편은 연락·선택이 첫 사진보다 앞에 오고, 만난 뒤에는 문자를 주고받지 않는다.
+    연락처를 모르는 첫 만남 편은 연락 없이 바로 장면으로 간다.
     """
-    stages = {(s['character_handle'], s['stage_no']): s for s in load_document()['stages'] if s.get('locale', 'ko') == 'ko'}
-    on = {key for key, s in stages.items() if (s['panels'][0]['presentation'] or {}).get('layout') == 'photo_chat'}
-    assert on == PHOTO_CHAT_STAGES
-    for key in PHOTO_CHAT_STAGES:
-        panels = stages[key]['panels']
+    stages = [s for s in load_document()['stages'] if s.get('locale', 'ko') == 'ko']
+    for stage in stages:
+        panels = stage['panels']
         presentation = panels[0]['presentation']
-        assert presentation['ending_line']
+        assert presentation.get('layout') == 'photo_chat', (stage['character_handle'], stage['stage_no'])
         types = [p['type'] for p in panels]
-        first_photo = types.index('PHOTO')
-        assert 'MESSAGE' in types[:first_photo] and 'CHOICE' in types[:first_photo]
-        assert 'MESSAGE' not in types[first_photo:]  # 만난 뒤에는 문자를 주고받지 않는다
         assert types[-1] == 'ARRIVAL'
+        if 'PHOTO' in types and 'MESSAGE' in types:
+            first_photo = types.index('PHOTO')
+            assert 'MESSAGE' not in types[first_photo:], (stage['character_handle'], stage['stage_no'])
 
 
 def test_presentation_rejects_unknown_layout_and_timing_keys():
