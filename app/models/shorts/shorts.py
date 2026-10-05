@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Optional
 
-from sqlalchemy import BigInteger, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Integer, String, Text, true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.sql import func
 
@@ -61,6 +61,11 @@ class Shorts(Base):
     #: 나간다(content_access). 기본 ALL 이라 기존 편은 그대로 공개로 남는다.
     audience_rating: Mapped[str] = mapped_column(
         String(10), nullable=False, server_default="ALL", default="ALL"
+    )
+    #: 내렸는가. 지우지 않고 내린다 — 산 사람의 권한·좋아요가 남고 실수면 되돌린다.
+    #: 운영 API(`/api/v1/admin/content`)가 숏츠와 같은 미디어의 게시글을 함께 내린다.
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=true()
     )
     #: 과거 클라이언트·관리 화면 호환용 표시값. 실제 차감액은 product.credit_price다.
     unlock_cost: Mapped[Optional[int]] = mapped_column(Integer)

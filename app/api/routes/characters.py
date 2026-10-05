@@ -66,6 +66,7 @@ from app.services.content_access import (
 )
 from app.services.credit.ledger import InsufficientCredit
 from app.services.credit.photo_unlock import PhotoUnlockError, unlock_photo
+from app.services.character.action_category import resolve_action_category
 from app.services.credit.special_clip import (
     SpecialClipCommerceError,
     get_special_clip_asset,
@@ -228,14 +229,16 @@ async def character_actions(
                 url=None if reason else storage.public_url(key),
                 asset_id=storage.asset_id_from_key(key),
                 asset_ref=f"action:{action.id}",
-                category=action.action_category,
+                category=resolve_action_category(action.action_category),
                 access_tier=action.access_tier,
                 audience_rating=action.audience_rating,
-                action_category=action.action_category,
+                action_category=resolve_action_category(action.action_category),
                 locked=reason is not None,
                 lock_reason=reason,
                 owned=owned,
-                credit_price=price if action.access_tier == "paid" else None,
+                credit_price=(
+                    (action.credit_price or price) if action.access_tier == "paid" else None
+                ),
             )
         )
     return CharacterActionListResponse(
@@ -666,10 +669,10 @@ async def special_clips(
                 asset_id=clip.clip_key,
                 clip_key=clip.clip_key,
                 asset_ref=f"clip:{clip.id}",
-                category=clip.action_category,
+                category=resolve_action_category(clip.action_category, clip.clip_key),
                 access_tier=clip.access_tier,
                 audience_rating=clip.audience_rating,
-                action_category=clip.action_category,
+                action_category=resolve_action_category(clip.action_category, clip.clip_key),
                 locked=reason is not None,
                 lock_reason=reason,
                 owned=owned,
@@ -696,14 +699,16 @@ async def special_clips(
                 asset_id=asset_id,
                 clip_key=f"legacy__{asset_id}",
                 asset_ref=f"action:{action.id}",
-                category=action.action_category,
-                action_category=action.action_category,
+                category=resolve_action_category(action.action_category),
+                action_category=resolve_action_category(action.action_category),
                 access_tier=action.access_tier,
                 audience_rating=action.audience_rating,
                 locked=reason is not None,
                 lock_reason=reason,
                 owned=owned,
-                credit_price=price if action.access_tier == "paid" else None,
+                credit_price=(
+                    (action.credit_price or price) if action.access_tier == "paid" else None
+                ),
             )
         )
     return CharacterActionListResponse(character_id=character_id, actions=items, count=len(items))

@@ -27,6 +27,8 @@ async def get_galleries(
         .options(selectinload(Gallery.media_links))
         .where(
             Gallery.character_id == character_id,
+            # 운영에서 내린 글은 뺀다(숏츠와 함께 내린다).
+            Gallery.is_active.is_(True),
             # 전체 이용가 캐릭터의 성인용 게시글을 뺀다 — 항목 단위 등급.
             item_audience_filter(Gallery.audience_rating, adult=adult),
         )

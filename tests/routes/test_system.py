@@ -43,9 +43,14 @@ async def test_public_config_returns_only_public_rows(client):
         "photo.cooldown_turns",
         "character.hidden_ids",
         "credit.bonus_expire_days",
-        "payment.self_cancel_days",
     ):
         assert private_key not in payload
+    # 앱이 요금·환불 안내 문구를 계산하도록 115 에서 공개로 돌렸다.
+    assert payload["payment.self_cancel_days"] == "7"
+    assert payload["credit.paid_expire_months"] == "12"
+    # 앱에 박혀 있던 값(115). 바꿔도 재심사가 없다.
+    for app_key in ("game.call_turn_limit", "game.girlfriend_stage", "explore.preferred_order", "action.categories"):
+        assert app_key in payload
 
 
 async def test_new_config_row_is_private_until_marked_public(client, db):

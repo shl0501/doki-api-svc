@@ -25,6 +25,15 @@ TEST_VALUES: dict[str, str] = {
     "payment.self_cancel_days": "7",
     "promo.preregister.enabled": "true",
     "promo.preregister.bonus_credits": "30",
+    "game.call_turn_limit": "10",
+    "game.guest_call_turn_limit": "3",
+    "game.girlfriend_stage": "3",
+    "explore.preferred_order": "2,5,8",
+    "app.min_version.ios": "0",
+    "app.min_version.android": "0",
+    "voice.gate": '{"open_level":380}',
+    "voice.gate.web": '{"open_level":500}',
+    "action.categories": '[{"id":"aegyo","title":{"ko":"애교"}}]',
 }
 
 

@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Optional
 
-from sqlalchemy import BigInteger, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Integer, String, Text, true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.sql import func
 
@@ -44,6 +44,10 @@ class Gallery(Base):
     #: 유료(access_tier)와 마찬가지로 게시글 단위다.
     audience_rating: Mapped[str] = mapped_column(
         String(10), nullable=False, server_default="ALL", default="ALL"
+    )
+    #: 내렸는가. 같은 미디어의 숏츠와 함께 내리고 올린다(운영 API). 지우지 않는다.
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=true()
     )
     #: 해금에 드는 크레딧. free 면 NULL.
     unlock_cost: Mapped[Optional[int]] = mapped_column(Integer)

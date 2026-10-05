@@ -78,6 +78,8 @@ class CharacterAction(Base):
         String(10), nullable=False, default="ALL", server_default="ALL"
     )
     action_category: Mapped[Optional[str]] = mapped_column(String(20))
+    #: 이 행동 한 편의 가격(유료일 때). 비어 있으면 전역 `price.call_action_cost`.
+    credit_price: Mapped[Optional[int]] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),

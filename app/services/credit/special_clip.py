@@ -247,6 +247,13 @@ async def purchase_special_clip(
         )
 
     price = await special_clip_price(db, for_update=True)
+    if asset.kind == "action":
+        # 행동마다 가격을 정할 수 있다(운영 API). 목록에 보인 값과 같은 규칙이어야 한다.
+        own = await db.scalar(
+            select(CharacterAction.credit_price).where(CharacterAction.id == asset.id)
+        )
+        if own:
+            price = own
     if expected_credit_price != price:
         raise SpecialClipCommerceError(
             "PRICE_CHANGED",

@@ -39,6 +39,8 @@ async def get_shorts(
         .options(selectinload(Shorts.character))
         .where(
             Character.is_active.is_(True),
+            # 운영에서 내린 편(유료 콘텐츠 정리 등). 행은 남는다 — 산 사람의 권한도 남는다.
+            Shorts.is_active.is_(True),
             audience_filter(adult=adult),
             # 캐릭터는 전체 이용가라도 성인용 편은 뺀다 — 항목 단위 등급.
             item_audience_filter(Shorts.audience_rating, adult=adult),

@@ -2,6 +2,7 @@ from app.config import get_settings
 from fastapi import APIRouter
 
 from app.api.routes import (
+    admin_content,
     admin_payments,
     auth,
     conversations,
@@ -75,6 +76,7 @@ api_router.include_router(credits.router)
 api_router.include_router(preregistrations.router)
 api_router.include_router(payments.router)
 api_router.include_router(products.router)
+api_router.include_router(admin_content.router)
 api_router.include_router(admin_payments.router)
 api_router.include_router(likes.router)
 api_router.include_router(moderation.router)

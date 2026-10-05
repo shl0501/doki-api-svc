@@ -58,6 +58,7 @@ async def liked_shorts(
             .options(selectinload(Shorts.character))
             .where(
                 ShortsLike.member_id == member_id,
+                Shorts.is_active.is_(True),
                 audience_filter(adult=adult),
                 item_audience_filter(Shorts.audience_rating, adult=adult),
             )
@@ -113,6 +114,7 @@ async def liked_gallery_media(
             .join(Media, Media.id == GalleryMedia.media_id)
             .join(FileStore, FileStore.media_id == Media.id)
             .where(
+                Gallery.is_active.is_(True),
                 GalleryLike.member_id == member_id,
                 audience_filter(adult=adult),
                 item_audience_filter(Gallery.audience_rating, adult=adult),

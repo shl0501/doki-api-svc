@@ -17,6 +17,8 @@
 
 from __future__ import annotations
 
+import json
+
 import logging
 import time
 from dataclasses import dataclass
@@ -130,13 +132,13 @@ CREDIT_BONUS_EXPIRE_DAYS = AppSetting(
 CREDIT_PAID_EXPIRE_MONTHS = AppSetting(
     "credit.paid_expire_months",
     _integer(minimum=0),
-    is_public=False,
+    is_public=True,
     description="결제로 충전한 유상 크레딧의 유효기간(개월). 결제 시점부터 센다. 0 이면 무기한",
 )
 PAYMENT_SELF_CANCEL_DAYS = AppSetting(
     "payment.self_cancel_days",
     _integer(minimum=1),
-    is_public=False,
+    is_public=True,
     description="결제 승인 뒤 회원이 직접 취소할 수 있는 기간(일)",
 )
 PREREGISTER_OFFER_ENABLED = AppSetting(
@@ -152,6 +154,100 @@ PREREGISTER_BONUS_CREDITS = AppSetting(
     description="휴대폰 번호로 사전신청하고 그 번호로 본인인증한 회원에게 주는 무료 크레딧. 0 이면 주지 않는다",
 )
 
+def _version(raw: str) -> str:
+    """점으로 구분한 숫자(예: 1.1, 1.0.12). "0" 은 막지 않는다는 뜻이다."""
+    value = raw.strip()
+    parts = value.split(".")
+    if not parts or not all(part.isdigit() for part in parts):
+        raise ValueError("must be dotted numbers like 1.0.12")
+    return value
+
+
+def _ordered_ids(raw: str) -> tuple[int, ...]:
+    """쉼표로 구분한 양의 정수 id. **순서가 뜻이다**(앞에 세울 순서)."""
+    values = tuple(int(part.strip()) for part in raw.split(",") if part.strip())
+    if any(value <= 0 for value in values):
+        raise ValueError("ids must be positive")
+    return values
+
+
+def _json_object(raw: str) -> dict:
+    value = json.loads(raw)
+    if not isinstance(value, dict):
+        raise ValueError("must be a JSON object")
+    return value
+
+
+def _action_categories(raw: str) -> list[dict]:
+    """[{"id", "title": {locale: 낱말}, "description": {...}}] — 앱의 특별행동 탭."""
+    value = json.loads(raw)
+    if not isinstance(value, list) or not value:
+        raise ValueError("must be a non-empty JSON array")
+    for item in value:
+        if not isinstance(item, dict) or not str(item.get("id", "")).strip():
+            raise ValueError("every category needs an id")
+        title = item.get("title")
+        if not isinstance(title, dict) or not str(title.get("ko", "")).strip():
+            raise ValueError(f"category {item.get('id')} needs a ko title")
+    return value
+
+
+# ---- 앱이 읽는 값(2026-10-05, 마이그레이션 115). 앱에 박혀 있던 값을 옮겼다 — 바꿔도 재심사가 없다.
+CALL_TURN_LIMIT = AppSetting(
+    "game.call_turn_limit",
+    _integer(minimum=1),
+    is_public=True,
+    description="미션 통화 한 판의 턴 수. 앱이 남은 턴과 안내 문구에 쓴다",
+)
+GUEST_CALL_TURN_LIMIT = AppSetting(
+    "game.guest_call_turn_limit",
+    _integer(minimum=0),
+    is_public=True,
+    description="게스트가 앱 전체에서 보낼 수 있는 통화 턴 수. 앱이 센다",
+)
+GIRLFRIEND_STAGE = AppSetting(
+    "game.girlfriend_stage",
+    _integer(minimum=1),
+    is_public=True,
+    description="이 단계에 이르면 여자친구다(채팅·모닝콜·옷장이 열린다)",
+)
+EXPLORE_PREFERRED_ORDER = AppSetting(
+    "explore.preferred_order",
+    _ordered_ids,
+    is_public=True,
+    description="탐색에서 앞에 세울 캐릭터 id(쉼표 구분, 이 순서). 나머지는 서버 순서",
+)
+IOS_MIN_VERSION = AppSetting(
+    "app.min_version.ios",
+    _version,
+    is_public=True,
+    description="iOS 최소 버전. 이보다 낮으면 업데이트를 강제한다. 0 이면 막지 않는다",
+)
+ANDROID_MIN_VERSION = AppSetting(
+    "app.min_version.android",
+    _version,
+    is_public=True,
+    description="Android 최소 버전. 이보다 낮으면 업데이트를 강제한다. 0 이면 막지 않는다",
+)
+VOICE_GATE = AppSetting(
+    "voice.gate",
+    _json_object,
+    is_public=True,
+    description="앱(iOS·Android) 음성 입력 감지 기준(JSON)",
+)
+VOICE_GATE_WEB = AppSetting(
+    "voice.gate.web",
+    _json_object,
+    is_public=True,
+    description="웹 음성 입력 감지 기준(JSON). 앱과 기준이 다르다",
+)
+ACTION_CATEGORIES = AppSetting(
+    "action.categories",
+    _action_categories,
+    is_public=True,
+    description="특별행동 탭(JSON 배열, 표시 순서). id 는 character_action.action_category 와 같다",
+)
+
 ALL_SETTINGS: tuple[AppSetting, ...] = (
     SPECIAL_CLIP_PRICE,
     GUEST_CALL_LIMIT,
@@ -164,6 +260,15 @@ ALL_SETTINGS: tuple[AppSetting, ...] = (
     PAYMENT_SELF_CANCEL_DAYS,
     PREREGISTER_OFFER_ENABLED,
     PREREGISTER_BONUS_CREDITS,
+    CALL_TURN_LIMIT,
+    GUEST_CALL_TURN_LIMIT,
+    GIRLFRIEND_STAGE,
+    EXPLORE_PREFERRED_ORDER,
+    IOS_MIN_VERSION,
+    ANDROID_MIN_VERSION,
+    VOICE_GATE,
+    VOICE_GATE_WEB,
+    ACTION_CATEGORIES,
 )
 
 _rows: dict[str, str] = {}
