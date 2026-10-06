@@ -137,7 +137,7 @@ You must not steal accounts or payment methods, automate or reverse engineer the
 Characters, software, images, video, audio and other materials supplied by the Company or its licensors remain theirs. You retain rights you lawfully hold in your input. You grant the Company a non-exclusive permission, for the period and scope necessary to operate the requested feature, to store, transmit, transform and display input and output. The Company does not use them for advertising or model training without separate permission. The Company may review, block or remove content where necessary for safety, rights complaints or legal compliance.
 
 7. Paid services and credits
-The product, price, currency, credits, conditions, any expiry and withdrawal restrictions are shown before purchase. Payment is processed by the applicable app store or payment provider; the Company does not store full card numbers or card passwords. Paid credits do not expire unless an expiry was clearly shown before purchase. Promotional credits may expire as disclosed, have no cash value and cannot be transferred, lent or sold.
+The product, price, currency, credits, conditions, any expiry and withdrawal restrictions are shown before purchase. Payment is processed by the applicable app store or payment provider; the Company does not store full card numbers or card passwords. Paid credits expire one year after the payment date, and unused paid credits are forfeited after that period; this expiry is shown before purchase and does not apply to paid credits purchased before the expiry was shown on the purchase screen. The Company does not offer recurring (auto-renewing) payments; every payment is a one-time payment approved by the user. Promotional credits may expire as disclosed, have no cash value and cannot be transferred, lent or sold.
 
 8. Cancellation and refunds
 Applicable mandatory consumer law and the payment provider's process apply. Under the Korean service policy, a user may generally withdraw within seven days from the later of receiving the contract information or supply beginning, except where immediate digital supply lawfully limits withdrawal after prior notice and confirmation. Unused paid credits are refundable in full. For partially used credits, the used portion may be deducted as permitted by law. A refund reverses credits supplied by that purchase, including attached bonus credits. App Store purchases follow Apple's refund process; other requests may be sent to {settings.legal_support_email}.
@@ -232,9 +232,9 @@ Contact: {settings.legal_support_email}"""
 
     payment_terms = f"""Payment Service Terms
 
-1. The product, price, currency, paid and bonus credits, billing cycle, cancellation terms and any expiry are displayed before confirmation.
+1. The product, price, currency, paid and bonus credits, cancellation terms and expiry are displayed before confirmation. Paid credits expire one year after the payment date.
 2. Card and other payment credentials are entered directly in the app-store or payment-provider interface and are not stored by the Company. The Company verifies payment status, amount and currency with the provider before granting credits.
-3. A recurring payment is charged only after the user registers a payment method and confirms the plan. It may be cancelled in Settings before the next scheduled charge.
+3. The Company does not offer recurring (auto-renewing) payments. Every payment is a one-time payment approved by the user, and one-time products are never converted into recurring payments.
 4. Unused paid credits may be refunded in full. Partial-use refunds deduct the used portion where permitted. Refunds reverse attached bonus credits. App-store purchases also follow the store's refund process.
 5. Exchange rates shown for reference are not the charged amount. The checkout currency and amount displayed immediately before confirmation control.
 6. Payment questions and refund requests may be sent to {settings.legal_support_email}.
@@ -284,10 +284,10 @@ Contact: {settings.privacy_officer_email}"""
     common = {"locale": "en-US", "jurisdiction": "GLOBAL"}
     return (
         LegalDocument(
-            "terms_of_service", 3, "Terms of Service", terms, True, consent_version=3, **common
+            "terms_of_service", 4, "Terms of Service", terms, True, consent_version=4, **common
         ),
         LegalDocument(
-            "privacy_policy", 2, "Privacy Policy", privacy, False, consent_version=3, **common
+            "privacy_policy", 3, "Privacy Policy", privacy, False, consent_version=4, **common
         ),
         LegalDocument(
             "privacy_consent",
@@ -305,7 +305,7 @@ Contact: {settings.privacy_officer_email}"""
             False,
             **common,
         ),
-        LegalDocument("payment_terms", 2, "Payment Service Terms", payment_terms, False, **common),
+        LegalDocument("payment_terms", 3, "Payment Service Terms", payment_terms, False, **common),
         LegalDocument(
             "payment_privacy_consent",
             2,

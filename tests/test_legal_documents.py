@@ -234,7 +234,7 @@ def test_publish_writes_frozen_files_and_is_idempotent(tmp_path: Path):
             jurisdiction=item.jurisdiction,
         )
     assert docs[("privacy", 1, "ko-KR", "KR")] == _legacy_privacy(retired_at=effective_at)
-    assert b"\r" not in (out / "terms_of_service.v3.md").read_bytes()
+    assert b"\r" not in (out / "terms_of_service.v4.md").read_bytes()
 
     # 같은 입력으로 다시 돌리면 아무것도 바뀌지 않는다.
     assert publish_legal_v2.publish(out, settings=settings, effective_at=effective_at, dry_run=False) == (0, 32)
@@ -353,8 +353,11 @@ def test_processor_list_follows_the_declared_list_only(builder):
 def test_changed_documents_carry_a_new_version_and_require_reconsent(builder):
     documents = {item.doc_key: item for item in builder(_settings(), date(2026, 10, 1))}
 
-    assert (documents["terms_of_service"].version, documents["terms_of_service"].consent_version) == (3, 3)
-    assert (documents["privacy_policy"].version, documents["privacy_policy"].consent_version) == (2, 3)
+    # 2026-10-06: 유상 크레딧 유효기간 1년·정기결제 미제공(이용약관 v4, 결제약관 v3)과
+    # 실제 사업장 주소·통신판매업 신고번호(개인정보처리방침 v3)로 개정했다.
+    assert (documents["terms_of_service"].version, documents["terms_of_service"].consent_version) == (4, 4)
+    assert (documents["privacy_policy"].version, documents["privacy_policy"].consent_version) == (3, 4)
+    assert documents["payment_terms"].version == 3
     # 필수 문서의 묶음 버전이 오르면 전 회원이 다시 동의한다.
     assert documents["terms_of_service"].is_required is True
     # 본문이 바뀌지 않은 문서는 그대로다.
@@ -517,7 +520,7 @@ async def test_member_can_accept_published_hindi_terms(client, db):
     response = await client.put(
         "/api/v1/members/me/consent",
         headers={"Authorization": f"Bearer {create_access_token(1)}"},
-        json={"terms_version": 3, "marketing_opt_in": False, "source": "web", "locale": "hi-IN", "jurisdiction": "GLOBAL"},
+        json={"terms_version": 4, "marketing_opt_in": False, "source": "web", "locale": "hi-IN", "jurisdiction": "GLOBAL"},
     )
     assert response.status_code == 200
     assert response.json()["consent"]["terms_locale"] == "hi-IN"
