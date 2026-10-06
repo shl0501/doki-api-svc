@@ -357,7 +357,10 @@ def test_changed_documents_carry_a_new_version_and_require_reconsent(builder):
     # 실제 사업장 주소·통신판매업 신고번호(개인정보처리방침 v3)로 개정했다.
     assert (documents["terms_of_service"].version, documents["terms_of_service"].consent_version) == (4, 4)
     assert (documents["privacy_policy"].version, documents["privacy_policy"].consent_version) == (3, 4)
-    assert documents["payment_terms"].version == 3
+    # 같은 날 KG이니시스 요청으로 "환불은 결제한 수단으로만"을 넣고(결제약관 v4) 결제 개인정보
+    # 동의의 계좌 환불·정기결제 항목을 지웠다(v3). 필수 문서가 아니라 재동의는 없다.
+    assert documents["payment_terms"].version == 4
+    assert documents["payment_privacy_consent"].version == 3
     # 필수 문서의 묶음 버전이 오르면 전 회원이 다시 동의한다.
     assert documents["terms_of_service"].is_required is True
     # 본문이 바뀌지 않은 문서는 그대로다.

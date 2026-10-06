@@ -235,7 +235,7 @@ Contact: {settings.legal_support_email}"""
 1. The product, price, currency, paid and bonus credits, cancellation terms and expiry are displayed before confirmation. Paid credits expire one year after the payment date.
 2. Card and other payment credentials are entered directly in the app-store or payment-provider interface and are not stored by the Company. The Company verifies payment status, amount and currency with the provider before granting credits.
 3. The Company does not offer recurring (auto-renewing) payments. Every payment is a one-time payment approved by the user, and one-time products are never converted into recurring payments.
-4. Unused paid credits may be refunded in full. Partial-use refunds deduct the used portion where permitted. Refunds reverse attached bonus credits. App-store purchases also follow the store's refund process.
+4. Unused paid credits may be refunded in full. Partial-use refunds deduct the used portion where permitted. Refunds are made only to the original payment method, not in cash or by bank transfer. Refunds reverse attached bonus credits. App-store purchases also follow the store's refund process.
 5. Exchange rates shown for reference are not the charged amount. The checkout currency and amount displayed immediately before confirmation control.
 6. Payment questions and refund requests may be sent to {settings.legal_support_email}.
 
@@ -248,7 +248,7 @@ Effective date: {effective}"""
 
 Controller: {settings.legal_company_name}
 Items: member identifier, product, amount, currency, order number, provider transaction identifier, masked payment-method description, approval, cancellation and refund status and timestamps, and credit ledger.
-Purposes: payment, receipt, credit grant, recurring billing where requested, cancellation, refund, accounting, fraud prevention and dispute handling.
+Purposes: payment, receipt, credit grant, cancellation, refund, accounting, fraud prevention and dispute handling.
 Retention: transaction, payment and supply records for five years and consumer complaint/dispute records for three years where Korean law applies; longer only where another applicable law requires it.
 
 You may refuse, but paid services cannot be provided without information necessary to process and prove the transaction. Free features remain available.
@@ -305,10 +305,10 @@ Contact: {settings.privacy_officer_email}"""
             False,
             **common,
         ),
-        LegalDocument("payment_terms", 3, "Payment Service Terms", payment_terms, False, **common),
+        LegalDocument("payment_terms", 4, "Payment Service Terms", payment_terms, False, **common),
         LegalDocument(
             "payment_privacy_consent",
-            2,
+            3,
             "Consent to Collection and Use of Payment Information",
             payment_privacy,
             False,
