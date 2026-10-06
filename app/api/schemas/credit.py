@@ -17,6 +17,8 @@ class PackageItem(BaseModel):
     #: 결제창에 넘길 최소 단위 금액은 `/payments/prepare` 의 `total_amount` 를 쓴다.
     price: Optional[Union[int, float]]
     currency: str = "KRW"
+    #: 앱(iOS·안드로이드) 요청에만 실린다. 그 스토어의 상품 ID, 매핑이 없으면 null.
+    store_product_id: Optional[str] = None
 
 
 class PackageListResponse(BaseModel):

@@ -19,6 +19,8 @@ from app.services.credit import (
     settle_expired_credits,
 )
 from app.services.credit.offers import is_known_offer, is_offer_open
+from app.services.payment.iap.catalog import product_ids_for, store_platform
+from app.services.payment.orders import CURRENCY_KRW
 from app.services.payment.region import (
     RegionalPricing,
     payment_available,
@@ -74,19 +76,48 @@ def _package_list(
     )
 
 
-@router.get("/credits/packages", response_model=PackageListResponse)
+@router.get(
+    "/credits/packages",
+    response_model=PackageListResponse,
+    response_model_exclude_unset=True,
+)
 async def packages(
     request: Request,
     db: AsyncSession = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ):
-    """상시 상품 가격표. 접속 국가(`CloudFront-Viewer-Country`)에 맞는 통화로 낸다."""
+    """상시 상품 가격표.
+
+    웹은 접속 국가(`CloudFront-Viewer-Country`)에 맞는 통화로 낸다(해외는 PayPal).
+    앱(iOS·안드로이드)은 스토어가 현지 가격을 정하므로 지역 가격표를 거치지 않고 원래
+    상품(KRW)에 항목마다 `store_product_id`(매핑이 없으면 null)를 더한다. 앱은 null 인
+    항목을 감춘다 — 판매 중(가격 > 0)이면서 매핑이 있는 상품만 앱에 보인다.
+    """
     rows = await list_packages(db)
+    platform = store_platform(request.headers)
+    if platform:
+        store_ids = await product_ids_for(db, platform)
+        items = []
+        for p in rows:
+            item = PackageItem(
+                id=p.id,
+                credits=(p.paid_credit or 0) + (p.bonus_credit or 0),
+                price=p.price,
+                currency=CURRENCY_KRW,
+            )
+            item.store_product_id = store_ids.get(p.id)
+            items.append(item)
+        return PackageListResponse(packages=items)
     pricing = await regional_pricing(db, viewer_country(request, settings))
     return _package_list(rows, pricing, settings)
 
 
-@router.get("/credits/offers/{offer_code}", response_model=PackageListResponse)
+@router.get(
+    "/credits/offers/{offer_code}",
+    response_model=PackageListResponse,
+    # 특가 상품은 스토어 상품이 아니다 — `store_product_id` 를 싣지 않는다.
+    response_model_exclude_unset=True,
+)
 async def offer_packages(
     offer_code: str,
     request: Request,

@@ -402,6 +402,25 @@ class Settings(BaseSettings):
     review_login_id: str = ""
     review_login_password_sha256: str = ""
 
+    # --- 인앱결제(애플 App Store · 구글 Play) 소모성 크레딧 ---
+    # 비어 있으면 그 스토어의 검증 라우트만 503 이다. 판매 스위치는 원격 설정
+    # `payment.iap_enabled` 가 따로 쥔다(ADR-0031).
+    #
+    # 애플: StoreKit 2 `Transaction.jwsRepresentation` 을 애플 루트 인증서 체인으로
+    # 오프라인 검증한다. API 키가 필요 없다. 번들 id 는 앱 것(`APPLE_BUNDLE_ID` 와 달리 하나).
+    apple_iap_bundle_id: str = ""
+    # App Store Connect 의 앱 Apple ID(숫자). 운영(Production) 거래 검증에 필요하다.
+    apple_iap_app_apple_id: str = ""
+    # 이 서버가 받는 "본래" 환경. Production 이어도 샌드박스 거래를 함께 검증·지급한다 —
+    # App Review 심사관은 운영 빌드에서 샌드박스 계정으로 결제한다. Sandbox 면 샌드박스만.
+    apple_iap_environment: Literal["Sandbox", "Production"] = "Production"
+    # 구글: Play Developer API `purchases.products.get` 으로 구매를 조회한다.
+    google_play_package_name: str = ""
+    # 서비스 계정 키 JSON 파일을 **base64 로 한 줄** 인코딩한 값.
+    google_play_service_account_json: str = ""
+    # RTDN(Pub/Sub push) 수신 URL 의 `?token=` 값. 비면 RTDN 라우트가 503 이다.
+    google_rtdn_token: str = ""
+
     # S3 호환 오브젝트 스토리지 / CDN (미디어 저장)
     # 정적 키는 로컬·S3 호환 스토리지용. 배포에서는 비워 두고 태스크 역할(IAM)이 자격이다 —
     # infra 가 미디어 버킷의 `api-svc/` 접두사 권한을 그 역할에 준다(v3/006).
@@ -459,6 +478,22 @@ class Settings(BaseSettings):
     def portone_billing_enabled(self) -> bool:
         """정기결제도 단건 결제와 따로 켜진다 — 계약이 따로 돌기 때문이다."""
         return self.portone_enabled and bool(self.portone_billing_channel_key.strip())
+
+    @property
+    def apple_iap_ready(self) -> bool:
+        """애플 거래를 검증할 수 있는가. 운영 환경은 앱 Apple ID 까지 있어야 한다."""
+        if not self.apple_iap_bundle_id.strip():
+            return False
+        if self.apple_iap_environment == "Production":
+            return self.apple_iap_app_apple_id.strip().isdigit()
+        return True
+
+    @property
+    def google_play_ready(self) -> bool:
+        return bool(
+            self.google_play_package_name.strip()
+            and self.google_play_service_account_json.strip()
+        )
 
     @property
     def legal_ai_provider_names(self) -> tuple[str, ...]:

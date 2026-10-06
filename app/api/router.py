@@ -37,6 +37,7 @@ from app.api.routes import (
 )
 from app.api.routes.characters import router as characters_router
 from app.api.routes.explore import router as explore_router
+from app.api.routes.payments_iap import router as payments_iap_router
 
 api_router = APIRouter()
 api_router.include_router(health.router)
@@ -82,3 +83,5 @@ api_router.include_router(auth_review.router)
 api_router.include_router(admin_payments.router)
 api_router.include_router(likes.router)
 api_router.include_router(moderation.router)
+# 앱 인앱결제(애플·구글). 포트원 `/payments/{order_id}` 와 경로가 겹치지 않는다(ADR-0031).
+api_router.include_router(payments_iap_router)

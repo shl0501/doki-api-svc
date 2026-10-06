@@ -26,11 +26,14 @@ source_refs:
     path: "llmwiki/raw/2026-09-30-preregister-offer.md"
   - kind: "raw"
     path: "llmwiki/raw/2026-10-02-paid-credit-expiry.md"
+  - kind: "raw"
+    path: "llmwiki/raw/2026-10-07-store-in-app-purchase.md"
 related_docs:
   - "../decisions/ADR-0022-credit-commerce.md"
+  - "../decisions/ADR-0031-store-in-app-purchase.md"
 verification: "corroborated"
 created_at: "2026-09-18"
-updated_at: "2026-10-02"
+updated_at: "2026-10-07"
 review_after: "2027-03-18"
 ---
 # Credit Commerce Domain
@@ -134,6 +137,22 @@ migration 100 은 상품 네 줄(id 101~104), 꺼진 스위치, 보너스 수량
 새 신청이 저장되면 `PREREGISTER_NOTIFY_WEBHOOK_URL`(Discord 또는 Slack 수신 웹훅)로 운영자에게
 알린다. 응답을 보낸 뒤에 보내고 실패해도 신청에는 영향이 없다. 알림에는 연락처를 가려서 싣는다 —
 채널은 회사 밖의 서비스이고 거기 남은 글은 지울 수 없다. 같은 연락처의 재신청은 알리지 않는다.
+
+## Store In-app Purchase
+
+앱(iOS·안드로이드)은 같은 크레딧을 스토어 소모성 상품으로 판다(ADR-0031).
+
+- `app_config.iap.products` 가 패키지 id → 스토어 상품 ID 를 정한다. `GET /api/v1/credits/packages` 는
+  앱 요청(`X-Client-Platform: ios|android`)에 `store_product_id` 를 더한다(매핑 없으면 null). 웹 응답은 그대로다.
+  앱에 보이는 상품은 **판매 중(가격 > 0)이고 매핑이 있는 것**이다.
+- `payment.iap_enabled` 가 false 면 지급 라우트가 503 `IAP_DISABLED` 다. 환불 회수는 계속 받는다.
+- 지급은 웹 결제와 같다 — 유상·무상 lot 을 나누고 유상에 `credit.paid_expire_months` 만료를 박으며
+  결제 내역에 `expires_at` 이 나온다. 매핑에 있으면 판매 꺼진 패키지라도 이미 결제된 거래는 지급한다.
+- 같은 스토어 거래는 한 번만 지급한다(`already_granted`). 다른 회원이 같은 거래를 보내면 409
+  `PURCHASE_ALREADY_USED` 다.
+- 스토어 환불(애플 `REFUND`·`REVOKE`, 구글 voided)은 `payment_cancel` 로 회수한다. 이미 쓴 몫은 회수되지 않는다.
+- 결제 전 본인인증(`PAYMENT_ADULT_REQUIRED`)은 적용하지 않는다.
+- 패키지 201~204(550·1200·2500·6500 크레딧)는 migration 118 이 가격 0 으로 넣었다. 가격을 적으면 열린다.
 
 ## Credit Expiry Lifecycle
 

@@ -440,3 +440,8 @@ LLM maintenance session의 연속성 기준이다. 최근 entry만 유지하고 
 - 배포 잡 `call-clips`(`scripts/load_call_clips.py`)와 빈 목록 `data/call_clips.json` 을 더했다. 이미지에 묶음을 싣는다.
 - 감정 분류에 새 감정 20종과 강한 버전 3종을 더하고, 변형 번호를 떼게 했다. 실패 때 보수 규칙에도 새 이름을 더했다.
 - 110으로 `character_clip.use_when`·`pick_role` 을 더했다. 세트·캐릭터마다 다른 선택 문구와 역할을 클립 행에 두고, 비면 코드의 공용 판정으로 떨어진다.
+
+## 2026-10-07 — Store In-app Purchase
+
+- 사용자 지시를 [raw source](raw/2026-10-07-store-in-app-purchase.md)에 기록하고 [ADR-0031](decisions/ADR-0031-store-in-app-purchase.md)로 합성했다. [Credit Commerce Domain](domains/credit-commerce.md)에 인앱결제 절을 더했다.
+- 118로 `payment` 에 스토어 칸 셋, `payment.iap_enabled`(false)·`iap.products`, 판매 꺼진 패키지 201~204 를 넣었다.

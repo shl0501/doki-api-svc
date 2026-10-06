@@ -274,7 +274,10 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     # 해외 성인 자기 신고가 그 뒤를 잇는다.
     adult_self_declare = _migration("119_overseas_adult_self_declare.py")
     assert adult_self_declare["down_revision"] == overseas["revision"]
-    assert _heads() == [adult_self_declare["revision"]]
+    # 앱 인앱결제(애플·구글) 상품 매핑과 판매 꺼진 패키지가 그 뒤를 잇는다.
+    store_iap = _migration("120_store_in_app_purchase.py")
+    assert store_iap["down_revision"] == adult_self_declare["revision"]
+    assert _heads() == [store_iap["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

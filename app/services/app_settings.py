@@ -248,6 +248,53 @@ ACTION_CATEGORIES = AppSetting(
     description="특별행동 탭(JSON 배열, 표시 순서). id 는 character_action.action_category 와 같다",
 )
 
+#: 인앱결제 상품 매핑에서 플랫폼 이름. 키는 이 둘뿐이다.
+IAP_PLATFORMS = ("ios", "android")
+
+
+def _iap_products(raw: str) -> dict[str, dict[int, str]]:
+    """`{"ios": {"<package id>": "<스토어 상품 ID>"}, "android": {...}}`.
+
+    플랫폼 안에서 스토어 상품 ID 가 겹치면 거절한다 — 한 상품이 두 패키지로 풀리면
+    결제 하나에 어느 크레딧을 줄지 정할 수 없다.
+    """
+    value = json.loads(raw)
+    if not isinstance(value, dict):
+        raise ValueError("must be a JSON object")
+    unknown = set(value) - set(IAP_PLATFORMS)
+    if unknown:
+        raise ValueError(f"unknown platforms: {sorted(unknown)}")
+    parsed: dict[str, dict[int, str]] = {}
+    for platform in IAP_PLATFORMS:
+        mapping = value.get(platform) or {}
+        if not isinstance(mapping, dict):
+            raise ValueError(f"{platform} must be a JSON object")
+        items: dict[int, str] = {}
+        for package_id, product_id in mapping.items():
+            pid = int(str(package_id).strip())
+            if pid <= 0 or not isinstance(product_id, str) or not product_id.strip():
+                raise ValueError(f"{platform}: bad entry {package_id!r}")
+            items[pid] = product_id.strip()
+        if len(set(items.values())) != len(items):
+            raise ValueError(f"{platform}: a store product maps to two packages")
+        parsed[platform] = items
+    return parsed
+
+
+# ---- 인앱결제(2026-10-07, 마이그레이션 120, ADR-0031)
+IAP_ENABLED = AppSetting(
+    "payment.iap_enabled",
+    _flag,
+    is_public=True,
+    description="앱 인앱결제(애플·구글) 크레딧 구매를 연다. false 면 검증·지급 라우트가 503 이다(환불 회수는 계속 받는다)",
+)
+IAP_PRODUCTS = AppSetting(
+    "iap.products",
+    _iap_products,
+    is_public=True,
+    description='크레딧 패키지 id → 스토어 상품 ID(JSON). {"ios":{"5":"com.dokilabs.credits.110"},"android":{"5":"credits_110"}}',
+)
+
 
 def _code_set(*, length: int) -> Callable[[str], frozenset[str]]:
     """쉼표로 구분한 영문·숫자 코드(대문자로 맞춘다). 빈 문자열은 빈 집합이다."""
@@ -380,6 +427,8 @@ ALL_SETTINGS: tuple[AppSetting, ...] = (
     ADULT_BLOCKED_US_REGIONS,
     PAYMENT_OVERSEAS_COUNTRY_CURRENCY,
     PAYMENT_OVERSEAS_PRICES,
+    IAP_ENABLED,
+    IAP_PRODUCTS,
 )
 
 _rows: dict[str, str] = {}

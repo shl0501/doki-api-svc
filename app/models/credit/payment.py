@@ -152,6 +152,15 @@ class Payment(Base):
     #: 승인·취소 응답 원문. 나중에 대사·분쟁에서 우리가 무엇을 받았는지가 근거다.
     raw_response: Mapped[Optional[str]] = mapped_column(Text)
 
+    #: 인앱결제(provider `apple`·`google_play`)만 채운다. 포트원 결제는 비어 있다.
+    #: 스토어 상품 ID(`com.dokilabs.credits.110` · `credits_110`).
+    store_product_id: Mapped[Optional[str]] = mapped_column(String(255))
+    #: 거래가 일어난 스토어 환경. 애플 `Production`·`Sandbox`, 구글 `Production`·`Test`.
+    #: 운영 서버도 심사관의 샌드박스 결제를 지급하므로 정산에서 이 값으로 걸러 낸다.
+    store_environment: Mapped[Optional[str]] = mapped_column(String(20))
+    #: 사람이 스토어 콘솔에서 찾는 번호. 구글 `orderId`(GPA.…), 애플 `originalTransactionId`.
+    store_order_id: Mapped[Optional[str]] = mapped_column(String(255))
+
     approved_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     cancelled_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(
