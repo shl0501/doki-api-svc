@@ -33,8 +33,8 @@ class GalleryItem(BaseModel):
     # 어느 탭의 글인가. "girlfriend" 면 프로필의 "너에게만" 탭이다 — 같은 미디어의 숏츠가
     # 유료일 때다. 그 탭은 여자친구 단계가 되어야 열리고, 안의 글은 각각 크레딧으로 산다.
     visibility: str = "public"
-    # 지금 이 회원에게 잠겨 있는가. 잠겨 있으면 media_urls 가 비어 온다. 여자친구가 아니면
-    # thumb_urls 도 비어 온다 — 탭이 닫힌 사람에게는 개수만 알려 준다.
+    # 지금 이 회원에게 잠겨 있는가. 잠겨 있으면 media_urls 가 비어 오고 thumb_urls 는 흐린
+    # 사본(thumb_blur)만 온다 — 여자친구 전이라도 무엇이 있는지는 보이게(원본은 안 준다).
     locked: bool = False
     # 사려면 필요한 값. 숏츠와 같은 상품이다 — POST /products/{product_id}/purchase 로 사면
     # 숏츠와 게시글이 함께 열린다.

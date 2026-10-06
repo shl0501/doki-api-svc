@@ -100,15 +100,15 @@ async def list_gallery(
                     else [u for u, _ in entry_map.get(g.id, [])]
                 ),
                 media_types=[t for _, t in entry_map.get(g.id, [])],
-                # 탭이 닫힌 사람(여자친구 전)에게는 미리보기도 주지 않는다. 못 여는 글(성인 인증
-                # 전·여자친구인데 아직 안 산 글)은 **흐린 사본**만 준다 — 무엇이 있는지는 보이되
-                # 원본 썸네일(사진 글은 원본 그림 자체)이 새지 않게. 흐린 사본이 없는 장은 뺀다.
+                # 못 여는 글(성인 인증 전·여자친구 전·아직 안 산 글)은 **흐린 사본**만 준다 —
+                # 무엇이 있는지는 보이되 원본 썸네일(사진 글은 원본 그림 자체)이 새지 않게.
+                # 흐린 사본이 없는 장은 뺀다(원본으로 떨어지지 않는다).
+                #
+                # 예전에는 여자친구 전이면 흐린 사본도 안 줘서 "너에게만" 탭이 "여자친구가 되면
+                # 열려요" 문구만 남았다 — 무엇이 기다리는지 모르니 관계를 올릴 이유가 약했다.
+                # 같은 미디어의 흐린 사본은 숏츠 목록이 이미 누구에게나 주고 있다(쌍둥이 글).
                 thumb_urls=(
-                    []
-                    if twin is not None and not is_girlfriend
-                    else [
-                        blurred[m] for m in media_ids_in_order(g) if m in blurred
-                    ]
+                    [blurred[m] for m in media_ids_in_order(g) if m in blurred]
                     if locked or adult_locked
                     else thumb_map.get(g.id, [])
                 ),

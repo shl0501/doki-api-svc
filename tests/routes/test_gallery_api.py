@@ -131,14 +131,31 @@ async def test_post_whose_short_is_paid_goes_to_the_exclusive_tab(client, db):
     assert _post(body, 50)["locked"] is False
 
 
-async def test_before_becoming_a_girlfriend_nothing_of_the_post_is_shown(client, db):
-    """탭이 닫힌 사람에게는 원본도 미리보기도 주지 않는다. 개수만 알 수 있다."""
+async def test_before_becoming_a_girlfriend_only_the_blurred_preview_is_shown(client, db):
+    """탭이 닫힌 사람에게도 무엇이 기다리는지는 보인다 — 흐린 사본만. 원본·선명한 축소본은 안 준다."""
     await _seed_exclusive(db, stage=2, entitled=True)
     item = _post((await client.get("/api/v1/characters/1/gallery", headers=_auth(1))).json(), 60)
 
     assert item["locked"] is True, "샀더라도 여자친구가 되기 전에는 게시글 탭에서 열리지 않는다"
     assert item["media_urls"] == []
-    assert item["thumb_urls"] == []
+    assert len(item["thumb_urls"]) == 1, "여자친구 전에도 무엇이 있는지는 보여야 한다"
+    assert "thumb_blur" in item["thumb_urls"][0], "여자친구 전인데 원본 썸네일이 나갔다"
+    assert item["visibility"] == "girlfriend"
+    assert item["unlock_cost"] == 30
+
+
+async def test_before_becoming_a_girlfriend_no_preview_without_a_blurred_copy(client, db):
+    """흐린 사본이 아직 없으면 아무것도 안 준다 — 원본 썸네일로 떨어지면 안 된다."""
+    from sqlalchemy import delete
+    from app.models.media.file_store import FileStore
+
+    await _seed_exclusive(db, stage=1)
+    await db.execute(delete(FileStore).where(FileStore.variant_type == "thumb_blur"))
+    await db.flush()
+    item = _post((await client.get("/api/v1/characters/1/gallery", headers=_auth(1))).json(), 60)
+
+    assert item["locked"] is True
+    assert item["media_urls"] == [] and item["thumb_urls"] == []
 
 
 async def test_a_girlfriend_who_has_not_bought_sees_the_preview_and_the_price(client, db):
@@ -168,7 +185,9 @@ async def test_exclusive_post_stays_locked_for_guests(client, db):
     item = _post((await client.get("/api/v1/characters/1/gallery")).json(), 60)
 
     assert item["locked"] is True
-    assert item["media_urls"] == [] and item["thumb_urls"] == []
+    assert item["media_urls"] == []
+    assert all("thumb_blur" in u for u in item["thumb_urls"]), "게스트에게 원본 썸네일이 나갔다"
+    assert len(item["thumb_urls"]) == 1
 
 
 async def test_unbought_paid_short_shows_only_the_blurred_preview(client, db):
