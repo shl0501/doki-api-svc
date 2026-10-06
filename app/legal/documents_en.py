@@ -234,10 +234,9 @@ Contact: {settings.legal_support_email}"""
 
 1. The product, price, currency, paid and bonus credits, cancellation terms and expiry are displayed before confirmation. Paid credits expire one year after the payment date.
 2. Card and other payment credentials are entered directly in the app-store or payment-provider interface and are not stored by the Company. The Company verifies payment status, amount and currency with the provider before granting credits.
-3. The Company does not offer recurring (auto-renewing) payments. Every payment is a one-time payment approved by the user, and one-time products are never converted into recurring payments.
-4. Unused paid credits may be refunded in full. Partial-use refunds deduct the used portion where permitted. Refunds are made only to the original payment method, not in cash or by bank transfer. Refunds reverse attached bonus credits. App-store purchases also follow the store's refund process.
-5. Exchange rates shown for reference are not the charged amount. The checkout currency and amount displayed immediately before confirmation control.
-6. Payment questions and refund requests may be sent to {settings.legal_support_email}.
+3. Unused paid credits may be refunded in full. Partial-use refunds deduct the used portion where permitted. Refunds are made only to the original payment method, not in cash or by bank transfer. Refunds reverse attached bonus credits. App-store purchases also follow the store's refund process.
+4. Exchange rates shown for reference are not the charged amount. The checkout currency and amount displayed immediately before confirmation control.
+5. Payment questions and refund requests may be sent to {settings.legal_support_email}.
 
 Business information
 {seller}
@@ -305,7 +304,7 @@ Contact: {settings.privacy_officer_email}"""
             False,
             **common,
         ),
-        LegalDocument("payment_terms", 4, "Payment Service Terms", payment_terms, False, **common),
+        LegalDocument("payment_terms", 5, "Payment Service Terms", payment_terms, False, **common),
         LegalDocument(
             "payment_privacy_consent",
             3,
