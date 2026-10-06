@@ -32,6 +32,11 @@ class PaymentRow(BaseModel):
     #: 돈을 내고 산 쪽의 기한이 사용자가 알아야 하는 날짜다. 기한이 없거나 크레딧이
     #: 나간 내역(사용·만료·회수)이면 `None`.
     expires_at: Optional[datetime] = None
+    #: 내역의 내용 — "상품 구매: …", "사진 해금: …", "결제 적립: …" 처럼 무엇에 썼는지/무엇을 샀는지.
+    description: Optional[str] = None
+    #: 이 거래 직후의 잔여 크레딧(유상+무상). 결제대행사 포인트충전 입점조건이 요구하는
+    #: "충전·차감 내역과 잔여 포인트"를 내역 한 줄마다 맞춰 볼 수 있게 한다.
+    balance_after: Optional[int] = None
 
 
 class PaymentListResponse(BaseModel):

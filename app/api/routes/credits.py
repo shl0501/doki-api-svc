@@ -82,6 +82,13 @@ async def offer_packages(offer_code: str, db: AsyncSession = Depends(get_db)):
     )
 
 
+def _balance_after(row) -> int | None:
+    """거래 직후 잔액. 두 칸 다 비었으면(잔액 기록 이전의 옛 내역) 모른다."""
+    if row.paid_balance_after is None and row.free_balance_after is None:
+        return None
+    return (row.paid_balance_after or 0) + (row.free_balance_after or 0)
+
+
 @router.get("/members/me/payments", response_model=PaymentListResponse)
 async def payments(
     db: AsyncSession = Depends(get_db),
@@ -99,6 +106,8 @@ async def payments(
                 free_amount=r.free_amount,
                 created_at=r.created_at,
                 expires_at=expiries.get(r.id),
+                description=r.reason,
+                balance_after=_balance_after(r),
             )
             for r in rows
         ]

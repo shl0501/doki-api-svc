@@ -170,3 +170,25 @@ async def test_payments_history_shows_when_purchased_credits_expire(client, db):
     )
     assert spent["change_amount"] == -5
     assert spent["expires_at"] is None
+
+
+async def test_payments_history_shows_item_and_balance_after_each_row(client, db):
+    """KG 포인트충전 입점조건: 충전·차감 내역마다 무엇인지와 잔여 크레딧이 보여야 하고 계산이 맞아야 한다."""
+    from datetime import datetime, timezone
+
+    from app.services.credit import grant_credits, spend_credits
+
+    db.add(Member(id=1, status="active"))
+    await db.flush()
+    now = datetime(2026, 10, 2, 9, 0, tzinfo=timezone.utc)
+    await grant_credits(
+        db, member_id=1, paid=100, bonus=10, bonus_expire_days=30,
+        paid_expire_months=12, now=now, reason="결제 적립: 크레딧 100",
+    )
+    await spend_credits(db, member_id=1, amount=30, now=now, reason="사진 해금: 응원석")
+    await db.flush()
+
+    r = await client.get("/api/v1/members/me/payments", headers=_auth(1))
+    spent, charged = r.json()["items"]
+    assert (charged["description"], charged["balance_after"]) == ("결제 적립: 크레딧 100", 110)
+    assert (spent["description"], spent["balance_after"]) == ("사진 해금: 응원석", 80)
