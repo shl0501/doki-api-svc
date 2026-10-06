@@ -268,7 +268,10 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     assert harin["down_revision"] == remote_config["revision"]
     harin_stadium = _migration("117_harin_stage2_stadium.py")
     assert harin_stadium["down_revision"] == harin["revision"]
-    assert _heads() == [harin_stadium["revision"]]
+    # 해외(PayPal) 결제의 국가→통화 표와 현지 가격 행이 head 를 이어 받는다.
+    overseas = _migration("118_overseas_paypal_pricing.py")
+    assert overseas["down_revision"] == harin_stadium["revision"]
+    assert _heads() == [overseas["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

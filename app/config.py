@@ -321,6 +321,15 @@ class Settings(BaseSettings):
     # 값을 넣는다. 같은 값이라도 **적어 두게 하는 것**이 요점이다 — 정기결제가
     # 열려 있는지를 설정 파일만 보고 알 수 있어야 한다.
     portone_billing_channel_key: str = ""
+    # 해외 접속자(CloudFront-Viewer-Country 가 KR 이 아닌 요청)의 PayPal 채널.
+    # 포트원 콘솔에서 PayPal 을 연결한 채널의 키다. KG이니시스 채널과 **다른 채널**이다.
+    # 비어 있으면 해외 결제만 닫힌다(`payment_available=false`, prepare 503) — 국내 카드
+    # 결제는 그대로 열린다.
+    portone_paypal_channel_key: str = ""
+    # CloudFront 원본 사용자 지정 헤더 X-Origin-Verify 의 값. infra 의 custom_header 와 같아야 한다.
+    # 이 값과 일치하는 요청에서만 CloudFront-Viewer-Country 를 믿는다(ALB 직접 요청은 위조 가능).
+    # 비어 있으면 모든 요청을 KR 로 본다 — 해외 판정(PayPal 등)이 꺼진다(fail closed).
+    cloudfront_origin_secret: str = ""
     # 본인인증에 쓸 채널(KCP 휴대폰 본인인증). 결제 채널과 **다른 채널**이다.
     # 비어 있으면 본인인증 라우트만 503 이고 결제에는 영향이 없다.
     portone_identity_channel_key: str = ""
@@ -440,6 +449,11 @@ class Settings(BaseSettings):
     def portone_identity_enabled(self) -> bool:
         """본인인증은 결제와 따로 켜진다 — 본인인증 계약이 결제보다 늦을 수 있다."""
         return self.portone_enabled and bool(self.portone_identity_channel_key.strip())
+
+    @property
+    def portone_paypal_enabled(self) -> bool:
+        """해외 PayPal 결제도 국내 카드와 따로 켜진다 — 채널 연결이 따로 돌기 때문이다."""
+        return self.portone_enabled and bool(self.portone_paypal_channel_key.strip())
 
     @property
     def portone_billing_enabled(self) -> bool:

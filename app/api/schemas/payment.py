@@ -11,7 +11,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Optional
+from typing import Literal, Optional, Union
 
 from pydantic import BaseModel, Field
 
@@ -40,10 +40,24 @@ class PreparePaymentResponse(BaseModel):
     #: 포트원 `paymentId`. 우리 주문번호와 같은 값이다.
     payment_id: str
     order_name: str
-    #: 서버가 정한 금액. 클라이언트는 그대로 넘기기만 한다. 고쳐 보내도 포트원이
-    #: 사전등록된 금액과 달라 거절한다.
-    total_amount: int
+    #: 사람이 읽는 금액(표시용). KRW 는 원 정수(1000), 해외는 현지 통화(0.99 USD, 120 JPY).
+    #: KRW 에서는 `portone_total_amount` 와 같은 값이다.
+    total_amount: Union[int, float]
+    #: 포트원 SDK `totalAmount` 에 그대로 넘길 금액 — **통화의 최소 단위 정수**
+    #: (KRW 1000, USD 99 = 0.99달러, JPY 120). 서버가 정하고 사전등록했으므로 고쳐
+    #: 보내도 포트원이 거절한다.
+    portone_total_amount: int
+    #: ISO 4217. 포트원 SDK `currency` 에는 "CURRENCY_" 접두사를 붙여 넘긴다.
     currency: str
+    #: 접속 국가(ISO alpha-2). 서버가 이 값으로 결제수단과 통화를 정했다.
+    country: str = "KR"
+    #: "card" 면 `PortOne.requestPayment`(payMethod=`pay_method`), "paypal" 이면
+    #: `PortOne.loadPaymentUI`(uiType=`ui_type`)를 부른다.
+    payment_method: Literal["card", "paypal"] = "card"
+    #: 카드 결제의 포트원 `payMethod`. PayPal 이면 None.
+    pay_method: Optional[str] = None
+    #: PayPal 결제의 포트원 `uiType`("PAYPAL_SPB"). 카드면 None.
+    ui_type: Optional[str] = None
     #: 모바일 결제창이 돌아올 주소(앱 스킴도 된다).
     redirect_url: str
     #: 구매자 정보. **KG이니시스 V2 일반결제는 이메일·휴대폰번호·이름을 모두 요구한다** —
@@ -60,8 +74,11 @@ class PreparePaymentResponse(BaseModel):
 class PaymentResponse(BaseModel):
     order_id: Optional[str]
     status: Optional[str]
+    #: 통화의 최소 단위 정수(KRW 원, USD 센트). 화면에는 `display_amount` 를 쓴다.
     amount: Optional[int]
     currency: Optional[str]
+    #: 사람이 읽는 금액(0.99 USD, 1000 KRW).
+    display_amount: Optional[Union[int, float]] = None
     goods_name: Optional[str]
     pay_method: Optional[str]
     receipt_url: Optional[str]
@@ -75,7 +92,7 @@ class PaymentResponse(BaseModel):
 
 class CancelPaymentRequest(BaseModel):
     reason: str = Field(min_length=1, max_length=100)
-    #: 비우면 전액취소.
+    #: 비우면 전액취소. 주문 통화의 **최소 단위 정수**다(USD 면 센트).
     cancel_amount: Optional[int] = Field(default=None, ge=1)
 
 

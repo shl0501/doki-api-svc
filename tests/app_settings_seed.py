@@ -34,6 +34,13 @@ TEST_VALUES: dict[str, str] = {
     "voice.gate": '{"open_level":380}',
     "voice.gate.web": '{"open_level":500}',
     "action.categories": '[{"id":"aegyo","title":{"ko":"애교"}}]',
+    # 마이그레이션 118 과 같은 모양. 유로권은 DE 하나만 둔다.
+    "payment.overseas.country_currency": (
+        '{"*":"USD","US":"USD","JP":"JPY","GB":"GBP","AU":"AUD","CA":"CAD","DE":"EUR"}'
+    ),
+    "payment.overseas.prices": (
+        '{"5":{"USD":"0.99","JPY":"120","EUR":"0.99","GBP":"0.89","AUD":"1.49","CAD":"1.29"}}'
+    ),
 }
 
 

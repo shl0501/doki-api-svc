@@ -45,9 +45,14 @@ def new_order_no() -> str:
     return f"{ORDER_PREFIX}{uuid4().hex}"
 
 
-def goods_name_for(package: CreditPackage) -> str:
-    """결제창과 카드 명세서에 찍히는 이름(포트원 `orderName`)."""
+def goods_name_for(package: CreditPackage, *, overseas: bool = False) -> str:
+    """결제창과 카드 명세서에 찍히는 이름(포트원 `orderName`).
+
+    해외(PayPal) 결제는 PayPal 화면과 구매자 메일에 이 이름이 그대로 보이므로 영어로 쓴다.
+    """
     total = int(package.paid_credit or 0) + int(package.bonus_credit or 0)
+    if overseas:
+        return f"{total} Credits"
     return f"크레딧 {total}개"
 
 
@@ -64,12 +69,19 @@ async def create_order(
     status: str = PAYMENT_READY,
     idempotency_key: str | None = None,
     expires_at: datetime | None = None,
+    amount: int | None = None,
+    currency: str = CURRENCY_KRW,
+    goods_name: str | None = None,
 ) -> Payment:
     """주문 snapshot 행을 만든다. 아직 포트원에는 아무것도 없다.
 
+    `amount` 는 `currency` 의 **최소 단위 정수**다(KRW 원, USD 센트, JPY 엔 —
+    `region.py` 참고). 비우면 상품의 원화 가격을 쓴다. 해외 결제는 호출자가 지역
+    가격표에서 정한 금액과 통화를 넘긴다.
+
     커밋하지 않는다 — 호출한 라우트가 커밋한다.
     """
-    price = int(package.price or 0)
+    price = int(package.price or 0) if amount is None else int(amount)
     if price <= 0:
         raise ValueError(f"credit_package {package.id} has no price")
 
@@ -81,9 +93,9 @@ async def create_order(
         status=status,
         idempotency_key=idempotency_key,
         expires_at=expires_at,
-        currency=CURRENCY_KRW,
+        currency=currency,
         amount=price,
-        goods_name=goods_name_for(package),
+        goods_name=goods_name or goods_name_for(package),
         billing_key_id=billing_key_id,
         granted_paid_credit=int(package.paid_credit or 0),
         granted_bonus_credit=int(package.bonus_credit or 0),

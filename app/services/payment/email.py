@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from app.services.payment.orders import CURRENCY_KRW
+from app.services.payment.region import format_amount
 from app.config import Settings
 
 
@@ -51,7 +52,7 @@ class SesPaymentEmailSender:
             f"{self.settings.service_display_name} 결제가 완료되었습니다.",
             "",
             f"상품: {payload.get('orderName') or '크레딧'}",
-            f"결제금액: {amount:,} {currency}",
+            f"결제금액: {format_amount(amount, currency)}",
             f"지급 크레딧: 유료 {paid:,} + 보너스 {bonus:,}",
             f"주문번호: {payload.get('paymentId') or ''}",
         ]

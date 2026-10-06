@@ -246,7 +246,7 @@ Effective date: {effective}"""
     payment_privacy = f"""Consent to Collection and Use of Payment Information (Required)
 
 Controller: {settings.legal_company_name}
-Items: member identifier, product, amount, currency, order number, provider transaction identifier, masked payment-method description, approval, cancellation and refund status and timestamps, and credit ledger.
+Items: member identifier, product, amount, currency, order number, provider transaction identifier, masked payment-method description, approval, cancellation and refund status and timestamps, and credit ledger. Country of access is used only to choose the payment method (Korean card or PayPal outside Korea) and currency, and is not stored.
 Purposes: payment, receipt, credit grant, cancellation, refund, accounting, fraud prevention and dispute handling.
 Retention: transaction, payment and supply records for five years and consumer complaint/dispute records for three years where Korean law applies; longer only where another applicable law requires it.
 
@@ -256,7 +256,9 @@ Contact: {settings.privacy_officer_email}"""
 
     payment_third_party = f"""Consent to Payment-Information Sharing (Required)
 
-Recipients: PortOne Co., Ltd. as payment gateway and the payment service provider selected at checkout, including KG Inicis for the current Korean card channel. An overseas checkout may instead identify PayPal, Eximbay or another enabled provider before confirmation.
+Recipients: PortOne Co., Ltd. as payment gateway; KG Inicis for card payments when accessing from Korea; and PayPal for payments when accessing from outside Korea.
+
+Transfer outside Korea: when you pay with PayPal from outside Korea, the items below are transmitted over the network through PortOne to PayPal's processing facilities outside Korea (including the United States) at the time of payment, for the purposes and retention below. If you do not want this transfer, do not use overseas checkout; paid purchases are then unavailable from outside Korea.
 
 Items: order number, product, amount, currency, payer name, email, phone number and transaction information required by the selected provider.
 
@@ -307,7 +309,7 @@ Contact: {settings.privacy_officer_email}"""
         LegalDocument("payment_terms", 5, "Payment Service Terms", payment_terms, False, **common),
         LegalDocument(
             "payment_privacy_consent",
-            3,
+            4,
             "Consent to Collection and Use of Payment Information",
             payment_privacy,
             False,
@@ -315,7 +317,7 @@ Contact: {settings.privacy_officer_email}"""
         ),
         LegalDocument(
             "payment_third_party",
-            2,
+            3,
             "Consent to Payment-Information Sharing",
             payment_third_party,
             False,

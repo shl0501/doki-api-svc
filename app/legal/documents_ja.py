@@ -237,7 +237,7 @@ def build_japanese_documents(
     payment_privacy = f"""決済情報の収集・利用への同意（必須）
 
 管理者：{settings.legal_company_name}
-項目：会員識別子、商品、金額、通貨、注文番号、決済事業者取引ID、マスク済み決済手段、承認・取消・返金の状態と日時、クレジット台帳。
+項目：会員識別子、商品、金額、通貨、注文番号、決済事業者取引ID、マスク済み決済手段、承認・取消・返金の状態と日時、クレジット台帳。アクセス国は決済手段（韓国内のカード決済または韓国外のPayPal）と通貨の決定にのみ使用し、保存しません。
 目的：決済、領収、クレジット付与、取消・返金、会計、不正利用防止および紛争対応。
 保存期間：韓国法が適用される場合、契約・決済・提供記録5年、消費者の苦情・紛争記録3年。その他の法令がより長い期間を要求する場合はその期間。
 
@@ -247,7 +247,9 @@ def build_japanese_documents(
 
     payment_third_party = """決済情報の第三者提供への同意（必須）
 
-提供先：決済ゲートウェイである株式会社PortOne、および確定画面で選択した決済事業者（韓国カード決済では現在KGイニシスを含みます）。海外決済ではPayPal、Eximbayその他有効な事業者が表示される場合があります。
+提供先：決済ゲートウェイである株式会社PortOne、韓国からのアクセス時のカード決済ではKGイニシス、韓国外からのアクセス時の決済ではPayPal。
+
+国外移転：韓国外からPayPalで決済する場合、以下の項目は決済時にPortOneを経由してPayPalの韓国外の処理施設（米国等）へネットワークで送信され、以下の目的・保存期間で処理されます。移転を望まない場合は海外決済を利用しないでください。その場合、韓国外からは有料決済を利用できません。
 
 項目：注文番号、商品、金額、通貨、支払者名、メール、電話番号および選択した事業者が取引に必要とする情報。
 
@@ -285,10 +287,10 @@ def build_japanese_documents(
         LegalDocument("marketing", 2, "広告性プッシュ通知の受信同意", marketing, False, **common),
         LegalDocument("payment_terms", 5, "決済サービス利用規約", payment_terms, False, **common),
         LegalDocument(
-            "payment_privacy_consent", 3, "決済情報の収集・利用への同意", payment_privacy, False, **common
+            "payment_privacy_consent", 4, "決済情報の収集・利用への同意", payment_privacy, False, **common
         ),
         LegalDocument(
-            "payment_third_party", 2, "決済情報の第三者提供への同意", payment_third_party, False, **common
+            "payment_third_party", 3, "決済情報の第三者提供への同意", payment_third_party, False, **common
         ),
         LegalDocument(
             "identity_privacy_consent", 2, "本人確認のための個人情報収集・利用への同意", identity, False, **common

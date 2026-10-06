@@ -21,11 +21,13 @@ source_refs:
     path: "llmwiki/raw/2026-09-09-portone-pg-migration.md"
   - kind: "raw"
     path: "llmwiki/raw/2026-09-18-payment-preparation-outbox.md"
+  - kind: "raw"
+    path: "llmwiki/raw/2026-10-07-overseas-paypal.md"
 related_docs:
   - "ADR-0006-pragmatic-layered.md"
 verification: "corroborated"
 created_at: "2026-09-09"
-updated_at: "2026-09-19"
+updated_at: "2026-10-07"
 review_after: "2027-03-09"
 ---
 # Context
@@ -155,6 +157,42 @@ PG 를 하나 붙이는 것으로 끝나지 않는다. 세 가지를 함께 정�
 - [ADR-0006 Pragmatic Layered](ADR-0006-pragmatic-layered.md) — 커밋 위치 편차의 근거.
 
 # Amendments
+
+## 2026-10-07 — 해외 접속자는 PayPal 로, 현지 통화로 결제한다
+
+Reconsider When 의 "해외 결제가 필요해질 때"가 왔다. 어댑터 경계는 그대로 이득을 냈다 —
+포트원 호출 코드는 한 줄도 바뀌지 않았고, 채널 키·통화·금액만 지역에 따라 달라진다.
+
+```text
+CloudFront-Viewer-Country = KR 또는 없음   KG이니시스 카드, KRW (지금과 같다)
+그 밖의 나라                               PayPal(PORTONE_PAYPAL_CHANNEL_KEY), 현지 통화
+```
+
+- 국가 판정은 `app/services/payment/region.py` 하나가 한다. 헤더가 없거나 모양이 틀리면
+  KR 이다. DEBUG 에서만 `X-Debug-Country` 로 덮어쓴다.
+- **금액은 통화의 최소 단위 정수다.** 포트원 V2 `totalAmount`·`amount.total`·취소 `amount`
+  는 해외 통화를 ISO 4217 minor unit 으로 받는다(`@portone/browser-sdk` 0.1.9 타입 설명:
+  USD 100배, JPY 1배). `payment.amount`·`cancelled_amount` 에도 같은 단위를 넣으므로 KRW
+  행의 뜻은 바뀌지 않고 스키마도 그대로다. 사람이 읽는 금액은 응답에서만 계산한다.
+- 확정(complete·웹훅)은 **금액과 통화가 둘 다** 주문과 같을 때만 한다. 99(USD 센트)
+  주문이 99 JPY 로 결제되면 숫자는 같아도 다른 돈이다.
+- 해외 prepare 는 KCP 본인인증 게이트(`PAYMENT_ADULT_REQUIRED`)를 거치지 않는다. KCP 는
+  한국 번호 전용이라 해외 이용자에게는 출구가 없다. 성인 콘텐츠 접근 판정은 그대로다.
+  빌링키 정기결제(`/billing/charge`)는 국내 카드 전용으로 남고 게이트도 그대로다.
+- 국가→통화 표와 상품별 현지 가격은 `app_config` 의 `payment.overseas.country_currency`·
+  `payment.overseas.prices` 다(ADR-0026). 지원 통화와 소수 자릿수는 코드에 고정한다 —
+  운영자가 지수를 잘못 적으면 100배 틀린 금액이 결제된다.
+- `PORTONE_PAYPAL_CHANNEL_KEY` 가 비면 해외 결제만 닫힌다(`payment_available=false`,
+  prepare 503 `PAYMENT_METHOD_UNAVAILABLE`).
+
+국가 헤더 위조: ALB 주소가 공개로 열려 있어 `CloudFront-Viewer-Country` 를 누구나 적어 보낼
+수 있다. 해외로 위장하면 국내 본인인증을 건너뛰므로, CloudFront 원본 사용자 지정 헤더
+`X-Origin-Verify` 가 `CLOUDFRONT_ORIGIN_SECRET` 과 같을 때만(`hmac.compare_digest`) 국가 헤더를
+믿는다. 비밀이 비어 있으면 모든 요청이 KR 이다 — 비밀을 넣기 전에는 해외 판정이 꺼지는 것이
+의도된 동작이다(fail closed). 공용 판정은 `region.viewer_location(request, settings)` 가
+(국가, 주) 로 돌려준다. PayPal 은 결제·환불이 비동기로
+끝날 수 있어 `READY` 로 남은 주문은 웹훅(`Transaction.Paid`)이 확정한다 — 해외 결제를 열려면
+웹훅 시크릿이 반드시 있어야 한다.
 
 ## 2026-09-19 — 본인인증 채널을 KCP 로 확정하고, 결제에 성인인증 게이트를 달았다
 

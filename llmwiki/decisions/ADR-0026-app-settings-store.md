@@ -28,7 +28,7 @@ related_docs:
   - "../raw/2026-09-29-app-settings-store.md"
 verification: "corroborated"
 created_at: "2026-09-29"
-updated_at: "2026-09-29"
+updated_at: "2026-10-07"
 ---
 # Context
 
@@ -95,6 +95,8 @@ updated_at: "2026-09-29"
 | `credit.bonus_expire_days` | 비공개 | 충전 보너스 크레딧의 유효기간. 0 이면 무기한 |
 | `credit.paid_expire_months` | 비공개 | 결제로 충전한 유상 크레딧의 유효기간(개월). 결제 시점부터 달력으로 센다. 0 이면 무기한. migration 103 이 12 로 넣는다 |
 | `payment.self_cancel_days` | 비공개 | 결제 승인 뒤 회원이 직접 취소할 수 있는 기간 |
+| `payment.overseas.country_currency` | 비공개 | 해외 접속 국가별 PayPal 결제 통화(JSON). `"*"` 는 표에 없는 나라. KR 은 적지 않는다. migration 118 |
+| `payment.overseas.prices` | 비공개 | 해외 상품별 현지 가격(JSON, 금액은 `"0.99"` 같은 문자열). 서버가 최소 단위 정수로 바꾼다. 가격이 없는 상품은 해외에서 팔지 않는다. migration 118 |
 
 # Behavior Changes
 

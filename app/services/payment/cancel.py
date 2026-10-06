@@ -88,7 +88,15 @@ async def cancel_payment(
     )
 
     # 이번에 취소된 금액. 응답이 알려 주면 그것을 믿고, 없으면 요청한 값을 쓴다.
+    # 금액은 주문 통화의 최소 단위다(USD 면 센트) — `payment.amount` 와 같은 단위.
     node = _cancellation(payload)
+    if str(node.get("status") or "") == "REQUESTED":
+        # PayPal 은 환불이 비동기로 끝날 수 있다(포트원 안내). 포트원이 접수했으므로
+        # 취소로 반영하고, 끝내 실패하면 콘솔·웹훅 로그로 사람이 확인한다.
+        logger.warning(
+            "payment %s 취소가 접수됐지만 아직 완료되지 않았다(REQUESTED)",
+            payment.order_no,
+        )
     this_time = int(node.get("totalAmount") or 0) or (
         cancel_amount if cancel_amount is not None else int(payment.amount or 0)
     )

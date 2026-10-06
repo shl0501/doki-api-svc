@@ -74,3 +74,4 @@ updated_at: "2026-09-30"
 | [Account content locale persistence](2026-09-22-account-content-locale.md) | 계정별 언어 기억과 새 대화에만 적용한다는 사용자 합의와 구현 범위를 기록했다. |
 | [Japanese UI locale support](2026-09-23-japanese-ui-locale.md) | 웹·iOS·Android의 일본어 UI 선택과 계정 동기화를 지원한다는 사용자 결정을 기록했다. |
 | [Resumable video call decision](2026-09-22-resumable-call.md) | 이탈한 통화를 finalize·포기 전까지 같은 call_id·run 으로 이어가고, 이탈은 `/leave`, 오프닝 미재생, 기한 없음이라는 사용자 결정과 chat-svc 무변경 근거(ADR-0024 합성) |
+| [Overseas visitors pay with PayPal through PortOne](2026-10-07-overseas-paypal.md) | 접속 국가로 결제수단을 나누고(KR 카드, 해외 PayPal), 해외는 KCP 본인인증 없이 현지 통화 가격(app_config)으로 판다는 사용자 결정과 금액 단위 근거 |

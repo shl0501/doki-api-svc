@@ -361,7 +361,10 @@ def test_changed_documents_carry_a_new_version_and_require_reconsent(builder):
     # 동의의 계좌 환불·정기결제 항목을 지웠다(v3). 이어 정기결제 조항을 통째로 지웠다(결제약관 v5).
     # 필수 문서가 아니라 재동의는 없다.
     assert documents["payment_terms"].version == 5
-    assert documents["payment_privacy_consent"].version == 3
+    # 2026-10-07: 해외 접속 시 PayPal 결제를 열며 결제 제3자 제공(v3, 제공받는 자·국외 이전)과
+    # 결제 개인정보 수집·이용(v4, 접속 국가)을 개정했다. 필수 문서가 아니라 재동의는 없다.
+    assert documents["payment_privacy_consent"].version == 4
+    assert documents["payment_third_party"].version == 3
     # 필수 문서의 묶음 버전이 오르면 전 회원이 다시 동의한다.
     assert documents["terms_of_service"].is_required is True
     # 본문이 바뀌지 않은 문서는 그대로다.

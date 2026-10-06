@@ -45,7 +45,11 @@ async def test_packages_list_hides_zero_price_placeholders(client, db):
 
     assert r.status_code == 200
     assert r.json() == {
-        "packages": [{"id": 2, "credits": 110, "price": 1000, "currency": "KRW"}]
+        "packages": [{"id": 2, "credits": 110, "price": 1000, "currency": "KRW"}],
+        # 국가 헤더가 없으면 KR 이다. 결제 키가 없는 테스트 환경이라 결제는 닫혀 있다.
+        "country": "KR",
+        "payment_method": "card",
+        "payment_available": False,
     }
 
 
@@ -85,12 +89,10 @@ async def test_offer_packages_are_listed_cheapest_first(client, db):
     r = await client.get("/api/v1/credits/offers/preregister")
 
     assert r.status_code == 200
-    assert r.json() == {
-        "packages": [
-            {"id": 101, "credits": 330, "price": 2500, "currency": "KRW"},
-            {"id": 102, "credits": 630, "price": 4500, "currency": "KRW"},
-        ]
-    }
+    assert r.json()["packages"] == [
+        {"id": 101, "credits": 330, "price": 2500, "currency": "KRW"},
+        {"id": 102, "credits": 630, "price": 4500, "currency": "KRW"},
+    ]
 
 
 async def test_offer_packages_are_empty_when_the_offer_is_closed(client, db):
@@ -105,7 +107,7 @@ async def test_offer_packages_are_empty_when_the_offer_is_closed(client, db):
     r = await client.get("/api/v1/credits/offers/preregister")
 
     assert r.status_code == 200
-    assert r.json() == {"packages": []}
+    assert r.json()["packages"] == []
 
 
 async def test_unknown_offer_is_404(client, db):

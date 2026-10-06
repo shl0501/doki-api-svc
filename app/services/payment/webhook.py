@@ -51,7 +51,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import Settings
 from app.models.credit.payment import PAYMENT_PAID
 from app.models.credit.payment_webhook import PaymentWebhook
-from app.services.payment.complete import finalize_paid, payment_total
+from app.services.payment.complete import (
+    finalize_paid,
+    matches_order,
+    payment_currency,
+    payment_total,
+)
 from app.services.payment.orders import get_order
 from app.services.payment.portone import webhook_signature
 from app.services.payment.portone.client import PortOneClient
@@ -184,12 +189,14 @@ async def handle_webhook(
         await db.commit()
         return "status-mismatch"
 
-    if int(payment.amount or 0) != payment_total(detail):
+    if not matches_order(payment, detail):
         logger.error(
-            "portone webhook amount mismatch order=%s ours=%s theirs=%s",
+            "portone webhook amount mismatch order=%s ours=%s %s theirs=%s %s",
             payment_id,
             payment.amount,
+            payment.currency,
             payment_total(detail),
+            payment_currency(detail),
         )
         await db.commit()
         return "amount-mismatch"

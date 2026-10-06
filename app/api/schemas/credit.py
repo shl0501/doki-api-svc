@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Optional
+from typing import Literal, Optional, Union
 
 from pydantic import BaseModel
 
@@ -13,12 +13,21 @@ class BalanceResponse(BaseModel):
 class PackageItem(BaseModel):
     id: int
     credits: int
-    price: Optional[int]
+    #: 사람이 읽는 가격. 국내는 원(정수, 예 1000), 해외는 현지 통화(예 0.99 USD, 120 JPY).
+    #: 결제창에 넘길 최소 단위 금액은 `/payments/prepare` 의 `total_amount` 를 쓴다.
+    price: Optional[Union[int, float]]
     currency: str = "KRW"
 
 
 class PackageListResponse(BaseModel):
     packages: list[PackageItem]
+    #: 접속 국가(ISO alpha-2). `CloudFront-Viewer-Country` 가 없으면 "KR".
+    country: str = "KR"
+    #: 이 국가에서 쓰는 결제수단. KR 은 카드(KG이니시스), 그 밖은 PayPal.
+    payment_method: Literal["card", "paypal"] = "card"
+    #: 지금 이 결제수단으로 결제할 수 있는가. 채널 키가 비어 있으면 false 다 —
+    #: 화면은 구매 버튼을 내리고 안내만 한다.
+    payment_available: bool = True
 
 
 class PaymentRow(BaseModel):

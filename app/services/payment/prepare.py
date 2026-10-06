@@ -53,6 +53,9 @@ async def _create_or_reuse(
     package: CreditPackage,
     idempotency_key: str,
     now: datetime,
+    amount: int | None,
+    currency: str,
+    goods_name: str | None,
 ) -> Payment:
     existing = await _by_idempotency(
         db, member_id=member_id, idempotency_key=idempotency_key
@@ -66,6 +69,9 @@ async def _create_or_reuse(
             package=package,
             status=PAYMENT_PREPARING,
             idempotency_key=idempotency_key,
+            amount=amount,
+            currency=currency,
+            goods_name=goods_name,
             expires_at=now
             + timedelta(minutes=get_settings().payment_prepare_ttl_minutes),
         )
@@ -91,8 +97,15 @@ async def prepare_payment(
     package: CreditPackage,
     idempotency_key: str,
     now: datetime | None = None,
+    amount: int | None = None,
+    currency: str = CURRENCY_KRW,
+    goods_name: str | None = None,
 ) -> Payment:
-    """주문을 남기고 사전등록 성공을 확인한 뒤에만 READY를 반환한다."""
+    """주문을 남기고 사전등록 성공을 확인한 뒤에만 READY를 반환한다.
+
+    `amount`·`currency` 는 해외(PayPal) 주문에서 서버가 지역 가격표로 정한 값이다
+    (최소 단위 정수). 비우면 상품의 원화 가격이다.
+    """
     now = now or datetime.now(timezone.utc)
     payment = await _create_or_reuse(
         db,
@@ -100,9 +113,17 @@ async def prepare_payment(
         package=package,
         idempotency_key=idempotency_key,
         now=now,
+        amount=amount,
+        currency=currency,
+        goods_name=goods_name,
     )
     if payment.credit_package_id != package.id:
         raise PaymentPrepareConflict("같은 멱등성 키를 다른 상품에 사용할 수 없습니다.")
+    expected_amount = int(package.price or 0) if amount is None else int(amount)
+    if (payment.currency or CURRENCY_KRW) != currency or int(payment.amount or 0) != expected_amount:
+        # 같은 키로 다른 나라(통화)나 바뀐 가격의 주문을 이어 쓰지 않는다 — 결제창에
+        # 넘길 금액과 주문 금액이 어긋난다.
+        raise PaymentPrepareConflict("결제 조건이 바뀌었습니다. 새로 요청해 주세요.")
     if payment.status == PAYMENT_READY:
         if payment.expires_at is not None and _utc(payment.expires_at) <= _utc(now):
             payment.status = PAYMENT_EXPIRED

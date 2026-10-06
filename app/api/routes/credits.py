@@ -1,7 +1,6 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.services.payment.orders import CURRENCY_KRW
 from app.api.deps import get_required_member_id
 from app.api.schemas.credit import (
     BalanceResponse,
@@ -10,6 +9,7 @@ from app.api.schemas.credit import (
     PaymentListResponse,
     PaymentRow,
 )
+from app.config import Settings, get_settings
 from app.db.session import get_db
 from app.services.credit import (
     granted_lot_expiries,
@@ -19,6 +19,13 @@ from app.services.credit import (
     settle_expired_credits,
 )
 from app.services.credit.offers import is_known_offer, is_offer_open
+from app.services.payment.region import (
+    RegionalPricing,
+    payment_available,
+    regional_pricing,
+    to_display,
+    viewer_country,
+)
 
 router = APIRouter(prefix="/api/v1", tags=["credits"])
 
@@ -41,24 +48,51 @@ async def credits_balance(
     )
 
 
-@router.get("/credits/packages", response_model=PackageListResponse)
-async def packages(db: AsyncSession = Depends(get_db)):
-    rows = await list_packages(db)
-    return PackageListResponse(
-        packages=[
+def _package_list(
+    rows, pricing: RegionalPricing, settings: Settings
+) -> PackageListResponse:
+    """지역 가격으로 목록을 만든다. 이 지역 가격이 없는 상품은 빼고 낸다(살 수 없다)."""
+    region = pricing.region
+    items: list[PackageItem] = []
+    for p in rows:
+        minor = pricing.minor_price(p)
+        if minor is None and region.is_overseas:
+            continue
+        items.append(
             PackageItem(
                 id=p.id,
                 credits=(p.paid_credit or 0) + (p.bonus_credit or 0),
-                price=p.price,
-                currency=CURRENCY_KRW,
+                price=p.price if not region.is_overseas else to_display(minor, region.currency),
+                currency=region.currency,
             )
-            for p in rows
-        ]
+        )
+    return PackageListResponse(
+        packages=items,
+        country=region.country,
+        payment_method=region.method,
+        payment_available=payment_available(region, settings),
     )
 
 
+@router.get("/credits/packages", response_model=PackageListResponse)
+async def packages(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+):
+    """상시 상품 가격표. 접속 국가(`CloudFront-Viewer-Country`)에 맞는 통화로 낸다."""
+    rows = await list_packages(db)
+    pricing = await regional_pricing(db, viewer_country(request, settings))
+    return _package_list(rows, pricing, settings)
+
+
 @router.get("/credits/offers/{offer_code}", response_model=PackageListResponse)
-async def offer_packages(offer_code: str, db: AsyncSession = Depends(get_db)):
+async def offer_packages(
+    offer_code: str,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+):
     """특가 창 하나에 걸린 상품. 창이 닫혀 있으면 빈 목록이다.
 
     닫힌 창을 404 로 하지 않는 이유: 화면은 "지금 보여 줄 게 없다"만 알면 되고, 운영자가
@@ -66,20 +100,11 @@ async def offer_packages(offer_code: str, db: AsyncSession = Depends(get_db)):
     """
     if not is_known_offer(offer_code):
         raise HTTPException(status_code=404, detail="특가를 찾을 수 없습니다.")
+    pricing = await regional_pricing(db, viewer_country(request, settings))
     if not await is_offer_open(db, offer_code):
-        return PackageListResponse(packages=[])
+        return _package_list([], pricing, settings)
     rows = await list_offer_packages(db, offer_code)
-    return PackageListResponse(
-        packages=[
-            PackageItem(
-                id=p.id,
-                credits=(p.paid_credit or 0) + (p.bonus_credit or 0),
-                price=p.price,
-                currency=CURRENCY_KRW,
-            )
-            for p in rows
-        ]
-    )
+    return _package_list(rows, pricing, settings)
 
 
 def _balance_after(row) -> int | None:

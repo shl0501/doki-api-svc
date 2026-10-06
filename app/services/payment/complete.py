@@ -53,7 +53,7 @@ from app.services.credit import grant_credits
 from app.services.payment.outbox import enqueue_payment_receipt_email
 from app.services.payment.portone.client import PortOneClient
 from app.services.payment.portone.errors import PortOneApiError, PortOneError
-from app.services.payment.orders import get_order
+from app.services.payment.orders import CURRENCY_KRW, get_order
 
 logger = logging.getLogger(__name__)
 
@@ -121,6 +121,22 @@ def payment_total(payload: dict[str, Any]) -> int:
     if isinstance(amount, dict):
         return int(amount.get("total") or 0)
     return int(amount or 0)
+
+
+def payment_currency(payload: dict[str, Any]) -> str:
+    """포트원 응답의 결제 통화. `PaidPayment.currency` 는 필수 필드다."""
+    return str(payload.get("currency") or "").strip().upper()
+
+
+def matches_order(payment: Payment, payload: dict[str, Any]) -> bool:
+    """포트원이 알려 준 금액·통화가 우리 주문과 **둘 다** 같은가.
+
+    금액만 보면 99 USD(센트)로 만든 주문이 99 JPY 로 결제돼도 통과한다. 통화가 다르면
+    같은 숫자라도 다른 돈이다.
+    """
+    return payment_total(payload) == int(payment.amount or 0) and payment_currency(
+        payload
+    ) == (payment.currency or CURRENCY_KRW).upper()
 
 
 async def finalize_paid(
@@ -237,18 +253,19 @@ async def complete_payment(
     if status == PAYMENT_PAID:
         actual = payment_total(payload)
         expected = int(payment.amount or 0)
-        if actual != expected:
+        if not matches_order(payment, payload):
             # 사전등록(`pre-register`)이 막고 있어 여기까지 오면 안 되는 길이다.
             # 그래도 왔다면 받을 수 없는 돈이므로 되돌린다.
             payment.status = PAYMENT_FAILED
-            payment.result_msg = "결제 금액이 주문 금액과 다르다"
+            payment.result_msg = "결제 금액·통화가 주문과 다르다"
             await db.commit()
             # 외부 취소 호출 동안 payment row lock/DB transaction을 잡지 않는다.
             await compensating_cancel(
                 client, payment_id=order_id, reason="결제 금액 불일치"
             )
             raise PaymentAmountMismatch(
-                f"order={order_id} paid={actual} expected={expected}"
+                f"order={order_id} paid={actual} {payment_currency(payload)} "
+                f"expected={expected} {payment.currency}"
             )
 
         try:

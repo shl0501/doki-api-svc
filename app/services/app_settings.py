@@ -248,6 +248,77 @@ ACTION_CATEGORIES = AppSetting(
     description="특별행동 탭(JSON 배열, 표시 순서). id 는 character_action.action_category 와 같다",
 )
 
+def _country_currency(raw: str) -> dict[str, str]:
+    """{"US": "USD", ..., "*": "USD"} — 해외 접속 국가별 결제 통화. "*" 는 그 밖의 나라."""
+    from app.services.payment.region import (
+        DEFAULT_COUNTRY_KEY,
+        HOME_COUNTRY,
+        MINOR_UNIT_EXPONENT,
+    )
+
+    value = json.loads(raw)
+    if not isinstance(value, dict):
+        raise ValueError("must be a JSON object")
+    if DEFAULT_COUNTRY_KEY not in value:
+        raise ValueError('needs a "*" entry for countries not listed')
+    result: dict[str, str] = {}
+    for country, currency in value.items():
+        key = str(country).strip().upper()
+        if key != DEFAULT_COUNTRY_KEY and (len(key) != 2 or not key.isalpha()):
+            raise ValueError(f"country must be ISO alpha-2: {country!r}")
+        if key == HOME_COUNTRY:
+            raise ValueError("KR is always paid by card in KRW")
+        code = str(currency).strip().upper()
+        if code not in MINOR_UNIT_EXPONENT or code == "KRW":
+            raise ValueError(f"unsupported overseas currency: {currency!r}")
+        result[key] = code
+    return result
+
+
+def _overseas_prices(raw: str) -> dict[str, dict[str, int]]:
+    """{"5": {"USD": "0.99", "JPY": "120"}} → {"5": {"USD": 99, "JPY": 120}}.
+
+    값은 사람이 읽는 금액(문자열)으로 적고, 여기서 통화의 최소 단위 정수로 바꾼다.
+    최소 단위보다 잘게 적거나(JPY 120.5) 지원하지 않는 통화면 실패한다.
+    """
+    from app.services.payment.region import MINOR_UNIT_EXPONENT, to_minor
+
+    value = json.loads(raw)
+    if not isinstance(value, dict):
+        raise ValueError("must be a JSON object")
+    result: dict[str, dict[str, int]] = {}
+    for package_id, by_currency in value.items():
+        if not str(package_id).isdigit() or int(package_id) <= 0:
+            raise ValueError(f"package id must be a positive integer: {package_id!r}")
+        if not isinstance(by_currency, dict):
+            raise ValueError(f"package {package_id} needs a currency object")
+        prices: dict[str, int] = {}
+        for currency, amount in by_currency.items():
+            code = str(currency).strip().upper()
+            if code not in MINOR_UNIT_EXPONENT or code == "KRW":
+                raise ValueError(f"unsupported overseas currency: {currency!r}")
+            if not isinstance(amount, str):
+                # 0.99 를 숫자로 적으면 float 로 읽혀 0.9899999… 가 될 수 있다.
+                raise ValueError(f"write {code} price as a string like \"0.99\"")
+            prices[code] = to_minor(amount, code)
+        result[str(int(package_id))] = prices
+    return result
+
+
+# ---- 해외 결제(2026-10-07, 마이그레이션 118). 국가→통화와 상품별 현지 가격.
+PAYMENT_OVERSEAS_COUNTRY_CURRENCY = AppSetting(
+    "payment.overseas.country_currency",
+    _country_currency,
+    is_public=False,
+    description='해외 접속 국가별 PayPal 결제 통화(JSON). "*" 는 표에 없는 나라. KR 은 적지 않는다(항상 카드·KRW)',
+)
+PAYMENT_OVERSEAS_PRICES = AppSetting(
+    "payment.overseas.prices",
+    _overseas_prices,
+    is_public=False,
+    description='해외(PayPal) 상품별 현지 가격(JSON). {"<package id>": {"USD": "0.99"}}. 가격이 없는 상품·통화는 해외에서 팔지 않는다',
+)
+
 ALL_SETTINGS: tuple[AppSetting, ...] = (
     SPECIAL_CLIP_PRICE,
     GUEST_CALL_LIMIT,
@@ -269,6 +340,8 @@ ALL_SETTINGS: tuple[AppSetting, ...] = (
     VOICE_GATE,
     VOICE_GATE_WEB,
     ACTION_CATEGORIES,
+    PAYMENT_OVERSEAS_COUNTRY_CURRENCY,
+    PAYMENT_OVERSEAS_PRICES,
 )
 
 _rows: dict[str, str] = {}

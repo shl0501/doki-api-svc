@@ -60,12 +60,22 @@ from app.services.payment import (
     expire_billing_key,
     get_member_order,
     get_package,
+    goods_name_for,
     handle_webhook,
     list_billing_keys,
     prepare_payment,
     register_billing_key,
 )
 from app.services.payment.portone.client import PortOneClient
+from app.services.payment.region import (
+    CARD_PAY_METHOD,
+    HOME_COUNTRY,
+    PAYPAL_UI_TYPE,
+    channel_key_for,
+    regional_pricing,
+    to_display,
+    viewer_country,
+)
 from app.services.payment.portone.errors import (
     PortOneApiError,
     PortOneNotConfigured,
@@ -97,6 +107,11 @@ async def require_adult_member(
     db: AsyncSession = Depends(get_db),
     member_id: int = Depends(get_required_member_id),
 ) -> int:
+    await enforce_adult(db, member_id)
+    return member_id
+
+
+async def enforce_adult(db: AsyncSession, member_id: int) -> None:
     """성인인증(휴대폰 본인인증)을 통과한 회원만 결제에 들여보낸다.
 
     `PAYMENT_ADULT_REQUIRED` 가 꺼져 있으면 통과다 — 본인인증(KCP) 계약이 열리기
@@ -111,7 +126,7 @@ async def require_adult_member(
     성인 판정(연 나이, 청소년보호법)은 `services.identity.is_adult` 가 한다.
     """
     if not get_settings().payment_adult_required:
-        return member_id
+        return
     identity = await get_identity(db, member_id)
     if identity is None or identity.verified_at is None:
         raise HTTPException(
@@ -129,7 +144,6 @@ async def require_adult_member(
                 "message": "미성년 회원은 크레딧을 결제할 수 없습니다.",
             },
         )
-    return member_id
 
 
 def require_billing_channel() -> None:
@@ -153,6 +167,9 @@ def _payment_response(payment: Payment) -> PaymentResponse:
         status=payment.status,
         amount=int(payment.amount) if payment.amount is not None else None,
         currency=payment.currency,
+        display_amount=to_display(int(payment.amount), payment.currency or CURRENCY_KRW)
+        if payment.amount is not None
+        else None,
         goods_name=payment.goods_name,
         pay_method=payment.pay_method,
         receipt_url=payment.receipt_url,
@@ -323,23 +340,46 @@ async def portone_webhook(
 @router.post("/prepare", response_model=PreparePaymentResponse)
 async def prepare(
     body: PreparePaymentRequest,
+    request: Request,
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     db: AsyncSession = Depends(get_db),
-    member_id: int = Depends(require_adult_member),
+    member_id: int = Depends(get_required_member_id),
     client: PortOneClient = Depends(get_portone_client),
     settings: Settings = Depends(get_settings),
 ):
-    """주문을 만들고 결제창에 넘길 값을 낸다. 금액은 서버가 정한다.
+    """주문을 만들고 결제창에 넘길 값을 낸다. 금액·통화·결제수단은 서버가 정한다.
+
+    접속 국가(`CloudFront-Viewer-Country`)가 KR 이면 KG이니시스 카드·KRW, 그 밖이면
+    PayPal·현지 통화다(`services/payment/region.py`). 클라이언트가 보낸 가격·통화는
+    받지 않는다.
 
     금액을 포트원에도 **사전등록**한다. 그래야 결제창이 다른 금액으로 요청했을 때
     돈이 빠지기 전에 포트원이 거절한다.
+
+    해외(PayPal) 결제는 휴대폰 본인인증(KCP, 한국 번호 전용)을 요구하지 않는다 —
+    PayPal 계정이 약관상 성인이다. 성인 콘텐츠 접근 판정은 이와 무관하게 그대로다.
     """
+    country = viewer_country(request, settings)
+    if country == HOME_COUNTRY:
+        await enforce_adult(db, member_id)
     if not settings.portone_redirect_url.strip():
         raise HTTPException(
             status_code=503, detail="결제 redirectUrl 이 설정되지 않았습니다."
         )
-    if not client.channel_key:
-        raise HTTPException(status_code=503, detail="결제 채널이 설정되지 않았습니다.")
+
+    pricing = await regional_pricing(db, country, in_transaction=True)
+    region = pricing.region
+    channel_key = channel_key_for(region, settings)
+    if not channel_key:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": "PAYMENT_METHOD_UNAVAILABLE",
+                "message": "이 지역의 결제수단이 아직 준비되지 않았습니다.",
+            }
+            if region.is_overseas
+            else "결제 채널이 설정되지 않았습니다.",
+        )
 
     package = await get_package(db, body.credit_package_id)
     if package is None:
@@ -352,6 +392,15 @@ async def prepare(
                 "message": "지금은 구매할 수 없는 상품입니다.",
             },
         )
+    minor_price = pricing.minor_price(package)
+    if region.is_overseas and minor_price is None:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "NOT_AVAILABLE_IN_REGION",
+                "message": "이 지역에서는 구매할 수 없는 상품입니다.",
+            },
+        )
     request_key = (idempotency_key or uuid4().hex).strip()
     if not request_key or len(request_key) > 64:
         raise HTTPException(status_code=400, detail="Idempotency-Key가 올바르지 않습니다.")
@@ -362,6 +411,9 @@ async def prepare(
             member_id=member_id,
             package=package,
             idempotency_key=request_key,
+            amount=minor_price if region.is_overseas else None,
+            currency=region.currency,
+            goods_name=goods_name_for(package, overseas=True) if region.is_overseas else None,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
@@ -385,12 +437,20 @@ async def prepare(
 
     return PreparePaymentResponse(
         store_id=client.store_id,
-        channel_key=client.channel_key,
-        billing_channel_key=client.billing_channel_key or None,
+        channel_key=channel_key,
+        # 정기결제(빌링키)는 국내 카드 전용이다. 해외에는 카드 등록을 열지 않는다.
+        billing_channel_key=(client.billing_channel_key or None)
+        if not region.is_overseas
+        else None,
         payment_id=order_id,
         order_name=payment.goods_name or "",
-        total_amount=amount,
+        total_amount=to_display(amount, currency),
+        portone_total_amount=amount,
         currency=currency,
+        country=region.country,
+        payment_method=region.method,
+        pay_method=None if region.is_overseas else CARD_PAY_METHOD,
+        ui_type=PAYPAL_UI_TYPE if region.is_overseas else None,
         redirect_url=settings.portone_redirect_url.strip(),
         customer_email=buyer.email if buyer else None,
         customer_name=buyer.nickname if buyer else None,
