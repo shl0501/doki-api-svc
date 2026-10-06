@@ -3,6 +3,7 @@ from fastapi import APIRouter
 
 from app.api.routes import (
     admin_content,
+    auth_review,
     admin_payments,
     auth,
     conversations,
@@ -77,6 +78,7 @@ api_router.include_router(preregistrations.router)
 api_router.include_router(payments.router)
 api_router.include_router(products.router)
 api_router.include_router(admin_content.router)
+api_router.include_router(auth_review.router)
 api_router.include_router(admin_payments.router)
 api_router.include_router(likes.router)
 api_router.include_router(moderation.router)
