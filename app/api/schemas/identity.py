@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -33,3 +33,9 @@ class IdentityStatusResponse(BaseModel):
     verified_at: Optional[datetime]
     #: 이번 인증으로 받은 사전신청 보너스 크레딧. 받지 않았으면 0.
     preregister_bonus_credits: int = 0
+    #: 이 요청(접속 지역 포함)에서 성인 잠금 위에 그릴 안내. None 이면 성인 콘텐츠가 열려 있다.
+    #: identity=본인인증 · self_declare=해외 "18세 이상" 확인 · blocked=이 지역 불가.
+    #: 플랫폼 축(앱은 성인 콘텐츠를 받지 않는다)은 반영하지 않는다.
+    adult_gate: Optional[Literal["identity", "self_declare", "blocked"]] = "identity"
+    #: 접속 국가(ISO 3166-1 alpha-2). CloudFront 헤더가 없으면 KR.
+    viewer_country: str = "KR"

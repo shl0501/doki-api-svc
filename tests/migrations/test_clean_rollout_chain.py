@@ -271,7 +271,10 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     # 해외(PayPal) 결제의 국가→통화 표와 현지 가격 행이 head 를 이어 받는다.
     overseas = _migration("118_overseas_paypal_pricing.py")
     assert overseas["down_revision"] == harin_stadium["revision"]
-    assert _heads() == [overseas["revision"]]
+    # 해외 성인 자기 신고가 그 뒤를 잇는다.
+    adult_self_declare = _migration("119_overseas_adult_self_declare.py")
+    assert adult_self_declare["down_revision"] == overseas["revision"]
+    assert _heads() == [adult_self_declare["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

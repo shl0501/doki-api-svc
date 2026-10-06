@@ -56,6 +56,12 @@ class Member(Base):
     created_at: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+    #: 해외 접속에서 "18세 이상입니다"라고 스스로 신고한 시각. 본인인증이 아니다 —
+    #: 해외(KR 아님) 접속에서만 성인 판정 근거가 된다(`services.content_access`).
+    adult_self_declared_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    #: 신고 당시 접속 국가(ISO 3166-1 alpha-2)와 하위 지역. 기록용이다.
+    adult_self_declared_country: Mapped[Optional[str]] = mapped_column(String(2))
+    adult_self_declared_region: Mapped[Optional[str]] = mapped_column(String(3))
 
     auth: Mapped[Optional["MemberAuth"]] = relationship(
         back_populates="member",

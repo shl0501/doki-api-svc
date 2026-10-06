@@ -16,9 +16,9 @@ async def test_complete_middleware_stack_bounds_actual_send_without_disconnect(b
     monkeypatch.setattr(settings, "cors_origins", "http://localhost:3000")
     monkeypatch.setattr(settings, "allowed_hosts", "localhost")
     app = create_app()
-    # 전체 스택 가드: 로깅·보안헤더·클라이언트플랫폼·신뢰호스트·CORS 다섯이 모두
+    # 전체 스택 가드: 로깅·보안헤더·클라이언트플랫폼·접속지역·신뢰호스트·CORS 여섯이 모두
     # 걸린 채로 send 경계를 검증한다. 미들웨어를 더하거나 뺐다면 이 수를 갱신한다.
-    assert len(app.user_middleware) == 5
+    assert len(app.user_middleware) == 6
     capacity = StreamCapacity(1, relay_limits=RelayLimits(send_timeout_seconds=0.02))
     entered = asyncio.Event()
     closed = asyncio.Event()

@@ -1,5 +1,5 @@
-from datetime import date
-from typing import Optional
+from datetime import date, datetime
+from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -42,3 +42,21 @@ class ContentPreferencesUpdateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     content_locale: ContentLocale
+
+
+AdultGate = Optional[Literal["identity", "self_declare", "blocked"]]
+
+
+class AdultSelfDeclarationRequest(BaseModel):
+    """해외 접속자의 "18세 이상입니까?" 답. 아니오(false)는 아무것도 기록하지 않는다."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    is_adult: bool
+
+
+class AdultSelfDeclarationResponse(BaseModel):
+    #: 신고 뒤의 성인 잠금 안내. None 이면 성인 콘텐츠가 열렸다.
+    adult_gate: AdultGate
+    self_declared_at: Optional[datetime] = None
+    country: Optional[str] = None

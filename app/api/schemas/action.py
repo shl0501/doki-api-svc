@@ -29,6 +29,9 @@ class CharacterActionItem(BaseModel):
             "adult_required",
             "purchase_required",
             "platform_restricted",
+            # 해외 접속(2026-10-07): 18세 이상 자기 신고 필요 · 이 지역에서는 불가.
+            "self_declaration_required",
+            "region_restricted",
         ]
     ] = None
     owned: bool = False

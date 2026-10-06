@@ -20,6 +20,8 @@ applies_to:
   - "app/api/routes/conversations.py"
   - "app/api/routes/products.py"
   - "app/services/credit/special_clip.py"
+  - "app/services/viewer_region.py"
+  - "app/services/member/adult_self_declaration.py"
 source_refs:
   - kind: "raw"
     path: "llmwiki/raw/2026-09-21-binary-content-audience.md"
@@ -31,7 +33,7 @@ related_docs:
   - "../decisions/ADR-0021-portone-payment-integration.md"
 verification: "corroborated"
 created_at: "2026-09-21"
-updated_at: "2026-10-04"
+updated_at: "2026-10-07"
 review_after: "2027-03-21"
 ---
 # Content Access Domain
@@ -61,6 +63,27 @@ review_after: "2027-03-21"
 
 성인 판정은 `services.identity.is_adult`의 연 나이 규칙을 재사용한다. 생년월일이 없거나 인증
 시각이 없으면 fail closed로 처리한다.
+
+## Overseas Viewers (2026-10-07)
+
+위 표는 **국내(KR) 접속**이다. 접속 지역은 CloudFront `CloudFront-Viewer-Country`·
+`CloudFront-Viewer-Country-Region` 헤더로 판별한다(`services.viewer_region`). ALB가 공개라 헤더를 위조할 수 있으므로
+원본 비밀 헤더 `X-Origin-Verify`가 `CLOUDFRONT_ORIGIN_SECRET`과 같을 때만 믿고, 비밀이 비었거나 다르거나
+헤더가 없으면 KR(국내 본인인증 규칙)로 본다.
+해외(KR 아님) 접속은 다음 순서로 판정한다(사용자 결정 — 인도·일본 포함, 법률 검토 권고).
+
+1. `adult.blocked_countries`(나라) 또는 미국이면 `adult.blocked_us_regions`(주)에 걸리면 누구도 못 본다
+   (`REGION_RESTRICTED`). 본인인증 성인도 막는다. 미국인데 주를 모르면 막는다.
+2. 본인인증으로 미성년이 확인된 회원은 `ADULT_REQUIRED`. 자기 신고로 풀지 않는다.
+3. 본인인증 성인은 연다.
+4. `adult.overseas_self_declare_enabled`가 true이고 회원이 `POST /api/v1/members/me/adult-self-declaration`
+   으로 "18세 이상" 자기 신고(`member.adult_self_declared_at`)를 했으면 연다. 아니면
+   `ADULT_SELF_DECLARATION_REQUIRED`(스위치가 false면 `IDENTITY_VERIFICATION_REQUIRED`).
+
+게스트 세션도 회원 행이 있어 국내 본인인증처럼 자기 신고를 할 수 있다. 익명은 어디서든 못 본다.
+신고는 국내 접속에서 409로 거절한다. 같은 회원이 국내에서 접속하면 다시 본인인증이 필요하다.
+클라이언트용 요약은 `GET /api/v1/identity/me`의 `adult_gate`(`identity`·`self_declare`·`blocked`·null)
+와 특별행동 `lock_reason`(`self_declaration_required`·`region_restricted`)이다.
 
 ## Enforcement Boundary
 

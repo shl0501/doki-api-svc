@@ -4,7 +4,10 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_required_member_id
+from app.api.content_access import access_denied
 from app.api.schemas.member import (
+    AdultSelfDeclarationRequest,
+    AdultSelfDeclarationResponse,
     MeResponse,
     ContentPreferencesUpdateRequest,
     PreferencesResponse,
@@ -13,6 +16,13 @@ from app.api.schemas.member import (
 )
 from app.db.session import get_db
 from app.services.member import delete_me, get_me
+from app.services.content_access import (
+    ADULT_REQUIRED,
+    REGION_RESTRICTED,
+    ContentAccessDenied,
+    adult_gate,
+)
+from app.services.member.adult_self_declaration import declare_adult
 from app.services.member.age import is_old_enough_to_sign_up
 from app.services.member.preferences import update_content_locale
 from app.services.member.profile import update_preferred_locale, update_profile
@@ -106,6 +116,40 @@ async def update_my_preferences(
     if member is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="회원을 찾을 수 없습니다.")
     return PreferencesResponse(preferred_locale=body.preferred_locale)
+
+
+@router.post(
+    "/members/me/adult-self-declaration", response_model=AdultSelfDeclarationResponse
+)
+async def adult_self_declaration(
+    body: AdultSelfDeclarationRequest,
+    db: AsyncSession = Depends(get_db),
+    member_id: int = Depends(get_required_member_id),
+):
+    """해외 접속자의 "18세 이상입니다" 자기 신고(웹 성인 잠금의 `self_declare`).
+
+    국내(KR) 접속이면 409 `IDENTITY_VERIFICATION_REQUIRED` — 본인인증으로 안내한다.
+    차단 지역이면 403 `REGION_RESTRICTED`, 본인인증상 미성년이면 403 `ADULT_REQUIRED`.
+    `is_adult: false` 는 기록하지 않고 지금 상태만 돌려준다.
+    """
+    if not body.is_adult:
+        return AdultSelfDeclarationResponse(adult_gate=await adult_gate(db, member_id))
+    try:
+        member = await declare_adult(db, member_id)
+    except ContentAccessDenied as exc:
+        error = access_denied(exc)
+        if exc.code not in (REGION_RESTRICTED, ADULT_REQUIRED):
+            error.status_code = status.HTTP_409_CONFLICT
+        raise error from exc
+    if member is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="회원을 찾을 수 없습니다.")
+    response = AdultSelfDeclarationResponse(
+        adult_gate=await adult_gate(db, member_id),
+        self_declared_at=member.adult_self_declared_at,
+        country=member.adult_self_declared_country,
+    )
+    await db.commit()
+    return response
 
 
 @router.delete("/members/me", status_code=status.HTTP_204_NO_CONTENT)

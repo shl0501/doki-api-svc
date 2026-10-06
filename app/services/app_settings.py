@@ -248,6 +248,41 @@ ACTION_CATEGORIES = AppSetting(
     description="특별행동 탭(JSON 배열, 표시 순서). id 는 character_action.action_category 와 같다",
 )
 
+
+def _code_set(*, length: int) -> Callable[[str], frozenset[str]]:
+    """쉼표로 구분한 영문·숫자 코드(대문자로 맞춘다). 빈 문자열은 빈 집합이다."""
+
+    def parse(raw: str) -> frozenset[str]:
+        values = frozenset(part.strip().upper() for part in raw.split(",") if part.strip())
+        for value in values:
+            if not value.isalnum() or not 1 <= len(value) <= length:
+                raise ValueError(f"invalid code: {value!r}")
+        return values
+
+    return parse
+
+
+# ---- 해외 성인 콘텐츠 자기 신고(2026-10-07, 마이그레이션 119). 국내(KR)는 본인인증만 본다.
+ADULT_OVERSEAS_SELF_DECLARE_ENABLED = AppSetting(
+    "adult.overseas_self_declare_enabled",
+    _flag,
+    is_public=False,
+    description="해외(KR 아님) 접속자가 '18세 이상' 자기 신고로 성인 콘텐츠를 보게 한다. false 면 해외도 본인인증만",
+)
+ADULT_BLOCKED_COUNTRIES = AppSetting(
+    "adult.blocked_countries",
+    _code_set(length=2),
+    is_public=False,
+    description="해외 성인 콘텐츠를 막을 나라(ISO 3166-1 alpha-2, 쉼표 구분). KR 은 적어도 무시한다",
+)
+ADULT_BLOCKED_US_REGIONS = AppSetting(
+    "adult.blocked_us_regions",
+    _code_set(length=3),
+    is_public=False,
+    description="성인 콘텐츠를 막을 미국 주(ISO 3166-2 하위 코드, 쉼표 구분). 성인 사이트 연령확인법 주",
+)
+
+
 def _country_currency(raw: str) -> dict[str, str]:
     """{"US": "USD", ..., "*": "USD"} — 해외 접속 국가별 결제 통화. "*" 는 그 밖의 나라."""
     from app.services.payment.region import (
@@ -340,6 +375,9 @@ ALL_SETTINGS: tuple[AppSetting, ...] = (
     VOICE_GATE,
     VOICE_GATE_WEB,
     ACTION_CATEGORIES,
+    ADULT_OVERSEAS_SELF_DECLARE_ENABLED,
+    ADULT_BLOCKED_COUNTRIES,
+    ADULT_BLOCKED_US_REGIONS,
     PAYMENT_OVERSEAS_COUNTRY_CURRENCY,
     PAYMENT_OVERSEAS_PRICES,
 )

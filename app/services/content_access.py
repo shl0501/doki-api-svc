@@ -8,6 +8,19 @@
 앱(iOS·AND)은 성인인증을 마친 회원에게도 성인 콘텐츠를 내보내지 않는다. 성인
 콘텐츠는 웹에서만 판다. 목록 필터를 만들 때는 두 조건을 합친 `viewer_sees_adult`
 를 쓴다 — `viewer_is_adult` 를 직접 쓰면 플랫폼 축이 빠진다.
+
+## 접속 지역(2026-10-07)
+
+"성인인가"는 접속 지역(`services.viewer_region`, CloudFront 헤더)에 따라 근거가 다르다.
+
+- 국내(KR, 헤더 없음 포함): 본인인증(KCP)을 마친 성인만. 바뀌지 않았다.
+- 해외: 원격 설정(`adult.blocked_countries`·`adult.blocked_us_regions`)에 걸리면 누구도
+  못 본다(본인인증 성인도). 아니면 본인인증 성인이거나, "18세 이상" 자기 신고
+  (`member.adult_self_declared_at`)를 한 회원이면 본다. 본인인증으로 미성년이 확인된
+  회원은 신고해도 막는다. `adult.overseas_self_declare_enabled=false` 면 해외도 본인인증만.
+
+게스트 세션도 회원 행이 있으므로 국내 본인인증과 같이 자기 신고를 할 수 있다(지금 규칙 그대로).
+익명(토큰 없음)은 어디서든 성인이 아니다.
 """
 
 from __future__ import annotations
@@ -20,8 +33,11 @@ from app.config import get_settings
 from app.models.character.character import Character
 from app.models.credit.product import Product, ProductShorts
 from app.models.shorts.shorts import Shorts
+from app.models.member.member import Member
+from app.services import app_settings
 from app.services.client_platform import client_is_web
 from app.services.identity import get_identity, is_adult
+from app.services.viewer_region import ViewerRegion, current_viewer_region
 
 
 AUDIENCE_ALL = "ALL"
@@ -30,6 +46,20 @@ AUDIENCE_ADULT = "ADULT"
 IDENTITY_VERIFICATION_REQUIRED = "IDENTITY_VERIFICATION_REQUIRED"
 ADULT_REQUIRED = "ADULT_REQUIRED"
 PLATFORM_RESTRICTED = "PLATFORM_RESTRICTED"
+ADULT_SELF_DECLARATION_REQUIRED = "ADULT_SELF_DECLARATION_REQUIRED"
+REGION_RESTRICTED = "REGION_RESTRICTED"
+
+#: 클라이언트가 성인 잠금 위에 무엇을 그릴지(`adult_gate`). None 이면 열려 있다.
+ADULT_GATE_IDENTITY = "identity"
+ADULT_GATE_SELF_DECLARE = "self_declare"
+ADULT_GATE_BLOCKED = "blocked"
+
+_GATE_BY_CODE = {
+    IDENTITY_VERIFICATION_REQUIRED: ADULT_GATE_IDENTITY,
+    ADULT_REQUIRED: ADULT_GATE_IDENTITY,
+    ADULT_SELF_DECLARATION_REQUIRED: ADULT_GATE_SELF_DECLARE,
+    REGION_RESTRICTED: ADULT_GATE_BLOCKED,
+}
 
 
 class ContentAccessDenied(Exception):
@@ -42,16 +72,85 @@ class ContentAccessDenied(Exception):
         return self.message
 
 
-async def viewer_is_adult(db: AsyncSession, member_id: int | None) -> bool:
-    """인증된 성인만 True. 익명·미인증·생년월일 불명·미성년은 fail closed."""
-    if member_id is None:
+async def region_blocks_adult(db: AsyncSession, region: ViewerRegion) -> bool:
+    """해외 접속 지역이 원격 설정의 차단 목록에 걸리는가. 국내는 늘 False."""
+    if region.is_domestic:
         return False
-    identity = await get_identity(db, member_id)
-    return bool(
-        identity is not None
-        and identity.verified_at is not None
-        and is_adult(identity)
+    if region.country in await app_settings.get(db, app_settings.ADULT_BLOCKED_COUNTRIES):
+        return True
+    if region.country != "US":
+        return False
+    if region.subdivision is None:
+        # 미국인데 주를 모른다 — 차단 주일 수 있으므로 막는다(fail closed).
+        return True
+    return region.subdivision in await app_settings.get(
+        db, app_settings.ADULT_BLOCKED_US_REGIONS
     )
+
+
+async def _adult_denial(
+    db: AsyncSession, member_id: int | None
+) -> ContentAccessDenied | None:
+    """성인 콘텐츠를 볼 자격(플랫폼 축 제외)이 없으면 그 이유, 있으면 None."""
+    region = current_viewer_region()
+    if not region.is_domestic and await region_blocks_adult(db, region):
+        return ContentAccessDenied(
+            REGION_RESTRICTED,
+            "이 지역에서는 성인 콘텐츠를 볼 수 없습니다.",
+        )
+    if member_id is None:
+        if region.is_domestic:
+            return ContentAccessDenied(
+                IDENTITY_VERIFICATION_REQUIRED,
+                "성인 콘텐츠를 이용하려면 로그인 후 본인인증이 필요합니다.",
+            )
+        return ContentAccessDenied(
+            ADULT_SELF_DECLARATION_REQUIRED,
+            "성인 콘텐츠를 이용하려면 로그인 후 18세 이상임을 확인해 주세요.",
+        )
+    identity = await get_identity(db, member_id)
+    if identity is not None and identity.verified_at is not None:
+        if is_adult(identity):
+            return None
+        # 본인인증으로 미성년이 확인됐다 — 해외 자기 신고로도 풀지 않는다.
+        return ContentAccessDenied(
+            ADULT_REQUIRED,
+            "미성년 회원은 성인 콘텐츠를 이용할 수 없습니다.",
+        )
+    if region.is_domestic or not await app_settings.get(
+        db, app_settings.ADULT_OVERSEAS_SELF_DECLARE_ENABLED
+    ):
+        return ContentAccessDenied(
+            IDENTITY_VERIFICATION_REQUIRED,
+            "성인 콘텐츠를 이용하려면 본인인증이 필요합니다.",
+        )
+    declared_at = await db.scalar(
+        select(Member.adult_self_declared_at).where(Member.id == member_id)
+    )
+    if declared_at is not None:
+        return None
+    return ContentAccessDenied(
+        ADULT_SELF_DECLARATION_REQUIRED,
+        "성인 콘텐츠를 이용하려면 18세 이상임을 확인해 주세요.",
+    )
+
+
+async def adult_gate(db: AsyncSession, member_id: int | None) -> str | None:
+    """클라이언트가 성인 잠금 위에 그릴 안내. 성인 콘텐츠를 볼 수 있으면 None.
+
+    `identity`(본인인증) · `self_declare`(18세 이상 확인) · `blocked`(이 지역 불가).
+    플랫폼 축(앱)은 따로다 — 앱은 성인 항목을 받지 않는다.
+    """
+    denial = await _adult_denial(db, member_id)
+    return None if denial is None else _GATE_BY_CODE[denial.code]
+
+
+async def viewer_is_adult(db: AsyncSession, member_id: int | None) -> bool:
+    """성인 콘텐츠를 볼 자격이 있으면 True. 국내는 본인인증 성인만, 해외는 위 규칙.
+
+    익명·미인증·생년월일 불명·미성년·차단 지역은 fail closed.
+    """
+    return await _adult_denial(db, member_id) is None
 
 
 async def viewer_sees_adult(db: AsyncSession, member_id: int | None) -> bool:
@@ -126,22 +225,18 @@ async def require_audience_access(
             PLATFORM_RESTRICTED,
             f"이 콘텐츠는 {where}에서만 이용할 수 있습니다.",
         )
-    if member_id is None:
-        raise ContentAccessDenied(
-            IDENTITY_VERIFICATION_REQUIRED,
-            "성인 콘텐츠를 이용하려면 로그인 후 본인인증이 필요합니다.",
-        )
-    identity = await get_identity(db, member_id)
-    if identity is None or identity.verified_at is None:
-        raise ContentAccessDenied(
-            IDENTITY_VERIFICATION_REQUIRED,
-            "성인 콘텐츠를 이용하려면 본인인증이 필요합니다.",
-        )
-    if not is_adult(identity):
-        raise ContentAccessDenied(
-            ADULT_REQUIRED,
-            "미성년 회원은 성인 콘텐츠를 이용할 수 없습니다.",
-        )
+    denial = await _adult_denial(db, member_id)
+    if denial is not None:
+        raise denial
+
+
+_LOCK_REASON_BY_CODE = {
+    PLATFORM_RESTRICTED: "platform_restricted",
+    IDENTITY_VERIFICATION_REQUIRED: "identity_verification_required",
+    ADULT_REQUIRED: "adult_required",
+    ADULT_SELF_DECLARATION_REQUIRED: "self_declaration_required",
+    REGION_RESTRICTED: "region_restricted",
+}
 
 
 async def audience_lock_reason(
@@ -152,13 +247,7 @@ async def audience_lock_reason(
             db, audience_rating=audience_rating, member_id=member_id
         )
     except ContentAccessDenied as exc:
-        if exc.code == PLATFORM_RESTRICTED:
-            return "platform_restricted"
-        return (
-            "identity_verification_required"
-            if exc.code == IDENTITY_VERIFICATION_REQUIRED
-            else "adult_required"
-        )
+        return _LOCK_REASON_BY_CODE[exc.code]
     return None
 
 

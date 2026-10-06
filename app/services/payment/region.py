@@ -95,6 +95,9 @@ class PaymentRegion:
 
 def _normalize_country(raw: str | None) -> str | None:
     value = (raw or "").strip().upper()
+    # "XX" 는 나라를 모른다는 표시다. 모르면 국내(가장 엄격한 규칙)로 떨어지게 None.
+    if value == "XX":
+        return None
     return value if _COUNTRY.match(value) else None
 
 

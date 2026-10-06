@@ -32,6 +32,7 @@ from app.api.schemas.identity import (
 from app.config import get_settings
 from app.db.session import get_db
 from app.models.member.member_identity import MemberIdentity
+from app.services.content_access import adult_gate
 from app.services.identity import (
     IdentityAlreadyClaimed,
     IdentityVerificationFailed,
@@ -41,6 +42,7 @@ from app.services.identity import (
 )
 from app.services.payment.portone.client import PortOneClient
 from app.services.payment.portone.errors import PortOneApiError, PortOneTransportError
+from app.services.viewer_region import current_viewer_region
 
 logger = logging.getLogger(__name__)
 
@@ -86,8 +88,14 @@ async def my_identity(
     db: AsyncSession = Depends(get_db),
     member_id: int = Depends(get_required_member_id),
 ):
-    """인증하지 않은 회원도 200 을 받는다 — `verified: false` 가 답이다."""
-    return _status(await get_identity(db, member_id))
+    """인증하지 않은 회원도 200 을 받는다 — `verified: false` 가 답이다.
+
+    `adult_gate` 는 접속 지역까지 본 성인 잠금 안내다(해외 자기 신고 2026-10-07).
+    """
+    response = _status(await get_identity(db, member_id))
+    response.adult_gate = await adult_gate(db, member_id)
+    response.viewer_country = current_viewer_region().country
+    return response
 
 
 @router.post("/verify", response_model=IdentityStatusResponse)

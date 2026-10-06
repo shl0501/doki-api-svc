@@ -19,6 +19,7 @@ from app.middleware.request_logging import RequestLoggingMiddleware
 from app.services.observability import ai_log, events
 from app.middleware.security_headers import SecurityHeadersMiddleware
 from app.services.client_platform import ClientPlatformMiddleware
+from app.services.viewer_region import ViewerRegionMiddleware
 from app.services.character import chat_svc
 from app.services.character.chat_svc_http import ChatSvcRest
 from app.services.chat_stream.capacity import StreamCapacity
@@ -222,6 +223,8 @@ def create_app() -> FastAPI:
     app.add_middleware(SecurityHeadersMiddleware)
     # 성인 콘텐츠의 "웹 전용" 축 — X-Client-Platform 헤더를 요청 문맥에 싣는다.
     app.add_middleware(ClientPlatformMiddleware)
+    # 해외 성인 자기 신고 축 — CloudFront 접속 국가·주 헤더를 요청 문맥에 싣는다.
+    app.add_middleware(ViewerRegionMiddleware)
     app.add_exception_handler(
         RequestValidationError,
         _request_validation_error_response,
