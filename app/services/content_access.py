@@ -20,10 +20,6 @@ from app.config import get_settings
 from app.models.character.character import Character
 from app.models.credit.product import Product, ProductShorts
 from app.models.shorts.shorts import Shorts
-from app.services.character.action_category import (
-    PRIVATE_ACTION_CATEGORY,
-    resolve_action_category,
-)
 from app.services.client_platform import client_is_web
 from app.services.identity import get_identity, is_adult
 
@@ -87,6 +83,13 @@ def hidden_from_client(
     앱에는 목록에서 아예 빼서 보낸다. `private` 분류는 등급과 무관하게 수위가 가장 높은
     묶음이라 함께 뺀다. 웹은 그대로 받는다. 앱에 다시 보내려면 여기만 고친다(앱 빌드 불필요).
     """
+    # 지역 import — `app.services.character` 패키지가 이 모듈을 다시 import 해서
+    # 모듈 첫머리에 두면 순환 import 로 서버가 뜨지 않는다(2026-10-07 배포 실패).
+    from app.services.character.action_category import (
+        PRIVATE_ACTION_CATEGORY,
+        resolve_action_category,
+    )
+
     if viewer_lists_adult():
         return False
     if audience_rating == AUDIENCE_ADULT:
