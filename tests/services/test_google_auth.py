@@ -18,6 +18,18 @@ def test_google_audiences_preserve_ios_and_add_web():
     assert settings.google_audiences == ("ios-client", "web-client")
 
 
+def test_google_audiences_include_extra_client_ids():
+    """안드로이드 출시 빌드는 다른 웹 클라이언트(dokilabs-shl0501-web)로 토큰을 받는다."""
+    settings = Settings(
+        _env_file=None,
+        google_ios_client_id="ios-client",
+        google_web_client_id="web-client",
+        google_extra_client_ids="android-web-client, web-client ,",
+    )
+
+    assert settings.google_audiences == ("ios-client", "web-client", "android-web-client")
+
+
 def test_google_audiences_drop_blank_and_duplicate_values():
     blank = Settings(_env_file=None, google_ios_client_id="ios-client", google_web_client_id="")
     duplicate = Settings(

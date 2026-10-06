@@ -67,6 +67,10 @@ class Settings(BaseSettings):
     # 없어 모든 토큰이 거절된다.
     google_ios_client_id: str = ""
     google_web_client_id: str = ""
+    # 그 밖에 받아 줄 구글 토큰 audience(쉼표 구분). 안드로이드 출시 빌드는 serverClientId 로
+    # 웹 클라이언트 dokilabs-shl0501-web(…4ndt…)을 고정해 쓴다(frontend AND/app/build.gradle release).
+    # 서버가 이 값을 모르면 앱의 구글 로그인이 InvalidAudienceError 401 로 끊긴다. 비밀이 아니다(APK 에 공개).
+    google_extra_client_ids: str = ""
     # Kakao.Auth.authorize가 반환한 웹 인가 코드를 access token으로 교환할 때만 사용한다.
     kakao_rest_api_key: str = ""
     kakao_client_secret: str = ""
@@ -517,6 +521,7 @@ class Settings(BaseSettings):
         values = (
             self.google_ios_client_id.strip(),
             self.google_web_client_id.strip(),
+            *_comma_separated(self.google_extra_client_ids),
         )
         return tuple(dict.fromkeys(value for value in values if value))
 
