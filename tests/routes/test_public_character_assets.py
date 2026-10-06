@@ -87,7 +87,7 @@ async def test_public_legacy_actions_expose_content_flags(client, db):
         action_category="private",
     )
 
-    response = await client.get(f"/api/v1/characters/{cid}/actions")
+    response = await client.get(f"/api/v1/characters/{cid}/actions", headers=WEB)
 
     assert response.status_code == 200
     action = response.json()["actions"][0]
@@ -144,7 +144,7 @@ async def test_special_clips_expose_paid_and_adult_content_flags(client, db):
         action_category="aegyo",
     )
 
-    response = await client.get(f"/api/v1/characters/{cid}/special-clips?stage=1")
+    response = await client.get(f"/api/v1/characters/{cid}/special-clips?stage=1", headers=WEB)
 
     assert response.status_code == 200
     action = response.json()["actions"][0]
@@ -170,7 +170,7 @@ async def test_special_clips_include_stage_independent_legacy_actions(client, db
         action_category="private",
     )
 
-    response = await client.get(f"/api/v1/characters/{cid}/special-clips?stage=1")
+    response = await client.get(f"/api/v1/characters/{cid}/special-clips?stage=1", headers=WEB)
 
     assert response.status_code == 200
     action = response.json()["actions"][0]

@@ -67,7 +67,25 @@ async def test_response_carries_photo(client, db, delegate_chat):
     assert "scenario" not in photo
 
 
-async def test_paid_photo_locked_but_url_present(client, db, delegate_chat):
+async def test_paid_photo_locked_but_url_present_on_web(client, db, delegate_chat):
+    delegate_chat(["나 방금 씻고 나왔어."])
+    await _seed(db, with_photo=True, paid=True)
+
+    response = await client.post(
+        "/api/v1/conversations/somin/messages",
+        json={"message": "뭐해?"},
+        headers={"X-Client-Platform": "web"},
+    )
+    assert response.status_code == 201, response.text
+    photo = response.json()["photo"]
+    assert photo["locked"] is True
+    assert photo["unlock_cost"] == 30
+    # 웹은 잠겨 있어도 URL 이 내려간다(제품 결정) — 클라이언트가 가린다.
+    assert photo["url"] is not None
+
+
+async def test_paid_photo_locked_hides_original_url_from_app(client, db, delegate_chat):
+    """앱(플랫폼 표식 없음)에는 잠긴 사진의 원본 URL 을 싣지 않는다(스토어 심사)."""
     delegate_chat(["나 방금 씻고 나왔어."])
     await _seed(db, with_photo=True, paid=True)
 
@@ -78,8 +96,23 @@ async def test_paid_photo_locked_but_url_present(client, db, delegate_chat):
     photo = response.json()["photo"]
     assert photo["locked"] is True
     assert photo["unlock_cost"] == 30
-    # 잠겨 있어도 URL 은 내려간다(제품 결정) — 클라이언트가 가린다.
-    assert photo["url"] is not None
+    assert photo["url"] is None
+
+    from app.services.client_platform import set_client_platform
+    from app.services.conversation.service import photos_for_messages
+
+    rows = list(await db.scalars(select(ChattingHistory).order_by(ChattingHistory.id)))
+    photo_row = next(r for r in rows if r.message_type == "photo")
+    try:
+        set_client_platform("")
+        app_view = await photos_for_messages(db, rows, member_id=None)
+        set_client_platform("web")
+        web_view = await photos_for_messages(db, rows, member_id=None)
+    finally:
+        set_client_platform("")
+    assert app_view[photo_row.id]["locked"] is True
+    assert app_view[photo_row.id]["url"] is None
+    assert web_view[photo_row.id]["url"].endswith("/selfie/original.png")
 
 
 async def test_photo_is_null_when_none_available(client, db, delegate_chat):

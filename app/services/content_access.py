@@ -20,6 +20,10 @@ from app.config import get_settings
 from app.models.character.character import Character
 from app.models.credit.product import Product, ProductShorts
 from app.models.shorts.shorts import Shorts
+from app.services.character.action_category import (
+    PRIVATE_ACTION_CATEGORY,
+    resolve_action_category,
+)
 from app.services.client_platform import client_is_web
 from app.services.identity import get_identity, is_adult
 
@@ -70,6 +74,40 @@ def viewer_lists_adult() -> bool:
     `require_audience_access` 가 인증 성인을 요구한다.
     """
     return client_is_web()
+
+
+def hidden_from_client(
+    audience_rating: str | None, action_category: str | None = None
+) -> bool:
+    """앱 응답에서 **항목 자체를 빼야** 하는가 — 웹이 아닌 요청에서 성인 등급이거나
+    `private`(스페셜) 분류인 특별행동.
+
+    잠금(`platform_restricted`)으로 내려 보내면 앱이 19+ 배지를 단 카드를 그린다.
+    스토어 심사(Google Play·App Store 1.1.4)는 그 흔적도 성인 콘텐츠 노출로 본다 —
+    앱에는 목록에서 아예 빼서 보낸다. `private` 분류는 등급과 무관하게 수위가 가장 높은
+    묶음이라 함께 뺀다. 웹은 그대로 받는다. 앱에 다시 보내려면 여기만 고친다(앱 빌드 불필요).
+    """
+    if viewer_lists_adult():
+        return False
+    if audience_rating == AUDIENCE_ADULT:
+        return True
+    return (
+        action_category is not None
+        and resolve_action_category(action_category) == PRIVATE_ACTION_CATEGORY
+    )
+
+
+def locked_photo_url(url: str | None, *, locked: bool) -> str | None:
+    """잠긴(유료) 채팅 사진의 원본 주소 — 앱에는 주지 않는다.
+
+    웹은 원본을 받아 화면에서 흐린다(제품 결정, 웹 동작 유지). 앱은 잠긴 사진을 팔
+    길이 없고(스토어 결제 미연동), 원본이 응답에 실리면 심사 도구·프록시로 그대로
+    보인다. 그래서 앱 요청에는 잠긴 사진의 `url` 을 비운다 — iOS 는 자리 표시 + 자물쇠,
+    Android 는 잠긴 사진을 대화에서 뺀다. 풀린 사진은 그대로 준다.
+    """
+    if locked and not client_is_web():
+        return None
+    return url
 
 
 async def require_audience_access(

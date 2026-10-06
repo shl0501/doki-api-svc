@@ -61,6 +61,7 @@ from app.services.common.cursor import decode_cursor
 from app.services.content_access import (
     ContentAccessDenied,
     audience_lock_reason,
+    hidden_from_client,
     require_audience_access,
     viewer_lists_adult,
 )
@@ -199,6 +200,12 @@ async def character_actions(
     """캐릭터 고유 행동(유저 클릭 발동). 활성 행동만 순서대로 반환(ADR-0013)."""
     await require_character(db, character_id=character_id, member_id=member_id)
     rows = await action_service.list_actions(db, character_id, active_only=True)
+    # 앱에는 성인·스페셜(private) 행동을 잠금으로도 보내지 않는다(스토어 심사). 웹은 그대로.
+    rows = [
+        (action, key)
+        for action, key in rows
+        if not hidden_from_client(action.audience_rating, action.action_category)
+    ]
     _, owned_actions = await member_special_clip_entitlements(
         db,
         member_id=member_id,
@@ -621,6 +628,13 @@ async def special_clips(
         key = clip.clip_key
         if key in seen or clip_taxonomy.clip_mode(key, clip.pick_role) != "special":
             continue
+        # 앱에는 성인 클립·스페셜(private) 클립을 잠금으로도 보내지 않는다 — 목록에서 뺀다.
+        # Google Play·App Store 심사 대응. 웹은 예전처럼 잠금으로 받는다.
+        if hidden_from_client(
+            clip.audience_rating,
+            resolve_action_category(clip.action_category, clip.clip_key),
+        ):
+            continue
         slots = [
             slot
             for slot in clip.slots
@@ -638,7 +652,13 @@ async def special_clips(
 
     # stage가 없던 구 character_action도 특별행동 시트에 함께 싣는다. 이 자산은 모든
     # stage에서 쓸 수 있는 공용 행동이고, 음수 id로 신규 clip의 화면용 순번과 충돌을 피한다.
-    legacy_rows = await action_service.list_actions(db, character_id, active_only=True)
+    legacy_rows = [
+        (action, key)
+        for action, key in await action_service.list_actions(
+            db, character_id, active_only=True
+        )
+        if not hidden_from_client(action.audience_rating, action.action_category)
+    ]
 
     owned_clips, owned_actions = await member_special_clip_entitlements(
         db,

@@ -12,6 +12,8 @@ App Store 반려로 낱말을 바꾼 적이 있지만 id 는 그대로였다.
 from __future__ import annotations
 
 DEFAULT_CATEGORY = "aegyo"
+#: 수위가 가장 높은 묶음("스페셜" 탭). 앱에는 보내지 않는다(`content_access.hidden_from_client`).
+PRIVATE_ACTION_CATEGORY = "private"
 
 #: 예전 이름·별칭 → 지금 id. 운영자가 다른 낱말로 적어 넣어도 탭을 잃지 않게.
 _ALIASES = {

@@ -22,6 +22,7 @@ from app.services.character.photo import ORIGINAL, unlocked_photo_ids
 from app.services.character.photo_plan import PHOTO_MESSAGE_TYPE
 from app.services.character.profile_photo import profile_photo_urls
 from app.services.chatting_room import get_or_create_room
+from app.services.content_access import locked_photo_url
 from app.services.chat_stream.retrieval import (
     GenerationCache,
     HistoryMessage,
@@ -269,7 +270,8 @@ async def photos_for_messages(
     잠금 판정을 여기서 다시 한다. 보낼 당시 잠겨 있었어도 그 뒤에 해금했으면
     locked 가 풀린 상태로 나간다.
 
-    URL 은 잠금과 무관하게 항상 내려보낸다 — 가림 처리는 클라이언트 몫이다(제품 결정).
+    웹에는 URL 을 잠금과 무관하게 내려보낸다 — 가림 처리는 클라이언트 몫이다(제품 결정).
+    앱에는 잠긴 사진의 원본 URL 을 주지 않는다(`locked_photo_url`, 스토어 심사).
     """
     photo_row_ids = [r.id for r in rows if r.message_type == PHOTO_MESSAGE_TYPE]
     if not photo_row_ids:
@@ -295,7 +297,7 @@ async def photos_for_messages(
             "title": photo.title,
             "locked": locked,
             "unlock_cost": photo.unlock_cost,
-            "url": storage.public_url(fs.key),
+            "url": locked_photo_url(storage.public_url(fs.key), locked=locked),
         }
     return out
 

@@ -4,6 +4,8 @@
 (`is_public`)만 반환한다.
 """
 
+import json
+
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 from sqlalchemy import select
@@ -13,6 +15,12 @@ from app.config import get_settings
 from app.db.session import get_db
 from app.models.system.app_config import AppConfig
 from app.models.system.notice import Notice
+
+from app.services.character.action_category import (
+    PRIVATE_ACTION_CATEGORY,
+    resolve_action_category,
+)
+from app.services.client_platform import client_is_web
 
 router = APIRouter(prefix="/api/v1", tags=["system"])
 
@@ -79,4 +87,34 @@ async def read_public_app_config(db: AsyncSession = Depends(get_db)) -> dict[str
         )
     ).all()
     config.update({key: value for key, value in rows})
+    if "action.categories" in config and not client_is_web():
+        config["action.categories"] = _app_action_categories(config["action.categories"])
     return config
+
+
+def _app_action_categories(raw: str) -> str:
+    """앱용 특별행동 탭 목록 — 스페셜(`private`) 탭을 뺀다.
+
+    앱에는 `private` 분류 행동을 아예 보내지 않는다(`hidden_from_client`). 탭만 남으면
+    늘 빈 "준비 중" 탭인데, 이름·아이콘(하트)만으로도 심사에서 성인 콘텐츠의 흔적으로
+    읽힌다. 웹은 손대지 않는다. 값이 이상하면 원문을 그대로 돌려준다 — 앱이 기본 탭으로
+    떨어진다.
+    """
+    try:
+        categories = json.loads(raw)
+    except (TypeError, ValueError):
+        return raw
+    if not isinstance(categories, list):
+        return raw
+    kept = [
+        item
+        for item in categories
+        if not (
+            isinstance(item, dict)
+            and resolve_action_category(str(item.get("id") or ""))
+            == PRIVATE_ACTION_CATEGORY
+        )
+    ]
+    if len(kept) == len(categories) or not kept:
+        return raw
+    return json.dumps(kept, ensure_ascii=False)
