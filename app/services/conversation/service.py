@@ -19,6 +19,7 @@ from app.models.chatting.video_chatting import VideoChatting, VideoChattingStatu
 from app.models.media.file_store import FileStore
 from app.services.character import clip_picker, relationship
 from app.services.character.photo import ORIGINAL, unlocked_photo_ids
+from app.services.pricing import viewer_pays_nothing
 from app.services.character.photo_plan import PHOTO_MESSAGE_TYPE
 from app.services.character.profile_photo import profile_photo_urls
 from app.services.chatting_room import get_or_create_room
@@ -288,15 +289,18 @@ async def photos_for_messages(
     )
     pairs = list(result.all())
     unlocked = await unlocked_photo_ids(db, member_id)
+    # 해외 접속자 무료면 해금 기록 없이 연다(가격 0).
+    free = await viewer_pays_nothing(db)
 
     out: dict[int, dict] = {}
     for history_id, photo, fs in pairs:
-        locked = photo.access_tier == PhotoAccessTier.PAID and photo.id not in unlocked
+        is_paid = photo.access_tier == PhotoAccessTier.PAID
+        locked = is_paid and not free and photo.id not in unlocked
         out[history_id] = {
             "photo_id": photo.id,
             "title": photo.title,
             "locked": locked,
-            "unlock_cost": photo.unlock_cost,
+            "unlock_cost": 0 if free and is_paid else photo.unlock_cost,
             "url": locked_photo_url(storage.public_url(fs.key), locked=locked),
         }
     return out

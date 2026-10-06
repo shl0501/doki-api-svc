@@ -18,7 +18,9 @@ from app.models.shorts.shorts_like import ShortsLike
 from app.models.character.character import Character
 from app.models.media.access_tier import ContentAccessTier
 from app.services.content_access import audience_filter, item_audience_filter
+from app.services.character.relationship import GIRLFRIEND_STAGE, get_stage
 from app.services.credit.commerce import member_shorts_entitlements
+from app.services.pricing import viewer_pays_nothing
 from app.services.gallery.service import exclusive_shorts_for_galleries
 from app.services.media.blur import blurred_thumb_urls
 from app.services.storage import s3 as storage
@@ -155,6 +157,19 @@ async def liked_gallery_media(
         db, member_id=member_id, shorts_ids=[s.id for s in exclusive.values()]
     )
     locked = {g for g, twin in exclusive.items() if twin.id not in entitled}
+    if exclusive and await viewer_pays_nothing(db):
+        # 해외 접속자 무료는 크레딧만 대신한다 — `entitled` 가 전부여도 여자친구 단계는
+        # 그대로 본다(`/gallery` 와 같은 문). 안 그러면 MY 탭이 관계 조건을 건너뛰는 문이 된다.
+        owner = {g: c for g, c, _ in picked}
+        girlfriend: dict[int, bool] = {}
+        for gallery_id in exclusive:
+            character_id = owner[gallery_id]
+            if character_id not in girlfriend:
+                girlfriend[character_id] = (
+                    await get_stage(db, member_id=member_id, character_id=character_id)
+                ) >= GIRLFRIEND_STAGE
+            if not girlfriend[character_id]:
+                locked.add(gallery_id)
     blurred = await blurred_thumb_urls(db, [m for g, _, m in picked if g in locked])
 
     items = []

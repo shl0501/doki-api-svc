@@ -67,6 +67,21 @@ async def purchase(
 
     purchase = result.purchase
     wallet = result.wallet
+    if purchase is None:
+        # 해외 접속자 무료(`services.pricing`): 차감·구매 기록 없이 연다.
+        return ProductPurchaseResponse(
+            purchase_id=0,  # 0 = 기록 없는 무료(앱이 null 을 디코딩하지 못한다)
+            product_id=product_id,
+            status="free",
+            credit_price=0,
+            spent_paid_credit=0,
+            spent_free_credit=0,
+            balance=wallet.total_credit,
+            paid_credit=wallet.paid_credit,
+            free_credit=wallet.free_credit,
+            unlocked_shorts_ids=list(result.shorts_ids),
+            already_purchased=False,
+        )
     return ProductPurchaseResponse(
         purchase_id=purchase.id,
         product_id=purchase.product_id,

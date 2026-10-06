@@ -445,3 +445,8 @@ LLM maintenance session의 연속성 기준이다. 최근 entry만 유지하고 
 
 - 사용자 지시를 [raw source](raw/2026-10-07-store-in-app-purchase.md)에 기록하고 [ADR-0031](decisions/ADR-0031-store-in-app-purchase.md)로 합성했다. [Credit Commerce Domain](domains/credit-commerce.md)에 인앱결제 절을 더했다.
 - 118로 `payment` 에 스토어 칸 셋, `payment.iap_enabled`(false)·`iap.products`, 판매 꺼진 패키지 201~204 를 넣었다.
+
+## 2026-10-07 — Overseas Free Access
+
+- 사용자 지시를 [raw source](raw/2026-10-07-overseas-free.md)에 기록하고 [Credit Commerce Domain](domains/credit-commerce.md)에 해외 무료 절을 더했다.
+- 121로 `pricing.overseas_free`(true)를 넣었다. 판정은 `app/services/pricing.py` 의 `viewer_pays_nothing()` 이다.

@@ -50,6 +50,7 @@ async def test_packages_list_hides_zero_price_placeholders(client, db):
         "country": "KR",
         "payment_method": "card",
         "payment_available": False,
+        "free_access": False,
     }
 
 

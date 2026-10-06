@@ -43,6 +43,8 @@ class SpecialClipPurchaseRequest(BaseModel):
 
 
 class SpecialClipPurchaseResponse(BaseModel):
+    #: 해외 접속자 무료로 연 경우 0 이다 — "0 = 기록 없는 무료". null 이 아닌 이유: iOS 가
+    #: 비선택 Int 로 디코딩한다(CallActionAPI.swift). 실제 행 id 는 1 부터다.
     entitlement_id: int
     asset_ref: str
     credit_price: int

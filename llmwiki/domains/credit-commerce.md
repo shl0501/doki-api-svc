@@ -28,6 +28,8 @@ source_refs:
     path: "llmwiki/raw/2026-10-02-paid-credit-expiry.md"
   - kind: "raw"
     path: "llmwiki/raw/2026-10-07-store-in-app-purchase.md"
+  - kind: "raw"
+    path: "llmwiki/raw/2026-10-07-overseas-free.md"
 related_docs:
   - "../decisions/ADR-0022-credit-commerce.md"
   - "../decisions/ADR-0031-store-in-app-purchase.md"
@@ -137,6 +139,29 @@ migration 100 은 상품 네 줄(id 101~104), 꺼진 스위치, 보너스 수량
 새 신청이 저장되면 `PREREGISTER_NOTIFY_WEBHOOK_URL`(Discord 또는 Slack 수신 웹훅)로 운영자에게
 알린다. 응답을 보낸 뒤에 보내고 실패해도 신청에는 영향이 없다. 알림에는 연락처를 가려서 싣는다 —
 채널은 회사 밖의 서비스이고 거기 남은 글은 지울 수 없다. 같은 연락처의 재신청은 알리지 않는다.
+
+## Overseas Free Access
+
+해외(KR 아님) 접속자는 크레딧이 드는 모든 것을 무료로 쓴다(초반 마케팅). 스위치는
+`app_config.pricing.overseas_free`(비공개, migration 121 이 true 로 넣는다)이고, 판정은
+`app/services/pricing.py` 의 `viewer_pays_nothing()` 하나다 — 접속 지역(`current_viewer_region()`)이
+해외이고 스위치가 켜졌을 때만 참이다. 행이 없거나 값이 틀리면 유료로 본다.
+
+- 무료가 되는 것은 크레딧·가격뿐이다. 관계 조건(여자친구 단계)·성인 게이트는 그대로 본다.
+- **기록을 남기지 않는다.** 구매(`member_product_purchase`)·쇼츠 권한·특별행동 소장·사진 해금 행을
+  만들지 않고 차감도 하지 않는다. 읽는 쪽(`member_shorts_entitlements`,
+  `member_special_clip_entitlements`, 사진 잠금 계산)이 "권한 있음"으로 볼 뿐이다. 그래서 스위치를
+  끄거나 KR 에서 접속하면 다시 잠긴다.
+- 목록 응답의 가격(`unlock_cost`·`credit_price`)은 유료 항목에 0 으로 나간다.
+- 구매 라우트는 무료면 성공으로 답한다: 상품은 `purchase_id=0`·`status="free"`, 특별행동은
+  `entitlement_id=0`(0 = 기록 없는 무료. 앱이 비선택 정수로 디코딩해 null 을 쓰지 않는다), 사진은 `spent_credit=0`.
+- `GET /api/v1/credits/packages`(와 특가 목록)는 최상위에 `free_access` 를 싣는다. true 면
+  `payment_available=false` 이고 화면은 충전·가격·결제 진입점을 숨긴다. 앱 요청에도 같은 값이다.
+  결제 라우트(PayPal·인앱결제) 자체는 막지 않는다.
+- 국가 판정은 CloudFront 비밀 헤더가 맞을 때만 해외다. 헤더 위조로는 무료가 되지 않지만,
+  VPN 으로 해외 접속처럼 보이면 무료가 된다.
+- 끄기: `UPDATE app_config SET value = 'false' WHERE key = 'pricing.overseas_free';`
+  (설정 캐시 30초 뒤 반영).
 
 ## Store In-app Purchase
 

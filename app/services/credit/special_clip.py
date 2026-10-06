@@ -15,6 +15,7 @@ from app.models.credit.user_credit import UserCredit
 from app.models.media.file_store import FileStore
 from app.services import app_settings
 from app.services.credit.ledger import _locked_user_credit, spend_credits
+from app.services.pricing import viewer_pays_nothing
 
 
 class SpecialClipCommerceError(ValueError):
@@ -41,7 +42,8 @@ class SpecialClipAsset:
 
 @dataclass(frozen=True)
 class SpecialClipPurchaseResult:
-    entitlement: MemberSpecialClipEntitlement
+    #: 해외 접속자 무료(`services.pricing`)로 연 경우 None 이다 — 영구 소장 기록을 남기지 않는다.
+    entitlement: MemberSpecialClipEntitlement | None
     wallet: UserCredit
     asset: SpecialClipAsset
     already_purchased: bool
@@ -139,7 +141,16 @@ async def member_special_clip_entitlements(
     clip_ids: list[int],
     action_ids: list[int],
 ) -> tuple[set[int], set[int]]:
-    if member_id is None or (not clip_ids and not action_ids):
+    """이 사람이 틀 수 있는 유료 특별행동 (clip id, action id).
+
+    해외 접속자 무료(`services.pricing`)면 산 기록과 상관없이 전부다(비로그인 포함). 이때도
+    영구 소장 행은 만들지 않는다 — 스위치를 끄면 다시 잠긴다.
+    """
+    if not clip_ids and not action_ids:
+        return set(), set()
+    if await viewer_pays_nothing(db):
+        return set(clip_ids), set(action_ids)
+    if member_id is None:
         return set(), set()
     predicates = []
     if clip_ids:
@@ -245,6 +256,10 @@ async def purchase_special_clip(
         raise SpecialClipCommerceError(
             "SPECIAL_CLIP_NOT_PURCHASABLE", "무료 특별행동은 구매할 필요가 없습니다."
         )
+    if await viewer_pays_nothing(db):
+        # 해외 접속자 무료: 차감도 소장 기록도 없이 연다. 목록은
+        # `member_special_clip_entitlements` 가 같은 판정으로 이미 열어 준다.
+        return SpecialClipPurchaseResult(None, wallet, asset, False)
 
     price = await special_clip_price(db, for_update=True)
     if asset.kind == "action":

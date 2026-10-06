@@ -7,6 +7,7 @@ from app.api.deps import get_optional_member_id, get_required_member_id
 from app.api.schemas.gallery import GalleryItem, GalleryListResponse, LikeResponse
 from app.db.session import get_db
 from app.models.media.access_tier import ContentAccessTier
+from app.services.pricing import viewer_pays_nothing
 from app.services.common.cursor import decode_cursor
 from app.services.gallery import (
     exclusive_shorts_for_galleries,
@@ -69,6 +70,8 @@ async def list_gallery(
         db, member_id=member_id, shorts_ids=exclusive_shorts_ids
     )
     offers = await primary_shorts_offers(db, exclusive_shorts_ids)
+    # 해외 접속자 무료면 `entitled` 가 이미 전부다(여자친구 단계는 그대로 본다). 가격은 0.
+    free = await viewer_pays_nothing(db)
     is_girlfriend = bool(exclusive) and (
         await get_stage(db, member_id=member_id, character_id=character_id)
     ) >= GIRLFRIEND_STAGE
@@ -116,9 +119,13 @@ async def list_gallery(
                 liked=g.id in liked,
                 is_paid=twin is not None or g.access_tier == ContentAccessTier.PAID,
                 unlock_cost=(
-                    (offer.credit_price if offer is not None else twin.unlock_cost)
-                    if twin is not None
-                    else g.unlock_cost
+                    0
+                    if free and (twin is not None or g.access_tier == ContentAccessTier.PAID)
+                    else (
+                        (offer.credit_price if offer is not None else twin.unlock_cost)
+                        if twin is not None
+                        else g.unlock_cost
+                    )
                 ),
                 created_at=g.created_at,
                 audience_rating=rating,

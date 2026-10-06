@@ -47,6 +47,9 @@ TEST_VALUES: dict[str, str] = {
     # 운영(마이그레이션 120)은 false 로 넣는다. 스위트는 인앱결제 경로를 보려고 켠다.
     "payment.iap_enabled": "true",
     "iap.products": '{"ios":{"5":"com.dokilabs.credits.110"},"android":{"5":"credits_110"}}',
+    # 운영(마이그레이션 121)은 true 로 넣는다. 스위트는 해외 PayPal·자기 신고 경로를 그대로
+    # 보려고 끈다. 해외 무료 테스트(`test_overseas_free.py`)가 켜고 본다.
+    "pricing.overseas_free": "false",
 }
 
 

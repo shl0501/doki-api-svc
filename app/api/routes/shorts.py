@@ -8,6 +8,7 @@ from app.api.schemas.shorts import LikeResponse, ShortsItem, ShortsListResponse
 from app.db.session import get_db
 from app.models.media.access_tier import ContentAccessTier
 from app.services import moderation
+from app.services.pricing import viewer_pays_nothing
 from app.services.media.blur import blurred_thumb_urls
 from app.services.member import guest_limits
 from app.services.character.profile_photo import profile_photo_urls
@@ -79,6 +80,8 @@ async def list_shorts(
         db, member_id=member_id, shorts_ids=shorts_ids
     )
     offers = await primary_shorts_offers(db, shorts_ids)
+    # 해외 접속자 무료면 `entitled` 가 이미 전부이고, 가격은 0 으로 낸다.
+    free = await viewer_pays_nothing(db)
 
     # 성인 등급은 **편 자체의 등급과 캐릭터 등급 중 센 쪽**이다. 예전에는 캐릭터 등급만 실어
     # 보내서, 전체 이용가 캐릭터의 성인용 편(이서연·이하은의 몇 편)이 ALL 로 나갔다 — 웹이
@@ -128,7 +131,11 @@ async def list_shorts(
             unlocked=s.access_tier != ContentAccessTier.PAID or s.id in entitled,
             product_id=offers[s.id].id if s.id in offers else None,
             price_version=offers[s.id].price_version if s.id in offers else None,
-            unlock_cost=(offers[s.id].credit_price if s.id in offers else s.unlock_cost),
+            unlock_cost=(
+                0
+                if free and s.access_tier == ContentAccessTier.PAID
+                else (offers[s.id].credit_price if s.id in offers else s.unlock_cost)
+            ),
             created_at=s.created_at,
         )
         for s in rows

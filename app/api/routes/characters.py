@@ -22,6 +22,7 @@ from app.api.schemas.call_video import CallVideosResponse
 from app.api.schemas.character import CallStageOption, CharacterProfileResponse, ProfileTmiItem
 from app.api.schemas.chapter import ChapterItem, CharacterChaptersResponse
 from app.api.schemas.character_list import CharacterCard, CharacterListResponse
+from app.services.pricing import viewer_pays_nothing
 from app.services.character.relationship import get_affinity_gauge, get_stage
 from app.api.schemas.clip import CallClipsResponse
 from app.api.schemas.conversation import (
@@ -212,9 +213,11 @@ async def character_actions(
         clip_ids=[],
         action_ids=[action.id for action, _ in rows],
     )
+    # 해외 접속자 무료면 위 소장 목록이 이미 전부 열려 있고, 가격은 0 으로 낸다.
+    free = await viewer_pays_nothing(db)
     price = (
         await special_clip_price(db)
-        if any(action.access_tier == "paid" for action, _ in rows)
+        if not free and any(action.access_tier == "paid" for action, _ in rows)
         else None
     )
     items = []
@@ -244,7 +247,9 @@ async def character_actions(
                 lock_reason=reason,
                 owned=owned,
                 credit_price=(
-                    (action.credit_price or price) if action.access_tier == "paid" else None
+                    (0 if free else (action.credit_price or price))
+                    if action.access_tier == "paid"
+                    else None
                 ),
             )
         )
@@ -669,7 +674,9 @@ async def special_clips(
     has_paid = any(clip.access_tier == "paid" for clip, _, _ in clip_candidates) or any(
         action.access_tier == "paid" for action, _ in legacy_rows
     )
-    price = await special_clip_price(db) if has_paid else None
+    # 해외 접속자 무료면 위 소장 목록이 이미 전부 열려 있고, 가격은 0 으로 낸다.
+    free = await viewer_pays_nothing(db)
+    price = 0 if free else (await special_clip_price(db) if has_paid else None)
     items: list[CharacterActionItem] = []
 
     for clip, storage_key, slot in clip_candidates:
@@ -727,7 +734,9 @@ async def special_clips(
                 lock_reason=reason,
                 owned=owned,
                 credit_price=(
-                    (action.credit_price or price) if action.access_tier == "paid" else None
+                    (0 if free else (action.credit_price or price))
+                    if action.access_tier == "paid"
+                    else None
                 ),
             )
         )
@@ -804,11 +813,12 @@ async def purchase_special_action_clip(
     entitlement = result.entitlement
     wallet = result.wallet
     return SpecialClipPurchaseResponse(
-        entitlement_id=entitlement.id,
+        # 해외 접속자 무료면 소장 기록이 없다 — id 는 0("기록 없는 무료"), 가격·차감도 0.
+        entitlement_id=entitlement.id if entitlement is not None else 0,
         asset_ref=result.asset.ref,
-        credit_price=entitlement.credit_price,
-        spent_paid_credit=entitlement.spent_paid_credit,
-        spent_free_credit=entitlement.spent_free_credit,
+        credit_price=entitlement.credit_price if entitlement is not None else 0,
+        spent_paid_credit=entitlement.spent_paid_credit if entitlement is not None else 0,
+        spent_free_credit=entitlement.spent_free_credit if entitlement is not None else 0,
         balance=wallet.total_credit,
         paid_credit=wallet.paid_credit,
         free_credit=wallet.free_credit,

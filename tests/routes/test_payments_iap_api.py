@@ -629,4 +629,4 @@ async def test_packages_for_apps_carry_store_product_ids(client, db):
 async def test_packages_taken_off_sale_are_not_listed_even_when_mapped(client, db):
     await _seed(db, price=0)
     response = await client.get("/api/v1/credits/packages", headers={"X-Client-Platform": "ios"})
-    assert response.json() == {"packages": []}
+    assert response.json() == {"packages": [], "free_access": False}

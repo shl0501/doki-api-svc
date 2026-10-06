@@ -30,6 +30,9 @@ class PackageListResponse(BaseModel):
     #: 지금 이 결제수단으로 결제할 수 있는가. 채널 키가 비어 있으면 false 다 —
     #: 화면은 구매 버튼을 내리고 안내만 한다.
     payment_available: bool = True
+    #: 해외 접속자 무료(`app_config.pricing.overseas_free`)인가. true 면 크레딧이 드는 모든 것이
+    #: 무료이고 `payment_available` 은 false 다 — 화면은 충전·가격·결제 진입점을 숨긴다.
+    free_access: bool = False
 
 
 class PaymentRow(BaseModel):

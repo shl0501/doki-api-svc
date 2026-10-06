@@ -30,6 +30,7 @@ updated_at: "2026-09-30"
 | [Morning Call Backend Implementation](2026-09-27-morning-call.md) | 사용자가 승인한 반복 예약·PostgreSQL Outbox·전용 스케줄러와 발송 워커·멱등 수락 구현의 근거다. |
 | [App pre-registration window with a one-time credit offer](2026-09-30-preregister-offer.md) | 웹 사전신청 창과 그 창에서만 파는 크레딧 특가를 요청한 원문과, 맡겨진 범위에서 정한 노출 시점·1회 노출·24시간 결제 기한·동의·운영 스위치의 근거다(Credit Commerce Domain 합성). |
 | [One-year expiry on purchased credits for the KG Inicis point-charge terms](2026-10-02-paid-credit-expiry.md) | KG이니시스가 크레딧 충전을 포인트 충전 업종으로 분류하며 요구한 1년 사용기한과, 유상 lot 에 달력 기준 만료일을 넣되 이미 팔린 크레딧에는 소급하지 않기로 한 결정의 근거다(Credit Commerce Domain·ADR-0026 합성). |
+| [Overseas viewers use every credit-priced item for free](2026-10-07-overseas-free.md) | 해외 접속자는 크레딧이 드는 모든 것을 기록 없이 무료로 쓰고, 관계·성인 조건은 그대로 두며, 웹은 충전 진입점을 숨기는 사용자 결정의 근거다(Credit Commerce Domain 합성). |
 | [App Store and Google Play consumable credit purchase contract](2026-10-07-store-in-app-purchase.md) | 앱 인앱결제(애플·구글) 지급·회수의 API 계약, 다섯 스토어 상품, 샌드박스 수용, 다른 회원 재사용 거절을 요청한 원문과 구현 중 정한 패키지 비율·노출 규칙의 근거다(ADR-0031·Credit Commerce Domain 합성). |
 | [Special clip credit purchase and adult access enforcement](2026-09-25-special-clip-purchase-access.md) | 특별행동 `paid`·`ADULT`를 서버 URL 차단, 10크레딧 영구 해금 entitlement, 성인 선검사와 웹·iOS·Android 구매 흐름으로 연결한 결정의 근거다. |
 | [Special clip live classification audit](2026-09-25-special-clip-live-audit.md) | 094 배포 후 공개 API 감사에서 이서연 레거시 행동 12개가 DB 미분류로 남아 클라이언트 폴백에 의존한 사실과 095 `aegyo` 백필의 근거다. |

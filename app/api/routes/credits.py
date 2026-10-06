@@ -19,6 +19,7 @@ from app.services.credit import (
     settle_expired_credits,
 )
 from app.services.credit.offers import is_known_offer, is_offer_open
+from app.services.pricing import viewer_pays_nothing
 from app.services.payment.iap.catalog import product_ids_for, store_platform
 from app.services.payment.orders import CURRENCY_KRW
 from app.services.payment.region import (
@@ -51,7 +52,7 @@ async def credits_balance(
 
 
 def _package_list(
-    rows, pricing: RegionalPricing, settings: Settings
+    rows, pricing: RegionalPricing, settings: Settings, *, free_access: bool = False
 ) -> PackageListResponse:
     """지역 가격으로 목록을 만든다. 이 지역 가격이 없는 상품은 빼고 낸다(살 수 없다)."""
     region = pricing.region
@@ -72,7 +73,8 @@ def _package_list(
         packages=items,
         country=region.country,
         payment_method=region.method,
-        payment_available=payment_available(region, settings),
+        payment_available=False if free_access else payment_available(region, settings),
+        free_access=free_access,
     )
 
 
@@ -94,6 +96,9 @@ async def packages(
     항목을 감춘다 — 판매 중(가격 > 0)이면서 매핑이 있는 상품만 앱에 보인다.
     """
     rows = await list_packages(db)
+    # 해외 접속자 무료면 살 이유가 없다 — 화면이 충전 진입점을 숨기라고 알린다.
+    # 백엔드 결제 경로(PayPal·인앱결제)는 그대로 둔다(스위치를 끄면 다시 쓴다).
+    free_access = await viewer_pays_nothing(db)
     platform = store_platform(request.headers)
     if platform:
         store_ids = await product_ids_for(db, platform)
@@ -107,9 +112,13 @@ async def packages(
             )
             item.store_product_id = store_ids.get(p.id)
             items.append(item)
-        return PackageListResponse(packages=items)
+        if free_access:
+            return PackageListResponse(
+                packages=items, payment_available=False, free_access=True
+            )
+        return PackageListResponse(packages=items, free_access=False)
     pricing = await regional_pricing(db, viewer_country(request, settings))
-    return _package_list(rows, pricing, settings)
+    return _package_list(rows, pricing, settings, free_access=free_access)
 
 
 @router.get(
@@ -132,10 +141,11 @@ async def offer_packages(
     if not is_known_offer(offer_code):
         raise HTTPException(status_code=404, detail="특가를 찾을 수 없습니다.")
     pricing = await regional_pricing(db, viewer_country(request, settings))
+    free_access = await viewer_pays_nothing(db)
     if not await is_offer_open(db, offer_code):
-        return _package_list([], pricing, settings)
+        return _package_list([], pricing, settings, free_access=free_access)
     rows = await list_offer_packages(db, offer_code)
-    return _package_list(rows, pricing, settings)
+    return _package_list(rows, pricing, settings, free_access=free_access)
 
 
 def _balance_after(row) -> int | None:

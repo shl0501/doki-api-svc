@@ -16,6 +16,7 @@ from app.models.character.character_photo import CharacterPhoto, PhotoAccessTier
 from app.models.credit.credit_history import CreditHistory
 from app.models.credit.user_credit import UserCredit
 from app.models.member.member_photo_unlock import MemberPhotoUnlock
+from app.services.pricing import viewer_pays_nothing
 from app.services.credit.ledger import _locked_user_credit, spend_credits
 
 
@@ -79,6 +80,9 @@ async def unlock_photo(
     if existing is not None:
         return PhotoUnlockResult(wallet, existing, True, 0)
     if photo.access_tier != PhotoAccessTier.PAID:
+        return PhotoUnlockResult(wallet, None, False, 0)
+    if await viewer_pays_nothing(db):
+        # 해외 접속자 무료: 무료 사진처럼 차감도 해금 기록도 없이 URL 만 준다.
         return PhotoUnlockResult(wallet, None, False, 0)
 
     # 같은 키가 다른 사진의 해금에 이미 쓰였다. 이 사진의 해금이었다면 위에서 돌아갔다.

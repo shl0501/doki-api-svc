@@ -24,6 +24,7 @@ from app.models.credit.credit_history import CreditHistory
 from app.models.credit.credit_lot import CreditLot
 from app.models.credit.credit_lot_movement import CreditLotMovement
 from app.models.credit.user_credit import UserCredit
+from app.services.pricing import viewer_pays_nothing
 from app.services.credit.ledger import LOT_FREE, TX_REFUND, _sync_total, spend_credits
 
 
@@ -37,7 +38,8 @@ class CommerceError(ValueError):
 
 @dataclass(frozen=True)
 class PurchaseResult:
-    purchase: MemberProductPurchase
+    #: 해외 접속자 무료(`services.pricing`)로 연 경우 None 이다 — 구매 기록을 남기지 않는다.
+    purchase: MemberProductPurchase | None
     wallet: UserCredit
     shorts_ids: tuple[int, ...]
     already_purchased: bool
@@ -106,6 +108,20 @@ async def purchase_product(
         or (available_to is not None and available_to <= moment)
     ):
         raise CommerceError("PRODUCT_NOT_AVAILABLE", "현재 판매하지 않는 상품입니다.")
+    if await viewer_pays_nothing(db):
+        # 해외 접속자 무료: 차감도 구매·권한 기록도 없이 연결된 쇼츠를 알려 주기만 한다.
+        # 열람은 `member_shorts_entitlements` 가 같은 판정으로 연다. 가격 확인도 하지 않는다
+        # (화면에는 가격이 0 으로 나간다).
+        free_ids = tuple(
+            await db.scalars(
+                select(ProductShorts.shorts_id)
+                .where(ProductShorts.product_id == product.id)
+                .order_by(ProductShorts.shorts_id)
+            )
+        )
+        if not free_ids:
+            raise CommerceError("PRODUCT_EMPTY", "상품에 연결된 콘텐츠가 없습니다.")
+        return PurchaseResult(None, wallet, free_ids, False)
     if (
         product.credit_price != expected_credit_price
         or product.price_version != expected_price_version
@@ -209,7 +225,17 @@ async def purchase_product(
 async def member_shorts_entitlements(
     db: AsyncSession, *, member_id: int | None, shorts_ids: list[int]
 ) -> set[int]:
-    if member_id is None or not shorts_ids:
+    """이 사람이 볼 수 있는 유료 쇼츠 id.
+
+    해외 접속자 무료(`services.pricing`)면 산 기록과 상관없이 전부다(비로그인 포함). 이때도
+    구매·권한 행은 만들지 않는다 — 스위치를 끄면 다시 잠긴다. 관계 조건(여자친구 단계)은
+    부르는 쪽이 따로 본다.
+    """
+    if not shorts_ids:
+        return set()
+    if await viewer_pays_nothing(db):
+        return set(shorts_ids)
+    if member_id is None:
         return set()
     return set(
         await db.scalars(

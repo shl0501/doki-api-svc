@@ -296,6 +296,15 @@ IAP_PRODUCTS = AppSetting(
 )
 
 
+# ---- 해외 접속자 무료(2026-10-07, 마이그레이션 121). 판정은 `services.pricing.viewer_pays_nothing`.
+PRICING_OVERSEAS_FREE = AppSetting(
+    "pricing.overseas_free",
+    _flag,
+    is_public=False,
+    description="해외(KR 아님) 접속자는 크레딧이 드는 모든 것(유료 숏츠·갤러리·특별행동·사진·상품)을 무료로 쓴다. false 면 해외도 유료",
+)
+
+
 def _code_set(*, length: int) -> Callable[[str], frozenset[str]]:
     """쉼표로 구분한 영문·숫자 코드(대문자로 맞춘다). 빈 문자열은 빈 집합이다."""
 
@@ -429,6 +438,7 @@ ALL_SETTINGS: tuple[AppSetting, ...] = (
     PAYMENT_OVERSEAS_PRICES,
     IAP_ENABLED,
     IAP_PRODUCTS,
+    PRICING_OVERSEAS_FREE,
 )
 
 _rows: dict[str, str] = {}

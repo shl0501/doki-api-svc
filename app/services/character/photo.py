@@ -22,6 +22,7 @@ from app.models.character.character_photo import (
 from app.models.media.file_store import FileStore
 from app.models.media.media import Media
 from app.models.member.member_photo_unlock import MemberPhotoUnlock
+from app.services.pricing import viewer_pays_nothing
 from app.services.storage import s3 as storage
 
 ORIGINAL = "original"
@@ -155,11 +156,13 @@ async def chat_photos(
     """
     rows = await list_photos(db, character_id, status=PhotoStatus.LIVE, scenario=scenario)
     unlocked = await unlocked_photo_ids(db, member_id)
+    # 해외 접속자 무료면 해금 기록 없이 연다(가격 0). 기록을 남기지 않아 스위치를 끄면 다시 잠긴다.
+    free = await viewer_pays_nothing(db)
 
     items: list[dict] = []
     for photo, fs in rows:
         is_paid = photo.access_tier == PhotoAccessTier.PAID
-        locked = is_paid and photo.id not in unlocked
+        locked = is_paid and not free and photo.id not in unlocked
         items.append(
             {
                 "photo_id": photo.id,
@@ -170,7 +173,7 @@ async def chat_photos(
                 "description": photo.description,
                 "sort_order": photo.sort_order,
                 "access_tier": photo.access_tier,
-                "unlock_cost": photo.unlock_cost,
+                "unlock_cost": 0 if free and is_paid else photo.unlock_cost,
                 "locked": locked,
                 "url": None if locked else storage.public_url(fs.key),
             }

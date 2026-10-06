@@ -277,7 +277,10 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     # 앱 인앱결제(애플·구글) 상품 매핑과 판매 꺼진 패키지가 그 뒤를 잇는다.
     store_iap = _migration("120_store_in_app_purchase.py")
     assert store_iap["down_revision"] == adult_self_declare["revision"]
-    assert _heads() == [store_iap["revision"]]
+    # 해외 접속자 무료 스위치가 그 뒤를 잇는다.
+    overseas_free = _migration("121_overseas_free.py")
+    assert overseas_free["down_revision"] == store_iap["revision"]
+    assert _heads() == [overseas_free["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

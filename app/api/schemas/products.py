@@ -7,6 +7,8 @@ class ProductPurchaseRequest(BaseModel):
 
 
 class ProductPurchaseResponse(BaseModel):
+    #: 해외 접속자 무료로 연 경우 0 이고 `status` 가 "free" 다 — "0 = 기록 없는 무료".
+    #: null 이 아닌 이유: 앱이 비선택 정수로 디코딩한다. 실제 행 id 는 1 부터다.
     purchase_id: int
     product_id: int
     status: str
