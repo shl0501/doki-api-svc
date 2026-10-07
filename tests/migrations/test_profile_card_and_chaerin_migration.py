@@ -153,27 +153,47 @@ def test_deploy_loader_fills_story_and_card_on_postgres_and_is_repeatable(migrat
     with psycopg.connect(migration_db) as c:
         c.execute("INSERT INTO character(id,name,handle,character_uid) VALUES (8,'m','m-8',gen_random_uuid())")
     _upgrade(CHAERIN)
+    # 현행 배포 번들은 신규 locale도 포함한다. 캐릭터 등록 후 실제 배포처럼
+    # 현재 head까지 migrate한 다음 최신 loader를 실행한다.
+    _upgrade("head")
     monkeypatch.setattr(loader, "_upload_new_photos", lambda dry_run: None)
+    loaded_counts = []
     for _ in range(2):
         assert loader.main([]) == 0
+        loaded_counts.append((
+            _rows(migration_db, "SELECT character_id,locale,count(*) AS n FROM character_profile_card GROUP BY character_id,locale ORDER BY character_id,locale"),
+            _rows(migration_db, "SELECT character_stage_id,locale,count(*) AS n FROM character_stage_intro_panel GROUP BY character_stage_id,locale ORDER BY character_stage_id,locale"),
+        ))
+    assert loaded_counts[0] == loaded_counts[1]
     panels = _rows(
         migration_db,
-        "SELECT s.stage_no, p.locale, p.panel_type, p.choices, p.presentation FROM character_stage_intro_panel p "
+        "SELECT s.stage_no, p.locale, p.panel_type, p.text, p.choices, p.presentation FROM character_stage_intro_panel p "
         "JOIN character_stage s ON s.id = p.character_stage_id JOIN character c ON c.id = s.character_id "
-        "WHERE c.handle = 'yoon-chaerin' ORDER BY s.stage_no, p.panel_no",
+        "WHERE c.handle = 'yoon-chaerin' ORDER BY p.locale, s.stage_no, p.panel_no",
     )
-    # 이 DB 에는 윤채린(남규리)만 있다 — 다른 캐릭터는 건너뛴다. 칸 수는 묶음 파일 그대로, 사진은 아직 없다.
+    # 이후 migration이 추가한 캐릭터와 함께 적재해도 남규리의 언어별 내용이 온전해야 한다.
     from scripts.load_interactive_stage_stories import load_document
-    expected = sum(len(s["panels"]) for s in load_document()["stages"] if s["character_handle"] == "yoon-chaerin" and s.get("locale", "ko") == "ko")
-    assert len(panels) == expected and {p["locale"] for p in panels} == {"ko"}
+    sets = [s for s in load_document()["stages"] if s["character_handle"] == "yoon-chaerin"]
+    expected_locales = {s.get("locale", "ko") for s in sets}
+    assert {"ko", "hi"} <= expected_locales
+    assert len(panels) == sum(len(s["panels"]) for s in sets)
+    assert {p["locale"] for p in panels} == expected_locales
     assert not any(p["panel_type"] == "PHOTO" for p in panels)
-    assert panels[0]["presentation"]["prologue_panel_nos"] == [1, 2]
-    assert [len(p["choices"]) for p in panels if p["panel_type"] == "CHOICE"] == [2, 2, 2]
+    for locale in expected_locales:
+        localized = [p for p in panels if p["locale"] == locale]
+        assert localized[0]["presentation"]["prologue_panel_nos"] == [1, 2]
+        assert [len(p["choices"]) for p in localized if p["panel_type"] == "CHOICE"] == [2, 2, 2]
+    assert all(
+        any("\u0900" <= character <= "\u097f" for character in p["text"])
+        for p in panels if p["locale"] == "hi"
+    )
     card = _rows(
         migration_db,
-        "SELECT k.mbti, k.tmi_items FROM character_profile_card k JOIN character c ON c.id = k.character_id "
+        "SELECT k.locale, k.mbti, k.tmi_items FROM character_profile_card k JOIN character c ON c.id = k.character_id "
         "WHERE c.handle = 'yoon-chaerin'",
     )
-    assert len(card) == 1 and card[0]["mbti"] == "ENFJ"
-    assert [i["reveal_stage"] for i in card[0]["tmi_items"]] == [0, 1, 2, 3]
-    assert _rows(migration_db, "SELECT count(*) AS n FROM character_profile_card")[0]["n"] == 1
+    assert {c["locale"] for c in card} == expected_locales
+    assert all(c["mbti"] == "ENFJ" for c in card)
+    assert all([i["reveal_stage"] for i in c["tmi_items"]] == [0, 1, 2, 3] for c in card)
+    # 번들에 없는 원래 fixture 캐릭터는 프로필 적재 대상이 아니다.
+    assert _rows(migration_db, "SELECT count(*) AS n FROM character_profile_card WHERE character_id=8")[0]["n"] == 0

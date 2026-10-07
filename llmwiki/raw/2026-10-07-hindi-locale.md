@@ -115,3 +115,19 @@ tests/test_interactive_stage_stories.py
 ## Required Follow-up
 
 적용 시에는 migration 125 이후 배포 잡으로 새 묶음을 적재해야 한다. 같은 작업에서 chat-svc의 기존 다섯 캐릭터 힌디어 팩을 준비했고 기존 UID를 보존했다. 발행된 힌디어 Voice UUID는 각 캐릭터 음성 묶음의 `hi` 행에 등록해야 한다. 테스트용 Voice UUID와 임시 PostgreSQL은 운영 매핑을 대신하지 않는다.
+
+## Rollout Verification
+
+2026-10-08 사용자 요청에 따라 원격 main에 변경을 올리고 현재 dev RDS에 migration 125를
+적용했다. 기존 loader로 힌디어 카드 7개와 패널 243개를 적재하고 실제 DB의 locale별 행 수를
+조회했다. 한국어 카드와 패널도 각각 7개·243개다. 실제 힌디어 Voice 매핑은 아직 없다.
+
+첫 main CI에서는 현행 번들을 migration 109에 적재하던 PostgreSQL 회귀가 실패했다.
+최신 번들에 추가한 hi 행에는 migration 125의 제약이 필요하다. 이 테스트는 캐릭터 등록 뒤
+현재 head까지 migrate하고 loader를 실행하도록 맞췄다. 기존 한국어 검증을 유지하며 힌디어
+본문, 모든 언어의 단계·프로필, 두 번 적재한 전체 행 수의 일치를 확인한다. 이후 migration으로
+등록된 다른 캐릭터도 정상 적재되므로 전체 카드 수를 1개로 가정하지 않는다.
+
+실패를 전용 disposable PostgreSQL에서 재현한 뒤, 해당 migration 모듈과 힌디어 migration·
+실제 저작 번들 HTTP 회귀를 다시 실행해 15개가 통과했다. 이 검증에는 RDS를 fixture로 연결하지
+않았다. 키값과 DB 접속 정보는 이 기록에 포함하지 않는다.
