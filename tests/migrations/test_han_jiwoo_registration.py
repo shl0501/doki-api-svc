@@ -55,17 +55,19 @@ def test_registration_and_content_are_repeatable_without_overwriting_existing_ro
             with engine.begin() as connection:
                 prepared = prepare_rows(connection, {**document,'stages':stories})
                 replace_rows(connection, prepared)
-                assert apply_profile_cards(connection,cards)==1
+                assert apply_profile_cards(connection,cards)==len(cards)==4
     finally:
         engine.dispose()
-    assert _rows(migration_db, f'SELECT count(*) n FROM character_profile_card WHERE character_id={row["id"]}')[0]['n']==1
-    card = _rows(migration_db, f'SELECT mbti,tmi_items FROM character_profile_card WHERE character_id={row["id"]}')[0]
+    assert _rows(migration_db, f'SELECT count(*) n FROM character_profile_card WHERE character_id={row["id"]}')[0]['n']==4
+    card = _rows(migration_db, f'SELECT mbti,tmi_items FROM character_profile_card WHERE character_id={row["id"]} AND locale=\'ko\'')[0]
     assert card['mbti']=='ENFJ'
     assert [i['reveal_stage'] for i in card['tmi_items']]==[0,1,2,3]
-    panels = _rows(migration_db, f'SELECT s.stage_no,p.panel_no,p.panel_type,p.image_url,p.presentation FROM character_stage_intro_panel p JOIN character_stage s ON s.id=p.character_stage_id WHERE s.character_id={row["id"]} ORDER BY s.stage_no,p.panel_no')
+    panels = _rows(migration_db, f'SELECT s.stage_no,p.panel_no,p.panel_type,p.image_url,p.presentation FROM character_stage_intro_panel p JOIN character_stage s ON s.id=p.character_stage_id WHERE s.character_id={row["id"]} AND p.locale=\'ko\' ORDER BY s.stage_no,p.panel_no')
     # 기대값은 번들에서 읽는다 — 이야기를 다듬어도 테스트를 손으로 고치지 않게.
-    assert len(panels)==sum(len(s['panels']) for s in stories)
-    for story in stories:
+    korean=[s for s in stories if s.get('locale','ko')=='ko']
+    assert {s.get('locale','ko') for s in stories}=={'ko','hi','en','ja'}
+    assert len(panels)==sum(len(s['panels']) for s in korean)
+    for story in korean:
         selected=[p for p in panels if p['stage_no']==story['stage_no']]
         assert [p['panel_type'] for p in selected]==[p['type'] for p in story['panels']]
         assert [p['image_url'] for p in selected]==[p.get('image') for p in story['panels']]
