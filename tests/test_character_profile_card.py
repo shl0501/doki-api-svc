@@ -85,11 +85,11 @@ async def test_translated_card_overrides_field_by_field(client, db, locale, name
     assert english["favorite_drink"] == "아메리카노"
 
 
-def test_bundle_covers_the_seven_characters_with_four_staged_tmi():
+def test_bundle_covers_the_eight_characters_with_four_staged_tmi():
     cards = load_profile_cards()
     assert {c["character_handle"] for c in cards} == {
         "lee-seoyeon", "park-sera", "lee-haeun", "han-somin", "seo-jian", "yoon-chaerin",
-        "kang-harin",
+        "kang-harin", "han-jiwoo",
     }
     for card in cards:
         assert [i["reveal_stage"] for i in card["tmi_items"]] == [0, 1, 2, 3]
@@ -147,3 +147,24 @@ async def test_loader_accepts_and_persists_hindi_cards(db, tmp_path):
     assert await db.run_sync(lambda session: apply_profile_cards(session.connection(), cards)) == 1
     row = await db.scalar(select(CharacterProfileCard))
     assert (row.locale, row.name) == ("hi", "ली सोयोन")
+
+
+async def test_gym_reception_draft_profile_keeps_unearned_tmi_hidden(client, db):
+    character = Character(
+        name="한지우", handle="han-jiwoo", age="26", height="170cm", job="헬스장 인포 알바",
+        is_active=False, call_enabled=False, chat_enabled=False,
+    )
+    db.add(character)
+    await db.flush()
+    card = next(c for c in load_profile_cards() if c["character_handle"] == "han-jiwoo")
+    db.add(CharacterProfileCard(
+        character_id=character.id, locale="ko",
+        **{k: v for k, v in card.items() if k not in {"character_handle", "locale", "height"}},
+    ))
+    await db.flush()
+    response = await client.get(f"/api/v1/characters/{character.id}", params={"locale": "ja"})
+    assert response.status_code == 200
+    body = response.json()
+    assert (body["name"], body["job"], body["height"], body["mbti"]) == ("한지우", "헬스장 인포 알바", "170cm", "ENFJ")
+    assert [item["locked"] for item in body["tmi_items"]] == [False, True, True, True]
+    assert all(item["text"] is None for item in body["tmi_items"][1:])

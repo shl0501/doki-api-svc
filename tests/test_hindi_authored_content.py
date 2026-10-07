@@ -70,6 +70,8 @@ async def test_deploy_intros_serve_all_twenty_one_hindi_sets_with_original_media
         ))
     before = (await db.execute(select(CharacterStage.id, CharacterStage.stage_uid))).all()
     document = load_document()
+    # 이 회귀는 힌디어를 저작한 기존 7명만 검증한다. 새 한국어 초안은 별도 등록 테스트가 맡는다.
+    document = {**document, "stages": [s for s in document["stages"] if s["character_handle"] in HANDLES]}
     prepared = await db.run_sync(lambda session: prepare_rows(session.connection(), document))
     for _ in range(2):
         await db.run_sync(lambda session: replace_rows(session.connection(), prepared))

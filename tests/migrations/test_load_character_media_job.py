@@ -91,3 +91,98 @@ def test_stage_photo_uploads_an_image_and_makes_image_media(migration_db, monkey
         "JOIN media m ON m.id = cm.media_id JOIN file_store f ON f.media_id = cm.media_id "
         "WHERE cm.usage_type = 'stage_photo'")
     assert rows == [{"usage_type": "stage_photo", "character_stage_id": 101, "media_type": "image", "variant_type": "original"}]
+
+
+def test_handle_photos_use_real_ids_and_keep_profile_and_stages_separate(migration_db, monkeypatch):
+    """id를 추측하지 않고 대표 사진·1~3단계를 각 원본에 연결한다."""
+    import hashlib
+    from app.services.storage import s3
+    from scripts import load_character_media as job
+
+    _upgrade("head")
+    with psycopg.connect(migration_db) as c:
+        # 실제 번호와 표시 이름이 달라도 handle로 찾는다.
+        c.execute("INSERT INTO character(id,name,handle,character_uid) VALUES (42,'표시 이름 수정','han-jiwoo',gen_random_uuid())")
+        c.execute("INSERT INTO character_stage(id,character_id,stage_no,stage_uid,mode,entry_relationship_stage,turn_limit) "
+                  "VALUES (421,42,1,gen_random_uuid(),'MISSION','STRANGER',10),"
+                  "(422,42,2,gen_random_uuid(),'MISSION','ACQUAINTANCE',10),"
+                  "(423,42,3,gen_random_uuid(),'MISSION','FLIRTING',10)")
+    entries = [entry for entry in job.ENTRIES if entry[3].startswith("han-jiwoo-") and entry[1] in job.ProfileUsage.IMAGE_ONLY]
+    assert len(entries) == 4
+    monkeypatch.setattr(job, "ENTRIES", entries)
+    stored: dict[str, bytes] = {}
+    monkeypatch.setattr(s3, "exists", lambda key: key in stored)
+
+    def put(*, key, content, content_type):
+        assert content_type == "image/png"
+        assert hashlib.md5(content).hexdigest() == key.split("/")[-2]
+        stored[key] = content
+        return key
+
+    monkeypatch.setattr(s3, "put_bytes", put)
+    assert job.main(["--dry-run"]) == 0
+    assert stored == {}
+    assert _rows(migration_db, "SELECT id FROM character_media") == []
+    for _ in range(2):
+        assert job.main([]) == 0
+    rows = _rows(migration_db,
+        "SELECT cm.usage_type,cm.character_stage_id,f.key,m.media_type FROM character_media cm "
+        "JOIN file_store f ON f.media_id=cm.media_id JOIN media m ON m.id=cm.media_id "
+        "WHERE cm.character_id=42 ORDER BY cm.usage_type,cm.character_stage_id")
+    expected = {
+        (usage, 420 + stage_no if stage_no is not None else None):
+        f"api-svc/characters/42/profile/{folder.rsplit('-',1)[1]}/original.png"
+        for _, usage, stage_no, folder in entries
+    }
+    assert len(rows) == 4
+    assert {(row["usage_type"],row["character_stage_id"]):row["key"] for row in rows} == expected
+    assert all(row["media_type"] == "image" for row in rows)
+    assert len(stored) == 4
+    assert _rows(migration_db,"SELECT count(*) n FROM media")[0]["n"] == 4
+    assert _rows(migration_db,"SELECT count(*) n FROM file_store")[0]["n"] == 4
+
+
+def test_missing_handle_character_skips_upload_and_registration(migration_db, monkeypatch):
+    from app.services.storage import s3
+    from scripts import load_character_media as job
+
+    _upgrade("head")
+    monkeypatch.setattr(job, "ENTRIES", [e for e in job.ENTRIES if e[3].startswith("han-jiwoo-")])
+
+    def unexpected(*args, **kwargs):
+        raise AssertionError("캐릭터가 없는 환경에서는 S3를 호출하면 안 된다")
+
+    monkeypatch.setattr(s3, "exists", unexpected)
+    monkeypatch.setattr(s3, "put_bytes", unexpected)
+    assert job.main([]) == 0
+    assert _rows(migration_db,"SELECT id FROM character_media") == []
+
+
+def test_handle_outcomes_use_the_selected_stage_one_videos(migration_db, monkeypatch):
+    import hashlib
+    from app.services.storage import s3
+    from scripts import load_character_media as job
+
+    _upgrade("head")
+    with psycopg.connect(migration_db) as c:
+        c.execute("INSERT INTO character(id,name,handle,character_uid) VALUES (42,'표시 이름 수정','han-jiwoo',gen_random_uuid())")
+        c.execute("INSERT INTO character_stage(id,character_id,stage_no,stage_uid,mode,entry_relationship_stage,turn_limit) VALUES (421,42,1,gen_random_uuid(),'MISSION','STRANGER',10)")
+    entries = [e for e in job.ENTRIES if e[3].startswith("han-jiwoo-") and e[1] in {job.ProfileUsage.STAGE_SUCCESS, job.ProfileUsage.STAGE_FAIL}]
+    assert len(entries) == 2
+    monkeypatch.setattr(job, "ENTRIES", entries)
+    stored = {}
+    monkeypatch.setattr(s3, "exists", lambda key: key in stored)
+    def put(*, key, content, content_type):
+        assert content_type == "video/mp4"
+        assert hashlib.md5(content).hexdigest() == key.split("/")[-2]
+        stored[key] = len(content)
+        return key
+    monkeypatch.setattr(s3, "put_bytes", put)
+    for _ in range(2):
+        assert job.main([]) == 0
+    rows = _rows(migration_db, "SELECT cm.usage_type,cm.character_stage_id,f.key,m.media_type,f.size_byte FROM character_media cm JOIN file_store f ON f.media_id=cm.media_id JOIN media m ON m.id=cm.media_id WHERE cm.character_id=42")
+    expected = {usage: f"api-svc/characters/42/profile/{folder.rsplit('-',1)[1]}/original.mp4" for _,usage,_,folder in entries}
+    assert len(rows) == 2
+    assert {r["usage_type"]:r["key"] for r in rows} == expected
+    assert all(r["character_stage_id"]==421 and r["media_type"]=="video" and r["size_byte"]==stored[r["key"]] for r in rows)
+    assert len(stored) == 2

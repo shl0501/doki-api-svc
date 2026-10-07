@@ -1,0 +1,53 @@
+{
+  "character_handle": "han-jiwoo",
+  "assignments": [
+    {
+      "character_handle": "han-jiwoo",
+      "usage_type": "profile_photo",
+      "stage_no": null,
+      "folder": "han-jiwoo-873cce1963af177fb7bf96efcc09f770",
+      "file": "data/character_media_uploads/han-jiwoo-873cce1963af177fb7bf96efcc09f770/original.png",
+      "md5": "873cce1963af177fb7bf96efcc09f770",
+      "sha256": "861ea6eb956a244a6baae44e946859087efe0cfd91a9d52a7082411ebdd349e8",
+      "width": 1122,
+      "height": 1402,
+      "bytes": 2061929
+    },
+    {
+      "character_handle": "han-jiwoo",
+      "usage_type": "stage_photo",
+      "stage_no": 1,
+      "folder": "han-jiwoo-d4fbf93f4f354ee74b8626d3f05edabc",
+      "file": "data/character_media_uploads/han-jiwoo-d4fbf93f4f354ee74b8626d3f05edabc/original.png",
+      "md5": "d4fbf93f4f354ee74b8626d3f05edabc",
+      "sha256": "54d1471b2a66c3d7934e6a1c0f3ab3fad5d72d86a2ec7d9c694a655d17ab6f76",
+      "width": 941,
+      "height": 1672,
+      "bytes": 2183071
+    },
+    {
+      "character_handle": "han-jiwoo",
+      "usage_type": "stage_photo",
+      "stage_no": 2,
+      "folder": "han-jiwoo-5e9541c49b9ff080a6adfc60512acf4c",
+      "file": "data/character_media_uploads/han-jiwoo-5e9541c49b9ff080a6adfc60512acf4c/original.png",
+      "md5": "5e9541c49b9ff080a6adfc60512acf4c",
+      "sha256": "fb3e8b89983c44afab17a42d38f91b0ca1e526edbf67deb19cd83fd2db6afd4b",
+      "width": 941,
+      "height": 1672,
+      "bytes": 2263033
+    },
+    {
+      "character_handle": "han-jiwoo",
+      "usage_type": "stage_photo",
+      "stage_no": 3,
+      "folder": "han-jiwoo-252247017e5a921d5979959456fe8905",
+      "file": "data/character_media_uploads/han-jiwoo-252247017e5a921d5979959456fe8905/original.png",
+      "md5": "252247017e5a921d5979959456fe8905",
+      "sha256": "be0f3d8feaf2f159a3e5d972fea441aa17dff6e64897bca6ecfded900ca18f74",
+      "width": 941,
+      "height": 1672,
+      "bytes": 2111185
+    }
+  ]
+}

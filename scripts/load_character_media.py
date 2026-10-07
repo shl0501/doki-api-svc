@@ -8,6 +8,9 @@
   → S3 api-svc/characters/<id>/profile/<md5>/<variant>.mp4 (내용 해시 키, 멱등)
 사진 자리(stage_photo)는 original.png 또는 original.jpg 하나를 둔다.
   md5 는 사용자가 준 원본 파일의 해시다.
+새 캐릭터는 <handle>-<md5> 폴더를 사용한다. DB에서 handle의 실제 id를 찾은 뒤
+그 id로 S3 키를 만든다. 환경별 숫자 id를 저작 시점에 추측하지 않는다.
+대표 사진(profile_photo)도 같은 이미지 적재 경로로 연결할 수 있다.
 
 아래 ENTRIES 한 줄이 (캐릭터, 자리, 단계) 하나다. 그 자리에 행이 없으면 만들고, 있으면 이
 그림을 가리키게 바꾼다. 여러 행이 있으면 전부 같은 그림으로 맞춘다(대표 사진 잡과 같은 규칙).
@@ -56,6 +59,14 @@ ENTRIES: list[tuple[str, str, int | None, str]] = [
     ("강하린", ProfileUsage.STAGE_PHOTO, 2, "10-73b9daf002daecd79175281b641037b4"),
     # 2026-10-06 사용자 지정: 3단계 사진 — 낮 경기, 3루 관중석 난간에 기댄 사복(분홍 가디건). 같은 날 수정본으로 교체(이전: d5b7fe0e…).
     ("강하린", ProfileUsage.STAGE_PHOTO, 3, "10-06b3bb2cf042671a08cb23b49d32db5e"),
+    # 한지우(인포 알바, 2026-10-07): 사용자 지정 대표 사진과 단계별 대표 사진.
+    ("한지우", ProfileUsage.PROFILE_PHOTO, None, "han-jiwoo-873cce1963af177fb7bf96efcc09f770"),
+    ("한지우", ProfileUsage.STAGE_PHOTO, 1, "han-jiwoo-d4fbf93f4f354ee74b8626d3f05edabc"),
+    ("한지우", ProfileUsage.STAGE_PHOTO, 2, "han-jiwoo-5e9541c49b9ff080a6adfc60512acf4c"),
+    ("한지우", ProfileUsage.STAGE_PHOTO, 3, "han-jiwoo-252247017e5a921d5979959456fe8905"),
+    # 사용자 지정 1단계 결과 영상. 오프닝 원본은 전용 슬롯 연결 전까지 별도로 보관한다.
+    ("한지우", ProfileUsage.STAGE_FAIL, 1, "han-jiwoo-8db7b3d4f672a60d088c18e24177e34c"),
+    ("한지우", ProfileUsage.STAGE_SUCCESS, 1, "han-jiwoo-11ac060f6c53e5ae02ae14e9670e24ce"),
     # 2026-10-06 사용자 지정: 1~3단계 프로필 영상(단계 미리보기).
     ("강하린", ProfileUsage.STAGE_PREVIEW, 1, "10-77e8c5a38e12d33358f04145d1bf516e"),
     ("강하린", ProfileUsage.STAGE_PREVIEW, 2, "10-a706be54639bf3578214f40bd36adfb8"),
@@ -74,15 +85,21 @@ def _image_original(folder: str) -> Path | None:
     return None
 
 
-def upload(folder: str, *, dry_run: bool) -> dict[str, tuple[str, int]]:
+def upload(folder: str, *, dry_run: bool, character_id: int | None = None) -> dict[str, tuple[str, int]]:
     """폴더의 영상(또는 사진 한 장)을 올린다. 돌려주는 값: variant -> (S3 키, 바이트 수)."""
     from app.services.storage import s3
 
-    character_id, digest = folder.split("-", 1)
+    folder_owner, digest = folder.rsplit("-", 1)
+    if character_id is None:
+        if not folder_owner.isdigit():
+            raise ValueError(f"handle 폴더는 DB에서 찾은 character_id가 필요하다: {folder}")
+        storage_owner = folder_owner
+    else:
+        storage_owner = str(character_id)
     files: dict[str, tuple[str, int]] = {}
     image = _image_original(folder)
     if image is not None:
-        key = s3.service_key("characters", character_id, "profile", digest, f"original{image.suffix}")
+        key = s3.service_key("characters", storage_owner, "profile", digest, f"original{image.suffix}")
         files["original"] = (key, image.stat().st_size)
         if not s3.exists(key):
             print(f"upload: {key} ({image.stat().st_size // 1024}KB)")
@@ -91,7 +108,7 @@ def upload(folder: str, *, dry_run: bool) -> dict[str, tuple[str, int]]:
         return files
     for variant in VARIANTS:
         path = UPLOAD_DIR / folder / f"{variant}.mp4"
-        key = s3.service_key("characters", character_id, "profile", digest, f"{variant}.mp4")
+        key = s3.service_key("characters", storage_owner, "profile", digest, f"{variant}.mp4")
         if s3.exists(key):
             size = path.stat().st_size if path.exists() else 0
             files[variant] = (key, size)
@@ -124,12 +141,19 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true", help="쓰지 않고 무엇을 할지 출력만 한다")
     args = parser.parse_args(argv)
 
-    uploaded = {folder: upload(folder, dry_run=args.dry_run) for folder in {e[3] for e in ENTRIES}}
+    # 기존 숫자 폴더의 키와 업로드 경로는 유지한다. 새 handle 폴더는 실제 행을 찾은 뒤 올린다.
+    uploaded = {
+        folder: upload(folder, dry_run=args.dry_run)
+        for folder in {e[3] for e in ENTRIES}
+        if folder.rsplit("-", 1)[0].isdigit()
+    }
 
     engine = create_engine(get_settings().database_url_sync, pool_pre_ping=True)
     with engine.begin() as conn:
         for name, usage, stage_no, folder in ENTRIES:
-            character_id = conn.execute(select(Character.id).where(Character.name == name)).scalar_one_or_none()
+            folder_owner = folder.rsplit("-", 1)[0]
+            identity = Character.name == name if folder_owner.isdigit() else Character.handle == folder_owner
+            character_id = conn.execute(select(Character.id).where(identity)).scalar_one_or_none()
             if character_id is None:
                 print(f"skip: 캐릭터 없음 — {name}")
                 continue
@@ -141,6 +165,8 @@ def main(argv: list[str] | None = None) -> int:
                 if stage_id is None:
                     print(f"skip: {name} {stage_no}단계 없음")
                     continue
+            if folder not in uploaded:
+                uploaded[folder] = upload(folder, dry_run=args.dry_run, character_id=character_id)
             media_id = ensure_media(conn, uploaded[folder], dry_run=args.dry_run)
             where = [CharacterMedia.character_id == character_id, CharacterMedia.usage_type == usage]
             where.append(CharacterMedia.character_stage_id == stage_id if stage_id is not None
