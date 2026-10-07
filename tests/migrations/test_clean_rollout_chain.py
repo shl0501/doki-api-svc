@@ -283,7 +283,10 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     # 안드로이드 인앱결제를 여는 데이터 리비전이 head 를 이어 받는다.
     open_iap = _migration("122_open_store_iap.py")
     assert open_iap["down_revision"] == overseas_free["revision"]
-    assert _heads() == [open_iap["revision"]]
+    # 해외(PayPal) 새 패키지 가격이 head 를 이어 받는다.
+    overseas_paid = _migration("123_overseas_package_prices.py")
+    assert overseas_paid["down_revision"] == open_iap["revision"]
+    assert _heads() == [overseas_paid["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

@@ -184,7 +184,7 @@ def payment_available(region: PaymentRegion, settings: Settings) -> bool:
     if not settings.commerce_ready:
         return False
     if region.is_overseas:
-        return bool(settings.portone_paypal_channel_key.strip())
+        return settings.paypal_direct_enabled or bool(settings.portone_paypal_channel_key.strip())
     return bool(settings.portone_channel_key.strip())
 
 

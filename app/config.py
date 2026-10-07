@@ -330,6 +330,15 @@ class Settings(BaseSettings):
     # 비어 있으면 해외 결제만 닫힌다(`payment_available=false`, prepare 503) — 국내 카드
     # 결제는 그대로 열린다.
     portone_paypal_channel_key: str = ""
+    # 해외 PayPal 을 포트원을 거치지 않고 PayPal REST(Orders v2)로 직접 받는다.
+    # developer.paypal.com 의 앱 Client ID·Secret 이다. **둘 다 있으면 포트원 PayPal 채널보다
+    # 먼저 쓴다** — 포트원 PayPal 계약을 기다리지 않고 해외 결제를 열기 위해서다.
+    # Client ID 는 브라우저 SDK 에 그대로 나가는 공개 값이고, Secret 은 서버만 쓴다.
+    paypal_client_id: str = ""
+    paypal_client_secret: str = ""
+    # "live" 면 api-m.paypal.com, "sandbox" 면 api-m.sandbox.paypal.com.
+    paypal_environment: Literal["live", "sandbox"] = "live"
+    paypal_timeout_seconds: float = 30.0
     # CloudFront 원본 사용자 지정 헤더 X-Origin-Verify 의 값. infra 의 custom_header 와 같아야 한다.
     # 이 값과 일치하는 요청에서만 CloudFront-Viewer-Country 를 믿는다(ALB 직접 요청은 위조 가능).
     # 비어 있으면 모든 요청을 KR 로 본다 — 해외 판정(PayPal 등)이 꺼진다(fail closed).
@@ -477,6 +486,17 @@ class Settings(BaseSettings):
     def portone_paypal_enabled(self) -> bool:
         """해외 PayPal 결제도 국내 카드와 따로 켜진다 — 채널 연결이 따로 돌기 때문이다."""
         return self.portone_enabled and bool(self.portone_paypal_channel_key.strip())
+
+    @property
+    def paypal_direct_enabled(self) -> bool:
+        """PayPal REST 직접 연동. Client ID·Secret 이 둘 다 있어야 켜진다."""
+        return bool(self.paypal_client_id.strip() and self.paypal_client_secret.strip())
+
+    @property
+    def paypal_api_base(self) -> str:
+        if self.paypal_environment == "sandbox":
+            return "https://api-m.sandbox.paypal.com"
+        return "https://api-m.paypal.com"
 
     @property
     def portone_billing_enabled(self) -> bool:

@@ -69,6 +69,12 @@ class PreparePaymentResponse(BaseModel):
     #: (본인인증 결과에서 가져오려면 `member_identity` 에 번호를 남겨야 한다).
     customer_email: Optional[str]
     customer_name: Optional[str]
+    #: 결제창을 여는 쪽. "portone" 이면 위 포트원 값들로, "paypal" 이면 PayPal JS SDK 를
+    #: `paypal_client_id` 로 불러 Buttons 의 `createOrder` 에 `paypal_order_id` 를 돌려준다.
+    #: 승인되면 `/payments/{payment_id}/complete` 를 부른다(서버가 capture 한다).
+    provider: Literal["portone", "paypal"] = "portone"
+    paypal_order_id: Optional[str] = None
+    paypal_client_id: Optional[str] = None
 
 
 class PaymentResponse(BaseModel):

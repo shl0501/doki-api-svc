@@ -66,6 +66,16 @@ from app.services.payment import (
     prepare_payment,
     register_billing_key,
 )
+from app.services.payment.paypal import (
+    PROVIDER_PAYPAL,
+    PayPalApiError,
+    PayPalClient,
+    PayPalError,
+    PayPalNotConfigured,
+    PayPalTransportError,
+    complete_paypal_payment,
+    prepare_paypal_payment,
+)
 from app.services.payment.portone.client import PortOneClient
 from app.services.payment.region import (
     CARD_PAY_METHOD,
@@ -101,6 +111,12 @@ def get_portone_client(request: Request) -> PortOneClient:
         )
     client: httpx.AsyncClient | None = getattr(request.app.state, "portone_http", None)
     return PortOneClient(settings, client)
+
+
+def get_paypal_client(request: Request) -> PayPalClient:
+    """PayPal 직접 연동 클라이언트. 키가 없어도 만든다 — 쓰는 자리에서 판정한다."""
+    client: httpx.AsyncClient | None = getattr(request.app.state, "portone_http", None)
+    return PayPalClient(get_settings(), client)
 
 
 async def require_adult_member(
@@ -345,6 +361,7 @@ async def prepare(
     db: AsyncSession = Depends(get_db),
     member_id: int = Depends(get_required_member_id),
     client: PortOneClient = Depends(get_portone_client),
+    paypal: PayPalClient = Depends(get_paypal_client),
     settings: Settings = Depends(get_settings),
 ):
     """주문을 만들고 결제창에 넘길 값을 낸다. 금액·통화·결제수단은 서버가 정한다.
@@ -369,8 +386,10 @@ async def prepare(
 
     pricing = await regional_pricing(db, country, in_transaction=True)
     region = pricing.region
-    channel_key = channel_key_for(region, settings)
-    if not channel_key:
+    # 해외는 PayPal 직접 연동 키가 있으면 그쪽을 먼저 쓴다(포트원 PayPal 채널 불필요).
+    paypal_direct = region.is_overseas and settings.paypal_direct_enabled
+    channel_key = "" if paypal_direct else channel_key_for(region, settings)
+    if not channel_key and not paypal_direct:
         raise HTTPException(
             status_code=503,
             detail={
@@ -404,6 +423,19 @@ async def prepare(
     request_key = (idempotency_key or uuid4().hex).strip()
     if not request_key or len(request_key) > 64:
         raise HTTPException(status_code=400, detail="Idempotency-Key가 올바르지 않습니다.")
+    if paypal_direct:
+        return await _prepare_paypal_direct(
+            db,
+            paypal,
+            settings,
+            member_id=member_id,
+            package=package,
+            request_key=request_key,
+            amount=int(minor_price or 0),
+            region_country=region.country,
+            currency=region.currency,
+            store_id=client.store_id,
+        )
     try:
         payment = await prepare_payment(
             db,
@@ -457,6 +489,71 @@ async def prepare(
     )
 
 
+async def _prepare_paypal_direct(
+    db: AsyncSession,
+    paypal: PayPalClient,
+    settings: Settings,
+    *,
+    member_id: int,
+    package,
+    request_key: str,
+    amount: int,
+    region_country: str,
+    currency: str,
+    store_id: str,
+) -> PreparePaymentResponse:
+    """해외 결제를 PayPal REST 로 준비한다. 포트원 값은 비워 두고 PayPal 값만 채운다."""
+    goods_name = goods_name_for(package, overseas=True)
+    try:
+        payment = await prepare_paypal_payment(
+            db,
+            paypal,
+            member_id=member_id,
+            package=package,
+            idempotency_key=request_key,
+            amount=amount,
+            currency=currency,
+            goods_name=goods_name,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except PaymentPrepareConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except PayPalTransportError:
+        raise HTTPException(status_code=502, detail="결제사와 통신하지 못했습니다.")
+    except PayPalNotConfigured:
+        logger.exception("paypal 인증 실패")
+        raise HTTPException(status_code=503, detail="결제가 설정되지 않았습니다.")
+    except PayPalApiError:
+        logger.exception("paypal create order 실패")
+        raise HTTPException(status_code=502, detail="결제를 준비하지 못했습니다.")
+
+    buyer = (
+        await db.execute(select(Member.email, Member.nickname).where(Member.id == member_id))
+    ).first()
+    total = int(payment.amount or 0)
+    return PreparePaymentResponse(
+        store_id=store_id,
+        channel_key="",
+        billing_channel_key=None,
+        payment_id=payment.order_no or "",
+        order_name=payment.goods_name or goods_name,
+        total_amount=to_display(total, currency),
+        portone_total_amount=total,
+        currency=currency,
+        country=region_country,
+        payment_method="paypal",
+        pay_method=None,
+        ui_type=None,
+        redirect_url=settings.portone_redirect_url.strip(),
+        customer_email=buyer.email if buyer else None,
+        customer_name=buyer.nickname if buyer else None,
+        provider="paypal",
+        paypal_order_id=payment.provider_payment_id,
+        paypal_client_id=settings.paypal_client_id.strip(),
+    )
+
+
 @router.get("/{order_id}", response_model=PaymentResponse)
 async def payment_detail(
     order_id: str,
@@ -475,6 +572,7 @@ async def complete(
     db: AsyncSession = Depends(get_db),
     member_id: int = Depends(get_required_member_id),
     client: PortOneClient = Depends(get_portone_client),
+    paypal: PayPalClient = Depends(get_paypal_client),
     settings: Settings = Depends(get_settings),
 ):
     """결제창이 닫힌 뒤 클라이언트가 부르는 자리. 여기서 확정까지 끝낸다.
@@ -488,6 +586,21 @@ async def complete(
     owned = await get_member_order(db, member_id=member_id, order_no=order_id)
     if owned is None:
         raise HTTPException(status_code=404, detail="결제 내역을 찾을 수 없습니다.")
+
+    if owned.provider == PROVIDER_PAYPAL:
+        try:
+            payment = await complete_paypal_payment(db, paypal, settings, order_id=order_id)
+        except PaymentAmountMismatch:
+            logger.exception("paypal complete amount mismatch order=%s", order_id)
+            raise HTTPException(status_code=400, detail="결제 금액이 올바르지 않습니다.")
+        except PaymentConflict as exc:
+            raise HTTPException(status_code=409, detail=str(exc))
+        except PayPalTransportError:
+            raise HTTPException(status_code=502, detail="결제 결과를 확인하지 못했습니다.")
+        except PayPalError:
+            logger.exception("paypal complete 실패 order=%s", order_id)
+            raise HTTPException(status_code=502, detail="결제 결과를 확인하지 못했습니다.")
+        return _payment_response(payment)
 
     try:
         payment = await complete_payment(db, client, settings, order_id=order_id)
@@ -524,6 +637,15 @@ async def cancel(
     payment = await get_member_order(db, member_id=member_id, order_no=order_id)
     if payment is None:
         raise HTTPException(status_code=404, detail="결제 내역을 찾을 수 없습니다.")
+    if payment.provider == PROVIDER_PAYPAL:
+        # PayPal 직접 결제의 환불은 아직 운영자가 PayPal 대시보드에서 한다.
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "REFUND_VIA_SUPPORT",
+                "message": "PayPal 결제 취소는 고객센터로 문의해 주세요.",
+            },
+        )
 
     if payment.approved_at is not None:
         cancel_days = await app_settings.read_in_transaction(
