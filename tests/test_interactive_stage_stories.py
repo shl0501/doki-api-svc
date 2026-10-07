@@ -62,7 +62,12 @@ async def test_profile_roundtrips_choices_and_import_preserves_identity(client, 
     response = await client.get('/api/v1/characters/2')
     assert response.status_code == 200
     panels = response.json()['stages'][0]['intro_panels']
-    assert panels[0]['presentation'] == document['stages'][0]['panels'][0]['presentation']
+    expected = dict(document['stages'][0]['panels'][0]['presentation'])
+    if expected.get('layout') == 'photo_chat':
+        from app.api.schemas.character import PHOTO_CHAT_DEFAULT_TIMING
+
+        expected['timing'] = {**PHOTO_CHAT_DEFAULT_TIMING, **(expected.get('timing') or {})}
+    assert panels[0]['presentation'] == expected
     assert [p['no'] for p in panels] == list(range(1, len(document['stages'][0]['panels']) + 1))
     choice = next(p for p in panels if p['type'] == 'CHOICE')
     assert len(choice['choices']) == 2
@@ -162,6 +167,25 @@ def test_presentation_rejects_unknown_layout_and_timing_keys():
         panel['presentation'].update(bad)
         with pytest.raises(ValidationError):
             StageIntroPanel.model_validate(panel)
+
+
+def test_photo_chat_gets_server_default_prologue_hold():
+    """검은 화면 상황 설명이 다 써진 뒤 지우기까지의 대기는 서버 기본값으로 짧게 준다."""
+    from app.api.schemas.character import PHOTO_CHAT_DEFAULT_TIMING
+
+    base = load_document()['stages'][0]['panels'][0]
+    panel = copy.deepcopy(base)
+    panel['presentation'].update(layout='photo_chat', timing=None)
+    dumped = StageIntroPanel.model_validate(panel).model_dump()['presentation']
+    assert dumped['timing']['prologue_hold_ms'] == PHOTO_CHAT_DEFAULT_TIMING['prologue_hold_ms']
+
+    panel['presentation'].update(timing={'prologue_hold_ms': 1500, 'typing_ms': 600})
+    dumped = StageIntroPanel.model_validate(panel).model_dump()['presentation']
+    assert dumped['timing'] == {'prologue_hold_ms': 1500, 'typing_ms': 600}
+
+    panel['presentation'].pop('layout', None)
+    panel['presentation'].pop('timing', None)
+    assert 'timing' not in StageIntroPanel.model_validate(panel).model_dump()['presentation']
 
 
 async def test_photo_chat_fields_reach_the_app(client, db, add_call_stage_catalog):

@@ -35,6 +35,12 @@ STAGE_INTRO_TIMING_KEYS = frozenset({
 })
 
 
+#: photo_chat 연출의 서버 기본값(ms). 스테이지의 `timing` 이 같은 키를 주면 그 값이 이긴다.
+#: 앱 기본값을 바꾸려면 재심사가 필요하므로 여기서 덮어쓴다.
+#: - prologue_hold_ms: 검은 화면 상황 설명이 다 써진 뒤 지우기 시작할 때까지(앱 기본 1300).
+PHOTO_CHAT_DEFAULT_TIMING: dict[str, int] = {"prologue_hold_ms": 700}
+
+
 class StageIntroPresentation(BaseModel):
     """The approved cover and prologue, presented before the message feed."""
     title: str = Field(min_length=1, max_length=200)
@@ -56,6 +62,8 @@ class StageIntroPresentation(BaseModel):
     def omit_unset_options(self, handler):
         # 새 칸은 쓰는 스테이지에만 싣는다 — 옛 화면 스테이지의 응답 모양은 그대로 둔다.
         data = handler(self)
+        if data.get("layout") == "photo_chat":
+            data["timing"] = {**PHOTO_CHAT_DEFAULT_TIMING, **(data.get("timing") or {})}
         for key in ("layout", "ending_line", "timing"):
             if data.get(key) is None:
                 data.pop(key, None)
