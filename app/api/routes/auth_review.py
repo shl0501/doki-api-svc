@@ -9,6 +9,9 @@
   본인인증 화면이 뜨지 않고, 성인 회원이 보는 화면을 그대로 본다.
 - 실패하면 1초를 기다려 돌려준다. 공유 계정 하나라 무차별 대입만 늦추면 된다.
 
+- 처음 들어올 때 결제 내역에 충전 1건(무상 · 실제 결제 아님)과 사용 2건을 한 번만 남긴다
+  (`services.member.review_account`). KG 심사 담당자가 내역 화면을 확인해야 했다(2026-10-07).
+
 심사가 끝나면 두 값을 지워 닫는다. 계정과 기록은 남는다(결제·환불 이력을 지우지 않는다).
 """
 
@@ -31,6 +34,7 @@ from app.db.session import get_db
 from app.models.member.member_identity import MemberIdentity
 from app.services.auth import create_access_token, issue_session
 from app.services.member import get_or_create_social_member
+from app.services.member.review_account import ensure_review_credit_history
 
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
 logger = logging.getLogger("dokilabs.auth")
@@ -86,6 +90,8 @@ async def review_login(body: ReviewLoginRequest, db: AsyncSession = Depends(get_
         )
     if member.birth_date is None:
         member.birth_date = REVIEW_BIRTH_DATE
+    # 심사 담당자가 결제 내역 화면(충전·사용·잔액)을 확인할 수 있도록 한 번만 채운다.
+    await ensure_review_credit_history(db, member.id)
     access = create_access_token(member.id)
     refresh = await issue_session(db, member_id=member.id)
     await db.commit()

@@ -19,6 +19,9 @@ import pytest
         "app.api.routes.characters",
         "app.api.routes.system",
         "app.server",
+        "app.services.member.review_account",
+        "app.api.routes.auth_review",
+        "app.services.credit.commerce",
     ],
 )
 def test_module_imports_standalone(module):

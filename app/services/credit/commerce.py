@@ -6,12 +6,14 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.character.character import Character
 from app.models.credit.product import (
     PURCHASE_COMPLETED,
     PURCHASE_REFUNDED,
@@ -24,6 +26,7 @@ from app.models.credit.credit_history import CreditHistory
 from app.models.credit.credit_lot import CreditLot
 from app.models.credit.credit_lot_movement import CreditLotMovement
 from app.models.credit.user_credit import UserCredit
+from app.models.shorts.shorts import Shorts
 from app.services.pricing import viewer_pays_nothing
 from app.services.credit.ledger import LOT_FREE, TX_REFUND, _sync_total, spend_credits
 
@@ -49,6 +52,47 @@ def _aware(value: datetime | None) -> datetime | None:
     if value is None or value.tzinfo is not None:
         return value
     return value.replace(tzinfo=timezone.utc)
+
+
+#: 등록 스크립트·어드민이 자동으로 붙이는 상품명("쇼츠 #ea661898 (캐릭터 6)"). 사람이 읽을
+#: 제목이 아니라서 결제 내역에는 쓰지 않는다.
+_GENERATED_SHORTS_NAME = re.compile(r"^쇼츠 #\S+( \(캐릭터 \d+\))?$")
+_TITLE_MAX = 40
+
+
+def _one_line(text: str | None) -> str:
+    lines = (text or "").strip().splitlines()
+    line = lines[0].strip() if lines else ""
+    return line if len(line) <= _TITLE_MAX else line[: _TITLE_MAX - 1].rstrip() + "…"
+
+
+async def purchase_reason(
+    db: AsyncSession, product: Product, shorts_ids: tuple[int, ...]
+) -> str:
+    """결제 내역(MY → 결제 내역)에 보일 사용 문구.
+
+    "숏츠 구매: <제목> (<캐릭터 이름>)". 제목은 쇼츠 캡션 첫 줄, 없으면 사람이 지은 상품명이다.
+    쇼츠 상품이 아니거나 캐릭터 이름을 못 찾으면 예전 문구("상품 구매: <상품명>")로 낸다.
+    """
+    fallback = f"상품 구매: {product.name}"
+    if product.product_type != "shorts" or not shorts_ids:
+        return fallback
+    row = (
+        await db.execute(
+            select(Shorts.caption, Character.name)
+            .join(Character, Character.id == Shorts.character_id)
+            .where(Shorts.id == shorts_ids[0])
+        )
+    ).first()
+    if row is None or not (row[1] or "").strip():
+        return fallback
+    caption, character_name = row
+    title = _one_line(caption)
+    if not title and not _GENERATED_SHORTS_NAME.match(product.name or ""):
+        title = _one_line(product.name)
+    name = character_name.strip()
+    reason = f"숏츠 구매: {title} ({name})" if title else f"숏츠 구매 ({name})"
+    return reason[:255]
 
 
 async def purchase_product(
@@ -179,7 +223,7 @@ async def purchase_product(
         db,
         member_id=member_id,
         amount=product.credit_price,
-        reason=f"상품 구매: {product.name}",
+        reason=await purchase_reason(db, product, shorts_ids),
         reference_type="product_purchase",
         idempotency_key=f"purchase:{idempotency_key}",
         now=moment,

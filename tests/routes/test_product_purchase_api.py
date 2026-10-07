@@ -81,6 +81,9 @@ async def test_purchase_spends_free_first_and_replay_is_idempotent(client, db):
     assert replay.json()["already_purchased"] is True
     assert len(list(await db.scalars(select(MemberProductPurchase)))) == 1
     assert len(list(await db.scalars(select(MemberShortsEntitlement)))) == 1
+    # 결제 내역 문구는 사람이 읽는 제목과 캐릭터 이름으로 적는다.
+    spend = await db.scalar(select(CreditHistory).where(CreditHistory.transaction_type == "사용"))
+    assert spend.reason == "숏츠 구매: 비비안 쇼츠 (Vivian)"
 
 
 async def test_adult_product_requires_verified_adult_before_spending_credit(client, db):
