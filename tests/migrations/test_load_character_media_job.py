@@ -1,6 +1,7 @@
 """캐릭터 영상 잡 — 영상 두 벌을 올리고, 대표 영상·단계 영상 자리를 만들거나 다시 가리킨다."""
 
 import psycopg
+import pytest
 
 from tests.migrations.conftest import _rows, _upgrade
 
@@ -158,7 +159,8 @@ def test_missing_handle_character_skips_upload_and_registration(migration_db, mo
     assert _rows(migration_db,"SELECT id FROM character_media") == []
 
 
-def test_handle_outcomes_use_the_selected_stage_one_videos(migration_db, monkeypatch):
+@pytest.mark.parametrize("stage_no", [1, 2])
+def test_handle_outcomes_use_the_selected_stage_videos(migration_db, monkeypatch, stage_no):
     import hashlib
     from app.services.storage import s3
     from scripts import load_character_media as job
@@ -166,8 +168,8 @@ def test_handle_outcomes_use_the_selected_stage_one_videos(migration_db, monkeyp
     _upgrade("head")
     with psycopg.connect(migration_db) as c:
         c.execute("INSERT INTO character(id,name,handle,character_uid) VALUES (42,'표시 이름 수정','han-jiwoo',gen_random_uuid())")
-        c.execute("INSERT INTO character_stage(id,character_id,stage_no,stage_uid,mode,entry_relationship_stage,turn_limit) VALUES (421,42,1,gen_random_uuid(),'MISSION','STRANGER',10)")
-    entries = [e for e in job.ENTRIES if e[3].startswith("han-jiwoo-") and e[1] in {job.ProfileUsage.STAGE_SUCCESS, job.ProfileUsage.STAGE_FAIL}]
+        c.execute("INSERT INTO character_stage(id,character_id,stage_no,stage_uid,mode,entry_relationship_stage,turn_limit) VALUES (421,42,1,gen_random_uuid(),'MISSION','STRANGER',10), (422,42,2,gen_random_uuid(),'MISSION','ACQUAINTANCE',10)")
+    entries = [e for e in job.ENTRIES if e[3].startswith("han-jiwoo-") and e[1] in {job.ProfileUsage.STAGE_SUCCESS, job.ProfileUsage.STAGE_FAIL} and e[2] == stage_no]
     assert len(entries) == 2
     monkeypatch.setattr(job, "ENTRIES", entries)
     stored = {}
@@ -184,5 +186,5 @@ def test_handle_outcomes_use_the_selected_stage_one_videos(migration_db, monkeyp
     expected = {usage: f"api-svc/characters/42/profile/{folder.rsplit('-',1)[1]}/original.mp4" for _,usage,_,folder in entries}
     assert len(rows) == 2
     assert {r["usage_type"]:r["key"] for r in rows} == expected
-    assert all(r["character_stage_id"]==421 and r["media_type"]=="video" and r["size_byte"]==stored[r["key"]] for r in rows)
+    assert all(r["character_stage_id"]==420 + stage_no and r["media_type"]=="video" and r["size_byte"]==stored[r["key"]] for r in rows)
     assert len(stored) == 2

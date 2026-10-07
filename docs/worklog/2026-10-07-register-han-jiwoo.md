@@ -101,3 +101,18 @@
 ## Deployment Verification
 
 최신 main 통합 후 프로필·이야기·힌디어 회귀를 확인하고, disposable PostgreSQL에서 등록 및 미디어 잡 테스트 9개를 통과했다. 이미지 4개와 결과 영상 2개의 실제 ID 연결·원본 해시·멱등 등록을 검증했다. 단일 migration head를 유지한다. 실제 dev 반영 결과는 배포 완료 후 별도로 기록한다.
+
+## Stage 2 Outcome Videos
+
+사용자가 스테이지 2 성공·실패 영상 원본을 지정했다. 두 파일을 바이트 변경 없이 보관하고 `han-jiwoo`의 2단계 `stage_success`·`stage_fail` 슬롯에 배포 잡으로 연결한다. 원본 음성을 유지한다. 역할·파일 크기·MD5·SHA-256은 `data/character_media_uploads/han-jiwoo-videos.json`에 기록한다.
+
+- `stage_success`: `han-jiwoo-b990667df037696f0721b8daf6e8501d/original.mp4`, 10,508,761 bytes.
+- `stage_fail`: `han-jiwoo-d5e8ddbe3be35c90bc9b099650a338d8/original.mp4`, 14,858,224 bytes.
+
+## Stage 2 Opening Video
+
+사용자가 추가로 지정한 2단계 소개 영상도 원본 음성과 바이트를 보존했다. `han-jiwoo-d17f4193c9ed3cbf678666ba6264a8e5/original.mp4` (14,763,092 bytes)을 `stage_opening`, stage_no=2로 manifest에 기록한다. 기존 1단계와 마찬가지로 자동 재생 전용 슬롯은 미구현이며, `stage_preview`로 잘못 연결하지 않는다.
+
+## Stage 2 Verification
+
+스테이지 2 성공·실패·소개 영상 3개 모두 영상과 음성 스트림 전체 디코딩을 통과했다. 파일 원본과 저장본의 바이트 일치 및 MD5·SHA-256을 확인했다. 격리 PostgreSQL DB에서 캐릭터 등록과 미디어 적재 테스트 10개가 통과했으며, 1·2단계 결과 슬롯 분리와 재실행 중복 방지를 검증했다.

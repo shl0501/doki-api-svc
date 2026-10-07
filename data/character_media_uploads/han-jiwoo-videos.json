@@ -33,6 +33,39 @@
       "sha256": "06faa3c69fc97fa169be4475bb9d5a31de90f00e810d4f13a44e5a11c84b21b5",
       "bytes": 11629953,
       "registration_status": "deploy_job"
+    },
+    {
+      "character_handle": "han-jiwoo",
+      "usage_type": "stage_success",
+      "stage_no": 2,
+      "folder": "han-jiwoo-b990667df037696f0721b8daf6e8501d",
+      "file": "original.mp4",
+      "md5": "b990667df037696f0721b8daf6e8501d",
+      "sha256": "59dd58d179cbc96407f005c8f8c6452c08a0b852116fcdec00e9c0ae6bf3a636",
+      "bytes": 10508761,
+      "registration_status": "deploy_job"
+    },
+    {
+      "character_handle": "han-jiwoo",
+      "usage_type": "stage_fail",
+      "stage_no": 2,
+      "folder": "han-jiwoo-d5e8ddbe3be35c90bc9b099650a338d8",
+      "file": "original.mp4",
+      "md5": "d5e8ddbe3be35c90bc9b099650a338d8",
+      "sha256": "5753ef9e4a9799860a085e547824281915e9b7ba0869f4c8fc198ec0f70b02f4",
+      "bytes": 14858224,
+      "registration_status": "deploy_job"
+    },
+    {
+      "character_handle": "han-jiwoo",
+      "usage_type": "stage_opening",
+      "stage_no": 2,
+      "folder": "han-jiwoo-d17f4193c9ed3cbf678666ba6264a8e5",
+      "file": "original.mp4",
+      "md5": "d17f4193c9ed3cbf678666ba6264a8e5",
+      "sha256": "7118112869c2366deb8131060652fd678eff239b82757e95b7745e96057e715e",
+      "bytes": 14763092,
+      "registration_status": "pending_opening_slot"
     }
   ]
 }
