@@ -63,11 +63,13 @@ def test_registration_and_content_are_repeatable_without_overwriting_existing_ro
     assert card['mbti']=='ENFJ'
     assert [i['reveal_stage'] for i in card['tmi_items']]==[0,1,2,3]
     panels = _rows(migration_db, f'SELECT s.stage_no,p.panel_no,p.panel_type,p.image_url,p.presentation FROM character_stage_intro_panel p JOIN character_stage s ON s.id=p.character_stage_id WHERE s.character_id={row["id"]} ORDER BY s.stage_no,p.panel_no')
-    assert len(panels)==24
-    for no in (1,2,3):
-        selected=[p for p in panels if p['stage_no']==no]
+    # 기대값은 번들에서 읽는다 — 이야기를 다듬어도 테스트를 손으로 고치지 않게.
+    assert len(panels)==sum(len(s['panels']) for s in stories)
+    for story in stories:
+        selected=[p for p in panels if p['stage_no']==story['stage_no']]
+        assert [p['panel_type'] for p in selected]==[p['type'] for p in story['panels']]
+        assert [p['image_url'] for p in selected]==[p.get('image') for p in story['panels']]
         assert selected[0]['presentation']['prologue_panel_nos']==[1,2]
-        assert selected[4]['panel_type']=='CHOICE'
         assert selected[-1]['panel_type']=='ARRIVAL'
-        assert all(p['image_url'] is None for p in selected)
+        assert sum(p['image_url'] is not None for p in selected)==3
     assert _rows(migration_db,"SELECT title,goal FROM character_stage WHERE id=990")==[{'title':'기존 제목','goal':'기존 목표'}]

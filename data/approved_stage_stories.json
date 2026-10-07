@@ -4063,40 +4063,40 @@
     {
       "character_handle": "han-jiwoo",
       "stage_no": 1,
-      "photos_pending": true,
-      "intro_story": "운동이라는 걸 좀 해 볼까. 퇴근길에 보이던 헬스장 문을 처음 밀었다.\n\n인포 데스크 직원이 고개를 들고 생긋 웃었다. 이름표에는 한지우. 생각보다 너무 예뻐서 준비해 온 질문이 잠깐 사라졌다.",
+      "intro_story": "운동이라는 걸 좀 해 볼까.\n퇴근길마다 보이던 헬스장, 카톡 채널로 상담부터 물어봤다.\n\n지하철에서 내리자마자 답장이 왔다.",
       "panels": [
         {
           "no": 1,
           "type": "MONOLOGUE",
-          "text": "운동이라는 걸 좀 해 볼까. 퇴근길에 보이던 헬스장 문을 처음 밀었다.",
+          "text": "운동이라는 걸 좀 해 볼까.\n퇴근길마다 보이던 헬스장, 카톡 채널로 상담부터 물어봤다.",
           "presentation": {
-            "title": "운동이나 해 볼까 했는데",
+            "title": "운동이나 해 볼까\n했는데",
             "relationship": "등록하러 온 운동 초보와 인포 알바",
             "place": "헬스장 인포 데스크",
-            "time": "오후 7:10",
-            "subtitle": "등록 설명을 듣는데, 자꾸 웃는 얼굴만 보인다.",
+            "time": "오후 6:52",
+            "subtitle": "상담 문의에 답해 준 사람이, 데스크에 앉아 있었다.",
             "prologue_panel_nos": [
               1,
               2
             ],
-            "layout": "photo_chat"
+            "layout": "photo_chat",
+            "ending_line": "카톡 주신 분 맞죠? 생각보다 빨리 오셨네요?"
           }
         },
         {
           "no": 2,
           "type": "MONOLOGUE",
-          "text": "인포 데스크 직원이 고개를 들고 생긋 웃었다. 이름표에는 한지우. 생각보다 너무 예뻐서 준비해 온 질문이 잠깐 사라졌다."
+          "text": "지하철에서 내리자마자 답장이 왔다."
         },
         {
           "no": 3,
-          "type": "MONOLOGUE",
-          "text": "\"운동 처음이세요? 괜찮아요. 상담만 받아 보러 오시는 분도 많아요.\" 지우가 등록 안내서를 내 쪽으로 돌렸다."
+          "type": "MESSAGE",
+          "text": "안녕하세요 회원님 :)\n상담은 오늘 밤 11시까지 언제든 오셔도 돼요!"
         },
         {
           "no": 4,
-          "type": "MONOLOGUE",
-          "text": "설명하는 동안에도 지우는 자꾸 눈을 맞추며 웃는다. \"제가 너무 빨리 설명했어요? 아까부터 안내서보다 이쪽을 더 보시는 것 같아서요.\""
+          "type": "MESSAGE",
+          "text": "운동 처음이시면 편한 옷 아니어도 괜찮아요\n– 인포 지우"
         },
         {
           "no": 5,
@@ -4105,32 +4105,60 @@
           "choices": [
             {
               "id": "option-1",
-              "text": "처음이라 좀 긴장해서요. 웃어 주셔서 편해졌어요.",
-              "response": "지우가 한 번 더 웃는다. \"그럼 다행이에요. 오실 때마다 인사해요. 처음 며칠은 제가 먼저 알아봐 드릴게요.\"",
-              "response_type": "MONOLOGUE"
+              "text": "지금 가는 중이에요. 처음이라 좀 떨리네요",
+              "response": "떨릴 거 하나도 없어요 ㅎㅎ\n오시면 제가 천천히 설명해 드릴게요",
+              "response_type": "MESSAGE"
             },
             {
               "id": "option-2",
-              "text": "솔직히 직원분이 너무 예쁘셔서 집중을 못 했어요.",
-              "response": "지우가 펜을 멈추더니 입꼬리를 올린다. \"그런 말 하면 설명하던 저도 헷갈리잖아요. 다시 잘 들어요. 이번엔 안내서 보면서요.\"",
-              "response_type": "MONOLOGUE"
+              "text": "혹시 지우 씨가 상담해 주시는 거예요?",
+              "response": "네 오늘은 제가 데스크예요 :)\n이름 기억해 두셨네요?",
+              "response_type": "MESSAGE"
             }
           ]
         },
         {
           "no": 6,
-          "type": "MONOLOGUE",
-          "text": "안내서로 시선을 내렸는데도 지우가 웃던 얼굴이 자꾸 떠오른다. 운동하려고 왔다는 걸 스스로 한 번 더 확인했다."
+          "type": "MESSAGE",
+          "text": "들어오셔서 바로 왼쪽 데스크로 오시면 돼요!"
         },
         {
           "no": 7,
-          "type": "MONOLOGUE",
-          "text": "등록을 마치고 회원 카드를 챙겼다. 지우가 데스크 너머에서 턱을 살짝 괸 채 나를 본다. 인사하고 가려는데, 웃는 얼굴 앞에서 발걸음이 잠깐 멈췄다."
+          "type": "PHOTO",
+          "text": "휴대폰을 든 채 거울 앞에 선 지우.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/11/stage_intro/928eff5f15637110cdffdea737acbdee/original.png"
         },
         {
           "no": 8,
+          "type": "MONOLOGUE",
+          "text": "답장이 올 때마다 이상하게, 웃는 얼굴이 먼저 그려졌다."
+        },
+        {
+          "no": 9,
+          "type": "PHOTO",
+          "text": "방금 카톡을 보낸 사람이, 데스크에서 고개를 든다.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/11/stage_intro/d702e3cd60772e356e4a0acbcbe635de/original.png"
+        },
+        {
+          "no": 10,
+          "type": "MONOLOGUE",
+          "text": "문을 밀자 데스크의 직원이 고개를 들었다.\n방금 카톡을 보낸 사람이, 생각보다 훨씬 예뻤다."
+        },
+        {
+          "no": 11,
+          "type": "PHOTO",
+          "text": "데스크 너머에서 턱을 괴고 눈을 맞추는 지우.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/11/stage_intro/394d84d3c41fa85162ffca472e94db41/original.png"
+        },
+        {
+          "no": 12,
+          "type": "MONOLOGUE",
+          "text": "등록 설명을 듣는 내내\n안내서보다 웃는 얼굴만 눈에 들어왔다."
+        },
+        {
+          "no": 13,
           "type": "ARRIVAL",
-          "text": "흰 티셔츠에 STAFF 이름표를 단 지우가\n데스크 너머에서 턱을 괴고 눈을 맞춘다.\n\"다음에 오시면 저한테 먼저 인사해요.\"",
+          "text": "데스크 너머에서 지우가\n턱을 괴고 눈을 맞춘다.",
           "label": "헬스장 인포 데스크",
           "action_text": "지우에게 인사하기"
         }
@@ -4139,15 +4167,14 @@
     {
       "character_handle": "han-jiwoo",
       "stage_no": 2,
-      "photos_pending": true,
-      "intro_story": "운동을 쉬는 동안 거울 너머로 지우와 또 눈이 마주쳤다. 오늘도 먼저 웃어 준다.\n\n운동을 마치고 스트레칭 존에 앉았는데 뭘 해야 할지 몰라 주변만 둘러봤다. 교대를 마친 지우가 보라색 긴팔 운동복으로 갈아입고 머리를 올려 묶은 채 걸어온다.",
+      "intro_story": "등록한 지 2주. 생각보다 꾸준히 나오고 있다.\n이유가 운동만은 아닌 것 같지만.\n\n운동을 마치고 휴대폰을 보니,\n헬스장 채널에 알림이 와 있었다.",
       "panels": [
         {
           "no": 1,
           "type": "MONOLOGUE",
-          "text": "운동을 쉬는 동안 거울 너머로 지우와 또 눈이 마주쳤다. 오늘도 먼저 웃어 준다.",
+          "text": "등록한 지 2주. 생각보다 꾸준히 나오고 있다.\n이유가 운동만은 아닌 것 같지만.",
           "presentation": {
-            "title": "스트레칭, 알려드릴까요?",
+            "title": "스트레칭,\n알려드릴까요?",
             "relationship": "자주 오는 회원과 먼저 다가온 인포 알바",
             "place": "헬스장 스트레칭 존",
             "time": "오후 9:20",
@@ -4156,23 +4183,24 @@
               1,
               2
             ],
-            "layout": "photo_chat"
+            "layout": "photo_chat",
+            "ending_line": "여기 앉아요. 스트레칭 진짜 처음이죠?"
           }
         },
         {
           "no": 2,
           "type": "MONOLOGUE",
-          "text": "운동을 마치고 스트레칭 존에 앉았는데 뭘 해야 할지 몰라 주변만 둘러봤다. 교대를 마친 지우가 보라색 긴팔 운동복으로 갈아입고 머리를 올려 묶은 채 걸어온다."
+          "text": "운동을 마치고 휴대폰을 보니,\n헬스장 채널에 알림이 와 있었다."
         },
         {
           "no": 3,
-          "type": "MONOLOGUE",
-          "text": "\"스트레칭, 알려드릴까요? 아까부터 여기서 고민하시는 것 같아서요.\" 지우가 접혀 있던 매트를 들고 내 옆을 가리킨다."
+          "type": "MESSAGE",
+          "text": "회원님 이번 주 4번째 출석이에요 👏"
         },
         {
           "no": 4,
-          "type": "MONOLOGUE",
-          "text": "\"저도 일 끝나고 가끔 운동하거든요. 제가 하는 간단한 거 같이 해 봐요.\" 가까이 온 지우가 웃는다. 데스크에서 볼 때보다 눈을 피하기가 더 어렵다."
+          "type": "MESSAGE",
+          "text": "근데 운동 끝나고 스트레칭은 안 하시더라구요?\n그러다 내일 엄청 아파요 ㅎㅎ\n– 인포 지우"
         },
         {
           "no": 5,
@@ -4181,32 +4209,55 @@
           "choices": [
             {
               "id": "option-1",
-              "text": "좋아요. 지우 씨가 알려 주시면 따라 해 볼게요.",
-              "response": "\"그럼 제 쪽 보고 있어요.\" 지우가 웃다가 말을 고친다. \"아니, 얼굴 말고 동작이요. 아까부터 자꾸 눈만 마주치잖아요.\"",
-              "response_type": "MONOLOGUE"
+              "text": "하는 법을 몰라서요. 알려 주실래요?",
+              "response": "오 진짜요? 저 마침 교대 끝났는데 ㅎㅎ",
+              "response_type": "MESSAGE"
             },
             {
               "id": "option-2",
-              "text": "혹시 저한테만 이렇게 직접 알려 주시는 거예요?",
-              "response": "지우가 옆자리 매트를 펴다 잠깐 멈춘다. \"매번 그러진 않죠.\" 나를 한 번 보고 웃는다. \"오늘은 좀 더 얘기하고 싶기도 했고요.\"",
-              "response_type": "MONOLOGUE"
+              "text": "그걸 어떻게 아셨어요?",
+              "response": "…데스크에서 다 보여요.\n일부러 본 건 아니구요 ㅎㅎ",
+              "response_type": "MESSAGE"
             }
           ]
         },
         {
           "no": 6,
-          "type": "MONOLOGUE",
-          "text": "조금 전까지만 해도 거울 너머에 있던 사람이 지금은 바로 옆에 있다. 운동하러 온 건 맞는데, 오늘은 끝내고 싶지 않다는 생각이 든다."
+          "type": "MESSAGE",
+          "text": "저 지금 스트레칭 존이에요\n이쪽으로 와요 ㅎㅎ"
         },
         {
           "no": 7,
-          "type": "MONOLOGUE",
-          "text": "지우가 매트에 앉아 내 쪽으로 몸을 돌린다. \"집에 급하게 가야 하는 거 아니죠? 잠깐만 같이 해요.\""
+          "type": "PHOTO",
+          "text": "스트레칭 존 매트에서 혼자 몸을 푸는 지우.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/11/stage_intro/3a64988449316556e89f4a59193ee617/original.png"
         },
         {
           "no": 8,
+          "type": "MONOLOGUE",
+          "text": "고개를 드니 스트레칭 존에 지우가 있었다.\n교대를 마치고 보라색 운동복으로 갈아입은 채."
+        },
+        {
+          "no": 9,
+          "type": "PHOTO",
+          "text": "팔을 머리 위로 넘긴 채 나를 보며 웃는 지우.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/11/stage_intro/cdfcd5a033383321d4333cf42bc32667/original.png"
+        },
+        {
+          "no": 10,
+          "type": "MONOLOGUE",
+          "text": "다가가자 지우가 팔을 머리 위로 넘긴 채 웃는다.\n“이것부터 따라 해요. 어깨 많이 굳었죠?”"
+        },
+        {
+          "no": 11,
+          "type": "PHOTO",
+          "text": "매트에 앉아 발끝을 잡은 채 나를 올려다보는 지우.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/11/stage_intro/19de147c0b6e88d4224db494c3fe7f55/original.png"
+        },
+        {
+          "no": 12,
           "type": "ARRIVAL",
-          "text": "보라색 긴팔 운동복 차림의 지우가 매트에 앉아\n무릎에 팔을 얹고 턱을 괸 채 나를 본다.\n\"여기 앉아요. 제가 하는 거 천천히 따라 해 봐요.\"",
+          "text": "지우가 매트에 앉아 발끝을 잡은 채\n나를 올려다본다.",
           "label": "헬스장 스트레칭 존",
           "action_text": "지우 옆 매트에 앉기"
         }
@@ -4215,19 +4266,18 @@
     {
       "character_handle": "han-jiwoo",
       "stage_no": 3,
-      "photos_pending": true,
-      "intro_story": "마감 안내를 듣고 운동을 마쳤다. 출입구 근처에서 신발 끈을 고쳐 매는 동안, 운동 구역의 큰 조명이 하나씩 꺼졌다.\n\n마감 정리를 끝낸 지우가 가방을 들어 퇴근하려 한다. 그냥 인사하고 보내기엔 아쉬워, 내가 먼저 이름을 불렀다.",
+      "intro_story": "헬스장 채널에 공지가 떴다.\n오늘은 설비 점검으로 10시 조기 마감.\n\n지우에게 할 말이 있었다.\n오늘이 아니면 또 미룰 것 같았다.",
       "panels": [
         {
           "no": 1,
           "type": "MONOLOGUE",
-          "text": "마감 안내를 듣고 운동을 마쳤다. 출입구 근처에서 신발 끈을 고쳐 매는 동안, 운동 구역의 큰 조명이 하나씩 꺼졌다.",
+          "text": "헬스장 채널에 공지가 떴다.\n오늘은 설비 점검으로 10시 조기 마감.",
           "presentation": {
-            "title": "퇴근하기 전에, 잠깐만요",
+            "title": "퇴근하기 전에,\n잠깐만요",
             "relationship": "마지막 운동을 마친 회원과 퇴근하는 인포 알바",
-            "place": "마감한 헬스장 안쪽 운동 벤치",
+            "place": "문 닫은 헬스장 앞",
             "time": "오후 10:10",
-            "subtitle": "마감 조명만 남은 헬스장에서, 퇴근하려던 지우를 잠깐 불러 세웠다.",
+            "subtitle": "불 꺼진 헬스장 앞에서, 퇴근하는 지우를 기다렸다.",
             "prologue_panel_nos": [
               1,
               2
@@ -4239,53 +4289,76 @@
         {
           "no": 2,
           "type": "MONOLOGUE",
-          "text": "마감 정리를 끝낸 지우가 가방을 들어 퇴근하려 한다. 그냥 인사하고 보내기엔 아쉬워, 내가 먼저 이름을 불렀다."
+          "text": "지우에게 할 말이 있었다.\n오늘이 아니면 또 미룰 것 같았다."
         },
         {
           "no": 3,
           "type": "MONOLOGUE",
-          "text": "\"지우 씨, 잠깐만요.\" 지우가 발걸음을 멈추고 돌아본다. STAFF 이름표 대신 흰 집업을 걸치고, 머리는 느슨하게 올려 묶은 모습이 카운터에서 볼 때와 조금 다르다."
+          "text": "헬스장 채널에 조심스럽게 물었다.\n“혹시 오늘 지우 씨 마감까지 있어요?”"
         },
         {
           "no": 4,
-          "type": "MONOLOGUE",
-          "text": "출입구에서 가까운 운동 벤치를 가리켰다. \"급한 거 아니면 여기 잠깐 앉아 주실래요? 오래 안 잡을게요.\" 지우가 나를 한 번 보더니 웃으며 벤치 쪽으로 다가온다."
+          "type": "MESSAGE",
+          "text": "네 오늘 마감조예요\n근데 이건 채널로 물어보시면 안 되는 거 아는데 ㅎㅎ"
         },
         {
           "no": 5,
+          "type": "MESSAGE",
+          "text": "왜요? 무슨 일 있어요?"
+        },
+        {
+          "no": 6,
           "type": "CHOICE",
-          "text": "지우가 벤치로 다가온다. 어떻게 할까요?",
+          "text": "어떤 말로 답할까요?",
           "choices": [
             {
               "id": "option-1",
-              "text": "맞은편에 앉고, 지우가 앉을 벤치를 비워 둔다.",
-              "response": "내가 앉자 지우도 맞은편 벤치에 앉는다. 눈을 마주치고 나니 준비했던 말이 잠깐 생각나지 않는다.",
-              "response_type": "MONOLOGUE"
+              "text": "퇴근하기 전에 잠깐만 시간 내 줄 수 있어요?",
+              "response": "…네. 정리 끝나면 나갈게요\n앞에서 기다려요",
+              "response_type": "MESSAGE"
             },
             {
               "id": "option-2",
-              "text": "가방 놓을 자리를 만들어 주고 지우가 앉기를 기다린다.",
-              "response": "지우가 작게 고개를 끄덕이고 가방을 내려놓는다. 지우가 벤치에 앉은 뒤 나도 맞은편에 조심스럽게 자리를 잡는다.",
-              "response_type": "MONOLOGUE"
+              "text": "그냥, 오늘은 인사만 하고 보내기 싫어서요",
+              "response": "그런 말은 만나서 해야죠 ㅎㅎ\n10분만 기다려요",
+              "response_type": "MESSAGE"
             }
           ]
         },
         {
-          "no": 6,
-          "type": "MONOLOGUE",
-          "text": "운동 구역의 큰 조명은 꺼졌고, 벤치 쪽에는 마감 조명 몇 개만 남아 있다. 문 앞에서 건네던 짧은 인사 대신, 오늘은 지우를 조금 더 알고 싶다."
-        },
-        {
           "no": 7,
-          "type": "MONOLOGUE",
-          "text": "지우가 가방과 물병을 옆에 내려놓고 벤치에 편하게 앉는다. 무릎에 팔을 얹고 턱을 괸 채, 무슨 말을 하려는지 궁금하다는 듯 나를 본다."
+          "type": "PHOTO",
+          "text": "마감 정리를 하다 휴대폰을 보며 웃는 지우.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/11/stage_intro/0abdf3e42c8daf46c523321cd1e04b6d/original.png"
         },
         {
           "no": 8,
+          "type": "MONOLOGUE",
+          "text": "유리문 안쪽의 불이 하나씩 꺼졌다.\n락커 복도 끝에서, 가방을 멘 지우가 걸어 나온다."
+        },
+        {
+          "no": 9,
+          "type": "PHOTO",
+          "text": "가방을 메고 락커 복도를 걸어 나오는 지우.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/11/stage_intro/51062b59733ef767d494b5b877a74aae/original.png"
+        },
+        {
+          "no": 10,
+          "type": "MONOLOGUE",
+          "text": "문을 나서는 지우를 불렀다.\n“지우 씨.”"
+        },
+        {
+          "no": 11,
+          "type": "PHOTO",
+          "text": "문 닫은 헬스장 앞에서 가방끈을 쥔 채 나를 보는 지우.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/11/stage_intro/744e3b1d518d806ad9397a40306fd6a7/original.png"
+        },
+        {
+          "no": 12,
           "type": "ARRIVAL",
-          "text": "흰 집업 차림의 지우가 운동 벤치에 앉아\n한 손으로 턱을 괴고 나를 본다.\n\"왜 불렀어요? 할 말 있어요?\"",
-          "label": "마감한 헬스장 안쪽 운동 벤치",
-          "action_text": "지우에게 불러 세운 이유 말하기"
+          "text": "CLOSED 팻말이 걸린 유리문 앞에서\n지우가 가방끈을 쥔 채 나를 본다.",
+          "label": "문 닫은 헬스장 앞",
+          "action_text": "불러 세운 이유 말하기"
         }
       ]
     }
