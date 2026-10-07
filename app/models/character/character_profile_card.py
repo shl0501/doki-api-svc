@@ -14,14 +14,14 @@ class CharacterProfileCard(Base):
 
     `character` 의 신상 컬럼은 한국어 한 벌뿐이다. 프로필 카드에 새로 싣는 항목과 다른
     언어의 번역을 여기에 둔다. `ko` 줄은 새 항목(MBTI·음식·음료…)만 채우고, 이름·소개
-    같은 기존 항목의 정본은 계속 `character` 다. `en`·`ja` 줄은 기존 항목의 번역도 싣고,
+    같은 기존 항목의 정본은 계속 `character` 다. `en`·`ja`·`hi` 줄은 기존 항목의 번역도 싣고,
     비어 있는 칸은 한국어 값으로 떨어진다.
     """
 
     __tablename__ = "character_profile_card"
     __table_args__ = (
         UniqueConstraint("character_id", "locale", name="uq_character_profile_card"),
-        CheckConstraint("locale IN ('ko','en','ja')", name="ck_character_profile_card_locale"),
+        CheckConstraint("locale IN ('ko','en','ja','hi')", name="ck_character_profile_card_locale"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)

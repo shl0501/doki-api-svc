@@ -1,15 +1,20 @@
 """Independent PostgreSQL connections for session binding and lifecycle races."""
 
 import asyncio
+from uuid import UUID
 
 import pytest
 from sqlalchemy import select, text
 
 from app.models import (
     CallFinalizationIntent,
+    Character,
+    CharacterVoice,
+    CharacterVoiceLanguage,
     CharacterStage,
     ChattingHistory,
     MemberStageSettlement,
+    Member,
 )
 from app.services.character import chat_svc
 from app.services.conversation import (
@@ -28,14 +33,25 @@ pg_factory = _pg_factory
 pytestmark = pytest.mark.asyncio
 
 
+@pytest.mark.parametrize("locale, voice_id", [
+    ("ko", "61a12029-bc92-4753-97b5-1eb3c71b962c"),
+    ("hi", "33333333-3333-4333-8333-333333333333"),
+])
 async def test_opening_and_message_observe_one_fixed_call_session(
-    pg_factory, monkeypatch
+    pg_factory, monkeypatch, locale, voice_id,
 ):
     import app.db.session
 
     monkeypatch.setattr(app.db.session, "AsyncSessionLocal", pg_factory)
     async with pg_factory() as db:
         _, identity, call, request = await unbound(db)
+        (await db.get(Member, identity.member_id)).content_locale = locale
+        bundle = CharacterVoice(name="test", languages=[
+            CharacterVoiceLanguage(language=locale, voice_id=UUID(voice_id)),
+        ])
+        db.add(bundle)
+        await db.flush()
+        (await db.get(Character, identity.character_id)).voice_id = bundle.id
         await db.commit()
     started, release = asyncio.Event(), asyncio.Event()
     sent = []
@@ -102,6 +118,8 @@ async def test_opening_and_message_observe_one_fixed_call_session(
     finally:
         await runner.stop()
     assert len(sent) == 1
+    assert sent[0][1]["json"]["locale"] == locale
+    assert sent[0][1]["json"]["voiceId"] == voice_id
     async with pg_factory() as db:
         intent = await db.get(CallFinalizationIntent, call.id)
         assert intent.run_id == identity.run_id and intent.session_attempt_count == 1
@@ -224,15 +242,33 @@ async def test_session_claim_skip_locked_and_end_before_claim(pg_factory):
         ).session_attempt_count == 0
 
 
+@pytest.mark.parametrize("locale, voice_id", [
+    ("ko", "61a12029-bc92-4753-97b5-1eb3c71b962c"),
+    ("en", "7c1f8f3e-2a6b-4d1c-9e5f-0b2a4c6d8e10"),
+    ("ja", "22222222-2222-4222-8222-222222222222"),
+    ("hi", "33333333-3333-4333-8333-333333333333"),
+])
 async def test_process_exit_after_session_response_recovers_without_http_waiter(
-    pg_factory, monkeypatch, tmp_path
+    pg_factory, monkeypatch, tmp_path, locale, voice_id,
 ):
     import json
     import os
     import sys
+    from app.services.character.voice_lookup import resolve_call_voice
 
     async with pg_factory() as db:
         _, identity, call, request = await unbound(db)
+        (await db.get(Member, identity.member_id)).content_locale = locale
+        bundle = CharacterVoice(name="test", languages=[
+            CharacterVoiceLanguage(language=locale, voice_id=UUID(voice_id)),
+        ])
+        db.add(bundle)
+        await db.flush()
+        (await db.get(Character, identity.character_id)).voice_id = bundle.id
+        voice = await resolve_call_voice(
+            db, member_id=identity.member_id, character_id=identity.character_id,
+        )
+        request["body"].update(voice.session_fields())
         await s.prepare_call_session_request(db, call_id=call.id, request=request)
         schema = await db.scalar(text("SELECT current_schema()"))
         await db.commit()
@@ -242,6 +278,8 @@ import asyncio, json, os
 from pathlib import Path
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
 import app.models
+from app.config import Settings
+Settings.model_config["env_file"] = None
 from app.services.character import chat_svc
 from app.services.conversation.finalization_worker import run_one_due
 class Rest:
@@ -277,6 +315,8 @@ asyncio.run(main())
     async with pg_factory() as db:
         intent = await db.get(CallFinalizationIntent, call.id)
         assert intent.run_id is None and intent.session_requested_at is not None
+        (await db.get(Member, identity.member_id)).content_locale = "en" if locale != "en" else "ko"
+        (await db.get(CharacterVoiceLanguage, bundle.languages[0].id)).voice_id = UUID("44444444-4444-4444-8444-444444444444")
         await db.execute(
             text(
                 "UPDATE call_finalization_intent SET session_claim_until=clock_timestamp()-interval '1 second' WHERE call_id=:id"
@@ -306,6 +346,8 @@ asyncio.run(main())
     monkeypatch.setattr(chat_svc, "resolve_run_identity", resolve)
     assert await w.run_one_due(pg_factory)
     assert sent == [original]
+    assert sent[0]["json"]["locale"] == locale
+    assert sent[0]["json"]["voiceId"] == voice_id
     async with pg_factory() as db:
         assert (await db.get(CallFinalizationIntent, call.id)).run_id == identity.run_id
 

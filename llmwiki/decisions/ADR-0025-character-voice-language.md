@@ -29,6 +29,8 @@ source_refs:
     path: "llmwiki/raw/2026-09-23-character-voice-language.md"
   - kind: "raw"
     path: "llmwiki/raw/2026-09-11-character-voice-authority-and-retire-guard.md"
+  - kind: "raw"
+    path: "llmwiki/raw/2026-10-07-hindi-locale.md"
 related_docs:
   - "../raw/2026-09-23-character-voice-language.md"
   - "ADR-0018-character-voice-id-uuid.md"
@@ -37,7 +39,7 @@ related_docs:
   - "../contracts/CONTRACT-0003-conversation-turn-voice-replay.md"
 verification: "corroborated"
 created_at: "2026-09-23"
-updated_at: "2026-09-23"
+updated_at: "2026-10-07"
 review_after: "2026-12-23"
 ---
 # Context
@@ -116,6 +118,12 @@ Voice = 언어 하나로 두면 voice-svc는 언어 컬럼 하나만 알면 되�
 - retire 가드 조회는 `character_voice_language` 기준이며 언어·활성 여부와 무관하게 전부 돌려준다. fail-closed.
 - 시드 번들은 새 캐릭터의 처음 값만 싣는다. seed load는 기존 행을 덮지 않는다.
 - 롤아웃: api-svc 093 + backoffice api-svc(사본·retire 가드·admin) + 시드 번들을 한 번에.
+
+# Hindi Availability
+
+`125_content_locale_hi`부터 계정 콘텐츠 언어 `hi`를 지원한다. 실제 제공을 위해 voice-svc에서 발행한 힌디어 Voice UUID를 캐릭터의 `character_voice` 묶음에 `character_voice_language.language='hi'`로 연결해야 한다. UI 선호 언어 `hi-IN`은 Voice 선택에 쓰지 않는다. 임의 UUID나 다른 언어 Voice를 채우지 않으며, 힌디어 매핑이 없으면 `409 VOICE_LANGUAGE_NOT_AVAILABLE`을 반환한다. 기존 캐릭터의 매핑은 seed load가 덮어쓰지 않으므로 운영자 매핑 등록이 필요하다.
+
+새 세션에는 고른 UUID와 `locale='hi'`가 함께 고정된다. 진행 중인 run과 저장된 통화 요청의 Voice는 계정 설정이나 매핑을 바꿔도 유지한다. 테스트용 UUID는 실제 힌디어 Voice 발행을 대신하지 않는다.
 
 # Reconsider When
 

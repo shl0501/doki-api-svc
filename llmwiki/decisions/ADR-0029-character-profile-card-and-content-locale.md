@@ -21,15 +21,23 @@ applies_to:
   - "alembic/versions/107_stage_intro_panel_locale.py"
   - "alembic/versions/108_character_profile_card.py"
   - "alembic/versions/109_register_yoon_chaerin.py"
+  - "alembic/versions/125_content_locale_hi.py"
   - "scripts/load_stage_intro_panels.py"
   - "data/character_profile_cards.json"
+  - "data/approved_stage_stories.json"
 source_refs:
+  - kind: "raw"
+    path: "llmwiki/raw/2026-10-07-hindi-locale.md"
   - kind: "raw"
     path: "llmwiki/raw/2026-10-04-profile-card-and-content-locale.md"
   - kind: "test"
     path: "tests/test_character_profile_card.py"
   - kind: "test"
     path: "tests/migrations/test_profile_card_and_chaerin_migration.py"
+  - kind: "test"
+    path: "tests/migrations/test_member_content_locale_hi_migration.py"
+  - kind: "test"
+    path: "tests/test_hindi_authored_content.py"
 related_docs:
   - "ADR-0011-character-profile-fields.md"
   - "ADR-0023-account-content-locale.md"
@@ -37,7 +45,7 @@ related_docs:
   - "../raw/2026-10-04-profile-card-and-content-locale.md"
 verification: "corroborated"
 created_at: "2026-10-04"
-updated_at: "2026-10-04"
+updated_at: "2026-10-07"
 ---
 # Context
 
@@ -47,9 +55,9 @@ updated_at: "2026-10-04"
 
 ## Content Locale Axis
 
-저작 콘텐츠의 언어는 계정의 콘텐츠 언어(ADR-0023의 `ko | en | ja`)를 따른다. 캐릭터가 말하는 언어와 같은 축이며 화면 언어(`preferred_locale`)와 다르다.
+저작 콘텐츠의 언어는 계정의 콘텐츠 언어(ADR-0023의 `ko | en | ja | hi`)를 따른다. 캐릭터가 말하는 언어와 같은 축이며 화면 언어(`preferred_locale`)와 다르다. `125_content_locale_hi`부터 프로필 카드와 인트로 패널의 CHECK도 `hi`를 허용한다. 번역 누락 시 기존 한국어 폴백은 유지하며, 힌디어 행이 남아 있으면 125 downgrade를 거절한다.
 
-- `GET /api/v1/characters/{id}` 는 선택 쿼리 `locale` 을 받는다. 없으면 로그인 회원의 `content_locale`, 비로그인은 `ko` 다. 허용값 밖은 422다. 응답의 `content_locale` 이 실제로 고른 언어다.
+- `GET /api/v1/characters/{id}` 는 선택 쿼리 `locale` 을 받는다. 없으면 로그인 회원의 `content_locale`, 비로그인은 `ko` 다. 허용값 밖은 422다. 응답의 `content_locale`은 선택한 언어 축이며, 번역이 없는 칸이나 단계는 이 값이 `hi`여도 한국어로 내려갈 수 있다.
 - `character_stage_intro_panel.locale` 을 더하고 유일성 키를 `(character_stage_id, locale, panel_no)` 로 바꾼다. 단계마다 한 벌만 준다. 요청한 언어의 벌이 있으면 그것을, 없으면 한국어 벌을 준다. 두 언어의 패널을 섞지 않는다.
 - 번역은 묶음 파일에 같은 모양의 항목을 `"locale": "en"` 처럼 더해 싣는다. 번역이 없는 동안 모든 언어가 한국어 내용을 받는다.
 
@@ -62,6 +70,20 @@ updated_at: "2026-10-04"
 - 응답은 칸마다 요청한 언어 → 한국어 카드 → `character` 컬럼 순으로 고른다.
 
 `tmi_items` 는 `[{"text", "reveal_stage"}]` 다. 회원의 관계 단계가 `reveal_stage` 에 못 미치면 그 줄은 `locked: true` 이고 `text` 가 없다. 문장은 열린 뒤에만 내려간다. 기존 `tmi` 한 줄은 구버전 앱을 위해 그대로 내려간다.
+
+## Authored Hindi Content Readiness
+
+현재 프로필 카드와 인트로의 정본은 이 저장소의 `data/character_profile_cards.json`과 `data/approved_stage_stories.json`이다. `deploy/roles.yaml`의 `stage-intro-panels` 잡이 migration과 seed 뒤에 두 묶음을 적재한다. 별도의 백오피스 저작 원장이나 promotion을 정본으로 삼는 경로는 아직 없고, DB 정본 전환은 `docs/tech-debt.md` S1의 미착수 작업이다. 다른 콘텐츠의 `data/seed/content.json` export·load 경로와 구분한다.
+
+2026-10-07 후속 사용자 요청으로 두 정본에 힌디어 카드 7개와 인트로 21세트, 패널 243개를 추가했다. 전체 묶음은 한국어·힌디어 각각 같은 캐릭터 7명과 관계 단계 3개를 포함한다. 한국어 항목의 원문 바이트와 값은 최신 main 그대로 보존했다. 힌디어 이름·신상·취향·TMI와 패널 본문·표지·선택지·응답·도착 문구는 데바나가리로 작성하며 한국 배경, 여성 화자의 어미와 관계 단계별 대우를 따른다. `yoon-chaerin`의 현재 표시 이름은 migration 112의 남규리이므로 힌디어 이름도 `नाम ग्युरी`로 싣고 handle은 보존한다.
+
+- 프로필 카드는 같은 `character_handle`에 `locale: hi`를 지정한 항목을 더한다. 이름·소개·직업 등의 기존 신상 번역과 취향·TMI 문장을 `CARD_FIELDS`에 맞게 싣는다. `(character_id, locale)`은 유일해야 하고 필드별 길이 제약을 지킨다. `tmi_items`의 각 항목은 비어 있지 않은 `text`와 정수 `reveal_stage` 0~3을 갖는다. 빠진 필드는 한국어 카드와 기존 `character` 컬럼으로 폴백한다.
+- 인트로는 같은 `character_handle`, `stage_no`에 `locale: hi`를 지정한 패널 한 벌을 더한다. 본문·선택지·응답·도착 버튼과 `presentation`의 문구를 함께 번역한다. 패널 번호는 1부터 연속이어야 하며 `(character_stage_id, locale, panel_no)`은 유일하다. 선택지는 서로 다른 id의 2~4개 항목을 갖고, 마지막 패널은 `ARRIVAL`이며 `action_text`가 필요하다. 사진은 기존 HTTPS 자산을 재사용할 수 있고, `photos_pending`이 아니면 서로 다른 PHOTO 세 장이 필요하다. 번역 벌이 없는 단계는 한국어 벌 전체를 사용한다.
+- 적용 순서는 migration 125 다음에 검수된 묶음 적재다. 이번 작업에서는 서비스 DB 입력, 자산 업로드, 운영 배포를 실행하지 않는다. Voice 언어 매핑의 409 정책은 프로필·패널의 한국어 폴백과 별도로 유지한다.
+
+새 힌디어 항목은 같은 handle·단계·패널 순서·선택지 id·응답 타입·미디어·연출 설정을 재사용한다. 새 캐릭터나 단계 UID를 발급하지 않으며 사진 대기 상태인 남규리와 강하린의 사진 부재도 보존한다. 기존 로더의 반복 적재와 `GET /api/v1/characters/{id}?locale=hi`를 함께 검증해 일곱 프로필의 번역 가능한 신상과 21단계 패널에서 한국어 폴백을 사용하지 않음을 확인한다.
+
+기존 응답의 `stages[].story`와 `stages[].label`은 언어 컬럼이 없는 `character_stage.intro_story`·`display_name`을 읽는다. 로더는 `intro_story`를 한국어 항목에서만 갱신하므로 이 두 legacy 필드는 한국어를 유지한다. 힌디어 만남 전 본문은 `intro_panels`에 실리며, JSON의 힌디어 `intro_story`도 저작하지만 legacy 컬럼에 덮어쓰지 않는다. 성별 enum과 기존 식별자도 번역하지 않는다.
 
 ## Yoon Chaerin Registration
 
@@ -80,3 +102,5 @@ updated_at: "2026-10-04"
 # Verification
 
 프로필 응답의 새 항목·잠긴 TMI·언어별 덮어쓰기와 한국어 폴백, 패널의 언어별 한 벌과 폴백, 묶음 검증과 반복 적재를 검사한다. 실제 PostgreSQL 에서 107~109의 스키마 일치·제약·되돌리기와 배포 잡 적재를 검증한다.
+
+힌디어 정본을 적재하는 신규 계약 테스트 두 건은 한국어 원문만 있던 묶음에서 먼저 실패했고, 힌디어 항목을 추가한 뒤 통과했다. 실제 로더로 두 번 적재해 카드의 언어별 유일성, TMI 잠금과 프로필 조회, 단계 UID 보존과 패널·선택지·도착 문구의 힌디어 제공을 확인한다. 원문에 한글이 있는 576개 필드를 번역했고, 원문에 한글이 없는 메타데이터는 값 비교로 보존을 확인했다.

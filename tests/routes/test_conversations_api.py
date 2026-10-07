@@ -1451,8 +1451,9 @@ async def test_conversations_list_exposes_active_call_for_resume(client, db):
     assert rows[0]["active_call"] is None
 
 # ---------------- 통화 시작의 언어별 Voice 게이트(ADR-0025) ----------------
-async def test_call_start_rejects_when_the_member_language_has_no_voice(client, db):
-    await _room(db, locale="en", voice_languages=("ko",))
+@pytest.mark.parametrize("locale", ["en", "hi"])
+async def test_call_start_rejects_when_the_member_language_has_no_voice(client, db, locale):
+    await _room(db, locale=locale, voice_languages=("ko",))
 
     response = await client.post("/api/v1/conversations/1/calls", headers=_auth(1))
 
@@ -1460,15 +1461,16 @@ async def test_call_start_rejects_when_the_member_language_has_no_voice(client, 
     assert response.json()["detail"] == {
         "code": "VOICE_LANGUAGE_NOT_AVAILABLE",
         "retryable": False,
-        "locale": "en",
+        "locale": locale,
         "available": ["ko"],
     }
     # 통화 행을 만들기 전에 거절한다 — 첫 턴에서 터지는 통화를 남기지 않는다.
     assert await db.scalar(select(VideoChatting)) is None
 
 
-async def test_call_start_opens_when_the_member_language_has_a_voice(client, db):
-    await _room(db, locale="en", voice_languages=("ko", "en"))
+@pytest.mark.parametrize("locale", ["en", "hi"])
+async def test_call_start_opens_when_the_member_language_has_a_voice(client, db, locale):
+    await _room(db, locale=locale, voice_languages=("ko", locale))
 
     response = await client.post("/api/v1/conversations/1/calls", headers=_auth(1))
 

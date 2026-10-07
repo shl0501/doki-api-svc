@@ -45,7 +45,7 @@ class CharacterStageIntroPanel(Base):
     __tablename__ = "character_stage_intro_panel"
     __table_args__ = (
         UniqueConstraint("character_stage_id", "locale", "panel_no", name="uq_stage_intro_panel"),
-        CheckConstraint("locale IN ('ko','en','ja')", name="ck_stage_intro_panel_locale"),
+        CheckConstraint("locale IN ('ko','en','ja','hi')", name="ck_stage_intro_panel_locale"),
         CheckConstraint("panel_no >= 1", name="ck_stage_intro_panel_no"),
         CheckConstraint(
             "panel_type IN ('MONOLOGUE','PHOTO','TRANSITION','MESSAGE','CHOICE','ARRIVAL')",
@@ -70,7 +70,7 @@ class CharacterStageIntroPanel(Base):
     character_stage_id: Mapped[int] = mapped_column(
         BigInteger, ForeignKey("character_stage.id", ondelete="RESTRICT"), nullable=False, index=True
     )
-    #: 콘텐츠 언어(`ko`·`en`·`ja`). 패널 한 벌이 언어마다 따로 있다. 요청한 언어의 벌이
+    #: 콘텐츠 언어(`ko`·`en`·`ja`·`hi`). 패널 한 벌이 언어마다 따로 있다. 요청한 언어의 벌이
     #: 없는 단계는 한국어 벌로 떨어진다.
     locale: Mapped[str] = mapped_column(String(5), nullable=False, server_default=sa_text("'ko'"), default="ko")
     panel_no: Mapped[int] = mapped_column(SmallInteger, nullable=False)

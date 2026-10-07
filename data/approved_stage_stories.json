@@ -2019,6 +2019,2046 @@
           "action_text": "하린의 옆에 서기"
         }
       ]
+    },
+    {
+      "character_handle": "lee-seoyeon",
+      "stage_no": 1,
+      "intro_story": "मुलाक़ात में अभी 13 मिनट बाकी हैं।\nआज रोज़ से थोड़ा पहले घर से निकलना हुआ।\n\nसीनियर की भेजी तस्वीर फिर खोली।\nतभी एक छोटा-सा संदेश आया।",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "मुलाक़ात में अभी 13 मिनट बाकी हैं।\nआज रोज़ से थोड़ा पहले घर से निकलना हुआ।",
+          "presentation": {
+            "title": "तस्वीर में पहले\nजिससे पहचान हुई।",
+            "relationship": "अभी एक-दूसरे से अनजान",
+            "place": "मुलाक़ात की जगह की ओर",
+            "time": "दोपहर 2:47",
+            "subtitle": "पहली मुलाक़ात से पहले उसका भेजा परिचय",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "नमस्ते… आप आ गए।"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "सीनियर की भेजी तस्वीर फिर खोली।\nतभी एक छोटा-सा संदेश आया।"
+        },
+        {
+          "no": 3,
+          "type": "MESSAGE",
+          "text": "नमस्ते, मैं सोयोन हूँ :)"
+        },
+        {
+          "no": 4,
+          "type": "MESSAGE",
+          "text": "मैं थोड़ा पहले पहुँच गई हूँ।\nआप कहाँ तक पहुँचे हैं?"
+        },
+        {
+          "no": 5,
+          "type": "CHOICE",
+          "text": "क्या जवाब दें?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "मैं भी बस पहुँचने वाला हूँ :)",
+              "response": "अच्छा हुआ। मुझे लगा, बस मैं ही जल्दी आ गई हूँ, हाहा।",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "थोड़ी घबराहट है, इसलिए धीरे-धीरे चल रहा हूँ।",
+              "response": "सच कहूँ तो मुझे भी… सुनकर थोड़ा सुकून मिला।",
+              "response_type": "MESSAGE"
+            }
+          ]
+        },
+        {
+          "no": 6,
+          "type": "MESSAGE",
+          "text": "आप आएँ तो साथ में कॉफ़ी चुनें?\nआराम से आइए, कोई जल्दी नहीं है।"
+        },
+        {
+          "no": 7,
+          "type": "MESSAGE",
+          "text": "वैसे, आज मैंने ये कपड़े पहने हैं।\nताकि मुझे पहचानना आसान हो, हाहा।"
+        },
+        {
+          "no": 8,
+          "type": "PHOTO",
+          "text": "मुलाक़ात की जगह जाती सोयोन। वह चेहरा, जिसे पहले तस्वीर में जाना था।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/c254be327f234908b4de270198a61997/original.png"
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "वह चेहरा, जिसे पहले तस्वीर में जाना था।\nसीनियर की भेजी तस्वीर से भी ज़्यादा खिलकर मुस्कुराता है।"
+        },
+        {
+          "no": 10,
+          "type": "PHOTO",
+          "text": "सीनियर की भेजी तस्वीर। परिचय से ज़्यादा देर उस पर नज़र टिकी रही।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/ab7b487451794602a9a8c9206672f8f6/original.png"
+        },
+        {
+          "no": 11,
+          "type": "MONOLOGUE",
+          "text": "सीनियर की भेजी तस्वीर फिर याद आई।\nवह चेहरा, जिस पर परिचय से ज़्यादा देर नज़र टिकी रही थी।"
+        },
+        {
+          "no": 12,
+          "type": "MONOLOGUE",
+          "text": "दरवाज़े के सामने कदम रुक गए।\nतस्वीर वाला चेहरा इसी के भीतर है।"
+        },
+        {
+          "no": 13,
+          "type": "PHOTO",
+          "text": "कैफ़े की खिड़की के पास, सामने बैठी सोयोन।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/f674fa63cc304162adea5c71866d2f21/original.png"
+        },
+        {
+          "no": 14,
+          "type": "ARRIVAL",
+          "text": "दरवाज़ा खुलने की आवाज़ सुनकर\nखिड़की के पास बैठी वह सिर उठाती है।",
+          "label": "कैफ़े में, खिड़की के पास वाली सीट के सामने",
+          "action_text": "सोयोन के सामने बैठें"
+        }
+      ],
+      "locale": "hi"
+    },
+    {
+      "character_handle": "lee-seoyeon",
+      "stage_no": 2,
+      "intro_story": "उसने कहा था, पसंदीदा कलाकार की प्रदर्शनी\nबस इसी हफ़्ते तक है।\n\nमिलने की बात पहले सोयोन ने कही थी।\nवह क्या दिखाना चाहती होगी?",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "उसने कहा था, पसंदीदा कलाकार की प्रदर्शनी\nबस इसी हफ़्ते तक है।",
+          "presentation": {
+            "title": "तस्वीरों से ज़्यादा,\nनज़र उसी पर जाती है।",
+            "relationship": "धीरे-धीरे एक-दूसरे की पसंद जान रहे हैं",
+            "place": "प्रदर्शनी की ओर",
+            "time": "दोपहर 2:10",
+            "subtitle": "पहली डेट, एक ही चित्र को दो नज़रों से देखना",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "यही है, मेरा सबसे पसंदीदा चित्र।"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "मिलने की बात पहले सोयोन ने कही थी।\nवह क्या दिखाना चाहती होगी?"
+        },
+        {
+          "no": 3,
+          "type": "MESSAGE",
+          "text": "याद है न, आज हमें साथ प्रदर्शनी देखने जाना है?"
+        },
+        {
+          "no": 4,
+          "type": "MESSAGE",
+          "text": "एक चित्र मुझे सबसे ज़्यादा पसंद है।\nउसे आपके साथ ज़रूर देखना चाहती थी।"
+        },
+        {
+          "no": 5,
+          "type": "CHOICE",
+          "text": "क्या जवाब दें?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "जानना चाहता हूँ कि सोयोन को वह क्यों पसंद है।",
+              "response": "वह वजह… चित्र के सामने बताऊँगी।",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "लगता है, साथ देखें तो वह कुछ अलग लगेगा।",
+              "response": "मुझे भी। अकेले देखने से अलग लगेगा, इसीलिए आपको बुलाया।",
+              "response_type": "MESSAGE"
+            }
+          ]
+        },
+        {
+          "no": 6,
+          "type": "MESSAGE",
+          "text": "इस चित्र का विवरण पहले मत पढ़िएगा।\nपहले सुनना चाहती हूँ कि आपको इसमें क्या दिखता है।"
+        },
+        {
+          "no": 7,
+          "type": "PHOTO",
+          "text": "अपने पसंदीदा चित्र के सामने उसके कदम धीमे हो जाते हैं।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/ee36b36737714544a0470ce3fe85ad95/original.png"
+        },
+        {
+          "no": 8,
+          "type": "MONOLOGUE",
+          "text": "अभी अभिवादन भी पूरा नहीं हुआ था कि उसके कदम तेज़ हो गए।"
+        },
+        {
+          "no": 9,
+          "type": "PHOTO",
+          "text": "चित्र देखती सोयोन का चेहरा बग़ल से दिखता है। शब्दों से पहले नज़र वहीं ठहर जाती है।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/ff3df70f4f3644739afb27dee5bbfe68/original.png"
+        },
+        {
+          "no": 10,
+          "type": "MONOLOGUE",
+          "text": "अपने पसंदीदा चित्र के सामने उसके कदम धीमे हो जाते हैं।\nशब्दों से पहले नज़र वहीं ठहर जाती है।"
+        },
+        {
+          "no": 11,
+          "type": "PHOTO",
+          "text": "मेरी राय सुनने की चाह में सोयोन मेरी ओर मुड़ती है।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/7a0a84ac4b29495a91749a6d3bacd449/original.png"
+        },
+        {
+          "no": 12,
+          "type": "ARRIVAL",
+          "text": "चित्र देखती वह\nमेरी आहट पर मुड़ती है।",
+          "label": "प्रदर्शनी में, उसके पसंदीदा चित्र के सामने",
+          "action_text": "सोयोन के पास खड़े हों"
+        }
+      ],
+      "locale": "hi"
+    },
+    {
+      "character_handle": "lee-seoyeon",
+      "stage_no": 3,
+      "intro_story": "कल रात उसकी आवाज़\nरोज़ से थोड़ी धीमी थी।\n\nउसने कहा, कुछ बात फ़ोन पर अधूरी रह गई।\nआज मिलकर सुनना तय हुआ।",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "कल रात उसकी आवाज़\nरोज़ से थोड़ी धीमी थी।",
+          "presentation": {
+            "title": "आज दिल की बात\nथोड़ी और कहना है।",
+            "relationship": "एक-दूसरे के मन की बात जानना चाहते हैं",
+            "place": "रात की टैरेस पर, जहाँ वह इंतज़ार कर रही है",
+            "time": "रात 11:08",
+            "subtitle": "देर रात, रोज़ से थोड़ी लंबी मुलाक़ात",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "आने के लिए शुक्रिया।"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "उसने कहा, कुछ बात फ़ोन पर अधूरी रह गई।\nआज मिलकर सुनना तय हुआ।"
+        },
+        {
+          "no": 3,
+          "type": "MESSAGE",
+          "text": "आप अभी सोए नहीं?"
+        },
+        {
+          "no": 4,
+          "type": "MESSAGE",
+          "text": "आज बस…\nमिलकर थोड़ा और बात करना चाहती हूँ।"
+        },
+        {
+          "no": 5,
+          "type": "CHOICE",
+          "text": "क्या जवाब दें?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "अभी निकलता हूँ। कुछ हुआ है?",
+              "response": "चिंता की कोई बात नहीं है। मैं इंतज़ार करूँगी।",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "आपसे मिलने का मन था। जल्दी पहुँच जाऊँगा।",
+              "response": "…अभी यह सुनकर अच्छा लगा। आराम से आइए।",
+              "response_type": "MESSAGE"
+            }
+          ]
+        },
+        {
+          "no": 6,
+          "type": "MESSAGE",
+          "text": "आज क्या मैं पहले अपनी बात कह सकती हूँ?\nकुछ बातें संदेश में ठीक से कही नहीं जातीं।"
+        },
+        {
+          "no": 7,
+          "type": "MESSAGE",
+          "text": "टैरेस पर सबसे अंदर वाली सीट है।\nमैं पहले बैठ जाती हूँ।"
+        },
+        {
+          "no": 8,
+          "type": "PHOTO",
+          "text": "आज रोज़ से कुछ ज़्यादा चुपचाप उसने मेरे लिए जगह छोड़ी है।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/9343823186dd4c688b842cab1d2de578/original.png"
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "आज रोज़ से कुछ ज़्यादा चुपचाप\nउसने मेरे लिए जगह छोड़ी है।"
+        },
+        {
+          "no": 10,
+          "type": "MONOLOGUE",
+          "text": "सीट के पास आते ही आज का बदला हुआ माहौल महसूस होता है।"
+        },
+        {
+          "no": 11,
+          "type": "PHOTO",
+          "text": "रात की टैरेस पर इंतज़ार करती उसकी परिचित पीठ।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/1ca241fc6b214a6d8f8218a7888807bf/original.png"
+        },
+        {
+          "no": 12,
+          "type": "MONOLOGUE",
+          "text": "उसकी परिचित पीठ नज़र आती है।\nमेरे कदमों की आवाज़ पर वह धीरे से मुड़ती है।"
+        },
+        {
+          "no": 13,
+          "type": "PHOTO",
+          "text": "सामने बैठते ही वह धीरे-धीरे अपनी बात शुरू करती है।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/4978a5f1f52940f4b78af5e924d7d018/original.png"
+        },
+        {
+          "no": 14,
+          "type": "ARRIVAL",
+          "text": "सामने बैठते ही\nवह धीरे-धीरे अपनी बात शुरू करती है।",
+          "label": "रात की टैरेस पर, बस हम दोनों की जगह",
+          "action_text": "सोयोन के सामने बैठें"
+        }
+      ],
+      "locale": "hi"
+    },
+    {
+      "character_handle": "park-sera",
+      "stage_no": 1,
+      "intro_story": "दोस्त की सुझाई पार्टी।\nयहाँ कोई भी जान-पहचान का नहीं है।\n\nबस माहौल देखकर निकल जाने का इरादा था।\nजब तक उस पर नज़र नहीं पड़ी।",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "दोस्त की सुझाई पार्टी।\nयहाँ कोई भी जान-पहचान का नहीं है।",
+          "presentation": {
+            "title": "सोचा था, बस देखकर\nवापस आना है।",
+            "relationship": "अभी एक-दूसरे का नाम भी नहीं जानते",
+            "place": "अमेरिका में पहली बार आई इस पार्टी में",
+            "time": "रात 9:32",
+            "subtitle": "अमेरिकी दोस्त की सुझाई पार्टी में सेरा से पहली मुलाक़ात",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "ending_line": "अरे? आप कोरियाई समझते हैं न?",
+            "layout": "photo_chat"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "बस माहौल देखकर निकल जाने का इरादा था।\nजब तक उस पर नज़र नहीं पड़ी।"
+        },
+        {
+          "no": 3,
+          "type": "MONOLOGUE",
+          "text": "किसी के बताए बिना ही समझ आ गया।\nवही इस पार्टी की जान है।"
+        },
+        {
+          "no": 4,
+          "type": "PHOTO",
+          "text": "पार्टी के बीच वह चेहरा, जिस पर बार-बार नज़र जाती है।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/4/stage_intro/20170d29ab6f4872ae5c9e03bc7163e1/original.png"
+        },
+        {
+          "no": 5,
+          "type": "MONOLOGUE",
+          "text": "संगीत बदलते ही वह सबको साथ लेकर चल पड़ी।"
+        },
+        {
+          "no": 6,
+          "type": "CHOICE",
+          "text": "किस भावना के साथ आगे बढ़ें?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "थोड़ी देर और रुककर देखें।",
+              "response": "लौटने को मुड़े कदम रुक गए। अजीब तरह से जिज्ञासा और बढ़ गई।",
+              "response_type": "MONOLOGUE"
+            },
+            {
+              "id": "option-2",
+              "text": "नज़र मिले तो पहले मुस्कुरा दें।",
+              "response": "हल्की-सी मुस्कान होंठों पर आई। लगा, वह भी इसी ओर देख रही है।",
+              "response_type": "MONOLOGUE"
+            }
+          ]
+        },
+        {
+          "no": 7,
+          "type": "PHOTO",
+          "text": "उसकी मुस्कान दिखते ही नज़र भी उसी ओर चली जाती है।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/4/stage_intro/758fad2ca3e64219a13a594621d85626/original.png"
+        },
+        {
+          "no": 8,
+          "type": "MONOLOGUE",
+          "text": "उसकी मुस्कान दिखते ही\nनज़र भी उसी ओर चली जाती है।"
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "सोचा था, बस देखकर निकल जाना है। तभी उसने कोरियाई में कुछ कहा।"
+        },
+        {
+          "no": 10,
+          "type": "PHOTO",
+          "text": "लोगों के बीच से निकलकर वह ठीक सामने आकर रुकती है।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/4/stage_intro/ed771c2655404a00aa28d4e60eab216e/original.png"
+        },
+        {
+          "no": 11,
+          "type": "ARRIVAL",
+          "text": "संगीत जैसे एक कदम दूर हो जाता है।\nवह ठीक सामने शरारत से मुस्कुराती है।",
+          "label": "पार्टी में, जहाँ संगीत थोड़ा धीमा है",
+          "action_text": "नज़र मिलाकर नमस्ते कहें"
+        }
+      ],
+      "locale": "hi"
+    },
+    {
+      "character_handle": "park-sera",
+      "stage_no": 2,
+      "intro_story": "फिर मिलने के संदेश के अंत में\nएक पता लिखा था।\n\nनक़्शे पर जो जगह दिखी, वह होटल था।\nमुलाक़ात का पता दोबारा जाँचा।",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "फिर मिलने के संदेश के अंत में\nएक पता लिखा था।",
+          "presentation": {
+            "title": "आज उसके\nअपने संसार में।",
+            "relationship": "एक-दूसरे की दुनिया जानने की चाह",
+            "place": "सेरा के भेजे पते के सामने",
+            "time": "शाम 7:20",
+            "subtitle": "दोबारा मिलने के लिए चुना गया यह होटल आख़िर कैसा है?",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "ढूँढ़ ही लिया। चौंक गए न?"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "नक़्शे पर जो जगह दिखी, वह होटल था।\nमुलाक़ात का पता दोबारा जाँचा।"
+        },
+        {
+          "no": 3,
+          "type": "MESSAGE",
+          "text": "पता मिल गया न? दरवाज़े पर भटक मत जाना, हाहा।"
+        },
+        {
+          "no": 4,
+          "type": "MESSAGE",
+          "text": "मैं पहले ही आ गई हूँ। अंदर आकर बाईं ओर देखना।"
+        },
+        {
+          "no": 5,
+          "type": "CHOICE",
+          "text": "क्या जवाब दें?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "यही जगह है? सोचा था उससे भी ज़्यादा शानदार है।",
+              "response": "हाँ, यही। लेकिन इतना हैरान चेहरा लेकर अंदर मत आना, ठीक है?",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "सेरा जहाँ हो, वह जगह ढूँढ़ ही लूँगा।",
+              "response": "वाह, ऐसी बातें भी आती हैं तुम्हें? जल्दी आओ।",
+              "response_type": "MESSAGE"
+            }
+          ]
+        },
+        {
+          "no": 6,
+          "type": "MESSAGE",
+          "text": "आकर तय कर लेंगे कि क्या पीना है।\nआज तुम्हारी बातें भी सुनने का मन है।"
+        },
+        {
+          "no": 7,
+          "type": "PHOTO",
+          "text": "मेरे आने का इंतज़ार करते हुए वह फ़ोन देखती है।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/4/stage_intro/e7c61765f925419f817eb16f5a7b20f7/original.png"
+        },
+        {
+          "no": 8,
+          "type": "MONOLOGUE",
+          "text": "अंदर कदम रखते ही बाईं ओर नज़र गई।\nफ़ोन देखते हुए वह मेरा इंतज़ार कर रही है।"
+        },
+        {
+          "no": 9,
+          "type": "PHOTO",
+          "text": "शायद यह उसकी अपनी जगह है, इसलिए आज चेहरा थोड़ा और सहज है।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/4/stage_intro/86c859b46544494698bec594b811f3fc/original.png"
+        },
+        {
+          "no": 10,
+          "type": "MONOLOGUE",
+          "text": "शायद यह उसकी अपनी जगह है,\nइसलिए आज चेहरा थोड़ा और सहज है।"
+        },
+        {
+          "no": 11,
+          "type": "PHOTO",
+          "text": "सामने बैठते ही वह थोड़ा आगे झुकती है।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/4/stage_intro/1d8205980fff4f12841b93ecee20c793/original.png"
+        },
+        {
+          "no": 12,
+          "type": "ARRIVAL",
+          "text": "वह उँगली के इशारे से\nख़ाली कुर्सी दिखाती है।",
+          "label": "होटल के लाउंज में, सेरा की रखी हुई सीट",
+          "action_text": "सेरा के सामने बैठें"
+        }
+      ],
+      "locale": "hi"
+    },
+    {
+      "character_handle": "park-sera",
+      "stage_no": 3,
+      "intro_story": "वापसी की तारीख़ बताते समय\nवह पहली बार नहीं मुस्कुराई।\n\nअमेरिका में सेरा की आख़िरी रात।\nइस बार मिलने की बात मेरी ओर से हुई।",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "वापसी की तारीख़ बताते समय\nवह पहली बार नहीं मुस्कुराई।",
+          "presentation": {
+            "title": "कल वह\nदूसरे देश में होगी।",
+            "relationship": "कल आने से पहले मन की बात कहनी है",
+            "place": "उसके जाने से पहले की आख़िरी मुलाक़ात",
+            "time": "रात 10:16",
+            "subtitle": "अमेरिका में आख़िरी रात",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "आ गए तुम।"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "अमेरिका में सेरा की आख़िरी रात।\nइस बार मिलने की बात मेरी ओर से हुई।"
+        },
+        {
+          "no": 3,
+          "type": "MESSAGE",
+          "text": "पता है न, मैं कल लौट रही हूँ?"
+        },
+        {
+          "no": 4,
+          "type": "MESSAGE",
+          "text": "आज रात… मेरे लिए थोड़ा वक़्त निकालोगे?"
+        },
+        {
+          "no": 5,
+          "type": "CHOICE",
+          "text": "क्या जवाब दें?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "आज आख़िर तक तुम्हारे साथ रहूँगा।",
+              "response": "यह बात याद रखूँगी, ठीक? देर मत करना।",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "तुम्हारे लौटने से पहले एक बात ज़रूर कहनी है।",
+              "response": "तो सामने आकर कहना। मुझे भी कुछ कहना है।",
+              "response_type": "MESSAGE"
+            }
+          ]
+        },
+        {
+          "no": 6,
+          "type": "MESSAGE",
+          "text": "सामान सब बाँध लिया है।\nअब बस आज की रात बाकी है।"
+        },
+        {
+          "no": 7,
+          "type": "MESSAGE",
+          "text": "लॉबी में रहूँगी। खिड़की की तरफ़।"
+        },
+        {
+          "no": 8,
+          "type": "PHOTO",
+          "text": "उसके जाने से पहले की आख़िरी मुलाक़ात। लॉबी में उस परिचित चेहरे की तलाश है।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/4/stage_intro/cddda20bfedc4881857a169bdfd4f14b/original.png"
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "गुज़रते लोग उसे पहचान लेते हैं।\nफिर भी वह मुझे छिपाती नहीं है।"
+        },
+        {
+          "no": 10,
+          "type": "PHOTO",
+          "text": "हमेशा बेझिझक रहने वाली वह आज चुपचाप इंतज़ार करती है।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/4/stage_intro/842f3a7db7d34122a398cb948eebf5fa/original.png"
+        },
+        {
+          "no": 11,
+          "type": "MONOLOGUE",
+          "text": "हमेशा बेझिझक रहने वाली वह\nआज चुपचाप इंतज़ार करती है।"
+        },
+        {
+          "no": 12,
+          "type": "PHOTO",
+          "text": "मेरे लिए जगह छोड़कर वह बिना नज़र चुराए आँखों में देखती है।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/4/stage_intro/59e2c79cfab548a8a758414a156eee10/original.png"
+        },
+        {
+          "no": 13,
+          "type": "ARRIVAL",
+          "text": "मुझे देखते ही वह पास बैठने के लिए थोड़ी जगह बनाती है।\nआज बात मज़ाक से शुरू नहीं होती।",
+          "label": "होटल की लॉबी में, जाने से पहले की आख़िरी मुलाक़ात",
+          "action_text": "सेरा के पास बैठें"
+        }
+      ],
+      "locale": "hi"
+    },
+    {
+      "character_handle": "lee-haeun",
+      "stage_no": 1,
+      "intro_story": "ली हाएउन।\nविभाग में ऐसा कोई नहीं, जो यह नाम न जानता हो।\n\nलगा था, हमारी राहें कभी नहीं मिलेंगी।\nआज भी उसी कोने की सीट पर जगह ली।",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "ली हाएउन।\nविभाग में ऐसा कोई नहीं, जो यह नाम न जानता हो।",
+          "presentation": {
+            "title": "लगा था, कभी\nराहें नहीं मिलेंगी।",
+            "relationship": "एक ही विभाग में हैं, लेकिन कभी बात नहीं हुई",
+            "place": "हमेशा वाले कैफ़े की कोने की सीट",
+            "time": "दोपहर 3:24",
+            "subtitle": "विभाग की वह सहपाठी, जिससे कभी बात नहीं हुई",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "ending_line": "सुनिए… आप भी मेरे ही विभाग में हैं न?",
+            "layout": "photo_chat"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "लगा था, हमारी राहें कभी नहीं मिलेंगी।\nआज भी उसी कोने की सीट पर जगह ली।"
+        },
+        {
+          "no": 3,
+          "type": "MONOLOGUE",
+          "text": "आज भी अकेले ही था।\nकम-से-कम अभी कुछ पल पहले तक।"
+        },
+        {
+          "no": 4,
+          "type": "PHOTO",
+          "text": "विभाग में हर कोई यह चेहरा पहचानता है। लगा था, आज भी बस नज़र भर देखना होगा।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/5/stage_intro/10470d065027478aa5cc90cfe825e5f1/original.png"
+        },
+        {
+          "no": 5,
+          "type": "MONOLOGUE",
+          "text": "परिचित चेहरा अंदर आया।\n…वह यहाँ क्यों?"
+        },
+        {
+          "no": 6,
+          "type": "CHOICE",
+          "text": "किस भावना के साथ आगे बढ़ें?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "नज़र किताब की ओर मोड़ लें।",
+              "response": "एक ही पंक्ति दो बार पढ़ी। एक भी शब्द मन में नहीं उतरा।",
+              "response_type": "MONOLOGUE"
+            },
+            {
+              "id": "option-2",
+              "text": "बस एक बार और सिर उठाकर देखें।",
+              "response": "उससे नज़र मिल गई। अब नज़र चुराने में देर हो चुकी थी।",
+              "response_type": "MONOLOGUE"
+            }
+          ]
+        },
+        {
+          "no": 7,
+          "type": "PHOTO",
+          "text": "वह उसी कैफ़े में है। सीट भी पास ही है।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/5/stage_intro/8a0ebcb0f2fe40e89e2bf65a1a7bb870/original.png"
+        },
+        {
+          "no": 8,
+          "type": "MONOLOGUE",
+          "text": "वह उसी कैफ़े में है।\nसीट भी पास ही है।"
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "वह किताब बंद करके उठी। फिर मेरी ओर आने लगी।"
+        },
+        {
+          "no": 10,
+          "type": "PHOTO",
+          "text": "आख़िर हमारी नज़रें मिलीं। वह अपनी मुस्कान थोड़ी छिपाती है।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/5/stage_intro/1f76076eb6274ce885ecb48879375bd0/original.png"
+        },
+        {
+          "no": 11,
+          "type": "ARRIVAL",
+          "text": "पास से उसका चेहरा उम्मीद से ज़्यादा अपनापन लिए हुए है।\nबात वह पहले शुरू करती है।",
+          "label": "कैंपस के कैफ़े में, मेरी मेज़ के पास",
+          "action_text": "पास वाली कुर्सी उसके लिए सरकाएँ"
+        }
+      ],
+      "locale": "hi"
+    },
+    {
+      "character_handle": "lee-haeun",
+      "stage_no": 2,
+      "intro_story": "उस दिन से बातें चल रही हैं।\nपहला संदेश हमेशा उसी का आता है।\n\nआज पाठ्यपुस्तक लेने किताबों की दुकान पर आना हुआ।\nफ़ोन पर फिर वही जाना-पहचाना नाम चमका।",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "उस दिन से बातें चल रही हैं।\nपहला संदेश हमेशा उसी का आता है।",
+          "presentation": {
+            "title": "दूसरी बार यूँ मिलना\nकुछ अलग है।",
+            "relationship": "उसके पहले संदेश की अब आदत हो गई है",
+            "place": "पाठ्यपुस्तक लेने कैंपस की किताबों की दुकान में",
+            "time": "दोपहर 1:12",
+            "subtitle": "किताबों की दुकान में फिर एक संयोग",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "अरे, फिर मिल गए?"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "आज पाठ्यपुस्तक लेने किताबों की दुकान पर आना हुआ।\nफ़ोन पर फिर वही जाना-पहचाना नाम चमका।"
+        },
+        {
+          "no": 3,
+          "type": "MESSAGE",
+          "text": "आज आप कैंपस आएँगे?"
+        },
+        {
+          "no": 4,
+          "type": "MESSAGE",
+          "text": "मैं पाठ्यपुस्तक लेने किताबों की दुकान आई हूँ।\nआपको भी कोई किताब चाहिए?"
+        },
+        {
+          "no": 5,
+          "type": "CHOICE",
+          "text": "क्या जवाब दें?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "मैं भी अभी किताबों की दुकान में ही हूँ।",
+              "response": "सच? अब तो ये संयोग कुछ ज़्यादा ही होने लगे हैं, हाहा।",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "किताब से ज़्यादा किसी से मिलने का मन है।",
+              "response": "…तो अलमारी के पीछे आकर देखिए?",
+              "response_type": "MESSAGE"
+            }
+          ]
+        },
+        {
+          "no": 6,
+          "type": "MESSAGE",
+          "text": "सिर्फ़ किताब चुनकर चले मत जाइएगा।\nआज मैं आपसे कुछ पूछना चाहती हूँ।"
+        },
+        {
+          "no": 7,
+          "type": "PHOTO",
+          "text": "कैंपस की किताबों की दुकान में फिर वही परिचित चेहरा।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/5/stage_intro/d857b1d8e7304212b2185f807ba1f8c1/original.png"
+        },
+        {
+          "no": 8,
+          "type": "MONOLOGUE",
+          "text": "यहाँ विभाग के सब लोग आते-जाते हैं।\nमगर दिल ने सबसे पहले उसे पहचान लिया।"
+        },
+        {
+          "no": 9,
+          "type": "PHOTO",
+          "text": "उसी अलमारी के सामने एक पल को यह भी भूल गया कि कौन-सी किताब चुननी थी।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/5/stage_intro/8e54750bec6c4e01ab20e31e51b2296a/original.png"
+        },
+        {
+          "no": 10,
+          "type": "MONOLOGUE",
+          "text": "उसी अलमारी के सामने एक पल को\nयह भी भूल गया कि कौन-सी किताब चुननी थी।"
+        },
+        {
+          "no": 11,
+          "type": "PHOTO",
+          "text": "किताब देखती वह मेरी आहट पर सिर उठाती है।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/5/stage_intro/88485ad520864211843387be6a82e703/original.png"
+        },
+        {
+          "no": 12,
+          "type": "ARRIVAL",
+          "text": "किताब देखती वह\nमेरी आहट पर सिर उठाती है।",
+          "label": "कैंपस की किताबों की दुकान में, उसी अलमारी के सामने",
+          "action_text": "हाएउन के पास खड़े हों"
+        }
+      ],
+      "locale": "hi"
+    },
+    {
+      "character_handle": "lee-haeun",
+      "stage_no": 3,
+      "intro_story": "आज भी हाएउन को घर तक छोड़ने का दिन है।\n…कम-से-कम ऐसा ही लगा था।\n\nकुछ महीने पहले इस रास्ते की कल्पना भी नहीं थी।\nमिलने से पहले उसने एक बात पूछी।",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "आज भी हाएउन को घर तक छोड़ने का दिन है।\n…कम-से-कम ऐसा ही लगा था।",
+          "presentation": {
+            "title": "लगा था, घर तक छोड़ने\nपर शाम ख़त्म होगी।",
+            "relationship": "अब इस रिश्ते को ‘हम’ कहना चाहते हैं",
+            "place": "हाएउन को घर छोड़ने के रास्ते में",
+            "time": "रात 8:43",
+            "subtitle": "पहले से सजाई गई दो लोगों की जगह",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "अंदर आइए। …हैरान हो गए न?"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "कुछ महीने पहले इस रास्ते की कल्पना भी नहीं थी।\nमिलने से पहले उसने एक बात पूछी।"
+        },
+        {
+          "no": 3,
+          "type": "MESSAGE",
+          "text": "आज थोड़ा और देर से घर जाएँ तो चलेगा?"
+        },
+        {
+          "no": 4,
+          "type": "MESSAGE",
+          "text": "दरअसल… मैंने पहले से कुछ तैयार रखा है।"
+        },
+        {
+          "no": 5,
+          "type": "CHOICE",
+          "text": "क्या जवाब दें?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "आज सब हाएउन पर छोड़ता हूँ।",
+              "response": "मैं यही सुनना चाहती थी। आज बस मेरे साथ आइए।",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "मेरा भी आज बस यूँ ही विदा लेने का मन नहीं है।",
+              "response": "अच्छा हुआ। डर था, कहीं सिर्फ़ मैं ही ऐसा न सोच रही होऊँ।",
+              "response_type": "MESSAGE"
+            }
+          ]
+        },
+        {
+          "no": 6,
+          "type": "MESSAGE",
+          "text": "घर के दरवाज़े तक आकर लौट मत जाइएगा।\nआज अंदर बैठकर थोड़ा और बात करते हैं।"
+        },
+        {
+          "no": 7,
+          "type": "PHOTO",
+          "text": "घर तक छोड़ने का रास्ता। आज बात यहाँ ख़त्म नहीं होने वाली थी।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/5/stage_intro/b2bf07bef602455aa4431974e3ddbe7c/original.png"
+        },
+        {
+          "no": 8,
+          "type": "MONOLOGUE",
+          "text": "घर तक छोड़ने का रास्ता।\nआज बात यहाँ ख़त्म नहीं होने वाली थी।"
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "दरवाज़े पर उसने मुड़कर देखा।\nआज उसने अलविदा नहीं कहा।"
+        },
+        {
+          "no": 10,
+          "type": "PHOTO",
+          "text": "वह दरवाज़ा खोलकर पहले अंदर जाती है।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/5/stage_intro/5f44ed69195b46f9ab72c3ee47401b29/original.png"
+        },
+        {
+          "no": 11,
+          "type": "MONOLOGUE",
+          "text": "वह दरवाज़ा खोलकर\nपहले अंदर जाती है।"
+        },
+        {
+          "no": 12,
+          "type": "PHOTO",
+          "text": "पहले से तैयार दो सीटें। मेरे लिए रखी सीट पर जगह ली।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/5/stage_intro/fc7127f0ad364f2591d015d57e1c2d74/original.png"
+        },
+        {
+          "no": 13,
+          "type": "ARRIVAL",
+          "text": "पहले से तैयार दो सीटें।\nवह धीरे से मेरा हाथ खींचती है।",
+          "label": "हाएउन के घर में, दो लोगों के लिए सजी मेज़",
+          "action_text": "अपने लिए रखी सीट पर बैठें"
+        }
+      ],
+      "locale": "hi"
+    },
+    {
+      "character_handle": "han-somin",
+      "stage_no": 1,
+      "intro_story": "आज किसी अजनबी से फ़ोन नंबर पूछना होगा।\n…ऐसा होगा, यह सोचा भी नहीं था।\n\nएक बार देखा, फिर दोबारा।\nकोई था, जिस पर बार-बार नज़र जाती थी।",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "आज किसी अजनबी से फ़ोन नंबर पूछना होगा।\n…ऐसा होगा, यह सोचा भी नहीं था।",
+          "presentation": {
+            "title": "बात शुरू करने के बहाने\nएक-एक करके गिनता हूँ।",
+            "relationship": "अभी एक-दूसरे का नाम भी नहीं जानते",
+            "place": "दोपहर में यूँ ही आए इस कैफ़े में",
+            "time": "शाम 4:18",
+            "subtitle": "पहली बार दिखी उस लड़की से नंबर पूछने की हिम्मत",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "ending_line": "क्या? मेरा? फ़ोन नंबर? हँसी रोकना मुश्किल है!",
+            "layout": "photo_chat"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "एक बार देखा, फिर दोबारा।\nकोई था, जिस पर बार-बार नज़र जाती थी।"
+        },
+        {
+          "no": 3,
+          "type": "MONOLOGUE",
+          "text": "संगीत की नोटेशन वाला बैग।\nक्या वह किसी बैंड में है?"
+        },
+        {
+          "no": 4,
+          "type": "PHOTO",
+          "text": "पहली बार दिखी है, फिर भी पास वाली सीट पर नज़र जाती रहती है।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/7bba83b6d254472eb7dfb69a8e331c20/original.png"
+        },
+        {
+          "no": 5,
+          "type": "MONOLOGUE",
+          "text": "किसी अनजान से फ़ोन नंबर\nकभी नहीं पूछा है।"
+        },
+        {
+          "no": 6,
+          "type": "CHOICE",
+          "text": "किस भावना के साथ आगे बढ़ें?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "संगीत की बात से शुरुआत करें।",
+              "response": "सच में जानना है कि वह कैसा संगीत बनाती है। क्या इतना काफ़ी नहीं?",
+              "response_type": "MONOLOGUE"
+            },
+            {
+              "id": "option-2",
+              "text": "सीधे कह दें कि वह नज़र में बस गई।",
+              "response": "कोई बनावटी बहाना खोजने का इरादा छोड़ दिया।",
+              "response_type": "MONOLOGUE"
+            }
+          ]
+        },
+        {
+          "no": 7,
+          "type": "PHOTO",
+          "text": "बात शुरू करने का बहाना सोचते हुए वह एक पल के लिए मुस्कुराई।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/1b178f247d904d809f0179abda08f8d8/original.png"
+        },
+        {
+          "no": 8,
+          "type": "MONOLOGUE",
+          "text": "बात शुरू करने का बहाना सोचते हुए\nवह एक पल के लिए मुस्कुराई।"
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "बात करने के बहाने से ज़्यादा, बात न कर पाने के अफ़सोस का डर बढ़ गया।"
+        },
+        {
+          "no": 10,
+          "type": "PHOTO",
+          "text": "मेज़ के सामने कदम रुक गए। उसने सिर उठाया और नज़रें मिल गईं।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/3c1cb82ac3a4482da98def99a59be814/original.png"
+        },
+        {
+          "no": 11,
+          "type": "ARRIVAL",
+          "text": "मेज़ के सामने कदम रुक गए।\nउसने सिर उठाया और नज़रें मिल गईं।",
+          "label": "कैफ़े में, उसकी मेज़ के सामने",
+          "action_text": "हिम्मत करके बात शुरू करें"
+        }
+      ],
+      "locale": "hi"
+    },
+    {
+      "character_handle": "han-somin",
+      "stage_no": 2,
+      "intro_story": "हिम्मत करके उसका नंबर पूछे एक हफ़्ता हो गया।\nआज पहली बार अकेले मिलना है।\n\nसोमिन को कुछ अच्छा लगे तो वह उसी पल कह देती है।\nमुझे भी अच्छा लगता है। बस मेरा अंदाज़ थोड़ा शांत है।",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "हिम्मत करके उसका नंबर पूछे एक हफ़्ता हो गया।\nआज पहली बार अकेले मिलना है।",
+          "presentation": {
+            "title": "मुझे भी अच्छा लगता है,\nबस मेरा दिल चुप रहता है।",
+            "relationship": "पहली डेट में अभी थोड़ी झिझक है",
+            "place": "पार्क में, पहली बार सिर्फ़ हम दोनों की मुलाक़ात",
+            "time": "शाम 5:35",
+            "subtitle": "पहली डेट पर दोनों के उत्साह का अलग अंदाज़",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "…क्या सिर्फ़ मैं ही इतनी खुश हूँ?"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "सोमिन को कुछ अच्छा लगे तो वह उसी पल कह देती है।\nमुझे भी अच्छा लगता है। बस मेरा अंदाज़ थोड़ा शांत है।"
+        },
+        {
+          "no": 3,
+          "type": "MESSAGE",
+          "text": "आज की मुलाक़ात याद है न? मैं तो निकल भी गई!"
+        },
+        {
+          "no": 4,
+          "type": "MESSAGE",
+          "text": "सिर्फ़ मैं ही इतनी खुश होऊँ तो थोड़ा अजीब लगेगा, हाहा।"
+        },
+        {
+          "no": 5,
+          "type": "CHOICE",
+          "text": "क्या जवाब दें?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "मैं भी खुश हूँ। बस जताना ठीक से नहीं आता।",
+              "response": "सच? तो आज चेहरे से ही सही, ज़रा दिखा देना!",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "आज मिलेंगे तो समझ जाओगी। ज़रा इंतज़ार करो।",
+              "response": "वाह, इसे सुनकर उम्मीद लगा सकती हूँ न? याद रखूँगी!",
+              "response_type": "MESSAGE"
+            }
+          ]
+        },
+        {
+          "no": 6,
+          "type": "MESSAGE",
+          "text": "आते ही पहले मेरे पास बैठना।\nआज थोड़ा पास से बातें करने का मन है।"
+        },
+        {
+          "no": 7,
+          "type": "MESSAGE",
+          "text": "बड़े पेड़ के नीचे चटाई बिछा दी है!\nजल्दी आओ, हाहा।"
+        },
+        {
+          "no": 8,
+          "type": "PHOTO",
+          "text": "पार्क की छाँव में वह जगह, जहाँ वह पहले आकर इंतज़ार कर रही थी।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/e0320cddc5b140d0ac3d9e8f0f3e00d1/original.png"
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "पार्क की छाँव में वह जगह,\nजहाँ वह पहले आकर इंतज़ार कर रही थी।"
+        },
+        {
+          "no": 10,
+          "type": "PHOTO",
+          "text": "दूर से भी दिख जाए, इसलिए सोमिन हाथ खूब ऊँचा उठाकर हिलाती है।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/cd739e105dd642a89bf8167c47e554cc/original.png"
+        },
+        {
+          "no": 11,
+          "type": "MONOLOGUE",
+          "text": "दूर से भी दिख जाए, इसलिए\nसोमिन हाथ खूब ऊँचा उठाकर हिलाती है।"
+        },
+        {
+          "no": 12,
+          "type": "MONOLOGUE",
+          "text": "उसकी मुस्कान वैसी ही है।\nलेकिन उसके पीछे वह मेरे चेहरे को भी पढ़ती है।"
+        },
+        {
+          "no": 13,
+          "type": "PHOTO",
+          "text": "पास बैठते ही वह मेरे चेहरे का भाव देखती है।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/b03b685346324b0081e03c17d8ac7c8a/original.png"
+        },
+        {
+          "no": 14,
+          "type": "ARRIVAL",
+          "text": "उसके पास जगह ली।\nअब अपने चेहरे के भाव भी छिपाने नहीं हैं।",
+          "label": "पार्क में, छाँव के नीचे बिछी चटाई पर",
+          "action_text": "सोमिन के पास बैठें"
+        }
+      ],
+      "locale": "hi"
+    },
+    {
+      "character_handle": "han-somin",
+      "stage_no": 3,
+      "intro_story": "आज सोमिन ने जहाँ बुलाया,\nवह न रिहर्सल रूम था, न कैफ़े।\n\nसंगीत कार्यक्रम की जगह?\nआज किसी कार्यक्रम की बात तो नहीं सुनी थी।",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "आज सोमिन ने जहाँ बुलाया,\nवह न रिहर्सल रूम था, न कैफ़े।",
+          "presentation": {
+            "title": "आज के कार्यक्रम में\nसिर्फ़ एक दर्शक था, मैं।",
+            "relationship": "गीत से पहले दिल की बात सुननी है",
+            "place": "सोमिन के बताए संगीत स्थल के सामने",
+            "time": "रात 8:06",
+            "subtitle": "सिर्फ़ एक दर्शक के लिए उसका अपना संगीत कार्यक्रम",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "…कैसा लगा?"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "संगीत कार्यक्रम की जगह?\nआज किसी कार्यक्रम की बात तो नहीं सुनी थी।"
+        },
+        {
+          "no": 3,
+          "type": "MESSAGE",
+          "text": "आज शाम खाली रखी है न? मेरे भेजे पते पर आ जाना।"
+        },
+        {
+          "no": 4,
+          "type": "MESSAGE",
+          "text": "क्या बात है… आओगे तो पता चलेगा। बस तुम।"
+        },
+        {
+          "no": 5,
+          "type": "CHOICE",
+          "text": "क्या जवाब दें?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "मेरी सीट सबसे आगे रखना।",
+              "response": "पहले ही रख दी है। आज बस वही एक सीट काफ़ी है।",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "आज पूरा ध्यान लगाकर सुनूँगा। सब कुछ।",
+              "response": "…यह सुनकर अचानक घबराहट होने लगी। जल्दी आओ।",
+              "response_type": "MESSAGE"
+            }
+          ]
+        },
+        {
+          "no": 6,
+          "type": "MESSAGE",
+          "text": "गीत ख़त्म हो जाए तो\nमुझे सच-सच बताना।"
+        },
+        {
+          "no": 7,
+          "type": "MESSAGE",
+          "text": "अंदर आकर सबसे आगे बैठना।\nबत्ती बुझते ही शुरू करूँगी।"
+        },
+        {
+          "no": 8,
+          "type": "PHOTO",
+          "text": "मंच पर रोशनी है। आज बस मैं ही दर्शक हूँ।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/c46d46fb37e74282babd29b03ee8b257/original.png"
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "मंच पर रोशनी है।\nआज बस मैं ही दर्शक हूँ।"
+        },
+        {
+          "no": 10,
+          "type": "PHOTO",
+          "text": "मेरे लिए गाया गीत धीरे से आख़िरी सीट तक पहुँचता है।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/d3b398bb6f744fdeab80fd524c0efe9e/original.png"
+        },
+        {
+          "no": 11,
+          "type": "MONOLOGUE",
+          "text": "मेरे लिए गाया गीत\nधीरे से आख़िरी सीट तक पहुँचता है।"
+        },
+        {
+          "no": 12,
+          "type": "MONOLOGUE",
+          "text": "सैकड़ों के सामने न घबराने वाली वह\nआज एक के सामने घबरा रही है।"
+        },
+        {
+          "no": 13,
+          "type": "PHOTO",
+          "text": "गीत ख़त्म करके वह मंच से उतरती है और मेरे सामने बैठती है।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/8a1a6afe8e9946589e48a1542d6b9e89/original.png"
+        },
+        {
+          "no": 14,
+          "type": "ARRIVAL",
+          "text": "आख़िरी सुर धीरे से खो जाता है।\nवह मंच से उतरकर मेरे सामने बैठती है।",
+          "label": "छोटे संगीत हॉल में, सबसे आगे रखी सीट",
+          "action_text": "गीत ख़त्म कर चुकी सोमिन के सामने बैठें"
+        }
+      ],
+      "locale": "hi"
+    },
+    {
+      "character_handle": "seo-jian",
+      "stage_no": 1,
+      "intro_story": "विभाग की सहपाठी।\nबात बस समूह के असाइनमेंट में ही हुई है।\n\nअसाइनमेंट के लिए लाइब्रेरी आना हुआ।\nपास वाली सीट पर परिचित चेहरे ने सिर उठाया।",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "विभाग की सहपाठी।\nबात बस समूह के असाइनमेंट में ही हुई है।",
+          "presentation": {
+            "title": "उसकी ख़ामोशी में\nअजीब-सा सुकून था।",
+            "relationship": "सहपाठी, जिससे बस समूह के असाइनमेंट में बात हुई",
+            "place": "असाइनमेंट के लिए कैंपस की लाइब्रेरी में",
+            "time": "शाम 4:02",
+            "subtitle": "लाइब्रेरी में पहली बार पास-पास बैठने का दिन",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "ending_line": "अच्छा, याद आया। आप कल भी आएँगे?",
+            "layout": "photo_chat"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "असाइनमेंट के लिए लाइब्रेरी आना हुआ।\nपास वाली सीट पर परिचित चेहरे ने सिर उठाया।"
+        },
+        {
+          "no": 3,
+          "type": "PHOTO",
+          "text": "लाइब्रेरी में पहले पहचान लेने वाली विभाग की सहपाठी।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/8/stage_intro/c00203f4f1c8450ba74da0be97370bcc/original.png"
+        },
+        {
+          "no": 4,
+          "type": "MONOLOGUE",
+          "text": "नोट्स पलटने की आवाज़,\nकलम रखे जाने की धीमी आहट।"
+        },
+        {
+          "no": 5,
+          "type": "MONOLOGUE",
+          "text": "बिना बात किए भी अटपटा नहीं लगा।\nऐसी ख़ामोशी पहली बार मिली थी।"
+        },
+        {
+          "no": 6,
+          "type": "CHOICE",
+          "text": "किस भावना के साथ आगे बढ़ें?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "पूछें कि असाइनमेंट साथ करें?",
+              "response": "पढ़ाई के बहाने ही सही, कुछ देर और उसी जगह रहना था।",
+              "response_type": "MONOLOGUE"
+            },
+            {
+              "id": "option-2",
+              "text": "अगला पन्ना पलटने का चुपचाप इंतज़ार करें।",
+              "response": "कोई जल्दी नहीं की। वह भी उसी रफ़्तार से पन्ने पलटती रही।",
+              "response_type": "MONOLOGUE"
+            }
+          ]
+        },
+        {
+          "no": 7,
+          "type": "PHOTO",
+          "text": "पास-पास बैठकर पलटते पन्ने। बात न हो तब भी अटपटा नहीं लगता।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/8/stage_intro/19478cad6b5b4e1a863f677b4311f34b/original.png"
+        },
+        {
+          "no": 8,
+          "type": "MONOLOGUE",
+          "text": "पास-पास बैठकर पलटते पन्ने।\nबात न हो तब भी अटपटा नहीं लगता।"
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "पढ़ाई ख़त्म होने लगी तो उसने पूछा, क्या कल भी आना होगा?"
+        },
+        {
+          "no": 10,
+          "type": "PHOTO",
+          "text": "किताब बंद करके वह चुपचाप मेरी ओर देखती है।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/8/stage_intro/8d7458137ecf41e2a9fe2cea56a68598/original.png"
+        },
+        {
+          "no": 11,
+          "type": "ARRIVAL",
+          "text": "किताब बंद करता उसका हाथ रुक जाता है।\nवह मुड़कर धीमे से बात करती है।",
+          "label": "लाइब्रेरी में, पास-पास की दो सीटें",
+          "action_text": "जियान की ओर मुड़ें"
+        }
+      ],
+      "locale": "hi"
+    },
+    {
+      "character_handle": "seo-jian",
+      "stage_no": 2,
+      "intro_story": "कब हमारी सीटें और पढ़ाई ख़त्म करने का वक़्त\nएक हो गए, पता ही नहीं चला।\n\nएक ही ट्रेन के इंतज़ार में कुछ मिनट।\nआज पढ़ाई के अलावा कुछ और कहना है।",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "कब हमारी सीटें और पढ़ाई ख़त्म करने का वक़्त\nएक हो गए, पता ही नहीं चला।",
+          "presentation": {
+            "title": "दिन के सबसे\nछोटे कुछ मिनट।",
+            "relationship": "पढ़ाई ख़त्म करने का वक़्त भी मिलाने लगे हैं",
+            "place": "साथ पढ़ाई ख़त्म करके नीचे जाने के रास्ते में",
+            "time": "रात 8:12",
+            "subtitle": "एक ही ट्रेन के इंतज़ार के छोटे-से पल",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "…कुछ कहना है न?"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "एक ही ट्रेन के इंतज़ार में कुछ मिनट।\nआज पढ़ाई के अलावा कुछ और कहना है।"
+        },
+        {
+          "no": 3,
+          "type": "MESSAGE",
+          "text": "आज भी साथ नीचे चलेंगे?"
+        },
+        {
+          "no": 4,
+          "type": "MESSAGE",
+          "text": "मैं पहले सामान समेटती हूँ। आप आराम से काम पूरा कीजिए।"
+        },
+        {
+          "no": 5,
+          "type": "CHOICE",
+          "text": "क्या जवाब दें?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "आज रास्ते में आपसे कुछ कहना है।",
+              "response": "…ज़रा जानने का मन है कि क्या बात होगी।",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "आज भी आपके साथ जाने का मन था।",
+              "response": "मेरा भी। ख़त्म करने का वक़्त यूँ ही नहीं मिलाया था।",
+              "response_type": "MESSAGE"
+            }
+          ]
+        },
+        {
+          "no": 6,
+          "type": "MESSAGE",
+          "text": "आज किताबों के अलावा भी बात कर सकते हैं।\nइंतज़ार करते हुए सुनूँगी।"
+        },
+        {
+          "no": 7,
+          "type": "MESSAGE",
+          "text": "मैं पहले नीचे पहुँचती हूँ।\nप्लैटफ़ॉर्म नंबर 2 पर।"
+        },
+        {
+          "no": 8,
+          "type": "PHOTO",
+          "text": "पढ़ाई ख़त्म करके आज भी एक ही दिशा में नीचे जाते हैं।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/8/stage_intro/7c475169c91b45a282fa764399236c01/original.png"
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "पढ़ाई ख़त्म करके\nआज भी एक ही दिशा में नीचे जाते हैं।"
+        },
+        {
+          "no": 10,
+          "type": "PHOTO",
+          "text": "प्लैटफ़ॉर्म तक छोटा-सा रास्ता। कदम भी अब एक ही चाल में पड़ते हैं।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/8/stage_intro/51230916674f4d24aeb5d4fdc54cb808/original.png"
+        },
+        {
+          "no": 11,
+          "type": "MONOLOGUE",
+          "text": "प्लैटफ़ॉर्म तक छोटा-सा रास्ता।\nकदम भी अब एक ही चाल में पड़ते हैं।"
+        },
+        {
+          "no": 12,
+          "type": "MONOLOGUE",
+          "text": "ट्रेन के आने की सूचना दिखती है।\nअभी कुछ मिनट बाकी हैं।"
+        },
+        {
+          "no": 13,
+          "type": "PHOTO",
+          "text": "एक ही ट्रेन के इंतज़ार में वह मेरी बात का इंतज़ार करती है।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/8/stage_intro/8bc9cc3eeb10467db1621cf1d575732d/original.png"
+        },
+        {
+          "no": 14,
+          "type": "ARRIVAL",
+          "text": "एक ही ट्रेन के इंतज़ार में\nवह मेरी ओर मुड़ती है।",
+          "label": "मेट्रो के प्लैटफ़ॉर्म पर, एक ही ट्रेन के इंतज़ार में",
+          "action_text": "ट्रेन आने से पहले अपनी बात कहें"
+        }
+      ],
+      "locale": "hi"
+    },
+    {
+      "character_handle": "seo-jian",
+      "stage_no": 3,
+      "intro_story": "उसके प्लानर में आज पहली बार\nडेट लिखी थी।\n\nउसने खुलने का समय ग़लत देख लिया था।\nआज योजना की जगह साथ टहलना तय हुआ।",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "उसके प्लानर में आज पहली बार\nडेट लिखी थी।",
+          "presentation": {
+            "title": "योजना बिगड़ गई,\nफिर भी अच्छा लगा।",
+            "relationship": "आज पढ़ाई के अलावा किसी और वजह से मिले हैं",
+            "place": "वह दिन, जिसे पहली बार डेट कहा",
+            "time": "शाम 6:28",
+            "subtitle": "पहली डेट के अंत में फिर सिर्फ़ सहपाठी बनना नहीं चाहते",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "मैं… पहली बार किसी लड़के के साथ इस तरह पूरा दिन बिता रही हूँ।"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "उसने खुलने का समय ग़लत देख लिया था।\nआज योजना की जगह साथ टहलना तय हुआ।"
+        },
+        {
+          "no": 3,
+          "type": "MESSAGE",
+          "text": "माफ़ कीजिए… मैंने खुलने का समय ग़लत देख लिया।"
+        },
+        {
+          "no": 4,
+          "type": "MESSAGE",
+          "text": "जहाँ जाना था, वहाँ शायद नहीं जा पाएँगे।\nफिर भी आज मिलना आपको ठीक लगेगा?"
+        },
+        {
+          "no": 5,
+          "type": "CHOICE",
+          "text": "क्या जवाब दें?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "आप साथ हों तो कोई भी जगह ठीक है।",
+              "response": "यह सुनकर थोड़ा चैन मिला।",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "बिना किसी योजना के टहलना भी अच्छा है।",
+              "response": "तो आज… मैं भी अपना प्लानर बंद करके देखती हूँ।",
+              "response_type": "MESSAGE"
+            }
+          ]
+        },
+        {
+          "no": 6,
+          "type": "MESSAGE",
+          "text": "तो स्टेशन के सामने फूलों की दुकान पर मिलते हैं।\nमैं पहले पहुँच जाऊँगी।"
+        },
+        {
+          "no": 7,
+          "type": "PHOTO",
+          "text": "पहली बार डेट कहा गया यह दिन, जिसमें अभी थोड़ी झिझक है।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/8/stage_intro/fd9572a6711c454e94f5c328f746cedc/original.png"
+        },
+        {
+          "no": 8,
+          "type": "MONOLOGUE",
+          "text": "पहली बार डेट कहा गया यह दिन,\nजिसमें अभी थोड़ी झिझक है।"
+        },
+        {
+          "no": 9,
+          "type": "PHOTO",
+          "text": "प्लानर की जगह साथ टहलने का चुना रास्ता। अजीब तरह से अच्छा लगा।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/8/stage_intro/4e49452a986c4d1eac7345a0037eb8e8/original.png"
+        },
+        {
+          "no": 10,
+          "type": "MONOLOGUE",
+          "text": "प्लानर की जगह साथ टहलने का चुना रास्ता।\nअजीब तरह से अच्छा लगा।"
+        },
+        {
+          "no": 11,
+          "type": "MONOLOGUE",
+          "text": "घर जाने के लिए अलग होने वाला मोड़ पास आ रहा है।\nसोमवार को फिर सिर्फ़ सहपाठी बनकर मिलना नहीं था।"
+        },
+        {
+          "no": 12,
+          "type": "MONOLOGUE",
+          "text": "“घर जाने से पहले, थोड़ा और साथ चलेंगे?”\nउसने झिझकते हुए पूछा।"
+        },
+        {
+          "no": 13,
+          "type": "PHOTO",
+          "text": "गली के आख़िरी मोड़ पर वह मुड़कर देखती है। अभी विदा लेने का मन नहीं है।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/8/stage_intro/d445e63dff5d4ae2a0527d04f17f44d3/original.png"
+        },
+        {
+          "no": 14,
+          "type": "ARRIVAL",
+          "text": "गली के आख़िरी मोड़ पर वह मुड़कर देखती है।\nअभी विदा लेने का मन नहीं है।",
+          "label": "डेट के अंत में, घर जाने को अलग होती गली",
+          "action_text": "रास्ते अलग होने से पहले जियान की ओर मुड़ें"
+        }
+      ],
+      "locale": "hi"
+    },
+    {
+      "character_handle": "yoon-chaerin",
+      "stage_no": 1,
+      "photos_pending": true,
+      "intro_story": "पहली बार फ़ैन साइनिंग के लिए चयन हुआ है। हाथ में पकड़े ऐल्बम का कोना बार-बार पसीने से फिसलता है।\n\nनाम की चिपकने वाली पर्ची लगाकर कतार के साथ अगली सीट पर जगह ली। अब ग्युरी की बारी है।",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "पहली बार फ़ैन साइनिंग के लिए चयन हुआ है। हाथ में पकड़े ऐल्बम का कोना बार-बार पसीने से फिसलता है।",
+          "presentation": {
+            "title": "एक ऑटोग्राफ़ के बीच\nपहली बार मेरा नाम पुकारा गया।",
+            "relationship": "आइडल और पहली बार आया प्रशंसक",
+            "place": "मिनी ऐल्बम की फ़ैन साइनिंग में",
+            "time": "दोपहर 3:20",
+            "subtitle": "पहली बार मिली फ़ैन साइनिंग में जगह, ग्युरी की मेज़ के सामने",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "आज पहली बार आए हैं न? नाम की पर्ची पर आपकी लिखावट बहुत काँप रही थी।"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "नाम की चिपकने वाली पर्ची लगाकर कतार के साथ अगली सीट पर जगह ली। अब ग्युरी की बारी है।"
+        },
+        {
+          "no": 3,
+          "type": "MONOLOGUE",
+          "text": "वह चेहरा, जिसे बस स्क्रीन पर देखा था,\nआज एक मेज़ के उस पार है।"
+        },
+        {
+          "no": 4,
+          "type": "MONOLOGUE",
+          "text": "रात भर तीन बातें तैयार की थीं,\nमगर पहली ही बात याद नहीं रही।"
+        },
+        {
+          "no": 5,
+          "type": "MONOLOGUE",
+          "text": "सीट बदलकर बैठते ही\nकलम का ढक्कन बंद करती वह सिर उठाती है।"
+        },
+        {
+          "no": 6,
+          "type": "CHOICE",
+          "text": "किस भावना से अपनी बात शुरू करें?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "तैयार की हुई बात साफ़-साफ़ पूरी कहें।",
+              "response": "काँपती आवाज़ में भी तैयार की बात पूरी कही। उसने कलम रख दी और पर्ची पर लिखा मेरा नाम ज़ोर से पढ़ा।",
+              "response_type": "MONOLOGUE"
+            },
+            {
+              "id": "option-2",
+              "text": "सच कहें कि पहली बार आने से बहुत घबराहट हो रही है।",
+              "response": "अनुभवी होने का दिखावा नहीं किया। वह हल्का मुस्कुराई और बोली, यह राज़ है कि साइनिंग वाले दिन उसे भी घबराहट होती है।",
+              "response_type": "MONOLOGUE"
+            }
+          ]
+        },
+        {
+          "no": 7,
+          "type": "MONOLOGUE",
+          "text": "मंच पर खड़ी होने वाली और उसके सामने पहली बार बैठने वाला,\nशायद दोनों ही उतना घबराते हैं।"
+        },
+        {
+          "no": 8,
+          "type": "MONOLOGUE",
+          "text": "वह ऐल्बम अपनी ओर खींचती है।\nआयोजक समय ख़त्म होने की बात कहें, उससे पहले थोड़ा बात करें।"
+        },
+        {
+          "no": 9,
+          "type": "ARRIVAL",
+          "text": "कुछ पल के लिए कार्यक्रम का शोर दूर हो जाता है।\nग्युरी ऐल्बम के बजाय मेरी ओर देखती है।",
+          "label": "फ़ैन साइनिंग में, ग्युरी की ऑटोग्राफ़ वाली मेज़ के सामने",
+          "action_text": "ग्युरी के सामने बैठकर नमस्ते कहें"
+        }
+      ],
+      "locale": "hi"
+    },
+    {
+      "character_handle": "yoon-chaerin",
+      "stage_no": 2,
+      "photos_pending": true,
+      "intro_story": "दूसरी साइनिंग। ग्युरी ने पर्ची देखे बिना मेरा नाम पुकारा।\n\nघर आकर ऐल्बम खोला तो ऑटोग्राफ़ के नीचे छोटे अक्षरों में उसका अकाउंट लिखा था। कई दिन झिझकने के बाद नमस्ते भेजा, और आज जवाब आया।",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "दूसरी साइनिंग। ग्युरी ने पर्ची देखे बिना मेरा नाम पुकारा।",
+          "presentation": {
+            "title": "ऑटोग्राफ़ के पास लिखे शब्द,\nरात ग्यारह बजे की मुलाक़ात।",
+            "relationship": "चुपके से रात को साथ टहलने का वादा",
+            "place": "उसका काम ख़त्म होने के बाद रात की गली में",
+            "time": "रात 11:04",
+            "subtitle": "ऐल्बम के भीतर लिखे नोट से शुरू हुई पहली मुलाक़ात",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "आप सच में आ गए। …यहाँ कोई समय ख़त्म होने को नहीं कहेगा, तो आराम से चलते हैं।"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "घर आकर ऐल्बम खोला तो ऑटोग्राफ़ के नीचे छोटे अक्षरों में उसका अकाउंट लिखा था। कई दिन झिझकने के बाद नमस्ते भेजा, और आज जवाब आया।"
+        },
+        {
+          "no": 3,
+          "type": "MESSAGE",
+          "text": "अभी काम ख़त्म हुआ है। आपको रात में टहलना पसंद है?"
+        },
+        {
+          "no": 4,
+          "type": "MESSAGE",
+          "text": "एक गली जानती हूँ जहाँ कोई नहीं होता। आज साइनिंग में नहीं, बस आपके साथ टहलना चाहती हूँ।"
+        },
+        {
+          "no": 5,
+          "type": "CHOICE",
+          "text": "क्या जवाब दें?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "ज़रूर। अभी निकलता हूँ।",
+              "response": "सच? तो मैं टोपी पहनकर निकलूँगी। पहचानना मत भूलिएगा।",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "मेरा भी साइनिंग के अलावा कहीं और मिलने का मन था।",
+              "response": "…यह सुनना चाहती थी, इसीलिए लिखा था। किसी को पता नहीं चलना चाहिए, मगर अच्छा लग रहा है।",
+              "response_type": "MESSAGE"
+            }
+          ]
+        },
+        {
+          "no": 6,
+          "type": "MESSAGE",
+          "text": "कन्वीनियंस स्टोर के आगे दूसरी स्ट्रीट लाइट के नीचे। टोपी पहने जो होगी, वह मैं हूँ।"
+        },
+        {
+          "no": 7,
+          "type": "MESSAGE",
+          "text": "एहतियात के लिए… मैं इस तरह आई हूँ।"
+        },
+        {
+          "no": 8,
+          "type": "MONOLOGUE",
+          "text": "यह पहली मुलाक़ात है जिसमें न कतार में लगना है,\nन समय गिनना है।"
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "कन्वीनियंस स्टोर के आगे दूसरी स्ट्रीट लाइट।\nटोपी नीचे खींचे हुए कोई फ़ोन देख रही है।"
+        },
+        {
+          "no": 10,
+          "type": "ARRIVAL",
+          "text": "स्ट्रीट लाइट के नीचे\nग्युरी मास्क उतारकर हल्के से हाथ हिलाती है।",
+          "label": "रिहायशी गली में, जलती स्ट्रीट लाइट के नीचे",
+          "action_text": "ग्युरी के पास खड़े होकर साथ चलें"
+        }
+      ],
+      "locale": "hi"
+    },
+    {
+      "character_handle": "yoon-chaerin",
+      "stage_no": 3,
+      "photos_pending": true,
+      "intro_story": "रात को टहलना कुछ बार और हुआ। जिस दिन उसका काम ख़त्म होता, पहला संदेश उसी का आता।\n\nउस हफ़्ते की रात, जब प्रचार कार्यक्रम ख़त्म हुए। आज गली के बजाय कोई और पता आया।",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "रात को टहलना कुछ बार और हुआ। जिस दिन उसका काम ख़त्म होता, पहला संदेश उसी का आता।",
+          "presentation": {
+            "title": "एक दर्शक,\nरोशनी वाला रिहर्सल रूम।",
+            "relationship": "अपना वह रूप दिखाना चाहती है, जो किसी ने नहीं देखा",
+            "place": "ग्युरी का अलग से किराए पर लिया रिहर्सल रूम",
+            "time": "रात 10:40",
+            "subtitle": "वह रात, जब ग्युरी ने पहली बार रिहर्सल रूम में बुलाया",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "आ गए? अभी जो देखा, उसे देखने वाले तुम पहले हो।"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "उस हफ़्ते की रात, जब प्रचार कार्यक्रम ख़त्म हुए। आज गली के बजाय कोई और पता आया।"
+        },
+        {
+          "no": 3,
+          "type": "MESSAGE",
+          "text": "आज टहलने के बजाय यहाँ आओगे? एजेंसी का नहीं, मेरा अलग से किराए पर लिया रिहर्सल रूम है।"
+        },
+        {
+          "no": 4,
+          "type": "MESSAGE",
+          "text": "कुछ ऐसा है जो अभी किसी को नहीं दिखाया। चाहती हूँ, तुम सबसे पहले देखो।"
+        },
+        {
+          "no": 5,
+          "type": "CHOICE",
+          "text": "क्या जवाब दें?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "आ जाऊँगा। सच में मुझे सबसे पहले दिखाना चाहती हो?",
+              "response": "हाँ। चाहती हूँ कि पहले तुम ही देखो। इसीलिए तो बुला रही हूँ।",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "मुझे भी आज सामने आकर कुछ कहना है।",
+              "response": "तो अभ्यास के बाद सुनूँगी। भाग मत जाना, आख़िर तक रहना।",
+              "response_type": "MESSAGE"
+            }
+          ]
+        },
+        {
+          "no": 6,
+          "type": "MESSAGE",
+          "text": "तीसरी मंज़िल का आख़िरी कमरा है। दरवाज़ा खुला छोड़ा है। संगीत की आवाज़ की तरफ़ आ जाना।"
+        },
+        {
+          "no": 7,
+          "type": "MESSAGE",
+          "text": "सब तैयार है। यही कमरा है।"
+        },
+        {
+          "no": 8,
+          "type": "MONOLOGUE",
+          "text": "कभी भीड़ की बहुत-सी सीटों में से एक थी मेरी जगह।\nआज बस मैं ही दर्शक हूँ।"
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "दरवाज़े की दरार से संगीत बाहर आ रहा है।\nआईने के सामने वह अकेली नाच रही है।"
+        },
+        {
+          "no": 10,
+          "type": "ARRIVAL",
+          "text": "संगीत रुक जाता है।\nसाँस सँभालती ग्युरी मुड़कर देखती है और फ़र्श पर पास की जगह थपथपाती है।",
+          "label": "देर रात, छोटे रिहर्सल रूम में",
+          "action_text": "ग्युरी के पास बैठें"
+        }
+      ],
+      "locale": "hi"
+    },
+    {
+      "character_handle": "kang-harin",
+      "stage_no": 1,
+      "photos_pending": true,
+      "intro_story": "आज घरेलू मैच में बारिश की संभावना है। चीयरिंग मंच के ठीक सामने एक सीट खाली थी।\n\nसारे गीत आते हैं, लेकिन कोई इशारा नहीं आता। पास के लोग हाथ बढ़ाते, तो मेरे हाथ हर बार आधी ताल पीछे रहते।",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "आज घरेलू मैच में बारिश की संभावना है। चीयरिंग मंच के ठीक सामने एक सीट खाली थी।",
+          "presentation": {
+            "title": "हज़ारों के सामने मंच पर,\nएक नज़र सिर्फ़ मुझ पर।",
+            "relationship": "चीयरलीडर और चीयरिंग सेक्शन का दर्शक",
+            "place": "होम स्टेडियम में, पहले बेस की ओर चीयरिंग सेक्शन",
+            "time": "शाम 7:48",
+            "subtitle": "चीयरिंग का इशारा ग़लत करने पर हारिन ने मंच से मुझे देखा",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "सारे गीत आते हैं, लेकिन कोई इशारा नहीं आता। पास के लोग हाथ बढ़ाते, तो मेरे हाथ हर बार आधी ताल पीछे रहते।"
+        },
+        {
+          "no": 3,
+          "type": "MONOLOGUE",
+          "text": "मंच पर खड़ी चीयरलीडर सीधे मेरी ओर देखती है। मुस्कुराकर बाँहें धीरे-धीरे ऊँची उठाती है, जैसे कह रही हो कि उसके साथ करूँ।"
+        },
+        {
+          "no": 4,
+          "type": "MONOLOGUE",
+          "text": "आठवीं इनिंग के दूसरे हिस्से में मैच पलटने वाला हिट हुआ। शोर के बीच वह मंच के किनारे तक आई और अंगूठा दिखाया।"
+        },
+        {
+          "no": 5,
+          "type": "CHOICE",
+          "text": "कैसे जवाब दें?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "सीखा हुआ इशारा खुलकर करके दिखाएँ।",
+              "response": "थोड़ा अनाड़ी होकर भी अंत तक किया। वह ताली बजाकर मुस्कुराई। अगली बार से वह इशारा ग़लत नहीं हुआ।",
+              "response_type": "MONOLOGUE"
+            },
+            {
+              "id": "option-2",
+              "text": "हाथ से जताएँ कि उसकी वजह से पहली बार साथ चीयर कर पाया।",
+              "response": "दिल बनाने के बजाय हाथ हिलाया। वह पल भर ठिठकी, फिर ऐसा हाथ हिलाकर जवाब दिया जो चीयरिंग के इशारों में नहीं था।",
+              "response_type": "MONOLOGUE"
+            }
+          ]
+        },
+        {
+          "no": 6,
+          "type": "MONOLOGUE",
+          "text": "हज़ारों के लिए मुस्कुराने वाली वह उस एक पल में बस मुझे देखकर मुस्कुराई।"
+        },
+        {
+          "no": 7,
+          "type": "MONOLOGUE",
+          "text": "मैच ख़त्म होने पर बाहर जाते समय फ़ैन अभिवादन की कतार के अंत में जगह ली। आख़िरी बारी पर उसने मुझे पहले ही पहचान लिया।"
+        },
+        {
+          "no": 8,
+          "type": "ARRIVAL",
+          "text": "चीयरिंग की वर्दी पर जैकेट पहने हारिन\nटेप बँधे हाथ से इशारा करती है।\n“आप वही हैं न, जिनका इशारा बार-बार ग़लत हो रहा था?”",
+          "label": "मैच के बाद बेसबॉल स्टेडियम के बाहर",
+          "action_text": "हारिन को नमस्ते कहें"
+        }
+      ],
+      "locale": "hi"
+    },
+    {
+      "character_handle": "kang-harin",
+      "stage_no": 2,
+      "photos_pending": true,
+      "intro_story": "उस दिन से हर घरेलू मैच में उसी सीट पर जगह ली। मंच से मुझे देखते ही हारिन कोई एक इशारा और बड़ा करके दिखाती थी।\n\nरात का मैच ख़त्म हुआ और दर्शक बाहर जाने लगे। तभी चीयरिंग टीम के ग्रीन रूम से संदेश आया।",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "उस दिन से हर घरेलू मैच में उसी सीट पर जगह ली। मंच से मुझे देखते ही हारिन कोई एक इशारा और बड़ा करके दिखाती थी।",
+          "presentation": {
+            "title": "मैच के बाद की रात,\nरोशन स्टैंड में बस हम दोनों।",
+            "relationship": "मैच ख़त्म होने के बाद चुपके से रुकते हैं",
+            "place": "रात का मैच ख़त्म होने के बाद बेसबॉल स्टेडियम के स्टैंड में",
+            "time": "रात 10:12",
+            "subtitle": "दर्शक जा चुके हैं, और हारिन का संदेश ग्रीन रूम से आया है",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "रात का मैच ख़त्म हुआ और दर्शक बाहर जाने लगे। तभी चीयरिंग टीम के ग्रीन रूम से संदेश आया।"
+        },
+        {
+          "no": 3,
+          "type": "MESSAGE",
+          "text": "चीयरिंग ख़त्म हो गई। ग्रीन रूम में बहुत गर्मी और शोर है, तो थोड़ी देर बाहर आ गई हूँ।"
+        },
+        {
+          "no": 4,
+          "type": "MESSAGE",
+          "text": "बत्तियाँ बुझने से पहले तीसरे बेस की ओर स्टैंड बिल्कुल खाली है। आप अभी स्टेडियम में हैं तो… आएँगे?"
+        },
+        {
+          "no": 5,
+          "type": "CHOICE",
+          "text": "क्या जवाब दें?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "अभी यहीं हूँ। अब नीचे आता हूँ।",
+              "response": "सच? तो पानी की दो बोतलें ले आऊँगी। चीयरिंग के बाद आवाज़ पूरी बैठ जाती है।",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "पहली बार हारिन से मंच के बाहर मिलूँगा, तो थोड़ा घबरा रहा हूँ।",
+              "response": "…मैं भी। सोचूँ तो चीयरिंग के बिना किसी के पास बैठना मेरे लिए भी पहली बार है।",
+              "response_type": "MESSAGE"
+            }
+          ]
+        },
+        {
+          "no": 6,
+          "type": "MONOLOGUE",
+          "text": "चीयरिंग का शोर जा चुका है, स्टेडियम में बस रोशनी बाकी है। हज़ारों सीटों में अब सिर्फ़ दो काफ़ी हैं।"
+        },
+        {
+          "no": 7,
+          "type": "MESSAGE",
+          "text": "नीली सीटों की कतार के बीच सफ़ेद शर्ट पहने जो है, वह मैं हूँ। पॉम-पॉम ग्रीन रूम में छोड़ आई हूँ।"
+        },
+        {
+          "no": 8,
+          "type": "ARRIVAL",
+          "text": "रोशनी के नीचे खाली नीले स्टैंड में\nचीयरिंग की वर्दी पर सफ़ेद शर्ट पहने हारिन\nघुटनों पर बाँहें रखे पास वाली सीट दिखाती है।",
+          "label": "रात का मैच ख़त्म होने के बाद बेसबॉल स्टेडियम के स्टैंड में",
+          "action_text": "हारिन के पास बैठें"
+        }
+      ],
+      "locale": "hi"
+    },
+    {
+      "character_handle": "kang-harin",
+      "stage_no": 3,
+      "photos_pending": true,
+      "intro_story": "मैच के बाद रात को हम उसी खाली स्टैंड में मिलते थे। हारिन चीयरिंग के इशारों से ज़्यादा अपनी पसंद की कोरियोग्राफ़ी की बातें करती थी।\n\nसीज़न के आख़िरी घरेलू मैच की सुबह हारिन का संदेश आया। आज वह मंच पर नहीं होगी।",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "मैच के बाद रात को हम उसी खाली स्टैंड में मिलते थे। हारिन चीयरिंग के इशारों से ज़्यादा अपनी पसंद की कोरियोग्राफ़ी की बातें करती थी।",
+          "presentation": {
+            "title": "मंच के बजाय स्टैंड में,\nपहली बार साथ-साथ।",
+            "relationship": "चीयरिंग के बजाय साथ रहना चुना है",
+            "place": "सीज़न के आख़िरी घरेलू मैच में, तीसरे बेस के स्टैंड की रेलिंग पर",
+            "time": "दोपहर 1:55",
+            "subtitle": "पहली बार चीयरिंग टीम की नहीं, दर्शक की तरह पास खड़ी हारिन",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "सीज़न के आख़िरी घरेलू मैच की सुबह हारिन का संदेश आया। आज वह मंच पर नहीं होगी।"
+        },
+        {
+          "no": 3,
+          "type": "MESSAGE",
+          "text": "आज चीयरिंग टीम से छुट्टी है। सीज़न का आख़िरी मैच है, और पहली बार स्टैंड से देखना चाहती हूँ।"
+        },
+        {
+          "no": 4,
+          "type": "MESSAGE",
+          "text": "मंच पर नहीं, तुम्हारे पास। वर्दी की जगह अपने रोज़ के कपड़े पहनकर आऊँगी।"
+        },
+        {
+          "no": 5,
+          "type": "CHOICE",
+          "text": "क्या जवाब दें?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "तीसरे बेस की रेलिंग के पास जगह रख लूँगा।",
+              "response": "यही तो। मंच से वह जगह सबसे साफ़ दिखती थी। आज उल्टी तरफ़ से देखूँगी।",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "मुझे भी आज तुमसे कुछ कहना है।",
+              "response": "तो मैच के बाद सुनूँगी। इस बार आधी ताल पीछे मत रह जाना।",
+              "response_type": "MESSAGE"
+            }
+          ]
+        },
+        {
+          "no": 6,
+          "type": "MONOLOGUE",
+          "text": "हमेशा मंच से हज़ारों के लिए मुस्कुराने वाली वह आज मेरे पास बैठी, उसी दिशा में देख रही थी।"
+        },
+        {
+          "no": 7,
+          "type": "MESSAGE",
+          "text": "तीसरे बेस की रेलिंग पर गुलाबी कार्डिगन पहने मैं हूँ। गाल पर स्टिकर लगाने से खुद को रोक नहीं पाई।"
+        },
+        {
+          "no": 8,
+          "type": "ARRIVAL",
+          "text": "तीसरे बेस के स्टैंड की रेलिंग पर बाँहें टिकाए हारिन\nगाल पर लगा चीयरिंग स्टिकर दिखाकर मुस्कुराती है।\n“आज मुझे प्रोत्साहन मिलने की बारी है।”",
+          "label": "सीज़न के आख़िरी घरेलू मैच में, तीसरे बेस के स्टैंड की रेलिंग पर",
+          "action_text": "हारिन के पास खड़े हों"
+        }
+      ],
+      "locale": "hi"
     }
   ]
 }

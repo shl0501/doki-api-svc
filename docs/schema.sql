@@ -29,7 +29,7 @@ CREATE TABLE member (
 	status VARCHAR(50),
 	preferred_locale VARCHAR(10),
 	content_locale VARCHAR(16) DEFAULT 'ko' NOT NULL,
-	CONSTRAINT ck_member_content_locale CHECK (content_locale IN ('ko', 'en', 'ja')),
+	CONSTRAINT ck_member_content_locale CHECK (content_locale IN ('ko', 'en', 'ja', 'hi')),
 	CONSTRAINT ck_member_preferred_locale CHECK (preferred_locale IS NULL OR preferred_locale IN ('ko-KR', 'en-US', 'ja-JP', 'hi-IN')),
 	PRIMARY KEY (id)
 );
@@ -798,7 +798,7 @@ CREATE TABLE character_stage_intro_panel (
 	action_text VARCHAR(100),
 	PRIMARY KEY (id),
 	CONSTRAINT uq_stage_intro_panel UNIQUE (character_stage_id, locale, panel_no),
-	CONSTRAINT ck_stage_intro_panel_locale CHECK (locale IN ('ko','en','ja')),
+	CONSTRAINT ck_stage_intro_panel_locale CHECK (locale IN ('ko','en','ja','hi')),
 	CONSTRAINT ck_stage_intro_panel_no CHECK (panel_no >= 1),
 	CONSTRAINT ck_stage_intro_panel_type CHECK (panel_type IN ('MONOLOGUE','PHOTO','TRANSITION','MESSAGE','CHOICE','ARRIVAL')),
 	CONSTRAINT ck_stage_intro_panel_image_scope CHECK ((panel_type = 'PHOTO') = (image_url IS NOT NULL)),
@@ -834,7 +834,7 @@ CREATE TABLE character_profile_card (
 	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
 	PRIMARY KEY (id),
 	CONSTRAINT uq_character_profile_card UNIQUE (character_id, locale),
-	CONSTRAINT ck_character_profile_card_locale CHECK (locale IN ('ko','en','ja')),
+	CONSTRAINT ck_character_profile_card_locale CHECK (locale IN ('ko','en','ja','hi')),
 	FOREIGN KEY(character_id) REFERENCES character (id) ON DELETE CASCADE
 )
 

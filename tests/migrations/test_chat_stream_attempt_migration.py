@@ -1,5 +1,6 @@
 from pathlib import Path
 from runpy import run_path
+from types import SimpleNamespace
 from uuid import uuid4
 
 import psycopg
@@ -25,7 +26,7 @@ def _temporary_database_names(admin_url: str) -> set[str]:
             row[0]
             for row in connection.execute(
                 "SELECT datname FROM pg_database "
-                "WHERE datname LIKE 'stream_attempt_%'"
+                "WHERE datname LIKE 'rqc_test_api_%'"
             ).fetchall()
         }
 
@@ -33,8 +34,8 @@ def _temporary_database_names(admin_url: str) -> set[str]:
 def test_migration_db_cleans_up_when_pre_yield_setup_fails(monkeypatch):
     admin_url = _admin_url()
     owned_uuid = uuid4()
-    owned_database = f"stream_attempt_{owned_uuid.hex}"
-    concurrent_database = f"stream_attempt_concurrent_{uuid4().hex}"
+    owned_database = f"rqc_test_api_{owned_uuid.hex}"
+    concurrent_database = f"rqc_test_api_concurrent_{uuid4().hex}"
 
     with psycopg.connect(admin_url, autocommit=True) as connection:
         connection.execute(
@@ -45,7 +46,11 @@ def test_migration_db_cleans_up_when_pre_yield_setup_fails(monkeypatch):
         raise RuntimeError("injected pre-yield setup failure")
 
     monkeypatch.setattr(migration_conftest, "uuid4", lambda: owned_uuid)
-    monkeypatch.setattr(psycopg.conninfo, "conninfo_to_dict", fail_connection_parsing)
+    # Fixture 설정만 실패시킨다. 드라이버의 연결·정리 경로는 그대로 둔다.
+    monkeypatch.setattr(migration_conftest, "psycopg", SimpleNamespace(
+        connect=psycopg.connect,
+        conninfo=SimpleNamespace(conninfo_to_dict=fail_connection_parsing),
+    ))
     fixture_generator = migration_conftest.migration_db.__wrapped__(monkeypatch)
 
     try:

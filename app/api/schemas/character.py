@@ -179,7 +179,7 @@ class CharacterProfileResponse(BaseModel):
     everyday_habit: str | None = None
     #: 단계별로 열리는 TMI. 구버전 앱은 모르는 필드라 무시하고 `tmi` 한 줄을 계속 쓴다.
     tmi_items: list[ProfileTmiItem] = Field(default_factory=list)
-    #: 이 응답의 신상·만남 전 이야기를 고른 콘텐츠 언어(`ko`·`en`·`ja`).
+    #: 이 응답의 신상·만남 전 이야기를 고른 콘텐츠 언어(`ko`·`en`·`ja`·`hi`).
     content_locale: str = "ko"
     audience_rating: str = "ALL"
     gallery_count: int

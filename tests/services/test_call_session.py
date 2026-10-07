@@ -63,6 +63,31 @@ async def test_call_session_request_and_key_are_fixed_across_retries(db):
     )
 
 
+@pytest.mark.parametrize("locale", [None, "ko", "en", "ja", "hi"])
+async def test_call_session_accepts_supported_and_legacy_locale_bodies(db, locale):
+    from app.services.conversation import call_session as s
+
+    _, _, call, request = await unbound(db)
+    if locale is None:
+        request["body"].pop("locale")
+    else:
+        request["body"]["locale"] = locale
+    await s.prepare_call_session_request(db, call_id=call.id, request=request)
+    claim = await s.claim_due_call_session(db, now=NOW, lease_seconds=90)
+    assert claim.request == request
+
+
+@pytest.mark.parametrize("locale", [None, "hi-IN", "HI", "fr", ""])
+async def test_call_session_rejects_invalid_explicit_locale(db, locale):
+    from app.services.conversation import call_session as s
+
+    _, _, call, request = await unbound(db)
+    request["body"]["locale"] = locale
+    with pytest.raises(ValueError, match="CALL_SESSION_REQUEST_INVALID"):
+        await s.prepare_call_session_request(db, call_id=call.id, request=request)
+    assert (await db.get(CallFinalizationIntent, call.id)).session_request is None
+
+
 async def test_expired_session_claim_cannot_bind_or_release_replacement(db):
     from app.services.conversation import call_session as s
 
@@ -116,15 +141,29 @@ async def test_end_after_session_claim_preserves_recovery_and_closes_same_run(db
     assert run.force_finalize and run.state == "pending"
 
 
+@pytest.mark.parametrize("locale", ["ko", "en", "ja", "hi"])
 async def test_runner_recovers_fixed_session_after_response_loss_without_request(
-    db_session_factory, monkeypatch
+    db_session_factory, monkeypatch, locale,
 ):
+    from app.models import CharacterVoice, CharacterVoiceLanguage, Member
     from app.services.character import chat_svc
+    from app.services.character.voice_lookup import resolve_call_voice
     from app.services.conversation import call_session as s
     from app.services.conversation import finalization_worker as w
 
     async with db_session_factory() as db:
         _, identity, call, request = await unbound(db)
+        member = await db.get(Member, identity.member_id)
+        member.content_locale = locale
+        voice_id = uuid.uuid4()
+        bundle = CharacterVoice(name="test", languages=[
+            CharacterVoiceLanguage(language=locale, voice_id=voice_id),
+        ])
+        db.add(bundle)
+        await db.flush()
+        (await db.get(Character, identity.character_id)).voice_id = bundle.id
+        voice = await resolve_call_voice(db, member_id=identity.member_id, character_id=identity.character_id)
+        request["body"].update(voice.session_fields())
         await s.prepare_call_session_request(db, call_id=call.id, request=request)
         await db.commit()
     sent = []
@@ -153,12 +192,17 @@ async def test_runner_recovers_fixed_session_after_response_loss_without_request
     async with db_session_factory() as db:
         intent = await db.get(CallFinalizationIntent, call.id)
         assert intent.run_id is None and intent.session_failure_count == 1
+        # 이후 계정 설정과 Voice 매핑이 바뀌어도 저장한 요청으로 복구한다.
+        (await db.get(Member, identity.member_id)).content_locale = "en" if locale != "en" else "ko"
+        (await db.get(CharacterVoiceLanguage, bundle.languages[0].id)).voice_id = uuid.uuid4()
         intent.session_available_at = NOW - timedelta(days=10000)
         await db.commit()
     assert await w.run_one_due(db_session_factory)
     async with db_session_factory() as db:
         assert (await db.get(CallFinalizationIntent, call.id)).run_id == identity.run_id
     assert sent[0] == sent[1]
+    assert sent[1][1]["json"]["locale"] == locale
+    assert sent[1][1]["json"]["voiceId"] == str(voice_id)
 
 
 async def test_unbound_legacy_dialogue_requires_recovery_instead_of_new_session(db):

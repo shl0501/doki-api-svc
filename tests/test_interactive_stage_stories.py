@@ -12,7 +12,11 @@ from scripts.load_interactive_stage_stories import load_document, prepare_rows, 
 
 def test_all_approved_stages_have_three_images_and_an_arrival():
     document = load_document()
-    assert len(document['stages']) == 21
+    assert len(document['stages']) == 42
+    for locale in ('ko', 'hi'):
+        localized = [s for s in document['stages'] if s.get('locale', 'ko') == locale]
+        assert len(localized) == 21
+        assert len({(s['character_handle'], s['stage_no']) for s in localized}) == 21
     assert len({s['character_handle'] for s in document['stages']}) == 7
     for stage in document['stages']:
         photos = {p['image'] for p in stage['panels'] if p['type'] == 'PHOTO'}
@@ -90,14 +94,15 @@ def test_blank_choice_content_is_rejected(field):
         StageIntroPanel(no=1, type='CHOICE', text='pick', choices=options)
 
 
-async def test_requested_locale_gets_its_own_panel_set_and_falls_back_to_korean(client, db, add_call_stage_catalog):
+@pytest.mark.parametrize('locale, message', [('en', 'Hi, this is Seoyeon :)'), ('hi', 'नमस्ते, मैं सोयोन हूँ।')])
+async def test_requested_locale_gets_its_own_panel_set_and_falls_back_to_korean(client, db, add_call_stage_catalog, locale, message):
     db.add(Character(id=2, name='이서연', handle='lee-seoyeon'))
     await db.flush()
     await add_call_stage_catalog(2)
     stages = load_document()['stages']
     english = copy.deepcopy(stages[0])
-    english['locale'] = 'en'
-    english['panels'][2]['text'] = 'Hi, this is Seoyeon :)'
+    english['locale'] = locale
+    english['panels'][2]['text'] = message
     document = {'stages': [stages[0], stages[1], english]}
     prepared = await db.run_sync(lambda session: prepare_rows(session.connection(), document))
     await db.run_sync(lambda session: replace_rows(session.connection(), prepared))
@@ -108,11 +113,11 @@ async def test_requested_locale_gets_its_own_panel_set_and_falls_back_to_korean(
     assert korean['content_locale'] == 'ko'
     assert korean['stages'][0]['intro_panels'][2]['text'] == stages[0]['panels'][2]['text']
 
-    body = (await client.get('/api/v1/characters/2', params={'locale': 'en'})).json()
-    assert body['content_locale'] == 'en'
+    body = (await client.get('/api/v1/characters/2', params={'locale': locale})).json()
+    assert body['content_locale'] == locale
     first, second = body['stages'][0]['intro_panels'], body['stages'][1]['intro_panels']
     assert [p['no'] for p in first] == list(range(1, len(stages[0]['panels']) + 1))
-    assert first[2]['text'] == 'Hi, this is Seoyeon :)'
+    assert first[2]['text'] == message
     # 번역이 없는 단계는 한국어 벌 그대로다.
     assert second[2]['text'] == stages[1]['panels'][2]['text']
 

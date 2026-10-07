@@ -118,7 +118,7 @@ async def test_gone_retirement_uses_database_time_and_preserves_end_intent(pg_fa
         intent = await db.get(CallFinalizationIntent, call_id)
         assert state.failure_code == "CALL_RUN_CLOSED" and state.settlement is None
         assert intent.end_requested_at is not None and intent.completed_at is None
-        assert (await db.scalar(select(MemberCharacter))).stage == 0
+        assert (await db.scalar(select(MemberCharacter))).cleared_stage_count == 0
 
 
 async def test_db_clock_and_expired_lease_fencing(pg_factory):

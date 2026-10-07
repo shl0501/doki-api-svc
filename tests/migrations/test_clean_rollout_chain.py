@@ -289,7 +289,9 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     # 웹 무료 규칙의 하루 상한·0 크레딧 소장 행이 head 를 이어 받는다.
     web_free = _migration("124_web_free_limits.py")
     assert web_free["down_revision"] == overseas_paid["revision"]
-    assert _heads() == [web_free["revision"]]
+    content_locale_hi = _migration("125_content_locale_hi.py")
+    assert content_locale_hi["down_revision"] == web_free["revision"]
+    assert _heads() == [content_locale_hi["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

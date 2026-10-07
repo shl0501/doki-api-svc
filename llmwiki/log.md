@@ -21,9 +21,17 @@ source_refs:
     path: "llmwiki/raw/2026-07-09-backend2-reconstruction-and-phase-a.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-09-30"
+updated_at: "2026-10-07"
 ---
 # LLMWiki Maintenance Log
+
+## 2026-10-07 — Hindi content on latest main
+
+- [사용자 요청](raw/2026-10-07-hindi-locale.md)을 ADR-0023·0025·0029에 합성했다. 최신 main `be66f13`의 UI 언어 지원과 통화 검증을 재사용하고 회원·프로필 카드·인트로 패널의 콘텐츠 언어 `hi`를 revision 125로 추가했다.
+- `AGENTS.md`와 최신 Task Routing에 따라 Auth Domain, ADR-0003·0019·0023·0024·0025·0029, `docs/erd.html`, `docs/schema.sql`을 확인했다. API 문서와 언어 명세를 갱신하고 문서의 잘못된 도입 revision을 실제 089·114로 정정했다.
+- 최신 원격 main이 기존 기준보다 57 commit 앞서 있어 원본 변경을 stash로 보존하고 fast-forward한 뒤 중복과 충돌을 해소했다. 기존 migration은 수정하지 않았으며 언어별 Voice가 없을 때의 409와 복구 요청의 고정값을 유지한다.
+- 전용 PostgreSQL 16.15에서 전체 pytest 2,772건과 실제 PostgreSQL 케이스 210건을 통과했다. migration 125 여섯 케이스와 세션 복구를 검증했으며 API 임시 DB를 모두 삭제하고 공용 서버는 유지했다. 프로필 카드·인트로의 정본이 저장소 묶음임을 확인하고 별도의 힌디어 저작 필요 사항을 ADR-0029에 기록했다.
+- 후속 사용자 요청에 따라 두 JSON 정본에 힌디어 프로필 7개와 인트로 21세트·패널 243개를 추가하고 한국어 원문의 바이트·값과 모든 비언어 메타데이터를 보존했다. 실제 적재와 `GET locale=hi`의 신규 테스트 두 건을 실패에서 통과로 바꿨으며, 전체 pytest를 반복하지 않고 프로필·인트로 관련 회귀 51건을 통과했다. 언어별 패널과 한국어 legacy 단계 필드의 경계를 ADR-0029와 보고서에 명시했다.
 
 ## 2026-09-30 — Morning call integration
 

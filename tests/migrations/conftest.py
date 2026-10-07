@@ -26,7 +26,7 @@ def _admin_url() -> str:
 @pytest.fixture
 def migration_db(monkeypatch: pytest.MonkeyPatch):
     admin_url = _admin_url()
-    database_name = f"stream_attempt_{uuid4().hex}"
+    database_name = f"rqc_test_api_{uuid4().hex}"
     with psycopg.connect(admin_url, autocommit=True) as connection:
         connection.execute(f'CREATE DATABASE "{database_name}"')
 

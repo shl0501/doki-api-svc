@@ -16,6 +16,8 @@ pytestmark = pytest.mark.asyncio
 
 KO_VOICE = uuid.UUID("61a12029-bc92-4753-97b5-1eb3c71b962c")
 EN_VOICE = uuid.UUID("7c1f8f3e-2a6b-4d1c-9e5f-0b2a4c6d8e10")
+JA_VOICE = uuid.UUID("22222222-2222-4222-8222-222222222222")
+HI_VOICE = uuid.UUID("33333333-3333-4333-8333-333333333333")
 
 
 async def _seed(db, *, locale: str, languages: dict[str, uuid.UUID] | None):
@@ -34,13 +36,20 @@ async def _seed(db, *, locale: str, languages: dict[str, uuid.UUID] | None):
     await db.flush()
 
 
-async def test_picks_the_voice_row_of_the_account_content_locale(db):
-    await _seed(db, locale="en", languages={"ko": KO_VOICE, "en": EN_VOICE})
+@pytest.mark.parametrize("locale, expected_voice", [
+    ("ko", KO_VOICE), ("en", EN_VOICE), ("ja", JA_VOICE), ("hi", HI_VOICE),
+])
+async def test_picks_the_voice_row_of_the_account_content_locale(db, locale, expected_voice):
+    await _seed(db, locale=locale, languages={
+        "ko": KO_VOICE, "en": EN_VOICE, "ja": JA_VOICE, "hi": HI_VOICE,
+    })
+    (await db.get(Member, 1)).preferred_locale = "en-US"
+    await db.flush()
 
     voice = await resolve_call_voice(db, member_id=1, character_id=1)
 
-    assert voice == CallVoice("en", str(EN_VOICE))
-    assert voice.session_fields() == {"voiceId": str(EN_VOICE), "locale": "en"}
+    assert voice == CallVoice(locale, str(expected_voice))
+    assert voice.session_fields() == {"voiceId": str(expected_voice), "locale": locale}
 
 
 async def test_default_content_locale_picks_the_korean_row(db):
@@ -49,20 +58,21 @@ async def test_default_content_locale_picks_the_korean_row(db):
     assert await resolve_call_voice(db, member_id=1, character_id=1) == CallVoice("ko", str(KO_VOICE))
 
 
-async def test_missing_language_row_is_rejected_with_the_available_languages(db):
-    await _seed(db, locale="en", languages={"ko": KO_VOICE})
+@pytest.mark.parametrize("locale", ["en", "hi"])
+async def test_missing_language_row_is_rejected_with_the_available_languages(db, locale):
+    await _seed(db, locale=locale, languages={"ko": KO_VOICE})
 
     with pytest.raises(VoiceLanguageUnavailable) as error:
         await resolve_call_voice(db, member_id=1, character_id=1)
 
-    assert error.value.locale == "en"
+    assert error.value.locale == locale
     assert error.value.available == ["ko"]
     http = error.value.http_error()
     assert http.status_code == 409
     assert http.detail == {
         "code": "VOICE_LANGUAGE_NOT_AVAILABLE",
         "retryable": False,
-        "locale": "en",
+        "locale": locale,
         "available": ["ko"],
     }
 

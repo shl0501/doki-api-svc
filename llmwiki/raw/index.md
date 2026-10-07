@@ -9,7 +9,7 @@ source_refs:
     path: "llmwiki/raw/2026-07-09-backend2-reconstruction-and-phase-a.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-09-30"
+updated_at: "2026-10-07"
 ---
 # Raw Sources
 
@@ -19,6 +19,7 @@ updated_at: "2026-09-30"
 
 | Source | 설명 |
 |---|---|
+| [Hindi account and UI preferences with pinned session Voice](2026-10-07-hindi-locale.md) | 계정 콘텐츠 언어 hi와 UI 선호 언어 hi-IN을 최신 main에 통합하면서 언어별 Voice 거절, 세션 복구 고정값, 기존 migration 이력을 보존하도록 요청한 근거다. |
 | [Hindi UI Locale Support](2026-10-05-hindi-ui-locale.md) | 힌디어 화면 번역과 계정 언어 저장을 추가하는 요청이다. |
 | [Upload Call Clip Sets Like Shorts and Register the Emotion 51 Set](2026-10-04-call-clip-sets-via-deploy-job.md) | 통화 영상을 쇼츠처럼 레포·배포 잡으로 올리고 감정 51편 세트를 서버에 준비하라는 요청이다(ADR-0030 합성). |
 | [Register Yoon Chaerin, Apply Stage Chats, Profile Card, and Locale-ready Content](2026-10-04-profile-card-and-content-locale.md) | 윤채린 등록, 여섯 명의 만남 전 이야기 적용, TMI 와 프로필 카드, 백엔드만으로 바뀌는 내용과 영어·일본어 지원 요청이다(ADR-0029 합성). |

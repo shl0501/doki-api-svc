@@ -57,21 +57,25 @@ async def test_card_fields_and_locked_tmi_for_a_newcomer(client, db):
     assert [i["reveal_stage"] for i in items] == [0, 1, 3]
 
 
-async def test_translated_card_overrides_field_by_field(client, db):
+@pytest.mark.parametrize("locale, name, description, drink, tmi", [
+    ("ja", "イ・ソヨン", "写真を専攻している", "ホットアメリカーノ", "最初から見える話"),
+    ("hi", "ली सोयोन", "फ़ोटोग्राफ़ी की छात्रा", "गरम कॉफ़ी", "पहली कहानी"),
+])
+async def test_translated_card_overrides_field_by_field(client, db, locale, name, description, drink, tmi):
     await _character(db)
     db.add(CharacterProfileCard(character_id=2, locale="ko", mbti="ISFP", favorite_drink="아메리카노", tmi_items=TMI))
     db.add(CharacterProfileCard(
-        character_id=2, locale="ja", name="イ・ソヨン", description="写真を専攻している",
-        favorite_drink="ホットアメリカーノ",
-        tmi_items=[{"text": "最初から見える話", "reveal_stage": 0}],
+        character_id=2, locale=locale, name=name, description=description,
+        favorite_drink=drink,
+        tmi_items=[{"text": tmi, "reveal_stage": 0}],
     ))
     await db.flush()
-    body = (await client.get("/api/v1/characters/2", params={"locale": "ja"})).json()
-    assert body["content_locale"] == "ja"
-    assert body["name"] == "イ・ソヨン"
-    assert body["description"] == "写真を専攻している"
-    assert body["favorite_drink"] == "ホットアメリカーノ"
-    assert body["tmi_items"] == [{"text": "最初から見える話", "reveal_stage": 0, "locked": False}]
+    body = (await client.get("/api/v1/characters/2", params={"locale": locale})).json()
+    assert body["content_locale"] == locale
+    assert body["name"] == name
+    assert body["description"] == description
+    assert body["favorite_drink"] == drink
+    assert body["tmi_items"] == [{"text": tmi, "reveal_stage": 0, "locked": False}]
     # 번역이 없는 칸은 한국어 값으로 떨어진다.
     assert body["mbti"] == "ISFP"
     assert body["job"] == "대학생"
@@ -131,3 +135,15 @@ async def test_loader_replaces_cards_fills_empty_height_and_skips_missing_charac
     await db.run_sync(lambda session: apply_profile_cards(session.connection(), cards))
     await db.refresh(character)
     assert character.height == "167cm"
+
+
+async def test_loader_accepts_and_persists_hindi_cards(db, tmp_path):
+    await _character(db)
+    path = tmp_path / "cards.json"
+    path.write_text(json.dumps({"cards": [{
+        "character_handle": "lee-seoyeon", "locale": "hi", "name": "ली सोयोन",
+    }]}))
+    cards = load_profile_cards(path)
+    assert await db.run_sync(lambda session: apply_profile_cards(session.connection(), cards)) == 1
+    row = await db.scalar(select(CharacterProfileCard))
+    assert (row.locale, row.name) == ("hi", "ली सोयोन")
