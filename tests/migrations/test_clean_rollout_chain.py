@@ -280,7 +280,10 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     # 해외 접속자 무료 스위치가 그 뒤를 잇는다.
     overseas_free = _migration("121_overseas_free.py")
     assert overseas_free["down_revision"] == store_iap["revision"]
-    assert _heads() == [overseas_free["revision"]]
+    # 안드로이드 인앱결제를 여는 데이터 리비전이 head 를 이어 받는다.
+    open_iap = _migration("122_open_store_iap.py")
+    assert open_iap["down_revision"] == overseas_free["revision"]
+    assert _heads() == [open_iap["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 
