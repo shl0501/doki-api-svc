@@ -30,6 +30,7 @@ from app.services import app_settings
 from app.services.character.playback import mood_for_turn
 from app.services.character.photo import ORIGINAL, unlocked_photo_ids
 from app.services.pricing import viewer_pays_nothing
+from app.services.web_free import photo_unlock_is_free
 from app.services.storage import s3 as storage
 
 # 태그로 막지 않는다. 사진은 상품이고, 맥락이 어떻든 아직 안 본 사진이 남아 있으면
@@ -162,6 +163,7 @@ async def plan_photo(
 
     unlocked = await unlocked_photo_ids(db, member_id)
     # 해외 접속자 무료면 해금 기록 없이 연다(가격 0).
+    # 웹은 잠금은 그대로 두고 가격만 0 으로 낸다 — 0 크레딧 해금이 행을 남겨 연다(`web_free`).
     free = await viewer_pays_nothing(db)
     is_paid = photo.access_tier == PhotoAccessTier.PAID
     locked = is_paid and not free and photo.id not in unlocked
@@ -174,7 +176,7 @@ async def plan_photo(
         "scenario": photo.scenario,
         "mood": photo.mood,
         "locked": locked,
-        "unlock_cost": 0 if free and is_paid else photo.unlock_cost,
+        "unlock_cost": 0 if (free or photo_unlock_is_free()) and is_paid else photo.unlock_cost,
         # 잠겨 있어도 URL 을 그대로 내려보낸다. 가림 처리는 클라이언트가 한다(제품 결정).
         # 주의: 원본이 그대로 나가므로 네트워크 프록시로 열람이 가능하다 — 유료 경계가
         # 클라이언트에만 있다. 서버에서 막으려면 blurred variant 를 따로 만들어야 한다.

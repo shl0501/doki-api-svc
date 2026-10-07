@@ -137,6 +137,8 @@ class ChatStreamTurn(Base):
             "character_id",
             "created_at",
         ),
+        # 웹 통화 답장의 하루 상한이 "이 회원의 오늘 턴"을 센다(마이그레이션 124).
+        Index("ix_chat_stream_turn_member_created", "member_id", "created_at"),
     )
 
     id: Mapped[str] = mapped_column(

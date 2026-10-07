@@ -2,6 +2,9 @@
 
 특별행동 구매(`special_clip`)와 같은 얼개다. 한 transaction 에서 크레딧을 빼고 해금을
 기록한다. 가격은 사진마다 다르고 `character_photo.unlock_cost` 가 갖는다.
+
+웹(`services.web_free`)은 사진을 크레딧 없이 푼다. 그래도 해금 행은 남긴다(`spent_credit` 0,
+원장 없음) — 다음 접속에도 열려 있어야 하고, 하루 무료 상한이 그 행을 센다.
 """
 
 from __future__ import annotations
@@ -18,6 +21,7 @@ from app.models.credit.user_credit import UserCredit
 from app.models.member.member_photo_unlock import MemberPhotoUnlock
 from app.services.pricing import viewer_pays_nothing
 from app.services.credit.ledger import _locked_user_credit, spend_credits
+from app.services.web_free import KIND_PHOTO, ensure_free_unlock_left, photo_unlock_is_free
 
 
 class PhotoUnlockError(ValueError):
@@ -84,6 +88,15 @@ async def unlock_photo(
     if await viewer_pays_nothing(db):
         # 해외 접속자 무료: 무료 사진처럼 차감도 해금 기록도 없이 URL 만 준다.
         return PhotoUnlockResult(wallet, None, False, 0)
+    if photo_unlock_is_free():
+        return await _unlock_free(
+            db,
+            wallet=wallet,
+            member_id=member_id,
+            photo=photo,
+            expected_credit_price=expected_credit_price,
+            moment=moment,
+        )
 
     # 같은 키가 다른 사진의 해금에 이미 쓰였다. 이 사진의 해금이었다면 위에서 돌아갔다.
     reused = await db.scalar(
@@ -130,3 +143,35 @@ async def unlock_photo(
     history.reference_id = unlock.id
     await db.flush()
     return PhotoUnlockResult(wallet, unlock, False, price, spent_paid, spent_free)
+
+
+async def _unlock_free(
+    db: AsyncSession,
+    *,
+    wallet: UserCredit,
+    member_id: int,
+    photo: CharacterPhoto,
+    expected_credit_price: int,
+    moment: datetime,
+) -> PhotoUnlockResult:
+    """웹의 무료 해금. 차감·원장 없이 해금 행만 남긴다.
+
+    목록이 0 을 보여 줬으니 요청도 0 이어야 한다. 옛 가격을 들고 온 화면은 유료 경로와 같은
+    `PRICE_CHANGED` 로 돌려보낸다 — 화면이 가격을 다시 읽게.
+    """
+    if expected_credit_price != 0:
+        raise PhotoUnlockError(
+            "PRICE_CHANGED", "사진 가격이 변경되었습니다.", credit_price=0
+        )
+    # 지갑 행을 이미 잠갔으므로 같은 회원의 해금은 여기서 줄을 선다 — 상한이 정확하다.
+    await ensure_free_unlock_left(db, member_id=member_id, kind=KIND_PHOTO, now=moment)
+    unlock = MemberPhotoUnlock(
+        member_id=member_id,
+        character_photo_id=photo.id,
+        spent_credit=0,
+        credit_history_id=None,
+        unlocked_at=moment,
+    )
+    db.add(unlock)
+    await db.flush()
+    return PhotoUnlockResult(wallet, unlock, False, 0)

@@ -69,6 +69,7 @@ from app.services.content_access import (
 from app.services.credit.ledger import InsufficientCredit
 from app.services.credit.photo_unlock import PhotoUnlockError, unlock_photo
 from app.services.character.action_category import resolve_action_category
+from app.services.web_free import WebDailyLimitError, special_clip_is_free
 from app.services.credit.special_clip import (
     SpecialClipCommerceError,
     get_special_clip_asset,
@@ -214,6 +215,7 @@ async def character_actions(
         action_ids=[action.id for action, _ in rows],
     )
     # 해외 접속자 무료면 위 소장 목록이 이미 전부 열려 있고, 가격은 0 으로 낸다.
+    # 웹은 private 가 아닌 유료 행동을 0 으로 낸다 — 잠금은 그대로다(무료로 "구매"하면 열린다).
     free = await viewer_pays_nothing(db)
     price = (
         await special_clip_price(db)
@@ -247,7 +249,14 @@ async def character_actions(
                 lock_reason=reason,
                 owned=owned,
                 credit_price=(
-                    (0 if free else (action.credit_price or price))
+                    (
+                        0
+                        if free
+                        or special_clip_is_free(
+                            resolve_action_category(action.action_category)
+                        )
+                        else (action.credit_price or price)
+                    )
                     if action.access_tier == "paid"
                     else None
                 ),
@@ -397,6 +406,9 @@ async def unlock_chat_photo(
     이미 푼 사진이면 크레딧을 더 쓰지 않고 그대로 돌려준다. 가격은 사진의
     `unlock_cost` 이고, 요청의 `expected_credit_price` 가 그와 다르면 화면이 옛 가격을
     보여 준 것이므로 거절한다.
+
+    웹은 0 크레딧으로 풀고(요청도 0), 하루 상한을 넘으면 429
+    `DAILY_FREE_UNLOCK_LIMIT_REACHED`(`kind: "photo"`)다(`services.web_free`).
     """
     await require_character(db, character_id=character_id, member_id=member_id)
     try:
@@ -422,6 +434,10 @@ async def unlock_chat_photo(
                 "available": exc.available,
             },
         ) from exc
+    except WebDailyLimitError as exc:
+        # 웹 무료 해금의 하루 상한(429) 또는 상한 설정 누락(503).
+        await db.rollback()
+        raise exc.http_error() from exc
     except PhotoUnlockError as exc:
         await db.rollback()
         status_code = (
@@ -675,6 +691,7 @@ async def special_clips(
         action.access_tier == "paid" for action, _ in legacy_rows
     )
     # 해외 접속자 무료면 위 소장 목록이 이미 전부 열려 있고, 가격은 0 으로 낸다.
+    # 웹은 private 가 아닌 유료 클립을 0 으로 낸다 — 잠금은 그대로다(무료로 "구매"하면 열린다).
     free = await viewer_pays_nothing(db)
     price = 0 if free else (await special_clip_price(db) if has_paid else None)
     items: list[CharacterActionItem] = []
@@ -703,7 +720,17 @@ async def special_clips(
                 locked=reason is not None,
                 lock_reason=reason,
                 owned=owned,
-                credit_price=price if clip.access_tier == "paid" else None,
+                credit_price=(
+                    (
+                        0
+                        if special_clip_is_free(
+                            resolve_action_category(clip.action_category, clip.clip_key)
+                        )
+                        else price
+                    )
+                    if clip.access_tier == "paid"
+                    else None
+                ),
             )
         )
 
@@ -734,7 +761,14 @@ async def special_clips(
                 lock_reason=reason,
                 owned=owned,
                 credit_price=(
-                    (0 if free else (action.credit_price or price))
+                    (
+                        0
+                        if free
+                        or special_clip_is_free(
+                            resolve_action_category(action.action_category)
+                        )
+                        else (action.credit_price or price)
+                    )
                     if action.access_tier == "paid"
                     else None
                 ),
@@ -757,7 +791,11 @@ async def purchase_special_action_clip(
     db: AsyncSession = Depends(get_db),
     member_id: int = Depends(get_required_member_id),
 ) -> SpecialClipPurchaseResponse:
-    """크레딧으로 특별행동 한 편을 영구 해금한다."""
+    """크레딧으로 특별행동 한 편을 영구 해금한다.
+
+    웹은 private 가 아닌 것을 0 크레딧으로 열고(요청도 0), 하루 상한을 넘으면 429
+    `DAILY_FREE_UNLOCK_LIMIT_REACHED`(`kind: "special_clip"`)다. private 는 웹에서도 유료다.
+    """
     await require_character(db, character_id=character_id, member_id=member_id)
     try:
         asset = await get_special_clip_asset(
@@ -798,6 +836,9 @@ async def purchase_special_action_clip(
                 "available": exc.available,
             },
         ) from exc
+    except WebDailyLimitError as exc:
+        await db.rollback()
+        raise exc.http_error() from exc
     except SpecialClipCommerceError as exc:
         await db.rollback()
         status_code = (

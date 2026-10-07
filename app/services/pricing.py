@@ -17,6 +17,12 @@
 미들웨어가 채운 `current_viewer_region()` 을 쓴다. CloudFront 비밀 헤더가 맞을 때만
 해외로 보고, 아니면 KR 이다(`services.viewer_region`) — 국가 헤더 위조로는 무료가 되지 않는다.
 VPN 으로 해외에서 접속한 것처럼 보이면 무료가 된다(CloudFront 가 보는 나라를 믿는다).
+
+## 웹은 이 스위치를 타지 않는다
+
+웹(`X-Client-Platform: web`)은 기능별 무료 규칙(`services.web_free`)으로 따로 간다 — 숏츠·
+"너에게만"·private 특별행동은 해외에서도 유료이고, 사진·나머지 특별행동은 국내에서도
+무료다. 그래서 웹이면 이 판정은 언제나 "낸다"이고, 스위치는 앱의 해외 무료로만 남는다.
 """
 
 from __future__ import annotations
@@ -26,6 +32,7 @@ import logging
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.services import app_settings
+from app.services.client_platform import client_is_web
 from app.services.viewer_region import current_viewer_region
 
 logger = logging.getLogger(__name__)
@@ -41,7 +48,7 @@ async def overseas_free_enabled(db: AsyncSession) -> bool:
 
 
 async def viewer_pays_nothing(db: AsyncSession) -> bool:
-    """이 요청의 사람은 크레딧 없이 쓰는가. 해외 접속 && 스위치 켜짐."""
-    if current_viewer_region().is_domestic:
+    """이 요청의 사람은 크레딧 없이 쓰는가. 앱 && 해외 접속 && 스위치 켜짐."""
+    if client_is_web() or current_viewer_region().is_domestic:
         return False
     return await overseas_free_enabled(db)

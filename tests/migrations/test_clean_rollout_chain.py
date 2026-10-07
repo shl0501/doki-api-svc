@@ -286,7 +286,10 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     # 해외(PayPal) 새 패키지 가격이 head 를 이어 받는다.
     overseas_paid = _migration("123_overseas_package_prices.py")
     assert overseas_paid["down_revision"] == open_iap["revision"]
-    assert _heads() == [overseas_paid["revision"]]
+    # 웹 무료 규칙의 하루 상한·0 크레딧 소장 행이 head 를 이어 받는다.
+    web_free = _migration("124_web_free_limits.py")
+    assert web_free["down_revision"] == overseas_paid["revision"]
+    assert _heads() == [web_free["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

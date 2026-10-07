@@ -25,6 +25,9 @@ class MemberSpecialClipEntitlement(Base):
 
     신규 ``character_clip``과 레거시 ``character_action``이 공존하므로 FK 두 개 중
     정확히 하나만 채운다. 이 행은 구매 당시 가격 snapshot과 원장 연결을 함께 보존한다.
+
+    웹 무료로 연 행(`services.web_free`)은 가격이 0 이고 원장 연결이 없다(`credit_history_id`
+    NULL, 마이그레이션 124). 돈이 움직이지 않았으니 가리킬 거래가 없다.
     """
 
     __tablename__ = "member_special_clip_entitlement"
@@ -35,7 +38,7 @@ class MemberSpecialClipEntitlement(Base):
             name="ck_special_clip_entitlement_one_asset",
         ),
         CheckConstraint(
-            "credit_price > 0", name="ck_special_clip_entitlement_price"
+            "credit_price >= 0", name="ck_special_clip_entitlement_price"
         ),
         CheckConstraint(
             "spent_paid_credit >= 0 AND spent_free_credit >= 0",
@@ -85,10 +88,10 @@ class MemberSpecialClipEntitlement(Base):
         ForeignKey("character_action.id", ondelete="CASCADE"),
         index=True,
     )
-    credit_history_id: Mapped[int] = mapped_column(
+    credit_history_id: Mapped[Optional[int]] = mapped_column(
         BigInteger,
         ForeignKey("credit_history.id", ondelete="RESTRICT"),
-        nullable=False,
+        nullable=True,
         unique=True,
     )
     idempotency_key: Mapped[str] = mapped_column(String(64), nullable=False)

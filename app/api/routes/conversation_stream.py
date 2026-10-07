@@ -35,6 +35,7 @@ from app.services.chat_stream.admission import (
 from app.services.chat_stream.context import (
     StreamContext,
     resolve_owned_turn,
+    resolve_stream_character,
     resolve_stream_context,
 )
 from app.services.chat_stream.ledger import (
@@ -67,6 +68,8 @@ from app.services.chat_stream.upstream import (
     public_error_response,
     safe_response_headers,
 )
+from app.services import web_free
+from app.services.client_platform import client_is_web
 from app.services.conversation import finalization
 from app.services.observability.request_context import current_request_id
 from app.services.common.db_work_budget import db_work_session
@@ -199,6 +202,35 @@ async def _needs_binding_wait(context: StreamContext) -> bool:
     async with db_work_session(session_factory=AsyncSessionLocal) as db:
         intent = await db.get(CallFinalizationIntent, context.video_chatting_id)
         return intent is None or intent.run_id is None
+
+
+async def _guard_web_turn(
+    *, member_id: int, character_ref: str, body: ChatStreamRequest
+) -> None:
+    """웹은 통화 중 턴만 받고, 오늘 통화 답장 수를 본다(`services.web_free`).
+
+    입장(원장 행·run 바인딩)보다 먼저 본다 — 막을 턴이 원장에 남거나 용량을 잡으면 안 된다.
+    통화 여부는 잠그지 않고 읽는다. 이 사이에 통화가 끝나도 입장이 다시 판정한다.
+    앱이면 DB 를 열지도 않는다.
+    """
+    if not client_is_web():
+        return
+    async with db_work_session(session_factory=AsyncSessionLocal) as db:
+        character = await resolve_stream_character(
+            db, character_ref=character_ref, member_id=member_id
+        )
+        call_id = await web_free.active_call_id(
+            db, member_id=member_id, character_id=character.id
+        )
+        try:
+            await web_free.guard_web_call_turn(
+                db,
+                member_id=member_id,
+                call_id=call_id,
+                client_message_id=body.client_message_id,
+            )
+        except web_free.WebDailyLimitError as exc:
+            raise exc.http_error() from None
 
 
 async def _resolve_context(
@@ -1000,6 +1032,8 @@ async def stream_message(
 ):
     if not get_settings().chat_stream_enabled:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
+    # 웹: 통화 밖 글 채팅은 403 TEXT_CHAT_DISABLED, 하루 답장 상한은 429.
+    await _guard_web_turn(member_id=member_id, character_ref=character_ref, body=body)
 
     admission_phases.bind(current_request_id())
     # The request owner's segments are emitted from StreamCapacity, which can only

@@ -29,6 +29,7 @@ from app.services.chatting_room import get_or_create_room
 from app.services.character.photo_plan import PHOTO_MESSAGE_TYPE, plan_photo
 from app.services.conversation.last_chatting import advance_last_chatting
 from app.services.observability import events
+from app.services import web_free
 from app.services.character import chat_svc, relationship
 from app.services.character.voice_lookup import VoiceLanguageUnavailable
 from app.services.tts import synthesize_reply
@@ -135,6 +136,15 @@ async def send_message(
     # 저쪽이 관계 정산까지 소유하므로 대사도 같이 넘긴다 — 대사와 정산이 다른 곳에서
     # 나오면 말투와 판정이 어긋난다.
     admitted_call_id = await finalization.capture_admitted_call(db, member_id=member_id, character_id=character.id)
+    # 웹은 통화 중 턴만 받고 하루 답장 상한을 본다(`services.web_free`). 앱은 그대로 지나간다.
+    # 이 경로는 스트림 원장(`chat_stream_turn`)을 쓰지 않아 여기서 보낸 턴은 상한에 더해지지
+    # 않는다 — 막기만 한다. 웹은 스트림 경로를 쓴다.
+    try:
+        await web_free.guard_web_call_turn(
+            db, member_id=member_id, call_id=admitted_call_id
+        )
+    except web_free.WebDailyLimitError as exc:
+        raise exc.http_error() from None
     await db.commit()
     try:
         if admitted_call_id is not None:

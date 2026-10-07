@@ -50,6 +50,10 @@ TEST_VALUES: dict[str, str] = {
     # 운영(마이그레이션 121)은 true 로 넣는다. 스위트는 해외 PayPal·자기 신고 경로를 그대로
     # 보려고 끈다. 해외 무료 테스트(`test_overseas_free.py`)가 켜고 본다.
     "pricing.overseas_free": "false",
+    # 마이그레이션 124 와 같은 값.
+    "web.daily_free_photo_unlocks": "30",
+    "web.daily_free_special_clips": "30",
+    "web.daily_call_replies": "100",
 }
 
 

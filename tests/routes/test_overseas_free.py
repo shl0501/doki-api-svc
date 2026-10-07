@@ -7,6 +7,7 @@
   남기지 않는다 — 스위치를 끄면 다시 잠겨야 한다.
 - 비밀 헤더가 틀리면 US 헤더가 있어도 KR 로 본다(위조로 무료가 되지 않는다).
 - 스위치가 false 면 해외도 유료다.
+- 웹(`X-Client-Platform: web`)은 이 스위치를 타지 않는다(`test_web_free.py`).
 """
 
 import pytest
@@ -24,7 +25,7 @@ from app.services.credit import get_balance
 from app.services.credit.ledger import grant_credits
 from tests.app_settings_seed import set_app_setting
 from tests.routes.test_product_purchase_api import _auth, _catalog
-from tests.routes.test_public_character_assets import WEB, _seed_clip
+from tests.routes.test_public_character_assets import _seed_clip
 
 ORIGIN_SECRET = "origin-secret-for-tests"
 KEY = "pricing.overseas_free"
@@ -204,8 +205,9 @@ async def _paid_clip(db):
 async def test_overseas_special_clip_is_open_and_purchase_spends_nothing(client, db):
     clip = await _paid_clip(db)
 
+    # 해외 무료는 앱에만 남는다(웹은 `web_free` 규칙). 앱 목록에도 오르는 애교 클립으로 본다.
     listed = await client.get(
-        "/api/v1/characters/92/special-clips?stage=1", headers={**_auth(1), **WEB, **US}
+        "/api/v1/characters/92/special-clips?stage=1", headers={**_auth(1), **US}
     )
     item = next(a for a in listed.json()["actions"] if a["asset_ref"] == f"clip:{clip.id}")
     assert item["locked"] is False
@@ -229,7 +231,7 @@ async def test_domestic_special_clip_stays_locked(client, db):
     clip = await _paid_clip(db)
 
     listed = await client.get(
-        "/api/v1/characters/92/special-clips?stage=1", headers={**_auth(1), **WEB, **FORGED}
+        "/api/v1/characters/92/special-clips?stage=1", headers={**_auth(1), **FORGED}
     )
     item = next(a for a in listed.json()["actions"] if a["asset_ref"] == f"clip:{clip.id}")
     assert item["locked"] is True

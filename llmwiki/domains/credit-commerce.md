@@ -17,6 +17,7 @@ applies_to:
   - "app/api/routes/products.py"
   - "app/api/routes/shorts.py"
   - "app/api/routes/characters.py"
+  - "app/services/web_free.py"
 source_refs:
   - kind: "raw"
     path: "llmwiki/raw/2026-09-18-credit-commerce-and-free-credit.md"
@@ -142,6 +143,9 @@ migration 100 은 상품 네 줄(id 101~104), 꺼진 스위치, 보너스 수량
 
 ## Overseas Free Access
 
+**앱(iOS·Android·헤더 없음)에만 해당한다.** 웹(`X-Client-Platform: web`)은 이 스위치를 타지 않고
+아래 [Web Free Rules](#web-free-rules)를 따른다 — 웹이면 `viewer_pays_nothing()` 은 언제나 거짓이다.
+
 해외(KR 아님) 접속자는 크레딧이 드는 모든 것을 무료로 쓴다(초반 마케팅). 스위치는
 `app_config.pricing.overseas_free`(비공개, migration 121 이 true 로 넣는다)이고, 판정은
 `app/services/pricing.py` 의 `viewer_pays_nothing()` 하나다 — 접속 지역(`current_viewer_region()`)이
@@ -162,6 +166,35 @@ migration 100 은 상품 네 줄(id 101~104), 꺼진 스위치, 보너스 수량
   VPN 으로 해외 접속처럼 보이면 무료가 된다.
 - 끄기: `UPDATE app_config SET value = 'false' WHERE key = 'pricing.overseas_free';`
   (설정 캐시 30초 뒤 반영).
+
+## Web Free Rules
+
+웹은 국내·해외 구분 없이 기능별로 돈을 받거나 받지 않는다. 판정은 `app/services/web_free.py` 이고,
+언제나 `client_is_web()` 이 먼저다 — 앱 동작은 바뀌지 않는다.
+
+- 돈을 받는다: 유료 숏츠·"너에게만" 글(숏츠 상품 구매), 분류가 `private` 인 특별행동
+  (`resolve_action_category(...) == "private"`).
+- 돈을 받지 않는다: 채팅 사진 해금(`access_tier=paid`), `private` 가 아닌 유료 특별행동.
+- **무료라도 행을 남긴다.** 해외 무료와 다르다. 사진은 `member_photo_unlock`(`spent_credit=0`,
+  `credit_history_id` NULL), 특별행동은 `member_special_clip_entitlement`(`credit_price=0`,
+  `credit_history_id` NULL — migration 124 가 NULL 과 가격 0 을 허락했다). 원장(`credit_history`)은
+  쓰지 않는다. 한 번 연 것은 다음 접속에도 열려 있고, 하루 상한이 이 행을 센다.
+- 목록은 잠금을 그대로 두고 가격만 0 으로 낸다(사진 `unlock_cost`, 특별행동 `credit_price`).
+  해금·구매 요청도 `expected_credit_price: 0` 이어야 하고, 옛 가격을 보내면 `409 PRICE_CHANGED`
+  (`credit_price: 0`)다.
+- "너에게만" 글은 웹에서 여자친구 단계를 묻지 않는다 — 구매(쇼츠 권한) 하나로 열린다.
+- 웹은 통화 밖 글 채팅을 받지 않는다: `messages:stream`·옛 `/messages` 가 진행 중인 통화가 없으면
+  `403 {"code": "TEXT_CHAT_DISABLED"}`. 통화 중 입력한 글은 받는다. 오프닝(`opening:stream`)은 막지 않는다.
+- 회원별 하루 상한(한국 자정 기준, `app_config` 공개 행, migration 124):
+
+| key | 기본값 | 세는 것 | 넘으면 |
+|---|---|---|---|
+| `web.daily_free_photo_unlocks` | 30 | 오늘 `spent_credit=0` 사진 해금 행 | `429 {"code": "DAILY_FREE_UNLOCK_LIMIT_REACHED", "kind": "photo", "limit", "used"}` |
+| `web.daily_free_special_clips` | 30 | 오늘 `credit_price=0` 특별행동 소장 행 | `429 {"code": "DAILY_FREE_UNLOCK_LIMIT_REACHED", "kind": "special_clip", "limit", "used"}` |
+| `web.daily_call_replies` | 100 | 오늘 `chat_stream_turn`(message, 실패 아님, `video_chatting_id` 있음) | `429 {"code": "DAILY_REPLY_LIMIT_REACHED", "limit", "used"}` |
+
+- 상한 행이 없거나 값이 틀리면 `503 {"code": "DAILY_LIMIT_UNAVAILABLE"}` 이다 — 코드가 상한을 지어내지 않는다.
+- 옛 `/messages` 는 스트림 원장을 쓰지 않아 그 경로로 보낸 턴은 답장 상한에 더해지지 않는다(막기만 한다).
 
 ## Store In-app Purchase
 

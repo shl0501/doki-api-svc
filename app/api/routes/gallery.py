@@ -7,6 +7,7 @@ from app.api.deps import get_optional_member_id, get_required_member_id
 from app.api.schemas.gallery import GalleryItem, GalleryListResponse, LikeResponse
 from app.db.session import get_db
 from app.models.media.access_tier import ContentAccessTier
+from app.services.client_platform import client_is_web
 from app.services.pricing import viewer_pays_nothing
 from app.services.common.cursor import decode_cursor
 from app.services.gallery import (
@@ -64,6 +65,7 @@ async def list_gallery(
 
     # "너에게만" — 같은 미디어의 숏츠가 유료인 글. 두 문을 다 지나야 열린다:
     # 여자친구 단계(탭이 열린다) + 크레딧 구매(그 글이 열린다). 구매 기록은 숏츠 것을 쓴다.
+    # 웹은 구매 문 하나뿐이다(아래).
     exclusive = await exclusive_shorts_for_galleries(db, [g.id for g in rows])
     exclusive_shorts_ids = [s.id for s in exclusive.values()]
     entitled = await member_shorts_entitlements(
@@ -72,9 +74,14 @@ async def list_gallery(
     offers = await primary_shorts_offers(db, exclusive_shorts_ids)
     # 해외 접속자 무료면 `entitled` 가 이미 전부다(여자친구 단계는 그대로 본다). 가격은 0.
     free = await viewer_pays_nothing(db)
-    is_girlfriend = bool(exclusive) and (
-        await get_stage(db, member_id=member_id, character_id=character_id)
-    ) >= GIRLFRIEND_STAGE
+    # 웹은 여자친구 단계를 묻지 않는다 — 구매(권한) 하나로 연다. 웹은 통화로만 관계를 쌓고
+    # 글 채팅이 없어서, 단계 문을 두면 "너에게만"을 살 길이 사실상 막힌다. 앱은 두 문 그대로다.
+    if client_is_web():
+        is_girlfriend = True
+    else:
+        is_girlfriend = bool(exclusive) and (
+            await get_stage(db, member_id=member_id, character_id=character_id)
+        ) >= GIRLFRIEND_STAGE
 
     # 성인 등급. 웹은 인증 전에도 성인 글을 목록에 넣어 준다(흐림 + 인증 안내를 그리라고).
     # 그러려면 **등급을 알려 줘야** 하고 원본은 주지 말아야 한다 — 예전에는 등급을 안 실어

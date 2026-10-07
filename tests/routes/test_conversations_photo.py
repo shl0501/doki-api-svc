@@ -67,9 +67,18 @@ async def test_response_carries_photo(client, db, delegate_chat):
     assert "scenario" not in photo
 
 
-async def test_paid_photo_locked_but_url_present_on_web(client, db, delegate_chat):
+async def test_paid_photo_locked_but_url_present_on_web(client, db, delegate_chat, monkeypatch):
     delegate_chat(["나 방금 씻고 나왔어."])
     await _seed(db, with_photo=True, paid=True)
+
+    # 웹은 통화 밖 글 채팅을 막는다(`web_free`). 이 시험은 사진 필드만 보므로 통화 중 턴으로
+    # 들인다 — 통화 문 자체는 tests/routes/test_web_free.py 가 본다.
+    async def in_call(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(
+        "app.services.character_chat.service.web_free.guard_web_call_turn", in_call
+    )
 
     response = await client.post(
         "/api/v1/conversations/somin/messages",
@@ -79,7 +88,8 @@ async def test_paid_photo_locked_but_url_present_on_web(client, db, delegate_cha
     assert response.status_code == 201, response.text
     photo = response.json()["photo"]
     assert photo["locked"] is True
-    assert photo["unlock_cost"] == 30
+    # 웹은 사진을 0 크레딧으로 푼다 — 잠금은 그대로, 가격만 0 이다.
+    assert photo["unlock_cost"] == 0
     # 웹은 잠겨 있어도 URL 이 내려간다(제품 결정) — 클라이언트가 가린다.
     assert photo["url"] is not None
 

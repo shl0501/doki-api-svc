@@ -305,6 +305,28 @@ PRICING_OVERSEAS_FREE = AppSetting(
 )
 
 
+# ---- 웹 무료 규칙의 회원별 하루 상한(2026-10-07, 마이그레이션 124). 판정은 `services.web_free`.
+# 웹만 센다(앱은 상한이 없다). 날짜는 한국 자정에 바뀐다. 웹 화면이 남은 수를 그리라고 공개한다.
+WEB_DAILY_FREE_PHOTO_UNLOCKS = AppSetting(
+    "web.daily_free_photo_unlocks",
+    _integer(minimum=0),
+    is_public=True,
+    description="웹에서 회원이 하루(KST)에 크레딧 없이 풀 수 있는 채팅 사진 수. 0 이면 무료 해금을 막는다",
+)
+WEB_DAILY_FREE_SPECIAL_CLIPS = AppSetting(
+    "web.daily_free_special_clips",
+    _integer(minimum=0),
+    is_public=True,
+    description="웹에서 회원이 하루(KST)에 크레딧 없이 열 수 있는 특별행동(private 제외) 수",
+)
+WEB_DAILY_CALL_REPLIES = AppSetting(
+    "web.daily_call_replies",
+    _integer(minimum=0),
+    is_public=True,
+    description="웹에서 회원이 하루(KST)에 통화 중 받을 수 있는 AI 답장 수. 오프닝은 세지 않는다",
+)
+
+
 def _code_set(*, length: int) -> Callable[[str], frozenset[str]]:
     """쉼표로 구분한 영문·숫자 코드(대문자로 맞춘다). 빈 문자열은 빈 집합이다."""
 
@@ -439,6 +461,9 @@ ALL_SETTINGS: tuple[AppSetting, ...] = (
     IAP_ENABLED,
     IAP_PRODUCTS,
     PRICING_OVERSEAS_FREE,
+    WEB_DAILY_FREE_PHOTO_UNLOCKS,
+    WEB_DAILY_FREE_SPECIAL_CLIPS,
+    WEB_DAILY_CALL_REPLIES,
 )
 
 _rows: dict[str, str] = {}

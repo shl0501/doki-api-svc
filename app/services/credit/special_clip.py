@@ -1,4 +1,9 @@
-"""특별행동 영상의 크레딧 해금과 영구 소유 권한."""
+"""특별행동 영상의 크레딧 해금과 영구 소유 권한.
+
+웹(`services.web_free`)은 `private` 가 아닌 유료 특별행동을 크레딧 없이 연다. 그래도 소장 행은
+남긴다(가격 0, 원장 없음 — 마이그레이션 124 가 그 모양을 허락한다). 다음 접속에도 열려 있어야
+하고, 하루 무료 상한이 그 행을 센다. `private` 는 웹에서도 돈을 받는다.
+"""
 
 from __future__ import annotations
 
@@ -15,7 +20,13 @@ from app.models.credit.user_credit import UserCredit
 from app.models.media.file_store import FileStore
 from app.services import app_settings
 from app.services.credit.ledger import _locked_user_credit, spend_credits
+from app.services.character.action_category import resolve_action_category
 from app.services.pricing import viewer_pays_nothing
+from app.services.web_free import (
+    KIND_SPECIAL_CLIP,
+    ensure_free_unlock_left,
+    special_clip_is_free,
+)
 
 
 class SpecialClipCommerceError(ValueError):
@@ -34,6 +45,8 @@ class SpecialClipAsset:
     label: str
     access_tier: str
     audience_rating: str
+    #: `resolve_action_category` 를 거친 탭 id. 웹 무료 여부(`private` 만 유료)를 가른다.
+    action_category: str = ""
 
     @property
     def ref(self) -> str:
@@ -97,6 +110,7 @@ async def get_special_clip_asset(
             label=clip.title or clip.clip_key,
             access_tier=clip.access_tier,
             audience_rating=clip.audience_rating,
+            action_category=resolve_action_category(clip.action_category, clip.clip_key),
         )
 
     stmt = select(CharacterAction).where(
@@ -116,6 +130,7 @@ async def get_special_clip_asset(
         label=action.label,
         access_tier=action.access_tier,
         audience_rating=action.audience_rating,
+        action_category=resolve_action_category(action.action_category),
     )
 
 
@@ -260,6 +275,30 @@ async def purchase_special_clip(
         # 해외 접속자 무료: 차감도 소장 기록도 없이 연다. 목록은
         # `member_special_clip_entitlements` 가 같은 판정으로 이미 열어 준다.
         return SpecialClipPurchaseResult(None, wallet, asset, False)
+    if special_clip_is_free(asset.action_category):
+        # 웹 무료: 목록이 0 을 보여 줬으니 요청도 0 이어야 한다. 지갑 행을 이미 잠갔으므로
+        # 같은 회원의 구매는 여기서 줄을 선다 — 하루 상한이 정확하다.
+        if expected_credit_price != 0:
+            raise SpecialClipCommerceError(
+                "PRICE_CHANGED", "특별행동 가격이 변경되었습니다.", credit_price=0
+            )
+        await ensure_free_unlock_left(
+            db, member_id=member_id, kind=KIND_SPECIAL_CLIP, now=moment
+        )
+        entitlement = MemberSpecialClipEntitlement(
+            member_id=member_id,
+            character_clip_id=asset.id if asset.kind == "clip" else None,
+            character_action_id=asset.id if asset.kind == "action" else None,
+            credit_history_id=None,
+            idempotency_key=idempotency_key,
+            credit_price=0,
+            spent_paid_credit=0,
+            spent_free_credit=0,
+            granted_at=moment,
+        )
+        db.add(entitlement)
+        await db.flush()
+        return SpecialClipPurchaseResult(entitlement, wallet, asset, False)
 
     price = await special_clip_price(db, for_update=True)
     if asset.kind == "action":

@@ -160,6 +160,8 @@ async def liked_gallery_media(
     if exclusive and await viewer_pays_nothing(db):
         # 해외 접속자 무료는 크레딧만 대신한다 — `entitled` 가 전부여도 여자친구 단계는
         # 그대로 본다(`/gallery` 와 같은 문). 안 그러면 MY 탭이 관계 조건을 건너뛰는 문이 된다.
+        # 웹은 이 판정이 언제나 거짓이라(`services.pricing`) 여기 오지 않는다 — 웹 `/gallery` 도
+        # 단계를 묻지 않고 구매 하나로 연다.
         owner = {g: c for g, c, _ in picked}
         girlfriend: dict[int, bool] = {}
         for gallery_id in exclusive:
