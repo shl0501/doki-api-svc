@@ -1016,6 +1016,9 @@ async def test_lifecycle_metrics_record_due_age_claim_wait_and_execution_without
     }
 
 
+# Background consumers and request waiters must have independent transactions.
+# A shared in-memory SQLite connection lets a reader rollback the runner claim.
+@pytest.mark.independent_transactions
 async def test_same_run_waiters_do_not_execute_or_cancel_runner(db_session_factory, monkeypatch):
     from app.services.conversation import finalization_worker as w
     from app.models import CallFinalizationIntent

@@ -2,7 +2,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Optional
 
-from sqlalchemy import BigInteger, ForeignKey, UniqueConstraint
+from datetime import datetime
+
+from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -50,6 +52,9 @@ class ChattingRoom(Base):
         ForeignKey("chatting_history.id", ondelete="SET NULL"),
         index=True,
     )
+    is_pinned: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    notifications_muted: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    hidden_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 
     member_character: Mapped["MemberCharacter"] = relationship(back_populates="chatting_rooms")
     member: Mapped["Member"] = relationship(back_populates="chatting_rooms")

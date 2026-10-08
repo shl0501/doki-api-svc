@@ -3912,7 +3912,8 @@
               1,
               2
             ],
-            "layout": "photo_chat"
+            "layout": "photo_chat",
+            "ending_line": "अगले मैच में भी उसी जगह आओगे?"
           }
         },
         {
@@ -4006,7 +4007,8 @@
               1,
               2
             ],
-            "layout": "photo_chat"
+            "layout": "photo_chat",
+            "ending_line": "यहाँ बैठो। …स्टेज के नीचे से देखने से मैं काफ़ी अलग लग रही हूँ?"
           }
         },
         {
@@ -4105,7 +4107,8 @@
               1,
               2
             ],
-            "layout": "photo_chat"
+            "layout": "photo_chat",
+            "ending_line": "तो… आज तुम मेरा हौसला बढ़ाओगे?"
           }
         },
         {
@@ -6620,7 +6623,8 @@
               1,
               2
             ],
-            "layout": "photo_chat"
+            "layout": "photo_chat",
+            "ending_line": "Will you be in that same seat at the next game too?"
           }
         },
         {
@@ -6714,7 +6718,8 @@
               1,
               2
             ],
-            "layout": "photo_chat"
+            "layout": "photo_chat",
+            "ending_line": "Sit here. …Do I look that different up close, away from the stage?"
           }
         },
         {
@@ -6813,7 +6818,8 @@
               1,
               2
             ],
-            "layout": "photo_chat"
+            "layout": "photo_chat",
+            "ending_line": "So… will you cheer for me today?"
           }
         },
         {
@@ -9026,7 +9032,8 @@
               1,
               2
             ],
-            "layout": "photo_chat"
+            "layout": "photo_chat",
+            "ending_line": "次の試合も、あの席に来てくれますか？"
           }
         },
         {
@@ -9120,7 +9127,8 @@
               1,
               2
             ],
-            "layout": "photo_chat"
+            "layout": "photo_chat",
+            "ending_line": "ここに座って。…ステージの下から見るのと、ずいぶん違いますか？"
           }
         },
         {
@@ -9219,7 +9227,8 @@
               1,
               2
             ],
-            "layout": "photo_chat"
+            "layout": "photo_chat",
+            "ending_line": "それで…今日は私を応援してくれる？"
           }
         },
         {

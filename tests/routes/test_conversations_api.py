@@ -67,6 +67,91 @@ async def _room(db, *, locale: str = "ko", voice_languages: tuple[str, ...] = ("
     await db.flush()
 
 
+async def test_chat_room_preferences_and_leave_preserve_history(client, db):
+    await _room(db)
+    db.add(ChattingHistory(
+        id=99, chatting_room_id=1, sender_type="user", message_type="text",
+        content="남겨 둘 대화", created_at=datetime(2026, 7, 8, 12, 0, tzinfo=timezone.utc),
+    ))
+    await db.flush()
+
+    initial = await client.get("/api/v1/conversations/1/preferences", headers=_auth(1))
+    assert initial.status_code == 200
+    assert initial.json() == {"is_pinned": False, "notifications_muted": False}
+
+    changed = await client.patch(
+        "/api/v1/conversations/1/preferences",
+        json={"is_pinned": True, "notifications_muted": True}, headers=_auth(1),
+    )
+    assert changed.status_code == 200
+    assert changed.json() == {"is_pinned": True, "notifications_muted": True}
+    listing = await client.get("/api/v1/conversations", headers=_auth(1))
+    assert listing.json()["conversations"][0]["is_pinned"] is True
+
+    left = await client.post("/api/v1/conversations/1/leave", headers=_auth(1))
+    assert left.status_code == 204
+    listing = await client.get("/api/v1/conversations", headers=_auth(1))
+    assert listing.json()["conversations"] == []
+    history = await client.get("/api/v1/conversations/1/messages", headers=_auth(1))
+    assert history.status_code == 200
+    assert history.json()["messages"][0]["content"] == "남겨 둘 대화"
+    after = await client.get("/api/v1/conversations/1/preferences", headers=_auth(1))
+    assert after.json() == {"is_pinned": False, "notifications_muted": True}
+
+
+async def test_pinned_room_precedes_newer_conversation(client, db):
+    await _room(db)
+    db.add(Character(id=2, name="Mina", handle="mina", chat_enabled=False))
+    db.add(MemberCharacter(id=2, member_id=1, character_id=2))
+    db.add(ChattingRoom(id=2, member_character_id=2, member_id=1, character_id=2))
+    db.add_all([
+        ChattingHistory(id=101, chatting_room_id=1, sender_type="user", message_type="text",
+                        content="old", created_at=datetime(2026, 7, 8, 12, 0, tzinfo=timezone.utc)),
+        ChattingHistory(id=102, chatting_room_id=2, sender_type="user", message_type="text",
+                        content="new", created_at=datetime(2026, 7, 8, 13, 0, tzinfo=timezone.utc)),
+    ])
+    await db.flush()
+    before = await client.get("/api/v1/conversations", headers=_auth(1))
+    assert [row["character_id"] for row in before.json()["conversations"]] == [2, 1]
+    changed = await client.patch("/api/v1/conversations/1/preferences", json={"is_pinned": True}, headers=_auth(1))
+    assert changed.status_code == 200
+    after = await client.get("/api/v1/conversations", headers=_auth(1))
+    assert [row["character_id"] for row in after.json()["conversations"]] == [1, 2]
+
+
+async def test_room_preferences_are_scoped_to_the_authenticated_member(client, db):
+    await _room(db)
+    db.add(Member(id=2, email="other@example.com", nickname="other"))
+    await db.flush()
+    saved = await client.patch("/api/v1/conversations/1/preferences",
+                               json={"is_pinned": True, "notifications_muted": True}, headers=_auth(1))
+    assert saved.status_code == 200
+    other = await client.get("/api/v1/conversations/1/preferences", headers=_auth(2))
+    assert other.status_code == 200
+    assert other.json() == {"is_pinned": False, "notifications_muted": False}
+    left = await client.post("/api/v1/conversations/1/leave", headers=_auth(2))
+    assert left.status_code == 204
+    owner = await client.get("/api/v1/conversations/1/preferences", headers=_auth(1))
+    assert owner.json() == {"is_pinned": True, "notifications_muted": True}
+    assert (await db.get(ChattingRoom, 1)).hidden_at is None
+    anonymous = await client.patch("/api/v1/conversations/1/preferences", json={"is_pinned": False})
+    assert anonymous.status_code == 401
+
+
+async def test_left_room_reappears_after_a_new_message(client, db):
+    from datetime import timedelta
+    await _room(db)
+    left = await client.post("/api/v1/conversations/1/leave", headers=_auth(1))
+    assert left.status_code == 204
+    room = await db.get(ChattingRoom, 1)
+    db.add(ChattingHistory(id=100, chatting_room_id=1, sender_type="character", message_type="text",
+                          content="새 대화", created_at=room.hidden_at + timedelta(seconds=1)))
+    await db.flush()
+    listing = await client.get("/api/v1/conversations", headers=_auth(1))
+    assert listing.status_code == 200
+    assert [row["character_id"] for row in listing.json()["conversations"]] == [1]
+
+
 async def test_messages_time_ordered(client, db):
     await _room(db)
     db.add(ChattingHistory(id=1, chatting_room_id=1, sender_type="user", message_type="text",

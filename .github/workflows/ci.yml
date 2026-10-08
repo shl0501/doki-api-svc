@@ -17,9 +17,9 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
-    # PostgreSQL migration 회귀까지 포함한 스위트가 15분 상한에 도달했다(#34).
-    # 실패를 숨기는 우회가 아니라 전체 검증이 끝날 실행 시간만 보장한다.
-    timeout-minutes: 25
+    # 전체 테스트에 약 15분, checkout에도 약 10분이 걸릴 수 있다(#105).
+    # 준비 단계 지연이 전체 PostgreSQL 검증을 취소하지 않도록 여유를 둔다.
+    timeout-minutes: 40
     services:
       postgres:
         image: postgres:16

@@ -7,6 +7,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_member_id_allow_dev, get_required_member_id
 from app.api.schemas.conversation import (
+    ConversationPreferences,
+    ConversationPreferencesUpdate,
     CallDetailResponse,
     CallResponse,
     CallSession,
@@ -23,6 +25,8 @@ from app.api.schemas.conversation import (
 )
 from app.db.session import get_db
 from app.models.character.character import Character
+from app.models.chatting.chatting_room import ChattingRoom
+from app.services.chatting_room import get_or_create_room
 from app.services.character.availability import call_allowed
 from app.services.character import media as media_service
 from app.services.character.chat_svc import free_chat_turn_count
@@ -71,6 +75,55 @@ async def conversations(
         db, member_id, adult=await viewer_sees_adult(db, member_id)
     )
     return ConversationListResponse(conversations=[ConversationRow(**r) for r in rows])
+
+
+@router.get("/conversations/{character_id}/preferences", response_model=ConversationPreferences)
+async def conversation_preferences(
+    character_id: int,
+    db: AsyncSession = Depends(get_db),
+    member_id: int = Depends(get_required_member_id),
+):
+    await require_character(db, character_id=character_id, member_id=member_id)
+    room = await db.scalar(select(ChattingRoom).where(
+        ChattingRoom.member_id == member_id, ChattingRoom.character_id == character_id,
+    ))
+    if room is None:
+        return ConversationPreferences(is_pinned=False, notifications_muted=False)
+    return ConversationPreferences(is_pinned=room.is_pinned, notifications_muted=room.notifications_muted)
+
+
+@router.patch("/conversations/{character_id}/preferences", response_model=ConversationPreferences)
+async def update_conversation_preferences(
+    character_id: int,
+    update: ConversationPreferencesUpdate,
+    db: AsyncSession = Depends(get_db),
+    member_id: int = Depends(get_required_member_id),
+):
+    await require_character(db, character_id=character_id, member_id=member_id)
+    room = await get_or_create_room(db, member_id=member_id, character_id=character_id)
+    if update.is_pinned is not None:
+        room.is_pinned = update.is_pinned
+    if update.notifications_muted is not None:
+        room.notifications_muted = update.notifications_muted
+    await db.commit()
+    return ConversationPreferences(is_pinned=room.is_pinned, notifications_muted=room.notifications_muted)
+
+
+@router.post("/conversations/{character_id}/leave", status_code=status.HTTP_204_NO_CONTENT)
+async def leave_conversation(
+    character_id: int,
+    db: AsyncSession = Depends(get_db),
+    member_id: int = Depends(get_required_member_id),
+):
+    await require_character(db, character_id=character_id, member_id=member_id)
+    room = await db.scalar(select(ChattingRoom).where(
+        ChattingRoom.member_id == member_id, ChattingRoom.character_id == character_id,
+    ))
+    if room is None:
+        return
+    room.hidden_at = datetime.now(timezone.utc)
+    room.is_pinned = False
+    await db.commit()
 
 
 @router.get("/conversations/{character_id}/messages", response_model=MessageListResponse)

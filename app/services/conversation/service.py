@@ -117,6 +117,11 @@ async def list_conversations(
             .order_by(order_time.desc(), ChattingHistory.id.desc())
             .limit(1)
         )
+        hidden_at = room.hidden_at
+        if hidden_at is not None and hidden_at.tzinfo is None:
+            hidden_at = hidden_at.replace(tzinfo=timezone.utc)
+        if hidden_at is not None and (last is None or _utc_logical_time(last) <= hidden_at):
+            continue
         pending_call = await db.scalar(
             select(VideoChatting.id).where(
                 VideoChatting.member_id == member_id,
@@ -145,6 +150,8 @@ async def list_conversations(
                 "urgent": pending_call is not None,
                 "profile_photo_url": photos.get(room.character_id),
                 "stage": stages.get(room.character_id, 0),
+                "is_pinned": room.is_pinned,
+                "notifications_muted": room.notifications_muted,
                 "active_call": (
                     {
                         "call_id": active_call.id,
@@ -171,7 +178,7 @@ async def list_conversations(
             (item for item in out if item["last_message_at"] is not None), latest_rows
         ):
             conversation["preview"] = previews[latest.id]
-    out.sort(key=lambda c: (c["last_message_at"] is not None, c["last_message_at"] or datetime.min.replace(tzinfo=timezone.utc)), reverse=True)
+    out.sort(key=lambda c: (c["is_pinned"], c["last_message_at"] is not None, c["last_message_at"] or datetime.min.replace(tzinfo=timezone.utc)), reverse=True)
     return out
 
 

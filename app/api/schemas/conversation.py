@@ -27,6 +27,18 @@ class ConversationRow(BaseModel):
     stage: int = 0
     #: 정산·포기 전인 열린 통화. 있으면 앱은 새 통화 대신 이어하기 배지를 그린다.
     active_call: Optional[ActiveCallSummary] = None
+    is_pinned: bool = False
+    notifications_muted: bool = False
+
+
+class ConversationPreferences(BaseModel):
+    is_pinned: bool
+    notifications_muted: bool
+
+
+class ConversationPreferencesUpdate(BaseModel):
+    is_pinned: Optional[bool] = None
+    notifications_muted: Optional[bool] = None
 
 
 class ConversationListResponse(BaseModel):

@@ -293,7 +293,9 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     assert content_locale_hi["down_revision"] == web_free["revision"]
     han_jiwoo = _migration("126_register_han_jiwoo.py")
     assert han_jiwoo["down_revision"] == content_locale_hi["revision"]
-    assert _heads() == [han_jiwoo["revision"]]
+    preferences = _migration("130_chat_room_preferences.py")
+    assert preferences["down_revision"] == han_jiwoo["revision"]
+    assert _heads() == [preferences["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 
