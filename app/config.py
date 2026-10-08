@@ -451,17 +451,16 @@ class Settings(BaseSettings):
     s3_read_timeout_seconds: float = Field(default=30.0, gt=0, allow_inf_nan=False)
     s3_max_attempts: int = Field(default=3, ge=1)
     cdn_base_url: str = ""
-    # 읽기 URL 을 만들 때 `file_store.key` 앞에서 떼어 낼 접두사.
-    #
-    # 058 이 모든 키에 `api-svc/` 를 붙였다(환경의 미디어 버킷은 하나이고 서비스는
-    # 최상위 접두사로 갈린다 — ADR-0007). 그런데 **객체를 새 접두사로 복사하기 전에는**
-    # 그 키로 만든 URL 이 403 이다. 아직 옛 자리에만 파일이 있는 환경에서 이 값을
-    # `api-svc/` 로 두면, DB 는 정본 키를 그대로 들고 있으면서 URL 만 옛 자리를 가리킨다.
-    #
-    # 비우는 것이 정상이다. 복사가 끝난 환경에서는 절대 채우지 않는다.
-    # DB 를 손으로 고치는 대신 이 값을 쓰는 이유는, 시드가 정본 키를 담고 있어
-    # DB 를 다시 세울 때마다 되돌아오기 때문이다.
-    cdn_strip_key_prefix: str = ""
+    # 미디어 주소 서명(CloudFront 서명 주소, infra v3/009). `api-svc/public/` 밖의 주소는 전부
+    # 이 키로 서명해 내려준다 — CDN 은 서명 없는 요청을 거절한다.
+    # KEY_ID 는 CloudFront 공개 키 ID(비밀 아님, infra 사실 표 `infra/cdn`), PRIVATE_KEY 는
+    # RSA 비밀 키 PEM 을 **base64 로 한 줄** 인코딩한 값이다(.env 는 한 줄만 받는다).
+    # 둘 다 비면 서명 없이 내려준다 — 로컬·테스트용. 운영에서는 부팅이 막는다.
+    media_signing_key_id: str = ""
+    media_signing_private_key: SecretStr = SecretStr("")
+    # 같은 객체의 주소가 유지되는 구간(초). 서명의 유효 시간은 이 값~두 배다.
+    # 줄이면 공유된 주소가 빨리 죽지만 클라이언트 캐시가 그만큼 자주 빗나간다.
+    media_signing_window_seconds: int = Field(default=43200, ge=600)
 
     @property
     def portone_enabled(self) -> bool:
@@ -779,6 +778,21 @@ class Settings(BaseSettings):
         # 담아 돌려주고 앱에서만 미디어가 403 으로 안 나온다. 부팅에서 잡는다.
         if self.aws_s3_bucket.strip() and not self.cdn_base_url.strip():
             raise ValueError("CDN_BASE_URL must be set in production when AWS_S3_BUCKET is set")
+
+        # 서명 키가 없으면 원본 주소가 서명 없이 나간다. CDN 이 서명을 요구하는 환경에서는 전부
+        # 403 이고, 요구하지 않는 환경에서는 원본이 주소만으로 열린다 — 어느 쪽이든 부팅에서 잡는다.
+        if self.aws_s3_bucket.strip() and not (
+            self.media_signing_key_id.strip()
+            and self.media_signing_private_key.get_secret_value().strip()
+        ):
+            raise ValueError(
+                "MEDIA_SIGNING_KEY_ID and MEDIA_SIGNING_PRIVATE_KEY must be set in production "
+                "when AWS_S3_BUCKET is set"
+            )
+
+        # 캐시가 서명 주소를 들고 있는 시간이 서명의 최소 유효 시간보다 짧아야 한다.
+        if self.call_clips_cache_seconds >= self.media_signing_window_seconds:
+            raise ValueError("CALL_CLIPS_CACHE_SECONDS must be below MEDIA_SIGNING_WINDOW_SECONDS")
 
         return self
 

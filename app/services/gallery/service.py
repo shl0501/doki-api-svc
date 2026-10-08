@@ -180,7 +180,7 @@ async def media_thumb_urls_for_galleries(
         if (gallery_id, media_id) in seen:
             continue
         seen.add((gallery_id, media_id))
-        out.setdefault(gallery_id, []).append(storage.public_url(key))
+        out.setdefault(gallery_id, []).append(storage.media_url(key))
     return out
 
 
@@ -237,7 +237,7 @@ async def media_entries_for_galleries(
             continue
         seen.add((gallery_id, media_id))
         out.setdefault(gallery_id, []).append(
-            (storage.public_url(key), media_type or "image")
+            (storage.media_url(key), media_type or "image")
         )
     return out
 

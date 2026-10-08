@@ -15,7 +15,7 @@ def test_one_sided_entry_is_refused_before_anything_is_uploaded(monkeypatch, pla
     entry = {**load_content_media.ENTRIES[0], **placement}
     monkeypatch.setattr(load_content_media, "ENTRIES", [entry])
     uploaded = []
-    monkeypatch.setattr(load_content_media, "_upload_assets", lambda *a, **k: uploaded.append(a))
+    monkeypatch.setattr(load_content_media.placement, "upload_asset", lambda *a, **k: uploaded.append(a))
 
     with pytest.raises(RuntimeError, match="both shorts and gallery"):
         load_content_media.main(["--dry-run"])

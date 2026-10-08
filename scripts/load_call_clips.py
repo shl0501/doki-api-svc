@@ -12,10 +12,12 @@ image-pipeline `docs/emotion51-pipeline.md`).
 
 세트 하나마다:
 
-- 영상을 S3 `api-svc/characters/{id}/calls/{asset}/original.mp4` 에 올린다. asset 은
-  `{clip_key}__{세대}`(1단계) · `s{단계}__{clip_key}__{세대}`(2·3단계). 세대가 붙어 옛 파일을
-  덮지 않는다(CDN 이 1년 immutable 캐시라 덮으면 앱에 옛 영상이 남는다). 이미 있으면 건너뛰고,
-  레포에서 파일을 지운 뒤에도 S3 에 있으면 통과한다.
+- 영상을 새 자산 자리(`storage.keys`, 보호 등급)에 올린다. 자리는 무작위라 "이미 올렸나"는
+  키가 아니라 원천 이름(`file_store.source_ref`)으로 판별한다(`storage.placement`). 원천 이름은
+  `api-svc/characters/{id}/calls/{asset}/original.mp4` — asset 은 `{clip_key}__{세대}`(1단계) ·
+  `s{단계}__{clip_key}__{세대}`(2·3단계). 옛 구조에서 키로 쓰던 문자열 그대로라, 이 잡이 예전에
+  올린 영상은 다시 올리지 않는다. 그 이름의 행이 있으면 건너뛰고, 레포에서 파일을 지운 뒤에도
+  행이 있으면 통과한다.
 - `register_clip` 으로 media·file_store·character_clip·slot·trigger 를 만들거나 갱신한다.
   (캐릭터, clip_key, 단계, 세대) 가 같으면 행이 늘지 않는다.
 - `status` 가 live 이고 `retire_other_generations` 가 켜져 있으면 같은 캐릭터·단계의 다른 세대
@@ -23,7 +25,8 @@ image-pipeline `docs/emotion51-pipeline.md`).
   `meta.retired_by` 에 남긴다. speaking·action 은 건드리지 않는다.
 - `status` 를 draft 로 되돌리면 이 세트가 내렸던(`retired_by` 가 이 세트인) 클립을 live 로 되살린다.
 
-그 환경에 없는 캐릭터·단계는 건너뛴다. 멱등이라 매 배포 실행이 안전하다.
+그 환경에 없는 캐릭터·단계는 건너뛴다(올리지도 않는다). 세트 하나가 커밋 하나다 — 뒤 세트가
+실패해도 앞 세트가 올린 영상이 행 없이 남지 않는다. 멱등이라 매 배포 실행이 안전하다.
 
 실행:
   uv run python -m scripts.load_call_clips [--dry-run]
@@ -43,6 +46,7 @@ from sqlalchemy.orm import selectinload
 from app.config import get_settings
 from app.models.character.character_clip import CharacterClip, ClipMood, ClipPlayType, ClipStatus
 from app.models.character.character_stage import CharacterStage
+from app.services.storage import placement
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "data" / "call_clips.json"
@@ -51,11 +55,10 @@ MANIFEST = ROOT / "data" / "call_clips.json"
 REPLACED_PLAY_TYPES = frozenset({ClipPlayType.IDLE, ClipPlayType.REACTION, ClipPlayType.FOLLOWUP})
 
 
-def asset_key(character_id: int, stage: int, clip_key: str, generation: str) -> str:
-    from app.services.storage import s3
-
+def clip_source_ref(character_id: int, stage: int, clip_key: str, generation: str) -> str:
+    """이 영상의 원천 이름. 저장 위치가 아니다 — 옛 구조의 키와 같은 문자열일 뿐이다."""
     asset = f"{clip_key}__{generation}" if stage <= 1 else f"s{stage}__{clip_key}__{generation}"
-    return s3.service_key("characters", str(character_id), "calls", asset, "original.mp4")
+    return f"api-svc/characters/{character_id}/calls/{asset}/original.mp4"
 
 
 def load_manifest(path: Path = MANIFEST) -> list[dict]:
@@ -98,21 +101,14 @@ def load_manifest(path: Path = MANIFEST) -> list[dict]:
     return sets
 
 
-def upload(item: dict, *, dry_run: bool) -> None:
-    from app.services.storage import s3
-
-    for clip in item["clips"]:
-        key = asset_key(item["character_id"], item["stage"], clip["clip_key"], item["generation"])
-        if s3.exists(key):
-            continue
-        path = ROOT / clip["file"]
-        if not path.is_file():
-            raise RuntimeError(f"call clip file missing and not in S3 yet: {path}")
-        if path.stat().st_size != clip["size_byte"]:
-            raise RuntimeError(f"call clip size mismatch: {path}")
-        print(f"upload: {key} ({clip['size_byte'] // 1024}KB)")
-        if not dry_run:
-            s3.put_bytes(key=key, content=path.read_bytes(), content_type="video/mp4")
+def _source_file(clip: dict, ref: str) -> placement.SourceFile:
+    """올릴 영상. 파일이 없거나 목록과 크기가 다르면 아무것도 올리기 전에 멈춘다."""
+    path = ROOT / clip["file"]
+    if not path.is_file():
+        raise RuntimeError(f"call clip file missing and not registered yet: {path}")
+    if path.stat().st_size != clip["size_byte"]:
+        raise RuntimeError(f"call clip size mismatch: {path}")
+    return placement.SourceFile("original", "mp4", ref, "video/mp4", path)
 
 
 async def apply_set(db, item: dict, *, dry_run: bool) -> str:
@@ -125,17 +121,33 @@ async def apply_set(db, item: dict, *, dry_run: bool) -> str:
     )
     if stage_id is None:
         return f"skip: character {cid} stage {stage} 없음"
+
+    # 이미 등록된 영상은 그 자리를 그대로 쓰고, 없는 것만 올린다. 올릴 파일은 전부 먼저 확인한다.
+    refs = {c["clip_key"]: clip_source_ref(cid, stage, c["clip_key"], generation) for c in item["clips"]}
+    placed: dict[str, str] = {}
+    pending: dict[str, placement.SourceFile] = {}
+    for clip in item["clips"]:
+        ref = refs[clip["clip_key"]]
+        found = (await db.execute(placement.find(ref))).first()
+        if found is not None:
+            placed[clip["clip_key"]] = found.key
+        else:
+            pending[clip["clip_key"]] = _source_file(clip, ref)
     if dry_run:
-        return f"character {cid} stage {stage} {generation}: {len(item['clips'])}편 등록 예정 ({item['status']})"
+        return (f"character {cid} stage {stage} {generation}: {len(item['clips'])}편 등록 예정 ({item['status']})"
+                f" · 올릴 영상 {len(pending)}")
 
     tag = f"{generation}@s{stage}"
     for clip in item["clips"]:
         idle = clip["play_type"] == ClipPlayType.IDLE
+        if clip["clip_key"] in pending:
+            placed[clip["clip_key"]] = placement.upload_asset(cid, "call_clip", [pending[clip["clip_key"]]])[0]["key"]
         await register_clip(
             db,
             character_id=cid,
             clip_key=clip["clip_key"],
-            key=asset_key(cid, stage, clip["clip_key"], generation),
+            key=placed[clip["clip_key"]],
+            source_ref=refs[clip["clip_key"]],
             size=clip["size_byte"],
             is_video=True,
             stage=stage,
@@ -189,9 +201,11 @@ async def run(sets: list[dict], *, dry_run: bool, database_url: str | None = Non
     try:
         session_factory = async_sessionmaker(engine, expire_on_commit=False)
         async with session_factory() as db:
-            lines = [await apply_set(db, item, dry_run=dry_run) for item in sets]
-            if not dry_run:
-                await db.commit()
+            lines = []
+            for item in sets:
+                lines.append(await apply_set(db, item, dry_run=dry_run))
+                if not dry_run:
+                    await db.commit()
         return lines
     finally:
         await engine.dispose()
@@ -206,8 +220,6 @@ def main(argv: list[str] | None = None) -> int:
     if not sets:
         print("call clips: 등록할 세트가 없다")
         return 0
-    for item in sets:
-        upload(item, dry_run=args.dry_run)
     for line in asyncio.run(run(sets, dry_run=args.dry_run)):
         print(line)
     return 0

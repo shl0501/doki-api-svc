@@ -29,6 +29,7 @@ from app.models.media.file_store import FileStore
 from app.services import app_settings
 from app.services.character.playback import mood_for_turn
 from app.services.character.photo import ORIGINAL, unlocked_photo_ids
+from app.services.media.blur import blurred_thumb_urls
 from app.services.pricing import viewer_pays_nothing
 from app.services.web_free import photo_unlock_is_free
 from app.services.storage import s3 as storage
@@ -177,8 +178,10 @@ async def plan_photo(
         "mood": photo.mood,
         "locked": locked,
         "unlock_cost": 0 if (free or photo_unlock_is_free()) and is_paid else photo.unlock_cost,
-        # 잠겨 있어도 URL 을 그대로 내려보낸다. 가림 처리는 클라이언트가 한다(제품 결정).
-        # 주의: 원본이 그대로 나가므로 네트워크 프록시로 열람이 가능하다 — 유료 경계가
-        # 클라이언트에만 있다. 서버에서 막으려면 blurred variant 를 따로 만들어야 한다.
-        "url": storage.public_url(fs.key),
+        # 잠긴 사진의 원본 주소는 어느 클라이언트에도 주지 않는다 — 주소를 받으면 본 것이다.
+        # 대신 흐린 사본을 준다(없으면 None, 클라이언트는 자리 표시만 그린다).
+        "url": None if locked else storage.media_url(fs.key),
+        "preview_url": (
+            (await blurred_thumb_urls(db, [photo.media_id])).get(photo.media_id) if locked else None
+        ),
     }

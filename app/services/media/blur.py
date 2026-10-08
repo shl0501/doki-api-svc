@@ -11,12 +11,12 @@
 from __future__ import annotations
 
 import io
-import posixpath
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.media.file_store import FileStore
+from app.services.storage import keys
 from app.services.storage import s3 as storage
 
 BLUR_VARIANT = "thumb_blur"
@@ -28,8 +28,16 @@ _SAMPLE_WIDTH = 18
 
 
 def blur_key(source_key: str) -> str:
-    """원본 썸네일과 같은 자리에 `thumb_blur.jpg` 로 둔다."""
-    return posixpath.join(posixpath.dirname(source_key), "thumb_blur.jpg")
+    """흐린 사본이 놓일 새 자리 — 원본과 무관한 공개 자산이다(ADR-0032).
+
+    원본 옆에 두면 흐린 사본의 주소에서 원본 주소가 나온다(2026-10-08 제보: `thumb_blur.jpg` 를
+    `thumb.jpg` 로 바꾸면 원본이 열렸다). 그래서 폴더 이름부터 새로 뽑는다 — 둘의 연결은
+    `file_store` 행(같은 media_id)에만 있다. 부를 때마다 다른 키가 나온다.
+    """
+    character_id = keys.character_id_of(source_key)
+    if character_id is None:
+        raise ValueError(f"캐릭터 자산의 키가 아닙니다: {source_key}")
+    return keys.new_asset(character_id, "blur_preview").key("blur", "jpg")
 
 
 def blur_image(content: bytes) -> tuple[bytes, int, int]:
@@ -59,4 +67,4 @@ async def blurred_thumb_urls(db: AsyncSession, media_ids: list[int]) -> dict[int
             FileStore.media_id.in_(media_ids), FileStore.variant_type == BLUR_VARIANT
         )
     )
-    return {media_id: storage.public_url(key) for media_id, key in rows.all() if key}
+    return {media_id: storage.media_url(key) for media_id, key in rows.all() if key}

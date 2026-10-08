@@ -67,6 +67,8 @@ character_clip
 
 `asset_id_for(clip_key, stage)`가 폴더 이름을 만든다.
 
+> ⚠️ Contradiction: 이 문서가 말하는 폴더 이름 규칙은 2026-10-08 이후 새로 올리는 파일에 적용되지 않는다. [ADR-0032](ADR-0032-signed-media-urls-and-access-class-keys.md)로 객체 키가 무작위 자산 id 가 됐고, 여기 적힌 문자열(`…/calls/[s{단계}__]{clip_key}__{세대}/original.mp4`)은 키가 아니라 적재 도구가 "이미 올렸나"를 판별하는 값(`file_store.source_ref`)으로만 남았다. 판별은 S3 존재 여부가 아니라 그 값을 가진 DB 행이다. `asset_id_for` 는 삭제됐다.
+
 ```
 stage 1  →  api-svc/characters/6/calls/bow/original.mp4          (기존 경로 그대로)
 stage 3  →  api-svc/characters/6/calls/s3__bow/original.mp4

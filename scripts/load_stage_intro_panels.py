@@ -29,6 +29,7 @@ from app.models.character.character import Character
 from app.models.character.character_profile_card import CharacterProfileCard
 from app.models.member.content_locale import SUPPORTED_CONTENT_LOCALES
 from scripts.load_interactive_stage_stories import load_document, prepare_rows, replace_rows
+from scripts.story_card_images import link_story_images
 
 PROFILE_CARD_FILE = Path(__file__).resolve().parents[1] / "data/character_profile_cards.json"
 
@@ -99,32 +100,6 @@ def apply_profile_cards(conn, cards: list[dict], *, dry_run: bool = False) -> in
     return applied
 
 
-def _upload_new_photos(dry_run: bool) -> None:
-    """검수 보드에서 업로드된 신규 컷을 S3 에 올린다(내용 해시 키, 멱등).
-
-    파일 이름 규약: data/stage_intro_uploads/<character_id>-<md5>.png
-    → api-svc/characters/<id>/stage_intro/<md5>/original.png
-    PANELS 의 해당 URL 은 이 키를 CDN 으로 가리킨다 — 업로드가 행 삽입보다 먼저다.
-    """
-    from pathlib import Path
-
-    from app.services.storage import s3
-
-    updir = Path(__file__).resolve().parents[1] / "data" / "stage_intro_uploads"
-    if not updir.is_dir():
-        return
-    for path in sorted(updir.glob("*.png")):
-        character_id, digest = path.stem.split("-", 1)
-        key = s3.service_key("characters", character_id, "stage_intro", digest, "original.png")
-        if s3.exists(key):
-            print(f"skip upload(이미 있음): {key}")
-            continue
-        print(f"upload: {key} ({path.stat().st_size // 1024}KB)")
-        if dry_run:
-            continue
-        s3.put_bytes(key=key, content=path.read_bytes(), content_type="image/png")
-
-
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dry-run", action="store_true", help="쓰지 않고 무엇을 할지 출력만 한다")
@@ -134,14 +109,16 @@ def main(argv: list[str] | None = None) -> int:
     document = load_document()
     cards = load_profile_cards()
 
-    _upload_new_photos(args.dry_run)
-
     engine = create_engine(get_settings().database_url_sync, pool_pre_ping=True)
     with engine.begin() as conn:
         prepared = prepare_rows(conn, document, skip_missing=True)
         print(f"만남 전 이야기: 단계 {len(prepared)}개 / 패널 {sum(len(s['rows']) for s in prepared)}개 교체")
         if not args.dry_run:
             replace_rows(conn, prepared)
+
+        # 사진 행을 미디어에 연결한다. 위에서 행을 통째로 다시 썼으므로 매번 다시 잇는다 —
+        # 시드·마이그레이션이 넣은 행(옛 넘김 장 포함)도 여기서 함께 이어진다.
+        link_story_images(conn, dry_run=args.dry_run)
 
         apply_profile_cards(conn, cards, dry_run=args.dry_run)
 

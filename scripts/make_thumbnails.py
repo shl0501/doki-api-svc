@@ -6,8 +6,9 @@
 PNG → JPEG 변환만으로 7~8배, 512px 로 줄이면 20~30배가 준다. 표시 크기(아바타 40pt,
 그리드 셀 130pt)의 2배 이상이라 육안으로는 원본과 구분되지 않는다.
 
-원본은 건드리지 않는다. 같은 asset 폴더에 variant 를 하나 더 두고, 큰 화면(프로필 헤더,
-게시글 상세)은 계속 원본을 쓴다.
+원본은 건드리지 않는다. 같은 자산 폴더에 variant 를 하나 더 두고, 큰 화면(프로필 헤더,
+게시글 상세)은 계속 원본을 쓴다. 원본이 아직 옛 구조의 키면 옆에 두지 않고 보호 등급의 새
+자산에 둔다(`placement.variant_asset`). "이미 만들었나"는 그 미디어의 variant 행으로 본다.
 
 실행:
   uv run python -m scripts.make_thumbnails            # 미리보기(만들지 않음)
@@ -22,7 +23,6 @@ import argparse
 import asyncio
 import subprocess
 import tempfile
-import urllib.request
 from pathlib import Path
 
 from sqlalchemy import select
@@ -32,7 +32,7 @@ from app.models.media.file_store import FileStore
 from app.models.gallery.gallery_media import GalleryMedia
 from app.models.media.media import Media
 from app.models.shorts.shorts import Shorts
-from app.services.storage import s3
+from app.services.storage import keys, placement, s3
 
 # 썸네일 변형 이름. 원본(original)·역재생본(reverse)과 같은 축이다.
 THUMB = "thumb"
@@ -44,12 +44,6 @@ THUMB_WIDTH = 512
 LARGE = "large"
 LARGE_WIDTH = 1280
 JPEG_QUALITY = 3  # ffmpeg -q:v (2~5 권장, 낮을수록 고화질)
-
-
-def variant_key(original_key: str, variant: str) -> str:
-    """같은 asset 폴더 안에 variant 만 바꾼 키. 확장자는 jpg 로 고정한다."""
-    parent = original_key.rsplit("/", 1)[0]
-    return f"{parent}/{variant}.jpg"
 
 
 def build_still(src: str, dst: Path, *, is_video: bool, width: int) -> bool:
@@ -83,11 +77,14 @@ async def main(apply: bool) -> None:
                 .order_by(FileStore.id)
             )
         )
-        existing = set(
-            await db.scalars(
-                select(FileStore.key).where(FileStore.variant_type.in_([THUMB, LARGE]))
+        existing = {
+            (media_id, variant)
+            for media_id, variant in await db.execute(
+                select(FileStore.media_id, FileStore.variant_type).where(
+                    FileStore.variant_type.in_([THUMB, LARGE])
+                )
             )
-        )
+        }
         # 영상 정지컷은 게시글·쇼츠에 쓰이는 것만 — 통화 클립까지 하면 5GB 를 받는다.
         poster_media = set(await db.scalars(select(GalleryMedia.media_id))) | set(
             await db.scalars(select(Shorts.media_id))
@@ -103,7 +100,7 @@ async def main(apply: bool) -> None:
             # 영상은 목록용 정지컷 하나면 된다. 상세에서는 영상 자체를 튼다.
             if is_video and variant == LARGE:
                 continue
-            if variant_key(fs.key, variant) in existing:
+            if (fs.media_id, variant) in existing:
                 continue
             jobs.append((fs, media, variant, width))
 
@@ -115,6 +112,8 @@ async def main(apply: bool) -> None:
     made = skipped = 0
     total_before = total_after = 0
     cache: dict[str, Path] = {}
+    # 한 원본의 변형들(thumb·large)은 한 자산에 모은다.
+    assets: dict[str, keys.Asset] = {}
 
     with tempfile.TemporaryDirectory() as tmp:
         tmpdir = Path(tmp)
@@ -125,20 +124,22 @@ async def main(apply: bool) -> None:
             try:
                 if is_video:
                     # ffmpeg 이 HTTP range 로 앞부분만 읽는다(통째로 안 받는다).
-                    source = s3.public_url(fs.key)
+                    source = s3.media_url(fs.key)
                 else:
                     # 같은 원본으로 변형을 둘 만드니 한 번만 내려받아 재사용한다.
                     src = cache.get(fs.key)
                     if src is None:
                         src = tmpdir / f"src_{fs.id}"
-                        urllib.request.urlretrieve(s3.public_url(fs.key), src)
+                        src.write_bytes(s3.get_bytes(fs.key))
                         cache[fs.key] = src
                     source = str(src)
                 if not build_still(source, dst, is_video=is_video, width=width):
                     skipped += 1
                     continue
                 content = dst.read_bytes()
-                key = variant_key(fs.key, variant)
+                if fs.key not in assets:
+                    assets[fs.key] = placement.variant_asset(fs.key)
+                key = assets[fs.key].key(variant, "jpg")
                 s3.put_bytes(key=key, content=content, content_type="image/jpeg")
             except Exception as exc:  # noqa: BLE001 — 한 장 실패가 전체를 멈추면 안 된다
                 print(f"  실패 {fs.key[:52]} [{variant}] — {type(exc).__name__}")

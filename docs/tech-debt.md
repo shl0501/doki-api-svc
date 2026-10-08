@@ -13,7 +13,7 @@
 | # | 대상 | 조치 | 근거 | 상태 |
 |---|---|---|---|---|
 | S1 | 배포 잡이 매번 덮어쓰는 콘텐츠 값. 성인 캐릭터·게시글·쇼츠 id 목록, 대표 사진 선택, 스테이지 소개 문구와 패널 | 백오피스에 쓰기 경로가 생기면 DB 를 정본으로 돌리고 잡을 뺀다 | `scripts/set_audience_flags.py:37-82`, `scripts/set_profile_photos.py:40-42`, `scripts/load_stage_intro_panels.py:23-223`. 컬럼은 DB 에 있는데 운영자가 고쳐도 다음 배포에 되돌아간다 | 미착수 |
-| S2 | 스테이지 소개 패널의 이미지 주소가 특정 CloudFront 호스트의 절대 주소로 DB 에 들어간다 | 키만 저장하고 `storage.public_url` 로 조립한다 | `scripts/load_stage_intro_panels.py:37-223`. `CDN_BASE_URL` 을 쓰지 않아 환경을 가리지 않고 같은 호스트를 가리킨다 | 미착수 |
+| S2 | 스테이지 소개 패널의 이미지가 `image_url` 에 옛 CDN 의 절대 주소 모양으로 적힌다 | 묶음 파일·시드가 그림을 가리키는 이름을 주소가 아닌 것으로 바꾸고 컬럼 이름을 고친다(시드 번들을 다시 뽑을 때) | 응답에는 더 나가지 않는다 — 2026-10-08 부터 사진은 `image_media_id` 의 파일 키로 주소를 만든다(ADR-0032, `scripts/story_card_images.py`). `image_url` 은 원천 이름으로만 남았고, 이름 모양이 옛 호스트를 담고 있는 것이 남은 부채다 | 일부 해소 |
 | S3 | 클립 분류의 기준이 둘이다 | 한쪽을 정본으로 정한다 | 코드의 `app/services/character/clip_taxonomy.py:22-100`(`USE_WHEN`)과 DB 의 `character_clip.action_category`(migration 094 가 채움) | 미착수 |
 | S4 | `character_stage.unlock_rule` 컬럼을 쓰지 않는다 | 쓰거나 지운다. D1 과 함께 본다 | 해금 규칙은 `app/api/routes/characters.py` 가 "다음 단계 = 지금 + 1"로 갖는다. 컬럼은 `app/models/character/character_stage.py` | 미착수 |
 | S5 | 잠긴 사진의 원본 주소가 통화 중 사진 계획으로 나간다 | 가림 처리한 variant 를 만들어 잠긴 사람에게 그 주소만 준다 | `app/services/character/photo_plan.py` 의 주석이 제품 결정이라고 적는다. 사진 목록 경로는 반대로 주소를 비운다. CONTRACT-0001 에 충돌 표시가 있다 | 미착수(제품 결정) |

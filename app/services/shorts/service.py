@@ -85,7 +85,7 @@ async def shorts_video_urls(db: AsyncSession, media_ids: list[int]) -> dict[int,
             FileStore.media_id.in_(media_ids), FileStore.variant_type == "original"
         )
     )
-    return {media_id: storage.public_url(key) for media_id, key in rows.all()}
+    return {media_id: storage.media_url(key) for media_id, key in rows.all()}
 
 
 async def shorts_media_types(db: AsyncSession, media_ids: list[int]) -> dict[int, str]:
@@ -129,7 +129,7 @@ async def shorts_thumbnail_urls(db: AsyncSession, media_ids: list[int]) -> dict[
             FileStore.media_id.in_(media_ids), FileStore.variant_type == "thumb"
         )
     )
-    return {media_id: storage.public_url(key) for media_id, key in rows.all()}
+    return {media_id: storage.media_url(key) for media_id, key in rows.all()}
 
 
 async def shorts_variant_urls(
@@ -150,7 +150,7 @@ async def shorts_variant_urls(
     )
     out: dict[int, dict[str, str]] = {}
     for media_id, variant, key in rows.all():
-        out.setdefault(media_id, {})[variant] = storage.public_url(key)
+        out.setdefault(media_id, {})[variant] = storage.media_url(key)
     return out
 
 

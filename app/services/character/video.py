@@ -146,7 +146,7 @@ async def call_videos(db: AsyncSession, character_id: int) -> dict:
     speaking: list[dict] = []
     reaction: list[dict] = []
     for cv, key in rows.all():
-        url = storage.public_url(key)
+        url = storage.media_url(key)
         if cv.play_type == CallVideoType.IDLE:
             mood = cv.emotion or "neutral"
             idle.setdefault(mood, []).append({"url": url, "description": cv.description})

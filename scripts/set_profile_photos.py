@@ -7,17 +7,24 @@ App Store 1.1.4 대응의 **교체** 축이다. 성인 등급(set_audience_flags
 프로필 사진은 캐릭터 목록·프로필·아바타에 모두 쓰인다 — 심사원이 앱을 열면 가장
 먼저 보는 그림이라, 여기가 선정적이면 안의 콘텐츠를 아무리 가려도 소용이 없다.
 
-자산은 **파일 키의 UUID 조각**으로 찾는다. media.id 는 환경마다 다를 수 있지만 키는
-자산 자체에 붙어 있어 어느 환경에서나 같은 그림을 가리킨다. UPDATE 라 몇 번을 다시
-실행해도 같다.
+그림은 **원천 이름의 UUID·md5 조각**으로 찾는다. media.id 는 환경마다 다를 수 있지만
+원천 이름(`file_store.source_ref`)은 그림 자체에 붙어 있어 어느 환경에서나 같은 그림을
+가리킨다. 저장 키는 무작위라 조각을 담지 않는다(ADR-0032). 몇 번을 다시 실행해도 같다.
+
+대표 사진은 **자기 미디어를 따로 갖는다.** 누구에게나 보이는 그림이라 공개 등급(`api-svc/public/`)
+인데, 미디어 하나는 자산 폴더 하나이고 폴더 하나는 등급 하나다 — 단계 사진(보호 등급)의
+미디어를 함께 가리킬 수 없다. 그래서 표가 가리키는 그림의 공개 사본을 새 자산에 올리고 그
+미디어를 가리킨다. 사본의 원천 이름은 원본의 원천 이름 뒤에 `#profile_photo` 를 붙인 것이다
+(`placement.scoped_ref`). 그 이름의 행이 있으면 다시 올리지 않는다.
 
 되돌리려면 아래 표에서 그 줄을 지우는 것이 아니라 **예전 키로 값을 바꾼다** —
 이 잡은 표에 있는 것만 쓰고, 지운 줄은 더 이상 건드리지 않을 뿐이다
 (set_audience_flags 의 RESTORED_* 와 같은 함정이다).
 
-새 그림은 `data/profile_photo_uploads/<캐릭터 id>-<md5>.<확장자>` 에 넣는다. 이 잡이 먼저
-`api-svc/characters/<id>/profile/<md5>/original.<확장자>` 로 S3 에 올리고(내용 해시 키, 멱등),
-그 키의 media·file_store 가 없으면 만든 뒤 아래 표대로 가리킨다. 표의 키 조각은 그 md5 다.
+새 그림은 `data/profile_photo_uploads/<캐릭터 id>-<md5>.<확장자>` 에 넣는다. 원천 이름은
+`api-svc/characters/<id>/profile/<md5>/original.<확장자>`(옛 구조의 키와 같은 문자열)이고 표의
+조각은 그 md5 다. 레포에 파일이 없는 조각(서지안 — 단계 사진으로 이미 있는 그림)은 그 조각을
+가진 원본 행을 찾아 S3 에서 읽어 사본을 만든다.
 대표 사진 행이 아직 없는 캐릭터(새로 등록한 캐릭터)는 행을 새로 만든다.
 
 실행:
@@ -29,24 +36,29 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from sqlalchemy import create_engine, insert, select, update
+from sqlalchemy import create_engine, func, insert, select, update
 
 from app.config import get_settings
 from app.models.character.character import Character
 from app.models.character.character_media import CharacterMedia, ProfileUsage
 from app.models.media.file_store import FileStore
 from app.models.media.media import Media
+from app.services.storage import placement
 
 UPLOAD_DIR = Path(__file__).resolve().parents[1] / "data" / "profile_photo_uploads"
 CONTENT_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
 
-#: 캐릭터 이름 -> 대표 사진으로 쓸 자산의 키 조각(경로의 UUID).
+KIND = "profile_photo"
+#: 공개 사본의 원천 이름 끝에 붙는 표시. 사본과 그 원본을 가르는 데 쓴다.
+COPY_MARK = placement.scoped_ref("", KIND)
+
+#: 캐릭터 이름 -> 대표 사진으로 쓸 그림의 원천 이름 조각(UUID 또는 md5).
 #:
 #: 서지안(2026-09-28): 기존 대표 사진(cefcd60d…)은 가슴 중심 구도의 클로즈업이라
 #: 검수 보드에서 노랑이었는데, 캐릭터가 ALL 로 복권되면서 그대로 목록 첫 화면에
 #: 노출돼 있었다. 1.1.4 재리젝(Extended Review 경고 동반) 후 3단계 사진
-#: (지하철·후드집업 전신, 보드 정상)으로 바꾼다. 같은 Media 를 단계 사진과 함께
-#: 가리키므로 자산을 새로 올리지 않는다.
+#: (지하철·후드집업 전신, 보드 정상)으로 바꾼다. 레포에 파일이 없어 단계 사진의 원본을
+#: 읽어 공개 사본을 만든다.
 PROFILE_PHOTOS = {
     "서지안": "1679276ff5b24399bc4684c17d0f8f76",
     # 남규리(구 윤채린, 2026-10-04): 첫 대표 사진. 사용자가 지정한 무대 의상 상반신 사진이다.
@@ -59,27 +71,69 @@ PROFILE_PHOTOS = {
 }
 
 
-def upload_new_photos(*, dry_run: bool) -> dict[str, tuple[str, int]]:
-    """새 그림을 S3 에 올린다. 돌려주는 값: md5 -> (S3 키, 바이트 수)."""
-    from app.services.storage import s3
-
-    uploaded: dict[str, tuple[str, int]] = {}
+def local_photos() -> dict[str, tuple[str, Path]]:
+    """레포에 넣어 둔 새 그림. 돌려주는 값: md5 -> (원천 이름, 파일)."""
+    photos: dict[str, tuple[str, Path]] = {}
     if not UPLOAD_DIR.is_dir():
-        return uploaded
+        return photos
     for path in sorted(UPLOAD_DIR.iterdir()):
-        content_type = CONTENT_TYPES.get(path.suffix.lower())
-        if content_type is None:
+        if path.suffix.lower() not in CONTENT_TYPES:
             continue
         character_id, digest = path.stem.split("-", 1)
-        key = s3.service_key("characters", character_id, "profile", digest, f"original{path.suffix.lower()}")
-        uploaded[digest] = (key, path.stat().st_size)
-        if s3.exists(key):
-            print(f"skip upload(이미 있음): {key}")
-            continue
-        print(f"upload: {key} ({path.stat().st_size // 1024}KB)")
-        if not dry_run:
-            s3.put_bytes(key=key, content=path.read_bytes(), content_type=content_type)
-    return uploaded
+        photos[digest] = (f"api-svc/characters/{character_id}/profile/{digest}/original{path.suffix.lower()}", path)
+    return photos
+
+
+def ensure_profile_media(conn, name: str, character_id: int, key_part: str,
+                         local: dict[str, tuple[str, Path]], *, dry_run: bool) -> int | None:
+    """이 그림의 공개 사본 미디어를 찾거나, 없으면 올리고 만든다. dry-run 에서 아직 없으면 None."""
+    from app.services.storage import s3
+
+    media_id = conn.execute(
+        select(FileStore.media_id)
+        .where(FileStore.source_ref.contains(key_part), FileStore.source_ref.endswith(COPY_MARK))
+        .limit(1)
+    ).scalar_one_or_none()
+    if media_id is not None:
+        return media_id
+
+    if key_part in local:
+        base_ref, path = local[key_part]
+        body: Path | bytes = path
+        ext = path.suffix.lower()
+    else:
+        # 다른 자리(단계 사진 등)에 이미 있는 그림. 그 미디어를 가리키지 않고 원본을 읽어 온다.
+        # 시드로 들어온 행은 원천 이름이 비어 있고 키가 옛 구조 그대로다 — 그때는 키가 이름이다.
+        source_name = func.coalesce(FileStore.source_ref, FileStore.key)
+        source = conn.execute(
+            select(FileStore.key, source_name.label("source_ref"))
+            .where(source_name.contains(key_part), FileStore.variant_type == "original",
+                   ~source_name.endswith(COPY_MARK))
+            .limit(1)
+        ).first()
+        if source is None:
+            # 캐릭터는 있는데 그림이 없다 = 이 환경의 자산이 어긋났다. 조용히
+            # 넘기면 선정적인 예전 사진이 그대로 남는다.
+            raise SystemExit(f"{name}: 자산을 찾지 못했다 — 원천 이름 조각 {key_part!r}")
+        base_ref = source.source_ref
+        ext = "." + source.key.rsplit(".", 1)[-1].lower()
+        if ext not in CONTENT_TYPES:
+            raise SystemExit(f"{name}: 그림 파일이 아니다 — {source.source_ref}")
+        body = b"" if dry_run else s3.get_bytes(source.key)
+
+    print(f"{name}: 대표 사진용 공개 사본 등록 ← {base_ref}")
+    stored = placement.upload_asset(
+        character_id, KIND,
+        [placement.SourceFile("original", ext, placement.scoped_ref(base_ref, KIND), CONTENT_TYPES[ext], body)],
+        dry_run=dry_run,
+    )
+    if dry_run:
+        return None
+    media_id = conn.execute(
+        insert(Media).values(media_type="image", status="ready").returning(Media.id)
+    ).scalar_one()
+    conn.execute(insert(FileStore).values(media_id=media_id, **stored[0]))
+    return media_id
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -87,7 +141,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true", help="쓰지 않고 무엇을 할지 출력만 한다")
     args = parser.parse_args(argv)
 
-    uploaded = upload_new_photos(dry_run=args.dry_run)
+    local = local_photos()
 
     engine = create_engine(get_settings().database_url_sync, pool_pre_ping=True)
     with engine.begin() as conn:
@@ -100,27 +154,9 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"warn: 캐릭터 없음 — 건너뜀: {name!r}")
                 continue
 
-            media_id = conn.execute(
-                select(FileStore.media_id)
-                .where(FileStore.key.contains(key_part))
-                .limit(1)
-            ).scalar_one_or_none()
-            if media_id is None and key_part in uploaded:
-                # 이 잡이 방금(또는 예전에) 올린 새 그림. 행이 없으면 만든다.
-                key, size = uploaded[key_part]
-                print(f"{name}: 새 그림 등록 {key}")
-                if args.dry_run:
-                    continue
-                media_id = conn.execute(
-                    insert(Media).values(media_type="image", status="ready").returning(Media.id)
-                ).scalar_one()
-                conn.execute(insert(FileStore).values(
-                    media_id=media_id, variant_type="original", key=key, size_byte=size
-                ))
-            if media_id is None:
-                # 캐릭터는 있는데 그림이 없다 = 이 환경의 자산이 어긋났다. 조용히
-                # 넘기면 선정적인 예전 사진이 그대로 남는다.
-                raise SystemExit(f"{name}: 자산을 찾지 못했다 — key 조각 {key_part!r}")
+            media_id = ensure_profile_media(
+                conn, name, character_id, key_part, local, dry_run=args.dry_run
+            )
 
             current = conn.execute(
                 select(CharacterMedia.media_id).where(
@@ -130,7 +166,7 @@ def main(argv: list[str] | None = None) -> int:
             ).scalars().all()
             if not current:
                 # 새로 등록한 캐릭터라 대표 사진 자리가 아직 없다. 하나 만든다.
-                print(f"character {character_id} {name}: profile_photo 행 생성 -> media {media_id}")
+                print(f"character {character_id} {name}: profile_photo 행 생성 -> media {media_id or '(새 media)'}")
                 if not args.dry_run:
                     conn.execute(insert(CharacterMedia).values(
                         character_id=character_id, media_id=media_id,
@@ -142,7 +178,7 @@ def main(argv: list[str] | None = None) -> int:
                 # 전부 같은 그림으로 맞추면 어느 쪽이 뽑혀도 결과가 같다.
                 print(f"warn: {name} profile_photo 행이 {len(current)}개 — 전부 같은 그림으로 맞춘다")
 
-            print(f"character {character_id} {name}: profile_photo media {current} -> {media_id}")
+            print(f"character {character_id} {name}: profile_photo media {current} -> {media_id or '(새 media)'}")
 
             if args.dry_run:
                 continue

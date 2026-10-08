@@ -149,7 +149,9 @@ async def test_special_clips_expose_paid_and_adult_content_flags(client, db):
     assert response.status_code == 200
     action = response.json()["actions"][0]
     assert action["label"] == "뽅뽅 애교"
-    assert action["asset_id"] == "aegyo_bbuing"
+    assert action["clip_key"] == "aegyo_bbuing"
+    # 저장 위치에서 온 값은 싣지 않는다.
+    assert action["asset_id"] is None
     assert action["access_tier"] == "paid"
     assert action["audience_rating"] == "ADULT"
     assert action["action_category"] == "aegyo"

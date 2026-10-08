@@ -77,7 +77,11 @@ class CharacterStageIntroPanel(Base):
     panel_type: Mapped[str] = mapped_column(String(20), nullable=False)
     #: MONOLOGUE·TRANSITION 은 본문, PHOTO 는 캡션. 줄바꿈은 `\n` 그대로 저장한다.
     text: Mapped[str | None] = mapped_column(Text)
+    #: 사진의 원천 이름. 묶음 파일·시드가 "어느 그림인가"를 적는 자리다(옛 CDN 의 절대 URL 모양).
+    #: 응답에 내려가는 주소가 아니다 — 주소는 `image_media_id` 의 파일 키로 만든다(ADR-0032).
     image_url: Mapped[str | None] = mapped_column(Text)
+    #: 사진의 미디어. 배포 잡이 `image_url` 의 이름으로 찾아(없으면 올려) 채운다.
+    image_media_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("media.id", ondelete="SET NULL"))
 
     choices: Mapped[list[dict] | None] = mapped_column(
         JSON(none_as_null=True).with_variant(JSONB(none_as_null=True), "postgresql")

@@ -48,7 +48,7 @@ from app.services.conversation.service import (
 from app.services.conversation.timeline import logical_time
 from app.services.character_chat.service import send_message
 from app.api.content_access import require_character, require_character_ref
-from app.services.content_access import locked_photo_url, viewer_sees_adult
+from app.services.content_access import viewer_sees_adult
 
 router = APIRouter(prefix="/api/v1", tags=["conversations"])
 MAX_BIGINT = 2**63 - 1
@@ -382,9 +382,8 @@ async def send_conversation_message(
             ChatPhoto(
                 message_id=result.photo["message_id"],
                 photo_id=result.photo["photo_id"],
-                url=locked_photo_url(
-                    result.photo["url"], locked=result.photo["locked"]
-                ),
+                url=result.photo["url"],
+                preview_url=result.photo["preview_url"],
                 title=result.photo["title"],
                 locked=result.photo["locked"],
                 unlock_cost=result.photo["unlock_cost"],

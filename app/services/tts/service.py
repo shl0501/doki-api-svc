@@ -56,7 +56,7 @@ async def synthesize_reply(text: str) -> str | None:
 
     # 이미 만들어 둔 게 있으면 OpenAI 를 부르지 않는다.
     if s3.exists(key):
-        return s3.public_url(key)
+        return s3.media_url(key)
 
     try:
         audio = await _synthesize(body, settings)

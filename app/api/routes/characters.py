@@ -238,8 +238,7 @@ async def character_actions(
                 description=action.description,
                 sort_order=action.sort_order,
                 is_active=action.is_active,
-                url=None if reason else storage.public_url(key),
-                asset_id=storage.asset_id_from_key(key),
+                url=None if reason else storage.media_url(key),
                 asset_ref=f"action:{action.id}",
                 category=resolve_action_category(action.action_category),
                 access_tier=action.access_tier,
@@ -709,8 +708,7 @@ async def special_clips(
                 label=clip.title or slot.label or clip.clip_key,
                 icon=slot.icon,
                 description=clip.description,
-                url=None if reason else storage.public_url(storage_key),
-                asset_id=clip.clip_key,
+                url=None if reason else storage.media_url(storage_key),
                 clip_key=clip.clip_key,
                 asset_ref=f"clip:{clip.id}",
                 category=resolve_action_category(clip.action_category, clip.clip_key),
@@ -735,7 +733,6 @@ async def special_clips(
         )
 
     for action, storage_key in legacy_rows:
-        asset_id = storage.asset_id_from_key(storage_key)
         owned = action.access_tier != "paid" or action.id in owned_actions
         reason = await audience_lock_reason(
             db, audience_rating=action.audience_rating, member_id=member_id
@@ -749,9 +746,8 @@ async def special_clips(
                 icon=action.icon,
                 description=action.description,
                 is_active=action.is_active,
-                url=None if reason else storage.public_url(storage_key),
-                asset_id=asset_id,
-                clip_key=f"legacy__{asset_id}",
+                url=None if reason else storage.media_url(storage_key),
+                clip_key=f"legacy__{action.id}",
                 asset_ref=f"action:{action.id}",
                 category=resolve_action_category(action.action_category),
                 action_category=resolve_action_category(action.action_category),
@@ -864,5 +860,5 @@ async def purchase_special_action_clip(
         paid_credit=wallet.paid_credit,
         free_credit=wallet.free_credit,
         already_purchased=result.already_purchased,
-        url=storage.public_url(storage_key),
+        url=storage.media_url(storage_key),
     )

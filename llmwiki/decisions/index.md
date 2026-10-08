@@ -49,4 +49,5 @@ backend2의 장기 아키텍처·제품 결정 기록(ADR)이다. 각 줄 설명
 - [ADR-0028 Interactive Stage Prelude and In-person Arrival](ADR-0028-interactive-stage-story.md) — 만남 전 선택·연락·도착을 패널로 표현하고 기존 단계 식별자와 진행·정산을 보존하는 계약이다.
 - [ADR-0030 Call Clip Sets via Repository Bundle and Deploy Job](ADR-0030-call-clip-sets-via-deploy-job.md) — 생성한 통화 영상 세트를 레포 묶음과 배포 잡으로 등록하고, 세대로 구분해 공개 시 옛 세트를 내리며, 감정 51편 이름을 분류에 더하는 결정이다.
 - [ADR-0029 Character Profile Card and Content Locale for Authored Content](ADR-0029-character-profile-card-and-content-locale.md) — 언어별 프로필 카드 표와 단계별로 열리는 TMI, 패널의 언어 축과 한국어 폴백, 윤채린을 내린 채로 등록하는 결정이다.
+- [ADR-0032 Signed Media URLs and Access-Class Key Layout](ADR-0032-signed-media-urls-and-access-class-keys.md) — 원본은 api-svc 가 구간에 맞춘 만료로 서명한 CloudFront 주소로만 열리고, key 는 `api-svc/{public|protected}/characters/{id}/{assetId}`(무작위 자산 id, 용도 없음)로 옮기며, 응답은 저장 위치에서 온 식별자를 싣지 않는다.
 - [ADR-0031 Store In-app Purchase of Consumable Credits](ADR-0031-store-in-app-purchase.md) — 앱 크레딧을 스토어 소모성 상품으로 팔고, 애플 JWS 는 오프라인 서명 검증·구글은 Play API 조회로 판정하며, 스토어 거래 id 로 멱등인 `payment` 행에 남기고 스토어 환불 알림으로 회수하는 결정이다.

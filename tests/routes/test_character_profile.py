@@ -283,3 +283,40 @@ class TestAffinityGauge:
         ).json()
 
         assert body["affinity"] == {}
+
+
+@pytest.mark.asyncio
+async def test_story_photo_address_comes_from_its_media_not_the_stored_name(client, db, add_call_stage_catalog):
+    """만남 전 이야기의 사진 — 행에 적힌 옛 CDN 주소는 원천 이름일 뿐 내려가지 않는다(ADR-0032)."""
+    from sqlalchemy import select
+
+    from app.models.character.character_stage import CharacterStage
+    from app.models.character.character_stage_intro_panel import CharacterStageIntroPanel
+
+    await _make_character(db, 1, handle="story")
+    await add_call_stage_catalog(1, stages=((1, "relationship", "알아가는 중"),))
+    stage_id = await db.scalar(select(CharacterStage.id).where(CharacterStage.character_id == 1))
+    media = Media(media_type="image", status="ready")
+    db.add(media)
+    await db.flush()
+    key = "api-svc/public/characters/1/0123456789abcdef0123456789abcdef/original.png"
+    db.add(FileStore(media_id=media.id, variant_type="original", key=key, size_byte=1))
+    legacy = "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/1/stage_intro/aa/original.png"
+    db.add_all(
+        [
+            CharacterStageIntroPanel(
+                character_stage_id=stage_id, panel_no=1, panel_type="PHOTO", image_url=legacy, image_media_id=media.id
+            ),
+            # 아직 미디어에 이어지지 않은 사진은 주소가 없다 — 옛 주소로 떨어지지 않는다.
+            CharacterStageIntroPanel(character_stage_id=stage_id, panel_no=2, panel_type="PHOTO", image_url=legacy),
+        ]
+    )
+    await db.flush()
+
+    response = await client.get("/api/v1/characters/1")
+
+    assert response.status_code == 200, response.text
+    panels = response.json()["stages"][0]["intro_panels"]
+    assert panels[0]["image"].endswith(key)
+    assert panels[1]["image"] is None
+    assert "d2vnjr9ky4ygi1" not in response.text

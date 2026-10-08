@@ -156,5 +156,5 @@ async def stage_result_video_url(
         # 한 단계에 한 편이다. 여러 행이면 content_order 가 앞선 것을 쓴다
         # (list_media_links 가 그 순서로 준다) — 다른 화면들과 같은 규칙이다.
         if cm.character_stage is not None and cm.character_stage.stage_no == stage:
-            return storage.public_url(key)
+            return storage.media_url(key)
     return None

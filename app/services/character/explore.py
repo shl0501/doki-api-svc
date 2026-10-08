@@ -58,7 +58,7 @@ async def _variant_urls(
     )
     out: dict[int, dict[str, str]] = {}
     for media_id, variant, key in rows.all():
-        out.setdefault(media_id, {})[variant] = storage.public_url(key)
+        out.setdefault(media_id, {})[variant] = storage.media_url(key)
     return out
 
 
@@ -126,8 +126,8 @@ async def list_explore(
                 "tmi": c.tmi,
                 "call_enabled": c.call_enabled,
                 "audience_rating": c.audience_rating,
-                "profile_video_url": storage.public_url(vkey) if vkey else None,
-                "profile_photo_url": storage.public_url(pkey) if pkey else None,
+                "profile_video_url": storage.media_url(vkey) if vkey else None,
+                "profile_photo_url": storage.media_url(pkey) if pkey else None,
                 "variants": variant_map.get(vmedia, {}) if vmedia is not None else {},
                 "tags": tag_map.get(vmedia, []) if vmedia is not None else [],
             }

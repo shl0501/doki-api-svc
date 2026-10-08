@@ -50,5 +50,5 @@ async def profile_photo_urls(
     )
     out: dict[int, str] = {}
     for character_id, key in rows.all():
-        out.setdefault(character_id, storage.public_url(key))
+        out.setdefault(character_id, storage.media_url(key))
     return out

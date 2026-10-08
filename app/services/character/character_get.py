@@ -1,6 +1,7 @@
 from dataclasses import dataclass, field
 
 from sqlalchemy import exists, func, select
+from sqlalchemy.orm import aliased
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.character.character import Character
@@ -12,6 +13,7 @@ from app.models.character.character_stage import CharacterStage
 from app.models.character.character_stage_intro_page import CharacterStageIntroPage
 from app.models.character.character_stage_intro_panel import CharacterStageIntroPanel
 from app.models.gallery.gallery import Gallery
+from app.models.media.file_store import FileStore
 from app.models.member.content_locale import DEFAULT_CONTENT_LOCALE
 from app.services import app_settings, storage
 from app.services.character.media import list_media_links
@@ -49,6 +51,19 @@ _BASE_CARD_FIELDS = ("name", "tagline", "description", "job", "hobby", "likes", 
 _EXTRA_CARD_FIELDS = (
     "mbti", "favorite_foods", "favorite_drink", "dislikes", "ideal_date", "everyday_habit", "tmi_items",
 )
+
+
+# 만남 전 이야기의 사진. 행은 미디어를 가리키고 주소는 그 원본 파일의 키로 만든다(ADR-0032) —
+# 행의 `image_url` 은 원천 이름일 뿐 내려주지 않는다. 연결이 아직 없는 사진은 주소가 없다.
+story_image = aliased(FileStore)
+
+
+def _story_image_on(media_id_column):
+    return (story_image.media_id == media_id_column) & (story_image.variant_type == "original")
+
+
+def _story_image_url(key: str | None) -> str | None:
+    return storage.media_url(key) if key else None
 
 
 async def _profile_card(db: AsyncSession, character: Character, locale: str) -> dict:
@@ -137,14 +152,14 @@ async def get_character_profile(
     ):
         if cm.usage_type == ProfileUsage.PROFILE_PHOTO:
             if profile_photo_url is None:
-                profile_photo_url = storage.public_url(key)
+                profile_photo_url = storage.media_url(key)
         elif cm.usage_type == ProfileUsage.EXPLORE_VIDEO:
             if profile_video_url is None:
-                profile_video_url = storage.public_url(key)
+                profile_video_url = storage.media_url(key)
         elif cm.usage_type in stage_slots and cm.character_stage is not None:
             # 한 단계에 한 편이다. 같은 단계가 여러 행이면 content_order 가 앞선 것을 쓴다
             # — 프로필 사진·영상과 같은 규칙이라 화면들이 같은 파일을 가리킨다.
-            stage_slots[cm.usage_type].setdefault(str(cm.character_stage.stage_no), storage.public_url(key))
+            stage_slots[cm.usage_type].setdefault(str(cm.character_stage.stage_no), storage.media_url(key))
 
     # 단계 이름·종류. 앱이 "여자친구"·"특전" 같은 이름을 코드에 박지 않게 서버가 준다 —
     # 특전(4단계)은 앱의 이름 배열이 3개뿐이라 이름이 없어 표시가 안 됐다.
@@ -173,17 +188,18 @@ async def get_character_profile(
                 CharacterStageIntroPage.page_no,
                 CharacterStageIntroPage.title,
                 CharacterStageIntroPage.body,
-                CharacterStageIntroPage.image_url,
+                story_image.key,
             )
             .join(CharacterStage, CharacterStage.id == CharacterStageIntroPage.character_stage_id)
+            .outerjoin(story_image, _story_image_on(CharacterStageIntroPage.image_media_id))
             .where(CharacterStage.character_id == character_id)
             .order_by(CharacterStage.stage_no, CharacterStageIntroPage.page_no)
         )
     ).all()
     intro_pages: dict[int, list[dict]] = {}
-    for stage_no, page_no, title, body, image_url in intro_rows:
+    for stage_no, page_no, title, body, image_key in intro_rows:
         intro_pages.setdefault(int(stage_no), []).append(
-            {"page": int(page_no), "title": title, "body": body, "image": image_url}
+            {"page": int(page_no), "title": title, "body": body, "image": _story_image_url(image_key)}
         )
 
     # 웹툰 인트로(독백+사진 패널). 채워진 단계는 새 앱이 intro(넘김 장) 대신 이걸 그린다.
@@ -195,13 +211,14 @@ async def get_character_profile(
                 CharacterStageIntroPanel.panel_no,
                 CharacterStageIntroPanel.panel_type,
                 CharacterStageIntroPanel.text,
-                CharacterStageIntroPanel.image_url,
+                story_image.key,
                 CharacterStageIntroPanel.choices,
                 CharacterStageIntroPanel.label,
                 CharacterStageIntroPanel.action_text,
                 CharacterStageIntroPanel.presentation,
             )
             .join(CharacterStage, CharacterStage.id == CharacterStageIntroPanel.character_stage_id)
+            .outerjoin(story_image, _story_image_on(CharacterStageIntroPanel.image_media_id))
             .where(
                 CharacterStage.character_id == character_id,
                 CharacterStageIntroPanel.locale.in_({locale, DEFAULT_CONTENT_LOCALE}),
@@ -212,9 +229,9 @@ async def get_character_profile(
     # 단계마다 한 벌만 준다. 요청한 언어의 벌이 있으면 그것을, 없으면 한국어 벌을 쓴다 —
     # 두 언어의 패널을 섞지 않는다(번호가 같아도 내용의 흐름이 다를 수 있다).
     panels_by_locale: dict[int, dict[str, list[dict]]] = {}
-    for stage_no, panel_locale, panel_no, panel_type, panel_text, image_url, choices, label, action_text, presentation in panel_rows:
+    for stage_no, panel_locale, panel_no, panel_type, panel_text, image_key, choices, label, action_text, presentation in panel_rows:
         panels_by_locale.setdefault(int(stage_no), {}).setdefault(panel_locale, []).append(
-            {"no": int(panel_no), "type": panel_type, "text": panel_text, "image": image_url,
+            {"no": int(panel_no), "type": panel_type, "text": panel_text, "image": _story_image_url(image_key),
              "choices": choices, "label": label, "action_text": action_text, "presentation": presentation}
         )
     intro_panels: dict[int, list[dict]] = {

@@ -10,7 +10,7 @@ from app.main import app
 from app.models import Character, ChattingHistory, FileStore, Media
 from app.models.character.character_photo import CharacterPhoto, PhotoAccessTier, PhotoStatus
 
-async def _seed(db, *, with_photo: bool, paid: bool = False) -> int:
+async def _seed(db, *, with_photo: bool, paid: bool = False, blurred: bool = False) -> int:
     await db.flush()
     character = Character(
         name="한소민", handle="somin", chat_enabled=True
@@ -30,6 +30,15 @@ async def _seed(db, *, with_photo: bool, paid: bool = False) -> int:
                 size_byte=100,
             )
         )
+        if blurred:
+            db.add(
+                FileStore(
+                    media_id=media.id,
+                    variant_type="thumb_blur",
+                    key="api-svc/public/characters/1/preview0/blur.jpg",
+                    size_byte=10,
+                )
+            )
         db.add(
             CharacterPhoto(
                 character_id=character.id,
@@ -67,9 +76,10 @@ async def test_response_carries_photo(client, db, delegate_chat):
     assert "scenario" not in photo
 
 
-async def test_paid_photo_locked_but_url_present_on_web(client, db, delegate_chat, monkeypatch):
+async def test_paid_photo_locked_gives_web_only_the_blurred_copy(client, db, delegate_chat, monkeypatch):
+    """웹에도 잠긴 사진의 원본 주소는 싣지 않는다 — 주소를 받으면 본 것이다. 흐린 사본만 간다."""
     delegate_chat(["나 방금 씻고 나왔어."])
-    await _seed(db, with_photo=True, paid=True)
+    await _seed(db, with_photo=True, paid=True, blurred=True)
 
     # 웹은 통화 밖 글 채팅을 막는다(`web_free`). 이 시험은 사진 필드만 보므로 통화 중 턴으로
     # 들인다 — 통화 문 자체는 tests/routes/test_web_free.py 가 본다.
@@ -90,12 +100,13 @@ async def test_paid_photo_locked_but_url_present_on_web(client, db, delegate_cha
     assert photo["locked"] is True
     # 웹은 사진을 0 크레딧으로 푼다 — 잠금은 그대로, 가격만 0 이다.
     assert photo["unlock_cost"] == 0
-    # 웹은 잠겨 있어도 URL 이 내려간다(제품 결정) — 클라이언트가 가린다.
-    assert photo["url"] is not None
+    assert photo["url"] is None
+    assert photo["preview_url"].endswith("/preview0/blur.jpg")
+    assert "original" not in response.text
 
 
 async def test_paid_photo_locked_hides_original_url_from_app(client, db, delegate_chat):
-    """앱(플랫폼 표식 없음)에는 잠긴 사진의 원본 URL 을 싣지 않는다(스토어 심사)."""
+    """앱(플랫폼 표식 없음)에도 잠긴 사진의 원본 URL 을 싣지 않는다. 이력 조회도 같다."""
     delegate_chat(["나 방금 씻고 나왔어."])
     await _seed(db, with_photo=True, paid=True)
 
@@ -107,6 +118,8 @@ async def test_paid_photo_locked_hides_original_url_from_app(client, db, delegat
     assert photo["locked"] is True
     assert photo["unlock_cost"] == 30
     assert photo["url"] is None
+    # 흐린 사본이 없는 사진은 미리보기도 없다 — 클라이언트는 자리 표시만 그린다.
+    assert photo["preview_url"] is None
 
     from app.services.client_platform import set_client_platform
     from app.services.conversation.service import photos_for_messages
@@ -122,7 +135,8 @@ async def test_paid_photo_locked_hides_original_url_from_app(client, db, delegat
         set_client_platform("")
     assert app_view[photo_row.id]["locked"] is True
     assert app_view[photo_row.id]["url"] is None
-    assert web_view[photo_row.id]["url"].endswith("/selfie/original.png")
+    assert web_view[photo_row.id]["locked"] is True
+    assert web_view[photo_row.id]["url"] is None
 
 
 async def test_photo_is_null_when_none_available(client, db, delegate_chat):

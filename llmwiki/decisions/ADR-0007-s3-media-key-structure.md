@@ -124,6 +124,12 @@ api-svc/tts/{voice}/{digest}.mp3                      # 캐릭터 무관 TTS 캐
   openings/` 접두사 의존이 사라졌다. 첫 마디는 다른 턴처럼 voice-svc 발화 발행으로 회선에 나가고, voice-svc 가
   (voice_id, 문장) 으로 발행본을 찾아 합성 대신 흘린다. 다시 듣기는 전달 원장 경로 하나다(CONTRACT-0003).
 
+> ⚠️ Contradiction: 이 문서의 접근 통제 전제("key는 추측 불가한 UUID", "URL 보유자 전원 공개 수용")는
+> 2026-10-08 실측에서 깨져 있었다 — 새 콘텐츠의 폴더는 내용 해시이고, 흐린 사본이 원본과 같은 폴더에
+> 있으며, 일부 폴더는 읽히는 이름이다. [ADR-0032](ADR-0032-signed-media-urls-and-access-class-keys.md)가
+> 접근 통제를 서명 주소로, key 구조를 `public/`·`protected/` 로 바꾸기로 했다. key 구조 이전이 끝나기
+> 전까지 `file_store.key` 의 실제 모양은 이 문서의 규약이다.
+
 # Must Preserve
 
 - `file_store.key`(DB)가 조회의 진실이다. S3 경로 규약을 바꿔도 이 원칙은 유지한다.

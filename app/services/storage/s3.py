@@ -1,12 +1,14 @@
 from __future__ import annotations
 
-import os
+import time
 
 from app.config import get_settings
+from app.services.storage import keys, signing
 
-# 자산은 내용이 바뀌면 키(assetId)가 바뀌므로 같은 키의 내용은 변하지 않는다 —
-# 영구 캐싱이 안전하다. 이 헤더가 없으면 iOS URLCache 가 보관 기간을 추측하고
-# 매번 "아직 유효한가"를 되묻는 왕복이 생긴다.
+# 키는 불변이다 — 내용을 바꾸면 새 자산(새 키)이 된다. 그래서 영구 캐싱이 안전하다. 이 헤더가
+# 없으면 iOS URLCache 가 보관 기간을 추측하고 매번 "아직 유효한가"를 되묻는 왕복이 생긴다.
+# 서명 주소로만 여는 객체도 `public` 이다: `private` 로 쓰면 엣지(CloudFront)가 캐시하지 않는다.
+# 엣지는 캐시 적중에도 요청마다 서명을 검증하므로 `public` 이어도 서명 없이는 열리지 않는다.
 CACHE_CONTROL = "public, max-age=31536000, immutable"
 
 #: 이 서비스가 소유하는 객체의 최상위 접두사. 환경의 미디어 버킷은 하나이고 서비스는 버킷이
@@ -14,7 +16,7 @@ CACHE_CONTROL = "public, max-age=31536000, immutable"
 #: 서비스 이름. 환경 설정이 아니라 상수인 이유: 환경마다 다를 이유가 없고, 설정으로 두면
 #: 비거나 어긋난 값이 조용히 다른 배치를 만든다. IAM·CDN 공개 범위도 이 접두사로 잘려 있어
 #: 다른 접두사에 쓰면 403 이다.
-SERVICE_PREFIX = "api-svc"
+SERVICE_PREFIX = keys.SERVICE_PREFIX
 
 
 class StorageError(Exception):
@@ -31,6 +33,17 @@ def _assert_owned(key: str) -> None:
     """쓰기 대상 키가 우리 접두사 아래인지. 규약 밖 키는 IAM 이 403 을 내기 전에 여기서 막는다."""
     if not key.startswith(f"{SERVICE_PREFIX}/"):
         raise StorageError(f"키는 '{SERVICE_PREFIX}/' 아래여야 합니다: {key}")
+
+
+def _assert_placed(key: str) -> None:
+    """새로 쓰는 키가 규약 안인지(ADR-0032). 캐릭터 자산은 `keys` 가 만든 키만 받는다.
+
+    옛 구조(`api-svc/characters/…`)로 쓰면 등급도 없고 폴더 이름도 제멋대로인 객체가 다시 생긴다.
+    TTS 캐시는 캐릭터 자산이 아니고 DB 행도 없어(키의 해시가 곧 조회 키다) 자기 이름공간에 둔다.
+    """
+    if keys.is_canonical(key) or key.startswith(f"{SERVICE_PREFIX}/tts/"):
+        return
+    raise StorageError(f"규약 밖 키입니다(app/services/storage/keys.py 로 만드세요): {key}")
 
 
 def s3_enabled() -> bool:
@@ -67,8 +80,16 @@ def _client():
 
 
 
-def public_url(key: str) -> str:
-    """읽기용 공개 URL. `CDN_BASE_URL + key` 조립이 정상 경로다.
+#: 서명 없이 열리는 접두사. 이 아래가 아닌 주소는 전부 서명한다(infra v3/009) — 기본이 서명이라
+#: 새 종류의 자산이 생겨도 공개 쪽으로 새지 않는다.
+PUBLIC_PREFIX = f"{SERVICE_PREFIX}/public/"
+
+
+def media_url(key: str) -> str:
+    """클라이언트에 내려줄 읽기 주소. 주소를 만드는 문은 이것 하나다.
+
+    `api-svc/public/` 아래는 그대로, 나머지는 만료 시각이 있는 서명을 붙인다(`signing`). 그래서
+    **볼 수 있다고 판단한 항목에만** 불러야 한다 — 잠긴 항목에 부르면 그 순간 열쇠를 건네는 것이다.
 
     CDN 미설정 시 스토리지 엔드포인트로 폴백하지만, 버킷이 비공개면 그 URL 은 403 이다.
     API 는 200 에 URL 을 담아 돌려주므로 서버 로그에는 아무것도 안 남고 앱에서만
@@ -76,45 +97,16 @@ def public_url(key: str) -> str:
     """
     s = get_settings()
     key = key.lstrip("/")
-    # 객체가 아직 옛 자리에만 있는 환경에서 접두사를 떼어 준다(설명은 설정 주석 참고).
-    # DB 의 키는 정본 그대로 두고 **읽는 순간에만** 바꾼다 — 저장된 값을 고치면
-    # 시드를 다시 심을 때마다 되돌아온다.
-    strip = s.cdn_strip_key_prefix.strip().lstrip("/")
-    if strip:
-        if not strip.endswith("/"):
-            strip += "/"
-        if key.startswith(strip):
-            key = key[len(strip):]
     if s.cdn_base_url.strip():
-        return f"{s.cdn_base_url.rstrip('/')}/{key}"
+        url = f"{s.cdn_base_url.rstrip('/')}/{key}"
+        if key.startswith(PUBLIC_PREFIX):
+            return url
+        return signing.sign(url, key, now=int(time.time()))
     # S3 호환 스토리지는 path-style(엔드포인트/버킷/키)로 조립한다.
     if s.aws_s3_endpoint_url.strip():
         endpoint = s.aws_s3_endpoint_url.strip().rstrip("/")
         return f"{endpoint}/{s.aws_s3_bucket}/{key}"
     return f"https://{s.aws_s3_bucket}.s3.{s.aws_s3_region}.amazonaws.com/{key}"
-
-
-
-def _parse_key(key: str) -> dict | None:
-    """api-svc/characters/{cid}/{category}/{assetId}/{variant}.{ext} 를 파싱. 규약 밖이면 None.
-
-    `characters` 세그먼트 위치를 찾아 읽으므로 서비스 접두사 유무에 무관하다.
-    """
-    parts = key.split("/")
-    try:
-        i = parts.index("characters")
-    except ValueError:
-        return None
-    if len(parts) < i + 5:
-        return None
-    cid, category, asset_id = parts[i + 1], parts[i + 2], parts[i + 3]
-    variant = os.path.splitext(parts[i + 4])[0]
-    return {"character_id": cid, "category": category, "asset_id": asset_id, "variant": variant}
-
-
-def asset_id_from_key(key: str) -> str | None:
-    meta = _parse_key(key)
-    return meta["asset_id"] if meta else None
 
 
 
@@ -155,6 +147,7 @@ def put_bytes(*, key: str, content: bytes, content_type: str) -> str:
     if not s3_enabled():
         raise StorageError("S3가 설정되지 않았습니다(.env의 AWS_S3_BUCKET 확인).")
     _assert_owned(key)
+    _assert_placed(key)
 
     from botocore.exceptions import BotoCoreError, ClientError
 
@@ -169,5 +162,46 @@ def put_bytes(*, key: str, content: bytes, content_type: str) -> str:
     except (ClientError, BotoCoreError) as exc:
         raise StorageError(str(exc)) from exc
 
-    return public_url(key)
+    return media_url(key)
 
+
+def copy(source_key: str, target_key: str) -> None:
+    """버킷 안에서 객체를 복사한다(서버 쪽 복사 — 바이트가 이 프로세스를 거치지 않는다).
+
+    콘텐츠 타입·캐시 헤더는 원본 것을 그대로 가져간다. 원본은 지우지 않는다.
+    """
+    if not s3_enabled():
+        raise StorageError("S3가 설정되지 않았습니다(.env의 AWS_S3_BUCKET 확인).")
+    _assert_owned(target_key)
+
+    from botocore.exceptions import BotoCoreError, ClientError
+
+    bucket = get_settings().aws_s3_bucket
+    try:
+        _client().copy_object(
+            Bucket=bucket,
+            Key=target_key,
+            CopySource={"Bucket": bucket, "Key": source_key},
+            MetadataDirective="COPY",
+        )
+    except (ClientError, BotoCoreError) as exc:
+        raise StorageError(f"{source_key} -> {target_key}: {exc}") from exc
+
+
+def list_keys(prefix: str) -> list[str]:
+    """접두사 아래의 키 전부. 립싱크 세트처럼 DB 에 낱개로 없는 파일 묶음을 다룰 때만 쓴다."""
+    if not s3_enabled():
+        raise StorageError("S3가 설정되지 않았습니다(.env의 AWS_S3_BUCKET 확인).")
+
+    from botocore.exceptions import BotoCoreError, ClientError
+
+    out: list[str] = []
+    try:
+        pages = _client().get_paginator("list_objects_v2").paginate(
+            Bucket=get_settings().aws_s3_bucket, Prefix=prefix
+        )
+        for page in pages:
+            out.extend(obj["Key"] for obj in page.get("Contents", []))
+    except (ClientError, BotoCoreError) as exc:
+        raise StorageError(str(exc)) from exc
+    return out

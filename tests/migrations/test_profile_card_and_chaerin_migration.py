@@ -82,7 +82,7 @@ def test_profile_card_is_one_row_per_character_and_language(migration_db):
 
 @pytest.mark.parametrize("table", ["character_stage_intro_panel", "character_profile_card"])
 def test_head_schema_matches_the_models(migration_db, table):
-    _upgrade(CHAERIN)
+    _upgrade("head")
     engine = create_engine(get_settings().database_url_sync)
     try:
         columns = {c["name"]: c for c in inspect(engine).get_columns(table)}
@@ -156,7 +156,7 @@ def test_deploy_loader_fills_story_and_card_on_postgres_and_is_repeatable(migrat
     # 현행 배포 번들은 신규 locale도 포함한다. 캐릭터 등록 후 실제 배포처럼
     # 현재 head까지 migrate한 다음 최신 loader를 실행한다.
     _upgrade("head")
-    monkeypatch.setattr(loader, "_upload_new_photos", lambda dry_run: None)
+    monkeypatch.setattr(loader, "link_story_images", lambda conn, dry_run=False: 0)
     loaded_counts = []
     for _ in range(2):
         assert loader.main([]) == 0

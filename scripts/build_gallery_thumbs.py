@@ -22,7 +22,7 @@ from PIL import Image
 from sqlalchemy import text
 
 from app.db.session import AsyncSessionLocal
-from app.services.storage import s3
+from app.services.storage import placement, s3
 
 #: 격자 칸의 실제 폭(3열, 400pt 화면)은 130pt 남짓이다. 3배 화면을 감안해도 512 면 넉넉하다.
 WIDTH = 512
@@ -88,7 +88,7 @@ async def main() -> int:
             if args.dry_run:
                 print(f"  · media {media_id} {key}")
                 continue
-            url = s3.public_url(key)
+            url = s3.media_url(key)
             try:
                 if key.lower().endswith(VIDEO_SUFFIXES):
                     raw = _video_frame(url)
@@ -101,9 +101,10 @@ async def main() -> int:
                 failed += 1
                 continue
 
-            # 원본과 같은 폴더에 둔다. 지우거나 옮길 때 한 덩어리로 다뤄진다.
-            thumb_key = f"{key.rsplit('.', 1)[0]}_thumb.jpg" if "." in key.rsplit("/", 1)[-1] else f"{key}_thumb.jpg"
             try:
+                # 원본과 같은 자산 폴더에 둔다. 지우거나 옮길 때 한 덩어리로 다뤄진다.
+                # 원본이 아직 옛 구조의 키면 보호 등급의 새 자산에 둔다.
+                thumb_key = placement.variant_asset(key).key("thumb", "jpg")
                 s3.put_bytes(key=thumb_key, content=body, content_type="image/jpeg")
             except Exception as exc:  # noqa: BLE001
                 print(f"  ✗ media {media_id} 업로드: {exc}")

@@ -80,7 +80,7 @@ def main(apply: bool) -> int:
             skipped += 1
             print(f"  = 이미 있음  {new_key}")
             continue
-        with urllib.request.urlopen(s3.public_url(key), timeout=30) as res:
+        with urllib.request.urlopen(s3.media_url(key), timeout=30) as res:
             manifest = json.load(res)
         rewritten, changed = _rewrite(manifest)
         print(f"  + {new_key}  ({len(changed)}개 필드: {', '.join(changed[:3])}{' …' if len(changed) > 3 else ''})")

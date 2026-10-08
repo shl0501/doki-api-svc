@@ -7,8 +7,14 @@ DB 에는 등록되어 있지 않아 API 가 내려줄 방법이 없었다. 이 
 20세트면 980행이 되는데, 그 목록은 이미 `manifest.json` 안에 바이트 크기까지 들어 있다.
 **매니페스트 한 건만 등록하고 나머지는 클라이언트가 매니페스트를 보고 조립한다.**
 
-붙는 자리는 대응하는 통화 클립의 `media` 다 — 매니페스트의 `call_clip_key` 가 그 클립의
-S3 key 라 그대로 역참조된다. 그래서 "이 idle 클립의 립싱크 세트"라는 관계가 조인 없이 선다.
+붙는 자리는 대응하는 통화 클립의 `media` 다 — 매니페스트의 `call_clip_key` 는 그 클립의
+원천 이름(`file_store.source_ref`, 옛 구조의 키와 같은 문자열)이라 그대로 역참조된다. 클립의
+저장 키는 무작위 자리로 옮겨 가므로(ADR-0032) 키로는 찾지 않는다.
+
+등록하는 행의 `source_ref` 는 매니페스트가 파이프라인에서 놓인 자리이고, `key` 도 일단 같은
+자리다 — 이 스크립트는 올리지 않고 이미 있는 객체를 가리키기만 한다. 세트를 새 구조의 보호
+자산으로 옮기는 일은 여기서 하지 않는다: 매니페스트 본문이 세그먼트 키를 품고 있어, 옮기려면
+세그먼트 49개 복사와 본문 다시 쓰기가 함께 가야 한다(이전 잡 `scripts.relocate_media` 의 몫).
 
     uv run python scripts/register_lipsync.py          # 무엇을 할지만 출력
     uv run python scripts/register_lipsync.py --apply  # 실제 등록
@@ -19,7 +25,6 @@ from __future__ import annotations
 import asyncio
 import json
 import sys
-import urllib.request
 
 from sqlalchemy import select
 
@@ -54,9 +59,7 @@ def _list_manifest_keys() -> list[str]:
 
 
 def _read_manifest(key: str) -> dict:
-    """CDN 으로 읽는다. IAM 에 GetObject 가 없어 S3 직접 읽기는 403 이다."""
-    with urllib.request.urlopen(s3.public_url(key), timeout=30) as res:
-        return json.load(res)
+    return json.loads(s3.get_bytes(key))
 
 
 async def main(apply: bool) -> int:
@@ -72,7 +75,7 @@ async def main(apply: bool) -> int:
             # 매니페스트가 가리키는 통화 클립을 찾는다. 그 클립의 media 에 매달아야
             # "이 idle 의 립싱크"라는 관계가 선다.
             media_id = await db.scalar(
-                select(FileStore.media_id).where(FileStore.key == call_key)
+                select(FileStore.media_id).where(FileStore.source_ref == call_key).limit(1)
             )
             if media_id is None:
                 print(f"  ✗ 원본 클립 없음  {call_key}")
@@ -97,6 +100,7 @@ async def main(apply: bool) -> int:
                         media_id=media_id,
                         variant_type=LIPSYNC_MANIFEST,
                         key=key,
+                        source_ref=key,
                         # 세그먼트 총량이 아니라 매니페스트 자체 크기다. 세그먼트 크기는
                         # 매니페스트 안에 파일별로 들어 있다.
                         size_byte=len(json.dumps(manifest)),

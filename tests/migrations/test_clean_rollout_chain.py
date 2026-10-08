@@ -295,7 +295,13 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     assert han_jiwoo["down_revision"] == content_locale_hi["revision"]
     preferences = _migration("130_chat_room_preferences.py")
     assert preferences["down_revision"] == han_jiwoo["revision"]
-    assert _heads() == [preferences["revision"]]
+    # 미디어 키를 접근 등급 구조로 옮기기 위한 스키마(source_ref·media_relocation)가 그 뒤를 잇는다.
+    media_keys = _migration("131_media_access_class_keys.py")
+    assert media_keys["down_revision"] == preferences["revision"]
+    # 만남 전 이야기의 사진을 미디어에 연결하는 컬럼이 head 다.
+    story_images = _migration("132_story_image_media.py")
+    assert story_images["down_revision"] == media_keys["revision"]
+    assert _heads() == [story_images["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

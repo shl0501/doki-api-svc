@@ -1,4 +1,4 @@
-"""통화 영상 세트 적재 잡 — 등록·공개 시 옛 세트 내리기·되돌리기·목록 검증."""
+"""통화 영상 세트 적재 잡 — 등록·공개 시 옛 세트 내리기·되돌리기·목록 검증·원천 이름으로 멱등."""
 
 import json
 
@@ -9,8 +9,21 @@ from sqlalchemy.orm import selectinload
 from app.models.character.character import Character
 from app.models.character.character_clip import CharacterClip
 from app.models.character.character_stage import CharacterStage
+from app.models.media.file_store import FileStore
 from app.services.character.clip import call_clips, register_clip
-from scripts.load_call_clips import apply_set, asset_key, load_manifest
+from app.services.storage import keys, s3
+from scripts import load_call_clips
+from scripts.load_call_clips import apply_set, clip_source_ref, load_manifest
+
+
+@pytest.fixture(autouse=True)
+def uploads(tmp_path, monkeypatch):
+    """목록의 파일("x", 10바이트)을 임시 폴더에 두고, S3 에 올린 키를 모은다."""
+    (tmp_path / "x").write_bytes(b"0123456789")
+    monkeypatch.setattr(load_call_clips, "ROOT", tmp_path)
+    put: list[str] = []
+    monkeypatch.setattr(s3, "put_bytes", lambda *, key, content, content_type: put.append(key))
+    return put
 
 
 def _set(status="draft", clips=None):
@@ -60,9 +73,83 @@ async def test_draft_registers_without_touching_the_live_set(db):
     assert clips[("sorry_bad", "e51")].slots[0].mood_from == "bad"
     assert clips[("idle_good", "e51")].slots[0].mood_from is None
     assert all(c.status == "live" for (k, g), c in clips.items() if g == "v1")
-    # 같은 clip_key(idle_good)라도 세대가 다르면 별개 행이고 S3 키도 다르다
-    assert asset_key(5, 3, "idle_good", "e51").endswith("/calls/s3__idle_good__e51/original.mp4")
-    assert asset_key(5, 1, "idle_good", "e51").endswith("/calls/idle_good__e51/original.mp4")
+    # 같은 clip_key(idle_good)라도 세대가 다르면 별개 행이고 원천 이름도 다르다
+    assert clip_source_ref(5, 3, "idle_good", "e51") == "api-svc/characters/5/calls/s3__idle_good__e51/original.mp4"
+    assert clip_source_ref(5, 1, "idle_good", "e51") == "api-svc/characters/5/calls/idle_good__e51/original.mp4"
+
+
+async def _files(db, generation="e51"):
+    rows = await db.execute(
+        select(CharacterClip.clip_key, FileStore.key, FileStore.source_ref)
+        .join(FileStore, FileStore.media_id == CharacterClip.media_id)
+        .where(CharacterClip.generation == generation)
+    )
+    return {clip_key: (key, source_ref) for clip_key, key, source_ref in rows}
+
+
+async def test_new_clips_go_to_random_protected_places_and_rerun_uploads_nothing(db, uploads):
+    await _seed(db)
+    await apply_set(db, _set("draft"), dry_run=False)
+    files = await _files(db)
+    assert len(files) == 3 and sorted(uploads) == sorted(key for key, _ in files.values())
+    for clip_key, (key, source_ref) in files.items():
+        asset = keys.asset_of(key)
+        assert asset is not None and asset.access == keys.PROTECTED and asset.character_id == 5
+        # 자리에서 읽히는 것이 없다 — 이름은 원천 이름에만 있다
+        assert clip_key not in key and "__" not in key
+        assert source_ref == clip_source_ref(5, 3, clip_key, "e51")
+    assert len({key for key, _ in files.values()}) == 3
+
+    uploads.clear()
+    await apply_set(db, _set("live"), dry_run=False)
+    assert uploads == []
+    assert await _files(db) == files
+    assert len((await db.scalars(select(FileStore))).all()) == 4 + 3
+
+
+async def test_clip_loaded_before_the_key_change_is_recognised_by_its_source_ref(db, uploads, tmp_path):
+    """옛 구조 키로 적재돼 있던 행(마이그레이션이 source_ref = key 로 채웠다)은 다시 올리지 않는다."""
+    await _seed(db)
+    old = {}
+    for clip in _set()["clips"]:
+        ref = clip_source_ref(5, 3, clip["clip_key"], "e51")
+        old[clip["clip_key"]] = (ref, ref)
+        await register_clip(db, character_id=5, clip_key=clip["clip_key"], key=ref, source_ref=ref, size=10,
+                            is_video=True, stage=3, generation="e51")
+    (tmp_path / "x").unlink()  # 레포에서 파일을 지운 뒤에도 통과한다
+
+    await apply_set(db, _set("live"), dry_run=False)
+    assert uploads == []
+    assert await _files(db) == old
+
+
+async def test_missing_file_stops_the_set_before_anything_is_uploaded(db, uploads, tmp_path):
+    await _seed(db)
+    clips = _set()["clips"]
+    clips[2]["file"] = "gone"
+    with pytest.raises(RuntimeError, match="file missing"):
+        await apply_set(db, _set("draft", clips), dry_run=False)
+    assert uploads == []
+    clips[2].update(file="x", size_byte=11)
+    with pytest.raises(RuntimeError, match="size mismatch"):
+        await apply_set(db, _set("draft", clips), dry_run=False)
+    assert uploads == []
+
+
+async def test_dry_run_reports_pending_uploads_without_uploading(db, uploads):
+    await _seed(db)
+    assert "올릴 영상 3" in await apply_set(db, _set("draft"), dry_run=True)
+    assert uploads == [] and "e51" not in {g for _, g in await _by_generation(db)}
+
+
+async def test_reregistering_metadata_keeps_the_source_ref(db):
+    await _seed(db)
+    await register_clip(db, character_id=5, clip_key="a", key="k1", source_ref="ref-a", size=1, is_video=True, stage=3)
+    await register_clip(db, character_id=5, clip_key="a", key="k1", size=2, is_video=True, stage=3)
+    assert (await db.scalar(select(FileStore.source_ref).where(FileStore.key == "k1"))) == "ref-a"
+    # 파일이 바뀌면(키가 달라지면) 원천 이름도 따라 바뀐다 — 화면에서 올린 파일은 이름이 없다
+    await register_clip(db, character_id=5, clip_key="a", key="k2", size=3, is_video=True, stage=3)
+    assert (await db.scalar(select(FileStore.source_ref).where(FileStore.key == "k2"))) is None
 
 
 async def test_live_retires_old_idle_and_reactions_but_keeps_speaking_and_actions(db):

@@ -297,8 +297,9 @@ async def test_paid_photo_is_locked_without_url(db):
     assert result is not None
     assert result["locked"] is True
     assert result["unlock_cost"] == 30
-    # 잠겨 있어도 URL 은 내려간다 — 가림 처리는 클라이언트 몫이다.
-    assert result["url"] is not None
+    # 잠긴 사진의 원본 주소는 내려가지 않는다.
+    assert result["url"] is None
+    assert result["preview_url"] is None
 
 
 async def test_unlocked_paid_photo_returns_url(db):

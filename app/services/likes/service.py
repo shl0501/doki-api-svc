@@ -44,7 +44,7 @@ async def _preview_urls(db: AsyncSession, media_ids: list[int]) -> dict[int, str
     )
     out: dict[int, str] = {}
     for media_id, key, _variant in rows.all():
-        out.setdefault(media_id, storage.public_url(key))
+        out.setdefault(media_id, storage.media_url(key))
     return out
 
 
@@ -140,7 +140,7 @@ async def liked_gallery_media(
         if media_id not in kinds:
             kinds[media_id] = (media_type == "video")
             order.append((gallery_id, character_id, media_id))
-        url = storage.public_url(key)
+        url = storage.media_url(key)
         if variant == "thumb":
             thumbs.setdefault(media_id, url)
         else:

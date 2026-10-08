@@ -48,7 +48,12 @@ def test_production_requires_cdn_when_bucket_is_set(monkeypatch):
         Settings(**_production_settings(aws_s3_bucket="media", cdn_base_url=""))
 
     ok = Settings(
-        **_production_settings(aws_s3_bucket="media", cdn_base_url="https://cdn.example.com")
+        **_production_settings(
+            aws_s3_bucket="media",
+            cdn_base_url="https://cdn.example.com",
+            media_signing_key_id="K2TEST",
+            media_signing_private_key="cGVt",
+        )
     )
     assert ok.debug is False
 

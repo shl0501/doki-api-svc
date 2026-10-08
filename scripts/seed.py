@@ -11,7 +11,7 @@
 회원·대화·로그처럼 사람마다 다른(그리고 개인정보인) 테이블은 어느 쪽에도 담지 않는다.
 
 번들에는 CDN 절대 URL 이 없다 — DB 는 상대 키(file_store.key)만 갖고 응답 시점에
-storage.public_url() 이 CDN_BASE_URL 을 붙인다(ADR-0007). 그래서 어느 환경의 DB 에서
+storage.media_url() 이 CDN_BASE_URL 을 붙인다(ADR-0007). 그래서 어느 환경의 DB 에서
 뽑았든 다른 환경에 그대로 들어간다.
 
 실행:

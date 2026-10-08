@@ -177,7 +177,7 @@ async def chat_photos(
                 "access_tier": photo.access_tier,
                 "unlock_cost": 0 if (free or photo_unlock_is_free()) and is_paid else photo.unlock_cost,
                 "locked": locked,
-                "url": None if locked else storage.public_url(fs.key),
+                "url": None if locked else storage.media_url(fs.key),
             }
         )
     return {"character_id": character_id, "photos": items}
@@ -193,7 +193,7 @@ async def photo_url(db: AsyncSession, photo: CharacterPhoto) -> str | None:
             FileStore.media_id == photo.media_id, FileStore.variant_type == ORIGINAL
         )
     )
-    return storage.public_url(fs.key) if fs else None
+    return storage.media_url(fs.key) if fs else None
 
 
 async def already_unlocked(db: AsyncSession, member_id: int, photo_id: int) -> bool:

@@ -199,19 +199,6 @@ def hidden_from_client(
     )
 
 
-def locked_photo_url(url: str | None, *, locked: bool) -> str | None:
-    """잠긴(유료) 채팅 사진의 원본 주소 — 앱에는 주지 않는다.
-
-    웹은 원본을 받아 화면에서 흐린다(제품 결정, 웹 동작 유지). 앱은 잠긴 사진을 팔
-    길이 없고(스토어 결제 미연동), 원본이 응답에 실리면 심사 도구·프록시로 그대로
-    보인다. 그래서 앱 요청에는 잠긴 사진의 `url` 을 비운다 — iOS 는 자리 표시 + 자물쇠,
-    Android 는 잠긴 사진을 대화에서 뺀다. 풀린 사진은 그대로 준다.
-    """
-    if locked and not client_is_web():
-        return None
-    return url
-
-
 async def require_audience_access(
     db: AsyncSession, *, audience_rating: str, member_id: int | None
 ) -> None:

@@ -5,9 +5,19 @@ from PIL import Image
 from app.services.media.blur import blur_image, blur_key
 
 
-def test_blur_key_sits_next_to_the_source():
-    assert blur_key("api-svc/characters/6/shorts/abc/thumb.jpg") == "api-svc/characters/6/shorts/abc/thumb_blur.jpg"
-    assert blur_key("api-svc/characters/2/gallery/def/original.png") == "api-svc/characters/2/gallery/def/thumb_blur.jpg"
+def test_blur_key_is_a_public_asset_unrelated_to_the_source():
+    """흐린 사본의 주소에서 원본 주소가 나오면 안 된다(2026-10-08 제보)."""
+    for source in (
+        "api-svc/characters/6/shorts/6965733974cf36f80775158a2efaf7e5/thumb.jpg",
+        "api-svc/protected/characters/6/0123456789abcdef0123456789abcdef/thumb.jpg",
+    ):
+        folder = source.split("/")[-2]
+        key = blur_key(source)
+        assert key.startswith("api-svc/public/characters/6/")
+        assert key.endswith("/blur.jpg")
+        assert folder not in key
+        # 같은 원본에 다시 불러도 새 자리다 — 원본에서 계산되는 값이 아니다.
+        assert blur_key(source) != key
 
 
 def test_blur_destroys_detail_but_keeps_the_aspect():

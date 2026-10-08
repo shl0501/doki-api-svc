@@ -100,16 +100,12 @@ review_after: "2027-01-15"
   쿨다운도 건너뛴다.
 - 한 방에서 나갈 수 있는 사진은 그 캐릭터의 `live` 자산 수가 상한이다(`chatting_media`
   기록으로 중복 제외). 쿨다운은 총량이 아니라 소진 속도를 정한다.
-- `photo.url`은 **잠금과 무관하게 항상 채워진다.** `locked=true`면 클라이언트가 가림
-  처리(모자이크·블러)를 하고 해금 버튼을 띄운다. 해금은
-  `POST /characters/{id}/photos/{photo_id}/unlock`이고, 해금 뒤에는 `locked`가 `false`로 바뀐다.
+- `locked=true`인 사진은 `photo.url`이 `null`이다. 원본 주소는 어느 클라이언트에도 싣지 않는다
+  ([ADR-0032](../decisions/ADR-0032-signed-media-urls-and-access-class-keys.md)). 대신 흐린 사본이
+  `photo.preview_url`로 간다(사본이 없으면 `null`). 클라이언트는 그 위에 해금 버튼을 띄운다. 해금은
+  `POST /characters/{id}/photos/{photo_id}/unlock`이고, 해금 뒤에는 `locked`가 `false`로 바뀌고 `url`이 채워진다.
   해금은 크레딧을 뺀다. 요청 모양과 오류는 [Credit Commerce Domain](../domains/credit-commerce.md)에 있다.
-
-  > ⚠️ Contradiction: 잠긴 사진도 원본 URL이 나가므로 유료 경계가 클라이언트에만 있다.
-  > 네트워크 프록시로 원본 열람이 가능하다(제품 결정, 2026-08-03). 서버에서 막으려면
-  > `file_store`에 `blurred` variant를 두고 잠긴 사람에게 그 URL만 내려야 한다.
-  > 같은 저장소의 `GET /characters/{id}/photos`(`photo.py::chat_photos`)는 아직
-  > 잠긴 사진의 URL을 `null`로 내려, 두 경로의 정책이 어긋나 있다.
+  2026-10-08 이전에는 웹에 잠긴 사진의 원본 주소를 내려주고 화면에서 흐렸다 — 그 어긋남은 이 변경으로 없어졌다.
 - `photo.message_id`는 사진 행(`chatting_history.message_type='photo'`)의 id다. 이력 GET의
   `messages[].photo`와 같은 식별자 공간이라, 채팅방 재진입 시 같은 사진이 같은 자리에 복원된다.
 - 같은 사진은 한 방에 두 번 나가지 않는다(`chatting_media` 기록으로 후보에서 제외).

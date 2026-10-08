@@ -59,10 +59,9 @@ def external_llm_off(monkeypatch):
     settings = get_settings()
     monkeypatch.setattr(settings, "tts_enabled", False, raising=False)
     monkeypatch.setattr(settings, "clip_pick_enabled", False, raising=False)
-    # 키 접두사 제거도 끈다. 이 값은 "S3 복사가 아직인 환경"에만 채우는 것이라
-    # 개발자마다 다르고, 켜져 있으면 URL 을 단언하는 테스트가 그 기계에서만 깨진다.
-    # 이 동작 자체는 tests/services/test_storage_public_url.py 가 따로 본다.
-    monkeypatch.setattr(settings, "cdn_strip_key_prefix", "", raising=False)
+    # 미디어 주소 서명도 끈다. 개발자 .env 에 서명 키가 있으면 URL 을 단언하는 테스트가
+    # 그 기계에서만 깨진다. 서명 자체는 tests/services/test_media_signing.py 가 따로 본다.
+    monkeypatch.setattr(settings, "media_signing_key_id", "", raising=False)
 
 
 

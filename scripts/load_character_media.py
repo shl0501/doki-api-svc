@@ -5,16 +5,22 @@
 이 잡이 올린다.
 
 파일: data/character_media_uploads/<캐릭터 id>-<md5>/original.mp4 (+ standard.mp4)
-  → S3 api-svc/characters/<id>/profile/<md5>/<variant>.mp4 (내용 해시 키, 멱등)
+  → 새 자산 자리 하나(`storage.keys`, 무작위)에 변형별로 올린다.
 사진 자리(stage_photo)는 original.png 또는 original.jpg 하나를 둔다.
   md5 는 사용자가 준 원본 파일의 해시다.
 새 캐릭터는 <handle>-<md5> 폴더를 사용한다. DB에서 handle의 실제 id를 찾은 뒤
-그 id로 S3 키를 만든다. 환경별 숫자 id를 저작 시점에 추측하지 않는다.
+그 id로 원천 이름과 자리를 만든다. 환경별 숫자 id를 저작 시점에 추측하지 않는다.
 대표 사진(profile_photo)도 같은 이미지 적재 경로로 연결할 수 있다.
+
+"이미 올렸나"는 원본의 원천 이름(`file_store.source_ref`)으로 판별한다(`storage.placement`).
+원천 이름은 `api-svc/characters/<id>/profile/<md5>/<variant>.<확장자>` — 옛 구조에서 키로 쓰던
+문자열 그대로라 예전에 올린 것은 다시 올리지 않는다. 그 이름의 행이 있으면 레포에서 파일을
+지운 뒤에도 통과한다. 대표 사진만 공개 등급이라 자기 미디어를 따로 갖는다 — 같은 폴더를 단계
+사진으로도 써도 둘이 한 미디어로 합쳐지지 않는다(`placement.scoped_ref`).
 
 아래 ENTRIES 한 줄이 (캐릭터, 자리, 단계) 하나다. 그 자리에 행이 없으면 만들고, 있으면 이
 그림을 가리키게 바꾼다. 여러 행이 있으면 전부 같은 그림으로 맞춘다(대표 사진 잡과 같은 규칙).
-그 환경에 캐릭터나 단계가 없으면 건너뛴다. 되돌리려면 줄을 지우는 게 아니라 예전 키로 바꾼다.
+그 환경에 캐릭터나 단계가 없으면 건너뛴다(올리지도 않는다). 되돌리려면 줄을 지우는 게 아니라 예전 키로 바꾼다.
 
 실행:
   uv run python -m scripts.load_character_media [--dry-run]
@@ -33,6 +39,7 @@ from app.models.character.character_media import CharacterMedia, ProfileUsage
 from app.models.character.character_stage import CharacterStage
 from app.models.media.file_store import FileStore
 from app.models.media.media import Media
+from app.services.storage import placement
 
 UPLOAD_DIR = Path(__file__).resolve().parents[1] / "data" / "character_media_uploads"
 #: 재생 화면이 고르는 순서대로. standard 는 탐색 카드가 가볍게 받는 압축본이다.
@@ -81,6 +88,13 @@ ENTRIES: list[tuple[str, str, int | None, str]] = [
 
 IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg"}
 
+#: 자리 -> 자산 종류. 등급은 종류가 정한다(`storage.keys`) — 대표 사진만 공개, 나머지는 보호다.
+KINDS = {
+    ProfileUsage.PROFILE_PHOTO: "profile_photo",
+    ProfileUsage.STAGE_PHOTO: "stage_photo",
+    ProfileUsage.EXPLORE_VIDEO: "profile_video",
+}
+
 
 def _image_original(folder: str) -> Path | None:
     for ext in IMAGE_TYPES:
@@ -90,54 +104,43 @@ def _image_original(folder: str) -> Path | None:
     return None
 
 
-def upload(folder: str, *, dry_run: bool, character_id: int | None = None) -> dict[str, tuple[str, int]]:
-    """폴더의 영상(또는 사진 한 장)을 올린다. 돌려주는 값: variant -> (S3 키, 바이트 수)."""
-    from app.services.storage import s3
-
+def source_files(folder: str, *, character_id: int, kind: str) -> tuple[str, list[placement.SourceFile]]:
+    """(원본의 원천 이름, 레포에 있는 파일들 — 사진 한 장 또는 영상 변형들)."""
     folder_owner, digest = folder.rsplit("-", 1)
-    if character_id is None:
-        if not folder_owner.isdigit():
-            raise ValueError(f"handle 폴더는 DB에서 찾은 character_id가 필요하다: {folder}")
-        storage_owner = folder_owner
-    else:
-        storage_owner = str(character_id)
-    files: dict[str, tuple[str, int]] = {}
+    # 숫자 폴더의 원천 이름은 폴더에 적힌 번호를 쓴다(예전 키가 그랬다). handle 폴더는 실제 id.
+    owner = folder_owner if folder_owner.isdigit() else str(character_id)
+
+    def ref(name: str) -> str:
+        return placement.scoped_ref(f"api-svc/characters/{owner}/profile/{digest}/{name}", kind)
+
     image = _image_original(folder)
     if image is not None:
-        key = s3.service_key("characters", storage_owner, "profile", digest, f"original{image.suffix}")
-        files["original"] = (key, image.stat().st_size)
-        if not s3.exists(key):
-            print(f"upload: {key} ({image.stat().st_size // 1024}KB)")
-            if not dry_run:
-                s3.put_bytes(key=key, content=image.read_bytes(), content_type=IMAGE_TYPES[image.suffix])
-        return files
-    for variant in VARIANTS:
-        path = UPLOAD_DIR / folder / f"{variant}.mp4"
-        key = s3.service_key("characters", storage_owner, "profile", digest, f"{variant}.mp4")
-        if s3.exists(key):
-            size = path.stat().st_size if path.exists() else 0
-            files[variant] = (key, size)
-            continue
-        if not path.exists():
-            if variant == "original":
-                raise SystemExit(f"원본이 레포에도 S3 에도 없다: {path}")
-            continue
-        files[variant] = (key, path.stat().st_size)
-        print(f"upload: {key} ({path.stat().st_size // 1024}KB)")
-        if not dry_run:
-            s3.put_bytes(key=key, content=path.read_bytes(), content_type="video/mp4")
-    return files
+        name = f"original{image.suffix}"
+        return ref(name), [placement.SourceFile("original", image.suffix, ref(name), IMAGE_TYPES[image.suffix], image)]
+    files = [
+        placement.SourceFile(variant, "mp4", ref(f"{variant}.mp4"), "video/mp4", path)
+        for variant in VARIANTS
+        if (path := UPLOAD_DIR / folder / f"{variant}.mp4").exists()
+    ]
+    return ref("original.mp4"), files
 
 
-def ensure_media(conn, files: dict[str, tuple[str, int]], *, dry_run: bool) -> int | None:
-    original_key = files["original"][0]
-    media_id = conn.execute(select(FileStore.media_id).where(FileStore.key == original_key)).scalar_one_or_none()
-    if media_id is not None or dry_run:
-        return media_id
-    kind = "image" if original_key.rsplit(".", 1)[-1] in ("png", "jpg", "jpeg") else "video"
-    media_id = conn.execute(insert(Media).values(media_type=kind, status="ready").returning(Media.id)).scalar_one()
-    for variant, (key, size) in files.items():
-        conn.execute(insert(FileStore).values(media_id=media_id, variant_type=variant, key=key, size_byte=size))
+def ensure_media(conn, folder: str, *, character_id: int, kind: str, dry_run: bool) -> int | None:
+    """폴더의 미디어를 찾거나, 없으면 올리고 만든다. dry-run 에서 아직 없는 미디어는 None."""
+    original_ref, files = source_files(folder, character_id=character_id, kind=kind)
+    found = conn.execute(placement.find(original_ref)).first()
+    if found is not None:
+        return found.media_id
+    if not files or files[0].variant != "original":
+        raise SystemExit(f"원본이 레포에도 DB 에도 없다: {UPLOAD_DIR / folder}")
+    # 변형들은 한 미디어라 한 자산(폴더)에 함께 올린다.
+    stored = placement.upload_asset(character_id, kind, files, dry_run=dry_run)
+    if dry_run:
+        return None
+    media_type = "image" if files[0].content_type.startswith("image/") else "video"
+    media_id = conn.execute(insert(Media).values(media_type=media_type, status="ready").returning(Media.id)).scalar_one()
+    for row in stored:
+        conn.execute(insert(FileStore).values(media_id=media_id, **row))
     return media_id
 
 
@@ -145,13 +148,6 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--dry-run", action="store_true", help="쓰지 않고 무엇을 할지 출력만 한다")
     args = parser.parse_args(argv)
-
-    # 기존 숫자 폴더의 키와 업로드 경로는 유지한다. 새 handle 폴더는 실제 행을 찾은 뒤 올린다.
-    uploaded = {
-        folder: upload(folder, dry_run=args.dry_run)
-        for folder in {e[3] for e in ENTRIES}
-        if folder.rsplit("-", 1)[0].isdigit()
-    }
 
     engine = create_engine(get_settings().database_url_sync, pool_pre_ping=True)
     with engine.begin() as conn:
@@ -170,9 +166,9 @@ def main(argv: list[str] | None = None) -> int:
                 if stage_id is None:
                     print(f"skip: {name} {stage_no}단계 없음")
                     continue
-            if folder not in uploaded:
-                uploaded[folder] = upload(folder, dry_run=args.dry_run, character_id=character_id)
-            media_id = ensure_media(conn, uploaded[folder], dry_run=args.dry_run)
+            # 같은 폴더를 여러 자리에 걸면 두 번째부터는 방금 넣은 행을 원천 이름으로 찾는다.
+            media_id = ensure_media(conn, folder, character_id=character_id,
+                                    kind=KINDS.get(usage, "stage_video"), dry_run=args.dry_run)
             where = [CharacterMedia.character_id == character_id, CharacterMedia.usage_type == usage]
             where.append(CharacterMedia.character_stage_id == stage_id if stage_id is not None
                          else CharacterMedia.character_stage_id.is_(None))

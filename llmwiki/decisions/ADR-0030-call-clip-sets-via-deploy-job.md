@@ -46,6 +46,8 @@ image-pipeline 의 `tools/export_call_clip_bundle.py` 가 영상을 압축하고
 
 S3 키는 기존 규칙에 세대를 붙인 `api-svc/characters/{id}/calls/[s{단계}__]{clip_key}__{세대}/original.mp4` 다. 같은 clip_key 를 덮으면 CDN 1년 캐시 때문에 앱에 옛 영상이 남으므로 덮지 않는다. 파일은 레포에서 지워도 S3 에 이미 있으면 통과한다 — 레포가 무거워지지 않게 반영 확인 뒤 지운다.
 
+> ⚠️ Contradiction: 이 문서가 말하는 폴더 이름 규칙은 2026-10-08 이후 새로 올리는 파일에 적용되지 않는다. [ADR-0032](ADR-0032-signed-media-urls-and-access-class-keys.md)로 객체 키가 무작위 자산 id 가 됐고, 여기 적힌 문자열(`…/calls/[s{단계}__]{clip_key}__{세대}/original.mp4`)은 키가 아니라 적재 도구가 "이미 올렸나"를 판별하는 값(`file_store.source_ref`)으로만 남았다. 판별은 S3 존재 여부가 아니라 그 값을 가진 DB 행이다. `asset_id_for` 는 삭제됐다.
+
 ## Draft, Live and Retire
 
 세트는 `draft` 로 들어간다. `live` 로 바꿔 배포하면 같은 캐릭터·단계의 다른 세대 live 클립 중 idle·reaction·followup 슬롯을 가진 것을 `retired` 로 내리고 `meta.retired_by` 에 세트를 남긴다. speaking·action 은 새 세트에 없어 남긴다. 다시 `draft` 로 돌리면 그 세트가 내린 클립만 live 로 되살린다. 대기 영상 없는 세트는 옛 세트를 내릴 수 없다(목록 검증).

@@ -24,10 +24,11 @@ def test_interactive_intro_preserves_legacy_and_guards_downgrade(migration_db):
     try:
         columns = {c['name']:c for c in inspect(engine).get_columns('character_stage_intro_panel')}
         expected = Base.metadata.tables['character_stage_intro_panel']
-        # locale 은 다음 리비전(107)이 더한다.
-        assert set(columns) == set(expected.c.keys()) - {'locale'}
+        # locale 은 다음 리비전(107)이, image_media_id 는 132 가 더한다.
+        later = {'locale', 'image_media_id'}
+        assert set(columns) == set(expected.c.keys()) - later
         for col in expected.c:
-            if col.name == 'locale':
+            if col.name in later:
                 continue
             assert columns[col.name]['nullable'] == col.nullable
             col_type = col.type._variant_mapping.get('postgresql', col.type)

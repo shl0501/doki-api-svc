@@ -48,18 +48,15 @@ class ConversationListResponse(BaseModel):
 class ChatPhoto(BaseModel):
     """캐릭터가 채팅에 보낸 사진.
 
-    웹(`X-Client-Platform: web`)에는 url 이 잠금과 무관하게 항상 채워진다. locked=true 면
-    클라이언트가 가림 처리(모자이크·블러)를 하고 해금 버튼을 띄운다. 해금은
-    POST /characters/{id}/photos/{photo_id}/unlock 로 한다.
-
-    앱에는 locked=true 인 사진의 url 이 null 이다(스토어 심사 — 원본을 응답에 싣지 않는다).
-
-    주의: 웹은 잠긴 사진도 원본 URL 이 나가므로 유료 경계가 클라이언트에만 있다.
+    locked=true 인 사진은 url 이 null 이다 — 원본 주소는 어느 클라이언트에도 싣지 않는다.
+    대신 흐린 사본을 preview_url 로 준다(사본이 없으면 null). 클라이언트는 그 위에 해금 버튼을
+    띄운다. 해금은 POST /characters/{id}/photos/{photo_id}/unlock 로 한다.
     """
 
     message_id: int
     photo_id: int
     url: Optional[str] = None
+    preview_url: Optional[str] = None
     title: Optional[str] = None
     locked: bool = False
     unlock_cost: Optional[int] = None

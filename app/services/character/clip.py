@@ -33,27 +33,13 @@ ORIGINAL = "original"
 REVERSE = "reverse"
 
 
-def asset_id_for(clip_key: str, stage: int = ClipStage.DEFAULT) -> str:
-    """S3 asset 폴더 이름. 단계마다 폴더가 달라야 세트끼리 파일을 덮어쓰지 않는다.
-
-    1단계는 접두사 없이 clip_key 그대로다. 단계 축이 생기기 전에 올라간 파일이 전부 그
-    경로에 있어서, 접두사를 붙이면 이미 서비스 중인 파일이 통째로 미아가 된다.
-
-    구분자로 '/'를 쓰지 않는다. S3 키 규약이
-    characters/{cid}/{category}/{assetId}/{variant}.{ext} 라 assetId를 한 칸으로 읽는데
-    (storage.s3._parse_key), 슬래시를 넣으면 그 파싱이 어긋난다.
-    """
-    if stage <= ClipStage.DEFAULT:
-        return clip_key
-    return f"s{stage}__{clip_key}"
-
-
 async def register_clip(
     db: AsyncSession,
     *,
     character_id: int,
     clip_key: str,
     key: str,
+    source_ref: str | None = None,
     size: int,
     is_video: bool,
     stage: int = ClipStage.DEFAULT,
@@ -83,6 +69,10 @@ async def register_clip(
 
     stage가 다르면 clip_key가 같아도 별개의 자산이다 — 단계마다 의상·장소가 다른 세트를
     한 벌씩 두기 때문이다.
+
+    `key` 는 부르는 쪽이 이미 올린 객체의 자리다(`storage.keys` 가 뽑은 무작위 자리라 clip_key 나
+    단계를 담지 않는다). `source_ref` 는 그 파일의 원천 이름으로, 적재 잡이 "이미 올렸나"를
+    이 값으로 판별한다(`storage.placement`). 화면에서 올린 파일은 원천 이름이 없다.
     """
     invalidate_call_clips(character_id)
     slots = slots or []
@@ -145,6 +135,10 @@ async def register_clip(
     if fs is None:
         fs = FileStore(media_id=media_id, variant_type=ORIGINAL, key=key, size_byte=size)
         db.add(fs)
+    # 원천 이름은 파일을 따라간다. 파일이 바뀌면(키가 달라지면) 함께 바뀌고, 같은 파일의 메타만
+    # 다시 등록하면서 생략한 경우에는 지우지 않는다 — 지우면 적재 잡이 다음 실행에 다시 올린다.
+    if source_ref is not None or fs.key != key:
+        fs.source_ref = source_ref
     fs.key = key
     fs.size_byte = size
     fs.width = width
@@ -263,7 +257,7 @@ async def lipsync_manifest_urls(db: AsyncSession, character_id: int) -> dict[int
             FileStore.variant_type == LIPSYNC_MANIFEST,
         )
     )
-    return {media_id: storage.public_url(key) for media_id, key in rows.all()}
+    return {media_id: storage.media_url(key) for media_id, key in rows.all()}
 
 
 async def reverse_urls(db: AsyncSession, character_id: int) -> dict[int, str]:
@@ -276,7 +270,7 @@ async def reverse_urls(db: AsyncSession, character_id: int) -> dict[int, str]:
             FileStore.variant_type == REVERSE,
         )
     )
-    return {media_id: storage.public_url(key) for media_id, key in rows.all()}
+    return {media_id: storage.media_url(key) for media_id, key in rows.all()}
 
 
 async def resolve_stage(db: AsyncSession, character_id: int, stage: int) -> int:
@@ -368,7 +362,7 @@ async def _load_call_clips(
         # 우회해 원본 URL을 얻을 수 있다. 보호 자산은 명시적 행동 조회에서만 전달한다.
         if clip.access_tier == "paid" or clip.audience_rating == "ADULT":
             continue
-        url = storage.public_url(fs.key)
+        url = storage.media_url(fs.key)
         triggers = [t.value for t in clip.triggers]
         for slot in clip.slots:
             if not slot.is_active:

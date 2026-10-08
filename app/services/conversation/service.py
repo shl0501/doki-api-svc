@@ -24,7 +24,7 @@ from app.services.web_free import photo_unlock_is_free
 from app.services.character.photo_plan import PHOTO_MESSAGE_TYPE
 from app.services.character.profile_photo import profile_photo_urls
 from app.services.chatting_room import get_or_create_room
-from app.services.content_access import locked_photo_url
+from app.services.media.blur import blurred_thumb_urls
 from app.services.chat_stream.retrieval import (
     GenerationCache,
     HistoryMessage,
@@ -279,8 +279,7 @@ async def photos_for_messages(
     잠금 판정을 여기서 다시 한다. 보낼 당시 잠겨 있었어도 그 뒤에 해금했으면
     locked 가 풀린 상태로 나간다.
 
-    웹에는 URL 을 잠금과 무관하게 내려보낸다 — 가림 처리는 클라이언트 몫이다(제품 결정).
-    앱에는 잠긴 사진의 원본 URL 을 주지 않는다(`locked_photo_url`, 스토어 심사).
+    잠긴 사진의 원본 URL 은 주지 않는다. 대신 흐린 사본을 `preview_url` 로 준다.
     """
     photo_row_ids = [r.id for r in rows if r.message_type == PHOTO_MESSAGE_TYPE]
     if not photo_row_ids:
@@ -301,16 +300,24 @@ async def photos_for_messages(
     # 웹은 잠금은 그대로 두고 가격만 0 으로 낸다 — 0 크레딧 해금이 행을 남겨 연다(`web_free`).
     free = await viewer_pays_nothing(db)
 
+    def is_locked(photo) -> bool:
+        return photo.access_tier == PhotoAccessTier.PAID and not free and photo.id not in unlocked
+
+    previews = await blurred_thumb_urls(
+        db, [photo.media_id for _, photo, _ in pairs if is_locked(photo)]
+    )
+
     out: dict[int, dict] = {}
     for history_id, photo, fs in pairs:
         is_paid = photo.access_tier == PhotoAccessTier.PAID
-        locked = is_paid and not free and photo.id not in unlocked
+        locked = is_locked(photo)
         out[history_id] = {
             "photo_id": photo.id,
             "title": photo.title,
             "locked": locked,
             "unlock_cost": 0 if (free or photo_unlock_is_free()) and is_paid else photo.unlock_cost,
-            "url": locked_photo_url(storage.public_url(fs.key), locked=locked),
+            "url": None if locked else storage.media_url(fs.key),
+            "preview_url": previews.get(photo.media_id) if locked else None,
         }
     return out
 

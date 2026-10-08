@@ -61,8 +61,7 @@ def run(conn: Connection, *, dry_run: bool = False) -> int:
             continue
         try:
             content, width, height = blur_image(s3.get_bytes(source))
-            if not s3.exists(target):
-                s3.put_bytes(key=target, content=content, content_type="image/jpeg")
+            s3.put_bytes(key=target, content=content, content_type="image/jpeg")
         except Exception as exc:  # 한 장이 깨져도 나머지는 만든다. 그 미디어는 미리보기 없이 나간다.
             print(f"  실패(건너뜀): {exc}")
             continue
