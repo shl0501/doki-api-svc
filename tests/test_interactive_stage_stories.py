@@ -199,4 +199,4 @@ async def test_photo_chat_fields_reach_the_app(client, db, add_call_stage_catalo
     stage_two = next(s for s in response.json()['stages'] if s['intro_panels'] and s['intro_panels'][0].get('presentation', {}).get('layout'))
     presentation = stage_two['intro_panels'][0]['presentation']
     assert presentation['layout'] == 'photo_chat'
-    assert presentation['ending_line'] == '이거예요, 제가 제일 좋아하는 그림.'
+    assert presentation['ending_line'] == stage['panels'][0]['presentation']['ending_line']

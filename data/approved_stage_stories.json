@@ -21,7 +21,7 @@
               2
             ],
             "layout": "photo_chat",
-            "ending_line": "안녕하세요… 와 주셨네요."
+            "ending_line": "안녕하세요… 사진이랑 많이 다르죠?"
           }
         },
         {
@@ -130,7 +130,7 @@
               2
             ],
             "layout": "photo_chat",
-            "ending_line": "이거예요, 제가 제일 좋아하는 그림."
+            "ending_line": "이거예요, 제가 제일 좋아하는 그림. …어떻게 보여요?"
           }
         },
         {
@@ -229,7 +229,7 @@
               2
             ],
             "layout": "photo_chat",
-            "ending_line": "와 줘서 고마워요."
+            "ending_line": "와 줘서 고마워. …오늘은 내 얘기, 끝까지 들어 줄 거지?"
           }
         },
         {
@@ -337,7 +337,7 @@
               1,
               2
             ],
-            "ending_line": "어? 한국말 알아듣죠?",
+            "ending_line": "뭐야, 한국 사람이야? …아까부터 나 보고 있었지?",
             "layout": "photo_chat"
           }
         },
@@ -406,7 +406,7 @@
         {
           "no": 11,
           "type": "ARRIVAL",
-          "text": "음악 소리가 한 걸음 멀어진다.\n그녀가 바로 앞에서 장난스럽게 웃는다.",
+          "text": "음악 소리가 한 걸음 멀어진다.\n그녀가 바로 앞에 멈춰 서서,\n나에게 먼저 말을 걸어온다.",
           "label": "파티장, 음악이 조금 잦아든 자리",
           "action_text": "눈을 마주치고 인사하기"
         }
@@ -432,18 +432,18 @@
               2
             ],
             "layout": "photo_chat",
-            "ending_line": "잘 찾아왔네. 놀랐지?"
+            "ending_line": "잘 찾아왔네. 여기, 내 호텔이야. …놀랐지?"
           }
         },
         {
           "no": 2,
           "type": "MONOLOGUE",
-          "text": "지도에 찍힌 곳은 호텔이었다.\n약속 장소를 다시 확인했다."
+          "text": "지도에 찍힌 곳은 호텔이었다.\n그것도, 세라네 집안이 하는 호텔."
         },
         {
           "no": 3,
           "type": "MESSAGE",
-          "text": "주소 잘 받았지? 입구에서 헤매지 말고 ㅋㅋ"
+          "text": "주소 잘 받았지? 거기 우리 호텔이야.\n입구에서 헤매지 말고 ㅋㅋ"
         },
         {
           "no": 4,
@@ -494,7 +494,7 @@
         {
           "no": 10,
           "type": "MONOLOGUE",
-          "text": "자기 공간이라 그런지,\n오늘은 조금 더 편안한 얼굴이다."
+          "text": "여기는 그녀의 호텔이다.\n그래서인지, 오늘은 조금 더 편안한 얼굴이다."
         },
         {
           "no": 11,
@@ -531,7 +531,7 @@
               2
             ],
             "layout": "photo_chat",
-            "ending_line": "왔구나."
+            "ending_line": "왔구나. …나 내일 돌아가는 거, 알고 있었지?"
           }
         },
         {
@@ -634,7 +634,7 @@
               1,
               2
             ],
-            "ending_line": "저기… 같은 과 맞죠?",
+            "ending_line": "저기… 혹시 같은 과 아니에요?",
             "layout": "photo_chat"
           }
         },
@@ -729,7 +729,7 @@
               2
             ],
             "layout": "photo_chat",
-            "ending_line": "어, 또 만났네요?"
+            "ending_line": "어, 또 만났네요? …이것도 우연이에요?"
           }
         },
         {
@@ -828,7 +828,7 @@
               2
             ],
             "layout": "photo_chat",
-            "ending_line": "들어와요. …놀랐죠?"
+            "ending_line": "들어와. …이런 거 준비한 줄은 몰랐지?"
           }
         },
         {
@@ -931,7 +931,7 @@
               1,
               2
             ],
-            "ending_line": "네? 저요? 번호요? 푸흡—",
+            "ending_line": "네? 저요? …번호요?",
             "layout": "photo_chat"
           }
         },
@@ -1026,7 +1026,7 @@
               2
             ],
             "layout": "photo_chat",
-            "ending_line": "…나만 이렇게 신나요?"
+            "ending_line": "여기요, 여기! …오늘 나만 이렇게 신난 거 아니죠?"
           }
         },
         {
@@ -1135,7 +1135,7 @@
               2
             ],
             "layout": "photo_chat",
-            "ending_line": "…어땠어요?"
+            "ending_line": "헤헷, 좀 부끄럽네. …어땠어? 솔직하게 말해 줘."
           }
         },
         {
@@ -1243,7 +1243,7 @@
               1,
               2
             ],
-            "ending_line": "아, 맞다. 내일도 올 거예요?",
+            "ending_line": "아, 맞다. …내일도 도서관 올 거예요?",
             "layout": "photo_chat"
           }
         },
@@ -1338,7 +1338,7 @@
               2
             ],
             "layout": "photo_chat",
-            "ending_line": "…할 말 있죠?"
+            "ending_line": "열차 오려면 아직 몇 분 남았네요. …할 말 있죠?"
           }
         },
         {
@@ -1447,7 +1447,7 @@
               2
             ],
             "layout": "photo_chat",
-            "ending_line": "저… 남자랑 이렇게 하루 종일 놀아 본 거, 처음이에요."
+            "ending_line": "오늘 계획은 다 틀렸는데… 그래도 재밌었어?"
           }
         },
         {
@@ -1557,7 +1557,7 @@
               2
             ],
             "layout": "photo_chat",
-            "ending_line": "오늘 처음 오신 거죠? 포스트잇 글씨가 엄청 떨렸던데."
+            "ending_line": "오늘 처음 오신 거죠? …포스트잇 글씨가 엄청 떨렸던데, 맞죠?"
           }
         },
         {
@@ -1639,7 +1639,7 @@
               2
             ],
             "layout": "photo_chat",
-            "ending_line": "진짜 왔네요. …여기서는 시간 다 됐다고 말하는 사람 없으니까, 천천히 걸어요."
+            "ending_line": "진짜 왔네요. …저 못 알아볼 뻔했죠?"
           }
         },
         {
@@ -1726,7 +1726,7 @@
               2
             ],
             "layout": "photo_chat",
-            "ending_line": "왔어? 방금 그거, 본 사람 네가 처음이야."
+            "ending_line": "왔어? 방금 그거, 본 사람 네가 처음이야. …어땠어?"
           }
         },
         {
@@ -1811,7 +1811,8 @@
               1,
               2
             ],
-            "layout": "photo_chat"
+            "layout": "photo_chat",
+            "ending_line": "다음 경기에도, 그 자리에 올 거예요?"
           }
         },
         {
@@ -1904,7 +1905,8 @@
               1,
               2
             ],
-            "layout": "photo_chat"
+            "layout": "photo_chat",
+            "ending_line": "여기 앉아요. …단상 아래에서 보는 거랑, 많이 달라요?"
           }
         },
         {
@@ -2002,7 +2004,8 @@
               1,
               2
             ],
-            "layout": "photo_chat"
+            "layout": "photo_chat",
+            "ending_line": "그래서… 오늘은 나 응원해 줄 거야?"
           }
         },
         {
