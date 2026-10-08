@@ -1795,13 +1795,12 @@
     {
       "character_handle": "kang-harin",
       "stage_no": 1,
-      "photos_pending": true,
-      "intro_story": "햇볕이 쨍한 낮 홈경기. 응원단상 바로 앞자리가 남아 있었다.\n\n노래는 다 아는데 동작은 하나도 모른다. 옆 사람들이 팔을 뻗을 때마다 나만 반 박자씩 늦었다.",
+      "intro_story": "주말 낮 홈경기. 응원단상 바로 앞자리가 남아 있었다.\n\n노래는 다 아는데 동작은 하나도 모른다. 옆 사람들이 팔을 뻗을 때마다 나만 반 박자씩 늦었다.",
       "panels": [
         {
           "no": 1,
           "type": "MONOLOGUE",
-          "text": "햇볕이 쨍한 낮 홈경기. 응원단상 바로 앞자리가 남아 있었다.",
+          "text": "주말 낮 홈경기. 응원단상 바로 앞자리가 남아 있었다.",
           "presentation": {
             "title": "수만 명 앞의 단상,\n나를 본 한 사람.",
             "relationship": "치어리더와 응원석의 관객",
@@ -1827,11 +1826,17 @@
         },
         {
           "no": 4,
+          "type": "PHOTO",
+          "text": "단상 위에서 팔을 크게 들어 보이는 하린.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/10/stage_intro/dcb9d1788435c98c5455b28ce37fe615/original.png"
+        },
+        {
+          "no": 5,
           "type": "MONOLOGUE",
           "text": "8회말, 역전 안타가 터졌다. 함성 속에서 그녀가 단상 끝까지 와서 엄지를 들어 보였다."
         },
         {
-          "no": 5,
+          "no": 6,
           "type": "CHOICE",
           "text": "어떻게 답할까요?",
           "choices": [
@@ -1850,20 +1855,32 @@
           ]
         },
         {
-          "no": 6,
+          "no": 7,
           "type": "MONOLOGUE",
           "text": "수만 명을 향해 웃던 사람이, 그 순간만은 나 한 명을 보고 웃었다."
         },
         {
-          "no": 7,
-          "type": "MONOLOGUE",
-          "text": "경기가 끝나고 관중이 빠져나가는 사이, 응원석 앞 난간까지 내려가 봤다. 뒷정리를 하던 그녀가 먼저 나를 알아봤다."
+          "no": 8,
+          "type": "PHOTO",
+          "text": "단상 끝 난간에 기대 나를 돌아보며 웃는 하린.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/10/stage_intro/01de7c4de5cdf9ed7d0abb89447c2511/original.png"
         },
         {
-          "no": 8,
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "경기가 끝나고 관중이 빠져나가는데, 응원 점퍼를 걸친 하린이 관중석으로 내려왔다."
+        },
+        {
+          "no": 10,
+          "type": "PHOTO",
+          "text": "응원 점퍼를 걸치고 응원봉을 안은 채 내 옆 의자에 앉은 하린.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/10/stage_intro/caa4efa7dde6bd553113a0190a475371/original.png"
+        },
+        {
+          "no": 11,
           "type": "ARRIVAL",
-          "text": "응원복 차림 그대로 난간에 한 손을 짚은 하린이\n다른 손을 흔들며 웃는다.\n\"아까 그 동작 틀리던 분이죠?\"",
-          "label": "경기 끝난 1루 응원석 앞 난간",
+          "text": "응원 점퍼를 걸친 하린이\n응원봉을 안고 내 옆 의자에 앉는다.\n\"아까 그 동작 틀리던 분이죠?\"",
+          "label": "경기 끝난 1루 응원석",
           "action_text": "하린에게 인사하기"
         }
       ]
@@ -1871,7 +1888,6 @@
     {
       "character_handle": "kang-harin",
       "stage_no": 2,
-      "photos_pending": true,
       "intro_story": "그날 이후 홈경기마다 같은 자리에 앉았다. 하린은 단상에서 나를 찾으면 동작 하나를 더 크게 했다.\n\n야간 경기가 끝나고 관중이 빠져나가던 밤, 응원단 대기실에서 메시지가 왔다.",
       "panels": [
         {
@@ -1927,18 +1943,41 @@
         },
         {
           "no": 6,
-          "type": "MONOLOGUE",
-          "text": "함성이 빠져나간 야구장에는 조명만 남았다. 수만 개의 자리 중에 필요한 건 두 개면 충분했다."
-        },
-        {
-          "no": 7,
           "type": "MESSAGE",
           "text": "파란 의자 줄 가운데, 흰 셔츠 걸친 사람이 저예요. 폼폼은 대기실에 두고 왔어요."
         },
         {
+          "no": 7,
+          "type": "MESSAGE",
+          "text": "여기예요 ✌️"
+        },
+        {
           "no": 8,
+          "type": "PHOTO",
+          "text": "관중석 통로에서 하린이 보낸 셀카.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/10/stage_intro/788b3aafbb5df1f7e845c321de296cd0/original.png"
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "함성이 빠져나간 야구장에는 조명만 남았다. 수만 개의 자리 중에 필요한 건 두 개면 충분했다."
+        },
+        {
+          "no": 10,
+          "type": "PHOTO",
+          "text": "파란 관중석에 앉아 윙크하는 하린.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/10/stage_intro/bf7b4e1830057ce58796807548274d23/original.png"
+        },
+        {
+          "no": 11,
+          "type": "PHOTO",
+          "text": "조명 아래 관중석에서 턱을 괴고 나를 기다리는 하린.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/10/stage_intro/08662eb31a88432905e454a0462bd7ee/original.png"
+        },
+        {
+          "no": 12,
           "type": "ARRIVAL",
-          "text": "조명 아래 텅 빈 파란 관중석,\n응원복 위에 흰 셔츠를 걸친 하린이\n무릎에 팔을 얹은 채 옆자리를 가리킨다.",
+          "text": "조명 아래 텅 빈 파란 관중석,\n흰 셔츠를 걸친 하린이\n한 손으로 턱을 괸 채 옆자리를 가리킨다.",
           "label": "야간 경기가 끝난 야구장 관중석",
           "action_text": "하린의 옆자리에 앉기"
         }
@@ -1947,7 +1986,6 @@
     {
       "character_handle": "kang-harin",
       "stage_no": 3,
-      "photos_pending": true,
       "intro_story": "경기가 끝난 밤이면, 관중이 빠져나간 그 관중석에서 만났다. 하린은 응원 동작보다 하고 싶은 안무 이야기를 더 많이 했다.\n\n시즌 마지막 홈경기 날 아침, 하린에게서 메시지가 왔다. 오늘은 단상에 서지 않는다고.",
       "panels": [
         {
@@ -1957,7 +1995,7 @@
           "presentation": {
             "title": "단상 대신 관중석,\n처음으로 나란히.",
             "relationship": "응원 대신 곁을 고른 사이",
-            "place": "시즌 마지막 홈경기, 3루 관중석 난간",
+            "place": "시즌 마지막 홈경기, 3루 관중석 16구역",
             "time": "오후 1:55",
             "subtitle": "응원단이 아닌 관중으로, 하린이 처음 옆에 선 날",
             "prologue_panel_nos": [
@@ -2003,19 +2041,42 @@
         },
         {
           "no": 6,
-          "type": "MONOLOGUE",
-          "text": "늘 단상 위에서 수만 명을 향해 웃던 사람이, 오늘은 내 옆에서 같은 쪽을 보고 있었다."
+          "type": "MESSAGE",
+          "text": "이렇게 입고 갈게 ✌️"
         },
         {
           "no": 7,
-          "type": "MESSAGE",
-          "text": "3루 난간, 분홍 가디건 입은 사람이 나야. 볼에 스티커는 못 참고 붙였어."
+          "type": "PHOTO",
+          "text": "외출 준비를 마친 하린이 보낸 셀카.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/10/stage_intro/8a2e6be7c471ee0aa94443382390f32a/original.png"
         },
         {
           "no": 8,
+          "type": "MONOLOGUE",
+          "text": "먼저 와서 16구역에 앉아 있던 하린이, 나를 보자 손가락으로 브이를 그렸다."
+        },
+        {
+          "no": 9,
+          "type": "PHOTO",
+          "text": "16구역 관중석에서 브이를 그리는 하린.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/10/stage_intro/a609adbb5c02d59dd2ecd803e586d996/original.png"
+        },
+        {
+          "no": 10,
+          "type": "MONOLOGUE",
+          "text": "경기 시작 전, 하린이 입구까지 마중을 나왔다."
+        },
+        {
+          "no": 11,
+          "type": "PHOTO",
+          "text": "16구역 계단 입구에서 가방끈을 쥐고 돌아보는 하린.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/10/stage_intro/79b602c2361951a060505a6f2c2c08ab/original.png"
+        },
+        {
+          "no": 12,
           "type": "ARRIVAL",
-          "text": "3루 관중석 난간에 팔을 기댄 하린이\n볼에 붙인 응원 스티커를 가리키며 웃는다.\n\"오늘은 내가 응원받을 차례야.\"",
-          "label": "시즌 마지막 홈경기, 3루 관중석 난간",
+          "text": "16구역 계단 입구에서 하린이\n볼에 붙인 응원 스티커를 가리키며 웃는다.\n\"오늘은 내가 응원받을 차례야.\"",
+          "label": "시즌 마지막 홈경기, 3루 관중석 16구역",
           "action_text": "하린의 옆에 서기"
         }
       ]
@@ -3832,13 +3893,12 @@
     {
       "character_handle": "kang-harin",
       "stage_no": 1,
-      "photos_pending": true,
-      "intro_story": "धूप से चमकती दोपहर का घरेलू मैच। चीयरिंग मंच के ठीक सामने एक सीट खाली थी।\n\nसारे गीत आते हैं, लेकिन कोई इशारा नहीं आता। पास के लोग हाथ बढ़ाते, तो मेरे हाथ हर बार आधी ताल पीछे रहते।",
+      "intro_story": "सप्ताहांत की दोपहर का घरेलू मैच। चीयरिंग मंच के ठीक सामने एक सीट खाली थी।\n\nसारे गीत आते हैं, लेकिन कोई इशारा नहीं आता। पास के लोग हाथ बढ़ाते, तो मेरे हाथ हर बार आधी ताल पीछे रहते।",
       "panels": [
         {
           "no": 1,
           "type": "MONOLOGUE",
-          "text": "धूप से चमकती दोपहर का घरेलू मैच। चीयरिंग मंच के ठीक सामने एक सीट खाली थी।",
+          "text": "सप्ताहांत की दोपहर का घरेलू मैच। चीयरिंग मंच के ठीक सामने एक सीट खाली थी।",
           "presentation": {
             "title": "हज़ारों के सामने मंच पर,\nएक नज़र सिर्फ़ मुझ पर।",
             "relationship": "चीयरलीडर और चीयरिंग सेक्शन का दर्शक",
@@ -3864,11 +3924,17 @@
         },
         {
           "no": 4,
+          "type": "PHOTO",
+          "text": "मंच पर बाँहें ऊँची उठाकर दिखाती हारिन।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/10/stage_intro/dcb9d1788435c98c5455b28ce37fe615/original.png"
+        },
+        {
+          "no": 5,
           "type": "MONOLOGUE",
           "text": "आठवीं इनिंग के दूसरे हिस्से में मैच पलटने वाला हिट हुआ। शोर के बीच वह मंच के किनारे तक आई और अंगूठा दिखाया।"
         },
         {
-          "no": 5,
+          "no": 6,
           "type": "CHOICE",
           "text": "कैसे जवाब दें?",
           "choices": [
@@ -3887,20 +3953,32 @@
           ]
         },
         {
-          "no": 6,
+          "no": 7,
           "type": "MONOLOGUE",
           "text": "हज़ारों के लिए मुस्कुराने वाली वह उस एक पल में बस मुझे देखकर मुस्कुराई।"
         },
         {
-          "no": 7,
-          "type": "MONOLOGUE",
-          "text": "मैच ख़त्म होने के बाद, जब भीड़ निकल रही थी, मैं चीयरिंग सेक्शन की रेलिंग तक नीचे गया। सामान समेटती हुई उसने मुझे पहले ही पहचान लिया।"
+          "no": 8,
+          "type": "PHOTO",
+          "text": "मंच के किनारे की रेलिंग से टिककर, मुड़कर मुझे देखती और मुस्कुराती हारिन।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/10/stage_intro/01de7c4de5cdf9ed7d0abb89447c2511/original.png"
         },
         {
-          "no": 8,
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "मैच ख़त्म हुआ और दर्शक बाहर जाने लगे, तभी चीयरिंग जैकेट पहने हारिन स्टैंड में नीचे उतर आई।"
+        },
+        {
+          "no": 10,
+          "type": "PHOTO",
+          "text": "चीयरिंग जैकेट पहने, चीयरिंग स्टिक थामे मेरे पास वाली सीट पर बैठी हारिन।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/10/stage_intro/caa4efa7dde6bd553113a0190a475371/original.png"
+        },
+        {
+          "no": 11,
           "type": "ARRIVAL",
-          "text": "चीयरिंग की वर्दी में ही, रेलिंग पर एक हाथ टिकाए हारिन\nदूसरे हाथ से इशारा करते हुए मुस्कुराती है।\n“आप वही हैं न, जिनका इशारा बार-बार ग़लत हो रहा था?”",
-          "label": "मैच के बाद पहले बेस की ओर चीयरिंग सेक्शन की रेलिंग",
+          "text": "चीयरिंग जैकेट पहने हारिन\nचीयरिंग स्टिक थामे मेरे पास वाली सीट पर बैठती है।\n“आप वही हैं न, जिनका इशारा बार-बार ग़लत हो रहा था?”",
+          "label": "मैच के बाद पहले बेस की ओर चीयरिंग सेक्शन",
           "action_text": "हारिन को नमस्ते कहें"
         }
       ],
@@ -3909,7 +3987,6 @@
     {
       "character_handle": "kang-harin",
       "stage_no": 2,
-      "photos_pending": true,
       "intro_story": "उस दिन से हर घरेलू मैच में उसी सीट पर जगह ली। मंच से मुझे देखते ही हारिन कोई एक इशारा और बड़ा करके दिखाती थी।\n\nरात का मैच ख़त्म हुआ और दर्शक बाहर जाने लगे। तभी चीयरिंग टीम के ग्रीन रूम से संदेश आया।",
       "panels": [
         {
@@ -3965,18 +4042,41 @@
         },
         {
           "no": 6,
-          "type": "MONOLOGUE",
-          "text": "चीयरिंग का शोर जा चुका है, स्टेडियम में बस रोशनी बाकी है। हज़ारों सीटों में अब सिर्फ़ दो काफ़ी हैं।"
-        },
-        {
-          "no": 7,
           "type": "MESSAGE",
           "text": "नीली सीटों की कतार के बीच सफ़ेद शर्ट पहने जो है, वह मैं हूँ। पॉम-पॉम ग्रीन रूम में छोड़ आई हूँ।"
         },
         {
+          "no": 7,
+          "type": "MESSAGE",
+          "text": "यहाँ हूँ ✌️"
+        },
+        {
           "no": 8,
+          "type": "PHOTO",
+          "text": "स्टैंड के रास्ते से हारिन की भेजी सेल्फ़ी।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/10/stage_intro/788b3aafbb5df1f7e845c321de296cd0/original.png"
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "चीयरिंग का शोर जा चुका है, स्टेडियम में बस रोशनी बाकी है। हज़ारों सीटों में अब सिर्फ़ दो काफ़ी हैं।"
+        },
+        {
+          "no": 10,
+          "type": "PHOTO",
+          "text": "नीली सीट पर बैठकर आँख मारती हारिन।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/10/stage_intro/bf7b4e1830057ce58796807548274d23/original.png"
+        },
+        {
+          "no": 11,
+          "type": "PHOTO",
+          "text": "रोशनी के नीचे स्टैंड में ठोड़ी पर हाथ टिकाए मेरा इंतज़ार करती हारिन।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/10/stage_intro/08662eb31a88432905e454a0462bd7ee/original.png"
+        },
+        {
+          "no": 12,
           "type": "ARRIVAL",
-          "text": "रोशनी के नीचे खाली नीले स्टैंड में\nचीयरिंग की वर्दी पर सफ़ेद शर्ट पहने हारिन\nघुटनों पर बाँहें रखे पास वाली सीट दिखाती है।",
+          "text": "रोशनी के नीचे खाली नीले स्टैंड में\nसफ़ेद शर्ट पहने हारिन\nएक हाथ पर ठोड़ी टिकाए पास वाली सीट दिखाती है।",
           "label": "रात का मैच ख़त्म होने के बाद बेसबॉल स्टेडियम के स्टैंड में",
           "action_text": "हारिन के पास बैठें"
         }
@@ -3986,7 +4086,6 @@
     {
       "character_handle": "kang-harin",
       "stage_no": 3,
-      "photos_pending": true,
       "intro_story": "मैच के बाद रात को हम उसी खाली स्टैंड में मिलते थे। हारिन चीयरिंग के इशारों से ज़्यादा अपनी पसंद की कोरियोग्राफ़ी की बातें करती थी।\n\nसीज़न के आख़िरी घरेलू मैच की सुबह हारिन का संदेश आया। आज वह मंच पर नहीं होगी।",
       "panels": [
         {
@@ -3996,7 +4095,7 @@
           "presentation": {
             "title": "मंच के बजाय स्टैंड में,\nपहली बार साथ-साथ।",
             "relationship": "चीयरिंग के बजाय साथ रहना चुना है",
-            "place": "सीज़न के आख़िरी घरेलू मैच में, तीसरे बेस के स्टैंड की रेलिंग पर",
+            "place": "सीज़न के आख़िरी घरेलू मैच में, तीसरे बेस के स्टैंड का सेक्शन 16",
             "time": "दोपहर 1:55",
             "subtitle": "पहली बार चीयरिंग टीम की नहीं, दर्शक की तरह पास खड़ी हारिन",
             "prologue_panel_nos": [
@@ -4042,19 +4141,42 @@
         },
         {
           "no": 6,
-          "type": "MONOLOGUE",
-          "text": "हमेशा मंच से हज़ारों के लिए मुस्कुराने वाली वह आज मेरे पास बैठी, उसी दिशा में देख रही थी।"
+          "type": "MESSAGE",
+          "text": "ऐसे तैयार होकर आ रही हूँ ✌️"
         },
         {
           "no": 7,
-          "type": "MESSAGE",
-          "text": "तीसरे बेस की रेलिंग पर गुलाबी कार्डिगन पहने मैं हूँ। गाल पर स्टिकर लगाने से खुद को रोक नहीं पाई।"
+          "type": "PHOTO",
+          "text": "बाहर जाने के लिए तैयार होकर हारिन की भेजी सेल्फ़ी।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/10/stage_intro/8a2e6be7c471ee0aa94443382390f32a/original.png"
         },
         {
           "no": 8,
+          "type": "MONOLOGUE",
+          "text": "सेक्शन 16 में पहले से बैठी हारिन ने मुझे देखते ही उँगलियों से V बनाया।"
+        },
+        {
+          "no": 9,
+          "type": "PHOTO",
+          "text": "सेक्शन 16 के स्टैंड में उँगलियों से V बनाती हारिन।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/10/stage_intro/a609adbb5c02d59dd2ecd803e586d996/original.png"
+        },
+        {
+          "no": 10,
+          "type": "MONOLOGUE",
+          "text": "मैच शुरू होने से पहले हारिन मुझे लेने प्रवेश तक आ गई।"
+        },
+        {
+          "no": 11,
+          "type": "PHOTO",
+          "text": "सेक्शन 16 की सीढ़ियों के प्रवेश पर बैग का पट्टा थामे मुड़कर देखती हारिन।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/10/stage_intro/79b602c2361951a060505a6f2c2c08ab/original.png"
+        },
+        {
+          "no": 12,
           "type": "ARRIVAL",
-          "text": "तीसरे बेस के स्टैंड की रेलिंग पर बाँहें टिकाए हारिन\nगाल पर लगा चीयरिंग स्टिकर दिखाकर मुस्कुराती है।\n“आज मुझे प्रोत्साहन मिलने की बारी है।”",
-          "label": "सीज़न के आख़िरी घरेलू मैच में, तीसरे बेस के स्टैंड की रेलिंग पर",
+          "text": "सेक्शन 16 की सीढ़ियों के प्रवेश पर हारिन\nगाल पर लगा चीयरिंग स्टिकर दिखाकर मुस्कुराती है।\n“आज मुझे प्रोत्साहन मिलने की बारी है।”",
+          "label": "सीज़न के आख़िरी घरेलू मैच में, तीसरे बेस के स्टैंड का सेक्शन 16",
           "action_text": "हारिन के पास खड़े हों"
         }
       ],
@@ -6479,13 +6601,12 @@
     {
       "character_handle": "kang-harin",
       "stage_no": 1,
-      "photos_pending": true,
-      "intro_story": "A sun-drenched afternoon home game. A seat right in front of the cheer stage was still open.\n\nI know all the songs, but none of the moves. Every time the people next to me threw their arms up, I was half a beat behind.",
+      "intro_story": "A weekend afternoon home game. A seat right in front of the cheer stage was still open.\n\nI know all the songs, but none of the moves. Every time the people next to me threw their arms up, I was half a beat behind.",
       "panels": [
         {
           "no": 1,
           "type": "MONOLOGUE",
-          "text": "A sun-drenched afternoon home game. A seat right in front of the cheer stage was still open.",
+          "text": "A weekend afternoon home game. A seat right in front of the cheer stage was still open.",
           "presentation": {
             "title": "A stage before tens of thousands,\nand the one person who saw me.",
             "relationship": "A cheerleader and a fan in the cheering section",
@@ -6511,11 +6632,17 @@
         },
         {
           "no": 4,
+          "type": "PHOTO",
+          "text": "Harin on the stage, raising her arms in a big, clear motion.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/10/stage_intro/dcb9d1788435c98c5455b28ce37fe615/original.png"
+        },
+        {
+          "no": 5,
           "type": "MONOLOGUE",
           "text": "Bottom of the eighth, a go-ahead hit. Amid the roar, she came all the way to the edge of the stage and gave me a thumbs-up."
         },
         {
-          "no": 5,
+          "no": 6,
           "type": "CHOICE",
           "text": "How do you respond?",
           "choices": [
@@ -6534,20 +6661,32 @@
           ]
         },
         {
-          "no": 6,
+          "no": 7,
           "type": "MONOLOGUE",
           "text": "Someone who'd been smiling at tens of thousands smiled, just for that moment, at me alone."
         },
         {
-          "no": 7,
-          "type": "MONOLOGUE",
-          "text": "After the game, as the crowd filed out, I went down to the railing in front of the cheering section. She was packing up, and she recognized me first."
+          "no": 8,
+          "type": "PHOTO",
+          "text": "Harin leaning on the railing at the end of the stage, looking back at me with a smile.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/10/stage_intro/01de7c4de5cdf9ed7d0abb89447c2511/original.png"
         },
         {
-          "no": 8,
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "After the game, as the crowd filed out, Harin came down into the stands with her cheer jacket on."
+        },
+        {
+          "no": 10,
+          "type": "PHOTO",
+          "text": "Harin in her cheer jacket, hugging her cheer stick, sitting in the seat next to mine.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/10/stage_intro/caa4efa7dde6bd553113a0190a475371/original.png"
+        },
+        {
+          "no": 11,
           "type": "ARRIVAL",
-          "text": "Still in her cheer uniform, Harin rests one hand on the railing\nand waves with the other, smiling.\n\"You're the one who kept getting that move wrong earlier, right?\"",
-          "label": "The railing in front of the first-base cheering section after the game",
+          "text": "Harin, her cheer jacket thrown on,\nhugs her cheer stick and sits down in the seat next to mine.\n\"You're the one who kept getting that move wrong earlier, right?\"",
+          "label": "The first-base cheering section after the game",
           "action_text": "Say hi to Harin"
         }
       ],
@@ -6556,7 +6695,6 @@
     {
       "character_handle": "kang-harin",
       "stage_no": 2,
-      "photos_pending": true,
       "intro_story": "Since that day, I sat in the same seat at every home game. Whenever Harin found me from the stage, she'd make one move a little bigger.\n\nOn the night a night game ended and the crowd was filing out, a message came from the cheer squad's dressing room.",
       "panels": [
         {
@@ -6612,18 +6750,41 @@
         },
         {
           "no": 6,
-          "type": "MONOLOGUE",
-          "text": "Once the roar had drained out of the ballpark, only the lights remained. Out of tens of thousands of seats, two were all we needed."
-        },
-        {
-          "no": 7,
           "type": "MESSAGE",
           "text": "In the middle of the blue seats, the one in the white shirt is me. I left my pom-poms in the dressing room."
         },
         {
+          "no": 7,
+          "type": "MESSAGE",
+          "text": "Here I am ✌️"
+        },
+        {
           "no": 8,
+          "type": "PHOTO",
+          "text": "A selfie Harin sent from the aisle of the stands.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/10/stage_intro/788b3aafbb5df1f7e845c321de296cd0/original.png"
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "Once the roar had drained out of the ballpark, only the lights remained. Out of tens of thousands of seats, two were all we needed."
+        },
+        {
+          "no": 10,
+          "type": "PHOTO",
+          "text": "Harin sitting in the blue stands, winking.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/10/stage_intro/bf7b4e1830057ce58796807548274d23/original.png"
+        },
+        {
+          "no": 11,
+          "type": "PHOTO",
+          "text": "Harin in the stands under the lights, chin in hand, waiting for me.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/10/stage_intro/08662eb31a88432905e454a0462bd7ee/original.png"
+        },
+        {
+          "no": 12,
           "type": "ARRIVAL",
-          "text": "In the empty blue stands under the lights,\nHarin, a white shirt thrown over her cheer uniform,\nrests her arms on her knees and points to the seat beside her.",
+          "text": "In the empty blue stands under the lights,\nHarin, in a white shirt,\nrests her chin in one hand and points to the seat beside her.",
           "label": "The ballpark stands after a night game",
           "action_text": "Sit next to Harin"
         }
@@ -6633,7 +6794,6 @@
     {
       "character_handle": "kang-harin",
       "stage_no": 3,
-      "photos_pending": true,
       "intro_story": "On nights after games, we'd meet in those stands after the crowd had left. Harin talked more about the choreography she wanted to make than about cheer moves.\n\nOn the morning of the season's last home game, a message came from Harin. She wasn't going to be on the stage today.",
       "panels": [
         {
@@ -6643,7 +6803,7 @@
           "presentation": {
             "title": "Not the stage, but the stands—\nside by side for the first time.",
             "relationship": "Choosing to be by my side instead of cheering",
-            "place": "Last home game of the season, the third-base stands railing",
+            "place": "Last home game of the season, third-base stands, Section 16",
             "time": "1:55 PM",
             "subtitle": "The day Harin first stood beside me, not as a cheerleader but as a fan",
             "prologue_panel_nos": [
@@ -6689,19 +6849,42 @@
         },
         {
           "no": 6,
-          "type": "MONOLOGUE",
-          "text": "Someone who always smiled at tens of thousands from the stage was beside me today, looking the same way I was."
+          "type": "MESSAGE",
+          "text": "This is what I'm wearing ✌️"
         },
         {
           "no": 7,
-          "type": "MESSAGE",
-          "text": "Third-base railing, the one in the pink cardigan is me. I couldn't resist putting a sticker on my cheek."
+          "type": "PHOTO",
+          "text": "A selfie Harin sent, all ready to head out.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/10/stage_intro/8a2e6be7c471ee0aa94443382390f32a/original.png"
         },
         {
           "no": 8,
+          "type": "MONOLOGUE",
+          "text": "Harin had come early and was sitting in Section 16. When she saw me, she flashed a V with her fingers."
+        },
+        {
+          "no": 9,
+          "type": "PHOTO",
+          "text": "Harin in the Section 16 stands, flashing a V.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/10/stage_intro/a609adbb5c02d59dd2ecd803e586d996/original.png"
+        },
+        {
+          "no": 10,
+          "type": "MONOLOGUE",
+          "text": "Before the game started, Harin came out to the entrance to meet me."
+        },
+        {
+          "no": 11,
+          "type": "PHOTO",
+          "text": "Harin at the Section 16 stairway entrance, gripping her bag strap and looking back.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/10/stage_intro/79b602c2361951a060505a6f2c2c08ab/original.png"
+        },
+        {
+          "no": 12,
           "type": "ARRIVAL",
-          "text": "Leaning her arms on the third-base stands railing,\nHarin points to the cheer sticker on her cheek and smiles.\n\"Today it's my turn to be cheered for.\"",
-          "label": "Last home game of the season, the third-base stands railing",
+          "text": "At the Section 16 stairway entrance, Harin\npoints to the cheer sticker on her cheek and smiles.\n\"Today it's my turn to be cheered for.\"",
+          "label": "Last home game of the season, third-base stands, Section 16",
           "action_text": "Stand beside Harin"
         }
       ],
@@ -8824,13 +9007,12 @@
     {
       "character_handle": "kang-harin",
       "stage_no": 1,
-      "photos_pending": true,
-      "intro_story": "日差しの照りつける昼のホームゲーム。応援台のすぐ前の席が空いていた。\n\n歌は全部知っているのに、振り付けはひとつも知らない。隣の人たちが腕を伸ばすたびに、僕だけ半拍ずつ遅れた。",
+      "intro_story": "週末の昼のホームゲーム。応援台のすぐ前の席が空いていた。\n\n歌は全部知っているのに、振り付けはひとつも知らない。隣の人たちが腕を伸ばすたびに、僕だけ半拍ずつ遅れた。",
       "panels": [
         {
           "no": 1,
           "type": "MONOLOGUE",
-          "text": "日差しの照りつける昼のホームゲーム。応援台のすぐ前の席が空いていた。",
+          "text": "週末の昼のホームゲーム。応援台のすぐ前の席が空いていた。",
           "presentation": {
             "title": "数万人の前の応援台、\n僕を見つけたひとり。",
             "relationship": "チアリーダーと応援席の観客",
@@ -8856,11 +9038,17 @@
         },
         {
           "no": 4,
+          "type": "PHOTO",
+          "text": "応援台の上で腕を大きく上げてみせるハリン。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/10/stage_intro/dcb9d1788435c98c5455b28ce37fe615/original.png"
+        },
+        {
+          "no": 5,
           "type": "MONOLOGUE",
           "text": "8回裏、逆転タイムリーが飛び出した。歓声の中、彼女が応援台の端まで来て親指を立ててみせた。"
         },
         {
-          "no": 5,
+          "no": 6,
           "type": "CHOICE",
           "text": "どう応えよう？",
           "choices": [
@@ -8879,20 +9067,32 @@
           ]
         },
         {
-          "no": 6,
+          "no": 7,
           "type": "MONOLOGUE",
           "text": "数万人に向けて笑っていた人が、その瞬間だけは僕ひとりを見て笑った。"
         },
         {
-          "no": 7,
-          "type": "MONOLOGUE",
-          "text": "試合が終わって観客が引いていくあいだ、応援席の前の手すりまで降りてみた。片付けをしていた彼女のほうが、先に僕に気づいた。"
+          "no": 8,
+          "type": "PHOTO",
+          "text": "応援台の端の手すりにもたれて、振り返って僕に笑いかけるハリン。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/10/stage_intro/01de7c4de5cdf9ed7d0abb89447c2511/original.png"
         },
         {
-          "no": 8,
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "試合が終わって観客が引いていくころ、応援ジャンパーを羽織ったハリンが客席に降りてきた。"
+        },
+        {
+          "no": 10,
+          "type": "PHOTO",
+          "text": "応援ジャンパーを羽織り、応援バットを抱えて僕の隣の席に座ったハリン。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/10/stage_intro/caa4efa7dde6bd553113a0190a475371/original.png"
+        },
+        {
+          "no": 11,
           "type": "ARRIVAL",
-          "text": "チアのユニフォーム姿のまま手すりに片手をついたハリンが、\nもう片方の手を振って笑う。\n「さっき振り付け間違えてた人ですよね？」",
-          "label": "試合後の一塁側応援席前の手すり",
+          "text": "応援ジャンパーを羽織ったハリンが、\n応援バットを抱えて僕の隣の席に座る。\n「さっき振り付け間違えてた人ですよね？」",
+          "label": "試合後の一塁側応援席",
           "action_text": "ハリンに挨拶する"
         }
       ],
@@ -8901,7 +9101,6 @@
     {
       "character_handle": "kang-harin",
       "stage_no": 2,
-      "photos_pending": true,
       "intro_story": "あの日から、ホームゲームのたびに同じ席に座った。ハリンは応援台から僕を見つけると、振り付けをひとつ大きくしてくれた。\n\nナイターが終わって観客が帰っていく夜、応援団の控え室からメッセージが届いた。",
       "panels": [
         {
@@ -8957,18 +9156,41 @@
         },
         {
           "no": 6,
-          "type": "MONOLOGUE",
-          "text": "歓声が引いた野球場には、照明だけが残った。数万の席のうち、必要なのは二つで十分だった。"
-        },
-        {
-          "no": 7,
           "type": "MESSAGE",
           "text": "青い座席の列の真ん中、白いシャツを羽織ってるのが私です。ポンポンは控え室に置いてきました。"
         },
         {
+          "no": 7,
+          "type": "MESSAGE",
+          "text": "ここです ✌️"
+        },
+        {
           "no": 8,
+          "type": "PHOTO",
+          "text": "客席の通路からハリンが送ってきた自撮り。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/10/stage_intro/788b3aafbb5df1f7e845c321de296cd0/original.png"
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "歓声が引いた野球場には、照明だけが残った。数万の席のうち、必要なのは二つで十分だった。"
+        },
+        {
+          "no": 10,
+          "type": "PHOTO",
+          "text": "青い客席に座ってウインクするハリン。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/10/stage_intro/bf7b4e1830057ce58796807548274d23/original.png"
+        },
+        {
+          "no": 11,
+          "type": "PHOTO",
+          "text": "照明の下の客席で、頬杖をついて僕を待つハリン。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/10/stage_intro/08662eb31a88432905e454a0462bd7ee/original.png"
+        },
+        {
+          "no": 12,
           "type": "ARRIVAL",
-          "text": "照明の下、がらんとした青い客席。\nチアのユニフォームに白いシャツを羽織ったハリンが、\n膝に腕をのせたまま隣の席を指さす。",
+          "text": "照明の下、がらんとした青い客席。\n白いシャツを羽織ったハリンが、\n片手で頬杖をついたまま隣の席を指さす。",
           "label": "ナイターが終わった野球場の客席",
           "action_text": "ハリンの隣の席に座る"
         }
@@ -8978,7 +9200,6 @@
     {
       "character_handle": "kang-harin",
       "stage_no": 3,
-      "photos_pending": true,
       "intro_story": "試合が終わった夜には、観客が帰ったあの客席で会った。ハリンは応援の振り付けより、作ってみたいダンスの話をよくした。\n\nシーズン最後のホームゲームの朝、ハリンからメッセージが来た。今日は応援台に立たないと。",
       "panels": [
         {
@@ -8988,7 +9209,7 @@
           "presentation": {
             "title": "応援台ではなく客席で、\n初めて並んで。",
             "relationship": "応援より、隣にいることを選んだ関係",
-            "place": "シーズン最後のホームゲーム、三塁側客席の手すり",
+            "place": "シーズン最後のホームゲーム、三塁側客席16ブロック",
             "time": "午後1:55",
             "subtitle": "応援団ではなく観客として、ハリンが初めて隣に立った日",
             "prologue_panel_nos": [
@@ -9034,19 +9255,42 @@
         },
         {
           "no": 6,
-          "type": "MONOLOGUE",
-          "text": "いつも応援台の上で数万人に向けて笑っていた人が、今日は僕の隣で同じ方向を見ていた。"
+          "type": "MESSAGE",
+          "text": "こんな感じで行くね ✌️"
         },
         {
           "no": 7,
-          "type": "MESSAGE",
-          "text": "三塁側の手すり、ピンクのカーディガン着てるのが私。ほっぺのステッカーは我慢できなくて貼っちゃった。"
+          "type": "PHOTO",
+          "text": "出かける支度を終えたハリンが送ってきた自撮り。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/10/stage_intro/8a2e6be7c471ee0aa94443382390f32a/original.png"
         },
         {
           "no": 8,
+          "type": "MONOLOGUE",
+          "text": "先に来て16ブロックに座っていたハリンが、僕を見つけると指でピースをした。"
+        },
+        {
+          "no": 9,
+          "type": "PHOTO",
+          "text": "16ブロックの客席でピースをするハリン。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/10/stage_intro/a609adbb5c02d59dd2ecd803e586d996/original.png"
+        },
+        {
+          "no": 10,
+          "type": "MONOLOGUE",
+          "text": "試合が始まる前、ハリンが入口まで迎えに来てくれた。"
+        },
+        {
+          "no": 11,
+          "type": "PHOTO",
+          "text": "16ブロックの階段入口で、バッグのストラップを握って振り返るハリン。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/10/stage_intro/79b602c2361951a060505a6f2c2c08ab/original.png"
+        },
+        {
+          "no": 12,
           "type": "ARRIVAL",
-          "text": "三塁側客席の手すりに腕をもたせかけたハリンが、\n頬に貼った応援ステッカーを指さして笑う。\n「今日は私が応援される番だよ」",
-          "label": "シーズン最後のホームゲーム、三塁側客席の手すり",
+          "text": "16ブロックの階段入口で、ハリンが\n頬に貼った応援ステッカーを指さして笑う。\n「今日は私が応援される番だよ」",
+          "label": "シーズン最後のホームゲーム、三塁側客席16ブロック",
           "action_text": "ハリンの隣に立つ"
         }
       ],

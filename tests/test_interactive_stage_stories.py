@@ -20,13 +20,13 @@ def test_all_approved_stages_have_three_images_and_an_arrival():
     assert len({s['character_handle'] for s in document['stages']}) == 8
     for stage in document['stages']:
         photos = {p['image'] for p in stage['panels'] if p['type'] == 'PHOTO'}
-        # 사진이 아직 없는 캐릭터(윤채린·강하린)는 사진 패널 없이 글만 싣는다.
+        # 사진이 아직 없는 캐릭터(윤채린)는 사진 패널 없이 글만 싣는다.
         assert len(photos) == (0 if stage.get('photos_pending') else 3)
         assert sum(p['type'] == 'CHOICE' for p in stage['panels']) == 1
         assert stage['panels'][-1]['action_text']
         assert stage['panels'][0]['presentation']['prologue_panel_nos'] == [1,2]
     pending = {s['character_handle'] for s in document['stages'] if s.get('photos_pending')}
-    assert pending == {'yoon-chaerin', 'kang-harin'}
+    assert pending == {'yoon-chaerin'}
 
 
 def test_pending_stage_cannot_smuggle_photos_and_locales_are_checked(tmp_path):
