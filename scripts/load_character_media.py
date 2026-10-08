@@ -70,6 +70,8 @@ ENTRIES: list[tuple[str, str, int | None, str]] = [
     # 사용자 지정 2단계 성공·실패 영상. 원본 바이트와 음성을 보존한다.
     ("한지우", ProfileUsage.STAGE_SUCCESS, 2, "han-jiwoo-b990667df037696f0721b8daf6e8501d"),
     ("한지우", ProfileUsage.STAGE_FAIL, 2, "han-jiwoo-d5e8ddbe3be35c90bc9b099650a338d8"),
+    # 2026-10-08 사용자 지정 사진으로 만든 1단계 프로필 영상(단계 미리보기, 6초).
+    ("한지우", ProfileUsage.STAGE_PREVIEW, 1, "han-jiwoo-9d138292a0d86d84035e6a19a1c9cc24"),
     # 2026-10-06 사용자 지정: 1~3단계 프로필 영상(단계 미리보기).
     ("강하린", ProfileUsage.STAGE_PREVIEW, 1, "10-77e8c5a38e12d33358f04145d1bf516e"),
     ("강하린", ProfileUsage.STAGE_PREVIEW, 2, "10-a706be54639bf3578214f40bd36adfb8"),
