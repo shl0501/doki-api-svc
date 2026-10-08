@@ -23,7 +23,7 @@ def _seller(settings: Settings) -> str:
         ("代表者", settings.legal_representative_name),
         ("事業者登録番号", settings.legal_business_registration_number),
         ("通信販売業届出番号", settings.legal_mail_order_registration_number),
-        ("所在地", settings.legal_address),
+        ("所在地", settings.public_business_address),
         ("電話番号", settings.legal_phone),
         ("お問い合わせ", settings.legal_support_email),
     )

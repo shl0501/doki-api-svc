@@ -606,6 +606,30 @@ class Settings(BaseSettings):
         return tuple(name for name, value in required.items() if not value.strip())
 
     @property
+    def public_business_address(self) -> str:
+        """공개 화면에는 건물 단위 주소까지만 표시한다."""
+        import re
+
+        address = self.legal_address.split(",", 1)[0].strip()
+        return re.sub(r"\s+\d+(?:층|호)(?:\s.*)?$", "", address).strip()
+
+    def redact_business_address(self, text: str) -> str:
+        """DB에 남아 있는 이전 사업장 상세 주소도 공개 응답에서 가린다."""
+        if self.legal_address.strip():
+            text = text.replace(self.legal_address, self.public_business_address)
+        lines = []
+        for line in text.splitlines():
+            label, separator, value = line.partition(":")
+            if separator and label.strip() in {"사업장 주소", "사업장소재지", "Address", "所在地", "पता"}:
+                value = value.split(",", 1)[0]
+                import re
+
+                value = re.sub(r"\s+\d+(?:층|호)(?:\s.*)?$", "", value).strip()
+                line = f"{label}: {value}"
+            lines.append(line)
+        return "\n".join(lines)
+
+    @property
     def company_info(self) -> str:
         """채워진 항목만 줄로 낸다. 빈 값을 빈칸으로 남겨 두면 표시한 척이 된다."""
         if self.legal_missing_fields:
@@ -615,7 +639,7 @@ class Settings(BaseSettings):
             ("대표자", self.legal_representative_name),
             ("사업자등록번호", self.legal_business_registration_number),
             ("통신판매업 신고번호", self.legal_mail_order_registration_number),
-            ("사업장 주소", self.legal_address),
+            ("사업장 주소", self.public_business_address),
             ("전화", self.legal_phone),
             ("고객지원", self.legal_support_email),
         ]

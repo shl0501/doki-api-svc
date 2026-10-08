@@ -87,6 +87,8 @@ async def read_public_app_config(db: AsyncSession = Depends(get_db)) -> dict[str
         )
     ).all()
     config.update({key: value for key, value in rows})
+    if "company_info" in config:
+        config["company_info"] = settings.redact_business_address(config["company_info"])
     if "action.categories" in config and not client_is_web():
         config["action.categories"] = _app_action_categories(config["action.categories"])
     return config

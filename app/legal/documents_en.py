@@ -26,7 +26,7 @@ def _seller(settings: Settings) -> str:
         ("Representative", settings.legal_representative_name),
         ("Business registration number", settings.legal_business_registration_number),
         ("Mail-order business registration", settings.legal_mail_order_registration_number),
-        ("Address", settings.legal_address),
+        ("Address", settings.public_business_address),
         ("Telephone", settings.legal_phone),
         ("Customer support", settings.legal_support_email),
     )

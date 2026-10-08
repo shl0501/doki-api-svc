@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.schemas.terms import TermsDocumentResponse, TermsResponse
+from app.config import get_settings
 from app.db.session import get_db
 from app.models.member.ui_locale import DEFAULT_UI_LOCALE
 from app.services import terms
@@ -34,7 +35,7 @@ async def read_terms(
                 locale=document.locale,
                 jurisdiction=document.jurisdiction,
                 title=document.title,
-                body=document.body,
+                body=get_settings().redact_business_address(document.body),
                 is_required=document.is_required,
                 effective_at=document.effective_at,
             )

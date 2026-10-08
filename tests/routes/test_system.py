@@ -30,6 +30,18 @@ async def test_public_config_exposes_only_complete_company_info(client, monkeypa
     assert response.json()["support_email"] == "support@example.com"
 
 
+async def test_public_config_hides_address_unit_even_from_db_override(client, db, monkeypatch):
+    from app.models.system.app_config import AppConfig
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "legal_address", "서울특별시 테스트로 1, 2층 203호")
+    db.add(AppConfig(key="company_info", value="사업장 주소: 서울특별시 테스트로 1, 2층 203호", is_public=True))
+    await db.flush()
+
+    payload = (await client.get("/api/v1/app/config")).json()
+    assert payload["company_info"] == "사업장 주소: 서울특별시 테스트로 1"
+
+
 async def test_public_config_returns_only_public_rows(client):
     """`app_config` 에는 앱에 내려주면 안 되는 운영 설정도 산다."""
     response = await client.get("/api/v1/app/config")

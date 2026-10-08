@@ -21,7 +21,7 @@ def _seller(settings: Settings) -> str:
         ("प्रतिनिधि", settings.legal_representative_name),
         ("व्यवसाय पंजीकरण नंबर", settings.legal_business_registration_number),
         ("ऑनलाइन बिक्री पंजीकरण", settings.legal_mail_order_registration_number),
-        ("पता", settings.legal_address),
+        ("पता", settings.public_business_address),
         ("फ़ोन", settings.legal_phone),
         ("ग्राहक सहायता", settings.legal_support_email),
     )

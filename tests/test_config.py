@@ -250,6 +250,12 @@ def test_payment_requires_commerce_disclosures_without_blocking_portone():
     assert settings.commerce_ready is True
 
 
+def test_public_business_address_omits_unit_and_redacts_terms():
+    settings = Settings(debug=True, legal_address="서울특별시 테스트로 1, 2층 203호")
+    assert settings.public_business_address == "서울특별시 테스트로 1"
+    assert settings.redact_business_address("사업장 주소: 서울특별시 테스트로 1, 2층 203호") == "사업장 주소: 서울특별시 테스트로 1"
+
+
 @pytest.mark.parametrize(
     "keys",
     [
