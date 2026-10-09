@@ -11,7 +11,9 @@ from app.models.media.media import Media
 from app.services import app_settings, storage
 from app.services.common.cursor import encode_cursor
 from app.services.content_access import audience_filter
+from app.services.character.profile_tags import tags_by_character
 from app.services.media.tags import tags_for_media_ids
+from app.models.member.content_locale import DEFAULT_CONTENT_LOCALE
 
 
 async def _media_key_map(
@@ -69,6 +71,7 @@ async def list_explore(
     limit: int = 20,
     excluded_character_ids: set[int] | None = None,
     adult: bool = False,
+    locale: str = DEFAULT_CONTENT_LOCALE,
 ) -> tuple[list[dict], str | None]:
     """탐색 피드: explore_video를 가진 캐릭터를 id 순으로, 신상·영상·태그와 함께 반환.
 
@@ -105,6 +108,8 @@ async def list_explore(
     photos = await _media_key_map(db, char_ids, ProfileUsage.PROFILE_PHOTO)
     video_media_ids = [m for _, m in videos.values()]
     tag_map = await tags_for_media_ids(db, video_media_ids)
+    # 태그는 프로필 카드(요청 언어 → 한국어)가 먼저다. 카드에 없을 때만 영상 태그를 쓴다.
+    card_tags = await tags_by_character(db, char_ids, locale)
     variant_map = await _variant_urls(db, video_media_ids)
 
     cards: list[dict] = []
@@ -129,7 +134,8 @@ async def list_explore(
                 "profile_video_url": storage.media_url(vkey) if vkey else None,
                 "profile_photo_url": storage.media_url(pkey) if pkey else None,
                 "variants": variant_map.get(vmedia, {}) if vmedia is not None else {},
-                "tags": tag_map.get(vmedia, []) if vmedia is not None else [],
+                "tags": card_tags.get(c.id)
+                or (tag_map.get(vmedia, []) if vmedia is not None else []),
             }
         )
     return cards, next_cursor

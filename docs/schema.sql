@@ -814,7 +814,7 @@ CREATE TABLE character_stage_intro_panel (
 ;
 CREATE INDEX ix_character_stage_intro_panel_character_stage_id ON character_stage_intro_panel (character_stage_id);
 
--- Per-locale profile card: migration 108.
+-- Per-locale profile card: migration 108. tags: migration 133.
 
 CREATE TABLE character_profile_card (
 	id BIGSERIAL NOT NULL,
@@ -834,10 +834,12 @@ CREATE TABLE character_profile_card (
 	ideal_date VARCHAR(255),
 	everyday_habit VARCHAR(255),
 	tmi_items JSONB,
+	tags JSONB,
 	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
 	PRIMARY KEY (id),
 	CONSTRAINT uq_character_profile_card UNIQUE (character_id, locale),
 	CONSTRAINT ck_character_profile_card_locale CHECK (locale IN ('ko','en','ja','hi')),
+	CONSTRAINT ck_character_profile_card_tags CHECK (tags IS NULL OR CASE WHEN jsonb_typeof(tags) = 'array' THEN jsonb_array_length(tags) <= 4 AND NOT jsonb_path_exists(tags, '$[*] ? (@.type() != "string")') AND NOT jsonb_path_exists(tags, '$[*] ? (!(@ like_regex "^[^#]{1,12}$" && @ like_regex "[^[:space:]]"))') ELSE false END),
 	FOREIGN KEY(character_id) REFERENCES character (id) ON DELETE CASCADE
 )
 

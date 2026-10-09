@@ -25,6 +25,10 @@ updated_at: "2026-10-09"
 ---
 # LLMWiki Maintenance Log
 
+## 2026-10-09 — Character hashtags in profile card
+
+- [사용자 요청](raw/2026-10-09-character-tags.md)을 ADR-0029에 합성했다. revision 134가 `character_profile_card.tags`와 CHECK를 더하고, 탐색·프로필 응답이 언어별 태그를 한국어 카드 폴백과 함께 싣는다.
+
 ## 2026-10-09 — Turn Observation Pass-through
 
 - [사용자 요청](raw/2026-10-09-turn-observation.md)을 [CONTRACT-0005](contracts/CONTRACT-0005-turn-observation.md)로 합성하고 [CONTRACT-0001](contracts/CONTRACT-0001-conversation-send-message.md)에 `observation` 필드를 더했다. 저장하지 않고 chat-svc 로 넘기기만 한다.

@@ -29,7 +29,8 @@ class ExploreCharacter(BaseModel):
     # 프로필 영상의 화질 변형 {이름: URL}. 회선에 따라 클라이언트가 고른다.
     # original 이 기본이고, 느린 회선에서 standard 로 떨어진다.
     variants: dict[str, str] = {}
-    # 프로필 영상에 걸린 추천 태그(media_tag).
+    # 해시태그(최대 4개, `#` 없음). 프로필 카드의 요청 언어 태그 → 한국어 카드 태그 →
+    # 프로필 영상에 걸린 추천 태그(media_tag) 순으로 처음 비어 있지 않은 것.
     tags: list[str] = []
 
 

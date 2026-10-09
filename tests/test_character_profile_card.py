@@ -109,6 +109,13 @@ def test_bundle_covers_the_nine_characters_with_staged_tmi():
     ({"nickname": "오타"}, "unknown profile card fields"),
     ({"tmi_items": [{"text": "x", "reveal_stage": 9}]}, "reveal_stage"),
     ({"tmi_items": [{"text": " ", "reveal_stage": 1}]}, "tmi item"),
+    ({"tags": ["하나", "둘", "셋", "넷", "다섯"]}, "at most 4 tags"),
+    ({"tags": ["#다정함"]}, "without '#'"),
+    ({"tags": ["열세글자가넘는아주긴해시태그"]}, "1..12 chars"),
+    ({"tags": [" "]}, "non-empty"),
+    ({"tags": [3]}, "non-empty strings"),
+    ({"tags": "다정함"}, "must be a list"),
+    ({"tags": ["다정함", "다정함"]}, "duplicate"),
 ])
 def test_bad_bundle_is_rejected_before_anything_is_written(tmp_path, patch, message):
     card = {"character_handle": "lee-seoyeon", "mbti": "ISFP", **patch}
@@ -172,3 +179,42 @@ async def test_gym_reception_draft_profile_keeps_unearned_tmi_hidden(client, db)
     assert (body["name"], body["job"], body["height"], body["mbti"]) == ("한지우", "헬스장 인포 알바", "170cm", "ENFJ")
     assert [item["locked"] for item in body["tmi_items"]] == [False, True, True, True]
     assert all(item["text"] is None for item in body["tmi_items"][1:])
+
+
+def test_bundle_has_four_tags_per_card_in_every_locale():
+    cards = load_profile_cards()
+    by_handle: dict[str, set[str]] = {}
+    for card in cards:
+        tags = card["tags"]
+        assert len(tags) == 4 and len(set(tags)) == 4, (card["character_handle"], card["locale"])
+        assert all(0 < len(tag) <= 12 and "#" not in tag for tag in tags)
+        by_handle.setdefault(card["character_handle"], set()).add(card["locale"])
+    # 번역 카드가 아직 없는 캐릭터(윤서린)도 있다. 한국어 카드는 모두 있어야 하고, 있는 번역 카드는 모두 태그를 단다.
+    assert all("ko" in locales and locales <= {"ko", "en", "ja", "hi"} for locales in by_handle.values())
+
+
+async def test_loader_writes_tags_and_stays_idempotent(db):
+    await _character(db)
+    cards = [
+        {"character_handle": "lee-seoyeon", "tags": ["다정함", "필름카메라"]},
+        {"character_handle": "lee-seoyeon", "locale": "en", "tags": ["gentle"]},
+    ]
+    for _ in range(2):
+        await db.run_sync(lambda session: apply_profile_cards(session.connection(), cards))
+    rows = (await db.scalars(select(CharacterProfileCard).order_by(CharacterProfileCard.locale))).all()
+    assert [(r.locale, r.tags) for r in rows] == [("en", ["gentle"]), ("ko", ["다정함", "필름카메라"])]
+
+
+async def test_profile_tags_follow_locale_and_fall_back_to_korean(client, db):
+    await _character(db)
+    body = (await client.get("/api/v1/characters/2")).json()
+    assert body["tags"] == []
+
+    db.add(CharacterProfileCard(character_id=2, locale="ko", tags=["다정함", "필름카메라"]))
+    db.add(CharacterProfileCard(character_id=2, locale="ja", tags=["癒し系"]))
+    db.add(CharacterProfileCard(character_id=2, locale="en", name="Lee Seoyeon"))
+    await db.flush()
+    assert (await client.get("/api/v1/characters/2")).json()["tags"] == ["다정함", "필름카메라"]
+    assert (await client.get("/api/v1/characters/2", params={"locale": "ja"})).json()["tags"] == ["癒し系"]
+    # 영어 카드는 있지만 태그가 비어 있으면 한국어 카드 태그로 떨어진다.
+    assert (await client.get("/api/v1/characters/2", params={"locale": "en"})).json()["tags"] == ["다정함", "필름카메라"]

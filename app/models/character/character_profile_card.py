@@ -51,6 +51,12 @@ class CharacterProfileCard(Base):
     tmi_items: Mapped[list[dict] | None] = mapped_column(
         JSON(none_as_null=True).with_variant(JSONB(none_as_null=True), "postgresql")
     )
+    #: 카드·탐색에 `#칩` 으로 그리는 성격·분위기·관심사 낱말. `["다정함", "야구덕후"]`.
+    #: 최대 4개, 각 1~12자, `#` 없이 적는다. PostgreSQL 에서는 CHECK
+    #: `ck_character_profile_card_tags`(133) 가 막고, 묶음 로더가 먼저 같은 규칙을 본다.
+    tags: Mapped[list[str] | None] = mapped_column(
+        JSON(none_as_null=True).with_variant(JSONB(none_as_null=True), "postgresql")
+    )
 
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()

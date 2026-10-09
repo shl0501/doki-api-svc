@@ -22,10 +22,17 @@ applies_to:
   - "alembic/versions/108_character_profile_card.py"
   - "alembic/versions/109_register_yoon_chaerin.py"
   - "alembic/versions/125_content_locale_hi.py"
+  - "alembic/versions/134_profile_card_tags.py"
+  - "app/api/content_locale.py"
+  - "app/api/routes/explore.py"
+  - "app/services/character/explore.py"
+  - "app/services/character/profile_tags.py"
   - "scripts/load_stage_intro_panels.py"
   - "data/character_profile_cards.json"
   - "data/approved_stage_stories.json"
 source_refs:
+  - kind: "raw"
+    path: "llmwiki/raw/2026-10-09-character-tags.md"
   - kind: "raw"
     path: "llmwiki/raw/2026-10-07-hindi-locale.md"
   - kind: "raw"
@@ -38,6 +45,10 @@ source_refs:
     path: "tests/migrations/test_member_content_locale_hi_migration.py"
   - kind: "test"
     path: "tests/test_hindi_authored_content.py"
+  - kind: "test"
+    path: "tests/routes/test_explore.py"
+  - kind: "test"
+    path: "tests/migrations/test_profile_card_tags_migration.py"
 related_docs:
   - "ADR-0011-character-profile-fields.md"
   - "ADR-0023-account-content-locale.md"
@@ -45,7 +56,7 @@ related_docs:
   - "../raw/2026-10-04-profile-card-and-content-locale.md"
 verification: "corroborated"
 created_at: "2026-10-04"
-updated_at: "2026-10-07"
+updated_at: "2026-10-09"
 ---
 # Context
 
@@ -85,6 +96,15 @@ updated_at: "2026-10-07"
 
 기존 응답의 `stages[].story`와 `stages[].label`은 언어 컬럼이 없는 `character_stage.intro_story`·`display_name`을 읽는다. 로더는 `intro_story`를 한국어 항목에서만 갱신하므로 이 두 legacy 필드는 한국어를 유지한다. 힌디어 만남 전 본문은 `intro_panels`에 실리며, JSON의 힌디어 `intro_story`도 저작하지만 legacy 컬럼에 덮어쓰지 않는다. 성별 enum과 기존 식별자도 번역하지 않는다.
 
+## Character Hashtags
+
+2026-10-09 사용자 요청으로 캐릭터 해시태그를 DB로 옮겼다. 앱·웹은 `tags`를 `#칩`으로 그리고, 비어 있으면 한국어 `hobby` 문장에서 낱말을 뽑아 대신 쓴다. 탐색의 `tags`는 탐색 영상의 media_tag였는데 실제로는 늘 비어 있었다.
+
+- `134_profile_card_tags`가 `character_profile_card.tags`(JSONB, nullable)를 더한다. CHECK `ck_character_profile_card_tags`는 배열, 최대 4개, 각 항목은 `#` 없는 1~12자 문자열이고 공백만인 낱말을 막는다. 되돌리면 컬럼과 CHECK만 지워진다.
+- 묶음 로더가 같은 규칙과 중복 낱말을 먼저 검사한다(`app/services/character/profile_tags.py`의 `tag_problem`). 정본은 `data/character_profile_cards.json`의 카드별 `tags`이며 검토용 표는 `docs/content/2026-10-09-character-tags-draft.md`다.
+- `GET /api/v1/characters/{id}`의 `tags`는 다른 카드 칸처럼 요청 언어 카드 → 한국어 카드 순이다. 둘 다 없으면 빈 목록이다.
+- `GET /api/v1/explore`는 선택 쿼리 `locale`을 받는다. 언어는 프로필과 같은 순서(`locale` → 회원 `content_locale` → `ko`, `app/api/content_locale.py`)로 고른다. `tags`는 요청 언어 카드 → 한국어 카드 → 탐색 영상 media_tag 순이다. 탐색의 이름·소개 같은 신상은 여전히 번역을 읽지 않는다.
+
 ## Yoon Chaerin Registration
 
 109가 윤채린(`yoon-chaerin`)과 관계 단계 세 개를 넣는다. 사진·영상·음성·chat-svc 콘텐츠가 없으므로 `is_active`·`call_enabled`·`chat_enabled` 가 모두 꺼진 채다. 목록·탐색·쇼츠에 나오지 않는다. id 를 직접 넣은 프로필 조회는 열린다(내린 캐릭터의 기존 동작이며 유이·정다은도 같다). 통화할 단계가 없으므로 만남 전 이야기는 응답에 실리지 않는다.
@@ -96,7 +116,7 @@ updated_at: "2026-10-07"
 # Consequences
 
 - 배포 잡이 두 묶음 파일을 매번 덮어쓴다. DB 를 직접 고친 내용은 다음 배포에서 묶음 내용으로 돌아간다. 백오피스 쓰기 경로가 생기면 DB 를 정본으로 돌린다(`docs/tech-debt.md` S1).
-- 탐색·목록·쇼츠의 캐릭터 이름과 소개는 아직 번역을 읽지 않는다. 이번 범위는 프로필 응답과 만남 전 이야기다.
+- 탐색·목록·쇼츠의 캐릭터 이름과 소개는 아직 번역을 읽지 않는다. 이번 범위는 프로필 응답과 만남 전 이야기다. 탐색은 해시태그(`tags`)만 언어를 따른다.
 - 윤채린을 켜려면 프로필 사진·단계 영상 세트·음성·chat-svc 챕터가 먼저 있어야 한다.
 
 # Verification

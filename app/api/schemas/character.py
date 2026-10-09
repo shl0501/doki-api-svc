@@ -187,6 +187,9 @@ class CharacterProfileResponse(BaseModel):
     everyday_habit: str | None = None
     #: 단계별로 열리는 TMI. 구버전 앱은 모르는 필드라 무시하고 `tmi` 한 줄을 계속 쓴다.
     tmi_items: list[ProfileTmiItem] = Field(default_factory=list)
+    #: 성격·분위기·관심사 해시태그(최대 4개, `#` 없음). 요청한 언어 카드 → 한국어 카드 순.
+    #: 비어 있으면 앱은 `hobby` 에서 낱말을 뽑아 대신 그린다.
+    tags: list[str] = Field(default_factory=list)
     #: 이 응답의 신상·만남 전 이야기를 고른 콘텐츠 언어(`ko`·`en`·`ja`·`hi`).
     content_locale: str = "ko"
     audience_rating: str = "ALL"

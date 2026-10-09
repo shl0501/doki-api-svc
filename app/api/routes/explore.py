@@ -11,6 +11,8 @@ from app.api.schemas.explore import (
     SwipeResponse,
 )
 from app.api.deps import get_optional_member_id
+from app.api.content_locale import resolve_content_locale
+from app.models.member.content_locale import ContentLocale
 from app.db.session import get_db
 from app.services import moderation
 from app.services.character import relationship
@@ -26,6 +28,9 @@ router = APIRouter(prefix="/api/v1", tags=["explore"])
 async def explore_feed(
     cursor: str | None = None,
     limit: Annotated[int, Query(ge=1, le=50)] = 20,
+    locale: ContentLocale | None = Query(
+        None, description="태그 언어. 없으면 회원의 콘텐츠 언어, 비로그인이면 ko"
+    ),
     db: AsyncSession = Depends(get_db),
     member_id: int | None = Depends(get_optional_member_id),
 ):
@@ -34,6 +39,9 @@ async def explore_feed(
     관계 단계를 같이 싣는다. 앱의 단계 캐시가 대화방 목록으로만 채워져서,
     채팅한 적 없는 캐릭터는 여자친구여도 잠겨 보였다 — 탐색에서 바로
     통화 도전으로 가는 경로가 그 구멍을 밟는다.
+
+    `tags` 는 프로필 카드의 언어별 해시태그다(요청 언어 → 한국어 카드 → 탐색 영상의
+    media_tag). 이름·소개 같은 신상은 아직 번역을 읽지 않는다.
     """
     cursor_id = decode_cursor(cursor)["id"] if cursor else None
     blocked = await moderation.blocked_character_ids(db, member_id)
@@ -43,6 +51,7 @@ async def explore_feed(
         limit=limit,
         excluded_character_ids=blocked,
         adult=viewer_lists_adult(),
+        locale=await resolve_content_locale(db, locale, member_id),
     )
     stages = await relationship.get_stages(
         db, member_id=member_id, character_ids=[c["id"] for c in cards]

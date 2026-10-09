@@ -46,6 +46,8 @@ def test_registration_and_content_are_repeatable_without_overwriting_existing_ro
     assert _rows(migration_db, f"SELECT id,stage_no,stage_uid,mode,entry_relationship_stage,turn_limit FROM character_stage WHERE character_id={row['id']} ORDER BY stage_no") == stages
     assert _rows(migration_db, 'SELECT name FROM character WHERE id=990') == [{'name':'기존 캐릭터'}]
 
+    # 배포 잡은 head 까지 올린 뒤 묶음을 적재한다 — 로더는 최신 카드 칸(133 `tags`)을 쓴다.
+    _upgrade('head')
     document = load_document()
     stories = [s for s in document['stages'] if s['character_handle']==HANDLE]
     cards = [c for c in load_profile_cards() if c['character_handle']==HANDLE]

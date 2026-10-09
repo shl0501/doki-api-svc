@@ -28,6 +28,12 @@
           "text": "초점이 살짝 빗나간 사진을 오히려 오래 보관한다.",
           "reveal_stage": 3
         }
+      ],
+      "tags": [
+        "다정함",
+        "필름카메라",
+        "야구직관",
+        "뮤지컬덕후"
       ]
     },
     {
@@ -57,6 +63,12 @@
           "text": "새벽에 귀가하면 귀걸이를 빼는 순서가 늘 같다.",
           "reveal_stage": 3
         }
+      ],
+      "tags": [
+        "파티피플",
+        "법대생",
+        "반전매력",
+        "직진화법"
       ]
     },
     {
@@ -86,6 +98,12 @@
           "text": "일기는 잘한 일보다 오늘 마음이 움직인 순간을 먼저 적는다.",
           "reveal_stage": 3
         }
+      ],
+      "tags": [
+        "카페투어",
+        "책벌레",
+        "일기쓰기",
+        "차분함"
       ]
     },
     {
@@ -115,6 +133,12 @@
           "text": "말로 못한 감사는 합주실에서 녹음한 짧은 멜로디로 남긴다.",
           "reveal_stage": 3
         }
+      ],
+      "tags": [
+        "밴드보컬",
+        "무대반전",
+        "작곡러",
+        "솔직함"
       ]
     },
     {
@@ -144,6 +168,12 @@
           "text": "산책 중 좋은 길을 만나면 지도에 가게 이름 대신 시간대를 적는다.",
           "reveal_stage": 3
         }
+      ],
+      "tags": [
+        "스타일리스트",
+        "골목산책",
+        "계획형",
+        "섬세함"
       ]
     },
     {
@@ -173,6 +203,12 @@
           "text": "긴장할수록 농담이 늘고, 진짜 마음을 말할 때는 오히려 조용해진다.",
           "reveal_stage": 3
         }
+      ],
+      "tags": [
+        "아이돌",
+        "만화책",
+        "밤산책",
+        "장난꾸러기"
       ]
     },
     {
@@ -202,6 +238,12 @@
           "text": "수만 명 앞에서는 안 떨리는데, 한 사람 앞에서 진심을 말할 때는 손이 떨린다.",
           "reveal_stage": 3
         }
+      ],
+      "tags": [
+        "치어리더",
+        "에너지뿜뿜",
+        "야구사랑",
+        "편의점탐방"
       ]
     },
     {
@@ -238,7 +280,13 @@
       "job": "कॉलेज छात्रा, फ़ोटोग्राफ़ी विभाग",
       "hobby": "फ़िल्म कैमरे से सैर की तस्वीरें लेना, स्टेडियम में बेसबॉल देखना, म्यूज़िकल देखने जाना",
       "likes": "बादलों वाला आसमान, गर्म अमेरिकानो, बेसबॉल स्टेडियम की बत्तियाँ जलने का पल, म्यूज़िकल का कर्टन कॉल",
-      "tmi": "देखे हुए म्यूज़िकल का एक भी टिकट नहीं फेंकती; सब फ़िल्म के डिब्बे में रखती है। अपनी बेसबॉल टीम हार रही हो, तब भी अंत तक मैच देखती है।"
+      "tmi": "देखे हुए म्यूज़िकल का एक भी टिकट नहीं फेंकती; सब फ़िल्म के डिब्बे में रखती है। अपनी बेसबॉल टीम हार रही हो, तब भी अंत तक मैच देखती है।",
+      "tags": [
+        "सौम्य",
+        "फ़िल्म कैमरा",
+        "बेसबॉल फ़ैन",
+        "म्यूज़िकल"
+      ]
     },
     {
       "character_handle": "park-sera",
@@ -274,7 +322,13 @@
       "job": "कॉलेज छात्रा, क़ानून के तीसरे साल में",
       "hobby": "क्लब संगीत, नोरैबांग में गाना, अदालती फ़ैसलों के नोट्स बनाना",
       "likes": "गहरी बेस वाला हाउस संगीत, सुबह चार बजे हान नदी, परीक्षा ख़त्म होने के दिन का जिन टॉनिक",
-      "tmi": "क्लब में सुबह तक मस्ती करने के बाद भी अगले दिन सुबह नौ बजे की क्लास कभी नहीं छोड़ी।"
+      "tmi": "क्लब में सुबह तक मस्ती करने के बाद भी अगले दिन सुबह नौ बजे की क्लास कभी नहीं छोड़ी।",
+      "tags": [
+        "पार्टी लवर",
+        "लॉ स्टूडेंट",
+        "बेबाक",
+        "संगीत प्रेमी"
+      ]
     },
     {
       "character_handle": "lee-haeun",
@@ -310,7 +364,13 @@
       "job": "कॉलेज छात्रा, पुस्तकालय और सूचना विज्ञान विभाग",
       "hobby": "अलग-अलग कैफ़े जाना, किताबों की दुकानों में घूमना, पार्क में टहलना और डायरी लिखना",
       "likes": "बारिश में कैफ़े की खिड़की वाली सीट, ताज़ा बने स्कोन, हाइलाइटर से पंक्तियाँ चिन्हित करना",
-      "tmi": "पसंद की किताब के एक ही संस्करण की दो प्रतियाँ ख़रीदती है। एक में पंक्तियाँ चिन्हित करने के लिए, दूसरी सँभालकर रखने के लिए।"
+      "tmi": "पसंद की किताब के एक ही संस्करण की दो प्रतियाँ ख़रीदती है। एक में पंक्तियाँ चिन्हित करने के लिए, दूसरी सँभालकर रखने के लिए।",
+      "tags": [
+        "कैफ़े प्रेमी",
+        "किताबी कीड़ा",
+        "डायरी लेखन",
+        "शांत स्वभाव"
+      ]
     },
     {
       "character_handle": "han-somin",
@@ -346,7 +406,13 @@
       "job": "कॉलेज छात्रा, प्रैक्टिकल म्यूज़िक के तीसरे साल में; बैंड की गायिका",
       "hobby": "रिहर्सल रूम में अकेले कॉर्ड आज़माना, पुराने इफ़ेक्ट पैडल ढूँढ़ना, देर रात संगीत पर काम करना",
       "likes": "ट्यूनिंग बिल्कुल सही बैठने का पल, दर्शकों का साथ गाना, कार्यक्रम के बाद का गुकबाप",
-      "tmi": "आवाज़ का ख़याल रखने के लिए ठंडे पेय छोड़ दिए हैं, मगर गर्मियों में दो-एक बार मन हार जाता है।"
+      "tmi": "आवाज़ का ख़याल रखने के लिए ठंडे पेय छोड़ दिए हैं, मगर गर्मियों में दो-एक बार मन हार जाता है।",
+      "tags": [
+        "बैंड गायिका",
+        "गीतकार",
+        "मंच की जान",
+        "ईमानदार"
+      ]
     },
     {
       "character_handle": "seo-jian",
@@ -382,7 +448,13 @@
       "job": "फ़्रीलांस फ़ैशन स्टाइलिस्ट",
       "hobby": "गलियों में टहलना, कपड़ों के मेल का रिकॉर्ड रखना, खिड़की के पास बैठकर पसंद की पंक्तियाँ हाथ से लिखना",
       "likes": "सूरज ढलते समय गलियों की परछाइयाँ, लिनन की शर्ट का स्पर्श, लिखते-लिखते मिली कोई सुंदर पंक्ति",
-      "tmi": "ख़रीदे कपड़ों से ज़्यादा वे कपड़े याद रहते हैं जिन्हें ख़रीद नहीं सकी। सिर्फ़ उनकी सूची के लिए अलग नोटबुक है।"
+      "tmi": "ख़रीदे कपड़ों से ज़्यादा वे कपड़े याद रहते हैं जिन्हें ख़रीद नहीं सकी। सिर्फ़ उनकी सूची के लिए अलग नोटबुक है।",
+      "tags": [
+        "स्टाइलिस्ट",
+        "गली की सैर",
+        "योजनाबद्ध",
+        "बारीक नज़र"
+      ]
     },
     {
       "character_handle": "yoon-chaerin",
@@ -418,7 +490,13 @@
       "job": "के-पॉप आइडल",
       "hobby": "रात को टहलना, कॉमिक्स पढ़ना, धीमी आवाज़ में गुनगुनाना",
       "likes": "कैंपस के सामने का त्तोकबोक्की, अभी सूखे तौलिये की खुशबू, बिना किसी कार्यक्रम वाली सुबह",
-      "tmi": "मंच पर चढ़ने से ठीक पहले इन-ईयर दो बार दबाकर देखने की आदत है।"
+      "tmi": "मंच पर चढ़ने से ठीक पहले इन-ईयर दो बार दबाकर देखने की आदत है।",
+      "tags": [
+        "आइडल",
+        "कॉमिक्स",
+        "रात की सैर",
+        "चुलबुली"
+      ]
     },
     {
       "character_handle": "kang-harin",
@@ -454,7 +532,13 @@
       "job": "चीयरलीडर",
       "hobby": "चीयरिंग की कोरियोग्राफ़ी बनाना, मैच के बाद हाइलाइट्स दोबारा देखना, कन्वीनियंस स्टोर की नई चीज़ें आज़माना",
       "likes": "नौवीं इनिंग के दूसरे हिस्से में मैच पलटना, अभ्यास के बाद कप नूडल्स, बारिश थमने के बाद बेसबॉल मैदान की खुशबू",
-      "tmi": "मैच से पहले जूते के फीते दो बार फिर बाँधती है। मानती है, ऐसा करने से ठोकर नहीं लगेगी।"
+      "tmi": "मैच से पहले जूते के फीते दो बार फिर बाँधती है। मानती है, ऐसा करने से ठोकर नहीं लगेगी।",
+      "tags": [
+        "चीयरलीडर",
+        "ऊर्जावान",
+        "बेसबॉल फ़ैन",
+        "स्नैक प्रेमी"
+      ]
     },
     {
       "character_handle": "han-jiwoo",
@@ -483,6 +567,12 @@
           "text": "퇴근하려다 벤치에 잠깐 앉았던 날, 집에 돌아가서도 나를 불러 세운 이유를 다시 생각했다.",
           "reveal_stage": 3
         }
+      ],
+      "tags": [
+        "친근함",
+        "헬스장알바",
+        "플리장인",
+        "스니커즈"
       ]
     },
     {
@@ -519,7 +609,13 @@
       "job": "जिम रिसेप्शन पर पार्ट-टाइम",
       "hobby": "रात को टहलना, प्लेलिस्ट बनाना, स्नीकर्स देखना",
       "likes": "काम के बाद किमची फ़्राइड राइस, नियमित आने वाले लोग, सीधी-सच्ची बात",
-      "tmi": "नियमित आने वाले सदस्यों को एंट्री स्क्रीन देखने से पहले ही चेहरे से पहचान लेती है।"
+      "tmi": "नियमित आने वाले सदस्यों को एंट्री स्क्रीन देखने से पहले ही चेहरे से पहचान लेती है।",
+      "tags": [
+        "मिलनसार",
+        "जिम स्टाफ़",
+        "प्लेलिस्ट",
+        "स्नीकर्स"
+      ]
     },
     {
       "character_handle": "lee-seoyeon",
@@ -555,7 +651,13 @@
       "job": "College student (Photography)",
       "hobby": "Taking walking snapshots with a film camera, watching baseball at the stadium, going to musicals",
       "likes": "Cloudy skies, hot americanos, the moment the stadium lights come on, musical curtain calls",
-      "tmi": "She's never thrown away a single musical ticket—she keeps them all in a film canister. At baseball games, she stays until the very end even when her team is losing."
+      "tmi": "She's never thrown away a single musical ticket—she keeps them all in a film canister. At baseball games, she stays until the very end even when her team is losing.",
+      "tags": [
+        "gentle",
+        "film camera",
+        "baseball fan",
+        "musicals"
+      ]
     },
     {
       "character_handle": "park-sera",
@@ -591,7 +693,13 @@
       "job": "College student (3rd-year law)",
       "hobby": "Club music, karaoke, making case-law notes",
       "likes": "House music with a deep bassline, the Han River at 4 a.m., a gin and tonic on the day exams end",
-      "tmi": "Even after partying at a club until dawn, she has never once missed a 9 a.m. lecture the next morning."
+      "tmi": "Even after partying at a club until dawn, she has never once missed a 9 a.m. lecture the next morning.",
+      "tags": [
+        "party lover",
+        "law student",
+        "outspoken",
+        "house music"
+      ]
     },
     {
       "character_handle": "lee-haeun",
@@ -627,7 +735,13 @@
       "job": "College student (Library and Information Science)",
       "hobby": "Café hopping, browsing bookstores, walks in the park and journaling",
       "likes": "A café window seat on a rainy day, fresh-baked scones, underlining with a highlighter",
-      "tmi": "When she loves a book, she buys two copies of the same edition. One for underlining, one for keeping."
+      "tmi": "When she loves a book, she buys two copies of the same edition. One for underlining, one for keeping.",
+      "tags": [
+        "café hopper",
+        "bookworm",
+        "journaling",
+        "calm"
+      ]
     },
     {
       "character_handle": "han-somin",
@@ -663,7 +777,13 @@
       "job": "College student (3rd-year Applied Music) / band vocalist",
       "hobby": "Working out chords alone in the rehearsal room, hunting for used effects pedals, late-night writing sessions",
       "likes": "The moment the tuning is just right, when the crowd sings along, a bowl of gukbap after the show",
-      "tmi": "She quit iced drinks to take care of her voice, but she caves about twice every summer."
+      "tmi": "She quit iced drinks to take care of her voice, but she caves about twice every summer.",
+      "tags": [
+        "vocalist",
+        "songwriter",
+        "stage energy",
+        "honest"
+      ]
     },
     {
       "character_handle": "seo-jian",
@@ -699,7 +819,13 @@
       "job": "Fashion stylist (freelance)",
       "hobby": "Backstreet walks, logging outfits, transcribing passages by the window",
       "likes": "Shadows in the alleys at dusk, the feel of a linen shirt, a sentence found while transcribing",
-      "tmi": "She remembers the clothes she didn't buy longer than the ones she did. She has a separate notebook just for that list."
+      "tmi": "She remembers the clothes she didn't buy longer than the ones she did. She has a separate notebook just for that list.",
+      "tags": [
+        "stylist",
+        "alley walks",
+        "planner",
+        "observant"
+      ]
     },
     {
       "character_handle": "yoon-chaerin",
@@ -735,7 +861,13 @@
       "job": "Idol",
       "hobby": "Night walks, comic books, humming softly to herself",
       "likes": "Tteokbokki from the place by her old school, the smell of a freshly dried towel, a morning with no schedule",
-      "tmi": "She has a habit of tapping her in-ears twice right before going on stage."
+      "tmi": "She has a habit of tapping her in-ears twice right before going on stage.",
+      "tags": [
+        "idol",
+        "comic books",
+        "night walks",
+        "playful"
+      ]
     },
     {
       "character_handle": "kang-harin",
@@ -771,7 +903,13 @@
       "job": "Cheerleader",
       "hobby": "Choreographing cheer routines, rewatching highlights after the game, trying every new convenience store snack",
       "likes": "A walk-off comeback in the bottom of the ninth, cup noodles after practice, the smell of the ballpark after the rain clears",
-      "tmi": "Before every game, she reties her shoelaces twice. She believes that's what keeps her from tripping."
+      "tmi": "Before every game, she reties her shoelaces twice. She believes that's what keeps her from tripping.",
+      "tags": [
+        "cheerleader",
+        "energetic",
+        "baseball fan",
+        "snack hunter"
+      ]
     },
     {
       "character_handle": "han-jiwoo",
@@ -807,7 +945,13 @@
       "job": "Gym front desk part-timer",
       "hobby": "Night walks, making playlists, browsing sneakers",
       "likes": "Kimchi fried rice after work, people who keep showing up, honest words",
-      "tmi": "With regular members, she recognizes their faces before she even checks the entry screen."
+      "tmi": "With regular members, she recognizes their faces before she even checks the entry screen.",
+      "tags": [
+        "friendly",
+        "gym staff",
+        "playlists",
+        "sneakers"
+      ]
     },
     {
       "character_handle": "lee-seoyeon",
@@ -843,7 +987,13 @@
       "job": "大学生（写真学科）",
       "hobby": "フィルムカメラで散歩スナップを撮ること、野球の現地観戦、ミュージカル鑑賞",
       "likes": "曇りの日の空、ホットのアメリカーノ、球場の照明がつく瞬間、ミュージカルのカーテンコール",
-      "tmi": "観たミュージカルのチケットは一枚も捨てずにフィルム缶に集めている。野球は応援チームが負けている日でも最後まで残って観る。"
+      "tmi": "観たミュージカルのチケットは一枚も捨てずにフィルム缶に集めている。野球は応援チームが負けている日でも最後まで残って観る。",
+      "tags": [
+        "癒し系",
+        "フィルムカメラ",
+        "野球観戦",
+        "ミュージカル好き"
+      ]
     },
     {
       "character_handle": "park-sera",
@@ -879,7 +1029,13 @@
       "job": "大学生（法学部3年）",
       "hobby": "クラブミュージック、カラオケ、判例ノート作り",
       "likes": "ベースの効いたハウスミュージック、明け方4時の漢江、試験が終わった日のジントニック",
-      "tmi": "前の晩にクラブで朝まで遊んでも、翌朝9時の講義を休んだことは一度もない。"
+      "tmi": "前の晩にクラブで朝まで遊んでも、翌朝9時の講義を休んだことは一度もない。",
+      "tags": [
+        "パーティー好き",
+        "法学部",
+        "ギャップ萌え",
+        "はっきり派"
+      ]
     },
     {
       "character_handle": "lee-haeun",
@@ -915,7 +1071,13 @@
       "job": "大学生（図書館情報学科）",
       "hobby": "カフェ巡り、本屋めぐり、公園の散歩と日記",
       "likes": "雨の日のカフェの窓際、焼きたてのスコーン、蛍光ペンで線を引くこと",
-      "tmi": "気に入った本は同じ版を二冊買う。一冊は線を引く用、一冊は保存用。"
+      "tmi": "気に入った本は同じ版を二冊買う。一冊は線を引く用、一冊は保存用。",
+      "tags": [
+        "カフェ巡り",
+        "本の虫",
+        "日記好き",
+        "おっとり"
+      ]
     },
     {
       "character_handle": "han-somin",
@@ -951,7 +1113,13 @@
       "job": "大学生（実用音楽科3年）／バンドボーカル",
       "hobby": "スタジオで一人コードを研究すること、中古エフェクターの検索、夜中の作業",
       "likes": "チューニングがぴたりと合った瞬間、お客さんが一緒に歌ってくれるとき、ライブ後に食べるクッパ",
-      "tmi": "喉のためにアイスの飲み物を断っているけれど、夏には二回くらい負けてしまう。"
+      "tmi": "喉のためにアイスの飲み物を断っているけれど、夏には二回くらい負けてしまう。",
+      "tags": [
+        "バンドボーカル",
+        "ギャップ",
+        "作曲好き",
+        "素直"
+      ]
     },
     {
       "character_handle": "seo-jian",
@@ -987,7 +1155,13 @@
       "job": "ファッションスタイリスト（フリーランス）",
       "hobby": "路地裏の散歩、コーディネートの記録、窓辺での書き写し",
       "likes": "夕暮れの路地の影、リネンシャツの手触り、書き写していて出会った一文",
-      "tmi": "買った服より、買えなかった服のほうを長く覚えている。そのリストだけを書くノートが別にある。"
+      "tmi": "買った服より、買えなかった服のほうを長く覚えている。そのリストだけを書くノートが別にある。",
+      "tags": [
+        "スタイリスト",
+        "路地散歩",
+        "計画派",
+        "繊細"
+      ]
     },
     {
       "character_handle": "yoon-chaerin",
@@ -1023,7 +1197,13 @@
       "job": "アイドル",
       "hobby": "夜の散歩、マンガ、小さな声で鼻歌を歌うこと",
       "likes": "学校の前のトッポッキ、乾いたばかりのタオルの匂い、何の予定もない朝",
-      "tmi": "ステージに上がる直前、イヤモニを二回押してみる癖がある。"
+      "tmi": "ステージに上がる直前、イヤモニを二回押してみる癖がある。",
+      "tags": [
+        "アイドル",
+        "漫画好き",
+        "夜散歩",
+        "おちゃめ"
+      ]
     },
     {
       "character_handle": "kang-harin",
@@ -1059,7 +1239,13 @@
       "job": "チアリーダー",
       "hobby": "応援の振り付け作り、試合後にハイライトを見返すこと、コンビニの新商品チェック",
       "likes": "9回裏の逆転、練習後に食べるカップラーメン、雨上がりの野球場の匂い",
-      "tmi": "試合前に靴ひもを二回ずつ結び直す。そうすれば転ばないと信じている。"
+      "tmi": "試合前に靴ひもを二回ずつ結び直す。そうすれば転ばないと信じている。",
+      "tags": [
+        "チアリーダー",
+        "元気いっぱい",
+        "野球好き",
+        "コンビニ巡り"
+      ]
     },
     {
       "character_handle": "han-jiwoo",
@@ -1095,11 +1281,23 @@
       "job": "ジムの受付バイト",
       "hobby": "夜の散歩、プレイリスト作り、スニーカー見て回ること",
       "likes": "仕事終わりに食べるキムチチャーハン、コツコツ通ってくる人、正直な言葉",
-      "tmi": "よく来る会員は、入館画面より先に顔を見て気づく。"
+      "tmi": "よく来る会員は、入館画面より先に顔を見て気づく。",
+      "tags": [
+        "人懐っこい",
+        "ジム受付",
+        "プレイリスト",
+        "スニーカー好き"
+      ]
     },
     {
       "character_handle": "yoon-seorin",
       "locale": "ko",
+      "tags": [
+        "간호사",
+        "사진산책",
+        "소금빵러버",
+        "다정다감"
+      ],
       "height": "166cm",
       "mbti": "ISFJ",
       "favorite_foods": "들깨칼국수, 계란말이, 딸기 생크림 케이크",

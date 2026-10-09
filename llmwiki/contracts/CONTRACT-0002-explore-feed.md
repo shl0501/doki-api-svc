@@ -15,16 +15,21 @@ applies_to:
   - "app/api/routes/explore.py"
   - "app/api/schemas/explore.py"
   - "app/services/character/explore.py"
+  - "app/services/character/profile_tags.py"
+  - "app/api/content_locale.py"
 source_refs:
   - kind: "human"
     ref: "사용자 요청 — 탐색 탭에서 프로필(영상·신상·태그)을 가져와 보여주고 iOS(dokilabs-ios-2)에 연결"
+  - kind: "raw"
+    path: "llmwiki/raw/2026-10-09-character-tags.md"
 related_docs:
   - "../decisions/ADR-0010-media-tagging-and-profile-usage.md"
   - "../decisions/ADR-0011-character-profile-fields.md"
   - "../decisions/ADR-0005-opaque-cursor.md"
+  - "../decisions/ADR-0029-character-profile-card-and-content-locale.md"
 verification: "corroborated"
 created_at: "2026-07-20"
-updated_at: "2026-07-20"
+updated_at: "2026-10-09"
 review_after: "2027-01-20"
 ---
 # Contract
@@ -38,9 +43,11 @@ iOS 탐색(스와이프) 탭이 캐릭터 프로필을 가져와 카드로 재�
 
 ## Stable Behavior
 
-- `GET /api/v1/explore?limit=&cursor=` — 인증 불필요(공개).
+- `GET /api/v1/explore?limit=&cursor=&locale=` — 인증 불필요(공개).
   - **explore_video(`character_media.usage_type`)를 가진 캐릭터만** `id` 오름차순으로 반환한다.
-  - 각 카드: `id·name·handle·gender·age·job·height·description·hobby·likes·tmi`(ADR-0011 신상 필드) + `profile_video_url`(explore_video CDN URL) + `profile_photo_url`(profile_photo, 없으면 null) + `tags`(그 영상의 media_tag 이름 배열, ADR-0010).
+  - 각 카드: `id·name·handle·gender·age·job·height·description·hobby·likes·tmi`(ADR-0011 신상 필드) + `profile_video_url`(explore_video CDN URL) + `profile_photo_url`(profile_photo, 없으면 null) + `tags`(최대 4개, `#` 없음).
+  - `tags`는 프로필 카드의 언어별 해시태그다. 요청 언어 카드 → 한국어 카드 → 그 영상의 media_tag(ADR-0010) 순으로 처음 비어 있지 않은 것을 준다(ADR-0029).
+  - 선택 쿼리 `locale`(`ko`·`en`·`ja`·`hi`, 그 밖은 422). 없으면 로그인 회원의 `content_locale`, 비로그인은 `ko`. 지금은 `tags`만 이 언어를 따르고 이름·소개 같은 신상은 한국어 그대로다.
   - 페이지네이션: `next_cursor`(불투명 커서, ADR-0005). 다음 페이지는 `?cursor=`로 전달.
   - `limit`: 1~50, 기본 20.
 - `POST /api/v1/explore/{character_id}/swipe` — 로그인 필요(`Authorization: Bearer`).
@@ -71,10 +78,11 @@ iOS 탐색(스와이프) 탭이 캐릭터 프로필을 가져와 카드로 재�
 
 ## Related Tests
 
-- `tests/routes/test_explore.py` — 피드 필터(explore_video만)·태그·페이지네이션·스와이프 upsert·auth·404·422.
+- `tests/routes/test_explore.py` — 피드 필터(explore_video만)·태그·언어별 카드 태그와 폴백·페이지네이션·스와이프 upsert·auth·404·422.
 
 ## Related Documents
 
 - [ADR-0010 Media-level Tagging](../decisions/ADR-0010-media-tagging-and-profile-usage.md)
 - [ADR-0011 Character Profile Fields](../decisions/ADR-0011-character-profile-fields.md)
 - [ADR-0005 Opaque Cursor](../decisions/ADR-0005-opaque-cursor.md)
+- [ADR-0029 Character Profile Card and Content Locale](../decisions/ADR-0029-character-profile-card-and-content-locale.md)

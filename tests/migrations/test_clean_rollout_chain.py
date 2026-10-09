@@ -304,7 +304,10 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     # 새 간호사 캐릭터의 데이터 등록이 기존 체인을 그대로 이어 받는다.
     seorin = _migration("133_register_yoon_seorin.py")
     assert seorin["down_revision"] == story_images["revision"]
-    assert _heads() == [seorin["revision"]]
+    # 프로필 카드의 언어별 해시태그가 head 다.
+    profile_tags = _migration("134_profile_card_tags.py")
+    assert profile_tags["down_revision"] == seorin["revision"]
+    assert _heads() == [profile_tags["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

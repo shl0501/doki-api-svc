@@ -46,6 +46,8 @@ def test_profile_photo_and_registration_are_repeatable(migration_db, monkeypatch
     assert _rows(migration_db, "SELECT tagline FROM character WHERE handle='yoon-seorin'") == [{"tagline": "편집한 소개"}]
     assert _rows(migration_db, "SELECT name FROM character WHERE id=990") == [{"name": "기존 캐릭터"}]
 
+    # 카드 적재 잡은 배포 때 head 까지 올린 뒤 돈다(카드의 tags 칸은 134 가 만든다).
+    _upgrade("134_profile_card_tags")
     cards = [c for c in load_profile_cards() if c["character_handle"] == HANDLE]
     engine = create_engine(get_settings().database_url_sync)
     try:
@@ -54,8 +56,9 @@ def test_profile_photo_and_registration_are_repeatable(migration_db, monkeypatch
                 assert apply_profile_cards(conn, cards) == 1
     finally:
         engine.dispose()
-    card = _rows(migration_db, f'SELECT mbti,tmi_items FROM character_profile_card WHERE character_id={character["id"]}')[0]
+    card = _rows(migration_db, f'SELECT mbti,tmi_items,tags FROM character_profile_card WHERE character_id={character["id"]}')[0]
     assert card["mbti"] == "ISFJ"
+    assert card["tags"] == ["간호사", "사진산책", "소금빵러버", "다정다감"]
     assert len(card["tmi_items"]) == 11
 
     uploads = []

@@ -1,5 +1,6 @@
 from app.models.character.character import Character
 from app.models.character.character_media import CharacterMedia
+from app.models.character.character_profile_card import CharacterProfileCard
 from app.models.character.character_swipe import CharacterSwipe
 from app.models.media.file_store import FileStore
 from app.models.media.media import Media
@@ -128,3 +129,40 @@ async def test_explore_excludes_hidden_characters(client, db):
     body = (await client.get("/api/v1/explore")).json()
 
     assert [c["id"] for c in body["characters"]] == [1]
+
+
+async def test_explore_tags_come_from_profile_card_by_locale_with_fallback(client, db):
+    """태그는 요청 언어 카드 → 한국어 카드 → 영상 media_tag 순이다."""
+    await _make_explore_char(db, 1, "Seoyeon", tags=["영상태그"])
+    await _make_explore_char(db, 2, "Sera", tags=["영상태그"])
+    await _make_explore_char(db, 3, "Haeun", tags=["영상태그"])
+    db.add(CharacterProfileCard(character_id=1, locale="ko", tags=["다정함", "필름카메라"]))
+    db.add(CharacterProfileCard(character_id=1, locale="en", tags=["gentle", "film camera"]))
+    db.add(CharacterProfileCard(character_id=2, locale="ko", tags=["파티피플"]))
+    db.add(CharacterProfileCard(character_id=2, locale="en", tags=None))
+    await db.flush()
+
+    def tags(body):
+        return {c["id"]: c["tags"] for c in body["characters"]}
+
+    korean = (await client.get("/api/v1/explore")).json()
+    assert tags(korean) == {1: ["다정함", "필름카메라"], 2: ["파티피플"], 3: ["영상태그"]}
+
+    english = (await client.get("/api/v1/explore", params={"locale": "en"})).json()
+    assert tags(english) == {1: ["gentle", "film camera"], 2: ["파티피플"], 3: ["영상태그"]}
+
+    assert (await client.get("/api/v1/explore", params={"locale": "fr"})).status_code == 422
+
+
+async def test_explore_tags_use_member_content_locale(client, db):
+    await _make_explore_char(db, 1, "Seoyeon")
+    db.add(CharacterProfileCard(character_id=1, locale="ko", tags=["다정함"]))
+    db.add(CharacterProfileCard(character_id=1, locale="ja", tags=["癒し系"]))
+    db.add(Member(id=1, status="active", content_locale="ja"))
+    await db.flush()
+
+    body = (await client.get("/api/v1/explore", headers=_auth(1))).json()
+    assert body["characters"][0]["tags"] == ["癒し系"]
+    # 쿼리가 회원 설정보다 앞선다.
+    body = (await client.get("/api/v1/explore", headers=_auth(1), params={"locale": "ko"})).json()
+    assert body["characters"][0]["tags"] == ["다정함"]

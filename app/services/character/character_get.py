@@ -50,6 +50,7 @@ _BASE_CARD_FIELDS = ("name", "tagline", "description", "job", "hobby", "likes", 
 #: 프로필 카드 표에만 있는 항목.
 _EXTRA_CARD_FIELDS = (
     "mbti", "favorite_foods", "favorite_drink", "dislikes", "ideal_date", "everyday_habit", "tmi_items",
+    "tags",
 )
 
 

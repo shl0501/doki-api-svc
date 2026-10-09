@@ -4,7 +4,7 @@
 고치고 배포하면 앱을 다시 내지 않고 화면이 바뀐다.
 
   data/approved_stage_stories.json    단계별 만남 전 이야기(독백·연락·선택·사진·도착)
-  data/character_profile_cards.json   프로필 카드(MBTI·취향·단계별로 열리는 TMI)
+  data/character_profile_cards.json   프로필 카드(MBTI·취향·단계별로 열리는 TMI·해시태그)
 
 둘 다 한 항목이 (캐릭터, 언어) 단위다. `locale` 을 안 적으면 한국어(`ko`)다. 영어·일본어·힌디어는
 같은 모양의 항목을 `"locale": "en"` / `"ja"` / `"hi"` 로 더하면 된다 — 없는 언어는 한국어로 떨어진다.
@@ -28,6 +28,7 @@ from app.config import get_settings
 from app.models.character.character import Character
 from app.models.character.character_profile_card import CharacterProfileCard
 from app.models.member.content_locale import SUPPORTED_CONTENT_LOCALES
+from app.services.character.profile_tags import tag_problem
 from scripts.load_interactive_stage_stories import load_document, prepare_rows, replace_rows
 from scripts.story_card_images import link_story_images
 
@@ -38,6 +39,7 @@ PROFILE_CARD_FILE = Path(__file__).resolve().parents[1] / "data/character_profil
 CARD_FIELDS = (
     "name", "tagline", "description", "job", "hobby", "likes", "tmi",
     "mbti", "favorite_foods", "favorite_drink", "dislikes", "ideal_date", "everyday_habit", "tmi_items",
+    "tags",
 )
 #: 한국어 줄에서만 받는 칸. `character.height` 가 비어 있을 때만 채운다.
 CARD_META = ("character_handle", "locale", "height")
@@ -72,6 +74,10 @@ def load_profile_cards(path: Path = PROFILE_CARD_FILE) -> list[dict]:
                 raise ValueError(f"tmi item needs text and reveal_stage: {key}")
             if not isinstance(item["reveal_stage"], int) or not 0 <= item["reveal_stage"] <= 3:
                 raise ValueError(f"reveal_stage must be 0..3: {key}")
+        # 해시태그는 `#` 없이 최대 4개, 각 1~12자. DB CHECK(133)와 같은 규칙을 먼저 본다.
+        problem = tag_problem(card.get("tags"))
+        if problem:
+            raise ValueError(f"bad profile card tags: {key} {problem}")
     return cards
 
 
