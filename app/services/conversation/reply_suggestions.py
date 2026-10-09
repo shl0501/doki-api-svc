@@ -33,6 +33,7 @@ from app.api.schemas.reply_suggestions import (
 from app.models.character.character import Character
 from app.models.chatting.chat_stream_turn import ChatStreamTurn
 from app.services.character import chat_svc
+from app.services.character.relationship import GIRLFRIEND_STAGE, get_stage
 from app.services.character.chat_svc_http import ChatSvcRest
 from app.services.chat_stream.ledger import ChatStreamLedger
 from app.services.chat_stream.retrieval import _terminal_frame
@@ -367,6 +368,14 @@ async def _run(
         raise _invalid_request()
     if not enabled:
         # flag off — 소유권만 확인하고 upstream 은 부르지 않는다.
+        return 200, _payload(turn, status="disabled", based_on_turn_no=None)
+    if (
+        await get_stage(db, member_id=member_id, character_id=turn.character_id)
+        >= GIRLFRIEND_STAGE
+    ):
+        # 여자친구가 된 뒤에는 추천 답변을 주지 않는다 — 이제는 미션이 아니라 그냥 대화라
+        # 정답 같은 후보를 내밀지 않는다. flag off 와 같은 모양으로 숨기고, 생성 비용이
+        # 드는 upstream 도 부르지 않는다. 앱 세 플랫폼 모두 disabled 를 빈 목록으로 읽는다.
         return 200, _payload(turn, status="disabled", based_on_turn_no=None)
 
     status_code, body = await chat_svc.generation_result(

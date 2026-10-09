@@ -263,6 +263,51 @@ async def test_flag_off_returns_disabled_after_ownership_without_upstream(
     assert fake.calls == []
 
 
+async def test_girlfriend_stage_returns_disabled_without_upstream(db, install_rest):
+    member, character, turn_id = await _ready_turn(db)
+    relation = await db.scalar(
+        select(MemberCharacter).where(
+            MemberCharacter.member_id == member.id,
+            MemberCharacter.character_id == character.id,
+        )
+    )
+    relation.cleared_stage_count = 3
+    await db.commit()
+    fake = install_rest(
+        generation=(200, _generation_body()), internal=(200, _internal_body())
+    )
+
+    status_code, payload = await _call(
+        db, member_id=member.id, character_ref=character.handle, turn_id=turn_id
+    )
+
+    assert status_code == 200
+    assert payload["status"] == "disabled"
+    assert payload["suggestions"] == []
+    assert payload["basedOnTurnNo"] is None
+    assert fake.calls == []
+
+
+async def test_before_girlfriend_stage_still_returns_suggestions(db, install_rest):
+    member, character, turn_id = await _ready_turn(db)
+    relation = await db.scalar(
+        select(MemberCharacter).where(
+            MemberCharacter.member_id == member.id,
+            MemberCharacter.character_id == character.id,
+        )
+    )
+    relation.cleared_stage_count = 2
+    await db.commit()
+    install_rest(generation=(200, _generation_body()), internal=(200, _internal_body()))
+
+    _, payload = await _call(
+        db, member_id=member.id, character_ref=character.handle, turn_id=turn_id
+    )
+
+    assert payload["status"] == "ready"
+    assert len(payload["suggestions"]) == 3
+
+
 async def test_flag_off_still_hides_other_owners_turn(db, install_rest):
     member, character, turn_id = await _ready_turn(db)
     other = Member(nickname="intruder")
