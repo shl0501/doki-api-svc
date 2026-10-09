@@ -40,6 +40,7 @@ async def stream_message(
             user_message=body.user_message,
             client_message_id=body.client_message_id,
             tts_client_id=body.tts_client_id,
+            observation=body.observation,
         )
     except ChatStreamUnavailable as exc:
         raise HTTPException(

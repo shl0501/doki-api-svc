@@ -990,6 +990,7 @@ async def send_turn(
     *,
     character_id: int | None = None,
     tts_client_id: str | None = None,
+    observation: dict | None = None,
 ) -> list[str] | None:
     """한 턴을 보내고 캐릭터 대사를 받는다. 실패하면 None(호출부가 명시적인 오류로 처리).
 
@@ -1005,6 +1006,9 @@ async def send_turn(
     if tts_client_id:
         # capability 다. 로그에 남기지 않는다.
         payload["ttsClientId"] = tts_client_id
+    if observation is not None:
+        # 검사를 마친 관찰 계약 v1 객체. 스트림 턴과 같은 키로 싣고, 로그에는 남기지 않는다.
+        payload["observation"] = observation
 
     settings = get_settings()
     # 턴 경로는 조회까지 전부 45초 예산으로 돈다 — 예전의 턴 전용 클라이언트와 같다.

@@ -3,6 +3,7 @@ import json
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass
 from email.utils import parsedate_to_datetime
+from typing import Any
 from urllib.parse import quote
 
 import httpx
@@ -304,8 +305,9 @@ class ChatSvcUpstream:
         client_message_id: str,
         tts_client_id: str | None,
         target_attempt: int | None = None,
+        observation: dict[str, Any] | None = None,
     ) -> ManagedUpstream:
-        payload: dict[str, str | int] = {
+        payload: dict[str, Any] = {
             "userMessage": user_message,
             "clientMessageId": client_message_id,
         }
@@ -313,6 +315,10 @@ class ChatSvcUpstream:
             payload["targetAttempt"] = target_attempt
         if tts_client_id is not None:
             payload["ttsClientId"] = tts_client_id
+        if observation is not None:
+            # 검사를 마친 관찰 계약 v1 객체를 그대로 싣는다(안의 필드명은 계약의 snake_case).
+            # 없을 때는 키 자체를 빼서 관찰 없는 턴의 와이어가 예전과 바이트 단위로 같다.
+            payload["observation"] = observation
         request = self._client.build_request(
             "POST",
             self._run_url(run_id, "messages:stream"),

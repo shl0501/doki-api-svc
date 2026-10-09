@@ -726,6 +726,7 @@ async def test_post_stream_admits_and_relays_canonical_frames_with_trusted_argum
         "client_message_id": "client-1",
         "tts_client_id": "tts-1",
         "target_attempt": 1,
+        "observation": None,
     }]
     assert upstream.streams[0].closed is True
 
@@ -2938,3 +2939,89 @@ async def test_locale_unavailable_is_409_and_releases_admission(
     assert upstream.message_calls == []
     async with maker() as session:
         assert await session.scalar(select(ChatStreamTurn.id)) is None
+
+
+_OBSERVATION = {
+    "v": 1,
+    "camera": "on",
+    "items": [
+        {"key": "face.mouth_open", "for_s": 2.4, "ago_s": 0.0, "count_5m": 2},
+        {"key": "hand.open_palm", "for_s": 1.1, "ago_s": 0.0, "side": "right",
+         "where": "on_mouth"},
+    ],
+}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "sent, forwarded",
+    [
+        (_OBSERVATION, _OBSERVATION),
+        # 모르는 키 항목은 그 항목만 빠진다.
+        ({**_OBSERVATION, "items": [*_OBSERVATION["items"], {"key": "face.age", "ago_s": 0}]},
+         _OBSERVATION),
+        # 틀린 버전은 관찰만 버리고 턴은 그대로 간다(422 아님).
+        ({**_OBSERVATION, "v": 2}, None),
+        ({**_OBSERVATION, "camera": "off"}, None),
+        (None, None),
+    ],
+    ids=["valid", "unknown-key", "bad-version", "camera-off", "absent"],
+)
+async def test_stream_forwards_observation_without_touching_turn_ledger(
+    monkeypatch, maker, sent, forwarded
+):
+    """관찰은 chat-svc 로만 간다. 원장의 user_message·fingerprint 는 메시지만으로 정해진다.
+
+    같은 client_message_id 의 재시도가 다른 관찰을 실어도 같은 턴이어야 하므로, 관찰이 원장
+    어디에든 들어가면 재시도가 충돌로 읽힌다.
+    """
+    from app.services.chat_stream.ledger import user_message_fingerprint
+
+    await _seed_member_and_character(maker)
+    _stub_ready_result(monkeypatch)
+    upstream = FakeUpstream([_accepted(), _output_ready(event_id=2)])
+
+    async def fake_ensure_run(*args):  # noqa: ARG001
+        return "run-1"
+
+    monkeypatch.setattr(conversation_stream.chat_svc, "ensure_run_for_stream", fake_ensure_run)
+    app, get_settings = _stream_app(
+        monkeypatch,
+        upstream=upstream,
+        capacity=StreamCapacity(limit=2),
+        session_factory=maker,
+    )
+    payload: dict[str, object] = {"message": "hello", "client_message_id": "client-obs"}
+    if sent is not None:
+        payload["observation"] = sent
+    retry = {
+        **payload,
+        "observation": {"v": 1, "camera": "on", "items": [{"key": "head.nod", "ago_s": 1}]},
+    }
+    try:
+        response = await _request(
+            app, "POST", "/api/v1/conversations/luna/messages:stream", json=payload
+        )
+        # 같은 id 의 재시도가 다른 관찰을 실어도 같은 턴이다 — 409 로 읽히면 안 된다.
+        retried = await _request(
+            app, "POST", "/api/v1/conversations/luna/messages:stream", json=retry
+        )
+    finally:
+        get_settings.cache_clear()
+
+    assert response.status_code == 200
+    assert retried.status_code == 200, retried.text
+    assert retried.headers["x-chat-turn-id"] == response.headers["x-chat-turn-id"]
+    assert upstream.message_calls[0]["observation"] == forwarded
+    assert upstream.message_calls[0]["user_message"] == "hello"
+    async with maker() as session:
+        turn = await session.scalar(
+            select(ChatStreamTurn).where(ChatStreamTurn.client_message_id == "client-obs")
+        )
+        rows = list(await session.scalars(select(ChattingHistory)))
+    assert turn is not None
+    assert turn.user_message in ("hello", "")
+    assert turn.user_message_fingerprint == user_message_fingerprint("hello")
+    stored = repr({c.name: getattr(turn, c.name) for c in ChatStreamTurn.__table__.columns})
+    stored += repr([row.content for row in rows])
+    assert "face." not in stored and "hand." not in stored

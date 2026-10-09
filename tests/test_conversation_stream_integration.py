@@ -549,7 +549,13 @@ async def test_flag_rollback_preserves_reconnect_and_legacy_json_contract(
             return "legacy-run"
 
         async def legacy_send_turn(
-            member_id: int, run_id: str, text: str, *, character_id=None, tts_client_id=None
+            member_id: int,
+            run_id: str,
+            text: str,
+            *,
+            character_id=None,
+            tts_client_id=None,
+            observation=None,
         ):
             return ["Legacy reply."]
 

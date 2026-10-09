@@ -365,6 +365,7 @@ async def send_conversation_message(
         character_ref=character_ref,
         message=request.message,
         tts_client_id=request.tts_client_id,
+        observation=request.observation,
     )
     await db.commit()
     return SendMessageResponse(

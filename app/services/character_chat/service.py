@@ -15,6 +15,7 @@ import logging
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Any
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
@@ -114,6 +115,7 @@ async def send_message(
     character_ref: str,
     message: str,
     tts_client_id: str | None = None,
+    observation: dict[str, Any] | None = None,
 ) -> SendMessageResult:
     request_received_at = datetime.now(UTC)
     # 앱이 음성 채널을 들고 있으면 mp3 는 만들 필요가 없다.
@@ -178,6 +180,8 @@ async def send_message(
         message,
         character_id=character.id,
         tts_client_id=tts_client_id,
+        # 검사를 마친 관찰. chat-svc 로 넘기기만 하고 아래 이력 행에는 쓰지 않는다.
+        observation=observation,
     )
     generation_ms = (time.perf_counter() - generation_started) * 1000
     if segments is None:

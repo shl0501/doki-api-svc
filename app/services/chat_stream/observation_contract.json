@@ -1,0 +1,473 @@
+{
+ "_source": "ondevice-observation-handoff/docs/ondevice-observation/observation-contract-v1.json (date 2026-10-09). api-svc 가 검증에 쓰는 부분만 옮겼다 — 표시 문구·내부 키는 chat-svc 몫이다.",
+ "v": 1,
+ "camera": [
+  "on",
+  "off",
+  "denied"
+ ],
+ "side": [
+  "left",
+  "right"
+ ],
+ "where": [
+  "on_eyes",
+  "on_mouth",
+  "on_forehead",
+  "on_chin",
+  "on_cheek",
+  "above_head",
+  "beside_ear",
+  "below_chin",
+  "beside_face",
+  "in_front_of_body",
+  "hand_only"
+ ],
+ "limits": {
+  "max_items": 12,
+  "max_payload_bytes": 2048,
+  "ago_s": [
+   0.0,
+   20.0
+  ],
+  "for_s": [
+   0.0,
+   600.0
+  ],
+  "count_5m": [
+   2,
+   20
+  ],
+  "gap_s": [
+   5,
+   3600
+  ]
+ },
+ "item_fields": [
+  "key",
+  "ago_s",
+  "for_s",
+  "side",
+  "where",
+  "weak",
+  "count_5m",
+  "gap_s",
+  "repeat"
+ ],
+ "keys": {
+  "status.multiple_people": {
+   "kind": "status"
+  },
+  "presence.absent": {
+   "kind": "status"
+  },
+  "presence.returned": {
+   "kind": "event",
+   "countable": true,
+   "fields": [
+    "gap_s"
+   ]
+  },
+  "screen.dark": {
+   "kind": "status"
+  },
+  "screen.bright": {
+   "kind": "status"
+  },
+  "face.smile": {
+   "kind": "state"
+  },
+  "face.frown": {
+   "kind": "state"
+  },
+  "face.mouth_open": {
+   "kind": "state",
+   "countable": true
+  },
+  "face.mouth_slightly_open": {
+   "kind": "state"
+  },
+  "face.mouth_corners_up": {
+   "kind": "state"
+  },
+  "face.mouth_corners_down": {
+   "kind": "state"
+  },
+  "face.mouth_stretched": {
+   "kind": "state"
+  },
+  "face.lips_pursed": {
+   "kind": "state"
+  },
+  "face.tongue_out": {
+   "kind": "state",
+   "countable": true
+  },
+  "face.mouth_covered": {
+   "kind": "state"
+  },
+  "face.eyes_covered": {
+   "kind": "state"
+  },
+  "face.eyes_uncovered": {
+   "kind": "event"
+  },
+  "eyes.closed": {
+   "kind": "state",
+   "countable": true
+  },
+  "eyes.one_closed": {
+   "kind": "state"
+  },
+  "eyes.wink": {
+   "kind": "event",
+   "countable": true
+  },
+  "eyes.narrowed": {
+   "kind": "state"
+  },
+  "eyes.blinking_often": {
+   "kind": "state"
+  },
+  "eyes.looking_aside": {
+   "kind": "state"
+  },
+  "brows.lowered": {
+   "kind": "state"
+  },
+  "brows.raised": {
+   "kind": "state"
+  },
+  "head.turned_away": {
+   "kind": "state"
+  },
+  "head.turned_slightly": {
+   "kind": "state"
+  },
+  "head.down": {
+   "kind": "state"
+  },
+  "head.up": {
+   "kind": "state"
+  },
+  "head.tilted": {
+   "kind": "state"
+  },
+  "head.nod": {
+   "kind": "event"
+  },
+  "head.shake": {
+   "kind": "event"
+  },
+  "position.very_close": {
+   "kind": "state"
+  },
+  "position.far": {
+   "kind": "state"
+  },
+  "position.cut_off": {
+   "kind": "state"
+  },
+  "position.at_edge": {
+   "kind": "state"
+  },
+  "hand.thumbs_up": {
+   "kind": "state",
+   "fields": [
+    "side",
+    "where"
+   ]
+  },
+  "hand.thumbs_down": {
+   "kind": "state",
+   "fields": [
+    "side",
+    "where"
+   ]
+  },
+  "hand.v_sign": {
+   "kind": "state",
+   "fields": [
+    "side",
+    "where"
+   ]
+  },
+  "hand.open_palm": {
+   "kind": "state",
+   "fields": [
+    "side",
+    "where"
+   ]
+  },
+  "hand.fist": {
+   "kind": "state",
+   "fields": [
+    "side",
+    "where"
+   ]
+  },
+  "hand.point": {
+   "kind": "state",
+   "fields": [
+    "side",
+    "where"
+   ]
+  },
+  "hand.middle_finger": {
+   "kind": "state",
+   "fields": [
+    "side",
+    "where"
+   ]
+  },
+  "hand.ok": {
+   "kind": "state",
+   "fields": [
+    "side",
+    "where"
+   ]
+  },
+  "hand.pinky": {
+   "kind": "state",
+   "fields": [
+    "side",
+    "where"
+   ]
+  },
+  "hand.call": {
+   "kind": "state",
+   "fields": [
+    "side",
+    "where"
+   ]
+  },
+  "hand.rock": {
+   "kind": "state",
+   "fields": [
+    "side",
+    "where"
+   ]
+  },
+  "hand.finger_gun": {
+   "kind": "state",
+   "fields": [
+    "side",
+    "where"
+   ]
+  },
+  "hand.l_sign": {
+   "kind": "state",
+   "fields": [
+    "side",
+    "where"
+   ]
+  },
+  "hand.finger_heart": {
+   "kind": "state",
+   "fields": [
+    "side",
+    "where"
+   ]
+  },
+  "hand.visible": {
+   "kind": "state",
+   "fields": [
+    "side",
+    "where"
+   ]
+  },
+  "hand.wave": {
+   "kind": "event",
+   "countable": true,
+   "fields": [
+    "side",
+    "where"
+   ]
+  },
+  "hands.heart": {
+   "kind": "state"
+  },
+  "hands.palms_together": {
+   "kind": "state"
+  },
+  "hands.t_sign": {
+   "kind": "state"
+  },
+  "hands.x_sign": {
+   "kind": "state"
+  },
+  "hands.frame": {
+   "kind": "state"
+  },
+  "hands.touching": {
+   "kind": "state"
+  },
+  "body.arms_up": {
+   "kind": "state",
+   "countable": true
+  },
+  "body.leaning": {
+   "kind": "state"
+  },
+  "body.lying": {
+   "kind": "state"
+  },
+  "scene.eating": {
+   "kind": "state"
+  },
+  "scene.drinking": {
+   "kind": "state"
+  },
+  "scene.food_visible": {
+   "kind": "state"
+  },
+  "scene.drink_visible": {
+   "kind": "state"
+  },
+  "scene.brushing_teeth": {
+   "kind": "state"
+  },
+  "scene.in_vehicle": {
+   "kind": "state"
+  },
+  "scene.headphones": {
+   "kind": "state"
+  },
+  "scene.holding_instrument": {
+   "kind": "state"
+  },
+  "scene.instrument_visible": {
+   "kind": "state"
+  },
+  "scene.cooking": {
+   "kind": "state"
+  },
+  "scene.smoking": {
+   "kind": "state"
+  },
+  "scene.holding_game_device": {
+   "kind": "state"
+  },
+  "scene.game_device_visible": {
+   "kind": "state"
+  },
+  "scene.outdoors": {
+   "kind": "state"
+  },
+  "scene.book": {
+   "kind": "state"
+  },
+  "scene.makeup": {
+   "kind": "state"
+  },
+  "scene.phone_at_ear": {
+   "kind": "state"
+  },
+  "scene.cat": {
+   "kind": "state"
+  },
+  "scene.dog": {
+   "kind": "state"
+  },
+  "scene.pet": {
+   "kind": "state"
+  },
+  "sound.laugh": {
+   "kind": "event",
+   "countable": true
+  },
+  "sound.cough": {
+   "kind": "event",
+   "countable": true
+  },
+  "sound.sneeze": {
+   "kind": "event",
+   "countable": true
+  },
+  "sound.clap": {
+   "kind": "event"
+  },
+  "sound.finger_snap": {
+   "kind": "event"
+  },
+  "sound.sigh": {
+   "kind": "event",
+   "countable": true
+  },
+  "sound.hiccup": {
+   "kind": "event"
+  },
+  "sound.snore": {
+   "kind": "event"
+  },
+  "sound.nose_blow": {
+   "kind": "event"
+  },
+  "sound.singing": {
+   "kind": "event"
+  },
+  "sound.whistle": {
+   "kind": "event"
+  },
+  "sound.whisper": {
+   "kind": "event"
+  },
+  "sound.shout": {
+   "kind": "event"
+  },
+  "sound.crying": {
+   "kind": "event"
+  },
+  "sound.music": {
+   "kind": "event"
+  },
+  "sound.dog_bark": {
+   "kind": "event"
+  },
+  "sound.cat_meow": {
+   "kind": "event"
+  },
+  "sound.doorbell": {
+   "kind": "event"
+  },
+  "sound.knock": {
+   "kind": "event"
+  },
+  "sound.phone_ring": {
+   "kind": "event"
+  },
+  "sound.alarm": {
+   "kind": "event"
+  },
+  "sound.typing": {
+   "kind": "event"
+  },
+  "sound.eating": {
+   "kind": "event"
+  },
+  "sound.toothbrush": {
+   "kind": "event"
+  },
+  "sound.hair_dryer": {
+   "kind": "event"
+  },
+  "sound.vacuum": {
+   "kind": "event"
+  },
+  "sound.thunder": {
+   "kind": "event"
+  },
+  "sound.rain": {
+   "kind": "event"
+  },
+  "sound.siren": {
+   "kind": "event"
+  },
+  "device.phone_flat": {
+   "kind": "state"
+  },
+  "device.phone_shaking": {
+   "kind": "state"
+  }
+ }
+}

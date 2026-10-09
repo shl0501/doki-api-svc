@@ -21,6 +21,8 @@ source_refs:
     path: "llmwiki/raw/2026-09-10-call-speaker-toggle-and-voice-replay.md"
   - kind: "raw"
     path: "llmwiki/raw/2026-09-29-local-generation-removal.md"
+  - kind: "raw"
+    path: "llmwiki/raw/2026-10-09-turn-observation.md"
   - kind: "test"
     path: "tests/routes/test_conversations_send.py"
 related_docs:
@@ -28,9 +30,10 @@ related_docs:
   - "../decisions/ADR-0008-character-chat-port.md"
   - "../decisions/ADR-0009-reply-bubble-segmentation.md"
   - "CONTRACT-0003-conversation-turn-voice-replay.md"
+  - "CONTRACT-0005-turn-observation.md"
 verification: "corroborated"
 created_at: "2026-07-15"
-updated_at: "2026-09-29"
+updated_at: "2026-10-09"
 review_after: "2027-01-15"
 ---
 # Contract
@@ -52,6 +55,9 @@ review_after: "2027-01-15"
   클라이언트 음소거 전용이라 요청에 실리지 않는다.
 - `stage`(기본 `ClipStage.DEFAULT`): 받기만 하고 쓰지 않는다. 서버가 재생 계획을 세우던 때의
   입력이다. 허용값 밖이면 지금도 422다.
+- `observation`(선택): 카메라 관찰(관찰 계약 v1). 검사를 통과한 것만 chat-svc `/messages` 에
+  `observation` 으로 넘긴다. 틀려도 422 는 없고 관찰만 버린다. 저장하지 않는다. 규칙은
+  [CONTRACT-0005](CONTRACT-0005-turn-observation.md).
 - Response `201 Created`:
 
 ```json

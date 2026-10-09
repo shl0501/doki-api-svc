@@ -1,9 +1,10 @@
 from datetime import datetime
-from typing import Literal, Optional
+from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
 from app.models.character.character_clip import ClipStage
+from app.services.chat_stream.observation import sanitize_observation
 
 
 class ActiveCallSummary(BaseModel):
@@ -164,6 +165,14 @@ class SendMessageRequest(BaseModel):
     # 지금은 클라이언트가 알려 준다 — member_character.stage 컬럼이 생기면 서버가 직접
     # 읽고 이 필드는 무시하면 된다. 안 보내면 기존 동작(1단계)이라 하위 호환된다.
     stage: int = ClipStage.DEFAULT
+    #: 카메라 관찰(관찰 계약 v1). 스트림 턴(`ChatStreamRequest.observation`)과 같은 검사를
+    #: 거쳐 chat-svc `/messages` 로 넘긴다. 틀리면 None 이 될 뿐 422 는 없다. 저장하지 않는다.
+    observation: dict[str, Any] | None = None
+
+    @field_validator("observation", mode="before")
+    @classmethod
+    def _sanitize_observation(cls, value: object) -> dict[str, Any] | None:
+        return sanitize_observation(value)
 
     @field_validator("stage")
     @classmethod

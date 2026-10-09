@@ -1157,6 +1157,8 @@ async def stream_message(
                         client_message_id=binding.client_message_id,
                         tts_client_id=body.tts_client_id,
                         target_attempt=_target_attempt(binding),
+                        # 원장(user_message·fingerprint)에는 들어가지 않고 여기서만 쓰인다.
+                        observation=body.observation,
                     )
         except ChatStreamUnavailable:
             await stream_lease.aclose()
