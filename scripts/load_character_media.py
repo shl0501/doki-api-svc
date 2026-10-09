@@ -47,6 +47,8 @@ VARIANTS = ("original", "standard")
 
 #: (캐릭터 이름, 자리, 단계 번호 또는 None, 업로드 폴더 이름)
 ENTRIES: list[tuple[str, str, int | None, str]] = [
+    # 윤서린(간호사): 사용자가 지정한 대표 프로필 사진, 원본 PNG를 보존한다.
+    ("윤서린", ProfileUsage.PROFILE_PHOTO, None, "yoon-seorin-e663a82e133b3cb8143208ac6dd505d5"),
     # 남규리(구 윤채린, 2026-10-05): 팬사인회 장면. 사용자가 1단계 영상이자 대표 영상으로 지정했다.
     ("남규리", ProfileUsage.EXPLORE_VIDEO, None, "9-899ad235df9b3c43548149e0bef048b6"),
     ("남규리", ProfileUsage.STAGE_PREVIEW, 1, "9-899ad235df9b3c43548149e0bef048b6"),

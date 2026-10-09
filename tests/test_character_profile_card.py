@@ -85,14 +85,18 @@ async def test_translated_card_overrides_field_by_field(client, db, locale, name
     assert english["favorite_drink"] == "아메리카노"
 
 
-def test_bundle_covers_the_eight_characters_with_four_staged_tmi():
+def test_bundle_covers_the_nine_characters_with_staged_tmi():
     cards = load_profile_cards()
     assert {c["character_handle"] for c in cards} == {
         "lee-seoyeon", "park-sera", "lee-haeun", "han-somin", "seo-jian", "yoon-chaerin",
-        "kang-harin", "han-jiwoo",
+        "kang-harin", "han-jiwoo", "yoon-seorin",
     }
     for card in cards:
-        assert [i["reveal_stage"] for i in card["tmi_items"]] == [0, 1, 2, 3]
+        stages = [i["reveal_stage"] for i in card["tmi_items"]]
+        if card["character_handle"] == "yoon-seorin":
+            assert stages == sorted(stages) and set(stages) == {0, 1, 2, 3}
+        else:
+            assert stages == [0, 1, 2, 3]
         assert len(card["mbti"]) == 4
         for name in ("favorite_foods", "favorite_drink", "dislikes", "ideal_date", "everyday_habit"):
             assert card[name]
