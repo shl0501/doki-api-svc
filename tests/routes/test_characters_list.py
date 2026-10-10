@@ -96,3 +96,45 @@ async def test_search_excludes_inactive_characters(client, db):
 async def test_search_empty_query_rejected(client, db):
     r = await client.get("/api/v1/characters/search?q=")
     assert r.status_code == 422
+
+
+WEB = {"X-Client-Platform": "web"}
+
+
+async def test_web_lists_new_inactive_characters_but_not_hidden_ones(client, db):
+    """웹은 켜지 않은 새 캐릭터를 띄운다. `hidden_ids`(내린 유이·정다은 등)는 웹도 뺀다.
+    앱(헤더 없음·ios·android)은 그대로다."""
+    from tests.app_settings_seed import set_app_setting
+
+    await _make(db, 2, "Live", "live")
+    await _make(db, 3, "Yui", "yui", active=False)
+    await _make(db, 7, "Daeun", "daeun", active=False)
+    await _make(db, 10, "Harin", "kang-harin", active=False)
+    await _make(db, 11, "Jiwoo", "han-jiwoo", active=False)
+    await _make(db, 12, "Seorin", "yoon-seorin", active=False)
+    await set_app_setting(db, "character.hidden_ids", "1,3,7")
+
+    web = (await client.get("/api/v1/characters?limit=20", headers=WEB)).json()
+    assert [c["id"] for c in web["characters"]] == [2, 10, 11, 12]
+
+    for headers in ({}, {"X-Client-Platform": "ios"}, {"X-Client-Platform": "android"}):
+        app = (await client.get("/api/v1/characters?limit=20", headers=headers)).json()
+        assert [c["id"] for c in app["characters"]] == [2]
+
+    found = (await client.get("/api/v1/characters/search?q=Seorin", headers=WEB)).json()
+    assert [c["id"] for c in found["characters"]] == [12]
+    assert (await client.get("/api/v1/characters/search?q=Yui", headers=WEB)).json()["characters"] == []
+    assert (await client.get("/api/v1/characters/search?q=Seorin")).json()["characters"] == []
+
+
+async def test_web_list_paginates_over_inactive_characters(client, db):
+    for i in range(1, 6):
+        await _make(db, i, f"C{i}", active=i % 2 == 0)
+
+    first = (await client.get("/api/v1/characters?limit=3", headers=WEB)).json()
+    assert [c["id"] for c in first["characters"]] == [1, 2, 3]
+    second = (
+        await client.get(f"/api/v1/characters?limit=3&cursor={first['next_cursor']}", headers=WEB)
+    ).json()
+    assert [c["id"] for c in second["characters"]] == [4, 5]
+    assert second["next_cursor"] is None

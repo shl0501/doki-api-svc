@@ -8,7 +8,8 @@ from app.models.character.character_media import CharacterMedia, ProfileUsage
 from app.models.character.character_swipe import CharacterSwipe
 from app.models.media.file_store import FileStore
 from app.models.media.media import Media
-from app.services import app_settings, storage
+from app.services import storage
+from app.services.character.character_list import listed_filter
 from app.services.common.cursor import encode_cursor
 from app.services.content_access import audience_filter
 from app.services.character.profile_tags import tags_by_character
@@ -72,24 +73,25 @@ async def list_explore(
     excluded_character_ids: set[int] | None = None,
     adult: bool = False,
     locale: str = DEFAULT_CONTENT_LOCALE,
+    web: bool = False,
 ) -> tuple[list[dict], str | None]:
-    """탐색 피드: explore_video를 가진 캐릭터를 id 순으로, 신상·영상·태그와 함께 반환.
+    """탐색 피드: 캐릭터를 id 순으로, 신상·영상·태그와 함께 반환.
+
+    앱은 explore_video 가 있는 켠 캐릭터만 싣는다(바뀌지 않았다). 웹은 켜지 않은 캐릭터와
+    탐색 영상이 없는 캐릭터도 싣는다(`character.hidden_ids` 는 웹도 뺀다) — 웹 카드는 영상이 없으면 대표 사진을, 사진도 없으면 빈 배경을 그린다.
+    어떤 캐릭터를 올리는지는 목록과 같은 `listed_filter` 가 정한다.
 
     반환: (카드 dict 목록, next_cursor)
     """
-    has_video = select(CharacterMedia.character_id).where(
-        CharacterMedia.usage_type == ProfileUsage.EXPLORE_VIDEO
-    )
-    # 내린 캐릭터(`is_active`)는 탐색 영상이 남아 있어도 나오지 않는다. 목록·쇼츠와 같다.
     stmt = select(Character).where(
-        Character.id.in_(has_video),
-        Character.is_active.is_(True),
+        await listed_filter(db, web=web),
         audience_filter(adult=adult),
     )
-    # 목록에서 감춘 캐릭터는 탐색에도 안 나온다(`character.hidden_ids`).
-    hidden = await app_settings.get(db, app_settings.HIDDEN_CHARACTER_IDS)
-    if hidden:
-        stmt = stmt.where(Character.id.notin_(hidden))
+    if not web:
+        has_video = select(CharacterMedia.character_id).where(
+            CharacterMedia.usage_type == ProfileUsage.EXPLORE_VIDEO
+        )
+        stmt = stmt.where(Character.id.in_(has_video))
     # 회원이 차단한 캐릭터도 탐색에서 뺀다.
     if excluded_character_ids:
         stmt = stmt.where(Character.id.notin_(excluded_character_ids))

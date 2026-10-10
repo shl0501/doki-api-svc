@@ -23,6 +23,7 @@ from app.api.schemas.call_video import CallVideosResponse
 from app.api.schemas.character import CallStageOption, CharacterProfileResponse, ProfileTmiItem
 from app.api.schemas.chapter import ChapterItem, CharacterChaptersResponse
 from app.api.schemas.character_list import CharacterCard, CharacterListResponse
+from app.services.client_platform import client_is_web
 from app.services.pricing import viewer_pays_nothing
 from app.services.character.relationship import get_affinity_gauge, get_stage
 from app.api.schemas.clip import CallClipsResponse
@@ -108,6 +109,7 @@ async def search_characters(
         cursor_id=cursor_id,
         limit=limit,
         adult=viewer_lists_adult(),
+        web=client_is_web(),
     )
     return CharacterListResponse(
         characters=await CharacterCard.from_models(db, rows, member_id), next_cursor=next_cursor
@@ -127,6 +129,7 @@ async def list_all_characters(
         cursor_id=cursor_id,
         limit=limit,
         adult=viewer_lists_adult(),
+        web=client_is_web(),
     )
     return CharacterListResponse(
         characters=await CharacterCard.from_models(db, rows, member_id), next_cursor=next_cursor

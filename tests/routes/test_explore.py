@@ -166,3 +166,53 @@ async def test_explore_tags_use_member_content_locale(client, db):
     # 쿼리가 회원 설정보다 앞선다.
     body = (await client.get("/api/v1/explore", headers=_auth(1), params={"locale": "ko"})).json()
     assert body["characters"][0]["tags"] == ["다정함"]
+
+
+async def test_web_explore_shows_new_characters_and_photo_cards_but_not_hidden(client, db):
+    """웹: 켜지 않은 새 캐릭터·탐색 영상이 없는 캐릭터도 싣는다(사진 카드·빈 카드).
+    `hidden_ids` 는 웹도 뺀다. 앱: explore_video 가 있는 켠 캐릭터만(바뀌지 않았다)."""
+    from tests.app_settings_seed import set_app_setting
+
+    await _make_explore_char(db, 2, "Live")
+    # 내렸고 탐색 영상도 있다(유이·정다은처럼) — hidden_ids 에 든다.
+    db.add(Character(id=3, name="Yui", handle="yui", is_active=False))
+    await db.flush()
+    await _add_media(db, 3, "explore_video", "api-svc/characters/3/profile/v3/original.mp4")
+    # 켰지만 탐색 영상이 없고 사진만 있다(남규리처럼).
+    db.add(Character(id=9, name="Gyuri", handle="gyuri", is_active=True, call_enabled=False))
+    await db.flush()
+    await _add_media(db, 9, "profile_photo", "api-svc/characters/9/profile/p9/original.png", media_type="image")
+    # 등록만 하고 켜지 않은 새 캐릭터, 사진만 있다(강하린처럼).
+    db.add(Character(id=10, name="Harin", handle="kang-harin", is_active=False, call_enabled=False))
+    await db.flush()
+    await _add_media(db, 10, "profile_photo", "api-svc/characters/10/profile/p10/original.png", media_type="image")
+    # 새 캐릭터, 미디어가 하나도 없다.
+    db.add(Character(id=12, name="Seorin", handle="yoon-seorin", is_active=False, call_enabled=False))
+    await db.flush()
+    await set_app_setting(db, "character.hidden_ids", "1,3")
+
+    web = (await client.get("/api/v1/explore", headers={"X-Client-Platform": "web"})).json()
+    assert [c["id"] for c in web["characters"]] == [2, 9, 10, 12]
+    by_id = {c["id"]: c for c in web["characters"]}
+    assert by_id[10]["profile_video_url"] is None
+    assert "p10" in by_id[10]["profile_photo_url"]
+    assert by_id[10]["call_enabled"] is False
+    assert by_id[12]["profile_video_url"] is None
+    assert by_id[12]["profile_photo_url"] is None
+    assert by_id[12]["variants"] == {}
+
+    for headers in ({}, {"X-Client-Platform": "ios"}, {"X-Client-Platform": "android"}):
+        app = (await client.get("/api/v1/explore", headers=headers)).json()
+        assert [c["id"] for c in app["characters"]] == [2]
+
+
+async def test_web_explore_lists_inactive_adult_characters_only_on_web(client, db):
+    """내린 성인 등급 캐릭터도 웹에는 나오고, 앱에는 등급 때문에 여전히 안 나온다."""
+    await _make_explore_char(db, 1, "Live")
+    db.add(Character(id=2, name="Adult", handle="adult", is_active=False, audience_rating="ADULT"))
+    await db.flush()
+
+    web = (await client.get("/api/v1/explore", headers={"X-Client-Platform": "web"})).json()
+    assert [c["id"] for c in web["characters"]] == [1, 2]
+    app = (await client.get("/api/v1/explore", headers={"X-Client-Platform": "ios"})).json()
+    assert [c["id"] for c in app["characters"]] == [1]

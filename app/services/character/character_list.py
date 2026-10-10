@@ -1,10 +1,27 @@
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, and_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.character.character import Character
 from app.services import app_settings
 from app.services.common.cursor import encode_cursor
 from app.services.content_access import audience_filter
+
+
+async def listed_filter(db: AsyncSession, *, web: bool) -> ColumnElement[bool]:
+    """목록·탐색·검색에 올릴 캐릭터 조건.
+
+    앱: 켠 캐릭터(`is_active`) 중 `character.hidden_ids` 에 없는 것. 바뀌지 않았다.
+    웹: `is_active` 를 보지 않는다 — 등록만 하고 아직 켜지 않은 새 캐릭터도 띄운다
+    (2026-10-10 사용자). 일부러 내린 캐릭터는 `character.hidden_ids` 로 웹에서도 감춘다.
+    노출만이다 — 통화는 `call_enabled`, 채팅은 `chat_enabled` 가 따로 막고, 웹은 꺼진
+    통화를 "통화 준비 중"으로 그린다. 성인 등급은 `audience_filter` 가 따로 정한다.
+    """
+    condition: ColumnElement[bool] = true() if web else Character.is_active.is_(True)
+    # 내렸거나 자산이 덜 준비된 캐릭터는 목록·검색에서 뺀다(`character.hidden_ids`).
+    hidden = await app_settings.get(db, app_settings.HIDDEN_CHARACTER_IDS)
+    if hidden:
+        condition = and_(condition, Character.id.notin_(hidden))
+    return condition
 
 
 async def list_characters(
@@ -14,14 +31,11 @@ async def list_characters(
     cursor_id: int | None = None,
     limit: int = 20,
     adult: bool = False,
+    web: bool = False,
 ) -> tuple[list[Character], str | None]:
     stmt = select(Character).where(
-        Character.is_active.is_(True), audience_filter(adult=adult)
+        await listed_filter(db, web=web), audience_filter(adult=adult)
     )
-    # 자산이 덜 준비된 캐릭터는 목록·검색에서 뺀다(`character.hidden_ids`).
-    hidden = await app_settings.get(db, app_settings.HIDDEN_CHARACTER_IDS)
-    if hidden:
-        stmt = stmt.where(Character.id.notin_(hidden))
     if query:
         like = f"%{query}%"
         stmt = stmt.where(

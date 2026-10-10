@@ -17,6 +17,7 @@ from app.db.session import get_db
 from app.services import moderation
 from app.services.character import relationship
 from app.services.character.explore import list_explore, record_swipe
+from app.services.client_platform import client_is_web
 from app.services.common.cursor import decode_cursor
 from app.services.content_access import viewer_lists_adult
 from app.api.content_access import require_character
@@ -36,6 +37,10 @@ async def explore_feed(
 ):
     """탐색 탭 피드. explore_video를 가진 캐릭터를 프로필 영상·신상·태그와 함께 반환.
 
+    웹(`X-Client-Platform: web`)은 켜지 않은 새 캐릭터와 탐색 영상이 없는 캐릭터도
+    싣는다. `character.hidden_ids` 는 웹도 뺀다. 꺼진 통화는 `call_enabled` 로 내려가 웹이
+    "통화 준비 중"으로 그린다. 앱 응답은 그대로다.
+
     관계 단계를 같이 싣는다. 앱의 단계 캐시가 대화방 목록으로만 채워져서,
     채팅한 적 없는 캐릭터는 여자친구여도 잠겨 보였다 — 탐색에서 바로
     통화 도전으로 가는 경로가 그 구멍을 밟는다.
@@ -52,6 +57,7 @@ async def explore_feed(
         excluded_character_ids=blocked,
         adult=viewer_lists_adult(),
         locale=await resolve_content_locale(db, locale, member_id),
+        web=client_is_web(),
     )
     stages = await relationship.get_stages(
         db, member_id=member_id, character_ids=[c["id"] for c in cards]
