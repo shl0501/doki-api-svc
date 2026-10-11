@@ -1,6 +1,7 @@
 from app.services.shorts.service import (
     create_shorts,
     get_shorts,
+    get_web_mixed_shorts,
     like_shorts,
     liked_shorts_ids,
     set_thumbnail,
@@ -15,6 +16,7 @@ from app.services.shorts.service import (
 __all__ = [
     "create_shorts",
     "get_shorts",
+    "get_web_mixed_shorts",
     "liked_shorts_ids",
     "like_shorts",
     "set_thumbnail",

@@ -244,3 +244,92 @@ async def test_like_missing_shorts_404(client, db):
     await db.flush()
     r = await client.post("/api/v1/shorts/999/like", headers=_auth(1))
     assert r.status_code == 404
+
+
+# ── 웹: 유료 편을 무료 3~4편마다 하나씩 ─────────────────────────
+#
+# 정렬 그대로면 한꺼번에 올린 유료 편이 줄지어 나와 피드 첫 줄이 자물쇠 벽이 된다.
+# 웹 전체 피드만 섞는다 — 앱과 프로필(캐릭터별) 목록은 예전 순서다.
+
+WEB = {"X-Client-Platform": "web"}
+
+
+async def _seed_paid_block(db, *, free=20, paid=4):
+    """유료 편이 맨 앞에 몰린 피드. id 가 클수록 최신이라 유료가 먼저 나온다."""
+    db.add(Character(id=1, is_active=True, name="Vivian", handle="vivian_ai"))
+    sid = 100
+    for _ in range(free):
+        db.add(Media(id=sid, media_type="video"))
+        db.add(Shorts(id=sid, character_id=1, media_id=sid))
+        sid += 1
+    for _ in range(paid):
+        db.add(Media(id=sid, media_type="video"))
+        db.add(Shorts(id=sid, character_id=1, media_id=sid, access_tier="paid", unlock_cost=10))
+        sid += 1
+    await db.flush()
+
+
+async def _walk(client, *, limit, headers, extra=""):
+    seen, cursor = [], None
+    for _ in range(50):
+        url = f"/api/v1/shorts?limit={limit}{extra}" + (f"&cursor={cursor}" if cursor else "")
+        body = (await client.get(url, headers=headers)).json()
+        seen.extend(body["shorts"])
+        cursor = body["next_cursor"]
+        if not cursor:
+            return seen
+    raise AssertionError("끝나지 않는다")
+
+
+async def test_web_feed_spreads_paid_between_free(client, db):
+    await _seed_paid_block(db)
+
+    items = await _walk(client, limit=50, headers=WEB)
+    flags = [s["is_paid"] for s in items]
+    assert len(items) == 24
+    assert not flags[0], "웹 피드가 유료로 시작한다"
+    runs, run = [], 0
+    for paid in flags:
+        if paid:
+            runs.append(run)
+            run = 0
+        else:
+            run += 1
+    assert len(runs) == 4
+    assert all(r in (3, 4) for r in runs), f"유료 앞 무료 편 수가 3~4 가 아니다: {flags}"
+    # 잠긴 편은 여전히 원본을 안 준다.
+    assert all(s["video_url"] is None for s in items if s["is_paid"])
+
+
+async def test_web_feed_pages_without_skips_or_repeats(client, db):
+    await _seed_paid_block(db, free=13, paid=5)
+
+    whole = [s["id"] for s in await _walk(client, limit=50, headers=WEB)]
+    paged = [s["id"] for s in await _walk(client, limit=3, headers=WEB)]
+    assert paged == whole
+    assert len(set(paged)) == 18
+
+
+async def test_app_feed_order_is_unchanged(client, db):
+    await _seed_paid_block(db)
+
+    ids = [s["id"] for s in await _walk(client, limit=50, headers={})]
+    assert ids == sorted(ids, reverse=True), "앱 피드 순서가 바뀌었다"
+
+
+async def test_web_character_feed_order_is_unchanged(client, db):
+    await _seed_paid_block(db)
+
+    ids = [s["id"] for s in await _walk(client, limit=50, headers=WEB, extra="&character_id=1")]
+    assert ids == sorted(ids, reverse=True), "프로필 목록 순서가 바뀌었다"
+
+
+async def test_web_feed_accepts_an_old_cursor(client, db):
+    """배포 직전에 받아 둔 예전 커서여도 400 이 아니다 — 처음부터 섞어 준다."""
+    await _seed_paid_block(db)
+    from app.services.common.cursor import encode_cursor
+
+    old = encode_cursor({"sort_order": 0, "id": 110})
+    r = await client.get(f"/api/v1/shorts?limit=5&cursor={old}", headers=WEB)
+    assert r.status_code == 200
+    assert len(r.json()["shorts"]) == 5

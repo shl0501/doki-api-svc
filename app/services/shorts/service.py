@@ -3,6 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.models.character.character import Character
+from app.models.media.access_tier import ContentAccessTier
 from app.models.media.file_store import FileStore
 from app.models.media.media import Media
 from app.models.shorts.shorts import Shorts
@@ -10,28 +11,19 @@ from app.models.shorts.shorts_like import ShortsLike
 from app.services import storage
 from app.services.common.cursor import encode_cursor
 from app.services.content_access import audience_filter, item_audience_filter
+from app.services.shorts.interleave import MixState, interleave, is_mix_cursor
 
 
-async def get_shorts(
-    db: AsyncSession,
+def _feed_stmt(
     *,
-    cursor: dict | None = None,
-    limit: int = 20,
-    excluded_character_ids: set[int] | None = None,
-    character_id: int | None = None,
-    adult: bool = False,
-) -> tuple[list[Shorts], str | None]:
-    """피드 한 장. 정렬은 `sort_order` 내림차순, 같으면 최신(id 내림차순)이다.
-
-    ## 왜 id 만으로 자르지 않는가
-
-    예전에는 `id DESC` 하나로 정렬하고 커서도 `id < ?` 였다. 순서를 손으로 정할 수
-    있게 되면서 그 커서로는 페이지가 어긋난다 — 정렬 기준이 둘인데 커서는 하나라,
-    `sort_order` 가 큰 뒤쪽 항목이 다음 장에서 다시 나오거나 통째로 건너뛴다.
-
-    그래서 커서에 `(sort_order, id)` 를 함께 담고 **행 값 비교**로 자른다.
-    Postgres·SQLite 모두 튜플 비교를 지원하므로 조건이 한 줄로 끝난다.
-    """
+    after: tuple[int, int] | None,
+    excluded_character_ids: set[int] | None,
+    character_id: int | None,
+    adult: bool,
+    access_tier: str | None = None,
+    exclude_access_tier: str | None = None,
+):
+    """피드 조회문. 정렬은 `sort_order` 내림차순, 같으면 id 내림차순이고 `after` 다음부터다."""
     stmt = (
         select(Shorts)
         # 비활성 캐릭터의 쇼츠는 피드에서 뺀다. 행은 남겨 둔다 — 다시 열면 돌아온다.
@@ -54,14 +46,46 @@ async def get_shorts(
     # 프로필 "이 캐릭터 영상 탭" 용 필터. 비활성 숨김·차단 제외는 그대로 겹쳐 적용된다.
     if character_id is not None:
         stmt = stmt.where(Shorts.character_id == character_id)
+    if after is not None:
+        stmt = stmt.where(tuple_(Shorts.sort_order, Shorts.id) < tuple_(after[0], after[1]))
+    if access_tier is not None:
+        stmt = stmt.where(Shorts.access_tier == access_tier)
+    if exclude_access_tier is not None:
+        stmt = stmt.where(Shorts.access_tier != exclude_access_tier)
+    return stmt
+
+
+async def get_shorts(
+    db: AsyncSession,
+    *,
+    cursor: dict | None = None,
+    limit: int = 20,
+    excluded_character_ids: set[int] | None = None,
+    character_id: int | None = None,
+    adult: bool = False,
+) -> tuple[list[Shorts], str | None]:
+    """피드 한 장. 정렬은 `sort_order` 내림차순, 같으면 최신(id 내림차순)이다.
+
+    ## 왜 id 만으로 자르지 않는가
+
+    예전에는 `id DESC` 하나로 정렬하고 커서도 `id < ?` 였다. 순서를 손으로 정할 수
+    있게 되면서 그 커서로는 페이지가 어긋난다 — 정렬 기준이 둘인데 커서는 하나라,
+    `sort_order` 가 큰 뒤쪽 항목이 다음 장에서 다시 나오거나 통째로 건너뛴다.
+
+    그래서 커서에 `(sort_order, id)` 를 함께 담고 **행 값 비교**로 자른다.
+    Postgres·SQLite 모두 튜플 비교를 지원하므로 조건이 한 줄로 끝난다.
+    """
+    after = None
     if cursor is not None:
         # 예전 커서에는 sort_order 가 없다. 그때는 기본값 0 으로 본다 — 손으로 순서를
         # 정하지 않은 목록에서는 예전 커서와 결과가 같다.
-        after_sort = int(cursor.get("sort_order") or 0)
-        after_id = int(cursor["id"])
-        stmt = stmt.where(
-            tuple_(Shorts.sort_order, Shorts.id) < tuple_(after_sort, after_id)
-        )
+        after = (int(cursor.get("sort_order") or 0), int(cursor["id"]))
+    stmt = _feed_stmt(
+        after=after,
+        excluded_character_ids=excluded_character_ids,
+        character_id=character_id,
+        adult=adult,
+    )
     stmt = stmt.limit(limit + 1)
     rows = list(await db.scalars(stmt))
     next_cursor = None
@@ -71,6 +95,47 @@ async def get_shorts(
             {"sort_order": int(rows[-1].sort_order or 0), "id": rows[-1].id}
         )
     return rows, next_cursor
+
+
+async def get_web_mixed_shorts(
+    db: AsyncSession,
+    *,
+    cursor: dict | None,
+    seed: int,
+    limit: int = 20,
+    excluded_character_ids: set[int] | None = None,
+    adult: bool = False,
+) -> tuple[list[Shorts], str | None]:
+    """웹 전체 피드 한 장 — 유료 편을 무료 편 3~4개마다 하나씩 끼운다(`interleave`).
+
+    `cursor` 가 예전 모양(웹이 배포 직전에 받아 둔 것)이면 처음부터 섞는다 — 받아 둔 장과
+    겹칠 수 있지만 클라이언트가 같은 id 를 거른다(`appendUniqueShorts`).
+    """
+    state = (
+        MixState.from_cursor(cursor) if is_mix_cursor(cursor) else MixState.start(seed)
+    )
+    common = {
+        "excluded_character_ids": excluded_character_ids,
+        "character_id": None,
+        "adult": adult,
+    }
+    free = list(
+        await db.scalars(
+            _feed_stmt(
+                after=state.free_after, exclude_access_tier=ContentAccessTier.PAID, **common
+            ).limit(limit + 1)
+        )
+    )
+    paid = list(
+        await db.scalars(
+            _feed_stmt(
+                after=state.paid_after, access_tier=ContentAccessTier.PAID, **common
+            ).limit(limit + 1)
+        )
+    )
+    page = interleave(free, paid, state, limit)
+    next_cursor = encode_cursor(page.next_state.to_cursor()) if page.next_state else None
+    return page.rows, next_cursor
 
 
 async def shorts_video_urls(db: AsyncSession, media_ids: list[int]) -> dict[int, str]:

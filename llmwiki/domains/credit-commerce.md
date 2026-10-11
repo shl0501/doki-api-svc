@@ -183,6 +183,10 @@ migration 100 은 상품 네 줄(id 101~104), 꺼진 스위치, 보너스 수량
   해금·구매 요청도 `expected_credit_price: 0` 이어야 하고, 옛 가격을 보내면 `409 PRICE_CHANGED`
   (`credit_price: 0`)다.
 - "너에게만" 글은 웹에서 여자친구 단계를 묻지 않는다 — 구매(쇼츠 권한) 하나로 열린다.
+- 웹 전체 숏츠 피드(`GET /api/v1/shorts`, `character_id` 없음)는 유료 편(`access_tier=paid`)을 무료 편
+  3~4개마다 하나씩 끼운다(`app/services/shorts/interleave.py`). 두 흐름을 따로 정렬해 읽고, 간격은
+  회원·한국 날짜 시드로 정하며 시드와 두 흐름의 위치를 커서(`{"m": 1, ...}`)에 싣는다. 무료가 끝나면
+  남은 유료를 끝에 붙인다. 앱과 캐릭터별 목록은 예전 순서(`sort_order DESC, id DESC`) 그대로다.
 - 웹은 통화 밖 글 채팅을 받지 않는다: `messages:stream`·옛 `/messages` 가 진행 중인 통화가 없으면
   `403 {"code": "TEXT_CHAT_DISABLED"}`. 통화 중 입력한 글은 받는다. 오프닝(`opening:stream`)은 막지 않는다.
 - 회원별 하루 상한(한국 자정 기준, `app_config` 공개 행, migration 124):

@@ -12,9 +12,12 @@ from app.services.pricing import viewer_pays_nothing
 from app.services.media.blur import blurred_thumb_urls
 from app.services.member import guest_limits
 from app.services.character.profile_photo import profile_photo_urls
+from app.services.client_platform import client_is_web
 from app.services.common.cursor import decode_cursor
+from app.services.shorts.interleave import mix_seed
 from app.services.shorts import (
     get_shorts,
+    get_web_mixed_shorts,
     like_shorts,
     liked_shorts_ids,
     shorts_dimensions,
@@ -58,14 +61,26 @@ async def list_shorts(
     # 시청 제한(세 편)은 앱이 센다 — 펼쳐서 본 편만 세고 네 번째에 가입을 청한다
     # (iOS `GuestShortsGate`, 같은 값 3). 목록을 보여 주는 것과 보게 해 주는 것은 다르다.
     guest = await guest_limits.is_guest(db, member_id)
-    rows, next_cursor = await get_shorts(
-        db,
-        cursor=decoded,
-        limit=limit,
-        excluded_character_ids=blocked,
-        character_id=character_id,
-        adult=viewer_lists_adult(),
-    )
+    if client_is_web() and character_id is None:
+        # 웹 전체 피드는 유료 편을 무료 3~4편마다 하나씩 끼운다(`shorts.interleave`).
+        # 앱과 프로필의 캐릭터별 목록은 예전 순서 그대로다.
+        rows, next_cursor = await get_web_mixed_shorts(
+            db,
+            cursor=decoded,
+            seed=mix_seed(member_id),
+            limit=limit,
+            excluded_character_ids=blocked,
+            adult=viewer_lists_adult(),
+        )
+    else:
+        rows, next_cursor = await get_shorts(
+            db,
+            cursor=decoded,
+            limit=limit,
+            excluded_character_ids=blocked,
+            character_id=character_id,
+            adult=viewer_lists_adult(),
+        )
     liked = await liked_shorts_ids(db, member_id, [s.id for s in rows]) if member_id else set()
     media_ids = [s.media_id for s in rows]
     urls = await shorts_video_urls(db, media_ids)
