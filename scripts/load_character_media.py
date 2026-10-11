@@ -51,6 +51,7 @@ ENTRIES: list[tuple[str, str, int | None, str]] = [
     ("윤서린", ProfileUsage.PROFILE_PHOTO, None, "yoon-seorin-e663a82e133b3cb8143208ac6dd505d5"),
     # 2026-10-10 사용자 지정 1단계 사진으로 만든 1단계 프로필 영상(단계 미리보기, 6초).
     ("윤서린", ProfileUsage.STAGE_PREVIEW, 1, "yoon-seorin-14b6f509f76c3e0db58ac8da28c8b2f0"),
+    ("윤서린", ProfileUsage.STAGE_PREVIEW, 2, "yoon-seorin-b4af44e91dff57a206283332c92a03b5"),
     # 남규리(구 윤채린, 2026-10-05): 팬사인회 장면. 사용자가 1단계 영상이자 대표 영상으로 지정했다.
     ("남규리", ProfileUsage.EXPLORE_VIDEO, None, "9-899ad235df9b3c43548149e0bef048b6"),
     ("남규리", ProfileUsage.STAGE_PREVIEW, 1, "9-899ad235df9b3c43548149e0bef048b6"),
