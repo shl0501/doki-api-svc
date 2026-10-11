@@ -65,11 +65,11 @@ def test_profile_photo_and_registration_are_repeatable(migration_db, monkeypatch
     monkeypatch.setattr(s3, "put_bytes", lambda **kw: uploads.append(kw))
     for _ in range(2):
         assert load_character_media.main([]) == 0
-    # 대표 사진 1장 + 1·2단계 미리보기 영상(original·standard) 4개. 두 번 돌려도 다시 올리지 않는다.
-    assert len(uploads) == 5
-    assert sorted(u["content_type"] for u in uploads) == ["image/png"] + ["video/mp4"] * 4
+    # 대표 사진 1장 + 1·2·3단계 미리보기 영상(original·standard) 6개. 두 번 돌려도 다시 올리지 않는다.
+    assert len(uploads) == 7
+    assert sorted(u["content_type"] for u in uploads) == ["image/png"] + ["video/mp4"] * 6
     previews = _rows(migration_db, f"SELECT cm.usage_type FROM character_media cm WHERE cm.character_id={character['id']} AND cm.usage_type='stage_preview'")
-    assert len(previews) == 2
+    assert len(previews) == 3
     uploads = [u for u in uploads if u["content_type"] == "image/png"]
     assert md5(uploads[0]["content"]).hexdigest() == PHOTO_MD5
     assert uploads[0]["key"].startswith(f'api-svc/public/characters/{character["id"]}/')
