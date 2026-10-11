@@ -50,6 +50,8 @@ jobs:
     command: ["python", "-m", "scripts.set_profile_photos"]
   # 캐릭터 탐색 대표 영상·단계 미리보기 영상. data/character_media_uploads 의 영상을 S3 에
   # 올리고(내용 해시 키) character_media 자리를 만들거나 다시 가리킨다. 멱등.
+  # 끝에서 축소본이 없는 대표 사진의 thumb 변형을 만든다(scripts.build_profile_thumbs, 멱등·실패는
+  # 경고만). 대표 사진을 얹는 잡(profile-photos·이 잡) 뒤여야 해서 이 잡에 붙였다.
   - name: character-media
     command: ["python", "-m", "scripts.load_character_media"]
 roles:

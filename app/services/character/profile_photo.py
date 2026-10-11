@@ -15,11 +15,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.character.character_media import CharacterMedia, ProfileUsage
 from app.models.media.file_store import FileStore
 from app.models.media.media import Media
+from app.services.media.thumbs import THUMB
 from app.services.storage import s3 as storage
 
 ORIGINAL = "original"
-# 목록·아바타용 축소본(JPEG). 원본은 2MB 대라 40pt 아바타에 쓰기엔 과하다.
-THUMB = "thumb"
+# 목록·아바타용 축소본(JPEG)은 `THUMB` 변형이다. 원본은 2MB 대라 40pt 아바타에 쓰기엔 과하다.
+# 축소본은 배포 잡(character-media 끝의 scripts.build_profile_thumbs)이 만든다.
 
 
 async def profile_photo_urls(

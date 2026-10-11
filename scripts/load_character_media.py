@@ -22,6 +22,9 @@
 그림을 가리키게 바꾼다. 여러 행이 있으면 전부 같은 그림으로 맞춘다(대표 사진 잡과 같은 규칙).
 그 환경에 캐릭터나 단계가 없으면 건너뛴다(올리지도 않는다). 되돌리려면 줄을 지우는 게 아니라 예전 키로 바꾼다.
 
+끝으로 축소본이 없는 대표 사진의 `thumb` 변형을 만든다(`scripts.build_profile_thumbs`). 대표 사진을
+얹는 잡(profile-photos·이 잡) 뒤여야 하므로 여기 붙였다. 실패해도 이 잡은 성공으로 끝난다.
+
 실행:
   uv run python -m scripts.load_character_media [--dry-run]
 """
@@ -189,6 +192,12 @@ def main(argv: list[str] | None = None) -> int:
                     character_id=character_id, media_id=media_id, usage_type=usage,
                     character_stage_id=stage_id, content_order=stage_no if stage_no is not None else 0,
                 ))
+
+    # 대표 사진을 얹는 잡(profile-photos·이 잡) 뒤라 여기서 축소본을 채운다. 위 트랜잭션이 커밋된
+    # 뒤에 따로 돈다 — 축소본이 실패해도 자리 연결은 남고, 배포도 막지 않는다(경고만).
+    from scripts import build_profile_thumbs
+
+    build_profile_thumbs.build(engine, dry_run=args.dry_run)
     return 0
 
 

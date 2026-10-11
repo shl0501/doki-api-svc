@@ -14,6 +14,7 @@ from app.services.common.cursor import encode_cursor
 from app.services.content_access import audience_filter
 from app.services.character.profile_tags import tags_by_character
 from app.services.media.tags import tags_for_media_ids
+from app.services.media.thumbs import thumb_urls
 from app.models.member.content_locale import DEFAULT_CONTENT_LOCALE
 
 
@@ -108,6 +109,8 @@ async def list_explore(
     char_ids = [c.id for c in characters]
     videos = await _media_key_map(db, char_ids, ProfileUsage.EXPLORE_VIDEO)
     photos = await _media_key_map(db, char_ids, ProfileUsage.PROFILE_PHOTO)
+    # 카드에는 축소본을 깐다. 원본(profile_photo_url)은 2MB PNG 라 웹 첫 화면이 느렸다.
+    photo_thumbs = await thumb_urls(db, [m for _, m in photos.values()])
     video_media_ids = [m for _, m in videos.values()]
     tag_map = await tags_for_media_ids(db, video_media_ids)
     # 태그는 프로필 카드(요청 언어 → 한국어)가 먼저다. 카드에 없을 때만 영상 태그를 쓴다.
@@ -117,7 +120,8 @@ async def list_explore(
     cards: list[dict] = []
     for c in characters:
         vkey, vmedia = videos.get(c.id, (None, None))
-        pkey, _ = photos.get(c.id, (None, None))
+        pkey, pmedia = photos.get(c.id, (None, None))
+        photo_url = storage.media_url(pkey) if pkey else None
         cards.append(
             {
                 "id": c.id,
@@ -134,7 +138,11 @@ async def list_explore(
                 "call_enabled": c.call_enabled,
                 "audience_rating": c.audience_rating,
                 "profile_video_url": storage.media_url(vkey) if vkey else None,
-                "profile_photo_url": storage.media_url(pkey) if pkey else None,
+                "profile_photo_url": photo_url,
+                # 축소본이 아직 없으면 원본으로 폴백한다. 사진이 없으면 null.
+                "profile_photo_thumbnail_url": photo_thumbs.get(pmedia, photo_url)
+                if pmedia is not None
+                else photo_url,
                 "variants": variant_map.get(vmedia, {}) if vmedia is not None else {},
                 "tags": card_tags.get(c.id)
                 or (tag_map.get(vmedia, []) if vmedia is not None else []),

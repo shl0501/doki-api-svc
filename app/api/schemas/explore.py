@@ -26,6 +26,9 @@ class ExploreCharacter(BaseModel):
     profile_video_url: Optional[str] = None
     # 기본 프로필 사진(profile_photo)의 CDN URL. 영상 로딩 전 포스터 등으로 사용 가능.
     profile_photo_url: Optional[str] = None
+    # 카드·목록용 축소본(짧은 변 512px JPEG, 수십~백 KB). 축소본이 아직 없으면 원본과 같은 값,
+    # 사진이 없으면 null. 원본(profile_photo_url)의 의미는 바꾸지 않는다 — 앱이 포스터로 크게 쓴다.
+    profile_photo_thumbnail_url: Optional[str] = None
     # 프로필 영상의 화질 변형 {이름: URL}. 회선에 따라 클라이언트가 고른다.
     # original 이 기본이고, 느린 회선에서 standard 로 떨어진다.
     variants: dict[str, str] = {}

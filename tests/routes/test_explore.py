@@ -1,3 +1,5 @@
+from sqlalchemy import select
+
 from app.models.character.character import Character
 from app.models.character.character_media import CharacterMedia
 from app.models.character.character_profile_card import CharacterProfileCard
@@ -52,6 +54,30 @@ async def test_explore_returns_only_characters_with_explore_video(client, db):
     assert "vid1" in card["profile_video_url"]
     assert "pic1" in card["profile_photo_url"]
     assert set(card["tags"]) == {"청순", "흑발"}
+
+
+async def test_explore_card_photo_thumbnail_prefers_thumb_and_falls_back_to_original(client, db):
+    """카드용 축소본: thumb 변형이 있으면 그것, 없으면 원본, 사진이 없으면 null.
+    원본(profile_photo_url)은 그대로 원본이다 — 앱이 포스터로 크게 쓴다."""
+    await _make_explore_char(db, 1, "WithThumb", photo=True)
+    await _make_explore_char(db, 2, "NoThumb", photo=True)
+    await _make_explore_char(db, 3, "NoPhoto")
+    photo_media = await db.scalar(
+        select(CharacterMedia.media_id).where(
+            CharacterMedia.character_id == 1, CharacterMedia.usage_type == "profile_photo"
+        )
+    )
+    db.add(FileStore(media_id=photo_media, variant_type="thumb",
+                     key="api-svc/characters/1/profile/pic1/thumb.jpg", size_byte=1))
+    await db.flush()
+
+    cards = {c["id"]: c for c in (await client.get("/api/v1/explore")).json()["characters"]}
+    assert cards[1]["profile_photo_url"].endswith("pic1/original.png")
+    assert cards[1]["profile_photo_thumbnail_url"].endswith("pic1/thumb.jpg")
+    assert cards[2]["profile_photo_thumbnail_url"] == cards[2]["profile_photo_url"]
+    assert cards[2]["profile_photo_url"].endswith("pic2/original.png")
+    assert cards[3]["profile_photo_url"] is None
+    assert cards[3]["profile_photo_thumbnail_url"] is None
 
 
 async def test_explore_paginates(client, db):
