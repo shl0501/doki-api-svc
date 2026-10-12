@@ -29,6 +29,8 @@ def test_explore_and_stage_preview_are_created_and_repeatable(migration_db, monk
         return key
 
     monkeypatch.setattr(s3, "put_bytes", put)
+    # 규리의 다른 자리(성공·실패 영상 등)는 이 시험의 관심사가 아니다 — 대표·1단계 영상 폴더만 남긴다
+    monkeypatch.setattr(job, "ENTRIES", [e for e in job.ENTRIES if e[3] == "9-899ad235df9b3c43548149e0bef048b6"])
 
     for _ in range(2):
         assert job.main([]) == 0

@@ -63,6 +63,17 @@ ENTRIES: list[tuple[str, str, int | None, str]] = [
     ("남규리", ProfileUsage.STAGE_PREVIEW, 2, "9-67757b74436c7a311c91fbb3f6ed1100"),
     # 2026-10-05 사용자 지정: 3단계 프로필 영상.
     ("남규리", ProfileUsage.STAGE_PREVIEW, 3, "9-b2a29095c1103a09bbb8fb88ae743c12"),
+    # 2026-10-12 사용자 지정: 1~3단계 미션 결말 영상(성공·실패, 6초). Grok 로 단계 사진에서 만든 코믹 연출.
+    ("남규리", ProfileUsage.STAGE_SUCCESS, 1, "yoon-chaerin-986624833134872be235a897d44f6ba1"),
+    ("남규리", ProfileUsage.STAGE_FAIL, 1, "yoon-chaerin-11c198d3ac71ab407fc369daee294c31"),
+    ("남규리", ProfileUsage.STAGE_SUCCESS, 2, "yoon-chaerin-d08b3f401a34edfd4335ce901b0effb3"),
+    ("남규리", ProfileUsage.STAGE_FAIL, 2, "yoon-chaerin-230752508b69e21dbd50e0f38e71382f"),
+    ("남규리", ProfileUsage.STAGE_SUCCESS, 3, "yoon-chaerin-7fbae0b28b8467a2b603c8587539211a"),
+    ("남규리", ProfileUsage.STAGE_FAIL, 3, "yoon-chaerin-ab9839ebd5177ed6d46dac7c93243d6d"),
+    # 2026-10-12 사용자 지정: 1~3단계 대표 사진 — 통화 영상 참조로 쓴 단계별 미소 사진.
+    ("남규리", ProfileUsage.STAGE_PHOTO, 1, "yoon-chaerin-1cc63f37701a59cd1514efc4a789b43b"),
+    ("남규리", ProfileUsage.STAGE_PHOTO, 2, "yoon-chaerin-6323bb544413261862d6211283665de9"),
+    ("남규리", ProfileUsage.STAGE_PHOTO, 3, "yoon-chaerin-2ce0980256248c5479ec40df87692157"),
     # 2026-10-05 사용자 교체: 탐색(스와이프) 대표 영상. 6초 카페 장면들이다.
     ("이서연", ProfileUsage.EXPLORE_VIDEO, None, "2-d593f93d30323a5e6b6fbd5ac71b2b06"),
     ("이하은", ProfileUsage.EXPLORE_VIDEO, None, "5-7f0391b2c315834003ed7c8820ecfaba"),
@@ -88,6 +99,8 @@ ENTRIES: list[tuple[str, str, int | None, str]] = [
     ("한지우", ProfileUsage.STAGE_FAIL, 2, "han-jiwoo-d5e8ddbe3be35c90bc9b099650a338d8"),
     # 2026-10-08 사용자 지정 사진으로 만든 1단계 프로필 영상(단계 미리보기, 6초).
     ("한지우", ProfileUsage.STAGE_PREVIEW, 1, "han-jiwoo-9d138292a0d86d84035e6a19a1c9cc24"),
+    # 2026-10-12: 2단계 프로필 영상(스트레칭 존, 10/8 생성분). 통화 영상 2단계 세트와 함께 올린다.
+    ("한지우", ProfileUsage.STAGE_PREVIEW, 2, "han-jiwoo-a681dd40cb7c03c6e6f9900dc0d87416"),
     ("한지우", ProfileUsage.STAGE_PREVIEW, 3, "han-jiwoo-fe29c5d7c147c8be33d02b5ba4b5c896"),
     # 2026-10-06 사용자 지정: 1~3단계 프로필 영상(단계 미리보기).
     ("강하린", ProfileUsage.STAGE_PREVIEW, 1, "10-77e8c5a38e12d33358f04145d1bf516e"),
