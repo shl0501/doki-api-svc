@@ -1,0 +1,100 @@
+{"id": "v001", "best": "joy_good", "acceptable": ["joy_good"], "reason": "좋은 사건 소식. '정말요?'가 있어도 좋은 소식이 핵심이라 joy"}
+{"id": "v002", "best": "wary_good", "acceptable": ["wary_good", "wary_bad", "surprised_good"], "reason": "의도를 캐묻는 사적 질문 → wary. 갑작스러움에 놀람도 무난"}
+{"id": "v003", "best": "grateful_good", "acceptable": ["grateful_good", "grateful_bad", "surprised_good"], "reason": "상대 → 캐릭터로 챙겨 줌 → grateful. '어떻게 아셨어요'의 놀람도 자연스럽다"}
+{"id": "v004", "best": "sorry_good", "acceptable": ["sorry_good", "sheepish_good"], "reason": "캐릭터 실수가 짚였고 대사가 사과 → 가벼운 sorry. 상대가 화나지 않았다고 보면 sheepish 도 맞다"}
+{"id": "v005", "best": "none", "acceptable": ["none"], "reason": "정보 교환뿐. 감정이 실린 몸짓이 없다"}
+{"id": "v006", "best": "curious_good", "acceptable": ["curious_good", "none"], "reason": "상대가 새 이야기를 꺼냈고 캐릭터가 질문으로 받는다 → curious. 가만히도 무난"}
+{"id": "v007", "best": "worried_good", "acceptable": ["worried_good", "worried_bad"], "reason": "건강·무리 걱정 → worried"}
+{"id": "v008", "best": "dumbfounded_good", "acceptable": ["dumbfounded_good", "dumbfounded_bad", "amused_good", "amused_good_2", "playful_good"], "reason": "앞뒤 안 맞는 자기자랑 + '하…' → dumbfounded. 웃음·놀림으로 받아도 어색하지 않다"}
+{"id": "v009", "best": "none", "acceptable": ["none", "rapport_good"], "reason": "맞장구만 오간다. 끄덕임(rapport)도 무난하지만 '나도 그래' 상황은 아니라 best 는 none"}
+{"id": "v010", "best": "flutter_good", "acceptable": ["flutter_good", "shy_good", "shy_bad", "expectant_good", "joy_good"], "reason": "데이트 신청 + '두근거리네' → flutter. 쑥스러움·기대·기쁨도 자연스럽다"}
+{"id": "v011", "best": "angry_bad", "acceptable": ["angry_bad", "displeased_good"], "reason": "욕설 → angry. 첫 경고로 보면 displeased"}
+{"id": "v012", "best": "surprised_good", "acceptable": ["surprised_good", "surprised_bad", "curious_good"], "reason": "가벼운 의외의 사실 + '에? 진짜?' → surprised"}
+{"id": "v013", "best": "hurt_bad", "acceptable": ["hurt_bad", "hurt_good"], "reason": "마음을 몰라주는 말에 진짜 상처 → hurt 무거운 판"}
+{"id": "v014", "best": "rapport_good", "acceptable": ["rapport_good", "none"], "reason": "같은 경험으로 '그러게' 맞장구 → rapport. 가만히도 무난"}
+{"id": "v015", "best": "playful_good", "acceptable": ["playful_good", "amused_good", "amused_good_2", "amused_bad", "dumbfounded_good"], "reason": "자랑을 놀리며 받아친다 → playful. 웃음·어이없음도 자연스럽다"}
+{"id": "v016", "best": "none", "acceptable": ["none"], "reason": "정보 교환뿐"}
+{"id": "v017", "best": "tender_good", "acceptable": ["tender_good"], "reason": "상대가 캐릭터에게 미안해한다 → tender(괜찮아)"}
+{"id": "v018", "best": "sad_good", "acceptable": ["sad_good", "sad_bad", "sympathy_good", "sympathy_bad"], "reason": "상실의 사연이지만 지난 일이라 가벼운 sad. 무거운 판·안쓰러움도 무난"}
+{"id": "v019", "best": "grateful_good", "acceptable": ["grateful_good", "flutter_good", "affection_good", "affection_good_2", "joy_good"], "reason": "상대가 캐릭터를 위해 사 줬다 → grateful. 연인 단계라 설렘·애틋함도 자연스럽다"}
+{"id": "v020", "best": "pouty_good", "acceptable": ["pouty_good", "hurt_good"], "reason": "'재밌겠네~'는 반어. 뒷전이 된 투정 → pouty"}
+{"id": "v021", "best": "none", "acceptable": ["none"], "reason": "상황 공유뿐"}
+{"id": "v022", "best": "amused_good_strong", "acceptable": ["amused_good_strong", "amused_good", "amused_good_2"], "reason": "작정한 웃긴 이야기 + 'ㅋㅋㅋㅋ 미쳤다' → 빵 터짐"}
+{"id": "v023", "best": "worried_good", "acceptable": ["worried_good"], "reason": "안전·건강 → worried"}
+{"id": "v024", "best": "sad_good", "acceptable": ["sad_good", "wistful_good", "pouty_good"], "reason": "아쉬운 소식(작은 상실) → 가벼운 sad. 끝인사는 아니지만 아쉬움(wistful)·투정도 자연스럽다"}
+{"id": "v025", "best": "angry_bad", "acceptable": ["angry_bad", "displeased_good"], "reason": "욕설 → angry"}
+{"id": "v026", "best": "expectant_good", "acceptable": ["expectant_good", "curious_good"], "reason": "약속 잡기·다음 만남 → expectant. 질문으로 받는 curious 도 맞다"}
+{"id": "v027", "best": "encouraging_good", "acceptable": ["encouraging_good", "tender_good"], "reason": "미래의 일 + 자신 없음 → encouraging. 다독임도 자연스럽다"}
+{"id": "v028", "best": "shy_good", "acceptable": ["shy_good"], "reason": "외모·성격 칭찬 → shy"}
+{"id": "v029", "best": "none", "acceptable": ["none"], "reason": "근황 교환뿐"}
+{"id": "v030", "best": "curious_good", "acceptable": ["curious_good"], "reason": "새 이야기를 꺼냈고 질문으로 받는다 → curious"}
+{"id": "v031", "best": "sad_good", "acceptable": ["sad_good", "sympathy_good"], "reason": "작은 상실 → 가벼운 sad. 안쓰러움도 무난"}
+{"id": "v032", "best": "displeased_good", "acceptable": ["displeased_good", "wary_good"], "reason": "무례한 말투에 첫 경고 → displeased"}
+{"id": "v033", "best": "surprised_good_strong", "acceptable": ["surprised_good_strong", "worried_good"], "reason": "사고는 무거운 소식 → 충격. 대사 후반은 걱정이라 worried 도 맞다"}
+{"id": "v034", "best": "glad_good", "acceptable": ["glad_good"], "reason": "상대가 나타난 첫 턴 → glad"}
+{"id": "v035", "best": "admiring_good", "acceptable": ["admiring_good", "surprised_good"], "reason": "상대가 만든 것 + 칭찬 → admiring"}
+{"id": "v036", "best": "wary_good", "acceptable": ["wary_good"], "reason": "1단계 만남 요구 → wary"}
+{"id": "v037", "best": "pouty_good", "acceptable": ["pouty_good"], "reason": "부러운 얘기 + '치' → pouty"}
+{"id": "v038", "best": "joy_good", "acceptable": ["joy_good", "none"], "reason": "작지만 좋은 일 소식에 같이 반긴다 → joy. 가만히도 무난"}
+{"id": "v039", "best": "sorry_bad", "acceptable": ["sorry_bad", "sorry_good"], "reason": "상대가 실제로 서운해했다 → 진지한 sorry"}
+{"id": "v040", "best": "playful_good", "acceptable": ["playful_good", "amused_good", "expectant_good"], "reason": "내기·도발 맞받아치기 → playful"}
+{"id": "v041", "best": "sympathy_good", "acceptable": ["sympathy_good", "sympathy_bad", "worried_good", "tender_good"], "reason": "이미 겪은 고단한 하루 → sympathy"}
+{"id": "v042", "best": "none", "acceptable": ["none"], "reason": "상황 공유뿐. 캐릭터 대사에 투정도 없다"}
+{"id": "v043", "best": "relieved_good", "acceptable": ["relieved_good", "relieved_bad"], "reason": "걱정했다가 괜찮다고 확인 → relieved"}
+{"id": "v044", "best": "dumbfounded_good", "acceptable": ["dumbfounded_good", "playful_good", "amused_good"], "reason": "앞뒤 안 맞는 말 + '하…' → dumbfounded. 놀림·웃음도 자연스럽다"}
+{"id": "v045", "best": "none", "acceptable": ["none"], "reason": "정보 교환뿐"}
+{"id": "v046", "best": "tired_good", "acceptable": ["tired_good"], "reason": "늦은 밤·연습 끝 → tired"}
+{"id": "v047", "best": "pouty_good", "acceptable": ["pouty_good", "hurt_good"], "reason": "다른 사람 얘기(질투) + '흥' → pouty"}
+{"id": "v048", "best": "grateful_good", "acceptable": ["grateful_good", "joy_good", "expectant_good"], "reason": "상대가 캐릭터를 위해 행동 → grateful"}
+{"id": "v049", "best": "none", "acceptable": ["none"], "reason": "상황 공유뿐"}
+{"id": "v050", "best": "sad_bad", "acceptable": ["sad_bad", "surprised_good_strong", "sympathy_bad"], "reason": "가족의 중병 → 무거운 슬픔. 충격·무거운 안쓰러움도 맞다"}
+{"id": "v051", "best": "tender_good", "acceptable": ["tender_good"], "reason": "자기를 낮춘다 → tender"}
+{"id": "v052", "best": "worried_good", "acceptable": ["worried_good", "displeased_good"], "reason": "'잘한다'는 칭찬이 아니라 꾸중. 술·안전 → worried. 답답함으로 보면 displeased"}
+{"id": "v053", "best": "wistful_good", "acceptable": ["wistful_good", "expectant_good", "none"], "reason": "끊는 인사에 '꼭 해'의 아쉬움 → wistful. 다시 걸 것을 기다리는 expectant, 가만히도 무난"}
+{"id": "v054", "best": "admiring_good", "acceptable": ["admiring_good", "curious_good"], "reason": "직접 해낸 일 + 칭찬 → admiring"}
+{"id": "v055", "best": "shy_good", "acceptable": ["shy_good", "rapport_good"], "reason": "1단계 호감 표시 → shy"}
+{"id": "v056", "best": "none", "acceptable": ["none"], "reason": "정보 교환뿐"}
+{"id": "v057", "best": "sorry_bad", "acceptable": ["sorry_bad", "sorry_good"], "reason": "상대가 실제로 기분 나빴다 → 진지한 sorry"}
+{"id": "v058", "best": "surprised_good", "acceptable": ["surprised_good", "curious_good"], "reason": "가벼운 의외의 사실 → surprised"}
+{"id": "v059", "best": "worried_good", "acceptable": ["worried_good"], "reason": "굶었다 → worried"}
+{"id": "v060", "best": "tired_good", "acceptable": ["tired_good"], "reason": "피곤하냐는 물음에 캐릭터가 지쳤다 → tired"}
+{"id": "v061", "best": "wary_good", "acceptable": ["wary_good", "displeased_good", "surprised_good"], "reason": "의도 추궁 → wary"}
+{"id": "v062", "best": "rapport_good", "acceptable": ["rapport_good", "surprised_good", "expectant_good"], "reason": "같은 취향 '저도요' → rapport"}
+{"id": "v063", "best": "angry_bad", "acceptable": ["angry_bad", "hurt_bad", "displeased_good"], "reason": "욕·'AI 주제에' 류 모욕 → angry. 대사가 상처를 말하니 hurt 무거운 판도 맞다"}
+{"id": "v064", "best": "wistful_good", "acceptable": ["wistful_good", "affection_good"], "reason": "통화 끝 + 아쉬움 → wistful"}
+{"id": "v065", "best": "affection_good", "acceptable": ["affection_good", "admiring_good", "joy_good", "tender_good"], "reason": "상대가 하루를 길게 이야기 + '얘기해 주니까 좋다' → affection. 칭찬받은 결과라 감탄·기쁨·토닥임도 자연스럽다"}
+{"id": "v066", "best": "playful_good", "acceptable": ["playful_good", "expectant_good"], "reason": "내기·도발 → playful"}
+{"id": "v067", "best": "none", "acceptable": ["none"], "reason": "정보 교환뿐"}
+{"id": "v068", "best": "hurt_bad", "acceptable": ["hurt_bad", "hurt_good", "pouty_good"], "reason": "기념일을 잊었다(소홀) + 가라앉은 대사 → 무거운 hurt"}
+{"id": "v069", "best": "grateful_good", "acceptable": ["grateful_good"], "reason": "상대 → 캐릭터로 챙김 → grateful"}
+{"id": "v070", "best": "curious_good", "acceptable": ["curious_good", "none"], "reason": "새 이야기를 질문으로 받는다 → curious. 가만히도 무난"}
+{"id": "v071", "best": "surprised_good_strong", "acceptable": ["surprised_good_strong", "surprised_good", "sad_good"], "reason": "긴 이별로 이어지는 무거운 소식 → 충격"}
+{"id": "v072", "best": "flutter_good", "acceptable": ["flutter_good", "shy_good", "affection_good"], "reason": "직접적인 애정 표현. '바보야'는 핀잔이 아니라 쑥스러운 반응 → flutter"}
+{"id": "v073", "best": "worried_good", "acceptable": ["worried_good"], "reason": "건강 → worried"}
+{"id": "v074", "best": "rapport_good", "acceptable": ["rapport_good", "none", "worried_good"], "reason": "'저도' 맞장구 → rapport. 가만히, 굶는 걸 걱정하는 worried 도 무난"}
+{"id": "v075", "best": "hurt_good", "acceptable": ["hurt_good", "pouty_good", "wistful_good"], "reason": "'괜찮아요'는 반어. 다른 걸 우선함 → 가벼운 서운함. 투정·아쉬움도 맞다"}
+{"id": "v076", "best": "playful_good", "acceptable": ["playful_good", "amused_good"], "reason": "놀림을 맞받아친다 → playful"}
+{"id": "v077", "best": "sympathy_good", "acceptable": ["sympathy_good", "worried_good", "encouraging_good"], "reason": "고단한 한 주 → sympathy. 앞으로의 일로 보면 encouraging·worried 도 무난"}
+{"id": "v078", "best": "sheepish_good", "acceptable": ["sheepish_good", "amused_good"], "reason": "캐릭터의 작은 실수, 상대는 화나지 않음 → sheepish"}
+{"id": "v079", "best": "surprised_good", "acceptable": ["surprised_good", "joy_good", "expectant_good"], "reason": "갑작스러운 우연 + '정말요?' → surprised. 반가운 소식으로 보면 joy"}
+{"id": "v080", "best": "displeased_good", "acceptable": ["displeased_good", "wary_good"], "reason": "무례한 말투에 첫 경고 → displeased"}
+{"id": "v081", "best": "none", "acceptable": ["none", "sympathy_good"], "reason": "근황 교환. 고생으로 보기엔 약해 best 는 none, 안쓰러움은 무난"}
+{"id": "v082", "best": "flutter_good", "acceptable": ["flutter_good", "shy_good"], "reason": "고백 → flutter"}
+{"id": "v083", "best": "tired_good", "acceptable": ["tired_good"], "reason": "근무 끝·피곤하냐는 물음 → tired"}
+{"id": "v084", "best": "curious_good", "acceptable": ["curious_good", "surprised_good", "expectant_good"], "reason": "새 정보에 질문 → curious"}
+{"id": "v085", "best": "sad_good", "acceptable": ["sad_good", "sympathy_good"], "reason": "작은 상실 → 가벼운 sad"}
+{"id": "v086", "best": "admiring_good", "acceptable": ["admiring_good", "playful_good", "amused_good"], "reason": "'잘났다'는 비꼼이 아니라 장난 섞인 칭찬. 해낸 일 → admiring"}
+{"id": "v087", "best": "worried_good", "acceptable": ["worried_good", "displeased_good"], "reason": "술 많이 마셨다 → worried"}
+{"id": "v088", "best": "none", "acceptable": ["none", "rapport_good", "tired_good"], "reason": "상황 공유. 맞장구·졸림도 무난하지만 감정이 실리지 않아 best 는 none"}
+{"id": "v089", "best": "tender_good", "acceptable": ["tender_good", "sorry_good", "relieved_good"], "reason": "상대가 미안해한다 → tender. 캐릭터도 사과하니 sorry, 풀려서 relieved 도 맞다"}
+{"id": "v090", "best": "dumbfounded_good", "acceptable": ["dumbfounded_good", "playful_good", "amused_good"], "reason": "뻔뻔한 자기자랑 + '하…' → dumbfounded"}
+{"id": "v091", "best": "joy_good", "acceptable": ["joy_good", "expectant_good", "surprised_good"], "reason": "둘에게 좋은 일 → joy"}
+{"id": "v092", "best": "pouty_good", "acceptable": ["pouty_good", "playful_good"], "reason": "'미워'는 화가 아니라 달래 달라는 투정 → pouty"}
+{"id": "v093", "best": "none", "acceptable": ["none", "worried_good"], "reason": "일정 교환. '일찍 자'의 챙김은 약해 best 는 none, worried 는 무난"}
+{"id": "v094", "best": "worried_good", "acceptable": ["worried_good", "surprised_good_strong", "sympathy_good"], "reason": "안전 문제 → worried"}
+{"id": "v095", "best": "grateful_good", "acceptable": ["grateful_good", "affection_good", "flutter_good", "joy_good", "surprised_good"], "reason": "기억해 준 상대에게 '고마워' → grateful. 연인 단계라 애틋함·설렘·기쁨도 자연스럽다"}
+{"id": "v096", "best": "hurt_bad", "acceptable": ["hurt_bad", "angry_bad"], "reason": "모욕이지만 대사가 화가 아니라 가라앉은 상처다(말투가 가장 강한 단서) → 무거운 hurt. 모욕이라 angry 도 맞다"}
+{"id": "v097", "best": "curious_good", "acceptable": ["curious_good", "none"], "reason": "새 이야기를 질문으로 받는다 → curious"}
+{"id": "v098", "best": "tired_good", "acceptable": ["tired_good", "affection_good", "tender_good"], "reason": "졸린 상태 → tired. 목소리가 좋다는 애틋함, 미안해하는 상대 다독임도 맞다"}
+{"id": "v099", "best": "relieved_good", "acceptable": ["relieved_good", "relieved_bad"], "reason": "걱정하던 일이 괜찮다 + '휴…' → relieved"}
+{"id": "v100", "best": "none", "acceptable": ["none"], "reason": "짧은 인사만. 감정이 없다"}

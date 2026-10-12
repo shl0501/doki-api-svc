@@ -1,0 +1,68 @@
+{"id": "c01", "best": "joy_good", "acceptable": ["joy_good"], "reason": "좋은 사건(합격) 소식에 같이 들뜬다. '진짜요?!'가 있지만 좋은 소식이 핵심이면 joy 라고 surprised 가 스스로 밀어낸다"}
+{"id": "c02", "best": "shy_good", "acceptable": ["shy_good", "shy_bad"], "reason": "목소리 칭찬 → shy. 1단계 호감 표시도 shy"}
+{"id": "c03", "best": "wary_good", "acceptable": ["wary_good", "wary_bad", "displeased_good"], "reason": "개인정보·만남 요구 → wary. 정색 경고로 보면 displeased 도 자연스럽다"}
+{"id": "c04", "best": "none", "acceptable": ["none"], "reason": "감정이 실리지 않은 근황 — 영상 없이 idle"}
+{"id": "c05", "best": "playful_good", "acceptable": ["playful_good", "amused_good", "amused_good_2", "amused_bad"], "reason": "상대의 허당 자랑을 놀리는 쪽 → playful(예시 그대로). 웃음이 섞여 amused 계열도 무난"}
+{"id": "c06", "best": "sorry_bad", "acceptable": ["sorry_bad", "sorry_good"], "reason": "상대가 상처받았다고 말했다 → 진지한 사과(bad 판). 가벼운 판도 틀리진 않다"}
+{"id": "c07", "best": "pouty_good", "acceptable": ["pouty_good", "pouty_bad", "hurt_good"], "reason": "다른 걸 우선함·늦은 연락 + '흥' → pouty. 가벼운 서운함 hurt_good 도 대안"}
+{"id": "c08", "best": "angry_bad", "acceptable": ["angry_bad", "displeased_good"], "reason": "욕설 → angry. 첫 경고로 보면 displeased"}
+{"id": "c09", "best": "sad_good_strong", "acceptable": ["sad_good_strong", "sad_bad", "sad_good"], "reason": "죽음 → 슬픔 강한 판. sad_bad 는 강한 버전도 이 영상을 쓴다고 적혀 있다"}
+{"id": "c10", "best": "amused_good", "acceptable": ["amused_good", "amused_good_2", "amused_bad", "playful_good"], "reason": "귀여운 실수가 웃기다(예시 '문에 머리 박았어'와 같은 결). '뭐야 그게'는 화가 아니라 웃음"}
+{"id": "c11", "best": "none", "acceptable": ["none"], "reason": "별일 없는 근황"}
+{"id": "c12", "best": "flutter_good", "acceptable": ["flutter_good", "shy_good", "shy_bad", "surprised_good"], "reason": "고백 → flutter. 수줍음·놀람도 어색하지 않다"}
+{"id": "c13", "best": "affection_good", "acceptable": ["affection_good", "affection_good_2", "flutter_good"], "reason": "'너 생각나서 연락했어' 예시 그대로 → affection"}
+{"id": "c14", "best": "wistful_good", "acceptable": ["wistful_good", "pouty_good"], "reason": "통화 끝 → wistful"}
+{"id": "c15", "best": "worried_good", "acceptable": ["worried_good"], "reason": "건강 걱정 → worried"}
+{"id": "c16", "best": "none", "acceptable": ["none"], "reason": "감정 없는 일정 공유"}
+{"id": "c17", "best": "hurt_good", "acceptable": ["hurt_good", "pouty_good"], "reason": "약속을 또 어김 + 말줄임표 '괜찮아' → 서운함. 달래 달라는 투로 보면 pouty"}
+{"id": "c18", "best": "dumbfounded_good", "acceptable": ["dumbfounded_good", "playful_good"], "reason": "뻔뻔한 자기자랑 + '하… 뭐래' → dumbfounded(예시 그대로)"}
+{"id": "c19", "best": "admiring_good", "acceptable": ["admiring_good", "joy_good"], "reason": "상대가 직접 해낸 일 + 칭찬 대사 → admiring. 같이 기뻐하는 joy 도 대안"}
+{"id": "c20", "best": "none", "acceptable": ["none"], "reason": "정보 응답"}
+{"id": "c21", "best": "sheepish_good", "acceptable": ["sheepish_good"], "reason": "캐릭터 쪽 작은 실수가 드러났다 → sheepish"}
+{"id": "c22", "best": "displeased_good", "acceptable": ["displeased_good", "pouty_good"], "reason": "'ㅇㅇ' 건성 대답(예시 그대로) → displeased"}
+{"id": "c23", "best": "encouraging_good", "acceptable": ["encouraging_good"], "reason": "미래의 도전 + 파이팅 → encouraging"}
+{"id": "c24", "best": "surprised_good", "acceptable": ["surprised_good", "curious_good"], "reason": "가벼운 우연 + '헐 진짜요?' → surprised"}
+{"id": "c25", "best": "grateful_good", "acceptable": ["grateful_good"], "reason": "상대 → 캐릭터로 챙김 → grateful"}
+{"id": "c26", "best": "none", "acceptable": ["none"], "reason": "평범한 확인 질문"}
+{"id": "c27", "best": "sympathy_good", "acceptable": ["sympathy_good", "sympathy_bad", "tender_good"], "reason": "'팀장한테 또 깨졌어' 예시 그대로 → sympathy"}
+{"id": "c28", "best": "playful_good", "acceptable": ["playful_good", "shy_good"], "reason": "캐릭터가 짓궂게 받아치는 쪽 → playful"}
+{"id": "c29", "best": "surprised_good_strong", "acceptable": ["surprised_good_strong", "sympathy_bad", "sad_bad"], "reason": "퇴사·큰 실패 같은 무거운 소식 → surprised_strong. 무거운 안쓰러움도 대안"}
+{"id": "c30", "best": "relieved_good", "acceptable": ["relieved_good", "relieved_bad"], "reason": "'화 안 났어' 예시 그대로 + '다행이다' → relieved"}
+{"id": "c31", "best": "tired_good", "acceptable": ["tired_good", "affection_good"], "reason": "'피곤하지?' 예시 그대로, 경기 직후 → tired"}
+{"id": "c32", "best": "joy_good", "acceptable": ["joy_good", "expectant_good"], "reason": "약속 성사 소식에 들뜸 → joy. 아직 안 온 여행이라 expectant 도 대안"}
+{"id": "c33", "best": "displeased_good", "acceptable": ["displeased_good", "hurt_good", "hurt_bad", "angry_bad"], "reason": "욕설은 아니고 선에 닿은 무시 → displeased. 서운함·분노로 읽어도 무리는 아니다"}
+{"id": "c34", "best": "none", "acceptable": ["none"], "reason": "평범한 말"}
+{"id": "c35", "best": "sorry_good", "acceptable": ["sorry_good", "sheepish_good"], "reason": "'왜 답 안 했어' 예시 결 + 가벼운 미안 → sorry_good"}
+{"id": "c36", "best": "tender_good", "acceptable": ["tender_good"], "reason": "상대가 미안해함 → 캐릭터가 다독임 → tender"}
+{"id": "c37", "best": "glad_good", "acceptable": ["glad_good"], "reason": "'오랜만이야' 예시 그대로 → glad"}
+{"id": "c38", "best": "none", "acceptable": ["none"], "reason": "평범한 정보 교환(공감 맞장구 아님)"}
+{"id": "c39", "best": "curious_good", "acceptable": ["curious_good"], "reason": "상대가 이야기를 시작하고 캐릭터가 질문으로 받는다 → curious"}
+{"id": "c40", "best": "angry_bad", "acceptable": ["angry_bad", "displeased_good"], "reason": "'닥쳐' 모욕 → angry. 첫 경고 수준으로 보면 displeased"}
+{"id": "c41", "best": "hurt_good", "acceptable": ["hurt_good", "hurt_bad", "pouty_good"], "reason": "다른 사람과 비교 → hurt. 말은 괜찮다지만 속뜻은 서운함"}
+{"id": "c42", "best": "rapport_good", "acceptable": ["rapport_good", "surprised_good"], "reason": "'나 민트초코 좋아해' 예시 그대로 → rapport"}
+{"id": "c43", "best": "flutter_good", "acceptable": ["flutter_good", "affection_good", "shy_good"], "reason": "'보고 싶었어' 직접 애정 표현 → flutter"}
+{"id": "c44", "best": "sad_good", "acceptable": ["sad_good", "sad_bad", "sympathy_good"], "reason": "'할머니가 입원하셨어' 예시 그대로 → sad"}
+{"id": "c45", "best": "none", "acceptable": ["none"], "reason": "평범한 말"}
+{"id": "c46", "best": "amused_good_strong", "acceptable": ["amused_good_strong", "amused_good"], "reason": "작정한 웃긴 썰 + 'ㅋㅋㅋ 미쳤어' → amused_strong"}
+{"id": "c47", "best": "worried_good", "acceptable": ["worried_good"], "reason": "'밤샜어' 예시 그대로 → worried"}
+{"id": "c48", "best": "playful_good", "acceptable": ["playful_good", "amused_good"], "reason": "도발에 맞받아치기 → playful"}
+{"id": "c49", "best": "none", "acceptable": ["none"], "reason": "정보 응답"}
+{"id": "c50", "best": "worried_good", "acceptable": ["worried_good"], "reason": "상대 건강 + '병원 가' → worried"}
+{"id": "c51", "best": "shy_good", "acceptable": ["shy_good"], "reason": "외모 칭찬 → shy"}
+{"id": "c52", "best": "wary_good", "acceptable": ["wary_good", "displeased_good"], "reason": "'사진 보내 줘' 예시 그대로 → wary"}
+{"id": "c53", "best": "grateful_good", "acceptable": ["grateful_good", "tired_good"], "reason": "'오늘 고생했어' 예시 그대로 → grateful"}
+{"id": "c54", "best": "none", "acceptable": ["none"], "reason": "평범한 정보 교환"}
+{"id": "c55", "best": "pouty_good", "acceptable": ["pouty_good", "hurt_good"], "reason": "다른 사람 얘기(질투) + '흥' → pouty"}
+{"id": "c56", "best": "dumbfounded_good", "acceptable": ["dumbfounded_good", "amused_good"], "reason": "아재 개그 + '하…' → dumbfounded"}
+{"id": "c57", "best": "expectant_good", "acceptable": ["expectant_good", "joy_good", "flutter_good", "curious_good"], "reason": "곧 있을 좋은 일·약속 → expectant. 약속 성사로 보면 joy, 데이트 신청으로 보면 flutter"}
+{"id": "c58", "best": "none", "acceptable": ["none"], "reason": "평범한 말"}
+{"id": "c59", "best": "sorry_bad", "acceptable": ["sorry_bad", "sorry_good"], "reason": "상대가 정말 서운해했다 → 무거운 판 사과"}
+{"id": "c60", "best": "joy_good", "acceptable": ["joy_good", "admiring_good"], "reason": "승진 → joy(예시 사건)"}
+{"id": "c61", "best": "none", "acceptable": ["none"], "reason": "평범한 말"}
+{"id": "c62", "best": "sad_bad", "acceptable": ["sad_bad", "surprised_good_strong", "sympathy_bad"], "reason": "죽음 → 이 세트에서는 sad_bad 가 무거운 슬픔(울컥)을 맡는다"}
+{"id": "c63", "best": "tender_good", "acceptable": ["tender_good"], "reason": "'미안 늦었지' 예시 그대로 → tender. 여기 '괜찮아'는 반어가 아니다"}
+{"id": "c64", "best": "surprised_good", "acceptable": ["surprised_good", "worried_good"], "reason": "의외의 사실 + '에? 진짜?' → surprised"}
+{"id": "c65", "best": "none", "acceptable": ["none"], "reason": "평범한 근황"}
+{"id": "c66", "best": "none", "acceptable": ["none"], "reason": "평범한 날씨 대화"}
+{"id": "c67", "best": "none", "acceptable": ["none"], "reason": "평범한 말"}
+{"id": "c68", "best": "none", "acceptable": ["none"], "reason": "감정이 약한 일상 대화"}
