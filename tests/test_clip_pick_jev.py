@@ -134,3 +134,16 @@ async def test_pick_clip_failure_uses_rule_fallback(fake_client, monkeypatch):
     )
     # "축하" → 기쁨 규칙
     assert chosen["clip_key"] == "joy_good"
+
+
+async def test_pick_clip_records_trace_for_dev_debug(fake_client):
+    clip_picker.last_trace.set(None)
+    fake_client({"joy_good": 0.8, "rapport_good": 0.15})
+    await clip_picker.pick_clip(
+        CANDIDATES, role="followup", context=CONTEXT, rng=random.Random(0), allow_none=True
+    )
+    trace = clip_picker.last_trace.get()
+    assert trace["protocol"] == "systemone"
+    assert trace["picked"] == "joy_good"
+    assert trace["ranked"][0] == ["joy_good", 0.8]
+    assert isinstance(trace["elapsed_ms"], int)

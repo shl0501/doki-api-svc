@@ -229,6 +229,8 @@ class FollowupPickResponse(BaseModel):
     kind: str = "emotion"
     #: 고른 클립의 무드. 재생이 끝난 뒤 idle 을 이 무드로 잇는다.
     mood: str | None = None
+    #: dev 전용 판단 근거(모델·순위·확률·걸린 시간). 운영(APP_ENV=prod) 응답에는 없다.
+    pick_debug: dict | None = None
 
 
 class PlaybackPlanItem(BaseModel):

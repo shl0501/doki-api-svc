@@ -12,6 +12,7 @@ from app.api.deps import (
     get_required_member_id,
 )
 from app.api.content_access import require_character
+from app.config import get_settings
 from app.api.content_locale import resolve_content_locale
 from app.api.schemas.action import (
     CharacterActionItem,
@@ -580,6 +581,7 @@ async def pick_followup_clip(
     # 반복 회피는 그 순위 위에서 규칙이 판단한다 — 1위가 압도적이면 반복도 허용한다.
     # All context is detached now; release the checkout before provider admission.
     await db.commit()
+    clip_picker.last_trace.set(None)
     chosen = await pick_clip(
         pool,
         role="followup",
@@ -609,16 +611,21 @@ async def pick_followup_clip(
         },
     )
 
+    # dev 에서는 판단 근거를 응답에 싣는다 — 브라우저 네트워크 탭에서 어떤 모델이 어떤
+    # 확률로 골랐는지 바로 본다. 운영에는 싣지 않는다(내부 판단을 앱에 드러낼 이유가 없다).
+    pick_debug = clip_picker.last_trace.get() if get_settings().app_env != "prod" else None
+
     if chosen is not None:
         return FollowupPickResponse(
             clip=PlaybackClip(**{k: chosen.get(k) for k in ("clip_key", "url", "reverse_url", "title", "mood")}),
             kind="emotion",
             mood=chosen.get("mood"),
+            pick_debug=pick_debug,
         )
 
     # 감정이 안 잡히는 평범한 말 — 행동 없이 둔다. 앱은 빈 응답이면 대기 영상을
     # 그대로 이어 간다.
-    return FollowupPickResponse(clip=None, kind="none", mood=None)
+    return FollowupPickResponse(clip=None, kind="none", mood=None, pick_debug=pick_debug)
 
 
 @router.get("/characters/{character_id}/special-clips")

@@ -16,6 +16,7 @@ ADR-0012 가 트리거 매칭을 버린 이유는 "상황 태그와 클립 트�
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import logging
 import random
 import re
@@ -38,6 +39,17 @@ logger = logging.getLogger(__name__)
 #: AI 가 내린 결정만 모아 두는 자리. `dokilabs.ai` 로 걸러 보면 어떤 판단들이
 #: 화면에 나갔는지 한눈에 따라갈 수 있다.
 decision = logging.getLogger("dokilabs.ai")
+
+#: 이 요청에서 방금 내린 판단 — 어떤 모델이, 어떤 순위·확률로, 몇 ms 만에 골랐나.
+#: 라우트가 dev 응답에 실어 브라우저에서 바로 볼 수 있게 한다(운영 응답에는 싣지 않는다).
+#: 로그(CloudWatch)를 볼 수 없는 자리에서도 "정말 jev 가 골랐나"를 확인하려고 둔다.
+last_trace: contextvars.ContextVar[dict[str, Any] | None] = contextvars.ContextVar(
+    "clip_pick_last_trace", default=None
+)
+
+
+def _model_label(client: Any) -> str:
+    return str(getattr(client, "model", "") or "")
 
 
 @lru_cache
@@ -357,6 +369,12 @@ async def pick_clip(
             )
     except Exception as exc:  # 타임아웃·공급자 오류 — 강한 감정만 안전하게 복구한다
         logger.warning("clip_pick.failed role=%s error=%s", role, type(exc).__name__)
+        last_trace.set({
+            "model": _model_label(client),
+            "protocol": "systemone" if is_choice else "chat",
+            "failed": type(exc).__name__,
+            "elapsed_ms": round((time.perf_counter() - started) * 1000),
+        })
         if allow_none:
             recovered = _failure_fallback(candidates, context)
             if recovered is not None:
@@ -402,6 +420,13 @@ async def pick_clip(
         clean.append((key, score))
     ranked = clean or [(fb_key, 0.0)]
     picked = _apply_rules(ranked, recent=recent, banned=banned)
+    last_trace.set({
+        "model": _model_label(client),
+        "protocol": "systemone" if is_choice else "chat",
+        "ranked": [[k, round(float(sc), 4)] for k, sc in ranked],
+        "picked": picked,
+        "elapsed_ms": round(elapsed_ms),
+    })
 
     if allow_none and picked.lower() in ("none", "없음"):
         decision.info(
