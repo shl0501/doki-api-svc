@@ -397,7 +397,9 @@ class Settings(BaseSettings):
     morning_call_poll_seconds: float = Field(default=1.0, gt=0, allow_inf_nan=False)
     morning_call_batch_size: int = Field(default=500, ge=1, le=1000)
     morning_call_delivery_concurrency: int = Field(default=8, ge=1, le=64)
-    morning_call_expiry_seconds: int = Field(default=120, ge=30, le=600)
+    # 울리기 시작해서 받을 수 있는 시간. 지나면 회차가 만료되고 부재중 알림이 간다.
+    # 전화처럼 30초만 울린다(2026-10-12, 2분 → 30초).
+    morning_call_expiry_seconds: int = Field(default=30, ge=30, le=600)
     morning_call_lease_seconds: int = Field(default=60, ge=30, le=300)
     morning_call_max_attempts: int = Field(default=6, ge=1, le=20)
     # 비어 있으면 메일 outbox는 안전하게 PENDING으로 남고 성공 처리하지 않는다.

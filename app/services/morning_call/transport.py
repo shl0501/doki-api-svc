@@ -106,6 +106,35 @@ class FCMSender:
 
         return await self._deliver(expires_at, build)
 
+    async def send_missed(self, *, token, title, body, data, expires_at):
+        """부재중 알림. 소리 없이 알림 센터에 남긴다.
+
+        iOS 는 같은 푸시로 앱을 깨워(content-available) 아직 울리는 기기 알람을 멈추게 한다.
+        Android 는 data message 로 받아 앱이 울리던 알림을 걷고 부재중 알림을 띄운다.
+        """
+
+        def build(remaining):
+            payload = push_send._build_message(token, title=title, body=body, data=data)
+            message = payload["message"]
+            alert = message.pop("notification")
+            message["android"] = {"priority": "high", "ttl": f"{remaining}s"}
+            message["webpush"] = {"headers": {"TTL": str(remaining)}, "notification": alert}
+            aps = message["apns"]["payload"]["aps"]
+            aps["alert"] = alert
+            aps.pop("sound", None)
+            aps["content-available"] = 1
+            aps["category"] = "MORNING_CALL_MISSED"
+            message["apns"]["headers"] = {
+                "apns-push-type": "alert",
+                "apns-priority": "10",
+                "apns-expiration": str(int(expires_at.timestamp())),
+                # 울리던 회차 알림을 같은 자리에서 부재중으로 바꾼다.
+                "apns-collapse-id": f"morning-call-{data['occurrence_id']}",
+            }
+            return payload
+
+        return await self._deliver(expires_at, build)
+
     async def _deliver(self, expires_at, build):
         credentials = push_send._credentials()
         if credentials is None:

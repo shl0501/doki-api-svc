@@ -18,6 +18,7 @@ applies_to:
   - "app/morning_call_worker.py"
   - "alembic/versions/101_morning_call.py"
   - "app/services/morning_call/device_alarms.py"
+  - "app/services/morning_call/missed.py"
   - "alembic/versions/136_device_morning_call_alarms.py"
 source_refs:
   - kind: "raw"
@@ -52,7 +53,7 @@ updated_at: "2026-10-12"
 ## Initial Product Policy
 
 활성 회원의 여자친구 단계 캐릭터를 대상으로 무료 예약을 제공한다. 과금은 연결하지 않는다.
-기본 유효 기간은 120초이며 기간이 지난 회차는 장애 복구 후 발송하지 않는다. 누락된 모든
+기본 유효 기간은 30초이며(2026-10-12, 120초에서 줄임) 기간이 지난 회차는 장애 복구 후 발송하지 않는다. 누락된 모든
 과거 회차를 만들지 않고 다음 미래 예약으로 이동한다. 서머타임 gap은 건너뛰고 fold는 첫
 시각만 사용한다. 앱이 시간대를 갱신하기 전까지 저장된 시간대를 유지한다.
 
@@ -91,6 +92,15 @@ iOS, 구버전 앱)와 버전이 어긋난 기기는 이전처럼 소리 푸시�
 만든다. 발송기는 content-available background 푸시를 보내 앱이 알람을 다시 맞추게 한다. iOS가
 앱을 깨우는 것은 보장되지 않으므로 최선 노력이며, 앱은 다시 앞으로 올 때도 목록을 맞춘다.
 더 새 버전이 생긴 동기화 작업은 `SUPERSEDED`로 버린다.
+
+### Missed Call Notice
+
+회차가 유효 기간 안에 수락·거절되지 않아 `expired`가 되면, 스케줄러가 같은 트랜잭션에서
+그 회차 푸시가 접수(`SENT`)된 기기마다 `morning_call.missed` Outbox를 만든다. 울린 적 없는
+기기에는 부재중을 보내지 않는다. 발송기는 소리 없는 알림을 보낸다. Android는 data message
+(`type: morning_call_missed`, 제목·본문 포함)로 받아 앱이 울리던 알림을 걷고 부재중 알림을 띄운다.
+iOS는 같은 `apns-collapse-id`로 울리던 회차 알림을 바꾸고 `content-available`로 앱을 깨워 기기 알람을
+멈추게 한다(최선 노력). 부재중 작업은 12시간 안에 못 보내면 버리고, 결과 처리는 동기화 푸시와 같다.
 
 자동 테스트는 사업자 요청을 대체하므로 실제 기기에서 울렸다는 증거가 아니다. 실제 수신은
 FCM/APNs 설정, 워커 운영, 새 iOS 빌드 설치 후 별도 검증한다.

@@ -8,6 +8,7 @@ from app.models import MemberDevice, OutboxEvent
 from app.models.morning_call import MorningCallOccurrence as Occurrence
 from app.models.morning_call import MorningCallSchedule as Schedule
 from app.services.morning_call.device_alarms import token_hash  # noqa: F401 (기존 import 경로 유지)
+from app.services.morning_call.missed import enqueue_missed
 from app.services.morning_call.service import require_eligible
 from app.services.morning_call.timing import database_now, next_fire, utc
 
@@ -107,5 +108,7 @@ async def schedule_due(db, settings):
     )
     for occurrence in expired:
         occurrence.status = "expired"
+        # 울렸는데 받지 않았다 — 울린 기기마다 부재중 알림을 남긴다.
+        await enqueue_missed(db, occurrence, now, ring_event_type=EVENT_TYPE)
     await db.flush()
     return len(rows) + len(expired)

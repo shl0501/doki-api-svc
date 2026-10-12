@@ -13,6 +13,7 @@ from app.models.morning_call import MorningCallOccurrence as Occurrence
 from app.models.morning_call import MorningCallSchedule as Schedule
 from app.services.common.db_work_budget import db_work_session
 from app.services.morning_call.device_alarms import SYNC_EVENT_TYPE, is_quiet
+from app.services.morning_call.missed import MISSED_EVENT_TYPE, prepare_missed
 from app.services.morning_call.scheduler import EVENT_TYPE, token_hash
 from app.services.morning_call.service import actionable, require_eligible
 from app.services.morning_call.timing import database_now, utc
@@ -24,7 +25,7 @@ logger = logging.getLogger(__name__)
 @dataclass(frozen=True)
 class Claim:
     id: int
-    #: 회차 푸시면 회차 id, 알람 동기화 푸시면 예약 id(outbox `aggregate_id`).
+    #: 회차·부재중 푸시면 회차 id, 알람 동기화 푸시면 예약 id(outbox `aggregate_id`).
     occurrence_id: int
     token: UUID
     event_type: str = EVENT_TYPE
@@ -35,7 +36,7 @@ async def claim_due(db, settings):
     row = await db.scalar(
         select(OutboxEvent)
         .where(
-            OutboxEvent.event_type.in_((EVENT_TYPE, SYNC_EVENT_TYPE)),
+            OutboxEvent.event_type.in_((EVENT_TYPE, SYNC_EVENT_TYPE, MISSED_EVENT_TYPE)),
             or_(
                 (OutboxEvent.status == "PENDING") & (OutboxEvent.available_at <= now),
                 (OutboxEvent.status == "PROCESSING")
@@ -236,7 +237,7 @@ async def prepare_sync(db, claim, settings):
 
 
 async def finish_sync(db, claim, result, settings):
-    """동기화 푸시 결과. 회차·토큰은 건드리지 않는다(죽은 토큰 정리는 회차 푸시가 한다)."""
+    """동기화·부재중 푸시 결과. 회차·토큰은 건드리지 않는다(죽은 토큰 정리는 회차 푸시가 한다)."""
     row = await db.scalar(
         select(OutboxEvent).where(OutboxEvent.id == claim.id).with_for_update()
     )
@@ -269,7 +270,8 @@ async def finish_sync(db, claim, result, settings):
         retire(row, result.code)
     row.lease_token = row.locked_at = row.locked_until = None
     logger.info(
-        "morning_call.alarm_sync event_id=%s status=%s code=%s",
+        "morning_call.%s event_id=%s status=%s code=%s",
+        "missed" if claim.event_type == MISSED_EVENT_TYPE else "alarm_sync",
         row.id,
         row.status,
         result.code,
@@ -283,15 +285,21 @@ async def deliver_one(factory, settings, sender):
         await db.commit()
     if claim is None:
         return False
-    sync = claim.event_type == SYNC_EVENT_TYPE
+    if claim.event_type == SYNC_EVENT_TYPE:
+        prepare_fn, send_fn, finish_fn = prepare_sync, sender.send_alarm_sync, finish_sync
+    elif claim.event_type == MISSED_EVENT_TYPE:
+        # 결과 처리는 동기화 푸시와 같다 — 만료 시각까지 재시도, 회차는 건드리지 않는다.
+        prepare_fn, send_fn, finish_fn = prepare_missed, sender.send_missed, finish_sync
+    else:
+        prepare_fn, send_fn, finish_fn = prepare, sender.send, finish
     async with db_work_session("background", factory) as db:
-        payload = await (prepare_sync if sync else prepare)(db, claim, settings)
+        payload = await prepare_fn(db, claim, settings)
         await db.commit()
     if payload is None:
         return True
     try:
         async with asyncio.timeout(settings.morning_call_lease_seconds / 2):
-            result = await (sender.send_alarm_sync if sync else sender.send)(**payload)
+            result = await send_fn(**payload)
     except Exception as exc:
         # 예외 본문에 토큰이 포함될 수 있어 종류만 기록한다.
         logger.warning(
@@ -301,6 +309,6 @@ async def deliver_one(factory, settings, sender):
         )
         result = DeliveryResult(code="TRANSPORT_ERROR")
     async with db_work_session("background", factory) as db:
-        await (finish_sync if sync else finish)(db, claim, result, settings)
+        await finish_fn(db, claim, result, settings)
         await db.commit()
     return True

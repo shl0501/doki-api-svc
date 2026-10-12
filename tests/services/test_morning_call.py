@@ -304,11 +304,12 @@ async def test_retry_limit_and_provider_delay_are_respected(db, monkeypatch):
     await db.commit()
     now = datetime.now(UTC)
     await delivery.finish(
-        db, first, DeliveryResult(code="RATE_LIMIT", retry_after_seconds=60), settings
+        db, first, DeliveryResult(code="RATE_LIMIT", retry_after_seconds=20), settings
     )
     await db.commit()
     row = await db.get(OutboxEvent, first.id)
-    assert utc(row.available_at) >= now + timedelta(seconds=60)
+    # 받을 수 있는 시간이 30초라 사업자 지연(20초)이 그 안에 들어간다.
+    assert utc(row.available_at) >= now + timedelta(seconds=20)
     row.available_at = now - timedelta(seconds=1)
     await db.commit()
     second = await delivery.claim_due(db, settings)
