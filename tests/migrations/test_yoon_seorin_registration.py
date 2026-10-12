@@ -65,12 +65,18 @@ def test_profile_photo_and_registration_are_repeatable(migration_db, monkeypatch
     monkeypatch.setattr(s3, "put_bytes", lambda **kw: uploads.append(kw))
     for _ in range(2):
         assert load_character_media.main([]) == 0
-    # 대표 사진 1장 + 1·2·3단계 미리보기 영상(original·standard) 6개. 두 번 돌려도 다시 올리지 않는다.
-    assert len(uploads) == 7
-    assert sorted(u["content_type"] for u in uploads) == ["image/png"] + ["video/mp4"] * 6
+    # 대표 사진 1장 + 단계 사진 3장 + 1·2·3단계 미리보기 영상 3편 + 성공·실패 영상 6편(영상은 각 original·standard).
+    # 탐색 대표 영상은 1단계 미리보기와 같은 파일이라 다시 올리지 않는다. 두 번 돌려도 다시 올리지 않는다.
+    assert len(uploads) == 22
+    assert sorted(u["content_type"] for u in uploads) == ["image/png"] * 4 + ["video/mp4"] * 18
     previews = _rows(migration_db, f"SELECT cm.usage_type FROM character_media cm WHERE cm.character_id={character['id']} AND cm.usage_type='stage_preview'")
     assert len(previews) == 3
-    uploads = [u for u in uploads if u["content_type"] == "image/png"]
+    outcomes = _rows(migration_db, f"SELECT cm.usage_type FROM character_media cm WHERE cm.character_id={character['id']} AND cm.usage_type IN ('stage_success','stage_fail')")
+    assert len(outcomes) == 6
+    photos = _rows(migration_db, f"SELECT cm.usage_type FROM character_media cm WHERE cm.character_id={character['id']} AND cm.usage_type='stage_photo'")
+    assert len(photos) == 3
+    uploads = [u for u in uploads if u["content_type"] == "image/png" and md5(u["content"]).hexdigest() == PHOTO_MD5]
+    assert len(uploads) == 1
     assert md5(uploads[0]["content"]).hexdigest() == PHOTO_MD5
     assert uploads[0]["key"].startswith(f'api-svc/public/characters/{character["id"]}/')
     rows = _rows(migration_db, f"SELECT cm.usage_type,cm.character_stage_id,m.media_type,f.key,f.source_ref,f.size_byte FROM character_media cm JOIN media m ON m.id=cm.media_id JOIN file_store f ON f.media_id=m.id WHERE cm.character_id={character['id']} AND cm.usage_type='profile_photo'")

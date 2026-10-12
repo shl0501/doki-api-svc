@@ -106,6 +106,31 @@ ENTRIES: list[tuple[str, str, int | None, str]] = [
     ("강하린", ProfileUsage.STAGE_PREVIEW, 1, "10-77e8c5a38e12d33358f04145d1bf516e"),
     ("강하린", ProfileUsage.STAGE_PREVIEW, 2, "10-a706be54639bf3578214f40bd36adfb8"),
     ("강하린", ProfileUsage.STAGE_PREVIEW, 3, "10-248c659b6d7365faf38270b162bc77b1"),
+    # 2026-10-12 사용자 지정: 윤서린 1~3단계 미션 결말 영상(성공·실패, 6초). Grok 로 단계 사진에서 만든 연출.
+    ("윤서린", ProfileUsage.STAGE_SUCCESS, 1, "yoon-seorin-e30c2b9b55bc444db08463e2d009671d"),
+    ("윤서린", ProfileUsage.STAGE_FAIL, 1, "yoon-seorin-e4d857efc71a99f4969947435d9b0c82"),
+    ("윤서린", ProfileUsage.STAGE_SUCCESS, 2, "yoon-seorin-c34d550f8d3a8afb33aa2a1c7dba39df"),
+    ("윤서린", ProfileUsage.STAGE_FAIL, 2, "yoon-seorin-7e098960fb096f10d55212a91598d26e"),
+    ("윤서린", ProfileUsage.STAGE_SUCCESS, 3, "yoon-seorin-b877a21b81417e10e7dfdc040a4eb107"),
+    ("윤서린", ProfileUsage.STAGE_FAIL, 3, "yoon-seorin-50bfa97b34a553325f719ed8ce0a96d3"),
+    # 2026-10-12 사용자 지정: 강하린 1~3단계 미션 결말 영상(성공·실패, 6초). Grok 로 단계 사진에서 만든 연출.
+    ("강하린", ProfileUsage.STAGE_SUCCESS, 1, "kang-harin-6672e9db4ff8c5b03d83d703399caabe"),
+    ("강하린", ProfileUsage.STAGE_FAIL, 1, "kang-harin-1c07c82bdaa5d48a72315eb8cafa8d78"),
+    ("강하린", ProfileUsage.STAGE_SUCCESS, 2, "kang-harin-4c1f7795ce0e42a12769144b753cf081"),
+    ("강하린", ProfileUsage.STAGE_FAIL, 2, "kang-harin-4ca78259e2874be349352234896cdeac"),
+    ("강하린", ProfileUsage.STAGE_SUCCESS, 3, "kang-harin-164f254d4a89bc161be03bd4d4fe341e"),
+    ("강하린", ProfileUsage.STAGE_FAIL, 3, "kang-harin-cb30ab530c83c1966c53022f3a428482"),
+    # 2026-10-12 사용자 지정: 한지우 3단계 미션 결말 영상(성공·실패, 6초).
+    ("한지우", ProfileUsage.STAGE_SUCCESS, 3, "han-jiwoo-5f0676aea309f28ebc95a1cccea59179"),
+    ("한지우", ProfileUsage.STAGE_FAIL, 3, "han-jiwoo-426e4c7c36d59bd8a7f98b172eca65ea"),
+    # 2026-10-12 사용자 지정: 탐색(스와이프) 대표 영상 — 1단계 미리보기와 같은 영상을 건다(규리와 같은 방식).
+    ("강하린", ProfileUsage.EXPLORE_VIDEO, None, "10-77e8c5a38e12d33358f04145d1bf516e"),
+    ("한지우", ProfileUsage.EXPLORE_VIDEO, None, "han-jiwoo-9d138292a0d86d84035e6a19a1c9cc24"),
+    ("윤서린", ProfileUsage.EXPLORE_VIDEO, None, "yoon-seorin-14b6f509f76c3e0db58ac8da28c8b2f0"),
+    # 2026-10-12 사용자 지정: 윤서린 1~3단계 대표 사진 — 통화 영상 참조로 쓴 단계별 사진.
+    ("윤서린", ProfileUsage.STAGE_PHOTO, 1, "yoon-seorin-2f0baba0cf72914260f2403d840a3e02"),
+    ("윤서린", ProfileUsage.STAGE_PHOTO, 2, "yoon-seorin-db9767149967ec7b2912083871bfce37"),
+    ("윤서린", ProfileUsage.STAGE_PHOTO, 3, "yoon-seorin-1006528c62fb91ebb13492aac11ea6d7"),
 ]
 
 
