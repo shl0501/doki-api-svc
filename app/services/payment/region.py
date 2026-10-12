@@ -5,11 +5,12 @@
     KR(또는 국가를 모름)   KG이니시스 카드, KRW. 지금까지와 같다
     그 밖의 나라           포트원 V2 를 거친 PayPal, 현지 통화
 
-국가는 CloudFront 가 붙여 주는 `CloudFront-Viewer-Country` 헤더에서 읽는다. 단,
-원본 비밀 헤더 `X-Origin-Verify` 가 `CLOUDFRONT_ORIGIN_SECRET` 과 같을 때만 믿는다(ALB 가
-공개로 열려 있어 국가 헤더를 위조할 수 있다). 비밀이 비었거나 다르면, 또 헤더가 없거나
-모양이 틀리면 KR 로 본다 — 지금 동작을 바꾸지 않는 쪽이 기본값이고, 비밀을 넣기 전에는
-해외 판정이 꺼진다.
+국가는 CloudFront 가 붙여 주는 `CloudFront-Viewer-Country` 헤더에서 읽는다. 헤더가 없거나
+모양이 틀리면 KR 로 본다(지금 동작을 바꾸지 않는 쪽이 기본값).
+헤더 위조는 앱이 아니라 인프라가 막는다: ALB 의 api 규칙이 CloudFront 만 아는 비밀 헤더
+(`X-Origin-Verify`)를 요구해, 이 앱에 닿는 요청은 전부 CloudFront 를 거친 것이다
+(infra `envs/<env>/20-platform`, dev·prod 모두). 앱이 그 비밀을 다시 비교하던 때가 있었는데
+(2026-10-07~13, dev ALB 가 열려 있던 동안의 대신 막기) ALB 가 막게 되면서 걷어냈다.
 DEBUG 에서만 `X-Debug-Country` 로 덮어쓸 수 있다(운영에서는 무시한다).
 
 ## 금액은 통화의 최소 단위 정수다
@@ -34,7 +35,6 @@ KRW 는 최소 단위가 원이라 기존 행과 뜻이 같고, 스키마를 바
 
 from __future__ import annotations
 
-import hmac
 import re
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
@@ -60,9 +60,6 @@ CARD_PAY_METHOD = "CARD"
 COUNTRY_HEADER = "CloudFront-Viewer-Country"
 COUNTRY_REGION_HEADER = "CloudFront-Viewer-Country-Region"
 DEBUG_COUNTRY_HEADER = "X-Debug-Country"
-#: CloudFront 원본 사용자 지정 헤더. 이 값이 `CLOUDFRONT_ORIGIN_SECRET` 과 같아야
-#: CloudFront 를 거친 요청으로 보고 국가 헤더를 믿는다.
-ORIGIN_VERIFY_HEADER = "X-Origin-Verify"
 _SUBDIVISION = re.compile(r"^[A-Z0-9]{1,3}$")
 
 #: ISO 4217 최소 단위 지수. 여기에 없는 통화는 설정에 적어도 거절된다.
@@ -101,34 +98,17 @@ def _normalize_country(raw: str | None) -> str | None:
     return value if _COUNTRY.match(value) else None
 
 
-def from_cloudfront(request: Request, settings: Settings) -> bool:
-    """CloudFront 를 거친 요청인가. 원본 비밀 헤더가 설정값과 같을 때만 참이다.
-
-    ALB 주소가 공개로 열려 있어 `CloudFront-Viewer-Country` 는 누구나 적어 보낼 수 있다.
-    해외로 위장하면 국내 본인인증 게이트를 건너뛰므로, CloudFront 만 아는 비밀
-    (`X-Origin-Verify`, infra 의 origin custom_header)이 맞을 때만 국가 헤더를 믿는다.
-    **비밀이 설정되지 않았으면 언제나 거짓이다(fail closed)** — 그동안은 모두 KR 로 본다.
-    """
-    secret = settings.cloudfront_origin_secret.strip()
-    presented = request.headers.get(ORIGIN_VERIFY_HEADER) or ""
-    if not secret or not presented:
-        return False
-    return hmac.compare_digest(presented.encode(), secret.encode())
-
-
 def viewer_location(request: Request, settings: Settings) -> tuple[str, str | None]:
     """요청이 들어온 (국가 ISO alpha-2, 주·지역 코드). 모르면 ("KR", None).
 
     결제수단 판정과 다른 국가별 정책(예: 해외 성인 게이트)이 함께 쓰는 공용 판정이다.
-    국가 헤더는 `from_cloudfront` 가 참일 때만 믿는다. DEBUG 에서는 `X-Debug-Country`
-    로 국가를 덮어쓸 수 있다(주는 None).
+    국가 헤더는 CloudFront 가 붙인 것으로 믿는다 — 위조 차단은 ALB 규칙 몫(모듈 머리말).
+    DEBUG 에서는 `X-Debug-Country` 로 국가를 덮어쓸 수 있다(주는 None).
     """
     if settings.debug:
         forced = _normalize_country(request.headers.get(DEBUG_COUNTRY_HEADER))
         if forced:
             return forced, None
-    if not from_cloudfront(request, settings):
-        return HOME_COUNTRY, None
     country = _normalize_country(request.headers.get(COUNTRY_HEADER))
     if country is None:
         return HOME_COUNTRY, None

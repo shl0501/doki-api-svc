@@ -67,9 +67,9 @@ review_after: "2027-03-21"
 ## Overseas Viewers (2026-10-07)
 
 위 표는 **국내(KR) 접속**이다. 접속 지역은 CloudFront `CloudFront-Viewer-Country`·
-`CloudFront-Viewer-Country-Region` 헤더로 판별한다(`services.viewer_region`). ALB가 공개라 헤더를 위조할 수 있으므로
-원본 비밀 헤더 `X-Origin-Verify`가 `CLOUDFRONT_ORIGIN_SECRET`과 같을 때만 믿고, 비밀이 비었거나 다르거나
-헤더가 없으면 KR(국내 본인인증 규칙)로 본다.
+`CloudFront-Viewer-Country-Region` 헤더로 판별한다(`services.viewer_region`). 헤더 위조는 ALB가 막는다 —
+api 규칙이 CloudFront만 아는 비밀 헤더 `X-Origin-Verify`를 요구하므로(infra, dev·prod 모두) 앱에 닿는 요청은
+전부 CloudFront를 거친 것이고 국가 헤더를 그대로 믿는다. 헤더가 없거나 모양이 틀리면 KR(국내 본인인증 규칙)로 본다.
 해외(KR 아님) 접속은 다음 순서로 판정한다(사용자 결정 — 인도·일본 포함, 법률 검토 권고).
 
 1. `adult.blocked_countries`(나라) 또는 미국이면 `adult.blocked_us_regions`(주)에 걸리면 누구도 못 본다

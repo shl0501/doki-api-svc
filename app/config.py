@@ -350,10 +350,6 @@ class Settings(BaseSettings):
     # "live" 면 api-m.paypal.com, "sandbox" 면 api-m.sandbox.paypal.com.
     paypal_environment: Literal["live", "sandbox"] = "live"
     paypal_timeout_seconds: float = 30.0
-    # CloudFront 원본 사용자 지정 헤더 X-Origin-Verify 의 값. infra 의 custom_header 와 같아야 한다.
-    # 이 값과 일치하는 요청에서만 CloudFront-Viewer-Country 를 믿는다(ALB 직접 요청은 위조 가능).
-    # 비어 있으면 모든 요청을 KR 로 본다 — 해외 판정(PayPal 등)이 꺼진다(fail closed).
-    cloudfront_origin_secret: str = ""
     # 본인인증에 쓸 채널(KCP 휴대폰 본인인증). 결제 채널과 **다른 채널**이다.
     # 비어 있으면 본인인증 라우트만 503 이고 결제에는 영향이 없다.
     portone_identity_channel_key: str = ""

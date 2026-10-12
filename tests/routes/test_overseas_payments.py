@@ -30,16 +30,12 @@ from tests.routes.test_payments_api import (  # noqa: F401 — 픽스처를 끌�
 )
 
 PAYPAL_CHANNEL_KEY = "channel-key-paypal"
-ORIGIN_SECRET = "origin-secret-for-tests"
 
 
 @pytest.fixture(autouse=True)
 def paypal_channel(portone_settings, monkeypatch):
     monkeypatch.setattr(
         portone_settings, "portone_paypal_channel_key", PAYPAL_CHANNEL_KEY, raising=False
-    )
-    monkeypatch.setattr(
-        portone_settings, "cloudfront_origin_secret", ORIGIN_SECRET, raising=False
     )
     # `payment_available` 은 통신판매업 표시정보까지 갖춰야 참이다.
     for field, value in {
@@ -52,12 +48,9 @@ def paypal_channel(portone_settings, monkeypatch):
     return portone_settings
 
 
-def _from(country: str, *, secret: str | None = ORIGIN_SECRET) -> dict[str, str]:
-    """CloudFront 를 거친 요청 흉내. `secret=None` 이면 ALB 로 직접 온 요청이다."""
-    headers = {"CloudFront-Viewer-Country": country}
-    if secret is not None:
-        headers["X-Origin-Verify"] = secret
-    return headers
+def _from(country: str) -> dict[str, str]:
+    """CloudFront 를 거친 요청 흉내. 국가 헤더는 CloudFront 가 붙인 것으로 믿는다 — 위조 차단은 ALB 규칙(infra) 몫."""
+    return {"CloudFront-Viewer-Country": country}
 
 
 async def _seed(db, *, mid=1):
@@ -364,42 +357,6 @@ async def test_overseas_cancel_refunds_in_minor_units(client, db, stub):
     assert total == 0
 
 
-# ── 국가 헤더 위조 ────────────────────────────────────────────────
-
-
-async def test_country_header_without_origin_secret_is_ignored(client, db):
-    """ALB 로 직접 와서 국가만 적어 보내면 KR 이다 — 해외 위장으로 본인인증을 못 건너뛴다."""
-    await _seed(db)
-    body = (await client.get("/api/v1/credits/packages", headers=_from("US", secret=None))).json()
-    assert body["country"] == "KR"
-
-
-async def test_country_header_with_wrong_origin_secret_is_ignored(client, db):
-    await _seed(db)
-    body = (await client.get("/api/v1/credits/packages", headers=_from("US", secret="guess"))).json()
-    assert body["country"] == "KR"
-
-
-async def test_country_detection_is_off_until_origin_secret_is_set(
-    client, db, monkeypatch, paypal_channel
-):
-    await _seed(db)
-    monkeypatch.setattr(paypal_channel, "cloudfront_origin_secret", "", raising=False)
-    body = (await client.get("/api/v1/credits/packages", headers=_from("US", secret=""))).json()
-    assert body["country"] == "KR"
-
-
-async def test_spoofed_country_cannot_skip_identity_gate(client, db, stub, adult_gate):
-    await _seed(db)
-    response = await client.post(
-        "/api/v1/payments/prepare",
-        json={"credit_package_id": 5},
-        headers={**_auth(1), **_from("US", secret="guess")},
-    )
-    assert response.status_code == 403
-    assert response.json()["detail"]["code"] == "IDENTITY_VERIFICATION_REQUIRED"
-
-
 def test_viewer_location_returns_country_and_subdivision(paypal_channel):
     from starlette.requests import Request
 
@@ -411,5 +368,4 @@ def test_viewer_location_returns_country_and_subdivision(paypal_channel):
 
     trusted = {**_from("US"), "CloudFront-Viewer-Country-Region": "ca"}
     assert viewer_location(request(trusted), paypal_channel) == ("US", "CA")
-    assert viewer_location(request(_from("US", secret=None)), paypal_channel) == ("KR", None)
     assert viewer_location(request({}), paypal_channel) == ("KR", None)

@@ -13,7 +13,6 @@
 import pytest
 from sqlalchemy import func, select
 
-from app.config import get_settings
 from app.models.character.character_photo import CharacterPhoto, PhotoAccessTier, PhotoStatus
 from app.models.credit.credit_package import CreditPackage
 from app.models.credit.product import MemberProductPurchase, MemberShortsEntitlement
@@ -27,13 +26,7 @@ from tests.app_settings_seed import set_app_setting
 from tests.routes.test_product_purchase_api import _auth, _catalog
 from tests.routes.test_public_character_assets import _seed_clip
 
-ORIGIN_SECRET = "origin-secret-for-tests"
 KEY = "pricing.overseas_free"
-
-
-@pytest.fixture(autouse=True)
-def origin_secret(monkeypatch):
-    monkeypatch.setattr(get_settings(), "cloudfront_origin_secret", ORIGIN_SECRET)
 
 
 @pytest.fixture(autouse=True)
@@ -43,8 +36,9 @@ async def overseas_free_on(db):
     await db.commit()
 
 
-US = {"CloudFront-Viewer-Country": "US", "X-Origin-Verify": ORIGIN_SECRET}
-FORGED = {"CloudFront-Viewer-Country": "US", "X-Origin-Verify": "wrong-secret"}
+# 국가 헤더는 CloudFront 가 붙인 것으로 믿는다 — 위조 차단은 ALB 규칙(infra) 몫이라 여기서 보지 않는다.
+US = {"CloudFront-Viewer-Country": "US"}
+KR: dict[str, str] = {}
 
 
 async def _count(db, model) -> int:
@@ -86,8 +80,8 @@ async def test_overseas_product_is_free_and_leaves_no_purchase(client, db):
     assert await _count(db, MemberShortsEntitlement) == 0
 
 
-@pytest.mark.parametrize("headers", [{}, FORGED], ids=["kr", "forged-secret"])
-async def test_domestic_or_forged_viewer_still_pays(client, db, headers):
+async def test_domestic_viewer_still_pays(client, db):
+    headers = KR
     product = await _catalog(db)
     await grant_credits(db, member_id=1, paid=100, bonus=0)
     await db.commit()
@@ -231,7 +225,7 @@ async def test_domestic_special_clip_stays_locked(client, db):
     clip = await _paid_clip(db)
 
     listed = await client.get(
-        "/api/v1/characters/92/special-clips?stage=1", headers={**_auth(1), **FORGED}
+        "/api/v1/characters/92/special-clips?stage=1", headers={**_auth(1), **KR}
     )
     item = next(a for a in listed.json()["actions"] if a["asset_ref"] == f"clip:{clip.id}")
     assert item["locked"] is True
@@ -262,8 +256,8 @@ async def test_packages_tell_overseas_web_and_app_it_is_free(client, db):
     assert app["payment_available"] is False
 
 
-@pytest.mark.parametrize("headers", [{}, FORGED], ids=["kr", "forged-secret"])
-async def test_packages_are_not_free_for_domestic_viewers(client, db, headers):
+async def test_packages_are_not_free_for_domestic_viewers(client, db):
+    headers = KR
     await _packages(db)
 
     web = (await client.get("/api/v1/credits/packages", headers=headers)).json()

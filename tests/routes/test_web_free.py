@@ -42,8 +42,8 @@ from tests.routes.test_product_purchase_api import _auth, _catalog
 from tests.routes.test_public_character_assets import _seed_clip
 
 WEB = {"X-Client-Platform": "web"}
-ORIGIN_SECRET = "origin-secret-for-tests"
-US = {"CloudFront-Viewer-Country": "US", "X-Origin-Verify": ORIGIN_SECRET}
+# 국가 헤더는 CloudFront 가 붙인 것으로 믿는다 — 위조 차단은 ALB 규칙(infra) 몫이라 여기서 보지 않는다.
+US = {"CloudFront-Viewer-Country": "US"}
 
 
 async def _count(db, model, *where) -> int:
@@ -280,12 +280,7 @@ async def test_app_special_clip_is_still_charged(client, db):
 # ── 유료 숏츠는 웹에서 해외라도 돈을 받는다 ───────────────────────
 
 
-@pytest.fixture
-def overseas(monkeypatch):
-    monkeypatch.setattr(get_settings(), "cloudfront_origin_secret", ORIGIN_SECRET)
-
-
-async def test_web_shorts_are_paid_even_overseas_with_the_free_switch_on(client, db, overseas):
+async def test_web_shorts_are_paid_even_overseas_with_the_free_switch_on(client, db):
     product = await _catalog(db)
     await grant_credits(db, member_id=1, paid=100, bonus=0)
     await set_app_setting(db, "pricing.overseas_free", "true")
@@ -309,7 +304,7 @@ async def test_web_shorts_are_paid_even_overseas_with_the_free_switch_on(client,
     assert await _count(db, MemberProductPurchase) == 1
 
 
-async def test_app_shorts_stay_free_overseas_with_the_switch_on(client, db, overseas):
+async def test_app_shorts_stay_free_overseas_with_the_switch_on(client, db):
     await _catalog(db)
     await set_app_setting(db, "pricing.overseas_free", "true")
     await db.commit()

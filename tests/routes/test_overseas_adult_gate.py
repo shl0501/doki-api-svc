@@ -9,7 +9,6 @@ from datetime import date, datetime, timezone
 import pytest
 from sqlalchemy import select
 
-from app.config import get_settings
 from app.models.character.character import Character
 from app.models.member.member import Member
 from app.models.member.member_identity import MemberIdentity
@@ -19,25 +18,15 @@ from tests.app_settings_seed import set_app_setting
 
 WEB = {"X-Client-Platform": "web"}
 SELF_DECLARE = "/api/v1/members/me/adult-self-declaration"
-ORIGIN_SECRET = "origin-secret-for-tests"
-
-
-@pytest.fixture(autouse=True)
-def _cloudfront_secret(monkeypatch):
-    """CloudFront 를 거친 요청만 국가 헤더를 믿는다 — 테스트 요청은 비밀을 함께 보낸다."""
-    monkeypatch.setattr(get_settings(), "cloudfront_origin_secret", ORIGIN_SECRET)
 
 
 def _auth(member_id: int) -> dict[str, str]:
     return {"Authorization": f"Bearer {create_access_token(member_id)}"}
 
 
-def _from(
-    country: str | None, region: str | None = None, *, verify: str | None = ORIGIN_SECRET
-) -> dict[str, str]:
+def _from(country: str | None, region: str | None = None) -> dict[str, str]:
+    # 국가 헤더는 CloudFront 가 붙인 것으로 믿는다 — 위조 차단은 ALB 규칙(infra) 몫이라 여기서 보지 않는다.
     headers = dict(WEB)
-    if verify is not None:
-        headers["X-Origin-Verify"] = verify
     if country is not None:
         headers["CloudFront-Viewer-Country"] = country
     if region is not None:
@@ -213,28 +202,3 @@ async def test_overseas_declared_member_sees_adult_in_lists(client, db):
     assert listed.status_code == 200
     domestic = await client.get("/api/v1/members/me/following", headers=_auth(1) | _from("KR"))
     assert len(str(listed.json())) > len(str(domestic.json()))
-
-
-@pytest.mark.parametrize("verify", [None, "wrong-secret"])
-async def test_spoofed_country_headers_without_origin_secret_fall_back_to_korea(client, db, verify):
-    """ALB 에 직접 US 헤더를 적어 보내도(비밀 없음·불일치) 국내 본인인증 규칙이다."""
-    await _seed(db)
-    headers = _from("US", "CA", verify=verify)
-
-    me = await client.get("/api/v1/identity/me", headers=_auth(1) | headers)
-    assert me.json()["adult_gate"] == "identity"
-    assert me.json()["viewer_country"] == "KR"
-    refused = await client.post(SELF_DECLARE, json={"is_adult": True}, headers=_auth(1) | headers)
-    assert refused.status_code == 409
-    assert refused.json()["detail"]["code"] == "IDENTITY_VERIFICATION_REQUIRED"
-    assert (await _profile(client, 1, headers)).json()["detail"]["code"] == "IDENTITY_VERIFICATION_REQUIRED"
-
-
-async def test_unset_origin_secret_never_trusts_country_headers(client, db, monkeypatch):
-    """서버에 비밀이 설정되지 않았으면 헤더가 무엇이든 KR — 해외 판정이 꺼진다."""
-    await _seed(db)
-    monkeypatch.setattr(get_settings(), "cloudfront_origin_secret", "")
-    headers = _from("JP", verify="")
-    assert await _gate(client, 1, headers) == "identity"
-    headers = _from("JP", verify="anything")
-    assert await _gate(client, 1, headers) == "identity"

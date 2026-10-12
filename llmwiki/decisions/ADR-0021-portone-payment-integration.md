@@ -185,12 +185,13 @@ CloudFront-Viewer-Country = KR 또는 없음   KG이니시스 카드, KRW (지�
 - `PORTONE_PAYPAL_CHANNEL_KEY` 가 비면 해외 결제만 닫힌다(`payment_available=false`,
   prepare 503 `PAYMENT_METHOD_UNAVAILABLE`).
 
-국가 헤더 위조: ALB 주소가 공개로 열려 있어 `CloudFront-Viewer-Country` 를 누구나 적어 보낼
-수 있다. 해외로 위장하면 국내 본인인증을 건너뛰므로, CloudFront 원본 사용자 지정 헤더
-`X-Origin-Verify` 가 `CLOUDFRONT_ORIGIN_SECRET` 과 같을 때만(`hmac.compare_digest`) 국가 헤더를
-믿는다. 비밀이 비어 있으면 모든 요청이 KR 이다 — 비밀을 넣기 전에는 해외 판정이 꺼지는 것이
-의도된 동작이다(fail closed). 공용 판정은 `region.viewer_location(request, settings)` 가
-(국가, 주) 로 돌려준다. PayPal 은 결제·환불이 비동기로
+국가 헤더 위조: `CloudFront-Viewer-Country` 는 누구나 적어 보낼 수 있고, 해외로 위장하면 국내
+본인인증을 건너뛴다. 막는 곳은 앱이 아니라 ALB 다 — api 규칙이 CloudFront 만 아는 비밀 헤더
+`X-Origin-Verify` 를 요구하므로(infra `envs/<env>/20-platform`, dev·prod 모두, 2026-10-13) 이 앱에
+닿는 요청은 전부 CloudFront 를 거친 것이고 국가 헤더는 그대로 믿는다. 2026-10-07~13 사이에는
+dev ALB 가 열려 있어 앱이 `CLOUDFRONT_ORIGIN_SECRET` 으로 같은 헤더를 다시 비교했는데, ALB 가
+막게 되면서 설정·비교를 걷어냈다(비밀값 소비자를 CloudFront·ALB 둘로 돌림). 공용 판정은
+`region.viewer_location(request, settings)` 가 (국가, 주) 로 돌려준다. PayPal 은 결제·환불이 비동기로
 끝날 수 있어 `READY` 로 남은 주문은 웹훅(`Transaction.Paid`)이 확정한다 — 해외 결제를 열려면
 웹훅 시크릿이 반드시 있어야 한다.
 
