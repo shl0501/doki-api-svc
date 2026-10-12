@@ -27,7 +27,10 @@ from functools import lru_cache
 
 from app.config import get_settings
 from app.services.character import clip_taxonomy
-from app.services.character_chat.llm.client import build_clip_pick_llm_client
+from app.services.character_chat.llm.client import (
+    SystemOneChoiceClient,
+    build_clip_pick_llm_client,
+)
 from app.services.character_chat.llm.types import ChatCompletionRequest, ChatMessage
 
 logger = logging.getLogger(__name__)
@@ -146,11 +149,7 @@ def _build_system_prompt(
     with_judgment: bool = True,
 ) -> str:
     lines = [
-        "너는 영상통화 캐릭터의 몸짓을 고르는 선택기다.",
-        _ROLE_GUIDE.get(role, ""),
-        "",
-        "키워드 매칭이 아니라 **말의 속뜻**으로 판단한다. 반어·능청·돌려 말하기를 그대로",
-        "믿지 마라 — '뭐야 그게' 는 화가 아니라 웃음일 수 있고, '괜찮아요' 가 서운함일 수 있다.",
+        *_instruction_lines(role),
         "",
         "어울리는 순서대로 셋을 아래 형식 그대로 답한다:",
         # 판단문은 로그용이다. 출력이 그만큼 늘어 느려지므로 평소엔 빼고 쓴다.
@@ -179,19 +178,106 @@ def _build_system_prompt(
     lines += ["", "후보:"]
     for clip in candidates:
         key = str(clip.get("clip_key") or "")
-        title = str(clip.get("title") or "")
-        when = str(clip.get("use_when") or "")
-        desc = str(clip.get("description") or "")
-        mood = str(clip.get("mood") or "")
-        parts = [key, title]
-        if mood:
-            parts.append({"good": "밝음", "bad": "어두움"}.get(mood, mood))
-        if desc and desc != when:
-            parts.append(desc)
-        if when:
-            parts.append(f"이럴 때: {when}")
-        lines.append("- " + " | ".join(parts))
+        lines.append("- " + " | ".join([key, _describe(clip)]))
     return "\n".join(line for line in lines if line is not None)
+
+
+def _instruction_lines(role: str) -> list[str]:
+    """무엇을 보고 고르는지 — 글로 답하는 모델과 jev 가 같이 쓴다."""
+    return [
+        "너는 영상통화 캐릭터의 몸짓을 고르는 선택기다.",
+        _ROLE_GUIDE.get(role, ""),
+        "",
+        "키워드 매칭이 아니라 **말의 속뜻**으로 판단한다. 반어·능청·돌려 말하기를 그대로",
+        "믿지 마라 — '뭐야 그게' 는 화가 아니라 웃음일 수 있고, '괜찮아요' 가 서운함일 수 있다.",
+    ]
+
+
+def _describe(clip: dict[str, Any]) -> str:
+    """후보 한 줄에서 key 를 뺀 나머지: 제목 | 밝음/어두움 | 설명 | 이럴 때."""
+    title = str(clip.get("title") or "")
+    when = str(clip.get("use_when") or "")
+    desc = str(clip.get("description") or "")
+    mood = str(clip.get("mood") or "")
+    parts = [title]
+    if mood:
+        parts.append({"good": "밝음", "bad": "어두움"}.get(mood, mood))
+    if desc and desc != when:
+        parts.append(desc)
+    if when:
+        parts.append(f"이럴 때: {when}")
+    return " | ".join(parts)
+
+
+# ── jev(선택지 확률) ─────────────────────────────────────────────────────
+#
+# jev 는 "1위: key" 를 쓰지 않고 선택지마다 확률을 준다. 같은 지침과 같은 후보 설명을
+# 선택지로 주고, 확률 순으로 순위를 만들어 아래 규칙(_apply_rules)에 그대로 넘긴다.
+#
+#   지침(역할·속뜻)        → instructions   (출력 형식 줄은 뺀다 — jev 는 글을 안 쓴다)
+#   후보 한 줄             → criteria[key]
+#   allow_none 일 때        → criteria["none"] (맨 뒤에 둔다)
+#   유저 말 + 캐릭터 말     → state
+#
+# 평가(evals/clip_pick, 2026-10-12): 대화 100건에서 1위가 받아들일 만한 몸짓 90건,
+# 감정이 있는 대화 84/86, p90 0.90초. 약점은 평범한 말에도 가벼운 몸짓을 붙이는 것
+# (가만히가 정답인 14건 중 3건만 none).
+
+_NONE_CRITERION = "딱 맞는 몸짓이 하나도 없는 평범한 말이면 몸짓 없이 가만히 있는다."
+
+
+def _choice_question(
+    role: str, candidates: Sequence[dict[str, Any]], *, allow_none: bool
+) -> tuple[str, dict[str, str]]:
+    instructions = "\n".join(_instruction_lines(role)).strip()
+    criteria = {str(c.get("clip_key") or ""): _describe(c) for c in candidates}
+    criteria.pop("", None)
+    if allow_none:
+        criteria["none"] = _NONE_CRITERION
+    return instructions, criteria
+
+
+def _rank_probabilities(
+    probabilities: dict[str, float], *, min_prob: float
+) -> list[tuple[str, float]]:
+    """확률 → 상위 3개 순위. 1위가 none 이면 none 하나만(글 모델의 `1위: none` 과 같다)."""
+    ordered = sorted(probabilities.items(), key=lambda kv: -kv[1])
+    if not ordered:
+        return []
+    ranked = [(k, p) for k, p in ordered if p >= min_prob][:3] or ordered[:1]
+    if ranked[0][0] == "none":
+        return [ranked[0]]
+    return ranked
+
+
+def _parse_ranked(
+    raw: str, by_key: dict[str, dict[str, Any]]
+) -> tuple[str, list[tuple[str, float]]]:
+    """글 모델의 답 → (판단문, 순위)."""
+    raw = raw.strip()
+    # "판단: …" + "1위/2위/3위: key 점수" 형식. 판단문은 로그에 남길 진짜 근거다.
+    judgment = ""
+    ranked: list[tuple[str, float]] = []
+    for line in raw.splitlines():
+        line = line.strip().strip("\"'`")
+        if line.startswith("판단:"):
+            judgment = line.removeprefix("판단:").strip()
+            continue
+        m = re.match(r"^[1-3]위\s*[:.]?\s*(\S+)\s*[: ]\s*(-?\d+(?:\.\d+)?)", line)
+        if m:
+            ranked.append((m.group(1).strip("\"'`"), float(m.group(2))))
+    # 점수가 안 붙은 형태도 받아 준다("1위: giggle").
+    if not ranked:
+        for line in raw.splitlines():
+            m = re.match(r"^[1-3]위\s*[:.]?\s*(\S+)", line.strip())
+            if m:
+                ranked.append((m.group(1).strip("\"'`"), 0.0))
+    if not ranked:
+        # 형식이 깨졌다 — 출력 어딘가의 아는 키(또는 none)를 줍는다.
+        tokens = raw.replace("|", " ").split()
+        found = next((t for t in tokens if t in by_key or t.lower() == "none"), raw[:40])
+        ranked = [(found, 0.0)]
+    return judgment, ranked
 
 
 async def pick_clip(
@@ -238,27 +324,37 @@ async def pick_clip(
         return fallback
 
     started = time.perf_counter()
+    is_choice = isinstance(client, SystemOneChoiceClient)
     try:
-        completion = await asyncio.wait_for(
-            client.complete(
-                ChatCompletionRequest(
-                    messages=[
-                        ChatMessage(
-                            role="system",
-                            content=_system_prompt(
-                                role,
-                                allow_none=allow_none,
-                                candidates=candidates,
-                                with_judgment=settings.clip_pick_judgment,
+        if is_choice:
+            instructions, criteria = _choice_question(role, candidates, allow_none=allow_none)
+            probabilities = await asyncio.wait_for(
+                client.choose(
+                    state=context.strip(), instructions=instructions, criteria=criteria
+                ),
+                timeout=settings.clip_pick_timeout_seconds,
+            )
+        else:
+            completion = await asyncio.wait_for(
+                client.complete(
+                    ChatCompletionRequest(
+                        messages=[
+                            ChatMessage(
+                                role="system",
+                                content=_system_prompt(
+                                    role,
+                                    allow_none=allow_none,
+                                    candidates=candidates,
+                                    with_judgment=settings.clip_pick_judgment,
+                                ),
                             ),
-                        ),
-                        ChatMessage(role="user", content=context.strip()),
-                    ],
-                    temperature=0.0,
-                )
-            ),
-            timeout=settings.clip_pick_timeout_seconds,
-        )
+                            ChatMessage(role="user", content=context.strip()),
+                        ],
+                        temperature=0.0,
+                    )
+                ),
+                timeout=settings.clip_pick_timeout_seconds,
+            )
     except Exception as exc:  # 타임아웃·공급자 오류 — 강한 감정만 안전하게 복구한다
         logger.warning("clip_pick.failed role=%s error=%s", role, type(exc).__name__)
         if allow_none:
@@ -283,31 +379,13 @@ async def pick_clip(
         return fallback
 
     elapsed_ms = (time.perf_counter() - started) * 1000
-    raw = (completion.content or "").strip()
     by_key = {str(c.get("clip_key")): c for c in candidates}
-
-    # "판단: …" + "1위/2위/3위: key 점수" 형식. 판단문은 로그에 남길 진짜 근거다.
-    judgment = ""
-    ranked: list[tuple[str, float]] = []
-    for line in raw.splitlines():
-        line = line.strip().strip("\"'`")
-        if line.startswith("판단:"):
-            judgment = line.removeprefix("판단:").strip()
-            continue
-        m = re.match(r"^[1-3]위\s*[:.]?\s*(\S+)\s*[: ]\s*(-?\d+(?:\.\d+)?)", line)
-        if m:
-            ranked.append((m.group(1).strip("\"'`"), float(m.group(2))))
-    # 점수가 안 붙은 형태도 받아 준다("1위: giggle").
-    if not ranked:
-        for line in raw.splitlines():
-            m = re.match(r"^[1-3]위\s*[:.]?\s*(\S+)", line.strip())
-            if m:
-                ranked.append((m.group(1).strip("\"'`"), 0.0))
-    if not ranked:
-        # 형식이 깨졌다 — 출력 어딘가의 아는 키(또는 none)를 줍는다.
-        tokens = raw.replace("|", " ").split()
-        found = next((t for t in tokens if t in by_key or t.lower() == "none"), raw[:40])
-        ranked = [(found, 0.0)]
+    if is_choice:
+        # 확률이 점수 자리에 들어간다. _apply_rules 는 점수를 보지 않으므로 로그에만 쓰인다.
+        judgment = ""
+        ranked = _rank_probabilities(probabilities, min_prob=settings.clip_pick_min_prob)
+    else:
+        judgment, ranked = _parse_ranked(completion.content or "", by_key)
 
     # 목록 밖 키는 버린다. 같은 키가 두 번 오면 높은 쪽만.
     seen_keys: set[str] = set()

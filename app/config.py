@@ -10,6 +10,9 @@ from urllib.parse import urlsplit
 DEV_JWT_SECRET = "dokilabs-dev-secret-change-in-production"
 MIN_JWT_SECRET_LENGTH = 32
 ChatLLMProvider = Literal["stub", "solar", "grok", "openai", "gemini"]
+#: 통화 클립 선택이 쓸 수 있는 공급자. opencode 는 jev 처럼 글을 쓰지 않고 선택지마다
+#: 확률을 돌려주는 모델(`/systemone`)이라 대화 공급자 목록과 따로 둔다.
+ClipPickLLMProvider = Literal["stub", "solar", "grok", "openai", "gemini", "opencode"]
 #: 약관의 AI 처리업체 고지에 적을 수 있는 이름. 문구는 app/legal 이 갖는다.
 LEGAL_AI_PROVIDER_NAMES = frozenset({"gemini", "openai", "fish", "langfuse", "grok", "solar"})
 
@@ -147,6 +150,10 @@ class Settings(BaseSettings):
     #: 발화가 10초 안쪽이라 넉넉하다. 이보다 오래 걸리면 자판으로 치는 편이 빠르다.
     stt_timeout_seconds: float = 20.0
     openai_base_url: str = "https://api.openai.com/v1"
+    #: OpenCode Zen. 통화 클립 선택을 jev 로 돌릴 때만 쓴다(CLIP_PICK_LLM_PROVIDER=opencode).
+    opencode_api_key: str | None = None
+    opencode_model: str = "jev-1.13"
+    opencode_base_url: str = "https://opencode.ai/zen/v1"
 
     # 사진 쿨다운·감출 캐릭터·게스트 한도 같은 제품 정책은 여기 없다. 배포 없이 바꾸는
     # 값이라 DB(`app_config`)가 갖는다 — app/services/app_settings.py.
@@ -242,7 +249,7 @@ class Settings(BaseSettings):
     # OpenAI 잔액 소진이 곧 모든 후속 영상을 none 으로 만들었던 장애를 겪었다. API가
     # 이미 사용하는 Gemini 키를 기본으로 삼아, 별도 CLIP_PICK 설정이 없는 배포도
     # 검증된 공급자를 사용하게 한다.
-    clip_pick_llm_provider: ChatLLMProvider = "gemini"
+    clip_pick_llm_provider: ClipPickLLMProvider = "gemini"
     clip_pick_llm_model: str = "gemini-3.5-flash"
     # 생각을 끄고 쓴다. flash 계열은 기본값이 생각을 켜 두는데, 이 일은 후보 40개를
     # 보고 하나 고르는 분류라 생각이 붙는 만큼 그대로 지연이 된다.
@@ -265,6 +272,10 @@ class Settings(BaseSettings):
     clip_pick_judgment: bool = False
     # 있으면 좋은 선택이지 기다릴 것이 아니다. 넘기면 무작위 선택으로 떨어진다.
     clip_pick_timeout_seconds: float = Field(default=2.5, gt=0, allow_inf_nan=False)
+    # opencode(jev) 전용. jev 는 후보마다 확률을 주는데, 이 값 아래인 후보는 순위에
+    # 넣지 않는다 — 글로 답하는 모델에게 "어색한 것은 넣지 마라"고 한 것과 같은 자리다.
+    # 평가(evals/clip_pick, 100건)에서 0.05 로 쟀다.
+    clip_pick_min_prob: float = Field(default=0.05, ge=0, le=1, allow_inf_nan=False)
     # 통화 클립 목록을 프로세스 메모리에 담아 두는 시간. 클립을 올린 뒤 통화에 반영되기까지의
     # 최대 지연이다. 0 이면 담아 두지 않는다.
     call_clips_cache_seconds: float = Field(default=60.0, ge=0, allow_inf_nan=False)
