@@ -70,10 +70,10 @@ def test_fresh_schema_and_current_seed_roundtrip(migration_db):
         assert seed.cmd_load(path,replace=False,dry_run=False,terms_dir=Path(__file__).parents[2] / "data/seed/terms")==0
     finally:
         seed._engine=original
-    assert _rows(migration_db,'SELECT count(*) AS n FROM character_stage')[0]['n']==26
-    assert _rows(migration_db,'SELECT count(*) AS n FROM character_clip')[0]['n']==1059
+    assert _rows(migration_db,'SELECT count(*) AS n FROM character_stage')[0]['n']==38
+    assert _rows(migration_db,'SELECT count(*) AS n FROM character_clip')[0]['n']==1593
     assert _rows(migration_db,'SELECT count(*) AS n FROM member_stage_settlement')[0]['n']==0
-    # 캐릭터마다 음성 묶음 하나와 ko 행 하나(ADR-0025).
+    # 통화가 열린 캐릭터마다 음성 묶음 하나와 ko 행 하나(ADR-0025). 공개 예정 캐릭터 넷은 아직 음성이 없다.
     assert _rows(migration_db,"SELECT count(*) AS n FROM character c JOIN character_voice v ON v.id=c.voice_id JOIN character_voice_language l ON l.character_voice_id=v.id AND l.language='ko'")[0]['n']==7
 
 

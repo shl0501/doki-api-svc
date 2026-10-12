@@ -58,9 +58,9 @@ def test_seed_bundle_loads_twice_without_changing_catalog_identities(migration_d
     first = _read_identities(migration_db)
     first_terms = _read_terms(migration_db)
     assert len(first_terms) == len(read_terms_dir(DEFAULT_TERMS_DIR))
-    assert len(first.characters) == 7
-    assert len(first.chapters) == 26
-    assert sum(chapter[9] == "MISSION" for chapter in first.chapters) == 21
+    assert len(first.characters) == 11
+    assert len(first.chapters) == 38
+    assert sum(chapter[9] == "MISSION" for chapter in first.chapters) == 33
     assert sum(chapter[9] == "FREE_CHAT" for chapter in first.chapters) == 5
     assert sum(chapter[4] is not None for chapter in first.chapters) == 20
 

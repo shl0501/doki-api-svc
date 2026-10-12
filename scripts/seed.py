@@ -3,6 +3,8 @@
 1. 스냅샷 번들 `data/seed/content.json` — 캐릭터·미디어·클립·갤러리·쇼츠·상품.
    백오피스에서 만든 콘텐츠라 원저작 도구가 DB 이고, export 로 뽑아 load 로 같은 id
    그대로 넣는다. 회원 구매·권한·크레딧 원장은 포함하지 않는다.
+   번들은 어느 환경에나 같은 내용으로 들어간다 — 환경마다 다르게 걸러 넣는 변환은 없다.
+   콘텐츠를 빼거나 바꾸는 일은 DB 에서 하고 번들을 다시 뽑는다.
 2. authored 약관 `data/seed/terms/*.md` — 원저작 도구가 레포다. (doc_key, version) 별
    파일 하나가 정본이고, load 는 없는 버전만 넣고 있는 버전은 내용이 같은지만 확인한다.
    회원이 동의한 본문이 법적 증빙이라 절대 덮어쓰거나 지우지 않는다. `--replace` 와
@@ -43,53 +45,12 @@ from typing import Any
 from sqlalchemy import MetaData, Table, create_engine, delete, func, inspect, select, update
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import OperationalError
-from sqlalchemy.types import Date, DateTime, Numeric, Time, Uuid
+from sqlalchemy.types import JSON, Date, DateTime, Numeric, Time, Uuid
 
 from app.config import get_settings
 
 FORMAT = "dokilabs-seed/1"
 DEFAULT_PATH = Path("data/seed/content.json")
-
-# 2026-09-21 dev 미디어 검수 결과. 운영 콘텐츠 스냅샷은 그대로 보존하고,
-# dev.dokilabs.com 시드 적재 때만 선택 항목을 제외한다. 마이그레이션이 먼저 DB를
-# 정리해도 바로 뒤의 seed job이 원본 스냅샷을 되살리지 않게 하는 정책이다.
-DEV_MEDIA_REVIEW_REMOVED_MEDIA_IDS = frozenset(
-    {
-        1025,
-        1026,
-        1027,
-        1163,
-        1164,
-        1168,
-        1170,
-        1171,
-        1577,
-        1699,
-        1701,
-        1724,
-        1737,
-        1740,
-        1741,
-        1742,
-        1743,
-    }
-)
-DEV_MEDIA_REVIEW_REMOVED_GALLERY_IDS = frozenset(
-    {32, 84, 86, 107, 121, 124, 125, 126, 127}
-)
-DEV_MEDIA_REVIEW_REMOVED_SHORTS_IDS = frozenset(
-    {11, 61, 63, 81, 89, 102, 105, 106, 107, 108}
-)
-
-# 2026-10-04 dev 콘텐츠 검수 결과(게시물 22개, 숏츠 3개).
-#
-# 위 세 집합과 따로 두는 이유: 저 집합은 묶음 게시물을 분리해 **번호를 매기기 전에**
-# 빠진다. 여기에 더하면 분리 번호가 전부 다시 매겨져 dev 에 이미 떠 있는 게시물의 id 가
-# 밀린다(좋아요가 엉뚱한 게시물에 붙는다). 이 집합은 번호를 매긴 **뒤에** 빠진다 —
-# 남는 게시물의 id 는 그대로다. 마이그레이션 104 와 같은 목록이어야 한다.
-DEV_CONTENT_REVIEW_LATE_REMOVED_MEDIA_IDS = frozenset(
-    {993, 1046, 1047, 1055, 1057, 1101, 1102, 1103, 1104, 1105, 1115, 1116, 1117, 1118, 1124, 1125, 1131, 1132, 1166, 1167, 1182, 1721}
-)
 
 #: 스냅샷 번들에 담는 테이블. "이 서비스의 콘텐츠"이지 "이 DB 를 쓴 사람의 흔적"이 아닌 것만
 #: 넣는다. 실제 삽입 순서는 여기 적힌 순서가 아니라 reflect 한 FK 의존성 순으로 정해진다.
@@ -120,6 +81,25 @@ SEED_TABLES = [
     "product_shorts",
     "credit_package",
 ]
+
+#: 배포 잡이 통째로 다시 쓰는 자식 행: {표: (부모 표, 부모를 가리키는 컬럼)}.
+#: 잡은 부모 단위로 지우고 새로 넣으므로 이 행들의 id 는 배포마다 바뀐다. id 로 "이미 있다"를
+#: 판별할 수 없어서, 번들의 행을 그대로 넣으면 잡이 써 둔 행과 겹친다(유일 제약 위반이나 중복).
+#: 그래서 부모가 이번 적재에서 새로 들어갈 때만 넣는다 — 새 환경에서는 번들이 채우고, 부모가
+#: 이미 있는 환경에서는 잡이 써 둔 것을 그대로 둔다.
+#:   character_clip_slot·_trigger — 클립 등록(`register_clip`, 배포 잡 call-clips)이 클립 단위로 교체
+#:   character_stage_intro_panel — 배포 잡 stage-intro-panels 가 (캐릭터·단계·언어) 단위로 교체
+JOB_REWRITTEN_CHILDREN = {
+    "character_clip_slot": ("character_clip", "clip_id"),
+    "character_clip_trigger": ("character_clip", "clip_id"),
+    "character_stage_intro_panel": ("character_stage", "character_stage_id"),
+}
+
+#: 콘텐츠 행에 붙어 있지만 회원의 행동을 센 값. 근거가 되는 행(shorts_like 등)은 번들에 없으므로
+#: 숫자만 실으면 뽑은 환경의 흔적이 새 환경에 근거 없이 옮겨 간다 — export 가 0 으로 내보낸다.
+MEMBER_COUNTERS = {
+    "shorts": ("like_count", "comment_count"),
+}
 
 #: 일부러 뺀 테이블. 회원 식별·인증·대화 내용·집계 로그는 사람마다 다르고 개인정보다.
 EXCLUDED_TABLES = [
@@ -497,6 +477,17 @@ def _decode(value: Any, column) -> Any:
 
 
 
+def _json_none_as_null(table: Table) -> None:
+    """번들의 null 을 SQL NULL 로 넣게 한다.
+
+    JSON 컬럼은 기본 동작이 파이썬 None 을 JSON 의 null 값으로 넣는 것이다. 번들의 null 은
+    "값 없음"이라, 그대로 두면 `IS NULL` 을 보는 제약·조회가 어긋난다.
+    """
+    for column in table.columns:
+        if isinstance(column.type, JSON):
+            column.type.none_as_null = True
+
+
 def _alembic_revision(conn) -> str | None:
     if "alembic_version" not in inspect(conn.engine).get_table_names():
         return None
@@ -533,9 +524,12 @@ def cmd_export(path: Path, tables: list[str], stamp: str) -> int:
         total = 0
         for table in ordered:
             columns = [c.name for c in table.columns]
+            counters = MEMBER_COUNTERS.get(table.name, ())
             rows = []
             for row in conn.execute(select(table).order_by(*table.primary_key.columns)).mappings():
-                rows.append([_encode(row[c]) for c in columns])
+                rows.append(
+                    [0 if c in counters else _encode(row[c]) for c in columns]
+                )
             payload[table.name] = {"columns": columns, "rows": rows}
             total += len(rows)
             print(f"  {table.name:<28} {len(rows):>6} rows")
@@ -584,139 +578,10 @@ def validate_stage_bundle(bundle: dict) -> None:
         raise ValueError("Stage seed requires stage_uid (062_stage_consolidation)")
 
 
-def apply_dev_media_review(bundle: dict, *, app_env: str | None = None) -> dict:
-    """dev 검수 제외·갤러리 1미디어 정책을 적재 직전 번들에 적용한다.
-
-    같은 content.json을 prod에서도 사용하므로 파일 자체는 운영 스냅샷으로 남긴다.
-    dev 가 아닌 환경에서는 입력을 전혀 바꾸지 않는다.
-    """
-
-    env = get_settings().app_env if app_env is None else app_env
-    if env != "dev":
-        return bundle
-
-    tables = bundle["tables"]
-
-    # 선택한 media/shorts를 참조하는 콘텐츠 행도 함께 제외한다. file_store,
-    # media_tag, product_shorts처럼 종속 테이블이 늘어도 column 이름으로 따라간다.
-    for spec in tables.values():
-        columns = spec["columns"]
-        if "media_id" in columns:
-            index = columns.index("media_id")
-            spec["rows"] = [
-                row
-                for row in spec["rows"]
-                if row[index] not in DEV_MEDIA_REVIEW_REMOVED_MEDIA_IDS
-            ]
-        if "shorts_id" in columns:
-            index = columns.index("shorts_id")
-            spec["rows"] = [
-                row
-                for row in spec["rows"]
-                if row[index] not in DEV_MEDIA_REVIEW_REMOVED_SHORTS_IDS
-            ]
-
-    media = tables["media"]
-    media_id_index = media["columns"].index("id")
-    media["rows"] = [
-        row
-        for row in media["rows"]
-        if row[media_id_index] not in DEV_MEDIA_REVIEW_REMOVED_MEDIA_IDS
-    ]
-
-    shorts = tables["shorts"]
-    shorts_id_index = shorts["columns"].index("id")
-    shorts["rows"] = [
-        row
-        for row in shorts["rows"]
-        if row[shorts_id_index] not in DEV_MEDIA_REVIEW_REMOVED_SHORTS_IDS
-    ]
-
-    gallery = tables["gallery"]
-    gallery_id_index = gallery["columns"].index("id")
-    gallery["rows"] = [
-        row
-        for row in gallery["rows"]
-        if row[gallery_id_index] not in DEV_MEDIA_REVIEW_REMOVED_GALLERY_IDS
-    ]
-    gallery_by_id = {row[gallery_id_index]: row for row in gallery["rows"]}
-
-    gallery_media = tables["gallery_media"]
-    link_id_index = gallery_media["columns"].index("id")
-    link_gallery_index = gallery_media["columns"].index("gallery_id")
-    content_order_index = gallery_media["columns"].index("content_order")
-    gallery_media["rows"] = [
-        row
-        for row in gallery_media["rows"]
-        if row[link_gallery_index] not in DEV_MEDIA_REVIEW_REMOVED_GALLERY_IDS
-    ]
-
-    grouped: dict[int, list[list]] = {}
-    for row in gallery_media["rows"]:
-        grouped.setdefault(row[link_gallery_index], []).append(row)
-
-    next_gallery_id = max(gallery_by_id)
-    split_gallery_rows: list[list] = []
-    for source_gallery_id in sorted(grouped):
-        links = sorted(
-            grouped[source_gallery_id],
-            key=lambda row: (
-                row[content_order_index] is not None,
-                row[content_order_index] if row[content_order_index] is not None else 0,
-                row[link_id_index],
-            ),
-        )
-        links[0][content_order_index] = 0
-        for link in links[1:]:
-            next_gallery_id += 1
-            new_gallery = list(gallery_by_id[source_gallery_id])
-            new_gallery[gallery_id_index] = next_gallery_id
-            split_gallery_rows.append(new_gallery)
-            link[link_gallery_index] = next_gallery_id
-            link[content_order_index] = 0
-
-    gallery["rows"].extend(split_gallery_rows)
-
-    # 번호를 매긴 뒤에 빼는 검수분. 미디어와 그 미디어에 매달린 행(게시물 연결·숏츠·
-    # 파일·태그 등)을 걷고, 그 때문에 미디어가 하나도 안 남은 게시물과 사라진 숏츠를
-    # 가리키던 행도 함께 걷는다.
-    late = DEV_CONTENT_REVIEW_LATE_REMOVED_MEDIA_IDS
-    link_media_index = gallery_media["columns"].index("media_id")
-    emptied = {
-        row[link_gallery_index] for row in gallery_media["rows"] if row[link_media_index] in late
-    }
-    shorts_media_index = shorts["columns"].index("media_id")
-    late_shorts = {
-        row[shorts_id_index] for row in shorts["rows"] if row[shorts_media_index] in late
-    }
-    for spec in tables.values():
-        columns = spec["columns"]
-        if "media_id" in columns:
-            index = columns.index("media_id")
-            spec["rows"] = [row for row in spec["rows"] if row[index] not in late]
-        if "shorts_id" in columns:
-            index = columns.index("shorts_id")
-            spec["rows"] = [row for row in spec["rows"] if row[index] not in late_shorts]
-    media["rows"] = [row for row in media["rows"] if row[media_id_index] not in late]
-    still_linked = {row[link_gallery_index] for row in tables["gallery_media"]["rows"]}
-    emptied -= still_linked
-    gallery["rows"] = [row for row in gallery["rows"] if row[gallery_id_index] not in emptied]
-    for spec in tables.values():
-        columns = spec["columns"]
-        if "gallery_id" in columns:
-            index = columns.index("gallery_id")
-            spec["rows"] = [row for row in spec["rows"] if row[index] not in emptied]
-
-    gallery["rows"].sort(key=lambda row: row[gallery_id_index])
-    tables["gallery_media"]["rows"].sort(key=lambda row: row[link_id_index])
-    return bundle
-
-
 def cmd_load(
     path: Path, *, replace: bool, dry_run: bool, terms_dir: Path = DEFAULT_TERMS_DIR
 ) -> int:
     bundle = _load_bundle(path)
-    apply_dev_media_review(bundle)
     validate_stage_bundle(bundle)
     # 약관 파일은 DB 에 손대기 전에 먼저 읽는다 — 형식 오류는 트랜잭션 밖에서 잡힌다.
     terms_docs = read_terms_dir(terms_dir)
@@ -757,12 +622,15 @@ def cmd_load(
 
             inserted_total = 0
             skipped_total = 0
+            # 이번 적재에서 새로 들어간 행의 id — JOB_REWRITTEN_CHILDREN 의 부모 판별에 쓴다.
+            inserted_ids: dict[str, set[Any]] = {}
             for table in ordered:
                 spec = bundle["tables"].get(table.name)
                 if not spec or not spec["rows"]:
                     continue
 
                 db_cols = {c.name: c for c in table.columns}
+                _json_none_as_null(table)
                 common = [c for c in spec["columns"] if c in db_cols]
                 dropped = [c for c in spec["columns"] if c not in db_cols]
                 index = {c: i for i, c in enumerate(spec["columns"])}
@@ -776,7 +644,12 @@ def cmd_load(
 
                 payload = []
                 skipped = 0
+                parent = JOB_REWRITTEN_CHILDREN.get(table.name)
                 for raw in spec["rows"]:
+                    if parent and not replace:
+                        if raw[index[parent[1]]] not in inserted_ids.get(parent[0], ()):
+                            skipped += 1
+                            continue
                     if pk and existing:
                         key = tuple(raw[index[c]] for c in pk if c in index)
                         if len(key) == len(pk) and key in existing:
@@ -784,6 +657,8 @@ def cmd_load(
                             continue
                     row = {c: _decode(raw[index[c]], db_cols[c]) for c in common}
                     payload.append(row)
+                    if "id" in index:
+                        inserted_ids.setdefault(table.name, set()).add(raw[index["id"]])
 
                 if payload and not dry_run:
                     for start in range(0, len(payload), 500):

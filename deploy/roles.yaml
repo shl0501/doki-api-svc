@@ -14,22 +14,14 @@ jobs:
     command: ["alembic", "upgrade", "head"]
   - name: seed
     command: ["python", "-m", "scripts.seed", "load"]
-  # 옛 구조(`api-svc/characters/…`)의 객체를 접근 등급 구조(`api-svc/{public|protected}/…`)로
-  # 옮긴다(ADR-0032). 시드 바로 뒤, 적재 잡들 앞에 둔다 — 시드가 옛 키로 넣은 행에 판별 값
-  # (`source_ref`)을 채워 줘야 뒤의 적재 잡들이 "이미 올렸다"를 알아본다.
-  # 복사만 하고 옛 객체는 지우지 않는다. 옮길 것이 없으면 아무것도 하지 않는다. 한 번에 6분만
-  # 일하고 남은 것은 다음 배포가 이어 한다(`media_relocation`). 전부 옮겨지고 시드 번들을 다시
-  # 뽑으면 이 잡을 뺀다.
-  - name: relocate-media
-    command: ["python", "-m", "scripts.relocate_media"]
   # 만남 전 이야기(카톡 화면)와 프로필 카드. 묶음 파일(data/approved_stage_stories.json,
   # data/character_profile_cards.json)이 정본이고 (캐릭터·단계·언어) 단위 전체 교체(멱등)라
   # 매 배포 실행이 안전하다 — 내용을 고치는 일 = 묶음 수정 + 배포. 앱은 다시 내지 않는다.
   # 어드민에서 편집하게 되는 날 이 잡을 빼고 DB 를 정본으로 돌린다.
   - name: stage-intro-panels
     command: ["python", "-m", "scripts.load_stage_intro_panels"]
-  # 쇼츠·게시물 신규 콘텐츠. 시드 번들(스냅샷)에 손으로 행을 더하면 dev-media-review
-  # 변환의 번호 매김이 밀리므로, id 채번을 시퀀스에 맡기는 직접 삽입으로 등록한다.
+  # 쇼츠·게시물 신규 콘텐츠. 시드 번들은 DB 에서 뽑는 스냅샷이라 손으로 행을 더하지 않고,
+  # id 채번을 시퀀스에 맡기는 직접 삽입으로 등록한다.
   # 멱등(원본 key 로 판정)이라 매 배포 실행이 안전하다.
   - name: content-media
     command: ["python", "-m", "scripts.load_content_media"]

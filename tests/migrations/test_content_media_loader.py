@@ -1,7 +1,7 @@
 import psycopg
 
 from app.services.storage import keys, s3
-from scripts import load_content_media, seed
+from scripts import load_content_media
 from tests.migrations.conftest import _rows, _upgrade
 
 
@@ -9,7 +9,15 @@ def test_content_media_loader_inserts_shorts_and_gallery_atomically(
     migration_db, monkeypatch
 ):
     _upgrade("head")
-    assert seed.cmd_load(seed.DEFAULT_PATH, replace=False, dry_run=False) == 0
+    # 아직 아무것도 등록되지 않은 환경. 시드 번들을 넣지 않는다 — 번들은 dev 에서 뽑은 스냅샷이라
+    # 이 잡이 이미 넣은 행을 싣고 있고, 그러면 잡은 할 일이 없다. 잡이 기대는 것은 캐릭터뿐이다.
+    with psycopg.connect(migration_db) as db:
+        for character_id in sorted({e["character_id"] for e in load_content_media.ENTRIES}):
+            db.execute(
+                "INSERT INTO character(id,name,handle,character_uid) "
+                "VALUES (%s,%s,%s,gen_random_uuid())",
+                (character_id, f"캐릭터 {character_id}", f"character-{character_id}"),
+            )
     uploaded: dict[str, str] = {}
     monkeypatch.setattr(
         s3, "put_bytes",
