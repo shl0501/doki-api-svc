@@ -5,6 +5,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_required_member_id
 from app.api.schemas.conversation import CallResponse
 from app.api.schemas.morning_call import (
+    DeviceAlarmsRequest,
+    DeviceAlarmsResponse,
     MorningCallListResponse,
     MorningCallOccurrenceResponse,
     MorningCallRequest,
@@ -30,6 +32,24 @@ async def list_schedules(
     return MorningCallListResponse(
         schedules=[service.schedule_response(row) for row in rows]
     )
+
+
+@router.put("/me/morning-call-alarms", response_model=DeviceAlarmsResponse)
+async def report_device_alarms(
+    body: DeviceAlarmsRequest,
+    db: AsyncSession = Depends(get_db),
+    member_id: int = Depends(get_required_member_id),
+):
+    """이 기기가 모닝콜을 기기 알람(AlarmKit)으로 울린다고 알린다.
+
+    알린 예약·버전의 회차 푸시는 이 기기에만 소리 없이 간다. 같은 회원의 다른 기기는
+    영향을 받지 않는다. 토큰이 이 회원의 등록 기기가 아니면 404 다.
+    """
+    quiet = await service.set_device_alarms(
+        db, member_id=member_id, token=body.token, alarms=body.alarms
+    )
+    await db.commit()
+    return DeviceAlarmsResponse(quiet_schedules=quiet)
 
 
 @router.put(

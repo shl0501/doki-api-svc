@@ -307,10 +307,13 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     # 프로필 카드의 언어별 해시태그가 그 뒤를 잇는다.
     profile_tags = _migration("134_profile_card_tags.py")
     assert profile_tags["down_revision"] == seorin["revision"]
-    # 내린 캐릭터를 웹에서도 감추는 설정 갱신이 head 다.
+    # 내린 캐릭터를 웹에서도 감추는 설정 갱신이 그 뒤를 잇는다.
     hide_retired = _migration("135_hide_retired_on_web.py")
     assert hide_retired["down_revision"] == profile_tags["revision"]
-    assert _heads() == [hide_retired["revision"]]
+    # 기기 알람으로 울리는 모닝콜 표시(member_device.morning_call_alarms)가 head 다.
+    device_alarms = _migration("136_device_morning_call_alarms.py")
+    assert device_alarms["down_revision"] == hide_retired["revision"]
+    assert _heads() == [device_alarms["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

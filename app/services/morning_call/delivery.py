@@ -2,7 +2,7 @@ import asyncio
 import logging
 import random
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
@@ -12,6 +12,7 @@ from app.models import MemberDevice, OutboxEvent
 from app.models.morning_call import MorningCallOccurrence as Occurrence
 from app.models.morning_call import MorningCallSchedule as Schedule
 from app.services.common.db_work_budget import db_work_session
+from app.services.morning_call.device_alarms import SYNC_EVENT_TYPE, is_quiet
 from app.services.morning_call.scheduler import EVENT_TYPE, token_hash
 from app.services.morning_call.service import actionable, require_eligible
 from app.services.morning_call.timing import database_now, utc
@@ -23,8 +24,10 @@ logger = logging.getLogger(__name__)
 @dataclass(frozen=True)
 class Claim:
     id: int
+    #: 회차 푸시면 회차 id, 알람 동기화 푸시면 예약 id(outbox `aggregate_id`).
     occurrence_id: int
     token: UUID
+    event_type: str = EVENT_TYPE
 
 
 async def claim_due(db, settings):
@@ -32,7 +35,7 @@ async def claim_due(db, settings):
     row = await db.scalar(
         select(OutboxEvent)
         .where(
-            OutboxEvent.event_type == EVENT_TYPE,
+            OutboxEvent.event_type.in_((EVENT_TYPE, SYNC_EVENT_TYPE)),
             or_(
                 (OutboxEvent.status == "PENDING") & (OutboxEvent.available_at <= now),
                 (OutboxEvent.status == "PROCESSING")
@@ -51,7 +54,7 @@ async def claim_due(db, settings):
     row.locked_at = now
     row.locked_until = now + timedelta(seconds=settings.morning_call_lease_seconds)
     await db.flush()
-    return Claim(row.id, row.aggregate_id, row.lease_token)
+    return Claim(row.id, row.aggregate_id, row.lease_token, row.event_type)
 
 
 def retire(row, code):
@@ -113,8 +116,11 @@ async def prepare(db, claim, settings):
         return None
     # 실제 외부 작업 직전 짧은 준비 transaction에서 lease를 갱신한다.
     row.locked_until = now + timedelta(seconds=settings.morning_call_lease_seconds)
+    # 이 기기가 같은 버전으로 기기 알람을 걸어 두었으면 알람이 울린다. 푸시는 소리 없이 보낸다.
+    quiet = is_quiet(device, schedule, occurrence)
     return dict(
         token=device.fcm_token,
+        quiet=quiet,
         title=character.name or "모닝콜",
         body="좋은 아침! 일어날 시간이야.",
         expires_at=utc(occurrence.expires_at),
@@ -191,20 +197,101 @@ async def finish(db, claim, result, settings):
     return True
 
 
+async def prepare_sync(db, claim, settings):
+    """알람 동기화 푸시 직전 확인. 더 새 버전이 생겼거나 기기가 바뀌었으면 버린다."""
+    schedule = await db.get(Schedule, claim.occurrence_id, populate_existing=True)
+    row = await db.scalar(
+        select(OutboxEvent).where(OutboxEvent.id == claim.id).with_for_update()
+    )
+    now = await database_now(db)
+    if (
+        row is None
+        or row.status != "PROCESSING"
+        or row.lease_token != claim.token
+        or utc(row.locked_until) <= now
+    ):
+        return None
+    expires_at = utc(datetime.fromisoformat(row.payload["expires_at"]))
+    if schedule is None or expires_at <= now:
+        retire(row, "NOT_AVAILABLE")
+        return None
+    if schedule.revision != row.payload["revision"]:
+        # 더 새 버전의 동기화 푸시가 따로 큐에 있다.
+        retire(row, "SUPERSEDED")
+        return None
+    if row.attempts > settings.morning_call_max_attempts:
+        retire(row, "ATTEMPTS_EXHAUSTED")
+        return None
+    device = await db.get(MemberDevice, row.payload["device_id"])
+    if (
+        device is None
+        or device.member_id != schedule.member_id
+        or device.morning_call_alarms is None
+        or token_hash(device.fcm_token) != row.payload["token_hash"]
+    ):
+        retire(row, "DEVICE_CHANGED")
+        return None
+    row.locked_until = now + timedelta(seconds=settings.morning_call_lease_seconds)
+    return dict(token=device.fcm_token, expires_at=expires_at)
+
+
+async def finish_sync(db, claim, result, settings):
+    """동기화 푸시 결과. 회차·토큰은 건드리지 않는다(죽은 토큰 정리는 회차 푸시가 한다)."""
+    row = await db.scalar(
+        select(OutboxEvent).where(OutboxEvent.id == claim.id).with_for_update()
+    )
+    now = await database_now(db)
+    if (
+        row is None
+        or row.status != "PROCESSING"
+        or row.lease_token != claim.token
+        or utc(row.locked_until) <= now
+    ):
+        return False
+    expires_at = utc(datetime.fromisoformat(row.payload["expires_at"]))
+    if result.accepted:
+        row.status = "SENT"
+        row.delivered_at = now
+        row.provider_message_id = result.message_id
+        row.last_error = None
+    elif (
+        result.retryable
+        and row.attempts < settings.morning_call_max_attempts
+        and expires_at > now
+    ):
+        delay = max(
+            result.retry_after_seconds, min(30, 2 ** min(row.attempts, 5))
+        ) + random.uniform(0, 1)
+        row.available_at = min(now + timedelta(seconds=delay), expires_at)
+        row.status = "PENDING"
+        row.last_error = result.code
+    else:
+        retire(row, result.code)
+    row.lease_token = row.locked_at = row.locked_until = None
+    logger.info(
+        "morning_call.alarm_sync event_id=%s status=%s code=%s",
+        row.id,
+        row.status,
+        result.code,
+    )
+    return True
+
+
 async def deliver_one(factory, settings, sender):
     async with db_work_session("background", factory) as db:
         claim = await claim_due(db, settings)
         await db.commit()
     if claim is None:
         return False
+    sync = claim.event_type == SYNC_EVENT_TYPE
     async with db_work_session("background", factory) as db:
-        payload = await prepare(db, claim, settings)
+        payload = await (prepare_sync if sync else prepare)(db, claim, settings)
         await db.commit()
     if payload is None:
         return True
     try:
         async with asyncio.timeout(settings.morning_call_lease_seconds / 2):
-            result = await sender.send(**payload)
+            result = await (sender.send_alarm_sync if sync else sender.send)(**payload)
     except Exception as exc:
         # 예외 본문에 토큰이 포함될 수 있어 종류만 기록한다.
         logger.warning(
@@ -214,6 +301,6 @@ async def deliver_one(factory, settings, sender):
         )
         result = DeliveryResult(code="TRANSPORT_ERROR")
     async with db_work_session("background", factory) as db:
-        await finish(db, claim, result, settings)
+        await (finish_sync if sync else finish)(db, claim, result, settings)
         await db.commit()
     return True

@@ -1,4 +1,3 @@
-import hashlib
 import logging
 from datetime import timedelta
 
@@ -8,15 +7,12 @@ from sqlalchemy import select
 from app.models import MemberDevice, OutboxEvent
 from app.models.morning_call import MorningCallOccurrence as Occurrence
 from app.models.morning_call import MorningCallSchedule as Schedule
+from app.services.morning_call.device_alarms import token_hash  # noqa: F401 (기존 import 경로 유지)
 from app.services.morning_call.service import require_eligible
 from app.services.morning_call.timing import database_now, next_fire, utc
 
 EVENT_TYPE = "morning_call.push"
 logger = logging.getLogger(__name__)
-
-
-def token_hash(value):
-    return hashlib.sha256(value.encode()).hexdigest()
 
 
 async def schedule_due(db, settings):

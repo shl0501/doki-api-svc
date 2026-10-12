@@ -183,3 +183,49 @@ async def test_accept_rechecks_after_existing_call_releases_transaction(
         occurrence = await db.get(Occurrence, occurrence_id)
         assert occurrence.status == ("cancelled" if cancel else "accepted")
         assert await db.scalar(select(func.count()).select_from(VideoChatting)) == 1
+
+
+async def test_device_alarm_report_round_trips_jsonb(pg_factory):
+    """JSONB 에서 NULL(알람 안 씀)과 {}(알람 쓰나 걸린 것 없음)이 구분돼야 한다."""
+    from app.api.schemas.morning_call import DeviceAlarm
+    from app.services.morning_call.device_alarms import SYNC_EVENT_TYPE
+
+    async with pg_factory() as db:
+        schedule = await seed(db, devices=3)
+        await service.set_device_alarms(
+            db,
+            member_id=schedule.member_id,
+            token="device-0",
+            alarms=[DeviceAlarm(character_id=schedule.character_id, revision=1)],
+        )
+        await service.set_device_alarms(
+            db, member_id=schedule.member_id, token="device-1", alarms=[]
+        )
+        await db.commit()
+        await scheduler.schedule_due(db, get_settings())
+        await db.commit()
+    quiet = {}
+    async with pg_factory() as db:
+        while claim := await delivery.claim_due(db, get_settings()):
+            await db.commit()
+            payload = await delivery.prepare(db, claim, get_settings())
+            await db.commit()
+            quiet[payload["token"]] = payload["quiet"]
+    assert quiet == {"device-0": True, "device-1": False, "device-2": False}
+    async with pg_factory() as db:
+        await service.disable_schedule(
+            db, member_id=schedule.member_id, character_id=schedule.character_id
+        )
+        await db.commit()
+        rows = list(
+            await db.scalars(
+                select(OutboxEvent).where(OutboxEvent.event_type == SYNC_EVENT_TYPE)
+            )
+        )
+        devices = {
+            device.id: device.fcm_token for device in await db.scalars(select(MemberDevice))
+        }
+        assert sorted(devices[row.payload["device_id"]] for row in rows) == [
+            "device-0",
+            "device-1",
+        ]

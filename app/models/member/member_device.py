@@ -3,7 +3,8 @@ from __future__ import annotations
 from datetime import datetime
 from typing import TYPE_CHECKING, Optional
 
-from sqlalchemy import BigInteger, DateTime, ForeignKey, String, UniqueConstraint, func
+from sqlalchemy import JSON, BigInteger, DateTime, ForeignKey, String, UniqueConstraint, func
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -38,6 +39,13 @@ class MemberDevice(Base):
     #: 앱이 마지막으로 "이 토큰 살아 있다"고 알려 온 시각. 오래된 기기 정리 기준.
     last_seen_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    #: 이 기기가 AlarmKit 기기 알람으로 울리는 모닝콜 `{schedule_id(str): revision}`.
+    #: NULL 이면 기기 알람을 쓰지 않는 기기다(Android·알람 권한 거부·구버전 앱) — 지금처럼
+    #: 소리 푸시를 받는다. 값이 있는 예약·버전의 회차만 소리 없이 보낸다. 주인이 바뀌면 비운다.
+    morning_call_alarms: Mapped[Optional[dict[str, int]]] = mapped_column(
+        JSON(none_as_null=True).with_variant(JSONB(none_as_null=True), "postgresql")
     )
 
     member: Mapped["Member"] = relationship(back_populates="devices")

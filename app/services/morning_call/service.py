@@ -12,6 +12,7 @@ from app.services.character.voice_lookup import (
     resolve_call_voice,
 )
 from app.services.conversation.service import start_or_resume_call
+from app.services.morning_call.device_alarms import enqueue_sync, set_device_alarms  # noqa: F401
 from app.services.morning_call.timing import database_now, next_fire, utc
 
 
@@ -102,6 +103,8 @@ async def save_schedule(db, *, member_id, character_id, body):
     )
     row.updated_at = now
     await db.flush()
+    # 다른 기기의 기기 알람이 옛 일정으로 울리지 않게 다시 맞추라고 알린다(최선 노력).
+    await enqueue_sync(db, row, now)
     return row
 
 
@@ -132,6 +135,7 @@ async def disable_schedule(db, *, member_id, character_id):
         row.next_fire_at = None
         row.updated_at = await database_now(db)
         await cancel_pending(db, row.id)
+        await enqueue_sync(db, row, row.updated_at)
 
 
 async def owned_occurrence(db, *, occurrence_id, member_id, lock=False):

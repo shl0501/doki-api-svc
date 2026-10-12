@@ -17,6 +17,8 @@ applies_to:
   - "app/models/morning_call.py"
   - "app/morning_call_worker.py"
   - "alembic/versions/101_morning_call.py"
+  - "app/services/morning_call/device_alarms.py"
+  - "alembic/versions/136_device_morning_call_alarms.py"
 source_refs:
   - kind: "raw"
     path: "llmwiki/raw/2026-09-27-morning-call.md"
@@ -26,7 +28,7 @@ related_docs:
   - "../decisions/ADR-0024-resumable-call.md"
 verification: "corroborated"
 created_at: "2026-09-27"
-updated_at: "2026-10-01"
+updated_at: "2026-10-12"
 ---
 # Morning Call Domain
 
@@ -75,6 +77,20 @@ iOS·웹·Android는 서버 예약을 원본으로 사용한다. 웹·Android는
 회차 수락·거절 및 기존 통화 화면 진입까지 제공한다. iOS의 기존 기기 전용 예약은 서버 조회
 성공 뒤 취소하며, 계정 정보 없는 예약을 임의로 이전하지 않는다. 로그인·로그아웃은 푸시 기기
 등록·해제를 수행하고 회차 접근 권한은 서버에서 매번 확인한다.
+
+### Device Alarm Mirroring (iOS AlarmKit)
+
+iOS 앱은 서버 예약을 AlarmKit 기기 알람으로 똑같이 걸고, 알람이 걸린 예약을
+`PUT /api/v1/me/morning-call-alarms`로 알린다. 서버는 `member_device.morning_call_alarms`에
+`{schedule_id: revision}`을 기기 단위로 저장한다. 발송 시 그 기기·예약·버전이 일치할 때만 APNs
+`sound`를 빼고 `interruption-level: passive`로 보낸다. 표시가 없는 기기(Android, 알람 권한을 거부한
+iOS, 구버전 앱)와 버전이 어긋난 기기는 이전처럼 소리 푸시를 받는다. 판단이 어긋나면 항상 소리를
+내는 쪽으로 기운다. 토큰 주인이 바뀌면 표시를 비운다.
+
+일정을 저장·해지하면 같은 트랜잭션에서 표시가 있는 기기마다 `morning_call.alarm_sync` Outbox를
+만든다. 발송기는 content-available background 푸시를 보내 앱이 알람을 다시 맞추게 한다. iOS가
+앱을 깨우는 것은 보장되지 않으므로 최선 노력이며, 앱은 다시 앞으로 올 때도 목록을 맞춘다.
+더 새 버전이 생긴 동기화 작업은 `SUPERSEDED`로 버린다.
 
 자동 테스트는 사업자 요청을 대체하므로 실제 기기에서 울렸다는 증거가 아니다. 실제 수신은
 FCM/APNs 설정, 워커 운영, 새 iOS 빌드 설치 후 별도 검증한다.

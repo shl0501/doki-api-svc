@@ -47,7 +47,66 @@ class FCMSender:
         if self._client is not None:
             await self._client.aclose()
 
-    async def send(self, *, token, title, body, data, expires_at):
+    async def send(self, *, token, title, body, data, expires_at, quiet=False):
+        """회차 푸시. `quiet` 면 이 기기의 기기 알람이 울리므로 소리 없이(passive) 보낸다."""
+
+        def build(remaining):
+            payload = push_send._build_message(token, title=title, body=body, data=data)
+            message = payload["message"]
+            # Android는 data message로 받아 앱이 만료·중복과 알림 채널을 처리한다.
+            # 공통 notification이 있으면 배경에서는 SDK가 직접 표시해 앱 검증을 건너뛴다.
+            alert = message.pop("notification")
+            message["android"] = {
+                "priority": "high",
+                "ttl": f"{remaining}s",
+            }
+            message["webpush"] = {"headers": {"TTL": str(remaining)}, "notification": alert}
+            aps = message["apns"]["payload"]["aps"]
+            aps["alert"] = alert
+            aps["category"] = "MORNING_CALL"
+            if quiet:
+                # 소리·화면 깨움 없이 알림 센터에만 둔다. 알람의 '받기'가 이 알림을 찾아
+                # 수신 화면을 연다. Android·웹은 이 기기에 해당하지 않고 값도 바꾸지 않는다.
+                aps.pop("sound", None)
+                aps["interruption-level"] = "passive"
+                message.setdefault("data", {})["device_alarm"] = "1"
+            message["apns"]["headers"] = {
+                "apns-push-type": "alert",
+                "apns-priority": "10",
+                "apns-expiration": str(int(expires_at.timestamp())),
+                "apns-collapse-id": f"morning-call-{data['occurrence_id']}",
+            }
+            return payload
+
+        return await self._deliver(expires_at, build)
+
+    async def send_alarm_sync(self, *, token, expires_at):
+        """일정이 바뀌었으니 기기 알람을 다시 맞추라는 조용한 푸시(iOS background).
+
+        알림을 띄우지 않는다. iOS가 앱을 깨울지는 시스템이 정한다(보장 없음).
+        """
+
+        def build(remaining):
+            return {
+                "message": {
+                    "token": token,
+                    "data": {"type": "morning_call_sync"},
+                    "apns": {
+                        "headers": {
+                            "apns-push-type": "background",
+                            # background 푸시는 5만 허용된다. 10이면 APNs가 거부한다.
+                            "apns-priority": "5",
+                            "apns-expiration": str(int(expires_at.timestamp())),
+                            "apns-collapse-id": "morning-call-sync",
+                        },
+                        "payload": {"aps": {"content-available": 1}},
+                    },
+                }
+            }
+
+        return await self._deliver(expires_at, build)
+
+    async def _deliver(self, expires_at, build):
         credentials = push_send._credentials()
         if credentials is None:
             return DeliveryResult(code="FCM_NOT_CONFIGURED")
@@ -66,26 +125,7 @@ class FCMSender:
                 )
                 if remaining <= 0:
                     return DeliveryResult(retryable=False, code="EXPIRED")
-                payload = push_send._build_message(
-                    token, title=title, body=body, data=data
-                )
-                message = payload["message"]
-                # Android는 data message로 받아 앱이 만료·중복과 알림 채널을 처리한다.
-                # 공통 notification이 있으면 배경에서는 SDK가 직접 표시해 앱 검증을 건너뛴다.
-                alert = message.pop("notification")
-                message["android"] = {
-                    "priority": "high",
-                    "ttl": f"{remaining}s",
-                }
-                message["webpush"] = {"headers": {"TTL": str(remaining)}, "notification": alert}
-                message["apns"]["payload"]["aps"]["alert"] = alert
-                message["apns"]["payload"]["aps"]["category"] = "MORNING_CALL"
-                message["apns"]["headers"] = {
-                    "apns-push-type": "alert",
-                    "apns-priority": "10",
-                    "apns-expiration": str(int(expires_at.timestamp())),
-                    "apns-collapse-id": f"morning-call-{data['occurrence_id']}",
-                }
+                payload = build(remaining)
                 if self._client is None:
                     self._client = httpx.AsyncClient(
                         timeout=self.settings.fcm_timeout_seconds

@@ -94,6 +94,23 @@ FCM에는 Android TTL, APNs expiration·collapse ID, Web Push TTL을 포함한�
 등록을 삭제하지 않는다. 사업자의 HTTP 200은 기기에서 울렸다는 보장이 아니다.
 이 구현은 기존 FCM 일반 알림 전송이며 PushKit·CallKit·Android 전화 수신 UI는 포함하지 않는다.
 
+### 기기 알람으로 울리는 iOS 기기
+
+iOS 앱이 AlarmKit 알람을 건 예약은 그 기기에만 소리 없이(`interruption-level: passive`,
+`sound` 없음, data `device_alarm: "1"`) 보낸다. 알림 센터에는 남아 알람의 '받기'가 찾아 쓴다.
+앱은 알람을 맞출 때마다 다음을 보낸다. `alarms: null`은 기기 알람을 쓰지 않는다는 뜻이다.
+
+```http
+PUT /api/v1/me/morning-call-alarms
+{"token": "<FCM token>", "alarms": [{"character_id": 7, "revision": 3}]}
+→ 200 {"quiet_schedules": 1}   # 토큰이 이 회원의 기기가 아니면 404
+```
+
+일정이 바뀌면 그 회원의 표시가 있는 기기에 `morning_call.alarm_sync` 작업이 생기고 발송기가
+background 푸시(`apns-push-type: background`, `apns-priority: 5`, `content-available: 1`,
+data `type: "morning_call_sync"`)를 보낸다. 15분 안에 못 보내면 버린다. iOS가 앱을 깨울지는
+보장되지 않는다(최선 노력). Android·웹 기기에는 이 표시가 없어 동작이 바뀌지 않는다.
+
 ## Deployment
 
 배포 이미지에는 IANA 시간대 계산용 `tzdata`를 설치한다. 마이그레이션을 먼저 적용한다.

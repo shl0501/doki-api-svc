@@ -8,7 +8,9 @@ from app.services.member import push_send
 from app.services.morning_call.transport import FCMSender
 
 
-async def invoke(monkeypatch, status=200, body=None, headers=None, expires=None):
+async def invoke(
+    monkeypatch, status=200, body=None, headers=None, expires=None, **extra
+):
     requests = []
 
     async def token(creds):
@@ -38,6 +40,7 @@ async def invoke(monkeypatch, status=200, body=None, headers=None, expires=None)
         body="일어날 시간이야",
         data={"occurrence_id": "10"},
         expires_at=expires or datetime.now(timezone.utc) + timedelta(seconds=90),
+        **extra,
     )
     await sender.aclose()
     return result, requests

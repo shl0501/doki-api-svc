@@ -53,3 +53,27 @@ class MorningCallOccurrenceResponse(BaseModel):
     call_id: int | None
     received_at: datetime | None
     accepted_at: datetime | None
+
+
+class DeviceAlarm(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    character_id: int = Field(gt=0, strict=True)
+    #: 앱이 알람을 맞춘 기준이 된 서버 예약 버전(`MorningCallResponse.revision`).
+    revision: int = Field(gt=0, strict=True)
+
+
+class DeviceAlarmsRequest(BaseModel):
+    """이 기기(푸시 토큰)가 기기 알람으로 울리는 모닝콜 목록.
+
+    `alarms` 가 null 이면 이 기기는 기기 알람을 쓰지 않는다(권한 거부 등) — 소리 푸시를 받는다.
+    빈 목록이면 알람은 쓰지만 걸린 모닝콜이 없다.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+    token: str = Field(min_length=1, max_length=512)
+    alarms: list[DeviceAlarm] | None = Field(default=None, max_length=100)
+
+
+class DeviceAlarmsResponse(BaseModel):
+    #: 소리 없이 보낼 예약 수. 서버에 없거나 꺼진 예약은 빠진다.
+    quiet_schedules: int

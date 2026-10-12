@@ -23,6 +23,10 @@ async def register(
         row = MemberDevice(member_id=member_id, fcm_token=token, device_type=device_type)
         db.add(row)
     else:
+        if row.member_id != member_id:
+            # 이전 주인의 모닝콜 알람 표시를 새 주인에게 넘기지 않는다. 앱이 다시 알려 줄 때까지
+            # 이 기기는 소리 푸시를 받는다(조용해야 할 때 울리는 쪽이 안전하다).
+            row.morning_call_alarms = None
         row.member_id = member_id
         if device_type:
             row.device_type = device_type
