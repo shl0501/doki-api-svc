@@ -126,10 +126,13 @@ class SystemOneChoiceClient:
         self._error_label = error_label
         self._capacity_settings = capacity_settings
         self._url = base_url.rstrip("/") + "/systemone"
-        # 턴마다 부르므로 연결을 이어 쓴다. 새 TLS 연결은 한국에서 0.3초쯤 더 든다.
+        # 턴마다 부르므로 연결을 이어 쓴다. 새 TLS 연결은 한국에서 0.25~0.3초쯤 더 든다.
+        # httpx 기본은 쉬는 연결을 5초 뒤 닫는데, 통화 턴 사이는 대개 10~30초라 매번 새로
+        # 맺고 있었다. 60초 쥐고 있는다 — 상대(Cloudflare)가 먼저 끊으면 httpx 가 다시 맺는다.
         self._http = httpx.AsyncClient(
             timeout=timeout_seconds,
             headers={"Authorization": f"Bearer {api_key}"},
+            limits=httpx.Limits(keepalive_expiry=60.0),
         )
 
     @asynccontextmanager

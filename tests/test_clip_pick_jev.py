@@ -33,6 +33,15 @@ def test_opencode_provider_builds_choice_client():
     assert client._url == "https://opencode.ai/zen/v1/systemone"
 
 
+def test_choice_client_keeps_idle_connection_between_turns():
+    """통화 턴 사이(10~30초)에 TLS 를 다시 맺지 않게 쉬는 연결을 60초 쥔다."""
+    client = build_clip_pick_llm_client(
+        Settings(clip_pick_llm_provider="opencode", clip_pick_llm_model="jev-1.13",
+                 opencode_api_key="oc-test")
+    )
+    assert client._http._transport._pool._keepalive_expiry == 60.0
+
+
 def test_opencode_without_key_falls_back_to_none():
     assert build_clip_pick_llm_client(Settings(clip_pick_llm_provider="opencode")) is None
 
