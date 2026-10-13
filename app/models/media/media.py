@@ -31,8 +31,12 @@ class Media(Base):
     #: 같은 파일이 단계 사진·만남 전 이야기·갤러리·숏츠·행동 어디에 걸려 있어도 이 표시 하나로
     #: 앱 응답에서 빠진다(content_access.app_hidden_media_ids). 값은 배포 잡
     #: scripts.set_audience_flags 의 APP_HIDDEN_MEDIA 목록이 맞춘다 — 앱 재심사 없이 바꾼다.
+    #:
+    #: 기본값은 DB(server_default)만 채운다 — 파이썬 기본값을 두면 모든 INSERT 에 이 컬럼이 실려
+    #: 137 이전 스키마에서 도는 배포 잡·마이그레이션 테스트가 깨진다. 같은 이유로 지연 로딩한다:
+    #: Media 행을 읽을 때 이 컬럼을 SELECT 에 싣지 않고, 쓰는 곳은 컬럼을 직접 고른다.
     app_hidden: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=False, server_default=sa_text("false")
+        Boolean, nullable=False, server_default=sa_text("false"), deferred=True
     )
 
     file_stores: Mapped[list["FileStore"]] = relationship(
