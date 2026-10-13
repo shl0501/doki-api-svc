@@ -23,14 +23,12 @@
 
 -- ────────────────────── 회원 ──────────────────────
 -- status: 'active' | 'guest' | 'deleted' — 게스트는 별도 테이블 없이 값 규약으로 식별
--- Stage B: ORM은 preferred_locale만 사용한다. content_locale은 C 후속 migration까지 DB에만 남는 전환용 컬럼이다.
+-- Stage C: 계정 언어는 nullable preferred_locale 하나에 저장하며 content_locale API 필드는 계산한다.
 CREATE TABLE member (
 	id BIGSERIAL NOT NULL,
 	nickname VARCHAR(255),
 	status VARCHAR(50),
 	preferred_locale VARCHAR(10),
-	content_locale VARCHAR(16) DEFAULT 'ko' NOT NULL,
-	CONSTRAINT ck_member_content_locale CHECK (content_locale IN ('ko', 'en', 'ja', 'hi')),
 	CONSTRAINT ck_member_preferred_locale CHECK (preferred_locale IS NULL OR preferred_locale IN ('ko-KR', 'en-US', 'ja-JP', 'hi-IN')),
 	PRIMARY KEY (id)
 );

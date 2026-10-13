@@ -49,7 +49,7 @@ updated_at: "2026-10-13"
 
 사용자가 승인한 `2026-10-13-prd.md`와 `2026-10-13-lld.md`가 이 ADR의 독립 UI/콘텐츠 설정 결정과 2026-10-12의 두 컬럼 영구 유지 계획을 대체한다. 원문 경로는 `/Users/johnhuh619/Documents/Codex/2026-10-12/new-chat/outputs/unified-account-locale/`이며 [승인 근거](../raw/2026-10-13-unified-account-locale-prd-lld.md)를 함께 보존한다.
 
-Stage A에서는 전환 호환을 위해 두 컬럼을 임시로 읽고 함께 저장한다. 최종 상태는 nullable `member.preferred_locale` 하나이며, B의 전체 ORM/런타임 참조 제거 뒤 C의 별도 릴리스에서 `member.content_locale`과 CHECK를 제거한다. 이 문서는 별도 A 릴리스와 로컬 B preferred-only 구현, 후속 C 계획을 구분하며 배포·운영 보정·컬럼 삭제 완료를 주장하지 않는다. 기존 근거는 아래 Historical Decisions에 과거 결정으로 보존한다.
+Stage A에서는 전환 호환을 위해 두 컬럼을 임시로 읽고 함께 저장한다. 최종 상태는 nullable `member.preferred_locale` 하나이며, B의 전체 ORM/런타임 참조 제거 뒤 C의 별도 릴리스에서 `member.content_locale`과 CHECK를 제거한다. 이 문서는 별도 A 릴리스와 로컬 B preferred-only 구현, 별도 C contract migration 구현을 구분하며 배포·운영 보정·컬럼 삭제 완료를 주장하지 않는다. 기존 근거는 아래 Historical Decisions에 과거 결정으로 보존한다.
 
 ## Context
 

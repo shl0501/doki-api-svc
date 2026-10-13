@@ -67,7 +67,7 @@ updated_at: "2026-10-13"
 
 이 ADR의 저작 콘텐츠 언어별 행·TMI·패널 한 벌·한국어 번역 폴백·캐릭터 등록은 유지한다. 화면 언어와 독립인 계정 콘텐츠 축이라는 설명만 단일 preferred locale 계정 선택에서 도출하는 규칙으로 대체한다.
 
-Stage A는 같은 행의 두 컬럼을 임시로 해석하고 함께 저장한다. 최종 B/C는 preferred-only 런타임과 별도 컬럼 삭제다. 별도 A 릴리스와 로컬 B preferred-only 구현을 준비했고 운영 배포·C 컬럼 삭제·실제 Hindi 제공은 완료로 기록하지 않는다. 과거 Context와 migration 설명은 당시의 이력이다. 현재 전환·복구 gate는 [runbook](../../docs/runbooks/unified-account-locale.md)을 따른다.
+Stage A는 같은 행의 두 컬럼을 임시로 해석하고 함께 저장한다. 최종 B/C는 preferred-only 런타임과 별도 컬럼 삭제다. 별도 A·B 릴리스와 C contract migration을 로컬로 준비했고 운영 배포·C 컬럼 삭제·실제 Hindi 제공은 완료로 기록하지 않는다. 과거 Context와 migration 설명은 당시의 이력이다. 현재 전환·복구 gate는 [runbook](../../docs/runbooks/unified-account-locale.md)을 따른다.
 
 # Context
 

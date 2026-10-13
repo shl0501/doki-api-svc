@@ -313,10 +313,12 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     # 기기 알람으로 울리는 모닝콜 표시(member_device.morning_call_alarms)가 그 뒤를 잇는다.
     device_alarms = _migration("136_device_morning_call_alarms.py")
     assert device_alarms["down_revision"] == hide_retired["revision"]
-    # 파일 단위 '앱에서 숨김' 표시(media.app_hidden)가 head 다.
+    # 파일 단위 '앱에서 숨김' 표시 뒤에 계정 언어 contract migration을 별도 릴리스로 잇는다.
     app_hidden = _migration("137_media_app_hidden.py")
     assert app_hidden["down_revision"] == device_alarms["revision"]
-    assert _heads() == [app_hidden["revision"]]
+    account_locale = _migration("138_drop_member_content_locale.py")
+    assert account_locale["down_revision"] == app_hidden["revision"]
+    assert _heads() == [account_locale["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

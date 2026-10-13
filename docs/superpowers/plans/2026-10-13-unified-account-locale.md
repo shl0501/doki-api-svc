@@ -2,7 +2,7 @@
 
 **Date:** 2026-10-13이며 Asia/Seoul을 기준으로 한다.
 
-**Status:** Stage A 로컬 구현을 진행한다. B/C는 별도 후속 릴리스이며 운영 배포·데이터 보정·컬럼 삭제·실제 힌디어 수용 완료를 주장하지 않는다.
+**Status:** A/B/C를 각각 별도 로컬 릴리스로 구현했다. 운영 배포·데이터 보정·운영 컬럼 삭제·실제 힌디어 수용은 미수행이다.
 
 **Authority:** 사용자가 승인한 `2026-10-13-prd.md`와 `2026-10-13-lld.md`를 따른다. 원문 경로는 `/Users/johnhuh619/Documents/Codex/2026-10-12/new-chat/outputs/unified-account-locale/`다.
 
@@ -49,16 +49,18 @@
 - [x] `Member.content_locale` ORM mapping과 CHECK metadata를 제거하고 읽기·쓰기·응답 projection을 preferred-only로 바꾼다. legacy 함수는 이관 도구에만 남긴다.
 - [x] 인증·회원 조회·신규 INSERT·API·worker·batch·admin·seed·manual task의 직접/암묵 ORM 컬럼 참조를 조사한다. Backoffice Member는 두 locale를 매핑하지 않으므로 새 필드를 추가하지 않는다.
 - [x] B artifact에 DROP migration이 없음을 확인한다. DB의 deprecated 컬럼 default/NOT NULL은 신규 B 회원 INSERT를 허용해야 한다.
-- [ ] 컬럼 없는 disposable PostgreSQL에서 전체 호출 계약을 확인하고 실제 B 이상 fleet·활성 task definition·예약/수동 job·rollback/scale-out template의 digest를 기록한다.
+- [x] 컬럼 없는 disposable PostgreSQL에서 B의 인증·회원·새 통화·worker 복구·seed 호출 계약을 확인한다.
+- [ ] 실제 B 이상 fleet·활성 task definition·예약/수동 job·rollback/scale-out template의 digest를 기록한다.
 
 
 ## Stage C: Separate Contract Release
 
-- [ ] 실제 Alembic head를 재확인해 후속 revision을 추가한다. 초기 `84630`의 head는 `136_device_morning_call_alarms`였으나, 부모가 확인한 upstream `52d377134ac0071995444aad53a5f679e4a83e7b`에는 `137_media_app_hidden`이 있다. 통합 A/B의 head는 137이며 예정 C revision은 `138_drop_member_content_locale`, down_revision은 `137_media_app_hidden`이다. 기존 파일을 수정하지 않는다.
+- [x] 실제 Alembic head를 재확인해 후속 revision을 추가한다. 초기 `84630`의 head는 `136_device_morning_call_alarms`였으나, 부모가 확인한 upstream `52d377134ac0071995444aad53a5f679e4a83e7b`에는 `137_media_app_hidden`이 있다. 통합 A/B의 head는 137이며 C revision은 `138_drop_member_content_locale`, down_revision은 `137_media_app_hidden`이다. 기존 파일을 수정하지 않는다.
 - [ ] B fleet 외부 gate와 NULL/non-ko 데이터 손실 가드를 통과한 뒤 제한된 lock/statement timeout으로 DROP한다. migration 자체가 fleet 상태를 안다고 가정하지 않는다.
-- [ ] 실제 PostgreSQL의 upgrade·거절·downgrade와 현재 preferred locale projection, NULL 보존, default/NOT NULL/CHECK 복원을 검증한다.
-- [ ] C 이후 B/C 실행 이미지로 인증·회원·새 통화·worker·admin·seed를 확인한다. 과거 A 자동 rollback을 금지한다.
-- [ ] `docs/schema.sql`·`docs/erd.html`·`docs/api-spec.html`을 실제 삭제 schema와 API 호환 필드를 구분해 갱신한다. A 문서 작업에서는 이를 수정하지 않는다.
+- [x] 실제 PostgreSQL의 upgrade·거절·downgrade와 현재 preferred locale projection, NULL 보존, default/NOT NULL/CHECK 복원을 검증한다.
+- [x] C 삭제 후 B 코드의 인증·회원·새 통화·worker·seed를 disposable PostgreSQL에서 확인한다.
+- [ ] 대상 환경의 B/C 실행 이미지로 인증·회원·새 통화·worker·admin·seed를 확인한다. 과거 A 자동 rollback을 금지한다.
+- [x] `docs/schema.sql`·`docs/erd.html`·`docs/api-spec.html`을 실제 삭제 schema와 API 호환 필드를 구분해 갱신한다. A 문서 작업에서는 이를 수정하지 않는다.
 
 ## Hindi Acceptance: Independent Gate
 
@@ -82,3 +84,5 @@
 ## Local Evidence
 
 A 릴리스는 최신 원격 `52d3771` 위에서 관련 테스트 248개가 통과했다. A/B artifact의 Alembic head는 `137_media_app_hidden`이며 DROP revision은 C에만 추가한다. 운영 fleet·데이터 이관·실제 Hindi 검증은 수행하지 않았다.
+
+B 통합 회귀 282개와 C disposable PostgreSQL 검증 15개가 통과했다. C만 `138_drop_member_content_locale`을 포함하며 A/B의 head는 137이다. 최종 전체 스위트는 PostgreSQL 두 전용 URL을 명시해 실행했고 3,158개가 실패·건너뛰기 없이 통과했다(462.40초). A/B/C 독립 코드 검토에서 수정이 필요한 결함은 발견되지 않았다. 웹 18개·iOS 16개·Android 17개의 기존 계약 테스트도 통과했다. 1,521개 경고는 주로 SQLite FK 순환 및 라이브러리 폐기 예고이며 실패는 아니다.

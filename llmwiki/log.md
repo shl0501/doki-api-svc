@@ -25,6 +25,11 @@ updated_at: "2026-10-13"
 ---
 # LLMWiki Maintenance Log
 
+## 2026-10-13 — Unified Locale Final Local Verification
+
+- [구현 근거](raw/2026-10-13-unified-account-locale-implementation.md)에 A/B/C 별도 릴리스와 최종 결과를 기록했다. PostgreSQL 전용 URL 두 개를 명시한 전체 pytest 3,158개가 실패·건너뛰기 없이 통과했고, C·migration 이력 21개와 기존 앱 계약 51개도 통과했다.
+- 독립 코드 검토에서 수정이 필요한 결함은 발견되지 않았다. schema·ERD를 C 상태로 갱신하고 API의 두 호환 필드는 유지했다. 운영 fleet·DB 보정·배포·실제 Hindi 발행 및 통화 수용은 미수행으로 남겼다.
+
 ## 2026-10-13 — Unified Locale Runtime Releases
 
 - 최신 원격 `52d3771`을 별도 작업 사본에 통합하고 A 임시 두 컬럼 저장과 B preferred-only ORM/런타임을 분리했다. 원본 저장소의 기존 미커밋 파일은 보존했다.

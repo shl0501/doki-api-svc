@@ -2,7 +2,7 @@
 
 **Date:** 2026-10-13이며 Asia/Seoul을 기준으로 한다.
 
-**Current implementation stage:** `B`이며 로컬 구현·검증 단계다. 운영 배포 단계나 완료한 데이터 이관을 뜻하지 않는다.
+**Current implementation stage:** `C`이며 로컬 구현·검증 단계다. 운영 배포 단계나 완료한 데이터 이관을 뜻하지 않는다.
 
 **Authority:** 사용자가 승인한 `2026-10-13-prd.md`와 `2026-10-13-lld.md`가 설계 기준이다. 원문은 `/Users/johnhuh619/Documents/Codex/2026-10-12/new-chat/outputs/unified-account-locale/`에 있다. [현재 구현 계획](../superpowers/plans/2026-10-13-unified-account-locale.md)과 [ADR-0023](../../llmwiki/decisions/ADR-0023-account-content-locale.md)을 함께 읽는다.
 
@@ -122,7 +122,7 @@ Backoffice의 기존 Hindi 안내는 locale와 무관한 단계/클립 metadata 
 
 ## Stage C: Contract Migration
 
-C는 전체 B fleet gate 뒤의 별도 후속 배포다. 초기 조사 baseline `84630fe5e92aa215f5904c59aa21458ef18615bb`의 head는 `136_device_morning_call_alarms`였다. 부모가 FETCH_HEAD로 확인한 upstream `52d377134ac0071995444aad53a5f679e4a83e7b`에는 후속 `137_media_app_hidden`이 있으므로, 통합 A/B의 head는 137이고 예정 C revision은 `138_drop_member_content_locale`, down_revision은 `137_media_app_hidden`이다. A 작업 사본에 이 upstream을 통합했고 A/B artifact head는 137이다. 운영 실행 직전에 대상 artifact의 실제 head를 다시 확인한다. 기존 migration을 수정하지 않는다.
+C는 전체 B fleet gate 뒤의 별도 후속 배포다. 초기 조사 baseline `84630fe5e92aa215f5904c59aa21458ef18615bb`의 head는 `136_device_morning_call_alarms`였다. 부모가 FETCH_HEAD로 확인한 upstream `52d377134ac0071995444aad53a5f679e4a83e7b`에는 후속 `137_media_app_hidden`이 있으므로, 통합 A/B의 head는 137이고 별도 C revision은 `138_drop_member_content_locale`, down_revision은 `137_media_app_hidden`이다. A 작업 사본에 이 upstream을 통합했고 A/B artifact head는 137이다. 운영 실행 직전에 대상 artifact의 실제 head를 다시 확인한다. 기존 migration을 수정하지 않는다.
 
 1. 위 fleet gate·B 이상 rollback image·삭제 후 disposable PostgreSQL 계약을 확인한다. migration이 서버 교체보다 먼저 실행되므로 C를 통해 아직 남은 A 서버를 교체하려 하지 않는다.
 2. `preferred_locale IS NULL AND content_locale <> 'ko'` 행이 하나라도 있으면 DROP 전에 실패해야 한다. 비기본 legacy 언어가 손실될 수 있다. 원인을 확인하고 승인한 절차로 보존한 뒤 재점검한다. NULL/ko는 허용한다.
@@ -148,7 +148,7 @@ schema downgrade는 nullable `content_locale`을 추가하고 **현재** `prefer
 
 ## Validation Gates
 
-로컬 검증은 기존 `.venv/bin/python -m pytest`를 사용하고 설치를 수행하지 않는다. 처음 실패한 테스트와 구현 후 통과한 테스트를 분리해 기록한다. 아래 PostgreSQL gate는 승인된 disposable DB만 사용하며 환경 변수에 들어가는 실제 연결값은 이 문서에 저장하지 않는다. parent가 테스트 전용 PostgreSQL 16 컨테이너를 준비했다는 사실은 테스트 통과의 증거가 아니다.
+로컬 검증은 기존 `.venv/bin/python -m pytest`를 사용하고 설치를 수행하지 않는다. 처음 실패한 테스트와 구현 후 통과한 테스트를 분리해 기록한다. 아래 PostgreSQL gate는 승인된 disposable DB만 사용하며 환경 변수에 들어가는 실제 연결값은 이 문서에 저장하지 않는다. 테스트용 DB 준비와 실제 테스트 통과를 구분해 기록한다.
 
 ```bash
 .venv/bin/python -m pytest tests/services/test_account_locale.py tests/routes/test_member_preferences.py tests/routes/test_members_me.py -q
@@ -188,11 +188,14 @@ C migration 명령의 파일이 아직 없는 A/B artifact에서는 C 구현 예
 | Evidence | Status | Required completion record |
 |---|---|---|
 | Stage A local implementation | 별도 A 커밋에서 최신 원격 통합 후 관련 테스트 248개가 통과했다. PostgreSQL 동시성·보정·복구를 포함하며 운영 적용은 하지 않았다. | 대상 revision·테스트 이름·red/green·환경을 기록한다. |
+| Full backend regression | PostgreSQL 전용 migration·async URL을 함께 명시한 전체 pytest 3,158개가 실패·건너뛰기 없이 통과했다(462.40초). | 검증 revision과 환경 및 전체 결과를 기록한다. |
+| Existing client contracts | 웹 18개·iOS 16개·Android 17개가 통과했다. 설치된 이전 앱이나 실제 Hindi 통화의 증거는 아니다. | 실제 설치 버전과 배포 환경의 별도 수용 결과를 기록한다. |
+| Independent code review | A/B/C 코드 검토를 승인받았고 수정이 필요한 결함은 발견되지 않았다. | 운영 gate는 별도 확인한다. |
 | Documentation validation | wiki 형식·링크·raw catalog·skill 동기화·diff 검사 결과는 현재 구현 계획에 남긴다. | 실제 wiki validation·skill sync·diff check 결과를 기록한다. |
-| PostgreSQL atomic writes and repair races | 전용 disposable PostgreSQL 16이 준비되었으나 이 문서 담당자는 실행을 미수행했다. | 실제 동시 커밋·보정 경합·배치 롤백 결과를 기록한다. |
+| PostgreSQL atomic writes and repair races | 전용 PostgreSQL 16에서 A의 원자 저장·보정과 B의 컬럼 유무별 동시 저장·B CLI 거절을 검증했다. B 통합 회귀 282개가 통과했다. | 실제 동시 커밋·보정 경합·배치 롤백 결과를 기록한다. |
 | Stage A fleet/data transition | 운영 digest 조회와 DB 보정은 미수행했다. | 모든 A 실행 주체 digest와 dry-run/apply/경합/잔여 수를 기록한다. |
-| Stage B fleet and rollback digests | B 릴리스·실제 image digest·자동 rollback 확인은 미수행했다. | 전체 B 이상 fleet 및 활성 실행 템플릿·rollback digest를 기록한다. |
-| Stage C PostgreSQL upgrade/downgrade | 컬럼 삭제·복원 및 서비스 삭제 후 검증은 미수행했다. | 실제 head·컬럼/CHECK·NULL 보존·손실 가드·복구 결과를 기록한다. |
+| Stage B fleet and rollback digests | B 코드를 별도 로컬 릴리스로 준비했다. 운영 image digest·fleet 배포·자동 rollback 확인은 미수행했다. | 전체 B 이상 fleet 및 활성 실행 템플릿·rollback digest를 기록한다. |
+| Stage C PostgreSQL upgrade/downgrade | disposable PostgreSQL의 upgrade·거절·downgrade·인증·회원·새 통화·worker 복구·seed 검증 15개가 통과했다. 운영 적용·대상 규모의 부하 점검은 미수행했다. | 실제 head·컬럼/CHECK·NULL 보존·손실 가드·복구 결과를 기록한다. |
 | Hindi published readiness and real call | 실제 발행·캐릭터 매핑·Hindi 채팅/음성 수용은 미수행했다. | 대상 환경·캐릭터·콘텐츠 revision·실제 Voice·새 통화 결과를 기록한다. |
 
-열려 있는 gate를 mock 테스트나 준비된 도구로 완료 처리하지 않는다. parent가 별도로 검증한 결과를 반영할 때도 실제 확인한 범위와 미수행 범위를 구분한다.
+열려 있는 gate를 mock 테스트나 준비된 도구로 완료 처리하지 않는다. 검증 결과를 반영할 때도 실제 확인한 범위와 미수행 범위를 구분한다.
