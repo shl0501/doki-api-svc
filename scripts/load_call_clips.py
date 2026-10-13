@@ -45,6 +45,7 @@ from sqlalchemy.orm import selectinload
 
 from app.config import get_settings
 from app.models.character.character_clip import CharacterClip, ClipMood, ClipPlayType, ClipStatus
+from app.models.character.character import Character
 from app.models.character.character_stage import CharacterStage
 from app.services.storage import placement
 
@@ -68,7 +69,10 @@ def load_manifest(path: Path = MANIFEST) -> list[dict]:
     sets = json.loads(path.read_text(encoding="utf-8")).get("sets", [])
     seen = set()
     for item in sets:
-        ident = (item["character_id"], item["stage"], item["generation"])
+        owner = item.get("character_handle") or item.get("character_id")
+        if owner is None:
+            raise ValueError("call clip set needs character_id or character_handle")
+        ident = (owner, item["stage"], item["generation"])
         if ident in seen:
             raise ValueError(f"duplicate set: {ident}")
         seen.add(ident)
@@ -115,7 +119,13 @@ async def apply_set(db, item: dict, *, dry_run: bool) -> str:
     """세트 하나를 DB 에 반영한다. 돌려주는 값은 로그용 요약이다."""
     from app.services.character.clip import register_clip
 
-    cid, stage, generation = int(item["character_id"]), int(item["stage"]), item["generation"]
+    stage, generation = int(item["stage"]), item["generation"]
+    if handle := item.get("character_handle"):
+        cid = await db.scalar(select(Character.id).where(Character.handle == handle))
+        if cid is None:
+            return f"skip: character {handle} 없음"
+    else:
+        cid = int(item["character_id"])
     stage_id = await db.scalar(
         select(CharacterStage.id).where(CharacterStage.character_id == cid, CharacterStage.stage_no == stage)
     )

@@ -9612,6 +9612,257 @@
         }
       ],
       "locale": "ja"
+    },
+    {
+      "stage_no": 1,
+      "intro_story": "회사 앞 작은 카페.\n석 달째, 매일 같은 시간에 같은 걸 시킨다.\n\n그 알바생과 나눈 말은\n'늘 드시던 거요?' '네.' 그게 전부였다.",
+      "panels": [
+        {
+          "type": "MONOLOGUE",
+          "text": "회사 앞 작은 카페.\n석 달째, 매일 같은 시간에 같은 걸 시킨다.",
+          "no": 1,
+          "presentation": {
+            "title": "석 달 동안 나눈 말은,\n'늘 드시던 거요?'",
+            "relationship": "주문만 주고받던 단골과 알바생",
+            "place": "비 오는 밤, 마감 직전의 카페",
+            "time": "오후 9:47",
+            "subtitle": "석 달 만에, 처음으로 번호를 물어본 밤",
+            "ending_line": "석 달 동안 '늘 드시던 거요?'만 했는데… 첫 부탁이 번호예요?",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat"
+          }
+        },
+        {
+          "type": "MONOLOGUE",
+          "text": "그 알바생과 나눈 말은\n'늘 드시던 거요?' '네.' 그게 전부였다.",
+          "no": 2
+        },
+        {
+          "type": "MONOLOGUE",
+          "text": "오늘은 야근이 길었다.\n비까지 와서, 마감 십삼 분 전에야 카페 문을 열었다.",
+          "no": 3
+        },
+        {
+          "type": "MONOLOGUE",
+          "text": "\"늘 드시던 거요?\"\n\"네.\"\n오늘도 그게 다였다. 그런데 컵 홀더에, 처음 보는 반듯한 글씨가 있었다.\n'오늘은 샷 하나 뺐어요. 얼굴이 너무 피곤해 보여서.'",
+          "no": 4
+        },
+        {
+          "type": "MONOLOGUE",
+          "text": "\"이건 서비스예요. 어차피 마감이라 버려야 해서.\"\n무뚝뚝한 말투였다. 그런데 크루아상은, 방금 데운 것처럼 따뜻했다.",
+          "no": 5
+        },
+        {
+          "type": "MONOLOGUE",
+          "text": "문 팻말이 'CLOSED'로 바뀌었다.\n그녀가 걸레를 들고 내 옆 테이블을 닦기 시작했다. 아주 천천히.\n\n석 달 동안 못 한 말이 있다.\n오늘 안 하면, 또 석 달이다.",
+          "no": 6
+        },
+        {
+          "type": "CHOICE",
+          "text": "어떻게 말을 꺼낼까요?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "저기… 번호 물어봐도 돼요?",
+              "response": "걸레질하던 손이 멈췄다.",
+              "response_type": "MONOLOGUE"
+            },
+            {
+              "id": "option-2",
+              "text": "컵 홀더를 내밀며, 여기에 번호 적어 줄 수 있냐고 묻자",
+              "response": "그녀가 컵 홀더를 받아 들고, 한참을 내려다봤다.",
+              "response_type": "MONOLOGUE"
+            }
+          ],
+          "no": 7
+        },
+        {
+          "type": "MONOLOGUE",
+          "text": "그녀가 마커 뚜껑을 열었다가, 닫았다가, 다시 열었다.\n그리고 앞치마를 벗고, 내 맞은편 의자를 끌어당겨 앉았다.",
+          "no": 8
+        },
+        {
+          "type": "ARRIVAL",
+          "text": "불을 반쯤 끈 카페.\n다온이 마커를 쥔 채, 웃음을 참으며 나를 본다.\n\"석 달 동안 '늘 드시던 거요?'만 했는데… 첫 부탁이 번호예요?\"",
+          "label": "마감한 카페, 창가 테이블",
+          "action_text": "다온에게 대답하기",
+          "no": 9
+        }
+      ],
+      "character_handle": "jung-daon",
+      "photos_pending": true
+    },
+    {
+      "stage_no": 2,
+      "intro_story": "그날 밤, 컵 홀더에 번호가 적혀 왔다.\n그 뒤로 컵에는 매일 한 줄, 카톡에는 매일 밤 몇 줄.\n\n토요일 아침, 그녀한테서 먼저 연락이 왔다.",
+      "panels": [
+        {
+          "type": "MONOLOGUE",
+          "text": "그날 밤, 컵 홀더에 번호가 적혀 왔다.\n그 뒤로 컵에는 매일 한 줄, 카톡에는 매일 밤 몇 줄.",
+          "no": 1,
+          "presentation": {
+            "title": "앞치마 벗은 날,\n적진 정찰.",
+            "relationship": "번호를 주고받은 단골과 알바생",
+            "place": "주말 오후, 카페 골목",
+            "time": "오후 2:15",
+            "subtitle": "쉬는 날, 다른 카페에 같이 가자던 그녀",
+            "ending_line": "솔직히 말해 봐요. 여기 커피랑 제 커피, 뭐가 더 맛있어요?",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat"
+          }
+        },
+        {
+          "type": "MONOLOGUE",
+          "text": "토요일 아침, 그녀한테서 먼저 연락이 왔다.",
+          "no": 2
+        },
+        {
+          "type": "MESSAGE",
+          "text": "오늘 저 쉬는 날이에요.",
+          "no": 3
+        },
+        {
+          "type": "MESSAGE",
+          "text": "요즘 뜬다는 카페 몇 군데 가 보려고요.\n혼자 가면 그냥 손님이고, 둘이 가면 정찰이잖아요.",
+          "no": 4
+        },
+        {
+          "type": "CHOICE",
+          "text": "어떤 말로 답할까요?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "정찰이면 같이 가야죠",
+              "response": "그쵸. 2시에 골목 입구에서 봐요. 늦으면 제 커피 평생 샷 하나 뺍니다.",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "그냥 같이 놀자는 거죠?",
+              "response": "…정찰이라니까요. 2시에 골목 입구요.",
+              "response_type": "MESSAGE"
+            }
+          ],
+          "no": 5
+        },
+        {
+          "type": "MONOLOGUE",
+          "text": "앞치마 없는 다온은 처음이었다.\n카운터 너머에서 보던 사람이, 내 옆에서 걷고 있다.",
+          "no": 6
+        },
+        {
+          "type": "MONOLOGUE",
+          "text": "다온은 카페에 들어갈 때마다 메뉴판보다 그라인더를 먼저 봤다.\n한 모금 마시고, 미간을 찌푸리고, 작게 중얼거렸다. \"…추출 짧다.\"",
+          "no": 7
+        },
+        {
+          "type": "MESSAGE",
+          "text": "(옆에 앉아서 보냄) 표정 관리 좀 해 줘요. 저 사장님이 계속 쳐다봐요.",
+          "no": 8
+        },
+        {
+          "type": "MONOLOGUE",
+          "text": "바로 옆자리에서 카톡을 보내는 사람이라니.\n웃음을 참느라 혼났다.",
+          "no": 9
+        },
+        {
+          "type": "ARRIVAL",
+          "text": "세 번째 카페 창가.\n다온이 컵을 내려놓고, 나를 빤히 본다.\n\"솔직히 말해 봐요. 여기 커피랑 제 커피, 뭐가 더 맛있어요?\"",
+          "label": "카페 골목, 세 번째 카페 창가",
+          "action_text": "다온에게 대답하기",
+          "no": 10
+        }
+      ],
+      "character_handle": "jung-daon",
+      "photos_pending": true
+    },
+    {
+      "stage_no": 3,
+      "intro_story": "주말마다 카페 골목을 돌았다.\n다온은 여전히 말이 짧았고, 여전히 매일 컵에 한 줄씩 적어 줬다.\n\n그런데 어제 컵 홀더는, 처음으로 비어 있었다.",
+      "panels": [
+        {
+          "type": "MONOLOGUE",
+          "text": "주말마다 카페 골목을 돌았다.\n다온은 여전히 말이 짧았고, 여전히 매일 컵에 한 줄씩 적어 줬다.",
+          "no": 1,
+          "presentation": {
+            "title": "컵에 적지 못한 한 줄은,\n직접 하기로 했다.",
+            "relationship": "매일 컵 한 줄로 하루를 아는 사이",
+            "place": "쉬는 날 오후, 한강 공원 벤치",
+            "time": "오후 4:20",
+            "subtitle": "쉬는 날, 그녀가 내려 온 커피",
+            "ending_line": "컵에만 적던 말, 오늘은 직접 해도 돼요?",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat"
+          }
+        },
+        {
+          "type": "MONOLOGUE",
+          "text": "그런데 어제 컵 홀더는, 처음으로 비어 있었다.",
+          "no": 2
+        },
+        {
+          "type": "MESSAGE",
+          "text": "어제 컵에 아무것도 안 적은 거, 봤죠.",
+          "no": 3
+        },
+        {
+          "type": "MESSAGE",
+          "text": "내일 저 쉬는 날이에요. 한강 갈래요? 커피는 제가 내려 갈게요.",
+          "no": 4
+        },
+        {
+          "type": "CHOICE",
+          "text": "어떤 말로 답할까요?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "어제는 왜 안 적었어요?",
+              "response": "…적을 말을 못 정해서요. 내일 만나서 말할게요.",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "몇 시까지 가면 돼요?",
+              "response": "네 시요. 늦으면 커피 식어요. 그럼 제 탓 아니에요.",
+              "response_type": "MESSAGE"
+            }
+          ],
+          "no": 5
+        },
+        {
+          "type": "MESSAGE",
+          "text": "먼저 와 있어요. 커피 두 잔. 하나는 당신 거.",
+          "no": 6
+        },
+        {
+          "type": "MONOLOGUE",
+          "text": "강바람에 머리카락이 날리는데도,\n그녀는 컵을 두 손으로 감싸 쥐고 나를 기다리고 있었다.",
+          "no": 7
+        },
+        {
+          "type": "MONOLOGUE",
+          "text": "가까이 갈수록, 컵 홀더가 보였다.\n글씨 대신, 작은 하트 하나.\n석 달 동안, 하트는 처음이었다.\n\n그리고 그녀 손에는 마커 한 자루와, 아무것도 안 적힌 컵 홀더가 하나 더 있었다.",
+          "no": 8
+        },
+        {
+          "type": "ARRIVAL",
+          "text": "한강 벤치.\n다온이 마커 뚜껑을 닫고, 빈 컵 홀더를 내 쪽으로 밀어 놓는다.\n\"컵에만 적던 말, 오늘은 직접 해도 돼요?\"",
+          "label": "한강 공원 벤치",
+          "action_text": "다온의 옆에 앉기",
+          "no": 9
+        }
+      ],
+      "character_handle": "jung-daon",
+      "photos_pending": true
     }
   ]
 }

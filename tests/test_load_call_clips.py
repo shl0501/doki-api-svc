@@ -142,6 +142,15 @@ async def test_dry_run_reports_pending_uploads_without_uploading(db, uploads):
     assert uploads == [] and "e51" not in {g for _, g in await _by_generation(db)}
 
 
+async def test_handle_set_resolves_environment_character_id(db, uploads):
+    await _seed(db)
+    item = _set("draft")
+    item.pop("character_id")
+    item["character_handle"] = "lee-haeun"
+    assert "character 5 stage 3" in await apply_set(db, item, dry_run=True)
+    assert uploads == []
+
+
 async def test_reregistering_metadata_keeps_the_source_ref(db):
     await _seed(db)
     await register_clip(db, character_id=5, clip_key="a", key="k1", source_ref="ref-a", size=1, is_video=True, stage=3)

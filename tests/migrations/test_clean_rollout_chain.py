@@ -318,7 +318,9 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     assert app_hidden["down_revision"] == device_alarms["revision"]
     account_locale = _migration("138_drop_member_content_locale.py")
     assert account_locale["down_revision"] == app_hidden["revision"]
-    assert _heads() == [account_locale["revision"]]
+    cafe_character = _migration("139_register_jung_daon.py")
+    assert cafe_character["down_revision"] == account_locale["revision"]
+    assert _heads() == [cafe_character["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

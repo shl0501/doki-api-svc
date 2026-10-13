@@ -11910,6 +11910,961 @@
           }
         }
       ]
+    },
+    {
+      "stage": 1,
+      "generation": "e51",
+      "status": "live",
+      "retire_other_generations": true,
+      "clips": [
+        {
+          "clip_key": "idle_good",
+          "file": "data/call_clip_uploads/jung-daon/s1/e51/idle_good.mp4",
+          "size_byte": 8659460,
+          "play_type": "idle",
+          "mood": "good",
+          "mood_from": null,
+          "emotion": null,
+          "triggers": [],
+          "title": "기본 대기 (미소)",
+          "description": "입꼬리가 조용히 올라간 편안한 미소. 눈가가 부드럽다. 얕게 숨 쉬고 가끔 눈을 깜빡인다",
+          "use_when": null,
+          "pick_role": null,
+          "width": 1088,
+          "height": 1920,
+          "duration": 20,
+          "meta": {
+            "motion_prompt": "**Nobody else ever appears.** The reference image shows nobody else in the background, so the background stays completely empty of people for the entire clip — no one walks past, comes through a door, stands at a desk or appears in the distance, not even as a small or blurred figure. **She has already stopped walking and is standing still, both feet planted, waiting.** The scene is not a walk; nothing in this clip moves her closer to the camera. Stay calm and natural, sitting or standing exactly as in the reference image, as if quietly waiting on a video call. Tiny natural motions only: quick natural blinks, a barely-visible shift of weight, one or two small subtle head movements. Quiet, shallow breathing that barely moves the shoulders. Keep both hands where they are in the reference image and do not move them. Keep the exact expression of the reference image throughout. **Expression — this clip is the smiling, good-mood wait:** she keeps a soft, warm, gentle smile the whole time — the corners of the mouth stay slightly lifted, the cheeks a little raised and the eyes soft and friendly, as in a relaxed pleasant mood. The smile never drops into a serious, flat or blank face, and it never grows into a grin or a laugh. **Position — this overrides any sense of walking in the reference image:** she stays exactly where she is. She does not walk, step, lean or drift toward the camera, away from it or to the side; her distance to the camera and her size in the frame stay the same from the first frame to the last. The camera does not move or zoom. ",
+            "reference_image": "/Users/leesanghyeon/Desktop/image-pipeline/inputs/daon_s1_good_916.png",
+            "generated_at": "2026-10-13T21:15:55+09:00",
+            "source": "image-pipeline:emotion51"
+          }
+        },
+        {
+          "clip_key": "idle_bad",
+          "file": "data/call_clip_uploads/jung-daon/s1/e51/idle_bad.mp4",
+          "size_byte": 8539189,
+          "play_type": "idle",
+          "mood": "bad",
+          "mood_from": null,
+          "emotion": null,
+          "triggers": [],
+          "title": "기본 대기 (무표정)",
+          "description": "입꼬리가 평평하고 눈에 힘이 없다. 시선은 화면에 두되 반응이 적다",
+          "use_when": null,
+          "pick_role": null,
+          "width": 1088,
+          "height": 1920,
+          "duration": 20,
+          "meta": {
+            "motion_prompt": "**Nobody else ever appears.** The reference image shows nobody else in the background, so the background stays completely empty of people for the entire clip — no one walks past, comes through a door, stands at a desk or appears in the distance, not even as a small or blurred figure. Stay calm and natural, sitting or standing exactly as in the reference image, as if quietly waiting on a video call. Tiny natural motions only: quick natural blinks, a barely-visible shift of weight, one or two small subtle head movements. Quiet, shallow breathing that barely moves the shoulders. Keep both hands where they are in the reference image and do not move them. Keep the exact expression of the reference image throughout. **Exception to the Expression rules above — this overrides the permission for a smile to surface:** in this clip she does NOT smile at any moment, not even briefly. She keeps a straight, unsmiling, slightly flat face from the first frame to the last: the corners of the mouth stay level or turn very slightly down, the lips stay closed and relaxed, the cheeks do not lift, and the eyes stay open and calm without crinkling — crinkled or narrowed eyes read as smiling. No smile, no half-smile, no smirk, no amused look, no softening into warmth. The only facial movements allowed are blinks and a small brow movement. If the reference image shows any trace of a smile, flatten it into a neutral, unsmiling expression and hold that instead. Within the first half second any smile from the reference image quietly fades into this unsmiling face, and the final frame is this unsmiling face too — this overrides the End Frame rule for the face only. **Stillness — this is the most important part of this clip:** she is almost completely still, like a paused video that is barely alive. The head stays facing the camera at the reference angle the whole time — no head turns, no looking away to the side, no tilting, no nodding. The gaze stays on the camera apart from at most one tiny glance that returns at once. The eyes close only for ordinary quick blinks, never held shut. The shoulders, arms, hands and body do not move apart from quiet breathing. If in doubt, move less.",
+            "reference_image": "/Users/leesanghyeon/Desktop/image-pipeline/inputs/daon_s1_bad_916.png",
+            "generated_at": "2026-10-13T21:17:50+09:00",
+            "source": "image-pipeline:emotion51"
+          }
+        },
+        {
+          "clip_key": "glad_good",
+          "file": "data/call_clip_uploads/jung-daon/s1/e51/glad_good.mp4",
+          "size_byte": 6086641,
+          "play_type": "reaction",
+          "mood": "good",
+          "mood_from": "good",
+          "emotion": "glad",
+          "triggers": [
+            "glad"
+          ],
+          "title": "반가움",
+          "description": "눈이 커지며 얼굴이 환해지고 몸이 화면 쪽으로 살짝 나온다",
+          "use_when": "[미소판 — 대화 분위기가 괜찮을 때] 반가움 — 상대가 나타난 것 자체가 좋다. 통화가 연결된 첫 턴, 또는 상대가 오랜만에 왔다고 할 때만. 한 통화에 첫인사 한 번. 상대가 하는 말 예: 「나 왔어」 · 「오랜만이야」 · 「요즘 바빴어」. 틀지 않는다: 통화 중간의 좋은 소식 → joy · 칭찬을 받았다 → shy · 대화가 그냥 즐겁다 → 영상 없이 idle",
+          "pick_role": "emotion",
+          "width": 1088,
+          "height": 1920,
+          "duration": 10,
+          "meta": {
+            "motion_prompt": "Light up as if the person she was waiting for just appeared: the eyes widen and the whole face brightens into a big open smile, the head and shoulders tip a little toward the lens, and one hand lifts briefly at chest height in a small hello. Lower the hand and settle. Then let the face ease back into the exact gentle smile of the reference image and hold it calmly to the end. Keep the head angle of the reference image: if the head is tilted in the reference image, it ends tilted exactly the same way, and the final frame matches the first frame in pose. Perform the movements quickly and briskly, at real-life speed or faster — never slow motion, never stretched to fill the clip.",
+            "reference_image": "/Users/leesanghyeon/Desktop/image-pipeline/inputs/daon_s1_good_916.png",
+            "generated_at": "2026-10-13T21:20:16+09:00",
+            "source": "image-pipeline:emotion51"
+          }
+        },
+        {
+          "clip_key": "amused_good",
+          "file": "data/call_clip_uploads/jung-daon/s1/e51/amused_good.mp4",
+          "size_byte": 5606897,
+          "play_type": "reaction",
+          "mood": "good",
+          "mood_from": "good",
+          "emotion": "amused",
+          "triggers": [
+            "amused"
+          ],
+          "title": "피식",
+          "description": "입을 가리고 어깨만 작게 흔들린다. 가벼운 농담용",
+          "use_when": "[미소판 — 대화 분위기가 괜찮을 때] 재미 — 상대가 웃기려고 한 말이나 귀여운 실수가 가볍게 웃기다. 캐릭터 대사에 가벼운 웃음(ㅋㅋ·피식)이 있다. 상대가 하는 말 예: 「(가벼운 농담)」 · 「나 오늘 문에 머리 박았어」. 틀지 않는다: 말이 뻔뻔하거나 앞뒤가 안 맞아 기가 막힌다 → dumbfounded · 캐릭터가 놀리는 쪽이다 → playful · 정말 웃겨서 크게 웃는다 → amused_strong",
+          "pick_role": "emotion",
+          "width": 1088,
+          "height": 1920,
+          "duration": 10,
+          "meta": {
+            "motion_prompt": "A small stifled laugh at a light joke: one hand comes up to cover the mouth while the shoulders shake gently two or three times, the eyes creasing with amusement. Lower the hand. No head thrown back, no big laugh. Then let the face ease back into the exact gentle smile of the reference image and hold it calmly to the end. Keep the head angle of the reference image: if the head is tilted in the reference image, it ends tilted exactly the same way, and the final frame matches the first frame in pose. Perform the movements quickly and briskly, at real-life speed or faster — never slow motion, never stretched to fill the clip.",
+            "reference_image": "/Users/leesanghyeon/Desktop/image-pipeline/inputs/daon_s1_good_916.png",
+            "generated_at": "2026-10-13T21:22:13+09:00",
+            "source": "image-pipeline:emotion51"
+          }
+        },
+        {
+          "clip_key": "amused_good_strong",
+          "file": "data/call_clip_uploads/jung-daon/s1/e51/amused_good_strong.mp4",
+          "size_byte": 7099577,
+          "play_type": "reaction",
+          "mood": "good",
+          "mood_from": "good",
+          "emotion": "amused",
+          "triggers": [
+            "amused"
+          ],
+          "title": "빵 터짐",
+          "description": "고개가 젖혀지고 어깨가 들썩인다. 가벼운 농담에 이게 나가면 과하고, 정말 웃긴 말에 피식이 나가면 시큰둥해 보인다",
+          "use_when": "[미소판 — 대화 분위기가 괜찮을 때] 재미 강한 버전 — 상대가 작정하고 한 이야기가 정말 웃겨서 캐릭터 대사도 크게 웃는다(ㅋㅋㅋ·진짜 미쳤어). 한 통화에 한두 번. 가벼운 농담에는 쓰지 않는다(기본 판)",
+          "pick_role": "emotion",
+          "width": 1088,
+          "height": 1920,
+          "duration": 10,
+          "meta": {
+            "motion_prompt": "Burst out laughing at something really funny: the head tips back, the shoulders bounce with laughter, and one hand goes to the chest. The mouth may open in a silent laugh but no words. Then the laugh winds down, the head comes back level and the hand lowers. **Exception to the End Frame and Expression-return rules above — for this clip only:** the final frame does NOT need to be identical to the first frame. After the big moment she simply calms down naturally into a relaxed, gentle smile close to the reference image, in roughly the same pose. Small leftover differences — a lingering smile, hair slightly moved, the head at a slightly different angle — are fine. Do not force a stiff snap back to the exact reference. Perform the movements quickly and briskly, at real-life speed or faster — never slow motion, never stretched to fill the clip.",
+            "reference_image": "/Users/leesanghyeon/Desktop/image-pipeline/inputs/daon_s1_good_916.png",
+            "generated_at": "2026-10-13T21:23:56+09:00",
+            "source": "image-pipeline:emotion51"
+          }
+        },
+        {
+          "clip_key": "joy_good",
+          "file": "data/call_clip_uploads/jung-daon/s1/e51/joy_good.mp4",
+          "size_byte": 6422332,
+          "play_type": "reaction",
+          "mood": "good",
+          "mood_from": "good",
+          "emotion": "joy",
+          "triggers": [
+            "joy"
+          ],
+          "title": "기쁨",
+          "description": "눈이 커지고 얼굴 전체가 환해진다. 몸이 들썩인다",
+          "use_when": "[미소판 — 대화 분위기가 괜찮을 때] 기쁨 — 상대나 둘에게 좋은 일이 일어났다는 소식에 같이 들뜬다. 원인이 사건이다 — 합격·승진·약속 성사. 상대가 하는 말 예: 「나 합격했어」 · 「주말에 시간 돼!」. 틀지 않는다: 상대가 나타난 것 자체가 좋다 → glad · 상대가 해낸 일·만든 것을 보여 준다 → admiring · 아직 안 일어난 일이다 → joy (영상은 같다)",
+          "pick_role": "emotion",
+          "width": 1088,
+          "height": 1920,
+          "duration": 10,
+          "meta": {
+            "motion_prompt": "Hearing great news: the eyes go wide and the whole face bursts into a radiant smile, the shoulders give a small excited bounce and both hands rise loosely in front of the chest for a moment. Lower the hands and settle. **Exception to the End Frame and Expression-return rules above — for this clip only:** the final frame does NOT need to be identical to the first frame. After the big moment she simply calms down naturally into a relaxed, gentle smile close to the reference image, in roughly the same pose. Small leftover differences — a lingering smile, hair slightly moved, the head at a slightly different angle — are fine. Do not force a stiff snap back to the exact reference. Perform the movements quickly and briskly, at real-life speed or faster — never slow motion, never stretched to fill the clip.",
+            "reference_image": "/Users/leesanghyeon/Desktop/image-pipeline/inputs/daon_s1_good_916.png",
+            "generated_at": "2026-10-13T21:25:36+09:00",
+            "source": "image-pipeline:emotion51"
+          }
+        },
+        {
+          "clip_key": "expectant_good",
+          "file": "data/call_clip_uploads/jung-daon/s1/e51/expectant_good.mp4",
+          "size_byte": 4913689,
+          "play_type": "reaction",
+          "mood": "good",
+          "mood_from": "good",
+          "emotion": "expectant",
+          "triggers": [
+            "expectant"
+          ],
+          "title": "기대",
+          "description": "눈이 반짝이며 고개와 목이 화면 쪽으로 살짝 나와 답을 기다리듯 머문다",
+          "use_when": "[미소판 — 대화 분위기가 괜찮을 때] 기대 — 캐릭터가 제안하거나 약속을 잡고 상대의 답을 기다린다. 또는 다음 만남·곧 있을 좋은 일을 얘기한다. 아직 일어나지 않았다. 상대가 하는 말 예: 「주말에 뭐 해?」 · 「다음에 같이 가자」 · 「내일 말해 줄게」. 틀지 않는다: 이미 일어난 좋은 일이다 → joy · 새 이야기를 듣는 중이다 → curious",
+          "pick_role": "emotion",
+          "width": 1088,
+          "height": 1920,
+          "duration": 10,
+          "meta": {
+            "motion_prompt": "Expectant, waiting for an answer: the eyes widen with interest and the head and neck tip a little toward the lens, holding attentively for a beat, then ease back. Hands stay still. Then let the face ease back into the exact gentle smile of the reference image and hold it calmly to the end. Keep the head angle of the reference image: if the head is tilted in the reference image, it ends tilted exactly the same way, and the final frame matches the first frame in pose. Perform the movements quickly and briskly, at real-life speed or faster — never slow motion, never stretched to fill the clip.",
+            "reference_image": "/Users/leesanghyeon/Desktop/image-pipeline/inputs/daon_s1_good_916.png",
+            "generated_at": "2026-10-13T21:27:20+09:00",
+            "source": "image-pipeline:emotion51"
+          }
+        },
+        {
+          "clip_key": "admiring_good",
+          "file": "data/call_clip_uploads/jung-daon/s1/e51/admiring_good.mp4",
+          "size_byte": 5881966,
+          "play_type": "reaction",
+          "mood": "good",
+          "mood_from": "good",
+          "emotion": "admiring",
+          "triggers": [
+            "admiring"
+          ],
+          "title": "감탄",
+          "description": "눈이 커지고 입이 '오' 모양이 된다. 고개를 크게 끄덕인다",
+          "use_when": "[미소판 — 대화 분위기가 괜찮을 때] 감탄 — 상대가 직접 해낸 일·만든 것·실력을 보여 주거나 자랑한다. 캐릭터 대사가 칭찬이다(대박·진짜 잘했다). 상대가 하는 말 예: 「이거 내가 만들었어」 · 「나 10킬로 뛰었어」. 틀지 않는다: 결과 소식에 같이 기뻐하는 쪽이다 → joy · 자랑이 뻔뻔해서 기가 막힌다 → dumbfounded",
+          "pick_role": "emotion",
+          "width": 1088,
+          "height": 1920,
+          "duration": 10,
+          "meta": {
+            "motion_prompt": "Genuinely impressed: the eyes widen and the lips round into a small silent 'oh' shape, then she nods firmly two times with an admiring look. The lips close again into a smile. Then let the face ease back into the exact gentle smile of the reference image and hold it calmly to the end. Keep the head angle of the reference image: if the head is tilted in the reference image, it ends tilted exactly the same way, and the final frame matches the first frame in pose. Perform the movements quickly and briskly, at real-life speed or faster — never slow motion, never stretched to fill the clip.",
+            "reference_image": "/Users/leesanghyeon/Desktop/image-pipeline/inputs/daon_s1_good_916.png",
+            "generated_at": "2026-10-13T21:29:12+09:00",
+            "source": "image-pipeline:emotion51"
+          }
+        },
+        {
+          "clip_key": "relieved_good",
+          "file": "data/call_clip_uploads/jung-daon/s1/e51/relieved_good.mp4",
+          "size_byte": 4899860,
+          "play_type": "reaction",
+          "mood": "good",
+          "mood_from": "good",
+          "emotion": "relieved",
+          "triggers": [
+            "relieved"
+          ],
+          "title": "안도",
+          "description": "굳어 있던 어깨가 먼저 내려가고 숨이 나간다. 미소는 그다음에 온다",
+          "use_when": "[미소판 — 대화 분위기가 괜찮을 때] 안도 — 캐릭터가 직전까지 걱정·긴장·미안해하던 일이 괜찮다고 확인됐다. 앞 턴에 걱정·긴장·사과가 있어야 한다. 상대가 하는 말 예: 「괜찮아 신경 쓰지 마」 · 「다 나았어」 · 「화 안 났어」. 틀지 않는다: 긴장한 적이 없었다 → joy 또는 영상 없음 · 상대가 챙겨 줘서 고맙다 → grateful",
+          "pick_role": "emotion",
+          "width": 1088,
+          "height": 1920,
+          "duration": 10,
+          "meta": {
+            "motion_prompt": "Relief after worry: the shoulders, which were slightly tense, drop and loosen; the face relaxes from a small frown, and only after that does a soft smile spread. Quiet, shallow breathing only — no sigh, no deep breath, no open-mouthed exhale. Then let the face ease back into the exact gentle smile of the reference image and hold it calmly to the end. Keep the head angle of the reference image: if the head is tilted in the reference image, it ends tilted exactly the same way, and the final frame matches the first frame in pose. Perform the movements quickly and briskly, at real-life speed or faster — never slow motion, never stretched to fill the clip.",
+            "reference_image": "/Users/leesanghyeon/Desktop/image-pipeline/inputs/daon_s1_good_916.png",
+            "generated_at": "2026-10-13T21:30:49+09:00",
+            "source": "image-pipeline:emotion51"
+          }
+        },
+        {
+          "clip_key": "relieved_bad",
+          "file": "data/call_clip_uploads/jung-daon/s1/e51/relieved_bad.mp4",
+          "size_byte": 4416997,
+          "play_type": "reaction",
+          "mood": "bad",
+          "mood_from": "bad",
+          "emotion": "relieved",
+          "triggers": [
+            "relieved"
+          ],
+          "title": "안도 (무표정에서)",
+          "description": "사과받거나 '괜찮아'를 듣고 굳은 어깨가 내려가고 숨이 나간다. 미소까지는 가지 않는다",
+          "use_when": "[무표정판 — 캐릭터 기분이 이미 가라앉아 있거나 굳어 있을 때만. 미소 띤 대화 중에는 쓰지 않는다] 안도 — 캐릭터가 직전까지 걱정·긴장·미안해하던 일이 괜찮다고 확인됐다. 앞 턴에 걱정·긴장·사과가 있어야 한다. 상대가 하는 말 예: 「괜찮아 신경 쓰지 마」 · 「다 나았어」 · 「화 안 났어」. 틀지 않는다: 긴장한 적이 없었다 → joy 또는 영상 없음 · 상대가 챙겨 줘서 고맙다 → grateful",
+          "pick_role": "emotion",
+          "width": 1088,
+          "height": 1920,
+          "duration": 10,
+          "meta": {
+            "motion_prompt": "**This is an unsmiling clip: she does not smile at any moment, from the first second to the last.**  Relief without happiness: the slightly tense shoulders drop and loosen and the brows unknit, the face becoming calmer — but it does not reach a smile. Quiet, shallow breathing only — no sigh, no deep breath, no open-mouthed exhale. Then let the face settle into a straight, neutral, unsmiling face — mouth corners level, lips closed, cheeks not lifted — and hold it calmly to the end. No smile remains at the end. Keep the head angle of the reference image: if the head is tilted in the reference image, it ends tilted exactly the same way, and the final frame matches the first frame in pose. Perform the movements quickly and briskly, at real-life speed or faster — never slow motion, never stretched to fill the clip. **Exception to the Start Frame, End Frame and Expression-return rules above — for the FACE ONLY, and this overrides any instruction to match the reference image's expression:** the faint smile in the reference image is NOT this clip's expression. Within the first half second the smile quietly fades and her face relaxes into a straight, neutral, unsmiling face; that unsmiling face is the expression she holds, returns to and ends on. Body pose, hands, hair, clothes, camera and background still follow the reference image exactly. Throughout the whole clip the corners of the mouth stay level or turn very slightly down, the lips stay closed, the cheeks do not lift and the eyes stay open without crinkling — crinkled or narrowed eyes read as smiling. No smile, no half-smile, no smirk, no relieved or reassuring smile, no softening into warmth, at any moment, including the last two seconds and the final frame.",
+            "reference_image": "/Users/leesanghyeon/Desktop/image-pipeline/inputs/daon_s1_bad_916.png",
+            "generated_at": "2026-10-13T21:32:34+09:00",
+            "source": "image-pipeline:emotion51"
+          }
+        },
+        {
+          "clip_key": "grateful_good",
+          "file": "data/call_clip_uploads/jung-daon/s1/e51/grateful_good.mp4",
+          "size_byte": 5823907,
+          "play_type": "reaction",
+          "mood": "good",
+          "mood_from": "good",
+          "emotion": "grateful",
+          "triggers": [
+            "grateful"
+          ],
+          "title": "고마움",
+          "description": "미소와 함께 고개가 살짝 숙여진다. 눈을 맞춘 채다",
+          "use_when": "[미소판 — 대화 분위기가 괜찮을 때] 고마움 — 상대가 캐릭터를 위해 말·행동을 해 줬다. 방향이 상대 → 캐릭터다. 상대가 하는 말 예: 「밥은 먹었어?」 · 「오늘 고생했어」 · 「너 주려고 샀어」. 틀지 않는다: 캐릭터가 상대를 챙기는 쪽이다 → tender · 칭찬이다 → shy",
+          "pick_role": "emotion",
+          "width": 1088,
+          "height": 1920,
+          "duration": 10,
+          "meta": {
+            "motion_prompt": "Thankful: holding eye contact, she gives a warm smile and one slight nod — the chin dips only a little, then lifts again still looking at the viewer. The face stays fully visible to the camera the whole time — the head never drops toward the desk. Then let the face ease back into the exact gentle smile of the reference image and hold it calmly to the end. Keep the head angle of the reference image: if the head is tilted in the reference image, it ends tilted exactly the same way, and the final frame matches the first frame in pose. Perform the movements quickly and briskly, at real-life speed or faster — never slow motion, never stretched to fill the clip.",
+            "reference_image": "/Users/leesanghyeon/Desktop/image-pipeline/inputs/daon_s1_good_916.png",
+            "generated_at": "2026-10-13T21:34:10+09:00",
+            "source": "image-pipeline:emotion51"
+          }
+        },
+        {
+          "clip_key": "tender_good",
+          "file": "data/call_clip_uploads/jung-daon/s1/e51/tender_good.mp4",
+          "size_byte": 5480529,
+          "play_type": "reaction",
+          "mood": "good",
+          "mood_from": "good",
+          "emotion": "tender",
+          "triggers": [
+            "tender"
+          ],
+          "title": "토닥임",
+          "description": "부드럽게 웃으며 한 손을 화면 쪽으로 내밀어 머리를 쓰다듬듯 토닥토닥 두세 번 다독인다",
+          "use_when": "[미소판 — 대화 분위기가 괜찮을 때] 토닥임 — 상대가 캐릭터에게 미안해하거나 눈치를 보거나 자기를 낮추거나, 힘들었다며 기댄다. 캐릭터가 화면 너머로 토닥토닥 다독여 준다(괜찮아·잘했어·고생했어). 방향이 캐릭터 → 상대. 상대가 하는 말 예: 「내가 귀찮게 하는 거 아니지?」 · 「미안 늦었지」 · 「나 바보 같지」. 틀지 않는다: 상대가 겪은 일 때문에 힘들다 → sympathy · 상대가 앞으로 할 일이 걱정이다 → encouraging",
+          "pick_role": "emotion",
+          "width": 1088,
+          "height": 1920,
+          "duration": 10,
+          "meta": {
+            "motion_prompt": "Comforting pat-pat: with a soft, reassuring smile she reaches one arm straight forward toward the camera — the arm extends AWAY from her body toward the lens, the hand ending up in front of the lens at about the height of her own face — and, palm down, gives two or three gentle patting motions in the air there, as if patting the viewer's head through the screen to say 'there, there, it's okay'. She does NOT touch her own head or hair, and the hand never goes above or behind her own head. The hand pats up and down, it does NOT wave side to side. Her body stays where it is. Then she lowers the hand back to where it was. Then let the face ease back into the exact gentle smile of the reference image and hold it calmly to the end. Keep the head angle of the reference image: if the head is tilted in the reference image, it ends tilted exactly the same way, and the final frame matches the first frame in pose. Perform the movements quickly and briskly, at real-life speed or faster — never slow motion, never stretched to fill the clip.",
+            "reference_image": "/Users/leesanghyeon/Desktop/image-pipeline/inputs/daon_s1_good_916.png",
+            "generated_at": "2026-10-13T21:35:46+09:00",
+            "source": "image-pipeline:emotion51"
+          }
+        },
+        {
+          "clip_key": "encouraging_good",
+          "file": "data/call_clip_uploads/jung-daon/s1/e51/encouraging_good.mp4",
+          "size_byte": 6369492,
+          "play_type": "reaction",
+          "mood": "good",
+          "mood_from": "good",
+          "emotion": "encouraging",
+          "triggers": [
+            "encouraging"
+          ],
+          "title": "북돋움",
+          "description": "눈을 맞추고 또렷하게 끄덕인다. 상대가 신나 있으면 주먹을 쥐고 같이 들뜬다",
+          "use_when": "[미소판 — 대화 분위기가 괜찮을 때] 북돋움 — 상대가 앞으로 할 일을 앞두고 있거나 자신 없어 한다. 시점이 미래다. 캐릭터 대사가 할 수 있어·화이팅. 상대가 하는 말 예: 「내일 면접이야」 · 「나 못 할 것 같아」. 틀지 않는다: 이미 지나간 고생이다 → sympathy · 건강·안전이 걱정이다 → worried",
+          "pick_role": "emotion",
+          "width": 1088,
+          "height": 1920,
+          "duration": 10,
+          "meta": {
+            "motion_prompt": "Encouraging: she looks straight at the viewer and nods clearly twice, then makes a small fist at chest height and gives it one short pump as if saying 'you can do it'. Lower the hand. Then let the face ease back into the exact gentle smile of the reference image and hold it calmly to the end. Keep the head angle of the reference image: if the head is tilted in the reference image, it ends tilted exactly the same way, and the final frame matches the first frame in pose. Perform the movements quickly and briskly, at real-life speed or faster — never slow motion, never stretched to fill the clip.",
+            "reference_image": "/Users/leesanghyeon/Desktop/image-pipeline/inputs/daon_s1_good_916.png",
+            "generated_at": "2026-10-13T21:37:37+09:00",
+            "source": "image-pipeline:emotion51"
+          }
+        },
+        {
+          "clip_key": "sympathy_good",
+          "file": "data/call_clip_uploads/jung-daon/s1/e51/sympathy_good.mp4",
+          "size_byte": 4688283,
+          "play_type": "reaction",
+          "mood": "good",
+          "mood_from": "good",
+          "emotion": "sympathy",
+          "triggers": [
+            "sympathy"
+          ],
+          "title": "안쓰러움",
+          "description": "눈썹이 모이며 끄덕이다가 부드러운 미소로 돌아온다",
+          "use_when": "[가벼운 판 — 가볍게 안쓰러울 때 — 피곤한 하루·작은 고생. 무거운 일이면 무표정판(_bad)을 고른다] 안쓰러움 — 상대가 이미 겪은 힘든 일을 말한다 — 야근·혼남·다툼·고단한 하루. 시점이 과거~지금이고 상대가 겪은 쪽이다. 상대가 하는 말 예: 「오늘 진짜 힘들었어」 · 「팀장한테 또 깨졌어」. 틀지 않는다: 상실·이별·죽음처럼 무겁다 → sad · 건강·안전 문제다 → worried · 상대가 캐릭터에게 미안해한다 → tender",
+          "pick_role": "emotion",
+          "width": 1088,
+          "height": 1920,
+          "duration": 10,
+          "meta": {
+            "motion_prompt": "Feeling for the viewer: the smile fades as the inner brows lift and draw together, and she nods slowly two times with a pitying, caring look. Then let the face ease back into the exact gentle smile of the reference image and hold it calmly to the end. The emotion must be clearly readable at a glance on a phone screen: reach the peak within the first second and hold it for about two seconds. During the beat there is no smile, no smirk and no crinkling of the eyes — narrowed, crinkled eyes read as smiling, so the eyes stay open. Keep the head angle of the reference image: if the head is tilted in the reference image, it ends tilted exactly the same way, and the final frame matches the first frame in pose. Perform the movements quickly and briskly, at real-life speed or faster — never slow motion, never stretched to fill the clip.",
+            "reference_image": "/Users/leesanghyeon/Desktop/image-pipeline/inputs/daon_s1_good_916.png",
+            "generated_at": "2026-10-13T21:39:18+09:00",
+            "source": "image-pipeline:emotion51"
+          }
+        },
+        {
+          "clip_key": "sympathy_bad",
+          "file": "data/call_clip_uploads/jung-daon/s1/e51/sympathy_bad.mp4",
+          "size_byte": 5107915,
+          "play_type": "reaction",
+          "mood": "bad",
+          "mood_from": "bad",
+          "emotion": "sympathy",
+          "triggers": [
+            "sympathy"
+          ],
+          "title": "안쓰러움 (무표정에서)",
+          "description": "내 기분과 별개로 상대의 힘든 얘기에 눈썹이 모인다",
+          "use_when": "[무거운 판 — 무겁게 마음이 쓰일 때 — 크게 다쳤다·일을 잃었다·오래 힘들었다. 또는 캐릭터 기분이 이미 가라앉아 있을 때. 이 영상이 나가면 캐릭터는 가라앉은 상태로 넘어간다] 안쓰러움 — 상대가 이미 겪은 힘든 일을 말한다 — 야근·혼남·다툼·고단한 하루. 시점이 과거~지금이고 상대가 겪은 쪽이다. 상대가 하는 말 예: 「오늘 진짜 힘들었어」 · 「팀장한테 또 깨졌어」. 틀지 않는다: 상실·이별·죽음처럼 무겁다 → sad · 건강·안전 문제다 → worried · 상대가 캐릭터에게 미안해한다 → tender",
+          "pick_role": "emotion",
+          "width": 1088,
+          "height": 1920,
+          "duration": 10,
+          "meta": {
+            "motion_prompt": "**This is an unsmiling clip: she does not smile at any moment, from the first second to the last.**  Sympathy from a subdued mood: the inner brows lift and draw together and she nods slowly two times, listening with a pained, caring look. No smile at any point. Then let the face settle into a straight, neutral, unsmiling face — mouth corners level, lips closed, cheeks not lifted — and hold it calmly to the end. No smile remains at the end. The emotion must be clearly readable at a glance on a phone screen: reach the peak within the first second and hold it for about two seconds. During the beat there is no smile, no smirk and no crinkling of the eyes — narrowed, crinkled eyes read as smiling, so the eyes stay open. Keep the head angle of the reference image: if the head is tilted in the reference image, it ends tilted exactly the same way, and the final frame matches the first frame in pose. Perform the movements quickly and briskly, at real-life speed or faster — never slow motion, never stretched to fill the clip. **Exception to the Start Frame, End Frame and Expression-return rules above — for the FACE ONLY, and this overrides any instruction to match the reference image's expression:** the faint smile in the reference image is NOT this clip's expression. Within the first half second the smile quietly fades and her face relaxes into a straight, neutral, unsmiling face; that unsmiling face is the expression she holds, returns to and ends on. Body pose, hands, hair, clothes, camera and background still follow the reference image exactly. Throughout the whole clip the corners of the mouth stay level or turn very slightly down, the lips stay closed, the cheeks do not lift and the eyes stay open without crinkling — crinkled or narrowed eyes read as smiling. No smile, no half-smile, no smirk, no relieved or reassuring smile, no softening into warmth, at any moment, including the last two seconds and the final frame.",
+            "reference_image": "/Users/leesanghyeon/Desktop/image-pipeline/inputs/daon_s1_bad_916.png",
+            "generated_at": "2026-10-13T21:41:09+09:00",
+            "source": "image-pipeline:emotion51"
+          }
+        },
+        {
+          "clip_key": "worried_good",
+          "file": "data/call_clip_uploads/jung-daon/s1/e51/worried_good.mp4",
+          "size_byte": 5395904,
+          "play_type": "reaction",
+          "mood": "good",
+          "mood_from": "good",
+          "emotion": "worried",
+          "triggers": [
+            "worried"
+          ],
+          "title": "걱정",
+          "description": "미간을 좁히고 살피다가 다독이는 미소로 돌아온다",
+          "use_when": "[미소판 — 대화 분위기가 괜찮을 때] 걱정 — 상대의 건강·안전·무리가 걱정된다 — 아프다·굶었다·밤샜다·술 많이 마셨다. 캐릭터 대사가 괜찮아?·쉬어·병원 가. 상대가 하는 말 예: 「감기 걸린 것 같아」 · 「오늘 밥 못 먹었어」 · 「밤샜어」. 틀지 않는다: 이미 지나간 고생이다 → sympathy · 도전을 앞두고 있다 → encouraging",
+          "pick_role": "emotion",
+          "width": 1088,
+          "height": 1920,
+          "duration": 10,
+          "meta": {
+            "motion_prompt": "Concern: the smile drops, the brows knit, and she leans the head slightly toward the lens, studying the viewer's face carefully. Then the look softens into a reassuring expression. Then let the face ease back into the exact gentle smile of the reference image and hold it calmly to the end. The emotion must be clearly readable at a glance on a phone screen: reach the peak within the first second and hold it for about two seconds. During the beat there is no smile, no smirk and no crinkling of the eyes — narrowed, crinkled eyes read as smiling, so the eyes stay open. Keep the head angle of the reference image: if the head is tilted in the reference image, it ends tilted exactly the same way, and the final frame matches the first frame in pose. Perform the movements quickly and briskly, at real-life speed or faster — never slow motion, never stretched to fill the clip.",
+            "reference_image": "/Users/leesanghyeon/Desktop/image-pipeline/inputs/daon_s1_good_916.png",
+            "generated_at": "2026-10-13T21:42:46+09:00",
+            "source": "image-pipeline:emotion51"
+          }
+        },
+        {
+          "clip_key": "rapport_good",
+          "file": "data/call_clip_uploads/jung-daon/s1/e51/rapport_good.mp4",
+          "size_byte": 5314740,
+          "play_type": "reaction",
+          "mood": "good",
+          "mood_from": "good",
+          "emotion": "rapport",
+          "triggers": [
+            "rapport"
+          ],
+          "title": "공감",
+          "description": "시선을 맞춘 채 작고 빠르게 여러 번 끄덕인다. '맞아, 나도'",
+          "use_when": "[미소판 — 대화 분위기가 괜찮을 때] 공감 — 상대가 말한 경험·취향·생각이 캐릭터와 같다 — '나도 그래·맞아 나도'. 캐릭터 대사가 동의·맞장구다. 상대가 하는 말 예: 「나 민트초코 좋아해」 · 「월요일 진짜 싫지 않아?」. 틀지 않는다: 상대가 힘든 얘기를 한다 → sympathy · 새 이야기를 듣는 중이다 → curious · 좋은 소식에 같이 들뜬다 → joy",
+          "pick_role": "emotion",
+          "width": 1088,
+          "height": 1920,
+          "duration": 10,
+          "meta": {
+            "motion_prompt": "Me too — in sync: she keeps eye contact and gives several small, quick nods as if saying 'me too, exactly', with a warm, agreeing look. Do NOT tilt the head sideways and do NOT lean toward the lens in this clip. Then let the face ease back into the exact gentle smile of the reference image and hold it calmly to the end. Keep the head angle of the reference image: if the head is tilted in the reference image, it ends tilted exactly the same way, and the final frame matches the first frame in pose. Perform the movements quickly and briskly, at real-life speed or faster — never slow motion, never stretched to fill the clip.",
+            "reference_image": "/Users/leesanghyeon/Desktop/image-pipeline/inputs/daon_s1_good_916.png",
+            "generated_at": "2026-10-13T21:44:41+09:00",
+            "source": "image-pipeline:emotion51"
+          }
+        },
+        {
+          "clip_key": "curious_good",
+          "file": "data/call_clip_uploads/jung-daon/s1/e51/curious_good.mp4",
+          "size_byte": 5286235,
+          "play_type": "reaction",
+          "mood": "good",
+          "mood_from": "good",
+          "emotion": "curious",
+          "triggers": [
+            "curious"
+          ],
+          "title": "궁금함",
+          "description": "상체가 화면 쪽으로 오고 눈이 커진다",
+          "use_when": "[미소판 — 대화 분위기가 괜찮을 때] 궁금함 — 상대가 이야기를 시작하거나 새 정보를 꺼냈고, 캐릭터가 질문으로 받는다(그래서?·어디 갔는데?). 다른 감정이 뚜렷하면 그쪽이 먼저다. 상대가 하는 말 예: 「오늘 회사에서 말이야」 · 「나 어제 뭐 했게」. 틀지 않는다: 말의 뜻을 모르겠다 → curious (영상은 같다) · 놀랄 만한 내용이다 → surprised",
+          "pick_role": "emotion",
+          "width": 1088,
+          "height": 1920,
+          "duration": 10,
+          "meta": {
+            "motion_prompt": "Listening with interest: she tilts the head to one side and raises the eyebrows, holding that inquisitive look for a beat, then straightens the head. Then let the face ease back into the exact gentle smile of the reference image and hold it calmly to the end. Keep the head angle of the reference image: if the head is tilted in the reference image, it ends tilted exactly the same way, and the final frame matches the first frame in pose. Perform the movements quickly and briskly, at real-life speed or faster — never slow motion, never stretched to fill the clip.",
+            "reference_image": "/Users/leesanghyeon/Desktop/image-pipeline/inputs/daon_s1_good_916.png",
+            "generated_at": "2026-10-13T21:46:16+09:00",
+            "source": "image-pipeline:emotion51"
+          }
+        },
+        {
+          "clip_key": "surprised_good",
+          "file": "data/call_clip_uploads/jung-daon/s1/e51/surprised_good.mp4",
+          "size_byte": 4939644,
+          "play_type": "reaction",
+          "mood": "good",
+          "mood_from": "good",
+          "emotion": "surprised",
+          "triggers": [
+            "surprised"
+          ],
+          "title": "놀람",
+          "description": "눈이 커지고 입이 살짝 벌어진다",
+          "use_when": "[미소판 — 대화 분위기가 괜찮을 때] 놀람 — 예상 못 한 사실이지만 가볍다 — 갑작스러운 제안·의외의 취향·우연. 캐릭터 대사가 헐·진짜?·에?. 상대가 하는 말 예: 「나 너랑 같은 동네 살아」 · 「근데 너 MBTI 뭐야?」. 틀지 않는다: 사고·이별·퇴사처럼 무겁다 → surprised_strong · 뻔뻔해서 황당하다 → dumbfounded · 좋은 소식이 핵심이다 → joy",
+          "pick_role": "emotion",
+          "width": 1088,
+          "height": 1920,
+          "duration": 10,
+          "meta": {
+            "motion_prompt": "Mild surprise: the eyes widen and the lips part slightly, the head pulls back just a little for a beat. Then the surprise passes. Then let the face ease back into the exact gentle smile of the reference image and hold it calmly to the end. Keep the head angle of the reference image: if the head is tilted in the reference image, it ends tilted exactly the same way, and the final frame matches the first frame in pose. Perform the movements quickly and briskly, at real-life speed or faster — never slow motion, never stretched to fill the clip.",
+            "reference_image": "/Users/leesanghyeon/Desktop/image-pipeline/inputs/daon_s1_good_916.png",
+            "generated_at": "2026-10-13T21:48:06+09:00",
+            "source": "image-pipeline:emotion51"
+          }
+        },
+        {
+          "clip_key": "surprised_good_strong",
+          "file": "data/call_clip_uploads/jung-daon/s1/e51/surprised_good_strong.mp4",
+          "size_byte": 5420556,
+          "play_type": "reaction",
+          "mood": "good",
+          "mood_from": "good",
+          "emotion": "surprised",
+          "triggers": [
+            "surprised"
+          ],
+          "title": "충격",
+          "description": "숨이 멈추고 굳는다. 손이 입 쪽으로 올라간다. 무거운 소식에 기본이 나가면 사고다 — shocked 가 이 영상을 쓴다",
+          "use_when": "[미소판 — 대화 분위기가 괜찮을 때] 놀람 강한 버전 — 사고·이별·퇴사·부고·큰 실패처럼 무거운 소식. 웃음은 절대 없다. 의외의 취향·가벼운 우연에는 쓰지 않는다(기본 판)",
+          "pick_role": "emotion",
+          "width": 1088,
+          "height": 1920,
+          "duration": 10,
+          "meta": {
+            "motion_prompt": "Shocked by serious news: she freezes, the smile vanishes, the eyes go wide and one hand rises to cover the mouth. She holds still in shock for a moment, then slowly lowers the hand and the face recovers. No laughing. The emotion must be clearly readable at a glance on a phone screen: reach the peak within the first second and hold it for about two seconds. During the beat there is no smile, no smirk and no crinkling of the eyes — narrowed, crinkled eyes read as smiling, so the eyes stay open. **Exception to the End Frame and Expression-return rules above — for this clip only:** the final frame does NOT need to be identical to the first frame. After the big moment she simply calms down naturally into a relaxed, gentle smile close to the reference image, in roughly the same pose. Small leftover differences — a lingering smile, hair slightly moved, the head at a slightly different angle — are fine. Do not force a stiff snap back to the exact reference. Perform the movements quickly and briskly, at real-life speed or faster — never slow motion, never stretched to fill the clip.",
+            "reference_image": "/Users/leesanghyeon/Desktop/image-pipeline/inputs/daon_s1_good_916.png",
+            "generated_at": "2026-10-13T21:49:56+09:00",
+            "source": "image-pipeline:emotion51"
+          }
+        },
+        {
+          "clip_key": "shy_good",
+          "file": "data/call_clip_uploads/jung-daon/s1/e51/shy_good.mp4",
+          "size_byte": 5434545,
+          "play_type": "reaction",
+          "mood": "good",
+          "mood_from": "good",
+          "emotion": "shy",
+          "triggers": [
+            "shy"
+          ],
+          "title": "쑥스러움",
+          "description": "배시시 웃으며 시선이 잠깐 아래로 내려간다. 손이 얼굴 근처로 온다",
+          "use_when": "[미소판 — 대화 분위기가 괜찮을 때] 쑥스러움 — 상대가 캐릭터의 외모·목소리·성격을 칭찬한다. 1단계에서 상대가 호감을 비칠 때도 여기다. 상대가 하는 말 예: 「오늘 예쁘다」 · 「목소리 좋다」 · 「너 귀엽다」. 틀지 않는다: 고백·좋아해·사랑해 → flutter · 캐릭터 실수를 짚었다 → sheepish",
+          "pick_role": "emotion",
+          "width": 1088,
+          "height": 1920,
+          "duration": 10,
+          "meta": {
+            "motion_prompt": "Bashful at a compliment: a shy smile spreads and the gaze drops down for a moment, one hand coming up near the cheek. Then the eyes come back up to the viewer and the hand lowers. Then let the face ease back into the exact gentle smile of the reference image and hold it calmly to the end. Keep the head angle of the reference image: if the head is tilted in the reference image, it ends tilted exactly the same way, and the final frame matches the first frame in pose. Perform the movements quickly and briskly, at real-life speed or faster — never slow motion, never stretched to fill the clip.",
+            "reference_image": "/Users/leesanghyeon/Desktop/image-pipeline/inputs/daon_s1_good_916.png",
+            "generated_at": "2026-10-13T21:51:46+09:00",
+            "source": "image-pipeline:emotion51"
+          }
+        },
+        {
+          "clip_key": "flutter_good",
+          "file": "data/call_clip_uploads/jung-daon/s1/e51/flutter_good.mp4",
+          "size_byte": 5017532,
+          "play_type": "reaction",
+          "mood": "good",
+          "mood_from": "good",
+          "emotion": "flutter",
+          "triggers": [
+            "flutter"
+          ],
+          "title": "설렘",
+          "description": "숨이 잠깐 멈추고 눈이 커진다. 손이 가슴께로 간다",
+          "use_when": "[미소판 — 대화 분위기가 괜찮을 때] 설렘 — 상대가 직접적인 애정을 표현한다 — 고백·좋아해·사랑해·보고 싶었어·데이트 신청. 주로 2단계 이상. 1단계에서 선을 넘는 고백은 wary. 상대가 하는 말 예: 「좋아해」 · 「나 너 보고 싶었어」 · 「주말에 만날래?」. 틀지 않는다: 칭찬이다 → shy · 특별한 일 없이 좋아하는 얼굴 → affection",
+          "pick_role": "emotion",
+          "width": 1088,
+          "height": 1920,
+          "duration": 10,
+          "meta": {
+            "motion_prompt": "Heart skipping a beat: she goes still for an instant, the eyes widen slightly, and one hand rises to rest on the chest, then a bashful smile breaks through. Lower the hand. Then let the face ease back into the exact gentle smile of the reference image and hold it calmly to the end. Keep the head angle of the reference image: if the head is tilted in the reference image, it ends tilted exactly the same way, and the final frame matches the first frame in pose. Perform the movements quickly and briskly, at real-life speed or faster — never slow motion, never stretched to fill the clip.",
+            "reference_image": "/Users/leesanghyeon/Desktop/image-pipeline/inputs/daon_s1_good_916.png",
+            "generated_at": "2026-10-13T21:53:22+09:00",
+            "source": "image-pipeline:emotion51"
+          }
+        },
+        {
+          "clip_key": "affection_good",
+          "file": "data/call_clip_uploads/jung-daon/s1/e51/affection_good.mp4",
+          "size_byte": 4387116,
+          "play_type": "reaction",
+          "mood": "good",
+          "mood_from": "good",
+          "emotion": "affection",
+          "triggers": [
+            "affection"
+          ],
+          "title": "애틋함",
+          "description": "눈이 반쯤 감기듯 부드러워지고 시선이 오래 머문다. 입꼬리만 조용히 올라간다",
+          "use_when": "[미소판 — 대화 분위기가 괜찮을 때] 애틋함 — 큰 사건 없이 캐릭터가 상대를 소중하게 바라본다 — 상대가 자기 얘기를 길게 하거나 애쓰는 게 보일 때. 2단계 이상. 1단계에서는 쓰지 않는다. 상대가 하는 말 예: 「(상대가 자기 하루를 길게 이야기한다)」 · 「너 생각나서 연락했어」. 틀지 않는다: 가슴이 뛰는 순간이다 → flutter · 상대를 챙기는 말이다 → tender",
+          "pick_role": "emotion",
+          "width": 1088,
+          "height": 1920,
+          "duration": 10,
+          "meta": {
+            "motion_prompt": "Tender affection: the eyes soften until half-lidded and the gaze stays on the viewer for a long moment, the corners of the mouth lifting quietly. Two or three slow, soft blinks. Then let the face ease back into the exact gentle smile of the reference image and hold it calmly to the end. Keep the head angle of the reference image: if the head is tilted in the reference image, it ends tilted exactly the same way, and the final frame matches the first frame in pose. Perform the movements quickly and briskly, at real-life speed or faster — never slow motion, never stretched to fill the clip.",
+            "reference_image": "/Users/leesanghyeon/Desktop/image-pipeline/inputs/daon_s1_good_916.png",
+            "generated_at": "2026-10-13T21:54:57+09:00",
+            "source": "image-pipeline:emotion51"
+          }
+        },
+        {
+          "clip_key": "wistful_good",
+          "file": "data/call_clip_uploads/jung-daon/s1/e51/wistful_good.mp4",
+          "size_byte": 4701435,
+          "play_type": "reaction",
+          "mood": "good",
+          "mood_from": "good",
+          "emotion": "wistful",
+          "triggers": [
+            "wistful"
+          ],
+          "title": "아쉬움",
+          "description": "미소에 아쉬움이 섞인다. 시선을 거두려다 다시 상대를 본다",
+          "use_when": "[미소판 — 대화 분위기가 괜찮을 때] 아쉬움 — 통화가 끝나 간다 — 끝인사. 더 있고 싶은데 끊어야 하는 아쉬움. 상대가 하는 말 예: 「이제 자야겠다」 · 「끊을게」. 틀지 않는다: 오랜만에 온 상대에게 보고 싶었다고 투정한다 → pouty · 상대가 소홀했다고 탓한다 → hurt · 상대가 보고 싶었다고 말한다 → flutter",
+          "pick_role": "emotion",
+          "width": 1088,
+          "height": 1920,
+          "duration": 10,
+          "meta": {
+            "motion_prompt": "Saying goodbye reluctantly: the smile takes on a hint of sadness, she starts to look away, then glances back at the viewer once more as if not wanting to go. Then let the face ease back into the exact gentle smile of the reference image and hold it calmly to the end. Keep the head angle of the reference image: if the head is tilted in the reference image, it ends tilted exactly the same way, and the final frame matches the first frame in pose. Perform the movements quickly and briskly, at real-life speed or faster — never slow motion, never stretched to fill the clip.",
+            "reference_image": "/Users/leesanghyeon/Desktop/image-pipeline/inputs/daon_s1_good_916.png",
+            "generated_at": "2026-10-13T21:57:22+09:00",
+            "source": "image-pipeline:emotion51"
+          }
+        },
+        {
+          "clip_key": "playful_good",
+          "file": "data/call_clip_uploads/jung-daon/s1/e51/playful_good.mp4",
+          "size_byte": 6624226,
+          "play_type": "reaction",
+          "mood": "good",
+          "mood_from": "good",
+          "emotion": "playful",
+          "triggers": [
+            "playful"
+          ],
+          "title": "장난기",
+          "description": "입꼬리가 비대칭으로 올라가고 눈이 가늘어지며 반짝인다",
+          "use_when": "[미소판 — 대화 분위기가 괜찮을 때] 장난기 — 캐릭터가 놀리는 쪽이다 — 상대의 허당·자랑·약점을 짓궂게 받아치거나 내기·도발에 맞받아친다. 상대가 하는 말 예: 「나 요리 잘해 (사실 라면)」 · 「너 이거 못 맞히지?」. 틀지 않는다: 캐릭터가 놀림당한 쪽이다 → pouty · 웃기기만 하다 → amused",
+          "pick_role": "emotion",
+          "width": 1088,
+          "height": 1920,
+          "duration": 10,
+          "meta": {
+            "motion_prompt": "Mischievous and bouncy — this clip is lively and springy, not subtle: one corner of the mouth lifts into a lopsided grin and the eyes narrow with a sparkle as if she has a cheeky idea. Then she gives two or three quick, bouncy little head bobs side to side in rhythm, the shoulders popping up and down with them, like she is teasing the viewer in a sing-song way. The movements are quick and light with a playful rebound, then she settles. Then let the face ease back into the exact gentle smile of the reference image and hold it calmly to the end. Keep the head angle of the reference image: if the head is tilted in the reference image, it ends tilted exactly the same way, and the final frame matches the first frame in pose. Perform the movements quickly and briskly, at real-life speed or faster — never slow motion, never stretched to fill the clip.",
+            "reference_image": "/Users/leesanghyeon/Desktop/image-pipeline/inputs/daon_s1_good_916.png",
+            "generated_at": "2026-10-13T21:59:01+09:00",
+            "source": "image-pipeline:emotion51"
+          }
+        },
+        {
+          "clip_key": "pouty_good",
+          "file": "data/call_clip_uploads/jung-daon/s1/e51/pouty_good.mp4",
+          "size_byte": 4470100,
+          "play_type": "reaction",
+          "mood": "good",
+          "mood_from": "good",
+          "emotion": "pouty",
+          "triggers": [
+            "pouty"
+          ],
+          "title": "삐짐",
+          "description": "입술을 살짝 내밀고 눈썹 끝이 처진 토라진·그리운 얼굴을 한 박자 했다가 풀린다. '왜 이제 왔어'의 얼굴",
+          "use_when": "[미소판 — 대화 분위기가 괜찮을 때] 삐짐 — 캐릭터가 놀림당하거나 뒷전이 된 쪽이다 — 놀림·늦은 답·다른 걸 우선함·다른 사람 얘기(질투)·부러운 얘기, 그리고 오랜만에 온 상대에게 '왜 이제 왔어·보고 싶었잖아' 하고 투정할 때. 화가 아니라 달래 달라는 뜻. 대사에 흥·치. 상대가 하는 말 예: 「너 그것도 몰라?」 · 「어제 친구들이랑 놀았어」 · 「요즘 좀 바빴어」. 틀지 않는다: 진짜 상처받았다 → hurt · 무례하다 → displeased",
+          "pick_role": "emotion",
+          "width": 1088,
+          "height": 1920,
+          "duration": 10,
+          "meta": {
+            "motion_prompt": "'I missed you': the lips push out into a small pout and the outer ends of the brows droop in a sulky, longing look for a beat, then it melts. Then let the face ease back into the exact gentle smile of the reference image and hold it calmly to the end. Keep the head angle of the reference image: if the head is tilted in the reference image, it ends tilted exactly the same way, and the final frame matches the first frame in pose. Perform the movements quickly and briskly, at real-life speed or faster — never slow motion, never stretched to fill the clip.",
+            "reference_image": "/Users/leesanghyeon/Desktop/image-pipeline/inputs/daon_s1_good_916.png",
+            "generated_at": "2026-10-13T22:00:52+09:00",
+            "source": "image-pipeline:emotion51"
+          }
+        },
+        {
+          "clip_key": "sheepish_good",
+          "file": "data/call_clip_uploads/jung-daon/s1/e51/sheepish_good.mp4",
+          "size_byte": 6186754,
+          "play_type": "reaction",
+          "mood": "good",
+          "mood_from": "good",
+          "emotion": "sheepish",
+          "triggers": [
+            "sheepish"
+          ],
+          "title": "머쓱함",
+          "description": "멋쩍게 웃으며 시선을 뺐다가 돌아온다",
+          "use_when": "[미소판 — 대화 분위기가 괜찮을 때] 머쓱함 — 캐릭터 쪽의 작은 실수·모르는 것·과한 말이 드러났다. 상대는 화나지 않았다. 상대가 하는 말 예: 「그거 아닌데?」 · 「방금 말 틀렸어 ㅋㅋ」. 틀지 않는다: 상대가 실제로 서운해한다 → sorry · 칭찬이다 → shy",
+          "pick_role": "emotion",
+          "width": 1088,
+          "height": 1920,
+          "duration": 10,
+          "meta": {
+            "motion_prompt": "Awkward and sheepish: an embarrassed smile, the gaze slides off to the side, and one hand rubs the back of the neck briefly. Then the hand lowers and she looks back at the viewer. Then let the face ease back into the exact gentle smile of the reference image and hold it calmly to the end. Keep the head angle of the reference image: if the head is tilted in the reference image, it ends tilted exactly the same way, and the final frame matches the first frame in pose. Perform the movements quickly and briskly, at real-life speed or faster — never slow motion, never stretched to fill the clip.",
+            "reference_image": "/Users/leesanghyeon/Desktop/image-pipeline/inputs/daon_s1_good_916.png",
+            "generated_at": "2026-10-13T22:02:40+09:00",
+            "source": "image-pipeline:emotion51"
+          }
+        },
+        {
+          "clip_key": "sorry_good",
+          "file": "data/call_clip_uploads/jung-daon/s1/e51/sorry_good.mp4",
+          "size_byte": 4915840,
+          "play_type": "reaction",
+          "mood": "good",
+          "mood_from": "good",
+          "emotion": "sorry",
+          "triggers": [
+            "sorry"
+          ],
+          "title": "미안함",
+          "description": "눈썹을 내리고 고개를 숙였다가 조심스러운 미소로 돌아온다. 가벼운 사과",
+          "use_when": "[가벼운 판 — 가벼운 사과 — 늦은 답·작은 실수. 무거운 일이면 무표정판(_bad)을 고른다] 미안함 — 캐릭터가 상대를 서운하게·불편하게 했다는 게 확인됐고 사과한다. 대사에 미안. good 판은 가벼운 사과, bad 판은 진지한 사과. 상대가 하는 말 예: 「방금 그 말은 좀 그렇다」 · 「왜 답 안 했어」. 틀지 않는다: 작은 실수라 웃어넘긴다 → sheepish",
+          "pick_role": "emotion",
+          "width": 1088,
+          "height": 1920,
+          "duration": 10,
+          "meta": {
+            "motion_prompt": "A light apology: the brows lower, the head dips a little and she looks up at the viewer from under the brows with an apologetic look. Then a careful little smile returns. Then let the face ease back into the exact gentle smile of the reference image and hold it calmly to the end. The emotion must be clearly readable at a glance on a phone screen: reach the peak within the first second and hold it for about two seconds. During the beat there is no smile, no smirk and no crinkling of the eyes — narrowed, crinkled eyes read as smiling, so the eyes stay open. Keep the head angle of the reference image: if the head is tilted in the reference image, it ends tilted exactly the same way, and the final frame matches the first frame in pose. Perform the movements quickly and briskly, at real-life speed or faster — never slow motion, never stretched to fill the clip.",
+            "reference_image": "/Users/leesanghyeon/Desktop/image-pipeline/inputs/daon_s1_good_916.png",
+            "generated_at": "2026-10-13T22:04:58+09:00",
+            "source": "image-pipeline:emotion51"
+          }
+        },
+        {
+          "clip_key": "sorry_bad",
+          "file": "data/call_clip_uploads/jung-daon/s1/e51/sorry_bad.mp4",
+          "size_byte": 6394870,
+          "play_type": "reaction",
+          "mood": "bad",
+          "mood_from": "bad",
+          "emotion": "sorry",
+          "triggers": [
+            "sorry"
+          ],
+          "title": "미안함 (무표정에서)",
+          "description": "고개를 깊이 숙였다 든다. 진지한 사과",
+          "use_when": "[무거운 판 — 진지한 사과 — 상대가 정말 서운해했다·선을 넘었다. 또는 캐릭터 기분이 이미 가라앉아 있을 때. 이 영상이 나가면 캐릭터는 가라앉은 상태로 넘어간다] 미안함 — 캐릭터가 상대를 서운하게·불편하게 했다는 게 확인됐고 사과한다. 대사에 미안. good 판은 가벼운 사과, bad 판은 진지한 사과. 상대가 하는 말 예: 「방금 그 말은 좀 그렇다」 · 「왜 답 안 했어」. 틀지 않는다: 작은 실수라 웃어넘긴다 → sheepish",
+          "pick_role": "emotion",
+          "width": 1088,
+          "height": 1920,
+          "duration": 10,
+          "meta": {
+            "motion_prompt": "**This is an unsmiling clip: she does not smile at any moment, from the first second to the last.**  A serious apology: she lowers the head and the gaze in a sincere bow and holds it for a beat, then raises it again and meets the viewer's eyes with a sincere, unsmiling look. The face stays visible to the camera the whole time — the head never drops toward the desk. Then let the face settle into a straight, neutral, unsmiling face — mouth corners level, lips closed, cheeks not lifted — and hold it calmly to the end. No smile remains at the end. The emotion must be clearly readable at a glance on a phone screen: reach the peak within the first second and hold it for about two seconds. During the beat there is no smile, no smirk and no crinkling of the eyes — narrowed, crinkled eyes read as smiling, so the eyes stay open. Keep the head angle of the reference image: if the head is tilted in the reference image, it ends tilted exactly the same way, and the final frame matches the first frame in pose. Perform the movements quickly and briskly, at real-life speed or faster — never slow motion, never stretched to fill the clip. **Exception to the Start Frame, End Frame and Expression-return rules above — for the FACE ONLY, and this overrides any instruction to match the reference image's expression:** the faint smile in the reference image is NOT this clip's expression. Within the first half second the smile quietly fades and her face relaxes into a straight, neutral, unsmiling face; that unsmiling face is the expression she holds, returns to and ends on. Body pose, hands, hair, clothes, camera and background still follow the reference image exactly. Throughout the whole clip the corners of the mouth stay level or turn very slightly down, the lips stay closed, the cheeks do not lift and the eyes stay open without crinkling — crinkled or narrowed eyes read as smiling. No smile, no half-smile, no smirk, no relieved or reassuring smile, no softening into warmth, at any moment, including the last two seconds and the final frame.",
+            "reference_image": "/Users/leesanghyeon/Desktop/image-pipeline/inputs/daon_s1_bad_916.png",
+            "generated_at": "2026-10-13T22:06:41+09:00",
+            "source": "image-pipeline:emotion51"
+          }
+        },
+        {
+          "clip_key": "wary_good",
+          "file": "data/call_clip_uploads/jung-daon/s1/e51/wary_good.mp4",
+          "size_byte": 4828599,
+          "play_type": "reaction",
+          "mood": "good",
+          "mood_from": "good",
+          "emotion": "wary",
+          "triggers": [
+            "wary"
+          ],
+          "title": "경계",
+          "description": "움찔하며 몸이 살짝 물러났다가 멋쩍게 미소로 돌아온다",
+          "use_when": "[미소판 — 대화 분위기가 괜찮을 때] 경계 — 선을 넘는 접근 — 개인정보·만남·사진 요구, 의도를 캐묻는 추궁, 부담스러운 호의. 주로 1단계. 상대가 하는 말 예: 「집 어디야?」 · 「사진 보내 줘」 · 「너 딴 사람한테도 이러지?」. 틀지 않는다: 욕·모욕이다 → angry · 무례한 말투·건성 대답이다 → displeased",
+          "pick_role": "emotion",
+          "width": 1088,
+          "height": 1920,
+          "duration": 10,
+          "meta": {
+            "motion_prompt": "Caught off guard by an uncomfortable remark: the smile drops, she flinches and the head pulls back slightly, eyes staying on the viewer warily. Then she relaxes with an awkward little smile. Then let the face ease back into the exact gentle smile of the reference image and hold it calmly to the end. The emotion must be clearly readable at a glance on a phone screen: reach the peak within the first second and hold it for about two seconds. During the beat there is no smile, no smirk and no crinkling of the eyes — narrowed, crinkled eyes read as smiling, so the eyes stay open. Keep the head angle of the reference image: if the head is tilted in the reference image, it ends tilted exactly the same way, and the final frame matches the first frame in pose. Perform the movements quickly and briskly, at real-life speed or faster — never slow motion, never stretched to fill the clip.",
+            "reference_image": "/Users/leesanghyeon/Desktop/image-pipeline/inputs/daon_s1_good_916.png",
+            "generated_at": "2026-10-13T22:08:30+09:00",
+            "source": "image-pipeline:emotion51"
+          }
+        },
+        {
+          "clip_key": "displeased_good",
+          "file": "data/call_clip_uploads/jung-daon/s1/e51/displeased_good.mp4",
+          "size_byte": 4491937,
+          "play_type": "reaction",
+          "mood": "good",
+          "mood_from": "good",
+          "emotion": "displeased",
+          "triggers": [
+            "displeased"
+          ],
+          "title": "못마땅함",
+          "description": "웃다가 표정을 거뒀다가 다시 미소로 돌아온다. 경고 신호 한 번",
+          "use_when": "[미소판 — 대화 분위기가 괜찮을 때] 못마땅함 — 웃다가 정색하는 경고 — 무례한 말투·건성 대답·선에 닿은 농담·같은 요구 첫 반복. 캐릭터 대사가 짧아지거나 그건 좀…. 짜증·답답함도 여기다. 상대가 하는 말 예: 「ㅇㅇ」 · 「아 몰라 그냥 해」 · 「(같은 요구 반복)」. 틀지 않는다: 욕·모욕·정색 뒤에도 계속되는 무례 → angry · 황당해서 헛웃음 → dumbfounded",
+          "pick_role": "emotion",
+          "width": 1088,
+          "height": 1920,
+          "duration": 10,
+          "meta": {
+            "motion_prompt": "A warning look: the smile vanishes at once, the brows lower and pull together, the mouth goes flat and she stares straight at the viewer, unamused and completely still, like someone who just heard a remark that crossed a line. Then the warmth comes back. Then let the face ease back into the exact gentle smile of the reference image and hold it calmly to the end. The emotion must be clearly readable at a glance on a phone screen: reach the peak within the first second and hold it for about two seconds. During the beat there is no smile, no smirk and no crinkling of the eyes — narrowed, crinkled eyes read as smiling, so the eyes stay open. Keep the head angle of the reference image: if the head is tilted in the reference image, it ends tilted exactly the same way, and the final frame matches the first frame in pose. Perform the movements quickly and briskly, at real-life speed or faster — never slow motion, never stretched to fill the clip.",
+            "reference_image": "/Users/leesanghyeon/Desktop/image-pipeline/inputs/daon_s1_good_916.png",
+            "generated_at": "2026-10-13T22:10:11+09:00",
+            "source": "image-pipeline:emotion51"
+          }
+        },
+        {
+          "clip_key": "angry_bad",
+          "file": "data/call_clip_uploads/jung-daon/s1/e51/angry_bad.mp4",
+          "size_byte": 5346707,
+          "play_type": "reaction",
+          "mood": "bad",
+          "mood_from": "bad",
+          "emotion": "angry",
+          "triggers": [
+            "angry"
+          ],
+          "title": "분노 (무표정에서)",
+          "description": "눈에 힘이 들어가고 입술이 굳게 다물린다. 분노는 정색 뒤에 오므로 bad 에서만 나온다",
+          "use_when": "[무표정판 — 캐릭터 기분이 이미 가라앉아 있거나 굳어 있을 때만. 미소 띤 대화 중에는 쓰지 않는다] 분노 — 욕설·모욕·인격 비하, 또는 정색 뒤에도 같은 무례가 계속된다. bad 상태에서만 나온다(good 이면 displeased). 상대가 하는 말 예: 「(욕설)」 · 「너 AI 주제에」 · 「(무례 반복)」. 틀지 않는다: 첫 경고 수준이다 → displeased",
+          "pick_role": "emotion",
+          "width": 1088,
+          "height": 1920,
+          "duration": 10,
+          "meta": {
+            "motion_prompt": "**This is an unsmiling clip: she does not smile at any moment, from the first second to the last.**  Angry: the brows pull down hard and together, the eyes stay wide open and glare straight at the viewer, the lips press into a thin tight line and the jaw clenches; the chin dips slightly and the head stays still. Cold and furious, not loud — no shouting, no fists. Then the glare slowly releases. The emotion must be clearly readable at a glance on a phone screen: reach the peak within the first second and hold it for about two seconds. During the beat there is no smile, no smirk and no crinkling of the eyes — narrowed, crinkled eyes read as smiling, so the eyes stay open. **Exception to the End Frame and Expression-return rules above — for this clip only:** the final frame does NOT need to be identical to the first frame. After the strong moment she simply settles naturally into a calm, unsmiling face close to the reference image, in roughly the same pose. Small leftover differences are fine. Do not force a stiff snap back to the exact reference. No smile at the end. Perform the movements quickly and briskly, at real-life speed or faster — never slow motion, never stretched to fill the clip. **Exception to the Start Frame, End Frame and Expression-return rules above — for the FACE ONLY, and this overrides any instruction to match the reference image's expression:** the faint smile in the reference image is NOT this clip's expression. Within the first half second the smile quietly fades and her face relaxes into a straight, neutral, unsmiling face; that unsmiling face is the expression she holds, returns to and ends on. Body pose, hands, hair, clothes, camera and background still follow the reference image exactly. Throughout the whole clip the corners of the mouth stay level or turn very slightly down, the lips stay closed, the cheeks do not lift and the eyes stay open without crinkling — crinkled or narrowed eyes read as smiling. No smile, no half-smile, no smirk, no relieved or reassuring smile, no softening into warmth, at any moment, including the last two seconds and the final frame.",
+            "reference_image": "/Users/leesanghyeon/Desktop/image-pipeline/inputs/daon_s1_bad_916.png",
+            "generated_at": "2026-10-13T22:11:58+09:00",
+            "source": "image-pipeline:emotion51"
+          }
+        },
+        {
+          "clip_key": "dumbfounded_good",
+          "file": "data/call_clip_uploads/jung-daon/s1/e51/dumbfounded_good.mp4",
+          "size_byte": 5326737,
+          "play_type": "reaction",
+          "mood": "good",
+          "mood_from": "good",
+          "emotion": "dumbfounded",
+          "triggers": [
+            "dumbfounded"
+          ],
+          "title": "어이없음",
+          "description": "헛웃음이 새고 고개를 저으며 미소로 돌아온다. 썰렁한 농담용",
+          "use_when": "[미소판 — 대화 분위기가 괜찮을 때] 어이없음 — 뻔뻔한 자기자랑·앞뒤 안 맞는 말·썰렁한 농담에 기가 막혀 헛웃음. 웃긴 게 아니다. 대사에 하…·뭐래. 상대가 하는 말 예: 「내가 좀 잘생기긴 했지」 · 「(아재 개그)」. 틀지 않는다: 진짜 웃기다 → amused · 무례하다 → displeased",
+          "pick_role": "emotion",
+          "width": 1088,
+          "height": 1920,
+          "duration": 10,
+          "meta": {
+            "motion_prompt": "Speechless at a bad joke: she blinks twice, a short disbelieving laugh escapes, and she shakes the head slightly once. Then let the face ease back into the exact gentle smile of the reference image and hold it calmly to the end. Keep the head angle of the reference image: if the head is tilted in the reference image, it ends tilted exactly the same way, and the final frame matches the first frame in pose. Perform the movements quickly and briskly, at real-life speed or faster — never slow motion, never stretched to fill the clip.",
+            "reference_image": "/Users/leesanghyeon/Desktop/image-pipeline/inputs/daon_s1_good_916.png",
+            "generated_at": "2026-10-13T22:13:49+09:00",
+            "source": "image-pipeline:emotion51"
+          }
+        },
+        {
+          "clip_key": "hurt_good",
+          "file": "data/call_clip_uploads/jung-daon/s1/e51/hurt_good.mp4",
+          "size_byte": 5086472,
+          "play_type": "reaction",
+          "mood": "good",
+          "mood_from": "good",
+          "emotion": "hurt",
+          "triggers": [
+            "hurt"
+          ],
+          "title": "서운함",
+          "description": "입술이 살짝 나오고 시선을 피했다가 미소로 돌아온다. 가벼운 서운함",
+          "use_when": "[가벼운 판 — 살짝 서운할 때 — 장난 섞인 소홀함. 무거운 일이면 무표정판(_bad)을 고른다] 서운함 — 상대의 행동이 캐릭터를 향해 소홀했다 — 연락이 없었다·약속을 어겼다·다른 사람과 비교했다·마음을 몰라준다·의심한다. 억울함·실망도 여기다. 상대가 하는 말 예: 「어제 못 와서 미안」 · 「걔가 더 낫더라」 · 「너 진심 아니지?」. 틀지 않는다: 슬픈 사연을 듣는다 → sad · 놀림이라 달래 주면 풀린다 → pouty",
+          "pick_role": "emotion",
+          "width": 1088,
+          "height": 1920,
+          "duration": 10,
+          "meta": {
+            "motion_prompt": "A little hurt: the lips push out slightly and the gaze slips away from the viewer for a beat, a small hurt look on the face. Then she looks back. Then let the face ease back into the exact gentle smile of the reference image and hold it calmly to the end. The emotion must be clearly readable at a glance on a phone screen: reach the peak within the first second and hold it for about two seconds. During the beat there is no smile, no smirk and no crinkling of the eyes — narrowed, crinkled eyes read as smiling, so the eyes stay open. Keep the head angle of the reference image: if the head is tilted in the reference image, it ends tilted exactly the same way, and the final frame matches the first frame in pose. Perform the movements quickly and briskly, at real-life speed or faster — never slow motion, never stretched to fill the clip.",
+            "reference_image": "/Users/leesanghyeon/Desktop/image-pipeline/inputs/daon_s1_good_916.png",
+            "generated_at": "2026-10-13T22:15:38+09:00",
+            "source": "image-pipeline:emotion51"
+          }
+        },
+        {
+          "clip_key": "hurt_bad",
+          "file": "data/call_clip_uploads/jung-daon/s1/e51/hurt_bad.mp4",
+          "size_byte": 4714642,
+          "play_type": "reaction",
+          "mood": "bad",
+          "mood_from": "bad",
+          "emotion": "hurt",
+          "triggers": [
+            "hurt"
+          ],
+          "title": "서운함 (무표정에서)",
+          "description": "시선을 떨구고 입술을 누른다. 대답이 짧아지는 얼굴. 무거운 서운함",
+          "use_when": "[무거운 판 — 진짜 상처받았을 때 — 약속을 어겼다·비교당했다·마음을 의심받았다. 또는 캐릭터 기분이 이미 가라앉아 있을 때. 이 영상이 나가면 캐릭터는 가라앉은 상태로 넘어간다] 서운함 — 상대의 행동이 캐릭터를 향해 소홀했다 — 연락이 없었다·약속을 어겼다·다른 사람과 비교했다·마음을 몰라준다·의심한다. 억울함·실망도 여기다. 상대가 하는 말 예: 「어제 못 와서 미안」 · 「걔가 더 낫더라」 · 「너 진심 아니지?」. 틀지 않는다: 슬픈 사연을 듣는다 → sad · 놀림이라 달래 주면 풀린다 → pouty",
+          "pick_role": "emotion",
+          "width": 1088,
+          "height": 1920,
+          "duration": 10,
+          "meta": {
+            "motion_prompt": "**This is an unsmiling clip: she does not smile at any moment, from the first second to the last.**  Deeply hurt: the gaze drops, the brows tilt up and together in a pained look and she presses the lips together, holding the hurt in, then lifts the eyes back to the viewer without smiling. Then let the face settle into a straight, neutral, unsmiling face — mouth corners level, lips closed, cheeks not lifted — and hold it calmly to the end. No smile remains at the end. The emotion must be clearly readable at a glance on a phone screen: reach the peak within the first second and hold it for about two seconds. During the beat there is no smile, no smirk and no crinkling of the eyes — narrowed, crinkled eyes read as smiling, so the eyes stay open. Keep the head angle of the reference image: if the head is tilted in the reference image, it ends tilted exactly the same way, and the final frame matches the first frame in pose. Perform the movements quickly and briskly, at real-life speed or faster — never slow motion, never stretched to fill the clip. **Exception to the Start Frame, End Frame and Expression-return rules above — for the FACE ONLY, and this overrides any instruction to match the reference image's expression:** the faint smile in the reference image is NOT this clip's expression. Within the first half second the smile quietly fades and her face relaxes into a straight, neutral, unsmiling face; that unsmiling face is the expression she holds, returns to and ends on. Body pose, hands, hair, clothes, camera and background still follow the reference image exactly. Throughout the whole clip the corners of the mouth stay level or turn very slightly down, the lips stay closed, the cheeks do not lift and the eyes stay open without crinkling — crinkled or narrowed eyes read as smiling. No smile, no half-smile, no smirk, no relieved or reassuring smile, no softening into warmth, at any moment, including the last two seconds and the final frame.",
+            "reference_image": "/Users/leesanghyeon/Desktop/image-pipeline/inputs/daon_s1_bad_916.png",
+            "generated_at": "2026-10-13T22:17:34+09:00",
+            "source": "image-pipeline:emotion51"
+          }
+        },
+        {
+          "clip_key": "sad_good",
+          "file": "data/call_clip_uploads/jung-daon/s1/e51/sad_good.mp4",
+          "size_byte": 4819381,
+          "play_type": "reaction",
+          "mood": "good",
+          "mood_from": "good",
+          "emotion": "sad",
+          "triggers": [
+            "sad"
+          ],
+          "title": "슬픔",
+          "description": "시선과 입꼬리가 내려갔다가 애써 옅은 미소로 돌아온다",
+          "use_when": "[가벼운 판 — 가라앉는 정도 — 아쉬운 소식·작은 상실. 무거운 일이면 무표정판(_bad)을 고른다] 슬픔 — 슬픈 사연에 같이 가라앉는다 — 상대나 캐릭터의 상실, 아픈 가족·반려동물, 이별 이야기. 원인이 사연이다. 상대가 하는 말 예: 「우리 강아지가 아파」 · 「할머니가 입원하셨어」. 틀지 않는다: 상대가 캐릭터에게 소홀했다 → hurt · 고단한 하루 정도다 → sympathy · 죽음·이별처럼 정말 슬프다 → sad 의 무표정판 — 무거운 슬픔",
+          "pick_role": "emotion",
+          "width": 1088,
+          "height": 1920,
+          "duration": 10,
+          "meta": {
+            "motion_prompt": "Saddened: the smile fades, the gaze lowers and the corners of the mouth turn down for a beat. Then she looks back up. Then let the face ease back into the exact gentle smile of the reference image and hold it calmly to the end. The emotion must be clearly readable at a glance on a phone screen: reach the peak within the first second and hold it for about two seconds. During the beat there is no smile, no smirk and no crinkling of the eyes — narrowed, crinkled eyes read as smiling, so the eyes stay open. Keep the head angle of the reference image: if the head is tilted in the reference image, it ends tilted exactly the same way, and the final frame matches the first frame in pose. Perform the movements quickly and briskly, at real-life speed or faster — never slow motion, never stretched to fill the clip.",
+            "reference_image": "/Users/leesanghyeon/Desktop/image-pipeline/inputs/daon_s1_good_916.png",
+            "generated_at": "2026-10-13T22:19:10+09:00",
+            "source": "image-pipeline:emotion51"
+          }
+        },
+        {
+          "clip_key": "sad_bad",
+          "file": "data/call_clip_uploads/jung-daon/s1/e51/sad_bad.mp4",
+          "size_byte": 5240477,
+          "play_type": "reaction",
+          "mood": "bad",
+          "mood_from": "bad",
+          "emotion": "sad",
+          "triggers": [
+            "sad"
+          ],
+          "title": "슬픔 (무표정에서)",
+          "description": "눈가가 붉어지고 숨을 고른다. 무거운 슬픔(울컥)을 맡는다 — 슬픔의 강한 버전은 두지 않는다",
+          "use_when": "[무거운 판 — 무거운 슬픔(울컥) — 죽음·이별·큰 상실. 또는 캐릭터 기분이 이미 가라앉아 있을 때. 이 영상이 나가면 캐릭터는 가라앉은 상태로 넘어간다] 슬픔 — 슬픈 사연에 같이 가라앉는다 — 상대나 캐릭터의 상실, 아픈 가족·반려동물, 이별 이야기. 원인이 사연이다. 상대가 하는 말 예: 「우리 강아지가 아파」 · 「할머니가 입원하셨어」. 틀지 않는다: 상대가 캐릭터에게 소홀했다 → hurt · 고단한 하루 정도다 → sympathy · 죽음·이별처럼 정말 슬프다 → sad 의 무표정판 — 무거운 슬픔",
+          "pick_role": "emotion",
+          "width": 1088,
+          "height": 1920,
+          "duration": 10,
+          "meta": {
+            "motion_prompt": "**This is an unsmiling clip: she does not smile at any moment, from the first second to the last.**  Heavy sadness: the eyes redden and glisten, the gaze lowers and the lips press together as she steadies herself with small shallow breaths — no sobbing, no sigh. Then she lifts the gaze back. The emotion must be clearly readable at a glance on a phone screen: reach the peak within the first second and hold it for about two seconds. During the beat there is no smile, no smirk and no crinkling of the eyes — narrowed, crinkled eyes read as smiling, so the eyes stay open. **Exception to the End Frame and Expression-return rules above — for this clip only:** the final frame does NOT need to be identical to the first frame. After the strong moment she simply settles naturally into a calm, unsmiling face close to the reference image, in roughly the same pose. Small leftover differences are fine. Do not force a stiff snap back to the exact reference. No smile at the end. Perform the movements quickly and briskly, at real-life speed or faster — never slow motion, never stretched to fill the clip. **Exception to the Start Frame, End Frame and Expression-return rules above — for the FACE ONLY, and this overrides any instruction to match the reference image's expression:** the faint smile in the reference image is NOT this clip's expression. Within the first half second the smile quietly fades and her face relaxes into a straight, neutral, unsmiling face; that unsmiling face is the expression she holds, returns to and ends on. Body pose, hands, hair, clothes, camera and background still follow the reference image exactly. Throughout the whole clip the corners of the mouth stay level or turn very slightly down, the lips stay closed, the cheeks do not lift and the eyes stay open without crinkling — crinkled or narrowed eyes read as smiling. No smile, no half-smile, no smirk, no relieved or reassuring smile, no softening into warmth, at any moment, including the last two seconds and the final frame.",
+            "reference_image": "/Users/leesanghyeon/Desktop/image-pipeline/inputs/daon_s1_bad_916.png",
+            "generated_at": "2026-10-13T22:21:03+09:00",
+            "source": "image-pipeline:emotion51"
+          }
+        },
+        {
+          "clip_key": "tired_good",
+          "file": "data/call_clip_uploads/jung-daon/s1/e51/tired_good.mp4",
+          "size_byte": 5422419,
+          "play_type": "reaction",
+          "mood": "good",
+          "mood_from": "good",
+          "emotion": "tired",
+          "triggers": [
+            "tired"
+          ],
+          "title": "피곤함",
+          "description": "눈꺼풀이 무거워지고 손으로 입을 가려 작게 하품한 뒤, 손등으로 눈을 살짝 비비고 졸린 듯 웃는다",
+          "use_when": "[미소판 — 대화 분위기가 괜찮을 때] 피곤함 — 캐릭터가 피곤하거나 졸리다 — 늦은 밤 통화, 일·연습·경기가 막 끝났을 때, 상대가 피곤하지 않냐고 물을 때. 기분이 나쁜 게 아니라 몸이 지친 것이다. 상대가 하는 말 예: 「피곤하지?」 · 「오늘 늦게까지 일했어?」 · 「이제 자야겠다」. 틀지 않는다: 힘이 빠져 포기한 거면 → resigned 의 대체 — 슬픔 · 끊기 아쉬운 거면 → wistful · 상대가 피곤하다고 하는 거면 → worried",
+          "pick_role": "emotion",
+          "width": 1088,
+          "height": 1920,
+          "duration": 10,
+          "meta": {
+            "motion_prompt": "Tired and sleepy but in a good mood: her eyelids grow heavy for a moment, she covers a small, quiet yawn with one hand, then lightly rubs one eye with the back of her fingers and gives a sleepy, slightly embarrassed little smile. No sigh, no deep breath, no sound. Then let the face ease back into the exact gentle smile of the reference image and hold it calmly to the end. Keep the head angle of the reference image: if the head is tilted in the reference image, it ends tilted exactly the same way, and the final frame matches the first frame in pose. Perform the movements quickly and briskly, at real-life speed or faster — never slow motion, never stretched to fill the clip.",
+            "reference_image": "/Users/leesanghyeon/Desktop/image-pipeline/inputs/daon_s1_good_916.png",
+            "generated_at": "2026-10-13T22:22:46+09:00",
+            "source": "image-pipeline:emotion51"
+          }
+        }
+      ],
+      "character_handle": "jung-daon"
     }
   ]
 }

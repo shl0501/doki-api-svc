@@ -50,6 +50,12 @@ VARIANTS = ("original", "standard")
 
 #: (캐릭터 이름, 자리, 단계 번호 또는 None, 업로드 폴더 이름)
 ENTRIES: list[tuple[str, str, int | None, str]] = [
+    ("정다온", ProfileUsage.PROFILE_PHOTO, None, "jung-daon-18dc46d202f06659fc85539c5bfbc35f"),
+    ("정다온", ProfileUsage.STAGE_PHOTO, 1, "jung-daon-18dc46d202f06659fc85539c5bfbc35f"),
+    ("정다온", ProfileUsage.STAGE_PHOTO, 2, "jung-daon-284a518e67441965739ae102699b91fa"),
+    ("정다온", ProfileUsage.STAGE_PHOTO, 3, "jung-daon-3b9eceee5466333389950604d2be8cf2"),
+    ("정다온", ProfileUsage.EXPLORE_VIDEO, None, "jung-daon-ef74b6bbc2c50fb6de2e5c8eb8b9a9c6"),
+    ("정다온", ProfileUsage.STAGE_PREVIEW, 1, "jung-daon-ef74b6bbc2c50fb6de2e5c8eb8b9a9c6"),
     # 윤서린(간호사): 사용자가 지정한 대표 프로필 사진, 원본 PNG를 보존한다.
     ("윤서린", ProfileUsage.PROFILE_PHOTO, None, "yoon-seorin-e663a82e133b3cb8143208ac6dd505d5"),
     # 2026-10-10 사용자 지정 1단계 사진으로 만든 1단계 프로필 영상(단계 미리보기, 6초).
