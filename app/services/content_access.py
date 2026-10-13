@@ -32,6 +32,7 @@ from sqlalchemy.orm import InstrumentedAttribute
 from app.config import get_settings
 from app.models.character.character import Character
 from app.models.credit.product import Product, ProductShorts
+from app.models.media.media import Media
 from app.models.shorts.shorts import Shorts
 from app.models.member.member import Member
 from app.services import app_settings
@@ -196,6 +197,25 @@ def hidden_from_client(
     return (
         action_category is not None
         and resolve_action_category(action_category) == PRIVATE_ACTION_CATEGORY
+    )
+
+
+async def app_hidden_media_ids(db: AsyncSession, media_ids) -> set[int]:
+    """앱 응답에서 빼야 하는 파일 id — media.app_hidden 이 켜진 것. 웹 요청이면 늘 빈 집합.
+
+    성인 등급과 다른 축이다. 등급은 웹에서도 성인인증을 요구하지만, 이 표시는 스토어
+    정책(App Store 1.1.4)만 본다 — 앱에서 빼고 웹은 누구에게나 그대로 준다. 항목을 잠그지
+    않고 **뺀다**. 잠금 카드도 심사에서는 노출로 본다.
+    """
+    if client_is_web():
+        return set()
+    ids = {int(i) for i in media_ids if i is not None}
+    if not ids:
+        return set()
+    return set(
+        await db.scalars(
+            select(Media.id).where(Media.id.in_(ids), Media.app_hidden.is_(True))
+        )
     )
 
 

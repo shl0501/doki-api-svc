@@ -31,6 +31,7 @@ from app.services.credit.commerce import member_shorts_entitlements, primary_sho
 from app.services.content_access import (
     ContentAccessDenied,
     require_audience_access,
+    app_hidden_media_ids,
     AUDIENCE_ADULT,
     AUDIENCE_ALL,
     viewer_lists_adult,
@@ -81,6 +82,10 @@ async def list_shorts(
             character_id=character_id,
             adult=viewer_lists_adult(),
         )
+    # 앱에서 숨긴 파일의 편은 앱 응답에서 뺀다(웹은 그대로). 같은 파일의 갤러리 글도 함께 빠진다.
+    hidden = await app_hidden_media_ids(db, [s.media_id for s in rows])
+    if hidden:
+        rows = [s for s in rows if s.media_id not in hidden]
     liked = await liked_shorts_ids(db, member_id, [s.id for s in rows]) if member_id else set()
     media_ids = [s.media_id for s in rows]
     urls = await shorts_video_urls(db, media_ids)

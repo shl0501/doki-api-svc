@@ -27,6 +27,7 @@ from app.services.content_access import (
     ContentAccessDenied,
     AUDIENCE_ADULT,
     AUDIENCE_ALL,
+    app_hidden_media_ids,
     require_audience_access,
     viewer_lists_adult,
     viewer_sees_adult,
@@ -56,6 +57,11 @@ async def list_gallery(
         limit=limit,
         adult=viewer_lists_adult(),
     )
+    # 앱에서 숨긴 파일이 하나라도 든 글은 앱 응답에서 뺀다(웹은 그대로). 다음 장 커서는
+    # 거르기 전 줄로 이미 정해져 있어 건너뛰는 글은 없다.
+    hidden = await app_hidden_media_ids(db, [m for g in rows for m in media_ids_in_order(g)])
+    if hidden:
+        rows = [g for g in rows if not hidden.intersection(media_ids_in_order(g))]
     liked = await liked_gallery_ids(db, member_id, [g.id for g in rows]) if member_id else set()
     entry_map = await media_entries_for_galleries(db, [g.id for g in rows])
     thumb_map = await media_thumb_urls_for_galleries(db, [g.id for g in rows])

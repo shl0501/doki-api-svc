@@ -17,6 +17,7 @@ from app.models.media.file_store import FileStore
 from app.models.member.content_locale import DEFAULT_CONTENT_LOCALE
 from app.services import app_settings, storage
 from app.services.character.media import list_media_links
+from app.services.content_access import app_hidden_media_ids
 
 
 @dataclass
@@ -146,11 +147,17 @@ async def get_character_profile(
         ProfileUsage.STAGE_FAIL: stage_fail_urls,
         ProfileUsage.STAGE_PHOTO: stage_photo_urls,
     }
-    for cm, key in await list_media_links(
+    slot_links = await list_media_links(
         db,
         character_id,
         [ProfileUsage.PROFILE_PHOTO, ProfileUsage.EXPLORE_VIDEO, *stage_slots],
-    ):
+    )
+    # 앱에서 숨긴 파일은 슬롯에서 뺀다(키가 없으면 앱은 그 단계 사진·영상 없이 그린다).
+    # 웹 요청이면 빈 집합이다.
+    hidden_slots = await app_hidden_media_ids(db, [cm.media_id for cm, _ in slot_links])
+    for cm, key in slot_links:
+        if cm.media_id in hidden_slots:
+            continue
         if cm.usage_type == ProfileUsage.PROFILE_PHOTO:
             if profile_photo_url is None:
                 profile_photo_url = storage.media_url(key)
@@ -190,6 +197,7 @@ async def get_character_profile(
                 CharacterStageIntroPage.title,
                 CharacterStageIntroPage.body,
                 story_image.key,
+                story_image.media_id,
             )
             .join(CharacterStage, CharacterStage.id == CharacterStageIntroPage.character_stage_id)
             .outerjoin(story_image, _story_image_on(CharacterStageIntroPage.image_media_id))
@@ -198,7 +206,11 @@ async def get_character_profile(
         )
     ).all()
     intro_pages: dict[int, list[dict]] = {}
-    for stage_no, page_no, title, body, image_key in intro_rows:
+    hidden_pages = await app_hidden_media_ids(db, [row[5] for row in intro_rows])
+    for stage_no, page_no, title, body, image_key, image_media_id in intro_rows:
+        # 앱에서 숨긴 사진은 비운다 — 장은 남고 앱이 단계 사진으로 떨어진다.
+        if image_media_id in hidden_pages:
+            image_key = None
         intro_pages.setdefault(int(stage_no), []).append(
             {"page": int(page_no), "title": title, "body": body, "image": _story_image_url(image_key)}
         )
@@ -217,6 +229,7 @@ async def get_character_profile(
                 CharacterStageIntroPanel.label,
                 CharacterStageIntroPanel.action_text,
                 CharacterStageIntroPanel.presentation,
+                story_image.media_id,
             )
             .join(CharacterStage, CharacterStage.id == CharacterStageIntroPanel.character_stage_id)
             .outerjoin(story_image, _story_image_on(CharacterStageIntroPanel.image_media_id))
@@ -230,7 +243,11 @@ async def get_character_profile(
     # 단계마다 한 벌만 준다. 요청한 언어의 벌이 있으면 그것을, 없으면 한국어 벌을 쓴다 —
     # 두 언어의 패널을 섞지 않는다(번호가 같아도 내용의 흐름이 다를 수 있다).
     panels_by_locale: dict[int, dict[str, list[dict]]] = {}
-    for stage_no, panel_locale, panel_no, panel_type, panel_text, image_key, choices, label, action_text, presentation in panel_rows:
+    hidden_panels = await app_hidden_media_ids(db, [row[10] for row in panel_rows])
+    for stage_no, panel_locale, panel_no, panel_type, panel_text, image_key, choices, label, action_text, presentation, image_media_id in panel_rows:
+        # 앱에서 숨긴 사진 칸은 칸째 뺀다. 사진만 비우면 앱이 빈 회색 칸(placeholder)을 그린다.
+        if image_media_id in hidden_panels:
+            continue
         panels_by_locale.setdefault(int(stage_no), {}).setdefault(panel_locale, []).append(
             {"no": int(panel_no), "type": panel_type, "text": panel_text, "image": _story_image_url(image_key),
              "choices": choices, "label": label, "action_text": action_text, "presentation": presentation}

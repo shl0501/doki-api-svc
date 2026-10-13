@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Optional
 
-from sqlalchemy import BigInteger, ForeignKey, Integer, String, Text
+from sqlalchemy import BigInteger, Boolean, ForeignKey, Integer, String, Text
+from sqlalchemy import text as sa_text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -26,6 +27,13 @@ class Media(Base):
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     media_type: Mapped[str] = mapped_column(String(50), nullable=False)
     status: Mapped[Optional[str]] = mapped_column(String(50))
+    #: 앱(iOS·AND)에는 보내지 않는 파일(스토어 심사 정책). 웹은 그대로 받는다.
+    #: 같은 파일이 단계 사진·만남 전 이야기·갤러리·숏츠·행동 어디에 걸려 있어도 이 표시 하나로
+    #: 앱 응답에서 빠진다(content_access.app_hidden_media_ids). 값은 배포 잡
+    #: scripts.set_audience_flags 의 APP_HIDDEN_MEDIA 목록이 맞춘다 — 앱 재심사 없이 바꾼다.
+    app_hidden: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=sa_text("false")
+    )
 
     file_stores: Mapped[list["FileStore"]] = relationship(
         back_populates="media",

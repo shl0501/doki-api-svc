@@ -149,10 +149,16 @@ async def stage_result_video_url(
     None 이고, 호출부는 결말 영상 없이 넘어간다 — 영상이 없다고 판정이 막히면 안 된다.
     """
     from app.models.character.character_media import ProfileUsage
+    from app.services.content_access import app_hidden_media_ids
     from app.services.storage import s3 as storage
 
     usage = ProfileUsage.STAGE_SUCCESS if cleared else ProfileUsage.STAGE_FAIL
-    for cm, key in await list_media_links(db, character_id, usage):
+    links = await list_media_links(db, character_id, usage)
+    # 앱에서 숨긴 결말 영상은 주지 않는다 — 앱은 영상이 없으면 내장 결과 화면으로 넘어간다.
+    hidden = await app_hidden_media_ids(db, [cm.media_id for cm, _ in links])
+    for cm, key in links:
+        if cm.media_id in hidden:
+            continue
         # 한 단계에 한 편이다. 여러 행이면 content_order 가 앞선 것을 쓴다
         # (list_media_links 가 그 순서로 준다) — 다른 화면들과 같은 규칙이다.
         if cm.character_stage is not None and cm.character_stage.stage_no == stage:

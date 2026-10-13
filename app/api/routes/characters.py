@@ -63,6 +63,7 @@ _decision = logging.getLogger("dokilabs.ai")
 from app.services.common.cursor import decode_cursor
 from app.services.content_access import (
     ContentAccessDenied,
+    app_hidden_media_ids,
     audience_lock_reason,
     hidden_from_client,
     require_audience_access,
@@ -212,6 +213,9 @@ async def character_actions(
         for action, key in rows
         if not hidden_from_client(action.audience_rating, action.action_category)
     ]
+    # 앱에서 숨긴 영상 파일의 행동도 뺀다(웹은 그대로).
+    hidden_files = await app_hidden_media_ids(db, [action.media_id for action, _ in rows])
+    rows = [(action, key) for action, key in rows if action.media_id not in hidden_files]
     _, owned_actions = await member_special_clip_entitlements(
         db,
         member_id=member_id,
@@ -650,11 +654,15 @@ async def special_clips(
     clip_rows = await clip_service.list_clips(
         db, character_id, status="live", stage=resolved
     )
+    # 앱에서 숨긴 파일의 클립·행동은 시트에서 뺀다(웹은 그대로).
+    hidden_clip_files = await app_hidden_media_ids(db, [clip.media_id for clip, _ in clip_rows])
     clip_candidates = []
     seen: set[str] = set()
     for clip, file_store in clip_rows:
         key = clip.clip_key
         if key in seen or clip_taxonomy.clip_mode(key, clip.pick_role) != "special":
+            continue
+        if clip.media_id in hidden_clip_files:
             continue
         # 앱에는 성인 클립·스페셜(private) 클립을 잠금으로도 보내지 않는다 — 목록에서 뺀다.
         # Google Play·App Store 심사 대응. 웹은 예전처럼 잠금으로 받는다.
@@ -686,6 +694,12 @@ async def special_clips(
             db, character_id, active_only=True
         )
         if not hidden_from_client(action.audience_rating, action.action_category)
+    ]
+    hidden_action_files = await app_hidden_media_ids(
+        db, [action.media_id for action, _ in legacy_rows]
+    )
+    legacy_rows = [
+        (action, key) for action, key in legacy_rows if action.media_id not in hidden_action_files
     ]
 
     owned_clips, owned_actions = await member_special_clip_entitlements(
