@@ -11,10 +11,19 @@
 import pytest
 from sqlalchemy import select
 
-from app.models.credit.payment import PAYMENT_FAILED, PAYMENT_PAID, PAYMENT_READY, Payment
+from app.config import get_settings
+from app.models.credit.payment import (
+    PAYMENT_CANCEL_REQUESTED,
+    PAYMENT_CANCELLED,
+    PAYMENT_FAILED,
+    PAYMENT_PAID,
+    PAYMENT_READY,
+    Payment,
+)
 from app.services.credit import get_balance
 from app.services.payment import paypal as paypal_module
 from app.services.payment.paypal import PayPalApiError, from_paypal_value, to_paypal_value
+from app.services.payment.worker import PaymentWorker
 from tests.routes.test_overseas_payments import (  # noqa: F401 — 픽스처를 끌어온다
     _from,
     _prepare,
@@ -164,17 +173,26 @@ async def test_complete_reads_order_when_already_captured(client, db, stub, fake
     assert response.json()["status"] == PAYMENT_PAID
 
 
-async def test_amount_mismatch_refunds_and_does_not_grant(client, db, stub, fake_paypal):
+async def test_amount_mismatch_refunds_and_does_not_grant(client, db, stub, fake_paypal, db_session_factory):
     await _seed(db)
     order_no = (await _prepare(client, "US")).json()["payment_id"]
     fake_paypal.capture_result = _captured(order_no, "0.01", "USD")
 
     response = await client.post(f"/api/v1/payments/{order_no}/complete", headers=_auth(1))
     assert response.status_code == 400
-    assert ("refund", "CAP-1", order_no) in fake_paypal.calls
+    # 환불은 요청 안에서 직접 부르지 않는다 — "취소 요청됨"을 적고 worker 가 PayPal 에 건다.
+    assert ("refund", "CAP-1", order_no) not in fake_paypal.calls
     payment = await db.scalar(select(Payment).where(Payment.order_no == order_no))
     await db.refresh(payment)
-    assert payment.status == PAYMENT_FAILED
+    assert payment.status == PAYMENT_CANCEL_REQUESTED
+
+    worker = PaymentWorker(
+        db_session_factory, stub, get_settings(), None, paypal=paypal_module.PayPalClient(get_settings())
+    )
+    assert await worker.run_once() is True
+    assert ("refund", "CAP-1", order_no) in fake_paypal.calls
+    await db.refresh(payment)
+    assert payment.status == PAYMENT_CANCELLED
     total, _paid, _free = await get_balance(db, 1)
     assert total == 0
 

@@ -27,7 +27,10 @@
 수도 있다. 그래서 방벽을 둘 둔다.
 
     payment_webhook (tid, status) 유일 제약   같은 통지의 재삽입을 DB 가 막는다
-    finalize_paid 의 `이미 PAID 면 통과`      혹시 뚫려도 두 번 적립되지 않는다
+    confirm_paid 의 조건부 UPDATE 전이        혹시 뚫려도 두 번 적립되지 않는다
+
+확정은 `/complete` 와 같은 `confirm_paid` 를 부른다. 둘이 동시에 같은 주문에 오면
+전이(compare-and-set)에 이긴 쪽만 적립하고 진 쪽은 아무것도 하지 않는다.
 
 여기서 `tid` 는 `transactionId`, `status` 는 웹훅 `type` 이다. 재전송은 같은
 transactionId·type 으로 오므로 자동 재시도와 손으로 누른 재전송이 함께 걸린다.
@@ -49,10 +52,10 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings
-from app.models.credit.payment import PAYMENT_PAID
+from app.models.credit.payment import PAYMENT_CANCEL_REQUESTED, PAYMENT_PAID
 from app.models.credit.payment_webhook import PaymentWebhook
 from app.services.payment.complete import (
-    finalize_paid,
+    confirm_paid,
     matches_order,
     payment_currency,
     payment_total,
@@ -138,9 +141,11 @@ async def handle_webhook(
         logger.info("portone webhook duplicate tid=%s type=%s", transaction_id, event_type)
         await db.commit()
         return "duplicate"
+    # 받았다는 기록은 뒤에서 무슨 일이 나든 남아야 한다. 확정은 자기 transaction 을
+    # 따로 쓰므로(실패하면 롤백한다) 여기서 먼저 commit 한다.
+    await db.commit()
 
     if not verified:
-        await db.commit()
         return "unverified"
 
     if event_type in (WEBHOOK_CANCELLED, WEBHOOK_PARTIAL_CANCELLED):
@@ -173,10 +178,12 @@ async def handle_webhook(
         await db.commit()
         return "lookup-failed"
 
-    payment = await get_order(db, payment_id, lock=True)
+    # 금액·통화 대조만 한다 — 주문 생성 뒤 바뀌지 않는 값이라 잠그지 않는다. 상태는
+    # 여기서 보지 않는다. 상태 판단은 `confirm_paid` 의 전이가 DB 안에서 한다.
+    payment = await get_order(db, payment_id)
+    await db.commit()
     if payment is None:
         logger.error("portone webhook for unknown order=%s tid=%s", payment_id, transaction_id)
-        await db.commit()
         return "unknown-order"
 
     if str(detail.get("status") or "") != PAYMENT_PAID:
@@ -186,7 +193,6 @@ async def handle_webhook(
             detail.get("status"),
             payment_id,
         )
-        await db.commit()
         return "status-mismatch"
 
     if not matches_order(payment, detail):
@@ -198,20 +204,26 @@ async def handle_webhook(
             payment_total(detail),
             payment_currency(detail),
         )
-        await db.commit()
         return "amount-mismatch"
 
-    already_paid = payment.status == PAYMENT_PAID
-    await finalize_paid(db, payment=payment, payload=detail, settings=settings)
-    event.applied = not already_paid
-    await db.commit()
-
-    if already_paid:
-        return "already-paid"
-    logger.warning(
-        "payment %s 를 웹훅으로 확정했다 — 결제 결과를 놓쳤다는 뜻이다", payment_id
+    confirmation = await confirm_paid(
+        db, order_no=payment_id, payload=detail, settings=settings
     )
-    return "applied"
+    if confirmation.applied:
+        event.applied = True
+        await db.commit()
+        logger.warning(
+            "payment %s 를 웹훅으로 확정했다 — 결제 결과를 놓쳤다는 뜻이다", payment_id
+        )
+        return "applied"
+    if confirmation.payment.status == PAYMENT_PAID:
+        return "already-paid"
+    logger.error(
+        "portone paid webhook 인데 주문이 %s 다 — 확정할 수 없다 order=%s",
+        confirmation.payment.status,
+        payment_id,
+    )
+    return "not-claimable"
 
 
 async def _warn_if_external_cancel(
@@ -220,8 +232,12 @@ async def _warn_if_external_cancel(
     """우리가 취소한 적 없는 건에 취소 통지가 오면 크게 남긴다."""
     if not payment_id:
         return
-    payment = await get_order(db, payment_id)
+    payment = await get_order(db, payment_id, fresh=True)
     if payment is None:
+        return
+    if payment.status == PAYMENT_CANCEL_REQUESTED:
+        # 우리가 보상 취소를 걸어 둔 건이다. worker 가 PG 응답을 받으면 CANCELLED 로
+        # 적는다 — 통지가 그보다 먼저 와도 외부 환불이 아니다.
         return
     if not payment.cancelled_at:
         logger.error(

@@ -71,6 +71,7 @@ updated_at: "2026-10-13"
 | [App Store and Google Play consumable credit purchase contract](2026-10-07-store-in-app-purchase.md) | 앱 인앱결제(애플·구글) 지급·회수의 API 계약, 다섯 스토어 상품, 샌드박스 수용, 다른 회원 재사용 거절을 요청한 원문과 구현 중 정한 패키지 비율·노출 규칙의 근거다(ADR-0031·Credit Commerce Domain 합성). |
 | [Character hashtags moved into the profile card table](2026-10-09-character-tags.md) | 캐릭터 해시태그를 언어별로 프로필 카드에 저장하고 탐색·프로필 응답에 한국어 폴백과 함께 싣도록 요청한 근거다(ADR-0029 합성). |
 | [Per-turn camera observation pass-through](2026-10-09-turn-observation.md) | 사용자 턴의 온디바이스 관찰(계약 v1)을 api-svc 가 검증만 해서 chat-svc 로 넘기고 저장하지 않는다는 요청과 chat-svc 선배포 안전 근거 |
+| [Payment Confirmation Race Between Webhook and Complete](2026-10-13-payment-confirm-race.md) | 2026-10-13 dev 에서 웹훅 선착 뒤 `/complete` 가 낡은 객체로 결제를 자동 취소한 사고의 원인과, 조건부 UPDATE 전이·단일 확정 진입점·멱등 적립·outbox 보상 취소로 바꾼 근거다. ADR-0021 에 합성했다. |
 | [Unified Account Locale Staged Implementation](2026-10-13-unified-account-locale-implementation.md) | 이 raw 문서는 `ingested` 상태다. |
 | [Unified Account Locale PRD and Staged Column Removal](2026-10-13-unified-account-locale-prd-lld.md) | preferred locale 하나의 최종 저장, A 임시 호환·B/C 분리, 미선택/세션 보존, 안전한 보정·복구와 실제 Hindi 수용을 승인한 근거다. ADR-0023·0025·0029에 합성했다. |
 | [Deploy roles manifest contract (deploy/roles.yaml)](2026-08-31-deploy-roles-manifest-contract.md) | 태스크 정의 소유권 Terraform→CD 이관에서 api-svc가 갖게 된 `deploy/roles.yaml` 배포 계약의 결정 근거 |

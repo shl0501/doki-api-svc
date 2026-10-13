@@ -11,7 +11,7 @@ from app.services.payment.complete import (
     PaymentAmountMismatch,
     PaymentConflict,
     complete_payment,
-    finalize_paid,
+    confirm_paid,
     payment_total,
 )
 from app.services.payment.orders import (
@@ -38,8 +38,8 @@ __all__ = [
     "charge_with_billing_key",
     "complete_payment",
     "create_order",
+    "confirm_paid",
     "expire_billing_key",
-    "finalize_paid",
     "get_billing_key",
     "get_member_order",
     "get_order",

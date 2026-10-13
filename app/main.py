@@ -31,6 +31,7 @@ from app.services.common import db_work_budget
 from app.services.common.fleet_startup import validate_startup_fleet
 from app.services.conversation_voice.voice_assets import VoiceDeliveryClient
 from app.services.payment.email import build_payment_email_sender
+from app.services.payment.paypal import PayPalClient
 from app.services.payment.portone.client import PortOneClient
 from app.services.payment.worker import PaymentWorker
 from app.services.chat_stream.upstream import ChatSvcUpstream
@@ -113,6 +114,7 @@ async def lifespan(app: FastAPI):
             PortOneClient(settings, portone_client),
             settings,
             build_payment_email_sender(settings),
+            paypal=PayPalClient(settings, portone_client),
         )
         payment_worker.start()
     app.state.payment_worker = payment_worker

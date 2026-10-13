@@ -134,6 +134,19 @@ async def grant_credits(
     if paid == 0 and bonus == 0:
         raise ValueError("nothing to grant")
 
+    if idempotency_key is not None:
+        # 같은 키의 적립이 이미 있으면 **그 내역을 낸다**. 멱등 연산의 두 번째 호출은
+        # 실패가 아니라 "이미 됐다"다. 유니크 제약(`uq_credit_history_member_idempotency`)
+        # 은 여기를 뚫고 들어온 동시 호출을 막는 마지막 방벽으로만 남는다.
+        existing = await db.scalar(
+            select(CreditHistory).where(
+                CreditHistory.member_id == member_id,
+                CreditHistory.idempotency_key == idempotency_key,
+            )
+        )
+        if existing is not None:
+            return existing
+
     moment = now or datetime.now(timezone.utc)
     user_credit = await _locked_user_credit(db, member_id)
 

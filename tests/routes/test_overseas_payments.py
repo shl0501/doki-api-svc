@@ -14,7 +14,7 @@ import pytest
 from sqlalchemy import select
 
 from app.models.credit.credit_package import CreditPackage
-from app.models.credit.payment import PAYMENT_FAILED, PAYMENT_PAID, Payment
+from app.models.credit.payment import PAYMENT_CANCEL_REQUESTED, PAYMENT_PAID, Payment
 from app.models.member.member import Member
 from app.services import app_settings
 from app.services.credit import get_balance
@@ -325,9 +325,11 @@ async def test_complete_rejects_same_number_in_other_currency(client, db, stub):
 
     response = await client.post(f"/api/v1/payments/{order_id}/complete", headers=_auth(1))
     assert response.status_code == 400
-    assert ("cancel", order_id, "결제 금액 불일치", None) in stub.calls
+    # 취소는 outbox 에 적히고 worker 가 건다(test_payments_api 의 금액 불일치 시험 참고).
     payment = await db.scalar(select(Payment).where(Payment.order_no == order_id))
-    assert payment.status == PAYMENT_FAILED
+    await db.refresh(payment)
+    assert payment.status == PAYMENT_CANCEL_REQUESTED
+    assert payment.cancel_reason == "결제 금액 불일치"
     total, _paid, _free = await get_balance(db, 1)
     assert total == 0
 

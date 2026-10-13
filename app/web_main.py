@@ -19,6 +19,7 @@ from app.middleware.request_logging import RequestLoggingMiddleware
 from app.middleware.security_headers import SecurityHeadersMiddleware
 from app.web_router import web_api_router
 from app.services.payment.email import build_payment_email_sender
+from app.services.payment.paypal import PayPalClient
 from app.services.payment.portone.client import PortOneClient
 from app.services.payment.worker import PaymentWorker
 
@@ -44,6 +45,7 @@ async def lifespan(app: FastAPI):
             PortOneClient(settings, portone_client),
             settings,
             build_payment_email_sender(settings),
+            paypal=PayPalClient(settings, portone_client),
         )
         payment_worker.start()
     app.state.payment_worker = payment_worker

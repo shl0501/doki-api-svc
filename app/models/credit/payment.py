@@ -53,6 +53,11 @@ PAYMENT_VIRTUAL_ACCOUNT_ISSUED = "VIRTUAL_ACCOUNT_ISSUED"
 #: 모른다". 빌링키 결제에만 생긴다(일반 결제는 서버가 돈을 움직이지 않는다).
 #: 이 상태로 남은 행은 웹훅이나 결제조회로 반드시 정리되어야 한다.
 PAYMENT_APPROVING = "APPROVING"
+#: 포트원에는 없는 **우리만의 상태**. "PG 에서는 결제됐는데 우리 쪽 확정(적립)이
+#: 실패해 되돌리기로 했고, 그 취소 호출은 아직 끝나지 않았다". `complete.py` 의
+#: 보상 취소가 outbox 에 일을 적으면서 이 상태를 남기고, worker 가 PG 취소를 끝내면
+#: `CANCELLED` 로 바꾼다. 이 상태의 행은 다시 `PAID` 가 되지 않는다.
+PAYMENT_CANCEL_REQUESTED = "CANCEL_REQUESTED"
 
 
 class Payment(Base):

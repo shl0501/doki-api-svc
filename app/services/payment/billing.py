@@ -46,12 +46,12 @@ from app.models.credit.payment import (
     Payment,
 )
 from app.services.payment.complete import (
-    compensating_cancel,
-    finalize_paid,
+    confirm_paid,
     payment_total,
     record_result,
+    request_compensating_cancel,
 )
-from app.services.payment.orders import CURRENCY_KRW, create_order, get_order
+from app.services.payment.orders import CURRENCY_KRW, PROVIDER_PORTONE, create_order
 from app.services.payment.portone.client import PortOneClient
 from app.services.payment.portone.errors import (
     PortOneApiError,
@@ -258,20 +258,19 @@ async def charge_with_billing_key(
     actual = payment_total(detail)
     expected = int(payment.amount or 0)
     if actual and actual != expected:
-        await compensating_cancel(client, payment_id=order_id, reason="결제 금액 불일치")
-        payment.status = PAYMENT_FAILED
-        payment.result_msg = "결제 금액이 주문 금액과 다르다"
-        await db.commit()
-        return payment
+        # 받을 수 없는 돈이다. 되돌리기를 장부에 적고(worker 가 취소한다) 그 행을 낸다.
+        moved = await request_compensating_cancel(
+            db,
+            order_no=order_id,
+            provider=PROVIDER_PORTONE,
+            reference=order_id,
+            reason="결제 금액 불일치",
+        )
+        return moved or payment
 
-    try:
-        locked = await get_order(db, order_id, lock=True)
-        if locked is None:
-            raise RuntimeError(f"payment disappeared: {order_id}")
-        await finalize_paid(db, payment=locked, payload=detail, settings=settings)
-        await db.commit()
-    except Exception:
-        await db.rollback()
-        await compensating_cancel(client, payment_id=order_id, reason="크레딧 적립 실패")
-        raise
-    return locked
+    # 전이는 `APPROVING → PAID` 조건부 UPDATE 다. 그 사이 웹훅이 먼저 확정했으면 여기서
+    # 전이에 져서 적립하지 않고, 확정된 행을 그대로 낸다.
+    confirmation = await confirm_paid(
+        db, order_no=order_id, payload=detail, settings=settings
+    )
+    return confirmation.payment

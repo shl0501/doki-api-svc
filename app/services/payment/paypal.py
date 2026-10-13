@@ -14,7 +14,7 @@
 
 capture 에 `PayPal-Request-Id` 를 주문번호로 붙인다. 같은 요청을 다시 보내면 PayPal 이
 처음 결과를 그대로 돌려준다. 이미 capture 된 주문(`ORDER_ALREADY_CAPTURED`)은 주문을
-다시 조회해 결과를 읽는다. 적립은 `finalize_paid` 가 `PAID` 를 보고 한 번만 한다.
+다시 조회해 결과를 읽는다. 적립은 `confirm_paid` 의 조건부 UPDATE 전이가 한 번만 통과시킨다.
 
 ## 금액
 
@@ -46,8 +46,13 @@ from app.models.credit.payment import (
     PAYMENT_READY,
     Payment,
 )
-from app.services.payment.complete import PaymentAmountMismatch, PaymentConflict, finalize_paid
-from app.services.payment.orders import create_order, get_order
+from app.services.payment.complete import (
+    PaymentAmountMismatch,
+    PaymentConflict,
+    confirm_paid,
+    request_compensating_cancel,
+)
+from app.services.payment.orders import create_order, get_order, transition
 from app.services.payment.prepare import PaymentPrepareConflict
 from app.services.payment.region import MINOR_UNIT_EXPONENT
 
@@ -381,13 +386,16 @@ async def complete_paypal_payment(
         elif exc.issue in {"ORDER_NOT_APPROVED", "PAYER_ACTION_REQUIRED"}:
             return payment
         else:
-            locked = await get_order(db, order_id, lock=True)
-            if locked is not None and locked.status == PAYMENT_READY:
-                locked.status = PAYMENT_FAILED
-                locked.result_code = (exc.issue or exc.name)[:50] or None
-                locked.result_msg = "PayPal 결제가 거절되었습니다."
+            moved = await transition(
+                db,
+                order_no=order_id,
+                to=PAYMENT_FAILED,
+                from_statuses=(PAYMENT_READY,),
+                result_code=(exc.issue or exc.name)[:50] or None,
+                result_msg="PayPal 결제가 거절되었습니다.",
+            )
             await db.commit()
-            return locked or payment
+            return moved or payment
 
     capture = _capture(payload) or {}
     capture_id = str(capture.get("id") or "")
@@ -395,56 +403,47 @@ async def complete_paypal_payment(
     currency = str(amount.get("currency_code") or "").upper()
     paid_minor = from_paypal_value(str(amount.get("value") or "0"), currency)
 
-    payment = await get_order(db, order_id, lock=True)
-    if payment is None:
-        raise PaymentConflict(f"알 수 없는 주문번호다: {order_id}")
-    if payment.status == PAYMENT_PAID:
-        await db.commit()
-        return payment
-
     if str(capture.get("status") or "") != "COMPLETED":
         # PENDING(판매자 검토 등)은 아직 돈이 확정되지 않았다. 적립하지 않고 둔다.
-        payment.result_msg = f"PayPal capture {capture.get('status') or payload.get('status')}"[:255]
+        moved = await transition(
+            db,
+            order_no=order_id,
+            to=PAYMENT_READY,
+            from_statuses=(PAYMENT_READY,),
+            result_msg=f"PayPal capture {capture.get('status') or payload.get('status')}"[:255],
+        )
         await db.commit()
-        return payment
+        return moved or payment
 
     if (
         currency != (payment.currency or "").upper()
         or paid_minor != int(payment.amount or 0)
         or _custom_id(payload) not in {"", order_id}
     ):
-        payment.status = PAYMENT_FAILED
-        payment.result_msg = "결제 금액·통화가 주문과 다르다"
-        await db.commit()
-        await _refund_quietly(client, capture_id=capture_id, order_no=order_id, note="Amount mismatch")
+        # 받을 수 없는 돈이다. 환불을 장부에 적고(worker 가 PayPal 에 건다) 거절한다.
+        await request_compensating_cancel(
+            db,
+            order_no=order_id,
+            provider=PROVIDER_PAYPAL,
+            reference=capture_id,
+            reason="Amount mismatch",
+        )
         raise PaymentAmountMismatch(
             f"order={order_id} paid={paid_minor} {currency} "
             f"expected={payment.amount} {payment.currency}"
         )
 
-    # finalize_paid 는 포트원 응답 모양(transactionId·method.type)을 읽는다.
+    # confirm_paid 는 포트원 응답 모양(transactionId·method.type)을 읽는다. 전이에 지면
+    # (이미 PAID) 적립하지 않고 그 행을 낸다 — 같은 complete 가 두 번 와도 한 번만 준다.
     normalized = dict(payload)
     normalized["transactionId"] = capture_id
     normalized["method"] = {"type": "PayPal"}
-    try:
-        await finalize_paid(db, payment=payment, payload=normalized, settings=settings)
-        await db.commit()
-    except Exception:
-        await db.rollback()
-        await _refund_quietly(client, capture_id=capture_id, order_no=order_id, note="Credit grant failed")
-        raise
-    return payment
-
-
-async def _refund_quietly(
-    client: PayPalClient, *, capture_id: str, order_no: str, note: str
-) -> None:
-    """받을 수 없는 돈을 되돌린다. 실패하면 크게 남긴다 — 사람이 환불해야 한다."""
-    if not capture_id:
-        logger.error("paypal order %s: capture id 없음 — 수동 확인 필요", order_no)
-        return
-    try:
-        await client.refund_capture(capture_id=capture_id, order_no=order_no, note=note)
-        logger.warning("paypal order %s 자동 환불했다: %s", order_no, note)
-    except PayPalError:
-        logger.exception("paypal order %s 환불 실패 — 수동 환불 필요", order_no)
+    confirmation = await confirm_paid(
+        db,
+        order_no=order_id,
+        payload=normalized,
+        settings=settings,
+        provider=PROVIDER_PAYPAL,
+        compensation_reference=capture_id,
+    )
+    return confirmation.payment

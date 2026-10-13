@@ -23,11 +23,13 @@ source_refs:
     path: "llmwiki/raw/2026-09-18-payment-preparation-outbox.md"
   - kind: "raw"
     path: "llmwiki/raw/2026-10-07-overseas-paypal.md"
+  - kind: "raw"
+    path: "llmwiki/raw/2026-10-13-payment-confirm-race.md"
 related_docs:
   - "ADR-0006-pragmatic-layered.md"
 verification: "corroborated"
 created_at: "2026-09-09"
-updated_at: "2026-10-07"
+updated_at: "2026-10-13"
 review_after: "2027-03-09"
 ---
 # Context
@@ -133,6 +135,10 @@ PG 를 하나 붙이는 것으로 끝나지 않는다. 세 가지를 함께 정�
 
 - 금액은 서버가 정하고 포트원에 사전등록한다. 클라이언트가 보낸 금액을 읽지 않는다.
 - 결제 성공 판정은 `GET /payments/{paymentId}` 결과로만 한다.
+- `PAID` 전이는 `orders.transition()` 의 조건부 UPDATE 로만 한다. 잠그고 읽어 상태를 비교해
+  대입하는 코드를 다시 두지 않는다(2026-10-13 항목).
+- 보상 취소(PG 는 결제됐는데 우리가 못 받는 건)는 요청 안에서 PG 를 직접 부르지 않고
+  `CANCEL_REQUESTED` + outbox 로 적는다.
 - 웹훅은 **원문 바이트**로 서명을 검증한다. 파싱한 dict 를 다시 직렬화하면 100% 실패한다.
 - 검증되지 않은 웹훅으로는 적립하지 않는다. 웹훅 시크릿이 없으면 기록만 남긴다.
 - 결제 요청 스키마에 카드번호 필드를 두지 않는다.
@@ -148,7 +154,9 @@ PG 를 하나 붙이는 것으로 끝나지 않는다. 세 가지를 함께 정�
 # Related Code And Documents
 
 - `app/services/payment/portone/` — 어댑터(client·errors·webhook_signature).
-- `app/services/payment/complete.py` — 조회로 확정하는 경로.
+- `app/services/payment/complete.py` — 조회로 확정하는 경로. `confirm_paid` 가 유일한 확정 진입점.
+- `app/services/payment/orders.py` — `transition()` 조건부 UPDATE 전이.
+- `app/services/payment/worker.py` — 사전등록 복구·영수증 메일·보상 취소 outbox.
 - `app/services/payment/webhook.py` — 놓친 결제의 구제 경로.
 - `app/services/identity/verification.py` — 본인인증 확인과 성인 판정.
 - `app/api/routes/admin_payments.py` — 관리자 강제 취소 창구.
@@ -157,6 +165,40 @@ PG 를 하나 붙이는 것으로 끝나지 않는다. 세 가지를 함께 정�
 - [ADR-0006 Pragmatic Layered](ADR-0006-pragmatic-layered.md) — 커밋 위치 편차의 근거.
 
 # Amendments
+
+## 2026-10-13 — 확정을 한 곳으로 모으고, 전이를 조건부 UPDATE 로 바꿨다
+
+dev 에서 테스트 채널로 결제하자(채널·웹훅 시크릿을 테스트 모드로 맞춘 첫 날) 웹훅이
+처음으로 서명 검증을 통과했고, `/complete` 와 **경주**가 생겼다. 웹훅이 먼저 행을 잠그고
+`PAID`·적립·commit 했는데, 뒤이은 `/complete` 는 조회 전에 읽어 둔 객체를 잠금 뒤에도
+그대로 썼다(세션이 `expire_on_commit=False` 라 commit 뒤에도 identity map 에 남고, 보통의
+SELECT 는 이미 로드된 속성을 덮어쓰지 않는다). 가드는 READY 를 보고 통과시켰고, 적립이
+유니크 제약에 걸렸고, 예외 처리기가 "적립 실패"로 오판해 **결제를 전액 취소**했다.
+크레딧은 이미 들어간 채였다. 2026-09-18 변경("조회 HTTP 동안 잠금을 잡지 않는다")이
+commit → 재잠금 구조를 들여올 때 생긴 틈이고, dev 웹훅이 그동안 서명 불일치로 죽어
+있어 한 달간 드러나지 않았다.
+
+바꾼 것:
+
+- **전이는 `orders.transition()` 의 조건부 UPDATE 한 문장**(`WHERE status IN (…)`)이다.
+  바뀐 행이 하나면 이긴 것이고 0 이면 다른 경로가 먼저 옮긴 것이다. 객체가 신선한지에
+  기대지 않는다. `get_order(lock=True)` 도 `populate_existing` 으로 DB 값을 다시 읽는다.
+- **확정 진입점은 `confirm_paid` 하나**다. `/complete`·웹훅·빌링키 결제·PayPal 이 전부
+  이것을 부르고, 전이에 이긴 쪽만 적립·영수증을 만든다. 진 쪽은 아무것도 하지 않는다.
+- `grant_credits` 는 같은 멱등 키가 있으면 **기존 내역을 낸다**. 멱등 연산의 두 번째
+  호출은 실패가 아니다. 유니크 제약은 마지막 방벽으로만 남는다.
+- **보상 취소는 outbox 로 간다.** 적립 transaction 이 실패하면 롤백 뒤 새 transaction 으로
+  주문을 `CANCEL_REQUESTED`(조건부 전이 — 그 사이 다른 경로가 PAID 로 확정했으면 취소하지
+  않는다)로 옮기고 `payment.compensating-cancel` 이벤트를 적는다. worker 가 PG 취소를
+  걸고 `CANCELLED` 로 적는다. 취소 웹훅은 `CANCEL_REQUESTED` 를 외부 환불로 보지 않는다.
+  금액 불일치도 같은 길이다(예전에는 `FAILED` + 인라인 취소).
+- 회귀 테스트 `tests/services/test_payment_confirm_race.py` — 웹훅 선착·확정 선착·같은
+  세션의 낡은 객체·적립 실패 보상·확정 뒤 보상 거부·멱등 적립.
+
+`CANCEL_REQUESTED` 는 `APPROVING` 처럼 포트원에 없는 우리 상태다. 이 상태의 행은 다시
+`PAID` 가 되지 않는다. 보상 취소에서 크레딧은 회수하지 않는다 — 확정 transaction 이
+롤백된 뒤에만 적히므로 이 주문으로 나간 크레딧이 없고, 여기서 `revoke_credits` 를 부르면
+다른 구매의 크레딧을 깎는다.
 
 ## 2026-10-07 — 해외 접속자는 PayPal 로, 현지 통화로 결제한다
 

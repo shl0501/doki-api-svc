@@ -29,6 +29,8 @@ from app.main import app
 from app.models.credit.credit_package import CreditPackage
 from app.models.credit.payment import (
     PAYMENT_APPROVING,
+    PAYMENT_CANCEL_REQUESTED,
+    PAYMENT_CANCELLED,
     PAYMENT_FAILED,
     PAYMENT_PAID,
     PAYMENT_PREPARING,
@@ -37,6 +39,8 @@ from app.models.credit.payment import (
     Payment,
 )
 from app.models.outbox_event import OUTBOX_PENDING, OutboxEvent
+from app.services.payment.outbox import PAYMENT_COMPENSATING_CANCEL
+from app.services.payment.worker import PaymentWorker
 from app.models.credit.user_credit import UserCredit
 from app.models.member.member import Member
 from app.models.member.member_identity import MemberIdentity
@@ -456,7 +460,7 @@ async def test_complete_ignores_what_the_client_claims(client, db, stub):
     assert int(payment.amount) == 3300
 
 
-async def test_complete_cancels_when_paid_amount_differs(client, db, stub):
+async def test_complete_cancels_when_paid_amount_differs(client, db, stub, db_session_factory):
     """사전등록이 막고 있어 올 수 없는 길이지만, 와도 받지 않는다."""
     await _seed(db, price=3300)
     order_id = await _prepare(client, stub)
@@ -467,9 +471,25 @@ async def test_complete_cancels_when_paid_amount_differs(client, db, stub):
     )
     assert response.status_code == 400
 
-    assert any(c[0] == "cancel" for c in stub.calls), "되돌리지 않았다"
+    # 취소는 요청 안에서 직접 부르지 않는다 — 장부에 "취소 요청됨"을 적고 outbox 에 맡긴다.
+    assert not any(c[0] == "cancel" for c in stub.calls)
     payment = await db.scalar(select(Payment).where(Payment.order_no == order_id))
-    assert payment.status == PAYMENT_FAILED
+    await db.refresh(payment)
+    assert payment.status == PAYMENT_CANCEL_REQUESTED
+    event = await db.scalar(
+        select(OutboxEvent).where(OutboxEvent.event_type == PAYMENT_COMPENSATING_CANCEL)
+    )
+    assert event is not None and event.payload["paymentId"] == order_id
+
+    # worker 가 포트원에 취소를 걸고 CANCELLED 로 적는다.
+    worker = PaymentWorker(db_session_factory, stub, get_settings(), None)
+    assert await worker.run_once() is True
+    assert [c for c in stub.calls if c[0] == "cancel"] == [
+        ("cancel", order_id, "결제 금액 불일치", None)
+    ]
+    await db.refresh(payment)
+    assert payment.status == PAYMENT_CANCELLED
+    assert payment.cancelled_at is not None
     total, _, _ = await get_balance(db, 1)
     assert total == 0
 

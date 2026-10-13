@@ -23,10 +23,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import datetime
+from typing import Any
 from uuid import uuid4
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.credit.credit_package import CreditPackage
@@ -105,16 +107,61 @@ async def create_order(
     return payment
 
 
-async def get_order(db: AsyncSession, order_no: str, *, lock: bool = False) -> Payment | None:
-    """주문번호(=paymentId)로 찾는다. `lock=True` 면 행을 잠근다.
+async def get_order(
+    db: AsyncSession, order_no: str, *, lock: bool = False, fresh: bool = False
+) -> Payment | None:
+    """주문번호(=paymentId)로 찾는다. `lock=True` 면 행을 잠그고 **DB 값으로 다시 읽는다**.
+    `fresh=True` 는 잠그지 않고 DB 값으로만 다시 읽는다(전이에 진 뒤 현재 상태를 볼 때).
 
-    결제 확정과 웹훅이 동시에 같은 주문에 들어오는 일이 실제로 있다. 잠그지 않으면
-    둘 다 "아직 PAID 가 아니다"를 보고 크레딧을 두 번 적립한다.
+    세션은 `expire_on_commit=False` 라 commit 뒤에도 객체가 identity map 에 남는다.
+    보통의 SELECT 는 이미 들고 있는 객체의 속성을 덮어쓰지 않으므로, "잠금을 기다린
+    뒤 상태를 본다"는 코드가 잠금 전에 읽어 둔 낡은 값을 보게 된다(2026-10-13 사고 —
+    웹훅이 먼저 PAID 로 만들었는데 확정 경로가 READY 로 보고 다시 적립하려다 실패해
+    결제를 취소했다). 잠근 읽기는 항상 `populate_existing` 으로 DB 값을 가져온다.
+
+    상태 전이 자체는 이 함수로 읽고 비교해서 하지 않는다 — `transition()` 을 쓴다.
     """
     stmt = select(Payment).where(Payment.order_no == order_no)
     if lock:
         stmt = stmt.with_for_update()
+    if lock or fresh:
+        stmt = stmt.execution_options(populate_existing=True)
     return await db.scalar(stmt)
+
+
+async def transition(
+    db: AsyncSession,
+    *,
+    order_no: str,
+    to: str,
+    from_statuses: Sequence[str],
+    **values: Any,
+) -> Payment | None:
+    """상태 전이를 **조건부 UPDATE 한 문장**으로 한다(compare-and-set).
+
+    `status IN from_statuses` 인 행만 `to` 로 바꾼다. 바뀐 행이 하나면 이긴 것이고
+    DB 값으로 다시 읽은 `Payment` 를 낸다. 0 이면 다른 경로(웹훅·확정·취소)가 먼저
+    옮긴 것이라 `None` 을 낸다 — 호출자는 그때 **아무것도 적립·취소하지 않는다**.
+
+    읽고 → 파이썬에서 비교하고 → 대입하는 방식은 읽은 객체가 신선하다는 가정에 기대고,
+    그 가정은 commit 을 거친 세션에서 공짜로 오지 않는다. UPDATE 의 WHERE 는 DB 가
+    잠금 아래서 평가하므로 두 경로가 동시에 와도 하나만 통과한다.
+    """
+    if not from_statuses:
+        raise ValueError("from_statuses must not be empty")
+    result = await db.execute(
+        update(Payment)
+        .where(Payment.order_no == order_no, Payment.status.in_(list(from_statuses)))
+        .values(status=to, **values)
+        .execution_options(synchronize_session=False)
+    )
+    if result.rowcount != 1:
+        return None
+    return await db.scalar(
+        select(Payment)
+        .where(Payment.order_no == order_no)
+        .execution_options(populate_existing=True)
+    )
 
 
 async def get_member_order(
