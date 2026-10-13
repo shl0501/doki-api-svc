@@ -115,7 +115,7 @@ async def test_me_401_when_member_missing(client, db):
     assert r.status_code == 401
 
 
-async def test_hindi_ui_preference_persists_without_changing_content_language(client, db):
+async def test_hindi_ui_preference_selects_hindi_content_language(client, db):
     await _make_member(db, 1, content_locale="en")
     response = await client.patch(
         "/api/v1/members/me/preferences", headers=_auth(1),
@@ -125,4 +125,4 @@ async def test_hindi_ui_preference_persists_without_changing_content_language(cl
     assert response.json() == {"preferred_locale": "hi-IN"}
     me = await client.get("/api/v1/members/me", headers=_auth(1))
     assert me.json()["preferred_locale"] == "hi-IN"
-    assert me.json()["content_locale"] == "en"
+    assert me.json()["content_locale"] == "hi"

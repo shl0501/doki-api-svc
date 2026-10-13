@@ -7,6 +7,8 @@ from sqlalchemy import select
 
 from app.models.character.character import Character
 from app.models.character.character_profile_card import CharacterProfileCard
+from app.models.member.member import Member
+from app.services.auth import create_access_token
 from scripts.load_stage_intro_panels import CARD_FIELDS, apply_profile_cards, load_profile_cards
 
 TMI = [
@@ -33,6 +35,68 @@ async def test_profile_without_a_card_keeps_the_old_shape(client, db):
     assert body["mbti"] is None
     assert body["tmi_items"] == []
     assert body["content_locale"] == "ko"
+
+
+@pytest.mark.parametrize("preferred_locale, locale, name", [
+    ("ko-KR", "ko", "이서연"), ("en-US", "en", "Lee Seoyeon"),
+    ("ja-JP", "ja", "イ・ソヨン"), ("hi-IN", "hi", "ली सोयोन"),
+])
+async def test_profile_uses_unified_account_selection(client, db, preferred_locale, locale, name):
+    await _character(db)
+    db.add(Member(id=1, status="active", preferred_locale=preferred_locale))
+    db.add(CharacterProfileCard(character_id=2, locale=locale, name=name))
+    await db.flush()
+    headers = {"Authorization": f"Bearer {create_access_token(1)}"}
+
+    response = await client.get("/api/v1/characters/2", headers=headers)
+
+    assert response.status_code == 200
+    assert response.json()["content_locale"] == locale
+    assert response.json()["name"] == name
+
+
+async def test_profile_query_overrides_account_without_saving_and_keeps_translation_fallback(client, db):
+    await _character(db)
+    member = Member(id=1, status="guest", preferred_locale="hi-IN")
+    db.add(member)
+    db.add(CharacterProfileCard(character_id=2, locale="ko", mbti="ISFP"))
+    db.add(CharacterProfileCard(character_id=2, locale="hi", name="ली सोयोन"))
+    db.add(CharacterProfileCard(character_id=2, locale="ja", name="イ・ソヨン"))
+    await db.flush()
+    headers = {"Authorization": f"Bearer {create_access_token(1)}"}
+
+    japanese = await client.get("/api/v1/characters/2", headers=headers, params={"locale": "ja"})
+    assert japanese.status_code == 200
+    assert japanese.json()["content_locale"] == "ja"
+    assert japanese.json()["name"] == "イ・ソヨン"
+    assert japanese.json()["mbti"] == "ISFP"
+    await db.refresh(member)
+    assert member.preferred_locale == "hi-IN"
+    hindi = await client.get("/api/v1/characters/2", headers=headers)
+    assert hindi.json()["content_locale"] == "hi"
+    assert hindi.json()["name"] == "ली सोयोन"
+
+
+@pytest.mark.parametrize("member_id", [None, 999])
+async def test_public_profile_without_member_uses_korean(client, db, member_id):
+    await _character(db)
+    headers = {} if member_id is None else {"Authorization": f"Bearer {create_access_token(member_id)}"}
+    response = await client.get("/api/v1/characters/2", headers=headers)
+    assert response.status_code == 200
+    assert response.json()["content_locale"] == "ko"
+
+
+async def test_explicit_content_query_does_not_read_account_settings():
+    from app.api.content_locale import resolve_content_locale
+
+    class UnavailableAccountDatabase:
+        async def scalar(self, *args, **kwargs):
+            raise AssertionError("explicit query must not read account settings")
+
+        async def execute(self, *args, **kwargs):
+            raise AssertionError("explicit query must not read account settings")
+
+    assert await resolve_content_locale(UnavailableAccountDatabase(), "ja", 1) == "ja"
 
 
 async def test_card_fields_and_locked_tmi_for_a_newcomer(client, db):

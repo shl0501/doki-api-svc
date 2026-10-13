@@ -552,19 +552,14 @@ async def _display_name_for(member_id: int) -> str | None:
 
 async def _content_locale_for(member_id: int) -> str:
     """새 run에 고정할 계정 언어를 읽는다. 실패하면 기본 언어로 대체하지 않는다."""
-    from sqlalchemy import select
-
     from app.db.session import AsyncSessionLocal
-    from app.models.member.content_locale import SUPPORTED_CONTENT_LOCALES
-    from app.models.member.member import Member
+    from app.services.member.preferences import read_account_locale
 
     async with db_work_session(session_factory=AsyncSessionLocal) as db:
-        locale = await db.scalar(
-            select(Member.content_locale).where(Member.id == member_id)
-        )
-    if locale not in SUPPORTED_CONTENT_LOCALES:
+        account = await read_account_locale(db, member_id)
+    if account is None:
         raise ValueError("member content locale is missing or invalid")
-    return locale
+    return account.content_locale
 
 
 async def _voice_id_for(ledger_character_id: int, *, language: str) -> str | None:

@@ -33,19 +33,19 @@ pg_factory = _pg_factory
 pytestmark = pytest.mark.asyncio
 
 
-@pytest.mark.parametrize("locale, voice_id", [
-    ("ko", "61a12029-bc92-4753-97b5-1eb3c71b962c"),
-    ("hi", "33333333-3333-4333-8333-333333333333"),
+@pytest.mark.parametrize("preferred_locale, locale, voice_id", [
+    ("ko-KR", "ko", "61a12029-bc92-4753-97b5-1eb3c71b962c"),
+    ("hi-IN", "hi", "33333333-3333-4333-8333-333333333333"),
 ])
 async def test_opening_and_message_observe_one_fixed_call_session(
-    pg_factory, monkeypatch, locale, voice_id,
+    pg_factory, monkeypatch, preferred_locale, locale, voice_id,
 ):
     import app.db.session
 
     monkeypatch.setattr(app.db.session, "AsyncSessionLocal", pg_factory)
     async with pg_factory() as db:
         _, identity, call, request = await unbound(db)
-        (await db.get(Member, identity.member_id)).content_locale = locale
+        (await db.get(Member, identity.member_id)).preferred_locale = preferred_locale
         bundle = CharacterVoice(name="test", languages=[
             CharacterVoiceLanguage(language=locale, voice_id=UUID(voice_id)),
         ])
@@ -242,14 +242,14 @@ async def test_session_claim_skip_locked_and_end_before_claim(pg_factory):
         ).session_attempt_count == 0
 
 
-@pytest.mark.parametrize("locale, voice_id", [
-    ("ko", "61a12029-bc92-4753-97b5-1eb3c71b962c"),
-    ("en", "7c1f8f3e-2a6b-4d1c-9e5f-0b2a4c6d8e10"),
-    ("ja", "22222222-2222-4222-8222-222222222222"),
-    ("hi", "33333333-3333-4333-8333-333333333333"),
+@pytest.mark.parametrize("preferred_locale, locale, voice_id", [
+    ("ko-KR", "ko", "61a12029-bc92-4753-97b5-1eb3c71b962c"),
+    ("en-US", "en", "7c1f8f3e-2a6b-4d1c-9e5f-0b2a4c6d8e10"),
+    ("ja-JP", "ja", "22222222-2222-4222-8222-222222222222"),
+    ("hi-IN", "hi", "33333333-3333-4333-8333-333333333333"),
 ])
 async def test_process_exit_after_session_response_recovers_without_http_waiter(
-    pg_factory, monkeypatch, tmp_path, locale, voice_id,
+    pg_factory, monkeypatch, tmp_path, preferred_locale, locale, voice_id,
 ):
     import json
     import os
@@ -258,7 +258,7 @@ async def test_process_exit_after_session_response_recovers_without_http_waiter(
 
     async with pg_factory() as db:
         _, identity, call, request = await unbound(db)
-        (await db.get(Member, identity.member_id)).content_locale = locale
+        (await db.get(Member, identity.member_id)).preferred_locale = preferred_locale
         bundle = CharacterVoice(name="test", languages=[
             CharacterVoiceLanguage(language=locale, voice_id=UUID(voice_id)),
         ])
@@ -315,7 +315,7 @@ asyncio.run(main())
     async with pg_factory() as db:
         intent = await db.get(CallFinalizationIntent, call.id)
         assert intent.run_id is None and intent.session_requested_at is not None
-        (await db.get(Member, identity.member_id)).content_locale = "en" if locale != "en" else "ko"
+        (await db.get(Member, identity.member_id)).preferred_locale = "en-US" if locale != "en" else "hi-IN"
         (await db.get(CharacterVoiceLanguage, bundle.languages[0].id)).voice_id = UUID("44444444-4444-4444-8444-444444444444")
         await db.execute(
             text(

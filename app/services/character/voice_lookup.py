@@ -1,6 +1,6 @@
 """통화 언어 결정과 Voice 선택 — 규칙 하나(ADR-0025).
 
-계정 콘텐츠 언어(`member.content_locale`, ADR-0023)가 통화 언어를 정하고, 캐릭터 음성 묶음
+통합 계정 선택에서 도출한 콘텐츠 코드가 통화 언어를 정하고, 캐릭터 음성 묶음
 (`character.voice_id` → `character_voice_language`)에서 그 언어의 voice-svc Voice UUID 를
 고른다. 없으면 `VoiceLanguageUnavailable`(409)이다 — 다른 언어 Voice 로 대신 읽거나
 자막만으로 여는 특례는 없다. 같은 언어가 chat-svc 세션 몸통의 `locale` 로 실리므로
@@ -16,8 +16,7 @@ from sqlalchemy import select
 
 from app.models.character.character import Character
 from app.models.character.character_voice import CharacterVoiceLanguage
-from app.models.member.content_locale import SUPPORTED_CONTENT_LOCALES
-from app.models.member.member import Member
+from app.services.member.preferences import read_account_locale
 
 ERROR_CODE = "VOICE_LANGUAGE_NOT_AVAILABLE"
 
@@ -76,12 +75,13 @@ async def pick_voice(db, *, character_id: int, language: str) -> str:
 
 
 async def resolve_call_voice(db, *, member_id: int, character_id: int) -> CallVoice:
-    """계정 콘텐츠 언어를 읽고 그 언어의 Voice 를 고른다(요청 트랜잭션 안).
+    """공통 계정 언어를 읽고 그 언어의 Voice 를 고른다(요청 트랜잭션 안).
 
     회원이 없거나 언어 값이 허용 목록 밖이면 `ValueError` — 기본 언어로 대체하지 않는다
     (ADR-0023 과 같은 태도). 인프라 실패는 삼키지 않는다.
     """
-    locale = await db.scalar(select(Member.content_locale).where(Member.id == member_id))
-    if locale not in SUPPORTED_CONTENT_LOCALES:
+    account = await read_account_locale(db, member_id)
+    if account is None:
         raise ValueError("member content locale is missing or invalid")
+    locale = account.content_locale
     return CallVoice(locale, await pick_voice(db, character_id=character_id, language=locale))

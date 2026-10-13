@@ -217,7 +217,7 @@ a { color: var(--accent); }
       <li><span class="cname">status</span><span class="ctype">VARCHAR(50) — 'active'|'guest'|'deleted'</span></li>
       <li><span class="cname">content_locale</span><span class="ctype">VARCHAR(16) NOT NULL DEFAULT 'ko' · ko|en|ja|hi</span></li>
     </ul>
-    <p class="tnote"><strong>status 값 규약이 게스트 식별의 원천.</strong> 콘텐츠 언어는 계정에 저장하며 새 대화부터 적용한다(migration 089). UI 언어 hi-IN은 114에서, 회원·프로필 카드·인트로 패널의 콘텐츠 언어 hi는 125에서 추가한다.</p>
+    <p class="tnote"><strong>status 값 규약이 게스트 식별의 원천.</strong> 계정 선택은 preferred_locale을 기준으로 화면·새 대화·새 통화에 적용한다. Stage A는 두 컬럼을 임시로 함께 저장하고 B는 preferred-only ORM, C는 중복 컬럼 삭제로 전환한다. content_locale API 필드는 계산하여 유지한다.</p>
   </div>
 
   <div class="tbl is-new">
@@ -735,8 +735,8 @@ a { color: var(--accent); }
   <thead><tr><th>컬럼</th><th>허용 값</th><th>용도</th></tr></thead>
   <tbody>
     <tr><td><code>member.status</code></td><td>'active' | 'guest' | 'deleted'</td><td>게스트 식별, 탈퇴 소프트 삭제</td></tr>
-    <tr><td><code>member.preferred_locale</code></td><td>NULL | 'ko-KR' | 'en-US' | 'ja-JP' | 'hi-IN'</td><td>NULL은 기기 언어 자동 선택, 값이 있으면 기기 간 UI 언어를 동기화한다.</td></tr>
-    <tr><td><code>member.content_locale</code></td><td>'ko' | 'en' | 'ja' | 'hi'</td><td>새 대화의 콘텐츠와 Voice 언어를 결정하며 기존 run과 통화 요청은 보존한다.</td></tr>
+    <tr><td><code>member.preferred_locale</code></td><td>NULL | 'ko-KR' | 'en-US' | 'ja-JP' | 'hi-IN'</td><td>NULL은 미선택이며 앱의 초기 기기 언어 저장을 허용한다. 선택한 값에서 새 콘텐츠·Voice 언어를 계산한다.</td></tr>
+    <tr><td><code>member.content_locale</code></td><td>'ko' | 'en' | 'ja' | 'hi'</td><td>Stage A 전환용 저장 projection이며 B에서 ORM, C에서 DB 컬럼을 제거한다. API 호환 필드와 기존 run·통화 고정값은 유지한다.</td></tr>
     <tr><td><code>chatting_history.sender_type</code></td><td>'user' | 'character' | 'system'</td><td>메시지 방향, 'system' = 통화 마커</td></tr>
     <tr><td><code>chatting_history.message_type</code></td><td>'text' | 'call_start' | 'call_end'</td><td>클라이언트가 통화 구분선 렌더링에 사용</td></tr>
     <tr><td><code>video_chatting.status</code></td><td>'requested' | 'active' | 'ended' | 'declined'</td><td>수신 통화 배너·통화 상태 · NOT NULL + CHECK로 강제 (migration 079)</td></tr>

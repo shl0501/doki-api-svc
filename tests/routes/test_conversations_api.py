@@ -37,10 +37,11 @@ def _cursor_payload(cursor):
 
 
 KO_VOICE = "61a12029-bc92-4753-97b5-1eb3c71b962c"
+PREFERRED_LOCALES = {"ko": "ko-KR", "en": "en-US", "ja": "ja-JP", "hi": "hi-IN"}
 
 
 async def _room(db, *, locale: str = "ko", voice_languages: tuple[str, ...] = ("ko",)):
-    db.add(Member(id=1, status="active", content_locale=locale))
+    db.add(Member(id=1, status="active", preferred_locale=PREFERRED_LOCALES[locale]))
     # 위임 캐릭터의 통화는 계정 콘텐츠 언어의 Voice 가 있어야 열린다(ADR-0025).
     db.add(CharacterVoice(id=1, name="vivian_ai"))
     db.add_all(

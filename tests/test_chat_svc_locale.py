@@ -7,6 +7,8 @@ from uuid import UUID
 import httpx
 import pytest
 from fastapi import HTTPException
+from sqlalchemy import delete, event
+from sqlalchemy.exc import OperationalError
 
 from app.config import Settings
 from app.models import Character, CharacterVoice, CharacterVoiceLanguage
@@ -23,6 +25,7 @@ VOICES = {
     'ja': '22222222-2222-4222-8222-222222222222',
     'hi': '33333333-3333-4333-8333-333333333333',
 }
+PREFERRED_LOCALES = {'ko': 'ko-KR', 'en': 'en-US', 'ja': 'ja-JP', 'hi': 'hi-IN'}
 
 
 @pytest.fixture
@@ -78,8 +81,41 @@ async def test_default_account_locale_is_forwarded_with_carryover(transport):
     }]
 
 
+@pytest.mark.parametrize('preferred_locale, locale', [
+    ('ko-KR', 'ko'), ('en-US', 'en'), ('ja-JP', 'ja'), ('hi-IN', 'hi'),
+])
+async def test_account_selection_drives_new_run_locale_and_voice(
+    transport, db_session_factory, preferred_locale, locale,
+):
+    async with db_session_factory() as db:
+        (await db.get(Member, 1)).preferred_locale = preferred_locale
+        await db.commit()
+
+    assert await chat_svc.ensure_run_for_stream(1, 1, CHARACTER_UID) == 'run-1'
+    assert transport.posts == [{
+        'locale': locale, 'voiceId': VOICES[locale], 'userDisplayName': 'Tester',
+        'carryoverFromRunId': 'previous-pass',
+    }]
+    assert await chat_svc.ensure_run(2, 1, CHARACTER_UID) == 'run-2'
+    assert transport.posts[-1]['locale'] == 'ko'
+    assert transport.posts[-1]['voiceId'] == VOICES['ko']
+
+
+@pytest.mark.parametrize('preferred_locale, locale', [('en-US', 'en'), ('hi-IN', 'hi')])
+async def test_ui_only_preference_request_applies_to_new_run(
+    transport, request_scoped_client, preferred_locale, locale,
+):
+    response = await request_scoped_client.patch(
+        '/api/v1/members/me/preferences', headers=auth(), json={'preferred_locale': preferred_locale},
+    )
+    assert response.status_code == 200
+    assert await chat_svc.ensure_run(1, 1, CHARACTER_UID) == 'run-1'
+    assert transport.posts[-1]['locale'] == locale
+    assert transport.posts[-1]['voiceId'] == VOICES[locale]
+
+
 @pytest.mark.parametrize('locale', ['en', 'ja', 'hi'])
-async def test_saved_preference_is_used_by_new_stream_run_and_is_account_scoped(
+async def test_legacy_content_preference_is_used_by_new_stream_run_and_is_account_scoped(
     transport, request_scoped_client, locale,
 ):
     response = await request_scoped_client.patch(
@@ -100,7 +136,7 @@ async def test_preference_change_preserves_active_run_and_applies_to_next_run(
 ):
     assert await chat_svc.ensure_run(1, 1, CHARACTER_UID) == 'run-1'
     response = await request_scoped_client.patch(
-        '/api/v1/members/me/preferences', headers=auth(), json={'content_locale': locale},
+        '/api/v1/members/me/preferences', headers=auth(), json={'preferred_locale': PREFERRED_LOCALES[locale]},
     )
     assert response.status_code == 200
     transport.active = 'run-1'
@@ -138,6 +174,40 @@ async def test_preference_database_failure_does_not_create_a_default_language_ru
     assert transport.posts == []
 
 
+async def test_account_select_failure_does_not_send_a_session_request(
+    transport, db_session_factory,
+):
+    def fail_account_query(conn, cursor, statement, parameters, context, executemany):
+        if 'FROM member' in statement:
+            raise OperationalError(statement, parameters, RuntimeError('test storage unavailable'))
+
+    engine = db_session_factory.kw['bind'].sync_engine
+    event.listen(engine, 'before_cursor_execute', fail_account_query)
+    try:
+        assert await chat_svc.ensure_run(1, 1, CHARACTER_UID) is None
+    finally:
+        event.remove(engine, 'before_cursor_execute', fail_account_query)
+    assert transport.posts == []
+
+
+async def test_selected_hindi_without_voice_is_409_without_korean_session(
+    transport, db_session_factory,
+):
+    from app.services.character.voice_lookup import VoiceLanguageUnavailable
+
+    async with db_session_factory() as db:
+        (await db.get(Member, 1)).preferred_locale = 'hi-IN'
+        await db.execute(delete(CharacterVoiceLanguage).where(CharacterVoiceLanguage.language == 'hi'))
+        await db.commit()
+    with pytest.raises(VoiceLanguageUnavailable) as error:
+        await chat_svc.ensure_run(1, 1, CHARACTER_UID)
+    assert error.value.detail() == {
+        'code': 'VOICE_LANGUAGE_NOT_AVAILABLE', 'retryable': False,
+        'locale': 'hi', 'available': ['en', 'ja', 'ko'],
+    }
+    assert transport.posts == []
+
+
 @pytest.mark.parametrize('locale', ['ja', 'hi'])
 async def test_unavailable_locale_remains_409_without_a_korean_retry(
     transport, request_scoped_client, locale,
@@ -171,7 +241,7 @@ async def test_call_creation_pins_locale_before_dispatch(db_session_factory, mon
     async with db_session_factory() as db:
         _, identity, call, request = await unbound(db)
         member = await db.get(Member, identity.member_id)
-        member.content_locale = locale
+        member.preferred_locale = PREFERRED_LOCALES[locale]
         # 위임 통화는 그 언어의 Voice 가 있어야 세션 요청을 고정한다(ADR-0025).
         from uuid import uuid4
         from app.models import Character, CharacterVoice, CharacterVoiceLanguage
@@ -197,7 +267,7 @@ async def test_call_creation_pins_locale_before_dispatch(db_session_factory, mon
             assert intent.session_request['body']['locale'] == locale
             assert intent.session_request['body']['voiceId'] == str(voice_id)
             member = await db.get(Member, identity.member_id)
-            member.content_locale = 'ja'
+            member.preferred_locale = 'ja-JP'
             await db.commit()
 
     monkeypatch.setattr('app.db.session.AsyncSessionLocal', db_session_factory)

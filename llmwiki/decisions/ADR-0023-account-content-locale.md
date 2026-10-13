@@ -2,8 +2,8 @@
 schema_version: "llmwiki-1.0"
 id: "ADR-0023"
 type: "decision"
-title: "Account Content Locale Persistence and New Run Pinning"
-description: "Persist ko/en/ja/hi content preference and independent UI preference on Member, forwarding content locale only when creating a new chat-svc session"
+title: "Unified Account Locale and New Session Pinning"
+description: "Use nullable preferred_locale as the single account selection, derive legacy content fields, temporarily dual-write in Stage A, remove runtime dependencies in B and the column in C, and preserve existing session pins"
 status: "draft"
 owners:
   - "TBD"
@@ -12,12 +12,19 @@ tags:
   - "locale"
   - "chat-svc"
 applies_to:
+  - "app/models/member/account_locale.py"
   - "app/models/member/member.py"
+  - "app/services/member/preferences.py"
+  - "app/services/member/profile.py"
   - "app/api/routes/members.py"
+  - "app/api/content_locale.py"
+  - "app/services/character/voice_lookup.py"
   - "app/services/character/chat_svc.py"
   - "app/services/conversation/call_session.py"
   - "alembic/versions/125_content_locale_hi.py"
 source_refs:
+  - kind: "raw"
+    path: "llmwiki/raw/2026-10-13-unified-account-locale-prd-lld.md"
   - kind: "raw"
     path: "llmwiki/raw/2026-10-07-hindi-locale.md"
   - kind: "raw"
@@ -25,17 +32,79 @@ source_refs:
   - kind: "raw"
     path: "llmwiki/raw/2026-09-22-account-content-locale.md"
 related_docs:
+  - "ADR-0025-character-voice-language.md"
+  - "ADR-0029-character-profile-card-and-content-locale.md"
+  - "../../docs/runbooks/unified-account-locale.md"
+  - "../../docs/superpowers/plans/2026-10-13-unified-account-locale.md"
   - "ADR-0020-conversation-progression-ownership.md"
   - "../raw/2026-09-22-account-content-locale.md"
 verification: "corroborated"
 created_at: "2026-09-22"
-updated_at: "2026-10-07"
+updated_at: "2026-10-13"
 ---
-# Context
+
+# Unified Account Locale and New Session Pinning
+
+## 2026-10-13 Supersession
+
+사용자가 승인한 `2026-10-13-prd.md`와 `2026-10-13-lld.md`가 이 ADR의 독립 UI/콘텐츠 설정 결정과 2026-10-12의 두 컬럼 영구 유지 계획을 대체한다. 원문 경로는 `/Users/johnhuh619/Documents/Codex/2026-10-12/new-chat/outputs/unified-account-locale/`이며 [승인 근거](../raw/2026-10-13-unified-account-locale-prd-lld.md)를 함께 보존한다.
+
+Stage A에서는 전환 호환을 위해 두 컬럼을 임시로 읽고 함께 저장한다. 최종 상태는 nullable `member.preferred_locale` 하나이며, B의 전체 ORM/런타임 참조 제거 뒤 C의 별도 릴리스에서 `member.content_locale`과 CHECK를 제거한다. 이 문서는 로컬 Stage A 구현과 계획된 B/C를 구분하며 배포·운영 보정·컬럼 삭제 완료를 주장하지 않는다. 기존 근거는 아래 Historical Decisions에 과거 결정으로 보존한다.
+
+## Context
+
+앱은 언어 선택 하나를 제공하지만 이전 서버는 화면과 콘텐츠 값을 독립 저장했다. 힌디어 화면 언어와 한국어 콘텐츠 언어가 엇갈린 계정의 새 통화가 한국어를 고정한 사례가 확인되었다. 최신 앱의 두 요청만으로는 이전 앱·부분 실패·동시 요청의 일관성을 보장할 수 없으므로 서버의 계정 선택을 하나로 통합한다. 설치된 특정 앱 버전이나 당시 요청 실패를 추정하지 않는다.
+
+## Decision
+
+- `preferred_locale`을 nullable 계정 선택으로 삼고 네 쌍을 명시적으로 변환한다. `ko-KR/ko`, `en-US/en`, `ja-JP/ja`, `hi-IN/hi`를 지원한다. 문자열 앞부분을 잘라 locale를 추론하지 않는다.
+- 기존 `content_locale` API 요청·응답 필드는 호환 projection이다. content-only 요청도 preferred locale로 변환하여 같은 계정 선택을 저장한다. B/C에는 독립 회원 콘텐츠 값이 없다.
+- 신규 회원·게스트와 기존 NULL/ko는 NULL을 유지한다. 서버 콘텐츠 기본값은 `ko`이며 GET의 preferred locale는 null이다. 기기 언어 초기 저장은 기존 앱 PATCH가 수행한다.
+- 명시된 preferred locale이 우선한다. A의 NULL/en은 en-US, NULL/ja는 ja-JP, NULL/hi는 hi-IN으로 해석하고 조건부 도구로 이관한다. NULL/non-ko 이관 전 DROP은 거절한다.
+- 기존 preferences endpoint는 content 또는 preferred 중 한 필드만 받는다. 두 필드·빈 body·null·추가 필드·지원 밖 값은 422이며 기존 응답 형태·401/404·계정 격리를 유지한다. GET·프로필 응답은 같은 해석의 두 언어 필드를 제공하고 읽기에서 저장하지 않는다.
+- 일반 프로필 수정·소셜 로그인은 언어를 보존한다. JWT에는 언어를 넣지 않으며 새 로그인·다른 기기는 같은 계정 선택을 읽는다. 게스트의 기기별 화면 복원은 기존 앱 계약을 따른다.
+
+## Stage A and Final Storage
+
+`AccountLocale` frozen dataclass와 `content_locale_for`, `preferred_locale_for`, `preferred_locale_from_legacy`를 공통 변환으로 사용한다. `content_locale_for(None)`은 `ko`다. 지원 밖 값은 오류이며 회원 부재·DB 실패와 미선택을 혼동하지 않는다.
+
+A의 `read_account_locale`는 같은 행의 preferred/content를 같은 SELECT로 읽고 legacy 해석을 적용한다. `update_account_locale`는 두 컬럼을 명시한 UPDATE 한 번과 커밋 한 번을 사용한다. ORM dirty tracking만으로 한 컬럼이 빠지게 하지 않는다. 응답의 `account_locale_for_member(Member)`도 같은 정책을 사용한다.
+
+B는 ORM의 콘텐츠 컬럼 mapping과 CHECK metadata를 제거하며 preferred-only를 읽고 쓴다. DB의 deprecated 콘텐츠 default/NOT NULL은 C 전까지 남아 신규 INSERT를 허용한다. C는 B fleet gate 뒤 별도 migration으로 컬럼을 삭제한다. 콘텐츠 타입·저작 콘텐츠 locale·세션 locale·프로필 응답 필드·약관 언어는 회원 컬럼 삭제 대상이 아니다.
+
+## Session and Query Boundaries
+
+새 run·통화에서만 계정 언어를 읽고 같은 locale의 Voice UUID와 session locale를 고정한다. 언어 조회는 짧은 DB 세션으로 끝내고 외부 HTTP 중 DB 트랜잭션을 잡지 않는다. 기존 run·carryover·durable `session_request`의 locale·voiceId·멱등 키는 계정이나 Voice 매핑이 바뀌어도 유지한다. 응답 유실 복구와 재개는 저장된 요청을 사용한다.
+
+설정 변경과 새 세션 시작이 겹치면 세션이 조회한 커밋 값을 사용한다. 서로 다른 기기의 저장은 마지막 커밋이 계정 선택이 된다. 클릭 시각을 전역적으로 추정하는 선택 버전이나 잠금을 추가하지 않는다.
+
+계정 DB 오류·회원 부재는 새 run/통화를 막는다. 다른 언어로 조용히 대체하지 않는다. Voice 행이 없으면 ADR-0025의 `409 VOICE_LANGUAGE_NOT_AVAILABLE`, 대화 콘텐츠가 없으면 기존 `LOCALE_NOT_AVAILABLE`을 전달한다. 기존 Voice 매핑 인프라 정책을 이 계정 변경으로 별도 확장하지 않는다.
+
+프로필·탐색의 명시적인 `?locale=`는 해당 조회만 바꾸고 계정에 저장하지 않는다. 명시 query가 없으면 공통 계정 언어를 사용하며 비회원과 기존 공개 회원 부재의 `ko` 기본값을 유지한다. ADR-0029의 번역 누락 한국어 폴백과 통화 언어 미제공 오류는 서로 다른 계약이다.
+
+## Data and Deployment Gates
+
+전체 A writer 교체 뒤 dry-run 후보·명시 expected-count·환경·0600 백업을 확인해 조건부 배치 보정한다. ID와 당시 두 값이 같은 행만 NULL-safe UPDATE하고, 백업 기록의 디스크 반영 뒤 커밋한다. 경합 행을 재점검해 후보 0을 확인하며 NULL/ko는 제외한다. B 이후 이 쌍 보정 도구를 반복 실행하지 않는다.
+
+`deploy/roles.yaml`은 migration을 서비스 교체보다 먼저 실행하므로 A/B artifact에는 DROP을 넣지 않는다. C 전 모든 API·worker·batch·admin·seed와 활성 task definition, 예약/수동 job, 자동 rollback·scale-out image의 실제 digest가 B 이상이어야 한다. ORM의 암묵 전체 Member SELECT와 삭제 후 실제 PostgreSQL 동작을 검증한다.
+
+DROP 이후 복구는 B 이상 이미지 또는 현재 preferred locale로 콘텐츠 컬럼을 projection한 schema downgrade 뒤 A 실행 순서다. 백업의 과거 preferred 값을 자동 reverse overwrite하지 않는다. 언어 값 비교만으로 사용자의 중간 재선택을 알 수 없으므로 현재 계정 선택을 보존한다. 세부 gate는 [runbook](../../docs/runbooks/unified-account-locale.md)을 따른다.
+
+## Verification Scope
+
+매핑·legacy 정책·기존 앱/게스트 API·계정 격리·초기 기기 언어·동시 커밋·조건부 경합·새 Voice/session·기존 복구·명시 query를 PRD R-01~R-11에 대응한다. 실제 PostgreSQL 동시성, C upgrade/downgrade, 전체 실제 fleet digest는 별도 증거가 필요하다. 테스트 skip이나 mock을 해당 gate 통과로 기록하지 않는다.
+
+R-12의 Hindi 서비스 완료는 발행된 hi 콘텐츠·실제 Hindi Voice·활성 캐릭터 매핑과 새 영상통화의 실제 채팅/음성을 확인해야 한다. 구조 전환, 제작 코드 존재, 임시 UUID가 이를 대신하지 않는다. 이번 문서에는 운영 배포·Hindi 성공 증거가 없다.
+
+## Historical Decisions
+
+아래는 2026-09-22~2026-10-07의 원래 결정이다. UI/콘텐츠 독립 저장과 예전 rollout 지침은 위 Supersession으로 대체되었다. 기존 migration 이력·Voice 제공 계약·세션 고정·힌디어 콘텐츠 자료는 역사적 근거로 보존하며 현재 구현 지침으로 사용하지 않는다.
+
+### Context
 
 사용자는 콘텐츠 언어를 계정별로 기억하고 다음 대화에 적용하기로 했다. 앱 UI 언어와 사용자 입력 언어는 별개이며, 기기 언어·IP로 콘텐츠 언어를 자동 확정하지 않는다.
 
-# Decision
+### Decision
 
 - `member.content_locale`은 `ko | en | ja | hi` 중 하나이며 기본값은 `ko`다. 기존 회원·게스트와 신규 회원 모두 같은 기본값을 갖는다.
 - `GET /api/v1/members/me` 응답에 `content_locale`을 싣는다. JWT에는 넣지 않고 DB에서 읽으므로 다른 기기나 새 로그인에서도 계정 설정을 사용한다.
@@ -44,23 +113,23 @@ updated_at: "2026-10-07"
 - `_open_run`은 기존 사용 가능한 run을 먼저 재사용한다. 새 run을 만들 때만 계정 설정을 별도 짧은 DB 세션으로 읽고 chat-svc session body의 `locale`로 보낸다. HTTP 요청 전에 DB 세션을 반환한다.
 - 설정 조회 실패나 회원 부재는 신규 생성을 막는다. 한국어 자동 대체를 하지 않는다. 언어를 바꿔도 이미 고정한 run·carryover·관계·진행도는 수정하지 않는다.
 
-# Concurrent Changes
+### Concurrent Changes
 
 설정 변경과 새 대화 생성이 겹치면 생성 직전에 읽은 커밋된 값을 사용한다. 그 뒤의 설정 변경이 이미 생성 중이거나 시작한 대화의 언어를 바꾸지는 않는다. 별도의 사용자 전역 잠금은 추가하지 않는다.
 
-# Storage and Rollout
+### Storage and Rollout
 
 `089_member_content_locale`은 `088_stage_intro_panels` 다음 migration이며 NOT NULL·server default·허용값 CHECK를 추가한다. downgrade는 새 설정 컬럼을 제거하므로 선호 언어가 소실된다. 운영에서는 chat-svc locale 지원 → api-svc migrate → api-svc serve 순서를 따른다. 앱 UI는 별도 구현이다.
 
-# Verification
+### Verification
 
 계정별 저장·새 요청 조회·프로필 갱신 보존과 잘못된 입력을 검사한다. session body 전달, 기존 run 유지, 설정 조회 실패시 무생성, 미제공 언어 409와 SSE admission 반환을 테스트한다. 실제 migration은 disposable PostgreSQL에서 backfill·새 행 기본값·제약을 검증한다.
 
-## Main Integration
+#### Main Integration
 
 기존 preferred_locale은 UI 언어이며 `ko-KR | en-US | ja-JP | hi-IN`를 허용한다. 같은 preferences endpoint에서 content_locale 또는 preferred_locale 중 한 필드만 받아 각각 저장한다. 일반 대화는 새 session 요청에, 통화는 최초 durable session_request에 콘텐츠 언어를 고정한다. 저장된 통화 요청과 기존 run은 이후 설정 변경으로 다시 쓰지 않는다. 통화 생성 작업자의 LOCALE_NOT_AVAILABLE도 관찰 요청에 409로 전달한다.
 
-## Hindi UI Support
+#### Hindi UI Support
 
 2026-10-05 요청은 기존 영어·일본어와 같은 화면 번역 추가다. 웹·iOS·Android의 화면 언어 `hi-IN`을 계정에 저장한다. `114_member_preferred_locale_hi`는 UI 언어 CHECK만 확장하며 `content_locale`과 기존 run·Voice 선택은 바꾸지 않는다. 힌디어 UI 선호가 있는 동안 114의 downgrade는 거절해 데이터 손실을 막는다.
 
@@ -68,7 +137,7 @@ updated_at: "2026-10-07"
 
 이 UI 작업에서는 콘텐츠와 음성의 힌디어 제공까지 확장하지 않았다. 화면 언어를 보고 콘텐츠 언어나 Voice를 임의로 바꾸지 않는 규칙은 유지한다.
 
-## Hindi Content Support
+#### Hindi Content Support
 
 2026-10-07 사용자는 콘텐츠 언어 `hi`와 UI 선호 언어 `hi-IN`을 기존 언어와 동일하게 지원하도록 요청했다. 최신 main의 114와 UI 허용 목록을 재사용하고 콘텐츠 언어만 확장한다. UI 언어와 콘텐츠 언어는 독립적이므로 `hi-IN`을 골라도 콘텐츠 언어가 자동으로 바뀌지 않는다.
 

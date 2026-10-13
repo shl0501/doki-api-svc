@@ -278,14 +278,14 @@ async def character_actions(
 async def get_character(
     character_id: int,
     locale: ContentLocale | None = Query(
-        None, description="콘텐츠 언어. 없으면 회원의 콘텐츠 언어, 비로그인이면 ko"
+        None, description="콘텐츠 언어. 없으면 회원의 계정 언어, 비로그인이면 ko"
     ),
     db: AsyncSession = Depends(get_db),
     member_id: int | None = Depends(get_optional_member_id),
 ):
     await require_character(db, character_id=character_id, member_id=member_id)
     # 신상과 만남 전 이야기는 캐릭터가 쓰는 언어를 따른다 — 통화·채팅과 같은 축이다.
-    # 화면 언어(`preferred_locale`)와는 다르다(ADR-0023).
+    # 계정 선택(`preferred_locale`)에서 콘텐츠 코드를 도출하며 쿼리가 있으면 이번 조회만 바꾼다.
     content_locale = await resolve_content_locale(db, locale, member_id)
     result = await get_character_profile(db, character_id, member_id, locale=content_locale)
     if result is None:

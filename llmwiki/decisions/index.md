@@ -11,7 +11,7 @@ tags:
   - "decision"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-10-07"
+updated_at: "2026-10-13"
 ---
 # Decisions
 
@@ -40,14 +40,14 @@ backend2의 장기 아키텍처·제품 결정 기록(ADR)이다. 각 줄 설명
 - [ADR-0021 PortOne V2 Payment Integration](ADR-0021-portone-payment-integration.md) — 나이스페이 직연동을 걷고 포트원 V2 를 경유하며, 결제 성공을 클라이언트가 아니라 서버 조회로 판정하고, 카드번호를 서버가 만지지 않도록 빌링키 발급을 클라이언트 SDK 로 옮긴 결정(KCP 본인인증은 별도 채널, 결제 진입점에 선택적 성인인증 게이트).
 - [ADR-0022 Atomic Credit Commerce](ADR-0022-credit-commerce.md) — 서버 상품 가격, lot 단위 무료 우선 소비·만료·환불, 멱등 구매 트랜잭션과 paid 쇼츠 서버 권한을 묶은 결정.
 
-- [ADR-0023 Account Content Locale](ADR-0023-account-content-locale.md) — 계정의 `ko/en/ja/hi` 콘텐츠 언어와 독립적인 UI 언어를 저장하고 콘텐츠 언어를 새 chat-svc 세션에만 전달하며 진행 중인 run은 유지하는 결정이다.
+- [ADR-0023 Unified Account Locale and New Session Pinning](ADR-0023-account-content-locale.md) — nullable preferred locale를 단일 계정 선택으로 삼고 기존 콘텐츠 필드는 도출하며, A 임시 두 컬럼 저장·B 참조 제거·C 별도 컬럼 삭제와 기존 세션 고정을 보존하는 결정이다.
 - [ADR-0024 Resumable Video Call](ADR-0024-resumable-call.md) — finalize·포기 전의 통화는 이탈해도 active 로 남고 재진입이 같은 call_id·같은 run 으로 돌아가며 전사 조회와 정산이 가능하다는 결정이다.
-- [ADR-0025 Character Voice per Member Language via character_voice Bundles](ADR-0025-character-voice-language.md) — 캐릭터를 `character_voice` 묶음에 잇고 `character_voice_language` 행이 언어별 voice-svc Voice UUID를 들며, 통화를 열 때 계정 콘텐츠 언어(ADR-0023)가 Voice와 chat-svc 세션 `locale`을 고르고, 언어 행이 없으면 409 `VOICE_LANGUAGE_NOT_AVAILABLE`로 거절하는 결정(ADR-0018 대체).
+- [ADR-0025 Character Voice per Member Language via character_voice Bundles](ADR-0025-character-voice-language.md) — 언어별 Voice UUID 묶음에서 단일 preferred locale 계정 선택으로 Voice와 새 세션 locale를 함께 고르고, 저장된 pin을 보존하며 없는 언어는 409 `VOICE_LANGUAGE_NOT_AVAILABLE`로 거절하는 결정이다(ADR-0018 대체).
 - [ADR-0026 Environment Settings versus Database Policy Settings](ADR-0026-app-settings-store.md) — 환경마다 달라지는 값은 닫힌 쪽으로 떨어지는 기본값과 함께 환경 설정에 두고, 배포 없이 바꾸는 제품 정책은 공개 구분이 있고 코드 기본값이 없는 `app_config` 행에 두는 결정이다.
 - [ADR-0027 Service Name Separation and Declared AI Processor Disclosure](ADR-0027-legal-ai-processor-disclosure.md) — 약관이 서비스 이름(Ping)을 회사명과 나눠 적고, 개인정보처리방침의 AI 처리업체 목록을 이 서비스의 호출 설정이 아니라 실제로 이용자 데이터를 받는 업체의 선언 목록에서 렌더링하는 결정이다.
 
 - [ADR-0028 Interactive Stage Prelude and In-person Arrival](ADR-0028-interactive-stage-story.md) — 만남 전 선택·연락·도착을 패널로 표현하고 기존 단계 식별자와 진행·정산을 보존하는 계약이다.
 - [ADR-0030 Call Clip Sets via Repository Bundle and Deploy Job](ADR-0030-call-clip-sets-via-deploy-job.md) — 생성한 통화 영상 세트를 레포 묶음과 배포 잡으로 등록하고, 세대로 구분해 공개 시 옛 세트를 내리며, 감정 51편 이름을 분류에 더하는 결정이다.
-- [ADR-0029 Character Profile Card and Content Locale for Authored Content](ADR-0029-character-profile-card-and-content-locale.md) — 언어별 프로필 카드 표와 단계별로 열리는 TMI, 패널의 언어 축과 한국어 폴백, 윤채린을 내린 채로 등록하는 결정이다.
+- [ADR-0029 Character Profile Card and Content Locale for Authored Content](ADR-0029-character-profile-card-and-content-locale.md) — 언어별 프로필 카드·단계별 TMI·패널과 한국어 폴백을 유지하고, 프로필·탐색 언어는 명시 query 또는 단일 preferred locale 계정 선택에서 도출하는 결정이다.
 - [ADR-0032 Signed Media URLs and Access-Class Key Layout](ADR-0032-signed-media-urls-and-access-class-keys.md) — 원본은 api-svc 가 구간에 맞춘 만료로 서명한 CloudFront 주소로만 열리고, key 는 `api-svc/{public|protected}/characters/{id}/{assetId}`(무작위 자산 id, 용도 없음)로 옮기며, 응답은 저장 위치에서 온 식별자를 싣지 않는다.
 - [ADR-0031 Store In-app Purchase of Consumable Credits](ADR-0031-store-in-app-purchase.md) — 앱 크레딧을 스토어 소모성 상품으로 팔고, 애플 JWS 는 오프라인 서명 검증·구글은 Play API 조회로 판정하며, 스토어 거래 id 로 멱등인 `payment` 행에 남기고 스토어 환불 알림으로 회수하는 결정이다.

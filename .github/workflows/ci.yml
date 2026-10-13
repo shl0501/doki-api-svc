@@ -32,6 +32,8 @@ jobs:
           --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       MIGRATION_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
+      # 독립 연결·임의 schema 동시성 테스트도 위 disposable 서비스만 사용한다.
+      FINALIZATION_TEST_DATABASE_URL: postgresql+asyncpg://postgres:postgres@127.0.0.1:5432/postgres
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0

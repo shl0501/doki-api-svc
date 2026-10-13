@@ -21,9 +21,21 @@ source_refs:
     path: "llmwiki/raw/2026-07-09-backend2-reconstruction-and-phase-a.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-10-09"
+updated_at: "2026-10-13"
 ---
 # LLMWiki Maintenance Log
+
+## 2026-10-13 — Unified Account Locale Staged Transition
+
+- [승인된 PRD/LLD 결정](raw/2026-10-13-unified-account-locale-prd-lld.md)을 ADR-0023·0025·0029에 합성했다. 독립 UI/콘텐츠 설정과 2026-10-12의 두 컬럼 영구 유지 계획을 명시적으로 대체하고 A 임시 저장·B preferred-only 런타임·C 별도 DROP을 구분했다.
+- 소스 저장소의 미커밋 2026-10-12 plan/spec/raw와 기존 index/log 추가를 먼저 공유 clone에 복사했다. 과거 raw와 maintenance entry를 보존하고 plan/spec에 superseded 배너를 추가했다. 소스 저장소는 수정하지 않았다.
+- [현재 계획](../docs/superpowers/plans/2026-10-13-unified-account-locale.md)과 [runbook](../docs/runbooks/unified-account-locale.md)에 NULL/ko 미선택·비기본 NULL 이관·조건부 보정·백업의 reverse overwrite 금지·전체 실행 digest와 B 이상 rollback gate를 기록했다. Backoffice locale 없는 Member mirror, Member를 제외하는 schema 비교, seed의 실제 schema 반사와 local mirror 생성기를 읽기만 조사했다.
+- 초기 `84630` 조사 근거와 fetched upstream의 `137_media_app_hidden`을 구분하고 예정 C revision을 `138_drop_member_content_locale`로 정정했다. 실제 통합·배포·운영 보정·C 삭제·Hindi 발행/통화 완료는 이 기록으로 주장하지 않는다. HTML과 `docs/schema.sql`은 C 소유자에게 남겼다.
+
+## 2026-10-12 — Unified Account Locale Planning
+
+- [사용자 의도](raw/2026-10-12-unified-account-locale-plan.md)를 pending raw로 캡처하고 별도의 설계·구현 계획을 작성했다. 기존 두 설정의 독립성을 단일 계정 언어 규칙으로 바꾸는 제안이며, 현재 ADR의 동작을 구현 완료로 변경하지 않았다.
+- 관련 저장소를 원격 main으로 갱신하고 언어 저장·조회·Voice 선택·세션 복구의 경계를 확인했다. 기존 코드와 충돌하는 테스트의 변경, NULL 계정 보존, 조건부 데이터 보정, 실제 힌디어 Voice 준비를 계획에 포함했다.
 
 ## 2026-10-09 — Character hashtags in profile card
 

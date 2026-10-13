@@ -1,3 +1,4 @@
+import pytest
 from sqlalchemy import select
 
 from app.models.character.character import Character
@@ -180,11 +181,12 @@ async def test_explore_tags_come_from_profile_card_by_locale_with_fallback(clien
     assert (await client.get("/api/v1/explore", params={"locale": "fr"})).status_code == 422
 
 
-async def test_explore_tags_use_member_content_locale(client, db):
+async def test_explore_tags_use_account_selection_without_saving_query_override(client, db):
     await _make_explore_char(db, 1, "Seoyeon")
     db.add(CharacterProfileCard(character_id=1, locale="ko", tags=["다정함"]))
     db.add(CharacterProfileCard(character_id=1, locale="ja", tags=["癒し系"]))
-    db.add(Member(id=1, status="active", content_locale="ja"))
+    member = Member(id=1, status="active", preferred_locale="ja-JP")
+    db.add(member)
     await db.flush()
 
     body = (await client.get("/api/v1/explore", headers=_auth(1))).json()
@@ -192,6 +194,23 @@ async def test_explore_tags_use_member_content_locale(client, db):
     # 쿼리가 회원 설정보다 앞선다.
     body = (await client.get("/api/v1/explore", headers=_auth(1), params={"locale": "ko"})).json()
     assert body["characters"][0]["tags"] == ["다정함"]
+    await db.refresh(member)
+    assert member.preferred_locale == "ja-JP"
+    body = (await client.get("/api/v1/explore", headers=_auth(1))).json()
+    assert body["characters"][0]["tags"] == ["癒し系"]
+
+
+@pytest.mark.parametrize("member_id", [None, 999])
+async def test_public_explore_without_member_uses_korean(client, db, member_id):
+    await _make_explore_char(db, 1, "Seoyeon")
+    db.add(CharacterProfileCard(character_id=1, locale="ko", tags=["다정함"]))
+    db.add(CharacterProfileCard(character_id=1, locale="hi", tags=["स्नेही"]))
+    await db.flush()
+    headers = {} if member_id is None else _auth(member_id)
+
+    response = await client.get("/api/v1/explore", headers=headers)
+    assert response.status_code == 200
+    assert response.json()["characters"][0]["tags"] == ["다정함"]
 
 
 async def test_web_explore_shows_new_characters_and_photo_cards_but_not_hidden(client, db):

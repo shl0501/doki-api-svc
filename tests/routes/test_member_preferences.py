@@ -11,7 +11,7 @@ def _auth(member_id: int) -> dict[str, str]:
 async def _make_member(db, member_id: int, **kw):
     from app.models.member.member import Member
 
-    member = Member(id=member_id, status="active", **kw)
+    member = Member(id=member_id, **{"status": "active", **kw})
     db.add(member)
     await db.flush()
     return member
@@ -69,7 +69,7 @@ async def test_preferences_persist_across_db_sessions(request_scoped_client, db,
     assert separate.json()["content_locale"] == locale
 
 
-async def test_hindi_ui_preference_persists_independently_of_content_language(
+async def test_hindi_legacy_requests_update_one_account_language(
     request_scoped_client, db, db_session_factory,
 ):
     from app.models.member.member import Member
@@ -90,7 +90,7 @@ async def test_hindi_ui_preference_persists_independently_of_content_language(
     )
     assert response.status_code == 200
     me = (await request_scoped_client.get("/api/v1/members/me", headers=_auth(1))).json()
-    assert (me["content_locale"], me["preferred_locale"]) == ("en", "hi-IN")
+    assert (me["content_locale"], me["preferred_locale"]) == ("en", "en-US")
 
 
 async def test_preferences_are_isolated_between_accounts(client, db):
@@ -129,6 +129,9 @@ async def test_preferences_require_authentication(client, db):
         {"preferred_locale": "hi"},
         {"preferred_locale": "HI-IN"},
         {"preferred_locale": None},
+        {"preferred_locale": ""},
+        {"content_locale": ""},
+        {"preferred_locale": "hi-IN", "nickname": "invalid-extra"},
         {"content_locale": "hi", "preferred_locale": "hi-IN"},
         {"content_locale": "en", "nickname": "바보"},
     ],
@@ -201,14 +204,14 @@ async def test_social_login_upsert_preserves_stored_content_locale(db, locale):
     assert found.content_locale == locale
 
 
-async def test_ui_and_content_preferences_are_independent(client, db):
+async def test_legacy_requests_select_the_same_account_language(client, db):
     await _make_member(db, 1, nickname="유저")
     for payload in ({"preferred_locale": "en-US"}, {"content_locale": "ja"}):
         response = await client.patch("/api/v1/members/me/preferences", headers=_auth(1), json=payload)
         assert response.status_code == 200
         assert response.json() == payload
     me = (await client.get("/api/v1/members/me", headers=_auth(1))).json()
-    assert me["preferred_locale"] == "en-US"
+    assert me["preferred_locale"] == "ja-JP"
     assert me["content_locale"] == "ja"
 
 
@@ -216,3 +219,69 @@ def test_member_metadata_keeps_both_locale_constraints():
     from app.models.member.member import Member
     names = {constraint.name for constraint in Member.__table__.constraints}
     assert {"ck_member_preferred_locale", "ck_member_content_locale"} <= names
+
+
+@pytest.mark.parametrize("preferred,content", [("ko-KR", "ko"), ("en-US", "en"), ("ja-JP", "ja"), ("hi-IN", "hi")])
+async def test_ui_only_request_sets_content_language(client, db, preferred, content):
+    await _make_member(db, 1, nickname="유저")
+    response = await client.patch("/api/v1/members/me/preferences", headers=_auth(1), json={"preferred_locale": preferred})
+    assert response.status_code == 200
+    assert response.json() == {"preferred_locale": preferred}
+    me = (await client.get("/api/v1/members/me", headers=_auth(1))).json()
+    assert (me["preferred_locale"], me["content_locale"]) == (preferred, content)
+
+
+async def test_guest_content_request_and_failed_second_request_leave_one_choice(client, db):
+    await _make_member(db, 1, status="guest")
+    response = await client.patch("/api/v1/members/me/preferences", headers=_auth(1), json={"content_locale": "hi"})
+    assert response.status_code == 200
+    bad = await client.patch("/api/v1/members/me/preferences", headers=_auth(1), json={"preferred_locale": None})
+    assert bad.status_code == 422
+    me = (await client.get("/api/v1/members/me", headers=_auth(1))).json()
+    assert (me["preferred_locale"], me["content_locale"]) == ("hi-IN", "hi")
+    retry = await client.patch("/api/v1/members/me/preferences", headers=_auth(1), json={"preferred_locale": "hi-IN"})
+    assert retry.status_code == 200
+
+
+async def test_unset_guest_allows_initial_device_language(client, db):
+    await _make_member(db, 1, status="guest")
+    me = (await client.get("/api/v1/members/me", headers=_auth(1))).json()
+    assert (me["preferred_locale"], me["content_locale"]) == (None, "ko")
+    initial = await client.patch("/api/v1/members/me/preferences", headers=_auth(1), json={"content_locale": "ja"})
+    assert initial.status_code == 200
+    me = (await client.get("/api/v1/members/me", headers=_auth(1))).json()
+    assert (me["preferred_locale"], me["content_locale"]) == ("ja-JP", "ja")
+
+
+async def test_me_uses_explicit_choice_without_writing_settings(client, db):
+    from sqlalchemy import event
+    member = await _make_member(db, 1, nickname="유저", preferred_locale="hi-IN")
+    await db.commit()
+    writes = []
+    def record_writes(conn, cursor, statement, parameters, context, executemany):
+        if statement.lstrip().upper().startswith(("UPDATE", "INSERT", "DELETE")):
+            writes.append(statement)
+    engine = db.bind.sync_engine
+    event.listen(engine, "before_cursor_execute", record_writes)
+    try:
+        response = await client.get("/api/v1/members/me", headers=_auth(1))
+    finally:
+        event.remove(engine, "before_cursor_execute", record_writes)
+    assert response.status_code == 200
+    assert (response.json()["preferred_locale"], response.json()["content_locale"]) == ("hi-IN", "hi")
+    assert response.json()["nickname"] == "유저"
+    assert writes == []
+
+
+async def test_social_login_preserves_account_selection(db):
+    from app.models.member.member_social_auth import MemberSocialAuth
+    from app.services.member.upsert import get_or_create_social_member
+    member = await _make_member(db, 1, nickname="유저", preferred_locale="hi-IN")
+    db.add(MemberSocialAuth(member_id=1, social_type="apple", social_account="locale-sub"))
+    await db.flush()
+    found, is_new = await get_or_create_social_member(
+        db, social_type="apple", social_id="locale-sub", email="locale@example.com", nickname="갱신닉네임",
+    )
+    assert found.id == member.id
+    assert is_new is False
+    assert found.preferred_locale == "hi-IN"

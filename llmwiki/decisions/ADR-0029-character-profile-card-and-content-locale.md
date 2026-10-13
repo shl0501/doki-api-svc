@@ -3,7 +3,7 @@ schema_version: "llmwiki-1.0"
 id: "ADR-0029"
 type: "decision"
 title: "Character Profile Card and Content Locale for Authored Content"
-description: "Add a per-locale profile card table with staged TMI, a locale axis on intro panels with Korean fallback, and register Yoon Chaerin hidden with deterministic identifiers"
+description: "Keep per-locale profile cards, staged TMI, localized panels and Korean fallback, while resolving profile and explore language from explicit queries or the unified preferred-locale account selection"
 status: "draft"
 owners:
   - "TBD"
@@ -32,6 +32,8 @@ applies_to:
   - "data/approved_stage_stories.json"
 source_refs:
   - kind: "raw"
+    path: "llmwiki/raw/2026-10-13-unified-account-locale-prd-lld.md"
+  - kind: "raw"
     path: "llmwiki/raw/2026-10-09-character-tags.md"
   - kind: "raw"
     path: "llmwiki/raw/2026-10-07-hindi-locale.md"
@@ -56,8 +58,17 @@ related_docs:
   - "../raw/2026-10-04-profile-card-and-content-locale.md"
 verification: "corroborated"
 created_at: "2026-10-04"
-updated_at: "2026-10-09"
+updated_at: "2026-10-13"
 ---
+
+## 2026-10-13 Supersession
+
+사용자가 승인한 `2026-10-13-prd.md`와 `2026-10-13-lld.md`가 독립 계정 언어 입력과 2026-10-12 두 컬럼 영구 유지 계획을 대체한다. 원문은 `/Users/johnhuh619/Documents/Codex/2026-10-12/new-chat/outputs/unified-account-locale/`에 있으며 [새 결정 근거](../raw/2026-10-13-unified-account-locale-prd-lld.md)와 [ADR-0023](ADR-0023-account-content-locale.md)을 따른다.
+
+이 ADR의 저작 콘텐츠 언어별 행·TMI·패널 한 벌·한국어 번역 폴백·캐릭터 등록은 유지한다. 화면 언어와 독립인 계정 콘텐츠 축이라는 설명만 단일 preferred locale 계정 선택에서 도출하는 규칙으로 대체한다.
+
+Stage A는 같은 행의 두 컬럼을 임시로 해석하고 함께 저장한다. 최종 B/C는 preferred-only 런타임과 별도 컬럼 삭제다. 로컬 A 구현과 운영 반영을 구분하며 B/C 배포·컬럼 삭제·실제 Hindi 제공을 완료로 기록하지 않는다. 과거 Context와 migration 설명은 당시의 이력이다. 현재 전환·복구 gate는 [runbook](../../docs/runbooks/unified-account-locale.md)을 따른다.
+
 # Context
 
 사용자는 윤채린을 등록하고, 기존 다섯 명과 윤채린에 만남 전 이야기를 적용하고, 캐릭터마다 TMI 같은 신상을 넣어 프로필 카드에 보이게 하라고 했다. 이어서 이 화면들이 DB·백엔드만 고쳐도 바뀌어야 하고 영어·일본어도 실을 수 있어야 한다고 했다. 지금까지 캐릭터 신상과 패널은 한국어 한 벌뿐이었다.
@@ -66,9 +77,9 @@ updated_at: "2026-10-09"
 
 ## Content Locale Axis
 
-저작 콘텐츠의 언어는 계정의 콘텐츠 언어(ADR-0023의 `ko | en | ja | hi`)를 따른다. 캐릭터가 말하는 언어와 같은 축이며 화면 언어(`preferred_locale`)와 다르다. `125_content_locale_hi`부터 프로필 카드와 인트로 패널의 CHECK도 `hi`를 허용한다. 번역 누락 시 기존 한국어 폴백은 유지하며, 힌디어 행이 남아 있으면 125 downgrade를 거절한다.
+저작 콘텐츠의 언어는 명시 query가 없으면 ADR-0023의 단일 계정 선택 `preferred_locale`에서 도출한 `ko | en | ja | hi`를 따른다. A는 legacy 두 컬럼을 해석하고 B/C는 preferred locale만 읽는다. 화면과 콘텐츠를 독립 설정으로 취급하지 않는다. `125_content_locale_hi`부터 프로필 카드와 인트로 패널의 CHECK도 `hi`를 허용한다. 번역 누락 시 기존 한국어 폴백은 유지하며, 힌디어 행이 남아 있으면 125 downgrade를 거절한다. 회원 컬럼 삭제는 저작 콘텐츠의 locale 컬럼을 제거하지 않는다.
 
-- `GET /api/v1/characters/{id}` 는 선택 쿼리 `locale` 을 받는다. 없으면 로그인 회원의 `content_locale`, 비로그인은 `ko` 다. 허용값 밖은 422다. 응답의 `content_locale`은 선택한 언어 축이며, 번역이 없는 칸이나 단계는 이 값이 `hi`여도 한국어로 내려갈 수 있다.
+- `GET /api/v1/characters/{id}`는 선택 쿼리 `locale`을 우선한다. 없으면 로그인 회원의 공통 계정 언어에서 도출한 콘텐츠 코드를 사용하고 비로그인은 `ko`를 사용한다. 허용값 밖은 422다. query는 해당 조회만 바꾸며 계정 값을 저장하지 않는다. 응답의 `content_locale`은 선택한 언어 축이며, 번역이 없는 칸이나 단계는 이 값이 `hi`여도 한국어로 내려갈 수 있다.
 - `character_stage_intro_panel.locale` 을 더하고 유일성 키를 `(character_stage_id, locale, panel_no)` 로 바꾼다. 단계마다 한 벌만 준다. 요청한 언어의 벌이 있으면 그것을, 없으면 한국어 벌을 준다. 두 언어의 패널을 섞지 않는다.
 - 번역은 묶음 파일에 같은 모양의 항목을 `"locale": "en"` 처럼 더해 싣는다. 번역이 없는 동안 모든 언어가 한국어 내용을 받는다.
 
@@ -103,7 +114,7 @@ updated_at: "2026-10-09"
 - `134_profile_card_tags`가 `character_profile_card.tags`(JSONB, nullable)를 더한다. CHECK `ck_character_profile_card_tags`는 배열, 최대 4개, 각 항목은 `#` 없는 1~12자 문자열이고 공백만인 낱말을 막는다. 되돌리면 컬럼과 CHECK만 지워진다.
 - 묶음 로더가 같은 규칙과 중복 낱말을 먼저 검사한다(`app/services/character/profile_tags.py`의 `tag_problem`). 정본은 `data/character_profile_cards.json`의 카드별 `tags`이며 검토용 표는 `docs/content/2026-10-09-character-tags-draft.md`다.
 - `GET /api/v1/characters/{id}`의 `tags`는 다른 카드 칸처럼 요청 언어 카드 → 한국어 카드 순이다. 둘 다 없으면 빈 목록이다.
-- `GET /api/v1/explore`는 선택 쿼리 `locale`을 받는다. 언어는 프로필과 같은 순서(`locale` → 회원 `content_locale` → `ko`, `app/api/content_locale.py`)로 고른다. `tags`는 요청 언어 카드 → 한국어 카드 → 탐색 영상 media_tag 순이다. 탐색의 이름·소개 같은 신상은 여전히 번역을 읽지 않는다.
+- `GET /api/v1/explore`는 선택 쿼리 `locale`을 받는다. 언어는 프로필과 같은 순서(`locale` → 공통 계정 선택에서 도출한 콘텐츠 코드 → `ko`, `app/api/content_locale.py`)로 고르고 계정에 저장하지 않는다. `tags`는 요청 언어 카드 → 한국어 카드 → 탐색 영상 media_tag 순이다. 탐색의 이름·소개 같은 신상은 여전히 번역을 읽지 않는다.
 
 ## Yoon Chaerin Registration
 

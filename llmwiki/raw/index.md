@@ -9,7 +9,7 @@ source_refs:
     path: "llmwiki/raw/2026-07-09-backend2-reconstruction-and-phase-a.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-10-07"
+updated_at: "2026-10-13"
 ---
 # Raw Sources
 
@@ -19,6 +19,8 @@ updated_at: "2026-10-07"
 
 | Source | 설명 |
 |---|---|
+| [Unified Account Locale PRD and Staged Column Removal](2026-10-13-unified-account-locale-prd-lld.md) | preferred locale 하나의 최종 저장, A 임시 호환·B/C 분리, 미선택/세션 보존, 안전한 보정·복구와 실제 Hindi 수용을 승인한 근거다. ADR-0023·0025·0029에 합성했다. |
+| [Server-compatible Unified Account Locale Plan](2026-10-12-unified-account-locale-plan.md) | 기존 앱·세션 고정값을 유지하면서 서버에서 계정 언어를 통합하는 계획을 요청한 근거다. 아직 구현 계약에 합성하지 않았다. |
 | [Character hashtags moved into the profile card table](2026-10-09-character-tags.md) | 캐릭터 해시태그를 언어별로 프로필 카드에 저장하고 탐색·프로필 응답에 한국어 폴백과 함께 싣도록 요청한 근거다(ADR-0029 합성). |
 | [Hindi account and UI preferences with pinned session Voice](2026-10-07-hindi-locale.md) | 계정 콘텐츠 언어 hi와 UI 선호 언어 hi-IN을 최신 main에 통합하면서 언어별 Voice 거절, 세션 복구 고정값, 기존 migration 이력을 보존하도록 요청한 근거다. |
 | [Hindi UI Locale Support](2026-10-05-hindi-ui-locale.md) | 힌디어 화면 번역과 계정 언어 저장을 추가하는 요청이다. |

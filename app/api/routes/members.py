@@ -24,7 +24,7 @@ from app.services.content_access import (
 )
 from app.services.member.adult_self_declaration import declare_adult
 from app.services.member.age import is_old_enough_to_sign_up
-from app.services.member.preferences import update_content_locale
+from app.services.member.preferences import account_locale_for_member, update_content_locale
 from app.services.member.profile import update_preferred_locale, update_profile
 
 router = APIRouter(prefix="/api/v1", tags=["members"])
@@ -38,8 +38,9 @@ async def read_me(
     result = await get_me(db, member_id)
     if result is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="회원을 찾을 수 없습니다.")
+    locale = account_locale_for_member(result.member)
     return MeResponse(
-        content_locale=result.member.content_locale,
+        content_locale=locale.content_locale,
         id=result.member.id,
         email=result.member.email,
         nickname=result.member.nickname,
@@ -47,7 +48,7 @@ async def read_me(
         following_count=result.following_count,
         birth_date=result.member.birth_date.isoformat() if result.member.birth_date else None,
         gender=result.member.gender,
-        preferred_locale=result.member.preferred_locale,
+        preferred_locale=locale.preferred_locale,
     )
 
 
@@ -83,8 +84,9 @@ async def update_my_profile(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="회원을 찾을 수 없습니다.")
 
     result = await get_me(db, member_id)
+    locale = account_locale_for_member(member)
     return MeResponse(
-        content_locale=member.content_locale,
+        content_locale=locale.content_locale,
         id=member.id,
         email=member.email,
         nickname=member.nickname,
@@ -92,7 +94,7 @@ async def update_my_profile(
         following_count=result.following_count if result else 0,
         birth_date=member.birth_date.isoformat() if member.birth_date else None,
         gender=member.gender,
-        preferred_locale=member.preferred_locale,
+        preferred_locale=locale.preferred_locale,
     )
 
 
@@ -102,12 +104,12 @@ async def update_my_preferences(
     db: AsyncSession = Depends(get_db),
     member_id: int = Depends(get_required_member_id),
 ):
-    """회원의 기기 공통 UI 언어를 저장한다."""
+    """회원의 화면·새 콘텐츠·새 통화에 쓸 계정 언어를 저장한다."""
     if isinstance(body, ContentPreferencesUpdateRequest):
         member = await update_content_locale(db, member_id, content_locale=body.content_locale)
         if member is None:
             raise HTTPException(status_code=404, detail="회원을 찾을 수 없습니다.")
-        return ContentPreferencesUpdateRequest(content_locale=member.content_locale)
+        return ContentPreferencesUpdateRequest(content_locale=account_locale_for_member(member).content_locale)
     member = await update_preferred_locale(
         db,
         member_id,
@@ -115,7 +117,7 @@ async def update_my_preferences(
     )
     if member is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="회원을 찾을 수 없습니다.")
-    return PreferencesResponse(preferred_locale=body.preferred_locale)
+    return PreferencesResponse(preferred_locale=account_locale_for_member(member).preferred_locale)
 
 
 @router.post(

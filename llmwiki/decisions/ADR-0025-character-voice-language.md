@@ -3,7 +3,7 @@ schema_version: "llmwiki-1.0"
 id: "ADR-0025"
 type: "decision"
 title: "Character Voice per Member Language via character_voice Bundles"
-description: "Map a character to a character_voice bundle whose character_voice_language rows hold one voice-svc Voice UUID per language; the member locale picks the Voice and the chat-svc session locale at call open, and a missing language row rejects the call with 409 VOICE_LANGUAGE_NOT_AVAILABLE"
+description: "Map per-language Voice UUIDs in character_voice bundles, choose Voice and new session locale from the unified preferred-locale account selection, preserve durable pins, and reject missing languages with 409 VOICE_LANGUAGE_NOT_AVAILABLE"
 status: "draft"
 owners:
   - "TBD"
@@ -26,6 +26,8 @@ applies_to:
   - "data/seed/content.json"
 source_refs:
   - kind: "raw"
+    path: "llmwiki/raw/2026-10-13-unified-account-locale-prd-lld.md"
+  - kind: "raw"
     path: "llmwiki/raw/2026-09-23-character-voice-language.md"
   - kind: "raw"
     path: "llmwiki/raw/2026-09-11-character-voice-authority-and-retire-guard.md"
@@ -39,9 +41,18 @@ related_docs:
   - "../contracts/CONTRACT-0003-conversation-turn-voice-replay.md"
 verification: "corroborated"
 created_at: "2026-09-23"
-updated_at: "2026-10-07"
+updated_at: "2026-10-13"
 review_after: "2026-12-23"
 ---
+
+## 2026-10-13 Supersession
+
+사용자가 승인한 `2026-10-13-prd.md`와 `2026-10-13-lld.md`가 독립 계정 언어 입력과 2026-10-12 두 컬럼 영구 유지 계획을 대체한다. 원문은 `/Users/johnhuh619/Documents/Codex/2026-10-12/new-chat/outputs/unified-account-locale/`에 있으며 [새 결정 근거](../raw/2026-10-13-unified-account-locale-prd-lld.md)와 [ADR-0023](ADR-0023-account-content-locale.md)을 따른다.
+
+이 ADR의 Voice 묶음·언어별 UUID·409·retire 가드·세션 pin 계약은 유지한다. 독립 member.content_locale을 계정 언어 정본으로 읽던 입력만 preferred locale에서 도출한 콘텐츠 코드로 대체한다.
+
+Stage A는 같은 행의 두 컬럼을 임시로 해석하고 함께 저장한다. 최종 B/C는 preferred-only 런타임과 별도 컬럼 삭제다. 로컬 A 구현과 운영 반영을 구분하며 B/C 배포·컬럼 삭제·실제 Hindi 제공을 완료로 기록하지 않는다. 과거 Context와 migration 설명은 당시의 이력이다. 현재 전환·복구 gate는 [runbook](../../docs/runbooks/unified-account-locale.md)을 따른다.
+
 # Context
 
 ADR-0018은 캐릭터당 목소리 하나를 `character.voice_id`(voice-svc Voice UUID)에 직접 두었다. 같은 날 main에 합류한 ADR-0023은 계정 콘텐츠 언어 `member.content_locale`(`ko`|`en`|`ja`, 089)을 새 chat-svc 세션의 `locale`로 보내기 시작했다. 음성은 여전히 캐릭터당 UUID 하나라 언어를 따라가지 못했다.
@@ -66,7 +77,7 @@ ADR-0018은 캐릭터당 목소리 하나를 `character.voice_id`(voice-svc Voic
 
 - 표 두 개를 둔다(093). `character_voice`(묶음: `id`, 운영자용 `name`)와 `character_voice_language`(`character_voice_id` FK CASCADE, `language`, `voice_id` UUID, `(묶음, 언어)` 유일, 언어 토큰은 chat-svc `chapter_runs.locale`과 같은 문법 `^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$`을 CHECK로). `character.voice_id`는 UUID에서 `character_voice.id` BIGINT FK(RESTRICT, nullable, 인덱스)로 바뀐다. `voice_id`에 유일 제약은 없다(여러 묶음이 같은 Voice를 쓸 수 있다).
 - 093 백필: `character.voice_id`가 있던 캐릭터마다 묶음 하나(`name` = handle, 없으면 `character-<id>`)와 `ko` 행 하나를 만든다. 이 리비전 이전의 통화는 전부 한국어였다. downgrade는 `ko` 행의 UUID를 되살린 컬럼에 돌려준다(값 복구 가능, 다른 언어 행은 사라진다).
-- 언어 결정과 Voice 선택은 한 줄기다(`app/services/character/voice_lookup.py`): 계정 콘텐츠 언어 `member.content_locale`(ADR-0023) → `pick_voice(character_id, language)` → 캐릭터 묶음의 그 언어 행 → 없으면 `VoiceLanguageUnavailable`. 묶음이 NULL인 캐릭터도 같은 예외다(`available`이 빈 목록). "자막만" 특례는 없다. `resolve_call_voice(db, member_id, character_id)`는 둘을 한 번에 하고, 세션 오픈 경로는 ADR-0023의 `_content_locale_for`가 읽은 언어를 `_voice_id_for(character_id, language=…)`에 넘긴다 — 언어를 두 번 계산하지 않는다.
+- 언어 결정과 Voice 선택은 한 줄기다(`app/services/character/voice_lookup.py`): ADR-0023의 공통 계정 조회 `read_account_locale`가 도출한 콘텐츠 코드 → `pick_voice(character_id, language)` → 캐릭터 묶음의 그 언어 행 → 없으면 `VoiceLanguageUnavailable`을 반환한다. A는 legacy 쌍을 해석하고 B/C는 preferred locale만 읽는다. 묶음이 NULL인 캐릭터도 같은 예외다(`available`이 빈 목록). `resolve_call_voice(db, member_id, character_id)`와 새 세션 오픈은 같은 언어로 Voice UUID와 session locale를 고르며 언어를 두 번 계산하지 않는다.
 - 세션 몸통은 `{"voiceId", "locale", "userDisplayName", "carryoverFromRunId"?}`다. `voiceId`는 고른 UUID, `locale`은 같은 언어다. chat-svc는 둘 다 검증 없이 run에 pin한다(`voiceId`는 발화 접수의 `voice_id`로, `locale`은 콘텐츠 언어로). `call_session.py`의 body 화이트리스트에 `locale`이 더해진다(부분집합 검사라 저장된 옛 요청은 그대로 유효, `version` bump 없음).
 - 409 표면화: 코드 `VOICE_LANGUAGE_NOT_AVAILABLE`, `detail = {"code", "retryable": false, "locale", "available"}`(ADR-0023의 `LOCALE_NOT_AVAILABLE` 과 같은 `locale` 키). `POST /conversations/{character_id}/calls`는 `chat_enabled` 캐릭터에 한해 통화 행을 만들기 **전에** 검사해 거절한다. 스트림 두 경로(`messages:stream`·`opening:stream`)와 비스트림 메시지 경로는 세션 오픈 중 던져진 예외를 같은 409로 매핑한다. `_open_run`의 광역 예외 삼킴은 이 예외만 통과시킨다.
 - 언어 조회 실패는 ADR-0023대로 새 run을 만들지 않는다(기본 언어 대체 없음). Voice 매핑 조회 자체가 죽는 인프라 실패만 `_voice_id_for`가 삼켜 `voiceId: null`로 세션을 연다(자막 폴백, ADR-0018 불변식). 운영 상태(행 없음)는 삼키지 않는다.
@@ -121,7 +132,7 @@ Voice = 언어 하나로 두면 voice-svc는 언어 컬럼 하나만 알면 되�
 
 # Hindi Availability
 
-`125_content_locale_hi`부터 계정 콘텐츠 언어 `hi`를 지원한다. 실제 제공을 위해 voice-svc에서 발행한 힌디어 Voice UUID를 캐릭터의 `character_voice` 묶음에 `character_voice_language.language='hi'`로 연결해야 한다. UI 선호 언어 `hi-IN`은 Voice 선택에 쓰지 않는다. 임의 UUID나 다른 언어 Voice를 채우지 않으며, 힌디어 매핑이 없으면 `409 VOICE_LANGUAGE_NOT_AVAILABLE`을 반환한다. 기존 캐릭터의 매핑은 seed load가 덮어쓰지 않으므로 운영자 매핑 등록이 필요하다.
+`125_content_locale_hi`부터 콘텐츠 코드 `hi`를 지원한다. 2026-10-13 단일 계정 규칙에서는 `preferred_locale=hi-IN`에서 `hi`를 도출해 Voice를 선택한다. 실제 제공을 위해 voice-svc에서 발행한 힌디어 Voice UUID를 캐릭터의 `character_voice` 묶음에 `character_voice_language.language='hi'`로 연결해야 한다. 임의 UUID나 다른 언어 Voice를 채우지 않으며, 힌디어 매핑이 없으면 `409 VOICE_LANGUAGE_NOT_AVAILABLE`을 반환한다. 기존 캐릭터의 매핑은 seed load가 덮어쓰지 않으므로 운영자 매핑 등록이 필요하다.
 
 새 세션에는 고른 UUID와 `locale='hi'`가 함께 고정된다. 진행 중인 run과 저장된 통화 요청의 Voice는 계정 설정이나 매핑을 바꿔도 유지한다. 테스트용 UUID는 실제 힌디어 Voice 발행을 대신하지 않는다.
 

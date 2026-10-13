@@ -8,6 +8,8 @@ from app.models.member.content_locale import ContentLocale
 
 
 class MeResponse(BaseModel):
+    """content_locale is a compatibility projection of the account selection."""
+
     content_locale: ContentLocale
     id: int
     email: Optional[str]
@@ -39,6 +41,8 @@ class ProfileUpdateRequest(BaseModel):
 
 
 class ContentPreferencesUpdateRequest(BaseModel):
+    """Legacy one-field request selecting the account language."""
+
     model_config = ConfigDict(extra="forbid")
 
     content_locale: ContentLocale

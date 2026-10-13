@@ -47,8 +47,9 @@ class Member(Base):
     #: 가입 직후 프로필 입력 화면에서 받는다. 닉네임이 비어 있으면 앱이 그 화면을 띄운다.
     birth_date: Mapped[Optional[date]] = mapped_column(Date)
     gender: Mapped[Optional[str]] = mapped_column(String(10))
-    #: 사용자가 설정에서 고른 UI 언어. NULL이면 각 클라이언트가 기기 언어를 따른다.
+    #: 화면·새 대화·새 통화의 계정 언어. NULL은 미선택이며 앱의 기기 언어 초기 저장을 허용한다.
     preferred_locale: Mapped[Optional[str]] = mapped_column(String(10))
+    #: Stage A 전환용 projection. 후속 B에서 ORM, C에서 DB 컬럼을 제거한다.
     content_locale: Mapped[str] = mapped_column(
         String(16), nullable=False,
         default=DEFAULT_CONTENT_LOCALE, server_default=DEFAULT_CONTENT_LOCALE,

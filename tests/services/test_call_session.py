@@ -141,9 +141,11 @@ async def test_end_after_session_claim_preserves_recovery_and_closes_same_run(db
     assert run.force_finalize and run.state == "pending"
 
 
-@pytest.mark.parametrize("locale", ["ko", "en", "ja", "hi"])
+@pytest.mark.parametrize("preferred_locale, locale", [
+    ("ko-KR", "ko"), ("en-US", "en"), ("ja-JP", "ja"), ("hi-IN", "hi"),
+])
 async def test_runner_recovers_fixed_session_after_response_loss_without_request(
-    db_session_factory, monkeypatch, locale,
+    db_session_factory, monkeypatch, preferred_locale, locale,
 ):
     from app.models import CharacterVoice, CharacterVoiceLanguage, Member
     from app.services.character import chat_svc
@@ -154,7 +156,7 @@ async def test_runner_recovers_fixed_session_after_response_loss_without_request
     async with db_session_factory() as db:
         _, identity, call, request = await unbound(db)
         member = await db.get(Member, identity.member_id)
-        member.content_locale = locale
+        member.preferred_locale = preferred_locale
         voice_id = uuid.uuid4()
         bundle = CharacterVoice(name="test", languages=[
             CharacterVoiceLanguage(language=locale, voice_id=voice_id),
@@ -193,7 +195,7 @@ async def test_runner_recovers_fixed_session_after_response_loss_without_request
         intent = await db.get(CallFinalizationIntent, call.id)
         assert intent.run_id is None and intent.session_failure_count == 1
         # 이후 계정 설정과 Voice 매핑이 바뀌어도 저장한 요청으로 복구한다.
-        (await db.get(Member, identity.member_id)).content_locale = "en" if locale != "en" else "ko"
+        (await db.get(Member, identity.member_id)).preferred_locale = "en-US" if locale != "en" else "hi-IN"
         (await db.get(CharacterVoiceLanguage, bundle.languages[0].id)).voice_id = uuid.uuid4()
         intent.session_available_at = NOW - timedelta(days=10000)
         await db.commit()

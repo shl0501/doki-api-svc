@@ -471,7 +471,7 @@ a { color: var(--accent); }
   <p class="ep-desc">인증된 본인의 콘텐츠 언어 또는 UI 선호 언어 중 한 필드를 저장한다. 닉네임·생년월일·성별은 보내지 않는다. 기존 프로필 수정 API의 계약은 그대로다.</p>
   <p class="ep-block-label">Request / Response 200</p>
   <pre><code>{"content_locale": "en"}</code></pre>
-  <p class="ep-desc">content_locale의 허용값은 ko·en·ja·hi이며 기본값은 ko다. preferred_locale은 ko-KR·en-US·ja-JP·hi-IN을 허용하며 UI 언어와 콘텐츠 언어는 독립적이다. 누락·null·다른 언어·두 필드 동시 입력·알 수 없는 필드는 422, 미인증은 401이다. 로그인 뒤 GET /members/me가 저장값을 제공한다. 콘텐츠 언어 설정 변경은 새 대화에만 적용하며 진행 중인 run과 저장된 통화 요청은 유지한다. 선택 언어의 콘텐츠가 없으면 409 LOCALE_NOT_AVAILABLE, Voice 매핑이 없으면 409 VOICE_LANGUAGE_NOT_AVAILABLE를 반환하고 다른 언어로 대체하지 않는다.</p>
+  <p class="ep-desc">계정 언어는 preferred_locale 하나의 선택으로 해석한다. preferred_locale은 ko-KR·en-US·ja-JP·hi-IN이며 콘텐츠 코드 ko·en·ja·hi로 각각 변환한다. content_locale은 기존 앱의 호환 필드이고, content-only 요청도 같은 계정 선택을 저장한다. 미선택 계정의 GET은 preferred_locale=null, content_locale=ko를 반환한다. 누락·null·다른 언어·두 필드 동시 입력·알 수 없는 필드는 422, 미인증은 401이다. 로그인 뒤 GET /members/me가 저장값을 제공한다. 계정 언어 변경은 새 대화·새 통화부터 적용하며 진행 중인 run과 저장된 통화 요청은 유지한다. 선택 언어의 콘텐츠가 없으면 409 LOCALE_NOT_AVAILABLE, Voice 매핑이 없으면 409 VOICE_LANGUAGE_NOT_AVAILABLE를 반환하고 다른 언어로 대체하지 않는다.</p>
 </div>
 
 

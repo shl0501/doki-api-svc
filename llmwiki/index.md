@@ -16,7 +16,7 @@ related_docs:
   - "log.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-10-09"
+updated_at: "2026-10-13"
 ---
 # LLMWiki Index
 
@@ -29,7 +29,7 @@ backend2의 사람·LLM 공용 knowledge portal이다. 작업 의도에 맞는 �
 | 모닝콜 예약·시간대·스케줄러·푸시 큐·수락 | [Morning Call Domain](domains/morning-call.md), `docs/morning-call.md` |
 | 로그인·회원 식별·JWT·토큰·인가 변경 | [Auth Domain](domains/auth-domain.md), [ADR-0001](decisions/ADR-0001-member-identity-persistence.md), [ADR-0002](decisions/ADR-0002-hybrid-session-tokens.md) |
 | 통화 이어하기·재진입·`/leave`·`GET /calls/{id}` | [ADR-0024 Resumable Video Call](decisions/ADR-0024-resumable-call.md) |
-| 계정 콘텐츠 언어·UI 선호 언어·새 대화 언어 선택·힌디어 추가 | [ADR-0023 Account Content Locale](decisions/ADR-0023-account-content-locale.md), [ADR-0025 Character Voice per Member Language](decisions/ADR-0025-character-voice-language.md), [ADR-0029 Authored Content Locale](decisions/ADR-0029-character-profile-card-and-content-locale.md) |
+| 단일 계정 언어·기존 UI/콘텐츠 요청 호환·새 대화/Voice·A/B/C 전환 | [ADR-0023 Unified Account Locale](decisions/ADR-0023-account-content-locale.md), [ADR-0025 Character Voice per Member Language](decisions/ADR-0025-character-voice-language.md), [ADR-0029 Authored Content Locale](decisions/ADR-0029-character-profile-card-and-content-locale.md), [Unified Account Locale Runbook](../docs/runbooks/unified-account-locale.md) |
 | 만남 전 이야기·선택지·사진·장소 도착 | [ADR-0028](decisions/ADR-0028-interactive-stage-story.md), `docs/stage-story-romance.md` |
 | 통화 영상 세트 올리기·감정 클립 이름·옛 세트 내리기 | [ADR-0030](decisions/ADR-0030-call-clip-sets-via-deploy-job.md), image-pipeline `docs/emotion51-pipeline.md` |
 | 프로필 카드·TMI·콘텐츠 언어별 신상과 패널·캐릭터 등록 | [ADR-0029](decisions/ADR-0029-character-profile-card-and-content-locale.md), [ADR-0023](decisions/ADR-0023-account-content-locale.md) |
