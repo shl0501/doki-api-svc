@@ -1,7 +1,8 @@
-"""앱(웹이 아닌 요청)에는 성인 특별행동을 잠금으로도 보내지 않는다 — Google Play 심사.
+"""iOS(헤더 없음 포함)에는 성인·스페셜 특별행동을 잠금으로도 보내지 않는다 — App Store 심사.
 
 예전에는 성인 클립을 `lock_reason=platform_restricted` 로 잠가 내려 보냈고, 앱은
-19+ 배지를 단 카드를 그렸다. 이제 앱 응답에서는 항목 자체가 빠진다. 웹은 그대로다.
+19+ 배지를 단 카드를 그렸다. 이제 iOS 응답에서는 항목 자체가 빠진다. 웹과 안드로이드는
+그대로 받는다 — 안드로이드는 2026-10-13 부터 특별행동을 웹과 같게 받는다.
 """
 
 import json
@@ -13,6 +14,9 @@ from tests.routes.test_public_character_assets import (
     _seed_character,
     _seed_clip,
 )
+
+IOS_HEADERS = ({}, {"X-Client-Platform": "ios"})
+ANDROID_HEADERS = ({"X-Client-Platform": "android"}, {"User-Agent": "okhttp/4.12.0"})
 
 
 async def _seed_mixed(db, cid):
@@ -33,11 +37,11 @@ async def _seed_mixed(db, cid):
     )
 
 
-async def test_special_clips_drop_adult_items_for_app(client, db):
+async def test_special_clips_drop_adult_items_for_ios(client, db):
     cid = 701
     await _seed_mixed(db, cid)
 
-    for headers in ({}, {"X-Client-Platform": "ios"}, {"X-Client-Platform": "android"}):
+    for headers in IOS_HEADERS:
         response = await client.get(
             f"/api/v1/characters/{cid}/special-clips?stage=1", headers=headers
         )
@@ -49,6 +53,24 @@ async def test_special_clips_drop_adult_items_for_app(client, db):
         assert all(a["audience_rating"] != "ADULT" for a in body["actions"])
         assert all(a["lock_reason"] != "platform_restricted" for a in body["actions"])
         assert all(a["action_category"] != "private" for a in body["actions"])
+
+
+async def test_special_clips_list_adult_items_for_android_but_keep_them_web_only(client, db):
+    cid = 707
+    await _seed_mixed(db, cid)
+
+    for headers in ANDROID_HEADERS:
+        response = await client.get(
+            f"/api/v1/characters/{cid}/special-clips?stage=1", headers=headers
+        )
+        assert response.status_code == 200
+        by_label = {a["label"]: a for a in response.json()["actions"]}
+        assert set(by_label) == {"뽅뽅 애교", "성인 클립", "하트 뿅", "끈 내리기"}, headers
+        for label in ("성인 클립", "끈 내리기"):
+            # 성인 등급 소비는 여전히 웹 전용이다 — 잠금으로 내려가고 주소가 없다.
+            assert by_label[label]["locked"] is True
+            assert by_label[label]["lock_reason"] == "platform_restricted"
+            assert by_label[label]["url"] is None
 
 
 async def test_special_clips_keep_adult_items_locked_for_web(client, db):
@@ -70,7 +92,7 @@ async def test_special_clips_keep_adult_items_locked_for_web(client, db):
         assert item["url"] is None
 
 
-async def test_legacy_actions_drop_adult_items_for_app_only(client, db):
+async def test_legacy_actions_drop_adult_items_for_ios_only(client, db):
     cid = 703
     await _seed_mixed(db, cid)
 
@@ -78,10 +100,9 @@ async def test_legacy_actions_drop_adult_items_for_app_only(client, db):
     assert [a["label"] for a in app_body["actions"]] == ["하트 뿅"]
     assert app_body["count"] == 1
 
-    web_body = (
-        await client.get(f"/api/v1/characters/{cid}/actions", headers=WEB)
-    ).json()
-    assert sorted(a["label"] for a in web_body["actions"]) == ["끈 내리기", "하트 뿅"]
+    for headers in (WEB, *ANDROID_HEADERS):
+        body = (await client.get(f"/api/v1/characters/{cid}/actions", headers=headers)).json()
+        assert sorted(a["label"] for a in body["actions"]) == ["끈 내리기", "하트 뿅"], headers
 
 
 _CATEGORIES = [
@@ -91,17 +112,18 @@ _CATEGORIES = [
 ]
 
 
-async def test_app_config_drops_empty_mature_tab_for_app(client, db):
+async def test_app_config_drops_empty_mature_tab_for_ios(client, db):
     await set_app_setting(db, "action.categories", json.dumps(_CATEGORIES, ensure_ascii=False))
     await _seed_mixed(db, 704)  # private 탭에는 성인 항목뿐이다
 
     app_tabs = json.loads((await client.get("/api/v1/app/config")).json()["action.categories"])
     assert [c["id"] for c in app_tabs] == ["aegyo", "touch"]
 
-    web_tabs = json.loads(
-        (await client.get("/api/v1/app/config", headers=WEB)).json()["action.categories"]
-    )
-    assert [c["id"] for c in web_tabs] == ["aegyo", "touch", "private"]
+    for headers in (WEB, *ANDROID_HEADERS):
+        tabs = json.loads(
+            (await client.get("/api/v1/app/config", headers=headers)).json()["action.categories"]
+        )
+        assert [c["id"] for c in tabs] == ["aegyo", "touch", "private"], headers
 
 
 async def test_app_config_drops_private_tab_for_app_even_with_all_rated_items(client, db):
@@ -113,8 +135,8 @@ async def test_app_config_drops_private_tab_for_app_even_with_all_rated_items(cl
     assert [c["id"] for c in app_tabs] == ["aegyo", "touch"]
 
 
-async def test_private_items_are_dropped_for_app_even_when_all_rated(client, db):
-    """스페셜(private) 분류는 등급이 전체 이용가여도 앱에 보내지 않는다. 웹은 받는다."""
+async def test_private_items_are_dropped_for_ios_even_when_all_rated(client, db):
+    """스페셜(private) 분류는 등급이 전체 이용가여도 iOS 에 보내지 않는다. 웹·안드로이드는 받는다."""
     cid = 706
     await _seed_character(db, cid=cid)
     await _seed_clip(
@@ -128,7 +150,7 @@ async def test_private_items_are_dropped_for_app_even_when_all_rated(client, db)
     await _seed_action(db, cid, "하트 뿅", audience_rating="ALL", action_category="aegyo")
     await _seed_action(db, cid, "스페셜 포즈", audience_rating="ALL", action_category="private")
 
-    for headers in ({}, {"X-Client-Platform": "android"}):
+    for headers in IOS_HEADERS:
         clips = (
             await client.get(f"/api/v1/characters/{cid}/special-clips?stage=1", headers=headers)
         ).json()
@@ -136,9 +158,10 @@ async def test_private_items_are_dropped_for_app_even_when_all_rated(client, db)
         actions = (await client.get(f"/api/v1/characters/{cid}/actions", headers=headers)).json()
         assert [a["label"] for a in actions["actions"]] == ["하트 뿅"]
 
-    web_clips = (
-        await client.get(f"/api/v1/characters/{cid}/special-clips?stage=1", headers=WEB)
-    ).json()
-    assert sorted(a["label"] for a in web_clips["actions"]) == [
-        "뽅뽅 애교", "스페셜 윙크", "스페셜 포즈", "하트 뿅",
-    ]
+    for headers in (WEB, *ANDROID_HEADERS):
+        clips = (
+            await client.get(f"/api/v1/characters/{cid}/special-clips?stage=1", headers=headers)
+        ).json()
+        assert sorted(a["label"] for a in clips["actions"]) == [
+            "뽅뽅 애교", "스페셜 윙크", "스페셜 포즈", "하트 뿅",
+        ], headers

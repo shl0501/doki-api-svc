@@ -99,7 +99,8 @@ async def test_gallery_and_shorts_drop_items_with_hidden_files_for_app_only(clie
     assert sorted(s["id"] for s in shorts["shorts"]) == [20, 21]
 
 
-async def test_actions_drop_hidden_files_for_app_only(client, db):
+async def test_actions_drop_hidden_files_for_ios_only(client, db):
+    """특별행동은 iOS 만 숨김 파일을 뺀다. 안드로이드는 웹과 같다."""
     db.add(Character(id=1, name="Seoyeon"))
     await db.flush()
     await _seed_action(db, 1, "하트 뿅")
@@ -107,14 +108,17 @@ async def test_actions_drop_hidden_files_for_app_only(client, db):
     await db.execute(update(Media).where(Media.id == kiss.media_id).values(app_hidden=True))
     await db.flush()
 
-    for headers in APP_HEADERS:
+    for headers in ({}, {"X-Client-Platform": "ios"}):
         body = (await client.get("/api/v1/characters/1/actions", headers=headers)).json()
         assert [a["label"] for a in body["actions"]] == ["하트 뿅"], headers
         sheet = (await client.get("/api/v1/characters/1/special-clips?stage=1", headers=headers)).json()
         assert "뽀뽀" not in [a["label"] for a in sheet["actions"]]
 
-    web = (await client.get("/api/v1/characters/1/actions", headers=WEB)).json()
-    assert sorted(a["label"] for a in web["actions"]) == ["뽀뽀", "하트 뿅"]
+    for headers in (WEB, {"X-Client-Platform": "android"}, {"User-Agent": "okhttp/4.12.0"}):
+        body = (await client.get("/api/v1/characters/1/actions", headers=headers)).json()
+        assert sorted(a["label"] for a in body["actions"]) == ["뽀뽀", "하트 뿅"], headers
+        sheet = (await client.get("/api/v1/characters/1/special-clips?stage=1", headers=headers)).json()
+        assert "뽀뽀" in [a["label"] for a in sheet["actions"]], headers
 
 
 async def test_stage_result_video_skips_hidden_file_for_app_only(db):

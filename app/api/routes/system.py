@@ -20,7 +20,7 @@ from app.services.character.action_category import (
     PRIVATE_ACTION_CATEGORY,
     resolve_action_category,
 )
-from app.services.client_platform import client_is_web
+from app.services.client_platform import client_gets_special_actions
 
 router = APIRouter(prefix="/api/v1", tags=["system"])
 
@@ -89,16 +89,16 @@ async def read_public_app_config(db: AsyncSession = Depends(get_db)) -> dict[str
     config.update({key: value for key, value in rows})
     if "company_info" in config:
         config["company_info"] = settings.redact_business_address(config["company_info"])
-    if "action.categories" in config and not client_is_web():
+    if "action.categories" in config and not client_gets_special_actions():
         config["action.categories"] = _app_action_categories(config["action.categories"])
     return config
 
 
 def _app_action_categories(raw: str) -> str:
-    """앱용 특별행동 탭 목록 — 스페셜(`private`) 탭을 뺀다.
+    """iOS 용 특별행동 탭 목록 — 스페셜(`private`) 탭을 뺀다. 웹·안드로이드는 원문 그대로.
 
-    앱에는 `private` 분류 행동을 아예 보내지 않는다(`hidden_from_client`). 탭만 남으면
-    늘 빈 "준비 중" 탭인데, 이름·아이콘(하트)만으로도 심사에서 성인 콘텐츠의 흔적으로
+    iOS 에는 `private` 분류 행동을 아예 보내지 않는다
+    (`special_action_hidden_from_client`). 탭만 남으면 늘 빈 "준비 중" 탭인데, 이름·아이콘(하트)만으로도 심사에서 성인 콘텐츠의 흔적으로
     읽힌다. 웹은 손대지 않는다. 값이 이상하면 원문을 그대로 돌려준다 — 앱이 기본 탭으로
     떨어진다.
     """

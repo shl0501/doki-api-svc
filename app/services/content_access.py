@@ -36,7 +36,7 @@ from app.models.media.media import Media
 from app.models.shorts.shorts import Shorts
 from app.models.member.member import Member
 from app.services import app_settings
-from app.services.client_platform import client_is_web
+from app.services.client_platform import client_gets_special_actions, client_is_web
 from app.services.identity import get_identity, is_adult
 from app.services.viewer_region import ViewerRegion, current_viewer_region
 
@@ -217,6 +217,27 @@ async def app_hidden_media_ids(db: AsyncSession, media_ids) -> set[int]:
             select(Media.id).where(Media.id.in_(ids), Media.app_hidden.is_(True))
         )
     )
+
+
+def special_action_hidden_from_client(
+    audience_rating: str | None, action_category: str | None = None
+) -> bool:
+    """통화 특별행동 시트에서 항목을 뺄지. 웹·안드로이드는 웹과 똑같이 받는다.
+
+    iOS(헤더 없음 포함)만 `hidden_from_client` 규칙(성인·스페셜 제외)을 따른다.
+    안드로이드에 성인 등급 행동이 내려가도 소비는 `require_audience_access` 가 막고,
+    앱은 `android.store.adult_content` 가 꺼져 있으면 목록에서 뺀다.
+    """
+    if client_gets_special_actions():
+        return False
+    return hidden_from_client(audience_rating, action_category)
+
+
+async def app_hidden_special_action_media_ids(db: AsyncSession, media_ids) -> set[int]:
+    """특별행동 시트에서 뺄 파일 id. 웹·안드로이드는 늘 빈 집합, iOS 는 `media.app_hidden`."""
+    if client_gets_special_actions():
+        return set()
+    return await app_hidden_media_ids(db, media_ids)
 
 
 async def require_audience_access(

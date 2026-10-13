@@ -63,10 +63,10 @@ _decision = logging.getLogger("dokilabs.ai")
 from app.services.common.cursor import decode_cursor
 from app.services.content_access import (
     ContentAccessDenied,
-    app_hidden_media_ids,
+    app_hidden_special_action_media_ids,
     audience_lock_reason,
-    hidden_from_client,
     require_audience_access,
+    special_action_hidden_from_client,
     viewer_lists_adult,
 )
 from app.services.credit.ledger import InsufficientCredit
@@ -207,14 +207,17 @@ async def character_actions(
     """캐릭터 고유 행동(유저 클릭 발동). 활성 행동만 순서대로 반환(ADR-0013)."""
     await require_character(db, character_id=character_id, member_id=member_id)
     rows = await action_service.list_actions(db, character_id, active_only=True)
-    # 앱에는 성인·스페셜(private) 행동을 잠금으로도 보내지 않는다(스토어 심사). 웹은 그대로.
+    # iOS 에는 성인·스페셜(private) 행동을 잠금으로도 보내지 않는다(App Store 심사).
+    # 웹·안드로이드는 그대로 받는다.
     rows = [
         (action, key)
         for action, key in rows
-        if not hidden_from_client(action.audience_rating, action.action_category)
+        if not special_action_hidden_from_client(action.audience_rating, action.action_category)
     ]
-    # 앱에서 숨긴 영상 파일의 행동도 뺀다(웹은 그대로).
-    hidden_files = await app_hidden_media_ids(db, [action.media_id for action, _ in rows])
+    # iOS 에서 숨긴 영상 파일의 행동도 뺀다(웹·안드로이드는 그대로).
+    hidden_files = await app_hidden_special_action_media_ids(
+        db, [action.media_id for action, _ in rows]
+    )
     rows = [(action, key) for action, key in rows if action.media_id not in hidden_files]
     _, owned_actions = await member_special_clip_entitlements(
         db,
@@ -654,8 +657,10 @@ async def special_clips(
     clip_rows = await clip_service.list_clips(
         db, character_id, status="live", stage=resolved
     )
-    # 앱에서 숨긴 파일의 클립·행동은 시트에서 뺀다(웹은 그대로).
-    hidden_clip_files = await app_hidden_media_ids(db, [clip.media_id for clip, _ in clip_rows])
+    # iOS 에서 숨긴 파일의 클립·행동은 시트에서 뺀다(웹·안드로이드는 그대로).
+    hidden_clip_files = await app_hidden_special_action_media_ids(
+        db, [clip.media_id for clip, _ in clip_rows]
+    )
     clip_candidates = []
     seen: set[str] = set()
     for clip, file_store in clip_rows:
@@ -664,9 +669,9 @@ async def special_clips(
             continue
         if clip.media_id in hidden_clip_files:
             continue
-        # 앱에는 성인 클립·스페셜(private) 클립을 잠금으로도 보내지 않는다 — 목록에서 뺀다.
-        # Google Play·App Store 심사 대응. 웹은 예전처럼 잠금으로 받는다.
-        if hidden_from_client(
+        # iOS 에는 성인 클립·스페셜(private) 클립을 잠금으로도 보내지 않는다 — 목록에서 뺀다.
+        # App Store 심사 대응. 웹·안드로이드는 잠금으로 받는다.
+        if special_action_hidden_from_client(
             clip.audience_rating,
             resolve_action_category(clip.action_category, clip.clip_key),
         ):
@@ -693,9 +698,9 @@ async def special_clips(
         for action, key in await action_service.list_actions(
             db, character_id, active_only=True
         )
-        if not hidden_from_client(action.audience_rating, action.action_category)
+        if not special_action_hidden_from_client(action.audience_rating, action.action_category)
     ]
-    hidden_action_files = await app_hidden_media_ids(
+    hidden_action_files = await app_hidden_special_action_media_ids(
         db, [action.media_id for action, _ in legacy_rows]
     )
     legacy_rows = [

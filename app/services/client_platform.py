@@ -19,6 +19,7 @@ from contextvars import ContextVar
 
 CLIENT_PLATFORM_HEADER = "X-Client-Platform"
 PLATFORM_WEB = "web"
+PLATFORM_ANDROID = "android"
 
 _client_platform: ContextVar[str] = ContextVar("client_platform", default="")
 
@@ -32,6 +33,39 @@ def client_is_web() -> bool:
     return _client_platform.get() == PLATFORM_WEB
 
 
+def client_is_android() -> bool:
+    """안드로이드 앱 요청인가.
+
+    새 빌드는 `X-Client-Platform: android` 를 보낸다. 헤더가 없던 빌드는 OkHttp 기본
+    User-Agent(`okhttp/…`)로 알아본다 — iOS(URLSession)·웹은 그 값을 쓰지 않는다.
+    """
+    return _client_platform.get() == PLATFORM_ANDROID
+
+
+def client_gets_special_actions() -> bool:
+    """통화 특별행동(스페셜 탭 포함)을 웹과 똑같이 받는가 — 웹과 안드로이드.
+
+    iOS 는 App Store 1.1.4 때문에 스페셜(`private`) 분류와 앱 숨김 파일을 받지 않는다.
+    성인 등급 소비는 여전히 웹 전용이다(`content_access.require_audience_access`).
+    """
+    return _client_platform.get() in (PLATFORM_WEB, PLATFORM_ANDROID)
+
+
+def _platform_from_headers(headers) -> str:
+    platform = b""
+    agent = b""
+    for key, value in headers or ():
+        if key == b"x-client-platform":
+            platform = value
+        elif key == b"user-agent":
+            agent = value
+    if platform.strip():
+        return platform.decode("latin-1")
+    if agent.lower().startswith(b"okhttp/"):
+        return PLATFORM_ANDROID
+    return ""
+
+
 class ClientPlatformMiddleware:
     """요청 헤더의 플랫폼 표식을 contextvar 로 옮기는 순수 ASGI 미들웨어."""
 
@@ -40,10 +74,5 @@ class ClientPlatformMiddleware:
 
     async def __call__(self, scope, receive, send) -> None:
         if scope["type"] == "http":
-            raw = b""
-            for key, value in scope.get("headers") or ():
-                if key == b"x-client-platform":
-                    raw = value
-                    break
-            set_client_platform(raw.decode("latin-1"))
+            set_client_platform(_platform_from_headers(scope.get("headers")))
         await self.app(scope, receive, send)
