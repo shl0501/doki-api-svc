@@ -25,6 +25,12 @@ updated_at: "2026-10-13"
 ---
 # LLMWiki Maintenance Log
 
+## 2026-10-13 — Unified Locale Runtime Releases
+
+- 최신 원격 `52d3771`을 별도 작업 사본에 통합하고 A 임시 두 컬럼 저장과 B preferred-only ORM/런타임을 분리했다. 원본 저장소의 기존 미커밋 파일은 보존했다.
+- A에서 PostgreSQL을 포함한 관련 테스트 248개가 통과했고, B 코드의 컬럼 삭제 후 인증·회원·새 통화·worker 복구·seed 검증 15개가 통과했다. 보정 도구는 B/C 패키지에서 실행을 거절한다. 운영 데이터 보정·배포·실제 Hindi 제공은 수행하지 않았다.
+- 후속 C는 기존 `137_media_app_hidden`을 부모로 쓰는 `138_drop_member_content_locale`이며 A/B artifact에 포함하지 않는다. [runbook](../docs/runbooks/unified-account-locale.md)의 fleet·rollback·Hindi 수용 gate를 유지한다.
+
 ## 2026-10-13 — Unified Account Locale Staged Transition
 
 - [승인된 PRD/LLD 결정](raw/2026-10-13-unified-account-locale-prd-lld.md)을 ADR-0023·0025·0029에 합성했다. 독립 UI/콘텐츠 설정과 2026-10-12의 두 컬럼 영구 유지 계획을 명시적으로 대체하고 A 임시 저장·B preferred-only 런타임·C 별도 DROP을 구분했다.

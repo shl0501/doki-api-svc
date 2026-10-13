@@ -7,7 +7,7 @@ from uuid import UUID
 import httpx
 import pytest
 from fastapi import HTTPException
-from sqlalchemy import delete, event
+from sqlalchemy import delete, event, text
 from sqlalchemy.exc import OperationalError
 
 from app.config import Settings
@@ -16,6 +16,7 @@ from app.models.member.member import Member
 from app.services.auth import create_access_token
 from app.services.character import chat_svc
 from app.services.character.chat_svc_http import ChatSvcRest
+from tests.services.test_voice_lookup import set_legacy_content_locale
 
 CHARACTER_UID = UUID('11111111-1111-4111-8111-111111111111')
 CHAPTER_UID = '22222222-2222-4222-8222-222222222222'
@@ -99,6 +100,30 @@ async def test_account_selection_drives_new_run_locale_and_voice(
     assert await chat_svc.ensure_run(2, 1, CHARACTER_UID) == 'run-2'
     assert transport.posts[-1]['locale'] == 'ko'
     assert transport.posts[-1]['voiceId'] == VOICES['ko']
+
+
+@pytest.mark.parametrize('preferred_locale, legacy_locale, locale', [
+    ('hi-IN', 'ko', 'hi'), ('en-US', 'ja', 'en'),
+    (None, 'en', 'ko'), (None, 'ja', 'ko'), (None, 'hi', 'ko'),
+])
+async def test_stage_b_new_run_ignores_real_legacy_content_column(
+    transport, db_session_factory, preferred_locale, legacy_locale, locale,
+):
+    async with db_session_factory() as db:
+        (await db.get(Member, 1)).preferred_locale = preferred_locale
+        await db.flush()
+        await set_legacy_content_locale(db, member_id=1, locale=legacy_locale)
+        await db.commit()
+
+    assert await chat_svc.ensure_run(1, 1, CHARACTER_UID) == 'run-1'
+    assert transport.posts == [{
+        'locale': locale, 'voiceId': VOICES[locale], 'userDisplayName': 'Tester',
+        'carryoverFromRunId': 'previous-pass',
+    }]
+    async with db_session_factory() as db:
+        assert (await db.execute(text(
+            'SELECT preferred_locale, content_locale FROM member WHERE id = 1'
+        ))).one() == (preferred_locale, legacy_locale)
 
 
 @pytest.mark.parametrize('preferred_locale, locale', [('en-US', 'en'), ('hi-IN', 'hi')])

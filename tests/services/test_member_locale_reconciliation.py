@@ -11,9 +11,24 @@ from types import SimpleNamespace
 
 import pytest
 import pytest_asyncio
-from sqlalchemy import Column, MetaData, String, Table, event, text
+from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.orm import Session
+from app.models.member.member import Member
+
+
+@pytest.mark.parametrize("apply", [False, True])
+async def test_production_b_tool_refuses_before_database_access(monkeypatch, tmp_path, apply):
+    production_tool = importlib.import_module("scripts.reconcile_member_locales")
+    monkeypatch.setattr(production_tool, "Member", Member)
+
+    def forbidden_factory():
+        pytest.fail("Stage B package accessed the database before its package gate")
+
+    with pytest.raises(production_tool.ReconciliationError, match="stage_a_package_required"):
+        await production_tool.run_reconciliation(forbidden_factory, environment="test", apply=apply,
+            expected_count=0, backup_file=tmp_path / "backup", stage_a_fleet_confirmed=True)
+    assert not (tmp_path / "backup").exists()
 
 
 @pytest.fixture
@@ -24,6 +39,17 @@ def repair_service():
 @pytest.fixture
 def tool():
     return importlib.import_module("scripts.reconcile_member_locales")
+
+
+@pytest.fixture
+def stage_a_tool(tool, repair_service, monkeypatch):
+    """Exercise the historical A runner against legacy tables, never the real B package.
+
+    This test-only metadata sentinel represents the old code package's column
+    shape. The real CLI subprocess and production-package tests have no sentinel.
+    """
+    monkeypatch.setattr(tool, "Member", SimpleNamespace(__table__=repair_service._legacy_member))
+    return tool
 
 
 @pytest_asyncio.fixture
@@ -117,11 +143,11 @@ async def test_apply_checks_both_original_values(repair_service, legacy_factory,
     assert await pairs(legacy_factory) == [(1, preferred, content)]
 
 
-async def test_dry_run_counts_candidates_and_never_writes(tool, legacy_factory, tmp_path):
+async def test_dry_run_counts_candidates_and_never_writes(stage_a_tool, legacy_factory, tmp_path):
     original = [(1, "hi-IN", "ko"), (2, None, "hi"), (3, None, "ko"), (4, "en-US", "en")]
     await seed(legacy_factory, original)
     backup = tmp_path / "backup.jsonl"
-    result = await tool.run_reconciliation(legacy_factory, environment="test", backup_file=backup)
+    result = await stage_a_tool.run_reconciliation(legacy_factory, environment="test", backup_file=backup)
     assert result.candidates == 2 and result.committed == 0 and result.skipped == 0
     assert await pairs(legacy_factory) == original
     assert not backup.exists()
@@ -133,18 +159,18 @@ async def test_dry_run_counts_candidates_and_never_writes(tool, legacy_factory, 
     {"stage_a_fleet_confirmed": True, "expected_count": 1},
     {"expected_count": 1, "backup_file": "unused"},
 ])
-async def test_apply_requires_all_gates_before_database_access(tool, options):
+async def test_apply_requires_all_gates_before_database_access(stage_a_tool, options):
     def forbidden_factory():
         pytest.fail("Invalid apply must be rejected before opening a database session")
-    with pytest.raises(tool.ReconciliationError):
-        await tool.run_reconciliation(forbidden_factory, environment="test", apply=True, **options)
+    with pytest.raises(stage_a_tool.ReconciliationError):
+        await stage_a_tool.run_reconciliation(forbidden_factory, environment="test", apply=True, **options)
 
 
-async def test_expected_count_mismatch_refuses_before_backup_or_write(tool, legacy_factory, tmp_path):
+async def test_expected_count_mismatch_refuses_before_backup_or_write(stage_a_tool, legacy_factory, tmp_path):
     await seed(legacy_factory, [(1, "hi-IN", "ko")])
     backup = tmp_path / "backup.jsonl"
-    with pytest.raises(tool.ReconciliationError, match="expected_count_mismatch") as error:
-        await tool.run_reconciliation(legacy_factory, environment="test", apply=True,
+    with pytest.raises(stage_a_tool.ReconciliationError, match="expected_count_mismatch") as error:
+        await stage_a_tool.run_reconciliation(legacy_factory, environment="test", apply=True,
             expected_count=2, backup_file=backup, stage_a_fleet_confirmed=True)
     assert error.value.result.candidates == 1 and error.value.result.committed == 0
     assert await pairs(legacy_factory) == [(1, "hi-IN", "ko")]
@@ -152,22 +178,22 @@ async def test_expected_count_mismatch_refuses_before_backup_or_write(tool, lega
 
 
 @pytest.mark.parametrize("kind", ["file", "symlink"])
-async def test_backup_is_exclusive_and_never_overwrites(tool, legacy_factory, tmp_path, kind):
+async def test_backup_is_exclusive_and_never_overwrites(stage_a_tool, legacy_factory, tmp_path, kind):
     await seed(legacy_factory, [(1, "hi-IN", "ko")])
     existing = tmp_path / "existing"
     existing.write_text("keep me")
     backup = existing if kind == "file" else tmp_path / "link"
     if kind == "symlink":
         backup.symlink_to(existing)
-    with pytest.raises(tool.ReconciliationError):
-        await tool.run_reconciliation(legacy_factory, environment="test", apply=True,
+    with pytest.raises(stage_a_tool.ReconciliationError):
+        await stage_a_tool.run_reconciliation(legacy_factory, environment="test", apply=True,
             expected_count=1, backup_file=backup, stage_a_fleet_confirmed=True)
     assert existing.read_text() == "keep me"
     assert await pairs(legacy_factory) == [(1, "hi-IN", "ko")]
 
 
 async def test_backup_is_private_and_fsynced_before_each_batch_commit(
-    tool, legacy_factory, tmp_path, monkeypatch,
+    stage_a_tool, legacy_factory, tmp_path, monkeypatch,
 ):
     await seed(legacy_factory, [(1, "hi-IN", "ko"), (2, None, "en"), (3, None, "ko")])
     backup = tmp_path / "backup.jsonl"
@@ -188,7 +214,7 @@ async def test_backup_is_private_and_fsynced_before_each_batch_commit(
     monkeypatch.setattr(os, "fsync", fsync)
     event.listen(Session, "before_commit", before_commit)
     try:
-        result = await tool.run_reconciliation(legacy_factory, environment="test", apply=True,
+        result = await stage_a_tool.run_reconciliation(legacy_factory, environment="test", apply=True,
             expected_count=2, backup_file=backup, stage_a_fleet_confirmed=True, batch_size=1)
     finally:
         event.remove(Session, "before_commit", before_commit)
@@ -202,25 +228,25 @@ async def test_backup_is_private_and_fsynced_before_each_batch_commit(
         {"member_id": 2, "before_preferred_locale": None, "before_content_locale": "en",
          "after_preferred_locale": "en-US", "after_content_locale": "en"},
     ]
-    second = await tool.run_reconciliation(legacy_factory, environment="test")
+    second = await stage_a_tool.run_reconciliation(legacy_factory, environment="test")
     assert second.candidates == 0
 
 
-async def test_failed_batch_rolls_back_and_reports_only_prior_commits(tool, legacy_factory, tmp_path):
+async def test_failed_batch_rolls_back_and_reports_only_prior_commits(stage_a_tool, legacy_factory, tmp_path):
     original = [(i, "hi-IN", "ko") for i in range(1, 5)]
     await seed(legacy_factory, original)
     async with legacy_factory.begin() as db:
         await db.execute(text("""CREATE TRIGGER fail_four BEFORE UPDATE ON member WHEN OLD.id=4
             BEGIN SELECT RAISE(ABORT, 'private database failure'); END"""))
-    with pytest.raises(tool.ReconciliationError, match="batch_failed") as error:
-        await tool.run_reconciliation(legacy_factory, environment="test", apply=True,
+    with pytest.raises(stage_a_tool.ReconciliationError, match="batch_failed") as error:
+        await stage_a_tool.run_reconciliation(legacy_factory, environment="test", apply=True,
             expected_count=4, backup_file=tmp_path / "backup", stage_a_fleet_confirmed=True, batch_size=2)
     assert error.value.result.committed == 2 and error.value.result.last_member_id == 2
     assert await pairs(legacy_factory) == [(1, "hi-IN", "hi"), (2, "hi-IN", "hi"), *original[2:]]
     assert "private database failure" not in str(error.value)
 
 
-async def test_commit_failure_does_not_count_the_failed_batch(tool, legacy_factory, tmp_path):
+async def test_commit_failure_does_not_count_the_failed_batch(stage_a_tool, legacy_factory, tmp_path):
     await seed(legacy_factory, [(1, "hi-IN", "ko"), (2, "hi-IN", "ko")])
     commits = 0
 
@@ -232,8 +258,8 @@ async def test_commit_failure_does_not_count_the_failed_batch(tool, legacy_facto
 
     event.listen(Session, "before_commit", fail_second_commit)
     try:
-        with pytest.raises(tool.ReconciliationError) as error:
-            await tool.run_reconciliation(legacy_factory, environment="test", apply=True,
+        with pytest.raises(stage_a_tool.ReconciliationError) as error:
+            await stage_a_tool.run_reconciliation(legacy_factory, environment="test", apply=True,
                 expected_count=2, backup_file=tmp_path / "backup", stage_a_fleet_confirmed=True, batch_size=1)
     finally:
         event.remove(Session, "before_commit", fail_second_commit)
@@ -241,7 +267,7 @@ async def test_commit_failure_does_not_count_the_failed_batch(tool, legacy_facto
     assert await pairs(legacy_factory) == [(1, "hi-IN", "hi"), (2, "hi-IN", "ko")]
 
 
-async def test_fsync_failure_prevents_commit(tool, legacy_factory, tmp_path, monkeypatch):
+async def test_fsync_failure_prevents_commit(stage_a_tool, legacy_factory, tmp_path, monkeypatch):
     await seed(legacy_factory, [(1, "hi-IN", "ko")])
     original_fsync = os.fsync
 
@@ -251,14 +277,14 @@ async def test_fsync_failure_prevents_commit(tool, legacy_factory, tmp_path, mon
         original_fsync(fd)
 
     monkeypatch.setattr(os, "fsync", fail_nonempty_backup)
-    with pytest.raises(tool.ReconciliationError) as error:
-        await tool.run_reconciliation(legacy_factory, environment="test", apply=True,
+    with pytest.raises(stage_a_tool.ReconciliationError) as error:
+        await stage_a_tool.run_reconciliation(legacy_factory, environment="test", apply=True,
             expected_count=1, backup_file=tmp_path / "backup", stage_a_fleet_confirmed=True)
     assert error.value.result.committed == 0
     assert await pairs(legacy_factory) == [(1, "hi-IN", "ko")]
 
 
-async def test_default_batch_bound_is_500_actual_candidates(tool, legacy_factory, tmp_path):
+async def test_default_batch_bound_is_500_actual_candidates(stage_a_tool, legacy_factory, tmp_path):
     await seed(legacy_factory, [(i, "hi-IN", "ko") for i in range(1, 502)])
     batch_sizes = []
     backup = tmp_path / "backup"
@@ -269,27 +295,25 @@ async def test_default_batch_bound_is_500_actual_candidates(tool, legacy_factory
 
     event.listen(Session, "before_commit", before_commit)
     try:
-        result = await tool.run_reconciliation(legacy_factory, environment="test", apply=True,
+        result = await stage_a_tool.run_reconciliation(legacy_factory, environment="test", apply=True,
             expected_count=501, backup_file=backup, stage_a_fleet_confirmed=True)
     finally:
         event.remove(Session, "before_commit", before_commit)
     assert batch_sizes == [500, 1] and result.committed == 501
 
 
-async def test_cli_column_gate_refuses_stage_c_schema(tool, legacy_factory, tmp_path):
+async def test_cli_column_gate_refuses_stage_c_schema(stage_a_tool, legacy_factory, tmp_path):
     async with legacy_factory.begin() as db:
         await db.execute(text("ALTER TABLE member DROP COLUMN content_locale"))
-    with pytest.raises(tool.ReconciliationError, match="legacy_columns_missing") as error:
-        await tool.run_reconciliation(legacy_factory, environment="test", apply=True,
+    with pytest.raises(stage_a_tool.ReconciliationError, match="legacy_columns_missing") as error:
+        await stage_a_tool.run_reconciliation(legacy_factory, environment="test", apply=True,
             expected_count=0, backup_file=tmp_path / "backup", stage_a_fleet_confirmed=True)
     assert error.value.result.committed == 0 and not (tmp_path / "backup").exists()
 
 
 async def test_tool_refuses_stage_b_package_with_legacy_database_column(tool, legacy_factory, monkeypatch):
     await seed(legacy_factory, [(1, None, "hi")])
-    monkeypatch.setattr(tool, "Member", SimpleNamespace(__table__=Table(
-        "member", MetaData(), Column("preferred_locale", String(10)),
-    )))
+    monkeypatch.setattr(tool, "Member", Member)
     with pytest.raises(tool.ReconciliationError, match="stage_a_package_required"):
         await tool.run_reconciliation(legacy_factory, environment="test")
     assert await pairs(legacy_factory) == [(1, None, "hi")]
@@ -358,7 +382,7 @@ import sys
 from app.db.base import Base
 from app.models.member.member import Member
 from app.services.member import locale_reconciliation
-assert 'content_locale' in Member.__table__.c
+assert Member.__table__.c.preferred_locale.nullable
 assert locale_reconciliation.plan_locale_repair(1, preferred_locale=None, content_locale='hi').after.preferred_locale == 'hi-IN'
 for name in ('app.db.session', 'app.config', 'app.services.member.delete',
              'app.services.member.profile', 'app.services.member.upsert', 'app.services.storage.s3'):

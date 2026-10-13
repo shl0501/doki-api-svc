@@ -1,6 +1,6 @@
 """로컬 미러 DB: Docker Postgres의 구조·데이터를 로컬 SQLite 파일로 복제한다.
 
-로컬 미러는 앱 모델(Base.metadata)로 만들어 실제 DB와 테이블 구조가 동일하다.
+로컬 미러는 앱 모델(Base.metadata)로 만든다. Stage B 배포 중 실제 DB에 남은 폐기 예정 컬럼은 미러에 포함하지 않으며, 양쪽에 존재하는 컬럼만 복사한다.
 동기화는 Docker Postgres(원본)의 모든 테이블 행을 로컬 SQLite로 전량 복제한다(full replace).
 
 실행:

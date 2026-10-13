@@ -23,6 +23,7 @@
 
 -- ────────────────────── 회원 ──────────────────────
 -- status: 'active' | 'guest' | 'deleted' — 게스트는 별도 테이블 없이 값 규약으로 식별
+-- Stage B: ORM은 preferred_locale만 사용한다. content_locale은 C 후속 migration까지 DB에만 남는 전환용 컬럼이다.
 CREATE TABLE member (
 	id BIGSERIAL NOT NULL,
 	nickname VARCHAR(255),
