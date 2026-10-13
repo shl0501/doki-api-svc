@@ -29,13 +29,13 @@
 
 ## Stage A: Compatibility Implementation
 
-- [ ] 순수 변환·NULL·legacy 테이블을 먼저 실패하는 테스트로 재현하고 공통 함수를 구현한다. `AccountLocale`은 frozen dataclass이며 지원 밖 값을 거절한다.
-- [ ] `read_account_locale`는 두 값을 같은 SELECT로 읽고, `update_account_locale`는 두 컬럼의 명시적 SQL UPDATE와 기존 커밋 경계를 사용한다. 기존 content/preferred writer는 호환 adapter로 위임한다.
-- [ ] 부모가 제공한 동기식 `account_locale_for_member(Member)`로 GET·프로필 응답을 projection한다. null 미선택과 네 언어 쌍, preferred-only 이전 앱·content-only 게스트·최신 두 요청의 실패/재시도를 검증한다.
-- [ ] resolver·Voice·chat의 새 세션 조회를 공통 규칙으로 연결한다. DB 실패·없는 Voice/콘텐츠·기존 run 재사용·저장 요청 복구·명시 query 조회를 회귀 검증한다.
-- [ ] PostgreSQL 두 연결 동시 writer의 last-commit 원자성, 후보 이후 사용자 변경의 보정 제외, 배치 롤백을 검증한다. in-memory SQLite로 이 gate를 대체하지 않는다.
-- [ ] runbook·ADR supersession·raw/index/log의 문서 검증을 수행한다. 소스 저장소의 기존 uncommitted wiki·2026-10-12 문서는 먼저 복사해 보존한 상태다.
-- [ ] 부모가 통합 테스트 결과와 실제 Stage A 변경 경계를 확인한다. 검증된 코드 계약과 운영 반영은 별도로 기록한다.
+- [x] 순수 변환·NULL·legacy 테이블을 먼저 실패하는 테스트로 재현하고 공통 함수를 구현한다. `AccountLocale`은 frozen dataclass이며 지원 밖 값을 거절한다.
+- [x] `read_account_locale`는 두 값을 같은 SELECT로 읽고, `update_account_locale`는 두 컬럼의 명시적 SQL UPDATE와 기존 커밋 경계를 사용한다. 기존 content/preferred writer는 호환 adapter로 위임한다.
+- [x] 부모가 제공한 동기식 `account_locale_for_member(Member)`로 GET·프로필 응답을 projection한다. null 미선택과 네 언어 쌍, preferred-only 이전 앱·content-only 게스트·최신 두 요청의 실패/재시도를 검증한다.
+- [x] resolver·Voice·chat의 새 세션 조회를 공통 규칙으로 연결한다. DB 실패·없는 Voice/콘텐츠·기존 run 재사용·저장 요청 복구·명시 query 조회를 회귀 검증한다.
+- [x] PostgreSQL 두 연결 동시 writer의 last-commit 원자성, 후보 이후 사용자 변경의 보정 제외, 배치 롤백을 검증한다. in-memory SQLite로 이 gate를 대체하지 않는다.
+- [x] runbook·ADR supersession·raw/index/log의 문서 검증을 수행한다. 소스 저장소의 기존 uncommitted wiki·2026-10-12 문서는 먼저 복사해 보존한 상태다.
+- [x] 부모가 통합 테스트 결과와 실제 Stage A 변경 경계를 확인한다. 검증된 코드 계약과 운영 반영은 별도로 기록한다.
 
 ## Data Transition: After Full Stage A Fleet
 
@@ -46,10 +46,11 @@
 
 ## Stage B: Separate Runtime Release
 
-- [ ] `Member.content_locale` ORM mapping과 CHECK metadata를 제거하고 읽기·쓰기·응답 projection을 preferred-only로 바꾼다. legacy 함수는 이관 도구에만 남긴다.
-- [ ] 인증·회원 조회·신규 INSERT·API·worker·batch·admin·seed·manual task의 직접/암묵 ORM 컬럼 참조를 조사한다. Backoffice Member는 두 locale를 매핑하지 않으므로 새 필드를 추가하지 않는다.
-- [ ] B artifact에 DROP migration이 없음을 확인한다. DB의 deprecated 컬럼 default/NOT NULL은 신규 B 회원 INSERT를 허용해야 한다.
+- [x] `Member.content_locale` ORM mapping과 CHECK metadata를 제거하고 읽기·쓰기·응답 projection을 preferred-only로 바꾼다. legacy 함수는 이관 도구에만 남긴다.
+- [x] 인증·회원 조회·신규 INSERT·API·worker·batch·admin·seed·manual task의 직접/암묵 ORM 컬럼 참조를 조사한다. Backoffice Member는 두 locale를 매핑하지 않으므로 새 필드를 추가하지 않는다.
+- [x] B artifact에 DROP migration이 없음을 확인한다. DB의 deprecated 컬럼 default/NOT NULL은 신규 B 회원 INSERT를 허용해야 한다.
 - [ ] 컬럼 없는 disposable PostgreSQL에서 전체 호출 계약을 확인하고 실제 B 이상 fleet·활성 task definition·예약/수동 job·rollback/scale-out template의 digest를 기록한다.
+
 
 ## Stage C: Separate Contract Release
 
@@ -77,3 +78,7 @@
 | Diff whitespace | `git diff --check`가 통과했다. |
 
 전체 코드·실제 PostgreSQL·실행 이미지·C migration·실제 Hindi 검증은 해당 담당자의 증거가 필요하다. 문서 검사 통과를 제품 테스트 통과로 취급하지 않는다.
+
+## Local Evidence
+
+A 릴리스는 최신 원격 `52d3771` 위에서 관련 테스트 248개가 통과했다. A/B artifact의 Alembic head는 `137_media_app_hidden`이며 DROP revision은 C에만 추가한다. 운영 fleet·데이터 이관·실제 Hindi 검증은 수행하지 않았다.

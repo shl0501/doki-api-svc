@@ -51,7 +51,7 @@ review_after: "2026-12-23"
 
 이 ADR의 Voice 묶음·언어별 UUID·409·retire 가드·세션 pin 계약은 유지한다. 독립 member.content_locale을 계정 언어 정본으로 읽던 입력만 preferred locale에서 도출한 콘텐츠 코드로 대체한다.
 
-Stage A는 같은 행의 두 컬럼을 임시로 해석하고 함께 저장한다. 최종 B/C는 preferred-only 런타임과 별도 컬럼 삭제다. 로컬 A 구현과 운영 반영을 구분하며 B/C 배포·컬럼 삭제·실제 Hindi 제공을 완료로 기록하지 않는다. 과거 Context와 migration 설명은 당시의 이력이다. 현재 전환·복구 gate는 [runbook](../../docs/runbooks/unified-account-locale.md)을 따른다.
+Stage A는 같은 행의 두 컬럼을 임시로 해석하고 함께 저장한다. 최종 B/C는 preferred-only 런타임과 별도 컬럼 삭제다. 별도 A 릴리스와 로컬 B preferred-only 구현을 준비했고 운영 배포·C 컬럼 삭제·실제 Hindi 제공은 완료로 기록하지 않는다. 과거 Context와 migration 설명은 당시의 이력이다. 현재 전환·복구 gate는 [runbook](../../docs/runbooks/unified-account-locale.md)을 따른다.
 
 # Context
 

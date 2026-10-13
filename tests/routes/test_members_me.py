@@ -116,7 +116,7 @@ async def test_me_401_when_member_missing(client, db):
 
 
 async def test_hindi_ui_preference_selects_hindi_content_language(client, db):
-    await _make_member(db, 1, content_locale="en")
+    await _make_member(db, 1, preferred_locale="en-US")
     response = await client.patch(
         "/api/v1/members/me/preferences", headers=_auth(1),
         json={"preferred_locale": "hi-IN"},

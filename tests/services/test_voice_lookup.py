@@ -3,7 +3,7 @@
 import uuid
 
 import pytest
-from sqlalchemy import event
+from sqlalchemy import event, inspect, text
 from sqlalchemy.exc import OperationalError
 
 from app.models import Character, CharacterVoice, CharacterVoiceLanguage, Member
@@ -36,6 +36,19 @@ async def _seed(db, *, preferred_locale: str | None = None, languages: dict[str,
         voice_id = 1
     db.add(Character(id=1, name="Vivian", handle="vivian", chat_enabled=True, voice_id=voice_id))
     await db.flush()
+
+
+async def set_legacy_content_locale(db, *, member_id: int, locale: str):
+    """Plant a real deprecated column value on a Stage B database, never an ORM attribute."""
+    columns = await db.run_sync(lambda session: inspect(session.connection()).get_columns("member"))
+    if not any(column["name"] == "content_locale" for column in columns):
+        await db.execute(text(
+            "ALTER TABLE member ADD COLUMN content_locale VARCHAR(16) NOT NULL DEFAULT 'ko'"
+        ))
+    await db.execute(
+        text("UPDATE member SET content_locale = :locale WHERE id = :member_id"),
+        {"member_id": member_id, "locale": locale},
+    )
 
 
 @pytest.mark.parametrize("preferred_locale, locale, expected_voice", [
@@ -98,28 +111,35 @@ async def test_missing_member_does_not_fall_back_to_a_default_language(db):
         await resolve_call_voice(db, member_id=999, character_id=1)
 
 
-async def test_stage_a_explicit_selection_overrides_conflicting_legacy_content(db):
-    await _seed(db, preferred_locale="en-US", languages={"en": EN_VOICE, "ja": JA_VOICE})
-    member = await db.get(Member, 1)
-    member.content_locale = "ja"
-    await db.flush()
+@pytest.mark.parametrize("preferred_locale, legacy_locale, locale, expected_voice", [
+    ("hi-IN", "ko", "hi", HI_VOICE), ("en-US", "ja", "en", EN_VOICE),
+    ("ko-KR", "hi", "ko", KO_VOICE),
+])
+async def test_stage_b_selection_ignores_real_conflicting_legacy_column(
+    db, preferred_locale, legacy_locale, locale, expected_voice,
+):
+    await _seed(db, preferred_locale=preferred_locale, languages={
+        "ko": KO_VOICE, "en": EN_VOICE, "ja": JA_VOICE, "hi": HI_VOICE,
+    })
+    await set_legacy_content_locale(db, member_id=1, locale=legacy_locale)
 
-    assert await resolve_call_voice(db, member_id=1, character_id=1) == CallVoice("en", str(EN_VOICE))
-    # Stage A reads must not repair account settings as a side effect.
-    await db.refresh(member)
-    assert (member.preferred_locale, member.content_locale) == ("en-US", "ja")
+    voice = await resolve_call_voice(db, member_id=1, character_id=1)
+    assert voice == CallVoice(locale, str(expected_voice))
+    assert voice.session_fields() == {"voiceId": str(expected_voice), "locale": locale}
+    assert (await db.execute(text(
+        "SELECT preferred_locale, content_locale FROM member WHERE id = 1"
+    ))).one() == (preferred_locale, legacy_locale)
 
 
-@pytest.mark.parametrize("locale, expected_voice", [("en", EN_VOICE), ("ja", JA_VOICE), ("hi", HI_VOICE)])
-async def test_stage_a_unset_account_preserves_legacy_non_korean_voice(db, locale, expected_voice):
-    await _seed(db, languages={locale: expected_voice})
-    member = await db.get(Member, 1)
-    member.content_locale = locale
-    await db.flush()
+@pytest.mark.parametrize("legacy_locale", ["en", "ja", "hi"])
+async def test_stage_b_unset_account_ignores_real_nondefault_legacy_column(db, legacy_locale):
+    await _seed(db, languages={"ko": KO_VOICE, "en": EN_VOICE, "ja": JA_VOICE, "hi": HI_VOICE})
+    await set_legacy_content_locale(db, member_id=1, locale=legacy_locale)
 
-    assert await resolve_call_voice(db, member_id=1, character_id=1) == CallVoice(locale, str(expected_voice))
-    await db.refresh(member)
-    assert member.preferred_locale is None
+    assert await resolve_call_voice(db, member_id=1, character_id=1) == CallVoice("ko", str(KO_VOICE))
+    assert (await db.execute(text(
+        "SELECT preferred_locale, content_locale FROM member WHERE id = 1"
+    ))).one() == (None, legacy_locale)
 
 
 async def test_account_query_failure_stops_voice_selection_without_korean_fallback(db):

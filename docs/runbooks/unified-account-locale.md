@@ -2,11 +2,11 @@
 
 **Date:** 2026-10-13이며 Asia/Seoul을 기준으로 한다.
 
-**Current implementation stage:** `A`이며 로컬 구현·검증 단계다. 운영 배포 단계나 완료한 데이터 이관을 뜻하지 않는다.
+**Current implementation stage:** `B`이며 로컬 구현·검증 단계다. 운영 배포 단계나 완료한 데이터 이관을 뜻하지 않는다.
 
 **Authority:** 사용자가 승인한 `2026-10-13-prd.md`와 `2026-10-13-lld.md`가 설계 기준이다. 원문은 `/Users/johnhuh619/Documents/Codex/2026-10-12/new-chat/outputs/unified-account-locale/`에 있다. [현재 구현 계획](../superpowers/plans/2026-10-13-unified-account-locale.md)과 [ADR-0023](../../llmwiki/decisions/ADR-0023-account-content-locale.md)을 함께 읽는다.
 
-2026-10-12의 두 컬럼 영구 유지 계획은 대체되었다. A에서는 전환 호환을 위해 `member.preferred_locale`과 `member.content_locale`을 임시로 함께 저장한다. 최종 구조는 preferred locale 하나이며, B의 전체 런타임 교체와 C의 별도 컬럼 삭제를 순서대로 수행해야 한다. 이번 작업에서는 서비스 DB 조회·보정, 배포, 이미지 발행, 외부 게시를 수행하지 않는다.
+2026-10-12의 두 컬럼 영구 유지 계획은 대체되었다. A 릴리스에서는 전환 호환을 위해 `member.preferred_locale`과 `member.content_locale`을 임시로 함께 저장한다. 최종 구조는 preferred locale 하나이며, B의 전체 런타임 교체와 C의 별도 컬럼 삭제를 순서대로 수행해야 한다. 이번 작업에서는 서비스 DB 조회·보정, 배포, 이미지 발행, 외부 게시를 수행하지 않는다.
 
 ## Account and API Contract
 
@@ -69,7 +69,7 @@ Stage B 이후에는 deprecated 콘텐츠 컬럼이 더 이상 동기화되지 �
 
 ## Stage B: Single-column Runtime
 
-B는 계획된 후속 릴리스다. `Member` ORM의 `content_locale` mapping과 관련 CHECK metadata를 제거하고, 서비스 읽기·쓰기 및 응답 projection은 preferred locale만 사용한다. B 이미지에는 DROP migration을 넣지 않는다. DB에는 두 컬럼과 기존 content default/NOT NULL이 아직 남아 있어 B의 신규 INSERT가 가능하다.
+B 코드는 로컬 별도 릴리스로 구현했다. 실제 B fleet 배포를 뜻하지 않는다. `Member` ORM의 `content_locale` mapping과 관련 CHECK metadata를 제거하고, 서비스 읽기·쓰기 및 응답 projection은 preferred locale만 사용한다. B 이미지에는 DROP migration을 넣지 않는다. DB에는 두 컬럼과 기존 content default/NOT NULL이 아직 남아 있어 B의 신규 INSERT가 가능하다.
 
 일반 `select(Member)`도 ORM에 매핑된 모든 컬럼을 선택할 수 있다. 언어 helper만 바꾸고 B 완료로 선언하지 않는다. 인증·회원 조회·프로필 변경·신규 통화·worker 복구·seed·관리 도구를 컬럼이 없는 disposable PostgreSQL에서 검증한다. 이때 레거시 전환 도구·과거 migration 테스트만 두 컬럼 schema를 명시적으로 사용한다.
 
@@ -187,7 +187,7 @@ C migration 명령의 파일이 아직 없는 A/B artifact에서는 C 구현 예
 
 | Evidence | Status | Required completion record |
 |---|---|---|
-| Stage A local implementation | parent가 인터페이스 구현을 알렸으며 통합 결과는 parent 검증 기록으로 확정한다. | 대상 revision·테스트 이름·red/green·환경을 기록한다. |
+| Stage A local implementation | 별도 A 커밋에서 최신 원격 통합 후 관련 테스트 248개가 통과했다. PostgreSQL 동시성·보정·복구를 포함하며 운영 적용은 하지 않았다. | 대상 revision·테스트 이름·red/green·환경을 기록한다. |
 | Documentation validation | wiki 형식·링크·raw catalog·skill 동기화·diff 검사 결과는 현재 구현 계획에 남긴다. | 실제 wiki validation·skill sync·diff check 결과를 기록한다. |
 | PostgreSQL atomic writes and repair races | 전용 disposable PostgreSQL 16이 준비되었으나 이 문서 담당자는 실행을 미수행했다. | 실제 동시 커밋·보정 경합·배치 롤백 결과를 기록한다. |
 | Stage A fleet/data transition | 운영 digest 조회와 DB 보정은 미수행했다. | 모든 A 실행 주체 digest와 dry-run/apply/경합/잔여 수를 기록한다. |

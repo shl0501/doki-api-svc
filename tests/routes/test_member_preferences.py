@@ -84,7 +84,7 @@ async def test_hindi_legacy_requests_update_one_account_language(
         assert response.json() == payload
     async with db_session_factory() as separate:
         member = await separate.get(Member, 1)
-        assert (member.content_locale, member.preferred_locale) == ("hi", "hi-IN")
+        assert member.preferred_locale == "hi-IN"
     response = await request_scoped_client.patch(
         "/api/v1/members/me/preferences", headers=_auth(1), json={"content_locale": "en"},
     )
@@ -179,11 +179,11 @@ async def test_profile_patch_still_requires_profile_fields(client, db):
 
 
 @pytest.mark.parametrize("locale", ["en", "hi"])
-async def test_social_login_upsert_preserves_stored_content_locale(db, locale):
+async def test_social_login_upsert_preserves_stored_account_locale(db, locale):
     from app.models.member.member_social_auth import MemberSocialAuth
     from app.services.member.upsert import get_or_create_social_member
 
-    member = await _make_member(db, 1, nickname="유저", content_locale=locale)
+    member = await _make_member(db, 1, nickname="유저", preferred_locale={"en":"en-US", "hi":"hi-IN"}[locale])
     db.add(
         MemberSocialAuth(
             member_id=member.id, social_type="apple", social_account="sub-1"
@@ -201,7 +201,7 @@ async def test_social_login_upsert_preserves_stored_content_locale(db, locale):
 
     assert found.id == member.id
     assert is_new is False
-    assert found.content_locale == locale
+    assert found.preferred_locale == {"en":"en-US", "hi":"hi-IN"}[locale]
 
 
 async def test_legacy_requests_select_the_same_account_language(client, db):
@@ -215,10 +215,12 @@ async def test_legacy_requests_select_the_same_account_language(client, db):
     assert me["content_locale"] == "ja"
 
 
-def test_member_metadata_keeps_both_locale_constraints():
+def test_member_metadata_has_only_the_account_locale_column():
     from app.models.member.member import Member
     names = {constraint.name for constraint in Member.__table__.constraints}
-    assert {"ck_member_preferred_locale", "ck_member_content_locale"} <= names
+    assert "ck_member_preferred_locale" in names
+    assert "ck_member_content_locale" not in names
+    assert "content_locale" not in Member.__table__.c
 
 
 @pytest.mark.parametrize("preferred,content", [("ko-KR", "ko"), ("en-US", "en"), ("ja-JP", "ja"), ("hi-IN", "hi")])
