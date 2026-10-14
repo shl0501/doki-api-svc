@@ -208,18 +208,18 @@ def test_publish_writes_frozen_files_and_is_idempotent(tmp_path: Path):
     _seed_legacy(out)
 
     # dry-run 은 아무것도 쓰지 않는다.
-    assert publish_legal_v2.publish(out, settings=settings, effective_at=effective_at, dry_run=True) == (32, 0)
+    assert publish_legal_v2.publish(out, settings=settings, effective_at=effective_at, dry_run=True) == (40, 0)
     assert sorted(p.name for p in out.iterdir()) == ["privacy.v1.md"]
     assert parse_terms_file(out / "privacy.v1.md").retired_at is None
 
-    assert publish_legal_v2.publish(out, settings=settings, effective_at=effective_at, dry_run=False) == (32, 0)
+    assert publish_legal_v2.publish(out, settings=settings, effective_at=effective_at, dry_run=False) == (40, 0)
     docs = {doc.key: doc for doc in read_terms_dir(out)}
     expected_documents = (
         *build_documents(settings, effective_at),
         *build_english_documents(settings, effective_at),
         *build_japanese_documents(settings, effective_at),
     )
-    assert len(docs) == 33  # legacy privacy + 한국어·영문·일문·힌디어 각 8종
+    assert len(docs) == 41  # legacy privacy + 한국어·영문·일문·힌디어·스페인어 각 8종
     for item in expected_documents:
         assert docs[(item.doc_key, item.version, item.locale, item.jurisdiction)] == TermsSeed(
             doc_key=item.doc_key,
@@ -237,7 +237,7 @@ def test_publish_writes_frozen_files_and_is_idempotent(tmp_path: Path):
     assert b"\r" not in (out / "terms_of_service.v4.md").read_bytes()
 
     # 같은 입력으로 다시 돌리면 아무것도 바뀌지 않는다.
-    assert publish_legal_v2.publish(out, settings=settings, effective_at=effective_at, dry_run=False) == (0, 32)
+    assert publish_legal_v2.publish(out, settings=settings, effective_at=effective_at, dry_run=False) == (0, 40)
     assert {doc.key: doc for doc in read_terms_dir(out)} == docs
 
 
@@ -274,7 +274,7 @@ def test_publish_tolerates_a_later_retirement_of_its_own_output(tmp_path: Path):
     retired = replace(parse_terms_file(path), retired_at=date(2026, 12, 1))
     path.write_bytes(render_terms_file(retired).encode("utf-8"))
 
-    assert publish_legal_v2.publish(out, settings=_settings(), effective_at=effective_at, dry_run=False) == (0, 32)
+    assert publish_legal_v2.publish(out, settings=_settings(), effective_at=effective_at, dry_run=False) == (0, 40)
     assert parse_terms_file(path) == retired
 
 
@@ -292,7 +292,7 @@ def test_publish_refuses_placeholder_identity_unless_confirmed(tmp_path: Path):
         effective_at=date(2026, 9, 15),
         dry_run=True,
         allow_placeholder_identity=True,
-    ) == (32, 0)
+    ) == (40, 0)
     assert publish_legal_v2.placeholder_identity_fields(_settings()) == ()
 
 
@@ -394,7 +394,7 @@ def test_partial_revision_keeps_untouched_documents_on_their_original_date(tmp_p
     # 같은 버전 묶음을 다른 시행일로 다시 돌려도 이미 동결된 문서는 그대로다.
     assert publish_legal_v2.publish(
         out, settings=_settings(), effective_at=second, dry_run=False
-    ) == (0, 32)
+    ) == (0, 40)
     assert {doc.key: doc for doc in read_terms_dir(out)} == before
     assert all(doc.effective_at == first for doc in before.values())
 
@@ -446,7 +446,7 @@ def test_later_revision_leaves_an_already_retired_legacy_document_alone(tmp_path
 
     assert publish_legal_v2.publish(
         out, settings=_settings(), effective_at=second, dry_run=False
-    ) == (0, 32)
+    ) == (0, 40)
     assert parse_terms_file(out / "privacy.v1.md").retired_at == first
 
 
@@ -532,3 +532,50 @@ async def test_member_can_accept_published_hindi_terms(client, db):
     assert response.status_code == 200
     assert response.json()["consent"]["terms_locale"] == "hi-IN"
     assert response.json()["consent"]["terms_jurisdiction"] == "GLOBAL"
+
+
+def test_spanish_documents_preserve_keys_consent_and_provider_disclosures():
+    from app.legal.documents_es import build_spanish_documents
+    settings = _settings()
+    day = date(2026, 10, 15)
+    spanish = build_spanish_documents(settings, day)
+    english = build_english_documents(settings, day)
+    assert [(d.doc_key, d.version, d.consent_version, d.is_required) for d in spanish] == [
+        (d.doc_key, d.version, d.consent_version, d.is_required) for d in english
+    ]
+    assert {d.locale for d in spanish} == {"es-ES"}
+    assert {d.jurisdiction for d in spanish} == {"GLOBAL"}
+    policy = next(d.body for d in spanish if d.doc_key == "privacy_policy")
+    for provider in ("Google LLC", "OpenAI, L.L.C.", "Hanabi AI Inc.", "ClickHouse, Inc."):
+        assert provider in policy
+    assert settings.privacy_officer_email in policy
+    assert "15 de octubre de 2026" in next(d.body for d in spanish if d.doc_key == "terms_of_service")
+    for d in spanish:
+        assert settings.legal_company_name in d.body or d.doc_key in {"payment_third_party", "identity_privacy_consent"}
+        # 본문은 스페인어다 — 영어 원문 문장이 남지 않았는지 대표 문구로 본다.
+        assert "The Company" not in d.body and "Consent to" not in d.body
+
+
+def test_spanish_only_publication_preserves_existing_languages(tmp_path):
+    out = tmp_path / "terms"
+    _seed_legacy(out)
+    existing = out / "terms_of_service.en-US.GLOBAL.v3.md"
+    existing.write_text("existing publication", encoding="utf-8")
+    assert publish_legal_v2.publish(
+        out, settings=_settings(), effective_at=date(2026, 10, 15),
+        dry_run=False, locales=frozenset({"es-ES"}),
+    ) == (8, 0)
+    assert existing.read_text() == "existing publication"
+    assert len(list(out.glob("*.es-ES.GLOBAL.*.md"))) == 8
+
+
+def test_frozen_spanish_seed_files_match_the_builder():
+    """커밋한 스페인어 시드 파일이 지금 빌더와 같은 글자인지 본다(파일을 손으로 고치지 않았는지)."""
+    from app.legal.documents_es import build_spanish_documents
+    from scripts.seed import DEFAULT_TERMS_DIR
+    files = sorted(DEFAULT_TERMS_DIR.glob("*.es-ES.GLOBAL.*.md"))
+    assert len(files) == 8
+    for path in files:
+        seed = parse_terms_file(path)
+        assert seed.locale == "es-ES" and seed.effective_at == date(2026, 10, 15)
+        assert "15 de octubre de 2026" in seed.body or seed.doc_key not in {"terms_of_service", "privacy_policy", "payment_terms"}

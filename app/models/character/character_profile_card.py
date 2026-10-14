@@ -21,7 +21,7 @@ class CharacterProfileCard(Base):
     __tablename__ = "character_profile_card"
     __table_args__ = (
         UniqueConstraint("character_id", "locale", name="uq_character_profile_card"),
-        CheckConstraint("locale IN ('ko','en','ja','hi')", name="ck_character_profile_card_locale"),
+        CheckConstraint("locale IN ('ko','en','ja','hi','es')", name="ck_character_profile_card_locale"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)

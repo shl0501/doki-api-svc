@@ -6,7 +6,7 @@
 언어를 더할 때는 여기와 `member.preferred_locale` 의 CHECK 제약(마이그레이션)을 함께 고친다.
 """
 
-SUPPORTED_UI_LOCALES: tuple[str, ...] = ("ko-KR", "en-US", "ja-JP", "hi-IN")
+SUPPORTED_UI_LOCALES: tuple[str, ...] = ("ko-KR", "en-US", "ja-JP", "hi-IN", "es-ES")
 DEFAULT_UI_LOCALE = "ko-KR"
 #: 약관을 찾을 때 요청한 언어·법역의 문서가 없으면 돌아가는 법역.
 DEFAULT_JURISDICTION = "KR"

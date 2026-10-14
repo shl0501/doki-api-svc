@@ -25,6 +25,7 @@ from app.config import Settings, get_settings
 from app.legal.documents_en import build_english_documents
 from app.legal.documents_ja import build_japanese_documents
 from app.legal.documents_hi import build_hindi_documents
+from app.legal.documents_es import build_spanish_documents
 from app.legal.documents_v2 import LegalDocument, build_documents
 from scripts.seed import (
     DEFAULT_TERMS_DIR,
@@ -34,7 +35,7 @@ from scripts.seed import (
     render_terms_file,
 )
 
-LEGAL_DOCUMENT_LOCALES = ("ko-KR", "en-US", "ja-JP", "hi-IN")
+LEGAL_DOCUMENT_LOCALES = ("ko-KR", "en-US", "ja-JP", "hi-IN", "es-ES")
 LEGACY_PRIVACY_KEY = "privacy"
 #: 코드 기본값 그대로면 "이 값이 맞다" 는 확인 없이는 법적 문서에 박지 않는다.
 IDENTITY_FIELDS = (
@@ -72,6 +73,7 @@ def _render(settings: Settings, effective_at: date) -> tuple[LegalDocument, ...]
         *build_english_documents(settings, effective_at),
         *build_japanese_documents(settings, effective_at),
         *build_hindi_documents(settings, effective_at),
+        *build_spanish_documents(settings, effective_at),
     )
 
 
