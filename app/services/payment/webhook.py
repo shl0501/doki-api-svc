@@ -212,9 +212,9 @@ async def handle_webhook(
     if confirmation.applied:
         event.applied = True
         await db.commit()
-        logger.warning(
-            "payment %s 를 웹훅으로 확정했다 — 결제 결과를 놓쳤다는 뜻이다", payment_id
-        )
+        # 웹훅과 `/complete` 는 늘 거의 동시에 오고 어느 쪽이 이기든 정상이다(2026-10-13
+        # dev 실측 1ms 차). 경고가 아니라 어느 경로가 확정했는지의 기록이다.
+        logger.info("payment %s 를 웹훅이 먼저 확정했다", payment_id)
         return "applied"
     if confirmation.payment.status == PAYMENT_PAID:
         return "already-paid"
