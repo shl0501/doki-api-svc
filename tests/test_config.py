@@ -251,9 +251,32 @@ def test_payment_requires_commerce_disclosures_without_blocking_portone():
 
 
 def test_public_business_address_omits_unit_and_redacts_terms():
-    settings = Settings(debug=True, legal_address="서울특별시 테스트로 1, 2층 203호")
+    settings = Settings(debug=True, legal_address="서울특별시 테스트로 1, 2층 203호", legal_public_address="")
     assert settings.public_business_address == "서울특별시 테스트로 1"
     assert settings.redact_business_address("사업장 주소: 서울특별시 테스트로 1, 2층 203호") == "사업장 주소: 서울특별시 테스트로 1"
+
+
+def test_public_address_replaces_detailed_address_in_every_language():
+    settings = Settings(debug=True, legal_address="서울특별시 노원구 광운로15길 45, 2층 203호(월계동, 리치빌)")
+    assert settings.public_business_address == "서울특별시 노원구 월계동 500-17"
+    body = "\n".join(
+        [
+            "사업장 주소: 서울특별시 노원구 광운로15길 45, 2층 203호(월계동, 리치빌)",
+            "- Address: 서울특별시 노원구 광운로15길 45",
+            "- 所在地：서울특별시 노원구 광운로15길 45, 2층 203호(월계동, 리치빌)",
+            "- पता: 서울특별시 노원구 광운로15길 45",
+            "- Dirección: 서울특별시 노원구 광운로15길 45",
+            "- Email address: support@example.com",
+        ]
+    )
+    assert settings.redact_business_address(body).splitlines() == [
+        "사업장 주소: 서울특별시 노원구 월계동 500-17",
+        "- Address: 서울특별시 노원구 월계동 500-17",
+        "- 所在地：서울특별시 노원구 월계동 500-17",
+        "- पता: 서울특별시 노원구 월계동 500-17",
+        "- Dirección: 서울특별시 노원구 월계동 500-17",
+        "- Email address: support@example.com",
+    ]
 
 
 @pytest.mark.parametrize(

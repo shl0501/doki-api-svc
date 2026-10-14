@@ -112,6 +112,9 @@ class Settings(BaseSettings):
     legal_business_registration_number: str = "459-10-03154"
     legal_mail_order_registration_number: str = ""
     legal_address: str = "서울시 노원구 월계동 500-17"
+    # 화면·약관에 공개하는 사업장 주소. 층·호수 같은 상세 주소는 싣지 않는다.
+    # 비우면 legal_address 에서 층·호수를 떼어 쓴다(LEGAL_PUBLIC_ADDRESS 로 바꿀 수 있다).
+    legal_public_address: str = "서울특별시 노원구 월계동 500-17"
     legal_phone: str = ""
     legal_support_email: str = "owner@example.com"
     privacy_officer_name: str = "이상현"
@@ -613,25 +616,35 @@ class Settings(BaseSettings):
 
     @property
     def public_business_address(self) -> str:
-        """공개 화면에는 건물 단위 주소까지만 표시한다."""
+        """공개 화면에는 운영자가 정한 공개 주소(없으면 건물 단위 주소)까지만 표시한다."""
         import re
 
+        if self.legal_public_address.strip():
+            return self.legal_public_address.strip()
         address = self.legal_address.split(",", 1)[0].strip()
         return re.sub(r"\s+\d+(?:층|호)(?:\s.*)?$", "", address).strip()
 
     def redact_business_address(self, text: str) -> str:
-        """DB에 남아 있는 이전 사업장 상세 주소도 공개 응답에서 가린다."""
+        """DB·동결 약관에 남아 있는 이전 사업장 주소도 공개 응답에서는 공개 주소로 바꾼다."""
+        import re
+
+        public = self.public_business_address
         if self.legal_address.strip():
-            text = text.replace(self.legal_address, self.public_business_address)
+            text = text.replace(self.legal_address, public)
+        label_pattern = re.compile(
+            r"^(\s*(?:-\s*)?)(사업장 주소|사업장소재지|Address|Business address|所在地|事業所所在地|पता|व्यवसाय का पता"
+            r"|Dirección|Dirección comercial)(\s*[:：]\s*)(.+)$"
+        )
         lines = []
         for line in text.splitlines():
-            label, separator, value = line.partition(":")
-            if separator and label.strip() in {"사업장 주소", "사업장소재지", "Address", "所在地", "पता"}:
-                value = value.split(",", 1)[0]
-                import re
-
-                value = re.sub(r"\s+\d+(?:층|호)(?:\s.*)?$", "", value).strip()
-                line = f"{label}: {value}"
+            match = label_pattern.match(line)
+            if match:
+                prefix, label, separator, value = match.groups()
+                if public:
+                    value = public
+                else:
+                    value = re.sub(r"\s+\d+(?:층|호)(?:\s.*)?$", "", value.split(",", 1)[0]).strip()
+                line = f"{prefix}{label}{separator}{value}"
             lines.append(line)
         return "\n".join(lines)
 

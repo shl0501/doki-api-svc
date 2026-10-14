@@ -39,7 +39,7 @@ async def test_public_config_hides_address_unit_even_from_db_override(client, db
     await db.flush()
 
     payload = (await client.get("/api/v1/app/config")).json()
-    assert payload["company_info"] == "사업장 주소: 서울특별시 테스트로 1"
+    assert payload["company_info"] == "사업장 주소: 서울특별시 노원구 월계동 500-17"
 
 
 async def test_public_config_returns_only_public_rows(client):
