@@ -326,7 +326,10 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     # 계정 언어와 저작 콘텐츠 언어에 스페인어가 더해진다.
     spanish = _migration("141_locale_es.py")
     assert spanish["down_revision"] == call_aside["revision"]
-    assert _heads() == [spanish["revision"]]
+    # 특별행동 탭 이름에도 스페인어가 더해진다.
+    action_categories_es = _migration("142_action_categories_es.py")
+    assert action_categories_es["down_revision"] == spanish["revision"]
+    assert _heads() == [action_categories_es["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 
