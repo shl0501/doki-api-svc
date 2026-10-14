@@ -145,10 +145,7 @@ class Settings(BaseSettings):
     upstage_base_url: str = "https://api.upstage.ai/v1"
     openai_api_key: str | None = None
     openai_model: str = "gpt-5.4-mini"
-    #: 통화 받아쓰기. whisper-1 보다 한국어가 낫고 더 싸고 빠르다.
-    stt_model: str = "gpt-4o-mini-transcribe"
-    #: 발화가 10초 안쪽이라 넉넉하다. 이보다 오래 걸리면 자판으로 치는 편이 빠르다.
-    stt_timeout_seconds: float = 20.0
+    # 통화 받아쓰기(STT)는 여기 없다 — voice-svc 가 게이트웨이 소켓으로 한다(streaming-gateway decisions 13).
     openai_base_url: str = "https://api.openai.com/v1"
     #: OpenCode Zen. 통화 클립 선택을 jev 로 돌릴 때만 쓴다(CLIP_PICK_LLM_PROVIDER=opencode).
     opencode_api_key: str | None = None

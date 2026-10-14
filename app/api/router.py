@@ -32,7 +32,6 @@ from app.api.routes import (
     terms,
     trace,
     shorts,
-    speech,
     system,
 )
 from app.api.routes.characters import router as characters_router
@@ -47,7 +46,6 @@ api_router.include_router(explore_router)
 api_router.include_router(members.router)
 api_router.include_router(consent.router)
 api_router.include_router(terms.router)
-api_router.include_router(speech.router)
 api_router.include_router(system.router)
 api_router.include_router(push.router)
 api_router.include_router(morning_call.router)
