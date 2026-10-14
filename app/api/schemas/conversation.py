@@ -257,3 +257,25 @@ class SendMessageResponse(BaseModel):
     playback: PlaybackPlanItem | None = None
     # 이번 턴에 캐릭터가 보낸 사진. 없으면 null 이고 클라이언트는 표시를 스킵한다.
     photo: ChatPhoto | None = None
+
+class CallReactionRequest(BaseModel):
+    """통화 중 사용자 행동에 캐릭터가 먼저 반응해 달라는 요청. 관찰은 턴과 같은 v1 모양이다."""
+
+    observation: dict[str, Any] | None = None
+    tts_client_id: str | None = Field(default=None, min_length=1, max_length=128)
+
+    @field_validator("observation", mode="before")
+    @classmethod
+    def sanitize(cls, value: object) -> dict[str, Any] | None:
+        return sanitize_observation(value)
+
+
+class CallReactionResponse(BaseModel):
+    #: 캐릭터가 먼저 건넨 한마디. ttsClientId 를 보냈으면 같은 음성 회선으로 소리도 나간다.
+    dialogue: str
+    #: 반응한 행동(관찰 키).
+    key: str
+    #: 다음 발화의 `asides` 에 그대로 실어 보낼 서명 토큰. 10분 안에만 유효하다.
+    aside_token: str
+    #: 스테이지 통화에서 남은 먼저 반응 수. 여자친구 통화는 null.
+    remaining: int | None = None

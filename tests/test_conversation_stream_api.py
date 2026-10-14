@@ -3025,3 +3025,60 @@ async def test_stream_forwards_observation_without_touching_turn_ledger(
     stored = repr({c.name: getattr(turn, c.name) for c in ChatStreamTurn.__table__.columns})
     stored += repr([row.content for row in rows])
     assert "face." not in stored and "hand." not in stored
+
+
+@pytest.mark.asyncio
+async def test_stream_turn_carries_verified_asides_for_its_call(monkeypatch, maker):
+    """먼저 건넨 한마디의 서명 토큰은 같은 통화의 다음 발화에서만 관찰 asides 로 넘어간다."""
+    from app.services.conversation.call_aside import sign_aside
+
+    from app.models import MemberCharacter, VideoChatting
+
+    character = await _seed_member_and_character(maker)
+    async with maker() as session:
+        pair = MemberCharacter(member_id=42, character_id=character.id)
+        session.add(pair)
+        await session.flush()
+        session.add(VideoChatting(id=77, member_id=42, character_id=character.id,
+                                  member_character_id=pair.id, status="active"))
+        await session.commit()
+    _stub_ready_result(monkeypatch)
+    upstream = FakeUpstream([_accepted(), _output_ready(event_id=2)])
+
+    async def fake_ensure_run(*args):  # noqa: ARG001
+        return "run-1"
+
+    async def no_binding_wait(*args, **kwargs):  # noqa: ARG001
+        return False
+
+    monkeypatch.setattr(conversation_stream, "_needs_binding_wait", no_binding_wait)
+    monkeypatch.setattr(conversation_stream.chat_svc, "ensure_run_for_call", fake_ensure_run)
+    app, get_settings = _stream_app(
+        monkeypatch, upstream=upstream, capacity=StreamCapacity(limit=2), session_factory=maker
+    )
+    payload = {
+        "message": "응 하트야",
+        "client_message_id": "client-aside",
+        "asides": [
+            sign_aside(call_id=77, key="hand.finger_heart", text="어? 하트?"),
+            sign_aside(call_id=78, key="hand.wave", text="다른 통화"),
+            "forged.token",
+        ],
+    }
+    try:
+        response = await _request(
+            app, "POST", "/api/v1/conversations/luna/messages:stream", json=payload
+        )
+    finally:
+        get_settings.cache_clear()
+
+    assert response.status_code == 200, response.text
+    forwarded = upstream.message_calls[0]["observation"]
+    assert forwarded["camera"] == "off" and forwarded["items"] == []
+    assert [(a["key"], a["text"]) for a in forwarded["asides"]] == [("hand.finger_heart", "어? 하트?")]
+    async with maker() as session:
+        turn = await session.scalar(
+            select(ChatStreamTurn).where(ChatStreamTurn.client_message_id == "client-aside")
+        )
+    stored = repr({c.name: getattr(turn, c.name) for c in ChatStreamTurn.__table__.columns})
+    assert "하트" not in stored.replace("응 하트야", "")

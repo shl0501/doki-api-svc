@@ -10,6 +10,8 @@ from app.api.schemas.conversation import (
     ConversationPreferences,
     ConversationPreferencesUpdate,
     CallDetailResponse,
+    CallReactionRequest,
+    CallReactionResponse,
     CallResponse,
     CallSession,
     CallSessionMessage,
@@ -46,6 +48,7 @@ from app.services.conversation.service import (
     read_call_detail,
 )
 from app.services.conversation.timeline import logical_time
+from app.services.conversation.call_aside import AsideRejected, react
 from app.services.character_chat.service import send_message
 from app.api.content_access import require_character, require_character_ref
 from app.services.content_access import viewer_sees_adult
@@ -392,4 +395,34 @@ async def send_conversation_message(
             if result.photo
             else None
         ),
+    )
+
+@router.post("/calls/{call_id}/reaction", response_model=CallReactionResponse)
+async def call_reaction(
+    call_id: int,
+    body: CallReactionRequest,
+    db: AsyncSession = Depends(get_db),
+    member_id: int = Depends(get_required_member_id),
+):
+    """사용자 행동을 보고 캐릭터가 먼저 건네는 한마디. 턴을 쓰지 않는다.
+
+    거절 코드: 404 REACTION_DISABLED·CALL_NOT_FOUND, 409 CALL_NOT_ACTIVE·REACTION_NOT_NOW
+    (진행 중 턴), 422 NO_REACTABLE_ACTION, 429 REACTION_TOO_SOON·REACTION_LIMIT_REACHED,
+    502 CHAT_STREAM_UNAVAILABLE. 앱은 거절을 사용자에게 보여 주지 않고 조용히 넘긴다.
+    """
+    try:
+        result = await react(
+            db,
+            member_id=member_id,
+            call_id=call_id,
+            observation=body.observation,
+            tts_client_id=body.tts_client_id,
+        )
+    except AsideRejected as exc:
+        raise HTTPException(status_code=exc.status_code, detail={"code": exc.code}) from None
+    return CallReactionResponse(
+        dialogue=result.dialogue,
+        key=result.key,
+        aside_token=result.token,
+        remaining=result.remaining,
     )

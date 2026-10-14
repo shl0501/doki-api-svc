@@ -80,6 +80,12 @@ class VideoChatting(Base):
     #: requested|active|ended|declined — `VideoChattingStatus` 참고. NOT NULL 이라
     #: 통화 행을 만드는 코드는 상태를 반드시 지정해야 한다.
     status: Mapped[str] = mapped_column(String(20), nullable=False)
+    #: 캐릭터가 사용자 행동을 보고 먼저 건넨 한마디 수와 마지막 시각(`call_aside`).
+    #: 무엇을 보고 무슨 말을 했는지는 남기지 않는다 — 간격·횟수 제한만 센다.
+    aside_count: Mapped[int] = mapped_column(
+        SmallInteger, nullable=False, default=0, server_default="0"
+    )
+    aside_last_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
 
     member_character: Mapped["MemberCharacter"] = relationship(back_populates="video_chattings")
     character: Mapped["Character"] = relationship(back_populates="video_chattings")

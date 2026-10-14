@@ -364,6 +364,10 @@ async def dropped_runtime(pg_schema, monkeypatch):
         _migrate(connection, DROP_REVISION)
         assert connection.exec_driver_sql("SELECT version_num FROM alembic_version").scalar() == DROP_REVISION
         connection.commit()
+    with engine.connect() as connection:
+        # 런타임은 지금 ORM 으로 돈다 — 뒤 마이그레이션이 더한 컬럼(140 video_chatting.aside_*)까지 올린다.
+        _migrate(connection, "heads")
+        connection.commit()
     settings = get_settings()
     for name, value in (
         ("tts_enabled", False), ("clip_pick_enabled", False),

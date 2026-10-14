@@ -18,6 +18,10 @@ class ChatStreamRequest(BaseModel):
     #: chat-svc 로 넘기기만 한다. 같은 client_message_id 의 재시도가 다른 관찰을 실어도
     #: 같은 턴이다 — 그래서 fingerprint 에 들어가면 안 된다.
     observation: dict[str, Any] | None = None
+    #: 캐릭터가 이 발화 전에 먼저 건넨 한마디의 서명 토큰(`POST /calls/{id}/reaction` 응답).
+    #: 서버가 검증해 관찰의 `asides` 로 chat-svc 에 넘긴다 — 다음 답이 그 말을 안다.
+    #: 관찰처럼 원장·fingerprint·로그에 넣지 않는다. 틀린 토큰은 버리고 턴은 그대로 간다.
+    asides: list[str] | None = Field(default=None, max_length=3)
 
     @field_validator("message", "client_message_id", "tts_client_id", mode="before")
     @classmethod
@@ -25,6 +29,13 @@ class ChatStreamRequest(BaseModel):
         if isinstance(value, str):
             return value.strip()
         return value
+
+    @field_validator("asides", mode="before")
+    @classmethod
+    def keep_token_strings(cls, value: object) -> list[str] | None:
+        if not isinstance(value, list):
+            return None
+        return [item for item in value if isinstance(item, str) and 0 < len(item) <= 2048][:3]
 
     @field_validator("observation", mode="before")
     @classmethod

@@ -19,6 +19,7 @@ from app.config import get_settings
 from app.db.session import AsyncSessionLocal
 from app.services.character import chat_svc
 from app.services.character.voice_lookup import VoiceLanguageUnavailable
+from app.services.conversation.call_aside import verified_asides, with_asides
 from app.services.common import admission_phases
 from app.services.common import command_stages
 from app.services.chat_stream.capacity import (
@@ -1158,7 +1159,11 @@ async def stream_message(
                         tts_client_id=body.tts_client_id,
                         target_attempt=_target_attempt(binding),
                         # 원장(user_message·fingerprint)에는 들어가지 않고 여기서만 쓰인다.
-                        observation=body.observation,
+                        # 먼저 건넨 한마디(서명 토큰)는 검증해 관찰의 asides 로 얹는다.
+                        observation=with_asides(
+                            body.observation,
+                            verified_asides(body.asides, call_id=binding.video_chatting_id),
+                        ),
                     )
         except ChatStreamUnavailable:
             await stream_lease.aclose()

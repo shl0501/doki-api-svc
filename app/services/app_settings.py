@@ -340,6 +340,48 @@ def _code_set(*, length: int) -> Callable[[str], frozenset[str]]:
     return parse
 
 
+def _word_set(raw: str) -> frozenset[str]:
+    """쉼표로 구분한 관찰 키(`hand.finger_heart` 꼴). 빈 문자열은 빈 집합이다."""
+    values = frozenset(part.strip() for part in raw.split(",") if part.strip())
+    for value in values:
+        if not all(ch.isalnum() or ch in "._" for ch in value) or "." not in value:
+            raise ValueError(f"invalid observation key: {value!r}")
+    return values
+
+
+# ---- 캐릭터가 먼저 건네는 한마디(2026-10-14, 마이그레이션 140). `services.conversation.call_aside`.
+CALL_REACTION_ENABLED = AppSetting(
+    "call.reaction.enabled",
+    _flag,
+    is_public=True,
+    description="통화 중 사용자 행동을 보고 캐릭터가 먼저 한마디 건네는 기능을 켠다",
+)
+CALL_REACTION_KEYS = AppSetting(
+    "call.reaction.keys",
+    _word_set,
+    is_public=True,
+    description="캐릭터가 먼저 반응하는 행동(관찰 키, 쉼표 구분). 대화 중 저절로 나오는 표정은 넣지 않는다",
+)
+CALL_REACTION_MIN_INTERVAL = AppSetting(
+    "call.reaction.min_interval_seconds",
+    _integer(minimum=5),
+    is_public=True,
+    description="먼저 건넨 한마디 사이 최소 간격(초). 여자친구·스테이지 공통",
+)
+CALL_REACTION_STAGE_MAX = AppSetting(
+    "call.reaction.stage_max",
+    _integer(minimum=0),
+    is_public=True,
+    description="턴 제한이 있는 스테이지 통화 한 판에서 먼저 건넬 수 있는 수. 여자친구 통화는 세지 않는다",
+)
+CALL_REACTION_QUIET = AppSetting(
+    "call.reaction.quiet_seconds",
+    _integer(minimum=0),
+    is_public=True,
+    description="앱이 반응을 요청하기 전에 기다리는 조용한 시간(초). 말하는 중·답 받는 중이면 요청하지 않는다",
+)
+
+
 # ---- 해외 성인 콘텐츠 자기 신고(2026-10-07, 마이그레이션 119). 국내(KR)는 본인인증만 본다.
 ADULT_OVERSEAS_SELF_DECLARE_ENABLED = AppSetting(
     "adult.overseas_self_declare_enabled",
@@ -464,6 +506,11 @@ ALL_SETTINGS: tuple[AppSetting, ...] = (
     WEB_DAILY_FREE_PHOTO_UNLOCKS,
     WEB_DAILY_FREE_SPECIAL_CLIPS,
     WEB_DAILY_CALL_REPLIES,
+    CALL_REACTION_ENABLED,
+    CALL_REACTION_KEYS,
+    CALL_REACTION_MIN_INTERVAL,
+    CALL_REACTION_STAGE_MAX,
+    CALL_REACTION_QUIET,
 )
 
 _rows: dict[str, str] = {}

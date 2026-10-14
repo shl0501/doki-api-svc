@@ -320,7 +320,10 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     assert account_locale["down_revision"] == app_hidden["revision"]
     cafe_character = _migration("139_register_jung_daon.py")
     assert cafe_character["down_revision"] == account_locale["revision"]
-    assert _heads() == [cafe_character["revision"]]
+    # 캐릭터가 먼저 건네는 한마디의 횟수·간격 컬럼과 설정이 그 뒤를 잇는다.
+    call_aside = _migration("140_call_aside.py")
+    assert call_aside["down_revision"] == cafe_character["revision"]
+    assert _heads() == [call_aside["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

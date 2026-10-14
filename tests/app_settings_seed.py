@@ -54,6 +54,14 @@ TEST_VALUES: dict[str, str] = {
     "web.daily_free_photo_unlocks": "30",
     "web.daily_free_special_clips": "30",
     "web.daily_call_replies": "100",
+    # 마이그레이션 140 과 같은 값.
+    "call.reaction.enabled": "true",
+    "call.reaction.keys": (
+        "hand.finger_heart,hands.heart,hand.wave,eyes.wink,hand.v_sign,hand.thumbs_up"
+    ),
+    "call.reaction.min_interval_seconds": "30",
+    "call.reaction.stage_max": "2",
+    "call.reaction.quiet_seconds": "2",
 }
 
 
