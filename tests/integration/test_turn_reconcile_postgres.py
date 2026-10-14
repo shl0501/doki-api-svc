@@ -25,10 +25,12 @@ async def test_sweep_deadline_drains_postgres_statement_before_reclaim(
     from tests.test_chat_stream_reconcile_schedule import ready
 
     turn_id, _ = await bind_run(pg_factory)
-    monkeypatch.setattr(get_settings(), "call_finalization_db_timeout_seconds", 0.2)
-    monkeypatch.setattr(get_settings(), "db_cleanup_timeout_seconds", 0.04)
-    monkeypatch.setattr(schedule, "execution_seconds", lambda: 0.06)
-    monkeypatch.setattr(schedule, "SWEEP_SCHEDULING_MARGIN_SECONDS", 0.03)
+    # 순서만 지키면 된다: 작업 마감(0.3) < DB 문장(0.7) < DB 제한(1.0), 점유는 1.85초.
+    # 예전 값(0.06·0.14·0.2, 점유 0.37초)은 바쁜 CI 에서 두 번째 확인이 점유가 풀린 뒤에 닿아 실패했다.
+    monkeypatch.setattr(get_settings(), "call_finalization_db_timeout_seconds", 1.0)
+    monkeypatch.setattr(get_settings(), "db_cleanup_timeout_seconds", 0.2)
+    monkeypatch.setattr(schedule, "execution_seconds", lambda: 0.3)
+    monkeypatch.setattr(schedule, "SWEEP_SCHEDULING_MARGIN_SECONDS", 0.15)
     entered, drained = asyncio.Event(), asyncio.Event()
     after_cancel = []
     real_persist = retrieval.persist_terminal_attempt
@@ -37,7 +39,7 @@ async def test_sweep_deadline_drains_postgres_statement_before_reclaim(
         async with factory() as db:
             entered.set()
             try:
-                await db.execute(text("SELECT pg_sleep(0.14)"))
+                await db.execute(text("SELECT pg_sleep(0.7)"))
             finally:
                 drained.set()
             after_cancel.append("must not continue after DB drain")
@@ -58,7 +60,7 @@ async def test_sweep_deadline_drains_postgres_statement_before_reclaim(
     assert drained.is_set() and not after_cancel
     assert not await schedule.claim(pg_factory, filters, targeted=True)
     monkeypatch.setattr(retrieval, "persist_terminal_attempt", real_persist)
-    # The 60 ms fault window above proves cancellation and lease exclusion.
+    # The 300 ms fault window above proves cancellation and lease exclusion.
     # Healthy recovery needs a separate finite budget, not that injected deadline.
     monkeypatch.setattr(schedule, "execution_seconds", lambda: 1.0)
     # What this pins is an order, not a duration: the cancelled owner drained its

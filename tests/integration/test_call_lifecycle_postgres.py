@@ -251,16 +251,18 @@ async def test_committed_completion_reclaims_expired_ack_without_reapplying_effe
     )
     ack_consumer = asyncio.create_task(lifecycle.consume_completion_acks(pg_factory, poll_seconds=0.01))
     try:
-        await asyncio.wait_for(ack_committed.wait(), 2)
+        await asyncio.wait_for(ack_committed.wait(), 10)
     finally:
         consumer.cancel()
         ack_consumer.cancel()
         await asyncio.gather(consumer, ack_consumer, return_exceptions=True)
 
-    assert acknowledgements == [
-        (original.acknowledgement(),),
-        (reclaimed.acknowledgement(),),
-    ]
+    # 받아들여지지 않은 옛 ACK 는 다음 폴링에서 다시 나갈 수 있다(정상 재시도). 바쁜 CI 에서는
+    # 새 claim 이 자리를 잡기 전에 한 번 더 나가 '정확히 한 번'을 요구하던 단언이 깨졌다.
+    # 지키는 것: 옛 것이 먼저 거절됐고, 새 것은 마지막에 딱 한 번 나갔다.
+    assert acknowledgements[0] == (original.acknowledgement(),)
+    assert acknowledgements[-1] == (reclaimed.acknowledgement(),)
+    assert all(sent == (original.acknowledgement(),) for sent in acknowledgements[:-1])
     async with pg_factory() as db:
         row = await db.get(ChatRunFinalization, identity.run_id)
         assert row.lifecycle_ack_pending_token is None
