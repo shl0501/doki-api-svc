@@ -1122,12 +1122,13 @@ async def test_mixed_runs_and_http_waiters_share_fixed_execution_max(db_session_
     runner.start()
     runner.start()  # Repeated start never constructs another pool.
     waiters = [asyncio.create_task(w.wait_for_call_end(db_session_factory,
-        member_id=identity.member_id, call_id=call_id, timeout_seconds=3)) for _ in range(3)]
+        member_id=identity.member_id, call_id=call_id, timeout_seconds=15)) for _ in range(3)]
     waiters += [asyncio.create_task(w.wait_for_pair(db_session_factory,
-        member_id=identity.member_id, character_id=identity.character_id, timeout_seconds=3)) for _ in range(3)]
+        member_id=identity.member_id, character_id=identity.character_id, timeout_seconds=15)) for _ in range(3)]
     try:
-        await asyncio.wait_for(entered.get(), 1)
-        await asyncio.wait_for(entered.get(), 1)
+        # 상한일 뿐이다 — 빠른 기계는 바로 지나간다. 1초는 바쁜 CI 에서 모자랐다.
+        await asyncio.wait_for(entered.get(), 10)
+        await asyncio.wait_for(entered.get(), 10)
         await asyncio.sleep(0.05)
         assert entered.empty() and maximum == 2
         release.set()
@@ -1275,7 +1276,9 @@ async def _due(factory, run_id):
 
     async with factory() as db:
         row = await db.get(ChatRunFinalization, run_id)
-        row.available_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+        # 하루 전으로 둔다. 시계를 고정한 시험(w.now 를 시작 시각으로 묶음)에서 1초 전으로 두면
+        # 느린 CI 에서 시험 진행이 1초를 넘는 순간 고정 시계보다 늦어져 '아직 때가 아님'이 됐다.
+        row.available_at = datetime.now(timezone.utc) - timedelta(days=1)
         await db.commit()
 
 
