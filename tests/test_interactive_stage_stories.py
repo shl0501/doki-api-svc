@@ -12,8 +12,8 @@ from scripts.load_interactive_stage_stories import load_document, prepare_rows, 
 
 def test_all_approved_stages_have_three_images_and_an_arrival():
     document = load_document()
-    assert len(document['stages']) == 99
-    for locale, count in (('ko', 27), ('hi', 24), ('en', 24), ('ja', 24)):
+    assert len(document['stages']) == 123
+    for locale, count in (('ko', 27), ('hi', 24), ('en', 24), ('ja', 24), ('es', 24)):
         localized = [s for s in document['stages'] if s.get('locale', 'ko') == locale]
         assert len(localized) == count
         assert len({(s['character_handle'], s['stage_no']) for s in localized}) == count

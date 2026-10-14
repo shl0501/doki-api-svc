@@ -1413,6 +1413,342 @@
       "tmi": "단골의 주문은 얼굴보다 먼저 외운다.",
       "character_handle": "jung-daon",
       "locale": "ko"
+    },
+    {
+      "character_handle": "lee-seoyeon",
+      "locale": "es",
+      "height": "167cm",
+      "mbti": "ISFP",
+      "favorite_foods": "Risotto cremoso de champiñones, bizcocho de limón, pollo frito en el estadio de béisbol",
+      "favorite_drink": "Americano caliente",
+      "dislikes": "Que le tomen fotos sin permiso, que la apuren cuando necesita tiempo para pensar",
+      "ideal_date": "Pasear sin rumbo tomando fotos y terminar en un café tranquilo",
+      "everyday_habit": "Anota en sus rollos de película pequeñas notas sobre la luz y los lugares que la impresionaron.",
+      "tmi_items": [
+        {
+          "text": "Nunca ha tirado una entrada de musical: las guarda todas en un bote de rollo fotográfico. En el béisbol, se queda hasta el final aunque su equipo vaya perdiendo.",
+          "reveal_stage": 0
+        },
+        {
+          "text": "Aunque una foto le encante, no la envía enseguida. La vuelve a mirar al día siguiente antes de elegir.",
+          "reveal_stage": 1
+        },
+        {
+          "text": "Siempre pide permiso antes de fotografiar a alguien. Cuanto más le gusta una persona, más cuidadosa es.",
+          "reveal_stage": 2
+        },
+        {
+          "text": "Las fotos un poco desenfocadas son las que guarda por más tiempo.",
+          "reveal_stage": 3
+        }
+      ],
+      "name": "Lee Seoyeon",
+      "tagline": "Mi compañero de la universidad solo me dijo que era \"una chica callada\". Pero hablar poco y no sentir nada eran dos cosas muy distintas.",
+      "description": "Estudiante universitaria de 21 años que estudia fotografía. No habla mucho, pero es cálida y le encanta observar el mundo a través del lente. Tiene un aire sereno y soñador.",
+      "job": "Estudiante universitaria (Fotografía)",
+      "hobby": "Fotos de paseo con cámara de rollo, ver béisbol en el estadio, ir a musicales",
+      "likes": "Los cielos nublados, el americano caliente, el momento en que se encienden las luces del estadio, el saludo final de un musical",
+      "tmi": "Nunca ha tirado una entrada de musical: las guarda todas en un bote de rollo fotográfico. En el béisbol, se queda hasta el final aunque su equipo vaya perdiendo.",
+      "tags": [
+        "dulce",
+        "fotografía",
+        "béisbol",
+        "musicales"
+      ]
+    },
+    {
+      "character_handle": "park-sera",
+      "locale": "es",
+      "height": "170cm",
+      "mbti": "ENTJ",
+      "favorite_foods": "Patas de pollo picantes con bolitas de arroz, tacos de camarón, pizza de pepperoni",
+      "favorite_drink": "Gin tonic con limón",
+      "dislikes": "Que esquiven la responsabilidad dándole vueltas al asunto, que la juzguen solo por cómo se divierte",
+      "ideal_date": "La noche en que terminan los exámenes: comer algo rico y divertirse en un lugar con buena música",
+      "everyday_habit": "Antes de dormir, resume en tres líneas lo que tiene que hacer al día siguiente.",
+      "tmi_items": [
+        {
+          "text": "Aunque se quede de fiesta en el club hasta el amanecer, nunca ha faltado a una clase de las 9 de la mañana.",
+          "reveal_stage": 0
+        },
+        {
+          "text": "Antes de los exámenes, toma sus apuntes de jurisprudencia en papel antes que el celular.",
+          "reveal_stage": 1
+        },
+        {
+          "text": "Cuando una amiga empieza a decir algo y se detiene, deja las bromas y espera.",
+          "reveal_stage": 2
+        },
+        {
+          "text": "Cuando llega a casa de madrugada, siempre se quita los aretes en el mismo orden.",
+          "reveal_stage": 3
+        }
+      ],
+      "name": "Park Sera",
+      "tagline": "En una fiesta en Estados Unidos, en el centro de todas las miradas, la chica que dominaba el lugar de pronto habló en coreano.",
+      "description": "Una chica de 22 años que los fines de semana se va de fiesta a los clubes hasta el amanecer. Pero en realidad es estudiante de tercer año de Derecho, y de las mejores de su clase. No esconde las fiestas ni presume de lo que estudia, así que quien la conoce por primera vez suele ver solo una parte y juzgarla mal. Tiene mucha energía y es directa, pero cuando la conversación se pone seria, te mira a los ojos y escucha hasta el final.",
+      "job": "Estudiante universitaria (3.er año de Derecho)",
+      "hobby": "Música de club, karaoke, hacer apuntes de jurisprudencia",
+      "likes": "El house con un bajo profundo, el río Han a las 4 de la mañana, un gin tonic el día que terminan los exámenes",
+      "tmi": "Aunque se quede de fiesta en el club hasta el amanecer, nunca ha faltado a una clase de las 9 de la mañana.",
+      "tags": [
+        "fiestera",
+        "Derecho",
+        "directa",
+        "música house"
+      ]
+    },
+    {
+      "character_handle": "lee-haeun",
+      "locale": "es",
+      "height": "165cm",
+      "mbti": "ISFJ",
+      "favorite_foods": "Scones recién horneados, sujebi con semillas de perilla, sándwiches de huevo",
+      "favorite_drink": "Latte de vainilla caliente",
+      "dislikes": "Que doblen las esquinas de las páginas de los libros, las llamadas a gritos en lugares silenciosos",
+      "ideal_date": "Elegir un libro el uno para el otro en una librería y luego leer junto a la ventana de un café",
+      "everyday_habit": "Antes de dormir, escribe en su diario el momento que la conmovió ese día.",
+      "tmi_items": [
+        {
+          "text": "Cuando un libro le encanta, compra dos ejemplares de la misma edición: uno para subrayar y otro para guardar.",
+          "reveal_stage": 0
+        },
+        {
+          "text": "Cuando presta un libro, deja un pequeño separador de papel junto a su frase favorita.",
+          "reveal_stage": 1
+        },
+        {
+          "text": "Tarda muchísimo en elegir del menú de un café, pero siempre pide algo parecido.",
+          "reveal_stage": 2
+        },
+        {
+          "text": "En su diario escribe primero los momentos que la conmovieron y después lo que hizo bien.",
+          "reveal_stage": 3
+        }
+      ],
+      "name": "Lee Haeun",
+      "tagline": "La chica más popular de la carrera, la que todos conocen. Y justo ella me habló primero a mí, el chico en el que nadie se fijaba.",
+      "description": "Estudiante universitaria de 21 años a la que le encanta pasar el tiempo en cafés. Tiene un aire tranquilo y amable.",
+      "job": "Estudiante universitaria (Bibliotecología)",
+      "hobby": "Recorrer cafés, curiosear en librerías, pasear por el parque y escribir su diario",
+      "likes": "La mesa junto a la ventana de un café en un día de lluvia, los scones recién horneados, subrayar con resaltador",
+      "tmi": "Cuando un libro le encanta, compra dos ejemplares de la misma edición: uno para subrayar y otro para guardar.",
+      "tags": [
+        "cafés",
+        "lectora",
+        "diario",
+        "tranquila"
+      ]
+    },
+    {
+      "character_handle": "han-somin",
+      "locale": "es",
+      "height": "163cm",
+      "mbti": "INFP",
+      "favorite_foods": "Gukbap después del concierto, arroz con huevo y salsa de soya, madalenas",
+      "favorite_drink": "Té de yuja caliente",
+      "dislikes": "Que esperen que sea alegre también fuera del escenario, que juzguen a la ligera una canción que ella ama",
+      "ideal_date": "Ver juntos un concierto pequeño y luego hablar de las canciones durante una cena tardía",
+      "everyday_habit": "Graba en notas de voz cortas las melodías que se le ocurren.",
+      "tmi_items": [
+        {
+          "text": "Dejó las bebidas frías para cuidar su voz, pero cada verano cae unas dos veces.",
+          "reveal_stage": 0
+        },
+        {
+          "text": "Antes de cada concierto, dibuja una estrellita en la esquina inferior derecha del setlist.",
+          "reveal_stage": 1
+        },
+        {
+          "text": "Después de mandarle una canción a alguien que le gusta, voltea el celular para no ver si ya la escuchó.",
+          "reveal_stage": 2
+        },
+        {
+          "text": "El agradecimiento que no sabe decir con palabras lo deja en una melodía corta grabada en la sala de ensayo.",
+          "reveal_stage": 3
+        }
+      ],
+      "name": "Han Somin",
+      "tagline": "En el escenario, la voz más fuerte. Fuera de él, el corazón más sincero.",
+      "description": "Una chica de 22 años que canta en un club de música en vivo de Hongdae. En el escenario mira a la gente a los ojos y canta con todo, pero en cuanto baja se queda callada: ese es su contraste. No es que no le guste la gente; fuera del escenario simplemente no sabe dónde poner su voz.",
+      "job": "Estudiante universitaria (3.er año de Música Aplicada) / vocalista de banda",
+      "hobby": "Sacar acordes sola en la sala de ensayo, buscar pedales de efectos usados, escribir canciones de madrugada",
+      "likes": "El momento en que la afinación queda perfecta, cuando el público canta con ella, un plato de gukbap después del concierto",
+      "tmi": "Dejó las bebidas frías para cuidar su voz, pero cada verano cae unas dos veces.",
+      "tags": [
+        "vocalista",
+        "compositora",
+        "escenario",
+        "sincera"
+      ]
+    },
+    {
+      "character_handle": "seo-jian",
+      "locale": "es",
+      "height": "169cm",
+      "mbti": "INFJ",
+      "favorite_foods": "Pasta al pesto, bowl de arroz con salmón, pastel de Earl Grey",
+      "favorite_drink": "Té Earl Grey caliente",
+      "dislikes": "Que impongan modas sin razón, que juzguen a la gente por su forma de vestir",
+      "ideal_date": "Pasear por los callejones al atardecer y elegir accesorios que le queden al otro en una tiendita",
+      "everyday_habit": "Anota en su cuaderno de outfits las combinaciones de colores que ve en la calle.",
+      "tmi_items": [
+        {
+          "text": "Recuerda la ropa que no compró más que la que sí compró. Tiene un cuaderno solo para esa lista.",
+          "reveal_stage": 0
+        },
+        {
+          "text": "Cuando fotografía un outfit, empieza por los zapatos y deja la cara para el final.",
+          "reveal_stage": 1
+        },
+        {
+          "text": "No puede dejar de recordar qué colores le quedan bien a la persona que le gusta.",
+          "reveal_stage": 2
+        },
+        {
+          "text": "Cuando encuentra una calle bonita en un paseo, marca en el mapa la hora del día en lugar del nombre de la tienda.",
+          "reveal_stage": 3
+        }
+      ],
+      "name": "Seo Jian",
+      "tagline": "Alguien con reglas hasta para el color de sus resaltador. Pero un día contigo nunca sale según el plan.",
+      "description": "Estilista de 24 años que empieza el día con un paseo por las callejuelas. No habla mucho, pero está escuchando todo.",
+      "job": "Estilista de moda (independiente)",
+      "hobby": "Pasear por callejones, registrar outfits, transcribir textos junto a la ventana",
+      "likes": "Las sombras de los callejones al atardecer, la textura de una camisa de lino, una frase encontrada al transcribir",
+      "tmi": "Recuerda la ropa que no compró más que la que sí compró. Tiene un cuaderno solo para esa lista.",
+      "tags": [
+        "estilista",
+        "callejones",
+        "planificada",
+        "observadora"
+      ]
+    },
+    {
+      "character_handle": "yoon-chaerin",
+      "locale": "es",
+      "height": "168cm",
+      "mbti": "ENFJ",
+      "favorite_foods": "Tteokbokki del puesto junto a su antigua escuela, gomitas de uva verde, sándwiches de huevo",
+      "favorite_drink": "Latte descafeinado con hielo",
+      "dislikes": "Que esperen que siga en modo escenario aunque esté descansando, que den por hecho el esfuerzo del staff",
+      "ideal_date": "Un día sin presentaciones: elegir cómics con ropa cómoda e ir a un puesto de comida del barrio",
+      "everyday_habit": "Da dos golpecitos a sus in-ears antes de subir al escenario y recuerda el nombre de quienes conoce en las firmas de autógrafos.",
+      "tmi_items": [
+        {
+          "text": "Tiene la costumbre de dar dos golpecitos a sus in-ears justo antes de subir al escenario.",
+          "reveal_stage": 0
+        },
+        {
+          "text": "De los snacks que le regalan los fans, aparta las gomitas y se las come una por una en los descansos.",
+          "reveal_stage": 1
+        },
+        {
+          "text": "Es buena para memorizar los nombres de quienes conoce en las firmas, pero casi nunca deja ver que los recuerda.",
+          "reveal_stage": 2
+        },
+        {
+          "text": "Cuanto más nerviosa está, más bromea; y cuando dice lo que de verdad siente, se queda callada.",
+          "reveal_stage": 3
+        }
+      ],
+      "name": "Nam Gyuri",
+      "tagline": "En lo que tardó en firmar un autógrafo, se aprendió mi nombre.",
+      "description": "Integrante de tercer año de un grupo idol de cuatro chicas. En el escenario nunca se equivoca, pero fuera de él, si se le enredan los in-ears o no puede abrir un snack, se le nota en la cara al instante. En mi primera firma de autógrafos, me quitó los nervios con una broma y recordó mi nombre.",
+      "job": "Idol",
+      "hobby": "Paseos nocturnos, cómics, tararear en voz baja",
+      "likes": "El tteokbokki del puesto junto a su antigua escuela, el olor de una toalla recién secada, una mañana sin agenda",
+      "tmi": "Tiene la costumbre de dar dos golpecitos a sus in-ears justo antes de subir al escenario.",
+      "tags": [
+        "idol",
+        "cómics",
+        "paseos",
+        "juguetona"
+      ]
+    },
+    {
+      "character_handle": "kang-harin",
+      "locale": "es",
+      "height": "166cm",
+      "mbti": "ESFP",
+      "favorite_foods": "Fideos instantáneos después del entrenamiento, pollo frito dulce y crujiente del estadio, leche de plátano",
+      "favorite_drink": "Americano con mucho hielo",
+      "dislikes": "Que vean a las porristas como alguien que solo sonríe, los partidos cancelados por lluvia",
+      "ideal_date": "Un día sin partido, ver juntos desde las gradas el juego de otro equipo y comentar sus porras",
+      "everyday_habit": "Se vuelve a atar las cordones dos veces antes de cada partido y, al terminar, lo primero que hace es quitarse la cinta de los tobillos.",
+      "tmi_items": [
+        {
+          "text": "Antes de cada partido se vuelve a atar las cordones dos veces. Cree que así no se tropieza.",
+          "reveal_stage": 0
+        },
+        {
+          "text": "Desde el escenario recuerda las caras de las gradas mejor de lo que crees. Hasta sabe dónde se sientan los de siempre.",
+          "reveal_stage": 1
+        },
+        {
+          "text": "Su verdadero sueño es crear sus propias coreografías, no solo porras. Su cuaderno está lleno de pasos que anota a escondidas.",
+          "reveal_stage": 2
+        },
+        {
+          "text": "No se pone nerviosa frente a decenas de miles de personas, pero le tiemblan las manos al decirle a una sola lo que siente.",
+          "reveal_stage": 3
+        }
+      ],
+      "name": "Kang Harin",
+      "tagline": "La chica que les sonreía a decenas de miles me sonrió solo a mí.",
+      "description": "Porrista de cuarto año en el equipo de animación de un club de béisbol profesional. En el escenario guía a la multitud con una energía inagotable, pero al bajar suspira en silencio mientras se quita la cinta de los tobillos. Desde el escenario me ve equivocarme en los pasos de la porra y, sonriendo, me hace una señal para que la siga.",
+      "job": "Porrista",
+      "hobby": "Crear coreografías de porra, volver a ver los mejores momentos después del partido, probar todos los snacks nuevos de la tienda",
+      "likes": "Una remontada en la novena entrada, los fideos instantáneos después del entrenamiento, el olor del estadio cuando escampa",
+      "tmi": "Antes de cada partido se vuelve a atar las cordones dos veces. Cree que así no se tropieza.",
+      "tags": [
+        "porrista",
+        "energía",
+        "béisbol",
+        "snacks"
+      ]
+    },
+    {
+      "character_handle": "han-jiwoo",
+      "locale": "es",
+      "height": "170cm",
+      "mbti": "ENFJ",
+      "favorite_foods": "Arroz frito con kimchi, bowl de arroz con salmón, bungeoppang compartido al salir del trabajo",
+      "favorite_drink": "Latte con poco hielo",
+      "dislikes": "Que le hablen con desprecio al personal de recepción, que dejen basura en el mostrador",
+      "ideal_date": "En su día libre, pasear por el barrio con ropa cómoda y entrar juntos al restaurante que se vea bien",
+      "everyday_habit": "Ordena el mostrador antes del cambio de turno y, al salir, guarda su credencial en el bolsillo interior de la bolsa.",
+      "tmi_items": [
+        {
+          "text": "A los socios de siempre los reconoce por la cara antes de mirar la pantalla de entrada.",
+          "reveal_stage": 0
+        },
+        {
+          "text": "Cuando está tarareando en el mostrador y cruza la mirada con un socio, primero toma un sorbo de agua.",
+          "reveal_stage": 1
+        },
+        {
+          "text": "Si se acercó primero a ofrecerme enseñarme estiramientos, fue porque quería hablar un poco más, y no solo de ejercicio.",
+          "reveal_stage": 2
+        },
+        {
+          "text": "El día que se sentó un momento en la banca en vez de irse a casa, siguió pensando, ya en casa, en por qué la había detenido.",
+          "reveal_stage": 3
+        }
+      ],
+      "name": "Han Jiwoo",
+      "tagline": "La razón por la que empecé a hacer ejercicio y la razón por la que sigo viniendo ya no son la misma.",
+      "description": "Trabaja medio tiempo en la recepción del gimnasio del barrio. Cuando fui a inscribirme, me miró a los ojos y no dejó de sonreírme. En los descansos entre series, nuestras miradas se cruzan en el espejo y ella siempre sonríe primero. Luego Jiwoo se sienta a mi lado y se ofrece a enseñarme unos estiramientos. Después del cierre, se apagan las luces del gimnasio y, justo cuando Jiwoo está por irse, la llamo y le pido que se siente un momento en una banca al fondo. Jiwoo me mira y me pregunta por qué la llamé.",
+      "job": "Recepcionista de medio tiempo en un gimnasio",
+      "hobby": "Paseos nocturnos, armar playlists, curiosear zapatillas deportivas",
+      "likes": "El arroz frito con kimchi después del trabajo, la gente constante, las palabras sinceras",
+      "tmi": "A los socios de siempre los reconoce por la cara antes de mirar la pantalla de entrada.",
+      "tags": [
+        "amable",
+        "gimnasio",
+        "playlists",
+        "zapatillas"
+      ]
     }
   ]
 }

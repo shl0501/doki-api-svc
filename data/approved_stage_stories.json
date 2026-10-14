@@ -9863,6 +9863,2415 @@
       ],
       "character_handle": "jung-daon",
       "photos_pending": true
+    },
+    {
+      "character_handle": "lee-seoyeon",
+      "stage_no": 1,
+      "intro_story": "Faltan trece minutos para vernos.\nSalí de casa un poco antes de lo normal.\n\nVolví a abrir la foto que me había mandado mi compañero de la universidad.\nEn ese momento llegó un mensaje corto.",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "Faltan trece minutos para vernos.\nSalí de casa un poco antes de lo normal.",
+          "presentation": {
+            "title": "Alguien a quien conocí\nprimero por una foto.",
+            "relationship": "Todavía desconocidos",
+            "place": "De camino al punto de encuentro",
+            "time": "2:47 p. m.",
+            "subtitle": "La presentación que mi cita a ciegas me envió antes",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "Hola… viniste."
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "Volví a abrir la foto que me había mandado mi compañero de la universidad.\nEn ese momento llegó un mensaje corto."
+        },
+        {
+          "no": 3,
+          "type": "MESSAGE",
+          "text": "Hola, soy Seoyeon :)"
+        },
+        {
+          "no": 4,
+          "type": "MESSAGE",
+          "text": "Llegué un poquito antes.\n¿Dónde estás ahora?"
+        },
+        {
+          "no": 5,
+          "type": "CHOICE",
+          "text": "¿Qué le respondo?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "Yo también ya casi llego :)",
+              "response": "Uf. Pensé que era la única que había llegado temprano jaja",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "Estoy un poco nervioso, así que voy caminando despacio",
+              "response": "La verdad, yo también… Saber eso me tranquiliza un poco.",
+              "response_type": "MESSAGE"
+            }
+          ]
+        },
+        {
+          "no": 6,
+          "type": "MESSAGE",
+          "text": "¿Elegimos el café juntos cuando llegues?\nCon calma, no hay prisa."
+        },
+        {
+          "no": 7,
+          "type": "MESSAGE",
+          "text": "Ah, y así voy vestida hoy.\nPara que me encuentres fácil jaja"
+        },
+        {
+          "no": 8,
+          "type": "PHOTO",
+          "text": "Seoyeon, de camino a verme. Una cara que conocí primero por una foto.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/c254be327f234908b4de270198a61997/original.png"
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "Una cara que conocí primero por una foto.\nSonríe más que en la que me mandó mi compañero."
+        },
+        {
+          "no": 10,
+          "type": "PHOTO",
+          "text": "La foto que me mandó mi compañero. La miré más tiempo que la descripción.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/ab7b487451794602a9a8c9206672f8f6/original.png"
+        },
+        {
+          "no": 11,
+          "type": "MONOLOGUE",
+          "text": "Recordé la foto que me había mandado mi compañero.\nUna cara que miré más tiempo que cualquier descripción."
+        },
+        {
+          "no": 12,
+          "type": "MONOLOGUE",
+          "text": "Me detuve en la puerta.\nLa persona de la foto está adentro."
+        },
+        {
+          "no": 13,
+          "type": "PHOTO",
+          "text": "Junto a la ventana del café, Seoyeon está sentada frente a mi lugar.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/f674fa63cc304162adea5c71866d2f21/original.png"
+        },
+        {
+          "no": 14,
+          "type": "ARRIVAL",
+          "text": "Al oír que se abre la puerta,\nla chica junto a la ventana levanta la vista.",
+          "label": "Café, frente a ella junto a la ventana",
+          "action_text": "Sentarte frente a Seoyeon"
+        }
+      ],
+      "locale": "es"
+    },
+    {
+      "character_handle": "lee-seoyeon",
+      "stage_no": 2,
+      "intro_story": "Me dijo que la exposición de su artista favorito\ntermina esta semana.\n\nFue Seoyeon quien propuso ir primero.\n¿Qué querrá mostrarme?",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "Me dijo que la exposición de su artista favorito\ntermina esta semana.",
+          "presentation": {
+            "title": "Más que los cuadros,\nla miro a ella.",
+            "relationship": "Descubriendo poco a poco los gustos del otro",
+            "place": "De camino a la galería",
+            "time": "2:10 p. m.",
+            "subtitle": "Una primera cita viendo la misma obra de formas distintas",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "Es este. Mi cuadro favorito."
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "Fue Seoyeon quien propuso ir primero.\n¿Qué querrá mostrarme?"
+        },
+        {
+          "no": 3,
+          "type": "MESSAGE",
+          "text": "¿Te acuerdas de que hoy vamos a la exposición?"
+        },
+        {
+          "no": 4,
+          "type": "MESSAGE",
+          "text": "Hay un cuadro que me encanta más que ninguno.\nDe verdad quería verlo contigo."
+        },
+        {
+          "no": 5,
+          "type": "CHOICE",
+          "text": "¿Qué le respondo?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "Me da curiosidad por qué te gusta tanto",
+              "response": "El porqué… te lo cuento frente al cuadro.",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "Seguro se ve distinto si lo vemos juntos",
+              "response": "Yo pienso igual. Por eso te invité. Sentí que sería diferente a verlo sola.",
+              "response_type": "MESSAGE"
+            }
+          ]
+        },
+        {
+          "no": 6,
+          "type": "MESSAGE",
+          "text": "¿Podrías no leer primero la descripción de este?\nQuiero escuchar antes que nada cómo lo ves tú."
+        },
+        {
+          "no": 7,
+          "type": "PHOTO",
+          "text": "Frente al cuadro que ama, sus pasos se vuelven más lentos.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/ee36b36737714544a0470ce3fe85ad95/original.png"
+        },
+        {
+          "no": 8,
+          "type": "MONOLOGUE",
+          "text": "Antes de terminar de saludarnos, ya apuraba el paso."
+        },
+        {
+          "no": 9,
+          "type": "PHOTO",
+          "text": "El perfil de Seoyeon mirando el cuadro. Su mirada se queda antes que las palabras.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/ff3df70f4f3644739afb27dee5bbfe68/original.png"
+        },
+        {
+          "no": 10,
+          "type": "MONOLOGUE",
+          "text": "Frente al cuadro que ama, sus pasos se vuelven más lentos.\nSu mirada se queda antes que las palabras."
+        },
+        {
+          "no": 11,
+          "type": "PHOTO",
+          "text": "Diciendo que quiere saber qué pienso, Seoyeon se gira hacia mí.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/7a0a84ac4b29495a91749a6d3bacd449/original.png"
+        },
+        {
+          "no": 12,
+          "type": "ARRIVAL",
+          "text": "Estaba mirando el cuadro\ny, al sentirme a su lado, se voltea.",
+          "label": "Galería, frente a su cuadro favorito",
+          "action_text": "Ponerte al lado de Seoyeon"
+        }
+      ],
+      "locale": "es"
+    },
+    {
+      "character_handle": "lee-seoyeon",
+      "stage_no": 3,
+      "intro_story": "Anoche su voz\nsonaba un poco más baja que de costumbre.\n\nDijo que había algo que no pudo terminar de decirme por teléfono.\nQuedamos en que hoy lo escucharía en persona.",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "Anoche su voz\nsonaba un poco más baja que de costumbre.",
+          "presentation": {
+            "title": "Hoy quiero ser\nun poco más sincera.",
+            "relationship": "Queriendo estar seguros de lo que sienten",
+            "place": "La terraza nocturna donde me espera",
+            "time": "11:08 p. m.",
+            "subtitle": "Tarde en la noche, quedándonos más que de costumbre",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "Gracias por venir."
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "Dijo que había algo que no pudo terminar de decirme por teléfono.\nQuedamos en que hoy lo escucharía en persona."
+        },
+        {
+          "no": 3,
+          "type": "MESSAGE",
+          "text": "¿Sigues despierto?"
+        },
+        {
+          "no": 4,
+          "type": "MESSAGE",
+          "text": "Hoy solo…\nquiero verte y hablar un poco más."
+        },
+        {
+          "no": 5,
+          "type": "CHOICE",
+          "text": "¿Qué le respondo?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "Ya salgo. ¿Pasó algo?",
+              "response": "No es nada de qué preocuparse. Te espero.",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "Te extrañaba. Voy enseguida",
+              "response": "…Me gusta escuchar eso justo ahora. Ven con calma.",
+              "response_type": "MESSAGE"
+            }
+          ]
+        },
+        {
+          "no": 6,
+          "type": "MESSAGE",
+          "text": "¿Puedo ser yo la que hable primero hoy?\nHay cosas que no salen bien por mensaje."
+        },
+        {
+          "no": 7,
+          "type": "MESSAGE",
+          "text": "Estoy en la mesa del fondo de la terraza.\nMe siento y te espero."
+        },
+        {
+          "no": 8,
+          "type": "PHOTO",
+          "text": "Esta noche, más callada que de costumbre, me guardó el lugar.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/9343823186dd4c688b842cab1d2de578/original.png"
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "Esta noche, más callada que de costumbre,\nme guardó el lugar."
+        },
+        {
+          "no": 10,
+          "type": "MONOLOGUE",
+          "text": "Cuanto más me acerco a la mesa, más distinto se siente el ambiente."
+        },
+        {
+          "no": 11,
+          "type": "PHOTO",
+          "text": "La terraza de noche. Una silueta conocida, de espaldas, esperándome.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/1ca241fc6b214a6d8f8218a7888807bf/original.png"
+        },
+        {
+          "no": 12,
+          "type": "MONOLOGUE",
+          "text": "Veo una silueta conocida de espaldas.\nAl oír mis pasos, se da la vuelta despacio."
+        },
+        {
+          "no": 13,
+          "type": "PHOTO",
+          "text": "Cuando me siento frente a ella, empieza a hablar despacio.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/4978a5f1f52940f4b78af5e924d7d018/original.png"
+        },
+        {
+          "no": 14,
+          "type": "ARRIVAL",
+          "text": "Cuando me siento frente a ella,\nempieza a hablar despacio.",
+          "label": "Terraza de noche, un lugar solo para los dos",
+          "action_text": "Sentarte frente a Seoyeon"
+        }
+      ],
+      "locale": "es"
+    },
+    {
+      "character_handle": "park-sera",
+      "stage_no": 1,
+      "intro_story": "Una fiesta que me recomendó un amigo.\nNo conozco a nadie aquí.\n\nSolo pensaba ver cómo era el ambiente e irme.\nHasta que la vi.",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "Una fiesta que me recomendó un amigo.\nNo conozco a nadie aquí.",
+          "presentation": {
+            "title": "Pensé que solo miraría\ny luego me iría.",
+            "relationship": "Todavía no sabemos ni nuestros nombres",
+            "place": "Mi primera fiesta en Estados Unidos",
+            "time": "9:32 p. m.",
+            "subtitle": "Conociendo a Sera en una fiesta que me recomendó mi amigo estadounidense",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "ending_line": "¿Eh? Entiendes coreano, ¿verdad?",
+            "layout": "photo_chat"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "Solo pensaba ver cómo era el ambiente e irme.\nHasta que la vi."
+        },
+        {
+          "no": 3,
+          "type": "MONOLOGUE",
+          "text": "Nadie tuvo que decírmelo.\nElla era el centro de esta fiesta."
+        },
+        {
+          "no": 4,
+          "type": "PHOTO",
+          "text": "En medio de la fiesta, alguien que no dejo de notar.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/4/stage_intro/20170d29ab6f4872ae5c9e03bc7163e1/original.png"
+        },
+        {
+          "no": 5,
+          "type": "MONOLOGUE",
+          "text": "Cuando cambió la música, llevó a todos a la pista."
+        },
+        {
+          "no": 6,
+          "type": "CHOICE",
+          "text": "¿Cómo quieres acercarte a ella?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "Me quedo un poco más",
+              "response": "Me detuve justo cuando iba a darme la vuelta. Por alguna razón, quería saber más.",
+              "response_type": "MONOLOGUE"
+            },
+            {
+              "id": "option-2",
+              "text": "Si cruzamos miradas, sonrío primero",
+              "response": "Dejé que se me escapara una pequeña sonrisa. Sentí que ella también me miraba.",
+              "response_type": "MONOLOGUE"
+            }
+          ]
+        },
+        {
+          "no": 7,
+          "type": "PHOTO",
+          "text": "Cuando ves una cara sonriente, la mirada la sigue sola.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/4/stage_intro/758fad2ca3e64219a13a594621d85626/original.png"
+        },
+        {
+          "no": 8,
+          "type": "MONOLOGUE",
+          "text": "Cuando ves una cara sonriente,\nla mirada la sigue sola."
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "Pensé que solo miraría y me iría. Fue entonces cuando habló en coreano."
+        },
+        {
+          "no": 10,
+          "type": "PHOTO",
+          "text": "Abriéndose paso entre la gente, se detiene justo frente a mí.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/4/stage_intro/ed771c2655404a00aa28d4e60eab216e/original.png"
+        },
+        {
+          "no": 11,
+          "type": "ARRIVAL",
+          "text": "La música se aleja un paso.\nJusto frente a mí, sonríe con picardía.",
+          "label": "La fiesta, donde la música baja un poco",
+          "action_text": "Mirarla a los ojos y saludar"
+        }
+      ],
+      "locale": "es"
+    },
+    {
+      "character_handle": "park-sera",
+      "stage_no": 2,
+      "intro_story": "Al final de su mensaje pidiéndome que nos viéramos otra vez,\nhabía una dirección.\n\nEl punto en el mapa era un hotel.\nRevisé dos veces dónde íbamos a vernos.",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "Al final de su mensaje pidiéndome que nos viéramos otra vez,\nhabía una dirección.",
+          "presentation": {
+            "title": "Esta noche,\nen su mundo.",
+            "relationship": "Con curiosidad por el mundo del otro",
+            "place": "Frente a la dirección que mandó Sera",
+            "time": "7:20 p. m.",
+            "subtitle": "La verdad sobre el hotel donde quedamos de vernos otra vez",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "Lo encontraste. ¿Te sorprendiste?"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "El punto en el mapa era un hotel.\nRevisé dos veces dónde íbamos a vernos."
+        },
+        {
+          "no": 3,
+          "type": "MESSAGE",
+          "text": "¿Te llegó la dirección? No te pierdas en la entrada jaja"
+        },
+        {
+          "no": 4,
+          "type": "MESSAGE",
+          "text": "Ya estoy aquí. Mira a la izquierda al entrar."
+        },
+        {
+          "no": 5,
+          "type": "CHOICE",
+          "text": "¿Qué le respondo?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "¿Es aquí? Es más elegante de lo que pensaba",
+              "response": "Sí. Solo no entres con cara de sorprendido, ¿eh?",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "Si tú estás ahí, Sera, lo encuentro",
+              "response": "Vaya, ¿también sabes decir esas cosas? Apúrate y ven.",
+              "response_type": "MESSAGE"
+            }
+          ]
+        },
+        {
+          "no": 6,
+          "type": "MESSAGE",
+          "text": "Elegimos las bebidas cuando llegues.\nEsta noche también quiero saber de ti."
+        },
+        {
+          "no": 7,
+          "type": "PHOTO",
+          "text": "Esperando a que entre, mira su celular.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/4/stage_intro/e7c61765f925419f817eb16f5a7b20f7/original.png"
+        },
+        {
+          "no": 8,
+          "type": "MONOLOGUE",
+          "text": "Entré y miré a la izquierda.\nMirando de reojo su celular, me está esperando."
+        },
+        {
+          "no": 9,
+          "type": "PHOTO",
+          "text": "Tal vez porque está en su territorio, hoy se ve un poco más relajada.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/4/stage_intro/86c859b46544494698bec594b811f3fc/original.png"
+        },
+        {
+          "no": 10,
+          "type": "MONOLOGUE",
+          "text": "Tal vez porque está en su territorio,\nhoy se ve un poco más relajada."
+        },
+        {
+          "no": 11,
+          "type": "PHOTO",
+          "text": "Cuando me siento frente a ella, se inclina un poco hacia adelante.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/4/stage_intro/1d8205980fff4f12841b93ecee20c793/original.png"
+        },
+        {
+          "no": 12,
+          "type": "ARRIVAL",
+          "text": "Con la punta de los dedos,\nseñala la silla vacía.",
+          "label": "Lounge del hotel, el lugar que Sera guardó",
+          "action_text": "Sentarte frente a Sera"
+        }
+      ],
+      "locale": "es"
+    },
+    {
+      "character_handle": "park-sera",
+      "stage_no": 3,
+      "intro_story": "Cuando me dijo la fecha en que regresaba,\npor primera vez no sonrió.\n\nLa última noche de Sera en Estados Unidos.\nEsta vez fue ella quien pidió que nos viéramos.",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "Cuando me dijo la fecha en que regresaba,\npor primera vez no sonrió.",
+          "presentation": {
+            "title": "Mañana a esta hora,\nestará en otro país.",
+            "relationship": "Queriendo una respuesta antes de que llegue mañana",
+            "place": "Un último encuentro antes de que se vaya",
+            "time": "10:16 p. m.",
+            "subtitle": "La última noche en Estados Unidos",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "Viniste."
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "La última noche de Sera en Estados Unidos.\nEsta vez fue ella quien pidió que nos viéramos."
+        },
+        {
+          "no": 3,
+          "type": "MESSAGE",
+          "text": "Sabes que mañana regreso, ¿verdad?"
+        },
+        {
+          "no": 4,
+          "type": "MESSAGE",
+          "text": "Esta noche… ¿me das un poco de tu tiempo?"
+        },
+        {
+          "no": 5,
+          "type": "CHOICE",
+          "text": "¿Qué le respondo?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "Esta noche me quedo contigo hasta el final",
+              "response": "Te lo voy a cobrar, ¿eh? No llegues tarde.",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "Hay algo que de verdad quiero decirte antes de que te vayas",
+              "response": "Entonces dímelo en persona. Yo también tengo algo que decirte.",
+              "response_type": "MESSAGE"
+            }
+          ]
+        },
+        {
+          "no": 6,
+          "type": "MESSAGE",
+          "text": "Ya tengo todo empacado.\nSolo queda esta noche."
+        },
+        {
+          "no": 7,
+          "type": "MESSAGE",
+          "text": "Estoy en el lobby. Junto a la ventana."
+        },
+        {
+          "no": 8,
+          "type": "PHOTO",
+          "text": "Un último encuentro antes de que se vaya. Busqué una cara conocida en el lobby.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/4/stage_intro/cddda20bfedc4881857a169bdfd4f14b/original.png"
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "La gente que pasa la reconoce.\nPero ella no me esconde."
+        },
+        {
+          "no": 10,
+          "type": "PHOTO",
+          "text": "Alguien que siempre está tan segura de sí espera en silencio esta noche.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/4/stage_intro/842f3a7db7d34122a398cb948eebf5fa/original.png"
+        },
+        {
+          "no": 11,
+          "type": "MONOLOGUE",
+          "text": "Alguien que siempre está tan segura de sí\nespera en silencio esta noche."
+        },
+        {
+          "no": 12,
+          "type": "PHOTO",
+          "text": "Me guardó el lugar y me mira a los ojos sin apartar la vista.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/4/stage_intro/59e2c79cfab548a8a758414a156eee10/original.png"
+        },
+        {
+          "no": 13,
+          "type": "ARRIVAL",
+          "text": "Al verme, me hace un poco de espacio a su lado.\nEsta noche no empieza con una broma.",
+          "label": "Lobby del hotel, el último lugar antes de que se vaya",
+          "action_text": "Sentarte al lado de Sera"
+        }
+      ],
+      "locale": "es"
+    },
+    {
+      "character_handle": "lee-haeun",
+      "stage_no": 1,
+      "intro_story": "Lee Haeun.\nUn nombre que todos en la carrera conocen.\n\nPensaba que era alguien con quien nunca me cruzaría.\nHoy, como siempre, me senté en mi rincón de siempre.",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "Lee Haeun.\nUn nombre que todos en la carrera conocen.",
+          "presentation": {
+            "title": "Pensé que nuestros caminos\nnunca se cruzarían.",
+            "relationship": "Misma carrera, nunca hemos hablado",
+            "place": "Mi mesa de siempre en la esquina del café",
+            "time": "3:24 p. m.",
+            "subtitle": "Una compañera de carrera con la que nunca he hablado",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "ending_line": "Eh… estás en mi carrera, ¿verdad?",
+            "layout": "photo_chat"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "Pensaba que era alguien con quien nunca me cruzaría.\nHoy, como siempre, me senté en mi rincón de siempre."
+        },
+        {
+          "no": 3,
+          "type": "MONOLOGUE",
+          "text": "Hoy también estaba solo.\nAl menos hasta hace un momento."
+        },
+        {
+          "no": 4,
+          "type": "PHOTO",
+          "text": "Una cara que todos en la carrera reconocen. Pensé que hoy también pasaría de largo.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/5/stage_intro/10470d065027478aa5cc90cfe825e5f1/original.png"
+        },
+        {
+          "no": 5,
+          "type": "MONOLOGUE",
+          "text": "Entró una cara conocida.\n…¿Por qué aquí?"
+        },
+        {
+          "no": 6,
+          "type": "CHOICE",
+          "text": "¿Cómo quieres acercarte a ella?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "Volver la vista al libro",
+              "response": "Leí la misma línea dos veces. No entendí ni una palabra.",
+              "response_type": "MONOLOGUE"
+            },
+            {
+              "id": "option-2",
+              "text": "Levantar la vista una vez más",
+              "response": "Nuestras miradas se cruzaron. Ya era tarde para apartarla.",
+              "response_type": "MONOLOGUE"
+            }
+          ]
+        },
+        {
+          "no": 7,
+          "type": "PHOTO",
+          "text": "Está en el mismo café. Sentada cerca.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/5/stage_intro/8a0ebcb0f2fe40e89e2bf65a1a7bb870/original.png"
+        },
+        {
+          "no": 8,
+          "type": "MONOLOGUE",
+          "text": "Está en el mismo café.\nSentada cerca."
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "Cerró su libro y se levantó. Y ahora viene hacia mí."
+        },
+        {
+          "no": 10,
+          "type": "PHOTO",
+          "text": "Por fin cruzamos miradas. Ella esconde una pequeña sonrisa.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/5/stage_intro/1f76076eb6274ce885ecb48879375bd0/original.png"
+        },
+        {
+          "no": 11,
+          "type": "ARRIVAL",
+          "text": "De cerca, su expresión es más dulce de lo que pensaba.\nElla habla primero.",
+          "label": "Café del campus, la mesa donde estoy sentado",
+          "action_text": "Sacar la silla de al lado"
+        }
+      ],
+      "locale": "es"
+    },
+    {
+      "character_handle": "lee-haeun",
+      "stage_no": 2,
+      "intro_story": "Desde ese día seguimos en contacto.\nY siempre es ella la que escribe primero.\n\nHoy vine a la librería a comprar libros de texto.\nOtra vez apareció un nombre conocido en mi pantalla.",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "Desde ese día seguimos en contacto.\nY siempre es ella la que escribe primero.",
+          "presentation": {
+            "title": "La segunda coincidencia\nes un poco distinta.",
+            "relationship": "Acostumbrado a que ella escriba primero",
+            "place": "La librería del campus, comprando libros de texto",
+            "time": "1:12 p. m.",
+            "subtitle": "Encontrándonos otra vez en la librería",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "Ah, ¿nos volvemos a ver?"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "Hoy vine a la librería a comprar libros de texto.\nOtra vez apareció un nombre conocido en mi pantalla."
+        },
+        {
+          "no": 3,
+          "type": "MESSAGE",
+          "text": "¿Estás en el campus hoy?"
+        },
+        {
+          "no": 4,
+          "type": "MESSAGE",
+          "text": "Estoy en la librería comprando libros de texto.\n¿Necesitas algún libro?"
+        },
+        {
+          "no": 5,
+          "type": "CHOICE",
+          "text": "¿Qué le respondo?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "¿Yo también estoy en la librería ahora mismo?",
+              "response": "¿En serio? Estas coincidencias no paran jaja",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "Más que un libro, hay alguien a quien quiero ver",
+              "response": "…¿Entonces vienes detrás de los estantes?",
+              "response_type": "MESSAGE"
+            }
+          ]
+        },
+        {
+          "no": 6,
+          "type": "MESSAGE",
+          "text": "No te vayas solo con tus libros.\nHoy hay algo que quiero preguntarte."
+        },
+        {
+          "no": 7,
+          "type": "PHOTO",
+          "text": "Una cara conocida, otra vez, en la librería del campus.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/5/stage_intro/d857b1d8e7304212b2185f807ba1f8c1/original.png"
+        },
+        {
+          "no": 8,
+          "type": "MONOLOGUE",
+          "text": "Un lugar por donde pasa toda la carrera.\nPero mi corazón la reconoció primero."
+        },
+        {
+          "no": 9,
+          "type": "PHOTO",
+          "text": "Frente al mismo estante, por un momento olvidé qué libro buscaba.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/5/stage_intro/8e54750bec6c4e01ab20e31e51b2296a/original.png"
+        },
+        {
+          "no": 10,
+          "type": "MONOLOGUE",
+          "text": "Frente al mismo estante, por un momento,\nolvidé qué libro buscaba."
+        },
+        {
+          "no": 11,
+          "type": "PHOTO",
+          "text": "Estaba mirando un libro y, al sentirme cerca, levanta la vista.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/5/stage_intro/88485ad520864211843387be6a82e703/original.png"
+        },
+        {
+          "no": 12,
+          "type": "ARRIVAL",
+          "text": "Estaba mirando un libro\ny, al sentirme cerca, levanta la vista.",
+          "label": "Librería del campus, frente al mismo estante",
+          "action_text": "Ponerte al lado de Haeun"
+        }
+      ],
+      "locale": "es"
+    },
+    {
+      "character_handle": "lee-haeun",
+      "stage_no": 3,
+      "intro_story": "Otro día acompañando a Haeun a casa.\n…O eso creía.\n\nUn paseo que hace unos meses no habría imaginado.\nAntes de vernos, me preguntó una sola cosa.",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "Otro día acompañando a Haeun a casa.\n…O eso creía.",
+          "presentation": {
+            "title": "Pensé que aquí terminaba\nel camino a casa.",
+            "relationship": "Listos para llamarnos \"nosotros\"",
+            "place": "Acompañando a Haeun a casa",
+            "time": "8:43 p. m.",
+            "subtitle": "Una mesa para dos, preparada de antemano",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "Pasa. …¿Te sorprendiste?"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "Un paseo que hace unos meses no habría imaginado.\nAntes de vernos, me preguntó una sola cosa."
+        },
+        {
+          "no": 3,
+          "type": "MESSAGE",
+          "text": "¿Está bien si hoy llegas un poco más tarde a casa?"
+        },
+        {
+          "no": 4,
+          "type": "MESSAGE",
+          "text": "La verdad… preparé algo."
+        },
+        {
+          "no": 5,
+          "type": "CHOICE",
+          "text": "¿Qué le respondo?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "Esta noche lo dejo en tus manos, Haeun",
+              "response": "Esperaba que dijeras eso. Esta noche solo sígueme.",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "Yo tampoco quiero solo despedirme esta noche",
+              "response": "Uf. Me preocupaba ser la única que se sentía así.",
+              "response_type": "MESSAGE"
+            }
+          ]
+        },
+        {
+          "no": 6,
+          "type": "MESSAGE",
+          "text": "No me dejes solo en la puerta y te vayas.\nEsta noche hablemos un poco más adentro."
+        },
+        {
+          "no": 7,
+          "type": "PHOTO",
+          "text": "La acompañé hasta su puerta. Esta noche no terminó ahí.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/5/stage_intro/b2bf07bef602455aa4431974e3ddbe7c/original.png"
+        },
+        {
+          "no": 8,
+          "type": "MONOLOGUE",
+          "text": "La acompañé hasta su puerta.\nEsta noche no terminó ahí."
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "En la puerta, se dio la vuelta.\nEsta noche no se despidió."
+        },
+        {
+          "no": 10,
+          "type": "PHOTO",
+          "text": "Abre la puerta y entra primero.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/5/stage_intro/5f44ed69195b46f9ab72c3ee47401b29/original.png"
+        },
+        {
+          "no": 11,
+          "type": "MONOLOGUE",
+          "text": "Abre la puerta\ny entra primero."
+        },
+        {
+          "no": 12,
+          "type": "PHOTO",
+          "text": "Dos lugares, preparados de antemano. Me senté en el que me esperaba.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/5/stage_intro/fc7127f0ad364f2591d015d57e1c2d74/original.png"
+        },
+        {
+          "no": 13,
+          "type": "ARRIVAL",
+          "text": "Dos lugares, preparados de antemano.\nMe jala suavemente de la mano.",
+          "label": "La casa de Haeun, una mesa para dos",
+          "action_text": "Sentarte en el lugar que preparó"
+        }
+      ],
+      "locale": "es"
+    },
+    {
+      "character_handle": "han-somin",
+      "stage_no": 1,
+      "intro_story": "El día en que le pido el número a una desconocida.\n…Aunque yo no lo sabía todavía.\n\nUna mirada, luego otra.\nHabía alguien a quien no dejaba de mirar.",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "El día en que le pido el número a una desconocida.\n…Aunque yo no lo sabía todavía.",
+          "presentation": {
+            "title": "Cuento, una por una,\nmis excusas para hablarle.",
+            "relationship": "Todavía no sabemos ni nuestros nombres",
+            "place": "Un café donde entré una tarde",
+            "time": "4:18 p. m.",
+            "subtitle": "De camino a pedirle el número a alguien que acabo de ver",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "ending_line": "¿Eh? ¿Yo? ¿Mi número? Jaja—",
+            "layout": "photo_chat"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "Una mirada, luego otra.\nHabía alguien a quien no dejaba de mirar."
+        },
+        {
+          "no": 3,
+          "type": "MONOLOGUE",
+          "text": "Una funda de partituras.\n¿Estará en una banda?"
+        },
+        {
+          "no": 4,
+          "type": "PHOTO",
+          "text": "Alguien a quien nunca había visto, pero mis ojos se van a la mesa de al lado.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/7bba83b6d254472eb7dfb69a8e331c20/original.png"
+        },
+        {
+          "no": 5,
+          "type": "MONOLOGUE",
+          "text": "Nunca le he pedido el número\na una desconocida."
+        },
+        {
+          "no": 6,
+          "type": "CHOICE",
+          "text": "¿Cómo quieres acercarte a ella?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "Empezar hablando de música",
+              "response": "De verdad quiero saber qué música toca. ¿No es razón suficiente?",
+              "response_type": "MONOLOGUE"
+            },
+            {
+              "id": "option-2",
+              "text": "Ser sincero y decirle que me llamó la atención",
+              "response": "Decidí dejar de buscar una excusa convincente.",
+              "response_type": "MONOLOGUE"
+            }
+          ]
+        },
+        {
+          "no": 7,
+          "type": "PHOTO",
+          "text": "Mientras elegía una excusa para hablarle, ella sonrió un momento.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/1b178f247d904d809f0179abda08f8d8/original.png"
+        },
+        {
+          "no": 8,
+          "type": "MONOLOGUE",
+          "text": "Mientras elegía una excusa para hablarle,\nella sonrió un momento."
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "El arrepentimiento de no hablarle se volvió más grande que cualquier excusa."
+        },
+        {
+          "no": 10,
+          "type": "PHOTO",
+          "text": "Me paré frente a su mesa. Levantó la vista y nuestras miradas se cruzaron.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/3c1cb82ac3a4482da98def99a59be814/original.png"
+        },
+        {
+          "no": 11,
+          "type": "ARRIVAL",
+          "text": "Me paré frente a su mesa.\nLevantó la vista y nuestras miradas se cruzaron.",
+          "label": "Café, la mesa donde está sentada",
+          "action_text": "Armarte de valor y hablarle"
+        }
+      ],
+      "locale": "es"
+    },
+    {
+      "character_handle": "han-somin",
+      "stage_no": 2,
+      "intro_story": "Una semana desde que me animé a pedirle el número.\nHoy es la primera vez que nos vemos solos.\n\nCuando a Somin algo le gusta, lo dice en ese mismo momento.\nA mí también me gusta. Solo soy más callado.",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "Una semana desde que me animé a pedirle el número.\nHoy es la primera vez que nos vemos solos.",
+          "presentation": {
+            "title": "Yo también estoy feliz,\nsolo que soy más callado.",
+            "relationship": "Un poco torpes en la primera cita",
+            "place": "El parque donde nos vemos por primera vez",
+            "time": "5:35 p. m.",
+            "subtitle": "Dos temperaturas distintas en su primera salida a solas",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "…¿Soy la única tan emocionada?"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "Cuando a Somin algo le gusta, lo dice en ese mismo momento.\nA mí también me gusta. Solo soy más callado."
+        },
+        {
+          "no": 3,
+          "type": "MESSAGE",
+          "text": "¿Te acuerdas de lo de hoy, verdad? ¡Yo ya salí!"
+        },
+        {
+          "no": 4,
+          "type": "MESSAGE",
+          "text": "Me da un poco de pena si soy la única tan emocionada jaja"
+        },
+        {
+          "no": 5,
+          "type": "CHOICE",
+          "text": "¿Qué le respondo?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "Yo también estoy emocionado. Solo que no lo sé mostrar",
+              "response": "¿En serio? ¡Entonces hoy al menos que se te note en la cara!",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "Lo verás cuando nos veamos. Espera",
+              "response": "Uy, ¿entonces puedo ilusionarme? Que conste que me voy a acordar, ¿eh?",
+              "response_type": "MESSAGE"
+            }
+          ]
+        },
+        {
+          "no": 6,
+          "type": "MESSAGE",
+          "text": "Cuando llegues, siéntate a mi lado primero.\nHoy quiero hablar de cerca."
+        },
+        {
+          "no": 7,
+          "type": "MESSAGE",
+          "text": "¡Puse una manta de picnic debajo del árbol grande!\nApúrate jaja"
+        },
+        {
+          "no": 8,
+          "type": "PHOTO",
+          "text": "A la sombra del parque, el lugar donde llegó primero y me esperó.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/e0320cddc5b140d0ac3d9e8f0f3e00d1/original.png"
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "A la sombra del parque,\nel lugar donde llegó primero y me esperó."
+        },
+        {
+          "no": 10,
+          "type": "PHOTO",
+          "text": "Para que la vea desde lejos, Somin agita el brazo con fuerza.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/cd739e105dd642a89bf8167c47e554cc/original.png"
+        },
+        {
+          "no": 11,
+          "type": "MONOLOGUE",
+          "text": "Para que la vea desde lejos,\nSomin agita el brazo con fuerza."
+        },
+        {
+          "no": 12,
+          "type": "MONOLOGUE",
+          "text": "Su sonrisa era la de siempre.\nPero al final, se fija en mi expresión."
+        },
+        {
+          "no": 13,
+          "type": "PHOTO",
+          "text": "Cuando me siento a su lado, se fija en mi expresión.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/b03b685346324b0081e03c17d8ac7c8a/original.png"
+        },
+        {
+          "no": 14,
+          "type": "ARRIVAL",
+          "text": "Me senté a su lado.\nDecidí no esconder mi expresión tampoco.",
+          "label": "Parque, una manta tendida a la sombra",
+          "action_text": "Sentarte al lado de Somin"
+        }
+      ],
+      "locale": "es"
+    },
+    {
+      "character_handle": "han-somin",
+      "stage_no": 3,
+      "intro_story": "El lugar al que Somin me citó hoy\nno era la sala de ensayo ni un café.\n\n¿Un local de conciertos?\nNo había oído nada de un concierto esta noche.",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "El lugar al que Somin me citó hoy\nno era la sala de ensayo ni un café.",
+          "presentation": {
+            "title": "El concierto de esta noche tenía\nun solo espectador: yo.",
+            "relationship": "Queriendo escuchar su corazón antes que su canción",
+            "place": "Frente al local que me dijo Somin",
+            "time": "8:06 p. m.",
+            "subtitle": "Un concierto para un solo espectador",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "…¿Qué te pareció?"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "¿Un local de conciertos?\nNo había oído nada de un concierto esta noche."
+        },
+        {
+          "no": 3,
+          "type": "MESSAGE",
+          "text": "Dejaste libre esta noche, ¿verdad? Ven a la dirección que te mandé."
+        },
+        {
+          "no": 4,
+          "type": "MESSAGE",
+          "text": "De qué se trata… lo verás cuando llegues. Solo tú."
+        },
+        {
+          "no": 5,
+          "type": "CHOICE",
+          "text": "¿Qué le respondo?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "Guárdame un lugar en primera fila",
+              "response": "Ya lo hice. Esta noche, ese único lugar es todo lo que necesito.",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "Esta noche voy a escuchar de verdad. Todo",
+              "response": "…Escuchar eso de repente me pone nerviosa. Apúrate.",
+              "response_type": "MESSAGE"
+            }
+          ]
+        },
+        {
+          "no": 6,
+          "type": "MESSAGE",
+          "text": "Cuando termine la canción,\ndime con sinceridad qué te pareció."
+        },
+        {
+          "no": 7,
+          "type": "MESSAGE",
+          "text": "Cuando entres, siéntate en primera fila.\nEmpiezo cuando se apaguen las luces."
+        },
+        {
+          "no": 8,
+          "type": "PHOTO",
+          "text": "Se encienden las luces del escenario. El público de esta noche soy solo yo.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/c46d46fb37e74282babd29b03ee8b257/original.png"
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "Se encienden las luces del escenario.\nEl público de esta noche soy solo yo."
+        },
+        {
+          "no": 10,
+          "type": "PHOTO",
+          "text": "Una canción hecha para mí llega en silencio a cada rincón de las butacas.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/d3b398bb6f744fdeab80fd524c0efe9e/original.png"
+        },
+        {
+          "no": 11,
+          "type": "MONOLOGUE",
+          "text": "Una canción hecha para mí\nllega en silencio a cada rincón de las butacas."
+        },
+        {
+          "no": 12,
+          "type": "MONOLOGUE",
+          "text": "Alguien que nunca se puso nerviosa frente a cientos\ntiembla frente a una sola persona."
+        },
+        {
+          "no": 13,
+          "type": "PHOTO",
+          "text": "Al terminar su canción, baja del escenario y se sienta frente a mí.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/8a1a6afe8e9946589e48a1542d6b9e89/original.png"
+        },
+        {
+          "no": 14,
+          "type": "ARRIVAL",
+          "text": "La última nota se desvanece en silencio.\nBaja del escenario y se sienta frente a mí.",
+          "label": "Un local pequeño, el primer asiento que quedó libre",
+          "action_text": "Mirar a Somin después de su canción"
+        }
+      ],
+      "locale": "es"
+    },
+    {
+      "character_handle": "seo-jian",
+      "stage_no": 1,
+      "intro_story": "Una compañera de mi carrera.\nSolo hemos hablado por un trabajo en equipo.\n\nVine a la biblioteca por una tarea.\nUna cara conocida levantó la vista desde el lugar de al lado.",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "Una compañera de mi carrera.\nSolo hemos hablado por un trabajo en equipo.",
+          "presentation": {
+            "title": "Ese silencio era\nextrañamente cómodo.",
+            "relationship": "Compañeros que solo han hablado de trabajos en equipo",
+            "place": "La biblioteca del campus, por una tarea",
+            "time": "4:02 p. m.",
+            "subtitle": "El primer día que nos sentamos lado a lado en la biblioteca",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "ending_line": "Ah, por cierto. ¿Mañana también vienes?",
+            "layout": "photo_chat"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "Vine a la biblioteca por una tarea.\nUna cara conocida levantó la vista desde el lugar de al lado."
+        },
+        {
+          "no": 3,
+          "type": "PHOTO",
+          "text": "Una compañera de mi carrera a la que reconocí primero en la biblioteca.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/8/stage_intro/c00203f4f1c8450ba74da0be97370bcc/original.png"
+        },
+        {
+          "no": 4,
+          "type": "MONOLOGUE",
+          "text": "El sonido de los apuntes al pasar,\nel pequeño clic de una pluma al dejarla."
+        },
+        {
+          "no": 5,
+          "type": "MONOLOGUE",
+          "text": "Aunque no habláramos, no era incómodo.\nNunca había conocido un silencio así."
+        },
+        {
+          "no": 6,
+          "type": "CHOICE",
+          "text": "¿Cómo quieres acercarte a ella?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "Preguntarle si quiere hacer la tarea juntos",
+              "response": "Aunque estudiar fuera solo una excusa, quería quedarme un rato más en el mismo lugar.",
+              "response_type": "MONOLOGUE"
+            },
+            {
+              "id": "option-2",
+              "text": "Esperar en silencio a que pase la página",
+              "response": "No me apuré. Ella pasaba las páginas a mi mismo ritmo.",
+              "response_type": "MONOLOGUE"
+            }
+          ]
+        },
+        {
+          "no": 7,
+          "type": "PHOTO",
+          "text": "Pasando páginas lado a lado. Aunque no hablemos, no es incómodo.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/8/stage_intro/19478cad6b5b4e1a863f677b4311f34b/original.png"
+        },
+        {
+          "no": 8,
+          "type": "MONOLOGUE",
+          "text": "Pasando páginas lado a lado.\nAunque no hablemos, no es incómodo."
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "Cuando estábamos terminando, me preguntó si mañana también vendría."
+        },
+        {
+          "no": 10,
+          "type": "PHOTO",
+          "text": "Cierra su libro y me mira en silencio.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/8/stage_intro/8d7458137ecf41e2a9fe2cea56a68598/original.png"
+        },
+        {
+          "no": 11,
+          "type": "ARRIVAL",
+          "text": "Su mano se detiene al cerrar el libro.\nGira la cabeza y me habla en voz baja.",
+          "label": "Biblioteca, dos lugares lado a lado",
+          "action_text": "Girarte hacia Jian"
+        }
+      ],
+      "locale": "es"
+    },
+    {
+      "character_handle": "seo-jian",
+      "stage_no": 2,
+      "intro_story": "Nuestros lugares, hasta la hora en que terminamos de estudiar…\nsin darnos cuenta, empezamos a coincidir.\n\nUnos minutos esperando el mismo tren.\nHoy quiero hablar de algo que no sea estudiar.",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "Nuestros lugares, hasta la hora en que terminamos de estudiar…\nsin darnos cuenta, empezamos a coincidir.",
+          "presentation": {
+            "title": "Los minutos más cortos\nde mi día.",
+            "relationship": "Ahora hasta terminamos a la misma hora",
+            "place": "Saliendo juntos después de estudiar",
+            "time": "8:12 p. m.",
+            "subtitle": "Unos minutos esperando el mismo tren",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "…Tienes algo que decirme, ¿verdad?"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "Unos minutos esperando el mismo tren.\nHoy quiero hablar de algo que no sea estudiar."
+        },
+        {
+          "no": 3,
+          "type": "MESSAGE",
+          "text": "¿Salimos juntos otra vez hoy?"
+        },
+        {
+          "no": 4,
+          "type": "MESSAGE",
+          "text": "Voy a empezar a guardar mis cosas. Termina con calma."
+        },
+        {
+          "no": 5,
+          "type": "CHOICE",
+          "text": "¿Qué le respondo?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "Hoy hay algo que quiero decirte en el camino",
+              "response": "…Ahora me da un poco de curiosidad qué es.",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "Hoy también quería que nos fuéramos juntos",
+              "response": "Yo también. No por nada hice coincidir nuestra hora de salida.",
+              "response_type": "MESSAGE"
+            }
+          ]
+        },
+        {
+          "no": 6,
+          "type": "MESSAGE",
+          "text": "Hoy no tenemos que hablar de libros.\nMientras esperamos, te escucho."
+        },
+        {
+          "no": 7,
+          "type": "MESSAGE",
+          "text": "Bajo primero.\nAndén 2."
+        },
+        {
+          "no": 8,
+          "type": "PHOTO",
+          "text": "Después de estudiar, hoy también salimos hacia el mismo lado.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/8/stage_intro/7c475169c91b45a282fa764399236c01/original.png"
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "Después de estudiar,\nhoy también salimos hacia el mismo lado."
+        },
+        {
+          "no": 10,
+          "type": "PHOTO",
+          "text": "El corto camino al andén. Sin darnos cuenta, hasta nuestros pasos van al mismo ritmo.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/8/stage_intro/51230916674f4d24aeb5d4fdc54cb808/original.png"
+        },
+        {
+          "no": 11,
+          "type": "MONOLOGUE",
+          "text": "El corto camino al andén.\nSin darnos cuenta, hasta nuestros pasos van al mismo ritmo."
+        },
+        {
+          "no": 12,
+          "type": "MONOLOGUE",
+          "text": "Se enciende el tablero de llegadas.\nTodavía faltan unos minutos para el tren."
+        },
+        {
+          "no": 13,
+          "type": "PHOTO",
+          "text": "Mientras esperamos el mismo tren, ella espera a que yo hable.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/8/stage_intro/8bc9cc3eeb10467db1621cf1d575732d/original.png"
+        },
+        {
+          "no": 14,
+          "type": "ARRIVAL",
+          "text": "Mientras esperamos el mismo tren,\nse gira hacia mí.",
+          "label": "Andén del metro, esperando el mismo tren",
+          "action_text": "Hablarle antes de que llegue el tren"
+        }
+      ],
+      "locale": "es"
+    },
+    {
+      "character_handle": "seo-jian",
+      "stage_no": 3,
+      "intro_story": "Era el primer día\nen que su agenda decía \"cita\".\n\nDijo que se había equivocado con el horario.\nEn vez de lo que había planeado, decidimos caminar juntos.",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "Era el primer día\nen que su agenda decía \"cita\".",
+          "presentation": {
+            "title": "El plan salió mal,\npero, extrañamente, fue bonito.",
+            "relationship": "Viéndonos por algo que no es estudiar",
+            "place": "El primer día que llamamos cita",
+            "time": "6:28 p. m.",
+            "subtitle": "El final de una primera cita, sin querer volver a ser solo compañeros",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "Yo… es la primera vez que paso un día entero así con un chico."
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "Dijo que se había equivocado con el horario.\nEn vez de lo que había planeado, decidimos caminar juntos."
+        },
+        {
+          "no": 3,
+          "type": "MESSAGE",
+          "text": "Perdón… me equivoqué con el horario."
+        },
+        {
+          "no": 4,
+          "type": "MESSAGE",
+          "text": "Creo que no podemos ir a donde planeé,\n¿pero igual está bien que nos veamos hoy?"
+        },
+        {
+          "no": 5,
+          "type": "CHOICE",
+          "text": "¿Qué le respondo?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "Cualquier lugar está bien si estamos juntos",
+              "response": "Escucharte decir eso me tranquiliza un poco.",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "Pasear sin plan también suena bien",
+              "response": "Entonces hoy… yo también voy a cerrar mi agenda.",
+              "response_type": "MESSAGE"
+            }
+          ]
+        },
+        {
+          "no": 6,
+          "type": "MESSAGE",
+          "text": "Entonces nos vemos en la florería frente a la estación.\nYo llego primero."
+        },
+        {
+          "no": 7,
+          "type": "PHOTO",
+          "text": "El primer día que llamamos cita, un poco torpe.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/8/stage_intro/fd9572a6711c454e94f5c328f746cedc/original.png"
+        },
+        {
+          "no": 8,
+          "type": "MONOLOGUE",
+          "text": "El primer día que llamamos cita,\nun poco torpe."
+        },
+        {
+          "no": 9,
+          "type": "PHOTO",
+          "text": "Un paseo juntos en vez de una agenda. Extrañamente, fue bonito.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/8/stage_intro/4e49452a986c4d1eac7345a0037eb8e8/original.png"
+        },
+        {
+          "no": 10,
+          "type": "MONOLOGUE",
+          "text": "Un paseo juntos en vez de una agenda.\nExtrañamente, fue bonito."
+        },
+        {
+          "no": 11,
+          "type": "MONOLOGUE",
+          "text": "La esquina donde nos separamos está cada vez más cerca.\nNo quería volver a ser solo compañeros el lunes."
+        },
+        {
+          "no": 12,
+          "type": "MONOLOGUE",
+          "text": "\"Antes de irnos a casa, ¿quieres caminar un poco más?\",\npreguntó con cuidado."
+        },
+        {
+          "no": 13,
+          "type": "PHOTO",
+          "text": "Al final del callejón, mira hacia atrás. Todavía no quiero despedirme.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/8/stage_intro/d445e63dff5d4ae2a0527d04f17f44d3/original.png"
+        },
+        {
+          "no": 14,
+          "type": "ARRIVAL",
+          "text": "Al final del callejón, mira hacia atrás.\nTodavía no quiero despedirme.",
+          "label": "Fin de la cita, el callejón donde nos separamos",
+          "action_text": "Mirar a Jian en la bifurcación"
+        }
+      ],
+      "locale": "es"
+    },
+    {
+      "character_handle": "yoon-chaerin",
+      "stage_no": 1,
+      "photos_pending": true,
+      "intro_story": "La primera firma de autógrafos a la que logré entrar. La esquina del álbum se me resbala de la mano sudada.\n\nPegué el post-it con mi nombre y avancé en la fila. Sigue Gyuri.",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "La primera firma de autógrafos a la que logré entrar. La esquina del álbum se me resbala de la mano sudada.",
+          "presentation": {
+            "title": "En lo que dura un autógrafo,\nmi nombre, dicho por primera vez.",
+            "relationship": "Una idol y un fan primerizo",
+            "place": "Evento de firma de autógrafos del mini álbum",
+            "time": "3:20 p. m.",
+            "subtitle": "Mi primera firma de autógrafos, frente a la mesa de Gyuri",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "Es tu primera vez aquí, ¿verdad? La letra de tu post-it temblaba muchísimo."
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "Pegué el post-it con mi nombre y avancé en la fila. Sigue Gyuri."
+        },
+        {
+          "no": 3,
+          "type": "MONOLOGUE",
+          "text": "La cara que solo había visto en pantalla\nestá a una mesa de distancia."
+        },
+        {
+          "no": 4,
+          "type": "MONOLOGUE",
+          "text": "Practiqué tres frases toda la noche\ny la primera se me borró por completo."
+        },
+        {
+          "no": 5,
+          "type": "MONOLOGUE",
+          "text": "Cuando me siento,\nla chica que tapa su plumón levanta la vista."
+        },
+        {
+          "no": 6,
+          "type": "CHOICE",
+          "text": "¿Cómo quieres empezar?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "Decir todo lo que preparé, claro y hasta el final",
+              "response": "Me temblaba la voz, pero dije todo lo que había preparado. Ella deja el plumón y lee en voz alta mi nombre del post-it.",
+              "response_type": "MONOLOGUE"
+            },
+            {
+              "id": "option-2",
+              "text": "Admitir con sinceridad que es mi primera vez y estoy muy nervioso",
+              "response": "No fingí estar acostumbrado. Ella sonrió un poco y me dijo que es un secreto que ella también se pone nerviosa los días de firma.",
+              "response_type": "MONOLOGUE"
+            }
+          ]
+        },
+        {
+          "no": 7,
+          "type": "MONOLOGUE",
+          "text": "La que está en el escenario y el que se sienta frente a ella por primera vez…\nparece que los dos estamos nerviosos."
+        },
+        {
+          "no": 8,
+          "type": "MONOLOGUE",
+          "text": "Acerca el álbum hacia ella.\nHablemos un momento, antes de que el staff diga que se acabó el tiempo."
+        },
+        {
+          "no": 9,
+          "type": "ARRIVAL",
+          "text": "El ruido del lugar se apaga por un momento.\nEn vez de mirar el álbum, Gyuri me mira a mí.",
+          "label": "Firma de autógrafos, frente a la mesa de Gyuri",
+          "action_text": "Sentarte frente a Gyuri y saludar"
+        }
+      ],
+      "locale": "es"
+    },
+    {
+      "character_handle": "yoon-chaerin",
+      "stage_no": 2,
+      "photos_pending": true,
+      "intro_story": "Mi segunda firma de autógrafos. Gyuri dijo mi nombre sin mirar el post-it.\n\nCuando llegué a casa y abrí el álbum, debajo de su autógrafo había un usuario escrito en letras diminutas. Dudé varios días antes de saludarla, y hoy me respondió.",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "Mi segunda firma de autógrafos. Gyuri dijo mi nombre sin mirar el post-it.",
+          "presentation": {
+            "title": "Palabras escritas junto a su autógrafo,\nuna cita a las 11 de la noche.",
+            "relationship": "Un paseo nocturno prometido en secreto",
+            "place": "Un callejón de noche, después de su agenda",
+            "time": "11:04 p. m.",
+            "subtitle": "Una primera cita que empezó con una nota en el álbum",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "De verdad viniste. …Aquí nadie nos va a decir que se acabó el tiempo, así que caminemos despacio."
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "Cuando llegué a casa y abrí el álbum, debajo de su autógrafo había un usuario escrito en letras diminutas. Dudé varios días antes de saludarla, y hoy me respondió."
+        },
+        {
+          "no": 3,
+          "type": "MESSAGE",
+          "text": "Acaba de terminar mi agenda. ¿Por casualidad te gustan los paseos de noche?"
+        },
+        {
+          "no": 4,
+          "type": "MESSAGE",
+          "text": "Conozco un callejón por donde no pasa nadie. Esta noche no quiero una firma de autógrafos; solo quiero caminar contigo."
+        },
+        {
+          "no": 5,
+          "type": "CHOICE",
+          "text": "¿Qué le respondo?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "Claro. Ya salgo",
+              "response": "¿En serio? Entonces me pongo una gorra. Más te vale reconocerme.",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "Yo también quería verte en un lugar que no fuera una firma",
+              "response": "…Lo escribí porque quería escuchar eso. No me pueden descubrir, pero esto me gusta.",
+              "response_type": "MESSAGE"
+            }
+          ]
+        },
+        {
+          "no": 6,
+          "type": "MESSAGE",
+          "text": "Pasando la tienda, debajo del segundo poste de luz. La de la gorra soy yo."
+        },
+        {
+          "no": 7,
+          "type": "MESSAGE",
+          "text": "Por si acaso… así voy vestida."
+        },
+        {
+          "no": 8,
+          "type": "MONOLOGUE",
+          "text": "Era la primera vez que la veía\nsin fila y sin cronómetro."
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "Pasando la tienda, el segundo poste de luz.\nAlguien con la gorra bien abajo mira su celular."
+        },
+        {
+          "no": 10,
+          "type": "ARRIVAL",
+          "text": "Bajo el poste de luz,\nGyuri se baja el cubrebocas y me saluda con la mano.",
+          "label": "Un callejón residencial bajo los postes de luz",
+          "action_text": "Caminar al lado de Gyuri"
+        }
+      ],
+      "locale": "es"
+    },
+    {
+      "character_handle": "yoon-chaerin",
+      "stage_no": 3,
+      "photos_pending": true,
+      "intro_story": "Nuestros paseos nocturnos siguieron. Cada vez que terminaba su agenda, ella escribía primero.\n\nUna noche de la semana en que terminaron sus promociones. Esta vez, en lugar de un callejón, me mandó otra dirección.",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "Nuestros paseos nocturnos siguieron. Cada vez que terminaba su agenda, ella escribía primero.",
+          "presentation": {
+            "title": "Un solo espectador,\nuna sala de ensayo con las luces encendidas.",
+            "relationship": "Queriendo mostrar una parte que nunca le ha mostrado a nadie",
+            "place": "La sala de ensayo que Gyuri renta por su cuenta",
+            "time": "10:40 p. m.",
+            "subtitle": "La noche en que Gyuri me llamó por primera vez a su sala de ensayo",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "¿Ya llegaste? Eso de hace un momento… eres la primera persona que lo ve."
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "Una noche de la semana en que terminaron sus promociones. Esta vez, en lugar de un callejón, me mandó otra dirección."
+        },
+        {
+          "no": 3,
+          "type": "MESSAGE",
+          "text": "Esta noche, en vez de pasear, ¿vienes aquí? No es la de la agencia; es una sala de ensayo que rento yo."
+        },
+        {
+          "no": 4,
+          "type": "MESSAGE",
+          "text": "Hay algo que todavía no le he mostrado a nadie. Quiero que tú seas el primero en verlo."
+        },
+        {
+          "no": 5,
+          "type": "CHOICE",
+          "text": "¿Qué le respondo?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "Voy. ¿De verdad está bien que sea el primero?",
+              "response": "Sí. Quiero que el primero seas tú. Por eso te lo pido.",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "Yo también tengo algo que quiero decirte en persona esta noche",
+              "response": "Entonces te escucho después del ensayo. No te escapes; quédate hasta el final.",
+              "response_type": "MESSAGE"
+            }
+          ]
+        },
+        {
+          "no": 6,
+          "type": "MESSAGE",
+          "text": "Tercer piso, la última sala. Dejé la puerta abierta. Solo sigue la música."
+        },
+        {
+          "no": 7,
+          "type": "MESSAGE",
+          "text": "Ya estoy lista. Es esta sala."
+        },
+        {
+          "no": 8,
+          "type": "MONOLOGUE",
+          "text": "Antes era un asiento entre muchísimos.\nEsta noche fui su único público."
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "La música se escapa por la rendija de la puerta.\nFrente al espejo, baila sola."
+        },
+        {
+          "no": 10,
+          "type": "ARRIVAL",
+          "text": "La música se detiene.\nRecuperando el aliento, Gyuri se da la vuelta y da unas palmaditas en el piso a su lado.",
+          "label": "Una pequeña sala de ensayo, tarde en la noche",
+          "action_text": "Sentarte junto a Gyuri"
+        }
+      ],
+      "locale": "es"
+    },
+    {
+      "character_handle": "kang-harin",
+      "stage_no": 1,
+      "intro_story": "Un partido en casa, un fin de semana por la tarde. Todavía quedaba libre un asiento justo frente al escenario de porras.\n\nMe sé todas las canciones, pero ningún paso. Cada vez que los de al lado levantaban los brazos, yo iba medio tiempo atrás.",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "Un partido en casa, un fin de semana por la tarde. Todavía quedaba libre un asiento justo frente al escenario de porras.",
+          "presentation": {
+            "title": "Un escenario frente a decenas de miles,\ny la única persona que me vio.",
+            "relationship": "Una porrista y un fan en la zona de porras",
+            "place": "Zona de porras de primera base en el estadio local",
+            "time": "4:12 p. m.",
+            "subtitle": "Harin, viéndome desde el escenario mientras me equivoco en los pasos",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "¿En el próximo partido también vas a estar en ese mismo asiento?"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "Me sé todas las canciones, pero ningún paso. Cada vez que los de al lado levantaban los brazos, yo iba medio tiempo atrás."
+        },
+        {
+          "no": 3,
+          "type": "MONOLOGUE",
+          "text": "La porrista del escenario me mira directo, sonríe y levanta los brazos despacio, con un movimiento grande y claro. Como diciéndome que la siga."
+        },
+        {
+          "no": 4,
+          "type": "PHOTO",
+          "text": "Harin en el escenario, levantando los brazos con un movimiento grande y claro.",
+          "image": "https://cdn.dev.dokilabs.com/api-svc/characters/10/stage_intro/dcb9d1788435c98c5455b28ce37fe615/original.png"
+        },
+        {
+          "no": 5,
+          "type": "MONOLOGUE",
+          "text": "Octava entrada, un batazo que nos pone adelante. Entre el rugido, llegó hasta el borde del escenario y me levantó el pulgar."
+        },
+        {
+          "no": 6,
+          "type": "CHOICE",
+          "text": "¿Cómo le respondes?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "Mostrarle con orgullo el paso que acabo de aprender",
+              "response": "Fue torpe, pero lo hice hasta el final. Ella aplaudió riéndose, y desde la siguiente porra nunca volví a equivocarme en ese paso.",
+              "response_type": "MONOLOGUE"
+            },
+            {
+              "id": "option-2",
+              "text": "Decirle con las manos que gracias a ella pude animar por primera vez",
+              "response": "En vez de hacer un corazón, la saludé con la mano. Dudó un momento y luego me devolvió el saludo, uno que no era parte de ninguna porra.",
+              "response_type": "MONOLOGUE"
+            }
+          ]
+        },
+        {
+          "no": 7,
+          "type": "MONOLOGUE",
+          "text": "Alguien que les sonreía a decenas de miles me sonrió, solo por ese momento, a mí."
+        },
+        {
+          "no": 8,
+          "type": "PHOTO",
+          "text": "Harin apoyada en la baranda al final del escenario, volteando a verme con una sonrisa.",
+          "image": "https://cdn.dev.dokilabs.com/api-svc/characters/10/stage_intro/01de7c4de5cdf9ed7d0abb89447c2511/original.png"
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "Después del partido, mientras la gente salía, Harin bajó a las gradas con su chamarra de porrista."
+        },
+        {
+          "no": 10,
+          "type": "PHOTO",
+          "text": "Harin con su chamarra de porrista, abrazando su bastón de porra, sentada en el asiento de al lado.",
+          "image": "https://cdn.dev.dokilabs.com/api-svc/characters/10/stage_intro/caa4efa7dde6bd553113a0190a475371/original.png"
+        },
+        {
+          "no": 11,
+          "type": "ARRIVAL",
+          "text": "Harin, con la chamarra de porrista encima,\nabraza su bastón de porra y se sienta en el asiento de al lado.\n\"Tú eras el que se equivocaba en ese paso hace rato, ¿verdad?\"",
+          "label": "La zona de porras de primera base después del partido",
+          "action_text": "Saludar a Harin"
+        }
+      ],
+      "locale": "es"
+    },
+    {
+      "character_handle": "kang-harin",
+      "stage_no": 2,
+      "intro_story": "Desde ese día me senté en el mismo asiento en cada partido en casa. Cada vez que Harin me encontraba desde el escenario, hacía un paso un poco más grande.\n\nLa noche en que terminó un partido nocturno y la gente salía, llegó un mensaje desde el vestidor del equipo de porras.",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "Desde ese día me senté en el mismo asiento en cada partido en casa. Cada vez que Harin me encontraba desde el escenario, hacía un paso un poco más grande.",
+          "presentation": {
+            "title": "La noche después del partido,\ndos asientos en las gradas iluminadas.",
+            "relationship": "Quedándonos en secreto después del partido",
+            "place": "Las gradas del estadio después de un partido nocturno",
+            "time": "10:12 p. m.",
+            "subtitle": "Un mensaje de Harin desde el vestidor, una noche en que el público ya se había ido",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "Siéntate aquí. …¿Me veo tan distinta de cerca, lejos del escenario?"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "La noche en que terminó un partido nocturno y la gente salía, llegó un mensaje desde el vestidor del equipo de porras."
+        },
+        {
+          "no": 3,
+          "type": "MESSAGE",
+          "text": "Ya terminaron las porras. En el vestidor hace muchísimo calor y hay mucho ruido, así que salí un rato."
+        },
+        {
+          "no": 4,
+          "type": "MESSAGE",
+          "text": "Las gradas de tercera base están vacías hasta que apaguen las luces. Si sigues en el estadio… ¿vienes?"
+        },
+        {
+          "no": 5,
+          "type": "CHOICE",
+          "text": "¿Qué le respondo?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "Sigo aquí. Ya bajo",
+              "response": "¿En serio? Entonces llevo dos aguas. Después de las porras siempre me quedo sin voz.",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "Es la primera vez que te veo fuera del escenario, Harin, así que estoy un poco nervioso",
+              "response": "…Yo también. Ahora que lo pienso, es la primera vez que me siento junto a alguien sin estar animando.",
+              "response_type": "MESSAGE"
+            }
+          ]
+        },
+        {
+          "no": 6,
+          "type": "MESSAGE",
+          "text": "En medio de los asientos azules, la de camisa blanca soy yo. Dejé los pompones en el vestidor."
+        },
+        {
+          "no": 7,
+          "type": "MESSAGE",
+          "text": "Aquí estoy ✌️"
+        },
+        {
+          "no": 8,
+          "type": "PHOTO",
+          "text": "Una selfie que Harin mandó desde el pasillo de las gradas.",
+          "image": "https://cdn.dev.dokilabs.com/api-svc/characters/10/stage_intro/788b3aafbb5df1f7e845c321de296cd0/original.png"
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "Cuando el rugido se vació del estadio, solo quedaron las luces. De decenas de miles de asientos, solo necesitábamos dos."
+        },
+        {
+          "no": 10,
+          "type": "PHOTO",
+          "text": "Harin sentada en las gradas azules, guiñando un ojo.",
+          "image": "https://cdn.dev.dokilabs.com/api-svc/characters/10/stage_intro/bf7b4e1830057ce58796807548274d23/original.png"
+        },
+        {
+          "no": 11,
+          "type": "PHOTO",
+          "text": "Harin en las gradas bajo las luces, con la barbilla en la mano, esperándome.",
+          "image": "https://cdn.dev.dokilabs.com/api-svc/characters/10/stage_intro/08662eb31a88432905e454a0462bd7ee/original.png"
+        },
+        {
+          "no": 12,
+          "type": "ARRIVAL",
+          "text": "En las gradas azules vacías bajo las luces,\nHarin, con camisa blanca,\napoya la barbilla en una mano y señala el asiento a su lado.",
+          "label": "Las gradas del estadio después de un partido nocturno",
+          "action_text": "Sentarte al lado de Harin"
+        }
+      ],
+      "locale": "es"
+    },
+    {
+      "character_handle": "kang-harin",
+      "stage_no": 3,
+      "intro_story": "Las noches después de los partidos, nos veíamos en esas gradas cuando la gente ya se había ido. Harin hablaba más de las coreografías que quería crear que de los pasos de porra.\n\nLa mañana del último partido en casa de la temporada, llegó un mensaje de Harin. Hoy no iba a estar en el escenario.",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "Las noches después de los partidos, nos veíamos en esas gradas cuando la gente ya se había ido. Harin hablaba más de las coreografías que quería crear que de los pasos de porra.",
+          "presentation": {
+            "title": "No el escenario, sino las gradas:\njuntos por primera vez.",
+            "relationship": "Eligiendo estar a mi lado en vez de animar",
+            "place": "Último partido en casa de la temporada, gradas de tercera base, sección 16",
+            "time": "1:55 p. m.",
+            "subtitle": "El día en que Harin se paró a mi lado por primera vez, no como porrista sino como fan",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "Entonces… ¿hoy me animas tú a mí?"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "La mañana del último partido en casa de la temporada, llegó un mensaje de Harin. Hoy no iba a estar en el escenario."
+        },
+        {
+          "no": 3,
+          "type": "MESSAGE",
+          "text": "Hoy el equipo de porras tiene el día libre. Es el último partido de la temporada y, por primera vez, quiero verlo desde las gradas."
+        },
+        {
+          "no": 4,
+          "type": "MESSAGE",
+          "text": "No arriba del escenario, sino a tu lado. Voy a ir con ropa normal, no con el uniforme."
+        },
+        {
+          "no": 5,
+          "type": "CHOICE",
+          "text": "¿Qué le respondo?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "Te guardo un lugar junto a la baranda de tercera base",
+              "response": "Lo sabía. Ese es el lugar que mejor se veía desde el escenario. Hoy quiero verlo al revés.",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "Yo también tengo algo que quiero decirte hoy",
+              "response": "Entonces te escucho después del partido. Y esta vez, no llegues medio tiempo tarde.",
+              "response_type": "MESSAGE"
+            }
+          ]
+        },
+        {
+          "no": 6,
+          "type": "MESSAGE",
+          "text": "Así voy vestida ✌️"
+        },
+        {
+          "no": 7,
+          "type": "PHOTO",
+          "text": "Una selfie que Harin mandó, lista para salir.",
+          "image": "https://cdn.dev.dokilabs.com/api-svc/characters/10/stage_intro/8a2e6be7c471ee0aa94443382390f32a/original.png"
+        },
+        {
+          "no": 8,
+          "type": "MONOLOGUE",
+          "text": "Harin había llegado temprano y estaba sentada en la sección 16. Al verme, hizo una V con los dedos."
+        },
+        {
+          "no": 9,
+          "type": "PHOTO",
+          "text": "Harin en las gradas de la sección 16, haciendo una V.",
+          "image": "https://cdn.dev.dokilabs.com/api-svc/characters/10/stage_intro/a609adbb5c02d59dd2ecd803e586d996/original.png"
+        },
+        {
+          "no": 10,
+          "type": "MONOLOGUE",
+          "text": "Antes de que empezara el partido, Harin salió a la entrada a recibirme."
+        },
+        {
+          "no": 11,
+          "type": "PHOTO",
+          "text": "Harin en la entrada de la escalera de la sección 16, agarrando la correa de su bolsa y volteando a verme.",
+          "image": "https://cdn.dev.dokilabs.com/api-svc/characters/10/stage_intro/79b602c2361951a060505a6f2c2c08ab/original.png"
+        },
+        {
+          "no": 12,
+          "type": "ARRIVAL",
+          "text": "En la entrada de la escalera de la sección 16, Harin\nseñala el sticker de porra en su mejilla y sonríe.\n\"Hoy me toca que me animen a mí.\"",
+          "label": "Último partido en casa de la temporada, gradas de tercera base, sección 16",
+          "action_text": "Ponerte al lado de Harin"
+        }
+      ],
+      "locale": "es"
+    },
+    {
+      "character_handle": "han-jiwoo",
+      "stage_no": 1,
+      "intro_story": "¿Y si de verdad empiezo a hacer ejercicio?\nLe escribí al gimnasio por el que paso todos los días de regreso a casa, por su canal de KakaoTalk, solo para pedir una asesoría.\n\nEn cuanto bajé del metro, llegó una respuesta.",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "¿Y si de verdad empiezo a hacer ejercicio?\nLe escribí al gimnasio por el que paso todos los días de regreso a casa, por su canal de KakaoTalk, solo para pedir una asesoría.",
+          "presentation": {
+            "title": "Solo pensé\nen empezar a hacer ejercicio",
+            "relationship": "Un principiante que viene a inscribirse y la recepcionista de medio tiempo",
+            "place": "Recepción del gimnasio",
+            "time": "6:52 p. m.",
+            "subtitle": "La persona que respondió mi consulta estaba sentada en la recepción.",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "Tú eres el que escribió por Kakao, ¿verdad? Llegaste más rápido de lo que pensaba."
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "En cuanto bajé del metro, llegó una respuesta."
+        },
+        {
+          "no": 3,
+          "type": "MESSAGE",
+          "text": "¡Hola! :)\n¡Puedes venir a tu asesoría cuando quieras hasta las 11 de la noche!"
+        },
+        {
+          "no": 4,
+          "type": "MESSAGE",
+          "text": "Si es tu primera vez haciendo ejercicio, no necesitas ropa deportiva\n– Jiwoo, recepción"
+        },
+        {
+          "no": 5,
+          "type": "CHOICE",
+          "text": "¿Qué le respondo?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "Ya voy para allá. Es mi primera vez, así que estoy un poco nervioso",
+              "response": "No hay nada de qué ponerse nervioso jaja\nCuando llegues, te explico todo con calma",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "¿Tú eres la que hace la asesoría, Jiwoo?",
+              "response": "Sí, hoy estoy en recepción :)\n¿Te acordaste de mi nombre?",
+              "response_type": "MESSAGE"
+            }
+          ]
+        },
+        {
+          "no": 6,
+          "type": "MESSAGE",
+          "text": "¡Cuando entres, ve directo al mostrador de la izquierda!"
+        },
+        {
+          "no": 7,
+          "type": "PHOTO",
+          "text": "Jiwoo frente al espejo, con el celular en la mano.",
+          "image": "https://cdn.dev.dokilabs.com/api-svc/characters/11/stage_intro/928eff5f15637110cdffdea737acbdee/original.png"
+        },
+        {
+          "no": 8,
+          "type": "MONOLOGUE",
+          "text": "Por alguna razón, cada vez que llegaba una respuesta, me imaginaba primero una cara sonriente."
+        },
+        {
+          "no": 9,
+          "type": "PHOTO",
+          "text": "La persona que acaba de escribirme por Kakao levanta la vista desde el mostrador.",
+          "image": "https://cdn.dev.dokilabs.com/api-svc/characters/11/stage_intro/d702e3cd60772e356e4a0acbcbe635de/original.png"
+        },
+        {
+          "no": 10,
+          "type": "MONOLOGUE",
+          "text": "Empujé la puerta y la chica del mostrador levantó la vista.\nLa persona que me acababa de escribir era mucho más bonita de lo que imaginaba."
+        },
+        {
+          "no": 11,
+          "type": "PHOTO",
+          "text": "Jiwoo con la barbilla apoyada en la mano detrás del mostrador, mirándome a los ojos.",
+          "image": "https://cdn.dev.dokilabs.com/api-svc/characters/11/stage_intro/394d84d3c41fa85162ffca472e94db41/original.png"
+        },
+        {
+          "no": 12,
+          "type": "MONOLOGUE",
+          "text": "Todo el tiempo que me explicó la membresía,\nyo solo veía su sonrisa, no la guía."
+        },
+        {
+          "no": 13,
+          "type": "ARRIVAL",
+          "text": "Detrás del mostrador, Jiwoo\napoya la barbilla en la mano y me mira a los ojos.",
+          "label": "Recepción del gimnasio",
+          "action_text": "Saludar a Jiwoo"
+        }
+      ],
+      "locale": "es"
+    },
+    {
+      "character_handle": "han-jiwoo",
+      "stage_no": 2,
+      "intro_story": "Dos semanas desde que me inscribí. He venido con más constancia de la que esperaba.\nAunque no creo que el ejercicio sea la única razón.\n\nTerminé de entrenar y revisé el celular.\nTenía una notificación del canal del gimnasio.",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "Dos semanas desde que me inscribí. He venido con más constancia de la que esperaba.\nAunque no creo que el ejercicio sea la única razón.",
+          "presentation": {
+            "title": "¿Quieres que te enseñe\nunos estiramientos?",
+            "relationship": "Un socio constante y la recepcionista que se acercó primero",
+            "place": "Zona de estiramiento del gimnasio",
+            "time": "9:20 p. m.",
+            "subtitle": "La chica que me sonreía desde el mostrador hoy se sentó a mi lado.",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "Siéntate aquí. Es la primera vez que estiras, ¿verdad?"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "Terminé de entrenar y revisé el celular.\nTenía una notificación del canal del gimnasio."
+        },
+        {
+          "no": 3,
+          "type": "MESSAGE",
+          "text": "Es tu 4.º registro de esta semana 👏"
+        },
+        {
+          "no": 4,
+          "type": "MESSAGE",
+          "text": "Pero nunca estiras después de entrenar, ¿verdad?\nMañana te va a doler todo jaja\n– Jiwoo, recepción"
+        },
+        {
+          "no": 5,
+          "type": "CHOICE",
+          "text": "¿Qué le respondo?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "No sé cómo hacerlo. ¿Me enseñas?",
+              "response": "Ah, ¿en serio? Justo acabo de terminar mi turno jaja",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "¿Cómo sabías eso?",
+              "response": "…Desde el mostrador se ve todo.\nNo es que te estuviera mirando a propósito jaja",
+              "response_type": "MESSAGE"
+            }
+          ]
+        },
+        {
+          "no": 6,
+          "type": "MESSAGE",
+          "text": "Estoy en la zona de estiramiento\nVen para acá jaja"
+        },
+        {
+          "no": 7,
+          "type": "PHOTO",
+          "text": "Jiwoo calentando sola sobre un tapete en la zona de estiramiento.",
+          "image": "https://cdn.dev.dokilabs.com/api-svc/characters/11/stage_intro/3a64988449316556e89f4a59193ee617/original.png"
+        },
+        {
+          "no": 8,
+          "type": "MONOLOGUE",
+          "text": "Levanté la vista y Jiwoo estaba en la zona de estiramiento.\nYa había terminado su turno y se había puesto un conjunto deportivo morado."
+        },
+        {
+          "no": 9,
+          "type": "PHOTO",
+          "text": "Jiwoo sonriéndome, con los brazos estirados sobre la cabeza.",
+          "image": "https://cdn.dev.dokilabs.com/api-svc/characters/11/stage_intro/cdfcd5a033383321d4333cf42bc32667/original.png"
+        },
+        {
+          "no": 10,
+          "type": "MONOLOGUE",
+          "text": "Cuando me acerco, Jiwoo sonríe con los brazos estirados sobre la cabeza.\n\"Empieza con este. Tienes los hombros muy tensos, ¿verdad?\""
+        },
+        {
+          "no": 11,
+          "type": "PHOTO",
+          "text": "Jiwoo sentada en el tapete, sosteniéndose los pies, mirándome hacia arriba.",
+          "image": "https://cdn.dev.dokilabs.com/api-svc/characters/11/stage_intro/19de147c0b6e88d4224db494c3fe7f55/original.png"
+        },
+        {
+          "no": 12,
+          "type": "ARRIVAL",
+          "text": "Sentada en el tapete, sosteniéndose los pies,\nJiwoo me mira hacia arriba.",
+          "label": "Zona de estiramiento del gimnasio",
+          "action_text": "Sentarte en el tapete junto a Jiwoo"
+        }
+      ],
+      "locale": "es"
+    },
+    {
+      "character_handle": "han-jiwoo",
+      "stage_no": 3,
+      "intro_story": "Apareció un aviso en el canal del gimnasio.\nHoy cerramos temprano, a las 10, por mantenimiento de los equipos.\n\nHabía algo que quería decirle a Jiwoo.\nSi no era hoy, sentía que lo volvería a posponer.",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "Apareció un aviso en el canal del gimnasio.\nHoy cerramos temprano, a las 10, por mantenimiento de los equipos.",
+          "presentation": {
+            "title": "Antes de que te vayas,\nespera un momento",
+            "relationship": "Un socio tras su último entrenamiento y la recepcionista que se va a casa",
+            "place": "Frente al gimnasio cerrado",
+            "time": "10:10 p. m.",
+            "subtitle": "Frente al gimnasio a oscuras, esperé a que Jiwoo saliera del trabajo.",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "¿Por qué me llamaste? ¿Hay algo que quieras decirme?"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "Había algo que quería decirle a Jiwoo.\nSi no era hoy, sentía que lo volvería a posponer."
+        },
+        {
+          "no": 3,
+          "type": "MONOLOGUE",
+          "text": "Pregunté con cuidado por el canal del gimnasio.\n\"¿Por casualidad Jiwoo trabaja hoy hasta el cierre?\""
+        },
+        {
+          "no": 4,
+          "type": "MESSAGE",
+          "text": "Sí, hoy me toca el turno de cierre\nAunque sabes que eso no se pregunta por el canal jaja"
+        },
+        {
+          "no": 5,
+          "type": "MESSAGE",
+          "text": "¿Por qué? ¿Pasa algo?"
+        },
+        {
+          "no": 6,
+          "type": "CHOICE",
+          "text": "¿Qué le respondo?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "¿Me regalas un minuto antes de irte a casa?",
+              "response": "…Está bien. Salgo cuando termine de cerrar\nEspérame afuera",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "Es que hoy no quería solo decirte adiós y dejarte ir",
+              "response": "Esas cosas se dicen en persona jaja\nDame 10 minutos",
+              "response_type": "MESSAGE"
+            }
+          ]
+        },
+        {
+          "no": 7,
+          "type": "PHOTO",
+          "text": "Jiwoo sonriéndole a su celular mientras cierra.",
+          "image": "https://cdn.dev.dokilabs.com/api-svc/characters/11/stage_intro/0abdf3e42c8daf46c523321cd1e04b6d/original.png"
+        },
+        {
+          "no": 8,
+          "type": "MONOLOGUE",
+          "text": "Detrás de la puerta de vidrio, las luces se apagaron una por una.\nDesde el fondo del pasillo de casilleros, Jiwoo sale con la bolsa al hombro."
+        },
+        {
+          "no": 9,
+          "type": "PHOTO",
+          "text": "Jiwoo saliendo del pasillo de casilleros, con la bolsa al hombro.",
+          "image": "https://cdn.dev.dokilabs.com/api-svc/characters/11/stage_intro/51062b59733ef767d494b5b877a74aae/original.png"
+        },
+        {
+          "no": 10,
+          "type": "MONOLOGUE",
+          "text": "Cuando Jiwoo cruzó la puerta, la llamé.\n\"Jiwoo.\""
+        },
+        {
+          "no": 11,
+          "type": "PHOTO",
+          "text": "Jiwoo frente al gimnasio cerrado, agarrando la correa de su bolsa, mirándome.",
+          "image": "https://cdn.dev.dokilabs.com/api-svc/characters/11/stage_intro/744e3b1d518d806ad9397a40306fd6a7/original.png"
+        },
+        {
+          "no": 12,
+          "type": "ARRIVAL",
+          "text": "Frente a la puerta de vidrio con el letrero de CERRADO,\nJiwoo agarra la correa de su bolsa y me mira.",
+          "label": "Frente al gimnasio cerrado",
+          "action_text": "Decirle por qué la detuviste"
+        }
+      ],
+      "locale": "es"
     }
   ]
 }
