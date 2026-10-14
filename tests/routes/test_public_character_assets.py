@@ -401,11 +401,15 @@ async def test_public_chapters_include_stage_uid_but_profile_does_not(client, db
 
 async def test_inactive_character_stages_are_404(client, db):
     cid = await _seed_character(db, is_active=False)
-    db.add(CharacterStage(character_id=cid, mode="MISSION", entry_relationship_stage="STRANGER", title="1장", turn_limit=15, stage_no=1))
+    db.add(CharacterStage(character_id=cid, mode="MISSION", entry_relationship_stage="STRANGER", title="1장", goal="1장의 목표", turn_limit=15, stage_no=1))
     await db.flush()
 
     r = await client.get(f"/api/v1/characters/{cid}/chapters")
     assert r.status_code == 404
+
+    web = await client.get(f"/api/v1/characters/{cid}/chapters", headers=WEB)
+    assert web.status_code == 200
+    assert web.json()["chapters"][0]["title"] == "1장"
 
 
 async def test_special_clip_is_not_sold_when_the_price_row_is_missing(client, db):

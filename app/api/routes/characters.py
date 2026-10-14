@@ -158,13 +158,8 @@ async def character_stages(
     db: AsyncSession = Depends(get_db),
     member_id: int | None = Depends(get_optional_member_id),
 ):
-    await require_character(db, character_id=character_id, member_id=member_id)
-    character = await db.scalar(
-        select(Character).where(
-            Character.id == character_id, Character.is_active.is_(True)
-        )
-    )
-    if character is None:
+    character = await require_character(db, character_id=character_id, member_id=member_id)
+    if not character.is_active and not client_is_web():
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="캐릭터를 찾을 수 없습니다.",
