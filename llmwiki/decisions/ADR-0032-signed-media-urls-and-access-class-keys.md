@@ -59,6 +59,7 @@ review_after: "2027-04-08"
 3. **만료 시각을 구간에 맞춘다.** `off = crc32(key) % W; expires = ((now + off) // W + 2) * W - off`. `W` 는 `MEDIA_SIGNING_WINDOW_SECONDS`(기본 12시간) — 유효 시간은 `W`~`2W`, 같은 객체의 주소는 `W` 동안 같다. 구간 경계는 키마다 달라 주소가 한꺼번에 바뀌지 않는다.
 4. **서명 키는 RSA 다.** PKCS#1 v1.5 서명이 결정적이라 태스크가 달라도 같은 주소가 나온다. 다른 종류의 키는 거절한다.
 5. **운영에서는 서명 키 없이 뜨지 않는다.** 버킷이 설정된 운영 환경에서 `MEDIA_SIGNING_KEY_ID`·`MEDIA_SIGNING_PRIVATE_KEY` 가 비면 부팅이 실패한다. 로컬·테스트는 서명 없이 내려준다.
+   두 값은 provisioning 레포의 `provision-signing-key` 가 짝으로 만든다(2026-10-14 부터). 키 ID 를 infra 사실 표로, 비밀 키를 GitHub Environment secret 으로 따로 받던 때는 키를 바꿀 때 두 곳을 같은 배포 전에 맞춰야 했다 — 어긋나면 보호 주소가 전부 403 이다. 지금은 공개 키 등록(infra apply)을 확인한 뒤 두 값을 한 번에 쓴다.
 6. **key 구조는 접근 등급을 맨 앞에 둔다.**
 
    ```
@@ -152,6 +153,5 @@ dev 의 `file_store.key` 와 시드 번들은 전부 새 구조다. ADR-0007 을
 - `scripts/relocate_media.py`, `alembic/versions/131_media_access_class_keys.py`
 - `scripts/story_card_images.py`, `alembic/versions/132_story_image_media.py`
 - `app/config.py` (`media_signing_*`)
-- `deploy/roles.yaml` (`MEDIA_SIGNING_KEY_ID`)
 - infra `terraform/docs/decisions/v3/009-media-signed-urls-access-class-prefix.md`
-- deployments `scripts/inject-media-signing-key.py`
+- provisioning `src/provisioning/provision_signing_key.py`, `signing/media.yaml`

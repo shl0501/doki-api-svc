@@ -459,7 +459,7 @@ class Settings(BaseSettings):
     cdn_base_url: str = ""
     # 미디어 주소 서명(CloudFront 서명 주소, infra v3/009). `api-svc/public/` 밖의 주소는 전부
     # 이 키로 서명해 내려준다 — CDN 은 서명 없는 요청을 거절한다.
-    # KEY_ID 는 CloudFront 공개 키 ID(비밀 아님, infra 사실 표 `infra/cdn`), PRIVATE_KEY 는
+    # KEY_ID 는 CloudFront 공개 키 ID(비밀 아님), PRIVATE_KEY 는
     # RSA 비밀 키 PEM 을 **base64 로 한 줄** 인코딩한 값이다(.env 는 한 줄만 받는다).
     # 둘 다 비면 서명 없이 내려준다 — 로컬·테스트용. 운영에서는 부팅이 막는다.
     media_signing_key_id: str = ""

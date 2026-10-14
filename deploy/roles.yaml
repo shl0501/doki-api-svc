@@ -68,9 +68,8 @@ roles:
       AWS_S3_BUCKET: "${infra.buckets.media}"
       AWS_S3_REGION: "${infra.aws.region}"
       CDN_BASE_URL: "${infra.urls.media_cdn}"
-      # 미디어 서명 주소의 Key-Pair-Id(비밀 아님). 짝이 되는 비밀 키(MEDIA_SIGNING_PRIVATE_KEY)는
-      # GitHub Environment secret 을 CD 가 env_profile 에 얹어 넣는다 — 레포에 두지 않는다.
-      MEDIA_SIGNING_KEY_ID: "${infra.cdn.media_signing_key_id}"
+      # 미디어 서명 키(MEDIA_SIGNING_KEY_ID·MEDIA_SIGNING_PRIVATE_KEY)는 여기 없다 — provisioning 의
+      # provision-signing-key 가 env_profile(api-svc) 네임스페이스에 짝으로 두고 CD 가 secrets 로 주입한다.
       # 운영 Gemini 프로젝트는 Cloud Billing이 연결된 유료 모드다. 키 자체는 env profile의
       # secret으로 주입하고, 여기에는 데이터 이용 조건을 결정하는 비밀 아닌 사실만 둔다.
       GEMINI_DATA_USE_MODE: "paid"
