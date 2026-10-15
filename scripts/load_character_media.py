@@ -157,6 +157,10 @@ ENTRIES: list[tuple[str, str, int | None, str]] = [
     # 2026-10-15 사용자 지정: 1단계 미션 결말 영상(6초). 성공=대본을 던져 흩날리며 웃기, 실패=주저앉아 우는 연기.
     ("서지안", ProfileUsage.STAGE_SUCCESS, 1, "seo-jian-3ac1004f0d962d01e8f4c62d87acbd0b"),
     ("서지안", ProfileUsage.STAGE_FAIL, 1, "seo-jian-d9b72705b4ddecf0fd5f8cff7dc46750"),
+    # 2026-10-16: 프로필 영상과 1단계 사진이 예전 얼굴(크림 가디건 셀카 · 안경 흰 원피스)로 남아 있었다.
+    # 1단계 미리보기 영상과 대표 사진(1단계 통화 영상 참조 사진)으로 맞춘다.
+    ("서지안", ProfileUsage.EXPLORE_VIDEO, None, "seo-jian-b0e20edbd6386557ed9c6b3f77a3c998"),
+    ("서지안", ProfileUsage.STAGE_PHOTO, 1, "seo-jian-286d83a8d83c8c3ac2f60d334f667626"),
 ]
 
 
