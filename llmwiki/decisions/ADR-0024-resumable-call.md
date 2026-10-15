@@ -24,7 +24,7 @@ related_docs:
   - "../raw/2026-09-22-resumable-call.md"
 verification: "corroborated"
 created_at: "2026-09-22"
-updated_at: "2026-09-23"
+updated_at: "2026-10-15"
 ---
 # Context
 
@@ -35,7 +35,8 @@ updated_at: "2026-09-23"
 - 같은 회원·캐릭터의 `active` 통화가 있고 그 run 이 살아 있으면(chat-svc `ACTIVE`·턴 소진·`RESOLVING`, 또는 우리 원장에서 자동 정산 완료인데 `/end` 를 안 누른 판) `POST /conversations/{id}/calls` 는 같은 `call_id` 를 돌려주고, run 에 사용자 발화가 있으면 `resumed: true` 를 싣는다. run 이 terminal(COMPLETED/ABANDONED, 404)이거나 우리 원장에 정리 대기가 고정돼 있을 때만 지난 통화를 접고 새 통화를 연다. chat-svc 조회 실패는 '모른다'이며 새 통화를 열 근거가 아니다 — 그때 `resumed` 는 우리 DB 의 이 통화 동안 사용자 발화 기록으로 가른다.
 - 판정은 우리 원장(정산 완료·정리 대기)이 먼저이고, 모를 때만 `chat_svc.run_liveness`(스냅샷 한 번, `RUN_NOT_FOUND` 404 만 terminal, 깨진 본문은 unknown) 로 한다. 원격 조회 동안 pair lock 트랜잭션을 잡지 않고, 돌아와서 통화·intent·run 을 다시 읽는다(그 사이 접수된 `/end` 는 409).
 - `POST /calls/{id}/leave`(204, 멱등) 는 통화 화면 이탈이다. 통화·run 은 그대로 두고 `call_leave` system 마커만 남긴다. `POST /calls/{id}/abandon` 은 명시적 포기로 유지한다.
-- `GET /calls/{id}` 는 통화 필드 + `session{run_status, turns_used, turns_remaining, turn_limit, messages[]}` 를 돌려준다. 전사는 chat-svc run 에서 읽고 복사본을 만들지 않는다. run 이 없거나 못 읽으면 `session: null`. 끝난 통화도 조회된다.
+- `GET /calls/{id}` 는 통화 필드 + `session{run_status, turns_used, turns_remaining, turn_limit, messages[], affinity}` 를 돌려준다. 전사는 chat-svc run 에서 읽고 복사본을 만들지 않는다. run 이 없거나 못 읽으면 `session: null`. 끝난 통화도 조회된다.
+- `session.affinity{score, target, last_turn_no, last_turn_total, top_category}` 는 chat-svc 스냅샷의 `affinity` 블록을 투영한다(2026-10-15). 재진입 화면이 게이지를 다음 평가 전까지 0 으로 그리던 문제를 막는다. 공략도 없는 판·블록이 없거나 어긋난 판은 `null` 이고 나머지 필드는 그대로다.
 - `GET /conversations` 의 각 행에 `active_call{call_id, mission_stage, started_at}` 을 싣는다(chat-svc 왕복 없음).
 - `POST /conversations/{ref}/opening:stream` 은 run 에 사용자 턴이 있으면 `409 OPENING_ALREADY_PLAYED` 다.
 - `mission_stage`·게스트 통화 횟수·정상 정산 계약은 유지한다. 게스트 한도는 새 통화 생성에만 적용해 마지막 허용 통화도 이어갈 수 있다. 이어하기에 기한은 없다. DB 마이그레이션 없음 — `video_chatting.chat_svc_run_id` 류 스냅숏 컬럼은 여전히 금지한다(`tests/test_resumable_call_contract.py`).

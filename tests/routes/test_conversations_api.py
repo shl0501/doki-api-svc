@@ -1451,6 +1451,37 @@ async def test_get_call_returns_session_transcript_for_active_call(client, db, m
     ]
 
 
+async def test_get_call_carries_run_affinity_for_resume_gauge(client, db, monkeypatch):
+    """다시 들어온 통화 화면이 호감도를 0 이 아니라 이 판의 점수로 그리게 한다."""
+    from app.services.character import chat_svc
+
+    await _room(db)
+    await db.commit()
+    call_id = (await client.post("/api/v1/conversations/1/calls", headers=_auth(1))).json()["call_id"]
+    await _bind_call(db, call_id)
+    body = _run_snapshot(affinity={
+        "score": 34, "target": 60, "rulesVersion": "v1",
+        "categoryTotals": {},
+        "lastTurn": {"turnNo": 6, "turnTotal": 5, "topCategory": "empathy", "gains": [], "penalty": 0},
+    })
+
+    async def read(member_id, run_id):
+        return chat_svc.liveness_of(body)
+
+    monkeypatch.setattr(chat_svc, "run_liveness", read)
+    session = (await client.get(f"/api/v1/calls/{call_id}", headers=_auth(1))).json()["session"]
+    assert session["affinity"] == {
+        "score": 34, "target": 60, "last_turn_no": 6, "last_turn_total": 5, "top_category": "empathy",
+    }
+
+    # 블록이 없거나 모양이 어긋나면 null 이고 전사는 그대로다.
+    for broken in (None, {"score": "34", "target": 60}, {"score": 3, "target": 0}):
+        body = _run_snapshot(affinity=broken)
+        session = (await client.get(f"/api/v1/calls/{call_id}", headers=_auth(1))).json()["session"]
+        assert session["affinity"] is None
+        assert len(session["messages"]) == 3
+
+
 async def test_get_call_is_owner_scoped(client, db):
     await _room(db)
     db.add(Member(id=3, status="active"))

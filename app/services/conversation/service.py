@@ -578,6 +578,38 @@ class CallSessionView:
     turn_limit: int | None
     #: (turn_no, role, text). role 은 user|character 만.
     messages: tuple[tuple[int, str, str], ...]
+    #: 이 판의 호감도. 재진입 화면이 게이지를 0 이 아니라 지금 점수로 그리게 한다.
+    affinity: "CallAffinityView | None" = None
+
+
+@dataclass(frozen=True)
+class CallAffinityView:
+    """chat-svc 스냅샷 `affinity` 블록 중 게이지에 필요한 것. 원장의 정본은 저쪽이다."""
+
+    score: int
+    target: int
+    last_turn_no: int | None = None
+    last_turn_total: int | None = None
+    top_category: str | None = None
+
+
+def _affinity_view(block: object) -> CallAffinityView | None:
+    """모양이 어긋나면 None — 게이지를 못 채울 뿐 전사·턴은 그대로 돌려준다."""
+    if not isinstance(block, dict):
+        return None
+    score, target = block.get("score"), block.get("target")
+    if type(score) is not int or type(target) is not int or target <= 0:
+        return None
+    last = block.get("lastTurn")
+    last = last if isinstance(last, dict) else {}
+    top = last.get("topCategory")
+    return CallAffinityView(
+        score=score,
+        target=target,
+        last_turn_no=last.get("turnNo") if type(last.get("turnNo")) is int else None,
+        last_turn_total=last.get("turnTotal") if type(last.get("turnTotal")) is int else None,
+        top_category=top if isinstance(top, str) else None,
+    )
 
 
 @dataclass(frozen=True)
@@ -610,6 +642,7 @@ def _session_view(liveness) -> CallSessionView | None:
         turns_remaining=liveness.turns_remaining,
         turn_limit=liveness.turn_limit,
         messages=tuple(messages),
+        affinity=_affinity_view(body.get("affinity")),
     )
 
 

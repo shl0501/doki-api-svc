@@ -1,3 +1,4 @@
+from dataclasses import asdict
 from datetime import datetime, timezone
 from typing import Annotated
 
@@ -14,6 +15,7 @@ from app.api.schemas.conversation import (
     CallReactionResponse,
     CallResponse,
     CallSession,
+    CallSessionAffinity,
     CallSessionMessage,
     ChatPhoto,
     EndCallRequest,
@@ -337,6 +339,11 @@ async def call_detail(
                 CallSessionMessage(turn_no=turn_no, role=role, text=text)
                 for turn_no, role, text in detail.session.messages
             ],
+            affinity=(
+                CallSessionAffinity(**asdict(detail.session.affinity))
+                if detail.session.affinity is not None
+                else None
+            ),
         )
     return CallDetailResponse(
         **fields,

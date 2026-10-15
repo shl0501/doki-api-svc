@@ -134,6 +134,20 @@ class CallSessionMessage(BaseModel):
     text: str
 
 
+class CallSessionAffinity(BaseModel):
+    """이 판의 호감도. 이어하기로 돌아왔을 때 게이지를 지금 점수로 채운다.
+
+    값은 턴 스트림의 `assessment_ready.affinity` 와 같은 원장에서 온다 — 둘이 어긋나지 않는다.
+    """
+
+    score: int
+    target: int
+    #: 마지막으로 평가된 사용자 턴. 아직 평가가 없으면 None.
+    last_turn_no: Optional[int] = None
+    last_turn_total: Optional[int] = None
+    top_category: Optional[str] = None
+
+
 class CallSession(BaseModel):
     """통화에 묶인 chat-svc run 의 현재 스냅샷. 전사의 정본은 저쪽이라 복사본을 두지 않는다."""
 
@@ -144,6 +158,8 @@ class CallSession(BaseModel):
     turns_remaining: Optional[int] = None
     turn_limit: Optional[int] = None
     messages: list[CallSessionMessage] = []
+    #: 공략도가 없는 판(FREE_CHAT 등)이거나 chat-svc 가 블록을 못 실었으면 null.
+    affinity: Optional[CallSessionAffinity] = None
 
 
 class CallDetailResponse(CallFields):
