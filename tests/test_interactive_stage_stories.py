@@ -27,9 +27,8 @@ def test_all_approved_stages_have_three_images_and_an_arrival():
         # 검은 화면 프롤로그는 첫 독백부터 이어진다(대개 1·2, 이하은 3단계는 1~4).
         prologue = stage['panels'][0]['presentation']['prologue_panel_nos']
         assert prologue == list(range(1, len(prologue) + 1)) and len(prologue) >= 2
-    # 스페인어판 남규리(yoon-chaerin)만 아직 사진 없이 글만 싣는다(main 의 번역이 사진 이전 판 기준).
-    pending = {(s['character_handle'], s.get('locale', 'ko')) for s in document['stages'] if s.get('photos_pending')}
-    assert pending == {('yoon-chaerin', 'es')}
+    pending = {s['character_handle'] for s in document['stages'] if s.get('photos_pending')}
+    assert pending == set()
 
 
 def test_pending_stage_cannot_smuggle_photos_and_locales_are_checked(tmp_path):
