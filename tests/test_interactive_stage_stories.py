@@ -12,21 +12,24 @@ from scripts.load_interactive_stage_stories import load_document, prepare_rows, 
 
 def test_all_approved_stages_have_three_images_and_an_arrival():
     document = load_document()
-    assert len(document['stages']) == 123
-    for locale, count in (('ko', 27), ('hi', 24), ('en', 24), ('ja', 24), ('es', 24)):
+    assert len(document['stages']) == 126
+    for locale, count in (('ko', 30), ('hi', 24), ('en', 24), ('ja', 24), ('es', 24)):
         localized = [s for s in document['stages'] if s.get('locale', 'ko') == locale]
         assert len(localized) == count
         assert len({(s['character_handle'], s['stage_no']) for s in localized}) == count
-    assert len({s['character_handle'] for s in document['stages']}) == 9
+    assert len({s['character_handle'] for s in document['stages']}) == 10
     for stage in document['stages']:
         photos = {p['image'] for p in stage['panels'] if p['type'] == 'PHOTO'}
-        # 사진이 아직 없는 캐릭터(윤채린)는 사진 패널 없이 글만 싣는다.
+        # 사진이 아직 없는 편은 photos_pending 으로 사진 패널 없이 글만 싣는다(2026-10-14 기준 없음).
         assert len(photos) == (0 if stage.get('photos_pending') else 3)
         assert sum(p['type'] == 'CHOICE' for p in stage['panels']) == 1
         assert stage['panels'][-1]['action_text']
-        assert stage['panels'][0]['presentation']['prologue_panel_nos'] == [1,2]
-    pending = {s['character_handle'] for s in document['stages'] if s.get('photos_pending')}
-    assert pending == {'yoon-chaerin', 'jung-daon'}
+        # 검은 화면 프롤로그는 첫 독백부터 이어진다(대개 1·2, 이하은 3단계는 1~4).
+        prologue = stage['panels'][0]['presentation']['prologue_panel_nos']
+        assert prologue == list(range(1, len(prologue) + 1)) and len(prologue) >= 2
+    # 스페인어판 남규리(yoon-chaerin)만 아직 사진 없이 글만 싣는다(main 의 번역이 사진 이전 판 기준).
+    pending = {(s['character_handle'], s.get('locale', 'ko')) for s in document['stages'] if s.get('photos_pending')}
+    assert pending == {('yoon-chaerin', 'es')}
 
 
 def test_pending_stage_cannot_smuggle_photos_and_locales_are_checked(tmp_path):
@@ -139,11 +142,16 @@ async def test_deploy_path_skips_characters_this_environment_lacks(db, add_call_
     assert len(prepared) == 1 and prepared[0]['locale'] == 'ko'
 
 
+#: 만나기 전에 그녀가 사진을 채팅으로 보내 오는 편 — 사진 사이사이에 문자가 이어진다.
+PHOTOS_SENT_IN_CHAT = {('lee-seoyeon', 1)}
+
+
 def test_every_korean_stage_uses_photo_chat_in_story_order():
     """모든 스테이지가 photo_chat 이다: 대화(있으면) → 사진 → 장면 자막 → 도착.
 
     연락이 있는 편은 연락·선택이 첫 사진보다 앞에 오고, 만난 뒤에는 문자를 주고받지 않는다.
     연락처를 모르는 첫 만남 편은 연락 없이 바로 장면으로 간다.
+    프로필 사진 훔쳐보기(PHOTO.profile)는 채팅방 안에서 열렸다 닫히므로 '첫 사진'으로 치지 않는다.
     """
     stages = [s for s in load_document()['stages'] if s.get('locale', 'ko') == 'ko']
     for stage in stages:
@@ -152,7 +160,8 @@ def test_every_korean_stage_uses_photo_chat_in_story_order():
         assert presentation.get('layout') == 'photo_chat', (stage['character_handle'], stage['stage_no'])
         types = [p['type'] for p in panels]
         assert types[-1] == 'ARRIVAL'
-        if 'PHOTO' in types and 'MESSAGE' in types:
+        types = ['PROFILE' if p['type'] == 'PHOTO' and p.get('profile') else p['type'] for p in panels]
+        if 'PHOTO' in types and 'MESSAGE' in types and (stage['character_handle'], stage['stage_no']) not in PHOTOS_SENT_IN_CHAT:
             first_photo = types.index('PHOTO')
             assert 'MESSAGE' not in types[first_photo:], (stage['character_handle'], stage['stage_no'])
 

@@ -183,6 +183,16 @@ async def test_live_retires_old_idle_and_reactions_but_keeps_speaking_and_action
     assert "내림 0" in await apply_set(db, _set("live"), dry_run=False)
 
 
+async def test_retire_all_play_types_also_retires_speaking_and_actions(db):
+    await _seed(db)
+    item = {**_set("live"), "retire_all_play_types": True}
+    assert "내림 4" in await apply_set(db, item, dry_run=False)
+    clips = await _by_generation(db)
+    assert all(c.status == "retired" for (k, g), c in clips.items() if g == "v1")
+    # draft 로 되돌리면 전부 되살린다
+    assert "되살림 4" in await apply_set(db, {**item, "status": "draft"}, dry_run=False)
+
+
 async def test_back_to_draft_restores_exactly_what_it_retired(db):
     await _seed(db)
     await apply_set(db, _set("live"), dry_run=False)

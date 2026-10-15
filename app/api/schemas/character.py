@@ -89,6 +89,24 @@ class StageIntroPresentation(BaseModel):
         return value
 
 
+class StageIntroProfile(BaseModel):
+    """PHOTO 패널이 '그녀의 메신저 프로필 사진'일 때 함께 보이는 이름과 상태 메시지.
+
+    채팅방 모드의 앱은 이 패널을 장면 사진이 아니라 프로필 원형을 눌러 여는 사진으로
+    그린다. 모르는 필드를 무시하는 옛 앱에는 평범한 사진 패널로 보인다.
+    """
+
+    name: str = Field(min_length=1, max_length=100)
+    status: str | None = Field(default=None, max_length=200)
+
+    @field_validator("name")
+    @classmethod
+    def name_not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("profile name must not be blank")
+        return value
+
+
 class StageIntroPanel(BaseModel):
     """만남 전 이야기의 패널 한 칸(독백·사진·연락·선택·도착).
 
@@ -106,9 +124,13 @@ class StageIntroPanel(BaseModel):
     choices: list[StageIntroChoice] | None = None
     label: str | None = Field(default=None, max_length=200)
     action_text: str | None = Field(default=None, max_length=100)
+    #: PHOTO 에만 온다. 있으면 이 사진은 그녀의 프로필 사진이다(`StageIntroProfile`).
+    profile: StageIntroProfile | None = None
 
     @model_validator(mode="after")
     def validate_interactive_panel(self):
+        if self.profile is not None and self.type != "PHOTO":
+            raise ValueError("profile belongs only to PHOTO")
         if self.type == "CHOICE":
             if not self.choices or not 2 <= len(self.choices) <= 4:
                 raise ValueError("CHOICE requires 2..4 options")

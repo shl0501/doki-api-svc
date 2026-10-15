@@ -23,6 +23,8 @@ image-pipeline `docs/emotion51-pipeline.md`).
 - `status` 가 live 이고 `retire_other_generations` 가 켜져 있으면 같은 캐릭터·단계의 다른 세대
   클립 중 idle·reaction·followup 슬롯을 가진 live 클립을 retired 로 내린다. 누가 내렸는지
   `meta.retired_by` 에 남긴다. speaking·action 은 건드리지 않는다.
+  `retire_all_play_types` 도 켜면 speaking·action 까지 전부 내린다 — 컨셉이 바뀌어 옛 세트의 어떤
+  영상도 새 세트와 이어 붙일 수 없을 때(서지안 1단계).
 - `status` 를 draft 로 되돌리면 이 세트가 내렸던(`retired_by` 가 이 세트인) 클립을 live 로 되살린다.
 
 그 환경에 없는 캐릭터·단계는 건너뛴다(올리지도 않는다). 세트 하나가 커밋 하나다 — 뒤 세트가
@@ -190,7 +192,7 @@ async def apply_set(db, item: dict, *, dry_run: bool) -> str:
         for clip in others:
             if clip.status != ClipStatus.LIVE:
                 continue
-            if not any(s.play_type in REPLACED_PLAY_TYPES for s in clip.slots):
+            if not item.get("retire_all_play_types") and not any(s.play_type in REPLACED_PLAY_TYPES for s in clip.slots):
                 continue
             clip.status = ClipStatus.RETIRED
             clip.meta = {**(clip.meta or {}), "retired_by": tag}

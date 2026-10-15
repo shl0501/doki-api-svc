@@ -178,7 +178,9 @@ def test_deploy_loader_fills_story_and_card_on_postgres_and_is_repeatable(migrat
     assert {"ko", "hi"} <= expected_locales
     assert len(panels) == sum(len(s["panels"]) for s in sets)
     assert {p["locale"] for p in panels} == expected_locales
-    assert not any(p["panel_type"] == "PHOTO" for p in panels)
+    # 사진은 사진이 들어온 언어에만 실린다(스페인어판은 아직 photos_pending).
+    pending_locales = {s.get("locale", "ko") for s in sets if s.get("photos_pending")}
+    assert {p["locale"] for p in panels if p["panel_type"] == "PHOTO"} == expected_locales - pending_locales
     for locale in expected_locales:
         localized = [p for p in panels if p["locale"] == locale]
         assert localized[0]["presentation"]["prologue_panel_nos"] == [1, 2]

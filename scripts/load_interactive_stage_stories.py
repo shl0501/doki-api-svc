@@ -2,6 +2,8 @@
 
 The bundle holds one entry per (character, stage, locale). `locale` defaults to `ko`.
 A stage whose photos are not produced yet sets `photos_pending` and carries no PHOTO panel.
+A PHOTO panel may carry `profile: {"name": str, "status": str | null}` — her messenger
+profile photo. It still counts as one of the stage's three photos.
 
 The deploy job applies the same bundle through `scripts.load_stage_intro_panels`.
 
@@ -61,6 +63,8 @@ def load_document(path: Path = DEFAULT_FILE) -> dict:
                 raise ValueError(f"text missing: {key}, {p.no}")
             if p.type == "PHOTO" and not p.image.startswith("https://"):
                 raise ValueError(f"public HTTPS image required: {key}, {p.no}")
+            if p.profile is not None and p.type != "PHOTO":
+                raise ValueError(f"profile belongs only to PHOTO: {key}, {p.no}")
     return document
 
 
@@ -87,7 +91,8 @@ def prepare_rows(conn, document: dict, *, skip_missing: bool = False) -> list[di
             rows.append(dict(character_stage_id=stage_id, locale=locale, panel_no=p.no, panel_type=p.type,
                              text=p.text, image_url=p.image, choices=[c.model_dump() for c in p.choices] if p.choices else None,
                              label=p.label, action_text=p.action_text,
-                             presentation=p.presentation.model_dump() if p.presentation else None))
+                             presentation=p.presentation.model_dump() if p.presentation else None,
+                             profile=p.profile.model_dump() if p.profile else None))
         result.append(dict(stage_id=stage_id, locale=locale, story=stage["intro_story"], rows=rows))
     return result
 

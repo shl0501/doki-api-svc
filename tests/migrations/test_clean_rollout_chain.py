@@ -329,7 +329,10 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     # 특별행동 탭 이름에도 스페인어가 더해진다.
     action_categories_es = _migration("142_action_categories_es.py")
     assert action_categories_es["down_revision"] == spanish["revision"]
-    assert _heads() == [action_categories_es["revision"]]
+    # 사진 패널에 프로필(이름·상태 메시지)이 붙는다.
+    photo_profile = _migration("143_stage_intro_panel_profile.py")
+    assert photo_profile["down_revision"] == action_categories_es["revision"]
+    assert _heads() == [photo_profile["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

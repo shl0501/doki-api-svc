@@ -21,7 +21,7 @@ class IntroPanelType:
     """
 
     MONOLOGUE = "MONOLOGUE"  # 주인공 속마음 말풍선
-    PHOTO = "PHOTO"  # 장면 사진. text 는 캡션(선택)
+    PHOTO = "PHOTO"  # 장면 사진. text 는 캡션(선택). profile 이 있으면 그녀의 프로필 사진
     TRANSITION = "TRANSITION"  # "그녀가 돌아본다" 같은 전환 라인 — 이 뒤에 통화가 열린다
 
     MESSAGE = "MESSAGE"  # 연락처 교환 뒤 상대 메시지
@@ -64,6 +64,8 @@ class CharacterStageIntroPanel(Base):
         ),
         CheckConstraint("(panel_type = 'CHOICE') = (choices IS NOT NULL)", name="ck_stage_intro_panel_choices_scope"),
         CheckConstraint("(panel_type = 'ARRIVAL') = (action_text IS NOT NULL)", name="ck_stage_intro_panel_action_scope"),
+        # 프로필(이름·상태 메시지)은 사진 패널에만 붙는다. 사진 패널이라도 없어도 된다.
+        CheckConstraint("profile IS NULL OR panel_type = 'PHOTO'", name="ck_stage_intro_panel_profile_scope"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
@@ -87,6 +89,11 @@ class CharacterStageIntroPanel(Base):
         JSON(none_as_null=True).with_variant(JSONB(none_as_null=True), "postgresql")
     )
     presentation: Mapped[dict | None] = mapped_column(
+        JSON(none_as_null=True).with_variant(JSONB(none_as_null=True), "postgresql")
+    )
+    #: PHOTO 가 그녀의 메신저 프로필 사진일 때 `{"name": str, "status": str | None}`.
+    #: 채팅방 모드의 앱이 프로필 원형을 눌러 여는 사진으로 그린다. 없으면 평범한 장면 사진.
+    profile: Mapped[dict | None] = mapped_column(
         JSON(none_as_null=True).with_variant(JSONB(none_as_null=True), "postgresql")
     )
     label: Mapped[str | None] = mapped_column(String(200))

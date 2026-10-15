@@ -230,6 +230,7 @@ async def get_character_profile(
                 CharacterStageIntroPanel.action_text,
                 CharacterStageIntroPanel.presentation,
                 story_image.media_id,
+                CharacterStageIntroPanel.profile,
             )
             .join(CharacterStage, CharacterStage.id == CharacterStageIntroPanel.character_stage_id)
             .outerjoin(story_image, _story_image_on(CharacterStageIntroPanel.image_media_id))
@@ -244,13 +245,14 @@ async def get_character_profile(
     # 두 언어의 패널을 섞지 않는다(번호가 같아도 내용의 흐름이 다를 수 있다).
     panels_by_locale: dict[int, dict[str, list[dict]]] = {}
     hidden_panels = await app_hidden_media_ids(db, [row[10] for row in panel_rows])
-    for stage_no, panel_locale, panel_no, panel_type, panel_text, image_key, choices, label, action_text, presentation, image_media_id in panel_rows:
+    for stage_no, panel_locale, panel_no, panel_type, panel_text, image_key, choices, label, action_text, presentation, image_media_id, profile in panel_rows:
         # 앱에서 숨긴 사진 칸은 칸째 뺀다. 사진만 비우면 앱이 빈 회색 칸(placeholder)을 그린다.
         if image_media_id in hidden_panels:
             continue
         panels_by_locale.setdefault(int(stage_no), {}).setdefault(panel_locale, []).append(
             {"no": int(panel_no), "type": panel_type, "text": panel_text, "image": _story_image_url(image_key),
-             "choices": choices, "label": label, "action_text": action_text, "presentation": presentation}
+             "choices": choices, "label": label, "action_text": action_text, "presentation": presentation,
+             "profile": profile}
         )
     intro_panels: dict[int, list[dict]] = {
         stage_no: sets.get(locale) or sets.get(DEFAULT_CONTENT_LOCALE) or []

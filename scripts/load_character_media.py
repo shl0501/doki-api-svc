@@ -50,12 +50,24 @@ VARIANTS = ("original", "standard")
 
 #: (캐릭터 이름, 자리, 단계 번호 또는 None, 업로드 폴더 이름)
 ENTRIES: list[tuple[str, str, int | None, str]] = [
-    ("정다온", ProfileUsage.PROFILE_PHOTO, None, "jung-daon-18dc46d202f06659fc85539c5bfbc35f"),
+    # 2026-10-14 사용자 지정 대표 프로필 사진(카페 카운터, 정사각). 예전 값: jung-daon-18dc46d202f06659fc85539c5bfbc35f
+    ("정다온", ProfileUsage.PROFILE_PHOTO, None, "jung-daon-e683bbe830762ed2da379911ab9841c0"),
     ("정다온", ProfileUsage.STAGE_PHOTO, 1, "jung-daon-18dc46d202f06659fc85539c5bfbc35f"),
-    ("정다온", ProfileUsage.STAGE_PHOTO, 2, "jung-daon-284a518e67441965739ae102699b91fa"),
-    ("정다온", ProfileUsage.STAGE_PHOTO, 3, "jung-daon-3b9eceee5466333389950604d2be8cf2"),
+    # 2026-10-14 사용자 지정: 2단계 공원 벤치, 3단계 한강 노을 사진으로 교체. 통화 영상 참조와 같은 사진이다.
+    ("정다온", ProfileUsage.STAGE_PHOTO, 2, "jung-daon-4b564a29bca55ea7d6bed722bf6d1f0b"),
+    ("정다온", ProfileUsage.STAGE_PHOTO, 3, "jung-daon-0df105396eb189aafb22bcc14eb747e9"),
     ("정다온", ProfileUsage.EXPLORE_VIDEO, None, "jung-daon-ef74b6bbc2c50fb6de2e5c8eb8b9a9c6"),
     ("정다온", ProfileUsage.STAGE_PREVIEW, 1, "jung-daon-ef74b6bbc2c50fb6de2e5c8eb8b9a9c6"),
+    # 2026-10-14: 2·3단계 사진으로 만든 단계 미리보기(6초).
+    ("정다온", ProfileUsage.STAGE_PREVIEW, 2, "jung-daon-0757c81e0b260b582a81a77ffad2c731"),
+    ("정다온", ProfileUsage.STAGE_PREVIEW, 3, "jung-daon-43dab228267c2bea7d0a8af9000090d9"),
+    # 2026-10-14 사용자 지정: 1~3단계 미션 결말 영상(성공·실패, 6초). 단계 사진에서 만든 코믹 연출.
+    ("정다온", ProfileUsage.STAGE_SUCCESS, 1, "jung-daon-b7fe22658db86f2c3ca8b17f8ec8e4c8"),
+    ("정다온", ProfileUsage.STAGE_FAIL, 1, "jung-daon-c9cd7ded9324e9718d15eef3416afe56"),
+    ("정다온", ProfileUsage.STAGE_SUCCESS, 2, "jung-daon-68fa8241b8201ecf9ffb08038ea3bcfe"),
+    ("정다온", ProfileUsage.STAGE_FAIL, 2, "jung-daon-05618e9f2a2b20a3ae2c275ad89918bd"),
+    ("정다온", ProfileUsage.STAGE_SUCCESS, 3, "jung-daon-8018ae41ad995a4a54534e7c2c88a41b"),
+    ("정다온", ProfileUsage.STAGE_FAIL, 3, "jung-daon-1851d809f0705e2b41291ea6024ad823"),
     # 윤서린(간호사): 사용자가 지정한 대표 프로필 사진, 원본 PNG를 보존한다.
     ("윤서린", ProfileUsage.PROFILE_PHOTO, None, "yoon-seorin-e663a82e133b3cb8143208ac6dd505d5"),
     # 2026-10-10 사용자 지정 1단계 사진으로 만든 1단계 프로필 영상(단계 미리보기, 6초).
@@ -137,6 +149,11 @@ ENTRIES: list[tuple[str, str, int | None, str]] = [
     ("윤서린", ProfileUsage.STAGE_PHOTO, 1, "yoon-seorin-2f0baba0cf72914260f2403d840a3e02"),
     ("윤서린", ProfileUsage.STAGE_PHOTO, 2, "yoon-seorin-db9767149967ec7b2912083871bfce37"),
     ("윤서린", ProfileUsage.STAGE_PHOTO, 3, "yoon-seorin-1006528c62fb91ebb13492aac11ea6d7"),
+    # 2026-10-15 사용자 지정: 서지안 대표 프로필 사진을 1단계 통화 영상 참조 사진으로 교체(9:16).
+    # 예전 값: seo-jian-dcef52d83bb5f75cbe2792314828f57c (연습실 거울 셀카)
+    ("서지안", ProfileUsage.PROFILE_PHOTO, None, "seo-jian-286d83a8d83c8c3ac2f60d334f667626"),
+    # 2026-10-15: 옆집 배우 지망생 컨셉 1단계 미리보기(6초). 1단계 통화 영상과 같은 참조 사진.
+    ("서지안", ProfileUsage.STAGE_PREVIEW, 1, "seo-jian-b0e20edbd6386557ed9c6b3f77a3c998"),
 ]
 
 
