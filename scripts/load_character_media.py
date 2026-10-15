@@ -154,6 +154,9 @@ ENTRIES: list[tuple[str, str, int | None, str]] = [
     ("서지안", ProfileUsage.PROFILE_PHOTO, None, "seo-jian-286d83a8d83c8c3ac2f60d334f667626"),
     # 2026-10-15: 옆집 배우 지망생 컨셉 1단계 미리보기(6초). 1단계 통화 영상과 같은 참조 사진.
     ("서지안", ProfileUsage.STAGE_PREVIEW, 1, "seo-jian-b0e20edbd6386557ed9c6b3f77a3c998"),
+    # 2026-10-15 사용자 지정: 1단계 미션 결말 영상(6초). 성공=대본을 던져 흩날리며 웃기, 실패=주저앉아 우는 연기.
+    ("서지안", ProfileUsage.STAGE_SUCCESS, 1, "seo-jian-3ac1004f0d962d01e8f4c62d87acbd0b"),
+    ("서지안", ProfileUsage.STAGE_FAIL, 1, "seo-jian-d9b72705b4ddecf0fd5f8cff7dc46750"),
 ]
 
 
