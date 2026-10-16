@@ -3,7 +3,7 @@
 The web call flag already follows ``chat_enabled``.  Keep ``call_enabled`` off so
 this rollout does not open the native-app call button for these characters.
 
-Run once as the final api-svc deploy job, after migrations and seed.
+Run separately after api-svc deployment, migrations, seed, and chat catalog checks.
 """
 
 from __future__ import annotations
@@ -33,10 +33,16 @@ def _uuid(value: object) -> str:
     return str(UUID(str(value)))
 
 
-def _check_catalog(base_url: str, character_uid: str, stages: list[tuple[int, str]]) -> None:
+def _check_catalog(
+    base_url: str, character_uid: str, stages: list[tuple[int, str]], token: str
+) -> None:
     try:
         response = httpx.get(
             f"{base_url.rstrip('/')}/v1/characters/{character_uid}",
+            headers={
+                "X-User-Id": "api-svc-web-call-activation",
+                "X-RQC-Internal-Token": token,
+            },
             timeout=8.0,
         )
         response.raise_for_status()
@@ -68,16 +74,20 @@ def activate() -> None:
     base_url = os.environ.get("CHAT_SVC_BASE_URL", "").strip()
     if not base_url:
         raise RuntimeError("CHAT_SVC_BASE_URL is required to activate web calls")
+    settings = get_settings()
+    token = settings.chat_svc_internal_token.strip()
+    if not token:
+        raise RuntimeError("CHAT_SVC_INTERNAL_TOKEN is required to activate web calls")
 
-    engine = sa.create_engine(get_settings().database_url_sync)
+    engine = sa.create_engine(settings.database_url_sync)
     try:
         with engine.begin() as bind:
-            _activate(bind, base_url)
+            _activate(bind, base_url, token)
     finally:
         engine.dispose()
 
 
-def _activate(bind: sa.Connection, base_url: str) -> None:
+def _activate(bind: sa.Connection, base_url: str, token: str) -> None:
 
     # Lock the intended rows so activation remains one atomic change.  Any
     # missing pack or voice aborts the job without exposing a broken call.
@@ -136,7 +146,7 @@ def _activate(bind: sa.Connection, base_url: str) -> None:
         ]
         if not stages or stages[0][0] != 1:
             raise RuntimeError(f"first call stage missing for {character['handle']}")
-        _check_catalog(base_url, _uuid(character["character_uid"]), stages)
+        _check_catalog(base_url, _uuid(character["character_uid"]), stages, token)
 
     bind.execute(
         sa.text("UPDATE character SET chat_enabled = true WHERE handle IN :handles")

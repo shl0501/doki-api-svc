@@ -35,12 +35,22 @@ class Response:
 
 
 def test_published_stage_is_accepted(monkeypatch):
-    monkeypatch.setattr(activation.httpx, "get", lambda *_args, **_kwargs: Response())
-    activation._check_catalog("http://chat", CHARACTER_UID, [(1, STAGE_UID)])
+    requests = []
+
+    def get(*args, **kwargs):
+        requests.append((args, kwargs))
+        return Response()
+
+    monkeypatch.setattr(activation.httpx, "get", get)
+    activation._check_catalog("http://chat", CHARACTER_UID, [(1, STAGE_UID)], "secret")
+    assert requests[0][1]["headers"] == {
+        "X-User-Id": "api-svc-web-call-activation",
+        "X-RQC-Internal-Token": "secret",
+    }
 
 
 @pytest.mark.parametrize("response", [Response(ready=False), Response(chapter_uid=CHARACTER_UID)])
 def test_unready_or_wrong_stage_blocks_activation(monkeypatch, response):
     monkeypatch.setattr(activation.httpx, "get", lambda *_args, **_kwargs: response)
     with pytest.raises(RuntimeError, match="not published/ready"):
-        activation._check_catalog("http://chat", CHARACTER_UID, [(1, STAGE_UID)])
+        activation._check_catalog("http://chat", CHARACTER_UID, [(1, STAGE_UID)], "secret")
