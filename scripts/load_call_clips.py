@@ -28,6 +28,8 @@ image-pipeline `docs/emotion51-pipeline.md`).
 - 특별행동 세트(`pick_role: "special"` 클립)는 감정 세트가 내리지 않는다. 감정 세트는 배포마다
   다시 돌아 다른 세대를 내리는데, 특별행동은 따로 만든 세대라 같이 내려가면 버튼 시트가 빈다.
   특별행동 클립은 `action_category`(aegyo·touch·sexy·private)로 탭을 정한다.
+- `files_removed` 가 적힌 세트는 dev·prod 에 다 올라가서 레포에서 영상을 지운 것이다(러너 디스크).
+  행이 있는 환경에서는 예전처럼 통과하고, 행이 없는 환경(새 로컬 DB 등)에서는 멈추지 않고 건너뛴다.
 - `status` 를 draft 로 되돌리면 이 세트가 내렸던(`retired_by` 가 이 세트인) 클립을 live 로 되살린다.
 
 그 환경에 없는 캐릭터·단계는 건너뛴다(올리지도 않는다). 세트 하나가 커밋 하나다 — 뒤 세트가
@@ -151,6 +153,8 @@ async def apply_set(db, item: dict, *, dry_run: bool) -> str:
         found = (await db.execute(placement.find(ref))).first()
         if found is not None:
             placed[clip["clip_key"]] = found.key
+        elif item.get("files_removed"):
+            return f"skip: character {cid} stage {stage} {generation} 영상 파일 정리됨({item['files_removed']}) · 이 환경에 없음"
         else:
             pending[clip["clip_key"]] = _source_file(clip, ref)
     if dry_run:

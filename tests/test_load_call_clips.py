@@ -136,6 +136,22 @@ async def test_missing_file_stops_the_set_before_anything_is_uploaded(db, upload
     assert uploads == []
 
 
+async def test_set_whose_files_were_removed_is_skipped_where_it_was_never_loaded(db, uploads, tmp_path):
+    await _seed(db)
+    (tmp_path / "x").unlink()
+    line = await apply_set(db, {**_set("live"), "files_removed": "2026-10-16"}, dry_run=False)
+    assert line.startswith("skip") and uploads == []
+    assert ("glad_good", "e51") not in await _by_generation(db)
+
+
+async def test_set_whose_files_were_removed_still_passes_where_it_was_loaded(db, uploads, tmp_path):
+    await _seed(db)
+    await apply_set(db, _set("live"), dry_run=False)
+    (tmp_path / "x").unlink()
+    line = await apply_set(db, {**_set("live"), "files_removed": "2026-10-16"}, dry_run=False)
+    assert not line.startswith("skip")
+
+
 async def test_dry_run_reports_pending_uploads_without_uploading(db, uploads):
     await _seed(db)
     assert "올릴 영상 3" in await apply_set(db, _set("draft"), dry_run=True)
