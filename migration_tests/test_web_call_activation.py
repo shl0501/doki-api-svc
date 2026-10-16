@@ -6,8 +6,8 @@ from pathlib import Path
 import pytest
 
 
-MIGRATION = Path(__file__).resolve().parents[1] / "alembic/versions/144_activate_web_character_calls.py"
-spec = spec_from_file_location("web_call_activation", MIGRATION)
+ACTIVATION_SCRIPT = Path(__file__).resolve().parents[1] / "scripts/activate_web_calls.py"
+spec = spec_from_file_location("web_call_activation", ACTIVATION_SCRIPT)
 assert spec and spec.loader
 activation = module_from_spec(spec)
 spec.loader.exec_module(activation)
