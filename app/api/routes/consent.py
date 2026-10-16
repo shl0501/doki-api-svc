@@ -82,7 +82,7 @@ async def accept_consent(
     ):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="만 18세 이상만 서비스를 이용할 수 있습니다.",
+            detail="만 16세 이상만 서비스를 이용할 수 있습니다.",
         )
     row = await consent.accept_terms(
         db,

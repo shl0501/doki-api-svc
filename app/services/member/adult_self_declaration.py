@@ -7,7 +7,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,6 +21,7 @@ from app.services.content_access import (
     region_blocks_adult,
 )
 from app.services.identity import get_identity, is_adult
+from app.services.member.age import is_at_least_age
 from app.services.viewer_region import current_viewer_region
 
 
@@ -52,6 +53,11 @@ async def declare_adult(db: AsyncSession, member_id: int) -> Member | None:
     member = await db.get(Member, member_id)
     if member is None:
         return None
+    if member.birth_date is None or not is_at_least_age(member.birth_date, 18, date.today()):
+        raise ContentAccessDenied(
+            ADULT_REQUIRED,
+            "18세 미만 회원은 성인 콘텐츠를 이용할 수 없습니다.",
+        )
     if member.adult_self_declared_at is None:
         member.adult_self_declared_at = datetime.now(timezone.utc)
         member.adult_self_declared_country = region.country

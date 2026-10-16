@@ -125,7 +125,7 @@ These Terms govern use of the {service} AI character conversation service and re
 The Service uses generative AI for conversations, audio, images, video, recommendations and relationship-stage features. AI characters are fictional and AI output may be inaccurate, inappropriate or similar to output provided to others. The Service is entertainment and does not replace medical, legal, psychological, financial or emergency advice. Affinity scores, relationship stages and confession results are in-service game states and do not create a real relationship, promise or legal right.
 
 3. Eligibility and accounts
-You must be at least 18 years old to create an account. Content that legally requires adult verification is available only after the Company confirms that the user is at least 19 through an approved identity-verification method. You must provide accurate information, protect your login credentials and not transfer or lend your account.
+You must be at least 16 years old to create an account. Content that legally requires adult verification is available only after the Company confirms that the user is at least 19 through an approved identity-verification method. You must provide accurate information, protect your login credentials and not transfer or lend your account.
 
 4. Service operation
 The Company may provide AI chat, voice or video-style calls, character media, relationship progression, special actions and credit-based features. Maintenance, outages, third-party failures, safety requirements or operational changes may interrupt or change the Service. Material changes and termination will be announced in advance where reasonably possible. Probabilistic AI output means that a particular response, score, stage or unlock is not guaranteed.
@@ -192,7 +192,7 @@ When retention ends, electronic information is securely deleted so that it canno
 The website and apps may use strictly necessary storage and Firebase services for login, preferences, analytics, crash reporting and messaging. Non-essential analytics or advertising technologies will be presented with region-appropriate controls where required. The Service does not currently sell personal information or use cross-context behavioral advertising.
 
 8. Children
-The Service is not directed to anyone under 18. If the Company learns that an ineligible minor created an account, it will restrict and delete the account subject to legal retention duties.
+The Service is not directed to anyone under 16. If the Company learns that an ineligible minor created an account, it will restrict and delete the account subject to legal retention duties.
 
 9. Contact and complaints
 - Privacy officer: {settings.privacy_officer_name}
@@ -285,17 +285,18 @@ Contact: {settings.privacy_officer_email}"""
     common = {"locale": "en-US", "jurisdiction": "GLOBAL"}
     return (
         LegalDocument(
-            "terms_of_service", 4, "Terms of Service", terms, True, consent_version=4, **common
+            "terms_of_service", 5, "Terms of Service", terms, True, consent_version=5, **common
         ),
         LegalDocument(
-            "privacy_policy", 3, "Privacy Policy", privacy, False, consent_version=4, **common
+            "privacy_policy", 4, "Privacy Policy", privacy, False, consent_version=5, **common
         ),
         LegalDocument(
             "privacy_consent",
-            1,
+            2,
             "Consent to Collection and Use of Personal Information",
             privacy_consent,
             True,
+            consent_version=5,
             **common,
         ),
         LegalDocument(
@@ -306,7 +307,7 @@ Contact: {settings.privacy_officer_email}"""
             False,
             **common,
         ),
-        LegalDocument("payment_terms", 5, "Payment Service Terms", payment_terms, False, **common),
+        LegalDocument("payment_terms", 6, "Payment Service Terms", payment_terms, False, consent_version=3, **common),
         LegalDocument(
             "payment_privacy_consent",
             4,
