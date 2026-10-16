@@ -38,8 +38,8 @@ async def explore_feed(
     """탐색 탭 피드. explore_video를 가진 캐릭터를 프로필 영상·신상·태그와 함께 반환.
 
     웹(`X-Client-Platform: web`)은 켜지 않은 새 캐릭터와 탐색 영상이 없는 캐릭터도
-    싣는다. `character.hidden_ids` 는 웹도 뺀다. 꺼진 통화는 `call_enabled` 로 내려가 웹이
-    "통화 준비 중"으로 그린다. 앱 응답은 그대로다.
+    싣는다. `character.hidden_ids` 는 웹도 뺀다. 웹의 `call_enabled` 는 대화 생성이
+    활성화된 캐릭터에 한해 통화 플래그를 완화한다. 앱 응답은 그대로다.
 
     관계 단계를 같이 싣는다. 앱의 단계 캐시가 대화방 목록으로만 채워져서,
     채팅한 적 없는 캐릭터는 여자친구여도 잠겨 보였다 — 탐색에서 바로

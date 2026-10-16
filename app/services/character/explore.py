@@ -10,6 +10,7 @@ from app.models.media.file_store import FileStore
 from app.models.media.media import Media
 from app.services import storage
 from app.services.character.character_list import listed_filter
+from app.services.character.availability import call_enabled_for_client
 from app.services.common.cursor import encode_cursor
 from app.services.content_access import audience_filter
 from app.services.character.profile_tags import tags_by_character
@@ -135,7 +136,7 @@ async def list_explore(
                 "hobby": c.hobby,
                 "likes": c.likes,
                 "tmi": c.tmi,
-                "call_enabled": c.call_enabled,
+                "call_enabled": call_enabled_for_client(c),
                 "audience_rating": c.audience_rating,
                 "profile_video_url": storage.media_url(vkey) if vkey else None,
                 "profile_photo_url": photo_url,

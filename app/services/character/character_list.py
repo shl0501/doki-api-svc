@@ -13,8 +13,8 @@ async def listed_filter(db: AsyncSession, *, web: bool) -> ColumnElement[bool]:
     앱: 켠 캐릭터(`is_active`) 중 `character.hidden_ids` 에 없는 것. 바뀌지 않았다.
     웹: `is_active` 를 보지 않는다 — 등록만 하고 아직 켜지 않은 새 캐릭터도 띄운다
     (2026-10-10 사용자). 일부러 내린 캐릭터는 `character.hidden_ids` 로 웹에서도 감춘다.
-    노출만이다 — 통화는 `call_enabled`, 채팅은 `chat_enabled` 가 따로 막고, 웹은 꺼진
-    통화를 "통화 준비 중"으로 그린다. 성인 등급은 `audience_filter` 가 따로 정한다.
+    노출만이다 — 통화는 `availability.call_enabled_for_client` 가 판정한다.
+    성인 등급은 `audience_filter` 가 따로 정한다.
     """
     condition: ColumnElement[bool] = true() if web else Character.is_active.is_(True)
     # 내렸거나 자산이 덜 준비된 캐릭터는 목록·검색에서 뺀다(`character.hidden_ids`).

@@ -233,15 +233,18 @@ async def test_web_explore_shows_new_characters_and_photo_cards_but_not_hidden(c
     await _add_media(db, 10, "profile_photo", "api-svc/characters/10/profile/p10/original.png", media_type="image")
     # 새 캐릭터, 미디어가 하나도 없다.
     db.add(Character(id=12, name="Seorin", handle="yoon-seorin", is_active=False, call_enabled=False))
+    # 통화 플래그만 꺼져 있고 대화가 활성화된 캐릭터는 웹에서 통화할 수 있다.
+    db.add(Character(id=13, name="Ready", handle="ready", is_active=False, call_enabled=False, chat_enabled=True))
     await db.flush()
     await set_app_setting(db, "character.hidden_ids", "1,3")
 
     web = (await client.get("/api/v1/explore", headers={"X-Client-Platform": "web"})).json()
-    assert [c["id"] for c in web["characters"]] == [2, 9, 10, 12]
+    assert [c["id"] for c in web["characters"]] == [2, 9, 10, 12, 13]
     by_id = {c["id"]: c for c in web["characters"]}
     assert by_id[10]["profile_video_url"] is None
     assert "p10" in by_id[10]["profile_photo_url"]
     assert by_id[10]["call_enabled"] is False
+    assert by_id[13]["call_enabled"] is True
     assert by_id[12]["profile_video_url"] is None
     assert by_id[12]["profile_photo_url"] is None
     assert by_id[12]["variants"] == {}

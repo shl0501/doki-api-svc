@@ -44,6 +44,7 @@ from app.services.character import clip as clip_service
 from app.services.character import photo as photo_service
 from app.services.character import get_character_profile, list_characters
 from app.services.character import video as video_service
+from app.services.character.availability import call_enabled_for_client
 from app.services.character import clip_taxonomy
 from app.services.conversation import service as conversation_service
 from app.models.chatting.chat_stream_turn import ChatStreamTurn
@@ -366,7 +367,7 @@ async def get_character(
         stage_success_urls=result.stage_success_urls,
         stage_fail_urls=result.stage_fail_urls,
         stage_photo_urls=result.stage_photo_urls,
-        call_enabled=result.character.call_enabled,
+        call_enabled=call_enabled_for_client(result.character),
         stage=stage,
         stages=stages,
         # 앱이 그리는 게이지 하나. 지나온 챕터 목표 합 + 이번 챕터 점수다. 비로그인이면
