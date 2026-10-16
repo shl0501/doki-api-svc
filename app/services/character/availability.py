@@ -1,6 +1,7 @@
 """캐릭터가 지금 내보낼 준비가 됐는가.
 
-통화는 `character.call_enabled`, 채팅은 `character.chat_enabled` 하나만 본다.
+앱 통화는 `character.call_enabled`를 본다. 웹은 대화 생성이 활성화된 캐릭터도
+통화를 열 수 있다. 대화 생성 자체가 꺼진 캐릭터를 버튼만 열어 빈 통화로 보내지 않는다.
 자동 판정(영상이 있으면 켠다 / 챕터 행이 있으면 켠다)이 아닌 이유는 **"자산이 있다"와
 "내보낼 준비가 됐다"가 다르기 때문이다** — 유이는 1단계 세트가 온전한데도 대화 콘텐츠가
 없어 관계가 오르지 않으므로 막아야 한다.
@@ -17,14 +18,18 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Character
+from app.services.client_platform import client_is_web
+
+
+def call_enabled_for_client(character: Character) -> bool:
+    """웹에서는 대화 생성이 가능한 캐릭터의 통화 플래그를 완화한다."""
+    return bool(character.call_enabled or (client_is_web() and character.chat_enabled))
 
 
 async def call_allowed(db: AsyncSession, character_id: int) -> bool:
     """이 캐릭터로 통화를 열어도 되는가. 없는 캐릭터도 False."""
-    enabled = await db.scalar(
-        select(Character.call_enabled).where(Character.id == character_id)
-    )
-    return bool(enabled)
+    character = await db.get(Character, character_id)
+    return call_enabled_for_client(character) if character is not None else False
 
 
 async def chat_allowed(db: AsyncSession, character_id: int) -> bool:

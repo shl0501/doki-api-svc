@@ -68,6 +68,43 @@ async def _room(db, *, locale: str = "ko", voice_languages: tuple[str, ...] = ("
     await db.flush()
 
 
+@pytest.mark.usefixtures("finalization_runtime")
+async def test_web_can_start_call_when_only_call_flag_is_off(client, db):
+    await _room(db)
+    character = await db.get(Character, 1)
+    character.call_enabled = False
+    await db.flush()
+
+    web_headers = {**_auth(1), "X-Client-Platform": "web"}
+    profile = await client.get("/api/v1/characters/1", headers=web_headers)
+    assert profile.status_code == 200
+    assert profile.json()["call_enabled"] is True
+
+    for platform in ("ios", "android"):
+        app_headers = {**_auth(1), "X-Client-Platform": platform}
+        profile = await client.get("/api/v1/characters/1", headers=app_headers)
+        assert profile.json()["call_enabled"] is False
+        rejected = await client.post("/api/v1/conversations/1/calls", headers=app_headers)
+        assert rejected.status_code == 409
+
+    started = await client.post("/api/v1/conversations/1/calls", headers=web_headers)
+    assert started.status_code == 201
+
+
+async def test_web_cannot_start_call_without_chat_backend(client, db):
+    await _room(db)
+    character = await db.get(Character, 1)
+    character.call_enabled = False
+    character.chat_enabled = False
+    await db.flush()
+
+    headers = {**_auth(1), "X-Client-Platform": "web"}
+    profile = await client.get("/api/v1/characters/1", headers=headers)
+    assert profile.json()["call_enabled"] is False
+    rejected = await client.post("/api/v1/conversations/1/calls", headers=headers)
+    assert rejected.status_code == 409
+
+
 async def test_chat_room_preferences_and_leave_preserve_history(client, db):
     await _room(db)
     db.add(ChattingHistory(
