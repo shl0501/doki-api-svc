@@ -1229,7 +1229,8 @@
             "source": "image-pipeline:emotion51"
           }
         }
-      ]
+      ],
+      "files_removed": "2026-10-16"
     },
     {
       "character_id": 9,
@@ -2459,7 +2460,8 @@
             "source": "image-pipeline:emotion51"
           }
         }
-      ]
+      ],
+      "files_removed": "2026-10-16"
     },
     {
       "character_id": 9,
@@ -3364,7 +3366,8 @@
             "source": "image-pipeline:emotion51"
           }
         }
-      ]
+      ],
+      "files_removed": "2026-10-16"
     },
     {
       "character_id": 10,
@@ -4294,7 +4297,8 @@
             "source": "image-pipeline:emotion51"
           }
         }
-      ]
+      ],
+      "files_removed": "2026-10-16"
     },
     {
       "character_id": 10,
@@ -5224,7 +5228,8 @@
             "source": "image-pipeline:emotion51"
           }
         }
-      ]
+      ],
+      "files_removed": "2026-10-16"
     },
     {
       "character_id": 10,
@@ -6179,7 +6184,8 @@
             "source": "image-pipeline:emotion51"
           }
         }
-      ]
+      ],
+      "files_removed": "2026-10-16"
     },
     {
       "character_id": 11,
@@ -7134,7 +7140,8 @@
             "source": "image-pipeline:emotion51"
           }
         }
-      ]
+      ],
+      "files_removed": "2026-10-16"
     },
     {
       "character_id": 11,
@@ -8089,7 +8096,8 @@
             "source": "image-pipeline:emotion51"
           }
         }
-      ]
+      ],
+      "files_removed": "2026-10-16"
     },
     {
       "character_id": 12,
@@ -9044,7 +9052,8 @@
             "source": "image-pipeline:emotion51"
           }
         }
-      ]
+      ],
+      "files_removed": "2026-10-16"
     },
     {
       "character_id": 12,
@@ -9999,7 +10008,8 @@
             "source": "image-pipeline:emotion51"
           }
         }
-      ]
+      ],
+      "files_removed": "2026-10-16"
     },
     {
       "character_id": 12,
@@ -10954,7 +10964,8 @@
             "source": "image-pipeline:emotion51"
           }
         }
-      ]
+      ],
+      "files_removed": "2026-10-16"
     },
     {
       "character_id": 11,
@@ -11909,7 +11920,8 @@
             "source": "image-pipeline:emotion51"
           }
         }
-      ]
+      ],
+      "files_removed": "2026-10-16"
     },
     {
       "stage": 1,
