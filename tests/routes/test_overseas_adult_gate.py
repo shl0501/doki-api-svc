@@ -35,10 +35,10 @@ def _from(country: str | None, region: str | None = None) -> dict[str, str]:
 
 
 async def _seed(db) -> None:
-    """1: 미인증 회원, 2: 인증 미성년, 3: 인증 성인, 4: 게스트. 캐릭터 2 가 성인용."""
+    """1: 생년월일 등록 성인, 2: 인증 미성년, 3: 인증 성인, 4: 게스트. 캐릭터 2 가 성인용."""
     db.add_all(
         [
-            Member(id=1, status="active"),
+            Member(id=1, status="active", birth_date=date(1995, 1, 1)),
             Member(id=2, status="active"),
             Member(id=3, status="active"),
             Member(id=4, status="guest"),
@@ -137,13 +137,28 @@ async def test_overseas_self_declaration_opens_adult_content(client, db, country
     assert (await _profile(client, 1, _from("KR"))).status_code == 403
 
 
-async def test_guest_session_can_self_declare_overseas_like_identity_rule(client, db):
+async def test_guest_without_birth_date_cannot_self_declare_overseas(client, db):
     await _seed(db)
     headers = _from("JP")
-    assert await _gate(client, 4, headers) == "self_declare"
+    assert await _gate(client, 4, headers) == "identity"
     declared = await client.post(SELF_DECLARE, json={"is_adult": True}, headers=_auth(4) | headers)
-    assert declared.status_code == 200
-    assert (await _profile(client, 4, headers)).status_code == 200
+    assert declared.status_code == 403
+    assert declared.json()["detail"]["code"] == "ADULT_REQUIRED"
+    assert (await _profile(client, 4, headers)).status_code == 403
+
+
+@pytest.mark.parametrize("age", [16, 17])
+async def test_under_18_member_cannot_open_adult_content_after_self_declaration(client, db, age):
+    await _seed(db)
+    member = await db.get(Member, 1)
+    member.birth_date = date(date.today().year - age, 1, 1)
+    await db.flush()
+    headers = _from("JP")
+    assert await _gate(client, 1, headers) == "identity"
+    refused = await client.post(SELF_DECLARE, json={"is_adult": True}, headers=_auth(1) | headers)
+    assert refused.status_code == 403
+    assert refused.json()["detail"]["code"] == "ADULT_REQUIRED"
+    assert (await _profile(client, 1, headers)).status_code == 403
 
 
 async def test_verified_minor_is_never_opened_by_self_declaration(client, db):

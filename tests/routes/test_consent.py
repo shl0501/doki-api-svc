@@ -85,7 +85,7 @@ async def test_accept_rejects_stale_terms_version(client, db, monkeypatch):
 async def test_accept_rejects_known_minor(client, db):
     await _member(db)
     member = await db.get(Member, 1)
-    member.birth_date = date.today().replace(year=date.today().year - 18) + timedelta(days=1)
+    member.birth_date = date.today().replace(year=date.today().year - 16) + timedelta(days=1)
     await db.flush()
 
     response = await client.put(
@@ -95,7 +95,7 @@ async def test_accept_rejects_known_minor(client, db):
     )
 
     assert response.status_code == 403
-    assert response.json()["detail"] == "만 18세 이상만 서비스를 이용할 수 있습니다."
+    assert response.json()["detail"] == "만 16세 이상만 서비스를 이용할 수 있습니다."
     assert await db.scalar(select(func.count(MemberConsent.id))) == 0
 
 

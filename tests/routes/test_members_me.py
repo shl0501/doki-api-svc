@@ -69,10 +69,10 @@ async def test_member_locale_rejects_unsupported_value(client, db):
     assert response.status_code == 422
 
 
-async def test_profile_rejects_member_younger_than_18(client, db):
+async def test_profile_rejects_member_younger_than_16(client, db):
     await _make_member(db, 1)
     today = date.today()
-    too_young = today.replace(year=today.year - 17)
+    too_young = today.replace(year=today.year - 15)
 
     response = await client.patch(
         "/api/v1/members/me",
@@ -81,13 +81,13 @@ async def test_profile_rejects_member_younger_than_18(client, db):
     )
 
     assert response.status_code == 400
-    assert response.json()["detail"] == "만 18세 이상만 이용할 수 있습니다."
+    assert response.json()["detail"] == "만 16세 이상만 이용할 수 있습니다."
 
 
-async def test_profile_accepts_member_on_18th_birthday(client, db):
+async def test_profile_accepts_member_on_16th_birthday(client, db):
     await _make_member(db, 1)
     today = date.today()
-    birthday = today.replace(year=today.year - 18)
+    birthday = today.replace(year=today.year - 16)
 
     response = await client.patch(
         "/api/v1/members/me",

@@ -115,7 +115,7 @@ def build_japanese_documents(
 4. 好感度、関係ステージおよび告白結果はサービス内の進行状態であり、現実の人間関係、約束または法的権利を生じさせません。
 
 第3条（利用資格およびアカウント）
-1. アカウントを作成できるのは18歳以上の方に限ります。法令上成人確認が必要なコンテンツは、承認された本人確認方法により19歳以上であることを確認した利用者にのみ提供します。
+1. アカウントを作成できるのは16歳以上の方に限ります。法令上成人確認が必要なコンテンツは、承認された本人確認方法により19歳以上であることを確認した利用者にのみ提供します。
 2. 利用者は正確な情報を提供し、ログイン手段を適切に管理し、アカウントを第三者に譲渡または貸与してはなりません。
 
 第4条（サービスの提供）
@@ -183,7 +183,7 @@ def build_japanese_documents(
 ウェブとアプリは、ログイン、設定、分析、クラッシュ報告およびメッセージングのために必要なローカル保存とFirebaseサービスを使用する場合があります。必要な地域では不要な分析・広告技術に選択手段を提供します。現在、個人情報の販売およびサイト横断型行動広告は行いません。
 
 8. 未成年者
-本サービスは18歳未満を対象としません。条件を満たさない未成年者のアカウントを確認した場合、法定保存義務を除き利用を制限し削除します。
+本サービスは16歳未満を対象としません。条件を満たさない未成年者のアカウントを確認した場合、法定保存義務を除き利用を制限し削除します。
 
 9. お問い合わせ
 - 個人情報保護責任者：{settings.privacy_officer_name}
@@ -276,16 +276,16 @@ def build_japanese_documents(
     common = {"locale": "ja-JP", "jurisdiction": "GLOBAL"}
     return (
         LegalDocument(
-            "terms_of_service", 4, "利用規約", terms, True, consent_version=4, **common
+            "terms_of_service", 5, "利用規約", terms, True, consent_version=5, **common
         ),
         LegalDocument(
-            "privacy_policy", 3, "プライバシーポリシー", privacy, False, consent_version=4, **common
+            "privacy_policy", 4, "プライバシーポリシー", privacy, False, consent_version=5, **common
         ),
         LegalDocument(
-            "privacy_consent", 1, "個人情報の収集・利用への同意", privacy_consent, True, **common
+            "privacy_consent", 2, "個人情報の収集・利用への同意", privacy_consent, True, consent_version=5, **common
         ),
         LegalDocument("marketing", 2, "広告性プッシュ通知の受信同意", marketing, False, **common),
-        LegalDocument("payment_terms", 5, "決済サービス利用規約", payment_terms, False, **common),
+        LegalDocument("payment_terms", 6, "決済サービス利用規約", payment_terms, False, consent_version=3, **common),
         LegalDocument(
             "payment_privacy_consent", 4, "決済情報の収集・利用への同意", payment_privacy, False, **common
         ),
