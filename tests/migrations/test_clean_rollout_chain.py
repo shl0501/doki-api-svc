@@ -332,7 +332,9 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     # 사진 패널에 프로필(이름·상태 메시지)이 붙는다.
     photo_profile = _migration("143_stage_intro_panel_profile.py")
     assert photo_profile["down_revision"] == action_categories_es["revision"]
-    assert _heads() == [photo_profile["revision"]]
+    web_call_activation = _migration("144_activate_web_character_calls.py")
+    assert web_call_activation["down_revision"] == photo_profile["revision"]
+    assert _heads() == [web_call_activation["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 
