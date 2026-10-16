@@ -136,6 +136,22 @@ async def test_missing_file_stops_the_set_before_anything_is_uploaded(db, upload
     assert uploads == []
 
 
+async def test_set_whose_files_were_removed_is_skipped_where_it_was_never_loaded(db, uploads, tmp_path):
+    await _seed(db)
+    (tmp_path / "x").unlink()
+    line = await apply_set(db, {**_set("live"), "files_removed": "2026-10-16"}, dry_run=False)
+    assert line.startswith("skip") and uploads == []
+    assert ("glad_good", "e51") not in await _by_generation(db)
+
+
+async def test_set_whose_files_were_removed_still_passes_where_it_was_loaded(db, uploads, tmp_path):
+    await _seed(db)
+    await apply_set(db, _set("live"), dry_run=False)
+    (tmp_path / "x").unlink()
+    line = await apply_set(db, {**_set("live"), "files_removed": "2026-10-16"}, dry_run=False)
+    assert not line.startswith("skip")
+
+
 async def test_dry_run_reports_pending_uploads_without_uploading(db, uploads):
     await _seed(db)
     assert "올릴 영상 3" in await apply_set(db, _set("draft"), dry_run=True)
@@ -193,6 +209,33 @@ async def test_retire_all_play_types_also_retires_speaking_and_actions(db):
     assert "되살림 4" in await apply_set(db, {**item, "status": "draft"}, dry_run=False)
 
 
+def _special_set():
+    return {
+        "character_id": 5, "stage": 3, "generation": "sa1", "status": "live",
+        "retire_other_generations": False,
+        "clips": [
+            {"clip_key": "sa_touch_cheek_poke", "file": "x", "size_byte": 10, "play_type": "reaction",
+             "mood": "good", "mood_from": "good", "pick_role": "special", "action_category": "touch",
+             "title": "볼콕", "duration": 6},
+            {"clip_key": "sa_allure_lip_bite", "file": "x", "size_byte": 10, "play_type": "reaction",
+             "mood": "good", "mood_from": "good", "pick_role": "special", "action_category": "sexy",
+             "title": "입술 깨물기", "duration": 6},
+        ],
+    }
+
+
+async def test_special_set_keeps_its_tab_and_survives_emotion_set_redeploys(db):
+    await _seed(db)
+    await apply_set(db, _special_set(), dry_run=False)
+    # 감정 세트는 배포마다 다시 돈다. 전부 내리기여도 특별행동은 남는다.
+    await apply_set(db, {**_set("live"), "retire_all_play_types": True}, dry_run=False)
+    clips = await _by_generation(db)
+    poke, bite = clips[("sa_touch_cheek_poke", "sa1")], clips[("sa_allure_lip_bite", "sa1")]
+    assert poke.status == bite.status == "live"
+    assert (poke.action_category, bite.action_category) == ("touch", "sexy")
+    assert poke.pick_role == "special"
+
+
 async def test_back_to_draft_restores_exactly_what_it_retired(db):
     await _seed(db)
     await apply_set(db, _set("live"), dry_run=False)
@@ -217,6 +260,7 @@ async def test_missing_stage_is_skipped(db):
     ({"clips": [{"clip_key": "a", "play_type": "reaction", "mood": "good"}]}, "mood_from"),
     ({"clips": [{"clip_key": "a", "play_type": "reaction", "mood": "good", "mood_from": "good", "pick_role": "x"}]}, "pick_role"),
     ({"status": "live", "clips": [{"clip_key": "a", "play_type": "reaction", "mood": "good", "mood_from": "good"}]}, "needs idle"),
+    ({"clips": [{"clip_key": "a", "play_type": "reaction", "mood": "good", "mood_from": "good", "action_category": "allure"}]}, "action_category"),
 ])
 def test_manifest_is_rejected_before_anything_is_written(tmp_path, patch, message):
     item = {**_set(), **patch}
