@@ -19,11 +19,13 @@
   (`member.adult_self_declared_at`)를 한 회원이면 본다. 본인인증으로 미성년이 확인된
   회원은 신고해도 막는다. `adult.overseas_self_declare_enabled=false` 면 해외도 본인인증만.
 
-게스트 세션도 회원 행이 있으므로 국내 본인인증과 같이 자기 신고를 할 수 있다(지금 규칙 그대로).
-익명(토큰 없음)은 어디서든 성인이 아니다.
+해외 자기 신고에도 프로필 생년월일상 만 18세 이상이어야 한다. 생년월일 없는 게스트와
+만 16~17세 회원은 신고할 수 없고, 익명(토큰 없음)은 어디서든 성인이 아니다.
 """
 
 from __future__ import annotations
+
+from datetime import date
 
 from sqlalchemy import ColumnElement, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -38,6 +40,7 @@ from app.models.member.member import Member
 from app.services import app_settings
 from app.services.client_platform import client_gets_special_actions, client_is_web
 from app.services.identity import get_identity, is_adult
+from app.services.member.age import is_at_least_age
 from app.services.viewer_region import ViewerRegion, current_viewer_region
 
 
@@ -109,6 +112,7 @@ async def _adult_denial(
             ADULT_SELF_DECLARATION_REQUIRED,
             "성인 콘텐츠를 이용하려면 로그인 후 18세 이상임을 확인해 주세요.",
         )
+    member = await db.get(Member, member_id)
     identity = await get_identity(db, member_id)
     if identity is not None and identity.verified_at is not None:
         if is_adult(identity):
@@ -125,9 +129,16 @@ async def _adult_denial(
             IDENTITY_VERIFICATION_REQUIRED,
             "성인 콘텐츠를 이용하려면 본인인증이 필요합니다.",
         )
-    declared_at = await db.scalar(
-        select(Member.adult_self_declared_at).where(Member.id == member_id)
-    )
+    # 가입 기준은 16세이지만 해외 성인 잠금은 18세 이상에게만 연다.
+    # 생년월일이 없는 게스트도 자기 신고로 우회하지 못한다.
+    if member is None or member.birth_date is None or not is_at_least_age(
+        member.birth_date, 18, date.today()
+    ):
+        return ContentAccessDenied(
+            ADULT_REQUIRED,
+            "18세 미만 회원은 성인 콘텐츠를 이용할 수 없습니다.",
+        )
+    declared_at = member.adult_self_declared_at
     if declared_at is not None:
         return None
     return ContentAccessDenied(

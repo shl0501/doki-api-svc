@@ -46,6 +46,10 @@ jobs:
   # 경고만). 대표 사진을 얹는 잡(profile-photos·이 잡) 뒤여야 해서 이 잡에 붙였다.
   - name: character-media
     command: ["python", "-m", "scripts.load_character_media"]
+  # 한시적 활성화 작업. chat-svc 발행 팩과 한국어 음성 매핑이 다섯 캐릭터 모두
+  # 준비됐을 때만 한 트랜잭션으로 웹 통화를 연다. 적용 확인 후 이 잡을 제거한다.
+  - name: activate-web-calls
+    command: ["python", "-m", "scripts.activate_web_calls"]
 roles:
   - name: api
     port: 8000

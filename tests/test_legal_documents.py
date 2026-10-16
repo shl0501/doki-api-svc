@@ -74,7 +74,7 @@ def test_documents_are_split_and_remove_unconsented_secondary_use():
     assert "OpenAI, L.L.C. (API" in combined
     assert "Hanabi AI Inc. (Fish Audio API 유료 플랜" in combined
     assert "ClickHouse, Inc. (Langfuse Cloud" in combined
-    assert "만 18세 미만은 가입할 수 없습니다" in combined
+    assert "만 16세 미만은 가입할 수 없습니다" in combined
     assert "Firebase Analytics" in combined
     assert "Firebase Analytics 수집도 운영 설정상 비활성화" not in combined
     assert "원본 마이크 음성은 전사 처리 후 회사가 저장하지 않으며" in combined
@@ -234,7 +234,7 @@ def test_publish_writes_frozen_files_and_is_idempotent(tmp_path: Path):
             jurisdiction=item.jurisdiction,
         )
     assert docs[("privacy", 1, "ko-KR", "KR")] == _legacy_privacy(retired_at=effective_at)
-    assert b"\r" not in (out / "terms_of_service.v4.md").read_bytes()
+    assert b"\r" not in (out / "terms_of_service.v5.md").read_bytes()
 
     # 같은 입력으로 다시 돌리면 아무것도 바뀌지 않는다.
     assert publish_legal_v2.publish(out, settings=settings, effective_at=effective_at, dry_run=False) == (0, 40)
@@ -353,14 +353,13 @@ def test_processor_list_follows_the_declared_list_only(builder):
 def test_changed_documents_carry_a_new_version_and_require_reconsent(builder):
     documents = {item.doc_key: item for item in builder(_settings(), date(2026, 10, 1))}
 
-    # 2026-10-06: 유상 크레딧 유효기간 1년·정기결제 미제공(이용약관 v4, 결제약관 v3)과
-    # 실제 사업장 주소·통신판매업 신고번호(개인정보처리방침 v3)로 개정했다.
-    assert (documents["terms_of_service"].version, documents["terms_of_service"].consent_version) == (4, 4)
-    assert (documents["privacy_policy"].version, documents["privacy_policy"].consent_version) == (3, 4)
+    # 2026-10-16: 가입 기준을 만 16세로 바꾸고 필수 동의를 다시 받는다.
+    assert (documents["terms_of_service"].version, documents["terms_of_service"].consent_version) == (5, 5)
+    assert (documents["privacy_policy"].version, documents["privacy_policy"].consent_version) == (4, 5)
     # 같은 날 KG이니시스 요청으로 "환불은 결제한 수단으로만"을 넣고(결제약관 v4) 결제 개인정보
     # 동의의 계좌 환불·정기결제 항목을 지웠다(v3). 이어 정기결제 조항을 통째로 지웠다(결제약관 v5).
     # 필수 문서가 아니라 재동의는 없다.
-    assert documents["payment_terms"].version == 5
+    assert documents["payment_terms"].version == 6
     # 2026-10-07: 해외 접속 시 PayPal 결제를 열며 결제 제3자 제공(v3, 제공받는 자·국외 이전)과
     # 결제 개인정보 수집·이용(v4, 접속 국가)을 개정했다. 필수 문서가 아니라 재동의는 없다.
     assert documents["payment_privacy_consent"].version == 4
@@ -368,10 +367,11 @@ def test_changed_documents_carry_a_new_version_and_require_reconsent(builder):
     # 필수 문서의 묶음 버전이 오르면 전 회원이 다시 동의한다.
     assert documents["terms_of_service"].is_required is True
     # 본문이 바뀌지 않은 문서는 그대로다.
+    assert documents["privacy_consent"].version == 2
+    assert documents["privacy_consent"].consent_version == 5
+    assert documents["payment_terms"].consent_version == 3
     for key in (
-        "privacy_consent",
         "marketing",
-        "payment_terms",
         "payment_privacy_consent",
         "payment_third_party",
         "identity_privacy_consent",
@@ -527,7 +527,7 @@ async def test_member_can_accept_published_hindi_terms(client, db):
     response = await client.put(
         "/api/v1/members/me/consent",
         headers={"Authorization": f"Bearer {create_access_token(1)}"},
-        json={"terms_version": 4, "marketing_opt_in": False, "source": "web", "locale": "hi-IN", "jurisdiction": "GLOBAL"},
+        json={"terms_version": 5, "marketing_opt_in": False, "source": "web", "locale": "hi-IN", "jurisdiction": "GLOBAL"},
     )
     assert response.status_code == 200
     assert response.json()["consent"]["terms_locale"] == "hi-IN"
@@ -571,11 +571,13 @@ def test_spanish_only_publication_preserves_existing_languages(tmp_path):
 
 def test_frozen_spanish_seed_files_match_the_builder():
     """커밋한 스페인어 시드 파일이 지금 빌더와 같은 글자인지 본다(파일을 손으로 고치지 않았는지)."""
-    from app.legal.documents_es import build_spanish_documents
     from scripts.seed import DEFAULT_TERMS_DIR
     files = sorted(DEFAULT_TERMS_DIR.glob("*.es-ES.GLOBAL.*.md"))
-    assert len(files) == 8
+    assert len(files) == 12
     for path in files:
         seed = parse_terms_file(path)
-        assert seed.locale == "es-ES" and seed.effective_at == date(2026, 10, 15)
-        assert "15 de octubre de 2026" in seed.body or seed.doc_key not in {"terms_of_service", "privacy_policy", "payment_terms"}
+        assert seed.locale == "es-ES"
+        assert seed.effective_at in {date(2026, 10, 15), date(2026, 10, 16)}
+        if seed.doc_key in {"terms_of_service", "privacy_policy", "payment_terms"}:
+            day = seed.effective_at.day
+            assert f"{day} de octubre de 2026" in seed.body

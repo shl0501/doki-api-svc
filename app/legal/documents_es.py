@@ -139,7 +139,7 @@ Estos Términos regulan el uso del servicio de conversación con personajes de I
 El Servicio usa IA generativa para conversaciones, audio, imágenes, video, recomendaciones y funciones de etapas de relación. Los personajes de IA son ficticios, y los resultados de la IA pueden ser inexactos, inapropiados o parecidos a los que se ofrecen a otras personas. El Servicio es de entretenimiento y no sustituye el asesoramiento médico, legal, psicológico, financiero ni de emergencia. Las puntuaciones de afinidad, las etapas de relación y los resultados de las confesiones son estados de juego dentro del servicio y no crean una relación, promesa ni derecho legal reales.
 
 3. Requisitos y cuentas
-Debes tener al menos 18 años para crear una cuenta. El contenido que legalmente requiere verificación de mayoría de edad solo está disponible después de que la Empresa confirme, mediante un método de verificación de identidad aprobado, que el usuario tiene al menos 19 años. Debes proporcionar información veraz, proteger tus credenciales de acceso y no transferir ni prestar tu cuenta.
+Debes tener al menos 16 años para crear una cuenta. El contenido que legalmente requiere verificación de mayoría de edad solo está disponible después de que la Empresa confirme, mediante un método de verificación de identidad aprobado, que el usuario tiene al menos 19 años. Debes proporcionar información veraz, proteger tus credenciales de acceso y no transferir ni prestar tu cuenta.
 
 4. Funcionamiento del servicio
 La Empresa puede ofrecer chat con IA, llamadas de voz o de estilo videollamada, contenido multimedia de personajes, progresión de la relación, acciones especiales y funciones basadas en créditos. El mantenimiento, las interrupciones, los fallos de terceros, los requisitos de seguridad o los cambios operativos pueden interrumpir o modificar el Servicio. Los cambios importantes y la terminación se anunciarán con antelación cuando sea razonablemente posible. Como los resultados de la IA son probabilísticos, no se garantiza una respuesta, puntuación, etapa o desbloqueo concretos.
@@ -207,7 +207,7 @@ Cuando termina el plazo de conservación, la información electrónica se elimin
 El sitio web y las apps pueden usar almacenamiento estrictamente necesario y servicios de Firebase para el inicio de sesión, las preferencias, la analítica, los informes de fallos y la mensajería. Las tecnologías de analítica o publicidad no esenciales se presentarán con los controles adecuados a cada región cuando sea obligatorio. Actualmente el Servicio no vende datos personales ni usa publicidad comportamental entre contextos.
 
 8. Menores
-El Servicio no está dirigido a menores de 18 años. Si la Empresa descubre que un menor no apto creó una cuenta, la restringirá y eliminará, sin perjuicio de las obligaciones legales de conservación.
+El Servicio no está dirigido a menores de 16 años. Si la Empresa descubre que un menor no apto creó una cuenta, la restringirá y eliminará, sin perjuicio de las obligaciones legales de conservación.
 
 9. Contacto y reclamaciones
 - Responsable de privacidad: {settings.privacy_officer_name}
@@ -301,17 +301,18 @@ Contacto: {settings.privacy_officer_email}"""
     common = {"locale": "es-ES", "jurisdiction": "GLOBAL"}
     return (
         LegalDocument(
-            "terms_of_service", 4, "Términos del servicio", terms, True, consent_version=4, **common
+            "terms_of_service", 5, "Términos del servicio", terms, True, consent_version=5, **common
         ),
         LegalDocument(
-            "privacy_policy", 3, "Política de privacidad", privacy, False, consent_version=4, **common
+            "privacy_policy", 4, "Política de privacidad", privacy, False, consent_version=5, **common
         ),
         LegalDocument(
             "privacy_consent",
-            1,
+            2,
             "Consentimiento para la recopilación y el uso de datos personales",
             privacy_consent,
             True,
+            consent_version=5,
             **common,
         ),
         LegalDocument(
@@ -322,7 +323,7 @@ Contacto: {settings.privacy_officer_email}"""
             False,
             **common,
         ),
-        LegalDocument("payment_terms", 5, "Términos del servicio de pago", payment_terms, False, **common),
+        LegalDocument("payment_terms", 6, "Términos del servicio de pago", payment_terms, False, consent_version=3, **common),
         LegalDocument(
             "payment_privacy_consent",
             4,
