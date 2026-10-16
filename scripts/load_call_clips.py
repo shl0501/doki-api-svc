@@ -25,6 +25,9 @@ image-pipeline `docs/emotion51-pipeline.md`).
   `meta.retired_by` 에 남긴다. speaking·action 은 건드리지 않는다.
   `retire_all_play_types` 도 켜면 speaking·action 까지 전부 내린다 — 컨셉이 바뀌어 옛 세트의 어떤
   영상도 새 세트와 이어 붙일 수 없을 때(서지안 1단계).
+- 특별행동 세트(`pick_role: "special"` 클립)는 감정 세트가 내리지 않는다. 감정 세트는 배포마다
+  다시 돌아 다른 세대를 내리는데, 특별행동은 따로 만든 세대라 같이 내려가면 버튼 시트가 빈다.
+  특별행동 클립은 `action_category`(aegyo·touch·sexy·private)로 탭을 정한다.
 - `status` 를 draft 로 되돌리면 이 세트가 내렸던(`retired_by` 가 이 세트인) 클립을 live 로 되살린다.
 
 그 환경에 없는 캐릭터·단계는 건너뛴다(올리지도 않는다). 세트 하나가 커밋 하나다 — 뒤 세트가
@@ -53,6 +56,9 @@ from app.services.storage import placement
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "data" / "call_clips.json"
+
+#: 특별행동 클립의 탭. DB 제약(ck_character_clip_action_category)과 같다. 관능은 DB 에서 sexy 다.
+ACTION_CATEGORIES = frozenset({"aegyo", "touch", "sexy", "private"})
 
 #: 새 세트가 대신하는 슬롯. speaking(말하기)·action(행동 버튼)은 새 세트에 없어 남긴다.
 REPLACED_PLAY_TYPES = frozenset({ClipPlayType.IDLE, ClipPlayType.REACTION, ClipPlayType.FOLLOWUP})
@@ -98,6 +104,8 @@ def load_manifest(path: Path = MANIFEST) -> list[dict]:
                 raise ValueError(f"reaction needs mood_from: {key} {ident}")
             if clip.get("pick_role") not in (None, "emotion", "special"):
                 raise ValueError(f"pick_role must be emotion or special: {key} {ident}")
+            if clip.get("action_category") not in (None, *ACTION_CATEGORIES):
+                raise ValueError(f"action_category must be one of {sorted(ACTION_CATEGORIES)}: {key} {ident}")
             if "/" in key or "__" in key:
                 raise ValueError(f"clip_key must not contain '/' or '__': {key}")
         if not any(c["play_type"] == ClipPlayType.IDLE for c in item["clips"]) and item["status"] == ClipStatus.LIVE \
@@ -178,6 +186,7 @@ async def apply_set(db, item: dict, *, dry_run: bool) -> str:
             # 세트·캐릭터마다 다른 "언제 쓰는지". 비우면 코드의 공용 문구로 떨어진다.
             use_when=None if idle else (clip.get("use_when") or None),
             pick_role=None if idle else clip.get("pick_role", "emotion"),
+            action_category=clip.get("action_category"),
         )
 
     others = (
@@ -191,6 +200,8 @@ async def apply_set(db, item: dict, *, dry_run: bool) -> str:
     if item["status"] == ClipStatus.LIVE and item.get("retire_other_generations"):
         for clip in others:
             if clip.status != ClipStatus.LIVE:
+                continue
+            if clip.pick_role == "special":
                 continue
             if not item.get("retire_all_play_types") and not any(s.play_type in REPLACED_PLAY_TYPES for s in clip.slots):
                 continue
