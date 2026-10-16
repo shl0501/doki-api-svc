@@ -70,6 +70,31 @@ def _check_catalog(
             )
 
 
+def _stages_requiring_catalog(bind: sa.Connection, character_id: int) -> list[tuple[int, str]]:
+    # An unpublished FREE_CHAT authoring slot has no live clips, so the public
+    # character profile cannot offer it. Require its chat pack once clips go live.
+    return [
+        (row["stage_no"], _uuid(row["stage_uid"]))
+        for row in bind.execute(
+            sa.text("""
+                SELECT stage.stage_no, stage.stage_uid
+                  FROM character_stage AS stage
+                 WHERE stage.character_id = :character_id
+                   AND (
+                       stage.mode <> 'FREE_CHAT'
+                       OR EXISTS (
+                           SELECT 1 FROM character_clip AS clip
+                            WHERE clip.character_stage_id = stage.id
+                              AND clip.status = 'live'
+                       )
+                   )
+                 ORDER BY stage.stage_no
+            """),
+            {"character_id": character_id},
+        ).mappings()
+    ]
+
+
 def activate() -> None:
     base_url = os.environ.get("CHAT_SVC_BASE_URL", "").strip()
     if not base_url:
@@ -134,16 +159,7 @@ def _activate(bind: sa.Connection, base_url: str, token: str) -> None:
         if voice is None:
             raise RuntimeError(f"Korean voice missing for {character['handle']}")
 
-        stages = [
-            (row["stage_no"], _uuid(row["stage_uid"]))
-            for row in bind.execute(
-                sa.text("""
-                    SELECT stage_no, stage_uid FROM character_stage
-                     WHERE character_id = :character_id ORDER BY stage_no
-                """),
-                {"character_id": character_id},
-            ).mappings()
-        ]
+        stages = _stages_requiring_catalog(bind, character_id)
         if not stages or stages[0][0] != 1:
             raise RuntimeError(f"first call stage missing for {character['handle']}")
         _check_catalog(base_url, _uuid(character["character_uid"]), stages, token)
