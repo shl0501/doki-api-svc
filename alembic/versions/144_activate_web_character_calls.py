@@ -28,6 +28,10 @@ HANDLES = (
     "yoon-seorin",
     "jung-daon",
 )
+# The seven Korean bundles in data/seed/content.json all use this published
+# voice-svc Voice.  Use it for characters without a custom bundle; preserve any
+# operator-assigned bundle already present in the environment.
+DEFAULT_KOREAN_VOICE_ID = "61a12029-bc92-4753-97b5-1eb3c71b962c"
 
 
 def _uuid(value: object) -> str:
@@ -88,14 +92,30 @@ def upgrade() -> None:
 
     for character in characters:
         character_id = character["id"]
-        if character["voice_id"] is None:
-            raise RuntimeError(f"Korean voice bundle missing for {character['handle']}")
+        bundle_id = character["voice_id"]
+        if bundle_id is None:
+            bundle_id = bind.execute(
+                sa.text("INSERT INTO character_voice (name) VALUES (:name) RETURNING id"),
+                {"name": character["handle"]},
+            ).scalar_one()
+            bind.execute(
+                sa.text("""
+                    INSERT INTO character_voice_language
+                        (character_voice_id, language, voice_id)
+                    VALUES (:bundle_id, 'ko', :voice_id)
+                """),
+                {"bundle_id": bundle_id, "voice_id": UUID(DEFAULT_KOREAN_VOICE_ID)},
+            )
+            bind.execute(
+                sa.text("UPDATE character SET voice_id = :bundle_id WHERE id = :character_id"),
+                {"bundle_id": bundle_id, "character_id": character_id},
+            )
         voice = bind.execute(
             sa.text("""
                 SELECT voice_id FROM character_voice_language
                  WHERE character_voice_id = :bundle_id AND language = 'ko'
             """),
-            {"bundle_id": character["voice_id"]},
+            {"bundle_id": bundle_id},
         ).scalar_one_or_none()
         if voice is None:
             raise RuntimeError(f"Korean voice missing for {character['handle']}")
