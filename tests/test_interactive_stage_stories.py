@@ -189,7 +189,8 @@ def test_photo_chat_gets_server_default_prologue_hold():
 
     panel['presentation'].update(timing={'prologue_hold_ms': 1500, 'typing_ms': 600})
     dumped = StageIntroPanel.model_validate(panel).model_dump()['presentation']
-    assert dumped['timing'] == {'prologue_hold_ms': 1500, 'typing_ms': 600}
+    # 적은 값이 기본값을 이기고, 적지 않은 키(sub_hold_ms 등)는 서버 기본값으로 채워진다
+    assert dumped['timing'] == {**PHOTO_CHAT_DEFAULT_TIMING, 'prologue_hold_ms': 1500, 'typing_ms': 600}
 
     panel['presentation'].pop('layout', None)
     panel['presentation'].pop('timing', None)
