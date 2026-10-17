@@ -236,6 +236,24 @@ async def test_special_set_keeps_its_tab_and_survives_emotion_set_redeploys(db):
     assert poke.pick_role == "special"
 
 
+async def test_special_fix_generation_retires_only_the_same_keys_and_draft_restores_them(db, uploads):
+    await _seed(db)
+    await apply_set(db, _special_set(), dry_run=False)
+    fixed = {**_special_set(), "generation": "sa2", "supersede_special_keys": True,
+             "clips": [{**_special_set()["clips"][0], "title": "볼 콕(고침)"}]}
+    line = await apply_set(db, fixed, dry_run=False)
+    assert "내림 1" in line
+    clips = await _by_generation(db)
+    assert clips[("sa_touch_cheek_poke", "sa1")].status == "retired"
+    assert clips[("sa_touch_cheek_poke", "sa2")].status == "live"
+    assert clips[("sa_allure_lip_bite", "sa1")].status == "live"
+    # 새 세대라 원천 이름이 달라 영상이 새로 올라간다
+    assert len(uploads) == 3
+    await apply_set(db, {**fixed, "status": "draft"}, dry_run=False)
+    clips = await _by_generation(db)
+    assert clips[("sa_touch_cheek_poke", "sa1")].status == "live"
+
+
 async def test_back_to_draft_restores_exactly_what_it_retired(db):
     await _seed(db)
     await apply_set(db, _set("live"), dry_run=False)
