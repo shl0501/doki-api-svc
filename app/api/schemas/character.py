@@ -38,7 +38,8 @@ STAGE_INTRO_TIMING_KEYS = frozenset({
 #: photo_chat 연출의 서버 기본값(ms). 스테이지의 `timing` 이 같은 키를 주면 그 값이 이긴다.
 #: 앱 기본값을 바꾸려면 재심사가 필요하므로 여기서 덮어쓴다.
 #: - prologue_hold_ms: 검은 화면 상황 설명이 다 써진 뒤 지우기 시작할 때까지(앱 기본 1000). 2026-10-18 700→1500.
-PHOTO_CHAT_DEFAULT_TIMING: dict[str, int] = {"prologue_hold_ms": 1500}
+#: - sub_hold_ms: 장면 자막이 다 써진 뒤 다음으로 넘어갈 때까지(앱 기본 900). 2026-10-18 900→1500.
+PHOTO_CHAT_DEFAULT_TIMING: dict[str, int] = {"prologue_hold_ms": 1500, "sub_hold_ms": 1500}
 
 
 class StageIntroPresentation(BaseModel):
