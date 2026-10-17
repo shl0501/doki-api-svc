@@ -264,3 +264,29 @@ async def test_web_explore_lists_inactive_adult_characters_only_on_web(client, d
     assert [c["id"] for c in web["characters"]] == [1, 2]
     app = (await client.get("/api/v1/explore", headers={"X-Client-Platform": "ios"})).json()
     assert [c["id"] for c in app["characters"]] == [1]
+
+
+@pytest.mark.parametrize("locale,name,job", [
+    ("en", "Seoyeon Lee", "Photography student"),
+    ("ja", "イ・ソヨン", "写真学科の学生"),
+    ("hi", "ली सोयॉन", "फ़ोटोग्राफ़ी की छात्रा"),
+    ("es", "Seoyeon Lee", "Estudiante de fotografía"),
+])
+async def test_explore_localizes_public_profile_fields_with_per_field_fallback(client, db, locale, name, job):
+    await _make_explore_char(db, 1, "이서연")
+    await _make_explore_char(db, 2, "번역 없는 캐릭터")
+    character = await db.get(Character, 1)
+    character.job = "사진학과 학생"
+    character.likes = "야구"
+    db.add(CharacterProfileCard(character_id=1, locale="ko", description="한국어 소개"))
+    db.add(CharacterProfileCard(character_id=1, locale=locale, name=name, job=job, hobby="film camera"))
+    await db.flush()
+    response = await client.get("/api/v1/explore", params={"locale": locale})
+    assert response.status_code == 200
+    cards = {card["id"]: card for card in response.json()["characters"]}
+    assert cards[1]["name"] == name
+    assert cards[1]["job"] == job
+    assert cards[1]["hobby"] == "film camera"
+    assert cards[1]["description"] == "한국어 소개"
+    assert cards[1]["likes"] == "야구"
+    assert cards[2]["name"] == "번역 없는 캐릭터"

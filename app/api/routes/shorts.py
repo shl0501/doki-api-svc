@@ -4,6 +4,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_optional_member_id, get_required_member_id
+from app.api.content_locale import resolve_content_locale
+from app.models.member.content_locale import ContentLocale
+from app.services.character.profile_fields import localized_profile_fields
 from app.api.schemas.shorts import LikeResponse, ShortsItem, ShortsListResponse
 from app.db.session import get_db
 from app.models.media.access_tier import ContentAccessTier
@@ -48,6 +51,7 @@ async def list_shorts(
     cursor: str | None = None,
     limit: Annotated[int, Query(ge=1, le=50)] = 20,
     character_id: int | None = None,
+    locale: ContentLocale | None = Query(default=None, description="Authored content locale; defaults to the account language"),
     db: AsyncSession = Depends(get_db),
     member_id: int | None = Depends(get_optional_member_id),
 ):
@@ -95,6 +99,9 @@ async def list_shorts(
     kinds = await shorts_media_types(db, media_ids)
     sizes = await shorts_dimensions(db, media_ids)
     photos = await profile_photo_urls(db, [s.character_id for s in rows])
+    profile_fields = await localized_profile_fields(
+        db, [s.character_id for s in rows], await resolve_content_locale(db, locale, member_id)
+    )
     shorts_ids = [s.id for s in rows]
     entitled = await member_shorts_entitlements(
         db, member_id=member_id, shorts_ids=shorts_ids
@@ -130,7 +137,7 @@ async def list_shorts(
         ShortsItem(
             id=s.id,
             character_id=s.character_id,
-            character_name=s.character.name if s.character else None,
+            character_name=profile_fields.get(s.character_id, {}).get("name") or (s.character.name if s.character else None),
             handle=s.character.handle if s.character else None,
             audience_rating=rating_of(s),
             profile_photo_url=photos.get(s.character_id),

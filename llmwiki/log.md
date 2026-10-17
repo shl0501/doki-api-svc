@@ -506,3 +506,9 @@ LLM maintenance session의 연속성 기준이다. 최근 entry만 유지하고 
 - 1단계 실패·성공 영상은 결과 슬롯에 등록하고 오프닝 원본은 후속 재생 연결용으로 보관했다. 사용자가 영상 생성 준비용 dev 배포를 요청하여 최신 힌디어 migration 뒤에 `126_register_han_jiwoo`를 배치했다.
 
 - 사용자 지정 2단계 성공·실패 영상의 역할을 같은 [raw source](raw/2026-10-07-gym-trainer-registration.md)에 기록하고, 원본 해시를 보존해 배포 잡의 단계별 결과 슬롯에 추가했다.
+
+
+## 2026-10-15 Android QA Feed Localization
+
+- 사용자 요청에 따라 탐색 공개 신상과 숏츠 이름에 기존 언어별 프로필 카드를 연결했다. [원문 근거](raw/2026-10-15-android-qa-feed-localization.md)를 기록하고 [ADR-0029](decisions/ADR-0029-character-profile-card-and-content-locale.md)에 폴백·언어 우선순위·인가 보존을 반영했다.
+- 탐색·숏츠·프로필 관련 테스트 77개가 통과했다. 운영 서버 배포는 수행하지 않았다.

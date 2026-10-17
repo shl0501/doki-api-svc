@@ -9,7 +9,7 @@ source_refs:
     path: "llmwiki/raw/2026-07-09-backend2-reconstruction-and-phase-a.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-10-13"
+updated_at: "2026-10-15"
 ---
 # Raw Sources
 
@@ -84,3 +84,5 @@ updated_at: "2026-10-13"
 | [Gym Trainer Character Registration](2026-10-07-gym-trainer-registration.md) | 이 raw 문서는 `pending` 상태다. |
 | [Server-compatible Unified Account Locale Plan](2026-10-12-unified-account-locale-plan.md) | 기존 앱·세션 고정값을 유지하면서 서버에서 계정 언어를 통합하는 계획을 요청한 근거다. 아직 구현 계약에 합성하지 않았다. |
 - [Gym Trainer Character Registration](2026-10-07-gym-trainer-registration.md) — 헬스장 트레이너 한지우의 비활성 등록과 단계별 저작 요청.
+
+| [Android QA feed localization](2026-10-15-android-qa-feed-localization.md) | 탐색 신상·숏츠 이름에 기존 프로필 번역을 적용하고 계정·접근 인가를 보존하는 QA 보완 근거 |

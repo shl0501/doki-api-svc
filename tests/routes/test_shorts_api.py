@@ -1,3 +1,5 @@
+import pytest
+from app.models.character.character_profile_card import CharacterProfileCard
 from app.models.character.character import Character
 from app.models.media.media import Media
 from app.models.member.member import Member
@@ -333,3 +335,33 @@ async def test_web_feed_accepts_an_old_cursor(client, db):
     r = await client.get(f"/api/v1/shorts?limit=5&cursor={old}", headers=WEB)
     assert r.status_code == 200
     assert len(r.json()["shorts"]) == 5
+
+
+@pytest.mark.parametrize("locale,name", [("en", "Seoyeon Lee"), ("ja", "イ・ソヨン"), ("hi", "ली सोयॉन"), ("es", "Seoyeon Lee")])
+async def test_shorts_localizes_character_name_without_changing_media(client, db, locale, name):
+    await _seed(db)
+    db.add(CharacterProfileCard(character_id=1, locale=locale, name=name))
+    await db.flush()
+    original = (await client.get("/api/v1/shorts")).json()["shorts"][0]
+    response = await client.get("/api/v1/shorts", params={"locale": locale})
+    assert response.status_code == 200
+    translated = response.json()["shorts"][0]
+    assert translated["character_name"] == name
+    assert translated["id"] == original["id"]
+    assert translated["caption"] == original["caption"]
+    assert translated["locked"] == original["locked"]
+
+
+async def test_shorts_locale_uses_account_and_query_without_saving_it(client, db):
+    await _seed(db)
+    member = await db.get(Member, 1)
+    member.preferred_locale = "ja-JP"
+    db.add(CharacterProfileCard(character_id=1, locale="ja", name="イ・ソヨン"))
+    db.add(CharacterProfileCard(character_id=1, locale="ko", name="이서연"))
+    await db.flush()
+    assert (await client.get("/api/v1/shorts", headers=_auth(1))).json()["shorts"][0]["character_name"] == "イ・ソヨン"
+    assert (await client.get("/api/v1/shorts", headers=_auth(1), params={"locale": "ko"})).json()["shorts"][0]["character_name"] == "이서연"
+    await db.refresh(member)
+    assert member.preferred_locale == "ja-JP"
+    assert (await client.get("/api/v1/shorts", params={"locale": "en"})).json()["shorts"][0]["character_name"] == "이서연"
+    assert (await client.get("/api/v1/shorts", params={"locale": "fr"})).status_code == 422

@@ -26,11 +26,17 @@ applies_to:
   - "app/api/content_locale.py"
   - "app/api/routes/explore.py"
   - "app/services/character/explore.py"
+  - "app/services/character/profile_fields.py"
+  - "app/api/routes/shorts.py"
   - "app/services/character/profile_tags.py"
   - "scripts/load_stage_intro_panels.py"
   - "data/character_profile_cards.json"
   - "data/approved_stage_stories.json"
 source_refs:
+  - kind: "raw"
+    path: "llmwiki/raw/2026-10-15-android-qa-feed-localization.md"
+  - kind: "test"
+    path: "tests/routes/test_shorts_api.py"
   - kind: "raw"
     path: "llmwiki/raw/2026-10-13-unified-account-locale-prd-lld.md"
   - kind: "raw"
@@ -58,7 +64,7 @@ related_docs:
   - "../raw/2026-10-04-profile-card-and-content-locale.md"
 verification: "corroborated"
 created_at: "2026-10-04"
-updated_at: "2026-10-13"
+updated_at: "2026-10-15"
 ---
 
 ## 2026-10-13 Supersession
@@ -114,7 +120,8 @@ Stage A는 같은 행의 두 컬럼을 임시로 해석하고 함께 저장한�
 - `134_profile_card_tags`가 `character_profile_card.tags`(JSONB, nullable)를 더한다. CHECK `ck_character_profile_card_tags`는 배열, 최대 4개, 각 항목은 `#` 없는 1~12자 문자열이고 공백만인 낱말을 막는다. 되돌리면 컬럼과 CHECK만 지워진다.
 - 묶음 로더가 같은 규칙과 중복 낱말을 먼저 검사한다(`app/services/character/profile_tags.py`의 `tag_problem`). 정본은 `data/character_profile_cards.json`의 카드별 `tags`이며 검토용 표는 `docs/content/2026-10-09-character-tags-draft.md`다.
 - `GET /api/v1/characters/{id}`의 `tags`는 다른 카드 칸처럼 요청 언어 카드 → 한국어 카드 순이다. 둘 다 없으면 빈 목록이다.
-- `GET /api/v1/explore`는 선택 쿼리 `locale`을 받는다. 언어는 프로필과 같은 순서(`locale` → 공통 계정 선택에서 도출한 콘텐츠 코드 → `ko`, `app/api/content_locale.py`)로 고르고 계정에 저장하지 않는다. `tags`는 요청 언어 카드 → 한국어 카드 → 탐색 영상 media_tag 순이다. 탐색의 이름·소개 같은 신상은 여전히 번역을 읽지 않는다.
+- `GET /api/v1/explore`는 선택 쿼리 `locale`을 받는다. 언어는 프로필과 같은 순서(`locale` → 공통 계정 선택에서 도출한 콘텐츠 코드 → `ko`, `app/api/content_locale.py`)로 고르고 계정에 저장하지 않는다. `tags`는 요청 언어 카드 → 한국어 카드 → 탐색 영상 media_tag 순이다. 2026-10-15 Android QA 보완으로 탐색의 이름·직업·소개·취미·좋아하는 것·기존 공개 TMI도 요청 언어 카드 → 한국어 카드 → `character` 정본 순으로 칸마다 선택한다. `localized_profile_fields`가 목록 전체를 한 번에 조회하므로 캐릭터별 추가 쿼리를 만들지 않는다. 단계별 `tmi_items`는 탐색에 추가하지 않는다.
+- `GET /api/v1/shorts`도 선택 쿼리 `locale`과 같은 계정 언어 해석을 사용하며 `character_name`을 같은 카드 번역으로 선택한다. 쿼리는 계정 언어를 저장하지 않고, 미디어·노출 등급·잠금·구매 인가·커서 순서는 바꾸지 않는다. 캡션·음원명은 별도 번역 정본이 없으므로 기존 저작값을 유지한다.
 
 ## Yoon Chaerin Registration
 

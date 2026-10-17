@@ -14,6 +14,7 @@ from app.services.character.availability import call_enabled_for_client
 from app.services.common.cursor import encode_cursor
 from app.services.content_access import audience_filter
 from app.services.character.profile_tags import tags_by_character
+from app.services.character.profile_fields import localized_profile_fields
 from app.services.media.tags import tags_for_media_ids
 from app.services.media.thumbs import thumb_urls
 from app.models.member.content_locale import DEFAULT_CONTENT_LOCALE
@@ -116,26 +117,28 @@ async def list_explore(
     tag_map = await tags_for_media_ids(db, video_media_ids)
     # 태그는 프로필 카드(요청 언어 → 한국어)가 먼저다. 카드에 없을 때만 영상 태그를 쓴다.
     card_tags = await tags_by_character(db, char_ids, locale)
+    profile_fields = await localized_profile_fields(db, char_ids, locale)
     variant_map = await _variant_urls(db, video_media_ids)
 
     cards: list[dict] = []
     for c in characters:
+        localized = profile_fields.get(c.id, {})
         vkey, vmedia = videos.get(c.id, (None, None))
         pkey, pmedia = photos.get(c.id, (None, None))
         photo_url = storage.media_url(pkey) if pkey else None
         cards.append(
             {
                 "id": c.id,
-                "name": c.name,
+                "name": localized.get("name") or c.name,
                 "handle": c.handle,
                 "gender": c.gender,
                 "age": c.age,
-                "job": c.job,
+                "job": localized.get("job") or c.job,
                 "height": c.height,
-                "description": c.description,
-                "hobby": c.hobby,
-                "likes": c.likes,
-                "tmi": c.tmi,
+                "description": localized.get("description") or c.description,
+                "hobby": localized.get("hobby") or c.hobby,
+                "likes": localized.get("likes") or c.likes,
+                "tmi": localized.get("tmi") or c.tmi,
                 "call_enabled": call_enabled_for_client(c),
                 "audience_rating": c.audience_rating,
                 "profile_video_url": storage.media_url(vkey) if vkey else None,
