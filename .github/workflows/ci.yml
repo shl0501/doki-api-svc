@@ -35,7 +35,16 @@ jobs:
       # 독립 연결·임의 schema 동시성 테스트도 위 disposable 서비스만 사용한다.
       FINALIZATION_TEST_DATABASE_URL: postgresql+asyncpg://postgres:postgres@127.0.0.1:5432/postgres
     steps:
+      # 통화 영상(data/call_clip_uploads, 5.7GB)은 테스트가 읽지 않는다. 받으면 러너 디스크가 차서
+      # uv sync 가 "No space left on device" 로 죽었다(#168). 그 폴더의 파일은 내려받지 않는다.
+      # 배포 이미지를 만드는 publish 는 영상이 필요하니 그대로 전체를 받는다.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/data/call_clip_uploads/
       - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
           # Dockerfile이 쓰는 것과 같은 uv. 다르면 CI가 검증한 의존성과 이미지 안의 것이 갈린다.
