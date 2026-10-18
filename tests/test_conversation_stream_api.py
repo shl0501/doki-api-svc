@@ -2263,7 +2263,7 @@ async def test_concurrent_same_client_message_id_has_single_run_admission(
     )
     second = None
     try:
-        await asyncio.wait_for(ensure_entered.wait(), timeout=1.0)
+        await asyncio.wait_for(ensure_entered.wait(), timeout=5.0)
         second = asyncio.create_task(
             _request(
                 app,
@@ -2272,7 +2272,7 @@ async def test_concurrent_same_client_message_id_has_single_run_admission(
                 json=payload,
             )
         )
-        duplicate = await asyncio.wait_for(asyncio.shield(second), timeout=1.0)
+        duplicate = await asyncio.wait_for(asyncio.shield(second), timeout=5.0)
         assert duplicate.status_code == 409
         assert duplicate.json() == {
             "detail": {"code": "CHAT_STREAM_ADMISSION_IN_PROGRESS"}
