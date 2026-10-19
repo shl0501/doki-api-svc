@@ -132,7 +132,9 @@ async def test_closure_barrier_serializes_admission_and_fences_prebind_owner(
 
 async def test_claim_is_shared_and_expired_owner_is_fenced(pg_factory, monkeypatch):
     turn_id, _ = await bind_run(pg_factory)
-    monkeypatch.setattr(schedule, "lease_seconds", lambda: 0.3)
+    # CI can pause between DB operations. Keep the new owner's lease alive;
+    # expire only the old persisted claim explicitly below.
+    monkeypatch.setattr(schedule, "lease_seconds", lambda: 30)
     filters = schedule.conditions(turn_ids=[turn_id])
     claims = await asyncio.gather(
         schedule.claim(pg_factory, filters), schedule.claim(pg_factory, filters)
@@ -140,9 +142,14 @@ async def test_claim_is_shared_and_expired_owner_is_fenced(pg_factory, monkeypat
     assert sorted(map(len, claims)) == [0, 1]
     old = next(rows[0] for rows in claims if rows)
     assert not await schedule.claim(pg_factory, filters, targeted=True)
-    # Let PostgreSQL's actual clock expire the persisted lease. This proves
-    # expired-owner fencing across fresh DB sessions, not a process restart.
-    await asyncio.sleep(0.4)
+    # Persist an expired lease in a separate session. The next claim still uses
+    # PostgreSQL's clock, without a fragile sleep on a busy CI runner.
+    async with pg_factory() as db:
+        turn = await db.get(ChatStreamTurn, turn_id)
+        expired = datetime(1970, 1, 1, tzinfo=UTC)
+        turn.reconcile_lease_until = expired
+        turn.reconcile_available_at = expired
+        await db.commit()
     current = (await schedule.claim(pg_factory, filters))[0]
     await schedule.defer(pg_factory, old, missing=True)
     async with pg_factory() as db:
