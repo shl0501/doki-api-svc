@@ -127,6 +127,50 @@ async def test_prepare_in_korea_still_uses_portone(client, db, stub, fake_paypal
     assert fake_paypal.calls == []
 
 
+async def test_dev_web_can_choose_paypal_in_korea(client, db, stub, fake_paypal, monkeypatch):
+    await _seed(db)
+    monkeypatch.setattr(get_settings(), "app_env", "dev")
+    headers = {**_auth(1), "X-Client-Platform": "web", "X-Dev-Payment-Method": "paypal"}
+    catalog = await client.get("/api/v1/credits/packages", headers=headers)
+    assert catalog.status_code == 200, catalog.text
+    assert catalog.json()["country"] == "KR"
+    assert catalog.json()["payment_method"] == "paypal"
+    assert catalog.json()["packages"] == [
+        {"id": 5, "credits": 110, "price": 0.99, "currency": "USD"}
+    ]
+    response = await client.post(
+        "/api/v1/payments/prepare", json={"credit_package_id": 5}, headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    order = response.json()
+    assert order["country"] == "KR"
+    assert order["provider"] == "paypal"
+    assert order["currency"] == "USD"
+    assert ("create", order["payment_id"], 99, "USD") in fake_paypal.calls
+    assert not [call for call in stub.calls if call[0] == "pre_register"]
+
+
+async def test_korean_paypal_override_is_dev_web_only(client, db, stub, fake_paypal, monkeypatch):
+    await _seed(db)
+    headers = {"X-Client-Platform": "web", "X-Dev-Payment-Method": "paypal"}
+    monkeypatch.setattr(get_settings(), "app_env", "prod")
+    catalog = await client.get("/api/v1/credits/packages", headers=headers)
+    assert catalog.json()["payment_method"] == "card"
+    order = await client.post(
+        "/api/v1/payments/prepare", json={"credit_package_id": 5},
+        headers={**headers, **_auth(1)},
+    )
+    assert order.status_code == 200, order.text
+    assert order.json()["provider"] == "portone"
+    monkeypatch.setattr(get_settings(), "app_env", "dev")
+    app_catalog = await client.get(
+        "/api/v1/credits/packages",
+        headers={"X-Client-Platform": "ios", "X-Dev-Payment-Method": "paypal"},
+    )
+    assert app_catalog.json().get("payment_method") is None
+    assert fake_paypal.calls == []
+
+
 async def test_complete_captures_and_grants_once(client, db, stub, fake_paypal):
     await _seed(db)
     order_no = (await _prepare(client, "US")).json()["payment_id"]

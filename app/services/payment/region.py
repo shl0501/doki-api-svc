@@ -60,6 +60,7 @@ CARD_PAY_METHOD = "CARD"
 COUNTRY_HEADER = "CloudFront-Viewer-Country"
 COUNTRY_REGION_HEADER = "CloudFront-Viewer-Country-Region"
 DEBUG_COUNTRY_HEADER = "X-Debug-Country"
+DEV_PAYMENT_METHOD_HEADER = "X-Dev-Payment-Method"
 _SUBDIVISION = re.compile(r"^[A-Z0-9]{1,3}$")
 
 #: ISO 4217 최소 단위 지수. 여기에 없는 통화는 설정에 적어도 거절된다.
@@ -128,6 +129,16 @@ def region_for(country: str, country_currency: dict[str, str]) -> PaymentRegion:
     return PaymentRegion(country=country, method=METHOD_PAYPAL, currency=currency)
 
 
+def dev_paypal_kr_requested(request: Request, settings: Settings, country: str) -> bool:
+    """dev 웹의 명시적 PayPal 시험. 접속 국가는 KR 로 유지한다."""
+    return (
+        settings.app_env == "dev"
+        and country == HOME_COUNTRY
+        and request.headers.get("x-client-platform", "").lower() == "web"
+        and request.headers.get(DEV_PAYMENT_METHOD_HEADER, "").lower() == METHOD_PAYPAL
+    )
+
+
 def to_minor(amount: str, currency: str) -> int:
     """"0.99" USD → 99. 최소 단위보다 잘게 적힌 금액은 거절한다(반올림하지 않는다)."""
     exponent = MINOR_UNIT_EXPONENT[currency]
@@ -190,16 +201,25 @@ class RegionalPricing:
 
 
 async def regional_pricing(
-    db: AsyncSession, country: str, *, in_transaction: bool = False
+    db: AsyncSession, country: str, *, in_transaction: bool = False,
+    dev_paypal_kr: bool = False,
 ) -> RegionalPricing:
     """국가로 지역을 정하고 그 지역 가격표를 읽는다.
 
     `in_transaction` 은 주문을 만드는 자리(돈이 움직인다)에서 켠다 — 운영자가 가격을 바꾼
     직후의 주문이 30초 담아 둔 옛 가격으로 나가면 안 된다(ADR-0026).
     """
-    if country == HOME_COUNTRY:
+    if country == HOME_COUNTRY and not dev_paypal_kr:
         return RegionalPricing(region=region_for(country, {}), prices={})
     read = app_settings.read_in_transaction if in_transaction else app_settings.get
-    country_currency = await read(db, app_settings.PAYMENT_OVERSEAS_COUNTRY_CURRENCY)
+    country_currency = (
+        await read(db, app_settings.PAYMENT_OVERSEAS_COUNTRY_CURRENCY)
+        if not dev_paypal_kr else {}
+    )
     prices = await read(db, app_settings.PAYMENT_OVERSEAS_PRICES)
+    if dev_paypal_kr:
+        return RegionalPricing(
+            region=PaymentRegion(country=HOME_COUNTRY, method=METHOD_PAYPAL, currency="USD"),
+            prices=prices,
+        )
     return RegionalPricing(region=region_for(country, country_currency), prices=prices)
