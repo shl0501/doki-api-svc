@@ -48,7 +48,7 @@ class ContentPreferencesUpdateRequest(BaseModel):
     content_locale: ContentLocale
 
 
-AdultGate = Optional[Literal["identity", "self_declare", "blocked"]]
+AdultGate = Optional[Literal["identity", "self_declare", "blocked", "underage"]]
 
 
 class AdultSelfDeclarationRequest(BaseModel):

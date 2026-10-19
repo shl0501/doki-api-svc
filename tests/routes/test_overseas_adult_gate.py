@@ -140,7 +140,7 @@ async def test_overseas_self_declaration_opens_adult_content(client, db, country
 async def test_guest_without_birth_date_cannot_self_declare_overseas(client, db):
     await _seed(db)
     headers = _from("JP")
-    assert await _gate(client, 4, headers) == "identity"
+    assert await _gate(client, 4, headers) == "underage"
     declared = await client.post(SELF_DECLARE, json={"is_adult": True}, headers=_auth(4) | headers)
     assert declared.status_code == 403
     assert declared.json()["detail"]["code"] == "ADULT_REQUIRED"
@@ -154,7 +154,7 @@ async def test_under_18_member_cannot_open_adult_content_after_self_declaration(
     member.birth_date = date(date.today().year - age, 1, 1)
     await db.flush()
     headers = _from("JP")
-    assert await _gate(client, 1, headers) == "identity"
+    assert await _gate(client, 1, headers) == "underage"
     refused = await client.post(SELF_DECLARE, json={"is_adult": True}, headers=_auth(1) | headers)
     assert refused.status_code == 403
     assert refused.json()["detail"]["code"] == "ADULT_REQUIRED"

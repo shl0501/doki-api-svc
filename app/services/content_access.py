@@ -57,10 +57,11 @@ REGION_RESTRICTED = "REGION_RESTRICTED"
 ADULT_GATE_IDENTITY = "identity"
 ADULT_GATE_SELF_DECLARE = "self_declare"
 ADULT_GATE_BLOCKED = "blocked"
+ADULT_GATE_UNDERAGE = "underage"
 
 _GATE_BY_CODE = {
     IDENTITY_VERIFICATION_REQUIRED: ADULT_GATE_IDENTITY,
-    ADULT_REQUIRED: ADULT_GATE_IDENTITY,
+    ADULT_REQUIRED: ADULT_GATE_UNDERAGE,
     ADULT_SELF_DECLARATION_REQUIRED: ADULT_GATE_SELF_DECLARE,
     REGION_RESTRICTED: ADULT_GATE_BLOCKED,
 }
@@ -150,7 +151,8 @@ async def _adult_denial(
 async def adult_gate(db: AsyncSession, member_id: int | None) -> str | None:
     """클라이언트가 성인 잠금 위에 그릴 안내. 성인 콘텐츠를 볼 수 있으면 None.
 
-    `identity`(본인인증) · `self_declare`(18세 이상 확인) · `blocked`(이 지역 불가).
+    `identity`(본인인증) · `self_declare`(18세 이상 확인) · `blocked`(이 지역 불가)
+    · `underage`(연령 미달).
     플랫폼 축(앱)은 따로다 — 앱은 성인 항목을 받지 않는다.
     """
     denial = await _adult_denial(db, member_id)
