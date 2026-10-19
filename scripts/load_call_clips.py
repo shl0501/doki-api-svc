@@ -28,6 +28,9 @@ image-pipeline `docs/emotion51-pipeline.md`).
 - `supersede_special_keys` 가 켜진 특별행동 세트는 고친 편만 담은 새 세대다. 같은 캐릭터·단계의 다른
   세대 특별행동 중 clip_key 가 같은 live 클립만 내린다(나머지 편은 옛 세대 그대로 나간다). 같은 세대로
   다시 내보내면 원천 이름이 같아 새 영상이 올라가지 않으므로, 영상을 고치면 세대를 올린다.
+- `supersede_keys` 는 같은 일을 감정 세트(대기·반응)에 한다. 세트 전체를 다시 만들지 않고 몇 편만 고쳐
+  새 세대로 올릴 때 쓴다(서지안 1단계 대기 영상 2편). 감정 세트는 배포마다 다시 돌아 이 세대를 잠깐 내리므로,
+  목록에서 고친 세대를 원래 세트보다 뒤에 둔다 — 같은 실행 안에서 다시 올리고 옛 편을 내린다.
 - 특별행동 세트(`pick_role: "special"` 클립)는 감정 세트가 내리지 않는다. 감정 세트는 배포마다
   다시 돌아 다른 세대를 내리는데, 특별행동은 따로 만든 세대라 같이 내려가면 버튼 시트가 빈다.
   특별행동 클립은 `action_category`(aegyo·touch·sexy·private)로 탭을 정한다.
@@ -215,10 +218,12 @@ async def apply_set(db, item: dict, *, dry_run: bool) -> str:
             clip.status = ClipStatus.RETIRED
             clip.meta = {**(clip.meta or {}), "retired_by": tag}
             retired += 1
-    if item["status"] == ClipStatus.LIVE and item.get("supersede_special_keys"):
-        # 특별행동은 고친 편만 새 세대로 올린다. 같은 clip_key 의 옛 세대만 내리고 나머지는 그대로 둔다.
+    if item["status"] == ClipStatus.LIVE and (item.get("supersede_special_keys") or item.get("supersede_keys")):
+        # 고친 편만 새 세대로 올린다. 같은 clip_key 의 옛 세대만 내리고 나머지는 그대로 둔다.
+        # supersede_special_keys 는 특별행동만, supersede_keys 는 감정 세트(대기·반응)만 본다.
+        special = bool(item.get("supersede_special_keys"))
         for clip in others:
-            if clip.status == ClipStatus.LIVE and clip.pick_role == "special" and clip.clip_key in refs:
+            if clip.status == ClipStatus.LIVE and (clip.pick_role == "special") == special and clip.clip_key in refs:
                 clip.status = ClipStatus.RETIRED
                 clip.meta = {**(clip.meta or {}), "retired_by": tag}
                 retired += 1
