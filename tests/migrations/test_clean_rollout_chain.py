@@ -334,7 +334,9 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     assert photo_profile["down_revision"] == action_categories_es["revision"]
     web_call_activation = _migration("144_activate_web_character_calls.py")
     assert web_call_activation["down_revision"] == photo_profile["revision"]
-    assert _heads() == [web_call_activation["revision"]]
+    call_video_rate = _migration("145_call_video_rate.py")
+    assert call_video_rate["down_revision"] == web_call_activation["revision"]
+    assert _heads() == [call_video_rate["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 
