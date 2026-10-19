@@ -82,7 +82,6 @@ from app.services.payment.region import (
     HOME_COUNTRY,
     PAYPAL_UI_TYPE,
     channel_key_for,
-    dev_paypal_kr_requested,
     regional_pricing,
     to_display,
     viewer_country,
@@ -385,10 +384,7 @@ async def prepare(
             status_code=503, detail="결제 redirectUrl 이 설정되지 않았습니다."
         )
 
-    pricing = await regional_pricing(
-        db, country, in_transaction=True,
-        dev_paypal_kr=dev_paypal_kr_requested(request, settings, country),
-    )
+    pricing = await regional_pricing(db, country, in_transaction=True)
     region = pricing.region
     # 해외는 PayPal 직접 연동 키가 있으면 그쪽을 먼저 쓴다(포트원 PayPal 채널 불필요).
     paypal_direct = region.is_overseas and settings.paypal_direct_enabled

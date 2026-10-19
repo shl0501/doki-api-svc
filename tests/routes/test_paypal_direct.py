@@ -127,16 +127,16 @@ async def test_prepare_in_korea_still_uses_portone(client, db, stub, fake_paypal
     assert fake_paypal.calls == []
 
 
-async def test_dev_web_can_choose_paypal_in_korea(client, db, stub, fake_paypal, monkeypatch):
+async def test_dev_web_cannot_choose_paypal_in_korea(client, db, stub, fake_paypal, monkeypatch):
     await _seed(db)
     monkeypatch.setattr(get_settings(), "app_env", "dev")
     headers = {**_auth(1), "X-Client-Platform": "web", "X-Dev-Payment-Method": "paypal"}
     catalog = await client.get("/api/v1/credits/packages", headers=headers)
     assert catalog.status_code == 200, catalog.text
     assert catalog.json()["country"] == "KR"
-    assert catalog.json()["payment_method"] == "paypal"
+    assert catalog.json()["payment_method"] == "card"
     assert catalog.json()["packages"] == [
-        {"id": 5, "credits": 110, "price": 0.99, "currency": "USD"}
+        {"id": 5, "credits": 110, "price": 1000, "currency": "KRW"}
     ]
     response = await client.post(
         "/api/v1/payments/prepare", json={"credit_package_id": 5}, headers=headers,
@@ -144,13 +144,13 @@ async def test_dev_web_can_choose_paypal_in_korea(client, db, stub, fake_paypal,
     assert response.status_code == 200, response.text
     order = response.json()
     assert order["country"] == "KR"
-    assert order["provider"] == "paypal"
-    assert order["currency"] == "USD"
-    assert ("create", order["payment_id"], 99, "USD") in fake_paypal.calls
-    assert not [call for call in stub.calls if call[0] == "pre_register"]
+    assert order["provider"] == "portone"
+    assert order["currency"] == "KRW"
+    assert fake_paypal.calls == []
+    assert [call for call in stub.calls if call[0] == "pre_register"]
 
 
-async def test_korean_paypal_override_is_dev_web_only(client, db, stub, fake_paypal, monkeypatch):
+async def test_korean_paypal_override_is_ignored_in_prod_and_apps(client, db, stub, fake_paypal, monkeypatch):
     await _seed(db)
     headers = {"X-Client-Platform": "web", "X-Dev-Payment-Method": "paypal"}
     monkeypatch.setattr(get_settings(), "app_env", "prod")

@@ -24,7 +24,6 @@ from app.services.payment.iap.catalog import product_ids_for, store_platform
 from app.services.payment.orders import CURRENCY_KRW
 from app.services.payment.region import (
     RegionalPricing,
-    dev_paypal_kr_requested,
     payment_available,
     regional_pricing,
     to_display,
@@ -119,10 +118,7 @@ async def packages(
             )
         return PackageListResponse(packages=items, free_access=False)
     country = viewer_country(request, settings)
-    pricing = await regional_pricing(
-        db, country,
-        dev_paypal_kr=dev_paypal_kr_requested(request, settings, country),
-    )
+    pricing = await regional_pricing(db, country)
     return _package_list(rows, pricing, settings, free_access=free_access)
 
 
