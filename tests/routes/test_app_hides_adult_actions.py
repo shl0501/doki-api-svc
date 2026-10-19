@@ -112,12 +112,12 @@ _CATEGORIES = [
 ]
 
 
-async def test_app_config_drops_empty_mature_tab_for_ios(client, db):
+async def test_app_config_keeps_fourth_tab_for_ios_without_exposing_its_items(client, db):
     await set_app_setting(db, "action.categories", json.dumps(_CATEGORIES, ensure_ascii=False))
     await _seed_mixed(db, 704)  # private 탭에는 성인 항목뿐이다
 
     app_tabs = json.loads((await client.get("/api/v1/app/config")).json()["action.categories"])
-    assert [c["id"] for c in app_tabs] == ["aegyo", "touch"]
+    assert [c["id"] for c in app_tabs] == ["aegyo", "touch", "private"]
 
     for headers in (WEB, *ANDROID_HEADERS):
         tabs = json.loads(
@@ -126,13 +126,13 @@ async def test_app_config_drops_empty_mature_tab_for_ios(client, db):
         assert [c["id"] for c in tabs] == ["aegyo", "touch", "private"], headers
 
 
-async def test_app_config_drops_private_tab_for_app_even_with_all_rated_items(client, db):
+async def test_app_config_keeps_private_tab_even_with_all_rated_items(client, db):
     await set_app_setting(db, "action.categories", json.dumps(_CATEGORIES, ensure_ascii=False))
     await _seed_character(db, cid=705)
     await _seed_action(db, 705, "윙크", audience_rating="ALL", action_category="private")
 
     app_tabs = json.loads((await client.get("/api/v1/app/config")).json()["action.categories"])
-    assert [c["id"] for c in app_tabs] == ["aegyo", "touch"]
+    assert [c["id"] for c in app_tabs] == ["aegyo", "touch", "private"]
 
 
 async def test_private_items_are_dropped_for_ios_even_when_all_rated(client, db):
