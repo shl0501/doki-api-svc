@@ -254,6 +254,25 @@ async def test_special_fix_generation_retires_only_the_same_keys_and_draft_resto
     assert clips[("sa_touch_cheek_poke", "sa1")].status == "live"
 
 
+async def test_fixed_emotion_keys_replace_only_those_clips_and_survive_redeploys(db, uploads):
+    await _seed(db)
+    emotion = {**_set("live"), "retire_all_play_types": True}
+    await apply_set(db, emotion, dry_run=False)
+    fixed = {"character_id": 5, "stage": 3, "generation": "e51i2", "status": "live", "supersede_keys": True,
+             "clips": [{**_set()["clips"][0], "title": "기본 대기(고침)"}]}
+    line = await apply_set(db, fixed, dry_run=False)
+    assert "내림 1" in line
+    # 배포마다 감정 세트가 먼저 돌고 고친 세대가 뒤에 돈다
+    await apply_set(db, emotion, dry_run=False)
+    await apply_set(db, fixed, dry_run=False)
+    clips = await _by_generation(db)
+    assert clips[("idle_good", "e51")].status == "retired"
+    assert clips[("idle_good", "e51i2")].status == "live"
+    assert clips[("glad_good", "e51")].status == clips[("sorry_bad", "e51")].status == "live"
+    served = await call_clips(db, 5, stage=3)
+    assert [c["title"] for c in served["idle"]["good"]] == ["기본 대기(고침)"]
+
+
 async def test_back_to_draft_restores_exactly_what_it_retired(db):
     await _seed(db)
     await apply_set(db, _set("live"), dry_run=False)

@@ -32013,6 +32013,61 @@
           }
         }
       ]
+    },
+    {
+      "character_handle": "seo-jian",
+      "stage": 1,
+      "generation": "e51i2",
+      "status": "live",
+      "clips": [
+        {
+          "clip_key": "idle_good",
+          "file": "data/call_clip_uploads/seo-jian/s1/e51i2/idle_good.mp4",
+          "size_byte": 37114483,
+          "play_type": "idle",
+          "mood": "good",
+          "mood_from": null,
+          "emotion": null,
+          "triggers": [],
+          "title": "기본 대기 (미소)",
+          "description": "입꼬리가 조용히 올라간 편안한 미소. 눈가가 부드럽다. 얕게 숨 쉬고 가끔 눈을 깜빡인다",
+          "use_when": null,
+          "pick_role": null,
+          "width": 1088,
+          "height": 1920,
+          "duration": 20,
+          "meta": {
+            "motion_prompt": "**Nobody else ever appears.** The reference image shows nobody else in the background, so the background stays completely empty of people for the entire clip — no one walks past, comes through a door, stands at a desk or appears in the distance, not even as a small or blurred figure. Stay calm and natural, sitting or standing exactly as in the reference image, as if quietly waiting on a video call. Tiny natural motions only: quick natural blinks, a barely-visible shift of weight, no head movement. Quiet, shallow breathing that barely moves the shoulders. Keep both hands where they are in the reference image and do not move them. Keep the exact expression of the reference image throughout. **Expression — this clip is the smiling, good-mood wait:** she keeps a soft, warm, gentle smile the whole time — the corners of the mouth stay slightly lifted, the cheeks a little raised and the eyes soft and friendly, as in a relaxed pleasant mood. The smile never drops into a serious, flat or blank face, and it never grows into a grin or a laugh. **Position — this overrides any sense of walking in the reference image:** she stays exactly where she is. She does not walk, step, lean or drift toward the camera, away from it or to the side; her distance to the camera and her size in the frame stay the same from the first frame to the last. The camera does not move or zoom. **Stillness — this is the most important part of this clip:** she is almost completely still, like a paused video that is barely alive. The head stays facing the camera at the reference angle the whole time — no bowing, no nodding, no head tilts, no head turns, no looking down or away. The gaze stays on the camera apart from at most one tiny glance that returns at once. The eyes close only for ordinary quick blinks, never held shut. The hair does not swing. The shoulders, arms, hands and body do not move apart from quiet, shallow breathing. If in doubt, move less. **Character note:** she is an aspiring actress, shy off-stage. In this waiting clip she does none of her habits — no bow, no lip biting, no covering the mouth, no glancing down. She stays seated in place the whole time. The plain light wall and the light stand behind her stay exactly as they are and nobody else appears.",
+            "reference_image": "/Users/leesanghyeon/Desktop/image-pipeline/inputs/sjian_s1_good_916.png",
+            "generated_at": "2026-10-16T03:06:02+09:00",
+            "source": "image-pipeline:emotion51"
+          }
+        },
+        {
+          "clip_key": "idle_bad",
+          "file": "data/call_clip_uploads/seo-jian/s1/e51i2/idle_bad.mp4",
+          "size_byte": 34377592,
+          "play_type": "idle",
+          "mood": "bad",
+          "mood_from": null,
+          "emotion": null,
+          "triggers": [],
+          "title": "기본 대기 (무표정)",
+          "description": "입꼬리가 평평하고 눈에 힘이 없다. 시선은 화면에 두되 반응이 적다",
+          "use_when": null,
+          "pick_role": null,
+          "width": 1088,
+          "height": 1920,
+          "duration": 20,
+          "meta": {
+            "motion_prompt": "**Nobody else ever appears.** The reference image shows nobody else in the background, so the background stays completely empty of people for the entire clip — no one walks past, comes through a door, stands at a desk or appears in the distance, not even as a small or blurred figure. Stay calm and natural, sitting or standing exactly as in the reference image, as if quietly waiting on a video call. Tiny natural motions only: quick natural blinks, a barely-visible shift of weight, no head movement. Quiet, shallow breathing that barely moves the shoulders. Keep both hands where they are in the reference image and do not move them. Keep the exact expression of the reference image throughout. **Exception to the Expression rules above — this overrides the permission for a smile to surface:** in this clip she does NOT smile at any moment, not even briefly. She keeps a straight, unsmiling, slightly flat face from the first frame to the last: the corners of the mouth stay level or turn very slightly down, the lips stay closed and relaxed, the cheeks do not lift, and the eyes stay open and calm without crinkling — crinkled or narrowed eyes read as smiling. No smile, no half-smile, no smirk, no amused look, no softening into warmth. The only facial movements allowed are blinks and a small brow movement. If the reference image shows any trace of a smile, flatten it into a neutral, unsmiling expression and hold that instead. Within the first half second any smile from the reference image quietly fades into this unsmiling face, and the final frame is this unsmiling face too — this overrides the End Frame rule for the face only. **Stillness — this is the most important part of this clip:** she is almost completely still, like a paused video that is barely alive. The head stays facing the camera at the reference angle the whole time — no bowing, no nodding, no head tilts, no head turns, no looking down or away. The gaze stays on the camera apart from at most one tiny glance that returns at once. The eyes close only for ordinary quick blinks, never held shut. The hair does not swing. The shoulders, arms, hands and body do not move apart from quiet, shallow breathing. If in doubt, move less. **Character note:** she is an aspiring actress, shy off-stage. In this waiting clip she does none of her habits — no bow, no lip biting, no covering the mouth, no glancing down. She stays seated in place the whole time. The plain light wall and the light stand behind her stay exactly as they are and nobody else appears.",
+            "reference_image": "/Users/leesanghyeon/Desktop/image-pipeline/inputs/sjian_s1_bad_916.png",
+            "generated_at": "2026-10-16T03:02:06+09:00",
+            "source": "image-pipeline:emotion51"
+          }
+        }
+      ],
+      "supersede_keys": true
     }
   ]
 }
