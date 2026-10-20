@@ -8,6 +8,8 @@ from sqlalchemy import select
 
 from app.config import get_settings
 from app.models import OutboxEvent
+from app.models.character.character_profile_card import CharacterProfileCard
+from app.models.member.member import Member
 from app.models.morning_call import MorningCallOccurrence as Occurrence
 from app.services.morning_call import delivery
 from app.services.morning_call.missed import MISSED_EVENT_TYPE
@@ -75,6 +77,28 @@ async def test_unanswered_call_sends_missed_to_rung_devices(db, db_session_facto
         select(OutboxEvent.status).where(OutboxEvent.event_type == MISSED_EVENT_TYPE)
     )
     assert status == "SENT"
+
+
+async def test_account_language_localizes_ring_and_missed_notifications(db, db_session_factory):
+    schedule = await seed(db)
+    member = await db.get(Member, schedule.member_id)
+    member.preferred_locale = "hi-IN"
+    db.add(CharacterProfileCard(
+        character_id=schedule.character_id, locale="hi", name="यूना"
+    ))
+    await db.commit()
+    await due(db)
+    sender = MissedSender()
+    assert await delivery.deliver_one(db_session_factory, get_settings(), sender)
+    assert sender.payloads[0]["title"] == "यूना"
+    assert sender.payloads[0]["body"] == "सुप्रभात! उठने का समय हो गया है।"
+
+    await expire(db)
+    while await delivery.deliver_one(db_session_factory, get_settings(), sender):
+        pass
+    assert sender.missed[0]["title"] == "छूटी हुई मॉर्निंग कॉल · यूना"
+    assert sender.missed[0]["body"] == "आपकी मॉर्निंग कॉल छूट गई।"
+    assert sender.missed[0]["data"]["title"] == sender.missed[0]["title"]
 
 
 async def test_answered_call_sends_no_missed(client, db, db_session_factory):

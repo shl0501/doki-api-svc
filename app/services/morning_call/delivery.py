@@ -14,6 +14,7 @@ from app.models.morning_call import MorningCallSchedule as Schedule
 from app.services.common.db_work_budget import db_work_session
 from app.services.morning_call.device_alarms import SYNC_EVENT_TYPE, is_quiet
 from app.services.morning_call.missed import MISSED_EVENT_TYPE, prepare_missed
+from app.services.morning_call.notification_copy import notification_copy
 from app.services.morning_call.scheduler import EVENT_TYPE, token_hash
 from app.services.morning_call.service import actionable, require_eligible
 from app.services.morning_call.timing import database_now, utc
@@ -119,11 +120,14 @@ async def prepare(db, claim, settings):
     row.locked_until = now + timedelta(seconds=settings.morning_call_lease_seconds)
     # 이 기기가 같은 버전으로 기기 알람을 걸어 두었으면 알람이 울린다. 푸시는 소리 없이 보낸다.
     quiet = is_quiet(device, schedule, occurrence)
+    name, ring_body, _, _ = await notification_copy(
+        db, schedule.member_id, schedule.character_id, character.name
+    )
     return dict(
         token=device.fcm_token,
         quiet=quiet,
-        title=character.name or "모닝콜",
-        body="좋은 아침! 일어날 시간이야.",
+        title=name,
+        body=ring_body,
         expires_at=utc(occurrence.expires_at),
         data={
             "type": "morning_call",

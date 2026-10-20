@@ -18,6 +18,7 @@ from app.models.character.character import Character
 from app.models.morning_call import MorningCallOccurrence as Occurrence
 from app.models.morning_call import MorningCallSchedule as Schedule
 from app.services.morning_call.device_alarms import token_hash
+from app.services.morning_call.notification_copy import notification_copy
 from app.services.morning_call.timing import database_now, utc
 
 MISSED_EVENT_TYPE = "morning_call.missed"
@@ -85,9 +86,10 @@ async def prepare_missed(db, claim, settings):
         retire(row, "DEVICE_CHANGED")
         return None
     character = await db.get(Character, schedule.character_id)
-    name = (character.name if character else None) or "모닝콜"
+    _, _, title, body = await notification_copy(
+        db, schedule.member_id, schedule.character_id, character.name if character else None
+    )
     row.locked_until = now + timedelta(seconds=settings.morning_call_lease_seconds)
-    title, body = f"부재중 모닝콜 · {name}", "모닝콜을 놓쳤어요."
     return dict(
         token=device.fcm_token,
         title=title,

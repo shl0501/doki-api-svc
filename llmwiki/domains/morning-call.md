@@ -29,7 +29,7 @@ related_docs:
   - "../decisions/ADR-0024-resumable-call.md"
 verification: "corroborated"
 created_at: "2026-09-27"
-updated_at: "2026-10-12"
+updated_at: "2026-10-20"
 ---
 # Morning Call Domain
 
@@ -48,6 +48,7 @@ updated_at: "2026-10-12"
 - 결과 반영은 현재 lease 토큰과 만료 시각을 검사한다. 중복 외부 전달은 가능하므로 클라이언트도 회차 ID로 중복을 억제한다.
 - 기기 ID·토큰 해시·현재 소유자가 일치해야 발송한다. 토큰 원문은 큐와 로그에 남기지 않는다.
 - DB 시각으로 예약·만료·선점을 판단하고 외부 전송의 TTL도 회차 만료에 맞춘다.
+- 발송 직전에 회원의 계정 언어와 캐릭터의 언어별 이름을 읽어 회차·부재중 알림 문구를 만든다.
 - 수락한 통화 ID는 다시 수락해도 바뀌지 않는다. 기존 통화의 이어하기 계약과 콘텐츠 접근 정책을 우회하지 않는다.
 
 ## Initial Product Policy
