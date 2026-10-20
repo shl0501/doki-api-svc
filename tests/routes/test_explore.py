@@ -249,9 +249,20 @@ async def test_web_explore_shows_new_characters_and_photo_cards_but_not_hidden(c
     assert by_id[12]["profile_photo_url"] is None
     assert by_id[12]["variants"] == {}
 
-    for headers in ({}, {"X-Client-Platform": "ios"}, {"X-Client-Platform": "android"}):
+    for headers in ({}, {"X-Client-Platform": "ios"}):
         app = (await client.get("/api/v1/explore", headers=headers)).json()
         assert [c["id"] for c in app["characters"]] == [2]
+
+    # 안드로이드는 `android.all_characters_enabled`(처음 값 true)가 켜져 있으면 웹과 같다.
+    android = (await client.get("/api/v1/explore", headers={"X-Client-Platform": "android"})).json()
+    assert [c["id"] for c in android["characters"]] == [2, 9, 10, 12, 13]
+    android_by_id = {c["id"]: c for c in android["characters"]}
+    assert android_by_id[10]["profile_video_url"] is None
+    assert android_by_id[13]["call_enabled"] is True
+    # 끄면 예전 앱 규칙으로 돌아간다.
+    await set_app_setting(db, "android.all_characters_enabled", "false")
+    android_off = (await client.get("/api/v1/explore", headers={"X-Client-Platform": "android"})).json()
+    assert [c["id"] for c in android_off["characters"]] == [2]
 
 
 async def test_web_explore_lists_inactive_adult_characters_only_on_web(client, db):

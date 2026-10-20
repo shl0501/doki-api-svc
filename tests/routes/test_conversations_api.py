@@ -81,12 +81,23 @@ async def test_web_can_start_call_when_only_call_flag_is_off(client, db):
     assert profile.status_code == 200
     assert profile.json()["call_enabled"] is True
 
-    for platform in ("ios", "android"):
-        app_headers = {**_auth(1), "X-Client-Platform": platform}
-        profile = await client.get("/api/v1/characters/1", headers=app_headers)
-        assert profile.json()["call_enabled"] is False
-        rejected = await client.post("/api/v1/conversations/1/calls", headers=app_headers)
-        assert rejected.status_code == 409
+    ios_headers = {**_auth(1), "X-Client-Platform": "ios"}
+    profile = await client.get("/api/v1/characters/1", headers=ios_headers)
+    assert profile.json()["call_enabled"] is False
+    rejected = await client.post("/api/v1/conversations/1/calls", headers=ios_headers)
+    assert rejected.status_code == 409
+
+    # 안드로이드는 `android.all_characters_enabled`(처음 값 true)면 웹 규칙, 끄면 앱 규칙이다.
+    from tests.app_settings_seed import set_app_setting
+
+    android_headers = {**_auth(1), "X-Client-Platform": "android"}
+    profile = await client.get("/api/v1/characters/1", headers=android_headers)
+    assert profile.json()["call_enabled"] is True
+    await set_app_setting(db, "android.all_characters_enabled", "false")
+    profile = await client.get("/api/v1/characters/1", headers=android_headers)
+    assert profile.json()["call_enabled"] is False
+    rejected = await client.post("/api/v1/conversations/1/calls", headers=android_headers)
+    assert rejected.status_code == 409
 
     started = await client.post("/api/v1/conversations/1/calls", headers=web_headers)
     assert started.status_code == 201

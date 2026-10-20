@@ -13,6 +13,9 @@ class CharacterCard(BaseModel):
     profile_photo_url: Optional[str] = None
     # 이 회원과의 관계 단계. 비로그인이면 0.
     stage: int = 0
+    # 성인 캐릭터를 이 회원이 아직 못 연다. 사진은 목록 축소본 그대로다(원본·영상은 원래 없다).
+    locked: bool = False
+    lock_reason: Optional[str] = None
 
     @classmethod
     def from_model(
@@ -31,7 +34,8 @@ class CharacterCard(BaseModel):
 
     @classmethod
     async def from_models(
-        cls, db, rows, member_id: Optional[int] = None, *, locale: str = "ko"
+        cls, db, rows, member_id: Optional[int] = None, *, locale: str = "ko",
+        adult_lock_reason: Optional[str] = None,
     ) -> list["CharacterCard"]:
         """사진과 관계 단계까지 채워서 만든다. 행마다 조회하면 N+1 이라 한 번에 모은다."""
         from app.services.character.profile_photo import profile_photo_urls
@@ -42,10 +46,16 @@ class CharacterCard(BaseModel):
         photos = await profile_photo_urls(db, ids)
         stages = await get_stages(db, member_id=member_id, character_ids=ids)
         names = await localized_profile_fields(db, ids, locale)
-        return [
+        cards = [
             cls.from_model(c, photos.get(c.id), stage=stages.get(c.id, 0), localized=names.get(c.id))
             for c in rows
         ]
+        if adult_lock_reason is not None:
+            for card in cards:
+                if card.audience_rating == "ADULT":
+                    card.locked = True
+                    card.lock_reason = adult_lock_reason
+        return cards
 
 
 class CharacterListResponse(BaseModel):

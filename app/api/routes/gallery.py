@@ -32,7 +32,8 @@ from app.services.content_access import (
     AUDIENCE_ALL,
     app_hidden_media_ids,
     require_audience_access,
-    viewer_lists_adult,
+    adult_lock_reason,
+    viewer_lists_adult_items,
     viewer_sees_adult,
 )
 from app.api.content_access import access_denied, require_character
@@ -59,7 +60,7 @@ async def list_gallery(
         character_id=character_id,
         cursor_id=cursor_id,
         limit=limit,
-        adult=viewer_lists_adult(),
+        adult=await viewer_lists_adult_items(db),
     )
     content_locale = await resolve_content_locale(db, locale, member_id)
     # 앱에서 숨긴 파일이 하나라도 든 글은 앱 응답에서 뺀다(웹은 그대로). 다음 장 커서는
@@ -98,6 +99,7 @@ async def list_gallery(
     # 그러려면 **등급을 알려 줘야** 하고 원본은 주지 말아야 한다 — 예전에는 등급을 안 실어
     # 보내서 웹이 흐리지 못했고, 원본 주소까지 나가 인증 전의 방문자가 그대로 볼 수 있었다.
     sees_adult = await viewer_sees_adult(db, member_id)
+    lock_reason = None if sees_adult else await adult_lock_reason(db, member_id)
 
     items = []
     for g in rows:
@@ -152,6 +154,7 @@ async def list_gallery(
                 shorts_id=twin.id if twin is not None else None,
                 product_id=offer.id if offer is not None else None,
                 price_version=offer.price_version if offer is not None else None,
+                lock_reason=lock_reason if adult_locked else None,
             )
         )
     return GalleryListResponse(items=items, next_cursor=next_cursor)

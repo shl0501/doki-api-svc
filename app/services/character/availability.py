@@ -18,18 +18,43 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Character
-from app.services.client_platform import client_is_web
+from app.services import app_settings
+from app.services.client_platform import client_is_android, client_is_web
 
 
-def call_enabled_for_client(character: Character) -> bool:
-    """웹에서는 대화 생성이 가능한 캐릭터의 통화 플래그를 완화한다."""
-    return bool(character.call_enabled or (client_is_web() and character.chat_enabled))
+async def client_lists_all_characters(db: AsyncSession) -> bool:
+    """웹 규칙(모든 캐릭터 노출·통화 완화)을 따르는 요청인가 — 웹, 또는 스위치가 켜진 안드로이드.
+
+    `android.all_characters_enabled`(2026-10-21, 마이그레이션 149)가 안드로이드를 웹과 같게 둔다.
+    행이 없거나 틀리면 꺼짐(앱 규칙). iOS·헤더 없음은 늘 앱 규칙이다.
+    """
+    if client_is_web():
+        return True
+    if not client_is_android():
+        return False
+    try:
+        return await app_settings.get(db, app_settings.ANDROID_ALL_CHARACTERS_ENABLED)
+    except app_settings.AppSettingError:
+        return False
+
+
+def call_enabled_for_client(character: Character, *, web_rules: bool | None = None) -> bool:
+    """웹 규칙에서는 대화 생성이 가능한 캐릭터의 통화 플래그를 완화한다.
+
+    `web_rules` 는 `client_lists_all_characters` 값이다. 주지 않으면 웹 여부만 본다(옛 호출).
+    """
+    relaxed = client_is_web() if web_rules is None else web_rules
+    return bool(character.call_enabled or (relaxed and character.chat_enabled))
 
 
 async def call_allowed(db: AsyncSession, character_id: int) -> bool:
     """이 캐릭터로 통화를 열어도 되는가. 없는 캐릭터도 False."""
     character = await db.get(Character, character_id)
-    return call_enabled_for_client(character) if character is not None else False
+    if character is None:
+        return False
+    return call_enabled_for_client(
+        character, web_rules=await client_lists_all_characters(db)
+    )
 
 
 async def chat_allowed(db: AsyncSession, character_id: int) -> bool:

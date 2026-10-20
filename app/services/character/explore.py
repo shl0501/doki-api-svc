@@ -77,12 +77,18 @@ async def list_explore(
     adult: bool = False,
     locale: str = DEFAULT_CONTENT_LOCALE,
     web: bool = False,
+    adult_lock_reason: str | None = None,
+    strip_locked_media: bool = False,
 ) -> tuple[list[dict], str | None]:
     """탐색 피드: 캐릭터를 id 순으로, 신상·영상·태그와 함께 반환.
 
     앱은 explore_video 가 있는 켠 캐릭터만 싣는다(바뀌지 않았다). 웹은 켜지 않은 캐릭터와
     탐색 영상이 없는 캐릭터도 싣는다(`character.hidden_ids` 는 웹도 뺀다) — 웹 카드는 영상이 없으면 대표 사진을, 사진도 없으면 빈 배경을 그린다.
     어떤 캐릭터를 올리는지는 목록과 같은 `listed_filter` 가 정한다.
+
+    `adult_lock_reason` 이 있으면(이 회원이 성인 항목을 못 연다) 성인 캐릭터 카드를 `locked` 로
+    표시한다. `strip_locked_media`(웹이 아닌 요청)면 잠긴 카드에서 탐색 영상·화질 변형·원본 사진을
+    빼고 얼굴 축소본(`profile_photo_thumbnail_url`)만 남긴다 — 웹은 오늘처럼 받아 흐림을 그린다.
 
     반환: (카드 dict 목록, next_cursor)
     """
@@ -126,6 +132,11 @@ async def list_explore(
         vkey, vmedia = videos.get(c.id, (None, None))
         pkey, pmedia = photos.get(c.id, (None, None))
         photo_url = storage.media_url(pkey) if pkey else None
+        thumb_url = (
+            photo_thumbs.get(pmedia, photo_url) if pmedia is not None else photo_url
+        )
+        locked = adult_lock_reason is not None and c.audience_rating == "ADULT"
+        strip = locked and strip_locked_media
         cards.append(
             {
                 "id": c.id,
@@ -139,15 +150,15 @@ async def list_explore(
                 "hobby": localized.get("hobby") or c.hobby,
                 "likes": localized.get("likes") or c.likes,
                 "tmi": localized.get("tmi") or c.tmi,
-                "call_enabled": call_enabled_for_client(c),
+                "call_enabled": call_enabled_for_client(c, web_rules=web),
                 "audience_rating": c.audience_rating,
-                "profile_video_url": storage.media_url(vkey) if vkey else None,
-                "profile_photo_url": photo_url,
+                "profile_video_url": None if strip else (storage.media_url(vkey) if vkey else None),
+                "profile_photo_url": thumb_url if strip else photo_url,
                 # 축소본이 아직 없으면 원본으로 폴백한다. 사진이 없으면 null.
-                "profile_photo_thumbnail_url": photo_thumbs.get(pmedia, photo_url)
-                if pmedia is not None
-                else photo_url,
-                "variants": variant_map.get(vmedia, {}) if vmedia is not None else {},
+                "profile_photo_thumbnail_url": thumb_url,
+                "variants": {} if strip else (variant_map.get(vmedia, {}) if vmedia is not None else {}),
+                "locked": locked,
+                "lock_reason": adult_lock_reason if locked else None,
                 "tags": card_tags.get(c.id)
                 or (tag_map.get(vmedia, []) if vmedia is not None else []),
             }

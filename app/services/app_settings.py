@@ -206,6 +206,33 @@ IOS_PRIVATE_ACTIONS_ENABLED = AppSetting(
     description="iOS 에도 private(스페셜) 특별행동을 잠금·가격과 함께 보낸다. false 면 iOS 목록에서 뺀다",
 )
 
+#: 안드로이드를 성인 축에서 웹과 같게 다룬다(2026-10-21, 마이그레이션 149). 켜지면 성인 등급
+#: 캐릭터·쇼츠·게시글·특별행동이 안드로이드 목록에 실리고, 본인인증 성인이 아니면 잠긴 채(원본 주소
+#: 없이) 내려간다. 행이 없거나 틀리면 꺼짐(오늘 동작) — `content_access`. iOS 와 무관하다.
+ANDROID_ADULT_CONTENT_ENABLED = AppSetting(
+    "android.adult_content_enabled",
+    _flag,
+    is_public=True,
+    description="안드로이드에 성인 등급 캐릭터·쇼츠·게시글을 웹처럼 잠금으로 싣고 본인인증 성인에게 연다. false 면 안드로이드에서 뺀다",
+)
+#: 안드로이드 목록·탐색·검색에 웹처럼 모든 캐릭터(켜지 않은 캐릭터·탐색 영상 없는 캐릭터)를 띄운다
+#: (2026-10-21, 마이그레이션 149, 처음 값 true). `character.hidden_ids` 는 웹처럼 계속 뺀다.
+#: 행이 없거나 틀리면 꺼짐 — `services.character.availability.client_lists_all_characters`.
+ANDROID_ALL_CHARACTERS_ENABLED = AppSetting(
+    "android.all_characters_enabled",
+    _flag,
+    is_public=True,
+    description="안드로이드 목록·탐색에 웹처럼 켜지 않은 캐릭터와 탐색 영상 없는 캐릭터도 띄운다. false 면 켠 캐릭터만",
+)
+#: 안드로이드 앱의 본인인증 진입점(앱 안 KCP). iOS 는 `app.identity_verification` 을 계속 읽는다.
+#: 서버는 이 값을 읽지 않는다 — 앱이 읽는 공개 스위치다(마이그레이션 149).
+ANDROID_IDENTITY_VERIFICATION = AppSetting(
+    "android.identity_verification",
+    _flag,
+    is_public=True,
+    description="안드로이드 앱에 본인인증(앱 안 KCP) 진입점을 띄운다. iOS 는 app.identity_verification 을 읽는다",
+)
+
 def _attendance_rewards(raw: str) -> tuple[int, ...]:
     """7일 출석 보상표 — 양의 정수 일곱 개의 JSON 배열(예: [10,10,20,20,30,30,50])."""
     value = json.loads(raw)
@@ -595,6 +622,9 @@ ALL_SETTINGS: tuple[AppSetting, ...] = (
     CHAT_MESSAGE_COST,
     PRIVATE_ACTION_COST,
     IOS_PRIVATE_ACTIONS_ENABLED,
+    ANDROID_ADULT_CONTENT_ENABLED,
+    ANDROID_ALL_CHARACTERS_ENABLED,
+    ANDROID_IDENTITY_VERIFICATION,
     ATTENDANCE_ENABLED,
     ATTENDANCE_REWARDS,
 )

@@ -21,6 +21,14 @@
 
 해외 자기 신고에도 프로필 생년월일상 만 18세 이상이어야 한다. 생년월일 없는 게스트와
 만 16~17세 회원은 신고할 수 없고, 익명(토큰 없음)은 어디서든 성인이 아니다.
+
+## 안드로이드(2026-10-21)
+
+`android.adult_content_enabled` 가 켜지면 안드로이드는 성인 축에서 **웹과 같다**
+(`adult_platform`). 성인 등급 캐릭터·쇼츠·게시글이 목록에 실리고, 본인인증 성인이 아니면
+원본 주소 없이 잠긴 채로 간다(웹과 같은 흐린 사본·축소본만). 소비(프로필·통화·채팅·재생)는
+웹처럼 본인인증 성인 검사를 받는다. 꺼져 있으면 오늘처럼 앱으로 본다. iOS·헤더 없음은
+스위치와 무관하게 오늘과 같다.
 """
 
 from __future__ import annotations
@@ -38,7 +46,11 @@ from app.models.media.media import Media
 from app.models.shorts.shorts import Shorts
 from app.models.member.member import Member
 from app.services import app_settings
-from app.services.client_platform import client_gets_special_actions, client_is_web
+from app.services.client_platform import (
+    client_gets_special_actions,
+    client_is_android,
+    client_is_web,
+)
 from app.services.identity import get_identity, is_adult
 from app.services.member.age import is_at_least_age
 from app.services.viewer_region import ViewerRegion, current_viewer_region
@@ -167,11 +179,42 @@ async def viewer_is_adult(db: AsyncSession, member_id: int | None) -> bool:
     return await _adult_denial(db, member_id) is None
 
 
+async def android_adult_content_enabled(db: AsyncSession) -> bool:
+    """안드로이드 요청이고 `android.adult_content_enabled` 가 켜졌는가. 행이 없거나 틀리면 꺼짐."""
+    if not client_is_android():
+        return False
+    try:
+        return await app_settings.get(db, app_settings.ANDROID_ADULT_CONTENT_ENABLED)
+    except app_settings.AppSettingError:
+        return False
+
+
+async def adult_platform(db: AsyncSession) -> bool:
+    """성인 콘텐츠를 다룰 수 있는 플랫폼인가 — 웹, 또는 스위치가 켜진 안드로이드."""
+    return client_is_web() or await android_adult_content_enabled(db)
+
+
 async def viewer_sees_adult(db: AsyncSession, member_id: int | None) -> bool:
-    """목록 필터용 — 성인 콘텐츠를 받아도 되는 요청인가. 웹 + 인증된 성인만 True."""
-    if not client_is_web():
+    """목록 필터용 — 성인 콘텐츠를 받아도 되는 요청인가. 성인 플랫폼 + 인증된 성인만 True."""
+    if not await adult_platform(db):
         return False
     return await viewer_is_adult(db, member_id)
+
+
+async def viewer_lists_adult_items(db: AsyncSession) -> bool:
+    """탐색·목록 노출용(비동기) — `viewer_lists_adult` 에 안드로이드 스위치를 더한 것.
+
+    목록 쿼리는 이것을 쓴다. 동기 `viewer_lists_adult` 는 DB 를 못 여는 iOS 숨김 판정
+    (`hidden_from_client`)에만 남는다 — 그 길은 안드로이드가 타지 않는다.
+    """
+    return await adult_platform(db)
+
+
+async def adult_lock_reason(db: AsyncSession, member_id: int | None) -> str | None:
+    """이 요청이 성인 항목을 열 수 없으면 그 `lock_reason`, 열 수 있으면 None. 요청마다 한 번 부른다."""
+    return await audience_lock_reason(
+        db, audience_rating=AUDIENCE_ADULT, member_id=member_id
+    )
 
 
 def viewer_lists_adult() -> bool:
@@ -275,7 +318,7 @@ async def require_audience_access(
     """영상처럼 캐릭터와 별도 등급을 가진 자산의 성인 접근을 검사한다."""
     if audience_rating != AUDIENCE_ADULT:
         return
-    if not client_is_web():
+    if not await adult_platform(db):
         host = get_settings().web_host
         where = f"웹({host})" if host else "웹"
         raise ContentAccessDenied(
