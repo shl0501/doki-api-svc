@@ -2,6 +2,8 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_required_member_id
+from app.api.content_locale import resolve_content_locale
+from app.models.member.content_locale import ContentLocale
 from app.api.schemas.character_list import CharacterCard, CharacterListResponse
 from app.api.schemas.follow import FollowResponse
 from app.db.session import get_db
@@ -41,6 +43,7 @@ async def unfollow_character(
 
 @router.get("/members/me/following", response_model=CharacterListResponse)
 async def my_following(
+    locale: ContentLocale | None = None,
     db: AsyncSession = Depends(get_db),
     member_id: int = Depends(get_required_member_id),
 ):
@@ -49,5 +52,6 @@ async def my_following(
     )
     # 사진을 같이 내려보낸다. 예전에는 이 목록만 사진이 비어 있어서, 팔로우한 캐릭터는
     # MY 탭에서 아바타가 빈 자리로 떨어졌다(대화 목록 쪽에는 있었다).
-    cards = await CharacterCard.from_models(db, rows, member_id)
+    content_locale = await resolve_content_locale(db, locale, member_id)
+    cards = await CharacterCard.from_models(db, rows, member_id, locale=content_locale)
     return CharacterListResponse(characters=cards, next_cursor=None)

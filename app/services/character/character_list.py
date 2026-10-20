@@ -1,7 +1,8 @@
-from sqlalchemy import ColumnElement, and_, select, true
+from sqlalchemy import ColumnElement, and_, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.character.character import Character
+from app.models.character.character_profile_card import CharacterProfileCard
 from app.services import app_settings
 from app.services.common.cursor import encode_cursor
 from app.services.content_access import audience_filter
@@ -28,6 +29,7 @@ async def list_characters(
     db: AsyncSession,
     *,
     query: str | None = None,
+    locale: str = "ko",
     cursor_id: int | None = None,
     limit: int = 20,
     adult: bool = False,
@@ -38,11 +40,19 @@ async def list_characters(
     )
     if query:
         like = f"%{query}%"
-        stmt = stmt.where(
-            Character.name.ilike(like)
-            | Character.handle.ilike(like)
-            | Character.description.ilike(like)
+        translated = (
+            select(CharacterProfileCard.character_id)
+            .where(
+                CharacterProfileCard.character_id == Character.id,
+                CharacterProfileCard.locale == locale,
+                or_(CharacterProfileCard.name.ilike(like), CharacterProfileCard.description.ilike(like)),
+            )
+            .exists()
         )
+        stmt = stmt.where(or_(
+            Character.name.ilike(like), Character.handle.ilike(like),
+            Character.description.ilike(like), translated,
+        ))
     if cursor_id is not None:
         stmt = stmt.where(Character.id > cursor_id)
     stmt = stmt.order_by(Character.id).limit(limit + 1)

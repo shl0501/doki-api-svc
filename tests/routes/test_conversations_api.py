@@ -8,6 +8,7 @@ import pytest
 from sqlalchemy import select
 
 from app.models.character.character import Character
+from app.models.character.character_profile_card import CharacterProfileCard
 from app.models.character.character_stage import CharacterStage
 from app.models.character.character_voice import CharacterVoice, CharacterVoiceLanguage
 from app.models.chatting.chatting_history import ChattingHistory
@@ -1008,6 +1009,16 @@ async def test_conversations_list(client, db):
     assert conv["character_id"] == 1
     assert conv["character_name"] == "Vivian"
     assert conv["preview"] == "영상통화를 요청했어요"
+
+
+async def test_conversations_list_uses_account_language(client, db):
+    await _room(db, locale="hi")
+    db.add(CharacterProfileCard(character_id=1, locale="hi", name="विवियन"))
+    await db.flush()
+
+    response = await client.get("/api/v1/conversations", headers=_auth(1))
+    assert response.status_code == 200
+    assert response.json()["conversations"][0]["character_name"] == "विवियन"
 
 
 async def test_conversations_preview_uses_latest_occurrence_time(client, db):

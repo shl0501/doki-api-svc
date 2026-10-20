@@ -74,7 +74,7 @@ async def _ensure_room(db: AsyncSession, member_id: int, character_id: int) -> C
 
 
 async def list_conversations(
-    db: AsyncSession, member_id: int, *, adult: bool = False
+    db: AsyncSession, member_id: int, *, adult: bool = False, locale: str = "ko"
 ) -> list[dict]:
     session_factory = async_sessionmaker(db.bind, expire_on_commit=False)
     retrieval_cache: GenerationCache = {}
@@ -102,6 +102,9 @@ async def list_conversations(
     )
     # 목록 아바타에 쓸 프로필 사진. 방마다 따로 조회하면 N+1 이라 한 번에 모은다.
     photos = await profile_photo_urls(db, [room.character_id for room in rooms])
+    from app.services.character.profile_fields import localized_profile_fields
+
+    profile_fields = await localized_profile_fields(db, [room.character_id for room in rooms], locale)
     # 목록에서 관계 뱃지를 그리려면 필요하다. 방마다 조회하면 N+1 이라 한 번에 모은다.
     stages = await relationship.get_stages(
         db, member_id=member_id, character_ids=[room.character_id for room in rooms]
@@ -143,7 +146,7 @@ async def list_conversations(
         out.append(
             {
                 "character_id": room.character_id,
-                "character_name": room.character.name if room.character else None,
+                "character_name": profile_fields.get(room.character_id, {}).get("name") or (room.character.name if room.character else None),
                 "handle": room.character.handle if room.character else None,
                 "preview": None,
                 "last_message_at": _utc_logical_time(last) if last else None,

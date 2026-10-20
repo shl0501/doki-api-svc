@@ -19,6 +19,7 @@ from app.models.character.character import Character
 from app.models.media.access_tier import ContentAccessTier
 from app.services.content_access import audience_filter, item_audience_filter
 from app.services.character.relationship import GIRLFRIEND_STAGE, get_stage
+from app.services.character.profile_fields import localized_profile_fields
 from app.services.credit.commerce import member_shorts_entitlements
 from app.services.pricing import viewer_pays_nothing
 from app.services.gallery.service import exclusive_shorts_for_galleries
@@ -49,7 +50,7 @@ async def _preview_urls(db: AsyncSession, media_ids: list[int]) -> dict[int, str
 
 
 async def liked_shorts(
-    db: AsyncSession, *, member_id: int, limit: int, adult: bool = False
+    db: AsyncSession, *, member_id: int, limit: int, adult: bool = False, locale: str = "ko"
 ) -> list[dict]:
     """좋아요한 쇼츠 — 좋아요 최신순. 응답 필드 그대로의 dict 를 돌려준다."""
     rows = list(
@@ -69,6 +70,7 @@ async def liked_shorts(
         )
     )
     previews = await _preview_urls(db, [s.media_id for s in rows])
+    profile_fields = await localized_profile_fields(db, [s.character_id for s in rows], locale)
     # 좋아요는 잠긴 편에도 누를 수 있다. 아직 안 산 유료 편은 흐린 사본만 보여 준다 —
     # 원본 미리보기를 주면 MY 탭이 구매를 건너뛰는 문이 된다.
     paid = [s for s in rows if s.access_tier == ContentAccessTier.PAID]
@@ -81,7 +83,7 @@ async def liked_shorts(
         {
             "id": s.id,
             "character_id": s.character_id,
-            "character_name": s.character.name if s.character else None,
+            "character_name": profile_fields.get(s.character_id, {}).get("name") or (s.character.name if s.character else None),
             "caption": s.caption,
             "thumb_url": (
                 blurred.get(s.media_id) if s.id in locked else previews.get(s.media_id)

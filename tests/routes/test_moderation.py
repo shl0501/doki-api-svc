@@ -1,6 +1,7 @@
 from sqlalchemy import select
 
 from app.models.character.character import Character
+from app.models.character.character_profile_card import CharacterProfileCard
 from app.models.member.member import Member
 from app.models.moderation.character_block import CharacterBlock
 from app.models.moderation.content_report import ContentReport
@@ -65,6 +66,18 @@ async def test_block_then_list_then_unblock(client, db):
 
     r4 = await client.get("/api/v1/members/me/blocks", headers=_auth(1))
     assert r4.json() == {"blocks": []}
+
+
+async def test_blocks_use_account_language(client, db):
+    await _seed(db)
+    member = await db.get(Member, 1)
+    member.preferred_locale = "hi-IN"
+    db.add(CharacterProfileCard(character_id=10, locale="hi", name="विवियन"))
+    await db.flush()
+    await client.post("/api/v1/characters/10/block", headers=_auth(1))
+
+    response = await client.get("/api/v1/members/me/blocks", headers=_auth(1))
+    assert response.json()["blocks"] == [{"character_id": 10, "name": "विवियन"}]
 
 
 async def test_block_is_idempotent(client, db):

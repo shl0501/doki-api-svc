@@ -7,6 +7,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_member_id_allow_dev, get_required_member_id
+from app.api.content_locale import resolve_content_locale
+from app.models.member.content_locale import ContentLocale
 from app.api.schemas.conversation import (
     ConversationPreferences,
     ConversationPreferencesUpdate,
@@ -73,11 +75,13 @@ def _response_logical_time(message) -> datetime:
 
 @router.get("/conversations", response_model=ConversationListResponse)
 async def conversations(
+    locale: ContentLocale | None = None,
     db: AsyncSession = Depends(get_db),
     member_id: int = Depends(get_required_member_id),
 ):
     rows = await list_conversations(
-        db, member_id, adult=await viewer_sees_adult(db, member_id)
+        db, member_id, adult=await viewer_sees_adult(db, member_id),
+        locale=await resolve_content_locale(db, locale, member_id),
     )
     return ConversationListResponse(conversations=[ConversationRow(**r) for r in rows])
 

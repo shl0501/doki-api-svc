@@ -13,6 +13,8 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_required_member_id
+from app.api.content_locale import resolve_content_locale
+from app.models.member.content_locale import ContentLocale
 from app.api.schemas.likes import LikedGalleryListResponse, LikedShortsListResponse
 from app.db.session import get_db
 from app.services import likes
@@ -23,6 +25,7 @@ router = APIRouter(prefix="/api/v1/members/me/likes", tags=["likes"])
 
 @router.get("/shorts", response_model=LikedShortsListResponse)
 async def liked_shorts(
+    locale: ContentLocale | None = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 30,
     db: AsyncSession = Depends(get_db),
     member_id: int = Depends(get_required_member_id),
@@ -32,6 +35,7 @@ async def liked_shorts(
         member_id=member_id,
         limit=limit,
         adult=await viewer_sees_adult(db, member_id),
+        locale=await resolve_content_locale(db, locale, member_id),
     )
     return LikedShortsListResponse(items=items)
 

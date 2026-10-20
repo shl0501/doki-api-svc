@@ -1,4 +1,5 @@
 from app.models.character.character import Character
+from app.models.character.character_profile_card import CharacterProfileCard
 from app.models.gallery.gallery import Gallery
 from app.models.gallery.gallery_like import GalleryLike
 from app.models.gallery.gallery_media import GalleryMedia
@@ -43,6 +44,20 @@ async def test_liked_shorts_latest_first_with_thumb_fallback(client, db):
     # thumb 이 있으면 thumb, 없으면 원본으로 폴백
     assert items[1]["thumb_url"].endswith("shorts/1/thumb.jpg")
     assert items[0]["thumb_url"].endswith("shorts/2/original.mp4")
+
+
+async def test_liked_shorts_uses_account_language(client, db):
+    await _seed_base(db)
+    member = await db.get(Member, 1)
+    member.preferred_locale = "hi-IN"
+    db.add(CharacterProfileCard(character_id=1, locale="hi", name="विवियन"))
+    db.add(Media(id=1, media_type="video"))
+    db.add(Shorts(id=1, character_id=1, media_id=1))
+    db.add(ShortsLike(id=1, member_id=1, shorts_id=1))
+    await db.flush()
+
+    response = await client.get("/api/v1/members/me/likes/shorts", headers=_auth(1))
+    assert response.json()["items"][0]["character_name"] == "विवियन"
 
 
 async def test_liked_shorts_requires_auth(client, db):

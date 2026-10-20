@@ -100,33 +100,38 @@ def _clip_context_user_message(value: str) -> str:
 @router.get("/characters/search", response_model=CharacterListResponse)
 async def search_characters(
     q: Annotated[str, Query(min_length=1, max_length=100)],
+    locale: ContentLocale | None = None,
     cursor: str | None = None,
     limit: Annotated[int, Query(ge=1, le=50)] = 20,
     db: AsyncSession = Depends(get_db),
     member_id: int | None = Depends(get_optional_member_id),
 ):
     cursor_id = decode_cursor(cursor)["id"] if cursor else None
+    content_locale = await resolve_content_locale(db, locale, member_id)
     rows, next_cursor = await list_characters(
         db,
         query=q,
+        locale=content_locale,
         cursor_id=cursor_id,
         limit=limit,
         adult=viewer_lists_adult(),
         web=client_is_web(),
     )
     return CharacterListResponse(
-        characters=await CharacterCard.from_models(db, rows, member_id), next_cursor=next_cursor
+        characters=await CharacterCard.from_models(db, rows, member_id, locale=content_locale), next_cursor=next_cursor
     )
 
 
 @router.get("/characters", response_model=CharacterListResponse)
 async def list_all_characters(
+    locale: ContentLocale | None = None,
     cursor: str | None = None,
     limit: Annotated[int, Query(ge=1, le=50)] = 20,
     db: AsyncSession = Depends(get_db),
     member_id: int | None = Depends(get_optional_member_id),
 ):
     cursor_id = decode_cursor(cursor)["id"] if cursor else None
+    content_locale = await resolve_content_locale(db, locale, member_id)
     rows, next_cursor = await list_characters(
         db,
         cursor_id=cursor_id,
@@ -135,7 +140,7 @@ async def list_all_characters(
         web=client_is_web(),
     )
     return CharacterListResponse(
-        characters=await CharacterCard.from_models(db, rows, member_id), next_cursor=next_cursor
+        characters=await CharacterCard.from_models(db, rows, member_id, locale=content_locale), next_cursor=next_cursor
     )
 
 

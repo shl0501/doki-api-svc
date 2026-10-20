@@ -64,7 +64,7 @@ related_docs:
   - "../raw/2026-10-04-profile-card-and-content-locale.md"
 verification: "corroborated"
 created_at: "2026-10-04"
-updated_at: "2026-10-15"
+updated_at: "2026-10-20"
 ---
 
 ## 2026-10-13 Supersession
@@ -122,6 +122,7 @@ Stage A는 같은 행의 두 컬럼을 임시로 해석하고 함께 저장한�
 - `GET /api/v1/characters/{id}`의 `tags`는 다른 카드 칸처럼 요청 언어 카드 → 한국어 카드 순이다. 둘 다 없으면 빈 목록이다.
 - `GET /api/v1/explore`는 선택 쿼리 `locale`을 받는다. 언어는 프로필과 같은 순서(`locale` → 공통 계정 선택에서 도출한 콘텐츠 코드 → `ko`, `app/api/content_locale.py`)로 고르고 계정에 저장하지 않는다. `tags`는 요청 언어 카드 → 한국어 카드 → 탐색 영상 media_tag 순이다. 2026-10-15 Android QA 보완으로 탐색의 이름·직업·소개·취미·좋아하는 것·기존 공개 TMI도 요청 언어 카드 → 한국어 카드 → `character` 정본 순으로 칸마다 선택한다. `localized_profile_fields`가 목록 전체를 한 번에 조회하므로 캐릭터별 추가 쿼리를 만들지 않는다. 단계별 `tmi_items`는 탐색에 추가하지 않는다.
 - `GET /api/v1/shorts`도 선택 쿼리 `locale`과 같은 계정 언어 해석을 사용하며 `character_name`을 같은 카드 번역으로 선택한다. 쿼리는 계정 언어를 저장하지 않고, 미디어·노출 등급·잠금·구매 인가·커서 순서는 바꾸지 않는다. 캡션·음원명은 별도 번역 정본이 없으므로 기존 저작값을 유지한다.
+- `GET /api/v1/characters`, `/characters/search`, `/members/me/following`, `/conversations`, `/members/me/likes/shorts`, `/members/me/blocks`도 선택 쿼리 → 계정 언어 → 한국어 순서로 이름을 고른다. 목록의 소개도 카드 번역을 사용하고, 검색은 선택 언어 카드의 이름·소개를 찾는다. MY 화면은 팔로우·대화·좋아요 응답을 그대로 쓰므로 같은 캐릭터의 이름이 화면마다 달라지지 않게 한다. 번역이 없으면 한국어 카드와 기존 정본으로 내려간다.
 
 ## Yoon Chaerin Registration
 
@@ -134,7 +135,7 @@ Stage A는 같은 행의 두 컬럼을 임시로 해석하고 함께 저장한�
 # Consequences
 
 - 배포 잡이 두 묶음 파일을 매번 덮어쓴다. DB 를 직접 고친 내용은 다음 배포에서 묶음 내용으로 돌아간다. 백오피스 쓰기 경로가 생기면 DB 를 정본으로 돌린다(`docs/tech-debt.md` S1).
-- 탐색·목록·쇼츠의 캐릭터 이름과 소개는 아직 번역을 읽지 않는다. 이번 범위는 프로필 응답과 만남 전 이야기다. 탐색은 해시태그(`tags`)만 언어를 따른다.
+- 프로필·탐색·목록·검색·쇼츠·MY 목록의 캐릭터 이름은 해당 언어 카드를 읽는다. 캐릭터별 카드 번역이 없으면 기존 정본으로 내려간다.
 - 윤채린을 켜려면 프로필 사진·단계 영상 세트·음성·chat-svc 챕터가 먼저 있어야 한다.
 
 # Verification

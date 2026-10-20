@@ -3,6 +3,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_required_member_id
+from app.api.content_locale import resolve_content_locale
+from app.models.member.content_locale import ContentLocale
 from app.api.schemas.moderation import (
     BlockedCharacter,
     BlockListResponse,
@@ -58,10 +60,13 @@ async def unblock(
 
 @router.get("/members/me/blocks", response_model=BlockListResponse)
 async def list_blocks(
+    locale: ContentLocale | None = None,
     db: AsyncSession = Depends(get_db),
     member_id: int = Depends(get_required_member_id),
 ):
-    rows = await moderation.blocked_characters(db, member_id)
+    rows = await moderation.blocked_characters(
+        db, member_id, locale=await resolve_content_locale(db, locale, member_id)
+    )
     return BlockListResponse(
         blocks=[BlockedCharacter(character_id=cid, name=name) for cid, name in rows]
     )

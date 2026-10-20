@@ -1,4 +1,7 @@
 from app.models.character.character import Character
+from app.models.character.character_profile_card import CharacterProfileCard
+from app.models.member.member import Member
+from app.services.auth import create_access_token
 
 
 async def _make(db, cid, name, handle=None, *, active=True):
@@ -82,6 +85,32 @@ async def test_search_by_name(client, db):
     assert r.status_code == 200
     names = [c["name"] for c in r.json()["characters"]]
     assert names == ["Vivian"]
+
+
+async def test_list_and_search_use_account_or_requested_language(client, db):
+    await _make(db, 1, "이서연", "lee-seoyeon")
+    db.add(Member(id=1, status="active", preferred_locale="hi-IN"))
+    db.add_all([
+        CharacterProfileCard(character_id=1, locale="hi", name="ली सोयोन", description="हिंदी"),
+        CharacterProfileCard(character_id=1, locale="en", name="Lee Seoyeon"),
+        CharacterProfileCard(character_id=1, locale="ja", name="イ・ソヨン"),
+        CharacterProfileCard(character_id=1, locale="es", name="Lee Seoyeon ES"),
+    ])
+    await db.flush()
+
+    headers = {"Authorization": f"Bearer {create_access_token(1)}"}
+    account = (await client.get("/api/v1/characters", headers=headers)).json()["characters"]
+    assert account[0]["name"] == "ली सोयोन"
+    assert account[0]["description"] == "हिंदी"
+    search = (await client.get("/api/v1/characters/search", params={"q": "सोयोन"}, headers=headers)).json()
+    assert [item["name"] for item in search["characters"]] == ["ली सोयोन"]
+    korean = (await client.get("/api/v1/characters", params={"locale": "ko"}, headers=headers)).json()
+    assert korean["characters"][0]["name"] == "이서연"
+    for locale, name in (("en", "Lee Seoyeon"), ("ja", "イ・ソヨン"), ("es", "Lee Seoyeon ES")):
+        translated = (await client.get("/api/v1/characters", params={"locale": locale})).json()
+        assert translated["characters"][0]["name"] == name
+    invalid = await client.get("/api/v1/characters", params={"locale": "unknown"})
+    assert invalid.status_code == 422
 
 
 async def test_search_excludes_inactive_characters(client, db):

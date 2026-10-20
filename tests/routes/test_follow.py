@@ -1,4 +1,5 @@
 from app.models.character.character import Character
+from app.models.character.character_profile_card import CharacterProfileCard
 from app.models.member.member import Member
 from app.services.auth import create_access_token
 
@@ -54,6 +55,20 @@ async def test_following_list(client, db):
     r = await client.get("/api/v1/members/me/following", headers=_auth(1))
     assert r.status_code == 200
     assert [c["id"] for c in r.json()["characters"]] == [10]
+
+
+async def test_following_uses_account_language(client, db):
+    await _seed(db)
+    member = await db.get(Member, 1)
+    member.preferred_locale = "hi-IN"
+    db.add(CharacterProfileCard(character_id=10, locale="hi", name="विवियन"))
+    await db.flush()
+    await client.post("/api/v1/characters/10/follow", headers=_auth(1))
+
+    response = await client.get("/api/v1/members/me/following", headers=_auth(1))
+    assert response.json()["characters"][0]["name"] == "विवियन"
+    korean = await client.get("/api/v1/members/me/following?locale=ko", headers=_auth(1))
+    assert korean.json()["characters"][0]["name"] == "Vivian"
 
 
 async def test_unfollow_when_not_following_is_idempotent(client, db):
