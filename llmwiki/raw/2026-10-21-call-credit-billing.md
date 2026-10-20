@@ -40,6 +40,10 @@ ingested_into:
 6. 여자친구가 되면 애교·상호작용·매력 탭은 무료로 전부 열린다.
 7. private 탭은 여자친구여도 전부 유료, 한 편 10 크레딧(한 번 사면 계속 소장).
 
+추가 지시(MY 탭 출석, 37 에 함께 출시): 하루 1회 출석 → 무상 크레딧, 7일 보상 [10,10,20,20,30,30,50],
+연속이 끊기면 1일차, 7일을 채우면 다음 날 1일차, 만료 없음, 푸시 없음, 하루 경계 KST 0시, 게스트 불가.
+`GET/POST /api/v1/members/me/attendance`, 키 `attendance:{YYYY-MM-DD}`, 403 `ATTENDANCE_DISABLED`·`GUEST_NOT_ALLOWED`.
+
 추가 지시: iOS 에서 빼던 private 특별행동을 서버 스위치(`ios.private_actions_enabled`, 기본 false)로 켤 수 있게 한다.
 
 계약(웹·iOS·Android 세 클라이언트가 동시에 맞춘다): 가격은 공개 `app_config`(`price.call_credit_cost`,

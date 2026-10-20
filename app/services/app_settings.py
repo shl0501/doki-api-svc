@@ -198,6 +198,30 @@ IOS_PRIVATE_ACTIONS_ENABLED = AppSetting(
     description="iOS 에도 private(스페셜) 특별행동을 잠금·가격과 함께 보낸다. false 면 iOS 목록에서 뺀다",
 )
 
+def _attendance_rewards(raw: str) -> tuple[int, ...]:
+    """7일 출석 보상표 — 양의 정수 일곱 개의 JSON 배열(예: [10,10,20,20,30,30,50])."""
+    value = json.loads(raw)
+    if not isinstance(value, list) or len(value) != 7:
+        raise ValueError("must be a JSON array of seven rewards")
+    if any(isinstance(n, bool) or not isinstance(n, int) or n < 1 for n in value):
+        raise ValueError("rewards must be positive integers")
+    return tuple(value)
+
+
+# ---- MY 탭 출석 보상(2026-10-21, 마이그레이션 147). `services.credit.attendance`.
+ATTENDANCE_ENABLED = AppSetting(
+    "promo.attendance.enabled",
+    _flag,
+    is_public=True,
+    description="MY 탭 출석 보상을 연다. false 면 카드를 숨기고 출석을 받지 않는다",
+)
+ATTENDANCE_REWARDS = AppSetting(
+    "promo.attendance.rewards",
+    _attendance_rewards,
+    is_public=True,
+    description="출석 1~7일차 무상 크레딧(JSON 배열 일곱 칸). 만료 없음",
+)
+
 
 def _version(raw: str) -> str:
     """점으로 구분한 숫자(예: 1.1, 1.0.12). "0" 은 막지 않는다는 뜻이다."""
@@ -562,6 +586,8 @@ ALL_SETTINGS: tuple[AppSetting, ...] = (
     SIGNUP_BONUS_CREDITS,
     PRIVATE_ACTION_COST,
     IOS_PRIVATE_ACTIONS_ENABLED,
+    ATTENDANCE_ENABLED,
+    ATTENDANCE_REWARDS,
 )
 
 _rows: dict[str, str] = {}

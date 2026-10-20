@@ -70,6 +70,9 @@ TEST_VALUES: dict[str, str] = {
     "promo.signup_bonus_credits": "0",
     "price.private_action_cost": "10",
     "ios.private_actions_enabled": "false",
+    # 마이그레이션 147 과 같은 값.
+    "promo.attendance.enabled": "true",
+    "promo.attendance.rewards": "[10,10,20,20,30,30,50]",
 }
 
 

@@ -516,4 +516,5 @@ LLM maintenance session의 연속성 기준이다. 최근 entry만 유지하고 
 ## 2026-10-21 — Call Credit Billing
 
 - 대표 지시와 세 클라이언트 공통 계약을 [raw source](raw/2026-10-21-call-credit-billing.md)에 기록하고 [Credit Commerce Domain](domains/credit-commerce.md)에 통화 크레딧·가입 보너스 절과 특별행동 잠금 규칙을 반영했다.
-- migration 147 로 `video_chatting.billed_until`·`billed_minutes` 와 공개 설정 여섯 행을 넣는다. 운영 DB 적용·배포는 하지 않았다.
+- migration 147 로 `video_chatting.billed_until`·`billed_minutes`, `member_attendance` 표, 공개 설정 여덟 행을 넣는다. 운영 DB 적용·배포는 하지 않았다.
+- 같은 날 MY 탭 출석 보상을 더해 Credit Commerce Domain 에 출석 절을 반영했다.

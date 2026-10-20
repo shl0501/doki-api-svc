@@ -1,4 +1,4 @@
-"""통화에 크레딧을 받고, 가입 보너스를 주고, 특별행동 private 가격을 따로 둔다(2026-10-21 대표 지시).
+"""통화에 크레딧을 받고, 가입·출석 보너스를 주고, 특별행동 private 가격을 따로 둔다(2026-10-21 대표 지시).
 
 왜: 지금까지 서버는 통화에 크레딧을 받지 않았다(115 가 통화 가격 행을 일부러 넣지 않은 이유).
 이제 받는다.
@@ -11,6 +11,8 @@
 - 여자친구의 private 특별행동은 한 편에 `price.private_action_cost`.
 - `ios.private_actions_enabled`: iOS 에서 빼던 private 특별행동을 서버에서 켜는 스위치. 꺼진 채로
   넣는다(오늘 동작 그대로). 성인 등급 숨김은 이 스위치와 무관하다.
+- MY 탭 출석 보상: `member_attendance`(회원·한국 날짜마다 한 줄) 와 `promo.attendance.enabled`(true)·
+  `promo.attendance.rewards`([10,10,20,20,30,30,50]). 출석 크레딧은 만료가 없다.
 
 `price.call_retry_cost` 는 앱이 재도전 가격을 그리는 값일 뿐이다. 서버는 새 통화 시작을
 `price.call_credit_cost` 로 받는다.
@@ -18,7 +20,7 @@
 전부 공개 행이다(앱이 가격을 그린다). 가격 행을 0 으로 바꾸면 그 과금이 꺼진다. 운영자가 먼저
 넣어 둔 값은 덮지 않는다.
 
-되돌리기: downgrade 는 두 컬럼과 여섯 행을 지운다. 과금만 멈추려면 행 값을 "0" 으로 둔다
+되돌리기: downgrade 는 출석 표, 두 컬럼, 여덟 행을 지운다. 과금만 멈추려면 행 값을 "0" 으로 둔다
 (설정 캐시 30초 뒤 반영, 돈이 움직이는 자리는 트랜잭션에서 바로 읽는다).
 
 Revision ID: 147_call_credit_billing
@@ -48,6 +50,8 @@ PUBLIC_KEYS = [
         "false",
         "iOS 에도 private(스페셜) 특별행동을 잠금·가격과 함께 보낸다. false 면 iOS 목록에서 뺀다",
     ),
+    ("promo.attendance.enabled", "true", "MY 탭 출석 보상을 연다. false 면 카드를 숨기고 출석을 받지 않는다"),
+    ("promo.attendance.rewards", "[10,10,20,20,30,30,50]", "출석 1~7일차 무상 크레딧(JSON 배열 일곱 칸). 만료 없음"),
 ]
 
 
@@ -60,6 +64,26 @@ def upgrade() -> None:
         "video_chatting",
         sa.Column("billed_minutes", sa.Integer(), nullable=False, server_default="0"),
     )
+
+    op.create_table(
+        "member_attendance",
+        sa.Column("id", sa.BigInteger(), primary_key=True, autoincrement=True),
+        sa.Column(
+            "member_id",
+            sa.BigInteger(),
+            sa.ForeignKey("member.id", ondelete="CASCADE"),
+            nullable=False,
+        ),
+        sa.Column("attend_date", sa.Date(), nullable=False),
+        sa.Column("day_index", sa.SmallInteger(), nullable=False),
+        sa.Column("granted", sa.Integer(), nullable=False),
+        sa.Column(
+            "created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()
+        ),
+        sa.UniqueConstraint("member_id", "attend_date", name="uq_member_attendance_day"),
+        sa.CheckConstraint("day_index BETWEEN 1 AND 7", name="ck_member_attendance_day_index"),
+    )
+    op.create_index("ix_member_attendance_member_id", "member_attendance", ["member_id"])
 
     table = sa.table(
         "app_config",
@@ -83,5 +107,7 @@ def downgrade() -> None:
     conn = op.get_bind()
     for key, _value, _description in PUBLIC_KEYS:
         conn.execute(sa.text("DELETE FROM app_config WHERE key = :key"), {"key": key})
+    op.drop_index("ix_member_attendance_member_id", table_name="member_attendance")
+    op.drop_table("member_attendance")
     op.drop_column("video_chatting", "billed_minutes")
     op.drop_column("video_chatting", "billed_until")

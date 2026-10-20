@@ -20,6 +20,7 @@ applies_to:
   - "app/services/web_free.py"
   - "app/services/credit/call_billing.py"
   - "app/services/credit/signup_bonus.py"
+  - "app/services/credit/attendance.py"
   - "app/api/routes/conversations.py"
 source_refs:
   - kind: "raw"
@@ -195,6 +196,21 @@ migration 100 은 상품 네 줄(id 101~104), 꺼진 스위치, 보너스 수량
 커밋이다. 키는 `signup-bonus`, `transaction_type` `보너스`, `reference_type` `signup`, 유효기간은
 `credit.bonus_expire_days`. 게스트 세션·기존 회원 재로그인·심사 계정 로그인은 받지 않는다. 설정을 못 읽으면
 로그인은 성공하고 보너스만 빠진다.
+
+## Attendance Reward
+
+MY 탭 출석(2026-10-21, migration 147, `app/services/credit/attendance.py`). 하루 경계는 한국 자정이고
+`member_attendance` 에 회원·한국 날짜마다 한 줄을 남긴다(`(member_id, attend_date)` 유일).
+
+- 보상표는 `promo.attendance.rewards`(공개, `[10,10,20,20,30,30,50]`), 스위치는 `promo.attendance.enabled`(공개, true).
+  행이 없거나 틀리면 꺼짐으로 본다.
+- 칸: 어제 줄이 있고 그 칸이 7 미만이면 +1, 아니면 1. 끊기거나 7일차를 받은 다음 날은 1일차다.
+- 무상 크레딧으로 주고 **만료가 없다**(`credit.bonus_expire_days` 를 읽지 않고 무기한을 명시). 키
+  `attendance:{YYYY-MM-DD}`, 사유 `출석 보상 N일차`, `transaction_type` `보너스`.
+- `GET/POST /api/v1/members/me/attendance`. `streak` 는 보상표 칸과 같은 축이다 — 출석했으면 오늘 칸,
+  아직이면 오늘로 이어질 직전 칸(끊겼거나 7일차를 마쳤으면 0). 같은 날 두 번째 POST 는 200
+  `already=true, granted=0`. 게스트 `403 GUEST_NOT_ALLOWED`, 꺼짐 POST `403 ATTENDANCE_DISABLED`(GET 은
+  `enabled=false`).
 
 ## Overseas Free Access
 
