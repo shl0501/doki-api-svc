@@ -33,6 +33,7 @@ from app.models.media.access_tier import ContentAccessTier
 from app.models.shorts.shorts import Shorts
 from app.models.system.app_config import AppConfig
 from app.services import app_settings
+from app.services.character.action_category import storage_action_category
 
 router = APIRouter(
     prefix="/api/v1/admin/content",
@@ -276,7 +277,7 @@ async def update_action(
     elif body.credit_price is not None:
         action.credit_price = body.credit_price
     if body.action_category is not None:
-        action.action_category = body.action_category.strip().lower()
+        action.action_category = storage_action_category(body.action_category)
     if body.audience_rating is not None:
         action.audience_rating = body.audience_rating
     if body.is_active is not None:

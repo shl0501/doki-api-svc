@@ -59,3 +59,18 @@ def resolve_action_category(category: str | None, clip_key: str | None = None) -
     if clip_key in _ALLURE_KEYS:
         return "allure"
     return DEFAULT_CATEGORY
+
+
+#: DB 체크 제약(`ck_character_action/clip_action_category`)이 받는 값. 탭 id `allure` 는 예전 저장값 `sexy` 로 적는다.
+_STORAGE = {"aegyo": "aegyo", "touch": "touch", "allure": "sexy", "private": "private"}
+
+
+def storage_action_category(category: str) -> str:
+    """운영자가 적은 분류(탭 id·별칭)를 DB 에 넣을 값으로 바꾼다.
+
+    탭 id 는 `allure` 인데 DB 제약은 `sexy` 만 받아서, 관리 화면에서 `allure` 로 저장하면 제약 위반으로
+    실패했다. 읽을 때는 [resolve_action_category] 가 `sexy` 를 다시 `allure` 로 돌린다.
+    모르는 값은 정규화만 해서 그대로 둔다(제약이 거르면 그대로 오류가 난다).
+    """
+    normalized = category.strip().lower()
+    return _STORAGE.get(_ALIASES.get(normalized, normalized), normalized)
