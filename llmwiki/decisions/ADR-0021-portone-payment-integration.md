@@ -16,6 +16,7 @@ applies_to:
   - "app/services/identity"
   - "app/api/routes/payments.py"
   - "app/api/routes/identity.py"
+  - "app/api/routes/identity_app.py"
 source_refs:
   - kind: "raw"
     path: "llmwiki/raw/2026-09-09-portone-pg-migration.md"
@@ -25,11 +26,13 @@ source_refs:
     path: "llmwiki/raw/2026-10-07-overseas-paypal.md"
   - kind: "raw"
     path: "llmwiki/raw/2026-10-13-payment-confirm-race.md"
+  - kind: "raw"
+    path: "llmwiki/raw/2026-10-21-in-app-identity-verification.md"
 related_docs:
   - "ADR-0006-pragmatic-layered.md"
 verification: "corroborated"
 created_at: "2026-09-09"
-updated_at: "2026-10-13"
+updated_at: "2026-10-21"
 review_after: "2027-03-09"
 ---
 # Context
@@ -236,6 +239,28 @@ dev ALB 가 열려 있어 앱이 `CLOUDFRONT_ORIGIN_SECRET` 으로 같은 헤더
 `region.viewer_location(request, settings)` 가 (국가, 주) 로 돌려준다. PayPal 은 결제·환불이 비동기로
 끝날 수 있어 `READY` 로 남은 주문은 웹훅(`Transaction.Paid`)이 확정한다 — 해외 결제를 열려면
 웹훅 시크릿이 반드시 있어야 한다.
+
+## 2026-10-21 — 앱 본인인증을 앱 안 WebView 로 띄운다
+
+앱의 "본인인증하기"는 외부 브라우저로 웹 `/identity-verification` 을 열었다. 브라우저에는 앱
+토큰이 없어 다시 로그인해야 했고, 사용자가 처음 보는 것은 동의 체크였다. 대표 지시는 "앱 안에서
+진짜 KCP 본인인증"이다([원문](../raw/2026-10-21-in-app-identity-verification.md)).
+
+포트원 본인인증창은 브라우저 SDK 로만 뜨므로 서버가 앱 WebView 용 페이지를 내린다.
+
+```text
+GET /api/v1/identity/app-verify            동의 체크 + "휴대폰 본인인증" (토큰 없음)
+    → /app-verify/consent?identityVerificationId=…   앱이 가로채 POST /members/me/consent/actions
+GET /api/v1/identity/app-verify?start=<id> PortOne.requestIdentityVerification(redirectUrl=done)
+    → /app-verify/done?identityVerificationId=…&code=…   앱이 가로채 POST /identity/verify
+```
+
+- **페이지는 토큰을 받지 않는다.** 동의 기록과 결과 확정은 앱이 자기 토큰으로 한다. 성인 판정은
+  여전히 `/identity/verify` 가 포트원에 직접 묻는다 — 이 HTML 을 고쳐도 결과가 바뀌지 않는다.
+- 인증 건 id 는 KCP 제약(영문·숫자 40자 이하)대로 `identity` + 32 hex 다. 웹과 같다.
+- `identity_privacy_consent` 동의는 인증창 직전의 필수 체크 하나다. 체크는 인증이 아니다.
+- 채널 키가 비면 페이지는 503 과 사람이 읽을 안내를 내리고, 닫기는 `done?code=IDENTITY_UNAVAILABLE` 로 간다.
+- 앱 진입점 노출은 계속 원격 설정 `app.identity_verification` 이 정한다.
 
 ## 2026-09-19 — 본인인증 채널을 KCP 로 확정하고, 결제에 성인인증 게이트를 달았다
 
