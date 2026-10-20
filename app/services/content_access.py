@@ -214,13 +214,16 @@ def hidden_from_client(
 
 
 async def app_hidden_media_ids(db: AsyncSession, media_ids) -> set[int]:
-    """앱 응답에서 빼야 하는 파일 id — media.app_hidden 이 켜진 것. 웹 요청이면 늘 빈 집합.
+    """iOS 응답에서 빼야 하는 파일 id — media.app_hidden 이 켜진 것. 웹·안드로이드면 늘 빈 집합.
 
-    성인 등급과 다른 축이다. 등급은 웹에서도 성인인증을 요구하지만, 이 표시는 스토어
-    정책(App Store 1.1.4)만 본다 — 앱에서 빼고 웹은 누구에게나 그대로 준다. 항목을 잠그지
-    않고 **뺀다**. 잠금 카드도 심사에서는 노출로 본다.
+    성인 등급과 다른 축이다. 등급은 웹에서도 성인인증을 요구하지만, 이 표시는 App Store
+    1.1.4 만 본다 — iOS 에서 빼고 웹·안드로이드는 누구에게나 그대로 준다(#131 과 같은 선).
+    항목을 잠그지 않고 **뺀다**. 잠금 카드도 심사에서는 노출로 본다.
+
+    예전에는 웹이 아니면 모두 뺐다. 특별행동만 안드로이드에 풀려(#131) 단계 사진·영상·
+    이야기 사진은 안드로이드에서 여전히 빠졌고, 이서연 2·3단계 카드가 1단계(프로필) 사진으로 보였다.
     """
-    if client_is_web():
+    if client_gets_special_actions():
         return set()
     ids = {int(i) for i in media_ids if i is not None}
     if not ids:
@@ -247,9 +250,7 @@ def special_action_hidden_from_client(
 
 
 async def app_hidden_special_action_media_ids(db: AsyncSession, media_ids) -> set[int]:
-    """특별행동 시트에서 뺄 파일 id. 웹·안드로이드는 늘 빈 집합, iOS 는 `media.app_hidden`."""
-    if client_gets_special_actions():
-        return set()
+    """특별행동 시트에서 뺄 파일 id. 이제 [app_hidden_media_ids] 와 같은 규칙이다."""
     return await app_hidden_media_ids(db, media_ids)
 
 
