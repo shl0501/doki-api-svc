@@ -21,6 +21,8 @@ applies_to:
 source_refs:
   - kind: "raw"
     path: "llmwiki/raw/2026-10-07-store-in-app-purchase.md"
+  - kind: "raw"
+    path: "llmwiki/raw/2026-10-09-apple-iap-readiness.md"
 related_docs:
   - "ADR-0021-portone-payment-integration.md"
   - "ADR-0022-credit-commerce.md"
@@ -28,7 +30,7 @@ related_docs:
   - "../domains/credit-commerce.md"
 verification: "corroborated"
 created_at: "2026-10-07"
-updated_at: "2026-10-07"
+updated_at: "2026-10-09"
 review_after: "2027-04-07"
 ---
 # Context
@@ -64,9 +66,20 @@ review_after: "2027-04-07"
 `store_order_id`. 멱등은 기존 `(provider, provider_payment_id)` 유일 제약이 맡는다. `order_no` 는
 비워 두어 포트원 라우트(완료·취소·관리자 취소·웹훅)가 스토어 거래에 닿지 않게 한다.
 
-**지급은 웹 결제와 같은 원장 경로다.** `grant_credits(reference_type="payment")` 로 유상·무상 lot 을
-나누고 유상에는 `credit.paid_expire_months` 만료를 박는다. 같은 거래의 재요청은 `already_granted`,
-다른 회원의 재요청은 409 `PURCHASE_ALREADY_USED` 다(앱은 `appAccountToken` 을 싣지 않는다).
+**지급은 기존 원장 경로다.** `grant_credits(reference_type="payment")`로 유상·무상 lot을 나눈다.
+Apple 구매 패키지에 포함된 유상·보너스 크레딧은 App Review 3.1.1에 따라 만료되지 않는다.
+Android는 기존 `credit.paid_expire_months`·`credit.bonus_expire_days`를 따른다.
+같은 거래의 재요청은 `already_granted`, 다른 회원의 재요청은 409 `PURCHASE_ALREADY_USED`다.
+
+**구매 전 서버와 회원을 확인한다.** `GET /payments/iap/apple/status`는 활성 회원만 사용할 수 있고
+`enabled`, `configured`, `app_account_token`을 반환한다. 새 iOS 앱은 이 UUID를 Apple 구매의
+`appAccountToken`에 싣는다. 검증된 서명의 토큰이 로그인 회원과 다르면 409
+`PURCHASE_ACCOUNT_MISMATCH`다. 토큰 없는 과거 거래는 기존 멱등 계약으로 처리한다.
+이미 지급된 Apple 거래는 판매 스위치가 내려가도 `already_granted`를 반환해 앱이 finish할 수 있다.
+
+2026-10-09 기존 웹과 동일한 만료 결정이 Apple의 크레딧 만료 금지 규정과 충돌함을 확인했다.
+[추가 근거](../raw/2026-10-09-apple-iap-readiness.md)에 따라 Apple 신규 지급의 만료를 제거했다.
+기존 지급 행의 만료를 이 코드 변경으로 소급 정정하지는 않는다.
 
 **회수는 스토어 알림으로 한다.** App Store Server Notifications V2(`REFUND`·`REVOKE`)와 Play RTDN
 (`voidedPurchaseNotification`)을 받아 `revoke_credits(reference_type="payment_cancel")` 로 되돌린다.
@@ -126,10 +139,10 @@ review_after: "2027-04-07"
 
 - 구독 상품을 팔게 될 때(갱신·유예·업그레이드 처리가 필요하다).
 - 환불 누락이 실제로 생겨 App Store Server API·Voided Purchases API 대사가 필요해질 때.
-- 앱이 `appAccountToken`·`obfuscatedAccountId` 를 싣게 되면 회원 일치를 검증에 더한다.
+- Android가 `obfuscatedAccountId`를 싣게 되면 회원 일치를 검증에 더한다.
 
 # Related Code And Documents
 
 - `app/services/payment/iap/` — 애플 검증, 구글 조회, 지급·회수, 상품 매핑.
-- `app/api/routes/payments_iap.py` — 네 라우트.
+- `app/api/routes/payments_iap.py` — 준비 상태·지급·회수 라우트.
 - `alembic/versions/120_store_in_app_purchase.py` — 칸·설정·패키지 201~204.

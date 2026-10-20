@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
+from uuid import NAMESPACE_URL, UUID, uuid5
 
 import jwt
 from appstoreserverlibrary.models.Environment import Environment
@@ -41,6 +42,12 @@ APPLE_ROOT_CA_G3 = Path(__file__).with_name("AppleRootCA-G3.cer")
 #: 회수 대상 알림. REFUND = 환불 승인, REVOKE = 가족 공유 철회 등으로 권한이 사라짐.
 REVOKING_NOTIFICATION_TYPES = frozenset({"REFUND", "REVOKE"})
 CONSUMABLE = "Consumable"
+
+
+def account_token_for(member_id: int) -> UUID:
+    """결제 회원을 Apple 서명에 묶는 안정적인 UUID. 인증 수단으로 쓰지 않는다."""
+    return uuid5(NAMESPACE_URL, f"https://dokilabs.com/apple-iap/member/{member_id}")
+
 
 
 @dataclass(frozen=True)

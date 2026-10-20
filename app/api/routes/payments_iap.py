@@ -23,6 +23,7 @@ import asyncio
 import hmac
 import logging
 from functools import lru_cache
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -30,6 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_required_member_id
 from app.api.schemas.payment_iap import (
     AppleIapRequest,
+    AppleIapStatusResponse,
     AppleNotificationRequest,
     GoogleIapRequest,
     IapGrantResponse,
@@ -47,10 +49,14 @@ from app.services.payment.iap import (
     grant_store_purchase,
     revoke_store_purchase,
 )
+from app.models.member.member import Member
+from app.services import app_settings
+from app.services.payment.iap.errors import IapPurchaseAccountMismatch
 from app.services.payment.iap.apple import (
     CONSUMABLE,
     REVOKING_NOTIFICATION_TYPES,
     AppleVerifier,
+    account_token_for,
 )
 from app.services.payment.iap.catalog import PLATFORM_ANDROID, ensure_enabled, package_for_product
 from app.services.payment.iap.google import (
@@ -111,27 +117,72 @@ def get_google_play_client() -> GooglePlayClient:
     )
 
 
+async def require_apple_member(
+    db: AsyncSession = Depends(get_db),
+    member_id: int = Depends(get_required_member_id),
+) -> int:
+    member = await db.get(Member, member_id)
+    if member is None or member.status != "active":
+        raise HTTPException(
+            status_code=403,
+            detail={"code": "IAP_MEMBER_REQUIRED", "message": "회원 로그인 후 구매해 주세요."},
+        )
+    return member_id
+
+
+@router.get("/apple/status", response_model=AppleIapStatusResponse)
+async def apple_status(
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+    member_id: int = Depends(require_apple_member),
+):
+    """구매 전에 서버 검증 설정과 현재 회원의 appAccountToken을 확인한다."""
+    response.headers["Cache-Control"] = "no-store"
+    return AppleIapStatusResponse(
+        enabled=bool(await app_settings.get(db, app_settings.IAP_ENABLED)),
+        configured=get_settings().apple_iap_ready,
+        app_account_token=account_token_for(member_id),
+    )
+
+
 @router.post("/apple", response_model=IapGrantResponse)
 async def apple_purchase(
     body: AppleIapRequest,
     db: AsyncSession = Depends(get_db),
-    member_id: int = Depends(get_required_member_id),
+    member_id: int = Depends(require_apple_member),
     verifier: AppleVerifier = Depends(get_apple_verifier),
 ):
     """앱이 `Transaction.finish()` **전에** 부른다. 성공 응답(200)을 받으면 finish 한다."""
     try:
-        await ensure_enabled(db)
         # 서명 검증은 CPU 작업이다. 이벤트 루프를 막지 않게 스레드로 보낸다.
         transaction = await asyncio.to_thread(
             verifier.verify_transaction, body.signed_transaction
         )
-        if transaction.transaction_type and transaction.transaction_type != CONSUMABLE:
+        if transaction.transaction_type != CONSUMABLE:
             raise IapInvalidPurchase("소모성 상품이 아닙니다.")
         if transaction.revoked:
             raise IapPurchaseRevoked("환불되었거나 취소된 구매입니다.")
-        result = await grant_store_purchase(
-            db, member_id=member_id, purchase=transaction.purchase
+        # 새 빌드는 appAccountToken을 보낸다. 기존 미완료 거래에는 토큰이 없어 호환을 유지한다.
+        signed_account = transaction.purchase.raw.get("appAccountToken")
+        if signed_account is not None:
+            try:
+                matches = UUID(str(signed_account)) == account_token_for(member_id)
+            except ValueError:
+                matches = False
+            if not matches:
+                raise IapPurchaseAccountMismatch("구매한 계정으로 로그인해 주세요.")
+        # 지급 직후 응답을 잃은 거래는 판매 중지 뒤에도 finish할 수 있다.
+        result = await existing_grant(
+            db,
+            provider=PROVIDER_APPLE,
+            transaction_key=transaction.purchase.transaction_key,
+            member_id=member_id,
         )
+        if result is None:
+            await ensure_enabled(db)
+            result = await grant_store_purchase(
+                db, member_id=member_id, purchase=transaction.purchase
+            )
     except IapError as exc:
         raise _http_error(exc) from exc
     return IapGrantResponse(

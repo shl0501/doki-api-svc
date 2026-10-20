@@ -23,7 +23,7 @@ from app.models.credit.payment import PAYMENT_CANCELLED, PAYMENT_PAID, Payment
 from app.models.member.member import Member
 from app.services.auth import create_access_token
 from app.services.credit import get_balance, spend_credits
-from app.services.payment.iap.apple import AppleNotification, AppleTransaction
+from app.services.payment.iap.apple import AppleNotification, AppleTransaction, account_token_for
 from app.services.payment.iap.errors import IapInvalidPurchase
 from app.services.payment.iap.google import forget_rejections
 from app.services.payment.iap.grant import PROVIDER_APPLE, PROVIDER_GOOGLE, StorePurchase
@@ -53,6 +53,7 @@ def _apple_tx(
     environment="Sandbox",
     revoked=False,
     transaction_type="Consumable",
+    app_account_token=None,
 ) -> AppleTransaction:
     return AppleTransaction(
         purchase=StorePurchase(
@@ -64,7 +65,7 @@ def _apple_tx(
             order_id=transaction_id,
             currency="KRW",
             amount=Decimal("1000"),
-            raw={"transactionId": transaction_id},
+            raw={"transactionId": transaction_id, **({"appAccountToken": str(app_account_token)} if app_account_token is not None else {})},
         ),
         bundle_id="com.dokilabs.dokilabs",
         transaction_type=transaction_type,
@@ -155,23 +156,20 @@ async def test_apple_purchase_grants_credits_and_records_the_store_payment(clien
     assert (payment.granted_paid_credit, payment.granted_bonus_credit) == (100, 10)
 
 
-async def test_apple_paid_credits_expire_like_web_purchases(client, db, apple):
+async def test_apple_purchased_credits_never_expire_even_when_web_expiry_is_configured(client, db, apple):
     await _seed(db)
+    await set_app_setting(db, "credit.paid_expire_months", "12")
+    await set_app_setting(db, "credit.bonus_expire_days", "30")
     apple.transactions["jws-1"] = _apple_tx()
-
-    await client.post(
+    response = await client.post(
         "/api/v1/payments/iap/apple", json={"signed_transaction": "jws-1"}, headers=_auth(1)
     )
-
+    assert response.status_code == 200
     lots = list(await db.scalars(select(CreditLot).order_by(CreditLot.id)))
-    paid = [lot for lot in lots if lot.credit_type == "paid"]
-    assert len(paid) == 1 and paid[0].expires_at is not None
-    expires = paid[0].expires_at.replace(tzinfo=timezone.utc)
-    days = (expires - datetime.now(timezone.utc)).days
-    assert 360 <= days <= 366  # credit.paid_expire_months = 12
-
+    assert {lot.credit_type for lot in lots} == {"paid", "free"}
+    assert all(lot.expires_at is None for lot in lots)
     history = await client.get("/api/v1/members/me/payments", headers=_auth(1))
-    assert history.json()["items"][0]["expires_at"] is not None
+    assert history.json()["items"][0]["expires_at"] is None
 
 
 async def test_same_apple_transaction_twice_grants_once(client, db, apple):
@@ -630,3 +628,77 @@ async def test_packages_taken_off_sale_are_not_listed_even_when_mapped(client, d
     await _seed(db, price=0)
     response = await client.get("/api/v1/credits/packages", headers={"X-Client-Platform": "ios"})
     assert response.json() == {"packages": [], "free_access": False}
+
+
+async def test_apple_status_reports_configuration_and_member_bound_token(client, db, monkeypatch):
+    await _seed(db, mids=(1, 2))
+    monkeypatch.setattr(get_settings(), "apple_iap_bundle_id", "com.dokilabs.dokilabs")
+    monkeypatch.setattr(get_settings(), "apple_iap_app_apple_id", "6804397157")
+    monkeypatch.setattr(get_settings(), "apple_iap_environment", "Production")
+    one = await client.get("/api/v1/payments/iap/apple/status", headers=_auth(1))
+    two = await client.get("/api/v1/payments/iap/apple/status", headers=_auth(2))
+    assert one.status_code == 200
+    assert one.headers["cache-control"] == "no-store"
+    assert one.json() == {"enabled": True, "configured": True,
+                          "app_account_token": str(account_token_for(1))}
+    assert one.json()["app_account_token"] != two.json()["app_account_token"]
+    await set_app_setting(db, "payment.iap_enabled", "false")
+    monkeypatch.setattr(get_settings(), "apple_iap_bundle_id", "")
+    stopped = await client.get("/api/v1/payments/iap/apple/status", headers=_auth(1))
+    assert stopped.json()["enabled"] is False
+    assert stopped.json()["configured"] is False
+
+
+async def test_apple_guest_cannot_load_purchase_status_or_receive_credits(client, db, apple):
+    db.add(Member(id=1, status="guest"))
+    await db.commit()
+    status = await client.get("/api/v1/payments/iap/apple/status", headers=_auth(1))
+    purchase = await client.post("/api/v1/payments/iap/apple",
+                                 json={"signed_transaction": "unused"}, headers=_auth(1))
+    assert status.status_code == purchase.status_code == 403
+    assert purchase.json()["detail"]["code"] == "IAP_MEMBER_REQUIRED"
+
+
+async def test_apple_signed_account_cannot_be_delivered_to_another_member(client, db, apple):
+    await _seed(db, mids=(1, 2))
+    apple.transactions["bound"] = _apple_tx(app_account_token=account_token_for(1))
+    wrong = await client.post("/api/v1/payments/iap/apple",
+                              json={"signed_transaction": "bound"}, headers=_auth(2))
+    assert wrong.status_code == 409
+    assert wrong.json()["detail"]["code"] == "PURCHASE_ACCOUNT_MISMATCH"
+    assert await get_balance(db, 1) == await get_balance(db, 2) == (0, 0, 0)
+    correct = await client.post("/api/v1/payments/iap/apple",
+                                json={"signed_transaction": "bound"}, headers=_auth(1))
+    assert correct.status_code == 200
+    assert correct.json()["credits_granted"] == 110
+
+
+async def test_apple_already_granted_transaction_can_finish_after_sales_stop(client, db, apple):
+    await _seed(db)
+    apple.transactions["bound"] = _apple_tx(app_account_token=account_token_for(1))
+    first = await client.post("/api/v1/payments/iap/apple",
+                              json={"signed_transaction": "bound"}, headers=_auth(1))
+    assert first.status_code == 200
+    await set_app_setting(db, "payment.iap_enabled", "false")
+    replay = await client.post("/api/v1/payments/iap/apple",
+                               json={"signed_transaction": "bound"}, headers=_auth(1))
+    assert replay.json() == {"status": "already_granted", "credits_granted": 110, "balance": 110}
+
+
+async def test_google_expiry_is_preserved_when_apple_expiry_is_removed(client, db, google):
+    await _seed(db)
+    google.purchases[(AND_110, "expiry-token")] = {"purchaseState": 0, "orderId": "GPA.expiry"}
+    response = await client.post("/api/v1/payments/iap/google",
+                                 json={"product_id": AND_110, "purchase_token": "expiry-token"}, headers=_auth(1))
+    assert response.status_code == 200
+    paid = list(await db.scalars(select(CreditLot).where(CreditLot.credit_type == "paid")))
+    assert len(paid) == 1 and paid[0].expires_at is not None
+
+
+async def test_apple_transaction_without_consumable_type_is_refused(client, db, apple):
+    await _seed(db)
+    apple.transactions["missing-type"] = _apple_tx(transaction_type=None)
+    response = await client.post("/api/v1/payments/iap/apple",
+                                 json={"signed_transaction": "missing-type"}, headers=_auth(1))
+    assert response.status_code == 400
+    assert response.json()["detail"]["code"] == "INVALID_PURCHASE"

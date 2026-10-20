@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 from typing import Literal
+from uuid import UUID
 
 from pydantic import BaseModel, Field
 
@@ -32,3 +33,9 @@ class IapGrantResponse(BaseModel):
 
 class AppleNotificationRequest(BaseModel):
     signedPayload: str = Field(min_length=1)
+
+
+class AppleIapStatusResponse(BaseModel):
+    enabled: bool
+    configured: bool
+    app_account_token: UUID

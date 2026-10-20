@@ -183,12 +183,15 @@ async def grant_store_purchase(
         member_id=member_id,
         paid=paid,
         bonus=bonus,
-        # 웹 결제와 같은 유효기간. 담아 둔 값이 아니라 지금 값으로 박는다.
-        bonus_expire_days=await app_settings.read_in_transaction(
-            db, app_settings.CREDIT_BONUS_EXPIRE_DAYS
+        # App Review 3.1.1: Apple 인앱으로 구매한 크레딧은 만료시키지 않는다.
+        # 구매 패키지에 포함된 bonus도 같은 거래로 얻은 크레딧이다.
+        bonus_expire_days=(
+            0 if purchase.provider == PROVIDER_APPLE
+            else await app_settings.read_in_transaction(db, app_settings.CREDIT_BONUS_EXPIRE_DAYS)
         ),
-        paid_expire_months=await app_settings.read_in_transaction(
-            db, app_settings.CREDIT_PAID_EXPIRE_MONTHS
+        paid_expire_months=(
+            0 if purchase.provider == PROVIDER_APPLE
+            else await app_settings.read_in_transaction(db, app_settings.CREDIT_PAID_EXPIRE_MONTHS)
         ),
         reason=f"인앱 결제 적립: {payment.goods_name}",
         reference_type="payment",

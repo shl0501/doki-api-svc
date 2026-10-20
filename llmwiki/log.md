@@ -25,6 +25,11 @@ updated_at: "2026-10-13"
 ---
 # LLMWiki Maintenance Log
 
+## 2026-10-21 — Apple Purchase Readiness
+
+- [Apple 인앱결제 준비 기록](raw/2026-10-09-apple-iap-readiness.md)에 근거해 구매 전 서버 상태 확인과 회원별 appAccountToken을 추가했다.
+- Apple 인앱으로 산 크레딧은 만료되지 않게 하고, 판매 중지 뒤에도 이미 지급한 거래는 재확인할 수 있게 했다. 기존 지급 데이터 점검은 별도 운영 작업이다.
+
 ## 2026-10-13 — Unified Locale Final Local Verification
 
 - [구현 근거](raw/2026-10-13-unified-account-locale-implementation.md)에 A/B/C 별도 릴리스와 최종 결과를 기록했다. PostgreSQL 전용 URL 두 개를 명시한 전체 pytest 3,158개가 실패·건너뛰기 없이 통과했고, C·migration 이력 21개와 기존 앱 계약 51개도 통과했다.

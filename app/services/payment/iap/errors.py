@@ -66,3 +66,10 @@ class IapStoreUnavailable(IapError):
 
     status_code = 502
     code = "STORE_UNAVAILABLE"
+
+
+class IapPurchaseAccountMismatch(IapError):
+    """Apple이 서명한 구매 회원과 지급을 요청한 회원이 다르다."""
+
+    status_code = 409
+    code = "PURCHASE_ACCOUNT_MISMATCH"

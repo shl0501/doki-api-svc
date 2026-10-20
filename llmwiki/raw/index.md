@@ -9,7 +9,7 @@ source_refs:
     path: "llmwiki/raw/2026-07-09-backend2-reconstruction-and-phase-a.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-10-15"
+updated_at: "2026-10-21"
 ---
 # Raw Sources
 
@@ -19,6 +19,7 @@ updated_at: "2026-10-15"
 
 | Source | 설명 |
 |---|---|
+| [Apple purchase readiness and member-bound delivery](2026-10-09-apple-iap-readiness.md) | Apple 구매 전 서버 준비 확인, 회원과 거래 연결, 구매 크레딧 만료 제거와 미완료 거래 복구의 근거다. |
 | [backend2 reconstruction and Phase A session](2026-07-09-backend2-reconstruction-and-phase-a.md) | backend2 재구축·ERD v2·로그인 영속화·Phase A CRUD API 결정의 원문 근거이며 ADR-0001~0004로 합성됨 |
 | [Chat v1.1 bubble split Task 1 intent](2026-07-15-chat-v1-1-bubble-split-task-1.md) | LLM 응답 세그먼트 저장과 `replies[]` 응답 계약 전환의 구현 의도 |
 | [Chat v1 Android-Backend Character Handle Contract Gap](2026-07-15-chat-v1-handle-contract-gap.md) | 안드로이드 표시명 lowercase를 핸들로 쓰는 크로스레포 커플링 — 두 번째 캐릭터 전 해소 필요 |

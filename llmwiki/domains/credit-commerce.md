@@ -279,9 +279,11 @@ MY 탭 출석(2026-10-21, migration 147, `app/services/credit/attendance.py`). �
 - `app_config.iap.products` 가 패키지 id → 스토어 상품 ID 를 정한다. `GET /api/v1/credits/packages` 는
   앱 요청(`X-Client-Platform: ios|android`)에 `store_product_id` 를 더한다(매핑 없으면 null). 웹 응답은 그대로다.
   앱에 보이는 상품은 **판매 중(가격 > 0)이고 매핑이 있는 것**이다.
-- `payment.iap_enabled` 가 false 면 지급 라우트가 503 `IAP_DISABLED` 다. 환불 회수는 계속 받는다.
-- 지급은 웹 결제와 같다 — 유상·무상 lot 을 나누고 유상에 `credit.paid_expire_months` 만료를 박으며
-  결제 내역에 `expires_at` 이 나온다. 매핑에 있으면 판매 꺼진 패키지라도 이미 결제된 거래는 지급한다.
+- `payment.iap_enabled`가 false면 신규 지급이 503 `IAP_DISABLED`다. 이미 지급된 Apple 거래의 재확인과 환불 회수는 계속 받는다.
+- 유상·무상 lot을 나눈다. Apple 구매 패키지의 두 lot은 App Review 3.1.1에 따라 만료되지 않는다.
+  Android는 기존 크레딧 만료 설정을 따른다. 매핑에 있으면 판매 꺼진 패키지라도 이미 결제된 거래는 지급한다.
+- `GET /payments/iap/apple/status`는 활성 회원에게 판매·검증 설정과 `app_account_token`을 반환한다.
+  새 iOS 구매의 서명된 `appAccountToken`이 요청 회원과 다르면 `PURCHASE_ACCOUNT_MISMATCH`로 거절한다.
 - 같은 스토어 거래는 한 번만 지급한다(`already_granted`). 다른 회원이 같은 거래를 보내면 409
   `PURCHASE_ALREADY_USED` 다.
 - 스토어 환불(애플 `REFUND`·`REVOKE`, 구글 voided)은 `payment_cancel` 로 회수한다. 이미 쓴 몫은 회수되지 않는다.
