@@ -444,3 +444,27 @@ async def test_special_clip_is_not_sold_when_the_price_row_is_missing(client, db
     assert response.status_code == 409
     assert response.json()["detail"]["code"] == "SPECIAL_CLIP_PRICE_UNAVAILABLE"
     assert await db.scalar(select(MemberSpecialClipEntitlement)) is None
+
+
+async def test_special_clips_fall_back_to_lower_stage_with_special_actions(client, db):
+    """요청 단계에 감정 클립만 있으면 특별행동이 있는 아래 단계를 준다(이하은 3단계 빈 시트)."""
+    cid = await _seed_character(db, cid=91)
+    await _seed_clip(db, cid, "aegyo_bbuing", play_type="followup", title="뽅뽅", status="live", stage=2)
+    await _seed_clip(db, cid, "smile", play_type="reaction", status="live", stage=3)
+
+    body = (await client.get(f"/api/v1/characters/{cid}/special-clips?stage=3", headers=WEB)).json()
+    assert [a["clip_key"] for a in body["actions"]] == ["aegyo_bbuing"]
+
+    # 올라가지는 않는다 — 1단계를 요청하면 2단계 행동을 미리 보여 주지 않는다.
+    body = (await client.get(f"/api/v1/characters/{cid}/special-clips?stage=1", headers=WEB)).json()
+    assert body["actions"] == []
+
+
+def test_storage_action_category_maps_tab_ids_to_db_values():
+    from app.services.character.action_category import storage_action_category
+
+    assert storage_action_category("allure") == "sexy"
+    assert storage_action_category(" Sexy ") == "sexy"
+    assert storage_action_category("interaction") == "touch"
+    assert storage_action_category("cute") == "aegyo"
+    assert storage_action_category("private") == "private"

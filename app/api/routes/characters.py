@@ -658,6 +658,21 @@ async def special_clips(
     clip_rows = await clip_service.list_clips(
         db, character_id, status="live", stage=resolved
     )
+    # resolve_stage 는 **아무 클립이나** 있는 단계를 고른다. 그 단계에 감정 클립만 있고 특별행동이
+    # 없으면 시트가 비었다(이하은 3단계). 특별행동이 있는 단계까지 아래로만 내려간다 — 아직 못 본
+    # 단계의 행동을 미리 보여 주지 않도록 올라가지는 않는다.
+    def _has_special(rows) -> bool:
+        return any(
+            clip_taxonomy.clip_mode(clip.clip_key, clip.pick_role) == "special" for clip, _ in rows
+        )
+
+    probe = resolved
+    while not _has_special(clip_rows) and probe > ClipStage.MIN:
+        probe -= 1
+        lower_rows = await clip_service.list_clips(db, character_id, status="live", stage=probe)
+        if _has_special(lower_rows):
+            clip_rows = lower_rows
+            break
     # iOS 에서 숨긴 파일의 클립·행동은 시트에서 뺀다(웹·안드로이드는 그대로).
     hidden_clip_files = await app_hidden_special_action_media_ids(
         db, [clip.media_id for clip, _ in clip_rows]
