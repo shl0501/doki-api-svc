@@ -41,6 +41,8 @@ class GalleryItem(BaseModel):
     shorts_id: Optional[int] = None
     product_id: Optional[int] = None
     price_version: Optional[int] = None
+    # 성인 잠금 사유(쇼츠의 `lock_reason` 과 같다). 유료·여자친구 잠금(`locked`)과 별개다.
+    lock_reason: Optional[str] = None
 
 
 class GalleryListResponse(BaseModel):

@@ -25,6 +25,11 @@ updated_at: "2026-10-21"
 ---
 # LLMWiki Maintenance Log
 
+## 2026-10-21 — Android Adult Content and All Characters
+
+- [대표 지시 원문](raw/2026-10-21-android-adult-content.md)을 남기고 [Content Access Domain](domains/content-access.md)에 Android Switch 절을, [CONTRACT-0002](contracts/CONTRACT-0002-explore-feed.md)에 안드로이드 노출·잠금 카드 규칙을 더했다.
+- 스위치 셋은 migration 149(`android.adult_content_enabled` false · `android.all_characters_enabled` true · `android.identity_verification` false). 배포·DB 적용은 하지 않았다.
+
 ## 2026-10-21 — Apple Purchase Readiness
 
 - [Apple 인앱결제 준비 기록](raw/2026-10-09-apple-iap-readiness.md)에 근거해 구매 전 서버 상태 확인과 회원별 appAccountToken을 추가했다.

@@ -132,7 +132,7 @@ WEB = {"X-Client-Platform": "web"}
 
 async def test_web_lists_new_inactive_characters_but_not_hidden_ones(client, db):
     """웹은 켜지 않은 새 캐릭터를 띄운다. `hidden_ids`(내린 유이·정다은 등)는 웹도 뺀다.
-    앱(헤더 없음·ios·android)은 그대로다."""
+    앱(헤더 없음·ios)은 그대로다. 안드로이드는 스위치를 따른다."""
     from tests.app_settings_seed import set_app_setting
 
     await _make(db, 2, "Live", "live")
@@ -146,9 +146,20 @@ async def test_web_lists_new_inactive_characters_but_not_hidden_ones(client, db)
     web = (await client.get("/api/v1/characters?limit=20", headers=WEB)).json()
     assert [c["id"] for c in web["characters"]] == [2, 10, 11, 12]
 
-    for headers in ({}, {"X-Client-Platform": "ios"}, {"X-Client-Platform": "android"}):
+    for headers in ({}, {"X-Client-Platform": "ios"}):
         app = (await client.get("/api/v1/characters?limit=20", headers=headers)).json()
         assert [c["id"] for c in app["characters"]] == [2]
+
+    # 안드로이드는 `android.all_characters_enabled`(처음 값 true)면 웹과 같고, 끄면 앱 규칙이다.
+    android = {"X-Client-Platform": "android"}
+    listed = (await client.get("/api/v1/characters?limit=20", headers=android)).json()
+    assert [c["id"] for c in listed["characters"]] == [2, 10, 11, 12]
+    found = (await client.get("/api/v1/characters/search?q=Seorin", headers=android)).json()
+    assert [c["id"] for c in found["characters"]] == [12]
+    await set_app_setting(db, "android.all_characters_enabled", "false")
+    listed = (await client.get("/api/v1/characters?limit=20", headers=android)).json()
+    assert [c["id"] for c in listed["characters"]] == [2]
+    await set_app_setting(db, "android.all_characters_enabled", "true")
 
     found = (await client.get("/api/v1/characters/search?q=Seorin", headers=WEB)).json()
     assert [c["id"] for c in found["characters"]] == [12]

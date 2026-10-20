@@ -12,6 +12,12 @@ class ExploreCharacter(BaseModel):
     #: 통화 버튼을 열어 줄지. 준비가 안 된 캐릭터는 false 다.
     call_enabled: bool = True
     audience_rating: str = "ALL"
+    #: 성인 캐릭터를 이 회원이 아직 못 연다(본인인증 전·미성년). 잠긴 카드는 웹이 아니면
+    #: 얼굴 축소본만 오고 영상·원본 주소는 null 이다. 프로필·통화는 403 으로 같은 코드를 낸다.
+    locked: bool = False
+    #: `identity_verification_required` · `adult_required` · `self_declaration_required` ·
+    #: `region_restricted`. 열려 있으면 null.
+    lock_reason: Optional[str] = None
     name: Optional[str]
     handle: Optional[str]
     gender: Optional[str]

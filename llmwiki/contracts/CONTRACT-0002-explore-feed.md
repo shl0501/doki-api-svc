@@ -26,6 +26,8 @@ source_refs:
     path: "llmwiki/raw/2026-10-09-character-tags.md"
   - kind: "raw"
     path: "llmwiki/raw/2026-10-16-web-character-calls.md"
+  - kind: "raw"
+    path: "llmwiki/raw/2026-10-21-android-adult-content.md"
 related_docs:
   - "../decisions/ADR-0010-media-tagging-and-profile-usage.md"
   - "../decisions/ADR-0011-character-profile-fields.md"
@@ -33,7 +35,7 @@ related_docs:
   - "../decisions/ADR-0029-character-profile-card-and-content-locale.md"
 verification: "corroborated"
 created_at: "2026-07-20"
-updated_at: "2026-10-16"
+updated_at: "2026-10-21"
 review_after: "2027-01-20"
 ---
 # Contract
@@ -50,6 +52,8 @@ iOS 탐색(스와이프) 탭이 캐릭터 프로필을 가져와 카드로 재�
 - `GET /api/v1/explore?limit=&cursor=&locale=` — 인증 불필요(공개).
   - 앱(헤더 없음·`ios`·`android`): **explore_video(`character_media.usage_type`)를 가진, 켠(`is_active`) 캐릭터만** `id` 오름차순으로 반환한다. `character.hidden_ids` 는 뺀다.
   - 웹(`X-Client-Platform: web`): `is_active` 를 보지 않고 `character.hidden_ids` 만 뺀 캐릭터를 `id` 오름차순으로 반환한다(2026-10-10). 등록만 하고 켜지 않은 새 캐릭터와 탐색 영상이 없는 캐릭터도 싣는다. 일부러 내린 캐릭터(유이·정다은)는 마이그레이션 135 가 `hidden_ids` 에 넣어 웹에서도 감춘다. 영상이 없으면 `profile_video_url` 은 null 이고 웹 카드는 사진(없으면 빈 배경)을 그린다. 웹 `call_enabled` 는 `character.call_enabled` 또는 `character.chat_enabled` 이다. 둘 다 꺼진 캐릭터는 "통화 준비 중"을 그린다. 통화 생성 API도 같은 웹 판정을 쓰며, 앱은 기존 `character.call_enabled` 판정을 유지한다. `GET /characters`·`/characters/search` 도 같은 노출 규칙이다(`listed_filter`). 성인 등급·회원 차단 규칙은 그대로다.
+  - 안드로이드(`X-Client-Platform: android`): `android.all_characters_enabled`(공개, 처음 값 true)가 켜져 있으면 위 웹 규칙과 같다(목록·검색·탐색·`call_enabled`·통화 생성·챕터 목록). 꺼지면 앱 규칙으로 돌아간다(2026-10-21). 판정은 `availability.client_lists_all_characters`. iOS·헤더 없음은 늘 앱 규칙이다.
+  - 성인 캐릭터 카드: `android.adult_content_enabled` 가 켜진 안드로이드와 웹은 성인 캐릭터를 싣고, 이 회원이 못 열면 `locked: true`·`lock_reason`(`identity_verification_required`·`adult_required`·`self_declaration_required`·`region_restricted`)을 싣는다. 안드로이드의 잠긴 카드는 `profile_video_url`·`variants` 가 비고 `profile_photo_url` 도 얼굴 축소본이다. `GET /characters`·`/characters/search` 카드도 같은 두 필드를 싣는다.
   - 각 카드: `id·name·handle·gender·age·job·height·description·hobby·likes·tmi`(ADR-0011 신상 필드) + `profile_video_url`(explore_video CDN URL) + `profile_photo_url`(profile_photo 원본, 없으면 null) + `profile_photo_thumbnail_url`(같은 사진의 카드용 축소본 — 짧은 변 512px JPEG `thumb` 변형, 축소본이 아직 없으면 원본과 같은 값, 사진이 없으면 null. 2026-10-12 추가) + `tags`(최대 4개, `#` 없음).
   - `tags`는 프로필 카드의 언어별 해시태그다. 요청 언어 카드 → 한국어 카드 → 그 영상의 media_tag(ADR-0010) 순으로 처음 비어 있지 않은 것을 준다(ADR-0029).
   - 선택 쿼리 `locale`(`ko`·`en`·`ja`·`hi`, 그 밖은 422). 없으면 로그인 회원의 `content_locale`, 비로그인은 `ko`. 지금은 `tags`만 이 언어를 따르고 이름·소개 같은 신상은 한국어 그대로다.

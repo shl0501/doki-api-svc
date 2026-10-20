@@ -73,6 +73,10 @@ TEST_VALUES: dict[str, str] = {
     "price.chat_message_cost": "0",
     "price.private_action_cost": "10",
     "ios.private_actions_enabled": "false",
+    # 마이그레이션 149 와 같은 값 — 안드로이드 성인 콘텐츠·본인인증 진입점은 꺼진 채, 모든 캐릭터는 켠 채.
+    "android.adult_content_enabled": "false",
+    "android.all_characters_enabled": "true",
+    "android.identity_verification": "false",
     # 마이그레이션 147 과 같은 값.
     "promo.attendance.enabled": "true",
     "promo.attendance.rewards": "[10,10,20,20,30,30,50]",

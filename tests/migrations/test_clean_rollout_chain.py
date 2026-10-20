@@ -344,7 +344,10 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     # 채팅방 메시지 가격(2026-10-21)이 head 를 이어 받는다.
     chat_message_credit = _migration("148_chat_message_credit.py")
     assert chat_message_credit["down_revision"] == call_credit_billing["revision"]
-    assert _heads() == [chat_message_credit["revision"]]
+    # 안드로이드 성인 콘텐츠·모든 캐릭터·본인인증 스위치(2026-10-21)가 head 를 이어 받는다.
+    android_switches = _migration("149_android_content_switches.py")
+    assert android_switches["down_revision"] == chat_message_credit["revision"]
+    assert _heads() == [android_switches["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

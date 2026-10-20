@@ -43,6 +43,10 @@ class ShortsItem(BaseModel):
     unlock_cost: Optional[int] = None
     # 올린 시각. 프로필에서 게시글과 숏츠를 한 줄로 섞어 세우는 데 쓴다.
     created_at: Optional[datetime] = None
+    # 성인 잠금 사유. ADULT 편을 이 회원이 아직 못 열면 `identity_verification_required`·
+    # `adult_required` 등이고 video_url·variants 는 비어 오며 thumbnail_url 은 흐린 사본이다.
+    # 유료 잠금(`locked`)과 별개다. 열려 있으면 null.
+    lock_reason: Optional[str] = None
 
 
 class ShortsCreateResponse(BaseModel):

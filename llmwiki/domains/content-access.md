@@ -27,13 +27,15 @@ source_refs:
     path: "llmwiki/raw/2026-09-21-binary-content-audience.md"
   - kind: "raw"
     path: "llmwiki/raw/2026-09-25-special-clip-purchase-access.md"
+  - kind: "raw"
+    path: "llmwiki/raw/2026-10-21-android-adult-content.md"
 related_docs:
   - "auth-domain.md"
   - "credit-commerce.md"
   - "../decisions/ADR-0021-portone-payment-integration.md"
 verification: "corroborated"
 created_at: "2026-09-21"
-updated_at: "2026-10-07"
+updated_at: "2026-10-21"
 review_after: "2027-03-21"
 ---
 # Content Access Domain
@@ -53,6 +55,8 @@ review_after: "2027-03-21"
 `ALL`로 보존하며, 백오피스가 `ADULT`로 바꾸는 순간 모든 진입점에 같은 정책이 적용된다.
 
 ## Viewer Policy
+
+아래 표는 웹(그리고 스위치가 켜진 안드로이드)의 소비 판정이다. 앱 목록 제외는 Android Switch 절을 본다.
 
 | 회원 상태 | `ALL` | `ADULT` |
 |---|---|---|
@@ -84,6 +88,22 @@ api 규칙이 CloudFront만 아는 비밀 헤더 `X-Origin-Verify`를 요구하�
 신고는 국내 접속에서 409로 거절한다. 같은 회원이 국내에서 접속하면 다시 본인인증이 필요하다.
 클라이언트용 요약은 `GET /api/v1/identity/me`의 `adult_gate`(`identity`·`self_declare`·`blocked`·null)
 와 특별행동 `lock_reason`(`self_declaration_required`·`region_restricted`)이다.
+
+## Android Switch (2026-10-21)
+
+`android.adult_content_enabled`(공개, 처음 값 false)가 켜지면 안드로이드(`X-Client-Platform: android`)는
+성인 축에서 **웹과 같다**(`content_access.adult_platform`). 꺼져 있거나 iOS·헤더 없음이면 아래 앱 규칙 그대로다.
+
+- 목록·탐색·검색·쇼츠·게시글은 성인 등급 항목을 싣는다(`viewer_lists_adult_items`). 동기 `viewer_lists_adult` 는
+  DB 를 못 여는 iOS 숨김 판정(`hidden_from_client`)에만 남는다.
+- 본인인증 성인이 아니면 캐릭터 카드는 `locked: true` 와 `lock_reason` 을 싣는다. 안드로이드의 잠긴 탐색 카드는
+  탐색 영상·화질 변형·원본 사진을 빼고 얼굴 축소본만 준다. 웹 카드는 오늘처럼 받는다(`locked` 만 더해진다).
+- 쇼츠·게시글의 성인 편은 `lock_reason` 을 싣고 원본 주소 없이 흐린 사본만 준다(웹과 같은 규칙).
+- 프로필·갤러리·통화·채팅·스트림은 웹과 같은 `IDENTITY_VERIFICATION_REQUIRED`·`ADULT_REQUIRED` 403 이다.
+- 특별행동의 성인 영상도 같은 축을 따른다 — 인증 성인 안드로이드에 열린다.
+
+앱은 같은 키를 읽어 잠긴 항목에 자물쇠를 그리고, 누르면 앱 안 본인인증(`android.identity_verification`)으로 보낸다.
+옛 안드로이드 빌드는 `locked` 를 모르므로, 이 스위치는 잠금을 그리는 빌드가 퍼진 뒤에 켠다.
 
 ## Enforcement Boundary
 

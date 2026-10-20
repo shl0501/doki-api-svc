@@ -38,7 +38,8 @@ from app.services.content_access import (
     app_hidden_media_ids,
     AUDIENCE_ADULT,
     AUDIENCE_ALL,
-    viewer_lists_adult,
+    adult_lock_reason,
+    viewer_lists_adult_items,
     viewer_sees_adult,
 )
 from app.api.content_access import access_denied, require_character
@@ -76,7 +77,7 @@ async def list_shorts(
             seed=mix_seed(member_id),
             limit=limit,
             excluded_character_ids=blocked,
-            adult=viewer_lists_adult(),
+            adult=await viewer_lists_adult_items(db),
         )
     else:
         rows, next_cursor = await get_shorts(
@@ -85,7 +86,7 @@ async def list_shorts(
             limit=limit,
             excluded_character_ids=blocked,
             character_id=character_id,
-            adult=viewer_lists_adult(),
+            adult=await viewer_lists_adult_items(db),
         )
     # 앱에서 숨긴 파일의 편은 앱 응답에서 뺀다(웹은 그대로). 같은 파일의 갤러리 글도 함께 빠진다.
     hidden = await app_hidden_media_ids(db, [s.media_id for s in rows])
@@ -116,6 +117,7 @@ async def list_shorts(
     # 보내서, 전체 이용가 캐릭터의 성인용 편(이서연·이하은의 몇 편)이 ALL 로 나갔다 — 웹이
     # 흐리지 못했고 인증 전의 방문자도 그대로 볼 수 있었다. 인증 성인이 아니면 원본도 안 준다.
     sees_adult = await viewer_sees_adult(db, member_id)
+    lock_reason = None if sees_adult else await adult_lock_reason(db, member_id)
 
     def rating_of(s: Shorts) -> str:
         character_rating = s.character.audience_rating if s.character else AUDIENCE_ALL
@@ -166,6 +168,9 @@ async def list_shorts(
                 else (offers[s.id].credit_price if s.id in offers else s.unlock_cost)
             ),
             created_at=s.created_at,
+            lock_reason=(
+                lock_reason if rating_of(s) == AUDIENCE_ADULT and not sees_adult else None
+            ),
         )
         for s in rows
     ]

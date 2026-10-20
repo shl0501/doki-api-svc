@@ -24,7 +24,6 @@ from app.api.schemas.call_video import CallVideosResponse
 from app.api.schemas.character import CallStageOption, CharacterProfileResponse, ProfileTmiItem
 from app.api.schemas.chapter import ChapterItem, CharacterChaptersResponse
 from app.api.schemas.character_list import CharacterCard, CharacterListResponse
-from app.services.client_platform import client_is_web
 from app.services.pricing import viewer_pays_nothing
 from app.services.character.relationship import (
     GIRLFRIEND_STAGE,
@@ -48,7 +47,10 @@ from app.services.character import clip as clip_service
 from app.services.character import photo as photo_service
 from app.services.character import get_character_profile, list_characters
 from app.services.character import video as video_service
-from app.services.character.availability import call_enabled_for_client
+from app.services.character.availability import (
+    call_enabled_for_client,
+    client_lists_all_characters,
+)
 from app.services.character import clip_taxonomy
 from app.services.conversation import service as conversation_service
 from app.models.chatting.chat_stream_turn import ChatStreamTurn
@@ -73,7 +75,8 @@ from app.services.content_access import (
     require_audience_access,
     ios_private_actions_enabled,
     special_action_hidden_from_client,
-    viewer_lists_adult,
+    adult_lock_reason,
+    viewer_lists_adult_items,
 )
 from app.services.credit.ledger import InsufficientCredit
 from app.services.credit.photo_unlock import PhotoUnlockError, unlock_photo
@@ -114,17 +117,22 @@ async def search_characters(
 ):
     cursor_id = decode_cursor(cursor)["id"] if cursor else None
     content_locale = await resolve_content_locale(db, locale, member_id)
+    adult = await viewer_lists_adult_items(db)
     rows, next_cursor = await list_characters(
         db,
         query=q,
         locale=content_locale,
         cursor_id=cursor_id,
         limit=limit,
-        adult=viewer_lists_adult(),
-        web=client_is_web(),
+        adult=adult,
+        web=await client_lists_all_characters(db),
     )
     return CharacterListResponse(
-        characters=await CharacterCard.from_models(db, rows, member_id, locale=content_locale), next_cursor=next_cursor
+        characters=await CharacterCard.from_models(
+            db, rows, member_id, locale=content_locale,
+            adult_lock_reason=await adult_lock_reason(db, member_id) if adult else None,
+        ),
+        next_cursor=next_cursor,
     )
 
 
@@ -138,15 +146,20 @@ async def list_all_characters(
 ):
     cursor_id = decode_cursor(cursor)["id"] if cursor else None
     content_locale = await resolve_content_locale(db, locale, member_id)
+    adult = await viewer_lists_adult_items(db)
     rows, next_cursor = await list_characters(
         db,
         cursor_id=cursor_id,
         limit=limit,
-        adult=viewer_lists_adult(),
-        web=client_is_web(),
+        adult=adult,
+        web=await client_lists_all_characters(db),
     )
     return CharacterListResponse(
-        characters=await CharacterCard.from_models(db, rows, member_id, locale=content_locale), next_cursor=next_cursor
+        characters=await CharacterCard.from_models(
+            db, rows, member_id, locale=content_locale,
+            adult_lock_reason=await adult_lock_reason(db, member_id) if adult else None,
+        ),
+        next_cursor=next_cursor,
     )
 
 
@@ -171,7 +184,7 @@ async def character_stages(
     member_id: int | None = Depends(get_optional_member_id),
 ):
     character = await require_character(db, character_id=character_id, member_id=member_id)
-    if not character.is_active and not client_is_web():
+    if not character.is_active and not await client_lists_all_characters(db):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="캐릭터를 찾을 수 없습니다.",
@@ -385,7 +398,9 @@ async def get_character(
         stage_success_urls=result.stage_success_urls,
         stage_fail_urls=result.stage_fail_urls,
         stage_photo_urls=result.stage_photo_urls,
-        call_enabled=call_enabled_for_client(result.character),
+        call_enabled=call_enabled_for_client(
+            result.character, web_rules=await client_lists_all_characters(db)
+        ),
         stage=stage,
         stages=stages,
         # 앱이 그리는 게이지 하나. 지나온 챕터 목표 합 + 이번 챕터 점수다. 비로그인이면
