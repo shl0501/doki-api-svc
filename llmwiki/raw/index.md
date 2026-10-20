@@ -86,3 +86,4 @@ updated_at: "2026-10-15"
 - [Gym Trainer Character Registration](2026-10-07-gym-trainer-registration.md) — 헬스장 트레이너 한지우의 비활성 등록과 단계별 저작 요청.
 
 | [Android QA feed localization](2026-10-15-android-qa-feed-localization.md) | 탐색 신상·숏츠 이름에 기존 프로필 번역을 적용하고 계정·접근 인가를 보존하는 QA 보완 근거 |
+| [Characters Registered by Migration Missing in a New Environment](2026-10-20-characters-missing-in-new-environment.md) | prod 에 정다온이 없던 원인(빈 DB 에서 건너뛴 등록 마이그레이션, 그보다 앞선 시드 묶음)과 dev 를 복제하지 않고 배포 잡으로 등록하기로 한 결정 근거다. ADR-0033 에 합성했다. |

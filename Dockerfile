@@ -24,6 +24,8 @@ COPY app ./app
 # (docker compose exec api python -m scripts.seed load).
 COPY scripts ./scripts
 COPY data/seed ./data/seed
+# 시드 묶음 뒤에 추가한 캐릭터 — characters 잡이 없으면 등록한다(scripts/load_characters.py).
+COPY data/characters ./data/characters
 # 웹툰 인트로의 신규 사진 — 배포 잡(stage-intro-panels)이 S3 에 올린다(내용 해시 키, 멱등).
 COPY data/stage_intro_uploads ./data/stage_intro_uploads
 # 만남 전 이야기·프로필 카드 묶음 — stage-intro-panels 잡이 읽는다. 없으면 잡이 실패한다.

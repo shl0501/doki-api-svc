@@ -32,7 +32,8 @@ backend2의 사람·LLM 공용 knowledge portal이다. 작업 의도에 맞는 �
 | 단일 계정 언어·기존 UI/콘텐츠 요청 호환·새 대화/Voice·A/B/C 전환 | [ADR-0023 Unified Account Locale](decisions/ADR-0023-account-content-locale.md), [ADR-0025 Character Voice per Member Language](decisions/ADR-0025-character-voice-language.md), [ADR-0029 Authored Content Locale](decisions/ADR-0029-character-profile-card-and-content-locale.md), [Unified Account Locale Runbook](../docs/runbooks/unified-account-locale.md) |
 | 만남 전 이야기·선택지·사진·장소 도착 | [ADR-0028](decisions/ADR-0028-interactive-stage-story.md), `docs/stage-story-romance.md` |
 | 통화 영상 세트 올리기·감정 클립 이름·옛 세트 내리기 | [ADR-0030](decisions/ADR-0030-call-clip-sets-via-deploy-job.md), image-pipeline `docs/emotion51-pipeline.md` |
-| 프로필 카드·TMI·콘텐츠 언어별 신상과 패널·캐릭터 등록 | [ADR-0029](decisions/ADR-0029-character-profile-card-and-content-locale.md), [ADR-0023](decisions/ADR-0023-account-content-locale.md) |
+| 프로필 카드·TMI·콘텐츠 언어별 신상과 패널 | [ADR-0029](decisions/ADR-0029-character-profile-card-and-content-locale.md), [ADR-0023](decisions/ADR-0023-account-content-locale.md) |
+| 새 캐릭터 등록·새 환경에 캐릭터·미디어가 빠짐 | [ADR-0033](decisions/ADR-0033-character-registration-via-deploy-job.md), [ADR-0029](decisions/ADR-0029-character-profile-card-and-content-locale.md) |
 | 스키마·마이그레이션·테이블 관계 | [ADR-0019](decisions/ADR-0019-stage-consolidation.md), [ADR-0003 ERD v2](decisions/ADR-0003-erd-v2-restructure.md), `docs/erd.html`, `docs/schema.sql` |
 | 좋아요·팔로워·카운터 로직 | [ADR-0004 Denormalized Counters](decisions/ADR-0004-denormalized-counters.md) |
 | 목록·페이지네이션·커서 | [ADR-0005 Opaque Cursor](decisions/ADR-0005-opaque-cursor.md) |
