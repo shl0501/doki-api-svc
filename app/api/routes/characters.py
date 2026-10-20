@@ -26,7 +26,11 @@ from app.api.schemas.chapter import ChapterItem, CharacterChaptersResponse
 from app.api.schemas.character_list import CharacterCard, CharacterListResponse
 from app.services.client_platform import client_is_web
 from app.services.pricing import viewer_pays_nothing
-from app.services.character.relationship import get_affinity_gauge, get_stage
+from app.services.character.relationship import (
+    GIRLFRIEND_STAGE,
+    get_affinity_gauge,
+    get_stage,
+)
 from app.api.schemas.clip import CallClipsResponse
 from app.api.schemas.conversation import (
     FollowupPickRequest,
@@ -67,6 +71,7 @@ from app.services.content_access import (
     app_hidden_special_action_media_ids,
     audience_lock_reason,
     require_audience_access,
+    ios_private_actions_enabled,
     special_action_hidden_from_client,
     viewer_lists_adult,
 )
@@ -78,6 +83,7 @@ from app.services.credit.special_clip import (
     SpecialClipCommerceError,
     get_special_clip_asset,
     member_special_clip_entitlements,
+    private_action_price_or_none,
     purchase_special_clip,
     special_clip_price,
     special_clip_storage_key,
@@ -209,11 +215,14 @@ async def character_actions(
     await require_character(db, character_id=character_id, member_id=member_id)
     rows = await action_service.list_actions(db, character_id, active_only=True)
     # iOS 에는 성인·스페셜(private) 행동을 잠금으로도 보내지 않는다(App Store 심사).
-    # 웹·안드로이드는 그대로 받는다.
+    # 웹·안드로이드는 그대로 받는다. 스페셜은 `ios.private_actions_enabled` 로 iOS 에도 켤 수 있다.
+    ios_private = await ios_private_actions_enabled(db)
     rows = [
         (action, key)
         for action, key in rows
-        if not special_action_hidden_from_client(action.audience_rating, action.action_category)
+        if not special_action_hidden_from_client(
+            action.audience_rating, action.action_category, ios_private_allowed=ios_private
+        )
     ]
     # iOS 에서 숨긴 영상 파일의 행동도 뺀다(웹·안드로이드는 그대로).
     hidden_files = await app_hidden_special_action_media_ids(
@@ -273,8 +282,12 @@ async def character_actions(
                 ),
             )
         )
+    # 옛 행동 목록은 여자친구 잠금을 걸지 않는다(특별행동 시트는 `/special-clips`). 단계만 알린다.
+    girlfriend = (
+        await get_stage(db, member_id=member_id, character_id=character_id)
+    ) >= GIRLFRIEND_STAGE
     return CharacterActionListResponse(
-        character_id=character_id, actions=items, count=len(items)
+        character_id=character_id, actions=items, count=len(items), girlfriend=girlfriend
     )
 
 
@@ -677,6 +690,8 @@ async def special_clips(
     hidden_clip_files = await app_hidden_special_action_media_ids(
         db, [clip.media_id for clip, _ in clip_rows]
     )
+    # 스페셜(private)은 `ios.private_actions_enabled` 가 켜지면 iOS 에도 보낸다(성인 등급은 계속 뺀다).
+    ios_private = await ios_private_actions_enabled(db)
     clip_candidates = []
     seen: set[str] = set()
     for clip, file_store in clip_rows:
@@ -690,6 +705,7 @@ async def special_clips(
         if special_action_hidden_from_client(
             clip.audience_rating,
             resolve_action_category(clip.action_category, clip.clip_key),
+            ios_private_allowed=ios_private,
         ):
             continue
         slots = [
@@ -714,7 +730,9 @@ async def special_clips(
         for action, key in await action_service.list_actions(
             db, character_id, active_only=True
         )
-        if not special_action_hidden_from_client(action.audience_rating, action.action_category)
+        if not special_action_hidden_from_client(
+            action.audience_rating, action.action_category, ios_private_allowed=ios_private
+        )
     ]
     hidden_action_files = await app_hidden_special_action_media_ids(
         db, [action.media_id for action, _ in legacy_rows]
@@ -729,22 +747,45 @@ async def special_clips(
         clip_ids=[clip.id for clip, _, _ in clip_candidates],
         action_ids=[action.id for action, _ in legacy_rows],
     )
-    has_paid = any(clip.access_tier == "paid" for clip, _, _ in clip_candidates) or any(
-        action.access_tier == "paid" for action, _ in legacy_rows
-    )
-    # 해외 접속자 무료면 위 소장 목록이 이미 전부 열려 있고, 가격은 0 으로 낸다.
-    # 웹은 private 가 아닌 유료 클립을 0 으로 낸다 — 잠금은 그대로다(무료로 "구매"하면 열린다).
+    # 잠금·가격 규칙(2026-10-21 대표 지시).
+    # - 여자친구 전: 전부 잠근다(`girlfriend_required`). 원본 주소·가격을 보내지 않는다.
+    # - 여자친구: private 가 아닌 탭은 access_tier 와 무관하게 무료로 열린다. 성인·본인인증·지역
+    #   잠금은 그대로 먼저다.
+    # - private 는 여자친구여도 한 편씩 산다(`price.private_action_cost`). 산 것은 계속 소장한다.
+    #   해외 접속자 무료면 위 소장 목록이 이미 전부 열려 있고, 가격은 0 으로 낸다.
+    girlfriend = (
+        await get_stage(db, member_id=member_id, character_id=character_id)
+    ) >= GIRLFRIEND_STAGE
     free = await viewer_pays_nothing(db)
-    price = 0 if free else (await special_clip_price(db) if has_paid else None)
+    private_price: int | None = None
+    if girlfriend:
+        private_price = 0 if free else await private_action_price_or_none(db)
     items: list[CharacterActionItem] = []
 
-    for clip, storage_key, slot in clip_candidates:
-        owned = clip.access_tier != "paid" or clip.id in owned_clips
+    async def _gate(
+        *, owned_entitlement: bool, category: str, audience_rating: str, own_price: int | None
+    ) -> tuple[str | None, bool, int | None]:
+        """(lock_reason, owned, credit_price)."""
+        if not girlfriend:
+            return "girlfriend_required", False, None
         reason = await audience_lock_reason(
-            db, audience_rating=clip.audience_rating, member_id=member_id
+            db, audience_rating=audience_rating, member_id=member_id
         )
-        if reason is None and not owned:
+        if category != "private":
+            return reason, True, None
+        price = 0 if free else (own_price or private_price)
+        if reason is None and not owned_entitlement:
             reason = "purchase_required"
+        return reason, owned_entitlement, price
+
+    for clip, storage_key, slot in clip_candidates:
+        category = resolve_action_category(clip.action_category, clip.clip_key)
+        reason, owned, credit_price = await _gate(
+            owned_entitlement=clip.id in owned_clips,
+            category=category,
+            audience_rating=clip.audience_rating,
+            own_price=None,
+        )
         items.append(
             CharacterActionItem(
                 id=clip.id,
@@ -754,34 +795,26 @@ async def special_clips(
                 url=None if reason else storage.media_url(storage_key),
                 clip_key=clip.clip_key,
                 asset_ref=f"clip:{clip.id}",
-                category=resolve_action_category(clip.action_category, clip.clip_key),
+                category=category,
                 access_tier=clip.access_tier,
                 audience_rating=clip.audience_rating,
-                action_category=resolve_action_category(clip.action_category, clip.clip_key),
+                action_category=category,
                 locked=reason is not None,
                 lock_reason=reason,
                 owned=owned,
-                credit_price=(
-                    (
-                        0
-                        if special_clip_is_free(
-                            resolve_action_category(clip.action_category, clip.clip_key)
-                        )
-                        else price
-                    )
-                    if clip.access_tier == "paid"
-                    else None
-                ),
+                credit_price=credit_price,
             )
         )
 
     for action, storage_key in legacy_rows:
-        owned = action.access_tier != "paid" or action.id in owned_actions
-        reason = await audience_lock_reason(
-            db, audience_rating=action.audience_rating, member_id=member_id
+        category = resolve_action_category(action.action_category)
+        reason, owned, credit_price = await _gate(
+            owned_entitlement=action.id in owned_actions,
+            category=category,
+            audience_rating=action.audience_rating,
+            # 운영 API 가 행동마다 정한 가격이 있으면 그 값이다(구매도 같은 규칙).
+            own_price=action.credit_price,
         )
-        if reason is None and not owned:
-            reason = "purchase_required"
         items.append(
             CharacterActionItem(
                 id=-action.id,
@@ -792,28 +825,23 @@ async def special_clips(
                 url=None if reason else storage.media_url(storage_key),
                 clip_key=f"legacy__{action.id}",
                 asset_ref=f"action:{action.id}",
-                category=resolve_action_category(action.action_category),
-                action_category=resolve_action_category(action.action_category),
+                category=category,
+                action_category=category,
                 access_tier=action.access_tier,
                 audience_rating=action.audience_rating,
                 locked=reason is not None,
                 lock_reason=reason,
                 owned=owned,
-                credit_price=(
-                    (
-                        0
-                        if free
-                        or special_clip_is_free(
-                            resolve_action_category(action.action_category)
-                        )
-                        else (action.credit_price or price)
-                    )
-                    if action.access_tier == "paid"
-                    else None
-                ),
+                credit_price=credit_price,
             )
         )
-    return CharacterActionListResponse(character_id=character_id, actions=items, count=len(items))
+    return CharacterActionListResponse(
+        character_id=character_id,
+        actions=items,
+        count=len(items),
+        girlfriend=girlfriend,
+        locked_reason=None if girlfriend else "girlfriend_required",
+    )
 
 
 @router.post(
@@ -836,6 +864,11 @@ async def purchase_special_action_clip(
     `DAILY_FREE_UNLOCK_LIMIT_REACHED`(`kind: "special_clip"`)다. private 는 웹에서도 유료다.
     """
     await require_character(db, character_id=character_id, member_id=member_id)
+    # 여자친구 전에는 특별행동을 하나도 열지 않는다(목록의 `girlfriend_required` 와 같은 판정).
+    if await get_stage(db, member_id=member_id, character_id=character_id) < GIRLFRIEND_STAGE:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail={"code": "GIRLFRIEND_REQUIRED"}
+        )
     try:
         asset = await get_special_clip_asset(
             db, character_id=character_id, asset_ref=asset_ref

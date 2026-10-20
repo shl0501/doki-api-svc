@@ -18,6 +18,10 @@ applies_to:
   - "app/api/routes/shorts.py"
   - "app/api/routes/characters.py"
   - "app/services/web_free.py"
+  - "app/services/credit/call_billing.py"
+  - "app/services/credit/signup_bonus.py"
+  - "app/services/credit/attendance.py"
+  - "app/api/routes/conversations.py"
 source_refs:
   - kind: "raw"
     path: "llmwiki/raw/2026-09-18-credit-commerce-and-free-credit.md"
@@ -31,12 +35,14 @@ source_refs:
     path: "llmwiki/raw/2026-10-07-store-in-app-purchase.md"
   - kind: "raw"
     path: "llmwiki/raw/2026-10-07-overseas-free.md"
+  - kind: "raw"
+    path: "llmwiki/raw/2026-10-21-call-credit-billing.md"
 related_docs:
   - "../decisions/ADR-0022-credit-commerce.md"
   - "../decisions/ADR-0031-store-in-app-purchase.md"
 verification: "corroborated"
 created_at: "2026-09-18"
-updated_at: "2026-10-07"
+updated_at: "2026-10-21"
 review_after: "2027-03-18"
 ---
 # Credit Commerce Domain
@@ -73,11 +79,25 @@ wallet과 lot이 어긋나면 구매를 중단한다. 한쪽을 조용히 정답
 
 `POST /api/v1/characters/{character_id}/special-clips/{asset_ref}/purchase`도 Bearer 인증과
 8~64자 `Idempotency-Key`를 요구한다. `asset_ref`는 `clip:{id}` 또는 `action:{id}`이고,
-본문의 `expected_credit_price`는 stale UI 탐지값이다. 실제 가격은
-`app_config.price.call_action_cost`(초기값 10)이고 행이 없거나 값이 1 미만이면
-`409 SPECIAL_CLIP_PRICE_UNAVAILABLE`로 거절하며(ADR-0026) 한 transaction에서 lot 소비, history,
+본문의 `expected_credit_price`는 stale UI 탐지값이다. 한 transaction에서 lot 소비, history,
 구매 snapshot 성격의 entitlement를 함께 만든다. 같은 회원·같은 영상은 영구 해금되며 재시도나
 재구매로 다시 차감하지 않는다.
+
+특별행동의 잠금과 가격은 관계 단계로 가른다(2026-10-21, 웹·앱 같게). 판정은 서버 관계 단계
+(`relationship.get_stage >= GIRLFRIEND_STAGE`)다.
+
+- 여자친구 전: `GET .../special-clips` 의 모든 항목이 `locked=true`, `lock_reason="girlfriend_required"`,
+  `url=null`, `credit_price=null` 이고 최상위에 `girlfriend=false`, `locked_reason="girlfriend_required"` 가
+  실린다. 구매는 `403 {"code": "GIRLFRIEND_REQUIRED"}`.
+- 여자친구: private 가 아닌 탭은 `access_tier` 와 무관하게 `owned=true`·열림이다. 성인·본인인증·지역
+  잠금은 그대로 먼저다. 구매를 불러도 차감·기록 없이 성공(`entitlement_id=0`)이다.
+- private 는 여자친구여도 한 편씩 산다. 가격은 `app_config.price.private_action_cost`(migration 147, 10)이고
+  옛 행동에 운영 API 로 정한 `character_action.credit_price` 가 있으면 그 값이다. 행이 없거나 1 미만이면
+  `409 SPECIAL_CLIP_PRICE_UNAVAILABLE`. `price.call_action_cost` 는 더 이상 특별행동 시트의 가격이 아니다
+  (옛 `GET .../actions` 목록만 아직 읽는다).
+- iOS 는 App Store 1.1.4 때문에 private 를 목록에서 뺀다. `app_config.ios.private_actions_enabled`(공개,
+  migration 147 이 false 로 넣는다)를 true 로 두면 iOS 도 private 를 잠금·가격과 함께 받는다. 성인 등급
+  숨김과 iOS 숨김 파일(`app_hidden_media_ids`)은 이 스위치와 무관하다.
 
 `POST /api/v1/characters/{character_id}/photos/{photo_id}/unlock`은 유료 채팅 사진을 크레딧으로
 해금한다. 같은 얼개다. Bearer 인증과 8~64자 `Idempotency-Key`를 요구하고 본문의
@@ -141,6 +161,57 @@ migration 100 은 상품 네 줄(id 101~104), 꺼진 스위치, 보너스 수량
 알린다. 응답을 보낸 뒤에 보내고 실패해도 신청에는 영향이 없다. 알림에는 연락처를 가려서 싣는다 —
 채널은 회사 밖의 서비스이고 거기 남은 글은 지울 수 없다. 같은 연락처의 재신청은 알리지 않는다.
 
+## Call Credit
+
+2026-10-21 부터 서버가 통화에 크레딧을 받는다(migration 147, `app/services/credit/call_billing.py`).
+가격은 공개 `app_config` 이고 행이 없거나 값이 틀리면 0(받지 않음)으로 읽는다. 0 이면 그 과금이 꺼진다.
+게스트(체험 횟수로 막는다)와 해외 무료(`viewer_pays_nothing()`) 접속자는 내지 않는다. 웹도 낸다.
+
+| key | migration 147 값 | 뜻 |
+|---|---|---|
+| `price.call_credit_cost` | 30 | 스테이지 도전 한 번 |
+| `price.call_retry_cost` | 30 | 앱의 재도전 가격 표시용. 서버는 읽지 않는다 |
+| `price.girlfriend_call_per_minute` | 30 | 여자친구 통화 1분 |
+| `promo.signup_bonus_credits` | 200 | 가입 보너스(무상) |
+
+- 스테이지 도전: `POST /conversations/{id}/calls` 가 **새 통화 행을 만들 때**, 진행 단계가 여는 챕터에 턴
+  예산이 있으면 받는다(키 `call:{call_id}:start`). 통화 행과 한 transaction 이라 모자라면 402 이고 통화가
+  남지 않는다. 이어하기·중복 요청은 받지 않는다.
+- 여자친구 통화: 관계 단계가 여자친구 이상이고 그 판의 챕터(묶였으면 `video_chatting.character_stage_id`,
+  아니면 진행 단계가 여는 챕터)에 턴 예산이 없으면 1분씩 **앞으로** 산다. `video_chatting.billed_until`
+  전이면 통과, 지났으면 다음 1분을 사고 `billed_minutes += 1`, `billed_until = now + 60s`(키
+  `call:{call_id}:min:{n}`). 사는 자리는 통화 시작·이어하기, `messages:stream`·`opening:stream`·
+  `/calls/{id}/reaction` 접수 직전, `POST /calls/{id}/tick` 이다. 떠나 있던 시간은 받지 않는다.
+- 통화 행을 `FOR UPDATE` 로 잠그고 판정해 tick 과 턴이 같은 분을 두 번 사지 않는다. 잠금 순서는
+  pair → 통화 → 지갑. 원장 `(member_id, idempotency_key)` 유일 제약이 마지막 방어선이다.
+- 응답: 통화 시작의 `billing{per_minute, billed_until, billed_minutes}`(여자친구 통화가 아니면 null),
+  tick 의 `{billed_until, billed_minutes, per_minute, credit_balance}`. 부족은
+  `402 {"code": "INSUFFICIENT_CREDIT", "message", "required", "available"}`.
+- 원장에는 `transaction_type` `사용`, `reference_type` `video_chatting`, `reference_id` 통화 id 로 남는다.
+
+## Signup Bonus
+
+소셜 로그인으로 **새 회원이 만들어질 때**(`get_or_create_social_member` 의 `is_new`)
+`promo.signup_bonus_credits` 만큼 무상 크레딧을 준다(`app/services/credit/signup_bonus.py`). 회원 행과 한
+커밋이다. 키는 `signup-bonus`, `transaction_type` `보너스`, `reference_type` `signup`, 유효기간은
+`credit.bonus_expire_days`. 게스트 세션·기존 회원 재로그인·심사 계정 로그인은 받지 않는다. 설정을 못 읽으면
+로그인은 성공하고 보너스만 빠진다.
+
+## Attendance Reward
+
+MY 탭 출석(2026-10-21, migration 147, `app/services/credit/attendance.py`). 하루 경계는 한국 자정이고
+`member_attendance` 에 회원·한국 날짜마다 한 줄을 남긴다(`(member_id, attend_date)` 유일).
+
+- 보상표는 `promo.attendance.rewards`(공개, `[10,10,20,20,30,30,50]`), 스위치는 `promo.attendance.enabled`(공개, true).
+  행이 없거나 틀리면 꺼짐으로 본다.
+- 칸: 어제 줄이 있고 그 칸이 7 미만이면 +1, 아니면 1. 끊기거나 7일차를 받은 다음 날은 1일차다.
+- 무상 크레딧으로 주고 **만료가 없다**(`credit.bonus_expire_days` 를 읽지 않고 무기한을 명시). 키
+  `attendance:{YYYY-MM-DD}`, 사유 `출석 보상 N일차`, `transaction_type` `보너스`.
+- `GET/POST /api/v1/members/me/attendance`. `streak` 는 보상표 칸과 같은 축이다 — 출석했으면 오늘 칸,
+  아직이면 오늘로 이어질 직전 칸(끊겼거나 7일차를 마쳤으면 0). 같은 날 두 번째 POST 는 200
+  `already=true, granted=0`. 게스트 `403 GUEST_NOT_ALLOWED`, 꺼짐 POST `403 ATTENDANCE_DISABLED`(GET 은
+  `enabled=false`).
+
 ## Overseas Free Access
 
 **앱(iOS·Android·헤더 없음)에만 해당한다.** 웹(`X-Client-Platform: web`)은 이 스위치를 타지 않고
@@ -174,7 +245,8 @@ migration 100 은 상품 네 줄(id 101~104), 꺼진 스위치, 보너스 수량
 
 - 돈을 받는다: 유료 숏츠·"너에게만" 글(숏츠 상품 구매), 분류가 `private` 인 특별행동
   (`resolve_action_category(...) == "private"`).
-- 돈을 받지 않는다: 채팅 사진 해금(`access_tier=paid`), `private` 가 아닌 유료 특별행동.
+- 돈을 받지 않는다: 채팅 사진 해금(`access_tier=paid`). `private` 가 아닌 특별행동은 2026-10-21 부터
+  웹·앱 모두 여자친구에게 행 없이 열린다(위 특별행동 규칙) — 아래 "무료라도 행을 남긴다"는 사진에만 남는다.
 - **무료라도 행을 남긴다.** 해외 무료와 다르다. 사진은 `member_photo_unlock`(`spent_credit=0`,
   `credit_history_id` NULL), 특별행동은 `member_special_clip_entitlement`(`credit_price=0`,
   `credit_history_id` NULL — migration 124 가 NULL 과 가격 0 을 허락했다). 원장(`credit_history`)은
@@ -194,7 +266,7 @@ migration 100 은 상품 네 줄(id 101~104), 꺼진 스위치, 보너스 수량
 | key | 기본값 | 세는 것 | 넘으면 |
 |---|---|---|---|
 | `web.daily_free_photo_unlocks` | 30 | 오늘 `spent_credit=0` 사진 해금 행 | `429 {"code": "DAILY_FREE_UNLOCK_LIMIT_REACHED", "kind": "photo", "limit", "used"}` |
-| `web.daily_free_special_clips` | 30 | 오늘 `credit_price=0` 특별행동 소장 행 | `429 {"code": "DAILY_FREE_UNLOCK_LIMIT_REACHED", "kind": "special_clip", "limit", "used"}` |
+| `web.daily_free_special_clips` | 30 | 오늘 `credit_price=0` 특별행동 소장 행(2026-10-21 부터 새로 생기지 않는다) | `429 {"code": "DAILY_FREE_UNLOCK_LIMIT_REACHED", "kind": "special_clip", "limit", "used"}` |
 | `web.daily_call_replies` | 100 | 오늘 `chat_stream_turn`(message, 실패 아님, `video_chatting_id` 있음) | `429 {"code": "DAILY_REPLY_LIMIT_REACHED", "limit", "used"}` |
 
 - 상한 행이 없거나 값이 틀리면 `503 {"code": "DAILY_LIMIT_UNAVAILABLE"}` 이다 — 코드가 상한을 지어내지 않는다.

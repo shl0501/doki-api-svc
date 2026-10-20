@@ -117,6 +117,27 @@ class CallFields(BaseModel):
     turn_count: Optional[int] = None
 
 
+class CallBilling(BaseModel):
+    """여자친구 통화의 분 과금 상태(`services.credit.call_billing`).
+
+    `per_minute` 가 0 이면 이 통화는 분 과금을 하지 않고(가격 0·게스트·해외 무료) `billed_until`
+    은 null 이다. 0 보다 크면 앱은 `billed_until` 5초 전에 `POST /calls/{id}/tick` 을 부른다.
+    """
+
+    per_minute: int
+    billed_until: Optional[datetime] = None
+    billed_minutes: int = 0
+
+
+class CallTickResponse(BaseModel):
+    """POST /calls/{id}/tick. 여자친구 통화가 아니거나 가격이 0 이면 `per_minute` 0·`billed_until` null."""
+
+    billed_until: Optional[datetime] = None
+    billed_minutes: int = 0
+    per_minute: int = 0
+    credit_balance: int
+
+
 class CallResponse(CallFields):
     """POST …/calls, POST /calls/{id}/end."""
 
@@ -124,6 +145,9 @@ class CallResponse(CallFields):
     #: 오프닝을 요청하지 않고 GET /calls/{id} 로 지난 전사를 그린 뒤 입력부터 이어간다.
     #: 오프닝만 듣고 나간 판이나 같은 화면의 중복 요청은 false 다.
     resumed: bool = False
+    #: 여자친구 통화면 분 과금 상태. 첫 1분은 통화를 열 때 이미 냈다. 아니면 null.
+    #: 통화 시작 응답에만 싣는다(종료 응답은 null).
+    billing: Optional[CallBilling] = None
 
 
 class CallSessionMessage(BaseModel):

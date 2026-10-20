@@ -14,6 +14,7 @@ from app.models.character.character import Character
 from app.models.character.character_stage import CharacterStage
 from app.models.credit.special_clip_entitlement import MemberSpecialClipEntitlement
 from app.models.member.member import Member
+from app.models.member.member_character import MemberCharacter
 from app.models.member.member_identity import MemberIdentity
 from app.services.character import action as action_service
 from app.services.character import clip as clip_service
@@ -27,6 +28,12 @@ WEB = {"X-Client-Platform": "web"}
 
 def _auth(member_id: int) -> dict[str, str]:
     return {"Authorization": f"Bearer {create_access_token(member_id)}"}
+
+
+async def _girlfriend(db, member_id: int, cid: int) -> None:
+    """특별행동은 여자친구에게만 열린다(2026-10-21). 관계 단계를 여자친구(3)로 둔다."""
+    db.add(MemberCharacter(member_id=member_id, character_id=cid, cleared_stage_count=3))
+    await db.flush()
 
 
 async def _seed_character(db, cid=1, *, is_active=False):
@@ -203,16 +210,18 @@ async def test_paid_adult_special_clip_hides_url_until_verified_purchase(client,
         )
     )
     await db.flush()
+    await _girlfriend(db, 301, cid)
     await grant_credits(db, member_id=301, paid=20, bonus=0)
     await db.commit()
 
+    # 비로그인은 여자친구가 아니다 — 시트 전체가 잠기고 가격도 보내지 않는다.
     anonymous = (
         await client.get(f"/api/v1/characters/{cid}/special-clips?stage=1", headers=WEB)
     ).json()["actions"][0]
     assert anonymous["url"] is None
     assert anonymous["locked"] is True
-    assert anonymous["lock_reason"] == "identity_verification_required"
-    assert anonymous["credit_price"] == 10
+    assert anonymous["lock_reason"] == "girlfriend_required"
+    assert anonymous["credit_price"] is None
 
     adult = (
         await client.get(
@@ -221,6 +230,7 @@ async def test_paid_adult_special_clip_hides_url_until_verified_purchase(client,
     ).json()["actions"][0]
     assert adult["url"] is None
     assert adult["lock_reason"] == "purchase_required"
+    assert adult["credit_price"] == 10
     assert adult["asset_ref"] == f"action:{paid.id}"
 
     headers = {**_auth(301), **WEB, "Idempotency-Key": "special-action-301"}
@@ -265,6 +275,7 @@ async def test_paid_adult_special_clip_rejects_unverified_before_spending(client
     )
     db.add(Member(id=302, status="active"))
     await db.flush()
+    await _girlfriend(db, 302, cid)
     await grant_credits(db, member_id=302, paid=20, bonus=0)
     await db.commit()
 
@@ -281,20 +292,22 @@ async def test_paid_adult_special_clip_rejects_unverified_before_spending(client
 
 async def test_paid_character_clip_can_be_purchased_and_unlocked(client, db):
     cid = await _seed_character(db, cid=92)
+    # 사는 것은 private 탭뿐이다(2026-10-21).
     clip = await _seed_clip(
         db,
         cid,
-        "paid_aegyo",
+        "paid_private",
         play_type="action",
-        label="유료 애교",
-        title="유료 애교",
+        label="유료 스페셜",
+        title="유료 스페셜",
         status="live",
         access_tier="paid",
         audience_rating="ALL",
-        action_category="aegyo",
+        action_category="private",
     )
     db.add(Member(id=303, status="active"))
     await db.flush()
+    await _girlfriend(db, 303, cid)
     await grant_credits(db, member_id=303, paid=0, bonus=10)
     await db.commit()
 
@@ -420,19 +433,20 @@ async def test_special_clip_is_not_sold_when_the_price_row_is_missing(client, db
     clip = await _seed_clip(
         db,
         cid,
-        "paid_aegyo",
+        "paid_private",
         play_type="action",
-        label="유료 애교",
-        title="유료 애교",
+        label="유료 스페셜",
+        title="유료 스페셜",
         status="live",
         access_tier="paid",
         audience_rating="ALL",
-        action_category="aegyo",
+        action_category="private",
     )
     db.add(Member(id=304, status="active"))
     await db.flush()
+    await _girlfriend(db, 304, cid)
     await grant_credits(db, member_id=304, paid=0, bonus=10)
-    await delete_app_setting(db, "price.call_action_cost")
+    await delete_app_setting(db, "price.private_action_cost")
     await db.commit()
 
     response = await client.post(

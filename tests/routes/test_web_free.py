@@ -2,8 +2,10 @@
 
 보려는 것:
 
-- 웹: 채팅 사진·private 아닌 특별행동은 0 크레딧. 그래도 해금·소장 행은 남고, 하루 상한을
-  넘으면 429 `DAILY_FREE_UNLOCK_LIMIT_REACHED`.
+- 웹: 채팅 사진은 0 크레딧. 그래도 해금 행은 남고, 하루 상한을 넘으면 429
+  `DAILY_FREE_UNLOCK_LIMIT_REACHED`.
+- 특별행동(2026-10-21, 웹·앱 같게): 여자친구 전에는 전부 잠기고, 여자친구에게 private 가 아닌
+  탭은 행 없이 열려 있다. private 는 `price.private_action_cost` 로 판다.
 - 웹: private 특별행동·유료 숏츠는 돈을 받는다. 해외 무료 스위치가 켜져 있어도다.
 - 웹: "너에게만" 글은 여자친구 단계 없이 구매만으로 열린다.
 - 웹: 통화 밖 글 채팅은 403 `TEXT_CHAT_DISABLED`, 통화 답장은 하루 상한(429).
@@ -42,6 +44,7 @@ from tests.routes.test_product_purchase_api import _auth, _catalog
 from tests.routes.test_public_character_assets import _seed_clip
 
 WEB = {"X-Client-Platform": "web"}
+ANDROID = {"X-Client-Platform": "android"}
 # 국가 헤더는 CloudFront 가 붙인 것으로 믿는다 — 위조 차단은 ALB 규칙(infra) 몫이라 여기서 보지 않는다.
 US = {"CloudFront-Viewer-Country": "US"}
 
@@ -178,7 +181,7 @@ async def test_app_photo_unlock_is_still_charged(client, db):
 # ── 특별행동 ──────────────────────────────────────────────────────
 
 
-async def _paid_clips(db, *categories: str):
+async def _paid_clips(db, *categories: str, girlfriend: bool = True):
     db.add(Character(id=92, name="Minji", is_active=False))
     await db.flush()
     clips = []
@@ -191,6 +194,11 @@ async def _paid_clips(db, *categories: str):
         # id 만 들고 다닌다 — 라우트가 실패 뒤 rollback 하면 같은 세션의 행이 만료된다.
         clips.append(clip.id)
     db.add(Member(id=1, status="active"))
+    await db.flush()
+    # 특별행동은 여자친구에게만 열린다(2026-10-21).
+    db.add(
+        MemberCharacter(member_id=1, character_id=92, cleared_stage_count=3 if girlfriend else 1)
+    )
     await db.flush()
     await grant_credits(db, member_id=1, paid=0, bonus=50)
     await db.commit()
@@ -212,47 +220,59 @@ async def _buy_clip(client, clip_id: int, headers: dict, *, price: int, key: str
     )
 
 
-async def test_web_non_private_special_clip_is_free_with_a_row(client, db):
+async def test_girlfriend_non_private_special_clip_is_open_without_a_row(client, db):
+    """여자친구에게 private 가 아닌 탭은 access_tier 와 무관하게 열려 있다(웹·앱 같게)."""
     (clip,) = await _paid_clips(db, "aegyo")
 
-    item = (await _listed(client, WEB))[f"clip:{clip}"]
-    assert item["locked"] is True
-    assert item["lock_reason"] == "purchase_required"
-    assert item["credit_price"] == 0
+    for headers in (WEB, ANDROID):
+        item = (await _listed(client, headers))[f"clip:{clip}"]
+        assert item["locked"] is False and item["owned"] is True
+        assert item["lock_reason"] is None
+        assert item["credit_price"] is None
+        assert item["url"]
 
+    # 앱이 혹시 구매를 불러도 차감·기록 없이 성공이다.
     bought = await _buy_clip(client, clip, WEB, price=0, key="web-clip-1")
     assert bought.status_code == 200, bought.text
     body = bought.json()
-    assert body["entitlement_id"] > 0
+    assert body["entitlement_id"] == 0
     assert body["credit_price"] == 0
-    assert body["spent_free_credit"] == 0 and body["spent_paid_credit"] == 0
     assert body["balance"] == 50
-    row = await db.scalar(select(MemberSpecialClipEntitlement))
-    assert (row.credit_price, row.credit_history_id) == (0, None)
-
-    item = (await _listed(client, WEB))[f"clip:{clip}"]
-    assert item["locked"] is False and item["owned"] is True
+    assert await _count(db, MemberSpecialClipEntitlement) == 0
 
 
-async def test_web_special_clip_stops_at_the_daily_cap(client, db):
-    first, second = await _paid_clips(db, "aegyo", "touch")
-    await set_app_setting(db, "web.daily_free_special_clips", "1")
-    await db.commit()
+async def test_special_clips_are_all_locked_before_girlfriend(client, db):
+    first, second = await _paid_clips(db, "aegyo", "private", girlfriend=False)
 
-    assert (await _buy_clip(client, first, WEB, price=0, key="cap-clip-1")).status_code == 200
-    blocked = await _buy_clip(client, second, WEB, price=0, key="cap-clip-2")
-    assert blocked.status_code == 429
-    assert blocked.json()["detail"] == {
-        "code": "DAILY_FREE_UNLOCK_LIMIT_REACHED", "kind": "special_clip", "limit": 1, "used": 1,
-    }
-    assert await _count(db, MemberSpecialClipEntitlement) == 1
+    body = (
+        await client.get("/api/v1/characters/92/special-clips?stage=1", headers={**_auth(1), **WEB})
+    ).json()
+    assert body["girlfriend"] is False
+    assert body["locked_reason"] == "girlfriend_required"
+    for item in body["actions"]:
+        assert item["locked"] is True
+        assert item["lock_reason"] == "girlfriend_required"
+        assert item["url"] is None and item["asset_id"] is None
+        assert item["credit_price"] is None
+        assert item["owned"] is False
+
+    blocked = await _buy_clip(client, second, WEB, price=10, key="before-gf-1")
+    assert blocked.status_code == 403
+    assert blocked.json()["detail"] == {"code": "GIRLFRIEND_REQUIRED"}
+    assert await _count(db, MemberSpecialClipEntitlement) == 0
+    assert (await get_balance(db, 1))[0] == 50
 
 
 async def test_web_private_special_clip_is_still_charged(client, db):
     (clip,) = await _paid_clips(db, "private")
 
+    body = (
+        await client.get("/api/v1/characters/92/special-clips?stage=1", headers={**_auth(1), **WEB})
+    ).json()
+    assert body["girlfriend"] is True and body["locked_reason"] is None
     item = (await _listed(client, WEB))[f"clip:{clip}"]
     assert item["credit_price"] == 10
+    assert item["lock_reason"] == "purchase_required"
 
     free_try = await _buy_clip(client, clip, WEB, price=0, key="private-0")
     assert free_try.status_code == 409
@@ -264,17 +284,21 @@ async def test_web_private_special_clip_is_still_charged(client, db):
     assert bought.json()["balance"] == 40
 
 
-async def test_app_special_clip_is_still_charged(client, db):
-    (clip,) = await _paid_clips(db, "aegyo")
-    await set_app_setting(db, "web.daily_free_special_clips", "0")
+async def test_app_private_special_clip_is_charged_at_the_private_price(client, db):
+    (clip,) = await _paid_clips(db, "private")
+    await set_app_setting(db, "price.private_action_cost", "12")
     await db.commit()
 
-    item = (await _listed(client, {}))[f"clip:{clip}"]
-    assert item["credit_price"] == 10
-    bought = await _buy_clip(client, clip, {}, price=10, key="app-clip-1")
+    # private 는 iOS 에서 빠지므로 앱은 안드로이드로 본다.
+    item = (await _listed(client, ANDROID))[f"clip:{clip}"]
+    assert item["credit_price"] == 12
+    bought = await _buy_clip(client, clip, ANDROID, price=12, key="app-clip-1")
     assert bought.status_code == 200
-    assert bought.json()["credit_price"] == 10
-    assert bought.json()["balance"] == 40
+    assert bought.json()["credit_price"] == 12
+    assert bought.json()["balance"] == 38
+
+    item = (await _listed(client, ANDROID))[f"clip:{clip}"]
+    assert item["locked"] is False and item["owned"] is True and item["url"]
 
 
 # ── 유료 숏츠는 웹에서 해외라도 돈을 받는다 ───────────────────────

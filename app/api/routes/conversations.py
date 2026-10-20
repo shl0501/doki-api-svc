@@ -12,6 +12,7 @@ from app.models.member.content_locale import ContentLocale
 from app.api.schemas.conversation import (
     ConversationPreferences,
     ConversationPreferencesUpdate,
+    CallBilling,
     CallDetailResponse,
     CallReactionRequest,
     CallReactionResponse,
@@ -19,6 +20,7 @@ from app.api.schemas.conversation import (
     CallSession,
     CallSessionAffinity,
     CallSessionMessage,
+    CallTickResponse,
     ChatPhoto,
     EndCallRequest,
     ConversationListResponse,
@@ -39,6 +41,8 @@ from app.services.character.chat_svc import free_chat_turn_count
 from app.services.character.relationship import get_stage
 from app.services.character.voice_lookup import VoiceLanguageUnavailable, resolve_call_voice
 from app.services.common.cursor import decode_cursor
+from app.services.credit import InsufficientCredit, get_balance
+from app.services.credit import call_billing
 from app.services.conversation import (
     end_call,
     list_conversations,
@@ -220,6 +224,18 @@ async def start(
         db, member_id=member_id, character_id=character_id
     )
     call = started.call
+    # 크레딧(2026-10-21). 새 통화의 스테이지 도전 값과 여자친구 통화의 첫 1분을 통화 행과 한
+    # 트랜잭션에서 받는다 — 모자라면 롤백해 새 통화 행도 남기지 않는다. 이어하기는 도전 값을 다시
+    # 받지 않고, 여자친구 통화면 이용권만 확인한다.
+    try:
+        if started.created:
+            await call_billing.charge_call_start(db, call=call, member_id=member_id)
+        billing = await call_billing.ensure_minute_paid(
+            db, call_id=call.id, member_id=member_id
+        )
+    except InsufficientCredit as exc:
+        await db.rollback()
+        raise call_billing.insufficient_credit_error(exc) from exc
     await db.commit()
     character_uid = await db.scalar(
         select(Character.character_uid).where(Character.id == character_id)
@@ -236,6 +252,51 @@ async def start(
         mission_stage=call.mission_stage,
         turn_count=turn_count,
         resumed=started.resumed,
+        billing=_billing(billing),
+    )
+
+
+def _billing(billing: call_billing.CallBilling | None) -> CallBilling | None:
+    if billing is None:
+        return None
+    return CallBilling(
+        per_minute=billing.per_minute,
+        billed_until=billing.billed_until,
+        billed_minutes=billing.billed_minutes,
+    )
+
+
+@router.post("/calls/{call_id}/tick", response_model=CallTickResponse)
+async def tick(
+    call_id: int,
+    db: AsyncSession = Depends(get_db),
+    member_id: int = Depends(get_required_member_id),
+):
+    """여자친구 통화의 이용권 확인. 산 시간 안이면 그대로, 지났으면 다음 1분을 산다.
+
+    앱은 `billed_until` 5초 전에 부르고, 응답의 `billed_until` 로 다음을 예약한다. 여자친구 통화가
+    아니거나 가격이 0 이면 `per_minute` 0·`billed_until` null 이다. 거절: 402 `INSUFFICIENT_CREDIT`
+    (입력·응답을 막고 충전 유도), 404 `CALL_NOT_FOUND`, 409 `CALL_NOT_ACTIVE`.
+    """
+    try:
+        billing = await call_billing.ensure_minute_paid(
+            db, call_id=call_id, member_id=member_id
+        )
+    except InsufficientCredit as exc:
+        await db.rollback()
+        raise call_billing.insufficient_credit_error(exc) from exc
+    except call_billing.CallBillingError as exc:
+        await db.rollback()
+        raise exc.http_error() from None
+    balance, _paid, _free = await get_balance(db, member_id)
+    await db.commit()
+    if billing is None:
+        billing = call_billing.CallBilling(per_minute=0, billed_until=None, billed_minutes=0)
+    return CallTickResponse(
+        billed_until=billing.billed_until,
+        billed_minutes=billing.billed_minutes,
+        per_minute=billing.per_minute,
+        credit_balance=balance,
     )
 
 
@@ -421,6 +482,17 @@ async def call_reaction(
     (진행 중 턴), 422 NO_REACTABLE_ACTION, 429 REACTION_TOO_SOON·REACTION_LIMIT_REACHED,
     502 CHAT_STREAM_UNAVAILABLE. 앱은 거절을 사용자에게 보여 주지 않고 조용히 넘긴다.
     """
+    # 여자친구 통화면 한마디 전에도 이용권을 본다(턴과 같다). 모자라면 402.
+    try:
+        await call_billing.ensure_minute_paid(db, call_id=call_id, member_id=member_id)
+    except InsufficientCredit as exc:
+        await db.rollback()
+        raise call_billing.insufficient_credit_error(exc) from exc
+    except call_billing.CallBillingError:
+        # 통화가 없거나 끝났다 — 거절 코드는 아래 `react` 가 원래대로 낸다.
+        await db.rollback()
+    else:
+        await db.commit()
     try:
         result = await react(
             db,

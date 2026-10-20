@@ -11,6 +11,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     SmallInteger,
+    Integer,
     String,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -86,6 +87,13 @@ class VideoChatting(Base):
         SmallInteger, nullable=False, default=0, server_default="0"
     )
     aside_last_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    #: 여자친구 통화의 분 과금(마이그레이션 147, `services.credit.call_billing`). 1분씩 앞으로
+    #: 산다 — `billed_until` 전까지는 이미 낸 시간이다. `billed_minutes` 는 지금까지 산 분 수이고
+    #: 다음 1분의 원장 멱등 키(`call:{id}:min:{n}`)의 n 이 된다. 스테이지 통화는 0·NULL 그대로다.
+    billed_until: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    billed_minutes: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
 
     member_character: Mapped["MemberCharacter"] = relationship(back_populates="video_chattings")
     character: Mapped["Character"] = relationship(back_populates="video_chattings")

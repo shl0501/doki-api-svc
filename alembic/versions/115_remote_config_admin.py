@@ -12,7 +12,8 @@
 - `character_action.credit_price`: 특별행동마다 가격. 비어 있으면 전역 `price.call_action_cost`.
 
 통화 가격(`price.call_credit_cost` 등)은 넣지 않는다. 서버는 통화에 크레딧을 받지 않는다 —
-값을 넣으면 받지도 않는 가격이 화면에 뜬다.
+값을 넣으면 받지도 않는 가격이 화면에 뜬다. (2026-10-21: 서버가 통화에 크레딧을 받게 되면서
+147_call_credit_billing 이 이 행들을 넣는다.)
 
 Revision ID: 115_remote_config_admin
 Revises: 114_member_preferred_locale_hi

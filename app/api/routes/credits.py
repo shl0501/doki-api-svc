@@ -1,8 +1,10 @@
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_required_member_id
 from app.api.schemas.credit import (
+    AttendanceCheckInResponse,
+    AttendanceStatusResponse,
     BalanceResponse,
     PackageItem,
     PackageListResponse,
@@ -18,7 +20,9 @@ from app.services.credit import (
     list_payments,
     settle_expired_credits,
 )
+from app.services.credit import attendance, get_balance
 from app.services.credit.offers import is_known_offer, is_offer_open
+from app.services.member import guest_limits
 from app.services.pricing import viewer_pays_nothing
 from app.services.payment.iap.catalog import product_ids_for, store_platform
 from app.services.payment.orders import CURRENCY_KRW
@@ -48,6 +52,61 @@ async def credits_balance(
         balance=wallet.total_credit,
         paid_credit=wallet.paid_credit,
         free_credit=wallet.free_credit,
+    )
+
+
+async def _require_member(db: AsyncSession, member_id: int) -> None:
+    """출석은 가입한 회원만. 게스트는 403 `GUEST_NOT_ALLOWED`."""
+    if await guest_limits.is_guest(db, member_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail={"code": "GUEST_NOT_ALLOWED"}
+        )
+
+
+@router.get("/members/me/attendance", response_model=AttendanceStatusResponse)
+async def attendance_status(
+    db: AsyncSession = Depends(get_db),
+    member_id: int = Depends(get_required_member_id),
+):
+    """MY 탭 출석 카드. 꺼져 있으면 `enabled: false`(앱은 카드를 숨긴다)."""
+    await _require_member(db, member_id)
+    view = await attendance.read_status(db, member_id=member_id)
+    balance, _paid, _free = await get_balance(db, member_id)
+    return AttendanceStatusResponse(
+        enabled=view.enabled,
+        rewards=list(view.rewards),
+        checked_today=view.checked_today,
+        today_day=view.today_day,
+        today_reward=view.today_reward,
+        streak=view.streak,
+        credit_balance=balance,
+    )
+
+
+@router.post("/members/me/attendance", response_model=AttendanceCheckInResponse)
+async def attendance_check_in(
+    db: AsyncSession = Depends(get_db),
+    member_id: int = Depends(get_required_member_id),
+):
+    """오늘 출석하고 그날 칸의 무상 크레딧(만료 없음)을 받는다. 같은 날 두 번째는 200·already=true.
+    꺼져 있으면 403 `ATTENDANCE_DISABLED`, 게스트는 403 `GUEST_NOT_ALLOWED`."""
+    await _require_member(db, member_id)
+    try:
+        result = await attendance.check_in(db, member_id=member_id)
+    except attendance.AttendanceDisabled:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail={"code": "ATTENDANCE_DISABLED"}
+        ) from None
+    balance, _paid, _free = await get_balance(db, member_id)
+    await db.commit()
+    return AttendanceCheckInResponse(
+        granted=result.granted,
+        day=result.day,
+        streak=result.streak,
+        checked_today=True,
+        already=result.already,
+        credit_balance=balance,
     )
 
 

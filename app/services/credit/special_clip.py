@@ -1,8 +1,13 @@
 """특별행동 영상의 크레딧 해금과 영구 소유 권한.
 
-웹(`services.web_free`)은 `private` 가 아닌 유료 특별행동을 크레딧 없이 연다. 그래도 소장 행은
-남긴다(가격 0, 원장 없음 — 마이그레이션 124 가 그 모양을 허락한다). 다음 접속에도 열려 있어야
-하고, 하루 무료 상한이 그 행을 센다. `private` 는 웹에서도 돈을 받는다.
+2026-10-21 대표 지시로 규칙이 바뀌었다(앱·웹 같게). 여자친구 전에는 하나도 열지 않고(라우트가
+403 `GIRLFRIEND_REQUIRED`), 여자친구에게 private 가 아닌 탭은 access_tier 와 무관하게 무료로 열려
+있다. 사는 것은 private 뿐이고 가격은 `price.private_action_cost` 다(행동마다 정한 가격이 있으면
+그 값). 해외 접속자 무료는 그대로다.
+
+예전 웹 무료 규칙(private 가 아닌 유료를 0 크레딧 소장 행으로 열고 하루 상한으로 세던 것)은 이
+경로에서 더 오지 않는다 — private 가 아닌 것은 살 필요가 없어졌다. 이미 남은 0 크레딧 소장 행은
+그대로 소장으로 읽는다.
 """
 
 from __future__ import annotations
@@ -22,11 +27,6 @@ from app.services import app_settings
 from app.services.credit.ledger import _locked_user_credit, spend_credits
 from app.services.character.action_category import resolve_action_category
 from app.services.pricing import viewer_pays_nothing
-from app.services.web_free import (
-    KIND_SPECIAL_CLIP,
-    ensure_free_unlock_left,
-    special_clip_is_free,
-)
 
 
 class SpecialClipCommerceError(ValueError):
@@ -149,6 +149,29 @@ async def special_clip_price(db: AsyncSession, *, for_update: bool = False) -> i
         ) from exc
 
 
+async def private_action_price(db: AsyncSession, *, for_update: bool = False) -> int:
+    """private 특별행동 한 편의 가격(`price.private_action_cost`, 2026-10-21).
+
+    행이 없거나 값이 틀리면 팔지 않는다 — `special_clip_price` 와 같은 이유다.
+    """
+    try:
+        return await app_settings.read_in_transaction(
+            db, app_settings.PRIVATE_ACTION_COST, for_update=for_update
+        )
+    except app_settings.AppSettingError as exc:
+        raise SpecialClipCommerceError(
+            "SPECIAL_CLIP_PRICE_UNAVAILABLE", "특별행동 가격 설정을 확인해 주세요."
+        ) from exc
+
+
+async def private_action_price_or_none(db: AsyncSession) -> int | None:
+    """목록용. 가격을 못 읽으면 None 으로 그린다(잠금은 그대로, 구매가 409 로 거절한다)."""
+    try:
+        return await private_action_price(db)
+    except SpecialClipCommerceError:
+        return None
+
+
 async def member_special_clip_entitlements(
     db: AsyncSession,
     *,
@@ -267,40 +290,16 @@ async def purchase_special_clip(
     )
     if existing is not None:
         return SpecialClipPurchaseResult(existing, wallet, asset, True)
-    if asset.access_tier != "paid":
-        raise SpecialClipCommerceError(
-            "SPECIAL_CLIP_NOT_PURCHASABLE", "무료 특별행동은 구매할 필요가 없습니다."
-        )
+    if asset.action_category != "private":
+        # 여자친구에게 private 가 아닌 탭은 access_tier 와 무관하게 이미 열려 있다(2026-10-21).
+        # 살 것이 없으니 차감도 소장 기록도 없이 성공으로 답한다(`entitlement_id=0`).
+        return SpecialClipPurchaseResult(None, wallet, asset, False)
     if await viewer_pays_nothing(db):
         # 해외 접속자 무료: 차감도 소장 기록도 없이 연다. 목록은
         # `member_special_clip_entitlements` 가 같은 판정으로 이미 열어 준다.
         return SpecialClipPurchaseResult(None, wallet, asset, False)
-    if special_clip_is_free(asset.action_category):
-        # 웹 무료: 목록이 0 을 보여 줬으니 요청도 0 이어야 한다. 지갑 행을 이미 잠갔으므로
-        # 같은 회원의 구매는 여기서 줄을 선다 — 하루 상한이 정확하다.
-        if expected_credit_price != 0:
-            raise SpecialClipCommerceError(
-                "PRICE_CHANGED", "특별행동 가격이 변경되었습니다.", credit_price=0
-            )
-        await ensure_free_unlock_left(
-            db, member_id=member_id, kind=KIND_SPECIAL_CLIP, now=moment
-        )
-        entitlement = MemberSpecialClipEntitlement(
-            member_id=member_id,
-            character_clip_id=asset.id if asset.kind == "clip" else None,
-            character_action_id=asset.id if asset.kind == "action" else None,
-            credit_history_id=None,
-            idempotency_key=idempotency_key,
-            credit_price=0,
-            spent_paid_credit=0,
-            spent_free_credit=0,
-            granted_at=moment,
-        )
-        db.add(entitlement)
-        await db.flush()
-        return SpecialClipPurchaseResult(entitlement, wallet, asset, False)
-
-    price = await special_clip_price(db, for_update=True)
+    # private 는 access_tier 와 무관하게 유료다. 웹에서도 돈을 받는다(`special_clip_is_free`).
+    price = await private_action_price(db, for_update=True)
     if asset.kind == "action":
         # 행동마다 가격을 정할 수 있다(운영 API). 목록에 보인 값과 같은 규칙이어야 한다.
         own = await db.scalar(

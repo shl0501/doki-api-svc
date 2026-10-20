@@ -154,6 +154,75 @@ PREREGISTER_BONUS_CREDITS = AppSetting(
     description="휴대폰 번호로 사전신청하고 그 번호로 본인인증한 회원에게 주는 무료 크레딧. 0 이면 주지 않는다",
 )
 
+# ---- 통화 크레딧·가입 보너스·private 특별행동 가격(2026-10-21, 마이그레이션 147).
+# 앞의 넷은 행이 없거나 값이 틀리면 0(꺼짐)으로 읽는다(`services.credit.call_billing`) — 계약이
+# "서버 기본값은 0" 이다. 0 은 받지 않거나 주지 않는 쪽이라 돈을 잃는 실패가 아니다.
+CALL_CREDIT_COST = AppSetting(
+    "price.call_credit_cost",
+    _integer(minimum=0),
+    is_public=True,
+    description="스테이지 도전(새 통화) 한 번의 크레딧 가격. 0 이면 받지 않는다",
+)
+CALL_RETRY_COST = AppSetting(
+    "price.call_retry_cost",
+    _integer(minimum=0),
+    is_public=True,
+    description="재도전 가격 표시용. 서버는 새 통화 시작을 price.call_credit_cost 로 받는다",
+)
+GIRLFRIEND_CALL_PER_MINUTE = AppSetting(
+    "price.girlfriend_call_per_minute",
+    _integer(minimum=0),
+    is_public=True,
+    description="여자친구 통화 1분의 크레딧 가격. 0 이면 받지 않는다",
+)
+SIGNUP_BONUS_CREDITS = AppSetting(
+    "promo.signup_bonus_credits",
+    _integer(minimum=0),
+    is_public=True,
+    description="소셜 가입으로 새 회원이 생길 때 주는 무상 크레딧. 0 이면 주지 않는다",
+)
+#: private 는 파는 값이라 0 을 받지 않는다. 행이 없으면 팔지 않는다(`price.call_action_cost` 와 같다).
+PRIVATE_ACTION_COST = AppSetting(
+    "price.private_action_cost",
+    _integer(minimum=1),
+    is_public=True,
+    description="여자친구의 private 특별행동 한 편의 크레딧 가격",
+)
+
+#: App Store 1.1.4 때문에 iOS 에서 빼던 스페셜(private) 특별행동을 서버에서 다시 켠다. 성인 등급은
+#: 이 스위치와 무관하게 iOS 에서 빠진다. 행이 없거나 틀리면 꺼짐으로 본다(`content_access`).
+IOS_PRIVATE_ACTIONS_ENABLED = AppSetting(
+    "ios.private_actions_enabled",
+    _flag,
+    is_public=True,
+    description="iOS 에도 private(스페셜) 특별행동을 잠금·가격과 함께 보낸다. false 면 iOS 목록에서 뺀다",
+)
+
+def _attendance_rewards(raw: str) -> tuple[int, ...]:
+    """7일 출석 보상표 — 양의 정수 일곱 개의 JSON 배열(예: [10,10,20,20,30,30,50])."""
+    value = json.loads(raw)
+    if not isinstance(value, list) or len(value) != 7:
+        raise ValueError("must be a JSON array of seven rewards")
+    if any(isinstance(n, bool) or not isinstance(n, int) or n < 1 for n in value):
+        raise ValueError("rewards must be positive integers")
+    return tuple(value)
+
+
+# ---- MY 탭 출석 보상(2026-10-21, 마이그레이션 147). `services.credit.attendance`.
+ATTENDANCE_ENABLED = AppSetting(
+    "promo.attendance.enabled",
+    _flag,
+    is_public=True,
+    description="MY 탭 출석 보상을 연다. false 면 카드를 숨기고 출석을 받지 않는다",
+)
+ATTENDANCE_REWARDS = AppSetting(
+    "promo.attendance.rewards",
+    _attendance_rewards,
+    is_public=True,
+    description="출석 1~7일차 무상 크레딧(JSON 배열 일곱 칸). 만료 없음",
+)
+
+
 def _version(raw: str) -> str:
     """점으로 구분한 숫자(예: 1.1, 1.0.12). "0" 은 막지 않는다는 뜻이다."""
     value = raw.strip()
@@ -511,6 +580,14 @@ ALL_SETTINGS: tuple[AppSetting, ...] = (
     CALL_REACTION_MIN_INTERVAL,
     CALL_REACTION_STAGE_MAX,
     CALL_REACTION_QUIET,
+    CALL_CREDIT_COST,
+    CALL_RETRY_COST,
+    GIRLFRIEND_CALL_PER_MINUTE,
+    SIGNUP_BONUS_CREDITS,
+    PRIVATE_ACTION_COST,
+    IOS_PRIVATE_ACTIONS_ENABLED,
+    ATTENDANCE_ENABLED,
+    ATTENDANCE_REWARDS,
 )
 
 _rows: dict[str, str] = {}

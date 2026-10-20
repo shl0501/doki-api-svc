@@ -62,6 +62,17 @@ TEST_VALUES: dict[str, str] = {
     "call.reaction.min_interval_seconds": "30",
     "call.reaction.stage_max": "2",
     "call.reaction.quiet_seconds": "2",
+    # 마이그레이션 147 은 30·30·30·200·10 으로 넣는다. 스위트는 통화·가입 과금을 끈 채로 둔다 —
+    # 통화·로그인 테스트 수백 개가 잔액을 채우지 않고 돈다. 과금 테스트(`test_call_credit.py`)가 켜고 본다.
+    "price.call_credit_cost": "0",
+    "price.call_retry_cost": "30",
+    "price.girlfriend_call_per_minute": "0",
+    "promo.signup_bonus_credits": "0",
+    "price.private_action_cost": "10",
+    "ios.private_actions_enabled": "false",
+    # 마이그레이션 147 과 같은 값.
+    "promo.attendance.enabled": "true",
+    "promo.attendance.rewards": "[10,10,20,20,30,30,50]",
 }
 
 

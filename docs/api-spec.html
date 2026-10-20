@@ -281,6 +281,7 @@ a { color: var(--accent); }
     <tr><td><span class="badge m-post">POST</span></td><td><code>/api/v1/calls/{id}/leave</code></td><td>통화 화면 이탈 (call_leave 마커, 판 유지)</td><td>영상통화</td><td><span class="status s-new">신규</span></td></tr>
     <tr><td><span class="badge m-post">POST</span></td><td><code>/api/v1/calls/{id}/abandon</code></td><td>명시적 포기 (정산 없이 판 닫기)</td><td>영상통화</td><td><span class="status s-new">신규</span></td></tr>
     <tr><td><span class="badge m-post">POST</span></td><td><code>/api/v1/calls/{id}/end</code></td><td>영상통화 종료 (call_end 마커 기록)</td><td>영상통화</td><td><span class="status s-new">신규</span></td></tr>
+    <tr><td><span class="badge m-post">POST</span></td><td><code>/api/v1/calls/{id}/tick</code></td><td>여자친구 통화 이용권 확인 (산 1분이 지났으면 다음 1분 차감)</td><td>영상통화</td><td><span class="status s-new">147 구현</span></td></tr>
     <tr><td><span class="badge m-post">POST</span></td><td><code>/api/v1/conversations/{character_ref}/messages</code></td><td>채팅 턴 (<code>tts_client_id</code> 있으면 mp3 미생성)</td><td>채팅방, 영상통화</td><td><span class="status s-new">신규</span></td></tr>
     <tr><td><span class="badge m-get">GET</span></td><td><code>/api/v1/conversations/{character_ref}/turns/{turn_id}/voice</code></td><td>커밋된 턴 음성 매니페스트 <code>{turn_no, parts[]}</code></td><td>영상통화(다시 듣기)</td><td><span class="status s-new">신규</span></td></tr>
     <tr><td><span class="badge m-get">GET</span></td><td><code>/api/v1/conversations/{character_ref}/turns/{turn_id}/voice/parts/{seq}</code></td><td>파트 바이트 (<code>audio/wav</code>, <code>Cache-Control: private</code>)</td><td>영상통화(다시 듣기)</td><td><span class="status s-new">신규</span></td></tr>
@@ -302,6 +303,8 @@ a { color: var(--accent); }
     <tr><td><span class="badge m-delete">DELETE</span></td><td><code>/api/v1/shorts/{id}/like</code></td><td>숏츠 좋아요 취소</td><td>숏츠</td><td><span class="status s-new">신규</span></td></tr>
     <tr class="domain-row"><td colspan="5">크레딧 · 결제 Credits</td></tr>
     <tr><td><span class="badge m-get">GET</span></td><td><code>/api/v1/members/me/credits</code></td><td>크레딧 잔액</td><td>설정</td><td><span class="status s-new">신규</span></td></tr>
+    <tr><td><span class="badge m-get">GET</span></td><td><code>/api/v1/members/me/attendance</code></td><td>MY 탭 출석 카드 (오늘 칸·보상·연속)</td><td>설정</td><td><span class="status s-new">147 구현</span></td></tr>
+    <tr><td><span class="badge m-post">POST</span></td><td><code>/api/v1/members/me/attendance</code></td><td>오늘 출석 → 무상 크레딧(만료 없음). 같은 날 두 번째는 already</td><td>설정</td><td><span class="status s-new">147 구현</span></td></tr>
     <tr><td><span class="badge m-post">POST</span></td><td><code>/api/v1/products/{id}/purchase</code></td><td>크레딧 상품 구매·쇼츠 권한 부여</td><td>유료 콘텐츠</td><td><span class="status s-new">082 구현</span></td></tr>
     <tr><td><span class="badge m-get">GET</span></td><td><code>/api/v1/credits/packages</code></td><td>충전 패키지 목록</td><td>설정</td><td><span class="status s-new">신규</span></td></tr>
     <tr><td><span class="badge m-post">POST</span></td><td><code>/api/v1/credits/purchase</code></td><td>충전 (IAP 영수증 검증)</td><td>설정</td><td><span class="status s-new">신규</span></td></tr>
@@ -645,7 +648,8 @@ a { color: var(--accent); }
   "started_at": "2026-07-07T12:45:00Z",
   "mission_stage": 1,
   "turn_count": null,
-  "resumed": false     <span class="c">// true 면 살아 있는 지난 통화로 돌아온 것 — 오프닝 생략, GET /calls/{id} 로 전사</span>
+  "resumed": false,    <span class="c">// true 면 살아 있는 지난 통화로 돌아온 것 — 오프닝 생략, GET /calls/{id} 로 전사</span>
+  "billing": null      <span class="c">// 여자친구 통화면 {"per_minute": 30, "billed_until": "…Z", "billed_minutes": 1}</span>
 }</code></pre>
     </div>
     <div>
@@ -665,6 +669,7 @@ a { color: var(--accent); }
     </div>
   </div>
   <p class="ep-note"><strong>종료 완료 계약 (2026-09-07)</strong> — 기존 완료 응답을 유지합니다. chat-svc 판정과 진행 반영이 끝난 뒤 200을 반환하며, 미완료 상태를 200 또는 202로 반환하지 않습니다. 제한된 대기 안에 완료되지 않으면 <code>503 CHAT_SETTLEMENT_UNAVAILABLE</code>과 <code>Retry-After: 1</code>을 반환합니다. 수락한 종료 작업은 서버 DB에 남아 HTTP 연결이나 프로세스가 종료되어도 재시도합니다. 앱은 같은 call_id로 종료를 재요청해 완료 결과를 받습니다.</p>
+  <p class="ep-note"><strong>통화 크레딧 (2026-10-21, migration 147)</strong> — 새 통화 행을 만들 때 게이트 챕터면 <code>price.call_credit_cost</code>를 차감합니다(이어하기·게스트·해외 무료는 제외). 여자친구 통화(관계 단계 ≥ 3, 턴 예산 없는 챕터)는 시작·이어하기 때 첫 1분(<code>price.girlfriend_call_per_minute</code>)을 사고, 응답 <code>billing.billed_until</code> 5초 전에 앱이 <code>POST /calls/{id}/tick</code>을 부릅니다. tick 응답은 <code>{"billed_until", "billed_minutes", "per_minute", "credit_balance"}</code>이고, 여자친구 통화가 아니거나 가격이 0이면 <code>per_minute: 0</code>·<code>billed_until: null</code>입니다. <code>messages:stream</code>·<code>opening:stream</code>·<code>/calls/{id}/reaction</code>도 접수 직전에 같은 확인을 합니다. 잔액이 모자라면 어디서든 <code>402 {"code": "INSUFFICIENT_CREDIT", "message", "required", "available"}</code>이고, 새 통화는 만들어지지 않습니다. tick 은 남의·없는 통화에 <code>404 CALL_NOT_FOUND</code>, 끝난 통화에 <code>409 CALL_NOT_ACTIVE</code>입니다.</p>
   <p class="ep-note">자동 정산은 관계 진행을 반영하되 사용자 종료 요청 전에는 통화와 call_end 마커를 닫지 않습니다. 필요한 이전 정산을 반영한 뒤 새 통화의 도전 단계를 고정합니다. 수락한 종료가 진행 중인 통화의 시작·abandon 경합은 <code>409 CALL_FINALIZATION_IN_PROGRESS</code>로 보호합니다.</p>
   <p class="ep-note">run 연결을 확인할 수 없는 기존 통화·opening 취소와 PASS/FAIL이 없는 FREE_CHAT의 명시적 종료에는 기존 503을 유지하며 종료 요청을 수락한 상태로 만들지 않습니다. 내부 run 식별자는 공개하지 않으며, 통화 이어하기는 아래 계약을 따릅니다.</p>
   <p class="ep-note"><strong>이어하기 (2026-09-22, ADR-0024)</strong> — 정산(<code>/end</code>)·포기(<code>/abandon</code>) 전의 통화는 이탈해도 <code>active</code>로 남습니다. 같은 캐릭터로 다시 <code>POST …/calls</code>를 부르면 그 run이 살아 있는 한(chat-svc ACTIVE·턴 소진·RESOLVING, 또는 턴 소진으로 자동 정산은 끝났지만 <code>/end</code>를 안 누른 판) 같은 <code>call_id</code>를 돌려주고, run에 사용자 발화가 있으면 <code>resumed: true</code>입니다. 기한은 없습니다. 오프닝만 듣고 나간 판과 같은 화면의 중복 요청은 <code>resumed: false</code>이며 오프닝을 다시 요청할 수 있습니다. run이 이미 닫혔을 때만 지난 판을 접고 새 통화를 엽니다. chat-svc를 잠시 못 읽어도 새 통화를 열지 않으며, 그때 <code>resumed</code>는 서버에 기록된 이 통화의 사용자 발화 여부로 정합니다.</p>
@@ -899,7 +904,10 @@ a { color: var(--accent); }
         <li><span class="badge m-post">POST</span> <code>/api/v1/products/{id}/purchase</code> — <code>Idempotency-Key</code> 필수, Body <code>{"expected_credit_price", "expected_price_version"}</code>. 서버 상품 가격과 다르면 409, 잔액 부족은 402. 무료 크레딧을 만료 임박순으로 먼저 쓰고 구매·차감·쇼츠 권한을 한 트랜잭션으로 커밋합니다.</li>
         <li>연결된 쇼츠 중 하나라도 <code>ADULT</code> 캐릭터 것이면 구매 전 본인인증·성인 검사를 통과해야 합니다. entitlement는 연령 검사를 우회하지 않습니다.</li>
         <li>유료 쇼츠는 활성 <code>member_shorts_entitlement</code>가 없으면 <code>video_url=null</code>, <code>variants={}</code>입니다. 목록 응답의 <code>product_id</code>·<code>price_version</code>·<code>unlock_cost</code>로 구매 요청을 구성합니다.</li>
-        <li><span class="badge m-post">POST</span> <code>/api/v1/characters/{id}/special-clips/{asset_ref}/purchase</code> — Bearer와 <code>Idempotency-Key</code> 필수, Body <code>{"expected_credit_price": 10}</code>. 서버 공통 가격을 재검증하고 한 편을 영구 해금합니다. 유료 또는 성인 잠금 중에는 목록의 <code>url=null</code>이며, 성인 자격 검사를 크레딧 차감보다 먼저 수행합니다.</li>
+        <li><span class="badge m-post">POST</span> <code>/api/v1/characters/{id}/special-clips/{asset_ref}/purchase</code> — Bearer와 <code>Idempotency-Key</code> 필수, Body <code>{"expected_credit_price": 10}</code>. 서버 가격을 재검증하고 한 편을 영구 해금합니다. 유료 또는 성인 잠금 중에는 목록의 <code>url=null</code>이며, 성인 자격 검사를 크레딧 차감보다 먼저 수행합니다.</li>
+        <li>특별행동 잠금(2026-10-21): 여자친구 전에는 <code>/special-clips</code> 의 모든 항목이 <code>lock_reason: "girlfriend_required"</code>(주소·가격 없음)이고 응답 최상위에 <code>girlfriend: false</code>, <code>locked_reason: "girlfriend_required"</code>가 실립니다. 구매는 <code>403 {"code": "GIRLFRIEND_REQUIRED"}</code>. 여자친구에게 private 가 아닌 탭은 무료로 열리고(구매를 불러도 무과금 성공, <code>entitlement_id: 0</code>), private 는 <code>price.private_action_cost</code>(10)로 한 편씩 삽니다. iOS 의 private 노출은 <code>ios.private_actions_enabled</code>(기본 false)로 켭니다.</li>
+        <li>출석 보상(2026-10-21): <span class="badge m-get">GET</span> <code>/api/v1/members/me/attendance</code> → <code>{"enabled", "rewards": [10,10,20,20,30,30,50], "checked_today", "today_day", "today_reward", "streak", "credit_balance"}</code>, <span class="badge m-post">POST</span> 같은 경로 → <code>{"granted", "day", "streak", "checked_today": true, "already", "credit_balance"}</code>. 하루 경계는 한국 자정, 끊기거나 7일차 다음 날은 1일차, 같은 날 두 번째는 <code>already: true, granted: 0</code>. 게스트 <code>403 GUEST_NOT_ALLOWED</code>, 꺼짐 <code>403 ATTENDANCE_DISABLED</code>(GET 은 <code>enabled: false</code>). 크레딧은 만료가 없습니다.</li>
+        <li>가입 보너스: 소셜 로그인으로 새 회원이 생기면 <code>promo.signup_bonus_credits</code>(200) 무상 크레딧을 한 번 줍니다(게스트 제외).</li>
         <li>무료 크레딧(출석 체크) 메뉴가 있어 <span class="badge m-post">POST</span> <code>/api/v1/credits/daily-check-in</code>을 2차 범위로 검토.</li>
       </ul>
     </div>

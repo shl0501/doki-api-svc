@@ -8,8 +8,11 @@
 import json
 
 from tests.app_settings_seed import set_app_setting
+from app.models.member.member import Member
 from tests.routes.test_public_character_assets import (
     WEB,
+    _auth,
+    _girlfriend,
     _seed_action,
     _seed_character,
     _seed_clip,
@@ -55,13 +58,23 @@ async def test_special_clips_drop_adult_items_for_ios(client, db):
         assert all(a["action_category"] != "private" for a in body["actions"])
 
 
+async def _girlfriend_member(db, cid: int, member_id: int) -> dict:
+    """특별행동은 여자친구에게만 열린다(2026-10-21). 성인 잠금이 그보다 먼저인지 보려면 여자친구여야 한다."""
+    db.add(Member(id=member_id, status="active"))
+    await db.flush()
+    await _girlfriend(db, member_id, cid)
+    await db.commit()
+    return _auth(member_id)
+
+
 async def test_special_clips_list_adult_items_for_android_but_keep_them_web_only(client, db):
     cid = 707
     await _seed_mixed(db, cid)
+    auth = await _girlfriend_member(db, cid, 707)
 
     for headers in ANDROID_HEADERS:
         response = await client.get(
-            f"/api/v1/characters/{cid}/special-clips?stage=1", headers=headers
+            f"/api/v1/characters/{cid}/special-clips?stage=1", headers={**headers, **auth}
         )
         assert response.status_code == 200
         by_label = {a["label"]: a for a in response.json()["actions"]}
@@ -76,9 +89,10 @@ async def test_special_clips_list_adult_items_for_android_but_keep_them_web_only
 async def test_special_clips_keep_adult_items_locked_for_web(client, db):
     cid = 702
     await _seed_mixed(db, cid)
+    auth = await _girlfriend_member(db, cid, 702)
 
     response = await client.get(
-        f"/api/v1/characters/{cid}/special-clips?stage=1", headers=WEB
+        f"/api/v1/characters/{cid}/special-clips?stage=1", headers={**WEB, **auth}
     )
     assert response.status_code == 200
     by_label = {a["label"]: a for a in response.json()["actions"]}
@@ -87,7 +101,7 @@ async def test_special_clips_keep_adult_items_locked_for_web(client, db):
         item = by_label[label]
         assert item["audience_rating"] == "ADULT"
         assert item["locked"] is True
-        # 웹 익명 방문자는 본인인증 안내를 받는다(플랫폼 제한이 아니다).
+        # 본인인증 안 한 웹 회원은 본인인증 안내를 받는다(플랫폼 제한이 아니다).
         assert item["lock_reason"] == "identity_verification_required"
         assert item["url"] is None
 
@@ -165,3 +179,62 @@ async def test_private_items_are_dropped_for_ios_even_when_all_rated(client, db)
         assert sorted(a["label"] for a in clips["actions"]) == [
             "뽅뽅 애교", "스페셜 윙크", "스페셜 포즈", "하트 뿅",
         ], headers
+
+
+async def _seed_private_mix(db, cid):
+    await _seed_character(db, cid=cid)
+    await _seed_clip(
+        db, cid, "aegyo_bbuing", play_type="followup", title="뽅뽅 애교",
+        status="live", audience_rating="ALL", action_category="aegyo",
+    )
+    await _seed_clip(
+        db, cid, "special_wink", play_type="followup", title="스페셜 윙크",
+        status="live", access_tier="paid", audience_rating="ALL", action_category="private",
+    )
+    await _seed_clip(
+        db, cid, "strap_slip", play_type="followup", title="성인 클립",
+        status="live", access_tier="paid", audience_rating="ADULT", action_category="private",
+    )
+    await _seed_action(db, cid, "스페셜 포즈", audience_rating="ALL", action_category="private")
+
+
+async def test_ios_private_switch_off_keeps_private_hidden(client, db):
+    cid = 711
+    await _seed_private_mix(db, cid)
+    auth = await _girlfriend_member(db, cid, 711)
+
+    for headers in IOS_HEADERS:
+        clips = (
+            await client.get(
+                f"/api/v1/characters/{cid}/special-clips?stage=1", headers={**headers, **auth}
+            )
+        ).json()
+        assert [a["label"] for a in clips["actions"]] == ["뽅뽅 애교"], headers
+
+
+async def test_ios_private_switch_on_sends_private_like_android(client, db):
+    """`ios.private_actions_enabled` 가 켜지면 iOS 도 private 를 잠금·가격과 함께 받는다. 성인은 계속 뺀다."""
+    cid = 712
+    await _seed_private_mix(db, cid)
+    auth = await _girlfriend_member(db, cid, 712)
+    await set_app_setting(db, "ios.private_actions_enabled", "true")
+    await db.commit()
+
+    for headers in IOS_HEADERS:
+        clips = (
+            await client.get(
+                f"/api/v1/characters/{cid}/special-clips?stage=1", headers={**headers, **auth}
+            )
+        ).json()
+        by_label = {a["label"]: a for a in clips["actions"]}
+        assert set(by_label) == {"뽅뽅 애교", "스페셜 윙크", "스페셜 포즈"}, headers
+        for label in ("스페셜 윙크", "스페셜 포즈"):
+            item = by_label[label]
+            assert item["locked"] is True
+            assert item["lock_reason"] == "purchase_required"
+            assert item["credit_price"] == 10
+            assert item["url"] is None
+        assert by_label["뽅뽅 애교"]["locked"] is False
+
+        actions = (await client.get(f"/api/v1/characters/{cid}/actions", headers=headers)).json()
+        assert [a["label"] for a in actions["actions"]] == ["스페셜 포즈"], headers

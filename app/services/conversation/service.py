@@ -367,6 +367,8 @@ class StartedCall:
 
     call: VideoChatting
     resumed: bool = False
+    #: 이번 요청이 새 통화 행을 만들었다. 스테이지 도전 값은 이때만 받는다(`call_billing`).
+    created: bool = False
 
 
 async def start_call(
@@ -558,7 +560,7 @@ async def start_or_resume_call(
         )
     )
     await db.flush()
-    return StartedCall(call)
+    return StartedCall(call, created=True)
 
 
 @dataclass(frozen=True)

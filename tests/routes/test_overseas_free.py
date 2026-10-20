@@ -179,17 +179,25 @@ async def test_domestic_photo_stays_locked_and_paid(client, db):
 # ── 특별행동 ──────────────────────────────────────────────────────
 
 
+ANDROID = {"X-Client-Platform": "android"}
+
+
 async def _paid_clip(db):
     from app.models.character.character import Character
     from app.models.member.member import Member
+    from app.models.member.member_character import MemberCharacter
 
     db.add(Character(id=92, name="Minji", is_active=False))
     await db.flush()
+    # 2026-10-21 부터 사는 것은 여자친구의 private 탭뿐이다. private 는 iOS 에서 빠지므로
+    # 앱 요청은 안드로이드로 본다.
     clip = await _seed_clip(
-        db, 92, "paid_aegyo", play_type="action", label="유료 애교", title="유료 애교",
-        status="live", access_tier="paid", audience_rating="ALL", action_category="aegyo",
+        db, 92, "paid_private", play_type="action", label="유료 스페셜", title="유료 스페셜",
+        status="live", access_tier="paid", audience_rating="ALL", action_category="private",
     )
     db.add(Member(id=1, status="active"))
+    await db.flush()
+    db.add(MemberCharacter(member_id=1, character_id=92, cleared_stage_count=3))
     await db.flush()
     await grant_credits(db, member_id=1, paid=0, bonus=10)
     await db.commit()
@@ -199,9 +207,9 @@ async def _paid_clip(db):
 async def test_overseas_special_clip_is_open_and_purchase_spends_nothing(client, db):
     clip = await _paid_clip(db)
 
-    # 해외 무료는 앱에만 남는다(웹은 `web_free` 규칙). 앱 목록에도 오르는 애교 클립으로 본다.
+    # 해외 무료는 앱에만 남는다(웹은 `web_free` 규칙).
     listed = await client.get(
-        "/api/v1/characters/92/special-clips?stage=1", headers={**_auth(1), **US}
+        "/api/v1/characters/92/special-clips?stage=1", headers={**_auth(1), **US, **ANDROID}
     )
     item = next(a for a in listed.json()["actions"] if a["asset_ref"] == f"clip:{clip.id}")
     assert item["locked"] is False
@@ -211,7 +219,7 @@ async def test_overseas_special_clip_is_open_and_purchase_spends_nothing(client,
 
     bought = await client.post(
         f"/api/v1/characters/92/special-clips/clip:{clip.id}/purchase",
-        headers={**_auth(1), "Idempotency-Key": "clip-free-1", **US},
+        headers={**_auth(1), "Idempotency-Key": "clip-free-1", **US, **ANDROID},
         json={"expected_credit_price": 10},
     )
     assert bought.status_code == 200
@@ -225,7 +233,7 @@ async def test_domestic_special_clip_stays_locked(client, db):
     clip = await _paid_clip(db)
 
     listed = await client.get(
-        "/api/v1/characters/92/special-clips?stage=1", headers={**_auth(1), **KR}
+        "/api/v1/characters/92/special-clips?stage=1", headers={**_auth(1), **KR, **ANDROID}
     )
     item = next(a for a in listed.json()["actions"] if a["asset_ref"] == f"clip:{clip.id}")
     assert item["locked"] is True

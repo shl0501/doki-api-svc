@@ -55,3 +55,27 @@ class PaymentRow(BaseModel):
 
 class PaymentListResponse(BaseModel):
     items: list[PaymentRow]
+
+
+class AttendanceStatusResponse(BaseModel):
+    """GET /members/me/attendance. 출석했으면 today_day·today_reward 는 오늘 받은 것이고 streak 는
+    오늘 포함 연속 일수, 아직이면 streak 는 오늘로 이어질 직전 연속 일수(끊겼으면 0)다."""
+
+    enabled: bool
+    rewards: list[int]
+    checked_today: bool
+    today_day: int
+    today_reward: int
+    streak: int
+    credit_balance: int
+
+
+class AttendanceCheckInResponse(BaseModel):
+    """POST /members/me/attendance. 같은 날 두 번째는 already=true, granted=0."""
+
+    granted: int
+    day: int
+    streak: int
+    checked_today: bool = True
+    already: bool
+    credit_balance: int
