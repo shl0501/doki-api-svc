@@ -365,7 +365,15 @@ def test_changed_documents_carry_a_new_version_and_require_reconsent(builder):
     # 같은 날 KG이니시스 요청으로 "환불은 결제한 수단으로만"을 넣고(결제약관 v4) 결제 개인정보
     # 동의의 계좌 환불·정기결제 항목을 지웠다(v3). 이어 정기결제 조항을 통째로 지웠다(결제약관 v5).
     # 필수 문서가 아니라 재동의는 없다.
-    assert documents["payment_terms"].version == 6
+    # 2026-10-21: 한국어 결제약관 v7 — 미성년자 결제 취소권과 그 제한, Google Play 결제를 명시했다.
+    if builder is build_documents:
+        assert documents["payment_terms"].version == 7
+        body = documents["payment_terms"].body
+        assert "법정대리인의 동의 없이 결제한 경우" in body
+        assert "속임수로 자신을 성년자로 믿게 하거나" in body
+        assert "Google Play" in body
+    else:
+        assert documents["payment_terms"].version == 6
     # 2026-10-07: 해외 접속 시 PayPal 결제를 열며 결제 제3자 제공(v3, 제공받는 자·국외 이전)과
     # 결제 개인정보 수집·이용(v4, 접속 국가)을 개정했다. 필수 문서가 아니라 재동의는 없다.
     assert documents["payment_privacy_consent"].version == 4
