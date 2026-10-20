@@ -16,7 +16,7 @@ related_docs:
   - "log.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-10-13"
+updated_at: "2026-10-21"
 ---
 # LLMWiki Index
 
@@ -49,7 +49,7 @@ backend2의 사람·LLM 공용 knowledge portal이다. 작업 의도에 맞는 �
 | 결제·PG·빌링키·본인인증 변경 | [ADR-0021 PortOne Payment Integration](decisions/ADR-0021-portone-payment-integration.md) |
 | 앱 인앱결제(App Store·Google Play) 검증·지급·환불 회수 | [ADR-0031 Store In-app Purchase](decisions/ADR-0031-store-in-app-purchase.md), [Credit Commerce Domain](domains/credit-commerce.md) |
 | 성인 콘텐츠 등급·회원별 노출·접근·구매 인가 | [Content Access Domain](domains/content-access.md), [Auth Domain](domains/auth-domain.md) |
-| 크레딧 소비·무료 크레딧 만료·상품·유료 콘텐츠 권한 | [Credit Commerce Domain](domains/credit-commerce.md), [ADR-0022](decisions/ADR-0022-credit-commerce.md) |
+| 크레딧 소비·무료 크레딧 만료·상품·유료 콘텐츠 권한·통화 크레딧(도전·분 과금)·가입 보너스·특별행동 잠금 | [Credit Commerce Domain](domains/credit-commerce.md), [ADR-0022](decisions/ADR-0022-credit-commerce.md) |
 | 설정 추가·변경(환경변수, `app_config` 정책 값, `.env.example`, `GET /app/config` 공개 범위) | [ADR-0026 Environment Settings versus Database Policy Settings](decisions/ADR-0026-app-settings-store.md) |
 | 약관·개인정보처리방침 개정, AI 처리업체 추가·변경, 서비스 이름·웹 주소 표기 | [ADR-0027 Service Name Separation and Declared AI Processor Disclosure](decisions/ADR-0027-legal-ai-processor-disclosure.md) |
 | wiki 문서 작성·유지보수 | [Policy](policy.md), [Maintenance Log](log.md) |

@@ -25,6 +25,7 @@ from app.services.auth import (
     verify_google_id_token,
     verify_kakao_access_token,
 )
+from app.services.credit.signup_bonus import grant_signup_bonus
 from app.services.member import get_or_create_social_member
 
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
@@ -46,6 +47,9 @@ async def _login(db, *, social_type, claims) -> GoogleAuthResponse:
         email=claims.get("email"),
         nickname=claims.get("name"),
     )
+    if is_new:
+        # 가입 보너스는 회원 행과 한 커밋이다 — 회원만 남고 보너스가 빠지는 일이 없다.
+        await grant_signup_bonus(db, member_id=member.id)
     access = create_access_token(member.id)
     refresh = await issue_session(db, member_id=member.id)
     await db.commit()

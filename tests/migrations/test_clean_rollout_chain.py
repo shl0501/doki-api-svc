@@ -338,7 +338,10 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     assert call_video_rate["down_revision"] == web_call_activation["revision"]
     four_action_tab_labels = _migration("146_four_action_tab_labels.py")
     assert four_action_tab_labels["down_revision"] == call_video_rate["revision"]
-    assert _heads() == [four_action_tab_labels["revision"]]
+    # 통화 크레딧·가입 보너스·private 특별행동 가격(2026-10-21)이 head 를 이어 받는다.
+    call_credit_billing = _migration("147_call_credit_billing.py")
+    assert call_credit_billing["down_revision"] == four_action_tab_labels["revision"]
+    assert _heads() == [call_credit_billing["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

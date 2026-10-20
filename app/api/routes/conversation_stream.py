@@ -70,6 +70,8 @@ from app.services.chat_stream.upstream import (
     safe_response_headers,
 )
 from app.services import web_free
+from app.services.credit import InsufficientCredit
+from app.services.credit import call_billing
 from app.services.client_platform import client_is_web
 from app.services.conversation import finalization
 from app.services.observability.request_context import current_request_id
@@ -232,6 +234,30 @@ async def _guard_web_turn(
             )
         except web_free.WebDailyLimitError as exc:
             raise exc.http_error() from None
+
+
+async def _guard_call_credit(*, member_id: int, character_ref: str) -> None:
+    """여자친구 통화의 이용권 확인(`services.credit.call_billing`). 모자라면 402 `INSUFFICIENT_CREDIT`.
+
+    웹 상한(`_guard_web_turn`)과 같은 자리 — 입장(원장 행·run 바인딩)과 용량 획득보다 먼저 본다.
+    산 1분이 지났으면 여기서 다음 1분을 사고 바로 커밋한다. 걸린 통화가 없으면 아무것도 하지 않는다.
+    """
+    async with db_work_session(session_factory=AsyncSessionLocal) as db:
+        try:
+            character = await resolve_stream_character(
+                db, character_ref=character_ref, member_id=member_id
+            )
+        except HTTPException:
+            # 캐릭터 거절(404·403·채팅 불가)은 원래 자리(`_resolve_context`)가 원래 순서로 낸다.
+            return
+        try:
+            await call_billing.guard_call_turn(
+                db, member_id=member_id, character_id=character.id
+            )
+        except InsufficientCredit as exc:
+            await db.rollback()
+            raise call_billing.insufficient_credit_error(exc) from None
+        await db.commit()
 
 
 async def _resolve_context(
@@ -1035,6 +1061,8 @@ async def stream_message(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
     # 웹: 통화 밖 글 채팅은 403 TEXT_CHAT_DISABLED, 하루 답장 상한은 429.
     await _guard_web_turn(member_id=member_id, character_ref=character_ref, body=body)
+    # 여자친구 통화의 크레딧이 떨어졌으면 402 — 턴을 원장에 남기기 전에 막는다.
+    await _guard_call_credit(member_id=member_id, character_ref=character_ref)
 
     admission_phases.bind(current_request_id())
     # The request owner's segments are emitted from StreamCapacity, which can only
@@ -1196,6 +1224,7 @@ async def stream_opening(
     # 끝난 뒤에도 영구 스위치로 남아 있었다. 킬스위치는 CHAT_STREAM_ENABLED 하나다.
     if not get_settings().chat_stream_enabled:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
+    await _guard_call_credit(member_id=member_id, character_ref=character_ref)
 
     command_stages.bind(request_id=current_request_id())
     request_lease = await _acquire_request_lease(request)

@@ -236,17 +236,32 @@ async def app_hidden_media_ids(db: AsyncSession, media_ids) -> set[int]:
 
 
 def special_action_hidden_from_client(
-    audience_rating: str | None, action_category: str | None = None
+    audience_rating: str | None,
+    action_category: str | None = None,
+    *,
+    ios_private_allowed: bool = False,
 ) -> bool:
     """통화 특별행동 시트에서 항목을 뺄지. 웹·안드로이드는 웹과 똑같이 받는다.
 
     iOS(헤더 없음 포함)만 `hidden_from_client` 규칙(성인·스페셜 제외)을 따른다.
     안드로이드에 성인 등급 행동이 내려가도 소비는 `require_audience_access` 가 막고,
     앱은 `android.store.adult_content` 가 꺼져 있으면 목록에서 뺀다.
+
+    `ios_private_allowed`(`app_config.ios.private_actions_enabled`, 2026-10-21)가 참이면 iOS 도
+    스페셜(private) 분류를 받는다 — 성인 등급은 여전히 뺀다. 값은 `ios_private_actions_enabled`
+    로 읽어 넘긴다(이 함수는 DB 를 열지 않는다).
     """
     if client_gets_special_actions():
         return False
-    return hidden_from_client(audience_rating, action_category)
+    return hidden_from_client(audience_rating, None if ios_private_allowed else action_category)
+
+
+async def ios_private_actions_enabled(db: AsyncSession) -> bool:
+    """iOS 에도 스페셜(private) 특별행동을 보내는가. 행이 없거나 틀리면 꺼짐(오늘의 숨김)."""
+    try:
+        return await app_settings.get(db, app_settings.IOS_PRIVATE_ACTIONS_ENABLED)
+    except app_settings.AppSettingError:
+        return False
 
 
 async def app_hidden_special_action_media_ids(db: AsyncSession, media_ids) -> set[int]:

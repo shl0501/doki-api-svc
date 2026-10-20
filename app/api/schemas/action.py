@@ -32,6 +32,8 @@ class CharacterActionItem(BaseModel):
             # 해외 접속(2026-10-07): 18세 이상 자기 신고 필요 · 이 지역에서는 불가.
             "self_declaration_required",
             "region_restricted",
+            # 2026-10-21: 여자친구 전에는 특별행동이 전부 잠긴다.
+            "girlfriend_required",
         ]
     ] = None
     owned: bool = False
@@ -63,3 +65,7 @@ class CharacterActionListResponse(BaseModel):
     character_id: int
     actions: list[CharacterActionItem]
     count: int
+    #: 이 회원이 이 캐릭터의 여자친구인가(서버 관계 단계).
+    girlfriend: bool = False
+    #: 시트 전체 잠금. 여자친구 전이면 `girlfriend_required` — 앱은 시트를 큰 잠금으로 덮는다.
+    locked_reason: Optional[Literal["girlfriend_required"]] = None
