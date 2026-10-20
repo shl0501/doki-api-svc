@@ -337,8 +337,11 @@ async def test_web_feed_accepts_an_old_cursor(client, db):
     assert len(r.json()["shorts"]) == 5
 
 
-@pytest.mark.parametrize("locale,name", [("en", "Seoyeon Lee"), ("ja", "イ・ソヨン"), ("hi", "ली सोयॉन"), ("es", "Seoyeon Lee")])
-async def test_shorts_localizes_character_name_without_changing_media(client, db, locale, name):
+@pytest.mark.parametrize("locale,name,caption", [
+    ("en", "Seoyeon Lee", "Tonight"), ("ja", "イ・ソヨン", "今夜"),
+    ("hi", "ली सोयॉन", "आज रात"), ("es", "Seoyeon Lee", "Esta noche"),
+])
+async def test_shorts_localizes_character_name_and_caption_without_changing_media(client, db, locale, name, caption):
     await _seed(db)
     db.add(CharacterProfileCard(character_id=1, locale=locale, name=name))
     await db.flush()
@@ -348,7 +351,7 @@ async def test_shorts_localizes_character_name_without_changing_media(client, db
     translated = response.json()["shorts"][0]
     assert translated["character_name"] == name
     assert translated["id"] == original["id"]
-    assert translated["caption"] == original["caption"]
+    assert translated["caption"] == caption
     assert translated["locked"] == original["locked"]
 
 

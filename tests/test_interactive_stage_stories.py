@@ -102,7 +102,7 @@ def test_blank_choice_content_is_rejected(field):
 
 
 @pytest.mark.parametrize('locale, message', [('en', 'Hi, this is Seoyeon :)'), ('hi', 'नमस्ते, मैं सोयोन हूँ।')])
-async def test_requested_locale_gets_its_own_panel_set_and_falls_back_to_korean(client, db, add_call_stage_catalog, locale, message):
+async def test_requested_locale_gets_its_own_panel_set_without_korean_leak(client, db, add_call_stage_catalog, locale, message):
     db.add(Character(id=2, name='이서연', handle='lee-seoyeon'))
     await db.flush()
     await add_call_stage_catalog(2)
@@ -125,8 +125,8 @@ async def test_requested_locale_gets_its_own_panel_set_and_falls_back_to_korean(
     first, second = body['stages'][0]['intro_panels'], body['stages'][1]['intro_panels']
     assert [p['no'] for p in first] == list(range(1, len(stages[0]['panels']) + 1))
     assert first[2]['text'] == message
-    # 번역이 없는 단계는 한국어 벌 그대로다.
-    assert second[2]['text'] == stages[1]['panels'][2]['text']
+    # 번역이 없는 단계는 한국어 패널을 외국어 응답에 노출하지 않는다.
+    assert second == []
 
     assert (await client.get('/api/v1/characters/2', params={'locale': 'fr'})).status_code == 422
 

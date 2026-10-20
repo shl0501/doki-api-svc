@@ -28,6 +28,8 @@ applies_to:
   - "app/services/character/explore.py"
   - "app/services/character/profile_fields.py"
   - "app/api/routes/shorts.py"
+  - "app/api/routes/gallery.py"
+  - "app/services/content_localization.py"
   - "app/services/character/profile_tags.py"
   - "scripts/load_stage_intro_panels.py"
   - "data/character_profile_cards.json"
@@ -66,6 +68,12 @@ verification: "corroborated"
 created_at: "2026-10-04"
 updated_at: "2026-10-20"
 ---
+
+## 2026-10-20 QA Update
+
+해외 언어 QA에서 단계 카드의 `label`·`story`, 게시물·숏츠의 `caption`이 한국어 정본으로 노출되는 문제가 확인되었다. 단계 `label`은 기존 단계명 네 가지의 언어별 문구를 사용하고 `story`는 배포 묶음 `data/approved_stage_stories.json`에 이미 저작된 언어별 `intro_story`를 조회한다. 구형 `intro` 장과 번역 벌이 없는 `intro_panels`는 한국어로 폴백하지 않고 빈 목록을 준다. 번역되지 않은 `story`도 `null`이다. 한국어 요청의 기존 값은 유지한다.
+
+숏츠와 갤러리의 공통 캡션은 출하된 한국어 문구에 대해 `app/services/content_localization.py`의 `ko | en | ja | hi | es` 문구를 응답 시 선택한다. 새 한국어 캡션에 번역이 아직 없으면 해외 언어 응답에서 `null`을 준다. `GET /api/v1/characters/{id}/gallery`에도 선택 `locale` 쿼리를 추가하고, 기존 계정 언어 해석을 기본값으로 쓴다. 이는 아래에 기록된 과거 한국어 폴백·캡션 유지 방침을 해당 필드에 한해 대체한다. 프로필 카드 칸별 폴백은 계속 유지한다.
 
 ## 2026-10-13 Supersession
 

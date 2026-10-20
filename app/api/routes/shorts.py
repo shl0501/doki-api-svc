@@ -7,6 +7,7 @@ from app.api.deps import get_optional_member_id, get_required_member_id
 from app.api.content_locale import resolve_content_locale
 from app.models.member.content_locale import ContentLocale
 from app.services.character.profile_fields import localized_profile_fields
+from app.services.content_localization import localized_caption
 from app.api.schemas.shorts import LikeResponse, ShortsItem, ShortsListResponse
 from app.db.session import get_db
 from app.models.media.access_tier import ContentAccessTier
@@ -99,8 +100,9 @@ async def list_shorts(
     kinds = await shorts_media_types(db, media_ids)
     sizes = await shorts_dimensions(db, media_ids)
     photos = await profile_photo_urls(db, [s.character_id for s in rows])
+    content_locale = await resolve_content_locale(db, locale, member_id)
     profile_fields = await localized_profile_fields(
-        db, [s.character_id for s in rows], await resolve_content_locale(db, locale, member_id)
+        db, [s.character_id for s in rows], content_locale
     )
     shorts_ids = [s.id for s in rows]
     entitled = await member_shorts_entitlements(
@@ -141,7 +143,7 @@ async def list_shorts(
             handle=s.character.handle if s.character else None,
             audience_rating=rating_of(s),
             profile_photo_url=photos.get(s.character_id),
-            caption=s.caption,
+            caption=localized_caption(s.caption, content_locale),
             sound=s.sound,
             media_id=s.media_id,
             media_type=kinds.get(s.media_id, "video"),

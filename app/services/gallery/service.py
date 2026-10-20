@@ -204,7 +204,8 @@ async def media_entries_for_galleries(
 
     타입까지 주는 이유가 있다. 게시글에는 사진과 영상이 섞이는데 URL 만 받으면
     클라이언트가 전부 이미지로 그려서 영상이 빈칸으로 남는다(확장자 추측은
-    CDN 경로 규약에 기대는 것이라 약하다).
+    CDN 경로 규약에 기대는 것이라 약하다). 영상의 large 는 JPEG 미리보기일 수
+    있으므로 재생 주소는 original 만 고른다.
     """
     if not gallery_ids:
         return {}
@@ -219,7 +220,10 @@ async def media_entries_for_galleries(
         .join(
             FileStore,
             (FileStore.media_id == Media.id)
-            & (FileStore.variant_type.in_([LARGE, "original"])),
+            & (
+                ((Media.media_type == "video") & (FileStore.variant_type == "original"))
+                | ((Media.media_type != "video") & (FileStore.variant_type.in_([LARGE, "original"])))
+            ),
         )
         .where(GalleryMedia.gallery_id.in_(gallery_ids))
         .order_by(

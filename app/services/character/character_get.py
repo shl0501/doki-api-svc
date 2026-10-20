@@ -18,6 +18,7 @@ from app.models.member.content_locale import DEFAULT_CONTENT_LOCALE
 from app.services import app_settings, storage
 from app.services.character.media import list_media_links
 from app.services.content_access import app_hidden_media_ids
+from app.services.content_localization import stage_label, stage_story
 
 
 @dataclass
@@ -255,17 +256,17 @@ async def get_character_profile(
              "profile": profile}
         )
     intro_panels: dict[int, list[dict]] = {
-        stage_no: sets.get(locale) or sets.get(DEFAULT_CONTENT_LOCALE) or []
+        stage_no: sets.get(locale) or ([] if locale != DEFAULT_CONTENT_LOCALE else sets.get(DEFAULT_CONTENT_LOCALE) or [])
         for stage_no, sets in panels_by_locale.items()
     }
 
     stage_options = [
         {
             "index": n,
-            "label": labels.get(n, ("MISSION", None, None))[1] or f"{n}단계",
+            "label": stage_label(labels.get(n, ("MISSION", None, None))[1], n, locale),
             "mode": labels.get(n, ("MISSION", "", None))[0],
-            "story": labels.get(n, ("MISSION", "", None))[2],
-            "intro": intro_pages.get(n, []),
+            "story": stage_story(character.handle, n, locale, labels.get(n, ("MISSION", "", None))[2]),
+            "intro": intro_pages.get(n, []) if locale == DEFAULT_CONTENT_LOCALE else [],
             "intro_panels": intro_panels.get(n, []),
         }
         for n in available_stages

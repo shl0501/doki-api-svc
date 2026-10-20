@@ -4,12 +4,15 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_optional_member_id, get_required_member_id
+from app.api.content_locale import resolve_content_locale
 from app.api.schemas.gallery import GalleryItem, GalleryListResponse, LikeResponse
 from app.db.session import get_db
 from app.models.media.access_tier import ContentAccessTier
+from app.models.member.content_locale import ContentLocale
 from app.services.client_platform import client_is_web
 from app.services.pricing import viewer_pays_nothing
 from app.services.common.cursor import decode_cursor
+from app.services.content_localization import localized_caption
 from app.services.gallery import (
     exclusive_shorts_for_galleries,
     get_galleries,
@@ -43,6 +46,7 @@ async def list_gallery(
     character_id: int,
     cursor: str | None = None,
     limit: Annotated[int, Query(ge=1, le=50)] = 20,
+    locale: ContentLocale | None = Query(default=None, description="Authored content locale; defaults to the account language"),
     db: AsyncSession = Depends(get_db),
     member_id: int | None = Depends(get_optional_member_id),
 ):
@@ -57,6 +61,7 @@ async def list_gallery(
         limit=limit,
         adult=viewer_lists_adult(),
     )
+    content_locale = await resolve_content_locale(db, locale, member_id)
     # 앱에서 숨긴 파일이 하나라도 든 글은 앱 응답에서 뺀다(웹은 그대로). 다음 장 커서는
     # 거르기 전 줄로 이미 정해져 있어 건너뛰는 글은 없다.
     hidden = await app_hidden_media_ids(db, [m for g in rows for m in media_ids_in_order(g)])
@@ -108,7 +113,7 @@ async def list_gallery(
         items.append(
             GalleryItem(
                 id=g.id,
-                caption=g.caption,
+                caption=localized_caption(g.caption, content_locale),
                 media_ids=media_ids_in_order(g),
                 media_urls=(
                     []

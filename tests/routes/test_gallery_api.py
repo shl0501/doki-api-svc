@@ -36,6 +36,17 @@ async def test_gallery_lists_posts_with_photos(client, db):
     assert item["unlock_cost"] is None
 
 
+async def test_gallery_caption_follows_requested_locale(client, db):
+    await _seed(db)
+    gallery = await db.get(Gallery, 50)
+    gallery.caption = "창가에서"
+    await db.flush()
+
+    hindi = (await client.get("/api/v1/characters/1/gallery", params={"locale": "hi"})).json()["items"][0]
+    assert hindi["caption"] == "खिड़की के पास"
+    assert (await client.get("/api/v1/characters/1/gallery")).json()["items"][0]["caption"] == "창가에서"
+
+
 async def test_paid_gallery_exposes_lock_metadata_without_hiding_photos(client, db):
     await _seed(db)
     row = await db.get(Gallery, 50)
@@ -178,6 +189,18 @@ async def test_a_girlfriend_who_bought_the_short_sees_the_post(client, db):
     assert item["locked"] is False
     assert len(item["media_urls"]) == 1
     assert item["visibility"] == "girlfriend"
+
+
+async def test_bought_video_uses_original_even_when_large_preview_exists(client, db):
+    from app.models.media.file_store import FileStore
+
+    await _seed_exclusive(db, stage=3, entitled=True)
+    db.add(FileStore(media_id=7, variant_type="large", key="c/1/gallery/v7/large.jpg", size_byte=1))
+    await db.flush()
+
+    item = _post((await client.get("/api/v1/characters/1/gallery", headers=_auth(1))).json(), 60)
+    assert item["media_types"] == ["video"]
+    assert "original.mp4" in item["media_urls"][0]
 
 
 async def test_exclusive_post_stays_locked_for_guests(client, db):

@@ -84,6 +84,9 @@ async def test_deploy_intros_serve_all_twenty_one_hindi_sets_with_original_media
         assert len(hi["stages"]) == 3
         for original, translated in zip(ko["stages"], hi["stages"], strict=True):
             assert translated["index"] == original["index"]
+            _assert_hindi(translated["label"])
+            _assert_hindi(translated["story"])
+            assert translated["intro"] == []
             for source, panel in zip(original["intro_panels"], translated["intro_panels"], strict=True):
                 assert (panel["no"], panel["type"], panel["image"]) == (source["no"], source["type"], source["image"])
                 _assert_hindi(panel["text"])
@@ -100,3 +103,15 @@ async def test_deploy_intros_serve_all_twenty_one_hindi_sets_with_original_media
                 if panel["type"] == "ARRIVAL":
                     _assert_hindi(panel["label"])
                     _assert_hindi(panel["action_text"])
+
+
+async def test_missing_foreign_stage_copy_does_not_expose_korean(client, db, add_call_stage_catalog):
+    db.add(Character(id=250, handle="jung-daon", name="정다온", is_active=True))
+    await db.flush()
+    await add_call_stage_catalog(250, stages=((1, "relationship", "알아가는 중"),))
+
+    stage = (await client.get("/api/v1/characters/250", params={"locale": "hi"})).json()["stages"][0]
+    _assert_hindi(stage["label"])
+    assert stage["story"] is None
+    assert stage["intro"] == []
+    assert stage["intro_panels"] == []
