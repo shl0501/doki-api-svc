@@ -341,7 +341,10 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     # 통화 크레딧·가입 보너스·private 특별행동 가격(2026-10-21)이 head 를 이어 받는다.
     call_credit_billing = _migration("147_call_credit_billing.py")
     assert call_credit_billing["down_revision"] == four_action_tab_labels["revision"]
-    assert _heads() == [call_credit_billing["revision"]]
+    # 채팅방 메시지 가격(2026-10-21)이 head 를 이어 받는다.
+    chat_message_credit = _migration("148_chat_message_credit.py")
+    assert chat_message_credit["down_revision"] == call_credit_billing["revision"]
+    assert _heads() == [chat_message_credit["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

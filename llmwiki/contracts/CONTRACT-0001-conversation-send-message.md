@@ -25,6 +25,8 @@ source_refs:
     path: "llmwiki/raw/2026-10-09-turn-observation.md"
   - kind: "test"
     path: "tests/routes/test_conversations_send.py"
+  - kind: "raw"
+    path: "llmwiki/raw/2026-10-21-chat-message-credit.md"
 related_docs:
   - "../decisions/ADR-0020-conversation-progression-ownership.md"
   - "../decisions/ADR-0008-character-chat-port.md"
@@ -33,7 +35,7 @@ related_docs:
   - "CONTRACT-0005-turn-observation.md"
 verification: "corroborated"
 created_at: "2026-07-15"
-updated_at: "2026-10-09"
+updated_at: "2026-10-21"
 review_after: "2027-01-15"
 ---
 # Contract
@@ -119,6 +121,11 @@ review_after: "2027-01-15"
   `DEBUG=false`면 401 + `WWW-Authenticate: Bearer`.
 - 에러: 404(캐릭터), 422(검증), 409 `CHAT_STREAM_NOT_AVAILABLE`(채팅을 열지 않은 캐릭터),
   502 `CHAT_DELEGATION_UNAVAILABLE`(chat-svc에 턴을 맡기지 못함 — 이때 이력 0행 보장, 재시도 안전).
+- 크레딧(2026-10-21, migration 148): 걸려 있는 통화가 없으면(채팅방) 위임 전에 메시지 값
+  `price.chat_message_cost` 를 받는다(키 `chat-message:req:{request_id}`). 모자라면
+  `402 {"code": "INSUFFICIENT_CREDIT", "message", "required", "available"}` 이고 이력 0행이다.
+  위임이 실패하면(502 등) 받은 값을 돌려준다. 통화 안의 턴·게스트·해외 무료·가격 0 은 받지 않는다.
+  규칙은 [Credit Commerce Domain](../domains/credit-commerce.md)의 Chat Message Credit 이다.
 
 ## Unstable Or Internal Details
 

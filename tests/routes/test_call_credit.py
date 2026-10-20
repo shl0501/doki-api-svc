@@ -190,6 +190,48 @@ async def test_resuming_a_stage_call_is_free(client, db):
     assert await _calls(db) == 1
 
 
+async def test_every_stage_retry_is_charged_again(client, db):
+    """실패·포기 뒤 다시 도전하면 새 통화 행이 생기고 매번 도전 값을 받는다. 무료는 이어하기뿐이다."""
+    await _seed(db, stage=0, credits=100)
+    await _prices(db)
+
+    first = await _start(client)
+    assert first.status_code == 201
+    # 포기(뒤로가기)한 판 → 재도전.
+    abandoned = await client.post(f"/api/v1/calls/{first.json()['call_id']}/abandon", headers=_auth())
+    assert abandoned.status_code == 204
+    second = await _start(client)
+    assert second.status_code == 201
+    assert second.json()["call_id"] != first.json()["call_id"]
+    assert second.json()["resumed"] is False
+
+    # 판정에서 실패한 판(정산이 끝나 닫힘) → 재도전.
+    failed = await db.get(VideoChatting, second.json()["call_id"])
+    failed.status = "ended"
+    failed.mission_cleared = False
+    failed.ended_at = datetime.now(timezone.utc)
+    await db.commit()
+    third = await _start(client)
+    assert third.status_code == 201
+    assert third.json()["call_id"] not in {first.json()["call_id"], second.json()["call_id"]}
+
+    assert await _balance(db) == 10
+    keys = list(
+        await db.scalars(
+            select(CreditHistory.idempotency_key)
+            .where(CreditHistory.change_amount < 0)
+            .order_by(CreditHistory.id)
+        )
+    )
+    assert keys == [f"call:{r.json()['call_id']}:start" for r in (first, second, third)]
+
+    # 잔액이 모자라면 재도전도 402 이고 통화가 생기지 않는다.
+    await client.post(f"/api/v1/calls/{third.json()['call_id']}/abandon", headers=_auth())
+    rejected = await _start(client)
+    assert rejected.status_code == 402
+    assert await _calls(db) == 3
+
+
 async def test_guest_stage_start_is_not_charged(client, db):
     await _seed(db, stage=0, status="guest")
     await _prices(db)

@@ -21,7 +21,7 @@ source_refs:
     path: "llmwiki/raw/2026-07-09-backend2-reconstruction-and-phase-a.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-10-13"
+updated_at: "2026-10-21"
 ---
 # LLMWiki Maintenance Log
 
@@ -29,6 +29,11 @@ updated_at: "2026-10-13"
 
 - [Apple 인앱결제 준비 기록](raw/2026-10-09-apple-iap-readiness.md)에 근거해 구매 전 서버 상태 확인과 회원별 appAccountToken을 추가했다.
 - Apple 인앱으로 산 크레딧은 만료되지 않게 하고, 판매 중지 뒤에도 이미 지급한 거래는 재확인할 수 있게 했다. 기존 지급 데이터 점검은 별도 운영 작업이다.
+
+## 2026-10-21 — Chat Message Credit
+
+- [대표 지시 원문](raw/2026-10-21-chat-message-credit.md)을 남기고 [Credit Commerce Domain](domains/credit-commerce.md)에 Chat Message Credit 절과 재도전 과금 확인을, [CONTRACT-0001](contracts/CONTRACT-0001-conversation-send-message.md)에 402·환불 규칙을 더했다.
+- 서버 코드는 `app/services/credit/chat_billing.py`, migration 148(`price.chat_message_cost`). 배포·DB 적용은 하지 않았다.
 
 ## 2026-10-13 — Unified Locale Final Local Verification
 
