@@ -68,6 +68,9 @@ TEST_VALUES: dict[str, str] = {
     "price.call_retry_cost": "30",
     "price.girlfriend_call_per_minute": "0",
     "promo.signup_bonus_credits": "0",
+    # 마이그레이션 148 은 10 으로 넣는다. 채팅 테스트가 잔액 없이 돌도록 스위트는 끈다 —
+    # 과금 테스트(`test_chat_message_credit.py`)가 켜고 본다.
+    "price.chat_message_cost": "0",
     "price.private_action_cost": "10",
     "ios.private_actions_enabled": "false",
     # 마이그레이션 147 과 같은 값.

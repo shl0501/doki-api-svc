@@ -21,7 +21,10 @@ applies_to:
   - "app/services/credit/call_billing.py"
   - "app/services/credit/signup_bonus.py"
   - "app/services/credit/attendance.py"
+  - "app/services/credit/chat_billing.py"
   - "app/api/routes/conversations.py"
+  - "app/api/routes/conversation_stream.py"
+  - "app/services/character_chat/service.py"
 source_refs:
   - kind: "raw"
     path: "llmwiki/raw/2026-09-18-credit-commerce-and-free-credit.md"
@@ -37,6 +40,8 @@ source_refs:
     path: "llmwiki/raw/2026-10-07-overseas-free.md"
   - kind: "raw"
     path: "llmwiki/raw/2026-10-21-call-credit-billing.md"
+  - kind: "raw"
+    path: "llmwiki/raw/2026-10-21-chat-message-credit.md"
 related_docs:
   - "../decisions/ADR-0022-credit-commerce.md"
   - "../decisions/ADR-0031-store-in-app-purchase.md"
@@ -188,6 +193,30 @@ migration 100 은 상품 네 줄(id 101~104), 꺼진 스위치, 보너스 수량
   tick 의 `{billed_until, billed_minutes, per_minute, credit_balance}`. 부족은
   `402 {"code": "INSUFFICIENT_CREDIT", "message", "required", "available"}`.
 - 원장에는 `transaction_type` `사용`, `reference_type` `video_chatting`, `reference_id` 통화 id 로 남는다.
+
+- 재도전: 실패(`/end` 판정 실패)·포기(`/abandon`)·run 종료로 닫힌 판 뒤의 `POST .../calls` 는 언제나 새 통화
+  행이고 매번 도전 값을 받는다. 통화 행이 `active` 로 되돌아가는 경로는 없다. 무료는 살아 있는 `active` 통화로
+  돌아가는 이어하기뿐이다(`tests/routes/test_call_credit.py::test_every_stage_retry_is_charged_again`).
+
+## Chat Message Credit
+
+2026-10-21 부터 채팅방(통화 밖 글 채팅) 메시지 한 개에 `price.chat_message_cost`(공개, migration 148 이 10 으로
+넣는다)를 받는다(`app/services/credit/chat_billing.py`). 0 이거나 행이 없거나 값이 틀리면 받지 않는다.
+
+- 채팅방인지는 "걸려 있는 `active` 통화가 없는 사용자 메시지" 로 가른다. 통화 밖 글 채팅은 여자친구에게만 열리는
+  기능이고(ADR-0015) 클라이언트도 그렇게 막지만, 서버에는 글 채팅의 단계 게이트가 없다(ADR-0020). 과금도 단계를 묻지 않는다 — API 를 직접 부르면 단계와 무관하게
+  글 채팅이 되므로 단계로 거르면 그 길이 공짜가 된다.
+- 통화 안의 턴은 받지 않는다(분 과금이 받는다). 오프닝(`opening:stream`)도 사용자가 보낸 것이 아니라 받지 않는다.
+- 게스트와 해외 무료(`viewer_pays_nothing()`)는 내지 않는다. 웹은 통화 밖 글 채팅이 `403 TEXT_CHAT_DISABLED` 로
+  먼저 막혀 이 과금에 닿지 않는다.
+- `messages:stream`: 턴을 원장(`chat_stream_turn`)에 새로 넣는 트랜잭션에서 받는다(키 `chat-message:{turn_id}`).
+  모자라면 롤백해 턴이 남지 않고 생성도 시작하지 않는다. 같은 `client_message_id` 재시도는 같은 턴이라 다시 받지 않는다.
+  생성 전에 턴을 지우는 실패(run 확보 실패, 오래된 미바인딩 턴 회수)는 같은 트랜잭션에서 돌려준다(키
+  `chat-message:{turn_id}:refund`, 원래 lot 으로, 그 사이 만료된 몫은 되살리지 않는다).
+- 옛 `POST /conversations/{ref}/messages`: 위임 전에 받는다(키 `chat-message:req:{request_id}`). 위임이 실패하면 돌려준다.
+- 생성이 시작된 뒤의 실패(chat-svc 생성 실패, upstream 연결 실패)는 돌려주지 않는다. 같은 턴의 재시도는 다시 받지 않는다.
+- 원장에는 `transaction_type` `사용`·`환불`, `reference_type` `chat_message` 로 남는다. 부족은
+  `402 {"code": "INSUFFICIENT_CREDIT", "message", "required", "available"}`.
 
 ## Signup Bonus
 

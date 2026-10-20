@@ -13,6 +13,7 @@ commit은 라우트 책임 (기존 conversations 관례).
 
 import logging
 import time
+import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -31,6 +32,9 @@ from app.services.character.photo_plan import PHOTO_MESSAGE_TYPE, plan_photo
 from app.services.conversation.last_chatting import advance_last_chatting
 from app.services.observability import events
 from app.services import web_free
+from app.services.credit import InsufficientCredit, chat_billing
+from app.services.credit.call_billing import insufficient_credit_error
+from app.services.observability.request_context import current_request_id
 from app.services.character import chat_svc, relationship
 from app.services.character.voice_lookup import VoiceLanguageUnavailable
 from app.services.tts import synthesize_reply
@@ -147,7 +151,60 @@ async def send_message(
         )
     except web_free.WebDailyLimitError as exc:
         raise exc.http_error() from None
+    # 채팅방(통화 밖) 메시지 값은 위임 전에 받는다(`services.credit.chat_billing`). 모자라면
+    # 402 이고 아무것도 남지 않는다. 위임이 실패하면 아래에서 돌려준다.
+    charge_key: str | None = None
+    if admitted_call_id is None:
+        charge_key = chat_billing.request_key(current_request_id() or uuid.uuid4().hex)
+        try:
+            if not await chat_billing.charge_message(db, member_id=member_id, key=charge_key):
+                charge_key = None
+        except InsufficientCredit as exc:
+            await db.rollback()
+            raise insufficient_credit_error(exc) from None
     await db.commit()
+    try:
+        return await _delegate_turn(
+            db,
+            member_id=member_id,
+            character=character,
+            room=room,
+            admitted_call_id=admitted_call_id,
+            message=message,
+            tts_client_id=tts_client_id,
+            observation=observation,
+            has_voice_channel=has_voice_channel,
+            request_received_at=request_received_at,
+            relationship_stage=relationship_stage,
+        )
+    except BaseException:
+        if charge_key is not None:
+            # 답을 만들지 못했다 — 받은 메시지 값을 돌려준다. 돌려주기가 실패해도 원래 오류를 낸다.
+            try:
+                await db.rollback()
+                await chat_billing.refund_message(db, member_id=member_id, key=charge_key)
+                await db.commit()
+            except Exception:  # noqa: BLE001
+                logger.exception("chat message refund failed key=%s", charge_key)
+        raise
+
+
+async def _delegate_turn(
+    db: AsyncSession,
+    *,
+    member_id: int,
+    character: Character,
+    room: ChattingRoom,
+    admitted_call_id: int | None,
+    message: str,
+    tts_client_id: str | None,
+    observation: dict[str, Any] | None,
+    has_voice_channel: bool,
+    request_received_at: datetime,
+    relationship_stage: int,
+) -> SendMessageResult:
+    """run 확보 → chat-svc 위임 → 이력 저장. 실패는 그대로 올라간다(부른 쪽이 메시지 값을 돌려준다)."""
+    from app.services.conversation import finalization
     try:
         if admitted_call_id is not None:
             run_id = await chat_svc.ensure_run_for_call(
