@@ -1,6 +1,6 @@
-"""앱(웹이 아닌 요청)에는 media.app_hidden 파일을 보내지 않는다 — App Store 1.1.4 연장 심사.
+"""iOS(헤더 없음 포함)에는 media.app_hidden 파일을 보내지 않는다 — App Store 1.1.4 연장 심사.
 
-성인 등급과 다른 축이다. 웹은 누구에게나 그대로 받는다(인증 요구 없음). 같은 표시 하나로
+성인 등급과 다른 축이다. 웹·안드로이드는 누구에게나 그대로 받는다(인증 요구 없음). 같은 표시 하나로
 단계 사진·단계 영상·만남 전 이야기·갤러리·숏츠·행동에서 함께 빠진다.
 """
 
@@ -18,7 +18,9 @@ from app.models.shorts.shorts import Shorts
 from tests.routes.test_public_character_assets import _seed_action
 
 WEB = {"X-Client-Platform": "web"}
-APP_HEADERS = ({}, {"X-Client-Platform": "ios"}, {"X-Client-Platform": "android"})
+APP_HEADERS = ({}, {"X-Client-Platform": "ios"})
+#: 숨김 파일을 그대로 받는 쪽 — 웹과 안드로이드(헤더 없는 구버전은 OkHttp User-Agent).
+FULL_HEADERS = (WEB, {"X-Client-Platform": "android"}, {"User-Agent": "okhttp/4.12.0"})
 
 
 async def _media(db, key: str, *, hidden: bool = False, media_type: str = "image") -> int:
@@ -36,7 +38,7 @@ async def _stage_slot(db, cid: int, stage_id: int, usage: str, key: str, *, hidd
     await db.flush()
 
 
-async def test_profile_drops_hidden_stage_media_and_photo_panels_for_app_only(client, db, add_call_stage_catalog):
+async def test_profile_drops_hidden_stage_media_and_photo_panels_for_ios_only(client, db, add_call_stage_catalog):
     db.add(Character(id=1, name="Seoyeon", handle="seoyeon"))
     await db.flush()
     await add_call_stage_catalog(1, stages=((1, "relationship", "알아가는 중"), (2, "relationship", "썸타는 중")))
@@ -67,14 +69,15 @@ async def test_profile_drops_hidden_stage_media_and_photo_panels_for_app_only(cl
         # 사진 칸째 빠진다 — 빈 칸(이미지 null)으로 남기지 않는다.
         assert [p["no"] for p in stage2["intro_panels"]] == [1, 3]
 
-    web = (await client.get("/api/v1/characters/1", headers=WEB)).json()
-    assert web["stage_photo_urls"]["2"].endswith("badphoto/original.png")
-    assert web["stage_success_urls"]["2"].endswith("badsuccess/original.mp4")
-    stage2 = next(s for s in web["stages"] if s["index"] == 2)
-    assert [p["no"] for p in stage2["intro_panels"]] == [1, 2, 3]
+    for headers in FULL_HEADERS:
+        web = (await client.get("/api/v1/characters/1", headers=headers)).json()
+        assert web["stage_photo_urls"]["2"].endswith("badphoto/original.png"), headers
+        assert web["stage_success_urls"]["2"].endswith("badsuccess/original.mp4")
+        stage2 = next(s for s in web["stages"] if s["index"] == 2)
+        assert [p["no"] for p in stage2["intro_panels"]] == [1, 2, 3]
 
 
-async def test_gallery_and_shorts_drop_items_with_hidden_files_for_app_only(client, db):
+async def test_gallery_and_shorts_drop_items_with_hidden_files_for_ios_only(client, db):
     db.add(Character(id=1, name="Jian", is_active=True))
     await db.flush()
     ok = await _media(db, "api-svc/protected/characters/1/okpost/original.mp4", media_type="video")
@@ -93,10 +96,11 @@ async def test_gallery_and_shorts_drop_items_with_hidden_files_for_app_only(clie
         shorts = (await client.get("/api/v1/shorts", headers=headers)).json()
         assert [s["id"] for s in shorts["shorts"]] == [20], headers
 
-    gallery = (await client.get("/api/v1/characters/1/gallery", headers=WEB)).json()
-    assert sorted(g["id"] for g in gallery["items"]) == [10, 11]
-    shorts = (await client.get("/api/v1/shorts?character_id=1", headers=WEB)).json()
-    assert sorted(s["id"] for s in shorts["shorts"]) == [20, 21]
+    for headers in FULL_HEADERS:
+        gallery = (await client.get("/api/v1/characters/1/gallery", headers=headers)).json()
+        assert sorted(g["id"] for g in gallery["items"]) == [10, 11], headers
+        shorts = (await client.get("/api/v1/shorts?character_id=1", headers=headers)).json()
+        assert sorted(s["id"] for s in shorts["shorts"]) == [20, 21], headers
 
 
 async def test_actions_drop_hidden_files_for_ios_only(client, db):
@@ -121,7 +125,7 @@ async def test_actions_drop_hidden_files_for_ios_only(client, db):
         assert "뽀뽀" in [a["label"] for a in sheet["actions"]], headers
 
 
-async def test_stage_result_video_skips_hidden_file_for_app_only(db):
+async def test_stage_result_video_skips_hidden_file_for_ios_only(db):
     from app.services.character.media import stage_result_video_url
     from app.services.client_platform import set_client_platform
 
@@ -133,9 +137,10 @@ async def test_stage_result_video_skips_hidden_file_for_app_only(db):
 
     set_client_platform("")
     assert await stage_result_video_url(db, 1, stage=2, cleared=True) is None
-    set_client_platform("web")
     try:
-        assert (await stage_result_video_url(db, 1, stage=2, cleared=True)).endswith("badsuccess/original.mp4")
+        for platform in ("web", "android"):
+            set_client_platform(platform)
+            assert (await stage_result_video_url(db, 1, stage=2, cleared=True)).endswith("badsuccess/original.mp4")
     finally:
         set_client_platform("")
 
