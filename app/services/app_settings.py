@@ -181,6 +181,14 @@ SIGNUP_BONUS_CREDITS = AppSetting(
     is_public=True,
     description="소셜 가입으로 새 회원이 생길 때 주는 무상 크레딧. 0 이면 주지 않는다",
 )
+#: 채팅방(통화 밖 글 채팅) 메시지 한 개의 가격(2026-10-21, 마이그레이션 148). 행이 없거나 틀리면
+#: 0(꺼짐)으로 읽는다(`services.credit.chat_billing`) — 통화 가격들과 같은 규칙이다.
+CHAT_MESSAGE_COST = AppSetting(
+    "price.chat_message_cost",
+    _integer(minimum=0),
+    is_public=True,
+    description="채팅방(통화 밖 글 채팅)에서 보내는 메시지 한 개의 크레딧 가격. 0 이면 받지 않는다",
+)
 #: private 는 파는 값이라 0 을 받지 않는다. 행이 없으면 팔지 않는다(`price.call_action_cost` 와 같다).
 PRIVATE_ACTION_COST = AppSetting(
     "price.private_action_cost",
@@ -584,6 +592,7 @@ ALL_SETTINGS: tuple[AppSetting, ...] = (
     CALL_RETRY_COST,
     GIRLFRIEND_CALL_PER_MINUTE,
     SIGNUP_BONUS_CREDITS,
+    CHAT_MESSAGE_COST,
     PRIVATE_ACTION_COST,
     IOS_PRIVATE_ACTIONS_ENABLED,
     ATTENDANCE_ENABLED,

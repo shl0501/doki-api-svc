@@ -71,7 +71,7 @@ from app.services.chat_stream.upstream import (
 )
 from app.services import web_free
 from app.services.credit import InsufficientCredit
-from app.services.credit import call_billing
+from app.services.credit import call_billing, chat_billing
 from app.services.client_platform import client_is_web
 from app.services.conversation import finalization
 from app.services.observability.request_context import current_request_id
@@ -350,6 +350,18 @@ async def _admit_turn_tx(
         if retry_submitted:
             assert turn.chat_svc_run_id is not None
             await finalization.request_turn_recovery(db, turn=turn)
+        if result.created and turn.video_chatting_id is None:
+            # 채팅방 메시지 값(`services.credit.chat_billing`). 턴을 새로 넣는 이 트랜잭션에서
+            # 받는다 — 모자라면 롤백해 턴도 남지 않고 생성도 시작하지 않는다. 같은
+            # client_message_id 의 재시도는 같은 턴이라(created=False) 다시 받지 않는다.
+            # 통화 안의 턴은 분 과금(`call_billing`)이 받는다.
+            try:
+                await chat_billing.charge_message(
+                    db, member_id=member_id, key=chat_billing.stream_key(turn.id)
+                )
+            except InsufficientCredit as exc:
+                await db.rollback()
+                raise call_billing.insufficient_credit_error(exc) from None
         await db.commit()
         return _turn_binding(turn, created=result.created)
 
@@ -461,6 +473,10 @@ async def _delete_unbound_turn(
         deleted = await ChatStreamLedger.delete_unbound(
             db, turn_id=turn_id, updated_before=updated_before
         )
+        if deleted:
+            # 생성에 들어가기 전에 버린 턴이다. 채팅방 메시지 값을 받았으면 같은 트랜잭션에서
+            # 돌려준다 — 답을 못 받았는데 값만 나가면 안 된다. 받은 적 없으면 아무것도 안 한다.
+            await chat_billing.refund_message(db, key=chat_billing.stream_key(turn_id))
         await db.commit()
         return deleted
 
