@@ -234,7 +234,7 @@ def test_publish_writes_frozen_files_and_is_idempotent(tmp_path: Path):
             jurisdiction=item.jurisdiction,
         )
     assert docs[("privacy", 1, "ko-KR", "KR")] == _legacy_privacy(retired_at=effective_at)
-    assert b"\r" not in (out / "terms_of_service.v5.md").read_bytes()
+    assert b"\r" not in (out / "terms_of_service.v6.md").read_bytes()
 
     # 같은 입력으로 다시 돌리면 아무것도 바뀌지 않는다.
     assert publish_legal_v2.publish(out, settings=settings, effective_at=effective_at, dry_run=False) == (0, 40)
@@ -353,9 +353,15 @@ def test_processor_list_follows_the_declared_list_only(builder):
 def test_changed_documents_carry_a_new_version_and_require_reconsent(builder):
     documents = {item.doc_key: item for item in builder(_settings(), date(2026, 10, 1))}
 
-    # 2026-10-16: 가입 기준을 만 16세로 바꾸고 필수 동의를 다시 받는다.
-    assert (documents["terms_of_service"].version, documents["terms_of_service"].consent_version) == (5, 5)
-    assert (documents["privacy_policy"].version, documents["privacy_policy"].consent_version) == (4, 5)
+    # 한국어 문서는 2026-10-20에 연령 숫자 노출 문구를 개정했다.
+    if builder is build_documents:
+        assert (documents["terms_of_service"].version, documents["terms_of_service"].consent_version) == (6, 6)
+        assert (documents["privacy_policy"].version, documents["privacy_policy"].consent_version) == (5, 6)
+        assert "만 19세" not in documents["terms_of_service"].body
+        assert "만 19세" not in documents["privacy_policy"].body
+    else:
+        assert (documents["terms_of_service"].version, documents["terms_of_service"].consent_version) == (5, 5)
+        assert (documents["privacy_policy"].version, documents["privacy_policy"].consent_version) == (4, 5)
     # 같은 날 KG이니시스 요청으로 "환불은 결제한 수단으로만"을 넣고(결제약관 v4) 결제 개인정보
     # 동의의 계좌 환불·정기결제 항목을 지웠다(v3). 이어 정기결제 조항을 통째로 지웠다(결제약관 v5).
     # 필수 문서가 아니라 재동의는 없다.
