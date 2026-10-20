@@ -309,6 +309,10 @@ a { color: var(--accent); }
     <tr><td><span class="badge m-get">GET</span></td><td><code>/api/v1/credits/packages</code></td><td>충전 패키지 목록</td><td>설정</td><td><span class="status s-new">신규</span></td></tr>
     <tr><td><span class="badge m-post">POST</span></td><td><code>/api/v1/credits/purchase</code></td><td>충전 (IAP 영수증 검증)</td><td>설정</td><td><span class="status s-new">신규</span></td></tr>
     <tr><td><span class="badge m-get">GET</span></td><td><code>/api/v1/members/me/payments</code></td><td>결제·사용 내역</td><td>설정 &gt; 결제 내역</td><td><span class="status s-new">신규</span></td></tr>
+    <tr class="domain-row"><td colspan="5">본인인증 Identity (KCP)</td></tr>
+    <tr><td><span class="badge m-get">GET</span></td><td><code>/api/v1/identity/me</code></td><td>본인인증 상태·성인 여부·<code>adult_gate</code></td><td>MY, 성인 잠금</td><td><span class="status s-done">연동됨</span></td></tr>
+    <tr><td><span class="badge m-post">POST</span></td><td><code>/api/v1/identity/verify</code></td><td>Body <code>{"identity_verification_id"}</code> — 서버가 포트원에 결과를 물어 회원에게 붙인다</td><td>MY, 성인 잠금</td><td><span class="status s-done">연동됨</span></td></tr>
+    <tr><td><span class="badge m-get">GET</span></td><td><code>/api/v1/identity/app-verify</code></td><td>앱 WebView 용 KCP 본인인증 HTML(토큰 없음). 동의 체크 → <code>/app-verify/consent?identityVerificationId=</code>(앱이 가로채 <code>POST /members/me/consent/actions</code>) → <code>?start=&lt;id&gt;</code> 로 인증창 → <code>/app-verify/done?identityVerificationId=&amp;code=</code>(앱이 가로채 <code>POST /identity/verify</code>). 채널 미설정이면 503 안내</td><td>iOS·Android 본인인증</td><td><span class="status s-new">신규</span></td></tr>
   </tbody>
 </table>
 </div>

@@ -23,6 +23,7 @@ from app.api.routes import (
     moderation,
     checkout,
     identity,
+    identity_app,
     payments,
     products,
     clip_usage,
@@ -50,6 +51,7 @@ api_router.include_router(system.router)
 api_router.include_router(push.router)
 api_router.include_router(morning_call.router)
 api_router.include_router(identity.router)
+api_router.include_router(identity_app.router)
 # PG 심사용 결제 페이지. 라우터는 늘 달아 두고, 꺼져 있으면 핸들러가 404 를 낸다.
 # 여닫는 스위치(PORTONE_CHECKOUT_DEMO_ENABLED)는 프로세스가 뜰 때 한 번 읽히므로
 # 바꾸려면 재기동해야 한다.

@@ -25,6 +25,11 @@ updated_at: "2026-10-21"
 ---
 # LLMWiki Maintenance Log
 
+## 2026-10-21 — In-app Identity Verification
+
+- [대표 지시 원문](raw/2026-10-21-in-app-identity-verification.md)을 남기고 [ADR-0021](decisions/ADR-0021-portone-payment-integration.md)에 앱 WebView 본인인증 절을 더했다.
+- 서버 코드는 `app/api/routes/identity_app.py`(토큰 없는 HTML 페이지와 앱이 가로채는 두 주소). 배포·DB 적용은 하지 않았다.
+
 ## 2026-10-21 — Chat Message Credit
 
 - [대표 지시 원문](raw/2026-10-21-chat-message-credit.md)을 남기고 [Credit Commerce Domain](domains/credit-commerce.md)에 Chat Message Credit 절과 재도전 과금 확인을, [CONTRACT-0001](contracts/CONTRACT-0001-conversation-send-message.md)에 402·환불 규칙을 더했다.
