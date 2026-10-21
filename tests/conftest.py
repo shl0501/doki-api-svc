@@ -20,7 +20,7 @@ os.environ["DEBUG"] = "true"
 
 import pytest
 import pytest_asyncio
-from sqlalchemy import BigInteger
+from sqlalchemy import BigInteger, event
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.ext.compiler import compiles
 
@@ -114,6 +114,38 @@ def reset_app_settings_cache():
     app_settings.invalidate()
 
 
+# 표 이름 집합 → create_all 이 실제로 낸 DDL 스크립트.
+# create_all 은 표마다 존재 확인을 하고 DDL 220개를 aiosqlite 스레드로 하나씩 넘겨 시험 하나에
+# 0.25초가 든다. 같은 DDL 을 executescript 로 한 번에 넘기면 0.02초다. 모델이 늦게 등록돼
+# 표 집합이 달라지면 다시 기록하므로 시험이 받는 스키마는 create_all 과 같다.
+_SCHEMA_SCRIPTS: dict[frozenset[str], str] = {}
+
+
+async def _create_schema(engine) -> None:
+    tables = frozenset(Base.metadata.tables)
+    script = _SCHEMA_SCRIPTS.get(tables)
+    if script is not None:
+        async with engine.connect() as conn:
+            raw = await conn.get_raw_connection()
+            await raw.driver_connection.executescript(script)
+        return
+
+    statements: list[str] = []
+
+    def record(conn, cursor, statement, parameters, context, executemany):  # noqa: ANN001, ANN202
+        assert not parameters, f"DDL 에 바인드 값이 있어 스크립트로 재생할 수 없다: {statement}"
+        statements.append(statement)
+
+    event.listen(engine.sync_engine, "before_cursor_execute", record)
+    try:
+        async with engine.begin() as conn:
+            # 새 DB 라 존재 확인이 필요 없다.
+            await conn.run_sync(Base.metadata.create_all, checkfirst=False)
+    finally:
+        event.remove(engine.sync_engine, "before_cursor_execute", record)
+    _SCHEMA_SCRIPTS[tables] = "".join(f"{statement};\n" for statement in statements)
+
+
 @pytest_asyncio.fixture
 async def db_session_factory(request, tmp_path):
     # Real background runners need independent transactions; SQLite StaticPool
@@ -121,8 +153,7 @@ async def db_session_factory(request, tmp_path):
     url = (f"sqlite+aiosqlite:///{tmp_path / 'finalization.db'}"
            if "finalization_runtime" in request.fixturenames or request.node.get_closest_marker("independent_transactions") else TEST_DB_URL)
     engine = create_async_engine(url)
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+    await _create_schema(engine)
     factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
     # 운영에서는 마이그레이션이 설정 행을 넣는다. 스위트는 create_all 로 표를 세우므로
     # 여기서 넣는다 — 행이 없으면 설정을 읽는 코드가 전부 실패한다(의도한 동작).
@@ -130,8 +161,7 @@ async def db_session_factory(request, tmp_path):
         await seed_app_settings(session)
         await session.commit()
     yield factory
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
+    # 메모리 DB 는 엔진과 함께, 파일 DB 는 tmp_path 와 함께 사라지므로 drop_all 은 하지 않는다.
     await engine.dispose()
 
 
