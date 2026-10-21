@@ -19,6 +19,7 @@ applies_to:
   - "app/models/character/character_voice.py"
   - "app/services/character/voice_lookup.py"
   - "app/api/routes/admin_voices.py"
+  - "alembic/versions/150_character_ko_base_voices.py"
   - "app/services/conversation_voice/voice_assets.py"
   - "app/services/character/chat_svc.py"
   - "app/services/conversation/call_session.py"
@@ -46,6 +47,25 @@ created_at: "2026-09-23"
 updated_at: "2026-10-22"
 review_after: "2026-12-23"
 ---
+
+## 2026-10-22 Addendum — Korean Base Voices per Character
+
+사용자가 캐릭터 7명에게 ko base Voice 를 하나씩 골랐다(그 전에는 한국어 캐릭터가 모두 1-ai 하나였다).
+`alembic/versions/150_character_ko_base_voices.py` 가 이름으로 캐릭터를 찾아 묶음의 ko 행을 바꾼다.
+
+| 캐릭터 | Voice |
+|---|---|
+| 이서연 | `ko-F-2` |
+| 서지안 | `ko-F-4` |
+| 박세라 | `ko-F-5` |
+| 남규리 | `ko-F-10` |
+| 강하린 | `ko-F-8` |
+| 윤서린 | `ko-F-9` |
+| 정다온 | `ko-F-3` |
+
+- 묶음이 없거나 다른 캐릭터와 같이 쓰면 그 캐릭터만의 새 묶음을 만든다. 다른 언어 행은 그대로 둔다.
+- 시드 `data/seed/content.json` 의 묶음 1·3·7 과 `data/characters/jung-daon.json` 도 같은 값으로 바꿨다.
+- 이 UUID 들은 voice-svc seed 에만 있다. 환경의 voice-svc 가 그 seed 를 가진 뒤에 이 리비전이 돌아야 한다(prod 는 voice-svc 승격이 먼저).
 
 ## 2026-10-22 Addendum — Voice Labels for Operators
 

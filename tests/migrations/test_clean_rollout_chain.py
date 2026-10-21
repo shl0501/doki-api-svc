@@ -347,7 +347,10 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     # 안드로이드 성인 콘텐츠·모든 캐릭터·본인인증 스위치(2026-10-21)가 head 를 이어 받는다.
     android_switches = _migration("149_android_content_switches.py")
     assert android_switches["down_revision"] == chat_message_credit["revision"]
-    assert _heads() == [android_switches["revision"]]
+    # 캐릭터 7명의 한국어 목소리를 ko base Voice 로(2026-10-22)가 head 를 이어 받는다.
+    ko_base_voices = _migration("150_character_ko_base_voices.py")
+    assert ko_base_voices["down_revision"] == android_switches["revision"]
+    assert _heads() == [ko_base_voices["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

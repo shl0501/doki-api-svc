@@ -44,7 +44,7 @@ def test_fresh_environment_gets_characters_added_after_the_bundle(migration_db, 
         migration_db,
         f"SELECT language, voice_id FROM character_voice_language WHERE character_voice_id = {character['voice_id']}",
     )
-    assert [(v["language"], str(v["voice_id"])) for v in voices] == [("ko", "61a12029-bc92-4753-97b5-1eb3c71b962c")]
+    assert [(v["language"], str(v["voice_id"])) for v in voices] == [("ko", "8270c0b3-c1d9-4e09-9558-25761a2d68c8")]  # ko-F-3
 
     # 다음 배포: 아무것도 하지 않고, 운영자가 바꾼 값을 되돌리지 않는다.
     with psycopg.connect(migration_db) as conn:
