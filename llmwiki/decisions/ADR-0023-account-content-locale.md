@@ -74,7 +74,11 @@ B는 ORM의 콘텐츠 컬럼 mapping과 CHECK metadata를 제거하며 preferred
 
 ## Session and Query Boundaries
 
-새 run·통화에서만 계정 언어를 읽고 같은 locale의 Voice UUID와 session locale를 고정한다. 언어 조회는 짧은 DB 세션으로 끝내고 외부 HTTP 중 DB 트랜잭션을 잡지 않는다. 기존 run·carryover·durable `session_request`의 locale·voiceId·멱등 키는 계정이나 Voice 매핑이 바뀌어도 유지한다. 응답 유실 복구와 재개는 저장된 요청을 사용한다.
+새 run·통화는 계정 언어를 읽고 같은 locale의 Voice UUID와 session locale를 고정한다. 언어 조회는 짧은 DB 세션으로 끝내고 외부 HTTP 중 DB 트랜잭션을 잡지 않는다. carryover와 durable `session_request`의 멱등 키, 응답 유실 복구는 저장된 요청을 사용한다.
+
+**2026-10-21 개정 — 열린 run은 다음 진입 때 새 언어로 전환한다.** 이전 결정은 "기존 run의 locale·voiceId는 계정이 바뀌어도 유지"였다. 대표 신고("힌디어로 대화하다 나가서 한국어로 바꾸고 다시 들어오면 힌디어로 나온다", 특히 이어하기 영상통화)로 바꾼다. 대화방의 열린 run 재사용(`_open_run`)과 통화 run 확보(`ensure_run_for_call`, 이어하기 통화의 매 턴)는 run의 locale(통화는 `session_request.body.locale`, 그 밖은 run 스냅샷 `locale`)이 계정 콘텐츠 언어와 다르면 chat-svc `POST /v1/runs/{id}/locale`로 그 run을 같은 릴리스·같은 챕터의 새 언어 사본과 그 언어 Voice로 다시 pin한다. run을 닫지 않으므로 턴·호감도·관계 단계·정산 원장은 그대로이고, 이미 나간 대사와 첫 대사(turn 0)는 옛 언어로 남으며 다음 대사·음성부터 새 언어다. 전환이 되면 그 run에 묶인 통화의 `session_request.body`의 locale·voiceId도 실제 run과 맞춘다(묶인 뒤로는 신원 대조에만 쓰여 계약이 흔들리지 않는다).
+
+chat-svc는 생성·평가가 끝나지 않은 run을 바꾸지 않는다(`409 RUN_LOCALE_SWITCH_BUSY`, 평가 입력 지문이 콘텐츠 version을 해시한다). api-svc는 `LOCALE_SWITCH_WAIT_SECONDS`(4초) 동안 0.5초 간격으로 다시 묻고, 그래도 안 되면 이번 진입은 기존 언어로 잇는다. 판정 계약·평가기 pin이 다른 사본(`LOCALE_SWITCH_INCOMPATIBLE`), 그 언어 사본 없음(`LOCALE_NOT_AVAILABLE`), 그 언어 Voice 없음·매핑 조회 실패, 계정 언어 조회 실패도 기존 언어로 잇고 경고 로그(`run_locale.kept`)만 남긴다. 어느 경우도 대화를 막지 않으며 다음 진입이 다시 시도한다. 배포 순서는 chat-svc(엔드포인트) → api-svc다. chat-svc가 먼저 없으면 404로 떨어져 기존 언어로 잇는다.
 
 설정 변경과 새 세션 시작이 겹치면 세션이 조회한 커밋 값을 사용한다. 서로 다른 기기의 저장은 마지막 커밋이 계정 선택이 된다. 클릭 시각을 전역적으로 추정하는 선택 버전이나 잠금을 추가하지 않는다.
 

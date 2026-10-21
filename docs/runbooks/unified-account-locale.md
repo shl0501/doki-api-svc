@@ -22,7 +22,7 @@
 
 신규 회원과 게스트의 `preferred_locale=NULL`을 유지한다. 초기 기기 언어 저장은 기존 앱 요청으로 완료한다. 서버는 IP·기기 정보·채팅 문장에서 언어를 추론하지 않는다. 공개 프로필·탐색의 명시적인 `?locale=`는 해당 조회만 바꾸며 계정에 저장하지 않는다. 비회원 기본값과 번역 누락의 기존 한국어 폴백을 유지한다.
 
-새 대화·통화는 조회한 계정 언어로 같은 locale의 Voice를 고르고 `locale`·`voiceId`를 고정한다. 진행 중인 run과 durable `session_request`의 언어·Voice·멱등 키는 다시 계산하지 않는다. 회원 부재·계정 DB 오류는 새 세션을 막고, 없는 Voice는 `409 VOICE_LANGUAGE_NOT_AVAILABLE`, 없는 대화 콘텐츠는 기존 `LOCALE_NOT_AVAILABLE`로 전달한다. DB 오류를 한국어 기본값으로 숨기지 않는다.
+새 대화·통화는 조회한 계정 언어로 같은 locale의 Voice를 고르고 `locale`·`voiceId`를 고정한다. 진행 중인 run은 다음 진입 때 계정 언어와 다르면 chat-svc `POST /v1/runs/{id}/locale`로 같은 run을 새 언어·Voice로 전환하고(ADR-0023 2026-10-21 개정), 그 run에 묶인 `session_request.body`의 locale·voiceId도 맞춘다. 멱등 키는 다시 계산하지 않는다. 회원 부재·계정 DB 오류는 새 세션을 막고, 없는 Voice는 `409 VOICE_LANGUAGE_NOT_AVAILABLE`, 없는 대화 콘텐츠는 기존 `LOCALE_NOT_AVAILABLE`로 전달한다. DB 오류를 한국어 기본값으로 숨기지 않는다.
 
 ## Stage A: Compatibility
 

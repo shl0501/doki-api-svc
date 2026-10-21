@@ -52,9 +52,13 @@ def _rest() -> ChatSvcRest:
 
 
 async def _is_usable(
-    member_id: int, run_id: str, *, expected_identity=None, character_uid=None
+    member_id: int, run_id: str, *, expected_identity=None, character_uid=None, observed=None
 ) -> bool | None:
-    """Unknown contracts neither admit generation nor authorize early finalize."""
+    """Unknown contracts neither admit generation nor authorize early finalize.
+
+    `observed` 를 주면 같은 스냅샷의 run `locale` 을 거기 적는다 — 언어 비교에 run 을
+    한 번 더 읽지 않게 한다.
+    """
     res = await _rest().get(ChatSvcRest.run_path(run_id), member_id=member_id)
     if res is None or res.status_code >= 500:
         return None
@@ -62,6 +66,8 @@ async def _is_usable(
         return False
     try:
         body = res.json()
+        if observed is not None and isinstance(body, dict):
+            observed["locale"] = body.get("locale")
         if expected_identity is not None:
             actual = _identity_from_run_body(
                 body, member_id=member_id, character_id=expected_identity.character_id,
@@ -417,6 +423,8 @@ async def ensure_run_for_call(member_id: int, ledger_character_id: int, characte
             raise ended_error()
         run_id = intent.run_id if intent else None
         prepared = bool(intent and intent.session_request)
+        stored_request = intent.session_request if intent else None
+        admitted_by_request = False
         if run_id:
             row = await f.assert_generation_allowed(db, run_id=run_id)
             if row is None or (row.member_id, row.character_id) != (member_id, ledger_character_id):
@@ -446,8 +454,15 @@ async def ensure_run_for_call(member_id: int, ledger_character_id: int, characte
                     or intent.session_requested_at is None
                 ):
                     raise ValueError("RUN_IDENTITY_CONFLICT")
-                return run_id
+                admitted_by_request = True
+    if admitted_by_request:
+        await align_run_locale(
+            member_id, ledger_character_id, run_id,
+            run_locale=_stored_session_locale(stored_request),
+        )
+        return run_id
     if run_id:
+        observed: dict = {}
         if get_settings().chat_bound_run_admission_enabled:
             from app.services.character.chat_svc_control import read_control
             from app.services.character.chat_svc_lifecycle import LifecycleTransportError
@@ -462,9 +477,14 @@ async def ensure_run_for_call(member_id: int, ledger_character_id: int, characte
         else:
             usable = await _is_usable(
                 member_id, run_id, expected_identity=expected_identity,
-                character_uid=character_uid,
+                character_uid=character_uid, observed=observed,
             )
         if usable:
+            run_locale = _stored_session_locale(stored_request) or observed.get("locale")
+            if isinstance(run_locale, str):
+                await align_run_locale(
+                    member_id, ledger_character_id, run_id, run_locale=run_locale
+                )
             return run_id
         # Unknown contracts cannot admit generation; the pinned job performs a
         # validated finite read and settles only if exhaustion is confirmed.
@@ -509,6 +529,149 @@ async def ensure_run_for_call(member_id: int, ledger_character_id: int, characte
         AsyncSessionLocal, member_id=member_id, character_id=ledger_character_id,
         call_id=call_id, timeout_seconds=get_settings().chat_svc_turn_timeout_seconds,
     )
+
+
+# ─────────────────────── 열린 run 의 언어 전환 ───────────────────────
+#
+# 계정 언어를 바꾸고 하던 판(대화방·이어하기 통화)으로 돌아오면, 같은 run(턴·호감도·진행)을
+# 이어가되 다음 대사·음성부터 새 언어로 나와야 한다. run 을 닫지 않고 chat-svc 에서 그
+# run 의 locale·voiceId 를 같은 챕터의 새 언어 사본으로 바꾼다(`POST /v1/runs/{id}/locale`).
+# 이미 나간 대사와 첫 대사(turn 0)는 그대로 남는다.
+#
+# chat-svc 는 그 run 의 생성·평가가 끝나지 않았으면 바꾸지 않는다(평가 입력 지문이 콘텐츠
+# 버전을 해시한다). 그때는 잠깐 기다렸다 다시 묻고, 그래도 안 되면 이번 진입은 기존 언어로
+# 잇는다 — 다음 진입 때 다시 시도한다. 판정 설정이 다른 사본·그 언어 사본 없음·Voice 없음도
+# 기존 언어로 잇는다. 어느 실패도 대화를 막지 않는다.
+
+#: 전환이 생성·평가 마무리를 기다리는 최대 시간(초).
+LOCALE_SWITCH_WAIT_SECONDS = 4.0
+#: 기다리는 동안 다시 묻는 간격(초).
+LOCALE_SWITCH_POLL_SECONDS = 0.5
+
+
+def _stored_session_locale(request: object) -> str | None:
+    """통화 세션 요청에 고정된 언어. 옛 요청은 locale 이 없고 그때는 기본 언어(ko)였다."""
+    if not isinstance(request, dict) or not isinstance(request.get("body"), dict):
+        return None
+    from app.models.member.content_locale import DEFAULT_CONTENT_LOCALE
+
+    locale = request["body"].get("locale", DEFAULT_CONTENT_LOCALE)
+    return locale if isinstance(locale, str) else None
+
+
+def _error_code(res) -> str | None:
+    try:
+        detail = res.json().get("detail") or {}
+        return (detail.get("error") or {}).get("code")
+    except Exception:  # noqa: BLE001 — 모양이 어긋나면 코드 없음
+        return None
+
+
+async def align_run_locale(
+    member_id: int,
+    ledger_character_id: int,
+    run_id: str,
+    *,
+    run_locale: str | None = None,
+) -> tuple[str, str] | None:
+    """열린 run 의 언어가 계정 콘텐츠 언어와 다르면 바꾼다. 바꿨으면 (locale, voiceId).
+
+    `run_locale` 을 모르면 run 스냅샷의 `locale` 을 한 번 읽는다. 언어가 같으면 Voice 를
+    찾지 않는다 — 통화는 턴마다 이 길을 지나므로 평소 비용은 계정 언어 조회 하나다.
+    어떤 실패도 올리지 않는다 — 전환은 덤이고 대화가 본업이다.
+    """
+    try:
+        return await _align_run_locale(
+            member_id, ledger_character_id, run_id, run_locale=run_locale
+        )
+    except Exception:  # noqa: BLE001 — 전환 실패가 턴을 깨면 안 된다
+        logger.warning("run_locale.align_failed run=%s", run_id, exc_info=True)
+        return None
+
+
+async def _align_run_locale(
+    member_id: int,
+    ledger_character_id: int,
+    run_id: str,
+    *,
+    run_locale: str | None,
+) -> tuple[str, str] | None:
+    try:
+        locale = await _content_locale_for(member_id)
+    except Exception:  # noqa: BLE001 — 언어를 모르면 바꾸지 않는다
+        logger.warning("run_locale.account_unknown member=%s run=%s", member_id, run_id, exc_info=True)
+        return None
+    if run_locale is None:
+        body = await _run_body(member_id, run_id)
+        run_locale = body.get("locale") if isinstance(body, dict) else None
+        if not isinstance(run_locale, str):
+            return None
+    if run_locale == locale:
+        return None
+    try:
+        voice_id = await _voice_id_for(ledger_character_id, language=locale)
+    except VoiceLanguageUnavailable:
+        logger.warning(
+            "run_locale.kept run=%s from=%s to=%s reason=VOICE_LANGUAGE_NOT_AVAILABLE",
+            run_id, run_locale, locale,
+        )
+        return None
+    if voice_id is None:
+        # 매핑 조회의 인프라 실패다. 음성 없는 run 으로 바꾸느니 기존 언어로 잇는다.
+        logger.warning("run_locale.kept run=%s from=%s to=%s reason=VOICE_LOOKUP_FAILED",
+                       run_id, run_locale, locale)
+        return None
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + LOCALE_SWITCH_WAIT_SECONDS
+    while True:
+        res = await _rest().post(
+            ChatSvcRest.run_path(run_id, "locale"),
+            member_id=member_id,
+            json={"locale": locale, "voiceId": voice_id},
+        )
+        if res is not None and res.status_code == 200:
+            logger.info("run_locale.switched run=%s from=%s to=%s", run_id, run_locale, locale)
+            await _record_session_locale(run_id, locale=locale, voice_id=voice_id)
+            return locale, voice_id
+        code = _error_code(res) if res is not None else None
+        if code == "RUN_LOCALE_SWITCH_BUSY" and loop.time() < deadline:
+            await asyncio.sleep(LOCALE_SWITCH_POLL_SECONDS)
+            continue
+        logger.warning(
+            "run_locale.kept run=%s from=%s to=%s status=%s code=%s",
+            run_id, run_locale, locale, None if res is None else res.status_code, code,
+        )
+        return None
+
+
+async def _record_session_locale(run_id: str, *, locale: str, voice_id: str) -> None:
+    """이 run 에 묶인 통화 세션 요청의 locale·voiceId 를 실제 run 과 맞춘다.
+
+    chat-svc 의 열린 run 은 사용자×캐릭터당 하나라 대화방과 통화가 같은 run 을 쓸 수 있다.
+    어느 쪽에서 바꿨든 통화가 턴마다 비교하는 저장값이 실제 run 과 같아야 한다. 세션 요청은
+    run 이 묶인 뒤로는 신원(stage·character) 대조에만 쓰여 몸통을 고쳐도 계약이 흔들리지 않는다.
+    """
+    from sqlalchemy import select
+
+    from app.db.session import AsyncSessionLocal
+    from app.models import CallFinalizationIntent
+
+    try:
+        async with db_work_session(session_factory=AsyncSessionLocal) as db:
+            intents = (
+                await db.scalars(
+                    select(CallFinalizationIntent).where(CallFinalizationIntent.run_id == run_id)
+                )
+            ).all()
+            for intent in intents:
+                request = intent.session_request
+                if not isinstance(request, dict) or not isinstance(request.get("body"), dict):
+                    continue
+                body = {**request["body"], "locale": locale, "voiceId": voice_id}
+                intent.session_request = {**request, "body": body}
+            await db.commit()
+    except Exception:  # noqa: BLE001 — run 은 이미 바뀌었다. 다음 진입이 다시 맞춘다(멱등)
+        logger.warning("run_locale.session_request_update_failed run=%s", run_id, exc_info=True)
 
 
 #: 게스트가 통화할 때 캐릭터가 부르는 이름.
@@ -627,6 +790,8 @@ async def _open_run(
             if usable:
                 if not await _register_run(member_id, ledger_character_id, run_id):
                     return None
+                # 하던 판은 그대로 잇되, 계정 언어가 바뀌었으면 다음 대사부터 새 언어로 낸다.
+                await align_run_locale(member_id, ledger_character_id, run_id)
                 return run_id
             logger.info("%s.run_exhausted run=%s → 정산", prefix, run_id)
             if not await enqueue_run(member_id, ledger_character_id, run_id, force=True):

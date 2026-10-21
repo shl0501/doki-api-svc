@@ -1,4 +1,4 @@
-"""계정 설정에서 새 chat-svc session까지의 언어 전달과 기존 run 보존."""
+"""계정 설정에서 chat-svc session까지의 언어 전달과, 열린 run의 다음 진입 때 언어 전환."""
 
 import json
 from types import SimpleNamespace
@@ -40,13 +40,26 @@ async def transport(monkeypatch, db_session_factory):
         ])
         db.add(Character(id=1, name='test', character_uid=CHARACTER_UID, voice_id=1))
         await db.commit()
-    state = SimpleNamespace(active=None, posts=[], status=201, code='LOCALE_NOT_AVAILABLE')
+    state = SimpleNamespace(
+        active=None, posts=[], status=201, code='LOCALE_NOT_AVAILABLE',
+        run_locale='ko', switches=[], switch_replies=[],
+    )
 
     def handler(request):
         if request.method == 'GET':
             if request.url.path.endswith('/journey'):
                 return httpx.Response(200, json={'chapters': [{'activeRunId': state.active}]})
-            return httpx.Response(200, json={'chapter': {'status': 'ACTIVE'}, 'turn': {'remaining': 5}})
+            return httpx.Response(200, json={
+                'chapter': {'status': 'ACTIVE'}, 'turn': {'remaining': 5}, 'locale': state.run_locale,
+            })
+        if request.url.path.endswith('/locale'):
+            body = json.loads(request.content)
+            state.switches.append((request.url.path, body))
+            status, code = state.switch_replies.pop(0) if state.switch_replies else (200, None)
+            if status == 200:
+                state.run_locale = body['locale']
+                return httpx.Response(200, json={'runId': 'x', **body, 'switched': True})
+            return httpx.Response(status, json={'detail': {'error': {'code': code}}})
         state.posts.append(json.loads(request.content))
         if state.status == 409:
             return httpx.Response(409, json={'detail': {'error': {'code': state.code}}})
@@ -156,9 +169,10 @@ async def test_legacy_content_preference_is_used_by_new_stream_run_and_is_accoun
 
 
 @pytest.mark.parametrize('locale', ['en', 'hi'])
-async def test_preference_change_preserves_active_run_and_applies_to_next_run(
+async def test_preference_change_switches_the_active_run_in_place(
     transport, request_scoped_client, locale,
 ):
+    """하던 판은 그대로(같은 run, 새 세션 없음) 잇고, 다음 진입부터 새 언어·Voice로 낸다."""
     assert await chat_svc.ensure_run(1, 1, CHARACTER_UID) == 'run-1'
     response = await request_scoped_client.patch(
         '/api/v1/members/me/preferences', headers=auth(), json={'preferred_locale': PREFERRED_LOCALES[locale]},
@@ -167,20 +181,74 @@ async def test_preference_change_preserves_active_run_and_applies_to_next_run(
     transport.active = 'run-1'
     assert await chat_svc.ensure_run(1, 1, CHARACTER_UID) == 'run-1'
     assert len(transport.posts) == 1
+    assert transport.switches == [
+        ('/v1/runs/run-1/locale', {'locale': locale, 'voiceId': VOICES[locale]}),
+    ]
+    # 이미 바뀐 run 은 다시 바꾸지 않는다.
+    assert await chat_svc.ensure_run(1, 1, CHARACTER_UID) == 'run-1'
+    assert len(transport.switches) == 1
     transport.active = None
     assert await chat_svc.ensure_run(1, 1, CHARACTER_UID) == 'run-2'
     assert [p['locale'] for p in transport.posts] == ['ko', locale]
 
 
-async def test_active_run_reuse_does_not_read_new_account_preference(transport, monkeypatch):
+async def test_active_run_in_the_account_locale_is_reused_without_a_switch(transport):
     transport.active = 'pinned-run'
 
-    async def unexpected(*args):
-        raise AssertionError('active run must not read changed preferences')
-
-    monkeypatch.setattr(chat_svc, '_content_locale_for', unexpected)
     assert await chat_svc.ensure_run(1, 1, CHARACTER_UID) == 'pinned-run'
     assert transport.posts == []
+    assert transport.switches == []
+
+
+async def test_busy_run_is_switched_after_its_work_finishes(
+    transport, db_session_factory, monkeypatch,
+):
+    async with db_session_factory() as db:
+        (await db.get(Member, 1)).preferred_locale = 'hi-IN'
+        await db.commit()
+    monkeypatch.setattr(chat_svc, 'LOCALE_SWITCH_POLL_SECONDS', 0)
+    transport.active = 'run-a'
+    transport.switch_replies = [(409, 'RUN_LOCALE_SWITCH_BUSY'), (409, 'RUN_LOCALE_SWITCH_BUSY')]
+
+    assert await chat_svc.ensure_run(1, 1, CHARACTER_UID) == 'run-a'
+    assert len(transport.switches) == 3
+    assert transport.run_locale == 'hi'
+
+
+@pytest.mark.parametrize('reply', [
+    (409, 'RUN_LOCALE_SWITCH_BUSY'),
+    (409, 'LOCALE_SWITCH_INCOMPATIBLE'),
+    (409, 'LOCALE_NOT_AVAILABLE'),
+    (503, None),
+])
+async def test_refused_switch_keeps_the_run_in_its_language(
+    transport, db_session_factory, monkeypatch, reply,
+):
+    """전환이 안 되면 대화를 막지 않고 기존 언어로 잇는다 — 다음 진입 때 다시 시도한다."""
+    async with db_session_factory() as db:
+        (await db.get(Member, 1)).preferred_locale = 'hi-IN'
+        await db.commit()
+    monkeypatch.setattr(chat_svc, 'LOCALE_SWITCH_WAIT_SECONDS', 0)
+    transport.active = 'run-a'
+    transport.switch_replies = [reply]
+
+    assert await chat_svc.ensure_run(1, 1, CHARACTER_UID) == 'run-a'
+    assert len(transport.switches) == 1
+    assert transport.run_locale == 'ko'
+    assert transport.posts == []
+
+
+async def test_switch_without_a_voice_in_the_new_language_keeps_the_run(
+    transport, db_session_factory,
+):
+    async with db_session_factory() as db:
+        (await db.get(Member, 1)).preferred_locale = 'hi-IN'
+        await db.execute(delete(CharacterVoiceLanguage).where(CharacterVoiceLanguage.language == 'hi'))
+        await db.commit()
+    transport.active = 'run-a'
+
+    assert await chat_svc.ensure_run(1, 1, CHARACTER_UID) == 'run-a'
+    assert transport.switches == []
 
 
 async def test_missing_member_does_not_create_a_default_language_run(transport):
@@ -334,3 +402,92 @@ async def test_durable_call_locale_conflict_is_observable_409(db_session_factory
             character_id=identity.character_id, call_id=call.id, timeout_seconds=0.1)
     assert error.value.status_code == 409
     assert error.value.detail == {'code': 'LOCALE_NOT_AVAILABLE', 'locale': locale}
+
+
+async def _pinned_call(db_session_factory, *, locale='ko'):
+    """세션 요청으로 run 이 묶인 이어하기 통화. 회원 언어는 hi 로 바꿔 둔다."""
+    from uuid import uuid4
+
+    from app.models import CallFinalizationIntent, Member
+    from tests.services.test_registered_run_binding import NOW, admitted
+
+    _, identity, call, _ = await admitted(db_session_factory)
+    voice_id = uuid4()
+    async with db_session_factory() as db:
+        character = await db.get(Character, identity.character_id)
+        bundle = CharacterVoice(name='call', languages=[
+            CharacterVoiceLanguage(language='ko', voice_id=uuid4()),
+            CharacterVoiceLanguage(language='hi', voice_id=voice_id),
+        ])
+        db.add(bundle)
+        await db.flush()
+        character.voice_id = bundle.id
+        (await db.get(Member, identity.member_id)).preferred_locale = 'hi-IN'
+        intent = await db.get(CallFinalizationIntent, call.id)
+        intent.session_request = {
+            'version': 1, 'member_id': identity.member_id, 'character_id': identity.character_id,
+            'character_uid': str(character.character_uid), 'stage_uid': str(identity.stage_uid),
+            'body': {'voiceId': 'old-voice', 'locale': locale, 'userDisplayName': 'kept'},
+        }
+        intent.session_idempotency_key = 'pinned-session-key'
+        intent.session_requested_at = NOW
+        await db.commit()
+        return identity, call, character.character_uid, str(voice_id)
+
+
+@pytest.mark.parametrize('bound_admission', [True, False])
+async def test_resumed_call_switches_its_run_and_session_request(
+    db_session_factory, monkeypatch, bound_admission,
+):
+    """이어하기 통화의 다음 발화부터 새 언어·Voice. 저장된 세션 요청도 실제 run 과 맞춘다."""
+    from app.models import CallFinalizationIntent
+
+    identity, call, character_uid, voice_id = await _pinned_call(db_session_factory)
+    switches = []
+
+    async def post(path, **kwargs):
+        switches.append((path, kwargs['json']))
+        return httpx.Response(200, json={'switched': True})
+
+    async def usable(*args, **kwargs):
+        return True
+
+    monkeypatch.setattr('app.db.session.AsyncSessionLocal', db_session_factory)
+    monkeypatch.setattr(chat_svc, 'get_settings', lambda: SimpleNamespace(
+        chat_bound_run_admission_enabled=bound_admission))
+    monkeypatch.setattr(chat_svc, '_is_usable', usable)
+    monkeypatch.setattr(chat_svc, '_rest', lambda: SimpleNamespace(configured=True, post=post))
+
+    run_id = await chat_svc.ensure_run_for_call(
+        identity.member_id, identity.character_id, character_uid, call.id
+    )
+
+    assert run_id == identity.run_id
+    assert switches == [
+        (f'/v1/runs/{identity.run_id}/locale', {'locale': 'hi', 'voiceId': voice_id}),
+    ]
+    async with db_session_factory() as db:
+        body = (await db.get(CallFinalizationIntent, call.id)).session_request['body']
+    assert body == {'voiceId': voice_id, 'locale': 'hi', 'userDisplayName': 'kept'}
+
+    # 다음 턴은 저장값이 계정 언어와 같아 chat-svc 를 다시 부르지 않는다.
+    await chat_svc.ensure_run_for_call(
+        identity.member_id, identity.character_id, character_uid, call.id
+    )
+    assert len(switches) == 1
+
+
+async def test_call_in_the_account_locale_makes_no_remote_call(db_session_factory, monkeypatch):
+    identity, call, character_uid, _ = await _pinned_call(db_session_factory, locale='hi')
+
+    async def unexpected(*args, **kwargs):
+        raise AssertionError('no locale switch expected')
+
+    monkeypatch.setattr('app.db.session.AsyncSessionLocal', db_session_factory)
+    monkeypatch.setattr(chat_svc, 'get_settings', lambda: SimpleNamespace(
+        chat_bound_run_admission_enabled=True))
+    monkeypatch.setattr(chat_svc, '_rest', lambda: SimpleNamespace(configured=True, post=unexpected))
+
+    assert await chat_svc.ensure_run_for_call(
+        identity.member_id, identity.character_id, character_uid, call.id
+    ) == identity.run_id
