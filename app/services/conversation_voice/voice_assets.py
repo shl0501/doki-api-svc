@@ -1,5 +1,8 @@
 """voice-svc 배달 원장 조회 — 커밋된 턴 하나의 저장된 WAV 를 찾아 바이트로 읽는다.
 
+같은 클라이언트가 발행된 Voice 목록(`GET /api/v1/voices`)도 읽는다 — 어드민이 캐릭터에 목소리를 고를 때
+사람이 알아보는 이름·묘사를 보여 주기 위해서다(`list_voices`). 같은 주소·토큰·용량 예산을 쓴다.
+
 `ChatSvcRest`(`app/services/character/chat_svc_http.py`)와 같은 규약을 따른다:
 클라이언트는 주입받아 소유하지 않고, `None` 이면 일회용 클라이언트를 연다(lifespan 없는 테스트).
 Bearer 는 voice-svc 제품 토큰이고 `X-Request-Id` 를 그대로 넘긴다.
@@ -143,6 +146,23 @@ class VoiceDeliveryClient:
             VoicePart(seq=part_seq, asset_id=ready[part_seq]) for part_seq in sorted(ready)
         )
         return VoiceLookup(parts=parts, pending=pending)
+
+    async def list_voices(self) -> list[dict[str, object]]:
+        """발행된(active) Voice 목록 — voice-svc 응답의 `voices` 그대로. 못 읽으면 `VoiceUnavailable`."""
+        response = await self._get(self._url("/api/v1/voices"), params={})
+        if response.status_code != 200:
+            logger.warning(
+                "voice_catalog.unavailable", extra={"status_code": response.status_code}
+            )
+            raise VoiceUnavailable(f"voice-svc voices responded {response.status_code}")
+        try:
+            payload = response.json()
+        except ValueError as exc:
+            raise VoiceUnavailable("voice-svc voices returned invalid JSON") from exc
+        voices = payload.get("voices") if isinstance(payload, dict) else None
+        if not isinstance(voices, list):
+            raise VoiceUnavailable("voice-svc voices returned an unexpected body")
+        return [voice for voice in voices if isinstance(voice, dict)]
 
     async def read_asset(self, asset_id: str) -> bytes | None:
         """자산 본문. 아직 저장 전(409)이거나 없는(404) 자산은 `None` 이다."""

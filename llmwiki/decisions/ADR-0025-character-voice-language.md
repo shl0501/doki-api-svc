@@ -18,6 +18,8 @@ applies_to:
   - "app/models/character/character.py"
   - "app/models/character/character_voice.py"
   - "app/services/character/voice_lookup.py"
+  - "app/api/routes/admin_voices.py"
+  - "app/services/conversation_voice/voice_assets.py"
   - "app/services/character/chat_svc.py"
   - "app/services/conversation/call_session.py"
   - "app/api/routes/conversations.py"
@@ -41,9 +43,19 @@ related_docs:
   - "../contracts/CONTRACT-0003-conversation-turn-voice-replay.md"
 verification: "corroborated"
 created_at: "2026-09-23"
-updated_at: "2026-10-13"
+updated_at: "2026-10-22"
 review_after: "2026-12-23"
 ---
+
+## 2026-10-22 Addendum — Voice Labels for Operators
+
+운영자가 언어 행에 UUID 를 넣을 때 무엇을 고르는지 알아볼 수 있도록 `GET /api/v1/admin/voices`(`X-Admin-Token`)를 추가했다.
+voice-svc `GET /api/v1/voices` 를 그대로 옮기고 저장하지 않는다. 값의 정본은 voice-svc 다.
+
+- `name` 은 voice-svc 의 고유한 운영용 이름(`ko-F-1`)이다.
+- `display_name`·`description` 은 우리 서비스가 그 목소리를 부르는 이름·묘사이고 백오피스가 바꾼다.
+- `provider_title`·`provider_description` 은 현재 버전 baseline 의 Fish 모델 이름·묘사다.
+- voice-svc 주소·토큰이 없거나 응답을 못 받으면 503 이다. 매핑·409·pin 계약은 바뀌지 않는다.
 
 ## 2026-10-13 Supersession
 

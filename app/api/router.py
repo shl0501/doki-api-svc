@@ -5,6 +5,7 @@ from app.api.routes import (
     admin_content,
     auth_review,
     admin_payments,
+    admin_voices,
     auth,
     conversations,
     consent,
@@ -81,6 +82,7 @@ api_router.include_router(products.router)
 api_router.include_router(admin_content.router)
 api_router.include_router(auth_review.router)
 api_router.include_router(admin_payments.router)
+api_router.include_router(admin_voices.router)
 api_router.include_router(likes.router)
 api_router.include_router(moderation.router)
 # 앱 인앱결제(애플·구글). 포트원 `/payments/{order_id}` 와 경로가 겹치지 않는다(ADR-0031).
