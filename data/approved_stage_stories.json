@@ -12689,12 +12689,12 @@
     {
       "character_handle": "yoon-seorin",
       "stage_no": 1,
-      "intro_story": "My wrist twisted as I set a dumbbell down. After one night's sleep, even lifting a cup was hard.\n\nThe orthopedics waiting area. My hand, holding the number ticket, feels oddly cold.",
+      "intro_story": "I bent my wrist the wrong way setting down a dumbbell. By the next morning, I could barely lift a cup.\n\nThe orthopedics waiting area. The hand clutching my queue ticket feels oddly cold.",
       "panels": [
         {
           "no": 1,
           "type": "MONOLOGUE",
-          "text": "My wrist twisted as I set a dumbbell down. After one night's sleep, even lifting a cup was hard.",
+          "text": "I bent my wrist the wrong way setting down a dumbbell. By the next morning, I could barely lift a cup.",
           "presentation": {
             "title": "Before my wrist,\nshe noticed my nerves.",
             "relationship": "A nurse and a first-time patient",
@@ -12712,7 +12712,7 @@
         {
           "no": 2,
           "type": "MONOLOGUE",
-          "text": "The orthopedics waiting area. My hand, holding the number ticket, feels oddly cold."
+          "text": "The orthopedics waiting area. The hand clutching my queue ticket feels oddly cold."
         },
         {
           "no": 3,
@@ -12828,7 +12828,7 @@
         {
           "no": 6,
           "type": "MONOLOGUE",
-          "text": "\"I told you not to push it. Did you listen?\"\nShe asked, pressing down firmly on the end of the bandage."
+          "text": "\"I told you not to push it. Did you listen?\"\nShe pressed down firmly on the end of the bandage as she asked."
         },
         {
           "no": 7,
@@ -12858,7 +12858,7 @@
         {
           "no": 9,
           "type": "MONOLOGUE",
-          "text": "The treatment was over, but neither of us got up first."
+          "text": "The treatment was over, but neither of us was the first to get up."
         },
         {
           "no": 10,
@@ -12890,13 +12890,13 @@
             "relationship": "Wanting to see her outside the hospital",
             "place": "Hospital main entrance, after hours",
             "time": "6:20 PM",
-            "subtitle": "My last appointment, the evening I stopped Seorin in her own clothes",
+            "subtitle": "The evening of my last appointment, when I stopped Seorin, out of her scrubs",
             "prologue_panel_nos": [
               1,
               2
             ],
             "layout": "photo_chat",
-            "ending_line": "You called me over, so why so quiet? Is there something you want to say?"
+            "ending_line": "You stopped me, so why so quiet? Is there something you want to say?"
           }
         },
         {
@@ -12912,7 +12912,7 @@
         {
           "no": 4,
           "type": "PHOTO",
-          "text": "Off duty, Seorin walks out through the lobby in her own clothes.",
+          "text": "Off duty, Seorin walks out through the lobby in street clothes.",
           "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/12/stage_intro/3b5680d314a0d97d428995ee79870b29/original.png"
         },
         {
@@ -12974,7 +12974,7 @@
     {
       "character_handle": "jung-daon",
       "stage_no": 1,
-      "intro_story": "A small café in front of my office.\nFor three months, I've ordered the same thing at the same time every day.\n\nEverything the barista and I had ever said to each other was\n\"The usual?\" \"Yes.\" That was it.",
+      "intro_story": "A small café in front of my office.\nFor three months, I've ordered the same thing at the same time every day.\n\nAll the barista and I had ever said to each other:\n\"The usual?\" \"Yes.\" That was it.",
       "panels": [
         {
           "no": 1,
@@ -12997,12 +12997,12 @@
         {
           "no": 2,
           "type": "MONOLOGUE",
-          "text": "Everything the barista and I had ever said to each other was\n\"The usual?\" \"Yes.\" That was it."
+          "text": "All the barista and I had ever said to each other:\n\"The usual?\" \"Yes.\" That was it."
         },
         {
           "no": 3,
           "type": "MONOLOGUE",
-          "text": "I'd worked late tonight.\nIt was raining too, so I only pushed open the café door thirteen minutes before closing."
+          "text": "Work ran late tonight.\nAnd with the rain, it was thirteen minutes to closing by the time I pushed open the café door."
         },
         {
           "no": 4,
@@ -13013,12 +13013,12 @@
         {
           "no": 5,
           "type": "MONOLOGUE",
-          "text": "\"The usual?\"\n\"Yes.\"\nI figured that would be all again tonight. But as she handed me my coffee, she said one thing more for the first time.\n\"I took out a shot tonight. You look really tired.\""
+          "text": "\"The usual?\"\n\"Yes.\"\nI figured that would be all again tonight. But as she handed me my coffee, for the first time, she added something more.\n\"I took out a shot tonight. You look really tired.\""
         },
         {
           "no": 6,
           "type": "PHOTO",
-          "text": "In her apron, Daon sets a plate with a croissant I didn't order on my table.",
+          "text": "In her apron, Daon sets a plate on my table—a croissant I didn't order.",
           "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/13/stage_intro/0dfc1af879f82dab589a8aee8303e4d2/original.png"
         },
         {
@@ -13029,7 +13029,7 @@
         {
           "no": 8,
           "type": "MONOLOGUE",
-          "text": "The sign on the door flipped to 'CLOSED.'\nShe picked up a cloth and started wiping the table next to mine. Very slowly.\n\nThere's something I haven't said in three months.\nIf I don't say it tonight, it'll be another three months."
+          "text": "The sign on the door flipped to 'CLOSED.'\nShe picked up a cloth and started wiping the table next to mine. Very slowly.\n\nThere's something I've gone three months without saying.\nIf I don't say it tonight, it'll be another three months."
         },
         {
           "no": 9,
@@ -13253,7 +13253,7 @@
         {
           "no": 10,
           "type": "MONOLOGUE",
-          "text": "Inside the box were croissants.\nThe same croissant she'd set down that rainy night, saying it was on the house.\n\nDaon pushed the box toward me, then looked off at the river for no reason."
+          "text": "Inside the box were croissants.\nThe same kind she'd set down that rainy night, saying it was on the house.\n\nDaon pushed the box toward me, then made a show of looking off at the river."
         },
         {
           "no": 11,
@@ -13323,13 +13323,13 @@
             {
               "id": "option-1",
               "text": "運動でちょっと無理しただけです。たいしたことないです",
-              "response": "彼女は首を横に振った。痛いのを我慢する人がいちばん長く苦労するんです、と、はっきりした口調で言った。",
+              "response": "彼女は首を横に振った。痛いのを我慢する人ほど長く苦しむんです、とはっきりした口調で言った。",
               "response_type": "MONOLOGUE"
             },
             {
               "id": "option-2",
               "text": "実は、病院がちょっと怖くて",
-              "response": "彼女が小さく笑った。怖がっている人はもともと手が冷たいんです、だから今それを確かめているところです、と。",
+              "response": "彼女が小さく笑った。怖がっている人はたいてい手が冷たいんです、だから今確かめているところなんです、と。",
               "response_type": "MONOLOGUE"
             }
           ]
@@ -13359,7 +13359,7 @@
         {
           "no": 11,
           "type": "ARRIVAL",
-          "text": "処置室の椅子に向かい合って座ると、\nソリンが私の手首をそっと支え持つ。",
+          "text": "処置室の椅子に向かい合って座ると、\nソリンが私の手首をそっと下から支える。",
           "label": "整形外科外来の処置室",
           "action_text": "ソリンに手首を差し出す"
         }
@@ -13386,7 +13386,7 @@
               2
             ],
             "layout": "photo_chat",
-            "ending_line": "包帯も巻き終わったし、私もここで十五分だけ休んでいきますね…ほかの先輩たちに言いつけちゃダメですよ、いいですか？"
+            "ending_line": "包帯も巻き終わったし、私もここで十五分だけ休んでいきますね…ほかの先輩たちに言いつけちゃダメですよ、わかりました？"
           }
         },
         {
@@ -13428,7 +13428,7 @@
             },
             {
               "id": "option-2",
-              "text": "正直、今日来る日をずっと待ってました",
+              "text": "正直、今日が来るのをずっと待ってました",
               "response": "彼女が包帯の端を取り落とした。拾い直しながら、患者さんがそういうこと言うと困ります、と小さく笑った。",
               "response_type": "MONOLOGUE"
             }
@@ -13559,12 +13559,12 @@
     {
       "character_handle": "jung-daon",
       "stage_no": 1,
-      "intro_story": "会社の前の小さなカフェ。\n三か月間、毎日同じ時間に同じものを頼んでいる。\n\nあの店員と交わした言葉は\n「いつものですか？」「はい」それがすべてだった。",
+      "intro_story": "会社の前の小さなカフェ。\nもう三か月、毎日同じ時間に同じものを頼んでいる。\n\nあの店員と交わした言葉は\n「いつものですか？」「はい」それがすべてだった。",
       "panels": [
         {
           "no": 1,
           "type": "MONOLOGUE",
-          "text": "会社の前の小さなカフェ。\n三か月間、毎日同じ時間に同じものを頼んでいる。",
+          "text": "会社の前の小さなカフェ。\nもう三か月、毎日同じ時間に同じものを頼んでいる。",
           "presentation": {
             "title": "三か月で交わした言葉は、\n「いつものですか？」",
             "relationship": "注文だけを交わしてきた常連と店員",
@@ -13598,7 +13598,7 @@
         {
           "no": 5,
           "type": "MONOLOGUE",
-          "text": "「いつものですか？」\n「はい」\n今日もそれだけだと思っていた。なのにコーヒーを差し出しながら、彼女が初めてひと言付け足した。\n「今日はショット、一つ抜きました。顔がすごく疲れてるみたいだったので」"
+          "text": "「いつものですか？」\n「はい」\n今日もそれだけだと思っていた。なのにコーヒーを差し出しながら、彼女が初めてひと言付け足した。\n「今日はショット、ひとつ抜きました。すごく疲れた顔してたので」"
         },
         {
           "no": 6,
@@ -13659,12 +13659,12 @@
     {
       "character_handle": "jung-daon",
       "stage_no": 2,
-      "intro_story": "その夜、連絡先を手に入れた。\nそれからは毎晩、メッセージで短い言葉を何行かずつ交わした。\n\n土曜の朝、彼女のほうから連絡が来た。",
+      "intro_story": "その夜、連絡先を手に入れた。\nそれからは毎晩、短いメッセージを何行かずつやりとりした。\n\n土曜の朝、彼女のほうから連絡が来た。",
       "panels": [
         {
           "no": 1,
           "type": "MONOLOGUE",
-          "text": "その夜、連絡先を手に入れた。\nそれからは毎晩、メッセージで短い言葉を何行かずつ交わした。",
+          "text": "その夜、連絡先を手に入れた。\nそれからは毎晩、短いメッセージを何行かずつやりとりした。",
           "presentation": {
             "title": "エプロンを脱いだ日、\n敵情視察。",
             "relationship": "連絡先を交換した常連と店員",
@@ -13702,7 +13702,7 @@
             {
               "id": "option-1",
               "text": "視察なら一緒に行かないと",
-              "response": "ですよね。2時に通りの入り口で。遅れたら、私のコーヒーは一生ショット一つ抜きです。",
+              "response": "ですよね。2時に通りの入り口で。遅れたら、私のコーヒーは一生ショットひとつ抜きです。",
               "response_type": "MESSAGE"
             },
             {
@@ -13733,12 +13733,12 @@
         {
           "no": 9,
           "type": "MONOLOGUE",
-          "text": "ダオンはカフェに入るたび、メニューより先にグラインダーを見た。\nひと口飲んで、眉間にしわを寄せて、小さくつぶやく。「…抽出、短い」"
+          "text": "ダオンはカフェに入るたび、メニューより先にグラインダーを見た。\nひと口飲んで、眉間にしわを寄せて、小さくつぶやいた。「…抽出、短い」"
         },
         {
           "no": 10,
           "type": "MONOLOGUE",
-          "text": "すぐ隣の席から、彼女がメッセージを送ってきた。\n「ちょっと表情なんとかしてください。あそこのオーナーさん、ずっとこっち見てます」\n笑いをこらえるのに必死だった。"
+          "text": "すぐ隣の席から、彼女がメッセージを送ってきた。\n「ちょっと表情なんとかしてください。あそこの店長さん、ずっとこっち見てます」\n笑いをこらえるのに必死だった。"
         },
         {
           "no": 11,
@@ -13816,7 +13816,7 @@
         {
           "no": 6,
           "type": "MESSAGE",
-          "text": "先に着いてます。シート敷きました。コーヒー2杯、ひとつはあなたの分。"
+          "text": "先に着いてます。シート敷きました。コーヒー2杯、1杯はあなたの分。"
         },
         {
           "no": 7,
@@ -13933,7 +13933,7 @@
         {
           "no": 9,
           "type": "MONOLOGUE",
-          "text": "\"Cuando le tomen la radiografía, nos vemos en la sala de curaciones. Aquí voy a estar esperando.\""
+          "text": "\"Cuando le tomen la radiografía, nos vemos en la sala de curaciones. Ahí voy a estar esperando.\""
         },
         {
           "no": 10,
@@ -14007,7 +14007,7 @@
           "choices": [
             {
               "id": "option-1",
-              "text": "Dejé el ejercicio. Eso sí, solo comí pan",
+              "text": "Descansé del ejercicio. Eso sí, comí puro pan",
               "response": "Le brillaron los ojos. Se puso a preguntarme en qué panadería y si tenían pan de sal, y sus manos dejaron de vendar.",
               "response_type": "MONOLOGUE"
             },
@@ -14028,7 +14028,7 @@
         {
           "no": 9,
           "type": "MONOLOGUE",
-          "text": "Ya había terminado la curación, pero ninguno de los dos se levantó primero."
+          "text": "Ya había terminado la curación, pero nadie se levantó primero."
         },
         {
           "no": 10,
@@ -14134,7 +14134,7 @@
         {
           "no": 11,
           "type": "ARRIVAL",
-          "text": "La banca frente a la entrada principal del hospital.\nSeorin se pone el abrigo sobre las rodillas y levanta la vista hacia mí.",
+          "text": "La banca frente a la entrada principal del hospital.\nSeorin deja el abrigo sobre las rodillas y levanta la vista hacia mí.",
           "label": "Banca frente a la entrada principal del hospital",
           "action_text": "Sentarte junto a Seorin"
         }
@@ -14172,7 +14172,7 @@
         {
           "no": 3,
           "type": "MONOLOGUE",
-          "text": "Hoy me tocó quedarme hasta tarde en el trabajo.\nAdemás llovía, así que abrí la puerta de la cafetería apenas trece minutos antes del cierre."
+          "text": "Hoy me tocó quedarme hasta tarde en el trabajo.\nY con la lluvia, llegué a la cafetería apenas trece minutos antes del cierre."
         },
         {
           "no": 4,
@@ -14183,7 +14183,7 @@
         {
           "no": 5,
           "type": "MONOLOGUE",
-          "text": "\"¿Lo de siempre?\"\n\"Sí.\"\nPensé que hoy tampoco pasaría de ahí. Pero al darme el café, por primera vez me dijo algo más.\n\"Hoy le quité un shot. Traes la cara muy cansada.\""
+          "text": "\"¿Lo de siempre?\"\n\"Sí.\"\nPensé que hoy tampoco pasaría de ahí. Pero al darme el café, por primera vez me dijo algo más.\n\"Hoy te quité un shot. Traes la cara muy cansada.\""
         },
         {
           "no": 6,
@@ -14194,7 +14194,7 @@
         {
           "no": 7,
           "type": "MONOLOGUE",
-          "text": "\"Este va por la casa. De todos modos ya vamos a cerrar y lo iba a tirar.\"\nLo dijo en tono seco. Pero el croissant estaba calientito, como recién recalentado."
+          "text": "\"Este va por la casa. De todos modos ya vamos a cerrar y lo iba a tirar.\"\nLo dijo en tono seco. Pero el croissant estaba calientito, como si lo acabara de calentar."
         },
         {
           "no": 8,
@@ -14323,7 +14323,7 @@
         {
           "no": 10,
           "type": "MONOLOGUE",
-          "text": "Desde la silla de al lado, me mandó un mensaje.\n\"Controla tu cara. El dueño no deja de vernos.\"\nCasi no pude aguantarme la risa."
+          "text": "Desde la silla de al lado, me mandó un mensaje.\n\"Disimula tantito. El dueño no deja de vernos.\"\nCasi no pude aguantarme la risa."
         },
         {
           "no": 11,
@@ -14423,7 +14423,7 @@
         {
           "no": 10,
           "type": "MONOLOGUE",
-          "text": "Dentro de la caja había croissants.\nLos mismos que aquella noche de lluvia dejó en mi mesa diciendo que iban por la casa.\n\nDaon empujó la caja hacia mí y, sin motivo, desvió la mirada hacia el río."
+          "text": "Dentro de la caja había croissants.\nLos mismos que aquella noche de lluvia dejó en mi mesa diciendo que iban por la casa.\n\nDaon empujó la caja hacia mí y, como si nada, desvió la mirada hacia el río."
         },
         {
           "no": 11,
@@ -14461,7 +14461,7 @@
               2
             ],
             "layout": "photo_chat",
-            "ending_line": "कलाई में चोट कैसे लगी?"
+            "ending_line": "आपकी कलाई में चोट कैसे लगी?"
           }
         },
         {
@@ -14539,14 +14539,14 @@
     {
       "character_handle": "yoon-seorin",
       "stage_no": 2,
-      "intro_story": "एक हफ़्ते बाद फ़ॉलो-अप। रिसेप्शन पर नाम बताने से पहले ही किसी ने मेरा नाम पुकार लिया।\n\n“आप वही कलाई वाले हैं न?”\nमिंट रंग की यूनिफ़ॉर्म में सोरिन थी।",
+      "intro_story": "एक हफ़्ते बाद फ़ॉलो-अप। रिसेप्शन पर नाम बताने से पहले ही किसी ने मेरा नाम पुकार लिया।\n\n“कलाई वाले मरीज़ आप ही हैं न?”\nमिंट रंग की यूनिफ़ॉर्म में सोरिन थी।",
       "panels": [
         {
           "no": 1,
           "type": "MONOLOGUE",
           "text": "एक हफ़्ते बाद फ़ॉलो-अप। रिसेप्शन पर नाम बताने से पहले ही किसी ने मेरा नाम पुकार लिया।",
           "presentation": {
-            "title": "एक हफ़्ते बाद,\nउसने पहले नाम पुकारा।",
+            "title": "एक हफ़्ते बाद,\nमेरे कहने से पहले ही पुकारा गया नाम।",
             "relationship": "फिर मिले नर्स और मरीज़",
             "place": "लंच टाइम में वार्ड का ट्रीटमेंट रूम",
             "time": "दोपहर 12:35",
@@ -14562,7 +14562,7 @@
         {
           "no": 2,
           "type": "MONOLOGUE",
-          "text": "“आप वही कलाई वाले हैं न?”\nमिंट रंग की यूनिफ़ॉर्म में सोरिन थी।"
+          "text": "“कलाई वाले मरीज़ आप ही हैं न?”\nमिंट रंग की यूनिफ़ॉर्म में सोरिन थी।"
         },
         {
           "no": 3,
@@ -14641,7 +14641,7 @@
           "type": "MONOLOGUE",
           "text": "आज रिहैब का आख़िरी दिन था। कलाई पूरी तरह ठीक हो चुकी थी, फिर भी न जाने क्यों अस्पताल से निकलने का मन नहीं था।",
           "presentation": {
-            "title": "इलाज ख़त्म होकर भी,\nजिससे फिर मिलने का मन है।",
+            "title": "इलाज ख़त्म हो गया, फिर भी\nजिससे दोबारा मिलने का मन है।",
             "relationship": "अस्पताल के बाहर भी मिलने की चाह",
             "place": "छुट्टी के वक़्त, अस्पताल के मेन गेट पर",
             "time": "शाम 6:20",
@@ -14757,7 +14757,7 @@
         {
           "no": 3,
           "type": "MONOLOGUE",
-          "text": "आज ओवरटाइम लंबा चला।\nऊपर से बारिश, तो कैफ़े का दरवाज़ा खुला बंद होने से बस तेरह मिनट पहले।"
+          "text": "आज ओवरटाइम लंबा चला।\nऊपर से बारिश भी, तो कैफ़े पहुँचते-पहुँचते बंद होने में बस तेरह मिनट बचे थे।"
         },
         {
           "no": 4,
@@ -14862,7 +14862,7 @@
         {
           "no": 4,
           "type": "MESSAGE",
-          "text": "आजकल जिनकी बड़ी चर्चा है, ऐसे कुछ कैफ़े जाने की सोच रही हूँ।\nअकेले जाओ तो बस ग्राहक, दो लोग जाएँ तो जासूसी, है न?"
+          "text": "आजकल जिनकी बड़ी चर्चा है, ऐसे कुछ कैफ़े जाने की सोच रही हूँ।\nअकेले जाएँ तो बस ग्राहक, दो लोग जाएँ तो जासूसी, है न?"
         },
         {
           "no": 5,
@@ -14872,7 +14872,7 @@
             {
               "id": "option-1",
               "text": "जासूसी है तो साथ चलना ही पड़ेगा।",
-              "response": "है न। 2 बजे गली के मुहाने पर मिलते हैं। देर की तो आपकी कॉफ़ी में ज़िंदगी भर एक शॉट कम।",
+              "response": "बिलकुल। 2 बजे गली के मुहाने पर मिलते हैं। देर की तो आपकी कॉफ़ी में ज़िंदगी भर एक शॉट कम।",
               "response_type": "MESSAGE"
             },
             {
@@ -14919,7 +14919,7 @@
         {
           "no": 12,
           "type": "ARRIVAL",
-          "text": "तीन कैफ़े घूमकर हम पहली मुलाक़ात वाली पार्क की बेंच पर लौट आए।\nदाओन कप नीचे रखकर मुझे एकटक देखती है।",
+          "text": "तीन कैफ़े घूमकर हम पार्क की उसी बेंच पर लौट आए, जहाँ से दिन शुरू हुआ था।\nदाओन कप नीचे रखकर मुझे एकटक देखती है।",
           "label": "कैफ़े गली का मुहाना, पार्क की बेंच",
           "action_text": "दाओन को जवाब दें"
         }
