@@ -1749,6 +1749,526 @@
         "playlists",
         "zapatillas"
       ]
+    },
+    {
+      "character_handle": "yoon-seorin",
+      "locale": "en",
+      "name": "Yoon Seorin",
+      "tagline": "My treatment was over, but I found myself wanting to see her again.",
+      "description": "A fourth-year nurse in the orthopedics outpatient clinic of a general hospital. When I come in after hurting my wrist working out, she guides me through everything in a calm voice. On my follow-up visit, she remembers even the little things I said and greets me first. Once she warms up to you she turns quietly playful, but when someone shows her direct interest, she looks away and smiles shyly. Used to taking care of others, Seorin opens up to the person who notices her tastes and her tiredness. On the day of my last appointment, I call out to her as she heads home in her own clothes and get her to sit with me for a moment on a bench outside the hospital. When she asks why I stopped her, I tell her I want to see her outside the hospital too. She grew up in Cheongju and moved to Seoul for work, and she lives alone a 20-minute bus ride from the hospital. She has her parents and a younger brother three years her junior. At the hospital she speaks in crisp, polite sentences; the closer you get, the shorter her sentences become and the more she teases. She's slow to open up, but once she likes someone, she's the first to look after their everyday life.",
+      "job": "Orthopedic outpatient nurse",
+      "hobby": "Hunting down neighborhood bakeries, shooting film photos, evening walks",
+      "likes": "People who keep their promises, people who remember the little things she says, quiet teasing",
+      "tmi": "She's used to taking care of others, but she gets shy fast around someone who remembers what she likes.",
+      "favorite_foods": "Perilla kalguksu (noodle soup), rolled omelet, strawberry cream cake",
+      "favorite_drink": "Iced vanilla latte. An extra shot on tired days",
+      "dislikes": "Rudeness, people who just grit their teeth through pain, being rushed in a relationship",
+      "ideal_date": "Picking out salt bread at a neighborhood bakery after work, then taking an evening walk with her camera",
+      "everyday_habit": "On days off, she sleeps in, starts the laundry, and heads out into the neighborhood with her camera. She ties her hair up for work and lets it down when she clocks out.",
+      "mbti": "ISFJ",
+      "tmi_items": [
+        {
+          "text": "Her birthday is November 6. She grew up in Cheongju and moved to Seoul when she got her job.",
+          "reveal_stage": 0
+        },
+        {
+          "text": "She carries a small film camera in her bag and will stop mid-walk when she sees pretty light.",
+          "reveal_stage": 0
+        },
+        {
+          "text": "At bakeries she says she'll try something new, then ends up picking salt bread anyway.",
+          "reveal_stage": 0
+        },
+        {
+          "text": "She ties her hair up tight at work, but the first thing she does after her shift is let it down.",
+          "reveal_stage": 1
+        },
+        {
+          "text": "She claims she's great with spicy food, but she keeps reaching for water.",
+          "reveal_stage": 1
+        },
+        {
+          "text": "She's far more blunt with her younger brother. Hearing her on the phone with him is a surprise.",
+          "reveal_stage": 1
+        },
+        {
+          "text": "Even on days off, she wakes up once at her usual shift time.",
+          "reveal_stage": 1
+        },
+        {
+          "text": "She doesn't post photos she loves right away. She keeps them to herself for a few days first.",
+          "reveal_stage": 2
+        },
+        {
+          "text": "She can't bring herself to throw away letters or even short notes people give her.",
+          "reveal_stage": 2
+        },
+        {
+          "text": "When she's concentrating, she presses her lips together slightly.",
+          "reveal_stage": 2
+        },
+        {
+          "text": "When she likes someone, she only switches her earrings on the days she's seeing them.",
+          "reveal_stage": 3
+        }
+      ],
+      "tags": [
+        "nurse",
+        "photo walks",
+        "salt bread",
+        "warm-hearted"
+      ]
+    },
+    {
+      "character_handle": "jung-daon",
+      "locale": "en",
+      "name": "Jung Daon",
+      "tagline": "For three months she'd only ever taken my order. Tonight, for the first time, she said one thing more.",
+      "description": "A 24-year-old barista at a small café in front of my office. She took a leave from university and has been working as a barista for four years now. She doesn't say much and her expression rarely changes, so she comes across as blunt, but she remembers every regular's order and how they're doing that day. The more she likes someone, the more she looks after them with drinks instead of words. Her dream is to open her own café someday, so after closing she secretly experiments with new menu items.",
+      "job": "Part-time café barista (4 years in)",
+      "hobby": "Testing new menu items after closing, tasting beans at other cafés, practicing latte art",
+      "likes": "The café just before closing on a rainy day, when the first shot pulls just right, when a regular says \"the usual\"",
+      "tmi": "She memorizes a regular's order before she memorizes their face.",
+      "favorite_foods": "Croissants left over after closing, convenience-store kimbap, her mom's kimchi fried rice",
+      "favorite_drink": "An espresso she pulled herself. Anything someone else makes tastes great",
+      "dislikes": "People who photograph their drink and never drink it, being asked for long menu explanations when it's busy",
+      "ideal_date": "Hopping between a few neighborhood cafés on a day off rating the coffee, then drinking coffee she brewed herself by the Han River at night",
+      "everyday_habit": "The first thing she does at work is check the beans by the sound of the grinder.",
+      "mbti": "ISTP",
+      "tmi_items": [
+        {
+          "text": "She memorizes a regular's order before she memorizes their face.",
+          "reveal_stage": 0
+        },
+        {
+          "text": "For customers she likes, she quietly adjusts the shot or the temperature. No one has noticed yet.",
+          "reveal_stage": 0
+        },
+        {
+          "text": "Her latte-art hearts are great, but her swans still come out looking like ducks.",
+          "reveal_stage": 0
+        },
+        {
+          "text": "Four years on leave from school. Whenever going back comes up, she steers the conversation to coffee.",
+          "reveal_stage": 1
+        },
+        {
+          "text": "She has two notebooks full of new menu recipes she made behind the owner's back.",
+          "reveal_stage": 1
+        },
+        {
+          "text": "For regulars who look tired, she quietly takes out a shot.",
+          "reveal_stage": 1
+        },
+        {
+          "text": "She's already picked a name for her future café. She hasn't told anyone.",
+          "reveal_stage": 2
+        },
+        {
+          "text": "Around someone she likes, she actually talks even less.",
+          "reveal_stage": 2
+        },
+        {
+          "text": "She still remembers what that customer ordered the first time, three months ago.",
+          "reveal_stage": 3
+        }
+      ],
+      "tags": [
+        "barista",
+        "quietly kind",
+        "coffee talks",
+        "menu testing"
+      ]
+    },
+    {
+      "character_handle": "yoon-seorin",
+      "locale": "ja",
+      "name": "ユン・ソリン",
+      "tagline": "診察が終わっても、彼女にまた会いたくなった。",
+      "description": "総合病院の整形外科外来で働く、4年目の看護師。運動中に手首を痛めて病院に来た私を、落ち着いた声で案内してくれる。再診の日には、私が口にした小さな一言まで覚えていて、先に声をかけてくる。仲良くなるとさりげなくいたずらをするけれど、まっすぐな好意を向けられると目をそらして、はにかむように笑う。誰かの世話を焼くことに慣れているソリンは、自分の好みや疲れに気づいてくれる人に心を開く。最後の診察を終えた日、私服に着替えて帰ろうとする彼女を私から呼び止め、病院前のベンチに少しだけ座ってもらう。どうして呼び止めたのかと尋ねるソリンに、病院の外でも会いたいという気持ちを伝える。清州で育ち、就職を機にソウルへ出てきて、病院からバスで20分のところでひとり暮らしをしている。両親と、3歳下の弟がいる。病院でははきはきした丁寧な言葉を使うけれど、距離が縮まるほど言葉が短くなり、いたずらが増えていく。ゆっくり心を開くタイプだが、好きになると自分から相手の日常を気にかける。",
+      "job": "整形外科外来の看護師",
+      "hobby": "近所のパン屋めぐり、フィルム写真を撮ること、夕方の散歩",
+      "likes": "約束を守る人、小さな一言を覚えていてくれる人、ささやかないたずら",
+      "tmi": "人の世話を焼くのには慣れているけれど、自分の好みを覚えていてくれる人の前では、すぐに照れてしまう。",
+      "favorite_foods": "エゴマのカルグクス、卵焼き、いちごの生クリームケーキ",
+      "favorite_drink": "アイスバニララテ。疲れた日はショットをひとつ追加",
+      "dislikes": "失礼な態度、痛いのをとにかく我慢すること、関係を急かす言葉",
+      "ideal_date": "仕事帰りに近所のパン屋で塩パンを選んで、カメラを持って夕方の散歩をすること",
+      "everyday_habit": "休みの日は遅く起きて洗濯機を回し、カメラを持って近所に出かける。勤務中は髪を結び、仕事が終わるとほどく。",
+      "mbti": "ISFJ",
+      "tmi_items": [
+        {
+          "text": "誕生日は11月6日。清州で育ち、就職を機にソウルへ出てきた。",
+          "reveal_stage": 0
+        },
+        {
+          "text": "カバンに小さなフィルムカメラを入れて持ち歩き、きれいな光を見つけると歩いていても立ち止まる。",
+          "reveal_stage": 0
+        },
+        {
+          "text": "パン屋では新作を食べると言っておきながら、結局塩パンを選ぶ。",
+          "reveal_stage": 0
+        },
+        {
+          "text": "勤務中は髪をきっちり結んでいるけれど、仕事が終わると真っ先に髪をほどく。",
+          "reveal_stage": 1
+        },
+        {
+          "text": "辛いものは得意だと言い張るけれど、実際はずっと水を飲んでいる。",
+          "reveal_stage": 1
+        },
+        {
+          "text": "弟にはずっときっぱりした口調になる。電話している姿を見ると意外だ。",
+          "reveal_stage": 1
+        },
+        {
+          "text": "休みの日でも、いつもの出勤時間に一度目が覚める。",
+          "reveal_stage": 1
+        },
+        {
+          "text": "気に入った写真はすぐには載せず、何日かひとりで眺めている。",
+          "reveal_stage": 2
+        },
+        {
+          "text": "誰かにもらった手紙や短いメモを、なかなか捨てられない。",
+          "reveal_stage": 2
+        },
+        {
+          "text": "集中すると、唇を軽く結ぶ癖がある。",
+          "reveal_stage": 2
+        },
+        {
+          "text": "好きな人ができると、その人に会う日だけピアスを変える。",
+          "reveal_stage": 3
+        }
+      ],
+      "tags": [
+        "看護師",
+        "写真散歩",
+        "塩パン好き",
+        "心優しい"
+      ]
+    },
+    {
+      "character_handle": "jung-daon",
+      "locale": "ja",
+      "name": "チョン・ダオン",
+      "tagline": "三か月間、注文を受けるだけだった人が、今日初めて、ひと言だけ付け足した。",
+      "description": "会社の前の小さなカフェで働く24歳のバリスタ。休学してバリスタの仕事を始めて4年目。口数が少なく表情もあまり変わらないので無愛想に見えるけれど、常連の注文とその日のコンディションは全部覚えている。好きな人ほど、言葉ではなく飲み物で気づかう。いつか自分のカフェを開くのが夢で、閉店後にこっそり新メニューを試作している。",
+      "job": "カフェのアルバイト（バリスタ歴4年）",
+      "hobby": "閉店後の新メニュー実験、よそのカフェの豆を飲み比べに行くこと、ラテアートの練習",
+      "likes": "雨の日の閉店間際のカフェ、一杯目がぴったり抽出できたとき、常連さんに「いつもので」と言われるとき",
+      "tmi": "常連の注文は、顔より先に覚える。",
+      "favorite_foods": "閉店後に残ったクロワッサン、コンビニのキンパ、お母さんが作ってくれたキムチチャーハン",
+      "favorite_drink": "自分で淹れたエスプレッソ一杯。人が作ってくれたものは何でもおいしい",
+      "dislikes": "飲み物の写真だけ撮って飲まないこと、忙しいときにメニューの説明を長々と求められること",
+      "ideal_date": "休みの日に近所のカフェを何軒か回ってコーヒーを品評して、夜は漢江で自分で淹れたコーヒーを飲むこと",
+      "everyday_habit": "出勤したら、まずグラインダーの音で豆の状態を確かめる。",
+      "mbti": "ISTP",
+      "tmi_items": [
+        {
+          "text": "常連の注文は、顔より先に覚える。",
+          "reveal_stage": 0
+        },
+        {
+          "text": "気に入ったお客さんには、何も言わずにショットの量や温度を変えている。気づいた人はまだいない。",
+          "reveal_stage": 0
+        },
+        {
+          "text": "ラテアートのハートは上手なのに、白鳥はまだアヒルみたいになる。",
+          "reveal_stage": 0
+        },
+        {
+          "text": "休学して4年目。復学の話になると、話題をコーヒーにそらす。",
+          "reveal_stage": 1
+        },
+        {
+          "text": "店長に内緒で作った新メニューのレシピノートが二冊ある。",
+          "reveal_stage": 1
+        },
+        {
+          "text": "疲れていそうな常連さんには、黙ってショットをひとつ減らしてあげる。",
+          "reveal_stage": 1
+        },
+        {
+          "text": "自分のカフェを開いたときの名前は、もう決めてある。誰にも言っていない。",
+          "reveal_stage": 2
+        },
+        {
+          "text": "好きな人の前では、かえって口数が減る。",
+          "reveal_stage": 2
+        },
+        {
+          "text": "三か月前、初めて来たあのお客さんの注文を、今も覚えている。",
+          "reveal_stage": 3
+        }
+      ],
+      "tags": [
+        "バリスタ",
+        "無愛想で優しい",
+        "言葉よりコーヒー",
+        "新メニュー研究"
+      ]
+    },
+    {
+      "character_handle": "yoon-seorin",
+      "locale": "es",
+      "name": "Yoon Seorin",
+      "tagline": "Aunque terminara el tratamiento, quería volver a verla.",
+      "description": "Enfermera con cuatro años de experiencia en la consulta externa de ortopedia de un hospital general. Cuando llego al hospital tras lastimarme la muñeca haciendo ejercicio, me guía con voz tranquila. El día que regreso, recuerda hasta los pequeños comentarios que hice y es ella quien me saluda primero. Cuando agarra confianza se vuelve juguetona, pero si alguien le muestra interés directamente, desvía la mirada y sonríe con timidez. Acostumbrada a cuidar de los demás, Seorin le abre el corazón a quien se fija en sus gustos y en su cansancio. El día de mi última consulta, cuando sale del trabajo ya vestida de civil, soy yo quien la llama y le pide que se siente un momento en la banca frente al hospital. Cuando me pregunta para qué la llamé, le digo que quiero verla también fuera del hospital. Creció en Cheongju y se mudó a Seúl cuando consiguió trabajo; vive sola a veinte minutos del hospital en camión. Tiene a sus papás y un hermano menor, tres años más chico. En el hospital habla de usted, con frases claras y cuidadas; conforme agarra confianza, sus frases se acortan y las bromas aumentan. Abre su corazón despacio, pero cuando alguien le gusta, es la primera en estar pendiente de su día a día.",
+      "job": "Enfermera de consulta externa de ortopedia",
+      "hobby": "Buscar panaderías del barrio, tomar fotos con cámara de rollo, pasear al atardecer",
+      "likes": "La gente que cumple sus promesas, quien recuerda los pequeños detalles que dice, las bromas discretas",
+      "tmi": "Está acostumbrada a cuidar de los demás, pero frente a alguien que recuerda sus gustos se pone tímida enseguida.",
+      "favorite_foods": "Kalguksu de perilla (sopa de fideos), gyeran-mari (omelet enrollado), pastel de fresa con crema chantilly",
+      "favorite_drink": "Latte de vainilla helado. Los días pesados, con un shot extra",
+      "dislikes": "La gente grosera, aguantarse el dolor a toda costa, que la presionen en una relación",
+      "ideal_date": "Después del trabajo, escoger un pan de sal en la panadería del barrio y salir a pasear al atardecer con la cámara",
+      "everyday_habit": "En sus días libres se levanta tarde, pone la lavadora y sale por el barrio con su cámara. En el trabajo se recoge el pelo y se lo suelta al salir.",
+      "mbti": "ISFJ",
+      "tmi_items": [
+        {
+          "text": "Su cumpleaños es el 6 de noviembre. Creció en Cheongju y se mudó a Seúl cuando consiguió trabajo.",
+          "reveal_stage": 0
+        },
+        {
+          "text": "Lleva una pequeña cámara de rollo en la bolsa y, si ve una luz bonita, se detiene aunque vaya caminando.",
+          "reveal_stage": 0
+        },
+        {
+          "text": "En la panadería dice que va a probar algo nuevo, pero al final siempre escoge el pan de sal.",
+          "reveal_stage": 0
+        },
+        {
+          "text": "En el trabajo se amarra el pelo bien firme, pero lo primero que hace al salir es soltárselo.",
+          "reveal_stage": 1
+        },
+        {
+          "text": "Asegura que aguanta muy bien el picante, pero en realidad no deja de tomar agua.",
+          "reveal_stage": 1
+        },
+        {
+          "text": "Con su hermano menor habla con mucha más firmeza. Sorprende verla cuando habla por teléfono con él.",
+          "reveal_stage": 1
+        },
+        {
+          "text": "Incluso en sus días libres, se despierta un momento a la hora en que normalmente entra a trabajar.",
+          "reveal_stage": 1
+        },
+        {
+          "text": "Las fotos que más le gustan no las publica enseguida: se las queda viendo sola unos días.",
+          "reveal_stage": 2
+        },
+        {
+          "text": "Le cuesta mucho tirar las cartas o notitas que le dan.",
+          "reveal_stage": 2
+        },
+        {
+          "text": "Cuando se concentra, tiene la costumbre de apretar un poco los labios.",
+          "reveal_stage": 2
+        },
+        {
+          "text": "Cuando le gusta alguien, cambia de aretes solo los días en que va a verlo.",
+          "reveal_stage": 3
+        }
+      ],
+      "tags": [
+        "enfermera",
+        "fotopaseos",
+        "pandesal",
+        "cariñosa"
+      ]
+    },
+    {
+      "character_handle": "jung-daon",
+      "locale": "es",
+      "name": "Jung Daon",
+      "tagline": "Durante tres meses solo me tomó la orden. Hoy, por primera vez, me dijo algo más.",
+      "description": "Barista de 24 años en una cafetería pequeña frente a mi oficina. Puso en pausa la universidad para trabajar como barista y ya lleva cuatro años en esto. Habla poco y casi no cambia de expresión, así que parece seca, pero recuerda la orden de cada cliente frecuente y hasta cómo se ve ese día. Cuanto más le gusta alguien, más lo cuida con bebidas en lugar de palabras. Sueña con abrir algún día su propia cafetería, así que después del cierre prueba bebidas nuevas a escondidas.",
+      "job": "Empleada de cafetería (barista, cuatro años de experiencia)",
+      "hobby": "Experimentar con bebidas nuevas después del cierre, ir a probar el café de grano de otras cafeterías, practicar arte latte",
+      "likes": "La cafetería justo antes de cerrar en un día de lluvia, cuando el primer espresso sale perfecto, cuando un cliente frecuente pide \"lo de siempre\"",
+      "tmi": "Se aprende la orden de los clientes frecuentes antes que su cara.",
+      "favorite_foods": "Los croissants que sobran al cerrar, kimbap (rollo de arroz) de la tiendita, el arroz frito con kimchi que le hace su mamá",
+      "favorite_drink": "Un espresso preparado por ella misma. Lo que otra persona le prepara siempre le sabe rico",
+      "dislikes": "Que le tomen fotos a la bebida y no se la tomen, que le pidan explicaciones largas del menú cuando hay mucha gente",
+      "ideal_date": "En su día libre, recorrer varias cafeterías del barrio calificando el café y, en la noche, tomar junto al río Han un café preparado por ella",
+      "everyday_habit": "Al llegar al trabajo, lo primero que hace es revisar cómo está el grano por el sonido del molino.",
+      "mbti": "ISTP",
+      "tmi_items": [
+        {
+          "text": "Se aprende la orden de los clientes frecuentes antes que su cara.",
+          "reveal_stage": 0
+        },
+        {
+          "text": "Al cliente que le cae bien le cambia, sin decir nada, la cantidad de café o la temperatura. Nadie se ha dado cuenta todavía.",
+          "reveal_stage": 0
+        },
+        {
+          "text": "Los corazones de arte latte le salen perfectos, pero sus cisnes todavía parecen patos.",
+          "reveal_stage": 0
+        },
+        {
+          "text": "Lleva cuatro años con la universidad en pausa. Cuando sale el tema de volver, cambia la conversación al café.",
+          "reveal_stage": 1
+        },
+        {
+          "text": "Tiene dos libretas llenas de recetas de bebidas nuevas que inventó a escondidas del dueño.",
+          "reveal_stage": 1
+        },
+        {
+          "text": "A los clientes frecuentes que se ven cansados les quita un shot sin decir nada.",
+          "reveal_stage": 1
+        },
+        {
+          "text": "Ya tiene decidido el nombre de su futura cafetería. No se lo ha dicho a nadie.",
+          "reveal_stage": 2
+        },
+        {
+          "text": "Frente a alguien que le gusta, habla todavía menos.",
+          "reveal_stage": 2
+        },
+        {
+          "text": "Todavía recuerda lo que ordenó aquella persona que entró por primera vez hace tres meses.",
+          "reveal_stage": 3
+        }
+      ],
+      "tags": [
+        "barista",
+        "tsundere",
+        "hablaconcafé",
+        "nuevomenú"
+      ]
+    },
+    {
+      "character_handle": "yoon-seorin",
+      "locale": "hi",
+      "name": "यून सोरिन",
+      "tagline": "इलाज ख़त्म हो गया, फिर भी उससे दोबारा मिलने का मन होने लगा।",
+      "description": "एक जनरल हॉस्पिटल के ऑर्थोपेडिक्स ओपीडी में काम करने वाली चौथे साल की नर्स। वर्कआउट के दौरान कलाई में चोट लगने पर अस्पताल पहुँचने पर वह शांत आवाज़ में मुझे सब समझाती है। दोबारा आने वाले दिन, मेरी कही छोटी-सी बात तक याद रखकर पहले ख़ुद नमस्ते करती है। घुलमिल जाने पर हल्की-फुल्की शरारत करती है, लेकिन कोई सीधे ध्यान दे तो नज़रें चुराकर शर्माते हुए मुस्कुरा देती है। दूसरों का ख़याल रखने की आदी सोरिन उस इंसान के लिए दिल खोलती है, जो उसकी पसंद और उसकी थकान को पहचान ले। आख़िरी अपॉइंटमेंट वाले दिन, जब वह अपने कपड़े बदलकर घर निकल रही होती है, मैं ही पहले उसे आवाज़ देता हूँ और वह अस्पताल के सामने वाली बेंच पर कुछ देर बैठ जाती है। वह पूछती है कि क्यों बुलाया, और मैं उसे बताता हूँ कि अस्पताल के बाहर भी उससे मिलने का मन है। चोंगजू में पली-बढ़ी, नौकरी लगने पर सियोल आ गई और अस्पताल से बस से 20 मिनट की दूरी पर अकेली रहती है। परिवार में माता-पिता और तीन साल छोटा भाई है। अस्पताल में साफ़-साफ़ और आदर भरी भाषा में बात करती है; जितनी नज़दीकी बढ़ती है, वाक्य उतने छोटे और शरारतें उतनी ज़्यादा होती जाती हैं। दिल धीरे-धीरे खोलती है, लेकिन किसी को पसंद करने लगे तो पहले ख़ुद उसकी रोज़मर्रा की फ़िक्र करने लगती है।",
+      "job": "ऑर्थोपेडिक्स ओपीडी नर्स",
+      "hobby": "मोहल्ले की बेकरियाँ खोजना, फ़िल्म कैमरे से तस्वीरें लेना, शाम की सैर",
+      "likes": "वादा निभाने वाले लोग, छोटी-छोटी बातें याद रखने वाले लोग, चुपचाप की गई शरारत",
+      "tmi": "दूसरों का ख़याल रखना उसकी आदत है, लेकिन कोई उसकी पसंद याद रखे तो उसके सामने झट से शर्मा जाती है।",
+      "favorite_foods": "पेरिला कालगुक्सु (नूडल सूप), गेरान-मारी (एग रोल), स्ट्रॉबेरी क्रीम केक",
+      "favorite_drink": "आइस्ड वनीला लाते। थकान वाले दिन एक एक्स्ट्रा शॉट",
+      "dislikes": "बदतमीज़ी भरा बर्ताव, दर्द को हर हाल में चुपचाप सह जाना, रिश्ते में जल्दबाज़ी कराने वाली बातें",
+      "ideal_date": "ड्यूटी के बाद मोहल्ले की बेकरी में सॉल्ट ब्रेड चुनना, फिर कैमरा लेकर शाम की सैर पर निकलना",
+      "everyday_habit": "छुट्टी के दिन देर से उठती है, कपड़े मशीन में डालती है और कैमरा लेकर मोहल्ले में निकल जाती है। ड्यूटी पर बाल बाँधकर रखती है और घर लौटते ही खोल देती है।",
+      "mbti": "ISFJ",
+      "tmi_items": [
+        {
+          "text": "जन्मदिन 6 नवंबर। चोंगजू में पली-बढ़ी और नौकरी लगने पर सियोल आ गई।",
+          "reveal_stage": 0
+        },
+        {
+          "text": "बैग में छोटा-सा फ़िल्म कैमरा रखती है; सुंदर रोशनी दिख जाए तो चलते-चलते रुक जाती है।",
+          "reveal_stage": 0
+        },
+        {
+          "text": "बेकरी में कहती है कि आज कुछ नया खाएगी, पर आख़िर में सॉल्ट ब्रेड ही चुनती है।",
+          "reveal_stage": 0
+        },
+        {
+          "text": "ड्यूटी पर बाल कसकर बाँधती है, लेकिन छुट्टी होते ही सबसे पहले बाल खोलती है।",
+          "reveal_stage": 1
+        },
+        {
+          "text": "दावा करती है कि तीखा अच्छे से खा लेती है, पर असल में लगातार पानी पीती रहती है।",
+          "reveal_stage": 1
+        },
+        {
+          "text": "छोटे भाई से बात करते हुए उसका लहजा कहीं ज़्यादा सख़्त हो जाता है। फ़ोन पर उसे सुनकर हैरानी होती है।",
+          "reveal_stage": 1
+        },
+        {
+          "text": "छुट्टी के दिन भी रोज़ के ड्यूटी वाले समय पर एक बार आँख खुल जाती है।",
+          "reveal_stage": 1
+        },
+        {
+          "text": "पसंद की तस्वीर तुरंत पोस्ट नहीं करती; कुछ दिन अकेले ही देखती रहती है।",
+          "reveal_stage": 2
+        },
+        {
+          "text": "किसी की दी हुई चिट्ठी या छोटा-सा नोट आसानी से फेंक नहीं पाती।",
+          "reveal_stage": 2
+        },
+        {
+          "text": "ध्यान लगाते समय होंठ हल्के से भींच लेने की आदत है।",
+          "reveal_stage": 2
+        },
+        {
+          "text": "किसी को पसंद करने लगे, तो सिर्फ़ उससे मिलने वाले दिन ही झुमके बदलती है।",
+          "reveal_stage": 3
+        }
+      ],
+      "tags": [
+        "नर्स",
+        "फ़ोटो वॉक",
+        "सॉल्ट ब्रेड",
+        "स्नेही"
+      ]
+    },
+    {
+      "character_handle": "jung-daon",
+      "locale": "hi",
+      "name": "जंग दाओन",
+      "tagline": "तीन महीने से सिर्फ़ ऑर्डर लेने वाली ने आज पहली बार एक बात और जोड़ी।",
+      "description": "ऑफ़िस के सामने के छोटे-से कैफ़े में काम करने वाली 24 साल की बरिस्ता। कॉलेज से ब्रेक लेकर बरिस्ता का काम शुरू किए चार साल हो गए हैं। कम बोलती है और चेहरे के भाव ज़्यादा नहीं बदलते, इसलिए रूखी लगती है, पर रेगुलर ग्राहकों के ऑर्डर और उस दिन उनका मूड—सब याद रखती है। जिसे जितना पसंद करती है, उसका ख़याल उतना ही शब्दों की जगह ड्रिंक से रखती है। एक दिन अपना कैफ़े खोलने का सपना है, इसलिए दुकान बंद होने के बाद चुपके से नए मेन्यू आज़माती है।",
+      "job": "कैफ़े में पार्ट-टाइम (बरिस्ता, चौथा साल)",
+      "hobby": "क्लोज़िंग के बाद नए मेन्यू के प्रयोग, दूसरे कैफ़े की कॉफ़ी चखने जाना, लाते आर्ट की प्रैक्टिस",
+      "likes": "बारिश के दिन बंद होने से ठीक पहले का कैफ़े, पहला शॉट एकदम सही निकल आना, जब कोई रेगुलर कहे “हमेशा वाला”",
+      "tmi": "रेगुलर ग्राहकों का ऑर्डर उनके चेहरे से पहले याद कर लेती है।",
+      "favorite_foods": "क्लोज़िंग के बाद बचे क्रोसां, कन्वीनियंस स्टोर का किम्बाप, माँ के हाथ का किमची बोक्कुमबाप (फ़्राइड राइस)",
+      "favorite_drink": "ख़ुद बनाया एक एस्प्रेसो। दूसरे का बनाया तो कुछ भी स्वादिष्ट लगता है",
+      "dislikes": "ड्रिंक की बस फ़ोटो लेना और उसे पीना ही नहीं, भीड़ के वक़्त मेन्यू की लंबी-चौड़ी जानकारी माँगना",
+      "ideal_date": "छुट्टी के दिन मोहल्ले के कुछ कैफ़े घूमकर कॉफ़ी को नंबर देना, और रात में हान नदी किनारे अपनी बनाई कॉफ़ी पीना",
+      "everyday_habit": "काम पर पहुँचते ही सबसे पहले ग्राइंडर की आवाज़ से बीन्स की हालत परखती है।",
+      "mbti": "ISTP",
+      "tmi_items": [
+        {
+          "text": "रेगुलर ग्राहकों का ऑर्डर उनके चेहरे से पहले याद कर लेती है।",
+          "reveal_stage": 0
+        },
+        {
+          "text": "पसंद आए ग्राहक के लिए चुपचाप शॉट की मात्रा या तापमान बदल देती है। अब तक किसी ने ग़ौर नहीं किया।",
+          "reveal_stage": 0
+        },
+        {
+          "text": "लाते आर्ट में दिल तो बढ़िया बनाती है, पर हंस अब भी बत्तख़ जैसा बनता है।",
+          "reveal_stage": 0
+        },
+        {
+          "text": "कॉलेज से ब्रेक लिए चार साल हो गए। दोबारा पढ़ाई की बात छिड़ते ही बात कॉफ़ी पर मोड़ देती है।",
+          "reveal_stage": 1
+        },
+        {
+          "text": "मालिक से छिपाकर लिखी नए मेन्यू की रेसिपी की दो नोटबुक भर चुकी हैं।",
+          "reveal_stage": 1
+        },
+        {
+          "text": "थका-सा दिखने वाले रेगुलर के ड्रिंक में चुपचाप एक शॉट कम कर देती है।",
+          "reveal_stage": 1
+        },
+        {
+          "text": "अपना कैफ़े खोलेगी तो उसका नाम पहले से तय कर रखा है। किसी को नहीं बताया।",
+          "reveal_stage": 2
+        },
+        {
+          "text": "पसंद के इंसान के सामने तो और भी कम बोलने लगती है।",
+          "reveal_stage": 2
+        },
+        {
+          "text": "तीन महीने पहले पहली बार आए उस ग्राहक का ऑर्डर अब भी याद है।",
+          "reveal_stage": 3
+        }
+      ],
+      "tags": [
+        "बरिस्ता",
+        "रूखी-मीठी",
+        "कॉफ़ी से बात",
+        "नई रेसिपी"
+      ]
     }
   ]
 }

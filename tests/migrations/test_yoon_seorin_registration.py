@@ -48,7 +48,8 @@ def test_profile_photo_and_registration_are_repeatable(migration_db, monkeypatch
 
     # 카드 적재 잡은 배포 때 head 까지 올린 뒤 돈다(카드의 tags 칸은 134 가 만든다).
     _upgrade("134_profile_card_tags")
-    cards = [c for c in load_profile_cards() if c["character_handle"] == HANDLE]
+    # 번역 카드(en·ja·hi·es)는 2026-10-22 에 생겼다. 이 테스트는 한국어 카드 한 줄의 적재만 본다.
+    cards = [c for c in load_profile_cards() if c["character_handle"] == HANDLE and c.get("locale", "ko") == "ko"]
     engine = create_engine(get_settings().database_url_sync)
     try:
         for _ in range(2):

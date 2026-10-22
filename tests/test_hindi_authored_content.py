@@ -106,7 +106,8 @@ async def test_deploy_intros_serve_all_twenty_one_hindi_sets_with_original_media
 
 
 async def test_missing_foreign_stage_copy_does_not_expose_korean(client, db, add_call_stage_catalog):
-    db.add(Character(id=250, handle="jung-daon", name="정다온", is_active=True))
+    # 힌디어 저작본이 없는 캐릭터여야 한다 — 정다온은 2026-10-22 에 네 언어가 생겨 더는 예가 아니다.
+    db.add(Character(id=250, handle="no-foreign-copy", name="번역 없는 캐릭터", is_active=True))
     await db.flush()
     await add_call_stage_catalog(250, stages=((1, "relationship", "알아가는 중"),))
 

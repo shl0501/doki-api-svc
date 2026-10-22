@@ -12685,6 +12685,2346 @@
           "action_text": "서린의 옆에 앉기"
         }
       ]
+    },
+    {
+      "character_handle": "yoon-seorin",
+      "stage_no": 1,
+      "intro_story": "My wrist twisted as I set a dumbbell down. After one night's sleep, even lifting a cup was hard.\n\nThe orthopedics waiting area. My hand, holding the number ticket, feels oddly cold.",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "My wrist twisted as I set a dumbbell down. After one night's sleep, even lifting a cup was hard.",
+          "presentation": {
+            "title": "Before my wrist,\nshe noticed my nerves.",
+            "relationship": "A nurse and a first-time patient",
+            "place": "General hospital, orthopedics clinic",
+            "time": "10:40 AM",
+            "subtitle": "The day I hurt my wrist working out, outside the treatment room",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "So how did you hurt your wrist?"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "The orthopedics waiting area. My hand, holding the number ticket, feels oddly cold."
+        },
+        {
+          "no": 3,
+          "type": "MONOLOGUE",
+          "text": "\"The wrist injury? Right this way, please.\"\nA nurse in blue scrubs, chart in hand, called my name."
+        },
+        {
+          "no": 4,
+          "type": "PHOTO",
+          "text": "Seorin, chart in hand, calling me over from the outpatient nurses' station.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/12/stage_intro/a0673f9546ba69c5d7e60c74210d875b/original.png"
+        },
+        {
+          "no": 5,
+          "type": "MONOLOGUE",
+          "text": "I must have been holding my hurt hand half behind my back.\nShe looked at my face before she looked at my wrist."
+        },
+        {
+          "no": 6,
+          "type": "CHOICE",
+          "text": "What should I say?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "I just overdid it at the gym. It's nothing",
+              "response": "She shook her head. The people who tough out the pain are the ones who suffer the longest, she said, clearly and firmly.",
+              "response_type": "MONOLOGUE"
+            },
+            {
+              "id": "option-2",
+              "text": "Honestly, hospitals kind of scare me",
+              "response": "She gave a small laugh. Scared people always have cold hands, she said—so that's what she was checking right now.",
+              "response_type": "MONOLOGUE"
+            }
+          ]
+        },
+        {
+          "no": 7,
+          "type": "MONOLOGUE",
+          "text": "With a stethoscope around her neck, she rested her fingers on my wrist.\nStrangely, it hurt less from that moment on."
+        },
+        {
+          "no": 8,
+          "type": "PHOTO",
+          "text": "Seorin, name tag pinned on, smiles faintly as she checks my chart.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/12/stage_intro/5121c13c8f38e3244824daf506552a54/original.png"
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "\"Once you've had your X-ray, I'll see you again in the treatment room. I'll be waiting.\""
+        },
+        {
+          "no": 10,
+          "type": "PHOTO",
+          "text": "Seorin, waiting for me at the treatment room door.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/12/stage_intro/895832db5b2c4fadd037031f6924a8f0/original.png"
+        },
+        {
+          "no": 11,
+          "type": "ARRIVAL",
+          "text": "As we sit facing each other in the treatment room,\nSeorin carefully cradles my wrist in her hands.",
+          "label": "Orthopedics treatment room",
+          "action_text": "Hold out your wrist to Seorin"
+        }
+      ],
+      "locale": "en"
+    },
+    {
+      "character_handle": "yoon-seorin",
+      "stage_no": 2,
+      "intro_story": "My follow-up, one week later. Before I could even give my name at the front desk, someone called it first.\n\n\"You're the wrist patient, right?\"\nIt was Seorin, in mint-green scrubs.",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "My follow-up, one week later. Before I could even give my name at the front desk, someone called it first.",
+          "presentation": {
+            "title": "A week later,\nshe called my name first.",
+            "relationship": "A nurse and patient, meeting again",
+            "place": "Ward treatment room, lunch hour",
+            "time": "12:35 PM",
+            "subtitle": "Follow-up day, in a quiet treatment room for a bandage change",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "Your bandage is all done, so I'm taking fifteen minutes to rest here too… Don't tell the other nurses, okay?"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "\"You're the wrist patient, right?\"\nIt was Seorin, in mint-green scrubs."
+        },
+        {
+          "no": 3,
+          "type": "MONOLOGUE",
+          "text": "Saying my bandage needed changing, she led the way to the treatment room at the end of the ward. It was lunchtime, and the hallway was quiet."
+        },
+        {
+          "no": 4,
+          "type": "PHOTO",
+          "text": "Seorin glances back in the ward hallway and waves for me to follow.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/12/stage_intro/39a968492a0aeb23461d333b955c0e5a/original.png"
+        },
+        {
+          "no": 5,
+          "type": "MONOLOGUE",
+          "text": "Her hands wrapped the bandage a little slower than last time.\nI couldn't tell if it was on purpose."
+        },
+        {
+          "no": 6,
+          "type": "MONOLOGUE",
+          "text": "\"I told you not to push it. Did you listen?\"\nShe asked, pressing down firmly on the end of the bandage."
+        },
+        {
+          "no": 7,
+          "type": "CHOICE",
+          "text": "How should I answer?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "I skipped the gym. Ate nothing but bread instead",
+              "response": "Her eyes lit up. Which bakery, she asked—did they have salt bread?—and her hands stopped mid-wrap.",
+              "response_type": "MONOLOGUE"
+            },
+            {
+              "id": "option-2",
+              "text": "Honestly, I've been counting down to today",
+              "response": "She lost hold of the bandage. Picking it back up, she laughed softly and said a patient really shouldn't say things like that.",
+              "response_type": "MONOLOGUE"
+            }
+          ]
+        },
+        {
+          "no": 8,
+          "type": "PHOTO",
+          "text": "Seorin, mid-wrap, looks up at me.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/12/stage_intro/6bd27defc2c837498d44e71547c34a80/original.png"
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "The treatment was over, but neither of us got up first."
+        },
+        {
+          "no": 10,
+          "type": "PHOTO",
+          "text": "Treatment done, Seorin perches on the edge of an empty bed.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/12/stage_intro/b142fc35ee8b4c6e3faa69c91a3b5773/original.png"
+        },
+        {
+          "no": 11,
+          "type": "ARRIVAL",
+          "text": "Fifteen minutes until lunch ends.\nPerched on the edge of the bed, Seorin points to the spot beside her.",
+          "label": "Ward treatment room, lunch hour",
+          "action_text": "Sit next to Seorin"
+        }
+      ],
+      "locale": "en"
+    },
+    {
+      "character_handle": "yoon-seorin",
+      "stage_no": 3,
+      "intro_story": "Today was my last rehab appointment. My wrist was fully healed, but for some reason I didn't want to leave the hospital.\n\nI sat in a lobby chair and waited for her shift to end. I knew exactly what I was waiting for.",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "Today was my last rehab appointment. My wrist was fully healed, but for some reason I didn't want to leave the hospital.",
+          "presentation": {
+            "title": "Treatment's over,\nbut I want to see her again.",
+            "relationship": "Wanting to see her outside the hospital",
+            "place": "Hospital main entrance, after hours",
+            "time": "6:20 PM",
+            "subtitle": "My last appointment, the evening I stopped Seorin in her own clothes",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "You called me over, so why so quiet? Is there something you want to say?"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "I sat in a lobby chair and waited for her shift to end. I knew exactly what I was waiting for."
+        },
+        {
+          "no": 3,
+          "type": "MONOLOGUE",
+          "text": "The elevator doors opened, and out came Seorin—not in scrubs.\nHer hair down, her coat draped over her arm."
+        },
+        {
+          "no": 4,
+          "type": "PHOTO",
+          "text": "Off duty, Seorin walks out through the lobby in her own clothes.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/12/stage_intro/3b5680d314a0d97d428995ee79870b29/original.png"
+        },
+        {
+          "no": 5,
+          "type": "MONOLOGUE",
+          "text": "The person I'd only ever seen inside the hospital\nwas about to step outside it for the first time."
+        },
+        {
+          "no": 6,
+          "type": "CHOICE",
+          "text": "How should I stop her?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "Call her by her name, not \"Nurse\"",
+              "response": "\"Seorin.\" She stopped in her tracks. Her face said it was the first time anyone here had called her by name.",
+              "response_type": "MONOLOGUE"
+            },
+            {
+              "id": "option-2",
+              "text": "Tell her I came to say goodbye since it's my last visit",
+              "response": "\"It's my last visit today, so…\" As she turned around, her expression clouded for a moment at the word \"last.\"",
+              "response_type": "MONOLOGUE"
+            }
+          ]
+        },
+        {
+          "no": 7,
+          "type": "PHOTO",
+          "text": "Seorin turns at the sound of her name, eyes wide.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/12/stage_intro/1cc31ab4c7080f4d70d2528c5659b1f1/original.png"
+        },
+        {
+          "no": 8,
+          "type": "MONOLOGUE",
+          "text": "\"Do you have a minute? There's something I want to tell you. Outside.\""
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "She slipped her phone into her bag and adjusted her grip on the strap."
+        },
+        {
+          "no": 10,
+          "type": "PHOTO",
+          "text": "Gripping her bag strap, Seorin smiles shyly and nods.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/12/stage_intro/42e4d760de22500f75d609efac3dbd53/original.png"
+        },
+        {
+          "no": 11,
+          "type": "ARRIVAL",
+          "text": "A bench outside the hospital's main entrance.\nSeorin rests her coat on her lap and looks up at me.",
+          "label": "Bench outside the main entrance",
+          "action_text": "Sit next to Seorin"
+        }
+      ],
+      "locale": "en"
+    },
+    {
+      "character_handle": "jung-daon",
+      "stage_no": 1,
+      "intro_story": "A small café in front of my office.\nFor three months, I've ordered the same thing at the same time every day.\n\nEverything the barista and I had ever said to each other was\n\"The usual?\" \"Yes.\" That was it.",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "A small café in front of my office.\nFor three months, I've ordered the same thing at the same time every day.",
+          "presentation": {
+            "title": "Three months of conversation:\n\"The usual?\"",
+            "relationship": "A regular and a barista, orders only",
+            "place": "A café just before closing, rainy night",
+            "time": "9:47 PM",
+            "subtitle": "Three months in, the night I finally asked for her number",
+            "ending_line": "Three months of nothing but \"The usual?\"… and your first request is my number?",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "Everything the barista and I had ever said to each other was\n\"The usual?\" \"Yes.\" That was it."
+        },
+        {
+          "no": 3,
+          "type": "MONOLOGUE",
+          "text": "I'd worked late tonight.\nIt was raining too, so I only pushed open the café door thirteen minutes before closing."
+        },
+        {
+          "no": 4,
+          "type": "PHOTO",
+          "text": "Behind the counter, Daon pauses her closing routine to glance my way.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/13/stage_intro/18dc46d202f06659fc85539c5bfbc35f/original.png"
+        },
+        {
+          "no": 5,
+          "type": "MONOLOGUE",
+          "text": "\"The usual?\"\n\"Yes.\"\nI figured that would be all again tonight. But as she handed me my coffee, she said one thing more for the first time.\n\"I took out a shot tonight. You look really tired.\""
+        },
+        {
+          "no": 6,
+          "type": "PHOTO",
+          "text": "In her apron, Daon sets a plate with a croissant I didn't order on my table.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/13/stage_intro/0dfc1af879f82dab589a8aee8303e4d2/original.png"
+        },
+        {
+          "no": 7,
+          "type": "MONOLOGUE",
+          "text": "\"This one's on the house. We're closing, so it'd just get thrown out anyway.\"\nShe said it flatly. But the croissant was warm, like it had just been heated up."
+        },
+        {
+          "no": 8,
+          "type": "MONOLOGUE",
+          "text": "The sign on the door flipped to 'CLOSED.'\nShe picked up a cloth and started wiping the table next to mine. Very slowly.\n\nThere's something I haven't said in three months.\nIf I don't say it tonight, it'll be another three months."
+        },
+        {
+          "no": 9,
+          "type": "CHOICE",
+          "text": "How should I bring it up?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "Um… could I ask for your number?",
+              "response": "Her hand stopped mid-wipe.",
+              "response_type": "MONOLOGUE"
+            },
+            {
+              "id": "option-2",
+              "text": "Hand her my phone and ask if she'd put her number in",
+              "response": "She took the phone and stared down at it for a long moment.",
+              "response_type": "MONOLOGUE"
+            }
+          ]
+        },
+        {
+          "no": 10,
+          "type": "MONOLOGUE",
+          "text": "She set down the cloth and gave a small laugh.\nThen she took off her apron, pulled out the chair across from me, and sat down."
+        },
+        {
+          "no": 11,
+          "type": "PHOTO",
+          "text": "In the closed café, Daon sits across from me, chin in hand, holding back a smile as she looks at me.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/13/stage_intro/a4221d94c1665d4ffc81a04c362d46fa/original.png"
+        },
+        {
+          "no": 12,
+          "type": "ARRIVAL",
+          "text": "The café, half its lights off.\nChin in hand, Daon looks at me, holding back a smile.",
+          "label": "Closed café, window table",
+          "action_text": "Answer Daon"
+        }
+      ],
+      "locale": "en"
+    },
+    {
+      "character_handle": "jung-daon",
+      "stage_no": 2,
+      "intro_story": "That night, I got her number.\nAfter that, a few short lines went back and forth by text every night.\n\nSaturday morning, she messaged me first.",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "That night, I got her number.\nAfter that, a few short lines went back and forth by text every night.",
+          "presentation": {
+            "title": "Apron off,\nscouting the competition.",
+            "relationship": "A regular and a barista, numbers swapped",
+            "place": "Weekend afternoon, park by the café street",
+            "time": "2:15 PM",
+            "subtitle": "Her day off, when she asked me to check out other cafés with her",
+            "ending_line": "Be honest. The three cups we had today, or my coffee—which is better?",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "Saturday morning, she messaged me first."
+        },
+        {
+          "no": 3,
+          "type": "MESSAGE",
+          "text": "It's my day off today."
+        },
+        {
+          "no": 4,
+          "type": "MESSAGE",
+          "text": "I'm going to hit a few cafés that are supposedly hot right now.\nIf I go alone I'm just a customer. If two of us go, it's recon."
+        },
+        {
+          "no": 5,
+          "type": "CHOICE",
+          "text": "How should I reply?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "If it's recon, I'd better come along",
+              "response": "Right? 2 o'clock at the entrance to the café street. Be late and your coffee's one shot short. Forever.",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "So you're basically asking me to hang out?",
+              "response": "…I said it's recon. 2 o'clock, at the entrance to the street.",
+              "response_type": "MESSAGE"
+            }
+          ]
+        },
+        {
+          "no": 6,
+          "type": "PHOTO",
+          "text": "In the park at the entrance to the café street, Daon—in a knit sweater and plaid skirt—is already sitting on a bench.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/13/stage_intro/4b564a29bca55ea7d6bed722bf6d1f0b/original.png"
+        },
+        {
+          "no": 7,
+          "type": "MONOLOGUE",
+          "text": "'I'm here already. Bench in the park at the entrance.'\nIn the photo, Daon was wearing a knit sweater instead of her apron.\nThe girl I'd only seen from across the counter looked like someone else."
+        },
+        {
+          "no": 8,
+          "type": "PHOTO",
+          "text": "At the second café, Daon takes a sip of espresso and frowns, tasting it in all seriousness.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/13/stage_intro/4130cd3cdced0085c4a8374c7b640023/original.png"
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "Every café we walked into, Daon looked at the grinder before the menu.\nOne sip, a frown, and a quiet mutter: \"…Under-extracted.\""
+        },
+        {
+          "no": 10,
+          "type": "MONOLOGUE",
+          "text": "Sitting right next to me, she sent me a text.\n'Work on your poker face. The owner keeps looking at us.'\nIt took everything I had not to laugh."
+        },
+        {
+          "no": 11,
+          "type": "PHOTO",
+          "text": "Back at the park bench after three cafés, Daon cups her takeout coffee in both hands and looks straight at me.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/13/stage_intro/7b8d5ccb3af5818f7af6a0f990386639/original.png"
+        },
+        {
+          "no": 12,
+          "type": "ARRIVAL",
+          "text": "After three cafés, we came back to the park bench where we'd met up.\nDaon sets down her cup and looks straight at me.",
+          "label": "Café street entrance, park bench",
+          "action_text": "Answer Daon"
+        }
+      ],
+      "locale": "en"
+    },
+    {
+      "character_handle": "jung-daon",
+      "stage_no": 3,
+      "intro_story": "Every weekend, we made the rounds of the café street.\nDaon still kept her words short, but her late-night texts got a little longer each time.\n\nThen last night, one message she'd sent\nturned into 'This message was deleted.'",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "Every weekend, we made the rounds of the café street.\nDaon still kept her words short, but her late-night texts got a little longer each time.",
+          "presentation": {
+            "title": "That night's croissant\nwas never going in the trash.",
+            "relationship": "Sharing our days by text every night",
+            "place": "Sunset, on the lawn at Han River Park",
+            "time": "6:10 PM",
+            "subtitle": "On a picnic mat, with the coffee and croissants she brought",
+            "ending_line": "That night, when I said the croissant was getting thrown out anyway… I lied. Do you know why?",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "Then last night, one message she'd sent\nturned into 'This message was deleted.'"
+        },
+        {
+          "no": 3,
+          "type": "MESSAGE",
+          "text": "You didn't see what I deleted yesterday, right? Say you didn't."
+        },
+        {
+          "no": 4,
+          "type": "MESSAGE",
+          "text": "Tomorrow's my day off. Want to go to the Han River? I'll brew the coffee and bring it."
+        },
+        {
+          "no": 5,
+          "type": "CHOICE",
+          "text": "How should I reply?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "What did you send yesterday?",
+              "response": "…I'll tell you when I see you tomorrow. Probably.",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "What time should I be there?",
+              "response": "Six. Before the sun goes down. If you're late, the ice melts. And that's not on me.",
+              "response_type": "MESSAGE"
+            }
+          ]
+        },
+        {
+          "no": 6,
+          "type": "MESSAGE",
+          "text": "I'm here. Mat's out. Two coffees—one's yours."
+        },
+        {
+          "no": 7,
+          "type": "PHOTO",
+          "text": "On the Han River lawn at sunset, Daon sits on a picnic mat with iced coffee and a box of croissants laid out.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/13/stage_intro/0df105396eb189aafb22bcc14eb747e9/original.png"
+        },
+        {
+          "no": 8,
+          "type": "MONOLOGUE",
+          "text": "The sun was settling over the river.\nIn a cream knit sweater instead of her apron, Daon sat at the edge of the mat, waiting for me."
+        },
+        {
+          "no": 9,
+          "type": "PHOTO",
+          "text": "With the sunset behind her, Daon slides the box of croissants toward me.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/13/stage_intro/1944860fbe3fceff651dba33bef55537/original.png"
+        },
+        {
+          "no": 10,
+          "type": "MONOLOGUE",
+          "text": "Inside the box were croissants.\nThe same croissant she'd set down that rainy night, saying it was on the house.\n\nDaon pushed the box toward me, then looked off at the river for no reason."
+        },
+        {
+          "no": 11,
+          "type": "PHOTO",
+          "text": "In the glow of the sunset, Daon hugs her knees and sneaks a sideways glance at me.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/13/stage_intro/71ee7f194b73adb1ca81b3ac43c2a24d/original.png"
+        },
+        {
+          "no": 12,
+          "type": "ARRIVAL",
+          "text": "The Han River lawn at sunset.\nDaon, who'd been looking at the river, slowly turns back to me.",
+          "label": "Han River Park lawn, on the picnic mat",
+          "action_text": "Sit next to Daon"
+        }
+      ],
+      "locale": "en"
+    },
+    {
+      "character_handle": "yoon-seorin",
+      "stage_no": 1,
+      "intro_story": "ダンベルを下ろした拍子に、手首をひねった。一晩寝たら、コップひとつ持つのもつらくなっていた。\n\n整形外科外来の待合席。番号札を握る手が、なんだか冷たい。",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "ダンベルを下ろした拍子に、手首をひねった。一晩寝たら、コップひとつ持つのもつらくなっていた。",
+          "presentation": {
+            "title": "手首より先に、\n緊張に気づいた人。",
+            "relationship": "看護師と初診の患者",
+            "place": "総合病院の整形外科外来",
+            "time": "午前10:40",
+            "subtitle": "運動中に手首を痛めた日、外来処置室の前",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "手首は、どうして痛めたんですか？"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "整形外科外来の待合席。番号札を握る手が、なんだか冷たい。"
+        },
+        {
+          "no": 3,
+          "type": "MONOLOGUE",
+          "text": "「手首を痛めた方、こちらへどうぞ」\n青いスクラブの看護師が、カルテを手に私の名前を呼んだ。"
+        },
+        {
+          "no": 4,
+          "type": "PHOTO",
+          "text": "外来のナースステーションの前で、カルテを手に私を呼ぶソリン。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/12/stage_intro/a0673f9546ba69c5d7e60c74210d875b/original.png"
+        },
+        {
+          "no": 5,
+          "type": "MONOLOGUE",
+          "text": "痛めた手を、後ろに隠すように持っていたらしい。\n彼女は私の手首より先に、私の顔を見た。"
+        },
+        {
+          "no": 6,
+          "type": "CHOICE",
+          "text": "なんて言おう？",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "運動でちょっと無理しただけです。たいしたことないです",
+              "response": "彼女は首を横に振った。痛いのを我慢する人がいちばん長く苦労するんです、と、はっきりした口調で言った。",
+              "response_type": "MONOLOGUE"
+            },
+            {
+              "id": "option-2",
+              "text": "実は、病院がちょっと怖くて",
+              "response": "彼女が小さく笑った。怖がっている人はもともと手が冷たいんです、だから今それを確かめているところです、と。",
+              "response_type": "MONOLOGUE"
+            }
+          ]
+        },
+        {
+          "no": 7,
+          "type": "MONOLOGUE",
+          "text": "聴診器を首にかけた人が、私の手首にそっと指をのせた。\n不思議と、そのときから痛みが和らいだ。"
+        },
+        {
+          "no": 8,
+          "type": "PHOTO",
+          "text": "名札をつけたまま、私のカルテを確認しながら小さく笑うソリン。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/12/stage_intro/5121c13c8f38e3244824daf506552a54/original.png"
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "「レントゲンを撮ってきたら、処置室でまたお会いしましょう。待っていますね」"
+        },
+        {
+          "no": 10,
+          "type": "PHOTO",
+          "text": "処置室のドアの前で私を待つソリン。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/12/stage_intro/895832db5b2c4fadd037031f6924a8f0/original.png"
+        },
+        {
+          "no": 11,
+          "type": "ARRIVAL",
+          "text": "処置室の椅子に向かい合って座ると、\nソリンが私の手首をそっと支え持つ。",
+          "label": "整形外科外来の処置室",
+          "action_text": "ソリンに手首を差し出す"
+        }
+      ],
+      "locale": "ja"
+    },
+    {
+      "character_handle": "yoon-seorin",
+      "stage_no": 2,
+      "intro_story": "一週間後の再診。受付で名前を言うより先に、誰かが私の名前を呼んだ。\n\n「手首の方ですよね？」\nミント色のスクラブを着たソリンだった。",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "一週間後の再診。受付で名前を言うより先に、誰かが私の名前を呼んだ。",
+          "presentation": {
+            "title": "一週間後、\n先に呼んでくれた名前。",
+            "relationship": "再会した看護師と患者",
+            "place": "昼休みの病棟処置室",
+            "time": "午後12:35",
+            "subtitle": "再診の日、包帯を替えに入った静かな処置室",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "包帯も巻き終わったし、私もここで十五分だけ休んでいきますね…ほかの先輩たちに言いつけちゃダメですよ、いいですか？"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "「手首の方ですよね？」\nミント色のスクラブを着たソリンだった。"
+        },
+        {
+          "no": 3,
+          "type": "MONOLOGUE",
+          "text": "包帯を替えましょうと言って、彼女が病棟の奥の処置室へ先に立って歩いた。昼休みで、廊下は静かだった。"
+        },
+        {
+          "no": 4,
+          "type": "PHOTO",
+          "text": "病棟の廊下で振り返り、ついてきてと手招きするソリン。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/12/stage_intro/39a968492a0aeb23461d333b955c0e5a/original.png"
+        },
+        {
+          "no": 5,
+          "type": "MONOLOGUE",
+          "text": "包帯を巻く手が、前より少しゆっくりだった。\nわざとなのかどうかは、わからない。"
+        },
+        {
+          "no": 6,
+          "type": "MONOLOGUE",
+          "text": "「無理しないでって言ったの、守りました？」\n彼女が包帯の端をきゅっと押さえながら尋ねた。"
+        },
+        {
+          "no": 7,
+          "type": "CHOICE",
+          "text": "なんて返そう？",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "運動は休みました。かわりにパンばかり食べてました",
+              "response": "彼女の目がきらりと光った。どこのパン屋か、塩パンはあったのかと聞くのに夢中で、包帯を巻く手が止まった。",
+              "response_type": "MONOLOGUE"
+            },
+            {
+              "id": "option-2",
+              "text": "正直、今日来る日をずっと待ってました",
+              "response": "彼女が包帯の端を取り落とした。拾い直しながら、患者さんがそういうこと言うと困ります、と小さく笑った。",
+              "response_type": "MONOLOGUE"
+            }
+          ]
+        },
+        {
+          "no": 8,
+          "type": "PHOTO",
+          "text": "包帯を巻きながら顔を上げて、私を見るソリン。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/12/stage_intro/6bd27defc2c837498d44e71547c34a80/original.png"
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "処置が終わっても、どちらも先に立ち上がらなかった。"
+        },
+        {
+          "no": 10,
+          "type": "PHOTO",
+          "text": "処置を終えて、空いたベッドの端に腰かけるソリン。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/12/stage_intro/b142fc35ee8b4c6e3faa69c91a3b5773/original.png"
+        },
+        {
+          "no": 11,
+          "type": "ARRIVAL",
+          "text": "昼休みが終わるまで、あと十五分。\nソリンがベッドの端に腰かけて、隣を指さす。",
+          "label": "昼休みの病棟処置室",
+          "action_text": "ソリンの隣に座る"
+        }
+      ],
+      "locale": "ja"
+    },
+    {
+      "character_handle": "yoon-seorin",
+      "stage_no": 3,
+      "intro_story": "リハビリの診察は今日が最後だった。手首はすっかり治ったのに、なぜか病院を出たくなかった。\n\nロビーの椅子に座って、退勤時間が過ぎるのを待った。何を待っているのかは、わかっていた。",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "リハビリの診察は今日が最後だった。手首はすっかり治ったのに、なぜか病院を出たくなかった。",
+          "presentation": {
+            "title": "診察が終わっても、\nまた会いたい人。",
+            "relationship": "病院の外でも会いたい関係",
+            "place": "退勤時間の病院正門前",
+            "time": "午後6:20",
+            "subtitle": "最後の診察の日、私服に着替えたソリンを呼び止めた夕方",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "呼び止めておいて、どうして黙ってるんですか？何か話があるんですか？"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "ロビーの椅子に座って、退勤時間が過ぎるのを待った。何を待っているのかは、わかっていた。"
+        },
+        {
+          "no": 3,
+          "type": "MONOLOGUE",
+          "text": "エレベーターの扉が開いて、スクラブ姿ではないソリンが出てきた。\n結んでいた髪をほどき、コートを腕にかけたまま。"
+        },
+        {
+          "no": 4,
+          "type": "PHOTO",
+          "text": "仕事帰り、私服姿でロビーを歩いてくるソリン。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/12/stage_intro/3b5680d314a0d97d428995ee79870b29/original.png"
+        },
+        {
+          "no": 5,
+          "type": "MONOLOGUE",
+          "text": "病院の中でしか会ったことのなかった人が、\n初めて病院の外へ出ようとしていた。"
+        },
+        {
+          "no": 6,
+          "type": "CHOICE",
+          "text": "どうやって呼び止めよう？",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "「看護師さん」じゃなく、名前で呼ぼう",
+              "response": "「ソリンさん」彼女が足を止めた。名前で呼ばれたのは初めて、という顔だった。",
+              "response_type": "MONOLOGUE"
+            },
+            {
+              "id": "option-2",
+              "text": "最後だから挨拶しに来たと言おう",
+              "response": "「今日が最後なので」振り返った彼女の表情が、「最後」という言葉に一瞬曇った。",
+              "response_type": "MONOLOGUE"
+            }
+          ]
+        },
+        {
+          "no": 7,
+          "type": "PHOTO",
+          "text": "名前を呼ばれて振り返り、目を丸くするソリン。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/12/stage_intro/1cc31ab4c7080f4d70d2528c5659b1f1/original.png"
+        },
+        {
+          "no": 8,
+          "type": "MONOLOGUE",
+          "text": "「少しだけ、時間いいですか？外で、話したいことがあるんです」"
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "彼女はスマホをカバンにしまい、カバンの紐を一度握り直した。"
+        },
+        {
+          "no": 10,
+          "type": "PHOTO",
+          "text": "カバンの紐を握って、はにかみながらうなずくソリン。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/12/stage_intro/42e4d760de22500f75d609efac3dbd53/original.png"
+        },
+        {
+          "no": 11,
+          "type": "ARRIVAL",
+          "text": "病院正門前のベンチ。\nソリンがコートを膝にのせて、私を見上げる。",
+          "label": "病院正門前のベンチ",
+          "action_text": "ソリンの隣に座る"
+        }
+      ],
+      "locale": "ja"
+    },
+    {
+      "character_handle": "jung-daon",
+      "stage_no": 1,
+      "intro_story": "会社の前の小さなカフェ。\n三か月間、毎日同じ時間に同じものを頼んでいる。\n\nあの店員と交わした言葉は\n「いつものですか？」「はい」それがすべてだった。",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "会社の前の小さなカフェ。\n三か月間、毎日同じ時間に同じものを頼んでいる。",
+          "presentation": {
+            "title": "三か月で交わした言葉は、\n「いつものですか？」",
+            "relationship": "注文だけを交わしてきた常連と店員",
+            "place": "雨の夜、閉店間際のカフェ",
+            "time": "午後9:47",
+            "subtitle": "三か月目にして初めて、連絡先を聞いた夜",
+            "ending_line": "三か月間「いつものですか？」しか言ってこなかったのに…初めてのお願いが連絡先ですか？",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "あの店員と交わした言葉は\n「いつものですか？」「はい」それがすべてだった。"
+        },
+        {
+          "no": 3,
+          "type": "MONOLOGUE",
+          "text": "今日は残業が長引いた。\n雨まで降ってきて、閉店十三分前にやっとカフェのドアを開けた。"
+        },
+        {
+          "no": 4,
+          "type": "PHOTO",
+          "text": "カウンターの中で、閉店準備の手を止めてこちらをちらりと見るダオン。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/13/stage_intro/18dc46d202f06659fc85539c5bfbc35f/original.png"
+        },
+        {
+          "no": 5,
+          "type": "MONOLOGUE",
+          "text": "「いつものですか？」\n「はい」\n今日もそれだけだと思っていた。なのにコーヒーを差し出しながら、彼女が初めてひと言付け足した。\n「今日はショット、一つ抜きました。顔がすごく疲れてるみたいだったので」"
+        },
+        {
+          "no": 6,
+          "type": "PHOTO",
+          "text": "エプロン姿で、注文していないクロワッサンの皿を私のテーブルに置くダオン。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/13/stage_intro/0dfc1af879f82dab589a8aee8303e4d2/original.png"
+        },
+        {
+          "no": 7,
+          "type": "MONOLOGUE",
+          "text": "「これはサービスです。どうせ閉店で捨てるものなので」\nぶっきらぼうな口調だった。なのにクロワッサンは、温め直したばかりのように温かかった。"
+        },
+        {
+          "no": 8,
+          "type": "MONOLOGUE",
+          "text": "ドアの札が「CLOSED」に変わった。\n彼女が布巾を手に、隣のテーブルを拭きはじめた。ものすごく、ゆっくりと。\n\n三か月間、言えなかったことがある。\n今日言わなければ、また三か月だ。"
+        },
+        {
+          "no": 9,
+          "type": "CHOICE",
+          "text": "どう切り出そう？",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "あの…連絡先、聞いてもいいですか？",
+              "response": "テーブルを拭いていた手が止まった。",
+              "response_type": "MONOLOGUE"
+            },
+            {
+              "id": "option-2",
+              "text": "スマホを差し出して、番号を入れてもらえないか聞く",
+              "response": "彼女はスマホを受け取って、しばらくじっと見下ろしていた。",
+              "response_type": "MONOLOGUE"
+            }
+          ]
+        },
+        {
+          "no": 10,
+          "type": "MONOLOGUE",
+          "text": "彼女が布巾を置いて、小さく笑った。\nそしてエプロンを外し、私の向かいの椅子を引き寄せて座った。"
+        },
+        {
+          "no": 11,
+          "type": "PHOTO",
+          "text": "閉店したカフェ、向かいに座って頬杖をつき、笑いをこらえながら私を見るダオン。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/13/stage_intro/a4221d94c1665d4ffc81a04c362d46fa/original.png"
+        },
+        {
+          "no": 12,
+          "type": "ARRIVAL",
+          "text": "明かりを半分落としたカフェ。\nダオンが頬杖をついたまま、笑いをこらえて私を見ている。",
+          "label": "閉店したカフェ、窓際のテーブル",
+          "action_text": "ダオンに答える"
+        }
+      ],
+      "locale": "ja"
+    },
+    {
+      "character_handle": "jung-daon",
+      "stage_no": 2,
+      "intro_story": "その夜、連絡先を手に入れた。\nそれからは毎晩、メッセージで短い言葉を何行かずつ交わした。\n\n土曜の朝、彼女のほうから連絡が来た。",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "その夜、連絡先を手に入れた。\nそれからは毎晩、メッセージで短い言葉を何行かずつ交わした。",
+          "presentation": {
+            "title": "エプロンを脱いだ日、\n敵情視察。",
+            "relationship": "連絡先を交換した常連と店員",
+            "place": "週末の午後、カフェ通りの前の公園",
+            "time": "午後2:15",
+            "subtitle": "休みの日、ほかのカフェに一緒に行こうと誘ってきた彼女",
+            "ending_line": "正直に言ってください。今日飲んだ三杯と私のコーヒー、どっちがおいしいですか？",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "土曜の朝、彼女のほうから連絡が来た。"
+        },
+        {
+          "no": 3,
+          "type": "MESSAGE",
+          "text": "今日、私休みなんです。"
+        },
+        {
+          "no": 4,
+          "type": "MESSAGE",
+          "text": "最近話題のカフェを何軒か回ってみようと思って。\nひとりで行けばただの客だけど、ふたりで行けば視察じゃないですか。"
+        },
+        {
+          "no": 5,
+          "type": "CHOICE",
+          "text": "なんて返そう？",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "視察なら一緒に行かないと",
+              "response": "ですよね。2時に通りの入り口で。遅れたら、私のコーヒーは一生ショット一つ抜きです。",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "要するに、一緒に遊ぼうってことですよね？",
+              "response": "…視察ですってば。2時に通りの入り口です。",
+              "response_type": "MESSAGE"
+            }
+          ]
+        },
+        {
+          "no": 6,
+          "type": "PHOTO",
+          "text": "カフェ通りの入り口の公園、ニットにチェックのスカート姿で、先にベンチに座っているダオン。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/13/stage_intro/4b564a29bca55ea7d6bed722bf6d1f0b/original.png"
+        },
+        {
+          "no": 7,
+          "type": "MONOLOGUE",
+          "text": "「先に着いてます。通りの入り口の公園のベンチ」\n写真の中のダオンは、エプロンではなくニットを着ていた。\nカウンター越しに見ていた人が、別人のようだった。"
+        },
+        {
+          "no": 8,
+          "type": "PHOTO",
+          "text": "二軒目のカフェ、エスプレッソをひと口飲んで眉間にしわを寄せ、真剣に味をみるダオン。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/13/stage_intro/4130cd3cdced0085c4a8374c7b640023/original.png"
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "ダオンはカフェに入るたび、メニューより先にグラインダーを見た。\nひと口飲んで、眉間にしわを寄せて、小さくつぶやく。「…抽出、短い」"
+        },
+        {
+          "no": 10,
+          "type": "MONOLOGUE",
+          "text": "すぐ隣の席から、彼女がメッセージを送ってきた。\n「ちょっと表情なんとかしてください。あそこのオーナーさん、ずっとこっち見てます」\n笑いをこらえるのに必死だった。"
+        },
+        {
+          "no": 11,
+          "type": "PHOTO",
+          "text": "カフェを三軒回って戻ってきた公園のベンチ、テイクアウトのカップを両手で包み、私をじっと見つめるダオン。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/13/stage_intro/7b8d5ccb3af5818f7af6a0f990386639/original.png"
+        },
+        {
+          "no": 12,
+          "type": "ARRIVAL",
+          "text": "カフェを三軒回って、最初に待ち合わせた公園のベンチに戻ってきた。\nダオンがカップを置いて、私をじっと見つめる。",
+          "label": "カフェ通りの入り口、公園のベンチ",
+          "action_text": "ダオンに答える"
+        }
+      ],
+      "locale": "ja"
+    },
+    {
+      "character_handle": "jung-daon",
+      "stage_no": 3,
+      "intro_story": "週末ごとにカフェ通りを巡った。\nダオンは相変わらず言葉が短くて、毎晩届くメッセージは少しずつ長くなっていった。\n\nところが昨夜、彼女から届いたメッセージのひとつが\n「メッセージの送信を取り消しました」に変わった。",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "週末ごとにカフェ通りを巡った。\nダオンは相変わらず言葉が短くて、毎晩届くメッセージは少しずつ長くなっていった。",
+          "presentation": {
+            "title": "あの夜のクロワッサンは、\n捨てるものじゃなかった。",
+            "relationship": "毎晩のメッセージで互いの一日を知る仲",
+            "place": "日暮れどき、漢江公園の芝生",
+            "time": "午後6:10",
+            "subtitle": "レジャーシートの上、彼女が持ってきたコーヒーとクロワッサン",
+            "ending_line": "あの夜のクロワッサン、どうせ捨てるって言ったの…嘘だったんです。なんでだか、わかります？",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "ところが昨夜、彼女から届いたメッセージのひとつが\n「メッセージの送信を取り消しました」に変わった。"
+        },
+        {
+          "no": 3,
+          "type": "MESSAGE",
+          "text": "昨日消したの、見てないですよね？見てないって言ってください。"
+        },
+        {
+          "no": 4,
+          "type": "MESSAGE",
+          "text": "明日、私休みなんです。漢江、行きます？コーヒーは私が淹れていきます。"
+        },
+        {
+          "no": 5,
+          "type": "CHOICE",
+          "text": "なんて返そう？",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "昨日、何を送ってたんですか？",
+              "response": "…明日会ったら言います。たぶん。",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "何時までに行けばいいですか？",
+              "response": "6時です。日が沈む前に。遅れたら氷が全部溶けますよ。そうなっても私のせいじゃないですからね。",
+              "response_type": "MESSAGE"
+            }
+          ]
+        },
+        {
+          "no": 6,
+          "type": "MESSAGE",
+          "text": "先に着いてます。シート敷きました。コーヒー2杯、ひとつはあなたの分。"
+        },
+        {
+          "no": 7,
+          "type": "PHOTO",
+          "text": "日暮れどきの漢江の芝生、レジャーシートの上にアイスコーヒーとクロワッサンの箱を広げて座るダオン。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/13/stage_intro/0df105396eb189aafb22bcc14eb747e9/original.png"
+        },
+        {
+          "no": 8,
+          "type": "MONOLOGUE",
+          "text": "日が川面へと沈みかけていた。\nエプロンではなくクリーム色のニットを着たダオンが、シートの端に座って私を待っていた。"
+        },
+        {
+          "no": 9,
+          "type": "PHOTO",
+          "text": "夕焼けを背に、クロワッサンの箱をこちらへ押しやるダオン。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/13/stage_intro/1944860fbe3fceff651dba33bef55537/original.png"
+        },
+        {
+          "no": 10,
+          "type": "MONOLOGUE",
+          "text": "箱の中にはクロワッサンが入っていた。\nあの雨の夜、サービスだと言って置いてくれた、あのクロワッサン。\n\nダオンは箱をこちらへ押しやると、なんとなく川のほうへ視線をそらした。"
+        },
+        {
+          "no": 11,
+          "type": "PHOTO",
+          "text": "夕焼けの光の中、膝を抱えて私を横目で見るダオン。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/13/stage_intro/71ee7f194b73adb1ca81b3ac43c2a24d/original.png"
+        },
+        {
+          "no": 12,
+          "type": "ARRIVAL",
+          "text": "日暮れどきの漢江の芝生。\n川のほうを見ていたダオンが、ゆっくりとこちらを振り返る。",
+          "label": "漢江公園の芝生、シートの上",
+          "action_text": "ダオンの隣に座る"
+        }
+      ],
+      "locale": "ja"
+    },
+    {
+      "character_handle": "yoon-seorin",
+      "stage_no": 1,
+      "intro_story": "Al bajar una mancuerna, se me dobló la muñeca. Después de dormir una noche, hasta levantar un vaso me costaba.\n\nSala de espera de la consulta externa de ortopedia. La mano con la que sostengo mi ficha de turno está fría sin razón.",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "Al bajar una mancuerna, se me dobló la muñeca. Después de dormir una noche, hasta levantar un vaso me costaba.",
+          "presentation": {
+            "title": "Antes que mi muñeca,\nnotó mis nervios.",
+            "relationship": "La enfermera y alguien en su primera consulta",
+            "place": "Consulta externa de ortopedia de un hospital general",
+            "time": "10:40 a. m.",
+            "subtitle": "El día que me lastimé la muñeca haciendo ejercicio, frente a la sala de curaciones",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "¿Y cómo se lastimó la muñeca?"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "Sala de espera de la consulta externa de ortopedia. La mano con la que sostengo mi ficha de turno está fría sin razón."
+        },
+        {
+          "no": 3,
+          "type": "MONOLOGUE",
+          "text": "\"¿Usted es quien se lastimó la muñeca? Pase por aquí, por favor.\"\nUna enfermera de uniforme azul, con el expediente en la mano, dijo mi nombre."
+        },
+        {
+          "no": 4,
+          "type": "PHOTO",
+          "text": "Frente a la estación de enfermería de consulta externa, Seorin me llama con el expediente en la mano.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/12/stage_intro/a0673f9546ba69c5d7e60c74210d875b/original.png"
+        },
+        {
+          "no": 5,
+          "type": "MONOLOGUE",
+          "text": "Creo que tenía la mano lastimada medio escondida detrás de mí.\nElla me miró la cara antes que la muñeca."
+        },
+        {
+          "no": 6,
+          "type": "CHOICE",
+          "text": "¿Qué le digo?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "Me pasé un poco haciendo ejercicio. No es nada",
+              "response": "Ella negó con la cabeza. Me dijo, con toda claridad, que quienes se aguantan el dolor son los que más tiempo la pasan mal.",
+              "response_type": "MONOLOGUE"
+            },
+            {
+              "id": "option-2",
+              "text": "La verdad, los hospitales me dan un poco de miedo",
+              "response": "Ella soltó una risita. Me dijo que a quien tiene miedo siempre se le enfrían las manos, y que justo eso estaba revisando.",
+              "response_type": "MONOLOGUE"
+            }
+          ]
+        },
+        {
+          "no": 7,
+          "type": "MONOLOGUE",
+          "text": "La persona con el estetoscopio colgado al cuello puso los dedos sobre mi muñeca.\nCuriosamente, desde ese momento me dolió menos."
+        },
+        {
+          "no": 8,
+          "type": "PHOTO",
+          "text": "Con su gafete puesto, Seorin revisa mi expediente y sonríe un poco.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/12/stage_intro/5121c13c8f38e3244824daf506552a54/original.png"
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "\"Cuando le tomen la radiografía, nos vemos en la sala de curaciones. Aquí voy a estar esperando.\""
+        },
+        {
+          "no": 10,
+          "type": "PHOTO",
+          "text": "Seorin me espera en la puerta de la sala de curaciones.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/12/stage_intro/895832db5b2c4fadd037031f6924a8f0/original.png"
+        },
+        {
+          "no": 11,
+          "type": "ARRIVAL",
+          "text": "Nos sentamos frente a frente en la sala de curaciones,\ny Seorin sostiene mi muñeca con cuidado.",
+          "label": "Sala de curaciones, consulta externa de ortopedia",
+          "action_text": "Tenderle la muñeca a Seorin"
+        }
+      ],
+      "locale": "es"
+    },
+    {
+      "character_handle": "yoon-seorin",
+      "stage_no": 2,
+      "intro_story": "Una semana después, la consulta de seguimiento. Antes de que pudiera dar mi nombre en recepción, alguien lo dijo primero.\n\n\"¿Usted es quien vino por la muñeca, verdad?\"\nEra Seorin, con uniforme color menta.",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "Una semana después, la consulta de seguimiento. Antes de que pudiera dar mi nombre en recepción, alguien lo dijo primero.",
+          "presentation": {
+            "title": "Una semana después,\nella dijo mi nombre primero.",
+            "relationship": "La enfermera y su paciente, otra vez",
+            "place": "Sala de curaciones del piso, a la hora de la comida",
+            "time": "12:35 p. m.",
+            "subtitle": "Día de la consulta de seguimiento: una sala de curaciones silenciosa para cambiar el vendaje",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "Ya terminé con el vendaje, así que yo también me quedo a descansar aquí quince minutitos… No le vaya a decir a las demás enfermeras, ¿eh?"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "\"¿Usted es quien vino por la muñeca, verdad?\"\nEra Seorin, con uniforme color menta."
+        },
+        {
+          "no": 3,
+          "type": "MONOLOGUE",
+          "text": "Me dijo que había que cambiar el vendaje y me llevó a la sala de curaciones al fondo del piso. Era la hora de la comida y el pasillo estaba en silencio."
+        },
+        {
+          "no": 4,
+          "type": "PHOTO",
+          "text": "Seorin voltea en el pasillo del piso y me hace una seña para que la siga.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/12/stage_intro/39a968492a0aeb23461d333b955c0e5a/original.png"
+        },
+        {
+          "no": 5,
+          "type": "MONOLOGUE",
+          "text": "Sus manos vendaban un poco más despacio que la última vez.\nNo sé si lo hacía a propósito."
+        },
+        {
+          "no": 6,
+          "type": "MONOLOGUE",
+          "text": "\"¿Sí me hizo caso con lo de no forzarse?\"\nMe lo preguntó mientras apretaba bien la punta del vendaje."
+        },
+        {
+          "no": 7,
+          "type": "CHOICE",
+          "text": "¿Qué le respondo?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "Dejé el ejercicio. Eso sí, solo comí pan",
+              "response": "Le brillaron los ojos. Se puso a preguntarme en qué panadería y si tenían pan de sal, y sus manos dejaron de vendar.",
+              "response_type": "MONOLOGUE"
+            },
+            {
+              "id": "option-2",
+              "text": "La verdad, estaba esperando que llegara este día",
+              "response": "Se le escapó la punta del vendaje. Mientras la volvía a agarrar, dijo bajito, entre risas, que los pacientes no deberían decirle esas cosas.",
+              "response_type": "MONOLOGUE"
+            }
+          ]
+        },
+        {
+          "no": 8,
+          "type": "PHOTO",
+          "text": "Mientras me venda, Seorin levanta la vista y me mira.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/12/stage_intro/6bd27defc2c837498d44e71547c34a80/original.png"
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "Ya había terminado la curación, pero ninguno de los dos se levantó primero."
+        },
+        {
+          "no": 10,
+          "type": "PHOTO",
+          "text": "Terminada la curación, Seorin se sienta en la orilla de una cama vacía.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/12/stage_intro/b142fc35ee8b4c6e3faa69c91a3b5773/original.png"
+        },
+        {
+          "no": 11,
+          "type": "ARRIVAL",
+          "text": "Faltan quince minutos para que termine la hora de la comida.\nSeorin, sentada en la orilla de la cama, señala el lugar a su lado.",
+          "label": "Sala de curaciones del piso, a la hora de la comida",
+          "action_text": "Sentarte junto a Seorin"
+        }
+      ],
+      "locale": "es"
+    },
+    {
+      "character_handle": "yoon-seorin",
+      "stage_no": 3,
+      "intro_story": "Hoy era mi última sesión de rehabilitación. La muñeca ya estaba curada, pero, por alguna razón, no quería salir del hospital.\n\nMe senté en el lobby a esperar que pasara la hora de salida. Sabía muy bien qué estaba esperando.",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "Hoy era mi última sesión de rehabilitación. La muñeca ya estaba curada, pero, por alguna razón, no quería salir del hospital.",
+          "presentation": {
+            "title": "Aunque terminen las consultas,\nalguien a quien quiero volver a ver.",
+            "relationship": "Con ganas de verse también fuera del hospital",
+            "place": "Frente a la entrada principal del hospital, a la hora de salida",
+            "time": "6:20 p. m.",
+            "subtitle": "El día de la última consulta, la tarde en que detuve a Seorin, ya vestida de civil",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "¿Me llamas y luego no dices nada? ¿Tienes algo que decirme?"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "Me senté en el lobby a esperar que pasara la hora de salida. Sabía muy bien qué estaba esperando."
+        },
+        {
+          "no": 3,
+          "type": "MONOLOGUE",
+          "text": "Se abrió el elevador y salió Seorin, sin uniforme.\nCon el pelo suelto y el abrigo colgado del brazo."
+        },
+        {
+          "no": 4,
+          "type": "PHOTO",
+          "text": "Saliendo del trabajo, Seorin cruza el lobby vestida de civil.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/12/stage_intro/3b5680d314a0d97d428995ee79870b29/original.png"
+        },
+        {
+          "no": 5,
+          "type": "MONOLOGUE",
+          "text": "La persona que solo había visto dentro del hospital\nestaba, por primera vez, a punto de salir de él."
+        },
+        {
+          "no": 6,
+          "type": "CHOICE",
+          "text": "¿Cómo la detengo?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "La llamo por su nombre, no \"enfermera\"",
+              "response": "\"Seorin.\" Se detuvo. Tenía cara de que era la primera vez que la llamaban por su nombre.",
+              "response_type": "MONOLOGUE"
+            },
+            {
+              "id": "option-2",
+              "text": "Le digo que vine a despedirme porque es el último día",
+              "response": "\"Como hoy es el último día…\" Al voltear, su expresión se nubló un instante al oír la palabra \"último\".",
+              "response_type": "MONOLOGUE"
+            }
+          ]
+        },
+        {
+          "no": 7,
+          "type": "PHOTO",
+          "text": "Seorin voltea al oír su nombre, con los ojos muy abiertos.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/12/stage_intro/1cc31ab4c7080f4d70d2528c5659b1f1/original.png"
+        },
+        {
+          "no": 8,
+          "type": "MONOLOGUE",
+          "text": "\"¿Tienes un momento? Afuera. Hay algo que quiero decirte.\""
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "Guardó el celular en la bolsa y se acomodó una vez la correa."
+        },
+        {
+          "no": 10,
+          "type": "PHOTO",
+          "text": "Seorin, sujetando la correa de la bolsa, sonríe con timidez y asiente.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/12/stage_intro/42e4d760de22500f75d609efac3dbd53/original.png"
+        },
+        {
+          "no": 11,
+          "type": "ARRIVAL",
+          "text": "La banca frente a la entrada principal del hospital.\nSeorin se pone el abrigo sobre las rodillas y levanta la vista hacia mí.",
+          "label": "Banca frente a la entrada principal del hospital",
+          "action_text": "Sentarte junto a Seorin"
+        }
+      ],
+      "locale": "es"
+    },
+    {
+      "character_handle": "jung-daon",
+      "stage_no": 1,
+      "intro_story": "Una cafetería pequeña frente a la oficina.\nLlevo tres meses pidiendo lo mismo, todos los días a la misma hora.\n\nLo único que he hablado con la chica del mostrador es\n\"¿Lo de siempre?\" \"Sí.\" Nada más.",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "Una cafetería pequeña frente a la oficina.\nLlevo tres meses pidiendo lo mismo, todos los días a la misma hora.",
+          "presentation": {
+            "title": "En tres meses, lo único que nos dijimos fue\n\"¿Lo de siempre?\"",
+            "relationship": "Cliente habitual y barista: solo la orden de siempre",
+            "place": "Una noche de lluvia, la cafetería justo antes de cerrar",
+            "time": "9:47 p. m.",
+            "subtitle": "La noche en que, después de tres meses, por fin le pedí su número",
+            "ending_line": "Tres meses diciéndote solo \"¿Lo de siempre?\"… ¿y lo primero que me pides es mi número?",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "Lo único que he hablado con la chica del mostrador es\n\"¿Lo de siempre?\" \"Sí.\" Nada más."
+        },
+        {
+          "no": 3,
+          "type": "MONOLOGUE",
+          "text": "Hoy me tocó quedarme hasta tarde en el trabajo.\nAdemás llovía, así que abrí la puerta de la cafetería apenas trece minutos antes del cierre."
+        },
+        {
+          "no": 4,
+          "type": "PHOTO",
+          "text": "Detrás del mostrador, Daon deja un momento lo que hacía para cerrar y me echa un vistazo.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/13/stage_intro/18dc46d202f06659fc85539c5bfbc35f/original.png"
+        },
+        {
+          "no": 5,
+          "type": "MONOLOGUE",
+          "text": "\"¿Lo de siempre?\"\n\"Sí.\"\nPensé que hoy tampoco pasaría de ahí. Pero al darme el café, por primera vez me dijo algo más.\n\"Hoy le quité un shot. Traes la cara muy cansada.\""
+        },
+        {
+          "no": 6,
+          "type": "PHOTO",
+          "text": "Con el delantal puesto, Daon deja en mi mesa un plato con un croissant que no pedí.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/13/stage_intro/0dfc1af879f82dab589a8aee8303e4d2/original.png"
+        },
+        {
+          "no": 7,
+          "type": "MONOLOGUE",
+          "text": "\"Este va por la casa. De todos modos ya vamos a cerrar y lo iba a tirar.\"\nLo dijo en tono seco. Pero el croissant estaba calientito, como recién recalentado."
+        },
+        {
+          "no": 8,
+          "type": "MONOLOGUE",
+          "text": "El letrero de la puerta cambió a \"CLOSED\".\nElla agarró un trapo y empezó a limpiar la mesa de al lado. Muy despacio.\n\nHay algo que no le he dicho en tres meses.\nSi no lo digo hoy, serán otros tres meses."
+        },
+        {
+          "no": 9,
+          "type": "CHOICE",
+          "text": "¿Cómo saco el tema?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "Oye… ¿te puedo pedir tu número?",
+              "response": "La mano con la que limpiaba la mesa se detuvo.",
+              "response_type": "MONOLOGUE"
+            },
+            {
+              "id": "option-2",
+              "text": "Le doy mi celular y le pregunto si me pondría su número",
+              "response": "Ella tomó el celular y se le quedó viendo un buen rato.",
+              "response_type": "MONOLOGUE"
+            }
+          ]
+        },
+        {
+          "no": 10,
+          "type": "MONOLOGUE",
+          "text": "Dejó el trapo y sonrió un poquito.\nLuego se quitó el delantal, jaló la silla frente a mí y se sentó."
+        },
+        {
+          "no": 11,
+          "type": "PHOTO",
+          "text": "En la cafetería ya cerrada, Daon, sentada frente a mí, apoya la barbilla en la mano y me mira aguantándose la risa.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/13/stage_intro/a4221d94c1665d4ffc81a04c362d46fa/original.png"
+        },
+        {
+          "no": 12,
+          "type": "ARRIVAL",
+          "text": "La cafetería, con la mitad de las luces apagadas.\nDaon, con la barbilla apoyada en la mano, me mira aguantándose la risa.",
+          "label": "Cafetería cerrada, mesa junto a la ventana",
+          "action_text": "Responderle a Daon"
+        }
+      ],
+      "locale": "es"
+    },
+    {
+      "character_handle": "jung-daon",
+      "stage_no": 2,
+      "intro_story": "Esa noche conseguí su número.\nDesde entonces, cada noche nos mandábamos unas cuantas líneas cortas por mensaje.\n\nEl sábado en la mañana, ella me escribió primero.",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "Esa noche conseguí su número.\nDesde entonces, cada noche nos mandábamos unas cuantas líneas cortas por mensaje.",
+          "presentation": {
+            "title": "Sin delantal,\nespiando al enemigo.",
+            "relationship": "Cliente habitual y barista, ya con sus números",
+            "place": "Tarde de fin de semana, el parque frente al callejón de cafeterías",
+            "time": "2:15 p. m.",
+            "subtitle": "En su día libre, me invitó a ir con ella a otras cafeterías",
+            "ending_line": "A ver, dime la verdad. Entre los tres cafés que tomamos hoy y el mío, ¿cuál está más rico?",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "El sábado en la mañana, ella me escribió primero."
+        },
+        {
+          "no": 3,
+          "type": "MESSAGE",
+          "text": "Hoy es mi día libre."
+        },
+        {
+          "no": 4,
+          "type": "MESSAGE",
+          "text": "Quiero ir a unas cafeterías que están de moda.\nSi voy sola, soy una clienta más; si vamos dos, es espionaje."
+        },
+        {
+          "no": 5,
+          "type": "CHOICE",
+          "text": "¿Qué le respondo?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "Si es espionaje, tengo que ir contigo",
+              "response": "¿Verdad? A las 2 en la entrada del callejón. Si llegas tarde, te quito un shot de por vida.",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "O sea que solo quieres salir conmigo, ¿no?",
+              "response": "…Te digo que es espionaje. A las 2 en la entrada del callejón.",
+              "response_type": "MESSAGE"
+            }
+          ]
+        },
+        {
+          "no": 6,
+          "type": "PHOTO",
+          "text": "En el parque a la entrada del callejón de cafeterías, Daon ya está sentada en una banca, con suéter tejido y falda a cuadros.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/13/stage_intro/4b564a29bca55ea7d6bed722bf6d1f0b/original.png"
+        },
+        {
+          "no": 7,
+          "type": "MONOLOGUE",
+          "text": "\"Ya llegué. En la banca del parque, a la entrada del callejón.\"\nEn la foto, Daon traía un suéter en lugar del delantal.\nLa persona que veía del otro lado del mostrador parecía otra."
+        },
+        {
+          "no": 8,
+          "type": "PHOTO",
+          "text": "En la segunda cafetería, Daon da un sorbo al espresso y lo prueba muy seria, con el ceño fruncido.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/13/stage_intro/4130cd3cdced0085c4a8374c7b640023/original.png"
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "En cada cafetería, Daon miraba el molino antes que el menú.\nDaba un sorbo, fruncía el ceño y murmuraba: \"…Le faltó extracción.\""
+        },
+        {
+          "no": 10,
+          "type": "MONOLOGUE",
+          "text": "Desde la silla de al lado, me mandó un mensaje.\n\"Controla tu cara. El dueño no deja de vernos.\"\nCasi no pude aguantarme la risa."
+        },
+        {
+          "no": 11,
+          "type": "PHOTO",
+          "text": "De vuelta en la banca del parque tras recorrer tres cafeterías, Daon sostiene el vaso para llevar con las dos manos y me mira fijamente.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/13/stage_intro/7b8d5ccb3af5818f7af6a0f990386639/original.png"
+        },
+        {
+          "no": 12,
+          "type": "ARRIVAL",
+          "text": "Después de recorrer tres cafeterías, volvimos a la banca del parque donde nos vimos al principio.\nDaon deja el vaso y me mira fijamente.",
+          "label": "Entrada del callejón de cafeterías, banca del parque",
+          "action_text": "Responderle a Daon"
+        }
+      ],
+      "locale": "es"
+    },
+    {
+      "character_handle": "jung-daon",
+      "stage_no": 3,
+      "intro_story": "Cada fin de semana recorríamos el callejón de cafeterías.\nDaon seguía hablando poco, y los mensajes de cada noche se iban haciendo un poco más largos.\n\nPero anoche, uno de sus mensajes\nse convirtió en \"Este mensaje fue eliminado\".",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "Cada fin de semana recorríamos el callejón de cafeterías.\nDaon seguía hablando poco, y los mensajes de cada noche se iban haciendo un poco más largos.",
+          "presentation": {
+            "title": "El croissant de aquella noche\nno era para tirarlo.",
+            "relationship": "Nos contamos el día por mensaje cada noche",
+            "place": "Al atardecer, en el pasto del parque junto al río Han",
+            "time": "6:10 p. m.",
+            "subtitle": "Sobre el mantel de pícnic, el café y los croissants que ella trajo",
+            "ending_line": "Lo del croissant de aquella noche, que de todos modos lo iba a tirar… era mentira. ¿Sabes por qué lo dije?",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "Pero anoche, uno de sus mensajes\nse convirtió en \"Este mensaje fue eliminado\"."
+        },
+        {
+          "no": 3,
+          "type": "MESSAGE",
+          "text": "Lo que borré ayer no lo viste, ¿verdad? Dime que no lo viste."
+        },
+        {
+          "no": 4,
+          "type": "MESSAGE",
+          "text": "Mañana es mi día libre. ¿Vamos al río Han? Yo llevo el café."
+        },
+        {
+          "no": 5,
+          "type": "CHOICE",
+          "text": "¿Qué le respondo?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "¿Qué me habías mandado ayer?",
+              "response": "…Te digo mañana cuando nos veamos. A lo mejor.",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "¿A qué hora llego?",
+              "response": "A las seis. Antes de que se meta el sol. Si llegas tarde, se derrite el hielo. Y no será mi culpa.",
+              "response_type": "MESSAGE"
+            }
+          ]
+        },
+        {
+          "no": 6,
+          "type": "MESSAGE",
+          "text": "Ya llegué. Tendí el mantel. Dos cafés, uno es para ti."
+        },
+        {
+          "no": 7,
+          "type": "PHOTO",
+          "text": "Al atardecer, en el pasto junto al río Han, Daon está sentada sobre un mantel de pícnic con cafés helados y una caja de croissants.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/13/stage_intro/0df105396eb189aafb22bcc14eb747e9/original.png"
+        },
+        {
+          "no": 8,
+          "type": "MONOLOGUE",
+          "text": "El sol iba bajando sobre el río.\nDaon, con un suéter color crema en lugar del delantal, me esperaba sentada en la orilla del mantel."
+        },
+        {
+          "no": 9,
+          "type": "PHOTO",
+          "text": "Con el atardecer a sus espaldas, Daon empuja la caja de croissants hacia mí.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/13/stage_intro/1944860fbe3fceff651dba33bef55537/original.png"
+        },
+        {
+          "no": 10,
+          "type": "MONOLOGUE",
+          "text": "Dentro de la caja había croissants.\nLos mismos que aquella noche de lluvia dejó en mi mesa diciendo que iban por la casa.\n\nDaon empujó la caja hacia mí y, sin motivo, desvió la mirada hacia el río."
+        },
+        {
+          "no": 11,
+          "type": "PHOTO",
+          "text": "Bajo la luz del atardecer, Daon se abraza las rodillas y me mira de reojo.",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/13/stage_intro/71ee7f194b73adb1ca81b3ac43c2a24d/original.png"
+        },
+        {
+          "no": 12,
+          "type": "ARRIVAL",
+          "text": "Atardecer en el pasto junto al río Han.\nDaon, que miraba hacia el río, voltea despacio hacia mí.",
+          "label": "Parque del río Han, sobre el mantel de pícnic",
+          "action_text": "Sentarte junto a Daon"
+        }
+      ],
+      "locale": "es"
+    },
+    {
+      "character_handle": "yoon-seorin",
+      "stage_no": 1,
+      "intro_story": "डम्बल नीचे रखते हुए कलाई मुड़ गई। एक रात बीती तो एक कप उठाना भी मुश्किल हो गया।\n\nऑर्थोपेडिक्स ओपीडी की वेटिंग सीट। टोकन पकड़े हाथ यूँ ही ठंडा पड़ रहा है।",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "डम्बल नीचे रखते हुए कलाई मुड़ गई। एक रात बीती तो एक कप उठाना भी मुश्किल हो गया।",
+          "presentation": {
+            "title": "कलाई से भी पहले\nजिसने घबराहट पहचानी।",
+            "relationship": "नर्स और पहली बार आया मरीज़",
+            "place": "जनरल हॉस्पिटल, ऑर्थोपेडिक्स ओपीडी",
+            "time": "सुबह 10:40",
+            "subtitle": "वर्कआउट में कलाई पर चोट लगी उस दिन, ओपीडी के ट्रीटमेंट रूम के बाहर",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "कलाई में चोट कैसे लगी?"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "ऑर्थोपेडिक्स ओपीडी की वेटिंग सीट। टोकन पकड़े हाथ यूँ ही ठंडा पड़ रहा है।"
+        },
+        {
+          "no": 3,
+          "type": "MONOLOGUE",
+          "text": "“कलाई की चोट वाले, इधर आ जाइए।”\nनीली यूनिफ़ॉर्म में एक नर्स ने चार्ट उठाकर मेरा नाम पुकारा।"
+        },
+        {
+          "no": 4,
+          "type": "PHOTO",
+          "text": "ओपीडी नर्स स्टेशन के सामने चार्ट लिए मुझे पुकारती सोरिन।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/12/stage_intro/a0673f9546ba69c5d7e60c74210d875b/original.png"
+        },
+        {
+          "no": 5,
+          "type": "MONOLOGUE",
+          "text": "शायद चोटिल हाथ पीछे छिपाने के अंदाज़ में पकड़ रखा था।\nउसने मेरी कलाई से पहले मेरा चेहरा देखा।"
+        },
+        {
+          "no": 6,
+          "type": "CHOICE",
+          "text": "क्या कहें?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "वर्कआउट में थोड़ा ज़्यादा ज़ोर लग गया। कोई बड़ी बात नहीं।",
+              "response": "उसने सिर हिलाकर मना किया। फिर साफ़-साफ़ कहा कि दर्द सहते रहने वाले ही सबसे लंबे समय तक परेशान रहते हैं।",
+              "response_type": "MONOLOGUE"
+            },
+            {
+              "id": "option-2",
+              "text": "सच कहूँ तो अस्पताल से थोड़ा डर लगता है।",
+              "response": "वह हल्के से मुस्कुराई। बोली, डरने वालों के हाथ अक्सर ठंडे होते हैं, इसलिए अभी वही जाँच रही है।",
+              "response_type": "MONOLOGUE"
+            }
+          ]
+        },
+        {
+          "no": 7,
+          "type": "MONOLOGUE",
+          "text": "गले में स्टेथोस्कोप डाले उसने मेरी कलाई पर उँगलियाँ रखीं।\nअजीब बात है, उसी पल से दर्द कम लगने लगा।"
+        },
+        {
+          "no": 8,
+          "type": "PHOTO",
+          "text": "नेमटैग लगाए, मेरा चार्ट देखते हुए हल्का-सा मुस्कुराती सोरिन।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/12/stage_intro/5121c13c8f38e3244824daf506552a54/original.png"
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "“एक्स-रे करवाकर आइए, फिर ट्रीटमेंट रूम में मिलते हैं। मैं इंतज़ार करूँगी।”"
+        },
+        {
+          "no": 10,
+          "type": "PHOTO",
+          "text": "ट्रीटमेंट रूम के दरवाज़े पर मेरा इंतज़ार करती सोरिन।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/12/stage_intro/895832db5b2c4fadd037031f6924a8f0/original.png"
+        },
+        {
+          "no": 11,
+          "type": "ARRIVAL",
+          "text": "ट्रीटमेंट रूम में आमने-सामने बैठते ही\nसोरिन मेरी कलाई सावधानी से थाम लेती है।",
+          "label": "ऑर्थोपेडिक्स ओपीडी, ट्रीटमेंट रूम",
+          "action_text": "सोरिन की ओर कलाई बढ़ाएँ"
+        }
+      ],
+      "locale": "hi"
+    },
+    {
+      "character_handle": "yoon-seorin",
+      "stage_no": 2,
+      "intro_story": "एक हफ़्ते बाद फ़ॉलो-अप। रिसेप्शन पर नाम बताने से पहले ही किसी ने मेरा नाम पुकार लिया।\n\n“आप वही कलाई वाले हैं न?”\nमिंट रंग की यूनिफ़ॉर्म में सोरिन थी।",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "एक हफ़्ते बाद फ़ॉलो-अप। रिसेप्शन पर नाम बताने से पहले ही किसी ने मेरा नाम पुकार लिया।",
+          "presentation": {
+            "title": "एक हफ़्ते बाद,\nउसने पहले नाम पुकारा।",
+            "relationship": "फिर मिले नर्स और मरीज़",
+            "place": "लंच टाइम में वार्ड का ट्रीटमेंट रूम",
+            "time": "दोपहर 12:35",
+            "subtitle": "फ़ॉलो-अप का दिन, पट्टी बदलने के लिए शांत ट्रीटमेंट रूम में",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "पट्टी बँध गई, तो मैं भी यहीं बस पंद्रह मिनट आराम करके जाऊँगी… बाक़ी स्टाफ़ को मत बताइएगा, ठीक है?"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "“आप वही कलाई वाले हैं न?”\nमिंट रंग की यूनिफ़ॉर्म में सोरिन थी।"
+        },
+        {
+          "no": 3,
+          "type": "MONOLOGUE",
+          "text": "पट्टी बदलनी है, कहकर वह आगे-आगे वार्ड के आख़िरी ट्रीटमेंट रूम की ओर चली। लंच टाइम था, गलियारा शांत था।"
+        },
+        {
+          "no": 4,
+          "type": "PHOTO",
+          "text": "वार्ड के गलियारे में मुड़कर पीछे आने का इशारा करती सोरिन।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/12/stage_intro/39a968492a0aeb23461d333b955c0e5a/original.png"
+        },
+        {
+          "no": 5,
+          "type": "MONOLOGUE",
+          "text": "पट्टी बाँधते उसके हाथ पिछली बार से थोड़े धीमे थे।\nजानबूझकर था या नहीं, पता नहीं।"
+        },
+        {
+          "no": 6,
+          "type": "MONOLOGUE",
+          "text": "“ज़्यादा ज़ोर मत डालिए, कहा था न—माना आपने?”\nपट्टी का सिरा कसकर दबाते हुए उसने पूछा।"
+        },
+        {
+          "no": 7,
+          "type": "CHOICE",
+          "text": "क्या जवाब दें?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "वर्कआउट बंद रखा। बदले में बस ब्रेड ही ब्रेड खाई।",
+              "response": "उसकी आँखें चमक उठीं। कौन-सी बेकरी थी, सॉल्ट ब्रेड मिली या नहीं—यह पूछते-पूछते पट्टी बाँधते हाथ रुक गए।",
+              "response_type": "MONOLOGUE"
+            },
+            {
+              "id": "option-2",
+              "text": "सच कहूँ तो बस आज के दिन का ही इंतज़ार था।",
+              "response": "पट्टी का सिरा उसके हाथ से छूट गया। उसे फिर से उठाते हुए वह हल्के से मुस्कुराई—मरीज़ ऐसी बातें कहें तो मुश्किल हो जाती है।",
+              "response_type": "MONOLOGUE"
+            }
+          ]
+        },
+        {
+          "no": 8,
+          "type": "PHOTO",
+          "text": "पट्टी बाँधते-बाँधते सिर उठाकर मुझे देखती सोरिन।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/12/stage_intro/6bd27defc2c837498d44e71547c34a80/original.png"
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "ट्रीटमेंट ख़त्म हो गया, फिर भी हम दोनों में से कोई पहले नहीं उठा।"
+        },
+        {
+          "no": 10,
+          "type": "PHOTO",
+          "text": "ट्रीटमेंट के बाद ख़ाली बेड के किनारे टिककर बैठी सोरिन।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/12/stage_intro/b142fc35ee8b4c6e3faa69c91a3b5773/original.png"
+        },
+        {
+          "no": 11,
+          "type": "ARRIVAL",
+          "text": "लंच टाइम ख़त्म होने में पंद्रह मिनट।\nसोरिन बेड के किनारे टिककर बैठती है और बगल की जगह की ओर इशारा करती है।",
+          "label": "लंच टाइम में वार्ड का ट्रीटमेंट रूम",
+          "action_text": "सोरिन के बगल में बैठें"
+        }
+      ],
+      "locale": "hi"
+    },
+    {
+      "character_handle": "yoon-seorin",
+      "stage_no": 3,
+      "intro_story": "आज रिहैब का आख़िरी दिन था। कलाई पूरी तरह ठीक हो चुकी थी, फिर भी न जाने क्यों अस्पताल से निकलने का मन नहीं था।\n\nलॉबी की कुर्सी पर बैठकर ड्यूटी ख़त्म होने के समय का इंतज़ार किया। किसका इंतज़ार था, यह पता था।",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "आज रिहैब का आख़िरी दिन था। कलाई पूरी तरह ठीक हो चुकी थी, फिर भी न जाने क्यों अस्पताल से निकलने का मन नहीं था।",
+          "presentation": {
+            "title": "इलाज ख़त्म होकर भी,\nजिससे फिर मिलने का मन है।",
+            "relationship": "अस्पताल के बाहर भी मिलने की चाह",
+            "place": "छुट्टी के वक़्त, अस्पताल के मेन गेट पर",
+            "time": "शाम 6:20",
+            "subtitle": "आख़िरी अपॉइंटमेंट का दिन, अपने कपड़ों में निकलती सोरिन को आवाज़ देकर रोकने वाली शाम",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "बुलाकर चुप क्यों हैं? कुछ कहना है?"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "लॉबी की कुर्सी पर बैठकर ड्यूटी ख़त्म होने के समय का इंतज़ार किया। किसका इंतज़ार था, यह पता था।"
+        },
+        {
+          "no": 3,
+          "type": "MONOLOGUE",
+          "text": "लिफ़्ट का दरवाज़ा खुला और यूनिफ़ॉर्म के बिना सोरिन बाहर आई।\nबँधे बाल खुले थे, कोट बाँह पर डाला हुआ था।"
+        },
+        {
+          "no": 4,
+          "type": "PHOTO",
+          "text": "ड्यूटी के बाद अपने कपड़ों में लॉबी से बाहर जाती सोरिन।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/12/stage_intro/3b5680d314a0d97d428995ee79870b29/original.png"
+        },
+        {
+          "no": 5,
+          "type": "MONOLOGUE",
+          "text": "जिसे अब तक सिर्फ़ अस्पताल के अंदर देखा था,\nवह पहली बार अस्पताल से बाहर जा रही थी।"
+        },
+        {
+          "no": 6,
+          "type": "CHOICE",
+          "text": "उसे कैसे रोकें?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "‘सिस्टर’ नहीं, नाम लेकर पुकारूँ।",
+              "response": "“सोरिन जी।” वह रुक गई। चेहरा कह रहा था कि इस तरह नाम से उसे पहली बार पुकारा गया है।",
+              "response_type": "MONOLOGUE"
+            },
+            {
+              "id": "option-2",
+              "text": "कहूँ कि आज आख़िरी दिन है, तो मिलकर जाना था।",
+              "response": "“आज आख़िरी दिन था न, इसलिए।” मुड़कर देखती उसके चेहरे पर ‘आख़िरी’ शब्द सुनकर पल भर को उदासी छा गई।",
+              "response_type": "MONOLOGUE"
+            }
+          ]
+        },
+        {
+          "no": 7,
+          "type": "PHOTO",
+          "text": "नाम सुनकर मुड़ती, हैरानी से आँखें बड़ी करती सोरिन।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/12/stage_intro/1cc31ab4c7080f4d70d2528c5659b1f1/original.png"
+        },
+        {
+          "no": 8,
+          "type": "MONOLOGUE",
+          "text": "“थोड़ा वक़्त है? बाहर चलकर कुछ कहना है।”"
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "उसने फ़ोन बैग में रखा और बैग की पट्टी एक बार ठीक से पकड़ ली।"
+        },
+        {
+          "no": 10,
+          "type": "PHOTO",
+          "text": "बैग की पट्टी थामे, शर्माते हुए मुस्कुराकर हाँ में सिर हिलाती सोरिन।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/12/stage_intro/42e4d760de22500f75d609efac3dbd53/original.png"
+        },
+        {
+          "no": 11,
+          "type": "ARRIVAL",
+          "text": "अस्पताल के मेन गेट के सामने की बेंच।\nसोरिन घुटनों पर कोट रखे, सिर उठाकर मेरी ओर देखती है।",
+          "label": "अस्पताल के मेन गेट के सामने बेंच",
+          "action_text": "सोरिन के बगल में बैठें"
+        }
+      ],
+      "locale": "hi"
+    },
+    {
+      "character_handle": "jung-daon",
+      "stage_no": 1,
+      "intro_story": "ऑफ़िस के सामने का छोटा-सा कैफ़े।\nतीन महीने से रोज़, एक ही समय, एक ही ऑर्डर।\n\nकाउंटर वाली उस लड़की से बातचीत बस इतनी थी—\n“हमेशा वाला?” “हाँ।” बस, इतना ही।",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "ऑफ़िस के सामने का छोटा-सा कैफ़े।\nतीन महीने से रोज़, एक ही समय, एक ही ऑर्डर।",
+          "presentation": {
+            "title": "तीन महीने में हुई बात बस,\n“हमेशा वाला?”",
+            "relationship": "सिर्फ़ ऑर्डर तक सीमित रेगुलर और बरिस्ता",
+            "place": "बारिश की रात, बंद होने से ठीक पहले का कैफ़े",
+            "time": "रात 9:47",
+            "subtitle": "तीन महीने बाद, पहली बार नंबर माँगने वाली रात",
+            "ending_line": "तीन महीने तक बस “हमेशा वाला?” ही चला… और पहली गुज़ारिश सीधे नंबर?",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "काउंटर वाली उस लड़की से बातचीत बस इतनी थी—\n“हमेशा वाला?” “हाँ।” बस, इतना ही।"
+        },
+        {
+          "no": 3,
+          "type": "MONOLOGUE",
+          "text": "आज ओवरटाइम लंबा चला।\nऊपर से बारिश, तो कैफ़े का दरवाज़ा खुला बंद होने से बस तेरह मिनट पहले।"
+        },
+        {
+          "no": 4,
+          "type": "PHOTO",
+          "text": "काउंटर के अंदर, क्लोज़िंग की तैयारी बीच में रोककर मेरी ओर कनखियों से देखती दाओन।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/13/stage_intro/18dc46d202f06659fc85539c5bfbc35f/original.png"
+        },
+        {
+          "no": 5,
+          "type": "MONOLOGUE",
+          "text": "“हमेशा वाला?”\n“हाँ।”\nलगा, आज भी बस इतना ही होगा। पर कॉफ़ी आगे बढ़ाते हुए उसने पहली बार एक बात और जोड़ी।\n“आज एक शॉट कम डाला है। चेहरा बहुत थका हुआ लग रहा था।”"
+        },
+        {
+          "no": 6,
+          "type": "PHOTO",
+          "text": "एप्रन पहने, बिना ऑर्डर किए क्रोसां की प्लेट मेरी टेबल पर रखती दाओन।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/13/stage_intro/0dfc1af879f82dab589a8aee8303e4d2/original.png"
+        },
+        {
+          "no": 7,
+          "type": "MONOLOGUE",
+          "text": "“ये फ़्री है। वैसे भी क्लोज़िंग है, फेंकना ही पड़ता।”\nलहजा रूखा था। पर क्रोसां ऐसा गरम था, जैसे अभी-अभी गरम किया हो।"
+        },
+        {
+          "no": 8,
+          "type": "MONOLOGUE",
+          "text": "दरवाज़े की तख़्ती ‘CLOSED’ पर पलट गई।\nवह कपड़ा लेकर मेरी बगल वाली टेबल पोंछने लगी। बहुत धीरे-धीरे।\n\nतीन महीने से एक बात दिल में अटकी है।\nआज नहीं कही, तो फिर तीन महीने।"
+        },
+        {
+          "no": 9,
+          "type": "CHOICE",
+          "text": "बात कैसे शुरू करें?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "सुनिए… आपका नंबर पूछ लूँ?",
+              "response": "टेबल पोंछता उसका हाथ रुक गया।",
+              "response_type": "MONOLOGUE"
+            },
+            {
+              "id": "option-2",
+              "text": "फ़ोन आगे बढ़ाकर पूछें कि नंबर डाल देंगी क्या",
+              "response": "उसने फ़ोन ले लिया और देर तक उसे देखती रही।",
+              "response_type": "MONOLOGUE"
+            }
+          ]
+        },
+        {
+          "no": 10,
+          "type": "MONOLOGUE",
+          "text": "उसने कपड़ा रख दिया और हल्के से मुस्कुराई।\nफिर एप्रन उतारा और मेरे सामने वाली कुर्सी खींचकर बैठ गई।"
+        },
+        {
+          "no": 11,
+          "type": "PHOTO",
+          "text": "बंद हो चुके कैफ़े में, सामने बैठकर ठुड्डी पर हाथ टिकाए, हँसी रोकते हुए मुझे देखती दाओन।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/13/stage_intro/a4221d94c1665d4ffc81a04c362d46fa/original.png"
+        },
+        {
+          "no": 12,
+          "type": "ARRIVAL",
+          "text": "आधी बत्तियाँ बुझा कैफ़े।\nदाओन ठुड्डी पर हाथ टिकाए, हँसी दबाते हुए मुझे देखती है।",
+          "label": "बंद हो चुका कैफ़े, खिड़की वाली टेबल",
+          "action_text": "दाओन को जवाब दें"
+        }
+      ],
+      "locale": "hi"
+    },
+    {
+      "character_handle": "jung-daon",
+      "stage_no": 2,
+      "intro_story": "उस रात, नंबर मिल गया।\nउसके बाद हर रात काकाओटॉक पर कुछ लाइनों की छोटी-छोटी बातें होने लगीं।\n\nशनिवार सुबह, पहले उसी का मैसेज आया।",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "उस रात, नंबर मिल गया।\nउसके बाद हर रात काकाओटॉक पर कुछ लाइनों की छोटी-छोटी बातें होने लगीं।",
+          "presentation": {
+            "title": "एप्रन उतारकर,\nदुश्मन के कैफ़े की जासूसी।",
+            "relationship": "नंबर ले-दे चुके रेगुलर और बरिस्ता",
+            "place": "वीकेंड की दोपहर, कैफ़े गली के पास का पार्क",
+            "time": "दोपहर 2:15",
+            "subtitle": "छुट्टी के दिन, उसने दूसरे कैफ़े साथ चलने को कहा",
+            "ending_line": "सच-सच बताइए। आज की तीनों कॉफ़ी और मेरी कॉफ़ी में, कौन-सी ज़्यादा अच्छी है?",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "शनिवार सुबह, पहले उसी का मैसेज आया।"
+        },
+        {
+          "no": 3,
+          "type": "MESSAGE",
+          "text": "आज मेरी छुट्टी है।"
+        },
+        {
+          "no": 4,
+          "type": "MESSAGE",
+          "text": "आजकल जिनकी बड़ी चर्चा है, ऐसे कुछ कैफ़े जाने की सोच रही हूँ।\nअकेले जाओ तो बस ग्राहक, दो लोग जाएँ तो जासूसी, है न?"
+        },
+        {
+          "no": 5,
+          "type": "CHOICE",
+          "text": "क्या जवाब दें?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "जासूसी है तो साथ चलना ही पड़ेगा।",
+              "response": "है न। 2 बजे गली के मुहाने पर मिलते हैं। देर की तो आपकी कॉफ़ी में ज़िंदगी भर एक शॉट कम।",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "मतलब बस साथ घूमने चलना है, है न?",
+              "response": "…कहा न, जासूसी है। 2 बजे, गली के मुहाने पर।",
+              "response_type": "MESSAGE"
+            }
+          ]
+        },
+        {
+          "no": 6,
+          "type": "PHOTO",
+          "text": "कैफ़े गली के मुहाने वाले पार्क में, निट स्वेटर और चेक स्कर्ट पहने पहले से बेंच पर बैठी दाओन।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/13/stage_intro/4b564a29bca55ea7d6bed722bf6d1f0b/original.png"
+        },
+        {
+          "no": 7,
+          "type": "MONOLOGUE",
+          "text": "‘पहुँच गई हूँ। गली के मुहाने वाले पार्क की बेंच।’\nतस्वीर में दाओन एप्रन की जगह निट स्वेटर पहने थी।\nकाउंटर के उस पार दिखने वाली लड़की, जैसे कोई और ही थी।"
+        },
+        {
+          "no": 8,
+          "type": "PHOTO",
+          "text": "दूसरे कैफ़े में एस्प्रेसो का घूँट लेकर, भौंहें सिकोड़े गंभीरता से स्वाद परखती दाओन।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/13/stage_intro/4130cd3cdced0085c4a8374c7b640023/original.png"
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "हर कैफ़े में घुसते ही दाओन मेन्यू से पहले ग्राइंडर देखती।\nएक घूँट, सिकुड़ी भौंहें, और धीमी बुदबुदाहट। “…एक्सट्रैक्शन कम हुआ है।”"
+        },
+        {
+          "no": 10,
+          "type": "MONOLOGUE",
+          "text": "बिलकुल बगल में बैठे-बैठे उसने काकाओटॉक भेजा।\n‘ज़रा चेहरा सँभालिए। वो मालिक लगातार देख रहे हैं।’\nहँसी रोकना मुश्किल हो गया।"
+        },
+        {
+          "no": 11,
+          "type": "PHOTO",
+          "text": "तीन कैफ़े घूमकर लौटे पार्क की बेंच पर, टेकअवे कप दोनों हाथों में थामे मुझे एकटक देखती दाओन।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/13/stage_intro/7b8d5ccb3af5818f7af6a0f990386639/original.png"
+        },
+        {
+          "no": 12,
+          "type": "ARRIVAL",
+          "text": "तीन कैफ़े घूमकर हम पहली मुलाक़ात वाली पार्क की बेंच पर लौट आए।\nदाओन कप नीचे रखकर मुझे एकटक देखती है।",
+          "label": "कैफ़े गली का मुहाना, पार्क की बेंच",
+          "action_text": "दाओन को जवाब दें"
+        }
+      ],
+      "locale": "hi"
+    },
+    {
+      "character_handle": "jung-daon",
+      "stage_no": 3,
+      "intro_story": "हर वीकेंड कैफ़े गली के चक्कर लगे।\nदाओन अब भी कम बोलती थी, पर रात के काकाओटॉक धीरे-धीरे लंबे होते गए।\n\nफिर कल रात, उसका भेजा एक मैसेज\n‘यह मैसेज डिलीट कर दिया गया है’ में बदल गया।",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "हर वीकेंड कैफ़े गली के चक्कर लगे।\nदाओन अब भी कम बोलती थी, पर रात के काकाओटॉक धीरे-धीरे लंबे होते गए।",
+          "presentation": {
+            "title": "उस रात का क्रोसां,\nफेंकने वाला नहीं था।",
+            "relationship": "हर रात काकाओटॉक पर एक-दूसरे का दिन जानने वाले",
+            "place": "सूरज ढलते, हान नदी पार्क का घास का मैदान",
+            "time": "शाम 6:10",
+            "subtitle": "चटाई पर, उसकी लाई कॉफ़ी और क्रोसां",
+            "ending_line": "उस रात क्रोसां के बारे में कहा था न कि वैसे भी फेंकना था… वो झूठ था। पता है क्यों?",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "फिर कल रात, उसका भेजा एक मैसेज\n‘यह मैसेज डिलीट कर दिया गया है’ में बदल गया।"
+        },
+        {
+          "no": 3,
+          "type": "MESSAGE",
+          "text": "कल जो डिलीट किया, देखा तो नहीं न? कह दीजिए नहीं देखा।"
+        },
+        {
+          "no": 4,
+          "type": "MESSAGE",
+          "text": "कल मेरी छुट्टी है। हान नदी चलेंगे? कॉफ़ी मैं बनाकर लाऊँगी।"
+        },
+        {
+          "no": 5,
+          "type": "CHOICE",
+          "text": "क्या जवाब दें?",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "कल क्या भेजा था?",
+              "response": "…कल मिलकर बताऊँगी। शायद।",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "कितने बजे तक पहुँचना है?",
+              "response": "छह बजे। सूरज ढलने से पहले। देर हुई तो बर्फ़ पिघल जाएगी। फिर मेरी ग़लती नहीं।",
+              "response_type": "MESSAGE"
+            }
+          ]
+        },
+        {
+          "no": 6,
+          "type": "MESSAGE",
+          "text": "पहुँच गई हूँ। चटाई बिछा दी है। दो कॉफ़ी, एक आपकी।"
+        },
+        {
+          "no": 7,
+          "type": "PHOTO",
+          "text": "ढलती धूप में हान नदी के घास के मैदान पर, चटाई पर आइस्ड कॉफ़ी और क्रोसां का डिब्बा रखकर बैठी दाओन।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/13/stage_intro/0df105396eb189aafb22bcc14eb747e9/original.png"
+        },
+        {
+          "no": 8,
+          "type": "MONOLOGUE",
+          "text": "सूरज नदी के ऊपर उतर रहा था।\nएप्रन की जगह क्रीम रंग का निट स्वेटर पहने दाओन चटाई के किनारे बैठी मेरा इंतज़ार कर रही थी।"
+        },
+        {
+          "no": 9,
+          "type": "PHOTO",
+          "text": "ढलते सूरज की ओर पीठ किए, क्रोसां का डिब्बा मेरी तरफ़ सरकाती दाओन।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/13/stage_intro/1944860fbe3fceff651dba33bef55537/original.png"
+        },
+        {
+          "no": 10,
+          "type": "MONOLOGUE",
+          "text": "डिब्बे में क्रोसां था।\nउस बारिश वाली रात, ‘फ़्री है’ कहकर रखा गया वही क्रोसां।\n\nदाओन ने डिब्बा मेरी ओर सरकाया और यूँ ही नदी की तरफ़ नज़र फेर ली।"
+        },
+        {
+          "no": 11,
+          "type": "PHOTO",
+          "text": "ढलती सुनहरी रोशनी में, घुटने समेटकर बैठी, कनखियों से मुझे देखती दाओन।",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/13/stage_intro/71ee7f194b73adb1ca81b3ac43c2a24d/original.png"
+        },
+        {
+          "no": 12,
+          "type": "ARRIVAL",
+          "text": "ढलती शाम, हान नदी का घास का मैदान।\nनदी की ओर देख रही दाओन धीरे-धीरे मेरी ओर मुड़ती है।",
+          "label": "हान नदी पार्क, घास पर बिछी चटाई",
+          "action_text": "दाओन के बगल में बैठें"
+        }
+      ],
+      "locale": "hi"
     }
   ]
 }

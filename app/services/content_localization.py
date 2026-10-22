@@ -14,6 +14,7 @@ _STAGE_LABELS = {
     "썸타는 중": {"en": "Growing closer", "ja": "距離が縮まる", "hi": "नज़दीकियाँ बढ़ रही हैं", "es": "Acercándonos"},
     "여자친구": {"en": "Girlfriend", "ja": "恋人", "hi": "गर्लफ्रेंड", "es": "Novia"},
     "특전": {"en": "Bonus", "ja": "特典", "hi": "बोनस", "es": "Especial"},
+    "자유 통화": {"en": "Free call", "ja": "フリー通話", "hi": "फ़्री कॉल", "es": "Llamada libre"},
 }
 
 
