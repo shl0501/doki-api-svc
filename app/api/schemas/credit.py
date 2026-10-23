@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Literal, Optional, Union
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class BalanceResponse(BaseModel):
@@ -77,5 +77,30 @@ class AttendanceCheckInResponse(BaseModel):
     day: int
     streak: int
     checked_today: bool = True
+    already: bool
+    credit_balance: int
+
+
+class FeedbackStatusResponse(BaseModel):
+    """GET /members/me/feedback. 앱은 enabled 이고 submitted 가 false 일 때만 묻는다."""
+
+    enabled: bool
+    reward: int
+    submitted: bool
+
+
+class FeedbackSubmitRequest(BaseModel):
+    """POST /members/me/feedback. 별점 1~5, 의견은 비워도 된다(1000자에서 자른다)."""
+
+    rating: int = Field(ge=1, le=5)
+    comment: str | None = Field(default=None, max_length=4000)
+    platform: Literal["android", "ios", "web"] | None = None
+    locale: str | None = Field(default=None, max_length=16)
+
+
+class FeedbackSubmitResponse(BaseModel):
+    """이미 냈으면 already=true, granted=0."""
+
+    granted: int
     already: bool
     credit_balance: int
