@@ -353,7 +353,10 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     # 앱 안 피드백 보상(2026-10-23)이 head 를 이어 받는다.
     member_feedback = _migration("151_member_feedback.py")
     assert member_feedback["down_revision"] == ko_base_voices["revision"]
-    assert _heads() == [member_feedback["revision"]]
+    # 피드백 다시 묻기 간격·횟수(2026-10-24)가 head 를 이어 받는다.
+    feedback_ask_limit = _migration("152_feedback_ask_limit.py")
+    assert feedback_ask_limit["down_revision"] == member_feedback["revision"]
+    assert _heads() == [feedback_ask_limit["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

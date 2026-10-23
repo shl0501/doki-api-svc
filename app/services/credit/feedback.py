@@ -10,17 +10,22 @@
 
 출석처럼 **만료가 없다**(`bonus_expire_days=0`). 두 번은 `member_feedback.member_id` 유일 제약과
 원장 키 `feedback:reward` 가 막는다. 지갑 행을 먼저 잠가 같은 회원의 제출을 줄 세운다.
+
+**묻는 횟수(2026-10-24, 마이그레이션 152).** 창을 닫으면 앱이 `dismiss` 를 부른다. 닫은 뒤
+`promo.feedback.retry_days` 일이 지나야 다시 묻고, `promo.feedback.max_asks` 번 닫았으면 더 묻지
+않는다. 냈으면 끝이다. 묻을지는 서버가 `ask` 로 정한다 — 앱은 그 값만 따른다.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.member.member_feedback import MemberFeedback
+from app.models.member.member_feedback import MemberFeedback, MemberFeedbackPrompt
 from app.services import app_settings
 from app.services.credit.ledger import _locked_user_credit, grant_credits
 
@@ -38,6 +43,8 @@ class FeedbackStatus:
     enabled: bool
     reward: int
     submitted: bool
+    #: 지금 물어도 되는가. 켜져 있고, 안 냈고, 덜 닫았고, 닫은 지 충분히 지났을 때.
+    ask: bool
 
 
 @dataclass(frozen=True)
@@ -60,9 +67,51 @@ async def _row(db: AsyncSession, member_id: int) -> MemberFeedback | None:
     return await db.scalar(select(MemberFeedback).where(MemberFeedback.member_id == member_id))
 
 
-async def read_status(db: AsyncSession, *, member_id: int) -> FeedbackStatus:
+async def _asking(db: AsyncSession) -> tuple[int, int] | None:
+    """(다시 묻기까지 날 수, 최대 횟수). 못 읽으면 None — 묻지 않는다."""
+    try:
+        days = await app_settings.read_in_transaction(db, app_settings.FEEDBACK_RETRY_DAYS)
+        most = await app_settings.read_in_transaction(db, app_settings.FEEDBACK_MAX_ASKS)
+    except app_settings.AppSettingError:
+        return None
+    return days, most
+
+
+def _aware(at: datetime) -> datetime:
+    # sqlite 는 시간대를 떼고 돌려준다. 저장은 늘 UTC 다.
+    return at if at.tzinfo else at.replace(tzinfo=timezone.utc)
+
+
+async def read_status(
+    db: AsyncSession, *, member_id: int, now: datetime | None = None
+) -> FeedbackStatus:
     enabled, reward = await _settings(db)
-    return FeedbackStatus(enabled, reward, await _row(db, member_id) is not None)
+    submitted = await _row(db, member_id) is not None
+    ask = False
+    asking = await _asking(db) if enabled and not submitted else None
+    if asking is not None:
+        days, most = asking
+        prompt = await db.get(MemberFeedbackPrompt, member_id)
+        if prompt is None or prompt.last_dismissed_at is None:
+            ask = True
+        elif prompt.dismissed < most:
+            now = now or datetime.now(timezone.utc)
+            ask = now >= _aware(prompt.last_dismissed_at) + timedelta(days=days)
+    return FeedbackStatus(enabled, reward, submitted, ask)
+
+
+async def dismiss(db: AsyncSession, *, member_id: int, now: datetime | None = None) -> None:
+    """창을 닫았다. 닫은 횟수를 하나 올리고 시각을 남긴다. 커밋은 부른 쪽이 한다."""
+    now = now or datetime.now(timezone.utc)
+    # 같은 회원의 닫기·제출을 줄 세운다(제출과 같은 잠금).
+    await _locked_user_credit(db, member_id)
+    prompt = await db.get(MemberFeedbackPrompt, member_id)
+    if prompt is None:
+        db.add(MemberFeedbackPrompt(member_id=member_id, dismissed=1, last_dismissed_at=now))
+    else:
+        prompt.dismissed += 1
+        prompt.last_dismissed_at = now
+    await db.flush()
 
 
 async def submit(

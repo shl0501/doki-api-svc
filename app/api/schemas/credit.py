@@ -82,11 +82,14 @@ class AttendanceCheckInResponse(BaseModel):
 
 
 class FeedbackStatusResponse(BaseModel):
-    """GET /members/me/feedback. 앱은 enabled 이고 submitted 가 false 일 때만 묻는다."""
+    """GET /members/me/feedback. 앱은 ask 가 true 일 때만 묻는다.
+
+    1.0.43 이전 앱은 ask 를 모르고 enabled·submitted 만 본다."""
 
     enabled: bool
     reward: int
     submitted: bool
+    ask: bool
 
 
 class FeedbackSubmitRequest(BaseModel):

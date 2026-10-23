@@ -30,7 +30,7 @@ async def test_first_feedback_is_rewarded_once(client, db):
     await _member(db)
 
     before = (await client.get(PATH, headers=_auth())).json()
-    assert before == {"enabled": True, "reward": 30, "submitted": False}
+    assert before == {"enabled": True, "reward": 30, "submitted": False, "ask": True}
 
     sent = await client.post(
         PATH,
@@ -108,3 +108,48 @@ async def test_feedback_credits_never_expire(client, db):
     lot = await db.scalar(select(CreditLot))
     assert lot.credit_type == "free"
     assert lot.expires_at is None
+
+
+async def test_dismissed_feedback_asks_again_after_days_up_to_three_times(client, db):
+    """닫으면 3일 뒤 다시, 세 번 닫으면 그만. 시각은 서비스에 직접 넘겨 본다."""
+    from datetime import datetime, timedelta, timezone
+
+    from app.models.member.member_feedback import MemberFeedbackPrompt
+    from app.services.credit import feedback
+
+    await _member(db)
+    start = datetime(2026, 10, 24, tzinfo=timezone.utc)
+
+    closed = await client.post(f"{PATH}/dismiss", headers=_auth())
+    assert closed.status_code == 200
+    assert closed.json()["ask"] is False
+    prompt = await db.get(MemberFeedbackPrompt, 1)
+    await db.refresh(prompt)
+    assert prompt.dismissed == 1
+
+    # 닫은 시각을 고정해 날짜 경계를 본다.
+    prompt.last_dismissed_at = start
+    await db.commit()
+    soon = await feedback.read_status(db, member_id=1, now=start + timedelta(days=2, hours=23))
+    assert soon.ask is False
+    later = await feedback.read_status(db, member_id=1, now=start + timedelta(days=3))
+    assert later.ask is True
+
+    for _ in range(2):
+        await feedback.dismiss(db, member_id=1, now=start)
+    await db.commit()
+    much_later = await feedback.read_status(db, member_id=1, now=start + timedelta(days=365))
+    assert much_later.ask is False
+
+
+async def test_answered_feedback_is_never_asked_again(client, db):
+    await _member(db)
+    await client.post(PATH, headers=_auth(), json={"rating": 2})
+    view = (await client.get(PATH, headers=_auth())).json()
+    assert (view["submitted"], view["ask"]) == (True, False)
+
+
+async def test_guest_cannot_dismiss(client, db):
+    await _member(db, status="guest")
+    closed = await client.post(f"{PATH}/dismiss", headers=_auth())
+    assert closed.status_code == 403
