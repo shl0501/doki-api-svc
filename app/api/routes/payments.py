@@ -49,6 +49,7 @@ from app.models.member.member import Member
 from app.services import app_settings
 from app.services.credit import get_balance
 from app.services.identity import get_identity, is_adult
+from app.services.viewer_region import current_viewer_region
 from app.services.payment import (
     BillingKeyNotFound,
     PaymentAmountMismatch,
@@ -140,8 +141,13 @@ async def enforce_adult(db: AsyncSession, member_id: int) -> None:
         ADULT_REQUIRED                   인증했지만 연 나이 미성년 → 안내해도 소용없다
 
     성인 판정(연 나이, 청소년보호법)은 `services.identity.is_adult` 가 한다.
+
+    해외 접속은 묻지 않는다(2026-10-24) — 휴대폰 본인인증(KCP)은 한국 번호 전용이라 해외
+    회원은 통과할 수 없다. 해외는 성인 콘텐츠도 "18세 이상" 확인만 받는다.
     """
     if not get_settings().payment_adult_required:
+        return
+    if not current_viewer_region().is_domestic:
         return
     identity = await get_identity(db, member_id)
     if identity is None or identity.verified_at is None:
