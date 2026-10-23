@@ -80,6 +80,8 @@ TEST_VALUES: dict[str, str] = {
     # 마이그레이션 147 과 같은 값.
     "promo.attendance.enabled": "true",
     "promo.attendance.rewards": "[10,10,20,20,30,30,50]",
+    "promo.feedback.enabled": "true",
+    "promo.feedback.reward": "30",
 }
 
 

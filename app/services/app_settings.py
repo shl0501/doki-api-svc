@@ -257,6 +257,21 @@ ATTENDANCE_REWARDS = AppSetting(
     description="출석 1~7일차 무상 크레딧(JSON 배열 일곱 칸). 만료 없음",
 )
 
+# ---- 앱 안 피드백 보상(2026-10-23, 마이그레이션 151). `services.credit.feedback`.
+# 스토어 리뷰가 아니라 앱 안 별점·의견에 한 번 준다(스토어 리뷰 보상은 정책 위반).
+FEEDBACK_ENABLED = AppSetting(
+    "promo.feedback.enabled",
+    _flag,
+    is_public=True,
+    description="스테이지 클리어 뒤 앱 안 피드백(별점·한 줄 의견)을 묻고 보상한다. false 면 묻지 않는다",
+)
+FEEDBACK_REWARD = AppSetting(
+    "promo.feedback.reward",
+    _integer(minimum=0),
+    is_public=True,
+    description="앱 안 피드백을 처음 낸 회원에게 한 번 주는 무상 크레딧. 만료 없음. 0 이면 보상 없이 묻기만 한다",
+)
+
 
 def _version(raw: str) -> str:
     """점으로 구분한 숫자(예: 1.1, 1.0.12). "0" 은 막지 않는다는 뜻이다."""
@@ -627,6 +642,8 @@ ALL_SETTINGS: tuple[AppSetting, ...] = (
     ANDROID_IDENTITY_VERIFICATION,
     ATTENDANCE_ENABLED,
     ATTENDANCE_REWARDS,
+    FEEDBACK_ENABLED,
+    FEEDBACK_REWARD,
 )
 
 _rows: dict[str, str] = {}

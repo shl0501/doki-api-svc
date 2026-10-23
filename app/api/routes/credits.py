@@ -5,6 +5,9 @@ from app.api.deps import get_required_member_id
 from app.api.schemas.credit import (
     AttendanceCheckInResponse,
     AttendanceStatusResponse,
+    FeedbackStatusResponse,
+    FeedbackSubmitRequest,
+    FeedbackSubmitResponse,
     BalanceResponse,
     PackageItem,
     PackageListResponse,
@@ -20,7 +23,7 @@ from app.services.credit import (
     list_payments,
     settle_expired_credits,
 )
-from app.services.credit import attendance, get_balance
+from app.services.credit import attendance, feedback, get_balance
 from app.services.credit.offers import is_known_offer, is_offer_open
 from app.services.member import guest_limits
 from app.services.pricing import viewer_pays_nothing
@@ -237,4 +240,48 @@ async def payments(
             )
             for r in rows
         ]
+    )
+
+
+@router.get("/members/me/feedback", response_model=FeedbackStatusResponse)
+async def feedback_status(
+    db: AsyncSession = Depends(get_db),
+    member_id: int = Depends(get_required_member_id),
+):
+    """스테이지 클리어 뒤 앱 안 피드백을 물을지. enabled 이고 submitted 가 false 일 때만 묻는다."""
+    await _require_member(db, member_id)
+    view = await feedback.read_status(db, member_id=member_id)
+    return FeedbackStatusResponse(
+        enabled=view.enabled, reward=view.reward, submitted=view.submitted
+    )
+
+
+@router.post("/members/me/feedback", response_model=FeedbackSubmitResponse)
+async def feedback_submit(
+    body: FeedbackSubmitRequest,
+    db: AsyncSession = Depends(get_db),
+    member_id: int = Depends(get_required_member_id),
+):
+    """앱 안 피드백을 남기고 처음 한 번 무상 크레딧(만료 없음)을 받는다. 두 번째는 200·already=true.
+    꺼져 있으면 403 `FEEDBACK_DISABLED`, 게스트는 403 `GUEST_NOT_ALLOWED`.
+    스토어 리뷰와 무관하다 — 스토어 리뷰 보상은 정책 위반(`services.credit.feedback`)."""
+    await _require_member(db, member_id)
+    try:
+        result = await feedback.submit(
+            db,
+            member_id=member_id,
+            rating=body.rating,
+            comment=body.comment,
+            platform=body.platform,
+            locale=body.locale,
+        )
+    except feedback.FeedbackDisabled:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail={"code": "FEEDBACK_DISABLED"}
+        ) from None
+    balance, _paid, _free = await get_balance(db, member_id)
+    await db.commit()
+    return FeedbackSubmitResponse(
+        granted=result.granted, already=result.already, credit_balance=balance
     )

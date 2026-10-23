@@ -350,7 +350,10 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     # 캐릭터 7명의 한국어 목소리를 ko base Voice 로(2026-10-22)가 head 를 이어 받는다.
     ko_base_voices = _migration("150_character_ko_base_voices.py")
     assert ko_base_voices["down_revision"] == android_switches["revision"]
-    assert _heads() == [ko_base_voices["revision"]]
+    # 앱 안 피드백 보상(2026-10-23)이 head 를 이어 받는다.
+    member_feedback = _migration("151_member_feedback.py")
+    assert member_feedback["down_revision"] == ko_base_voices["revision"]
+    assert _heads() == [member_feedback["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 
