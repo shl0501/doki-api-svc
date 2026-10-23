@@ -38,11 +38,14 @@ async def update_profile(
     birth_date,
     gender: str,
 ) -> Member | None:
-    """가입 직후 프로필 저장. 없는 회원이면 None."""
+    """가입 직후 프로필 저장. 없는 회원이면 None.
+
+    닉네임은 `ProfileUpdateRequest` 가 정리·검증한 값이다.
+    """
     member = await db.get(Member, member_id)
     if member is None:
         return None
-    member.nickname = nickname.strip()
+    member.nickname = nickname
     member.birth_date = birth_date
     member.gender = gender
     await db.commit()

@@ -98,6 +98,77 @@ async def test_profile_accepts_member_on_16th_birthday(client, db):
     assert response.status_code == 200
 
 
+def _profile_body(nickname):
+    birth = date.today().replace(year=date.today().year - 20)
+    return {"nickname": nickname, "birth_date": birth.isoformat(), "gender": "none"}
+
+
+@pytest.mark.parametrize(
+    "nickname",
+    [
+        "   ",            # 공백만
+        "\t\n",          # 제어 문자만
+        "\u200d",         # 결합자(ZWJ) 혼자
+        "\u200b",         # 제로폭 공백
+        "\u200b\u200c\u200d\ufeff",
+        "가\u200b나",      # 사이에 섞인 서식 문자
+        "\u3164",         # 한글 채움 문자(투명 닉네임)
+        "\u3164\u3164",
+        "\u2800",         # 점자 빈칸
+        "\u0301",         # 결합 부호 혼자
+        "\u3000",         # 전각 공백
+    ],
+)
+async def test_profile_rejects_blank_or_invisible_nickname(client, db, nickname):
+    await _make_member(db, 1)
+
+    response = await client.patch("/api/v1/members/me", headers=_auth(1), json=_profile_body(nickname))
+
+    assert response.status_code == 422
+    me = await client.get("/api/v1/members/me", headers=_auth(1))
+    assert me.json()["nickname"] is None
+
+
+async def test_profile_strips_and_stores_nickname(client, db):
+    await _make_member(db, 1)
+
+    response = await client.patch("/api/v1/members/me", headers=_auth(1), json=_profile_body("  도키  "))
+
+    assert response.status_code == 200
+    assert response.json()["nickname"] == "도키"
+
+
+async def test_profile_length_limit_applies_after_strip(client, db):
+    await _make_member(db, 1)
+
+    padded = await client.patch("/api/v1/members/me", headers=_auth(1), json=_profile_body("  " + "가" * 20 + "  "))
+    too_long = await client.patch("/api/v1/members/me", headers=_auth(1), json=_profile_body("가" * 21))
+
+    assert padded.status_code == 200
+    assert padded.json()["nickname"] == "가" * 20
+    assert too_long.status_code == 422
+
+
+async def test_profile_accepts_nickname_with_inner_space_and_emoji(client, db):
+    await _make_member(db, 1)
+
+    response = await client.patch("/api/v1/members/me", headers=_auth(1), json=_profile_body("도키 랩 😀"))
+
+    assert response.status_code == 200
+    assert response.json()["nickname"] == "도키 랩 😀"
+
+
+async def test_profile_accepts_zwj_emoji_sequence(client, db):
+    await _make_member(db, 1)
+    # 👩‍💻 — 이모지 조합은 결합자(U+200D)로 이어진다. 결합자만 따로 막지 않는다.
+    technologist = "\U0001f469\u200d\U0001f4bb"
+
+    response = await client.patch("/api/v1/members/me", headers=_auth(1), json=_profile_body("도키" + technologist))
+
+    assert response.status_code == 200
+    assert response.json()["nickname"] == "도키" + technologist
+
+
 async def test_me_requires_auth(client, db):
     r = await client.get("/api/v1/members/me")
     assert r.status_code == 401
