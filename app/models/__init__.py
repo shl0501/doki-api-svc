@@ -45,7 +45,7 @@ from app.models.terms.terms_document import TermsDocument
 from app.models.member.member_social_auth import MemberSocialAuth
 from app.models.member.member_photo_unlock import MemberPhotoUnlock
 from app.models.member.member_attendance import MemberAttendance
-from app.models.member.member_feedback import MemberFeedback
+from app.models.member.member_feedback import MemberFeedback, MemberFeedbackPrompt
 from app.models.credit.billing_key import BillingKey
 from app.models.credit.payment import Payment
 from app.models.credit.payment_webhook import PaymentWebhook

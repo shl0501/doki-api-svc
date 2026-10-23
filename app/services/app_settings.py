@@ -271,6 +271,19 @@ FEEDBACK_REWARD = AppSetting(
     is_public=True,
     description="앱 안 피드백을 처음 낸 회원에게 한 번 주는 무상 크레딧. 만료 없음. 0 이면 보상 없이 묻기만 한다",
 )
+# 닫은 회원에게 다시 묻는 간격과 횟수(2026-10-24, 마이그레이션 152).
+FEEDBACK_RETRY_DAYS = AppSetting(
+    "promo.feedback.retry_days",
+    _integer(minimum=0),
+    is_public=True,
+    description="앱 안 피드백 창을 닫은 회원에게 다시 묻기까지 기다리는 날 수",
+)
+FEEDBACK_MAX_ASKS = AppSetting(
+    "promo.feedback.max_asks",
+    _integer(minimum=1),
+    is_public=True,
+    description="앱 안 피드백을 묻는 최대 횟수. 이만큼 닫으면 더 묻지 않는다",
+)
 
 
 def _version(raw: str) -> str:
@@ -644,6 +657,8 @@ ALL_SETTINGS: tuple[AppSetting, ...] = (
     ATTENDANCE_REWARDS,
     FEEDBACK_ENABLED,
     FEEDBACK_REWARD,
+    FEEDBACK_RETRY_DAYS,
+    FEEDBACK_MAX_ASKS,
 )
 
 _rows: dict[str, str] = {}

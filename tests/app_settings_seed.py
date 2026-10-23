@@ -82,6 +82,8 @@ TEST_VALUES: dict[str, str] = {
     "promo.attendance.rewards": "[10,10,20,20,30,30,50]",
     "promo.feedback.enabled": "true",
     "promo.feedback.reward": "30",
+    "promo.feedback.retry_days": "3",
+    "promo.feedback.max_asks": "3",
 }
 
 

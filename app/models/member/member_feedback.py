@@ -47,3 +47,22 @@ class MemberFeedback(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+
+
+class MemberFeedbackPrompt(Base):
+    """앱 안 피드백 창을 닫은 기록(2026-10-24, 마이그레이션 152, `services.credit.feedback`).
+
+    회원마다 한 줄. 닫으면 `dismissed` 가 하나 늘고 `last_dismissed_at` 이 바뀐다. 서버는
+    `promo.feedback.retry_days` 가 지나야 다시 묻고, `promo.feedback.max_asks` 번 닫았으면 더 묻지
+    않는다. 냈으면(`member_feedback` 행) 이 표와 무관하게 끝이다.
+    """
+
+    __tablename__ = "member_feedback_prompt"
+
+    member_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("member.id", ondelete="CASCADE"), primary_key=True
+    )
+    dismissed: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    last_dismissed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )

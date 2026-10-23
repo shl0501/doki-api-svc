@@ -248,12 +248,29 @@ async def feedback_status(
     db: AsyncSession = Depends(get_db),
     member_id: int = Depends(get_required_member_id),
 ):
-    """스테이지 클리어 뒤 앱 안 피드백을 물을지. enabled 이고 submitted 가 false 일 때만 묻는다."""
+    """스테이지 클리어 뒤 앱 안 피드백을 물을지. ask 가 true 일 때만 묻는다."""
     await _require_member(db, member_id)
-    view = await feedback.read_status(db, member_id=member_id)
+    return _feedback_view(await feedback.read_status(db, member_id=member_id))
+
+
+def _feedback_view(view: feedback.FeedbackStatus) -> FeedbackStatusResponse:
     return FeedbackStatusResponse(
-        enabled=view.enabled, reward=view.reward, submitted=view.submitted
+        enabled=view.enabled, reward=view.reward, submitted=view.submitted, ask=view.ask
     )
+
+
+@router.post("/members/me/feedback/dismiss", response_model=FeedbackStatusResponse)
+async def feedback_dismiss(
+    db: AsyncSession = Depends(get_db),
+    member_id: int = Depends(get_required_member_id),
+):
+    """피드백 창을 그냥 닫았다. 며칠(`promo.feedback.retry_days`) 뒤에 다시 묻고,
+    `promo.feedback.max_asks` 번 닫으면 더 묻지 않는다. 바뀐 상태를 돌려준다."""
+    await _require_member(db, member_id)
+    await feedback.dismiss(db, member_id=member_id)
+    view = await feedback.read_status(db, member_id=member_id)
+    await db.commit()
+    return _feedback_view(view)
 
 
 @router.post("/members/me/feedback", response_model=FeedbackSubmitResponse)
