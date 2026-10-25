@@ -343,3 +343,33 @@ def test_clip_row_overrides_name_based_classification():
     # idle·speaking 은 행이 뭐라 해도 구조 부품이다
     assert clip_taxonomy.clip_mode("idle_good", "emotion") == "structural"
     assert clip_taxonomy.clip_use_when("glad_good", "  ") == clip_taxonomy.use_when("glad_good")
+
+
+async def test_retire_legacy_special_hides_old_special_clips_and_actions(db):
+    from app.models.character.character_action import CharacterAction
+    from app.models.media.media import Media
+
+    await _seed(db)
+    # 옛 64편 세트의 애교(이름으로만 특별행동)와 단계 없는 옛 행동 버튼
+    await register_clip(
+        db, character_id=5, clip_key="aegyo_bbuing", key="api-svc/characters/5/calls/s3__aegyo_bbuing/original.mp4",
+        size=1, is_video=True, stage=3, status="live", mood="good",
+        slots=[{"play_type": "followup", "mood_from": "good"}],
+    )
+    media = Media(media_type="video")
+    db.add(media)
+    await db.flush()
+    db.add(CharacterAction(character_id=5, media_id=media.id, label="손하트", is_active=True))
+    await db.flush()
+
+    line = await apply_set(db, {**_special_set(), "retire_legacy_special": True}, dry_run=False)
+    assert "옛 행동 끔 1" in line
+    clips = await _by_generation(db)
+    assert clips[("aegyo_bbuing", "v1")].status == "retired"
+    # 감정 세트(대기·반응)는 그대로다
+    assert clips[("giggle_good", "v1")].status == clips[("idle_good", "v1")].status == "live"
+    assert clips[("sa_touch_cheek_poke", "sa1")].status == "live"
+    assert not (await db.scalars(select(CharacterAction.is_active))).all()[0]
+    # 매 배포 다시 돌아도 같은 결과(멱등)
+    line = await apply_set(db, {**_special_set(), "retire_legacy_special": True}, dry_run=False)
+    assert "내림 0" in line

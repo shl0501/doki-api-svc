@@ -36,6 +36,10 @@ image-pipeline `docs/emotion51-pipeline.md`).
   특별행동 클립은 `action_category`(aegyo·touch·sexy·private)로 탭을 정한다.
 - `files_removed` 가 적힌 세트는 dev·prod 에 다 올라가서 레포에서 영상을 지운 것이다(러너 디스크).
   행이 있는 환경에서는 예전처럼 통과하고, 행이 없는 환경(새 로컬 DB 등)에서는 멈추지 않고 건너뛴다.
+- `retire_legacy_special` 이 켜진 특별행동 세트는 그 단계 특별행동의 전부다. 같은 캐릭터·단계의 다른 세대
+  클립 중 특별행동으로 분류되는 live 클립(이름으로만 특별행동이던 옛 세트의 애교·포즈 포함)을 내리고, 단계 없는
+  옛 행동 버튼(character_action)도 그 캐릭터 것을 전부 끈다(is_active=false). 옛 행동은 되살리지 않는다 —
+  되돌리려면 DB 에서 is_active 를 켠다.
 - `status` 를 draft 로 되돌리면 이 세트가 내렸던(`retired_by` 가 이 세트인) 클립을 live 로 되살린다.
 
 그 환경에 없는 캐릭터·단계는 건너뛴다(올리지도 않는다). 세트 하나가 커밋 하나다 — 뒤 세트가
@@ -52,14 +56,16 @@ import asyncio
 import json
 from pathlib import Path
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.orm import selectinload
 
 from app.config import get_settings
+from app.models.character.character_action import CharacterAction
 from app.models.character.character_clip import CharacterClip, ClipMood, ClipPlayType, ClipStatus
 from app.models.character.character import Character
 from app.models.character.character_stage import CharacterStage
+from app.services.character import clip_taxonomy
 from app.services.storage import placement
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -206,7 +212,7 @@ async def apply_set(db, item: dict, *, dry_run: bool) -> str:
             .where(CharacterClip.character_stage_id == stage_id, CharacterClip.generation != generation)
         )
     ).all()
-    retired = restored = 0
+    retired = restored = actions_off = 0
     if item["status"] == ClipStatus.LIVE and item.get("retire_other_generations"):
         for clip in others:
             if clip.status != ClipStatus.LIVE:
@@ -227,7 +233,21 @@ async def apply_set(db, item: dict, *, dry_run: bool) -> str:
                 clip.status = ClipStatus.RETIRED
                 clip.meta = {**(clip.meta or {}), "retired_by": tag}
                 retired += 1
-    elif item["status"] == ClipStatus.DRAFT:
+    if item["status"] == ClipStatus.LIVE and item.get("retire_legacy_special"):
+        # 이 세트가 이 단계 특별행동의 전부다 — 다른 세대의 특별행동과 단계 없는 옛 행동 버튼을 내린다.
+        for clip in others:
+            if clip.status == ClipStatus.LIVE and clip_taxonomy.clip_mode(clip.clip_key, clip.pick_role) == "special":
+                clip.status = ClipStatus.RETIRED
+                clip.meta = {**(clip.meta or {}), "retired_by": tag}
+                retired += 1
+        actions_off = (
+            await db.execute(
+                update(CharacterAction)
+                .where(CharacterAction.character_id == cid, CharacterAction.is_active.is_(True))
+                .values(is_active=False)
+            )
+        ).rowcount or 0
+    if item["status"] == ClipStatus.DRAFT:
         for clip in others:
             if clip.status == ClipStatus.RETIRED and (clip.meta or {}).get("retired_by") == tag:
                 clip.status = ClipStatus.LIVE
@@ -235,7 +255,7 @@ async def apply_set(db, item: dict, *, dry_run: bool) -> str:
                 restored += 1
     await db.flush()
     return (f"character {cid} stage {stage} {generation}: {len(item['clips'])}편 {item['status']}"
-            f" · 내림 {retired} · 되살림 {restored}")
+            f" · 내림 {retired} · 되살림 {restored}" + (f" · 옛 행동 끔 {actions_off}" if actions_off else ""))
 
 
 async def run(sets: list[dict], *, dry_run: bool, database_url: str | None = None) -> list[str]:

@@ -32697,7 +32697,8 @@
             "source": "image-pipeline:special"
           }
         }
-      ]
+      ],
+      "retire_legacy_special": true
     },
     {
       "character_id": 2,
@@ -33327,7 +33328,8 @@
             "source": "image-pipeline:special"
           }
         }
-      ]
+      ],
+      "retire_legacy_special": true
     },
     {
       "character_id": 2,
@@ -33957,7 +33959,8 @@
             "source": "image-pipeline:special"
           }
         }
-      ]
+      ],
+      "retire_legacy_special": true
     },
     {
       "character_id": 5,
@@ -34587,7 +34590,8 @@
             "source": "image-pipeline:special"
           }
         }
-      ]
+      ],
+      "retire_legacy_special": true
     },
     {
       "character_id": 5,
@@ -35217,7 +35221,8 @@
             "source": "image-pipeline:special"
           }
         }
-      ]
+      ],
+      "retire_legacy_special": true
     },
     {
       "character_id": 5,
@@ -35847,7 +35852,8 @@
             "source": "image-pipeline:special"
           }
         }
-      ]
+      ],
+      "retire_legacy_special": true
     },
     {
       "character_id": 4,
@@ -36454,7 +36460,8 @@
             "source": "image-pipeline:special"
           }
         }
-      ]
+      ],
+      "retire_legacy_special": true
     },
     {
       "character_id": 4,
@@ -37061,7 +37068,8 @@
             "source": "image-pipeline:special"
           }
         }
-      ]
+      ],
+      "retire_legacy_special": true
     },
     {
       "character_id": 4,
@@ -37668,7 +37676,8 @@
             "source": "image-pipeline:special"
           }
         }
-      ]
+      ],
+      "retire_legacy_special": true
     },
     {
       "character_id": 6,
@@ -38298,7 +38307,8 @@
             "source": "image-pipeline:special"
           }
         }
-      ]
+      ],
+      "retire_legacy_special": true
     },
     {
       "character_id": 6,
@@ -38928,7 +38938,8 @@
             "source": "image-pipeline:special"
           }
         }
-      ]
+      ],
+      "retire_legacy_special": true
     },
     {
       "character_id": 6,
@@ -39558,7 +39569,8 @@
             "source": "image-pipeline:special"
           }
         }
-      ]
+      ],
+      "retire_legacy_special": true
     }
   ]
 }
