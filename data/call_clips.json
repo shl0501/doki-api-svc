@@ -12876,7 +12876,8 @@
           }
         }
       ],
-      "character_handle": "jung-daon"
+      "character_handle": "jung-daon",
+      "files_removed": "2026-10-26"
     },
     {
       "character_handle": "jung-daon",
@@ -13831,7 +13832,8 @@
             "source": "image-pipeline:emotion51"
           }
         }
-      ]
+      ],
+      "files_removed": "2026-10-26"
     },
     {
       "character_handle": "jung-daon",
@@ -14786,7 +14788,8 @@
             "source": "image-pipeline:emotion51"
           }
         }
-      ]
+      ],
+      "files_removed": "2026-10-26"
     },
     {
       "character_handle": "seo-jian",
@@ -15742,7 +15745,8 @@
             "source": "image-pipeline:emotion51"
           }
         }
-      ]
+      ],
+      "files_removed": "2026-10-26"
     },
     {
       "character_id": 9,
@@ -16372,7 +16376,8 @@
             "source": "image-pipeline:special"
           }
         }
-      ]
+      ],
+      "files_removed": "2026-10-26"
     },
     {
       "character_id": 9,
@@ -17002,7 +17007,8 @@
             "source": "image-pipeline:special"
           }
         }
-      ]
+      ],
+      "files_removed": "2026-10-26"
     },
     {
       "character_id": 9,
@@ -17632,7 +17638,8 @@
             "source": "image-pipeline:special"
           }
         }
-      ]
+      ],
+      "files_removed": "2026-10-26"
     },
     {
       "character_handle": "seo-jian",
@@ -18262,7 +18269,8 @@
             "source": "image-pipeline:special"
           }
         }
-      ]
+      ],
+      "files_removed": "2026-10-26"
     },
     {
       "character_handle": "seo-jian",
@@ -18892,7 +18900,8 @@
             "source": "image-pipeline:special"
           }
         }
-      ]
+      ],
+      "files_removed": "2026-10-26"
     },
     {
       "character_handle": "seo-jian",
@@ -19522,7 +19531,8 @@
             "source": "image-pipeline:special"
           }
         }
-      ]
+      ],
+      "files_removed": "2026-10-26"
     },
     {
       "character_handle": "jung-daon",
@@ -20152,7 +20162,8 @@
             "source": "image-pipeline:special"
           }
         }
-      ]
+      ],
+      "files_removed": "2026-10-26"
     },
     {
       "character_handle": "jung-daon",
@@ -20782,7 +20793,8 @@
             "source": "image-pipeline:special"
           }
         }
-      ]
+      ],
+      "files_removed": "2026-10-26"
     },
     {
       "character_handle": "jung-daon",
@@ -21412,7 +21424,8 @@
             "source": "image-pipeline:special"
           }
         }
-      ]
+      ],
+      "files_removed": "2026-10-26"
     },
     {
       "character_id": 11,
@@ -22042,7 +22055,8 @@
             "source": "image-pipeline:special"
           }
         }
-      ]
+      ],
+      "files_removed": "2026-10-26"
     },
     {
       "character_id": 11,
@@ -22672,7 +22686,8 @@
             "source": "image-pipeline:special"
           }
         }
-      ]
+      ],
+      "files_removed": "2026-10-26"
     },
     {
       "character_id": 11,
@@ -23302,7 +23317,8 @@
             "source": "image-pipeline:special"
           }
         }
-      ]
+      ],
+      "files_removed": "2026-10-26"
     },
     {
       "character_id": 12,
@@ -23932,7 +23948,8 @@
             "source": "image-pipeline:special"
           }
         }
-      ]
+      ],
+      "files_removed": "2026-10-26"
     },
     {
       "character_id": 12,
@@ -24562,7 +24579,8 @@
             "source": "image-pipeline:special"
           }
         }
-      ]
+      ],
+      "files_removed": "2026-10-26"
     },
     {
       "character_id": 12,
@@ -25192,7 +25210,8 @@
             "source": "image-pipeline:special"
           }
         }
-      ]
+      ],
+      "files_removed": "2026-10-26"
     },
     {
       "character_id": 10,
@@ -25822,7 +25841,8 @@
             "source": "image-pipeline:special"
           }
         }
-      ]
+      ],
+      "files_removed": "2026-10-26"
     },
     {
       "character_id": 10,
@@ -26452,7 +26472,8 @@
             "source": "image-pipeline:special"
           }
         }
-      ]
+      ],
+      "files_removed": "2026-10-26"
     },
     {
       "character_id": 10,
@@ -27059,7 +27080,8 @@
             "source": "image-pipeline:special"
           }
         }
-      ]
+      ],
+      "files_removed": "2026-10-26"
     },
     {
       "character_id": 9,
@@ -27299,7 +27321,8 @@
           }
         }
       ],
-      "supersede_special_keys": true
+      "supersede_special_keys": true,
+      "files_removed": "2026-10-26"
     },
     {
       "character_id": 9,
@@ -27493,7 +27516,8 @@
           }
         }
       ],
-      "supersede_special_keys": true
+      "supersede_special_keys": true,
+      "files_removed": "2026-10-26"
     },
     {
       "character_id": 9,
@@ -27664,7 +27688,8 @@
           }
         }
       ],
-      "supersede_special_keys": true
+      "supersede_special_keys": true,
+      "files_removed": "2026-10-26"
     },
     {
       "character_handle": "seo-jian",
@@ -27858,7 +27883,8 @@
           }
         }
       ],
-      "supersede_special_keys": true
+      "supersede_special_keys": true,
+      "files_removed": "2026-10-26"
     },
     {
       "character_handle": "seo-jian",
@@ -28190,7 +28216,8 @@
           }
         }
       ],
-      "supersede_special_keys": true
+      "supersede_special_keys": true,
+      "files_removed": "2026-10-26"
     },
     {
       "character_handle": "seo-jian",
@@ -28453,7 +28480,8 @@
           }
         }
       ],
-      "supersede_special_keys": true
+      "supersede_special_keys": true,
+      "files_removed": "2026-10-26"
     },
     {
       "character_handle": "jung-daon",
@@ -28762,7 +28790,8 @@
           }
         }
       ],
-      "supersede_special_keys": true
+      "supersede_special_keys": true,
+      "files_removed": "2026-10-26"
     },
     {
       "character_handle": "jung-daon",
@@ -29071,7 +29100,8 @@
           }
         }
       ],
-      "supersede_special_keys": true
+      "supersede_special_keys": true,
+      "files_removed": "2026-10-26"
     },
     {
       "character_handle": "jung-daon",
@@ -29426,7 +29456,8 @@
           }
         }
       ],
-      "supersede_special_keys": true
+      "supersede_special_keys": true,
+      "files_removed": "2026-10-26"
     },
     {
       "character_id": 11,
@@ -29712,7 +29743,8 @@
           }
         }
       ],
-      "supersede_special_keys": true
+      "supersede_special_keys": true,
+      "files_removed": "2026-10-26"
     },
     {
       "character_id": 11,
@@ -29768,7 +29800,8 @@
           }
         }
       ],
-      "supersede_special_keys": true
+      "supersede_special_keys": true,
+      "files_removed": "2026-10-26"
     },
     {
       "character_id": 11,
@@ -29985,7 +30018,8 @@
           }
         }
       ],
-      "supersede_special_keys": true
+      "supersede_special_keys": true,
+      "files_removed": "2026-10-26"
     },
     {
       "character_id": 12,
@@ -30202,7 +30236,8 @@
           }
         }
       ],
-      "supersede_special_keys": true
+      "supersede_special_keys": true,
+      "files_removed": "2026-10-26"
     },
     {
       "character_id": 12,
@@ -30373,7 +30408,8 @@
           }
         }
       ],
-      "supersede_special_keys": true
+      "supersede_special_keys": true,
+      "files_removed": "2026-10-26"
     },
     {
       "character_id": 12,
@@ -30567,7 +30603,8 @@
           }
         }
       ],
-      "supersede_special_keys": true
+      "supersede_special_keys": true,
+      "files_removed": "2026-10-26"
     },
     {
       "character_id": 10,
@@ -30623,7 +30660,8 @@
           }
         }
       ],
-      "supersede_special_keys": true
+      "supersede_special_keys": true,
+      "files_removed": "2026-10-26"
     },
     {
       "character_id": 10,
@@ -30886,7 +30924,8 @@
           }
         }
       ],
-      "supersede_special_keys": true
+      "supersede_special_keys": true,
+      "files_removed": "2026-10-26"
     },
     {
       "character_id": 10,
@@ -31057,7 +31096,8 @@
           }
         }
       ],
-      "supersede_special_keys": true
+      "supersede_special_keys": true,
+      "files_removed": "2026-10-26"
     },
     {
       "character_id": 5,
@@ -32012,7 +32052,8 @@
             "source": "image-pipeline:emotion51"
           }
         }
-      ]
+      ],
+      "files_removed": "2026-10-26"
     },
     {
       "character_handle": "seo-jian",
@@ -32067,7 +32108,8 @@
           }
         }
       ],
-      "supersede_keys": true
+      "supersede_keys": true,
+      "files_removed": "2026-10-26"
     },
     {
       "character_id": 2,
