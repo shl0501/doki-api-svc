@@ -1,6 +1,6 @@
 """앱 안 피드백 보상(2026-10-23, 마이그레이션 151).
 
-스테이지를 클리어하면 앱이 별점(1~5)과 한 줄 의견을 묻고, 처음 낸 회원에게 한 번
+정산된 통화가 두 번 이상이면 앱이 별점(1~5)과 한 줄 의견을 묻고, 처음 낸 회원에게 한 번
 `promo.feedback.reward` 만큼 무상 크레딧을 준다. 게스트는 받지 않는다. 스위치는
 `promo.feedback.enabled`.
 
@@ -26,6 +26,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.member.member_feedback import MemberFeedback, MemberFeedbackPrompt
+from app.models.member.member_stage_settlement import MemberStageSettlement
 from app.services import app_settings
 from app.services.credit.ledger import _locked_user_credit, grant_credits
 
@@ -43,7 +44,7 @@ class FeedbackStatus:
     enabled: bool
     reward: int
     submitted: bool
-    #: 지금 물어도 되는가. 켜져 있고, 안 냈고, 덜 닫았고, 닫은 지 충분히 지났을 때.
+    #: 지금 물어도 되는가. 정산된 통화 2회 이상이고, 켜져 있고, 안 냈고, 닫기 제한도 통과했을 때.
     ask: bool
 
 
@@ -90,6 +91,13 @@ async def read_status(
     ask = False
     asking = await _asking(db) if enabled and not submitted else None
     if asking is not None:
+        settled_ids = (await db.scalars(
+            select(MemberStageSettlement.id)
+            .where(MemberStageSettlement.member_id == member_id)
+            .limit(2)
+        )).all()
+        if len(settled_ids) < 2:
+            return FeedbackStatus(enabled, reward, submitted, False)
         days, most = asking
         prompt = await db.get(MemberFeedbackPrompt, member_id)
         if prompt is None or prompt.last_dismissed_at is None:

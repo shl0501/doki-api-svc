@@ -4,12 +4,16 @@
 만료 없는 무상 lot.
 """
 
+import uuid
+
 from sqlalchemy import select
 
 from app.models.credit.credit_history import CreditHistory
 from app.models.credit.credit_lot import CreditLot
 from app.models.member.member import Member
 from app.models.member.member_feedback import MemberFeedback
+from app.models.member.member_stage_settlement import MemberStageSettlement
+from app.models.character.character import Character
 from app.services.auth import create_access_token
 from app.services.credit import get_balance
 from tests.app_settings_seed import set_app_setting
@@ -21,9 +25,34 @@ def _auth(member_id: int = 1) -> dict[str, str]:
     return {"Authorization": f"Bearer {create_access_token(member_id)}"}
 
 
-async def _member(db, *, status: str = "active") -> None:
+async def _member(db, *, status: str = "active", settled: int = 2) -> None:
     db.add(Member(id=1, status=status))
+    if settled:
+        db.add(Character(id=1))
+        for n in range(settled):
+            db.add(MemberStageSettlement(
+                member_id=1, character_id=1, stage_uid=uuid.uuid4(),
+                run_id=f"run-feedback-{n}", outcome="FAIL" if n == 0 else "PASS",
+            ))
     await db.commit()
+
+
+async def test_feedback_prompt_requires_two_settled_calls(client, db):
+    await _member(db, settled=0)
+    assert (await client.get(PATH, headers=_auth())).json()["ask"] is False
+    db.add(Character(id=1))
+    db.add(MemberStageSettlement(
+        member_id=1, character_id=1, stage_uid=uuid.uuid4(),
+        run_id="run-first-failure", outcome="FAIL",
+    ))
+    await db.commit()
+    assert (await client.get(PATH, headers=_auth())).json()["ask"] is False
+    db.add(MemberStageSettlement(
+        member_id=1, character_id=1, stage_uid=uuid.uuid4(),
+        run_id="run-second-failure", outcome="FAIL",
+    ))
+    await db.commit()
+    assert (await client.get(PATH, headers=_auth())).json()["ask"] is True
 
 
 async def test_first_feedback_is_rewarded_once(client, db):
