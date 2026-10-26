@@ -228,6 +228,9 @@ async def start(
     # 트랜잭션에서 받는다 — 모자라면 롤백해 새 통화 행도 남기지 않는다. 이어하기는 도전 값을 다시
     # 받지 않고, 여자친구 통화면 이용권만 확인한다.
     try:
+        # 답을 한 번도 받지 못하고 끝난 지난 도전의 값을 먼저 돌려준다 — 네트워크 오류로 끊긴 판을
+        # 다시 거는 사람이 두 번 내지 않게.
+        await call_billing.refund_unplayed_calls(db, member_id=member_id)
         if started.created:
             await call_billing.charge_call_start(db, call=call, member_id=member_id)
         billing = await call_billing.ensure_minute_paid(

@@ -30,20 +30,14 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.credit.credit_history import CreditHistory
-from app.models.credit.credit_lot import CreditLot
-from app.models.credit.credit_lot_movement import CreditLotMovement
 from app.services import app_settings
 from app.services.credit.ledger import (
-    LOT_FREE,
-    TX_REFUND,
-    _locked_user_credit,
-    _sync_total,
+    restore_spend,
     spend_credits,
 )
 from app.services.member import guest_limits
@@ -136,71 +130,9 @@ async def refund_message(
     charge = await db.scalar(stmt)
     if charge is None:
         return 0
-    member_id = charge.member_id
-    refund_key = f"{key}:refund"[:100]
-    if await _charged(db, member_id=member_id, key=refund_key) is not None:
-        return 0
-
-    moment = datetime.now(timezone.utc)
-    wallet = await _locked_user_credit(db, member_id)
-    rows = (
-        await db.execute(
-            select(CreditLotMovement, CreditLot)
-            .join(CreditLot, CreditLot.id == CreditLotMovement.credit_lot_id)
-            .where(
-                CreditLotMovement.credit_history_id == charge.id,
-                CreditLotMovement.amount_delta < 0,
-            )
-            .order_by(CreditLotMovement.id)
-            .with_for_update()
-        )
-    ).all()
-    restored: list[tuple[CreditLot, int]] = []
-    restored_paid = 0
-    restored_free = 0
-    for movement, lot in rows:
-        amount = -int(movement.amount_delta)
-        expires_at = lot.expires_at
-        if expires_at is not None and expires_at.tzinfo is None:
-            expires_at = expires_at.replace(tzinfo=timezone.utc)
-        if expires_at is not None and expires_at <= moment:
-            continue
-        amount = min(amount, int(lot.initial_amount) - int(lot.remaining_amount))
-        if amount <= 0:
-            continue
-        lot.remaining_amount += amount
-        restored.append((lot, amount))
-        if lot.credit_type == LOT_FREE:
-            restored_free += amount
-        else:
-            restored_paid += amount
-
-    wallet.paid_credit += restored_paid
-    wallet.free_credit += restored_free
-    _sync_total(wallet)
-    history = CreditHistory(
-        member_id=member_id,
-        user_credit_id=wallet.id,
-        transaction_type=TX_REFUND,
-        change_amount=restored_paid + restored_free,
-        paid_amount=restored_paid,
-        free_amount=restored_free,
-        paid_balance_after=wallet.paid_credit,
-        free_balance_after=wallet.free_credit,
+    return await restore_spend(
+        db,
+        charge=charge,
+        refund_key=f"{key}:refund",
         reason="채팅 메시지 환불(답을 만들지 못함)",
-        reference_type=REFERENCE_TYPE,
-        reference_id=charge.reference_id,
-        idempotency_key=refund_key,
     )
-    db.add(history)
-    await db.flush()
-    for lot, amount in restored:
-        db.add(
-            CreditLotMovement(
-                credit_history_id=history.id,
-                credit_lot_id=lot.id,
-                amount_delta=amount,
-            )
-        )
-    await db.flush()
-    return restored_paid + restored_free

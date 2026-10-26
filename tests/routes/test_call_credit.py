@@ -4,7 +4,8 @@
 
 - 가입 보너스: 소셜 로그인으로 새 회원이 생길 때만 한 번. 게스트·재로그인은 받지 않는다.
 - 스테이지 도전: 새 통화 행을 만들 때만 받는다. 모자라면 402 이고 통화 행이 남지 않는다.
-  이어하기·게스트·해외 무료는 받지 않는다.
+  이어하기·게스트·해외 무료는 받지 않는다. 답을 한 번도 받지 못하고 끝난 판의 값은 다음 통화
+  시작 때 돌려준다(네트워크 오류 보호).
 - 여자친구 통화: 시작에 첫 1분을 산다. 산 시간 안의 tick 은 그대로, 지나면 다음 1분을 산다.
   tick·턴·오프닝·reaction 은 모자라면 402.
 - 가격 행이 0 이면 그 과금이 꺼진다.
@@ -23,6 +24,8 @@ from app.config import get_settings
 from app.main import app
 from app.models.character.character import Character
 from app.models.character.character_stage import CharacterStage
+from app.models.chatting.chat_stream_turn import ChatStreamTurn
+from app.models.chatting.chatting_room import ChattingRoom
 from app.models.chatting.video_chatting import VideoChatting
 from app.models.credit.credit_history import CreditHistory
 from app.models.member.member import Member
@@ -91,6 +94,23 @@ async def _start(client, headers: dict | None = None):
 
 async def _tick(client, call_id: int):
     return await client.post(f"/api/v1/calls/{call_id}/tick", headers=_auth())
+
+
+async def _played(db, call_id: int) -> None:
+    """이 통화에서 사용자 메시지 턴 하나가 답까지 완료된 것으로 만든다."""
+    room = await db.scalar(select(ChattingRoom).where(ChattingRoom.member_id == 1))
+    if room is None:
+        room = ChattingRoom(member_character_id=1, member_id=1, character_id=1)
+        db.add(room)
+        await db.flush()
+    db.add(
+        ChatStreamTurn(
+            member_id=1, character_id=1, chatting_room_id=room.id, video_chatting_id=call_id,
+            client_message_id=f"played-{call_id}", user_message="안녕",
+            operation_kind="message", status="completed",
+        )
+    )
+    await db.commit()
 
 
 async def _expire(db, call_id: int) -> None:
@@ -191,12 +211,14 @@ async def test_resuming_a_stage_call_is_free(client, db):
 
 
 async def test_every_stage_retry_is_charged_again(client, db):
-    """실패·포기 뒤 다시 도전하면 새 통화 행이 생기고 매번 도전 값을 받는다. 무료는 이어하기뿐이다."""
+    """답을 받으며 플레이한 판을 실패·포기한 뒤 다시 도전하면 새 통화 행이 생기고 매번 도전 값을
+    받는다."""
     await _seed(db, stage=0, credits=100)
     await _prices(db)
 
     first = await _start(client)
     assert first.status_code == 201
+    await _played(db, first.json()["call_id"])
     # 포기(뒤로가기)한 판 → 재도전.
     abandoned = await client.post(f"/api/v1/calls/{first.json()['call_id']}/abandon", headers=_auth())
     assert abandoned.status_code == 204
@@ -204,6 +226,7 @@ async def test_every_stage_retry_is_charged_again(client, db):
     assert second.status_code == 201
     assert second.json()["call_id"] != first.json()["call_id"]
     assert second.json()["resumed"] is False
+    await _played(db, second.json()["call_id"])
 
     # 판정에서 실패한 판(정산이 끝나 닫힘) → 재도전.
     failed = await db.get(VideoChatting, second.json()["call_id"])
@@ -226,10 +249,52 @@ async def test_every_stage_retry_is_charged_again(client, db):
     assert keys == [f"call:{r.json()['call_id']}:start" for r in (first, second, third)]
 
     # 잔액이 모자라면 재도전도 402 이고 통화가 생기지 않는다.
+    await _played(db, third.json()["call_id"])
     await client.post(f"/api/v1/calls/{third.json()['call_id']}/abandon", headers=_auth())
     rejected = await _start(client)
     assert rejected.status_code == 402
     assert await _calls(db) == 3
+
+
+async def test_unplayed_stage_call_is_refunded_when_the_member_retries(client, db):
+    """네트워크 오류로 답을 한 번도 못 받고 끝난 판은 다음 통화 시작 때 돌려준다 — 재도전이 두 번
+    내는 일이 없다. 두 번 돌려주지 않는다."""
+    await _seed(db, stage=0, credits=30)
+    await _prices(db)
+
+    first = await _start(client)
+    assert first.status_code == 201
+    assert await _balance(db) == 0
+    await client.post(f"/api/v1/calls/{first.json()['call_id']}/abandon", headers=_auth())
+
+    second = await _start(client)
+    assert second.status_code == 201
+    assert second.json()["call_id"] != first.json()["call_id"]
+    assert await _balance(db) == 0  # 30 을 돌려받고 새 판에 30 을 냈다.
+
+    refund = await db.scalar(
+        select(CreditHistory).where(CreditHistory.idempotency_key == f"call:{first.json()['call_id']}:start:refund")
+    )
+    assert refund is not None and refund.change_amount == 30
+    assert refund.transaction_type == "환불"
+
+    # 같은 판을 또 돌려주지 않는다(이어하기 재진입).
+    again = await _start(client)
+    assert again.json()["call_id"] == second.json()["call_id"]
+    assert await _balance(db) == 0
+
+
+async def test_played_or_still_open_calls_are_not_refunded(client, db):
+    await _seed(db, stage=0, credits=60)
+    await _prices(db)
+
+    first = await _start(client)
+    await _played(db, first.json()["call_id"])
+    await client.post(f"/api/v1/calls/{first.json()['call_id']}/abandon", headers=_auth())
+    second = await _start(client)  # 열려 있는 판 — 이어하기 대상이라 돌려주지 않는다.
+    assert second.status_code == 201
+    assert await call_billing.refund_unplayed_calls(db, member_id=1) == 0
+    assert await _balance(db) == 0
 
 
 async def test_guest_stage_start_is_not_charged(client, db):
@@ -537,6 +602,7 @@ async def test_web_stage_start_is_charged_and_402_like_the_app(client, db):
     assert started.status_code == 201
     assert await _balance(db) == 10
 
+    await _played(db, started.json()["call_id"])
     started_call = await db.get(VideoChatting, started.json()["call_id"])
     started_call.status = "ended"
     await db.commit()
