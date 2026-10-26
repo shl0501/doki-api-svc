@@ -1,4 +1,5 @@
 """Project complete scalar snapshots without inventing settlement or skipping gaps."""
+from dataclasses import dataclass
 from datetime import timedelta
 
 from sqlalchemy import select
@@ -29,14 +30,51 @@ async def advance_applied_cursor(db, run_id):
     return control
 
 
-async def completion_projection_due(db, run_id, *, required_turn_no=None):
+@dataclass(frozen=True)
+class ConfirmedClosure:
+    """정산 경로가 chat-svc 에서 확인한 run 종료. `used_turns` 는 알 때만."""
+
+    status: str
+    used_turns: int | None = None
+
+
+async def confirm_closure(db, run_id, closure: ConfirmedClosure):
+    """확인된 종료를 투영에 옮긴다. 되돌리지 않고, 턴 cursor 검사는 건드리지 않는다.
+
+    Control 은 RUN_STATE 이벤트로만 앞으로 간다. 그 이벤트가 끝내 오지 않는 run — 생산이 꺼진 동안
+    닫혔거나 상태 채널이 정리된 뒤 닫힌 run — 은 낡은 ACTIVE 에 멈춰, 정산 워커가 REST 로 종료를
+    확인한 뒤에도 완료 관문(`completion_projection_due`)이 영원히 닫혀 있었다(dev 2026-10-26,
+    run_0baef… 등). 같은 사실을 두 근거가 다르게 말하지 않게, 확인된 종료는 여기에도 적는다.
+    결과가 다 반영되기 전에는 관문이 여전히 cursor 로 막는다.
+    """
+    if closure.status not in TERMINAL_STATUSES:
+        raise ValueError(f"closure must be terminal: {closure.status}")
+    control = await db.get(Control, run_id)
+    if control is None:
+        return None
+    if control.status not in TERMINAL_STATUSES or not control.admission_closed:
+        control.status = closure.status
+        control.admission_closed = True
+    if closure.used_turns is not None and closure.used_turns > control.used_turns:
+        control.used_turns = closure.used_turns
+    await db.flush()
+    return control
+
+
+async def completion_projection_due(db, run_id, *, required_turn_no=None, confirmed_closed=False):
+    """완료 관문. `confirmed_closed` 는 호출한 정산 경로가 chat-svc 에서 종료를 확인했다는 뜻이다.
+
+    투영(Control)이 없는 run 은 이벤트 프로토콜에 편입된 적이 없는 run 이다 — 수신이 꺼진 동안
+    만들어졌거나 그 전의 run. 종료가 확인됐다면 그런 run 은 옛 경로(REST 로 턴을 맞춘 뒤 정산)로
+    판정한다. 그러지 않으면 수신을 켜는 순간 그 run 들의 정산이 `control_missing` 으로 영원히 멈춘다.
+    """
     from app.config import get_settings
     from app.services.conversation.run_marker_recovery import backfill_committed_markers
     if await db.get(Control, run_id) is not None or get_settings().chat_run_events_enabled:
         await backfill_committed_markers(db, run_id, limit=CURSOR_BATCH)
     control = await advance_applied_cursor(db, run_id)
     from app.services.conversation.completion_diagnostics import record_readiness
-    if control is None and not get_settings().chat_run_events_enabled:
+    if control is None and (confirmed_closed or not get_settings().chat_run_events_enabled):
         record_readiness(None)
         return None
     if (control is not None and control.status in TERMINAL_STATUSES and control.admission_closed

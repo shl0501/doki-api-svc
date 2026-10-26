@@ -164,3 +164,34 @@ async def test_ready_receipt_does_not_replace_running_completion_lease(maker):
         assert run.state == 'running' and run.lease_token == token
         assert f._utc(run.available_at) == future
         assert f._utc(run.lease_until) == future
+
+
+async def test_confirmed_closure_keeps_the_cursor_gate_and_never_regresses(maker):
+    """확인된 종료는 상태만 옮긴다. 반영 안 된 턴이 있으면 관문은 여전히 닫혀 있고, 이미 종료된
+    투영은 되돌리지 않으며, 종료가 아닌 상태는 받지 않는다."""
+    from app.models.chatting.chat_run_control_projection import ChatRunControlProjection
+    from app.services.conversation import finalization as f
+    from app.services.conversation.run_state_projection import ConfirmedClosure, confirm_closure
+    _, base = await seed_event(maker)
+    async with maker() as db:
+        assert await apply_run_event(db, state_event(base, status='ACTIVE', used=0)) == ApplyOutcome.APPLIED
+        await db.commit()
+        assert await f._unfinished_reference_due(db, base['runId']) is not None
+        # 사용 턴 2, 반영 0 — 종료가 확인돼도 cursor 가 막는다.
+        await confirm_closure(db, base['runId'], ConfirmedClosure('ABANDONED', 2))
+        control = await db.get(ChatRunControlProjection, base['runId'])
+        assert (control.status, control.admission_closed, control.used_turns) == ('ABANDONED', True, 2)
+        assert await f._unfinished_reference_due(db, base['runId']) is not None
+        await confirm_closure(db, base['runId'], ConfirmedClosure('COMPLETED', 1))
+        assert (control.status, control.used_turns) == ('ABANDONED', 2), 'never regresses'
+        with pytest.raises(ValueError):
+            await confirm_closure(db, base['runId'], ConfirmedClosure('ACTIVE'))
+
+
+async def test_confirmed_closure_leaves_runs_without_projection_alone(maker):
+    from app.models.chatting.chat_run_control_projection import ChatRunControlProjection
+    from app.services.conversation.run_state_projection import ConfirmedClosure, confirm_closure
+    _, base = await seed_event(maker)
+    async with maker() as db:
+        assert await confirm_closure(db, base['runId'], ConfirmedClosure('ABANDONED', 1)) is None
+        assert await db.get(ChatRunControlProjection, base['runId']) is None

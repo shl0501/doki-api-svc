@@ -78,6 +78,19 @@ and unlimited turnLimit; usedTurns remains its committed dialogue boundary.
 State events only wake existing completion work. They do not fabricate settlement,
 axes, progression, or call-end effects. The separate event-driven recovery flag removes normal checks as described below.
 
+A projection can stop advancing when its RUN_STATE successor never arrives (the run
+closed while Chat's producer was off, or after its state channel was cleaned up). The
+settlement paths therefore copy closure they have already confirmed into the projection
+before the fence: a validated settlement is COMPLETED closure, and an unjudged retire
+passes the REST snapshot's terminal status and used turns (`confirm_closure`). This only
+moves status/admission forward and never regresses a terminal projection; the committed
+dialogue cursor still gates completion. Without it, a stale ACTIVE projection kept
+`GENERATION_PENDING` forever and new calls on the pair waited 60 s for a 503 (dev 2026-10-26).
+With confirmed closure, a run that has no projection at all (created while receipts were off,
+or before them) settles on the legacy path — the worker has already reconciled its turns over
+REST — so enabling `CHAT_RUN_EVENTS_ENABLED` does not strand those runs at `control_missing`.
+Paths without confirmed closure (for example readiness wake-ups) still require the projection.
+
 Legacy completed references without a trusted committed turn number must be
 recovered before enabling receipt-driven completion. Migration 073 only adds schema. Completion recovery backfills at most 100
 exact prior applied READY receipt references per invocation; it is restartable and never infers turn order from

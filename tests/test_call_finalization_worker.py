@@ -674,6 +674,104 @@ async def test_forced_reset_observing_abandon_does_not_retry_judgment_forever(
         assert job.state == "idle" and job.settlement is None
 
 
+def _stale_active_control(run_id):
+    """drain 때 찍힌 뒤 더 오지 않는 RUN_STATE — dev 2026-10-26 run_0baef… 의 모양."""
+    from app.models.chatting.chat_run_control_projection import ChatRunControlProjection
+
+    return ChatRunControlProjection(
+        run_id=run_id, state_version=0, state_digest="d" * 64, admission_closed=False,
+        status="ACTIVE", turn_limit=10, used_turns=0, assessed_through_turn=0,
+        cutoff_turn=None, content_ref="release-1", applied_through_turn=1,
+    )
+
+
+async def test_confirmed_abandon_is_not_held_by_a_stale_active_projection(
+    db_session_factory, monkeypatch
+):
+    """REST 가 ABANDONED 를 확인했는데 이벤트가 끊겨 Control 이 ACTIVE 에 멈춘 run 은 예전엔
+    GENERATION_PENDING 으로 영원히 미뤄져, 같은 쌍의 새 통화가 60초 대기 뒤 503 이었다."""
+    from app.models import ChatRunFinalization
+    from app.models.chatting.chat_run_control_projection import ChatRunControlProjection
+    from app.services.conversation import finalization_worker as w
+
+    async with db_session_factory() as db:
+        f, identity, call = await seed(db)
+        db.add(_stale_active_control(identity.run_id))
+        await f.request_run(db, run_id=identity.run_id, force=True)
+        call.status = "ended"
+        call.ended_at = datetime.now(timezone.utc)
+        await db.commit()
+
+    async def finalize(*args):
+        return None
+
+    async def read(*args, **kwargs):
+        return await snapshot(db_session_factory, identity, status="ABANDONED")
+
+    monkeypatch.setattr(chat_svc, "finalize_run", finalize)
+    monkeypatch.setattr(chat_svc, "_run_body", read)
+    assert await w.run_one_due(db_session_factory)
+    async with db_session_factory() as db:
+        job = await db.get(ChatRunFinalization, identity.run_id)
+        assert job.state == "idle" and job.last_error_code != "GENERATION_PENDING"
+        control = await db.get(ChatRunControlProjection, identity.run_id)
+        assert (control.status, control.admission_closed, control.used_turns) == ("ABANDONED", True, 1)
+
+
+async def test_receipts_enabled_still_settles_a_run_that_was_never_projected(
+    db_session_factory, monkeypatch
+):
+    """수신을 켜도, 수신이 꺼진 동안 만들어져 투영이 없는 run 의 확인된 종료는 옛 경로로 끝난다.
+    예전엔 `control_missing` 으로 영원히 미뤄졌다."""
+    from app.config import get_settings
+    from app.models import ChatRunFinalization
+    from app.services.conversation import finalization_worker as w
+
+    monkeypatch.setattr(get_settings(), "chat_run_events_enabled", True)
+    async with db_session_factory() as db:
+        f, identity, call = await seed(db)
+        await f.request_run(db, run_id=identity.run_id, force=True)
+        call.status = "ended"
+        call.ended_at = datetime.now(timezone.utc)
+        await db.commit()
+
+    async def finalize(*args):
+        return None
+
+    async def read(*args, **kwargs):
+        return await snapshot(db_session_factory, identity, status="ABANDONED")
+
+    monkeypatch.setattr(chat_svc, "finalize_run", finalize)
+    monkeypatch.setattr(chat_svc, "_run_body", read)
+    assert await w.run_one_due(db_session_factory)
+    async with db_session_factory() as db:
+        job = await db.get(ChatRunFinalization, identity.run_id)
+        assert job.state == "idle" and job.last_error_code != "GENERATION_PENDING"
+        # 확인된 종료가 없는 경로(깨우기)는 여전히 투영을 요구한다.
+        assert await f._unfinished_reference_due(db, identity.run_id) is not None
+
+
+async def test_settlement_is_not_held_by_a_stale_active_projection(db_session_factory):
+    """정산은 chapter COMPLETED 에서만 만들어진다 — 그 자체로 종료 확인이라 낡은 ACTIVE 가 막지 않는다."""
+    from app.models.chatting.chat_run_control_projection import ChatRunControlProjection
+
+    async with db_session_factory() as db:
+        f, identity, _ = await seed(db)
+        db.add(_stale_active_control(identity.run_id))
+        await f.request_run(db, run_id=identity.run_id)
+        claim = await f.claim_due(db, now=datetime.now(timezone.utc), lease_seconds=90)
+        await db.commit()
+    async with db_session_factory() as db:
+        assert await f.begin_closed_reconciliation(db, claim=claim, now=datetime.now(timezone.utc), judged=True)
+        await db.commit()
+    async with db_session_factory() as db:
+        assert await f.ingest_settlement(db, claim=claim,
+            remote=chat_svc.Settlement(True, run_id=identity.run_id, stage_uid=identity.stage_uid),
+            now=datetime.now(timezone.utc)) == "succeeded"
+        await db.commit()
+        assert (await db.get(ChatRunControlProjection, identity.run_id)).status == "COMPLETED"
+
+
 async def test_automatic_malformed_run_snapshot_never_forces_finalize(
     db_session_factory, monkeypatch
 ):

@@ -321,9 +321,12 @@ async def _retire_unjudged(session_factory, claim, *, body):
     sweep = await _completed_turns_available(session_factory, claim, confirmed_closed=True)
     if sweep.unfinished:
         return await _retry(session_factory, claim, "GENERATION_PENDING", next_due=sweep.next_due)
+    from app.services.conversation.run_state_projection import ConfirmedClosure
+    # body 는 `_terminal_without_judgment` 를 통과한 REST 스냅샷이다 — 확인된 종료로 넘긴다.
+    closure = ConfirmedClosure(body["chapter"]["status"], body["turn"]["used"])
     async with _session(session_factory) as db:
         await f.begin_write(db)
-        outcome = await f.finish_abandoned(db, claim=claim, now=now(), free_chat=body["chapter"]["turnLimit"] is None and body["chapter"]["status"] == "COMPLETED")
+        outcome = await f.finish_abandoned(db, claim=claim, now=now(), free_chat=body["chapter"]["turnLimit"] is None and body["chapter"]["status"] == "COMPLETED", closure=closure)
         await db.commit()
         return outcome
 

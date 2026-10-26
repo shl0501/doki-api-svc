@@ -669,7 +669,10 @@ async def ingest_settlement(db, *, claim, remote, now):
         remote.run_id,
     ) or type(remote.passed) is not bool:
         raise ValueError("SETTLEMENT_IDENTITY_INVALID")
-    next_due = await _unfinished_reference_due(db, row.run_id)
+    # 정산은 chapter COMPLETED 에서만 만들어진다 — 그 자체가 종료 확인이다.
+    from app.services.conversation.run_state_projection import ConfirmedClosure, confirm_closure
+    await confirm_closure(db, row.run_id, ConfirmedClosure("COMPLETED"))
+    next_due = await _unfinished_reference_due(db, row.run_id, confirmed_closed=True)
     if next_due is not None:
         return await record_retry(db, claim=claim, error_code="GENERATION_PENDING", now=now, next_due=next_due)
     await relationship.apply_settlement(
@@ -706,7 +709,8 @@ async def ingest_settlement(db, *, claim, remote, now):
     return AttemptOutcome.SUCCEEDED
 
 
-async def finish_abandoned(db, *, claim, now, free_chat=False):
+async def finish_abandoned(db, *, claim, now, free_chat=False, closure=None):
+    """`closure` 는 호출자가 chat-svc 에서 확인한 종료다(있으면 투영에 먼저 옮긴다)."""
     # Pair first: end admission and an unjudged close must not both win.
     await lock_pair(db, claim.identity.member_id, claim.identity.character_id)
     intent = await db.scalar(
@@ -718,7 +722,10 @@ async def finish_abandoned(db, *, claim, now, free_chat=False):
     row, now = await _fenced(db, claim, now)
     if row is None:
         return AttemptOutcome.LEASE_LOST
-    next_due = await _unfinished_reference_due(db, row.run_id)
+    if closure is not None:
+        from app.services.conversation.run_state_projection import confirm_closure
+        await confirm_closure(db, row.run_id, closure)
+    next_due = await _unfinished_reference_due(db, row.run_id, confirmed_closed=closure is not None)
     if next_due is not None:
         return await record_retry(db, claim=claim, error_code="GENERATION_PENDING", now=now, next_due=next_due)
     if intent is not None and intent.end_reason == "ABANDONED_REENTRY":
@@ -811,7 +818,7 @@ async def begin_closed_reconciliation(db, *, claim, now, judged):
     return True
 
 
-async def _unfinished_reference_due(db, run_id, *, required_turn_no=None):
+async def _unfinished_reference_due(db, run_id, *, required_turn_no=None, confirmed_closed=False):
     calls = select(Intent.call_id).where(Intent.run_id == run_id)
     due = await db.scalar(select(func.min(ChatStreamTurn.reconcile_available_at)).where(
         ChatStreamTurn.status.in_(("pending", "streaming")),
@@ -823,7 +830,9 @@ async def _unfinished_reference_due(db, run_id, *, required_turn_no=None):
         record_readiness("unfinished_reference")
         return due
     from app.services.conversation.run_state_projection import completion_projection_due
-    return await completion_projection_due(db, run_id, required_turn_no=required_turn_no)
+    return await completion_projection_due(
+        db, run_id, required_turn_no=required_turn_no, confirmed_closed=confirmed_closed
+    )
 
 
 async def wake_ready_completion(db, *, run_id):
