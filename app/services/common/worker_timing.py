@@ -22,6 +22,18 @@ COMPLETION_APPLY_LEASE_SECONDS = 120
 # ── 이벤트 영수증 ─────────────────────────────────────────────────
 #: 미뤄진 영수증·ACK·투영을 다시 볼 때까지의 시간.
 RECEIPT_RETRY_SECONDS = 5
+#: 오래 묵은 채 미뤄지는 영수증의 재시도 상한. chat-svc release 가 받는 상한(60초)과 같다.
+RECEIPT_RETRY_MAX_SECONDS = 60
+#: 영수증의 나이(이벤트 확정 뒤 경과)를 이 값으로 나눈 만큼 재시도를 늦춘다 — 몇 초 된 영수증은
+#: 기본값 그대로, 몇 분·몇 시간 묵은 것은 상한까지. 끝내 묶이지 않는 영수증(지운 run 등)이
+#: 5초마다 claim·release 를 되풀이해 DB 를 갉지 않게 한다(dev 2026-10-26, 369건·초당 약 20 release).
+RECEIPT_RETRY_AGE_DIVISOR = 10
+
+
+def receipt_retry_seconds(age_seconds: float) -> int:
+    """이벤트가 확정된 지 `age_seconds` 지난 영수증을 다시 볼 때까지의 초."""
+    return int(min(RECEIPT_RETRY_MAX_SECONDS,
+                   max(RECEIPT_RETRY_SECONDS, age_seconds // RECEIPT_RETRY_AGE_DIVISOR)))
 
 # ── 생성 복구(event-driven) ───────────────────────────────────────
 #: 턴을 묶은 뒤 첫 복구 점검까지의 시간. 정상 스트림이 끝날 시간을 준다.

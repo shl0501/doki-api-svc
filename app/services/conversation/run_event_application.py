@@ -16,6 +16,15 @@ from app.services.chat_stream.types import StreamOperationKind, StreamTurnStatus
 from app.services.conversation import finalization as f
 
 
+def receipt_retry_after(data, now) -> int:
+    """미뤄진 영수증을 다시 볼 때까지의 초 — 이벤트가 확정된 뒤 지난 시간에 비례(상한 있음)."""
+    try:
+        committed = datetime.fromisoformat(data['committedAt'].replace('Z', '+00:00'))
+    except (KeyError, TypeError, ValueError):
+        return timing.RECEIPT_RETRY_SECONDS
+    return timing.receipt_retry_seconds((f._utc(now) - committed.astimezone(UTC)).total_seconds())
+
+
 class ApplyOutcome(StrEnum):
     APPLIED = 'applied'
     DUPLICATE = 'duplicate'
@@ -51,10 +60,12 @@ async def apply_run_event(db, event: RunEventV1) -> ApplyOutcome:
     if receipt.state == 'quarantined':
         return ApplyOutcome.QUARANTINED
 
+    retry = timedelta(seconds=receipt_retry_after(data, now))
+
     def finish(outcome, code):
         receipt.state = outcome.value
         receipt.error_code = code
-        receipt.next_due = now + timedelta(seconds=timing.RECEIPT_RETRY_SECONDS)
+        receipt.next_due = now + retry
         return outcome
 
     if hint is None:

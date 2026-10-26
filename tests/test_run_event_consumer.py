@@ -8,6 +8,8 @@ from sqlalchemy import event, select
 from app.models import ChattingHistory
 from app.models.chatting.chat_run_event_receipt import ChatRunEventReceipt
 from app.services.character import chat_svc_events as transport
+from app.services.common import worker_timing as timing
+from app.services.conversation import finalization as f
 from app.services.conversation.run_event_consumer import consume_once, flush_event_acks
 from tests.test_run_event_application import maker, seed_event
 
@@ -235,6 +237,7 @@ async def test_defer_is_committed_before_remote_release(maker, monkeypatch):
     turn_id, payload = await seed_event(maker)
     payload['attempt'] = 2
     payload['canonicalResultRef']['attempt'] = 2
+    payload['committedAt'] = datetime.now(UTC).isoformat().replace('+00:00', 'Z')  # 방금 확정
     claim = transport.ClaimedRunEvent(transport.RunEventV1.parse(signed(payload)), str(uuid4()),
                                      datetime.now(UTC) + timedelta(seconds=120))
     async def claims(*, limit):
@@ -255,3 +258,28 @@ async def test_defer_is_committed_before_remote_release(maker, monkeypatch):
     monkeypatch.setattr(transport, 'release_event', release)
     assert await consume_once(maker, limit=1) == 0
     assert released == [claim.acknowledgement()]
+
+
+async def test_a_long_deferred_receipt_backs_off_to_the_release_cap(maker, monkeypatch):
+    """끝내 묶이지 않는 묵은 영수증이 5초마다 claim·release 를 되풀이하지 않는다(dev 2026-10-26)."""
+    from tests.test_run_event_application import signed
+    _, payload = await seed_event(maker)
+    payload['attempt'] = 2
+    payload['canonicalResultRef']['attempt'] = 2
+    payload['committedAt'] = (datetime.now(UTC) - timedelta(hours=3)).isoformat().replace('+00:00', 'Z')
+    claim = transport.ClaimedRunEvent(transport.RunEventV1.parse(signed(payload)), str(uuid4()),
+                                     datetime.now(UTC) + timedelta(seconds=120))
+    async def claims(*, limit):
+        return [claim]
+    delays = []
+    async def release(reference, *, retry_after_seconds):
+        delays.append(retry_after_seconds)
+        return True
+    monkeypatch.setattr(transport, 'claim_events', claims)
+    monkeypatch.setattr(transport, 'release_event', release)
+    assert await consume_once(maker, limit=1) == 0
+    assert delays == [timing.RECEIPT_RETRY_MAX_SECONDS]
+    async with maker() as db:
+        row = await db.get(ChatRunEventReceipt, payload['eventId'])
+        assert row.state == 'deferred'
+        assert f._utc(row.next_due) - datetime.now(UTC) > timedelta(seconds=timing.RECEIPT_RETRY_SECONDS)

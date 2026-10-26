@@ -124,3 +124,13 @@ def test_dispatch_lease_outlives_its_attempt(settings):
 def test_first_recovery_check_waits_for_a_normal_stream_to_finish():
     """정상 스트림이 끝나기 전에 복구가 끼어들면 같은 턴을 두 번 다룬다."""
     assert timing.TURN_RECOVERY_FIRST_DUE_SECONDS > timing.RECEIPT_RETRY_SECONDS
+
+
+def test_receipt_retry_grows_with_age_between_the_base_and_the_release_cap():
+    assert timing.receipt_retry_seconds(0) == timing.RECEIPT_RETRY_SECONDS
+    assert timing.receipt_retry_seconds(30) == timing.RECEIPT_RETRY_SECONDS
+    assert timing.receipt_retry_seconds(300) == 30
+    assert timing.receipt_retry_seconds(10_800) == timing.RECEIPT_RETRY_MAX_SECONDS
+    assert timing.receipt_retry_seconds(-5) == timing.RECEIPT_RETRY_SECONDS  # 시계 어긋남
+    # chat-svc release 가 받는 상한(1..60)을 넘지 않는다.
+    assert timing.RECEIPT_RETRY_MAX_SECONDS == 60

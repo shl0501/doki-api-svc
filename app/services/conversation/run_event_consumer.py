@@ -1,7 +1,7 @@
 """Fixed receipt and ACK loops with durable, token-fenced retries."""
 import asyncio
 import logging
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select, update
 
@@ -12,7 +12,11 @@ from app.models.chatting.chat_run_control_projection import ChatRunControlProjec
 from app.models import ChatStreamTurn
 from app.services.character import chat_svc_events as transport
 from app.services.conversation import finalization as f
-from app.services.conversation.run_event_application import apply_run_event, ApplyOutcome
+from app.services.conversation.run_event_application import (
+    ApplyOutcome,
+    apply_run_event,
+    receipt_retry_after,
+)
 
 from app.services.conversation import receipt_diagnostics as diagnostics
 from app.services.common.db_work_budget import adopt_role
@@ -64,7 +68,9 @@ async def consume_once(session_factory, limit=timing.LOOP_BATCH_LIMIT):
             elif outcome == ApplyOutcome.DEFERRED:
                 # next_due and the absence of a product effect are committed
                 # before releasing the exact remote lease.
-                await diagnostics.observe('release', transport.release_event(claim.acknowledgement(), retry_after_seconds=timing.RECEIPT_RETRY_SECONDS))
+                # 간격 계산에는 DB 시각이 필요 없다 — release 마다 세션을 더 열지 않는다.
+                retry = receipt_retry_after(claim.event.to_wire(), datetime.now(UTC))
+                await diagnostics.observe('release', transport.release_event(claim.acknowledgement(), retry_after_seconds=retry))
             else:
                 logger.warning('run event quarantined')
     finally:
