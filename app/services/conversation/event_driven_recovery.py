@@ -116,6 +116,12 @@ async def _legacy_recovery(session_factory, turn):
                         wake_completion_consumers(session_factory)
             await _defer(session_factory, turn, 'LEGACY_RESULT_PENDING')
             return
+        from app.services.chat_stream import retrieval
+        # An open run's unacknowledged target attempt settles only by fence,
+        # exactly as the reconcile sweep does; a finite read alone never can.
+        if await retrieval.fence_if_unacknowledged(lambda: _session(session_factory), turn):
+            wake_completion_consumers(session_factory)
+            return
         await refresh_for_dispatch(session_factory, turn_id=turn.id)
         wake_completion_consumers(session_factory)
     except ValueError:

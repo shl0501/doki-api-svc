@@ -50,7 +50,7 @@ related_docs:
   - "ADR-0016-clip-stage-sets.md"
 verification: "corroborated"
 created_at: "2026-09-05"
-updated_at: "2026-09-17"
+updated_at: "2026-10-27"
 review_after: "2027-03-05"
 ---
 > 2026-09-08: 저장 구조·내부 식별자 이름은 [ADR-0019](ADR-0019-stage-consolidation.md)가 갱신한다. chapter와 stage는 같은 비즈니스 단계이며 기존 외부 계약과 진행 소유권은 유지한다.
@@ -314,6 +314,18 @@ Chat의 알려진 오류는 허용된 status·code·필드와 16 KiB 이하 JSON
 
 migration `065_turn_reconcile_schedule`은 기존 미완료 참조를 즉시 due 상태로 만들며 애플리케이션 배포보다 먼저 적용한다. claim을 drain하고 제거된 컬럼도 읽을 수 있는 reader를 준비하기 전에는 downgrade하지 않는다. 065 전의 가짜 제공자 부하 시험은 일반 100명 180/180턴과 high-100 800/800턴을 성공했지만, 065 이후의 과부하 재검증·1,000명·실제 provider·iOS 검증은 아직 완료하지 않았다. 세부 workload와 지연 수치는 [API Capacity Runtime](../../docs/api-capacity.md)에 둔다.
 
+# Attempt Fence for Unacknowledged Dispatch (2026-10-27 Amendment)
+
+API는 사용자 턴을 `pending`으로 먼저 기록한 뒤 `messages:stream`·`opening:stream`을 보낸다. 그 POST가 `accepted`로 이어지지 않으면 `GET …/generation`의 404는 "아직 job 없음"일 뿐이라 열린 run의 턴이 영원히 `pending`으로 남았다(dev K1: 정산 `GENERATION_PENDING` 정체, 같은 pair 새 통화의 `wait_for_pair` 503). 응답 코드로 "확정 거절"을 가리지 않는다. 같은 `clientMessageId`의 같은 시도를 다른 요청이 다른 Chat replica에서 접수 중일 수 있기 때문이다.
+
+- 그 시도를 고른 요청은 `accepted`를 기록하지 못한 모든 경로(비-200, `ChatStreamUnavailable`, accepted 전 프로토콜 오류, accepted 전 클라이언트 끊김, 시도를 고른 뒤 POST 전에 난 오류)에서 Chat `POST /internal/generations:fence`로 그 시도(`targetAttempt`)를 확정한다. Chat은 이미 접수된 시도는 바꾸지 않고 돌려주고, 아니면 retryable `GENERATION_NOT_ADMITTED`로 닫는다. 결과는 기존 `persist_terminal_attempt` 경로로 턴에 묶는다. 공개 오류 응답은 바꾸지 않는다.
+- 정기 확인은 열린 run에서 첫 시도의 404, 그리고 재시도 대기 턴이 옛 실패만 보이는 경우에 같은 fence를 지문(`userMessageFingerprint`)으로 부른다. 시간 짐작으로 닫지 않는다. 닫힌 run의 404는 기존 퇴역 경로가 맡는다.
+- fence 전송이 실패하면 턴은 `pending`으로 남고 다음 정기 확인이 같은 시도를 다시 fence한다. `GENERATION_NOT_ADMITTED`는 다른 retryable 실패와 같아서 사용자 재시도는 다음 시도(N+1)로 나간다.
+- fence로 만든 job은 원문을 몰라 `userMessage`가 `""`다. 단건 결과의 메시지 대조는 `userMessageFingerprint`가 있으면 그것으로 한다.
+- Chat fence 경로와 migration `0029_generation_text_fingerprint`가 모든 Chat replica에 배포된 뒤에 이 API를 배포한다.
+
+시도를 보내는 요청이 그 턴의 reconcile claim을 쥔다. 턴을 정기 확인에 보이게 하는 commit(첫 run 연결 `bind_admitted_run`, 재시도 표시 `mark_retry_submitted`, 기존 pending 턴의 재전송은 `_prepare_dispatch`)이 요청의 토큰으로 claim과 lease(`reconcile_schedule.lease_seconds()`, 정기 확인 lease와 같은 값)를 함께 잡는다. 정기 확인·대상 확인·event-driven 복구·marker 복구는 모두 살아 있는 claim을 건너뛰므로, POST가 Chat에 닿기 전에 다른 주인이 그 시도를 fence해 정상 메시지를 실패시키지 못한다. `accepted` 기록과 종단 반영은 claim을 푼다. `accepted` 없이 끝난 요청은 fence를 시도한 뒤 결과와 상관없이 자기 토큰일 때만 claim을 돌려준다(취소·POST 전 실패 포함). 돌려주지 못하고 프로세스가 죽으면 lease가 끝난 뒤 정기 확인이 fence한다. 다른 주인이 살아 있는 claim을 쥔 pending 턴에는 같은 시도를 두 번 보내지 않고 `409 GENERATION_IN_PROGRESS`(retryable)로 답한다. event-driven 복구의 열린 run 경로도 같은 판정(`fence_if_unacknowledged`)을 쓴다.
+
 # Must Preserve
 
 - **엔진은 "그 사용자는 자격이 없다"를 말하지 않는다.** 거절은 "내가 그 상태를 만들 수 없다"일 때만이다.
@@ -324,6 +336,7 @@ migration `065_turn_reconcile_schedule`은 기존 미완료 참조를 즉시 due
 - `character_chapter`의 쓰기 주체는 **슬롯을 만드는 seed**와 **내용을 동기화하는 backoffice** 둘이고, 그 축은 겹치지 않는다. 늘리려면 축부터 정한다.
 - **`character_chapter` 모델 정의는 api-svc와 backoffice 두 트리에 동시에 반영한다.** backoffice는 스키마를 소유하지 않는다.
 - 미완료 참조의 404는 원격 run 닫힘과 새 누락 조회를 함께 확인하기 전에는 완료나 퇴역으로 바꾸지 않는다.
+- 열린 run의 접수 안 된 시도는 Chat fence 결과로만 닫는다. 응답 코드나 경과 시간으로 닫지 않는다.
 - 같은 `client_message_id`의 진행 중·완료 재조회는 새 pair 용량을 소비하지 않으며, 실패 재제출과 새 ID만 미완료 예산을 사용한다.
 - 복구 결과는 현재 claim token과 generation 신원이 모두 일치할 때만 반영한다.
 

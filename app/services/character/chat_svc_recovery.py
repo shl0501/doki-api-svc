@@ -1,7 +1,8 @@
-"""Bounded exact-attempt receipt recovery when the terminal cursor is unknown."""
+"""Bounded exact-attempt receipt recovery and attempt fencing over internal Chat routes."""
 import json
 
 from app.services.character import chat_svc_limits as limits
+from app.services.character.chat_svc_batch import MAX_BATCH_RESPONSE_BYTES
 from app.services.character.chat_svc_events import RunEventV1
 from app.services.character.chat_svc_lifecycle import LifecycleTransportError, _request
 
@@ -63,3 +64,29 @@ async def recover_generations(references):
         return results
     except (ValueError, TypeError, KeyError, LifecycleTransportError) as exc:
         raise RecoveryTransportError('generation recovery unavailable') from exc
+
+
+async def fence_generation(member_id, run_id, client_message_id, *, target_attempt,
+                           operation_kind, user_message_fingerprint=None):
+    """Settle one attempt Chat never acknowledged; read it like `generation_result`.
+
+    Chat either returns the attempt it already admitted, unchanged, or closes it
+    as retryable `GENERATION_NOT_ADMITTED` so a late admission cannot start it.
+    `(None, None)` is a transport failure: nothing is known and the turn stays.
+    """
+    if type(target_attempt) is not int or not 1 <= target_attempt <= 2**31-1:
+        raise ValueError('invalid fence attempt')
+    if operation_kind not in {'message', 'opening'}:
+        raise ValueError('invalid fence operation')
+    if (operation_kind == 'message') is (user_message_fingerprint is None):
+        raise ValueError('a message fence needs exactly its fingerprint')
+    body = dict(ownerId=str(member_id), runId=run_id, clientMessageId=client_message_id,
+                targetAttempt=target_attempt, operationKind=operation_kind)
+    if user_message_fingerprint is not None:
+        body['userMessageFingerprint'] = user_message_fingerprint
+    try:
+        result, status = await _request('/internal/generations:fence', body,
+            expected_status=(200, 404, 409), with_status=True, max_bytes=MAX_BATCH_RESPONSE_BYTES)
+    except LifecycleTransportError:
+        return None, None
+    return (200, result) if status == 200 else (status, None)

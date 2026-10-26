@@ -21,9 +21,15 @@ source_refs:
     path: "llmwiki/raw/2026-07-09-backend2-reconstruction-and-phase-a.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-10-21"
+updated_at: "2026-10-27"
 ---
 # LLMWiki Maintenance Log
+
+## 2026-10-27 — Attempt Fence for Unacknowledged Dispatch
+
+- [ADR-0020](decisions/ADR-0020-conversation-progression-ownership.md)에 Attempt Fence 절을 더했다. `accepted`를 못 받은 시도는 요청 안과 정기 확인에서 Chat fence로 확정하고 기존 종단 반영 경로로 묶는다.
+- 시도를 보내는 요청이 reconcile claim을 쥐어 정기 확인이 진행 중인 POST를 fence하지 못하게 했다.
+- 배포는 Chat fence가 모든 replica에 올라간 뒤다. 커밋·배포는 하지 않았다.
 
 ## 2026-10-21 — Android Adult Content and All Characters
 

@@ -7,6 +7,7 @@ import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials
@@ -46,8 +47,10 @@ from app.services.chat_stream.ledger import (
     InvalidLedgerTransition,
     UnfinishedTurnCapacityExceeded,
 )
+from app.services.chat_stream import reconcile_schedule
 from app.services.chat_stream.persistence import terminal_is_applied
 from app.services.chat_stream.retrieval import (
+    fence_unaccepted_attempt,
     reconcile_turns,
     refresh_for_dispatch,
 )
@@ -276,7 +279,8 @@ async def _resolve_context(
 
 
 async def _bound_admission(
-    *, member_id: int, character_ref: str, body: ChatStreamRequest
+    *, member_id: int, character_ref: str, body: ChatStreamRequest,
+    dispatch_claim: UUID | None = None,
 ) -> BoundAdmission | None:
     """Admit an already bound call message with one commit, or decline to.
 
@@ -291,7 +295,8 @@ async def _bound_admission(
         ) as db:
             await finalization.begin_write(db)
             admission = await admit_bound_message(
-                db, member_id=member_id, character_ref=character_ref, body=body
+                db, member_id=member_id, character_ref=character_ref, body=body,
+                dispatch_claim=dispatch_claim,
             )
             if admission is None:
                 await db.rollback()
@@ -305,9 +310,12 @@ async def _admit_turn(
     member_id: int,
     context: StreamContext,
     body: ChatStreamRequest,
+    dispatch_claim: UUID | None = None,
 ) -> _TurnBinding:
     with admission_phases.phase("admission_tx"):
-        return await _admit_turn_tx(member_id=member_id, context=context, body=body)
+        return await _admit_turn_tx(
+            member_id=member_id, context=context, body=body, dispatch_claim=dispatch_claim
+        )
 
 
 async def _admit_turn_tx(
@@ -315,6 +323,7 @@ async def _admit_turn_tx(
     member_id: int,
     context: StreamContext,
     body: ChatStreamRequest,
+    dispatch_claim: UUID | None = None,
 ) -> _TurnBinding:
     async with admission_phases.db_session(
         db_work_session(session_factory=AsyncSessionLocal), phase_name="admit_turn"
@@ -334,7 +343,9 @@ async def _admit_turn_tx(
                 raise _coded_error(409, "CALL_FINALIZATION_IN_PROGRESS")
             retry_submitted = (
                 not result.created
-                and await ChatStreamLedger.mark_retry_submitted(db, turn=turn)
+                and await ChatStreamLedger.mark_retry_submitted(
+                    db, turn=turn, dispatch_claim=dispatch_claim
+                )
             )
         except ClientMessageIdReused as exc:
             raise _coded_error(
@@ -378,10 +389,12 @@ async def _admit_opening(
     member_id: int,
     context: StreamContext,
     run_id: str,
+    dispatch_claim: UUID | None = None,
 ) -> _TurnBinding:
     with admission_phases.phase("admission_tx"):
         return await _admit_opening_tx(
-            member_id=member_id, context=context, run_id=run_id
+            member_id=member_id, context=context, run_id=run_id,
+            dispatch_claim=dispatch_claim,
         )
 
 
@@ -390,6 +403,7 @@ async def _admit_opening_tx(
     member_id: int,
     context: StreamContext,
     run_id: str,
+    dispatch_claim: UUID | None = None,
 ) -> _TurnBinding:
     async with admission_phases.db_session(
         db_work_session(session_factory=AsyncSessionLocal), phase_name="admit_opening"
@@ -408,7 +422,9 @@ async def _admit_opening_tx(
             if result.turn.chat_svc_run_id is None and result.turn.status == "failed":
                 raise _coded_error(409, "CALL_FINALIZATION_IN_PROGRESS")
             if not result.created:
-                await ChatStreamLedger.mark_retry_submitted(db, turn=result.turn)
+                await ChatStreamLedger.mark_retry_submitted(
+                    db, turn=result.turn, dispatch_claim=dispatch_claim
+                )
         except ClientMessageIdReused as exc:
             raise _coded_error(
                 status.HTTP_409_CONFLICT, "CLIENT_MESSAGE_ID_REUSED"
@@ -424,7 +440,9 @@ async def _admit_opening_tx(
         return _turn_binding(result.turn, created=result.created)
 
 
-async def _bind_run(binding: _TurnBinding, *, run_id: str) -> _TurnBinding:
+async def _bind_run(
+    binding: _TurnBinding, *, run_id: str, dispatch_claim: UUID | None = None
+) -> _TurnBinding:
     from app.models.chatting.chat_stream_turn import ChatStreamTurn
 
     async with admission_phases.db_session(
@@ -450,7 +468,8 @@ async def _bind_run(binding: _TurnBinding, *, run_id: str) -> _TurnBinding:
     ) as db:
         try:
             turn = await finalization.bind_admitted_run(
-                db, turn_id=binding.turn_id, identity=identity
+                db, turn_id=binding.turn_id, identity=identity,
+                dispatch_claim=dispatch_claim,
             )
             await db.commit()
             await finalization.assert_generation_allowed(db, run_id=run_id)
@@ -487,12 +506,16 @@ def _target_attempt(binding: _TurnBinding) -> int:
     return binding.generation_attempt or 1
 
 
-async def _prepare_dispatch(binding: _TurnBinding) -> _TurnBinding:
+async def _prepare_dispatch(
+    binding: _TurnBinding, *, dispatch_claim: UUID | None = None
+) -> _TurnBinding:
     with admission_phases.phase("admission_tx"):
-        return await _prepare_dispatch_tx(binding)
+        return await _prepare_dispatch_tx(binding, dispatch_claim=dispatch_claim)
 
 
-async def _prepare_dispatch_tx(binding: _TurnBinding) -> _TurnBinding:
+async def _prepare_dispatch_tx(
+    binding: _TurnBinding, *, dispatch_claim: UUID | None = None
+) -> _TurnBinding:
     from app.services.conversation.finalization_worker import _session
 
     if binding.created:
@@ -531,7 +554,13 @@ async def _prepare_dispatch_tx(binding: _TurnBinding) -> _TurnBinding:
                     503, "CHAT_STREAM_UNAVAILABLE", retryable=True,
                     headers={"Retry-After": RETRY_AFTER_SECONDS},
                 )
-            if turn.generation_attempt > ceiling or turn.status == "streaming":
+            now = await finalization.database_now(db)
+            if turn.generation_attempt > ceiling or turn.status == "streaming" or (
+                # 다른 주인(디스패치 중인 요청, 또는 fence 할 수 있는 sweep)이 이 pending
+                # 시도를 쥐고 있다. 지금 보내면 그쪽 fence 와 겹친다.
+                turn.status == "pending"
+                and reconcile_schedule.holds_foreign_claim(turn, now, dispatch_claim)
+            ):
                 raise _coded_error(
                     409,
                     "GENERATION_IN_PROGRESS",
@@ -540,8 +569,16 @@ async def _prepare_dispatch_tx(binding: _TurnBinding) -> _TurnBinding:
                 )
             retry_submitted = (
                 turn.generation_attempt < ceiling
-                and await ChatStreamLedger.mark_retry_submitted(db, turn=turn)
+                and await ChatStreamLedger.mark_retry_submitted(
+                    db, turn=turn, dispatch_claim=dispatch_claim
+                )
             )
+            if (
+                dispatch_claim is not None
+                and turn.status == "pending"
+                and turn.reconcile_claim_token != dispatch_claim
+            ):
+                reconcile_schedule.claim_for_dispatch(turn, now, dispatch_claim)
             refreshed = _turn_binding(turn, created=False)
             if _target_attempt(refreshed) > ceiling:
                 raise _coded_error(
@@ -582,6 +619,57 @@ async def _restore_immutable_retry_rejection(binding: _TurnBinding) -> None:
             terminal_event_id=binding.terminal_event_id,
         )
         await db.commit()
+
+
+async def _fence_unaccepted(
+    binding: _TurnBinding, dispatch_claim: UUID | None = None
+) -> None:
+    """이 요청이 고른 시도가 `accepted` 로 이어지지 않았다 — Chat 에서 그 시도를 확정한다.
+
+    응답 코드로는 "접수 안 됨"을 가릴 수 없다. 같은 시도를 다른 요청이 보내 다른
+    레플리카에서 접수 중일 수 있다. fence 는 이미 접수된 시도는 그대로 돌려주고, 아니면
+    retryable `GENERATION_NOT_ADMITTED` 로 닫는다. 어느 쪽이든 결과를 턴에 묶어 pending 으로
+    남기지 않는다. 클라이언트가 받는 오류는 바꾸지 않는다. fence 가 실패하면 턴은 그대로
+    두고 sweep 이 같은 시도를 다시 fence 한다.
+    """
+    # 끝난 턴의 재생은 새 시도를 보내지 않았다 — fence 할 것이 없다.
+    if binding.status == "pending" and binding.run_id is not None:
+        from app.services.conversation.finalization_worker import _session
+
+        try:
+            await fence_unaccepted_attempt(
+                lambda: _session(AsyncSessionLocal),
+                turn_id=binding.turn_id,
+                target_attempt=_target_attempt(binding),
+            )
+        except Exception:
+            logger.warning(
+                "chat stream attempt fence unavailable",
+                extra={"turn_id": binding.turn_id, "attempt": _target_attempt(binding)},
+                exc_info=True,
+            )
+    # 결과와 상관없이 쥐고 있던 claim 을 돌려준다. 묶였으면 이미 풀렸고, fence 가
+    # 실패했으면 sweep 이 곧 이어받아 같은 시도를 fence 한다.
+    await _release_dispatch(binding, dispatch_claim)
+
+
+async def _release_dispatch(binding: _TurnBinding, dispatch_claim: UUID | None) -> None:
+    """이 요청의 디스패치 claim 을 반납한다. 자기 토큰일 때만 풀린다."""
+    if dispatch_claim is None:
+        return
+    from app.services.conversation.finalization_worker import _session
+
+    try:
+        await reconcile_schedule.release_dispatch(
+            lambda: _session(AsyncSessionLocal), binding.turn_id, dispatch_claim
+        )
+    except Exception:
+        # 반납을 못 해도 lease 가 끝나면 sweep 이 집는다.
+        logger.warning(
+            "chat stream dispatch claim release unavailable",
+            extra={"turn_id": binding.turn_id},
+            exc_info=True,
+        )
 
 
 async def _assert_generation_allowed(binding: _TurnBinding, *, run_id: str) -> None:
@@ -910,12 +998,14 @@ async def _relay_post_stream(
     managed: ManagedUpstream,
     lease: StreamLease,
     member_id: int,
+    dispatch_claim: UUID | None = None,
 ):
     if managed.response.status_code != status.HTTP_200_OK:
         error = await normalize_upstream_error(managed)
         if error.code in _IMMUTABLE_RETRY_REJECTIONS:
             await _restore_immutable_retry_rejection(binding)
         await lease.aclose()
+        await _fence_unaccepted(binding, dispatch_claim)
         if (
             get_settings().chat_bound_run_admission_enabled
             and binding.run_id
@@ -939,9 +1029,16 @@ async def _relay_post_stream(
             raise UpstreamProtocolError("first frame does not match dispatched target attempt")
         if accepted.event == "accepted":
             await _record_stream_accepted(binding, relay_state, accepted)
+        else:
+            # 준비된 오프닝은 accepted 없이 종단 하나다. 그 종단을 이 요청이 바로
+            # 확인하므로(대상 reconcile 은 claim 을 존중한다) 먼저 돌려준다.
+            await _release_dispatch(binding, dispatch_claim)
     except ClientDisconnect:
-        # 끊긴 쪽은 앱이다. pre-dispatch에 등록한 finalization sweep가 Chat의 유한
-        # 결과를 확인하며, 앱은 `/turns/{id}/events` 로 다시 붙을 수도 있다.
+        # 끊긴 쪽은 앱이다. 업스트림을 먼저 닫아 Chat 이 생성을 거두게 한 뒤 그 시도를
+        # 확정한다. 이미 접수됐으면 fence 는 그대로 돌려주고 sweep 이 종단을 묶는다.
+        # 앱은 `/turns/{id}/events` 로 다시 붙을 수도 있다.
+        await _cleanup_pre_response(managed, lease)
+        await _fence_unaccepted(binding, dispatch_claim)
         raise
     except UpstreamProtocolError:
         logger.warning(
@@ -953,11 +1050,16 @@ async def _relay_post_stream(
             exc_info=True,
         )
         await _cleanup_pre_response(managed, lease)
+        await _fence_unaccepted(binding, dispatch_claim)
         return _prestream_error_response(
             turn_id=binding.turn_id,
             code="UPSTREAM_PROTOCOL_ERROR",
             status_code=status.HTTP_502_BAD_GATEWAY,
         )
+    except Exception:
+        await _cleanup_pre_response(managed, lease)
+        await _fence_unaccepted(binding, dispatch_claim)
+        raise
     return _managed_response(
         managed,
         lease=lease,
@@ -1088,16 +1190,23 @@ async def stream_message(
     request_lease = await _acquire_request_lease(request)
     lease: RequestLease | StreamLease = request_lease
     managed: ManagedUpstream | None = None
+    fence_owed = False
+    # 이 요청이 디스패치하는 시도의 소유 토큰. 턴을 sweep 에 보이게 하는 commit
+    # (run 연결·재시도 표시)이 이 토큰으로 claim 을 함께 잡는다.
+    dispatch_claim = uuid4()
+    binding: _TurnBinding | None = None
     try:
         admission = await _bound_admission(
-            member_id=member_id, character_ref=character_ref, body=body
+            member_id=member_id, character_ref=character_ref, body=body,
+            dispatch_claim=dispatch_claim,
         )
         if admission is None:
             context = await _resolve_context(
                 member_id=member_id, character_ref=character_ref
             )
             binding = await _admit_turn(
-                member_id=member_id, context=context, body=body
+                member_id=member_id, context=context, body=body,
+                dispatch_claim=dispatch_claim,
             )
         else:
             context, binding = admission.context, admission.binding
@@ -1114,7 +1223,8 @@ async def stream_message(
             )
             if reclaimed:
                 binding = await _admit_turn(
-                    member_id=member_id, context=context, body=body
+                    member_id=member_id, context=context, body=body,
+                    dispatch_claim=dispatch_claim,
                 )
             else:
                 raise _coded_error(
@@ -1158,7 +1268,9 @@ async def stream_message(
                     retryable=True,
                 )
             try:
-                binding = await _bind_run(binding, run_id=run_id)
+                binding = await _bind_run(
+                    binding, run_id=run_id, dispatch_claim=dispatch_claim
+                )
             except BaseException:
                 await _delete_unbound_turn(binding.turn_id)
                 raise
@@ -1176,7 +1288,9 @@ async def stream_message(
             },
         )
 
-        binding = await _prepare_dispatch(binding)
+        binding = await _prepare_dispatch(binding, dispatch_claim=dispatch_claim)
+        # 이 요청이 시도를 골랐다. 보내기 전후로 실패하면 그 시도를 확정한다.
+        fence_owed = True
         admission_phases.rebind(attempt=_target_attempt(binding))
         command_stages.rebind(run_id=binding.run_id, attempt=_target_attempt(binding))
         admission_phases.link(
@@ -1211,11 +1325,13 @@ async def stream_message(
                     )
         except ChatStreamUnavailable:
             await stream_lease.aclose()
+            await _fence_unaccepted(binding, dispatch_claim)
             return _prestream_error_response(
                 turn_id=binding.turn_id,
                 code="CHAT_STREAM_UNAVAILABLE",
                 status_code=status.HTTP_502_BAD_GATEWAY,
             )
+        fence_owed = False  # 여기부터는 중계가 accepted 전 실패를 스스로 fence 한다.
         return await _relay_post_stream(
             request,
             context=context,
@@ -1223,9 +1339,16 @@ async def stream_message(
             managed=managed,
             lease=stream_lease,
             member_id=member_id,
+            dispatch_claim=dispatch_claim,
         )
-    except BaseException:
+    except BaseException as exc:
         await _cleanup_pre_response(managed, lease)
+        if binding is not None:
+            if fence_owed and isinstance(exc, Exception):
+                await _fence_unaccepted(binding, dispatch_claim)
+            else:
+                # 취소·POST 전 실패도 claim 은 돌려준다. 못 돌려주면 lease 가 한도다.
+                await _release_dispatch(binding, dispatch_claim)
         raise
 
 
@@ -1246,6 +1369,11 @@ async def stream_opening(
     request_lease = await _acquire_request_lease(request)
     lease: RequestLease | StreamLease = request_lease
     managed: ManagedUpstream | None = None
+    fence_owed = False
+    # 이 요청이 디스패치하는 시도의 소유 토큰. 턴을 sweep 에 보이게 하는 commit
+    # (run 연결·재시도 표시)이 이 토큰으로 claim 을 함께 잡는다.
+    dispatch_claim = uuid4()
+    binding: _TurnBinding | None = None
     try:
         context = await _resolve_context(
             member_id=member_id, character_ref=character_ref
@@ -1285,11 +1413,14 @@ async def stream_opening(
             )
 
         binding = await _admit_opening(
-            member_id=member_id, context=context, run_id=run_id
+            member_id=member_id, context=context, run_id=run_id,
+            dispatch_claim=dispatch_claim,
         )
         if binding.run_id is None:
             try:
-                binding = await _bind_run(binding, run_id=run_id)
+                binding = await _bind_run(
+                    binding, run_id=run_id, dispatch_claim=dispatch_claim
+                )
             except BaseException:
                 if binding.created:
                     await _delete_unbound_turn(binding.turn_id)
@@ -1311,7 +1442,8 @@ async def stream_opening(
                 "admitted": binding.created,
             },
         )
-        binding = await _prepare_dispatch(binding)
+        binding = await _prepare_dispatch(binding, dispatch_claim=dispatch_claim)
+        fence_owed = True
         command_stages.rebind(run_id=binding.run_id, attempt=_target_attempt(binding))
         await _assert_generation_allowed(binding, run_id=run_id)
         stream_lease = await _promote_request_lease(request_lease)
@@ -1328,11 +1460,13 @@ async def stream_opening(
                 )
         except ChatStreamUnavailable:
             await stream_lease.aclose()
+            await _fence_unaccepted(binding, dispatch_claim)
             return _prestream_error_response(
                 turn_id=binding.turn_id,
                 code="CHAT_STREAM_UNAVAILABLE",
                 status_code=status.HTTP_502_BAD_GATEWAY,
             )
+        fence_owed = False  # 여기부터는 중계가 accepted 전 실패를 스스로 fence 한다.
         return await _relay_post_stream(
             request,
             context=context,
@@ -1340,9 +1474,16 @@ async def stream_opening(
             managed=managed,
             lease=stream_lease,
             member_id=member_id,
+            dispatch_claim=dispatch_claim,
         )
-    except BaseException:
+    except BaseException as exc:
         await _cleanup_pre_response(managed, lease)
+        if binding is not None:
+            if fence_owed and isinstance(exc, Exception):
+                await _fence_unaccepted(binding, dispatch_claim)
+            else:
+                # 취소·POST 전 실패도 claim 은 돌려준다. 못 돌려주면 lease 가 한도다.
+                await _release_dispatch(binding, dispatch_claim)
         raise
 
 

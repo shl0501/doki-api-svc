@@ -10,7 +10,11 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.chatting.chat_stream_turn import ChatStreamTurn
-from app.services.chat_stream.reconcile_schedule import invalidate, invalidation_values
+from app.services.chat_stream.reconcile_schedule import (
+    claim_for_dispatch,
+    invalidate,
+    invalidation_values,
+)
 from app.services.chat_stream.types import (
     GenerationExecutionMode,
     StreamOperationKind,
@@ -225,13 +229,15 @@ class ChatStreamLedger:
 
     @staticmethod
     async def mark_retry_submitted(
-        db: AsyncSession, *, turn: ChatStreamTurn
+        db: AsyncSession, *, turn: ChatStreamTurn, dispatch_claim=None
     ) -> bool:
         """Make an authorized retry sweepable before remote dispatch.
 
         The last failed attempt identity stays intact until Chat confirms the
         next attempt. `pending` plus the retained retryable failure is the
         durable marker that reconciliation must wait for a newer attempt.
+        A dispatching request passes its claim token: the sweep then waits for
+        that request instead of fencing the attempt it is about to send.
         """
         from app.services.conversation import finalization
 
@@ -247,7 +253,10 @@ class ChatStreamLedger:
             await finalization.assert_generation_allowed(db, run_id=turn.chat_svc_run_id)
         await _check_unfinished_capacity(db, turn.member_id, turn.character_id)
         turn.status = StreamTurnStatus.PENDING
-        invalidate(turn)
+        if dispatch_claim is None:
+            invalidate(turn)
+        else:
+            claim_for_dispatch(turn, await finalization.database_now(db), dispatch_claim)
         _touch(turn)
         await db.flush()
         return True

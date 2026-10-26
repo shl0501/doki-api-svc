@@ -15,7 +15,7 @@ from app.services.character.chat_svc_batch import MAX_BATCH_REFERENCES
 from app.services.common.retry_after import RETRY_AFTER_SECONDS
 from app.models.chatting.chat_stream_turn import ChatStreamTurn
 from app.models.chatting.chatting_history import ChattingHistory
-from app.services.character import chat_svc
+from app.services.character import chat_svc, chat_svc_recovery
 from app.services.character.chat_svc_batch import (
     ChatSvcBatchError,
     GenerationReference,
@@ -77,16 +77,24 @@ def _unavailable(code: str = "CHAT_HISTORY_UNAVAILABLE") -> HTTPException:
     )
 
 
-def _matches_user_message(turn: ChatStreamTurn, value: object) -> bool:
+def _turn_fingerprint(turn: ChatStreamTurn) -> str:
+    if turn.user_message_fingerprint is not None:
+        return turn.user_message_fingerprint
+    return user_message_fingerprint(turn.user_message)
+
+
+def _matches_user_message(turn: ChatStreamTurn, body: Mapping[str, object]) -> bool:
+    value = body.get("userMessage")
     if turn.operation_kind == "opening":
         return value is None
     if not isinstance(value, str):
         return False
-    if turn.user_message_fingerprint is not None:
-        return turn.user_message_fingerprint == user_message_fingerprint(value)
-    return user_message_fingerprint(turn.user_message) == user_message_fingerprint(
-        value
-    )
+    # A job Chat created by fencing knows only the fingerprint, so its
+    # userMessage is "". Older Chat bodies carry no fingerprint at all.
+    fingerprint = body.get("userMessageFingerprint")
+    if fingerprint is not None:
+        return fingerprint == _turn_fingerprint(turn)
+    return _turn_fingerprint(turn) == user_message_fingerprint(value)
 
 
 async def _read_many(
@@ -181,7 +189,7 @@ def _terminal_frame(
     if (
         body.get("runId") != turn.chat_svc_run_id
         or body.get("clientMessageId") != turn.client_message_id
-        or not _matches_user_message(turn, body.get("userMessage"))
+        or not _matches_user_message(turn, body)
     ):
         raise ValueError("generation ownership or request identity conflicts")
     job_id = body.get("generationJobId")
@@ -271,6 +279,112 @@ def _is_exact_previous_failure(
         and frame.data.get("errorCode") == turn.failure_code
         and frame.data.get("retryable") is turn.failure_retryable
     )
+
+
+def _fence_target(turn: ChatStreamTurn) -> int | None:
+    """The attempt a pending turn still waits for Chat to acknowledge, if any.
+
+    A first command has no job yet (target 1). A submitted retry keeps its old
+    retryable failure until Chat shows the next attempt (target N+1).
+    """
+    if turn.status != StreamTurnStatus.PENDING.value or turn.committed_turn_no is not None:
+        return None
+    if turn.generation_attempt == 0 and turn.generation_job_id is None:
+        return 1
+    if turn.failure_retryable is True and turn.generation_job_id is not None:
+        return turn.generation_attempt + 1
+    return None
+
+
+async def _fence(turn: ChatStreamTurn, target_attempt: int) -> tuple[int | None, dict | None]:
+    assert turn.chat_svc_run_id is not None
+    opening = turn.operation_kind == "opening"
+    return await chat_svc_recovery.fence_generation(
+        turn.member_id,
+        turn.chat_svc_run_id,
+        turn.client_message_id,
+        target_attempt=target_attempt,
+        operation_kind="opening" if opening else "message",
+        user_message_fingerprint=None if opening else _turn_fingerprint(turn),
+    )
+
+
+def _awaits_unacknowledged_attempt(
+    turn: ChatStreamTurn, status_code: int | None, body: object
+) -> bool:
+    """A finite read proves nothing about the target attempt; only a fence can.
+
+    404 is "no job yet", and a pending retry's exact old failure is "no newer
+    attempt yet". Either may still be admitted late, so neither closes a turn.
+    """
+    target = _fence_target(turn)
+    if target is None:
+        return False
+    if status_code == 404:
+        return target == 1
+    if target == 1 or status_code != 200 or not isinstance(body, dict):
+        return False
+    try:
+        terminal = _terminal_frame(turn, body)
+    except ValueError:
+        return False
+    return (
+        terminal is not None
+        and _is_exact_previous_failure(turn, terminal[0])
+        and terminal[2].value == turn.execution_mode
+    )
+
+
+async def fence_unaccepted_attempt(
+    session_factory, *, turn_id: str, target_attempt: int
+) -> bool:
+    """Settle the attempt one request dispatched but never saw `accepted` for.
+
+    Chat returns that attempt unchanged when it was admitted, or closes it as
+    retryable `GENERATION_NOT_ADMITTED`. Either terminal is persisted through
+    the ordinary attempt binding. A transport failure leaves the turn pending
+    for the sweep, which fences the same target again.
+    """
+    async with session_factory() as db:
+        turn = await db.get(ChatStreamTurn, turn_id)
+    if turn is None or turn.chat_svc_run_id is None or _fence_target(turn) != target_attempt:
+        return False  # Another owner already moved this turn past the target.
+    return await _fence_and_bind(session_factory, turn, target_attempt)
+
+
+async def fence_if_unacknowledged(session_factory, turn: ChatStreamTurn) -> bool:
+    """A recovery owner's check, the same rule the sweep applies inline.
+
+    The caller holds this turn's recovery claim, so no dispatching request is
+    sending the target attempt meanwhile (dispatch holds the claim itself).
+    """
+    status_code, body = (await _read_many([turn], cache={})).get(turn.id, (None, None))
+    if not _awaits_unacknowledged_attempt(turn, status_code, body):
+        return False
+    return await _fence_and_bind(session_factory, turn, _fence_target(turn))
+
+
+async def _fence_and_bind(session_factory, turn: ChatStreamTurn, target_attempt: int) -> bool:
+    status_code, body = await _fence(turn, target_attempt)
+    if status_code != 200 or not isinstance(body, dict):
+        return False
+    terminal = _terminal_frame(turn, body)
+    if terminal is None:
+        return False  # Admitted and still generating; its own terminal binds it.
+    frame, occurred_at, execution_mode = terminal
+    if frame.attempt != target_attempt:
+        return False
+    result = await persist_terminal_attempt(
+        session_factory,
+        turn.id,
+        frame,
+        occurred_at=occurred_at,
+        run_id=turn.chat_svc_run_id,
+        execution_mode=execution_mode,
+    )
+    if result.persistence is None or result.persistence.value == "rejected":
+        raise ValueError("fenced attempt result is obsolete or conflicts")
+    return True
 
 
 async def refresh_for_dispatch(session_factory, *, turn_id: str) -> None:
@@ -422,6 +536,16 @@ async def _reconcile_turns_bounded(
         status_code, body = results.get(turn.id, (None, None))
         cancelled = False
         try:
+            # Closed runs keep their own retirement below; Chat will not fence
+            # them. An open run's unacknowledged target is fenced, and the
+            # result (admitted or GENERATION_NOT_ADMITTED) binds as any other.
+            if not confirmed_closed and _awaits_unacknowledged_attempt(
+                turn, status_code, body
+            ):
+                fenced = await _fence(turn, _fence_target(turn))
+                if fenced[0] == 200 and isinstance(fenced[1], dict):
+                    status_code, body = fenced
+                    request_cache[turn.id] = fenced
             if status_code == 404:
                 if confirmed_closed:
                     await _retire_unadmitted_closed_turn(session_factory, turn)
@@ -560,42 +684,6 @@ async def _retire_unadmitted_closed_turn(session_factory, observed):
             await db.commit()
             return True
         return False
-
-
-async def cancel_rejected_retry(
-    session_factory: async_sessionmaker[AsyncSession], turn_id: str
-) -> bool:
-    """Restore a failed turn only when Chat still confirms that exact failure."""
-    async with session_factory() as db:
-        turn = await db.get(ChatStreamTurn, turn_id)
-        if not (
-            turn is not None
-            and turn.status == StreamTurnStatus.PENDING.value
-            and turn.failure_retryable is True
-            and turn.generation_job_id is not None
-            and turn.terminal_event_id is not None
-        ):
-            return False
-    result = await _read_many([turn], cache={})
-    status_code, body = result.get(turn.id, (None, None))
-    if status_code != 200 or not isinstance(body, dict):
-        return False
-    try:
-        terminal = _terminal_frame(turn, body)
-    except ValueError:
-        return False
-    if terminal is None or not _is_exact_previous_failure(turn, terminal[0]):
-        return False
-    async with session_factory() as db:
-        restored = await ChatStreamLedger.cancel_retry_submission(
-            db,
-            turn_id=turn.id,
-            generation_job_id=turn.generation_job_id,
-            generation_attempt=turn.generation_attempt,
-            terminal_event_id=turn.terminal_event_id,
-        )
-        await db.commit()
-        return restored
 
 
 def _copy(row: ChattingHistory, *, content: str | None) -> HistoryMessage:

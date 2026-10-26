@@ -72,6 +72,41 @@ def invalidation_values():
     )
 
 
+def claim_for_dispatch(turn, now, token):
+    """The dispatching request owns this turn until Chat acknowledges its attempt.
+
+    Every sweep and recovery claim skips a live lease, so none of them can read
+    "no job yet" and fence the attempt while its POST is still in flight. The
+    lease is only the bound for a request that dies without releasing.
+    """
+    deadline = now + timedelta(seconds=lease_seconds())
+    turn.reconcile_claim_token = token
+    turn.reconcile_lease_until = deadline
+    turn.reconcile_available_at = deadline
+    turn.reconcile_miss_count = 0
+    turn.reconcile_error_code = None
+    turn.reconcile_quarantined_at = None
+
+
+def holds_foreign_claim(turn, now, token):
+    lease = turn.reconcile_lease_until
+    if turn.reconcile_claim_token in (None, token) or lease is None:
+        return False
+    return f._utc(lease) > now
+
+
+async def release_dispatch(session_factory, turn_id, token):
+    """Hand an unacknowledged dispatch back to the sweep; only our own lease."""
+    async with session_factory() as db:
+        await f.begin_write(db)
+        await db.execute(
+            update(Turn)
+            .where(Turn.id == turn_id, Turn.reconcile_claim_token == token)
+            .values(**invalidation_values())
+        )
+        await db.commit()
+
+
 def conditions(*, member_id=None, character_id=None, run_id=None, turn_ids=None):
     result = [
         Turn.status.in_(("pending", "streaming")),

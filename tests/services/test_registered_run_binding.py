@@ -213,14 +213,19 @@ async def test_authoritative_rejection_schedules_one_recovery(monkeypatch, code,
     monkeypatch.setattr(routes, "public_error_response", lambda error, **kwargs: error.code)
     repair = AsyncMock()
     monkeypatch.setattr(chat_svc, "enqueue_run", repair)
+    fence = AsyncMock()
+    monkeypatch.setattr(routes, "_fence_unaccepted", fence)
     lease = SimpleNamespace(aclose=AsyncMock())
+    binding = SimpleNamespace(run_id="run", turn_id="turn")
     result = await routes._relay_post_stream(
         None, managed=SimpleNamespace(response=SimpleNamespace(status_code=409)),
-        lease=lease, binding=SimpleNamespace(run_id="run", turn_id="turn"),
+        lease=lease, binding=binding,
         context=SimpleNamespace(character_id=2), member_id=1,
     )
     assert result == code and repair.await_count == expected
     lease.aclose.assert_awaited_once()
+    # A rejected POST never reached `accepted`; its attempt is settled by fence.
+    fence.assert_awaited_once_with(binding, None)
 
 
 @pytest.mark.parametrize("fence", ["end_requested_at", "completed_at", "run_closed"])

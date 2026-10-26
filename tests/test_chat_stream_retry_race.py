@@ -344,6 +344,16 @@ async def test_pending_retry_and_active_reconcile_claim_reuse_fixed_target(
         monkeypatch.setattr(
             conversation_stream.chat_svc, "generation_result", source_failure(upstream)
         )
+        # A live claim may belong to a sweep that is about to fence target 2.
+        # Dispatching over it could race that fence, so the retry waits.
+        blocked = await request(app, "messages")
+        assert blocked.status_code == 409
+        assert blocked.json()["detail"]["code"] == "GENERATION_IN_PROGRESS"
+        assert [call["target_attempt"] for call in upstream.calls] == [1]
+        async with maker() as db:
+            turn = await db.get(ChatStreamTurn, turn_id)
+            turn.reconcile_lease_until = datetime.now(UTC) - timedelta(seconds=1)
+            await db.commit()
         retry = await request(app, "messages")
         assert retry.status_code == 200
         assert [call["target_attempt"] for call in upstream.calls] == [1, 2]
@@ -450,8 +460,11 @@ async def test_duplicate_retry_commands_and_delayed_receipt_keep_target_two(
         await asyncio.wait_for(first_read.wait(), timeout=2)
         second = asyncio.create_task(request(app, "messages"))
         tasks.append(second)
+        # The first command owns target 2 until Chat acknowledges it; the
+        # duplicate does not send the same attempt a second time.
         replay = await asyncio.wait_for(second, timeout=2)
-        assert replay.status_code == 200
+        assert replay.status_code == 409
+        assert replay.json()["detail"]["code"] == "GENERATION_IN_PROGRESS"
         release_first_receipt.set()
         delayed = await asyncio.wait_for(first, timeout=2)
         assert delayed.status_code == 200
@@ -459,7 +472,7 @@ async def test_duplicate_retry_commands_and_delayed_receipt_keep_target_two(
             response.headers["X-Chat-Turn-Id"]
             for response in (initial, replay, delayed)
         } == {initial.headers["X-Chat-Turn-Id"]}
-        assert [call["target_attempt"] for call in upstream.calls] == [1, 2, 2]
+        assert [call["target_attempt"] for call in upstream.calls] == [1, 2]
         async with maker() as db:
             turn = await db.scalar(select(ChatStreamTurn))
             assert (turn.status, turn.generation_attempt, turn.terminal_event_id) == (

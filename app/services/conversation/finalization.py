@@ -228,7 +228,7 @@ async def bind_call_run(db, *, call_id, identity):
         await complete_requested_call(db, call_id=call_id, now=await database_now(db))
 
 
-async def bind_admitted_run(db, *, turn_id, identity):
+async def bind_admitted_run(db, *, turn_id, identity, dispatch_claim=None):
     await lock_pair(db, identity.member_id, identity.character_id)
     turn = await db.scalar(
         select(ChatStreamTurn).where(ChatStreamTurn.id == turn_id).with_for_update()
@@ -260,6 +260,11 @@ async def bind_admitted_run(db, *, turn_id, identity):
     else:
         await register_run(db, identity=identity)
     turn.chat_svc_run_id = identity.run_id
+    if dispatch_claim is not None:
+        # Binding makes the turn visible to every sweep. Its dispatcher holds
+        # it from this same commit until Chat acknowledges the attempt.
+        from app.services.chat_stream.reconcile_schedule import claim_for_dispatch
+        claim_for_dispatch(turn, await database_now(db), dispatch_claim)
     from app.config import get_settings
     if get_settings().chat_event_driven_recovery_enabled:
         from app.services.conversation.event_driven_recovery import schedule_turn_recovery

@@ -111,7 +111,8 @@ def _session_request_matches(intent, *, member_id, character_id, character_uid, 
 
 
 async def admit_bound_message(
-    db: AsyncSession, *, member_id: int, character_ref: str, body: ChatStreamRequest
+    db: AsyncSession, *, member_id: int, character_ref: str, body: ChatStreamRequest,
+    dispatch_claim=None,
 ) -> BoundAdmission | None:
     from app.models import CallFinalizationIntent
     from app.services.conversation import finalization
@@ -187,6 +188,6 @@ async def admit_bound_message(
         # A concurrent admission won the insert; its owner keeps the turn.
         return None
     turn = await finalization.bind_admitted_run(
-        db, turn_id=result.turn.id, identity=identity
+        db, turn_id=result.turn.id, identity=identity, dispatch_claim=dispatch_claim
     )
     return BoundAdmission(binding=message_binding(turn, created=True), context=context)
