@@ -6,6 +6,8 @@ import pytest
 
 from app.config import Settings
 from app.legal.documents_en import build_english_documents
+from app.legal.documents_es import build_spanish_documents
+from app.legal.documents_hi import build_hindi_documents
 from app.legal.documents_ja import build_japanese_documents
 from app.legal.documents_v2 import build_documents
 from scripts import publish_legal_v2
@@ -356,12 +358,12 @@ def test_changed_documents_carry_a_new_version_and_require_reconsent(builder):
     # 한국어 문서는 2026-10-20에 연령 숫자 노출 문구를 개정했다.
     if builder is build_documents:
         assert (documents["terms_of_service"].version, documents["terms_of_service"].consent_version) == (6, 6)
-        assert (documents["privacy_policy"].version, documents["privacy_policy"].consent_version) == (5, 6)
+        assert (documents["privacy_policy"].version, documents["privacy_policy"].consent_version) == (6, 6)
         assert "만 19세" not in documents["terms_of_service"].body
         assert "만 19세" not in documents["privacy_policy"].body
     else:
         assert (documents["terms_of_service"].version, documents["terms_of_service"].consent_version) == (5, 5)
-        assert (documents["privacy_policy"].version, documents["privacy_policy"].consent_version) == (4, 5)
+        assert (documents["privacy_policy"].version, documents["privacy_policy"].consent_version) == (5, 5)
     # 같은 날 KG이니시스 요청으로 "환불은 결제한 수단으로만"을 넣고(결제약관 v4) 결제 개인정보
     # 동의의 계좌 환불·정기결제 항목을 지웠다(v3). 이어 정기결제 조항을 통째로 지웠다(결제약관 v5).
     # 필수 문서가 아니라 재동의는 없다.
@@ -587,11 +589,25 @@ def test_frozen_spanish_seed_files_match_the_builder():
     """커밋한 스페인어 시드 파일이 지금 빌더와 같은 글자인지 본다(파일을 손으로 고치지 않았는지)."""
     from scripts.seed import DEFAULT_TERMS_DIR
     files = sorted(DEFAULT_TERMS_DIR.glob("*.es-ES.GLOBAL.*.md"))
-    assert len(files) == 12
+    assert len(files) == 13
     for path in files:
         seed = parse_terms_file(path)
         assert seed.locale == "es-ES"
-        assert seed.effective_at in {date(2026, 10, 15), date(2026, 10, 16)}
-        if seed.doc_key in {"terms_of_service", "privacy_policy", "payment_terms"}:
+        assert seed.effective_at in {date(2026, 10, 15), date(2026, 10, 16), date(2026, 11, 3)}
+        if seed.doc_key in {"terms_of_service", "privacy_policy", "payment_terms"} and seed.effective_at.month == 10:
             day = seed.effective_at.day
             assert f"{day} de octubre de 2026" in seed.body
+
+
+@pytest.mark.parametrize(
+    "builder", (*ALL_BUILDERS, build_hindi_documents, build_spanish_documents)
+)
+def test_privacy_policy_discloses_meta_ad_measurement(builder):
+    """Android Meta SDK·웹 Meta 픽셀이 광고 측정 정보를 Meta 로 보낸다는 것과 거부 방법을 알린다.
+    "광고 SDK를 쓰지 않는다"는 옛 문장이 남으면 실제 동작과 어긋난다."""
+    body = _doc(builder, "privacy_policy").body
+
+    assert "Meta SDK" in body or "SDK de Meta" in body
+    assert "https://www.facebook.com/privacy/policy/" in body
+    assert "맞춤형 광고 SDK를 사용하거나" not in body
+    assert "cross-context behavioral advertising" not in body

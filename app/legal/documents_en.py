@@ -170,6 +170,7 @@ Effective date: {effective}"""
 - Payments and credits: product, amount, currency, order number, provider transaction identifier, masked payment-method description, approval, cancellation and refund status and credit ledger; used to perform the contract, issue receipts, process refunds and resolve disputes; contract, payment and supply records are retained for five years and complaint records for three years where Korean law applies.
 - Identity and adult verification: connecting information (CI), birth date, gender, nationality status, carrier, verification time and result; used for identity, age, duplicate-account and fraud checks; retained until account deletion unless law requires longer retention. The Company does not store a resident-registration number, full card number or social-account password.
 - Notifications, analytics and security: push token, device, OS and app version, Firebase installation or analytics identifiers, feature-use events, internal member identifier, crash and performance data, IP address, access time, response status and security events; used for notifications, product analytics, reliability and abuse prevention; analytics are retained for up to 14 months, security logs up to one year, Crashlytics data normally 90 days, and FCM installation identifiers up to 180 days after deletion is requested.
+- Advertising measurement: on Android, the advertising ID (Google Advertising ID), app install, open, sign-up and in-app purchase events with amount and currency, device, OS and app version, and IP address; on the web, visited pages, completed credit purchases and browser information; used to measure installs and conversions from the Company's ads and to optimize ad delivery; not retained separately by the Company, and retained by Meta according to its data policy.
 
 2. Legal bases and sources
 Information is processed to form and perform the service contract, comply with legal obligations, protect the Service and users, and where required on the basis of consent. Marketing is processed only after optional consent. Information is obtained from the user, social-login provider, payment or identity-verification provider, and use of the apps, website and servers.
@@ -189,7 +190,7 @@ Users may request access, correction, deletion, suspension of processing, withdr
 When retention ends, electronic information is securely deleted so that it cannot reasonably be restored, and paper records are shredded or incinerated. Legally retained records are separated from active service data. The Company applies access control, encryption in transit, credential protection, logging and least-privilege measures appropriate to the risk.
 
 7. Cookies and analytics
-The website and apps may use strictly necessary storage and Firebase services for login, preferences, analytics, crash reporting and messaging. Non-essential analytics or advertising technologies will be presented with region-appropriate controls where required. The Service does not currently sell personal information or use cross-context behavioral advertising.
+The website and apps may use strictly necessary storage and Firebase services for login, preferences, analytics, crash reporting and messaging. Non-essential analytics or advertising technologies will be presented with region-appropriate controls where required. The Android app uses the Meta SDK and the website uses the Meta Pixel to measure installs and conversions from the Company's ads. When the app is opened or the website is visited, the advertising ID, app install, open, sign-up and purchase events, page visits and completed credit purchases, and device and browser information are sent automatically to Meta Platforms, Inc. (United States and global facilities), which may use them for ad measurement and ad-delivery optimization (Meta privacy policy: https://www.facebook.com/privacy/policy/). Conversation content, audio and images are never sent to Meta. You can opt out or limit this by deleting or resetting your advertising ID in your phone's Settings > Google > Ads, and by blocking cookies or enabling tracking protection in your browser. The iOS app does not use the Meta SDK. The Company does not sell personal information for money.
 
 8. Children
 The Service is not directed to anyone under 16. If the Company learns that an ineligible minor created an account, it will restrict and delete the account subject to legal retention duties.
@@ -288,7 +289,7 @@ Contact: {settings.privacy_officer_email}"""
             "terms_of_service", 5, "Terms of Service", terms, True, consent_version=5, **common
         ),
         LegalDocument(
-            "privacy_policy", 4, "Privacy Policy", privacy, False, consent_version=5, **common
+            "privacy_policy", 5, "Privacy Policy", privacy, False, consent_version=5, **common
         ),
         LegalDocument(
             "privacy_consent",
