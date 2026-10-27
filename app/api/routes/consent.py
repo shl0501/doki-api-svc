@@ -1,6 +1,7 @@
 from datetime import date
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,6 +18,7 @@ from app.db.session import get_db
 from app.models.member.action_consent import ActionConsent
 from app.models.member.member import Member
 from app.models.member.member_consent import MemberConsent
+from app.models.member.ui_locale import DEFAULT_UI_LOCALE
 from app.services import terms
 from app.services.member import consent
 from app.services.member.age import is_old_enough_to_sign_up
@@ -48,10 +50,13 @@ def _response(row: MemberConsent | None, *, current_version: int) -> ConsentResp
 
 @router.get("", response_model=ConsentResponse)
 async def read_consent(
+    locale: Annotated[str, Query(pattern=r"^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})?$")] = DEFAULT_UI_LOCALE,
+    jurisdiction: Annotated[str, Query(pattern=r"^[A-Z]{2,8}$")] = "KR",
     db: AsyncSession = Depends(get_db),
     member_id: int = Depends(get_required_member_id),
 ) -> ConsentResponse:
-    current_version = await terms.current_consent_version(db)
+    documents = await terms.latest_documents(db, locale=locale, jurisdiction=jurisdiction)
+    current_version = terms.consent_version(documents)
     return _response(await consent.get_consent(db, member_id), current_version=current_version)
 
 

@@ -1,3 +1,5 @@
+from datetime import date
+
 from sqlalchemy import func, select
 
 from app.config import get_settings
@@ -41,6 +43,122 @@ async def test_read_without_record_returns_server_version(client, db):
         "current_version": get_settings().terms_consent_version,
         "consent": None,
     }
+
+
+async def test_read_version_matches_documents_used_for_localized_acceptance(client, db):
+    await _member(db)
+    for locale, jurisdiction, version in (("ko-KR", "KR", 6), ("en-US", "GLOBAL", 5)):
+        db.add(
+            TermsDocument(
+                doc_key="terms_of_service",
+                version=version,
+                consent_version=version,
+                locale=locale,
+                jurisdiction=jurisdiction,
+                title="Terms",
+                body="Terms body",
+                is_required=True,
+                effective_at=date.today(),
+            )
+        )
+    await db.commit()
+
+    english = await client.get(
+        "/api/v1/members/me/consent?locale=en-US&jurisdiction=GLOBAL", headers=_auth()
+    )
+    assert english.status_code == 200
+    assert english.json()["current_version"] == 5
+
+    accepted = await client.put(
+        "/api/v1/members/me/consent",
+        headers=_auth(),
+        json={
+            "terms_version": english.json()["current_version"],
+            "marketing_opt_in": False,
+            "source": "ios",
+            "locale": "en-US",
+            "jurisdiction": "GLOBAL",
+        },
+    )
+    assert accepted.status_code == 200
+    assert accepted.json()["consent"]["terms_version"] == 5
+    after_acceptance = await client.get(
+        "/api/v1/members/me/consent?locale=en-US&jurisdiction=GLOBAL", headers=_auth()
+    )
+    assert after_acceptance.json()["current_version"] == 5
+    assert after_acceptance.json()["consent"]["terms_version"] == 5
+    assert (
+        await client.get("/api/v1/members/me/consent", headers=_auth())
+    ).json()["current_version"] == 6
+
+
+async def test_apple_signup_can_enter_explore_after_english_consent(client, db, monkeypatch):
+    async def apple_claims(_token):
+        return {"sub": "review-onboarding-user", "email": "review@example.test"}
+
+    monkeypatch.setattr("app.api.routes.auth.verify_apple_id_token", apple_claims)
+    for locale, jurisdiction, version in (("ko-KR", "KR", 6), ("en-US", "GLOBAL", 5)):
+        for key in ("terms_of_service", "privacy_consent"):
+            db.add(
+                TermsDocument(
+                    doc_key=key,
+                    version=version,
+                    consent_version=version,
+                    locale=locale,
+                    jurisdiction=jurisdiction,
+                    title=key,
+                    body="Terms body",
+                    is_required=True,
+                    effective_at=date.today(),
+                )
+            )
+    await db.commit()
+
+    login = await client.post("/api/v1/auth/apple", json={"id_token": "review-id-token"})
+    assert login.status_code == 200
+    assert login.json()["is_new_user"] is True
+    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+    preference = await client.patch(
+        "/api/v1/members/me/preferences", headers=headers, json={"preferred_locale": "en-US"}
+    )
+    assert preference.status_code == 200
+    profile = await client.patch(
+        "/api/v1/members/me",
+        headers=headers,
+        json={"nickname": "Reviewer", "birth_date": "2000-01-01", "gender": "none"},
+    )
+    assert profile.status_code == 200
+
+    terms = await client.get("/api/v1/terms?locale=en-US&jurisdiction=GLOBAL")
+    assert terms.status_code == 200
+    assert terms.json()["consent_version"] == 5
+    consent = await client.get(
+        "/api/v1/members/me/consent?locale=en-US&jurisdiction=GLOBAL", headers=headers
+    )
+    assert consent.status_code == 200
+    assert consent.json()["current_version"] == terms.json()["consent_version"]
+    assert consent.json()["consent"] is None
+
+    accepted = await client.put(
+        "/api/v1/members/me/consent",
+        headers=headers,
+        json={
+            "terms_version": terms.json()["consent_version"],
+            "marketing_opt_in": False,
+            "source": "ios",
+            "locale": "en-US",
+            "jurisdiction": "GLOBAL",
+        },
+    )
+    assert accepted.status_code == 200
+    assert accepted.json()["consent"]["required_terms_agreed_at"] is not None
+    assert (await client.get("/api/v1/explore", headers=headers)).status_code == 200
+    after_relaunch = await client.get(
+        "/api/v1/members/me/consent?locale=en-US&jurisdiction=GLOBAL", headers=headers
+    )
+    assert after_relaunch.status_code == 200
+    assert after_relaunch.json()["consent"]["terms_version"] == after_relaunch.json()["current_version"]
 
 
 async def test_accept_persists_current_state_and_audit_history(client, db):
