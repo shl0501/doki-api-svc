@@ -1,4 +1,5 @@
-from typing import Optional
+from typing import Literal, Optional
+from uuid import UUID
 
 from pydantic import BaseModel, Field
 
@@ -13,3 +14,17 @@ class PushTokenRequest(BaseModel):
 
 class PushTokenResponse(BaseModel):
     registered: bool
+
+
+class NotificationPermissionRequest(BaseModel):
+    installation_id: UUID
+    platform: Literal["android", "ios"]
+    permission_status: Literal["authorized", "provisional", "denied", "not_determined"]
+
+
+class NotificationPermissionDeleteRequest(BaseModel):
+    installation_id: UUID
+
+
+class NotificationPermissionResponse(BaseModel):
+    recorded: bool

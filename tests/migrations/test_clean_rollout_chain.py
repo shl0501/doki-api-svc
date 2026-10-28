@@ -356,7 +356,9 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     # 피드백 다시 묻기 간격·횟수(2026-10-24)가 head 를 이어 받는다.
     feedback_ask_limit = _migration("152_feedback_ask_limit.py")
     assert feedback_ask_limit["down_revision"] == member_feedback["revision"]
-    assert _heads() == [feedback_ask_limit["revision"]]
+    notification_permission = _migration("153_notification_permission.py")
+    assert notification_permission["down_revision"] == feedback_ask_limit["revision"]
+    assert _heads() == [notification_permission["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

@@ -64,6 +64,20 @@ CREATE TABLE member_device (
 );
 CREATE INDEX ix_member_device_member_id ON member_device (member_id);
 
+-- Last OS push permission reported by an app installation; independent of FCM token.
+CREATE TABLE member_notification_permission (
+	installation_id VARCHAR(36) NOT NULL,
+	member_id BIGINT NOT NULL,
+	platform VARCHAR(10) NOT NULL,
+	permission_status VARCHAR(20) NOT NULL,
+	first_reported_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+	last_reported_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+	PRIMARY KEY (installation_id),
+	FOREIGN KEY(member_id) REFERENCES member (id) ON DELETE CASCADE
+);
+CREATE INDEX ix_member_notification_permission_member_id ON member_notification_permission (member_id);
+CREATE INDEX ix_member_notification_permission_last_reported_at ON member_notification_permission (last_reported_at);
+
 -- 회원별 현재 동의 상태. 철회·재동의 감사 원본은 member_consent_history에 누적
 CREATE TABLE member_consent (
 	id BIGSERIAL NOT NULL,

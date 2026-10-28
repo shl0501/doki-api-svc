@@ -31,6 +31,7 @@ from app.models.member.member_auth import MemberAuth
 from app.models.member.member_character import MemberCharacter
 from app.models.member.member_stage_settlement import MemberStageSettlement
 from app.models.member.member_device import MemberDevice
+from app.models.member.member_notification_permission import MemberNotificationPermission
 from app.models.member.member_identity import MemberIdentity
 from app.models.member.member_consent import MemberConsent, MemberConsentHistory
 from app.models.member.action_consent import ActionConsent
