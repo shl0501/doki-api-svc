@@ -214,6 +214,38 @@ async def finish_call_session_bind(
     return True
 
 
+def call_session_rejected(intent) -> bool:
+    """Chat refused the fixed request for good and the call was closed for it."""
+    return (
+        intent.run_id is None
+        and intent.completed_at is not None
+        and intent.session_request is not None
+        and intent.session_last_error_code is not None
+    )
+
+
+async def record_call_session_rejected(
+    db, *, claim: CallSessionClaim, error_code: str, now: datetime
+) -> bool:
+    """Close the call whose fixed session request Chat will never accept.
+
+    The request and its key are fixed, so sending it again can only get the same
+    refusal. The call never had a run, which is the same close an end before the
+    session claim takes: no settlement, a call_end marker, the call ENDED.
+    """
+    row, now = await _fenced(db, claim, now)
+    if row is None:
+        return False
+    row.session_failure_count += 1
+    row.session_last_error_code = re.sub("[^A-Z0-9_]", "_", error_code.upper())[:64]
+    _release(row)
+    call = await f._call(db, claim.call_id)
+    await f._mark_call_completed(db, call=call, intent=row, now=now)
+    await f.retire_closed_unbound(db, member_id=call.member_id, character_id=call.character_id)
+    await db.flush()
+    return True
+
+
 async def record_call_session_retry(
     db, *, claim: CallSessionClaim, error_code: str, now: datetime
 ) -> bool:

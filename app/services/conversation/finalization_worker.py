@@ -549,6 +549,25 @@ async def _session_retry(session_factory, claim, code):
         return result
 
 
+async def _session_rejected(session_factory, claim, code):
+    from app.services.conversation import call_session
+    logger.warning("call_session.rejected call_id=%s attempt=%s code=%s", claim.call_id, claim.attempt_count, code)
+    async with _session(session_factory) as db:
+        result = await call_session.record_call_session_rejected(db, claim=claim, error_code=code, now=now())
+        await db.commit()
+        return result
+
+
+def _chat_error(response):
+    try:
+        body = response.json()
+    except ValueError:
+        return {}
+    detail = body.get("detail") if isinstance(body, dict) else None
+    error = detail.get("error") if isinstance(detail, dict) else None
+    return error if isinstance(error, dict) else {}
+
+
 async def process_call_session(session_factory, claim):
     from app.services.conversation import call_session
     request = claim.request
@@ -566,10 +585,13 @@ async def process_call_session(session_factory, claim):
                     extra_headers={"Idempotency-Key": claim.idempotency_key},
                     json=request["body"],
                 )
-        if response is not None and response.status_code == 409:
-            error = (response.json().get("detail") or {}).get("error") or {}
-            if error.get("code") == "LOCALE_NOT_AVAILABLE":
-                return await _session_retry(session_factory, claim, "LOCALE_NOT_AVAILABLE")
+        if response is not None and 400 <= response.status_code < 500:
+            # A 4xx is Chat refusing this fixed request. The request never changes,
+            # so only an error Chat itself marks retryable is worth sending again.
+            error = _chat_error(response)
+            if error.get("retryable") is not True:
+                code = error.get("code") or f"HTTP_{response.status_code}"
+                return await _session_rejected(session_factory, claim, code)
         if response is None or response.status_code not in (200, 201):
             return await _session_retry(session_factory, claim, "SESSION_UNAVAILABLE")
         body = response.json()
@@ -1240,7 +1262,7 @@ class FinalizationWorker:
 
 async def wait_for_call_session(session_factory, *, member_id, character_id, call_id, timeout_seconds):
     from app.models.chatting.call_finalization_intent import CallFinalizationIntent as Intent
-    from app.services.conversation.call_session import ended_error
+    from app.services.conversation.call_session import call_session_rejected, ended_error
 
     async def read():
         async with _session(session_factory) as db:
@@ -1248,14 +1270,18 @@ async def wait_for_call_session(session_factory, *, member_id, character_id, cal
             if call is None or (call.member_id, call.character_id) != (member_id, character_id):
                 raise ValueError("CALL_IDENTITY_CONFLICT")
             intent = await db.get(Intent, call_id)
+            # A rejected session closes its call, so it is read before the ended
+            # check: the requester learns why the call cannot open, not that it ended.
+            if intent and call_session_rejected(intent):
+                if intent.session_last_error_code == "LOCALE_NOT_AVAILABLE":
+                    from fastapi import HTTPException
+                    raise HTTPException(status_code=409, detail={
+                        "code": "LOCALE_NOT_AVAILABLE",
+                        "locale": (intent.session_request or {}).get("body", {}).get("locale", DEFAULT_CONTENT_LOCALE),
+                    })
+                return None
             if call.status != VideoChattingStatus.ACTIVE or (intent and intent.end_requested_at):
                 raise ended_error()
-            if intent and not intent.run_id and intent.session_last_error_code == "LOCALE_NOT_AVAILABLE":
-                from fastapi import HTTPException
-                raise HTTPException(status_code=409, detail={
-                    "code": "LOCALE_NOT_AVAILABLE",
-                    "locale": (intent.session_request or {}).get("body", {}).get("locale", DEFAULT_CONTENT_LOCALE),
-                })
             return intent.run_id if intent else None
 
     run_id = await read()

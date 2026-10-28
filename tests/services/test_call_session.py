@@ -355,3 +355,76 @@ async def test_abandon_before_session_claim_prevents_remote_creation(db):
     await db.commit()
     await service.abandon_call(db, member_id=identity.member_id, call_id=call.id)
     assert await s.claim_due_call_session(db, now=NOW, lease_seconds=90) is None
+
+
+async def _send_session(db_session_factory, monkeypatch, *, claim, status, error):
+    import httpx
+
+    from app.services.character import chat_svc
+    from app.services.conversation import finalization_worker as w
+
+    class Rest:
+        session_path = staticmethod(chat_svc.ChatSvcRest.session_path)
+
+        async def post(self, path, **kwargs):
+            return httpx.Response(status, json={"detail": {"error": error}})
+
+    monkeypatch.setattr(chat_svc, "_rest", lambda: Rest())
+    return await w.process_call_session(db_session_factory, claim)
+
+
+@pytest.mark.parametrize("end_first", [False, True])
+async def test_rejected_session_closes_its_call_and_is_never_sent_again(
+    db_session_factory, monkeypatch, end_first
+):
+    from app.models import VideoChatting
+    from app.services.conversation import call_session as s
+    from app.services.conversation import finalization_worker as w
+
+    async with db_session_factory() as db:
+        f, identity, call, request = await unbound(db)
+        await s.prepare_call_session_request(db, call_id=call.id, request=request)
+        claim = await s.claim_due_call_session(db, now=w.now(), lease_seconds=90)
+        if end_first:
+            state = await f.request_call_end(
+                db, member_id=identity.member_id, call_id=call.id, now=NOW
+            )
+            assert not state.completed
+        await db.commit()
+    assert await _send_session(
+        db_session_factory, monkeypatch, claim=claim, status=409,
+        error={"code": "LOCALE_NOT_AVAILABLE", "retryable": False},
+    )
+    async with db_session_factory() as db:
+        intent = await db.get(CallFinalizationIntent, call.id)
+        assert intent.run_id is None and intent.completed_at is not None
+        assert intent.session_last_error_code == "LOCALE_NOT_AVAILABLE"
+        assert intent.session_claim_token is None
+        assert (await db.get(VideoChatting, call.id)).status == "ended"
+        assert await s.claim_due_call_session(
+            db, now=w.now() + timedelta(days=1), lease_seconds=90
+        ) is None
+
+
+async def test_chat_retryable_4xx_keeps_the_session_due(db_session_factory, monkeypatch):
+    from app.models import VideoChatting
+    from app.services.conversation import call_session as s
+    from app.services.conversation import finalization_worker as w
+
+    async with db_session_factory() as db:
+        _, identity, call, request = await unbound(db)
+        await s.prepare_call_session_request(db, call_id=call.id, request=request)
+        claim = await s.claim_due_call_session(db, now=w.now(), lease_seconds=90)
+        await db.commit()
+    assert await _send_session(
+        db_session_factory, monkeypatch, claim=claim, status=429,
+        error={"code": "GENERATION_CAPACITY_EXCEEDED", "retryable": True},
+    )
+    async with db_session_factory() as db:
+        intent = await db.get(CallFinalizationIntent, call.id)
+        assert intent.completed_at is None and intent.session_failure_count == 1
+        assert intent.session_last_error_code == "SESSION_UNAVAILABLE"
+        assert (await db.get(VideoChatting, call.id)).status == "active"
+        assert await s.claim_due_call_session(
+            db, now=w.now() + timedelta(days=1), lease_seconds=90
+        ) is not None
