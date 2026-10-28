@@ -358,7 +358,10 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     assert feedback_ask_limit["down_revision"] == member_feedback["revision"]
     notification_permission = _migration("153_notification_permission.py")
     assert notification_permission["down_revision"] == feedback_ask_limit["revision"]
-    assert _heads() == [notification_permission["revision"]]
+    # 쇼츠 원본 7편의 빈 크기 채우기(2026-10-29)가 head 를 이어 받는다.
+    shorts_media_size = _migration("154_shorts_media_size.py")
+    assert shorts_media_size["down_revision"] == notification_permission["revision"]
+    assert _heads() == [shorts_media_size["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

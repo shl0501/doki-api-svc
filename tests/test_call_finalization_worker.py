@@ -1143,12 +1143,15 @@ async def test_same_run_waiters_do_not_execute_or_cancel_runner(db_session_facto
     monkeypatch.setattr(chat_svc, "finalize_run", finalize)
     runner = w.FinalizationWorker(db_session_factory, poll_seconds=0.01)
     runner.start()
+    # 시한은 상한일 뿐이다 — 보통 0.1초 안에 끝난다. 바쁜 CI 러너에서 1초로는 정산 시작을
+    # 못 보고 TimeoutError 로 떨어진 적이 있다(2026-10-28 api-svc #212). 대기자 시한도 같이
+    # 늘려, 정산이 늦게 시작해도 풀어 주기 전에 대기자가 먼저 끝나지 않게 한다.
     waiters = [asyncio.create_task(w.wait_for_call_end(db_session_factory,
-        member_id=identity.member_id, call_id=call_id, timeout_seconds=2)) for _ in range(8)]
+        member_id=identity.member_id, call_id=call_id, timeout_seconds=15)) for _ in range(8)]
     waiters.append(asyncio.create_task(w.wait_for_pair(db_session_factory,
-        member_id=identity.member_id, character_id=identity.character_id, timeout_seconds=2)))
+        member_id=identity.member_id, character_id=identity.character_id, timeout_seconds=15)))
     try:
-        await asyncio.wait_for(entered.wait(), 1)
+        await asyncio.wait_for(entered.wait(), 10)
         await asyncio.sleep(0.05)
         assert len(runner.observations) == 1
         waiters[0].cancel()
