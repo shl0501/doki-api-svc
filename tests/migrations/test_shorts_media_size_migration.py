@@ -1,4 +1,4 @@
-"""154: 쇼츠 원본 7편의 빈 크기를 채운다 — 비어 있고 자산 폴더가 맞을 때만."""
+"""154·155: 쇼츠 원본의 빈 크기를 채운다 — 비어 있고 자산 폴더가 맞을 때만."""
 from __future__ import annotations
 
 import importlib.util
@@ -8,17 +8,17 @@ from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from sqlalchemy import create_engine, text
 
-MIGRATION_PATH = Path(__file__).resolve().parents[2] / "alembic/versions/154_shorts_media_size.py"
+VERSIONS = Path(__file__).resolve().parents[2] / "alembic/versions"
 
 
-def _migration():
-    spec = importlib.util.spec_from_file_location("shorts_media_size_154", MIGRATION_PATH)
+def _migration(name: str = "154_shorts_media_size.py"):
+    spec = importlib.util.spec_from_file_location(name.removesuffix(".py"), VERSIONS / name)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
 
 
-def _run(step: str, rows: list[tuple]) -> dict[tuple[int, str], tuple]:
+def _run(step: str, rows: list[tuple], name: str = "154_shorts_media_size.py") -> dict[tuple[int, str], tuple]:
     engine = create_engine("sqlite://")
     with engine.begin() as conn:
         conn.execute(text(
@@ -30,7 +30,7 @@ def _run(step: str, rows: list[tuple]) -> dict[tuple[int, str], tuple]:
                 "INSERT INTO file_store (media_id, variant_type, key, width, height) "
                 "VALUES (:m, :v, :k, :w, :h)"
             ), dict(zip("mvkwh", row)))
-        module = _migration()
+        module = _migration(name)
         module.op = Operations(MigrationContext.configure(conn))
         getattr(module, step)()
         out = conn.execute(text("SELECT media_id, variant_type, width, height FROM file_store")).all()
@@ -62,3 +62,15 @@ def test_downgrade_clears_only_values_it_wrote():
     ])
     assert got[(1730, "original")] == (None, None)
     assert got[(1749, "original")] == (600, 600)
+
+
+def test_155_fills_adult_originals_with_same_rule():
+    key = "protected/characters/6/89f4c2f4bc6d45d5ae9100db0650fa8d/original.png"
+    got = _run("upgrade", [
+        (1731, "original", key, None, None),
+        (1745, "original", "protected/characters/4/other/original.mp4", None, None),
+    ], name="155_shorts_media_size_adult.py")
+    assert got[(1731, "original")] == (362, 482)
+    assert got[(1745, "original")] == (None, None)
+    back = _run("downgrade", [(1731, "original", key, 362, 482)], name="155_shorts_media_size_adult.py")
+    assert back[(1731, "original")] == (None, None)
