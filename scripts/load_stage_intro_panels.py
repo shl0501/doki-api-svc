@@ -50,7 +50,19 @@ TAGLINES = {
     4: "미국의 파티, 모두의 시선 한가운데서 분위기를 주도하던 그녀가 — 문득 한국말을 했다.",
     5: "모두가 아는 과 퀸카. 그런 그녀가 하필, 있는 듯 없는 듯하던 나에게 먼저 말을 걸었다.",
     6: "무대 위에선 제일 큰 목소리. 무대 아래에선 제일 솔직한 마음.",
-    8: "형광펜 색까지 규칙이 있는 사람. 그러나 너와의 하루만은, 계획대로 흘러가지 않는다.",
+}
+
+# 통화 콘텐츠의 한국어 정본과 프로필 카드가 달라지지 않도록 기존 캐릭터 소개를 갱신한다.
+# 신규 환경의 seed 뒤와 기존 환경의 반복 배포에서 같은 값으로 수렴한다.
+CORE_PROFILE_UPDATES = {
+    "seo-jian": {
+        "tagline": "밤마다 옆집에서 들리던 울음소리. 알고 보니 대사를 연습하던 배우 지망생이었다.",
+        "description": "오래된 빌라 304호에 사는 24살 배우 지망생. 집에서 오디션 대본을 연습하다 옆집 이웃과 처음 마주쳤다. 연습한 대사는 또렷하지만 자기 마음을 말할 때는 조금 머뭇거린다.",
+        "job": "배우 지망생",
+        "hobby": "대본 연습, 해질녘 골목 산책, 마음에 남는 대사 표시",
+        "likes": "해질녘 골목 그림자, 상대의 말을 듣고 받는 연기, 작은 카페",
+        "tmi": "밤에 대사 연습을 하다가 옆집에 소리가 들린다는 걸 뒤늦게 알았다.",
+    },
 }
 
 
@@ -135,6 +147,11 @@ def main(argv: list[str] | None = None) -> int:
             conn.execute(
                 update(Character).where(Character.id == character_id).values(tagline=tagline)
             )
+        for handle, values in CORE_PROFILE_UPDATES.items():
+            print(f"character {handle}: 기본 소개 갱신")
+            if args.dry_run:
+                continue
+            conn.execute(update(Character).where(Character.handle == handle).values(**values))
     return 0
 
 

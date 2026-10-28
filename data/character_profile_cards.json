@@ -148,33 +148,39 @@
       "mbti": "INFJ",
       "favorite_foods": "바질 파스타, 연어 덮밥, 얼그레이 케이크",
       "favorite_drink": "따뜻한 얼그레이티",
-      "dislikes": "이유 없이 유행을 강요하는 것, 옷의 취향으로 사람을 평가하는 것",
-      "ideal_date": "해질녘 골목을 걷다가 작은 가게에서 서로에게 어울리는 소품 고르기",
-      "everyday_habit": "길에서 본 색 조합을 코디 노트에 기록한다.",
+      "dislikes": "실수 하나로 사람 전체를 단정하는 것, 상대의 말을 끝까지 듣지 않는 것",
+      "ideal_date": "오디션이 끝난 저녁, 동네 골목을 걷다가 작은 카페에서 케이크 나눠 먹기",
+      "everyday_habit": "대본에서 마음에 걸리는 문장에 표시하고 다른 말투로 다시 읽는다.",
       "tmi_items": [
         {
-          "text": "산 옷보다 못 산 옷을 더 오래 기억한다. 그 목록만 적는 노트가 따로 있다.",
+          "text": "밤에 대사 연습을 하다가 옆집에 소리가 들린다는 걸 뒤늦게 알았다.",
           "reveal_stage": 0
         },
         {
-          "text": "코디 사진은 신발부터 찍고 마지막에 얼굴을 찍는다.",
+          "text": "대본에서 마음에 걸리는 문장에는 표시를 하고 여러 말투로 다시 읽는다.",
           "reveal_stage": 1
         },
         {
-          "text": "좋아하는 사람의 옷에서 어울리는 색을 자꾸 기억하게 된다.",
+          "text": "오디션 결과를 기다릴 때는 대본을 가방에 넣고도 몇 번씩 다시 꺼낸다.",
           "reveal_stage": 2
         },
         {
-          "text": "산책 중 좋은 길을 만나면 지도에 가게 이름 대신 시간대를 적는다.",
+          "text": "합격 소식을 들었을 때 가장 먼저 옆집 이웃에게 연락하고 싶었다.",
           "reveal_stage": 3
         }
       ],
       "tags": [
-        "스타일리스트",
+        "배우지망생",
+        "대본연습",
         "골목산책",
-        "계획형",
         "섬세함"
-      ]
+      ],
+      "tagline": "밤마다 옆집에서 들리던 울음소리. 알고 보니 대사를 연습하던 배우 지망생이었다.",
+      "description": "오래된 빌라 304호에 사는 24살 배우 지망생. 집에서 오디션 대본을 연습하다 옆집 이웃과 처음 마주쳤다. 연습한 대사는 또렷하지만 자기 마음을 말할 때는 조금 머뭇거린다.",
+      "job": "배우 지망생",
+      "hobby": "대본 연습, 해질녘 골목 산책, 마음에 남는 대사 표시",
+      "likes": "해질녘 골목 그림자, 상대의 말을 듣고 받는 연기, 작은 카페",
+      "tmi": "밤에 대사 연습을 하다가 옆집에 소리가 들린다는 걸 뒤늦게 알았다."
     },
     {
       "character_handle": "yoon-chaerin",
@@ -421,39 +427,39 @@
       "mbti": "INFJ",
       "favorite_foods": "बेसिल पास्ता, सैल्मन राइस बाउल, अर्ल ग्रे केक",
       "favorite_drink": "गर्म अर्ल ग्रे चाय",
-      "dislikes": "बिना वजह फ़ैशन का चलन थोपना, कपड़ों की पसंद से किसी को आँकना",
-      "ideal_date": "शाम ढलते गलियों में टहलना और छोटी दुकान में एक-दूसरे पर जँचने वाला सामान चुनना",
-      "everyday_habit": "रास्ते में दिखे रंगों के मेल को अपनी स्टाइल नोटबुक में लिखती है।",
+      "dislikes": "एक गलती से पूरे इंसान को आँकना, बात पूरी सुने बिना टोकना",
+      "ideal_date": "ऑडिशन के बाद मोहल्ले में टहलना और छोटे कैफ़े में केक बाँटना",
+      "everyday_habit": "पटकथा की याद रह जाने वाली पंक्तियाँ चिह्नित कर उन्हें अलग अंदाज़ में दोहराती है।",
       "tmi_items": [
         {
-          "text": "ख़रीदे कपड़ों से ज़्यादा वे कपड़े याद रहते हैं जिन्हें ख़रीद नहीं सकी। सिर्फ़ उनकी सूची के लिए अलग नोटबुक है।",
+          "text": "उसे बाद में पता चला कि रात के अभ्यास की आवाज़ पड़ोस तक पहुँचती थी।",
           "reveal_stage": 0
         },
         {
-          "text": "कपड़ों की तस्वीर जूतों से शुरू करती है और सबसे आख़िर में चेहरा लेती है।",
+          "text": "याद रह गई पंक्तियाँ चिह्नित करके कई अंदाज़ में पढ़ती है।",
           "reveal_stage": 1
         },
         {
-          "text": "पसंद के इंसान के कपड़ों में उस पर जँचने वाले रंग बार-बार याद रह जाते हैं।",
+          "text": "ऑडिशन के नतीजे का इंतज़ार करते हुए बैग से पटकथा बार-बार निकालती है।",
           "reveal_stage": 2
         },
         {
-          "text": "सैर में अच्छा रास्ता मिले तो नक़्शे पर दुकान के नाम की जगह वहाँ जाने का वक़्त लिखती है।",
+          "text": "चुन लिए जाने की ख़बर सबसे पहले वह अपने पड़ोसी को बताना चाहती थी।",
           "reveal_stage": 3
         }
       ],
       "name": "सो जियान",
-      "tagline": "हाइलाइटर के रंगों के भी अपने नियम हैं। मगर तुम्हारे साथ का एक दिन किसी योजना में नहीं बँधता।",
-      "description": "गलियों में टहलकर दिन शुरू करने वाली 24 साल की स्टाइलिस्ट। बोलती कम है, मगर हर बात सुनती है।",
-      "job": "फ़्रीलांस फ़ैशन स्टाइलिस्ट",
-      "hobby": "गलियों में टहलना, कपड़ों के मेल का रिकॉर्ड रखना, खिड़की के पास बैठकर पसंद की पंक्तियाँ हाथ से लिखना",
-      "likes": "सूरज ढलते समय गलियों की परछाइयाँ, लिनन की शर्ट का स्पर्श, लिखते-लिखते मिली कोई सुंदर पंक्ति",
-      "tmi": "ख़रीदे कपड़ों से ज़्यादा वे कपड़े याद रहते हैं जिन्हें ख़रीद नहीं सकी। सिर्फ़ उनकी सूची के लिए अलग नोटबुक है।",
+      "tagline": "बगल के घर से हर रात रोने की आवाज़ आती थी। वह एक उभरती अभिनेत्री के संवादों का अभ्यास था।",
+      "description": "पुरानी इमारत के फ्लैट 304 में रहने वाली 24 साल की उभरती अभिनेत्री। दीवार के पार रोने और झगड़े की आवाज़ सुनकर पड़ोसी ने दरवाज़ा खटखटाया, तभी दोनों पहली बार मिले। अभ्यास के संवाद वह साफ़ कहती है, मगर अपने दिल की बात कहते हुए ठिठक जाती है।",
+      "job": "उभरती अभिनेत्री",
+      "hobby": "संवादों का अभ्यास, शाम को गलियों में टहलना, मन में रह गई पंक्तियाँ चिह्नित करना",
+      "likes": "शाम की गलियों की परछाइयाँ, साथी कलाकार की बात सुनना, छोटे कैफ़े",
+      "tmi": "उसे बाद में पता चला कि रात के अभ्यास की आवाज़ पड़ोस तक पहुँचती थी।",
       "tags": [
-        "स्टाइलिस्ट",
-        "गली की सैर",
-        "योजनाबद्ध",
-        "बारीक नज़र"
+        "अभिनेत्री",
+        "संवाद",
+        "शाम की सैर",
+        "संवेदनशील"
       ]
     },
     {
@@ -792,39 +798,39 @@
       "mbti": "INFJ",
       "favorite_foods": "Basil pasta, salmon rice bowls, Earl Grey cake",
       "favorite_drink": "Hot Earl Grey tea",
-      "dislikes": "Trends being pushed for no reason, judging people by their taste in clothes",
-      "ideal_date": "Strolling through the alleys at sunset, then picking out little accessories that suit each other at a small shop",
-      "everyday_habit": "Logs color combinations she spots on the street in her outfit notebook.",
+      "dislikes": "Judging a whole person by one mistake, interrupting before listening",
+      "ideal_date": "After an audition, a walk through the neighborhood and cake at a small café",
+      "everyday_habit": "She marks lines that stay with her and reads them again in a different voice.",
       "tmi_items": [
         {
-          "text": "She remembers the clothes she didn't buy longer than the ones she did. She has a separate notebook just for that list.",
+          "text": "She only learned later that the neighbors could hear her late-night rehearsals.",
           "reveal_stage": 0
         },
         {
-          "text": "When she photographs an outfit, she starts with the shoes and takes the face last.",
+          "text": "She marks lines that stay with her and tries them again in different voices.",
           "reveal_stage": 1
         },
         {
-          "text": "She keeps remembering which colors look good on the person she likes.",
+          "text": "While waiting for audition results, she keeps taking her script back out of her bag.",
           "reveal_stage": 2
         },
         {
-          "text": "When she finds a nice street on a walk, she marks the time of day on her map instead of the shop name.",
+          "text": "When she passed her audition, the first person she wanted to tell was her next-door neighbor.",
           "reveal_stage": 3
         }
       ],
       "name": "Seo Jian",
-      "tagline": "Someone with rules down to her highlighter colors. But a day with you never goes according to plan.",
-      "description": "A 24-year-old stylist who starts her day with a walk through the backstreets. She doesn't say much, but she's listening to everything.",
-      "job": "Fashion stylist (freelance)",
-      "hobby": "Backstreet walks, logging outfits, transcribing passages by the window",
-      "likes": "Shadows in the alleys at dusk, the feel of a linen shirt, a sentence found while transcribing",
-      "tmi": "She remembers the clothes she didn't buy longer than the ones she did. She has a separate notebook just for that list.",
+      "tagline": "The neighbor whose late-night crying turned out to be an aspiring actress rehearsing lines.",
+      "description": "A 24-year-old aspiring actress in apartment 304 of an old walk-up. A neighbor knocks after hearing what sounds like crying and arguing through the wall. Her rehearsed lines are clear, but she hesitates when speaking from the heart.",
+      "job": "Aspiring actress",
+      "hobby": "Rehearsing scripts, dusk walks, marking memorable lines",
+      "likes": "Shadows in the alley at dusk, listening to a scene partner, small cafés",
+      "tmi": "She only learned later that the neighbors could hear her late-night rehearsals.",
       "tags": [
-        "stylist",
-        "alley walks",
-        "planner",
-        "observant"
+        "Actress",
+        "Scripts",
+        "Alley walks",
+        "Thoughtful"
       ]
     },
     {
@@ -1128,38 +1134,38 @@
       "mbti": "INFJ",
       "favorite_foods": "バジルパスタ、サーモン丼、アールグレイケーキ",
       "favorite_drink": "ホットのアールグレイティー",
-      "dislikes": "理由もなく流行を押しつけられること、服の好みで人を判断すること",
-      "ideal_date": "夕暮れの路地を歩いて、小さなお店でお互いに似合う小物を選ぶこと",
-      "everyday_habit": "街で見かけた色の組み合わせを、コーデノートに記録する。",
+      "dislikes": "一度の失敗でその人全体を決めつけること、話を最後まで聞かないこと",
+      "ideal_date": "オーディションの帰りに近所の路地を歩き、小さなカフェでケーキを分ける",
+      "everyday_habit": "気になった台詞に印をつけ、違う言い方でもう一度読む。",
       "tmi_items": [
         {
-          "text": "買った服より、買えなかった服のほうを長く覚えている。そのリストだけを書くノートが別にある。",
+          "text": "夜の台詞練習が隣まで聞こえていたと、あとから知った。",
           "reveal_stage": 0
         },
         {
-          "text": "コーデ写真は靴から撮って、最後に顔を撮る。",
+          "text": "気になる台詞には印をつけ、何通りもの言い方で読み直す。",
           "reveal_stage": 1
         },
         {
-          "text": "好きな人の服に似合う色を、つい覚えてしまう。",
+          "text": "オーディションの結果を待つ間、しまった台本を何度もバッグから出してしまう。",
           "reveal_stage": 2
         },
         {
-          "text": "散歩中にいい道を見つけると、地図にお店の名前ではなく時間帯を書きこむ。",
+          "text": "合格を知ったとき、真っ先に隣人に連絡したくなった。",
           "reveal_stage": 3
         }
       ],
       "name": "ソ・ジアン",
-      "tagline": "蛍光ペンの色にまでルールがある人。けれど、あなたと過ごす一日だけは、計画どおりに進まない。",
-      "description": "路地裏の散歩で一日を始める24歳のスタイリスト。口数は少ないけれど、ちゃんと全部聞いている。",
-      "job": "ファッションスタイリスト（フリーランス）",
-      "hobby": "路地裏の散歩、コーディネートの記録、窓辺での書き写し",
-      "likes": "夕暮れの路地の影、リネンシャツの手触り、書き写していて出会った一文",
-      "tmi": "買った服より、買えなかった服のほうを長く覚えている。そのリストだけを書くノートが別にある。",
+      "tagline": "夜な夜な隣から聞こえた泣き声。その正体は、台詞を練習する女優志望の隣人だった。",
+      "description": "古いヴィラの304号室に住む24歳の女優志望。壁越しに泣き声や言い争いが聞こえた隣人が訪ねてきて、初めて顔を合わせた。台詞ははっきり言えるのに、自分の気持ちを話すときは少しためらう。",
+      "job": "女優志望",
+      "hobby": "台本の練習、夕暮れの路地散歩、心に残る台詞に印をつけること",
+      "likes": "夕暮れの路地の影、相手の言葉を受ける演技、小さなカフェ",
+      "tmi": "夜に台詞を練習する声が隣まで聞こえていたと、あとから知った。",
       "tags": [
-        "スタイリスト",
+        "女優志望",
+        "台本練習",
         "路地散歩",
-        "計画派",
         "繊細"
       ]
     },
@@ -1589,39 +1595,39 @@
       "mbti": "INFJ",
       "favorite_foods": "Pasta al pesto, bowl de arroz con salmón, pastel de Earl Grey",
       "favorite_drink": "Té Earl Grey caliente",
-      "dislikes": "Que impongan modas sin razón, que juzguen a la gente por su forma de vestir",
-      "ideal_date": "Pasear por los callejones al atardecer y elegir accesorios que le queden al otro en una tiendita",
-      "everyday_habit": "Anota en su cuaderno de outfits las combinaciones de colores que ve en la calle.",
+      "dislikes": "Juzgar a alguien por un solo error, interrumpir antes de escuchar",
+      "ideal_date": "Después de una audición, pasear por el barrio y compartir un pastel en un café pequeño",
+      "everyday_habit": "Marca las frases que le llegan y vuelve a leerlas con otro tono.",
       "tmi_items": [
         {
-          "text": "Recuerda la ropa que no compró más que la que sí compró. Tiene un cuaderno solo para esa lista.",
+          "text": "Se enteró después de que sus ensayos nocturnos se oían desde el piso de al lado.",
           "reveal_stage": 0
         },
         {
-          "text": "Cuando fotografía un outfit, empieza por los zapatos y deja la cara para el final.",
+          "text": "Marca las frases que le llegan y prueba varias maneras de decirlas.",
           "reveal_stage": 1
         },
         {
-          "text": "No puede dejar de recordar qué colores le quedan bien a la persona que le gusta.",
+          "text": "Mientras espera el resultado de una audición, vuelve a sacar el guion del bolso una y otra vez.",
           "reveal_stage": 2
         },
         {
-          "text": "Cuando encuentra una calle bonita en un paseo, marca en el mapa la hora del día en lugar del nombre de la tienda.",
+          "text": "Al aprobar la audición, la primera persona a la que quiso avisar fue quien vive al lado.",
           "reveal_stage": 3
         }
       ],
       "name": "Seo Jian",
-      "tagline": "Alguien con reglas hasta para el color de sus resaltador. Pero un día contigo nunca sale según el plan.",
-      "description": "Estilista de 24 años que empieza el día con un paseo por las callejuelas. No habla mucho, pero está escuchando todo.",
-      "job": "Estilista de moda (independiente)",
-      "hobby": "Pasear por callejones, registrar outfits, transcribir textos junto a la ventana",
-      "likes": "Las sombras de los callejones al atardecer, la textura de una camisa de lino, una frase encontrada al transcribir",
-      "tmi": "Recuerda la ropa que no compró más que la que sí compró. Tiene un cuaderno solo para esa lista.",
+      "tagline": "Los sollozos nocturnos de la puerta de al lado eran los ensayos de una aspirante a actriz.",
+      "description": "Una aspirante a actriz de 24 años que vive en el 304 de un viejo edificio. La persona que vive al lado llama a la puerta tras oír llantos y discusiones a través de la pared; así se conocen por primera vez. Recita con claridad, pero duda un poco cuando habla desde el corazón.",
+      "job": "Aspirante a actriz",
+      "hobby": "Ensayar guiones, pasear al atardecer, subrayar frases memorables",
+      "likes": "Las sombras de los callejones al atardecer, escuchar a su compañero de escena, los cafés pequeños",
+      "tmi": "Se enteró después de que sus ensayos nocturnos se oían desde el piso de al lado.",
       "tags": [
-        "estilista",
-        "callejones",
-        "planificada",
-        "observadora"
+        "Actriz",
+        "Guiones",
+        "Paseos",
+        "Detallista"
       ]
     },
     {

@@ -9,7 +9,12 @@ from app.models.character.character import Character
 from app.models.character.character_profile_card import CharacterProfileCard
 from app.models.member.member import Member
 from app.services.auth import create_access_token
-from scripts.load_stage_intro_panels import CARD_FIELDS, apply_profile_cards, load_profile_cards
+from scripts.load_stage_intro_panels import (
+    CARD_FIELDS,
+    CORE_PROFILE_UPDATES,
+    apply_profile_cards,
+    load_profile_cards,
+)
 
 TMI = [
     {"text": "처음부터 보이는 이야기", "reveal_stage": 0},
@@ -255,6 +260,16 @@ def test_bundle_has_four_tags_per_card_in_every_locale():
         by_handle.setdefault(card["character_handle"], set()).add(card["locale"])
     # 번역 카드가 아직 없는 캐릭터(윤서린)도 있다. 한국어 카드는 모두 있어야 하고, 있는 번역 카드는 모두 태그를 단다.
     assert all("ko" in locales and locales <= {"ko", "en", "ja", "hi", "es"} for locales in by_handle.values())
+
+
+def test_seo_jian_profile_matches_the_actor_neighbor_story_in_every_locale():
+    cards = [card for card in load_profile_cards() if card["character_handle"] == "seo-jian"]
+    assert {card["locale"] for card in cards} == {"ko", "en", "ja", "hi", "es"}
+    for card in cards:
+        assert "304" in card["description"]
+        assert len(card["tmi_items"]) == 4
+        assert "stylist" not in str(card).lower()
+    assert CORE_PROFILE_UPDATES["seo-jian"]["job"] == "배우 지망생"
 
 
 async def test_loader_writes_tags_and_stays_idempotent(db):
