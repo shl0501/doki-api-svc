@@ -12,6 +12,13 @@ class IapError(Exception):
         self.message = message
 
 
+class IapMemberRequired(IapError):
+    """정회원이 아니다(게스트·탈퇴). 지급할 계정이 없다."""
+
+    status_code = 403
+    code = "IAP_MEMBER_REQUIRED"
+
+
 class IapNotConfigured(IapError):
     """이 스토어의 키·번들 id 가 서버에 없다."""
 
@@ -69,7 +76,8 @@ class IapStoreUnavailable(IapError):
 
 
 class IapPurchaseAccountMismatch(IapError):
-    """Apple이 서명한 구매 회원과 지급을 요청한 회원이 다르다."""
+    """스토어가 기록한 구매 회원(애플 `appAccountToken`·구글 `obfuscatedExternalAccountId`)과
+    지급을 요청한 회원이 다르다."""
 
     status_code = 409
     code = "PURCHASE_ACCOUNT_MISMATCH"

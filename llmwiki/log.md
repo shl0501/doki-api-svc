@@ -25,6 +25,11 @@ updated_at: "2026-10-29"
 ---
 # LLMWiki Maintenance Log
 
+## 2026-10-29 — Single Entry for Store Purchase Grants
+
+- [원문 근거](raw/2026-10-29-iap-single-entry.md)를 캡처하고 [ADR-0031](decisions/ADR-0031-store-in-app-purchase.md)·[Credit Commerce](domains/credit-commerce.md)에 합성했다. 두 스토어의 지급 입구 규칙(정회원·구매 회원 일치·이미 지급한 거래가 스위치보다 먼저)을 `iap/purchase.py` 하나로 모았다.
+- 검증하지 못한 것: 실제 Play 응답에 `obfuscatedExternalAccountId` 가 AND 가 실은 값 그대로 오는지(문서 근거), 실기기 복구 흐름.
+
 ## 2026-10-29 — Stage Challenge Credit Is Not Refunded
 
 - 사용자 결정을 [raw source](raw/2026-10-29-stage-challenge-no-refund.md)에 기록하고 [Credit Commerce Domain](domains/credit-commerce.md) 「Call Credit」 절의 「플레이하지 못한 판 환불」을 「도전 값은 돌려주지 않는다」로 바꿨다. `call_billing.refund_unplayed_calls` 와 통화 시작의 호출을 걷어 냈다.

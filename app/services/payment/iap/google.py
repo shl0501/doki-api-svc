@@ -51,6 +51,15 @@ PENDING = 2
 PURCHASE_TYPE_TEST = 0
 
 
+def account_id_for(member_id: int) -> str:
+    """AND 가 결제창에 싣는 `obfuscatedAccountId`(`PlayBillingManager.kt`)와 같은 값.
+
+    회원 id 를 그대로 보내지 않고 해시한다. Play 조회 응답의 `obfuscatedExternalAccountId`
+    로 돌아오므로 지급을 요청한 회원과 대조한다. 인증 수단으로 쓰지 않는다.
+    """
+    return hashlib.sha256(f"doki-member:{member_id}".encode()).hexdigest()
+
+
 def load_service_account_info(encoded: str) -> dict[str, Any]:
     """`GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` 은 키 JSON 파일의 base64 한 줄이다."""
     try:

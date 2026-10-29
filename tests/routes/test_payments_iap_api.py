@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -702,3 +703,60 @@ async def test_apple_transaction_without_consumable_type_is_refused(client, db, 
                                  json={"signed_transaction": "missing-type"}, headers=_auth(1))
     assert response.status_code == 400
     assert response.json()["detail"]["code"] == "INVALID_PURCHASE"
+
+
+# ── 지급 입구 규칙은 두 스토어가 같다 (2026-10-29, 구조 점검 F03 ①②③) ──────────
+
+
+def _android_account(member_id: int) -> str:
+    """AND 가 `setObfuscatedAccountId` 에 싣는 값(`PlayBillingManager.kt`)과 같은 식."""
+    return hashlib.sha256(f"doki-member:{member_id}".encode()).hexdigest()
+
+
+async def test_google_purchase_signed_for_another_member_is_kept_for_the_owner(client, db, google):
+    """A 가 산 뒤 응답을 잃고 B 로 로그인하면, 복구가 보낸 그 구매를 B 에게 주지 않는다."""
+    await _seed(db, mids=(1, 2))
+    google.purchases[(AND_110, "tok-a")] = {
+        **_google_purchase(),
+        "obfuscatedExternalAccountId": _android_account(1),
+    }
+    body = {"product_id": AND_110, "purchase_token": "tok-a"}
+
+    wrong = await client.post("/api/v1/payments/iap/google", json=body, headers=_auth(2))
+    owner = await client.post("/api/v1/payments/iap/google", json=body, headers=_auth(1))
+
+    assert (wrong.status_code, wrong.json()["detail"]["code"]) == (409, "PURCHASE_ACCOUNT_MISMATCH")
+    assert owner.json() == {"status": "granted", "credits_granted": 110, "balance": 110}
+    assert (await get_balance(db, 2))[0] == 0
+
+
+async def test_google_guest_cannot_receive_credits(client, db, google):
+    db.add(Member(id=1, status="guest"))
+    db.add(CreditPackage(id=5, paid_credit=100, bonus_credit=10, price=1000))
+    await db.commit()
+    google.purchases[(AND_110, "tok-guest")] = _google_purchase()
+
+    response = await client.post(
+        "/api/v1/payments/iap/google",
+        json={"product_id": AND_110, "purchase_token": "tok-guest"},
+        headers=_auth(1),
+    )
+
+    assert (response.status_code, response.json()["detail"]["code"]) == (403, "IAP_MEMBER_REQUIRED")
+    assert google.calls == []
+    assert (await get_balance(db, 1))[0] == 0
+
+
+async def test_google_already_granted_token_can_be_consumed_after_sales_stop(client, db, google):
+    """판매를 멈춰도 이미 지급한 토큰은 200 이어야 앱이 소비한다 — 못 하면 3일 뒤 자동 환불."""
+    await _seed(db)
+    google.purchases[(AND_110, "tok-1")] = _google_purchase()
+    body = {"product_id": AND_110, "purchase_token": "tok-1"}
+    first = await client.post("/api/v1/payments/iap/google", json=body, headers=_auth(1))
+    assert first.status_code == 200
+    await set_app_setting(db, "payment.iap_enabled", "false")
+
+    replay = await client.post("/api/v1/payments/iap/google", json=body, headers=_auth(1))
+
+    assert replay.json() == {"status": "already_granted", "credits_granted": 110, "balance": 110}
+

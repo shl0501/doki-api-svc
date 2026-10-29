@@ -5,7 +5,8 @@
     POST /payments/iap/apple/notifications   App Store Server Notifications V2 → 환불 회수
     POST /payments/iap/google/rtdn           Play RTDN(Pub/Sub push) → 환불 회수
 
-지급 두 라우트는 회원 인증과 판매 스위치(`payment.iap_enabled`)를 본다. 결제 전
+지급 두 라우트의 입구 규칙(정회원·스토어가 기록한 구매 회원과 일치·이미 지급한 거래는
+판매 스위치(`payment.iap_enabled`)보다 먼저)은 `services/payment/iap/purchase.py` 하나에 있다. 결제 전
 본인인증(`PAYMENT_ADULT_REQUIRED`)은 보지 않는다 — 스토어 계정·연령 등급이 맡고,
 앱에는 성인 콘텐츠가 없다.
 
@@ -23,7 +24,6 @@ import asyncio
 import hmac
 import logging
 from functools import lru_cache
-from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -42,33 +42,27 @@ from app.services.payment.iap import (
     PROVIDER_APPLE,
     PROVIDER_GOOGLE,
     IapError,
-    IapInvalidPurchase,
     IapNotConfigured,
-    IapPurchaseRevoked,
-    IapUnknownProduct,
-    grant_store_purchase,
     revoke_store_purchase,
 )
-from app.models.member.member import Member
 from app.services import app_settings
-from app.services.payment.iap.errors import IapPurchaseAccountMismatch
 from app.services.payment.iap.apple import (
-    CONSUMABLE,
     REVOKING_NOTIFICATION_TYPES,
     AppleVerifier,
     account_token_for,
 )
-from app.services.payment.iap.catalog import PLATFORM_ANDROID, ensure_enabled, package_for_product
+from app.services.payment.iap.purchase import (
+    accept_apple_purchase,
+    accept_google_purchase,
+    require_purchasing_member,
+)
 from app.services.payment.iap.google import (
     GooglePlayClient,
     parse_rtdn,
-    purchase_from_response,
-    remember_rejection,
-    remembered_rejection,
     token_source_for,
     voided_purchase,
 )
-from app.services.payment.iap.grant import existing_grant, google_token_key
+from app.services.payment.iap.grant import google_token_key
 
 logger = logging.getLogger(__name__)
 
@@ -117,16 +111,14 @@ def get_google_play_client() -> GooglePlayClient:
     )
 
 
-async def require_apple_member(
+async def require_iap_member(
     db: AsyncSession = Depends(get_db),
     member_id: int = Depends(get_required_member_id),
 ) -> int:
-    member = await db.get(Member, member_id)
-    if member is None or member.status != "active":
-        raise HTTPException(
-            status_code=403,
-            detail={"code": "IAP_MEMBER_REQUIRED", "message": "회원 로그인 후 구매해 주세요."},
-        )
+    try:
+        await require_purchasing_member(db, member_id)
+    except IapError as exc:
+        raise _http_error(exc) from exc
     return member_id
 
 
@@ -134,7 +126,7 @@ async def require_apple_member(
 async def apple_status(
     response: Response,
     db: AsyncSession = Depends(get_db),
-    member_id: int = Depends(require_apple_member),
+    member_id: int = Depends(require_iap_member),
 ):
     """구매 전에 서버 검증 설정과 현재 회원의 appAccountToken을 확인한다."""
     response.headers["Cache-Control"] = "no-store"
@@ -149,40 +141,18 @@ async def apple_status(
 async def apple_purchase(
     body: AppleIapRequest,
     db: AsyncSession = Depends(get_db),
-    member_id: int = Depends(require_apple_member),
+    member_id: int = Depends(get_required_member_id),
     verifier: AppleVerifier = Depends(get_apple_verifier),
 ):
-    """앱이 `Transaction.finish()` **전에** 부른다. 성공 응답(200)을 받으면 finish 한다."""
+    """앱이 `Transaction.finish()` **전에** 부른다. 성공 응답(200)을 받으면 finish 한다.
+
+    입구 규칙(정회원·계정 일치·이미 지급한 거래 먼저·판매 스위치)은
+    `services/payment/iap/purchase.py` 하나가 두 스토어에 똑같이 건다.
+    """
     try:
-        # 서명 검증은 CPU 작업이다. 이벤트 루프를 막지 않게 스레드로 보낸다.
-        transaction = await asyncio.to_thread(
-            verifier.verify_transaction, body.signed_transaction
+        result = await accept_apple_purchase(
+            db, verifier, member_id=member_id, signed_transaction=body.signed_transaction
         )
-        if transaction.transaction_type != CONSUMABLE:
-            raise IapInvalidPurchase("소모성 상품이 아닙니다.")
-        if transaction.revoked:
-            raise IapPurchaseRevoked("환불되었거나 취소된 구매입니다.")
-        # 새 빌드는 appAccountToken을 보낸다. 기존 미완료 거래에는 토큰이 없어 호환을 유지한다.
-        signed_account = transaction.purchase.raw.get("appAccountToken")
-        if signed_account is not None:
-            try:
-                matches = UUID(str(signed_account)) == account_token_for(member_id)
-            except ValueError:
-                matches = False
-            if not matches:
-                raise IapPurchaseAccountMismatch("구매한 계정으로 로그인해 주세요.")
-        # 지급 직후 응답을 잃은 거래는 판매 중지 뒤에도 finish할 수 있다.
-        result = await existing_grant(
-            db,
-            provider=PROVIDER_APPLE,
-            transaction_key=transaction.purchase.transaction_key,
-            member_id=member_id,
-        )
-        if result is None:
-            await ensure_enabled(db)
-            result = await grant_store_purchase(
-                db, member_id=member_id, purchase=transaction.purchase
-            )
     except IapError as exc:
         raise _http_error(exc) from exc
     return IapGrantResponse(
@@ -203,35 +173,18 @@ async def google_purchase(
 
     앱이 다시 보내도 결과가 바뀌지 않는 거절(400 `INVALID_PURCHASE`·`UNKNOWN_PRODUCT`,
     409 `PURCHASE_REVOKED`·`PURCHASE_ALREADY_USED`)과 나중에 다시 보내야 하는 실패
-    (409 `PURCHASE_PENDING`, 502, 503)를 코드로 가른다. 영구 거절은 10분 동안 기억해
-    같은 토큰으로 Play API 를 다시 부르지 않는다.
+    (409 `PURCHASE_PENDING`, 502, 503)를 코드로 가른다. 403 `IAP_MEMBER_REQUIRED`·
+    409 `PURCHASE_ACCOUNT_MISMATCH` 는 회원에 따른 거절이라 다른 회원으로 로그인하면
+    지급될 수 있다 — 앱은 소비하지 않고 둔다.
     """
     try:
-        await ensure_enabled(db)
-        token_key = google_token_key(body.purchase_token)
-        # 이미 지급한 토큰은 구글에 다시 묻지 않는다(앱은 소비 전까지 같은 토큰을 보낸다).
-        result = await existing_grant(
-            db, provider=PROVIDER_GOOGLE, transaction_key=token_key, member_id=member_id
+        result = await accept_google_purchase(
+            db,
+            client,
+            member_id=member_id,
+            product_id=body.product_id,
+            purchase_token=body.purchase_token,
         )
-        if result is None:
-            # 모르는 상품이면 구글에 묻기 전에 끊는다.
-            if await package_for_product(db, PLATFORM_ANDROID, body.product_id) is None:
-                raise IapUnknownProduct("판매하지 않는 상품입니다.")
-            rejected = remembered_rejection(token_key)
-            if rejected is not None:
-                raise rejected
-            await db.commit()  # 외부 호출 동안 트랜잭션을 잡고 있지 않는다.
-            try:
-                response = await client.get_product_purchase(
-                    body.product_id, body.purchase_token
-                )
-                purchase = purchase_from_response(
-                    product_id=body.product_id, purchase_token=body.purchase_token, body=response
-                )
-            except IapError as exc:
-                remember_rejection(token_key, exc)
-                raise
-            result = await grant_store_purchase(db, member_id=member_id, purchase=purchase)
     except IapError as exc:
         raise _http_error(exc) from exc
     return IapGrantResponse(

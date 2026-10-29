@@ -23,6 +23,8 @@ source_refs:
     path: "llmwiki/raw/2026-10-07-store-in-app-purchase.md"
   - kind: "raw"
     path: "llmwiki/raw/2026-10-09-apple-iap-readiness.md"
+  - kind: "raw"
+    path: "llmwiki/raw/2026-10-29-iap-single-entry.md"
 related_docs:
   - "ADR-0021-portone-payment-integration.md"
   - "ADR-0022-credit-commerce.md"
@@ -30,7 +32,7 @@ related_docs:
   - "../domains/credit-commerce.md"
 verification: "corroborated"
 created_at: "2026-10-07"
-updated_at: "2026-10-09"
+updated_at: "2026-10-29"
 review_after: "2027-04-07"
 ---
 # Context
@@ -71,11 +73,17 @@ Apple 구매 패키지에 포함된 유상·보너스 크레딧은 App Review 3.
 Android는 기존 `credit.paid_expire_months`·`credit.bonus_expire_days`를 따른다.
 같은 거래의 재요청은 `already_granted`, 다른 회원의 재요청은 409 `PURCHASE_ALREADY_USED`다.
 
-**구매 전 서버와 회원을 확인한다.** `GET /payments/iap/apple/status`는 활성 회원만 사용할 수 있고
-`enabled`, `configured`, `app_account_token`을 반환한다. 새 iOS 앱은 이 UUID를 Apple 구매의
-`appAccountToken`에 싣는다. 검증된 서명의 토큰이 로그인 회원과 다르면 409
-`PURCHASE_ACCOUNT_MISMATCH`다. 토큰 없는 과거 거래는 기존 멱등 계약으로 처리한다.
-이미 지급된 Apple 거래는 판매 스위치가 내려가도 `already_granted`를 반환해 앱이 finish할 수 있다.
+**지급 입구 규칙은 두 스토어가 같고 `app/services/payment/iap/purchase.py` 하나에 있다.**
+순서는 정회원 → 스토어 확인 → 구매 회원 일치 → 이미 지급한 거래 → 판매 스위치 → 지급이다.
+
+- 정회원만 지급받는다. 게스트·탈퇴 회원은 403 `IAP_MEMBER_REQUIRED`다.
+  `GET /payments/iap/apple/status`도 같은 확인을 거쳐 `enabled`, `configured`, `app_account_token`을 반환한다.
+- 스토어가 기록한 구매 회원이 로그인 회원과 다르면 409 `PURCHASE_ACCOUNT_MISMATCH`다. 새 iOS 앱은
+  status 의 UUID를 Apple 구매의 `appAccountToken`에 싣는다. AND 는 `sha256("doki-member:{id}")`(소문자 hex)를
+  `obfuscatedAccountId`에 싣고, Play 조회 응답의 `obfuscatedExternalAccountId`로 돌아온다.
+  표시가 없는 거래(옛 빌드)는 통과시킨다. 계정 불일치는 회원에 따른 거절이라 토큰 단위 영구 거절 기억에 넣지 않는다.
+- 이미 지급한 거래는 판매 스위치가 내려가도 `already_granted`를 반환해 앱이 거래를 끝낼 수 있다
+  (애플 finish, 구글 consume — 구글은 3일 안에 확인되지 않으면 자동 환불한다).
 
 2026-10-09 기존 웹과 동일한 만료 결정이 Apple의 크레딧 만료 금지 규정과 충돌함을 확인했다.
 [추가 근거](../raw/2026-10-09-apple-iap-readiness.md)에 따라 Apple 신규 지급의 만료를 제거했다.
@@ -133,16 +141,33 @@ Android는 기존 `credit.paid_expire_months`·`credit.bonus_expire_days`를 따
 - 매핑이 살아 있으면 판매 꺼진(가격 0) 패키지라도 이미 결제된 거래는 지급한다.
 - 스토어 거래 행의 `order_no` 는 비워 둔다.
 - 회수 라우트는 판매 스위치가 꺼져 있어도 동작한다.
+- 지급 입구 규칙(정회원·구매 회원 일치·이미 지급한 거래가 스위치보다 먼저)은 두 스토어가
+  `iap/purchase.py` 하나를 지난다. 라우트에 스토어별 규칙을 두지 않는다(2026-10-29 항목).
 - 운영 서버는 샌드박스 거래를 지급하되 `store_environment` 를 남긴다.
 
 # Reconsider When
 
 - 구독 상품을 팔게 될 때(갱신·유예·업그레이드 처리가 필요하다).
 - 환불 누락이 실제로 생겨 App Store Server API·Voided Purchases API 대사가 필요해질 때.
-- Android가 `obfuscatedAccountId`를 싣게 되면 회원 일치를 검증에 더한다.
 
 # Related Code And Documents
 
 - `app/services/payment/iap/` — 애플 검증, 구글 조회, 지급·회수, 상품 매핑.
-- `app/api/routes/payments_iap.py` — 준비 상태·지급·회수 라우트.
+- `app/services/payment/iap/purchase.py` — 두 스토어의 지급 입구 규칙.
+- `app/api/routes/payments_iap.py` — 준비 상태·지급·회수 라우트(예외를 HTTP 로 바꾸기만 한다).
 - `alembic/versions/120_store_in_app_purchase.py` — 칸·설정·패키지 201~204.
+
+# Amendments
+
+## 2026-10-29 — 지급 입구 규칙을 두 스토어에 하나로 걸었다
+
+구조 점검(F03 ①②③)에서 구글 지급 라우트가 애플 라우트에 있던 세 장치를 갖지 않은 것을 찾았다.
+판매 스위치를 이미 지급했는지보다 먼저 봐서 응답을 잃은 토큰이 스위치를 내린 동안 503 이었고(소비
+못 하면 3일 뒤 자동 환불), 구매 회원을 대조하지 않아 다른 회원으로 로그인한 기기의 복구가 남의 구매를
+받았으며, 게스트에게 지급했다. 입구 규칙이 스토어마다 라우트에 따로 있어 애플 쪽만 고쳐졌기 때문이다
+([원문](../raw/2026-10-29-iap-single-entry.md)).
+
+- 입구 규칙을 `app/services/payment/iap/purchase.py` 로 옮기고 두 스토어가 같은 순서로 지난다.
+- 구글의 구매 회원 대조를 더했다(Reconsider When 의 조건이 채워졌다).
+- 회귀 테스트 `tests/routes/test_payments_iap_api.py` 끝의 세 건.
+
