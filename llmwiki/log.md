@@ -25,6 +25,12 @@ updated_at: "2026-10-27"
 ---
 # LLMWiki Maintenance Log
 
+## 2026-10-29 — Single Entry for Payment Preparation
+
+- [원문 근거](raw/2026-10-29-payment-prepare-single-entry.md)를 캡처하고 [ADR-0021](decisions/ADR-0021-portone-payment-integration.md)에 합성했다. 결제사 준비 호출은 준비 임대를 잡은 요청만 걸고, 준비 단계 전이는 `orders.transition()` 으로만 하며, worker 는 기한 지난 준비만 닫는다.
+- migration 156 과 `docs/schema.sql` 에 `prepare_available_at` 제거와 PREPARING 기한 부분 인덱스를 반영했다.
+- 검증하지 못한 것: 실제 포트원이 같은 paymentId 의 두 번째 사전등록에 무엇을 답하는지, prod 발생 여부.
+
 ## 2026-10-27 — Attempt Fence for Unacknowledged Dispatch
 
 - [ADR-0020](decisions/ADR-0020-conversation-progression-ownership.md)에 Attempt Fence 절을 더했다. `accepted`를 못 받은 시도는 요청 안과 정기 확인에서 Chat fence로 확정하고 기존 종단 반영 경로로 묶는다.

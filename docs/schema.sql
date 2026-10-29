@@ -1112,3 +1112,8 @@ CREATE INDEX ix_morning_call_occurrence_schedule_id ON morning_call_occurrence (
 CREATE INDEX ix_outbox_event_type_due ON outbox_event (event_type, status, available_at, id);
 
 CREATE INDEX ix_outbox_event_type_lease ON outbox_event (event_type, status, locked_until, id);
+
+-- Payment preparation has a single entry: the request path (migration 156).
+ALTER TABLE payment DROP COLUMN prepare_available_at;
+DROP INDEX ix_payment_prepare_due;
+CREATE INDEX ix_payment_preparing_expiry ON payment (expires_at, id) WHERE status = 'PREPARING';

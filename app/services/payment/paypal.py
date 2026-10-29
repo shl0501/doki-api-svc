@@ -26,17 +26,15 @@ from __future__ import annotations
 
 import logging
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Any
 from urllib.parse import quote
 
 import httpx
-from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import Settings, get_settings
+from app.config import Settings
 from app.models.credit.credit_package import CreditPackage
 from app.models.credit.payment import (
     PAYMENT_FAILED,
@@ -52,8 +50,15 @@ from app.services.payment.complete import (
     confirm_paid,
     request_compensating_cancel,
 )
-from app.services.payment.orders import create_order, get_order, transition
-from app.services.payment.prepare import PaymentPrepareConflict
+from app.services.payment.orders import get_order, transition
+from app.services.payment.prepare import (
+    PaymentPrepareConflict,
+    claim_prepare_lease,
+    create_prepare_order,
+    finish_prepare_lease,
+    require_ready,
+    reuse_ready,
+)
 from app.services.payment.region import MINOR_UNIT_EXPONENT
 
 logger = logging.getLogger(__name__)
@@ -262,40 +267,22 @@ async def prepare_paypal_payment(
 ) -> Payment:
     """주문 행을 남기고 PayPal 주문을 만든 뒤 READY 를 낸다.
 
-    `prepare_available_at` 을 비워 둔다 — 포트원 사전등록 재시도 worker 가 이 행을
-    집어 가지 않게 한다(PayPal 주문은 다시 만들 때 같은 `PayPal-Request-Id` 로 멱등이다).
+    포트원 준비와 같은 입구 규칙이다(`prepare.py`): 준비 임대를 잡은 요청만 PayPal 주문을
+    만들고, 결과는 임대가 자기 것일 때만 조건부 전이로 적는다. PayPal 주문은 다시 만들
+    때 같은 `PayPal-Request-Id` 로 멱등이다. READY 가 아닌 주문은 반환하지 않는다.
     """
     now = now or datetime.now(timezone.utc)
-    payment = await db.scalar(
-        select(Payment).where(
-            Payment.member_id == member_id, Payment.idempotency_key == idempotency_key
-        )
+    payment = await create_prepare_order(
+        db,
+        member_id=member_id,
+        package=package,
+        idempotency_key=idempotency_key,
+        now=now,
+        amount=amount,
+        currency=currency,
+        goods_name=goods_name,
+        provider=PROVIDER_PAYPAL,
     )
-    if payment is None:
-        try:
-            payment = await create_order(
-                db,
-                member_id=member_id,
-                package=package,
-                status=PAYMENT_PREPARING,
-                idempotency_key=idempotency_key,
-                amount=amount,
-                currency=currency,
-                goods_name=goods_name,
-                expires_at=now + timedelta(minutes=get_settings().payment_prepare_ttl_minutes),
-            )
-            payment.provider = PROVIDER_PAYPAL
-            await db.commit()
-        except IntegrityError:
-            await db.rollback()
-            payment = await db.scalar(
-                select(Payment).where(
-                    Payment.member_id == member_id,
-                    Payment.idempotency_key == idempotency_key,
-                )
-            )
-            if payment is None:
-                raise
     if (
         payment.provider != PROVIDER_PAYPAL
         or payment.credit_package_id != package.id
@@ -303,13 +290,11 @@ async def prepare_paypal_payment(
         or int(payment.amount or 0) != int(amount)
     ):
         raise PaymentPrepareConflict("결제 조건이 바뀌었습니다. 새로 요청해 주세요.")
-    if payment.status == PAYMENT_READY and payment.provider_payment_id:
-        return payment
-    if payment.status != PAYMENT_PREPARING:
-        raise PaymentPrepareConflict("이미 종료된 결제 준비 요청입니다. 새로 요청해 주세요.")
+    if payment.status == PAYMENT_READY:
+        return await reuse_ready(db, payment, now=now)
 
+    token = await claim_prepare_lease(db, payment, now=now)
     order_no = payment.order_no or ""
-    await db.commit()
     try:
         created = await client.create_order(
             order_no=order_no,
@@ -318,23 +303,39 @@ async def prepare_paypal_payment(
             description=goods_name,
         )
     except PayPalApiError as exc:
-        locked = await get_order(db, order_no, lock=True)
-        if locked is not None and locked.status == PAYMENT_PREPARING:
-            locked.status = PAYMENT_PREPARE_FAILED
-            locked.prepare_last_error_code = (exc.issue or exc.name or "PAYPAL")[:64]
+        await finish_prepare_lease(
+            db,
+            order_no=order_no,
+            token=token,
+            to=PAYMENT_PREPARE_FAILED,
+            prepare_last_error_code=(exc.issue or exc.name or "PAYPAL")[:64],
+        )
+        await db.commit()
+        raise
+    except PayPalError as exc:
+        # 통신 실패·설정 없음: 만들어졌는지 모른다. 같은 키 재요청이 다시 건다.
+        await finish_prepare_lease(
+            db,
+            order_no=order_no,
+            token=token,
+            to=PAYMENT_PREPARING,
+            prepare_last_error_code=type(exc).__name__[:64],
+        )
         await db.commit()
         raise
 
-    paypal_order_id = str(created.get("id") or "")
-    locked = await get_order(db, order_no, lock=True)
-    if locked is None:
-        raise PaymentPrepareConflict("주문을 찾을 수 없습니다.")
-    if locked.status == PAYMENT_PREPARING:
-        locked.status = PAYMENT_READY
-        locked.provider_payment_id = paypal_order_id
-        locked.prepare_attempt_count += 1
+    ready = await finish_prepare_lease(
+        db,
+        order_no=order_no,
+        token=token,
+        to=PAYMENT_READY,
+        provider_payment_id=str(created.get("id") or ""),
+        prepare_last_error_code=None,
+    )
     await db.commit()
-    return locked
+    if ready is None:
+        return await require_ready(db, order_no=order_no)
+    return ready
 
 
 # ── 확정 ─────────────────────────────────────────────────────────

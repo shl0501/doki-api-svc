@@ -294,20 +294,25 @@ async def test_prepare_idempotency_key_reuses_the_same_ready_order(client, db, s
     assert [call[0] for call in stub.calls].count("pre_register") == 1
 
 
-async def test_prepare_transport_failure_leaves_recoverable_order(client, db, stub):
+async def test_prepare_transport_failure_is_recovered_by_the_same_key(client, db, stub):
     await _seed(db)
+    headers = {**_auth(1), "Idempotency-Key": "retry-me"}
     stub.pre_register_error = PortOneTransportError("timeout")
     response = await client.post(
-        "/api/v1/payments/prepare",
-        json={"credit_package_id": 1},
-        headers={**_auth(1), "Idempotency-Key": "retry-me"},
+        "/api/v1/payments/prepare", json={"credit_package_id": 1}, headers=headers
     )
     assert response.status_code == 502
     payment = await db.scalar(
         select(Payment).where(Payment.idempotency_key == "retry-me")
     )
     assert payment.status == PAYMENT_PREPARING
-    assert payment.prepare_available_at is not None
+
+    stub.pre_register_error = None
+    retried = await client.post(
+        "/api/v1/payments/prepare", json={"credit_package_id": 1}, headers=headers
+    )
+    assert retried.status_code == 200, retried.text
+    assert retried.json()["payment_id"] == payment.order_no
 
 
 async def test_prepare_fails_loudly_when_pre_register_fails(client, db, stub):

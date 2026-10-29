@@ -378,7 +378,7 @@ class Settings(BaseSettings):
     # **기본값은 꺼짐이다.** 이 페이지는 게스트 로그인으로 아무나 주문을 만들 수
     # 있으므로, 심사 기간에만 켜고 끝나면 다시 끈다.
     portone_checkout_demo_enabled: bool = False
-    # PREPARING 주문 복구와 결제 메일 outbox를 소비하는 전용 경량 worker.
+    # 기한 지난 결제 준비를 닫고 결제 outbox(메일·보상 취소)를 소비하는 전용 경량 worker.
     # 여러 프로세스에서 켜져도 DB lease와 SKIP LOCKED로 한 건은 하나만 잡는다.
     payment_worker_enabled: bool = True
     payment_worker_poll_seconds: float = Field(default=1.0, gt=0, allow_inf_nan=False)
@@ -389,6 +389,10 @@ class Settings(BaseSettings):
     payment_worker_backoff_max_seconds: int = Field(default=3600, ge=1)
     # 준비된 주문이 결제 없이 살아 있는 시간.
     payment_prepare_ttl_minutes: int = Field(default=30, ge=1)
+    # 결제사 준비 호출(포트원 사전등록·PayPal 주문 생성)을 건 요청이 잡는 임대 시간.
+    # 같은 주문의 다른 요청은 이 동안 호출하지 않는다. 호출 제한 시간보다 길어야 한다
+    # (PayPal 은 토큰 발급 + 주문 생성 두 번).
+    payment_prepare_lease_seconds: int = Field(default=120, ge=1)
     # API 안에서 시작하지 않는다. python -m app.morning_call_worker 전용 프로세스.
     morning_call_poll_seconds: float = Field(default=1.0, gt=0, allow_inf_nan=False)
     morning_call_batch_size: int = Field(default=500, ge=1, le=1000)
@@ -785,6 +789,13 @@ class Settings(BaseSettings):
             raise ValueError(
                 "PAYMENT_WORKER_BACKOFF_BASE_SECONDS must not exceed "
                 "PAYMENT_WORKER_BACKOFF_MAX_SECONDS"
+            )
+        if self.payment_prepare_lease_seconds <= max(
+            self.portone_timeout_seconds, 2 * self.paypal_timeout_seconds
+        ):
+            raise ValueError(
+                "PAYMENT_PREPARE_LEASE_SECONDS must exceed PORTONE_TIMEOUT_SECONDS "
+                "and 2 x PAYPAL_TIMEOUT_SECONDS"
             )
         email_worst_case = self.payment_email_max_attempts * (
             self.payment_email_connect_timeout_seconds

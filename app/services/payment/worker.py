@@ -1,4 +1,7 @@
-"""결제 사전등록 복구와 결제 outbox(영수증 메일·보상 취소)를 소비하는 lease worker."""
+"""기한 지난 결제 준비를 닫고 결제 outbox(영수증 메일·보상 취소)를 소비하는 lease worker.
+
+결제사 준비 호출(사전등록)은 걸지 않는다 — 그 입구는 요청 경로 하나다(`prepare.py`).
+"""
 
 from __future__ import annotations
 
@@ -13,15 +16,12 @@ from uuid import UUID, uuid4
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.services.payment.orders import CURRENCY_KRW, PROVIDER_PORTONE, transition
+from app.services.payment.orders import PROVIDER_PORTONE, transition
 from app.config import Settings, get_settings
 from app.models.credit.payment import (
     PAYMENT_CANCEL_REQUESTED,
     PAYMENT_CANCELLED,
-    PAYMENT_EXPIRED,
-    PAYMENT_PREPARE_FAILED,
     PAYMENT_PREPARING,
-    PAYMENT_READY,
     Payment,
 )
 from app.models.outbox_event import (
@@ -34,8 +34,9 @@ from app.models.outbox_event import (
 from app.services.payment.email import PaymentEmailSender
 from app.services.payment.outbox import PAYMENT_COMPENSATING_CANCEL, PAYMENT_RECEIPT_EMAIL
 from app.services.payment.paypal import PROVIDER_PAYPAL, PayPalClient
+from app.services.payment.prepare import expire_prepare
 from app.services.payment.portone.client import PortOneClient
-from app.services.payment.portone.errors import PortOneApiError, PortOneTransportError
+from app.services.payment.portone.errors import PortOneApiError
 
 logger = logging.getLogger(__name__)
 
@@ -48,27 +49,11 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def _utc(value: datetime) -> datetime:
-    if value.tzinfo is None:
-        return value.replace(tzinfo=timezone.utc)
-    return value.astimezone(timezone.utc)
-
-
 def _backoff(attempt: int) -> timedelta:
     settings = get_settings()
     # 지수는 8 에서 멈춘다 — 시도 횟수가 커져도 곱이 끝없이 자라지 않게 한다.
     grown = settings.payment_worker_backoff_base_seconds * (2 ** min(max(attempt - 1, 0), 8))
     return timedelta(seconds=min(settings.payment_worker_backoff_max_seconds, grown))
-
-
-@dataclass(frozen=True)
-class PrepareClaim:
-    payment_id: int
-    order_no: str
-    amount: int
-    currency: str
-    token: UUID
-    attempt: int
 
 
 @dataclass(frozen=True)
@@ -80,69 +65,28 @@ class OutboxClaim:
     attempt: int
 
 
-async def claim_prepare(
-    db: AsyncSession, *, now: datetime, lease_seconds: int
-) -> PrepareClaim | None:
-    row = await db.scalar(
-        select(Payment)
+async def expire_stale_prepare(db: AsyncSession, *, now: datetime) -> bool:
+    """아무도 다시 부르지 않은 채 기한이 지난 준비 주문 하나를 `EXPIRED` 로 닫는다.
+
+    결제창 값을 받은 적 없는 PREPARING 만 본다. 닫는 전이는 요청 경로와 같은
+    `expire_prepare` 하나다(임대가 살아 있으면 닫지 않는다).
+    """
+    order_no = await db.scalar(
+        select(Payment.order_no)
         .where(
             Payment.status == PAYMENT_PREPARING,
-            Payment.prepare_available_at.is_not(None),
-            Payment.prepare_available_at <= now,
+            Payment.expires_at <= now,
             or_(Payment.prepare_claim_until.is_(None), Payment.prepare_claim_until <= now),
         )
-        .order_by(Payment.prepare_available_at, Payment.id)
-        .with_for_update(skip_locked=True)
+        .order_by(Payment.expires_at, Payment.id)
         .limit(1)
     )
-    if row is None:
+    if order_no is None:
         await db.commit()
-        return None
-    if row.expires_at is not None and _utc(row.expires_at) <= _utc(now):
-        row.status = PAYMENT_EXPIRED
-        row.prepare_available_at = None
-        await db.commit()
-        return None
-    token = uuid4()
-    row.prepare_claim_token = token
-    row.prepare_claim_until = now + timedelta(seconds=lease_seconds)
-    row.prepare_attempt_count += 1
-    claim = PrepareClaim(
-        payment_id=row.id,
-        order_no=row.order_no or "",
-        amount=int(row.amount or 0),
-        currency=row.currency or CURRENCY_KRW,
-        token=token,
-        attempt=row.prepare_attempt_count,
-    )
+        return False
+    expired = await expire_prepare(db, order_no=order_no, now=now)
     await db.commit()
-    return claim
-
-
-async def finish_prepare(
-    db: AsyncSession,
-    claim: PrepareClaim,
-    *,
-    status: str,
-    error_code: str | None = None,
-    retry_at: datetime | None = None,
-) -> None:
-    row = await db.scalar(
-        select(Payment)
-        .where(Payment.id == claim.payment_id, Payment.prepare_claim_token == claim.token)
-        .with_for_update()
-    )
-    if row is None:
-        await db.commit()
-        return
-    row.status = status
-    row.prepare_last_error_code = error_code
-    row.prepare_available_at = retry_at
-    row.prepare_claim_token = None
-    row.prepare_claim_until = None
-    if status == PAYMENT_READY:
-        row.portone_pre_registered_at = _now()
-    await db.commit()
+    return expired is not None
 
 
 async def claim_outbox(
@@ -305,14 +249,8 @@ class PaymentWorker:
 
     async def run_once(self) -> bool:
         async with self._sessions() as db:
-            claim = await claim_prepare(
-                db,
-                now=_now(),
-                lease_seconds=self._settings.payment_worker_lease_seconds,
-            )
-        if claim is not None:
-            await self._process_prepare(claim)
-            return True
+            if await expire_stale_prepare(db, now=_now()):
+                return True
         async with self._sessions() as db:
             event = await claim_outbox(
                 db,
@@ -324,34 +262,6 @@ class PaymentWorker:
             return False
         await self._process_outbox(event)
         return True
-
-    async def _process_prepare(self, claim: PrepareClaim) -> None:
-        try:
-            await self._client.pre_register_payment(
-                payment_id=claim.order_no,
-                total_amount=claim.amount,
-                currency=claim.currency,
-            )
-        except PortOneTransportError:
-            async with self._sessions() as db:
-                await finish_prepare(
-                    db,
-                    claim,
-                    status=PAYMENT_PREPARING,
-                    error_code="TRANSPORT",
-                    retry_at=_now() + _backoff(claim.attempt),
-                )
-        except PortOneApiError as exc:
-            async with self._sessions() as db:
-                await finish_prepare(
-                    db,
-                    claim,
-                    status=PAYMENT_PREPARE_FAILED,
-                    error_code=exc.error_type[:64],
-                )
-        else:
-            async with self._sessions() as db:
-                await finish_prepare(db, claim, status=PAYMENT_READY)
 
     async def _process_outbox(self, claim: OutboxClaim) -> None:
         try:

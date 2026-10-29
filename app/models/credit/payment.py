@@ -15,6 +15,7 @@ from sqlalchemy import (
     Text,
     Uuid,
     func,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -76,8 +77,14 @@ class Payment(Base):
             "idempotency_key",
             unique=True,
         ),
-        # 준비 복구 worker가 전체 payment 표를 훑지 않고 due row만 찾는다.
-        Index("ix_payment_prepare_due", "prepare_available_at", "id"),
+        # worker 가 전체 payment 표를 훑지 않고 기한 지난 준비 주문만 찾는다.
+        Index(
+            "ix_payment_preparing_expiry",
+            "expires_at",
+            "id",
+            postgresql_where=text("status = 'PREPARING'"),
+            sqlite_where=text("status = 'PREPARING'"),
+        ),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
@@ -106,12 +113,12 @@ class Payment(Base):
     #: 결제창을 새로 열 수 있는 기한. 지난 주문은 새 paymentId로 다시 준비한다.
     expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
 
-    #: PortOne 사전등록은 외부 HTTP라 DB와 원자적으로 묶을 수 없다. 아래 필드는
-    #: PREPARING 행을 durable job으로 삼아 장애 뒤에도 다시 조회·시도하게 한다.
+    #: 결제사 준비 호출은 외부 HTTP라 DB와 원자적으로 묶을 수 없다. 아래 필드는 그 호출을
+    #: 건 요청의 임대(`prepare_claim_*`)와 시도 기록이다. 다시 거는 것은 같은 멱등 키의
+    #: 재요청이다(`app/services/payment/prepare.py`).
     prepare_attempt_count: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default="0"
     )
-    prepare_available_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     prepare_claim_token: Mapped[Optional[UUID]] = mapped_column(Uuid(as_uuid=True))
     prepare_claim_until: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     prepare_last_error_code: Mapped[Optional[str]] = mapped_column(String(64))

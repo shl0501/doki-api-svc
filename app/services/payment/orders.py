@@ -28,7 +28,7 @@ from datetime import datetime
 from typing import Any
 from uuid import uuid4
 
-from sqlalchemy import select, update
+from sqlalchemy import ColumnElement, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.credit.credit_package import CreditPackage
@@ -135,11 +135,13 @@ async def transition(
     order_no: str,
     to: str,
     from_statuses: Sequence[str],
+    where: Sequence[ColumnElement[bool]] = (),
     **values: Any,
 ) -> Payment | None:
     """상태 전이를 **조건부 UPDATE 한 문장**으로 한다(compare-and-set).
 
-    `status IN from_statuses` 인 행만 `to` 로 바꾼다. 바뀐 행이 하나면 이긴 것이고
+    `status IN from_statuses` 인 행만 `to` 로 바꾼다. `where` 는 상태와 함께 대조할
+    조건이다(준비 임대 표시·기한 등). 바뀐 행이 하나면 이긴 것이고
     DB 값으로 다시 읽은 `Payment` 를 낸다. 0 이면 다른 경로(웹훅·확정·취소)가 먼저
     옮긴 것이라 `None` 을 낸다 — 호출자는 그때 **아무것도 적립·취소하지 않는다**.
 
@@ -151,7 +153,11 @@ async def transition(
         raise ValueError("from_statuses must not be empty")
     result = await db.execute(
         update(Payment)
-        .where(Payment.order_no == order_no, Payment.status.in_(list(from_statuses)))
+        .where(
+            Payment.order_no == order_no,
+            Payment.status.in_(list(from_statuses)),
+            *where,
+        )
         .values(status=to, **values)
         .execution_options(synchronize_session=False)
     )
