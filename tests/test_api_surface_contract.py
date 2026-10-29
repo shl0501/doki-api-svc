@@ -13,6 +13,7 @@ LEGACY_METHODS_BY_PATH = {
     "/api/v1/characters": {"GET"},
     "/api/v1/characters/search": {"GET"},
     "/api/v1/characters/categories": {"GET"},
+    "/api/v1/home/banners": {"GET"},
     "/api/v1/characters/{character_id}": {"GET"},
     "/api/v1/characters/{character_id}/actions": {"GET"},
     "/api/v1/characters/{character_id}/call-clips": {"GET"},

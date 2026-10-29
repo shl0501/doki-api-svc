@@ -243,6 +243,20 @@ def _attendance_rewards(raw: str) -> tuple[int, ...]:
     return tuple(value)
 
 
+# ---- 안드로이드 홈 탭(2026-10-29, 마이그레이션 158). 서버는 스위치를 읽지 않는다 — 앱이 읽는다.
+ANDROID_HOME_ENABLED = AppSetting(
+    "android.home_enabled",
+    _flag,
+    is_public=True,
+    description="안드로이드 첫 탭을 홈(배너·캐릭터 소개)으로 바꾼다. false 면 지금처럼 탐색이 첫 탭",
+)
+HOME_NEW_CHARACTER_IDS = AppSetting(
+    "home.new_character_ids",
+    _id_set,
+    is_public=False,
+    description="홈 캐릭터 소개에서 NEW 딱지를 달 캐릭터 id(쉼표 구분). 비우면 딱지 없음",
+)
+
 # ---- MY 탭 출석 보상(2026-10-21, 마이그레이션 147). `services.credit.attendance`.
 ATTENDANCE_ENABLED = AppSetting(
     "promo.attendance.enabled",
@@ -653,6 +667,8 @@ ALL_SETTINGS: tuple[AppSetting, ...] = (
     ANDROID_ADULT_CONTENT_ENABLED,
     ANDROID_ALL_CHARACTERS_ENABLED,
     ANDROID_IDENTITY_VERIFICATION,
+    ANDROID_HOME_ENABLED,
+    HOME_NEW_CHARACTER_IDS,
     ATTENDANCE_ENABLED,
     ATTENDANCE_REWARDS,
     FEEDBACK_ENABLED,

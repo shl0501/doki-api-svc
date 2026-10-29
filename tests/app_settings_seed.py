@@ -20,6 +20,8 @@ TEST_VALUES: dict[str, str] = {
     "stage.min_clips": "10",
     "photo.cooldown_turns": "0",
     "character.hidden_ids": "",
+    "android.home_enabled": "false",
+    "home.new_character_ids": "",
     "credit.bonus_expire_days": "0",
     "credit.paid_expire_months": "12",
     "payment.self_cancel_days": "7",

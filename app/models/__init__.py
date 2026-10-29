@@ -131,3 +131,4 @@ from app.models.chatting.call_finalization_intent import CallFinalizationIntent
 from app.models.chatting.chat_run_event_receipt import ChatRunEventReceipt
 
 from app.models.chatting.chat_run_control_projection import ChatRunControlProjection
+from app.models.home.home_banner import HomeBanner

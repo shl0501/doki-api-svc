@@ -18,6 +18,7 @@ from app.api.routes import (
     follows,
     gallery,
     health,
+    home,
     internal_chat_stream,
     likes,
     members,
@@ -51,6 +52,7 @@ api_router.include_router(terms.router)
 api_router.include_router(system.router)
 api_router.include_router(push.router)
 api_router.include_router(morning_call.router)
+api_router.include_router(home.router)
 api_router.include_router(identity.router)
 api_router.include_router(identity_app.router)
 # PG 심사용 결제 페이지. 라우터는 늘 달아 두고, 꺼져 있으면 핸들러가 404 를 낸다.

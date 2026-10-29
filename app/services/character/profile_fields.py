@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.character.character_profile_card import CharacterProfileCard
 from app.models.member.content_locale import DEFAULT_CONTENT_LOCALE
 
-PUBLIC_FIELDS = ("name", "job", "description", "hobby", "likes", "tmi")
+PUBLIC_FIELDS = ("name", "tagline", "job", "description", "hobby", "likes", "tmi")
 
 
 async def localized_profile_fields(

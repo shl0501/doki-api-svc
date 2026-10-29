@@ -16,6 +16,12 @@ class CharacterCard(BaseModel):
     # 성인 캐릭터를 이 회원이 아직 못 연다. 사진은 목록 축소본 그대로다(원본·영상은 원래 없다).
     locked: bool = False
     lock_reason: Optional[str] = None
+    #: 홈 캐릭터 소개 한 줄에 쓰는 칸(2026-10-29). 옛 앱은 모르는 칸이라 읽지 않는다.
+    tagline: Optional[str] = None
+    age: Optional[str] = None
+    job: Optional[str] = None
+    #: 사진 위 딱지 글자("NEW"). 운영 설정 `home.new_character_ids` 가 정한다.
+    badge: Optional[str] = None
 
     @classmethod
     def from_model(
@@ -30,6 +36,9 @@ class CharacterCard(BaseModel):
             audience_rating=c.audience_rating,
             profile_photo_url=profile_photo_url,
             stage=stage,
+            tagline=(localized or {}).get("tagline") or c.tagline,
+            age=c.age,
+            job=(localized or {}).get("job") or c.job,
         )
 
     @classmethod
@@ -50,6 +59,12 @@ class CharacterCard(BaseModel):
             cls.from_model(c, photos.get(c.id), stage=stages.get(c.id, 0), localized=names.get(c.id))
             for c in rows
         ]
+        from app.services import app_settings
+
+        new_ids = await app_settings.get(db, app_settings.HOME_NEW_CHARACTER_IDS)
+        for card in cards:
+            if card.id in new_ids:
+                card.badge = "NEW"
         if adult_lock_reason is not None:
             for card in cards:
                 if card.audience_rating == "ADULT":

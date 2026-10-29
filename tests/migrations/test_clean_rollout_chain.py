@@ -370,7 +370,10 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     # 홈 캐릭터 칩(2026-10-29)이 head 를 이어 받는다.
     character_category = _migration("157_character_category.py")
     assert character_category["down_revision"] == payment_prepare_entry["revision"]
-    assert _heads() == [character_category["revision"]]
+    # 안드로이드 홈 탭 배너·스위치(2026-10-29)가 head 를 이어 받는다.
+    home_banner = _migration("158_home_banner.py")
+    assert home_banner["down_revision"] == character_category["revision"]
+    assert _heads() == [home_banner["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

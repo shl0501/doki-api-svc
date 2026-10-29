@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -30,6 +31,7 @@ from app.models.character.character_action import CharacterAction
 from app.models.character.character_category import CharacterCategory, CharacterCategoryMember
 from app.models.credit.product import Product, ProductShorts
 from app.models.gallery.gallery import Gallery
+from app.models.home.home_banner import HomeBanner
 from app.models.gallery.gallery_media import GalleryMedia
 from app.models.media.access_tier import ContentAccessTier
 from app.models.shorts.shorts import Shorts
@@ -445,3 +447,91 @@ async def put_category_characters(
         db.add(CharacterCategoryMember(category_id=row.id, character_id=cid))
     await db.commit()
     return await _category_item(db, row)
+
+
+# ------------------------------------------------------------------ 홈 배너
+
+
+class BannerAdminItem(BaseModel):
+    id: int
+    texts: dict[str, dict[str, str]]
+    image_url: str | None
+    link_type: str
+    link_value: str | None
+    sort_order: int
+    is_active: bool
+    starts_at: datetime | None
+    ends_at: datetime | None
+
+
+class BannerAdminWrite(BaseModel):
+    """만들 때는 `texts` 에 ko title 이 꼭 있어야 한다. 고칠 때는 보낸 칸만 바꾼다."""
+
+    #: `{"ko": {"badge": "새 캐릭터", "title": "남규리가 왔어요", "subtitle": "24세 · 아이돌"}}`
+    texts: dict[str, dict[str, str]] | None = None
+    image_url: str | None = None
+    link_type: str | None = Field(default=None, max_length=30)
+    link_value: str | None = None
+    sort_order: int | None = None
+    is_active: bool | None = None
+    starts_at: datetime | None = None
+    ends_at: datetime | None = None
+
+
+def _banner_item(b: HomeBanner) -> BannerAdminItem:
+    return BannerAdminItem(
+        id=b.id, texts=b.texts or {}, image_url=b.image_url, link_type=b.link_type,
+        link_value=b.link_value, sort_order=b.sort_order, is_active=b.is_active,
+        starts_at=b.starts_at, ends_at=b.ends_at,
+    )
+
+
+def _check_banner(b: HomeBanner) -> None:
+    if not ((b.texts or {}).get("ko") or {}).get("title"):
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={"code": "KO_TITLE_REQUIRED", "message": "texts.ko.title 이 필요하다"},
+        )
+    if b.starts_at and b.ends_at and b.ends_at <= b.starts_at:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={"code": "INVALID_PERIOD", "message": "ends_at 이 starts_at 보다 뒤여야 한다"},
+        )
+
+
+def _apply_banner(b: HomeBanner, body: BannerAdminWrite) -> None:
+    for field in body.model_fields_set:
+        setattr(b, field, getattr(body, field))
+
+
+@router.get("/banners", response_model=list[BannerAdminItem])
+async def list_banners(db: AsyncSession = Depends(get_db)):
+    """꺼진 것·기간 지난 것까지 전부. 앱에 나가는 목록은 `GET /api/v1/home/banners`."""
+    rows = await db.scalars(select(HomeBanner).order_by(HomeBanner.sort_order, HomeBanner.id))
+    return [_banner_item(b) for b in rows]
+
+
+@router.post("/banners", response_model=BannerAdminItem, status_code=status.HTTP_201_CREATED)
+async def create_banner(body: BannerAdminWrite, db: AsyncSession = Depends(get_db)):
+    row = HomeBanner(texts={}, link_type="none", sort_order=0, is_active=True)
+    _apply_banner(row, body)
+    if row.link_type is None:
+        row.link_type = "none"
+    _check_banner(row)
+    db.add(row)
+    await db.commit()
+    return _banner_item(row)
+
+
+@router.patch("/banners/{banner_id}", response_model=BannerAdminItem)
+async def update_banner(banner_id: int, body: BannerAdminWrite, db: AsyncSession = Depends(get_db)):
+    """고친다. 지우지 않는다 — 내릴 때는 `is_active=false`."""
+    row = await db.get(HomeBanner, banner_id)
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail={"code": "BANNER_NOT_FOUND"})
+    _apply_banner(row, body)
+    if row.link_type is None:
+        row.link_type = "none"
+    _check_banner(row)
+    await db.commit()
+    return _banner_item(row)
