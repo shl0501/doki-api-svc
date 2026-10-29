@@ -4,8 +4,7 @@
 
 - 가입 보너스: 소셜 로그인으로 새 회원이 생길 때만 한 번. 게스트·재로그인은 받지 않는다.
 - 스테이지 도전: 새 통화 행을 만들 때만 받는다. 모자라면 402 이고 통화 행이 남지 않는다.
-  이어하기·게스트·해외 무료는 받지 않는다. 답을 한 번도 받지 못하고 끝난 판의 값은 다음 통화
-  시작 때 돌려준다(네트워크 오류 보호).
+  이어하기·게스트·해외 무료는 받지 않는다. 답을 받지 못하고 끝난 판도 돌려주지 않는다.
 - 여자친구 통화: 시작에 첫 1분을 산다. 산 시간 안의 tick 은 그대로, 지나면 다음 1분을 산다.
   tick·턴·오프닝·reaction 은 모자라면 402.
 - 가격 행이 0 이면 그 과금이 꺼진다.
@@ -256,9 +255,9 @@ async def test_every_stage_retry_is_charged_again(client, db):
     assert await _calls(db) == 3
 
 
-async def test_unplayed_stage_call_is_refunded_when_the_member_retries(client, db):
-    """네트워크 오류로 답을 한 번도 못 받고 끝난 판은 다음 통화 시작 때 돌려준다 — 재도전이 두 번
-    내는 일이 없다. 두 번 돌려주지 않는다."""
+async def test_stage_challenge_is_not_refunded_when_the_call_got_no_answer(client, db):
+    """도전 값은 스테이지 도전의 값이다 — 통화를 거는 순간 도전이 시작되고, 답을 받았는지(연결)와 상관없이
+    돌려주지 않는다. 잔액이 모자라면 다음 도전은 402 이고 지난 판의 값도 그대로다."""
     await _seed(db, stage=0, credits=30)
     await _prices(db)
 
@@ -267,34 +266,15 @@ async def test_unplayed_stage_call_is_refunded_when_the_member_retries(client, d
     assert await _balance(db) == 0
     await client.post(f"/api/v1/calls/{first.json()['call_id']}/abandon", headers=_auth())
 
-    second = await _start(client)
-    assert second.status_code == 201
-    assert second.json()["call_id"] != first.json()["call_id"]
-    assert await _balance(db) == 0  # 30 을 돌려받고 새 판에 30 을 냈다.
-
-    refund = await db.scalar(
-        select(CreditHistory).where(CreditHistory.idempotency_key == f"call:{first.json()['call_id']}:start:refund")
+    retry = await _start(client)
+    assert retry.status_code == 402
+    assert await _balance(db) == 0
+    assert await _calls(db) == 1
+    refunds = await db.scalar(
+        select(func.count()).select_from(CreditHistory).where(CreditHistory.change_amount > 0,
+            CreditHistory.idempotency_key.like("call:%"))
     )
-    assert refund is not None and refund.change_amount == 30
-    assert refund.transaction_type == "환불"
-
-    # 같은 판을 또 돌려주지 않는다(이어하기 재진입).
-    again = await _start(client)
-    assert again.json()["call_id"] == second.json()["call_id"]
-    assert await _balance(db) == 0
-
-
-async def test_played_or_still_open_calls_are_not_refunded(client, db):
-    await _seed(db, stage=0, credits=60)
-    await _prices(db)
-
-    first = await _start(client)
-    await _played(db, first.json()["call_id"])
-    await client.post(f"/api/v1/calls/{first.json()['call_id']}/abandon", headers=_auth())
-    second = await _start(client)  # 열려 있는 판 — 이어하기 대상이라 돌려주지 않는다.
-    assert second.status_code == 201
-    assert await call_billing.refund_unplayed_calls(db, member_id=1) == 0
-    assert await _balance(db) == 0
+    assert refunds == 0
 
 
 async def test_guest_stage_start_is_not_charged(client, db):

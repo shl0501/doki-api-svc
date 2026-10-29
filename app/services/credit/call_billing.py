@@ -4,12 +4,8 @@
 
 - **스테이지 도전**: 새 통화 행을 만들 때, 그 판이 게이트 챕터(턴 예산 있음)면
   `price.call_credit_cost` 를 한 번 받는다(키 `call:{id}:start`). 이어하기는 받지 않는다.
-  **답을 한 번도 받지 못하고 끝난 판은 돌려준다**(2026-10-27, 키 `call:{id}:start:refund`) —
-  네트워크 오류로 플레이를 못 했는데 값만 나가지 않게. 판정은 "이 통화에서 사용자 메시지 턴이
-  하나라도 완료(`completed`)됐는가"이고, 오프닝(캐릭터가 먼저 거는 첫 마디)은 세지 않는다.
-  돌려주는 시점은 그 회원의 **다음 통화 시작**이다(`refund_unplayed_calls`) — 통화가 끝나는
-  길(종료·이탈 후 재진입·정산)이 여럿이라 한 곳에서 거둔다. 재도전하는 사람은 새 값을 내기 전에
-  지난 값을 돌려받는다.
+  통화를 거는 순간 스테이지 도전이 시작되므로, 그 판에서 답을 받았는지(연결)와 상관없이
+  돌려주지 않는다(2026-10-29).
 - **여자친구 통화**: 관계 단계가 여자친구 이상이고 챕터에 턴 예산이 없는(FREE_CHAT) 통화는
   1분씩 **앞으로** 산다. `billed_until` 전이면 이미 낸 시간이라 통과하고, 지났으면 다음 1분을
   산다(키 `call:{id}:min:{n}`, n = 지금까지 산 분 + 1). 사는 시점은 통화 시작·이어하기, 턴 접수
@@ -43,16 +39,11 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.character.character_stage import CharacterStage
-from app.models.chatting.chat_stream_turn import (
-    ChatStreamTurn,
-    StreamOperationKind,
-    StreamTurnStatus,
-)
 from app.models.chatting.video_chatting import VideoChatting, VideoChattingStatus
 from app.models.credit.credit_history import CreditHistory
 from app.services import app_settings
 from app.services.character import relationship, stage_catalog
-from app.services.credit.ledger import InsufficientCredit, restore_spend, spend_credits
+from app.services.credit.ledger import InsufficientCredit, spend_credits
 from app.services.member import guest_limits
 from app.services.pricing import viewer_pays_nothing
 
@@ -184,58 +175,6 @@ async def charge_call_start(
         reference_id=call.id,
         idempotency_key=key,
     )
-
-
-START_KEY_PREFIX = "call:"
-START_KEY_SUFFIX = ":start"
-
-
-async def refund_unplayed_calls(db: AsyncSession, *, member_id: int) -> int:
-    """끝난 스테이지 통화 중 도전 값을 냈는데 답을 한 번도 받지 못한 판의 값을 돌려준다.
-
-    돌려준 크레딧 합계를 낸다. 커밋은 부른 쪽이 한다. 아직 열려 있는 통화는 건드리지 않는다 —
-    이어하기로 같은 판에 돌아오면 값을 다시 받지 않으므로 그대로 둔다.
-    """
-    played = (
-        select(ChatStreamTurn.id)
-        .where(
-            ChatStreamTurn.video_chatting_id == VideoChatting.id,
-            ChatStreamTurn.operation_kind == StreamOperationKind.MESSAGE.value,
-            ChatStreamTurn.status == StreamTurnStatus.COMPLETED.value,
-        )
-        .exists()
-    )
-    charges = (
-        await db.scalars(
-            select(CreditHistory)
-            .join(VideoChatting, VideoChatting.id == CreditHistory.reference_id)
-            .where(
-                CreditHistory.member_id == member_id,
-                CreditHistory.reference_type == REFERENCE_TYPE,
-                CreditHistory.change_amount < 0,
-                CreditHistory.idempotency_key.like(f"{START_KEY_PREFIX}%{START_KEY_SUFFIX}"),
-                VideoChatting.member_id == member_id,
-                VideoChatting.status == VideoChattingStatus.ENDED,
-                ~played,
-            )
-            .order_by(CreditHistory.id)
-        )
-    ).all()
-    total = 0
-    for charge in charges:
-        refunded = await restore_spend(
-            db,
-            charge=charge,
-            refund_key=f"{charge.idempotency_key}:refund",
-            reason="스테이지 도전 통화 환불(답을 받지 못하고 끝남)",
-        )
-        if refunded:
-            logger.info(
-                "refunded unplayed call member=%s call=%s credits=%s",
-                member_id, charge.reference_id, refunded,
-            )
-        total += refunded
-    return total
 
 
 async def _locked_call(db: AsyncSession, call_id: int) -> VideoChatting | None:

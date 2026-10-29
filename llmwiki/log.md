@@ -25,6 +25,10 @@ updated_at: "2026-10-29"
 ---
 # LLMWiki Maintenance Log
 
+## 2026-10-29 — Stage Challenge Credit Is Not Refunded
+
+- 사용자 결정을 [raw source](raw/2026-10-29-stage-challenge-no-refund.md)에 기록하고 [Credit Commerce Domain](domains/credit-commerce.md) 「Call Credit」 절의 「플레이하지 못한 판 환불」을 「도전 값은 돌려주지 않는다」로 바꿨다. `call_billing.refund_unplayed_calls` 와 통화 시작의 호출을 걷어 냈다.
+
 ## 2026-10-29 — Retire Non-stream Chat Turn POST
 
 - [사용자 결정 원문](raw/2026-10-29-retire-non-stream-chat-send.md)에 따라 비스트림 `POST /conversations/{ref}/messages` 를 은퇴하고 [CONTRACT-0001](contracts/CONTRACT-0001-conversation-send-message.md)을 `deprecated` 은퇴 기록으로 줄였다. [Credit Commerce Domain](domains/credit-commerce.md)·CONTRACT-0005·ADR-0007·ADR-0008·ADR-0025·ADR-0032·라우터 줄을 지금 동작으로 고쳤다. 커밋·배포는 하지 않았다.

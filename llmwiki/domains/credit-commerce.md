@@ -41,6 +41,8 @@ source_refs:
     path: "llmwiki/raw/2026-10-21-call-credit-billing.md"
   - kind: "raw"
     path: "llmwiki/raw/2026-10-21-chat-message-credit.md"
+  - kind: "raw"
+    path: "llmwiki/raw/2026-10-29-stage-challenge-no-refund.md"
 related_docs:
   - "../decisions/ADR-0022-credit-commerce.md"
   - "../decisions/ADR-0031-store-in-app-purchase.md"
@@ -196,11 +198,10 @@ migration 100 은 상품 네 줄(id 101~104), 꺼진 스위치, 보너스 수량
 - 재도전: 실패(`/end` 판정 실패)·포기(`/abandon`)·run 종료로 닫힌 판 뒤의 `POST .../calls` 는 언제나 새 통화
   행이고 매번 도전 값을 받는다. 통화 행이 `active` 로 되돌아가는 경로는 없다. 무료는 살아 있는 `active` 통화로
   돌아가는 이어하기뿐이다(`tests/routes/test_call_credit.py::test_every_stage_retry_is_charged_again`).
-- 플레이하지 못한 판 환불(2026-10-27): 끝난(`ended`) 스테이지 통화 중 사용자 메시지 턴이 하나도 `completed`
-  되지 못한 판(오프닝은 세지 않음)의 도전 값은 그 회원의 **다음 `POST .../calls`** 에서 원래 lot 으로 돌려준다
-  (`call_billing.refund_unplayed_calls`, 키 `call:{call_id}:start:refund`, `transaction_type` `환불`). 네트워크
-  오류로 답을 못 받고 끊긴 판을 다시 거는 사람이 두 번 내지 않게 하려는 것이다. 열려 있는 판은 이어하기 대상이라
-  돌려주지 않는다(`test_unplayed_stage_call_is_refunded_when_the_member_retries`).
+- 도전 값은 돌려주지 않는다(2026-10-29, [raw](../raw/2026-10-29-stage-challenge-no-refund.md)). 통화를 거는 순간 스테이지
+  도전이 시작되고, 그 판에서 답을 받았는지(연결)는 도전 값과 별개다
+  (`test_stage_challenge_is_not_refunded_when_the_call_got_no_answer`). 2026-10-27~10-29 사이에 나간 환불(키
+  `call:{call_id}:start:refund`)은 원장에 그대로 남는다.
 
 ## Chat Message Credit
 
