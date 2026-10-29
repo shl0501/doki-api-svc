@@ -37,7 +37,7 @@ from app.models.chatting.chatting_room import ChattingRoom
 from app.services.chatting_room import get_or_create_room
 from app.services.character.availability import call_allowed
 from app.services.character import media as media_service
-from app.services.character.chat_svc import free_chat_turn_count
+from app.services.character.chat_svc import content_locale_published, free_chat_turn_count
 from app.services.character.relationship import get_stage
 from app.services.character.voice_lookup import VoiceLanguageUnavailable, resolve_call_voice
 from app.services.common.cursor import decode_cursor
@@ -217,9 +217,20 @@ async def start(
     # voice-svc 를 쓴다.
     if await db.scalar(select(Character.chat_enabled).where(Character.id == character_id)):
         try:
-            await resolve_call_voice(db, member_id=member_id, character_id=character_id)
+            voice = await resolve_call_voice(db, member_id=member_id, character_id=character_id)
         except VoiceLanguageUnavailable as exc:
             raise exc.http_error() from None
+        # 그 언어의 대화 콘텐츠도 통화 행을 만들기 전에 본다. 없으면 세션 열기에서야 거절된다.
+        character_uid = await db.scalar(
+            select(Character.character_uid).where(Character.id == character_id)
+        )
+        if await content_locale_published(
+            character_uid, voice.locale, member_id=member_id
+        ) is False:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={"code": "LOCALE_NOT_AVAILABLE", "locale": voice.locale},
+            )
     started = await start_or_resume_call(
         db, member_id=member_id, character_id=character_id
     )

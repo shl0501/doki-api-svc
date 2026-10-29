@@ -68,6 +68,10 @@ class ChatSvcRest:
     # 이스케이프해야 한 쪽만 인코딩되는 비대칭이 안 생긴다.
 
     @staticmethod
+    def character_path(character_uid: str) -> str:
+        return f"/v1/characters/{quote(character_uid, safe='')}"
+
+    @staticmethod
     def journey_path(slug: str) -> str:
         return f"/v1/me/characters/{quote(slug, safe='')}/journey"
 

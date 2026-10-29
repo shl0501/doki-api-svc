@@ -40,7 +40,7 @@ related_docs:
   - "../raw/2026-09-22-account-content-locale.md"
 verification: "corroborated"
 created_at: "2026-09-22"
-updated_at: "2026-10-13"
+updated_at: "2026-10-29"
 ---
 
 # Unified Account Locale and New Session Pinning
@@ -83,6 +83,8 @@ chat-svc는 생성·평가가 끝나지 않은 run을 바꾸지 않는다(`409 R
 설정 변경과 새 세션 시작이 겹치면 세션이 조회한 커밋 값을 사용한다. 서로 다른 기기의 저장은 마지막 커밋이 계정 선택이 된다. 클릭 시각을 전역적으로 추정하는 선택 버전이나 잠금을 추가하지 않는다.
 
 계정 DB 오류·회원 부재는 새 run/통화를 막는다. 다른 언어로 조용히 대체하지 않는다. Voice 행이 없으면 ADR-0025의 `409 VOICE_LANGUAGE_NOT_AVAILABLE`, 대화 콘텐츠가 없으면 기존 `LOCALE_NOT_AVAILABLE`을 전달한다. 기존 Voice 매핑 인프라 정책을 이 계정 변경으로 별도 확장하지 않는다.
+
+**2026-10-29 개정 — 통화 시작이 대화 콘텐츠 언어도 먼저 본다.** `POST /conversations/{character_id}/calls`는 `chat_enabled` 캐릭터에 한해 Voice 검사 다음에 chat-svc 카탈로그 `GET /v1/characters/{characterUid}`의 `availableLocales`를 읽고, 그 언어가 없으면 통화 행을 만들기 전에 `409 {"code": "LOCALE_NOT_AVAILABLE", "locale"}`로 거절한다. chat-svc 발행 게이트(`locale_membership_gaps`)가 캐릭터의 언어 집합과 그 캐릭터 모든 챕터의 언어 집합을 같게 맞추므로 캐릭터 단위 목록 하나로 판정한다. 카탈로그를 못 읽으면 통화를 열고, 세션 워커가 chat-svc의 4xx 거절을 받아 그 통화를 정산 없이 닫는다(PR #211). 근거는 dev에서 스페인어 Voice만 있고 스페인어 챕터가 없는 캐릭터 셋의 통화 9개가 세션 열기 409를 끝없이 되풀이한 일이다.
 
 프로필·탐색의 명시적인 `?locale=`는 해당 조회만 바꾸고 계정에 저장하지 않는다. 명시 query가 없으면 공통 계정 언어를 사용하며 비회원과 기존 공개 회원 부재의 `ko` 기본값을 유지한다. ADR-0029의 번역 누락 한국어 폴백과 통화 언어 미제공 오류는 서로 다른 계약이다.
 

@@ -1663,3 +1663,53 @@ async def test_call_start_ignores_voices_for_characters_not_delegated_to_chat(cl
     response = await client.post("/api/v1/conversations/1/calls", headers=_auth(1))
 
     assert response.status_code == 201
+
+
+# ---------------- 통화 시작의 언어별 대화 콘텐츠 게이트 ----------------
+def _catalog(monkeypatch, response):
+    import httpx
+
+    seen = []
+
+    class Rest:
+        configured = True
+        character_path = staticmethod(chat_svc.ChatSvcRest.character_path)
+
+        async def get(self, path, **kwargs):
+            seen.append(path)
+            return None if response is None else httpx.Response(response[0], **response[1])
+
+    monkeypatch.setattr(chat_svc, "_rest", lambda: Rest())
+    return seen
+
+
+async def test_call_start_rejects_when_the_character_has_no_content_in_that_language(
+    client, db, monkeypatch
+):
+    await _room(db, locale="en", voice_languages=("ko", "en"))
+    seen = _catalog(monkeypatch, (200, {"json": {"availableLocales": ["ko"]}}))
+
+    response = await client.post("/api/v1/conversations/1/calls", headers=_auth(1))
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == {"code": "LOCALE_NOT_AVAILABLE", "locale": "en"}
+    assert seen and seen[0].startswith("/v1/characters/")
+    # 통화 행을 만들기 전에 거절한다 — 과금도, 열리지 않을 세션 요청도 남기지 않는다.
+    assert await db.scalar(select(VideoChatting)) is None
+
+
+@pytest.mark.parametrize("response", [
+    (200, {"json": {"availableLocales": ["ko", "en"]}}),
+    (503, {"json": {}}),
+    None,
+])
+async def test_call_start_opens_when_content_exists_or_the_catalog_cannot_answer(
+    client, db, monkeypatch, response
+):
+    """못 읽으면 막지 않는다 — 세션 워커가 chat-svc 의 거절을 받아 통화를 닫는다."""
+    await _room(db, locale="en", voice_languages=("ko", "en"))
+    _catalog(monkeypatch, response)
+
+    created = await client.post("/api/v1/conversations/1/calls", headers=_auth(1))
+
+    assert created.status_code == 201

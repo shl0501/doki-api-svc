@@ -305,6 +305,31 @@ async def free_chat_turn_count(member_id: int, character_uid: uuid.UUID) -> int 
         return None
 
 
+async def content_locale_published(
+    character_uid: uuid.UUID | None, locale: str, *, member_id: int
+) -> bool | None:
+    """이 캐릭터의 대화 콘텐츠가 그 언어로 발행돼 있는가.
+
+    정본은 chat-svc 카탈로그의 `availableLocales` 다. chat-svc 발행 게이트가 캐릭터가
+    나르는 언어 = 그 캐릭터의 모든 챕터를 그 언어로 열 수 있는 언어를 보장한다
+    (`content_cli/publish.py` `locale_membership_gaps`). 못 읽으면 None — 그때는
+    세션 워커가 chat-svc 의 거절을 받아 통화를 닫는다.
+    """
+    rest = _rest()
+    if character_uid is None or not rest.configured:
+        return None
+    try:
+        res = await rest.get(rest.character_path(str(character_uid)), member_id=member_id)
+        if res is None or res.status_code != 200:
+            return None
+        locales = res.json().get("availableLocales")
+        return locale in locales if isinstance(locales, list) else None
+    except Exception:  # noqa: BLE001 — 못 읽으면 판정을 세션 워커에 맡긴다
+        logger.warning(
+            "chat_svc.content_locale_failed character_uid=%s", character_uid, exc_info=True
+        )
+        return None
+
 
 # ─────────────────────── 통화 한 판 = 챕터 한 판 ───────────────────────
 #
