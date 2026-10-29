@@ -61,3 +61,20 @@ class CharacterCard(BaseModel):
 class CharacterListResponse(BaseModel):
     characters: list[CharacterCard]
     next_cursor: Optional[str] = None
+
+
+class CharacterCategoryItem(BaseModel):
+    #: `GET /characters?category=` 에 그대로 돌려보내는 값.
+    key: str
+    #: 요청 언어로 고른 화면 글자.
+    label: str
+
+
+#: 맨 앞 '전체' 칩 글자. 칩 행이 아니라서 언어별 값을 여기 둔다 — 앱은 받은 글자를 그린다.
+ALL_CATEGORY_LABELS = {"ko": "전체", "en": "All", "ja": "すべて", "hi": "सभी", "es": "Todos"}
+
+
+class CharacterCategoryListResponse(BaseModel):
+    all_label: str
+    #: 비면 앱은 칩 줄을 그리지 않는다. 칩을 전부 끄면 화면에서 칩이 사라진다.
+    categories: list[CharacterCategoryItem]

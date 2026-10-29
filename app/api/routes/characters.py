@@ -23,7 +23,13 @@ from app.api.schemas.action import (
 from app.api.schemas.call_video import CallVideosResponse
 from app.api.schemas.character import CallStageOption, CharacterProfileResponse, ProfileTmiItem
 from app.api.schemas.chapter import ChapterItem, CharacterChaptersResponse
-from app.api.schemas.character_list import CharacterCard, CharacterListResponse
+from app.api.schemas.character_list import (
+    CharacterCard,
+    ALL_CATEGORY_LABELS,
+    CharacterCategoryItem,
+    CharacterCategoryListResponse,
+    CharacterListResponse,
+)
 from app.services.pricing import viewer_pays_nothing
 from app.services.character.relationship import (
     GIRLFRIEND_STAGE,
@@ -46,6 +52,7 @@ from app.services.character import stage_catalog as stage_catalog_service
 from app.services.character import clip as clip_service
 from app.services.character import photo as photo_service
 from app.services.character import get_character_profile, list_characters
+from app.services.character.category import active_categories
 from app.services.character.chat_svc import call_languages
 from app.services.character import video as video_service
 from app.services.character.availability import (
@@ -137,11 +144,30 @@ async def search_characters(
     )
 
 
+@router.get("/characters/categories", response_model=CharacterCategoryListResponse)
+async def list_character_categories(
+    locale: ContentLocale | None = None,
+    db: AsyncSession = Depends(get_db),
+    member_id: int | None = Depends(get_optional_member_id),
+):
+    """홈 '캐릭터 소개' 밑 칩. 켜진 것만 순서대로. '전체'는 앱이 맨 앞에 붙인다."""
+    content_locale = await resolve_content_locale(db, locale, member_id)
+    return CharacterCategoryListResponse(
+        all_label=ALL_CATEGORY_LABELS.get(content_locale, ALL_CATEGORY_LABELS["ko"]),
+        categories=[
+            CharacterCategoryItem(key=c.key, label=c.label(content_locale))
+            for c in await active_categories(db)
+        ]
+    )
+
+
 @router.get("/characters", response_model=CharacterListResponse)
 async def list_all_characters(
     locale: ContentLocale | None = None,
     cursor: str | None = None,
     limit: Annotated[int, Query(ge=1, le=50)] = 20,
+    #: 칩 key(`GET /characters/categories`). 없으면 전체.
+    category: Annotated[str | None, Query(max_length=50)] = None,
     db: AsyncSession = Depends(get_db),
     member_id: int | None = Depends(get_optional_member_id),
 ):
@@ -154,6 +180,7 @@ async def list_all_characters(
         limit=limit,
         adult=adult,
         web=await client_lists_all_characters(db),
+        category=category,
     )
     return CharacterListResponse(
         characters=await CharacterCard.from_models(

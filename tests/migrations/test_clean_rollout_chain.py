@@ -367,7 +367,10 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     # 결제 준비 입구를 요청 경로 하나로(2026-10-29)가 head 를 이어 받는다.
     payment_prepare_entry = _migration("156_payment_prepare_entry.py")
     assert payment_prepare_entry["down_revision"] == shorts_media_size_adult["revision"]
-    assert _heads() == [payment_prepare_entry["revision"]]
+    # 홈 캐릭터 칩(2026-10-29)이 head 를 이어 받는다.
+    character_category = _migration("157_character_category.py")
+    assert character_category["down_revision"] == payment_prepare_entry["revision"]
+    assert _heads() == [character_category["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

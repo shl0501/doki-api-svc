@@ -20,12 +20,14 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.routes.admin_payments import require_admin_token
 from app.db.session import get_db
+from app.models.character.character import Character
 from app.models.character.character_action import CharacterAction
+from app.models.character.character_category import CharacterCategory, CharacterCategoryMember
 from app.models.credit.product import Product, ProductShorts
 from app.models.gallery.gallery import Gallery
 from app.models.gallery.gallery_media import GalleryMedia
@@ -344,3 +346,102 @@ async def put_config(key: str, body: ConfigUpdate, db: AsyncSession = Depends(ge
     await db.commit()
     app_settings.invalidate()
     return ConfigItem(key=row.key, value=row.value, is_public=row.is_public, description=row.description)
+
+
+# ------------------------------------------------------------------ 홈 캐릭터 칩
+
+
+class CategoryAdminItem(BaseModel):
+    key: str
+    labels: dict[str, str]
+    sort_order: int
+    is_active: bool
+    character_ids: list[int]
+
+
+class CategoryAdminUpsert(BaseModel):
+    """없으면 만들고 있으면 보낸 칸만 바꾼다. 만들 때는 `labels` 가 꼭 있어야 한다."""
+
+    labels: dict[str, str] | None = None
+    sort_order: int | None = None
+    is_active: bool | None = None
+
+
+class CategoryMembersUpdate(BaseModel):
+    #: 이 칩에 나올 캐릭터 전부. 보낸 목록으로 **바꿔 넣는다**(빠진 캐릭터는 칩에서 빠진다).
+    character_ids: list[int]
+
+
+async def _category_item(db: AsyncSession, c: CharacterCategory) -> CategoryAdminItem:
+    ids = await db.scalars(
+        select(CharacterCategoryMember.character_id)
+        .where(CharacterCategoryMember.category_id == c.id)
+        .order_by(CharacterCategoryMember.character_id)
+    )
+    return CategoryAdminItem(
+        key=c.key, labels=c.labels or {}, sort_order=c.sort_order,
+        is_active=c.is_active, character_ids=list(ids),
+    )
+
+
+async def _category_or_404(db: AsyncSession, key: str) -> CharacterCategory:
+    row = await db.scalar(select(CharacterCategory).where(CharacterCategory.key == key))
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail={"code": "CATEGORY_NOT_FOUND"})
+    return row
+
+
+@router.get("/categories", response_model=list[CategoryAdminItem])
+async def list_categories(db: AsyncSession = Depends(get_db)):
+    """꺼진 칩까지 전부. 앱에 나가는 목록은 `GET /api/v1/characters/categories`."""
+    rows = await db.scalars(
+        select(CharacterCategory).order_by(CharacterCategory.sort_order, CharacterCategory.id)
+    )
+    return [await _category_item(db, c) for c in rows]
+
+
+@router.put("/categories/{key}", response_model=CategoryAdminItem)
+async def put_category(key: str, body: CategoryAdminUpsert, db: AsyncSession = Depends(get_db)):
+    """칩을 더하거나 이름·순서·노출을 바꾼다. 지우지 않는다 — 내릴 때는 `is_active=false`."""
+    row = await db.scalar(select(CharacterCategory).where(CharacterCategory.key == key))
+    if row is None:
+        if not body.labels:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail={"code": "LABELS_REQUIRED", "message": "새 칩은 labels 가 필요하다"},
+            )
+        row = CharacterCategory(
+            key=key, labels=body.labels,
+            sort_order=body.sort_order if body.sort_order is not None else 0,
+            is_active=body.is_active if body.is_active is not None else True,
+        )
+        db.add(row)
+    else:
+        if body.labels is not None:
+            row.labels = body.labels
+        if body.sort_order is not None:
+            row.sort_order = body.sort_order
+        if body.is_active is not None:
+            row.is_active = body.is_active
+    await db.commit()
+    return await _category_item(db, row)
+
+
+@router.put("/categories/{key}/characters", response_model=CategoryAdminItem)
+async def put_category_characters(
+    key: str, body: CategoryMembersUpdate, db: AsyncSession = Depends(get_db)
+):
+    row = await _category_or_404(db, key)
+    wanted = sorted(set(body.character_ids))
+    known = set(await db.scalars(select(Character.id).where(Character.id.in_(wanted)))) if wanted else set()
+    missing = [i for i in wanted if i not in known]
+    if missing:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={"code": "CHARACTER_NOT_FOUND", "character_ids": missing},
+        )
+    await db.execute(delete(CharacterCategoryMember).where(CharacterCategoryMember.category_id == row.id))
+    for cid in wanted:
+        db.add(CharacterCategoryMember(category_id=row.id, character_id=cid))
+    await db.commit()
+    return await _category_item(db, row)

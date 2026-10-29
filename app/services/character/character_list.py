@@ -4,6 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.character.character import Character
 from app.models.character.character_profile_card import CharacterProfileCard
 from app.services import app_settings
+from app.services.character.category import in_category
 from app.services.common.cursor import encode_cursor
 from app.services.content_access import audience_filter
 
@@ -34,6 +35,7 @@ async def list_characters(
     limit: int = 20,
     adult: bool = False,
     web: bool = False,
+    category: str | None = None,
 ) -> tuple[list[Character], str | None]:
     stmt = select(Character).where(
         await listed_filter(db, web=web), audience_filter(adult=adult)
@@ -53,6 +55,8 @@ async def list_characters(
             Character.name.ilike(like), Character.handle.ilike(like),
             Character.description.ilike(like), translated,
         ))
+    if category:
+        stmt = stmt.where(in_category(category))
     if cursor_id is not None:
         stmt = stmt.where(Character.id > cursor_id)
     stmt = stmt.order_by(Character.id).limit(limit + 1)

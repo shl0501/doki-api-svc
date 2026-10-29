@@ -8,6 +8,7 @@ from app.models.character.character_clip import CharacterClip
 from app.models.character.character_clip_slot import CharacterClipSlot
 from app.models.character.character_clip_trigger import CharacterClipTrigger
 from app.models.character.character_photo import CharacterPhoto
+from app.models.character.character_category import CharacterCategory, CharacterCategoryMember
 from app.models.chatting.chatting_room import ChattingRoom
 from app.models.chatting.chatting_history import ChattingHistory
 from app.models.chatting.chatting_media import ChattingMedia
