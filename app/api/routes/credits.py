@@ -280,7 +280,8 @@ async def feedback_submit(
     member_id: int = Depends(get_required_member_id),
 ):
     """앱 안 피드백을 남기고 처음 한 번 무상 크레딧(만료 없음)을 받는다. 두 번째는 200·already=true.
-    꺼져 있으면 403 `FEEDBACK_DISABLED`, 게스트는 403 `GUEST_NOT_ALLOWED`.
+    꺼져 있으면 403 `FEEDBACK_DISABLED`, 정산된 통화가 두 번 미만이면 403 `FEEDBACK_NOT_ELIGIBLE`,
+    게스트는 403 `GUEST_NOT_ALLOWED`.
     스토어 리뷰와 무관하다 — 스토어 리뷰 보상은 정책 위반(`services.credit.feedback`)."""
     await _require_member(db, member_id)
     try:
@@ -296,6 +297,11 @@ async def feedback_submit(
         await db.rollback()
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN, detail={"code": "FEEDBACK_DISABLED"}
+        ) from None
+    except feedback.FeedbackNotEligible:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail={"code": "FEEDBACK_NOT_ELIGIBLE"}
         ) from None
     balance, _paid, _free = await get_balance(db, member_id)
     await db.commit()

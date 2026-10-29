@@ -1,6 +1,6 @@
 """앱 안 피드백 보상(2026-10-23, `services.credit.feedback`).
 
-보려는 것: 처음 한 번 보상, 두 번째는 already, 별점 범위, 게스트·꺼짐 403, 보상 0 이면 저장만,
+보려는 것: 처음 한 번 보상, 두 번째는 already, 별점 범위, 게스트·꺼짐·자격 없음 403, 보상 0 이면 저장만,
 만료 없는 무상 lot.
 """
 
@@ -53,6 +53,27 @@ async def test_feedback_prompt_requires_two_settled_calls(client, db):
     ))
     await db.commit()
     assert (await client.get(PATH, headers=_auth())).json()["ask"] is True
+
+
+async def test_feedback_before_two_settled_calls_is_refused(client, db):
+    """묻지 않는 회원이 API 를 바로 불러도 보상하지 않는다 — 자격은 묻기와 같다."""
+    await _member(db, settled=0)
+    for settled in (0, 1):
+        if settled:
+            db.add(Character(id=1))
+            db.add(MemberStageSettlement(
+                member_id=1, character_id=1, stage_uid=uuid.uuid4(),
+                run_id="run-only-one", outcome="PASS",
+            ))
+            await db.commit()
+        sent = await client.post(PATH, headers=_auth(), json={"rating": 5})
+        assert sent.status_code == 403
+        assert sent.json()["detail"] == {"code": "FEEDBACK_NOT_ELIGIBLE"}
+
+    assert await db.scalar(select(MemberFeedback)) is None
+    assert await db.scalar(select(CreditHistory)) is None
+    assert (await get_balance(db, 1))[0] == 0
+    assert (await client.get(PATH, headers=_auth())).json()["submitted"] is False
 
 
 async def test_first_feedback_is_rewarded_once(client, db):

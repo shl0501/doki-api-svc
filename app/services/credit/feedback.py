@@ -14,6 +14,9 @@
 **묻는 횟수(2026-10-24, 마이그레이션 152).** 창을 닫으면 앱이 `dismiss` 를 부른다. 닫은 뒤
 `promo.feedback.retry_days` 일이 지나야 다시 묻고, `promo.feedback.max_asks` 번 닫았으면 더 묻지
 않는다. 냈으면 끝이다. 묻을지는 서버가 `ask` 로 정한다 — 앱은 그 값만 따른다.
+
+**자격은 묻기와 지급이 같은 판정(`_eligible`)을 쓴다.** 앱이 창을 띄우지 않았는데 API 를 바로
+불러도 정산된 통화가 두 번 미만이면 `submit` 이 `FeedbackNotEligible` 로 거절한다.
 """
 
 from __future__ import annotations
@@ -37,6 +40,10 @@ COMMENT_MAX = 1000
 
 class FeedbackDisabled(Exception):
     """스위치가 꺼졌거나 설정을 못 읽는다."""
+
+
+class FeedbackNotEligible(Exception):
+    """정산된 통화가 아직 두 번이 안 된다."""
 
 
 @dataclass(frozen=True)
@@ -78,6 +85,16 @@ async def _asking(db: AsyncSession) -> tuple[int, int] | None:
     return days, most
 
 
+async def _eligible(db: AsyncSession, member_id: int) -> bool:
+    """보상 자격 — 정산된 통화 2회 이상. 묻기(`read_status`)와 지급(`submit`)이 함께 쓴다."""
+    settled_ids = (await db.scalars(
+        select(MemberStageSettlement.id)
+        .where(MemberStageSettlement.member_id == member_id)
+        .limit(2)
+    )).all()
+    return len(settled_ids) >= 2
+
+
 def _aware(at: datetime) -> datetime:
     # sqlite 는 시간대를 떼고 돌려준다. 저장은 늘 UTC 다.
     return at if at.tzinfo else at.replace(tzinfo=timezone.utc)
@@ -91,12 +108,7 @@ async def read_status(
     ask = False
     asking = await _asking(db) if enabled and not submitted else None
     if asking is not None:
-        settled_ids = (await db.scalars(
-            select(MemberStageSettlement.id)
-            .where(MemberStageSettlement.member_id == member_id)
-            .limit(2)
-        )).all()
-        if len(settled_ids) < 2:
+        if not await _eligible(db, member_id):
             return FeedbackStatus(enabled, reward, submitted, False)
         days, most = asking
         prompt = await db.get(MemberFeedbackPrompt, member_id)
@@ -132,13 +144,15 @@ async def submit(
     locale: str | None,
 ) -> FeedbackResult:
     """피드백을 남기고 보상한다. 이미 냈으면 `already=True, granted=0`(새 값은 버린다).
-    커밋은 부른 쪽이 한다."""
+    자격이 없으면 `FeedbackNotEligible`. 커밋은 부른 쪽이 한다."""
     enabled, reward = await _settings(db)
     if not enabled:
         raise FeedbackDisabled()
     await _locked_user_credit(db, member_id)
     if await _row(db, member_id) is not None:
         return FeedbackResult(0, True)
+    if not await _eligible(db, member_id):
+        raise FeedbackNotEligible()
 
     text = (comment or "").strip()[:COMMENT_MAX] or None
     try:
