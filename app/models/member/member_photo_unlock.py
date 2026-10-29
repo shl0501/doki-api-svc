@@ -33,10 +33,11 @@ class MemberPhotoUnlock(Base):
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
-    member_id: Mapped[int] = mapped_column(
+    # 탈퇴해도 남기는 거래 기록이다(`services.member.delete`). 회원 끈만 비운다.
+    member_id: Mapped[Optional[int]] = mapped_column(
         BigInteger,
-        ForeignKey("member.id", ondelete="CASCADE"),
-        nullable=False,
+        ForeignKey("member.id", ondelete="SET NULL"),
+        nullable=True,
         index=True,
     )
     character_photo_id: Mapped[int] = mapped_column(
@@ -59,5 +60,5 @@ class MemberPhotoUnlock(Base):
         nullable=False,
     )
 
-    member: Mapped["Member"] = relationship(back_populates="photo_unlocks")
+    member: Mapped[Optional["Member"]] = relationship(back_populates="photo_unlocks")
     photo: Mapped["CharacterPhoto"] = relationship(back_populates="unlocks")

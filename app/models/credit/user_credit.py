@@ -39,11 +39,12 @@ class UserCredit(Base):
     total_credit: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
 
     member: Mapped["Member"] = relationship(back_populates="user_credits")
+    # lot·원장은 지갑이 지워져도 남는다(DB `SET NULL`). ORM 은 지우지 않는다.
     credit_lots: Mapped[list["CreditLot"]] = relationship(
         back_populates="user_credit",
-        cascade="all, delete-orphan",
+        passive_deletes=True,
     )
     histories: Mapped[list["CreditHistory"]] = relationship(
         back_populates="user_credit",
-        cascade="all, delete-orphan",
+        passive_deletes=True,
     )

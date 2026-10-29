@@ -373,7 +373,10 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     # 안드로이드 홈 탭 배너·스위치(2026-10-29)가 head 를 이어 받는다.
     home_banner = _migration("158_home_banner.py")
     assert home_banner["down_revision"] == character_category["revision"]
-    assert _heads() == [home_banner["revision"]]
+    # 탈퇴 때 크레딧 거래 기록을 회원에서 끊어 남긴다(2026-10-29).
+    credit_records_retained = _migration("159_credit_records_retained.py")
+    assert credit_records_retained["down_revision"] == home_banner["revision"]
+    assert _heads() == [credit_records_retained["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

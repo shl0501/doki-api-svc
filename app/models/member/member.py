@@ -57,30 +57,38 @@ class Member(Base):
     adult_self_declared_country: Mapped[Optional[str]] = mapped_column(String(2))
     adult_self_declared_region: Mapped[Optional[str]] = mapped_column(String(3))
 
+    # 탈퇴가 지우고 남기는 범위는 DB FK 의 `ondelete` 하나가 정한다(`services.member.delete`).
+    # 그래서 관계마다 `passive_deletes` 를 둬 ORM 이 자식 행을 따로 읽어 지우지 않게 한다.
+    # 거래 기록(원장·사진 해금·결제)은 `SET NULL` 로 남으므로 delete cascade 도 걸지 않는다.
     auth: Mapped[Optional["MemberAuth"]] = relationship(
         back_populates="member",
         uselist=False,
         cascade="all, delete-orphan",
+        passive_deletes=True,
     )
     social_auths: Mapped[list["MemberSocialAuth"]] = relationship(
         back_populates="member",
         cascade="all, delete-orphan",
+        passive_deletes=True,
     )
     character_follows: Mapped[list["CharacterFollow"]] = relationship(
         back_populates="member",
         cascade="all, delete-orphan",
+        passive_deletes=True,
     )
     gallery_likes: Mapped[list["GalleryLike"]] = relationship(
         back_populates="member",
         cascade="all, delete-orphan",
+        passive_deletes=True,
     )
     devices: Mapped[list["MemberDevice"]] = relationship(
         back_populates="member",
         cascade="all, delete-orphan",
+        passive_deletes=True,
     )
     photo_unlocks: Mapped[list["MemberPhotoUnlock"]] = relationship(
         back_populates="member",
-        cascade="all, delete-orphan",
+        passive_deletes=True,
     )
     payments: Mapped[list["Payment"]] = relationship(
         back_populates="member",
@@ -91,48 +99,61 @@ class Member(Base):
     billing_keys: Mapped[list["BillingKey"]] = relationship(
         back_populates="member",
         cascade="all, delete-orphan",
+        passive_deletes=True,
     )
     user_credits: Mapped[list["UserCredit"]] = relationship(
         back_populates="member",
         cascade="all, delete-orphan",
+        passive_deletes=True,
     )
     credit_histories: Mapped[list["CreditHistory"]] = relationship(
         back_populates="member",
-        cascade="all, delete-orphan",
+        passive_deletes=True,
     )
     member_characters: Mapped[list["MemberCharacter"]] = relationship(
         back_populates="member",
         cascade="all, delete-orphan",
+        passive_deletes=True,
     )
     chatting_rooms: Mapped[list["ChattingRoom"]] = relationship(
         back_populates="member",
         cascade="all, delete-orphan",
+        passive_deletes=True,
     )
     video_chattings: Mapped[list["VideoChatting"]] = relationship(
         back_populates="member",
         cascade="all, delete-orphan",
+        passive_deletes=True,
     )
     shorts_likes: Mapped[list["ShortsLike"]] = relationship(
         back_populates="member",
         cascade="all, delete-orphan",
+        passive_deletes=True,
     )
     auth_sessions: Mapped[list["AuthSession"]] = relationship(
         back_populates="member",
         cascade="all, delete-orphan",
+        passive_deletes=True,
     )
     character_swipes: Mapped[list["CharacterSwipe"]] = relationship(
         back_populates="member",
         cascade="all, delete-orphan",
+        passive_deletes=True,
     )
     identity: Mapped[Optional["MemberIdentity"]] = relationship(
-        back_populates="member", uselist=False, cascade="all, delete-orphan"
+        back_populates="member",
+        uselist=False,
+        cascade="all, delete-orphan",
+        passive_deletes=True,
     )
     consent: Mapped[Optional["MemberConsent"]] = relationship(
         back_populates="member",
         uselist=False,
         cascade="all, delete-orphan",
+        passive_deletes=True,
     )
     consent_history: Mapped[list["MemberConsentHistory"]] = relationship(
         back_populates="member",
         cascade="all, delete-orphan",
+        passive_deletes=True,
     )

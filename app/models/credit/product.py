@@ -122,10 +122,11 @@ class MemberProductPurchase(Base):
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
-    member_id: Mapped[int] = mapped_column(
+    # 탈퇴해도 남기는 거래 기록이다(`services.member.delete`). 회원 끈만 비운다.
+    member_id: Mapped[Optional[int]] = mapped_column(
         BigInteger,
-        ForeignKey("member.id", ondelete="CASCADE"),
-        nullable=False,
+        ForeignKey("member.id", ondelete="SET NULL"),
+        nullable=True,
         index=True,
     )
     product_id: Mapped[int] = mapped_column(

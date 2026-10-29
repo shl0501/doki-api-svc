@@ -26,16 +26,17 @@ class CreditHistory(Base):
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
-    member_id: Mapped[int] = mapped_column(
+    # 탈퇴해도 원장은 남긴다(`services.member.delete`). 회원·지갑 끈만 비운다.
+    member_id: Mapped[Optional[int]] = mapped_column(
         BigInteger,
-        ForeignKey("member.id", ondelete="CASCADE"),
-        nullable=False,
+        ForeignKey("member.id", ondelete="SET NULL"),
+        nullable=True,
         index=True,
     )
-    user_credit_id: Mapped[int] = mapped_column(
+    user_credit_id: Mapped[Optional[int]] = mapped_column(
         BigInteger,
-        ForeignKey("user_credit.id", ondelete="CASCADE"),
-        nullable=False,
+        ForeignKey("user_credit.id", ondelete="SET NULL"),
+        nullable=True,
         index=True,
     )
     transaction_type: Mapped[Optional[str]] = mapped_column(String(50))
@@ -52,5 +53,5 @@ class CreditHistory(Base):
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
 
-    member: Mapped["Member"] = relationship(back_populates="credit_histories")
-    user_credit: Mapped["UserCredit"] = relationship(back_populates="histories")
+    member: Mapped[Optional["Member"]] = relationship(back_populates="credit_histories")
+    user_credit: Mapped[Optional["UserCredit"]] = relationship(back_populates="histories")
