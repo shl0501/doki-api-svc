@@ -27,20 +27,18 @@ source_refs:
     path: "llmwiki/raw/2026-07-15-task-7-debug-gate-review.md"
   - kind: "code"
     path: "docs/superpowers/specs/2026-07-15-character-chat-port-design.md"
-  - kind: "test"
-    path: "tests/services/character_chat"
 related_docs:
   - "ADR-0006-pragmatic-layered.md"
   - "ADR-0009-reply-bubble-segmentation.md"
   - "../contracts/CONTRACT-0001-conversation-send-message.md"
 verification: "corroborated"
 created_at: "2026-07-15"
-updated_at: "2026-09-29"
+updated_at: "2026-10-29"
 review_after: "2027-01-15"
 ---
 # Superseded
 
-대사는 chat-svc 가 만든다([ADR-0020](ADR-0020-conversation-progression-ownership.md)). 이 문서가 이식한 페르소나·플래너·렌더러·프롬프트 빌더와 로컬 LLM 완성은 그 뒤로 도달할 수 없는 코드였고, 2026-09-29 사용자 승인으로 지웠다. `app/services/character_chat` 에 남은 것은 위임 경로의 `send_message` 와, 통화 클립 선택이 쓰는 `llm` 클라이언트뿐이다. 근거는 [제거 기록](../raw/2026-09-29-local-generation-removal.md)에 있다.
+대사는 chat-svc 가 만든다([ADR-0020](ADR-0020-conversation-progression-ownership.md)). 이 문서가 이식한 페르소나·플래너·렌더러·프롬프트 빌더와 로컬 LLM 완성은 그 뒤로 도달할 수 없는 코드였고, 2026-09-29 사용자 승인으로 지웠다. `app/services/character_chat` 에 남은 것은 통화 클립 선택이 쓰는 `llm` 클라이언트뿐이다. 위임 경로의 `send_message` 는 2026-10-29 비스트림 `POST /messages` 은퇴와 함께 지웠다([CONTRACT-0001](../contracts/CONTRACT-0001-conversation-send-message.md)). 근거는 [제거 기록](../raw/2026-09-29-local-generation-removal.md)에 있다.
 
 아래는 당시 결정의 기록이다. 그 가운데 두 가지는 지금도 유효하다. 영속화는 대사를 얻은 뒤에만 하고, 인증 없는 요청의 dev 회원 폴백은 `DEBUG` 에서만 열린다.
 

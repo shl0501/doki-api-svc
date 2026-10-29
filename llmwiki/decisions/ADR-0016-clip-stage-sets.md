@@ -159,7 +159,7 @@ POST /admin/characters/6/media
 # Related Code And Documents
 
 - `app/models/character/character_clip.py`(`ClipStage`), `app/services/character/clip.py`(`asset_id_for`·`resolve_stage`)
-- `app/api/routes/admin.py`, `app/api/routes/characters.py`, `app/services/character/playback.py`
+- `app/api/routes/admin.py`, `app/api/routes/characters.py`
 - `app/models/character/character_media.py`(`ProfileUsage.STAGE_PREVIEW`), `app/services/character/media.py`(`attach_usage`), `app/services/character/character_get.py`
 - `alembic/versions/023_add_character_clip_stage.py`, `alembic/versions/024_add_character_media_stage.py`
 - 생성 파이프라인(별도 저장소 `image-pipeline`): `rpa/publish.py`·`rpa/backend_client.py`의 `stage`, `tools/motion_clip_ops.py --stage`

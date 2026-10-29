@@ -1,102 +1,135 @@
-"""채팅 사진의 API 계약 — 응답 photo 필드와 이력 조회 왕복.
+"""채팅 사진의 이력 계약 — 이미 저장된 사진 행을 이력 GET 이 어떻게 돌려주는가.
 
-photo 는 추가 필드다(CONTRACT-0001 Change Guidelines). 사진이 없는 턴에는 null 이라
-기존 클라이언트가 깨지지 않는다.
+새 사진 행을 만드는 경로는 없다(옛 `POST /conversations/{ref}/messages` 은퇴, 2026-10-29).
+그 전에 저장된 행(`chatting_history.message_type='photo'` + `chatting_media`)은 남아 있으므로
+이력 GET 의 `messages[].photo` 와 잠금 판정은 그대로 고정한다.
 """
 
 from sqlalchemy import select
 
-from app.main import app
-from app.models import Character, ChattingHistory, FileStore, Media
+from app.models import Character, ChattingHistory, FileStore, Media, Member
 from app.models.character.character_photo import CharacterPhoto, PhotoAccessTier, PhotoStatus
+from app.models.chatting.chatting_media import ChattingMedia
+from app.models.chatting.chatting_room import ChattingRoom
+from app.models.member.member_character import MemberCharacter
+from app.models.member.member_photo_unlock import MemberPhotoUnlock
+from app.services.auth import create_access_token
 
-async def _seed(db, *, with_photo: bool, paid: bool = False, blurred: bool = False) -> int:
-    await db.flush()
-    character = Character(
-        name="한소민", handle="somin", chat_enabled=True
-    )
+MEMBER_ID = 1
+
+
+def _auth() -> dict[str, str]:
+    return {"Authorization": f"Bearer {create_access_token(MEMBER_ID)}"}
+
+
+async def _seed(db, *, paid: bool = False, blurred: bool = False) -> tuple[int, int, int]:
+    """방 하나에 대화 글 한 줄과 사진 행 하나. (character_id, photo_id, photo_row_id)."""
+    db.add(Member(id=MEMBER_ID, status="active"))
+    character = Character(name="한소민", handle="somin", chat_enabled=True)
     db.add(character)
     await db.flush()
+    db.add(MemberCharacter(id=1, member_id=MEMBER_ID, character_id=character.id))
+    room = ChattingRoom(member_character_id=1, member_id=MEMBER_ID, character_id=character.id)
+    db.add(room)
 
-    if with_photo:
-        media = Media(media_type="image", status="ready")
-        db.add(media)
-        await db.flush()
+    media = Media(media_type="image", status="ready")
+    db.add(media)
+    await db.flush()
+    db.add(
+        FileStore(
+            media_id=media.id,
+            variant_type="original",
+            key="api-svc/characters/1/chat/selfie/original.png",
+            size_byte=100,
+        )
+    )
+    if blurred:
         db.add(
             FileStore(
                 media_id=media.id,
-                variant_type="original",
-                key="api-svc/characters/1/chat/selfie/original.png",
-                size_byte=100,
+                variant_type="thumb_blur",
+                key="api-svc/public/characters/1/preview0/blur.jpg",
+                size_byte=10,
             )
         )
-        if blurred:
-            db.add(
-                FileStore(
-                    media_id=media.id,
-                    variant_type="thumb_blur",
-                    key="api-svc/public/characters/1/preview0/blur.jpg",
-                    size_byte=10,
-                )
-            )
-        db.add(
-            CharacterPhoto(
-                character_id=character.id,
-                media_id=media.id,
-                photo_key="selfie",
-                scenario="night_wind_down",
-                mood="good",
-                title="셀카",
-                sort_order=0,
-                status=PhotoStatus.LIVE,
-                access_tier=PhotoAccessTier.PAID if paid else PhotoAccessTier.FREE,
-                unlock_cost=30 if paid else None,
-            )
-        )
-        await db.flush()
-    return character.id
-
-
-async def test_response_carries_photo(client, db, delegate_chat):
-    delegate_chat(["나 방금 씻고 나왔어."])
-    await _seed(db, with_photo=True)
-
-    response = await client.post(
-        "/api/v1/conversations/somin/messages", json={"message": "뭐해?"}
+    photo = CharacterPhoto(
+        character_id=character.id,
+        media_id=media.id,
+        photo_key="selfie",
+        scenario="night_wind_down",
+        mood="good",
+        title="셀카",
+        sort_order=0,
+        status=PhotoStatus.LIVE,
+        access_tier=PhotoAccessTier.PAID if paid else PhotoAccessTier.FREE,
+        unlock_cost=30 if paid else None,
     )
-    assert response.status_code == 201, response.text
-    photo = response.json()["photo"]
-    assert photo is not None
+    db.add(photo)
+    db.add(
+        ChattingHistory(
+            chatting_room_id=room.id, sender_type="character", message_type="text",
+            content="나 방금 씻고 나왔어.",
+        )
+    )
+    await db.flush()
+    photo_row = ChattingHistory(
+        chatting_room_id=room.id, sender_type="character", message_type="photo", content="셀카"
+    )
+    db.add(photo_row)
+    await db.flush()
+    db.add(ChattingMedia(media_id=media.id, chatting_history_id=photo_row.id, content_order=0))
+    await db.flush()
+    return character.id, photo.id, photo_row.id
+
+
+async def _history(client, character_id: int, headers: dict[str, str] | None = None):
+    response = await client.get(
+        f"/api/v1/conversations/{character_id}/messages", headers={**_auth(), **(headers or {})}
+    )
+    assert response.status_code == 200, response.text
+    return response
+
+
+async def test_history_restores_a_stored_photo_row(client, db):
+    character_id, photo_id, photo_row_id = await _seed(db)
+
+    messages = (await _history(client, character_id)).json()["messages"]
+
+    assert [m["message_type"] for m in messages] == ["text", "photo"]
+    assert messages[0]["photo"] is None
+    photo = messages[1]["photo"]
+    assert photo["message_id"] == photo_row_id == messages[1]["id"]
+    assert photo["photo_id"] == photo_id
     assert photo["title"] == "셀카"
     assert photo["locked"] is False
     assert photo["url"].endswith("/selfie/original.png")
-    assert photo["message_id"] > 0
-    # 선택에만 쓰는 내부 키는 계약에 나가지 않는다.
+    # 선택에만 쓰던 내부 키는 계약에 나가지 않는다.
     assert "media_id" not in photo
     assert "scenario" not in photo
 
 
-async def test_paid_photo_locked_gives_web_only_the_blurred_copy(client, db, delegate_chat, monkeypatch):
+async def test_locked_photo_hides_original_url_from_app(client, db):
+    """앱(플랫폼 표식 없음)에 잠긴 사진의 원본 URL 을 싣지 않는다."""
+    character_id, _, _ = await _seed(db, paid=True)
+
+    response = await _history(client, character_id)
+
+    photo = response.json()["messages"][1]["photo"]
+    assert photo["locked"] is True
+    assert photo["unlock_cost"] == 30
+    assert photo["url"] is None
+    # 흐린 사본이 없는 사진은 미리보기도 없다 — 클라이언트는 자리 표시만 그린다.
+    assert photo["preview_url"] is None
+    assert "original.png" not in response.text
+
+
+async def test_locked_photo_gives_web_only_the_blurred_copy(client, db):
     """웹에도 잠긴 사진의 원본 주소는 싣지 않는다 — 주소를 받으면 본 것이다. 흐린 사본만 간다."""
-    delegate_chat(["나 방금 씻고 나왔어."])
-    await _seed(db, with_photo=True, paid=True, blurred=True)
+    character_id, _, _ = await _seed(db, paid=True, blurred=True)
 
-    # 웹은 통화 밖 글 채팅을 막는다(`web_free`). 이 시험은 사진 필드만 보므로 통화 중 턴으로
-    # 들인다 — 통화 문 자체는 tests/routes/test_web_free.py 가 본다.
-    async def in_call(*args, **kwargs):
-        return None
+    response = await _history(client, character_id, {"X-Client-Platform": "web"})
 
-    monkeypatch.setattr(
-        "app.services.character_chat.service.web_free.guard_web_call_turn", in_call
-    )
-
-    response = await client.post(
-        "/api/v1/conversations/somin/messages",
-        json={"message": "뭐해?"},
-        headers={"X-Client-Platform": "web"},
-    )
-    assert response.status_code == 201, response.text
-    photo = response.json()["photo"]
+    photo = response.json()["messages"][1]["photo"]
     assert photo["locked"] is True
     # 웹은 사진을 0 크레딧으로 푼다 — 잠금은 그대로, 가격만 0 이다.
     assert photo["unlock_cost"] == 0
@@ -105,70 +138,16 @@ async def test_paid_photo_locked_gives_web_only_the_blurred_copy(client, db, del
     assert "original" not in response.text
 
 
-async def test_paid_photo_locked_hides_original_url_from_app(client, db, delegate_chat):
-    """앱(플랫폼 표식 없음)에도 잠긴 사진의 원본 URL 을 싣지 않는다. 이력 조회도 같다."""
-    delegate_chat(["나 방금 씻고 나왔어."])
-    await _seed(db, with_photo=True, paid=True)
+async def test_unlocked_photo_is_reopened_at_read_time(client, db):
+    """잠금은 조회 시점에 다시 판정한다. 보낼 때 잠겼어도 해금한 뒤에는 원본 주소가 간다."""
+    character_id, photo_id, _ = await _seed(db, paid=True)
+    db.add(MemberPhotoUnlock(member_id=MEMBER_ID, character_photo_id=photo_id, spent_credit=30))
+    await db.flush()
 
-    response = await client.post(
-        "/api/v1/conversations/somin/messages", json={"message": "뭐해?"}
-    )
-    assert response.status_code == 201, response.text
-    photo = response.json()["photo"]
-    assert photo["locked"] is True
-    assert photo["unlock_cost"] == 30
-    assert photo["url"] is None
-    # 흐린 사본이 없는 사진은 미리보기도 없다 — 클라이언트는 자리 표시만 그린다.
+    photo = (await _history(client, character_id)).json()["messages"][1]["photo"]
+
+    assert photo["locked"] is False
+    assert photo["url"].endswith("/selfie/original.png")
     assert photo["preview_url"] is None
-
-    from app.services.client_platform import set_client_platform
-    from app.services.conversation.service import photos_for_messages
-
     rows = list(await db.scalars(select(ChattingHistory).order_by(ChattingHistory.id)))
-    photo_row = next(r for r in rows if r.message_type == "photo")
-    try:
-        set_client_platform("")
-        app_view = await photos_for_messages(db, rows, member_id=None)
-        set_client_platform("web")
-        web_view = await photos_for_messages(db, rows, member_id=None)
-    finally:
-        set_client_platform("")
-    assert app_view[photo_row.id]["locked"] is True
-    assert app_view[photo_row.id]["url"] is None
-    assert web_view[photo_row.id]["locked"] is True
-    assert web_view[photo_row.id]["url"] is None
-
-
-async def test_photo_is_null_when_none_available(client, db, delegate_chat):
-    delegate_chat(["나 방금 씻고 나왔어."])
-    await _seed(db, with_photo=False)
-
-    response = await client.post(
-        "/api/v1/conversations/somin/messages", json={"message": "뭐해?"}
-    )
-    assert response.status_code == 201, response.text
-    assert response.json()["photo"] is None
-
-
-async def test_photo_survives_history_reload(client, db, delegate_chat):
-    delegate_chat(["나 방금 씻고 나왔어."])
-    """채팅방에 다시 들어와도 사진이 남아 있어야 한다."""
-    character_id = await _seed(db, with_photo=True)
-
-    post = await client.post(
-        "/api/v1/conversations/somin/messages", json={"message": "뭐해?"}
-    )
-    assert post.status_code == 201
-    sent = post.json()["photo"]
-
-    # dev 폴백으로 만들어진 멤버의 방을 서비스 레벨로 확인한다(GET 은 토큰 필요).
-    from app.services.conversation.service import photos_for_messages
-
-    rows = list(await db.scalars(select(ChattingHistory).order_by(ChattingHistory.id)))
-    photo_rows = [r for r in rows if r.message_type == "photo"]
-    assert len(photo_rows) == 1
-
-    mapped = await photos_for_messages(db, rows, member_id=None)
-    assert photo_rows[0].id in mapped
-    assert mapped[photo_rows[0].id]["photo_id"] == sent["photo_id"]
-    assert mapped[photo_rows[0].id]["url"] is not None
+    assert [r.message_type for r in rows] == ["text", "photo"]

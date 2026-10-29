@@ -28,6 +28,10 @@ from app.services.storage import s3 as storage
 
 ORIGINAL = "original"
 
+#: 채팅 이력(`chatting_history.message_type`)에서 캐릭터가 보낸 사진 행의 종류. 사진 원본은
+#: `chatting_media` 로 이어진다. 새 사진 행은 생기지 않고, 이미 저장된 행을 이력에서 복원할 때 쓴다.
+PHOTO_MESSAGE_TYPE = "photo"
+
 
 async def register_photo(
     db: AsyncSession,

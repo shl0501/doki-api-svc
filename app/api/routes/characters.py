@@ -549,8 +549,8 @@ async def _current_run_started_at(
     소유하고 우리는 `chat_stream_turn` 에 그 id 를 적어 두므로, 마지막 run 의 첫 턴
     시각이 곧 이번 통화의 시작이다.
 
-    None 이면 경계를 두지 않는다. 스트림을 안 쓰는 옛 경로에는 판이 없고, 그때는
-    예전처럼 방 전체를 보는 것이 최선이다 — 없는 경계를 지어내는 것보다 낫다.
+    None 이면 경계를 두지 않는다. 스트림 턴이 하나도 없는 방(은퇴한 비스트림 `POST /messages`
+    턴만 남은 방 포함)에는 판이 없고, 그때는 방 전체를 본다 — 없는 경계를 지어내는 것보다 낫다.
     """
     run_id = await ChatStreamLedger.latest_run_id(
         db, member_id=member_id, character_id=character_id

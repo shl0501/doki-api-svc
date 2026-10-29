@@ -23,7 +23,7 @@ related_docs:
   - "ADR-0006-pragmatic-layered.md"
 verification: "inferred"
 created_at: "2026-07-15"
-updated_at: "2026-09-07"
+updated_at: "2026-10-29"
 review_after: "2027-01-15"
 ---
 # Context
@@ -74,7 +74,7 @@ api-svc/characters/42/gallery/1b90…7d/original.jpg
 api-svc/characters/42/profile/aa10…e1/avatar.jpg
 api-svc/characters/42/reactions/greeting/original.mp4
 api-svc/characters/42/chat/room-551/9c22…af/original.jpg
-api-svc/tts/{voice}/{digest}.mp3                      # 캐릭터 무관 TTS 캐시 — DB 행 없음, 같은 서비스 접두사
+api-svc/tts/{voice}/{digest}.mp3                      # 캐릭터 무관 TTS 캐시 — DB 행 없음, 같은 서비스 접두사. 2026-10-29 부터 새로 쓰지 않는다(CONTRACT-0001 은퇴)
 ```
 
 # Decision Rationale

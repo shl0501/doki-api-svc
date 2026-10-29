@@ -1,7 +1,7 @@
 """턴 관찰(`observation`) 검사와 chat-svc 전달.
 
 관찰은 덤이다 — 틀려도 턴은 간다(422 없음), 고치지 않고 버린다, 남기지 않는다.
-이 파일은 검사기 규칙과 두 와이어(스트림 `messages:stream`, 옛 `/messages`)를 고정한다.
+이 파일은 검사기 규칙과 스트림 와이어(`messages:stream`)를 고정한다.
 스트림 라우트·원장(user_message·fingerprint) 쪽은 `test_conversation_stream_api.py` 에 있다.
 """
 
@@ -14,11 +14,8 @@ import httpx
 import pytest
 
 from app.api.schemas.chat_stream import ChatStreamRequest, OpeningStreamRequest
-from app.api.schemas.conversation import SendMessageRequest
 from app.api.schemas.dev_chat import DevChatStreamRequest
 from app.config import Settings
-from app.services.character import chat_svc
-from app.services.character.chat_svc_http import ChatSvcRest
 from app.services.chat_stream.observation import contract, sanitize_observation
 from app.services.chat_stream.upstream import ChatSvcUpstream
 
@@ -290,16 +287,14 @@ def test_stream_request_never_rejects_turn_because_of_observation():
     assert ChatStreamRequest(message="hi", client_message_id="c-1").observation is None
 
 
-def test_legacy_and_dev_requests_sanitize_the_same_way():
-    legacy = SendMessageRequest.model_validate({"message": "hi", "observation": EXAMPLE})
-    assert legacy.observation == EXAMPLE
-    assert SendMessageRequest.model_validate(
-        {"message": "hi", "observation": {"v": 2}}
-    ).observation is None
+def test_dev_request_sanitizes_the_same_way():
     dev = DevChatStreamRequest.model_validate(
         {"userMessage": "hi", "clientMessageId": "c", "observation": EXAMPLE}
     )
     assert dev.observation == EXAMPLE
+    assert DevChatStreamRequest.model_validate(
+        {"userMessage": "hi", "clientMessageId": "c", "observation": {"v": 2}}
+    ).observation is None
 
 
 def test_opening_request_still_forbids_observation():
@@ -353,82 +348,3 @@ async def test_open_message_carries_observation_only_when_present(observation):
     if observation is not None:
         expected["observation"] = observation
     assert captured["json"] == expected
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("observation", [EXAMPLE, None])
-async def test_legacy_send_turn_carries_observation_only_when_present(observation):
-    posted: list[dict] = []
-    polls = {"count": 0}
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        if request.method == "POST":
-            posted.append(json.loads(request.content))
-            return httpx.Response(202)
-        polls["count"] += 1
-        messages = []
-        if polls["count"] > 1:
-            messages.append({"role": "character", "turnNo": 1, "text": "응"})
-        return httpx.Response(
-            200,
-            json={"chapter": {"status": "ACTIVE"}, "turn": {"remaining": 5},
-                  "messages": messages},
-        )
-
-    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    settings = Settings(
-        _env_file=None,
-        chat_svc_base_url="http://chat-svc.test",
-        chat_svc_internal_token="internal-token",
-    )
-    chat_svc.set_transport(ChatSvcRest(client, settings))
-    try:
-        assert await chat_svc.send_turn(
-            1, "run-1", "안녕", observation=observation
-        ) == ["응"]
-    finally:
-        chat_svc.set_transport(None)
-        await client.aclose()
-    assert len(posted) == 1
-    assert posted[0]["userMessage"] == "안녕"
-    if observation is None:
-        assert "observation" not in posted[0]
-    else:
-        assert posted[0]["observation"] == observation
-
-
-async def test_legacy_route_forwards_sanitized_observation_and_stores_none(
-    client, db, monkeypatch
-):
-    """옛 `/messages` 도 관찰을 넘긴다. 이력 행에는 관찰이 남지 않는다."""
-    from sqlalchemy import select
-
-    from app.models import Character, ChattingHistory
-    from tests.finalization_helpers import stub_run_identity
-
-    db.add(Character(name="비비안 로웬", handle="vivian", chat_enabled=True))
-    await db.flush()
-    stub_run_identity(monkeypatch)
-    seen: list[dict] = []
-
-    async def ensure_run(*args, **kwargs):
-        return "run-test"
-
-    async def send_turn(*args, **kwargs):
-        seen.append(kwargs)
-        return ["응"]
-
-    monkeypatch.setattr("app.services.character_chat.service.chat_svc.ensure_run", ensure_run)
-    monkeypatch.setattr("app.services.character_chat.service.chat_svc.send_turn", send_turn)
-    noisy = {**EXAMPLE, "items": [*EXAMPLE["items"], {"key": "face.age", "ago_s": 0}]}
-    response = await client.post(
-        "/api/v1/conversations/vivian/messages",
-        json={"message": "안녕!", "observation": noisy},
-    )
-    assert response.status_code == 201, response.text
-    assert seen[0]["observation"] == EXAMPLE
-    rows = list(await db.scalars(select(ChattingHistory)))
-    assert rows
-    for row in rows:
-        assert "face." not in (row.content or "")
-        assert "observation" not in (row.content or "")

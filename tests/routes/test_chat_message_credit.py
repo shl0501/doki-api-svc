@@ -3,7 +3,7 @@
 보려는 것:
 
 - 통화 밖 사용자 메시지 한 개에 `price.chat_message_cost` 를 받는다. 스트림은 턴을 원장에 넣는
-  트랜잭션에서, 옛 `/messages` 는 위임 전에 받는다.
+  트랜잭션에서 받는다. 채팅 턴의 입구는 스트림 하나다(비스트림 `POST /messages` 는 405).
 - 모자라면 402 `INSUFFICIENT_CREDIT` 이고 턴·이력이 남지 않는다.
 - 같은 `client_message_id` 재시도는 다시 받지 않는다.
 - 답을 만들기 전에 버린 메시지는 돌려준다.
@@ -262,60 +262,23 @@ async def test_web_text_chat_is_still_403_before_any_charge(client, db, stream_r
     assert await _balance(db) == 30
 
 
-# ── 옛 POST /messages ─────────────────────────────────────────────
+# ── 은퇴한 비스트림 POST /messages ─────────────────────────────────
 
 
-async def _legacy(client):
-    return await client.post(
-        "/api/v1/conversations/vivian_ai/messages", headers=_auth(), json={"message": "안녕"}
-    )
-
-
-async def test_legacy_message_is_charged(client, db, delegate_chat):
+async def test_retired_non_stream_post_is_405_and_leaves_nothing(client, db):
+    """채팅 턴의 입구는 스트림 하나다. 옛 비스트림 POST 는 라우트가 없어 405 이고, 값도 이력도 남지 않는다."""
     await _seed(db, credits=25)
-    delegate_chat(["나도 보고 싶었어."])
 
-    sent = await _legacy(client)
-    assert sent.status_code == 201, sent.text
-    assert await _balance(db) == 15
-    keys = await _keys(db)
-    assert len(keys) == 1 and keys[0][0].startswith("chat-message:req:") and keys[0][1] == -10
-
-
-async def test_legacy_message_without_enough_credit_is_402_and_stores_nothing(client, db, delegate_chat):
-    await _seed(db, credits=5)
-    delegate_chat(["보내지면 안 되는 답"])
-
-    rejected = await _legacy(client)
-    assert rejected.status_code == 402
-    assert rejected.json()["detail"]["code"] == "INSUFFICIENT_CREDIT"
-    assert rejected.json()["detail"]["required"] == 10
-    count = await db.scalar(
-        select(func.count()).select_from(ChattingHistory).where(ChattingHistory.sender_type == "user")
-    )
-    assert count == 0
-    assert await _balance(db) == 5
-
-
-async def test_legacy_message_is_refunded_when_delegation_fails(client, db, monkeypatch):
-    await _seed(db, credits=25)
-    from tests.finalization_helpers import stub_run_identity
-
-    stub_run_identity(monkeypatch)
-
-    async def ensure_run(*args, **kwargs):
-        return "run-test"
-
-    async def send_turn(*args, **kwargs):
-        return None
-
-    monkeypatch.setattr("app.services.character_chat.service.chat_svc.ensure_run", ensure_run)
-    monkeypatch.setattr("app.services.character_chat.service.chat_svc.send_turn", send_turn)
-
-    failed = await _legacy(client)
-    assert failed.status_code == 502
+    for ref in ("vivian_ai", "1"):
+        retired = await client.post(
+            f"/api/v1/conversations/{ref}/messages", headers=_auth(), json={"message": "안녕"}
+        )
+        assert retired.status_code == 405, retired.text
+        assert "GET" in retired.headers["allow"]
     assert await _balance(db) == 25
-    assert [amount for _key, amount in await _keys(db)] == [-10, 10]
+    assert await _keys(db) == []
+    assert await db.scalar(select(func.count()).select_from(ChattingHistory)) == 0
+    assert await _turns(db) == 0
 
 
 async def test_refund_is_applied_only_once(db):

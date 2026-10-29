@@ -57,42 +57,10 @@ def external_llm_off(monkeypatch):
     테스트는 이 픽스처를 끄고 직접 켠다.
     """
     settings = get_settings()
-    monkeypatch.setattr(settings, "tts_enabled", False, raising=False)
     monkeypatch.setattr(settings, "clip_pick_enabled", False, raising=False)
     # 미디어 주소 서명도 끈다. 개발자 .env 에 서명 키가 있으면 URL 을 단언하는 테스트가
     # 그 기계에서만 깨진다. 서명 자체는 tests/services/test_media_signing.py 가 따로 본다.
     monkeypatch.setattr(settings, "media_signing_key_id", "", raising=False)
-
-
-
-@pytest.fixture
-def delegate_chat(monkeypatch):
-    """채팅 위임 스텁을 깐다.
-
-    ADR-0017 이후 로컬 생성 폴백이 없다 — `chat_enabled` 캐릭터의 턴은 전부 chat-svc 를
-    탄다. 그래서 대사 내용이 관심사가 아닌 테스트(방 생성·이력·사진 첨부)도 위임을
-    지나가야 한다. 반환된 함수에 이 턴이 돌려줄 세그먼트를 넘긴다.
-
-    위임 자체를 검증하는 테스트는 이 픽스처를 쓰지 않고 직접 monkeypatch 한다.
-    """
-
-    def _install(segments: list[str], *, run_id: str = "run-test") -> None:
-        from tests.finalization_helpers import stub_run_identity
-        stub_run_identity(monkeypatch)
-        async def ensure_run(*args, **kwargs):
-            return run_id
-
-        async def send_turn(*args, **kwargs):
-            return list(segments)
-
-        monkeypatch.setattr(
-            "app.services.character_chat.service.chat_svc.ensure_run", ensure_run
-        )
-        monkeypatch.setattr(
-            "app.services.character_chat.service.chat_svc.send_turn", send_turn
-        )
-
-    return _install
 
 
 # SQLite는 선언 타입이 정확히 "INTEGER"인 PK만 rowid alias로 자동증가시킨다.

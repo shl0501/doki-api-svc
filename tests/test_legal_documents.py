@@ -340,7 +340,6 @@ def test_processor_list_follows_the_declared_list_only(builder):
         legal_ai_providers="openai",
         clip_pick_llm_provider="gemini",
         clip_pick_enabled=True,
-        tts_enabled=False,
     )
 
     body = _doc(builder, "privacy_policy", settings).body

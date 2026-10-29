@@ -44,7 +44,7 @@ related_docs:
   - "../contracts/CONTRACT-0003-conversation-turn-voice-replay.md"
 verification: "corroborated"
 created_at: "2026-09-23"
-updated_at: "2026-10-22"
+updated_at: "2026-10-29"
 review_after: "2026-12-23"
 ---
 
@@ -137,7 +137,7 @@ Voice = 언어 하나로 두면 voice-svc는 언어 컬럼 하나만 알면 되�
 # Evidence
 
 - raw: [2026-09-23 character voice language](../raw/2026-09-23-character-voice-language.md)
-- 코드: `alembic/versions/093_character_voice_language.py`, `app/models/character/character_voice.py`, `app/services/character/voice_lookup.py`, `app/services/character/chat_svc.py`(`_open_run`·`ensure_run_for_call`), `app/api/routes/conversations.py`(`start`), `app/api/routes/conversation_stream.py`, `app/services/character_chat/service.py`
+- 코드: `alembic/versions/093_character_voice_language.py`, `app/models/character/character_voice.py`, `app/services/character/voice_lookup.py`, `app/services/character/chat_svc.py`(`_open_run`·`ensure_run_for_call`), `app/api/routes/conversations.py`(`start`), `app/api/routes/conversation_stream.py`
 - 테스트: `tests/migrations/test_character_voice_language_migration.py`, `tests/services/test_voice_lookup.py`, `tests/routes/test_conversations_api.py`(`test_call_start_*`), `tests/test_chat_stream_ledger.py`(세션 몸통 `voiceId`+`locale`), `tests/test_seed_bundle_contract.py`
 - backoffice 레포 `api-svc/app/services/character/voice_ledger.py`, `api-svc/app/services/character/ledger.py`(`list_characters_using_voice`), `api-svc/tests/routes/test_admin.py`(`test_voice_characters_*`·`test_character_voice_*`)
 - chat-svc: `chapter_runs.locale`(0025)과 세션 몸통 `locale`·`voiceId` 수용은 이미 있었다. 이번 변경은 chat-svc 코드를 건드리지 않는다.

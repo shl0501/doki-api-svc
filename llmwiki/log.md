@@ -21,9 +21,13 @@ source_refs:
     path: "llmwiki/raw/2026-07-09-backend2-reconstruction-and-phase-a.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-10-27"
+updated_at: "2026-10-29"
 ---
 # LLMWiki Maintenance Log
+
+## 2026-10-29 — Retire Non-stream Chat Turn POST
+
+- [사용자 결정 원문](raw/2026-10-29-retire-non-stream-chat-send.md)에 따라 비스트림 `POST /conversations/{ref}/messages` 를 은퇴하고 [CONTRACT-0001](contracts/CONTRACT-0001-conversation-send-message.md)을 `deprecated` 은퇴 기록으로 줄였다. [Credit Commerce Domain](domains/credit-commerce.md)·CONTRACT-0005·ADR-0007·ADR-0008·ADR-0025·ADR-0032·라우터 줄을 지금 동작으로 고쳤다. 커밋·배포는 하지 않았다.
 
 ## 2026-10-29 — Single Entry for Payment Preparation
 

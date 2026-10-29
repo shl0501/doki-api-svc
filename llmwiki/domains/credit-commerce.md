@@ -24,7 +24,6 @@ applies_to:
   - "app/services/credit/chat_billing.py"
   - "app/api/routes/conversations.py"
   - "app/api/routes/conversation_stream.py"
-  - "app/services/character_chat/service.py"
 source_refs:
   - kind: "raw"
     path: "llmwiki/raw/2026-09-18-credit-commerce-and-free-credit.md"
@@ -218,7 +217,7 @@ migration 100 은 상품 네 줄(id 101~104), 꺼진 스위치, 보너스 수량
   모자라면 롤백해 턴이 남지 않고 생성도 시작하지 않는다. 같은 `client_message_id` 재시도는 같은 턴이라 다시 받지 않는다.
   생성 전에 턴을 지우는 실패(run 확보 실패, 오래된 미바인딩 턴 회수, 미완료 상한 정리)는 같은 트랜잭션에서 돌려준다(키
   `chat-message:{turn_id}:refund`, 원래 lot 으로, 그 사이 만료된 몫은 되살리지 않는다).
-- 옛 `POST /conversations/{ref}/messages`: 위임 전에 받는다(키 `chat-message:req:{request_id}`). 위임이 실패하면 돌려준다.
+- 채팅 턴의 입구는 `messages:stream` 하나다. 비스트림 `POST /conversations/{ref}/messages` 는 2026-10-29 에 은퇴해 `405` 이고 값을 받지 않는다([CONTRACT-0001](../contracts/CONTRACT-0001-conversation-send-message.md)).
 - 생성이 시작된 뒤의 실패(chat-svc 생성 실패, upstream 연결 실패)는 돌려주지 않는다. 같은 턴의 재시도는 다시 받지 않는다.
 - 원장에는 `transaction_type` `사용`·`환불`, `reference_type` `chat_message` 로 남는다. 부족은
   `402 {"code": "INSUFFICIENT_CREDIT", "message", "required", "available"}`.
@@ -293,7 +292,7 @@ MY 탭 출석(2026-10-21, migration 147, `app/services/credit/attendance.py`). �
   3~4개마다 하나씩 끼운다(`app/services/shorts/interleave.py`). 두 흐름을 따로 정렬해 읽고, 간격은
   회원·한국 날짜 시드로 정하며 시드와 두 흐름의 위치를 커서(`{"m": 1, ...}`)에 싣는다. 무료가 끝나면
   남은 유료를 끝에 붙인다. 앱과 캐릭터별 목록은 예전 순서(`sort_order DESC, id DESC`) 그대로다.
-- 웹은 통화 밖 글 채팅을 받지 않는다: `messages:stream`·옛 `/messages` 가 진행 중인 통화가 없으면
+- 웹은 통화 밖 글 채팅을 받지 않는다: `messages:stream` 이 진행 중인 통화가 없으면
   `403 {"code": "TEXT_CHAT_DISABLED"}`. 통화 중 입력한 글은 받는다. 오프닝(`opening:stream`)은 막지 않는다.
 - 회원별 하루 상한(한국 자정 기준, `app_config` 공개 행, migration 124):
 
@@ -304,7 +303,7 @@ MY 탭 출석(2026-10-21, migration 147, `app/services/credit/attendance.py`). �
 | `web.daily_call_replies` | 100 | 오늘 `chat_stream_turn`(message, 실패 아님, `video_chatting_id` 있음) | `429 {"code": "DAILY_REPLY_LIMIT_REACHED", "limit", "used"}` |
 
 - 상한 행이 없거나 값이 틀리면 `503 {"code": "DAILY_LIMIT_UNAVAILABLE"}` 이다 — 코드가 상한을 지어내지 않는다.
-- 옛 `/messages` 는 스트림 원장을 쓰지 않아 그 경로로 보낸 턴은 답장 상한에 더해지지 않는다(막기만 한다).
+- 답장 상한은 스트림 원장(`chat_stream_turn`)으로 센다. 채팅 턴의 입구가 스트림 하나라 상한을 비껴가는 턴이 없다.
 
 ## Store In-app Purchase
 

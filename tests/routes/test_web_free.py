@@ -472,36 +472,3 @@ async def test_web_call_replies_stop_at_the_daily_cap(client, db, stream_route):
 
     # 앱은 상한이 없다.
     assert (await _stream(client, {})).status_code == 418
-
-
-# ── 통화 답장·글 채팅 (옛 /messages) ──────────────────────────────
-
-
-async def test_legacy_web_text_chat_outside_a_call_is_blocked(client, db, delegate_chat):
-    delegate_chat(["안녕"])
-    await _seed_pair(db, in_call=False)
-
-    web = await client.post(
-        "/api/v1/conversations/somin/messages", headers={**_auth(1), **WEB}, json={"message": "뭐해?"}
-    )
-    assert web.status_code == 403
-    assert web.json()["detail"] == {"code": "TEXT_CHAT_DISABLED"}
-
-    app_response = await client.post(
-        "/api/v1/conversations/somin/messages", headers=_auth(1), json={"message": "뭐해?"}
-    )
-    assert app_response.status_code == 201, app_response.text
-
-
-async def test_legacy_web_call_turn_stops_at_the_daily_cap(client, db, delegate_chat):
-    delegate_chat(["안녕"])
-    call_id = await _seed_pair(db, in_call=True)
-    await set_app_setting(db, "web.daily_call_replies", "1")
-    await db.commit()
-    await _add_turns(db, call_id=call_id, n=1)
-
-    blocked = await client.post(
-        "/api/v1/conversations/somin/messages", headers={**_auth(1), **WEB}, json={"message": "뭐해?"}
-    )
-    assert blocked.status_code == 429
-    assert blocked.json()["detail"] == {"code": "DAILY_REPLY_LIMIT_REACHED", "limit": 1, "used": 1}

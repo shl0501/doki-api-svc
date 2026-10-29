@@ -1,6 +1,6 @@
 """회원·캐릭터 쌍의 대화방 get-or-create.
 
-방을 만들거나 얻는 경로가 둘이다 — 채팅 턴(`character_chat.service`)과 통화 시작
+방을 만들거나 얻는 경로가 둘이다 — 채팅 턴(`chat_stream.context`)과 통화 시작
 (`conversation.service`). 두 경로가 각자 조회 후 삽입을 하면, 조회와 삽입 사이에
 다른 요청이 먼저 넣었을 때 뒤늦은 쪽이 유니크 위반으로 500 이 된다. 실제로 통화
 시작이 `uq_member_character_pair` 위반으로 죽어 앱이 callID 를 못 받은 적이 있다.

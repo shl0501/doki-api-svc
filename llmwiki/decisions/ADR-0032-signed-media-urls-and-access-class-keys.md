@@ -15,7 +15,7 @@ tags:
 applies_to:
   - "app/services/storage"
   - "app/services/media/blur.py"
-  - "app/services/character/photo_plan.py"
+  - "app/services/character/photo.py"
   - "app/services/conversation/service.py"
   - "app/api/routes/characters.py"
   - "deploy/roles.yaml"
@@ -28,7 +28,7 @@ related_docs:
   - "../contracts/CONTRACT-0001-conversation-send-message.md"
 verification: "corroborated"
 created_at: "2026-10-08"
-updated_at: "2026-10-08"
+updated_at: "2026-10-29"
 review_after: "2027-04-08"
 ---
 # Context

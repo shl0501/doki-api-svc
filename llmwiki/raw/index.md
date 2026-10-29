@@ -19,7 +19,6 @@ updated_at: "2026-10-21"
 
 | Source | 설명 |
 |---|---|
-| [Apple purchase readiness and member-bound delivery](2026-10-09-apple-iap-readiness.md) | Apple 구매 전 서버 준비 확인, 회원과 거래 연결, 구매 크레딧 만료 제거와 미완료 거래 복구의 근거다. |
 | [backend2 reconstruction and Phase A session](2026-07-09-backend2-reconstruction-and-phase-a.md) | backend2 재구축·ERD v2·로그인 영속화·Phase A CRUD API 결정의 원문 근거이며 ADR-0001~0004로 합성됨 |
 | [Chat v1.1 bubble split Task 1 intent](2026-07-15-chat-v1-1-bubble-split-task-1.md) | LLM 응답 세그먼트 저장과 `replies[]` 응답 계약 전환의 구현 의도 |
 | [Chat v1 Android-Backend Character Handle Contract Gap](2026-07-15-chat-v1-handle-contract-gap.md) | 안드로이드 표시명 lowercase를 핸들로 쓰는 크로스레포 커플링 — 두 번째 캐릭터 전 해소 필요 |
@@ -70,6 +69,7 @@ updated_at: "2026-10-21"
 | [Overseas viewers use every credit-priced item for free](2026-10-07-overseas-free.md) | 해외 접속자는 크레딧이 드는 모든 것을 기록 없이 무료로 쓰고, 관계·성인 조건은 그대로 두며, 웹은 충전 진입점을 숨기는 사용자 결정의 근거다(Credit Commerce Domain 합성). |
 | [Overseas visitors pay with PayPal through PortOne, priced in local currency](2026-10-07-overseas-paypal.md) | 접속 국가로 결제수단을 나누고(KR 카드, 해외 PayPal), 해외는 KCP 본인인증 없이 현지 통화 가격(app_config)으로 판다는 사용자 결정과 금액 단위 근거 |
 | [App Store and Google Play consumable credit purchase contract](2026-10-07-store-in-app-purchase.md) | 앱 인앱결제(애플·구글) 지급·회수의 API 계약, 다섯 스토어 상품, 샌드박스 수용, 다른 회원 재사용 거절을 요청한 원문과 구현 중 정한 패키지 비율·노출 규칙의 근거다(ADR-0031·Credit Commerce Domain 합성). |
+| [Apple purchase readiness and member-bound delivery](2026-10-09-apple-iap-readiness.md) | Apple 구매 전 서버 준비 확인, 회원과 거래 연결, 구매 크레딧 만료 제거와 미완료 거래 복구의 근거다. |
 | [Character hashtags moved into the profile card table](2026-10-09-character-tags.md) | 캐릭터 해시태그를 언어별로 프로필 카드에 저장하고 탐색·프로필 응답에 한국어 폴백과 함께 싣도록 요청한 근거다(ADR-0029 합성). |
 | [Per-turn camera observation pass-through](2026-10-09-turn-observation.md) | 사용자 턴의 온디바이스 관찰(계약 v1)을 api-svc 가 검증만 해서 chat-svc 로 넘기고 저장하지 않는다는 요청과 chat-svc 선배포 안전 근거 |
 | [Payment preparation worker overwrote READY orders](2026-10-29-payment-prepare-single-entry.md) | 2026-10-29 구조 점검 F01 ① 에서 worker 가 요청 경로와 같은 주문에 사전등록을 따로 걸어 READY 를 덮어쓸 수 있던 원인과, 준비 입구를 요청 경로 하나로 모으고 임대·조건부 전이로 바꾼 근거다. ADR-0021 에 합성했다. |
@@ -79,11 +79,12 @@ updated_at: "2026-10-21"
 | [Android QA feed localization](2026-10-15-android-qa-feed-localization.md) | 이 raw 문서는 `ingested` 상태다. |
 | [Web Character Calls](2026-10-16-web-character-calls.md) | 웹에서 캐릭터 통화를 열어 달라는 요청과, 대화 생성이 꺼진 캐릭터는 추가 준비가 필요하다는 구현 근거다. |
 | [Characters Registered by Migration Missing in a New Environment](2026-10-20-characters-missing-in-new-environment.md) | 이 raw 문서는 `ingested` 상태다. |
+| [Android Identity-locked Adult Content and All Characters](2026-10-21-android-adult-content.md) | 이 raw 문서는 `ingested` 상태다. |
 | [Call Credit Billing, Signup Bonus, and Girlfriend-only Special Actions](2026-10-21-call-credit-billing.md) | 스테이지 도전·여자친구 통화 분 과금, 가입 보너스, 여자친구 전용 특별행동과 private 가격, iOS private 스위치를 지시한 대표 요청과 세 클라이언트 공통 계약의 근거다(Credit Commerce Domain 합성). |
 | [Chat Message Credit and Stage Retry Billing Check](2026-10-21-chat-message-credit.md) | 이 raw 문서는 `ingested` 상태다. |
-| [Android Identity-locked Adult Content and All Characters](2026-10-21-android-adult-content.md) | 이 raw 문서는 `ingested` 상태다. |
-| [Morning Call Eligibility per Device Platform](2026-10-29-morning-call-device-platform.md) | 이 raw 문서는 `ingested` 상태다. |
 | [In-app KCP Identity Verification](2026-10-21-in-app-identity-verification.md) | 이 raw 문서는 `ingested` 상태다. |
+| [Morning Call Eligibility per Device Platform](2026-10-29-morning-call-device-platform.md) | 이 raw 문서는 `ingested` 상태다. |
+| [Retire the Non-stream Chat Turn POST](2026-10-29-retire-non-stream-chat-send.md) | 이 raw 문서는 `ingested` 상태다. |
 | [Deploy roles manifest contract (deploy/roles.yaml)](2026-08-31-deploy-roles-manifest-contract.md) | 태스크 정의 소유권 Terraform→CD 이관에서 api-svc가 갖게 된 `deploy/roles.yaml` 배포 계약의 결정 근거 |
 | [chat-svc REST transport consolidated into ChatSvcRest with lifespan-shared client](2026-09-01-chat-svc-rest-transport-consolidation.md) | chat_svc.py의 흩어진 HTTP 호출부를 `ChatSvcRest`로 통합 — lifespan 별도 클라이언트·모듈 setter 주입·None-계약 유지 결정 |
 | [models/video dissolved — catalog models to character/, session record to chatting/](2026-09-01-models-video-boundary.md) | models/video 해체 — 카탈로그 모델은 character/, 통화 세션 레코드는 chatting/으로 양 트리 동시 이동 |

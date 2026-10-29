@@ -18,7 +18,6 @@ tags:
   - "contract"
   - "segmentation"
 related_docs:
-  - "../../app/services/character_chat/service.py"
   - "../../app/api/schemas/conversation.py"
   - "../../app/api/routes/conversations.py"
 verification: "corroborated"

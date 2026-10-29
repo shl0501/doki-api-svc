@@ -16,13 +16,13 @@
 
 ## 언제 받는가
 
+채팅 턴의 입구는 스트림(`POST /conversations/{ref}/messages:stream`) 하나다.
+
 - 스트림(`messages:stream`): 턴을 원장(`chat_stream_turn`)에 새로 넣는 트랜잭션에서 받는다(키
   `chat-message:{turn_id}`). 모자라면 롤백해 턴도 남지 않고 생성도 시작하지 않는다(402). 같은
   `client_message_id` 의 재시도는 같은 턴이라 다시 받지 않는다. 생성에 들어가기 전에 턴을 지우는
   실패(run 확보 실패, 미완료 상한 정리 등)는 받은 값을 돌려준다(`refund_message`) — 답을 못 받았는데 값만 나가면
   안 된다.
-- 옛 `POST /messages`: 위임(생성) 전에 받는다(키 `chat-message:req:{request_id}`). 위임이
-  실패하면 돌려준다.
 
 커밋은 부른 쪽이 한다.
 """
@@ -51,11 +51,6 @@ REFERENCE_TYPE = "chat_message"
 def stream_key(turn_id: str) -> str:
     """스트림 턴 한 개의 원장 키. 턴 id 는 uuid 라 회원 사이에서도 겹치지 않는다."""
     return f"chat-message:{turn_id}"
-
-
-def request_key(request_id: str) -> str:
-    """옛 `/messages` 요청 한 개의 원장 키. 원장 키 칸(100자)에 맞게 자른다."""
-    return f"chat-message:req:{request_id}"[:100]
 
 
 async def message_price(db: AsyncSession, *, member_id: int) -> int:

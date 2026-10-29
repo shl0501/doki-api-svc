@@ -22,8 +22,6 @@ source_refs:
     path: "llmwiki/raw/2026-07-15-chat-v1-1-bubble-split-task-1.md"
   - kind: "raw"
     path: "llmwiki/raw/2026-09-29-local-generation-removal.md"
-  - kind: "test"
-    path: "tests/services/character_chat/test_send_message.py"
 related_docs:
   - "ADR-0008-character-chat-port.md"
   - "../contracts/CONTRACT-0001-conversation-send-message.md"

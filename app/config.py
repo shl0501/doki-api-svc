@@ -289,17 +289,6 @@ class Settings(BaseSettings):
     api_provider_tpm: int | None = Field(default=None, ge=1)
     api_provider_output_token_reserve: int | None = Field(default=None, ge=1)
 
-    # --- TTS (통화 음성) ---
-    # 끄면 응답의 audio_url 이 항상 null 이고 클라이언트는 무음으로 재생한다.
-    # 키가 없어도 자동으로 꺼지므로 통화가 깨지지는 않는다.
-    tts_enabled: bool = True
-    tts_model: str = "gpt-4o-mini-tts"
-    # OpenAI 보이스 이름(alloy·echo·fable·onyx·nova·shimmer 등).
-    # 캐릭터별로 다르게 하려면 voice 테이블에 컬럼을 붙여야 한다 — v1은 단일 보이스.
-    tts_voice: str = "nova"
-    tts_speed: float = 1.0
-    tts_timeout_seconds: float = 20.0
-
     # --- FCM 푸시 발송 ---
     # Firebase 콘솔 > 프로젝트 설정 > 서비스 계정에서 받은 JSON 파일 경로.
     # 비워 두면 발송기가 통째로 꺼진다 — 토큰 등록은 그대로 되고 보내기만 안 한다.

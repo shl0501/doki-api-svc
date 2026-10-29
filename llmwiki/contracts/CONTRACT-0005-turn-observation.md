@@ -30,7 +30,7 @@ related_docs:
   - "CONTRACT-0001-conversation-send-message.md"
 verification: "corroborated"
 created_at: "2026-10-09"
-updated_at: "2026-10-09"
+updated_at: "2026-10-29"
 ---
 # Turn Observation Pass-through Contract
 
@@ -46,7 +46,6 @@ ondevice-observation-handoff `docs/ondevice-observation/observation-contract-v1.
 | 엔드포인트 | 필드 | chat-svc 로 |
 |---|---|---|
 | `POST /api/v1/conversations/{ref}/messages:stream` | `observation` | `POST /v1/runs/{run}/messages:stream` body 의 `observation` |
-| `POST /api/v1/conversations/{ref}/messages` (옛 경로) | `observation` | `POST /v1/runs/{run}/messages` body 의 `observation` |
 | `POST /api/v1/dev/chat/runs/{run}/messages:stream` (개발용) | `observation` | 위 스트림과 같다 |
 
 opening 요청(`OpeningStreamRequest`)은 바꾸지 않았다 — `extra="forbid"` 라 `observation` 을 실으면 422 다.
@@ -98,5 +97,5 @@ opening 요청(`OpeningStreamRequest`)은 바꾸지 않았다 — `extra="forbid
 
 ## Related Tests
 
-- `tests/test_turn_observation.py` — 옮긴 계약과 정본 키 목록 비교, 검사 규칙, 스키마가 422 를 내지 않음, 두 와이어에 관찰이 있을 때만 실림.
+- `tests/test_turn_observation.py` — 옮긴 계약과 정본 키 목록 비교, 검사 규칙, 스키마가 422 를 내지 않음, 스트림 와이어에 관찰이 있을 때만 실림.
 - `tests/test_conversation_stream_api.py::test_stream_forwards_observation_without_touching_turn_ledger` — 스트림 라우트가 관찰을 넘기고 원장의 user_message·fingerprint 는 그대로이며, 다른 관찰을 실은 재시도가 같은 턴으로 읽힘.

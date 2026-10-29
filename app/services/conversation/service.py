@@ -18,10 +18,9 @@ from app.models.chatting.chatting_room import ChattingRoom
 from app.models.chatting.video_chatting import VideoChatting, VideoChattingStatus
 from app.models.media.file_store import FileStore
 from app.services.character import clip_picker, relationship
-from app.services.character.photo import ORIGINAL, unlocked_photo_ids
+from app.services.character.photo import ORIGINAL, PHOTO_MESSAGE_TYPE, unlocked_photo_ids
 from app.services.pricing import viewer_pays_nothing
 from app.services.web_free import photo_unlock_is_free
-from app.services.character.photo_plan import PHOTO_MESSAGE_TYPE
 from app.services.character.profile_photo import profile_photo_urls
 from app.services.chatting_room import get_or_create_room
 from app.services.media.blur import blurred_thumb_urls

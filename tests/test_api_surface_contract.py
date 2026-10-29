@@ -28,7 +28,6 @@ LEGACY_METHODS_BY_PATH = {
     "/api/v1/conversations": {"GET"},
     "/api/v1/conversations/{character_id}/calls": {"POST"},
     "/api/v1/conversations/{character_id}/messages": {"GET"},
-    "/api/v1/conversations/{character_ref}/messages": {"POST"},
     "/api/v1/conversations/{character_ref}/messages:stream": {"POST"},
     "/api/v1/conversations/{character_ref}/turns/{turn_id}/events": {"GET"},
     "/api/v1/credits/packages": {"GET"},
@@ -84,3 +83,10 @@ def test_public_app_does_not_register_admin_character_writer_routes():
     assert not any(
         path.startswith("/api/v1/admin/characters") for path in _surface()
     )
+
+
+def test_retired_non_stream_chat_turn_is_not_registered():
+    """채팅 턴의 입구는 `messages:stream` 하나다. 같은 경로의 POST 는 없고 이력 GET 만 남는다."""
+    current = _surface()
+    assert "/api/v1/conversations/{character_ref}/messages" not in current
+    assert current["/api/v1/conversations/{character_id}/messages"] == {"GET"}

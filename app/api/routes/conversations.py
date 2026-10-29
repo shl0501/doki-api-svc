@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_member_id_allow_dev, get_required_member_id
+from app.api.deps import get_required_member_id
 from app.api.content_locale import resolve_content_locale
 from app.models.member.content_locale import ContentLocale
 from app.api.schemas.conversation import (
@@ -27,9 +27,6 @@ from app.api.schemas.conversation import (
     ConversationRow,
     MessageItem,
     MessageListResponse,
-    ReplyItem,
-    SendMessageRequest,
-    SendMessageResponse,
 )
 from app.db.session import get_db
 from app.models.character.character import Character
@@ -57,8 +54,7 @@ from app.services.conversation.service import (
 )
 from app.services.conversation.timeline import logical_time
 from app.services.conversation.call_aside import AsideRejected, react
-from app.services.character_chat.service import send_message
-from app.api.content_access import require_character, require_character_ref
+from app.api.content_access import require_character
 from app.services.content_access import viewer_sees_adult
 
 router = APIRouter(prefix="/api/v1", tags=["conversations"])
@@ -427,57 +423,6 @@ async def call_detail(
         session=session,
     )
 
-
-@router.post(
-    "/conversations/{character_ref}/messages",
-    response_model=SendMessageResponse,
-    status_code=status.HTTP_201_CREATED,
-)
-async def send_conversation_message(
-    character_ref: str,
-    request: SendMessageRequest,
-    db: AsyncSession = Depends(get_db),
-    member_id: int = Depends(get_member_id_allow_dev),
-):
-    await require_character_ref(
-        db, character_ref=character_ref, member_id=member_id
-    )
-    # `request.stage` 는 받기만 한다. 서버가 재생 계획을 세우던 때의 입력이고, 계약에
-    # 있는 필드라 남겨 두었다.
-    result = await send_message(
-        db,
-        member_id=member_id,
-        character_ref=character_ref,
-        message=request.message,
-        tts_client_id=request.tts_client_id,
-        observation=request.observation,
-    )
-    await db.commit()
-    return SendMessageResponse(
-        replies=[
-            ReplyItem(message_id=segment.message_id, reply=segment.content)
-            for segment in result.replies
-        ],
-        room_id=result.room_id,
-        model=result.model,
-        playback=result.playback,
-        audio_url=result.audio_url,
-        # 서비스가 돌려주는 dict 에는 선택에만 쓰는 키(media_id·scenario 등)도 들어 있어서
-        # 계약에 나갈 필드만 골라 담는다.
-        photo=(
-            ChatPhoto(
-                message_id=result.photo["message_id"],
-                photo_id=result.photo["photo_id"],
-                url=result.photo["url"],
-                preview_url=result.photo["preview_url"],
-                title=result.photo["title"],
-                locked=result.photo["locked"],
-                unlock_cost=result.photo["unlock_cost"],
-            )
-            if result.photo
-            else None
-        ),
-    )
 
 @router.post("/calls/{call_id}/reaction", response_model=CallReactionResponse)
 async def call_reaction(

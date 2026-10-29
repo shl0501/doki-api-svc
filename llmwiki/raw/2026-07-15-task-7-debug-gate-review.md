@@ -19,7 +19,7 @@ tags:
 related_docs:
   - "../domains/auth-domain.md"
   - "../../app/api/deps.py"
-  - "../../tests/routes/test_conversations_send.py"
+  - "../../tests/routes/test_dev_member_fallback.py"
 verification: "corroborated"
 created_at: "2026-07-15"
 updated_at: "2026-07-15"

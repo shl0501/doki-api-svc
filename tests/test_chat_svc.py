@@ -242,36 +242,6 @@ async def test_close_run_on_exit_ends_free_chat():
         await client.aclose()
 
 
-async def test_send_turn_returns_only_new_lines():
-    polls = {"count": 0}
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        if request.method == "POST":
-            assert request.url.path == "/v1/runs/run-1/messages"
-            return httpx.Response(202)
-        polls["count"] += 1
-        # 첫 조회(보내기 전)는 직전 턴의 대사 1개, 이후 조회는 새 대사가 붙는다.
-        messages = [{"role": "character", "turnNo": 1, "text": "이전 대사"}]
-        if polls["count"] > 1:
-            messages.append({"role": "character", "turnNo": 2, "text": "새 대사"})
-        return httpx.Response(
-            200,
-            json={
-                "chapter": {"status": "ACTIVE"},
-                "turn": {"remaining": 5},
-                "messages": messages,
-            },
-        )
-
-    client, rest = _injected(handler)
-    chat_svc.set_transport(rest)
-    try:
-        assert await chat_svc.send_turn(1, "run-1", "안녕") == ["새 대사"]
-    finally:
-        chat_svc.set_transport(None)
-        await client.aclose()
-
-
 @pytest.mark.parametrize("value", [42, 0])
 async def test_free_chat_turn_count_reads_free_chat_card(value):
     """FREE_CHAT 카드의 turnCount 가 관계도 표시값이다.

@@ -12,10 +12,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.ext.compiler import compiles
 
 import app.models  # noqa: F401 — register every model before creating the test schema.
-from app.api.deps import get_member_id_allow_dev
 from app.api.routes import conversation_stream
 from app.db.base import Base
-from app.db.session import get_db
 from app.main import create_app
 from app.models.character.character import Character
 from app.models.character.character_stage import CharacterStage
@@ -252,7 +250,6 @@ def _configure(monkeypatch, *, enabled: bool, debug: bool = True) -> None:
     monkeypatch.setenv("DEBUG", str(debug).lower())
     monkeypatch.setenv("CHAT_SVC_BASE_URL", "http://chat-svc.test")
     monkeypatch.setenv("CHAT_SVC_INTERNAL_TOKEN", "integration-internal-token")
-    monkeypatch.setenv("TTS_ENABLED", "false")
     monkeypatch.setenv("JWT_SECRET", "task7-integration-secret-0123456789")
     if not debug:
         monkeypatch.setenv("ALLOWED_HOSTS", "localhost")
@@ -456,10 +453,10 @@ async def test_production_stream_relays_fragmented_success_end_to_end(
 
 
 @pytest.mark.asyncio
-async def test_flag_rollback_preserves_reconnect_and_legacy_json_contract(
+async def test_flag_rollback_preserves_reconnect(
     monkeypatch, maker
 ):
-    room_id, turn_id = await _seed_turn(
+    _room_id, turn_id = await _seed_turn(
         maker,
         member_id=42,
         handle="luna",
@@ -536,60 +533,5 @@ async def test_flag_rollback_preserves_reconnect_and_legacy_json_contract(
             headers={"Authorization": f"Bearer {token}"},
         )
         assert dev_hidden.status_code == 404
-
-        _configure(monkeypatch, enabled=False, debug=True)
-        legacy_app = _app_with_stream_resources(
-            monkeypatch,
-            maker=maker,
-            upstream=upstream,
-            capacity=StreamCapacity(limit=2),
-        )
-
-        async def legacy_ensure_run(*args, **kwargs):  # noqa: ARG001
-            return "legacy-run"
-
-        async def legacy_send_turn(
-            member_id: int,
-            run_id: str,
-            text: str,
-            *,
-            character_id=None,
-            tts_client_id=None,
-            observation=None,
-        ):
-            return ["Legacy reply."]
-
-        monkeypatch.setattr(conversation_stream.chat_svc, "ensure_run_for_stream", legacy_ensure_run)
-        # 기존 JSON 엔드포인트는 stage 기반 ensure_run 을 그대로 쓴다. 스트림용과 갈라져
-        # 있으므로 둘 다 세워야 legacy 경로가 로컬 LLM 으로 떨어지지 않는다.
-        monkeypatch.setattr(conversation_stream.chat_svc, "ensure_run", legacy_ensure_run)
-        monkeypatch.setattr(conversation_stream.chat_svc, "send_turn", legacy_send_turn)
-
-        async def override_db():
-            async with maker() as db:
-                yield db
-
-        legacy_app.dependency_overrides[get_db] = override_db
-        legacy_app.dependency_overrides[get_member_id_allow_dev] = lambda: 42
-        legacy = await _http_request(
-            legacy_app,
-            "POST",
-            "/api/v1/conversations/luna/messages",
-            headers={"Authorization": f"Bearer {token}"},
-            json={"message": "legacy"},
-        )
     finally:
         await client.aclose()
-
-    assert legacy.status_code == 201
-    payload = legacy.json()
-    assert len(payload["replies"]) == 1
-    assert payload["replies"][0]["message_id"] > 0
-    assert payload["replies"][0]["reply"] == "Legacy reply."
-    assert payload["room_id"] == room_id
-    assert payload["model"] == "chat-svc"
-    assert payload["audio_media_key"] == ""
-    assert payload["video_media_key"] == ""
-    assert payload["audio_url"] is None
-    assert payload["playback"] is None
-    assert payload["photo"] is None

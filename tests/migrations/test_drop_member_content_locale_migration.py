@@ -370,7 +370,7 @@ async def dropped_runtime(pg_schema, monkeypatch):
         connection.commit()
     settings = get_settings()
     for name, value in (
-        ("tts_enabled", False), ("clip_pick_enabled", False),
+        ("clip_pick_enabled", False),
         ("media_signing_key_id", ""), ("allowed_hosts", ""),
     ):
         monkeypatch.setattr(settings, name, value)
