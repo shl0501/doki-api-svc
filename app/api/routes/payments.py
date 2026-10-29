@@ -51,6 +51,8 @@ from app.services.credit import get_balance
 from app.services.identity import get_identity, is_adult
 from app.services.viewer_region import current_viewer_region
 from app.services.payment import (
+    BillingChargeConflict,
+    BillingChargeUnavailable,
     BillingKeyNotFound,
     PaymentAmountMismatch,
     PaymentConflict,
@@ -285,23 +287,21 @@ async def delete_billing_key(
 )
 async def billing_charge(
     body: BillingChargeRequest,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     db: AsyncSession = Depends(get_db),
     member_id: int = Depends(require_adult_member),
     client: PortOneClient = Depends(get_portone_client),
     settings: Settings = Depends(get_settings),
 ):
-    """등록된 빌링키로 결제창 없이 바로 충전한다."""
-    package = await get_package(db, body.credit_package_id)
-    if package is None:
-        raise HTTPException(status_code=404, detail="크레딧 패키지를 찾을 수 없습니다.")
-    if not await is_package_on_sale(db, package):
-        raise HTTPException(
-            status_code=409,
-            detail={
-                "code": "OFFER_NOT_AVAILABLE",
-                "message": "지금은 구매할 수 없는 상품입니다.",
-            },
-        )
+    """등록된 빌링키로 결제창 없이 바로 충전한다.
+
+    `Idempotency-Key` 는 필수다. 앱은 사용자가 결제를 누를 때마다 키를 새로 만들고,
+    응답을 못 받은 재시도에만 같은 키를 쓴다. 같은 키는 결제를 다시 걸지 않고 처음
+    결제의 결과를 낸다(`charge_with_billing_key`).
+    """
+    request_key = (idempotency_key or "").strip()
+    if not request_key or len(request_key) > 64:
+        raise HTTPException(status_code=400, detail="Idempotency-Key가 올바르지 않습니다.")
     try:
         payment = await charge_with_billing_key(
             db,
@@ -309,15 +309,28 @@ async def billing_charge(
             settings,
             member_id=member_id,
             billing_key_id=body.billing_key_id,
-            package=package,
+            credit_package_id=body.credit_package_id,
+            idempotency_key=request_key,
             customer_email=await db.scalar(
                 select(Member.email).where(Member.id == member_id)
             ),
         )
+    except BillingChargeUnavailable as exc:
+        if exc.code is None:
+            raise HTTPException(status_code=404, detail=str(exc))
+        raise HTTPException(
+            status_code=409, detail={"code": exc.code, "message": str(exc)}
+        )
+    except BillingChargeConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
     except BillingKeyNotFound:
         raise HTTPException(status_code=404, detail="등록된 결제수단이 아닙니다.")
+    except PaymentAmountMismatch:
+        logger.exception("portone billing charge amount mismatch")
+        raise HTTPException(status_code=400, detail="결제 금액이 올바르지 않습니다.")
     except PortOneTransportError:
-        # 결제됐는지 모른다. 주문은 APPROVING 으로 남아 웹훅이 정리한다.
+        # 결제됐는지 모른다. 주문은 APPROVING 으로 남고, 같은 키 재요청이나 worker 가
+        # 임대가 끝난 뒤 조회로 정한다.
         raise HTTPException(status_code=502, detail="결제 결과를 확인하지 못했습니다.")
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))

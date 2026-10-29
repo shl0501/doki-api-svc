@@ -30,6 +30,8 @@ source_refs:
     path: "llmwiki/raw/2026-10-21-in-app-identity-verification.md"
   - kind: "raw"
     path: "llmwiki/raw/2026-10-29-payment-prepare-single-entry.md"
+  - kind: "raw"
+    path: "llmwiki/raw/2026-10-29-billing-charge-single-order.md"
 related_docs:
   - "ADR-0006-pragmatic-layered.md"
 verification: "corroborated"
@@ -128,7 +130,8 @@ PG 를 하나 붙이는 것으로 끝나지 않는다. 세 가지를 함께 정�
 # Accepted Downsides And Technical Debt
 
 - 빌링키 결제는 **왕복이 한 번 더 든다.** 응답에 상태·금액이 없어(`pgTxId`·`paidAt` 뿐)
-  확정에 필요한 값을 조회로 따로 가져와야 한다.
+  확정에 필요한 값을 조회로 따로 가져와야 한다. 결제 호출이 200 이 아니어도 조회하므로
+  실패한 결제에도 왕복이 한 번 더 든다(2026-10-29 빌링키 결제 항목).
 - 포트원 관리자콘솔에서 사람이 직접 환불하면 크레딧이 자동 회수되지 않는다. 자동
   회수하면 우리가 건 취소와 겹쳐 두 번 깎이므로, 지금은 에러 로그만 남기고 사람이 정리한다.
 - 결제 서비스는 라우트가 아니라 **서비스 계층에서 `db.commit()`** 을 부른다. ADR-0006 의
@@ -145,6 +148,10 @@ PG 를 하나 붙이는 것으로 끝나지 않는다. 세 가지를 함께 정�
 - 준비 단계 전이(PREPARING → READY·PREPARE_FAILED·EXPIRED, READY → EXPIRED)도
   `orders.transition()` 으로만 한다. 결제사 준비 호출은 준비 임대를 잡은 요청만 걸고,
   결과는 임대가 자기 것일 때만 적는다. worker 는 준비 호출을 걸지 않는다(2026-10-29 항목).
+- 빌링키 결제는 회원 범위 `Idempotency-Key` 하나에 주문 하나이고, 결제 호출은 그 주문의 첫
+  임대에서 한 번만 건다. 같은 키 재요청은 처음 결과를 낸다. 결제 호출이 200 이 아니어도
+  실패로 단정하지 않고 조회 결과로 정한다. worker 는 빌링키 결제를 걸지 않고 조회만 한다
+  (2026-10-29 빌링키 결제 항목).
 - 보상 취소(PG 는 결제됐는데 우리가 못 받는 건)는 요청 안에서 PG 를 직접 부르지 않고
   `CANCEL_REQUESTED` + outbox 로 적는다.
 - 웹훅은 **원문 바이트**로 서명을 검증한다. 파싱한 dict 를 다시 직렬화하면 100% 실패한다.
@@ -162,10 +169,12 @@ PG 를 하나 붙이는 것으로 끝나지 않는다. 세 가지를 함께 정�
 # Related Code And Documents
 
 - `app/services/payment/portone/` — 어댑터(client·errors·webhook_signature).
-- `app/services/payment/complete.py` — 조회로 확정하는 경로. `confirm_paid` 가 유일한 확정 진입점.
-- `app/services/payment/orders.py` — `transition()` 조건부 UPDATE 전이.
+- `app/services/payment/complete.py` — 조회로 확정하는 경로. 조회 결과 적용은 `settle_from_portone`,
+  확정은 `confirm_paid` 하나.
+- `app/services/payment/orders.py` — `transition()` 조건부 UPDATE 전이, 멱등 키 주문과 외부 호출 임대.
+- `app/services/payment/billing.py` — 빌링키 결제 입구(멱등 키 주문·첫 임대 한 번 호출·조회 판정).
 - `app/services/payment/prepare.py` — 준비 입구(임대·조건부 전이)와 기한 닫기.
-- `app/services/payment/worker.py` — 기한 지난 준비 닫기·영수증 메일·보상 취소 outbox.
+- `app/services/payment/worker.py` — 기한 지난 준비 닫기·결과 모르는 빌링키 결제 조회·영수증 메일·보상 취소 outbox.
 - `app/services/payment/webhook.py` — 놓친 결제의 구제 경로.
 - `app/services/identity/verification.py` — 본인인증 확인과 성인 판정.
 - `app/api/routes/admin_payments.py` — 관리자 강제 취소 창구.
@@ -174,6 +183,40 @@ PG 를 하나 붙이는 것으로 끝나지 않는다. 세 가지를 함께 정�
 - [ADR-0006 Pragmatic Layered](ADR-0006-pragmatic-layered.md) — 커밋 위치 편차의 근거.
 
 # Amendments
+
+## 2026-10-29 — 빌링키 결제 한 건을 주문 한 건으로 묶고, 결과는 조회로 정한다
+
+구조 점검(F02 ④)에서 `/billing/charge` 가 요청마다 새 주문(= 새 `paymentId`)을 만드는 것을
+찾았다. 응답을 못 받은 앱이 다시 부르면 포트원에는 다른 결제로 가 두 번 청구된다. 같은 자리에서
+결제 호출의 4xx 를 모두 `FAILED` 로 적어 이미 결제된 건(`ALREADY_PAID` 409)이 확정도 보상도
+없이 남을 수 있었고, 포트원이 카드사 거절을 502(`PG_PROVIDER`)로 주는데 우리 클라이언트는
+5xx 를 통신 실패로 읽어 거절된 결제가 `APPROVING` 으로 남았다. `APPROVING` 을 정리하는 길은
+웹훅뿐이었다([원문](../raw/2026-10-29-billing-charge-single-order.md)).
+
+바꾼 것:
+
+- `/billing/charge` 는 `Idempotency-Key` 가 필수다(없으면 400). 주문은 회원 범위 키 하나에
+  하나이고, 결제창 주문(`/prepare`)과 같은 유일 제약을 쓴다. 같은 키가 결제창 주문이거나 다른
+  상품·카드면 409 다.
+- 앱 규약: 사용자가 결제를 누를 때마다 키를 새로 만들고, 응답을 못 받은 재시도에만 같은 키를
+  쓴다. 같은 키 재요청은 결제를 다시 걸지 않고 처음 결과를 낸다(실패도 그대로). 다시 결제하려면
+  새 키다. 판매 중지·카드 삭제 확인은 새 결제를 열 때만 하므로, 결제 뒤 판매가 멈추거나 카드를
+  지워도 재요청은 그 결과를 받는다.
+- 결제 호출은 외부 호출 임대(2026-10-29 준비 항목과 같은 칸·같은 함수, `orders.py`)를 잡은
+  요청이 주문의 첫 임대에서 한 번만 건다. 임대 중인 같은 키 요청은 409 다.
+- 결제 호출이 200 이 아니어도(4xx·5xx·통신 실패) 조회로 정한다. 조회 결과 적용은 `/complete`
+  와 같은 `complete.settle_from_portone` 하나다. 포트원에 기록이 없으면 4xx 응답은 그 자리에서
+  `FAILED`, 통신 실패는 `APPROVING` 으로 두고 임대가 끝난 뒤 같은 키 재요청이나 worker 가 다시
+  조회해 그때도 기록이 없으면 `FAILED` 로 닫는다. 같은 `paymentId` 로 결제를 다시 거는 일은 없다.
+- worker 는 임대가 끝난 `APPROVING` 을 조회로만 정한다(`billing.settle_stale_charge`).
+- 상태 대입(`payment.status = …`)을 없애고 모든 전이를 `orders.transition()` 으로 한다. 금액
+  대조는 통화까지 보는 `matches_order` 하나다.
+- migration 은 없다. 칸 이름의 `prepare_` 는 처음 쓴 곳의 이름으로 남는다. 이름을 바꾸는 일은
+  별도 릴리스 단계(새 칸 추가 → 새 칸만 사용 → 옛 칸 삭제)로 한다.
+- 정기결제(서버가 회차마다 거는 청구)를 들이면 회차 식별은 구독 FK·회차 칸과 회차 단위 유일
+  제약으로 하고, `idempotency_key` 에 구독·회차 같은 의미를 담지 않는다. `idempotency_key` 는
+  앱이 준 불투명한 키로만 쓴다.
+- 회귀 테스트 `tests/routes/test_payments_api.py` 의 「빌링키 결제 한 건 = 주문 한 건」 절.
 
 ## 2026-10-29 — 준비 호출의 입구를 요청 경로 하나로 모았다
 

@@ -62,6 +62,11 @@ def _auth(mid):
     return {"Authorization": f"Bearer {create_access_token(mid)}"}
 
 
+def _charge_headers(mid, key="charge-click-1"):
+    """빌링키 결제 요청 헤더. 앱은 사용자 동작마다 키를 새로 만들고 재시도에만 같은 키를 쓴다."""
+    return {**_auth(mid), "Idempotency-Key": key}
+
+
 def _paid_payload(*, order_id, amount=3300, transaction_id="tx_1", status=PAYMENT_PAID):
     """포트원 결제 조회 응답. `amount` 가 **객체**인 것이 나이스페이와 다르다."""
     return {
@@ -117,6 +122,9 @@ class StubPortOne:
         self.payments: dict[str, dict] = {}
         self.get_payment_error: Exception | None = None
         self.billing_pay_error: Exception | None = None
+        #: 결제 호출이 실패로 끝나도 포트원 쪽에 결제 기록이 남는 경우의 그 상태
+        #: (응답 유실 뒤 실제로는 결제됨·이미 결제됨·카드사 거절 502).
+        self.billing_pay_recorded_status: str | None = None
         self.billing_key_error: Exception | None = None
         self.pre_register_error: Exception | None = None
 
@@ -167,6 +175,13 @@ class StubPortOne:
     ):
         self.calls.append(("billing_pay", payment_id, billing_key, amount))
         if self.billing_pay_error is not None:
+            if self.billing_pay_recorded_status is not None:
+                self.payments[payment_id] = _paid_payload(
+                    order_id=payment_id,
+                    amount=amount,
+                    transaction_id="tx_billing",
+                    status=self.billing_pay_recorded_status,
+                )
             raise self.billing_pay_error
         self.payments[payment_id] = _paid_payload(
             order_id=payment_id, amount=amount, transaction_id="tx_billing"
@@ -893,7 +908,7 @@ async def test_billing_charge_grants_credits_without_payment_window(client, db, 
     response = await client.post(
         "/api/v1/payments/billing/charge",
         json={"billing_key_id": key_id, "credit_package_id": 1},
-        headers=_auth(1),
+        headers=_charge_headers(1),
     )
     assert response.status_code == 200, response.text
     assert response.json()["status"] == PAYMENT_PAID
@@ -911,7 +926,7 @@ async def test_billing_charge_leaves_approving_when_response_is_lost(client, db,
     response = await client.post(
         "/api/v1/payments/billing/charge",
         json={"billing_key_id": key_id, "credit_package_id": 1},
-        headers=_auth(1),
+        headers=_charge_headers(1),
     )
     assert response.status_code == 502
 
@@ -931,7 +946,7 @@ async def test_billing_charge_marks_failed_when_portone_declines(client, db, stu
     response = await client.post(
         "/api/v1/payments/billing/charge",
         json={"billing_key_id": key_id, "credit_package_id": 1},
-        headers=_auth(1),
+        headers=_charge_headers(1),
     )
     assert response.status_code == 200
     assert response.json()["status"] == PAYMENT_FAILED
@@ -948,9 +963,277 @@ async def test_billing_charge_rejects_someone_elses_key(client, db, stub):
     response = await client.post(
         "/api/v1/payments/billing/charge",
         json={"billing_key_id": key_id, "credit_package_id": 1},
-        headers=_auth(2),
+        headers=_charge_headers(2),
     )
     assert response.status_code == 404
+
+
+
+# ── 빌링키 결제 한 건 = 주문 한 건 (2026-10-29 F02 ④) ─────────────────
+#
+# 요청마다 새 주문번호(= 포트원 paymentId)를 만들면, 응답을 못 받은 앱의 재시도가
+# 포트원에는 다른 결제로 가 두 번 청구된다. 같은 `Idempotency-Key` 는 같은 주문 하나로
+# 모이고, 그 주문으로 결제를 거는 것은 처음 요청 한 번뿐이다. 결과를 모르면 조회로 정한다.
+
+
+async def _charge(client, key_id, *, key="charge-click-1", package=1, mid=1):
+    return await client.post(
+        "/api/v1/payments/billing/charge",
+        json={"billing_key_id": key_id, "credit_package_id": package},
+        headers=_charge_headers(mid, key),
+    )
+
+
+def _billing_pays(stub):
+    return [c for c in stub.calls if c[0] == "billing_pay"]
+
+
+async def _expire_charge_lease(db):
+    """결제 호출 임대가 끝난 뒤를 만든다(호출 제한 시간이 지나 아무도 결과를 기다리지 않음)."""
+    from datetime import datetime, timedelta, timezone
+
+    payment = await db.scalar(select(Payment).where(Payment.status == PAYMENT_APPROVING))
+    payment.prepare_claim_until = datetime.now(timezone.utc) - timedelta(seconds=1)
+    await db.commit()
+    return payment.order_no
+
+
+async def test_billing_charge_requires_idempotency_key(client, db, stub):
+    await _seed(db, price=3300)
+    key_id = await _register_key(client)
+
+    response = await client.post(
+        "/api/v1/payments/billing/charge",
+        json={"billing_key_id": key_id, "credit_package_id": 1},
+        headers=_auth(1),
+    )
+    assert response.status_code == 400
+    assert _billing_pays(stub) == [], "키 없이 돈을 긁었다"
+
+
+async def test_billing_charge_lost_response_is_settled_by_lookup_and_charged_once(
+    client, db, stub
+):
+    """응답은 잃었지만 실제로는 결제됐다. 조회가 확정하고, 같은 키 재시도는 다시 긁지 않는다."""
+    await _seed(db, price=3300, paid=300, bonus=30)
+    key_id = await _register_key(client)
+    stub.billing_pay_error = PortOneTransportError("timeout")
+    stub.billing_pay_recorded_status = PAYMENT_PAID
+
+    first = await _charge(client, key_id)
+    assert first.status_code == 200, first.text
+    assert first.json()["status"] == PAYMENT_PAID
+
+    stub.billing_pay_error = None
+    again = await _charge(client, key_id)
+    assert again.status_code == 200, again.text
+    assert again.json()["status"] == PAYMENT_PAID
+    assert again.json()["order_id"] == first.json()["order_id"]
+    assert len(_billing_pays(stub)) == 1, "같은 결제를 두 번 긁었다"
+    total, _, _ = await get_balance(db, 1)
+    assert total == 330
+
+
+async def test_billing_charge_retry_while_call_is_in_flight_is_refused(client, db, stub):
+    """첫 호출의 결과를 아직 모르는 동안 같은 키로 오면 다시 걸지 않고 409 다."""
+    await _seed(db, price=3300)
+    key_id = await _register_key(client)
+    stub.billing_pay_error = PortOneTransportError("timeout")
+
+    first = await _charge(client, key_id)
+    assert first.status_code == 502
+
+    stub.billing_pay_error = None
+    again = await _charge(client, key_id)
+    assert again.status_code == 409
+    assert len(_billing_pays(stub)) == 1
+
+
+async def test_billing_charge_retry_after_lease_settles_by_lookup_without_charging(
+    client, db, stub
+):
+    """조회까지 실패해 결과를 모른 채 끝난 주문. 임대가 끝난 뒤 같은 키로 오면 조회로 정한다."""
+    await _seed(db, price=3300, paid=300, bonus=30)
+    key_id = await _register_key(client)
+    stub.billing_pay_error = PortOneTransportError("timeout")
+    stub.get_payment_error = PortOneTransportError("lookup timeout")
+
+    first = await _charge(client, key_id)
+    assert first.status_code == 502
+
+    order_id = await _expire_charge_lease(db)
+    stub.get_payment_error = None
+    stub.billing_pay_error = None
+    stub.payments[order_id] = _paid_payload(order_id=order_id, amount=3300)
+
+    again = await _charge(client, key_id)
+    assert again.status_code == 200, again.text
+    assert again.json()["status"] == PAYMENT_PAID
+    assert len(_billing_pays(stub)) == 1
+    total, _, _ = await get_balance(db, 1)
+    assert total == 330
+
+
+async def test_billing_charge_never_reached_portone_is_closed_failed_after_lease(
+    client, db, stub
+):
+    """포트원에 결제 기록이 없으면 그 주문은 실패로 닫는다. 다시 결제하려면 새 키다."""
+    await _seed(db, price=3300)
+    key_id = await _register_key(client)
+    stub.billing_pay_error = PortOneTransportError("connect failed")
+
+    first = await _charge(client, key_id)
+    assert first.status_code == 502
+
+    await _expire_charge_lease(db)
+    stub.billing_pay_error = None
+    again = await _charge(client, key_id)
+    assert again.status_code == 200, again.text
+    assert again.json()["status"] == PAYMENT_FAILED
+    assert len(_billing_pays(stub)) == 1
+
+    fresh = await _charge(client, key_id, key="charge-click-2")
+    assert fresh.json()["status"] == PAYMENT_PAID
+    assert len(_billing_pays(stub)) == 2
+
+
+async def test_billing_charge_same_key_returns_the_first_failure(client, db, stub):
+    """한도 초과로 실패한 뒤 같은 키로 오면 그 결과를 그대로 낸다. 카드를 다시 긁지 않는다."""
+    await _seed(db, price=3300)
+    key_id = await _register_key(client)
+    stub.billing_pay_error = PortOneApiError("PAYMENT_FAILED", "한도 초과", status_code=400)
+
+    first = await _charge(client, key_id)
+    assert first.json()["status"] == PAYMENT_FAILED
+
+    stub.billing_pay_error = None
+    again = await _charge(client, key_id)
+    assert again.status_code == 200
+    assert again.json()["status"] == PAYMENT_FAILED
+    assert len(_billing_pays(stub)) == 1
+    total, _, _ = await get_balance(db, 1)
+    assert total == 0
+
+
+async def test_billing_card_decline_sent_as_502_is_recorded_failed(client, db, stub):
+    """포트원은 카드사 거절을 502(`PG_PROVIDER`)로 준다. 조회가 FAILED 면 실패로 끝낸다."""
+    await _seed(db, price=3300)
+    key_id = await _register_key(client)
+    stub.billing_pay_error = PortOneTransportError("portone 502 on /payments/x/billing-key")
+    stub.billing_pay_recorded_status = PAYMENT_FAILED
+
+    response = await _charge(client, key_id)
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == PAYMENT_FAILED
+    payment = await db.scalar(select(Payment))
+    await db.refresh(payment)
+    assert payment.status == PAYMENT_FAILED
+
+
+async def test_billing_already_paid_answer_is_confirmed_by_lookup(client, db, stub):
+    """4xx 라도 실패로 단정하지 않는다. `ALREADY_PAID` 는 돈이 빠졌다는 뜻이다."""
+    await _seed(db, price=3300, paid=300, bonus=30)
+    key_id = await _register_key(client)
+    stub.billing_pay_error = PortOneApiError("ALREADY_PAID", "이미 결제됨", status_code=409)
+    stub.billing_pay_recorded_status = PAYMENT_PAID
+
+    response = await _charge(client, key_id)
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == PAYMENT_PAID
+    total, _, _ = await get_balance(db, 1)
+    assert total == 330
+
+
+async def test_billing_charge_same_key_for_another_package_conflicts(client, db, stub):
+    await _seed(db, price=3300)
+    db.add(CreditPackage(id=2, paid_credit=1000, bonus_credit=0, price=9900))
+    await db.flush()
+    key_id = await _register_key(client)
+
+    first = await _charge(client, key_id)
+    assert first.status_code == 200
+
+    other = await _charge(client, key_id, package=2)
+    assert other.status_code == 409
+    assert len(_billing_pays(stub)) == 1
+
+
+async def test_billing_charge_refuses_a_key_used_by_checkout(client, db, stub):
+    """멱등 키는 결제창 주문과 같은 칸을 쓴다. 결제창 주문에 빌링 결제를 걸지 않는다."""
+    await _seed(db, price=3300)
+    key_id = await _register_key(client)
+    prepared = await client.post(
+        "/api/v1/payments/prepare",
+        json={"credit_package_id": 1},
+        headers=_charge_headers(1, "shared-key"),
+    )
+    assert prepared.status_code == 200, prepared.text
+
+    response = await _charge(client, key_id, key="shared-key")
+    assert response.status_code == 409
+    assert _billing_pays(stub) == []
+
+
+async def test_billing_charge_retry_after_card_removed_still_returns_the_result(
+    client, db, stub
+):
+    """결제 뒤 카드를 지워도 같은 키 재시도는 그 결제의 결과를 받는다(404 가 아니다)."""
+    await _seed(db, price=3300)
+    key_id = await _register_key(client)
+    first = await _charge(client, key_id)
+    assert first.json()["status"] == PAYMENT_PAID
+
+    deleted = await client.delete(
+        f"/api/v1/payments/billing/keys/{key_id}", headers=_auth(1)
+    )
+    assert deleted.status_code == 204
+
+    again = await _charge(client, key_id)
+    assert again.status_code == 200, again.text
+    assert again.json()["status"] == PAYMENT_PAID
+
+
+async def test_worker_settles_abandoned_billing_charge_by_lookup(
+    client, db, stub, db_session_factory
+):
+    """앱이 다시 오지 않아도 결과를 모르는 주문은 worker 가 조회로 정한다. 다시 긁지 않는다."""
+    await _seed(db, price=3300, paid=300, bonus=30)
+    key_id = await _register_key(client)
+    stub.billing_pay_error = PortOneTransportError("timeout")
+    stub.get_payment_error = PortOneTransportError("lookup timeout")
+    assert (await _charge(client, key_id)).status_code == 502
+
+    order_id = await _expire_charge_lease(db)
+    stub.get_payment_error = None
+    stub.payments[order_id] = _paid_payload(order_id=order_id, amount=3300)
+
+    worker = PaymentWorker(db_session_factory, stub, get_settings(), None)
+    assert await worker.run_once() is True
+
+    payment = await db.scalar(select(Payment).where(Payment.order_no == order_id))
+    await db.refresh(payment)
+    assert payment.status == PAYMENT_PAID
+    assert len(_billing_pays(stub)) == 1
+    total, _, _ = await get_balance(db, 1)
+    assert total == 330
+
+
+async def test_worker_closes_billing_charge_portone_never_saw(
+    client, db, stub, db_session_factory
+):
+    await _seed(db, price=3300)
+    key_id = await _register_key(client)
+    stub.billing_pay_error = PortOneTransportError("connect failed")
+    assert (await _charge(client, key_id)).status_code == 502
+
+    order_id = await _expire_charge_lease(db)
+    worker = PaymentWorker(db_session_factory, stub, get_settings(), None)
+    assert await worker.run_once() is True
+
+    payment = await db.scalar(select(Payment).where(Payment.order_no == order_id))
+    await db.refresh(payment)
+    assert payment.status == PAYMENT_FAILED
+    assert len(_billing_pays(stub)) == 1
 
 
 async def test_billing_keys_list_only_shows_own_active_keys(client, db, stub):
@@ -1047,7 +1330,7 @@ async def test_billing_charge_is_closed(client, db, stub, billing_not_contracted
     response = await client.post(
         "/api/v1/payments/billing/charge",
         json={"credit_package_id": 1, "billing_key_id": 1},
-        headers=_auth(1),
+        headers=_charge_headers(1),
     )
     assert response.status_code == 503
     assert not any(c[0] == "billing_pay" for c in stub.calls), "돈을 긁어 버렸다"
@@ -1152,7 +1435,7 @@ async def test_billing_charge_blocks_unverified_member_when_gate_is_on(
     response = await client.post(
         "/api/v1/payments/billing/charge",
         json={"credit_package_id": 1, "billing_key_id": 1},
-        headers=_auth(1),
+        headers=_charge_headers(1),
     )
     assert response.status_code == 403
     assert response.json()["detail"]["code"] == "IDENTITY_VERIFICATION_REQUIRED"

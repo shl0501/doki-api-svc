@@ -25,6 +25,12 @@ updated_at: "2026-10-29"
 ---
 # LLMWiki Maintenance Log
 
+## 2026-10-29 — One Order per Billing-Key Charge
+
+- [원문 근거](raw/2026-10-29-billing-charge-single-order.md)를 캡처하고 [ADR-0021](decisions/ADR-0021-portone-payment-integration.md)에 합성했다. 빌링키 결제는 `Idempotency-Key` 하나에 주문 하나이고 결제 호출은 첫 임대에서 한 번만 걸며, 200 이 아닌 결과는 조회로 정한다. worker 는 결과를 모르는 빌링키 결제를 조회로만 정한다.
+- migration 은 없다. 임대 칸 이름 변경은 별도 릴리스 단계로 남겼다.
+- 검증하지 못한 것: 빌링키 결제의 웹훅 도착 여부, 502 `PG_PROVIDER` 뒤 FAILED 기록이 남는지.
+
 ## 2026-10-29 — Single Entry for Store Purchase Grants
 
 - [원문 근거](raw/2026-10-29-iap-single-entry.md)를 캡처하고 [ADR-0031](decisions/ADR-0031-store-in-app-purchase.md)·[Credit Commerce](domains/credit-commerce.md)에 합성했다. 두 스토어의 지급 입구 규칙(정회원·구매 회원 일치·이미 지급한 거래가 스위치보다 먼저)을 `iap/purchase.py` 하나로 모았다.

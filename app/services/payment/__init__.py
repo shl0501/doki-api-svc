@@ -1,4 +1,6 @@
 from app.services.payment.billing import (
+    BillingChargeConflict,
+    BillingChargeUnavailable,
     BillingKeyNotFound,
     charge_with_billing_key,
     expire_billing_key,
@@ -30,6 +32,8 @@ from app.services.payment.webhook import handle_webhook
 __all__ = [
     "CURRENCY_KRW",
     "PROVIDER_PORTONE",
+    "BillingChargeConflict",
+    "BillingChargeUnavailable",
     "BillingKeyNotFound",
     "PaymentAmountMismatch",
     "PaymentConflict",

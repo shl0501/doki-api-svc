@@ -378,9 +378,10 @@ class Settings(BaseSettings):
     payment_worker_backoff_max_seconds: int = Field(default=3600, ge=1)
     # 준비된 주문이 결제 없이 살아 있는 시간.
     payment_prepare_ttl_minutes: int = Field(default=30, ge=1)
-    # 결제사 준비 호출(포트원 사전등록·PayPal 주문 생성)을 건 요청이 잡는 임대 시간.
-    # 같은 주문의 다른 요청은 이 동안 호출하지 않는다. 호출 제한 시간보다 길어야 한다
-    # (PayPal 은 토큰 발급 + 주문 생성 두 번).
+    # 결제사 호출(포트원 사전등록·PayPal 주문 생성·빌링키 결제)을 건 요청이 잡는 임대 시간.
+    # 같은 주문의 다른 요청·worker 는 이 동안 호출도 조회 판정도 하지 않는다. 호출 제한
+    # 시간보다 길어야 한다(PayPal 은 토큰 발급 + 주문 생성 두 번). 빌링키 결제 호출 중에
+    # 임대가 끝나면 다른 쪽이 "기록 없음"을 실패로 닫을 수 있다(`billing.py`).
     payment_prepare_lease_seconds: int = Field(default=120, ge=1)
     # API 안에서 시작하지 않는다. python -m app.morning_call_worker 전용 프로세스.
     morning_call_poll_seconds: float = Field(default=1.0, gt=0, allow_inf_nan=False)

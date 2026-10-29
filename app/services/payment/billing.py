@@ -26,10 +26,11 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
+from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings
@@ -38,20 +39,23 @@ from app.models.credit.billing_key import (
     BILLING_KEY_EXPIRED,
     BillingKey,
 )
-from app.models.credit.credit_package import CreditPackage
 from app.models.credit.payment import (
     PAYMENT_APPROVING,
     PAYMENT_FAILED,
-    PAYMENT_PAID,
     Payment,
 )
-from app.services.payment.complete import (
-    confirm_paid,
-    payment_total,
-    record_result,
-    request_compensating_cancel,
+from app.services.credit.offers import is_package_on_sale
+from app.services.payment.complete import result_values, settle_from_portone
+from app.services.payment.orders import (
+    CURRENCY_KRW,
+    call_lease_free,
+    claim_call_lease,
+    create_keyed_order,
+    find_keyed_order,
+    finish_call_lease,
+    get_order,
+    get_package,
 )
-from app.services.payment.orders import CURRENCY_KRW, PROVIDER_PORTONE, create_order
 from app.services.payment.portone.client import PortOneClient
 from app.services.payment.portone.errors import (
     PortOneApiError,
@@ -180,6 +184,18 @@ async def expire_billing_key(
     await db.commit()
 
 
+class BillingChargeConflict(PortOneError):
+    """같은 멱등 키를 다른 결제에 썼거나, 같은 결제를 지금 다른 요청이 처리하고 있다."""
+
+
+class BillingChargeUnavailable(PortOneError):
+    """새 결제를 열 수 없는 상품이다(없거나 판매 중이 아님). `code` 는 응답 코드다."""
+
+    def __init__(self, message: str, *, code: str | None = None):
+        super().__init__(message)
+        self.code = code
+
+
 async def charge_with_billing_key(
     db: AsyncSession,
     client: PortOneClient,
@@ -187,90 +203,268 @@ async def charge_with_billing_key(
     *,
     member_id: int,
     billing_key_id: int,
-    package: CreditPackage,
+    credit_package_id: int,
+    idempotency_key: str,
     customer_email: str | None = None,
+    now: datetime | None = None,
 ) -> Payment:
     """저장된 빌링키로 패키지를 결제하고 크레딧을 적립한다.
 
     **이 레포에서 서버 호출이 돈을 움직이는 유일한 경로다.** 그래서 일반 결제에는
     없는 `APPROVING` 단계가 여기에만 있다.
 
-    주문 행을 만들고 `APPROVING` 으로 **먼저 커밋한다.** 결제 호출은 길면 30초이고,
-    그 사이 프로세스가 죽으면 카드에서는 돈이 빠졌는데 우리 DB 에는 아무 흔적이
-    없다. `APPROVING` 을 남겨 두면 웹훅이 뒤늦게 구해 낼 수 있다(`webhook.py`).
-    """
-    key = await get_billing_key(db, member_id=member_id, billing_key_id=billing_key_id)
-    payment = await create_order(
-        db, member_id=member_id, package=package, billing_key_id=key.id
-    )
-    payment.status = PAYMENT_APPROVING
-    await db.commit()
+    ## 결제 한 건 = 주문 한 건 = 결제 호출 한 번
 
-    order_id = payment.order_no or ""
+    주문은 회원 범위 `idempotency_key` 하나에 하나다. 주문번호가 곧 포트원 `paymentId`
+    라서, 요청마다 주문을 새로 만들면 응답을 잃은 앱의 재시도가 포트원에는 다른 결제로
+    가 두 번 청구된다. 같은 키로 다시 오면 그 주문으로 모이고, **결제 호출은 그 주문의
+    첫 임대에서 한 번만 건다.** 다시 결제하려면 앱이 새 키를 보낸다.
+
+    주문은 `APPROVING` 으로 **먼저 커밋한다.** 결제 호출은 길면 30초이고, 그 사이
+    프로세스가 죽으면 카드에서는 돈이 빠졌는데 우리 DB 에는 아무 흔적이 없다.
+
+    ## 결과는 포트원 조회가 정한다
+
+    결제 호출이 200 이 아니어도(4xx·5xx·통신 실패) 실패로 단정하지 않고 조회한다.
+    포트원은 이미 결제된 `paymentId` 에 4xx(`ALREADY_PAID`)를, 카드사 거절에 502
+    (`PG_PROVIDER`)를 준다 — 응답 코드만 보면 돈이 빠진 결제를 실패로 적거나 거절된
+    결제를 영영 `APPROVING` 으로 둔다. 조회가 PAID·FAILED 면 그대로 확정한다
+    (`complete.settle_from_portone`, 웹훅·`/complete` 와 같은 입구).
+
+    조회에 기록이 없으면(`PAYMENT_NOT_FOUND`) 호출이 포트원에 닿지 않은 것이다.
+
+    - 포트원이 4xx 로 답했으면 그 자리에서 `FAILED`.
+    - 통신이 끊겼으면 아직 처리 중일 수 있어 `APPROVING` 으로 두고, 임대가 끝난 뒤
+      같은 키 재요청이나 worker 가 다시 조회한다. 그때도 기록이 없으면 `FAILED` 다.
+    """
+    now = now or datetime.now(timezone.utc)
+    payment = await find_keyed_order(
+        db, member_id=member_id, idempotency_key=idempotency_key
+    )
+    if payment is None:
+        payment = await _open_charge(
+            db,
+            member_id=member_id,
+            billing_key_id=billing_key_id,
+            credit_package_id=credit_package_id,
+            idempotency_key=idempotency_key,
+        )
+    if payment.billing_key_id is None:
+        raise BillingChargeConflict("이미 다른 결제에 쓴 요청 키입니다. 새로 요청해 주세요.")
+    if (
+        payment.credit_package_id != credit_package_id
+        or payment.billing_key_id != billing_key_id
+    ):
+        raise BillingChargeConflict("같은 요청 키를 다른 결제에 사용할 수 없습니다.")
+    if payment.status != PAYMENT_APPROVING:
+        return payment  # 이미 결론이 난 결제다. 처음 결과를 그대로 낸다.
+
+    claimed = await claim_call_lease(
+        db, order_no=payment.order_no or "", status=PAYMENT_APPROVING, now=now
+    )
+    # 외부 호출 동안 트랜잭션·행 잠금을 잡지 않도록 여기서 끊는다.
+    await db.commit()
+    if claimed is None or claimed.prepare_claim_token is None:
+        current = await get_order(db, payment.order_no or "", fresh=True)
+        await db.commit()
+        if current is not None and current.status != PAYMENT_APPROVING:
+            return current
+        raise BillingChargeConflict("결제를 처리하고 있습니다. 잠시 뒤 다시 확인해 주세요.")
+    if claimed.prepare_attempt_count > 1:
+        # 앞선 호출의 결과를 모른 채 임대가 끝났다. 다시 걸지 않고 조회로 정한다.
+        return await settle_charge(
+            db,
+            client,
+            settings,
+            order_no=claimed.order_no or "",
+            token=claimed.prepare_claim_token,
+            unreached={},
+        )
+    return await _pay(
+        db,
+        client,
+        settings,
+        payment=claimed,
+        token=claimed.prepare_claim_token,
+        customer_email=customer_email,
+    )
+
+
+async def _open_charge(
+    db: AsyncSession,
+    *,
+    member_id: int,
+    billing_key_id: int,
+    credit_package_id: int,
+    idempotency_key: str,
+) -> Payment:
+    """처음 보는 키의 주문을 연다. 판매·카드 확인은 새 결제를 열 때만 한다.
+
+    이미 있는 주문의 재요청은 이 확인을 거치지 않는다 — 결제 뒤 판매가 멈췄거나
+    카드를 지웠어도 그 결제의 결과는 받아야 한다.
+    """
+    package = await get_package(db, credit_package_id)
+    if package is None:
+        raise BillingChargeUnavailable("크레딧 패키지를 찾을 수 없습니다.")
+    if not await is_package_on_sale(db, package):
+        raise BillingChargeUnavailable(
+            "지금은 구매할 수 없는 상품입니다.", code="OFFER_NOT_AVAILABLE"
+        )
+    key = await get_billing_key(db, member_id=member_id, billing_key_id=billing_key_id)
+    return await create_keyed_order(
+        db,
+        member_id=member_id,
+        idempotency_key=idempotency_key,
+        package=package,
+        billing_key_id=key.id,
+        status=PAYMENT_APPROVING,
+    )
+
+
+async def _pay(
+    db: AsyncSession,
+    client: PortOneClient,
+    settings: Settings,
+    *,
+    payment: Payment,
+    token: UUID,
+    customer_email: str | None,
+) -> Payment:
+    """주문의 첫 임대에서 결제를 한 번 걸고, 결과를 조회로 정한다."""
+    order_no = payment.order_no or ""
+    key = await db.get(BillingKey, payment.billing_key_id)
+    await db.commit()
+    if key is None:
+        # 주문을 연 뒤 카드 행이 지워졌다. 결제를 걸지 않았으니 실패로 닫는다.
+        await _close_unreached(db, order_no=order_no, token=token, values={})
+        raise BillingKeyNotFound(f"billing key {payment.billing_key_id} is gone")
     try:
         payload = await client.pay_with_billing_key(
-            payment_id=order_id,
+            payment_id=order_no,
             billing_key=key.bid,
             order_name=payment.goods_name or "크레딧",
             amount=int(payment.amount or 0),
             currency=payment.currency or CURRENCY_KRW,
-            customer_id=str(member_id),
+            customer_id=str(payment.member_id),
             customer_email=customer_email,
         )
     except PortOneApiError as exc:
-        payment.status = PAYMENT_FAILED
-        payment.result_code = exc.error_type[:50]
-        payment.result_msg = exc.message[:255]
-        record_result(payment, exc.payload)
-        await db.commit()
-        return payment
+        logger.warning(
+            "payment %s 빌링키 결제를 포트원이 거절했다 type=%s — 조회로 정한다",
+            order_no,
+            exc.error_type,
+        )
+        return await settle_charge(
+            db,
+            client,
+            settings,
+            order_no=order_no,
+            token=token,
+            unreached={
+                "result_code": exc.error_type[:50],
+                "result_msg": exc.message[:255],
+                **result_values(exc.payload or {}),
+            },
+        )
     except PortOneTransportError:
-        # 결제됐는지 모른다. `APPROVING` 인 채로 둔다 — 웹훅이나 결제조회가 정리한다.
-        # 여기서 FAILED 로 적으면 돈은 빠졌는데 실패로 남는 최악이 된다.
-        logger.exception("payment %s 빌링키 결제 응답을 받지 못했다", order_id)
-        raise
+        logger.exception("payment %s 빌링키 결제 응답을 받지 못했다 — 조회로 정한다", order_no)
+        settled = await settle_charge(db, client, settings, order_no=order_no, token=token)
+        if settled.status == PAYMENT_APPROVING:
+            raise
+        return settled
 
-    # 빌링키 결제 응답에는 **상태도 금액도 없다.** `{"payment": {"pgTxId", "paidAt"}}`
-    # 가 전부다 — 실패는 4xx 로 오므로 200 이 곧 "결제됨"이다.
-    #
-    # 그래서 확정에 필요한 값(transactionId·금액·영수증)은 조회로 따로 가져온다.
-    # 왕복이 한 번 더 들지만, 응답에 없는 필드를 상상해서 채우는 것보다 낫다.
     logger.info(
         "portone billing-key pay accepted order=%s pgTxId=%s",
-        order_id,
-        (payload.get("payment") or {}).get("pgTxId") if isinstance(payload.get("payment"), dict) else None,
+        order_no,
+        (payload.get("payment") or {}).get("pgTxId")
+        if isinstance(payload.get("payment"), dict)
+        else None,
     )
-    detail = await client.get_payment(payment_id=order_id)
-    status = str(detail.get("status") or "")
+    # 빌링키 결제 응답에는 상태도 금액도 없다(`{"payment": {"pgTxId", "paidAt"}}`).
+    # 확정에 필요한 값(transactionId·금액·영수증)은 조회로 가져온다.
+    return await settle_charge(db, client, settings, order_no=order_no, token=token)
 
-    if status != PAYMENT_PAID:
-        # 200 을 받았는데 조회는 PAID 가 아니다. 승인 직후의 반영 지연일 수 있으므로
-        # 실패로 단정하지 않고 `APPROVING` 으로 둔다 — 웹훅이 결론을 알려 준다.
-        logger.warning(
-            "payment %s 빌링키 결제는 200 인데 조회 상태가 %s 다 — APPROVING 으로 둔다",
-            order_id,
-            status or "(없음)",
+
+async def settle_charge(
+    db: AsyncSession,
+    client: PortOneClient,
+    settings: Settings,
+    *,
+    order_no: str,
+    token: UUID,
+    unreached: dict[str, Any] | None = None,
+) -> Payment:
+    """빌링키 결제 주문을 포트원 조회로 정한다. 임대(`token`)를 쥔 쪽만 부른다.
+
+    조회가 PAID·FAILED 면 그대로 확정한다. 기록이 없을 때 `unreached` 가 있으면(포트원이
+    호출을 거절했거나 앞선 호출의 임대가 끝남) 그 값으로 `FAILED` 를 적고, 없으면
+    `APPROVING` 그대로 둔다. 조회가 통신 실패면 예외가 그대로 나가고 주문은 `APPROVING` 이다.
+    """
+    settlement = await settle_from_portone(db, client, settings, order_id=order_no)
+    if settlement.found or unreached is None:
+        return settlement.payment
+    return await _close_unreached(db, order_no=order_no, token=token, values=unreached)
+
+
+async def _close_unreached(
+    db: AsyncSession, *, order_no: str, token: UUID, values: dict[str, Any]
+) -> Payment:
+    """포트원에 기록이 없는 주문을 `FAILED` 로 닫는다. 임대가 자기 것일 때만 적는다."""
+    closed = await finish_call_lease(
+        db,
+        order_no=order_no,
+        token=token,
+        from_status=PAYMENT_APPROVING,
+        to=PAYMENT_FAILED,
+        **values,
+    )
+    await db.commit()
+    if closed is not None:
+        return closed
+    current = await get_order(db, order_no, fresh=True)
+    await db.commit()
+    if current is None:
+        raise BillingChargeConflict(f"알 수 없는 주문번호다: {order_no}")
+    return current
+
+
+async def settle_stale_charge(
+    db: AsyncSession, client: PortOneClient, settings: Settings, *, now: datetime
+) -> bool:
+    """결과를 모르는 채 아무도 다시 오지 않은 빌링키 결제 하나를 조회로 정한다(worker).
+
+    worker 는 결제를 걸지 않는다 — 임대를 잡고 조회만 한다. 기록이 없으면 `FAILED` 다.
+    임대를 한 번도 잡지 않은 주문은 만든 요청이 곧 잡을 것이라, 임대 길이만큼 지나
+    그 요청이 죽은 것이 분명할 때만 본다. 한 건을 다뤘으면 True.
+    """
+    lease = timedelta(seconds=settings.payment_prepare_lease_seconds)
+    order_no = await db.scalar(
+        select(Payment.order_no)
+        .where(
+            Payment.status == PAYMENT_APPROVING,
+            call_lease_free(now),
+            or_(Payment.prepare_attempt_count > 0, Payment.created_at <= now - lease),
         )
-        record_result(payment, detail)
+        .order_by(Payment.id)
+        .limit(1)
+    )
+    if order_no is None:
         await db.commit()
-        return payment
-
-    actual = payment_total(detail)
-    expected = int(payment.amount or 0)
-    if actual and actual != expected:
-        # 받을 수 없는 돈이다. 되돌리기를 장부에 적고(worker 가 취소한다) 그 행을 낸다.
-        moved = await request_compensating_cancel(
+        return False
+    claimed = await claim_call_lease(db, order_no=order_no, status=PAYMENT_APPROVING, now=now)
+    await db.commit()
+    if claimed is None or claimed.prepare_claim_token is None:
+        return True  # 같은 키 재요청이나 다른 worker 가 먼저 잡았다.
+    try:
+        await settle_charge(
             db,
-            order_no=order_id,
-            provider=PROVIDER_PORTONE,
-            reference=order_id,
-            reason="결제 금액 불일치",
+            client,
+            settings,
+            order_no=order_no,
+            token=claimed.prepare_claim_token,
+            unreached={},
         )
-        return moved or payment
-
-    # 전이는 `APPROVING → PAID` 조건부 UPDATE 다. 그 사이 웹훅이 먼저 확정했으면 여기서
-    # 전이에 져서 적립하지 않고, 확정된 행을 그대로 낸다.
-    confirmation = await confirm_paid(
-        db, order_no=order_id, payload=detail, settings=settings
-    )
-    return confirmation.payment
+    except PortOneTransportError:
+        # 조회가 닿지 않았다. 임대가 끝나면 다음 바퀴가 다시 묻는다.
+        logger.warning("payment %s 빌링키 결제 조회가 닿지 않았다 — 다음 바퀴에 다시 묻는다", order_no)
+    return True

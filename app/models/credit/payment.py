@@ -113,9 +113,10 @@ class Payment(Base):
     #: 결제창을 새로 열 수 있는 기한. 지난 주문은 새 paymentId로 다시 준비한다.
     expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
 
-    #: 결제사 준비 호출은 외부 HTTP라 DB와 원자적으로 묶을 수 없다. 아래 필드는 그 호출을
-    #: 건 요청의 임대(`prepare_claim_*`)와 시도 기록이다. 다시 거는 것은 같은 멱등 키의
-    #: 재요청이다(`app/services/payment/prepare.py`).
+    #: 결제사 호출(사전등록·PayPal 주문 생성·빌링키 결제)은 외부 HTTP라 DB와 원자적으로
+    #: 묶을 수 없다. 아래 필드는 그 호출을 건 요청의 임대(`prepare_claim_*`)와 시도 기록이다.
+    #: 이름의 `prepare_` 는 처음 쓴 곳의 이름이고 빌링키 결제도 같은 칸을 쓴다
+    #: (`app/services/payment/orders.py` 「멱등 키 주문과 외부 호출 임대」).
     prepare_attempt_count: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default="0"
     )

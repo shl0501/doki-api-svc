@@ -21,13 +21,11 @@ PREPARING → READY·PREPARE_FAILED·EXPIRED, READY → EXPIRED 는 모두 조�
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
-from uuid import UUID, uuid4
+from uuid import UUID
 
-from sqlalchemy import ColumnElement, or_, select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.services.payment.orders import CURRENCY_KRW
+from app.services.payment.orders import CURRENCY_KRW, PROVIDER_PORTONE
 from app.config import get_settings
 from app.models.credit.credit_package import CreditPackage
 from app.models.credit.payment import (
@@ -38,7 +36,14 @@ from app.models.credit.payment import (
     PAYMENT_READY,
     Payment,
 )
-from app.services.payment.orders import create_order, get_order, transition
+from app.services.payment.orders import (
+    call_lease_free,
+    claim_call_lease,
+    create_keyed_order,
+    finish_call_lease,
+    get_order,
+    transition,
+)
 from app.services.payment.portone.client import PortOneClient
 from app.services.payment.portone.errors import PortOneApiError, PortOneTransportError
 
@@ -54,23 +59,6 @@ def _utc(value: datetime) -> datetime:
     return value.astimezone(timezone.utc)
 
 
-def _lease_free(now: datetime) -> ColumnElement[bool]:
-    return or_(Payment.prepare_claim_until.is_(None), Payment.prepare_claim_until <= now)
-
-
-async def find_prepare_order(
-    db: AsyncSession, *, member_id: int, idempotency_key: str
-) -> Payment | None:
-    return await db.scalar(
-        select(Payment)
-        .where(
-            Payment.member_id == member_id,
-            Payment.idempotency_key == idempotency_key,
-        )
-        .execution_options(populate_existing=True)
-    )
-
-
 async def create_prepare_order(
     db: AsyncSession,
     *,
@@ -81,40 +69,21 @@ async def create_prepare_order(
     amount: int | None,
     currency: str,
     goods_name: str | None,
-    provider: str | None = None,
+    provider: str = PROVIDER_PORTONE,
 ) -> Payment:
     """멱등 키의 PREPARING 주문을 만들거나, 이미 있으면 그 주문을 낸다."""
-    existing = await find_prepare_order(
-        db, member_id=member_id, idempotency_key=idempotency_key
+    return await create_keyed_order(
+        db,
+        member_id=member_id,
+        idempotency_key=idempotency_key,
+        package=package,
+        status=PAYMENT_PREPARING,
+        amount=amount,
+        currency=currency,
+        goods_name=goods_name,
+        provider=provider,
+        expires_at=now + timedelta(minutes=get_settings().payment_prepare_ttl_minutes),
     )
-    if existing is not None:
-        return existing
-    try:
-        payment = await create_order(
-            db,
-            member_id=member_id,
-            package=package,
-            status=PAYMENT_PREPARING,
-            idempotency_key=idempotency_key,
-            amount=amount,
-            currency=currency,
-            goods_name=goods_name,
-            expires_at=now
-            + timedelta(minutes=get_settings().payment_prepare_ttl_minutes),
-        )
-        if provider is not None:
-            payment.provider = provider
-        await db.commit()
-        return payment
-    except IntegrityError:
-        # 같은 회원의 동일 요청이 동시에 들어온 경우 unique 제약의 승자를 재사용한다.
-        await db.rollback()
-        winner = await find_prepare_order(
-            db, member_id=member_id, idempotency_key=idempotency_key
-        )
-        if winner is None:
-            raise
-        return winner
 
 
 async def expire_prepare(db: AsyncSession, *, order_no: str, now: datetime) -> Payment | None:
@@ -128,7 +97,7 @@ async def expire_prepare(db: AsyncSession, *, order_no: str, now: datetime) -> P
         order_no=order_no,
         to=PAYMENT_EXPIRED,
         from_statuses=(PAYMENT_PREPARING, PAYMENT_READY),
-        where=(Payment.expires_at <= now, _lease_free(now)),
+        where=(Payment.expires_at <= now, call_lease_free(now)),
         prepare_claim_token=None,
         prepare_claim_until=None,
     )
@@ -156,23 +125,14 @@ async def claim_prepare_lease(
     if payment.status != PAYMENT_PREPARING:
         raise PaymentPrepareConflict("결제 준비 요청을 다시 사용할 수 없습니다.")
 
-    token = uuid4()
-    claimed = await transition(
-        db,
-        order_no=order_no,
-        to=PAYMENT_PREPARING,
-        from_statuses=(PAYMENT_PREPARING,),
-        where=(_lease_free(now),),
-        prepare_claim_token=token,
-        prepare_claim_until=now
-        + timedelta(seconds=get_settings().payment_prepare_lease_seconds),
-        prepare_attempt_count=Payment.prepare_attempt_count + 1,
+    claimed = await claim_call_lease(
+        db, order_no=order_no, status=PAYMENT_PREPARING, now=now
     )
     # 외부 호출 동안 트랜잭션·행 잠금을 잡지 않도록 여기서 끊는다.
     await db.commit()
-    if claimed is None:
+    if claimed is None or claimed.prepare_claim_token is None:
         raise PaymentPrepareConflict("결제를 준비하고 있습니다. 잠시 뒤 다시 시도해 주세요.")
-    return token
+    return claimed.prepare_claim_token
 
 
 async def finish_prepare_lease(
@@ -187,15 +147,8 @@ async def finish_prepare_lease(
 
     임대를 잃었으면(제한 시간을 넘겨 다른 요청이 잡았거나 기한으로 닫힘) `None` 이다.
     """
-    return await transition(
-        db,
-        order_no=order_no,
-        to=to,
-        from_statuses=(PAYMENT_PREPARING,),
-        where=(Payment.prepare_claim_token == token,),
-        prepare_claim_token=None,
-        prepare_claim_until=None,
-        **values,
+    return await finish_call_lease(
+        db, order_no=order_no, token=token, from_status=PAYMENT_PREPARING, to=to, **values
     )
 
 

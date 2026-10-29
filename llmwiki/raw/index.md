@@ -74,6 +74,7 @@ updated_at: "2026-10-29"
 | [Per-turn camera observation pass-through](2026-10-09-turn-observation.md) | 사용자 턴의 온디바이스 관찰(계약 v1)을 api-svc 가 검증만 해서 chat-svc 로 넘기고 저장하지 않는다는 요청과 chat-svc 선배포 안전 근거 |
 | [Google Play grants skipped the entry rules Apple already had](2026-10-29-iap-single-entry.md) | 2026-10-29 구조 점검 F03 ①②③ 에서 구글 지급이 스위치 순서·구매 회원 대조·게스트 막기를 갖지 않았던 원인과, 두 스토어의 입구 규칙을 서비스 하나로 모은 근거다. ADR-0031 에 합성했다. |
 | [Payment preparation worker overwrote READY orders](2026-10-29-payment-prepare-single-entry.md) | 2026-10-29 구조 점검 F01 ① 에서 worker 가 요청 경로와 같은 주문에 사전등록을 따로 걸어 READY 를 덮어쓸 수 있던 원인과, 준비 입구를 요청 경로 하나로 모으고 임대·조건부 전이로 바꾼 근거다. ADR-0021 에 합성했다. |
+| [Billing-key charge retries could charge twice](2026-10-29-billing-charge-single-order.md) | 2026-10-29 구조 점검 F02 ④ 에서 빌링키 결제가 요청마다 새 주문을 만들어 재시도가 두 번 청구될 수 있던 원인과, 멱등 키 하나에 주문 하나·첫 임대에서 한 번 호출·결과는 조회로 정하는 구조로 바꾼 근거다. ADR-0021 에 합성했다. |
 | [Payment confirmation race between webhook and complete](2026-10-13-payment-confirm-race.md) | 2026-10-13 dev 에서 웹훅 선착 뒤 `/complete` 가 낡은 객체로 결제를 자동 취소한 사고의 원인과, 조건부 UPDATE 전이·단일 확정 진입점·멱등 적립·outbox 보상 취소로 바꾼 근거다. ADR-0021 에 합성했다. |
 | [Unified Account Locale Staged Implementation](2026-10-13-unified-account-locale-implementation.md) | 이 raw 문서는 `ingested` 상태다. |
 | [Unified Account Locale PRD and Staged Column Removal](2026-10-13-unified-account-locale-prd-lld.md) | preferred locale 하나의 최종 저장, A 임시 호환·B/C 분리, 미선택/세션 보존, 안전한 보정·복구와 실제 Hindi 수용을 승인한 근거다. ADR-0023·0025·0029에 합성했다. |

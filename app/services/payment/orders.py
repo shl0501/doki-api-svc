@@ -24,13 +24,15 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
-from sqlalchemy import ColumnElement, select, update
+from sqlalchemy import ColumnElement, or_, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import get_settings
 from app.models.credit.credit_package import CreditPackage
 from app.models.credit.payment import PAYMENT_READY, Payment
 
@@ -74,6 +76,7 @@ async def create_order(
     amount: int | None = None,
     currency: str = CURRENCY_KRW,
     goods_name: str | None = None,
+    provider: str = PROVIDER_PORTONE,
 ) -> Payment:
     """주문 snapshot 행을 만든다. 아직 포트원에는 아무것도 없다.
 
@@ -91,7 +94,7 @@ async def create_order(
         member_id=member_id,
         credit_package_id=package.id,
         order_no=new_order_no(),
-        provider=PROVIDER_PORTONE,
+        provider=provider,
         status=status,
         idempotency_key=idempotency_key,
         expires_at=expires_at,
@@ -176,4 +179,111 @@ async def get_member_order(
     """남의 주문을 조회·취소하지 못하게 소유자까지 함께 건다."""
     return await db.scalar(
         select(Payment).where(Payment.order_no == order_no, Payment.member_id == member_id)
+    )
+
+
+# ── 멱등 키 주문과 외부 호출 임대 ───────────────────────────────────
+#
+# 결제사에 거는 호출(포트원 사전등록·PayPal 주문 생성·빌링키 결제)은 DB 와 원자적으로
+# 묶을 수 없다. 그래서 세 호출이 같은 규칙을 지난다.
+#
+# 1. 주문은 회원 범위 멱등 키 하나에 하나다(`uq_payment_member_idempotency_key`).
+#    같은 키 재요청은 새 주문을 만들지 않고 그 주문으로 모인다.
+# 2. 외부 호출은 임대(`prepare_claim_token`·`prepare_claim_until`)를 조건부 UPDATE 로
+#    잡은 요청만 건다. 임대는 호출 제한 시간보다 길다(`PAYMENT_PREPARE_LEASE_SECONDS`).
+# 3. 호출 결과는 `transition()` 으로 적는다.
+#
+# 칸 이름의 `prepare_` 는 처음 쓴 곳의 이름이다. 빌링키 결제도 같은 칸을 쓴다.
+
+
+def call_lease_free(now: datetime) -> ColumnElement[bool]:
+    """아무도 외부 호출 임대를 잡고 있지 않다(없거나 끝났다)."""
+    return or_(Payment.prepare_claim_until.is_(None), Payment.prepare_claim_until <= now)
+
+
+async def find_keyed_order(
+    db: AsyncSession, *, member_id: int, idempotency_key: str
+) -> Payment | None:
+    return await db.scalar(
+        select(Payment)
+        .where(
+            Payment.member_id == member_id,
+            Payment.idempotency_key == idempotency_key,
+        )
+        .execution_options(populate_existing=True)
+    )
+
+
+async def create_keyed_order(
+    db: AsyncSession, *, member_id: int, idempotency_key: str, **order: Any
+) -> Payment:
+    """멱등 키의 주문을 만들고 커밋한다. 이미 있으면(동시에 먼저 만든 쪽 포함) 그 주문이다.
+
+    `order` 는 `create_order` 인자다. 있던 주문이 같은 요청인지는 호출자가 대조한다.
+    """
+    existing = await find_keyed_order(
+        db, member_id=member_id, idempotency_key=idempotency_key
+    )
+    if existing is not None:
+        return existing
+    try:
+        payment = await create_order(
+            db, member_id=member_id, idempotency_key=idempotency_key, **order
+        )
+        await db.commit()
+        return payment
+    except IntegrityError:
+        # 같은 회원의 동일 요청이 동시에 들어온 경우 unique 제약의 승자를 재사용한다.
+        await db.rollback()
+        winner = await find_keyed_order(
+            db, member_id=member_id, idempotency_key=idempotency_key
+        )
+        if winner is None:
+            raise
+        return winner
+
+
+async def claim_call_lease(
+    db: AsyncSession, *, order_no: str, status: str, now: datetime
+) -> Payment | None:
+    """`status` 인 주문의 외부 호출 임대를 잡는다. 커밋하지 않는다.
+
+    잡으면 시도 횟수(`prepare_attempt_count`)를 하나 올린 행을, 다른 요청이 임대 중이거나
+    상태가 바뀌었으면 `None` 을 낸다. 호출자는 외부 호출 전에 커밋해 트랜잭션을 닫는다.
+    """
+    return await transition(
+        db,
+        order_no=order_no,
+        to=status,
+        from_statuses=(status,),
+        where=(call_lease_free(now),),
+        prepare_claim_token=uuid4(),
+        prepare_claim_until=now
+        + timedelta(seconds=get_settings().payment_prepare_lease_seconds),
+        prepare_attempt_count=Payment.prepare_attempt_count + 1,
+    )
+
+
+async def finish_call_lease(
+    db: AsyncSession,
+    *,
+    order_no: str,
+    token: UUID,
+    from_status: str,
+    to: str,
+    **values: Any,
+) -> Payment | None:
+    """임대가 아직 자기 것일 때만 호출 결과를 적고 임대를 푼다. 커밋하지 않는다.
+
+    임대를 잃었으면(제한 시간을 넘겨 다른 요청·worker 가 잡았거나 상태가 바뀜) `None` 이다.
+    """
+    return await transition(
+        db,
+        order_no=order_no,
+        to=to,
+        from_statuses=(from_status,),
+        where=(Payment.prepare_claim_token == token,),
+        prepare_claim_token=None,
+        prepare_claim_until=None,
+        **values,
     )

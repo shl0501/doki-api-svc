@@ -1,6 +1,8 @@
-"""기한 지난 결제 준비를 닫고 결제 outbox(영수증 메일·보상 취소)를 소비하는 lease worker.
+"""기한 지난 결제 준비를 닫고, 결과를 모르는 빌링키 결제를 조회로 정하고, 결제
+outbox(영수증 메일·보상 취소)를 소비하는 lease worker.
 
-결제사 준비 호출(사전등록)은 걸지 않는다 — 그 입구는 요청 경로 하나다(`prepare.py`).
+결제사 준비 호출(사전등록)도 빌링키 결제 호출도 걸지 않는다 — 그 입구는 요청 경로
+하나다(`prepare.py`·`billing.py`). worker 가 포트원에 하는 일은 조회와 보상 취소뿐이다.
 """
 
 from __future__ import annotations
@@ -31,6 +33,7 @@ from app.models.outbox_event import (
     OUTBOX_SENT,
     OutboxEvent,
 )
+from app.services.payment.billing import settle_stale_charge
 from app.services.payment.email import PaymentEmailSender
 from app.services.payment.outbox import PAYMENT_COMPENSATING_CANCEL, PAYMENT_RECEIPT_EMAIL
 from app.services.payment.paypal import PROVIDER_PAYPAL, PayPalClient
@@ -250,6 +253,9 @@ class PaymentWorker:
     async def run_once(self) -> bool:
         async with self._sessions() as db:
             if await expire_stale_prepare(db, now=_now()):
+                return True
+        async with self._sessions() as db:
+            if await settle_stale_charge(db, self._client, self._settings, now=_now()):
                 return True
         async with self._sessions() as db:
             event = await claim_outbox(

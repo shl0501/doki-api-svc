@@ -27,8 +27,9 @@ POST 할 수 있었다.
 
 ## 확정은 한 곳에서, 전이는 UPDATE 한 문장으로
 
-"결제됐다"는 소식은 세 길로 온다 — 클라이언트의 `/complete`, 포트원 웹훅, 빌링키
-결제의 서버 호출. 셋이 **같은 주문에 동시에** 들어오는 일이 실제로 있다. 그래서 확정은
+"결제됐다"는 소식은 네 길로 온다 — 클라이언트의 `/complete`, 포트원 웹훅, 빌링키
+결제의 서버 호출, 결과를 모르는 빌링키 결제를 다시 묻는 worker. 웹훅을 뺀 셋은 조회
+결과를 `settle_from_portone` 하나로 적용한다. 이들이 **같은 주문에 동시에** 들어오는 일이 실제로 있다. 그래서 확정은
 `confirm_paid` 하나뿐이고, 그 안의 `→ PAID` 전이는 `orders.transition()` 의 조건부
 UPDATE(compare-and-set)다. 둘이 동시에 와도 DB 가 하나만 통과시키고, 진 쪽은 아무것도
 하지 않는다. "잠그고 읽어서 PAID 인지 본다"는 방식은 쓰지 않는다 — 그 읽기가 세션에
@@ -322,6 +323,33 @@ async def complete_payment(
     transaction 을 닫은 뒤 포트원에 묻고, 결과는 `transition()` 의 조건부 UPDATE 로
     적용한다 — 그래서 조회 중에 웹훅이 먼저 확정해도 여기서는 전이에 져서 끝난다.
     """
+    settlement = await settle_from_portone(db, client, settings, order_id=order_id)
+    # 결제 기록이 없으면 결제창을 띄우기만 하고 닫은 것이다. 실패로 적으면 같은 주문으로
+    # 다시 시도할 수 없게 되므로 `READY` 그대로 둔다.
+    return settlement.payment
+
+
+@dataclass(frozen=True)
+class Settlement:
+    """`settle_from_portone` 의 결과. `found` 가 False 면 포트원에 그 결제 기록이 없다."""
+
+    payment: Payment
+    found: bool
+
+
+async def settle_from_portone(
+    db: AsyncSession,
+    client: PortOneClient,
+    settings: Settings,
+    *,
+    order_id: str,
+) -> Settlement:
+    """포트원 조회 결과로 주문의 상태를 정한다. 결과 확정의 입구는 이 함수 하나다.
+
+    `/complete`·빌링키 결제·worker 가 모두 부른다. 포트원에 기록이 없으면(`PAYMENT_NOT_FOUND`)
+    주문을 건드리지 않고 `found=False` 를 낸다 — 그 뜻은 부른 쪽이 안다(결제창은 아직
+    결제 전, 빌링키 결제는 호출이 닿지 않음).
+    """
     payment = await get_order(db, order_id)
     if payment is None:
         # 우리가 만들지 않은 주문번호다. 남의 장난이거나 다른 상점의 결제다.
@@ -329,7 +357,7 @@ async def complete_payment(
 
     if payment.status == PAYMENT_PAID:
         await db.commit()
-        return payment  # 같은 알림이 두 번 왔다. 이미 끝난 일이다.
+        return Settlement(payment, found=True)  # 같은 알림이 두 번 왔다. 이미 끝난 일이다.
 
     await db.commit()
 
@@ -337,12 +365,24 @@ async def complete_payment(
         payload = await client.get_payment(payment_id=order_id)
     except PortOneApiError as exc:
         if exc.error_type in _NOT_FOUND_TYPES:
-            # 결제창을 띄우기만 하고 닫았다. 실패로 적으면 같은 주문으로 다시
-            # 시도할 수 없게 되므로 `READY` 그대로 둔다.
             await db.commit()
-            return payment
+            return Settlement(payment, found=False)
         raise
 
+    return Settlement(
+        await _apply_lookup(db, settings, payment, order_id=order_id, payload=payload),
+        found=True,
+    )
+
+
+async def _apply_lookup(
+    db: AsyncSession,
+    settings: Settings,
+    payment: Payment,
+    *,
+    order_id: str,
+    payload: dict[str, Any],
+) -> Payment:
     status = str(payload.get("status") or "")
 
     if status == PAYMENT_PAID:
@@ -391,11 +431,13 @@ async def complete_payment(
 
     # READY·PAY_PENDING 등. 아직 결론이 나지 않았으므로 상태를 덮어쓰지 않는다.
     # 클라이언트가 잠시 뒤 다시 부르거나 웹훅이 결론을 알려 준다. 응답 원문만 남긴다.
+    # 빌링키 결제(`APPROVING`)도 그대로 두고 다음 확인(같은 키 재요청·worker)에 맡긴다.
+    pending = PAYMENT_APPROVING if payment.billing_key_id is not None else PAYMENT_READY
     moved = await transition(
         db,
         order_no=order_id,
-        to=PAYMENT_READY,
-        from_statuses=(PAYMENT_READY,),
+        to=pending,
+        from_statuses=(pending,),
         **result_values(payload),
     )
     return await _settled(db, order_id, moved)
