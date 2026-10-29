@@ -39,6 +39,12 @@ class SettlementResult(StrictBody):
     reasonCodes: list[Annotated[str, StringConstraints(max_length=256)]] = Field(
         max_length=32
     )
+    # `/finalize` 응답의 `settlement.affinityScore`·`affinityTarget` 과 같은 저장값이다.
+    # 공략도로 판정하지 않은 계약이면 None. 음수는 원장에 쓸 수 없어 거절한다
+    # (`chat_svc._rejected_affinity` 와 같은 기준). 키는 필수다 — digest 는 chat-svc 가 보낸
+    # 모양 그대로 다시 계산하므로 기본값을 두면 빠진 키가 null 로 채워져 digest 가 어긋난다.
+    affinityScore: Annotated[int, Field(strict=True, ge=0)] | None
+    affinityTarget: Annotated[int, Field(strict=True, ge=0)] | None
 
 
 class LifecycleResult(StrictBody):

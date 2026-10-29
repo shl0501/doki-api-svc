@@ -361,11 +361,12 @@ async def apply_completion(db, *, claim, event, now):
                 intent.completed_at = now
         outcome = AttemptOutcome.SUCCEEDED
     elif result.kind == "SETTLED":
-        # 정산 이벤트는 공략도 점수를 싣지 않는다 — 4축(`result.axes`)은 080 에서 은퇴했고
-        # 새 점수는 `/finalize` 응답의 `settlement.affinityScore` 로만 온다. 원장에는
-        # 단계와 PASS/FAIL 만 반영된다.
+        # 완료 결과는 `/finalize` 응답과 같은 점수·목표를 싣는다. 그래서 어느 경로로 정산해도
+        # 원장의 점수·offset 이 같다. 4축(`result.axes`)은 080 에서 은퇴해 늘 None 이다.
         remote = Settlement(
             passed=result.settlement.outcome == "PASS",
+            affinity_score=result.settlement.affinityScore,
+            affinity_target=result.settlement.affinityTarget,
             reason_codes=tuple(result.settlement.reasonCodes),
             dialogue=None,
             run_id=event.runId,

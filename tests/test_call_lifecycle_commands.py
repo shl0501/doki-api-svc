@@ -73,7 +73,12 @@ async def completion_for(db, identity, body):
         "turnLimit": 10,
         "cutoffTurn": 1,
         "assessedThroughTurn": 1,
-        "settlement": {"outcome": "PASS", "reasonCodes": ["GOOD"]},
+        "settlement": {
+            "outcome": "PASS",
+            "reasonCodes": ["GOOD"],
+            "affinityScore": 42,
+            "affinityTarget": 60,
+        },
         "axes": {"familiarity": 14},
     }
     return Completion.model_validate(
@@ -212,6 +217,44 @@ async def test_completion_and_business_dedup_commit_together_and_replay_once(db)
     row = await db.get(ChatRunFinalization, identity.run_id)
     assert row.lifecycle_result_digest == event.resultDigest
     assert row.lifecycle_request is None  # no retained completed request payload
+
+
+async def test_settled_completion_records_affinity_like_the_finalize_path(db):
+    """완료 결과로 정산해도 `/finalize` 경로와 같이 점수를 덮어쓰고 목표를 offset 에 더한다."""
+    from app.models import MemberCharacter
+
+    identity, _, _, body = await prepared(db)
+    event = await completion_for(db, identity, body)
+    claim, _ = await lifecycle.claim_completion(
+        db, event=event, now=NOW + timedelta(seconds=3), lease_seconds=90
+    )
+    assert await lifecycle.apply_completion(
+        db, claim=claim, event=event, now=NOW + timedelta(seconds=4)
+    ) == "succeeded"
+    pair = await db.scalar(select(MemberCharacter))
+    assert pair.cleared_stage_count == 1
+    assert pair.affinity_score == 42 and pair.affinity_offset == 60
+    assert pair.affinity_run_id == identity.run_id
+    row = await db.get(ChatRunFinalization, identity.run_id)
+    assert row.settlement["affinity_score"] == 42
+    assert row.settlement["affinity_target"] == 60
+
+
+@pytest.mark.parametrize(
+    "settlement",
+    [
+        {"outcome": "PASS", "reasonCodes": ["GOOD"]},
+        {"outcome": "PASS", "reasonCodes": ["GOOD"], "affinityScore": -1, "affinityTarget": 60},
+        {"outcome": "PASS", "reasonCodes": ["GOOD"], "affinityScore": True, "affinityTarget": 60},
+    ],
+)
+async def test_settled_completion_without_a_writable_affinity_is_rejected(db, settlement):
+    identity, _, _, body = await prepared(db)
+    data = (await completion_for(db, identity, body)).model_dump(mode="json")
+    data["result"]["settlement"] = settlement
+    data["resultDigest"] = digest(data["result"])
+    with pytest.raises(ValueError):
+        Completion.model_validate(data)
 
 
 async def test_rolled_back_completion_remains_replayable(db):
