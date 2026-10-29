@@ -6,6 +6,7 @@ from app.services.content_access import (
     require_character_access,
     require_character_ref_access,
 )
+from app.services.viewer import Viewer
 
 
 def access_denied(exc: ContentAccessDenied) -> HTTPException:
@@ -16,11 +17,15 @@ def access_denied(exc: ContentAccessDenied) -> HTTPException:
 
 
 async def require_character(
-    db: AsyncSession, *, character_id: int, member_id: int | None
+    db: AsyncSession,
+    *,
+    character_id: int,
+    member_id: int | None,
+    viewer: Viewer | None = None,
 ):
     try:
         character = await require_character_access(
-            db, character_id=character_id, member_id=member_id
+            db, character_id=character_id, member_id=member_id, viewer=viewer
         )
     except ContentAccessDenied as exc:
         raise access_denied(exc) from exc

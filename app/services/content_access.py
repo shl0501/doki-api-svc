@@ -53,6 +53,7 @@ from app.services.client_platform import (
 )
 from app.services.identity import get_identity, is_adult
 from app.services.member.age import is_at_least_age
+from app.services.viewer import Viewer
 from app.services.viewer_region import ViewerRegion, current_viewer_region
 
 
@@ -106,10 +107,13 @@ async def region_blocks_adult(db: AsyncSession, region: ViewerRegion) -> bool:
 
 
 async def _adult_denial(
-    db: AsyncSession, member_id: int | None
+    db: AsyncSession, member_id: int | None, *, viewer: Viewer | None = None
 ) -> ContentAccessDenied | None:
-    """성인 콘텐츠를 볼 자격(플랫폼 축 제외)이 없으면 그 이유, 있으면 None."""
-    region = current_viewer_region()
+    """성인 콘텐츠를 볼 자격(플랫폼 축 제외)이 없으면 그 이유, 있으면 None.
+
+    `viewer` 를 주지 않으면 지금 요청의 접속 국가를 쓴다(`app.services.viewer`).
+    """
+    region = current_viewer_region() if viewer is None else viewer.region
     if not region.is_domestic and await region_blocks_adult(db, region):
         return ContentAccessDenied(
             REGION_RESTRICTED,
@@ -179,9 +183,12 @@ async def viewer_is_adult(db: AsyncSession, member_id: int | None) -> bool:
     return await _adult_denial(db, member_id) is None
 
 
-async def android_adult_content_enabled(db: AsyncSession) -> bool:
+async def android_adult_content_enabled(
+    db: AsyncSession, *, viewer: Viewer | None = None
+) -> bool:
     """안드로이드 요청이고 `android.adult_content_enabled` 가 켜졌는가. 행이 없거나 틀리면 꺼짐."""
-    if not client_is_android():
+    is_android = client_is_android() if viewer is None else viewer.is_android
+    if not is_android:
         return False
     try:
         return await app_settings.get(db, app_settings.ANDROID_ADULT_CONTENT_ENABLED)
@@ -189,9 +196,13 @@ async def android_adult_content_enabled(db: AsyncSession) -> bool:
         return False
 
 
-async def adult_platform(db: AsyncSession) -> bool:
-    """성인 콘텐츠를 다룰 수 있는 플랫폼인가 — 웹, 또는 스위치가 켜진 안드로이드."""
-    return client_is_web() or await android_adult_content_enabled(db)
+async def adult_platform(db: AsyncSession, *, viewer: Viewer | None = None) -> bool:
+    """성인 콘텐츠를 다룰 수 있는 플랫폼인가 — 웹, 또는 스위치가 켜진 안드로이드.
+
+    `viewer` 를 주지 않으면 지금 요청의 플랫폼을 쓴다(`app.services.viewer`).
+    """
+    is_web = client_is_web() if viewer is None else viewer.is_web
+    return is_web or await android_adult_content_enabled(db, viewer=viewer)
 
 
 async def viewer_sees_adult(db: AsyncSession, member_id: int | None) -> bool:
@@ -313,19 +324,23 @@ async def app_hidden_special_action_media_ids(db: AsyncSession, media_ids) -> se
 
 
 async def require_audience_access(
-    db: AsyncSession, *, audience_rating: str, member_id: int | None
+    db: AsyncSession,
+    *,
+    audience_rating: str,
+    member_id: int | None,
+    viewer: Viewer | None = None,
 ) -> None:
     """영상처럼 캐릭터와 별도 등급을 가진 자산의 성인 접근을 검사한다."""
     if audience_rating != AUDIENCE_ADULT:
         return
-    if not await adult_platform(db):
+    if not await adult_platform(db, viewer=viewer):
         host = get_settings().web_host
         where = f"웹({host})" if host else "웹"
         raise ContentAccessDenied(
             PLATFORM_RESTRICTED,
             f"이 콘텐츠는 {where}에서만 이용할 수 있습니다.",
         )
-    denial = await _adult_denial(db, member_id)
+    denial = await _adult_denial(db, member_id, viewer=viewer)
     if denial is not None:
         raise denial
 
@@ -381,6 +396,7 @@ async def require_character_access(
     *,
     character_id: int,
     member_id: int | None,
+    viewer: Viewer | None = None,
 ) -> Character | None:
     """캐릭터가 없으면 None, 있되 성인 등급을 못 보면 이유가 있는 거절을 낸다."""
     character = await db.get(Character, character_id)
@@ -390,7 +406,10 @@ async def require_character_access(
         return character
 
     await require_audience_access(
-        db, audience_rating=character.audience_rating, member_id=member_id
+        db,
+        audience_rating=character.audience_rating,
+        member_id=member_id,
+        viewer=viewer,
     )
     return character
 

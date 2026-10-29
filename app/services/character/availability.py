@@ -20,17 +20,23 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models import Character
 from app.services import app_settings
 from app.services.client_platform import client_is_android, client_is_web
+from app.services.viewer import Viewer
 
 
-async def client_lists_all_characters(db: AsyncSession) -> bool:
+async def client_lists_all_characters(
+    db: AsyncSession, *, viewer: Viewer | None = None
+) -> bool:
     """웹 규칙(모든 캐릭터 노출·통화 완화)을 따르는 요청인가 — 웹, 또는 스위치가 켜진 안드로이드.
 
     `android.all_characters_enabled`(2026-10-21, 마이그레이션 149)가 안드로이드를 웹과 같게 둔다.
     행이 없거나 틀리면 꺼짐(앱 규칙). iOS·헤더 없음은 늘 앱 규칙이다.
+    `viewer` 를 주지 않으면 지금 요청의 플랫폼을 쓴다(`app.services.viewer`).
     """
-    if client_is_web():
+    is_web = client_is_web() if viewer is None else viewer.is_web
+    if is_web:
         return True
-    if not client_is_android():
+    is_android = client_is_android() if viewer is None else viewer.is_android
+    if not is_android:
         return False
     try:
         return await app_settings.get(db, app_settings.ANDROID_ALL_CHARACTERS_ENABLED)
@@ -47,13 +53,18 @@ def call_enabled_for_client(character: Character, *, web_rules: bool | None = No
     return bool(character.call_enabled or (relaxed and character.chat_enabled))
 
 
-async def call_allowed(db: AsyncSession, character_id: int) -> bool:
-    """이 캐릭터로 통화를 열어도 되는가. 없는 캐릭터도 False."""
+async def call_allowed(
+    db: AsyncSession, character_id: int, *, viewer: Viewer | None = None
+) -> bool:
+    """이 캐릭터로 통화를 열어도 되는가. 없는 캐릭터도 False.
+
+    일반 통화 시작과 모닝콜(예약·울림·받기)이 같이 쓰는 규칙이다.
+    """
     character = await db.get(Character, character_id)
     if character is None:
         return False
     return call_enabled_for_client(
-        character, web_rules=await client_lists_all_characters(db)
+        character, web_rules=await client_lists_all_characters(db, viewer=viewer)
     )
 
 

@@ -8,7 +8,7 @@ from uuid import UUID, uuid4
 from fastapi import HTTPException
 from sqlalchemy import delete, or_, select
 
-from app.models import MemberDevice, OutboxEvent
+from app.models import Member, MemberDevice, OutboxEvent
 from app.models.morning_call import MorningCallOccurrence as Occurrence
 from app.models.morning_call import MorningCallSchedule as Schedule
 from app.services.common.db_work_budget import db_work_session
@@ -19,6 +19,7 @@ from app.services.morning_call.scheduler import EVENT_TYPE, token_hash
 from app.services.morning_call.service import actionable, require_eligible
 from app.services.morning_call.timing import database_now, utc
 from app.services.morning_call.transport import DeliveryResult
+from app.services.viewer import device_viewer
 
 logger = logging.getLogger(__name__)
 
@@ -100,14 +101,6 @@ async def prepare(db, claim, settings):
     if row.attempts > settings.morning_call_max_attempts:
         retire(row, "ATTEMPTS_EXHAUSTED")
         return None
-    try:
-        character = await require_eligible(
-            db, schedule.member_id, schedule.character_id
-        )
-    except HTTPException:
-        occurrence.status = "cancelled"
-        retire(row, "NOT_ELIGIBLE")
-        return None
     device = await db.get(MemberDevice, row.payload["device_id"])
     if (
         device is None
@@ -115,6 +108,19 @@ async def prepare(db, claim, settings):
         or token_hash(device.fcm_token) != row.payload["token_hash"]
     ):
         retire(row, "DEVICE_CHANGED")
+        return None
+    # 자격은 이 기기의 플랫폼으로 본다. 이 기기만 못 받으면 이 작업만 닫고 회차는 두어
+    # 다른 기기의 작업이 저마다 판정하게 한다.
+    member = await db.get(Member, schedule.member_id)
+    try:
+        character = await require_eligible(
+            db,
+            schedule.member_id,
+            schedule.character_id,
+            viewer=device_viewer(device.device_type, member),
+        )
+    except HTTPException:
+        retire(row, "NOT_ELIGIBLE")
         return None
     # 실제 외부 작업 직전 짧은 준비 transaction에서 lease를 갱신한다.
     row.locked_until = now + timedelta(seconds=settings.morning_call_lease_seconds)

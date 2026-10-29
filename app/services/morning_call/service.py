@@ -6,6 +6,7 @@ from app.api.schemas.morning_call import MorningCallResponse
 from app.models import Character, Member, VideoChatting
 from app.models.morning_call import MorningCallOccurrence as Occurrence
 from app.models.morning_call import MorningCallSchedule as Schedule
+from app.services.character.availability import call_allowed
 from app.services.character.relationship import GIRLFRIEND_STAGE, get_stage
 from app.services.character.voice_lookup import (
     VoiceLanguageUnavailable,
@@ -20,15 +21,21 @@ def error(code, status=409):
     return HTTPException(status_code=status, detail={"code": code})
 
 
-async def require_eligible(db, member_id, character_id):
+async def require_eligible(db, member_id, character_id, *, viewer=None):
+    """이 회원이 이 캐릭터의 모닝콜을 받을 수 있는가. 모든 길(목록·저장·울림·받기)이 이 하나를 부른다.
+
+    `viewer` 는 받는 쪽(`app.services.viewer`)이다. 요청 길은 주지 않아 그 요청의 값을 쓰고,
+    워커는 보낼 기기마다 `device_viewer` 로 만들어 넘긴다 — 성인 캐릭터·통화 허용이 기기
+    플랫폼마다 다르다.
+    """
     member = await db.get(Member, member_id, populate_existing=True)
     if member is None or member.status != "active":
         raise error("MORNING_CALL_MEMBER_REQUIRED", 403)
     await db.get(Character, character_id, populate_existing=True)
     character = await require_character(
-        db, character_id=character_id, member_id=member_id
+        db, character_id=character_id, member_id=member_id, viewer=viewer
     )
-    if not character.call_enabled:
+    if not await call_allowed(db, character_id, viewer=viewer):
         raise error("MORNING_CALL_CHARACTER_UNAVAILABLE")
     if (
         await get_stage(db, member_id=member_id, character_id=character_id)
@@ -38,7 +45,22 @@ async def require_eligible(db, member_id, character_id):
     return character
 
 
-def schedule_response(row):
+async def available_on_device(db, row):
+    """이 예약이 지금 요청한 기기로 울릴 수 있는가. 꺼졌거나 자격이 없으면 False.
+
+    예약은 계정에 하나지만 받을 수 있는지는 기기 플랫폼마다 다르다(예: 안드로이드에서 건
+    성인 캐릭터 예약은 iPhone 으로 울리지 않는다). 앱은 이 값으로 기기 알람을 걸지 정한다.
+    """
+    if not row.enabled:
+        return False
+    try:
+        await require_eligible(db, row.member_id, row.character_id)
+    except HTTPException:
+        return False
+    return True
+
+
+async def schedule_response(db, row):
     return MorningCallResponse(
         id=row.id,
         character_id=row.character_id,
@@ -49,7 +71,15 @@ def schedule_response(row):
         enabled=row.enabled,
         revision=row.revision,
         next_fire_at=utc(row.next_fire_at) if row.next_fire_at else None,
+        available_on_device=await available_on_device(db, row),
     )
+
+
+async def list_schedules(db, *, member_id):
+    rows = await db.scalars(
+        select(Schedule).where(Schedule.member_id == member_id).order_by(Schedule.id)
+    )
+    return [await schedule_response(db, row) for row in list(rows)]
 
 
 async def save_schedule(db, *, member_id, character_id, body):

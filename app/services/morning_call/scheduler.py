@@ -4,16 +4,40 @@ from datetime import timedelta
 from fastapi import HTTPException
 from sqlalchemy import select
 
-from app.models import MemberDevice, OutboxEvent
+from app.models import Member, MemberDevice, OutboxEvent
 from app.models.morning_call import MorningCallOccurrence as Occurrence
 from app.models.morning_call import MorningCallSchedule as Schedule
 from app.services.morning_call.device_alarms import token_hash  # noqa: F401 (기존 import 경로 유지)
 from app.services.morning_call.missed import enqueue_missed
 from app.services.morning_call.service import require_eligible
 from app.services.morning_call.timing import database_now, next_fire, utc
+from app.services.viewer import device_viewer
 
 EVENT_TYPE = "morning_call.push"
 logger = logging.getLogger(__name__)
+
+
+async def eligible_devices(db, schedule, devices):
+    """이 예약의 모닝콜을 받을 수 있는 기기만. 기기마다 그 기기 플랫폼으로 자격을 본다.
+
+    판정은 같은 보는 쪽이면 한 번만 한다(같은 회원의 기기는 플랫폼만 다르다).
+    """
+    member = await db.get(Member, schedule.member_id)
+    verdicts = {}
+    eligible = []
+    for device in devices:
+        viewer = device_viewer(device.device_type, member)
+        if viewer not in verdicts:
+            try:
+                await require_eligible(
+                    db, schedule.member_id, schedule.character_id, viewer=viewer
+                )
+                verdicts[viewer] = True
+            except HTTPException:
+                verdicts[viewer] = False
+        if verdicts[viewer]:
+            eligible.append(device)
+    return eligible
 
 
 async def schedule_due(db, settings):
@@ -38,11 +62,6 @@ async def schedule_due(db, settings):
             seconds=settings.morning_call_expiry_seconds
         )
         state = "expired" if expires_at <= now else "pending"
-        if state == "pending":
-            try:
-                await require_eligible(db, schedule.member_id, schedule.character_id)
-            except HTTPException:
-                state = "cancelled"
         devices = []
         if state == "pending":
             devices = list(
@@ -54,6 +73,10 @@ async def schedule_due(db, settings):
             )
             if not devices:
                 state = "no_devices"
+            else:
+                devices = await eligible_devices(db, schedule, devices)
+                if not devices:
+                    state = "cancelled"
         # 일정 변경으로 같은 시각을 다시 예약해도 같은 회차를 재발송하지 않는다.
         existing = await db.scalar(
             select(Occurrence.id).where(

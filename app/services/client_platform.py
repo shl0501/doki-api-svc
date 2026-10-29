@@ -20,12 +20,26 @@ from contextvars import ContextVar
 CLIENT_PLATFORM_HEADER = "X-Client-Platform"
 PLATFORM_WEB = "web"
 PLATFORM_ANDROID = "android"
+PLATFORM_IOS = "ios"
+#: 모르는 플랫폼. 앱 규칙(성인 차단)으로 떨어진다.
+PLATFORM_UNKNOWN = ""
+_KNOWN_PLATFORMS = frozenset({PLATFORM_WEB, PLATFORM_ANDROID, PLATFORM_IOS})
 
-_client_platform: ContextVar[str] = ContextVar("client_platform", default="")
+_client_platform: ContextVar[str] = ContextVar("client_platform", default=PLATFORM_UNKNOWN)
+
+
+def normalize_platform(value: str | None) -> str:
+    """플랫폼 표식 하나를 어휘 넷(web·android·ios·모름) 중 하나로. 요청 헤더와 기기 행이 같이 쓴다."""
+    platform = (value or "").strip().lower()
+    return platform if platform in _KNOWN_PLATFORMS else PLATFORM_UNKNOWN
+
+
+def current_client_platform() -> str:
+    return _client_platform.get()
 
 
 def set_client_platform(value: str | None) -> None:
-    _client_platform.set((value or "").strip().lower())
+    _client_platform.set(normalize_platform(value))
 
 
 def client_is_web() -> bool:

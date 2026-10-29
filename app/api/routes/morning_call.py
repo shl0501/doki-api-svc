@@ -1,5 +1,4 @@
 from fastapi import APIRouter, Depends
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_required_member_id
@@ -13,7 +12,6 @@ from app.api.schemas.morning_call import (
     MorningCallResponse,
 )
 from app.db.session import get_db
-from app.models.morning_call import MorningCallSchedule
 from app.services.morning_call import service
 from app.services.morning_call.timing import database_now, utc
 
@@ -24,13 +22,8 @@ router = APIRouter(prefix="/api/v1", tags=["morning-call"])
 async def list_schedules(
     db: AsyncSession = Depends(get_db), member_id: int = Depends(get_required_member_id)
 ):
-    rows = await db.scalars(
-        select(MorningCallSchedule)
-        .where(MorningCallSchedule.member_id == member_id)
-        .order_by(MorningCallSchedule.id)
-    )
     return MorningCallListResponse(
-        schedules=[service.schedule_response(row) for row in rows]
+        schedules=await service.list_schedules(db, member_id=member_id)
     )
 
 
@@ -64,7 +57,7 @@ async def save(
     row = await service.save_schedule(
         db, member_id=member_id, character_id=character_id, body=body
     )
-    response = service.schedule_response(row)
+    response = await service.schedule_response(db, row)
     await db.commit()
     return response
 

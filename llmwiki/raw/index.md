@@ -81,6 +81,7 @@ updated_at: "2026-10-21"
 | [Call Credit Billing, Signup Bonus, and Girlfriend-only Special Actions](2026-10-21-call-credit-billing.md) | 스테이지 도전·여자친구 통화 분 과금, 가입 보너스, 여자친구 전용 특별행동과 private 가격, iOS private 스위치를 지시한 대표 요청과 세 클라이언트 공통 계약의 근거다(Credit Commerce Domain 합성). |
 | [Chat Message Credit and Stage Retry Billing Check](2026-10-21-chat-message-credit.md) | 이 raw 문서는 `ingested` 상태다. |
 | [Android Identity-locked Adult Content and All Characters](2026-10-21-android-adult-content.md) | 이 raw 문서는 `ingested` 상태다. |
+| [Morning Call Eligibility per Device Platform](2026-10-29-morning-call-device-platform.md) | 이 raw 문서는 `ingested` 상태다. |
 | [In-app KCP Identity Verification](2026-10-21-in-app-identity-verification.md) | 이 raw 문서는 `ingested` 상태다. |
 | [Deploy roles manifest contract (deploy/roles.yaml)](2026-08-31-deploy-roles-manifest-contract.md) | 태스크 정의 소유권 Terraform→CD 이관에서 api-svc가 갖게 된 `deploy/roles.yaml` 배포 계약의 결정 근거 |
 | [chat-svc REST transport consolidated into ChatSvcRest with lifespan-shared client](2026-09-01-chat-svc-rest-transport-consolidation.md) | chat_svc.py의 흩어진 HTTP 호출부를 `ChatSvcRest`로 통합 — lifespan 별도 클라이언트·모듈 setter 주입·None-계약 유지 결정 |

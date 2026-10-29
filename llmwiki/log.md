@@ -544,3 +544,8 @@ LLM maintenance session의 연속성 기준이다. 최근 entry만 유지하고 
 - 대표 지시와 세 클라이언트 공통 계약을 [raw source](raw/2026-10-21-call-credit-billing.md)에 기록하고 [Credit Commerce Domain](domains/credit-commerce.md)에 통화 크레딧·가입 보너스 절과 특별행동 잠금 규칙을 반영했다.
 - migration 147 로 `video_chatting.billed_until`·`billed_minutes`, `member_attendance` 표, 공개 설정 여덟 행을 넣는다. 운영 DB 적용·배포는 하지 않았다.
 - 같은 날 MY 탭 출석 보상을 더해 Credit Commerce Domain 에 출석 절을 반영했다.
+
+## 2026-10-29 — Morning Call Eligibility per Device Platform
+
+- 구조 점검 F24 결정을 [raw source](raw/2026-10-29-morning-call-device-platform.md)에 기록하고 [Morning Call Domain](domains/morning-call.md) Invariants 와 [Content Access](domains/content-access.md) Android Switch 절에 반영했다.
+- 워커가 기기마다 기기 플랫폼·계정 성인 확인 국가로 자격을 판정하고, 목록이 `available_on_device` 를 싣는다. 마이그레이션 없음. 운영 배포는 하지 않았다.

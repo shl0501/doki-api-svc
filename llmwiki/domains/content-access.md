@@ -22,6 +22,7 @@ applies_to:
   - "app/services/credit/special_clip.py"
   - "app/services/viewer_region.py"
   - "app/services/member/adult_self_declaration.py"
+  - "app/services/viewer.py"
 source_refs:
   - kind: "raw"
     path: "llmwiki/raw/2026-09-21-binary-content-audience.md"
@@ -29,13 +30,15 @@ source_refs:
     path: "llmwiki/raw/2026-09-25-special-clip-purchase-access.md"
   - kind: "raw"
     path: "llmwiki/raw/2026-10-21-android-adult-content.md"
+  - kind: "raw"
+    path: "llmwiki/raw/2026-10-29-morning-call-device-platform.md"
 related_docs:
   - "auth-domain.md"
   - "credit-commerce.md"
   - "../decisions/ADR-0021-portone-payment-integration.md"
 verification: "corroborated"
 created_at: "2026-09-21"
-updated_at: "2026-10-21"
+updated_at: "2026-10-29"
 review_after: "2027-03-21"
 ---
 # Content Access Domain
@@ -101,6 +104,10 @@ api 규칙이 CloudFront만 아는 비밀 헤더 `X-Origin-Verify`를 요구하�
 - 쇼츠·게시글의 성인 편은 `lock_reason` 을 싣고 원본 주소 없이 흐린 사본만 준다(웹과 같은 규칙).
 - 프로필·갤러리·통화·채팅·스트림은 웹과 같은 `IDENTITY_VERIFICATION_REQUIRED`·`ADULT_REQUIRED` 403 이다.
 - 특별행동의 성인 영상도 같은 축을 따른다 — 인증 성인 안드로이드에 열린다.
+
+판정 함수(`adult_platform`·`require_audience_access`·`require_character_access`)는 받는 쪽(`app.services.viewer.Viewer`:
+플랫폼·접속 국가)을 `viewer` 인자로 받는다. 주지 않으면 지금 요청의 값이다. 요청 밖(모닝콜 워커)에서는 요청 문맥이
+없어 기본값(플랫폼 모름·KR)이 되므로, 워커는 기기 행으로 받는 쪽을 만들어 넘긴다(`device_viewer`, morning-call 도메인).
 
 앱은 같은 키를 읽어 잠긴 항목에 자물쇠를 그리고, 누르면 앱 안 본인인증(`android.identity_verification`)으로 보낸다.
 옛 안드로이드 빌드는 `locked` 를 모르므로, 이 스위치는 잠금을 그리는 빌드가 퍼진 뒤에 켠다.

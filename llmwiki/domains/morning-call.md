@@ -20,16 +20,19 @@ applies_to:
   - "app/services/morning_call/device_alarms.py"
   - "app/services/morning_call/missed.py"
   - "alembic/versions/136_device_morning_call_alarms.py"
+  - "app/services/viewer.py"
 source_refs:
   - kind: "raw"
     path: "llmwiki/raw/2026-09-27-morning-call.md"
+  - kind: "raw"
+    path: "llmwiki/raw/2026-10-29-morning-call-device-platform.md"
 related_docs:
   - "auth-domain.md"
   - "content-access.md"
   - "../decisions/ADR-0024-resumable-call.md"
 verification: "corroborated"
 created_at: "2026-09-27"
-updated_at: "2026-10-20"
+updated_at: "2026-10-29"
 ---
 # Morning Call Domain
 
@@ -50,6 +53,9 @@ updated_at: "2026-10-20"
 - DB 시각으로 예약·만료·선점을 판단하고 외부 전송의 TTL도 회차 만료에 맞춘다.
 - 발송 직전에 회원의 계정 언어와 캐릭터의 언어별 이름을 읽어 회차·부재중 알림 문구를 만든다.
 - 수락한 통화 ID는 다시 수락해도 바뀌지 않는다. 기존 통화의 이어하기 계약과 콘텐츠 접근 정책을 우회하지 않는다.
+- 자격(활성 회원·여자친구 단계·콘텐츠 접근·통화 허용)은 한 함수가 정하고 목록·저장·발송·수락이 같이 쓴다.
+  예약은 계정에 하나지만 받을 수 있는지는 기기 플랫폼마다 다르다. 요청 밖(워커)은 요청 문맥이 없으므로 기기마다
+  기기 플랫폼과 계정의 성인 확인 국가로 판정한다. 목록은 요청한 기기로 울릴 수 있는지(`available_on_device`)를 싣는다.
 
 ## Initial Product Policy
 

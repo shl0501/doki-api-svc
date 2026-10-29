@@ -38,6 +38,10 @@ class MorningCallResponse(MorningCallRequest):
     character_id: int
     revision: int
     next_fire_at: datetime | None
+    #: 이 예약이 요청한 기기로 울릴 수 있는가. 예약은 계정에 하나지만 받을 수 있는지는 기기
+    #: 플랫폼마다 다르다(안드로이드에서 건 성인 캐릭터 예약은 iPhone 으로 울리지 않는다).
+    #: false 면 앱은 이 기기에 알람을 걸지 않는다.
+    available_on_device: bool
 
 
 class MorningCallListResponse(BaseModel):
