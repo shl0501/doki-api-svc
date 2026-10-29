@@ -202,6 +202,22 @@ async def test_left_room_reappears_after_a_new_message(client, db):
     assert [row["character_id"] for row in listing.json()["conversations"]] == [1]
 
 
+@pytest.mark.parametrize("marker", ["call_start", "call_end", "call_leave"])
+async def test_left_room_stays_hidden_after_only_a_call_marker(client, db, marker):
+    from datetime import timedelta
+    await _room(db)
+    left = await client.post("/api/v1/conversations/1/leave", headers=_auth(1))
+    assert left.status_code == 204
+    room = await db.get(ChattingRoom, 1)
+    db.add(ChattingHistory(id=100, chatting_room_id=1, sender_type="system", message_type=marker,
+                          created_at=room.hidden_at + timedelta(seconds=1),
+                          occurred_at=room.hidden_at + timedelta(seconds=1)))
+    await db.flush()
+    listing = await client.get("/api/v1/conversations", headers=_auth(1))
+    assert listing.status_code == 200
+    assert listing.json()["conversations"] == []
+
+
 async def test_messages_time_ordered(client, db):
     await _room(db)
     db.add(ChattingHistory(id=1, chatting_room_id=1, sender_type="user", message_type="text",
@@ -1255,6 +1271,13 @@ async def test_chat_disabled_call_neither_delegates_nor_advances(client, db, mon
     assert ended.json()["stage"] == 0
     pair = await db.get(MemberCharacter, 1)
     assert pair.cleared_stage_count == 0
+    call = await db.get(VideoChatting, call_id)
+    await db.refresh(call)
+    markers = list(await db.scalars(select(ChattingHistory).where(
+        ChattingHistory.video_chatting_id == call_id, ChattingHistory.message_type == "call_end",
+    )))
+    assert call.status == "ended" and len(markers) == 1
+    assert markers[0].occurred_at.replace(tzinfo=timezone.utc) == call.ended_at.replace(tzinfo=timezone.utc)
 
 
 @pytest.mark.usefixtures("finalization_runtime")

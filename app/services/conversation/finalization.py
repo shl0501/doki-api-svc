@@ -1,6 +1,7 @@
 """Transaction-scoped finalization operations. No commits or remote requests.
 
 Lifecycle and ingestion lock order: pair advisory lock, call, intent, run.
+A call becomes ENDED only through `close_call`.
 Claims only lock a run and commit before doing any further work. Terminal writes
 lock the pair, then turn and run; no path acquires pair ownership after a run lock.
 """
@@ -436,13 +437,18 @@ async def complete_requested_call(db, *, call_id, now):
     return await _mark_call_completed(db, call=call, intent=intent, now=now)
 
 
-async def _mark_call_completed(db, *, call, intent, now):
-    call_id = call.id
+async def close_call(db, *, call, now):
+    """End the call and leave its one `call_end` marker. Every ENDED write goes through here.
+
+    The caller holds the pair and call locks. Repeating it changes nothing; an
+    earlier marker keeps its time. Without a room the call still ends, unmarked.
+    Money and intent fields stay with the caller.
+    """
     call.status = VideoChattingStatus.ENDED
     marker = await db.scalar(
         select(ChattingHistory)
         .where(
-            ChattingHistory.video_chatting_id == call_id,
+            ChattingHistory.video_chatting_id == call.id,
             ChattingHistory.message_type == "call_end",
         )
         .order_by(ChattingHistory.id)
@@ -456,18 +462,23 @@ async def _mark_call_completed(db, *, call, intent, now):
                 ChattingRoom.character_id == call.character_id,
             )
         )
-        if room is None:
-            raise ValueError("CALL_ROOM_MISSING")
-        marker = ChattingHistory(
-            chatting_room_id=room.id,
-            video_chatting_id=call.id,
-            sender_type="system",
-            message_type="call_end",
-            occurred_at=call.ended_at,
-        )
-        db.add(marker)
-        await db.flush()
-    intent.call_end_history_id = marker.id
+        if room is not None:
+            marker = ChattingHistory(
+                chatting_room_id=room.id,
+                video_chatting_id=call.id,
+                sender_type="system",
+                message_type="call_end",
+                occurred_at=call.ended_at,
+            )
+            db.add(marker)
+    await db.flush()
+    return marker
+
+
+async def _mark_call_completed(db, *, call, intent, now):
+    call_id = call.id
+    marker = await close_call(db, call=call, now=now)
+    intent.call_end_history_id = marker.id if marker else None
     intent.completed_at = now
     await db.flush()
     return await read_call_state(db, call_id=call_id)
@@ -648,8 +659,7 @@ async def record_run_gone(db, *, claim, now):
     row.close_without_settlement = True
     row.last_error_code = "RUN_GONE"
     if call is not None and call.status == VideoChattingStatus.ACTIVE:
-        call.status = VideoChattingStatus.ENDED
-        call.ended_at = now
+        await close_call(db, call=call, now=now)
     _release(row, now)
     await db.flush()
     return AttemptOutcome.RUN_GONE

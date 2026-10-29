@@ -16,6 +16,8 @@ applies_to:
   - "alembic/versions/009_erd_v2.py"
 source_refs:
   - kind: "raw"
+    path: "llmwiki/raw/2026-10-30-call-end-marker-every-close.md"
+  - kind: "raw"
     path: "llmwiki/raw/2026-07-09-backend2-reconstruction-and-phase-a.md"
 related_docs:
   - "ADR-0004-denormalized-counters.md"
@@ -23,7 +25,7 @@ related_docs:
   - "../domains/index.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-07-09"
+updated_at: "2026-10-30"
 review_after: "2027-01-09"
 ---
 # Context
@@ -44,7 +46,7 @@ review_after: "2027-01-09"
 
 - **피드 제거**: `post`·`post_like`·`post_media` 삭제.
 - **쇼츠 전용 테이블**: `shorts` + `shorts_like` 신설(캐릭터 영상 1개, caption·sound·카운터).
-- **채팅·통화 통합 로그**: `chatting_history` 하나가 채팅+통화를 공유. 통화 시작/종료는 `sender_type='system'`, `message_type='call_start'|'call_end'` 시스템 마커 행으로 삽입하고 `video_chatting_id`로 세션과 연결한다. `video_chatting_history`는 삭제.
+- **채팅·통화 통합 로그**: `chatting_history` 하나가 채팅+통화를 공유. 통화 시작/종료는 `sender_type='system'`, `message_type='call_start'|'call_end'` 시스템 마커 행으로 삽입하고 `video_chatting_id`로 세션과 연결한다. 통화가 어느 길로 끝나든 `call_end` 를 하나 남긴다(ADR-0020). 목록에서 지운 방(`hidden_at`)은 회원·캐릭터 행이 새로 생겨야 다시 보이고, 시스템 마커로는 되살아나지 않는다([raw](../raw/2026-10-30-call-end-marker-every-close.md)). `video_chatting_history`는 삭제.
 - **프로필 갤러리**: 기존 `gallery`·`gallery_media`·`gallery_like`를 인스타그램 게시글형 사진첩으로 정식 편입(`caption`·`created_at` 추가, 사진은 `content_order` 순).
 - **프로필 고정 슬롯**: `character_media`의 기존 `usage_type`('avatar'|'banner'|'profile_video')·`content_order` 재사용.
 - **테이블명 오타 정정**: `vedio_chatting` → `video_chatting`(마이그레이션 009의 rename).

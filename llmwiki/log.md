@@ -21,9 +21,14 @@ source_refs:
     path: "llmwiki/raw/2026-07-09-backend2-reconstruction-and-phase-a.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-10-29"
+updated_at: "2026-10-30"
 ---
 # LLMWiki Maintenance Log
+
+## 2026-10-30 — One Close Function for Calls
+
+- 사용자 결정을 [raw source](raw/2026-10-30-call-end-marker-every-close.md)에 기록하고 [ADR-0020](decisions/ADR-0020-conversation-progression-ownership.md) 「Public Completion Contract」 절의 마커 문장을 바꿨다. 통화를 `ended` 로 바꾸는 일곱 길이 `finalization.close_call` 하나를 지나 `call_end` 마커를 하나 남긴다. 방이 없으면 마커만 건너뛴다.
+- [ADR-0003](decisions/ADR-0003-erd-v2-restructure.md) 통합 로그 항목에 같은 규칙과 「목록에서 지운 방은 시스템 마커로 되살아나지 않는다」를 더했다.
 
 ## 2026-10-29 — One Order per Billing-Key Charge
 

@@ -122,8 +122,20 @@ async def list_conversations(
         hidden_at = room.hidden_at
         if hidden_at is not None and hidden_at.tzinfo is None:
             hidden_at = hidden_at.replace(tzinfo=timezone.utc)
-        if hidden_at is not None and (last is None or _utc_logical_time(last) <= hidden_at):
-            continue
+        if hidden_at is not None:
+            # 목록에서 지운 방은 회원이나 캐릭터가 새로 남긴 행이 있어야 다시 보인다 — 통화
+            # 시작·종료·이탈 마커는 통화 쪽 일이라 방을 되살리지 않는다.
+            spoken = await db.scalar(
+                select(ChattingHistory)
+                .where(
+                    ChattingHistory.chatting_room_id == room.id,
+                    ChattingHistory.sender_type.in_(("user", "character")),
+                )
+                .order_by(order_time.desc(), ChattingHistory.id.desc())
+                .limit(1)
+            )
+            if spoken is None or _utc_logical_time(spoken) <= hidden_at:
+                continue
         pending_call = await db.scalar(
             select(VideoChatting.id).where(
                 VideoChatting.member_id == member_id,
@@ -481,8 +493,9 @@ async def start_or_resume_call(
         if chapter is not None and chapter.turn_limit is None:
             # 정산이 없는 FREE_CHAT — 지난 run 의 정리만 고정하고 새 판을 연다.
             intent.end_reason = "ABANDONED_REENTRY"
-            existing.status = VideoChattingStatus.ENDED
-            existing.ended_at = datetime.now(timezone.utc)
+            await finalization.close_call(
+                db, call=existing, now=datetime.now(timezone.utc)
+            )
             await finalization.request_exact_run_cleanup(db, run_id=old_run.run_id)
             await db.commit()
             return await start_or_resume_call(
@@ -509,9 +522,9 @@ async def start_or_resume_call(
                 )
             await finalization.check_lifecycle_conflict(db, existing_id)
             room = await _ensure_room(db, member_id, character_id)
-        existing.status = VideoChattingStatus.ENDED
-        existing.ended_at = datetime.now(timezone.utc)
-        await db.flush()
+        await finalization.close_call(
+            db, call=existing, now=datetime.now(timezone.utc)
+        )
     # 이어하기는 횟수를 쓰지 않는다. 새 통화 행을 만들 때만 체험 한도를 검사한다.
     if await guest_limits.is_guest(db, member_id):
         used = await guest_limits.calls_used(db, member_id)
@@ -690,8 +703,7 @@ async def abandon_call(db: AsyncSession, *, member_id: int, call_id: int) -> Non
     intent = await finalization.check_lifecycle_conflict(db, call_id)
     character = await db.get(Character, call.character_id)
     run_id = intent.run_id if intent and character and character.chat_enabled else None
-    call.ended_at = datetime.now(timezone.utc)
-    call.status = VideoChattingStatus.ENDED
+    await finalization.close_call(db, call=call, now=datetime.now(timezone.utc))
     if intent is not None:
         intent.end_reason = "ABANDONED_REENTRY"
         if intent.run_id is None:
@@ -824,20 +836,7 @@ async def _end_call(db: AsyncSession, *, member_id: int, call_id: int) -> EndedC
                 raise _settlement_unavailable()
         return _ended(call, state)
     if character is None or not character.chat_enabled:
-        call.status = VideoChattingStatus.ENDED
-        call.ended_at = datetime.now(timezone.utc)
-        room = await _room_for(db, member_id, call.character_id)
-        if room is not None:
-            db.add(
-                ChattingHistory(
-                    chatting_room_id=room.id,
-                    video_chatting_id=call.id,
-                    sender_type="system",
-                    message_type="call_end",
-                    occurred_at=call.ended_at,
-                )
-            )
-        await db.flush()
+        await finalization.close_call(db, call=call, now=datetime.now(timezone.utc))
         return _ended(call, None)
     with command_stages.phase("intent_commit", command_kind="end"):
         state = await finalization.request_call_end(

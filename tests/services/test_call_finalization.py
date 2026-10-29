@@ -502,14 +502,14 @@ async def test_start_waits_for_pinned_prior_settlement_before_mission_stage(
     assert requested == ["run-A"] and later.id != call.id and later.mission_stage == 2
     intent = await db.get(CallFinalizationIntent, call.id)
     assert intent.end_requested_at is None and intent.completed_at is None
-    assert (
-        await db.scalar(
-            select(func.count())
-            .select_from(ChattingHistory)
-            .where(ChattingHistory.message_type == "call_end")
+    markers = list(
+        await db.scalars(
+            select(ChattingHistory).where(ChattingHistory.message_type == "call_end")
         )
-        == 0
     )
+    await db.refresh(call)
+    assert [m.video_chatting_id for m in markers] == [call.id]
+    assert markers[0].occurred_at.replace(tzinfo=timezone.utc) == call.ended_at.replace(tzinfo=timezone.utc)
 
 
 @pytest.mark.usefixtures("finalization_runtime")
@@ -570,6 +570,15 @@ async def test_start_resets_free_chat_with_pinned_unjudged_close(db, monkeypatch
     )
     assert requested == ["run-A"] and later.id != call.id
     assert (await db.get(ChatRunFinalization, identity.run_id)).state == "idle"
+    marker = await db.scalar(
+        select(ChattingHistory).where(
+            ChattingHistory.video_chatting_id == call.id,
+            ChattingHistory.message_type == "call_end",
+        )
+    )
+    await db.refresh(call)
+    assert call.status == "ended" and marker is not None
+    assert marker.occurred_at.replace(tzinfo=timezone.utc) == call.ended_at.replace(tzinfo=timezone.utc)
 
 
 async def test_end_requests_revalidation_for_retired_unjudged_run(db):

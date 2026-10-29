@@ -32,6 +32,8 @@ source_refs:
     path: "llmwiki/raw/2026-09-08-chat-history-retrieval-simplification.md"
   - kind: "raw"
     path: "llmwiki/raw/2026-09-07-durable-call-finalization.md"
+  - kind: "raw"
+    path: "llmwiki/raw/2026-10-30-call-end-marker-every-close.md"
   - kind: "human"
     ref: "사용자 결정 — 사용자가 그 캐릭터의 관계진행정도는 api-svc가 가진다. chat-svc는 run 결과로 관계가 진행되는지 판정만 하고, 관계 진행상황에 따라 출력값을 조절하는 역할을 하는거지 (2026-09-05)"
   - kind: "human"
@@ -50,7 +52,7 @@ related_docs:
   - "ADR-0016-clip-stage-sets.md"
 verification: "corroborated"
 created_at: "2026-09-05"
-updated_at: "2026-10-27"
+updated_at: "2026-10-30"
 review_after: "2027-03-05"
 ---
 > 2026-09-08: 저장 구조·내부 식별자 이름은 [ADR-0019](ADR-0019-stage-consolidation.md)가 갱신한다. chapter와 stage는 같은 비즈니스 단계이며 기존 외부 계약과 진행 소유권은 유지한다.
@@ -260,7 +262,7 @@ chat-svc는 완료 진입과 새 생성 예약을 저장소에서 직렬화하�
 
 `POST /api/v1/calls/{id}/end`는 기존 완료 응답을 유지한다. 제한된 대기 안에 완료되지 않으면 `503 CHAT_SETTLEMENT_UNAVAILABLE`과 재시도 안내를 반환한다. 이미 수락한 작업은 HTTP 연결이 끊겨도 DB에 남고 작업자가 이어서 처리한다. 같은 통화의 재요청은 저장된 완료 결과를 반환한다. 미완료 상태를 200이나 202로 보내거나 성공·실패 판정을 만들어내지 않는다.
 
-자동 정산은 관계 진행을 반영할 수 있지만, 사용자 종료 요청 전에는 통화를 닫거나 `call_end` 마커를 만들지 않는다. 명시적 종료 완료 시 통화 종료 시각과 마커 시각을 일치시키고 마커는 한 번만 기록한다. 새 통화는 필요한 이전 정산을 반영한 뒤 도전 단계를 고정한다. 이미 수락한 종료가 진행 중이면 시작·abandon은 충돌 응답으로 보호한다.
+자동 정산은 관계 진행을 반영할 수 있지만 통화를 닫지 않는다. 통화를 `ended` 로 바꾸는 곳은 `finalization.close_call` 하나다. 사용자 종료·세션 거절·run 소실·재진입 때 지난 판 접기·포기·대화 기능이 꺼진 캐릭터 종료가 모두 이 함수를 지난다. 이 함수는 닫힌 시각에 `call_end` 마커를 한 번만 남기고, 통화 종료 시각과 마커 시각을 일치시킨다. 마커는 「통화가 끝났다」는 기록이며 어떻게 끝났는지는 담지 않는다([raw](../raw/2026-10-30-call-end-marker-every-close.md)). 대화방이 없으면 통화만 닫고 마커는 남기지 않는다. 새 통화는 필요한 이전 정산을 반영한 뒤 도전 단계를 고정한다. 이미 수락한 종료가 진행 중이면 시작·abandon은 충돌 응답으로 보호한다.
 
 ## Rollout And Limits
 
