@@ -240,6 +240,10 @@ class CharacterProfileResponse(BaseModel):
     stage: int = 0
     # 통화 버튼을 열어 줄지. 영상 세트나 대화 콘텐츠가 아직 없는 캐릭터는 false 다.
     call_enabled: bool = True
+    #: 이 캐릭터와 통화할 수 있는 콘텐츠 언어(Voice 가 있고 대화 콘텐츠도 발행된 언어).
+    #: 계정 언어가 여기 없으면 통화 시작이 409 `VOICE_LANGUAGE_NOT_AVAILABLE` 이다 — 앱은 통화
+    #: 화면에 들어가기 전에 같은 안내를 띄운다. null 이면 언어로 막지 않는 캐릭터다(chat-svc 미위임).
+    call_locales: list[str] | None = None
     #: 통화에서 고를 수 있는 단계들. 잠긴 것도 함께 준다 — 앱이 "다음에 열려요"를
     #: 보여 줄 수 있어야 한다.
     stages: list[CallStageOption] = []

@@ -37,9 +37,9 @@ from app.models.chatting.chatting_room import ChattingRoom
 from app.services.chatting_room import get_or_create_room
 from app.services.character.availability import call_allowed
 from app.services.character import media as media_service
-from app.services.character.chat_svc import content_locale_published, free_chat_turn_count
+from app.services.character.chat_svc import free_chat_turn_count, resolve_call_start_voice
 from app.services.character.relationship import get_stage
-from app.services.character.voice_lookup import VoiceLanguageUnavailable, resolve_call_voice
+from app.services.character.voice_lookup import VoiceLanguageUnavailable
 from app.services.common.cursor import decode_cursor
 from app.services.credit import InsufficientCredit, get_balance
 from app.services.credit import call_billing
@@ -212,25 +212,21 @@ async def start(
             status_code=status.HTTP_409_CONFLICT,
             detail="아직 통화를 준비 중인 캐릭터입니다.",
         )
-    # 회원 언어의 Voice 가 없으면 통화를 열지 않는다(ADR-0025). 첫 턴에서 터지게 두지 않고
-    # 통화 행을 만들기 전에(이어하기 재진입도 포함) 거절한다. chat-svc 에 위임하는 캐릭터만
-    # voice-svc 를 쓴다.
+    # 회원 언어로 통화할 수 없으면(Voice 나 대화 콘텐츠가 없으면) 통화를 열지 않는다(ADR-0025,
+    # ADR-0023). 첫 턴이나 세션 열기에서 터지게 두지 않고 통화 행을 만들기 전에(이어하기 재진입도
+    # 포함) 거절한다. chat-svc 에 위임하는 캐릭터만 voice-svc 를 쓴다.
     if await db.scalar(select(Character.chat_enabled).where(Character.id == character_id)):
         try:
-            voice = await resolve_call_voice(db, member_id=member_id, character_id=character_id)
+            await resolve_call_start_voice(
+                db,
+                member_id=member_id,
+                character_id=character_id,
+                character_uid=await db.scalar(
+                    select(Character.character_uid).where(Character.id == character_id)
+                ),
+            )
         except VoiceLanguageUnavailable as exc:
             raise exc.http_error() from None
-        # 그 언어의 대화 콘텐츠도 통화 행을 만들기 전에 본다. 없으면 세션 열기에서야 거절된다.
-        character_uid = await db.scalar(
-            select(Character.character_uid).where(Character.id == character_id)
-        )
-        if await content_locale_published(
-            character_uid, voice.locale, member_id=member_id
-        ) is False:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail={"code": "LOCALE_NOT_AVAILABLE", "locale": voice.locale},
-            )
     started = await start_or_resume_call(
         db, member_id=member_id, character_id=character_id
     )

@@ -46,6 +46,7 @@ from app.services.character import stage_catalog as stage_catalog_service
 from app.services.character import clip as clip_service
 from app.services.character import photo as photo_service
 from app.services.character import get_character_profile, list_characters
+from app.services.character.chat_svc import call_languages
 from app.services.character import video as video_service
 from app.services.character.availability import (
     call_enabled_for_client,
@@ -400,6 +401,16 @@ async def get_character(
         stage_photo_urls=result.stage_photo_urls,
         call_enabled=call_enabled_for_client(
             result.character, web_rules=await client_lists_all_characters(db)
+        ),
+        call_locales=(
+            await call_languages(
+                db,
+                character_id=result.character.id,
+                character_uid=result.character.character_uid,
+                member_id=member_id,
+            )
+            if result.character.chat_enabled
+            else None
         ),
         stage=stage,
         stages=stages,

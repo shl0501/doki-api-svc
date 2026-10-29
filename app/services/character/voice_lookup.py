@@ -53,11 +53,8 @@ class CallVoice:
         return {"voiceId": self.voice_id, "locale": self.locale}
 
 
-async def pick_voice(db, *, character_id: int, language: str) -> str:
-    """캐릭터 묶음에서 그 언어의 Voice UUID 하나. 없으면 `VoiceLanguageUnavailable`.
-
-    묶음이 NULL 인 캐릭터도 같은 예외다(`available` 이 빈 목록).
-    """
+async def _voices(db, *, character_id: int) -> dict[str, object]:
+    """캐릭터 묶음의 언어 → Voice UUID. 묶음이 NULL 이면 빈 사전."""
     rows = (
         await db.execute(
             select(CharacterVoiceLanguage.language, CharacterVoiceLanguage.voice_id)
@@ -66,7 +63,20 @@ async def pick_voice(db, *, character_id: int, language: str) -> str:
             .order_by(CharacterVoiceLanguage.language)
         )
     ).all()
-    available = {row.language: row.voice_id for row in rows}
+    return {row.language: row.voice_id for row in rows}
+
+
+async def voice_languages(db, *, character_id: int) -> list[str]:
+    """캐릭터 묶음에 Voice 가 있는 언어들(정렬)."""
+    return sorted(await _voices(db, character_id=character_id))
+
+
+async def pick_voice(db, *, character_id: int, language: str) -> str:
+    """캐릭터 묶음에서 그 언어의 Voice UUID 하나. 없으면 `VoiceLanguageUnavailable`.
+
+    묶음이 NULL 인 캐릭터도 같은 예외다(`available` 이 빈 목록).
+    """
+    available = await _voices(db, character_id=character_id)
     if language not in available:
         raise VoiceLanguageUnavailable(
             character_id=character_id, locale=language, available=sorted(available)

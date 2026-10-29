@@ -1691,11 +1691,49 @@ async def test_call_start_rejects_when_the_character_has_no_content_in_that_lang
 
     response = await client.post("/api/v1/conversations/1/calls", headers=_auth(1))
 
+    # 목소리가 없을 때와 같은 코드다. `available` 은 Voice 와 콘텐츠가 다 있는 언어다.
     assert response.status_code == 409
-    assert response.json()["detail"] == {"code": "LOCALE_NOT_AVAILABLE", "locale": "en"}
+    assert response.json()["detail"] == {
+        "code": "VOICE_LANGUAGE_NOT_AVAILABLE",
+        "retryable": False,
+        "locale": "en",
+        "available": ["ko"],
+    }
     assert seen and seen[0].startswith("/v1/characters/")
     # 통화 행을 만들기 전에 거절한다 — 과금도, 열리지 않을 세션 요청도 남기지 않는다.
     assert await db.scalar(select(VideoChatting)) is None
+
+
+async def test_profile_lists_call_locales_so_the_app_can_warn_before_the_call(
+    client, db, monkeypatch
+):
+    """통화 화면에 들어가기 전에 앱이 막을 수 있게 프로필이 같은 목록을 준다."""
+    await _room(db, locale="en", voice_languages=("ko", "en", "ja"))
+    character = await db.get(Character, 1)
+    character.character_uid = UUID("0b77d66e-0000-4000-8000-000000000001")
+    await db.flush()
+    _catalog(monkeypatch, (200, {"json": {"availableLocales": ["ko", "ja"]}}))
+
+    profile = await client.get("/api/v1/characters/1", headers=_auth(1))
+
+    assert profile.json()["call_locales"] == ["ja", "ko"]
+    character.chat_enabled = False
+    await db.flush()
+    profile = await client.get("/api/v1/characters/1", headers=_auth(1))
+    assert profile.json()["call_locales"] is None
+
+
+async def test_call_start_lists_only_languages_with_both_voice_and_content(
+    client, db, monkeypatch
+):
+    """Voice 가 없는 언어로 걸어도 `available` 은 콘텐츠까지 있는 언어만 준다."""
+    await _room(db, locale="hi", voice_languages=("ko", "en"))
+    _catalog(monkeypatch, (200, {"json": {"availableLocales": ["ko", "hi"]}}))
+
+    response = await client.post("/api/v1/conversations/1/calls", headers=_auth(1))
+
+    assert response.status_code == 409
+    assert response.json()["detail"]["available"] == ["ko"]
 
 
 @pytest.mark.parametrize("response", [

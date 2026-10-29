@@ -22,9 +22,11 @@ from app.services.character.chat_svc_batch import (
     GenerationReference,
 )
 from app.services.character.voice_lookup import (
+    CallVoice,
     VoiceLanguageUnavailable,
     pick_voice,
     resolve_call_voice,
+    voice_languages,
 )
 from app.services.common.db_work_budget import db_work_session
 
@@ -305,30 +307,66 @@ async def free_chat_turn_count(member_id: int, character_uid: uuid.UUID) -> int 
         return None
 
 
-async def content_locale_published(
-    character_uid: uuid.UUID | None, locale: str, *, member_id: int
-) -> bool | None:
-    """이 캐릭터의 대화 콘텐츠가 그 언어로 발행돼 있는가.
+async def content_locales(
+    character_uid: uuid.UUID | None, *, member_id: int | None
+) -> list[str] | None:
+    """이 캐릭터의 대화 콘텐츠가 발행된 언어들.
 
     정본은 chat-svc 카탈로그의 `availableLocales` 다. chat-svc 발행 게이트가 캐릭터가
     나르는 언어 = 그 캐릭터의 모든 챕터를 그 언어로 열 수 있는 언어를 보장한다
     (`content_cli/publish.py` `locale_membership_gaps`). 못 읽으면 None — 그때는
-    세션 워커가 chat-svc 의 거절을 받아 통화를 닫는다.
+    세션 워커가 chat-svc 의 거절을 받아 통화를 닫는다. 비로그인(`member_id` None)도 묻지 않는다.
     """
     rest = _rest()
-    if character_uid is None or not rest.configured:
+    if character_uid is None or member_id is None or not rest.configured:
         return None
     try:
         res = await rest.get(rest.character_path(str(character_uid)), member_id=member_id)
         if res is None or res.status_code != 200:
             return None
         locales = res.json().get("availableLocales")
-        return locale in locales if isinstance(locales, list) else None
+        if not isinstance(locales, list):
+            return None
+        return [locale for locale in locales if isinstance(locale, str)]
     except Exception:  # noqa: BLE001 — 못 읽으면 판정을 세션 워커에 맡긴다
         logger.warning(
             "chat_svc.content_locale_failed character_uid=%s", character_uid, exc_info=True
         )
         return None
+
+
+async def call_languages(
+    db, *, character_id: int, character_uid: uuid.UUID | None, member_id: int | None
+) -> list[str]:
+    """이 캐릭터와 통화할 수 있는 언어 = Voice 가 있고 대화 콘텐츠도 발행된 언어.
+
+    사용자에게는 목소리가 없든 콘텐츠가 없든 "이 언어로는 통화할 수 없다" 한 가지다.
+    콘텐츠 언어를 못 읽으면 Voice 언어만 본다.
+    """
+    voiced = await voice_languages(db, character_id=character_id)
+    published = await content_locales(character_uid, member_id=member_id)
+    return voiced if published is None else [lang for lang in voiced if lang in published]
+
+
+async def resolve_call_start_voice(
+    db, *, member_id: int, character_id: int, character_uid: uuid.UUID | None
+) -> CallVoice:
+    """통화 시작의 언어 검사. 계정 언어가 `call_languages` 밖이면 `VoiceLanguageUnavailable`.
+
+    `available` 은 통화할 수 있는 언어다 — 앱이 그중 하나로 바꿔 다시 걸게 한다.
+    """
+    languages = await call_languages(
+        db, character_id=character_id, character_uid=character_uid, member_id=member_id
+    )
+    try:
+        voice = await resolve_call_voice(db, member_id=member_id, character_id=character_id)
+    except VoiceLanguageUnavailable as exc:
+        locale = exc.locale
+    else:
+        if voice.locale in languages:
+            return voice
+        locale = voice.locale
+    raise VoiceLanguageUnavailable(character_id=character_id, locale=locale, available=languages)
 
 
 # ─────────────────────── 통화 한 판 = 챕터 한 판 ───────────────────────
