@@ -40,6 +40,29 @@ class UnfinishedTurnCapacityExceeded(Exception):
     """The pair's durable unfinished-reference budget is exhausted."""
 
 
+async def _discard_unbound(db, *conditions) -> list[str]:
+    """run 에 연결되지 않은 pending 턴을 지운다. 미연결 턴을 버리는 입구는 이것 하나다.
+
+    생성에 들어가기 전에 버린 턴이라, 채팅방 메시지 값을 받았으면 같은 트랜잭션에서
+    돌려준다(`services.credit.chat_billing`) — 답을 못 받았는데 값만 나가면 안 된다.
+    받은 적 없으면 아무것도 안 한다. 지운 턴 id 를 낸다.
+    """
+    from app.services.credit import chat_billing
+
+    deleted = (await db.scalars(
+        delete(ChatStreamTurn).where(
+            ChatStreamTurn.status == StreamTurnStatus.PENDING.value,
+            ChatStreamTurn.chat_svc_run_id.is_(None),
+            ChatStreamTurn.generation_job_id.is_(None),
+            ChatStreamTurn.last_event_id == 0,
+            *conditions,
+        ).returning(ChatStreamTurn.id)
+    )).all()
+    for turn_id in deleted:
+        await chat_billing.refund_message(db, key=chat_billing.stream_key(turn_id))
+    return list(deleted)
+
+
 async def _check_unfinished_capacity(db, member_id, character_id):
     from app.config import get_settings
 
@@ -62,14 +85,13 @@ async def _check_unfinished_capacity(db, member_id, character_id):
         cutoff = await finalization.database_now(db) - timedelta(
             seconds=get_settings().chat_svc_turn_timeout_seconds
         )
-        await db.execute(delete(ChatStreamTurn).where(
+        await _discard_unbound(
+            db,
             ChatStreamTurn.member_id == member_id, ChatStreamTurn.character_id == character_id,
-            ChatStreamTurn.status == "pending", ChatStreamTurn.chat_svc_run_id.is_(None),
-            ChatStreamTurn.generation_job_id.is_(None), ChatStreamTurn.generation_attempt == 0,
-            ChatStreamTurn.execution_mode.is_(None),
-            ChatStreamTurn.last_event_id == 0, ChatStreamTurn.terminal_event_id.is_(None),
+            ChatStreamTurn.generation_attempt == 0, ChatStreamTurn.execution_mode.is_(None),
+            ChatStreamTurn.terminal_event_id.is_(None),
             ChatStreamTurn.created_at <= cutoff,
-        ))
+        )
         at_limit = await db.scalar(select(ChatStreamTurn.id).where(
             ChatStreamTurn.member_id == member_id, ChatStreamTurn.character_id == character_id,
             ChatStreamTurn.status.in_(("pending", "streaming")),
@@ -295,19 +317,11 @@ class ChatStreamLedger:
         turn_id: str,
         updated_before: datetime | None = None,
     ) -> bool:
-        conditions = [
-            ChatStreamTurn.id == turn_id,
-            ChatStreamTurn.chat_svc_run_id.is_(None),
-            ChatStreamTurn.generation_job_id.is_(None),
-            ChatStreamTurn.status == StreamTurnStatus.PENDING.value,
-            ChatStreamTurn.last_event_id == 0,
-        ]
+        """미연결 턴 하나를 지우고 받은 메시지 값을 돌려준다(`_discard_unbound`)."""
+        conditions = [ChatStreamTurn.id == turn_id]
         if updated_before is not None:
             conditions.append(ChatStreamTurn.updated_at <= updated_before)
-        result = await db.execute(
-            delete(ChatStreamTurn).where(*conditions)
-        )
-        return result.rowcount == 1
+        return len(await _discard_unbound(db, *conditions)) == 1
 
     @staticmethod
     async def owned(

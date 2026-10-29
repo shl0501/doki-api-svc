@@ -10,10 +10,10 @@
 - 통화 안의 턴·게스트·해외 무료·가격 0 은 받지 않는다. 웹은 통화 밖 글 채팅이 403 이 먼저다.
 """
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 
 from app.api.routes import conversation_stream
 from app.api.routes.conversation_stream import get_stream_member_id
@@ -174,6 +174,40 @@ async def test_stream_message_dropped_before_generation_is_refunded(client, db, 
     keys = await _keys(db)
     assert [amount for _key, amount in keys] == [-10, 10]
     assert keys[1][0] == f"{keys[0][0]}:refund"
+
+
+async def test_unbound_turn_expired_by_the_unfinished_limit_is_refunded(db, monkeypatch, db_session_factory):
+    """접수 commit 뒤 run 연결 전에 프로세스가 죽어 남은 턴. 미완료 상한이 지울 때 받은 값을 돌려준다."""
+    await _seed(db, credits=30)
+    await _room(db)
+    monkeypatch.setattr(conversation_stream, "AsyncSessionLocal", db_session_factory)
+    monkeypatch.setattr(get_settings(), "chat_stream_max_unfinished_per_pair", 1)
+
+    orphan = await conversation_stream._admit_turn_tx(
+        member_id=1, context=_context(),
+        body=ChatStreamRequest(message="보고 싶었어", client_message_id="chat-msg-orphan"),
+    )
+    await db.execute(
+        update(ChatStreamTurn)
+        .where(ChatStreamTurn.id == orphan.turn_id)
+        .values(created_at=datetime.now(timezone.utc) - timedelta(hours=1))
+    )
+    await db.commit()
+    assert await _balance(db) == 20
+
+    fresh = await conversation_stream._admit_turn_tx(
+        member_id=1, context=_context(),
+        body=ChatStreamRequest(message="왜 답이 없어", client_message_id="chat-msg-fresh"),
+    )
+    assert fresh.created is True
+    assert await db.get(ChatStreamTurn, orphan.turn_id, populate_existing=True) is None
+    # 지운 턴의 값은 돌려주고, 새 턴의 값만 남는다.
+    assert await _balance(db) == 20
+    assert await _keys(db) == [
+        (f"chat-message:{orphan.turn_id}", -10),
+        (f"chat-message:{orphan.turn_id}:refund", 10),
+        (f"chat-message:{fresh.turn_id}", -10),
+    ]
 
 
 async def test_call_turn_is_not_charged_per_message(db, monkeypatch, db_session_factory):

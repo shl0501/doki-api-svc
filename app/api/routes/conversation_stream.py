@@ -489,13 +489,10 @@ async def _delete_unbound_turn(
     turn_id: str, *, updated_before: datetime | None = None
 ) -> bool:
     async with db_work_session(session_factory=AsyncSessionLocal) as db:
+        # 받은 채팅방 메시지 값은 지우는 쪽(원장)이 같은 트랜잭션에서 돌려준다.
         deleted = await ChatStreamLedger.delete_unbound(
             db, turn_id=turn_id, updated_before=updated_before
         )
-        if deleted:
-            # 생성에 들어가기 전에 버린 턴이다. 채팅방 메시지 값을 받았으면 같은 트랜잭션에서
-            # 돌려준다 — 답을 못 받았는데 값만 나가면 안 된다. 받은 적 없으면 아무것도 안 한다.
-            await chat_billing.refund_message(db, key=chat_billing.stream_key(turn_id))
         await db.commit()
         return deleted
 

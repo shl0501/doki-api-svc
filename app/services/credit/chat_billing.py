@@ -19,7 +19,7 @@
 - 스트림(`messages:stream`): 턴을 원장(`chat_stream_turn`)에 새로 넣는 트랜잭션에서 받는다(키
   `chat-message:{turn_id}`). 모자라면 롤백해 턴도 남지 않고 생성도 시작하지 않는다(402). 같은
   `client_message_id` 의 재시도는 같은 턴이라 다시 받지 않는다. 생성에 들어가기 전에 턴을 지우는
-  실패(run 확보 실패 등)는 받은 값을 돌려준다(`refund_message`) — 답을 못 받았는데 값만 나가면
+  실패(run 확보 실패, 미완료 상한 정리 등)는 받은 값을 돌려준다(`refund_message`) — 답을 못 받았는데 값만 나가면
   안 된다.
 - 옛 `POST /messages`: 위임(생성) 전에 받는다(키 `chat-message:req:{request_id}`). 위임이
   실패하면 돌려준다.

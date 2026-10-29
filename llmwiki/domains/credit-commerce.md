@@ -47,7 +47,7 @@ related_docs:
   - "../decisions/ADR-0031-store-in-app-purchase.md"
 verification: "corroborated"
 created_at: "2026-09-18"
-updated_at: "2026-10-21"
+updated_at: "2026-10-29"
 review_after: "2027-03-18"
 ---
 # Credit Commerce Domain
@@ -216,7 +216,7 @@ migration 100 은 상품 네 줄(id 101~104), 꺼진 스위치, 보너스 수량
   먼저 막혀 이 과금에 닿지 않는다.
 - `messages:stream`: 턴을 원장(`chat_stream_turn`)에 새로 넣는 트랜잭션에서 받는다(키 `chat-message:{turn_id}`).
   모자라면 롤백해 턴이 남지 않고 생성도 시작하지 않는다. 같은 `client_message_id` 재시도는 같은 턴이라 다시 받지 않는다.
-  생성 전에 턴을 지우는 실패(run 확보 실패, 오래된 미바인딩 턴 회수)는 같은 트랜잭션에서 돌려준다(키
+  생성 전에 턴을 지우는 실패(run 확보 실패, 오래된 미바인딩 턴 회수, 미완료 상한 정리)는 같은 트랜잭션에서 돌려준다(키
   `chat-message:{turn_id}:refund`, 원래 lot 으로, 그 사이 만료된 몫은 되살리지 않는다).
 - 옛 `POST /conversations/{ref}/messages`: 위임 전에 받는다(키 `chat-message:req:{request_id}`). 위임이 실패하면 돌려준다.
 - 생성이 시작된 뒤의 실패(chat-svc 생성 실패, upstream 연결 실패)는 돌려주지 않는다. 같은 턴의 재시도는 다시 받지 않는다.
