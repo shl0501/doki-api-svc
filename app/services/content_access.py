@@ -18,6 +18,8 @@
   못 본다(본인인증 성인도). 아니면 본인인증 성인이거나, "18세 이상" 자기 신고
   (`member.adult_self_declared_at`)를 한 회원이면 본다. 본인인증으로 미성년이 확인된
   회원은 신고해도 막는다. `adult.overseas_self_declare_enabled=false` 면 해외도 본인인증만.
+- 이 세 행이 없거나 값이 틀리면 그 행에 기대는 판정만 닫는다(오류 로그를 남긴다). 차단 나라를
+  모르면 해외 전체를, 차단 주를 모르면 미국 전체를 막고, 신고 스위치를 모르면 꺼짐으로 본다.
 
 해외 자기 신고에도 프로필 생년월일상 만 18세 이상이어야 한다. 생년월일 없는 게스트와
 만 16~17세 회원은 신고할 수 없고, 익명(토큰 없음)은 어디서든 성인이 아니다.
@@ -33,6 +35,7 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import date
 
 from sqlalchemy import ColumnElement, select
@@ -56,6 +59,8 @@ from app.services.member.age import is_at_least_age
 from app.services.viewer import Viewer
 from app.services.viewer_region import ViewerRegion, current_viewer_region
 
+
+logger = logging.getLogger(__name__)
 
 AUDIENCE_ALL = "ALL"
 AUDIENCE_ADULT = "ADULT"
@@ -91,19 +96,39 @@ class ContentAccessDenied(Exception):
 
 
 async def region_blocks_adult(db: AsyncSession, region: ViewerRegion) -> bool:
-    """해외 접속 지역이 원격 설정의 차단 목록에 걸리는가. 국내는 늘 False."""
+    """해외 접속 지역이 원격 설정의 차단 목록에 걸리는가. 국내는 늘 False.
+
+    차단 목록 행이 없거나 틀리면 그 목록이 덮는 지역을 막는다(fail closed).
+    """
     if region.is_domestic:
         return False
-    if region.country in await app_settings.get(db, app_settings.ADULT_BLOCKED_COUNTRIES):
+    try:
+        blocked_countries = await app_settings.get(db, app_settings.ADULT_BLOCKED_COUNTRIES)
+    except app_settings.AppSettingError:
+        logger.error("adult.blocked_countries is unavailable; overseas adult content locked")
+        return True
+    if region.country in blocked_countries:
         return True
     if region.country != "US":
         return False
     if region.subdivision is None:
         # 미국인데 주를 모른다 — 차단 주일 수 있으므로 막는다(fail closed).
         return True
-    return region.subdivision in await app_settings.get(
-        db, app_settings.ADULT_BLOCKED_US_REGIONS
-    )
+    try:
+        blocked_regions = await app_settings.get(db, app_settings.ADULT_BLOCKED_US_REGIONS)
+    except app_settings.AppSettingError:
+        logger.error("adult.blocked_us_regions is unavailable; US adult content locked")
+        return True
+    return region.subdivision in blocked_regions
+
+
+async def overseas_self_declare_enabled(db: AsyncSession) -> bool:
+    """해외 자기 신고를 받는가(`adult.overseas_self_declare_enabled`). 행이 없거나 틀리면 꺼짐."""
+    try:
+        return await app_settings.get(db, app_settings.ADULT_OVERSEAS_SELF_DECLARE_ENABLED)
+    except app_settings.AppSettingError:
+        logger.error("adult.overseas_self_declare_enabled is unavailable; self declaration off")
+        return False
 
 
 async def _adult_denial(
@@ -139,9 +164,7 @@ async def _adult_denial(
             ADULT_REQUIRED,
             "미성년 회원은 성인 콘텐츠를 이용할 수 없습니다.",
         )
-    if region.is_domestic or not await app_settings.get(
-        db, app_settings.ADULT_OVERSEAS_SELF_DECLARE_ENABLED
-    ):
+    if region.is_domestic or not await overseas_self_declare_enabled(db):
         return ContentAccessDenied(
             IDENTITY_VERIFICATION_REQUIRED,
             "성인 콘텐츠를 이용하려면 본인인증이 필요합니다.",

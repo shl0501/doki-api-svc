@@ -25,6 +25,10 @@ updated_at: "2026-10-30"
 ---
 # LLMWiki Maintenance Log
 
+## 2026-10-30 — Overseas Adult Settings Missing Fail Closed
+
+- 구조 점검 F09 ⑧ 선행 수정을 [Content Access](domains/content-access.md) 해외 절에 반영했다. `adult.*` 세 행이 없거나 틀리면 500 대신 그 행에 기대는 판정만 닫는다(차단 나라 → 해외 전체 막음, 차단 주 → 미국 전체 막음, 신고 스위치 → 꺼짐). 마이그레이션 없음. 운영 배포는 하지 않았다.
+
 ## 2026-10-30 — One Close Function for Calls
 
 - 사용자 결정을 [raw source](raw/2026-10-30-call-end-marker-every-close.md)에 기록하고 [ADR-0020](decisions/ADR-0020-conversation-progression-ownership.md) 「Public Completion Contract」 절의 마커 문장을 바꿨다. 통화를 `ended` 로 바꾸는 일곱 길이 `finalization.close_call` 하나를 지나 `call_end` 마커를 하나 남긴다. 방이 없으면 마커만 건너뛴다.

@@ -12,12 +12,12 @@ from datetime import date, datetime, timezone
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.member.member import Member
-from app.services import app_settings
 from app.services.content_access import (
     ADULT_REQUIRED,
     IDENTITY_VERIFICATION_REQUIRED,
     REGION_RESTRICTED,
     ContentAccessDenied,
+    overseas_self_declare_enabled,
     region_blocks_adult,
 )
 from app.services.identity import get_identity, is_adult
@@ -31,9 +31,7 @@ async def declare_adult(db: AsyncSession, member_id: int) -> Member | None:
     이미 신고했으면 처음 기록을 그대로 둔다(멱등). 회원이 없으면 None.
     """
     region = current_viewer_region()
-    if region.is_domestic or not await app_settings.get(
-        db, app_settings.ADULT_OVERSEAS_SELF_DECLARE_ENABLED
-    ):
+    if region.is_domestic or not await overseas_self_declare_enabled(db):
         raise ContentAccessDenied(
             IDENTITY_VERIFICATION_REQUIRED,
             "이 지역에서는 휴대폰 본인인증으로 성인 여부를 확인합니다.",

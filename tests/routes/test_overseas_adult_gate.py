@@ -14,7 +14,7 @@ from app.models.member.member import Member
 from app.models.member.member_identity import MemberIdentity
 from app.services.auth import create_access_token
 from app.services.viewer_region import parse_viewer_region
-from tests.app_settings_seed import set_app_setting
+from tests.app_settings_seed import delete_app_setting, set_app_setting
 
 WEB = {"X-Client-Platform": "web"}
 SELF_DECLARE = "/api/v1/members/me/adult-self-declaration"
@@ -217,3 +217,65 @@ async def test_overseas_declared_member_sees_adult_in_lists(client, db):
     assert listed.status_code == 200
     domestic = await client.get("/api/v1/members/me/following", headers=_auth(1) | _from("KR"))
     assert len(str(listed.json())) > len(str(domestic.json()))
+
+
+async def _break(db, key: str, bad: str | None) -> None:
+    """행을 지우거나(bad=None) 선언한 꼴에 맞지 않는 값으로 바꾼다."""
+    if bad is None:
+        await delete_app_setting(db, key)
+    else:
+        await set_app_setting(db, key, bad)
+
+
+@pytest.mark.parametrize("bad", [None, "NOT-A-CODE"])
+async def test_missing_blocked_countries_locks_overseas_and_keeps_domestic(client, db, bad):
+    """차단 나라를 모르면 해외는 막는다(500 아님). 국내는 이 행을 읽지 않는다."""
+    await _seed(db)
+    await _break(db, "adult.blocked_countries", bad)
+    headers = _from("JP")
+
+    assert await _gate(client, 1, headers) == "blocked"
+    assert await _gate(client, 3, headers) == "blocked"
+    denied = await _profile(client, 3, headers)
+    assert denied.status_code == 403
+    assert denied.json()["detail"]["code"] == "REGION_RESTRICTED"
+    refused = await client.post(SELF_DECLARE, json={"is_adult": True}, headers=_auth(1) | headers)
+    assert refused.status_code == 403
+    assert refused.json()["detail"]["code"] == "REGION_RESTRICTED"
+    assert (await db.scalar(select(Member.adult_self_declared_at).where(Member.id == 1))) is None
+
+    assert await _gate(client, 3, _from("KR")) is None
+    assert (await _profile(client, 3, _from("KR"))).status_code == 200
+
+
+@pytest.mark.parametrize("bad", [None, "NOT-A-STATE"])
+async def test_missing_blocked_us_regions_locks_only_the_us(client, db, bad):
+    await _seed(db)
+    await _break(db, "adult.blocked_us_regions", bad)
+
+    assert await _gate(client, 3, _from("US", "CA")) == "blocked"
+    denied = await _profile(client, 3, _from("US", "CA"))
+    assert denied.status_code == 403
+    assert denied.json()["detail"]["code"] == "REGION_RESTRICTED"
+    # 미국 밖 해외는 미국 주 목록을 보지 않는다.
+    assert await _gate(client, 1, _from("JP")) == "self_declare"
+    assert (await _profile(client, 3, _from("JP"))).status_code == 200
+
+
+@pytest.mark.parametrize("bad", [None, "maybe"])
+async def test_missing_self_declaration_switch_falls_back_to_identity(client, db, bad):
+    """신고 스위치를 모르면 꺼짐과 같다 — 해외도 본인인증만."""
+    await _seed(db)
+    await _break(db, "adult.overseas_self_declare_enabled", bad)
+    headers = _from("JP")
+
+    assert await _gate(client, 1, headers) == "identity"
+    denied = await _profile(client, 1, headers)
+    assert denied.status_code == 403
+    assert denied.json()["detail"]["code"] == "IDENTITY_VERIFICATION_REQUIRED"
+    refused = await client.post(SELF_DECLARE, json={"is_adult": True}, headers=_auth(1) | headers)
+    assert refused.status_code == 409
+    assert refused.json()["detail"]["code"] == "IDENTITY_VERIFICATION_REQUIRED"
+    assert (await db.scalar(select(Member.adult_self_declared_at).where(Member.id == 1))) is None
+    # 본인인증 성인은 스위치와 무관하게 열린다.
+    assert (await _profile(client, 3, headers)).status_code == 200
