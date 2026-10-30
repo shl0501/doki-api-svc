@@ -481,15 +481,23 @@ async def test_special_clip_is_not_sold_when_the_price_row_is_missing(client, db
 
 async def test_special_clips_fall_back_to_lower_stage_with_special_actions(client, db):
     """요청 단계에 감정 클립만 있으면 특별행동이 있는 아래 단계를 준다(이하은 3단계 빈 시트)."""
+    from tests.app_settings_seed import set_app_setting
+
+    await set_app_setting(db, "stage.min_clips", "1")
     cid = await _seed_character(db, cid=91)
     await _seed_clip(db, cid, "aegyo_bbuing", play_type="followup", title="뽅뽅", status="live", stage=2)
     await _seed_clip(db, cid, "smile", play_type="reaction", status="live", stage=3)
+    # 3단계를 요청할 수 있으려면 그 단계가 열려 있어야 한다.
+    db.add(Member(id=9101, status="active"))
+    await db.flush()
+    await _girlfriend(db, 9101, cid)
+    headers = {**WEB, **_auth(9101)}
 
-    body = (await client.get(f"/api/v1/characters/{cid}/special-clips?stage=3", headers=WEB)).json()
+    body = (await client.get(f"/api/v1/characters/{cid}/special-clips?stage=3", headers=headers)).json()
     assert [a["clip_key"] for a in body["actions"]] == ["aegyo_bbuing"]
 
     # 올라가지는 않는다 — 1단계를 요청하면 2단계 행동을 미리 보여 주지 않는다.
-    body = (await client.get(f"/api/v1/characters/{cid}/special-clips?stage=1", headers=WEB)).json()
+    body = (await client.get(f"/api/v1/characters/{cid}/special-clips?stage=1", headers=headers)).json()
     assert body["actions"] == []
 
 
@@ -556,3 +564,78 @@ async def test_followup_clip_rejects_stage_above_max_without_growing_cache(clien
     assert ok.status_code == 200
     assert ok.json()["kind"] == "none"
     assert calls == [1]
+
+
+async def _seed_stage_sets(db, cid: int) -> None:
+    """1~3 관계 단계와 4 특전 단계에 한 편씩. 단계마다 감정 클립 하나, 특별행동 하나."""
+    from tests.app_settings_seed import set_app_setting
+
+    await set_app_setting(db, "stage.min_clips", "1")
+    for stage in (1, 2, 3, 4):
+        await _seed_clip(db, cid, f"s{stage}__smile", play_type="reaction", status="live", stage=stage)
+        await _seed_clip(
+            db, cid, f"s{stage}__aegyo_bbuing", play_type="followup", status="live", stage=stage
+        )
+
+
+async def test_call_clips_do_not_open_a_stage_the_viewer_has_not_reached(client, db):
+    """단계는 화면이 고르지만, 아직 못 연 단계의 세트(옷·장소)는 주지 않는다(ADR-0016 §3)."""
+    cid = await _seed_character(db, cid=95)
+    await _seed_stage_sets(db, cid)
+    db.add(Member(id=9501, status="active"))
+    db.add(Member(id=9502, status="active"))
+    db.add(MemberCharacter(member_id=9501, character_id=cid, cleared_stage_count=1))
+    await db.flush()
+    await _girlfriend(db, 9502, cid)
+    clip_service.invalidate_call_clips()
+
+    async def served_stage(stage: int, headers: dict | None = None) -> int:
+        response = await client.get(
+            f"/api/v1/characters/{cid}/call-clips?stage={stage}", headers=headers or {}
+        )
+        assert response.status_code == 200
+        return response.json()["stage"]
+
+    # 비로그인은 첫 단계만.
+    assert await served_stage(3) == 1
+    # 1단계를 깬 회원은 2단계까지. 특전은 관계 단계를 다 깬 뒤에.
+    assert await served_stage(3, _auth(9501)) == 2
+    assert await served_stage(4, _auth(9501)) == 2
+    assert await served_stage(1, _auth(9501)) == 1
+    # 여자친구는 특전까지.
+    assert await served_stage(4, _auth(9502)) == 4
+
+
+async def test_special_clips_do_not_open_a_stage_the_viewer_has_not_reached(client, db):
+    cid = await _seed_character(db, cid=96)
+    await _seed_stage_sets(db, cid)
+
+    body = (await client.get(f"/api/v1/characters/{cid}/special-clips?stage=3", headers=WEB)).json()
+
+    assert [a["clip_key"] for a in body["actions"] if a["id"] > 0] == ["s1__aegyo_bbuing"]
+
+
+async def test_followup_clip_picks_from_a_stage_the_viewer_has_reached(client, db, monkeypatch):
+    from app.api.routes import characters as character_routes
+
+    pools: list[list[str]] = []
+
+    async def _pick(pool, **_kw):
+        pools.append(sorted(c["clip_key"] for c in pool))
+        return None
+
+    monkeypatch.setattr(character_routes, "pick_clip", _pick)
+    cid = await _seed_character(db, cid=97)
+    await _seed_stage_sets(db, cid)
+    db.add(Member(id=9701, status="active"))
+    await db.flush()
+    clip_service.invalidate_call_clips()
+
+    response = await client.post(
+        f"/api/v1/characters/{cid}/followup-clip",
+        json={"reply_text": "안녕", "stage": 3},
+        headers=_auth(9701),
+    )
+
+    assert response.status_code == 200
+    assert pools == [["s1__smile"]]

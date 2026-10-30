@@ -5,7 +5,6 @@ from sqlalchemy.orm import aliased
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.character.character import Character
-from app.models.character.character_clip import CharacterClip
 from app.models.character.character_follow import CharacterFollow
 from app.models.character.character_media import ProfileUsage
 from app.models.character.character_profile_card import CharacterProfileCard
@@ -15,8 +14,9 @@ from app.models.character.character_stage_intro_panel import CharacterStageIntro
 from app.models.gallery.gallery import Gallery
 from app.models.media.file_store import FileStore
 from app.models.member.content_locale import DEFAULT_CONTENT_LOCALE
-from app.services import app_settings, storage
+from app.services import storage
 from app.services.character.media import list_media_links
+from app.services.character.stage_access import available_stage_numbers
 from app.services.content_access import app_hidden_media_ids
 from app.services.content_localization import stage_label, stage_story
 
@@ -104,24 +104,8 @@ async def get_character_profile(
         select(func.count(Gallery.id)).where(Gallery.character_id == character_id)
     )
 
-    # 실제로 세트가 있는 단계. 클립이 한 편뿐인 단계(서지안 2단계처럼 자산이
-    # 덜 올라온 자리)를 목록에 넣으면 빈 통화로 들어가므로 최소 편수로 거른다.
-    # 대기·말하기만 있고 감정 클립이 없으면 통화가 성립하지 않는다(`stage.min_clips`).
-    min_clips = await app_settings.get(db, app_settings.STAGE_MIN_CLIPS)
-    available_stages = list(
-        (
-            await db.execute(
-                select(CharacterStage.stage_no).select_from(CharacterClip).join(CharacterStage, CharacterStage.id == CharacterClip.character_stage_id)
-                .where(
-                    CharacterStage.character_id == character_id,
-                    CharacterClip.status == "live",
-                )
-                .group_by(CharacterStage.stage_no)
-                .having(func.count(CharacterClip.id) >= min_clips)
-                .order_by(CharacterStage.stage_no)
-            )
-        ).scalars()
-    )
+    # 실제로 세트가 있는 단계. 통화 클립 조회의 단계 상한과 같은 목록이다.
+    available_stages = await available_stage_numbers(db, character_id)
 
     is_following = None
     if member_id is not None:

@@ -36,6 +36,7 @@ from app.services.character.relationship import (
     get_affinity_gauge,
     get_stage,
 )
+from app.services.character.stage_access import cap_to_open_stage, open_stage_numbers
 from app.api.schemas.clip import CallClipsResponse
 from app.api.schemas.conversation import (
     FollowupPickRequest,
@@ -240,8 +241,14 @@ async def character_call_clips(
     stage는 이 사용자가 이 캐릭터와 어디까지 올라갔는지다(ADR-0015). 단계마다 의상·장소가
     통째로 다른 세트를 한 벌씩 두므로 한 통화는 한 단계의 세트만 튼다. 요청한 단계의 세트가
     아직 없으면 아래 단계로 내려가고, 실제로 고른 단계를 응답의 stage로 돌려준다.
+
+    요청 단계가 이 회원에게 아직 열리지 않았으면 열린 가장 높은 단계로 내린다(ADR-0016 §3).
+    비로그인은 첫 단계만 열려 있다.
     """
     await require_character(db, character_id=character_id, member_id=member_id)
+    stage = await cap_to_open_stage(
+        db, member_id=member_id, character_id=character_id, stage=stage
+    )
     data = await clip_service.call_clips(db, character_id, stage=stage)
     return CallClipsResponse(**data)
 
@@ -356,24 +363,14 @@ async def get_character(
         db, member_id=member_id, character_id=character_id
     )
 
-    # 잠금은 진행으로 정한다.
-    #
-    #   관계 단계  stage는 깬 단계 수다. 깬 곳의 다음 단계까지 열고, 첫 단계는 늘 연다.
-    #   특전      관계 단계를 전부 깬 뒤에 열린다 — 여자친구 이후의 자리다.
-    relationship_top = max(
-        (o["index"] for o in result.stage_options if o["mode"] != "FREE_CHAT"), default=0
-    )
-    unlocked_relationship_top = min(stage + 1, relationship_top)
+    # 잠금은 진행으로 정한다. 통화 클립 조회의 단계 상한과 같은 판정이다.
+    opened = open_stage_numbers({o["index"]: o["mode"] for o in result.stage_options}, stage)
     stages = [
         CallStageOption(
             index=o["index"],
             label=o["label"],
             kind="bonus" if o["mode"] == "FREE_CHAT" else "relationship",
-            unlocked=(
-                stage >= relationship_top
-                if o["mode"] == "FREE_CHAT"
-                else (o["index"] <= unlocked_relationship_top)
-            ),
+            unlocked=o["index"] in opened,
             preview_url=result.stage_preview_urls.get(str(o["index"])),
             photo_url=result.stage_photo_urls.get(str(o["index"])),
             story=o.get("story"),
@@ -587,9 +584,13 @@ async def pick_followup_clip(
     """
     await require_character(db, character_id=character_id, member_id=member_id)
     # 화면이 고른 단계가 정본이다. 안 주면 그때만 회원 단계로 추측한다.
+    # 어느 쪽이든 이 회원에게 열린 단계 위로는 주지 않는다.
     stage = body.stage or max(
         await get_stage(db, member_id=member_id, character_id=character_id),
         ClipStage.DEFAULT,
+    )
+    stage = await cap_to_open_stage(
+        db, member_id=member_id, character_id=character_id, stage=stage
     )
     data = await clip_service.call_clips(db, character_id, stage=stage)
 
@@ -722,6 +723,10 @@ async def special_clips(
     resolved = stage if stage is not None else max(
         await get_stage(db, member_id=member_id, character_id=character_id),
         ClipStage.DEFAULT,
+    )
+    # 요청 단계는 화면 값이다. 이 회원에게 열린 단계 위로는 주지 않는다(ADR-0016 §3).
+    resolved = await cap_to_open_stage(
+        db, member_id=member_id, character_id=character_id, stage=resolved
     )
     resolved = await clip_service.resolve_stage(db, character_id, resolved)
     clip_rows = await clip_service.list_clips(

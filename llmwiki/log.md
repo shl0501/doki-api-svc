@@ -598,3 +598,8 @@ LLM maintenance session의 연속성 기준이다. 최근 entry만 유지하고 
 
 - 구조 점검 F14 ① 선행 수정. 사용자 결정: 여자친구 조건은 특별행동을 명시적으로 조회·구매할 때(`/special-clips`)만 걸고, 자동 묶음(`/call-clips`)에는 걸지 않는다.
 - 다만 private 탭은 여자친구여도 한 편씩 사는 상품이라 `access_tier` 가 `free` 여도 `/call-clips` 에서 뺀다. [ADR-0014](decisions/ADR-0014-character-clip-asset-placement.md), [Content Access](domains/content-access.md), [Credit Commerce](domains/credit-commerce.md)의 해당 문장을 맞췄다. 마이그레이션 없음. 운영 배포는 하지 않았다.
+
+## 2026-10-30 — Call Clip Stage Capped to Opened Stage
+
+- 구조 점검 F14 ② 선행 수정. 통화 클립 조회 세 곳이 요청 단계를 회원에게 열린 단계로 내린다. 열린 단계 판정을 캐릭터 상세와 한 함수로 모았다([ADR-0016](decisions/ADR-0016-clip-stage-sets.md) §3).
+- iOS 의 `/call-clips` 호출이 토큰을 붙이지 않던 것을 frontend 에서 함께 고쳤다. 그 수정 전 iOS 빌드는 업데이트할 때까지 통화 클립을 1단계로 받는다(사용자 결정으로 함께 병합). 마이그레이션 없음. 운영 배포는 하지 않았다.

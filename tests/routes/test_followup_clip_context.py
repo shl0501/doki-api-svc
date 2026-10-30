@@ -16,6 +16,7 @@ from app.models.chatting.chatting_history import ChattingHistory
 from app.models.chatting.chatting_room import ChattingRoom
 from app.models.member.member import Member
 from app.models.member.member_character import MemberCharacter
+from tests.app_settings_seed import seed_app_settings
 
 
 async def _seed(db):
@@ -161,6 +162,8 @@ async def test_clip_provider_runs_after_actual_db_checkout_returned(tmp_path, mo
     event.listen(engine.sync_engine, "checkin", checkin)
     async with factory() as db:
         await _seed(db)
+        # 단계 상한이 `stage.min_clips` 를 읽는다. 따로 만든 엔진이라 공용 픽스처의 설정 행이 없다.
+        await seed_app_settings(db)
         db.add(ChattingHistory(chatting_room_id=1, sender_type="user", message_type="text", content="DB 발화"))
         await db.commit()
     async def clips(db, *_args, **_kwargs):
