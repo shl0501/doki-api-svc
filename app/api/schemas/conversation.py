@@ -3,6 +3,7 @@ from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
+from app.models.character.character_clip import ClipStage
 from app.services.chat_stream.observation import sanitize_observation
 
 
@@ -210,7 +211,8 @@ class FollowupPickRequest(BaseModel):
     user_message: str = Field(default="", max_length=2000)
     #: 이 통화가 도는 단계. 단계마다 의상·장소가 통째로 다르므로 반드시
     #: 화면이 고른 값을 써야 한다 — 회원의 DB 단계로 추측하면 옷이 바뀐다.
-    stage: int | None = Field(default=None, ge=1)
+    #: 범위는 `GET /call-clips` 와 같은 1~4다(4 는 특전). 값마다 클립 캐시 항목이 생기므로 상한을 둔다.
+    stage: int | None = Field(default=None, ge=ClipStage.MIN, le=ClipStage.MAX)
 
 
 class FollowupPickResponse(BaseModel):

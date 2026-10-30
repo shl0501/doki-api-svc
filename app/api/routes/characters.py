@@ -569,7 +569,7 @@ async def pick_followup_clip(
     character_id: int,
     body: FollowupPickRequest,
     db: AsyncSession = Depends(get_db),
-    member_id: int | None = Depends(get_optional_member_id),
+    member_id: int = Depends(get_required_member_id),
 ) -> FollowupPickResponse:
     """캐릭터가 방금 한 말에 맞는 클립을 고른다.
 
@@ -577,6 +577,9 @@ async def pick_followup_clip(
     reaction 이든 followup 이든 상관없다 — 그 구분은 예전 재생 구조의 흔적이고,
     지금 기준은 "감정 표현인가, 지정 행동인가"뿐이다. 무드로 후보를 좁히지도
     않는다: 화난 클립은 mood=bad 라서 좁히는 순간 후보에서 사라진다.
+
+    턴마다 바깥 LLM 을 부르므로 토큰(게스트 포함)이 있어야 한다. 앱 셋은 통화 중에만
+    부르고 그때는 늘 토큰이 있다.
 
     모델이 "딱 맞는 게 없다"고 하면(none) **아무것도 돌려주지 않는다.** 예전에는
     말하기 클립을 기본 연출로 줬는데, 대기 영상 위에 또 말하는 몸이 겹쳐 뜨는
@@ -609,7 +612,7 @@ async def pick_followup_clip(
     lines: list[str] = []
     if body.user_message.strip():
         lines.append(f"유저: {_clip_context_user_message(body.user_message)}")
-    elif member_id is not None:
+    else:
         room = await conversation_service._room_for(db, member_id, character_id)
         if room is not None:
             # **이번 판의 이력만 본다.** `chatting_history` 는 방 단위로 쌓여서 지난

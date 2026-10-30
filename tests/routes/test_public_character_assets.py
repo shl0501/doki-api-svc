@@ -501,3 +501,58 @@ def test_storage_action_category_maps_tab_ids_to_db_values():
     assert storage_action_category("interaction") == "touch"
     assert storage_action_category("cute") == "aegyo"
     assert storage_action_category("private") == "private"
+
+
+async def _stub_followup_picker(monkeypatch) -> list[int]:
+    """후속 클립 선택의 바깥 LLM 호출을 막고, 불린 횟수를 센다."""
+    from app.api.routes import characters as character_routes
+
+    calls: list[int] = []
+
+    async def _pick(pool, **_kw):
+        calls.append(len(pool))
+        return None
+
+    monkeypatch.setattr(character_routes, "pick_clip", _pick)
+    return calls
+
+
+async def test_followup_clip_requires_login_before_calling_the_model(client, db, monkeypatch):
+    """후속 클립은 턴마다 바깥 LLM 을 부른다. 토큰 없는 요청은 모델에 닿기 전에 401 이다."""
+    calls = await _stub_followup_picker(monkeypatch)
+    cid = await _seed_character(db, cid=93)
+    await _seed_clip(db, cid, "smile", play_type="reaction", status="live")
+
+    response = await client.post(
+        f"/api/v1/characters/{cid}/followup-clip", json={"reply_text": "안녕", "stage": 1}
+    )
+
+    assert response.status_code == 401
+    assert calls == []
+
+
+async def test_followup_clip_rejects_stage_above_max_without_growing_cache(client, db, monkeypatch):
+    """단계는 1~4 뿐이다. 그 밖의 값마다 클립 캐시 항목이 새로 생기면 안 된다."""
+    calls = await _stub_followup_picker(monkeypatch)
+    cid = await _seed_character(db, cid=94)
+    await _seed_clip(db, cid, "smile", play_type="reaction", status="live")
+    db.add(Member(id=9401, status="active"))
+    await db.flush()
+    clip_service.invalidate_call_clips()
+
+    over = await client.post(
+        f"/api/v1/characters/{cid}/followup-clip",
+        json={"reply_text": "안녕", "stage": 5},
+        headers=_auth(9401),
+    )
+    assert over.status_code == 422
+    assert len(clip_service._CALL_CLIPS_CACHE) == 0
+
+    ok = await client.post(
+        f"/api/v1/characters/{cid}/followup-clip",
+        json={"reply_text": "안녕", "stage": 4},
+        headers=_auth(9401),
+    )
+    assert ok.status_code == 200
+    assert ok.json()["kind"] == "none"
+    assert calls == [1]
