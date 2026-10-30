@@ -21,9 +21,13 @@ source_refs:
     path: "llmwiki/raw/2026-07-09-backend2-reconstruction-and-phase-a.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-10-30"
+updated_at: "2026-10-31"
 ---
 # LLMWiki Maintenance Log
+
+## 2026-10-31 — Payment Provider Call Columns Rename Step 1
+
+- 사용자 결정을 [raw source](raw/2026-10-31-payment-provider-call-rename.md)에 기록하고 [ADR-0021](decisions/ADR-0021-portone-payment-integration.md) Amendment 2026-10-31 을 썼다. 결제사 호출 칸 `prepare_*` 를 `provider_call_*` 로 네 단계에 걸쳐 바꾸고, 이번 1단계는 migration 161 로 새 칸을 더해 두 칸에 같이 쓰고 옛 칸으로 판정한다.
 
 ## 2026-10-30 — Trade Party and Withdrawal Retention
 

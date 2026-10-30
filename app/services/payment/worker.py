@@ -18,7 +18,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.services.payment.orders import PROVIDER_PORTONE, transition
+from app.services.payment.orders import PROVIDER_PORTONE, call_lease_free, transition
 from app.config import Settings, get_settings
 from app.models.credit.payment import (
     PAYMENT_CANCEL_REQUESTED,
@@ -79,7 +79,7 @@ async def expire_stale_prepare(db: AsyncSession, *, now: datetime) -> bool:
         .where(
             Payment.status == PAYMENT_PREPARING,
             Payment.expires_at <= now,
-            or_(Payment.prepare_claim_until.is_(None), Payment.prepare_claim_until <= now),
+            call_lease_free(now),
         )
         .order_by(Payment.expires_at, Payment.id)
         .limit(1)

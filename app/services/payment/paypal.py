@@ -308,7 +308,7 @@ async def prepare_paypal_payment(
             order_no=order_no,
             token=token,
             to=PAYMENT_PREPARE_FAILED,
-            prepare_last_error_code=(exc.issue or exc.name or "PAYPAL")[:64],
+            provider_call_last_error=(exc.issue or exc.name or "PAYPAL")[:64],
         )
         await db.commit()
         raise
@@ -319,7 +319,7 @@ async def prepare_paypal_payment(
             order_no=order_no,
             token=token,
             to=PAYMENT_PREPARING,
-            prepare_last_error_code=type(exc).__name__[:64],
+            provider_call_last_error=type(exc).__name__[:64],
         )
         await db.commit()
         raise
@@ -330,7 +330,7 @@ async def prepare_paypal_payment(
         token=token,
         to=PAYMENT_READY,
         provider_payment_id=str(created.get("id") or ""),
-        prepare_last_error_code=None,
+        provider_call_last_error=None,
     )
     await db.commit()
     if ready is None:

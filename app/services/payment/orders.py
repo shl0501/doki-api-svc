@@ -154,6 +154,7 @@ async def transition(
     """
     if not from_statuses:
         raise ValueError("from_statuses must not be empty")
+    values = _with_previous_call_names(values)
     result = await db.execute(
         update(Payment)
         .where(
@@ -189,16 +190,44 @@ async def get_member_order(
 #
 # 1. 주문은 회원 범위 멱등 키 하나에 하나다(`uq_payment_member_idempotency_key`).
 #    같은 키 재요청은 새 주문을 만들지 않고 그 주문으로 모인다.
-# 2. 외부 호출은 임대(`prepare_claim_token`·`prepare_claim_until`)를 조건부 UPDATE 로
-#    잡은 요청만 건다. 임대는 호출 제한 시간보다 길다(`PAYMENT_PREPARE_LEASE_SECONDS`).
+# 2. 외부 호출은 임대(`provider_call_holder`·`provider_call_held_until`)를 조건부
+#    UPDATE 로 잡은 요청만 건다. 임대는 호출 제한 시간보다 길다
+#    (`PAYMENT_PROVIDER_CALL_LEASE_SECONDS`).
 # 3. 호출 결과는 `transition()` 으로 적는다.
 #
-# 칸 이름의 `prepare_` 는 처음 쓴 곳의 이름이다. 빌링키 결제도 같은 칸을 쓴다.
+# 칸 이름 바꾸기 1단계(migration 161, ADR-0021 Amendment 2026-10-31): 배포가 겹치는 동안
+# 옛 릴리스는 옛 이름 칸(`prepare_*`)만 읽고 쓴다. 그래서 쓰기는 `transition()` 이 두
+# 이름에 같은 값을 넣고, 다른 요청이 남긴 값을 보는 판정(아래 `call_*` 조건·시도 횟수
+# 올리기)은 옛 칸으로 한다. 2단계는 판정을 새 칸으로 옮기고, 3단계는 옛 칸을 놓는다.
+
+#: 새 이름 → 옛 이름. `transition()` 이 새 이름으로 받은 값을 옛 칸에도 쓴다.
+_PREVIOUS_CALL_NAMES = {
+    "provider_call_holder": "prepare_claim_token",
+    "provider_call_held_until": "prepare_claim_until",
+    "provider_call_attempts": "prepare_attempt_count",
+    "provider_call_last_error": "prepare_last_error_code",
+}
+
+
+def _with_previous_call_names(values: dict[str, Any]) -> dict[str, Any]:
+    return values | {
+        old: values[new] for new, old in _PREVIOUS_CALL_NAMES.items() if new in values
+    }
 
 
 def call_lease_free(now: datetime) -> ColumnElement[bool]:
     """아무도 외부 호출 임대를 잡고 있지 않다(없거나 끝났다)."""
     return or_(Payment.prepare_claim_until.is_(None), Payment.prepare_claim_until <= now)
+
+
+def call_lease_held_by(token: UUID) -> ColumnElement[bool]:
+    """외부 호출 임대가 아직 `token` 의 것이다."""
+    return Payment.prepare_claim_token == token
+
+
+def call_attempted() -> ColumnElement[bool]:
+    """외부 호출 임대를 한 번이라도 잡았다."""
+    return Payment.prepare_attempt_count > 0
 
 
 async def find_keyed_order(
@@ -248,7 +277,7 @@ async def claim_call_lease(
 ) -> Payment | None:
     """`status` 인 주문의 외부 호출 임대를 잡는다. 커밋하지 않는다.
 
-    잡으면 시도 횟수(`prepare_attempt_count`)를 하나 올린 행을, 다른 요청이 임대 중이거나
+    잡으면 시도 횟수(`provider_call_attempts`)를 하나 올린 행을, 다른 요청이 임대 중이거나
     상태가 바뀌었으면 `None` 을 낸다. 호출자는 외부 호출 전에 커밋해 트랜잭션을 닫는다.
     """
     return await transition(
@@ -257,10 +286,11 @@ async def claim_call_lease(
         to=status,
         from_statuses=(status,),
         where=(call_lease_free(now),),
-        prepare_claim_token=uuid4(),
-        prepare_claim_until=now
-        + timedelta(seconds=get_settings().payment_prepare_lease_seconds),
-        prepare_attempt_count=Payment.prepare_attempt_count + 1,
+        provider_call_holder=uuid4(),
+        provider_call_held_until=now
+        + timedelta(seconds=get_settings().payment_provider_call_lease_seconds),
+        # 옛 릴리스가 올린 횟수도 세도록 옛 칸에서 센다(1단계).
+        provider_call_attempts=Payment.prepare_attempt_count + 1,
     )
 
 
@@ -282,8 +312,8 @@ async def finish_call_lease(
         order_no=order_no,
         to=to,
         from_statuses=(from_status,),
-        where=(Payment.prepare_claim_token == token,),
-        prepare_claim_token=None,
-        prepare_claim_until=None,
+        where=(call_lease_held_by(token),),
+        provider_call_holder=None,
+        provider_call_held_until=None,
         **values,
     )

@@ -1117,3 +1117,10 @@ CREATE INDEX ix_outbox_event_type_lease ON outbox_event (event_type, status, loc
 ALTER TABLE payment DROP COLUMN prepare_available_at;
 DROP INDEX ix_payment_prepare_due;
 CREATE INDEX ix_payment_preparing_expiry ON payment (expires_at, id) WHERE status = 'PREPARING';
+
+-- Payment provider-call columns under their general name, step 1 of 4 (migration 161).
+-- The prepare_* columns stay until step 4; code writes both.
+ALTER TABLE payment ADD COLUMN provider_call_attempts INTEGER DEFAULT 0 NOT NULL;
+ALTER TABLE payment ADD COLUMN provider_call_holder UUID;
+ALTER TABLE payment ADD COLUMN provider_call_held_until TIMESTAMPTZ;
+ALTER TABLE payment ADD COLUMN provider_call_last_error VARCHAR(64);

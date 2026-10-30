@@ -115,9 +115,20 @@ class Payment(Base):
     expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
 
     #: 결제사 호출(사전등록·PayPal 주문 생성·빌링키 결제)은 외부 HTTP라 DB와 원자적으로
-    #: 묶을 수 없다. 아래 필드는 그 호출을 건 요청의 임대(`prepare_claim_*`)와 시도 기록이다.
-    #: 이름의 `prepare_` 는 처음 쓴 곳의 이름이고 빌링키 결제도 같은 칸을 쓴다
+    #: 묶을 수 없다. 아래 필드는 그 호출을 건 요청의 임대(`provider_call_holder`·
+    #: `provider_call_held_until`)와 시도 기록이다
     #: (`app/services/payment/orders.py` 「멱등 키 주문과 외부 호출 임대」).
+    provider_call_attempts: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    provider_call_holder: Mapped[Optional[UUID]] = mapped_column(Uuid(as_uuid=True))
+    provider_call_held_until: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True)
+    )
+    provider_call_last_error: Mapped[Optional[str]] = mapped_column(String(64))
+    #: 위 네 칸의 옛 이름(`prepare_` 는 처음 쓴 곳의 이름)이다. 이름 바꾸기 1단계(migration
+    #: 161)라 `orders.transition()` 이 같은 값을 함께 쓰고 판정은 이 칸으로 한다 — 배포가
+    #: 겹치는 동안 옛 릴리스가 이 칸만 읽고 쓴다(ADR-0021 Amendment 2026-10-31).
     prepare_attempt_count: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default="0"
     )

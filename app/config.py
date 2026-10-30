@@ -390,7 +390,7 @@ class Settings(BaseSettings):
     # 같은 주문의 다른 요청·worker 는 이 동안 호출도 조회 판정도 하지 않는다. 호출 제한
     # 시간보다 길어야 한다(PayPal 은 토큰 발급 + 주문 생성 두 번). 빌링키 결제 호출 중에
     # 임대가 끝나면 다른 쪽이 "기록 없음"을 실패로 닫을 수 있다(`billing.py`).
-    payment_prepare_lease_seconds: int = Field(default=120, ge=1)
+    payment_provider_call_lease_seconds: int = Field(default=120, ge=1)
     # API 안에서 시작하지 않는다. python -m app.morning_call_worker 전용 프로세스.
     morning_call_poll_seconds: float = Field(default=1.0, gt=0, allow_inf_nan=False)
     morning_call_batch_size: int = Field(default=500, ge=1, le=1000)
@@ -788,11 +788,11 @@ class Settings(BaseSettings):
                 "PAYMENT_WORKER_BACKOFF_BASE_SECONDS must not exceed "
                 "PAYMENT_WORKER_BACKOFF_MAX_SECONDS"
             )
-        if self.payment_prepare_lease_seconds <= max(
+        if self.payment_provider_call_lease_seconds <= max(
             self.portone_timeout_seconds, 2 * self.paypal_timeout_seconds
         ):
             raise ValueError(
-                "PAYMENT_PREPARE_LEASE_SECONDS must exceed PORTONE_TIMEOUT_SECONDS "
+                "PAYMENT_PROVIDER_CALL_LEASE_SECONDS must exceed PORTONE_TIMEOUT_SECONDS "
                 "and 2 x PAYPAL_TIMEOUT_SECONDS"
             )
         email_worst_case = self.payment_email_max_attempts * (

@@ -6,8 +6,8 @@
 다시 거는 것도 같은 멱등 키로 다시 부른 요청이다. worker 는 준비 호출을 걸지 않고,
 아무도 다시 부르지 않은 채 기한이 지난 준비 주문을 `EXPIRED` 로 닫기만 한다.
 
-같은 주문에 요청이 겹치면(버튼 두 번, 응답을 잃은 재시도) 준비 임대
-(`prepare_claim_token`·`prepare_claim_until`)를 잡은 한쪽만 외부 호출을 건다. 임대는
+같은 주문에 요청이 겹치면(버튼 두 번, 응답을 잃은 재시도) 외부 호출 임대
+(`orders.claim_call_lease`)를 잡은 한쪽만 외부 호출을 건다. 임대는
 외부 호출 제한 시간보다 길다. 요청 프로세스가 호출 중에 죽으면 임대가 끝난 뒤 다음
 재요청이 다시 잡는다.
 
@@ -103,8 +103,8 @@ async def expire_prepare(db: AsyncSession, *, order_no: str, now: datetime) -> P
         to=PAYMENT_EXPIRED,
         from_statuses=(PAYMENT_PREPARING, PAYMENT_READY),
         where=(Payment.expires_at <= now, call_lease_free(now)),
-        prepare_claim_token=None,
-        prepare_claim_until=None,
+        provider_call_holder=None,
+        provider_call_held_until=None,
     )
 
 
@@ -135,9 +135,9 @@ async def claim_prepare_lease(
     )
     # 외부 호출 동안 트랜잭션·행 잠금을 잡지 않도록 여기서 끊는다.
     await db.commit()
-    if claimed is None or claimed.prepare_claim_token is None:
+    if claimed is None or claimed.provider_call_holder is None:
         raise PaymentPrepareConflict("결제를 준비하고 있습니다. 잠시 뒤 다시 시도해 주세요.")
-    return claimed.prepare_claim_token
+    return claimed.provider_call_holder
 
 
 async def finish_prepare_lease(
@@ -234,7 +234,7 @@ async def prepare_payment(
             order_no=order_no,
             token=token,
             to=PAYMENT_PREPARING,
-            prepare_last_error_code="TRANSPORT",
+            provider_call_last_error="TRANSPORT",
         )
         await db.commit()
         raise
@@ -244,7 +244,7 @@ async def prepare_payment(
             order_no=order_no,
             token=token,
             to=PAYMENT_PREPARE_FAILED,
-            prepare_last_error_code=exc.error_type[:64],
+            provider_call_last_error=exc.error_type[:64],
         )
         await db.commit()
         raise
@@ -254,7 +254,7 @@ async def prepare_payment(
         order_no=order_no,
         token=token,
         to=PAYMENT_READY,
-        prepare_last_error_code=None,
+        provider_call_last_error=None,
         portone_pre_registered_at=now,
     )
     await db.commit()

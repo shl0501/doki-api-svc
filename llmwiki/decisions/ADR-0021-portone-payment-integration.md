@@ -32,11 +32,13 @@ source_refs:
     path: "llmwiki/raw/2026-10-29-payment-prepare-single-entry.md"
   - kind: "raw"
     path: "llmwiki/raw/2026-10-29-billing-charge-single-order.md"
+  - kind: "raw"
+    path: "llmwiki/raw/2026-10-31-payment-provider-call-rename.md"
 related_docs:
   - "ADR-0006-pragmatic-layered.md"
 verification: "corroborated"
 created_at: "2026-09-09"
-updated_at: "2026-10-29"
+updated_at: "2026-10-31"
 review_after: "2027-03-09"
 ---
 # Context
@@ -183,6 +185,29 @@ PG 를 하나 붙이는 것으로 끝나지 않는다. 세 가지를 함께 정�
 - [ADR-0006 Pragmatic Layered](ADR-0006-pragmatic-layered.md) — 커밋 위치 편차의 근거.
 
 # Amendments
+
+## 2026-10-31 — 결제사 호출 칸을 `provider_call_*` 로 네 단계에 걸쳐 바꾼다
+
+임대와 시도 기록 칸의 `prepare_` 는 처음 쓴 곳(포트원 사전등록)의 이름이다. 지금은 PayPal 주문
+생성·빌링키 결제도 같은 칸을 쓴다. 이름을 `provider_call_holder`·`provider_call_held_until`·
+`provider_call_attempts`·`provider_call_last_error` 로, 설정을 `PAYMENT_PROVIDER_CALL_LEASE_SECONDS`
+로 바꾼다([원문](../raw/2026-10-31-payment-provider-call-rename.md)).
+
+API 배포는 마이그레이션을 먼저 돌리고 태스크를 차례로 바꾸므로, 옛 릴리스가 새 스키마 위에서
+잠시 같이 돈다. 그래서 2026-10-29 빌링키 결제 항목의 세 단계를 네 단계로 바꾼다. 각 단계는 앞
+단계가 prod 까지 배포된 뒤 병합한다.
+
+1. migration 161 이 새 칸을 더하고 옛 값을 복사한다. 쓰기는 `orders.transition()` 이 두 이름에
+   같은 값을 넣고, 다른 요청이 남긴 값을 보는 판정(`call_lease_free`·`call_lease_held_by`·
+   `call_attempted`, 시도 횟수 올리기)은 옛 칸으로 한다. 설정 이름은 값이 어디에도 들어가 있지
+   않아 이 단계에서 바꾼다.
+2. 판정을 새 칸으로 옮기고 두 칸에 계속 쓴다. 마이그레이션이 새 칸을 옛 칸 값으로 한 번 더
+   맞춘다(1단계 배포 중 옛 릴리스가 옛 칸에만 쓴 행).
+3. 새 칸만 쓰고 모델에서 옛 칸을 뺀다.
+4. 옛 칸을 지우는 마이그레이션.
+
+1단계 회귀 테스트는 `tests/services/test_payment_provider_call_columns.py` 와
+`tests/routes/test_payments_api.py` 의 「옛 릴리스」 두 사례다.
 
 ## 2026-10-29 — 빌링키 결제 한 건을 주문 한 건으로 묶고, 결과는 조회로 정한다
 

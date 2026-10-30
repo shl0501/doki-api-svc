@@ -379,7 +379,10 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     # 거래 기록은 회원 대신 거래 당사자를 가리킨다(2026-10-30).
     trade_party = _migration("160_trade_party.py")
     assert trade_party["down_revision"] == credit_records_retained["revision"]
-    assert _heads() == [trade_party["revision"]]
+    # 결제사 호출 칸의 일반 이름(1/4 단계)이 head 를 이어 받는다.
+    provider_call = _migration("161_payment_provider_call.py")
+    assert provider_call["down_revision"] == trade_party["revision"]
+    assert _heads() == [provider_call["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

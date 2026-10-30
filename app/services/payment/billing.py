@@ -49,6 +49,7 @@ from app.services.payment.complete import result_values, settle_from_portone
 from app.services.payment.credit_expiry import read_purchase_expiry
 from app.services.payment.orders import (
     CURRENCY_KRW,
+    call_attempted,
     call_lease_free,
     claim_call_lease,
     create_keyed_order,
@@ -265,20 +266,20 @@ async def charge_with_billing_key(
     )
     # 외부 호출 동안 트랜잭션·행 잠금을 잡지 않도록 여기서 끊는다.
     await db.commit()
-    if claimed is None or claimed.prepare_claim_token is None:
+    if claimed is None or claimed.provider_call_holder is None:
         current = await get_order(db, payment.order_no or "", fresh=True)
         await db.commit()
         if current is not None and current.status != PAYMENT_APPROVING:
             return current
         raise BillingChargeConflict("결제를 처리하고 있습니다. 잠시 뒤 다시 확인해 주세요.")
-    if claimed.prepare_attempt_count > 1:
+    if claimed.provider_call_attempts > 1:
         # 앞선 호출의 결과를 모른 채 임대가 끝났다. 다시 걸지 않고 조회로 정한다.
         return await settle_charge(
             db,
             client,
             settings,
             order_no=claimed.order_no or "",
-            token=claimed.prepare_claim_token,
+            token=claimed.provider_call_holder,
             unreached={},
         )
     return await _pay(
@@ -286,7 +287,7 @@ async def charge_with_billing_key(
         client,
         settings,
         payment=claimed,
-        token=claimed.prepare_claim_token,
+        token=claimed.provider_call_holder,
         customer_email=customer_email,
     )
 
@@ -440,13 +441,13 @@ async def settle_stale_charge(
     임대를 한 번도 잡지 않은 주문은 만든 요청이 곧 잡을 것이라, 임대 길이만큼 지나
     그 요청이 죽은 것이 분명할 때만 본다. 한 건을 다뤘으면 True.
     """
-    lease = timedelta(seconds=settings.payment_prepare_lease_seconds)
+    lease = timedelta(seconds=settings.payment_provider_call_lease_seconds)
     order_no = await db.scalar(
         select(Payment.order_no)
         .where(
             Payment.status == PAYMENT_APPROVING,
             call_lease_free(now),
-            or_(Payment.prepare_attempt_count > 0, Payment.created_at <= now - lease),
+            or_(call_attempted(), Payment.created_at <= now - lease),
         )
         .order_by(Payment.id)
         .limit(1)
@@ -456,7 +457,7 @@ async def settle_stale_charge(
         return False
     claimed = await claim_call_lease(db, order_no=order_no, status=PAYMENT_APPROVING, now=now)
     await db.commit()
-    if claimed is None or claimed.prepare_claim_token is None:
+    if claimed is None or claimed.provider_call_holder is None:
         return True  # 같은 키 재요청이나 다른 worker 가 먼저 잡았다.
     try:
         await settle_charge(
@@ -464,7 +465,7 @@ async def settle_stale_charge(
             client,
             settings,
             order_no=order_no,
-            token=claimed.prepare_claim_token,
+            token=claimed.provider_call_holder,
             unreached={},
         )
     except PortOneTransportError:
