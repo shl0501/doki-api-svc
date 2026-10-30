@@ -284,6 +284,9 @@ async def test_rolled_back_completion_remains_replayable(db):
         ("chapterUid", str(uuid4())),
         ("characterUid", str(uuid4())),
     ],
+    # 값에 임의 uuid 가 들어가므로 id 는 필드 이름으로 고정한다 — 워커마다 수집 결과가 같아야
+    # pytest-xdist 가 돈다.
+    ids=["userId", "runId", "operationId", "chapterUid", "characterUid"],
 )
 async def test_foreign_stale_completion_cannot_take_ownership_or_apply(
     db, field, value

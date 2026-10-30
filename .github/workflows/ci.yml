@@ -17,8 +17,9 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
-    # 전체 테스트에 약 15분, checkout에도 약 10분이 걸릴 수 있다(#105).
-    # 준비 단계 지연이 전체 PostgreSQL 검증을 취소하지 않도록 여유를 둔다.
+    # 테스트 3,500개: 한 프로세스로 약 12분(2026-10-30 실측 704초), 러너 논리 코어 4개로 병렬이면
+    # 약 7.5분(같은 날 실측 455초 — 물리 코어가 2개라 2배를 넘지 못한다). checkout 도 느릴 수
+    # 있어(#105) 여유를 둔다.
     timeout-minutes: 40
     services:
       postgres:
@@ -56,7 +57,10 @@ jobs:
 
       # 일반 테스트는 aiosqlite를 사용하고, migration 테스트는 위 PostgreSQL에서
       # 매번 임시 DB를 만들어 실제 Alembic/seed 경로를 검증한다.
-      - run: uv run pytest -q
+      #
+      # -n logical: 러너의 논리 코어 수만큼 워커(pytest-xdist). 임시 DB·스키마 이름이 전부 uuid 라
+      # 워커가 겹쳐도 같은 PostgreSQL 서비스 하나를 나눠 쓸 수 있다.
+      - run: uv run pytest -q -n logical --dist load
 
   publish:
     if: github.event_name == 'push' && needs.test.result == 'success'

@@ -98,7 +98,9 @@ async def test_receipt_and_history_are_atomic_and_twenty_replays_have_one_effect
 
 
 @pytest.mark.parametrize('field,value', [('ownerId', '999'), ('characterUid', str(uuid4())),
-    ('chapterUid', str(uuid4())), ('attempt', 0), ('terminalEventId', 'not-integer')])
+    ('chapterUid', str(uuid4())), ('attempt', 0), ('terminalEventId', 'not-integer')],
+    # 값에 임의 uuid 가 들어가므로 id 는 필드 이름으로 고정한다(pytest-xdist 는 워커마다 같은 수집을 요구한다).
+    ids=['ownerId', 'characterUid', 'chapterUid', 'attempt', 'terminalEventId'])
 async def test_wrong_identity_or_unrepresentable_reference_never_applies(maker, field, value):
     _, payload = await seed_event(maker)
     payload[field] = value
