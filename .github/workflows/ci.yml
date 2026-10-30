@@ -1,4 +1,8 @@
-# PR에서는 검증만, main에서는 검증을 통과한 같은 커밋을 이미지로 발행한다.
+# PR에서는 검증만, main에서는 검증을 통과한 같은 트리(바이트)를 이미지로 발행한다.
+#
+# squash 머지 커밋은 PR 머리와 SHA 가 다르지만, PR 이 머지 직전 main 위에 있었으면 트리는 같다.
+# 그 경우 main 에서 test 를 다시 돌리지 않는다(reuse) — 같은 바이트를 이미 검증했다. 트리가
+# 다르면(머지 전에 main 이 앞서갔으면) 지금처럼 test 가 돈다.
 name: ci
 
 on:
@@ -15,7 +19,53 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # main push 에서, 이 커밋과 트리가 같은 PR 머리 커밋의 ci 가 성공했는지 본다.
+  # 적중하면 test 를 건너뛰고 publish 로 간다. 레포 설정(up-to-date 강제)은 필요 없다 —
+  # 비적중은 자연히 지금과 같은 경로다.
+  reuse:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    outputs:
+      tested: ${{ steps.lookup.outputs.tested }}
+    steps:
+      - id: lookup
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          tested=false
+          pr=$(gh api "repos/$REPO/commits/$SHA/pulls" --jq '.[0] | select(. != null) | "\(.number) \(.head.sha)"' || true)
+          if [ -z "$pr" ]; then
+            echo "이 커밋에 연결된 PR 이 없다 — test 를 돈다."
+          else
+            number=${pr% *}; head=${pr#* }
+            tree_main=$(gh api "repos/$REPO/git/commits/$SHA" --jq .tree.sha)
+            tree_head=$(gh api "repos/$REPO/git/commits/$head" --jq .tree.sha)
+            if [ "$tree_main" != "$tree_head" ]; then
+              echo "PR #$number 머리 $head 와 트리가 다르다(main 이 앞서갔다) — test 를 돈다."
+            else
+              run=$(gh run list --commit "$head" --workflow ci --status success --json databaseId --jq '.[0].databaseId // empty')
+              if [ -z "$run" ]; then
+                echo "PR #$number 머리 $head 와 트리는 같지만 성공한 ci 실행이 없다 — test 를 돈다."
+              else
+                echo "PR #$number 머리 $head 와 트리 동일, ci run $run 성공 — test 생략."
+                tested=true
+              fi
+            fi
+          fi
+          echo "tested=$tested" >> "$GITHUB_OUTPUT"
+
   test:
+    # PR 은 언제나. main push 는 reuse 가 적중하지 않았을 때만.
+    needs: [reuse]
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || needs.reuse.outputs.tested != 'true') }}
     runs-on: ubuntu-latest
     # 테스트 3,500개: 한 프로세스로 약 12분(2026-10-30 실측 704초), 러너 논리 코어 4개로 병렬이면
     # 약 7.5분(같은 날 실측 455초 — 물리 코어가 2개라 2배를 넘지 못한다). checkout 도 느릴 수
@@ -63,8 +113,12 @@ jobs:
       - run: uv run pytest -q -n logical --dist load
 
   publish:
-    if: github.event_name == 'push' && needs.test.result == 'success'
-    needs: [test]
+    # test 가 성공했거나, 같은 트리를 PR 에서 이미 검증해 test 를 건너뛴 경우.
+    if: >-
+      github.event_name == 'push' &&
+      (needs.test.result == 'success' ||
+       (needs.test.result == 'skipped' && needs.reuse.outputs.tested == 'true'))
+    needs: [reuse, test]
     permissions:
       contents: read
       id-token: write
