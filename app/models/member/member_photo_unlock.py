@@ -11,13 +11,12 @@ from app.db.base import Base
 
 if TYPE_CHECKING:
     from app.models.character.character_photo import CharacterPhoto
-    from app.models.member.member import Member
 
 
 class MemberPhotoUnlock(Base):
     """누가 어떤 유료 사진을 풀었는지.
 
-    이 기록이 없으면 크레딧을 쓰고도 다음 접속에 다시 잠긴다. (member_id, character_photo_id)
+    이 기록이 없으면 크레딧을 쓰고도 다음 접속에 다시 잠긴다. (party_id, character_photo_id)
     유일 제약이 이중 결제를 막는다 — 이미 푼 사진을 다시 요청하면 크레딧을 더 쓰지 않고
     그대로 돌려준다.
 
@@ -28,16 +27,16 @@ class MemberPhotoUnlock(Base):
     __tablename__ = "member_photo_unlock"
     __table_args__ = (
         UniqueConstraint(
-            "member_id", "character_photo_id", name="uq_member_photo_unlock"
+            "party_id", "character_photo_id", name="uq_member_photo_unlock"
         ),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
-    # 탈퇴해도 남기는 거래 기록이다(`services.member.delete`). 회원 끈만 비운다.
-    member_id: Mapped[Optional[int]] = mapped_column(
+    #: 거래 당사자(`models.member.party`). 탈퇴해도 이 기록은 당사자에 남는다.
+    party_id: Mapped[int] = mapped_column(
         BigInteger,
-        ForeignKey("member.id", ondelete="SET NULL"),
-        nullable=True,
+        ForeignKey("party.id", ondelete="CASCADE"),
+        nullable=False,
         index=True,
     )
     character_photo_id: Mapped[int] = mapped_column(
@@ -60,5 +59,4 @@ class MemberPhotoUnlock(Base):
         nullable=False,
     )
 
-    member: Mapped[Optional["Member"]] = relationship(back_populates="photo_unlocks")
     photo: Mapped["CharacterPhoto"] = relationship(back_populates="unlocks")

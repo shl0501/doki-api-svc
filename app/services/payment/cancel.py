@@ -113,20 +113,20 @@ async def cancel_payment(
     )
     record_result(payment, payload)
 
-    if payment.member_id is not None:
-        # 전액취소면 적립분 전부, 부분취소면 환불 비율만큼 회수한다. 비율은 내림해
-        # 회수를 보수적으로 잡는다 — 애매하면 사용자에게 유리한 쪽이다.
-        ratio_paid, ratio_bonus = _revoke_amounts(payment, this_time)
-        if ratio_paid or ratio_bonus:
-            await revoke_credits(
-                db,
-                member_id=payment.member_id,
-                paid=ratio_paid,
-                bonus=ratio_bonus,
-                reason=payment.cancel_reason or "결제 취소 회수",
-                reference_type="payment_cancel",
-                reference_id=payment.id,
-            )
+    # 전액취소면 적립분 전부, 부분취소면 환불 비율만큼 회수한다. 비율은 내림해
+    # 회수를 보수적으로 잡는다 — 애매하면 사용자에게 유리한 쪽이다. 탈퇴한 당사자의
+    # 지갑은 탈퇴 때 0 이 됐으므로 회수할 것이 없다(원장에도 적히지 않는다).
+    ratio_paid, ratio_bonus = _revoke_amounts(payment, this_time)
+    if ratio_paid or ratio_bonus:
+        await revoke_credits(
+            db,
+            member_id=payment.party_id,
+            paid=ratio_paid,
+            bonus=ratio_bonus,
+            reason=payment.cancel_reason or "결제 취소 회수",
+            reference_type="payment_cancel",
+            reference_id=payment.id,
+        )
 
     await db.commit()
     logger.info(

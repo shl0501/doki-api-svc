@@ -11,7 +11,7 @@ tags:
   - "decision"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-10-13"
+updated_at: "2026-10-30"
 ---
 # Decisions
 
@@ -51,4 +51,5 @@ backend2의 장기 아키텍처·제품 결정 기록(ADR)이다. 각 줄 설명
 - [ADR-0029 Character Profile Card and Content Locale for Authored Content](ADR-0029-character-profile-card-and-content-locale.md) — 언어별 프로필 카드·단계별 TMI·패널과 한국어 폴백을 유지하고, 프로필·탐색 언어는 명시 query 또는 단일 preferred locale 계정 선택에서 도출하는 결정이다.
 - [ADR-0032 Signed Media URLs and Access-Class Key Layout](ADR-0032-signed-media-urls-and-access-class-keys.md) — 원본은 api-svc 가 구간에 맞춘 만료로 서명한 CloudFront 주소로만 열리고, key 는 `api-svc/{public|protected}/characters/{id}/{assetId}`(무작위 자산 id, 용도 없음)로 옮기며, 응답은 저장 위치에서 온 식별자를 싣지 않는다.
 - [ADR-0031 Store In-app Purchase of Consumable Credits](ADR-0031-store-in-app-purchase.md) — 앱 크레딧을 스토어 소모성 상품으로 팔고, 애플 JWS 는 오프라인 서명 검증·구글은 Play API 조회로 판정하며, 스토어 거래 id 로 멱등인 `payment` 행에 남기고 스토어 환불 알림으로 회수하는 결정이다.
+- [ADR-0034 Trade Party and Withdrawal Retention](ADR-0034-trade-party-and-withdrawal-retention.md) — 거래 기록이 회원 번호를 발급하는 거래 당사자를 가리켜, 탈퇴는 회원만 지우고 거래 기록은 기록별 법정 기간이 끝날 때까지 남았다가 하루 한 번 파기되는 결정이다.
 - [ADR-0033 Character Registration via Repository Definition and Deploy Job](ADR-0033-character-registration-via-deploy-job.md) — 시드 묶음 뒤에 추가한 캐릭터를 빈 DB 에서 건너뛰는 마이그레이션이 아니라 레포 정의 파일과 시드 뒤에 도는 배포 잡으로 등록하는 결정이다.

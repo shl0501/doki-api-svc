@@ -21,7 +21,7 @@ async def get_me(db: AsyncSession, member_id: int) -> MeResult | None:
         return None
     balance = await db.scalar(
         select(func.coalesce(func.sum(UserCredit.total_credit), 0)).where(
-            UserCredit.user_id == member_id
+            UserCredit.party_id == member_id
         )
     )
     following = await db.scalar(

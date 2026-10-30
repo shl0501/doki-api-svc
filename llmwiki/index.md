@@ -16,7 +16,7 @@ related_docs:
   - "log.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-10-29"
+updated_at: "2026-10-30"
 ---
 # LLMWiki Index
 
@@ -33,6 +33,7 @@ backend2의 사람·LLM 공용 knowledge portal이다. 작업 의도에 맞는 �
 | 만남 전 이야기·선택지·사진·장소 도착 | [ADR-0028](decisions/ADR-0028-interactive-stage-story.md), `docs/stage-story-romance.md` |
 | 통화 영상 세트 올리기·감정 클립 이름·옛 세트 내리기 | [ADR-0030](decisions/ADR-0030-call-clip-sets-via-deploy-job.md), image-pipeline `docs/emotion51-pipeline.md` |
 | 프로필 카드·TMI·콘텐츠 언어별 신상과 패널 | [ADR-0029](decisions/ADR-0029-character-profile-card-and-content-locale.md), [ADR-0023](decisions/ADR-0023-account-content-locale.md) |
+| 회원 탈퇴·거래 기록 보존·파기·거래 당사자(`party`) | [ADR-0034](decisions/ADR-0034-trade-party-and-withdrawal-retention.md), [Credit Commerce Domain](domains/credit-commerce.md) |
 | 새 캐릭터 등록·새 환경에 캐릭터·미디어가 빠짐 | [ADR-0033](decisions/ADR-0033-character-registration-via-deploy-job.md), [ADR-0029](decisions/ADR-0029-character-profile-card-and-content-locale.md) |
 | 스키마·마이그레이션·테이블 관계 | [ADR-0019](decisions/ADR-0019-stage-consolidation.md), [ADR-0003 ERD v2](decisions/ADR-0003-erd-v2-restructure.md), `docs/erd.html`, `docs/schema.sql` |
 | 좋아요·팔로워·카운터 로직 | [ADR-0004 Denormalized Counters](decisions/ADR-0004-denormalized-counters.md) |

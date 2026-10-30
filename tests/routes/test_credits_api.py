@@ -12,7 +12,7 @@ def _auth(mid):
 
 async def test_credit_balance(client, db):
     db.add(Member(id=1, status="active"))
-    db.add(UserCredit(id=1, user_id=1, paid_credit=2000, free_credit=400, total_credit=2400))
+    db.add(UserCredit(id=1, party_id=1, paid_credit=2000, free_credit=400, total_credit=2400))
     await db.flush()
     r = await client.get("/api/v1/members/me/credits", headers=_auth(1))
     assert r.status_code == 200
@@ -118,8 +118,8 @@ async def test_unknown_offer_is_404(client, db):
 
 async def test_payments_history(client, db):
     db.add(Member(id=1, status="active"))
-    db.add(UserCredit(id=1, user_id=1, paid_credit=100, free_credit=0, total_credit=100))
-    db.add(CreditHistory(id=1, member_id=1, user_credit_id=1,
+    db.add(UserCredit(id=1, party_id=1, paid_credit=100, free_credit=0, total_credit=100))
+    db.add(CreditHistory(id=1, party_id=1, user_credit_id=1,
                          transaction_type="충전", change_amount=300))
     await db.flush()
     r = await client.get("/api/v1/members/me/payments", headers=_auth(1))
@@ -139,9 +139,9 @@ async def test_user_credit_unique_per_member(db):
     from sqlalchemy.exc import IntegrityError
     from app.models.member.member import Member
     db.add(Member(id=1, status="active"))
-    db.add(UserCredit(id=1, user_id=1, paid_credit=100, free_credit=0, total_credit=100))
+    db.add(UserCredit(id=1, party_id=1, paid_credit=100, free_credit=0, total_credit=100))
     await db.flush()
-    db.add(UserCredit(id=2, user_id=1, paid_credit=200, free_credit=0, total_credit=200))
+    db.add(UserCredit(id=2, party_id=1, paid_credit=200, free_credit=0, total_credit=200))
     with pytest.raises(IntegrityError):
         await db.flush()
 

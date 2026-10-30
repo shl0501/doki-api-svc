@@ -36,7 +36,7 @@ async def test_create_report_persists_pending(client, db):
     assert body["status"] == "pending"
 
     report = await db.get(ContentReport, body["id"])
-    assert report.member_id == 1
+    assert report.party_id == 1
     # 공백은 strip, 빈 문자열은 None 으로 저장된다
     assert report.detail == "부적절한 답변"
     assert report.snapshot == "원문 대사"

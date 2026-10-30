@@ -112,7 +112,7 @@ async def _paid_already(db: AsyncSession, member_id: int, key: str) -> bool:
     return (
         await db.scalar(
             select(CreditHistory.id).where(
-                CreditHistory.member_id == member_id,
+                CreditHistory.party_id == member_id,
                 CreditHistory.idempotency_key == key,
             )
         )

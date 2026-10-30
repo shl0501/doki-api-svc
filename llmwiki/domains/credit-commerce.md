@@ -117,7 +117,7 @@ wallet과 lot이 어긋나면 구매를 중단한다. 한쪽을 조용히 정답
 - 409 `PHOTO_PRICE_UNAVAILABLE`: 유료로 표시됐는데 가격이 없다. 공짜로 풀지 않는다.
 - 409 `IDEMPOTENCY_KEY_REUSED`: 같은 키가 다른 사진의 해금에 이미 쓰였다.
 
-이미 푼 사진은 어떤 키로 다시 요청해도 차감 없이 돌려준다(`(member_id, character_photo_id)` 유일
+이미 푼 사진은 어떤 키로 다시 요청해도 차감 없이 돌려준다(`(party_id, character_photo_id)` 유일
 제약). 무료 사진은 차감도 기록도 없이 URL만 돌려준다. 2026-09-29 이전에는 이 경로가 해금 기록만
 남기고 크레딧을 빼지 않았다.
 
@@ -158,7 +158,7 @@ migration 100 은 상품 네 줄(id 101~104), 꺼진 스위치, 보너스 수량
   읽어 맞는 신청을 찾는다. 번호는 저장하지 않는다(`member_identity` 는 번호를 두지 않는다).
   응답의 `preregister_bonus_credits` 가 이번에 준 수량이다.
 - 번호 하나에 한 번, 회원 한 명에 한 번. `app_preregistration.bonus_member_id` 의 유일 제약과
-  `credit_history` 의 `(member_id, idempotency_key)` 유일 제약이 DB 에서 막는다.
+  `credit_history` 의 `(party_id, idempotency_key)` 유일 제약이 DB 에서 막는다.
 - 보너스를 줄 수 없어도 본인인증은 성공한다. 게스트에게는 주지 않는다.
 - 이미 본인인증한 회원이 나중에 신청하면 다시 인증해야 받는다(재인증도 같은 경로를 탄다).
 - 원장에는 `transaction_type` `보너스`, `reference_type` `preregistration` 으로 남는다.
@@ -189,7 +189,7 @@ migration 100 은 상품 네 줄(id 101~104), 꺼진 스위치, 보너스 수량
   `call:{call_id}:min:{n}`). 사는 자리는 통화 시작·이어하기, `messages:stream`·`opening:stream`·
   `/calls/{id}/reaction` 접수 직전, `POST /calls/{id}/tick` 이다. 떠나 있던 시간은 받지 않는다.
 - 통화 행을 `FOR UPDATE` 로 잠그고 판정해 tick 과 턴이 같은 분을 두 번 사지 않는다. 잠금 순서는
-  pair → 통화 → 지갑. 원장 `(member_id, idempotency_key)` 유일 제약이 마지막 방어선이다.
+  pair → 통화 → 지갑. 원장 `(party_id, idempotency_key)` 유일 제약이 마지막 방어선이다.
 - 응답: 통화 시작의 `billing{per_minute, billed_until, billed_minutes}`(여자친구 통화가 아니면 null),
   tick 의 `{billed_until, billed_minutes, per_minute, credit_balance}`. 부족은
   `402 {"code": "INSUFFICIENT_CREDIT", "message", "required", "available"}`.

@@ -52,6 +52,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings
@@ -65,6 +66,7 @@ from app.models.credit.payment import (
     PAYMENT_VIRTUAL_ACCOUNT_ISSUED,
     Payment,
 )
+from app.models.member.member import Member
 from app.services.credit import grant_credits
 from app.services.payment.credit_expiry import read_purchase_expiry
 from app.services.payment.outbox import (
@@ -201,6 +203,7 @@ async def confirm_paid(
     여기서는 전이(CAS) → 적립 → 영수증 outbox → commit 만 한다. 전이에 지면(이미 PAID
     이거나 취소 중) 아무것도 하지 않고 DB 값을 낸다. commit/rollback 은 이 함수가 한다.
 
+    주문의 당사자에게 회원이 없으면(결제창을 연 채 탈퇴) 적립하지 않고 보상 취소를 적는다.
     적립이 실패하면 롤백하고 보상 취소를 outbox 에 적은 뒤 예외를 다시 던진다.
     `compensation_reference` 는 PG 취소에 쓸 식별자(포트원은 주문번호, PayPal 은
     capture id). 비우면 주문번호다.
@@ -225,29 +228,43 @@ async def confirm_paid(
             raise PaymentConflict(f"알 수 없는 주문번호다: {order_no}")
         return Confirmation(current, applied=False)
 
+    # 결제창을 연 채 탈퇴했으면 받을 회원이 없다. 적립하지 않고 PG 결제를 되돌린다.
+    # 회원 행을 공유 잠금으로 읽어 탈퇴(회원 행을 먼저 잠근다)와 순서를 맞춘다 — 탈퇴가
+    # 먼저면 여기서 회원이 없고, 이 확정이 먼저면 탈퇴의 소멸 기록이 이 적립까지 거둔다.
+    member = await db.scalar(
+        select(Member.id).where(Member.id == payment.party_id).with_for_update(read=True)
+    )
+    if member is None:
+        await db.rollback()
+        cancelled = await request_compensating_cancel(
+            db,
+            order_no=order_no,
+            provider=provider,
+            reference=compensation_reference or order_no,
+            reason="탈퇴한 회원의 결제",
+        )
+        if cancelled is None:
+            cancelled = await get_order(db, order_no, fresh=True)
+            await db.commit()
+        return Confirmation(cancelled, applied=False)
+
     try:
-        if payment.member_id is None:
-            # 탈퇴한 회원의 결제가 뒤늦게 확정됐다. 적립할 대상이 없다.
-            logger.error(
-                "payment %s paid but member is gone — 수동 환불 필요", payment.order_no
-            )
-        else:
-            # 담아 둔 값을 거치지 않는다 — 정책을 바꾼 직후의 적립이 옛 만료일로 나가면 안 된다.
-            # 못 읽으면 `CreditGrantUnavailable` 이 아래 보상 취소로 간다(`credit_expiry`).
-            expiry = await read_purchase_expiry(db)
-            await grant_credits(
-                db,
-                member_id=payment.member_id,
-                paid=int(payment.granted_paid_credit or 0),
-                bonus=int(payment.granted_bonus_credit or 0),
-                bonus_expire_days=expiry.bonus_days,
-                paid_expire_months=expiry.paid_months,
-                reason=f"결제 적립: {payment.goods_name or payment.order_no}",
-                reference_type="payment",
-                reference_id=payment.id,
-                idempotency_key=f"payment:{payment.id}:grant",
-            )
-            await enqueue_payment_receipt_email(db, payment=payment)
+        # 담아 둔 값을 거치지 않는다 — 정책을 바꾼 직후의 적립이 옛 만료일로 나가면 안 된다.
+        # 못 읽으면 `CreditGrantUnavailable` 이 아래 보상 취소로 간다(`credit_expiry`).
+        expiry = await read_purchase_expiry(db)
+        await grant_credits(
+            db,
+            member_id=payment.party_id,
+            paid=int(payment.granted_paid_credit or 0),
+            bonus=int(payment.granted_bonus_credit or 0),
+            bonus_expire_days=expiry.bonus_days,
+            paid_expire_months=expiry.paid_months,
+            reason=f"결제 적립: {payment.goods_name or payment.order_no}",
+            reference_type="payment",
+            reference_id=payment.id,
+            idempotency_key=f"payment:{payment.id}:grant",
+        )
+        await enqueue_payment_receipt_email(db, payment=payment)
         await db.commit()
     except Exception:
         await db.rollback()

@@ -94,7 +94,7 @@ async def test_review_account_gets_credit_history_once(client, db, review_accoun
     member_id = first["member"]["id"]
     headers = {"Authorization": f"Bearer {first['access_token']}"}
 
-    rows = list(await db.scalars(select(CreditHistory).where(CreditHistory.member_id == member_id).order_by(CreditHistory.id)))
+    rows = list(await db.scalars(select(CreditHistory).where(CreditHistory.party_id == member_id).order_by(CreditHistory.id)))
     assert [(r.transaction_type, r.change_amount, r.paid_amount) for r in rows] == [
         ("충전", 300, 0),
         ("사용", -30, 0),
@@ -102,14 +102,14 @@ async def test_review_account_gets_credit_history_once(client, db, review_accoun
     ]
     # 돈을 받은 적이 없다 — 결제 행이 없고 유상 잔액도 0 이다.
     assert list(await db.scalars(select(Payment))) == []
-    wallet = await db.scalar(select(UserCredit).where(UserCredit.user_id == member_id))
+    wallet = await db.scalar(select(UserCredit).where(UserCredit.party_id == member_id))
     assert (wallet.paid_credit, wallet.free_credit, wallet.total_credit) == (0, 220, 220)
     lots = list(await db.scalars(select(CreditLot).where(CreditLot.user_credit_id == wallet.id)))
     assert sum(lot.remaining_amount for lot in lots) == 220
     # 실제 구매 경로로 샀다 — 구매 기록과 숏츠 권한이 있다. 성인 상품은 사지 않는다.
-    purchases = list(await db.scalars(select(MemberProductPurchase).where(MemberProductPurchase.member_id == member_id)))
+    purchases = list(await db.scalars(select(MemberProductPurchase).where(MemberProductPurchase.party_id == member_id)))
     assert sorted(p.credit_price for p in purchases) == [30, 50]
-    owned = set(await db.scalars(select(MemberShortsEntitlement.shorts_id).where(MemberShortsEntitlement.member_id == member_id)))
+    owned = set(await db.scalars(select(MemberShortsEntitlement.shorts_id).where(MemberShortsEntitlement.party_id == member_id)))
     assert owned == {11, 12}
 
     listed = (await client.get("/api/v1/members/me/payments", headers=headers)).json()["items"]

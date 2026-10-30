@@ -24,7 +24,6 @@ from app.db.base import Base
 if TYPE_CHECKING:
     from app.models.credit.billing_key import BillingKey
     from app.models.credit.credit_package import CreditPackage
-    from app.models.member.member import Member
 
 
 #: 포트원 `status` 를 그대로 쓴다. 우리 어휘로 번역하면 조회 응답·웹훅이 보내오는
@@ -73,7 +72,7 @@ class Payment(Base):
         # 브라우저가 prepare 응답을 잃고 같은 요청을 다시 보내도 주문은 하나다.
         Index(
             "uq_payment_member_idempotency_key",
-            "member_id",
+            "party_id",
             "idempotency_key",
             unique=True,
         ),
@@ -88,10 +87,12 @@ class Payment(Base):
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
-    member_id: Mapped[Optional[int]] = mapped_column(
+    #: 거래 당사자(`models.member.party`). 탈퇴해도 결제 기록은 당사자에 남고, 탈퇴 뒤에 오는
+    #: 확정·취소·환불도 이 행에서 처리한다.
+    party_id: Mapped[int] = mapped_column(
         BigInteger,
-        ForeignKey("member.id", ondelete="SET NULL"),
-        nullable=True,
+        ForeignKey("party.id", ondelete="CASCADE"),
+        nullable=False,
         index=True,
     )
     credit_package_id: Mapped[int] = mapped_column(
@@ -183,6 +184,5 @@ class Payment(Base):
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
 
-    member: Mapped[Optional["Member"]] = relationship(back_populates="payments")
     credit_package: Mapped["CreditPackage"] = relationship(back_populates="payments")
     billing_key: Mapped[Optional["BillingKey"]] = relationship(back_populates="payments")

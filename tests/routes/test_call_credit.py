@@ -143,7 +143,7 @@ async def test_signup_bonus_is_granted_once_to_a_new_member(client, db, fake_goo
     assert again.json()["is_new_user"] is False
     assert (await get_balance(db, member_id))[0] == 200
     history = list(
-        await db.scalars(select(CreditHistory).where(CreditHistory.member_id == member_id))
+        await db.scalars(select(CreditHistory).where(CreditHistory.party_id == member_id))
     )
     assert [(h.idempotency_key, h.free_amount, h.transaction_type) for h in history] == [
         ("signup-bonus", 200, "보너스")

@@ -155,7 +155,7 @@ async def test_yesterdays_free_photo_unlocks_do_not_count(client, db):
     await set_app_setting(db, "web.daily_free_photo_unlocks", "1")
     db.add(
         MemberPhotoUnlock(
-            member_id=1, character_photo_id=first, spent_credit=0,
+            party_id=1, character_photo_id=first, spent_credit=0,
             unlocked_at=web_free.kst_day_start() - timedelta(minutes=1),
         )
     )

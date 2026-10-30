@@ -103,9 +103,9 @@ class MemberProductPurchase(Base):
     __tablename__ = "member_product_purchase"
     __table_args__ = (
         UniqueConstraint(
-            "member_id", "idempotency_key", name="uq_purchase_member_idempotency"
+            "party_id", "idempotency_key", name="uq_purchase_member_idempotency"
         ),
-        Index("ix_purchase_member_product_status", "member_id", "product_id", "status"),
+        Index("ix_purchase_member_product_status", "party_id", "product_id", "status"),
         CheckConstraint(
             "status IN ('COMPLETED','REFUNDED')", name="ck_member_product_purchase_status"
         ),
@@ -122,11 +122,11 @@ class MemberProductPurchase(Base):
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
-    # 탈퇴해도 남기는 거래 기록이다(`services.member.delete`). 회원 끈만 비운다.
-    member_id: Mapped[Optional[int]] = mapped_column(
+    #: 거래 당사자(`models.member.party`). 탈퇴해도 이 기록은 당사자에 남는다.
+    party_id: Mapped[int] = mapped_column(
         BigInteger,
-        ForeignKey("member.id", ondelete="SET NULL"),
-        nullable=True,
+        ForeignKey("party.id", ondelete="CASCADE"),
+        nullable=False,
         index=True,
     )
     product_id: Mapped[int] = mapped_column(
@@ -160,13 +160,14 @@ class MemberShortsEntitlement(Base):
 
     __tablename__ = "member_shorts_entitlement"
     __table_args__ = (
-        UniqueConstraint("member_id", "shorts_id", name="uq_member_shorts_entitlement"),
+        UniqueConstraint("party_id", "shorts_id", name="uq_member_shorts_entitlement"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
-    member_id: Mapped[int] = mapped_column(
+    #: 거래 당사자(`models.member.party`). 탈퇴해도 이 기록은 당사자에 남는다.
+    party_id: Mapped[int] = mapped_column(
         BigInteger,
-        ForeignKey("member.id", ondelete="CASCADE"),
+        ForeignKey("party.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
     )

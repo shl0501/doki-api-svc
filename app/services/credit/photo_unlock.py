@@ -76,7 +76,7 @@ async def unlock_photo(
     existing = await db.scalar(
         select(MemberPhotoUnlock)
         .where(
-            MemberPhotoUnlock.member_id == member_id,
+            MemberPhotoUnlock.party_id == member_id,
             MemberPhotoUnlock.character_photo_id == photo.id,
         )
         .with_for_update()
@@ -101,7 +101,7 @@ async def unlock_photo(
     # 같은 키가 다른 사진의 해금에 이미 쓰였다. 이 사진의 해금이었다면 위에서 돌아갔다.
     reused = await db.scalar(
         select(CreditHistory.id).where(
-            CreditHistory.member_id == member_id,
+            CreditHistory.party_id == member_id,
             CreditHistory.idempotency_key == _ledger_key(idempotency_key),
         )
     )
@@ -132,7 +132,7 @@ async def unlock_photo(
         now=moment,
     )
     unlock = MemberPhotoUnlock(
-        member_id=member_id,
+        party_id=member_id,
         character_photo_id=photo.id,
         spent_credit=price,
         credit_history_id=history.id,
@@ -166,7 +166,7 @@ async def _unlock_free(
     # 지갑 행을 이미 잠갔으므로 같은 회원의 해금은 여기서 줄을 선다 — 상한이 정확하다.
     await ensure_free_unlock_left(db, member_id=member_id, kind=KIND_PHOTO, now=moment)
     unlock = MemberPhotoUnlock(
-        member_id=member_id,
+        party_id=member_id,
         character_photo_id=photo.id,
         spent_credit=0,
         credit_history_id=None,

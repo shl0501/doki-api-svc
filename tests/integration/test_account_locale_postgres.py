@@ -82,9 +82,16 @@ async def legacy_pg_factory():
             await engine.dispose()
 
 
+async def _parties(db, rows):
+    """회원 번호는 거래 당사자 번호다. 지금 스키마(당사자 표가 있는 DB)에서는 당사자부터 넣는다."""
+    if await db.scalar(text("SELECT to_regclass('party') IS NOT NULL")):
+        await db.execute(text("INSERT INTO party (id) VALUES (:id)"), [dict(id=i) for i, _, _ in rows])
+
+
 async def seed(factory, rows):
     """Legacy data setup; never used against the final table without its old column."""
     async with factory.begin() as db:
+        await _parties(db, rows)
         await db.execute(text("INSERT INTO member (id, preferred_locale, content_locale) VALUES (:id,:p,:c)"),
                          [dict(id=i, p=p, c=c) for i, p, c in rows])
 
@@ -94,6 +101,7 @@ async def seed_writer(factory, rows, legacy_present):
         await seed(factory, rows)
     else:
         async with factory.begin() as db:
+            await _parties(db, rows)
             await db.execute(text("INSERT INTO member (id, preferred_locale) VALUES (:id,:p)"),
                              [dict(id=i, p=p) for i, p, _ in rows])
 

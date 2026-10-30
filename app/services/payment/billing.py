@@ -348,7 +348,7 @@ async def _pay(
             order_name=payment.goods_name or "크레딧",
             amount=int(payment.amount or 0),
             currency=payment.currency or CURRENCY_KRW,
-            customer_id=str(payment.member_id),
+            customer_id=str(payment.party_id),
             customer_email=customer_email,
         )
     except PortOneApiError as exc:

@@ -376,7 +376,10 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     # 탈퇴 때 크레딧 거래 기록을 회원에서 끊어 남긴다(2026-10-29).
     credit_records_retained = _migration("159_credit_records_retained.py")
     assert credit_records_retained["down_revision"] == home_banner["revision"]
-    assert _heads() == [credit_records_retained["revision"]]
+    # 거래 기록은 회원 대신 거래 당사자를 가리킨다(2026-10-30).
+    trade_party = _migration("160_trade_party.py")
+    assert trade_party["down_revision"] == credit_records_retained["revision"]
+    assert _heads() == [trade_party["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

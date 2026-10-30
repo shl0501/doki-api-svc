@@ -20,7 +20,7 @@ async def _members(factory, *statuses):
 async def _free(factory, member_id):
     async with factory() as db:
         return await db.scalar(
-            select(UserCredit.free_credit).where(UserCredit.user_id == member_id)
+            select(UserCredit.free_credit).where(UserCredit.party_id == member_id)
         )
 
 
@@ -49,7 +49,7 @@ async def test_execute_grants_once_and_skips_guests(db_session_factory):
     assert await _free(db_session_factory, guest) is None
     async with db_session_factory() as db:
         history = await db.scalar(
-            select(CreditHistory).where(CreditHistory.member_id == active)
+            select(CreditHistory).where(CreditHistory.party_id == active)
         )
     assert history.reason == gc.REASON
     assert history.transaction_type == gc.TX_TYPE

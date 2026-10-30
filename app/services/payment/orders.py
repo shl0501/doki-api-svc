@@ -91,7 +91,7 @@ async def create_order(
         raise ValueError(f"credit_package {package.id} has no price")
 
     payment = Payment(
-        member_id=member_id,
+        party_id=member_id,
         credit_package_id=package.id,
         order_no=new_order_no(),
         provider=provider,
@@ -178,7 +178,7 @@ async def get_member_order(
 ) -> Payment | None:
     """남의 주문을 조회·취소하지 못하게 소유자까지 함께 건다."""
     return await db.scalar(
-        select(Payment).where(Payment.order_no == order_no, Payment.member_id == member_id)
+        select(Payment).where(Payment.order_no == order_no, Payment.party_id == member_id)
     )
 
 
@@ -207,7 +207,7 @@ async def find_keyed_order(
     return await db.scalar(
         select(Payment)
         .where(
-            Payment.member_id == member_id,
+            Payment.party_id == member_id,
             Payment.idempotency_key == idempotency_key,
         )
         .execution_options(populate_existing=True)

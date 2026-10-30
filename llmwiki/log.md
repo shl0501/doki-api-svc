@@ -25,6 +25,12 @@ updated_at: "2026-10-30"
 ---
 # LLMWiki Maintenance Log
 
+## 2026-10-30 — Trade Party and Withdrawal Retention
+
+- 사용자 결정을 [raw source](raw/2026-10-30-trade-party-withdrawal.md)에 기록하고 [ADR-0034](decisions/ADR-0034-trade-party-and-withdrawal-retention.md)를 새로 썼다. 거래 기록은 회원 대신 거래 당사자(`party_id`)를 가리키고, 탈퇴는 회원 행만 지우며, 기록별 기한이 지나면 하루 한 번 파기한다.
+- [Credit Commerce Domain](domains/credit-commerce.md)의 유일 제약 칸 이름을 `party_id` 로 고쳤고, [ADR-0001](decisions/ADR-0001-member-identity-persistence.md) Reconsider When 의 soft delete 전제를 지금 동작으로 바꿨다.
+- migration 160. 검증하지 못한 것: dev·prod 에 끈 끊긴 기록이 몇 건인지, backoffice 가 같은 DB 칸을 다른 곳에서도 읽는지.
+
 ## 2026-10-30 — Purchase Credit Expiry Settings Missing Fail Closed
 
 - 구조 점검 F01 ⑨·F02 ⑥ 선행 수정을 [Credit Commerce](domains/credit-commerce.md) Credit Expiry Lifecycle 절에 반영했다. 만료 설정 두 행이 없거나 틀리면 결제를 열지 않고(503 `CREDIT_GRANT_UNAVAILABLE`), 연 뒤 사라졌으면 확정 때 보상 취소하고 같은 코드로 답한다(500 으로 새지 않는다). 같은 원인인 구글 인앱 지급도 같은 읽기 함수를 쓴다. 마이그레이션 없음. 운영 배포는 하지 않았다.

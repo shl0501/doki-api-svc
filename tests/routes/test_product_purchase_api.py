@@ -276,7 +276,7 @@ async def test_refunded_content_can_be_purchased_again(db):
     )
     entitlement = await db.scalar(
         select(MemberShortsEntitlement).where(
-            MemberShortsEntitlement.member_id == 1,
+            MemberShortsEntitlement.party_id == 1,
             MemberShortsEntitlement.shorts_id == 10,
         )
     )

@@ -3,17 +3,17 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import TYPE_CHECKING, Optional
 
-from sqlalchemy import BigInteger, CheckConstraint, Date, DateTime, String, func
+from sqlalchemy import BigInteger, CheckConstraint, Date, DateTime, ForeignKey, String, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
+from app.models.member.party import Party
 
 if TYPE_CHECKING:
     from app.models.character.character_follow import CharacterFollow
     from app.models.character.character_swipe import CharacterSwipe
     from app.models.chatting.chatting_room import ChattingRoom
     from app.models.credit.billing_key import BillingKey
-    from app.models.credit.credit_history import CreditHistory
     from app.models.gallery.gallery_like import GalleryLike
     from app.models.member.auth_session import AuthSession
     from app.models.member.member_auth import MemberAuth
@@ -21,10 +21,7 @@ if TYPE_CHECKING:
     from app.models.member.member_consent import MemberConsent, MemberConsentHistory
     from app.models.member.member_device import MemberDevice
     from app.models.member.member_identity import MemberIdentity
-    from app.models.member.member_photo_unlock import MemberPhotoUnlock
     from app.models.member.member_social_auth import MemberSocialAuth
-    from app.models.credit.payment import Payment
-    from app.models.credit.user_credit import UserCredit
     from app.models.shorts.shorts_like import ShortsLike
     from app.models.chatting.video_chatting import VideoChatting
 
@@ -38,7 +35,10 @@ class Member(Base):
         ),
     )
 
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    #: 회원 번호는 거래 당사자 번호다(`models.member.party`). 탈퇴하면 이 행만 지우고 당사자는 남는다.
+    id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("party.id", ondelete="CASCADE"), primary_key=True
+    )
     nickname: Mapped[Optional[str]] = mapped_column(String(255))
     status: Mapped[Optional[str]] = mapped_column(String(50))
     email: Mapped[Optional[str]] = mapped_column(String(255))
@@ -57,9 +57,11 @@ class Member(Base):
     adult_self_declared_country: Mapped[Optional[str]] = mapped_column(String(2))
     adult_self_declared_region: Mapped[Optional[str]] = mapped_column(String(3))
 
-    # 탈퇴가 지우고 남기는 범위는 DB FK 의 `ondelete` 하나가 정한다(`services.member.delete`).
+    party: Mapped[Party] = relationship()
+
+    # 탈퇴가 지우는 범위는 DB FK 의 `ondelete` 하나가 정한다(`services.member.delete`).
     # 그래서 관계마다 `passive_deletes` 를 둬 ORM 이 자식 행을 따로 읽어 지우지 않게 한다.
-    # 거래 기록(원장·사진 해금·결제)은 `SET NULL` 로 남으므로 delete cascade 도 걸지 않는다.
+    # 거래 기록은 회원이 아니라 거래 당사자를 가리키므로 여기에 없다.
     auth: Mapped[Optional["MemberAuth"]] = relationship(
         back_populates="member",
         uselist=False,
@@ -86,28 +88,11 @@ class Member(Base):
         cascade="all, delete-orphan",
         passive_deletes=True,
     )
-    photo_unlocks: Mapped[list["MemberPhotoUnlock"]] = relationship(
-        back_populates="member",
-        passive_deletes=True,
-    )
-    payments: Mapped[list["Payment"]] = relationship(
-        back_populates="member",
-        passive_deletes=True,
-    )
-    # 결제 원장과 달리 빌키는 탈퇴와 함께 지운다. 남길 법적 이유가 없고,
+    # 결제 기록과 달리 빌키는 탈퇴와 함께 지운다. 남길 법적 이유가 없고,
     # 남기면 "탈퇴한 회원의 결제수단"이 서버에 계속 있는 셈이 된다.
     billing_keys: Mapped[list["BillingKey"]] = relationship(
         back_populates="member",
         cascade="all, delete-orphan",
-        passive_deletes=True,
-    )
-    user_credits: Mapped[list["UserCredit"]] = relationship(
-        back_populates="member",
-        cascade="all, delete-orphan",
-        passive_deletes=True,
-    )
-    credit_histories: Mapped[list["CreditHistory"]] = relationship(
-        back_populates="member",
         passive_deletes=True,
     )
     member_characters: Mapped[list["MemberCharacter"]] = relationship(
@@ -157,3 +142,8 @@ class Member(Base):
         cascade="all, delete-orphan",
         passive_deletes=True,
     )
+
+    def __init__(self, **kwargs) -> None:
+        # 회원은 언제나 자기 당사자 번호를 받는다. 번호를 정해 만들면 당사자도 같은 번호다.
+        kwargs.setdefault("party", Party(id=kwargs.get("id")))
+        super().__init__(**kwargs)

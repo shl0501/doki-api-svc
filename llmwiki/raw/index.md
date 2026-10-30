@@ -88,6 +88,7 @@ updated_at: "2026-10-30"
 | [Morning Call Eligibility per Device Platform](2026-10-29-morning-call-device-platform.md) | 이 raw 문서는 `ingested` 상태다. |
 | [Retire the Non-stream Chat Turn POST](2026-10-29-retire-non-stream-chat-send.md) | 이 raw 문서는 `ingested` 상태다. |
 | [Stage Challenge Credit Is Not Refunded](2026-10-29-stage-challenge-no-refund.md) | 도전 값은 스테이지 시작의 값이라 답을 받지 못한 판도 돌려주지 않는다는 사용자 결정, 10-27 환불을 걷어 낸 근거다(Credit Commerce Domain 합성). |
+| [Trade Party for Withdrawal Retention](2026-10-30-trade-party-withdrawal.md) | 거래 기록은 회원 대신 거래 당사자를 가리켜 탈퇴는 회원만 지우고, 남은 기록은 기록별 법정 기간이 지나면 파기한다는 사용자 결정이다(ADR-0034 합성). |
 | [Call End Marker on Every Close](2026-10-30-call-end-marker-every-close.md) | `call_end` 마커는 「통화가 끝났다」는 기록이라 통화를 끝내는 일곱 길이 닫기 함수 하나를 지나 마커를 하나 남기고, 목록에서 지운 방은 시스템 마커로 되살아나지 않는다는 사용자 결정이다(ADR-0020·ADR-0003 합성). |
 | [Deploy roles manifest contract (deploy/roles.yaml)](2026-08-31-deploy-roles-manifest-contract.md) | 태스크 정의 소유권 Terraform→CD 이관에서 api-svc가 갖게 된 `deploy/roles.yaml` 배포 계약의 결정 근거 |
 | [chat-svc REST transport consolidated into ChatSvcRest with lifespan-shared client](2026-09-01-chat-svc-rest-transport-consolidation.md) | chat_svc.py의 흩어진 HTTP 호출부를 `ChatSvcRest`로 통합 — lifespan 별도 클라이언트·모듈 setter 주입·None-계약 유지 결정 |

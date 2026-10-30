@@ -73,7 +73,7 @@ async def _seed_ready_order(factory) -> None:
         await db.flush()
         db.add(
             Payment(
-                member_id=1,
+                party_id=1,
                 credit_package_id=1,
                 order_no=ORDER,
                 provider=PROVIDER_PORTONE,

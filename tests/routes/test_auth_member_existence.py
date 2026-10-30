@@ -56,7 +56,10 @@ async def test_stream_dependency_checks_existence_with_a_short_session(tmp_path,
 
     engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'auth.db'}")
     async with engine.begin() as connection:
-        await connection.run_sync(Base.metadata.create_all, tables=[Member.__table__])
+        # 회원 번호는 거래 당사자 번호라 회원을 만들면 당사자 행도 생긴다.
+        await connection.run_sync(
+            Base.metadata.create_all, tables=[Base.metadata.tables["party"], Member.__table__]
+        )
     maker = async_sessionmaker(engine, expire_on_commit=False)
     monkeypatch.setattr(conversation_stream, "AsyncSessionLocal", maker)
 

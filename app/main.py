@@ -33,6 +33,7 @@ from app.services.conversation_voice.voice_assets import VoiceDeliveryClient
 from app.services.payment.email import build_payment_email_sender
 from app.services.payment.paypal import PayPalClient
 from app.services.payment.portone.client import PortOneClient
+from app.services.member.retention import RetentionPurgeWorker
 from app.services.payment.worker import PaymentWorker
 from app.services.chat_stream.upstream import ChatSvcUpstream
 
@@ -118,6 +119,10 @@ async def lifespan(app: FastAPI):
         )
         payment_worker.start()
     app.state.payment_worker = payment_worker
+    # 거래 기록 파기는 하루 한 번이면 된다. 요청만 받는 프로세스에서는 돌리지 않는다.
+    purge_worker = RetentionPurgeWorker(AsyncSessionLocal) if role != "http" else None
+    if purge_worker is not None:
+        purge_worker.start()
     try:
         app.state.capacity_budgets = CapacityBudgets.from_settings(settings)
         install_budgets(app.state.capacity_budgets)
@@ -174,6 +179,8 @@ async def lifespan(app: FastAPI):
         try:
             if payment_worker is not None:
                 await payment_worker.stop()
+            if purge_worker is not None:
+                await purge_worker.stop()
         finally:
             try:
                 if worker is not None:

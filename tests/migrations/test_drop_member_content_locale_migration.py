@@ -582,7 +582,12 @@ async def test_post_drop_seed_load_twice_preserves_catalog_and_member(dropped_ru
     factory, engine, _ = dropped_runtime
     monkeypatch.setattr(seed, "_engine", lambda: engine)
     with engine.begin() as connection:
-        member_id = connection.exec_driver_sql("INSERT INTO member (nickname,preferred_locale,status) VALUES ('preserve','hi-IN','active') RETURNING id").scalar()
+        # 회원 번호는 거래 당사자 번호라 당사자를 먼저 만든다(ADR-0034).
+        member_id = connection.exec_driver_sql(
+            "WITH p AS (INSERT INTO party DEFAULT VALUES RETURNING id) "
+            "INSERT INTO member (id,nickname,preferred_locale,status) "
+            "SELECT id,'preserve','hi-IN','active' FROM p RETURNING id"
+        ).scalar()
         before_characters = _rows(connection, "SELECT id,handle,character_uid,is_active FROM character ORDER BY id")
         before_stages = _rows(connection, "SELECT id,character_id,stage_uid,mode,turn_limit FROM character_stage ORDER BY id")
     assert seed.cmd_load(seed.DEFAULT_PATH, replace=False, dry_run=False) == 0

@@ -139,7 +139,7 @@ async def free_photo_unlocks_today(
             select(func.count())
             .select_from(MemberPhotoUnlock)
             .where(
-                MemberPhotoUnlock.member_id == member_id,
+                MemberPhotoUnlock.party_id == member_id,
                 MemberPhotoUnlock.spent_credit == 0,
                 MemberPhotoUnlock.unlocked_at >= kst_day_start(now),
             )
@@ -157,7 +157,7 @@ async def free_special_clips_today(
             select(func.count())
             .select_from(MemberSpecialClipEntitlement)
             .where(
-                MemberSpecialClipEntitlement.member_id == member_id,
+                MemberSpecialClipEntitlement.party_id == member_id,
                 MemberSpecialClipEntitlement.credit_price == 0,
                 MemberSpecialClipEntitlement.granted_at >= kst_day_start(now),
             )

@@ -35,6 +35,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.credit.payment import PAYMENT_CANCELLED, PAYMENT_PAID, Payment
+from app.models.member.party import Party
 from app.services.credit import get_balance, grant_credits, revoke_credits
 from app.services.payment.credit_expiry import (
     CreditGrantUnavailable,
@@ -106,13 +107,14 @@ async def _existing_result(
 ) -> GrantResult:
     if payment.status == PAYMENT_CANCELLED:
         raise IapPurchaseRevoked("환불되었거나 취소된 구매입니다.")
-    if payment.member_id != member_id:
+    if payment.party_id != member_id:
+        # 다른 회원이거나, 탈퇴한 계정이 이미 받은 거래다(결제 기록은 그 당사자에 남는다).
         logger.warning(
-            "iap transaction %s/%s replayed by member=%s (owner=%s)",
+            "iap transaction %s/%s replayed by member=%s (owner party=%s)",
             payment.provider,
             payment.provider_payment_id,
             member_id,
-            payment.member_id,
+            payment.party_id,
         )
         raise IapPurchaseOwnedByOther("다른 계정에서 이미 사용된 구매입니다.")
     total, _paid, _free = await get_balance(db, member_id)
@@ -165,7 +167,7 @@ async def grant_store_purchase(
     paid = int(package.paid_credit or 0) * quantity
     bonus = int(package.bonus_credit or 0) * quantity
     payment = Payment(
-        member_id=member_id,
+        party_id=member_id,
         credit_package_id=package.id,
         order_no=None,
         provider=purchase.provider,
@@ -234,16 +236,20 @@ async def revoke_store_purchase(
     이미 쓴 크레딧은 회수되지 않고 잔액은 0 에서 멈춘다(경고 로그).
 
     지급한 적 없는 거래의 환불이 먼저 오면(앱이 지급 요청 전에 죽었다), `tombstone` 이
-    있으면 **취소된 행을 미리 남긴다.** 나중에 같은 거래로 지급을 요청해도 409 다.
+    있으면 **취소된 행을 미리 남긴다.** 나중에 같은 거래로 지급을 요청해도 409 다. 누가 샀는지
+    모르는 거래이므로 회원 없는 거래 당사자를 새로 만들어 그 몫으로 둔다.
     """
     payment = await _find(db, provider, transaction_key, lock=True)
     if payment is None:
         if tombstone is not None:
             package = await package_for_product(db, tombstone.platform, tombstone.product_id)
             if package is not None:
+                buyer = Party()
+                db.add(buyer)
+                await db.flush()
                 db.add(
                     Payment(
-                        member_id=None,
+                        party_id=buyer.id,
                         credit_package_id=package.id,
                         provider=provider,
                         provider_payment_id=transaction_key,
@@ -287,18 +293,18 @@ async def revoke_store_purchase(
     payment.cancelled_at = datetime.now(timezone.utc)
     payment.cancelled_amount = int(payment.amount) if payment.amount is not None else None
     payment.cancel_reason = reason[:255]
-    if payment.member_id is not None:
-        await revoke_credits(
-            db,
-            member_id=payment.member_id,
-            paid=int(payment.granted_paid_credit or 0),
-            bonus=int(payment.granted_bonus_credit or 0),
-            reason=payment.cancel_reason,
-            reference_type="payment_cancel",
-            reference_id=payment.id,
-        )
+    # 탈퇴한 당사자의 지갑은 탈퇴 때 0 이 됐으므로 회수할 것이 없다(원장에도 적히지 않는다).
+    await revoke_credits(
+        db,
+        member_id=payment.party_id,
+        paid=int(payment.granted_paid_credit or 0),
+        bonus=int(payment.granted_bonus_credit or 0),
+        reason=payment.cancel_reason,
+        reference_type="payment_cancel",
+        reference_id=payment.id,
+    )
     await db.commit()
     logger.info(
-        "iap revoked provider=%s key=%s member=%s", provider, transaction_key, payment.member_id
+        "iap revoked provider=%s key=%s party=%s", provider, transaction_key, payment.party_id
     )
     return "revoked"

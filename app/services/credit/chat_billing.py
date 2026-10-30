@@ -75,7 +75,7 @@ async def message_price(db: AsyncSession, *, member_id: int) -> int:
 async def _charged(db: AsyncSession, *, member_id: int, key: str) -> CreditHistory | None:
     return await db.scalar(
         select(CreditHistory).where(
-            CreditHistory.member_id == member_id,
+            CreditHistory.party_id == member_id,
             CreditHistory.idempotency_key == key,
         )
     )
@@ -121,7 +121,7 @@ async def refund_message(
         CreditHistory.change_amount < 0,
     )
     if member_id is not None:
-        stmt = stmt.where(CreditHistory.member_id == member_id)
+        stmt = stmt.where(CreditHistory.party_id == member_id)
     charge = await db.scalar(stmt)
     if charge is None:
         return 0

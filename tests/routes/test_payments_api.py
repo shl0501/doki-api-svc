@@ -38,7 +38,9 @@ from app.models.credit.payment import (
     PAYMENT_VIRTUAL_ACCOUNT_ISSUED,
     Payment,
 )
+from app.models.credit.credit_history import CreditHistory
 from app.models.outbox_event import OUTBOX_PENDING, OutboxEvent
+from app.services.member.delete import delete_me
 from app.services.payment.outbox import PAYMENT_COMPENSATING_CANCEL
 from app.services.payment.worker import PaymentWorker
 from app.models.credit.user_credit import UserCredit
@@ -643,6 +645,37 @@ async def test_webhook_rescues_payment_the_client_never_completed(client, db, st
     assert total == 330
 
 
+async def test_webhook_refunds_a_paid_order_whose_member_has_withdrawn(
+    client, db, stub, db_session_factory
+):
+    """결제창을 연 채 탈퇴한 뒤 결제가 확정되면, 받을 회원이 없으므로 적립하지 않고 되돌린다."""
+    order_id = await _stuck_order(client, db, stub)
+    assert await delete_me(db, 1) is True
+
+    body = _webhook_body(order_id=order_id)
+    response = await client.post(
+        "/api/v1/payments/portone/webhook", content=body, headers=_webhook_headers(body)
+    )
+    assert response.status_code == 200
+
+    payment = await db.scalar(select(Payment).where(Payment.order_no == order_id))
+    await db.refresh(payment)
+    assert payment.status == PAYMENT_CANCEL_REQUESTED
+    assert payment.party_id == 1
+    granted = await db.scalar(
+        select(CreditHistory).where(CreditHistory.reference_type == "payment")
+    )
+    assert granted is None
+
+    worker = PaymentWorker(db_session_factory, stub, get_settings(), None)
+    assert await worker.run_once() is True
+    assert [c for c in stub.calls if c[0] == "cancel"] == [
+        ("cancel", order_id, "탈퇴한 회원의 결제", None)
+    ]
+    await db.refresh(payment)
+    assert payment.status == PAYMENT_CANCELLED
+
+
 async def test_webhook_retry_does_not_grant_credits_twice(client, db, stub):
     order_id = await _stuck_order(client, db, stub)
     body = _webhook_body(order_id=order_id)
@@ -772,7 +805,7 @@ async def test_cancel_blocked_when_credits_already_spent(client, db, stub):
     """다 쓰고 환불받으면 공짜가 된다 — 회수는 잔액 0 에서 멈추기 때문이다."""
     order_id = await _paid_order(client, db, stub)
     # 330개 중 100개를 썼다고 두면 잔액(230)이 적립분(330)보다 적어진다.
-    row = await db.scalar(select(UserCredit).where(UserCredit.user_id == 1))
+    row = await db.scalar(select(UserCredit).where(UserCredit.party_id == 1))
     row.paid_credit = int(row.paid_credit or 0) - 100
     row.total_credit = int(row.total_credit or 0) - 100
     await db.commit()

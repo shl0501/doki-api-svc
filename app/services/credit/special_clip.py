@@ -204,7 +204,7 @@ async def member_special_clip_entitlements(
             MemberSpecialClipEntitlement.character_clip_id,
             MemberSpecialClipEntitlement.character_action_id,
         ).where(
-            MemberSpecialClipEntitlement.member_id == member_id,
+            MemberSpecialClipEntitlement.party_id == member_id,
             or_(*predicates),
         )
     )
@@ -252,7 +252,7 @@ async def purchase_special_clip(
     replay = await db.scalar(
         select(MemberSpecialClipEntitlement)
         .where(
-            MemberSpecialClipEntitlement.member_id == member_id,
+            MemberSpecialClipEntitlement.party_id == member_id,
             MemberSpecialClipEntitlement.idempotency_key == idempotency_key,
         )
         .with_for_update()
@@ -283,7 +283,7 @@ async def purchase_special_clip(
     existing = await db.scalar(
         select(MemberSpecialClipEntitlement)
         .where(
-            MemberSpecialClipEntitlement.member_id == member_id,
+            MemberSpecialClipEntitlement.party_id == member_id,
             _asset_predicate(asset),
         )
         .with_for_update()
@@ -324,7 +324,7 @@ async def purchase_special_clip(
         now=moment,
     )
     entitlement = MemberSpecialClipEntitlement(
-        member_id=member_id,
+        party_id=member_id,
         character_clip_id=asset.id if asset.kind == "clip" else None,
         character_action_id=asset.id if asset.kind == "action" else None,
         credit_history_id=history.id,

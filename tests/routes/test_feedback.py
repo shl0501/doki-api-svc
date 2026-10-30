@@ -98,7 +98,7 @@ async def test_first_feedback_is_rewarded_once(client, db):
         "ko",
         30,
     )
-    history = await db.scalar(select(CreditHistory).where(CreditHistory.member_id == 1))
+    history = await db.scalar(select(CreditHistory).where(CreditHistory.party_id == 1))
     assert history.idempotency_key == "feedback:reward"
     assert (history.free_amount, history.paid_amount) == (30, 0)
 

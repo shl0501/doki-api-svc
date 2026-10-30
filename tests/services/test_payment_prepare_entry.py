@@ -176,7 +176,7 @@ async def test_worker_expires_abandoned_preparing_order_without_calling(
     async with db_session_factory() as db:
         db.add(
             Payment(
-                member_id=1,
+                party_id=1,
                 credit_package_id=1,
                 order_no="dk_abandoned",
                 idempotency_key="abandoned",
@@ -189,7 +189,7 @@ async def test_worker_expires_abandoned_preparing_order_without_calling(
         )
         db.add(
             Payment(
-                member_id=1,
+                party_id=1,
                 credit_package_id=1,
                 order_no="dk_in_flight",
                 idempotency_key="in-flight",

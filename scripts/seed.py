@@ -106,6 +106,8 @@ EXCLUDED_TABLES = [
     "call_finalization_intent",
     "chat_run_finalization",
     "member",
+    "party",
+    "party_contact",
     "member_auth",
     "member_social_auth",
     "member_device",

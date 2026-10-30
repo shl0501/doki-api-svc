@@ -94,7 +94,7 @@ async def ensure_review_credit_history(db: AsyncSession, member_id: int) -> bool
     already = await db.scalar(
         select(CreditHistory.id)
         .where(
-            CreditHistory.member_id == member_id,
+            CreditHistory.party_id == member_id,
             CreditHistory.reference_type == SEED_REFERENCE_TYPE,
         )
         .limit(1)

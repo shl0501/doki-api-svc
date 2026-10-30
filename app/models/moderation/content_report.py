@@ -42,8 +42,9 @@ class ContentReport(Base):
     __tablename__ = "content_report"
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
-    member_id: Mapped[int] = mapped_column(
-        BigInteger, ForeignKey("member.id", ondelete="CASCADE"), nullable=False, index=True
+    #: 신고한 거래 당사자. 신고 기록은 처리 완료 후 3년 보관이라(처리방침) 신고자가 탈퇴해도 남는다.
+    party_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("party.id", ondelete="CASCADE"), nullable=False, index=True
     )
     target_type: Mapped[str] = mapped_column(String(20), nullable=False)
     target_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
@@ -53,3 +54,5 @@ class ContentReport(Base):
     detail: Mapped[Optional[str]] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default=ReportStatus.PENDING)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    #: 처리를 끝낸 시각. 보존 기한(3년)이 여기서 시작한다. 처리 전이면 비어 있고 파기하지 않는다.
+    resolved_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))

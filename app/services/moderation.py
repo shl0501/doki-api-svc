@@ -67,7 +67,7 @@ async def create_report(
     snapshot: str | None,
 ) -> ContentReport:
     report = ContentReport(
-        member_id=member_id,
+        party_id=member_id,
         target_type=target_type,
         target_id=target_id,
         reason=reason,

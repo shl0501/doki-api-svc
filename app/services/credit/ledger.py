@@ -43,6 +43,7 @@ TX_CHARGE = "충전"
 TX_REFUND = "환불"
 TX_SPEND = "사용"
 TX_EXPIRE = "만료"
+TX_FORFEIT = "소멸"
 
 
 class InsufficientCredit(ValueError):
@@ -59,12 +60,12 @@ async def _locked_user_credit(db: AsyncSession, member_id: int) -> UserCredit:
     들지만 `uq_user_credit_user` 가 한쪽을 떨군다 — 떨어진 쪽은 상대가 만든 행을
     다시 읽는다.
     """
-    stmt = select(UserCredit).where(UserCredit.user_id == member_id).order_by(UserCredit.id)
+    stmt = select(UserCredit).where(UserCredit.party_id == member_id).order_by(UserCredit.id)
     row = await db.scalar(stmt.with_for_update())
     if row is not None:
         return row
 
-    row = UserCredit(user_id=member_id, paid_credit=0, free_credit=0, total_credit=0)
+    row = UserCredit(party_id=member_id, paid_credit=0, free_credit=0, total_credit=0)
     try:
         # 중첩 트랜잭션(SAVEPOINT)으로 감싼다. 그냥 flush 하다 IntegrityError 가
         # 나면 세션 전체가 롤백 대기 상태가 돼서, 뒤이어 다시 읽을 수가 없다.
@@ -140,7 +141,7 @@ async def grant_credits(
         # 은 여기를 뚫고 들어온 동시 호출을 막는 마지막 방벽으로만 남는다.
         existing = await db.scalar(
             select(CreditHistory).where(
-                CreditHistory.member_id == member_id,
+                CreditHistory.party_id == member_id,
                 CreditHistory.idempotency_key == idempotency_key,
             )
         )
@@ -181,7 +182,7 @@ async def grant_credits(
     _sync_total(user_credit)
 
     history = CreditHistory(
-        member_id=member_id,
+        party_id=member_id,
         user_credit_id=user_credit.id,
         transaction_type=transaction_type,
         change_amount=paid + bonus,
@@ -236,41 +237,89 @@ async def _record_expired_lots(
             .with_for_update()
         )
     )
-    expired_lot_amounts = [(lot, int(lot.remaining_amount)) for lot in lots]
-    expired_paid = sum(
-        amount for lot, amount in expired_lot_amounts if lot.credit_type == LOT_PAID
+    # 무상만 만료된 내역은 예전 문구 그대로 둔다 — 이미 쌓인 내역과 같은 글이어야 한다.
+    return await _empty_lots(
+        db,
+        user_credit=user_credit,
+        member_id=member_id,
+        lots=lots,
+        transaction_type=TX_EXPIRE,
+        reason=lambda paid: "크레딧 유효기간 만료" if paid else "무료 크레딧 유효기간 만료",
+        reference_type="credit_expiry",
     )
-    expired_free = sum(
-        amount for lot, amount in expired_lot_amounts if lot.credit_type == LOT_FREE
+
+
+async def forfeit_credits(db: AsyncSession, *, member_id: int) -> CreditHistory | None:
+    """탈퇴로 남은 크레딧을 모두 소멸시킨다. 지갑이 없거나 남은 게 없으면 원장에 적지 않는다.
+
+    약관 제11조대로 남은 크레딧 처리 내용은 탈퇴 확정 전에 앱이 보여 준다. 여기서는 그 결과를
+    원장에 한 줄로 남겨 지갑·lot·원장 합계가 탈퇴 뒤에도 맞게 한다.
+    """
+    user_credit = await db.scalar(
+        select(UserCredit).where(UserCredit.party_id == member_id).with_for_update()
     )
-    if not expired_paid and not expired_free:
+    if user_credit is None:
         return None
-    if int(user_credit.free_credit) < expired_free:
+    lots = list(
+        await db.scalars(
+            select(CreditLot)
+            .where(CreditLot.user_credit_id == user_credit.id, CreditLot.remaining_amount > 0)
+            .order_by(CreditLot.id)
+            .with_for_update()
+        )
+    )
+    return await _empty_lots(
+        db,
+        user_credit=user_credit,
+        member_id=member_id,
+        lots=lots,
+        transaction_type=TX_FORFEIT,
+        reason=lambda _paid: "회원 탈퇴로 소멸",
+        reference_type="member_withdrawal",
+    )
+
+
+async def _empty_lots(
+    db: AsyncSession,
+    *,
+    user_credit: UserCredit,
+    member_id: int,
+    lots: list[CreditLot],
+    transaction_type: str,
+    reason,
+    reference_type: str,
+) -> CreditHistory | None:
+    """주어진 lot 의 남은 양을 잔액과 함께 0 으로 만들고 원장 한 줄과 lot 이동으로 남긴다."""
+    amounts = [(lot, int(lot.remaining_amount)) for lot in lots]
+    paid = sum(amount for lot, amount in amounts if lot.credit_type == LOT_PAID)
+    free = sum(amount for lot, amount in amounts if lot.credit_type == LOT_FREE)
+    if not paid and not free:
+        return None
+    if int(user_credit.free_credit) < free:
         raise RuntimeError("credit lot total exceeds cached free balance")
-    if int(user_credit.paid_credit) < expired_paid:
+    if int(user_credit.paid_credit) < paid:
         raise RuntimeError("credit lot total exceeds cached paid balance")
 
-    for lot, _ in expired_lot_amounts:
+    for lot, _ in amounts:
         lot.remaining_amount = 0
-    user_credit.paid_credit -= expired_paid
-    user_credit.free_credit -= expired_free
+    user_credit.paid_credit -= paid
+    user_credit.free_credit -= free
     _sync_total(user_credit)
     history = CreditHistory(
-        member_id=member_id,
+        party_id=member_id,
         user_credit_id=user_credit.id,
-        transaction_type=TX_EXPIRE,
-        change_amount=-(expired_paid + expired_free),
-        paid_amount=-expired_paid,
-        free_amount=-expired_free,
+        transaction_type=transaction_type,
+        change_amount=-(paid + free),
+        paid_amount=-paid,
+        free_amount=-free,
         paid_balance_after=user_credit.paid_credit,
         free_balance_after=user_credit.free_credit,
-        # 무상만 만료된 내역은 예전 문구 그대로 둔다 — 이미 쌓인 내역과 같은 글이어야 한다.
-        reason="크레딧 유효기간 만료" if expired_paid else "무료 크레딧 유효기간 만료",
-        reference_type="credit_expiry",
+        reason=reason(paid),
+        reference_type=reference_type,
     )
     db.add(history)
     await db.flush()
-    for lot, amount in expired_lot_amounts:
+    for lot, amount in amounts:
         db.add(
             CreditLotMovement(
                 credit_history_id=history.id,
@@ -294,7 +343,7 @@ async def settle_expired_credits(
         if create_wallet
         else await db.scalar(
             select(UserCredit)
-            .where(UserCredit.user_id == member_id)
+            .where(UserCredit.party_id == member_id)
             .with_for_update()
         )
     )
@@ -370,7 +419,7 @@ async def spend_credits(
     wallet.paid_credit -= spent_paid
     _sync_total(wallet)
     history = CreditHistory(
-        member_id=member_id,
+        party_id=member_id,
         user_credit_id=wallet.id,
         transaction_type=transaction_type,
         change_amount=-amount,
@@ -483,7 +532,7 @@ async def revoke_credits(
     _sync_total(user_credit)
 
     history = CreditHistory(
-        member_id=member_id,
+        party_id=member_id,
         user_credit_id=user_credit.id,
         transaction_type=transaction_type,
         change_amount=-(took_paid + took_bonus),
@@ -523,11 +572,11 @@ async def restore_spend(
     않는다 — 환불로 만료를 넘기지 않는다(`commerce.refund_product_purchase` 와 같다).
     커밋은 부른 쪽이 한다.
     """
-    member_id = charge.member_id
+    member_id = charge.party_id
     refund_key = refund_key[:100]
     if await db.scalar(
         select(CreditHistory.id).where(
-            CreditHistory.member_id == member_id,
+            CreditHistory.party_id == member_id,
             CreditHistory.idempotency_key == refund_key,
         )
     ) is not None:
@@ -571,7 +620,7 @@ async def restore_spend(
     wallet.free_credit += restored_free
     _sync_total(wallet)
     history = CreditHistory(
-        member_id=member_id,
+        party_id=member_id,
         user_credit_id=wallet.id,
         transaction_type=TX_REFUND,
         change_amount=restored_paid + restored_free,

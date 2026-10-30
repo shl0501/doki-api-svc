@@ -25,7 +25,7 @@ related_docs:
   - "../domains/auth-domain.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-07-09"
+updated_at: "2026-10-30"
 review_after: "2027-01-09"
 ---
 # Context
@@ -85,7 +85,7 @@ stateless 해시는 32비트 공간이라 생일 역설상 약 7.7만 명에서 
 # Reconsider When
 
 - 이메일 기반 계정 병합이 제품 요구사항이 될 때.
-- 회원 탈퇴(soft delete) 도입 시 삭제된 member의 잔여 토큰 처리 정책이 필요할 때.
+- 탈퇴한 회원의 잔여 토큰 처리 정책이 필요할 때. 탈퇴는 회원 행을 지우고 거래 당사자만 남긴다([ADR-0034](ADR-0034-trade-party-and-withdrawal-retention.md)). 같은 번호로 새 회원이 생기지는 않는다.
 
 # Related Code And Documents
 

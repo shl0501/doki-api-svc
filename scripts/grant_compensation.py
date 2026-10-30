@@ -78,7 +78,7 @@ async def target_ids(db: AsyncSession, *, cutoff: datetime) -> list[int]:
 async def granted_ids(db: AsyncSession) -> set[int]:
     return set(
         await db.scalars(
-            select(CreditHistory.member_id).where(
+            select(CreditHistory.party_id).where(
                 CreditHistory.idempotency_key == IDEMPOTENCY_KEY
             )
         )

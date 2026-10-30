@@ -39,12 +39,12 @@ async def enqueue_payment_receipt_email(db: AsyncSession, *, payment) -> None:
     메일 주소가 없는 회원은 보낼 수 없으므로 작업을 만들지 않는다. PG가 보내는
     카드 영수증과 별개로, 이 이벤트는 우리 서비스의 크레딧 지급 내역 안내용이다.
     """
-    if payment.member_id is None or payment.id is None:
+    if payment.id is None:
         return
     dedupe = f"payment:{payment.id}:receipt-email"
     if await _exists(db, dedupe):
         return
-    email = await db.scalar(select(Member.email).where(Member.id == payment.member_id))
+    email = await db.scalar(select(Member.email).where(Member.id == payment.party_id))
     if not email:
         return
     db.add(

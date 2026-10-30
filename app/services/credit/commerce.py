@@ -116,7 +116,7 @@ async def purchase_product(
     replay = await db.scalar(
         select(MemberProductPurchase)
         .where(
-            MemberProductPurchase.member_id == member_id,
+            MemberProductPurchase.party_id == member_id,
             MemberProductPurchase.idempotency_key == idempotency_key,
         )
         .with_for_update()
@@ -191,7 +191,7 @@ async def purchase_product(
         await db.scalars(
             select(MemberShortsEntitlement)
             .where(
-                MemberShortsEntitlement.member_id == member_id,
+                MemberShortsEntitlement.party_id == member_id,
                 MemberShortsEntitlement.shorts_id.in_(shorts_ids),
             )
             .with_for_update()
@@ -209,7 +209,7 @@ async def purchase_product(
 
     completed = await db.scalar(
         select(MemberProductPurchase.id).where(
-            MemberProductPurchase.member_id == member_id,
+            MemberProductPurchase.party_id == member_id,
             MemberProductPurchase.product_id == product.id,
             MemberProductPurchase.status == PURCHASE_COMPLETED,
         )
@@ -229,7 +229,7 @@ async def purchase_product(
         now=moment,
     )
     purchase = MemberProductPurchase(
-        member_id=member_id,
+        party_id=member_id,
         product_id=product.id,
         credit_history_id=history.id,
         idempotency_key=idempotency_key,
@@ -250,7 +250,7 @@ async def purchase_product(
         if entitlement is None:
             db.add(
                 MemberShortsEntitlement(
-                    member_id=member_id,
+                    party_id=member_id,
                     shorts_id=shorts_id,
                     purchase_id=purchase.id,
                     granted_at=moment,
@@ -284,7 +284,7 @@ async def member_shorts_entitlements(
     return set(
         await db.scalars(
             select(MemberShortsEntitlement.shorts_id).where(
-                MemberShortsEntitlement.member_id == member_id,
+                MemberShortsEntitlement.party_id == member_id,
                 MemberShortsEntitlement.shorts_id.in_(shorts_ids),
                 MemberShortsEntitlement.revoked_at.is_(None),
             )
@@ -333,7 +333,7 @@ async def refund_product_purchase(
         select(MemberProductPurchase)
         .where(
             MemberProductPurchase.id == purchase_id,
-            MemberProductPurchase.member_id == member_id,
+            MemberProductPurchase.party_id == member_id,
         )
         .with_for_update()
     )
@@ -377,7 +377,7 @@ async def refund_product_purchase(
     wallet.free_credit += restored_free
     _sync_total(wallet)
     history = CreditHistory(
-        member_id=member_id,
+        party_id=member_id,
         user_credit_id=wallet.id,
         transaction_type=TX_REFUND,
         change_amount=restored_paid + restored_free,

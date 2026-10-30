@@ -141,7 +141,7 @@ async def test_locked_photo_gives_web_only_the_blurred_copy(client, db):
 async def test_unlocked_photo_is_reopened_at_read_time(client, db):
     """잠금은 조회 시점에 다시 판정한다. 보낼 때 잠겼어도 해금한 뒤에는 원본 주소가 간다."""
     character_id, photo_id, _ = await _seed(db, paid=True)
-    db.add(MemberPhotoUnlock(member_id=MEMBER_ID, character_photo_id=photo_id, spent_credit=30))
+    db.add(MemberPhotoUnlock(party_id=MEMBER_ID, character_photo_id=photo_id, spent_credit=30))
     await db.flush()
 
     photo = (await _history(client, character_id)).json()["messages"][1]["photo"]

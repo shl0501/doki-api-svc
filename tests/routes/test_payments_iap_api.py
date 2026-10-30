@@ -24,6 +24,7 @@ from app.models.credit.payment import PAYMENT_CANCELLED, PAYMENT_PAID, Payment
 from app.models.member.member import Member
 from app.services.auth import create_access_token
 from app.services.credit import get_balance, spend_credits
+from app.services.member.delete import delete_me
 from app.services.payment.iap.apple import AppleNotification, AppleTransaction, account_token_for
 from app.services.payment.iap.errors import IapInvalidPurchase
 from app.services.payment.iap.google import forget_rejections
@@ -386,6 +387,54 @@ async def test_apple_refund_before_grant_blocks_the_later_grant(client, db, appl
 
     assert response.status_code == 409
     assert (await get_balance(db, 1))[0] == 0
+
+
+async def test_apple_refund_before_grant_is_kept_without_any_member(client, db, apple):
+    """누가 샀는지 모르는 환불은 회원 없는 당사자 몫으로 남는다. 요청한 회원에게 묶이지 않는다."""
+    await _seed(db)
+    await client.post(
+        "/api/v1/payments/iap/apple/notifications", json=_refund(apple, _apple_tx(revoked=True))
+    )
+
+    payment = await _payment(db, PROVIDER_APPLE, "2000000001")
+    assert payment.status == PAYMENT_CANCELLED
+    assert payment.party_id != 1
+    assert await db.get(Member, payment.party_id) is None
+
+
+async def test_withdrawn_accounts_purchase_is_not_granted_to_a_new_account(client, db, apple):
+    await _seed(db, mids=(1, 2))
+    apple.transactions["jws-1"] = _apple_tx()
+    await client.post(
+        "/api/v1/payments/iap/apple", json={"signed_transaction": "jws-1"}, headers=_auth(1)
+    )
+    assert await delete_me(db, 1) is True
+
+    response = await client.post(
+        "/api/v1/payments/iap/apple", json={"signed_transaction": "jws-1"}, headers=_auth(2)
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "PURCHASE_ALREADY_USED"
+    assert (await get_balance(db, 2))[0] == 0
+
+
+async def test_apple_refund_after_withdrawal_is_recorded(client, db, apple):
+    await _seed(db)
+    apple.transactions["jws-1"] = _apple_tx()
+    await client.post(
+        "/api/v1/payments/iap/apple", json={"signed_transaction": "jws-1"}, headers=_auth(1)
+    )
+    assert await delete_me(db, 1) is True
+
+    response = await client.post(
+        "/api/v1/payments/iap/apple/notifications", json=_refund(apple, _apple_tx(revoked=True))
+    )
+
+    assert response.status_code == 200
+    payment = await _payment(db, PROVIDER_APPLE, "2000000001")
+    assert payment.status == PAYMENT_CANCELLED
+    assert payment.party_id == 1
 
 
 async def test_apple_other_notifications_are_acknowledged_without_change(client, db, apple):

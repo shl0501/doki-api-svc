@@ -69,7 +69,7 @@ async def test_first_day(client, db):
     assert after["checked_today"] is True
     assert (after["today_day"], after["today_reward"], after["streak"]) == (1, 10, 1)
 
-    history = await db.scalar(select(CreditHistory).where(CreditHistory.member_id == 1))
+    history = await db.scalar(select(CreditHistory).where(CreditHistory.party_id == 1))
     assert history.idempotency_key == f"attendance:{attendance.kst_today().isoformat()}"
     assert history.reason == "출석 보상 1일차"
     assert (history.free_amount, history.paid_amount) == (10, 0)

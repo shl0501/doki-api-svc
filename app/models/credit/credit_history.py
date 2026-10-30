@@ -10,7 +10,6 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db.base import Base
 
 if TYPE_CHECKING:
-    from app.models.member.member import Member
     from app.models.credit.user_credit import UserCredit
 
 
@@ -19,24 +18,24 @@ class CreditHistory(Base):
     __table_args__ = (
         Index(
             "uq_credit_history_member_idempotency",
-            "member_id",
+            "party_id",
             "idempotency_key",
             unique=True,
         ),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
-    # 탈퇴해도 원장은 남긴다(`services.member.delete`). 회원·지갑 끈만 비운다.
-    member_id: Mapped[Optional[int]] = mapped_column(
+    #: 거래 당사자(`models.member.party`). 탈퇴해도 이 기록은 당사자에 남는다.
+    party_id: Mapped[int] = mapped_column(
         BigInteger,
-        ForeignKey("member.id", ondelete="SET NULL"),
-        nullable=True,
+        ForeignKey("party.id", ondelete="CASCADE"),
+        nullable=False,
         index=True,
     )
-    user_credit_id: Mapped[Optional[int]] = mapped_column(
+    user_credit_id: Mapped[int] = mapped_column(
         BigInteger,
-        ForeignKey("user_credit.id", ondelete="SET NULL"),
-        nullable=True,
+        ForeignKey("user_credit.id", ondelete="CASCADE"),
+        nullable=False,
         index=True,
     )
     transaction_type: Mapped[Optional[str]] = mapped_column(String(50))
@@ -53,5 +52,4 @@ class CreditHistory(Base):
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
 
-    member: Mapped[Optional["Member"]] = relationship(back_populates="credit_histories")
-    user_credit: Mapped[Optional["UserCredit"]] = relationship(back_populates="histories")
+    user_credit: Mapped["UserCredit"] = relationship(back_populates="histories")

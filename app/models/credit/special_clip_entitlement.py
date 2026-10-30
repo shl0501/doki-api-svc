@@ -49,13 +49,13 @@ class MemberSpecialClipEntitlement(Base):
             name="ck_special_clip_entitlement_spent_matches_price",
         ),
         UniqueConstraint(
-            "member_id",
+            "party_id",
             "idempotency_key",
             name="uq_special_clip_entitlement_member_idempotency",
         ),
         Index(
             "uq_special_clip_entitlement_clip",
-            "member_id",
+            "party_id",
             "character_clip_id",
             unique=True,
             postgresql_where=text("character_clip_id IS NOT NULL"),
@@ -63,7 +63,7 @@ class MemberSpecialClipEntitlement(Base):
         ),
         Index(
             "uq_special_clip_entitlement_action",
-            "member_id",
+            "party_id",
             "character_action_id",
             unique=True,
             postgresql_where=text("character_action_id IS NOT NULL"),
@@ -72,11 +72,11 @@ class MemberSpecialClipEntitlement(Base):
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
-    # 탈퇴해도 남기는 거래 기록이다(`services.member.delete`). 회원 끈만 비운다.
-    member_id: Mapped[Optional[int]] = mapped_column(
+    #: 거래 당사자(`models.member.party`). 탈퇴해도 이 기록은 당사자에 남는다.
+    party_id: Mapped[int] = mapped_column(
         BigInteger,
-        ForeignKey("member.id", ondelete="SET NULL"),
-        nullable=True,
+        ForeignKey("party.id", ondelete="CASCADE"),
+        nullable=False,
         index=True,
     )
     character_clip_id: Mapped[Optional[int]] = mapped_column(

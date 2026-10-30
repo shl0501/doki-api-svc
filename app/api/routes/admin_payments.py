@@ -94,9 +94,9 @@ async def force_cancel(
         raise HTTPException(status_code=404, detail="결제 내역을 찾을 수 없습니다.")
 
     logger.warning(
-        "admin force-cancel requested order=%s member=%s actor=%s reason=%s",
+        "admin force-cancel requested order=%s party=%s actor=%s reason=%s",
         order_id,
-        payment.member_id,
+        payment.party_id,
         body.actor,
         body.reason,
     )
