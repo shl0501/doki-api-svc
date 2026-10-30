@@ -47,18 +47,31 @@ def _seed_at_base(url: str) -> None:
             "INSERT INTO payment (id, member_id, credit_package_id, order_no, status) "
             "VALUES (1, 7, 1, 'dk_live', 'PAID')"
         )
-        # 050·159 이후 탈퇴한 회원의 기록: 회원·지갑 끈이 비어 있다.
+        # 050·159 이후 탈퇴한 회원 **둘**의 기록: 회원·지갑 끈이 비어 있고, 둘 다 가입 보너스를 받았다
+        # (idempotency_key 'signup-bonus' — 한 당사자로 합치면 uq_credit_history_member_idempotency 가 거부한다).
+        # 첫 사람: 결제 2 ← 원장 2(reference) ← lot 이동 ← lot 2. 두 번째 사람: 원장 4 ← lot 이동 ← lot 4.
+        # 결제 5 는 어느 원장도 가리키지 않는다 — 증거 없음.
         db.execute(
             "INSERT INTO payment (id, member_id, credit_package_id, order_no, status) "
             "VALUES (2, NULL, 1, 'dk_gone', 'PAID')"
         )
         db.execute(
             "INSERT INTO credit_lot (id, user_credit_id, credit_type, initial_amount, remaining_amount) "
-            "VALUES (2, NULL, 'paid', 10, 0)"
+            "VALUES (2, NULL, 'paid', 10, 3), (4, NULL, 'free', 5, 5)"
         )
         db.execute(
-            "INSERT INTO credit_history (id, member_id, user_credit_id, change_amount) "
-            "VALUES (2, NULL, NULL, -10)"
+            "INSERT INTO credit_history (id, member_id, user_credit_id, change_amount, reference_type, "
+            "reference_id, idempotency_key) VALUES "
+            "(2, NULL, NULL, 10, 'payment', 2, 'signup-bonus'), "
+            "(4, NULL, NULL, 5, NULL, NULL, 'signup-bonus')"
+        )
+        db.execute(
+            "INSERT INTO credit_lot_movement (credit_history_id, credit_lot_id, amount_delta) "
+            "VALUES (2, 2, 10), (4, 4, 5)"
+        )
+        db.execute(
+            "INSERT INTO payment (id, member_id, credit_package_id, order_no, status) "
+            "VALUES (5, NULL, 1, 'dk_alone', 'PAID')"
         )
         # 지급 전에 환불된 스토어 거래(묘비).
         db.execute(
@@ -72,7 +85,7 @@ def _seed_at_base(url: str) -> None:
         db.commit()
 
 
-def test_trade_records_point_at_a_party_and_orphans_get_one(migration_db):
+def test_trade_records_point_at_a_party_and_orphans_get_one_per_evidence(migration_db):
     _upgrade(BASE)
     _seed_at_base(migration_db)
     _upgrade(REVISION)
@@ -102,15 +115,28 @@ def test_trade_records_point_at_a_party_and_orphans_get_one(migration_db):
 
     owners = {r["id"]: r["party_id"] for r in _rows(migration_db, "SELECT id, party_id FROM payment")}
     assert owners[1] == 7
-    # 끈이 끊긴 기록은 「미상」 당사자 하나로 모이고, 묘비는 따로 당사자를 받는다.
-    unknown = owners[2]
-    assert unknown not in (7, owners[3])
-    assert {r["party_id"] for r in _rows(migration_db, "SELECT party_id FROM credit_history WHERE id = 2")} == {unknown}
-    (lot,) = _rows(
+    # 끈이 끊긴 기록은 증거(원장 reference·lot 이동)로 묶인 것끼리만 한 당사자다. 첫 사람 = 결제 2·원장 2·lot 2,
+    # 두 번째 사람 = 원장 4·lot 4, 결제 5 는 혼자, 묘비(결제 3)도 따로. 서로 다른 사람이 한 당사자로 합쳐지지 않는다
+    # — 둘 다 'signup-bonus' 를 가졌으니 합쳤다면 uq_credit_history_member_idempotency 가 막았을 것이다.
+    ledger = {r["id"]: r for r in _rows(
         migration_db,
-        "SELECT w.party_id FROM credit_lot l JOIN user_credit w ON w.id = l.user_credit_id WHERE l.id = 2",
-    )
-    assert lot["party_id"] == unknown
+        "SELECT h.id, h.party_id, w.party_id AS wallet_party, h.idempotency_key "
+        "FROM credit_history h JOIN user_credit w ON w.id = h.user_credit_id",
+    )}
+    lots = {r["id"]: r["wallet_party"] for r in _rows(
+        migration_db,
+        "SELECT l.id, w.party_id AS wallet_party FROM credit_lot l JOIN user_credit w ON w.id = l.user_credit_id",
+    )}
+    first, second = ledger[2]["party_id"], ledger[4]["party_id"]
+    assert first == owners[2] == ledger[2]["wallet_party"] == lots[2]
+    assert second == ledger[4]["wallet_party"] == lots[4]
+    assert len({7, owners[3], first, second, owners[5]}) == 5
+    assert ledger[2]["idempotency_key"] == ledger[4]["idempotency_key"] == "signup-bonus"
+    # 지갑 잔액은 그 당사자의 lot 만 센다.
+    balances = {r["party_id"]: (r["paid_credit"], r["free_credit"], r["total_credit"]) for r in _rows(
+        migration_db, "SELECT party_id, paid_credit, free_credit, total_credit FROM user_credit"
+    )}
+    assert balances[first] == (3, 0, 3) and balances[second] == (0, 5, 5)
     members = {r["id"] for r in _rows(migration_db, "SELECT id FROM member")}
     assert members == {7}
 
@@ -118,7 +144,7 @@ def test_trade_records_point_at_a_party_and_orphans_get_one(migration_db):
     with psycopg.connect(migration_db) as db:
         (fresh,) = db.execute("INSERT INTO party DEFAULT VALUES RETURNING id").fetchone()
         db.commit()
-    assert fresh > max(7, unknown, owners[3])
+    assert fresh > max(7, owners[3], first, second, owners[5])
 
 
 def test_downgrade_restores_member_links(migration_db):
@@ -128,7 +154,7 @@ def test_downgrade_restores_member_links(migration_db):
     _downgrade(BASE)
 
     owners = {r["id"]: r["member_id"] for r in _rows(migration_db, "SELECT id, member_id FROM payment")}
-    assert owners == {1: 7, 2: None, 3: None}
+    assert owners == {1: 7, 2: None, 3: None, 5: None}
     assert _rows(migration_db, "SELECT to_regclass('party') AS t") == [{"t": None}]
 
 

@@ -17,8 +17,10 @@
 
 이미 회원 끈이 빈 행은 이렇게 옮긴다.
 - 지급 전에 환불된 스토어 거래(묘비: 스토어·CANCELLED·지급 0)는 거래마다 새 당사자를 받는다.
-- 나머지(050·159 이후 탈퇴한 회원의 기록)는 누구 것인지 되살릴 수 없으므로 「미상」 당사자 하나로
-  모으고, 지갑이 빈 원장·lot 은 그 당사자의 지갑 하나에 붙인다.
+- 나머지(050·159 이후 탈퇴한 회원의 기록)는 **증거가 있는 것끼리만** 한 당사자로 묶는다 — 원장의
+  reference(결제·구매·권한·사진)와 lot 이동이 증거다. 증거 없는 기록은 기록마다 당사자 하나를 받고,
+  원장·lot 이 있는 당사자는 지갑 하나를 받는다(잔액은 그 lot 만). 서로 다른 사람을 한 당사자로
+  합치지 않는다 — 합치면 "한 사람당 가입 보너스 한 번" 같은 유니크가 깨진다(2026-10-30 dev 에서 실제로).
 
 downgrade 는 회원 없는 당사자의 신고·쇼츠 권한이 있으면 거부한다(159 에서는 회원 없이 둘 수
 없는 기록이다). 그 밖의 회원 없는 당사자 기록은 159 처럼 회원 끈을 비운다.
@@ -89,6 +91,98 @@ def _new_party(bind) -> int:
     return bind.scalar(sa.text("INSERT INTO party DEFAULT VALUES RETURNING id"))
 
 
+#: 원장(credit_history.reference_type)이 가리키는 표 — 같은 사람의 거래라는 증거.
+REFERENCES = {
+    "payment": "payment",
+    "payment_cancel": "payment",
+    "product_purchase": "member_product_purchase",
+    "product_purchase_refund": "member_product_purchase",
+    "special_clip_entitlement": "member_special_clip_entitlement",
+    "member_photo_unlock": "member_photo_unlock",
+}
+#: 거래 표 쪽에서 원장을 가리키는 끈(표, 원장 칸) — 같은 증거의 반대 방향.
+LEDGER_LINKS = [
+    ("member_product_purchase", "credit_history_id"),
+    ("member_special_clip_entitlement", "credit_history_id"),
+    ("member_photo_unlock", "credit_history_id"),
+]
+
+
+def _recover_orphans(bind) -> None:
+    """회원 끈이 빈 기록을 증거로 묶어 컴포넌트마다 당사자(와 지갑) 하나를 준다."""
+    member_column = {table: column for table, column, _ in TRADE}
+    parent: dict[tuple[str, int], tuple[str, int]] = {}
+
+    def find(node):
+        while parent[node] != node:
+            parent[node] = parent[parent[node]]
+            node = parent[node]
+        return node
+
+    def union(a, b):
+        if a in parent and b in parent:
+            ra, rb = find(a), find(b)
+            if ra != rb:
+                parent[ra] = rb
+
+    for table, column, _ in TRADE:
+        for (row_id,) in bind.execute(sa.text(f"SELECT id FROM {table} WHERE {column} IS NULL")):
+            parent[(table, row_id)] = (table, row_id)
+    for (row_id,) in bind.execute(sa.text("SELECT id FROM credit_lot WHERE user_credit_id IS NULL")):
+        parent[("credit_lot", row_id)] = ("credit_lot", row_id)
+    if not parent:
+        return
+
+    columns = {table: {c["name"] for c in sa.inspect(bind).get_columns(table)} for table, _ in LEDGER_LINKS}
+    for history_id, ref_type, ref_id in bind.execute(sa.text(
+        "SELECT id, reference_type, reference_id FROM credit_history "
+        "WHERE member_id IS NULL AND reference_id IS NOT NULL"
+    )):
+        if ref_type in REFERENCES:
+            union(("credit_history", history_id), (REFERENCES[ref_type], ref_id))
+    for table, column in LEDGER_LINKS:
+        if column not in columns[table]:
+            continue
+        for row_id, history_id in bind.execute(sa.text(
+            f"SELECT id, {column} FROM {table} WHERE {member_column[table]} IS NULL AND {column} IS NOT NULL"
+        )):
+            union((table, row_id), ("credit_history", history_id))
+    for history_id, lot_id in bind.execute(sa.text(
+        "SELECT credit_history_id, credit_lot_id FROM credit_lot_movement"
+    )):
+        union(("credit_history", history_id), ("credit_lot", lot_id))
+
+    groups: dict[tuple[str, int], list[tuple[str, int]]] = {}
+    for node in parent:
+        groups.setdefault(find(node), []).append(node)
+    for nodes in groups.values():
+        party = _new_party(bind)
+        lots = [row_id for table, row_id in nodes if table == "credit_lot"]
+        histories = [row_id for table, row_id in nodes if table == "credit_history"]
+        if lots or histories:
+            # 지갑 하나 — 잔액은 이 당사자의 lot 만 센다.
+            wallet = bind.scalar(sa.text(
+                "INSERT INTO user_credit (user_id, paid_credit, free_credit, total_credit) "
+                "SELECT :party, coalesce(sum(remaining_amount) FILTER (WHERE credit_type = 'paid'), 0), "
+                "coalesce(sum(remaining_amount) FILTER (WHERE credit_type = 'free'), 0), "
+                "coalesce(sum(remaining_amount), 0) FROM credit_lot "
+                "WHERE id = ANY(CAST(:lots AS bigint[])) RETURNING id"
+            ), {"party": party, "lots": lots})
+            bind.execute(sa.text(
+                "UPDATE credit_lot SET user_credit_id = :wallet WHERE id = ANY(CAST(:ids AS bigint[]))"
+            ), {"wallet": wallet, "ids": lots})
+            bind.execute(sa.text(
+                "UPDATE credit_history SET user_credit_id = :wallet "
+                "WHERE user_credit_id IS NULL AND id = ANY(CAST(:ids AS bigint[]))"
+            ), {"wallet": wallet, "ids": histories})
+        for table, row_id in nodes:
+            if table in member_column:
+                bind.execute(
+                    sa.text(f"UPDATE {table} SET {member_column[table]} = :party WHERE id = :id"),
+                    {"party": party, "id": row_id},
+                )
+
+
 def upgrade() -> None:
     bind = op.get_bind()
     op.create_table(
@@ -146,33 +240,12 @@ def upgrade() -> None:
             {"party": _new_party(bind), "id": payment_id},
         )
 
-    # 나머지 회원 끈이 빈 기록은 「미상」 당사자 하나로 모은다.
-    orphans = any(
-        bind.scalar(sa.text(f"SELECT EXISTS (SELECT 1 FROM {table} WHERE {column} IS NULL)"))
-        for table, column, _ in TRADE
-    ) or any(
-        bind.scalar(sa.text(f"SELECT EXISTS (SELECT 1 FROM {table} WHERE {column} IS NULL)"))
-        for table, column in WALLET_LINKS
-    )
-    if orphans:
-        unknown = _new_party(bind)
-        wallet = bind.scalar(sa.text(
-            "INSERT INTO user_credit (user_id, paid_credit, free_credit, total_credit) "
-            "SELECT :party, coalesce(sum(remaining_amount) FILTER (WHERE credit_type = 'paid'), 0), "
-            "coalesce(sum(remaining_amount) FILTER (WHERE credit_type = 'free'), 0), "
-            "coalesce(sum(remaining_amount), 0) FROM credit_lot WHERE user_credit_id IS NULL "
-            "RETURNING id"
-        ), {"party": unknown})
-        for table, column in WALLET_LINKS:
-            bind.execute(
-                sa.text(f"UPDATE {table} SET {column} = :wallet WHERE {column} IS NULL"),
-                {"wallet": wallet},
-            )
-        for table, column, _ in TRADE:
-            bind.execute(
-                sa.text(f"UPDATE {table} SET {column} = :party WHERE {column} IS NULL"),
-                {"party": unknown},
-            )
+    # 나머지 회원 끈이 빈 기록(050·159 이후 탈퇴한 회원의 것)은 **증거가 있는 것끼리만** 한 당사자로
+    # 묶는다. 처음(10-30)엔 「미상」 당사자 하나로 모았는데, 서로 다른 사람의 기록이 한 사람으로 합쳐져
+    # "한 사람당 가입 보너스 한 번"(uq_credit_history_member_idempotency)이 바로 거부했다 — 제약이 아니라
+    # 합치기가 틀린 것이다. 증거는 원장의 reference(결제·구매·권한·사진)와 lot 이동뿐이고, 증거가 없는
+    # 기록은 기록마다 당사자 하나를 받는다. 정체성을 지어내지 않는다.
+    _recover_orphans(bind)
 
     for table, column, _ in TRADE:
         _rename_column(table, column, "party_id")
