@@ -57,6 +57,12 @@ roles:
     env_profile: api-svc
     command: ["python", "-m", "app.service_processes"]
     stop_timeout: 30
+    # 준비 게이트(컨테이너 healthCheck). 롤링 교체가 새 태스크 HEALTHY 뒤에만 구태스크를 멈춘다.
+    # /health3 는 의존성 없는 정적 응답이다 — DB 를 보는 /health 를 여기 두면 DB 장애가 태스크
+    # 재시작 폭풍으로 번진다(2026-10-27 DB OOM 때 그 모양이 됐을 것). 의존성은 ALB /health 가 본다.
+    health:
+      command: ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health3', timeout=4)"]
+      start_period: 60
     # ${infra.*} 는 인프라가 게시한 사실을 이 앱의 이름에 붙이는 것이다. 이름은 여기가, 값은
     # terraform 이 소유한다 — 그래서 terraform 은 이 앱이 무엇을 읽는지 알 필요가 없다.
     # 해석은 CD 렌더러가 하고, 풀리지 않으면 태스크 정의 등록 전에 죽는다.
