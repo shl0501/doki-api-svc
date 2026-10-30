@@ -24,7 +24,7 @@ related_docs:
   - "../domains/auth-domain.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-07-09"
+updated_at: "2026-10-30"
 review_after: "2027-01-09"
 ---
 # Context
@@ -47,7 +47,7 @@ review_after: "2027-01-09"
 
 - 액세스 토큰: HS256 JWT, `sub=member.id`, `type=access`. `decode_access_token`이 서명·`exp`·`iss`·`type`만 검증하고 DB를 조회하지 않는다. `iss`는 앱 이름이 아니라 `JWT_ISSUER`(기본 `ping`)다. 이 값을 바꾸면 발급된 access 토큰이 전부 거절되고 클라이언트는 리프레시로 다시 받는다(ADR-0026).
 - 리프레시 토큰: `secrets.token_urlsafe(48)` 불투명 문자열. `auth_session`에 **sha256 해시만** 저장하고 원문은 클라이언트에만 있다. TTL은 `JWT_REFRESH_TTL_DAYS`(기본 14일)다.
-- 회전: `rotate_session`이 옛 세션을 삭제하고 새 토큰을 발급한다 → 옛 토큰은 즉시 무효.
+- 회전: `rotate_session`이 옛 세션을 삭제하고 새 토큰을 발급한다 → 옛 토큰은 즉시 무효. 찾기와 삭제는 `DELETE … RETURNING` 한 문장이라 같은 토큰으로 동시에 와도 하나만 성공하고 나머지는 401 이다.
 - `auth_session`은 `/auth/refresh`에서만 접근하며 매 API 요청에서 조회하지 않는다.
 
 # Decision Rationale
