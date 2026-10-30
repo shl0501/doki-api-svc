@@ -365,5 +365,6 @@ primary 상품이 빠진 paid 쇼츠는 fail-closed로 URL을 숨긴다.
 
 `character_clip.access_tier`와 레거시 `character_action.access_tier`가 `paid`이면 특별행동
 entitlement가 없을 때 URL을 숨긴다. 목록은 `locked`, `lock_reason`, `owned`, `credit_price`,
-`asset_ref`를 제공한다. 자동 재생용 `/call-clips`에서는 유료·성인 특별행동을 아예 제외한다.
+`asset_ref`를 제공한다. 자동 재생용 `/call-clips`에서는 유료·성인 특별행동과 private 탭(`access_tier` 와 무관)을 아예 제외한다.
+여자친구 조건은 `/special-clips` 조회·구매에만 걸고 `/call-clips` 자동 묶음에는 걸지 않는다.
 특별행동에는 기간제·환불 상태가 아직 없으며 구매는 영구 권한이다.

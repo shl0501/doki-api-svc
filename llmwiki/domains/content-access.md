@@ -165,5 +165,5 @@ API는 허용되지 않은 회원에게 주소를 주지 않고, 준 주소는 �
 
 `character_clip.audience_rating`과 레거시 `character_action.audience_rating`은 특별행동 영상별
 접근 판정의 정본이다. `ADULT`이면 본인인증을 마친 성인만 URL과 구매 경로를 사용할 수 있다.
-`/call-clips`는 보호 영상을 자동 재생 후보에서 제외하고, `/special-clips`만 잠금 메타데이터를
+`/call-clips`는 보호 영상(유료·성인·private 탭)을 자동 재생 후보에서 제외하고, `/special-clips`만 잠금 메타데이터를
 노출한다. 캐릭터 자체가 `ADULT`이면 더 바깥의 캐릭터 등급 검사도 그대로 적용된다.

@@ -23,6 +23,7 @@ from app.models.media.file_store import FileStore
 from app.models.media.media import Media
 from app.models.media.access_tier import ContentAccessTier
 from app.services import storage
+from app.services.character.action_category import resolve_action_category
 
 #: 립싱크 세그먼트 세트를 가리키는 variant. 값은 manifest.json 의 key 다.
 LIPSYNC_MANIFEST = "lipsync_manifest"
@@ -358,9 +359,15 @@ async def _load_call_clips(
     }
 
     for clip, fs in rows:
-        # 유료·성인 특별행동을 일반 통화 묶음으로 보내면 /special-clips의 잠금을
+        # 유료·성인·private 특별행동을 일반 통화 묶음으로 보내면 /special-clips의 잠금을
         # 우회해 원본 URL을 얻을 수 있다. 보호 자산은 명시적 행동 조회에서만 전달한다.
-        if clip.access_tier == "paid" or clip.audience_rating == "ADULT":
+        # private 는 등급과 무관하게 한 편씩 사는 탭이라(credit-commerce) 분류로도 거른다.
+        # 여자친구 조건은 명시적 조회(/special-clips)에만 걸리고 자동 묶음에는 걸지 않는다.
+        if (
+            clip.access_tier == "paid"
+            or clip.audience_rating == "ADULT"
+            or resolve_action_category(clip.action_category, clip.clip_key) == "private"
+        ):
             continue
         url = storage.media_url(fs.key)
         triggers = [t.value for t in clip.triggers]

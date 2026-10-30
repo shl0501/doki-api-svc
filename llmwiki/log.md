@@ -587,3 +587,8 @@ LLM maintenance session의 연속성 기준이다. 최근 entry만 유지하고 
 
 - 구조 점검 F24 결정을 [raw source](raw/2026-10-29-morning-call-device-platform.md)에 기록하고 [Morning Call Domain](domains/morning-call.md) Invariants 와 [Content Access](domains/content-access.md) Android Switch 절에 반영했다.
 - 워커가 기기마다 기기 플랫폼·계정 성인 확인 국가로 자격을 판정하고, 목록이 `available_on_device` 를 싣는다. 마이그레이션 없음. 운영 배포는 하지 않았다.
+
+## 2026-10-30 — Private Clips Excluded from Call Clips
+
+- 구조 점검 F14 ① 선행 수정. 사용자 결정: 여자친구 조건은 특별행동을 명시적으로 조회·구매할 때(`/special-clips`)만 걸고, 자동 묶음(`/call-clips`)에는 걸지 않는다.
+- 다만 private 탭은 여자친구여도 한 편씩 사는 상품이라 `access_tier` 가 `free` 여도 `/call-clips` 에서 뺀다. [ADR-0014](decisions/ADR-0014-character-clip-asset-placement.md), [Content Access](domains/content-access.md), [Credit Commerce](domains/credit-commerce.md)의 해당 문장을 맞췄다. 마이그레이션 없음. 운영 배포는 하지 않았다.

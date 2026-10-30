@@ -345,6 +345,25 @@ async def test_protected_clip_does_not_leak_through_call_clips(client, db):
     assert response.json()["followup"] == []
 
 
+async def test_private_clip_does_not_leak_through_call_clips_even_if_free(client, db):
+    """private 는 여자친구여도 한 편씩 사는 탭이다. 등급(access_tier)이 free 로 남아 있어도
+    자동 묶음으로 URL 이 나가면 사지 않고 본다. private 가 아닌 무료 특별행동은 그대로 나간다."""
+    cid = await _seed_character(db, cid=92)
+    await _seed_clip(
+        db, cid, "private_pose", play_type="followup", status="live",
+        access_tier="free", audience_rating="ALL", action_category="private",
+    )
+    await _seed_clip(
+        db, cid, "aegyo_bbuing", play_type="followup", status="live",
+        access_tier="free", audience_rating="ALL", action_category="aegyo",
+    )
+
+    response = await client.get(f"/api/v1/characters/{cid}/call-clips?stage=1")
+
+    assert response.status_code == 200
+    assert [c["clip_key"] for c in response.json()["followup"]] == ["aegyo_bbuing"]
+
+
 async def test_call_clips_404_for_unknown_character(client, db):
     assert (await client.get("/api/v1/characters/404/call-clips")).status_code == 404
 
