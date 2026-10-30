@@ -190,6 +190,10 @@ class Settings(BaseSettings):
     call_finalization_poll_seconds: float = Field(default=1.0, gt=0, allow_inf_nan=False)
     chat_svc_turn_timeout_seconds: float = Field(default=45.0, gt=0, allow_inf_nan=False)
 
+    # 내부 서비스(chat·voice, Cloud Map 주소) 호출의 연결 수립 재시도 횟수. 롤링 교체 중 DNS 가
+    # 아직 듣지 않는 태스크·막 사라진 태스크를 가리키는 창(TTL 10s)을 호출자가 덮는다(인프라 ADR v1/003).
+    # 요청이 전송된 뒤의 실패는 재시도하지 않는다 — 멱등성과 무관.
+    internal_http_connect_retries: int = Field(default=2, ge=0)
     # Finite REST lanes share one pool; history cannot spend finalization reserve.
     chat_rest_http_max_connections: int = Field(default=20, ge=1)
     chat_rest_http_max_keepalive_connections: int = Field(default=10, ge=0)

@@ -126,7 +126,15 @@ async def lifespan(app: FastAPI):
     try:
         app.state.capacity_budgets = CapacityBudgets.from_settings(settings)
         install_budgets(app.state.capacity_budgets)
+        # 내부 서비스(chat·voice)는 Cloud Map 주소다 — 롤링 교체 중 DNS 가 가리키는 태스크가 아직 듣지
+        # 않거나 막 사라졌을 수 있다(TTL 10s). 인프라 ADR v1/003 "호출자가 재시도한다"를 여기 한 곳에서
+        # 지킨다: 연결 수립 실패만 재시도하고(요청이 전송된 뒤의 실패는 재시도하지 않아 멱등성과 무관),
+        # 두 공용 풀이 같은 transport 설정을 쓴다.
+        def internal_transport() -> httpx.AsyncHTTPTransport:
+            return httpx.AsyncHTTPTransport(retries=settings.internal_http_connect_retries)
+
         rest_client = httpx.AsyncClient(
+            transport=internal_transport(),
             timeout=settings.chat_svc_timeout_seconds,
             limits=httpx.Limits(max_connections=settings.chat_rest_http_max_connections, max_keepalive_connections=settings.chat_rest_http_max_keepalive_connections),
         )
@@ -149,6 +157,7 @@ async def lifespan(app: FastAPI):
         worker.start()
         if role != "control":
             client = httpx.AsyncClient(
+                transport=internal_transport(),
                 limits=httpx.Limits(
                     max_connections=settings.chat_stream_http_max_connections,
                     max_keepalive_connections=settings.chat_stream_http_max_keepalive_connections,
