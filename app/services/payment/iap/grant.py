@@ -35,10 +35,15 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.credit.payment import PAYMENT_CANCELLED, PAYMENT_PAID, Payment
-from app.services import app_settings
 from app.services.credit import get_balance, grant_credits, revoke_credits
+from app.services.payment.credit_expiry import (
+    CreditGrantUnavailable,
+    PurchaseExpiry,
+    read_purchase_expiry,
+)
 from app.services.payment.iap.catalog import package_for_product
 from app.services.payment.iap.errors import (
+    IapCreditGrantUnavailable,
     IapPurchaseOwnedByOther,
     IapPurchaseRevoked,
     IapUnknownProduct,
@@ -145,6 +150,17 @@ async def grant_store_purchase(
         )
         raise IapUnknownProduct("판매하지 않는 상품입니다.")
 
+    if purchase.provider == PROVIDER_APPLE:
+        # App Review 3.1.1: Apple 인앱으로 구매한 크레딧은 만료시키지 않는다.
+        # 구매 패키지에 포함된 bonus도 같은 거래로 얻은 크레딧이다.
+        expiry = PurchaseExpiry(bonus_days=0, paid_months=0)
+    else:
+        try:
+            expiry = await read_purchase_expiry(db)
+        except CreditGrantUnavailable as exc:
+            # 지급 행을 남기지 않는다. 소비되지 않은 구매는 설정이 돌아온 뒤 재전송으로 지급된다.
+            raise IapCreditGrantUnavailable(exc.message) from exc
+
     quantity = max(1, int(purchase.quantity or 1))
     paid = int(package.paid_credit or 0) * quantity
     bonus = int(package.bonus_credit or 0) * quantity
@@ -183,16 +199,8 @@ async def grant_store_purchase(
         member_id=member_id,
         paid=paid,
         bonus=bonus,
-        # App Review 3.1.1: Apple 인앱으로 구매한 크레딧은 만료시키지 않는다.
-        # 구매 패키지에 포함된 bonus도 같은 거래로 얻은 크레딧이다.
-        bonus_expire_days=(
-            0 if purchase.provider == PROVIDER_APPLE
-            else await app_settings.read_in_transaction(db, app_settings.CREDIT_BONUS_EXPIRE_DAYS)
-        ),
-        paid_expire_months=(
-            0 if purchase.provider == PROVIDER_APPLE
-            else await app_settings.read_in_transaction(db, app_settings.CREDIT_PAID_EXPIRE_MONTHS)
-        ),
+        bonus_expire_days=expiry.bonus_days,
+        paid_expire_months=expiry.paid_months,
         reason=f"인앱 결제 적립: {payment.goods_name}",
         reference_type="payment",
         reference_id=payment.id,

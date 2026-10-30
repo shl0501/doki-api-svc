@@ -257,3 +257,43 @@ async def test_self_cancel_goes_to_support(client, db, stub, fake_paypal):
     )
     assert response.status_code == 409
     assert response.json()["detail"]["code"] == "REFUND_VIA_SUPPORT"
+
+
+# ── 만료 설정을 못 읽으면 결제를 열지 않는다 (2026-10-30 F01 ⑨) ─────────
+
+
+async def test_prepare_refuses_paypal_order_when_credit_expiry_is_unavailable(
+    client, db, stub, fake_paypal
+):
+    from tests.app_settings_seed import delete_app_setting
+
+    await _seed(db)
+    await delete_app_setting(db, "credit.paid_expire_months")
+
+    response = await _prepare(client, "US")
+
+    assert response.status_code == 503, response.text
+    assert response.json()["detail"]["code"] == "CREDIT_GRANT_UNAVAILABLE"
+    assert fake_paypal.calls == []
+    assert await db.scalar(select(Payment)) is None
+
+
+async def test_complete_refunds_paypal_with_code_when_credit_expiry_vanished(
+    client, db, stub, fake_paypal
+):
+    from tests.app_settings_seed import set_app_setting
+
+    await _seed(db)
+    order_no = (await _prepare(client, "US")).json()["payment_id"]
+    fake_paypal.capture_result = _captured(order_no, "0.99", "USD")
+    await set_app_setting(db, "credit.bonus_expire_days", "-1")
+
+    response = await client.post(f"/api/v1/payments/{order_no}/complete", headers=_auth(1))
+
+    assert response.status_code == 503, response.text
+    assert response.json()["detail"]["code"] == "CREDIT_GRANT_UNAVAILABLE"
+    payment = await db.scalar(select(Payment).where(Payment.order_no == order_no))
+    await db.refresh(payment)
+    assert payment.status == PAYMENT_CANCEL_REQUESTED
+    total, _paid, _free = await get_balance(db, 1)
+    assert total == 0

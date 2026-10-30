@@ -46,6 +46,7 @@ from app.models.credit.payment import (
 )
 from app.services.credit.offers import is_package_on_sale
 from app.services.payment.complete import result_values, settle_from_portone
+from app.services.payment.credit_expiry import read_purchase_expiry
 from app.services.payment.orders import (
     CURRENCY_KRW,
     call_lease_free,
@@ -298,7 +299,7 @@ async def _open_charge(
     credit_package_id: int,
     idempotency_key: str,
 ) -> Payment:
-    """처음 보는 키의 주문을 연다. 판매·카드 확인은 새 결제를 열 때만 한다.
+    """처음 보는 키의 주문을 연다. 판매·만료 설정·카드 확인은 새 결제를 열 때만 한다.
 
     이미 있는 주문의 재요청은 이 확인을 거치지 않는다 — 결제 뒤 판매가 멈췄거나
     카드를 지웠어도 그 결제의 결과는 받아야 한다.
@@ -310,6 +311,8 @@ async def _open_charge(
         raise BillingChargeUnavailable(
             "지금은 구매할 수 없는 상품입니다.", code="OFFER_NOT_AVAILABLE"
         )
+    # 적립할 만료 설정을 못 읽으면 카드를 긁기 전에 거절한다(`CreditGrantUnavailable`).
+    await read_purchase_expiry(db)
     key = await get_billing_key(db, member_id=member_id, billing_key_id=billing_key_id)
     return await create_keyed_order(
         db,

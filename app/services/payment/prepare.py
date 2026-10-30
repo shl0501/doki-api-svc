@@ -36,6 +36,7 @@ from app.models.credit.payment import (
     PAYMENT_READY,
     Payment,
 )
+from app.services.payment.credit_expiry import read_purchase_expiry
 from app.services.payment.orders import (
     call_lease_free,
     claim_call_lease,
@@ -71,7 +72,11 @@ async def create_prepare_order(
     goods_name: str | None,
     provider: str = PROVIDER_PORTONE,
 ) -> Payment:
-    """멱등 키의 PREPARING 주문을 만들거나, 이미 있으면 그 주문을 낸다."""
+    """멱등 키의 PREPARING 주문을 만들거나, 이미 있으면 그 주문을 낸다.
+
+    적립할 만료 설정을 못 읽으면 결제창을 열지 않는다(`CreditGrantUnavailable`).
+    """
+    await read_purchase_expiry(db)
     return await create_keyed_order(
         db,
         member_id=member_id,

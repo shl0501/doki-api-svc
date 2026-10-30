@@ -5,6 +5,7 @@
 """
 
 from app.services.payment.iap.errors import (
+    IapCreditGrantUnavailable,
     IapDisabled,
     IapError,
     IapInvalidPurchase,
@@ -33,6 +34,7 @@ __all__ = [
     "PROVIDER_APPLE",
     "PROVIDER_GOOGLE",
     "GrantResult",
+    "IapCreditGrantUnavailable",
     "IapDisabled",
     "IapError",
     "IapInvalidPurchase",

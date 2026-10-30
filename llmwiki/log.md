@@ -25,6 +25,10 @@ updated_at: "2026-10-30"
 ---
 # LLMWiki Maintenance Log
 
+## 2026-10-30 — Purchase Credit Expiry Settings Missing Fail Closed
+
+- 구조 점검 F01 ⑨·F02 ⑥ 선행 수정을 [Credit Commerce](domains/credit-commerce.md) Credit Expiry Lifecycle 절에 반영했다. 만료 설정 두 행이 없거나 틀리면 결제를 열지 않고(503 `CREDIT_GRANT_UNAVAILABLE`), 연 뒤 사라졌으면 확정 때 보상 취소하고 같은 코드로 답한다(500 으로 새지 않는다). 같은 원인인 구글 인앱 지급도 같은 읽기 함수를 쓴다. 마이그레이션 없음. 운영 배포는 하지 않았다.
+
 ## 2026-10-30 — Overseas Adult Settings Missing Fail Closed
 
 - 구조 점검 F09 ⑧ 선행 수정을 [Content Access](domains/content-access.md) 해외 절에 반영했다. `adult.*` 세 행이 없거나 틀리면 500 대신 그 행에 기대는 판정만 닫는다(차단 나라 → 해외 전체 막음, 차단 주 → 미국 전체 막음, 신고 스위치 → 꺼짐). 마이그레이션 없음. 운영 배포는 하지 않았다.

@@ -68,6 +68,13 @@ class IapPurchaseOwnedByOther(IapError):
     code = "PURCHASE_ALREADY_USED"
 
 
+class IapCreditGrantUnavailable(IapError):
+    """크레딧 만료 설정을 읽지 못해 적립할 수 없다(`payment.credit_expiry`). 구매는 소비하지 않는다."""
+
+    status_code = 503
+    code = "CREDIT_GRANT_UNAVAILABLE"
+
+
 class IapStoreUnavailable(IapError):
     """스토어 API 와 통신하지 못했다. 잠시 뒤 다시 시도하면 된다."""
 

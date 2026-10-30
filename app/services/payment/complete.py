@@ -65,8 +65,8 @@ from app.models.credit.payment import (
     PAYMENT_VIRTUAL_ACCOUNT_ISSUED,
     Payment,
 )
-from app.services import app_settings
 from app.services.credit import grant_credits
+from app.services.payment.credit_expiry import read_purchase_expiry
 from app.services.payment.outbox import (
     enqueue_compensating_cancel,
     enqueue_payment_receipt_email,
@@ -232,18 +232,16 @@ async def confirm_paid(
                 "payment %s paid but member is gone — 수동 환불 필요", payment.order_no
             )
         else:
+            # 담아 둔 값을 거치지 않는다 — 정책을 바꾼 직후의 적립이 옛 만료일로 나가면 안 된다.
+            # 못 읽으면 `CreditGrantUnavailable` 이 아래 보상 취소로 간다(`credit_expiry`).
+            expiry = await read_purchase_expiry(db)
             await grant_credits(
                 db,
                 member_id=payment.member_id,
                 paid=int(payment.granted_paid_credit or 0),
                 bonus=int(payment.granted_bonus_credit or 0),
-                # 담아 둔 값을 거치지 않는다 — 정책을 바꾼 직후의 적립이 옛 만료일로 나가면 안 된다.
-                bonus_expire_days=await app_settings.read_in_transaction(
-                    db, app_settings.CREDIT_BONUS_EXPIRE_DAYS
-                ),
-                paid_expire_months=await app_settings.read_in_transaction(
-                    db, app_settings.CREDIT_PAID_EXPIRE_MONTHS
-                ),
+                bonus_expire_days=expiry.bonus_days,
+                paid_expire_months=expiry.paid_months,
                 reason=f"결제 적립: {payment.goods_name or payment.order_no}",
                 reference_type="payment",
                 reference_id=payment.id,

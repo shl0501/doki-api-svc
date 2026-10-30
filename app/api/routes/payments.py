@@ -69,6 +69,7 @@ from app.services.payment import (
     prepare_payment,
     register_billing_key,
 )
+from app.services.payment.credit_expiry import CreditGrantUnavailable
 from app.services.payment.paypal import (
     PROVIDER_PAYPAL,
     PayPalApiError,
@@ -182,6 +183,11 @@ def require_billing_channel() -> None:
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="정기결제는 아직 준비되지 않았습니다.",
         )
+
+
+def _grant_unavailable(exc: CreditGrantUnavailable) -> HTTPException:
+    """적립할 만료 설정을 못 읽었다. 결제를 열지 않았거나, 이미 결제된 건은 되돌리는 중이다."""
+    return HTTPException(status_code=503, detail={"code": exc.code, "message": exc.message})
 
 
 def _payment_response(payment: Payment) -> PaymentResponse:
@@ -315,6 +321,8 @@ async def billing_charge(
                 select(Member.email).where(Member.id == member_id)
             ),
         )
+    except CreditGrantUnavailable as exc:
+        raise _grant_unavailable(exc)
     except BillingChargeUnavailable as exc:
         if exc.code is None:
             raise HTTPException(status_code=404, detail=str(exc))
@@ -466,6 +474,8 @@ async def prepare(
             currency=region.currency,
             goods_name=goods_name_for(package, overseas=True) if region.is_overseas else None,
         )
+    except CreditGrantUnavailable as exc:
+        raise _grant_unavailable(exc)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     except PaymentPrepareConflict as exc:
@@ -534,6 +544,8 @@ async def _prepare_paypal_direct(
             currency=currency,
             goods_name=goods_name,
         )
+    except CreditGrantUnavailable as exc:
+        raise _grant_unavailable(exc)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     except PaymentPrepareConflict as exc:
@@ -609,6 +621,8 @@ async def complete(
     if owned.provider == PROVIDER_PAYPAL:
         try:
             payment = await complete_paypal_payment(db, paypal, settings, order_id=order_id)
+        except CreditGrantUnavailable as exc:
+            raise _grant_unavailable(exc)
         except PaymentAmountMismatch:
             logger.exception("paypal complete amount mismatch order=%s", order_id)
             raise HTTPException(status_code=400, detail="결제 금액이 올바르지 않습니다.")
@@ -623,6 +637,8 @@ async def complete(
 
     try:
         payment = await complete_payment(db, client, settings, order_id=order_id)
+    except CreditGrantUnavailable as exc:
+        raise _grant_unavailable(exc)
     except PaymentAmountMismatch:
         logger.exception("portone complete amount mismatch order=%s", order_id)
         raise HTTPException(status_code=400, detail="결제 금액이 올바르지 않습니다.")

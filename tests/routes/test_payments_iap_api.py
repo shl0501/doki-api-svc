@@ -760,3 +760,31 @@ async def test_google_already_granted_token_can_be_consumed_after_sales_stop(cli
 
     assert replay.json() == {"status": "already_granted", "credits_granted": 110, "balance": 110}
 
+
+# ── 만료 설정을 못 읽으면 구글 구매를 지급하지 않는다 (2026-10-30 F01 ⑨ 같은 원인) ──
+
+
+@pytest.mark.parametrize(
+    ("key", "bad"), [("credit.paid_expire_months", None), ("credit.bonus_expire_days", "-1")]
+)
+async def test_google_purchase_is_not_granted_when_credit_expiry_is_unavailable(
+    client, db, google, key, bad
+):
+    """적립할 기한을 모르면 지급 행도 크레딧도 남기지 않는다. 앱은 이유가 담긴 503 을 받고,
+    소비되지 않은 구매는 설정이 돌아온 뒤 다시 보내면 지급된다."""
+    from tests.app_settings_seed import delete_app_setting
+
+    await _seed(db)
+    google.purchases[(AND_110, "tok-1")] = _google_purchase(purchase_type=0)
+    body = {"product_id": AND_110, "purchase_token": "tok-1"}
+    if bad is None:
+        await delete_app_setting(db, key)
+    else:
+        await set_app_setting(db, key, bad)
+
+    response = await client.post("/api/v1/payments/iap/google", json=body, headers=_auth(1))
+
+    assert response.status_code == 503, response.text
+    assert response.json()["detail"]["code"] == "CREDIT_GRANT_UNAVAILABLE"
+    assert await db.scalar(select(Payment).where(Payment.provider == PROVIDER_GOOGLE)) is None
+    assert (await get_balance(db, 1))[0] == 0

@@ -48,7 +48,7 @@ related_docs:
   - "../decisions/ADR-0031-store-in-app-purchase.md"
 verification: "corroborated"
 created_at: "2026-09-18"
-updated_at: "2026-10-29"
+updated_at: "2026-10-30"
 review_after: "2027-03-18"
 ---
 # Credit Commerce Domain
@@ -334,7 +334,13 @@ MY 탭 출석(2026-10-21, migration 147, `app/services/credit/attendance.py`). �
 소멸한다. KG이니시스 포인트 충전 입점조건이 "결제 시점부터 1년 이내 사용, 미사용분 소멸"을
 요구하고 충전 화면이 그렇게 고지한다. 기간은 달력으로 센다 — 일수로 세면 윤일을 건너는 해에
 하루 먼저 끝난다. 만료일은 적립하는 순간 lot에 기록하므로 설정을 바꿔도 이미 산 크레딧의
-기한은 달라지지 않는다. migration 103 이전에 팔린 유료 lot은 `expires_at`이 비어 있고
+기한은 달라지지 않는다.
+
+`credit.paid_expire_months`·`credit.bonus_expire_days` 행이 없거나 값이 틀리면 결제로 산
+크레딧을 적립할 수 없으므로 그 일만 닫고 오류 로그를 남긴다(`app/services/payment/credit_expiry.py`).
+결제창 준비·빌링키 결제는 주문을 만들기 전에 503 `CREDIT_GRANT_UNAVAILABLE` 로 거절한다. 주문을
+연 뒤 행이 사라졌으면 확정 때 PG 결제를 보상 취소로 되돌리고 같은 코드로 답한다. 구글 인앱은
+지급 행 없이 같은 코드로 답하고 구매를 소비하지 않는다. Apple 인앱은 만료가 없어 이 행을 읽지 않는다. migration 103 이전에 팔린 유료 lot은 `expires_at`이 비어 있고
 소멸하지 않는다 — 고지하지 않은 유효기간을 사후에 적용하지 않는다.
 
 소비 전 만료 lot을 0으로 만들고 `만료` history/movement를 남긴다. 유료와 무료를 가리지

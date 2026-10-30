@@ -1525,3 +1525,82 @@ async def test_bonus_credit_expiry_follows_the_database_row(client, db, stub):
         expires_at = expires_at.replace(tzinfo=timezone.utc)
     remaining = expires_at - datetime.now(timezone.utc)
     assert timedelta(days=29) < remaining <= timedelta(days=30)
+
+
+# ── 만료 설정을 못 읽으면 결제를 열지 않는다 (2026-10-30 F01 ⑨·F02 ⑥) ─────────
+#
+# 결제로 산 크레딧은 적립하는 순간 `credit.paid_expire_months`·`credit.bonus_expire_days`
+# 로 기한을 박는다. 행이 없거나 값이 틀리면 적립할 수 없으니, 돈이 움직이기 전에 주문을
+# 열지 않는다. 연 뒤에 행이 사라졌으면 결제를 되돌리고 같은 코드로 답한다(500 이 아니다).
+
+BROKEN_EXPIRY = [
+    ("credit.paid_expire_months", None),
+    ("credit.bonus_expire_days", "-1"),
+]
+
+
+async def _break_setting(db, key, bad):
+    from tests.app_settings_seed import delete_app_setting
+
+    if bad is None:
+        await delete_app_setting(db, key)
+    else:
+        await set_app_setting(db, key, bad)
+
+
+def _grant_unavailable(response):
+    assert response.status_code == 503, response.text
+    assert response.json()["detail"]["code"] == "CREDIT_GRANT_UNAVAILABLE"
+
+
+@pytest.mark.parametrize(("key", "bad"), BROKEN_EXPIRY)
+async def test_prepare_refuses_when_credit_expiry_is_unavailable(client, db, stub, key, bad):
+    await _seed(db)
+    await _break_setting(db, key, bad)
+
+    response = await client.post(
+        "/api/v1/payments/prepare", json={"credit_package_id": 1}, headers=_auth(1)
+    )
+
+    _grant_unavailable(response)
+    assert await db.scalar(select(Payment)) is None
+    assert not [c for c in stub.calls if c[0] == "pre_register"]
+
+
+@pytest.mark.parametrize(("key", "bad"), BROKEN_EXPIRY)
+async def test_complete_refunds_with_code_when_credit_expiry_vanished_after_prepare(
+    client, db, stub, key, bad
+):
+    """결제창을 연 뒤 행이 사라졌다. 돈은 되돌리고, 앱은 500 대신 이유가 담긴 503 을 받는다."""
+    await _seed(db, price=3300, paid=300, bonus=30)
+    order_id = await _prepare(client, stub)
+    stub.payments[order_id] = _paid_payload(order_id=order_id, amount=3300)
+    await _break_setting(db, key, bad)
+
+    response = await client.post(f"/api/v1/payments/{order_id}/complete", headers=_auth(1))
+
+    _grant_unavailable(response)
+    payment = await db.scalar(select(Payment).where(Payment.order_no == order_id))
+    await db.refresh(payment)
+    assert payment.status == PAYMENT_CANCEL_REQUESTED
+    event = await db.scalar(
+        select(OutboxEvent).where(OutboxEvent.event_type == PAYMENT_COMPENSATING_CANCEL)
+    )
+    assert event is not None and event.payload["paymentId"] == order_id
+    total, _, _ = await get_balance(db, 1)
+    assert total == 0
+
+
+@pytest.mark.parametrize(("key", "bad"), BROKEN_EXPIRY)
+async def test_billing_charge_refuses_before_charging_when_credit_expiry_is_unavailable(
+    client, db, stub, key, bad
+):
+    await _seed(db, price=3300)
+    key_id = await _register_key(client)
+    await _break_setting(db, key, bad)
+
+    response = await _charge(client, key_id)
+
+    _grant_unavailable(response)
+    assert _billing_pays(stub) == [], "적립할 수 없는데 카드를 긁었다"
+    assert await db.scalar(select(Payment)) is None
