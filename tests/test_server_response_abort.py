@@ -156,7 +156,9 @@ def test_server_entrypoint_keeps_app_host_port_and_auto_defaults(monkeypatch):
         "reload": False, "workers": None, "http": auto_protocol(),
         # uvicorn 자체 기본값과 같다 — 설정으로 뺐을 뿐 동작은 그대로다.
         "proxy_headers": True, "forwarded_allow_ips": "127.0.0.1",
-        "timeout_keep_alive": 5})]
+        "timeout_keep_alive": 5,
+        # 종료 사다리의 첫 칸: 15 < 감독자 20 < 배포 계약 stop_timeout 30
+        "timeout_graceful_shutdown": 15})]
 
 
 def test_server_entrypoint_passes_proxy_settings(monkeypatch):

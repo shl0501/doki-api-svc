@@ -136,8 +136,10 @@ API와 같은 이미지·DB 설정을 쓰되 API 프로세스 안에서 워커�
 ECS API task는 `python -m app.service_processes`로 API와 발송 워커를 별도 자식 프로세스로
 실행한다. 현재 배포 권한으로 관리되는 기존 ECS 서비스에 함께 배치하며 API task당 워커 풀은
 2개 연결, overflow 0이다. API의 기존 DB 풀에 이 수량을 더해 fleet 연결 수를 계산한다.
-어느 자식이든 종료하면 나머지도 종료하여 ECS가 task를 재시작한다. 종료 신호 뒤 20초 안에
-자식을 정리하며 task stop timeout은 30초다. API와 워커는 함께 롤링 배포되고 독립 확장은 불가하다.
+어느 자식이든 종료하면 나머지도 종료하여 ECS가 task를 재시작한다. 종료 사다리는 API uvicorn의
+graceful 상한 15초(`SERVER_GRACEFUL_SHUTDOWN_TIMEOUT_SECONDS`, 열린 SSE 중계를 닫고 클라이언트가
+`Last-Event-ID`로 재개) < 감독자가 자식을 정리하는 20초 < task stop timeout 30초다. API와 워커는 함께 롤링
+배포되고 독립 확장은 불가하다.
 독립 확장이 필요하면 인프라에 전용 ECS 서비스를 추가하고 기존 워커 명령을 사용한다.
 
 개인키의 정본은 deployments 저장소의 환경별 GitHub Secret `FCM_CREDENTIALS_JSON`이다.

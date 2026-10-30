@@ -19,7 +19,8 @@ def main():
                 reload=args.reload, workers=args.workers, http=auto_protocol(),
                 proxy_headers=settings.server_proxy_headers,
                 forwarded_allow_ips=settings.server_forwarded_allow_ips,
-                timeout_keep_alive=settings.server_keep_alive_timeout_seconds)
+                timeout_keep_alive=settings.server_keep_alive_timeout_seconds,
+                timeout_graceful_shutdown=settings.server_graceful_shutdown_timeout_seconds)
 
 
 if __name__ == "__main__":

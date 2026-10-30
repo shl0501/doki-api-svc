@@ -101,6 +101,10 @@ class Settings(BaseSettings):
     server_proxy_headers: bool = True
     server_forwarded_allow_ips: str = "127.0.0.1"
     server_keep_alive_timeout_seconds: int = Field(default=5, ge=1)
+    # 종료 신호 뒤 열린 연결(SSE 중계 포함)을 기다리는 상한. 넘기면 uvicorn 이 연결을 닫고 lifespan
+    # 종료로 넘어간다 — 클라이언트는 `Last-Event-ID` 로 재개한다. 없으면 무한 대기라 SIGKILL 로 끝난다.
+    # 사다리: 이 값 < 감독자 shutdown_seconds(20) < 배포 계약 stop_timeout(30).
+    server_graceful_shutdown_timeout_seconds: int = Field(default=15, ge=1)
     # 필수 약관을 개정할 때 올린다. 클라이언트는 이 값과 회원 동의 버전을 비교한다.
     terms_consent_version: int = 1
 
