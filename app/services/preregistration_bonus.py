@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from datetime import datetime, timezone
 
@@ -23,6 +24,8 @@ from app.models.member.member import Member
 from app.models.system.preregistration import Preregistration
 from app.services import app_settings
 from app.services.credit import grant_credits
+
+logger = logging.getLogger(__name__)
 
 TX_BONUS = "보너스"
 REASON = "앱 사전신청 보너스"
@@ -56,7 +59,8 @@ async def grant_for_verified_phone(
     """본인인증을 마친 회원에게, 그 번호로 한 사전신청이 있으면 보너스를 준다.
 
     돌려주는 값은 이번에 준 크레딧이다. 주지 않았으면 0. 커밋은 부른 쪽이 한다.
-    본인인증 자체를 막지 않도록, 보너스를 줄 수 없는 경우는 전부 0 으로 조용히 끝낸다.
+    본인인증 자체를 막지 않도록, 보너스를 줄 수 없는 경우는 전부 0 으로 끝낸다. 설정 행이
+    없거나 틀려서 못 준 경우만 오류 로그를 남긴다 — 행을 고친 뒤 다시 인증하면 받는다.
     """
     phone = normalize_phone(verified_phone)
     if phone is None:
@@ -64,9 +68,16 @@ async def grant_for_verified_phone(
     status = await db.scalar(select(Member.status).where(Member.id == member_id))
     if status is None or status == "guest":
         return 0
-    amount = await app_settings.read_in_transaction(
-        db, app_settings.PREREGISTER_BONUS_CREDITS
-    )
+    try:
+        amount = await app_settings.read_in_transaction(
+            db, app_settings.PREREGISTER_BONUS_CREDITS
+        )
+    except app_settings.AppSettingError:
+        logger.error(
+            "promo.preregister.bonus_credits is unavailable; preregister bonus skipped member=%s",
+            member_id,
+        )
+        return 0
     if amount <= 0:
         return 0
     # 이 회원이 이미 받았으면 다른 번호의 신청으로 또 받지 못한다.
@@ -98,9 +109,17 @@ async def grant_for_verified_phone(
     if others is not None:
         return 0
 
-    expire_days = await app_settings.read_in_transaction(
-        db, app_settings.CREDIT_BONUS_EXPIRE_DAYS
-    )
+    try:
+        expire_days = await app_settings.read_in_transaction(
+            db, app_settings.CREDIT_BONUS_EXPIRE_DAYS
+        )
+    except app_settings.AppSettingError:
+        # 기한을 지어내 무기한으로 주지 않는다. 로그를 보고 행을 고친다.
+        logger.error(
+            "credit.bonus_expire_days is unavailable; preregister bonus skipped member=%s",
+            member_id,
+        )
+        return 0
     try:
         async with db.begin_nested():
             await grant_credits(

@@ -383,3 +383,39 @@ async def test_verification_works_when_the_bonus_is_switched_off(client, db, stu
     assert body["verified"] is True
     assert body["preregister_bonus_credits"] == 0
     assert await get_balance(db, 7) == (0, 0, 0)
+
+
+@pytest.mark.parametrize(
+    ("key", "bad"),
+    [
+        ("promo.preregister.bonus_credits", None),
+        ("promo.preregister.bonus_credits", "many"),
+        ("credit.bonus_expire_days", None),
+        ("credit.bonus_expire_days", "-1"),
+    ],
+)
+async def test_verification_succeeds_when_a_bonus_setting_is_unavailable(
+    client, db, stub, key, bad
+):
+    """보너스 설정을 못 읽어도 본인인증은 성공하고 저장된다. 보너스만 주지 않는다."""
+    from tests.app_settings_seed import delete_app_setting, set_app_setting
+
+    db.add(Member(id=7, status="active"))
+    await db.flush()
+    # 신청 화면(F12)도 같은 설정을 읽으므로 신청을 먼저 받고 행을 깬다.
+    await _preregister(client, "010-1234-5678")
+    if bad is None:
+        await delete_app_setting(db, key)
+    else:
+        await set_app_setting(db, key, bad)
+
+    body = await _verify(client, 7)
+
+    assert body["verified"] is True
+    assert body["preregister_bonus_credits"] == 0
+    assert await get_balance(db, 7) == (0, 0, 0)
+    identity = await db.scalar(select(MemberIdentity).where(MemberIdentity.member_id == 7))
+    assert identity is not None and identity.verified_at is not None
+    row = await db.scalar(select(Preregistration))
+    assert row.bonus_member_id is None
+    assert row.bonus_granted_at is None
