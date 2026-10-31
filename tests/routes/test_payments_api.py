@@ -1026,7 +1026,7 @@ async def _expire_charge_lease(db):
     from datetime import datetime, timedelta, timezone
 
     payment = await db.scalar(select(Payment).where(Payment.status == PAYMENT_APPROVING))
-    payment.prepare_claim_until = datetime.now(timezone.utc) - timedelta(seconds=1)
+    payment.provider_call_held_until = datetime.now(timezone.utc) - timedelta(seconds=1)
     await db.commit()
     return payment.order_no
 
@@ -1105,54 +1105,6 @@ async def test_billing_charge_retry_after_lease_settles_by_lookup_without_chargi
     assert len(_billing_pays(stub)) == 1
     total, _, _ = await get_balance(db, 1)
     assert total == 330
-
-
-async def _as_if_written_by_previous_release(db):
-    """결제사 호출 칸 이름 바꾸기 1단계 이전 릴리스는 옛 칸(`prepare_*`)에만 적는다."""
-    payment = await db.scalar(select(Payment).where(Payment.status == PAYMENT_APPROVING))
-    payment.provider_call_holder = None
-    payment.provider_call_held_until = None
-    payment.provider_call_attempts = 0
-    await db.commit()
-
-
-async def test_billing_charge_retry_honours_attempt_written_by_previous_release(
-    client, db, stub
-):
-    """배포가 겹치는 동안 옛 릴리스가 건 결제다. 그 시도 기록을 보고 다시 긁지 않고 조회로 정한다."""
-    await _seed(db, price=3300, paid=300, bonus=30)
-    key_id = await _register_key(client)
-    stub.billing_pay_error = PortOneTransportError("timeout")
-    stub.get_payment_error = PortOneTransportError("lookup timeout")
-
-    first = await _charge(client, key_id)
-    assert first.status_code == 502
-
-    await _as_if_written_by_previous_release(db)
-    order_id = await _expire_charge_lease(db)
-    stub.get_payment_error = None
-    stub.billing_pay_error = None
-    stub.payments[order_id] = _paid_payload(order_id=order_id, amount=3300)
-
-    again = await _charge(client, key_id)
-    assert again.status_code == 200, again.text
-    assert again.json()["status"] == PAYMENT_PAID
-    assert len(_billing_pays(stub)) == 1, "옛 릴리스가 건 결제를 또 긁었다"
-
-
-async def test_billing_charge_lease_held_by_previous_release_still_blocks(client, db, stub):
-    await _seed(db, price=3300)
-    key_id = await _register_key(client)
-    stub.billing_pay_error = PortOneTransportError("timeout")
-
-    first = await _charge(client, key_id)
-    assert first.status_code == 502
-
-    await _as_if_written_by_previous_release(db)
-    stub.billing_pay_error = None
-    again = await _charge(client, key_id)
-    assert again.status_code == 409
-    assert len(_billing_pays(stub)) == 1
 
 
 async def test_billing_charge_never_reached_portone_is_closed_failed_after_lease(

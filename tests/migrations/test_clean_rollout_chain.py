@@ -382,7 +382,10 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     # 결제사 호출 칸의 일반 이름(1/4 단계)이 head 를 이어 받는다.
     provider_call = _migration("161_payment_provider_call.py")
     assert provider_call["down_revision"] == trade_party["revision"]
-    assert _heads() == [provider_call["revision"]]
+    # 옛 이름 칸을 지운다(2~4단계를 한 릴리스로, 2026-10-31).
+    provider_call_only = _migration("162_payment_provider_call_only.py")
+    assert provider_call_only["down_revision"] == provider_call["revision"]
+    assert _heads() == [provider_call_only["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

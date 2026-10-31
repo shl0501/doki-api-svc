@@ -97,7 +97,7 @@ async def test_worker_does_not_pre_register_while_the_request_does(db_session_fa
     assert worker_portone.calls == []
     row = await _order(db_session_factory)
     assert row.status == PAYMENT_READY
-    assert row.prepare_claim_token is None
+    assert row.provider_call_holder is None
 
 
 async def test_overlapping_request_with_the_same_key_does_not_call_twice(
@@ -144,7 +144,7 @@ async def test_request_that_lost_its_lease_neither_overwrites_nor_returns_a_wind
     assert len(retry.calls) == 1
     row = await _order(db_session_factory)
     assert row.status == PAYMENT_PREPARE_FAILED
-    assert row.prepare_claim_token is None
+    assert row.provider_call_holder is None
 
 
 async def test_transport_failure_is_retried_by_the_same_key(db_session_factory):
@@ -161,7 +161,7 @@ async def test_transport_failure_is_retried_by_the_same_key(db_session_factory):
         await _prepare(db_session_factory, portone)
     row = await _order(db_session_factory)
     assert row.status == PAYMENT_PREPARING
-    assert row.prepare_claim_token is None
+    assert row.provider_call_holder is None
 
     payment = await _prepare(db_session_factory, portone)
     assert payment.status == PAYMENT_READY
@@ -198,7 +198,7 @@ async def test_worker_expires_abandoned_preparing_order_without_calling(
                 currency="KRW",
                 amount=3300,
                 expires_at=now - timedelta(seconds=1),
-                prepare_claim_until=now + timedelta(seconds=60),
+                provider_call_held_until=now + timedelta(seconds=60),
             )
         )
         await db.commit()

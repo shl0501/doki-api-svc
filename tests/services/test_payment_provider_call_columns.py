@@ -1,8 +1,7 @@
-"""결제사 호출 칸 이름 바꾸기 1단계 — 새 칸(`provider_call_*`)과 옛 칸(`prepare_*`)에 같이 쓴다.
+"""결제사 호출 임대와 시도 기록은 `provider_call_*` 칸에 있다(ADR-0021 Amendment 2026-10-31).
 
-옛 칸 이름의 `prepare_` 는 처음 쓴 곳(포트원 사전등록)의 이름이고, 지금은 PayPal 주문
-생성·빌링키 결제도 같은 칸을 쓴다. 배포가 겹치는 동안 옛 릴리스는 옛 칸만 읽고 쓰므로
-이번 단계는 두 칸에 같은 값을 쓰고 판정은 옛 칸으로 한다(ADR-0021 Amendment 2026-10-31).
+임대는 호출 동안만 잡히고 결과를 적을 때 풀린다. 남이 잡은 임대는 같은 키 재요청도
+worker 도 넘지 않는다.
 """
 
 from datetime import datetime, timedelta, timezone
@@ -40,9 +39,9 @@ class SeeingPortOne:
         async with self.factory() as db:
             row = await db.scalar(select(Payment).where(Payment.idempotency_key == KEY))
             self.during = {
-                "holder": (row.provider_call_holder, row.prepare_claim_token),
-                "held_until": (row.provider_call_held_until, row.prepare_claim_until),
-                "attempts": (row.provider_call_attempts, row.prepare_attempt_count),
+                "holder": row.provider_call_holder,
+                "held_until": row.provider_call_held_until,
+                "attempts": row.provider_call_attempts,
             }
         if self.error is not None:
             raise self.error
@@ -69,26 +68,24 @@ async def _order(factory):
         return await db.scalar(select(Payment).where(Payment.idempotency_key == KEY))
 
 
-async def test_lease_is_written_to_both_column_names(db_session_factory):
+async def test_lease_is_held_during_the_call_and_released_after(db_session_factory):
     await _seed(db_session_factory)
     portone = SeeingPortOne(db_session_factory)
 
     payment = await _prepare(db_session_factory, portone)
 
     assert payment.status == PAYMENT_READY
-    holder_new, holder_old = portone.during["holder"]
-    assert holder_new is not None and holder_new == holder_old
-    until_new, until_old = portone.during["held_until"]
-    assert until_new is not None and until_new == until_old
-    assert portone.during["attempts"] == (1, 1)
+    assert portone.during["holder"] is not None
+    assert portone.during["held_until"] is not None
+    assert portone.during["attempts"] == 1
 
     row = await _order(db_session_factory)
-    assert (row.provider_call_holder, row.prepare_claim_token) == (None, None)
-    assert (row.provider_call_held_until, row.prepare_claim_until) == (None, None)
-    assert (row.provider_call_attempts, row.prepare_attempt_count) == (1, 1)
+    assert row.provider_call_holder is None
+    assert row.provider_call_held_until is None
+    assert row.provider_call_attempts == 1
 
 
-async def test_failed_call_error_is_written_to_both_column_names(db_session_factory):
+async def test_failed_call_error_is_recorded(db_session_factory):
     await _seed(db_session_factory)
     portone = SeeingPortOne(
         db_session_factory,
@@ -101,11 +98,11 @@ async def test_failed_call_error_is_written_to_both_column_names(db_session_fact
     row = await _order(db_session_factory)
     assert row.status == PAYMENT_PREPARE_FAILED
     assert row.provider_call_last_error == "INVALID_REQUEST"
-    assert row.prepare_last_error_code == "INVALID_REQUEST"
+    assert row.provider_call_holder is None
 
 
-async def test_lease_held_by_the_previous_release_still_blocks(db_session_factory):
-    """옛 릴리스가 옛 칸에만 적은 임대도 살아 있는 임대다 — 같은 키 재요청도 worker 도 손대지 않는다."""
+async def test_lease_held_by_another_request_blocks(db_session_factory):
+    """다른 요청이 잡은 임대는 살아 있는 동안 같은 키 재요청도 worker 도 손대지 않는다."""
     await _seed(db_session_factory)
     now = datetime.now(timezone.utc)
     async with db_session_factory() as db:
@@ -113,15 +110,15 @@ async def test_lease_held_by_the_previous_release_still_blocks(db_session_factor
             Payment(
                 party_id=1,
                 credit_package_id=1,
-                order_no="dk_old_release",
+                order_no="dk_in_call",
                 idempotency_key=KEY,
                 provider="portone",
                 status=PAYMENT_PREPARING,
                 currency="KRW",
                 amount=3300,
                 expires_at=now - timedelta(seconds=1),
-                prepare_attempt_count=1,
-                prepare_claim_until=now + timedelta(seconds=60),
+                provider_call_attempts=1,
+                provider_call_held_until=now + timedelta(seconds=60),
             )
         )
         await db.commit()
@@ -132,7 +129,7 @@ async def test_lease_held_by_the_previous_release_still_blocks(db_session_factor
     worker = PaymentWorker(db_session_factory, portone, get_settings(), email_sender=None)
     assert await worker.run_once() is False
 
-    assert portone.during is None, "옛 릴리스가 잡은 주문에 사전등록을 또 걸었다"
+    assert portone.during is None, "남이 잡은 주문에 사전등록을 또 걸었다"
     assert (await _order(db_session_factory)).status == PAYMENT_PREPARING
 
 

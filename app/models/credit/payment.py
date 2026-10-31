@@ -126,15 +126,6 @@ class Payment(Base):
         DateTime(timezone=True)
     )
     provider_call_last_error: Mapped[Optional[str]] = mapped_column(String(64))
-    #: 위 네 칸의 옛 이름(`prepare_` 는 처음 쓴 곳의 이름)이다. 이름 바꾸기 1단계(migration
-    #: 161)라 `orders.transition()` 이 같은 값을 함께 쓰고 판정은 이 칸으로 한다 — 배포가
-    #: 겹치는 동안 옛 릴리스가 이 칸만 읽고 쓴다(ADR-0021 Amendment 2026-10-31).
-    prepare_attempt_count: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=0, server_default="0"
-    )
-    prepare_claim_token: Mapped[Optional[UUID]] = mapped_column(Uuid(as_uuid=True))
-    prepare_claim_until: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
-    prepare_last_error_code: Mapped[Optional[str]] = mapped_column(String(64))
     portone_pre_registered_at: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True)
     )

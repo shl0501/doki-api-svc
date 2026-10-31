@@ -116,7 +116,7 @@ async def test_prepare_overseas_creates_paypal_order(client, db, stub, fake_payp
     payment = await db.scalar(select(Payment).where(Payment.order_no == body["payment_id"]))
     assert payment.provider == "paypal"
     assert payment.status == PAYMENT_READY
-    assert payment.prepare_claim_token is None
+    assert payment.provider_call_holder is None
 
 
 async def test_prepare_in_korea_still_uses_portone(client, db, stub, fake_paypal):

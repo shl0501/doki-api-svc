@@ -25,6 +25,10 @@ updated_at: "2026-10-31"
 ---
 # LLMWiki Maintenance Log
 
+## 2026-10-31 — Payment Provider Call Columns Rename Steps 2-4
+
+- 사용자 결정을 [raw source](raw/2026-10-31-payment-provider-call-rename.md) 「Steps 2-4 In One Release」에 더하고 [ADR-0021](decisions/ADR-0021-portone-payment-integration.md) Amendment 2026-10-31 에 이어 적었다. migration 162 가 새 칸을 옛 칸 값으로 맞추고 `prepare_*` 네 칸을 지우며, 코드는 `provider_call_*` 만 읽고 쓴다. 배포 중 옛 태스크의 결제 조회 실패 창은 받아들였다.
+
 ## 2026-10-31 — Payment Provider Call Columns Rename Step 1
 
 - 사용자 결정을 [raw source](raw/2026-10-31-payment-provider-call-rename.md)에 기록하고 [ADR-0021](decisions/ADR-0021-portone-payment-integration.md) Amendment 2026-10-31 을 썼다. 결제사 호출 칸 `prepare_*` 를 `provider_call_*` 로 네 단계에 걸쳐 바꾸고, 이번 1단계는 migration 161 로 새 칸을 더해 두 칸에 같이 쓰고 옛 칸으로 판정한다.

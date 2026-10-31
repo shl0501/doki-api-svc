@@ -154,7 +154,6 @@ async def transition(
     """
     if not from_statuses:
         raise ValueError("from_statuses must not be empty")
-    values = _with_previous_call_names(values)
     result = await db.execute(
         update(Payment)
         .where(
@@ -194,40 +193,24 @@ async def get_member_order(
 #    UPDATE 로 잡은 요청만 건다. 임대는 호출 제한 시간보다 길다
 #    (`PAYMENT_PROVIDER_CALL_LEASE_SECONDS`).
 # 3. 호출 결과는 `transition()` 으로 적는다.
-#
-# 칸 이름 바꾸기 1단계(migration 161, ADR-0021 Amendment 2026-10-31): 배포가 겹치는 동안
-# 옛 릴리스는 옛 이름 칸(`prepare_*`)만 읽고 쓴다. 그래서 쓰기는 `transition()` 이 두
-# 이름에 같은 값을 넣고, 다른 요청이 남긴 값을 보는 판정(아래 `call_*` 조건·시도 횟수
-# 올리기)은 옛 칸으로 한다. 2단계는 판정을 새 칸으로 옮기고, 3단계는 옛 칸을 놓는다.
-
-#: 새 이름 → 옛 이름. `transition()` 이 새 이름으로 받은 값을 옛 칸에도 쓴다.
-_PREVIOUS_CALL_NAMES = {
-    "provider_call_holder": "prepare_claim_token",
-    "provider_call_held_until": "prepare_claim_until",
-    "provider_call_attempts": "prepare_attempt_count",
-    "provider_call_last_error": "prepare_last_error_code",
-}
-
-
-def _with_previous_call_names(values: dict[str, Any]) -> dict[str, Any]:
-    return values | {
-        old: values[new] for new, old in _PREVIOUS_CALL_NAMES.items() if new in values
-    }
 
 
 def call_lease_free(now: datetime) -> ColumnElement[bool]:
     """아무도 외부 호출 임대를 잡고 있지 않다(없거나 끝났다)."""
-    return or_(Payment.prepare_claim_until.is_(None), Payment.prepare_claim_until <= now)
+    return or_(
+        Payment.provider_call_held_until.is_(None),
+        Payment.provider_call_held_until <= now,
+    )
 
 
 def call_lease_held_by(token: UUID) -> ColumnElement[bool]:
     """외부 호출 임대가 아직 `token` 의 것이다."""
-    return Payment.prepare_claim_token == token
+    return Payment.provider_call_holder == token
 
 
 def call_attempted() -> ColumnElement[bool]:
     """외부 호출 임대를 한 번이라도 잡았다."""
-    return Payment.prepare_attempt_count > 0
+    return Payment.provider_call_attempts > 0
 
 
 async def find_keyed_order(
@@ -289,8 +272,7 @@ async def claim_call_lease(
         provider_call_holder=uuid4(),
         provider_call_held_until=now
         + timedelta(seconds=get_settings().payment_provider_call_lease_seconds),
-        # 옛 릴리스가 올린 횟수도 세도록 옛 칸에서 센다(1단계).
-        provider_call_attempts=Payment.prepare_attempt_count + 1,
+        provider_call_attempts=Payment.provider_call_attempts + 1,
     )
 
 

@@ -1124,3 +1124,9 @@ ALTER TABLE payment ADD COLUMN provider_call_attempts INTEGER DEFAULT 0 NOT NULL
 ALTER TABLE payment ADD COLUMN provider_call_holder UUID;
 ALTER TABLE payment ADD COLUMN provider_call_held_until TIMESTAMPTZ;
 ALTER TABLE payment ADD COLUMN provider_call_last_error VARCHAR(64);
+
+-- Payment provider-call columns, steps 2-4 in one release (migration 162).
+ALTER TABLE payment DROP COLUMN prepare_attempt_count;
+ALTER TABLE payment DROP COLUMN prepare_claim_token;
+ALTER TABLE payment DROP COLUMN prepare_claim_until;
+ALTER TABLE payment DROP COLUMN prepare_last_error_code;
