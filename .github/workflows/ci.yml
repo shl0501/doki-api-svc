@@ -51,7 +51,7 @@ jobs:
             if [ "$tree_main" != "$tree_head" ]; then
               echo "PR #$number 머리 $head 와 트리가 다르다(main 이 앞서갔다) — test 를 돈다."
             else
-              run=$(gh run list --commit "$head" --workflow ci --status success --json databaseId --jq '.[0].databaseId // empty')
+              run=$(gh run list --repo "$REPO" --commit "$head" --workflow ci --status success --json databaseId --jq '.[0].databaseId // empty')
               if [ -z "$run" ]; then
                 echo "PR #$number 머리 $head 와 트리는 같지만 성공한 ci 실행이 없다 — test 를 돈다."
               else
@@ -114,7 +114,10 @@ jobs:
 
   publish:
     # test 가 성공했거나, 같은 트리를 PR 에서 이미 검증해 test 를 건너뛴 경우.
+    # `!cancelled()` 가 없으면 reuse 가 실패했을 때 test 가 성공해도 배포가 건너뛰어진다 —
+    # reuse 는 시간을 아끼는 장치일 뿐이라 그 실패가 배포를 막으면 안 된다.
     if: >-
+      !cancelled() &&
       github.event_name == 'push' &&
       (needs.test.result == 'success' ||
        (needs.test.result == 'skipped' && needs.reuse.outputs.tested == 'true'))
