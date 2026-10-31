@@ -1,4 +1,4 @@
-"""Google Play 구매 조회(`purchases.products.get`)와 RTDN(Pub/Sub push) 해석.
+"""Google Play 구매 조회(`purchases.products.get`)·주문 조회(`orders.get`)와 RTDN(Pub/Sub push) 해석.
 
 앱이 준 구매 토큰을 믿지 않고 Play Developer API 로 **직접 묻는다**(포트원 결제와 같은
 원칙). 서비스 계정 키로 OAuth 토큰을 받는 데만 google-auth 를 쓰고, API 호출은 httpx 다.
@@ -9,6 +9,13 @@
 소비하면 응답이 유실됐을 때 앱은 "끝나지 않은 구매"를 다시 보낼 근거를 잃는다. 소비하면
 확인도 함께 된다. 3일 안에 확인되지 않은 구매는 구글이 자동 환불한다 — 그래서 앱은
 미완료 구매를 실행할 때마다 다시 보내야 한다(우리 쪽은 멱등이라 안전하다).
+
+## 금액은 주문 조회로 받는다
+
+`purchases.products.get` 에는 가격이 없다. 구매 응답의 `orderId` 로 `orders.get` 을 불러
+`total`(할인·세금 반영 뒤 구매자가 낸 금액)을 `payment.amount`·`currency` 로 적는다.
+주문 조회가 실패해도 지급은 막지 않는다 — 금액은 기록이고, 구매 검증은 이미 끝났다.
+그 경우 금액을 비워 두고 error 로그를 남긴다.
 """
 
 from __future__ import annotations
@@ -21,7 +28,8 @@ import json
 import logging
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from decimal import Decimal
 from typing import Any
 from urllib.parse import quote
 
@@ -126,12 +134,10 @@ class GooglePlayClient:
         self._http = http
         self._timeout = timeout_seconds
 
-    async def get_product_purchase(self, product_id: str, purchase_token: str) -> dict[str, Any]:
-        url = (
-            f"{API_BASE}/applications/{quote(self.package_name, safe='')}"
-            f"/purchases/products/{quote(product_id, safe='')}"
-            f"/tokens/{quote(purchase_token, safe='')}"
-        )
+    def _app_url(self, path: str) -> str:
+        return f"{API_BASE}/applications/{quote(self.package_name, safe='')}{path}"
+
+    async def _get(self, url: str) -> httpx.Response:
         headers = {"Authorization": f"Bearer {await self._token_source.token()}"}
         try:
             if self._http is not None:
@@ -141,9 +147,6 @@ class GooglePlayClient:
                     response = await http.get(url, headers=headers)
         except httpx.HTTPError as exc:
             raise IapStoreUnavailable("구글 결제 서버와 통신하지 못했습니다.") from exc
-
-        if response.status_code in (400, 404, 410):
-            raise IapInvalidPurchase("구글 결제 정보를 확인하지 못했습니다.")
         if response.status_code in (401, 403):
             # 서비스 계정 권한(Play Console > 사용자 및 권한) 문제다. 사용자 잘못이 아니다.
             logger.error(
@@ -152,15 +155,64 @@ class GooglePlayClient:
                 response.text[:500],
             )
             raise IapStoreUnavailable("구글 결제 서버와 통신하지 못했습니다.")
-        if response.status_code >= 400:
-            raise IapStoreUnavailable("구글 결제 서버와 통신하지 못했습니다.")
-        try:
-            body = response.json()
-        except ValueError as exc:
-            raise IapStoreUnavailable("구글 결제 서버의 응답을 읽지 못했습니다.") from exc
-        if not isinstance(body, dict):
-            raise IapStoreUnavailable("구글 결제 서버의 응답을 읽지 못했습니다.")
-        return body
+        return response
+
+    async def get_product_purchase(self, product_id: str, purchase_token: str) -> dict[str, Any]:
+        response = await self._get(
+            self._app_url(
+                f"/purchases/products/{quote(product_id, safe='')}"
+                f"/tokens/{quote(purchase_token, safe='')}"
+            )
+        )
+        if response.status_code in (400, 404, 410):
+            raise IapInvalidPurchase("구글 결제 정보를 확인하지 못했습니다.")
+        return _json_body(response)
+
+    async def get_order(self, order_id: str) -> dict[str, Any]:
+        """`orders.get`. 구매 조회가 통과한 뒤에 부르므로 어떤 실패든 통신 실패로 본다."""
+        return _json_body(await self._get(self._app_url(f"/orders/{quote(order_id, safe='')}")))
+
+
+def _json_body(response: httpx.Response) -> dict[str, Any]:
+    if response.status_code >= 400:
+        raise IapStoreUnavailable("구글 결제 서버와 통신하지 못했습니다.")
+    try:
+        body = response.json()
+    except ValueError as exc:
+        raise IapStoreUnavailable("구글 결제 서버의 응답을 읽지 못했습니다.") from exc
+    if not isinstance(body, dict):
+        raise IapStoreUnavailable("구글 결제 서버의 응답을 읽지 못했습니다.")
+    return body
+
+
+def price_from_order(order: dict[str, Any] | None) -> tuple[str | None, Decimal | None]:
+    """주문의 `total`(google.type.Money: `currencyCode`·`units`·`nanos`) → (통화, 금액)."""
+    total = (order or {}).get("total")
+    if not isinstance(total, dict) or not total.get("currencyCode"):
+        return None, None
+    nanos = Decimal(int(total.get("nanos") or 0)) / Decimal(10**9)
+    return str(total["currencyCode"]), Decimal(str(total.get("units") or 0)) + nanos
+
+
+def purchase_with_order(purchase: StorePurchase, order: dict[str, Any]) -> StorePurchase:
+    """`orders.get` 응답으로 금액·통화를 채우고 원문을 `raw["order"]` 에 남긴다."""
+    currency, amount = price_from_order(order)
+    return replace(purchase, currency=currency, amount=amount, raw={**purchase.raw, "order": order})
+
+
+async def attach_order(client: GooglePlayClient, purchase: StorePurchase) -> StorePurchase:
+    """주문을 조회해 붙인다. 실패하면 금액 없이 그대로 돌려준다(지급은 막지 않는다)."""
+    if not purchase.order_id:
+        logger.error("google play purchase has no orderId token=%s", purchase.transaction_key)
+        return purchase
+    try:
+        order = await client.get_order(purchase.order_id)
+    except IapError:
+        logger.error(
+            "google play order lookup failed; amount left empty order=%s", purchase.order_id
+        )
+        return purchase
+    return purchase_with_order(purchase, order)
 
 
 def purchase_from_response(

@@ -35,6 +35,7 @@ from app.services.payment.iap.errors import (
 from app.services.payment.iap.google import (
     GooglePlayClient,
     account_id_for,
+    attach_order,
     purchase_from_response,
     remember_rejection,
     remembered_rejection,
@@ -149,4 +150,5 @@ async def accept_google_purchase(
     except IapError as exc:
         remember_rejection(token_key, exc)
         raise
+    purchase = await attach_order(client, purchase)
     return await _accept(db, member_id=member_id, purchase=purchase)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+from decimal import Decimal
 
 import httpx
 import pytest
@@ -14,7 +15,11 @@ from app.services.payment.iap.errors import (
     IapNotConfigured,
     IapStoreUnavailable,
 )
-from app.services.payment.iap.google import GooglePlayClient, load_service_account_info
+from app.services.payment.iap.google import (
+    GooglePlayClient,
+    load_service_account_info,
+    price_from_order,
+)
 
 
 class StaticToken:
@@ -97,3 +102,39 @@ def test_iap_products_setting_parses_and_rejects_ambiguous_mappings():
     ):
         with pytest.raises(ValueError):
             parse(bad)
+
+
+async def test_get_order_calls_the_orders_api():
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["url"] = str(request.url)
+        return httpx.Response(200, json={"orderId": "GPA.1", "total": {"currencyCode": "KRW"}})
+
+    body = await _client(handler).get_order("GPA.1")
+
+    assert body["orderId"] == "GPA.1"
+    assert seen["url"] == (
+        "https://androidpublisher.googleapis.com/androidpublisher/v3/applications/"
+        "com.dokilabs.android/orders/GPA.1"
+    )
+
+
+@pytest.mark.parametrize("status", [403, 404, 500])
+async def test_order_lookup_failures_are_store_unavailable(status):
+    client = _client(lambda request: httpx.Response(status, text="nope"))
+    with pytest.raises(IapStoreUnavailable):
+        await client.get_order("GPA.1")
+
+
+@pytest.mark.parametrize(
+    ("total", "expected"),
+    [
+        ({"currencyCode": "KRW", "units": "50000"}, ("KRW", Decimal("50000"))),
+        ({"currencyCode": "INR", "units": "19", "nanos": 900000000}, ("INR", Decimal("19.9"))),
+        ({"currencyCode": "USD", "nanos": 990000000}, ("USD", Decimal("0.99"))),
+        (None, (None, None)),
+    ],
+)
+def test_price_from_order_reads_the_money_total(total, expected):
+    assert price_from_order({"total": total} if total else {}) == expected

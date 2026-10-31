@@ -26,9 +26,14 @@ from app.services.auth import create_access_token
 from app.services.credit import get_balance, spend_credits
 from app.services.member.delete import delete_me
 from app.services.payment.iap.apple import AppleNotification, AppleTransaction, account_token_for
-from app.services.payment.iap.errors import IapInvalidPurchase
+from app.services.payment.iap.errors import IapInvalidPurchase, IapStoreUnavailable
 from app.services.payment.iap.google import forget_rejections
-from app.services.payment.iap.grant import PROVIDER_APPLE, PROVIDER_GOOGLE, StorePurchase
+from app.services.payment.iap.grant import (
+    PROVIDER_APPLE,
+    PROVIDER_GOOGLE,
+    StorePurchase,
+    google_token_key,
+)
 from tests.app_settings_seed import set_app_setting
 
 IOS_110 = "com.dokilabs.credits.110"
@@ -94,6 +99,7 @@ class FakeAppleVerifier:
 class FakeGooglePlay:
     def __init__(self) -> None:
         self.purchases: dict[tuple[str, str], dict] = {}
+        self.orders: dict[str, dict] = {}
         self.calls: list[tuple[str, str]] = []
 
     async def get_product_purchase(self, product_id: str, token: str) -> dict:
@@ -101,6 +107,11 @@ class FakeGooglePlay:
         if (product_id, token) not in self.purchases:
             raise IapInvalidPurchase("unknown token")
         return self.purchases[(product_id, token)]
+
+    async def get_order(self, order_id: str) -> dict:
+        if order_id not in self.orders:
+            raise IapStoreUnavailable("order lookup failed")
+        return self.orders[order_id]
 
 
 @pytest.fixture(autouse=True)
@@ -489,9 +500,17 @@ def _google_purchase(state=0, *, purchase_type=None, order_id="GPA.1111-2222-333
     return body
 
 
+def _google_order(currency="INR", units="19", nanos=None):
+    total = {"currencyCode": currency, "units": units}
+    if nanos is not None:
+        total["nanos"] = nanos
+    return {"orderId": "GPA.1111-2222-3333-44444", "state": "PROCESSED", "total": total}
+
+
 async def test_google_purchase_grants_once(client, db, google):
     await _seed(db)
     google.purchases[(AND_110, "tok-1")] = _google_purchase(purchase_type=0)
+    google.orders["GPA.1111-2222-3333-44444"] = _google_order(units="19", nanos=500000000)
     body = {"product_id": AND_110, "purchase_token": "tok-1"}
 
     first = await client.post("/api/v1/payments/iap/google", json=body, headers=_auth(1))
@@ -504,8 +523,25 @@ async def test_google_purchase_grants_once(client, db, google):
     payment = payments[0]
     assert payment.store_environment == "Test"
     assert payment.store_order_id == "GPA.1111-2222-3333-44444"
-    assert payment.amount is None and payment.currency is None  # 구글은 금액을 주지 않는다
-    assert json.loads(payment.raw_response)["purchaseToken"] == "tok-1"
+    assert payment.currency == "INR" and payment.amount == Decimal("19.50")  # 주문 조회의 total
+    raw = json.loads(payment.raw_response)
+    assert raw["purchaseToken"] == "tok-1"
+    assert raw["order"]["state"] == "PROCESSED"
+
+
+async def test_google_purchase_is_granted_without_amount_when_order_lookup_fails(
+    client, db, google
+):
+    await _seed(db)
+    google.purchases[(AND_110, "tok-1")] = _google_purchase()  # orders 에 없음 → 조회 실패
+    body = {"product_id": AND_110, "purchase_token": "tok-1"}
+
+    response = await client.post("/api/v1/payments/iap/google", json=body, headers=_auth(1))
+
+    assert response.json() == {"status": "granted", "credits_granted": 110, "balance": 110}
+    payment = await _payment(db, PROVIDER_GOOGLE, google_token_key("tok-1"))
+    assert payment.amount is None and payment.currency is None
+    assert "order" not in json.loads(payment.raw_response)
 
 
 async def test_google_pending_and_cancelled_purchases_are_not_granted(client, db, google):

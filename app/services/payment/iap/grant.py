@@ -11,8 +11,9 @@
   결제의 환불은 스토어만 할 수 있다.
 - 멱등 키는 `(provider, provider_payment_id)` 유일 제약이다. 애플은 `transactionId`,
   구글은 `purchaseToken` 의 SHA-256(토큰은 길이 상한이 문서화돼 있지 않다).
-- 금액·통화는 스토어가 알려 줄 때만 적는다. 애플은 `price`(밀리 단위)·`currency` 를 주고,
-  구글 `purchases.products.get` 은 주지 않는다 — 비워 둔다. 지어내지 않는다.
+- 금액·통화는 스토어가 알려 준 값만 적는다. 애플은 거래에 `price`(밀리 단위)·`currency` 를
+  싣고, 구글은 구매 조회에 없어 주문 조회(`orders.get`)의 `total` 을 쓴다(`google.py`).
+  조회하지 못하면 비워 둔다. 지어내지 않는다.
 
 ## 동시에 두 번 오면
 
