@@ -257,6 +257,43 @@ HOME_NEW_CHARACTER_IDS = AppSetting(
     description="홈 캐릭터 소개에서 NEW 딱지를 달 캐릭터 id(쉼표 구분). 비우면 딱지 없음",
 )
 
+# ---- 테스터 먼저 보기(2026-11-02, 마이그레이션 163). 공개 스위치가 꺼져 있어도 이 회원들에게는
+# `GET /app/config` 가 그 스위치를 "true" 로 내준다(`TESTER_FLAGS`). 다 켜면 목록은 의미가 없다.
+ANDROID_HOME_MEMBER_IDS = AppSetting(
+    "android.home_member_ids",
+    _id_set,
+    is_public=False,
+    description="android.home_enabled 가 꺼져 있어도 홈을 먼저 보여 줄 테스터 회원 id(쉼표 구분)",
+)
+
+# ---- 안드로이드 쇼츠 개편(2026-11-02, 마이그레이션 163). 앱이 읽는다.
+ANDROID_SHORTS_V2_ENABLED = AppSetting(
+    "android.shorts_v2_enabled",
+    _flag,
+    is_public=True,
+    description="안드로이드 쇼츠 목록·재생 개편 화면을 연다. false 면 지금 쇼츠 화면",
+)
+ANDROID_SHORTS_V2_MEMBER_IDS = AppSetting(
+    "android.shorts_v2_member_ids",
+    _id_set,
+    is_public=False,
+    description="android.shorts_v2_enabled 가 꺼져 있어도 새 쇼츠 화면을 먼저 보여 줄 테스터 회원 id(쉼표 구분)",
+)
+
+# ---- 앱 쇼츠 피드 순서(2026-11-02, 마이그레이션 163). `services.shorts.feed_rank`.
+SHORTS_FEED_UNSEEN_FIRST = AppSetting(
+    "shorts.feed_unseen_first",
+    _flag,
+    is_public=False,
+    description="앱 전체 쇼츠 피드를 안 본 편 먼저(캐릭터 번갈아·최신순), 본 편은 맨 아래로. false 면 최신순",
+)
+
+#: 공개 스위치 → 그 스위치를 먼저 켜 줄 테스터 목록.
+TESTER_FLAGS = {
+    ANDROID_HOME_ENABLED.key: ANDROID_HOME_MEMBER_IDS,
+    ANDROID_SHORTS_V2_ENABLED.key: ANDROID_SHORTS_V2_MEMBER_IDS,
+}
+
 # ---- MY 탭 출석 보상(2026-10-21, 마이그레이션 147). `services.credit.attendance`.
 ATTENDANCE_ENABLED = AppSetting(
     "promo.attendance.enabled",
@@ -669,6 +706,10 @@ ALL_SETTINGS: tuple[AppSetting, ...] = (
     ANDROID_IDENTITY_VERIFICATION,
     ANDROID_HOME_ENABLED,
     HOME_NEW_CHARACTER_IDS,
+    ANDROID_HOME_MEMBER_IDS,
+    ANDROID_SHORTS_V2_ENABLED,
+    ANDROID_SHORTS_V2_MEMBER_IDS,
+    SHORTS_FEED_UNSEEN_FIRST,
     ATTENDANCE_ENABLED,
     ATTENDANCE_REWARDS,
     FEEDBACK_ENABLED,

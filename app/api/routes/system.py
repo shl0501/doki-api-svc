@@ -9,10 +9,12 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.deps import get_optional_member_id
 from app.config import get_settings
 from app.db.session import get_db
 from app.models.system.app_config import AppConfig
 from app.models.system.notice import Notice
+from app.services import app_settings
 
 router = APIRouter(prefix="/api/v1", tags=["system"])
 
@@ -60,7 +62,10 @@ async def list_notices(db: AsyncSession = Depends(get_db)) -> NoticeListResponse
 
 
 @router.get("/app/config", response_model=dict[str, str])
-async def read_public_app_config(db: AsyncSession = Depends(get_db)) -> dict[str, str]:
+async def read_public_app_config(
+    db: AsyncSession = Depends(get_db),
+    member_id: int | None = Depends(get_optional_member_id),
+) -> dict[str, str]:
     """앱에 내려주는 운영 설정.
 
     두 곳에서 온다. 사업자 정보·고객센터 메일처럼 배포와 함께 정해지는 값은
@@ -81,4 +86,15 @@ async def read_public_app_config(db: AsyncSession = Depends(get_db)) -> dict[str
     config.update({key: value for key, value in rows})
     if "company_info" in config:
         config["company_info"] = settings.redact_business_address(config["company_info"])
+    if member_id is not None:
+        # 테스터 먼저 보기: 꺼진 스위치도 목록에 든 회원에게는 켜서 준다(`app_settings.TESTER_FLAGS`).
+        # 응답은 no-store 라 다른 사람에게 캐시되지 않는다. 목록 값이 틀려도 설정 전체를 막지 않는다.
+        for key, testers in app_settings.TESTER_FLAGS.items():
+            if config.get(key) == "true":
+                continue
+            try:
+                if member_id in await app_settings.get(db, testers):
+                    config[key] = "true"
+            except (app_settings.AppSettingMissing, app_settings.AppSettingInvalid):
+                continue
     return config

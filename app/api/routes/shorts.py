@@ -1,6 +1,7 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_optional_member_id, get_required_member_id
@@ -18,6 +19,8 @@ from app.services.member import guest_limits
 from app.services.character.profile_photo import profile_photo_urls
 from app.services.client_platform import client_is_web
 from app.services.common.cursor import decode_cursor
+from app.services import app_settings
+from app.services.shorts.feed_rank import is_rank_cursor, ranked_shorts, record_view
 from app.services.shorts.interleave import mix_seed
 from app.services.shorts import (
     get_shorts,
@@ -48,6 +51,14 @@ from app.models.shorts.shorts import Shorts
 router = APIRouter(prefix="/api/v1", tags=["shorts"])
 
 
+async def _unseen_first(db: AsyncSession) -> bool:
+    """피드 순서 스위치. 행이 없거나 값이 틀리면 꺼진 것으로 본다 — 스위치 하나 때문에 쇼츠 목록이 막히면 안 된다."""
+    try:
+        return await app_settings.get(db, app_settings.SHORTS_FEED_UNSEEN_FIRST)
+    except app_settings.AppSettingError:
+        return False
+
+
 @router.get("/shorts", response_model=ShortsListResponse)
 async def list_shorts(
     cursor: str | None = None,
@@ -75,6 +86,19 @@ async def list_shorts(
             db,
             cursor=decoded,
             seed=mix_seed(member_id),
+            limit=limit,
+            excluded_character_ids=blocked,
+            adult=await viewer_lists_adult_items(db),
+        )
+    elif character_id is None and (
+        is_rank_cursor(decoded) or (decoded is None and await _unseen_first(db))
+    ):
+        # 앱 전체 피드: 안 본 편 먼저, 본 편은 맨 아래(`shorts.feed_rank`). 스위치를 끈 뒤에도
+        # 이 순서로 받던 다음 장은 같은 순서로 마저 준다 — 중간에 순서가 갈리면 편이 겹치거나 빠진다.
+        rows, next_cursor = await ranked_shorts(
+            db,
+            member_id=member_id,
+            cursor=decoded,
             limit=limit,
             excluded_character_ids=blocked,
             adult=await viewer_lists_adult_items(db),
@@ -223,3 +247,24 @@ async def unlike(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="쇼츠를 찾을 수 없습니다.")
     await db.commit()
     return LikeResponse(liked=False, like_count=count)
+
+
+@router.post("/shorts/{shorts_id}/view", status_code=status.HTTP_204_NO_CONTENT)
+async def view(
+    shorts_id: int,
+    db: AsyncSession = Depends(get_db),
+    member_id: int = Depends(get_required_member_id),
+):
+    """펼쳐 본 편을 남긴다. 피드 순서(안 본 편 먼저)에만 쓴다 — 볼 권한은 묻지 않는다.
+
+    같은 편을 두 번 보내도 된다. 동시에 두 번 와서 먼저 들어간 행과 부딪히면 그대로 둔다.
+    """
+    try:
+        found = await record_view(db, member_id=member_id, shorts_id=shorts_id)
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        found = True
+    if not found:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="쇼츠를 찾을 수 없습니다.")
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

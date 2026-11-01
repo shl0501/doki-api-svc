@@ -55,6 +55,7 @@ from app.models.credit.payment_webhook import PaymentWebhook
 from app.models.credit.user_credit import UserCredit
 from app.models.shorts.shorts import Shorts
 from app.models.shorts.shorts_like import ShortsLike
+from app.models.shorts.shorts_view import ShortsView
 from app.models.chatting.video_chatting import VideoChatting
 from app.models.character.character_video import CharacterVideo
 from app.models.character.character_video_trigger import CharacterVideoTrigger
@@ -121,6 +122,7 @@ __all__ = [
     "Payment",
     "Shorts",
     "ShortsLike",
+    "ShortsView",
     "Tag",
     "PaymentWebhook",
     "UserCredit",
