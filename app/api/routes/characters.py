@@ -1,7 +1,7 @@
 import logging
 import random
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -54,6 +54,8 @@ from app.services.character import clip as clip_service
 from app.services.character import photo as photo_service
 from app.services.character import get_character_profile, list_characters
 from app.services.character.category import active_categories
+from app.services import app_settings
+from app.services.character.ranking import rank_characters
 from app.services.character.chat_svc import call_languages
 from app.services.character import video as video_service
 from app.services.character.availability import (
@@ -169,27 +171,57 @@ async def list_all_characters(
     limit: Annotated[int, Query(ge=1, le=50)] = 20,
     #: 칩 key(`GET /characters/categories`). 없으면 전체.
     category: Annotated[str | None, Query(max_length=50)] = None,
+    #: 홈 정렬. 없으면 예전 순서(id 오름차순) — 옛 앱·웹은 보내지 않는다.
+    #: `popular` 는 이번 주 순위(`home.ranking_enabled` 가 켜져 있을 때), `new` 는 나중에 들어온 순.
+    sort: Literal["popular", "new"] | None = None,
     db: AsyncSession = Depends(get_db),
     member_id: int | None = Depends(get_optional_member_id),
 ):
     cursor_id = decode_cursor(cursor)["id"] if cursor else None
     content_locale = await resolve_content_locale(db, locale, member_id)
     adult = await viewer_lists_adult_items(db)
-    rows, next_cursor = await list_characters(
-        db,
-        cursor_id=cursor_id,
-        limit=limit,
-        adult=adult,
-        web=await client_lists_all_characters(db),
-        category=category,
+    ranked = sort == "popular" and await _ranking_enabled(db)
+    if ranked:
+        # 순위는 목록 전체를 보고 매기므로 한 장(최대 RANKED_MAX)으로 준다. 커서는 없다.
+        rows, next_cursor = await list_characters(
+            db, cursor_id=None, limit=RANKED_MAX, adult=adult,
+            web=await client_lists_all_characters(db), category=category,
+        )
+        rows = rows[:RANKED_MAX]
+        next_cursor = None
+        rows, ranks = await rank_characters(db, rows)
+    else:
+        rows, next_cursor = await list_characters(
+            db,
+            cursor_id=cursor_id,
+            limit=limit,
+            adult=adult,
+            web=await client_lists_all_characters(db),
+            category=category,
+            newest_first=sort == "new",
+        )
+        ranks = {}
+    cards = await CharacterCard.from_models(
+        db, rows, member_id, locale=content_locale,
+        adult_lock_reason=await adult_lock_reason(db, member_id) if adult else None,
     )
-    return CharacterListResponse(
-        characters=await CharacterCard.from_models(
-            db, rows, member_id, locale=content_locale,
-            adult_lock_reason=await adult_lock_reason(db, member_id) if adult else None,
-        ),
-        next_cursor=next_cursor,
-    )
+    for card in cards:
+        if card.id in ranks:
+            card.rank = ranks[card.id].rank
+            card.rank_change = ranks[card.id].change
+    return CharacterListResponse(characters=cards, next_cursor=next_cursor)
+
+
+#: 순위 목록 한 장의 최대 캐릭터 수.
+RANKED_MAX = 50
+
+
+async def _ranking_enabled(db: AsyncSession) -> bool:
+    """순위 스위치. 행이 없거나 값이 틀리면 꺼짐 — 스위치 하나로 홈 목록이 막히면 안 된다."""
+    try:
+        return await app_settings.get(db, app_settings.HOME_RANKING_ENABLED)
+    except app_settings.AppSettingError:
+        return False
 
 
 @router.get("/characters/{character_id}/call-videos", response_model=CallVideosResponse)

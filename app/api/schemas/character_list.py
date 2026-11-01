@@ -22,6 +22,10 @@ class CharacterCard(BaseModel):
     job: Optional[str] = None
     #: 사진 위 딱지 글자("NEW"). 운영 설정 `home.new_character_ids` 가 정한다.
     badge: Optional[str] = None
+    #: 홈 인기순(`sort=popular`)의 이번 주 순위(1부터). `home.ranking_enabled` 가 꺼져 있으면 비운다.
+    rank: Optional[int] = None
+    #: 지난주 대비 오른 칸 수(내려가면 음수, 그대로면 0). 지난주 통화가 없으면 비운다.
+    rank_change: Optional[int] = None
 
     @classmethod
     def from_model(

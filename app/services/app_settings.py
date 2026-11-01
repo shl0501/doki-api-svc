@@ -288,6 +288,26 @@ SHORTS_FEED_UNSEEN_FIRST = AppSetting(
     description="앱 전체 쇼츠 피드를 안 본 편 먼저(캐릭터 번갈아·최신순), 본 편은 맨 아래로. false 면 최신순",
 )
 
+# ---- 홈 순위·오늘의 만남(2026-11-02, 마이그레이션 165). `services.character.ranking`·`routes.home`.
+HOME_RANKING_ENABLED = AppSetting(
+    "home.ranking_enabled",
+    _flag,
+    is_public=False,
+    description="홈 캐릭터 목록 인기순에 이번 주 순위·변동을 싣는다. false 면 순위 없이 지금 순서",
+)
+HOME_DAILY_MEET_ENABLED = AppSetting(
+    "home.daily_meet_enabled",
+    _flag,
+    is_public=False,
+    description="홈 배너에 '오늘의 만남' 한 장을 끼운다(매일 한 명씩 돌아감). false 면 넣지 않음",
+)
+HOME_DAILY_MEET_IDS = AppSetting(
+    "home.daily_meet_ids",
+    _id_set,
+    is_public=False,
+    description="오늘의 만남으로 돌릴 캐릭터 id(쉼표 구분). 비우면 목록에 오르는 캐릭터 전부",
+)
+
 #: 공개 스위치 → 그 스위치를 먼저 켜 줄 테스터 목록.
 TESTER_FLAGS = {
     ANDROID_HOME_ENABLED.key: ANDROID_HOME_MEMBER_IDS,
@@ -710,6 +730,9 @@ ALL_SETTINGS: tuple[AppSetting, ...] = (
     ANDROID_SHORTS_V2_ENABLED,
     ANDROID_SHORTS_V2_MEMBER_IDS,
     SHORTS_FEED_UNSEEN_FIRST,
+    HOME_RANKING_ENABLED,
+    HOME_DAILY_MEET_ENABLED,
+    HOME_DAILY_MEET_IDS,
     ATTENDANCE_ENABLED,
     ATTENDANCE_REWARDS,
     FEEDBACK_ENABLED,

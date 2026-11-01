@@ -391,7 +391,10 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     # 사진을 쇼츠·게시물에서 내린다(2026-11-02).
     hide_photos = _migration("164_hide_photo_shorts_posts.py")
     assert hide_photos["down_revision"] == shorts_view["revision"]
-    assert _heads() == [hide_photos["revision"]]
+    # 홈 순위·오늘의 만남 스위치(2026-11-02).
+    home_rank = _migration("165_home_rank_switches.py")
+    assert home_rank["down_revision"] == hide_photos["revision"]
+    assert _heads() == [home_rank["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

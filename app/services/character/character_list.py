@@ -36,6 +36,7 @@ async def list_characters(
     adult: bool = False,
     web: bool = False,
     category: str | None = None,
+    newest_first: bool = False,
 ) -> tuple[list[Character], str | None]:
     stmt = select(Character).where(
         await listed_filter(db, web=web), audience_filter(adult=adult)
@@ -57,9 +58,15 @@ async def list_characters(
         ))
     if category:
         stmt = stmt.where(in_category(category))
-    if cursor_id is not None:
-        stmt = stmt.where(Character.id > cursor_id)
-    stmt = stmt.order_by(Character.id).limit(limit + 1)
+    if newest_first:
+        # 홈 '새로 온 순'. 캐릭터에는 등록 시각 칸이 없어 id(나중에 들어온 쪽이 큼)로 줄 세운다.
+        if cursor_id is not None:
+            stmt = stmt.where(Character.id < cursor_id)
+        stmt = stmt.order_by(Character.id.desc()).limit(limit + 1)
+    else:
+        if cursor_id is not None:
+            stmt = stmt.where(Character.id > cursor_id)
+        stmt = stmt.order_by(Character.id).limit(limit + 1)
 
     rows = list(await db.scalars(stmt))
     next_cursor = None
