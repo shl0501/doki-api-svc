@@ -385,10 +385,13 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     # 옛 이름 칸을 지운다(2~4단계를 한 릴리스로, 2026-10-31).
     provider_call_only = _migration("162_payment_provider_call_only.py")
     assert provider_call_only["down_revision"] == provider_call["revision"]
-    # 쇼츠 시청 기록·안 본 편 먼저·테스터 스위치(2026-11-02)가 head 를 이어 받는다.
+    # 쇼츠 시청 기록·안 본 편 먼저·테스터 스위치(2026-11-02).
     shorts_view = _migration("163_shorts_view.py")
     assert shorts_view["down_revision"] == provider_call_only["revision"]
-    assert _heads() == [shorts_view["revision"]]
+    # 사진을 쇼츠·게시물에서 내린다(2026-11-02).
+    hide_photos = _migration("164_hide_photo_shorts_posts.py")
+    assert hide_photos["down_revision"] == shorts_view["revision"]
+    assert _heads() == [hide_photos["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 
