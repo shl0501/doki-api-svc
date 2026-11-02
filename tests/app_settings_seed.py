@@ -29,6 +29,7 @@ TEST_VALUES: dict[str, str] = {
     "home.ranking_enabled": "false",
     "home.daily_meet_enabled": "false",
     "home.daily_meet_ids": "",
+    "ui.copy": "{}",
     "credit.bonus_expire_days": "0",
     "credit.paid_expire_months": "12",
     "payment.self_cancel_days": "7",

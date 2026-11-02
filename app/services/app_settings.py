@@ -308,6 +308,39 @@ HOME_DAILY_MEET_IDS = AppSetting(
     description="오늘의 만남으로 돌릴 캐릭터 id(쉼표 구분). 비우면 목록에 오르는 캐릭터 전부",
 )
 
+# ---- 화면 문구표(2026-11-02, 마이그레이션 166). 앱이 읽는다 — 서버는 모양만 본다.
+UI_COPY_LANGUAGES = frozenset({"ko", "en", "ja", "hi", "es"})
+
+
+def _ui_copy(raw: str) -> dict[str, dict[str, str]]:
+    """{"<앱의 한국어 원문>": {"ko": "...", "en": "...", ...}}.
+
+    열쇠는 앱 코드에 적힌 한국어 문구 그대로다. 앱은 화면 글자를 그릴 때 이 표에 그 원문이 있으면
+    지금 언어의 값을 쓰고, 없으면 앱에 든 번역을 쓴다. 그래서 문구를 바꿔도 심사를 받지 않는다.
+    """
+    value = json.loads(raw)
+    if not isinstance(value, dict):
+        raise ValueError("must be a JSON object")
+    for key, texts in value.items():
+        if not isinstance(key, str) or not key.strip():
+            raise ValueError("keys must be non-empty strings")
+        if not isinstance(texts, dict) or not texts:
+            raise ValueError(f"{key!r} must map languages to text")
+        for language, text in texts.items():
+            if language not in UI_COPY_LANGUAGES:
+                raise ValueError(f"{key!r} has unknown language {language!r}")
+            if not isinstance(text, str) or not text.strip():
+                raise ValueError(f"{key!r} {language} must be non-empty text")
+    return value
+
+
+UI_COPY = AppSetting(
+    "ui.copy",
+    _ui_copy,
+    is_public=True,
+    description='화면 문구 덮어쓰기(JSON). {"<앱의 한국어 원문>": {"ko": "...", "en": "...", "ja": "...", "hi": "...", "es": "..."}}. 비면 앱 문구 그대로',
+)
+
 #: 공개 스위치 → 그 스위치를 먼저 켜 줄 테스터 목록.
 TESTER_FLAGS = {
     ANDROID_HOME_ENABLED.key: ANDROID_HOME_MEMBER_IDS,
@@ -733,6 +766,7 @@ ALL_SETTINGS: tuple[AppSetting, ...] = (
     HOME_RANKING_ENABLED,
     HOME_DAILY_MEET_ENABLED,
     HOME_DAILY_MEET_IDS,
+    UI_COPY,
     ATTENDANCE_ENABLED,
     ATTENDANCE_REWARDS,
     FEEDBACK_ENABLED,

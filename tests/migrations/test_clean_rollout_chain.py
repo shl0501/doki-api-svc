@@ -400,7 +400,10 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     # 정산 재시도 상한 칸(2026-11-02).
     failure_cap = _migration("167_finalization_failure_cap.py")
     assert failure_cap["down_revision"] == captions["revision"]
-    assert _heads() == [failure_cap["revision"]]
+    # 화면 문구표(2026-11-02).
+    ui_copy = _migration("168_ui_copy.py")
+    assert ui_copy["down_revision"] == failure_cap["revision"]
+    assert _heads() == [ui_copy["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 
