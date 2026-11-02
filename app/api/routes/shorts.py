@@ -64,6 +64,8 @@ async def list_shorts(
     cursor: str | None = None,
     limit: Annotated[int, Query(ge=1, le=50)] = 20,
     character_id: int | None = None,
+    #: 칩 key(`GET /characters/categories`). 없으면 전체. 앱 전체 피드에만 쓴다.
+    category: Annotated[str | None, Query(max_length=50)] = None,
     locale: ContentLocale | None = Query(default=None, description="Authored content locale; defaults to the account language"),
     db: AsyncSession = Depends(get_db),
     member_id: int | None = Depends(get_optional_member_id),
@@ -102,6 +104,7 @@ async def list_shorts(
             limit=limit,
             excluded_character_ids=blocked,
             adult=await viewer_lists_adult_items(db),
+            category=category,
         )
     else:
         rows, next_cursor = await get_shorts(
@@ -111,6 +114,7 @@ async def list_shorts(
             excluded_character_ids=blocked,
             character_id=character_id,
             adult=await viewer_lists_adult_items(db),
+            category=category,
         )
     # 앱에서 숨긴 파일의 편은 앱 응답에서 뺀다(웹은 그대로). 같은 파일의 갤러리 글도 함께 빠진다.
     hidden = await app_hidden_media_ids(db, [s.media_id for s in rows])

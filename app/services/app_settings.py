@@ -341,10 +341,25 @@ UI_COPY = AppSetting(
     description='화면 문구 덮어쓰기(JSON). {"<앱의 한국어 원문>": {"ko": "...", "en": "...", "ja": "...", "hi": "...", "es": "..."}}. 비면 앱 문구 그대로',
 )
 
+# ---- 안드로이드 쇼츠 바로 재생(2026-11-03, 마이그레이션 174). 앱이 읽는다.
+ANDROID_SHORTS_PLAY_FIRST = AppSetting(
+    "android.shorts_play_first_enabled",
+    _flag,
+    is_public=True,
+    description="숏츠 탭을 누르면 바로 한 편을 재생하고 목록은 따로 연다. false 면 지금처럼 목록부터",
+)
+ANDROID_SHORTS_PLAY_FIRST_MEMBER_IDS = AppSetting(
+    "android.shorts_play_first_member_ids",
+    _id_set,
+    is_public=False,
+    description="android.shorts_play_first_enabled 가 꺼져 있어도 먼저 보여 줄 테스터 회원 id(쉼표 구분)",
+)
+
 #: 공개 스위치 → 그 스위치를 먼저 켜 줄 테스터 목록.
 TESTER_FLAGS = {
     ANDROID_HOME_ENABLED.key: ANDROID_HOME_MEMBER_IDS,
     ANDROID_SHORTS_V2_ENABLED.key: ANDROID_SHORTS_V2_MEMBER_IDS,
+    ANDROID_SHORTS_PLAY_FIRST.key: ANDROID_SHORTS_PLAY_FIRST_MEMBER_IDS,
 }
 
 # ---- MY 탭 출석 보상(2026-10-21, 마이그레이션 147). `services.credit.attendance`.
@@ -762,6 +777,8 @@ ALL_SETTINGS: tuple[AppSetting, ...] = (
     ANDROID_HOME_MEMBER_IDS,
     ANDROID_SHORTS_V2_ENABLED,
     ANDROID_SHORTS_V2_MEMBER_IDS,
+    ANDROID_SHORTS_PLAY_FIRST,
+    ANDROID_SHORTS_PLAY_FIRST_MEMBER_IDS,
     SHORTS_FEED_UNSEEN_FIRST,
     HOME_RANKING_ENABLED,
     HOME_DAILY_MEET_ENABLED,

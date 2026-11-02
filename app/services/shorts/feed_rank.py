@@ -68,6 +68,7 @@ async def ranked_shorts(
     limit: int,
     excluded_character_ids: set[int] | None,
     adult: bool,
+    category: str | None = None,
 ) -> tuple[list[Shorts], str | None]:
     if is_rank_cursor(cursor):
         offset = max(int(cursor["rank"]), 0)
@@ -82,6 +83,7 @@ async def ranked_shorts(
                 excluded_character_ids=excluded_character_ids,
                 character_id=None,
                 adult=adult,
+                category=category,
             ).limit(MAX_FEED)
         )
     )

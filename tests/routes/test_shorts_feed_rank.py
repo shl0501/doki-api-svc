@@ -106,3 +106,36 @@ async def test_missing_switch_row_falls_back_to_newest_first(client, db):
     await _seed(db)
     await delete_app_setting(db, "shorts.feed_unseen_first")
     assert await _ids(client, headers=_auth(1)) == [105, 104, 103, 102, 101]
+
+
+async def _categories(db):
+    from app.models.character.character_category import CharacterCategory, CharacterCategoryMember
+
+    db.add(CharacterCategory(id=1, key="female", labels={"ko": "여자"}, sort_order=1, is_active=True))
+    await db.flush()
+    db.add(CharacterCategoryMember(category_id=1, character_id=2))
+    await db.flush()
+
+
+async def test_category_filters_newest_feed(client, db):
+    await _seed(db)
+    await _categories(db)
+    assert await _ids(client, url="/api/v1/shorts?limit=20&category=female") == [102, 101]
+
+
+async def test_category_filters_unseen_first_feed(client, db):
+    await _seed(db)
+    await _categories(db)
+    await set_app_setting(db, "shorts.feed_unseen_first", "true")
+    assert await _ids(client, url="/api/v1/shorts?limit=20&category=female") == [102, 101]
+
+
+async def test_unknown_category_is_empty(client, db):
+    await _seed(db)
+    assert await _ids(client, url="/api/v1/shorts?limit=20&category=nope") == []
+
+
+async def test_no_category_keeps_the_whole_feed(client, db):
+    await _seed(db)
+    await _categories(db)
+    assert len(await _ids(client)) == 5

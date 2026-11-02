@@ -25,6 +25,8 @@ TEST_VALUES: dict[str, str] = {
     "android.home_member_ids": "",
     "android.shorts_v2_enabled": "false",
     "android.shorts_v2_member_ids": "",
+    "android.shorts_play_first_enabled": "false",
+    "android.shorts_play_first_member_ids": "",
     "shorts.feed_unseen_first": "false",
     "home.ranking_enabled": "false",
     "home.daily_meet_enabled": "false",

@@ -3,6 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.models.character.character import Character
+from app.models.character.character_category import CharacterCategory, CharacterCategoryMember
 from app.models.media.access_tier import ContentAccessTier
 from app.models.media.file_store import FileStore
 from app.models.media.media import Media
@@ -20,6 +21,7 @@ def _feed_stmt(
     excluded_character_ids: set[int] | None,
     character_id: int | None,
     adult: bool,
+    category: str | None = None,
     access_tier: str | None = None,
     exclude_access_tier: str | None = None,
 ):
@@ -46,6 +48,15 @@ def _feed_stmt(
     # 프로필 "이 캐릭터 영상 탭" 용 필터. 비활성 숨김·차단 제외는 그대로 겹쳐 적용된다.
     if character_id is not None:
         stmt = stmt.where(Shorts.character_id == character_id)
+    # 칩(`GET /characters/categories`). 홈 캐릭터 목록과 같은 묶음을 쓴다.
+    if category is not None:
+        stmt = stmt.where(
+            Shorts.character_id.in_(
+                select(CharacterCategoryMember.character_id)
+                .join(CharacterCategory, CharacterCategory.id == CharacterCategoryMember.category_id)
+                .where(CharacterCategory.key == category, CharacterCategory.is_active.is_(True))
+            )
+        )
     if after is not None:
         stmt = stmt.where(tuple_(Shorts.sort_order, Shorts.id) < tuple_(after[0], after[1]))
     if access_tier is not None:
@@ -63,6 +74,7 @@ async def get_shorts(
     excluded_character_ids: set[int] | None = None,
     character_id: int | None = None,
     adult: bool = False,
+    category: str | None = None,
 ) -> tuple[list[Shorts], str | None]:
     """피드 한 장. 정렬은 `sort_order` 내림차순, 같으면 최신(id 내림차순)이다.
 
@@ -85,6 +97,7 @@ async def get_shorts(
         excluded_character_ids=excluded_character_ids,
         character_id=character_id,
         adult=adult,
+        category=category,
     )
     stmt = stmt.limit(limit + 1)
     rows = list(await db.scalars(stmt))

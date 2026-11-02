@@ -418,7 +418,13 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     # 홈 배너 둘째 장(2026-11-03).
     banner_two = _migration("173_second_home_banner.py")
     assert banner_two["down_revision"] == unseen_on["revision"]
-    assert _heads() == [banner_two["revision"]]
+    # 숏츠 바로 재생 스위치(2026-11-03).
+    play_first = _migration("174_shorts_play_first_switch.py")
+    assert play_first["down_revision"] == banner_two["revision"]
+    # 숏츠 바로 재생을 켠다(2026-11-03).
+    play_first_on = _migration("175_shorts_play_first_on.py")
+    assert play_first_on["down_revision"] == play_first["revision"]
+    assert _heads() == [play_first_on["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 
