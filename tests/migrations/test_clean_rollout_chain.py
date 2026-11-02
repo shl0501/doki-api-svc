@@ -415,7 +415,10 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     # 쇼츠 안 본 편 먼저를 켠다(2026-11-03).
     unseen_on = _migration("172_shorts_unseen_first_on.py")
     assert unseen_on["down_revision"] == banner["revision"]
-    assert _heads() == [unseen_on["revision"]]
+    # 홈 배너 둘째 장(2026-11-03).
+    banner_two = _migration("173_second_home_banner.py")
+    assert banner_two["down_revision"] == unseen_on["revision"]
+    assert _heads() == [banner_two["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 
