@@ -409,7 +409,10 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     # 새 쇼츠 화면 스위치를 켠다(2026-11-03).
     shorts_on = _migration("170_shorts_v2_switch_on.py")
     assert shorts_on["down_revision"] == home_on["revision"]
-    assert _heads() == [shorts_on["revision"]]
+    # 홈 배너 첫 장(2026-11-03).
+    banner = _migration("171_first_home_banner.py")
+    assert banner["down_revision"] == shorts_on["revision"]
+    assert _heads() == [banner["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 
