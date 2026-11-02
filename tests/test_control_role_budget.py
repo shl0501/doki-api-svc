@@ -30,7 +30,11 @@ async def test_http_replicas_add_observers_but_zero_control_pollers(monkeypatch,
             await asyncio.Event().wait()
         return run
 
-    monkeypatch.setattr(module, 'get_settings', lambda: SimpleNamespace(call_finalization_concurrency=2))
+    monkeypatch.setattr(module, 'get_settings', lambda: SimpleNamespace(
+        call_finalization_concurrency=2,
+        finalization_idle_sweep_enabled=False,
+        stale_call_sweep_enabled=False,
+    ))
     monkeypatch.setattr(FinalizationWorker, '_observe_changes', loop('observer'))
     monkeypatch.setattr(FinalizationWorker, '_consume', loop('finalization'))
     monkeypatch.setattr(finalization_lifecycle, 'consume_completions', loop('completion'))

@@ -52,6 +52,87 @@ def _model_label(client: Any) -> str:
     return str(getattr(client, "model", "") or "")
 
 
+def _provider_label(client: Any) -> str:
+    return str(getattr(client, "provider", "") or "")
+
+
+def _status_code(exc: BaseException) -> int | None:
+    """공급자 HTTP 상태 코드. 감싼 예외에 없으면 원인 예외(SDK 오류)에서 찾는다."""
+    for candidate in (exc, exc.__cause__):
+        code = getattr(candidate, "status_code", None)
+        if isinstance(code, int):
+            return code
+    return None
+
+
+def _safe_message(exc: BaseException, limit: int) -> str:
+    """예외 메시지와 공급자 응답 앞부분. 줄바꿈을 공백으로 바꾸고 `limit` 자로 자른다.
+
+    프롬프트(대사)는 예외에 담기지 않는다. 공급자가 오류 본문에 입력을 되비추는 경우가
+    있어도 앞부분만 남도록 길이를 묶는다.
+    """
+    parts = [str(exc)]
+    detail = getattr(exc, "detail", None)
+    if detail:
+        parts.append(str(detail))
+    elif exc.__cause__ is not None:
+        parts.append(f"{type(exc.__cause__).__name__}: {exc.__cause__}")
+    text = " ".join(" | ".join(part for part in parts if part).split())
+    return text[:limit] or "-"
+
+
+class _OutcomeWindow:
+    """역할별 클립 선택 결과를 일정 간격으로 묶어 `clip_pick.outcome` 한 줄씩 남긴다.
+
+    - `total`: 모델을 실제로 부른 횟수(후보 하나·맥락 없음·모델 미설정은 세지 않는다).
+    - `failed`: 그중 호출이 실패한(타임아웃·공급자 오류) 횟수.
+    - `fallback`: 모델 답 대신 규칙·무작위로 고른 클립을 내보낸 횟수. 실패 뒤 규칙
+      복구·무작위와 목록 밖 답(`clip_pick.invalid`)이 여기 든다.
+
+    배경 태스크를 따로 두지 않는다. 다음 선택이 들어올 때 구간이 지났으면 그때 남긴다 —
+    그래서 통화가 없으면 마지막 구간은 다음 통화가 올 때까지 늦게 나간다.
+    """
+
+    def __init__(self) -> None:
+        self._started: float | None = None
+        self._counts: dict[str, list[int]] = {}
+
+    def note(
+        self, role: str, *, failed: bool, fallback: bool, interval: float,
+        now: float | None = None,
+    ) -> None:
+        now = time.monotonic() if now is None else now
+        if self._started is None:
+            self._started = now
+        elif now - self._started >= interval:
+            self.flush()
+            self._started = now
+        counts = self._counts.setdefault(role, [0, 0, 0])
+        counts[0] += 1
+        counts[1] += int(failed)
+        counts[2] += int(fallback)
+
+    def flush(self) -> None:
+        for role, (total, failed, fallback) in sorted(self._counts.items()):
+            logger.info(
+                "clip_pick.outcome role=%s total=%d failed=%d fallback=%d",
+                role, total, failed, fallback,
+            )
+        self._counts.clear()
+
+
+_outcomes = _OutcomeWindow()
+
+
+def _note_outcome(role: str, *, failed: bool = False, fallback: bool = False) -> None:
+    settings = get_settings()
+    if getattr(settings, "clip_pick_failure_detail_enabled", False):
+        _outcomes.note(
+            role, failed=failed, fallback=fallback,
+            interval=getattr(settings, "clip_pick_outcome_interval_seconds", 300.0),
+        )
+
+
 @lru_cache
 def _client():
     # 턴마다 두 번 부르므로 클라이언트를 매번 새로 만들지 않는다.
@@ -368,7 +449,14 @@ async def pick_clip(
                 timeout=settings.clip_pick_timeout_seconds,
             )
     except Exception as exc:  # 타임아웃·공급자 오류 — 강한 감정만 안전하게 복구한다
-        logger.warning("clip_pick.failed role=%s error=%s", role, type(exc).__name__)
+        if getattr(settings, "clip_pick_failure_detail_enabled", False):
+            logger.warning(
+                "clip_pick.failed role=%s error=%s provider=%s model=%s status=%s detail=%s",
+                role, type(exc).__name__, _provider_label(client), _model_label(client),
+                _status_code(exc), _safe_message(exc, 200),
+            )
+        else:
+            logger.warning("clip_pick.failed role=%s error=%s", role, type(exc).__name__)
         last_trace.set({
             "model": _model_label(client),
             "protocol": "systemone" if is_choice else "chat",
@@ -385,15 +473,18 @@ async def pick_clip(
                     recovered_key,
                     type(exc).__name__,
                 )
+                _note_outcome(role, failed=True, fallback=True)
                 return recovered
             decision.info(
                 "ai.clip_pick role=%s chose=none(%s — 강한 감정 신호 없음)",
                 role,
                 type(exc).__name__,
             )
+            _note_outcome(role, failed=True)
             return None
         decision.info("ai.clip_pick role=%s chose=%s(무작위 — %s)",
                       role, fb_key, type(exc).__name__)
+        _note_outcome(role, failed=True, fallback=True)
         return fallback
 
     elapsed_ms = (time.perf_counter() - started) * 1000
@@ -435,6 +526,7 @@ async def pick_clip(
             judgment[:120] or "평범한 말",
             context.strip().splitlines()[-1].removeprefix("캐릭터가 방금 한 말: ")[:100],
         )
+        _note_outcome(role)
         return None
 
     # 무엇을 보고 무엇을 골랐는지 한 줄로 남긴다.
@@ -453,9 +545,11 @@ async def pick_clip(
 
     if picked in by_key:
         # 순위를 그대로 얹어 돌려준다 — 무엇을 쓸지는 규칙 계층이 정한다.
+        _note_outcome(role)
         return {**by_key[picked], "_ranked": ranked}
 
     logger.info("clip_pick.invalid role=%s picked=%r", role, picked[:40])
+    _note_outcome(role, fallback=True)
     return fallback
 
 

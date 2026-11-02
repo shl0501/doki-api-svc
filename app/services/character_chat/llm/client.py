@@ -27,7 +27,18 @@ logger = logging.getLogger(__name__)
 
 
 class OpenAICompatibleLLMError(LLMError):
-    pass
+    """공급자 호출 실패. 원인을 로그로 좇을 수 있게 상태 코드와 응답 앞부분을 함께 든다.
+
+    메시지는 예전 그대로다(공급자 이름과 예외 종류). `status_code` 는 HTTP 응답이 있었을
+    때만, `detail` 은 공급자 응답 본문(또는 SDK 오류 문구)의 앞 300자다.
+    """
+
+    def __init__(
+        self, message: str, *, status_code: int | None = None, detail: str | None = None
+    ) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+        self.detail = detail[:300] if detail else None
 
 
 def _to_messages(messages: list[ChatMessage]) -> list[dict[str, str]]:
@@ -46,11 +57,13 @@ class AsyncOpenAICompatibleLLMClient:
         error_label: str = "OpenAI-compatible API",
         reasoning_effort: str | None = None,
         capacity_settings: Settings | None = None,
+        provider: str | None = None,
     ) -> None:
         if not api_key:
             raise ValueError(f"API key is required for {error_label}.")
         self._capacity_settings = capacity_settings
         self.model = model
+        self.provider = provider
         self._error_label = error_label
         self._reasoning_effort = reasoning_effort
         self._client = AsyncOpenAI(
@@ -87,7 +100,9 @@ class AsyncOpenAICompatibleLLMClient:
                 response = await self._client.chat.completions.create(**kwargs)
         except openai.OpenAIError as exc:
             raise OpenAICompatibleLLMError(
-                f"{self._error_label} request failed: {type(exc).__name__}"
+                f"{self._error_label} request failed: {type(exc).__name__}",
+                status_code=getattr(exc, "status_code", None),
+                detail=str(exc),
             ) from exc
         if not response.choices:
             raise OpenAICompatibleLLMError(
@@ -119,10 +134,12 @@ class SystemOneChoiceClient:
         timeout_seconds: float,
         error_label: str = "systemone API",
         capacity_settings: Settings | None = None,
+        provider: str | None = None,
     ) -> None:
         if not api_key:
             raise ValueError(f"API key is required for {error_label}.")
         self.model = model
+        self.provider = provider
         self._error_label = error_label
         self._capacity_settings = capacity_settings
         self._url = base_url.rstrip("/") + "/systemone"
@@ -165,7 +182,9 @@ class SystemOneChoiceClient:
             ) from exc
         if response.status_code >= 400:
             raise OpenAICompatibleLLMError(
-                f"{self._error_label} request failed: HTTP {response.status_code}"
+                f"{self._error_label} request failed: HTTP {response.status_code}",
+                status_code=response.status_code,
+                detail=response.text,
             )
         try:
             probabilities = response.json()["answers"]["clip"]["probabilities"]
@@ -233,6 +252,7 @@ def build_clip_pick_llm_client(
             timeout_seconds=settings.clip_pick_timeout_seconds,
             error_label=f"{provider} clip pick API",
             capacity_settings=settings,
+            provider=provider,
         )
     return AsyncOpenAICompatibleLLMClient(
         api_key=api_key,
@@ -243,5 +263,6 @@ def build_clip_pick_llm_client(
         reasoning_effort=effort,
         error_label=f"{provider} clip pick API",
         capacity_settings=settings,
+        provider=provider,
     )
 

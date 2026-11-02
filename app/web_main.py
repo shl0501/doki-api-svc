@@ -10,6 +10,7 @@ from contextlib import asynccontextmanager
 import httpx
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.config import get_settings
@@ -17,6 +18,7 @@ from app.db.session import AsyncSessionLocal, engine
 from app.logging_config import configure_logging
 from app.middleware.request_logging import RequestLoggingMiddleware
 from app.middleware.security_headers import SecurityHeadersMiddleware
+from app.services.observability.error_code import coded_http_exception_handler
 from app.web_router import web_api_router
 from app.services.payment.email import build_payment_email_sender
 from app.services.payment.paypal import PayPalClient
@@ -71,6 +73,7 @@ def create_web_app() -> FastAPI:
     )
     app.add_middleware(RequestLoggingMiddleware)
     app.add_middleware(SecurityHeadersMiddleware)
+    app.add_exception_handler(StarletteHTTPException, coded_http_exception_handler)
 
     if settings.allowed_host_list:
         app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.allowed_host_list)

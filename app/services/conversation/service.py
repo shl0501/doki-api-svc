@@ -19,6 +19,7 @@ from app.models.chatting.video_chatting import VideoChatting, VideoChattingStatu
 from app.models.media.file_store import FileStore
 from app.services.character import clip_picker, relationship
 from app.services.character.photo import ORIGINAL, PHOTO_MESSAGE_TYPE, unlocked_photo_ids
+from app.services.character.run_open import settlement_wait_timeout
 from app.services.pricing import viewer_pays_nothing
 from app.services.web_free import photo_unlock_is_free
 from app.services.character.profile_photo import profile_photo_urls
@@ -431,7 +432,8 @@ async def start_or_resume_call(
             async_sessionmaker(db.bind, expire_on_commit=False),
             member_id=member_id,
             character_id=character_id,
-            timeout_seconds=get_settings().chat_svc_turn_timeout_seconds,
+            # LLD-C §6: 플래그가 켜져 있으면 SETTLEMENT_WAIT_SECONDS 만 기다린다.
+            timeout_seconds=settlement_wait_timeout(),
             purpose="session",
         )
         if not ready:
@@ -509,7 +511,7 @@ async def start_or_resume_call(
                 async_sessionmaker(db.bind, expire_on_commit=False),
                 member_id=member_id,
                 character_id=character_id,
-                timeout_seconds=get_settings().chat_svc_turn_timeout_seconds,
+                timeout_seconds=settlement_wait_timeout(),
                 purpose="session",
             )
             if not ready:

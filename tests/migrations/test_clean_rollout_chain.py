@@ -397,7 +397,10 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     # 쇼츠·게시물 글을 채우고 고친다(2026-11-02).
     captions = _migration("166_shorts_post_captions.py")
     assert captions["down_revision"] == home_rank["revision"]
-    assert _heads() == [captions["revision"]]
+    # 정산 재시도 상한 칸(2026-11-02).
+    failure_cap = _migration("167_finalization_failure_cap.py")
+    assert failure_cap["down_revision"] == captions["revision"]
+    assert _heads() == [failure_cap["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

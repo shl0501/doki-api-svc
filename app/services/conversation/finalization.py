@@ -8,6 +8,7 @@ lock the pair, then turn and run; no path acquires pair ownership after a run lo
 
 from __future__ import annotations
 
+import logging
 import math
 import re
 import uuid
@@ -28,14 +29,17 @@ from app.models.chatting.chatting_history import ChattingHistory
 from app.models.chatting.chatting_room import ChattingRoom
 from app.models.chatting.video_chatting import VideoChatting, VideoChattingStatus
 from app.services.character import relationship
-from app.services.conversation.finalization_policy import retry_delay_seconds
+from app.services.conversation.finalization_policy import CAP_COUNTED_CODES, retry_delay_seconds
 from app.services.conversation.finalization_types import (
     AttemptOutcome,
     CallEndState,
+    ClosedReason,
     FinalizationClaim,
     RunIdentity,
     StoredSettlement,
 )
+
+logger = logging.getLogger(__name__)
 
 
 async def begin_write(db):
@@ -584,6 +588,7 @@ async def finish_check(db, *, claim, now):
     )
     row.available_at = now
     row.failure_count = 0
+    _reset_failure_cap(row)
     row.last_error_code = None
     _release(row, now)
     await db.flush()
@@ -599,6 +604,21 @@ async def record_retry(db, *, claim, error_code, now, next_due=None):
     normal_wait = code == "GENERATION_PENDING"
     if not normal_wait:
         row.failure_count += 1
+        if _failure_cap_reached(row, code, now):
+            # 재시도를 멈추고 정산 없는 종료로 넘긴다. 상태 값은 그대로 두고 정산 워커의
+            # 기존 종료 경로(close_without_settlement)가 이 행을 다시 가져간다.
+            row.close_without_settlement = True
+            row.closed_reason = ClosedReason.FAILURE_CAP.value
+            row.available_at = now
+            row.last_error_code = code
+            _release(row, now)
+            await db.flush()
+            logger.error(
+                "finalization.closed_by_cap run_id=%s cap_failure_count=%s failure_count=%s first_failed_at=%s code=%s",
+                row.run_id, row.cap_failure_count, row.failure_count,
+                row.first_failed_at.isoformat(), code,
+            )
+            return AttemptOutcome.CLOSED_BY_CAP
     delay = retry_delay_seconds(error_code=code, failure_count=row.failure_count)
     if normal_wait and row.request_version != claim.claimed_version:
         delay = 0
@@ -609,6 +629,78 @@ async def record_retry(db, *, claim, error_code, now, next_due=None):
     _release(row, now)
     await db.flush()
     return AttemptOutcome.DEFERRED if normal_wait else AttemptOutcome.RETRY
+
+
+def _reset_failure_cap(row):
+    """성공·진행 확인 뒤에 상한 계수를 처음으로 돌린다."""
+    row.cap_failure_count = 0
+    row.first_failed_at = None
+
+
+def _failure_cap_reached(row, code, now):
+    """상한이 켜져 있고 계수 대상 코드(`CAP_COUNTED_CODES`)면 세고, 상한에 닿았는지 답한다.
+
+    전송 실패 코드는 세지도 판정하지도 않는다. 기간도 첫 계수 실패부터 재고, 계수 대상
+    실패가 다시 났을 때만 판정한다 — chat-svc 장애가 길어져도 그것만으로는 닫히지 않는다.
+
+    이미 까닭을 남기고 닫는 중인 행은 다시 세지 않는다. 그 행이 계속 실패하면 보통의
+    백오프로 돌며, 같은 행이 매번 즉시 다시 잡히는 일은 없다. 사용자 이탈로 이미 닫는 중이던
+    행(까닭 없음)은 상한에 닿으면 까닭을 얻어, 명시적 종료가 남은 통화도 마무리된다.
+    """
+    from app.config import get_settings
+
+    settings = get_settings()
+    if not settings.finalization_failure_cap_enabled or row.closed_reason is not None:
+        return False
+    if code not in CAP_COUNTED_CODES:
+        return False
+    row.cap_failure_count = (row.cap_failure_count or 0) + 1
+    if row.first_failed_at is None:
+        row.first_failed_at = now
+    elapsed = (now - _utc(row.first_failed_at)).total_seconds()
+    return (
+        row.cap_failure_count >= settings.finalization_failure_cap
+        or elapsed >= settings.finalization_failure_window_seconds
+    )
+
+
+async def mark_unjudged_close(db, *, claim, reason, now):
+    """잡고 있는 정산 시도를 정산 없는 종료로 바꾼다. 다음 순회가 기존 종료 경로를 탄다."""
+    row, now = await _fenced(db, claim, now)
+    if row is None:
+        return AttemptOutcome.LEASE_LOST
+    row.state = "pending"
+    row.close_without_settlement = True
+    row.closed_reason = row.closed_reason or ClosedReason(reason).value
+    row.available_at = now
+    row.last_error_code = None
+    _release(row, now)
+    await db.flush()
+    return AttemptOutcome.BLOCKED_CLOSE
+
+
+async def request_unjudged_close(db, *, run_id, reason):
+    """운영 명령의 정산 없는 종료. 호출자가 쌍 잠금을 잡고 있다.
+
+    `request_exact_run_cleanup` 과 같지만 까닭을 남긴다. 까닭이 있으면 명시적 종료를
+    기다리는 통화도 판정 없이 마무리되고, 이미 끝난 통화의 원장도 다시 닫힌다.
+    돌려주는 값은 행을 바꿨는지다.
+    """
+    row = await _run(db, run_id)
+    if row is None:
+        raise ValueError("RUN_NOT_REGISTERED")
+    if row.state == "succeeded" or (row.close_without_settlement and row.closed_reason):
+        return False
+    now = await database_now(db)
+    row.close_without_settlement = True
+    row.closed_reason = ClosedReason(reason).value
+    row.request_version += 1
+    if row.state != "running":
+        row.state = "pending"
+        row.available_at = now
+    row.updated_at = now
+    await db.flush()
+    return True
 
 
 RUN_GONE_ATTEMPTS = 3
@@ -716,6 +808,7 @@ async def ingest_settlement(db, *, claim, remote, now):
     row.state = "succeeded"
     row.completed_at = now
     row.failure_count = 0
+    _reset_failure_cap(row)
     row.last_error_code = None
     _release(row, now)
     await db.flush()
@@ -731,8 +824,9 @@ async def finish_abandoned(db, *, claim, now, free_chat=False, closure=None):
     intent = await db.scalar(
         select(Intent).where(Intent.run_id == claim.identity.run_id)
     )
+    call = None
     if intent is not None:
-        await _call(db, intent.call_id)
+        call = await _call(db, intent.call_id)
         intent = await _intent(db, intent.call_id)
     row, now = await _fenced(db, claim, now)
     if row is None:
@@ -743,6 +837,9 @@ async def finish_abandoned(db, *, claim, now, free_chat=False, closure=None):
     next_due = await _unfinished_reference_due(db, row.run_id, confirmed_closed=closure is not None)
     if next_due is not None:
         return await record_retry(db, claim=claim, error_code="GENERATION_PENDING", now=now, next_due=next_due)
+    # 까닭이 남은 종료(상한·평가 불가·운영 명령)는 통화까지 판정 없이 마무리한다. 까닭이
+    # 없는 예전 종료는 아래의 기존 분기를 그대로 탄다.
+    reasoned = row.closed_reason is not None
     if intent is not None and intent.end_reason == "ABANDONED_REENTRY":
         if intent.session_requested_at is not None:
             intent.completed_at = now
@@ -759,11 +856,33 @@ async def finish_abandoned(db, *, claim, now, free_chat=False, closure=None):
                 db, call_id=intent.call_id, now=now, free_chat=True
             )
             return AttemptOutcome.SUCCEEDED
+        if reasoned:
+            # 사용자가 끝내기를 눌렀지만 판정이 나올 수 없다. 결과 없이 통화를 마무리해
+            # /end 대기가 끝나게 한다. 판정이 없으므로 mission_cleared 는 비워 둔다.
+            row.state = "succeeded"
+            row.close_without_settlement = True
+            row.completed_at = now
+            row.failure_count = 0
+            _reset_failure_cap(row)
+            row.last_error_code = None
+            _release(row, now)
+            await db.flush()
+            if intent.completed_at is None:
+                await _mark_call_completed(db, call=call, intent=intent, now=now)
+            return AttemptOutcome.SUCCEEDED
         return await record_retry(
             db, claim=claim, error_code="ABANDONED_AFTER_EXPLICIT_END", now=now
         )
+    elif reasoned and call is not None and call.status == VideoChattingStatus.ACTIVE:
+        # abandon_call 과 같은 처리다. 통화를 닫고 다음 진입이 같은 판을 잇지 않게 한다.
+        # 과금 칸(billed_minutes·billed_until)은 건드리지 않는다.
+        await close_call(db, call=call, now=now)
+        intent.end_reason = "ABANDONED_REENTRY"
+        if intent.session_requested_at is not None:
+            intent.completed_at = now
     row.state = "idle"
     row.close_without_settlement = True
+    _reset_failure_cap(row)
     row.last_error_code = "RUN_CLOSED_WITHOUT_SETTLEMENT"
     _release(row, now)
     await db.flush()

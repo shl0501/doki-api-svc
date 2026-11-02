@@ -19,6 +19,7 @@ from app.models.chatting.call_finalization_intent import (
     CallFinalizationIntent as Intent,
 )
 from app.models.chatting.chat_run_finalization import ChatRunFinalization as Run
+from app.models.chatting.video_chatting import VideoChattingStatus
 from app.services.character import chat_svc_lifecycle as transport
 from app.services.character.chat_svc import Settlement
 from app.services.conversation import finalization as f
@@ -112,6 +113,7 @@ async def mark_dispatched(db, *, claim, operation_id, now):
     row.lifecycle_dispatched_at = now
     row.state = "pending"
     row.failure_count = 0
+    f._reset_failure_cap(row)
     row.last_error_code = None
     f._release(row, now)
     await db.flush()
@@ -319,8 +321,9 @@ async def apply_completion(db, *, claim, event, now):
         select(Intent.call_id).where(Intent.run_id == claim.identity.run_id)
     )
     intent = None
+    call = None
     if call_id is not None:
-        await f._call(db, call_id)
+        call = await f._call(db, call_id)
         intent = await f._intent(db, call_id)
     row, now = await f._fenced(db, claim, now)
     if row is None or (
@@ -354,8 +357,20 @@ async def apply_completion(db, *, claim, event, now):
         row.close_without_settlement = True
         row.completed_at = now
         row.failure_count = 0
+        f._reset_failure_cap(row)
         row.last_error_code = None
         f._release(row, now)
+        if (
+            row.closed_reason is not None
+            and call is not None
+            and call.status == VideoChattingStatus.ACTIVE
+            and intent is not None
+            and intent.end_requested_at is None
+        ):
+            # 까닭이 남은 종료(상한·평가 불가·운영 명령)는 abandon_call 처럼 열린 통화도 닫는다.
+            # 과금 칸은 건드리지 않는다. 사용자 종료가 남은 통화는 아래 complete_unjudged_call 이 맡는다.
+            await f.close_call(db, call=call, now=now)
+            intent.end_reason = "ABANDONED_REENTRY"
         if intent is not None and intent.end_reason == "ABANDONED_REENTRY":
             if intent.session_requested_at is not None:
                 intent.completed_at = now

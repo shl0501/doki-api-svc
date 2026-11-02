@@ -33,6 +33,7 @@ from app.models.chatting.chatting_room import ChattingRoom
 from app.models.member.member import Member
 from app.models.member.member_character import MemberCharacter
 from app.services.character import chat_svc
+from app.services.character.run_open import RunOpenReason, RunOpenRejected
 from app.services.chat_stream.ledger import (
     AdmitTurnResult,
     ChatStreamLedger,
@@ -877,16 +878,17 @@ async def _async_value(value):
 
 
 @pytest.mark.parametrize(
-    ("failure_at", "status_code"),
+    ("failure_at", "status_code", "reason"),
     [
-        ("journey", 404),
-        ("session", 400),
-        ("session", 500),
-        ("timeout", None),
+        ("journey", 404, RunOpenReason.UPSTREAM_UNAVAILABLE),
+        ("session", 400, RunOpenReason.UPSTREAM_UNAVAILABLE),
+        # 세션 500 은 챕터 콘텐츠를 싣다 실패한 것이다(LLD-C) — 재시도로 풀리지 않는다.
+        ("session", 500, RunOpenReason.CHAPTER_UNAVAILABLE),
+        ("timeout", None, RunOpenReason.UPSTREAM_UNAVAILABLE),
     ],
 )
 async def test_uid_failures_do_not_retry_with_slug_or_ledger_id(
-    monkeypatch, failure_at, status_code
+    monkeypatch, failure_at, status_code, reason
 ):
     paths: list[str] = []
 
@@ -924,7 +926,10 @@ async def test_uid_failures_do_not_retry_with_slug_or_ledger_id(
         lambda *args: _async_value(chat_svc._NextStage(str(CHAPTER_UID), None)),
     )
 
-    assert await chat_svc.ensure_run(7, 91, CHARACTER_UID) is None
+    with pytest.raises(RunOpenRejected) as error:
+        await chat_svc.ensure_run(7, 91, CHARACTER_UID)
+    assert error.value.reason is reason
+    assert error.value.upstream_status == status_code
     assert all(str(CHARACTER_UID) in path for path in paths)
     assert all("fallback-must-not-be-used" not in path for path in paths)
     assert all("/91/" not in path for path in paths)

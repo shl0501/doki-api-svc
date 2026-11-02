@@ -210,6 +210,25 @@ class Settings(BaseSettings):
     # consumers keep running for recovery and for anything a request left.
     chat_inline_dispatch_enabled: bool = True
 
+    # --- 멈춘 정산 정리와 재발 방지 (LLD-B) ---
+    # 모두 꺼진 채 들어간다. 꺼져 있으면 정산 워커는 예전과 똑같이 움직인다.
+    # 정산 실패가 이 횟수나 기간을 넘으면 재시도를 멈추고 정산 없는 종료로 넘긴다(B-4).
+    # 횟수·기간은 상한이 켜진 뒤의 첫 실패부터 센다.
+    finalization_failure_cap_enabled: bool = False
+    finalization_failure_cap: int = Field(default=60, ge=1)
+    finalization_failure_window_seconds: float = Field(default=21600.0, gt=0, allow_inf_nan=False)
+    # 정산이 실패한 뒤 chat-svc 실행 상태의 `assessment.blocked` 가 참이면 정산 없는 종료로
+    # 넘긴다(B-3). chat-svc 가 그 필드를 내지 않으면 켜 두어도 예전 동작이다.
+    finalization_blocked_close_enabled: bool = False
+    # 오래 idle 로 남은 원장을 chat-svc 상태로 다시 확인한다(B-5). 제어 프로세스에서만 돈다.
+    finalization_idle_sweep_enabled: bool = False
+    finalization_idle_sweep_interval_seconds: float = Field(default=600.0, gt=0, allow_inf_nan=False)
+    finalization_idle_sweep_age_seconds: float = Field(default=900.0, gt=0, allow_inf_nan=False)
+    # 활동 없이 열려 있는 통화를 닫는다(B-6). 과금 값은 바꾸지 않는다. 제어 프로세스에서만 돈다.
+    stale_call_sweep_enabled: bool = False
+    stale_call_sweep_interval_seconds: float = Field(default=300.0, gt=0, allow_inf_nan=False)
+    stale_call_idle_minutes: int = Field(default=30, ge=1)
+
     # --- chat-svc 대화 SSE 중계 ---
     # 운영 스트림 라우트를 열지 여부. 기본은 꺼 둔다 — 마이그레이션만 먼저 올리고
     # 카나리로 확인한 뒤 켠다. 꺼져 있으면 :stream 라우트가 404 다.
@@ -248,6 +267,14 @@ class Settings(BaseSettings):
     chat_stream_idle_read_timeout_seconds: float | None = Field(
         default=None, gt=0, allow_inf_nan=False
     )
+    # 스트림 실패 응답 계약(LLD-C). 꺼져 있으면 run 을 열지 못한 이유는 로그
+    # (`chat_stream.open_rejected`)에만 남고 응답은 예전 502 CHAT_STREAM_UNAVAILABLE 이다.
+    # 켜면 정상 진행 상태(턴 한도, 정산 대기, 열 챕터 없음)를 409 고유 코드로, 콘텐츠 문제를
+    # 503 CHAPTER_UNAVAILABLE 로 답하고, 이전 run 정산을 SETTLEMENT_WAIT_SECONDS 만 기다린다.
+    # 구버전 클라이언트가 409 를 어떻게 다루는지 확인하고 클라이언트 업데이트 비율이 기준을
+    # 넘은 뒤 켠다.
+    chat_stream_typed_failures_enabled: bool = False
+    settlement_wait_seconds: float = Field(default=3.0, gt=0, allow_inf_nan=False)
 
     # --- 통화 클립 선택 LLM ---
     # 응답 생성과 분리한다. 하는 일이 "후보 7개 중 하나 고르기"라 큰 모델이 필요 없고,
@@ -412,6 +439,26 @@ class Settings(BaseSettings):
     # 앱이 흐름 기록을 보내는 `/api/v1/trace` 를 달지 여부. 인증 없이 받아 로그로만
     # 남기는 경로라, 필요 없는 환경에서는 끌 수 있게 둔다.
     trace_endpoint_enabled: bool = True
+
+    # --- 오류 원인 기록과 동시 접속 지표 (LLD-D) ---
+    # 전부 기본은 꺼져 있다. 배포한 뒤 하나씩 켠다.
+    # 오류 응답(4xx·5xx)에 `X-Error-Code` 헤더를 붙인다. 요청 기록 미들웨어가 이 헤더를
+    # 읽어 `api.request` 와 완료 로그 줄에 코드를 남긴다. 본문의 `detail.code` 와 같은 값이다.
+    error_code_header_enabled: bool = False
+    # `api.request` 기록과 요청 완료 로그 줄을 로그 필터가 바로 읽을 수 있는 최상위 JSON
+    # 필드(event·httpMethod·route·statusCode·durationMs·requestId·errorCode)로도 남긴다.
+    structured_request_log_enabled: bool = False
+    # 요청 밖(배경 작업)에서 chat-svc 를 부를 때 `X-Request-Id: job-<uuid>` 를 만들어 보내고,
+    # 헤더가 없던 정산·종료 명령(chat_svc_lifecycle)에도 요청 ID 를 싣는다.
+    # 끄면 예전처럼 헤더를 생략하고 chat-svc 가 자기 ID 를 만든다.
+    chat_svc_job_request_id_enabled: bool = False
+    # 클립 선택 실패 로그에 공급자·모델·상태 코드·메시지 앞부분을 싣고, 일정 간격으로
+    # `clip_pick.outcome` 집계 로그를 남긴다.
+    clip_pick_failure_detail_enabled: bool = False
+    clip_pick_outcome_interval_seconds: float = Field(default=300.0, gt=0, allow_inf_nan=False)
+    # 열린 대화 스트림·진행 중 통화·최근 5분 활동 회원 수를 CloudWatch EMF 로그로 남긴다.
+    observability_gauges_enabled: bool = False
+    observability_gauges_interval_seconds: float = Field(default=60.0, gt=0, allow_inf_nan=False)
     # 관리자 강제 취소 창구(`/api/v1/admin/payments/...`)를 여는 열쇠.
     #
     # **비어 있으면 창구가 닫힌다(401).** 관리자 계정 체계가 아직 없어 공유 토큰으로

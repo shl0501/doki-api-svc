@@ -548,7 +548,12 @@ async def test_post_drop_worker_recovers_fixed_request_after_account_and_voice_c
     mid, cid, cuid, suid, call_id, bundle_id = await _new_call(factory)
     sent = _remote_sessions(monkeypatch, character_uid=cuid, stage_uid=suid, lose_first_response=True)
     monkeypatch.setattr(get_settings(), "chat_svc_turn_timeout_seconds", 0.1)
-    assert await chat_svc.ensure_run_for_call(mid, cid, cuid, call_id) is None
+    from app.services.character.run_open import RunOpenReason, RunOpenRejected
+    # 세션 응답을 잃은 첫 시도는 아직 실행을 확인하지 못했다. 예전에는 None 이었고,
+    # 이제는 같은 사실을 이유와 함께 던진다(LLD-C). 응답은 플래그가 꺼진 동안 기존 502 그대로다.
+    with pytest.raises(RunOpenRejected) as rejected:
+        await chat_svc.ensure_run_for_call(mid, cid, cuid, call_id)
+    assert rejected.value.reason is RunOpenReason.UPSTREAM_UNAVAILABLE
     assert len(sent) == 1
     original_path, original = sent[0]
     assert original["json"]["locale"] == "hi"

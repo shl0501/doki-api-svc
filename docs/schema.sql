@@ -581,6 +581,10 @@ CREATE TABLE chat_run_finalization (
 CREATE INDEX ix_chat_run_finalization_due ON chat_run_finalization (state, available_at, run_id);
 CREATE INDEX ix_chat_run_finalization_lease ON chat_run_finalization (state, lease_until);
 CREATE INDEX ix_chat_run_finalization_pair ON chat_run_finalization (member_id, character_id, state);
+-- Finalization failure cap (2026-11-02, migration 167).
+ALTER TABLE chat_run_finalization ADD COLUMN first_failed_at TIMESTAMP WITH TIME ZONE;
+ALTER TABLE chat_run_finalization ADD COLUMN cap_failure_count INTEGER DEFAULT '0' NOT NULL;
+ALTER TABLE chat_run_finalization ADD COLUMN closed_reason VARCHAR(64);
 CREATE TABLE call_finalization_intent (
 	session_idempotency_key VARCHAR(64),
 	session_request JSONB,

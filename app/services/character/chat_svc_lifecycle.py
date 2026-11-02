@@ -13,6 +13,10 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 
 from app.services.character import chat_svc_limits as limits
 from app.services.character import chat_svc
+from app.services.observability.request_context import (
+    REQUEST_ID_HEADER,
+    outbound_request_id,
+)
 from app.services.common.capacity import (
     CapacityExceeded,
     capacity_scope,
@@ -195,6 +199,10 @@ async def _request(
         raise LifecycleTransportError("not configured")
     settings = rest._settings
     headers = {"X-RQC-Internal-Token": settings.chat_svc_internal_token}
+    # 정산·종료 명령도 같은 상관관계 ID 를 싣는다. 예전에는 이 경로만 헤더가 없어
+    # chat-svc 가 매번 새 ID 를 만들었다. 켜져 있을 때만 — 요청 밖이면 job-<uuid> 다.
+    if settings.chat_svc_job_request_id_enabled:
+        headers[REQUEST_ID_HEADER] = outbound_request_id(job_fallback=True)
     if member_id is not None:
         headers["X-User-Id"] = str(member_id)
     url = settings.chat_svc_base_url.rstrip("/") + path

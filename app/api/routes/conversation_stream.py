@@ -19,6 +19,7 @@ from app.api.schemas.chat_stream import ChatStreamRequest, OpeningStreamRequest
 from app.config import get_settings
 from app.db.session import AsyncSessionLocal
 from app.services.character import chat_svc
+from app.services.character.run_open import RunOpenReason, RunOpenRejected
 from app.services.character.voice_lookup import VoiceLanguageUnavailable
 from app.services.conversation.call_aside import verified_asides, with_asides
 from app.services.common import admission_phases
@@ -77,6 +78,7 @@ from app.services.credit import InsufficientCredit
 from app.services.credit import call_billing, chat_billing
 from app.services.client_platform import client_is_web
 from app.services.conversation import finalization
+from app.services.observability.error_code import error_code_headers
 from app.services.observability.request_context import current_request_id
 from app.services.common.db_work_budget import db_work_session
 
@@ -148,7 +150,65 @@ def _coded_error(
     detail: dict[str, object] = {"code": code}
     if retryable:
         detail["retryable"] = True
+    coded = error_code_headers(code)
+    if coded:
+        headers = {**(headers or {}), **coded}
     return HTTPException(status_code=status_code, detail=detail, headers=headers)
+
+
+#: 운영 알림 대상. 나머지 이유는 정상 진행 상태라 INFO 로 남긴다.
+_RUN_OPEN_WARNING_REASONS = frozenset(
+    {RunOpenReason.CHAPTER_UNAVAILABLE, RunOpenReason.UPSTREAM_UNAVAILABLE}
+)
+#: SETTLEMENT_PENDING 의 재시도 대기(초). 클라이언트는 이만큼 기다린 뒤 한 번만 다시 묻는다.
+_SETTLEMENT_PENDING_RETRY_AFTER = "5"
+
+
+def _run_open_error(exc: RunOpenRejected) -> HTTPException:
+    """run 을 열지 못한 이유를 공개 오류로 바꾼다(LLD-C §5).
+
+    `CHAT_STREAM_TYPED_FAILURES_ENABLED` 가 꺼져 있으면 예전과 같은 502
+    `CHAT_STREAM_UNAVAILABLE` 이고 이유는 로그에만 남는다. 분류하지 않은 실패는 플래그와
+    무관하게 502 다.
+    """
+    logger.log(
+        logging.WARNING if exc.reason in _RUN_OPEN_WARNING_REASONS else logging.INFO,
+        "chat_stream.open_rejected reason=%s run=%s chapter=%s upstream_status=%s cause=%s",
+        exc.reason.value, exc.run_id, exc.chapter_uid, exc.upstream_status,
+        exc.cause.value if exc.cause is not None else None,
+    )
+    if not get_settings().chat_stream_typed_failures_enabled:
+        return _coded_error(
+            status.HTTP_502_BAD_GATEWAY, "CHAT_STREAM_UNAVAILABLE", retryable=True
+        )
+    extra: dict[str, object]
+    if exc.reason is RunOpenReason.CHAPTER_ENDED:
+        error = _coded_error(status.HTTP_409_CONFLICT, "CHAPTER_ENDED")
+        extra = {"retryable": False, "runId": exc.run_id}
+    elif exc.reason is RunOpenReason.SETTLEMENT_PENDING:
+        error = _coded_error(
+            status.HTTP_409_CONFLICT,
+            "SETTLEMENT_PENDING",
+            headers={"Retry-After": _SETTLEMENT_PENDING_RETRY_AFTER},
+            retryable=True,
+        )
+        extra = {}
+    elif exc.reason is RunOpenReason.NO_OPENABLE_CHAPTER:
+        error = _coded_error(status.HTTP_409_CONFLICT, "NO_OPENABLE_CHAPTER")
+        extra = {
+            "retryable": False,
+            "cause": exc.cause.value if exc.cause is not None else None,
+        }
+    elif exc.reason is RunOpenReason.CHAPTER_UNAVAILABLE:
+        error = _coded_error(status.HTTP_503_SERVICE_UNAVAILABLE, "CHAPTER_UNAVAILABLE")
+        extra = {"retryable": False}
+    else:
+        return _coded_error(
+            status.HTTP_502_BAD_GATEWAY, "CHAT_STREAM_UNAVAILABLE", retryable=True
+        )
+    # `_coded_error` 는 retryable 이 참일 때만 싣는다. 재시도 불가와 부가 필드는 여기서 더한다.
+    error.detail = {**error.detail, **extra}
+    return error
 
 
 async def _acquire_lease(request: Request) -> StreamLease:
@@ -1251,6 +1311,9 @@ async def stream_message(
                     "CHAT_STREAM_UNAVAILABLE",
                     retryable=True,
                 ) from exc
+            except RunOpenRejected as exc:
+                await _delete_unbound_turn(binding.turn_id)
+                raise _run_open_error(exc) from exc
             except VoiceLanguageUnavailable as exc:
                 await _delete_unbound_turn(binding.turn_id)
                 raise exc.http_error() from None
@@ -1393,6 +1456,8 @@ async def stream_opening(
                 "CHAT_STREAM_UNAVAILABLE",
                 retryable=True,
             ) from exc
+        except RunOpenRejected as exc:
+            raise _run_open_error(exc) from exc
         except VoiceLanguageUnavailable as exc:
             raise exc.http_error() from None
         if not run_id:

@@ -61,3 +61,23 @@ def current_request_id() -> str | None:
     """요청 컨텍스트 밖(기동 복구 등)에서는 None — 호출부는 헤더를 생략하고,
     chat-svc 가 자기 ID 를 새로 만든다."""
     return _request_id.get()
+
+
+JOB_REQUEST_ID_PREFIX = "job-"
+
+
+def outbound_request_id(*, job_fallback: bool = False) -> str | None:
+    """chat-svc 호출에 실을 `X-Request-Id`.
+
+    요청 문맥이 있으면 그 ID 다. 없으면(배경 정산·복구 워커) `job_fallback` 일 때
+    `job-<uuid>` 를 새로 만든다 — chat-svc 로그에서 사용자 요청과 배경 작업을 접두사로
+    가를 수 있다. 호출 하나마다 새로 만든다. 워커 루프의 문맥에 묶으면 그 뒤의 모든
+    작업이 같은 ID 를 나눠 쓰게 되기 때문이다. 꺼져 있으면 예전처럼 None(헤더 생략)이다.
+    """
+    request_id = _request_id.get()
+    if request_id is not None:
+        return request_id
+    if job_fallback:
+        return f"{JOB_REQUEST_ID_PREFIX}{uuid.uuid4()}"
+    return None
+

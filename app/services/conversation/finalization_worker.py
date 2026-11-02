@@ -346,6 +346,39 @@ def _terminal_without_judgment(body):
     )
 
 
+def _assessment_blocked(body):
+    """chat-svc 가 이 RESOLVING 실행을 평가 불가로 확답했는가.
+
+    `assessment.blocked` 는 chat-svc 가 새로 내는 필드다. 필드가 없거나 모양이 다르면
+    모른다로 읽고 예전처럼 재시도한다. 참(True)만 믿는다.
+    """
+    if not get_settings().finalization_blocked_close_enabled:
+        return False
+    if body["chapter"]["status"] != "RESOLVING":
+        return False
+    assessment = body.get("assessment")
+    return isinstance(assessment, dict) and assessment.get("blocked") is True
+
+
+async def _close_blocked(session_factory, claim, body):
+    from app.services.conversation.finalization_types import ClosedReason
+
+    async with _session(session_factory) as db:
+        await f.begin_write(db)
+        outcome = await f.mark_unjudged_close(
+            db, claim=claim, reason=ClosedReason.ASSESSMENT_BLOCKED, now=now()
+        )
+        await db.commit()
+    if outcome == AttemptOutcome.BLOCKED_CLOSE:
+        assessment = body.get("assessment") or {}
+        logger.warning(
+            "finalization.assessment_blocked_close run_id=%s member_id=%s character_id=%s blocked_since=%s",
+            claim.identity.run_id, claim.identity.member_id, claim.identity.character_id,
+            assessment.get("blockedSince"),
+        )
+    return outcome
+
+
 async def _completed_turns_available(session_factory, claim, *, confirmed_closed=False):
     if get_settings().chat_event_driven_recovery_enabled and confirmed_closed:
         from app.services.chat_stream.reconcile_schedule import SweepResult
@@ -475,6 +508,11 @@ async def _process_claim(session_factory, claim):
             if body is None:
                 # finalize 도 스냅샷도 못 받았다 — 404 확답이면 은퇴 관찰을 잇는다.
                 outcome = await _run_unavailable(session_factory, claim)
+                return outcome
+            if _assessment_blocked(body):
+                # 정산이 평가 장벽(FINAL_BARRIER_TIMEOUT 등)에서 실패했고, chat-svc 가 빠진
+                # 평가가 다시 나오지 않는다고 답했다. 재시도 대신 정산 없는 종료로 넘긴다.
+                outcome = await _close_blocked(session_factory, claim, body)
                 return outcome
             outcome = await _retry(session_factory, claim, "SETTLEMENT_UNAVAILABLE")
             return outcome
@@ -1201,6 +1239,17 @@ class FinalizationWorker:
                     ),
                     name=f"call-lifecycle-completions-{index}",
                 )
+            settings = get_settings()
+            if settings.finalization_idle_sweep_enabled:
+                from app.services.conversation.finalization_idle_sweep import run_idle_sweeps
+                group.create_task(run_idle_sweeps(
+                    self.session_factory, interval_seconds=settings.finalization_idle_sweep_interval_seconds,
+                ), name="call-finalization-idle-sweep")
+            if settings.stale_call_sweep_enabled:
+                from app.services.conversation.stale_call_sweep import run_stale_call_sweeps
+                group.create_task(run_stale_call_sweeps(
+                    self.session_factory, interval_seconds=settings.stale_call_sweep_interval_seconds,
+                ), name="call-stale-call-sweep")
 
     async def _consume(self):
         while True:

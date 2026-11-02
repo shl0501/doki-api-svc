@@ -12,7 +12,8 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from app.services.common.retry_after import RETRY_AFTER_SECONDS
 from app.config import Settings
 from app.services.chat_stream.relay_observer import RelayObserver
-from app.services.observability.request_context import current_request_id
+from app.services.observability.error_code import error_code_headers
+from app.services.observability.request_context import outbound_request_id
 
 
 class ChatStreamUnavailable(RuntimeError):
@@ -128,6 +129,7 @@ def public_error_response(
         headers["Retry-After"] = error.retry_after
     if turn_id is not None:
         headers["X-Chat-Turn-Id"] = turn_id
+    headers.update(error_code_headers(error.code))
     return JSONResponse(
         status_code=error.status_code,
         content={"detail": {"code": error.code, "retryable": error.retryable}},
@@ -375,8 +377,10 @@ class ChatSvcUpstream:
             "X-RQC-Internal-Token": self._settings.chat_svc_internal_token,
         }
         # 발단 요청의 상관관계 ID. 복구 재개처럼 요청 밖에서 열리는 스트림은
-        # None → 생략 → chat-svc 가 자기 ID 를 만든다.
-        if (request_id := current_request_id()) is not None:
+        # job-<uuid>(켜져 있을 때) 또는 생략 → chat-svc 가 자기 ID 를 만든다.
+        if (request_id := outbound_request_id(
+            job_fallback=self._settings.chat_svc_job_request_id_enabled
+        )) is not None:
             headers["X-Request-Id"] = request_id
         if include_content_type:
             headers["Content-Type"] = "application/json"

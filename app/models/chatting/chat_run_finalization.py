@@ -100,6 +100,18 @@ class ChatRunFinalization(Base):
         nullable=False,
     )
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    #: 연속 정산 실패가 처음 시작된 시각(마이그레이션 167). 성공하거나 진행 확인이 끝나면
+    #: 비운다. 재시도 상한(`finalization_failure_window_seconds`)의 기준이다.
+    first_failed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    #: 재시도 상한이 세는 실패 수(마이그레이션 167). `finalization_policy.CAP_COUNTED_CODES` 만
+    #: 센다 — 전송 실패는 `failure_count` 와 백오프만 올린다. 성공·진행 확인에서 0 으로 돌린다.
+    cap_failure_count: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False
+    )
+    #: 정산 없는 종료로 넘긴 까닭. `FAILURE_CAP`·`ASSESSMENT_BLOCKED`·`OPS_CLOSE` 중 하나이고,
+    #: 사용자 이탈처럼 예전부터 있던 종료는 비어 있다. 값이 있으면 명시적 종료 요청이 남은
+    #: 통화도 판정 없이 마무리한다(`finalization.finish_abandoned`).
+    closed_reason: Mapped[str | None] = mapped_column(String(64))
     lifecycle_operation_id: Mapped[str | None] = mapped_column(String(128), unique=True)
     lifecycle_command_kind: Mapped[str | None] = mapped_column(String(32))
     lifecycle_request: Mapped[dict | None] = mapped_column(JSON().with_variant(JSONB, "postgresql"))

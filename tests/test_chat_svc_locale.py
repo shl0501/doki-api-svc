@@ -16,6 +16,7 @@ from app.models.member.member import Member
 from app.services.auth import create_access_token
 from app.services.character import chat_svc
 from app.services.character.chat_svc_http import ChatSvcRest
+from app.services.character.run_open import RunOpenReason, RunOpenRejected
 from tests.services.test_voice_lookup import set_legacy_content_locale
 
 CHARACTER_UID = UUID('11111111-1111-4111-8111-111111111111')
@@ -252,7 +253,9 @@ async def test_switch_without_a_voice_in_the_new_language_keeps_the_run(
 
 
 async def test_missing_member_does_not_create_a_default_language_run(transport):
-    assert await chat_svc.ensure_run(999, 1, CHARACTER_UID) is None
+    with pytest.raises(RunOpenRejected) as error:
+        await chat_svc.ensure_run(999, 1, CHARACTER_UID)
+    assert error.value.reason is RunOpenReason.UPSTREAM_UNAVAILABLE
     assert transport.posts == []
 
 
@@ -263,7 +266,9 @@ async def test_preference_database_failure_does_not_create_a_default_language_ru
         raise RuntimeError('test storage unavailable')
 
     monkeypatch.setattr('app.db.session.AsyncSessionLocal', broken_session)
-    assert await chat_svc.ensure_run(1, 1, CHARACTER_UID) is None
+    with pytest.raises(RunOpenRejected) as error:
+        await chat_svc.ensure_run(1, 1, CHARACTER_UID)
+    assert error.value.reason is RunOpenReason.UPSTREAM_UNAVAILABLE
     assert transport.posts == []
 
 
@@ -277,9 +282,11 @@ async def test_account_select_failure_does_not_send_a_session_request(
     engine = db_session_factory.kw['bind'].sync_engine
     event.listen(engine, 'before_cursor_execute', fail_account_query)
     try:
-        assert await chat_svc.ensure_run(1, 1, CHARACTER_UID) is None
+        with pytest.raises(RunOpenRejected) as error:
+            await chat_svc.ensure_run(1, 1, CHARACTER_UID)
     finally:
         event.remove(engine, 'before_cursor_execute', fail_account_query)
+    assert error.value.reason is RunOpenReason.UPSTREAM_UNAVAILABLE
     assert transport.posts == []
 
 
@@ -321,7 +328,10 @@ async def test_unavailable_locale_remains_409_without_a_korean_retry(
 async def test_other_upstream_conflict_keeps_existing_failure_behavior(transport):
     transport.status = 409
     transport.code = 'ANOTHER_CONFLICT'
-    assert await chat_svc.ensure_run(1, 1, CHARACTER_UID) is None
+    with pytest.raises(RunOpenRejected) as error:
+        await chat_svc.ensure_run(1, 1, CHARACTER_UID)
+    assert error.value.reason is RunOpenReason.UPSTREAM_UNAVAILABLE
+    assert error.value.upstream_status == 409
     assert len(transport.posts) == 1
 
 
@@ -352,7 +362,7 @@ async def test_call_creation_pins_locale_before_dispatch(db_session_factory, mon
         return chat_svc._NextStage(str(identity.stage_uid), None)
 
     async def observe(*args, **kwargs):
-        return None
+        return 'run-bound'
 
     async def dispatch(*args, **kwargs):
         async with db_session_factory() as db:
@@ -369,7 +379,9 @@ async def test_call_creation_pins_locale_before_dispatch(db_session_factory, mon
     monkeypatch.setattr(worker, 'dispatch_inline', dispatch)
     monkeypatch.setattr(worker, 'wait_for_call_session', observe)
     monkeypatch.setattr(chat_svc, '_rest', lambda: SimpleNamespace(configured=True))
-    await chat_svc.ensure_run_for_call(identity.member_id, identity.character_id, request['character_uid'], call.id)
+    assert await chat_svc.ensure_run_for_call(
+        identity.member_id, identity.character_id, request['character_uid'], call.id
+    ) == 'run-bound'
     async with db_session_factory() as db:
         intent = await db.get(CallFinalizationIntent, call.id)
         assert intent.session_request['body']['locale'] == locale

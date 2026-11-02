@@ -40,7 +40,7 @@ from app.services.common.capacity import (
 )
 from app.services.observability.request_context import (
     REQUEST_ID_HEADER,
-    current_request_id,
+    outbound_request_id,
 )
 
 logger = logging.getLogger(__name__)
@@ -151,7 +151,7 @@ class ChatSvcRest:
             "X-RQC-Internal-Token": self._settings.chat_svc_internal_token,
             "Content-Type": "application/json",
         }
-        if (request_id := current_request_id()) is not None:
+        if (request_id := self._outbound_request_id()) is not None:
             headers[REQUEST_ID_HEADER] = request_id
 
         async def read(client: httpx.AsyncClient) -> tuple[CanonicalGenerationResult, ...]:
@@ -194,6 +194,11 @@ class ChatSvcRest:
             )
             raise ChatSvcBatchUnavailable("chat history batch unavailable") from exc
 
+    def _outbound_request_id(self) -> str | None:
+        return outbound_request_id(
+            job_fallback=self._settings.chat_svc_job_request_id_enabled
+        )
+
     async def _request(
         self,
         method: str,
@@ -216,8 +221,8 @@ class ChatSvcRest:
             "X-RQC-Internal-Token": self._settings.chat_svc_internal_token,
         }
         # 발단 요청의 상관관계 ID. 요청 밖(기동 복구, 배경 정산의 새 컨텍스트)에서는
-        # None → 헤더 생략 → chat-svc 가 자기 ID 를 만든다.
-        if (request_id := current_request_id()) is not None:
+        # job-<uuid>(켜져 있을 때) 또는 헤더 생략 → chat-svc 가 자기 ID 를 만든다.
+        if (request_id := self._outbound_request_id()) is not None:
             headers[REQUEST_ID_HEADER] = request_id
         if json is not None:
             headers["Content-Type"] = "application/json"

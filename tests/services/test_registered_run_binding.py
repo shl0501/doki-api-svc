@@ -146,10 +146,21 @@ async def test_bound_call_single_live_read_keeps_identity_checks(
     monkeypatch.setattr("app.db.session.AsyncSessionLocal", db_session_factory)
     chat_svc.set_transport(rest)
     try:
-        result = await chat_svc.ensure_run_for_call(
-            identity.member_id, identity.character_id, character_uid, call.id
-        )
-        assert result == (None if invalid else identity.run_id)
+        from app.services.character.run_open import RunOpenReason, RunOpenRejected
+
+        if invalid:
+            # 확인하지 못한 run 은 생성을 받지 않는다. 이유를 모르므로 재시도 가능한 실패다.
+            with pytest.raises(RunOpenRejected) as error:
+                await chat_svc.ensure_run_for_call(
+                    identity.member_id, identity.character_id, character_uid, call.id
+                )
+            assert error.value.reason is RunOpenReason.UPSTREAM_UNAVAILABLE
+            assert error.value.run_id == identity.run_id
+        else:
+            result = await chat_svc.ensure_run_for_call(
+                identity.member_id, identity.character_id, character_uid, call.id
+            )
+            assert result == identity.run_id
         assert len(requests) == 1
     finally:
         chat_svc.set_transport(None)

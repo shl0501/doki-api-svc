@@ -6,6 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.character.character_stage import CharacterStage
+from app.services.character.run_open import NoChapterCause
 
 
 async def list_stages(
@@ -38,6 +39,24 @@ async def stage_for_progress(
         return gated[stage]
     free = [row for row in rows if row.turn_limit is None]
     return free[0] if free else None
+
+
+async def explain_no_next(
+    db: AsyncSession, character_id: int, stage: int
+) -> NoChapterCause:
+    """`stage_for_progress` 가 None 일 때 그 이유(LLD-C §4).
+
+    단계 `n` 은 깬 게이트 개수이고 챕터 번호(`stage_no`)는 1부터라, 단계가 마지막 챕터 번호
+    이상이면 있는 챕터를 다 깬 것이다(`ALL_COMPLETED`). 그 밖에는 다음 챕터 행이 비었거나
+    고르지 못한 것이므로 콘텐츠가 준비되지 않은 것으로 본다(`CONTENT_NOT_READY`). 챕터 행이
+    하나도 없는 캐릭터도 콘텐츠 미비다.
+    """
+    rows = await list_stages(db, character_id)
+    if not rows:
+        return NoChapterCause.CONTENT_NOT_READY
+    if stage >= max(row.stage_no for row in rows):
+        return NoChapterCause.ALL_COMPLETED
+    return NoChapterCause.CONTENT_NOT_READY
 
 
 async def gated_index(

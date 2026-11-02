@@ -8,6 +8,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.router import api_router
 from app.api.routes.conversation_stream import stream_message, stream_opening
@@ -17,6 +18,8 @@ from app.services.conversation.finalization_worker import FinalizationWorker
 from app.logging_config import configure_logging
 from app.middleware.request_logging import RequestLoggingMiddleware
 from app.services.observability import ai_log, events
+from app.services.observability.error_code import coded_http_exception_handler
+from app.services.observability.gauges import GaugeEmitter
 from app.middleware.security_headers import SecurityHeadersMiddleware
 from app.services.client_platform import ClientPlatformMiddleware
 from app.services.viewer_region import ViewerRegionMiddleware
@@ -123,6 +126,7 @@ async def lifespan(app: FastAPI):
     purge_worker = RetentionPurgeWorker(AsyncSessionLocal) if role != "http" else None
     if purge_worker is not None:
         purge_worker.start()
+    gauges: GaugeEmitter | None = None
     try:
         app.state.capacity_budgets = CapacityBudgets.from_settings(settings)
         install_budgets(app.state.capacity_budgets)
@@ -183,9 +187,23 @@ async def lifespan(app: FastAPI):
             app.state.chat_stream_upstream = upstream
             app.state.chat_stream_capacity = capacity
 
+        if settings.observability_gauges_enabled:
+            gauges = GaugeEmitter(
+                app_state=app.state,
+                session_factory=AsyncSessionLocal,
+                app_env=settings.app_env,
+                interval_seconds=settings.observability_gauges_interval_seconds,
+                stream_gauges=role != "control",
+                db_gauges=role != "http",
+                include_members=settings.event_log_enabled,
+            )
+            gauges.start()
+
         yield
     finally:
         try:
+            if gauges is not None:
+                await gauges.stop()
             if payment_worker is not None:
                 await payment_worker.stop()
             if purge_worker is not None:
@@ -247,6 +265,8 @@ def create_app() -> FastAPI:
         RequestValidationError,
         _request_validation_error_response,
     )
+    # 오류 코드를 `X-Error-Code` 헤더로도 싣는다(꺼져 있으면 기본 처리기와 같다).
+    app.add_exception_handler(StarletteHTTPException, coded_http_exception_handler)
 
     if settings.allowed_host_list:
         app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.allowed_host_list)

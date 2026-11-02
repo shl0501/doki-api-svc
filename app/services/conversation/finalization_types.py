@@ -61,6 +61,18 @@ class AttemptOutcome(StrEnum):
     DEFERRED = "deferred"
     LEASE_LOST = "lease_lost"
     RUN_GONE = "run_gone"
+    #: 재시도 상한에 닿아 정산 없는 종료로 넘겼다(`finalization_failure_cap_enabled`).
+    CLOSED_BY_CAP = "closed_by_cap"
+    #: chat-svc 가 평가 불가(`assessment.blocked`)라고 답해 정산 없는 종료로 넘겼다.
+    BLOCKED_CLOSE = "blocked_close"
+
+
+class ClosedReason(StrEnum):
+    """`chat_run_finalization.closed_reason`. 정산 없는 종료로 넘긴 까닭."""
+
+    FAILURE_CAP = "FAILURE_CAP"
+    ASSESSMENT_BLOCKED = "ASSESSMENT_BLOCKED"
+    OPS_CLOSE = "OPS_CLOSE"
 
 
 @dataclass(frozen=True, slots=True)

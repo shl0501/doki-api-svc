@@ -9,6 +9,7 @@ import pytest
 from app.config import Settings
 from app.services.character import chat_svc
 from app.services.character.chat_svc_http import ChatSvcRest
+from app.services.character.run_open import RunOpenReason, RunOpenRejected
 
 
 async def _noop_settle(member_id, character_id):
@@ -391,12 +392,13 @@ async def test_open_recovery_get_failure_queues_check_without_forcing_judgment(
     client, rest = _injected(handler)
     chat_svc.set_transport(rest)
     try:
-        assert (
+        # 확인하지 못한 run 은 "턴을 다 씀"이 아니다 — 재시도 가능한 실패로 올린다.
+        with pytest.raises(RunOpenRejected) as error:
             await chat_svc._open_run(
                 identity.member_id, identity.character_id, _UID, prefix="test"
             )
-            is None
-        )
+        assert error.value.reason is RunOpenReason.UPSTREAM_UNAVAILABLE
+        assert error.value.run_id == "run-A"
         async with db_session_factory() as db:
             job = await db.get(ChatRunFinalization, identity.run_id)
             assert job.state == "pending" and not job.force_finalize

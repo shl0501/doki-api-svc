@@ -21,6 +21,12 @@ from app.services.character.chat_svc_batch import (
     CanonicalGenerationResult,
     GenerationReference,
 )
+from app.services.character.run_open import (
+    NoChapterCause,
+    RunOpenReason,
+    RunOpenRejected,
+    settlement_wait_timeout,
+)
 from app.services.character.voice_lookup import (
     CallVoice,
     VoiceLanguageUnavailable,
@@ -379,15 +385,16 @@ async def resolve_call_start_voice(
 
 async def ensure_run(
     member_id: int, ledger_character_id: int, character_uid: uuid.UUID
-) -> str | None:
+) -> str:
     """이 사람의 진행 중인 run. 없으면 journey 상태로 고른 챕터로 연다.
 
     journey 의 `activeRunId` 를 먼저 본다 — 열린 run 이 있는데 새로 만들면 409 다.
+    열지 못하면 이유를 담은 `RunOpenRejected` 를 던진다.
     """
     if not _rest().configured:
-        return None
+        raise RunOpenRejected(RunOpenReason.UPSTREAM_UNAVAILABLE)
     if not await await_finalize(member_id, ledger_character_id):
-        return None
+        raise RunOpenRejected(RunOpenReason.SETTLEMENT_PENDING)
     return await _open_run(
         member_id, ledger_character_id, character_uid, prefix="chat_svc"
     )
@@ -402,7 +409,7 @@ class _NextStage:
     carryover_from_run_id: str | None
 
 
-async def _next_chapter(member_id: int, ledger_character_id: int) -> _NextStage | None:
+async def _next_chapter(member_id: int, ledger_character_id: int) -> _NextStage:
     """지금 열어야 할 챕터와 그 조상. 우리 단계와 우리 원장으로 푼다(ADR-0017).
 
     예전에는 chat-svc journey 의 `chapters[].status` 에서 골랐다(`pick_chapter`). 관계
@@ -415,18 +422,47 @@ async def _next_chapter(member_id: int, ledger_character_id: int) -> _NextStage 
     **통화에는 싣지 않는다.** 저쪽 `_create_free_chat` 이 그 필드를 명시적으로 거절한다
     ("free chat computes its own lineage") — 통화의 계보는 선행 챕터 PASS 뒤에 지난 통화들이
     붙는 사슬이라 호출자가 고르지 못한다. 판별자는 `mode` 가 아니라 턴 예산의 부재다.
+
+    열 챕터가 없으면 원인을 판정해 `NO_OPENABLE_CHAPTER` 로 던진다. 카탈로그 조회 자체가
+    실패하면 "열 챕터 없음"으로 뭉개지 않고 `UPSTREAM_UNAVAILABLE`(재시도 가능)로 던진다.
     """
     from app.db.session import AsyncSessionLocal
 
     try:
         async with db_work_session(session_factory=AsyncSessionLocal) as db:
-            return await resolve_next_chapter(db, member_id, ledger_character_id)
-    except Exception:  # noqa: BLE001 — 카탈로그 조회 실패는 "열 챕터 없음"으로 떨어뜨린다
+            chapter = await resolve_next_chapter(db, member_id, ledger_character_id)
+            if chapter is None:
+                raise await _no_chapter_rejection(db, member_id, ledger_character_id)
+            return chapter
+    except RunOpenRejected:
+        raise
+    except Exception as exc:  # noqa: BLE001 — 카탈로그 조회 실패는 분류하지 않은 실패다
         logger.warning(
             "chat_svc.chapter_lookup_failed member=%s character=%s",
             member_id, ledger_character_id, exc_info=True,
         )
-        return None
+        raise RunOpenRejected(RunOpenReason.UPSTREAM_UNAVAILABLE) from exc
+
+
+async def _no_chapter_rejection(
+    db, member_id: int, ledger_character_id: int
+) -> RunOpenRejected:
+    """`resolve_next_chapter` 가 None 일 때의 거절. 원인 판정이 실패해도 열 챕터가 없다는
+    사실은 이미 확인했으므로 원인만 비운다."""
+    from app.services.character import stage_catalog
+
+    cause: NoChapterCause | None = None
+    try:
+        stage = await relationship.get_stage(
+            db, member_id=member_id, character_id=ledger_character_id
+        )
+        cause = await stage_catalog.explain_no_next(db, ledger_character_id, stage)
+    except Exception:  # noqa: BLE001 — 원인은 보조 정보다
+        logger.warning(
+            "chat_svc.no_chapter_cause_failed member=%s character=%s",
+            member_id, ledger_character_id, exc_info=True,
+        )
+    return RunOpenRejected(RunOpenReason.NO_OPENABLE_CHAPTER, cause=cause)
 
 
 async def resolve_next_chapter(
@@ -458,19 +494,26 @@ async def resolve_next_chapter(
 
 async def ensure_run_for_stream(
     member_id: int, ledger_character_id: int, character_uid: uuid.UUID
-) -> str | None:
-    """대화 SSE 가 쓸 run. 접히는 중이거나 정산 중인 판이 있으면 기다린 뒤 연다."""
+) -> str:
+    """대화 SSE 가 쓸 run. 접히는 중이거나 정산 중인 판이 있으면 기다린 뒤 연다.
+
+    열지 못하면 이유를 담은 `RunOpenRejected` 를 던진다.
+    """
     if not _rest().configured:
-        return None
+        raise RunOpenRejected(RunOpenReason.UPSTREAM_UNAVAILABLE)
     if not await await_finalize(member_id, ledger_character_id):
-        return None
+        raise RunOpenRejected(RunOpenReason.SETTLEMENT_PENDING)
     return await _open_run(
         member_id, ledger_character_id, character_uid, prefix="chat_stream"
     )
 
 
-async def ensure_run_for_call(member_id: int, ledger_character_id: int, character_uid: uuid.UUID, call_id: int) -> str | None:
-    """Pin one session per call; HTTP requests only observe the lifespan runner."""
+async def ensure_run_for_call(member_id: int, ledger_character_id: int, character_uid: uuid.UUID, call_id: int) -> str:
+    """Pin one session per call; HTTP requests only observe the lifespan runner.
+
+    열지 못하면 이유를 담은 `RunOpenRejected` 를 던진다. 이유를 확인하지 못한 실패는
+    `UPSTREAM_UNAVAILABLE` 이다.
+    """
     from app.db.session import AsyncSessionLocal
     from app.models import CallFinalizationIntent, Character, Member, VideoChatting
     from app.models.chatting.video_chatting import VideoChattingStatus
@@ -552,17 +595,17 @@ async def ensure_run_for_call(member_id: int, ledger_character_id: int, characte
         # Unknown contracts cannot admit generation; the pinned job performs a
         # validated finite read and settles only if exhaustion is confirmed.
         await enqueue_run(member_id, ledger_character_id, run_id)
-        return None
+        raise RunOpenRejected(RunOpenReason.UPSTREAM_UNAVAILABLE, run_id=run_id)
     if not _rest().configured:
-        return None
+        raise RunOpenRejected(RunOpenReason.UPSTREAM_UNAVAILABLE)
     if not prepared:
         if not await await_finalize(member_id, ledger_character_id):
-            return None
+            raise RunOpenRejected(RunOpenReason.SETTLEMENT_PENDING)
         async with w._session(AsyncSessionLocal) as db:
             await f.lock_pair(db, member_id, ledger_character_id)
             chapter = await resolve_next_chapter(db, member_id, ledger_character_id)
             if chapter is None:
-                return None
+                raise await _no_chapter_rejection(db, member_id, ledger_character_id)
             member = await db.get(Member, member_id)
             # 언어와 Voice 는 한 결정이다(ADR-0023). 언어 행이 없으면 여기서 409 가 올라간다
             # — 통화 시작(`POST /calls`)이 먼저 걸렀어야 하지만 그 사이 어드민이 바꿨을 수 있다.
@@ -584,14 +627,17 @@ async def ensure_run_for_call(member_id: int, ledger_character_id: int, characte
             recovery_required = intent.session_last_error_code == "LEGACY_SESSION_RECOVERY_REQUIRED"
             await db.commit()
             if recovery_required:
-                return None
+                raise RunOpenRejected(RunOpenReason.UPSTREAM_UNAVAILABLE)
         # The session request is durable; open it from this request rather than
         # from whichever fixed consumer reaches it next.
         await w.dispatch_inline(AsyncSessionLocal, call_id=call_id)
-    return await w.wait_for_call_session(
+    run_id = await w.wait_for_call_session(
         AsyncSessionLocal, member_id=member_id, character_id=ledger_character_id,
         call_id=call_id, timeout_seconds=get_settings().chat_svc_turn_timeout_seconds,
     )
+    if not run_id:
+        raise RunOpenRejected(RunOpenReason.UPSTREAM_UNAVAILABLE)
+    return run_id
 
 
 # ─────────────────────── 열린 run 의 언어 전환 ───────────────────────
@@ -813,23 +859,26 @@ async def _open_run(
     character_uid: uuid.UUID,
     *,
     prefix: str,
-) -> str | None:
+) -> str:
     """열린 run을 찾거나 API 관계 단계로 고른 챕터로 새로 연다.
 
     **챕터 이름을 조립하지 않는다.** 캐릭터마다 명명이 다르고(`FIRST_MEETING_CAFE` vs
     `PARK_SERA_FIRST_MEETING_CLUB`) 콘텐츠 개정 때마다 바뀐다. chat-svc 가 내려준
     UID와 API 카탈로그로 고른다.
+
+    열지 못하면 `RunOpenRejected` 를 던진다. 이유를 확인한 경우만 그 이유를 싣고, 나머지는
+    전부 `UPSTREAM_UNAVAILABLE` 이다 — 실제 장애가 정상 진행 상태로 숨지 않게 한다.
     """
     rest = _rest()
     if not rest.configured:
         logger.info("%s.skip base=%s", prefix, rest.configured)
-        return None
+        raise RunOpenRejected(RunOpenReason.UPSTREAM_UNAVAILABLE)
 
     chapter = None
     try:
         res = await rest.get(rest.journey_path(str(character_uid)), member_id=member_id)
         if res is None:
-            return None
+            raise RunOpenRejected(RunOpenReason.UPSTREAM_UNAVAILABLE)
         if res.status_code != 200:
             logger.info(
                 "%s.journey_unusable status=%s character_uid=%s",
@@ -837,7 +886,9 @@ async def _open_run(
                 res.status_code,
                 character_uid,
             )
-            return None
+            raise RunOpenRejected(
+                RunOpenReason.UPSTREAM_UNAVAILABLE, upstream_status=res.status_code
+            )
 
         chapters = res.json().get("chapters") or []
         for ch in chapters:
@@ -848,30 +899,44 @@ async def _open_run(
             # 넘어가 대사를 더 못 받는다.
             usable = await _is_usable(member_id, run_id)
             if usable is None:
+                # None 은 "다 썼다"가 아니라 "확인하지 못했다"다(조회 실패·5xx·계약 불일치).
+                # 고정 작업이 유한 조회로 소진을 확인한 뒤에만 정산하므로, 사용자에게도
+                # 정상 종료가 아니라 재시도 가능한 실패로 알린다.
                 await enqueue_run(member_id, ledger_character_id, run_id)
-                return None
+                raise RunOpenRejected(RunOpenReason.UPSTREAM_UNAVAILABLE, run_id=run_id)
             if usable:
                 if not await _register_run(member_id, ledger_character_id, run_id):
-                    return None
+                    raise RunOpenRejected(
+                        RunOpenReason.UPSTREAM_UNAVAILABLE, run_id=run_id
+                    )
                 # 하던 판은 그대로 잇되, 계정 언어가 바뀌었으면 다음 대사부터 새 언어로 낸다.
                 await align_run_locale(member_id, ledger_character_id, run_id)
                 return run_id
             logger.info("%s.run_exhausted run=%s → 정산", prefix, run_id)
             if not await enqueue_run(member_id, ledger_character_id, run_id, force=True):
-                return None
+                raise RunOpenRejected(RunOpenReason.UPSTREAM_UNAVAILABLE, run_id=run_id)
             if not await await_finalize(member_id, ledger_character_id):
-                return None
+                # 턴을 다 쓴 판의 정산을 예약했다. 이번 이야기는 끝났다.
+                raise RunOpenRejected(RunOpenReason.CHAPTER_ENDED, run_id=run_id)
             break
 
         # 열린 run 이 없다(또는 방금 정산했다). 어느 챕터를 열지는 **우리가 정한다**
         # (ADR-0017) — 예전에는 chat-svc journey 의 카드 상태에서 골랐는데, 진행의
         # 정본이 이쪽으로 오면서 우리 단계와 우리 카탈로그 사본으로 푼다.
-        next_chapter = await _next_chapter(member_id, ledger_character_id)
-        if next_chapter is None:
+        try:
+            next_chapter = await _next_chapter(member_id, ledger_character_id)
+        except RunOpenRejected as rejected:
+            if rejected.reason is RunOpenReason.NO_OPENABLE_CHAPTER:
+                logger.info(
+                    "%s.no_openable_chapter character_uid=%s cause=%s",
+                    prefix, character_uid, rejected.cause,
+                )
+            raise
+        if next_chapter is None:  # 방어: 대체 구현이 예전 계약(None)을 돌려줄 때
             logger.info(
                 "%s.no_openable_chapter character_uid=%s", prefix, character_uid
             )
-            return None
+            raise RunOpenRejected(RunOpenReason.NO_OPENABLE_CHAPTER)
         chapter = next_chapter.stage_uid
 
         # 조상은 게이트 챕터에만 실린다(`_next_chapter` 참조) — 통화에 실으면 저쪽이 400 이다.
@@ -917,20 +982,34 @@ async def _open_run(
         if res is None or res.status_code not in (200, 201):
             status = res.status_code if res is not None else None
             logger.warning("%s.session status=%s chapter=%s", prefix, status, chapter)
-            return None
+            # 404 는 릴리스에 그 챕터가 없고, 500 은 챕터 콘텐츠를 싣다 실패한 것이다(LLD-C).
+            # 나머지(전송 실패, 502·503·504, 예상 밖 4xx)는 분류하지 않은 실패다.
+            reason = (
+                RunOpenReason.CHAPTER_UNAVAILABLE
+                if status in (404, 500)
+                else RunOpenReason.UPSTREAM_UNAVAILABLE
+            )
+            raise RunOpenRejected(reason, chapter_uid=chapter, upstream_status=status)
         body = res.json()
         run_id = body.get("runId") or (body.get("run") or {}).get("runId")
         if run_id is None:
             logger.warning("%s.session_no_run keys=%s", prefix, list(body))
-            return None
+            raise RunOpenRejected(
+                RunOpenReason.UPSTREAM_UNAVAILABLE,
+                chapter_uid=chapter, upstream_status=res.status_code,
+            )
         if not await _register_run(member_id, ledger_character_id, run_id):
-            return None
+            raise RunOpenRejected(
+                RunOpenReason.UPSTREAM_UNAVAILABLE, run_id=run_id, chapter_uid=chapter
+            )
         return run_id
-    except (HTTPException, VoiceLanguageUnavailable):
+    except (HTTPException, VoiceLanguageUnavailable, RunOpenRejected):
         raise
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
         logger.warning("%s.session_failed chapter=%s", prefix, chapter, exc_info=True)
-        return None
+        raise RunOpenRejected(
+            RunOpenReason.UPSTREAM_UNAVAILABLE, chapter_uid=chapter
+        ) from exc
 
 
 async def resolve_run_identity(member_id: int, character_id: int, run_id: str):
@@ -1017,6 +1096,12 @@ async def enqueue_run(
 
 
 async def await_finalize(member_id: int, character_id: int) -> bool:
+    """같은 회원·캐릭터의 이전 run 정산이 끝났는가.
+
+    `CHAT_STREAM_TYPED_FAILURES_ENABLED` 가 켜져 있으면 `SETTLEMENT_WAIT_SECONDS` 만 기다린다
+    (`settlement_wait_timeout`). 짧게 끝나는 정상 정산은 그대로 기다리고, 길어지면 호출자가
+    바로 `SETTLEMENT_PENDING` 으로 답한다.
+    """
     from app.db.session import AsyncSessionLocal
     from app.services.conversation.finalization_worker import wait_for_pair
 
@@ -1024,7 +1109,7 @@ async def await_finalize(member_id: int, character_id: int) -> bool:
         AsyncSessionLocal,
         member_id=member_id,
         character_id=character_id,
-        timeout_seconds=get_settings().chat_svc_turn_timeout_seconds,
+        timeout_seconds=settlement_wait_timeout(),
         purpose="end",
     )
 

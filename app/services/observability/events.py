@@ -64,6 +64,31 @@ def record(
             logger.warning("event.dropped 총 %d건 — 워커가 못 따라간다", _dropped)
 
 
+def _stdout_fields(event: dict[str, Any]) -> dict[str, Any]:
+    """stdout 줄에 최상위 필드로 더 실을 값. `api.request` 만, 켜져 있을 때만.
+
+    메시지 안의 JSON 문자열은 CloudWatch 로그 지표 필터가 필드로 읽지 못한다. 그렇다고
+    모든 기록을 펼치면 대화 내용이 담긴 기록까지 최상위로 올라온다. 그래서 내용이 없는
+    요청 기록 하나만, 정해 둔 필드만 펼친다(나머지는 포맷터 허용목록이 막는다).
+    """
+    if event.get("kind") != "api.request":
+        return {}
+    from app.config import get_settings
+
+    if not get_settings().structured_request_log_enabled:
+        return {}
+    detail = event.get("detail") or {}
+    return {
+        "event": "api.request",
+        "http_method": detail.get("method"),
+        "route": detail.get("path"),
+        "status_code": detail.get("status"),
+        "duration_ms": detail.get("ms"),
+        "request_id": detail.get("request_id"),
+        "error_code": detail.get("code"),
+    }
+
+
 async def _persist(rows: list[dict[str, Any]]) -> None:
     """한 묶음을 배경 DB 작업으로 기록한다.
 
@@ -112,7 +137,8 @@ async def _drain() -> None:
         rows, done = batch, batch
         batch = []
         for e in done:
-            logger.info("%s", json.dumps(e, ensure_ascii=False))
+            # 메시지는 예전 그대로 둔다 — 기존 Insights 질의가 이 문자열을 읽는다.
+            logger.info("%s", json.dumps(e, ensure_ascii=False), extra=_stdout_fields(e))
         try:
             await _persist(rows)
         except Exception:  # noqa: BLE001 — 기록 실패로 서비스를 세우지 않는다
