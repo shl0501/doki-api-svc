@@ -403,7 +403,10 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     # 화면 문구표(2026-11-02).
     ui_copy = _migration("168_ui_copy.py")
     assert ui_copy["down_revision"] == failure_cap["revision"]
-    assert _heads() == [ui_copy["revision"]]
+    # 새 홈·인기 순위 스위치를 켠다(2026-11-03).
+    home_on = _migration("169_home_switch_on.py")
+    assert home_on["down_revision"] == ui_copy["revision"]
+    assert _heads() == [home_on["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 
