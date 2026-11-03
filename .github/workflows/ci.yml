@@ -126,7 +126,9 @@ jobs:
       contents: read
       id-token: write
     runs-on: ${{ vars.BUILD_RUNNER || 'ubuntu-24.04-arm' }}
-    timeout-minutes: 30
+    # 전체 미디어를 포함한 checkout만 약 28분이 걸린 실행이 있었다(41698431644).
+    # 이미지 빌드·push까지 끝낼 시간을 확보한다. 테스트 제한·배포 순서는 그대로다.
+    timeout-minutes: 90
     env:
       SERVICE: api-svc
       ECR_PATH: influencer/api-svc
