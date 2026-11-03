@@ -1,0 +1,100 @@
+# 이미 검증한 구독 커밋만 발행하는 일회성 경로. 기존 이미지의 미디어 레이어를 재사용한다.
+name: publish-subscription-rollout
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+  id-token: write
+concurrency:
+  group: subscription-rollout-89129935
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    env:
+      SOURCE_SHA: 89129935df192435109e4baf6314b757ccbc8b88
+      BASE_SHA: 64ee701f91882a949a41ddcf3bb05035334cdfd3
+      TEST_RUN: '41711604312'
+      AWS_REGION: ap-northeast-2
+      ECR_PATH: influencer/api-svc
+      ECR_REPOSITORY: 000000000001.dkr.ecr.ap-northeast-2.amazonaws.com/influencer/api-svc
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 89129935df192435109e4baf6314b757ccbc8b88
+          filter: blob:none
+          sparse-checkout: |
+            app
+            alembic
+            scripts
+            data/seed
+            deploy
+      - name: Verify tested source and unchanged base assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/$TEST_RUN --jq .head_sha)" = "$SOURCE_SHA"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$TEST_RUN/jobs?per_page=100" \
+            --jq '.jobs[] | select(.name == "test" and .conclusion == "success") | .id' > /tmp/passed-test
+          test -s /tmp/passed-test
+          git fetch --filter=blob:none --no-tags --depth=1 origin "$BASE_SHA"
+          # 의존 패키지·시작 설정·모든 미디어가 같을 때만 기존 레이어를 재사용한다.
+          git diff --exit-code "$BASE_SHA" "$SOURCE_SHA" -- Dockerfile pyproject.toml uv.lock alembic.ini
+          git diff --exit-code "$BASE_SHA" "$SOURCE_SHA" -- data ':!data/seed'
+          # 덮어쓰기로 옛 파일이 남을 수 있는 삭제·이름 변경이 있으면 중단한다.
+          test -z "$(git diff --name-only --diff-filter=DR "$BASE_SHA" "$SOURCE_SHA" -- app alembic scripts data/seed)"
+      - name: AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::000000000001:role/gha-publish-api-svc
+          aws-region: ap-northeast-2
+      - name: Publish code layer over existing image
+        id: image
+        run: |
+          set -euo pipefail
+          base_digest=$(aws ecr describe-images --repository-name "$ECR_PATH" --image-ids imageTag="$BASE_SHA" --query 'imageDetails[0].imageDigest' --output text)
+          [[ "$base_digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          aws ecr get-login-password --region "$AWS_REGION" | docker login --username AWS --password-stdin "${ECR_REPOSITORY%%/*}"
+          cat > /tmp/Dockerfile.subscription-overlay <<'DOCKER'
+          # syntax=docker/dockerfile:1
+          ARG BASE_IMAGE
+          FROM ${BASE_IMAGE}
+          COPY --link app /app/app
+          COPY --link alembic /app/alembic
+          COPY --link scripts /app/scripts
+          COPY --link data/seed /app/data/seed
+          DOCKER
+          docker buildx create --driver docker-container --use
+          docker buildx build --platform linux/arm64 --push \
+            --build-arg "BASE_IMAGE=$ECR_REPOSITORY@$base_digest" \
+            -f /tmp/Dockerfile.subscription-overlay -t "$ECR_REPOSITORY:$SOURCE_SHA" .
+          digest=$(aws ecr describe-images --repository-name "$ECR_PATH" --image-ids imageTag="$SOURCE_SHA" --query 'imageDetails[0].imageDigest' --output text)
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - name: Deployment repository token
+        id: token
+        uses: actions/create-github-app-token@v1
+        with:
+          app-id: ${{ secrets.DEPLOY_APP_ID }}
+          private-key: ${{ secrets.DEPLOY_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: deployments
+      - name: Submit verified image to existing deployment pipeline
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          DIGEST: ${{ steps.image.outputs.digest }}
+        run: |
+          set -euo pipefail
+          ROLES_B64="$(base64 -w0 deploy/roles.yaml)"
+          gh api "repos/$GITHUB_REPOSITORY_OWNER/deployments/dispatches" \
+            -f event_type=artifact-published \
+            -f 'client_payload[service]=api-svc' \
+            -f "client_payload[revision]=$SOURCE_SHA" \
+            -f "client_payload[digest]=$DIGEST" \
+            -f "client_payload[repository]=$ECR_REPOSITORY" \
+            -f "client_payload[roles_b64]=$ROLES_B64" \
+            -f "client_payload[run_url]=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
