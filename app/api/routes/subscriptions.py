@@ -78,6 +78,13 @@ class PrepareRequest(BaseModel):
     terms_document_id: int = Field(gt=0)
 
 
+def is_upgrade(held: SubscriptionPlan, wanted: SubscriptionPlan) -> bool:
+    """매일 통화·문자가 모두 줄지 않고 하나라도 늘면 상위 플랜이다."""
+    return (wanted.product_id != held.product_id
+            and wanted.daily_seconds >= held.daily_seconds and wanted.daily_messages >= held.daily_messages
+            and (wanted.daily_seconds, wanted.daily_messages) != (held.daily_seconds, held.daily_messages))
+
+
 @router.post("/google/prepare")
 async def prepare(body: PrepareRequest, db: AsyncSession = Depends(get_db), member_id: int = Depends(get_required_member_id)):
     enabled()
@@ -103,14 +110,22 @@ async def prepare(body: PrepareRequest, db: AsyncSession = Depends(get_db), memb
     if document.version != latest_version:
         raise HTTPException(409, detail={"code": "SUBSCRIPTION_TERMS_CHANGED"})
     current = await status(db=db, member_id=member_id)
+    change = None
     if current["active"]:
-        raise HTTPException(409, detail={"code": "SUBSCRIPTION_ALREADY_ACTIVE"})
+        # 구독 중에는 상위 플랜으로 바꾸는 것만 연다(2026-11-04). 앱이 Google Play 교체 결제(즉시·전액)로
+        # 새 토큰을 받고, sync 가 옛 토큰을 superseded 로 돌린 뒤 새 주문의 월 크레딧을 지급한다.
+        # 하위 플랜·같은 플랜은 막는다 — 다음 결제일 교체(deferred)는 실결제 검증 전이라 열지 않는다.
+        held = await db.get(SubscriptionPlan, current["plan_code"]) if current["plan_code"] else None
+        if held is None or not is_upgrade(held, plan):
+            raise HTTPException(409, detail={"code": "SUBSCRIPTION_ALREADY_ACTIVE"})
+        change = "upgrade"
     account = await db.get(SubscriptionAccount, member_id)
     if account is None:
         db.add(SubscriptionAccount(party_id=member_id, account_id=account_id_for(member_id)))
     db.add(SubscriptionTermsAcceptance(party_id=member_id, product_id=plan.product_id, terms_document_id=document.id))
     await db.commit()
-    return {"account_id": account_id_for(member_id), "product_id": body.product_id, "base_plan_id": plan.base_plan_id}
+    return {"account_id": account_id_for(member_id), "product_id": body.product_id, "base_plan_id": plan.base_plan_id,
+            "change": change}
 
 
 @router.post("/google/verify")

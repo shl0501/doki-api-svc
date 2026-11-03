@@ -35,6 +35,8 @@ RAW_SQL = [
 def _op_chunks(source: str) -> list[str]:
     """`op.` 호출 단위로 자른다 — 괄호 중첩(sa.Column(...))을 정규식으로 넘지 않기 위해."""
     starts = [m.start() for m in OP_CALL.finditer(source)]
+    if not starts:  # op.get_bind() 만 쓰는 데이터 마이그레이션(예: 180)은 잘라 볼 호출이 없다
+        return []
     return [source[a:b] for a, b in zip(starts, starts[1:] + [len(source)], strict=True)]
 
 

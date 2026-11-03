@@ -51,6 +51,12 @@ ACTIVE·GRACE·CANCELED이면서 아직 만료되지 않은 기간만 일일 혜
 
 주요 잠금 순서는 회원 → 거래 당사자 → 이용권 → 지갑이다. 통화 쪽은 통화 → 이용권 → 지갑 순서다. Google HTTP 호출 중 DB 트랜잭션을 유지하지 않는다. 운영과 분리된 PostgreSQL에서 기존 테이블에 구독 마이그레이션 178·179를 적용하고 기존 잔액 불변, 동시 최초 구매/갱신/환불 및 일일 문자 한도를 검증했다. 스토어 HTTP 응답은 대역이므로 실제 Play 결제 검증을 대신하지 않는다.
 
+## Plan Change
+
+구독 중에는 상위 플랜으로 바꾸는 것만 연다(2026-11-04). 상위 플랜은 매일 통화·문자가 모두 줄지 않고 하나라도 느는 플랜이다(`routes/subscriptions.is_upgrade`). `prepare` 가 `change: "upgrade"` 를 돌려주면 앱은 Google Play 교체 결제(`SubscriptionUpdateParams`, 즉시·전액 결제 `CHARGE_FULL_PRICE`)로 새 토큰을 받는다. `verify` 는 새 토큰의 `linkedPurchaseToken` 으로 옛 토큰을 superseded 로 돌리고, 새 주문에 새 플랜의 월 크레딧을 지급하며, 일일 혜택을 새 플랜으로 바꾼다. 결제일은 변경한 날로 다시 시작한다.
+
+하위 플랜·같은 플랜은 `SUBSCRIPTION_ALREADY_ACTIVE` 로 막는다. 다음 결제일 교체(deferred)는 새 토큰의 주문 대조가 실결제로 검증되지 않아 열지 않았다. 하위 플랜을 원하면 해지 후 만료되고 다시 구독한다.
+
 ## Daily Usage
 
 한국시간 자정 초기화, 이월 없음. 통화 슬롯은 최대 60초이며 자정·구독 만료를 넘지 않는다. 슬롯은 시작 때 예약되므로 일찍 종료한 초 단위 차액은 자동 복구하지 않는다. 이미 예약한 슬롯은 재시도로 중복 차감하지 않는다. 무료분 뒤에는 `CALL_CREDIT_CONSENT_REQUIRED`와 현재 `per_minute`를 반환한다. 사용자가 그 가격을 승인한 해당 통화만 크레딧을 사용한다. 가격이 바뀌면 `PRICE_CHANGED`로 다시 동의받는다.

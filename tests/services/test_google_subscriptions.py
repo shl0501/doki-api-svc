@@ -286,3 +286,54 @@ async def test_reconciliation_only_scans_due_non_superseded_tokens(db):
     sub.superseded = True
     await db.commit()
     assert await due_subscriptions(db, now=now) == []
+
+
+async def _seed_plus(db):
+    db.add(CreditPackage(id=991, paid_credit=600, bonus_credit=0, price=0, offer_code="ping_plus"))
+    await db.flush()
+    db.add(SubscriptionPlan(product_id="ping_plus", title="PING Plus", base_plan_id="monthly",
+                            daily_messages=25, daily_seconds=300, credit_package_id=991, sales_enabled=True))
+    (await db.get(SubscriptionPlan, "ping_daily")).sales_enabled = True
+    await db.commit()
+
+
+async def test_subscriber_can_prepare_only_an_upgrade(client, db):
+    await seed(db)
+    await _seed_plus(db)
+    await sync(db, Store())
+    same = await client.post('/api/v1/subscriptions/google/prepare', headers=_auth(), json={"product_id": "ping_daily", "terms_document_id": 990})
+    assert same.status_code == 409 and same.json()["detail"]["code"] == "SUBSCRIPTION_ALREADY_ACTIVE"
+    up = await client.post('/api/v1/subscriptions/google/prepare', headers=_auth(), json={"product_id": "ping_plus", "terms_document_id": 990})
+    assert up.status_code == 200, up.text
+    assert up.json()["change"] == "upgrade"
+
+
+async def test_subscriber_cannot_prepare_a_downgrade(client, db):
+    await seed(db)
+    await _seed_plus(db)
+    store = Store()
+    store.body["lineItems"][0]["productId"] = "ping_plus"
+    await sync(db, store)
+    down = await client.post('/api/v1/subscriptions/google/prepare', headers=_auth(), json={"product_id": "ping_daily", "terms_document_id": 990})
+    assert down.status_code == 409 and down.json()["detail"]["code"] == "SUBSCRIPTION_ALREADY_ACTIVE"
+
+
+async def test_upgrade_replacement_supersedes_old_token_and_grants_new_plan(db):
+    await seed(db)
+    await _seed_plus(db)
+    await sync(db, Store())
+    upgraded = Store()
+    upgraded.body["lineItems"][0].update(productId="ping_plus", latestSuccessfulOrderId="GPA.test..1")
+    upgraded.body["linkedPurchaseToken"] = "purchase-1"
+
+    async def order(order_id):
+        return {"orderId": order_id, "purchaseToken": "purchase-2", "state": "PROCESSED",
+                "createTime": upgraded.now.isoformat(), "total": {"currencyCode": "KRW", "units": "9900"}}
+    upgraded.get_order = order
+    result = await sync_subscription(db, upgraded, purchase_token="purchase-2", member_id=1)
+    assert result["credits_granted"] == 600
+    from app.services.payment.iap.google import google_token_key
+    assert (await db.get(GoogleSubscription, google_token_key("purchase-1"))).superseded is True
+    allowance = await db.get(MemberCallAllowance, 1)
+    assert allowance.plan_code == "ping_plus" and allowance.daily_seconds == 300 and allowance.daily_messages == 25
+    assert await balance(db) == 100 + 300 + 600

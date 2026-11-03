@@ -434,7 +434,10 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     assert allowance["down_revision"] == switches_off["revision"]
     subscriptions = _migration("179_google_subscriptions.py")
     assert subscriptions["down_revision"] == allowance["revision"]
-    assert _heads() == [subscriptions["revision"]]
+    # 구독 화면 문구를 6개 언어로 ui.copy 에 싣는다(2026-11-04).
+    subscription_copy = _migration("180_subscription_ui_copy.py")
+    assert subscription_copy["down_revision"] == subscriptions["revision"]
+    assert _heads() == [subscription_copy["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 
