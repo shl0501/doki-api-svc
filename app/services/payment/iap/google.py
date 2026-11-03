@@ -140,7 +140,7 @@ class GooglePlayClient:
     def _app_url(self, path: str) -> str:
         return f"{API_BASE}/applications/{quote(self.package_name, safe='')}{path}"
 
-    async def _get(self, url: str) -> httpx.Response:
+    async def _get(self, url: str, *, operation: str = "purchase_get") -> httpx.Response:
         headers = {"Authorization": f"Bearer {await self._token_source.token()}"}
         try:
             if self._http is not None:
@@ -149,14 +149,13 @@ class GooglePlayClient:
                 async with httpx.AsyncClient(timeout=self._timeout) as http:
                     response = await http.get(url, headers=headers)
         except httpx.HTTPError as exc:
+            logger.warning("google play request failed operation=%s transport=%s", operation, type(exc).__name__)
             raise IapStoreUnavailable("구글 결제 서버와 통신하지 못했습니다.") from exc
+        if response.status_code >= 400:
+            # 구매 토큰이 든 URL과 Google 응답 본문은 남기지 않는다.
+            logger.warning("google play request failed operation=%s status=%s", operation, response.status_code)
         if response.status_code in (401, 403):
             # 서비스 계정 권한(Play Console > 사용자 및 권한) 문제다. 사용자 잘못이 아니다.
-            logger.error(
-                "google play API refused service account status=%s body=%s",
-                response.status_code,
-                response.text[:500],
-            )
             raise IapStoreUnavailable("구글 결제 서버와 통신하지 못했습니다.")
         return response
 
@@ -173,33 +172,55 @@ class GooglePlayClient:
 
     async def get_order(self, order_id: str) -> dict[str, Any]:
         """`orders.get`. 구매 조회가 통과한 뒤에 부르므로 어떤 실패든 통신 실패로 본다."""
-        return _json_body(await self._get(self._app_url(f"/orders/{quote(order_id, safe='')}")))
+        return _json_body(await self._get(self._app_url(f"/orders/{quote(order_id, safe='')}"), operation="order_get"))
 
     async def get_subscription(self, purchase_token: str) -> dict[str, Any]:
         response = await self._get(self._app_url(
             f"/purchases/subscriptionsv2/tokens/{quote(purchase_token, safe='')}"
-        ))
+        ), operation="subscription_get")
         if response.status_code in (400, 404, 410):
             raise IapInvalidPurchase("구독 정보를 확인하지 못했습니다.")
         return _json_body(response)
 
     async def acknowledge_subscription(self, product_id: str, purchase_token: str) -> None:
-        """구독은 consume하지 않는다. 혜택을 DB에 커밋한 뒤 확인한다. 재시도 가능하다."""
+        """앱·RTDN 경합/응답 유실은 Google의 확인 상태로 복구한다. 미확인은 실패로 남긴다."""
         url = self._app_url(
             f"/purchases/subscriptions/{quote(product_id, safe='')}/tokens/"
             f"{quote(purchase_token, safe='')}:acknowledge"
         )
         headers = {"Authorization": f"Bearer {await self._token_source.token()}"}
         try:
-            if self._http is not None:
-                response = await self._http.post(url, headers=headers, json={}, timeout=self._timeout)
-            else:
-                async with httpx.AsyncClient(timeout=self._timeout) as http:
-                    response = await http.post(url, headers=headers, json={})
-        except httpx.HTTPError as exc:
+            # 외부 요청마다 timeout을 새로 시작해 무한히 늘어나지 않도록 전체 복구도 제한한다.
+            async with asyncio.timeout(self._timeout * 2):
+                for attempt in range(2):
+                    status = None
+                    try:
+                        if self._http is not None:
+                            response = await self._http.post(url, headers=headers, json={}, timeout=self._timeout)
+                        else:
+                            async with httpx.AsyncClient(timeout=self._timeout) as http:
+                                response = await http.post(url, headers=headers, json={})
+                        status = response.status_code
+                        if 200 <= status < 300:
+                            return
+                    except httpx.HTTPError as exc:
+                        logger.warning("google play request failed operation=subscription_ack transport=%s", type(exc).__name__)
+                    logger.warning("google play request failed operation=subscription_ack status=%s attempt=%s", status, attempt + 1)
+                    # 다른 요청이 먼저 확인했거나 성공 응답만 유실됐을 수 있다. 오류를 무조건 삼키지 않는다.
+                    try:
+                        current = await self.get_subscription(purchase_token)
+                    except IapError:
+                        current = {}
+                    if current.get("acknowledgementState") == "ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED":
+                        logger.info("google play subscription acknowledgement recovered by readback")
+                        return
+                    if attempt == 1 or status not in {None, 409, 429, 500, 502, 503, 504}:
+                        break
+                    await asyncio.sleep(0.25)
+        except TimeoutError as exc:
+            logger.warning("google play acknowledgement recovery deadline exceeded")
             raise IapStoreUnavailable("구독 확인을 완료하지 못했습니다. 다시 시도해 주세요.") from exc
-        if response.status_code >= 400:
-            raise IapStoreUnavailable("구독 확인을 완료하지 못했습니다. 다시 시도해 주세요.")
+        raise IapStoreUnavailable("구독 확인을 완료하지 못했습니다. 다시 시도해 주세요.")
 
 
 def _json_body(response: httpx.Response) -> dict[str, Any]:

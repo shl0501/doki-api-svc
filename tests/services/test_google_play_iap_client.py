@@ -166,3 +166,43 @@ async def test_invalid_subscription_token(status):
 async def test_subscription_ack_failure_remains_retryable(status):
     with pytest.raises(IapStoreUnavailable):
         await _client(lambda _: httpx.Response(status)).acknowledge_subscription("ping_daily", "tok")
+
+
+@pytest.mark.parametrize("failure", [409, 500, "lost_response"])
+async def test_ack_error_is_recovered_only_when_google_confirms_acknowledged(failure):
+    methods = []
+    def handler(request):
+        methods.append(request.method)
+        if request.method == "POST":
+            if failure == "lost_response":
+                raise httpx.ReadTimeout("response lost", request=request)
+            return httpx.Response(failure)
+        return httpx.Response(200, json={"acknowledgementState": "ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED"})
+    await _client(handler).acknowledge_subscription("ping_plus", "secret-purchase-token")
+    assert methods == ["POST", "GET"]
+
+
+async def test_ack_conflict_while_pending_retries_without_requiring_app_refresh():
+    methods = []
+    def handler(request):
+        methods.append(request.method)
+        if methods == ["POST"]:
+            return httpx.Response(409)
+        if request.method == "GET":
+            return httpx.Response(200, json={"acknowledgementState": "ACKNOWLEDGEMENT_STATE_PENDING"})
+        return httpx.Response(200, json={})
+    await _client(handler).acknowledge_subscription("ping_plus", "tok")
+    assert methods == ["POST", "GET", "POST"]
+
+
+@pytest.mark.parametrize("body", [{}, {"acknowledgementState": "ACKNOWLEDGEMENT_STATE_PENDING"}])
+async def test_ack_never_claims_success_without_confirmation(body, caplog):
+    methods = []
+    def handler(request):
+        methods.append(request.method)
+        return httpx.Response(200, json=body) if request.method == "GET" else httpx.Response(409)
+    with pytest.raises(IapStoreUnavailable):
+        await _client(handler).acknowledge_subscription("ping_plus", "secret-purchase-token")
+    assert methods == ["POST", "GET", "POST", "GET"]
+    assert "secret-purchase-token" not in caplog.text
+    assert "access-token" not in caplog.text

@@ -102,6 +102,63 @@ async def test_concurrent_purchase_renewal_and_refund_are_idempotent(pg):
         assert await db.scalar(select(func.count()).select_from(SubscriptionPeriod)) == 2
 
 
+@pytest.mark.parametrize("environment", ["Test", "Production"])
+async def test_app_rtdn_ack_conflict_and_restore_grant_one_order_once(pg, environment):
+    """지급 커밋 뒤 앱 ACK가 대기하는 사이 RTDN이 ACK를 먼저 끝내는 실제 연결 경합."""
+    import httpx
+    from copy import deepcopy
+    from app.models.credit.credit_history import CreditHistory
+    from app.services.payment.iap.google import GooglePlayClient
+    from tests.services.test_google_play_iap_client import StaticToken
+
+    first_ack = asyncio.Event()
+    other_ack = asyncio.Event()
+    store = Store()
+    if environment == "Production":
+        store.body.pop("testPurchase")
+    calls = 0
+    async def handler(request):
+        nonlocal calls
+        if request.method == "GET":
+            return httpx.Response(200, json=deepcopy(store.body))
+        calls += 1
+        if calls == 1:
+            first_ack.set()
+            await asyncio.wait_for(other_ack.wait(), 5)
+            return httpx.Response(409)
+        store.body["acknowledgementState"] = "ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED"
+        other_ack.set()
+        return httpx.Response(200, json={})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        google = GooglePlayClient(package_name="com.dokilabs.android", token_source=StaticToken(), http=http)
+        store.acknowledge_subscription = google.acknowledge_subscription
+        async def sync(member_id):
+            async with pg() as db:
+                return await sync_subscription(db, store, purchase_token="purchase-1", member_id=member_id)
+        first = asyncio.create_task(sync(1))
+        try:
+            await asyncio.wait_for(first_ack.wait(), 5)
+            second = await sync(None)  # RTDN은 최초 앱 지급으로 저장된 당사자를 찾는다.
+            result = await first
+        finally:
+            other_ack.set()
+            if not first.done():
+                first.cancel()
+                await asyncio.gather(first, return_exceptions=True)
+        assert result["credits_granted"] == 300
+        assert second["credits_granted"] == 0
+        for _ in range(3):
+            assert (await sync(1))["credits_granted"] == 0
+        async with pg() as db:
+            assert (await get_balance(db, 1))[0] == 400
+            assert await db.scalar(select(func.count()).select_from(Payment)) == 1
+            assert await db.scalar(select(func.count()).select_from(SubscriptionPeriod)) == 1
+            assert await db.scalar(select(func.count()).select_from(CreditHistory).where(
+                CreditHistory.reference_type == "payment")) == 1
+            assert (await db.scalar(select(Payment))).store_environment == environment
+
+
 async def test_concurrent_texts_cannot_exceed_daily_quota(pg):
     async with pg() as db:
         await sync_subscription(db, Store(), purchase_token="purchase-1", member_id=1)
