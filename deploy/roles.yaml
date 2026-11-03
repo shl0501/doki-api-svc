@@ -17,6 +17,9 @@ jobs:
   # 시드 묶음 뒤에 추가한 캐릭터(data/characters/<handle>.json). 없으면 꺼진 채로 등록하고, 있으면
   # 건드리지 않는다(멱등). 마이그레이션 등록은 빈 DB 에서 건너뛰어 새 환경에 캐릭터가 빠졌다 —
   # 이 잡은 시드 뒤라 그 조건이 없다. 아래 잡들이 handle 로 캐릭터를 찾으므로 그 앞이어야 한다.
+  # 구독 상품은 기존 시드 뒤에 비판매 상태로만 추가한다. 회원 잔액은 바꾸지 않는다.
+  - name: subscription-catalog
+    command: ["python", "-m", "scripts.seed_subscription_catalog", "--execute"]
   - name: characters
     command: ["python", "-m", "scripts.load_characters"]
   # 만남 전 이야기(카톡 화면)와 프로필 카드. 묶음 파일(data/approved_stage_stories.json,

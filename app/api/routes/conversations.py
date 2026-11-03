@@ -40,6 +40,7 @@ from app.services.character.voice_lookup import VoiceLanguageUnavailable
 from app.services.common.cursor import decode_cursor
 from app.services.credit import InsufficientCredit, get_balance
 from app.services.credit import call_billing
+from app.api.schemas.conversation import CallCreditOptions
 from app.services.conversation import (
     end_call,
     list_conversations,
@@ -198,6 +199,7 @@ async def messages(
 )
 async def start(
     character_id: int,
+    body: CallCreditOptions | None = None,
     db: AsyncSession = Depends(get_db),
     member_id: int = Depends(get_required_member_id),
 ):
@@ -234,7 +236,8 @@ async def start(
         if started.created:
             await call_billing.charge_call_start(db, call=call, member_id=member_id)
         billing = await call_billing.ensure_minute_paid(
-            db, call_id=call.id, member_id=member_id
+            db, call_id=call.id, member_id=member_id,
+            accepted_credit_price=body.credit_consent_per_minute if body else None,
         )
     except InsufficientCredit as exc:
         await db.rollback()
@@ -266,12 +269,17 @@ def _billing(billing: call_billing.CallBilling | None) -> CallBilling | None:
         per_minute=billing.per_minute,
         billed_until=billing.billed_until,
         billed_minutes=billing.billed_minutes,
+        funding_source=billing.funding_source,
+        charged_credits=billing.charged_credits,
+        allowance_remaining_seconds=billing.allowance_remaining_seconds,
+        allowance_resets_at=billing.allowance_resets_at,
     )
 
 
 @router.post("/calls/{call_id}/tick", response_model=CallTickResponse)
 async def tick(
     call_id: int,
+    body: CallCreditOptions | None = None,
     db: AsyncSession = Depends(get_db),
     member_id: int = Depends(get_required_member_id),
 ):
@@ -283,7 +291,8 @@ async def tick(
     """
     try:
         billing = await call_billing.ensure_minute_paid(
-            db, call_id=call_id, member_id=member_id
+            db, call_id=call_id, member_id=member_id,
+            accepted_credit_price=body.credit_consent_per_minute if body else None,
         )
     except InsufficientCredit as exc:
         await db.rollback()
@@ -294,10 +303,14 @@ async def tick(
     balance, _paid, _free = await get_balance(db, member_id)
     await db.commit()
     if billing is None:
-        billing = call_billing.CallBilling(per_minute=0, billed_until=None, billed_minutes=0)
+        billing = call_billing.CallBilling(per_minute=0, billed_until=None, billed_minutes=0, funding_source="exempt")
     return CallTickResponse(
         billed_until=billing.billed_until,
         billed_minutes=billing.billed_minutes,
+        funding_source=billing.funding_source,
+        charged_credits=billing.charged_credits,
+        allowance_remaining_seconds=billing.allowance_remaining_seconds,
+        allowance_resets_at=billing.allowance_resets_at,
         per_minute=billing.per_minute,
         credit_balance=balance,
     )

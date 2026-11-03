@@ -558,6 +558,46 @@ async def revoke_credits(
     return history, took_paid, took_bonus
 
 
+async def revoke_payment_lots(db: AsyncSession, *, member_id: int, payment_id: int) -> int:
+    """해당 결제로 생성한 lot만 회수한다. 다른 구매의 잔액을 대신 차감하지 않는다.
+
+    회수된 lot은 즉시 만료시켜 뒤늦은 메시지 실패 환불로 부활하지 않도록 한다.
+    호출자가 payment 상태 변경과 함께 커밋한다.
+    """
+    wallet = await _locked_user_credit(db, member_id)
+    lots = (await db.scalars(select(CreditLot).where(
+        CreditLot.user_credit_id == wallet.id,
+        CreditLot.id.in_(select(CreditLotMovement.credit_lot_id).join(
+            CreditHistory, CreditHistory.id == CreditLotMovement.credit_history_id
+        ).where(CreditHistory.party_id == member_id,
+                CreditHistory.idempotency_key == f"payment:{payment_id}:grant",
+                CreditLotMovement.amount_delta > 0)),
+    ).order_by(CreditLot.id).with_for_update())).all()
+    now = datetime.now(timezone.utc)
+    paid = sum(lot.remaining_amount for lot in lots if lot.credit_type == LOT_PAID)
+    free = sum(lot.remaining_amount for lot in lots if lot.credit_type == LOT_FREE)
+    if paid > wallet.paid_credit or free > wallet.free_credit:
+        raise RuntimeError("credit lot total exceeds cached balance")
+    changes = [(lot, lot.remaining_amount) for lot in lots]
+    for lot in lots:
+        lot.remaining_amount, lot.expires_at = 0, now
+    wallet.paid_credit -= paid
+    wallet.free_credit -= free
+    _sync_total(wallet)
+    history = CreditHistory(party_id=member_id, user_credit_id=wallet.id, transaction_type=TX_REFUND,
+                            change_amount=-(paid + free), paid_amount=-paid, free_amount=-free,
+                            paid_balance_after=wallet.paid_credit, free_balance_after=wallet.free_credit,
+                            reason="구독 주문 환불에 따른 해당 크레딧 회수", reference_type="payment_cancel",
+                            reference_id=payment_id, idempotency_key=f"subscription:{payment_id}:revoke")
+    db.add(history)
+    await db.flush()
+    for lot, amount in changes:
+        if amount:
+            db.add(CreditLotMovement(credit_history_id=history.id, credit_lot_id=lot.id, amount_delta=-amount))
+    await db.flush()
+    return paid + free
+
+
 async def restore_spend(
     db: AsyncSession,
     *,

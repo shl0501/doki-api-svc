@@ -25,6 +25,11 @@ updated_at: "2026-10-31"
 ---
 # LLMWiki Maintenance Log
 
+## 2026-11-04 — Monthly Subscription Allowances
+
+- [요청 근거](raw/2026-11-04-monthly-subscriptions.md)를 보존하고 [크레딧 도메인](domains/credit-commerce.md)에 일일 이용권·월별 지급·개별 구매 동의·판매 중단 규칙을 합성했다.
+- 구현 및 출시 전 검증 범위는 `docs/subscriptions.md`에 기록했다. 실제 판매·운영 반영은 별도 검증을 거친다.
+
 ## 2026-10-31 — Payment Provider Call Columns Rename Steps 2-4
 
 - 사용자 결정을 [raw source](raw/2026-10-31-payment-provider-call-rename.md) 「Steps 2-4 In One Release」에 더하고 [ADR-0021](decisions/ADR-0021-portone-payment-integration.md) Amendment 2026-10-31 에 이어 적었다. migration 162 가 새 칸을 옛 칸 값으로 맞추고 `prepare_*` 네 칸을 지우며, 코드는 `provider_call_*` 만 읽고 쓴다. 배포 중 옛 태스크의 결제 조회 실패 창은 받아들였다.

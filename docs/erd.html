@@ -763,6 +763,21 @@ a { color: var(--accent); }
 </div>
 <p>회차와 발송 작업, 다음 실행 갱신을 같은 트랜잭션으로 커밋한다. API·상태·실행 정책은 <a href="morning-call.md">Morning Call Backend</a>에 있다.</p>
 
+<h2>월 구독 · 일일 이용권 (177–178)</h2>
+<p class="section-sub">추가 스키마. 기존 도표는 역사적 문서이며 이 절은 신규 구독 경로만 설명합니다. 판매는 기본 비활성입니다.</p>
+<div class="table-scroll"><table><thead><tr><th>표</th><th>연결 및 역할</th></tr></thead><tbody>
+<tr><td>subscription_plan</td><td>credit_package FK · 월별 상품 정책, 판매 스위치</td></tr>
+<tr><td>subscription_terms_acceptance</td><td>party·subscription_plan·terms_document FK · 구매 전 동의 문서와 시각</td></tr>
+<tr><td>subscription_account</td><td>party PK/FK · Play 계정 해시, 구매 전 등록</td></tr>
+<tr><td>google_subscription</td><td>party 및 subscription_plan FK · 구매 토큰·상태·기간</td></tr>
+<tr><td>subscription_period</td><td>주문 해시 PK · google_subscription 및 payment FK · 월별 멱등 지급</td></tr>
+<tr><td>subscription_voided_order</td><td>주문 해시 PK · 환불 선도착 시 재지급 방지</td></tr>
+<tr><td>member_call_allowance</td><td>member PK/FK · 현재 일일 문자·통화 한도</td></tr>
+<tr><td>call_allowance_debit</td><td>member 및 video_chatting FK · 한국 날짜별 예약 통화 초</td></tr>
+<tr><td>message_allowance_debit</td><td>메시지 키 PK · member FK · 무료 문자 사용/환불</td></tr>
+<tr><td>call_credit_consent</td><td>video_chatting PK/FK · 해당 통화의 분당 크레딧 동의</td></tr>
+</tbody></table></div>
+<p>회원 이용 기록은 탈퇴 시 삭제하고 구독 거래는 party 기준으로 보존합니다. 상세 규칙: <a href="subscriptions.md">구독 계약 및 출시 검증</a>.</p>
 <footer class="doc">
   근거: 이관 모델 <code>app/models/</code> 27개 테이블 + 제품 v1 콘텐츠 계획(프로필·쇼츠·탐색·영상통화·채팅) + <code>docs/api-spec.html</code> · 설계 결정 기록 <code>docs/superpowers/specs/2026-07-07-erd-design.md</code> (v2) · 개정 2026-07-07
 </footer>

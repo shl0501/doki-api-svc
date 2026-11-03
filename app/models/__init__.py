@@ -140,3 +140,7 @@ from app.models.chatting.chat_run_event_receipt import ChatRunEventReceipt
 
 from app.models.chatting.chat_run_control_projection import ChatRunControlProjection
 from app.models.home.home_banner import HomeBanner
+from app.models.credit.call_allowance import MemberCallAllowance, CallAllowanceDebit, CallCreditConsent, MessageAllowanceDebit
+from app.models.credit.subscription import SubscriptionPlan, GoogleSubscription, SubscriptionPeriod, SubscriptionVoidedOrder, SubscriptionAccount
+
+from app.models.credit.subscription import SubscriptionTermsAcceptance

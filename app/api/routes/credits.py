@@ -308,3 +308,18 @@ async def feedback_submit(
     return FeedbackSubmitResponse(
         granted=result.granted, already=result.already, credit_balance=balance
     )
+
+
+@router.get("/members/me/call-allowance")
+async def call_allowance_status(
+    db: AsyncSession = Depends(get_db),
+    member_id: int = Depends(get_required_member_id),
+):
+    """크레딧 잔액과 별도인 오늘의 미예약 통화 시간(초). KST 자정에 초기화한다."""
+    from datetime import datetime, timezone
+    from app.services.credit import call_allowance
+
+    if not get_settings().subscription_allowance_enabled:
+        raise HTTPException(404, detail={"code": "SUBSCRIPTIONS_UNAVAILABLE"})
+    row = await call_allowance.entitlement(db, member_id)
+    return await call_allowance.view(db, member_id, datetime.now(timezone.utc), row)

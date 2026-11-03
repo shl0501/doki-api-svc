@@ -351,6 +351,8 @@ async def test_tick_within_the_paid_minute_does_not_charge(client, db):
         "billed_minutes": 1,
         "per_minute": 30,
         "credit_balance": 70,
+        "funding_source": "credits", "charged_credits": 0,
+        "allowance_remaining_seconds": 0, "allowance_resets_at": None,
     }
     assert await _balance(db) == 70
 
@@ -422,6 +424,8 @@ async def test_tick_on_a_stage_call_or_free_price_reports_zero(client, db):
         "billed_minutes": 0,
         "per_minute": 0,
         "credit_balance": 0,
+        "funding_source": "exempt", "charged_credits": 0,
+        "allowance_remaining_seconds": 0, "allowance_resets_at": None,
     }
 
 
@@ -431,7 +435,9 @@ async def test_girlfriend_price_zero_disables_minute_billing(client, db):
 
     started = await _start(client)
     assert started.status_code == 201
-    assert started.json()["billing"] == {"per_minute": 0, "billed_until": None, "billed_minutes": 0}
+    assert started.json()["billing"] == {"per_minute": 0, "billed_until": None, "billed_minutes": 0,
+        "funding_source": "exempt", "charged_credits": 0,
+        "allowance_remaining_seconds": 0, "allowance_resets_at": None}
     tick = await _tick(client, started.json()["call_id"])
     assert tick.json()["per_minute"] == 0 and tick.json()["billed_until"] is None
     assert await _balance(db) == 0
@@ -467,7 +473,10 @@ async def test_the_same_minute_is_never_charged_twice(db):
 
     first = await call_billing.ensure_minute_paid(db, call_id=call.id, member_id=1, now=moment)
     second = await call_billing.ensure_minute_paid(db, call_id=call.id, member_id=1, now=moment)
-    assert first == second
+    assert first.billed_until == second.billed_until
+    assert first.billed_minutes == second.billed_minutes
+    assert first.per_minute == second.per_minute
+    assert (first.charged_credits, second.charged_credits) == (30, 0)
     assert await _balance(db) == 70
 
     # 통화 행이 원장보다 뒤처진 경우(있어서는 안 되지만) — 같은 키의 분은 다시 받지 않는다.

@@ -4,6 +4,7 @@ from pydantic import BaseModel
 
 
 class TermsDocumentResponse(BaseModel):
+    id: int | None = None
     doc_key: str
     version: int
     locale: str

@@ -3,12 +3,15 @@
 앱이 준 구매 토큰을 믿지 않고 Play Developer API 로 **직접 묻는다**(포트원 결제와 같은
 원칙). 서비스 계정 키로 OAuth 토큰을 받는 데만 google-auth 를 쓰고, API 호출은 httpx 다.
 
-## 서버는 소비(consume)·확인(acknowledge)을 하지 않는다
+## 소모성 크레딧은 앱이 소비(consume)한다
 
 클라이언트가 우리 서버의 성공 응답을 받은 **뒤에** `consumeAsync` 한다. 서버가 먼저
 소비하면 응답이 유실됐을 때 앱은 "끝나지 않은 구매"를 다시 보낼 근거를 잃는다. 소비하면
 확인도 함께 된다. 3일 안에 확인되지 않은 구매는 구글이 자동 환불한다 — 그래서 앱은
 미완료 구매를 실행할 때마다 다시 보내야 한다(우리 쪽은 멱등이라 안전하다).
+
+구독(SUBS)은 소비하지 않는다. 서버가 `subscriptionsv2.get`과 `orders.get`으로 확인하고
+주문별 지급을 커밋한 뒤 `subscriptions.acknowledge`한다. 확인 실패는 재시도하며 중복 지급하지 않는다.
 
 ## 금액은 주문 조회로 받는다
 
@@ -171,6 +174,32 @@ class GooglePlayClient:
     async def get_order(self, order_id: str) -> dict[str, Any]:
         """`orders.get`. 구매 조회가 통과한 뒤에 부르므로 어떤 실패든 통신 실패로 본다."""
         return _json_body(await self._get(self._app_url(f"/orders/{quote(order_id, safe='')}")))
+
+    async def get_subscription(self, purchase_token: str) -> dict[str, Any]:
+        response = await self._get(self._app_url(
+            f"/purchases/subscriptionsv2/tokens/{quote(purchase_token, safe='')}"
+        ))
+        if response.status_code in (400, 404, 410):
+            raise IapInvalidPurchase("구독 정보를 확인하지 못했습니다.")
+        return _json_body(response)
+
+    async def acknowledge_subscription(self, product_id: str, purchase_token: str) -> None:
+        """구독은 consume하지 않는다. 혜택을 DB에 커밋한 뒤 확인한다. 재시도 가능하다."""
+        url = self._app_url(
+            f"/purchases/subscriptions/{quote(product_id, safe='')}/tokens/"
+            f"{quote(purchase_token, safe='')}:acknowledge"
+        )
+        headers = {"Authorization": f"Bearer {await self._token_source.token()}"}
+        try:
+            if self._http is not None:
+                response = await self._http.post(url, headers=headers, json={}, timeout=self._timeout)
+            else:
+                async with httpx.AsyncClient(timeout=self._timeout) as http:
+                    response = await http.post(url, headers=headers, json={})
+        except httpx.HTTPError as exc:
+            raise IapStoreUnavailable("구독 확인을 완료하지 못했습니다. 다시 시도해 주세요.") from exc
+        if response.status_code >= 400:
+            raise IapStoreUnavailable("구독 확인을 완료하지 못했습니다. 다시 시도해 주세요.")
 
 
 def _json_body(response: httpx.Response) -> dict[str, Any]:

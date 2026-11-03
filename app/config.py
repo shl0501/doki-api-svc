@@ -29,6 +29,9 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
+    # 단계적 배포 스위치. 스토어 검증·앱 연동 검증 전에는 활성화하지 않는다.
+    subscription_allowance_enabled: bool = False
+
     app_name: str = "ping-backend"
     # 사용자에게 보이는 서비스 이름. 회사명(LEGAL_COMPANY_NAME)과 다르다.
     service_display_name: str = "Ping"

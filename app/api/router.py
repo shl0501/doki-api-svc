@@ -89,3 +89,5 @@ api_router.include_router(likes.router)
 api_router.include_router(moderation.router)
 # 앱 인앱결제(애플·구글). 포트원 `/payments/{order_id}` 와 경로가 겹치지 않는다(ADR-0031).
 api_router.include_router(payments_iap_router)
+from app.api.routes.subscriptions import router as subscriptions_router
+api_router.include_router(subscriptions_router)

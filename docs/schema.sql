@@ -1134,3 +1134,153 @@ ALTER TABLE payment DROP COLUMN prepare_attempt_count;
 ALTER TABLE payment DROP COLUMN prepare_claim_token;
 ALTER TABLE payment DROP COLUMN prepare_claim_until;
 ALTER TABLE payment DROP COLUMN prepare_last_error_code;
+
+-- Subscription additions (migrations 177-178; existing schema history above is unchanged).
+
+CREATE TABLE member_call_allowance (
+	member_id BIGINT NOT NULL,
+	plan_code VARCHAR(64) NOT NULL,
+	period_reference VARCHAR(255) NOT NULL,
+	daily_seconds INTEGER NOT NULL,
+	daily_messages INTEGER DEFAULT '0' NOT NULL,
+	valid_from TIMESTAMP WITH TIME ZONE NOT NULL,
+	valid_until TIMESTAMP WITH TIME ZONE NOT NULL,
+	revoked_at TIMESTAMP WITH TIME ZONE,
+	PRIMARY KEY (member_id),
+	CONSTRAINT ck_call_allowance_daily_seconds CHECK (daily_seconds > 0 AND daily_seconds <= 86400),
+	CONSTRAINT ck_call_allowance_period CHECK (valid_until > valid_from),
+	FOREIGN KEY(member_id) REFERENCES member (id) ON DELETE CASCADE,
+	UNIQUE (period_reference)
+)
+
+;
+
+CREATE TABLE call_allowance_debit (
+	id VARCHAR(36) NOT NULL,
+	member_id BIGINT NOT NULL,
+	call_id BIGINT,
+	period_reference VARCHAR(255) NOT NULL,
+	usage_day DATE NOT NULL,
+	seconds INTEGER NOT NULL,
+	reserved_from TIMESTAMP WITH TIME ZONE NOT NULL,
+	reserved_until TIMESTAMP WITH TIME ZONE NOT NULL,
+	PRIMARY KEY (id),
+	CONSTRAINT uq_call_allowance_slot UNIQUE (call_id, reserved_from),
+	CONSTRAINT ck_call_allowance_debit_seconds CHECK (seconds > 0 AND seconds <= 60),
+	FOREIGN KEY(member_id) REFERENCES member (id) ON DELETE CASCADE,
+	FOREIGN KEY(call_id) REFERENCES video_chatting (id) ON DELETE SET NULL
+)
+
+;
+CREATE INDEX ix_call_allowance_debit_call_id ON call_allowance_debit (call_id);
+CREATE INDEX ix_call_allowance_member_day ON call_allowance_debit (member_id, usage_day);
+
+CREATE TABLE call_credit_consent (
+	call_id BIGINT NOT NULL,
+	per_minute INTEGER NOT NULL,
+	accepted_at TIMESTAMP WITH TIME ZONE NOT NULL,
+	PRIMARY KEY (call_id),
+	CONSTRAINT ck_call_consent_price CHECK (per_minute > 0),
+	FOREIGN KEY(call_id) REFERENCES video_chatting (id) ON DELETE CASCADE
+)
+
+;
+
+CREATE TABLE message_allowance_debit (
+	key VARCHAR(100) NOT NULL,
+	member_id BIGINT NOT NULL,
+	usage_day DATE NOT NULL,
+	refunded BOOLEAN NOT NULL,
+	PRIMARY KEY (key),
+	FOREIGN KEY(member_id) REFERENCES member (id) ON DELETE CASCADE
+)
+
+;
+CREATE INDEX ix_message_allowance_member_day ON message_allowance_debit (member_id, usage_day);
+
+CREATE TABLE subscription_plan (
+	product_id VARCHAR(64) NOT NULL,
+	title VARCHAR(100) NOT NULL,
+	base_plan_id VARCHAR(64) NOT NULL,
+	daily_messages INTEGER NOT NULL,
+	daily_seconds INTEGER NOT NULL,
+	credit_package_id BIGINT NOT NULL,
+	sales_enabled BOOLEAN DEFAULT 'false' NOT NULL,
+	PRIMARY KEY (product_id),
+	CONSTRAINT ck_subscription_messages CHECK (daily_messages > 0 AND daily_messages <= 1000),
+	CONSTRAINT ck_subscription_seconds CHECK (daily_seconds > 0 AND daily_seconds <= 86400),
+	FOREIGN KEY(credit_package_id) REFERENCES credit_package (id)
+)
+
+;
+
+CREATE TABLE subscription_account (
+	party_id BIGINT NOT NULL,
+	account_id VARCHAR(64) NOT NULL,
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+	PRIMARY KEY (party_id),
+	FOREIGN KEY(party_id) REFERENCES party (id) ON DELETE CASCADE,
+	UNIQUE (account_id)
+)
+
+;
+
+CREATE TABLE google_subscription (
+	token_key VARCHAR(64) NOT NULL,
+	party_id BIGINT NOT NULL,
+	purchase_token TEXT NOT NULL,
+	product_id VARCHAR(64) NOT NULL,
+	state VARCHAR(64) NOT NULL,
+	started_at TIMESTAMP WITH TIME ZONE NOT NULL,
+	expires_at TIMESTAMP WITH TIME ZONE NOT NULL,
+	checked_at TIMESTAMP WITH TIME ZONE NOT NULL,
+	latest_order_key VARCHAR(64),
+	auto_renewing BOOLEAN NOT NULL,
+	superseded BOOLEAN DEFAULT 'false' NOT NULL,
+	acknowledged BOOLEAN DEFAULT 'false' NOT NULL,
+	PRIMARY KEY (token_key),
+	FOREIGN KEY(party_id) REFERENCES party (id) ON DELETE CASCADE,
+	FOREIGN KEY(product_id) REFERENCES subscription_plan (product_id)
+)
+
+;
+CREATE INDEX ix_google_subscription_party_id ON google_subscription (party_id);
+CREATE INDEX ix_google_subscription_checked_at ON google_subscription (checked_at);
+
+CREATE TABLE subscription_period (
+	order_key VARCHAR(64) NOT NULL,
+	token_key VARCHAR(64) NOT NULL,
+	payment_id BIGINT NOT NULL,
+	daily_messages INTEGER NOT NULL,
+	daily_seconds INTEGER NOT NULL,
+	PRIMARY KEY (order_key),
+	FOREIGN KEY(token_key) REFERENCES google_subscription (token_key) ON DELETE CASCADE,
+	UNIQUE (payment_id),
+	FOREIGN KEY(payment_id) REFERENCES payment (id) ON DELETE CASCADE
+)
+
+;
+CREATE INDEX ix_subscription_period_token_key ON subscription_period (token_key);
+
+CREATE TABLE subscription_voided_order (
+	order_key VARCHAR(64) NOT NULL,
+	token_key VARCHAR(64) NOT NULL,
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+	PRIMARY KEY (order_key)
+)
+
+;
+CREATE INDEX ix_subscription_voided_order_token_key ON subscription_voided_order (token_key);
+
+CREATE TABLE subscription_terms_acceptance (
+	id BIGSERIAL NOT NULL,
+	party_id BIGINT NOT NULL,
+	product_id VARCHAR(64) NOT NULL,
+	terms_document_id BIGINT NOT NULL,
+	accepted_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+	PRIMARY KEY (id),
+	FOREIGN KEY(party_id) REFERENCES party (id) ON DELETE CASCADE,
+	FOREIGN KEY(product_id) REFERENCES subscription_plan (product_id),
+	FOREIGN KEY(terms_document_id) REFERENCES terms_document (id)
+);
+CREATE INDEX ix_subscription_terms_acceptance_party_id ON subscription_terms_acceptance (party_id);

@@ -117,6 +117,11 @@ class CallFields(BaseModel):
     turn_count: Optional[int] = None
 
 
+class CallCreditOptions(BaseModel):
+    # 동의 화면에서 확인한 분당 단가. 잔액·이용권은 클라이언트가 지정할 수 없다.
+    credit_consent_per_minute: Optional[int] = Field(default=None, gt=0, strict=True)
+
+
 class CallBilling(BaseModel):
     """여자친구 통화의 분 과금 상태(`services.credit.call_billing`).
 
@@ -127,6 +132,10 @@ class CallBilling(BaseModel):
     per_minute: int
     billed_until: Optional[datetime] = None
     billed_minutes: int = 0
+    funding_source: str = "credits"
+    charged_credits: int = 0
+    allowance_remaining_seconds: int = 0
+    allowance_resets_at: Optional[datetime] = None
 
 
 class CallTickResponse(BaseModel):
@@ -134,6 +143,10 @@ class CallTickResponse(BaseModel):
 
     billed_until: Optional[datetime] = None
     billed_minutes: int = 0
+    funding_source: str = "credits"
+    charged_credits: int = 0
+    allowance_remaining_seconds: int = 0
+    allowance_resets_at: Optional[datetime] = None
     per_minute: int = 0
     credit_balance: int
 

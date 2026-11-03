@@ -122,6 +122,13 @@ async def lifespan(app: FastAPI):
         )
         payment_worker.start()
     app.state.payment_worker = payment_worker
+    subscription_worker = None
+    if settings.subscription_allowance_enabled and role != "http":
+        from app.api.routes.payments_iap import get_google_play_client
+        from app.services.payment.iap.subscription_reconcile import SubscriptionReconcileWorker
+        subscription_worker = SubscriptionReconcileWorker(AsyncSessionLocal, get_google_play_client)
+        subscription_worker.start()
+    app.state.subscription_worker = subscription_worker
     # 거래 기록 파기는 하루 한 번이면 된다. 요청만 받는 프로세스에서는 돌리지 않는다.
     purge_worker = RetentionPurgeWorker(AsyncSessionLocal) if role != "http" else None
     if purge_worker is not None:
@@ -204,6 +211,8 @@ async def lifespan(app: FastAPI):
         try:
             if gauges is not None:
                 await gauges.stop()
+            if subscription_worker is not None:
+                await subscription_worker.stop()
             if payment_worker is not None:
                 await payment_worker.stop()
             if purge_worker is not None:

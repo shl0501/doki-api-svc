@@ -224,3 +224,14 @@ def test_load_terms_requires_the_table(tmp_path: Path) -> None:
     with engine.connect() as bare:
         with pytest.raises(TermsSeedError, match="alembic upgrade head"):
             load_terms(bare, [_doc()], dry_run=False)
+
+
+def test_subscription_terms_do_not_raise_required_signup_consent():
+    docs = read_terms_dir(DEFAULT_TERMS_DIR)
+    existing = [d for d in docs if d.doc_key != "subscription_terms"]
+    subscriptions = [d for d in docs if d.doc_key == "subscription_terms"]
+    assert {d.locale for d in subscriptions} == {"ko-KR", "en-US", "ja-JP", "hi-IN", "es-ES"}
+    assert all(not d.is_required for d in subscriptions)
+    assert all("owner@example.com" in d.body for d in subscriptions)
+    from app.services.terms import consent_version
+    assert consent_version(docs) == consent_version(existing)

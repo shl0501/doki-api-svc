@@ -270,6 +270,30 @@ async def google_rtdn(
         logger.warning("google rtdn for another package %s", package_name)
         return Response(status_code=200)
 
+    subscription = notification.get("subscriptionNotification")
+    voided_data = notification.get("voidedPurchaseNotification")
+    if isinstance(subscription, dict) and subscription.get("purchaseToken"):
+        if not settings.subscription_allowance_enabled:
+            raise HTTPException(503, detail={"code": "SUBSCRIPTIONS_UNAVAILABLE"})
+        from app.services.payment.iap.subscriptions import sync_subscription
+        try:
+            await sync_subscription(db, get_google_play_client(), purchase_token=subscription["purchaseToken"])
+        except IapError as exc:
+            raise _http_error(exc) from exc
+        return Response(status_code=200)
+    if isinstance(voided_data, dict) and voided_data.get("productType") == 1:
+        if not settings.subscription_allowance_enabled:
+            raise HTTPException(503, detail={"code": "SUBSCRIPTIONS_UNAVAILABLE"})
+        from app.services.payment.iap.subscriptions import void_subscription_order, sync_subscription
+        if voided_data.get("purchaseToken") and voided_data.get("orderId"):
+            try:
+                if voided_data.get("refundType") == 1:
+                    await void_subscription_order(db, purchase_token=voided_data["purchaseToken"], order_id=voided_data["orderId"])
+                await sync_subscription(db, get_google_play_client(), purchase_token=voided_data["purchaseToken"])
+            except IapError as exc:
+                raise _http_error(exc) from exc
+        return Response(status_code=200)
+
     voided = voided_purchase(notification)
     if voided is None:
         logger.info("google rtdn ignored keys=%s", sorted(notification))

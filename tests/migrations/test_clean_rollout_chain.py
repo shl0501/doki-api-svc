@@ -430,7 +430,11 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     # 실제 배포 전에 새 화면 스위치를 끈다(2026-11-04).
     switches_off = _migration("177_redesign_switches_off.py")
     assert switches_off["down_revision"] == cantonese["revision"]
-    assert _heads() == [switches_off["revision"]]
+    allowance = _migration("178_subscription_call_allowance.py")
+    assert allowance["down_revision"] == switches_off["revision"]
+    subscriptions = _migration("179_google_subscriptions.py")
+    assert subscriptions["down_revision"] == allowance["revision"]
+    assert _heads() == [subscriptions["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

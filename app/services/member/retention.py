@@ -44,6 +44,9 @@ DELETED_WITH_MEMBER = frozenset(
         "chatting_room",
         "gallery_like",
         "member_attendance",
+        "member_call_allowance",
+        "call_allowance_debit",
+        "message_allowance_debit",
         "member_auth",
         "member_character",
         "member_consent",
@@ -69,6 +72,9 @@ UNLINKED_FROM_MEMBER = frozenset({"app_preregistration"})
 #: 파기는 이 순서로 한다 — 원장을 가리키는 구매·권한을 원장보다 먼저 지운다. 지갑은 기한이
 #: 없고 당사자와 함께 지운다.
 PURGE_RULES: dict[str, tuple[tuple[str, ...], int] | None] = {
+    "google_subscription": (("expires_at",), 5),
+    "subscription_terms_acceptance": (("accepted_at",), 5),
+    "subscription_account": (("created_at",), 5),
     "content_report": (("resolved_at",), 3),
     "member_photo_unlock": (("unlocked_at",), 5),
     "member_special_clip_entitlement": (("granted_at",), 5),
@@ -132,6 +138,14 @@ async def purge_expired(db: AsyncSession, *, now: datetime) -> dict[str, int]:
                 condition.append(~exists().where(ref.c.credit_history_id == history.c.id))
         result = await db.execute(delete(table).where(*condition))
         purged[name] = result.rowcount
+
+    # 환불 선도착 방지 해시는 연결된 구독 보존이 끝난 뒤 5년 기준으로 파기한다.
+    tombstones, subscriptions = _table("subscription_voided_order"), _table("google_subscription")
+    result = await db.execute(delete(tombstones).where(
+        tombstones.c.created_at < _years_before(now, 5),
+        ~exists().where(subscriptions.c.token_key == tombstones.c.token_key),
+    ))
+    purged["subscription_voided_order"] = result.rowcount
 
     # 원장이 모두 파기된 lot 은 더 가리킬 기록이 없다.
     lot, movement, wallet = _table("credit_lot"), _table("credit_lot_movement"), _table("user_credit")

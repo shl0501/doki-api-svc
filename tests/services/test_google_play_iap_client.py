@@ -138,3 +138,31 @@ async def test_order_lookup_failures_are_store_unavailable(status):
 )
 def test_price_from_order_reads_the_money_total(total, expected):
     assert price_from_order({"total": total} if total else {}) == expected
+
+
+async def test_subscription_read_and_ack_are_separate_from_consume():
+    seen = []
+    def handler(request):
+        seen.append(request)
+        return httpx.Response(200, json={"subscriptionState": "SUBSCRIPTION_STATE_ACTIVE"} if request.method == "GET" else {})
+    client = _client(handler)
+    await client.get_subscription("tok/plus+")
+    await client.acknowledge_subscription("ping_daily", "tok/plus+")
+    assert str(seen[0].url).endswith("/purchases/subscriptionsv2/tokens/tok%2Fplus%2B")
+    assert str(seen[1].url).endswith("/purchases/subscriptions/ping_daily/tokens/tok%2Fplus%2B:acknowledge")
+    assert seen[1].method == "POST"
+    assert seen[1].headers["authorization"] == "Bearer access-token"
+    assert json.loads(seen[1].content) == {}
+    assert all("consume" not in str(request.url) for request in seen)
+
+
+@pytest.mark.parametrize("status", [400, 404, 410])
+async def test_invalid_subscription_token(status):
+    with pytest.raises(IapInvalidPurchase):
+        await _client(lambda _: httpx.Response(status)).get_subscription("bad")
+
+
+@pytest.mark.parametrize("status", [401, 403, 500, 503])
+async def test_subscription_ack_failure_remains_retryable(status):
+    with pytest.raises(IapStoreUnavailable):
+        await _client(lambda _: httpx.Response(status)).acknowledge_subscription("ping_daily", "tok")

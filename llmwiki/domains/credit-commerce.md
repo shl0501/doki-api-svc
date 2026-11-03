@@ -26,6 +26,8 @@ applies_to:
   - "app/api/routes/conversation_stream.py"
 source_refs:
   - kind: "raw"
+    path: "llmwiki/raw/2026-11-04-monthly-subscriptions.md"
+  - kind: "raw"
     path: "llmwiki/raw/2026-09-18-credit-commerce-and-free-credit.md"
   - kind: "raw"
     path: "llmwiki/raw/2026-09-25-special-clip-purchase-access.md"
@@ -48,7 +50,7 @@ related_docs:
   - "../decisions/ADR-0031-store-in-app-purchase.md"
 verification: "corroborated"
 created_at: "2026-09-18"
-updated_at: "2026-10-30"
+updated_at: "2026-11-04"
 review_after: "2027-03-18"
 ---
 # Credit Commerce Domain
@@ -368,3 +370,14 @@ entitlement가 없을 때 URL을 숨긴다. 목록은 `locked`, `lock_reason`, `
 `asset_ref`를 제공한다. 자동 재생용 `/call-clips`에서는 유료·성인 특별행동과 private 탭(`access_tier` 와 무관)을 아예 제외한다.
 여자친구 조건은 `/special-clips` 조회·구매에만 걸고 `/call-clips` 자동 묶음에는 걸지 않는다.
 특별행동에는 기간제·환불 상태가 아직 없으며 구매는 영구 권한이다.
+
+## Monthly Subscriptions
+
+신규 Google Play 구독은 일일 문자·통화 이용권과 월별 지갑 크레딧을 분리한다. 상세 상품·API·출시 조건은 [Monthly Subscriptions](../../docs/subscriptions.md)에 있다. 운영 적용 전이며 기능 스위치와 상품별 판매 스위치는 기본 비활성이다.
+
+- 신규 판매를 내릴 때는 `subscription_plan.sales_enabled`만 끈다. 이미 결제된 구독의 갱신·검증·환불·이용권 처리는 유지한다.
+- 구독은 서버에서 검증하고 성공 주문별 한 번 지급한 뒤 acknowledge한다. 단품 결제의 consume 경로와 혼합하지 않는다.
+- 일일 한도는 한국시간 자정 기준이며 이월하지 않는다. 통화 무료분 이후에는 해당 통화의 현재 분당 가격에 별도 동의를 받아야 한다.
+- 환불은 해당 주문의 남은 크레딧 lot만 회수하며 다른 결제 잔액을 차감하지 않는다. 지급 전 도착한 환불도 재지급 방지 기록을 남긴다.
+- 구매 전 최신 구독 약관 문서와 동의 시각을 별도로 저장한다. 기존 필수 가입 약관 버전을 올리지 않는다.
+- 실제 스토어 결제·갱신·환불, 구버전 앱 호환 및 국가별 가격·약관 검증을 완료하기 전 판매를 활성화하지 않는다.

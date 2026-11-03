@@ -30,6 +30,7 @@ async def read_terms(
         jurisdiction=actual_jurisdiction,
         documents=[
             TermsDocumentResponse(
+                id=document.id,
                 doc_key=document.doc_key,
                 version=document.version,
                 locale=document.locale,

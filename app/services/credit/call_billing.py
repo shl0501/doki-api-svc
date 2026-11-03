@@ -38,9 +38,12 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import get_settings
 from app.models.character.character_stage import CharacterStage
 from app.models.chatting.video_chatting import VideoChatting, VideoChattingStatus
 from app.models.credit.credit_history import CreditHistory
+from app.models.credit.call_allowance import CallAllowanceDebit
+from app.services.credit import call_allowance
 from app.services import app_settings
 from app.services.character import relationship, stage_catalog
 from app.services.credit.ledger import InsufficientCredit, spend_credits
@@ -77,6 +80,10 @@ class CallBilling:
     per_minute: int
     billed_until: datetime | None
     billed_minutes: int
+    funding_source: str = "credits"
+    charged_credits: int = 0
+    allowance_remaining_seconds: int = 0
+    allowance_resets_at: datetime | None = None
 
 
 def insufficient_credit_error(exc: InsufficientCredit) -> HTTPException:
@@ -198,6 +205,7 @@ async def ensure_minute_paid(
     call_id: int,
     member_id: int,
     now: datetime | None = None,
+    accepted_credit_price: int | None = None,
 ) -> CallBilling | None:
     """이용권 확인. 여자친구 통화가 아니면 None.
 
@@ -214,15 +222,51 @@ async def ensure_minute_paid(
     minutes = int(call.billed_minutes or 0)
     price = await _price(db, app_settings.GIRLFRIEND_CALL_PER_MINUTE)
     if price <= 0 or not await _member_pays(db, member_id):
-        return CallBilling(per_minute=0, billed_until=None, billed_minutes=minutes)
+        return CallBilling(per_minute=0, billed_until=None, billed_minutes=minutes, funding_source="exempt")
 
-    moment = now or datetime.now(timezone.utc)
+    moment = call_allowance.aware(now or datetime.now(timezone.utc))
+    # 캐릭터가 다른 동시 통화도 회원의 같은 이용권 행에서 직렬화한다.
+    subscriptions_enabled = get_settings().subscription_allowance_enabled
+    allowance = await call_allowance.entitlement(db, member_id, lock=True) if subscriptions_enabled else None
+    snapshot = await call_allowance.view(db, member_id, moment, allowance)
+
+    def result(until, *, source="credits", charged=0, remaining=None):
+        return CallBilling(
+            per_minute=price, billed_until=until, billed_minutes=int(call.billed_minutes or 0),
+            funding_source=source, charged_credits=charged,
+            allowance_remaining_seconds=snapshot.remaining_seconds if remaining is None else remaining,
+            allowance_resets_at=snapshot.resets_at if allowance else None,
+        )
+
     until = _aware(call.billed_until)
     if until is not None and moment < until:
-        return CallBilling(per_minute=price, billed_until=until, billed_minutes=minutes)
+        free_slot = await db.scalar(select(CallAllowanceDebit.id).where(
+            CallAllowanceDebit.call_id == call.id,
+            CallAllowanceDebit.reserved_until == until,
+        )) if subscriptions_enabled else None
+        if not free_slot or snapshot.active:
+            return result(until, source="subscription" if free_slot else "credits")
+        # 환불·회수된 구독으로 예약한 시간은 유료 통화 시간처럼 신뢰하지 않는다.
+
+    if allowance is not None:
+        free_until = await call_allowance.reserve(
+            db, member_id=member_id, call_id=call.id, now=moment,
+            row=allowance, snapshot=snapshot,
+        )
+        if free_until is not None:
+            call.billed_until = free_until
+            await db.flush()
+            return result(free_until, source="subscription",
+                          remaining=snapshot.remaining_seconds - int((free_until - moment).total_seconds()))
+        # 현재/과거 구독 회원은 매 통화마다 명시적으로 동의해야 크레딧으로 전환된다.
+        # 갱신이 끊겼다고 조용히 기존 자동 차감 경로로 돌아가지 않는다.
+        await call_allowance.require_credit_consent(
+            db, call_id=call.id, price=price, accepted_price=accepted_credit_price, now=moment,
+        )
 
     n = minutes + 1
     key = f"call:{call.id}:min:{n}"
+    charged = 0
     if not await _paid_already(db, member_id, key):
         try:
             async with db.begin_nested():
@@ -236,6 +280,7 @@ async def ensure_minute_paid(
                     idempotency_key=key,
                     now=moment,
                 )
+            charged = price
         except IntegrityError:
             # 통화 행을 잠갔으니 오지 않는 길이다. 왔다면 다른 요청이 이 분을 먼저 샀다 —
             # 다시 받지 않고 산 것으로 본다.
@@ -243,7 +288,7 @@ async def ensure_minute_paid(
     call.billed_minutes = n
     call.billed_until = moment + MINUTE
     await db.flush()
-    return CallBilling(per_minute=price, billed_until=call.billed_until, billed_minutes=n)
+    return result(call.billed_until, charged=charged)
 
 
 async def guard_call_turn(

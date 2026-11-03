@@ -588,7 +588,7 @@ def test_frozen_spanish_seed_files_match_the_builder():
     """커밋한 스페인어 시드 파일이 지금 빌더와 같은 글자인지 본다(파일을 손으로 고치지 않았는지)."""
     from scripts.seed import DEFAULT_TERMS_DIR
     files = sorted(DEFAULT_TERMS_DIR.glob("*.es-ES.GLOBAL.*.md"))
-    assert len(files) == 13
+    assert len(files) == 14  # Includes the separately authored subscription terms v1.
     for path in files:
         seed = parse_terms_file(path)
         assert seed.locale == "es-ES"

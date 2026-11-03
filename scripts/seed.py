@@ -153,6 +153,7 @@ TERMS_DOC_KEYS = frozenset(
         "privacy",
         # 결제·본인확인 시점 동의 문서 (documents_v2 참고)
         "payment_terms",
+        "subscription_terms",
         "payment_privacy_consent",
         "payment_third_party",
         "identity_privacy_consent",
