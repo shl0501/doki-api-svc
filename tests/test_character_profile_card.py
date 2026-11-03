@@ -259,12 +259,12 @@ def test_bundle_has_four_tags_per_card_in_every_locale():
         assert all(0 < len(tag) <= 12 and "#" not in tag for tag in tags)
         by_handle.setdefault(card["character_handle"], set()).add(card["locale"])
     # 번역 카드가 아직 없는 캐릭터(윤서린)도 있다. 한국어 카드는 모두 있어야 하고, 있는 번역 카드는 모두 태그를 단다.
-    assert all("ko" in locales and locales <= {"ko", "en", "ja", "hi", "es"} for locales in by_handle.values())
+    assert all("ko" in locales and locales <= {"ko", "en", "ja", "hi", "es", "yue"} for locales in by_handle.values())
 
 
 def test_seo_jian_profile_matches_the_actor_neighbor_story_in_every_locale():
     cards = [card for card in load_profile_cards() if card["character_handle"] == "seo-jian"]
-    assert {card["locale"] for card in cards} == {"ko", "en", "ja", "hi", "es"}
+    assert {card["locale"] for card in cards} == {"ko", "en", "ja", "hi", "es", "yue"}
     for card in cards:
         assert "304" in card["description"]
         assert len(card["tmi_items"]) == 4

@@ -30,7 +30,7 @@ class Member(Base):
     __tablename__ = "member"
     __table_args__ = (
         CheckConstraint(
-            "preferred_locale IS NULL OR preferred_locale IN ('ko-KR', 'en-US', 'ja-JP', 'hi-IN', 'es-ES')",
+            "preferred_locale IS NULL OR preferred_locale IN ('ko-KR', 'en-US', 'ja-JP', 'hi-IN', 'es-ES', 'zh-HK')",
             name="ck_member_preferred_locale",
         ),
     )

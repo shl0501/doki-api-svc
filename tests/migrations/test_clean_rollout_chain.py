@@ -424,7 +424,10 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     # 숏츠 바로 재생을 켠다(2026-11-03).
     play_first_on = _migration("175_shorts_play_first_on.py")
     assert play_first_on["down_revision"] == play_first["revision"]
-    assert _heads() == [play_first_on["revision"]]
+    # 계정 언어 zh-HK·콘텐츠 언어 yue(홍콩 광둥어)가 더해진다(2026-11-03).
+    cantonese = _migration("176_locale_zh_hk.py")
+    assert cantonese["down_revision"] == play_first_on["revision"]
+    assert _heads() == [cantonese["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

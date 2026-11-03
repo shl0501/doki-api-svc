@@ -210,3 +210,16 @@ async def test_spanish_ui_preference_selects_spanish_content_language(client, db
     me = await client.get("/api/v1/members/me", headers=_auth(1))
     assert me.json()["preferred_locale"] == "es-ES"
     assert me.json()["content_locale"] == "es"
+
+
+async def test_hong_kong_ui_preference_selects_cantonese_content_language(client, db):
+    await _make_member(db, 1, preferred_locale="en-US")
+    response = await client.patch(
+        "/api/v1/members/me/preferences", headers=_auth(1),
+        json={"preferred_locale": "zh-HK"},
+    )
+    assert response.status_code == 200
+    assert response.json() == {"preferred_locale": "zh-HK"}
+    me = await client.get("/api/v1/members/me", headers=_auth(1))
+    assert me.json()["preferred_locale"] == "zh-HK"
+    assert me.json()["content_locale"] == "yue"

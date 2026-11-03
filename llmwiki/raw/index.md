@@ -103,3 +103,4 @@ updated_at: "2026-10-30"
 
 | [Android QA feed localization](2026-10-15-android-qa-feed-localization.md) | 탐색 신상·숏츠 이름에 기존 프로필 번역을 적용하고 계정·접근 인가를 보존하는 QA 보완 근거 |
 | [Characters Registered by Migration Missing in a New Environment](2026-10-20-characters-missing-in-new-environment.md) | prod 에 정다온이 없던 원인(빈 DB 에서 건너뛴 등록 마이그레이션, 그보다 앞선 시드 묶음)과 dev 를 복제하지 않고 배포 잡으로 등록하기로 한 결정 근거다. ADR-0033 에 합성했다. |
+| [Hong Kong Cantonese account locale zh-HK and content locale yue](2026-11-03-hong-kong-cantonese-locale.md) | 홍콩 광둥어 계정 언어 zh-HK·콘텐츠 언어 yue 와 영어 약관 대체를 요청한 근거다(ADR-0023 합성). |

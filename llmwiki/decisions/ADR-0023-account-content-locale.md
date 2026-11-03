@@ -152,3 +152,11 @@ R-12의 Hindi 서비스 완료는 발행된 hi 콘텐츠·실제 Hindi Voice·�
 통화 요청 검증은 기존 공용 `SUPPORTED_CONTENT_LOCALES`를 그대로 사용한다. 저장된 `version=1`과 `locale`이 없는 예전 요청을 유지하며, 응답 유실 이후에는 계정 언어와 Voice 매핑이 바뀌어도 저장한 `locale`·`voiceId`·멱등 키로 복구한다. 언어별 Voice가 없으면 ADR-0025의 `409 VOICE_LANGUAGE_NOT_AVAILABLE`을 반환한다.
 
 롤아웃 전에 chat-svc의 힌디어 콘텐츠와 캐릭터별 힌디어 Voice 매핑을 준비하고 api-svc migrate → serve 순서로 적용한다. 프로필과 인트로의 번역 누락은 ADR-0029의 기존 한국어 폴백을 유지한다. 검증 근거는 `tests/routes/test_member_preferences.py`, `tests/test_chat_svc_locale.py`, `tests/services/test_voice_lookup.py`, `tests/services/test_call_session.py`, `tests/migrations/test_member_content_locale_hi_migration.py`다.
+
+#### Hong Kong Cantonese Support
+
+2026-11-03 사용자는 홍콩 사용자용으로 계정 언어 `zh-HK` 와 콘텐츠 언어 `yue` 를 열도록 요청했다. `zh-HK` 는 `yue` 로 명시적으로 변환한다. `yue` 는 chat-svc 콘텐츠 언어·voice-svc Voice 언어와 같은 토큰이다.
+
+`176_locale_zh_hk` 는 `175_shorts_play_first_on` 다음에서 회원 UI 언어 CHECK 와 프로필 카드·인트로 패널의 콘텐츠 언어 CHECK 를 함께 넓히고, 특별행동 탭 이름에 광둥어를 더한다. downgrade 는 `zh-HK` 설정이나 `yue` 콘텐츠가 남아 있으면 제약을 바꾸기 전에 거절한다.
+
+광둥어 약관은 법무 검토 전이라 아직 없다. 지원하는 비한국어 계정 언어의 약관이 없으면 한국어 KR 보다 영어 GLOBAL 문서를 먼저 돌려준다. 지원하지 않는 언어는 기존대로 한국어 KR 로 떨어진다. 롤아웃 순서는 chat-svc yue 지원 배포 → api-svc migrate → serve 다. 근거는 `tests/routes/test_terms.py`, `tests/routes/test_members_me.py`, `tests/migrations/test_locale_zh_hk_migration.py` 다.

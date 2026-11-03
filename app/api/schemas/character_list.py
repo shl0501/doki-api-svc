@@ -90,7 +90,7 @@ class CharacterCategoryItem(BaseModel):
 
 
 #: 맨 앞 '전체' 칩 글자. 칩 행이 아니라서 언어별 값을 여기 둔다 — 앱은 받은 글자를 그린다.
-ALL_CATEGORY_LABELS = {"ko": "전체", "en": "All", "ja": "すべて", "hi": "सभी", "es": "Todos"}
+ALL_CATEGORY_LABELS = {"ko": "전체", "en": "All", "ja": "すべて", "hi": "सभी", "es": "Todos", "yue": "全部"}
 
 
 class CharacterCategoryListResponse(BaseModel):

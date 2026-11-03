@@ -185,6 +185,13 @@ async def test_terms_uses_global_english_then_falls_back_to_korean(client, db):
     assert fallback.json()["jurisdiction"] == "KR"
     assert fallback.json()["documents"][0]["body"] == "한국어"
 
+    # 지원하는 언어인데 문서가 아직 없으면(홍콩 광둥어) 한국어보다 영어 GLOBAL 이 먼저다.
+    hong_kong = await client.get("/api/v1/terms?locale=zh-HK&jurisdiction=HK")
+    assert hong_kong.status_code == 200
+    assert hong_kong.json()["locale"] == "en-US"
+    assert hong_kong.json()["jurisdiction"] == "GLOBAL"
+    assert hong_kong.json()["documents"][0]["body"] == "English"
+
 
 async def test_consent_rejects_version_older_than_db_document(client, db):
     db.add(Member(id=1, status="active", email="terms@test.local"))

@@ -55,7 +55,7 @@ async def test_deploy_cards_give_all_seven_profiles_hindi_without_korean_fallbac
         _assert_hindi(profile["tmi_items"][0]["text"])
         assert all(item["text"] is None for item in profile["tmi_items"][1:])
     rows = list(await db.scalars(select(CharacterProfileCard)))
-    assert len(rows) == 35  # 7명 × ko·hi·en·ja·es. 재적재도 언어별 한 줄만 남긴다.
+    assert len(rows) == 42  # 7명 × ko·hi·en·ja·es·yue. 재적재도 언어별 한 줄만 남긴다.
 
 
 async def test_deploy_intros_serve_all_twenty_one_hindi_sets_with_original_media_and_identity(

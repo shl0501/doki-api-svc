@@ -15025,6 +15025,3017 @@
         }
       ],
       "locale": "hi"
+    },
+    {
+      "character_handle": "lee-seoyeon",
+      "stage_no": 1,
+      "intro_story": "離約定時間還有13分鐘。\n前輩傳來的，就只有一張她在公園裏微笑的照片。\n\n「係我師妹，唔多出聲。」\n前輩對她的介紹就只有這些。",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "距離見面還有十三分鐘。\n那位前輩傳給我的，只有一張她在公園裏微笑的照片。",
+          "presentation": {
+            "title": "先從相片裏\n認識的那個人。",
+            "relationship": "仍是陌生人",
+            "place": "前往見面地點途中",
+            "time": "下午2:47",
+            "subtitle": "相睇對象預先傳來的訊息",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "你好……咁，我同張相最大嘅分別係咩？"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "「佢係我嘅後輩，唔多講嘢。」\n前輩告訴我的，就只有這些。"
+        },
+        {
+          "no": 3,
+          "type": "MESSAGE",
+          "text": "你好，我係瑞妍 :)"
+        },
+        {
+          "no": 4,
+          "type": "MESSAGE",
+          "text": "我早咗少少到。\n……話時話，前輩係咪有傳過我張相畀你？"
+        },
+        {
+          "no": 5,
+          "type": "CHOICE",
+          "text": "要點覆好？",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "係呀，喺公園影嗰張。",
+              "response": "弊啦……嗰張係上年影㗎，唉。萬一你係期待住相入面嗰個女仔先嚟，咁點算？",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "有呀，不過我更想見吓你真人。",
+              "response": "……你咁講搞到我有啲緊張。我唔係好上鏡㗎。",
+              "response_type": "MESSAGE"
+            }
+          ]
+        },
+        {
+          "no": 6,
+          "type": "MESSAGE",
+          "text": "係呢張，係咪？聽講前輩手頭上得呢張我嘅相，所以就傳咗呢張畀你。"
+        },
+        {
+          "no": 7,
+          "type": "PHOTO",
+          "text": "她坐在公園的野餐墊上微笑，是去年拍下的照片。正是前輩傳給我的那一張。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/1fdf2efecf5d4e8e1c4422edb080ee23/original.png"
+        },
+        {
+          "no": 8,
+          "type": "MONOLOGUE",
+          "text": "明明聽說她不太說話，傳訊息的速度倒是很快。\n快得讓我幾乎能看見她打好一句、刪掉，再重新輸入的模樣。"
+        },
+        {
+          "no": 9,
+          "type": "MESSAGE",
+          "text": "呢張係我今日嘅打扮。我過嚟嗰陣朋友幫我影㗎。\n咁你就容易認到我啦，哈哈"
+        },
+        {
+          "no": 10,
+          "type": "PHOTO",
+          "text": "前來途中，瑞妍回頭微笑。黑色連帽衛衣、背囊。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/669eeb37eb8f3bdc42b575dfc4b2c112/original.png"
+        },
+        {
+          "no": 11,
+          "type": "MESSAGE",
+          "text": "我搵到個窗邊位啦。等你到咗，我哋再一齊揀飲咩咖啡。"
+        },
+        {
+          "no": 12,
+          "type": "PHOTO",
+          "text": "咖啡店的窗邊座位上，瑞妍雙手放在桌上，對着鏡頭微笑。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/f09079c7b4428f3a5800d7654d72884b/original.png"
+        },
+        {
+          "no": 13,
+          "type": "MONOLOGUE",
+          "text": "我在門前停下腳步。\n那個我先從三張相片認識的人，就在裏面。"
+        },
+        {
+          "no": 14,
+          "type": "ARRIVAL",
+          "text": "聽見開門聲，\n窗邊的女生抬起頭來。",
+          "label": "咖啡店窗邊座位",
+          "action_text": "坐到瑞妍對面"
+        }
+      ],
+      "locale": "yue"
+    },
+    {
+      "character_handle": "lee-seoyeon",
+      "stage_no": 2,
+      "intro_story": "她喜歡的作家舉辦的展覽\n只到這個星期為止。\n\n主動提議去看的人是瑞妍。\n她想讓我看甚麼呢？",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "她說，她最喜歡的藝術家的展覽\n會在今個星期結束。",
+          "presentation": {
+            "title": "比起畫作，\n我的目光總是落在她身上。",
+            "relationship": "慢慢了解彼此的喜好",
+            "place": "前往畫廊途中",
+            "time": "下午2:10",
+            "subtitle": "初次約會，以不同眼光欣賞同一作品",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "就係呢幅。我最鍾意嘅畫。"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "是瑞妍先提出要去的。\n她想給我看甚麼？"
+        },
+        {
+          "no": 3,
+          "type": "MESSAGE",
+          "text": "你記得我哋今日去睇展覽，係咪？"
+        },
+        {
+          "no": 4,
+          "type": "MESSAGE",
+          "text": "有一幅我最鍾意嘅畫。\n我真係好想同你一齊睇。"
+        },
+        {
+          "no": 5,
+          "type": "CHOICE",
+          "text": "要點覆好？",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "瑞妍，我好想知你點解咁鍾意佢。",
+              "response": "原因……去到幅畫前面先話你知。",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "一齊睇嘅話，我估感覺會唔同。",
+              "response": "我都係。就係因為咁先約你。我諗應該會同自己一個睇感覺唔同。",
+              "response_type": "MESSAGE"
+            }
+          ]
+        },
+        {
+          "no": 6,
+          "type": "MESSAGE",
+          "text": "呢幅畫，你可唔可以先唔好睇介紹？\n我想先聽吓喺你眼中，佢係點嘅。"
+        },
+        {
+          "no": 7,
+          "type": "PHOTO",
+          "text": "她在心愛的畫作前放慢了腳步。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/ee36b36737714544a0470ce3fe85ad95/original.png"
+        },
+        {
+          "no": 8,
+          "type": "MONOLOGUE",
+          "text": "還未打完招呼，她的步伐已經加快了。"
+        },
+        {
+          "no": 9,
+          "type": "PHOTO",
+          "text": "瑞妍凝望畫作的側臉。還未開口，她的目光已久久停留在畫上。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/ff3df70f4f3644739afb27dee5bbfe68/original.png"
+        },
+        {
+          "no": 10,
+          "type": "MONOLOGUE",
+          "text": "她在心愛的畫作前放慢了腳步。\n還未開口，她的目光已久久停留在畫上。"
+        },
+        {
+          "no": 11,
+          "type": "PHOTO",
+          "text": "瑞妍說想聽我的想法，然後轉身望向我。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/7a0a84ac4b29495a91749a6d3bacd449/original.png"
+        },
+        {
+          "no": 12,
+          "type": "ARRIVAL",
+          "text": "她本來望着畫作，\n察覺我來到身旁後便轉過身來。",
+          "label": "畫廊，她最喜歡的畫作前",
+          "action_text": "站到瑞妍身旁"
+        }
+      ],
+      "locale": "yue"
+    },
+    {
+      "character_handle": "lee-seoyeon",
+      "stage_no": 3,
+      "intro_story": "昨晚，她的聲音\n比平時稍為低沉。\n\n她說有些話在電話裏沒能說完。\n我們約好今天見面再談。",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "昨晚，她的聲線\n比平時低沉了一點。",
+          "presentation": {
+            "title": "今天，我想\n再坦白一點。",
+            "relationship": "想確認彼此的心意",
+            "place": "她等候着我的夜間露台",
+            "time": "晚上11:08",
+            "subtitle": "深夜，逗留得比平時更久",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "多謝你肯嚟。"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "她說有些話在電話裏沒能說完。\n我們約好今天見面時，由她親口告訴我。"
+        },
+        {
+          "no": 3,
+          "type": "MESSAGE",
+          "text": "你仲未瞓呀？"
+        },
+        {
+          "no": 4,
+          "type": "MESSAGE",
+          "text": "今日我只係……\n想見面再傾多陣。"
+        },
+        {
+          "no": 5,
+          "type": "CHOICE",
+          "text": "要點覆好？",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "我而家過嚟。係咪有咩事？",
+              "response": "冇咩需要擔心嘅。我等你。",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "我掛住你。我即刻過嚟",
+              "response": "……我而家幾鍾意聽到你咁講。你慢慢嚟。",
+              "response_type": "MESSAGE"
+            }
+          ]
+        },
+        {
+          "no": 6,
+          "type": "MESSAGE",
+          "text": "今日可唔可以俾我講先？\n有啲說話打字講唔好。"
+        },
+        {
+          "no": 7,
+          "type": "MESSAGE",
+          "text": "我喺露台最入面角落嗰個位。\n我會坐低等你。"
+        },
+        {
+          "no": 8,
+          "type": "PHOTO",
+          "text": "今晚，她比平時更安靜地為我留着座位。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/9343823186dd4c688b842cab1d2de578/original.png"
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "今晚，她比平時更安靜，\n為我留着座位。"
+        },
+        {
+          "no": 10,
+          "type": "MONOLOGUE",
+          "text": "越走近那個座位，越覺得周遭的空氣和平時不一樣。"
+        },
+        {
+          "no": 11,
+          "type": "PHOTO",
+          "text": "夜間露台。熟悉的背影，正在等我。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/1ca241fc6b214a6d8f8218a7888807bf/original.png"
+        },
+        {
+          "no": 12,
+          "type": "MONOLOGUE",
+          "text": "我看見一道熟悉的背影。\n聽見我的腳步聲，她慢慢轉過身來。"
+        },
+        {
+          "no": 13,
+          "type": "PHOTO",
+          "text": "我在她對面坐下，她緩緩開口。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/2/stage_intro/4978a5f1f52940f4b78af5e924d7d018/original.png"
+        },
+        {
+          "no": 14,
+          "type": "ARRIVAL",
+          "text": "我在她對面坐下，\n她緩緩開口。",
+          "label": "夜間露台，專屬於我們的位置",
+          "action_text": "坐到瑞妍對面"
+        }
+      ],
+      "locale": "yue"
+    },
+    {
+      "character_handle": "park-sera",
+      "stage_no": 1,
+      "intro_story": "朋友推薦的派對。\n這裏一個認識的人也沒有。\n\n我本來只打算看看氣氛便離開。\n直到看見她為止。",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "朋友推薦我來的派對。\n這裏一個認識的人也沒有。",
+          "presentation": {
+            "title": "本來只想看看\n然後離開。",
+            "relationship": "連對方的名字也還不知道",
+            "place": "第一次參加美國派對",
+            "time": "晚上9:32",
+            "subtitle": "在美國朋友推薦的派對上初遇世羅",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "ending_line": "吓？你聽得明韓文㗎，係咪？",
+            "layout": "photo_chat"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "本來只想感受一下氣氛便離開。\n直至我看見她。"
+        },
+        {
+          "no": 3,
+          "type": "MONOLOGUE",
+          "text": "不用任何人告訴我。\n她就是這場派對的焦點。"
+        },
+        {
+          "no": 4,
+          "type": "PHOTO",
+          "text": "派對人群中，有個人總令我忍不住留意。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/4/stage_intro/20170d29ab6f4872ae5c9e03bc7163e1/original.png"
+        },
+        {
+          "no": 5,
+          "type": "MONOLOGUE",
+          "text": "音樂一轉，她便帶着所有人走進舞池。"
+        },
+        {
+          "no": 6,
+          "type": "CHOICE",
+          "text": "你想怎樣接近她？",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "再留多陣啦",
+              "response": "我正想轉身嗰刻停低咗。唔知點解，我想再了解佢多啲。",
+              "response_type": "MONOLOGUE"
+            },
+            {
+              "id": "option-2",
+              "text": "如果對望，我就先對佢笑",
+              "response": "我微微揚起嘴角。感覺佢好似都望緊我。",
+              "response_type": "MONOLOGUE"
+            }
+          ]
+        },
+        {
+          "no": 7,
+          "type": "PHOTO",
+          "text": "看見笑臉，目光便會不自覺跟隨。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/4/stage_intro/758fad2ca3e64219a13a594621d85626/original.png"
+        },
+        {
+          "no": 8,
+          "type": "MONOLOGUE",
+          "text": "看見笑臉，\n目光便會不自覺跟隨。"
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "本來只想看看便離開。就在這時，她說起了韓文。"
+        },
+        {
+          "no": 10,
+          "type": "PHOTO",
+          "text": "她穿過人群，在我面前停下來。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/4/stage_intro/ed771c2655404a00aa28d4e60eab216e/original.png"
+        },
+        {
+          "no": 11,
+          "type": "ARRIVAL",
+          "text": "音樂聲彷彿退遠了一步。\n她就在我面前，俏皮地笑着。",
+          "label": "派對上，音樂聲稍稍淡去的地方",
+          "action_text": "迎上她的目光，打聲招呼"
+        }
+      ],
+      "locale": "yue"
+    },
+    {
+      "character_handle": "park-sera",
+      "stage_no": 2,
+      "intro_story": "她約我再次見面的訊息末尾，\n附上了一個地址。\n\n地圖上的定位是一間酒店。\n我再次確認了見面地點。",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "在她約我再次見面的訊息結尾，\n附上了一個地址。",
+          "presentation": {
+            "title": "今晚，\n走進她的世界。",
+            "relationship": "對彼此的世界感到好奇",
+            "place": "世羅傳來的地址前",
+            "time": "下午7:20",
+            "subtitle": "約好再次見面的酒店，背後的真相",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "俾你搵到喇。嚇親？"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "地圖上的標記是一間酒店。\n我再三確認了見面地點。"
+        },
+        {
+          "no": 3,
+          "type": "MESSAGE",
+          "text": "收到地址未？喺入口唔好蕩失路呀，哈哈"
+        },
+        {
+          "no": 4,
+          "type": "MESSAGE",
+          "text": "我已經到咗喇。入嚟嗰陣望左邊。"
+        },
+        {
+          "no": 5,
+          "type": "CHOICE",
+          "text": "要點覆好？",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "係呢度冇錯？比我想像中高級喎",
+              "response": "係呀。入嚟嗰陣唔好一臉咁震驚，知唔知？",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "只要世羅你喺度，我就搵得到",
+              "response": "哦，原來你都識講呢啲㗎？快啲過嚟啦。",
+              "response_type": "MESSAGE"
+            }
+          ]
+        },
+        {
+          "no": 6,
+          "type": "MESSAGE",
+          "text": "等你到咗先一齊揀飲品啦。\n今晚我都有啲想聽吓你嘅事。"
+        },
+        {
+          "no": 7,
+          "type": "PHOTO",
+          "text": "她看着手機，等我走進去。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/4/stage_intro/e7c61765f925419f817eb16f5a7b20f7/original.png"
+        },
+        {
+          "no": 8,
+          "type": "MONOLOGUE",
+          "text": "我走進去，望向左邊。\n她一邊看着手機，一邊等我。"
+        },
+        {
+          "no": 9,
+          "type": "PHOTO",
+          "text": "大概因為這裏是她的地頭，今天的她看起來輕鬆了一點。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/4/stage_intro/86c859b46544494698bec594b811f3fc/original.png"
+        },
+        {
+          "no": 10,
+          "type": "MONOLOGUE",
+          "text": "大概因為這裏是她的地頭，\n今天的她看起來輕鬆了一點。"
+        },
+        {
+          "no": 11,
+          "type": "PHOTO",
+          "text": "我在她對面坐下，她微微向前傾身。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/4/stage_intro/1d8205980fff4f12841b93ecee20c793/original.png"
+        },
+        {
+          "no": 12,
+          "type": "ARRIVAL",
+          "text": "她用指尖，\n指了指空着的椅子。",
+          "label": "酒店酒廊，世羅替我留的座位",
+          "action_text": "坐到世羅對面"
+        }
+      ],
+      "locale": "yue"
+    },
+    {
+      "character_handle": "park-sera",
+      "stage_no": 3,
+      "intro_story": "說起回去的日期時，\n她第一次沒有露出笑容。\n\n世羅在美國的最後一晚。\n這次，是她主動約我見面。",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "當她告訴我回去的日期時，\n她第一次沒有笑。",
+          "presentation": {
+            "title": "到了明天，\n她便會身在另一個國家。",
+            "relationship": "想在明天來臨前得到答案",
+            "place": "她離開前的最後一次見面",
+            "time": "晚上10:16",
+            "subtitle": "在美國的最後一夜",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "你嚟咗。"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "世羅在美國的最後一夜。\n這一次，是她主動約我見面。"
+        },
+        {
+          "no": 3,
+          "type": "MESSAGE",
+          "text": "你知我聽日返去㗎啦，係咪？"
+        },
+        {
+          "no": 4,
+          "type": "MESSAGE",
+          "text": "今晚……可唔可以留啲時間畀我？"
+        },
+        {
+          "no": 5,
+          "type": "CHOICE",
+          "text": "要點覆好？",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "今晚我會陪你到最後一刻",
+              "response": "咁我當你應承咗㗎喇，知唔知？唔好遲到。",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "你走之前，我有啲說話真係好想同你講",
+              "response": "咁就當面同我講。我都有嘢想講。",
+              "response_type": "MESSAGE"
+            }
+          ]
+        },
+        {
+          "no": 6,
+          "type": "MESSAGE",
+          "text": "行李執好晒喇。\n而家就只係剩低今晚。"
+        },
+        {
+          "no": 7,
+          "type": "MESSAGE",
+          "text": "我會喺大堂等你。窗邊嗰度。"
+        },
+        {
+          "no": 8,
+          "type": "PHOTO",
+          "text": "她離開前的最後一次見面。我在大堂裏尋找那張熟悉的臉孔。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/4/stage_intro/cddda20bfedc4881857a169bdfd4f14b/original.png"
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "經過的人都認得她。\n但她沒有掩飾我的存在。"
+        },
+        {
+          "no": 10,
+          "type": "PHOTO",
+          "text": "一向那麼自信的她，今晚卻靜靜地等候着。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/4/stage_intro/842f3a7db7d34122a398cb948eebf5fa/original.png"
+        },
+        {
+          "no": 11,
+          "type": "MONOLOGUE",
+          "text": "一向那麼自信的她，\n今晚卻靜靜地等候着。"
+        },
+        {
+          "no": 12,
+          "type": "PHOTO",
+          "text": "她替我留了身旁的位置，迎上我的目光，沒有避開。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/4/stage_intro/59e2c79cfab548a8a758414a156eee10/original.png"
+        },
+        {
+          "no": 13,
+          "type": "ARRIVAL",
+          "text": "她看見我後，稍稍騰出身旁的位置。\n今晚，她沒有以玩笑作開場。",
+          "label": "酒店大堂，她離開前的最後一席",
+          "action_text": "坐到世羅身旁"
+        }
+      ],
+      "locale": "yue"
+    },
+    {
+      "character_handle": "lee-haeun",
+      "stage_no": 1,
+      "intro_story": "李夏恩。\n系內無人不識的名字。\n\n我本以為自己跟她不會有任何交集。\n直到今天，我把筆記本漏在304號課室。",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "李夏恩。\n一個全系上下都認識的名字。",
+          "presentation": {
+            "title": "我以為我們的人生\n永遠不會有交集。",
+            "relationship": "同系，卻從未跟彼此說過一句話",
+            "place": "我常坐的咖啡店角落座位",
+            "time": "下午3:24",
+            "subtitle": "替我送回遺下筆記簿的人",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "呢本筆記簿係你嘅，係咪？……你寫喺頁邊嗰啲句子——係喺邊度搵到㗎？"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "我一直以為，她是個永遠不會跟我有交集的人。\n直到今天，我把筆記簿遺下在304室。"
+        },
+        {
+          "no": 3,
+          "type": "MONOLOGUE",
+          "text": "下課後，我走到走廊時，\n她正站在課室外，懷裏抱着一本筆記簿。\n看起來像是在找人。"
+        },
+        {
+          "no": 4,
+          "type": "PHOTO",
+          "text": "304室外，夏恩把筆記簿抱在懷裏，面帶微笑，像是在找人。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/5/stage_intro/2594a1efee053f89cb7485ac9ca0570d/original.png"
+        },
+        {
+          "no": 5,
+          "type": "MONOLOGUE",
+          "text": "那本筆記簿的封面看起來很熟悉。\n……是我的。\n頁邊寫滿了我最喜歡的書中摘句。那本我從未給任何人看過的筆記簿。"
+        },
+        {
+          "no": 6,
+          "type": "MONOLOGUE",
+          "text": "我還沒來得及開口，人群已經圍在她身邊，所以我就這樣走了過去。\n來到咖啡店裏我常坐的角落座位。今天，我身邊沒有那本筆記簿。"
+        },
+        {
+          "no": 7,
+          "type": "PHOTO",
+          "text": "咖啡店裏，夏恩坐在我附近的位置綁起頭髮。筆記簿放在桌上。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/5/stage_intro/6640da544cbea4c303f1043a3272ece8/original.png"
+        },
+        {
+          "no": 8,
+          "type": "MONOLOGUE",
+          "text": "大概過了三十分鐘。\n她走進來，在我旁邊那張桌子坐下。她綁起頭髮，翻開筆記簿。\n……她正在看我的筆記簿。"
+        },
+        {
+          "no": 9,
+          "type": "CHOICE",
+          "text": "我該怎麼辦？",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "而家行過去，話畀佢知係我嘅",
+              "response": "我啱啱想企起身，佢就先抬起頭。",
+              "response_type": "MONOLOGUE"
+            },
+            {
+              "id": "option-2",
+              "text": "扮唔知，睇吓佢會點做",
+              "response": "佢喺其中一頁停留咗好耐。佢攞咗支螢光筆出嚟，然後又放返低。",
+              "response_type": "MONOLOGUE"
+            }
+          ]
+        },
+        {
+          "no": 10,
+          "type": "MONOLOGUE",
+          "text": "她合上筆記簿，站起來，朝我走近。"
+        },
+        {
+          "no": 11,
+          "type": "PHOTO",
+          "text": "夏恩一手托着臉頰，看着我，嘴角藏着一絲笑意。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/5/stage_intro/f4191517ad05440de8c245e9428ba2cb/original.png"
+        },
+        {
+          "no": 12,
+          "type": "ARRIVAL",
+          "text": "她站在我的桌前，\n掩着一絲笑意，把筆記簿遞給我。",
+          "label": "校園咖啡店，我所坐的角落桌子",
+          "action_text": "接過筆記簿"
+        }
+      ],
+      "locale": "yue"
+    },
+    {
+      "character_handle": "lee-haeun",
+      "stage_no": 2,
+      "intro_story": "從那天起，我們一直保持聯絡。\n主動傳訊息的，總是她。\n\n今天我來書店買課本。\n熟悉的名字再次出現在屏幕上。",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "自那天起，我們一直保持聯絡。\n而且每次都是她先傳訊息給我。",
+          "presentation": {
+            "title": "第二次巧遇\n有點不一樣。",
+            "relationship": "習慣了她先傳訊息",
+            "place": "校園書店，購買課本",
+            "time": "下午1:12",
+            "subtitle": "在書店再次巧遇",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "咦，又見面喇？"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "今天我來到書店買課本。\n螢幕上又彈出那個熟悉的名字。"
+        },
+        {
+          "no": 3,
+          "type": "MESSAGE",
+          "text": "你今日喺學校嗎？"
+        },
+        {
+          "no": 4,
+          "type": "MESSAGE",
+          "text": "我喺書店買緊課本。\n你有冇咩書要買？"
+        },
+        {
+          "no": 5,
+          "type": "CHOICE",
+          "text": "要點覆好？",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "我而家都喺書店喎？",
+              "response": "真係？點解次次都咁啱㗎，哈哈",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "比起書，我有個人更想見",
+              "response": "…咁要唔要過嚟書架後面？",
+              "response_type": "MESSAGE"
+            }
+          ]
+        },
+        {
+          "no": 6,
+          "type": "MESSAGE",
+          "text": "唔好攞完書就走呀。\n我今日有啲嘢想問你。"
+        },
+        {
+          "no": 7,
+          "type": "PHOTO",
+          "text": "在校園書店，再次遇見熟悉的臉孔。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/5/stage_intro/d857b1d8e7304212b2185f807ba1f8c1/original.png"
+        },
+        {
+          "no": 8,
+          "type": "MONOLOGUE",
+          "text": "一個我們系裏人人都會經過的地方。\n但我的心率先認出了她。"
+        },
+        {
+          "no": 9,
+          "type": "PHOTO",
+          "text": "站在同一個書架前，那一刻，我忘了自己在找甚麼書。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/5/stage_intro/8e54750bec6c4e01ab20e31e51b2296a/original.png"
+        },
+        {
+          "no": 10,
+          "type": "MONOLOGUE",
+          "text": "站在同一個書架前，那一刻，\n我忘了自己在找甚麼書。"
+        },
+        {
+          "no": 11,
+          "type": "PHOTO",
+          "text": "她低頭看着書，察覺到我就在附近，便抬起頭來。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/5/stage_intro/88485ad520864211843387be6a82e703/original.png"
+        },
+        {
+          "no": 12,
+          "type": "ARRIVAL",
+          "text": "她低頭看着書，\n察覺到我就在附近，便抬起頭來。",
+          "label": "校園書店，同一個書架前",
+          "action_text": "站到夏恩身旁"
+        }
+      ],
+      "locale": "yue"
+    },
+    {
+      "character_handle": "lee-haeun",
+      "stage_no": 3,
+      "intro_story": "從那天起，我和夏恩就變成了這種關係。\n空堂時一起去飯堂，考試期間待在同一間自修室，晚上在KakaoTalk聊些無關痛癢的事。\n\n下課後，我還會送夏恩回家。\n……唔通我哋而家係曖昧緊？",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "自從那天起，我和夏恩的相處就變成了這樣。\n課與課之間一起到飯堂吃午飯，考試期間待在同一間閱覽室，晚上傳些無聊訊息。",
+          "presentation": {
+            "title": "我以為送她回家的路\n會在這裏結束。",
+            "relationship": "準備好成為「我哋」",
+            "place": "送夏恩回家途中",
+            "time": "下午8:43",
+            "subtitle": "預先準備好的二人餐桌",
+            "prologue_panel_nos": [
+              1,
+              2,
+              3,
+              4
+            ],
+            "layout": "photo_chat",
+            "ending_line": "入嚟啦。……你完全唔知我準備咗呢一切，係咪？"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "放學後，我還會送夏恩回家。\n……等等，我們該不會已經算是一對吧？"
+        },
+        {
+          "no": 3,
+          "type": "MONOLOGUE",
+          "text": "不可能。應該不是吧。\n我還以為今天也只是像平常一樣送她回家。"
+        },
+        {
+          "no": 4,
+          "type": "MONOLOGUE",
+          "text": "這樣並肩而行，是幾個月前的我無法想像的。\n會合之前，她問了我一件事。"
+        },
+        {
+          "no": 5,
+          "type": "MESSAGE",
+          "text": "你今晚遲少少返到屋企，得唔得？"
+        },
+        {
+          "no": 6,
+          "type": "MESSAGE",
+          "text": "其實……我準備咗啲嘢。"
+        },
+        {
+          "no": 7,
+          "type": "CHOICE",
+          "text": "要點覆好？",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "今晚就交畀你啦，夏恩",
+              "response": "我就係等緊你講呢句。今晚跟住我就得喇。",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "我今晚都唔想淨係講聲再見就走",
+              "response": "呼……我仲驚淨係得我有呢種感覺。",
+              "response_type": "MESSAGE"
+            }
+          ]
+        },
+        {
+          "no": 8,
+          "type": "MESSAGE",
+          "text": "唔好淨係送我到門口就走。\n今晚入嚟再傾多陣啦。"
+        },
+        {
+          "no": 9,
+          "type": "PHOTO",
+          "text": "送她到家門前。今晚，並沒有到此為止。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/5/stage_intro/f2fdb32eddbbebc0fd121c94d4ed97ea/original.png"
+        },
+        {
+          "no": 10,
+          "type": "MONOLOGUE",
+          "text": "送她到家門前。\n今晚，並沒有到此為止。"
+        },
+        {
+          "no": 11,
+          "type": "MONOLOGUE",
+          "text": "到了門前，她轉過身來。\n今晚，她沒有說再見。"
+        },
+        {
+          "no": 12,
+          "type": "PHOTO",
+          "text": "她打開門，率先走了進去。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/5/stage_intro/4161aa59510a7306bbbb62c9ecf5cbc4/original.png"
+        },
+        {
+          "no": 13,
+          "type": "MONOLOGUE",
+          "text": "她打開門，\n率先走了進去。"
+        },
+        {
+          "no": 14,
+          "type": "PHOTO",
+          "text": "早已準備好的兩個座位。我坐到那個為我而留的位置上。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/5/stage_intro/cf4cf0b56e14f53add8d296126f7a7dd/original.png"
+        },
+        {
+          "no": 15,
+          "type": "ARRIVAL",
+          "text": "早已準備好的兩個座位。\n她輕輕拉了拉我的手。",
+          "label": "夏恩家・二人餐桌",
+          "action_text": "坐到她準備好的位置"
+        }
+      ],
+      "locale": "yue"
+    },
+    {
+      "character_handle": "han-somin",
+      "stage_no": 1,
+      "intro_story": "素敏師姐身邊總是圍着很多人。\n但無論她去哪裏，被拉着一起去的總是我。\n\n我知道原因。\n因為我總能逗她笑。",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "師姐素敏身邊總是圍着不少人。\n但無論她去哪裏，被拉着一起去的人總是我。",
+          "presentation": {
+            "title": "她去哪裏都拉着我，\n因為我總能逗她笑。",
+            "relationship": "去哪裏都拉着我的師姐，和她的師弟",
+            "place": "樂隊排練後，她拉我去的老地方咖啡店",
+            "time": "晚上8:05",
+            "subtitle": "又一個被她拉着到處去的晚上",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "你最近淨係同我一齊玩喎？…同我一齊最好玩，係咪？"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "我知道原因。\n因為我很有趣。"
+        },
+        {
+          "no": 3,
+          "type": "MONOLOGUE",
+          "text": "樂隊排練結束後，大家都準備回家。\n她扯了扯我背囊的肩帶。\n「你陪我去。我肚餓喇。」"
+        },
+        {
+          "no": 4,
+          "type": "PHOTO",
+          "text": "素敏脫下鞋子，屈起雙腿坐在角落的梳化上，喝着凍鮮奶咖啡。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/5ef41099e9ec4e95f662ec45965b6a0c/original.png"
+        },
+        {
+          "no": 5,
+          "type": "MONOLOGUE",
+          "text": "「你頭先排練甩拍嗰段——再做一次吖。」\n每當我說起自己出醜的事，她總是笑得最厲害。"
+        },
+        {
+          "no": 6,
+          "type": "PHOTO",
+          "text": "在老地方咖啡店後方的燭光餐桌旁，素敏托着下巴望向我。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/f914531ee625c98880a6e67a60ad543a/original.png"
+        },
+        {
+          "no": 7,
+          "type": "MONOLOGUE",
+          "text": "同系的、社團的，甚至其他學系的人。\n找她的訊息從沒停過，但她一直把手機反扣在枱上。\n\n…別誤會了。\n像她這樣的人，怎麼可能喜歡我。我只是有趣而已。"
+        },
+        {
+          "no": 8,
+          "type": "CHOICE",
+          "text": "我要問甚麼？",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "點解你成日淨係拉我周圍去？",
+              "response": "因為你好笑囉。…而且你真係會聽我講到尾。",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "你唔覆其他人真係冇問題？",
+              "response": "我而家同你一齊。咁咪夠囉，係咪？",
+              "response_type": "MESSAGE"
+            }
+          ]
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "她回到座位，把雙臂疊放在枱上坐下。\n她把下巴擱在手臂上，抬眼凝視着我。"
+        },
+        {
+          "no": 10,
+          "type": "PHOTO",
+          "text": "素敏伏在枱上疊起的雙臂上，抬眼望着我微笑。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/a88157acc5cfe31433da40f18de5e429/original.png"
+        },
+        {
+          "no": 11,
+          "type": "ARRIVAL",
+          "text": "後方亮着燭光的餐桌。\n素敏把雙臂疊在枱上，抬眼望向我。",
+          "label": "老地方咖啡店，後方的餐桌",
+          "action_text": "坐到她對面"
+        }
+      ],
+      "locale": "yue"
+    },
+    {
+      "character_handle": "han-somin",
+      "stage_no": 2,
+      "intro_story": "週末早上，師姐傳來訊息。\n她說社團其他人都不會來。\n\n這是第一次只有我和她見面。\n不過，應該沒有甚麼特別意思。",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "週末早上，我收到素敏的訊息。\n她說學會其他人都不會來。",
+          "presentation": {
+            "title": "無人知曉的\n人氣前輩故事",
+            "relationship": "前輩與後輩，第一次單獨見面",
+            "place": "她以前常獨自前來的公園",
+            "time": "下午3:20",
+            "subtitle": "她第一次向我說起自己",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "呢啲說話，我以前從來冇同人講過。……估唔到呢，係咪？"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "這是我們第一次單獨相處。\n但應該也沒有甚麼特別意思。"
+        },
+        {
+          "no": 3,
+          "type": "MESSAGE",
+          "text": "今日做緊咩？嚟公園啦。我會鋪定野餐墊。"
+        },
+        {
+          "no": 4,
+          "type": "MESSAGE",
+          "text": "我冇叫其他人。今日唔想咁嘈。"
+        },
+        {
+          "no": 5,
+          "type": "CHOICE",
+          "text": "要點覆好？",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "原來連你都有唔想嘈嘅時候？",
+              "response": "梗係有啦。只係你唔知啫。嚟到你就知。",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "我而家出門口",
+              "response": "我就知。次次一叫你，你都會嚟㗎 哈哈",
+              "response_type": "MESSAGE"
+            }
+          ]
+        },
+        {
+          "no": 6,
+          "type": "PHOTO",
+          "text": "素敏朝着步道大力揮手，讓我遠遠就能看見她。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/5cf05fe485c56c0501b275ba5bd290ef/original.png"
+        },
+        {
+          "no": 7,
+          "type": "MONOLOGUE",
+          "text": "她揮手的模樣和平時一樣。\n但在野餐墊上坐下後，她卻久久沒有說話。"
+        },
+        {
+          "no": 8,
+          "type": "PHOTO",
+          "text": "素敏坐在野餐墊上，閉着眼睛享受陽光。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/dbd0415733a6e791416b87768854e6e7/original.png"
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "「我成日一個人嚟呢度。冇人知㗎。」\n她仍然閉着眼睛說。\n她認識很多人，卻沒有一個真正能談心的對象。\n大家好像只喜歡那個總是在笑的韓素敏。"
+        },
+        {
+          "no": 10,
+          "type": "MONOLOGUE",
+          "text": "那是我從未聽過的語氣。\n……為甚麼她要告訴我這些？\n大概只是因為我碰巧在她身旁吧。"
+        },
+        {
+          "no": 11,
+          "type": "PHOTO",
+          "text": "素敏睜開眼睛，撥開頭髮，對我微笑。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/f5a97e6980c29b539787e7f63bc8212b/original.png"
+        },
+        {
+          "no": 12,
+          "type": "ARRIVAL",
+          "text": "大樹樹蔭下鋪着一張野餐墊。\n素敏撥開頭髮，望向我。",
+          "label": "公園，大樹下的野餐墊",
+          "action_text": "坐到她身旁"
+        }
+      ],
+      "locale": "yue"
+    },
+    {
+      "character_handle": "han-somin",
+      "stage_no": 3,
+      "intro_story": "晚上十一時半。\n我剛躺下準備睡覺，手機便響了。\n\n是素敏師姐。\n她叫我去社團活動室。現在。",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "晚上十一點半。\n我剛躺下準備睡覺，手機就震了起來。",
+          "presentation": {
+            "title": "深夜的社團室，\n唯一的觀眾。",
+            "relationship": "或許不只是我想多了",
+            "place": "漆黑的學生會大樓社團室",
+            "time": "晚上11:52",
+            "subtitle": "她深夜叫我去社團室的那一晚",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "你係我唯一嘅觀眾。……仲覺得我只係因為你夠好玩，先成日拉住你四圍走？"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "是素敏。\n她叫我去社團室。現在。"
+        },
+        {
+          "no": 3,
+          "type": "MESSAGE",
+          "text": "瞓咗未？你肯定未啦。過嚟社團室。"
+        },
+        {
+          "no": 4,
+          "type": "MESSAGE",
+          "text": "唔好問點解。過嚟就係。"
+        },
+        {
+          "no": 5,
+          "type": "CHOICE",
+          "text": "要點覆好？",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "呢個鐘數？……我而家過嚟",
+              "response": "好。我等你。遲到我就鎖門。",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "係咪出咗咩事？",
+              "response": "係有啲事。專登為你準備嘅。過嚟啦。",
+              "response_type": "MESSAGE"
+            }
+          ]
+        },
+        {
+          "no": 6,
+          "type": "PHOTO",
+          "text": "漆黑的社團室裏，素敏站在台上拿着咪高峰，望向我。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/c002f8945914bea0b0ff7d40adebbaa5/original.png"
+        },
+        {
+          "no": 7,
+          "type": "MONOLOGUE",
+          "text": "學生會大樓一片漆黑。\n只有社團室亮着一盞燈，而她就站在咪高峰前。"
+        },
+        {
+          "no": 8,
+          "type": "PHOTO",
+          "text": "定期公演上，素敏在擠滿觀眾的會場裏唱歌。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/6b2639a2d8b2a49dede6788c3f118c63/original.png"
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "她可是曾經在數百人面前唱歌的人。\n但此刻，觀眾席上只有我一個。\n她唱了一首歌。從頭到尾，目光只落在我身上。"
+        },
+        {
+          "no": 10,
+          "type": "MONOLOGUE",
+          "text": "……不會吧。\n不可能。她，和我？"
+        },
+        {
+          "no": 11,
+          "type": "PHOTO",
+          "text": "一曲唱完，素敏坐在舞台邊緣，一邊喘息，一邊望着我。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/6/stage_intro/04f9410e7d4c55c31df58dfc89281edf/original.png"
+        },
+        {
+          "no": 12,
+          "type": "ARRIVAL",
+          "text": "社團室裏，咪高峰已經關掉。\n素敏坐在舞台邊緣，望着我。",
+          "label": "深夜的社團室，舞台前",
+          "action_text": "坐到她身旁"
+        }
+      ],
+      "locale": "yue"
+    },
+    {
+      "character_handle": "seo-jian",
+      "stage_no": 1,
+      "intro_story": "搬來已經一個月。\n我還沒跟鄰居打過一次招呼。\n\n但每晚十一時，牆的另一邊都有人哭。",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "搬進來一個月了。\n我仍然連招呼都沒跟鄰居打過。",
+          "presentation": {
+            "title": "隔牆傳來的哭聲\n原來是劇本裏的一句台詞。",
+            "relationship": "未見其人，先認得她的聲音",
+            "place": "舊式樓梯公寓3樓，鄰居門外",
+            "time": "晚上11:12",
+            "subtitle": "初遇隔牆聲音主人的那一夜",
+            "ending_line": "真係唔好意思，頭先好大聲，係咪？我想做演員，啱啱喺度練台詞……真係聽落似嗌交咩？",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "但每天晚上十一點，牆的另一邊都會傳來哭聲。"
+        },
+        {
+          "no": 3,
+          "type": "MONOLOGUE",
+          "text": "今晚傳來的卻不是哭聲。\n我剛關燈躺下，一聲怒吼便穿牆而來。\n「我以後都唔想再見到你呢種人！」\n接着傳來一下悶響，像有甚麼東西摔在地上。"
+        },
+        {
+          "no": 4,
+          "type": "CHOICE",
+          "text": "我該怎麼辦？",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "撳鐘睇下佢有冇事",
+              "response": "扮聽唔到，點諗都覺得唔係幾好。",
+              "response_type": "MONOLOGUE"
+            },
+            {
+              "id": "option-2",
+              "text": "報警之前，先去睇一睇",
+              "response": "都係先睇下。冇事就算啦。",
+              "response_type": "MONOLOGUE"
+            }
+          ]
+        },
+        {
+          "no": 5,
+          "type": "PHOTO",
+          "text": "我的手指正按下304號房的門鈴。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/8/stage_intro/74e7eea677b49d41f84150beebc2c8ca/original.png"
+        },
+        {
+          "no": 6,
+          "type": "MONOLOGUE",
+          "text": "按下門鈴的一刻，聲音戛然而止。\n門只打開了一道縫。"
+        },
+        {
+          "no": 7,
+          "type": "PHOTO",
+          "text": "門打開一道縫，穿着小熊睡衣的智安笑着探頭出來。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/8/stage_intro/b48e347fd8b0147772a4e1c6bb2a5d9e/original.png"
+        },
+        {
+          "no": 8,
+          "type": "MONOLOGUE",
+          "text": "她穿着睡衣，房裏沒有其他人。\n她藏在背後的，是一本劃滿螢光筆痕跡的劇本。"
+        },
+        {
+          "no": 9,
+          "type": "PHOTO",
+          "text": "意識到發生甚麼事後，智安用劃滿螢光筆痕跡的劇本遮住半張臉。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/8/stage_intro/e19ea363a85245578b96d059b0e5ae04/original.png"
+        },
+        {
+          "no": 10,
+          "type": "ARRIVAL",
+          "text": "304號房外。\n智安用劇本遮住半張臉，連忙低頭鞠躬。",
+          "label": "舊式樓梯公寓，304號房外",
+          "action_text": "在門外回應她"
+        }
+      ],
+      "locale": "yue"
+    },
+    {
+      "character_handle": "seo-jian",
+      "stage_no": 2,
+      "intro_story": "從那天起，牆那邊傳來的台詞聲小了一點。\n但每次在樓梯碰面，她都會先跟我打招呼。\n\n今天早上，同一句台詞從牆那邊傳來了數十遍。",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "從那晚起，隔着牆傳來的對白聲稍微小了些。\n反而每次在樓梯碰見，她都會先跟我打招呼。",
+          "presentation": {
+            "title": "跟我對戲的人望着我的眼睛，\n而不是劇本。",
+            "relationship": "一牆之隔的鄰居",
+            "place": "2號線月台，下班回家途中",
+            "time": "下午6:40",
+            "subtitle": "偶然跟剛試鏡完的她坐上同一班回家列車的那天",
+            "ending_line": "我只係叫你喺試鏡後同我對戲啫……頭先最後嗰句——係演戲，定係真心話？",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "今早，我隔着牆聽見同一句對白重複了幾十次。\n今天應該就是試鏡的日子。"
+        },
+        {
+          "no": 3,
+          "type": "PHOTO",
+          "text": "下班後的月台上，智安緊握着手挽袋的肩帶走過來，發現了我。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/8/stage_intro/b0e61e8ca441b9290ab61a55bf00fd64/original.png"
+        },
+        {
+          "no": 4,
+          "type": "MONOLOGUE",
+          "text": "下班後的月台上，一張熟悉的臉孔朝我走來。\n「……303號先生？咁啱嘅。」\n她說自己剛試鏡完，正在回家。"
+        },
+        {
+          "no": 5,
+          "type": "CHOICE",
+          "text": "我應該點講？",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "試鏡成點呀？",
+              "response": "……我唔知。完咗之後，我而家咩都諗唔起。",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "今朝你啲對白，我隔住幅牆全部都聽到",
+              "response": "……吓，真係咩？咁303號先生你應該都全部背熟晒啦。",
+              "response_type": "MESSAGE"
+            }
+          ]
+        },
+        {
+          "no": 6,
+          "type": "PHOTO",
+          "text": "智安雙手插袋，別過臉望向列車駛來的方向。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/8/stage_intro/7a7b22baf1b82bf4aa533e9671ba6ae7/original.png"
+        },
+        {
+          "no": 7,
+          "type": "MONOLOGUE",
+          "text": "我們等着列車回到同一幢大廈時，她從手挽袋裏拿出劇本。\n「結果未出，我都仲係放唔低……淨係一場戲，你可唔可以同我對一次？」"
+        },
+        {
+          "no": 8,
+          "type": "MONOLOGUE",
+          "text": "那是一場告白戲。來到最後一句時，她放下了劇本。\n然後說出劇本上沒有的對白。\n「……其實，我隔住幅牆都聽到你把聲。」"
+        },
+        {
+          "no": 9,
+          "type": "PHOTO",
+          "text": "列車駛進月台，走在前面準備上車的智安回頭望來。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/8/stage_intro/c94719d318d5391e52914fb5540d68f1/original.png"
+        },
+        {
+          "no": 10,
+          "type": "ARRIVAL",
+          "text": "回家的列車駛進月台。\n走在前面的智安停下腳步，轉身回頭。",
+          "label": "2號線月台，下班回家途中",
+          "action_text": "回應智安"
+        }
+      ],
+      "locale": "yue"
+    },
+    {
+      "character_handle": "seo-jian",
+      "stage_no": 3,
+      "intro_story": "試鏡結果在昨天下午六時公布。\n六時零一分，牆的另一邊傳來一聲尖叫。\n\n這一次，不是演戲。",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "試鏡結果在昨天下午6點公布。\n下午6:01，牆的另一邊傳來一聲尖叫。",
+          "presentation": {
+            "title": "一直隔着牆聽見的聲音\n今天就在我面前笑着。",
+            "relationship": "開始希望我們之間冇嗰道牆",
+            "place": "試鏡成功翌日，附近咖啡店露台",
+            "time": "下午3:10",
+            "subtitle": "慶祝她試鏡成功，我們第一次一起外出",
+            "ending_line": "試鏡成功嗰日，我第一個想打畀你呢位鄰居……你知唔知點解？",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "這一次，不是演戲。"
+        },
+        {
+          "no": 3,
+          "type": "MESSAGE",
+          "text": "我通過咗啦！！！真係全靠你呀，303號先生"
+        },
+        {
+          "no": 4,
+          "type": "MESSAGE",
+          "text": "今日一齊出去慶祝啦！成日都由我請客。\n賓客只有一位。就係牆另一邊嗰位。"
+        },
+        {
+          "no": 5,
+          "type": "CHOICE",
+          "text": "要點覆好？",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "咁蛋糕就由我請",
+              "response": "一於咁話。蛋糕留到最後一站啦。啊，仲有……我帶咗我哋喺月台讀過嗰份劇本嚟。",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "得一位賓客，咁唔就係約會？",
+              "response": "……如果你想咁叫，都可以。",
+              "response_type": "MESSAGE"
+            }
+          ]
+        },
+        {
+          "no": 6,
+          "type": "PHOTO",
+          "text": "我們在大廈外會合，來到第一個行人過路處。交通燈轉色時，走在前面的智安回頭看我，露出笑容。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/8/stage_intro/be82762235b753936ab48e3951ba2bd1/original.png"
+        },
+        {
+          "no": 7,
+          "type": "MONOLOGUE",
+          "text": "我們住在一牆之隔，這還是第一次在光天化日下一起外出。\n她的布袋裏露出一本畫滿螢光筆記號的劇本。"
+        },
+        {
+          "no": 8,
+          "type": "PHOTO",
+          "text": "智安在越過牆頭盛開的橙色花朵前停下，用指尖輕觸花瓣。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/8/stage_intro/b00d7e43074769e48a1290769d8884f6/original.png"
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "她站在花前說：\n「正式拍攝第一日，我要買呢啲花。……嗰日你都會陪我去嗎？」\n我還未回答，她便指向小巷盡頭的咖啡店，說蛋糕就在那裏。"
+        },
+        {
+          "no": 10,
+          "type": "PHOTO",
+          "text": "前往附近咖啡店的林蔭街道上，智安帶着害羞的笑容撥開頭髮。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/8/stage_intro/799fbd523bd8422ca5152b84921fc99c/original.png"
+        },
+        {
+          "no": 11,
+          "type": "ARRIVAL",
+          "text": "附近咖啡店的露台。\n智安在蛋糕上插了一支蠟燭，抬頭望向坐在對面的我。",
+          "label": "試鏡成功翌日，附近咖啡店露台",
+          "action_text": "坐到智安對面"
+        }
+      ],
+      "locale": "yue"
+    },
+    {
+      "character_handle": "yoon-chaerin",
+      "stage_no": 1,
+      "intro_story": "第一次抽中粉絲簽名會名額。手裏專輯的一角不斷被汗水弄得打滑。\n\n我貼上寫有名字的便條貼，沿着隊伍逐個換座位。下一個就是圭麗。",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "第一次抽中名額參加簽名會。手上的專輯一角，不斷從冒汗的掌心滑開。",
+          "presentation": {
+            "title": "在一個簽名的時間裏，\n我的名字，第一次被她喚起。",
+            "relationship": "偶像與初次參加簽名會的粉絲",
+            "place": "迷你專輯簽名會",
+            "time": "下午3:20",
+            "subtitle": "我第一次參加簽名會，在圭麗的桌前",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "你係第一次參加簽名會，係咪？便利貼上面啲字寫到震晒……嚟見我係咪好緊張？"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "貼上寫有自己名字的便利貼後，我沿着隊伍慢慢向前。下一個就是圭麗。"
+        },
+        {
+          "no": 3,
+          "type": "MONOLOGUE",
+          "text": "一直只能在屏幕上看見的那張臉\n如今只隔着一張桌子。"
+        },
+        {
+          "no": 4,
+          "type": "PHOTO",
+          "text": "隔着簽名桌，圭麗握着筆，正笑着跟我前面的粉絲聊天。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/9/stage_intro/d2ee028d20f32c32185c0d4ea7dd250c/original.png"
+        },
+        {
+          "no": 5,
+          "type": "MONOLOGUE",
+          "text": "練了一整晚的三句說話，\n第一句卻一下子消失了。"
+        },
+        {
+          "no": 6,
+          "type": "MONOLOGUE",
+          "text": "當我挪到座位坐下時，\n正在蓋上筆蓋的女孩抬起頭來。"
+        },
+        {
+          "no": 7,
+          "type": "PHOTO",
+          "text": "正蓋上筆蓋的圭麗抬頭望向我。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/9/stage_intro/f101a84c06e325a25467f7e407e631f4/original.png"
+        },
+        {
+          "no": 8,
+          "type": "CHOICE",
+          "text": "你想怎樣開口？",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "將準備好嘅說話，由頭到尾清楚講晒",
+              "response": "雖然把聲有啲震，但我都將準備好嘅說話全部講晒。佢放低支筆，照住便利貼大聲讀出我嘅名。",
+              "response_type": "MONOLOGUE"
+            },
+            {
+              "id": "option-2",
+              "text": "老實講係第一次嚟，仲話自己好緊張",
+              "response": "我冇扮到好熟習咁。佢微微一笑，話其實佢每逢簽名會嗰日都會緊張，不過呢個係秘密。",
+              "response_type": "MONOLOGUE"
+            }
+          ]
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "舞台上的她，和第一次坐在她面前的我——\n看來大家都一樣緊張。"
+        },
+        {
+          "no": 10,
+          "type": "MONOLOGUE",
+          "text": "她把專輯拉到面前。\n她在簽名旁邊，又多畫了一顆小小的心形。還刻意畫得歪歪斜斜，就像我在便利貼上的字一樣。\n「以後每次見到呢個，你都會記得今日㗎。」"
+        },
+        {
+          "no": 11,
+          "type": "PHOTO",
+          "text": "圭麗帶着調皮的笑容，把專輯拉到面前。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/9/stage_intro/ce05f39b60391846e627042d8033a995/original.png"
+        },
+        {
+          "no": 12,
+          "type": "ARRIVAL",
+          "text": "場內的喧鬧聲一瞬間淡去。\n圭麗沒有看專輯，而是看着我。",
+          "label": "簽名會場，圭麗的簽名桌前",
+          "action_text": "坐到圭麗面前，跟她打招呼"
+        }
+      ],
+      "locale": "yue"
+    },
+    {
+      "character_handle": "yoon-chaerin",
+      "stage_no": 2,
+      "intro_story": "簽名會結束後過了兩個月。\n那天拿到的專輯仍然立在書桌上。\n\n我剛加完班，正沿着橫跨漢江的大橋步行回家。",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "簽名會後已經過了兩個月。\n那天拿到的專輯，至今仍放在書桌上。",
+          "presentation": {
+            "title": "離開舞台後，\n是她先認出了我。",
+            "relationship": "只在簽名會見過一次的粉絲與偶像",
+            "place": "晚上11點，漢江行人橋上",
+            "time": "晚上11:04",
+            "subtitle": "簽名會兩個月後，在夜橋上再次偶遇",
+            "ending_line": "我點都估唔到，竟然會同喺我簽名會上手震震寫低自己個名嗰個人一齊行過條橋……咁離開咗舞台嘅我，睇落點？",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "我剛加班完，正沿着橫跨漢江的橋步行回家。"
+        },
+        {
+          "no": 3,
+          "type": "PHOTO",
+          "text": "燈火通明的橋上，一個熟悉的身影獨自站着，越過欄杆眺望夜景。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/9/stage_intro/61d40e630e94ec6e0bf3db6918732a28/original.png"
+        },
+        {
+          "no": 4,
+          "type": "MONOLOGUE",
+          "text": "粗花呢外套配上一個小手袋，跟她的舞台服裝截然不同，\n但那側臉卻莫名熟悉。\n那張我曾在螢幕上，以及隔着一張枱看過的臉。"
+        },
+        {
+          "no": 5,
+          "type": "CHOICE",
+          "text": "我該怎麼辦？",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "小心翼翼地開口。「唔好意思……圭麗？」",
+              "response": "佢嚇咗一跳，望勻四周。橋上就只有我哋兩個。\n然後佢仔細望咗我塊面好一陣，雙眼漸漸彎成笑意。",
+              "response_type": "MONOLOGUE"
+            },
+            {
+              "id": "option-2",
+              "text": "扮作冇留意，直接行過",
+              "response": "當我行過之後，身後傳嚟一把細細聲嘅聲音。\n「……等陣，你係張手震震便利貼？」",
+              "response_type": "MONOLOGUE"
+            }
+          ]
+        },
+        {
+          "no": 6,
+          "type": "PHOTO",
+          "text": "她臉上的驚訝很快化成笑容，圭麗像認出我似的伸手指着我。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/9/stage_intro/ba17af2e4dbd43c24006d7fb88ef7634/original.png"
+        },
+        {
+          "no": 7,
+          "type": "MONOLOGUE",
+          "text": "「嗰個歪歪斜斜嘅心心——係我畫畀你㗎，係咪？」\n兩個月前，我只是幾百名粉絲中的其中一人。\n而她竟然記得我。"
+        },
+        {
+          "no": 8,
+          "type": "MONOLOGUE",
+          "text": "「我完咗行程，想出嚟散吓心。行到橋嗰邊就得……你可唔可以陪我行？\n一個人行，好似有啲寂寞。」"
+        },
+        {
+          "no": 9,
+          "type": "PHOTO",
+          "text": "燈火通明的橋上，我們並肩而行，圭麗抬頭看着我微笑。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/9/stage_intro/47b2491e98ce74afcbbee73e0003b67e/original.png"
+        },
+        {
+          "no": 10,
+          "type": "MONOLOGUE",
+          "text": "她說只走到橋的另一端，我們卻來回過了兩次橋。\n她帶着我從未在舞台上見過的神情，聊起便利店新出的零食。"
+        },
+        {
+          "no": 11,
+          "type": "ARRIVAL",
+          "text": "走到橋中央，江風吹來。\n圭麗放慢腳步，抬頭看着我。",
+          "label": "晚上11點，漢江行人橋上",
+          "action_text": "與圭麗並肩而行"
+        }
+      ],
+      "locale": "yue"
+    },
+    {
+      "character_handle": "yoon-chaerin",
+      "stage_no": 3,
+      "intro_story": "那天在橋上分別前，她先問了我的電話號碼。\n之後我們又夜晚散步了幾次。每逢工作行程結束，她都會先聯絡我。\n\n宣傳活動結束那個星期的一晚。今晚，她傳來的不是小巷，而是另一個地址。",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "那晚在橋上分開前，是她先問我要電話號碼。\n之後，我們一直在深夜散步。每次她完成行程，都會先傳訊息給我。",
+          "presentation": {
+            "title": "只有一位觀眾，\n亮着燈的練習室。",
+            "relationship": "她想讓我看見從未向任何人展露的一面",
+            "place": "圭麗自己租用的練習室",
+            "time": "下午10:40",
+            "subtitle": "圭麗第一次叫我去她練習室的那一晚",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "你到咗？頭先嗰段——你係第一個睇到嘅人。覺得點？"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "宣傳活動結束那星期的某個晚上。今晚，她傳來的不是小巷，而是另一個地址。"
+        },
+        {
+          "no": 3,
+          "type": "MESSAGE",
+          "text": "今晚唔散步，過嚟呢度好唔好？唔係公司嗰間，係我自己租嘅練習室。"
+        },
+        {
+          "no": 4,
+          "type": "MESSAGE",
+          "text": "有樣嘢我仲未畀任何人睇過。我想你做第一個睇到嘅人。"
+        },
+        {
+          "no": 5,
+          "type": "CHOICE",
+          "text": "要點覆好？",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "我會嚟。真係可以畀我做第一個？",
+              "response": "嗯。我想第一個睇嘅人係你，所以先至叫你嚟。",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "今晚我都有啲說話想當面同你講。",
+              "response": "咁我練完再聽你講。唔准走呀——要留到最後。",
+              "response_type": "MESSAGE"
+            }
+          ]
+        },
+        {
+          "no": 6,
+          "type": "MESSAGE",
+          "text": "三樓最尾嗰間房。我冇閂門，跟住音樂聲行就得。"
+        },
+        {
+          "no": 7,
+          "type": "MESSAGE",
+          "text": "我準備好晒。就係呢間。"
+        },
+        {
+          "no": 8,
+          "type": "PHOTO",
+          "text": "圭麗在練習室鏡前傳來的自拍照。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/9/stage_intro/b501c1fea4a3ce8bc5b0f6ad086600f8/original.png"
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "從前，我只是無數座位中的其中一席。\n今晚，我是她唯一的觀眾。"
+        },
+        {
+          "no": 10,
+          "type": "PHOTO",
+          "text": "圭麗站在燈火通明的練習室鏡前。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/9/stage_intro/4263f48483a9867df3948474fee3c7b8/original.png"
+        },
+        {
+          "no": 11,
+          "type": "MONOLOGUE",
+          "text": "音樂從門縫流瀉而出。\n鏡子前，她獨自起舞。"
+        },
+        {
+          "no": 12,
+          "type": "PHOTO",
+          "text": "從門縫望見圭麗獨自在鏡前起舞。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/9/stage_intro/961c05e56af6d47ff5158d373a9408d9/original.png"
+        },
+        {
+          "no": 13,
+          "type": "ARRIVAL",
+          "text": "音樂停下。\n圭麗一邊喘着氣，一邊轉身拍拍身旁的地板。",
+          "label": "深夜的小練習室",
+          "action_text": "坐到圭麗身旁"
+        }
+      ],
+      "locale": "yue"
+    },
+    {
+      "character_handle": "kang-harin",
+      "stage_no": 1,
+      "intro_story": "週末下午的主場賽事。啦啦隊表演台前方剛好還有一個空位。\n\n所有歌我都會唱，動作卻一個也不懂。\n旁人每次伸出手臂，只有我總是慢半拍。",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "週末下午的主場賽事。應援台正前方，剛好還有一個空位。",
+          "presentation": {
+            "title": "幾萬人面前的舞台，\n以及看見我的那一個人。",
+            "relationship": "啦啦隊員與應援區的球迷",
+            "place": "主場一壘側應援區",
+            "time": "下午4:12",
+            "subtitle": "夏琳在台上發現我做錯動作",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "頭先一路做錯動作嗰個係你，係咪？老實講——你係掛住望我先至做錯，係咪呀？"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "所有歌我都懂，但動作一個也不會。\n每次身旁的人舉起雙手，我總是慢了半拍。"
+        },
+        {
+          "no": 3,
+          "type": "MONOLOGUE",
+          "text": "台上的啦啦隊員直直望向我。\n她忍着笑，緩緩舉起雙手——動作又大又誇張。\n彷彿在叫我跟着她做。"
+        },
+        {
+          "no": 4,
+          "type": "PHOTO",
+          "text": "台上的夏琳望着我，舉起雙手，動作又大又清楚。",
+          "image": "https://cdn.dev.dokilabs.com/api-svc/characters/10/stage_intro/dcb9d1788435c98c5455b28ce37fe615/original.png"
+        },
+        {
+          "no": 5,
+          "type": "MONOLOGUE",
+          "text": "幾萬人之中，她看的偏偏就是我。\n身旁的人轉頭望過來，我的臉頓時熱了起來。"
+        },
+        {
+          "no": 6,
+          "type": "MONOLOGUE",
+          "text": "八局下半，一記超前安打。\n震耳欲聾的歡呼聲中，她一直走到舞台邊緣，向我豎起拇指。"
+        },
+        {
+          "no": 7,
+          "type": "CHOICE",
+          "text": "你會怎樣回應？",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "得戚咁大大動作，使出啱啱學識嗰招",
+              "response": "雖然有啲論盡，但我都堅持做到最後。佢笑住拍手。",
+              "response_type": "MONOLOGUE"
+            },
+            {
+              "id": "option-2",
+              "text": "即刻向佢豎起拇指回應",
+              "response": "佢愣咗一陣，然後向我揮手——嗰個動作並唔屬於任何應援舞步。",
+              "response_type": "MONOLOGUE"
+            }
+          ]
+        },
+        {
+          "no": 8,
+          "type": "PHOTO",
+          "text": "夏琳靠在舞台盡頭的欄杆上，笑着回頭望向我。",
+          "image": "https://cdn.dev.dokilabs.com/api-svc/characters/10/stage_intro/01de7c4de5cdf9ed7d0abb89447c2511/original.png"
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "一直對着幾萬人微笑的她，在那一刻，只對我一個人笑了。\n……是我想多了。她對每個人都會這樣笑。"
+        },
+        {
+          "no": 10,
+          "type": "MONOLOGUE",
+          "text": "比賽結束後，觀眾陸續離場，\n夏琳穿着啦啦隊外套，沿觀眾席的樓梯走下來。\n然後一屁股坐到我旁邊的座位。"
+        },
+        {
+          "no": 11,
+          "type": "PHOTO",
+          "text": "穿着啦啦隊外套的夏琳抱着打氣棒，坐在我旁邊的座位。",
+          "image": "https://cdn.dev.dokilabs.com/api-svc/characters/10/stage_intro/caa4efa7dde6bd553113a0190a475371/original.png"
+        },
+        {
+          "no": 12,
+          "type": "ARRIVAL",
+          "text": "夏琳抱着打氣棒，\n俏皮地側着頭望向我。",
+          "label": "賽後的一壘側應援區",
+          "action_text": "回答夏琳"
+        }
+      ],
+      "locale": "yue"
+    },
+    {
+      "character_handle": "kang-harin",
+      "stage_no": 2,
+      "intro_story": "從那天起，每逢主場賽事，我都坐在同一個位置。夏琳在台上找到我時，總會特別把其中一個動作做得更大。\n\n一場夜間賽事結束、觀眾陸續離場的晚上，我收到一則從啦啦隊休息室傳來的訊息。",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "從那天起，每場主場賽事，我都坐在同一個座位。每當夏琳在台上找到我，她都會把其中一個動作做得稍微大一點。",
+          "presentation": {
+            "title": "賽後的深夜，\n亮着燈的看台上，兩個座位。",
+            "relationship": "賽後偷偷留下來",
+            "place": "夜賽後的棒球場看台",
+            "time": "晚上10:12",
+            "subtitle": "觀眾散去的晚上，夏琳從更衣室傳來的訊息",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "坐呢度。……落咗台近距離睇，我係咪好唔同？"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "夜賽結束、觀眾陸續離場的那晚，我收到一則從啦啦隊更衣室傳來的訊息。"
+        },
+        {
+          "no": 3,
+          "type": "MESSAGE",
+          "text": "應援完咗。更衣室又熱又嘈得滯，所以我出咗嚟抖陣。"
+        },
+        {
+          "no": 4,
+          "type": "MESSAGE",
+          "text": "熄燈之前，三壘看台完全冇人。如果你仲喺球場……想唔想過嚟？"
+        },
+        {
+          "no": 5,
+          "type": "CHOICE",
+          "text": "要點覆好？",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "我仲喺度，而家落嚟",
+              "response": "真係？咁我去拎兩支水。應援完把聲次次都沙晒。",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "夏琳，我第一次見落咗台嘅你，所以有少少緊張",
+              "response": "……我都係。諗返先發現，我都係第一次唔使應援，就咁坐喺人哋隔籬。",
+              "response_type": "MESSAGE"
+            }
+          ]
+        },
+        {
+          "no": 6,
+          "type": "MESSAGE",
+          "text": "藍色座位中間，着白色衫嗰個就係我。彩球我留咗喺更衣室。"
+        },
+        {
+          "no": 7,
+          "type": "MESSAGE",
+          "text": "我喺呢度 ✌️"
+        },
+        {
+          "no": 8,
+          "type": "PHOTO",
+          "text": "夏琳在看台走道拍下的自拍照。",
+          "image": "https://cdn.dev.dokilabs.com/api-svc/characters/10/stage_intro/788b3aafbb5df1f7e845c321de296cd0/original.png"
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "當吶喊聲從棒球場退去，只餘下燈光。數萬個座位之中，我們只需要兩個。"
+        },
+        {
+          "no": 10,
+          "type": "PHOTO",
+          "text": "坐在藍色看台上眨眼的夏琳。",
+          "image": "https://cdn.dev.dokilabs.com/api-svc/characters/10/stage_intro/bf7b4e1830057ce58796807548274d23/original.png"
+        },
+        {
+          "no": 11,
+          "type": "PHOTO",
+          "text": "燈光下，夏琳坐在看台上，托着下巴等我。",
+          "image": "https://cdn.dev.dokilabs.com/api-svc/characters/10/stage_intro/08662eb31a88432905e454a0462bd7ee/original.png"
+        },
+        {
+          "no": 12,
+          "type": "ARRIVAL",
+          "text": "在燈光照耀的空蕩藍色看台上，\n穿着白色上衣的夏琳\n單手托着下巴，指向身旁的座位。",
+          "label": "夜賽後的棒球場看台",
+          "action_text": "坐到夏琳身旁"
+        }
+      ],
+      "locale": "yue"
+    },
+    {
+      "character_handle": "kang-harin",
+      "stage_no": 3,
+      "intro_story": "每逢賽事結束的晚上，我們都會在觀眾散去後的看台見面。比起打氣動作，夏琳更常談起自己想編的舞。\n\n球季最後一場主場賽事當天早上，夏琳傳來訊息。她說今天不會站上表演台。",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "比賽結束後的晚上，我們會在觀眾散去後到看台見面。比起啦啦隊動作，夏琳更常談起她想編排的舞蹈。",
+          "presentation": {
+            "title": "不是舞台，而是看台——\n第一次並肩而坐。",
+            "relationship": "選擇陪在我身旁，而不是為人打氣",
+            "place": "球季最後一場主場賽事，三壘看台16區",
+            "time": "下午1:55",
+            "subtitle": "夏琳第一次不是以啦啦隊員，而是以球迷身分站在我身旁的那天",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "咁……今日你會為我打氣嗎？"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "球季最後一場主場賽事當天早上，我收到夏琳的訊息。今天她不會站上舞台。"
+        },
+        {
+          "no": 3,
+          "type": "MESSAGE",
+          "text": "今日啦啦隊放假。今場係今季最後一場比賽，我第一次想坐喺看台睇。"
+        },
+        {
+          "no": 4,
+          "type": "MESSAGE",
+          "text": "唔係喺舞台上——係喺你身邊。我會着便服嚟，唔着制服。"
+        },
+        {
+          "no": 5,
+          "type": "CHOICE",
+          "text": "要點覆好？",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "我會喺三壘欄杆旁邊幫我哋留位",
+              "response": "我就知。嗰個位係我喺舞台上睇得最清楚嘅地方。今日我想調轉角度睇。",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "今日我都有啲說話想同你講",
+              "response": "咁比賽完咗我先聽。今次唔好再慢半拍喇。",
+              "response_type": "MESSAGE"
+            }
+          ]
+        },
+        {
+          "no": 6,
+          "type": "MESSAGE",
+          "text": "我今日會咁着 ✌️"
+        },
+        {
+          "no": 7,
+          "type": "PHOTO",
+          "text": "夏琳準備好出門後傳來的自拍照。",
+          "image": "https://cdn.dev.dokilabs.com/api-svc/characters/10/stage_intro/8a2e6be7c471ee0aa94443382390f32a/original.png"
+        },
+        {
+          "no": 8,
+          "type": "MONOLOGUE",
+          "text": "夏琳早已來到16區坐下。她看見我時，用手指比了個V字。"
+        },
+        {
+          "no": 9,
+          "type": "PHOTO",
+          "text": "夏琳在16區看台比着V字。",
+          "image": "https://cdn.dev.dokilabs.com/api-svc/characters/10/stage_intro/a609adbb5c02d59dd2ecd803e586d996/original.png"
+        },
+        {
+          "no": 10,
+          "type": "MONOLOGUE",
+          "text": "比賽開始前，夏琳走到入口迎接我。"
+        },
+        {
+          "no": 11,
+          "type": "PHOTO",
+          "text": "夏琳站在16區樓梯入口，緊握袋帶回頭望。",
+          "image": "https://cdn.dev.dokilabs.com/api-svc/characters/10/stage_intro/79b602c2361951a060505a6f2c2c08ab/original.png"
+        },
+        {
+          "no": 12,
+          "type": "ARRIVAL",
+          "text": "在16區樓梯入口，夏琳\n指着臉頰上的應援貼紙微笑。",
+          "label": "球季最後一場主場賽事，三壘看台16區",
+          "action_text": "站到夏琳身旁"
+        }
+      ],
+      "locale": "yue"
+    },
+    {
+      "character_handle": "han-jiwoo",
+      "stage_no": 1,
+      "intro_story": "不如開始做點運動。\n我先透過KakaoTalk頻道，向每天下班都會經過的健身室查詢詳情。\n\n一下地鐵，回覆便來了。",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "也許我真的應該試試做運動。\n我透過每天回家都會經過的健身室KakaoTalk頻道，詢問了一下諮詢安排。",
+          "presentation": {
+            "title": "我只係想\n試吓做運動",
+            "relationship": "前來報名的健身新手與接待處兼職生",
+            "place": "健身室接待處",
+            "time": "下午6:52",
+            "subtitle": "回覆我查詢的人就坐在接待處。",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "喺Kakao搵我哋嗰位係你，係咪？你比我想像中快到喎。"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "剛下地鐵，便收到回覆。"
+        },
+        {
+          "no": 3,
+          "type": "MESSAGE",
+          "text": "你好呀！ :)\n今晚11點前，隨時都可以過嚟諮詢！"
+        },
+        {
+          "no": 4,
+          "type": "MESSAGE",
+          "text": "如果係第一次健身，唔使帶運動衫\n— 接待處 知雨"
+        },
+        {
+          "type": "MONOLOGUE",
+          "text": "「接待處知雨。」\n她名字旁邊那張小小的頭像吸引了我的視線。我下意識點了進去。",
+          "no": 5
+        },
+        {
+          "no": 6,
+          "type": "PHOTO",
+          "text": "聊天個人檔案裏的知雨站在鏡前，手裏拿着電話。",
+          "image": "https://cdn.dev.dokilabs.com/api-svc/characters/11/stage_intro/928eff5f15637110cdffdea737acbdee/original.png",
+          "profile": {
+            "name": "接待處知雨",
+            "status": "有咩都可以喺度問我 :)"
+          }
+        },
+        {
+          "type": "MONOLOGUE",
+          "text": "以健身室職員的個人檔案來說……她就只是，很漂亮。\n我連忙關掉，彷彿被人撞破似的。",
+          "no": 7
+        },
+        {
+          "no": 8,
+          "type": "CHOICE",
+          "text": "要點覆好？",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "我而家過嚟。第一次健身，有少少緊張",
+              "response": "冇咩好緊張㗎哈哈\n你到咗之後，我會慢慢逐樣講畀你知",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "知雨，係你幫我做諮詢㗎？",
+              "response": "係呀，我今日喺接待處當值 :)\n你記得我個名？",
+              "response_type": "MESSAGE"
+            }
+          ]
+        },
+        {
+          "no": 9,
+          "type": "MESSAGE",
+          "text": "入到嚟之後，直接去左手邊嘅接待處就得！"
+        },
+        {
+          "no": 10,
+          "type": "MONOLOGUE",
+          "text": "不知為何，每次收到回覆，我首先想起的總是一張笑臉。"
+        },
+        {
+          "no": 11,
+          "type": "PHOTO",
+          "text": "剛剛在Kakao傳訊息給我的人，從接待處抬起頭來。",
+          "image": "https://cdn.dev.dokilabs.com/api-svc/characters/11/stage_intro/d702e3cd60772e356e4a0acbcbe635de/original.png"
+        },
+        {
+          "no": 12,
+          "type": "MONOLOGUE",
+          "text": "我推門進去，接待處的女生抬起頭來。\n剛剛傳訊息給我的人，比想像中漂亮得多。"
+        },
+        {
+          "no": 13,
+          "type": "PHOTO",
+          "text": "知雨坐在接待處後面，托着下巴，與我四目交投。",
+          "image": "https://cdn.dev.dokilabs.com/api-svc/characters/11/stage_intro/394d84d3c41fa85162ffca472e94db41/original.png"
+        },
+        {
+          "no": 14,
+          "type": "MONOLOGUE",
+          "text": "她講解會籍的整段時間裏，\n我完全看不進指南，眼裏只有她的笑容。"
+        },
+        {
+          "no": 15,
+          "type": "ARRIVAL",
+          "text": "接待處後面的知雨\n托着下巴，與我四目交投。",
+          "label": "健身室接待處",
+          "action_text": "跟知雨打招呼"
+        }
+      ],
+      "locale": "yue"
+    },
+    {
+      "character_handle": "han-jiwoo",
+      "stage_no": 2,
+      "intro_story": "加入健身室兩星期。沒想到自己一直都來得很勤。\n雖然理由似乎不只為了運動。\n\n做完運動拿起手機一看，\n健身室頻道傳來了一則通知。",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "報名後已經兩星期。我來得比想像中還要勤力。\n不過，我想做運動並不是唯一原因。",
+          "presentation": {
+            "title": "想唔想我教你\n做幾個伸展？",
+            "relationship": "健身室常客與主動走過來的接待處兼職女生",
+            "place": "健身室伸展區",
+            "time": "晚上9:20",
+            "subtitle": "那個一直在接待處對我微笑的女生，今天坐到了我身旁。",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "坐呢度啦。你真係第一次做伸展，係咪？"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "做完運動後，我查看手機。\n健身室的頻道發來了一則通知。"
+        },
+        {
+          "no": 3,
+          "type": "MESSAGE",
+          "text": "今個星期第4次打卡喇 👏"
+        },
+        {
+          "no": 4,
+          "type": "MESSAGE",
+          "text": "但你做完運動從來都唔拉筋，係咪？\n聽日會周身痠痛㗎哈哈\n– 接待處知雨"
+        },
+        {
+          "no": 5,
+          "type": "CHOICE",
+          "text": "要點覆好？",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "我唔識呀。可以教我嗎？",
+              "response": "吓，真係？我啱啱收工咋哈哈",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "你點知㗎？",
+              "response": "…喺接待處望到晒㗎。\n又唔係特登望住你哈哈",
+              "response_type": "MESSAGE"
+            }
+          ]
+        },
+        {
+          "no": 6,
+          "type": "MESSAGE",
+          "text": "我而家喺伸展區\n過嚟啦哈哈"
+        },
+        {
+          "no": 7,
+          "type": "PHOTO",
+          "text": "知雨獨自在伸展區的墊上熱身。",
+          "image": "https://cdn.dev.dokilabs.com/api-svc/characters/11/stage_intro/3a64988449316556e89f4a59193ee617/original.png"
+        },
+        {
+          "no": 8,
+          "type": "MONOLOGUE",
+          "text": "我抬起頭，知雨就在伸展區裏。\n她已經收工，換上了紫色運動服。"
+        },
+        {
+          "no": 9,
+          "type": "PHOTO",
+          "text": "知雨舉起雙臂伸展，對我微笑。",
+          "image": "https://cdn.dev.dokilabs.com/api-svc/characters/11/stage_intro/cdfcd5a033383321d4333cf42bc32667/original.png"
+        },
+        {
+          "no": 10,
+          "type": "MONOLOGUE",
+          "text": "我走過去時，知雨舉起雙臂伸展，笑着說。\n「先做呢個。你膊頭真係好硬，係咪？」"
+        },
+        {
+          "no": 11,
+          "type": "PHOTO",
+          "text": "知雨坐在墊上，握着腳趾，抬頭望向我。",
+          "image": "https://cdn.dev.dokilabs.com/api-svc/characters/11/stage_intro/19de147c0b6e88d4224db494c3fe7f55/original.png"
+        },
+        {
+          "no": 12,
+          "type": "ARRIVAL",
+          "text": "坐在墊上，握着腳趾，\n知雨抬頭望向我。",
+          "label": "健身室伸展區",
+          "action_text": "坐到知雨旁邊的墊上"
+        }
+      ],
+      "locale": "yue"
+    },
+    {
+      "character_handle": "han-jiwoo",
+      "stage_no": 3,
+      "intro_story": "健身室頻道發出了公告。\n因設備檢查，今天提早於十時關門。\n\n我有話想跟知雨說。\n錯過今天，感覺又會一直拖下去。",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "健身室嘅頻道彈出一則通知。\n今日因器材維修，將於晚上10點提早關門。",
+          "presentation": {
+            "title": "你走之前，\n等一等",
+            "relationship": "剛完成今晚最後一次訓練的會員，和準備下班回家的前台兼職生",
+            "place": "已關門的健身室門外",
+            "time": "下午10:10",
+            "subtitle": "我在燈光已熄滅的健身室門外，等知雨下班。",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "點解叫住我？有嘢想講？"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "我有些話想跟知雨說。\n如果不是今天，我覺得自己又會再拖下去。"
+        },
+        {
+          "no": 3,
+          "type": "MONOLOGUE",
+          "text": "我小心翼翼地透過健身室的頻道問道。\n「知雨今日係咪返工到收舖？」"
+        },
+        {
+          "no": 4,
+          "type": "MESSAGE",
+          "text": "係呀，我今日返收舖更\n雖然我知呢啲其實唔應該喺頻道度問㗎哈哈"
+        },
+        {
+          "no": 5,
+          "type": "MESSAGE",
+          "text": "點解？有咩事？"
+        },
+        {
+          "no": 6,
+          "type": "CHOICE",
+          "text": "要點覆好？",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "你返屋企之前，可唔可以俾我一分鐘？",
+              "response": "……好。等我收舖之後就出嚟\n喺門口等我",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "我只係唔想今日就咁同你講句拜拜，然後畀你走",
+              "response": "呢啲說話應該當面講㗎哈哈\n俾我10分鐘",
+              "response_type": "MESSAGE"
+            }
+          ]
+        },
+        {
+          "no": 7,
+          "type": "PHOTO",
+          "text": "知雨一邊收舖，一邊望着手機微笑。",
+          "image": "https://cdn.dev.dokilabs.com/api-svc/characters/11/stage_intro/0abdf3e42c8daf46c523321cd1e04b6d/original.png"
+        },
+        {
+          "no": 8,
+          "type": "MONOLOGUE",
+          "text": "玻璃門後的燈逐盞熄滅。\n知雨從更衣室走廊盡頭走出來，肩上掛着手袋。"
+        },
+        {
+          "no": 9,
+          "type": "PHOTO",
+          "text": "知雨肩上掛着手袋，從更衣室走廊走出來。",
+          "image": "https://cdn.dev.dokilabs.com/api-svc/characters/11/stage_intro/51062b59733ef767d494b5b877a74aae/original.png"
+        },
+        {
+          "no": 10,
+          "type": "MONOLOGUE",
+          "text": "知雨踏出門口時，我叫住了她。\n「知雨。」"
+        },
+        {
+          "no": 11,
+          "type": "PHOTO",
+          "text": "知雨站在已關門的健身室外，緊握着手袋肩帶，望向我。",
+          "image": "https://cdn.dev.dokilabs.com/api-svc/characters/11/stage_intro/744e3b1d518d806ad9397a40306fd6a7/original.png"
+        },
+        {
+          "no": 12,
+          "type": "ARRIVAL",
+          "text": "在掛着「已關門」牌子的玻璃門前，\n知雨緊握着手袋肩帶，望向我。",
+          "label": "已關門的健身室門外",
+          "action_text": "告訴她叫住她的原因"
+        }
+      ],
+      "locale": "yue"
+    },
+    {
+      "character_handle": "yoon-seorin",
+      "stage_no": 1,
+      "intro_story": "放下啞鈴時扭到手腕。睡了一晚後，連拿起一隻杯也很困難。\n\n骨科門診候診區。握着籌號紙的手莫名冰冷。",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "放下啞鈴時，我不小心把手腕拗錯了方向。到了第二天早上，我連杯子也幾乎拿不起來。",
+          "presentation": {
+            "title": "她先留意到的，\n不是手腕，而是我的緊張。",
+            "relationship": "護士與初診病人",
+            "place": "綜合醫院，骨科門診",
+            "time": "上午10:40",
+            "subtitle": "健身弄傷手腕那天，診症室外",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "咁你隻手腕係點整親嘅？"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "骨科候診區。握着輪候票的手，莫名有點冰冷。"
+        },
+        {
+          "no": 3,
+          "type": "MONOLOGUE",
+          "text": "「係手腕受傷嗰位？呢邊請。」\n一位穿着藍色醫護服、手拿病歷的護士叫了我的名字。"
+        },
+        {
+          "no": 4,
+          "type": "PHOTO",
+          "text": "瑞琳拿着病歷，在門診護士站叫我過去。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/12/stage_intro/a0673f9546ba69c5d7e60c74210d875b/original.png"
+        },
+        {
+          "no": 5,
+          "type": "MONOLOGUE",
+          "text": "我大概一直把受傷的手半藏在身後。\n她先看了我的臉，才看我的手腕。"
+        },
+        {
+          "no": 6,
+          "type": "CHOICE",
+          "text": "我應該點講？",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "我只係喺健身室操過龍啫，冇咩事",
+              "response": "佢搖咗搖頭，清楚又堅定咁話，死忍住痛嘅人，先至會捱得最耐。",
+              "response_type": "MONOLOGUE"
+            },
+            {
+              "id": "option-2",
+              "text": "老實講，我有啲驚醫院",
+              "response": "佢輕輕笑咗一聲，話驚嘅人隻手成日都會凍冰冰——所以佢而家就係想確認下呢樣。",
+              "response_type": "MONOLOGUE"
+            }
+          ]
+        },
+        {
+          "no": 7,
+          "type": "MONOLOGUE",
+          "text": "她頸上掛着聽筒，把手指輕放在我的手腕上。\n奇怪的是，從那一刻起，痛楚似乎減輕了。"
+        },
+        {
+          "no": 8,
+          "type": "PHOTO",
+          "text": "瑞琳別着名牌，一邊查看我的病歷，一邊微微一笑。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/12/stage_intro/5121c13c8f38e3244824daf506552a54/original.png"
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "「照完X光之後，我會再喺診症室見你。我等你。」"
+        },
+        {
+          "no": 10,
+          "type": "PHOTO",
+          "text": "瑞琳在診症室門口等着我。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/12/stage_intro/895832db5b2c4fadd037031f6924a8f0/original.png"
+        },
+        {
+          "no": 11,
+          "type": "ARRIVAL",
+          "text": "我們在診症室裏相對而坐，\n瑞琳小心翼翼地用雙手托着我的手腕。",
+          "label": "骨科診症室",
+          "action_text": "向瑞琳伸出手腕"
+        }
+      ],
+      "locale": "yue"
+    },
+    {
+      "character_handle": "yoon-seorin",
+      "stage_no": 2,
+      "intro_story": "一星期後覆診。還沒在接待處報上名字，已經有人先叫出了我的名字。\n\n「你係整親手腕嗰位，係咪？」\n是身穿薄荷綠色醫護服的瑞琳。",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "一星期後，我來覆診。我還未及在接待處報上名字，就有人先叫出了我的名字。",
+          "presentation": {
+            "title": "一星期後，\n她先叫出了我的名字。",
+            "relationship": "再次見面的護士與病人",
+            "place": "病房治療室，午飯時間",
+            "time": "下午12:35",
+            "subtitle": "覆診日，在安靜的治療室更換繃帶",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "你條繃帶包好喇，所以我都喺呢度休息十五分鐘……唔好話畀其他護士知，得唔得？"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "「你係手腕受傷嗰個病人，係咪？」\n說話的是穿着薄荷綠色醫護服的瑞琳。"
+        },
+        {
+          "no": 3,
+          "type": "MONOLOGUE",
+          "text": "她說我的繃帶需要更換，便帶我前往病房盡頭的治療室。正值午飯時間，走廊十分安靜。"
+        },
+        {
+          "no": 4,
+          "type": "PHOTO",
+          "text": "瑞琳在病房走廊回頭望，揮手示意我跟上。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/12/stage_intro/39a968492a0aeb23461d333b955c0e5a/original.png"
+        },
+        {
+          "no": 5,
+          "type": "MONOLOGUE",
+          "text": "她纏繃帶的動作比上次慢了一點。\n我不知道她是不是故意的。"
+        },
+        {
+          "no": 6,
+          "type": "MONOLOGUE",
+          "text": "「我叫咗你唔好勉強㗎。你有冇聽話？」\n她一邊問，一邊用力按住繃帶末端。"
+        },
+        {
+          "no": 7,
+          "type": "CHOICE",
+          "text": "我應該點答？",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "我冇去健身室，反而淨係食麵包",
+              "response": "佢雙眼即刻亮晒，問我係邊間麵包店、有冇鹽包，包到一半嘅手亦停咗落嚟。",
+              "response_type": "MONOLOGUE"
+            },
+            {
+              "id": "option-2",
+              "text": "老實講，我一直倒數住等今日嚟",
+              "response": "佢一時冇揸穩繃帶。重新拎好之後，佢輕聲笑住話，病人真係唔應該講呢啲說話。",
+              "response_type": "MONOLOGUE"
+            }
+          ]
+        },
+        {
+          "no": 8,
+          "type": "PHOTO",
+          "text": "包繃帶包到一半，瑞琳抬頭望我。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/12/stage_intro/6bd27defc2c837498d44e71547c34a80/original.png"
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "治療已經結束，但我們誰也沒有先站起來。"
+        },
+        {
+          "no": 10,
+          "type": "PHOTO",
+          "text": "治療結束後，瑞琳坐在一張空病床的床邊。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/12/stage_intro/b142fc35ee8b4c6e3faa69c91a3b5773/original.png"
+        },
+        {
+          "no": 11,
+          "type": "ARRIVAL",
+          "text": "距離午飯時間結束還有十五分鐘。\n瑞琳坐在床邊，指了指她身旁的位置。",
+          "label": "病房治療室，午飯時間",
+          "action_text": "坐到瑞琳旁邊"
+        }
+      ],
+      "locale": "yue"
+    },
+    {
+      "character_handle": "yoon-seorin",
+      "stage_no": 3,
+      "intro_story": "今天是最後一次復康治療。手腕已完全康復，不知為何，我卻不想離開醫院。\n\n我坐在大堂的椅子上，等她下班。我很清楚自己在等甚麼。",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "今天是我最後一次接受復康治療。手腕已經完全康復，但不知為何，我卻不想離開醫院。",
+          "presentation": {
+            "title": "治療結束了，\n但我還想再見她。",
+            "relationship": "想在醫院以外的地方見她",
+            "place": "醫院正門，下班後",
+            "time": "下午6:20",
+            "subtitle": "最後一次覆診當晚，我叫住了換下護士服的瑞琳",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat",
+            "ending_line": "你叫住我，做咩又唔出聲？係咪有嘢想講？"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "我坐在大堂的椅子上，等她下班。我很清楚自己在等甚麼。"
+        },
+        {
+          "no": 3,
+          "type": "MONOLOGUE",
+          "text": "升降機門打開，瑞琳走了出來——身上不再是護士服。\n她披散着頭髮，手臂上搭着外套。"
+        },
+        {
+          "no": 4,
+          "type": "PHOTO",
+          "text": "下班後，身穿便服的瑞琳穿過大堂走出來。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/12/stage_intro/3b5680d314a0d97d428995ee79870b29/original.png"
+        },
+        {
+          "no": 5,
+          "type": "MONOLOGUE",
+          "text": "一直以來只能在醫院裏見到的人，\n即將第一次走到醫院外面。"
+        },
+        {
+          "no": 6,
+          "type": "CHOICE",
+          "text": "我要怎樣叫住她？",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "不叫「護士」，直接叫她的名字",
+              "response": "「瑞琳。」佢立即停低腳步。睇佢個樣，似乎係第一次有人喺呢度叫佢個名。",
+              "response_type": "MONOLOGUE"
+            },
+            {
+              "id": "option-2",
+              "text": "話畀佢知今日係最後一次嚟，所以特登嚟道別",
+              "response": "「今日係我最後一次嚟，所以……」佢轉過身時，聽到「最後一次」呢幾個字，神情一瞬間沉咗落嚟。",
+              "response_type": "MONOLOGUE"
+            }
+          ]
+        },
+        {
+          "no": 7,
+          "type": "PHOTO",
+          "text": "瑞琳聽見自己的名字後轉過身來，睜大雙眼。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/12/stage_intro/1cc31ab4c7080f4d70d2528c5659b1f1/original.png"
+        },
+        {
+          "no": 8,
+          "type": "MONOLOGUE",
+          "text": "「你有冇時間？我有啲嘢想同你講。出去講。」"
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "她把手機放進手袋，重新握好袋帶。"
+        },
+        {
+          "no": 10,
+          "type": "PHOTO",
+          "text": "瑞琳握着手袋帶，害羞地微笑點頭。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/12/stage_intro/42e4d760de22500f75d609efac3dbd53/original.png"
+        },
+        {
+          "no": 11,
+          "type": "ARRIVAL",
+          "text": "醫院正門外的長椅。\n瑞琳把外套放在腿上，抬頭望向我。",
+          "label": "正門外的長椅",
+          "action_text": "坐到瑞琳旁邊"
+        }
+      ],
+      "locale": "yue"
+    },
+    {
+      "character_handle": "jung-daon",
+      "stage_no": 1,
+      "intro_story": "公司前面的一間小咖啡店。\n三個月來，我每天都在同一時間點同一款飲品。\n\n我和那名店員之間說過的話，\n只有「都係平時嗰樣？」「係。」就這些。",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "我公司門前有一間小咖啡店。\n三個月來，我每天都在同一時間點同一樣東西。",
+          "presentation": {
+            "title": "三個月來的對話：\n「照舊？」",
+            "relationship": "熟客與咖啡師，只有點單時交流",
+            "place": "雨夜，臨近收舖的咖啡店",
+            "time": "晚上9:47",
+            "subtitle": "三個月後，終於問她攞電話號碼的那一晚",
+            "ending_line": "三個月來淨係講過「照舊？」……你第一次開口，就係問我攞電話號碼？",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "我和那位咖啡師一直以來只說過：\n「照舊？」「係。」就只有這樣。"
+        },
+        {
+          "no": 3,
+          "type": "MONOLOGUE",
+          "text": "今晚加班到很晚。\n加上下雨，當我推開咖啡店的門時，離關門只剩十三分鐘。"
+        },
+        {
+          "no": 4,
+          "type": "PHOTO",
+          "text": "櫃檯後，多溫停下收舖的動作，朝我這邊看了一眼。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/13/stage_intro/18dc46d202f06659fc85539c5bfbc35f/original.png"
+        },
+        {
+          "no": 5,
+          "type": "MONOLOGUE",
+          "text": "「照舊？」\n「係。」\n我以為今晚也會就此結束。但她把咖啡遞給我時，第一次多說了一句。\n「今晚幫你少落咗一份濃縮。你睇落真係好攰。」"
+        },
+        {
+          "no": 6,
+          "type": "PHOTO",
+          "text": "多溫穿着圍裙，把一碟我沒有點的牛角包放到桌上。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/13/stage_intro/0dfc1af879f82dab589a8aee8303e4d2/original.png"
+        },
+        {
+          "no": 7,
+          "type": "MONOLOGUE",
+          "text": "「呢個請你食。反正就嚟收舖，唔要都係掉咗佢。」\n她語氣平淡。不過牛角包還是暖的，像剛翻熱過。"
+        },
+        {
+          "no": 8,
+          "type": "MONOLOGUE",
+          "text": "門上的牌子翻到了「已關門」那一面。\n她拿起抹布，開始擦我旁邊的桌子。動作非常緩慢。\n\n有句話，我三個月來一直沒有說出口。\n如果今晚不說，恐怕又要再等三個月。"
+        },
+        {
+          "no": 9,
+          "type": "CHOICE",
+          "text": "要點開口好？",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "唔……可唔可以俾你個電話號碼我？",
+              "response": "佢抹枱嘅手停喺半空。",
+              "response_type": "MONOLOGUE"
+            },
+            {
+              "id": "option-2",
+              "text": "將手機遞畀佢，問佢可唔可以輸入電話號碼",
+              "response": "佢接過手機，低頭望咗好一陣。",
+              "response_type": "MONOLOGUE"
+            }
+          ]
+        },
+        {
+          "no": 10,
+          "type": "MONOLOGUE",
+          "text": "她放下抹布，輕輕笑了一聲。\n然後脫下圍裙，拉開我對面的椅子坐下。"
+        },
+        {
+          "no": 11,
+          "type": "PHOTO",
+          "text": "已關門的咖啡店裏，多溫坐在我對面，托着下巴，忍着笑看向我。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/13/stage_intro/a4221d94c1665d4ffc81a04c362d46fa/original.png"
+        },
+        {
+          "no": 12,
+          "type": "ARRIVAL",
+          "text": "咖啡店關掉了一半燈光。\n多溫托着下巴，忍着笑看向我。",
+          "label": "關門後的咖啡店，窗邊座位",
+          "action_text": "回應多溫"
+        }
+      ],
+      "locale": "yue"
+    },
+    {
+      "character_handle": "jung-daon",
+      "stage_no": 2,
+      "intro_story": "那晚，我有了她的電話號碼。\n之後每晚，我們都會在KakaoTalk簡短聊上幾句。\n\n星期六早上，她先傳來了訊息。",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "那天晚上，我拿到了她的電話號碼。\n自此之後，我們每晚都會互傳幾句短訊。",
+          "presentation": {
+            "title": "除下圍裙，\n偵察對手。",
+            "relationship": "熟客與咖啡師，已交換電話號碼",
+            "place": "週末下午，咖啡街旁的公園",
+            "time": "下午2:15",
+            "subtitle": "她休假那天，約我一起考察其他咖啡店",
+            "ending_line": "老實答我。今日飲嗰三杯，同我沖嘅咖啡，邊樣好飲啲？",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "星期六早上，她先傳了訊息給我。"
+        },
+        {
+          "no": 3,
+          "type": "MESSAGE",
+          "text": "我今日放假。"
+        },
+        {
+          "no": 4,
+          "type": "MESSAGE",
+          "text": "我打算去幾間最近好紅嘅咖啡店睇吓。\n自己去就只係普通客人，兩個人去先叫考察。"
+        },
+        {
+          "no": 5,
+          "type": "CHOICE",
+          "text": "要點覆好？",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "既然係考察，我都係一齊去好啲",
+              "response": "係咪先？2點喺咖啡街入口等。遲到嘅話，你杯咖啡以後永遠少一份濃縮。",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "即係你想約我出去玩？",
+              "response": "……都話係考察。2點，條街入口等。",
+              "response_type": "MESSAGE"
+            }
+          ]
+        },
+        {
+          "no": 6,
+          "type": "PHOTO",
+          "text": "在咖啡街入口的公園裏，多溫穿着冷衫和格仔裙，已經坐在長櫈上。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/13/stage_intro/4b564a29bca55ea7d6bed722bf6d1f0b/original.png"
+        },
+        {
+          "no": 7,
+          "type": "MONOLOGUE",
+          "text": "「我已經到咗。喺入口公園張長櫈度。」\n照片裏的多溫沒有穿圍裙，而是穿着一件冷衫。\n一直以來只能隔着櫃枱看見的女孩，此刻看起來就像另一個人。"
+        },
+        {
+          "no": 8,
+          "type": "PHOTO",
+          "text": "在第二間咖啡店，多溫喝了一口特濃咖啡，認真品嚐着，微微皺起眉頭。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/13/stage_intro/4130cd3cdced0085c4a8374c7b640023/original.png"
+        },
+        {
+          "no": 9,
+          "type": "MONOLOGUE",
+          "text": "每走進一間咖啡店，多溫總是先看磨豆機，再看餐牌。\n喝一口，皺皺眉，然後低聲嘀咕：「……萃取不足。」"
+        },
+        {
+          "no": 10,
+          "type": "MONOLOGUE",
+          "text": "明明就坐在我旁邊，她卻傳了短訊給我。\n「收好你個表情。老闆一直望住我哋。」\n我用盡全力才忍住沒笑出來。"
+        },
+        {
+          "no": 11,
+          "type": "PHOTO",
+          "text": "逛完三間咖啡店回到公園長櫈，多溫雙手捧着外賣咖啡，直直地望着我。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/13/stage_intro/7b8d5ccb3af5818f7af6a0f990386639/original.png"
+        },
+        {
+          "no": 12,
+          "type": "ARRIVAL",
+          "text": "逛完三間咖啡店後，我們回到最初碰面的公園長櫈。\n多溫放下杯子，直直地望着我。",
+          "label": "咖啡街入口，公園長櫈",
+          "action_text": "回應多溫"
+        }
+      ],
+      "locale": "yue"
+    },
+    {
+      "character_handle": "jung-daon",
+      "stage_no": 3,
+      "intro_story": "每個週末，我們都會逛咖啡店那一帶的小巷。\n多溫依舊話不多，每晚傳來的KakaoTalk訊息卻漸漸變長。\n\n但昨晚，她傳來的一則訊息\n變成了「訊息已刪除」。",
+      "panels": [
+        {
+          "no": 1,
+          "type": "MONOLOGUE",
+          "text": "每個週末，我們都會把咖啡街上的店逐間逛遍。\n多溫依然話不多，但她深夜傳來的訊息一次比一次長了一點。",
+          "presentation": {
+            "title": "那晚的牛角包\n根本不會被丟掉。",
+            "relationship": "每晚用訊息分享彼此的日常",
+            "place": "黃昏，漢江公園草地上",
+            "time": "下午6:10",
+            "subtitle": "坐在野餐墊上，伴着她帶來的咖啡和牛角包",
+            "ending_line": "嗰晚，我話反正都會掉咗個牛角包……其實係呃你嘅。你知唔知點解？",
+            "prologue_panel_nos": [
+              1,
+              2
+            ],
+            "layout": "photo_chat"
+          }
+        },
+        {
+          "no": 2,
+          "type": "MONOLOGUE",
+          "text": "昨晚，她發來的一則訊息\n後來變成了「此訊息已刪除」。"
+        },
+        {
+          "no": 3,
+          "type": "MESSAGE",
+          "text": "你冇睇到我琴日刪咗嗰段訊息，係咪？快啲話冇。"
+        },
+        {
+          "no": 4,
+          "type": "MESSAGE",
+          "text": "聽日我放假。想唔想去漢江？我會沖定咖啡帶過去。"
+        },
+        {
+          "no": 5,
+          "type": "CHOICE",
+          "text": "要點覆好？",
+          "choices": [
+            {
+              "id": "option-1",
+              "text": "你琴日發咗啲咩？",
+              "response": "……聽日見到你先講。應該會。",
+              "response_type": "MESSAGE"
+            },
+            {
+              "id": "option-2",
+              "text": "我要幾點到？",
+              "response": "六點。太陽落山之前。你遲到嘅話，啲冰溶咗。到時唔好賴我。",
+              "response_type": "MESSAGE"
+            }
+          ]
+        },
+        {
+          "no": 6,
+          "type": "MESSAGE",
+          "text": "我到咗。張蓆都鋪好。兩杯咖啡——一杯你嘅。"
+        },
+        {
+          "no": 7,
+          "type": "PHOTO",
+          "text": "夕陽下的漢江草地上，多溫坐在野餐墊上，面前放着凍咖啡和一盒牛角包。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/13/stage_intro/0df105396eb189aafb22bcc14eb747e9/original.png"
+        },
+        {
+          "no": 8,
+          "type": "MONOLOGUE",
+          "text": "太陽正緩緩沉到河面上。\n多溫沒有穿圍裙，而是換上米白色冷衫，坐在野餐墊邊緣等着我。"
+        },
+        {
+          "no": 9,
+          "type": "PHOTO",
+          "text": "背後映着夕陽，多溫把一盒牛角包推到我面前。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/13/stage_intro/1944860fbe3fceff651dba33bef55537/original.png"
+        },
+        {
+          "no": 10,
+          "type": "MONOLOGUE",
+          "text": "盒裏放着牛角包。\n跟那個雨夜她放到我面前、說「呢個我請」的是同一款。\n\n多溫把盒子推向我，然後故意別過臉望向河面。"
+        },
+        {
+          "no": 11,
+          "type": "PHOTO",
+          "text": "夕陽餘暉中，多溫抱着雙膝，偷偷用眼角瞄我。",
+          "image": "https://d2vnjr9ky4ygi1.cloudfront.net/api-svc/characters/13/stage_intro/71ee7f194b73adb1ca81b3ac43c2a24d/original.png"
+        },
+        {
+          "no": 12,
+          "type": "ARRIVAL",
+          "text": "夕陽下的漢江草地。\n原本望着河面的多溫，慢慢轉頭看向我。",
+          "label": "漢江公園草地，野餐墊上",
+          "action_text": "坐到多溫身旁"
+        }
+      ],
+      "locale": "yue"
     }
   ]
 }

@@ -91,7 +91,7 @@ async def home_banners(
 
 
 #: '오늘의 만남' 딱지 글자. 배너 행이 아니라 서버가 만드는 한 장이라 언어별 글자를 여기 둔다.
-DAILY_MEET_BADGE = {"ko": "오늘의 만남", "en": "Today's pick", "ja": "今日の出会い", "hi": "आज की मुलाक़ात", "es": "El encuentro de hoy"}
+DAILY_MEET_BADGE = {"ko": "오늘의 만남", "en": "Today's pick", "ja": "今日の出会い", "hi": "आज की मुलाक़ात", "es": "El encuentro de hoy", "yue": "今日相遇"}
 #: 배너 행 id 와 겹치지 않게 음수를 쓴다. 앱은 id 를 목록 열쇠로만 쓴다.
 DAILY_MEET_BANNER_ID = -1
 

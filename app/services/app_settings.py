@@ -309,7 +309,7 @@ HOME_DAILY_MEET_IDS = AppSetting(
 )
 
 # ---- 화면 문구표(2026-11-02, 마이그레이션 166). 앱이 읽는다 — 서버는 모양만 본다.
-UI_COPY_LANGUAGES = frozenset({"ko", "en", "ja", "hi", "es"})
+UI_COPY_LANGUAGES = frozenset({"ko", "en", "ja", "hi", "es", "yue"})
 
 
 def _ui_copy(raw: str) -> dict[str, dict[str, str]]:

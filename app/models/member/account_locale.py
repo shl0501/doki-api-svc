@@ -5,13 +5,13 @@ from typing import Literal
 
 from app.models.member.content_locale import ContentLocale
 
-PreferredLocale = Literal["ko-KR", "en-US", "ja-JP", "hi-IN", "es-ES"]
+PreferredLocale = Literal["ko-KR", "en-US", "ja-JP", "hi-IN", "es-ES", "zh-HK"]
 
 _CONTENT_BY_PREFERRED: dict[PreferredLocale, ContentLocale] = {
-    "ko-KR": "ko", "en-US": "en", "ja-JP": "ja", "hi-IN": "hi", "es-ES": "es",
+    "ko-KR": "ko", "en-US": "en", "ja-JP": "ja", "hi-IN": "hi", "es-ES": "es", "zh-HK": "yue",
 }
 _PREFERRED_BY_CONTENT: dict[ContentLocale, PreferredLocale] = {
-    "ko": "ko-KR", "en": "en-US", "ja": "ja-JP", "hi": "hi-IN", "es": "es-ES",
+    "ko": "ko-KR", "en": "en-US", "ja": "ja-JP", "hi": "hi-IN", "es": "es-ES", "yue": "zh-HK",
 }
 
 

@@ -4,7 +4,7 @@ from app.models.member import account_locale as locale
 from app.models.member.content_locale import SUPPORTED_CONTENT_LOCALES
 from app.models.member.ui_locale import SUPPORTED_UI_LOCALES
 
-PAIRS = [("ko-KR", "ko"), ("en-US", "en"), ("ja-JP", "ja"), ("hi-IN", "hi"), ("es-ES", "es")]
+PAIRS = [("ko-KR", "ko"), ("en-US", "en"), ("ja-JP", "ja"), ("hi-IN", "hi"), ("es-ES", "es"), ("zh-HK", "yue")]
 
 
 @pytest.mark.parametrize("preferred,content", PAIRS)

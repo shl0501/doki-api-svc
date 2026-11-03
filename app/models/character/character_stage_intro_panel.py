@@ -45,7 +45,7 @@ class CharacterStageIntroPanel(Base):
     __tablename__ = "character_stage_intro_panel"
     __table_args__ = (
         UniqueConstraint("character_stage_id", "locale", "panel_no", name="uq_stage_intro_panel"),
-        CheckConstraint("locale IN ('ko','en','ja','hi','es')", name="ck_stage_intro_panel_locale"),
+        CheckConstraint("locale IN ('ko','en','ja','hi','es','yue')", name="ck_stage_intro_panel_locale"),
         CheckConstraint("panel_no >= 1", name="ck_stage_intro_panel_no"),
         CheckConstraint(
             "panel_type IN ('MONOLOGUE','PHOTO','TRANSITION','MESSAGE','CHOICE','ARRIVAL')",
