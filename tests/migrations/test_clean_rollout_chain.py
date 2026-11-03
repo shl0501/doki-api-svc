@@ -427,7 +427,10 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     # 계정 언어 zh-HK·콘텐츠 언어 yue(홍콩 광둥어)가 더해진다(2026-11-03).
     cantonese = _migration("176_locale_zh_hk.py")
     assert cantonese["down_revision"] == play_first_on["revision"]
-    assert _heads() == [cantonese["revision"]]
+    # 실제 배포 전에 새 화면 스위치를 끈다(2026-11-04).
+    switches_off = _migration("177_redesign_switches_off.py")
+    assert switches_off["down_revision"] == cantonese["revision"]
+    assert _heads() == [switches_off["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 
