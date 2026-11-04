@@ -56,7 +56,6 @@ LEGACY_METHODS_BY_PATH = {
     "/api/v1/reports": {"POST"},
     "/api/v1/shorts": {"GET"},
     "/api/v1/shorts/{shorts_id}/like": {"DELETE", "POST"},
-    "/api/v1/trace": {"POST"},
     "/health": {"GET"},
     "/health3": {"GET"},
 }
@@ -91,3 +90,8 @@ def test_retired_non_stream_chat_turn_is_not_registered():
     current = _surface()
     assert "/api/v1/conversations/{character_ref}/messages" not in current
     assert current["/api/v1/conversations/{character_id}/messages"] == {"GET"}
+
+
+def test_retired_app_trace_route_is_not_registered():
+    """앱 흐름 기록 `POST /api/v1/trace` 는 없다. 호출자가 없어 라우트·스위치째 걷었다(F27 ③)."""
+    assert "/api/v1/trace" not in _surface()

@@ -33,7 +33,6 @@ from app.api.routes import (
     push,
     morning_call,
     terms,
-    trace,
     shorts,
     system,
 )
@@ -63,8 +62,6 @@ api_router.include_router(checkout.router)
 if get_settings().debug:
     api_router.include_router(devlog.router)
     api_router.include_router(clip_usage.router)
-if get_settings().trace_endpoint_enabled:
-    api_router.include_router(trace.router)
 api_router.include_router(follows.router)
 api_router.include_router(shorts.router)
 api_router.include_router(gallery.router)

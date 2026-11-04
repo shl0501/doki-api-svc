@@ -442,9 +442,6 @@ class Settings(BaseSettings):
     payment_email_connect_timeout_seconds: float = Field(default=5.0, gt=0, allow_inf_nan=False)
     payment_email_read_timeout_seconds: float = Field(default=15.0, gt=0, allow_inf_nan=False)
     payment_email_max_attempts: int = Field(default=2, ge=1)
-    # 앱이 흐름 기록을 보내는 `/api/v1/trace` 를 달지 여부. 인증 없이 받아 로그로만
-    # 남기는 경로라, 필요 없는 환경에서는 끌 수 있게 둔다.
-    trace_endpoint_enabled: bool = True
 
     # --- 오류 원인 기록과 동시 접속 지표 (LLD-D) ---
     # 전부 기본은 꺼져 있다. 배포한 뒤 하나씩 켠다.
