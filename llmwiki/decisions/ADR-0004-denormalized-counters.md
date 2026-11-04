@@ -3,8 +3,8 @@ schema_version: "llmwiki-1.0"
 id: "ADR-0004"
 type: "decision"
 title: "Denormalized Counter Strategy — Atomic Delta vs Live COUNT"
-description: "shorts.like_count and character.total_follower use atomic delta UPDATE with coalesce; gallery uses live COUNT with no cache column"
-status: "current"
+description: "shorts.like_count uses atomic delta UPDATE with coalesce; follows keep no counter and gallery uses live COUNT with no cache column"
+status: "draft"
 owners:
   - "TBD"
 tags:
@@ -23,12 +23,12 @@ related_docs:
   - "ADR-0011-character-profile-fields.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-07-09"
+updated_at: "2026-11-04"
 review_after: "2027-01-09"
 ---
 # Context
 
-쇼츠·팔로우·갤러리에 좋아요/팔로워 수가 노출된다. 일부 테이블은 캐시 카운터 컬럼(`shorts.like_count`, `character.total_follower`)을 갖고, 갤러리는 카운터 컬럼이 없다.
+쇼츠·갤러리에 좋아요 수가 노출된다. 쇼츠는 캐시 카운터 컬럼(`shorts.like_count`)을 갖고, 갤러리와 팔로우는 카운터 컬럼이 없다.
 
 # Problem
 
@@ -42,7 +42,7 @@ review_after: "2027-01-09"
 
 # Decision
 
-- **캐시 컬럼이 있는 경우**(shorts.like_count, character.total_follower): 행이 실제로 삽입/삭제될 때만 **원자적 SQL UPDATE**로 델타를 적용한다 — `UPDATE ... SET x = coalesce(x, 0) ± 1`. 갱신 후 ORM 객체는 stale이므로 값을 재조회하고 `int(v or 0)`로 coalesce한다.
+- **캐시 컬럼이 있는 경우**(shorts.like_count): 행이 실제로 삽입/삭제될 때만 **원자적 SQL UPDATE**로 델타를 적용한다 — `UPDATE ... SET x = coalesce(x, 0) ± 1`. 갱신 후 ORM 객체는 stale이므로 값을 재조회하고 `int(v or 0)`로 coalesce한다.
 - **캐시 컬럼이 없는 경우**(gallery): 매 조회 시 `gallery_like`를 `COUNT` 집계한다(목록은 `GROUP BY` 배치 1쿼리).
 - 멱등성: 좋아요/팔로우는 존재 여부를 먼저 확인해 실제 행 변화가 있을 때만 카운터를 건드린다.
 
@@ -62,9 +62,9 @@ recount는 시드/수입 카운터를 실제 행 수로 덮어써 데이터를 �
 
 # Evidence
 
-- `app/services/shorts/service.py`·`app/services/character/follow.py`가 원자적 델타 + 재조회를 구현한다.
+- `app/services/shorts/service.py`가 원자적 델타 + 재조회를 구현한다. `app/services/character/follow.py`는 카운터 없이 `character_follow` 행만 멱등하게 넣고 지운다.
 - `app/services/gallery/service.py`가 `COUNT` 집계를 사용한다.
-- 회귀 테스트: `total_follower` NULL→0, like_count 델타, 갤러리 좋아요 멱등.
+- 회귀 테스트: like_count 델타, 갤러리 좋아요 멱등.
 
 # Accepted Downsides And Technical Debt
 

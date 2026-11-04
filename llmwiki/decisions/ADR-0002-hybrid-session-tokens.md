@@ -4,7 +4,7 @@ id: "ADR-0002"
 type: "decision"
 title: "Hybrid Session Tokens — Stateless Access JWT + Stateful Refresh"
 description: "Access token stays a stateless HS256 JWT; refresh tokens are opaque, hash-stored in auth_session, and rotated on use"
-status: "current"
+status: "draft"
 owners:
   - "TBD"
 tags:
@@ -24,7 +24,7 @@ related_docs:
   - "../domains/auth-domain.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-10-30"
+updated_at: "2026-11-04"
 review_after: "2027-01-09"
 ---
 # Context
@@ -68,7 +68,6 @@ review_after: "2027-01-09"
 # Evidence
 
 - `app/services/auth/refresh_tokens.py`의 `generate/hash/issue/rotate_session`.
-- `app/api/deps.py`의 `get_required_member_id`가 DB 조회 없이 JWT만 디코드한다.
 - 마이그레이션 `010`이 `auth_session`을 생성(009에서 이미 정의, 010에서 인덱스·유니크 보강).
 
 # Accepted Downsides And Technical Debt
@@ -78,7 +77,7 @@ review_after: "2027-01-09"
 
 # Must Preserve
 
-- 매 요청 인증은 stateless(서명·만료만). auth_session을 요청 경로에서 조회하지 않는다.
+- auth_session을 요청 경로에서 조회하지 않는다.
 - 리프레시 토큰은 원문이 아니라 sha256 해시로만 저장한다.
 
 # Reconsider When

@@ -25,6 +25,12 @@ updated_at: "2026-11-04"
 ---
 # LLMWiki Maintenance Log
 
+## 2026-11-04 — api-svc Layering and Use-case Rules (ADR-0035 draft)
+
+- [사용자 결정 원문](raw/2026-11-04-api-svc-structure-unification.md)을 보존하고 [ADR-0035](decisions/ADR-0035-api-svc-layering-and-usecase-rules.md)(draft)에 R0·X1~X18·잠금 순서·확장·축소 마이그레이션 규칙을 합성했다. X11 은 [ADR-0026](decisions/ADR-0026-app-settings-store.md), X18·X7 커서는 [ADR-0005](decisions/ADR-0005-opaque-cursor.md) 에 draft Amendment 로 적었다. 목표 규칙이라 각 축 PR 이 코드와 함께 반영하고, 마지막 축 PR 때 ADR-0035 를 `current` 로, ADR-0006 을 `superseded` 로 바꾼다.
+- 정책상 `current` 인데 코드와 다른 ADR-0001·0002·0004·0005 를 `draft` 로 내렸다.
+- 지금 코드와 이미 다른 문장을 지금 사실로 고쳤다: 인증의 「요청 경로 DB 조회 없음」(ADR-0001·0002·auth-domain, 모순 표지 제거), ADR-0004 `total_follower`(017 에서 제거됨), ADR-0023 locale 여섯 쌍, ADR-0026 `credit.paid_expire_months`·`payment.self_cancel_days` 공개, content-access 해외 자기 신고는 만 18세 이상 회원만, CONTRACT-0003 오프닝 해석 레인·prod 텍스트 전용 플래그·`retryable` 문장, CONTRACT-0004 여자친구 단계 disabled·캐릭터 403/404, `docs/api-capacity.md` 오프닝 해석 세 곳.
+
 ## 2026-11-04 — Billing Key Re-registration And Allowed Countries
 
 - [ADR-0021](decisions/ADR-0021-portone-payment-integration.md) Amendment 2026-11-04 를 썼다. 빌링키 등록을 `bid` 하나로 찾아 재등록·남의 키·동시 등록의 500 을 없앴다. 빌링 라우트는 `payment.billing.allowed_countries`(migration 181, 기본 `KR`)가 정한 나라에서만 연다. [ADR-0026](decisions/ADR-0026-app-settings-store.md) 설정 표에 그 키를 더했다. 근거는 2026-10-28 구조 점검 F02 에서 내린 사용자 결정이다.

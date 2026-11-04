@@ -93,8 +93,8 @@ updated_at: "2026-11-04"
 | `photo.cooldown_turns` | 비공개 | 사진과 사진 사이에 쌓여야 하는 텍스트 턴 수 |
 | `character.hidden_ids` | 비공개 | 목록·탐색·검색에서 감출 캐릭터. 상세 조회와 통화는 막지 않는다 |
 | `credit.bonus_expire_days` | 비공개 | 충전 보너스 크레딧의 유효기간. 0 이면 무기한 |
-| `credit.paid_expire_months` | 비공개 | 결제로 충전한 유상 크레딧의 유효기간(개월). 결제 시점부터 달력으로 센다. 0 이면 무기한. migration 103 이 12 로 넣는다 |
-| `payment.self_cancel_days` | 비공개 | 결제 승인 뒤 회원이 직접 취소할 수 있는 기간 |
+| `credit.paid_expire_months` | 공개 | 결제로 충전한 유상 크레딧의 유효기간(개월). 결제 시점부터 달력으로 센다. 0 이면 무기한. migration 103 이 12 로 넣는다 |
+| `payment.self_cancel_days` | 공개 | 결제 승인 뒤 회원이 직접 취소할 수 있는 기간 |
 | `payment.overseas.country_currency` | 비공개 | 해외 접속 국가별 PayPal 결제 통화(JSON). `"*"` 는 표에 없는 나라. KR 은 적지 않는다. migration 118 |
 | `payment.overseas.prices` | 비공개 | 해외 상품별 현지 가격(JSON, 금액은 `"0.99"` 같은 문자열). 서버가 최소 단위 정수로 바꾼다. 가격이 없는 상품은 해외에서 팔지 않는다. migration 118 |
 | `payment.billing.allowed_countries` | 비공개 | 빌링키(저장한 카드) 등록·결제를 여는 접속 국가(쉼표 구분). 없는 나라는 503 `PAYMENT_METHOD_UNAVAILABLE`. 빈 값·행 없음이면 아무 데서도 열지 않는다. migration 181 이 `KR` 로 넣는다 |
@@ -126,3 +126,13 @@ downgrade 는 새 행과 컬럼을 지운다. 운영자가 고친 값은 함께 
 # Verification
 
 정책 값의 타입 검사, 행 누락 시 실패, 담아 둔 값의 재조회, 트랜잭션 직접 읽기를 단위 테스트로 본다. 공개 범위는 비공개 행이 응답에 없는지로 본다. 게스트 한도·자가 취소 기간·보너스 만료일·감출 캐릭터는 행을 바꿨을 때 동작이 따라오는지 본다. migration 은 disposable PostgreSQL 에서 기본값 삽입, 환경변수 값 이관, downgrade 를 검증한다.
+
+# Amendments
+
+## 2026-11-04 — 설정이 없거나 틀리면 그 값에 기대는 일만 닫는다 (draft, X11)
+
+[ADR-0035](ADR-0035-api-svc-layering-and-usecase-rules.md) X11 의 방향이다. X11 축 PR 이 코드와 함께 반영할 때까지 목표 규칙이며, 그 전까지는 위 본문이 지금 동작이다.
+
+- 「DB 정책 설정」의 「행이 없거나 값이 범위를 벗어나면 읽는 쪽이 실패한다」를 바꾼다. 설정이 없거나 틀리면 그 값에 기대는 일만 닫는다.
+- 키는 `ALL_SETTINGS` 선언·마이그레이션 적재·테스트 대조를 거친다. 환경 값은 진입점이 주입한다.
+- 「두 저장소의 경계」의 단계적 전환 플래그: 플래그 갈래는 하나만 남기고, 전환이 끝나면 플래그와 옛 갈래를 지운다. 은퇴 키 행은 지우지 않거나 축소 단계에서 지운다.

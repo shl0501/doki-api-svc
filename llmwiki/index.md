@@ -16,7 +16,7 @@ related_docs:
   - "log.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-10-30"
+updated_at: "2026-11-04"
 ---
 # LLMWiki Index
 
@@ -38,7 +38,7 @@ backend2의 사람·LLM 공용 knowledge portal이다. 작업 의도에 맞는 �
 | 스키마·마이그레이션·테이블 관계 | [ADR-0019](decisions/ADR-0019-stage-consolidation.md), [ADR-0003 ERD v2](decisions/ADR-0003-erd-v2-restructure.md), `docs/erd.html`, `docs/schema.sql` |
 | 좋아요·팔로워·카운터 로직 | [ADR-0004 Denormalized Counters](decisions/ADR-0004-denormalized-counters.md) |
 | 목록·페이지네이션·커서 | [ADR-0005 Opaque Cursor](decisions/ADR-0005-opaque-cursor.md) |
-| 계층·서비스 경계·아키텍처 | [ADR-0006 Pragmatic Layered](decisions/ADR-0006-pragmatic-layered.md) |
+| 계층·서비스 경계·아키텍처·트랜잭션·에러 응답·잠금 순서·확장·축소 마이그레이션 | [ADR-0035 Layering and Use-case Rules](decisions/ADR-0035-api-svc-layering-and-usecase-rules.md)(draft, 목표 규칙 — 축마다 코드 반영 중), 지금 코드는 [ADR-0006 Pragmatic Layered](decisions/ADR-0006-pragmatic-layered.md) |
 | 미디어 저장·S3 key·CDN·업로드 경로·미디어 주소 서명 | [ADR-0032 Signed Media URLs](decisions/ADR-0032-signed-media-urls-and-access-class-keys.md), [ADR-0007 S3 / CDN Media Key Structure](decisions/ADR-0007-s3-media-key-structure.md) |
 | 미디어 태그·추천 매핑·프로필 슬롯(usage_type) | [ADR-0010 Media-level Tagging and Profile usage_type](decisions/ADR-0010-media-tagging-and-profile-usage.md) |
 | 캐릭터 채팅 턴(`POST /conversations/{ref}/messages:stream`)·chat-svc 위임·은퇴한 비스트림 `POST /messages` | [ADR-0020](decisions/ADR-0020-conversation-progression-ownership.md), [CONTRACT-0001](contracts/CONTRACT-0001-conversation-send-message.md)(은퇴 기록). 로컬 페르소나·LLM 파이프라인은 지워졌다 — 경위는 [ADR-0008](decisions/ADR-0008-character-chat-port.md) |

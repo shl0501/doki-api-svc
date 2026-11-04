@@ -7,7 +7,7 @@ API는 프로세스당 하나의 ASGI 이벤트 루프와 lifespan을 기준으�
 | Environment | Default | Behavior |
 |---|---:|---|
 | `CHAT_REST_HTTP_MAX_CONNECTIONS` | 20 | 짧은 REST, 원본 조회, 정산이 함께 사용하는 연결 풀의 상한이다. |
-| `CHAT_REST_SHORT_CONCURRENCY` | 8 | journey, session, 일반 REST, opening UUID 해석과 통화 음성 replay 조회가 공유한다. |
+| `CHAT_REST_SHORT_CONCURRENCY` | 8 | journey, session, 일반 REST와 통화 음성 replay 조회가 공유한다. |
 | `CHAT_HISTORY_LOOKUP_CONCURRENCY` | 8 | 서로 다른 이력·미리보기·복구 요청의 원본 조회가 공유한다. |
 | `CHAT_FINALIZATION_HTTP_CONCURRENCY` | 4 | 정산의 원본 조회·run 조회·finalize·close가 사용하며 다른 요청은 쓸 수 없다. |
 | `CHAT_REST_MAX_WAITERS` | 32 | 각 예약분에서 기다릴 수 있는 요청 수를 제한한다. |
@@ -20,9 +20,9 @@ API는 프로세스당 하나의 ASGI 이벤트 루프와 lifespan을 기준으�
 | `CHAT_STREAM_MAX_CONCURRENT_STREAMS` | 100 | 준비 요청과 열린 stream이 함께 사용하는 프로세스 요청 소유권 총량이다. |
 | `CHAT_STREAM_MAX_UNFINISHED_PER_PAIR` | 64 | 회원·캐릭터별 `pending`·`streaming` 참조의 영속 상한이다. |
 
-통화 음성 replay(`app/services/conversation_voice/voice_assets.py::VoiceDeliveryClient`)는 voice-svc 배달 목록 조회와 자산 본문 읽기 각각에 짧은 예약분 permit 하나를 사용하며, opening UUID 해석과 같은 `CHAT_REST_SHORT_CONCURRENCY` 예약분과 `CHAT_REST_HTTP_MAX_CONNECTIONS` 연결 풀, 같은 `rest_client` 를 공유한다. `voice_asset_timeout_seconds` 기본값 10초는 opening 해석의 1.5초보다 훨씬 길므로 replay 가 몰리면 opening 해석의 입장 대기가 늘어난다. 자산 본문은 `voice_asset_max_bytes` 16 MiB 상한 안에서 버퍼로 받아 permit 을 오래 잡는 응답 본문을 만들지 않는다. 상한을 넘거나 전송이 실패하면 자막 폴백으로 강등하지 않고 재시도 가능한 503을 반환한다. 이 값들은 측정으로 검증한 처리량이 아니다.
+통화 음성 replay(`app/services/conversation_voice/voice_assets.py::VoiceDeliveryClient`)는 voice-svc 배달 목록 조회와 자산 본문 읽기 각각에 짧은 예약분 permit 하나를 사용하며, chat-svc 일반 REST 호출과 같은 `CHAT_REST_SHORT_CONCURRENCY` 예약분과 `CHAT_REST_HTTP_MAX_CONNECTIONS` 연결 풀, 같은 `rest_client` 를 공유한다. `voice_asset_timeout_seconds` 기본값이 10초라 replay 가 몰리면 같은 레인의 다른 REST 호출이 입장을 더 오래 기다린다. 자산 본문은 `voice_asset_max_bytes` 16 MiB 상한 안에서 버퍼로 받아 permit 을 오래 잡는 응답 본문을 만들지 않는다. 상한을 넘거나 전송이 실패하면 자막 폴백으로 강등하지 않고 재시도 가능한 503을 반환한다. 이 값들은 측정으로 검증한 처리량이 아니다.
 
-세 HTTP 예약분의 합이 연결 풀보다 크거나 정산 실행 수가 정산 HTTP 예약분보다 크면 설정을 거절한다. SSE는 기존 전용 풀과 스트림 제한을 유지한다. 일반 전송은 기존 실패 반환 규칙을 유지하고, 원본을 읽지 못한 엄격한 이력 요청은 503을 반환한다. opening UUID 실패는 기존 자막 전용 폴백을 유지한다.
+세 HTTP 예약분의 합이 연결 풀보다 크거나 정산 실행 수가 정산 HTTP 예약분보다 크면 설정을 거절한다. SSE는 기존 전용 풀과 스트림 제한을 유지한다. 일반 전송은 기존 실패 반환 규칙을 유지하고, 원본을 읽지 못한 엄격한 이력 요청은 503을 반환한다.
 
 message와 opening POST는 먼저 총 요청 소유권 하나를 얻는다. run 연결이 필요한 요청만 준비 상한을 사용하며, 이미 연결된 turn과 call은 이 단계 상한을 쓰지 않는다. 준비가 끝나면 같은 controller 잠금에서 준비 소유권을 stream 소유권으로 전환한다. 전환 과정에서 두 번째 총 소유권이나 별도 대기열을 만들지 않는다. 정상 종료·오류·client disconnect·취소는 현재 단계의 소유권을 한 번만 반환한다.
 

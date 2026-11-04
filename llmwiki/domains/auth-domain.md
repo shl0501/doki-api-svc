@@ -24,7 +24,7 @@ related_docs:
   - "../decisions/ADR-0002-hybrid-session-tokens.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-09-27"
+updated_at: "2026-11-04"
 review_after: "2027-01-09"
 ---
 # Auth Domain
@@ -46,12 +46,10 @@ review_after: "2027-01-09"
 
 ## Token Model
 
-- 액세스 토큰: HS256 JWT, 검증은 서명·만료만(DB 조회 없음). 현재 수명 7일(단축은 하드닝 과제).
+- 액세스 토큰: HS256 JWT, 검증은 서명·만료만(`auth_session` 조회 없음). 현재 수명 7일(단축은 하드닝 과제).
 - 리프레시 토큰: 불투명 문자열, `auth_session`에 sha256 해시만 저장, TTL은 `JWT_REFRESH_TTL_DAYS`(기본 14일)이고 access 토큰 수명보다 길어야 하며, 회전 시 옛 세션 삭제.
 
 ## Request Authorization
-
-> ⚠️ Contradiction: 위 Token Model과 ADR-0002는 요청 시 DB 조회가 없다고 설명하지만 현재 `app/api/deps.py`의 `get_required_member_id`·`get_optional_member_id`는 `member_exists`로 회원 존재를 조회한다. 2026-09-27 모닝콜 작업에서 확인했으며, 새 API는 현행 공통 dependency를 그대로 사용한다. 인증의 기존 결정과 변경 배경은 별도 정합성 확인이 필요하다.
 
 - `get_optional_member_id` — 토큰이 없거나 만료·손상되면 익명(`None`)으로 강등한다. 공개 조회(shorts·gallery·characters)에서 `liked=false` 등으로 동작.
 - `get_required_member_id` — 토큰이 없으면 `401`. 쓰기·개인정보 엔드포인트에 사용.

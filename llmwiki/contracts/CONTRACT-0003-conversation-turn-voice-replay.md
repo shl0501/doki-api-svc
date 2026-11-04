@@ -30,7 +30,7 @@ related_docs:
   - "CONTRACT-0001-conversation-send-message.md"
 verification: "corroborated"
 created_at: "2026-09-10"
-updated_at: "2026-09-11"
+updated_at: "2026-11-04"
 review_after: "2027-03-10"
 ---
 # Contract
@@ -133,14 +133,11 @@ review_after: "2027-03-10"
 - 저작 첫 마디(turn 0)도 이 경로로 재생된다(2026-09-17). chat-svc 가 첫 마디를 다른 턴처럼 voice-svc
   발화 발행으로 보내고, voice-svc 가 발행된 오프닝 자산을 그 배달의 `combined_asset_id` 로 원장에
   남긴다 — turn 0 이 원장에 없으면 그것은 회선 없이 열린 통화다(자막만, 다른 턴과 같다).
-- `retryable` 이 붙은 오류를 붙지 않은 것으로 바꾸면 클라이언트가 "아직 준비 중"을 영구 실패로
-  표시한다. 오류 코드 추가는 안전하지만 의미 변경은 WEB 배포와 동기화해야 한다.
+- 오류 코드 추가는 안전하지만 의미 변경은 WEB 배포와 동기화해야 한다.
 - 용량: 이 두 라우트의 원격 호출은 `CHAT_REST_SHORT_CONCURRENCY` 예약분과
-  `CHAT_REST_HTTP_MAX_CONNECTIONS` 연결 풀을 opening UUID 해석과 공유한다. 제한 시간 10초는
-  opening resolver 의 1.5초보다 훨씬 길다 — 상한이나 제한 시간을 바꾸기 전에
+  `CHAT_REST_HTTP_MAX_CONNECTIONS` 연결 풀을 chat-svc 일반 REST 호출과 공유한다. 제한 시간은
+  `voice_asset_timeout_seconds`(기본 10초)다 — 상한이나 제한 시간을 바꾸기 전에
   `docs/api-capacity.md` 의 lane 표를 함께 본다.
-- prod 는 현재 `RQC_TEXT_ONLY_BETA=true` 라 재생할 소리 자체가 없다. 실사용 검증은 그 flag 를 끈
-  뒤에만 가능하다.
 
 ## Related Tests
 
@@ -163,7 +160,7 @@ review_after: "2027-03-10"
 
 ## Open Questions
 
-- 재생 호출이 opening 해석과 같은 짧은 lane 을 공유하는 것이 실부하에서 문제인지 계측하지 않았다.
-  10초 제한이 1.5초짜리 opening 해석의 입장 대기를 늘릴 수 있다.
+- 재생 호출이 chat-svc 일반 REST 호출과 같은 짧은 lane 을 공유하는 것이 실부하에서 문제인지 계측하지
+  않았다. 10초 제한이 같은 lane 의 다른 호출의 입장 대기를 늘릴 수 있다.
 - 끼어들기로 취소된 턴은 voice-svc 에서 배달이 취소돼 404 다. "취소됨"과 "원래 없음"을 구분해
   줘야 하는지는 정해지지 않았다.

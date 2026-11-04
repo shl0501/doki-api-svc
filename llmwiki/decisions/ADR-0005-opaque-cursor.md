@@ -4,7 +4,7 @@ id: "ADR-0005"
 type: "decision"
 title: "Opaque Cursor Pagination — Base64(JSON) in services/common"
 description: "List endpoints paginate with a Base64(JSON) opaque cursor shared from app/services/common/cursor.py; clients treat it as an opaque string"
-status: "current"
+status: "draft"
 owners:
   - "TBD"
 tags:
@@ -24,7 +24,7 @@ related_docs:
   - "ADR-0006-pragmatic-layered.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-09-09"
+updated_at: "2026-11-04"
 review_after: "2027-01-09"
 ---
 # Context
@@ -92,3 +92,12 @@ offset은 실시간 삽입 시 중복/누락이 생긴다. id 직접 노출은 �
 # Open Questions
 
 없음.
+
+# Amendments
+
+## 2026-11-04 — 늘어나는 목록은 전부 이 커서, 해독 함수가 꼴까지 검사 (draft, X18·X7)
+
+[ADR-0035](ADR-0035-api-svc-layering-and-usecase-rules.md) X18·X7 의 방향이다. 해당 축 PR 이 코드와 함께 반영할 때까지 목표 규칙이며, 그 전까지는 위 본문이 지금 동작이다.
+
+- 범위(Context·Evidence 의 네 목록): 행이 늘어나는 목록은 이 커서로 나눈다(네 목록 밖 포함, 쇼츠 순번 커서도). 크기가 정해진 묶음(설정·매니페스트·순위표 상위 N)은 한 덩어리로 낸다. 앱이 커서를 보낸다.
+- 해독(Decision·Rationale·Accepted Downsides·Must Preserve 의 「디코딩 실패는 400」): 커서는 공용 해독 함수 하나가 기대 키·타입까지 검사해 업무 예외 400 을 낸다.

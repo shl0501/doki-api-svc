@@ -21,7 +21,7 @@ related_docs:
   - "CONTRACT-0001-conversation-send-message.md"
 verification: "inferred"
 created_at: "2026-09-20"
-updated_at: "2026-09-20"
+updated_at: "2026-11-04"
 ---
 # Reply Suggestions API Contract
 
@@ -37,6 +37,8 @@ query parameter는 받지 않는다. 기존 스트림 회원 인증을 재사용
 chat-svc READY terminal에서 정확한 turnNo를 얻는다. 현재 run의 마지막 turnNo로 대신하지 않는다.
 추천 요청은 room·call·run·user message를 만들거나 opening을 재시도하지 않는다. 타인 turn과
 존재하지 않는 turn은 모두 404다. 미확정 응답은 409 `TURN_NOT_READY`다.
+이보다 먼저 캐릭터 접근을 확인한다(`require_character_ref`). 없는 캐릭터는 404, 이 회원이 열 수
+없는 성인 캐릭터는 403(`detail.code`)이다.
 
 ## Response
 
@@ -46,6 +48,7 @@ status는 not_requested·generating·ready·disabled·stale·unavailable이다. 
 202, 그 외 정상 결과는 200이다. 모든 응답은 `Cache-Control: no-store`다.
 
 `CHAT_REPLY_SUGGESTIONS_ENABLED`는 기본 false이며, 꺼져 있으면 소유권 확인 후 disabled를
+반환한다. 여자친구 단계(`GIRLFRIEND_STAGE`) 이상인 캐릭터도 upstream을 부르지 않고 disabled를
 반환한다. generation 조회와 추천 호출의 전체 upstream budget은 2초다. transport 실패는
 503으로 바꾸며 raw provider 오류를 전달하지 않는다. 프로세스당 추천 요청은 최대 32개다.
 

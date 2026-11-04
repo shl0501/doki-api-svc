@@ -9,7 +9,7 @@ source_refs:
     path: "llmwiki/raw/2026-07-09-backend2-reconstruction-and-phase-a.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-10-30"
+updated_at: "2026-11-04"
 ---
 # Raw Sources
 
@@ -106,3 +106,4 @@ updated_at: "2026-10-30"
 | [Hong Kong Cantonese account locale zh-HK and content locale yue](2026-11-03-hong-kong-cantonese-locale.md) | 홍콩 광둥어 계정 언어 zh-HK·콘텐츠 언어 yue 와 영어 약관 대체를 요청한 근거다(ADR-0023 합성). |
 
 | [Monthly Subscriptions and Separate Daily Allowances](2026-11-04-monthly-subscriptions.md) | 월 구독의 별도 일일 쿼터, 구매 동의 및 기존 사용자 보호 요구를 보존한다. |
+| [api-svc Structure Unification Decisions](2026-11-04-api-svc-structure-unification.md) | 구조 점검 축별 통일 방향·잠금 순서·남은 결정·축 하나 PR 하나 단위를 확정한 2026-11-04 사용자 결정 원문이다(ADR-0035 합성). |

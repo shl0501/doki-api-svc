@@ -11,7 +11,7 @@ tags:
   - "decision"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-10-30"
+updated_at: "2026-11-04"
 ---
 # Decisions
 
@@ -53,3 +53,4 @@ backend2의 장기 아키텍처·제품 결정 기록(ADR)이다. 각 줄 설명
 - [ADR-0031 Store In-app Purchase of Consumable Credits](ADR-0031-store-in-app-purchase.md) — 앱 크레딧을 스토어 소모성 상품으로 팔고, 애플 JWS 는 오프라인 서명 검증·구글은 Play API 조회로 판정하며, 스토어 거래 id 로 멱등인 `payment` 행에 남기고 스토어 환불 알림으로 회수하는 결정이다.
 - [ADR-0034 Trade Party and Withdrawal Retention](ADR-0034-trade-party-and-withdrawal-retention.md) — 거래 기록이 회원 번호를 발급하는 거래 당사자를 가리켜, 탈퇴는 회원만 지우고 거래 기록은 기록별 법정 기간이 끝날 때까지 남았다가 하루 한 번 파기되는 결정이다.
 - [ADR-0033 Character Registration via Repository Definition and Deploy Job](ADR-0033-character-registration-via-deploy-job.md) — 시드 묶음 뒤에 추가한 캐릭터를 빈 DB 에서 건너뛰는 마이그레이션이 아니라 레포 정의 파일과 시드 뒤에 도는 배포 잡으로 등록하는 결정이다.
+- [ADR-0035 api-svc Layering and Use-case Rules](ADR-0035-api-svc-layering-and-usecase-rules.md) — (draft) 같은 기능은 입구 하나, 라우트는 DB 를 쓰지 않고 유스케이스가 트랜잭션을 확정하며, 업무 예외·전역 처리기·주입 클라이언트·DB 시계·조건부 상태 전이·유일 키 멱등과 잠금 순서·확장·축소 마이그레이션 규칙을 정한다. 축 PR 마다 코드에 반영하고 마지막에 ADR-0006 을 대체한다.

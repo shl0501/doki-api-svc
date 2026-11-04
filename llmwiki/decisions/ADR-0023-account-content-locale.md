@@ -40,7 +40,7 @@ related_docs:
   - "../raw/2026-09-22-account-content-locale.md"
 verification: "corroborated"
 created_at: "2026-09-22"
-updated_at: "2026-10-29"
+updated_at: "2026-11-04"
 ---
 
 # Unified Account Locale and New Session Pinning
@@ -57,7 +57,7 @@ Stage A에서는 전환 호환을 위해 두 컬럼을 임시로 읽고 함께 �
 
 ## Decision
 
-- `preferred_locale`을 nullable 계정 선택으로 삼고 네 쌍을 명시적으로 변환한다. `ko-KR/ko`, `en-US/en`, `ja-JP/ja`, `hi-IN/hi`를 지원한다. 문자열 앞부분을 잘라 locale를 추론하지 않는다.
+- `preferred_locale`을 nullable 계정 선택으로 삼고 여섯 쌍을 명시적으로 변환한다. `ko-KR/ko`, `en-US/en`, `ja-JP/ja`, `hi-IN/hi`, `es-ES/es`, `zh-HK/yue`를 지원한다. 문자열 앞부분을 잘라 locale를 추론하지 않는다.
 - 기존 `content_locale` API 요청·응답 필드는 호환 projection이다. content-only 요청도 preferred locale로 변환하여 같은 계정 선택을 저장한다. B/C에는 독립 회원 콘텐츠 값이 없다.
 - 신규 회원·게스트와 기존 NULL/ko는 NULL을 유지한다. 서버 콘텐츠 기본값은 `ko`이며 GET의 preferred locale는 null이다. 기기 언어 초기 저장은 기존 앱 PATCH가 수행한다.
 - 명시된 preferred locale이 우선한다. A의 NULL/en은 en-US, NULL/ja는 ja-JP, NULL/hi는 hi-IN으로 해석하고 조건부 도구로 이관한다. NULL/non-ko 이관 전 DROP은 거절한다.

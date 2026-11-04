@@ -38,7 +38,7 @@ related_docs:
   - "../decisions/ADR-0021-portone-payment-integration.md"
 verification: "corroborated"
 created_at: "2026-09-21"
-updated_at: "2026-10-30"
+updated_at: "2026-11-04"
 review_after: "2027-03-21"
 ---
 # Content Access Domain
@@ -91,7 +91,7 @@ api 규칙이 CloudFront만 아는 비밀 헤더 `X-Origin-Verify`를 요구하�
 `adult.blocked_countries`를 모르면 해외 전체를, `adult.blocked_us_regions`를 모르면 미국 전체를
 `REGION_RESTRICTED`로 막는다. `adult.overseas_self_declare_enabled`를 모르면 false로 본다. 국내는 이 행들을 읽지 않는다.
 
-게스트 세션도 회원 행이 있어 국내 본인인증처럼 자기 신고를 할 수 있다. 익명은 어디서든 못 본다.
+자기 신고는 프로필 생년월일상 만 18세 이상인 회원만 할 수 있다. 생년월일이 없는 게스트와 만 16~17세 회원은 신고할 수 없고, 익명은 어디서든 못 본다.
 신고는 국내 접속에서 409로 거절한다. 같은 회원이 국내에서 접속하면 다시 본인인증이 필요하다.
 클라이언트용 요약은 `GET /api/v1/identity/me`의 `adult_gate`(`identity`·`self_declare`·`blocked`·null)
 와 특별행동 `lock_reason`(`self_declaration_required`·`region_restricted`)이다.

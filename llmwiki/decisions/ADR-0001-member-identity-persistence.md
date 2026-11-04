@@ -4,7 +4,7 @@ id: "ADR-0001"
 type: "decision"
 title: "Member Identity Persistence — DB-backed Login, Real PK as JWT sub"
 description: "Social login upserts a Member row and issues the real DB primary key as the JWT subject, replacing the old stateless provider-sub hash"
-status: "current"
+status: "draft"
 owners:
   - "TBD"
 tags:
@@ -25,7 +25,7 @@ related_docs:
   - "../domains/auth-domain.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-10-30"
+updated_at: "2026-11-04"
 review_after: "2027-01-09"
 ---
 # Context
@@ -79,7 +79,7 @@ stateless 해시는 32비트 공간이라 생일 역설상 약 7.7만 명에서 
 
 # Must Preserve
 
-- JWT `sub`는 `member.id`(실제 PK)다. 매 요청 인증은 이 값을 그대로 읽으며 DB 세션 조회를 하지 않는다(stateless 유지).
+- JWT `sub`는 `member.id`(실제 PK)다.
 - 응답 계약에서 `access_token`·`is_new_user`·`member` 필드는 유지한다.
 
 # Reconsider When
