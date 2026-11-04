@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass
+import logging
 from datetime import datetime, timezone
 
 from sqlalchemy import select
@@ -21,6 +22,8 @@ from app.services.payment.credit_expiry import read_purchase_expiry
 from app.services.payment.iap.errors import IapInvalidPurchase, IapMemberRequired, IapPurchaseAccountMismatch, IapPurchasePending, IapStoreUnavailable, IapUnknownProduct
 from app.services.payment.iap.google import GooglePlayClient, account_id_for, price_from_order
 from app.services.payment.iap.grant import google_token_key
+
+logger = logging.getLogger(__name__)
 
 ACCESS_STATES = {"SUBSCRIPTION_STATE_ACTIVE", "SUBSCRIPTION_STATE_IN_GRACE_PERIOD", "SUBSCRIPTION_STATE_CANCELED"}
 KNOWN_STATES = ACCESS_STATES | {"SUBSCRIPTION_STATE_EXPIRED", "SUBSCRIPTION_STATE_PAUSED", "SUBSCRIPTION_STATE_ON_HOLD"}
@@ -250,3 +253,25 @@ async def void_subscription_order(db: AsyncSession, *, purchase_token: str, orde
     if sub is not None:
         await refresh_allowance(db, sub.party_id, now)
     await db.commit()
+
+
+async def recover_voided_orders(db: AsyncSession, voided: list[dict]) -> None:
+    """Google 환불 목록(`voidedpurchases.list`)으로 잃은 전체 환불 RTDN 을 회수한다.
+
+    최신 주문만 보는 재조회는 지난 달 주문의 환불을 찾지 못한다. 목록에 있는 주문 가운데 우리가 아는
+    구독 토큰의 것만 RTDN 환불 갈래와 같은 `void_subscription_order` 로 회수한다. 이미 회수한 주문은
+    다시 깎지 않는다. 한 건의 실패가 뒤의 건을 막지 않는다. 호출 전에 목록 조회를 끝내 둔다.
+    """
+    for item in voided:
+        token, order_id = item.get("purchaseToken"), item.get("orderId")
+        if not isinstance(token, str) or not token or not isinstance(order_id, str) or not order_id:
+            continue
+        try:
+            if await db.get(GoogleSubscription, google_token_key(token)) is None:
+                await db.rollback()  # 단품 구매나 모르는 토큰 — 단품 환불은 이 대조의 몫이 아니다.
+                continue
+            await void_subscription_order(db, purchase_token=token, order_id=order_id)
+        except Exception as exc:
+            await db.rollback()
+            # 토큰·주문 번호를 로그에 남기지 않는다.
+            logger.warning("subscription.voided_recover_failed type=%s", type(exc).__name__)

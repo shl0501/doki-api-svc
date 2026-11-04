@@ -7,8 +7,9 @@ from sqlalchemy import func, select
 from app.config import get_settings
 from app.models.credit.call_allowance import MemberCallAllowance
 from app.models.credit.credit_package import CreditPackage
-from app.models.credit.payment import Payment, PAYMENT_CANCELLED
-from app.models.credit.subscription import SubscriptionPlan, GoogleSubscription, SubscriptionAccount, SubscriptionPeriod
+from app.models.credit.payment import Payment, PAYMENT_CANCELLED, PAYMENT_PAID
+from app.models.credit.credit_history import CreditHistory
+from app.models.credit.subscription import SubscriptionPlan, GoogleSubscription, SubscriptionAccount, SubscriptionPeriod, SubscriptionVoidedOrder
 from app.services.credit import get_balance, grant_credits
 from app.services.credit.ledger import spend_credits, restore_spend
 from app.services.payment.iap.errors import IapPurchaseAccountMismatch, IapPurchasePending, IapStoreUnavailable
@@ -31,6 +32,8 @@ class Store:
         self.order_state = "PROCESSED"
         self.acks = 0
         self.fail_ack = False
+        self.voided = []
+        self.voided_since = None
 
     async def get_subscription(self, token):
         return deepcopy(self.body)
@@ -44,6 +47,10 @@ class Store:
         if self.fail_ack:
             raise IapStoreUnavailable("ack unavailable")
         self.body["acknowledgementState"] = "ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED"
+
+    async def list_voided_purchases(self, *, start_time):
+        self.voided_since = start_time
+        return deepcopy(self.voided)
 
 
 @pytest.fixture(autouse=True)
@@ -368,3 +375,80 @@ async def test_upgrade_replacement_supersedes_old_token_and_grants_new_plan(db):
     allowance = await db.get(MemberCallAllowance, 1)
     assert allowance.plan_code == "ping_plus" and allowance.daily_seconds == 300 and allowance.daily_messages == 25
     assert await balance(db) == 100 + 300 + 600
+
+
+async def _renewed(db):
+    """두 달째 갱신까지 받은 구독: 주문 ..0(지난 달)·..1(이번 달), 잔액 100 + 300 + 300."""
+    await seed(db)
+    store = Store()
+    await sync(db, store)
+    store.body["lineItems"][0]["latestSuccessfulOrderId"] = "GPA.test..1"
+    store.body["lineItems"][0]["expiryTime"] = (store.now + timedelta(days=60)).isoformat()
+    await sync(db, store)
+    assert await balance(db) == 700
+    return store
+
+
+async def _payment_status(db, order_id):
+    return await db.scalar(select(Payment.status).where(Payment.store_order_id == order_id))
+
+
+async def _refund_rows(db):
+    return await db.scalar(select(func.count()).select_from(CreditHistory).where(CreditHistory.reference_type == "payment_cancel"))
+
+
+async def test_lost_refund_of_past_order_is_recovered_from_google_voided_list(db, db_session_factory):
+    from app.services.payment.iap.subscription_reconcile import SubscriptionReconcileWorker
+    store = await _renewed(db)
+    # 지난 달 주문 ..0 의 환불 RTDN 을 잃었다. 최신 주문만 보는 재조회로는 찾지 못한다.
+    store.voided = [{"purchaseToken": "purchase-1", "orderId": "GPA.test..0"}]
+    await sync(db, store)
+    assert await balance(db) == 700
+
+    worker = SubscriptionReconcileWorker(db_session_factory, lambda: store)
+    await worker.recover_voided()
+    db.expire_all()
+    assert await balance(db) == 400
+    assert await _payment_status(db, "GPA.test..0") == PAYMENT_CANCELLED
+    assert await _payment_status(db, "GPA.test..1") == PAYMENT_PAID
+    allowance = await db.get(MemberCallAllowance, 1)
+    assert allowance.revoked_at is None and allowance.period_reference == order_key("GPA.test..1")
+    assert await _refund_rows(db) == 1
+    assert store.voided_since <= datetime.now(timezone.utc) - timedelta(days=29)
+
+    # 같은 환불이 목록에 다시 나오거나 늦은 RTDN 으로 와도 한 번만 회수한다.
+    await worker.recover_voided()
+    await void_subscription_order(db, purchase_token="purchase-1", order_id="GPA.test..0")
+    db.expire_all()
+    assert await balance(db) == 400
+    assert await _refund_rows(db) == 1
+
+
+async def test_voided_list_refund_of_current_order_ends_the_allowance(db, db_session_factory):
+    from app.services.payment.iap.subscription_reconcile import SubscriptionReconcileWorker
+    store = await _renewed(db)
+    store.voided = [{"purchaseToken": "purchase-1", "orderId": "GPA.test..1"}]
+    await SubscriptionReconcileWorker(db_session_factory, lambda: store).recover_voided()
+    db.expire_all()
+    assert await balance(db) == 400
+    assert await _payment_status(db, "GPA.test..1") == PAYMENT_CANCELLED
+    assert (await db.get(MemberCallAllowance, 1)).revoked_at is not None
+
+
+async def test_voided_list_recovers_an_upgraded_away_token_and_skips_unknown_or_broken_entries(db, db_session_factory):
+    from app.services.payment.iap.subscription_reconcile import SubscriptionReconcileWorker
+    await test_upgrade_replacement_supersedes_old_token_and_grants_new_plan(db)
+    store = Store()
+    store.voided = [
+        {"purchaseToken": "one-time-token", "orderId": "GPA.single"},  # 단품·모르는 토큰
+        {"purchaseToken": "purchase-1"},                                 # 주문 없음
+        {"purchaseToken": "purchase-2", "orderId": "GPA.test..0"},     # 다른 구독의 주문
+        {"purchaseToken": "purchase-1", "orderId": "GPA.test..0"},     # 교체된 옛 토큰의 주문
+    ]
+    await SubscriptionReconcileWorker(db_session_factory, lambda: store).recover_voided()
+    db.expire_all()
+    assert await balance(db) == 100 + 600
+    assert await _payment_status(db, "GPA.test..0") == PAYMENT_CANCELLED
+    assert await _payment_status(db, "GPA.test..1") == PAYMENT_PAID
+    assert (await db.get(MemberCallAllowance, 1)).plan_code == "ping_plus"
+    assert await db.scalar(select(func.count()).select_from(SubscriptionVoidedOrder)) == 1

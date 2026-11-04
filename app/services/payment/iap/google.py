@@ -32,9 +32,10 @@ import logging
 import threading
 import time
 from dataclasses import dataclass, replace
+from datetime import datetime
 from decimal import Decimal
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 import httpx
 
@@ -181,6 +182,24 @@ class GooglePlayClient:
         if response.status_code in (400, 404, 410):
             raise IapInvalidPurchase("구독 정보를 확인하지 못했습니다.")
         return _json_body(response)
+
+    async def list_voided_purchases(self, *, start_time: datetime) -> list[dict[str, Any]]:
+        """`voidedpurchases.list`(type=1: 단품·구독). 잃은 환불 RTDN 을 대조가 다시 찾는 원장이다.
+
+        Google 은 최근 30일 안의 `start_time` 만 받는다. 수량 기반 부분 환불은 포함하지 않는다(기본값).
+        """
+        items: list[dict[str, Any]] = []
+        page: str | None = None
+        while True:
+            params = {"type": "1", "startTime": str(int(start_time.timestamp() * 1000)), "maxResults": "1000"}
+            if page:
+                params["token"] = page
+            body = _json_body(await self._get(
+                self._app_url("/purchases/voidedpurchases") + "?" + urlencode(params), operation="voided_list"))
+            items.extend(item for item in body.get("voidedPurchases") or [] if isinstance(item, dict))
+            page = (body.get("tokenPagination") or {}).get("nextPageToken")
+            if not page:
+                return items
 
     async def acknowledge_subscription(self, product_id: str, purchase_token: str) -> None:
         """앱·RTDN 경합/응답 유실은 Google의 확인 상태로 복구한다. 미확인은 실패로 남긴다."""

@@ -206,3 +206,34 @@ async def test_ack_never_claims_success_without_confirmation(body, caplog):
     assert methods == ["POST", "GET", "POST", "GET"]
     assert "secret-purchase-token" not in caplog.text
     assert "access-token" not in caplog.text
+
+
+async def test_voided_list_reads_every_page_with_subscriptions_included():
+    from datetime import datetime, timezone
+    from urllib.parse import parse_qs, urlsplit
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = urlsplit(str(request.url))
+        query = parse_qs(url.query)
+        seen.append((url.path, query))
+        if "token" not in query:
+            return httpx.Response(200, json={"voidedPurchases": [{"purchaseToken": "a", "orderId": "GPA.1"}],
+                                             "tokenPagination": {"nextPageToken": "next"}})
+        return httpx.Response(200, json={"voidedPurchases": [{"purchaseToken": "b", "orderId": "GPA.2"}]})
+
+    start = datetime(2026, 10, 6, tzinfo=timezone.utc)
+    items = await _client(handler).list_voided_purchases(start_time=start)
+
+    assert [item["orderId"] for item in items] == ["GPA.1", "GPA.2"]
+    assert seen[0][0] == "/androidpublisher/v3/applications/com.dokilabs.android/purchases/voidedpurchases"
+    assert seen[0][1]["type"] == ["1"] and seen[0][1]["startTime"] == [str(int(start.timestamp() * 1000))]
+    assert seen[1][1]["token"] == ["next"]
+
+
+@pytest.mark.parametrize("status", [403, 500])
+async def test_voided_list_failure_is_store_unavailable(status):
+    from datetime import datetime, timezone
+    client = _client(lambda request: httpx.Response(status, text="nope"))
+    with pytest.raises(IapStoreUnavailable):
+        await client.list_voided_purchases(start_time=datetime.now(timezone.utc))
