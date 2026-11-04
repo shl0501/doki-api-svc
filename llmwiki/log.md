@@ -21,9 +21,13 @@ source_refs:
     path: "llmwiki/raw/2026-07-09-backend2-reconstruction-and-phase-a.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-10-31"
+updated_at: "2026-11-04"
 ---
 # LLMWiki Maintenance Log
+
+## 2026-11-04 — Billing Key Re-registration And Allowed Countries
+
+- [ADR-0021](decisions/ADR-0021-portone-payment-integration.md) Amendment 2026-11-04 를 썼다. 빌링키 등록을 `bid` 하나로 찾아 재등록·남의 키·동시 등록의 500 을 없앴다. 빌링 라우트는 `payment.billing.allowed_countries`(migration 181, 기본 `KR`)가 정한 나라에서만 연다. [ADR-0026](decisions/ADR-0026-app-settings-store.md) 설정 표에 그 키를 더했다. 근거는 2026-10-28 구조 점검 F02 에서 내린 사용자 결정이다.
 
 ## 2026-11-04 — Monthly Subscription Allowances
 

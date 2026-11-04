@@ -56,6 +56,8 @@ TEST_VALUES: dict[str, str] = {
     "payment.overseas.prices": (
         '{"5":{"USD":"0.99","JPY":"120","EUR":"0.99","GBP":"0.89","AUD":"1.49","CAD":"1.29"}}'
     ),
+    # 마이그레이션 181 과 같은 값.
+    "payment.billing.allowed_countries": "KR",
     # 운영(마이그레이션 120)은 false 로 넣는다. 스위트는 인앱결제 경로를 보려고 켠다.
     "payment.iap_enabled": "true",
     "iap.products": '{"ios":{"5":"com.dokilabs.credits.110"},"android":{"5":"credits_110"}}',

@@ -437,7 +437,10 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     # 구독 화면 문구를 6개 언어로 ui.copy 에 싣는다(2026-11-04).
     subscription_copy = _migration("180_subscription_ui_copy.py")
     assert subscription_copy["down_revision"] == subscriptions["revision"]
-    assert _heads() == [subscription_copy["revision"]]
+    # 빌링키 등록·결제를 여는 나라 정책(2026-10-28 결정)이 head 를 이어 받는다.
+    billing_countries = _migration("181_billing_allowed_countries.py")
+    assert billing_countries["down_revision"] == subscription_copy["revision"]
+    assert _heads() == [billing_countries["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

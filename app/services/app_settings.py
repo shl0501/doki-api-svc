@@ -725,6 +725,14 @@ PAYMENT_OVERSEAS_PRICES = AppSetting(
     description='해외(PayPal) 상품별 현지 가격(JSON). {"<package id>": {"USD": "0.99"}}. 가격이 없는 상품·통화는 해외에서 팔지 않는다',
 )
 
+# ---- 빌링키(저장한 카드) 등록·결제를 여는 나라(2026-10-28 결정, 마이그레이션 181). 지금은 KR 하나.
+PAYMENT_BILLING_ALLOWED_COUNTRIES = AppSetting(
+    "payment.billing.allowed_countries",
+    _code_set(length=2),
+    is_public=False,
+    description="빌링키(저장한 카드) 등록·결제를 여는 접속 국가(ISO 3166-1 alpha-2, 쉼표 구분). 빈 값이면 아무 데서도 열지 않는다",
+)
+
 ALL_SETTINGS: tuple[AppSetting, ...] = (
     SPECIAL_CLIP_PRICE,
     GUEST_CALL_LIMIT,
@@ -751,6 +759,7 @@ ALL_SETTINGS: tuple[AppSetting, ...] = (
     ADULT_BLOCKED_US_REGIONS,
     PAYMENT_OVERSEAS_COUNTRY_CURRENCY,
     PAYMENT_OVERSEAS_PRICES,
+    PAYMENT_BILLING_ALLOWED_COUNTRIES,
     IAP_ENABLED,
     IAP_PRODUCTS,
     PRICING_OVERSEAS_FREE,

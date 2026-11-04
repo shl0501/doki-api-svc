@@ -31,6 +31,8 @@ from typing import Any
 from uuid import UUID
 
 from sqlalchemy import or_, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings
@@ -132,36 +134,65 @@ async def register_billing_key(
 ) -> BillingKey:
     """클라이언트 SDK 가 발급받아 온 빌링키를 확인하고 저장한다.
 
-    이미 등록된 빌링키를 다시 보내오면 새 행을 만들지 않고 기존 행을 낸다 —
-    네트워크가 끊겨 앱이 재시도하는 흔한 경우다.
+    빌링키 행은 `bid` 하나에 하나다(`uq_billing_key_bid`). 그래서 `bid` 로만 찾고,
+    찾은 행의 회원·상태로 정한다.
+
+        행 없음                  포트원에 확인하고 넣는다
+        이 회원의 살아 있는 행    그 행을 낸다(앱이 끊겨 재시도하는 흔한 경우)
+        이 회원이 지웠던 행      포트원에 아직 살아 있으면 같은 행을 되살린다
+                                (우리 쪽 삭제는 포트원 삭제가 실패해도 진행한다)
+        남의 행                  포트원에 묻지 않고 거절한다
+
+    포트원 조회 동안 같은 키를 다른 요청이 먼저 넣을 수 있다. 넣기는 `bid` 충돌을
+    무시하고, 넣은 뒤 `bid` 로 다시 읽은 행을 같은 표로 판정한다.
     """
-    existing = await db.scalar(
-        select(BillingKey).where(
-            BillingKey.bid == billing_key,
-            BillingKey.member_id == member_id,
-            BillingKey.status == BILLING_KEY_ACTIVE,
-        )
-    )
+    existing = await _billing_key_by_bid(db, billing_key)
     if existing is not None:
-        return existing
+        if existing.member_id != member_id:
+            raise BillingKeyNotFound("다른 회원의 빌링키다")
+        if existing.status == BILLING_KEY_ACTIVE:
+            return existing
 
     payload = await client.get_billing_key_info(billing_key=billing_key)
     if payload.get("deletedAt"):
         raise BillingKeyNotFound("이미 삭제된 빌링키다")
-
     card_code, card_name, masked = _card_display(payload)
-    row = BillingKey(
-        member_id=member_id,
-        bid=billing_key,
-        card_code=card_code,
-        card_name=card_name,
-        masked_card_no=masked,
-        status=BILLING_KEY_ACTIVE,
-    )
-    db.add(row)
+
+    if existing is not None:
+        existing.status = BILLING_KEY_ACTIVE
+        existing.expired_at = None
+        existing.card_code = card_code
+        existing.card_name = card_name
+        existing.masked_card_no = masked
+    else:
+        insert = pg_insert if db.get_bind().dialect.name == "postgresql" else sqlite_insert
+        await db.execute(
+            insert(BillingKey)
+            .values(
+                member_id=member_id,
+                bid=billing_key,
+                card_code=card_code,
+                card_name=card_name,
+                masked_card_no=masked,
+                status=BILLING_KEY_ACTIVE,
+            )
+            .on_conflict_do_nothing(index_elements=["bid"])
+        )
     await db.commit()
+
+    row = await _billing_key_by_bid(db, billing_key)
+    if row is None or row.member_id != member_id or row.status != BILLING_KEY_ACTIVE:
+        raise BillingKeyNotFound("등록할 수 없는 빌링키다")
     logger.info("billing key registered member=%s id=%s", member_id, row.id)
     return row
+
+
+async def _billing_key_by_bid(db: AsyncSession, billing_key: str) -> BillingKey | None:
+    return await db.scalar(
+        select(BillingKey)
+        .where(BillingKey.bid == billing_key)
+        .execution_options(populate_existing=True)
+    )
 
 
 async def expire_billing_key(

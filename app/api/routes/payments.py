@@ -185,6 +185,31 @@ def require_billing_channel() -> None:
         )
 
 
+async def require_billing_region(db: AsyncSession = Depends(get_db)) -> None:
+    """빌링키 등록·결제를 여는 나라는 정책 값 `payment.billing.allowed_countries` 가 정한다.
+
+    지금은 KR 하나다(2026-10-28 결정 — 해외는 PayPal 단건 결제로 산다). 나라를 늘릴 때
+    코드를 고치지 않도록 정책 값으로 뒀다(ADR-0026). 돈이 움직이는 자리라 캐시를 거치지
+    않고 트랜잭션 안에서 읽는다. 접속 국가는 성인 판정(`enforce_adult`)과 같은 곳에서 읽는다.
+    """
+    try:
+        allowed = await app_settings.read_in_transaction(
+            db, app_settings.PAYMENT_BILLING_ALLOWED_COUNTRIES
+        )
+    except app_settings.AppSettingError:
+        # 값이 없거나 틀리면 닫는다 — 어느 나라에 열지 모르는 채로 카드를 긁지 않는다.
+        logger.error("payment.billing.allowed_countries is unavailable; billing closed")
+        allowed = frozenset()
+    if current_viewer_region().country not in allowed:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={
+                "code": "PAYMENT_METHOD_UNAVAILABLE",
+                "message": "이 지역에서는 저장한 카드로 결제할 수 없습니다.",
+            },
+        )
+
+
 def _grant_unavailable(exc: CreditGrantUnavailable) -> HTTPException:
     """적립할 만료 설정을 못 읽었다. 결제를 열지 않았거나, 이미 결제된 건은 되돌리는 중이다."""
     return HTTPException(status_code=503, detail={"code": exc.code, "message": exc.message})
@@ -239,7 +264,7 @@ async def billing_keys(
     "/billing/keys",
     response_model=BillingKeyItem,
     status_code=201,
-    dependencies=[Depends(require_billing_channel)],
+    dependencies=[Depends(require_billing_channel), Depends(require_billing_region)],
 )
 async def create_billing_key(
     body: BillingKeyRegisterRequest,
@@ -255,10 +280,10 @@ async def create_billing_key(
         row = await register_billing_key(
             db, client, member_id=member_id, billing_key=body.billing_key
         )
-    except BillingKeyNotFound as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
-    except PortOneApiError:
-        # 우리 상점의 빌링키가 아니거나 이미 삭제됐다. 자세히 알려 줄 것이 없다.
+    except (BillingKeyNotFound, PortOneApiError) as exc:
+        # 우리 상점의 빌링키가 아니거나, 이미 삭제됐거나, 다른 회원이 등록한 키다.
+        # 어느 쪽인지 알려 주지 않는다 — 남의 카드가 등록돼 있다는 사실도 정보다.
+        logger.info("billing key registration refused member=%s reason=%s", member_id, exc)
         raise HTTPException(status_code=400, detail="등록할 수 없는 결제수단입니다.")
     except PortOneTransportError:
         raise HTTPException(status_code=502, detail="결제사와 통신하지 못했습니다.")
@@ -289,7 +314,7 @@ async def delete_billing_key(
 @router.post(
     "/billing/charge",
     response_model=PaymentResponse,
-    dependencies=[Depends(require_billing_channel)],
+    dependencies=[Depends(require_billing_channel), Depends(require_billing_region)],
 )
 async def billing_charge(
     body: BillingChargeRequest,

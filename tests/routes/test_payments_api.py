@@ -26,6 +26,7 @@ from sqlalchemy import select
 from app.api.routes.payments import get_portone_client
 from app.config import get_settings
 from app.main import app
+from app.models.credit.billing_key import BILLING_KEY_ACTIVE, BillingKey
 from app.models.credit.credit_package import CreditPackage
 from app.models.credit.payment import (
     PAYMENT_APPROVING,
@@ -49,7 +50,7 @@ from app.models.member.member_identity import MemberIdentity
 from app.services.auth import create_access_token
 from app.services.credit import get_balance
 from app.services.payment.portone.errors import PortOneApiError, PortOneTransportError
-from tests.app_settings_seed import set_app_setting
+from tests.app_settings_seed import delete_app_setting, set_app_setting
 
 STORE_ID = "store-test-0001"
 CHANNEL_KEY = "channel-key-inicis"
@@ -128,6 +129,10 @@ class StubPortOne:
         #: (응답 유실 뒤 실제로는 결제됨·이미 결제됨·카드사 거절 502).
         self.billing_pay_recorded_status: str | None = None
         self.billing_key_error: Exception | None = None
+        #: 포트원 쪽에서 이미 지워진 빌링키의 `deletedAt`.
+        self.billing_key_deleted_at: str | None = None
+        #: 빌링키 조회 도중에 돌릴 일(같은 키를 다른 요청이 먼저 넣는 경우를 만든다).
+        self.during_billing_key_lookup = None
         self.pre_register_error: Exception | None = None
 
     async def pre_register_payment(self, *, payment_id, total_amount, currency):
@@ -194,7 +199,12 @@ class StubPortOne:
         self.calls.append(("get_billing_key", billing_key))
         if self.billing_key_error is not None:
             raise self.billing_key_error
-        return _billing_key_payload(billing_key)
+        if self.during_billing_key_lookup is not None:
+            await self.during_billing_key_lookup()
+        payload = _billing_key_payload(billing_key)
+        if self.billing_key_deleted_at is not None:
+            payload["deletedAt"] = self.billing_key_deleted_at
+        return payload
 
     async def delete_billing_key(self, *, billing_key, reason=None):
         self.calls.append(("delete_billing_key", billing_key))
@@ -934,6 +944,86 @@ async def _register_key(client, mid=1, key="billing-key-1"):
     return response.json()["id"]
 
 
+# 빌링키 행은 `bid` 하나에 하나다(`uq_billing_key_bid`). 등록은 그 `bid` 로 행을 찾아
+# 회원·상태를 보고 정한다. 회원·상태까지 걸어 찾으면 못 찾은 행을 다시 넣다가 500 이 난다.
+
+
+async def test_reregistering_a_deleted_key_revives_the_same_row(client, db, stub):
+    """포트원 삭제가 실패해도 우리 쪽은 지운다. 그 키를 다시 등록하면 같은 행을 되살린다."""
+    await _seed(db)
+    key_id = await _register_key(client)
+    await client.delete(f"/api/v1/payments/billing/keys/{key_id}", headers=_auth(1))
+
+    again = await client.post(
+        "/api/v1/payments/billing/keys",
+        json={"billing_key": "billing-key-1"},
+        headers=_auth(1),
+    )
+    assert again.status_code == 201, again.text
+    assert again.json()["id"] == key_id
+    listed = await client.get("/api/v1/payments/billing/keys", headers=_auth(1))
+    assert [item["id"] for item in listed.json()["items"]] == [key_id]
+
+
+async def test_reregistering_a_key_portone_already_deleted_is_refused(client, db, stub):
+    """포트원 삭제까지 끝난 키는 되살리지 않는다. 행은 지운 그대로 둔다."""
+    await _seed(db)
+    key_id = await _register_key(client)
+    await client.delete(f"/api/v1/payments/billing/keys/{key_id}", headers=_auth(1))
+    stub.billing_key_deleted_at = "2026-11-04T00:00:00Z"
+
+    again = await client.post(
+        "/api/v1/payments/billing/keys",
+        json={"billing_key": "billing-key-1"},
+        headers=_auth(1),
+    )
+    assert again.status_code == 400, again.text
+    listed = await client.get("/api/v1/payments/billing/keys", headers=_auth(1))
+    assert listed.json()["items"] == []
+
+
+async def test_someone_elses_billing_key_string_is_refused(client, db, stub):
+    """남이 등록한 키 문자열을 보내면 거절한다. 포트원에 묻기 전에 막는다."""
+    await _seed(db)
+    db.add(Member(id=2, status="active"))
+    await db.flush()
+    await _register_key(client, mid=1, key="billing-key-1")
+    stub.calls.clear()
+
+    response = await client.post(
+        "/api/v1/payments/billing/keys",
+        json={"billing_key": "billing-key-1"},
+        headers=_auth(2),
+    )
+    assert response.status_code == 400, response.text
+    assert stub.calls == []
+
+
+@pytest.mark.independent_transactions
+async def test_concurrent_registration_of_one_key_returns_the_first_row(
+    client, db, stub, db_session_factory
+):
+    """같은 키 등록 둘이 포트원 조회 동안 겹치면, 늦은 쪽은 먼저 넣은 행을 받는다."""
+    await _seed(db)
+    await db.commit()
+
+    async def other_request_registers_first():
+        async with db_session_factory() as other:
+            other.add(BillingKey(member_id=1, bid="billing-key-1", status=BILLING_KEY_ACTIVE))
+            await other.commit()
+
+    stub.during_billing_key_lookup = other_request_registers_first
+    response = await client.post(
+        "/api/v1/payments/billing/keys",
+        json={"billing_key": "billing-key-1"},
+        headers=_auth(1),
+    )
+    assert response.status_code == 201, response.text
+    async with db_session_factory() as check:
+        rows = (await check.scalars(select(BillingKey))).all()
+    assert [row.id for row in rows] == [response.json()["id"]]
+
+
 async def test_billing_charge_grants_credits_without_payment_window(client, db, stub):
     await _seed(db, price=3300, paid=300, bonus=30)
     key_id = await _register_key(client)
@@ -1267,6 +1357,54 @@ async def test_worker_closes_billing_charge_portone_never_saw(
     await db.refresh(payment)
     assert payment.status == PAYMENT_FAILED
     assert len(_billing_pays(stub)) == 1
+
+
+async def test_billing_is_closed_outside_allowed_countries(client, db, stub):
+    """일단 국내만 연다(2026-10-28). 해외는 PayPal 단건으로 산다."""
+    await _seed(db)
+    key_id = await _register_key(client)
+    stub.calls.clear()
+    overseas = {"CloudFront-Viewer-Country": "US"}
+
+    registered = await client.post(
+        "/api/v1/payments/billing/keys",
+        json={"billing_key": "billing-key-2"},
+        headers={**_auth(1), **overseas},
+    )
+    charged = await client.post(
+        "/api/v1/payments/billing/charge",
+        json={"billing_key_id": key_id, "credit_package_id": 1},
+        headers={**_charge_headers(1), **overseas},
+    )
+    assert registered.status_code == charged.status_code == 503
+    assert registered.json()["detail"]["code"] == "PAYMENT_METHOD_UNAVAILABLE"
+    assert charged.json()["detail"]["code"] == "PAYMENT_METHOD_UNAVAILABLE"
+    assert stub.calls == []
+
+
+async def test_billing_countries_are_a_policy_value(client, db, stub):
+    """나라를 늘릴 때 코드를 고치지 않는다 — 정책 값만 바꾼다."""
+    await _seed(db)
+    await set_app_setting(db, "payment.billing.allowed_countries", "KR,US")
+    response = await client.post(
+        "/api/v1/payments/billing/keys",
+        json={"billing_key": "billing-key-1"},
+        headers={**_auth(1), "CloudFront-Viewer-Country": "US"},
+    )
+    assert response.status_code == 201, response.text
+
+
+async def test_billing_is_closed_when_allowed_countries_is_missing(client, db, stub):
+    """정책 행이 없으면 국내에서도 닫는다 — 어느 나라에 열지 모르는 채로 카드를 긁지 않는다."""
+    await _seed(db)
+    await delete_app_setting(db, "payment.billing.allowed_countries")
+    response = await client.post(
+        "/api/v1/payments/billing/keys",
+        json={"billing_key": "billing-key-1"},
+        headers=_auth(1),
+    )
+    assert response.status_code == 503
+    assert stub.calls == []
 
 
 async def test_billing_keys_list_only_shows_own_active_keys(client, db, stub):

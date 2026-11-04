@@ -38,7 +38,7 @@ related_docs:
   - "ADR-0006-pragmatic-layered.md"
 verification: "corroborated"
 created_at: "2026-09-09"
-updated_at: "2026-10-31"
+updated_at: "2026-11-04"
 review_after: "2027-03-09"
 ---
 # Context
@@ -185,6 +185,25 @@ PG 를 하나 붙이는 것으로 끝나지 않는다. 세 가지를 함께 정�
 - [ADR-0006 Pragmatic Layered](ADR-0006-pragmatic-layered.md) — 커밋 위치 편차의 근거.
 
 # Amendments
+
+## 2026-11-04 — 빌링키 등록은 `bid` 하나로 찾고, 빌링은 정책 값이 정한 나라에서만 연다
+
+구조 점검 F02 에서 찾은 것 가운데 2026-10-29·10-30 수정에 들지 않은 둘이다. 2026-10-28 사용자
+결정(F02 를 앱에 붙이기 전에 고친다, 빌링은 일단 국내만 열고 여는 나라는 정책 값으로 둔다)을
+따른다. 앱은 아직 빌링 라우트를 부르지 않는다.
+
+- 빌링키 행은 `bid` 하나에 하나다(`uq_billing_key_bid`). 지금까지 등록은 같은 회원의 살아 있는
+  행만 찾아, 지웠던 키의 재등록·남의 키·같은 키 동시 등록이 유일 제약에 걸려 500 이었다. 이제
+  `bid` 로만 찾고 그 행의 회원·상태로 정한다. 이 회원의 살아 있는 행이면 그 행을 낸다. 이 회원이
+  지웠던 행은 포트원에 아직 살아 있을 때(우리 쪽 삭제는 포트원 삭제가 실패해도 진행한다) 같은
+  행을 되살린다. 남의 행은 포트원에 묻지 않고 400 이다. 넣기는 `bid` 충돌을 무시하는
+  `INSERT … ON CONFLICT DO NOTHING` 이고, 넣은 뒤 `bid` 로 다시 읽어 같은 기준으로 판정한다.
+- 등록 거절은 이유와 상관없이 같은 400 문구다. 남의 카드가 등록돼 있다는 사실도 정보라서다.
+- `POST /billing/keys`·`POST /billing/charge` 는 접속 국가가 `payment.billing.allowed_countries`
+  (비공개, migration 181, 기본 `KR`)에 없으면 `503 PAYMENT_METHOD_UNAVAILABLE` 이다. 포트원을
+  부르기 전에 끊는다. 접속 국가는 성인 판정과 같은 `current_viewer_region()` 에서 읽는다. 값은
+  캐시를 거치지 않고 트랜잭션 안에서 읽으며, 행이 없거나 틀리면 닫는다.
+- 회귀 테스트 `tests/routes/test_payments_api.py` 의 재등록·국가 테스트.
 
 ## 2026-10-31 — 결제사 호출 칸을 `provider_call_*` 로 네 단계에 걸쳐 바꾼다
 
