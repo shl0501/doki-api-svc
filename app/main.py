@@ -38,6 +38,7 @@ from app.services.payment.paypal import PayPalClient
 from app.services.payment.portone.client import PortOneClient
 from app.services.member.retention import RetentionPurgeWorker
 from app.services.payment.worker import PaymentWorker
+from app.services.payment.iap.subscription_reconcile import SubscriptionReconcileWorker
 from app.services.chat_stream.upstream import ChatSvcUpstream
 
 
@@ -123,9 +124,9 @@ async def lifespan(app: FastAPI):
         payment_worker.start()
     app.state.payment_worker = payment_worker
     subscription_worker = None
-    if settings.subscription_allowance_enabled and role != "http":
+    # 결제된 구독의 갱신·환불 누락 복구라 판매 입구 스위치를 보지 않는다.
+    if role != "http":
         from app.api.routes.payments_iap import get_google_play_client
-        from app.services.payment.iap.subscription_reconcile import SubscriptionReconcileWorker
         subscription_worker = SubscriptionReconcileWorker(AsyncSessionLocal, get_google_play_client)
         subscription_worker.start()
     app.state.subscription_worker = subscription_worker

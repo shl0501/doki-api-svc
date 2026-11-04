@@ -34,7 +34,6 @@ import logging
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import get_settings
 from app.services.credit import call_allowance
 from app.models.credit.credit_history import CreditHistory
 from app.services import app_settings
@@ -96,7 +95,7 @@ async def charge_message(
         return 0
     if await _charged(db, member_id=member_id, key=key) is not None:
         return 0
-    if get_settings().subscription_allowance_enabled and await call_allowance.reserve_message(db, member_id=member_id, key=key):
+    if await call_allowance.reserve_message(db, member_id=member_id, key=key):
         return 0
     await spend_credits(
         db,
@@ -119,7 +118,7 @@ async def refund_message(
     아무것도 하지 않는다(키 `{key}:refund`). 그 사이 만료된 lot 의 몫은 되살리지 않는다 —
     환불로 만료를 넘기지 않는다(`commerce.refund_product_purchase` 와 같다).
     """
-    if get_settings().subscription_allowance_enabled and await call_allowance.refund_message_allowance(db, key=key, member_id=member_id):
+    if await call_allowance.refund_message_allowance(db, key=key, member_id=member_id):
         return 0
     stmt = select(CreditHistory).where(
         CreditHistory.idempotency_key == key,

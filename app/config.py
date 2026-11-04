@@ -29,7 +29,10 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    # 단계적 배포 스위치. 스토어 검증·앱 연동 검증 전에는 활성화하지 않는다.
+    # 구독 판매 입구(상품 목록·구매 준비)를 연다. 스토어 검증·앱 연동 검증 전에는 켜지 않는다.
+    # 이미 결제된 구독의 처리(구매 확인·갱신·환불 알림·대조·하루 혜택·크레딧 동의)는 이 값과
+    # 상관없이 늘 돈다 — 꺼도 환불을 회수하고, 구독했던 회원에게 동의 없이 크레딧을 받지 않는다.
+    # 상품별 판매는 `subscription_plan.sales_enabled` 가 따로 가른다.
     subscription_allowance_enabled: bool = False
 
     app_name: str = "ping-backend"

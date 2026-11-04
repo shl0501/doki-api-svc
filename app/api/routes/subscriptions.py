@@ -26,14 +26,14 @@ from app.services.payment.iap.subscriptions import sync_subscription
 router = APIRouter(prefix="/api/v1/subscriptions", tags=["subscriptions"])
 
 
-def enabled():
-    if not get_settings().subscription_allowance_enabled:
-        raise HTTPException(404, detail={"code": "SUBSCRIPTIONS_UNAVAILABLE"})
+def sales_open() -> bool:
+    """새 판매 입구(상품 목록·구매 준비)가 열려 있는가. 결제된 구독의 처리는 이 값을 보지 않는다."""
+    return get_settings().subscription_allowance_enabled
 
 
 @router.get("/catalog")
 async def catalog(db: AsyncSession = Depends(get_db), member_id: int = Depends(get_required_member_id)):
-    if not get_settings().subscription_allowance_enabled:
+    if not sales_open():
         return {"plans": [], "enabled": False}
     try:
         await require_purchasing_member(db, member_id)
@@ -53,7 +53,6 @@ async def catalog(db: AsyncSession = Depends(get_db), member_id: int = Depends(g
 
 @router.get("/me")
 async def status(db: AsyncSession = Depends(get_db), member_id: int = Depends(get_required_member_id)):
-    enabled()
     now = datetime.now(timezone.utc)
     row = await call_allowance.entitlement(db, member_id)
     snapshot = await call_allowance.view(db, member_id, now, row)
@@ -87,7 +86,8 @@ def is_upgrade(held: SubscriptionPlan, wanted: SubscriptionPlan) -> bool:
 
 @router.post("/google/prepare")
 async def prepare(body: PrepareRequest, db: AsyncSession = Depends(get_db), member_id: int = Depends(get_required_member_id)):
-    enabled()
+    if not sales_open():
+        raise HTTPException(404, detail={"code": "SUBSCRIPTIONS_UNAVAILABLE"})
     try:
         await require_purchasing_member(db, member_id)
     except IapError as exc:
@@ -131,7 +131,6 @@ async def prepare(body: PrepareRequest, db: AsyncSession = Depends(get_db), memb
 @router.post("/google/verify")
 async def verify(body: VerifyRequest, db: AsyncSession = Depends(get_db),
                  member_id: int = Depends(get_required_member_id), client: GooglePlayClient = Depends(get_google_play_client)):
-    enabled()
     try:
         result = await sync_subscription(db, client, purchase_token=body.purchase_token, member_id=member_id)
     except IapError as exc:

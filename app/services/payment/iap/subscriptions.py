@@ -8,7 +8,6 @@ from datetime import datetime, timezone
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import get_settings
 from app.models.credit.call_allowance import MemberCallAllowance
 from app.models.credit.credit_package import CreditPackage
 from app.models.credit.payment import PAYMENT_PAID, PAYMENT_CANCELLED, Payment
@@ -19,7 +18,7 @@ from app.services.credit import grant_credits
 from app.services.credit.call_allowance import aware, entitlement
 from app.services.credit.ledger import revoke_payment_lots
 from app.services.payment.credit_expiry import read_purchase_expiry
-from app.services.payment.iap.errors import IapDisabled, IapInvalidPurchase, IapMemberRequired, IapPurchaseAccountMismatch, IapPurchasePending, IapStoreUnavailable, IapUnknownProduct
+from app.services.payment.iap.errors import IapInvalidPurchase, IapMemberRequired, IapPurchaseAccountMismatch, IapPurchasePending, IapStoreUnavailable, IapUnknownProduct
 from app.services.payment.iap.google import GooglePlayClient, account_id_for, price_from_order
 from app.services.payment.iap.grant import google_token_key
 
@@ -119,11 +118,10 @@ async def sync_subscription(db: AsyncSession, client: GooglePlayClient, *, purch
                             member_id: int | None = None) -> dict:
     """앱 구매/복원 또는 RTDN. 외부 조회 동안 DB 트랜잭션을 유지하지 않는다.
 
-    구독 판매를 내리는 sales_enabled와 지급/회수는 별개다. 이미 결제된 상품은 지급한다.
+    구독 판매를 내리는 sales_enabled·판매 입구 스위치와 지급/회수는 별개다. 이미 결제된 상품은
+    스위치와 상관없이 지급·회수한다.
     checked_at은 조회 시작 시각: 더 늦게 시작한 조회가 적용됐다면 오래된 응답은 버린다.
     """
-    if not get_settings().subscription_allowance_enabled:
-        raise IapDisabled("구독 기능을 준비 중입니다.")
     key = google_token_key(purchase_token)
     known = await db.get(GoogleSubscription, key)
     party_id = member_id if member_id is not None else (known.party_id if known else None)

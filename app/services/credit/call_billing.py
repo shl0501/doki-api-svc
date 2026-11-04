@@ -38,7 +38,6 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import get_settings
 from app.models.character.character_stage import CharacterStage
 from app.models.chatting.video_chatting import VideoChatting, VideoChattingStatus
 from app.models.credit.credit_history import CreditHistory
@@ -225,9 +224,9 @@ async def ensure_minute_paid(
         return CallBilling(per_minute=0, billed_until=None, billed_minutes=minutes, funding_source="exempt")
 
     moment = call_allowance.aware(now or datetime.now(timezone.utc))
-    # 캐릭터가 다른 동시 통화도 회원의 같은 이용권 행에서 직렬화한다.
-    subscriptions_enabled = get_settings().subscription_allowance_enabled
-    allowance = await call_allowance.entitlement(db, member_id, lock=True) if subscriptions_enabled else None
+    # 캐릭터가 다른 동시 통화도 회원의 같은 이용권 행에서 직렬화한다. 판매 입구 스위치는 보지
+    # 않는다 — 이용권 행은 결제된 구독만 만들고, 스위치를 내려도 그 회원에게 동의 없이 받지 않는다.
+    allowance = await call_allowance.entitlement(db, member_id, lock=True)
     snapshot = await call_allowance.view(db, member_id, moment, allowance)
 
     def result(until, *, source="credits", charged=0, remaining=None):
@@ -243,7 +242,7 @@ async def ensure_minute_paid(
         free_slot = await db.scalar(select(CallAllowanceDebit.id).where(
             CallAllowanceDebit.call_id == call.id,
             CallAllowanceDebit.reserved_until == until,
-        )) if subscriptions_enabled else None
+        )) if allowance is not None else None
         if not free_slot or snapshot.active:
             return result(until, source="subscription" if free_slot else "credits")
         # 환불·회수된 구독으로 예약한 시간은 유료 통화 시간처럼 신뢰하지 않는다.

@@ -229,6 +229,7 @@ def isolate_background_finalization(monkeypatch):
     monkeypatch.setattr('app.main.FinalizationWorker', DisabledWorker)
     monkeypatch.setattr('app.main.PaymentWorker', DisabledWorker)
     monkeypatch.setattr('app.main.RetentionPurgeWorker', DisabledWorker)
+    monkeypatch.setattr('app.main.SubscriptionReconcileWorker', DisabledWorker)
     monkeypatch.setattr('app.web_main.PaymentWorker', DisabledWorker)
 
 

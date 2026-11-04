@@ -1,4 +1,7 @@
-"""RTDN 누락 시 유효 구독을 재조회한다. 기본 off, 제어 프로세스에서만 단일 요청씩 처리한다."""
+"""RTDN 누락 시 유효 구독을 재조회한다. 역할이 `combined`·`control` 인 프로세스에서 토큰 하나씩 처리한다.
+
+판매 입구 스위치와 상관없이 돈다 — 결제된 구독의 갱신·환불 누락을 스위치가 막으면 안 된다.
+구독 행이 없으면 6시간 넘은 행 조회 한 번으로 끝난다."""
 import asyncio
 import contextlib
 import logging
@@ -6,7 +9,6 @@ from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
 
-from app.config import get_settings
 from app.models.credit.subscription import GoogleSubscription
 from app.services.common.db_work_budget import db_work_session
 from app.services.payment.iap.subscriptions import sync_subscription
@@ -42,9 +44,6 @@ class SubscriptionReconcileWorker:
     async def run(self):
         after = ""
         while True:
-            if not get_settings().subscription_allowance_enabled:
-                await asyncio.sleep(60)
-                continue
             try:
                 async with db_work_session("background", session_factory=self.sessions) as db:
                     keys = await due_subscriptions(db, now=datetime.now(timezone.utc), after=after)

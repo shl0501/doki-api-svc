@@ -319,7 +319,5 @@ async def call_allowance_status(
     from datetime import datetime, timezone
     from app.services.credit import call_allowance
 
-    if not get_settings().subscription_allowance_enabled:
-        raise HTTPException(404, detail={"code": "SUBSCRIPTIONS_UNAVAILABLE"})
     row = await call_allowance.entitlement(db, member_id)
     return await call_allowance.view(db, member_id, datetime.now(timezone.utc), row)

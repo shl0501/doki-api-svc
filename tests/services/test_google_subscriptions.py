@@ -265,6 +265,37 @@ async def test_rtdn_purchase_then_full_refund_routes_to_subscription_ledger(clie
     assert (await db.get(MemberCallAllowance, 1)).revoked_at is not None
 
 
+async def test_sales_switch_off_still_collects_refund_and_closes_only_sale_entrances(client, db, monkeypatch):
+    """판매 입구 스위치를 내려도 결제된 구독의 환불은 회수한다. 닫히는 것은 목록·준비뿐이다(F28 4절 ①)."""
+    from app.api.routes import payments_iap
+    from tests.routes.test_payments_iap_api import _rtdn
+    await seed(db)
+    db.add(SubscriptionAccount(party_id=1, account_id=account_id_for(1)))
+    (await db.get(SubscriptionPlan, "ping_daily")).sales_enabled = True
+    await db.commit()
+    store = Store()
+    monkeypatch.setattr(payments_iap, "get_google_play_client", lambda: store)
+    monkeypatch.setattr(get_settings(), "google_rtdn_token", "subscription-test-secret")
+    monkeypatch.setattr(get_settings(), "google_play_package_name", "com.dokilabs.android")
+    path = "/api/v1/payments/iap/google/rtdn?token=subscription-test-secret"
+    payload = {"packageName": "com.dokilabs.android", "subscriptionNotification": {"purchaseToken": "purchase-1", "notificationType": 4}}
+    assert (await client.post(path, json=_rtdn(payload))).status_code == 200
+    assert (await get_balance(db, 1))[0] == 400
+
+    monkeypatch.setattr(get_settings(), "subscription_allowance_enabled", False)
+    assert (await client.get('/api/v1/subscriptions/catalog', headers=_auth())).json()["plans"] == []
+    prepared = await client.post('/api/v1/subscriptions/google/prepare', headers=_auth(), json={"product_id": "ping_daily", "terms_document_id": 990})
+    assert prepared.status_code == 404
+    status = await client.get('/api/v1/subscriptions/me', headers=_auth())
+    assert status.status_code == 200 and status.json()["active"] is True
+
+    payload.pop("subscriptionNotification")
+    payload["voidedPurchaseNotification"] = {"purchaseToken": "purchase-1", "orderId": "GPA.test..0", "productType": 1, "refundType": 1}
+    assert (await client.post(path, json=_rtdn(payload))).status_code == 200
+    assert (await get_balance(db, 1))[0] == 100
+    assert (await db.get(MemberCallAllowance, 1)).revoked_at is not None
+
+
 async def test_subscription_packages_are_not_one_time_sale_items(db):
     from app.services.credit.service import list_packages, list_offer_packages
     await seed(db)

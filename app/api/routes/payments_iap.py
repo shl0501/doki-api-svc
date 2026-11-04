@@ -272,9 +272,9 @@ async def google_rtdn(
 
     subscription = notification.get("subscriptionNotification")
     voided_data = notification.get("voidedPurchaseNotification")
+    # 구독 두 갈래는 판매 입구 스위치를 보지 않는다 — 결제된 구독의 갱신·환불은 스위치를
+    # 내려도 처리한다(내리면 환불을 503 으로 돌려 재전송 기간 뒤 잃는다).
     if isinstance(subscription, dict) and subscription.get("purchaseToken"):
-        if not settings.subscription_allowance_enabled:
-            raise HTTPException(503, detail={"code": "SUBSCRIPTIONS_UNAVAILABLE"})
         from app.services.payment.iap.subscriptions import sync_subscription
         try:
             await sync_subscription(db, get_google_play_client(), purchase_token=subscription["purchaseToken"])
@@ -282,8 +282,6 @@ async def google_rtdn(
             raise _http_error(exc) from exc
         return Response(status_code=200)
     if isinstance(voided_data, dict) and voided_data.get("productType") == 1:
-        if not settings.subscription_allowance_enabled:
-            raise HTTPException(503, detail={"code": "SUBSCRIPTIONS_UNAVAILABLE"})
         from app.services.payment.iap.subscriptions import void_subscription_order, sync_subscription
         if voided_data.get("purchaseToken") and voided_data.get("orderId"):
             try:

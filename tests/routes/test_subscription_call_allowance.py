@@ -188,20 +188,47 @@ async def test_other_member_cannot_spend_allowance_or_consent(db):
     assert await db.scalar(select(func.count()).select_from(CallAllowanceDebit)) == 0
 
 
-async def test_disabled_rollout_never_reads_subscription_tables(client, db, monkeypatch):
+async def test_sales_switch_off_keeps_non_subscriber_billing_unchanged(client, db, monkeypatch):
+    """판매 입구 스위치를 내려도 구독한 적 없는 회원의 통화 과금은 그대로다."""
     await _seed(db, stage=3, credits=100)
     await _prices(db)
     monkeypatch.setattr(get_settings(), "subscription_allowance_enabled", False)
-    async def forbidden(*args, **kwargs):
-        raise AssertionError("disabled rollout must not read new allowance tables")
-    monkeypatch.setattr(call_allowance, "entitlement", forbidden)
     started = await _start(client)
     assert started.status_code == 201
+    assert started.json()["billing"]["funding_source"] == "credits"
     assert await _balance(db) == 70
     assert (await _tick(client, started.json()["call_id"])).status_code == 200
     assert await _balance(db) == 70
     response = await client.get("/api/v1/members/me/call-allowance", headers=_auth())
-    assert response.status_code == 404
+    assert response.status_code == 200
+    assert response.json()["active"] is False
+
+
+async def test_sales_switch_off_still_honours_paid_allowance(client, db, monkeypatch):
+    """스위치는 새 판매 입구만 닫는다. 결제된 구독의 하루 통화는 계속 무료다."""
+    await _seed(db, stage=3, credits=100)
+    await _prices(db)
+    await _subscribe(db)
+    monkeypatch.setattr(get_settings(), "subscription_allowance_enabled", False)
+    started = await _start(client)
+    assert started.status_code == 201, started.text
+    assert started.json()["billing"]["funding_source"] == "subscription"
+    assert await _balance(db) == 100
+
+
+async def test_sales_switch_off_never_charges_former_subscriber_without_consent(client, db, monkeypatch):
+    """구독했던 회원은 스위치를 내려도 동의 없이 크레딧으로 넘어가지 않는다(F28 4절 ①)."""
+    await _seed(db, stage=3, credits=100)
+    await _prices(db)
+    await _subscribe(db)
+    row = await db.get(MemberCallAllowance, 1)
+    row.revoked_at = datetime.now(timezone.utc)
+    await db.commit()
+    monkeypatch.setattr(get_settings(), "subscription_allowance_enabled", False)
+    started = await _start(client)
+    assert started.status_code == 402, started.text
+    assert started.json()["detail"]["code"] == "CALL_CREDIT_CONSENT_REQUIRED"
+    assert await _balance(db) == 100
 
 
 async def test_message_quota_shared_and_failed_reply_restores_quota(db):

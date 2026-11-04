@@ -2,7 +2,7 @@
 
 ## Rollout State
 
-구현과 CI 검증을 마쳤으며 운영 적용을 준비하고 있다. `SUBSCRIPTION_ALLOWANCE_ENABLED=false`가 기본이고 카탈로그 프로비저닝 시 모든 `subscription_plan.sales_enabled=false`로 만든다. 마이그레이션은 빈 테이블만 추가한다. 구독 판매 준비가 끝나기 전 두 스위치를 켜지 않는다. 이미 유료 구독이 생긴 뒤에는 신규 판매 중단에 `sales_enabled`를 사용한다. 실행 스위치를 끄면 기존 고객의 일일 혜택·검증·환불도 멈추므로 중단 수단으로 사용하지 않는다.
+구현과 CI 검증을 마쳤으며 운영 적용을 준비하고 있다. `SUBSCRIPTION_ALLOWANCE_ENABLED=false`가 기본이고 카탈로그 프로비저닝 시 모든 `subscription_plan.sales_enabled=false`로 만든다. 마이그레이션은 빈 테이블만 추가한다. 구독 판매 준비가 끝나기 전 두 스위치를 켜지 않는다. `SUBSCRIPTION_ALLOWANCE_ENABLED`는 새 판매 입구(`catalog`·`prepare`)만 연다. 이미 결제된 구독의 처리(`verify`·`me`·RTDN 갱신·환불·대조 워커·일일 혜택·크레딧 동의)는 이 스위치와 상관없이 늘 동작한다. 그래서 스위치를 내려도 환불은 회수되고, 구독했던 회원에게 동의 없이 크레딧을 받지 않는다. 상품별 신규 판매 중단은 `sales_enabled`로 한다.
 
 ## Catalog
 
@@ -33,9 +33,9 @@
 
 ## APIs
 
-- `GET /api/v1/subscriptions/catalog`: 판매 허용 상품·문자/통화 단가. 기능 off일 때 빈 목록.
-- `GET /api/v1/subscriptions/me`: 현재 이용권·오늘 잔여량·자동갱신 여부. 기능 off일 때 404.
-- `POST /api/v1/subscriptions/google/prepare`: 정회원·판매 상태·기존 활성 구독을 검사한다. 최신 유효 `subscription_terms` 문서 ID를 받아 구매 전 동의 이력을 저장하고 Google용 해시 계정 식별자를 준비한다.
+- `GET /api/v1/subscriptions/catalog`: 판매 허용 상품·문자/통화 단가. 판매 입구 스위치 off일 때 빈 목록.
+- `GET /api/v1/subscriptions/me`: 현재 이용권·오늘 잔여량·자동갱신 여부. 스위치와 상관없이 응답한다.
+- `POST /api/v1/subscriptions/google/prepare`: 판매 입구 스위치 off일 때 404. 정회원·판매 상태·기존 활성 구독을 검사한다. 최신 유효 `subscription_terms` 문서 ID를 받아 구매 전 동의 이력을 저장하고 Google용 해시 계정 식별자를 준비한다.
 - `POST /api/v1/subscriptions/google/verify`: 앱이 보낸 구매 토큰을 Google에 직접 조회한다. 클라이언트의 가격·이용기간·상품 정보를 신뢰하지 않는다.
 - 기존 `/payments/iap/google/rtdn`에서 구독 알림과 전체 환불을 별도로 처리한다. 단품 consume/환불 경로는 유지한다.
 
@@ -65,7 +65,7 @@ ACTIVE·GRACE·CANCELED이면서 아직 만료되지 않은 기간만 일일 혜
 
 ## Reconciliation and Limits
 
-기능이 켜진 제어 프로세스에서만 백그라운드 DB 예산을 사용한다. 6시간 이상 재확인하지 않은 구독 중 만료 후 60일 이내 토큰을 한 번에 최대 50개, 건별 1초 간격으로 처리하고 배치 사이 60초 쉬며 키셋 순회한다. 한 토큰의 오류가 후속 토큰을 막지 않는다. 갱신·환불 RTDN이 주 경로이며 이 작업은 누락 복구용이다. 다중 프로세스가 같은 주문을 조회해도 지급 원장은 멱등이어야 한다.
+역할이 `combined`·`control` 인 프로세스(`API_PROCESS_ROLE`)에서 판매 입구 스위치와 상관없이 돌며 백그라운드 DB 예산을 사용한다. 기본 역할 `combined` 인 api 태스크마다 하나씩 돈다. 6시간 이상 재확인하지 않은 구독 중 만료 후 60일 이내 토큰을 한 번에 최대 50개, 건별 1초 간격으로 처리하고 배치 사이 60초 쉬며 키셋 순회한다. 한 토큰의 오류가 후속 토큰을 막지 않는다. 갱신·환불 RTDN이 주 경로이며 이 작업은 누락 복구용이다. 다중 프로세스가 같은 주문을 조회해도 지급 원장은 멱등이어야 한다.
 
 Google 최신 주문만으로 여러 달의 전체 누락 거래나 과거 월의 누락 환불을 완전히 복원하지는 못한다. 장기 장애·과거 주문 부분환불은 Google 주문/환불 원장 대조가 필요하다. 이 예외 처리와 운영 경보·실제 스토어 테스트가 끝나기 전 판매하지 않는다.
 
