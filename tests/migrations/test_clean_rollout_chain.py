@@ -455,7 +455,10 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     # 관계 호칭(남자친구·연인) 문구를 6개 언어로 싣는 데이터 리비전이 head 를 이어 받는다.
     partner_copy = _migration("186_partner_ui_copy.py")
     assert partner_copy["down_revision"] == ui_copy_yue["revision"]
-    assert _heads() == [partner_copy["revision"]]
+    # TNK 콘솔 리워드 테스트를 통과시키는 데이터 리비전이 head 를 이어 받는다.
+    tnk_test_user = _migration("187_offerwall_tnk_test_user.py")
+    assert tnk_test_user["down_revision"] == partner_copy["revision"]
+    assert _heads() == [tnk_test_user["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

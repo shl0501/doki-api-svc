@@ -82,6 +82,7 @@ _FIELDS = frozenset(
         "dup_body",
         "test_member_ids",
         "secret_position",
+        "test_user_prefix",
     }
 )
 
@@ -157,6 +158,9 @@ class OfferwallProvider:
     #: md5·sha256 에서 시크릿을 값들 앞(`prefix`)에 붙일지 뒤(`suffix`, 기본)에 붙일지.
     #: TNK 는 `md_chk = MD5(app_key + md_user_nm + seq_id)` 라 prefix 다.
     secret_position: str = "suffix"
+    #: 네트워크 콘솔의 "지급 테스트"가 보내는 가짜 사용자 값의 앞부분(TNK 는 `TNK_TEST…`). 서명이 맞으면
+    #: 성공 본문으로 답하고 아무에게도 지급하지 않는다 — 게시 전 리워드 테스트를 통과해야 해서다.
+    test_user_prefix: str | None = None
 
     def opens_for(self, member_id: int) -> bool:
         return not self.test_member_ids or member_id in self.test_member_ids
@@ -227,6 +231,7 @@ def _provider(key: str, item: Any) -> OfferwallProvider:
     dup_body = item.get("dup_body", ok_body)
     if not isinstance(ok_body, str) or not isinstance(dup_body, str):
         raise ValueError(f"{key}.ok_body/dup_body must be strings")
+    test_user_prefix = _text(item, "test_user_prefix")
     secret_position = item.get("secret_position", "suffix")
     if secret_position not in ("prefix", "suffix"):
         raise ValueError(f"{key}.secret_position must be prefix or suffix")
@@ -253,6 +258,7 @@ def _provider(key: str, item: Any) -> OfferwallProvider:
         dup_body=dup_body,
         test_member_ids=frozenset(raw_testers),
         secret_position=secret_position,
+        test_user_prefix=test_user_prefix,
     )
 
 
@@ -382,6 +388,10 @@ async def grant_postback(
     같은 거래가 이미 있으면 회원·보상이 달라도 지급하지 않고 `dup_body` 다.
     """
     txn = transaction_of(provider, params)
+    user = params.get(provider.user_param, "")
+    if provider.test_user_prefix and user.startswith(provider.test_user_prefix):
+        # 콘솔의 지급 테스트(서명은 이미 확인됨). 기록도 지급도 하지 않는다.
+        return PostbackResult(0, False, provider.ok_body)
     existing = await _duplicate(db, provider.key, txn)
     if existing is not None:
         return PostbackResult(0, True, provider.dup_body)

@@ -389,3 +389,16 @@ async def test_tnk_style_prefix_secret_post_form(client, db, monkeypatch):
     wrong = hashlib.md5(("7" + "seq-124" + SECRET).encode()).hexdigest()
     bad = await client.post("/api/v1/offerwall/tnk/postback", data={**form, "seq_id": "seq-124", "md_chk": wrong})
     assert bad.status_code == 403
+
+
+async def test_console_test_user_gets_ok_without_grant(client, db, monkeypatch):
+    """TNK 콘솔 '포인트지급 테스트'는 md_user_nm=TNK_TEST… 를 보낸다 — 성공으로 답하고 아무것도 지급하지 않는다."""
+    await _member(db)
+    await _enable(db, monkeypatch, test_user_prefix="TNK_TEST")
+    response = await client.get(PATH, params=_signed(user_id="TNK_TEST123456789", txn="801152860"))
+    assert response.status_code == 200 and response.text == "OK"
+    assert await db.scalar(select(func.count()).select_from(OfferwallReward)) == 0
+    assert await db.scalar(select(func.count()).select_from(CreditHistory)) == 0
+    # 서명이 틀리면 테스트 값이어도 막는다.
+    forged = _signed(user_id="TNK_TEST1", secret="wrong")
+    assert (await client.get(PATH, params=forged)).status_code == 403
