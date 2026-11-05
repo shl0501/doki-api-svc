@@ -23,6 +23,7 @@ from app.api.routes.admin_payments import require_admin_token
 from app.api.routes.conversation_stream import get_stream_member_id
 from app.api.routes.dev_chat import require_debug
 from app.api.routes.internal_chat_stream import require_internal_token
+from app.api.routes.offerwall import verified_offerwall_postback
 from app.api.routes.payments import verified_portone_webhook_body
 from app.api.routes.payments_iap import (
     require_google_rtdn_token,
@@ -47,6 +48,9 @@ CALLBACK_GUARDS: dict[Route, Callable[..., object]] = {
     ("POST", "/api/v1/payments/iap/apple/notifications"): verified_apple_notification,
     ("POST", "/api/v1/payments/iap/google/rtdn"): require_google_rtdn_token,
     ("POST", "/internal/chat-stream/turns/terminal"): require_internal_token,
+    # 오퍼월 네트워크의 서버 간 포스트백 — 회원 토큰이 없다. 켜진 공급자·허용 IP·공급자별
+    # 시크릿 서명을 의존성이 확인한다. 같은 경로의 GET 도 같은 의존성이다(쓰기 메서드만 여기서 센다).
+    ("POST", "/api/v1/offerwall/{provider}/postback"): verified_offerwall_postback,
 }
 
 #: DEBUG 에서만 열리는 쓰기. 토큰이 없으면 dev 회원으로 대신한다.

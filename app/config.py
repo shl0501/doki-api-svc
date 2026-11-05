@@ -494,6 +494,13 @@ class Settings(BaseSettings):
     google_play_service_account_json: str = ""
     # RTDN(Pub/Sub push) 수신 URL 의 `?token=` 값. 비면 RTDN 라우트가 503 이다.
     google_rtdn_token: str = ""
+    # 오퍼월(무료 충전소) 포스트백 서명 시크릿. 공급자 키마다 하나(`OFFERWALL_SECRET_<키 대문자>`).
+    # 공급자 설정(켜기·파라미터 이름·서명 방식)은 `app_config.offerwall.providers` 에 있고 시크릿만
+    # 여기 둔다 — DB 행은 운영 화면·백업으로 퍼진다. 비면 그 공급자의 포스트백은 503 이다.
+    # 여기 없는 키로 공급자를 더하면 같은 이름의 환경변수를 직접 읽는다(`services.credit.offerwall`).
+    offerwall_secret_pincrux: str = ""
+    offerwall_secret_tnk: str = ""
+    offerwall_secret_adpopcorn: str = ""
 
     # S3 호환 오브젝트 스토리지 / CDN (미디어 저장)
     # 정적 키는 로컬·S3 호환 스토리지용. 배포에서는 비워 두고 태스크 역할(IAM)이 자격이다 —

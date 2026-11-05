@@ -28,7 +28,7 @@ related_docs:
   - "../raw/2026-09-29-app-settings-store.md"
 verification: "corroborated"
 created_at: "2026-09-29"
-updated_at: "2026-11-04"
+updated_at: "2026-11-06"
 ---
 # Context
 
@@ -98,6 +98,7 @@ updated_at: "2026-11-04"
 | `payment.overseas.country_currency` | 비공개 | 해외 접속 국가별 PayPal 결제 통화(JSON). `"*"` 는 표에 없는 나라. KR 은 적지 않는다. migration 118 |
 | `payment.overseas.prices` | 비공개 | 해외 상품별 현지 가격(JSON, 금액은 `"0.99"` 같은 문자열). 서버가 최소 단위 정수로 바꾼다. 가격이 없는 상품은 해외에서 팔지 않는다. migration 118 |
 | `payment.billing.allowed_countries` | 비공개 | 빌링키(저장한 카드) 등록·결제를 여는 접속 국가(쉼표 구분). 없는 나라는 503 `PAYMENT_METHOD_UNAVAILABLE`. 빈 값·행 없음이면 아무 데서도 열지 않는다. migration 181 이 `KR` 로 넣는다 |
+| `offerwall.providers` | 비공개 | 오퍼월 공급자별 포스트백 설정(JSON: 켜기·파라미터 이름·서명 방식·허용 IP·보상 상한·띄울 주소). 서명 시크릿은 담지 않는다 — 환경 설정 `OFFERWALL_SECRET_<키 대문자>`. migration 183 이 `{}`(모두 꺼짐)로 넣는다 |
 
 # Behavior Changes
 

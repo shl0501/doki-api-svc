@@ -443,7 +443,10 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     # 외부 콜백의 「처리 못 한 알림」 표·포트원 처리 끝 시각(ADR-0035 X10)이 head 를 이어 받는다.
     unprocessed = _migration("182_unprocessed_callback.py")
     assert unprocessed["down_revision"] == billing_countries["revision"]
-    assert _heads() == [unprocessed["revision"]]
+    # 오퍼월(무료 충전소) 포스트백 지급 표·꺼진 공급자 설정(2026-11-06)이 head 를 이어 받는다.
+    offerwall = _migration("183_offerwall_reward.py")
+    assert offerwall["down_revision"] == unprocessed["revision"]
+    assert _heads() == [offerwall["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

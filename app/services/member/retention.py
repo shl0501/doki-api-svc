@@ -59,6 +59,7 @@ DELETED_WITH_MEMBER = frozenset(
         "member_social_auth",
         "member_stage_settlement",
         "morning_call_schedule",
+        "offerwall_reward",
         "shorts_like",
         "shorts_view",
         "video_chatting",

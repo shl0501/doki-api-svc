@@ -9,7 +9,7 @@ source_refs:
     path: "llmwiki/raw/2026-07-09-backend2-reconstruction-and-phase-a.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-11-04"
+updated_at: "2026-11-06"
 ---
 # Raw Sources
 
@@ -107,3 +107,4 @@ updated_at: "2026-11-04"
 
 | [Monthly Subscriptions and Separate Daily Allowances](2026-11-04-monthly-subscriptions.md) | 월 구독의 별도 일일 쿼터, 구매 동의 및 기존 사용자 보호 요구를 보존한다. |
 | [api-svc Structure Unification Decisions](2026-11-04-api-svc-structure-unification.md) | 구조 점검 축별 통일 방향·잠금 순서·남은 결정·축 하나 PR 하나 단위를 확정한 2026-11-04 사용자 결정 원문이다(ADR-0035 합성). |
+| [Offerwall Reward Postback](2026-11-06-offerwall-postback.md) | 설정으로만 켜는 공급자 무관 오퍼월 포스트백, 회원 번호 식별자, 400 응답의 X10 예외를 정한 2026-11-06 근거다. |

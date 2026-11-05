@@ -23,6 +23,7 @@ from app.api.routes import (
     likes,
     members,
     moderation,
+    offerwall,
     checkout,
     identity,
     identity_app,
@@ -76,6 +77,7 @@ api_router.include_router(internal_chat_stream.router)
 api_router.include_router(dev_chat.router)
 api_router.include_router(credits.router)
 api_router.include_router(preregistrations.router)
+api_router.include_router(offerwall.router)
 api_router.include_router(payments.router)
 api_router.include_router(products.router)
 api_router.include_router(admin_content.router)

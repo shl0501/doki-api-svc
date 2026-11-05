@@ -35,7 +35,7 @@ related_docs:
   - "../raw/2026-11-04-api-svc-structure-unification.md"
 verification: "corroborated"
 created_at: "2026-11-04"
-updated_at: "2026-11-05"
+updated_at: "2026-11-06"
 ---
 # Context
 
@@ -91,7 +91,7 @@ api-svc 구조 점검(기능 27 × 축 18)은 같은 일을 기능마다 다른 
 
 응답 본문은 `{"code", "message", <추가 칸>, "detail"}` 이다. `detail` 은 옛 앱이 읽던 값(문장 또는 `{code, ...}` 사전)을 그대로 싣는다. 앱이 문자열로 읽는 곳은 앱과 같이 `code` 로 바꾸고, 앱이 모두 옮긴 뒤 축소 단계에서 `detail` 을 지운다.
 
-**외부 콜백.** 인증을 통과했고 다시 받아도 결과가 같은 실패(4xx `DomainError`)이면 그 알림을 「처리 못 한 알림」(`unprocessed_callback`) 행으로 남긴 뒤 2xx 로 받는다. 다시 받으면 결과가 달라질 수 있는 실패(설정 없음·DB 오류·외부 조회 실패 — 5xx `DomainError` 와 그 밖의 예외)는 5xx 로 돌려 재전송을 받는다. 스토어 결제 보류(`PURCHASE_PENDING`)도 결과가 달라질 실패라 409 그대로 돌려 재전송을 받는다(`DomainError.retryable`). 서명·토큰 검증은 X8 의 경로별 확인 의존성이 콜백 처리보다 먼저 하고, 통과하지 못한 알림은 행을 남기지 않고 4xx 로 돌려보낸다(포트원 401, 애플 400, 구글 RTDN 401). 포트원 웹훅은 처리가 끝난 시각(`payment_webhook.processed_at`)이 빈 수신만 재전송 때 다시 처리한다. chat-svc 가 부르는 내부 콜백(`/internal/chat-stream/turns/terminal`)은 이 규칙을 쓰지 않는다 — 상태 코드가 chat-svc 와의 계약이다.
+**외부 콜백.** 인증을 통과했고 다시 받아도 결과가 같은 실패(4xx `DomainError`)이면 그 알림을 「처리 못 한 알림」(`unprocessed_callback`) 행으로 남긴 뒤 2xx 로 받는다. 다시 받으면 결과가 달라질 수 있는 실패(설정 없음·DB 오류·외부 조회 실패 — 5xx `DomainError` 와 그 밖의 예외)는 5xx 로 돌려 재전송을 받는다. 스토어 결제 보류(`PURCHASE_PENDING`)도 결과가 달라질 실패라 409 그대로 돌려 재전송을 받는다(`DomainError.retryable`). 서명·토큰 검증은 X8 의 경로별 확인 의존성이 콜백 처리보다 먼저 하고, 통과하지 못한 알림은 행을 남기지 않고 4xx 로 돌려보낸다(포트원 401, 애플 400, 구글 RTDN 401). 포트원 웹훅은 처리가 끝난 시각(`payment_webhook.processed_at`)이 빈 수신만 재전송 때 다시 처리한다. chat-svc 가 부르는 내부 콜백(`/internal/chat-stream/turns/terminal`)은 이 규칙을 쓰지 않는다 — 상태 코드가 chat-svc 와의 계약이다. 오퍼월 포스트백(`/api/v1/offerwall/{provider}/postback`)은 영구 실패를 「처리 못 한 알림」 행으로 남기되 4xx 를 그대로 돌려준다 — 오퍼월은 성공 응답을 지급 완료로 읽어 회원에게 보여 주기 때문이다([Credit Commerce Domain](../domains/credit-commerce.md)).
 
 ## X11 — 설정값 읽기
 

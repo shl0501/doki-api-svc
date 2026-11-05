@@ -22,9 +22,13 @@ applies_to:
   - "app/services/credit/signup_bonus.py"
   - "app/services/credit/attendance.py"
   - "app/services/credit/chat_billing.py"
+  - "app/services/credit/offerwall.py"
+  - "app/api/routes/offerwall.py"
   - "app/api/routes/conversations.py"
   - "app/api/routes/conversation_stream.py"
 source_refs:
+  - kind: "raw"
+    path: "llmwiki/raw/2026-11-06-offerwall-postback.md"
   - kind: "raw"
     path: "llmwiki/raw/2026-11-04-monthly-subscriptions.md"
   - kind: "raw"
@@ -50,7 +54,7 @@ related_docs:
   - "../decisions/ADR-0031-store-in-app-purchase.md"
 verification: "corroborated"
 created_at: "2026-09-18"
-updated_at: "2026-11-04"
+updated_at: "2026-11-06"
 review_after: "2027-03-18"
 ---
 # Credit Commerce Domain
@@ -247,6 +251,27 @@ MY 탭 출석(2026-10-21, migration 147, `app/services/credit/attendance.py`). �
   아직이면 오늘로 이어질 직전 칸(끊겼거나 7일차를 마쳤으면 0). 같은 날 두 번째 POST 는 200
   `already=true, granted=0`. 게스트 `403 GUEST_NOT_ALLOWED`, 꺼짐 POST `403 ATTENDANCE_DISABLED`(GET 은
   `enabled=false`).
+
+## Offerwall Reward
+
+오퍼월(무료 충전소, 2026-11-06, migration 183, `app/services/credit/offerwall.py`). 외부 네트워크가 서버 간
+포스트백을 보내면 거래 하나에 한 번 무상 크레딧을 준다. 운영 안내는 `docs/offerwall.md`.
+
+- 공급자 설정은 `app_config.offerwall.providers`(비공개 JSON)이고 migration 183 은 `{}`(모두 꺼짐)로 넣는다.
+  서명 시크릿은 환경 설정 `OFFERWALL_SECRET_<키 대문자>` 다. 켜졌는데 시크릿이 없으면 503.
+- `GET|POST /api/v1/offerwall/{provider}/postback`: 회원 토큰 없음. 의존성 `verified_offerwall_postback` 이
+  꺼진·모르는 공급자 404, 허용 IP 밖 403(`allowed_ips` 가 비면 보지 않는다), 서명 틀림 403 을 먼저 거절하고
+  행을 남기지 않는다. 서명 공식은 잠정이다 — 네트워크 사양을 받으면 바꾼다.
+- 모르는 회원·게스트(`OFFERWALL_USER_UNKNOWN`), 보상 1 미만·`max_reward` 초과(`OFFERWALL_REWARD_OUT_OF_RANGE`)는
+  400 이고 「처리 못 한 알림」(`source` `offerwall`) 행이 남는다. 다른 콜백과 달리 2xx 로 받지 않는다 — 오퍼월은
+  성공 응답을 지급 완료로 읽는다.
+- `offerwall_reward` 의 `(provider, transaction_id)` 유일 제약과 원장 키 `offerwall:{provider}:{txn}` 이 두 번
+  지급을 막는다. 같은 거래의 재전송은 지급 없이 `dup_body`(200)다.
+- 출석·피드백처럼 **만료가 없는** 무상 크레딧이다. `transaction_type` `보너스`, `reference_type` `offerwall`,
+  `reference_id` 는 `offerwall_reward.id`.
+- 회원 식별자는 회원 번호다(추측할 수 없는 공개 식별자가 없다). `GET /api/v1/offerwall/providers`(회원 인증)는
+  켜졌고 `title`·`launch_url` 이 있는 공급자만 `{provider, title, url}` 로 내며 `launch_url` 의 `{user_key}` 를
+  회원 번호로 채운다. 게스트·설정 오류는 빈 목록이다.
 
 ## Overseas Free Access
 

@@ -53,6 +53,7 @@ from app.models.credit.billing_key import BillingKey
 from app.models.credit.payment import Payment
 from app.models.credit.payment_webhook import PaymentWebhook
 from app.models.credit.unprocessed_callback import UnprocessedCallback
+from app.models.credit.offerwall_reward import OfferwallReward
 from app.models.credit.user_credit import UserCredit
 from app.models.shorts.shorts import Shorts
 from app.models.shorts.shorts_like import ShortsLike
@@ -127,6 +128,7 @@ __all__ = [
     "Tag",
     "PaymentWebhook",
     "UnprocessedCallback",
+    "OfferwallReward",
     "UserCredit",
     "VideoChatting",
     "AppConfig",

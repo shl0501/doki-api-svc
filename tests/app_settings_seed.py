@@ -98,6 +98,8 @@ TEST_VALUES: dict[str, str] = {
     "promo.feedback.reward": "30",
     "promo.feedback.retry_days": "3",
     "promo.feedback.max_asks": "3",
+    # 마이그레이션 183 과 같은 값 — 공급자 없음(모두 꺼짐).
+    "offerwall.providers": "{}",
 }
 
 

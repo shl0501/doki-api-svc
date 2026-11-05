@@ -762,6 +762,26 @@ PAYMENT_BILLING_ALLOWED_COUNTRIES = AppSetting(
     description="빌링키(저장한 카드) 등록·결제를 여는 접속 국가(ISO 3166-1 alpha-2, 쉼표 구분). 빈 값이면 아무 데서도 열지 않는다",
 )
 
+def _offerwall_providers(raw: str) -> dict:
+    """공급자 키 → 포스트백 설정(JSON 객체). 검사는 `services.credit.offerwall.parse_providers`."""
+    from app.services.credit.offerwall import parse_providers
+
+    return parse_providers(raw)
+
+
+# ---- 오퍼월(무료 충전소) 포스트백(2026-11-06, 마이그레이션 183). `services.credit.offerwall`.
+# 서명 시크릿은 여기 두지 않는다 — 환경 설정 `OFFERWALL_SECRET_<키 대문자>`.
+OFFERWALL_PROVIDERS = AppSetting(
+    "offerwall.providers",
+    _offerwall_providers,
+    is_public=False,
+    description=(
+        '오퍼월 공급자별 포스트백 설정(JSON). {"<키>": {"enabled", "title", "launch_url", '
+        '"user_param", "txn_param", "reward_param", "sign_param", "sign_fields", "sign_algo", '
+        '"allowed_ips", "max_reward", "ok_body", "dup_body"}}. {} 이면 모두 꺼짐. docs/offerwall.md'
+    ),
+)
+
 ALL_SETTINGS: tuple[AppSetting, ...] = (
     SPECIAL_CLIP_PRICE,
     GUEST_CALL_LIMIT,
@@ -828,6 +848,7 @@ ALL_SETTINGS: tuple[AppSetting, ...] = (
     FEEDBACK_REWARD,
     FEEDBACK_RETRY_DAYS,
     FEEDBACK_MAX_ASKS,
+    OFFERWALL_PROVIDERS,
 )
 
 _rows: dict[str, str] = {}
