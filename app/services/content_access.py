@@ -42,6 +42,7 @@ from sqlalchemy import ColumnElement, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
 
+from app.errors import Forbidden
 from app.config import get_settings
 from app.models.character.character import Character
 from app.models.credit.product import Product, ProductShorts
@@ -85,14 +86,16 @@ _GATE_BY_CODE = {
 }
 
 
-class ContentAccessDenied(Exception):
-    def __init__(self, code: str, message: str) -> None:
-        super().__init__(message)
-        self.code = code
-        self.message = message
+class ContentAccessDenied(Forbidden):
+    """성인·지역 등급 판정이 거절했다. 응답은 403 `{code, message}` 이고, 자기 신고처럼
+    「다른 길로 가라」는 자리는 409 로 던진다."""
 
-    def __str__(self) -> str:
-        return self.message
+    detail_form = "object"
+
+    def __init__(self, code: str, message: str, *, status_code: int = 403) -> None:
+        self.code = code
+        self.status_code = status_code
+        super().__init__(message)
 
 
 async def region_blocks_adult(db: AsyncSession, region: ViewerRegion) -> bool:

@@ -11,7 +11,9 @@ from uuid import UUID
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
+from app.errors import UpstreamFailure
 from app.services.character import chat_svc_limits as limits
+from app.errors import ReasonedError
 from app.services.character import chat_svc
 from app.services.observability.request_context import (
     REQUEST_ID_HEADER,
@@ -30,8 +32,10 @@ Kind = Literal["FINALIZE", "CLOSE_WITHOUT_SETTLEMENT"]
 MAX_RESPONSE_BYTES = limits.MAX_RESPONSE_BYTES
 
 
-class LifecycleTransportError(Exception):
-    pass
+class LifecycleTransportError(ReasonedError, UpstreamFailure):
+    """chat-svc run 수명 주기(상태·명령·완료) 호출이 실패했다. 호출자가 잡아 다시 하거나 미룬다."""
+
+    code = "CHAT_LIFECYCLE_TRANSPORT_FAILED"
 
 
 class StrictBody(BaseModel):

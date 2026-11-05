@@ -2,7 +2,7 @@ from types import SimpleNamespace
 
 import jwt
 import pytest
-from fastapi import HTTPException
+from app.services.auth.errors import AuthFailed
 
 from app.config import Settings
 from app.services.auth import google_auth
@@ -111,7 +111,7 @@ async def test_verify_google_maps_wrong_audience_to_401_without_token_log(monkey
         lambda *_args, **_kwargs: (_ for _ in ()).throw(jwt.InvalidAudienceError()),
     )
 
-    with pytest.raises(HTTPException) as raised:
+    with pytest.raises(AuthFailed) as raised:
         await google_auth.verify_google_id_token(
             "failure-token-canary.failure-payload-canary.failure-signature-canary",
         )
@@ -143,7 +143,7 @@ async def test_verify_google_fails_closed_without_configured_audience(monkeypatc
     )
     monkeypatch.setattr(google_auth.jwt, "decode", fake_decode)
 
-    with pytest.raises(HTTPException) as raised:
+    with pytest.raises(AuthFailed) as raised:
         await google_auth.verify_google_id_token("token")
 
     assert raised.value.status_code == 401

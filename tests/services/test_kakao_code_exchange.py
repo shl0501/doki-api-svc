@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 
 import pytest
-from fastapi import HTTPException
+from app.services.auth.errors import AuthFailed
 
 from app.services.auth import kakao_auth
 
@@ -67,7 +67,7 @@ async def test_exchange_kakao_code_rejects_missing_rest_key(monkeypatch):
         ),
     )
 
-    with pytest.raises(HTTPException) as caught:
+    with pytest.raises(AuthFailed) as caught:
         await kakao_auth.exchange_kakao_authorization_code(
             "authorization-code",
             "https://dev.dokilabs.com/login",
@@ -123,7 +123,7 @@ async def test_exchange_kakao_code_exposes_only_safe_error_category(
     )
     monkeypatch.setattr(kakao_auth.httpx, "AsyncClient", lambda **_kwargs: Client())
 
-    with pytest.raises(HTTPException) as caught:
+    with pytest.raises(AuthFailed) as caught:
         await kakao_auth.exchange_kakao_authorization_code(
             "authorization-code",
             "https://dev.dokilabs.com/login",
@@ -155,7 +155,7 @@ async def test_verify_kakao_token_exposes_only_profile_failure_stage(monkeypatch
     )
     monkeypatch.setattr(kakao_auth.httpx, "AsyncClient", lambda **_kwargs: Client())
 
-    with pytest.raises(HTTPException) as caught:
+    with pytest.raises(AuthFailed) as caught:
         await kakao_auth.verify_kakao_access_token("issued-access-token")
 
     assert caught.value.status_code == 401

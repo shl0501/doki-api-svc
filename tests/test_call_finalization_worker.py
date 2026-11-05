@@ -2,6 +2,7 @@ import asyncio
 from datetime import datetime, timedelta, timezone
 
 import pytest
+from app.errors import DomainError
 import pytest_asyncio
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -89,7 +90,6 @@ async def test_sweep_deadline_drains_current_db_work_before_lease_recovery(db_se
 
 
 async def test_closed_reconciliation_fences_new_admission_and_late_binding(db_session_factory):
-    from fastapi import HTTPException
     from app.models.chatting.chatting_room import ChattingRoom
     from app.models.chatting.chat_stream_turn import ChatStreamTurn
     from app.services.chat_stream.ledger import ChatStreamLedger
@@ -108,12 +108,12 @@ async def test_closed_reconciliation_fences_new_admission_and_late_binding(db_se
         assert await f.begin_closed_reconciliation(db, claim=claim, now=datetime.now(timezone.utc), judged=True)
         await db.commit()
     async with db_session_factory() as db:
-        with pytest.raises(HTTPException):
+        with pytest.raises(DomainError):
             await ChatStreamLedger.admit(db, member_id=identity.member_id,
                 character_id=identity.character_id, chatting_room_id=room_id,
                 client_message_id="after-close", user_message="pending")
     async with db_session_factory() as db:
-        with pytest.raises(HTTPException):
+        with pytest.raises(DomainError):
             await f.bind_admitted_run(db, turn_id=turn_id, identity=identity)
     async with db_session_factory() as db:
         turn = await db.get(ChatStreamTurn, turn_id)
@@ -1384,7 +1384,6 @@ async def _due(factory, run_id):
 
 
 async def test_end_waiter_reports_confirmed_missing_run_as_closed(db_session_factory, monkeypatch):
-    from fastapi import HTTPException
     from app.models import Character, ChatRunFinalization
     from app.services.conversation import service
 
@@ -1409,7 +1408,7 @@ async def test_end_waiter_reports_confirmed_missing_run_as_closed(db_session_fac
     monkeypatch.setattr(chat_svc, "_run_body", missing)
     monkeypatch.setattr(chat_svc, "run_is_gone", gone)
     async with db_session_factory() as db:
-        with pytest.raises(HTTPException) as exc:
+        with pytest.raises(DomainError) as exc:
             async with asyncio.timeout(3):
                 await service.end_call(db, member_id=identity.member_id, call_id=call_id)
         assert exc.value.status_code == 409
@@ -1493,7 +1492,6 @@ async def test_confirmed_gone_run_retires_unjudged_after_repeated_404(
         assert row.state == "idle" and row.close_without_settlement
         assert row.last_error_code == "RUN_GONE" and row.settlement is None
         from app.models import CallFinalizationIntent, VideoChatting
-        from fastapi import HTTPException
 
         retired_call = await db.get(VideoChatting, call.id)
         intent = await db.get(CallFinalizationIntent, call.id)
@@ -1501,7 +1499,7 @@ async def test_confirmed_gone_run_retires_unjudged_after_repeated_404(
         assert retired_call.mission_cleared is None
         assert intent.run_id == identity.run_id and intent.completed_at is None
         assert (intent.end_requested_at is not None) == (request_kind == "explicit_end")
-        with pytest.raises(HTTPException) as exc:
+        with pytest.raises(DomainError) as exc:
             await service.end_call(db, member_id=identity.member_id, call_id=call.id)
         assert exc.value.status_code == 409
         assert exc.value.detail["code"] == "CALL_RUN_CLOSED"

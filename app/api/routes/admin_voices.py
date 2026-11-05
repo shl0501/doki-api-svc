@@ -12,12 +12,15 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel
 
 from app.api.routes.admin_payments import require_admin_token
 from app.config import get_settings
-from app.services.conversation_voice.voice_assets import VoiceDeliveryClient, VoiceUnavailable
+from app.services.conversation_voice.voice_assets import (
+    VoiceDeliveryClient,
+    VoiceServiceNotConfigured,
+)
 
 router = APIRouter(
     prefix="/api/v1/admin/voices",
@@ -75,15 +78,7 @@ def _item(voice: dict[str, object]) -> VoiceAdminItem:
 async def list_voices(request: Request) -> VoiceAdminList:
     client = _voice_client(request)
     if not client.configured:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail={"code": "VOICE_SERVICE_NOT_CONFIGURED"},
-        )
-    try:
-        voices = await client.list_voices()
-    except VoiceUnavailable as exc:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail={"code": "VOICE_SERVICE_UNAVAILABLE", "retryable": True},
-        ) from exc
+        raise VoiceServiceNotConfigured()
+    # 못 읽으면 `VoiceUnavailable` — 503 `{code: VOICE_SERVICE_UNAVAILABLE, retryable: true}`.
+    voices = await client.list_voices()
     return VoiceAdminList(voices=[_item(voice) for voice in voices if voice.get("id")])

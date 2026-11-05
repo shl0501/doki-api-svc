@@ -4,11 +4,12 @@ from datetime import UTC, datetime
 
 import hmac
 
-from fastapi import APIRouter, Header, HTTPException, Request, status
+from fastapi import APIRouter, Header, Request
 
 from app.api.routes.internal_chat_stream import require_internal_token
 from app.config import get_settings
 from app.db.session import engine
+from app.services.chat_stream.errors import InternalTokenRequired
 from app.services.common.capacity_metrics import capacity_snapshot
 from app.services.common import provider_capacity
 
@@ -22,10 +23,7 @@ def _require_ops_token(token: str | None) -> None:
         require_internal_token(token)
         return
     if token is None or not hmac.compare_digest(token.strip(), expected):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="internal token required",
-        )
+        raise InternalTokenRequired()
 
 
 @router.get('/internal/capacity', include_in_schema=False)

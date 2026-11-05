@@ -369,6 +369,42 @@ def normalize_public_frame(
     )
 
 
+async def read_identity_frame(
+    frames: AsyncIterator[ParsedSSEFrame], state: RelayContractState
+) -> NormalizedStreamFrame:
+    """응답 전에 스트림의 identity 프레임을 읽는다. 계약에 어긋나면 `UpstreamProtocolError`.
+
+    생성 턴은 `accepted` 가 그 프레임이다. 이미 준비된 오프닝(저작 첫 마디)은 생성
+    시도가 없어 `output_ready` 하나로 끝나고, 그 프레임이 identity 를 세운다 —
+    `normalize_public_frame` 이 오프닝에서만 그것을 허용하고 나머지는 거부한다.
+    `frames` 는 이어서 읽을 수 있게 그대로 둔다.
+    """
+    try:
+        async for frame in frames:
+            normalized = normalize_public_frame(frame, state)
+            if normalized.ignored:
+                continue
+            if normalized.event is None:
+                continue
+            if normalized.event == "accepted":
+                return normalized
+            if (
+                normalized.event == "output_ready"
+                and StreamOperationKind(state.operation_kind)
+                is StreamOperationKind.OPENING
+            ):
+                # 준비된 오프닝은 이 프레임이 곧 terminal 이다 — 중계의 본문 루프를 타지 않는다.
+                return normalized
+            raise UpstreamProtocolError(
+                "accepted must be the first business event"
+            )
+    except UpstreamProtocolError:
+        raise
+    except ValueError as exc:
+        raise UpstreamProtocolError("invalid initial SSE frame") from exc
+    raise UpstreamProtocolError("upstream ended before accepted")
+
+
 def _is_comment_frame(frame: ParsedSSEFrame) -> bool:
     if (
         frame.event is not None

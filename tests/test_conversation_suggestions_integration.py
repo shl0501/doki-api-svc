@@ -8,6 +8,7 @@ from app.api.routes import conversation_suggestions as routes
 from app.api.routes.conversation_stream import get_stream_member_id
 from app.db.session import get_db
 from app.services.character import chat_svc
+from app.services.observability.error_code import install_error_handlers
 from tests.test_conversation_suggestions_service import (
     _FakeRest, _generation_body, _internal_body, _ready_turn, _row_counts,
 )
@@ -22,6 +23,7 @@ async def test_public_route_binds_owned_turn_and_never_admits_a_conversation(db,
         chat_reply_suggestions_enabled=True, chat_reply_suggestions_max_active=32
     ))
     app = FastAPI()
+    install_error_handlers(app)
     app.include_router(routes.router)
     app.dependency_overrides[get_db] = lambda: db
     app.dependency_overrides[get_stream_member_id] = lambda: member.id

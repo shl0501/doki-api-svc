@@ -54,4 +54,10 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
     # sessions opened through db_work_session or the worker helper are where
     # occupancy actually happens, and that is where the budget applies.
     async with AsyncSessionLocal() as session:
-        yield session
+        try:
+            yield session
+        except BaseException:
+            # 라우트가 업무 예외를 그대로 올리면(전역 처리기가 응답으로 바꾼다, ADR-0035 X10)
+            # 열린 트랜잭션을 여기서 되돌린다. 라우트마다 `except: rollback` 을 두지 않는다.
+            await session.rollback()
+            raise

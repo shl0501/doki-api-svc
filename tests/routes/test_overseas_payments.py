@@ -377,9 +377,8 @@ async def test_enforce_adult_skips_identity_for_overseas_viewer(db, monkeypatch)
     from app.config import get_settings
 
     """빌링키 즉시 충전 등 `enforce_adult` 를 쓰는 모든 결제 — 해외는 본인인증을 묻지 않는다(2026-10-24)."""
-    from fastapi import HTTPException
-
     from app.api.routes.payments import enforce_adult
+    from app.services.identity.errors import IdentityVerificationRequired
     from app.services.viewer_region import set_viewer_region
 
     monkeypatch.setattr(get_settings(), "payment_adult_required", True, raising=False)
@@ -388,7 +387,7 @@ async def test_enforce_adult_skips_identity_for_overseas_viewer(db, monkeypatch)
     set_viewer_region(None)  # 헤더 없음 = 국내
     try:
         await enforce_adult(db, 1)
-    except HTTPException as exc:
+    except IdentityVerificationRequired as exc:
         assert exc.detail["code"] == "IDENTITY_VERIFICATION_REQUIRED"
     else:  # pragma: no cover
         raise AssertionError("국내는 본인인증을 요구해야 한다")

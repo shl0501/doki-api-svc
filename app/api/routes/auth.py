@@ -1,6 +1,6 @@
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.schemas.auth import (
@@ -15,8 +15,8 @@ from app.api.schemas.auth import (
 )
 from app.db.session import get_db
 from app.models.member.member import Member
+from app.services.auth.errors import AuthFailed
 from app.services.auth import (
-    AUTH_FAILED_MESSAGE,
     create_access_token,
     exchange_kakao_authorization_code,
     issue_session,
@@ -35,11 +35,7 @@ logger = logging.getLogger("dokilabs.auth")
 async def _login(db, *, social_type, claims) -> GoogleAuthResponse:
     sub = claims.get("sub")
     if not sub:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=AUTH_FAILED_MESSAGE,
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+        raise AuthFailed()
     member, is_new = await get_or_create_social_member(
         db,
         social_type=social_type,

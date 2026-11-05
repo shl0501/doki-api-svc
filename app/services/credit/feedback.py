@@ -28,6 +28,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.errors import Forbidden
 from app.models.member.member_feedback import MemberFeedback, MemberFeedbackPrompt
 from app.models.member.member_stage_settlement import MemberStageSettlement
 from app.services import app_settings
@@ -38,12 +39,18 @@ REFERENCE_TYPE = "member_feedback"
 COMMENT_MAX = 1000
 
 
-class FeedbackDisabled(Exception):
-    """스위치가 꺼졌거나 설정을 못 읽는다."""
+class FeedbackDisabled(Forbidden):
+    """스위치가 꺼졌거나 설정을 못 읽는다. 403 `{code}`."""
+
+    code = "FEEDBACK_DISABLED"
+    detail_form = "object"
 
 
-class FeedbackNotEligible(Exception):
-    """정산된 통화가 아직 두 번이 안 된다."""
+class FeedbackNotEligible(Forbidden):
+    """정산된 통화가 아직 두 번이 안 된다. 403 `{code}`."""
+
+    code = "FEEDBACK_NOT_ELIGIBLE"
+    detail_form = "object"
 
 
 @dataclass(frozen=True)

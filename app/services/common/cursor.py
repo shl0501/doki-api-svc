@@ -2,7 +2,14 @@ import base64
 import json
 from typing import Any
 
-from fastapi import HTTPException, status
+from app.errors import BadRequest
+
+
+class InvalidCursor(BadRequest):
+    """목록 cursor 를 읽을 수 없다. 400, 옛 detail 은 문장."""
+
+    code = "INVALID_CURSOR"
+    default_message = "cursor가 유효하지 않습니다."
 
 
 def encode_cursor(payload: dict[str, Any]) -> str:
@@ -16,7 +23,4 @@ def decode_cursor(cursor: str) -> dict[str, Any]:
         data = base64.urlsafe_b64decode(cursor.encode() + b"==")
         return json.loads(data)
     except Exception:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="cursor가 유효하지 않습니다.",
-        )
+        raise InvalidCursor()

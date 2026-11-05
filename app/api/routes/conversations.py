@@ -2,7 +2,7 @@ from dataclasses import asdict
 from datetime import datetime, timezone
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -36,9 +36,7 @@ from app.services.character.availability import call_allowed
 from app.services.character import media as media_service
 from app.services.character.chat_svc import free_chat_turn_count, resolve_call_start_voice
 from app.services.character.relationship import get_stage
-from app.services.character.voice_lookup import VoiceLanguageUnavailable
-from app.services.common.cursor import decode_cursor
-from app.services.credit import InsufficientCredit, get_balance
+from app.services.credit import get_balance
 from app.services.credit import call_billing
 from app.api.schemas.conversation import CallCreditOptions
 from app.services.conversation import (
@@ -47,26 +45,21 @@ from app.services.conversation import (
     list_messages,
     start_or_resume_call,
 )
+from app.services.conversation.errors import CallNotReady
 from app.services.conversation.service import (
     abandon_call,
+    decode_message_cursor,
     leave_call,
     photos_for_messages,
     read_call_detail,
 )
 from app.services.conversation.timeline import logical_time
-from app.services.conversation.call_aside import AsideRejected, react
+from app.services.conversation.call_aside import react
 from app.api.content_access import require_character
 from app.services.content_access import viewer_sees_adult
 
 router = APIRouter(prefix="/api/v1", tags=["conversations"])
 MAX_BIGINT = 2**63 - 1
-
-
-def _invalid_cursor() -> HTTPException:
-    return HTTPException(
-        status_code=status.HTTP_400_BAD_REQUEST,
-        detail="cursor가 유효하지 않습니다.",
-    )
 
 
 def _response_logical_time(message) -> datetime:
@@ -145,27 +138,9 @@ async def messages(
     member_id: int = Depends(get_required_member_id),
 ):
     await require_character(db, character_id=character_id, member_id=member_id)
-    cursor_occurred_at = None
-    cursor_id = None
-    if cursor:
-        cursor_payload = decode_cursor(cursor)
-        try:
-            raw_cursor_id = cursor_payload["id"]
-            if (
-                isinstance(raw_cursor_id, bool)
-                or not isinstance(raw_cursor_id, int)
-                or not 1 <= raw_cursor_id <= MAX_BIGINT
-            ):
-                raise ValueError("invalid cursor id")
-            cursor_id = raw_cursor_id
-            if "occurred_at" in cursor_payload:
-                cursor_occurred_at = datetime.fromisoformat(
-                    cursor_payload["occurred_at"]
-                )
-                if cursor_occurred_at.utcoffset() is None:
-                    raise ValueError("timezone-naive cursor")
-        except (KeyError, OverflowError, TypeError, ValueError):
-            raise _invalid_cursor() from None
+    cursor_id, cursor_occurred_at = (
+        decode_message_cursor(cursor) if cursor else (None, None)
+    )
     rows, next_cursor = await list_messages(
         db,
         member_id=member_id,
@@ -206,42 +181,34 @@ async def start(
     await require_character(db, character_id=character_id, member_id=member_id)
     # 앱만 막으면 우회된다. 준비 안 된 캐릭터는 여기서도 거절한다.
     if not await call_allowed(db, character_id):
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="아직 통화를 준비 중인 캐릭터입니다.",
-        )
+        raise CallNotReady()
     # 회원 언어로 통화할 수 없으면(Voice 나 대화 콘텐츠가 없으면) 통화를 열지 않는다(ADR-0025,
     # ADR-0023). 첫 턴이나 세션 열기에서 터지게 두지 않고 통화 행을 만들기 전에(이어하기 재진입도
     # 포함) 거절한다. chat-svc 에 위임하는 캐릭터만 voice-svc 를 쓴다.
+    # 언어가 없으면 `VoiceLanguageUnavailable`(409)이 그대로 올라간다.
     if await db.scalar(select(Character.chat_enabled).where(Character.id == character_id)):
-        try:
-            await resolve_call_start_voice(
-                db,
-                member_id=member_id,
-                character_id=character_id,
-                character_uid=await db.scalar(
-                    select(Character.character_uid).where(Character.id == character_id)
-                ),
-            )
-        except VoiceLanguageUnavailable as exc:
-            raise exc.http_error() from None
+        await resolve_call_start_voice(
+            db,
+            member_id=member_id,
+            character_id=character_id,
+            character_uid=await db.scalar(
+                select(Character.character_uid).where(Character.id == character_id)
+            ),
+        )
     started = await start_or_resume_call(
         db, member_id=member_id, character_id=character_id
     )
     call = started.call
     # 크레딧(2026-10-21). 새 통화의 스테이지 도전 값과 여자친구 통화의 첫 1분을 통화 행과 한
     # 트랜잭션에서 받는다 — 모자라면 롤백해 새 통화 행도 남기지 않는다. 이어하기는 도전 값을 다시
-    # 받지 않고, 여자친구 통화면 이용권만 확인한다.
-    try:
-        if started.created:
-            await call_billing.charge_call_start(db, call=call, member_id=member_id)
-        billing = await call_billing.ensure_minute_paid(
-            db, call_id=call.id, member_id=member_id,
-            accepted_credit_price=body.credit_consent_per_minute if body else None,
-        )
-    except InsufficientCredit as exc:
-        await db.rollback()
-        raise call_billing.insufficient_credit_error(exc) from exc
+    # 받지 않고, 여자친구 통화면 이용권만 확인한다. 모자라면 `InsufficientCredit`(402) — 요청 세션이
+    # 롤백한다.
+    if started.created:
+        await call_billing.charge_call_start(db, call=call, member_id=member_id)
+    billing = await call_billing.ensure_minute_paid(
+        db, call_id=call.id, member_id=member_id,
+        accepted_credit_price=body.credit_consent_per_minute if body else None,
+    )
     await db.commit()
     character_uid = await db.scalar(
         select(Character.character_uid).where(Character.id == character_id)
@@ -289,17 +256,10 @@ async def tick(
     아니거나 가격이 0 이면 `per_minute` 0·`billed_until` null 이다. 거절: 402 `INSUFFICIENT_CREDIT`
     (입력·응답을 막고 충전 유도), 404 `CALL_NOT_FOUND`, 409 `CALL_NOT_ACTIVE`.
     """
-    try:
-        billing = await call_billing.ensure_minute_paid(
-            db, call_id=call_id, member_id=member_id,
-            accepted_credit_price=body.credit_consent_per_minute if body else None,
-        )
-    except InsufficientCredit as exc:
-        await db.rollback()
-        raise call_billing.insufficient_credit_error(exc) from exc
-    except call_billing.CallBillingError as exc:
-        await db.rollback()
-        raise exc.http_error() from None
+    billing = await call_billing.ensure_minute_paid(
+        db, call_id=call_id, member_id=member_id,
+        accepted_credit_price=body.credit_consent_per_minute if body else None,
+    )
     balance, _paid, _free = await get_balance(db, member_id)
     await db.commit()
     if billing is None:
@@ -450,24 +410,19 @@ async def call_reaction(
     # 여자친구 통화면 한마디 전에도 이용권을 본다(턴과 같다). 모자라면 402.
     try:
         await call_billing.ensure_minute_paid(db, call_id=call_id, member_id=member_id)
-    except InsufficientCredit as exc:
-        await db.rollback()
-        raise call_billing.insufficient_credit_error(exc) from exc
     except call_billing.CallBillingError:
         # 통화가 없거나 끝났다 — 거절 코드는 아래 `react` 가 원래대로 낸다.
         await db.rollback()
     else:
         await db.commit()
-    try:
-        result = await react(
-            db,
-            member_id=member_id,
-            call_id=call_id,
-            observation=body.observation,
-            tts_client_id=body.tts_client_id,
-        )
-    except AsideRejected as exc:
-        raise HTTPException(status_code=exc.status_code, detail={"code": exc.code}) from None
+    # 거절은 `AsideRejected`(상태별 `{code}`)로 그대로 올라간다.
+    result = await react(
+        db,
+        member_id=member_id,
+        call_id=call_id,
+        observation=body.observation,
+        tts_client_id=body.tts_client_id,
+    )
     return CallReactionResponse(
         dialogue=result.dialogue,
         key=result.key,

@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_optional_member_id, get_required_member_id
@@ -27,7 +27,6 @@ from app.services.media.blur import blurred_thumb_urls
 from app.services.character.relationship import GIRLFRIEND_STAGE, get_stage
 from app.services.credit.commerce import member_shorts_entitlements, primary_shorts_offers
 from app.services.content_access import (
-    ContentAccessDenied,
     AUDIENCE_ADULT,
     AUDIENCE_ALL,
     app_hidden_media_ids,
@@ -36,7 +35,8 @@ from app.services.content_access import (
     viewer_lists_adult_items,
     viewer_sees_adult,
 )
-from app.api.content_access import access_denied, require_character
+from app.api.content_access import require_character
+from app.services.gallery.errors import GalleryNotFound
 from app.models.gallery.gallery import Gallery
 
 router = APIRouter(prefix="/api/v1", tags=["gallery"])
@@ -171,15 +171,12 @@ async def like(
         await require_character(
             db, character_id=gallery.character_id, member_id=member_id
         )
-        try:
-            await require_audience_access(
-                db, audience_rating=gallery.audience_rating, member_id=member_id
-            )
-        except ContentAccessDenied as exc:
-            raise access_denied(exc) from exc
+        await require_audience_access(
+            db, audience_rating=gallery.audience_rating, member_id=member_id
+        )
     count = await like_gallery(db, member_id=member_id, gallery_id=gallery_id)
     if count is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="갤러리를 찾을 수 없습니다.")
+        raise GalleryNotFound()
     await db.commit()
     return LikeResponse(liked=True, like_count=count)
 
@@ -195,14 +192,11 @@ async def unlike(
         await require_character(
             db, character_id=gallery.character_id, member_id=member_id
         )
-        try:
-            await require_audience_access(
-                db, audience_rating=gallery.audience_rating, member_id=member_id
-            )
-        except ContentAccessDenied as exc:
-            raise access_denied(exc) from exc
+        await require_audience_access(
+            db, audience_rating=gallery.audience_rating, member_id=member_id
+        )
     count = await unlike_gallery(db, member_id=member_id, gallery_id=gallery_id)
     if count is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="갤러리를 찾을 수 없습니다.")
+        raise GalleryNotFound()
     await db.commit()
     return LikeResponse(liked=False, like_count=count)

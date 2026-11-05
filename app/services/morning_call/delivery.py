@@ -5,7 +5,6 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
-from fastapi import HTTPException
 from sqlalchemy import delete, or_, select
 
 from app.models import Member, MemberDevice, OutboxEvent
@@ -16,7 +15,7 @@ from app.services.morning_call.device_alarms import SYNC_EVENT_TYPE, is_quiet
 from app.services.morning_call.missed import MISSED_EVENT_TYPE, prepare_missed
 from app.services.morning_call.notification_copy import notification_copy
 from app.services.morning_call.scheduler import EVENT_TYPE, token_hash
-from app.services.morning_call.service import actionable, require_eligible
+from app.services.morning_call.service import INELIGIBLE, actionable, require_eligible
 from app.services.morning_call.timing import database_now, utc
 from app.services.morning_call.transport import DeliveryResult
 from app.services.viewer import device_viewer
@@ -119,7 +118,7 @@ async def prepare(db, claim, settings):
             schedule.character_id,
             viewer=device_viewer(device.device_type, member),
         )
-    except HTTPException:
+    except INELIGIBLE:
         retire(row, "NOT_ELIGIBLE")
         return None
     # 실제 외부 작업 직전 짧은 준비 transaction에서 lease를 갱신한다.

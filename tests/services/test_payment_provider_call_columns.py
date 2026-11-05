@@ -18,6 +18,7 @@ from app.models.credit.payment import (
     Payment,
 )
 from app.models.member.member import Member
+from app.services.payment.errors import PaymentPrepareFailed
 from app.services.payment.portone.errors import PortOneApiError
 from app.services.payment.prepare import PaymentPrepareConflict, prepare_payment
 from app.services.payment.worker import PaymentWorker
@@ -92,7 +93,7 @@ async def test_failed_call_error_is_recorded(db_session_factory):
         error=PortOneApiError("INVALID_REQUEST", "bad amount", status_code=400),
     )
 
-    with pytest.raises(PortOneApiError):
+    with pytest.raises(PaymentPrepareFailed):
         await _prepare(db_session_factory, portone)
 
     row = await _order(db_session_factory)

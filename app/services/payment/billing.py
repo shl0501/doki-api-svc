@@ -60,6 +60,12 @@ from app.services.payment.orders import (
     get_order,
     get_package,
 )
+from app.services.payment.errors import (
+    CreditPackageNotFound,
+    OfferNotAvailable,
+    PaymentResultUnknown,
+    ReasonedError,
+)
 from app.services.payment.portone.client import PortOneClient
 from app.services.payment.portone.errors import (
     PortOneApiError,
@@ -70,8 +76,23 @@ from app.services.payment.portone.errors import (
 logger = logging.getLogger(__name__)
 
 
-class BillingKeyNotFound(PortOneError):
-    """그 회원의 살아 있는 빌링키가 아니다."""
+class BillingKeyNotFound(ReasonedError, PortOneError):
+    """그 회원의 살아 있는 빌링키가 아니다. 404, 옛 detail 은 문장. 원인은 `reason`."""
+
+    status_code = 404
+    code = "BILLING_KEY_NOT_FOUND"
+    default_message = "등록된 결제수단이 아닙니다."
+
+
+class BillingKeyRefused(BillingKeyNotFound):
+    """등록할 수 없는 빌링키다 — 우리 상점 것이 아니거나, 이미 삭제됐거나, 남의 것이다.
+
+    어느 쪽인지 알려 주지 않는다(남의 카드가 등록돼 있다는 사실도 정보다). 400.
+    """
+
+    status_code = 400
+    code = "BILLING_KEY_REFUSED"
+    default_message = "등록할 수 없는 결제수단입니다."
 
 
 async def list_billing_keys(db: AsyncSession, member_id: int) -> list[BillingKey]:
@@ -145,17 +166,37 @@ async def register_billing_key(
 
     포트원 조회 동안 같은 키를 다른 요청이 먼저 넣을 수 있다. 넣기는 `bid` 충돌을
     무시하고, 넣은 뒤 `bid` 로 다시 읽은 행을 같은 표로 판정한다.
+
+    거절은 모두 `BillingKeyRefused`(400) 하나다 — 포트원이 모른다고 한 키(4xx)도 같다.
     """
+    try:
+        return await _register_billing_key(
+            db, client, member_id=member_id, billing_key=billing_key
+        )
+    except (BillingKeyRefused, PortOneApiError) as exc:
+        logger.info("billing key registration refused member=%s reason=%s", member_id, exc)
+        if isinstance(exc, BillingKeyRefused):
+            raise
+        raise BillingKeyRefused(str(exc)) from exc
+
+
+async def _register_billing_key(
+    db: AsyncSession,
+    client: PortOneClient,
+    *,
+    member_id: int,
+    billing_key: str,
+) -> BillingKey:
     existing = await _billing_key_by_bid(db, billing_key)
     if existing is not None:
         if existing.member_id != member_id:
-            raise BillingKeyNotFound("다른 회원의 빌링키다")
+            raise BillingKeyRefused("다른 회원의 빌링키다")
         if existing.status == BILLING_KEY_ACTIVE:
             return existing
 
     payload = await client.get_billing_key_info(billing_key=billing_key)
     if payload.get("deletedAt"):
-        raise BillingKeyNotFound("이미 삭제된 빌링키다")
+        raise BillingKeyRefused("이미 삭제된 빌링키다")
     card_code, card_name, masked = _card_display(payload)
 
     if existing is not None:
@@ -182,7 +223,7 @@ async def register_billing_key(
 
     row = await _billing_key_by_bid(db, billing_key)
     if row is None or row.member_id != member_id or row.status != BILLING_KEY_ACTIVE:
-        raise BillingKeyNotFound("등록할 수 없는 빌링키다")
+        raise BillingKeyRefused("등록할 수 없는 빌링키다")
     logger.info("billing key registered member=%s id=%s", member_id, row.id)
     return row
 
@@ -218,18 +259,52 @@ async def expire_billing_key(
 
 
 class BillingChargeConflict(PortOneError):
-    """같은 멱등 키를 다른 결제에 썼거나, 같은 결제를 지금 다른 요청이 처리하고 있다."""
+    """같은 멱등 키를 다른 결제에 썼거나, 같은 결제를 지금 다른 요청이 처리하고 있다.
+    409, 옛 detail 은 문장."""
 
-
-class BillingChargeUnavailable(PortOneError):
-    """새 결제를 열 수 없는 상품이다(없거나 판매 중이 아님). `code` 는 응답 코드다."""
-
-    def __init__(self, message: str, *, code: str | None = None):
-        super().__init__(message)
-        self.code = code
+    status_code = 409
+    code = "BILLING_CHARGE_CONFLICT"
+    detail_form = "text"
 
 
 async def charge_with_billing_key(
+    db: AsyncSession,
+    client: PortOneClient,
+    settings: Settings,
+    *,
+    member_id: int,
+    billing_key_id: int,
+    credit_package_id: int,
+    idempotency_key: str,
+    customer_email: str | None = None,
+    now: datetime | None = None,
+) -> Payment:
+    """저장된 빌링키로 패키지를 결제하고 크레딧을 적립한다(`_charge_with_billing_key`).
+
+    결제를 건 뒤 결과를 정하지 못하면 `PaymentResultUnknown`(502)이다. 주문은
+    `APPROVING` 으로 남고, 같은 키 재요청이나 worker 가 임대가 끝난 뒤 조회로 정한다.
+    포트원 조회가 통신 실패든 4xx 든 그 뜻은 같다.
+    """
+    try:
+        return await _charge_with_billing_key(
+            db,
+            client,
+            settings,
+            member_id=member_id,
+            billing_key_id=billing_key_id,
+            credit_package_id=credit_package_id,
+            idempotency_key=idempotency_key,
+            customer_email=customer_email,
+            now=now,
+        )
+    except PortOneTransportError as exc:
+        raise PaymentResultUnknown(str(exc)) from exc
+    except PortOneApiError as exc:
+        logger.exception("portone billing charge 결과 조회가 거절됐다 — 주문은 APPROVING 으로 남는다")
+        raise PaymentResultUnknown(str(exc)) from exc
+
+
+async def _charge_with_billing_key(
     db: AsyncSession,
     client: PortOneClient,
     settings: Settings,
@@ -338,11 +413,9 @@ async def _open_charge(
     """
     package = await get_package(db, credit_package_id)
     if package is None:
-        raise BillingChargeUnavailable("크레딧 패키지를 찾을 수 없습니다.")
+        raise CreditPackageNotFound()
     if not await is_package_on_sale(db, package):
-        raise BillingChargeUnavailable(
-            "지금은 구매할 수 없는 상품입니다.", code="OFFER_NOT_AVAILABLE"
-        )
+        raise OfferNotAvailable()
     # 적립할 만료 설정을 못 읽으면 카드를 긁기 전에 거절한다(`CreditGrantUnavailable`).
     await read_purchase_expiry(db)
     key = await get_billing_key(db, member_id=member_id, billing_key_id=billing_key_id)
@@ -397,7 +470,7 @@ async def _pay(
             token=token,
             unreached={
                 "result_code": exc.error_type[:50],
-                "result_msg": exc.message[:255],
+                "result_msg": exc.provider_message[:255],
                 **result_values(exc.payload or {}),
             },
         )

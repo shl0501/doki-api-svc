@@ -148,23 +148,19 @@ async def test_reference_cap_preserves_existing_work_and_releases_stream_slot(
             assert capacity.active == 0
             if existing == "pending":
                 assert response.status_code == 429
-                assert response.json() == {
-                    "detail": {
+                assert response.json()["detail"] == {
                         "code": "GENERATION_CAPACITY_EXCEEDED",
                         "retryable": True,
                     }
-                }
                 assert response.headers["x-chat-turn-id"] == "candidate-turn"
                 assert len(requests) == 1
                 assert json.loads(requests[0].content)["clientMessageId"] == client_id
             else:
                 assert response.status_code == 503
-                assert response.json() == {
-                    "detail": {
+                assert response.json()["detail"] == {
                         "code": "CHAT_STREAM_CAPACITY_EXCEEDED",
                         "retryable": True,
                     }
-                }
                 assert "x-chat-turn-id" not in response.headers
                 assert not requests
             assert response.headers["retry-after"] == "1"
@@ -251,9 +247,7 @@ async def test_closed_unbound_receipt_is_not_reclaimed_or_dispatched(
                 else {},
             )
             assert response.status_code == 409
-            assert response.json() == {
-                "detail": {"code": "CALL_FINALIZATION_IN_PROGRESS"}
-            }
+            assert response.json()["detail"] == {"code": "CALL_FINALIZATION_IN_PROGRESS"}
             assert not requests and capacity.active == 0
             async with maker() as db:
                 rows = list(await db.scalars(select(ChatStreamTurn)))

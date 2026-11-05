@@ -1,6 +1,8 @@
 # Ported from character-chat-poc src/character_chat_poc/ports/llm.py (2026-07-15) — stream 필드 제거 외 계약 유지.
 from dataclasses import dataclass
 from typing import Any, Literal
+from app.errors import UpstreamFailure
+
 
 ChatRole = Literal["system", "user", "assistant"]
 
@@ -29,6 +31,18 @@ class ChatCompletion:
     usage: dict[str, Any] | None = None
 
 
-class LLMError(RuntimeError):
-    """포트 레벨 LLM 실패 베이스 — 어댑터 에러는 이를 상속한다."""
+class LLMError(UpstreamFailure, RuntimeError):
+    """포트 레벨 LLM 실패 베이스 — 어댑터 에러는 이를 상속한다. HTTP 에 닿으면 502."""
+
+    code = "LLM_FAILED"
+    default_message = "모델 호출에 실패했습니다."
+
+    def __init__(self, message: str | None = None, **kwargs) -> None:
+        super().__init__(**kwargs)
+        if message is not None:
+            # 공급자 원문은 로그(`str(exc)`)에만 둔다. 응답 문장은 `default_message` 다.
+            self.args = (message,)
+
+    def __str__(self) -> str:
+        return str(self.args[0]) if self.args else self.message
 

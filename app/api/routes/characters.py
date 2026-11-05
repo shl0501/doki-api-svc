@@ -3,7 +3,7 @@ import random
 
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Header, Query
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.api.deps import (
@@ -80,7 +80,6 @@ from app.services.observability import events
 _decision = logging.getLogger("dokilabs.ai")
 from app.services.common.cursor import decode_cursor
 from app.services.content_access import (
-    ContentAccessDenied,
     app_hidden_special_action_media_ids,
     audience_lock_reason,
     require_audience_access,
@@ -89,10 +88,9 @@ from app.services.content_access import (
     adult_lock_reason,
     viewer_lists_adult_items,
 )
-from app.services.credit.ledger import InsufficientCredit
-from app.services.credit.photo_unlock import PhotoUnlockError, unlock_photo
+from app.services.credit.photo_unlock import unlock_photo
 from app.services.character.action_category import resolve_action_category
-from app.services.web_free import WebDailyLimitError, special_clip_is_free
+from app.services.web_free import special_clip_is_free
 from app.services.credit.special_clip import (
     SpecialClipCommerceError,
     get_special_clip_asset,
@@ -102,7 +100,7 @@ from app.services.credit.special_clip import (
     special_clip_price,
     special_clip_storage_key,
 )
-from app.api.content_access import access_denied
+from app.services.character.errors import CharacterNotFound, GirlfriendRequired
 
 router = APIRouter(prefix="/api/v1", tags=["characters"])
 
@@ -246,10 +244,7 @@ async def character_stages(
 ):
     character = await require_character(db, character_id=character_id, member_id=member_id)
     if not character.is_active and not await client_lists_all_characters(db):
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="캐릭터를 찾을 수 없습니다.",
-        )
+        raise CharacterNotFound()
     rows = await stage_catalog_service.list_stages(db, character_id)
     return CharacterChaptersResponse(
         character_id=character_id,
@@ -386,10 +381,7 @@ async def get_character(
     content_locale = await resolve_content_locale(db, locale, member_id)
     result = await get_character_profile(db, character_id, member_id, locale=content_locale)
     if result is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="캐릭터를 찾을 수 없습니다.",
-        )
+        raise CharacterNotFound()
     stage = await get_stage(db, member_id=member_id, character_id=character_id)
     affinity = await get_affinity_gauge(
         db, member_id=member_id, character_id=character_id
@@ -515,44 +507,19 @@ async def unlock_chat_photo(
     `DAILY_FREE_UNLOCK_LIMIT_REACHED`(`kind: "photo"`)다(`services.web_free`).
     """
     await require_character(db, character_id=character_id, member_id=member_id)
-    try:
-        result = await unlock_photo(
-            db,
-            member_id=member_id,
-            photo_id=photo_id,
-            character_id=character_id,
-            idempotency_key=idempotency_key,
-            expected_credit_price=payload.expected_credit_price,
-        )
-        photo = await photo_service.get_photo(db, photo_id)
-        url = await photo_service.photo_url(db, photo)
-        await db.commit()
-    except InsufficientCredit as exc:
-        await db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_402_PAYMENT_REQUIRED,
-            detail={
-                "code": "INSUFFICIENT_CREDIT",
-                "message": "크레딧이 부족합니다.",
-                "required": exc.required,
-                "available": exc.available,
-            },
-        ) from exc
-    except WebDailyLimitError as exc:
-        # 웹 무료 해금의 하루 상한(429) 또는 상한 설정 누락(503).
-        await db.rollback()
-        raise exc.http_error() from exc
-    except PhotoUnlockError as exc:
-        await db.rollback()
-        status_code = (
-            status.HTTP_404_NOT_FOUND
-            if exc.code == "PHOTO_NOT_FOUND"
-            else status.HTTP_409_CONFLICT
-        )
-        raise HTTPException(
-            status_code=status_code,
-            detail={"code": exc.code, "message": exc.message, **exc.context},
-        ) from exc
+    # 잔액 부족(402)·웹 하루 상한(429·503)·사진 없음(404)·가격 어긋남(409)은 서비스 예외가
+    # 정하고 전역 처리기가 응답으로 바꾼다. 롤백은 get_db 가 한다.
+    result = await unlock_photo(
+        db,
+        member_id=member_id,
+        photo_id=photo_id,
+        character_id=character_id,
+        idempotency_key=idempotency_key,
+        expected_credit_price=payload.expected_credit_price,
+    )
+    photo = await photo_service.get_photo(db, photo_id)
+    url = await photo_service.photo_url(db, photo)
+    await db.commit()
 
     wallet = result.wallet
     return {
@@ -959,62 +926,31 @@ async def purchase_special_action_clip(
     await require_character(db, character_id=character_id, member_id=member_id)
     # 여자친구 전에는 특별행동을 하나도 열지 않는다(목록의 `girlfriend_required` 와 같은 판정).
     if await get_stage(db, member_id=member_id, character_id=character_id) < GIRLFRIEND_STAGE:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN, detail={"code": "GIRLFRIEND_REQUIRED"}
+        raise GirlfriendRequired()
+    asset = await get_special_clip_asset(
+        db, character_id=character_id, asset_ref=asset_ref
+    )
+    if asset is None:
+        raise SpecialClipCommerceError(
+            "SPECIAL_CLIP_NOT_FOUND", "특별행동 영상을 찾을 수 없습니다."
         )
-    try:
-        asset = await get_special_clip_asset(
-            db, character_id=character_id, asset_ref=asset_ref
+    await require_audience_access(
+        db, audience_rating=asset.audience_rating, member_id=member_id
+    )
+    result = await purchase_special_clip(
+        db,
+        member_id=member_id,
+        character_id=character_id,
+        asset_ref=asset_ref,
+        idempotency_key=idempotency_key,
+        expected_credit_price=payload.expected_credit_price,
+    )
+    storage_key = await special_clip_storage_key(db, asset=result.asset)
+    if storage_key is None:
+        raise SpecialClipCommerceError(
+            "SPECIAL_CLIP_NOT_FOUND", "특별행동 영상 파일을 찾을 수 없습니다."
         )
-        if asset is None:
-            raise SpecialClipCommerceError(
-                "SPECIAL_CLIP_NOT_FOUND", "특별행동 영상을 찾을 수 없습니다."
-            )
-        await require_audience_access(
-            db, audience_rating=asset.audience_rating, member_id=member_id
-        )
-        result = await purchase_special_clip(
-            db,
-            member_id=member_id,
-            character_id=character_id,
-            asset_ref=asset_ref,
-            idempotency_key=idempotency_key,
-            expected_credit_price=payload.expected_credit_price,
-        )
-        storage_key = await special_clip_storage_key(db, asset=result.asset)
-        if storage_key is None:
-            raise SpecialClipCommerceError(
-                "SPECIAL_CLIP_NOT_FOUND", "특별행동 영상 파일을 찾을 수 없습니다."
-            )
-        await db.commit()
-    except ContentAccessDenied as exc:
-        await db.rollback()
-        raise access_denied(exc) from exc
-    except InsufficientCredit as exc:
-        await db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_402_PAYMENT_REQUIRED,
-            detail={
-                "code": "INSUFFICIENT_CREDIT",
-                "message": "크레딧이 부족합니다.",
-                "required": exc.required,
-                "available": exc.available,
-            },
-        ) from exc
-    except WebDailyLimitError as exc:
-        await db.rollback()
-        raise exc.http_error() from exc
-    except SpecialClipCommerceError as exc:
-        await db.rollback()
-        status_code = (
-            status.HTTP_404_NOT_FOUND
-            if exc.code == "SPECIAL_CLIP_NOT_FOUND"
-            else status.HTTP_409_CONFLICT
-        )
-        raise HTTPException(
-            status_code=status_code,
-            detail={"code": exc.code, "message": exc.message, **exc.context},
-        ) from exc
+    await db.commit()
 
     entitlement = result.entitlement
     wallet = result.wallet

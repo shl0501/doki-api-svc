@@ -440,7 +440,10 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     # 빌링키 등록·결제를 여는 나라 정책(2026-10-28 결정)이 head 를 이어 받는다.
     billing_countries = _migration("181_billing_allowed_countries.py")
     assert billing_countries["down_revision"] == subscription_copy["revision"]
-    assert _heads() == [billing_countries["revision"]]
+    # 외부 콜백의 「처리 못 한 알림」 표·포트원 처리 끝 시각(ADR-0035 X10)이 head 를 이어 받는다.
+    unprocessed = _migration("182_unprocessed_callback.py")
+    assert unprocessed["down_revision"] == billing_countries["revision"]
+    assert _heads() == [unprocessed["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

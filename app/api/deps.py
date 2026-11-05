@@ -1,4 +1,4 @@
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -7,24 +7,15 @@ from app.config import get_settings
 from app.db.session import get_db
 from app.models.member.member import Member
 from app.services.auth import decode_access_token
+from app.services.auth.errors import AuthFailed, LoginRequired, MemberGone
 
 security = HTTPBearer(auto_error=False)
-
-MISSING_MEMBER_MESSAGE = "회원 정보를 찾을 수 없습니다. 다시 로그인해 주세요."
-
-
-def unauthorized(detail: str) -> HTTPException:
-    return HTTPException(
-        status_code=status.HTTP_401_UNAUTHORIZED,
-        detail=detail,
-        headers={"WWW-Authenticate": "Bearer"},
-    )
 
 
 def decode_member_id(credentials: HTTPAuthorizationCredentials | None) -> int:
     """Bearer 토큰에서 회원 id 를 꺼낸다. 없거나 깨졌으면 401."""
     if credentials is None:
-        raise unauthorized("로그인이 필요합니다.")
+        raise LoginRequired()
     payload = decode_access_token(credentials.credentials)
     return int(payload["sub"])
 
@@ -46,7 +37,7 @@ async def get_optional_member_id(
     # 강등한다. (공개 목록 엔드포인트를 stale 토큰 보유 클라이언트도 익명으로 열람 가능)
     try:
         member_id = decode_member_id(credentials)
-    except HTTPException:
+    except AuthFailed:
         return None
     if not await member_exists(db, member_id):
         return None
@@ -64,7 +55,7 @@ async def get_required_member_id(
     """
     member_id = decode_member_id(credentials)
     if not await member_exists(db, member_id):
-        raise unauthorized(MISSING_MEMBER_MESSAGE)
+        raise MemberGone()
     return member_id
 
 
@@ -82,7 +73,7 @@ async def get_member_id_allow_dev(
     if member_id is not None:
         return member_id
     if not get_settings().debug:
-        raise unauthorized("로그인이 필요합니다.")
+        raise LoginRequired()
     member = await db.scalar(select(Member).where(Member.email == DEV_MEMBER_EMAIL))
     if member is None:
         member = Member(nickname="dev-tester", status="active", email=DEV_MEMBER_EMAIL)

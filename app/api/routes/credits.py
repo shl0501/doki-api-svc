@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_required_member_id
@@ -24,6 +24,7 @@ from app.services.credit import (
     settle_expired_credits,
 )
 from app.services.credit import attendance, feedback, get_balance
+from app.services.credit.errors import GuestNotAllowed, OfferNotFound
 from app.services.credit.offers import is_known_offer, is_offer_open
 from app.services.member import guest_limits
 from app.services.pricing import viewer_pays_nothing
@@ -61,9 +62,7 @@ async def credits_balance(
 async def _require_member(db: AsyncSession, member_id: int) -> None:
     """출석은 가입한 회원만. 게스트는 403 `GUEST_NOT_ALLOWED`."""
     if await guest_limits.is_guest(db, member_id):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN, detail={"code": "GUEST_NOT_ALLOWED"}
-        )
+        raise GuestNotAllowed()
 
 
 @router.get("/members/me/attendance", response_model=AttendanceStatusResponse)
@@ -94,13 +93,7 @@ async def attendance_check_in(
     """오늘 출석하고 그날 칸의 무상 크레딧(만료 없음)을 받는다. 같은 날 두 번째는 200·already=true.
     꺼져 있으면 403 `ATTENDANCE_DISABLED`, 게스트는 403 `GUEST_NOT_ALLOWED`."""
     await _require_member(db, member_id)
-    try:
-        result = await attendance.check_in(db, member_id=member_id)
-    except attendance.AttendanceDisabled:
-        await db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN, detail={"code": "ATTENDANCE_DISABLED"}
-        ) from None
+    result = await attendance.check_in(db, member_id=member_id)
     balance, _paid, _free = await get_balance(db, member_id)
     await db.commit()
     return AttendanceCheckInResponse(
@@ -202,7 +195,7 @@ async def offer_packages(
     스위치를 끈 것과 상품을 다 내린 것을 구분할 필요가 없다.
     """
     if not is_known_offer(offer_code):
-        raise HTTPException(status_code=404, detail="특가를 찾을 수 없습니다.")
+        raise OfferNotFound()
     pricing = await regional_pricing(db, viewer_country(request, settings))
     free_access = await viewer_pays_nothing(db)
     if not await is_offer_open(db, offer_code):
@@ -284,25 +277,14 @@ async def feedback_submit(
     게스트는 403 `GUEST_NOT_ALLOWED`.
     스토어 리뷰와 무관하다 — 스토어 리뷰 보상은 정책 위반(`services.credit.feedback`)."""
     await _require_member(db, member_id)
-    try:
-        result = await feedback.submit(
-            db,
-            member_id=member_id,
-            rating=body.rating,
-            comment=body.comment,
-            platform=body.platform,
-            locale=body.locale,
-        )
-    except feedback.FeedbackDisabled:
-        await db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN, detail={"code": "FEEDBACK_DISABLED"}
-        ) from None
-    except feedback.FeedbackNotEligible:
-        await db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN, detail={"code": "FEEDBACK_NOT_ELIGIBLE"}
-        ) from None
+    result = await feedback.submit(
+        db,
+        member_id=member_id,
+        rating=body.rating,
+        comment=body.comment,
+        platform=body.platform,
+        locale=body.locale,
+    )
     balance, _paid, _free = await get_balance(db, member_id)
     await db.commit()
     return FeedbackSubmitResponse(

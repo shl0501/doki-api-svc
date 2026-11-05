@@ -2,7 +2,7 @@
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from fastapi import HTTPException
+from app.errors import DomainError
 from sqlalchemy import func, select
 
 from app.config import get_settings
@@ -130,13 +130,13 @@ async def test_subscription_expiry_and_revocation_never_silently_charge(db):
     row.valid_until = NOW + timedelta(seconds=20)
     first = await call_billing.ensure_minute_paid(db, call_id=call.id, member_id=1, now=NOW)
     assert first.billed_until == call_allowance.aware(row.valid_until)
-    with pytest.raises(HTTPException) as exc:
+    with pytest.raises(DomainError) as exc:
         await call_billing.ensure_minute_paid(db, call_id=call.id, member_id=1, now=row.valid_until)
     assert exc.value.detail["code"] == "CALL_CREDIT_CONSENT_REQUIRED"
     # 아직 예약 시간이 남아 있어도 구독이 회수되면 다음 턴을 공짜로 통과시키지 않는다.
     row.valid_until = NOW + timedelta(days=1)
     row.revoked_at = NOW + timedelta(seconds=1)
-    with pytest.raises(HTTPException) as exc:
+    with pytest.raises(DomainError) as exc:
         await call_billing.ensure_minute_paid(db, call_id=call.id, member_id=1, now=NOW + timedelta(seconds=2))
     assert exc.value.detail["code"] == "CALL_CREDIT_CONSENT_REQUIRED"
     assert await _balance(db) == 100
@@ -151,7 +151,7 @@ async def test_different_calls_share_quota_and_renewal_does_not_reset_day(db):
     row = await db.get(MemberCallAllowance, 1)
     row.period_reference = 'verified-renewal-2'
     await db.flush()
-    with pytest.raises(HTTPException) as exc:
+    with pytest.raises(DomainError) as exc:
         await call_billing.ensure_minute_paid(db, call_id=other.id, member_id=1, now=NOW)
     assert exc.value.detail["code"] == "CALL_CREDIT_CONSENT_REQUIRED"
     assert await _balance(db) == 100
@@ -173,7 +173,7 @@ async def test_turn_guard_cannot_bypass_credit_consent(client, db):
     await _subscribe(db, seconds=60)
     call_id = (await _start(client)).json()["call_id"]
     await _expire(db, call_id)
-    with pytest.raises(HTTPException) as exc:
+    with pytest.raises(DomainError) as exc:
         await call_billing.guard_call_turn(db, member_id=1, character_id=1)
     assert exc.value.detail["code"] == "CALL_CREDIT_CONSENT_REQUIRED"
     assert await _balance(db) == 100

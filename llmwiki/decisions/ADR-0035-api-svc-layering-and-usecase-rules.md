@@ -25,6 +25,8 @@ source_refs:
     path: "tests/migrations/test_expand_contract.py"
   - kind: "test"
     path: "tests/test_route_guard_contract.py"
+  - kind: "test"
+    path: "tests/test_error_boundary_rules.py"
 related_docs:
   - "ADR-0006-pragmatic-layered.md"
   - "ADR-0005-opaque-cursor.md"
@@ -85,9 +87,11 @@ api-svc 구조 점검(기능 27 × 축 18)은 같은 일을 기능마다 다른 
 
 ## X10 — 에러 → HTTP 응답
 
-`DomainError` 와 전역 처리기 한 곳이다. 401 의 `WWW-Authenticate` 헤더도 처리기가 붙인다. 앱이 문자열로 읽는 곳은 앱과 같이 `code` 로 바꾼다.
+업무 예외는 모두 `app.errors.DomainError` 하위다(`status_code`·`code`). HTTP 응답으로 바꾸는 곳은 전역 처리기 한 곳(`app.services.observability.error_code.install_error_handlers`, `main.py`·`web_main.py` 가 등록)이다. 라우트는 except 로 예외를 HTTP 로 바꾸지 않는다. 401 의 `WWW-Authenticate` 헤더도 처리기가 붙인다.
 
-**외부 콜백.** 인증을 통과했고 다시 받아도 결과가 같은 실패이면 그 알림을 「처리 못 한 알림」 행으로 남긴 뒤 2xx 로 받는다. 다시 받으면 결과가 달라질 수 있는 실패(설정 없음·DB 오류·외부 조회 실패)는 5xx 로 돌려 재전송을 받는다.
+응답 본문은 `{"code", "message", <추가 칸>, "detail"}` 이다. `detail` 은 옛 앱이 읽던 값(문장 또는 `{code, ...}` 사전)을 그대로 싣는다. 앱이 문자열로 읽는 곳은 앱과 같이 `code` 로 바꾸고, 앱이 모두 옮긴 뒤 축소 단계에서 `detail` 을 지운다.
+
+**외부 콜백.** 인증을 통과했고 다시 받아도 결과가 같은 실패(4xx `DomainError`)이면 그 알림을 「처리 못 한 알림」(`unprocessed_callback`) 행으로 남긴 뒤 2xx 로 받는다. 다시 받으면 결과가 달라질 수 있는 실패(설정 없음·DB 오류·외부 조회 실패 — 5xx `DomainError` 와 그 밖의 예외)는 5xx 로 돌려 재전송을 받는다. 스토어 결제 보류(`PURCHASE_PENDING`)도 결과가 달라질 실패라 409 그대로 돌려 재전송을 받는다(`DomainError.retryable`). 서명·토큰 검증은 X8 의 경로별 확인 의존성이 콜백 처리보다 먼저 하고, 통과하지 못한 알림은 행을 남기지 않고 4xx 로 돌려보낸다(포트원 401, 애플 400, 구글 RTDN 401). 포트원 웹훅은 처리가 끝난 시각(`payment_webhook.processed_at`)이 빈 수신만 재전송 때 다시 처리한다. chat-svc 가 부르는 내부 콜백(`/internal/chat-stream/turns/terminal`)은 이 규칙을 쓰지 않는다 — 상태 코드가 chat-svc 와의 계약이다.
 
 ## X11 — 설정값 읽기
 
@@ -146,3 +150,4 @@ api-svc 구조 점검(기능 27 × 축 18)은 같은 일을 기능마다 다른 
 
 - 이 문서는 아직 검사로 뒷받침되지 않는다. 축 PR 마다 그 축의 검사를 넣고 이 절에 적는다.
 - 확장·축소: `tests/migrations/test_expand_contract.py`.
+- X10: `tests/test_error_boundary_rules.py`(처리기 밖 `HTTPException` 0, `DomainError` 하위가 아닌 업무 예외 뿌리 0, 라우트 except → HTTP 변환 0), `tests/test_domain_error_handler.py`(응답 꼴·401 헤더), 콜백 규칙은 `tests/routes/test_payments_api.py`(포트원)·`tests/routes/test_payments_iap_api.py`(애플)·`tests/services/test_google_subscriptions.py`(RTDN).

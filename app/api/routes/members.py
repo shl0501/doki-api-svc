@@ -1,10 +1,9 @@
 from datetime import date
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_required_member_id
-from app.api.content_access import access_denied
 from app.api.schemas.member import (
     AdultSelfDeclarationRequest,
     AdultSelfDeclarationResponse,
@@ -16,14 +15,10 @@ from app.api.schemas.member import (
 )
 from app.db.session import get_db
 from app.services.member import delete_me, get_me
-from app.services.content_access import (
-    ADULT_REQUIRED,
-    REGION_RESTRICTED,
-    ContentAccessDenied,
-    adult_gate,
-)
+from app.services.content_access import adult_gate
 from app.services.member.adult_self_declaration import declare_adult
 from app.services.member.age import is_old_enough_to_sign_up
+from app.services.member.errors import BirthDateInvalid, MemberNotFound, SignupAgeTooYoung
 from app.services.member.preferences import account_locale_for_member, update_content_locale
 from app.services.member.profile import update_preferred_locale, update_profile
 
@@ -37,7 +32,7 @@ async def read_me(
 ):
     result = await get_me(db, member_id)
     if result is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="회원을 찾을 수 없습니다.")
+        raise MemberNotFound()
     locale = account_locale_for_member(result.member)
     return MeResponse(
         content_locale=locale.content_locale,
@@ -63,15 +58,9 @@ async def update_my_profile(
     만 16세 미만은 가입할 수 없다. 동의 화면 체크에 더해 생년월일로도 거른다.
     """
     if not is_old_enough_to_sign_up(body.birth_date, date.today()):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="만 16세 이상만 이용할 수 있습니다.",
-        )
+        raise SignupAgeTooYoung()
     if body.birth_date.year < 1900:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="생년월일을 확인해 주세요.",
-        )
+        raise BirthDateInvalid()
 
     member = await update_profile(
         db,
@@ -81,7 +70,7 @@ async def update_my_profile(
         gender=body.gender,
     )
     if member is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="회원을 찾을 수 없습니다.")
+        raise MemberNotFound()
 
     result = await get_me(db, member_id)
     locale = account_locale_for_member(member)
@@ -108,7 +97,7 @@ async def update_my_preferences(
     if isinstance(body, ContentPreferencesUpdateRequest):
         member = await update_content_locale(db, member_id, content_locale=body.content_locale)
         if member is None:
-            raise HTTPException(status_code=404, detail="회원을 찾을 수 없습니다.")
+            raise MemberNotFound()
         return ContentPreferencesUpdateRequest(content_locale=account_locale_for_member(member).content_locale)
     member = await update_preferred_locale(
         db,
@@ -116,7 +105,7 @@ async def update_my_preferences(
         preferred_locale=body.preferred_locale,
     )
     if member is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="회원을 찾을 수 없습니다.")
+        raise MemberNotFound()
     return PreferencesResponse(preferred_locale=account_locale_for_member(member).preferred_locale)
 
 
@@ -136,15 +125,9 @@ async def adult_self_declaration(
     """
     if not body.is_adult:
         return AdultSelfDeclarationResponse(adult_gate=await adult_gate(db, member_id))
-    try:
-        member = await declare_adult(db, member_id)
-    except ContentAccessDenied as exc:
-        error = access_denied(exc)
-        if exc.code not in (REGION_RESTRICTED, ADULT_REQUIRED):
-            error.status_code = status.HTTP_409_CONFLICT
-        raise error from exc
+    member = await declare_adult(db, member_id)
     if member is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="회원을 찾을 수 없습니다.")
+        raise MemberNotFound()
     response = AdultSelfDeclarationResponse(
         adult_gate=await adult_gate(db, member_id),
         self_declared_at=member.adult_self_declared_at,
@@ -162,4 +145,4 @@ async def delete_my_account(
     """회원 탈퇴. 연관 데이터(대화 이력·크레딧·좋아요 등)가 함께 삭제된다."""
     deleted = await delete_me(db, member_id)
     if not deleted:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="회원을 찾을 수 없습니다.")
+        raise MemberNotFound()

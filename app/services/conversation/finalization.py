@@ -14,12 +14,10 @@ import re
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from fastapi import HTTPException
 from sqlalchemy import and_, func, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.services.common import worker_timing as timing
-from app.services.common.retry_after import RETRY_AFTER_SECONDS
 from app.models.chatting.call_finalization_intent import (
     CallFinalizationIntent as Intent,
 )
@@ -29,6 +27,8 @@ from app.models.chatting.chatting_history import ChattingHistory
 from app.models.chatting.chatting_room import ChattingRoom
 from app.models.chatting.video_chatting import VideoChatting, VideoChattingStatus
 from app.services.character import relationship
+from app.services.chat_stream.errors import AdmissionFenced
+from app.services.conversation.errors import CallFinalizationInProgress, CallNotFound
 from app.services.conversation.finalization_policy import CAP_COUNTED_CODES, retry_delay_seconds
 from app.services.conversation.finalization_types import (
     AttemptOutcome,
@@ -240,7 +240,8 @@ async def bind_admitted_run(db, *, turn_id, identity, dispatch_claim=None):
         .execution_options(populate_existing=True)
     )
     if turn is None:
-        raise LookupError(turn_id)
+        # 만료된 미연결 입장 정리가 이 턴을 지웠다. 옛 `LookupError` 자리라 그것으로도 잡힌다.
+        raise AdmissionFenced(turn_id)
     if (turn.member_id, turn.character_id) != (
         identity.member_id,
         identity.character_id,
@@ -354,11 +355,7 @@ async def check_lifecycle_conflict(db, call_id):
         and intent.end_requested_at is not None
         and intent.completed_at is None
     ):
-        raise HTTPException(
-            409,
-            detail={"code": "CALL_FINALIZATION_IN_PROGRESS"},
-            headers={"Retry-After": RETRY_AFTER_SECONDS},
-        )
+        raise CallFinalizationInProgress()
     return intent
 
 
@@ -366,7 +363,7 @@ async def request_call_end(db, *, member_id, call_id, now):
     await begin_write(db)
     call = await db.get(VideoChatting, call_id)
     if call is None or call.member_id != member_id:
-        raise HTTPException(404, detail="통화를 찾을 수 없습니다.")
+        raise CallNotFound()
     await lock_pair(db, member_id, call.character_id)
     call = await _call(db, call_id)
     intent = await _intent(db, call_id)
@@ -889,8 +886,8 @@ async def finish_abandoned(db, *, claim, now, free_chat=False, closure=None):
     return AttemptOutcome.NOT_EXHAUSTED
 
 
-def _generation_blocked():
-    return HTTPException(409, detail={"code": "CALL_FINALIZATION_IN_PROGRESS"}, headers={"Retry-After": RETRY_AFTER_SECONDS})
+def _generation_blocked() -> CallFinalizationInProgress:
+    return CallFinalizationInProgress()
 
 
 async def assert_generation_allowed(db, *, run_id):

@@ -58,10 +58,13 @@ def _provider_label(client: Any) -> str:
 
 def _status_code(exc: BaseException) -> int | None:
     """공급자 HTTP 상태 코드. 감싼 예외에 없으면 원인 예외(SDK 오류)에서 찾는다."""
-    for candidate in (exc, exc.__cause__):
-        code = getattr(candidate, "status_code", None)
-        if isinstance(code, int):
-            return code
+    code = getattr(exc, "provider_status_code", None)
+    if isinstance(code, int):
+        return code
+    cause = exc.__cause__
+    code = getattr(cause, "status_code", None)
+    if isinstance(code, int):
+        return code
     return None
 
 
@@ -72,7 +75,7 @@ def _safe_message(exc: BaseException, limit: int) -> str:
     있어도 앞부분만 남도록 길이를 묶는다.
     """
     parts = [str(exc)]
-    detail = getattr(exc, "detail", None)
+    detail = getattr(exc, "provider_detail", None)
     if detail:
         parts.append(str(detail))
     elif exc.__cause__ is not None:

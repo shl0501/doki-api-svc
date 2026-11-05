@@ -11,12 +11,10 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from functools import wraps
 
-from fastapi import HTTPException
 from sqlalchemy import literal, select
 
 from app.models.member.content_locale import DEFAULT_CONTENT_LOCALE
 from app.services.common import worker_timing as timing
-from app.services.common.retry_after import RETRY_AFTER_SECONDS
 from app.config import get_settings
 from app.services.common.capacity import CapacityExceeded, capacity_scope
 from app.services.common import command_stages
@@ -24,7 +22,9 @@ from app.services.common import session_cleanup
 from app.models.chatting.chat_run_finalization import ChatRunFinalization
 from app.models.chatting.video_chatting import VideoChatting, VideoChattingStatus
 from app.services.character import chat_svc
+from app.services.character.run_open import LocaleNotAvailable
 from app.services.conversation import finalization as f
+from app.services.conversation.errors import CallNotFound, ObserverCapacityExceeded
 from app.services.conversation.finalization_types import AttemptOutcome
 from app.services.conversation.lifecycle_types import LifecyclePurpose
 from app.services.common.db_work_budget import adopt_role
@@ -1008,8 +1008,7 @@ async def _call_state(session_factory, member_id, call_id):
     async with _session(session_factory) as db:
         call = await db.get(VideoChatting, call_id)
         if call is None or call.member_id != member_id:
-            from fastapi import HTTPException
-            raise HTTPException(404, detail="통화를 찾을 수 없습니다.")
+            raise CallNotFound()
         return await f.read_call_state(db, call_id=call_id)
 
 
@@ -1047,12 +1046,8 @@ async def _pending_run(session_factory, member_id, character_id):
         return f"call:{call_id}" if call_id is not None else None
 
 
-def _observer_capacity_error():
-    return HTTPException(
-        503,
-        detail={"code": "CHAT_STREAM_CAPACITY_EXCEEDED", "retryable": True},
-        headers={"Retry-After": RETRY_AFTER_SECONDS},
-    )
+def _observer_capacity_error() -> ObserverCapacityExceeded:
+    return ObserverCapacityExceeded()
 
 
 async def wait_for_pair(
@@ -1323,11 +1318,9 @@ async def wait_for_call_session(session_factory, *, member_id, character_id, cal
             # check: the requester learns why the call cannot open, not that it ended.
             if intent and call_session_rejected(intent):
                 if intent.session_last_error_code == "LOCALE_NOT_AVAILABLE":
-                    from fastapi import HTTPException
-                    raise HTTPException(status_code=409, detail={
-                        "code": "LOCALE_NOT_AVAILABLE",
-                        "locale": (intent.session_request or {}).get("body", {}).get("locale", DEFAULT_CONTENT_LOCALE),
-                    })
+                    raise LocaleNotAvailable(
+                        (intent.session_request or {}).get("body", {}).get("locale", DEFAULT_CONTENT_LOCALE)
+                    )
                 return None
             if call.status != VideoChattingStatus.ACTIVE or (intent and intent.end_requested_at):
                 raise ended_error()

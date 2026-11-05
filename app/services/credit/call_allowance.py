@@ -7,13 +7,55 @@ from dataclasses import dataclass
 from datetime import datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-from fastapi import HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.errors import Conflict, DomainError
 from app.models.credit.call_allowance import CallAllowanceDebit, CallCreditConsent, MemberCallAllowance, MessageAllowanceDebit
 
 KST = ZoneInfo("Asia/Seoul")
+
+CREDIT_CONSENT_MESSAGE = "무료 통화 시간이 없습니다. 크레딧으로 계속할지 선택해 주세요."
+
+
+class CallAllowanceBoundary(Conflict):
+    """이용권 경계의 마지막 1초 미만이다 — 크레딧 분 과금으로 넘어가지 않는다. 409 `{code, retry_at}`."""
+
+    code = "CALL_ALLOWANCE_BOUNDARY"
+    detail_form = "object"
+
+    def __init__(self, retry_at: str) -> None:
+        super().__init__(extra={"retry_at": retry_at})
+
+
+class CallPriceChanged(Conflict):
+    """동의한 분당 가격이 지금 가격과 다르다. 409 `{code, per_minute}`."""
+
+    code = "PRICE_CHANGED"
+    detail_form = "object"
+
+    def __init__(self, per_minute: int) -> None:
+        super().__init__(extra={"per_minute": per_minute})
+
+
+class CallCreditConsentRequired(DomainError):
+    """무료 통화 시간이 없어 크레딧으로 이어갈지 동의가 필요하다. 402 `{code, per_minute, message}`."""
+
+    status_code = 402
+    code = "CALL_CREDIT_CONSENT_REQUIRED"
+    detail_form = "object"
+    default_message = CREDIT_CONSENT_MESSAGE
+
+    def __init__(self, per_minute: int) -> None:
+        # 옛 detail 의 칸 순서(code, per_minute, message)를 지킨다.
+        super().__init__(extra={"per_minute": per_minute, "message": CREDIT_CONSENT_MESSAGE})
+
+
+class MessageAllowanceOwnerMismatch(Conflict):
+    """같은 메시지 키가 다른 회원의 이용권 차감에 묶여 있다. 409 `{code}`."""
+
+    code = "MESSAGE_ALLOWANCE_OWNER_MISMATCH"
+    detail_form = "object"
 
 
 def aware(value: datetime) -> datetime:
@@ -70,7 +112,7 @@ async def reserve(db: AsyncSession, *, member_id: int, call_id: int, now: dateti
                   int((aware(row.valid_until) - now).total_seconds()))
     if seconds <= 0:
         # 경계의 마지막 1초 미만에 크레딧 분 과금으로 넘어가지 않는다.
-        raise HTTPException(409, detail={"code": "CALL_ALLOWANCE_BOUNDARY", "retry_at": min(snapshot.resets_at, aware(row.valid_until)).isoformat()})
+        raise CallAllowanceBoundary(min(snapshot.resets_at, aware(row.valid_until)).isoformat())
     until = now + timedelta(seconds=seconds)
     db.add(CallAllowanceDebit(member_id=member_id, call_id=call_id,
                              period_reference=row.period_reference,
@@ -83,7 +125,7 @@ async def reserve(db: AsyncSession, *, member_id: int, call_id: int, now: dateti
 async def require_credit_consent(db: AsyncSession, *, call_id: int, price: int,
                                  accepted_price: int | None, now: datetime) -> None:
     if accepted_price is not None and accepted_price != price:
-        raise HTTPException(409, detail={"code": "PRICE_CHANGED", "per_minute": price})
+        raise CallPriceChanged(price)
     consent = await db.get(CallCreditConsent, call_id)
     if accepted_price == price:
         if consent is None:
@@ -93,8 +135,7 @@ async def require_credit_consent(db: AsyncSession, *, call_id: int, price: int,
             consent.per_minute, consent.accepted_at = price, now
         await db.flush()
     if consent is None or consent.per_minute != price:
-        raise HTTPException(402, detail={"code": "CALL_CREDIT_CONSENT_REQUIRED", "per_minute": price,
-                                        "message": "무료 통화 시간이 없습니다. 크레딧으로 계속할지 선택해 주세요."})
+        raise CallCreditConsentRequired(price)
 
 
 async def reserve_message(db: AsyncSession, *, member_id: int, key: str, now: datetime | None = None) -> bool:
@@ -105,7 +146,7 @@ async def reserve_message(db: AsyncSession, *, member_id: int, key: str, now: da
     prior = await db.get(MessageAllowanceDebit, key)
     if prior is not None:
         if prior.member_id != member_id:
-            raise HTTPException(409, detail={"code": "MESSAGE_ALLOWANCE_OWNER_MISMATCH"})
+            raise MessageAllowanceOwnerMismatch()
         # A refunded turn must not resurrect or charge on retry.
         return True
     if row.revoked_at is not None or not aware(row.valid_from) <= now < aware(row.valid_until):

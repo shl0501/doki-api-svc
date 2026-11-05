@@ -47,12 +47,12 @@ async def test_optional_auth_treats_missing_member_as_anonymous(client):
 
 async def test_stream_dependency_checks_existence_with_a_short_session(tmp_path, monkeypatch):
     """SSE 라우트는 요청 세션을 잡지 않으려고 전용 의존성을 쓴다. 같은 규칙이어야 한다."""
-    from fastapi import HTTPException
     from fastapi.security import HTTPAuthorizationCredentials
     from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
     from app.api.routes import conversation_stream
     from app.db.base import Base
+    from app.errors import Unauthorized
 
     engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'auth.db'}")
     async with engine.begin() as connection:
@@ -72,12 +72,46 @@ async def test_stream_dependency_checks_existence_with_a_short_session(tmp_path,
             await db.commit()
 
         assert await conversation_stream.get_stream_member_id(credentials(5)) == 5
-        with pytest.raises(HTTPException) as excinfo:
+        # 응답의 `WWW-Authenticate: Bearer` 는 전역 처리기가 붙인다(위 라우트 테스트가 본다).
+        with pytest.raises(Unauthorized) as excinfo:
             await conversation_stream.get_stream_member_id(credentials(6))
         assert excinfo.value.status_code == 401
-        assert excinfo.value.headers["WWW-Authenticate"] == "Bearer"
-        with pytest.raises(HTTPException) as excinfo:
+        with pytest.raises(Unauthorized) as excinfo:
             await conversation_stream.get_stream_member_id(None)
         assert excinfo.value.status_code == 401
     finally:
         await engine.dispose()
+
+
+async def test_broken_access_token_is_401_authentication_failed_with_bearer_challenge(client):
+    response = await client.get(
+        "/api/v1/members/me", headers={"Authorization": "Bearer not-a-jwt"}
+    )
+
+    assert response.status_code == 401
+    assert response.headers["WWW-Authenticate"] == "Bearer"
+    assert response.json()["detail"] == "Authentication failed"
+
+
+async def test_social_login_failure_keeps_the_sentence_the_ios_app_compares(client, monkeypatch):
+    """iOS `AuthAPI.swift` 가 로그인 401 의 detail `"Authentication failed"` 를 문자열로 비교한다."""
+    from app.api.routes import auth as auth_routes
+
+    async def _claims_without_sub(_token):
+        return {"email": "x@example.com"}
+
+    monkeypatch.setattr(auth_routes, "verify_apple_id_token", _claims_without_sub)
+
+    response = await client.post("/api/v1/auth/apple", json={"id_token": "token-value-x"})
+
+    assert response.status_code == 401
+    assert response.headers["WWW-Authenticate"] == "Bearer"
+    assert response.json()["detail"] == "Authentication failed"
+
+
+async def test_unknown_refresh_token_is_401_with_bearer_challenge(client):
+    response = await client.post("/api/v1/auth/refresh", json={"refresh_token": "nonexistent"})
+
+    assert response.status_code == 401
+    assert response.headers["WWW-Authenticate"] == "Bearer"
+    assert response.json()["detail"] == "리프레시 토큰이 유효하지 않습니다."

@@ -25,7 +25,7 @@ from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 import httpx
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, Header, Request, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -49,14 +49,10 @@ from app.models.member.member import Member
 from app.services import app_settings
 from app.services.credit import get_balance
 from app.services.identity import get_identity, is_adult
+from app.services.identity.errors import AdultRequired, IdentityVerificationRequired
 from app.services.viewer_region import current_viewer_region
 from app.services.payment import (
-    BillingChargeConflict,
-    BillingChargeUnavailable,
-    BillingKeyNotFound,
     PaymentAmountMismatch,
-    PaymentConflict,
-    PaymentPrepareConflict,
     cancel_payment,
     charge_with_billing_key,
     complete_payment,
@@ -70,14 +66,23 @@ from app.services.payment import (
     register_billing_key,
     verify_webhook,
 )
-from app.services.payment.credit_expiry import CreditGrantUnavailable
+from app.services.payment.errors import (
+    BillingNotAvailable,
+    CreditPackageNotFound,
+    CreditsAlreadyUsed,
+    InvalidIdempotencyKey,
+    NotAvailableInRegion,
+    OfferNotAvailable,
+    PaymentMethodUnavailable,
+    PaymentNotConfigured,
+    PaymentNotFound,
+    PaymentNotReady,
+    RefundViaSupport,
+    SelfCancelWindowExpired,
+)
 from app.services.payment.paypal import (
     PROVIDER_PAYPAL,
-    PayPalApiError,
     PayPalClient,
-    PayPalError,
-    PayPalNotConfigured,
-    PayPalTransportError,
     complete_paypal_payment,
     prepare_paypal_payment,
 )
@@ -90,12 +95,6 @@ from app.services.payment.region import (
     regional_pricing,
     to_display,
     viewer_country,
-)
-from app.services.payment.portone.errors import (
-    PortOneApiError,
-    PortOneNotConfigured,
-    PortOneTransportError,
-    PortOneWebhookVerificationError,
 )
 
 logger = logging.getLogger(__name__)
@@ -111,10 +110,7 @@ def get_portone_client(request: Request) -> PortOneClient:
     """
     settings = get_settings()
     if not settings.commerce_ready:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="결제를 준비 중입니다.",
-        )
+        raise PaymentNotReady()
     client: httpx.AsyncClient | None = getattr(request.app.state, "portone_http", None)
     return PortOneClient(settings, client)
 
@@ -156,21 +152,9 @@ async def enforce_adult(db: AsyncSession, member_id: int) -> None:
         return
     identity = await get_identity(db, member_id)
     if identity is None or identity.verified_at is None:
-        raise HTTPException(
-            status_code=403,
-            detail={
-                "code": "IDENTITY_VERIFICATION_REQUIRED",
-                "message": "결제 전에 휴대폰 본인인증이 필요합니다.",
-            },
-        )
+        raise IdentityVerificationRequired()
     if not is_adult(identity):
-        raise HTTPException(
-            status_code=403,
-            detail={
-                "code": "ADULT_REQUIRED",
-                "message": "미성년 회원은 크레딧을 결제할 수 없습니다.",
-            },
-        )
+        raise AdultRequired()
 
 
 def require_billing_channel() -> None:
@@ -181,10 +165,7 @@ def require_billing_channel() -> None:
     "카드 등록이 중단되었습니다" 로만 보인다 — 우리 쪽에서 먼저 끊고 이유를 말한다.
     """
     if not get_settings().portone_billing_enabled:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="정기결제는 아직 준비되지 않았습니다.",
-        )
+        raise BillingNotAvailable()
 
 
 async def require_billing_region(db: AsyncSession = Depends(get_db)) -> None:
@@ -203,18 +184,7 @@ async def require_billing_region(db: AsyncSession = Depends(get_db)) -> None:
         logger.error("payment.billing.allowed_countries is unavailable; billing closed")
         allowed = frozenset()
     if current_viewer_region().country not in allowed:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail={
-                "code": "PAYMENT_METHOD_UNAVAILABLE",
-                "message": "이 지역에서는 저장한 카드로 결제할 수 없습니다.",
-            },
-        )
-
-
-def _grant_unavailable(exc: CreditGrantUnavailable) -> HTTPException:
-    """적립할 만료 설정을 못 읽었다. 결제를 열지 않았거나, 이미 결제된 건은 되돌리는 중이다."""
-    return HTTPException(status_code=503, detail={"code": exc.code, "message": exc.message})
+        raise PaymentMethodUnavailable("이 지역에서는 저장한 카드로 결제할 수 없습니다.")
 
 
 def _payment_response(payment: Payment) -> PaymentResponse:
@@ -276,19 +246,12 @@ async def create_billing_key(
 ):
     """클라이언트 SDK 가 발급받아 온 빌링키를 확인하고 등록한다.
 
-    카드정보는 이 서버를 지나가지 않는다 — 앱이 포트원에 직접 넘긴다.
+    카드정보는 이 서버를 지나가지 않는다 — 앱이 포트원에 직접 넘긴다. 거절은 400
+    `BillingKeyRefused` 하나다(어느 이유인지 알려 주지 않는다).
     """
-    try:
-        row = await register_billing_key(
-            db, client, member_id=member_id, billing_key=body.billing_key
-        )
-    except (BillingKeyNotFound, PortOneApiError) as exc:
-        # 우리 상점의 빌링키가 아니거나, 이미 삭제됐거나, 다른 회원이 등록한 키다.
-        # 어느 쪽인지 알려 주지 않는다 — 남의 카드가 등록돼 있다는 사실도 정보다.
-        logger.info("billing key registration refused member=%s reason=%s", member_id, exc)
-        raise HTTPException(status_code=400, detail="등록할 수 없는 결제수단입니다.")
-    except PortOneTransportError:
-        raise HTTPException(status_code=502, detail="결제사와 통신하지 못했습니다.")
+    row = await register_billing_key(
+        db, client, member_id=member_id, billing_key=body.billing_key
+    )
     return BillingKeyItem(
         id=row.id,
         card_name=row.card_name,
@@ -304,12 +267,9 @@ async def delete_billing_key(
     member_id: int = Depends(get_required_member_id),
     client: PortOneClient = Depends(get_portone_client),
 ):
-    try:
-        await expire_billing_key(
-            db, client, member_id=member_id, billing_key_id=billing_key_id
-        )
-    except BillingKeyNotFound:
-        raise HTTPException(status_code=404, detail="등록된 결제수단이 아닙니다.")
+    await expire_billing_key(
+        db, client, member_id=member_id, billing_key_id=billing_key_id
+    )
     return Response(status_code=204)
 
 
@@ -334,7 +294,7 @@ async def billing_charge(
     """
     request_key = (idempotency_key or "").strip()
     if not request_key or len(request_key) > 64:
-        raise HTTPException(status_code=400, detail="Idempotency-Key가 올바르지 않습니다.")
+        raise InvalidIdempotencyKey()
     try:
         payment = await charge_with_billing_key(
             db,
@@ -348,27 +308,9 @@ async def billing_charge(
                 select(Member.email).where(Member.id == member_id)
             ),
         )
-    except CreditGrantUnavailable as exc:
-        raise _grant_unavailable(exc)
-    except BillingChargeUnavailable as exc:
-        if exc.code is None:
-            raise HTTPException(status_code=404, detail=str(exc))
-        raise HTTPException(
-            status_code=409, detail={"code": exc.code, "message": str(exc)}
-        )
-    except BillingChargeConflict as exc:
-        raise HTTPException(status_code=409, detail=str(exc))
-    except BillingKeyNotFound:
-        raise HTTPException(status_code=404, detail="등록된 결제수단이 아닙니다.")
     except PaymentAmountMismatch:
         logger.exception("portone billing charge amount mismatch")
-        raise HTTPException(status_code=400, detail="결제 금액이 올바르지 않습니다.")
-    except PortOneTransportError:
-        # 결제됐는지 모른다. 주문은 APPROVING 으로 남고, 같은 키 재요청이나 worker 가
-        # 임대가 끝난 뒤 조회로 정한다.
-        raise HTTPException(status_code=502, detail="결제 결과를 확인하지 못했습니다.")
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
+        raise
     return _payment_response(payment)
 
 
@@ -386,13 +328,7 @@ async def verified_portone_webhook_body(
     dict 로 바꿨다가 다시 직렬화하면 검증이 100% 실패한다.
     """
     body = await request.body()
-    try:
-        verify_webhook(settings, body=body, headers=request.headers)
-    except PortOneWebhookVerificationError as exc:
-        logger.warning("portone webhook 서명 검증 실패: %s", exc)
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED, detail="웹훅 서명이 맞지 않습니다."
-        ) from exc
+    verify_webhook(settings, body=body, headers=request.headers)
     return body
 
 
@@ -403,20 +339,14 @@ async def portone_webhook(
     client: PortOneClient = Depends(get_portone_client),
     settings: Settings = Depends(get_settings),
 ):
-    """포트원 결제 상태 통지.
-
-    서명은 의존성이 먼저 확인한다(틀리면 401, 행을 남기지 않음). 서명을 통과한 통지는
-    **무슨 일이 있어도 200 을 돌려준다.** 우리 처리 실패로 5xx 를 내면 포트원이
-    계속 재전송하는데, 재전송으로 고쳐질 실패가 아니다. 받은 사실은
-    `payment_webhook` 에 남으므로 나중에 다시 처리할 수 있다.
+    """포트원 결제 상태 통지. 서명은 의존성이 먼저 확인한다(시크릿이 없거나 틀리면 401,
+    행을 남기지 않음). 서명을 통과한 통지의 응답 규약은 `services.payment.webhook` 머리말
+    (ADR-0035 X10 콜백 규칙): 다시 받아도 같은 실패는 「처리 못 한 알림」 + 200, 다시 받으면
+    달라질 수 있는 실패는 5xx.
     """
-    ok = Response(content="OK", media_type="text/plain;charset=utf-8")
-    try:
-        result = await handle_webhook(db, settings, client, body=body)
-        logger.info("portone webhook handled: %s", result)
-    except Exception:
-        logger.exception("portone webhook 처리에 실패했다 — 기록은 남아 있다")
-    return ok
+    result = await handle_webhook(db, settings, client, body=body)
+    logger.info("portone webhook handled: %s", result)
+    return Response(content="OK", media_type="text/plain;charset=utf-8")
 
 
 # ── 일반 결제 ─────────────────────────────────────────────────────
@@ -449,9 +379,7 @@ async def prepare(
     if country == HOME_COUNTRY:
         await enforce_adult(db, member_id)
     if not settings.portone_redirect_url.strip():
-        raise HTTPException(
-            status_code=503, detail="결제 redirectUrl 이 설정되지 않았습니다."
-        )
+        raise PaymentNotConfigured("결제 redirectUrl 이 설정되지 않았습니다.")
 
     pricing = await regional_pricing(db, country, in_transaction=True)
     region = pricing.region
@@ -459,39 +387,21 @@ async def prepare(
     paypal_direct = region.is_overseas and settings.paypal_direct_enabled
     channel_key = "" if paypal_direct else channel_key_for(region, settings)
     if not channel_key and not paypal_direct:
-        raise HTTPException(
-            status_code=503,
-            detail={
-                "code": "PAYMENT_METHOD_UNAVAILABLE",
-                "message": "이 지역의 결제수단이 아직 준비되지 않았습니다.",
-            }
-            if region.is_overseas
-            else "결제 채널이 설정되지 않았습니다.",
-        )
+        if region.is_overseas:
+            raise PaymentMethodUnavailable("이 지역의 결제수단이 아직 준비되지 않았습니다.")
+        raise PaymentNotConfigured("결제 채널이 설정되지 않았습니다.")
 
     package = await get_package(db, body.credit_package_id)
     if package is None:
-        raise HTTPException(status_code=404, detail="크레딧 패키지를 찾을 수 없습니다.")
+        raise CreditPackageNotFound()
     if not await is_package_on_sale(db, package):
-        raise HTTPException(
-            status_code=409,
-            detail={
-                "code": "OFFER_NOT_AVAILABLE",
-                "message": "지금은 구매할 수 없는 상품입니다.",
-            },
-        )
+        raise OfferNotAvailable()
     minor_price = pricing.minor_price(package)
     if region.is_overseas and minor_price is None:
-        raise HTTPException(
-            status_code=409,
-            detail={
-                "code": "NOT_AVAILABLE_IN_REGION",
-                "message": "이 지역에서는 구매할 수 없는 상품입니다.",
-            },
-        )
+        raise NotAvailableInRegion()
     request_key = (idempotency_key or uuid4().hex).strip()
     if not request_key or len(request_key) > 64:
-        raise HTTPException(status_code=400, detail="Idempotency-Key가 올바르지 않습니다.")
+        raise InvalidIdempotencyKey()
     if paypal_direct:
         return await _prepare_paypal_direct(
             db,
@@ -505,28 +415,16 @@ async def prepare(
             currency=region.currency,
             store_id=client.store_id,
         )
-    try:
-        payment = await prepare_payment(
-            db,
-            client,
-            member_id=member_id,
-            package=package,
-            idempotency_key=request_key,
-            amount=minor_price if region.is_overseas else None,
-            currency=region.currency,
-            goods_name=goods_name_for(package, overseas=True) if region.is_overseas else None,
-        )
-    except CreditGrantUnavailable as exc:
-        raise _grant_unavailable(exc)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
-    except PaymentPrepareConflict as exc:
-        raise HTTPException(status_code=409, detail=str(exc))
-    except PortOneTransportError:
-        raise HTTPException(status_code=502, detail="결제사와 통신하지 못했습니다.")
-    except PortOneApiError:
-        logger.exception("portone pre-register 실패")
-        raise HTTPException(status_code=502, detail="결제를 준비하지 못했습니다.")
+    payment = await prepare_payment(
+        db,
+        client,
+        member_id=member_id,
+        package=package,
+        idempotency_key=request_key,
+        amount=minor_price if region.is_overseas else None,
+        currency=region.currency,
+        goods_name=goods_name_for(package, overseas=True) if region.is_overseas else None,
+    )
 
     order_id = payment.order_no or ""
     amount = int(payment.amount or 0)
@@ -575,31 +473,16 @@ async def _prepare_paypal_direct(
 ) -> PreparePaymentResponse:
     """해외 결제를 PayPal REST 로 준비한다. 포트원 값은 비워 두고 PayPal 값만 채운다."""
     goods_name = goods_name_for(package, overseas=True)
-    try:
-        payment = await prepare_paypal_payment(
-            db,
-            paypal,
-            member_id=member_id,
-            package=package,
-            idempotency_key=request_key,
-            amount=amount,
-            currency=currency,
-            goods_name=goods_name,
-        )
-    except CreditGrantUnavailable as exc:
-        raise _grant_unavailable(exc)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
-    except PaymentPrepareConflict as exc:
-        raise HTTPException(status_code=409, detail=str(exc))
-    except PayPalTransportError:
-        raise HTTPException(status_code=502, detail="결제사와 통신하지 못했습니다.")
-    except PayPalNotConfigured:
-        logger.exception("paypal 인증 실패")
-        raise HTTPException(status_code=503, detail="결제가 설정되지 않았습니다.")
-    except PayPalApiError:
-        logger.exception("paypal create order 실패")
-        raise HTTPException(status_code=502, detail="결제를 준비하지 못했습니다.")
+    payment = await prepare_paypal_payment(
+        db,
+        paypal,
+        member_id=member_id,
+        package=package,
+        idempotency_key=request_key,
+        amount=amount,
+        currency=currency,
+        goods_name=goods_name,
+    )
 
     buyer = (
         await db.execute(select(Member.email, Member.nickname).where(Member.id == member_id))
@@ -635,7 +518,7 @@ async def payment_detail(
 ):
     payment = await get_member_order(db, member_id=member_id, order_no=order_id)
     if payment is None:
-        raise HTTPException(status_code=404, detail="결제 내역을 찾을 수 없습니다.")
+        raise PaymentNotFound()
     return _payment_response(payment)
 
 
@@ -658,38 +541,21 @@ async def complete(
     """
     owned = await get_member_order(db, member_id=member_id, order_no=order_id)
     if owned is None:
-        raise HTTPException(status_code=404, detail="결제 내역을 찾을 수 없습니다.")
+        raise PaymentNotFound()
 
     if owned.provider == PROVIDER_PAYPAL:
         try:
             payment = await complete_paypal_payment(db, paypal, settings, order_id=order_id)
-        except CreditGrantUnavailable as exc:
-            raise _grant_unavailable(exc)
         except PaymentAmountMismatch:
             logger.exception("paypal complete amount mismatch order=%s", order_id)
-            raise HTTPException(status_code=400, detail="결제 금액이 올바르지 않습니다.")
-        except PaymentConflict as exc:
-            raise HTTPException(status_code=409, detail=str(exc))
-        except PayPalTransportError:
-            raise HTTPException(status_code=502, detail="결제 결과를 확인하지 못했습니다.")
-        except PayPalError:
-            logger.exception("paypal complete 실패 order=%s", order_id)
-            raise HTTPException(status_code=502, detail="결제 결과를 확인하지 못했습니다.")
+            raise
         return _payment_response(payment)
 
     try:
         payment = await complete_payment(db, client, settings, order_id=order_id)
-    except CreditGrantUnavailable as exc:
-        raise _grant_unavailable(exc)
     except PaymentAmountMismatch:
         logger.exception("portone complete amount mismatch order=%s", order_id)
-        raise HTTPException(status_code=400, detail="결제 금액이 올바르지 않습니다.")
-    except PaymentConflict as exc:
-        raise HTTPException(status_code=409, detail=str(exc))
-    except PortOneTransportError:
-        raise HTTPException(status_code=502, detail="결제 결과를 확인하지 못했습니다.")
-    except PortOneNotConfigured:
-        raise HTTPException(status_code=503, detail="결제가 설정되지 않았습니다.")
+        raise
     return _payment_response(payment)
 
 
@@ -713,16 +579,10 @@ async def cancel(
     """
     payment = await get_member_order(db, member_id=member_id, order_no=order_id)
     if payment is None:
-        raise HTTPException(status_code=404, detail="결제 내역을 찾을 수 없습니다.")
+        raise PaymentNotFound()
     if payment.provider == PROVIDER_PAYPAL:
         # PayPal 직접 결제의 환불은 아직 운영자가 PayPal 대시보드에서 한다.
-        raise HTTPException(
-            status_code=409,
-            detail={
-                "code": "REFUND_VIA_SUPPORT",
-                "message": "PayPal 결제 취소는 고객센터로 문의해 주세요.",
-            },
-        )
+        raise RefundViaSupport()
 
     if payment.approved_at is not None:
         cancel_days = await app_settings.read_in_transaction(
@@ -732,39 +592,19 @@ async def cancel(
         if approved_at.tzinfo is None:
             approved_at = approved_at.replace(tzinfo=timezone.utc)
         if datetime.now(timezone.utc) - approved_at > timedelta(days=cancel_days):
-            raise HTTPException(
-                status_code=409,
-                detail={
-                    "code": "SELF_CANCEL_WINDOW_EXPIRED",
-                    "message": (
-                        f"결제 후 {cancel_days}일이 지나 직접 취소할 수 없습니다. "
-                        "고객센터로 문의해 주세요."
-                    ),
-                    "cancel_days": cancel_days,
-                },
-            )
+            raise SelfCancelWindowExpired(cancel_days)
 
     granted = int(payment.granted_paid_credit or 0) + int(payment.granted_bonus_credit or 0)
     total, _paid, _free = await get_balance(db, member_id)
     if total < granted:
-        raise HTTPException(
-            status_code=409,
-            detail="이미 사용한 크레딧이 있어 자동 취소할 수 없습니다. 고객센터로 문의해 주세요.",
-        )
+        raise CreditsAlreadyUsed()
 
-    try:
-        payment = await cancel_payment(
-            db,
-            client,
-            settings,
-            payment=payment,
-            reason=body.reason,
-            cancel_amount=body.cancel_amount,
-        )
-    except PaymentConflict as exc:
-        raise HTTPException(status_code=409, detail=str(exc))
-    except PortOneApiError as exc:
-        raise HTTPException(status_code=400, detail=exc.message or "취소에 실패했습니다.")
-    except PortOneTransportError:
-        raise HTTPException(status_code=502, detail="결제사와 통신하지 못했습니다.")
+    payment = await cancel_payment(
+        db,
+        client,
+        settings,
+        payment=payment,
+        reason=body.reason,
+        cancel_amount=body.cancel_amount,
+    )
     return _payment_response(payment)

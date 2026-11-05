@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from uuid import uuid4
 
 import pytest
-from fastapi import HTTPException
+from app.errors import DomainError
 from sqlalchemy import func, null, select
 
 from app.api.schemas.chat_stream import ChatStreamRequest
@@ -266,7 +266,7 @@ async def test_an_end_request_rejects_with_the_existing_call_code(db, monkeypatc
     intent.end_requested_at = datetime.now(timezone.utc)
     await db.flush()
 
-    with pytest.raises(HTTPException) as error:
+    with pytest.raises(DomainError) as error:
         await admit_bound_message(
             db, member_id=identity.member_id, character_ref=character.handle, body=body()
         )
@@ -282,7 +282,7 @@ async def test_a_closed_run_blocks_generation_instead_of_admitting(db, monkeypat
     run.close_without_settlement = True
     await db.flush()
 
-    with pytest.raises(HTTPException) as error:
+    with pytest.raises(DomainError) as error:
         await admit_bound_message(
             db, member_id=identity.member_id, character_ref=character.handle, body=body()
         )

@@ -1,7 +1,6 @@
 import logging
 from datetime import timedelta
 
-from fastapi import HTTPException
 from sqlalchemy import select
 
 from app.models import Member, MemberDevice, OutboxEvent
@@ -9,7 +8,7 @@ from app.models.morning_call import MorningCallOccurrence as Occurrence
 from app.models.morning_call import MorningCallSchedule as Schedule
 from app.services.morning_call.device_alarms import token_hash  # noqa: F401 (기존 import 경로 유지)
 from app.services.morning_call.missed import enqueue_missed
-from app.services.morning_call.service import require_eligible
+from app.services.morning_call.service import INELIGIBLE, require_eligible
 from app.services.morning_call.timing import database_now, next_fire, utc
 from app.services.viewer import device_viewer
 
@@ -33,7 +32,7 @@ async def eligible_devices(db, schedule, devices):
                     db, schedule.member_id, schedule.character_id, viewer=viewer
                 )
                 verdicts[viewer] = True
-            except HTTPException:
+            except INELIGIBLE:
                 verdicts[viewer] = False
         if verdicts[viewer]:
             eligible.append(device)

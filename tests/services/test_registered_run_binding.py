@@ -4,7 +4,7 @@ from dataclasses import replace
 from unittest.mock import AsyncMock
 
 import pytest
-from fastapi import HTTPException
+from app.errors import DomainError
 from sqlalchemy import select
 
 from app.api.routes import conversation_stream as routes
@@ -60,7 +60,7 @@ async def test_registered_binding_keeps_end_barrier(db_session_factory, monkeypa
     monkeypatch.setattr(
         chat_svc, "resolve_run_identity", AsyncMock(return_value=identity)
     )
-    with pytest.raises(HTTPException) as error:
+    with pytest.raises(DomainError) as error:
         await routes._bind_run(binding, run_id=identity.run_id)
     assert error.value.status_code == 409
 
@@ -253,6 +253,6 @@ async def test_local_admission_keeps_completion_fences(db_session_factory, monke
         await db.commit()
     monkeypatch.setattr("app.db.session.AsyncSessionLocal", db_session_factory)
     monkeypatch.setattr(chat_svc, "get_settings", lambda: SimpleNamespace(chat_bound_run_admission_enabled=True))
-    with pytest.raises(HTTPException) as exc:
+    with pytest.raises(DomainError) as exc:
         await chat_svc.ensure_run_for_call(identity.member_id, identity.character_id, uid, call.id)
     assert exc.value.status_code == 409

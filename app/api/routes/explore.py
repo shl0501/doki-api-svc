@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_required_member_id
@@ -22,6 +22,7 @@ from app.services.client_platform import client_is_web
 from app.services.common.cursor import decode_cursor
 from app.services.content_access import adult_lock_reason, viewer_lists_adult_items
 from app.api.content_access import require_character
+from app.services.character.errors import CharacterNotFound
 
 router = APIRouter(prefix="/api/v1", tags=["explore"])
 
@@ -90,8 +91,6 @@ async def swipe_character(
         db, member_id=member_id, character_id=character_id, action=body.action
     )
     if not ok:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="캐릭터를 찾을 수 없습니다."
-        )
+        raise CharacterNotFound()
     await db.commit()
     return SwipeResponse(character_id=character_id, action=body.action)

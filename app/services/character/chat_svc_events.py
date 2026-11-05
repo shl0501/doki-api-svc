@@ -7,7 +7,9 @@ from datetime import datetime, timedelta
 import hashlib
 import json
 
+from app.errors import UpstreamFailure
 from app.services.character import chat_svc_limits as limits
+from app.errors import ReasonedError
 
 MAX_EVENT_BYTES = limits.MAX_ITEM_BYTES
 COMMON = {'eventId','eventKind','schemaVersion','ownerId','runId','characterUid','chapterUid','stateVersion','committedAt'}
@@ -130,8 +132,10 @@ class RunEventV1:
         return json.loads(self._wire_json)
 
 
-class RunEventTransportError(Exception):
-    pass
+class RunEventTransportError(ReasonedError, UpstreamFailure):
+    """chat-svc run 이벤트 수신함 호출이 실패했다. 소비 워커가 잡아 다음 바퀴에 다시 한다."""
+
+    code = "RUN_EVENT_TRANSPORT_FAILED"
 
 
 @dataclass(frozen=True, slots=True)

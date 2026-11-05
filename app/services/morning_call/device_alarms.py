@@ -15,11 +15,11 @@ iOS 앱은 서버 예약을 기기 알람으로 똑같이 걸어 둔다. 그 기
 import hashlib
 from datetime import timedelta
 
-from fastapi import HTTPException
 from sqlalchemy import select
 
 from app.models import MemberDevice, OutboxEvent
 from app.models.morning_call import MorningCallSchedule as Schedule
+from app.services.morning_call.errors import MorningCallRejected
 
 SYNC_EVENT_TYPE = "morning_call.alarm_sync"
 #: 동기화 푸시를 이 시간 안에 못 보내면 버린다. 다음 앱 실행 때 어차피 다시 맞춘다.
@@ -41,9 +41,7 @@ async def set_device_alarms(db, *, member_id, token, alarms):
         .with_for_update()
     )
     if device is None:
-        raise HTTPException(
-            status_code=404, detail={"code": "MORNING_CALL_DEVICE_NOT_FOUND"}
-        )
+        raise MorningCallRejected("MORNING_CALL_DEVICE_NOT_FOUND", 404)
     if alarms is None:
         device.morning_call_alarms = None
         return 0

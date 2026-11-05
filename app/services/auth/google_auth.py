@@ -2,15 +2,14 @@ from functools import lru_cache
 from typing import Any, Dict
 
 import jwt
-from fastapi import HTTPException, status
 from jwt import PyJWKClient, PyJWTError
 
 from app.config import get_settings
 from app.services.auth.auth_logging import logger
+from app.services.auth.errors import AUTH_FAILED_MESSAGE, AuthFailed
 
 GOOGLE_JWKS_URL = "https://www.googleapis.com/oauth2/v3/certs"
 GOOGLE_ISSUERS = ("accounts.google.com", "https://accounts.google.com")
-AUTH_FAILED_MESSAGE = "Authentication failed"
 
 
 @lru_cache
@@ -22,11 +21,7 @@ def _raise_auth_failed(reason: str) -> None:
     settings = get_settings()
     detail = reason if settings.debug else AUTH_FAILED_MESSAGE
     logger.warning("google verify failed | %s", reason)
-    raise HTTPException(
-        status_code=status.HTTP_401_UNAUTHORIZED,
-        detail=detail,
-        headers={"WWW-Authenticate": "Bearer"},
-    )
+    raise AuthFailed(detail)
 
 
 async def verify_google_id_token(id_token: str) -> Dict[str, Any]:

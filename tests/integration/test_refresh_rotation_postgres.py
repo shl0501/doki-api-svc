@@ -8,7 +8,7 @@ sqlite 스위트는 연결 하나라 두 트랜잭션이 겹치지 않는다. �
 import asyncio
 
 import pytest
-from fastapi import HTTPException
+from app.services.auth.errors import RefreshTokenInvalid
 from sqlalchemy import func, select
 
 from app.models.member.auth_session import AuthSession
@@ -32,7 +32,7 @@ async def test_overlapping_rotations_of_one_token_issue_one_session(pg_factory):
         async def rotate_second():
             try:
                 result = await rotate_session(second, raw)
-            except HTTPException as exc:
+            except RefreshTokenInvalid as exc:
                 await second.rollback()
                 return exc
             await second.commit()
@@ -44,9 +44,9 @@ async def test_overlapping_rotations_of_one_token_issue_one_session(pg_factory):
         await first.commit()
         second_result = await asyncio.wait_for(second_task, timeout=10)
 
-    assert isinstance(second_result, HTTPException)
+    # 401 의 `WWW-Authenticate: Bearer` 는 전역 처리기가 붙인다(test_domain_error_handler).
+    assert isinstance(second_result, RefreshTokenInvalid)
     assert second_result.status_code == 401
-    assert second_result.headers == {"WWW-Authenticate": "Bearer"}
 
     async with pg_factory() as db:
         hashes = (await db.scalars(select(AuthSession.refresh_token_hash))).all()

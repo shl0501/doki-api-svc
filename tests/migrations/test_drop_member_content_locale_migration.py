@@ -397,7 +397,9 @@ async def dropped_client(dropped_runtime, monkeypatch):
     from app.api.routes.members import router as members_router
     from app.db.session import get_db
     factory, _, _ = dropped_runtime
+    from app.services.observability.error_code import install_error_handlers
     app = FastAPI()
+    install_error_handlers(app)
     app.include_router(auth_router)
     app.include_router(members_router)
 

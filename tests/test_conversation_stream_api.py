@@ -7,6 +7,7 @@ import time
 
 import httpx
 import pytest
+from app.errors import DomainError
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
@@ -563,14 +564,12 @@ async def test_message_http_validation_does_not_echo_invalid_user_text(monkeypat
                 json=payload,
             )
             assert response.status_code == 422
-            assert response.json() == {
-                "detail": [
+            assert response.json()["detail"] == [
                     {
                         "type": "string_type",
                         "loc": ["body", field],
                     }
                 ]
-            }
             assert secret not in response.text
     finally:
         get_settings.cache_clear()
@@ -642,7 +641,7 @@ async def test_stream_context_rejects_missing_and_non_delegated_characters(db):
     non_delegated = await _seed_character(db, handle="local", chat_ready=False)
     await db.commit()
 
-    with pytest.raises(HTTPException) as missing:
+    with pytest.raises(DomainError) as missing:
         await resolve_stream_context(db, member_id=42, character_ref="missing")
     assert missing.value.status_code == 404
 
@@ -1136,9 +1135,7 @@ async def test_superseded_retry_restores_confirmed_previous_failure(
         get_settings.cache_clear()
 
     assert response.status_code == 409
-    assert response.json() == {
-        "detail": {"code": "TURN_SUPERSEDED", "retryable": False}
-    }
+    assert response.json()["detail"] == {"code": "TURN_SUPERSEDED", "retryable": False}
     assert generation_reads == 1
     async with maker() as db:
         turn = await db.get(ChatStreamTurn, turn_id)
@@ -1588,7 +1585,7 @@ def test_last_event_id_accepts_only_bounded_ascii_decimal(value, expected):
     ["", "-1", "+1", " 1", "1 ", "１", "١", str(2**63)],
 )
 def test_last_event_id_rejects_invalid_negative_unicode_and_overflow(value):
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(DomainError) as exc_info:
         conversation_stream._parse_cursor(value)
 
     assert exc_info.value.status_code == 400
@@ -1596,7 +1593,7 @@ def test_last_event_id_rejects_invalid_negative_unicode_and_overflow(value):
 
 
 def test_last_event_id_rejects_4301_digits_before_integer_conversion():
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(DomainError) as exc_info:
         conversation_stream._parse_cursor("9" * 4301)
 
     assert exc_info.value.status_code == 400
@@ -1685,9 +1682,7 @@ async def test_upstream_error_preserves_trusted_code_and_safe_headers(monkeypatc
     assert response.headers["retry-after"] == "2"
     assert response.headers["x-chat-turn-id"]
     assert "x-rqc-internal-token" not in response.headers
-    assert response.json() == {
-        "detail": {"code": code, "retryable": True}
-    }
+    assert response.json()["detail"] == {"code": code, "retryable": True}
     assert upstream.streams[0].closed is True
 
 
@@ -1719,9 +1714,7 @@ async def test_upstream_connect_failure_returns_safe_502_and_releases_capacity(m
         get_settings.cache_clear()
 
     assert response.status_code == 502
-    assert response.json() == {
-        "detail": {"code": "CHAT_STREAM_UNAVAILABLE", "retryable": True}
-    }
+    assert response.json()["detail"] == {"code": "CHAT_STREAM_UNAVAILABLE", "retryable": True}
     assert capacity.active == 0
 
 
@@ -1754,9 +1747,7 @@ async def test_reconnect_temporary_upstream_failure_returns_safe_502_without_bod
         get_settings.cache_clear()
 
     assert response.status_code == 502
-    assert response.json() == {
-        "detail": {"code": "CHAT_STREAM_UNAVAILABLE", "retryable": True}
-    }
+    assert response.json()["detail"] == {"code": "CHAT_STREAM_UNAVAILABLE", "retryable": True}
     assert b"private upstream failure" not in response.content
     assert capacity.active == 0
     assert upstream.streams[0].closed is True
@@ -1790,9 +1781,7 @@ async def test_ensure_run_connection_failure_returns_safe_502(monkeypatch, maker
         get_settings.cache_clear()
 
     assert response.status_code == 502
-    assert response.json() == {
-        "detail": {"code": "CHAT_STREAM_UNAVAILABLE", "retryable": True}
-    }
+    assert response.json()["detail"] == {"code": "CHAT_STREAM_UNAVAILABLE", "retryable": True}
     assert capacity.active == 0
     assert upstream.message_calls == []
 
@@ -1825,9 +1814,7 @@ async def test_ensure_run_failure_does_not_leave_an_unbound_pending_turn(monkeyp
         get_settings.cache_clear()
 
     assert response.status_code == 502
-    assert response.json() == {
-        "detail": {"code": "CHAT_STREAM_UNAVAILABLE", "retryable": True}
-    }
+    assert response.json()["detail"] == {"code": "CHAT_STREAM_UNAVAILABLE", "retryable": True}
     async with maker() as session:
         pending = await session.scalar(
             select(ChatStreamTurn).where(
@@ -1879,9 +1866,9 @@ async def test_full_capacity_rejects_post_and_get_without_calling_chat_svc(monke
 
     for response in (post, get, opening):
         assert response.status_code == 503
-        assert response.json() == {"detail": {
+        assert response.json()["detail"] == {
             "code": "CHAT_STREAM_CAPACITY_EXCEEDED", "retryable": True,
-        }}
+        }
         assert response.headers["retry-after"] == "1"
     assert capacity.active == 0
     assert ensure_calls == []
@@ -1983,9 +1970,7 @@ async def test_non_200_upstream_response_releases_capacity_after_body(monkeypatc
         get_settings.cache_clear()
 
     assert response.status_code == 409
-    assert response.json() == {
-        "detail": {"code": "GENERATION_IN_PROGRESS", "retryable": True}
-    }
+    assert response.json()["detail"] == {"code": "GENERATION_IN_PROGRESS", "retryable": True}
     assert response.headers["retry-after"] == "1"
     assert capacity.active == 0
     assert upstream.streams[0].closed is True
@@ -2274,9 +2259,7 @@ async def test_concurrent_same_client_message_id_has_single_run_admission(
         )
         duplicate = await asyncio.wait_for(asyncio.shield(second), timeout=5.0)
         assert duplicate.status_code == 409
-        assert duplicate.json() == {
-            "detail": {"code": "CHAT_STREAM_ADMISSION_IN_PROGRESS"}
-        }
+        assert duplicate.json()["detail"] == {"code": "CHAT_STREAM_ADMISSION_IN_PROGRESS"}
         assert duplicate.headers["retry-after"] == "1"
         assert ensure_calls == 1
     finally:
@@ -2578,7 +2561,7 @@ async def test_reusing_client_message_id_with_different_message_returns_409(monk
         get_settings.cache_clear()
 
     assert response.status_code == 409
-    assert response.json() == {"detail": {"code": "CLIENT_MESSAGE_ID_REUSED"}}
+    assert response.json()["detail"] == {"code": "CLIENT_MESSAGE_ID_REUSED"}
     assert upstream.message_calls == []
 
 
@@ -2654,7 +2637,7 @@ async def test_post_rejects_missing_and_non_delegated_characters_before_upstream
         get_settings.cache_clear()
 
     assert unavailable.status_code == 409
-    assert unavailable.json() == {"detail": {"code": "CHAT_STREAM_NOT_AVAILABLE"}}
+    assert unavailable.json()["detail"] == {"code": "CHAT_STREAM_NOT_AVAILABLE"}
     assert missing.status_code == 404
     assert upstream.message_calls == []
 
@@ -2901,7 +2884,7 @@ async def test_owned_turn_observation_retains_identity_and_eligibility(monkeypat
     elif case == "missing_character":
         character_ref = "missing"
     monkeypatch.setattr(conversation_stream, "AsyncSessionLocal", maker)
-    with pytest.raises(HTTPException) as exc:
+    with pytest.raises(DomainError) as exc:
         await conversation_stream._owned_turn(member_id=member_id, character_ref=character_ref, turn_id=turn_id)
     assert exc.value.status_code == expected
 
@@ -2934,7 +2917,7 @@ async def test_locale_unavailable_is_409_and_releases_admission(
     finally:
         settings_getter.cache_clear()
     assert response.status_code == 409
-    assert response.json() == {'detail': {'code': 'LOCALE_NOT_AVAILABLE', 'locale': 'ja'}}
+    assert response.json()["detail"] == {'code': 'LOCALE_NOT_AVAILABLE', 'locale': 'ja'}
     assert capacity.active == 0
     assert upstream.message_calls == []
     async with maker() as session:

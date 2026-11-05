@@ -17,7 +17,7 @@ import logging
 from datetime import UTC, datetime
 from typing import Any
 
-from fastapi import APIRouter, Depends, Header, HTTPException, status
+from fastapi import APIRouter, Depends, Header
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import select
 
@@ -25,15 +25,18 @@ from app.config import get_settings
 from app.db.session import AsyncSessionLocal
 from app.models.chatting.chat_stream_turn import ChatStreamTurn
 from app.services.character import chat_svc
+from app.services.chat_stream.errors import (
+    InternalTokenRequired,
+    TerminalDeliveryRejected,
+    TerminalTurnUnknown,
+)
 from app.services.chat_stream.ledger import (
     AttemptBindingOutcome,
     ChatStreamLedger,
-    GenerationIdentityConflict,
-    InvalidLedgerTransition,
 )
 from app.services.chat_stream.persistence import (
-    InvalidTerminalEvent,
     TerminalPersistenceOutcome,
+    delivery_member_id,
     persist_terminal_attempt,
 )
 from app.services.chat_stream.types import (
@@ -101,19 +104,7 @@ def require_internal_token(
     """chat-svc 가 싣는 내부 토큰을 대조한다. 설정이 비면 닫는다."""
     expected = (get_settings().chat_svc_internal_token or "").strip()
     if not expected or token is None or not hmac.compare_digest(token.strip(), expected):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="internal token required",
-        )
-
-
-def _member_id(raw: str) -> int:
-    try:
-        return int(raw)
-    except ValueError as exc:
-        raise HTTPException(
-            status_code=422, detail="userId must be an integer member id"
-        ) from exc
+        raise InternalTokenRequired()
 
 
 def _frame(body: TerminalDeliveryBody) -> NormalizedStreamFrame:
@@ -149,9 +140,7 @@ async def _resolve_turn(member_id: int, client_message_id: str) -> ChatStreamTur
             )
         )
     if turn is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="unknown chat stream turn"
-        )
+        raise TerminalTurnUnknown()
     return turn
 
 
@@ -167,37 +156,20 @@ async def _resolve_turn(member_id: int, client_message_id: str) -> ChatStreamTur
     dependencies=[Depends(require_internal_token)],
 )
 async def apply_terminal(body: TerminalDeliveryBody) -> TerminalDeliveryResponse:
-    member_id = _member_id(body.user_id)
+    member_id = delivery_member_id(body.user_id)
     turn = await _resolve_turn(member_id, body.client_message_id.strip())
     occurred_at = body.occurred_at or datetime.now(UTC)
 
-    try:
-        result = await persist_terminal_attempt(
-            AsyncSessionLocal,
-            turn.id,
-            _frame(body),
-            occurred_at=occurred_at,
-            run_id=body.run_id,
-            execution_mode=body.execution_mode,
-        )
-    except GenerationIdentityConflict as exc:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail={
-                "code": "GENERATION_IDENTITY_CONFLICT",
-                "message": str(exc),
-            },
-        ) from exc
-    except InvalidTerminalEvent as exc:
-        raise HTTPException(
-            status_code=422,
-            detail={"outcome": "rejected", "reason": str(exc)},
-        ) from exc
-    except InvalidLedgerTransition as exc:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail={"outcome": "rejected", "reason": str(exc)},
-        ) from exc
+    # 거절은 예외가 계약대로 싣는다: 신원 충돌 409 `{code, message}`, 변환 불가 422
+    # `{outcome, reason}`, 원장 전이 거절 409 `{outcome, reason}`.
+    result = await persist_terminal_attempt(
+        AsyncSessionLocal,
+        turn.id,
+        _frame(body),
+        occurred_at=occurred_at,
+        run_id=body.run_id,
+        execution_mode=body.execution_mode,
+    )
 
     if result.binding is AttemptBindingOutcome.OBSOLETE:
         return TerminalDeliveryResponse(outcome="obsolete")
@@ -221,10 +193,7 @@ async def apply_terminal(body: TerminalDeliveryBody) -> TerminalDeliveryResponse
         "projection_lag_ms": projection_lag_ms,
     }
     if outcome is TerminalPersistenceOutcome.REJECTED:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail={"outcome": "rejected"},
-        )
+        raise TerminalDeliveryRejected()
     logger.info("chat stream terminal delivered", extra=log_extra)
 
     return TerminalDeliveryResponse(outcome=outcome.value)

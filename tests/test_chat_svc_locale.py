@@ -6,7 +6,7 @@ from uuid import UUID
 
 import httpx
 import pytest
-from fastapi import HTTPException
+from app.errors import DomainError
 from sqlalchemy import delete, event, text
 from sqlalchemy.exc import OperationalError
 
@@ -301,7 +301,7 @@ async def test_selected_hindi_without_voice_is_409_without_korean_session(
         await db.commit()
     with pytest.raises(VoiceLanguageUnavailable) as error:
         await chat_svc.ensure_run(1, 1, CHARACTER_UID)
-    assert error.value.detail() == {
+    assert error.value.detail == {
         'code': 'VOICE_LANGUAGE_NOT_AVAILABLE', 'retryable': False,
         'locale': 'hi', 'available': ['en', 'ja', 'ko'],
     }
@@ -317,7 +317,7 @@ async def test_unavailable_locale_remains_409_without_a_korean_retry(
     )
     assert response.status_code == 200
     transport.status = 409
-    with pytest.raises(HTTPException) as error:
+    with pytest.raises(DomainError) as error:
         await chat_svc.ensure_run(1, 1, CHARACTER_UID)
     assert error.value.status_code == 409
     assert error.value.detail == {'code': 'LOCALE_NOT_AVAILABLE', 'locale': locale}
@@ -409,7 +409,7 @@ async def test_durable_call_locale_conflict_is_observable_409(db_session_factory
 
     monkeypatch.setattr(chat_svc, '_rest', lambda: Rest())
     await worker.process_call_session(db_session_factory, claim)
-    with pytest.raises(HTTPException) as error:
+    with pytest.raises(DomainError) as error:
         await worker.wait_for_call_session(db_session_factory, member_id=identity.member_id,
             character_id=identity.character_id, call_id=call.id, timeout_seconds=0.1)
     assert error.value.status_code == 409

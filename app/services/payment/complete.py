@@ -73,8 +73,14 @@ from app.services.payment.outbox import (
     enqueue_compensating_cancel,
     enqueue_payment_receipt_email,
 )
+from app.errors import ReasonedError
+from app.services.payment.errors import PaymentResultUnknown
 from app.services.payment.portone.client import PortOneClient
-from app.services.payment.portone.errors import PortOneApiError, PortOneError
+from app.services.payment.portone.errors import (
+    PortOneApiError,
+    PortOneError,
+    PortOneTransportError,
+)
 from app.services.payment.orders import CURRENCY_KRW, PROVIDER_PORTONE, get_order, transition
 
 logger = logging.getLogger(__name__)
@@ -94,11 +100,19 @@ CLAIMABLE_STATUSES: tuple[str, ...] = (
 
 
 class PaymentConflict(PortOneError):
-    """이미 처리됐거나 지금 처리 중인 주문이다."""
+    """이미 처리됐거나 지금 처리 중인 주문이다. 409, 옛 detail 은 문장."""
+
+    status_code = 409
+    code = "PAYMENT_CONFLICT"
 
 
-class PaymentAmountMismatch(PortOneError):
-    """포트원이 알려 준 결제 금액이 우리가 만든 주문의 금액과 다르다."""
+class PaymentAmountMismatch(ReasonedError, PortOneError):
+    """결제사가 알려 준 결제 금액이 우리가 만든 주문의 금액과 다르다. 400, 옛 detail 은
+    고정 문장이고 대조 값은 `reason`(로그)에 있다."""
+
+    status_code = 400
+    code = "PAYMENT_AMOUNT_MISMATCH"
+    default_message = "결제 금액이 올바르지 않습니다."
 
 
 def _pay_method(payload: dict[str, Any]) -> str | None:
@@ -337,8 +351,13 @@ async def complete_payment(
     조회 HTTP 동안 행 잠금과 DB connection 을 잡지 않는다. 먼저 존재 여부만 보고
     transaction 을 닫은 뒤 포트원에 묻고, 결과는 `transition()` 의 조건부 UPDATE 로
     적용한다 — 그래서 조회 중에 웹훅이 먼저 확정해도 여기서는 전이에 져서 끝난다.
+
+    조회가 닿지 않으면 `PaymentResultUnknown`(502)이다. 다시 부르면 된다.
     """
-    settlement = await settle_from_portone(db, client, settings, order_id=order_id)
+    try:
+        settlement = await settle_from_portone(db, client, settings, order_id=order_id)
+    except PortOneTransportError as exc:
+        raise PaymentResultUnknown(str(exc)) from exc
     # 결제 기록이 없으면 결제창을 띄우기만 하고 닫은 것이다. 실패로 적으면 같은 주문으로
     # 다시 시도할 수 없게 되므로 `READY` 그대로 둔다.
     return settlement.payment

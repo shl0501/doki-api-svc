@@ -4,7 +4,7 @@ import asyncio
 from datetime import datetime, timezone
 
 import pytest
-from fastapi import HTTPException
+from app.errors import DomainError
 from sqlalchemy import func, select
 
 from app.models import CallFinalizationIntent, ChatRunFinalization
@@ -68,7 +68,7 @@ async def test_an_end_barrier_committed_first_blocks_the_new_admission(
         await db.commit()
 
     async with pg_factory() as db:
-        with pytest.raises(HTTPException) as error:
+        with pytest.raises(DomainError) as error:
             await admit_bound_message(
                 db, member_id=identity.member_id, character_ref=handle, body=body()
             )
@@ -98,7 +98,7 @@ async def test_an_end_that_arrives_after_the_admission_commit_keeps_the_turn(
     assert [row.id for row in rows] == [admission.binding.turn_id]
     # A later end must still stop the next message, not retroactively undo this one.
     async with pg_factory() as db:
-        with pytest.raises(HTTPException):
+        with pytest.raises(DomainError):
             await admit_bound_message(
                 db,
                 member_id=identity.member_id,
@@ -118,7 +118,7 @@ async def test_a_closed_run_is_refused_even_while_the_call_looks_active(
         await db.commit()
 
     async with pg_factory() as db:
-        with pytest.raises(HTTPException):
+        with pytest.raises(DomainError):
             await admit_bound_message(
                 db, member_id=identity.member_id, character_ref=handle, body=body()
             )
@@ -196,7 +196,7 @@ async def test_pair_lock_order_lets_the_end_win_when_it_commits_first(
                     db, member_id=identity.member_id, character_ref=handle, body=body()
                 )
                 await db.commit()
-            except HTTPException as error:
+            except DomainError as error:
                 admission_result["error"] = error.status_code
                 await db.rollback()
 

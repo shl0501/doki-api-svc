@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from fastapi import HTTPException
+from app.services.auth.errors import RefreshTokenInvalid
 
 from app.models.member.auth_session import AuthSession
 from app.models.member.member import Member
@@ -33,12 +33,12 @@ async def test_issue_and_rotate(db):
     assert new_raw != raw
 
     # 회전 후 옛 토큰은 무효
-    with pytest.raises(HTTPException):
+    with pytest.raises(RefreshTokenInvalid):
         await rotate_session(db, raw)
 
 
 async def test_rotate_rejects_unknown_token(db):
-    with pytest.raises(HTTPException):
+    with pytest.raises(RefreshTokenInvalid):
         await rotate_session(db, "nonexistent")
 
 
@@ -53,6 +53,6 @@ async def test_rotate_rejects_expired_token(db):
     )
     await db.flush()
 
-    with pytest.raises(HTTPException) as exc:
+    with pytest.raises(RefreshTokenInvalid) as exc:
         await rotate_session(db, "expired")
     assert exc.value.status_code == 401

@@ -8,9 +8,11 @@ from typing import Any
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.errors import Unprocessable
 from app.models.chatting.chat_stream_turn import ChatStreamTurn
 from app.models.chatting.chatting_history import ChattingHistory
 from app.models.chatting.chatting_room import ChattingRoom
+from app.services.chat_stream.errors import InternalMemberIdInvalid
 from app.services.chat_stream.ledger import (
     AttemptBindingOutcome,
     ChatStreamLedger,
@@ -28,8 +30,24 @@ from app.services.conversation import finalization
 from app.services.conversation.last_chatting import advance_last_chatting
 
 
-class InvalidTerminalEvent(ValueError):
-    """A terminal frame cannot be safely converted into platform history."""
+class InvalidTerminalEvent(Unprocessable, ValueError):
+    """A terminal frame cannot be safely converted into platform history.
+
+    chat-svc 내부 콜백 계약으로 422 `{"outcome": "rejected", "reason"}`.
+    """
+
+    code = "INVALID_TERMINAL_EVENT"
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason, detail={"outcome": "rejected", "reason": reason})
+
+
+def delivery_member_id(raw: str) -> int:
+    """chat-svc 터미널 전달의 `userId`(문자열)를 회원 id 로 읽는다. 아니면 422."""
+    try:
+        return int(raw)
+    except ValueError as exc:
+        raise InternalMemberIdInvalid() from exc
 
 
 class TerminalPersistenceOutcome(Enum):

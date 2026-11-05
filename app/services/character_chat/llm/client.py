@@ -29,16 +29,17 @@ logger = logging.getLogger(__name__)
 class OpenAICompatibleLLMError(LLMError):
     """공급자 호출 실패. 원인을 로그로 좇을 수 있게 상태 코드와 응답 앞부분을 함께 든다.
 
-    메시지는 예전 그대로다(공급자 이름과 예외 종류). `status_code` 는 HTTP 응답이 있었을
-    때만, `detail` 은 공급자 응답 본문(또는 SDK 오류 문구)의 앞 300자다.
+    메시지는 예전 그대로다(공급자 이름과 예외 종류). `provider_status_code` 는 HTTP 응답이
+    있었을 때만, `provider_detail` 은 공급자 응답 본문(또는 SDK 오류 문구)의 앞 300자다.
+    (`status_code`·`detail` 은 `DomainError` 의 응답 값이라 공급자 값과 이름을 나눈다.)
     """
 
     def __init__(
         self, message: str, *, status_code: int | None = None, detail: str | None = None
     ) -> None:
         super().__init__(message)
-        self.status_code = status_code
-        self.detail = detail[:300] if detail else None
+        self.provider_status_code = status_code
+        self.provider_detail = detail[:300] if detail else None
 
 
 def _to_messages(messages: list[ChatMessage]) -> list[dict[str, str]]:

@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -14,6 +14,7 @@ from app.api.schemas.moderation import (
 from app.db.session import get_db
 from app.models.character.character import Character
 from app.services import moderation
+from app.services.character.errors import CharacterNotFound
 
 router = APIRouter(prefix="/api/v1", tags=["moderation"])
 
@@ -45,7 +46,7 @@ async def block(
 ):
     exists = await db.scalar(select(Character.id).where(Character.id == character_id))
     if exists is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="존재하지 않는 캐릭터입니다.")
+        raise CharacterNotFound("존재하지 않는 캐릭터입니다.")
     await moderation.block_character(db, member_id=member_id, character_id=character_id)
 
 

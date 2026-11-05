@@ -25,6 +25,8 @@ from urllib.parse import quote
 import httpx
 
 from app.config import Settings
+from app.errors import DomainError, Unavailable
+from app.errors import ReasonedError
 from app.services.common.capacity import CapacityExceeded, capacity_scope, get_budgets
 from app.services.observability.request_context import (
     REQUEST_ID_HEADER,
@@ -41,8 +43,36 @@ _PENDING_STATUSES = frozenset({"accepted", "rendering"})
 _DELIVERY_PAGE_LIMIT = 100
 
 
-class VoiceUnavailable(Exception):
-    """voice-svc 에 물어보지 못했다 — 전송 실패·타임아웃·용량 초과·5xx·미구현."""
+class VoiceUnavailable(ReasonedError, Unavailable):
+    """voice-svc 에 물어보지 못했다 — 전송 실패·타임아웃·용량 초과·5xx·미구현.
+
+    503 `{code: VOICE_SERVICE_UNAVAILABLE, retryable: true}`. 이유(생성 인자)는 로그에만 남는다.
+    """
+
+    code = "VOICE_SERVICE_UNAVAILABLE"
+    detail_form = "object"
+    fixed_extra = {"retryable": True}
+
+
+class VoiceServiceNotConfigured(Unavailable):
+    """voice-svc 주소·토큰이 없다(운영 목소리 목록). 503 `{code}`."""
+
+    code = "VOICE_SERVICE_NOT_CONFIGURED"
+    detail_form = "object"
+
+
+class VoiceReplayRejected(DomainError):
+    """커밋된 턴의 음성 재생 거절. 상태·코드는 자리마다 다르다.
+
+    detail 은 `{code}` 이고 재시도할 수 있으면 `"retryable": true` 를 더한다.
+    """
+
+    detail_form = "object"
+
+    def __init__(self, status_code: int, code: str, *, retryable: bool = False) -> None:
+        self.status_code = status_code
+        self.code = code
+        super().__init__(extra={"retryable": True} if retryable else None)
 
 
 @dataclass(frozen=True, slots=True)

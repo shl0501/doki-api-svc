@@ -1,7 +1,7 @@
 from app.services.payment.billing import (
     BillingChargeConflict,
-    BillingChargeUnavailable,
     BillingKeyNotFound,
+    BillingKeyRefused,
     charge_with_billing_key,
     expire_billing_key,
     get_billing_key,
@@ -33,8 +33,8 @@ __all__ = [
     "CURRENCY_KRW",
     "PROVIDER_PORTONE",
     "BillingChargeConflict",
-    "BillingChargeUnavailable",
     "BillingKeyNotFound",
+    "BillingKeyRefused",
     "PaymentAmountMismatch",
     "PaymentConflict",
     "PaymentPrepareConflict",

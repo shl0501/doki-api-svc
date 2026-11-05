@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from types import SimpleNamespace
 
 import pytest
-from fastapi import HTTPException
+from app.errors import DomainError
 from sqlalchemy import func, select
 
 from app.config import get_settings
@@ -259,7 +259,7 @@ async def test_final_read_preserves_committed_winner_while_another_observer_wait
             if winner == "session_closed":
                 # The committed end wins the race; the answer is its 409, not a
                 # capacity rejection of this observer.
-                with pytest.raises(HTTPException) as error:
+                with pytest.raises(DomainError) as error:
                     await w.wait_for_call_session(
                         db_session_factory, member_id=identity.member_id,
                         character_id=identity.character_id, call_id=call.id,

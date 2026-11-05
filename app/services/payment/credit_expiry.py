@@ -22,6 +22,7 @@ from dataclasses import dataclass
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.errors import Unavailable
 from app.services import app_settings
 
 logger = logging.getLogger(__name__)
@@ -29,14 +30,14 @@ logger = logging.getLogger(__name__)
 CREDIT_GRANT_UNAVAILABLE = "CREDIT_GRANT_UNAVAILABLE"
 
 
-class CreditGrantUnavailable(Exception):
-    """만료 설정을 읽지 못해 결제로 산 크레딧을 적립할 수 없다. 응답 코드는 `code`."""
+class CreditGrantUnavailable(Unavailable):
+    """만료 설정을 읽지 못해 결제로 산 크레딧을 적립할 수 없다. 503 `{code, message}`."""
 
     code = CREDIT_GRANT_UNAVAILABLE
+    detail_form = "object"
 
     def __init__(self, message: str = "지금은 결제할 수 없습니다. 잠시 뒤 다시 시도해 주세요."):
         super().__init__(message)
-        self.message = message
 
 
 @dataclass(frozen=True)

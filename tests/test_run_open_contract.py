@@ -8,6 +8,7 @@ RunOpenRejected 를 던지고, 라우트는 CHAT_STREAM_TYPED_FAILURES_ENABLED �
 
 from __future__ import annotations
 
+import json
 import logging
 import uuid
 from types import SimpleNamespace
@@ -361,7 +362,9 @@ async def test_flag_off_keeps_the_legacy_502_bytes(monkeypatch, maker, caplog, p
         response = await _post(monkeypatch, maker, path, REJECTIONS[name], typed=False)
 
     assert response.status_code == legacy.status_code == 502
-    assert response.content == legacy.content == LEGACY_502
+    assert response.content == legacy.content
+    # 옛 본문(LEGACY_502)은 detail 하나였다. 이제 맨 위 code·message 가 더 붙고 detail 은 그대로다.
+    assert response.json()["detail"] == json.loads(LEGACY_502)["detail"]
     assert _comparable_headers(response) == _comparable_headers(legacy)
     # 이유는 로그에만 남는다.
     reason = REJECTIONS[name].reason.value
@@ -379,7 +382,7 @@ async def test_flag_on_maps_each_reason_to_its_contract(monkeypatch, maker, path
 
     status_code, detail, retry_after = TYPED[name]
     assert response.status_code == status_code
-    assert response.json() == {"detail": detail}
+    assert response.json()["detail"] == detail
     assert response.headers.get("retry-after") == retry_after
 
 
@@ -408,10 +411,10 @@ async def test_rejected_message_leaves_no_unbound_pending_turn(monkeypatch, make
     ],
 )
 def test_open_rejected_log_level_and_fields(caplog, name, level):
-    from app.api.routes.conversation_stream import _run_open_error
+    from app.api.routes.conversation_stream import _log_run_open_rejected
 
     with caplog.at_level(logging.INFO, logger="app.api.routes.conversation_stream"):
-        _run_open_error(REJECTIONS[name])
+        _log_run_open_rejected(REJECTIONS[name])
     record = next(
         r for r in caplog.records if r.getMessage().startswith("chat_stream.open_rejected")
     )

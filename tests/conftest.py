@@ -145,7 +145,34 @@ async def client(db):
     from httpx import ASGITransport, AsyncClient
 
     async def _override_db():
-        yield db
+        # 실제 `get_db` 는 요청마다 세션을 열고, 업무 예외가 지나가면 그 요청이 쓴 것을
+        # 되돌린다(ADR-0035 X10). 여기서는 테스트와 세션을 나눠 쓰므로 그 요청이 쓴 것만
+        # 되돌린다.
+        # - 테스트가 flush 만 해 둔 준비 데이터가 있으면(트랜잭션이 열려 있으면) SAVEPOINT 로.
+        # - 없으면 요청이 flush 한 것이 있을 때만 통째로. 읽기만 한 요청을 되돌리면 테스트가
+        #   들고 있는 객체가 만료될 뿐 운영과 뜻이 같지 않다.
+        # 늘 SAVEPOINT 를 열면 sqlite 가 다른 세션의 쓰기를 잠근다.
+        savepoint = await db.begin_nested() if db.in_transaction() else None
+        wrote = []
+
+        def _mark(*_args):
+            wrote.append(True)
+
+        event.listen(db.sync_session, "after_flush", _mark)
+        try:
+            yield db
+        except BaseException:
+            if savepoint is not None:
+                if savepoint.is_active:
+                    await savepoint.rollback()
+            elif wrote:
+                await db.rollback()
+            raise
+        else:
+            if savepoint is not None and savepoint.is_active:
+                await savepoint.commit()
+        finally:
+            event.remove(db.sync_session, "after_flush", _mark)
 
     app.dependency_overrides[get_db] = _override_db
     async with AsyncClient(
@@ -161,7 +188,11 @@ async def request_scoped_client(db_session_factory):
 
     async def _override_db():
         async with db_session_factory() as session:
-            yield session
+            try:
+                yield session
+            except BaseException:
+                await session.rollback()
+                raise
 
     app.dependency_overrides[get_db] = _override_db
     async with AsyncClient(

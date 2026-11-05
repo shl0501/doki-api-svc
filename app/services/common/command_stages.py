@@ -176,7 +176,7 @@ def _emit(record: dict) -> None:
 def _outcome(exc: BaseException | None) -> str:
     from fastapi import HTTPException
 
-    from app.services.common.capacity import CapacityExceeded
+    from app.errors import DomainError
 
     if exc is None:
         return "ok"
@@ -184,7 +184,8 @@ def _outcome(exc: BaseException | None) -> str:
         return "cancelled"
     if isinstance(exc, TimeoutError):
         return "timeout"
-    if isinstance(exc, (HTTPException, CapacityExceeded)):
+    # 업무 거절(DomainError — 용량 초과 `CapacityExceeded` 포함)과 아직 남은 HTTPException.
+    if isinstance(exc, (HTTPException, DomainError)):
         return "rejected"
     return "error"
 

@@ -21,10 +21,11 @@ from __future__ import annotations
 
 import html
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from fastapi.responses import HTMLResponse
 
 from app.config import Settings, get_settings
+from app.errors import NotFound
 
 router = APIRouter(tags=["checkout"])
 
@@ -390,7 +391,7 @@ async def checkout_page(settings: Settings = Depends(get_settings)) -> HTMLRespo
     없기 때문이다.
     """
     if not settings.portone_checkout_demo_enabled:
-        raise HTTPException(status_code=404, detail="Not Found")
+        raise NotFound("Not Found")
     # 페이지에 CSS·JS 의 중괄호가 많아 format 대신 자리표시자를 바꾼다.
     return HTMLResponse(
         PAGE.replace("__SERVICE_NAME__", html.escape(settings.service_display_name))

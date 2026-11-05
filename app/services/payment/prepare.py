@@ -20,6 +20,7 @@ PREPARING → READY·PREPARE_FAILED·EXPIRED, READY → EXPIRED 는 모두 조�
 
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
@@ -36,7 +37,9 @@ from app.models.credit.payment import (
     PAYMENT_READY,
     Payment,
 )
+from app.errors import Conflict
 from app.services.payment.credit_expiry import read_purchase_expiry
+from app.services.payment.errors import PaymentPrepareFailed
 from app.services.payment.orders import (
     call_lease_free,
     claim_call_lease,
@@ -49,8 +52,13 @@ from app.services.payment.portone.client import PortOneClient
 from app.services.payment.portone.errors import PortOneApiError, PortOneTransportError
 
 
-class PaymentPrepareConflict(Exception):
-    """같은 멱등성 키를 다른 상품에 쓰거나 끝난 준비 요청을 재사용했다."""
+logger = logging.getLogger(__name__)
+
+
+class PaymentPrepareConflict(Conflict):
+    """같은 멱등성 키를 다른 상품에 쓰거나 끝난 준비 요청을 재사용했다. 409, 옛 detail 은 문장."""
+
+    code = "PAYMENT_PREPARE_CONFLICT"
 
 
 def _utc(value: datetime) -> datetime:
@@ -247,7 +255,8 @@ async def prepare_payment(
             provider_call_last_error=exc.error_type[:64],
         )
         await db.commit()
-        raise
+        logger.exception("portone pre-register 실패")
+        raise PaymentPrepareFailed(str(exc)) from exc
 
     ready = await finish_prepare_lease(
         db,

@@ -8,20 +8,19 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
-from fastapi import HTTPException
 from sqlalchemy import and_, or_, select
 
 from app.models.member.content_locale import (
     DEFAULT_CONTENT_LOCALE,
     SUPPORTED_CONTENT_LOCALES,
 )
-from app.services.common.retry_after import RETRY_AFTER_SECONDS
 from app.models.chatting.call_finalization_intent import (
     CallFinalizationIntent as Intent,
 )
 from app.models.chatting.video_chatting import VideoChatting, VideoChattingStatus
 from app.services.common import command_stages
 from app.services.conversation import finalization as f
+from app.services.conversation.errors import CallFinalizationInProgress
 from app.services.conversation.finalization_policy import retry_delay_seconds
 
 
@@ -36,12 +35,8 @@ class CallSessionClaim:
     failure_count: int
 
 
-def ended_error():
-    return HTTPException(
-        409,
-        detail={"code": "CALL_FINALIZATION_IN_PROGRESS"},
-        headers={"Retry-After": RETRY_AFTER_SECONDS},
-    )
+def ended_error() -> CallFinalizationInProgress:
+    return CallFinalizationInProgress()
 
 
 async def prepare_call_session_request(db, *, call_id: int, request: dict) -> None:

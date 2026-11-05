@@ -12,7 +12,7 @@ import time
 import unicodedata
 
 import pytest
-from fastapi import HTTPException
+from app.errors import DomainError
 from sqlalchemy import func, select
 
 from app.models.character.character import Character
@@ -211,7 +211,7 @@ async def _call(db, *, member_id, character_ref, turn_id, method="POST", enabled
 
 
 async def _error_code(db, **kwargs):
-    with pytest.raises(HTTPException) as info:
+    with pytest.raises(DomainError) as info:
         await _call(db, **kwargs)
     assert isinstance(info.value.detail, dict)
     return info.value.detail["code"], info.value.detail["retryable"]
@@ -1134,16 +1134,16 @@ async def test_unexpected_transport_failure_folds_to_503(db, install_rest, monke
 async def test_deliberate_http_exception_is_not_folded(db, install_rest, monkeypatch):
     member, character, turn_id = await _ready_turn(db)
     install_rest()
-    deliberate = HTTPException(
-        status_code=418, detail={"code": "TEAPOT", "retryable": False}
-    )
+    from app.services.conversation.errors import ReplySuggestionsRejected
+
+    deliberate = ReplySuggestionsRejected(418, "TEAPOT")
 
     async def _teapot(db_, **kwargs):
         raise deliberate
 
     monkeypatch.setattr(ChatStreamLedger, "owned", _teapot)
 
-    with pytest.raises(HTTPException) as info:
+    with pytest.raises(DomainError) as info:
         await _call(
             db, member_id=member.id, character_ref=character.handle, turn_id=turn_id
         )

@@ -12,8 +12,6 @@ import uuid
 from dataclasses import dataclass
 from typing import Literal
 
-from fastapi import HTTPException
-
 from app.config import get_settings
 from app.services.character import relationship
 from app.services.character.chat_svc_http import ChatSvcRest
@@ -22,6 +20,7 @@ from app.services.character.chat_svc_batch import (
     GenerationReference,
 )
 from app.services.character.run_open import (
+    LocaleNotAvailable,
     NoChapterCause,
     RunOpenReason,
     RunOpenRejected,
@@ -869,6 +868,8 @@ async def _open_run(
     열지 못하면 `RunOpenRejected` 를 던진다. 이유를 확인한 경우만 그 이유를 싣고, 나머지는
     전부 `UPSTREAM_UNAVAILABLE` 이다 — 실제 장애가 정상 진행 상태로 숨지 않게 한다.
     """
+    from app.services.conversation.errors import ObserverCapacityExceeded
+
     rest = _rest()
     if not rest.configured:
         logger.info("%s.skip base=%s", prefix, rest.configured)
@@ -972,13 +973,7 @@ async def _open_run(
         if res is not None and res.status_code == 409:
             error = (res.json().get("detail") or {}).get("error") or {}
             if error.get("code") == "LOCALE_NOT_AVAILABLE":
-                raise HTTPException(
-                    status_code=409,
-                    detail={
-                        "code": "LOCALE_NOT_AVAILABLE",
-                        "locale": session_body["locale"],
-                    },
-                )
+                raise LocaleNotAvailable(session_body["locale"])
         if res is None or res.status_code not in (200, 201):
             status = res.status_code if res is not None else None
             logger.warning("%s.session status=%s chapter=%s", prefix, status, chapter)
@@ -1003,7 +998,10 @@ async def _open_run(
                 RunOpenReason.UPSTREAM_UNAVAILABLE, run_id=run_id, chapter_uid=chapter
             )
         return run_id
-    except (HTTPException, VoiceLanguageUnavailable, RunOpenRejected):
+    except (
+        LocaleNotAvailable, ObserverCapacityExceeded, VoiceLanguageUnavailable, RunOpenRejected
+    ):
+        # 이유를 아는 거절(관찰자 자리 없음은 이전 정산 대기 `await_finalize` 에서 온다)은 그대로 올린다.
         raise
     except Exception as exc:  # noqa: BLE001
         logger.warning("%s.session_failed chapter=%s", prefix, chapter, exc_info=True)

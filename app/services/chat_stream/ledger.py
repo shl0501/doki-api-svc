@@ -9,12 +9,15 @@ from sqlalchemy import case, delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.errors import Conflict
 from app.models.chatting.chat_stream_turn import ChatStreamTurn
 from app.services.chat_stream.reconcile_schedule import (
     claim_for_dispatch,
     invalidate,
     invalidation_values,
 )
+from app.errors import ReasonedError
+from app.services.common.retry_after import RETRY_AFTER_SECONDS
 from app.services.chat_stream.types import (
     GenerationExecutionMode,
     StreamOperationKind,
@@ -28,16 +31,33 @@ class AdmitTurnResult:
     created: bool
 
 
-class ClientMessageIdReused(ValueError):
-    pass
+class ClientMessageIdReused(ReasonedError, Conflict, ValueError):
+    """같은 client_message_id 로 다른 본문이 왔다. 409 `{code}`."""
+
+    code = "CLIENT_MESSAGE_ID_REUSED"
+    detail_form = "object"
 
 
-class InvalidLedgerTransition(ValueError):
-    pass
+class InvalidLedgerTransition(Conflict, ValueError):
+    """원장이 받을 수 없는 전이. chat-svc 내부 콜백 계약으로 409 `{"outcome": "rejected", "reason"}`."""
+
+    code = "INVALID_LEDGER_TRANSITION"
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason, detail={"outcome": "rejected", "reason": reason})
 
 
-class UnfinishedTurnCapacityExceeded(Exception):
-    """The pair's durable unfinished-reference budget is exhausted."""
+class UnfinishedTurnCapacityExceeded(ReasonedError):
+    """The pair's durable unfinished-reference budget is exhausted.
+
+    503 `{code: CHAT_STREAM_CAPACITY_EXCEEDED, retryable: true}` + `Retry-After`.
+    """
+
+    status_code = 503
+    code = "CHAT_STREAM_CAPACITY_EXCEEDED"
+    detail_form = "object"
+    fixed_extra = {"retryable": True}
+    fixed_headers = {"Retry-After": RETRY_AFTER_SECONDS}
 
 
 async def _discard_unbound(db, *conditions) -> list[str]:
@@ -105,8 +125,11 @@ class AttemptBindingOutcome(StrEnum):
     OBSOLETE = "obsolete"
 
 
-class GenerationIdentityConflict(Exception):
-    pass
+class GenerationIdentityConflict(Conflict):
+    """생성 신원(run·잡·시도)이 원장과 어긋난다. 409 `{code, message}`(message 는 이유)."""
+
+    code = "GENERATION_IDENTITY_CONFLICT"
+    detail_form = "object"
 
 
 _CAPTURE_CALL = object()

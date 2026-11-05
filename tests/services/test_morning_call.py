@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from fastapi import HTTPException
+from app.errors import DomainError
 from sqlalchemy import func, select
 
 from app.api.schemas.morning_call import MorningCallRequest
@@ -272,7 +272,7 @@ async def test_accept_cancel_race_rolls_back_new_call(db, monkeypatch):
         return result
 
     monkeypatch.setattr(service, "start_or_resume_call", cancelled_during_start)
-    with pytest.raises(HTTPException) as exc:
+    with pytest.raises(DomainError) as exc:
         await service.accept(
             db, occurrence_id=occurrence.id, member_id=schedule.member_id
         )
@@ -289,7 +289,7 @@ async def test_decline_is_idempotent_and_prevents_accept(db):
             db, occurrence_id=occurrence.id, member_id=schedule.member_id
         )
         await db.commit()
-    with pytest.raises(HTTPException):
+    with pytest.raises(DomainError):
         await service.accept(
             db, occurrence_id=occurrence.id, member_id=schedule.member_id
         )

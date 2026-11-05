@@ -452,3 +452,81 @@ async def test_voided_list_recovers_an_upgraded_away_token_and_skips_unknown_or_
     assert await _payment_status(db, "GPA.test..1") == PAYMENT_PAID
     assert (await db.get(MemberCallAllowance, 1)).plan_code == "ping_plus"
     assert await db.scalar(select(func.count()).select_from(SubscriptionVoidedOrder)) == 1
+
+
+# ── RTDN 콜백 규칙(ADR-0035 X10, F28 ③) ─────────────────────────────
+
+
+async def _rtdn_route(client, db, monkeypatch, store):
+    from app.api.routes import payments_iap
+    from tests.routes.test_payments_iap_api import _rtdn
+
+    await seed(db)
+    db.add(SubscriptionAccount(party_id=1, account_id=account_id_for(1)))
+    await db.commit()
+    monkeypatch.setattr(payments_iap, "get_google_play_client", lambda: store)
+    monkeypatch.setattr(get_settings(), "google_rtdn_token", "subscription-test-secret")
+    monkeypatch.setattr(get_settings(), "google_play_package_name", "com.dokilabs.android")
+    payload = {
+        "packageName": "com.dokilabs.android",
+        "subscriptionNotification": {"purchaseToken": "purchase-1", "notificationType": 4},
+    }
+
+    async def post():
+        return await client.post(
+            "/api/v1/payments/iap/google/rtdn?token=subscription-test-secret", json=_rtdn(payload)
+        )
+
+    return post
+
+
+async def test_rtdn_permanent_failure_is_kept_as_unprocessed_and_accepted(client, db, monkeypatch):
+    """등록 안 된 구독 상품은 다시 받아도 같다 — 4xx 대신 「처리 못 한 알림」 + 200."""
+    from app.models.credit.unprocessed_callback import UnprocessedCallback
+
+    store = Store()
+    store.body["lineItems"][0]["productId"] = "not_a_plan"
+    post = await _rtdn_route(client, db, monkeypatch, store)
+
+    for _ in range(2):
+        assert (await post()).status_code == 200
+
+    [row] = list(await db.scalars(select(UnprocessedCallback)))
+    assert (row.source, row.external_id, row.error_code, row.event_type) == (
+        "google_rtdn",
+        "1",
+        "UNKNOWN_PRODUCT",
+        "subscriptionNotification",
+    )
+    assert await db.scalar(select(func.count()).select_from(GoogleSubscription)) == 0
+
+
+async def test_rtdn_store_failure_is_5xx_for_redelivery(client, db, monkeypatch):
+    """스토어 조회 실패는 다시 받으면 달라질 수 있다 — 5xx, 행을 남기지 않는다."""
+    from app.models.credit.unprocessed_callback import UnprocessedCallback
+
+    store = Store()
+
+    async def unavailable(token):
+        raise IapStoreUnavailable("store down")
+
+    store.get_subscription = unavailable
+    post = await _rtdn_route(client, db, monkeypatch, store)
+
+    response = await post()
+    assert response.status_code == 502
+    assert await db.scalar(select(func.count()).select_from(UnprocessedCallback)) == 0
+
+
+async def test_rtdn_pending_payment_is_not_dropped(client, db, monkeypatch):
+    """보류 결제는 끝나면 결과가 달라진다 — 409 그대로 돌려 재전송을 받는다."""
+    from app.models.credit.unprocessed_callback import UnprocessedCallback
+
+    store = Store()
+    store.body["subscriptionState"] = "SUBSCRIPTION_STATE_PENDING"
+    post = await _rtdn_route(client, db, monkeypatch, store)
+
+    response = await post()
+    assert response.status_code == 409
+    assert response.json()["code"] == "PURCHASE_PENDING"
+    assert await db.scalar(select(func.count()).select_from(UnprocessedCallback)) == 0

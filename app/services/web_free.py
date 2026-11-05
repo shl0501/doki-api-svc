@@ -33,10 +33,10 @@ import logging
 from datetime import datetime, time, timezone
 from zoneinfo import ZoneInfo
 
-from fastapi import HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.errors import DomainError
 from app.models.chatting.chat_stream_turn import (
     ChatStreamTurn,
     StreamOperationKind,
@@ -84,42 +84,40 @@ def kst_day_start(now: datetime | None = None) -> datetime:
     return local_midnight.astimezone(timezone.utc)
 
 
-class WebDailyLimitError(Exception):
-    """웹 하루 상한 때문에 거절한다. 라우트는 `http_error()` 를 그대로 올린다."""
-
-    def http_error(self) -> HTTPException:  # pragma: no cover — 하위 클래스가 정한다
-        raise NotImplementedError
+class WebDailyLimitError(DomainError):
+    """웹 하루 상한 때문에 거절한다."""
 
 
 class DailyLimitReached(WebDailyLimitError):
+    """429 `{code, (kind,) limit, used}`."""
+
+    status_code = 429
+
     def __init__(self, code: str, *, limit: int, used: int, kind: str | None = None) -> None:
-        super().__init__(f"{code}: {used}/{limit}")
         self.code = code
         self.kind = kind
         self.limit = limit
         self.used = used
-
-    def http_error(self) -> HTTPException:
-        detail: dict[str, object] = {"code": self.code}
-        if self.kind is not None:
-            detail["kind"] = self.kind
-        detail["limit"] = self.limit
-        detail["used"] = self.used
-        return HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=detail)
+        extra: dict[str, object] = {}
+        if kind is not None:
+            extra["kind"] = kind
+        extra["limit"] = limit
+        extra["used"] = used
+        super().__init__(extra=extra)
+        self.args = (f"{code}: {used}/{limit}",)
 
 
 class DailyLimitUnavailable(WebDailyLimitError):
-    """상한 행이 없거나 값이 틀리다. 코드가 상한을 지어내지 않는다 — 무제한도 0 도 아니다."""
+    """상한 행이 없거나 값이 틀리다. 코드가 상한을 지어내지 않는다 — 무제한도 0 도 아니다.
+    503 `{code: DAILY_LIMIT_UNAVAILABLE}`."""
+
+    status_code = 503
+    code = "DAILY_LIMIT_UNAVAILABLE"
 
     def __init__(self, key: str) -> None:
-        super().__init__(key)
+        super().__init__()
         self.key = key
-
-    def http_error(self) -> HTTPException:
-        return HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail={"code": "DAILY_LIMIT_UNAVAILABLE"},
-        )
+        self.args = (key,)
 
 
 async def _limit(db: AsyncSession, setting: app_settings.AppSetting[int]) -> int:
@@ -226,10 +224,11 @@ async def active_call_id(
     )
 
 
-def text_chat_disabled() -> HTTPException:
-    return HTTPException(
-        status_code=status.HTTP_403_FORBIDDEN, detail={"code": TEXT_CHAT_DISABLED}
-    )
+class TextChatDisabled(DomainError):
+    """403 `{code: TEXT_CHAT_DISABLED}`."""
+
+    status_code = 403
+    code = TEXT_CHAT_DISABLED
 
 
 async def guard_web_call_turn(
@@ -247,7 +246,7 @@ async def guard_web_call_turn(
     if not client_is_web():
         return
     if call_id is None:
-        raise text_chat_disabled()
+        raise TextChatDisabled()
     limit = await _limit(db, app_settings.WEB_DAILY_CALL_REPLIES)
     used = await call_replies_today(
         db, member_id=member_id, exclude_client_message_id=client_message_id

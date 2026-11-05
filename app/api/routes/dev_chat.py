@@ -1,11 +1,12 @@
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
+from fastapi import APIRouter, Depends, Header, Request
 
 from app.api.deps import get_member_id_allow_dev
 from app.api.schemas.dev_chat import DevChatStreamRequest
 from app.config import get_settings
+from app.services.chat_stream.errors import DevChatDisabled
 from app.services.chat_stream.upstream import (
-    ChatStreamUnavailable,
     ChatSvcUpstream,
+    open_dev_stream,
     raw_proxy_response,
 )
 
@@ -13,7 +14,7 @@ from app.services.chat_stream.upstream import (
 def require_debug() -> None:
     """DEBUG 가 꺼져 있으면 404. 라우터 단에서 다시 확인한다."""
     if not get_settings().debug:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
+        raise DevChatDisabled()
 
 
 router = APIRouter(
@@ -34,8 +35,8 @@ async def stream_message(
     body: DevChatStreamRequest,
     member_id: int = Depends(get_member_id_allow_dev),
 ):
-    try:
-        upstream = await _shared_upstream(request).open_message(
+    upstream = await open_dev_stream(
+        _shared_upstream(request).open_message(
             member_id=member_id,
             run_id=run_id,
             user_message=body.user_message,
@@ -43,11 +44,7 @@ async def stream_message(
             tts_client_id=body.tts_client_id,
             observation=body.observation,
         )
-    except ChatStreamUnavailable as exc:
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="chat-svc stream unavailable",
-        ) from exc
+    )
     return raw_proxy_response(upstream)
 
 
@@ -58,15 +55,11 @@ async def stream_events(
     last_event_id: str | None = Header(default=None, alias="Last-Event-ID"),
     member_id: int = Depends(get_member_id_allow_dev),
 ):
-    try:
-        upstream = await _shared_upstream(request).open_events(
+    upstream = await open_dev_stream(
+        _shared_upstream(request).open_events(
             member_id=member_id,
             run_id=run_id,
             last_event_id=last_event_id,
         )
-    except ChatStreamUnavailable as exc:
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="chat-svc stream unavailable",
-        ) from exc
+    )
     return raw_proxy_response(upstream)

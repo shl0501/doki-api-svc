@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Request, Response, status
+from fastapi import APIRouter, Depends, Path, Request, Response, status
 
 from app.api.routes.conversation_stream import get_stream_member_id
 from app.config import get_settings
@@ -21,21 +21,12 @@ from app.services.chat_stream.context import resolve_owned_turn
 from app.services.conversation_voice.voice_assets import (
     VoiceDeliveryClient,
     VoiceLookup,
-    VoiceUnavailable,
+    VoiceReplayRejected,
 )
 from app.services.common.db_work_budget import db_work_session
 
 router = APIRouter(prefix="/api/v1", tags=["conversation-voice"])
 logger = logging.getLogger(__name__)
-
-
-def _coded_error(
-    status_code: int, code: str, *, retryable: bool = False
-) -> HTTPException:
-    detail: dict[str, object] = {"code": code}
-    if retryable:
-        detail["retryable"] = True
-    return HTTPException(status_code=status_code, detail=detail)
 
 
 def _voice_client(request: Request) -> VoiceDeliveryClient:
@@ -63,27 +54,21 @@ async def _turn_voice(
         turn_no = turn.committed_turn_no
     # 오프닝이 턴 0 을 커밋하므로 참·거짓으로 보면 안 된다 — 0 은 "아직"이 아니라 첫 마디다.
     if turn_no is None:
-        raise _coded_error(status.HTTP_409_CONFLICT, "VOICE_TURN_NOT_READY")
+        raise VoiceReplayRejected(status.HTTP_409_CONFLICT, "VOICE_TURN_NOT_READY")
     client = _voice_client(request)
     if not client.configured:
-        raise _coded_error(
+        raise VoiceReplayRejected(
             status.HTTP_503_SERVICE_UNAVAILABLE, "VOICE_REPLAY_UNAVAILABLE"
         )
     assert run_id is not None  # resolve_owned_turn 이 빈 run 을 404 로 걸렀다
-    try:
-        lookup = await client.lookup(run_id=run_id, turn_ref=str(turn_no), seq=seq)
-    except VoiceUnavailable as exc:
-        raise _coded_error(
-            status.HTTP_503_SERVICE_UNAVAILABLE,
-            "VOICE_SERVICE_UNAVAILABLE",
-            retryable=True,
-        ) from exc
+    # voice-svc 를 못 읽으면 `VoiceUnavailable` — 503 `{code: VOICE_SERVICE_UNAVAILABLE, retryable: true}`.
+    lookup = await client.lookup(run_id=run_id, turn_ref=str(turn_no), seq=seq)
     if not lookup.parts:
         if lookup.pending:
-            raise _coded_error(
+            raise VoiceReplayRejected(
                 status.HTTP_409_CONFLICT, "VOICE_TURN_NOT_READY", retryable=True
             )
-        raise _coded_error(status.HTTP_404_NOT_FOUND, "VOICE_TURN_NOT_FOUND")
+        raise VoiceReplayRejected(status.HTTP_404_NOT_FOUND, "VOICE_TURN_NOT_FOUND")
     return turn_no, lookup
 
 
@@ -123,19 +108,12 @@ async def turn_voice_part(
     )
     part = next((item for item in lookup.parts if item.seq == seq), None)
     if part is None:
-        raise _coded_error(status.HTTP_404_NOT_FOUND, "VOICE_TURN_NOT_FOUND")
+        raise VoiceReplayRejected(status.HTTP_404_NOT_FOUND, "VOICE_TURN_NOT_FOUND")
     client = _voice_client(request)
-    try:
-        content = await client.read_asset(part.asset_id)
-    except VoiceUnavailable as exc:
-        raise _coded_error(
-            status.HTTP_503_SERVICE_UNAVAILABLE,
-            "VOICE_SERVICE_UNAVAILABLE",
-            retryable=True,
-        ) from exc
+    content = await client.read_asset(part.asset_id)
     if content is None:
         # 원장은 저장됐다고 했는데 본문이 아직 없다. 경쟁이므로 다시 시도하면 된다.
-        raise _coded_error(
+        raise VoiceReplayRejected(
             status.HTTP_409_CONFLICT, "VOICE_TURN_NOT_READY", retryable=True
         )
     settings = get_settings()

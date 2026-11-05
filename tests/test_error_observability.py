@@ -28,9 +28,11 @@ from app.logging_config import OperationalFormatter
 from app.middleware import request_logging
 from app.middleware.request_logging import RequestLoggingMiddleware
 from app.services.observability import events
+from app.errors import DomainError
 from app.services.observability.error_code import (
     ERROR_CODE_HEADER,
     coded_http_exception_handler,
+    domain_error_handler,
 )
 from app.services.observability.request_context import (
     bind_request_id,
@@ -63,16 +65,21 @@ def recorded(monkeypatch):
 
 
 def _error_app() -> FastAPI:
-    from app.api.routes import conversation_stream
-    from app.services.chat_stream.upstream import NormalizedUpstreamError, public_error_response
+    from app.services.chat_stream.errors import ChatStreamRejected
+    from app.services.chat_stream.upstream import (
+        ChatStreamUnavailable,
+        NormalizedUpstreamError,
+        public_error_response,
+    )
 
     app = FastAPI()
     app.add_middleware(RequestLoggingMiddleware)
     app.add_exception_handler(StarletteHTTPException, coded_http_exception_handler)
+    app.add_exception_handler(DomainError, domain_error_handler)
 
     @app.get("/coded")
     async def coded():
-        raise conversation_stream._coded_error(
+        raise ChatStreamRejected(
             503, "CHAT_STREAM_CAPACITY_EXCEEDED", retryable=True, headers={"Retry-After": "1"}
         )
 
@@ -90,9 +97,10 @@ def _error_app() -> FastAPI:
 
     @app.get("/prestream")
     async def prestream():
-        return conversation_stream._prestream_error_response(
-            turn_id="turn-1", code="CHAT_STREAM_UNAVAILABLE", status_code=502
-        )
+        # 응답 전 스트림 실패: 라우트가 턴 id 를 실어 그대로 올린다.
+        exc = ChatStreamUnavailable("chat-svc stream unavailable")
+        exc.headers["X-Chat-Turn-Id"] = "turn-1"
+        raise exc
 
     @app.get("/upstream")
     async def upstream():
@@ -143,7 +151,7 @@ async def test_coded_error_keeps_existing_headers(flags):
     flags(error_code_header_enabled=True)
     res = await _get(_error_app(), "/coded")
     assert res.headers["Retry-After"] == "1"
-    assert res.json() == {"detail": {"code": "CHAT_STREAM_CAPACITY_EXCEEDED", "retryable": True}}
+    assert res.json()["detail"] == {"code": "CHAT_STREAM_CAPACITY_EXCEEDED", "retryable": True}
 
 
 async def test_prestream_keeps_turn_header(flags):
@@ -445,8 +453,8 @@ async def test_systemone_error_carries_status_and_body():
     with pytest.raises(OpenAICompatibleLLMError) as caught:
         await client.choose(state="s", instructions="i", criteria={"a": "b"})
     await client._http.aclose()
-    assert caught.value.status_code == 400
-    assert "ModelProtocolUnsupported" in caught.value.detail
+    assert caught.value.provider_status_code == 400
+    assert "ModelProtocolUnsupported" in caught.value.provider_detail
     assert client.provider == "opencode"
 
 

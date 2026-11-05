@@ -46,3 +46,6 @@ class PaymentWebhook(Base):
     received_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+    #: 처리가 끝난 시각(적립·기록·「처리 못 한 알림」 어느 쪽이든). 비어 있으면 앞선 수신이
+    #: 5xx 로 끝난 것이다 — 같은 (tid, status) 재전송이 오면 다시 처리한다.
+    processed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))

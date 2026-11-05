@@ -83,7 +83,7 @@ async def test_missing_language_row_is_rejected_with_the_available_languages(db,
 
     assert error.value.locale == locale
     assert error.value.available == ["ko"]
-    http = error.value.http_error()
+    http = error.value
     assert http.status_code == 409
     assert http.detail == {
         "code": "VOICE_LANGUAGE_NOT_AVAILABLE",

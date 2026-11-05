@@ -102,14 +102,12 @@ async def test_opening_http_validation_does_not_echo_forbidden_value(monkeypatch
                 json={field: value},
             )
             assert response.status_code == 422
-            assert response.json() == {
-                "detail": [
+            assert response.json()["detail"] == [
                     {
                         "type": error_type,
                         "loc": ["body", field],
                     }
                 ]
-            }
             secret = value if isinstance(value, str) else value["private"]
             assert secret not in response.text
     finally:
@@ -910,5 +908,5 @@ async def test_opening_route_rejects_already_played_when_run_has_user_turns(
         get_settings.cache_clear()
 
     assert response.status_code == 409
-    assert response.json() == {"detail": {"code": "OPENING_ALREADY_PLAYED"}}
+    assert response.json()["detail"] == {"code": "OPENING_ALREADY_PLAYED"}
     assert upstream.opening_calls == []

@@ -1,7 +1,7 @@
 from datetime import date
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -22,6 +22,12 @@ from app.models.member.ui_locale import DEFAULT_UI_LOCALE
 from app.services import terms
 from app.services.member import consent
 from app.services.member.age import is_old_enough_to_sign_up
+from app.services.member.errors import (
+    ConsentAgeForbidden,
+    ConsentDocumentsUnavailable,
+    MemberNotFound,
+    TermsVersionChanged,
+)
 
 router = APIRouter(prefix="/api/v1/members/me/consent", tags=["consent"])
 
@@ -75,20 +81,14 @@ async def accept_consent(
         documents[0].jurisdiction if documents else body.jurisdiction
     )
     if body.terms_version != current_version:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="약관 버전이 변경되었습니다. 최신 약관을 확인해 주세요.",
-        )
+        raise TermsVersionChanged()
     member = await db.get(Member, member_id)
     if member is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="회원을 찾을 수 없습니다.")
+        raise MemberNotFound()
     if member.birth_date is not None and not is_old_enough_to_sign_up(
         member.birth_date, date.today()
     ):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="만 16세 이상만 서비스를 이용할 수 있습니다.",
-        )
+        raise ConsentAgeForbidden()
     row = await consent.accept_terms(
         db,
         member_id=member_id,
@@ -99,7 +99,7 @@ async def accept_consent(
         jurisdiction=actual_jurisdiction,
     )
     if row is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="회원을 찾을 수 없습니다.")
+        raise MemberNotFound()
     return _response(row, current_version=current_version)
 
 
@@ -117,7 +117,7 @@ async def update_marketing_consent(
         source=body.source,
     )
     if row is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="회원을 찾을 수 없습니다.")
+        raise MemberNotFound()
     return _response(row, current_version=current_version)
 
 
@@ -145,10 +145,7 @@ async def record_action_consent(
     required_keys = _ACTION_DOCUMENTS[body.action]
     missing = [key for key in required_keys if key not in latest]
     if missing:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="동의 문서를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.",
-        )
+        raise ConsentDocumentsUnavailable()
     row = ActionConsent(
         member_id=member_id,
         action=body.action,

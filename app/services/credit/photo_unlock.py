@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.errors import DomainError
 from app.models.character.character_photo import CharacterPhoto, PhotoAccessTier
 from app.models.credit.credit_history import CreditHistory
 from app.models.credit.user_credit import UserCredit
@@ -24,12 +25,14 @@ from app.services.credit.ledger import _locked_user_credit, spend_credits
 from app.services.web_free import KIND_PHOTO, ensure_free_unlock_left, photo_unlock_is_free
 
 
-class PhotoUnlockError(ValueError):
+class PhotoUnlockError(DomainError, ValueError):
+    """`PHOTO_NOT_FOUND` 은 404, 나머지 코드는 409. 본문은 `{code, message, **context}`."""
+
     def __init__(self, code: str, message: str, **context: object) -> None:
-        super().__init__(message)
         self.code = code
-        self.message = message
+        self.status_code = 404 if code == "PHOTO_NOT_FOUND" else 409
         self.context = context
+        super().__init__(message, extra=context)
 
 
 @dataclass(frozen=True)

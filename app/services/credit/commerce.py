@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.errors import DomainError
 from app.models.character.character import Character
 from app.models.credit.product import (
     PURCHASE_COMPLETED,
@@ -28,15 +29,33 @@ from app.models.credit.credit_lot_movement import CreditLotMovement
 from app.models.credit.user_credit import UserCredit
 from app.models.shorts.shorts import Shorts
 from app.services.pricing import viewer_pays_nothing
-from app.services.credit.ledger import LOT_FREE, TX_REFUND, _sync_total, spend_credits
+from app.services.credit.ledger import (
+    LOT_FREE,
+    TX_REFUND,
+    InsufficientCredit,
+    _sync_total,
+    spend_credits,
+)
 
 
-class CommerceError(ValueError):
-    def __init__(self, code: str, message: str, **context: object):
-        super().__init__(message)
+class CommerceError(DomainError, ValueError):
+    """`PRODUCT_NOT_FOUND` 은 404, 나머지 코드는 409. 본문은 `{code, message, **context}`."""
+
+    def __init__(self, code: str, message: str, **context: object) -> None:
         self.code = code
-        self.message = message
+        self.status_code = 404 if code == "PRODUCT_NOT_FOUND" else 409
         self.context = context
+        super().__init__(message, extra=context)
+
+
+class ProductInsufficientCredit(InsufficientCredit):
+    """상품 구매의 잔액 부족. 402 이고 옛 detail 은 `{code, required, available}` 이다
+    (다른 402 와 달리 `message` 가 없다). 앱이 맨 위 `code` 로 옮기면 `InsufficientCredit`
+    하나로 합친다."""
+
+    @property
+    def detail(self) -> dict[str, object]:
+        return {"code": self.code, "required": self.required, "available": self.available}
 
 
 @dataclass(frozen=True)
@@ -219,15 +238,20 @@ async def purchase_product(
         # 불일치를 돈을 다시 받는 방식으로 덮으면 안 된다.
         raise CommerceError("PURCHASE_STATE_CONFLICT", "기존 구매 권한을 확인하지 못했습니다.")
 
-    history, spent_paid, spent_free = await spend_credits(
-        db,
-        member_id=member_id,
-        amount=product.credit_price,
-        reason=await purchase_reason(db, product, shorts_ids),
-        reference_type="product_purchase",
-        idempotency_key=f"purchase:{idempotency_key}",
-        now=moment,
-    )
+    try:
+        history, spent_paid, spent_free = await spend_credits(
+            db,
+            member_id=member_id,
+            amount=product.credit_price,
+            reason=await purchase_reason(db, product, shorts_ids),
+            reference_type="product_purchase",
+            idempotency_key=f"purchase:{idempotency_key}",
+            now=moment,
+        )
+    except InsufficientCredit as exc:
+        raise ProductInsufficientCredit(
+            required=exc.required, available=exc.available
+        ) from exc
     purchase = MemberProductPurchase(
         party_id=member_id,
         product_id=product.id,

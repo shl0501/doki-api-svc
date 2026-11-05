@@ -20,7 +20,7 @@ from __future__ import annotations
 import logging
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_required_member_id
@@ -34,14 +34,12 @@ from app.db.session import get_db
 from app.models.member.member_identity import MemberIdentity
 from app.services.content_access import adult_gate
 from app.services.identity import (
-    IdentityAlreadyClaimed,
-    IdentityVerificationFailed,
     confirm_verification,
     get_identity,
     is_adult,
 )
+from app.services.identity.errors import IdentityNotConfigured
 from app.services.payment.portone.client import PortOneClient
-from app.services.payment.portone.errors import PortOneApiError, PortOneTransportError
 from app.services.viewer_region import current_viewer_region
 
 logger = logging.getLogger(__name__)
@@ -52,10 +50,7 @@ router = APIRouter(prefix="/api/v1/identity", tags=["identity"])
 def get_identity_client(request: Request) -> PortOneClient:
     settings = get_settings()
     if not settings.portone_identity_enabled:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="본인인증이 설정되지 않았습니다.",
-        )
+        raise IdentityNotConfigured()
     client: httpx.AsyncClient | None = getattr(request.app.state, "portone_http", None)
     return PortOneClient(settings, client)
 
@@ -109,22 +104,12 @@ async def verify(
 
     클라이언트가 주는 것은 인증 건 id 하나뿐이고, 결과는 포트원에 직접 물어 읽는다.
     """
-    try:
-        identity = await confirm_verification(
-            db,
-            client,
-            member_id=member_id,
-            identity_verification_id=body.identity_verification_id,
-        )
-    except IdentityAlreadyClaimed:
-        raise HTTPException(status_code=409, detail="이미 사용된 인증입니다.")
-    except IdentityVerificationFailed as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
-    except PortOneApiError:
-        # 우리 상점의 인증 건이 아니거나 없는 id 다. 자세히 알려 줄 것이 없다.
-        raise HTTPException(status_code=400, detail="본인인증 정보를 확인하지 못했습니다.")
-    except PortOneTransportError:
-        raise HTTPException(status_code=502, detail="인증사와 통신하지 못했습니다.")
+    identity = await confirm_verification(
+        db,
+        client,
+        member_id=member_id,
+        identity_verification_id=body.identity_verification_id,
+    )
     response = _status(identity)
     response.preregister_bonus_credits = getattr(identity, "preregister_bonus_granted", 0) or 0
     return response

@@ -4,6 +4,7 @@ import sys
 import httpx
 import pytest
 from fastapi import FastAPI, HTTPException
+from app.services.observability.error_code import install_error_handlers
 
 from app.api.routes import conversation_suggestions as routes
 from app.api.routes.conversation_stream import get_stream_member_id
@@ -16,6 +17,7 @@ MAX_ACTIVE = 32
 @pytest.fixture
 async def client(monkeypatch):
     app = FastAPI()
+    install_error_handlers(app)
     app.include_router(routes.router)
     app.dependency_overrides[get_db] = lambda: None
     app.dependency_overrides[get_stream_member_id] = lambda: 7

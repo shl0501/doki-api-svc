@@ -3,12 +3,10 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-from fastapi import HTTPException, status
 from sqlalchemy import func, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import selectinload
 
-from app.services.common.retry_after import RETRY_AFTER_SECONDS
 from app.config import get_settings
 from app.models.character.character import Character
 from app.models.character.character_photo import CharacterPhoto, PhotoAccessTier
@@ -32,9 +30,15 @@ from app.services.chat_stream.retrieval import (
     hydrate_history_page,
     reconcile_turns,
 )
-from app.services.common.cursor import encode_cursor
+from app.services.common.cursor import InvalidCursor, decode_cursor, encode_cursor
 from app.services.common import command_stages
 from app.services.conversation import finalization, finalization_worker
+from app.services.conversation.errors import (
+    CallClosed,
+    CallNotFound,
+    ChatSettlementUnavailable,
+    GuestCallLimitReached,
+)
 from app.services.conversation.timeline import logical_time, logical_time_sql
 from app.services.member import guest_limits
 from app.services.observability import events
@@ -197,6 +201,30 @@ async def list_conversations(
     return out
 
 
+def decode_message_cursor(cursor: str) -> tuple[int, datetime | None]:
+    """대화 메시지 목록 cursor 를 `(id, occurred_at)` 로 읽는다. 읽을 수 없으면 `InvalidCursor`(400)."""
+    payload = decode_cursor(cursor)
+    try:
+        raw_id = payload["id"]
+        if (
+            isinstance(raw_id, bool)
+            or not isinstance(raw_id, int)
+            or not 1 <= raw_id <= _MAX_BIGINT
+        ):
+            raise ValueError("invalid cursor id")
+        occurred_at = None
+        if "occurred_at" in payload:
+            occurred_at = datetime.fromisoformat(payload["occurred_at"])
+            if occurred_at.utcoffset() is None:
+                raise ValueError("timezone-naive cursor")
+    except (KeyError, OverflowError, TypeError, ValueError):
+        raise InvalidCursor() from None
+    return raw_id, occurred_at
+
+
+_MAX_BIGINT = 2**63 - 1
+
+
 async def list_messages(
     db: AsyncSession,
     *,
@@ -220,10 +248,7 @@ async def list_messages(
     room = await _room_for(db, member_id, character_id)
     if cursor_id is not None:
         if room is None:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="cursor가 유효하지 않습니다.",
-            )
+            raise InvalidCursor()
         cursor_row = await db.scalar(
             select(ChattingHistory).where(
                 ChattingHistory.id == cursor_id,
@@ -231,18 +256,12 @@ async def list_messages(
             )
         )
         if cursor_row is None:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="cursor가 유효하지 않습니다.",
-            )
+            raise InvalidCursor()
         actual_cursor_time = _utc_logical_time(cursor_row)
         if cursor_occurred_at is None:
             cursor_occurred_at = actual_cursor_time
         elif cursor_occurred_at != actual_cursor_time:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="cursor가 유효하지 않습니다.",
-            )
+            raise InvalidCursor()
     if room is None:
         return [], None
 
@@ -532,14 +551,7 @@ async def start_or_resume_call(
         used = await guest_limits.calls_used(db, member_id)
         limit = await guest_limits.call_limit(db)
         if used >= limit:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail={
-                    "code": "GUEST_CALL_LIMIT_REACHED",
-                    "limit": limit,
-                    "used": used,
-                },
-            )
+            raise GuestCallLimitReached(limit=limit, used=used)
 
     # 이 통화가 무엇에 도전하는지 지금 박아 둔다. 통화 도중에 단계가 바뀌더라도
     # 이 판의 목표는 시작 시점 기준으로 남아야 한다.
@@ -677,7 +689,7 @@ async def read_call_detail(
 
     call = await db.get(VideoChatting, call_id)
     if call is None or call.member_id != member_id:
-        raise HTTPException(404, detail="통화를 찾을 수 없습니다.")
+        raise CallNotFound()
     state = await finalization.read_call_state(db, call_id=call_id)
     settlement = state.settlement
     # 원격 조회 동안 읽기 트랜잭션을 들고 있지 않는다.
@@ -748,16 +760,8 @@ async def leave_call(db: AsyncSession, *, member_id: int, call_id: int) -> None:
     events.record("call.leave", member_id=member_id, character_id=call.character_id)
 
 
-def _settlement_unavailable():
-    return HTTPException(
-        503,
-        detail={
-            "code": "CHAT_SETTLEMENT_UNAVAILABLE",
-            "retryable": True,
-            "message": "통화 결과를 아직 확인할 수 없습니다. 잠시 후 다시 시도해 주세요.",
-        },
-        headers={"Retry-After": RETRY_AFTER_SECONDS},
-    )
+def _settlement_unavailable() -> ChatSettlementUnavailable:
+    return ChatSettlementUnavailable()
 
 
 async def active_call_for(
@@ -818,13 +822,13 @@ async def _end_call(db: AsyncSession, *, member_id: int, call_id: int) -> EndedC
     await finalization.begin_write(db)
     call = await db.get(VideoChatting, call_id)
     if call is None or call.member_id != member_id:
-        raise HTTPException(404, detail="통화를 찾을 수 없습니다.")
+        raise CallNotFound()
     await _lock_call_pair(db, member_id, call.character_id)
     call = await finalization._call(db, call_id)
     character = await db.get(Character, call.character_id)
     state = await finalization.read_call_state(db, call_id=call_id)
     if state.failure_code:
-        raise HTTPException(409, detail={"code": state.failure_code})
+        raise CallClosed(state.failure_code)
     if call.status == VideoChattingStatus.ENDED:
         command_stages.rebind(run_id=state.run_id)
         if character is not None and character.chat_enabled and state.run_id:
@@ -876,7 +880,7 @@ async def _end_call(db: AsyncSession, *, member_id: int, call_id: int) -> EndedC
             )
     if state.failure_code:
         # 사라진 run(RUN_GONE)은 정산이 영영 없다 — 기다리게 하지 않고 닫혔다고 답한다.
-        raise HTTPException(409, detail={"code": state.failure_code})
+        raise CallClosed(state.failure_code)
     if not state.completed:
         raise _settlement_unavailable()
     # Refresh after worker commits: the pre-wait identity map is stale.

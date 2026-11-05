@@ -23,7 +23,7 @@ import hmac
 import logging
 from datetime import date, datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -33,6 +33,7 @@ from app.config import get_settings
 from app.db.session import get_db
 from app.models.member.member_identity import MemberIdentity
 from app.services.auth import create_access_token, issue_session
+from app.services.auth.errors import ReviewLoginClosed, ReviewLoginInvalid
 from app.services.member import get_or_create_social_member
 from app.services.member.review_account import ensure_review_credit_history
 
@@ -61,13 +62,10 @@ def _matches(login_id: str, password: str) -> bool:
 async def review_login(body: ReviewLoginRequest, db: AsyncSession = Depends(get_db)):
     settings = get_settings()
     if not settings.review_login_id.strip() or not settings.review_login_password_sha256.strip():
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
+        raise ReviewLoginClosed()
     if not _matches(body.login_id, body.password):
         await asyncio.sleep(1)
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="아이디 또는 비밀번호가 올바르지 않습니다.",
-        )
+        raise ReviewLoginInvalid()
 
     member, is_new = await get_or_create_social_member(
         db,

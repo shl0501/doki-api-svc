@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -36,7 +36,6 @@ from app.services.shorts import (
 )
 from app.services.credit.commerce import member_shorts_entitlements, primary_shorts_offers
 from app.services.content_access import (
-    ContentAccessDenied,
     require_audience_access,
     app_hidden_media_ids,
     AUDIENCE_ADULT,
@@ -45,7 +44,8 @@ from app.services.content_access import (
     viewer_lists_adult_items,
     viewer_sees_adult,
 )
-from app.api.content_access import access_denied, require_character
+from app.api.content_access import require_character
+from app.services.shorts.errors import ShortsNotFound
 from app.models.shorts.shorts import Shorts
 
 router = APIRouter(prefix="/api/v1", tags=["shorts"])
@@ -216,15 +216,12 @@ async def like(
         await require_character(
             db, character_id=shorts.character_id, member_id=member_id
         )
-        try:
-            await require_audience_access(
-                db, audience_rating=shorts.audience_rating, member_id=member_id
-            )
-        except ContentAccessDenied as exc:
-            raise access_denied(exc) from exc
+        await require_audience_access(
+            db, audience_rating=shorts.audience_rating, member_id=member_id
+        )
     count = await like_shorts(db, member_id=member_id, shorts_id=shorts_id)
     if count is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="쇼츠를 찾을 수 없습니다.")
+        raise ShortsNotFound()
     await db.commit()
     return LikeResponse(liked=True, like_count=count)
 
@@ -240,15 +237,12 @@ async def unlike(
         await require_character(
             db, character_id=shorts.character_id, member_id=member_id
         )
-        try:
-            await require_audience_access(
-                db, audience_rating=shorts.audience_rating, member_id=member_id
-            )
-        except ContentAccessDenied as exc:
-            raise access_denied(exc) from exc
+        await require_audience_access(
+            db, audience_rating=shorts.audience_rating, member_id=member_id
+        )
     count = await unlike_shorts(db, member_id=member_id, shorts_id=shorts_id)
     if count is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="쇼츠를 찾을 수 없습니다.")
+        raise ShortsNotFound()
     await db.commit()
     return LikeResponse(liked=False, like_count=count)
 
@@ -270,5 +264,5 @@ async def view(
         await db.rollback()
         found = True
     if not found:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="쇼츠를 찾을 수 없습니다.")
+        raise ShortsNotFound()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

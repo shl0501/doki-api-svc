@@ -1,14 +1,13 @@
 from typing import Any, Dict
 
 import httpx
-from fastapi import HTTPException, status
 
 from app.config import get_settings
 from app.services.auth.auth_logging import logger
+from app.services.auth.errors import AUTH_FAILED_MESSAGE, AuthFailed
 
 KAKAO_USER_ME_URL = "https://kapi.kakao.com/v2/user/me"
 KAKAO_TOKEN_URL = "https://kauth.kakao.com/oauth/token"
-AUTH_FAILED_MESSAGE = "Authentication failed"
 KAKAO_HTTP_TIMEOUT_SECONDS = 10.0
 KAKAO_REDIRECT_MESSAGE = "허용되지 않은 로그인 경로입니다."
 KAKAO_CODE_EXPIRED_MESSAGE = "카카오 인증이 만료되었거나 이미 처리되었습니다. 다시 로그인해 주세요."
@@ -21,11 +20,7 @@ def _raise_auth_failed(reason: str, *, public_message: str | None = None) -> Non
     settings = get_settings()
     detail = reason if settings.debug else (public_message or AUTH_FAILED_MESSAGE)
     logger.warning("kakao verify failed | %s", reason)
-    raise HTTPException(
-        status_code=status.HTTP_401_UNAUTHORIZED,
-        detail=detail,
-        headers={"WWW-Authenticate": "Bearer"},
-    )
+    raise AuthFailed(detail)
 
 
 async def exchange_kakao_authorization_code(code: str, redirect_uri: str) -> str:

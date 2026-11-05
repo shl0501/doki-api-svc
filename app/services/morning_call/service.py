@@ -1,4 +1,3 @@
-from fastapi import HTTPException
 from sqlalchemy import select, update
 
 from app.api.content_access import require_character
@@ -7,18 +6,22 @@ from app.models import Character, Member, VideoChatting
 from app.models.morning_call import MorningCallOccurrence as Occurrence
 from app.models.morning_call import MorningCallSchedule as Schedule
 from app.services.character.availability import call_allowed
+from app.services.character.errors import CharacterNotFound
 from app.services.character.relationship import GIRLFRIEND_STAGE, get_stage
-from app.services.character.voice_lookup import (
-    VoiceLanguageUnavailable,
-    resolve_call_voice,
-)
+from app.services.character.voice_lookup import resolve_call_voice
+from app.services.content_access import ContentAccessDenied
 from app.services.conversation.service import start_or_resume_call
 from app.services.morning_call.device_alarms import enqueue_sync, set_device_alarms  # noqa: F401
+from app.services.morning_call.errors import MorningCallRejected
 from app.services.morning_call.timing import database_now, next_fire, utc
 
 
-def error(code, status=409):
-    return HTTPException(status_code=status, detail={"code": code})
+def error(code, status=409) -> MorningCallRejected:
+    return MorningCallRejected(code, status)
+
+
+#: `require_eligible` 의 「받을 수 없다」 거절. 자격만 묻는 길(기기 표시·워커)은 이것만 거짓으로 접는다.
+INELIGIBLE = (MorningCallRejected, ContentAccessDenied, CharacterNotFound)
 
 
 async def require_eligible(db, member_id, character_id, *, viewer=None):
@@ -55,7 +58,7 @@ async def available_on_device(db, row):
         return False
     try:
         await require_eligible(db, row.member_id, row.character_id)
-    except HTTPException:
+    except INELIGIBLE:
         return False
     return True
 
@@ -217,10 +220,8 @@ async def accept(db, *, occurrence_id, member_id):
     if not actionable(schedule, occurrence, await database_now(db)):
         raise error("MORNING_CALL_NOT_AVAILABLE")
     if character.chat_enabled:
-        try:
-            await resolve_call_voice(db, member_id=member_id, character_id=character_id)
-        except VoiceLanguageUnavailable as exc:
-            raise exc.http_error() from None
+        # 회원 언어의 Voice 가 없으면 `VoiceLanguageUnavailable`(409)이 그대로 올라간다.
+        await resolve_call_voice(db, member_id=member_id, character_id=character_id)
     # 기존 서비스는 원격 생존 확인 전에 commit하므로 그 전에 수락을 기록하지 않는다.
     # 새 통화는 flush만 한다. 반환 후 회차와 같은 transaction에서 확정한다.
     started = await start_or_resume_call(

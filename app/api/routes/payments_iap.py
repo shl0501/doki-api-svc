@@ -22,12 +22,19 @@ from __future__ import annotations
 
 import asyncio
 import hmac
+import json
 import logging
 from functools import lru_cache
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.services.payment.iap.errors import RtdnTokenInvalid
+from app.services.payment.unprocessed_callback import (
+    SOURCE_APPLE,
+    SOURCE_GOOGLE_RTDN,
+    run_callback,
+)
 from app.api.deps import get_required_member_id
 from app.api.schemas.payment_iap import (
     AppleIapRequest,
@@ -41,7 +48,6 @@ from app.db.session import get_db
 from app.services.payment.iap import (
     PROVIDER_APPLE,
     PROVIDER_GOOGLE,
-    IapError,
     IapNotConfigured,
     revoke_store_purchase,
 )
@@ -70,12 +76,6 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/payments/iap", tags=["payments-iap"])
 
 
-def _http_error(exc: IapError) -> HTTPException:
-    return HTTPException(
-        status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}
-    )
-
-
 @lru_cache(maxsize=4)
 def _apple_verifier(bundle_id: str, environment: str, app_apple_id: str) -> AppleVerifier:
     return AppleVerifier(
@@ -88,7 +88,7 @@ def _apple_verifier(bundle_id: str, environment: str, app_apple_id: str) -> Appl
 def get_apple_verifier() -> AppleVerifier:
     settings = get_settings()
     if not settings.apple_iap_ready:
-        raise _http_error(IapNotConfigured("애플 인앱결제가 설정되지 않았습니다."))
+        raise IapNotConfigured("애플 인앱결제가 설정되지 않았습니다.")
     return _apple_verifier(
         settings.apple_iap_bundle_id.strip(),
         settings.apple_iap_environment,
@@ -99,12 +99,12 @@ def get_apple_verifier() -> AppleVerifier:
 def get_google_play_client() -> GooglePlayClient:
     settings = get_settings()
     if not settings.google_play_ready:
-        raise _http_error(IapNotConfigured("구글 인앱결제가 설정되지 않았습니다."))
+        raise IapNotConfigured("구글 인앱결제가 설정되지 않았습니다.")
     try:
         source = token_source_for(settings.google_play_service_account_json)
     except IapNotConfigured as exc:
         logger.error("google play service account is invalid: %s", exc.message)
-        raise _http_error(exc) from exc
+        raise
     # 결제 건수가 적어 요청마다 연결을 연다. 포트원 풀은 빌리지 않는다(결제사와 묶이지 않게).
     return GooglePlayClient(
         package_name=settings.google_play_package_name.strip(),
@@ -116,10 +116,7 @@ async def require_iap_member(
     db: AsyncSession = Depends(get_db),
     member_id: int = Depends(get_required_member_id),
 ) -> int:
-    try:
-        await require_purchasing_member(db, member_id)
-    except IapError as exc:
-        raise _http_error(exc) from exc
+    await require_purchasing_member(db, member_id)
     return member_id
 
 
@@ -150,12 +147,9 @@ async def apple_purchase(
     입구 규칙(정회원·계정 일치·이미 지급한 거래 먼저·판매 스위치)은
     `services/payment/iap/purchase.py` 하나가 두 스토어에 똑같이 건다.
     """
-    try:
-        result = await accept_apple_purchase(
-            db, verifier, member_id=member_id, signed_transaction=body.signed_transaction
-        )
-    except IapError as exc:
-        raise _http_error(exc) from exc
+    result = await accept_apple_purchase(
+        db, verifier, member_id=member_id, signed_transaction=body.signed_transaction
+    )
     return IapGrantResponse(
         status=result.status, credits_granted=result.credits_granted, balance=result.balance
     )
@@ -178,16 +172,13 @@ async def google_purchase(
     409 `PURCHASE_ACCOUNT_MISMATCH` 는 회원에 따른 거절이라 다른 회원으로 로그인하면
     지급될 수 있다 — 앱은 소비하지 않고 둔다.
     """
-    try:
-        result = await accept_google_purchase(
-            db,
-            client,
-            member_id=member_id,
-            product_id=body.product_id,
-            purchase_token=body.purchase_token,
-        )
-    except IapError as exc:
-        raise _http_error(exc) from exc
+    result = await accept_google_purchase(
+        db,
+        client,
+        member_id=member_id,
+        product_id=body.product_id,
+        purchase_token=body.purchase_token,
+    )
     return IapGrantResponse(
         status=result.status, credits_granted=result.credits_granted, balance=result.balance
     )
@@ -198,29 +189,29 @@ async def verified_apple_notification(
     verifier: AppleVerifier = Depends(get_apple_verifier),
 ) -> AppleNotification:
     """애플 서명(JWS)을 확인하고 풀어 낸 알림을 낸다. 검증 실패는 400(위조 가능성)."""
-    try:
-        return await asyncio.to_thread(verifier.verify_notification, body.signedPayload)
-    except IapError as exc:
-        raise _http_error(exc) from exc
+    return await asyncio.to_thread(verifier.verify_notification, body.signedPayload)
 
 
 def require_google_rtdn_token(token: str = Query(default="")) -> None:
     """구독 URL 의 `?token=` 을 `GOOGLE_RTDN_TOKEN` 과 대조한다. 설정이 없으면 닫는다."""
     expected = get_settings().google_rtdn_token.strip()
     if not expected:
-        raise _http_error(IapNotConfigured("구글 RTDN 이 설정되지 않았습니다."))
+        raise IapNotConfigured("구글 RTDN 이 설정되지 않았습니다.")
     if not hmac.compare_digest(token.encode(), expected.encode()):
-        raise HTTPException(status_code=401, detail="토큰이 맞지 않습니다.")
+        raise RtdnTokenInvalid()
 
 
 @router.post("/apple/notifications", status_code=200)
 async def apple_notifications(
+    request: Request,
     notification: AppleNotification = Depends(verified_apple_notification),
     db: AsyncSession = Depends(get_db),
 ):
     """App Store Server Notifications V2. 2xx 가 아니면 애플이 다시 보낸다.
 
     서명은 의존성이 먼저 확인한다(실패는 400). 회수 대상이 아닌 알림은 받기만 하고 200 이다.
+    서명을 통과한 뒤의 실패는 콜백 규칙을 따른다(ADR-0035 X10): 다시 받아도 같은 실패는
+    「처리 못 한 알림」 행 + 200, 그 밖의 실패는 5xx.
     """
     if (
         notification.notification_type not in REVOKING_NOTIFICATION_TYPES
@@ -235,12 +226,19 @@ async def apple_notifications(
         return Response(status_code=200)
 
     purchase = notification.transaction.purchase
-    outcome = await revoke_store_purchase(
+    outcome = await run_callback(
         db,
-        provider=PROVIDER_APPLE,
-        transaction_key=purchase.transaction_key,
-        reason=f"App Store {notification.notification_type}",
-        tombstone=purchase,
+        lambda: revoke_store_purchase(
+            db,
+            provider=PROVIDER_APPLE,
+            transaction_key=purchase.transaction_key,
+            reason=f"App Store {notification.notification_type}",
+            tombstone=purchase,
+        ),
+        source=SOURCE_APPLE,
+        external_id=notification.notification_uuid or purchase.transaction_key,
+        event_type=notification.notification_type,
+        payload=(await request.body()).decode("utf-8", "replace"),
     )
     logger.info(
         "apple notification %s transaction=%s env=%s -> %s",
@@ -262,47 +260,87 @@ async def google_rtdn(
     """Play RTDN 의 Pub/Sub push. 구독 URL 에 `?token=<GOOGLE_RTDN_TOKEN>` 을 붙여 등록한다.
 
     토큰은 의존성이 먼저 확인한다. 2xx 가 아니면 Pub/Sub 가 다시 보낸다. 모양이 틀린
-    메시지는 다시 받아도 틀리므로 200 으로 버린다(로그만).
+    메시지는 다시 받아도 틀리므로 200 으로 버린다(로그만). 토큰을 통과한 뒤의 실패는 콜백
+    규칙을 따른다(ADR-0035 X10): 다시 받아도 같은 실패(등록 안 된 상품·계정 불일치·다른 구독의
+    주문 등)는 「처리 못 한 알림」 행 + 200, 다시 받으면 달라질 수 있는 실패(설정 없음·스토어
+    조회 실패·DB 오류)는 5xx.
     """
     settings = get_settings()
-    try:
-        envelope = await request.json()
-        package_name, notification = parse_rtdn(envelope if isinstance(envelope, dict) else {})
-    except ValueError:
+    raw = await request.body()
+    read = _read_rtdn(raw)
+    if read is None:
         logger.warning("google rtdn: unreadable message")
         return Response(status_code=200)
+    envelope, package_name, notification = read
 
     configured = settings.google_play_package_name.strip()
     if configured and package_name != configured:
         logger.warning("google rtdn for another package %s", package_name)
         return Response(status_code=200)
 
+    message = envelope.get("message")
+    message_id = str((message or {}).get("messageId") or (message or {}).get("message_id") or "")
+    event_type = next(
+        (key for key in sorted(notification) if key.endswith("Notification")), None
+    )
+    outcome = await run_callback(
+        db,
+        lambda: _apply_rtdn(db, notification),
+        source=SOURCE_GOOGLE_RTDN,
+        external_id=message_id,
+        event_type=event_type,
+        payload=raw.decode("utf-8", "replace"),
+    )
+    logger.info("google rtdn message=%s type=%s -> %s", message_id, event_type, outcome)
+    return Response(status_code=200)
+
+
+def _read_rtdn(raw: bytes) -> tuple[dict, str, dict] | None:
+    """Pub/Sub 본문 → (봉투, packageName, 알림). 모양이 틀리면 None(다시 받아도 틀리다)."""
+    try:
+        envelope = json.loads(raw)
+        envelope = envelope if isinstance(envelope, dict) else {}
+        package_name, notification = parse_rtdn(envelope)
+    except ValueError:
+        return None
+    return envelope, package_name, notification
+
+
+async def _apply_rtdn(db: AsyncSession, notification: dict) -> str:
+    """RTDN 한 건을 반영하고 무슨 일을 했는지 한 단어로 낸다."""
     subscription = notification.get("subscriptionNotification")
     voided_data = notification.get("voidedPurchaseNotification")
     # 구독 두 갈래는 판매 입구 스위치를 보지 않는다 — 결제된 구독의 갱신·환불은 스위치를
     # 내려도 처리한다(내리면 환불을 503 으로 돌려 재전송 기간 뒤 잃는다).
     if isinstance(subscription, dict) and subscription.get("purchaseToken"):
         from app.services.payment.iap.subscriptions import sync_subscription
-        try:
-            await sync_subscription(db, get_google_play_client(), purchase_token=subscription["purchaseToken"])
-        except IapError as exc:
-            raise _http_error(exc) from exc
-        return Response(status_code=200)
+
+        await sync_subscription(
+            db, get_google_play_client(), purchase_token=subscription["purchaseToken"]
+        )
+        return "subscription-synced"
     if isinstance(voided_data, dict) and voided_data.get("productType") == 1:
-        from app.services.payment.iap.subscriptions import void_subscription_order, sync_subscription
+        from app.services.payment.iap.subscriptions import (
+            sync_subscription,
+            void_subscription_order,
+        )
+
         if voided_data.get("purchaseToken") and voided_data.get("orderId"):
-            try:
-                if voided_data.get("refundType") == 1:
-                    await void_subscription_order(db, purchase_token=voided_data["purchaseToken"], order_id=voided_data["orderId"])
-                await sync_subscription(db, get_google_play_client(), purchase_token=voided_data["purchaseToken"])
-            except IapError as exc:
-                raise _http_error(exc) from exc
-        return Response(status_code=200)
+            if voided_data.get("refundType") == 1:
+                await void_subscription_order(
+                    db,
+                    purchase_token=voided_data["purchaseToken"],
+                    order_id=voided_data["orderId"],
+                )
+            await sync_subscription(
+                db, get_google_play_client(), purchase_token=voided_data["purchaseToken"]
+            )
+        return "subscription-voided"
 
     voided = voided_purchase(notification)
     if voided is None:
         logger.info("google rtdn ignored keys=%s", sorted(notification))
-        return Response(status_code=200)
+        return "ignored"
 
     outcome = await revoke_store_purchase(
         db,
@@ -311,4 +349,4 @@ async def google_rtdn(
         reason="Google Play 환불·취소(voided)",
     )
     logger.info("google rtdn voided order=%s -> %s", voided.order_id, outcome)
-    return Response(status_code=200)
+    return str(outcome)

@@ -11,13 +11,34 @@ from fastapi.responses import JSONResponse, StreamingResponse
 
 from app.services.common.retry_after import RETRY_AFTER_SECONDS
 from app.config import Settings
+from app.errors import UpstreamFailure
+from app.errors import ReasonedError
 from app.services.chat_stream.relay_observer import RelayObserver
 from app.services.observability.error_code import error_code_headers
 from app.services.observability.request_context import outbound_request_id
 
 
-class ChatStreamUnavailable(RuntimeError):
-    """The chat-svc stream could not be opened."""
+class ChatStreamUnavailable(ReasonedError, UpstreamFailure, RuntimeError):
+    """The chat-svc stream could not be opened. 502 `{code, retryable: true}`."""
+
+    code = "CHAT_STREAM_UNAVAILABLE"
+    detail_form = "object"
+    fixed_extra = {"retryable": True}
+
+
+class DevChatStreamUnavailable(UpstreamFailure):
+    """개발용 원본 중계(`/api/v1/dev/chat`)가 chat-svc 스트림을 열지 못했다. 502 문장."""
+
+    code = "CHAT_STREAM_UNAVAILABLE"
+    default_message = "chat-svc stream unavailable"
+
+
+async def open_dev_stream(opening: "Awaitable[ManagedUpstream]") -> "ManagedUpstream":
+    """개발용 원본 중계의 스트림 열기. 못 열면 그 경로의 거절(502 문장)로 바꾼다."""
+    try:
+        return await opening
+    except ChatStreamUnavailable as exc:
+        raise DevChatStreamUnavailable() from exc
 
 
 TEMPORARY_CHAT_STREAM_STATUSES = frozenset({408, 409, 425, 429})

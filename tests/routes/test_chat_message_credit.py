@@ -149,14 +149,12 @@ async def test_stream_message_without_enough_credit_is_402_and_leaves_no_turn(cl
 
     rejected = await _send(client)
     assert rejected.status_code == 402, rejected.text
-    assert rejected.json() == {
-        "detail": {
+    assert rejected.json()["detail"] == {
             "code": "INSUFFICIENT_CREDIT",
             "message": "크레딧이 부족합니다.",
             "required": 10,
             "available": 5,
         }
-    }
     assert await _turns(db) == 0
     assert await _balance(db) == 5
     assert await _keys(db) == []

@@ -2,13 +2,13 @@
 from dataclasses import asdict
 from datetime import date, datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_required_member_id
-from app.api.routes.payments_iap import get_google_play_client, _http_error
+from app.api.routes.payments_iap import get_google_play_client
 from app.config import get_settings
 from app.db.session import get_db
 from app.models.credit.credit_package import CreditPackage
@@ -18,7 +18,14 @@ from app.models.member.member import Member
 from app.models.terms.terms_document import TermsDocument
 from app.services import app_settings
 from app.services.credit import call_allowance
-from app.services.payment.iap.errors import IapError
+from app.services.payment.iap.errors import (
+    SubscriptionAlreadyActive,
+    SubscriptionMemberRequired,
+    SubscriptionNotForSale,
+    SubscriptionsUnavailable,
+    SubscriptionTermsChanged,
+    SubscriptionTermsRequired,
+)
 from app.services.payment.iap.google import GooglePlayClient, account_id_for
 from app.services.payment.iap.purchase import require_purchasing_member
 from app.services.payment.iap.subscriptions import sync_subscription
@@ -35,10 +42,7 @@ def sales_open() -> bool:
 async def catalog(db: AsyncSession = Depends(get_db), member_id: int = Depends(get_required_member_id)):
     if not sales_open():
         return {"plans": [], "enabled": False}
-    try:
-        await require_purchasing_member(db, member_id)
-    except IapError as exc:
-        raise _http_error(exc) from exc
+    await require_purchasing_member(db, member_id)
     rows = (await db.execute(select(SubscriptionPlan, CreditPackage).join(
         CreditPackage, CreditPackage.id == SubscriptionPlan.credit_package_id
     ).where(SubscriptionPlan.sales_enabled.is_(True)).order_by(SubscriptionPlan.daily_seconds))).all()
@@ -87,28 +91,25 @@ def is_upgrade(held: SubscriptionPlan, wanted: SubscriptionPlan) -> bool:
 @router.post("/google/prepare")
 async def prepare(body: PrepareRequest, db: AsyncSession = Depends(get_db), member_id: int = Depends(get_required_member_id)):
     if not sales_open():
-        raise HTTPException(404, detail={"code": "SUBSCRIPTIONS_UNAVAILABLE"})
-    try:
-        await require_purchasing_member(db, member_id)
-    except IapError as exc:
-        raise _http_error(exc) from exc
+        raise SubscriptionsUnavailable()
+    await require_purchasing_member(db, member_id)
     member = await db.scalar(select(Member).where(Member.id == member_id).with_for_update().execution_options(populate_existing=True))
     if member is None or member.status != "active":
-        raise HTTPException(403, detail={"code": "MEMBER_REQUIRED"})
+        raise SubscriptionMemberRequired()
     plan = await db.get(SubscriptionPlan, body.product_id)
     if plan is None or not plan.sales_enabled:
-        raise HTTPException(409, detail={"code": "SUBSCRIPTION_NOT_FOR_SALE"})
+        raise SubscriptionNotForSale()
     document = await db.get(TermsDocument, body.terms_document_id)
     today = date.today()
     if document is None or document.doc_key != "subscription_terms" or document.effective_at > today or (document.retired_at is not None and document.retired_at <= today):
-        raise HTTPException(409, detail={"code": "SUBSCRIPTION_TERMS_REQUIRED"})
+        raise SubscriptionTermsRequired()
     latest_version = await db.scalar(select(func.max(TermsDocument.version)).where(
         TermsDocument.doc_key == "subscription_terms", TermsDocument.locale == document.locale,
         TermsDocument.jurisdiction == document.jurisdiction, TermsDocument.effective_at <= today,
         or_(TermsDocument.retired_at.is_(None), TermsDocument.retired_at > today),
     ))
     if document.version != latest_version:
-        raise HTTPException(409, detail={"code": "SUBSCRIPTION_TERMS_CHANGED"})
+        raise SubscriptionTermsChanged()
     current = await status(db=db, member_id=member_id)
     change = None
     if current["active"]:
@@ -117,7 +118,7 @@ async def prepare(body: PrepareRequest, db: AsyncSession = Depends(get_db), memb
         # 하위 플랜·같은 플랜은 막는다 — 다음 결제일 교체(deferred)는 실결제 검증 전이라 열지 않는다.
         held = await db.get(SubscriptionPlan, current["plan_code"]) if current["plan_code"] else None
         if held is None or not is_upgrade(held, plan):
-            raise HTTPException(409, detail={"code": "SUBSCRIPTION_ALREADY_ACTIVE"})
+            raise SubscriptionAlreadyActive()
         change = "upgrade"
     account = await db.get(SubscriptionAccount, member_id)
     if account is None:
@@ -131,8 +132,5 @@ async def prepare(body: PrepareRequest, db: AsyncSession = Depends(get_db), memb
 @router.post("/google/verify")
 async def verify(body: VerifyRequest, db: AsyncSession = Depends(get_db),
                  member_id: int = Depends(get_required_member_id), client: GooglePlayClient = Depends(get_google_play_client)):
-    try:
-        result = await sync_subscription(db, client, purchase_token=body.purchase_token, member_id=member_id)
-    except IapError as exc:
-        raise _http_error(exc) from exc
+    result = await sync_subscription(db, client, purchase_token=body.purchase_token, member_id=member_id)
     return {**result, "subscription": await status(db=db, member_id=member_id)}

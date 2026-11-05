@@ -1,5 +1,6 @@
 import asyncio
 import pytest
+from app.errors import DomainError
 
 from app.services.chat_stream.capacity import StreamCapacity, ChatStreamCapacityExceeded
 from app.services.common import command_stages
@@ -45,13 +46,12 @@ async def test_direct_acquire_releases_preparation_if_stream_cap_rejects():
 
 
 async def test_promotion_rejection_has_public_retryable_503():
-    from fastapi import HTTPException
     from app.api.routes import conversation_stream as routes
     capacity = StreamCapacity(2, stream_limit=1)
     active = await capacity.acquire()
     request = await capacity.acquire_request()
     try:
-        with pytest.raises(HTTPException) as exc:
+        with pytest.raises(DomainError) as exc:
             await routes._promote_request_lease(request)
         assert exc.value.status_code == 503
         assert exc.value.detail == {'code': 'CHAT_STREAM_CAPACITY_EXCEEDED', 'retryable': True}
@@ -144,7 +144,6 @@ async def test_a_binding_waiter_is_never_counted_or_promoted_as_a_stream():
 
 async def test_the_owner_full_refusal_has_one_internal_reason_and_one_public_error():
     """The 503 the caller sees and the reason the report counts must agree."""
-    from fastapi import HTTPException
     from types import SimpleNamespace
     from app.api.routes import conversation_stream as routes
 
@@ -153,7 +152,7 @@ async def test_the_owner_full_refusal_has_one_internal_reason_and_one_public_err
     held = await capacity.acquire_request()
     request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(chat_stream_capacity=capacity)))
     try:
-        with pytest.raises(HTTPException) as exc:
+        with pytest.raises(DomainError) as exc:
             await routes._acquire_request_lease(request)
         assert exc.value.status_code == 503
         assert exc.value.detail == {'code': 'CHAT_STREAM_CAPACITY_EXCEEDED', 'retryable': True}

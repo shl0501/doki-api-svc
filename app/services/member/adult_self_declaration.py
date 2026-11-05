@@ -26,7 +26,8 @@ from app.services.viewer_region import current_viewer_region
 
 
 async def declare_adult(db: AsyncSession, member_id: int) -> Member | None:
-    """지금 접속 지역에서 자기 신고를 받아 기록한다. 받을 수 없으면 `ContentAccessDenied`.
+    """지금 접속 지역에서 자기 신고를 받아 기록한다. 받을 수 없으면 `ContentAccessDenied`
+    — 국내라 본인인증으로 가야 하면 409 `IDENTITY_VERIFICATION_REQUIRED`, 차단 지역·미성년은 403.
 
     이미 신고했으면 처음 기록을 그대로 둔다(멱등). 회원이 없으면 None.
     """
@@ -35,6 +36,7 @@ async def declare_adult(db: AsyncSession, member_id: int) -> Member | None:
         raise ContentAccessDenied(
             IDENTITY_VERIFICATION_REQUIRED,
             "이 지역에서는 휴대폰 본인인증으로 성인 여부를 확인합니다.",
+            status_code=409,
         )
     if await region_blocks_adult(db, region):
         raise ContentAccessDenied(

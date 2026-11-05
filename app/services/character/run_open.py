@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from app.config import get_settings
+from app.errors import Conflict, DomainError
 
 
 class RunOpenReason(StrEnum):
@@ -35,22 +36,103 @@ class NoChapterCause(StrEnum):
     CONTENT_NOT_READY = "CONTENT_NOT_READY"
 
 
+#: SETTLEMENT_PENDING 의 재시도 대기(초). 클라이언트는 이만큼 기다린 뒤 한 번만 다시 묻는다.
+SETTLEMENT_PENDING_RETRY_AFTER = "5"
+
+
 # frozen=True 로 두지 않는다. 예외가 `asynccontextmanager`(DB 세션 등)를 지나갈 때 contextlib 이
 # `exc.__traceback__` 을 다시 대입하는데, frozen dataclass 는 그 대입을 FrozenInstanceError 로
 # 바꿔 원래 예외를 삼킨다. eq=False 는 예외를 객체 동일성으로 비교·해시하게 둔다.
 @dataclass(eq=False)
-class RunOpenRejected(Exception):
+class RunOpenRejected(DomainError):
+    """run 을 열지 못했다. 공개 응답은 이유와 `CHAT_STREAM_TYPED_FAILURES_ENABLED` 로 정한다(LLD-C §5).
+
+    플래그가 꺼져 있으면 예전과 같은 502 `{code: CHAT_STREAM_UNAVAILABLE, retryable: true}` 이고
+    이유는 로그에만 남는다. 분류하지 않은 실패(`UPSTREAM_UNAVAILABLE`)는 플래그와 무관하게 502 다.
+
+        CHAPTER_ENDED        409 {code, retryable: false, runId}
+        SETTLEMENT_PENDING   409 {code, retryable: true} + Retry-After: 5
+        NO_OPENABLE_CHAPTER  409 {code, retryable: false, cause}
+        CHAPTER_UNAVAILABLE  503 {code, retryable: false}
+    """
+
     reason: RunOpenReason
     run_id: str | None = None
     chapter_uid: str | None = None
     upstream_status: int | None = None
     cause: NoChapterCause | None = None
 
+    detail_form = "object"
+
+    def __post_init__(self) -> None:
+        DomainError.__init__(self)
+
+    # 공개 응답은 응답을 만들 때 플래그로 정한다(예외를 만든 시점이 아니다).
+    @property
+    def status_code(self) -> int:  # type: ignore[override]
+        return self._public()[0]
+
+    @property
+    def code(self) -> str:  # type: ignore[override]
+        return self._public()[1]
+
+    @property
+    def message(self) -> str:
+        return self.code
+
+    @message.setter
+    def message(self, value: str) -> None:
+        pass
+
+    @property
+    def extra(self) -> dict[str, object]:
+        return self._public()[2]
+
+    @extra.setter
+    def extra(self, value: dict[str, object]) -> None:
+        pass
+
+    @property
+    def headers(self) -> dict[str, str]:
+        return dict(self._public()[3])
+
+    @headers.setter
+    def headers(self, value: dict[str, str]) -> None:
+        pass
+
+    def _public(self) -> tuple[int, str, dict[str, object], dict[str, str]]:
+        unavailable = (502, "CHAT_STREAM_UNAVAILABLE", {"retryable": True}, {})
+        if not typed_failures_enabled():
+            return unavailable
+        if self.reason is RunOpenReason.CHAPTER_ENDED:
+            return 409, "CHAPTER_ENDED", {"retryable": False, "runId": self.run_id}, {}
+        if self.reason is RunOpenReason.SETTLEMENT_PENDING:
+            return (
+                409, "SETTLEMENT_PENDING", {"retryable": True},
+                {"Retry-After": SETTLEMENT_PENDING_RETRY_AFTER},
+            )
+        if self.reason is RunOpenReason.NO_OPENABLE_CHAPTER:
+            cause = self.cause.value if self.cause is not None else None
+            return 409, "NO_OPENABLE_CHAPTER", {"retryable": False, "cause": cause}, {}
+        if self.reason is RunOpenReason.CHAPTER_UNAVAILABLE:
+            return 503, "CHAPTER_UNAVAILABLE", {"retryable": False}, {}
+        return unavailable
+
     def __str__(self) -> str:
         return (
             f"reason={self.reason} run={self.run_id} chapter={self.chapter_uid} "
             f"upstream_status={self.upstream_status} cause={self.cause}"
         )
+
+
+class LocaleNotAvailable(Conflict):
+    """chat-svc 에 그 언어의 챕터 사본이 없어 세션을 열지 못했다. 409 `{code, locale}`."""
+
+    code = "LOCALE_NOT_AVAILABLE"
+    detail_form = "object"
+
+    def __init__(self, locale: object) -> None:
+        super().__init__(extra={"locale": locale})
 
 
 def typed_failures_enabled() -> bool:

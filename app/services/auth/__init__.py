@@ -1,5 +1,6 @@
 from app.services.auth.apple_auth import verify_apple_id_token
-from app.services.auth.google_auth import verify_google_id_token, AUTH_FAILED_MESSAGE
+from app.services.auth.errors import AUTH_FAILED_MESSAGE
+from app.services.auth.google_auth import verify_google_id_token
 from app.services.auth.kakao_auth import (
     exchange_kakao_authorization_code,
     verify_kakao_access_token,

@@ -8,7 +8,6 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
-from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.router import api_router
 from app.api.routes.conversation_stream import stream_message, stream_opening
@@ -18,7 +17,7 @@ from app.services.conversation.finalization_worker import FinalizationWorker
 from app.logging_config import configure_logging
 from app.middleware.request_logging import RequestLoggingMiddleware
 from app.services.observability import ai_log, events
-from app.services.observability.error_code import coded_http_exception_handler
+from app.services.observability.error_code import install_error_handlers
 from app.services.observability.gauges import GaugeEmitter
 from app.middleware.security_headers import SecurityHeadersMiddleware
 from app.services.client_platform import ClientPlatformMiddleware
@@ -275,8 +274,8 @@ def create_app() -> FastAPI:
         RequestValidationError,
         _request_validation_error_response,
     )
-    # 오류 코드를 `X-Error-Code` 헤더로도 싣는다(꺼져 있으면 기본 처리기와 같다).
-    app.add_exception_handler(StarletteHTTPException, coded_http_exception_handler)
+    # 업무 예외(DomainError)와 HTTP 오류를 응답으로 바꾸는 곳은 이 처리기들뿐이다(ADR-0035 X10).
+    install_error_handlers(app)
 
     if settings.allowed_host_list:
         app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.allowed_host_list)

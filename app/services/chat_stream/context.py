@@ -1,22 +1,27 @@
 from dataclasses import dataclass
 from uuid import UUID
 
-from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.errors import Conflict
 
 from app.models.character.character import Character
 from app.models.chatting.chat_stream_turn import ChatStreamTurn
+from app.services.character.errors import CharacterNotFound
 from app.services.chatting_room import get_or_create_room
+from app.services.chat_stream.errors import StreamTurnNotFound
 from app.services.chat_stream.ledger import ChatStreamLedger
-from app.services.content_access import ContentAccessDenied, require_character_ref_access
+from app.services.content_access import require_character_ref_access
 
 
-class ChatStreamNotAvailable(HTTPException):
+class ChatStreamNotAvailable(Conflict):
+    """이 캐릭터는 채팅을 내보내지 않는다. 409 `{code}`."""
+
+    code = "CHAT_STREAM_NOT_AVAILABLE"
+    detail_form = "object"
+
     def __init__(self, character_id: int):  # noqa: ARG002
-        super().__init__(
-            status_code=status.HTTP_409_CONFLICT,
-            detail={"code": "CHAT_STREAM_NOT_AVAILABLE"},
-        )
+        super().__init__()
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,20 +44,12 @@ async def get_or_create_stream_room(
 async def resolve_stream_character(
     db: AsyncSession, *, character_ref: str, member_id: int
 ) -> Character:
-    try:
-        character = await require_character_ref_access(
-            db, character_ref=character_ref, member_id=member_id
-        )
-    except ContentAccessDenied as exc:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail={"code": exc.code, "message": exc.message},
-        ) from exc
+    # 성인·지역 거절은 `ContentAccessDenied`(403 `{code, message}`)로 그대로 올라간다.
+    character = await require_character_ref_access(
+        db, character_ref=character_ref, member_id=member_id
+    )
     if character is None or not character.handle:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="캐릭터를 찾을 수 없습니다.",
-        )
+        raise CharacterNotFound()
     # 채팅을 내보낼지는 값이다 — 우리가 가진 챕터 사본의 모양이 아니다(ADR-0017).
     if not character.chat_enabled:
         raise ChatStreamNotAvailable(character.id)
@@ -74,10 +71,7 @@ async def resolve_owned_turn(
         db, turn_id=turn_id, member_id=member_id, character_id=character.id
     )
     if turn is None or not turn.chat_svc_run_id:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="턴을 찾을 수 없습니다.",
-        )
+        raise StreamTurnNotFound()
     return character, turn
 
 

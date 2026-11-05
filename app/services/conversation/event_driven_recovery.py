@@ -81,7 +81,8 @@ async def _defer(session_factory, observed, code, *, quarantine=False):
 
 
 async def _legacy_recovery(session_factory, turn):
-    from fastapi import HTTPException
+    from app.services.chat_stream.errors import ChatStreamRejected
+    from app.services.conversation.errors import CallFinalizationInProgress
     from app.services.chat_stream.retrieval import refresh_for_dispatch
     from app.services.conversation.finalization_worker import wake_completion_consumers
     try:
@@ -126,8 +127,8 @@ async def _legacy_recovery(session_factory, turn):
         wake_completion_consumers(session_factory)
     except ValueError:
         await _defer(session_factory, turn, 'LEGACY_RESULT_INVALID', quarantine=True)
-    except HTTPException as exc:
-        invalid = isinstance(exc.detail, dict) and exc.detail.get('code') == 'CHAT_HISTORY_INVALID_RESULT'
+    except (ChatStreamRejected, CallFinalizationInProgress) as exc:
+        invalid = exc.code == 'CHAT_HISTORY_INVALID_RESULT'
         await _defer(session_factory, turn, 'LEGACY_RESULT_INVALID' if invalid else 'LEGACY_RESULT_PENDING', quarantine=invalid)
     except Exception:
         await _defer(session_factory, turn, 'LEGACY_RESULT_UNAVAILABLE')

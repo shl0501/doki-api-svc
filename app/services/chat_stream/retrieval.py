@@ -7,7 +7,6 @@ from collections.abc import Mapping, MutableMapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -20,6 +19,7 @@ from app.services.character.chat_svc_batch import (
     ChatSvcBatchError,
     GenerationReference,
 )
+from app.services.chat_stream.errors import ChatStreamRejected
 from app.services.chat_stream.ledger import (
     ChatStreamLedger,
     GenerationIdentityConflict,
@@ -69,11 +69,9 @@ class HistoryMessage:
     chat_segment_index: int | None
 
 
-def _unavailable(code: str = "CHAT_HISTORY_UNAVAILABLE") -> HTTPException:
-    return HTTPException(
-        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-        detail={"code": code, "retryable": True},
-        headers={"Retry-After": RETRY_AFTER_SECONDS},
+def _unavailable(code: str = "CHAT_HISTORY_UNAVAILABLE") -> ChatStreamRejected:
+    return ChatStreamRejected(
+        503, code, retryable=True, headers={"Retry-After": RETRY_AFTER_SECONDS}
     )
 
 
@@ -419,9 +417,10 @@ async def refresh_for_dispatch(session_factory, *, turn_id: str) -> None:
     try:
         terminal = _terminal_frame(turn, body)
         if terminal is None:
-            raise HTTPException(
-                status_code=409,
-                detail={"code": "GENERATION_IN_PROGRESS", "retryable": True},
+            raise ChatStreamRejected(
+                409,
+                "GENERATION_IN_PROGRESS",
+                retryable=True,
                 headers={"Retry-After": RETRY_AFTER_SECONDS},
             )
         frame, occurred_at, execution_mode = terminal
@@ -585,7 +584,7 @@ async def _reconcile_turns_bounded(
                 raise _unavailable() from exc
             if result.persistence is None or result.persistence.value == "rejected":
                 raise _unavailable("CHAT_HISTORY_INVALID_RESULT")
-        except HTTPException as exc:
+        except ChatStreamRejected as exc:
             if strict and error is None:
                 error = exc
         except asyncio.CancelledError:
@@ -902,7 +901,7 @@ async def hydrate_history_page(
     try:
         _validate_history_bodies(turn_ids, by_id, bodies)
         hydrated = _project_history(rows, bodies)
-    except HTTPException:
+    except ChatStreamRejected:
         _record_history_event(
             "hydration",
             started,

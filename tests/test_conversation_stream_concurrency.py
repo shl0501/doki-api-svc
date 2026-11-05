@@ -351,9 +351,7 @@ async def test_process_capacity_allows_100_rejects_101_reuses_slot_and_returns_t
         # 공용 CI 러너가 느린 순간에 0.5초는 코드가 멀쩡해도 넘긴다(2026-09-04 ci run #38).
         await asyncio.wait_for(rejected.run(), timeout=5.0)
         assert rejected.status == 503
-        assert json.loads(rejected.response_body) == {
-            "detail": {"code": "CHAT_STREAM_CAPACITY_EXCEEDED", "retryable": True}
-        }
+        assert json.loads(rejected.response_body)["detail"] == {"code": "CHAT_STREAM_CAPACITY_EXCEEDED", "retryable": True}
         assert rejected.response_headers["retry-after"] == "1"
         assert len(fake_upstream.calls) == 100
         assert len({call["run_id"] for call in fake_upstream.calls}) == 100

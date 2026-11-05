@@ -185,14 +185,12 @@ async def test_stage_start_without_enough_credit_is_402_and_creates_no_call(clie
 
     rejected = await _start(client)
     assert rejected.status_code == 402
-    assert rejected.json() == {
-        "detail": {
+    assert rejected.json()["detail"] == {
             "code": "INSUFFICIENT_CREDIT",
             "message": "크레딧이 부족합니다.",
             "required": 30,
             "available": 10,
         }
-    }
     assert await _calls(db) == 0
     assert await _balance(db) == 10
 

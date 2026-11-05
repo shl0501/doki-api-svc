@@ -3,6 +3,7 @@
 from datetime import timedelta
 
 import pytest
+from app.errors import DomainError
 
 from app.config import get_settings
 from app.services.payment import worker as payment_worker
@@ -116,13 +117,12 @@ def test_capacity_accepts_the_chat_token_until_an_ops_token_is_set(monkeypatch):
 
 
 def test_capacity_accepts_only_the_ops_token_once_it_is_set(monkeypatch):
-    from fastapi import HTTPException
 
     check = _token_check(monkeypatch, ops="ops-token", chat="chat-token")
 
     check("ops-token")
     for wrong in ("chat-token", "", None):
-        with pytest.raises(HTTPException) as exc:
+        with pytest.raises(DomainError) as exc:
             check(wrong)
         assert exc.value.status_code == 401
 

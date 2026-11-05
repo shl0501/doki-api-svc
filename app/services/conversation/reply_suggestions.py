@@ -10,18 +10,19 @@
 - 하나의 예산. 소유권 조회부터 두 upstream 호출까지 전부 하나의 asyncio.timeout(2.0) 안에
   있다. DB lock 대기로 route slot 을 무한정 점유하지 않는다.
 - 실패는 안정된 코드로만 나간다 — raw provider 본문·프롬프트·model 이름은 응답에 싣지 않는다.
-  HTTPException 과 CancelledError 는 그대로 통과시키고, 그 밖의 예상 밖 예외(DB·transport·
+  의도한 거절(`ReplySuggestionsRejected`)과 CancelledError 는 그대로 통과시키고, 그 밖의 예상 밖 예외(DB·transport·
   어댑터 실패)는 503 SUGGESTIONS_UNAVAILABLE 로 접는다.
 """
 
 from __future__ import annotations
 
 import asyncio
+import json
 import time
+from collections.abc import AsyncIterator
 import unicodedata
 from dataclasses import dataclass
 
-from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -38,6 +39,7 @@ from app.services.character.chat_svc_http import ChatSvcRest
 from app.services.chat_stream.ledger import ChatStreamLedger
 from app.services.chat_stream.retrieval import _terminal_frame
 from app.services.chat_stream.types import StreamTurnStatus
+from app.services.conversation.errors import ReplySuggestionsRejected
 
 TOTAL_BUDGET_SECONDS = 2.0
 _READY = "ready"
@@ -70,28 +72,37 @@ class _MalformedUpstream(ValueError):
     """chat-svc 가 계약에 없는 모양을 돌려줬다. 그대로 503 으로 바뀐다."""
 
 
-def _not_found() -> HTTPException:
-    return HTTPException(
-        status_code=404, detail={"code": "TURN_NOT_FOUND", "retryable": False}
-    )
+def _not_found() -> ReplySuggestionsRejected:
+    return ReplySuggestionsRejected(404, "TURN_NOT_FOUND")
 
 
-def _invalid_request() -> HTTPException:
-    return HTTPException(
-        status_code=422, detail={"code": "INVALID_REQUEST", "retryable": False}
-    )
+def _invalid_request() -> ReplySuggestionsRejected:
+    return ReplySuggestionsRejected(422, "INVALID_REQUEST")
 
 
-def _not_ready() -> HTTPException:
-    return HTTPException(
-        status_code=409, detail={"code": "TURN_NOT_READY", "retryable": False}
-    )
+def _not_ready() -> ReplySuggestionsRejected:
+    return ReplySuggestionsRejected(409, "TURN_NOT_READY")
 
 
-def _unavailable() -> HTTPException:
-    return HTTPException(
-        status_code=503, detail={"code": "SUGGESTIONS_UNAVAILABLE", "retryable": True}
-    )
+def _unavailable() -> ReplySuggestionsRejected:
+    return ReplySuggestionsRejected(503, "SUGGESTIONS_UNAVAILABLE")
+
+
+async def require_empty_body(chunks: AsyncIterator[bytes]) -> None:
+    """POST 본문은 1KiB 안의 빈 JSON 객체(`{}`)여야 한다. 1초 안에 다 와야 한다."""
+    try:
+        raw = bytearray()
+        async with asyncio.timeout(1):
+            async for chunk in chunks:
+                raw.extend(chunk)
+                if len(raw) > 1024:
+                    raise ReplySuggestionsRejected(413, "REQUEST_TOO_LARGE")
+        if json.loads(raw) != {}:
+            raise _invalid_request()
+    except (ValueError, UnicodeError) as exc:
+        raise _invalid_request() from exc
+    except TimeoutError as exc:
+        raise ReplySuggestionsRejected(408, "REQUEST_TIMEOUT") from exc
 
 
 class _Budget:
@@ -433,8 +444,8 @@ async def suggestions_for_turn(
 ) -> tuple[int, dict]:
     """확정 turn 의 추천 답변을 조회(POST 는 요청)한다. (status_code, payload) 를 돌려준다.
 
-    실패는 HTTPException(detail={"code": ..., "retryable": ...}) 로만 알린다. 소유권 조회를
-    포함한 전체 작업이 하나의 2초 예산 안에서 끝난다 — 초과하면 503 이다. HTTPException 과
+    실패는 ReplySuggestionsRejected(detail={"code": ..., "retryable": ...}) 로만 알린다. 소유권 조회를
+    포함한 전체 작업이 하나의 2초 예산 안에서 끝난다 — 초과하면 503 이다. 그 거절과
     CancelledError 는 그대로 올리고, 그 밖의 예상 밖 예외도 503 으로 접어 raw traceback 이
     공개 API 로 새지 않게 한다.
     """
@@ -452,7 +463,7 @@ async def suggestions_for_turn(
             )
     except TimeoutError as exc:
         raise _unavailable() from exc
-    except (HTTPException, asyncio.CancelledError):
+    except (ReplySuggestionsRejected, asyncio.CancelledError):
         # 우리가 의도한 실패와 취소는 모양을 바꾸지 않는다.
         raise
     except Exception as exc:  # noqa: BLE001

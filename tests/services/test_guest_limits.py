@@ -5,7 +5,7 @@
 """
 
 import pytest
-from fastapi import HTTPException
+from app.errors import DomainError
 
 from app.models.character.character import Character
 from app.models.member.member import Member
@@ -38,7 +38,7 @@ async def test_guest_is_blocked_after_three_calls(db):
         call.status = "ended"
         await db.flush()
 
-    with pytest.raises(HTTPException) as exc:
+    with pytest.raises(DomainError) as exc:
         await start_call(db, member_id=1, character_id=1)
 
     assert exc.value.status_code == 403
@@ -80,7 +80,7 @@ async def test_guest_can_resume_last_allowed_call(db):
     assert await guest_limits.calls_used(db, 1) == 3
     last.status = "ended"
     await db.flush()
-    with pytest.raises(HTTPException) as exc:
+    with pytest.raises(DomainError) as exc:
         await start_call(db, member_id=1, character_id=1)
     assert exc.value.detail["code"] == "GUEST_CALL_LIMIT_REACHED"
 
@@ -144,7 +144,7 @@ async def test_guest_limit_follows_the_database_row(db):
     call.status = "ended"
     await db.flush()
 
-    with pytest.raises(HTTPException) as exc:
+    with pytest.raises(DomainError) as exc:
         await start_call(db, member_id=1, character_id=1)
 
     assert exc.value.detail["code"] == "GUEST_CALL_LIMIT_REACHED"

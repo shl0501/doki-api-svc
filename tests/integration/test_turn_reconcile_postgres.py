@@ -80,7 +80,7 @@ async def test_sweep_deadline_drains_postgres_statement_before_reclaim(
 async def test_closure_barrier_serializes_admission_and_fences_prebind_owner(
     pg_factory,
 ):
-    from fastapi import HTTPException
+    from app.errors import DomainError
     from app.models.chatting.chatting_room import ChattingRoom
     from tests.services.test_call_finalization import seed
 
@@ -102,7 +102,7 @@ async def test_closure_barrier_serializes_admission_and_fences_prebind_owner(
 
     async def admit():
         async with pg_factory() as db:
-            with pytest.raises(HTTPException) as error:
+            with pytest.raises(DomainError) as error:
                 await ChatStreamLedger.admit(
                     db,
                     member_id=identity.member_id,
@@ -124,7 +124,7 @@ async def test_closure_barrier_serializes_admission_and_fences_prebind_owner(
         await barrier.commit()
     await asyncio.wait_for(waiter, 2)
     async with pg_factory() as db:
-        with pytest.raises(HTTPException):
+        with pytest.raises(DomainError):
             await f.bind_admitted_run(db, turn_id=old_id, identity=identity)
         turn = await db.get(ChatStreamTurn, old_id)
         assert turn.status == "failed" and turn.chat_svc_run_id is None

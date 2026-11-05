@@ -1,6 +1,7 @@
 import httpx
 import pytest
 from fastapi import FastAPI
+from app.services.observability.error_code import install_error_handlers
 
 from app.config import get_settings
 from app.services.chat_stream.capacity import StreamCapacity
@@ -14,6 +15,7 @@ async def test_capacity_requires_internal_token_and_reads_existing_resources(mon
     monkeypatch.setattr('app.api.routes.internal_chat_stream.get_settings', lambda: settings)
     monkeypatch.setattr('app.api.routes.internal_capacity.get_settings', lambda: settings)
     app = FastAPI()
+    install_error_handlers(app)
     app.include_router(router)
     app.state.chat_stream_capacity = StreamCapacity(2)
     app.state.capacity_budgets = CapacityBudgets()

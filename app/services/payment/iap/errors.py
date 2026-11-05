@@ -1,15 +1,22 @@
-"""인앱결제 검증·지급 실패. 라우트가 `status_code`·`code` 를 그대로 응답에 싣는다."""
+"""인앱결제 검증·지급 실패와 구독 판매 입구의 거절.
+
+`IapError` 는 응답 `{code, message}`(옛 detail 도 같은 꼴)이고 상태는 하위 클래스가 정한다.
+"""
 
 from __future__ import annotations
 
+from app.errors import Conflict, DomainError, Forbidden, NotFound, Unauthorized
 
-class IapError(Exception):
+
+class IapError(DomainError):
+    """인앱결제 실패의 뿌리. 400 `{code, message}`."""
+
     status_code = 400
     code = "IAP_ERROR"
+    detail_form = "object"
 
     def __init__(self, message: str) -> None:
         super().__init__(message)
-        self.message = message
 
 
 class IapMemberRequired(IapError):
@@ -52,6 +59,9 @@ class IapPurchasePending(IapError):
 
     status_code = 409
     code = "PURCHASE_PENDING"
+    #: 결제가 끝나면 결과가 달라진다. 콜백은 이 실패를 「처리 못 한 알림」으로 남기지 않고
+    #: 409 그대로 돌려 재전송을 받는다.
+    retryable = True
 
 
 class IapPurchaseRevoked(IapError):
@@ -88,3 +98,53 @@ class IapPurchaseAccountMismatch(IapError):
 
     status_code = 409
     code = "PURCHASE_ACCOUNT_MISMATCH"
+
+
+# ── 구독 판매 입구(`routes/subscriptions.py`). 옛 detail 은 `{code}` 하나다. ──
+
+
+class SubscriptionsUnavailable(NotFound):
+    """구독 판매 입구가 닫혀 있다. 404 `{code}`."""
+
+    code = "SUBSCRIPTIONS_UNAVAILABLE"
+    detail_form = "object"
+
+
+class SubscriptionMemberRequired(Forbidden):
+    """활성 회원이 아니다. 403 `{code}`."""
+
+    code = "MEMBER_REQUIRED"
+    detail_form = "object"
+
+
+class SubscriptionNotForSale(Conflict):
+    code = "SUBSCRIPTION_NOT_FOR_SALE"
+    detail_form = "object"
+
+
+class SubscriptionTermsRequired(Conflict):
+    """게시 중인 구독 약관 문서가 아니다. 409 `{code}`."""
+
+    code = "SUBSCRIPTION_TERMS_REQUIRED"
+    detail_form = "object"
+
+
+class SubscriptionTermsChanged(Conflict):
+    """더 새 구독 약관이 있다. 409 `{code}`."""
+
+    code = "SUBSCRIPTION_TERMS_CHANGED"
+    detail_form = "object"
+
+
+class SubscriptionAlreadyActive(Conflict):
+    """구독 중이고 상위 플랜으로 바꾸는 것이 아니다. 409 `{code}`."""
+
+    code = "SUBSCRIPTION_ALREADY_ACTIVE"
+    detail_form = "object"
+
+
+class RtdnTokenInvalid(Unauthorized):
+    """구글 RTDN 푸시 URL 의 토큰이 맞지 않다. 401, 옛 detail 은 문장."""
+
+    code = "RTDN_TOKEN_INVALID"
+    default_message = "토큰이 맞지 않습니다."

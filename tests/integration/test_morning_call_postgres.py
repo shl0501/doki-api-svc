@@ -2,7 +2,7 @@ import asyncio
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from fastapi import HTTPException
+from app.errors import DomainError
 from sqlalchemy import func, select
 
 from app.api.schemas.morning_call import MorningCallRequest
@@ -167,7 +167,7 @@ async def test_accept_rechecks_after_existing_call_releases_transaction(
     monkeypatch.setattr(chat_svc, "run_liveness", remote)
     async with pg_factory() as db:
         if cancel:
-            with pytest.raises(HTTPException) as exc:
+            with pytest.raises(DomainError) as exc:
                 await service.accept(
                     db, occurrence_id=occurrence_id, member_id=identity.member_id
                 )

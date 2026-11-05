@@ -322,8 +322,9 @@ async def test_failure_before_post_fences_the_chosen_target(monkeypatch, maker):
     )
 
     async def exhausted(lease):
-        raise conversation_stream._coded_error(
-            503, "CHAT_STREAM_CAPACITY_EXCEEDED", retryable=True)
+        from app.services.chat_stream.capacity import ChatStreamCapacityExceeded
+
+        raise ChatStreamCapacityExceeded
 
     monkeypatch.setattr(conversation_stream, "_promote_request_lease", exhausted)
     try:

@@ -873,3 +873,37 @@ async def test_google_purchase_is_not_granted_when_credit_expiry_is_unavailable(
     assert response.json()["detail"]["code"] == "CREDIT_GRANT_UNAVAILABLE"
     assert await db.scalar(select(Payment).where(Payment.provider == PROVIDER_GOOGLE)) is None
     assert (await get_balance(db, 1))[0] == 0
+
+
+# ── 애플 알림 콜백 규칙(ADR-0035 X10) ─────────────────────────────
+
+
+async def test_apple_notification_permanent_failure_is_unprocessed_and_accepted(
+    client, db, apple, monkeypatch
+):
+    """서명을 통과한 뒤 다시 받아도 같은 실패는 「처리 못 한 알림」 + 200."""
+    from sqlalchemy import select
+
+    from app.api.routes import payments_iap
+    from app.models.credit.unprocessed_callback import UnprocessedCallback
+    from app.services.payment.iap.errors import IapUnknownProduct
+
+    async def refuse(*args, **kwargs):
+        raise IapUnknownProduct("등록되지 않은 상품입니다.")
+
+    monkeypatch.setattr(payments_iap, "revoke_store_purchase", refuse)
+    body = _refund(apple, _apple_tx(revoked=True))
+
+    response = await client.post("/api/v1/payments/iap/apple/notifications", json=body)
+
+    assert response.status_code == 200
+    [row] = list(await db.scalars(select(UnprocessedCallback)))
+    assert (row.source, row.error_code, row.event_type) == ("apple", "UNKNOWN_PRODUCT", "REFUND")
+
+
+async def test_apple_notification_with_bad_signature_is_400(client, db, apple):
+    response = await client.post(
+        "/api/v1/payments/iap/apple/notifications", json={"signedPayload": "forged"}
+    )
+    assert response.status_code == 400
+    assert response.json()["detail"]["code"] == "INVALID_PURCHASE"

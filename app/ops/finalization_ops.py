@@ -35,6 +35,7 @@ from uuid import UUID
 
 from sqlalchemy import select
 
+from app.errors import Conflict
 from app.models.chatting.call_finalization_intent import CallFinalizationIntent as Intent
 from app.models.chatting.chat_run_control_projection import ChatRunControlProjection
 from app.models.chatting.chat_run_finalization import ChatRunFinalization as Run
@@ -67,13 +68,18 @@ PROJECTION_FIELDS = (
 )
 
 
-class OpsRefused(Exception):
-    """명령이 이 행에 안전하게 적용될 수 없다. 아무것도 바꾸지 않는다."""
+class OpsRefused(Conflict):
+    """명령이 이 행에 안전하게 적용될 수 없다. 아무것도 바꾸지 않는다.
 
-    def __init__(self, code, detail):
-        super().__init__(code)
+    HTTP 밖 운영 CLI 의 거절이다. 지금 행 상태와 충돌하므로 뜻은 409 이고, `code` 는
+    거절 이유마다 다르다. `detail` 은 사람이 읽는 문장(CLI 출력의 `detail`)이다.
+    """
+
+    detail_form = "text"
+
+    def __init__(self, code: str, detail: str) -> None:
         self.code = code
-        self.detail = detail
+        super().__init__(detail)
 
 
 class _DryRunSession:

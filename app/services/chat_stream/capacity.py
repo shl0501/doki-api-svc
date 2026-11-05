@@ -5,11 +5,22 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 
 from app.services.common import command_stages
+from app.errors import ReasonedError
+from app.services.common.retry_after import RETRY_AFTER_SECONDS
 from app.services.chat_stream.relay_observer import RelayBudget, RelayLimits, RelayObserver
 
 
-class ChatStreamCapacityExceeded(RuntimeError):
-    """The process-local request or binding-wait limit has been reached."""
+class ChatStreamCapacityExceeded(ReasonedError, RuntimeError):
+    """The process-local request or binding-wait limit has been reached.
+
+    503 `{code, retryable: true}` + `Retry-After`.
+    """
+
+    status_code = 503
+    code = "CHAT_STREAM_CAPACITY_EXCEEDED"
+    detail_form = "object"
+    fixed_extra = {"retryable": True}
+    fixed_headers = {"Retry-After": RETRY_AFTER_SECONDS}
 
 
 @dataclass(frozen=True, slots=True)

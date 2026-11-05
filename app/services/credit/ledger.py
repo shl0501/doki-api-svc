@@ -27,6 +27,7 @@ from sqlalchemy import case, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.errors import DomainError
 from app.models.credit.credit_history import CreditHistory
 from app.models.credit.credit_lot import CreditLot
 from app.models.credit.credit_lot_movement import CreditLotMovement
@@ -46,11 +47,18 @@ TX_EXPIRE = "만료"
 TX_FORFEIT = "소멸"
 
 
-class InsufficientCredit(ValueError):
+class InsufficientCredit(DomainError, ValueError):
+    """잔액이 모자란다. 402 `{code, message, required, available}`."""
+
+    status_code = 402
+    code = "INSUFFICIENT_CREDIT"
+
     def __init__(self, *, required: int, available: int):
-        super().__init__("크레딧이 부족합니다.")
         self.required = required
         self.available = available
+        super().__init__(
+            "크레딧이 부족합니다.", extra={"required": required, "available": available}
+        )
 
 
 async def _locked_user_credit(db: AsyncSession, member_id: int) -> UserCredit:

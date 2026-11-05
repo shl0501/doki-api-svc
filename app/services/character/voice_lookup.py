@@ -11,9 +11,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from fastapi import HTTPException, status
 from sqlalchemy import select
 
+from app.errors import DomainError
 from app.models.character.character import Character
 from app.models.character.character_voice import CharacterVoiceLanguage
 from app.services.member.preferences import read_account_locale
@@ -21,25 +21,21 @@ from app.services.member.preferences import read_account_locale
 ERROR_CODE = "VOICE_LANGUAGE_NOT_AVAILABLE"
 
 
-class VoiceLanguageUnavailable(Exception):
-    """캐릭터 음성 묶음에 요청 언어의 Voice 가 없다. 통화는 열리지 않는다(409)."""
+class VoiceLanguageUnavailable(DomainError):
+    """캐릭터 음성 묶음에 요청 언어의 Voice 가 없다. 통화는 열리지 않는다.
+    409 `{code, retryable: false, locale, available}`."""
+
+    status_code = 409
+    code = ERROR_CODE
 
     def __init__(self, *, character_id: int, locale: str, available: list[str]):
-        super().__init__(f"character={character_id} locale={locale} available={available}")
         self.character_id = character_id
         self.locale = locale
         self.available = available
-
-    def detail(self) -> dict[str, object]:
-        return {
-            "code": ERROR_CODE,
-            "retryable": False,
-            "locale": self.locale,
-            "available": list(self.available),
-        }
-
-    def http_error(self) -> HTTPException:
-        return HTTPException(status_code=status.HTTP_409_CONFLICT, detail=self.detail())
+        super().__init__(
+            extra={"retryable": False, "locale": locale, "available": list(available)}
+        )
+        self.args = (f"character={character_id} locale={locale} available={available}",)
 
 
 @dataclass(frozen=True, slots=True)

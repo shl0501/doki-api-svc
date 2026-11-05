@@ -33,11 +33,12 @@ import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
-from fastapi import HTTPException, status
+from fastapi import status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.errors import DomainError
 from app.models.character.character_stage import CharacterStage
 from app.models.chatting.video_chatting import VideoChatting, VideoChattingStatus
 from app.models.credit.credit_history import CreditHistory
@@ -45,7 +46,7 @@ from app.models.credit.call_allowance import CallAllowanceDebit
 from app.services.credit import call_allowance
 from app.services import app_settings
 from app.services.character import relationship, stage_catalog
-from app.services.credit.ledger import InsufficientCredit, spend_credits
+from app.services.credit.ledger import spend_credits
 from app.services.member import guest_limits
 from app.services.pricing import viewer_pays_nothing
 
@@ -56,16 +57,13 @@ MINUTE = timedelta(seconds=60)
 REFERENCE_TYPE = "video_chatting"
 
 
-class CallBillingError(Exception):
-    """tick 이 가리키는 통화가 없거나(404) 이미 끝났다(409)."""
+class CallBillingError(DomainError):
+    """tick 이 가리키는 통화가 없거나(404) 이미 끝났다(409). 본문 `{code}`."""
 
     def __init__(self, status_code: int, code: str) -> None:
-        super().__init__(code)
         self.status_code = status_code
         self.code = code
-
-    def http_error(self) -> HTTPException:
-        return HTTPException(status_code=self.status_code, detail={"code": self.code})
+        super().__init__()
 
 
 @dataclass(frozen=True)
@@ -83,19 +81,6 @@ class CallBilling:
     charged_credits: int = 0
     allowance_remaining_seconds: int = 0
     allowance_resets_at: datetime | None = None
-
-
-def insufficient_credit_error(exc: InsufficientCredit) -> HTTPException:
-    """402 본문. 구매·해금 경로(`routes/characters.py`)와 같은 모양이다."""
-    return HTTPException(
-        status_code=status.HTTP_402_PAYMENT_REQUIRED,
-        detail={
-            "code": "INSUFFICIENT_CREDIT",
-            "message": "크레딧이 부족합니다.",
-            "required": exc.required,
-            "available": exc.available,
-        },
-    )
 
 
 async def _price(db: AsyncSession, setting: app_settings.AppSetting[int]) -> int:

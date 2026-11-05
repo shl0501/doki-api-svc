@@ -10,10 +10,14 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 
 from app.services.common.capacity_types import LifecyclePurpose
+from app.errors import Unavailable
+from app.errors import ReasonedError
 
 
-class CapacityExceeded(RuntimeError):
-    pass
+class CapacityExceeded(ReasonedError, Unavailable, RuntimeError):
+    """프로세스 공유 I/O 칸이 찼거나 기다리다 끝났다. 호출자가 잡아 저마다의 거절로 바꾼다."""
+
+    code = "CAPACITY_EXCEEDED"
 
 
 @dataclass(frozen=True, slots=True)

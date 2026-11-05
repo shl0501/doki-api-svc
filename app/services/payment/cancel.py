@@ -38,7 +38,9 @@ from app.models.credit.payment import (
 )
 from app.services.credit import revoke_credits
 from app.services.payment.complete import PaymentConflict, record_result
+from app.services.payment.errors import PaymentCancelRejected
 from app.services.payment.portone.client import PortOneClient
+from app.services.payment.portone.errors import PortOneApiError
 
 logger = logging.getLogger(__name__)
 
@@ -77,15 +79,20 @@ async def cancel_payment(
     `actor` 는 **관리자가 강제로 취소할 때만** 준다. 본인 취소는 None 이고, 그
     구분이 나중에 "평소 가드를 통과한 취소인가"를 가른다(`payment.cancelled_by`).
     이 함수는 가드를 보지 않는다 — 누가 취소할 수 있는지는 창구가 정한다.
+
+    포트원이 취소를 거절하면(4xx) `PaymentCancelRejected`(400, 포트원 문장)다.
     """
     if payment.status not in (PAYMENT_PAID, PAYMENT_PARTIAL_CANCELLED):
         raise PaymentConflict(f"결제된 주문이 아니다: {payment.status}")
     if not payment.order_no:
         raise PaymentConflict("주문번호가 없어 취소할 수 없다")
 
-    payload = await client.cancel_payment(
-        payment_id=payment.order_no, reason=reason, amount=cancel_amount
-    )
+    try:
+        payload = await client.cancel_payment(
+            payment_id=payment.order_no, reason=reason, amount=cancel_amount
+        )
+    except PortOneApiError as exc:
+        raise PaymentCancelRejected(exc.provider_message or None) from exc
 
     # 이번에 취소된 금액. 응답이 알려 주면 그것을 믿고, 없으면 요청한 값을 쓴다.
     # 금액은 주문 통화의 최소 단위다(USD 면 센트) — `payment.amount` 와 같은 단위.

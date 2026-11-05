@@ -40,7 +40,7 @@ from __future__ import annotations
 import hmac
 import logging
 
-from fastapi import APIRouter, Depends, Header, HTTPException, status
+from fastapi import APIRouter, Depends, Header
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.routes.payments import _payment_response, get_portone_client
@@ -48,9 +48,8 @@ from app.api.schemas.payment import AdminCancelPaymentRequest, PaymentResponse
 from app.config import Settings, get_settings
 from app.db.session import get_db
 from app.services.payment import cancel_payment, get_order
-from app.services.payment.complete import PaymentConflict
+from app.services.payment.errors import AdminTokenRequired, PaymentNotFound
 from app.services.payment.portone.client import PortOneClient
-from app.services.payment.portone.errors import PortOneApiError, PortOneTransportError
 
 logger = logging.getLogger(__name__)
 
@@ -63,13 +62,9 @@ def require_admin_token(
     """설정이 없으면 닫는다 — 빈 토큰과 빈 헤더가 우연히 같아지면 안 된다."""
     expected = (get_settings().admin_api_token or "").strip()
     if not expected or x_admin_token is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED, detail="관리자 토큰이 필요합니다."
-        )
+        raise AdminTokenRequired()
     if not hmac.compare_digest(x_admin_token.strip(), expected):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED, detail="관리자 토큰이 필요합니다."
-        )
+        raise AdminTokenRequired()
 
 
 @router.post(
@@ -91,7 +86,7 @@ async def force_cancel(
     """
     payment = await get_order(db, order_id)
     if payment is None:
-        raise HTTPException(status_code=404, detail="결제 내역을 찾을 수 없습니다.")
+        raise PaymentNotFound()
 
     logger.warning(
         "admin force-cancel requested order=%s party=%s actor=%s reason=%s",
@@ -101,22 +96,15 @@ async def force_cancel(
         body.reason,
     )
 
-    try:
-        payment = await cancel_payment(
-            db,
-            client,
-            settings,
-            payment=payment,
-            reason=body.reason,
-            cancel_amount=body.cancel_amount,
-            actor=body.actor,
-        )
-    except PaymentConflict as exc:
-        raise HTTPException(status_code=409, detail=str(exc))
-    except PortOneApiError as exc:
-        raise HTTPException(status_code=400, detail=exc.message or "취소에 실패했습니다.")
-    except PortOneTransportError:
-        raise HTTPException(status_code=502, detail="결제사와 통신하지 못했습니다.")
+    payment = await cancel_payment(
+        db,
+        client,
+        settings,
+        payment=payment,
+        reason=body.reason,
+        cancel_amount=body.cancel_amount,
+        actor=body.actor,
+    )
 
     # 회원 창구와 같은 모양으로 답한다. 조립을 베끼면 한쪽만 고쳐져 갈린다.
     return _payment_response(payment)

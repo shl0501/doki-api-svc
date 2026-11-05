@@ -50,6 +50,12 @@ from app.services.payment.complete import (
     confirm_paid,
     request_compensating_cancel,
 )
+from app.errors import UpstreamFailure
+from app.services.payment.errors import (
+    PaymentPrepareFailed,
+    PaymentResultUnknown,
+    ReasonedError,
+)
 from app.services.payment.orders import get_order, transition
 from app.services.payment.prepare import (
     PaymentPrepareConflict,
@@ -70,24 +76,41 @@ _TOKEN_SLACK_SECONDS = 60
 _token_cache: dict[tuple[str, str], tuple[str, float]] = {}
 
 
-class PayPalError(Exception):
-    pass
+class PayPalError(ReasonedError, UpstreamFailure):
+    """PayPal 연동에서 나는 모든 오류의 뿌리. 502. PayPal 문장은 `reason`(로그)에만 둔다."""
+
+    code = "PAYMENT_PROVIDER_FAILED"
+    default_message = "결제사와 통신하지 못했습니다."
 
 
 class PayPalNotConfigured(PayPalError):
-    """Client ID·Secret 이 없다."""
+    """Client ID·Secret 이 없다. 503."""
+
+    status_code = 503
+    code = "PAYMENT_NOT_CONFIGURED"
+    default_message = "결제가 설정되지 않았습니다."
 
 
 class PayPalTransportError(PayPalError):
-    """통신 실패·5xx. 결과를 모른다 — 다시 물어야 한다."""
+    """통신 실패·5xx. 결과를 모른다 — 다시 물어야 한다. 502."""
+
+    code = "PAYMENT_PROVIDER_UNREACHABLE"
+    default_message = "결제사와 통신하지 못했습니다."
 
 
 class PayPalApiError(PayPalError):
-    """4xx. PayPal 이 거절했다. `issue` 는 `details[0].issue`(예: ORDER_ALREADY_CAPTURED)."""
+    """4xx. PayPal 이 거절했다. `issue` 는 `details[0].issue`(예: ORDER_ALREADY_CAPTURED).
+
+    유스케이스가 자기 뜻의 예외로 바꾼다(준비 실패·결과 확인 실패). 502.
+    PayPal 응답의 HTTP 상태는 `provider_status` 다(첫 인자).
+    """
+
+    code = "PAYMENT_PROVIDER_REJECTED"
+    default_message = "결제사가 요청을 거절했습니다."
 
     def __init__(self, status_code: int, name: str, issue: str, payload: dict[str, Any]):
         super().__init__(f"paypal {status_code} {name} {issue}")
-        self.status_code = status_code
+        self.provider_status = status_code
         self.name = name
         self.issue = issue
         self.payload = payload
@@ -311,7 +334,8 @@ async def prepare_paypal_payment(
             provider_call_last_error=(exc.issue or exc.name or "PAYPAL")[:64],
         )
         await db.commit()
-        raise
+        logger.exception("paypal create order 실패")
+        raise PaymentPrepareFailed(str(exc)) from exc
     except PayPalError as exc:
         # 통신 실패·설정 없음: 만들어졌는지 모른다. 같은 키 재요청이 다시 건다.
         await finish_prepare_lease(
@@ -322,6 +346,8 @@ async def prepare_paypal_payment(
             provider_call_last_error=type(exc).__name__[:64],
         )
         await db.commit()
+        if isinstance(exc, PayPalNotConfigured):
+            logger.exception("paypal 인증 실패")
         raise
 
     ready = await finish_prepare_lease(
@@ -357,6 +383,24 @@ def _custom_id(payload: dict[str, Any]) -> str:
 
 
 async def complete_paypal_payment(
+    db: AsyncSession,
+    client: PayPalClient,
+    settings: Settings,
+    *,
+    order_id: str,
+) -> Payment:
+    """`_complete_paypal_payment`. PayPal 호출이 실패하면 결과를 모르는 것이다 —
+    `PaymentResultUnknown`(502)이고 다시 부르면 된다."""
+    try:
+        return await _complete_paypal_payment(db, client, settings, order_id=order_id)
+    except PayPalTransportError as exc:
+        raise PaymentResultUnknown(str(exc)) from exc
+    except PayPalError as exc:
+        logger.exception("paypal complete 실패 order=%s", order_id)
+        raise PaymentResultUnknown(str(exc)) from exc
+
+
+async def _complete_paypal_payment(
     db: AsyncSession,
     client: PayPalClient,
     settings: Settings,

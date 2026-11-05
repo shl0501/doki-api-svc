@@ -354,7 +354,7 @@ def test_compressed_upstream_error_preserves_content_encoding(monkeypatch):
 
     assert response.status_code == 409
     assert response.headers["content-encoding"] == "gzip"
-    assert response.json() == {"detail": {"code": "GENERATION_IN_PROGRESS"}}
+    assert response.json()["detail"] == {"code": "GENERATION_IN_PROGRESS"}
     assert upstream_stream.closed is True
 
 
@@ -422,7 +422,7 @@ def test_upstream_connect_failure_returns_502_and_closes_client(monkeypatch):
         get_settings.cache_clear()
 
     assert response.status_code == 502
-    assert response.json() == {"detail": "chat-svc stream unavailable"}
+    assert response.json()["detail"] == "chat-svc stream unavailable"
     assert failing_client.closed is True
 
 

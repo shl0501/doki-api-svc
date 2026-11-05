@@ -41,6 +41,7 @@ from app.models.credit.payment import (
 )
 from app.models.credit.credit_history import CreditHistory
 from app.models.credit.payment_webhook import PaymentWebhook
+from app.models.credit.unprocessed_callback import UnprocessedCallback
 from app.models.outbox_event import OUTBOX_PENDING, OutboxEvent
 from app.services.member.delete import delete_me
 from app.services.payment.outbox import PAYMENT_COMPENSATING_CANCEL
@@ -773,6 +774,7 @@ async def test_webhook_trusts_the_lookup_not_the_notification(client, db, stub):
     assert response.status_code == 200
     total, _, _ = await get_balance(db, 1)
     assert total == 0
+    assert await _unprocessed_codes(db) == ["WEBHOOK_STATUS_MISMATCH"]
 
 
 async def test_webhook_with_mismatched_amount_grants_nothing(client, db, stub):
@@ -786,16 +788,71 @@ async def test_webhook_with_mismatched_amount_grants_nothing(client, db, stub):
     assert response.status_code == 200
     total, _, _ = await get_balance(db, 1)
     assert total == 0
+    assert await _unprocessed_codes(db) == ["WEBHOOK_AMOUNT_MISMATCH"]
 
 
 async def test_webhook_always_returns_200_even_on_garbage(client, db, stub):
-    """5xx 를 내면 포트원이 계속 재전송하는데, 재전송이 고칠 실패가 아니다."""
+    """식별자를 읽을 수 없는 본문은 다시 받아도 같다 — 200 으로 버린다."""
     body = b"not json at all"
     response = await client.post(
         "/api/v1/payments/portone/webhook", content=body, headers=_webhook_headers(body)
     )
     assert response.status_code == 200
 
+
+async def _unprocessed_codes(db) -> list[str]:
+    rows = await db.scalars(select(UnprocessedCallback).order_by(UnprocessedCallback.id))
+    return [row.error_code for row in rows]
+
+
+async def test_webhook_for_unknown_order_is_kept_as_unprocessed_and_accepted(client, db, stub):
+    """다시 받아도 같은 실패는 「처리 못 한 알림」 행 + 200(ADR-0035 X10)."""
+    body = _webhook_body(order_id="ord-nobody")
+    stub.payments["ord-nobody"] = _paid_payload(order_id="ord-nobody", amount=3300)
+
+    for _ in range(2):
+        response = await client.post(
+            "/api/v1/payments/portone/webhook", content=body, headers=_webhook_headers(body)
+        )
+        assert response.status_code == 200
+
+    [row] = list(await db.scalars(select(UnprocessedCallback)))
+    assert (row.source, row.error_code, row.event_type) == (
+        "portone",
+        "WEBHOOK_ORDER_UNKNOWN",
+        "Transaction.Paid",
+    )
+    assert row.payload == body.decode()
+    assert row.resolved_at is None
+
+
+async def test_webhook_lookup_failure_is_5xx_and_the_redelivery_grants(client, db, stub):
+    """조회 실패는 다시 받으면 달라질 수 있다 — 5xx 로 재전송을 받고, 재전송이 적립한다."""
+    order_id = await _stuck_order(client, db, stub)
+    body = _webhook_body(order_id=order_id)
+    stub.get_payment_error = PortOneTransportError("timeout")
+
+    first = await client.post(
+        "/api/v1/payments/portone/webhook", content=body, headers=_webhook_headers(body)
+    )
+    assert first.status_code == 502
+    total, _, _ = await get_balance(db, 1)
+    assert total == 0
+    received = await db.scalar(select(PaymentWebhook).where(PaymentWebhook.order_id == order_id))
+    assert received.processed_at is None
+
+    stub.get_payment_error = None
+    again = await client.post(
+        "/api/v1/payments/portone/webhook", content=body, headers=_webhook_headers(body)
+    )
+    assert again.status_code == 200
+    total, _, _ = await get_balance(db, 1)
+    assert total == 330
+    await db.refresh(received)
+    assert received.processed_at is not None and received.applied is True
+    assert await _unprocessed_codes(db) == []
+
+
 
 # ── 취소 ──────────────────────────────────────────────────────────
 
@@ -1280,6 +1337,32 @@ async def test_billing_already_paid_answer_is_confirmed_by_lookup(client, db, st
     assert response.json()["status"] == PAYMENT_PAID
     total, _, _ = await get_balance(db, 1)
     assert total == 330
+
+
+async def test_billing_lookup_rejected_after_pay_is_result_unknown(client, db, stub):
+    """결제 호출 뒤 조회가 4xx 면 결과를 모른다(F02 ①). 통신 실패와 같은 502 이고 주문은 APPROVING."""
+    await _seed(db, price=3300)
+    key_id = await _register_key(client)
+    stub.get_payment_error = PortOneApiError("FORBIDDEN", "권한 없음", status_code=403)
+
+    response = await _charge(client, key_id)
+    assert response.status_code == 502, response.text
+    assert response.json()["detail"] == "결제 결과를 확인하지 못했습니다."
+    assert response.json()["code"] == "PAYMENT_RESULT_UNKNOWN"
+    payment = await db.scalar(select(Payment))
+    await db.refresh(payment)
+    assert payment.status == PAYMENT_APPROVING
+
+
+async def test_complete_lookup_rejected_stays_500(client, db, stub):
+    """`/complete` 의 조회 4xx 는 바꾸지 않은 자리다(F01 ⑦) — 500 그대로."""
+    await _seed(db)
+    order_id = await _prepare(client, stub)
+    stub.get_payment_error = PortOneApiError("FORBIDDEN", "권한 없음", status_code=403)
+
+    response = await client.post(f"/api/v1/payments/{order_id}/complete", headers=_auth(1))
+    assert response.status_code == 500
+    assert response.json()["code"] == "PAYMENT_PROVIDER_REJECTED"
 
 
 async def test_billing_charge_same_key_for_another_package_conflicts(client, db, stub):

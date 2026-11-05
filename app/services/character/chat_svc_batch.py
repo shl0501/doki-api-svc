@@ -6,7 +6,9 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any
 
+from app.errors import UpstreamFailure
 from app.services.character import chat_svc_limits as limits
+from app.errors import ReasonedError
 from app.services.chat_stream.types import GenerationExecutionMode
 
 MAX_BATCH_REFERENCES = limits.MAX_BATCH_ITEMS
@@ -15,8 +17,10 @@ MAX_BATCH_RESPONSE_BYTES = 1024 * 1024
 MAX_BATCH_ITEM_BYTES = 48 * 1024
 
 
-class ChatSvcBatchError(RuntimeError):
-    pass
+class ChatSvcBatchError(ReasonedError, UpstreamFailure, RuntimeError):
+    """chat-svc 생성 결과 묶음 조회가 실패했다. 호출자(이력 조회·복구)가 잡아 저마다 바꾼다."""
+
+    code = "CHAT_SVC_BATCH_FAILED"
 
 
 class ChatSvcBatchUnavailable(ChatSvcBatchError):

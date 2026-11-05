@@ -3,6 +3,7 @@ from __future__ import annotations
 import time
 
 from app.config import get_settings
+from app.errors import InternalFailure
 from app.services.storage import keys, signing
 
 # 키는 불변이다 — 내용을 바꾸면 새 자산(새 키)이 된다. 그래서 영구 캐싱이 안전하다. 이 헤더가
@@ -19,8 +20,22 @@ CACHE_CONTROL = "public, max-age=31536000, immutable"
 SERVICE_PREFIX = keys.SERVICE_PREFIX
 
 
-class StorageError(Exception):
-    """S3 미설정·업로드·삭제 실패 등 스토리지 계층 오류."""
+class StorageError(InternalFailure):
+    """S3 미설정·업로드·삭제 실패 등 스토리지 계층 오류.
+
+    라우트가 잡지 않아 지금까지 500 으로 나갔다. 그 상태를 지킨다. 실패 이유(키·S3 오류 문장)는
+    `str(exc)` 로만 남기고 응답 문장에는 싣지 않는다.
+    """
+
+    code = "STORAGE_FAILED"
+    default_message = "저장소 처리에 실패했습니다."
+
+    def __init__(self, reason: str) -> None:
+        super().__init__()
+        self.args = (reason,)
+
+    def __str__(self) -> str:
+        return self.args[0]
 
 
 def service_key(*parts: str) -> str:

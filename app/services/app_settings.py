@@ -27,6 +27,7 @@ from typing import Callable, Generic, TypeVar
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.errors import InternalFailure, Unprocessable
 from app.models.system.app_config import AppConfig
 
 logger = logging.getLogger(__name__)
@@ -37,10 +38,19 @@ T = TypeVar("T")
 CACHE_TTL_SECONDS = 30.0
 
 
-class AppSettingError(RuntimeError):
+class AppSettingError(InternalFailure, RuntimeError):
+    """정책 행이 없거나 값이 틀리다. 잡지 않으면 500 `APP_SETTING_UNAVAILABLE`."""
+
+    code = "APP_SETTING_UNAVAILABLE"
+    default_message = "서버 설정을 읽지 못했습니다."
+
     def __init__(self, key: str, message: str) -> None:
-        super().__init__(f"app_config[{key}]: {message}")
+        super().__init__()
         self.key = key
+        self.args = (f"app_config[{key}]: {message}",)
+
+    def __str__(self) -> str:
+        return self.args[0]
 
 
 class AppSettingMissing(AppSettingError):
@@ -49,6 +59,25 @@ class AppSettingMissing(AppSettingError):
 
 class AppSettingInvalid(AppSettingError):
     """행은 있는데 값이 선언한 타입·범위를 벗어난다."""
+
+
+class AppSettingValueRejected(Unprocessable):
+    """관리자가 넣으려는 값이 그 키의 타입·범위에 맞지 않는다. 422 `{code, message}`."""
+
+    code = "INVALID_VALUE"
+    detail_form = "object"
+
+
+def check_admin_value(key: str, raw: str) -> "AppSetting | None":
+    """관리자가 `key` 에 `raw` 를 넣어도 되는지 본다. 서버가 타입을 아는 키면 그 선언을 돌려주고,
+    값이 틀리면 `AppSettingValueRejected` 를 던진다. 모르는 키는 None(검사하지 않는다)."""
+    known = {s.key: s for s in ALL_SETTINGS}.get(key)
+    if known is not None:
+        try:
+            known.parse(raw)
+        except ValueError as exc:
+            raise AppSettingValueRejected(f"{key}: {exc}") from exc
+    return known
 
 
 @dataclass(frozen=True)

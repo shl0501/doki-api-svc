@@ -1,12 +1,11 @@
 from datetime import datetime, timedelta, timezone
 
 import jwt
-from fastapi import HTTPException, status
 from jwt import PyJWTError
 
 from app.config import get_settings
+from app.services.auth.errors import AuthFailed
 
-AUTH_FAILED_MESSAGE = "Authentication failed"
 
 
 def create_access_token(member_id: int) -> str:
@@ -36,18 +35,10 @@ def decode_access_token(token: str) -> dict:
             issuer=settings.jwt_issuer,
             options={"require": ["exp", "sub", "iat", "iss", "type"]},
         )
-    except PyJWTError:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=AUTH_FAILED_MESSAGE,
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+    except PyJWTError as error:
+        raise AuthFailed() from error
 
     if payload.get("type") != "access":
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=AUTH_FAILED_MESSAGE,
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+        raise AuthFailed()
 
     return payload

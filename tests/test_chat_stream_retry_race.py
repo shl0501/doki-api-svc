@@ -578,9 +578,7 @@ async def test_obsolete_accepted_receipt_returns_retryable_conflict_and_preserve
     try:
         response = await request(app, "messages")
         assert response.status_code == 409
-        assert response.json() == {
-            "detail": {"code": "GENERATION_IN_PROGRESS", "retryable": True}
-        }
+        assert response.json()["detail"] == {"code": "GENERATION_IN_PROGRESS", "retryable": True}
         assert response.headers["Retry-After"] == "1"
         async with maker() as db:
             turn = await db.get(ChatStreamTurn, response.headers["X-Chat-Turn-Id"])

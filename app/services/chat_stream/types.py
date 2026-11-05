@@ -2,6 +2,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
+from app.errors import ReasonedError
 from app.models.chatting.chat_stream_turn import (  # noqa: F401 — 스트림 도메인 공용 어휘 re-export
     GenerationExecutionMode,
     StreamOperationKind,
@@ -61,5 +62,14 @@ class RelayContractState:
     replay: bool = False
 
 
-class UpstreamProtocolError(ValueError):
-    pass
+class UpstreamProtocolError(ReasonedError, ValueError):
+    """chat-svc 스트림이 계약에 없는 모양을 보냈다. 응답 전이면 502 `{code, retryable: true}`.
+
+    응답을 시작한 뒤(SSE 본문 중)에는 중계가 로그만 남기고 연결을 닫는다. 이유(생성 인자)는
+    로그에만 남는다.
+    """
+
+    status_code = 502
+    code = "UPSTREAM_PROTOCOL_ERROR"
+    detail_form = "object"
+    fixed_extra = {"retryable": True}

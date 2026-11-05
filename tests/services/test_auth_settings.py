@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 
 import jwt
 import pytest
-from fastapi import HTTPException
+from app.services.auth.errors import AuthFailed
 from sqlalchemy import select
 
 from app.config import get_settings
@@ -34,7 +34,7 @@ def test_token_from_another_issuer_is_rejected(monkeypatch):
 
     monkeypatch.setattr(settings, "jwt_issuer", "ping")
 
-    with pytest.raises(HTTPException) as exc:
+    with pytest.raises(AuthFailed) as exc:
         decode_access_token(old_token)
     assert exc.value.status_code == 401
 
@@ -94,7 +94,7 @@ async def test_apple_accepts_any_configured_audience(monkeypatch, apple_claims):
 async def test_apple_rejects_an_audience_outside_the_list(monkeypatch, apple_claims):
     monkeypatch.setattr(get_settings(), "apple_bundle_id", "com.example.app")
 
-    with pytest.raises(HTTPException) as exc:
+    with pytest.raises(AuthFailed) as exc:
         await apple_auth.verify_apple_id_token("x" * 20)
     assert exc.value.status_code == 401
 
@@ -104,7 +104,7 @@ async def test_apple_rejects_everything_when_no_audience_is_configured(
 ):
     monkeypatch.setattr(get_settings(), "apple_bundle_id", "")
 
-    with pytest.raises(HTTPException) as exc:
+    with pytest.raises(AuthFailed) as exc:
         await apple_auth.verify_apple_id_token("x" * 20)
     assert exc.value.status_code == 401
 
@@ -121,7 +121,7 @@ async def test_kakao_refuses_a_redirect_uri_outside_the_allow_list(monkeypatch):
 
     monkeypatch.setattr(kakao_auth.httpx, "AsyncClient", no_network)
 
-    with pytest.raises(HTTPException) as exc:
+    with pytest.raises(AuthFailed) as exc:
         await kakao_auth.exchange_kakao_authorization_code(
             "code", "https://evil.example.com/steal"
         )

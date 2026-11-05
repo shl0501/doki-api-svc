@@ -64,6 +64,8 @@ class AppleNotification:
     subtype: str | None
     environment: str
     transaction: AppleTransaction | None
+    #: 애플이 알림마다 주는 식별자. 재전송도 같은 값이다(「처리 못 한 알림」 행의 키).
+    notification_uuid: str = ""
 
 
 def _unverified_claims(token: str) -> dict[str, Any]:
@@ -153,4 +155,5 @@ class AppleVerifier:
             subtype=decoded.rawSubtype,
             environment=env_name,
             transaction=transaction,
+            notification_uuid=str(getattr(decoded, "notificationUUID", None) or ""),
         )

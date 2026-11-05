@@ -5,6 +5,7 @@ from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
 import pytest
+from app.errors import DomainError
 from sqlalchemy import func, select
 
 from app.models import ChattingHistory, ChattingRoom, MemberCharacter, VideoChatting
@@ -248,8 +249,7 @@ async def test_admission_keeps_original_call_on_replay(db):
     await db.flush()
     replay = await ChatStreamLedger.admit(db, **kwargs)
     assert not replay.created and replay.turn.video_chatting_id == call.id
-    from fastapi import HTTPException
-    with pytest.raises(HTTPException) as error:
+    with pytest.raises(DomainError) as error:
         await f.bind_admitted_run(db, turn_id=original.turn.id, identity=identity)
     assert error.value.status_code == 409
     assert original.turn.chat_svc_run_id is None
@@ -257,14 +257,13 @@ async def test_admission_keeps_original_call_on_replay(db):
 
 @pytest.mark.parametrize("action", ["start", "abandon"])
 async def test_accepted_end_blocks_conflicting_lifecycle(db, action):
-    from fastapi import HTTPException
 
     from app.services.conversation import service
 
     f, identity, call = await seed(db)
     await f.request_call_end(db, member_id=identity.member_id, call_id=call.id, now=NOW)
     await db.commit()
-    with pytest.raises(HTTPException) as raised:
+    with pytest.raises(DomainError) as raised:
         if action == "start":
             await service.start_call(
                 db, member_id=identity.member_id, character_id=identity.character_id
@@ -628,7 +627,6 @@ async def test_start_supersedes_retired_unjudged_run_without_wait_recursion(db):
 async def test_pending_cleanup_prevents_new_call_until_remote_confirmation(
     db, monkeypatch
 ):
-    from fastapi import HTTPException
 
     from app.models import ChatRunFinalization
     from app.services.conversation import finalization_worker, service
@@ -642,7 +640,7 @@ async def test_pending_cleanup_prevents_new_call_until_remote_confirmation(
         return False
 
     monkeypatch.setattr(finalization_worker, "wait_for_pair", unavailable)
-    with pytest.raises(HTTPException) as error:
+    with pytest.raises(DomainError) as error:
         await service.start_call(
             db, member_id=identity.member_id, character_id=identity.character_id
         )
@@ -944,7 +942,6 @@ async def test_start_detects_end_accepted_during_remote_lookup_window(
     db, db_session_factory, monkeypatch
 ):
     """원격 조회 동안 /end 가 접수되면 재잠금 뒤 409 다 — 정산 중인 통화를 이어하기로 내주지 않는다."""
-    from fastapi import HTTPException
 
     from app.models import Character
     from app.services.character import chat_svc
@@ -965,7 +962,7 @@ async def test_start_detects_end_accepted_during_remote_lookup_window(
         )
 
     monkeypatch.setattr(chat_svc, "run_liveness", end_lands_meanwhile)
-    with pytest.raises(HTTPException) as error:
+    with pytest.raises(DomainError) as error:
         await service.start_or_resume_call(
             db, member_id=identity.member_id, character_id=identity.character_id
         )

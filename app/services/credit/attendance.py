@@ -24,6 +24,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.errors import Forbidden
 from app.models.member.member_attendance import MemberAttendance
 from app.services import app_settings
 from app.services.credit.ledger import _locked_user_credit, grant_credits
@@ -34,8 +35,11 @@ REFERENCE_TYPE = "member_attendance"
 DAYS = 7
 
 
-class AttendanceDisabled(Exception):
-    """스위치가 꺼졌거나 보상표를 못 읽는다."""
+class AttendanceDisabled(Forbidden):
+    """스위치가 꺼졌거나 보상표를 못 읽는다. 403 `{code}`."""
+
+    code = "ATTENDANCE_DISABLED"
+    detail_form = "object"
 
 
 @dataclass(frozen=True)

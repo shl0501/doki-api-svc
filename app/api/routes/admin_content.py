@@ -19,7 +19,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, status
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -38,6 +38,14 @@ from app.models.shorts.shorts import Shorts
 from app.models.system.app_config import AppConfig
 from app.services import app_settings
 from app.services.character.action_category import storage_action_category
+from app.services.character.errors import (
+    ActionNotFound,
+    CategoryCharactersNotFound,
+    CategoryLabelsRequired,
+    CategoryNotFound,
+)
+from app.services.home_banner import BannerInvalidPeriod, BannerKoTitleRequired, BannerNotFound
+from app.services.shorts.errors import ShortsNotFound, ShortsPriceRequired
 
 router = APIRouter(
     prefix="/api/v1/admin/content",
@@ -137,7 +145,7 @@ async def list_shorts(
 async def _load_shorts(db: AsyncSession, shorts_id: int) -> Shorts:
     shorts = await db.get(Shorts, shorts_id)
     if shorts is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="숏츠를 찾을 수 없습니다.")
+        raise ShortsNotFound("숏츠를 찾을 수 없습니다.")
     return shorts
 
 
@@ -153,10 +161,7 @@ async def _apply_price(db: AsyncSession, shorts: Shorts, *, paid: bool, price: i
 
     price = price or (offer.credit_price if offer is not None else None) or shorts.unlock_cost
     if not price:
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail={"code": "PRICE_REQUIRED", "message": "유료로 돌리려면 credit_price 가 필요합니다."},
-        )
+        raise ShortsPriceRequired("유료로 돌리려면 credit_price 가 필요합니다.")
     shorts.access_tier = ContentAccessTier.PAID
     shorts.unlock_cost = price
     if offer is None:
@@ -273,7 +278,7 @@ async def update_action(
 ):
     action = await db.get(CharacterAction, action_id)
     if action is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="특별행동을 찾을 수 없습니다.")
+        raise ActionNotFound()
     if body.is_paid is not None:
         action.access_tier = "paid" if body.is_paid else "free"
     if body.clear_credit_price:
@@ -323,15 +328,7 @@ async def list_config(db: AsyncSession = Depends(get_db)):
 @router.put("/config/{key}", response_model=ConfigItem)
 async def put_config(key: str, body: ConfigUpdate, db: AsyncSession = Depends(get_db)):
     """값을 바꾼다. 서버가 타입을 아는 키(app_settings)는 검사하고, 틀리면 저장하지 않는다."""
-    known = {s.key: s for s in app_settings.ALL_SETTINGS}.get(key)
-    if known is not None:
-        try:
-            known.parse(body.value)
-        except ValueError as exc:
-            raise HTTPException(
-                status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail={"code": "INVALID_VALUE", "message": f"{key}: {exc}"},
-            ) from exc
+    known = app_settings.check_admin_value(key, body.value)
     row = await db.get(AppConfig, key)
     if row is None:
         row = AppConfig(
@@ -389,7 +386,7 @@ async def _category_item(db: AsyncSession, c: CharacterCategory) -> CategoryAdmi
 async def _category_or_404(db: AsyncSession, key: str) -> CharacterCategory:
     row = await db.scalar(select(CharacterCategory).where(CharacterCategory.key == key))
     if row is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, detail={"code": "CATEGORY_NOT_FOUND"})
+        raise CategoryNotFound()
     return row
 
 
@@ -408,10 +405,7 @@ async def put_category(key: str, body: CategoryAdminUpsert, db: AsyncSession = D
     row = await db.scalar(select(CharacterCategory).where(CharacterCategory.key == key))
     if row is None:
         if not body.labels:
-            raise HTTPException(
-                status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail={"code": "LABELS_REQUIRED", "message": "새 칩은 labels 가 필요하다"},
-            )
+            raise CategoryLabelsRequired("새 칩은 labels 가 필요하다")
         row = CharacterCategory(
             key=key, labels=body.labels,
             sort_order=body.sort_order if body.sort_order is not None else 0,
@@ -438,10 +432,7 @@ async def put_category_characters(
     known = set(await db.scalars(select(Character.id).where(Character.id.in_(wanted)))) if wanted else set()
     missing = [i for i in wanted if i not in known]
     if missing:
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail={"code": "CHARACTER_NOT_FOUND", "character_ids": missing},
-        )
+        raise CategoryCharactersNotFound(missing)
     await db.execute(delete(CharacterCategoryMember).where(CharacterCategoryMember.category_id == row.id))
     for cid in wanted:
         db.add(CharacterCategoryMember(category_id=row.id, character_id=cid))
@@ -488,15 +479,9 @@ def _banner_item(b: HomeBanner) -> BannerAdminItem:
 
 def _check_banner(b: HomeBanner) -> None:
     if not ((b.texts or {}).get("ko") or {}).get("title"):
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail={"code": "KO_TITLE_REQUIRED", "message": "texts.ko.title 이 필요하다"},
-        )
+        raise BannerKoTitleRequired("texts.ko.title 이 필요하다")
     if b.starts_at and b.ends_at and b.ends_at <= b.starts_at:
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail={"code": "INVALID_PERIOD", "message": "ends_at 이 starts_at 보다 뒤여야 한다"},
-        )
+        raise BannerInvalidPeriod("ends_at 이 starts_at 보다 뒤여야 한다")
 
 
 def _apply_banner(b: HomeBanner, body: BannerAdminWrite) -> None:
@@ -528,7 +513,7 @@ async def update_banner(banner_id: int, body: BannerAdminWrite, db: AsyncSession
     """고친다. 지우지 않는다 — 내릴 때는 `is_active=false`."""
     row = await db.get(HomeBanner, banner_id)
     if row is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, detail={"code": "BANNER_NOT_FOUND"})
+        raise BannerNotFound()
     _apply_banner(row, body)
     if row.link_type is None:
         row.link_type = "none"

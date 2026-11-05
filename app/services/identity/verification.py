@@ -37,8 +37,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.member.member_identity import MemberIdentity
 from app.services.member.age import ADULT_YEAR_AGE
+from app.services.identity.errors import (
+    IdentityAlreadyClaimed,
+    IdentityLookupFailed,
+    IdentityProviderUnreachable,
+    IdentityVerificationFailed,
+)
 from app.services.payment.portone.client import PortOneClient
-from app.services.payment.portone.errors import PortOneError
+from app.services.payment.portone.errors import PortOneApiError, PortOneTransportError
 from app.services.preregistration_bonus import grant_for_verified_phone
 
 logger = logging.getLogger(__name__)
@@ -47,14 +53,6 @@ IDENTITY_VERIFIED = "VERIFIED"
 IDENTITY_FAILED = "FAILED"
 IDENTITY_READY = "READY"
 
-
-
-class IdentityVerificationFailed(PortOneError):
-    """인증이 완료되지 않았다(사용자가 중단했거나 통신사가 거절했다)."""
-
-
-class IdentityAlreadyClaimed(PortOneError):
-    """다른 회원이 이미 쓴 인증 건이다."""
 
 
 def _parse_birth_date(raw: object) -> date | None:
@@ -92,10 +90,20 @@ async def confirm_verification(
     member_id: int,
     identity_verification_id: str,
 ) -> MemberIdentity:
-    """인증 건을 포트원에 확인하고 회원에게 붙인다. 재인증이면 덮어쓴다."""
-    payload = await client.get_identity_verification(
-        identity_verification_id=identity_verification_id
-    )
+    """인증 건을 포트원에 확인하고 회원에게 붙인다. 재인증이면 덮어쓴다.
+
+    포트원이 조회를 거절하면 `IdentityLookupFailed`(400), 닿지 않으면
+    `IdentityProviderUnreachable`(502)다.
+    """
+    try:
+        payload = await client.get_identity_verification(
+            identity_verification_id=identity_verification_id
+        )
+    except PortOneApiError as exc:
+        # 우리 상점의 인증 건이 아니거나 없는 id 다. 자세히 알려 줄 것이 없다.
+        raise IdentityLookupFailed(str(exc)) from exc
+    except PortOneTransportError as exc:
+        raise IdentityProviderUnreachable(str(exc)) from exc
 
     status = str(payload.get("status") or "")
     if status != IDENTITY_VERIFIED:

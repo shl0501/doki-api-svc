@@ -6,10 +6,10 @@ from jwt import PyJWKClient, PyJWTError
 
 from app.config import get_settings
 from app.services.auth.auth_logging import jwt_payload_preview, logger
+from app.services.auth.errors import AUTH_FAILED_MESSAGE, AuthFailed
 
 APPLE_JWKS_URL = "https://appleid.apple.com/auth/keys"
 APPLE_ISSUER = "https://appleid.apple.com"
-AUTH_FAILED_MESSAGE = "Authentication failed"
 
 
 @lru_cache
@@ -18,26 +18,14 @@ def _get_jwks_client() -> PyJWKClient:
 
 
 def _raise_auth_failed() -> None:
-    from fastapi import HTTPException, status
-
-    raise HTTPException(
-        status_code=status.HTTP_401_UNAUTHORIZED,
-        detail=AUTH_FAILED_MESSAGE,
-        headers={"WWW-Authenticate": "Bearer"},
-    )
+    raise AuthFailed()
 
 
 def _auth_failed_detail(reason: str) -> None:
-    from fastapi import HTTPException, status
-
     settings = get_settings()
     detail = reason if settings.debug else AUTH_FAILED_MESSAGE
     logger.warning("apple verify failed | %s", reason)
-    raise HTTPException(
-        status_code=status.HTTP_401_UNAUTHORIZED,
-        detail=detail,
-        headers={"WWW-Authenticate": "Bearer"},
-    )
+    raise AuthFailed(detail)
 
 
 async def verify_apple_id_token(id_token: str) -> Dict[str, Any]:

@@ -32,6 +32,7 @@ from sqlalchemy import and_, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
+from app.errors import DomainError
 from app.models import CallFinalizationIntent, VideoChatting
 from app.models.chatting.chat_stream_turn import ChatStreamTurn, StreamTurnStatus
 from app.models.chatting.video_chatting import VideoChattingStatus
@@ -51,11 +52,16 @@ MAX_ASIDE_CHARS = 200
 ASIDE_TIMEOUT_S = 20.0
 
 
-class AsideRejected(Exception):
+class AsideRejected(DomainError):
+    """먼저 건네는 한마디 거절. 상태·코드는 자리마다 다르다. 응답 `{code}`."""
+
+    detail_form = "object"
+
     def __init__(self, status_code: int, code: str) -> None:
-        super().__init__(code)
         self.status_code = status_code
         self.code = code
+        super().__init__()
+        self.args = (code,)
 
 
 @dataclass(frozen=True)

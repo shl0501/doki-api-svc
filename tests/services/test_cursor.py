@@ -1,5 +1,5 @@
 import pytest
-from fastapi import HTTPException
+from app.errors import DomainError
 
 from app.services.common.cursor import decode_cursor, encode_cursor
 
@@ -21,7 +21,7 @@ def test_roundtrip_compound():
 
 
 def test_decode_invalid_raises_400():
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(DomainError) as exc_info:
         decode_cursor("not-valid-base64!!!")
     assert exc_info.value.status_code == 400
 
@@ -29,6 +29,6 @@ def test_decode_invalid_raises_400():
 def test_decode_valid_base64_but_not_json_raises_400():
     import base64
     bad = base64.urlsafe_b64encode(b"not json").decode()
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(DomainError) as exc_info:
         decode_cursor(bad)
     assert exc_info.value.status_code == 400

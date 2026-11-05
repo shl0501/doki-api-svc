@@ -5,7 +5,7 @@
 (`services.preregistration_bonus`).
 """
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, status
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,6 +16,11 @@ from app.db.session import get_db
 from app.models.system.preregistration import Preregistration
 from app.services import app_settings
 from app.services.preregistration_bonus import normalize_phone, promised_credits
+from app.services.preregistration_errors import (
+    PreregistrationClosed,
+    PrivacyConsentRequired,
+    UnknownPreregistrationSource,
+)
 from app.services.preregistration_notify import notify_preregistration
 
 router = APIRouter(prefix="/api/v1", tags=["preregistration"])
@@ -62,13 +67,11 @@ async def create_preregistration(
     settings: Settings = Depends(get_settings),
 ) -> PreregistrationResponse:
     if not await app_settings.get(db, app_settings.PREREGISTER_OFFER_ENABLED):
-        raise HTTPException(status_code=409, detail="지금은 사전신청을 받지 않습니다.")
+        raise PreregistrationClosed()
     if not body.privacy_agreed:
-        raise HTTPException(
-            status_code=400, detail="개인정보 수집·이용에 동의해야 신청할 수 있습니다."
-        )
+        raise PrivacyConsentRequired()
     if body.source not in _SOURCES:
-        raise HTTPException(status_code=400, detail="알 수 없는 신청 경로입니다.")
+        raise UnknownPreregistrationSource()
     promised = await promised_credits(db)
     phone = normalize_phone(body.contact)
     eligible = phone is not None and promised > 0

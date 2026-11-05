@@ -35,6 +35,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import get_settings
 from app.models.credit.credit_package import CreditPackage
 from app.models.credit.payment import PAYMENT_READY, Payment
+from app.services.payment.errors import PackageNotPriced
 
 PROVIDER_PORTONE = "portone"
 CURRENCY_KRW = "KRW"
@@ -88,7 +89,7 @@ async def create_order(
     """
     price = int(package.price or 0) if amount is None else int(amount)
     if price <= 0:
-        raise ValueError(f"credit_package {package.id} has no price")
+        raise PackageNotPriced(f"credit_package {package.id} has no price")
 
     payment = Payment(
         party_id=member_id,
