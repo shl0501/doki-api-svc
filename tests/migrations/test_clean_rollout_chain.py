@@ -452,7 +452,10 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     # 앱 화면 문구 전체에 광둥어를 싣는 데이터 리비전이 head 를 이어 받는다.
     ui_copy_yue = _migration("185_ui_copy_yue.py")
     assert ui_copy_yue["down_revision"] == tnk_testers["revision"]
-    assert _heads() == [ui_copy_yue["revision"]]
+    # 관계 호칭(남자친구·연인) 문구를 6개 언어로 싣는 데이터 리비전이 head 를 이어 받는다.
+    partner_copy = _migration("186_partner_ui_copy.py")
+    assert partner_copy["down_revision"] == ui_copy_yue["revision"]
+    assert _heads() == [partner_copy["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

@@ -740,6 +740,7 @@ a { color: var(--accent); }
       "name": "Vivian",
       "handle": "vivian_ai",
       "audience_rating": "ALL",
+      "partner": "girlfriend",   <span class="c">// girlfriend | boyfriend(gender 가 남자)</span>
       "description": "장난기 가득한 미소로...",
       "follower_count": 18000,
       "gallery_count": 312,
@@ -754,6 +755,7 @@ a { color: var(--accent); }
     <div>
       <p class="ep-block-label">비고</p>
       <ul class="plain" style="margin-top:6px">
+        <li><code>partner</code> 는 <code>gender</code> 를 정규화한 관계 호칭입니다. 남자(<code>남성</code>·<code>남자</code>·<code>male</code>·<code>m</code>, 대소문자·공백 무시)면 <code>boyfriend</code>, 그 밖(비었거나 모르는 값 포함)은 <code>girlfriend</code>. 목록·검색·팔로우 목록·탐색(<code>/explore</code>)·상세(<code>/characters/{id}</code>)가 같은 값을 싣고, 앱은 이 값으로 "여자친구/남자친구" 문구를 고릅니다.</li>
         <li>팔로워 수는 정수로 내려주고 “1.8만” 축약 표기는 클라이언트 처리.</li>
         <li>현재 UI의 <code>hue</code>(플레이스홀더 그라데이션)는 <code>avatar_url</code> 제공 시 불필요.</li>
         <li><code>ADULT</code> 캐릭터는 인증된 성인 목록에만 포함됩니다. 직접 접근은 미인증이면 403 <code>IDENTITY_VERIFICATION_REQUIRED</code>, 인증된 미성년이면 403 <code>ADULT_REQUIRED</code>입니다.</li>

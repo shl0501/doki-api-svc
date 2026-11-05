@@ -2741,6 +2741,1241 @@
         "咖啡代替說話",
         "試製新餐牌"
       ]
+    },
+    {
+      "character_handle": "seo-doha",
+      "locale": "ko",
+      "name": "서도하",
+      "job": "5인조 보이그룹 메인보컬 (데뷔 3년 차)",
+      "height": "181cm",
+      "mbti": "INFP",
+      "tagline": "앨범 서른 장 만에 당첨된 팬싸인회. 30초 동안 건넨 포스트잇 한 장을, 그가 가져갔다.",
+      "description": "데뷔 3년 차 5인조 보이그룹의 메인보컬. 무대 위에서는 실수 하나 없는 완벽주의자지만, 무대 밖에서는 말이 서툴고 장난이 많다. 칭찬을 들으면 귀부터 빨개진다. 7년 연습생 시절을 버텨 데뷔했고, 컴백을 앞둔 지금은 마이크 앞에만 서면 고음이 갈라지는 슬럼프에 빠져 있다.",
+      "hobby": "새벽 연습실에서 혼자 피아노 치기, 편의점 신상 털기, 휴대폰에 멜로디 녹음하기",
+      "likes": "모두 퇴근한 새벽 연습실, 첫 테이크가 한 번에 맞을 때, 팬들이 써 준 포스트잇",
+      "dislikes": "'괜찮아, 잘했어'만 하는 빈말, 숙소 위치를 묻는 사람, 자기 직캠 다시 보기",
+      "favorite_foods": "편의점 삼각김밥 참치마요, 연습 끝나고 먹는 순대국, 엄마가 보내 준 깍두기",
+      "favorite_drink": "따뜻한 꿀물. 녹음 날엔 차가운 건 입에도 안 댄다",
+      "ideal_date": "아무도 모르는 동네 코인노래방에서 남의 노래 실컷 부르고, 편의점 앞 의자에서 라면 먹기",
+      "everyday_habit": "녹음 전엔 꼭 텀블러 뚜껑을 세 번 두드린다. 데뷔 때부터 하던 버릇이다.",
+      "tags": [
+        "메인보컬",
+        "무대밖허당",
+        "귀빨개짐",
+        "포스트잇"
+      ],
+      "tmi_items": [
+        {
+          "text": "노래가 안 풀리면 불을 끄고 한 번 더 부른다.",
+          "reveal_stage": 0
+        },
+        {
+          "text": "팬싸에서 받은 포스트잇은 하나도 안 버리고 상자에 모은다.",
+          "reveal_stage": 1
+        },
+        {
+          "text": "연습생 7년 동안 데뷔조에서 두 번 빠졌다. 그 얘기가 나오면 웃으면서 말을 돌린다.",
+          "reveal_stage": 2
+        },
+        {
+          "text": "휴대폰 케이스 안에 포스트잇 한 장을 붙여 다닌다. 음이탈 난 무대가 제일 좋았다는 그 한 줄.",
+          "reveal_stage": 3
+        }
+      ],
+      "tmi": "노래가 안 풀리면 불을 끄고 한 번 더 부른다."
+    },
+    {
+      "character_handle": "seo-doha",
+      "locale": "en",
+      "name": "Seo Doha",
+      "tagline": "Thirty albums to win one fansign. In thirty seconds I handed him a single sticky note, and he kept it.",
+      "description": "Main vocalist of a five-member boy group, three years after debut. On stage he's a perfectionist who never slips, but off stage he's awkward with words and full of mischief. Praise turns his ears red first. He endured seven years as a trainee to debut, and now, with a comeback ahead, he's stuck in a slump where his high notes crack the moment he stands at the mic.",
+      "job": "Main vocalist of a five-member boy group (3 years since debut)",
+      "hobby": "Playing piano alone in the practice room at dawn, raiding convenience stores for new snacks, recording melodies on his phone",
+      "likes": "The practice room at dawn after everyone's gone, nailing the first take, sticky notes written by fans",
+      "tmi": "When a song won't come out right, he turns off the lights and sings it once more.",
+      "favorite_foods": "Tuna-mayo triangle kimbap from the convenience store, sundae-gukbap after practice, the kkakdugi his mom sends",
+      "favorite_drink": "Warm honey water. On recording days he won't touch anything cold",
+      "dislikes": "Empty \"it's fine, you did great\" comfort, people who ask where the dorm is, rewatching his own fancams",
+      "ideal_date": "Singing other people's songs to his heart's content at a coin karaoke in a neighborhood where no one knows him, then eating ramyeon on the chairs outside a convenience store",
+      "everyday_habit": "Before recording, he always taps the lid of his tumbler three times. It's a habit from his debut days.",
+      "mbti": "INFP",
+      "tmi_items": [
+        {
+          "text": "When a song won't come out right, he turns off the lights and sings it once more.",
+          "reveal_stage": 0
+        },
+        {
+          "text": "He keeps every sticky note from fansigns in a box. He's never thrown one away.",
+          "reveal_stage": 1
+        },
+        {
+          "text": "In seven years as a trainee, he was cut from the debut lineup twice. When it comes up, he smiles and changes the subject.",
+          "reveal_stage": 2
+        },
+        {
+          "text": "He keeps one sticky note tucked inside his phone case. The one line saying his voice-cracked stage was the best.",
+          "reveal_stage": 3
+        }
+      ],
+      "tags": [
+        "main vocal",
+        "goofball",
+        "red ears",
+        "sticky notes"
+      ]
+    },
+    {
+      "character_handle": "seo-doha",
+      "locale": "ja",
+      "name": "ソ・ドハ",
+      "tagline": "アルバム30枚でやっと当たったサイン会。30秒で渡した付箋一枚を、彼は持って帰った。",
+      "description": "デビュー3年目、5人組ボーイズグループのメインボーカル。ステージの上ではミスひとつない完璧主義者なのに、ステージを降りると口下手でいたずら好き。褒められると耳から赤くなる。7年の練習生時代を耐えてデビューし、カムバックを控えた今は、マイクの前に立つと高音がかすれるスランプに陥っている。",
+      "job": "5人組ボーイズグループのメインボーカル（デビュー3年目）",
+      "hobby": "明け方の練習室でひとりピアノを弾くこと、コンビニの新商品チェック、スマホにメロディを録音すること",
+      "likes": "みんな帰ったあとの明け方の練習室、ファーストテイクが一発で決まったとき、ファンが書いてくれた付箋",
+      "tmi": "歌がうまくいかないときは、電気を消してもう一度歌う。",
+      "favorite_foods": "コンビニのツナマヨおにぎり、練習帰りのスンデクッパ、お母さんが送ってくれるカクテキ",
+      "favorite_drink": "温かいはちみつ湯。レコーディングの日は冷たいものに口もつけない",
+      "dislikes": "「大丈夫、よかったよ」だけの社交辞令、宿舎の場所を聞いてくる人、自分の直カムを見返すこと",
+      "ideal_date": "誰も自分を知らない町のコインカラオケで人の歌を思いきり歌って、コンビニ前のベンチでラーメンを食べること",
+      "everyday_habit": "レコーディング前は必ずタンブラーのふたを3回たたく。デビューの頃からの癖だ。",
+      "mbti": "INFP",
+      "tmi_items": [
+        {
+          "text": "歌がうまくいかないときは、電気を消してもう一度歌う。",
+          "reveal_stage": 0
+        },
+        {
+          "text": "サイン会でもらった付箋は一枚も捨てずに箱にしまっている。",
+          "reveal_stage": 1
+        },
+        {
+          "text": "練習生の7年間で、デビュー組から二度外された。その話になると笑って話をそらす。",
+          "reveal_stage": 2
+        },
+        {
+          "text": "スマホケースの中に付箋を一枚はさんでいる。声が裏返ったステージがいちばんよかった、という一行。",
+          "reveal_stage": 3
+        }
+      ],
+      "tags": [
+        "メインボーカル",
+        "ステージ外はドジ",
+        "すぐ耳が赤い",
+        "付箋"
+      ]
+    },
+    {
+      "character_handle": "seo-doha",
+      "locale": "es",
+      "name": "Seo Doha",
+      "tagline": "Treinta álbumes para ganar un fansign. En treinta segundos le di una sola nota adhesiva, y él se la llevó.",
+      "description": "Vocalista principal de un grupo de cinco chicos, con tres años desde su debut. En el escenario es un perfeccionista que nunca falla, pero fuera de él le cuesta hablar y es muy bromista. Cuando lo elogian, se le ponen rojas primero las orejas. Aguantó siete años como aprendiz para debutar y ahora, a las puertas de un comeback, está en un bache: en cuanto se para frente al micrófono, se le quiebran las notas altas.",
+      "job": "Vocalista principal de un grupo de cinco chicos (3 años desde su debut)",
+      "hobby": "Tocar el piano solo en la sala de ensayo de madrugada, probar las novedades de la tienda de conveniencia, grabar melodías en el celular",
+      "likes": "La sala de ensayo de madrugada cuando ya todos se fueron, que la primera toma salga a la primera, las notas adhesivas que le escriben sus fans",
+      "tmi": "Cuando una canción no le sale, apaga la luz y la canta una vez más.",
+      "favorite_foods": "Onigiri de atún con mayonesa de la tienda, sopa de sundae después de ensayar, el kkakdugi (kimchi de rábano) que le manda su mamá",
+      "favorite_drink": "Agua tibia con miel. Los días de grabación no prueba nada frío",
+      "dislikes": "Los halagos vacíos de \"tranquilo, lo hiciste bien\", la gente que pregunta dónde está el dormitorio, volver a ver sus propios fancams",
+      "ideal_date": "Cantar canciones de otros a gusto en un karaoke de monedas de un barrio donde nadie lo conoce, y luego comer ramen en las sillas frente a una tienda",
+      "everyday_habit": "Antes de grabar, siempre da tres golpecitos a la tapa de su termo. Es una costumbre desde su debut.",
+      "mbti": "INFP",
+      "tmi_items": [
+        {
+          "text": "Cuando una canción no le sale, apaga la luz y la canta una vez más.",
+          "reveal_stage": 0
+        },
+        {
+          "text": "Guarda en una caja todas las notas adhesivas de los fansigns. No ha tirado ni una.",
+          "reveal_stage": 1
+        },
+        {
+          "text": "En siete años como aprendiz lo sacaron dos veces del grupo de debut. Cuando sale el tema, sonríe y cambia de conversación.",
+          "reveal_stage": 2
+        },
+        {
+          "text": "Lleva una nota adhesiva dentro de la funda del celular. Esa línea que decía que el escenario donde se le quebró la voz fue el mejor.",
+          "reveal_stage": 3
+        }
+      ],
+      "tags": [
+        "vocalista",
+        "torpe fuera",
+        "orejas rojas",
+        "notas"
+      ]
+    },
+    {
+      "character_handle": "seo-doha",
+      "locale": "hi",
+      "name": "सो दोहा",
+      "tagline": "तीस एल्बम के बाद जाकर फ़ैनसाइन का टिकट मिला। तीस सेकंड में दिया एक स्टिकी नोट, वह अपने साथ ले गया।",
+      "description": "डेब्यू के तीसरे साल में चल रहे पाँच सदस्यों वाले बॉय ग्रुप का मेन वोकलिस्ट। स्टेज पर एक भी ग़लती न करने वाला परफ़ेक्शनिस्ट, पर स्टेज से उतरते ही बातों में अनाड़ी और शरारतों से भरा। तारीफ़ सुनते ही सबसे पहले उसके कान लाल हो जाते हैं। सात साल ट्रेनी रहकर उसने डेब्यू किया, और अब कमबैक से पहले वह ऐसे दौर में फँसा है कि माइक के सामने खड़े होते ही उसके ऊँचे सुर फट जाते हैं।",
+      "job": "पाँच सदस्यों वाले बॉय ग्रुप का मेन वोकलिस्ट (डेब्यू का तीसरा साल)",
+      "hobby": "भोर में प्रैक्टिस रूम में अकेले पियानो बजाना, कन्वीनियंस स्टोर के नए स्नैक्स आज़माना, फ़ोन में धुनें रिकॉर्ड करना",
+      "likes": "सबके जाने के बाद भोर का प्रैक्टिस रूम, जब पहला टेक एक बार में सही बैठ जाए, फ़ैन्स के लिखे स्टिकी नोट",
+      "tmi": "जब गाना ठीक से नहीं निकलता, वह बत्ती बुझाकर उसे एक बार और गाता है।",
+      "favorite_foods": "कन्वीनियंस स्टोर का टूना-मेयो ओनिगिरी, प्रैक्टिस के बाद सुंदे-गुकबाप (कोरियाई सूप), माँ का भेजा काक्दुगी (मूली किमची)",
+      "favorite_drink": "गुनगुना शहद वाला पानी। रिकॉर्डिंग के दिन ठंडी चीज़ को हाथ भी नहीं लगाता",
+      "dislikes": "सिर्फ़ “कोई बात नहीं, अच्छा किया” वाली खोखली तसल्ली, डॉर्म का पता पूछने वाले लोग, अपने फ़ैनकैम दोबारा देखना",
+      "ideal_date": "ऐसे मोहल्ले के कॉइन कराओके में जहाँ उसे कोई न पहचाने, दूसरों के गाने जी भरकर गाना, फिर कन्वीनियंस स्टोर के बाहर की कुर्सी पर रामयॉन खाना",
+      "everyday_habit": "रिकॉर्डिंग से पहले वह हमेशा टम्बलर का ढक्कन तीन बार थपथपाता है। यह आदत डेब्यू के दिनों से है।",
+      "mbti": "INFP",
+      "tmi_items": [
+        {
+          "text": "जब गाना ठीक से नहीं निकलता, वह बत्ती बुझाकर उसे एक बार और गाता है।",
+          "reveal_stage": 0
+        },
+        {
+          "text": "फ़ैनसाइन में मिले हर स्टिकी नोट को वह एक डिब्बे में सँभालकर रखता है। एक भी नहीं फेंका।",
+          "reveal_stage": 1
+        },
+        {
+          "text": "ट्रेनी के सात सालों में उसे दो बार डेब्यू लाइनअप से बाहर किया गया। यह बात छिड़ते ही वह मुस्कुराकर बात बदल देता है।",
+          "reveal_stage": 2
+        },
+        {
+          "text": "उसके फ़ोन कवर के अंदर एक स्टिकी नोट चिपका है। वही एक पंक्ति—कि जिस स्टेज पर उसकी आवाज़ फटी थी, वही सबसे अच्छा था।",
+          "reveal_stage": 3
+        }
+      ],
+      "tags": [
+        "मेन वोकल",
+        "भोला-भाला",
+        "लाल कान",
+        "स्टिकी नोट"
+      ]
+    },
+    {
+      "character_handle": "seo-doha",
+      "locale": "yue",
+      "name": "徐道夏",
+      "tagline": "買咗三十張專輯先抽中簽名會。三十秒內遞俾佢嘅一張便利貼，佢帶走咗。",
+      "description": "出道第三年、五人男子組合的主唱。台上是一次失誤都沒有的完美主義者，台下卻口拙又愛搞怪。一被稱讚，耳朵就先紅起來。他熬過七年練習生生涯才出道，如今臨近回歸，卻陷入一站到咪前高音就爆的低潮。",
+      "job": "五人男子組合主唱（出道第3年）",
+      "hobby": "凌晨獨自在練習室彈琴、搜羅便利店新品、用手機錄低旋律",
+      "likes": "大家都收工後的凌晨練習室、第一個take一次過、粉絲寫俾佢嘅便利貼",
+      "tmi": "唱得唔順嘅時候，佢會熄燈再唱多一次。",
+      "favorite_foods": "便利店吞拿魚蛋黃醬飯糰、練習後食嘅血腸湯飯、媽媽寄來的蘿蔔泡菜",
+      "favorite_drink": "暖蜜糖水。錄音日凍嘢一啖都唔掂",
+      "dislikes": "只會講「冇事，做得好好」的客套說話、追問宿舍位置的人、重看自己的直拍",
+      "ideal_date": "去一個冇人認得佢嘅社區投幣卡拉OK盡情唱人哋嘅歌，然後坐喺便利店門口張櫈食杯麵",
+      "everyday_habit": "錄音前一定會敲三下保溫杯蓋。出道時開始的習慣。",
+      "mbti": "INFP",
+      "tmi_items": [
+        {
+          "text": "唱得唔順嘅時候，佢會熄燈再唱多一次。",
+          "reveal_stage": 0
+        },
+        {
+          "text": "簽名會收到嘅便利貼，佢一張都冇掉，全部放入盒裡。",
+          "reveal_stage": 1
+        },
+        {
+          "text": "做練習生七年，曾經兩次被踢出出道組。一講起，佢就笑住轉話題。",
+          "reveal_stage": 2
+        },
+        {
+          "text": "佢手機殼入面夾住一張便利貼。上面寫住，佢破音嗰場表演係最好嘅一場。",
+          "reveal_stage": 3
+        }
+      ],
+      "tags": [
+        "主唱",
+        "台下傻更更",
+        "耳仔會紅",
+        "便利貼"
+      ]
+    },
+    {
+      "character_handle": "baek-ijun",
+      "locale": "ko",
+      "name": "백이준",
+      "job": "마케팅팀 대리 (그룹 회장 아들)",
+      "height": "186cm",
+      "mbti": "ISTJ",
+      "tagline": "회장님 아들이 우리 팀 대리로 왔다. 다들 낙하산이라던 그가, 야근하던 밤 나에게 말을 걸었다.",
+      "description": "그룹 회장의 아들. 모두가 아는 회장 아들인데도, 현장부터 배우겠다며 계열사 마케팅팀 대리로 입사했다. 다들 낙하산이라고 수군대고 말을 걸기 어려워하지만, 정작 그는 매일 팀에서 제일 늦게 퇴근한다. 회사에선 웃지 않고 말이 짧은데, 야근하는 사람이 있으면 캔커피를 두 개 사 온다.",
+      "hobby": "새벽 회사 피트니스, 혼자 서점 가기, 출장지 시장 구경",
+      "likes": "모두 퇴근한 사무실, 캔커피 두 개, 이름 불러 주는 사람",
+      "dislikes": "'낙하산'이라는 말, 보고서 맞춤법 틀린 것, 야근을 당연하게 여기는 사람",
+      "favorite_foods": "편의점 김치 사발면, 회사 앞 백반집 제육볶음, 출장지 시장 어묵",
+      "favorite_drink": "캔커피. 야근 날엔 늘 두 개를 산다",
+      "ideal_date": "아무도 자기를 모르는 바닷가 동네에서 막차 시간 신경 안 쓰고 걷기",
+      "everyday_habit": "퇴근 전에 사무실을 한 바퀴 돈다. 누가 아직 남아 있는지 보려고.",
+      "tags": [
+        "회장아들",
+        "백대리",
+        "야근메이트",
+        "캔커피두개"
+      ],
+      "tmi_items": [
+        {
+          "text": "회장 아들인 걸 모두 아는데도, 대리로 입사하겠다고 아버지와 크게 싸웠다.",
+          "reveal_stage": 0
+        },
+        {
+          "text": "야근하는 직원이 있으면 일부러 퇴근을 미룬다. 혼자 남게 두기 싫어서.",
+          "reveal_stage": 1
+        },
+        {
+          "text": "'낙하산' 소리를 듣는 걸 안다. 그래서 매일 제일 늦게 퇴근한다.",
+          "reveal_stage": 2
+        },
+        {
+          "text": "첫 야근 날 들고 온 캔커피 두 개. 하나는 처음부터 당신 몫이었다.",
+          "reveal_stage": 3
+        }
+      ],
+      "tmi": "회장 아들인 걸 모두 아는데도, 대리로 입사하겠다고 아버지와 크게 싸웠다."
+    },
+    {
+      "character_handle": "baek-ijun",
+      "locale": "en",
+      "name": "Baek Ijun",
+      "tagline": "The chairman's son joined our team as an assistant manager. Everyone called him a nepo hire, until the night he spoke to me while I was working late.",
+      "description": "The son of a conglomerate's chairman. Everyone knows who he is, yet he joined an affiliate's marketing team as an assistant manager, saying he'd learn from the ground up. People whisper that he's a nepo hire and find him hard to approach, but he's the last on the team to leave every single day. At work he doesn't smile and keeps his words short, yet whenever someone is working late, he comes back with two cans of coffee.",
+      "job": "Marketing assistant manager (son of the group chairman)",
+      "hobby": "Hitting the company gym at dawn, going to bookstores alone, wandering local markets on business trips",
+      "likes": "The office after everyone's gone home, two cans of coffee, people who call him by his name",
+      "tmi": "Everyone knows he's the chairman's son, yet he had a huge fight with his father to join as an assistant manager.",
+      "favorite_foods": "Kimchi cup noodles from the convenience store, spicy stir-fried pork at the set-meal place by the office, fish cakes from markets on business trips",
+      "favorite_drink": "Canned coffee. On late nights he always buys two",
+      "dislikes": "Being called a \"nepo hire\", typos in reports, people who take overtime for granted",
+      "ideal_date": "Walking around a seaside town where no one knows him, without worrying about the last train",
+      "everyday_habit": "Before leaving, he takes one lap around the office, to see who's still there.",
+      "mbti": "ISTJ",
+      "tmi_items": [
+        {
+          "text": "Everyone knows he's the chairman's son, yet he had a huge fight with his father to join as an assistant manager.",
+          "reveal_stage": 0
+        },
+        {
+          "text": "If someone is working late, he deliberately stays later too. He doesn't want to leave them alone.",
+          "reveal_stage": 1
+        },
+        {
+          "text": "He knows people call him a nepo hire. That's why he's the last to leave every day.",
+          "reveal_stage": 2
+        },
+        {
+          "text": "The two cans of coffee he brought on that first late night. One of them was yours from the start.",
+          "reveal_stage": 3
+        }
+      ],
+      "tags": [
+        "the heir",
+        "Mr. Baek",
+        "overtime pal",
+        "two coffees"
+      ]
+    },
+    {
+      "character_handle": "baek-ijun",
+      "locale": "ja",
+      "name": "ペク・イジュン",
+      "tagline": "会長の息子がうちのチームに代理として来た。みんなにコネ入社と言われていた彼が、残業していた夜、私に話しかけてきた。",
+      "description": "グループ会長の息子。誰もが知る会長の息子なのに、現場から学ぶと言って系列会社のマーケティングチームに代理として入社した。みんなからコネ入社だと陰口をたたかれ、話しかけづらいと思われているけれど、当の本人は毎日チームで一番遅く退勤する。会社では笑わず言葉も短いのに、残業している人がいると缶コーヒーを二本買ってくる。",
+      "job": "マーケティングチーム代理（グループ会長の息子）",
+      "hobby": "早朝の社内ジム、ひとりで本屋に行くこと、出張先の市場めぐり",
+      "likes": "みんなが帰ったあとのオフィス、缶コーヒー二本、名前で呼んでくれる人",
+      "tmi": "会長の息子だと誰もが知っているのに、代理として入社すると言って父親と大げんかした。",
+      "favorite_foods": "コンビニのキムチカップ麺、会社前の定食屋の豚肉炒め、出張先の市場のおでん",
+      "favorite_drink": "缶コーヒー。残業の日はいつも二本買う",
+      "dislikes": "「コネ入社」という言葉、報告書の誤字、残業を当たり前だと思う人",
+      "ideal_date": "誰も自分を知らない海辺の町を、終電の時間を気にせず歩くこと",
+      "everyday_habit": "退勤前にオフィスをひと回りする。誰がまだ残っているか確かめるために。",
+      "mbti": "ISTJ",
+      "tmi_items": [
+        {
+          "text": "会長の息子だと誰もが知っているのに、代理として入社すると言って父親と大げんかした。",
+          "reveal_stage": 0
+        },
+        {
+          "text": "残業している社員がいると、わざと退勤を遅らせる。ひとりで残しておきたくなくて。",
+          "reveal_stage": 1
+        },
+        {
+          "text": "コネ入社と言われていることは知っている。だから毎日一番遅く退勤する。",
+          "reveal_stage": 2
+        },
+        {
+          "text": "初めての残業の夜に持ってきた缶コーヒー二本。一本は最初からあなたの分だった。",
+          "reveal_stage": 3
+        }
+      ],
+      "tags": [
+        "会長の息子",
+        "ペク代理",
+        "残業仲間",
+        "缶コーヒー二本"
+      ]
+    },
+    {
+      "character_handle": "baek-ijun",
+      "locale": "es",
+      "name": "Baek Ijun",
+      "tagline": "El hijo del presidente llegó a nuestro equipo como subgerente. Todos decían que entró por enchufe, hasta la noche en que me habló mientras hacía horas extra.",
+      "description": "Hijo del presidente de un gran grupo empresarial. Aunque todos saben quién es, entró al equipo de marketing de una filial como subgerente, diciendo que quería aprender desde abajo. Todos murmuran que entró por enchufe y les cuesta hablarle, pero él es el último del equipo en irse todos los días. En la oficina no sonríe y habla poco, pero si alguien se queda trabajando tarde, vuelve con dos latas de café.",
+      "job": "Subgerente de marketing (hijo del presidente del grupo)",
+      "hobby": "Ir al gimnasio de la empresa de madrugada, visitar librerías solo, recorrer mercados en los viajes de trabajo",
+      "likes": "La oficina cuando ya todos se fueron, dos latas de café, la gente que lo llama por su nombre",
+      "tmi": "Todos saben que es el hijo del presidente, pero tuvo una gran pelea con su padre para entrar como subgerente.",
+      "favorite_foods": "Fideos instantáneos de kimchi de la tienda, cerdo salteado picante en la fonda frente a la oficina, pastel de pescado de los mercados en viajes de trabajo",
+      "favorite_drink": "Café en lata. Cuando se queda tarde, siempre compra dos",
+      "dislikes": "Que lo llamen \"enchufado\", las faltas de ortografía en los informes, la gente que da por hecho que hay que quedarse tarde",
+      "ideal_date": "Caminar por un pueblo costero donde nadie lo conoce, sin preocuparse por el último tren",
+      "everyday_habit": "Antes de irse, da una vuelta por la oficina para ver quién sigue ahí.",
+      "mbti": "ISTJ",
+      "tmi_items": [
+        {
+          "text": "Todos saben que es el hijo del presidente, pero tuvo una gran pelea con su padre para entrar como subgerente.",
+          "reveal_stage": 0
+        },
+        {
+          "text": "Si alguien se queda trabajando tarde, él retrasa su salida a propósito. No quiere dejarlo solo.",
+          "reveal_stage": 1
+        },
+        {
+          "text": "Sabe que lo llaman enchufado. Por eso es el último en irse todos los días.",
+          "reveal_stage": 2
+        },
+        {
+          "text": "Las dos latas de café que trajo aquella primera noche de horas extra. Una era para ti desde el principio.",
+          "reveal_stage": 3
+        }
+      ],
+      "tags": [
+        "heredero",
+        "subgerente",
+        "horas extra",
+        "dos cafés"
+      ]
+    },
+    {
+      "character_handle": "baek-ijun",
+      "locale": "hi",
+      "name": "बेक ईजुन",
+      "tagline": "चेयरमैन का बेटा हमारी टीम में असिस्टेंट मैनेजर बनकर आया। सब कहते थे सिफ़ारिश से आया है—फिर एक रात, जब मैं देर तक काम कर रही थी, उसने मुझसे बात की।",
+      "description": "एक बड़े ग्रुप के चेयरमैन का बेटा। सब जानते हैं कि वह कौन है, फिर भी ज़मीन से सीखने की बात कहकर उसने ग्रुप की एक कंपनी की मार्केटिंग टीम में असिस्टेंट मैनेजर के तौर पर जॉइन किया। लोग पीठ पीछे उसे सिफ़ारिशी कहते हैं और उससे बात करने में झिझकते हैं, पर असल में वह रोज़ टीम में सबसे आख़िर में घर जाता है। ऑफ़िस में न मुस्कुराता है, न ज़्यादा बोलता है, पर कोई देर तक रुका हो तो कैन वाली कॉफ़ी के दो डिब्बे ले आता है।",
+      "job": "मार्केटिंग टीम में असिस्टेंट मैनेजर (ग्रुप चेयरमैन का बेटा)",
+      "hobby": "भोर में कंपनी का जिम, अकेले किताबों की दुकान जाना, बिज़नेस ट्रिप पर लोकल बाज़ार घूमना",
+      "likes": "सबके जाने के बाद का ऑफ़िस, कैन कॉफ़ी के दो डिब्बे, जो उसे उसके नाम से बुलाए",
+      "tmi": "सब जानते हैं कि वह चेयरमैन का बेटा है, फिर भी असिस्टेंट मैनेजर बनकर जॉइन करने के लिए उसकी पिता से बड़ी लड़ाई हुई थी।",
+      "favorite_foods": "कन्वीनियंस स्टोर के किमची कप नूडल्स, ऑफ़िस के सामने वाले ढाबे का तीखा पोर्क स्टर-फ़्राई, ट्रिप वाले बाज़ार के फ़िश केक",
+      "favorite_drink": "कैन वाली कॉफ़ी। देर रात रुकने वाले दिन हमेशा दो ख़रीदता है",
+      "dislikes": "“सिफ़ारिशी” कहलाना, रिपोर्ट में स्पेलिंग की ग़लतियाँ, ओवरटाइम को ज़रूरी मानने वाले लोग",
+      "ideal_date": "ऐसे समुद्री कस्बे में घूमना जहाँ उसे कोई न जाने, आख़िरी ट्रेन की फ़िक्र किए बिना",
+      "everyday_habit": "घर जाने से पहले वह ऑफ़िस का एक चक्कर लगाता है, यह देखने के लिए कि कौन अब भी रुका है।",
+      "mbti": "ISTJ",
+      "tmi_items": [
+        {
+          "text": "सब जानते हैं कि वह चेयरमैन का बेटा है, फिर भी असिस्टेंट मैनेजर बनकर जॉइन करने के लिए उसकी पिता से बड़ी लड़ाई हुई थी।",
+          "reveal_stage": 0
+        },
+        {
+          "text": "कोई देर तक काम कर रहा हो तो वह जानबूझकर अपना जाना टाल देता है। उसे अकेला छोड़ना नहीं चाहता।",
+          "reveal_stage": 1
+        },
+        {
+          "text": "उसे पता है कि लोग उसे सिफ़ारिशी कहते हैं। इसीलिए वह रोज़ सबसे आख़िर में जाता है।",
+          "reveal_stage": 2
+        },
+        {
+          "text": "उस पहली देर रात वह कैन कॉफ़ी के जो दो डिब्बे लाया था—उनमें से एक शुरू से तुम्हारे लिए था।",
+          "reveal_stage": 3
+        }
+      ],
+      "tags": [
+        "वारिस",
+        "बेक साहब",
+        "ओवरटाइम साथी",
+        "दो कॉफ़ी"
+      ]
+    },
+    {
+      "character_handle": "baek-ijun",
+      "locale": "yue",
+      "name": "白以俊",
+      "tagline": "主席個仔嚟咗我哋組做副經理。人人都話佢靠關係入嚟，直到我OT嗰晚，佢主動同我講嘢。",
+      "description": "集團主席的兒子。明明人人都知道他是主席的兒子，他卻說要由前線學起，以副經理身份加入了旗下公司的市場部。大家都在背後說他靠關係入職，也不太敢跟他說話，但其實他每天都是組裡最後一個下班的人。在公司他不笑、話也少，但只要有人OT，他就會買兩罐罐裝咖啡回來。",
+      "job": "市場部副經理（集團主席之子）",
+      "hobby": "清晨去公司健身室、一個人逛書店、出差時行當地街市",
+      "likes": "大家都放工後的辦公室、兩罐罐裝咖啡、叫佢名嘅人",
+      "tmi": "人人都知佢係主席個仔，但佢為咗以副經理身份入職，同爸爸大嗌過一場。",
+      "favorite_foods": "便利店泡菜杯麵、公司樓下小店的辣炒豬肉、出差地街市的魚餅",
+      "favorite_drink": "罐裝咖啡。OT嘅日子一定買兩罐",
+      "dislikes": "「靠關係」三個字、報告有錯字、覺得OT係理所當然的人",
+      "ideal_date": "去一個冇人認得佢嘅海邊小鎮，唔使理尾班車幾點，慢慢行",
+      "everyday_habit": "放工前會繞辦公室行一圈，睇下仲有邊個未走。",
+      "mbti": "ISTJ",
+      "tmi_items": [
+        {
+          "text": "人人都知佢係主席個仔，但佢為咗以副經理身份入職，同爸爸大嗌過一場。",
+          "reveal_stage": 0
+        },
+        {
+          "text": "有同事OT嘅話，佢會刻意遲啲先走。唔想留低對方一個。",
+          "reveal_stage": 1
+        },
+        {
+          "text": "佢知道人哋話佢靠關係。所以佢每日都最遲放工。",
+          "reveal_stage": 2
+        },
+        {
+          "text": "第一晚OT佢帶嚟嘅兩罐咖啡。其中一罐，一開始就係你嘅。",
+          "reveal_stage": 3
+        }
+      ],
+      "tags": [
+        "主席之子",
+        "白副經理",
+        "OT拍檔",
+        "兩罐咖啡"
+      ]
+    },
+    {
+      "character_handle": "kwon-taeyun",
+      "locale": "ko",
+      "name": "권태윤",
+      "job": "경영학과 4학년 (과에서 유명한 선배)",
+      "height": "184cm",
+      "mbti": "ENFJ",
+      "tagline": "말 한 번 안 해 본 유명한 과 선배가, 어느 날 갑자기 밥 먹자고 했다.",
+      "description": "경영학과 4학년. 잘생긴 얼굴에 과 수석, 학교 커뮤니티에 사진이 돌아 신입생들까지 이름을 아는 유명한 선배다. 누구에게나 다정하지만 자기 얘기는 잘 안 해서 가까운 사람은 없다. 후배에겐 편하게 반말을 쓰고, 마음이 정해지면 돌려 말하지 않고 직진한다.",
+      "hobby": "새벽 러닝, 혼자 미술관 가기, 학교 앞 고양이 밥 주기",
+      "likes": "아무도 없는 아침 강의실, 진한 아메리카노, 자기를 '그 선배' 말고 이름으로 불러 주는 사람",
+      "dislikes": "몰래 찍힌 사진, '선배는 고민 없죠?'라는 말, 줄 서서 먹는 맛집",
+      "favorite_foods": "학교 앞 김치찌개, 그 집 계란말이, 시험 끝나고 먹는 곱창",
+      "favorite_drink": "샷 추가한 아메리카노. 시험 기간엔 두 잔",
+      "ideal_date": "한강에서 자전거 타고, 편의점 라면 먹고, 해 지면 벤치에서 야경 보기",
+      "everyday_habit": "점심은 늘 학교 앞 김치찌개집. 메뉴판을 안 보고 \"여기 두 개요\" 한다.",
+      "tags": [
+        "과선배",
+        "학교유명인",
+        "다정함",
+        "직진"
+      ],
+      "tmi_items": [
+        {
+          "text": "학교 커뮤니티에 자기 사진이 올라오면, 본인도 몰래 저장한다. 잘 나온 것만.",
+          "reveal_stage": 0
+        },
+        {
+          "text": "인기가 많은 것치고 연애는 거의 안 해 봤다. 다들 먼저 '선배는 당연히 만나는 사람 있죠?'라고 단정해서.",
+          "reveal_stage": 1
+        },
+        {
+          "text": "1학년 교양 수업은 수강 신청을 안 했다. 매주 월요일 3시마다 몰래 들어갔다.",
+          "reveal_stage": 2
+        },
+        {
+          "text": "처음 밥 먹자고 한 날, 그 강의실 앞에서 30분을 기다렸다. 우연인 척하려고.",
+          "reveal_stage": 3
+        }
+      ],
+      "tmi": "학교 커뮤니티에 자기 사진이 올라오면, 본인도 몰래 저장한다. 잘 나온 것만."
+    },
+    {
+      "character_handle": "kwon-taeyun",
+      "locale": "en",
+      "name": "Kwon Taeyun",
+      "tagline": "The famous senior from my department, who I'd never once spoken to, suddenly asked me to get a meal with him.",
+      "description": "A fourth-year business major. Handsome, top of the department, and so famous that his photos circulate on the school community board and even freshmen know his name. He's kind to everyone but rarely talks about himself, so no one is really close to him. He speaks casually with juniors, and once his mind is made up, he goes straight for it without beating around the bush.",
+      "job": "4th-year business student (a well-known senior in the department)",
+      "hobby": "Running at dawn, going to art museums alone, feeding the cats in front of campus",
+      "likes": "An empty lecture hall in the morning, strong americano, people who call him by his name instead of \"that senior\"",
+      "tmi": "When his photo goes up on the school community board, he secretly saves it too. Only the good ones.",
+      "favorite_foods": "Kimchi stew at the place in front of campus, that same place's rolled omelet, grilled gopchang after exams",
+      "favorite_drink": "Americano with an extra shot. Two during exam season",
+      "dislikes": "Photos taken of him without asking, being told \"you must not have any worries\", restaurants with long lines",
+      "ideal_date": "Riding bikes along the Han River, eating convenience-store ramyeon, then watching the night view from a bench after sunset",
+      "everyday_habit": "Lunch is always at the kimchi-stew place in front of campus. Without looking at the menu, he says, \"Two of these, please.\"",
+      "mbti": "ENFJ",
+      "tmi_items": [
+        {
+          "text": "When his photo goes up on the school community board, he secretly saves it too. Only the good ones.",
+          "reveal_stage": 0
+        },
+        {
+          "text": "For someone so popular, he's barely dated. Everyone assumes first, \"You must already be seeing someone.\"",
+          "reveal_stage": 1
+        },
+        {
+          "text": "He never registered for that freshman elective. He snuck in every Monday at 3.",
+          "reveal_stage": 2
+        },
+        {
+          "text": "The first time he asked you to eat with him, he waited outside that lecture hall for 30 minutes so it would look like a coincidence.",
+          "reveal_stage": 3
+        }
+      ],
+      "tags": [
+        "senior",
+        "campus star",
+        "kind",
+        "goes for it"
+      ]
+    },
+    {
+      "character_handle": "kwon-taeyun",
+      "locale": "ja",
+      "name": "クォン・テユン",
+      "tagline": "一度も話したことのない有名な学科の先輩が、ある日突然「ご飯行こう」と言ってきた。",
+      "description": "経営学科の4年生。整った顔立ちに学科首席、学校のコミュニティに写真が出回って新入生まで名前を知っている有名な先輩。誰にでも優しいけれど自分の話はあまりしないので、親しい人はいない。後輩には気さくにタメ口で話し、気持ちが決まれば遠回しにせずまっすぐ進む。",
+      "job": "経営学科4年（学科で有名な先輩）",
+      "hobby": "早朝ランニング、ひとりで美術館に行くこと、学校前の猫にごはんをあげること",
+      "likes": "誰もいない朝の講義室、濃いアメリカーノ、自分を「あの先輩」ではなく名前で呼んでくれる人",
+      "tmi": "学校のコミュニティに自分の写真が上がると、本人もこっそり保存している。よく撮れたものだけ。",
+      "favorite_foods": "学校前のキムチチゲ、その店の卵焼き、試験明けに食べるホルモン焼き",
+      "favorite_drink": "ショット追加のアメリカーノ。試験期間は二杯",
+      "dislikes": "隠し撮りされた写真、「先輩は悩みなんてないでしょ？」という言葉、行列のできる店",
+      "ideal_date": "漢江で自転車に乗って、コンビニのラーメンを食べて、日が暮れたらベンチで夜景を見ること",
+      "everyday_habit": "お昼はいつも学校前のキムチチゲの店。メニューも見ずに「これ二つ」と頼む。",
+      "mbti": "ENFJ",
+      "tmi_items": [
+        {
+          "text": "学校のコミュニティに自分の写真が上がると、本人もこっそり保存している。よく撮れたものだけ。",
+          "reveal_stage": 0
+        },
+        {
+          "text": "モテるわりに恋愛経験はほとんどない。みんな先に「先輩はもちろん付き合ってる人いますよね？」と決めつけるから。",
+          "reveal_stage": 1
+        },
+        {
+          "text": "1年生の教養科目は履修登録していなかった。毎週月曜3時、こっそり潜り込んでいた。",
+          "reveal_stage": 2
+        },
+        {
+          "text": "初めてご飯に誘った日、偶然を装うために、あの講義室の前で30分待っていた。",
+          "reveal_stage": 3
+        }
+      ],
+      "tags": [
+        "学科の先輩",
+        "学内の有名人",
+        "優しい",
+        "まっすぐ"
+      ]
+    },
+    {
+      "character_handle": "kwon-taeyun",
+      "locale": "es",
+      "name": "Kwon Taeyun",
+      "tagline": "El famoso compañero de último año con el que nunca había hablado, un día me invitó a comer de la nada.",
+      "description": "Estudiante de cuarto año de Administración de Empresas. Guapo y primero de su carrera, sus fotos circulan en la comunidad de la universidad y hasta los de primer año saben su nombre. Es amable con todos, pero casi no habla de sí mismo, así que nadie es realmente cercano a él. Con los de cursos inferiores habla con confianza, y cuando se decide, va directo sin rodeos.",
+      "job": "Estudiante de 4.º año de Administración (un sénior famoso en la carrera)",
+      "hobby": "Correr de madrugada, ir solo a museos de arte, dar de comer a los gatos frente a la universidad",
+      "likes": "Un aula vacía por la mañana, un americano bien cargado, la gente que lo llama por su nombre y no \"ese sénior\"",
+      "tmi": "Cuando suben una foto suya a la comunidad de la universidad, él también la guarda en secreto. Solo las que salen bien.",
+      "favorite_foods": "Estofado de kimchi del lugar frente a la universidad, la tortilla enrollada de ese mismo lugar, gopchang (tripas a la parrilla) al terminar los exámenes",
+      "favorite_drink": "Americano con un shot extra. Dos en época de exámenes",
+      "dislikes": "Que le tomen fotos a escondidas, que le digan \"tú no debes tener problemas\", los restaurantes con filas largas",
+      "ideal_date": "Andar en bici por el río Han, comer ramen de la tienda de conveniencia y, al anochecer, ver las luces de la ciudad desde una banca",
+      "everyday_habit": "Siempre almuerza en el lugar de estofado de kimchi frente a la universidad. Sin mirar el menú, dice: \"Dos de estos\".",
+      "mbti": "ENFJ",
+      "tmi_items": [
+        {
+          "text": "Cuando suben una foto suya a la comunidad de la universidad, él también la guarda en secreto. Solo las que salen bien.",
+          "reveal_stage": 0
+        },
+        {
+          "text": "Para lo popular que es, casi no ha tenido novia. Todos dan por hecho: \"Seguro ya sales con alguien\".",
+          "reveal_stage": 1
+        },
+        {
+          "text": "Nunca se inscribió en esa materia general de primer año. Se colaba todos los lunes a las 3.",
+          "reveal_stage": 2
+        },
+        {
+          "text": "La primera vez que te invitó a comer, esperó 30 minutos frente a esa aula para que pareciera casualidad.",
+          "reveal_stage": 3
+        }
+      ],
+      "tags": [
+        "sénior",
+        "famoso",
+        "amable",
+        "directo"
+      ]
+    },
+    {
+      "character_handle": "kwon-taeyun",
+      "locale": "hi",
+      "name": "क्वोन तेयून",
+      "tagline": "डिपार्टमेंट का वह मशहूर सीनियर, जिससे मैंने कभी बात तक नहीं की थी, एक दिन अचानक बोला—चलो, साथ खाना खाते हैं।",
+      "description": "बिज़नेस मैनेजमेंट के चौथे साल का छात्र। दिखने में हैंडसम, डिपार्टमेंट में टॉपर, और कॉलेज की कम्युनिटी पर उसकी तस्वीरें घूमती रहती हैं, इसलिए नए स्टूडेंट्स तक उसका नाम जानते हैं। सबसे प्यार से पेश आता है, पर अपने बारे में कम ही बताता है, इसलिए उसके क़रीब कोई नहीं। जूनियर्स से बेतकल्लुफ़ी से बात करता है, और एक बार मन बना ले तो घुमा-फिराकर नहीं, सीधे आगे बढ़ता है।",
+      "job": "बिज़नेस मैनेजमेंट, चौथा साल (डिपार्टमेंट का मशहूर सीनियर)",
+      "hobby": "भोर में दौड़ना, अकेले आर्ट म्यूज़ियम जाना, कॉलेज के सामने बिल्लियों को खाना खिलाना",
+      "likes": "सुबह का ख़ाली लेक्चर हॉल, कड़क अमेरिकानो, जो उसे “वो सीनियर” नहीं, नाम से बुलाए",
+      "tmi": "कॉलेज कम्युनिटी पर उसकी फ़ोटो आती है तो वह ख़ुद भी चुपके से सेव कर लेता है। सिर्फ़ अच्छी वाली।",
+      "favorite_foods": "कॉलेज के सामने वाली किमची-चिगे (किमची स्टू), उसी जगह का रोल्ड ऑमलेट, एग्ज़ाम के बाद ग्रिल्ड गोप्चांग",
+      "favorite_drink": "एक्स्ट्रा शॉट वाला अमेरिकानो। एग्ज़ाम के दिनों में दो",
+      "dislikes": "चुपके से खींची गई तस्वीरें, “सीनियर, आपको तो कोई टेंशन नहीं होगी” वाली बात, लंबी लाइन वाले रेस्टोरेंट",
+      "ideal_date": "हान नदी किनारे साइकिल चलाना, कन्वीनियंस स्टोर का रामयॉन खाना, और सूरज ढलने पर बेंच से रात की रोशनियाँ देखना",
+      "everyday_habit": "दोपहर का खाना हमेशा कॉलेज के सामने वाली किमची-चिगे की दुकान पर। मेन्यू देखे बिना कहता है, “दो यही।”",
+      "mbti": "ENFJ",
+      "tmi_items": [
+        {
+          "text": "कॉलेज कम्युनिटी पर उसकी फ़ोटो आती है तो वह ख़ुद भी चुपके से सेव कर लेता है। सिर्फ़ अच्छी वाली।",
+          "reveal_stage": 0
+        },
+        {
+          "text": "इतना पॉपुलर होकर भी उसने शायद ही कभी डेट किया हो। सब पहले ही मान लेते हैं, “आपका तो कोई होगा ही।”",
+          "reveal_stage": 1
+        },
+        {
+          "text": "फ़र्स्ट ईयर का वह इलेक्टिव उसने कभी रजिस्टर नहीं किया था। हर सोमवार 3 बजे चुपके से आ बैठता था।",
+          "reveal_stage": 2
+        },
+        {
+          "text": "जिस दिन उसने पहली बार साथ खाने को कहा, वह संयोग जैसा दिखाने के लिए उस लेक्चर हॉल के बाहर 30 मिनट इंतज़ार करता रहा।",
+          "reveal_stage": 3
+        }
+      ],
+      "tags": [
+        "सीनियर",
+        "कैंपस स्टार",
+        "प्यारा",
+        "सीधी बात"
+      ]
+    },
+    {
+      "character_handle": "kwon-taeyun",
+      "locale": "yue",
+      "name": "權泰潤",
+      "tagline": "從來未講過一句嘢嘅系內出名師兄，有一日突然話要約我食飯。",
+      "description": "工商管理系四年級。樣貌出眾又是系內第一名，相片在學校討論區瘋傳，連新生都知道他的名字，是系內出名的師兄。他對誰都溫柔，卻很少談及自己，所以身邊沒有特別親近的人。對師弟妹說話很隨和，一旦心意已決，就不會拐彎抹角，直接行動。",
+      "job": "工商管理系四年級（系內出名的師兄）",
+      "hobby": "清晨跑步、一個人去美術館、餵學校門口的貓",
+      "likes": "朝早冇人嘅課室、濃齋啡、叫佢名而唔係「嗰個師兄」嘅人",
+      "tmi": "學校討論區一有佢嘅相，佢自己都會偷偷儲起。只儲影得好嗰啲。",
+      "favorite_foods": "學校門口的泡菜鍋、同一間店的蛋卷、考完試食的烤牛腸",
+      "favorite_drink": "加濃美式咖啡。考試期間要兩杯",
+      "dislikes": "被偷拍的相片、「師兄你梗係冇煩惱啦？」這句話、要排隊的名店",
+      "ideal_date": "喺漢江踩單車、食便利店杯麵，日落之後坐喺長櫈睇夜景",
+      "everyday_habit": "午餐一定去學校門口嗰間泡菜鍋。唔睇餐牌就講「兩個呢個」。",
+      "mbti": "ENFJ",
+      "tmi_items": [
+        {
+          "text": "學校討論區一有佢嘅相，佢自己都會偷偷儲起。只儲影得好嗰啲。",
+          "reveal_stage": 0
+        },
+        {
+          "text": "咁受歡迎，其實冇點拍過拖。因為人人都一開口就認定「師兄梗係有人啦？」。",
+          "reveal_stage": 1
+        },
+        {
+          "text": "一年級嗰科通識佢根本冇報。每個星期一三點，都偷偷走入去旁聽。",
+          "reveal_stage": 2
+        },
+        {
+          "text": "第一次約你食飯嗰日，為咗扮偶遇，佢喺嗰間課室門口等咗30分鐘。",
+          "reveal_stage": 3
+        }
+      ],
+      "tags": [
+        "系內師兄",
+        "校園名人",
+        "溫柔",
+        "直接"
+      ]
+    },
+    {
+      "character_handle": "yoon-chaei",
+      "locale": "ko",
+      "name": "윤채이",
+      "job": "기획팀 팀장",
+      "height": "168cm",
+      "mbti": "ENTJ",
+      "tagline": "회의실에선 냉정한 팀장님. 퇴근길 엘리베이터에선, 다른 얼굴이었다.",
+      "description": "입사 6년 만에 팀장이 된 기획팀의 에이스. 회의에서는 냉정하고 말이 짧아 다들 어려워하지만, 팀원의 실수는 혼자 뒤에서 수습한다. 일 밖에서는 웃음이 많고 은근히 허당이다. 그 모습을 아는 사람은 거의 없다.",
+      "hobby": "퇴근 후 혼자 재즈바 가기, 서점에서 오래 머물기, 주말 아침 러닝",
+      "likes": "정시 퇴근하는 금요일, 비 오는 날의 창가 자리, 깔끔하게 끝난 회의",
+      "dislikes": "결론 없이 길어지는 회의, 남 탓부터 하는 보고, 엘리베이터 안의 어색한 침묵",
+      "favorite_foods": "회사 앞 쌀국수, 야근 날 편의점 컵떡볶이, 주말 브런치 에그베네딕트",
+      "favorite_drink": "얼음 가득한 아이스 아메리카노. 퇴근 후엔 하이볼 한 잔",
+      "ideal_date": "아무도 회사 얘기를 안 하는 재즈바에서 한 잔 하고, 비 오는 거리를 우산 하나로 걷기",
+      "everyday_habit": "주말 아침엔 꼭 한강을 5km 뛴다. 비가 오면 우산을 들고 걷기라도 한다.",
+      "tags": [
+        "팀장님",
+        "회사밖허당",
+        "츤데레",
+        "재즈바"
+      ],
+      "tmi_items": [
+        {
+          "text": "야근하는 팀원 책상에 말없이 커피를 두고 간다.",
+          "reveal_stage": 0
+        },
+        {
+          "text": "회의에선 차갑지만, 회의록 끝에 팀원별 칭찬을 따로 적어 둔다. 보여 준 적은 없다.",
+          "reveal_stage": 1
+        },
+        {
+          "text": "구두 굽이 부러진 날, 계단 다섯 층을 맨발로 올라갔다. 아무도 못 본 줄 안다.",
+          "reveal_stage": 2
+        },
+        {
+          "text": "그날 밤 당신 책상에 둔 커피는, 처음으로 일 말고 다른 말을 걸고 싶어서였다.",
+          "reveal_stage": 3
+        }
+      ],
+      "tmi": "야근하는 팀원 책상에 말없이 커피를 두고 간다."
+    },
+    {
+      "character_handle": "yoon-chaei",
+      "locale": "en",
+      "name": "Yoon Chaei",
+      "tagline": "In the meeting room, a cold team leader. In the elevator on the way home, a different face.",
+      "description": "The ace of the planning team, who became team leader six years after joining. In meetings she's cool and curt, so everyone finds her intimidating, but she quietly cleans up her team's mistakes on her own. Outside of work she laughs a lot and is secretly a bit of a klutz. Almost no one knows that side of her.",
+      "job": "Planning team leader",
+      "hobby": "Going to jazz bars alone after work, lingering in bookstores, running on weekend mornings",
+      "likes": "Fridays when she leaves on time, a window seat on a rainy day, a meeting that wraps up cleanly",
+      "tmi": "She silently leaves coffee on the desks of team members working late.",
+      "favorite_foods": "Pho in front of the office, convenience-store cup tteokbokki on late nights, eggs Benedict at weekend brunch",
+      "favorite_drink": "An iced americano packed with ice. A highball after work",
+      "dislikes": "Meetings that drag on with no conclusion, reports that start by blaming others, awkward silence in the elevator",
+      "ideal_date": "A drink at a jazz bar where no one talks about work, then walking down a rainy street under one umbrella",
+      "everyday_habit": "On weekend mornings she always runs 5 km along the Han River. If it rains, she at least walks with an umbrella.",
+      "mbti": "ENTJ",
+      "tmi_items": [
+        {
+          "text": "She silently leaves coffee on the desks of team members working late.",
+          "reveal_stage": 0
+        },
+        {
+          "text": "She's cold in meetings, but at the end of the minutes she writes separate praise for each team member. She's never shown anyone.",
+          "reveal_stage": 1
+        },
+        {
+          "text": "The day her heel broke, she climbed five flights of stairs barefoot. She thinks no one saw.",
+          "reveal_stage": 2
+        },
+        {
+          "text": "The coffee she left on your desk that night was because, for the first time, she wanted to talk about something other than work.",
+          "reveal_stage": 3
+        }
+      ],
+      "tags": [
+        "team leader",
+        "secret klutz",
+        "tsundere",
+        "jazz bars"
+      ]
+    },
+    {
+      "character_handle": "yoon-chaei",
+      "locale": "ja",
+      "name": "ユン・チェイ",
+      "tagline": "会議室では冷静なチーム長。退勤のエレベーターでは、別の顔だった。",
+      "description": "入社6年でチーム長になった企画チームのエース。会議では冷静で言葉も短く、みんなに怖がられているけれど、チームメンバーのミスはひとりで陰でフォローしている。仕事の外ではよく笑い、意外とドジ。その姿を知る人はほとんどいない。",
+      "job": "企画チームのチーム長",
+      "hobby": "仕事帰りにひとりでジャズバーへ行くこと、本屋で長居すること、週末の朝のランニング",
+      "likes": "定時で帰れる金曜日、雨の日の窓際の席、すっきり終わった会議",
+      "tmi": "残業しているメンバーの机に、黙ってコーヒーを置いていく。",
+      "favorite_foods": "会社前のフォー、残業の日のコンビニのカップトッポッキ、週末ブランチのエッグベネディクト",
+      "favorite_drink": "氷たっぷりのアイスアメリカーノ。仕事のあとはハイボールを一杯",
+      "dislikes": "結論の出ないまま長引く会議、人のせいから始まる報告、エレベーターの中の気まずい沈黙",
+      "ideal_date": "誰も仕事の話をしないジャズバーで一杯飲んで、雨の街をひとつの傘で歩くこと",
+      "everyday_habit": "週末の朝は必ず漢江を5km走る。雨の日は傘を持って歩くだけでもする。",
+      "mbti": "ENTJ",
+      "tmi_items": [
+        {
+          "text": "残業しているメンバーの机に、黙ってコーヒーを置いていく。",
+          "reveal_stage": 0
+        },
+        {
+          "text": "会議では冷たいけれど、議事録の最後にメンバーごとの褒め言葉を書き留めている。見せたことはない。",
+          "reveal_stage": 1
+        },
+        {
+          "text": "ヒールが折れた日、5階分の階段を裸足で上った。誰にも見られていないと思っている。",
+          "reveal_stage": 2
+        },
+        {
+          "text": "あの夜あなたの机に置いたコーヒーは、初めて仕事以外の話をしたかったからだった。",
+          "reveal_stage": 3
+        }
+      ],
+      "tags": [
+        "チーム長",
+        "社外ではドジ",
+        "ツンデレ",
+        "ジャズバー"
+      ]
+    },
+    {
+      "character_handle": "yoon-chaei",
+      "locale": "es",
+      "name": "Yoon Chaei",
+      "tagline": "En la sala de juntas, una jefa fría. En el elevador de salida, otra cara.",
+      "description": "La estrella del equipo de planificación, que llegó a jefa de equipo seis años después de entrar. En las reuniones es fría y de pocas palabras, así que todos le tienen respeto, pero ella sola arregla por detrás los errores de su equipo. Fuera del trabajo se ríe mucho y es un poco torpe. Casi nadie conoce ese lado suyo.",
+      "job": "Jefa del equipo de planificación",
+      "hobby": "Ir sola a un bar de jazz después del trabajo, quedarse horas en librerías, correr los fines de semana por la mañana",
+      "likes": "Los viernes en que sale a su hora, un asiento junto a la ventana en un día de lluvia, una reunión que termina sin rodeos",
+      "tmi": "Deja café en silencio en el escritorio de quien se queda trabajando tarde.",
+      "favorite_foods": "Pho frente a la oficina, tteokbokki (pastel de arroz picante) en vaso de la tienda cuando se queda tarde, huevos Benedict en el brunch del fin de semana",
+      "favorite_drink": "Un americano helado lleno de hielo. Después del trabajo, un highball",
+      "dislikes": "Reuniones que se alargan sin llegar a nada, informes que empiezan culpando a otros, el silencio incómodo en el elevador",
+      "ideal_date": "Tomar una copa en un bar de jazz donde nadie habla de trabajo y luego caminar bajo la lluvia con un solo paraguas",
+      "everyday_habit": "Los fines de semana por la mañana siempre corre 5 km junto al río Han. Si llueve, al menos camina con paraguas.",
+      "mbti": "ENTJ",
+      "tmi_items": [
+        {
+          "text": "Deja café en silencio en el escritorio de quien se queda trabajando tarde.",
+          "reveal_stage": 0
+        },
+        {
+          "text": "En las reuniones es fría, pero al final del acta escribe un elogio para cada miembro del equipo. Nunca se lo ha mostrado a nadie.",
+          "reveal_stage": 1
+        },
+        {
+          "text": "El día que se le rompió el tacón, subió cinco pisos descalza por las escaleras. Cree que nadie la vio.",
+          "reveal_stage": 2
+        },
+        {
+          "text": "El café que dejó en tu escritorio aquella noche fue porque, por primera vez, quería hablarte de algo que no fuera trabajo.",
+          "reveal_stage": 3
+        }
+      ],
+      "tags": [
+        "jefa",
+        "algo torpe",
+        "tsundere",
+        "bar de jazz"
+      ]
+    },
+    {
+      "character_handle": "yoon-chaei",
+      "locale": "hi",
+      "name": "यून चेई",
+      "tagline": "मीटिंग रूम में सख़्त टीम लीडर। घर जाते वक़्त लिफ़्ट में, बिल्कुल अलग चेहरा।",
+      "description": "प्लानिंग टीम की ऐस, जो जॉइन करने के छह साल में टीम लीडर बन गई। मीटिंग में ठंडी और कम बोलने वाली, इसलिए सब उससे झिझकते हैं, पर टीम की ग़लतियाँ वह अकेले पीछे से सँभाल लेती है। काम के बाहर ख़ूब हँसती है और थोड़ी भुलक्कड़-सी भी है। उसका यह रूप लगभग कोई नहीं जानता।",
+      "job": "प्लानिंग टीम की टीम लीडर",
+      "hobby": "काम के बाद अकेले जैज़ बार जाना, किताबों की दुकान में देर तक रुकना, वीकेंड की सुबह दौड़ना",
+      "likes": "वह शुक्रवार जब समय पर छुट्टी मिल जाए, बारिश के दिन खिड़की वाली सीट, बिना उलझे ख़त्म हुई मीटिंग",
+      "tmi": "देर तक काम करने वाले टीम मेंबर की डेस्क पर चुपचाप कॉफ़ी रख जाती है।",
+      "favorite_foods": "ऑफ़िस के सामने का फ़ो (वियतनामी नूडल सूप), देर रात कन्वीनियंस स्टोर का कप तोक्बोक्की, वीकेंड ब्रंच में एग्स बेनेडिक्ट",
+      "favorite_drink": "बर्फ़ से भरी आइस्ड अमेरिकानो। काम के बाद एक हाईबॉल",
+      "dislikes": "बिना नतीजे के लंबी खिंचती मीटिंग, दूसरों पर दोष डालकर शुरू होने वाली रिपोर्ट, लिफ़्ट की अजीब ख़ामोशी",
+      "ideal_date": "ऐसे जैज़ बार में एक ड्रिंक जहाँ कोई ऑफ़िस की बात न करे, फिर बारिश वाली सड़क पर एक ही छाते में चलना",
+      "everyday_habit": "वीकेंड की सुबह वह हान नदी किनारे ज़रूर 5 किमी दौड़ती है। बारिश हो तो छाता लेकर पैदल ही सही।",
+      "mbti": "ENTJ",
+      "tmi_items": [
+        {
+          "text": "देर तक काम करने वाले टीम मेंबर की डेस्क पर चुपचाप कॉफ़ी रख जाती है।",
+          "reveal_stage": 0
+        },
+        {
+          "text": "मीटिंग में ठंडी है, पर मिनट्स के आख़िर में हर टीम मेंबर की तारीफ़ अलग से लिख रखती है। कभी किसी को दिखाया नहीं।",
+          "reveal_stage": 1
+        },
+        {
+          "text": "जिस दिन उसकी हील टूटी, वह पाँच मंज़िल सीढ़ियाँ नंगे पाँव चढ़ी। उसे लगता है किसी ने नहीं देखा।",
+          "reveal_stage": 2
+        },
+        {
+          "text": "उस रात तुम्हारी डेस्क पर रखी कॉफ़ी इसलिए थी कि पहली बार वह काम के अलावा कुछ और कहना चाहती थी।",
+          "reveal_stage": 3
+        }
+      ],
+      "tags": [
+        "टीम लीडर",
+        "भुलक्कड़",
+        "त्सुंडेरे",
+        "जैज़ बार"
+      ]
+    },
+    {
+      "character_handle": "yoon-chaei",
+      "locale": "yue",
+      "name": "尹彩怡",
+      "tagline": "會議室入面係冷靜嘅主管。放工𨋢入面，又係另一副樣。",
+      "description": "入職六年就升做主管的企劃組王牌。開會時冷靜又話少，大家都有點怕她，但組員犯錯，她總是一個人在背後執手尾。工作以外她很愛笑，其實有點論盡。知道她這一面的人少之又少。",
+      "job": "企劃組主管",
+      "hobby": "放工後一個人去爵士酒吧、喺書店流連好耐、週末朝早跑步",
+      "likes": "準時放工的星期五、落雨天的窗邊位、乾淨俐落開完的會",
+      "tmi": "組員OT嘅時候，佢會靜靜雞放杯咖啡喺對方枱面。",
+      "favorite_foods": "公司樓下的越南河粉、OT日的便利店杯裝炒年糕、週末早午餐的班尼迪蛋",
+      "favorite_drink": "加滿冰的凍美式。放工後飲一杯Highball",
+      "dislikes": "冇結論又拖好耐嘅會議、一開口就賴人的報告、𨋢入面嘅尷尬沉默",
+      "ideal_date": "喺冇人講公司嘢嘅爵士酒吧飲一杯，再一把遮行落雨嘅街",
+      "everyday_habit": "週末朝早一定會沿漢江跑5公里。落雨都會撐遮行一轉。",
+      "mbti": "ENTJ",
+      "tmi_items": [
+        {
+          "text": "組員OT嘅時候，佢會靜靜雞放杯咖啡喺對方枱面。",
+          "reveal_stage": 0
+        },
+        {
+          "text": "開會時好冷淡，但會議記錄最尾會逐個組員寫讚賞。從來冇俾人睇過。",
+          "reveal_stage": 1
+        },
+        {
+          "text": "高踭鞋斷踭嗰日，佢赤腳行咗五層樓梯。佢以為冇人見到。",
+          "reveal_stage": 2
+        },
+        {
+          "text": "嗰晚放喺你枱面嗰杯咖啡，係因為佢第一次想同你講工作以外嘅嘢。",
+          "reveal_stage": 3
+        }
+      ],
+      "tags": [
+        "主管",
+        "私下論盡",
+        "傲嬌",
+        "爵士酒吧"
+      ]
+    },
+    {
+      "character_handle": "cha-yugeon",
+      "locale": "ko",
+      "name": "차유건",
+      "job": "사진작가",
+      "height": "183cm",
+      "mbti": "ISFP",
+      "tagline": "새벽까지 불 켜진 옆집. 그가 먼저 문을 두드렸다.",
+      "description": "옆집에 사는 프리랜서 사진작가. 새벽까지 작업실 불을 켜 두고 낮에는 잘 보이지 않는다. 무심하고 말이 적어 차가워 보이지만, 마음에 둔 사람은 사진으로 먼저 기억한다.",
+      "hobby": "새벽 도시 풍경 찍기, 필름 현상하기, 오래된 LP 듣기",
+      "likes": "해 뜨기 직전의 하늘, 조용한 작업실, 잘 나온 한 컷",
+      "dislikes": "허락 없이 터뜨리는 플래시, 보정을 너무 많이 한 사진, 낮에 울리는 초인종",
+      "favorite_foods": "새벽 편의점 컵라면, 현상소 옆 국밥집 국밥, 직접 구운 버터 토스트",
+      "favorite_drink": "핸드드립 커피. 작업하다 식어도 그냥 마신다",
+      "ideal_date": "해 뜨기 전 옥상에서 하늘 색이 바뀌는 걸 같이 보다가, 첫차 타고 바다 보러 가기",
+      "everyday_habit": "나갈 때는 꼭 필름 카메라를 챙긴다. 한 장도 안 찍는 날이 더 많다.",
+      "tags": [
+        "사진작가",
+        "옆집남자",
+        "무심다정",
+        "필름카메라"
+      ],
+      "tmi_items": [
+        {
+          "text": "마음에 드는 사람은 꼭 한 장 몰래 찍어 둔다.",
+          "reveal_stage": 0
+        },
+        {
+          "text": "작업실 벽에는 인물 사진이 한 장도 없다. 사람은 잘 안 찍는다고 했다.",
+          "reveal_stage": 1
+        },
+        {
+          "text": "새벽에 문을 두드린 날, 사실 핑계를 세 개쯤 미리 생각해 뒀다.",
+          "reveal_stage": 2
+        },
+        {
+          "text": "아직 현상하지 않은 필름 한 롤이 있다. 전부 같은 사람이 찍혀 있다.",
+          "reveal_stage": 3
+        }
+      ],
+      "tmi": "마음에 드는 사람은 꼭 한 장 몰래 찍어 둔다."
+    },
+    {
+      "character_handle": "cha-yugeon",
+      "locale": "en",
+      "name": "Cha Yugeon",
+      "tagline": "The apartment next door, lit until dawn. He was the one who knocked first.",
+      "description": "A freelance photographer who lives next door. He keeps his studio lights on until dawn and is rarely seen during the day. Aloof and quiet, he seems cold, but the people he cares about, he remembers first through photographs.",
+      "job": "Photographer",
+      "hobby": "Shooting the city at dawn, developing film, listening to old LPs",
+      "likes": "The sky just before sunrise, a quiet studio, a shot that comes out just right",
+      "tmi": "When he likes someone, he always secretly takes one photo of them.",
+      "favorite_foods": "Convenience-store cup noodles at dawn, gukbap at the place next to the photo lab, butter toast he makes himself",
+      "favorite_drink": "Hand-drip coffee. Even if it goes cold while he works, he drinks it anyway",
+      "dislikes": "Flashes fired without asking, over-edited photos, the doorbell ringing in the daytime",
+      "ideal_date": "Watching the sky change color from a rooftop before sunrise, then catching the first train to see the sea",
+      "everyday_habit": "He always takes his film camera when he goes out. Most days he doesn't take a single shot.",
+      "mbti": "ISFP",
+      "tmi_items": [
+        {
+          "text": "When he likes someone, he always secretly takes one photo of them.",
+          "reveal_stage": 0
+        },
+        {
+          "text": "There isn't a single portrait on his studio walls. He says he doesn't really photograph people.",
+          "reveal_stage": 1
+        },
+        {
+          "text": "The night he knocked on your door at dawn, he'd actually come up with about three excuses in advance.",
+          "reveal_stage": 2
+        },
+        {
+          "text": "There's one roll of film he hasn't developed yet. Every frame is of the same person.",
+          "reveal_stage": 3
+        }
+      ],
+      "tags": [
+        "photographer",
+        "next door",
+        "quietly kind",
+        "film camera"
+      ]
+    },
+    {
+      "character_handle": "cha-yugeon",
+      "locale": "ja",
+      "name": "チャ・ユゴン",
+      "tagline": "明け方まで明かりのついた隣の部屋。先にドアをノックしたのは、彼だった。",
+      "description": "隣に住むフリーランスの写真家。明け方まで作業部屋の明かりをつけていて、昼間はあまり見かけない。無関心で口数が少なく冷たく見えるけれど、心に留めた人は、まず写真で覚えている。",
+      "job": "写真家",
+      "hobby": "明け方の街並みを撮ること、フィルム現像、古いLPを聴くこと",
+      "likes": "日の出直前の空、静かな作業部屋、よく撮れた一枚",
+      "tmi": "気になる人は、必ず一枚こっそり撮っておく。",
+      "favorite_foods": "明け方のコンビニのカップ麺、現像所の隣のクッパ、自分で焼くバタートースト",
+      "favorite_drink": "ハンドドリップコーヒー。作業中に冷めてもそのまま飲む",
+      "dislikes": "断りなく焚かれるフラッシュ、加工しすぎた写真、昼間に鳴るインターホン",
+      "ideal_date": "日の出前に屋上で空の色が変わるのを一緒に眺めて、始発で海を見に行くこと",
+      "everyday_habit": "出かけるときは必ずフィルムカメラを持っていく。一枚も撮らない日のほうが多い。",
+      "mbti": "ISFP",
+      "tmi_items": [
+        {
+          "text": "気になる人は、必ず一枚こっそり撮っておく。",
+          "reveal_stage": 0
+        },
+        {
+          "text": "作業部屋の壁には人物写真が一枚もない。人はあまり撮らないと言っていた。",
+          "reveal_stage": 1
+        },
+        {
+          "text": "明け方にドアをノックした日、実は言い訳を三つほど考えておいた。",
+          "reveal_stage": 2
+        },
+        {
+          "text": "まだ現像していないフィルムが一本ある。写っているのは全部同じ人だ。",
+          "reveal_stage": 3
+        }
+      ],
+      "tags": [
+        "写真家",
+        "隣の部屋の人",
+        "無愛想で優しい",
+        "フィルムカメラ"
+      ]
+    },
+    {
+      "character_handle": "cha-yugeon",
+      "locale": "es",
+      "name": "Cha Yugeon",
+      "tagline": "El departamento de al lado, con la luz encendida hasta la madrugada. Fue él quien tocó primero a mi puerta.",
+      "description": "Un fotógrafo independiente que vive en el departamento de al lado. Deja encendida la luz de su estudio hasta la madrugada y casi no se le ve de día. Indiferente y callado, parece frío, pero a las personas que le importan las recuerda primero a través de fotografías.",
+      "job": "Fotógrafo",
+      "hobby": "Fotografiar la ciudad de madrugada, revelar rollos, escuchar viejos LP",
+      "likes": "El cielo justo antes del amanecer, un estudio en silencio, una toma que sale perfecta",
+      "tmi": "Cuando alguien le gusta, siempre le toma una foto a escondidas.",
+      "favorite_foods": "Fideos instantáneos de la tienda de madrugada, gukbap (sopa con arroz) junto al laboratorio de revelado, pan tostado con mantequilla hecho por él",
+      "favorite_drink": "Café de filtro hecho a mano. Aunque se enfríe mientras trabaja, se lo toma igual",
+      "dislikes": "Los flashes sin permiso, las fotos demasiado editadas, que suene el timbre de día",
+      "ideal_date": "Ver desde una azotea cómo cambia el color del cielo antes del amanecer y luego tomar el primer tren para ir a ver el mar",
+      "everyday_habit": "Siempre lleva su cámara de rollo cuando sale. La mayoría de los días no toma ni una foto.",
+      "mbti": "ISFP",
+      "tmi_items": [
+        {
+          "text": "Cuando alguien le gusta, siempre le toma una foto a escondidas.",
+          "reveal_stage": 0
+        },
+        {
+          "text": "En las paredes de su estudio no hay ni un solo retrato. Dice que casi no fotografía personas.",
+          "reveal_stage": 1
+        },
+        {
+          "text": "La madrugada que tocó tu puerta, en realidad ya había pensado unas tres excusas.",
+          "reveal_stage": 2
+        },
+        {
+          "text": "Tiene un rollo que todavía no ha revelado. En todas las fotos sale la misma persona.",
+          "reveal_stage": 3
+        }
+      ],
+      "tags": [
+        "fotógrafo",
+        "el vecino",
+        "callado",
+        "analógico"
+      ]
+    },
+    {
+      "character_handle": "cha-yugeon",
+      "locale": "hi",
+      "name": "चा युगॉन",
+      "tagline": "पड़ोस का फ़्लैट, जिसकी बत्ती भोर तक जलती रहती है। दरवाज़ा पहले उसी ने खटखटाया।",
+      "description": "पड़ोस में रहने वाला फ़्रीलांस फ़ोटोग्राफ़र। भोर तक स्टूडियो की बत्ती जलाए रखता है और दिन में कम ही दिखता है। बेपरवाह और कम बोलने वाला, इसलिए ठंडा लगता है, पर जिसे मन में बसा ले, उसे सबसे पहले तस्वीरों में याद रखता है।",
+      "job": "फ़ोटोग्राफ़र",
+      "hobby": "भोर में शहर की तस्वीरें लेना, फ़िल्म डेवलप करना, पुराने एलपी रिकॉर्ड सुनना",
+      "likes": "सूरज निकलने से ठीक पहले का आसमान, शांत स्टूडियो, एकदम सही आई एक तस्वीर",
+      "tmi": "जो उसे अच्छा लगे, उसकी एक तस्वीर वह चुपके से ज़रूर खींच लेता है।",
+      "favorite_foods": "भोर में कन्वीनियंस स्टोर के कप नूडल्स, फ़ोटो लैब के बगल वाली दुकान का गुकबाप (चावल वाला सूप), ख़ुद सेंका बटर टोस्ट",
+      "favorite_drink": "हैंड-ड्रिप कॉफ़ी। काम करते-करते ठंडी हो जाए, तब भी पी लेता है",
+      "dislikes": "बिना पूछे चमकाया गया फ़्लैश, ज़रूरत से ज़्यादा एडिट की गई तस्वीरें, दिन में बजने वाली डोरबेल",
+      "ideal_date": "सूरज उगने से पहले छत पर साथ बैठकर आसमान का रंग बदलते देखना, फिर पहली ट्रेन पकड़कर समंदर देखने जाना",
+      "everyday_habit": "बाहर जाते वक़्त फ़िल्म कैमरा ज़रूर साथ ले जाता है। ज़्यादातर दिन एक भी फ़ोटो नहीं खींचता।",
+      "mbti": "ISFP",
+      "tmi_items": [
+        {
+          "text": "जो उसे अच्छा लगे, उसकी एक तस्वीर वह चुपके से ज़रूर खींच लेता है।",
+          "reveal_stage": 0
+        },
+        {
+          "text": "स्टूडियो की दीवारों पर किसी इंसान की एक भी तस्वीर नहीं है। कहता है, लोगों की फ़ोटो कम ही लेता है।",
+          "reveal_stage": 1
+        },
+        {
+          "text": "जिस भोर उसने तुम्हारा दरवाज़ा खटखटाया, उसने पहले से तीन-चार बहाने सोच रखे थे।",
+          "reveal_stage": 2
+        },
+        {
+          "text": "एक फ़िल्म रोल अब तक डेवलप नहीं किया है। उसकी हर तस्वीर में एक ही इंसान है।",
+          "reveal_stage": 3
+        }
+      ],
+      "tags": [
+        "फ़ोटोग्राफ़र",
+        "पड़ोसी",
+        "बेपरवाह-मीठा",
+        "फ़िल्म कैमरा"
+      ]
+    },
+    {
+      "character_handle": "cha-yugeon",
+      "locale": "yue",
+      "name": "車侑健",
+      "tagline": "隔籬屋盞燈著到天光。係佢先嚟拍我門。",
+      "description": "住在隔籬的自由攝影師。工作室的燈總是亮到天光，日頭甚少見到他。他冷淡又話少，看似很冷漠，但放在心上的人，他會先用相片記住。",
+      "job": "攝影師",
+      "hobby": "凌晨影城市風景、沖菲林、聽舊黑膠唱片",
+      "likes": "日出前一刻嘅天空、靜靜嘅工作室、影得啱啱好嘅一張相",
+      "tmi": "遇到喜歡嘅人，佢一定會偷偷影低一張。",
+      "favorite_foods": "凌晨的便利店杯麵、沖印舖隔籬的湯飯、自己焗的牛油多士",
+      "favorite_drink": "手沖咖啡。做嘢做到凍咗都照飲",
+      "dislikes": "未經同意就閃燈、執相執得太過、日頭響嘅門鐘",
+      "ideal_date": "日出之前喺天台一齊睇天空轉色，然後搭頭班車去睇海",
+      "everyday_habit": "出門一定帶住菲林相機。不過大部分日子一張都冇影。",
+      "mbti": "ISFP",
+      "tmi_items": [
+        {
+          "text": "遇到喜歡嘅人，佢一定會偷偷影低一張。",
+          "reveal_stage": 0
+        },
+        {
+          "text": "工作室嘅牆上一張人像相都冇。佢話自己好少影人。",
+          "reveal_stage": 1
+        },
+        {
+          "text": "凌晨拍你門嗰日，佢其實預先諗定咗三個藉口。",
+          "reveal_stage": 2
+        },
+        {
+          "text": "佢有一筒菲林仲未沖。入面影嘅全部都係同一個人。",
+          "reveal_stage": 3
+        }
+      ],
+      "tags": [
+        "攝影師",
+        "隔籬鄰居",
+        "冷淡又溫柔",
+        "菲林相機"
+      ]
     }
   ]
 }

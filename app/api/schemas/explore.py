@@ -2,6 +2,8 @@ from typing import Optional
 
 from pydantic import BaseModel, Field
 
+from app.services.character.partner import Partner
+
 
 class ExploreCharacter(BaseModel):
     """탐색(스와이프) 카드 1장 = 캐릭터 + 탐색용 프로필 영상 + 신상 + 태그."""
@@ -21,6 +23,8 @@ class ExploreCharacter(BaseModel):
     name: Optional[str]
     handle: Optional[str]
     gender: Optional[str]
+    #: `gender` 를 정규화한 관계 호칭 — `girlfriend` | `boyfriend`. 앱 문구 선택용.
+    partner: Partner = "girlfriend"
     age: Optional[str]
     job: Optional[str]
     height: Optional[str]

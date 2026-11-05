@@ -194,6 +194,9 @@ class CharacterProfileResponse(BaseModel):
     tagline: str | None = None
     handle: str | None
     gender: str | None
+    #: `gender` 를 정규화한 관계 호칭 — `girlfriend` | `boyfriend`(남자 캐릭터). 비거나
+    #: 낯선 값은 `girlfriend`. 앱은 이 값으로 "여자친구/남자친구" 문구를 고른다.
+    partner: Literal["girlfriend", "boyfriend"] = "girlfriend"
     age: str | None
     description: str | None
     job: str | None

@@ -159,6 +159,7 @@ def test_bundle_covers_the_ten_characters_with_staged_tmi():
     assert {c["character_handle"] for c in cards} == {
         "lee-seoyeon", "park-sera", "lee-haeun", "han-somin", "seo-jian", "yoon-chaerin",
         "kang-harin", "han-jiwoo", "yoon-seorin", "jung-daon",
+        "seo-doha", "baek-ijun", "kwon-taeyun", "yoon-chaei", "cha-yugeon",
     }
     for card in cards:
         stages = [i["reveal_stage"] for i in card["tmi_items"]]

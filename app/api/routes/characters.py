@@ -101,6 +101,7 @@ from app.services.credit.special_clip import (
     special_clip_storage_key,
 )
 from app.services.character.errors import CharacterNotFound, GirlfriendRequired
+from app.services.character.partner import partner_for_gender
 
 router = APIRouter(prefix="/api/v1", tags=["characters"])
 
@@ -421,6 +422,7 @@ async def get_character(
         tagline=card["tagline"],
         handle=result.character.handle,
         gender=result.character.gender,
+        partner=partner_for_gender(result.character.gender),
         age=result.character.age,
         description=card["description"],
         job=card["job"],

@@ -2,6 +2,8 @@ from typing import Optional
 
 from pydantic import BaseModel
 
+from app.services.character.partner import Partner, partner_for_gender
+
 
 class CharacterCard(BaseModel):
     id: int
@@ -26,6 +28,9 @@ class CharacterCard(BaseModel):
     rank: Optional[int] = None
     #: 지난주 대비 오른 칸 수(내려가면 음수, 그대로면 0). 지난주 통화가 없으면 비운다.
     rank_change: Optional[int] = None
+    #: 이 캐릭터가 회원에게 어떤 연인인지 — `girlfriend` | `boyfriend`(`gender` 가 남자일 때).
+    #: 앱은 이 값으로 "여자친구/남자친구" 문구를 고른다. 옛 앱은 모르는 칸이라 읽지 않는다.
+    partner: Partner = "girlfriend"
 
     @classmethod
     def from_model(
@@ -43,6 +48,7 @@ class CharacterCard(BaseModel):
             tagline=(localized or {}).get("tagline") or c.tagline,
             age=c.age,
             job=(localized or {}).get("job") or c.job,
+            partner=partner_for_gender(c.gender),
         )
 
     @classmethod

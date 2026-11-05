@@ -15,6 +15,7 @@ from app.services.common.cursor import encode_cursor
 from app.services.content_access import audience_filter
 from app.services.character.profile_tags import tags_by_character
 from app.services.character.profile_fields import localized_profile_fields
+from app.services.character.partner import partner_for_gender
 from app.services.media.tags import tags_for_media_ids
 from app.services.media.thumbs import thumb_urls
 from app.models.member.content_locale import DEFAULT_CONTENT_LOCALE
@@ -143,6 +144,7 @@ async def list_explore(
                 "name": localized.get("name") or c.name,
                 "handle": c.handle,
                 "gender": c.gender,
+                "partner": partner_for_gender(c.gender),
                 "age": c.age,
                 "job": localized.get("job") or c.job,
                 "height": c.height,
