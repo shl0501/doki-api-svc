@@ -69,8 +69,30 @@ def test_environment_registered_by_migration_is_left_alone(migration_db, capsys)
 
     capsys.readouterr()
     assert load_characters.main([]) == 0
-    assert "0 created" in capsys.readouterr().out
-    assert _rows(migration_db, "SELECT count(*) AS n FROM character")[0]["n"] == before
+    out = capsys.readouterr().out
+    assert f"skip: 이미 있음 — {HANDLE}" in out
+    # 정다온은 그대로이고, 뒤에 정의한 캐릭터만 새로 생긴다.
+    added = len(load_characters.load_definitions()) - 1
+    assert f"{added} created" in out
+    assert _rows(migration_db, "SELECT count(*) AS n FROM character")[0]["n"] == before + added
+    assert _rows(migration_db, f"SELECT count(*) AS n FROM character WHERE handle = '{HANDLE}'")[0]["n"] == 1
+
+
+def test_new_characters_join_their_home_chips(migration_db) -> None:
+    _upgrade("head")
+    assert seed.cmd_load(seed.DEFAULT_PATH, replace=False, dry_run=False) == 0
+    assert load_characters.main([]) == 0
+    rows = _rows(
+        migration_db,
+        "SELECT c.handle, cc.key FROM character_category_member m "
+        "JOIN character c ON c.id = m.character_id JOIN character_category cc ON cc.id = m.category_id "
+        "WHERE c.handle IN ('seo-doha', 'cha-yugeon', 'yoon-chaei') ORDER BY c.handle, cc.key",
+    )
+    assert [(r["handle"], r["key"]) for r in rows] == [
+        ("cha-yugeon", "anime"), ("cha-yugeon", "male"),
+        ("seo-doha", "male"),
+        ("yoon-chaei", "anime"), ("yoon-chaei", "female"),
+    ]
 
 
 def test_dry_run_writes_nothing(migration_db) -> None:

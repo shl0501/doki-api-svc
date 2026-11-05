@@ -11,6 +11,7 @@
 캐릭터를 찾으므로 그 잡들보다 앞이다.
 
 파일: data/characters/<handle>.json 하나가 캐릭터 하나다. 시드 묶음에 이미 있는 캐릭터는 두지 않는다.
+  `categories`(선택)는 홈 칩 key 목록이다(male·female·anime·other). 처음 등록할 때만 넣는다.
   character_uid·stage_uid 는 handle 에서 만든 UUID(v5)다. 마이그레이션과 같은 규칙이라 이미
   마이그레이션으로 등록된 환경에서는 같은 캐릭터로 찾는다.
 
@@ -120,6 +121,15 @@ def register(conn, spec: dict) -> bool:
             "goal": stage["goal"],
             "turn_limit": stage["turn_limit"],
         })
+
+    # 홈 칩(157). 157 은 그때 있던 캐릭터만 성별로 넣었고 애니·기타는 운영자 몫이라, 새 캐릭터는
+    # 정의 파일에 적은 칩에 넣는다. 없는 칩 key 는 조용히 넘어간다(칩 표는 운영 API 가 정본).
+    for key in spec.get("categories", []):
+        conn.execute(sa.text(
+            "INSERT INTO character_category_member (category_id, character_id) "
+            "SELECT id, :character_id FROM character_category WHERE key = :key "
+            "ON CONFLICT DO NOTHING"
+        ), {"character_id": character_id, "key": key})
     return True
 
 
