@@ -446,7 +446,10 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     # 오퍼월(무료 충전소) 포스트백 지급 표·꺼진 공급자 설정(2026-11-06)이 head 를 이어 받는다.
     offerwall = _migration("183_offerwall_reward.py")
     assert offerwall["down_revision"] == unprocessed["revision"]
-    assert _heads() == [offerwall["revision"]]
+    # TNK 무료 충전소를 테스터 계정에만 켜는 데이터 리비전이 head 를 이어 받는다.
+    tnk_testers = _migration("184_offerwall_tnk_testers.py")
+    assert tnk_testers["down_revision"] == offerwall["revision"]
+    assert _heads() == [tnk_testers["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 
