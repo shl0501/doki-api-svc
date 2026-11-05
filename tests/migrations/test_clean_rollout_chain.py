@@ -449,7 +449,10 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     # TNK 무료 충전소를 테스터 계정에만 켜는 데이터 리비전이 head 를 이어 받는다.
     tnk_testers = _migration("184_offerwall_tnk_testers.py")
     assert tnk_testers["down_revision"] == offerwall["revision"]
-    assert _heads() == [tnk_testers["revision"]]
+    # 앱 화면 문구 전체에 광둥어를 싣는 데이터 리비전이 head 를 이어 받는다.
+    ui_copy_yue = _migration("185_ui_copy_yue.py")
+    assert ui_copy_yue["down_revision"] == tnk_testers["revision"]
+    assert _heads() == [ui_copy_yue["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 
