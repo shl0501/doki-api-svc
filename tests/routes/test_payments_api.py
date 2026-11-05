@@ -40,6 +40,7 @@ from app.models.credit.payment import (
     Payment,
 )
 from app.models.credit.credit_history import CreditHistory
+from app.models.credit.payment_webhook import PaymentWebhook
 from app.models.outbox_event import OUTBOX_PENDING, OutboxEvent
 from app.services.member.delete import delete_me
 from app.services.payment.outbox import PAYMENT_COMPENSATING_CANCEL
@@ -701,8 +702,19 @@ async def test_webhook_retry_does_not_grant_credits_twice(client, db, stub):
     assert total == 330
 
 
-async def test_webhook_with_forged_signature_grants_nothing(client, db, stub):
-    """서명이 없으면 누구나 "결제 완료"를 밀어 넣을 수 있다."""
+async def _assert_rejected_without_trace(response, db, order_id):
+    """서명을 통과하지 못한 통지는 401 이고, 행도 적립도 남기지 않는다(ADR-0035 X8)."""
+    assert response.status_code == 401
+    payment = await db.scalar(select(Payment).where(Payment.order_no == order_id))
+    assert payment.status == PAYMENT_READY
+    total, _, _ = await get_balance(db, 1)
+    assert total == 0
+    assert (await db.scalars(select(PaymentWebhook))).all() == []
+
+
+async def test_webhook_with_forged_signature_is_rejected_without_a_row(client, db, stub):
+    """서명이 없으면 누구나 "결제 완료"를 밀어 넣을 수 있다. 행도 남기지 않는다 —
+    남기면 `transactionId` 만 바꿔 무제한으로 쌓을 수 있다(F01 14번-①)."""
     order_id = await _stuck_order(client, db, stub)
     body = _webhook_body(order_id=order_id)
     headers = _webhook_headers(body, secret=b"x" * 32)
@@ -710,15 +722,10 @@ async def test_webhook_with_forged_signature_grants_nothing(client, db, stub):
     response = await client.post(
         "/api/v1/payments/portone/webhook", content=body, headers=headers
     )
-    assert response.status_code == 200  # 재전송을 유발하지 않는다
-
-    payment = await db.scalar(select(Payment).where(Payment.order_no == order_id))
-    assert payment.status == PAYMENT_READY
-    total, _, _ = await get_balance(db, 1)
-    assert total == 0
+    await _assert_rejected_without_trace(response, db, order_id)
 
 
-async def test_webhook_without_signature_headers_grants_nothing(client, db, stub):
+async def test_webhook_without_signature_headers_is_rejected(client, db, stub):
     order_id = await _stuck_order(client, db, stub)
     body = _webhook_body(order_id=order_id)
 
@@ -727,12 +734,10 @@ async def test_webhook_without_signature_headers_grants_nothing(client, db, stub
         content=body,
         headers={"content-type": "application/json"},
     )
-    assert response.status_code == 200
-    total, _, _ = await get_balance(db, 1)
-    assert total == 0
+    await _assert_rejected_without_trace(response, db, order_id)
 
 
-async def test_replayed_webhook_grants_nothing(client, db, stub):
+async def test_replayed_webhook_is_rejected(client, db, stub):
     """가로챈 통지를 한참 뒤에 다시 밀어 넣는 것을 막는다."""
     order_id = await _stuck_order(client, db, stub)
     body = _webhook_body(order_id=order_id)
@@ -741,9 +746,19 @@ async def test_replayed_webhook_grants_nothing(client, db, stub):
     response = await client.post(
         "/api/v1/payments/portone/webhook", content=body, headers=headers
     )
-    assert response.status_code == 200
-    total, _, _ = await get_balance(db, 1)
-    assert total == 0
+    await _assert_rejected_without_trace(response, db, order_id)
+
+
+async def test_webhook_is_closed_when_secret_is_missing(client, db, stub, monkeypatch):
+    """시크릿이 없으면 검증할 방법이 없으니 닫는다. 서명이 맞아 보여도 받지 않는다."""
+    order_id = await _stuck_order(client, db, stub)
+    monkeypatch.setattr(get_settings(), "portone_webhook_secret", "", raising=False)
+    body = _webhook_body(order_id=order_id)
+
+    response = await client.post(
+        "/api/v1/payments/portone/webhook", content=body, headers=_webhook_headers(body)
+    )
+    await _assert_rejected_without_trace(response, db, order_id)
 
 
 async def test_webhook_trusts_the_lookup_not_the_notification(client, db, stub):

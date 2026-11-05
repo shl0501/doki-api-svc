@@ -23,6 +23,8 @@ source_refs:
     path: "llmwiki/raw/2026-11-04-api-svc-structure-unification.md"
   - kind: "test"
     path: "tests/migrations/test_expand_contract.py"
+  - kind: "test"
+    path: "tests/test_route_guard_contract.py"
 related_docs:
   - "ADR-0006-pragmatic-layered.md"
   - "ADR-0005-opaque-cursor.md"
@@ -31,7 +33,7 @@ related_docs:
   - "../raw/2026-11-04-api-svc-structure-unification.md"
 verification: "corroborated"
 created_at: "2026-11-04"
-updated_at: "2026-11-04"
+updated_at: "2026-11-05"
 ---
 # Context
 
@@ -75,7 +77,7 @@ api-svc 구조 점검(기능 27 × 축 18)은 같은 일을 기능마다 다른 
 
 ## X8 — 인증·권한
 
-인증 의존성은 짧은 세션으로 확인하고 닫는 것 하나다. 회원 확인·dev 회원 만들기는 `auth` 유스케이스를 부른다. 게스트·익명 허용은 그 의존성의 인자, 소유 확인은 유스케이스다. 무인증 쓰기는 목록으로 두고 막는 장치는 WAF 한 계층에 둔다(경로 목록은 infra `v2/009-edge-protection`). 콜백·내부·관리 경로는 경로별 토큰·서명을 한 의존성으로 확인한다.
+인증 의존성은 짧은 세션으로 확인하고 닫는 것 하나다. 회원 확인·dev 회원 만들기는 `auth` 유스케이스를 부른다. 게스트·익명 허용은 그 의존성의 인자, 소유 확인은 유스케이스다. 무인증 쓰기는 정본 목록 `app/api/route_guards.py` 로 두고 계약 테스트 `tests/test_route_guard_contract.py` 가 앱 라우트 표와 대조한다. 막는 장치는 WAF 한 계층에 두기로 했으나 dev WAF 는 보류다(사용자 결정, 2026-11-04). 콜백·내부·관리 경로는 경로별 토큰·서명을 한 의존성으로 확인하고, 같은 목록과 테스트가 그 의존성이 붙어 있는지 고정한다. 서명·토큰을 통과하지 못한 콜백은 그 의존성이 돌려보내고 행을 남기지 않는다.
 
 ## X9 — 트랜잭션 경계
 

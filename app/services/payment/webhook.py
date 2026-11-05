@@ -38,6 +38,8 @@ transactionId·type 으로 오므로 자동 재시도와 손으로 누른 재전
 
 ## 응답 규약
 
+서명을 통과하지 못한 통지는 라우트 의존성이 401 로 돌려보내고 행을 남기지 않는다
+(ADR-0035 X8 — 콜백은 경로별 서명을 한 의존성으로 확인한다). 서명을 통과한 통지는
 무슨 일이 있어도 **200** 을 돌려준다(라우트가 담당). 우리 처리 실패를 이유로 5xx 를
 내면 포트원이 계속 재전송하는데, 재전송이 고쳐 줄 수 있는 실패가 아니다. 받았다는
 사실은 `payment_webhook` 에 남으므로 나중에 다시 처리할 수 있다.
@@ -78,32 +80,31 @@ WEBHOOK_CANCELLED = "Transaction.Cancelled"
 WEBHOOK_PARTIAL_CANCELLED = "Transaction.PartialCancelled"
 
 
+def verify_webhook(settings: Settings, *, body: bytes, headers: Mapping[str, str]) -> None:
+    """서명을 검증한다. 시크릿이 없거나 서명이 틀리면 `PortOneWebhookVerificationError`.
+
+    `body` 는 **파싱하기 전의 원문 바이트**여야 한다. 파싱한 dict 를 다시 직렬화하면
+    공백·키 순서가 달라져 서명이 100% 어긋난다. 시크릿이 없으면 닫는다 — 통과시키면
+    누구나 "결제 완료"를 밀어 넣을 수 있다.
+    """
+    secret = settings.portone_webhook_secret.strip()
+    if not secret:
+        raise PortOneWebhookVerificationError("PORTONE_WEBHOOK_SECRET 이 없어 검증할 수 없다")
+    webhook_signature.verify(secret, body=body, headers=headers)
+
+
 async def handle_webhook(
     db: AsyncSession,
     settings: Settings,
     client: PortOneClient,
     *,
     body: bytes,
-    headers: Mapping[str, str],
 ) -> str:
-    """웹훅 한 건을 처리하고 무슨 일을 했는지 한 단어로 낸다(로그·테스트용).
+    """서명을 통과한 웹훅 한 건을 처리하고 무슨 일을 했는지 한 단어로 낸다(로그·테스트용).
 
-    `body` 는 **파싱하기 전의 원문 바이트**여야 한다. 파싱한 dict 를 다시 직렬화하면
-    공백·키 순서가 달라져 서명이 100% 어긋난다.
+    서명 검증은 라우트 의존성(`verify_webhook`)이 이 함수보다 먼저 한다. 그래서 여기서
+    남기는 `payment_webhook` 행은 모두 검증된 통지다.
     """
-    secret = settings.portone_webhook_secret.strip()
-    verified = False
-    if not secret:
-        # 시크릿이 없으면 검증할 방법이 없다. 통지를 신뢰하지 않고 기록만 남긴다 —
-        # 여기서 통과시키면 누구나 "결제 완료"를 밀어 넣을 수 있다.
-        logger.warning("PORTONE_WEBHOOK_SECRET 이 없어 웹훅을 검증하지 못한다")
-    else:
-        try:
-            webhook_signature.verify(secret, body=body, headers=headers)
-            verified = True
-        except PortOneWebhookVerificationError as exc:
-            logger.warning("portone webhook 서명 검증 실패: %s", exc)
-
     try:
         payload = json.loads(body)
     except ValueError:
@@ -127,7 +128,7 @@ async def handle_webhook(
         order_id=payment_id or None,
         status=event_type,
         payload=body.decode("utf-8", "replace")[:65535],
-        verified=verified,
+        verified=True,
         applied=False,
     )
     try:
@@ -145,9 +146,6 @@ async def handle_webhook(
     # 받았다는 기록은 뒤에서 무슨 일이 나든 남아야 한다. 확정은 자기 transaction 을
     # 따로 쓰므로(실패하면 롤백한다) 여기서 먼저 commit 한다.
     await db.commit()
-
-    if not verified:
-        return "unverified"
 
     if event_type in (WEBHOOK_CANCELLED, WEBHOOK_PARTIAL_CANCELLED):
         # 우리가 건 취소는 `cancel.py` 가 이미 반영했다. 여기서 상태를 덮어쓰면

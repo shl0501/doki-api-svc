@@ -48,6 +48,7 @@ from app.services.payment.iap import (
 from app.services import app_settings
 from app.services.payment.iap.apple import (
     REVOKING_NOTIFICATION_TYPES,
+    AppleNotification,
     AppleVerifier,
     account_token_for,
 )
@@ -192,24 +193,35 @@ async def google_purchase(
     )
 
 
-@router.post("/apple/notifications", status_code=200)
-async def apple_notifications(
+async def verified_apple_notification(
     body: AppleNotificationRequest,
-    db: AsyncSession = Depends(get_db),
     verifier: AppleVerifier = Depends(get_apple_verifier),
-):
-    """App Store Server Notifications V2. 2xx 가 아니면 애플이 다시 보낸다.
-
-    검증에 실패한 알림은 400 으로 돌려보낸다(위조 가능성). 회수 대상이 아닌 알림은
-    받기만 하고 200 이다.
-    """
+) -> AppleNotification:
+    """애플 서명(JWS)을 확인하고 풀어 낸 알림을 낸다. 검증 실패는 400(위조 가능성)."""
     try:
-        notification = await asyncio.to_thread(
-            verifier.verify_notification, body.signedPayload
-        )
+        return await asyncio.to_thread(verifier.verify_notification, body.signedPayload)
     except IapError as exc:
         raise _http_error(exc) from exc
 
+
+def require_google_rtdn_token(token: str = Query(default="")) -> None:
+    """구독 URL 의 `?token=` 을 `GOOGLE_RTDN_TOKEN` 과 대조한다. 설정이 없으면 닫는다."""
+    expected = get_settings().google_rtdn_token.strip()
+    if not expected:
+        raise _http_error(IapNotConfigured("구글 RTDN 이 설정되지 않았습니다."))
+    if not hmac.compare_digest(token.encode(), expected.encode()):
+        raise HTTPException(status_code=401, detail="토큰이 맞지 않습니다.")
+
+
+@router.post("/apple/notifications", status_code=200)
+async def apple_notifications(
+    notification: AppleNotification = Depends(verified_apple_notification),
+    db: AsyncSession = Depends(get_db),
+):
+    """App Store Server Notifications V2. 2xx 가 아니면 애플이 다시 보낸다.
+
+    서명은 의존성이 먼저 확인한다(실패는 400). 회수 대상이 아닌 알림은 받기만 하고 200 이다.
+    """
     if (
         notification.notification_type not in REVOKING_NOTIFICATION_TYPES
         or notification.transaction is None
@@ -240,24 +252,19 @@ async def apple_notifications(
     return Response(status_code=200)
 
 
-@router.post("/google/rtdn", status_code=200)
+@router.post(
+    "/google/rtdn", status_code=200, dependencies=[Depends(require_google_rtdn_token)]
+)
 async def google_rtdn(
     request: Request,
-    token: str = Query(default=""),
     db: AsyncSession = Depends(get_db),
 ):
     """Play RTDN 의 Pub/Sub push. 구독 URL 에 `?token=<GOOGLE_RTDN_TOKEN>` 을 붙여 등록한다.
 
-    2xx 가 아니면 Pub/Sub 가 다시 보낸다. 모양이 틀린 메시지는 다시 받아도 틀리므로
-    200 으로 버린다(로그만).
+    토큰은 의존성이 먼저 확인한다. 2xx 가 아니면 Pub/Sub 가 다시 보낸다. 모양이 틀린
+    메시지는 다시 받아도 틀리므로 200 으로 버린다(로그만).
     """
     settings = get_settings()
-    expected = settings.google_rtdn_token.strip()
-    if not expected:
-        raise _http_error(IapNotConfigured("구글 RTDN 이 설정되지 않았습니다."))
-    if not hmac.compare_digest(token.encode(), expected.encode()):
-        raise HTTPException(status_code=401, detail="토큰이 맞지 않습니다.")
-
     try:
         envelope = await request.json()
         package_name, notification = parse_rtdn(envelope if isinstance(envelope, dict) else {})

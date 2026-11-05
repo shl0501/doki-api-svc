@@ -10,7 +10,8 @@ from app.services.chat_stream.upstream import (
 )
 
 
-def _require_debug() -> None:
+def require_debug() -> None:
+    """DEBUG 가 꺼져 있으면 404. 라우터 단에서 다시 확인한다."""
     if not get_settings().debug:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
 
@@ -18,7 +19,7 @@ def _require_debug() -> None:
 router = APIRouter(
     prefix="/api/v1/dev/chat",
     tags=["dev-chat"],
-    dependencies=[Depends(_require_debug)],
+    dependencies=[Depends(require_debug)],
 )
 
 

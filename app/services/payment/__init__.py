@@ -27,7 +27,7 @@ from app.services.payment.orders import (
     new_order_no,
 )
 from app.services.payment.prepare import PaymentPrepareConflict, prepare_payment
-from app.services.payment.webhook import handle_webhook
+from app.services.payment.webhook import handle_webhook, verify_webhook
 
 __all__ = [
     "CURRENCY_KRW",
@@ -55,4 +55,5 @@ __all__ = [
     "payment_total",
     "prepare_payment",
     "register_billing_key",
+    "verify_webhook",
 ]

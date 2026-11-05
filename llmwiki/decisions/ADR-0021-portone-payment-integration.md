@@ -38,7 +38,7 @@ related_docs:
   - "ADR-0006-pragmatic-layered.md"
 verification: "corroborated"
 created_at: "2026-09-09"
-updated_at: "2026-11-04"
+updated_at: "2026-11-05"
 review_after: "2027-03-09"
 ---
 # Context
@@ -157,7 +157,8 @@ PG 를 하나 붙이는 것으로 끝나지 않는다. 세 가지를 함께 정�
 - 보상 취소(PG 는 결제됐는데 우리가 못 받는 건)는 요청 안에서 PG 를 직접 부르지 않고
   `CANCEL_REQUESTED` + outbox 로 적는다.
 - 웹훅은 **원문 바이트**로 서명을 검증한다. 파싱한 dict 를 다시 직렬화하면 100% 실패한다.
-- 검증되지 않은 웹훅으로는 적립하지 않는다. 웹훅 시크릿이 없으면 기록만 남긴다.
+- 웹훅 서명은 라우트 의존성이 확인한다. 검증되지 않은 웹훅은 401 이고 행을 남기지 않는다.
+  웹훅 시크릿이 없으면 모두 401 이다(2026-11-05 Amendment).
 - 결제 요청 스키마에 카드번호 필드를 두지 않는다.
 - 성인 판정은 **연 나이**(청소년보호법)로 하고, 판정 결과가 아니라 생년월일을 저장한다.
 - `PORTONE_CHECKOUT_DEMO_ENABLED` 는 심사 기간에만 켠다(기본값 꺼짐).
@@ -185,6 +186,19 @@ PG 를 하나 붙이는 것으로 끝나지 않는다. 세 가지를 함께 정�
 - [ADR-0006 Pragmatic Layered](ADR-0006-pragmatic-layered.md) — 커밋 위치 편차의 근거.
 
 # Amendments
+
+## 2026-11-05 — 웹훅 서명은 의존성이 확인하고, 통과 못 한 통지는 행을 남기지 않는다
+
+구조 점검 F01 14번-① 과 [ADR-0035](ADR-0035-api-svc-layering-and-usecase-rules.md) X8
+(콜백은 경로별 서명을 한 의존성으로 확인한다)을 따른다. 전에는 서명이 틀리거나 시크릿이
+없어도 `type`·`transactionId` 만 있으면 `payment_webhook` 에 `verified=False` 행을 쓰고
+200 을 돌려줬다. `transactionId` 만 바꿔 보내면 행이 무제한으로 쌓였고 지우는 경로가 없었다.
+
+이제 `verified_portone_webhook_body` 의존성이 원문 바이트로 서명을 확인하고, 실패하면 401 로
+돌려보낸다. `handle_webhook` 은 서명을 통과한 통지만 받으므로 남기는 행은 모두
+`verified=True` 다. 서명을 통과한 통지는 전처럼 무슨 일이 있어도 200 이다. 시크릿이 없으면
+모두 401 이므로, 웹훅으로 확정해야 하는 환경(해외 결제 등)에는 시크릿이 있어야 한다.
+`payment_webhook.verified` 칸은 남겨 둔다(지우는 것은 이 변경 밖).
 
 ## 2026-11-04 — 빌링키 등록은 `bid` 하나로 찾고, 빌링은 정책 값이 정한 나라에서만 연다
 

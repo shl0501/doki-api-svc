@@ -21,9 +21,14 @@ source_refs:
     path: "llmwiki/raw/2026-07-09-backend2-reconstruction-and-phase-a.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-11-04"
+updated_at: "2026-11-05"
 ---
 # LLMWiki Maintenance Log
+
+## 2026-11-05 — Unauthenticated Write Routes List (ADR-0035 X8)
+
+- [ADR-0035](decisions/ADR-0035-api-svc-layering-and-usecase-rules.md) X8 의 경로 목록 자리를 infra `v2/009-edge-protection` 에서 `app/api/route_guards.py` 로 고쳤다. 계약 테스트 `tests/test_route_guard_contract.py` 가 앱 라우트 표와 대조한다(무인증 쓰기 8: 로그인 입구 7 + 사전예약). dev WAF 는 사용자 결정으로 보류(2026-11-04).
+- 콜백·내부 4경로(포트원 웹훅·애플 알림·구글 RTDN·chat-svc terminal)의 확인을 의존성으로 옮겼다. [ADR-0021](decisions/ADR-0021-portone-payment-integration.md) Amendment 2026-11-05: 서명을 통과 못 한 포트원 웹훅은 401 이고 행을 남기지 않는다.
 
 ## 2026-11-04 — api-svc Layering and Use-case Rules (ADR-0035 draft)
 

@@ -68,6 +68,7 @@ from app.services.payment import (
     list_billing_keys,
     prepare_payment,
     register_billing_key,
+    verify_webhook,
 )
 from app.services.payment.credit_expiry import CreditGrantUnavailable
 from app.services.payment.paypal import (
@@ -94,6 +95,7 @@ from app.services.payment.portone.errors import (
     PortOneApiError,
     PortOneNotConfigured,
     PortOneTransportError,
+    PortOneWebhookVerificationError,
 )
 
 logger = logging.getLogger(__name__)
@@ -374,28 +376,43 @@ async def billing_charge(
 # `/{order_id}` 보다 먼저 선언한다 — "portone" 이 주문번호로 잡히면 안 된다.
 
 
+async def verified_portone_webhook_body(
+    request: Request,
+    settings: Settings = Depends(get_settings),
+) -> bytes:
+    """포트원 웹훅의 서명을 확인하고 원문 바이트를 낸다. 시크릿이 없거나 틀리면 401.
+
+    본문을 **파싱하지 않고 바이트 그대로** 검증한다 — 서명이 원문에 대해 계산되므로
+    dict 로 바꿨다가 다시 직렬화하면 검증이 100% 실패한다.
+    """
+    body = await request.body()
+    try:
+        verify_webhook(settings, body=body, headers=request.headers)
+    except PortOneWebhookVerificationError as exc:
+        logger.warning("portone webhook 서명 검증 실패: %s", exc)
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="웹훅 서명이 맞지 않습니다."
+        ) from exc
+    return body
+
+
 @router.post("/portone/webhook")
 async def portone_webhook(
-    request: Request,
+    body: bytes = Depends(verified_portone_webhook_body),
     db: AsyncSession = Depends(get_db),
     client: PortOneClient = Depends(get_portone_client),
     settings: Settings = Depends(get_settings),
 ):
     """포트원 결제 상태 통지.
 
+    서명은 의존성이 먼저 확인한다(틀리면 401, 행을 남기지 않음). 서명을 통과한 통지는
     **무슨 일이 있어도 200 을 돌려준다.** 우리 처리 실패로 5xx 를 내면 포트원이
     계속 재전송하는데, 재전송으로 고쳐질 실패가 아니다. 받은 사실은
     `payment_webhook` 에 남으므로 나중에 다시 처리할 수 있다.
-
-    본문을 **파싱하지 않고 바이트 그대로** 넘긴다 — 서명이 원문에 대해 계산되므로
-    여기서 dict 로 바꿨다가 다시 직렬화하면 검증이 100% 실패한다.
     """
     ok = Response(content="OK", media_type="text/plain;charset=utf-8")
-    body = await request.body()
     try:
-        result = await handle_webhook(
-            db, settings, client, body=body, headers=request.headers
-        )
+        result = await handle_webhook(db, settings, client, body=body)
         logger.info("portone webhook handled: %s", result)
     except Exception:
         logger.exception("portone webhook 처리에 실패했다 — 기록은 남아 있다")

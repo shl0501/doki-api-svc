@@ -17,7 +17,7 @@ import logging
 from datetime import UTC, datetime
 from typing import Any
 
-from fastapi import APIRouter, Header, HTTPException, status
+from fastapi import APIRouter, Depends, Header, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import select
 
@@ -95,7 +95,10 @@ class TerminalDeliveryResponse(BaseModel):
     outcome: str
 
 
-def _require_internal_token(token: str | None) -> None:
+def require_internal_token(
+    token: str | None = Header(default=None, alias="X-RQC-Internal-Token"),
+) -> None:
+    """chat-svc 가 싣는 내부 토큰을 대조한다. 설정이 비면 닫는다."""
     expected = (get_settings().chat_svc_internal_token or "").strip()
     if not expected or token is None or not hmac.compare_digest(token.strip(), expected):
         raise HTTPException(
@@ -161,12 +164,9 @@ async def _resolve_turn(member_id: int, client_message_id: str) -> ChatStreamTur
         409: {"description": "generation identity or terminal conflict"},
         422: {"description": "payload cannot be converted into history"},
     },
+    dependencies=[Depends(require_internal_token)],
 )
-async def apply_terminal(
-    body: TerminalDeliveryBody,
-    x_rqc_internal_token: str | None = Header(default=None, alias="X-RQC-Internal-Token"),
-) -> TerminalDeliveryResponse:
-    _require_internal_token(x_rqc_internal_token)
+async def apply_terminal(body: TerminalDeliveryBody) -> TerminalDeliveryResponse:
     member_id = _member_id(body.user_id)
     turn = await _resolve_turn(member_id, body.client_message_id.strip())
     occurred_at = body.occurred_at or datetime.now(UTC)
