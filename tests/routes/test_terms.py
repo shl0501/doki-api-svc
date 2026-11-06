@@ -223,3 +223,26 @@ async def test_consent_rejects_version_older_than_db_document(client, db):
     )
     assert current.status_code == 200
     assert current.json()["current_version"] == 2
+
+
+async def test_legal_page_renders_latest_document_as_plain_html(client, db):
+    # 스토어 검사기는 스크립트를 돌리지 않는다 — 서버가 그린 HTML 에 최신 본문이 들어 있어야 한다.
+    today = date.today()
+    db.add_all([
+        TermsDocument(doc_key="terms_of_service", version=1, consent_version=1, title="이용약관 v1",
+                      body="old", is_required=True, effective_at=today - timedelta(days=2)),
+        TermsDocument(doc_key="terms_of_service", version=2, consent_version=2, title="이용약관",
+                      body="제1조 (목적)\n<b>회사</b>\n\n## 환불", is_required=True, effective_at=today),
+    ])
+    await db.flush()
+
+    response = await client.get("/api/v1/legal/terms")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/html")
+    page = response.text
+    assert "<h1>이용약관</h1>" in page and "v2" in page
+    assert "제1조 (목적)<br>&lt;b&gt;회사&lt;/b&gt;" in page  # 본문은 이스케이프한다
+    assert "<h2>환불</h2>" in page and "old" not in page
+    assert (await client.get("/api/v1/legal/privacy")).status_code == 404  # 게시된 문서가 없다
+    assert (await client.get("/api/v1/legal/unknown")).status_code == 404
