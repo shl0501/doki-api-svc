@@ -4,6 +4,8 @@
 (`is_public`)만 반환한다.
 """
 
+import json
+
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 from sqlalchemy import select
@@ -15,6 +17,7 @@ from app.db.session import get_db
 from app.models.system.app_config import AppConfig
 from app.models.system.notice import Notice
 from app.services import app_settings
+from app.services.company_info import localized_company_info
 
 router = APIRouter(prefix="/api/v1", tags=["system"])
 
@@ -86,6 +89,10 @@ async def read_public_app_config(
     config.update({key: value for key, value in rows})
     if "company_info" in config:
         config["company_info"] = settings.redact_business_address(config["company_info"])
+        # 앱은 이 문구를 언어에 맞춰 그대로 보인다(옛 앱은 위 한국어 원문을 자기 표로 바꾼다).
+        config["company_info.localized"] = json.dumps(
+            localized_company_info(config["company_info"]), ensure_ascii=False
+        )
     if member_id is not None:
         # 테스터 먼저 보기: 꺼진 스위치도 목록에 든 회원에게는 켜서 준다(`app_settings.TESTER_FLAGS`).
         # 응답은 no-store 라 다른 사람에게 캐시되지 않는다. 목록 값이 틀려도 설정 전체를 막지 않는다.

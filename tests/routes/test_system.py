@@ -1,3 +1,5 @@
+import json
+
 from app.config import get_settings
 
 
@@ -28,6 +30,13 @@ async def test_public_config_exposes_only_complete_company_info(client, monkeypa
     assert response.status_code == 200
     assert "도키랩스 주식회사" in response.json()["company_info"]
     assert response.json()["support_email"] == "support@example.com"
+    localized = json.loads(response.json()["company_info.localized"])
+    assert set(localized) == {"ko", "en", "ja", "hi", "es", "yue"}
+    assert localized["ko"] == response.json()["company_info"]
+    # 항목명만 바뀌고 값은 법에 적힌 그대로다.
+    assert "Business name: 도키랩스 주식회사" in localized["en"]
+    assert "公司名稱: 도키랩스 주식회사" in localized["yue"]
+    assert "\n事業所所在地: 서울특별시" in localized["ja"]
 
 
 async def test_public_config_hides_address_unit_even_from_db_override(client, db, monkeypatch):

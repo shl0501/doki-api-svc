@@ -370,6 +370,81 @@ UI_COPY = AppSetting(
     description='화면 문구 덮어쓰기(JSON). {"<앱의 한국어 원문>": {"ko": "...", "en": "...", "ja": "...", "hi": "...", "es": "..."}}. 비면 앱 문구 그대로',
 )
 
+
+# ---- 앱에 박혀 있던 언어 목록·호감도 규칙(2026-11-03, 마이그레이션 177). 앱이 읽는다.
+def _app_locales(raw: str) -> list[dict]:
+    """[{"tag": "ko-KR", "label": "한국어", "content_locale": "ko", "device": ["ko"]}, ...].
+
+    앱 언어 선택지에 **보여 줄** 언어다. 서버가 받는 언어(`SUPPORTED_UI_LOCALES`)와 따로 둔다 —
+    새 언어는 서버가 먼저 받을 수 있게 하고, 콘텐츠·약관이 준비된 뒤 여기에 넣어 연다.
+    `device` 는 폰 언어 규칙이다("zh-HK" 는 언어+지역, "yue" 는 언어만 본다). 첫 실행에 고른다.
+    """
+    from app.models.member.account_locale import content_locale_for
+    from app.models.member.ui_locale import SUPPORTED_UI_LOCALES
+
+    value = json.loads(raw)
+    if not isinstance(value, list) or not value:
+        raise ValueError("must be a non-empty JSON array")
+    seen: set[str] = set()
+    for item in value:
+        if not isinstance(item, dict):
+            raise ValueError("every locale must be an object")
+        tag = item.get("tag")
+        if tag not in SUPPORTED_UI_LOCALES:
+            raise ValueError(f"unsupported locale {tag!r}")
+        if tag in seen:
+            raise ValueError(f"duplicate locale {tag!r}")
+        seen.add(tag)
+        if not isinstance(item.get("label"), str) or not item["label"].strip():
+            raise ValueError(f"{tag} needs a label")
+        if item.get("content_locale") != content_locale_for(tag):
+            raise ValueError(f"{tag} content_locale must be {content_locale_for(tag)!r}")
+        device = item.get("device", [])
+        if not isinstance(device, list) or not all(isinstance(d, str) and d.strip() for d in device):
+            raise ValueError(f"{tag} device must be a list of locale patterns")
+    return value
+
+
+APP_LOCALES = AppSetting(
+    "app.locales",
+    _app_locales,
+    is_public=True,
+    description='앱 언어 선택지(JSON 배열, 이 순서). [{"tag","label","content_locale","device":[폰 언어 규칙]}]. SUPPORTED_UI_LOCALES 안의 언어만',
+)
+
+AFFINITY_HIDDEN_AFTER_TURNS = AppSetting(
+    "game.affinity_hidden_after_turns",
+    _integer(minimum=1),
+    is_public=True,
+    description="미션 통화에서 이 턴부터 호감도 게이지를 숨긴다(마지막 고백 전 긴장). game.call_turn_limit 와 같이 본다",
+)
+
+
+def _affinity_categories(raw: str) -> dict[str, dict[str, str]]:
+    """{"INTEREST": {"ko": "관심", "en": "Interest", ...}, ...} — 통화 화면 호감도 변화의 항목 이름."""
+    value = json.loads(raw)
+    if not isinstance(value, dict) or not value:
+        raise ValueError("must be a non-empty JSON object")
+    for code, labels in value.items():
+        if not isinstance(code, str) or not code.strip() or code != code.upper():
+            raise ValueError("codes must be upper-case strings")
+        if not isinstance(labels, dict) or not str(labels.get("ko", "")).strip():
+            raise ValueError(f"{code} needs a ko label")
+        for language, label in labels.items():
+            if language not in UI_COPY_LANGUAGES:
+                raise ValueError(f"{code} has unknown language {language!r}")
+            if not isinstance(label, str) or not label.strip():
+                raise ValueError(f"{code} {language} must be non-empty text")
+    return value
+
+
+AFFINITY_CATEGORIES = AppSetting(
+    "game.affinity_categories",
+    _affinity_categories,
+    is_public=True,
+    description='호감도 항목 이름(JSON). {"INTEREST": {"ko": "관심", "en": "Interest", ...}}. 없는 항목은 앱이 숫자만 보인다',
+)
+
 # ---- 안드로이드 쇼츠 바로 재생(2026-11-03, 마이그레이션 174). 앱이 읽는다.
 ANDROID_SHORTS_PLAY_FIRST = AppSetting(
     "android.shorts_play_first_enabled",
@@ -842,6 +917,9 @@ ALL_SETTINGS: tuple[AppSetting, ...] = (
     HOME_DAILY_MEET_ENABLED,
     HOME_DAILY_MEET_IDS,
     UI_COPY,
+    APP_LOCALES,
+    AFFINITY_HIDDEN_AFTER_TURNS,
+    AFFINITY_CATEGORIES,
     ATTENDANCE_ENABLED,
     ATTENDANCE_REWARDS,
     FEEDBACK_ENABLED,

@@ -791,8 +791,10 @@ async def test_disconnect_before_accepted_closes_upstream_without_recovery(
         # SQLite admission query and replace its in-memory database.
         await asyncio.wait_for(waiting_for_accepted.wait(), timeout=5)
         disconnect.set()
+        # 0.5초는 CI 병렬 실행(-n logical)에서 끊김 뒤 정리(세션 반납 등)가 늦을 때 모자라 반복해서
+        # TimeoutError 로 떨어졌다(2026-11-06 main 에서 연속 3회). 끊김이 전파되는지만 보면 되므로 넉넉히 둔다.
         with pytest.raises(ClientDisconnect):
-            await asyncio.wait_for(task, timeout=0.5)
+            await asyncio.wait_for(task, timeout=5)
     finally:
         if not task.done():
             task.cancel()

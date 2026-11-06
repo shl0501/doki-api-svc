@@ -461,7 +461,10 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     # 177 로 끈 새 홈·순위·새 쇼츠·바로 재생 스위치를 다시 켜는 데이터 리비전이 head 를 이어 받는다.
     switches_on = _migration("188_redesign_switches_on.py")
     assert switches_on["down_revision"] == tnk_test_user["revision"]
-    assert _heads() == [switches_on["revision"]]
+    # 앱에 박혀 있던 언어 목록·호감도 규칙을 서버 설정으로 옮긴다(2026-11-03 작성, 189 로 번호를 옮겨 머지).
+    server_driven = _migration("189_app_locales_affinity_copy.py")
+    assert server_driven["down_revision"] == switches_on["revision"]
+    assert _heads() == [server_driven["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 
