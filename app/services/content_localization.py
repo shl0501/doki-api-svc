@@ -10,9 +10,12 @@ from app.models.member.content_locale import DEFAULT_CONTENT_LOCALE
 
 
 _STAGE_LABELS = {
-    "알아가는 중": {"en": "Getting to know her", "ja": "お互いを知る", "hi": "एक-दूसरे को जानना", "es": "Conociéndola", "yue": "了解中"},
+    # 남자 캐릭터도 같은 이름을 쓴다 — 성별이 드러나지 않게(예전 "Getting to know her"·"Conociéndola").
+    "알아가는 중": {"en": "Getting to know each other", "ja": "お互いを知る", "hi": "एक-दूसरे को जानना", "es": "Conociéndonos", "yue": "了解中"},
     "썸타는 중": {"en": "Growing closer", "ja": "距離が縮まる", "hi": "नज़दीकियाँ बढ़ रही हैं", "es": "Acercándonos", "yue": "曖昧中"},
     "여자친구": {"en": "Girlfriend", "ja": "恋人", "hi": "गर्लफ्रेंड", "es": "Novia", "yue": "女朋友"},
+    "남자친구": {"en": "Boyfriend", "ja": "恋人", "hi": "बॉयफ्रेंड", "es": "Novio", "yue": "男朋友"},
+    "연인": {"en": "Sweetheart", "ja": "恋人", "hi": "हमसफ़र", "es": "Pareja", "yue": "情人"},
     "특전": {"en": "Bonus", "ja": "特典", "hi": "बोनस", "es": "Especial", "yue": "特典"},
     "자유 통화": {"en": "Free call", "ja": "フリー通話", "hi": "फ़्री कॉल", "es": "Llamada libre", "yue": "自由通話"},
 }
@@ -21,10 +24,12 @@ _STAGE_LABELS = {
 def stage_label(label: str | None, stage_no: int, locale: str) -> str:
     if locale == DEFAULT_CONTENT_LOCALE:
         return label or f"{stage_no}단계"
-    return _STAGE_LABELS.get(label or "", {}).get(locale) or {
+    numbered = {
         "en": f"Stage {stage_no}", "ja": f"ステージ{stage_no}",
         "hi": f"चरण {stage_no}", "es": f"Etapa {stage_no}", "yue": f"第{stage_no}階段",
-    }[locale]
+    }
+    # 표에 없는 언어는 영어 번호로 — 새 언어를 열어도 KeyError 로 응답이 깨지지 않게.
+    return _STAGE_LABELS.get(label or "", {}).get(locale) or numbered.get(locale, numbered["en"])
 
 
 @lru_cache(maxsize=1)
