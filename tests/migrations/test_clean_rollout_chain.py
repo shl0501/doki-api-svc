@@ -458,7 +458,10 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     # TNK 콘솔 리워드 테스트를 통과시키는 데이터 리비전이 head 를 이어 받는다.
     tnk_test_user = _migration("187_offerwall_tnk_test_user.py")
     assert tnk_test_user["down_revision"] == partner_copy["revision"]
-    assert _heads() == [tnk_test_user["revision"]]
+    # 177 로 끈 새 홈·순위·새 쇼츠·바로 재생 스위치를 다시 켜는 데이터 리비전이 head 를 이어 받는다.
+    switches_on = _migration("188_redesign_switches_on.py")
+    assert switches_on["down_revision"] == tnk_test_user["revision"]
+    assert _heads() == [switches_on["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 
