@@ -365,6 +365,21 @@ def _positive_int(raw: str | None) -> int | None:
     return int(value)
 
 
+def _reward_credits(raw: str | None) -> int | None:
+    """보상 포인트를 크레딧(정수)으로. 소수는 내리되 0 보다 크면 최소 1. 글자·빈 값·0 이하는 None.
+
+    TNK 는 전환비율(3.5 처럼 소수 가능)을 곱한 포인트를 보낸다. 소수를 거절하면 TNK 가 24시간
+    다시 보내다 포기하고 유저는 아무것도 못 받는다.
+    """
+    try:
+        value = Decimal((raw or "").strip())
+    except InvalidOperation:
+        return None
+    if not value.is_finite() or value <= 0:
+        return None
+    return max(1, int(value))
+
+
 async def _duplicate(db: AsyncSession, provider: str, txn: str) -> OfferwallReward | None:
     return await db.scalar(
         select(OfferwallReward).where(
@@ -402,7 +417,7 @@ async def grant_postback(
     status = await db.scalar(select(Member.status).where(Member.id == member_id))
     if status is None or status == "guest" or not provider.opens_for(member_id):
         raise OfferwallUserUnknown()
-    reward = _positive_int(params.get(provider.reward_param))
+    reward = _reward_credits(params.get(provider.reward_param))
     if reward is None or reward < 1 or reward > provider.max_reward:
         raise OfferwallRewardOutOfRange()
 

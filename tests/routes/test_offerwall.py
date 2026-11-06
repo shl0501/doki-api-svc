@@ -215,7 +215,7 @@ async def test_ip_allowlist(client, db, monkeypatch):
     assert (await client.get(PATH, params=_signed())).status_code == 200
 
 
-@pytest.mark.parametrize("reward", ["0", "-5", "1001", "1.5", "abc"])
+@pytest.mark.parametrize("reward", ["0", "-5", "1001", "abc"])
 async def test_reward_out_of_range_is_400(client, db, monkeypatch, reward):
     await _member(db)
     await _enable(db, monkeypatch)
@@ -235,6 +235,15 @@ async def test_max_reward_is_inclusive(client, db, monkeypatch):
     await _member(db)
     await _enable(db, monkeypatch)
     assert (await client.get(PATH, params=_signed(reward="1000"))).status_code == 200
+
+
+@pytest.mark.parametrize(("reward", "credits"), [("3.5", 3), ("0.35", 1), ("7.0", 7)])
+async def test_fractional_reward_rounds_down_to_at_least_one(client, db, monkeypatch, reward, credits):
+    # TNK 전환비율이 소수(3.5)라 포인트도 소수로 올 수 있다. 거절하면 유저가 아무것도 못 받는다.
+    await _member(db)
+    await _enable(db, monkeypatch)
+    assert (await client.get(PATH, params=_signed(reward=reward))).status_code == 200
+    assert (await db.scalar(select(OfferwallReward))).credits == credits
 
 
 @pytest.mark.parametrize("user_id", ["999", "abc", "0"])
