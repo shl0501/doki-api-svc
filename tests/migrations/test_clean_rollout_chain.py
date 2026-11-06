@@ -467,7 +467,10 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     # 홈 배너 나라 칸과 나라별 월 구독 배너가 head 를 이어 받는다.
     subscription_banner = _migration("190_subscription_banner.py")
     assert subscription_banner["down_revision"] == server_driven["revision"]
-    assert _heads() == [subscription_banner["revision"]]
+    # 홈 칩 이름에 광둥어를 넣는 데이터 리비전이 head 를 이어 받는다.
+    category_yue = _migration("191_category_labels_yue.py")
+    assert category_yue["down_revision"] == subscription_banner["revision"]
+    assert _heads() == [category_yue["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 
