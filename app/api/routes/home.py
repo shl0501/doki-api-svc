@@ -8,18 +8,20 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.content_locale import resolve_content_locale
 from app.api.deps import get_optional_member_id
+from app.config import Settings, get_settings
 from app.db.session import get_db
 from app.models.character.character import Character
 from app.models.home.home_banner import HomeBanner
 from app.models.member.content_locale import ContentLocale
 from app.services import app_settings
+from app.services.payment.region import viewer_country
 from app.services.character.character_list import listed_filter
 from app.services.character.profile_fields import localized_profile_fields
 from app.services.character.profile_photo import profile_photo_urls
@@ -58,11 +60,15 @@ def _live(now: datetime):
 
 @router.get("/home/banners", response_model=HomeBannerListResponse)
 async def home_banners(
+    request: Request,
     locale: ContentLocale | None = None,
     db: AsyncSession = Depends(get_db),
     member_id: int | None = Depends(get_optional_member_id),
+    settings: Settings = Depends(get_settings),
 ):
     content_locale = await resolve_content_locale(db, locale, member_id)
+    # 나라별 배너(`countries`). 접속 국가는 결제와 같은 CloudFront 헤더로 본다(모르면 KR).
+    country = viewer_country(request, settings)
     rows = await db.scalars(
         select(HomeBanner)
         .where(*_live(datetime.now(timezone.utc)))
@@ -70,6 +76,8 @@ async def home_banners(
     )
     items = []
     for row in rows:
+        if not row.shown_in(country):
+            continue
         text = row.text_for(content_locale)
         if text is None:
             continue

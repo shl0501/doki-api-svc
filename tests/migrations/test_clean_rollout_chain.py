@@ -464,7 +464,10 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     # 앱에 박혀 있던 언어 목록·호감도 규칙을 서버 설정으로 옮긴다(2026-11-03 작성, 189 로 번호를 옮겨 머지).
     server_driven = _migration("189_app_locales_affinity_copy.py")
     assert server_driven["down_revision"] == switches_on["revision"]
-    assert _heads() == [server_driven["revision"]]
+    # 홈 배너 나라 칸과 나라별 월 구독 배너가 head 를 이어 받는다.
+    subscription_banner = _migration("190_subscription_banner.py")
+    assert subscription_banner["down_revision"] == server_driven["revision"]
+    assert _heads() == [subscription_banner["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

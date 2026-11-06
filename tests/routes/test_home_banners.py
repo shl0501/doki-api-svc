@@ -67,6 +67,23 @@ async def test_banner_text_falls_back_to_korean(client, db):
     assert [b["title"] for b in await _banners(client, "ja")] == ["한국어", "한국어만"]
 
 
+async def test_country_banners_show_only_in_their_country(client, db):
+    # 나라별 배너(190): 한국 행, 그 밖의 나라 행(한국을 뺀다), 나라 제한 없는 행.
+    db.add(_banner(1, "한국", countries=["KR"], link_type="subscription", link_value=None))
+    db.add(_banner(2, "그 밖", excluded_countries=["KR"], link_type="subscription", link_value=None))
+    db.add(_banner(3, "어디서나"))
+    await db.flush()
+
+    async def titles(country):
+        rows = (await client.get("/api/v1/home/banners?locale=ko", headers={"CloudFront-Viewer-Country": country})).json()
+        return [b["title"] for b in rows["banners"]]
+
+    assert await titles("KR") == ["한국", "어디서나"]
+    assert await titles("jp") == ["그 밖", "어디서나"]
+    first = (await client.get("/api/v1/home/banners?locale=ko", headers={"CloudFront-Viewer-Country": "KR"})).json()
+    assert first["banners"][0]["link"] == {"type": "subscription", "value": None}
+
+
 async def test_admin_creates_and_retires_banner_without_release(client, db):
     r = await client.post(
         "/api/v1/admin/content/banners",

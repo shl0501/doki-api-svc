@@ -449,6 +449,8 @@ class BannerAdminItem(BaseModel):
     image_url: str | None
     link_type: str
     link_value: str | None
+    countries: list[str] | None = None
+    excluded_countries: list[str] | None = None
     sort_order: int
     is_active: bool
     starts_at: datetime | None
@@ -463,6 +465,10 @@ class BannerAdminWrite(BaseModel):
     image_url: str | None = None
     link_type: str | None = Field(default=None, max_length=30)
     link_value: str | None = None
+    #: 보여 줄 나라(ISO alpha-2). 비우면 모든 나라.
+    countries: list[str] | None = None
+    #: 빼는 나라. 비우면 빼지 않는다.
+    excluded_countries: list[str] | None = None
     sort_order: int | None = None
     is_active: bool | None = None
     starts_at: datetime | None = None
@@ -472,7 +478,7 @@ class BannerAdminWrite(BaseModel):
 def _banner_item(b: HomeBanner) -> BannerAdminItem:
     return BannerAdminItem(
         id=b.id, texts=b.texts or {}, image_url=b.image_url, link_type=b.link_type,
-        link_value=b.link_value, sort_order=b.sort_order, is_active=b.is_active,
+        link_value=b.link_value, countries=b.countries, excluded_countries=b.excluded_countries, sort_order=b.sort_order, is_active=b.is_active,
         starts_at=b.starts_at, ends_at=b.ends_at,
     )
 
