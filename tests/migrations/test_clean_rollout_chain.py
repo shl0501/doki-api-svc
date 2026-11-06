@@ -470,7 +470,10 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     # 홈 칩 이름에 광둥어를 넣는 데이터 리비전이 head 를 이어 받는다.
     category_yue = _migration("191_category_labels_yue.py")
     assert category_yue["down_revision"] == subscription_banner["revision"]
-    assert _heads() == [category_yue["revision"]]
+    # 앱 문구 중 광둥어가 빠진 12개를 채우는 데이터 리비전이 head 를 이어 받는다.
+    ui_copy_gaps = _migration("192_ui_copy_yue_gaps.py")
+    assert ui_copy_gaps["down_revision"] == category_yue["revision"]
+    assert _heads() == [ui_copy_gaps["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 
