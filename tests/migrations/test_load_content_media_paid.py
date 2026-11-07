@@ -13,7 +13,7 @@ def test_paid_entries_become_products_and_free_ones_stay_free(migration_db, monk
     with psycopg.connect(migration_db) as c:
         for cid, name in ((6, "한소민"), (8, "서지안")):
             c.execute(f"INSERT INTO character(id,name,character_uid) VALUES ({cid},'{name}',gen_random_uuid())")
-    monkeypatch.setattr(s3, "put_bytes", lambda *, key, content, content_type: key)  # 업로드는 이 테스트 밖이다
+    monkeypatch.setattr(s3, "put_bytes", lambda _client, *, key, content, content_type: key)  # 업로드는 이 테스트 밖이다
     for _ in range(2):
         assert job.main([]) == 0
 
@@ -52,7 +52,7 @@ def test_entry_loaded_before_the_key_change_is_not_uploaded_or_inserted_again(mi
                   "(900,'original',%s,%s,1),(900,'thumb',%s,%s,1)",
                   (old["original_ref"], old["original_ref"], old["thumb_ref"], old["thumb_ref"]))
     uploaded: list[str] = []
-    monkeypatch.setattr(s3, "put_bytes", lambda *, key, content, content_type: uploaded.append(key))
+    monkeypatch.setattr(s3, "put_bytes", lambda _client, *, key, content, content_type: uploaded.append(key))
 
     assert job.main([]) == 0
 

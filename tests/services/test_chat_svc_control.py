@@ -4,6 +4,7 @@ import pytest
 
 from app.services.character import chat_svc_control as control
 from app.services.character.chat_svc_lifecycle import LifecycleTransportError
+from tests.chat_clients import make_chat
 
 
 def snapshot():
@@ -17,6 +18,7 @@ def snapshot():
 @pytest.mark.asyncio
 @pytest.mark.parametrize("invalid", [None, "ownerId", "runId", "characterUid", "chapterUid", "messages", "usedTurns"])
 async def test_control_read_is_bounded_and_identity_checked(monkeypatch, invalid):
+    chat = make_chat()
     body = snapshot()
     if invalid:
         body[invalid] = True if invalid == "usedTurns" else "wrong"
@@ -24,11 +26,11 @@ async def test_control_read_is_bounded_and_identity_checked(monkeypatch, invalid
     monkeypatch.setattr(control, "_request", request)
     if invalid:
         with pytest.raises(LifecycleTransportError):
-            await control.read_control(1, "run", character_uid="character", chapter_uid="chapter")
+            await control.read_control(chat, 1, "run", character_uid="character", chapter_uid="chapter")
     else:
-        result = await control.read_control(1, "run", character_uid="character", chapter_uid="chapter")
+        result = await control.read_control(chat, 1, "run", character_uid="character", chapter_uid="chapter")
         assert result.admits_generation
-    request.assert_awaited_once_with("/internal/v2/runs/run/control", member_id=1, method="GET", max_bytes=16 * 1024)
+    request.assert_awaited_once_with(chat, "/internal/v2/runs/run/control", member_id=1, method="GET", max_bytes=16 * 1024)
 
 
 @pytest.mark.parametrize("changes", [{"admissionClosed": True}, {"status": "RESOLVING"}, {"turnLimit": 999}])

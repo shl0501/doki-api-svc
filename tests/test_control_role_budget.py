@@ -6,6 +6,7 @@ from pydantic import ValidationError
 
 from app.config import Settings
 from app.services.conversation.finalization_worker import FinalizationWorker
+from tests.chat_clients import make_chat
 
 
 def test_role_default_and_validation():
@@ -42,8 +43,8 @@ async def test_http_replicas_add_observers_but_zero_control_pollers(monkeypatch,
     monkeypatch.setattr(run_event_consumer, 'consume_event_acks', loop('receipt_ack'), raising=False)
     monkeypatch.setattr(finalization_lifecycle, 'consume_completion_acks', loop('completion_ack'), raising=False)
     monkeypatch.setattr(event_driven_recovery, 'consume_recovery', loop('recovery'))
-    workers = [FinalizationWorker(SimpleNamespace(kw={"bind": object()}), control_enabled=False) for _ in range(http_replicas)]
-    workers.append(FinalizationWorker(SimpleNamespace(kw={"bind": object()}), control_enabled=True, observers_enabled=False))
+    workers = [FinalizationWorker(SimpleNamespace(kw={"bind": object()}), make_chat(), control_enabled=False) for _ in range(http_replicas)]
+    workers.append(FinalizationWorker(SimpleNamespace(kw={"bind": object()}), make_chat(), control_enabled=True, observers_enabled=False))
     for worker in workers:
         worker.start()
     await asyncio.sleep(0)
@@ -71,7 +72,7 @@ async def test_http_observer_sees_external_commit_without_control_work(db_sessio
     async def forbidden(*args, **kwargs):
         raise AssertionError('HTTP role must never claim durable work')
     monkeypatch.setattr(module, 'run_one_due', forbidden)
-    worker = FinalizationWorker(db_session_factory, poll_seconds=0.005, control_enabled=False)
+    worker = FinalizationWorker(db_session_factory, make_chat(), poll_seconds=0.005, control_enabled=False)
     worker.start()
     try:
         async with worker.observe(identity.run_id) as observation:
@@ -88,10 +89,10 @@ async def test_http_observer_sees_external_commit_without_control_work(db_sessio
         await worker.stop()
 
 
-@pytest.mark.parametrize('role,client_count', [('http', 2), ('control', 1), ('combined', 2)])
-def test_lifespan_role_wiring_and_control_routes(monkeypatch, role, client_count):
+@pytest.mark.parametrize('role', ['http', 'control', 'combined'])
+def test_lifespan_role_wiring_and_control_routes(monkeypatch, role):
     from fastapi.testclient import TestClient
-    from tests.test_chat_stream_lifespan import _install_lifecycle_doubles, RecordingClient
+    from tests.test_chat_stream_lifespan import _install_lifecycle_doubles
     import app.main as main
     events, constructed = [], []
     settings = _install_lifecycle_doubles(monkeypatch, events)
@@ -110,17 +111,19 @@ def test_lifespan_role_wiring_and_control_routes(monkeypatch, role, client_count
     monkeypatch.setattr(main, 'FinalizationWorker', Worker)
     app = main.create_app()
     with TestClient(app):
-        assert len(RecordingClient.instances) == client_count
+        clients = app.state.clients
         assert constructed[0]['control_enabled'] == (role != 'http')
         assert constructed[0]['observers_enabled'] == (role != 'control')
         paths = set(app.openapi()["paths"])
         assert '/health' in paths
         if role == 'control':
             assert paths <= {'/health', '/health3', '/docs', '/docs/oauth2-redirect', '/redoc', '/openapi.json'}
-            assert not hasattr(app.state, 'chat_stream_upstream')
+            # 대화 스트림을 받지 않는 역할은 SSE 풀을 열지 않는다.
+            assert clients.chat_stream is None
         else:
-            assert hasattr(app.state, 'chat_stream_upstream')
-    assert all(client.closed for client in RecordingClient.instances)
+            assert clients.chat_stream is not None
+    assert clients.chat.lookup._client.is_closed
+    assert events.index('worker.stop') < events.index('clients.close')
     assert events.index('worker.stop') < events.index('engine.dispose')
 
 

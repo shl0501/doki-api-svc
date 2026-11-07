@@ -38,14 +38,12 @@ def retry_after(value):
 
 
 class FCMSender:
-    def __init__(self, settings):
-        self.settings = settings
-        self._client = None
-        self._auth_lock = asyncio.Lock()
+    """`fcm` 은 진입점이 만든 발송 자격·연결이다(ADR-0035 X3). 키가 없으면 None."""
 
-    async def aclose(self):
-        if self._client is not None:
-            await self._client.aclose()
+    def __init__(self, settings, fcm: push_send.FcmClient | None):
+        self.settings = settings
+        self._fcm = fcm
+        self._auth_lock = asyncio.Lock()
 
     async def send(self, *, token, title, body, data, expires_at, quiet=False):
         """회차 푸시. `quiet` 면 이 기기의 기기 알람이 울리므로 소리 없이(passive) 보낸다."""
@@ -136,8 +134,8 @@ class FCMSender:
         return await self._deliver(expires_at, build)
 
     async def _deliver(self, expires_at, build):
-        credentials = push_send._credentials()
-        if credentials is None:
+        fcm = self._fcm
+        if fcm is None:
             return DeliveryResult(code="FCM_NOT_CONFIGURED")
         remaining = (expires_at - datetime.now(timezone.utc)).total_seconds()
         if remaining <= 0:
@@ -146,21 +144,16 @@ class FCMSender:
         budget = min(remaining, self.settings.morning_call_lease_seconds / 2)
         try:
             async with asyncio.timeout(budget):
-                creds, project_id = credentials
                 async with self._auth_lock:
-                    access_token = await push_send._access_token(creds)
+                    access_token = await push_send._access_token(fcm.credentials)
                 remaining = int(
                     (expires_at - datetime.now(timezone.utc)).total_seconds()
                 )
                 if remaining <= 0:
                     return DeliveryResult(retryable=False, code="EXPIRED")
                 payload = build(remaining)
-                if self._client is None:
-                    self._client = httpx.AsyncClient(
-                        timeout=self.settings.fcm_timeout_seconds
-                    )
-                response = await self._client.post(
-                    push_send.FCM_ENDPOINT.format(project_id=project_id),
+                response = await fcm.http.post(
+                    fcm.url,
                     headers={"Authorization": f"Bearer {access_token}"},
                     json=payload,
                 )

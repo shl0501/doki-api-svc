@@ -11,6 +11,7 @@ from app.services.character.chat_svc_lifecycle import Completion
 from app.services.conversation import finalization as f, finalization_lifecycle as lifecycle
 from tests.test_call_lifecycle_commands import prepared, completion_for, digest, NOW
 from tests.test_run_event_application import signed
+from tests.chat_clients import make_chat
 
 pytestmark = pytest.mark.asyncio
 
@@ -95,7 +96,7 @@ async def test_bundled_state_is_applied_but_cursor_gap_still_defers_locally(db, 
     monkeypatch.setattr(lifecycle.transport, 'release_references', unexpected_release)
     assert await lifecycle.receive_completion(db, event=event, now=NOW)
     await db.commit()
-    assert not await lifecycle._process_completion(db_session_factory, event)
+    assert not await lifecycle._process_completion(make_chat(), db_session_factory, event)
     db.expire_all()
     row = await db.get(Run, identity.run_id)
     control = await db.get(Control, identity.run_id)
@@ -115,7 +116,7 @@ async def test_received_legacy_result_applies_once_and_compacts_inbox(db, db_ses
     monkeypatch.setattr(worker, 'now', lambda: NOW)
     assert await lifecycle.receive_completion(db, event=event, now=NOW)
     await db.commit()
-    assert await lifecycle._process_completion(db_session_factory, event)
+    assert await lifecycle._process_completion(make_chat(), db_session_factory, event)
     db.expire_all()
     row = await db.get(Run, identity.run_id)
     assert row.lifecycle_completion_payload is None
@@ -161,7 +162,7 @@ async def test_terminal_bundle_finishes_without_separate_state_delivery(db, db_s
     event = with_state(Completion.model_validate(data))
     monkeypatch.setattr(worker, 'now', lambda: NOW)
     monkeypatch.setattr(get_settings(), 'chat_event_driven_recovery_enabled', canonical)
-    assert await lifecycle._process_completion(db_session_factory, event)
+    assert await lifecycle._process_completion(make_chat(), db_session_factory, event)
     db.expire_all()
     row = await db.get(Run, identity.run_id)
     receipt = await db.get(Receipt, event.runState['eventId'])
@@ -182,7 +183,7 @@ async def test_conflicting_terminal_receipt_cannot_settle(db, db_session_factory
         assessed_through_turn=0, cutoff_turn=0, applied_through_turn=0, content_ref='release-1'))
     await db.commit()
     monkeypatch.setattr(worker, 'now', lambda: NOW)
-    assert not await lifecycle._process_completion(db_session_factory, event)
+    assert not await lifecycle._process_completion(make_chat(), db_session_factory, event)
     db.expire_all()
     row = await db.get(Run, identity.run_id)
     assert row.lifecycle_applied_at is None and row.lifecycle_completion_payload is not None

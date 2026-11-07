@@ -5,6 +5,7 @@ import pytest
 
 from app.services.character import chat_svc
 from app.services.chat_stream import retrieval
+from tests.chat_clients import make_chat
 
 
 def test_unlimited_wait_mode_accepts_none():
@@ -40,7 +41,7 @@ async def test_independent_history_sweeps_share_limit_and_leave_finalization_res
     active = 0
     maximum = 0
 
-    async def source(member, run, client):
+    async def source(chat, member, run, client):
         nonlocal active, maximum
         active += 1
         maximum = max(maximum, active)
@@ -54,14 +55,14 @@ async def test_independent_history_sweeps_share_limit_and_leave_finalization_res
     monkeypatch.setattr(chat_svc, "generation_result", source)
     def turn(i):
         return SimpleNamespace(id=str(i), member_id=1, chat_svc_run_id=str(i), client_message_id=str(i))
-    tasks = [asyncio.create_task(retrieval._read_many([turn(i)], cache={})) for i in range(6)]
+    tasks = [asyncio.create_task(retrieval._read_many(make_chat(), [turn(i)], cache={})) for i in range(6)]
     try:
         await asyncio.wait_for(entered.get(), 1)
         await asyncio.wait_for(entered.get(), 1)
         await asyncio.sleep(0.02)
         assert entered.empty(), "independent requests exceeded shared history capacity"
         with capacity_scope("finalization"):
-            final = asyncio.create_task(retrieval._read_many([turn("final")], cache={}))
+            final = asyncio.create_task(retrieval._read_many(make_chat(), [turn("final")], cache={}))
         tasks.append(final)
         assert await asyncio.wait_for(entered.get(), 1) == "final"
         assert maximum == 3

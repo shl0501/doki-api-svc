@@ -41,6 +41,7 @@ from app.services.chat_stream.ledger import (
     InvalidLedgerTransition,
 )
 from app.services.chat_stream.types import GenerationExecutionMode, StreamTurnStatus
+from tests.chat_clients import same_chat
 
 _HTTPX_ASYNC_CLIENT = httpx.AsyncClient
 
@@ -771,11 +772,9 @@ CHAPTER_UID = UUID("21111111-1111-4111-8111-111111111111")
 
 
 def _install_chat_client(monkeypatch, handler):
-    """가짜 chat-svc 전송을 꽂는다 — 주입 지점은 `set_transport`의 모듈 전역이다.
+    """가짜 chat-svc 전송 위의 `ChatSvcClients` 를 돌려준다 — 테스트가 진입점처럼 넘긴다.
 
-    monkeypatch 가 teardown 에 `_transport` 를 원래 값으로 되돌리므로 명시적
-    해제가 필요 없다. MockTransport 는 소켓을 열지 않아 client 를 닫지 않아도
-    자원이 새지 않는다.
+    MockTransport 는 소켓을 열지 않아 client 를 닫지 않아도 자원이 새지 않는다.
     """
     from app.config import Settings
     from app.services.character.chat_svc_http import ChatSvcRest
@@ -788,7 +787,7 @@ def _install_chat_client(monkeypatch, handler):
         chat_svc_base_url="http://chat-svc.test",
         chat_svc_internal_token="internal-secret",
     )
-    monkeypatch.setattr(chat_svc, "_transport", ChatSvcRest(client, settings))
+    return same_chat(ChatSvcRest(client, settings))
 
 
 @pytest.mark.parametrize(
@@ -824,7 +823,7 @@ async def test_ensure_run_uses_uid_paths_stage_uid_and_trusted_user_header(
             )
         return httpx.Response(201, json={"runId": "run-uid"})
 
-    _install_chat_client(monkeypatch, handler)
+    chat = _install_chat_client(monkeypatch, handler)
     monkeypatch.setattr(
         chat_svc,
         "get_settings",
@@ -845,7 +844,7 @@ async def test_ensure_run_uses_uid_paths_stage_uid_and_trusted_user_header(
         lambda *args: _async_value(chat_svc._NextStage(str(CHAPTER_UID), None)),
     )
 
-    run_id = await chat_svc.ensure_run(7, 91, CHARACTER_UID)
+    run_id = await chat_svc.ensure_run(chat, 7, 91, CHARACTER_UID)
 
     assert run_id == "run-uid"
     assert [request.url.path for request in requests] == [
@@ -913,7 +912,7 @@ async def test_uid_failures_do_not_retry_with_slug_or_ledger_id(
             raise httpx.ReadTimeout("session timed out", request=request)
         return httpx.Response(status_code)
 
-    _install_chat_client(monkeypatch, handler)
+    chat = _install_chat_client(monkeypatch, handler)
     monkeypatch.setattr(chat_svc, "_voice_id_for", lambda *a, **k: _async_value(None))
     monkeypatch.setattr(
         chat_svc,
@@ -927,7 +926,7 @@ async def test_uid_failures_do_not_retry_with_slug_or_ledger_id(
     )
 
     with pytest.raises(RunOpenRejected) as error:
-        await chat_svc.ensure_run(7, 91, CHARACTER_UID)
+        await chat_svc.ensure_run(chat, 7, 91, CHARACTER_UID)
     assert error.value.reason is reason
     assert error.value.upstream_status == status_code
     assert all(str(CHARACTER_UID) in path for path in paths)
@@ -958,10 +957,10 @@ async def test_journey_and_active_run_use_character_uid_without_slug_fallback(mo
             },
         )
 
-    _install_chat_client(monkeypatch, handler)
+    chat = _install_chat_client(monkeypatch, handler)
 
     # journey 는 이제 "열린 run 이 있나"만 묻는다 — 단계는 우리가 소유한다(ADR-0017).
-    assert await chat_svc.active_run(7, CHARACTER_UID) == "run-active"
+    assert await chat_svc.active_run(chat, 7, CHARACTER_UID) == "run-active"
     assert [request.url.path for request in requests] == [
         f"/v1/me/characters/{CHARACTER_UID}/journey",
     ]

@@ -27,6 +27,8 @@ from pathlib import Path
 
 from sqlalchemy import select
 
+from app.clients import build_s3_client
+from app.config import get_settings
 from app.db.session import AsyncSessionLocal
 from app.models.media.file_store import FileStore
 from app.models.gallery.gallery_media import GalleryMedia
@@ -68,6 +70,8 @@ def build_still(src: str, dst: Path, *, is_video: bool, width: int) -> bool:
 
 
 async def main(apply: bool) -> None:
+    # 진입점이 외부 클라이언트를 만든다(ADR-0035 X3).
+    s3_client = build_s3_client(get_settings())
     async with AsyncSessionLocal() as db:
         rows = list(
             await db.execute(
@@ -130,7 +134,7 @@ async def main(apply: bool) -> None:
                     src = cache.get(fs.key)
                     if src is None:
                         src = tmpdir / f"src_{fs.id}"
-                        src.write_bytes(s3.get_bytes(fs.key))
+                        src.write_bytes(s3.get_bytes(s3_client, fs.key))
                         cache[fs.key] = src
                     source = str(src)
                 if not build_still(source, dst, is_video=is_video, width=width):
@@ -140,7 +144,7 @@ async def main(apply: bool) -> None:
                 if fs.key not in assets:
                     assets[fs.key] = placement.variant_asset(fs.key)
                 key = assets[fs.key].key(variant, "jpg")
-                s3.put_bytes(key=key, content=content, content_type="image/jpeg")
+                s3.put_bytes(s3_client, key=key, content=content, content_type="image/jpeg")
             except Exception as exc:  # noqa: BLE001 — 한 장 실패가 전체를 멈추면 안 된다
                 print(f"  실패 {fs.key[:52]} [{variant}] — {type(exc).__name__}")
                 skipped += 1

@@ -2,6 +2,7 @@
 """Immutable, bounded wire facts; never contain dialogue or request bodies."""
 from __future__ import annotations
 
+from app.services.character.chat_svc_http import ChatSvcClients
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 import hashlib
@@ -150,20 +151,20 @@ class ClaimedRunEvent:
                     schemaVersion=1, digest=data['digest'])
 
 
-async def _request(path, body, *, max_bytes=limits.MAX_RESPONSE_BYTES):
+async def _request(chat: ChatSvcClients, path, body, *, max_bytes=limits.MAX_RESPONSE_BYTES):
     # Share the existing bounded authenticated REST transport and reserved
     # finalization HTTP capacity; no additional HTTP connection pool.
     from app.services.character.chat_svc_lifecycle import _request as request, LifecycleTransportError
     try:
-        return await request(path, body, max_bytes=max_bytes)
+        return await request(chat, path, body, max_bytes=max_bytes)
     except LifecycleTransportError as exc:
         raise RunEventTransportError('run event transport unavailable') from exc
 
 
-async def claim_events(*, limit=limits.MAX_BATCH_ITEMS):
+async def claim_events(chat: ChatSvcClients, *, limit=limits.MAX_BATCH_ITEMS):
     if type(limit) is not int or not 1 <= limit <= limits.MAX_BATCH_ITEMS:
         raise ValueError('claim limit must be 1..20')
-    body = await _request('/internal/run-events:claim', {'limit': limit})
+    body = await _request(chat, '/internal/run-events:claim', {'limit': limit})
     try:
         if set(body) != {'events'} or not isinstance(body['events'], list) or len(body['events']) > limit:
             raise ValueError('invalid claim envelope')
@@ -181,14 +182,14 @@ async def claim_events(*, limit=limits.MAX_BATCH_ITEMS):
         raise RunEventTransportError('invalid run event claim') from exc
 
 
-async def ack_event(reference):
-    body = await _request('/internal/run-events:ack', reference)
+async def ack_event(chat: ChatSvcClients, reference):
+    body = await _request(chat, '/internal/run-events:ack', reference)
     if set(body) != {'acknowledged'} or type(body['acknowledged']) is not bool:
         raise RunEventTransportError('invalid run event acknowledgement')
     return body['acknowledged']
 
 
-async def ack_events(references):
+async def ack_events(chat: ChatSvcClients, references):
     """ACK a bounded batch, returning only ids proven for the submitted leases."""
     if not references:
         return ()
@@ -197,7 +198,7 @@ async def ack_events(references):
     expected = {reference['eventId'] for reference in references}
     if len(expected) != len(references):
         raise ValueError('duplicate event acknowledgement')
-    body = await _request('/internal/run-events:ackBatch', {'acks': list(references)})
+    body = await _request(chat, '/internal/run-events:ackBatch', {'acks': list(references)})
     if not isinstance(body, dict) or set(body) != {'acknowledged'}:
         raise RunEventTransportError('invalid run event acknowledgement')
     acknowledged = body['acknowledged']
@@ -208,10 +209,10 @@ async def ack_events(references):
     return tuple(acknowledged)
 
 
-async def release_event(reference, *, retry_after_seconds):
+async def release_event(chat: ChatSvcClients, reference, *, retry_after_seconds):
     if type(retry_after_seconds) is not int or not 1 <= retry_after_seconds <= 60:
         raise ValueError('release retry must be 1..60 seconds')
-    body = await _request('/internal/run-events:release', {
+    body = await _request(chat, '/internal/run-events:release', {
         **reference, 'retryAfterSeconds': retry_after_seconds,
     })
     if set(body) != {'released'} or type(body['released']) is not bool:
@@ -247,7 +248,7 @@ def validate_manifest(manifest, event):
         raise ValueError('generation manifest operation conflicts')
 
 
-async def resolve_events(events):
+async def resolve_events(chat: ChatSvcClients, events):
     if not 1 <= len(events) <= limits.MAX_BATCH_ITEMS:
         raise ValueError('resolve batch must contain 1..20 events')
     data = [event.to_wire() for event in events]
@@ -259,7 +260,7 @@ async def resolve_events(events):
         raise ValueError('duplicate manifest reference')
     if len(canonical_json(body).encode('utf-8')) > limits.MAX_ITEM_BYTES:
         raise RunEventTransportError('resolve request exceeds byte bound')
-    response = await _request('/internal/run-events:resolve', body, max_bytes=64 * 1024)
+    response = await _request(chat, '/internal/run-events:resolve', body, max_bytes=64 * 1024)
     try:
         if (not isinstance(response, dict) or set(response) != {'manifests'}
             or not isinstance(response['manifests'], list) or len(response['manifests']) != len(events)):

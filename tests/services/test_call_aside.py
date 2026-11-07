@@ -18,7 +18,11 @@ from app.services.conversation.call_aside import (
     verified_asides,
     with_asides,
 )
+from app.services.character.chat_svc_http import ChatSvcClients
 from tests.app_settings_seed import set_app_setting
+
+#: fixture 가 넣는 가짜 chat-svc 묶음. `_react` 가 진입점처럼 넘긴다.
+_CHAT: ChatSvcClients | None = None
 
 HEART = {"v": 1, "camera": "on", "items": [{"key": "hand.finger_heart", "ago_s": 0.5}]}
 SMILE = {"v": 1, "camera": "on", "items": [{"key": "face.smile", "ago_s": 0.0, "for_s": 3.0}]}
@@ -37,16 +41,26 @@ class _Response:
 def chat(monkeypatch):
     state = SimpleNamespace(turn_limit=10, calls=[], status=200, dialogue="어? 하트예요?")
 
-    async def liveness(member_id, run_id):
+    async def liveness(chat, member_id, run_id):
         return SimpleNamespace(state="usable", turn_limit=state.turn_limit)
 
     class Rest:
         async def post(self, path, *, member_id, json, timeout=None, extra_headers=None):
+            # 시한은 aside 클라이언트의 것이다 — 호출 자리는 시한을 넘기지 않는다.
+            assert timeout is None
             state.calls.append((path, json))
             return _Response(state.status, {"dialogue": state.dialogue})
 
+    class Unused:
+        async def post(self, *args, **kwargs):
+            raise AssertionError("aside 는 aside 클라이언트로만 보낸다")
+
     monkeypatch.setattr(call_aside.chat_svc, "run_liveness", liveness)
-    monkeypatch.setattr(call_aside.chat_svc, "_rest", lambda: Rest())
+    monkeypatch.setattr(
+        __import__(__name__, fromlist=["_CHAT"]),
+        "_CHAT",
+        ChatSvcClients(lookup=Unused(), turn=Unused(), aside=Rest(), recovery=Unused()),
+    )
     return state
 
 
@@ -70,7 +84,7 @@ async def _call(db, *, call_id: int = 7) -> VideoChatting:
 
 
 async def _react(db, observation=HEART, *, call_id: int = 7):
-    return await react(db, member_id=42, call_id=call_id, observation=observation, tts_client_id="tts-1")
+    return await react(_CHAT, db, member_id=42, call_id=call_id, observation=observation, tts_client_id="tts-1")
 
 
 async def _rewind(db, call_id: int = 7, seconds: int = 31) -> None:

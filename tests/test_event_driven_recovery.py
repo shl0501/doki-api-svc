@@ -8,14 +8,15 @@ from app.models import ChatStreamTurn, ChattingHistory
 from app.services.character.chat_svc_events import RunEventV1
 from app.services.conversation import event_driven_recovery as recovery
 from tests.test_run_event_application import maker, seed_event
+from tests.chat_clients import make_chat
 
 
 async def test_due_recovery_applies_accepted_terminal_without_feed_or_point_get(maker, monkeypatch):
     turn_id, payload = await seed_event(maker)
     remote = AsyncMock(return_value=[(RunEventV1.parse(payload), None)])
     monkeypatch.setattr(recovery.transport, 'recover_generations', remote)
-    assert await recovery.recover_due_turns(maker, limit=1) == 1
-    assert await recovery.recover_due_turns(maker, limit=1) == 0
+    assert await recovery.recover_due_turns(make_chat(), maker, limit=1) == 1
+    assert await recovery.recover_due_turns(make_chat(), maker, limit=1) == 0
     assert remote.await_count == 1
     async with maker() as db:
         turn = await db.get(ChatStreamTurn, turn_id)
@@ -28,8 +29,8 @@ async def test_pending_backoff_and_permanent_quarantine_do_not_spin(maker, monke
     turn_id, _ = await seed_event(maker)
     remote = AsyncMock(return_value=[(None, error)])
     monkeypatch.setattr(recovery.transport, 'recover_generations', remote)
-    assert await recovery.recover_due_turns(maker) == 1
-    assert await recovery.recover_due_turns(maker) == 0
+    assert await recovery.recover_due_turns(make_chat(), maker) == 1
+    assert await recovery.recover_due_turns(make_chat(), maker) == 0
     async with maker() as db:
         turn = await db.get(ChatStreamTurn, turn_id)
         assert turn.status == 'streaming'
@@ -42,21 +43,22 @@ async def test_recovery_claim_cancellation_retains_finite_lease(maker, monkeypat
     turn_id, _ = await seed_event(maker)
     monkeypatch.setattr(recovery.transport, 'recover_generations', AsyncMock(side_effect=asyncio.CancelledError))
     with pytest.raises(asyncio.CancelledError):
-        await recovery.recover_due_turns(maker)
+        await recovery.recover_due_turns(make_chat(), maker)
     async with maker() as db:
         turn = await db.get(ChatStreamTurn, turn_id)
         assert turn.reconcile_claim_token is not None and turn.reconcile_lease_until is not None
-    assert await recovery.recover_due_turns(maker) == 0
+    assert await recovery.recover_due_turns(make_chat(), maker) == 0
 
 
 async def test_missing_legacy_receipt_uses_one_bounded_compatibility_lookup(maker, monkeypatch):
+    chat = make_chat()
     from app.services.chat_stream import retrieval
     turn_id, _ = await seed_event(maker)
     monkeypatch.setattr(recovery.transport, 'recover_generations', AsyncMock(return_value=[(None, 'GENERATION_RECEIPT_UNAVAILABLE')]))
     fallback = AsyncMock()
     monkeypatch.setattr(retrieval, 'refresh_for_dispatch', fallback)
-    await recovery.recover_due_turns(maker)
-    fallback.assert_awaited_once_with(maker, turn_id=turn_id)
+    await recovery.recover_due_turns(chat, maker)
+    fallback.assert_awaited_once_with(chat, maker, turn_id=turn_id)
 
 
 async def test_batch_limit_and_claim_restart_do_not_duplicate_live_work(maker, monkeypatch):
@@ -125,7 +127,7 @@ async def test_history_read_does_not_run_reconciliation(maker, monkeypatch):
     monkeypatch.setattr(service, 'reconcile_turns', reconcile)
     async with maker() as db:
         turn = await db.get(ChatStreamTurn, turn_id)
-        assert await service.list_messages(db, member_id=turn.member_id, character_id=turn.character_id) == ([], None)
+        assert await service.list_messages(make_chat(), db, member_id=turn.member_id, character_id=turn.character_id) == ([], None)
     reconcile.assert_not_awaited()
 
 
@@ -145,7 +147,7 @@ async def test_live_projection_finishes_old_normal_check_without_any_remote_read
     monkeypatch.setattr(worker, 'get_settings', lambda: settings)
     remote = AsyncMock(side_effect=AssertionError('normal projected check performed GET'))
     monkeypatch.setattr(worker, '_read_run', remote)
-    assert await worker.process_claim(maker, claim) == AttemptOutcome.NOT_EXHAUSTED
+    assert await worker.process_claim(make_chat(), maker, claim) == AttemptOutcome.NOT_EXHAUSTED
     remote.assert_not_awaited()
 
 
@@ -181,7 +183,7 @@ async def test_missing_projection_uses_scalar_control_without_sweeping_turns(mak
     monkeypatch.setattr(chat_svc_control, 'read_control', AsyncMock(return_value=control))
     monkeypatch.setattr(lifecycle.transport, 'read_status', AsyncMock(side_effect=AssertionError('old status read')))
     monkeypatch.setattr(worker, '_completed_turns_available', AsyncMock(side_effect=AssertionError('normal generation sweep')))
-    assert await worker.process_claim(maker, claim) == AttemptOutcome.NOT_EXHAUSTED
+    assert await worker.process_claim(make_chat(), maker, claim) == AttemptOutcome.NOT_EXHAUSTED
 
 
 async def test_schedule_retains_one_due_intent_and_does_not_extend_live_lease(maker):
@@ -226,7 +228,7 @@ async def test_closed_canonical_state_and_fresh_404_retire_unaccepted_request(ma
         await db.commit()
     remote = AsyncMock(return_value=(404, None))
     monkeypatch.setattr(chat_svc, 'generation_result', remote)
-    assert await recovery.recover_due_turns(maker) == 1
+    assert await recovery.recover_due_turns(make_chat(), maker) == 1
     remote.assert_awaited_once()
     async with maker() as db:
         turn = await db.get(ChatStreamTurn, turn_id)

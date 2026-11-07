@@ -10,9 +10,10 @@ import pytest
 
 from app.config import Settings
 from app.services.character import clip_picker
+from app.clients import open_clients
 from app.services.character_chat.llm.client import (
     SystemOneChoiceClient,
-    build_clip_pick_llm_client,
+    clip_pick_llm_config,
 )
 
 CANDIDATES = [
@@ -23,27 +24,30 @@ CANDIDATES = [
 ]
 
 
-def test_opencode_provider_builds_choice_client():
-    client = build_clip_pick_llm_client(
-        Settings(clip_pick_llm_provider="opencode", clip_pick_llm_model="jev-1.13",
-                 opencode_api_key="oc-test")
-    )
-    assert isinstance(client, SystemOneChoiceClient)
-    assert client.model == "jev-1.13"
-    assert client._url == "https://opencode.ai/zen/v1/systemone"
+def _jev_settings(**values):
+    return Settings(clip_pick_llm_provider="opencode", clip_pick_llm_model="jev-1.13", **values)
 
 
-def test_choice_client_keeps_idle_connection_between_turns():
+def test_opencode_provider_is_the_choice_api():
+    config = clip_pick_llm_config(_jev_settings(opencode_api_key="oc-test"))
+    assert config is not None and config.choice_api
+    assert config.model == "jev-1.13"
+    assert config.base_url == "https://opencode.ai/zen/v1"
+
+
+async def test_entry_point_builds_choice_client_that_keeps_idle_connection():
     """통화 턴 사이(10~30초)에 TLS 를 다시 맺지 않게 쉬는 연결을 60초 쥔다."""
-    client = build_clip_pick_llm_client(
-        Settings(clip_pick_llm_provider="opencode", clip_pick_llm_model="jev-1.13",
-                 opencode_api_key="oc-test")
-    )
-    assert client._http._transport._pool._keepalive_expiry == 60.0
+    async with open_clients(_jev_settings(opencode_api_key="oc-test"), chat_stream=False) as clients:
+        client = clients.clip_pick_llm
+        assert isinstance(client, SystemOneChoiceClient)
+        assert client.model == "jev-1.13"
+        assert client._url == "https://opencode.ai/zen/v1/systemone"
+        assert client._http.headers["authorization"] == "Bearer oc-test"
+        assert client._http._transport._pool._keepalive_expiry == 60.0
 
 
 def test_opencode_without_key_falls_back_to_none():
-    assert build_clip_pick_llm_client(Settings(clip_pick_llm_provider="opencode")) is None
+    assert clip_pick_llm_config(Settings(clip_pick_llm_provider="opencode")) is None
 
 
 def test_choice_question_reuses_the_text_prompt():
@@ -95,7 +99,7 @@ class _FakeChoice(SystemOneChoiceClient):
 def fake_client(monkeypatch):
     def install(probabilities):
         fake = _FakeChoice(probabilities)
-        monkeypatch.setattr(clip_picker, "_client", lambda: fake)
+        install.current = fake
         return fake
     return install
 
@@ -106,7 +110,7 @@ CONTEXT = "유저: 오늘 시험 붙었어!\n캐릭터가 방금 한 말: 와 �
 async def test_pick_clip_uses_top_probability(fake_client):
     fake = fake_client({"joy_good": 0.8, "rapport_good": 0.15, "none": 0.05})
     chosen = await clip_picker.pick_clip(
-        CANDIDATES, role="followup", context=CONTEXT, rng=random.Random(0), allow_none=True
+        CANDIDATES, client=fake_client.current, role="followup", context=CONTEXT, rng=random.Random(0), allow_none=True
     )
     assert chosen["clip_key"] == "joy_good"
     state, _, criteria = fake.calls[0]
@@ -117,7 +121,7 @@ async def test_pick_clip_uses_top_probability(fake_client):
 async def test_pick_clip_none_on_top(fake_client):
     fake_client({"none": 0.7, "rapport_good": 0.2})
     chosen = await clip_picker.pick_clip(
-        CANDIDATES, role="followup", context=CONTEXT, rng=random.Random(0), allow_none=True
+        CANDIDATES, client=fake_client.current, role="followup", context=CONTEXT, rng=random.Random(0), allow_none=True
     )
     assert chosen is None
 
@@ -125,7 +129,7 @@ async def test_pick_clip_none_on_top(fake_client):
 async def test_pick_clip_skips_recent_when_alternative_exists(fake_client):
     fake_client({"joy_good": 0.7, "rapport_good": 0.2})
     chosen = await clip_picker.pick_clip(
-        CANDIDATES, role="followup", context=CONTEXT, rng=random.Random(0),
+        CANDIDATES, client=fake_client.current, role="followup", context=CONTEXT, rng=random.Random(0),
         allow_none=True, recent=["joy_good"],
     )
     assert chosen["clip_key"] == "rapport_good"
@@ -139,7 +143,7 @@ async def test_pick_clip_failure_uses_rule_fallback(fake_client, monkeypatch):
 
     monkeypatch.setattr(fake, "choose", boom)
     chosen = await clip_picker.pick_clip(
-        CANDIDATES, role="followup", context=CONTEXT, rng=random.Random(0), allow_none=True
+        CANDIDATES, client=fake_client.current, role="followup", context=CONTEXT, rng=random.Random(0), allow_none=True
     )
     # "축하" → 기쁨 규칙
     assert chosen["clip_key"] == "joy_good"
@@ -149,7 +153,7 @@ async def test_pick_clip_records_trace_for_dev_debug(fake_client):
     clip_picker.last_trace.set(None)
     fake_client({"joy_good": 0.8, "rapport_good": 0.15})
     await clip_picker.pick_clip(
-        CANDIDATES, role="followup", context=CONTEXT, rng=random.Random(0), allow_none=True
+        CANDIDATES, client=fake_client.current, role="followup", context=CONTEXT, rng=random.Random(0), allow_none=True
     )
     trace = clip_picker.last_trace.get()
     assert trace["protocol"] == "systemone"

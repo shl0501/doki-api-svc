@@ -24,7 +24,6 @@ import asyncio
 import hmac
 import json
 import logging
-from functools import lru_cache
 
 from fastapi import APIRouter, Depends, Query, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -35,7 +34,8 @@ from app.services.payment.unprocessed_callback import (
     SOURCE_GOOGLE_RTDN,
     run_callback,
 )
-from app.api.deps import get_required_member_id
+from app.api.deps import get_clients, get_required_member_id
+from app.clients import ExternalClients
 from app.api.schemas.payment_iap import (
     AppleIapRequest,
     AppleIapStatusResponse,
@@ -66,7 +66,6 @@ from app.services.payment.iap.purchase import (
 from app.services.payment.iap.google import (
     GooglePlayClient,
     parse_rtdn,
-    token_source_for,
     voided_purchase,
 )
 from app.services.payment.iap.grant import google_token_key
@@ -76,40 +75,18 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/payments/iap", tags=["payments-iap"])
 
 
-@lru_cache(maxsize=4)
-def _apple_verifier(bundle_id: str, environment: str, app_apple_id: str) -> AppleVerifier:
-    return AppleVerifier(
-        bundle_id=bundle_id,
-        environment=environment,
-        app_apple_id=int(app_apple_id) if app_apple_id.isdigit() else None,
-    )
-
-
-def get_apple_verifier() -> AppleVerifier:
-    settings = get_settings()
-    if not settings.apple_iap_ready:
+def get_apple_verifier(clients: ExternalClients = Depends(get_clients)) -> AppleVerifier:
+    """진입점이 만든 검증기(ADR-0035 X3). 설정이 없으면 None 이라 여기서 끊는다."""
+    if clients.apple_verifier is None:
         raise IapNotConfigured("애플 인앱결제가 설정되지 않았습니다.")
-    return _apple_verifier(
-        settings.apple_iap_bundle_id.strip(),
-        settings.apple_iap_environment,
-        settings.apple_iap_app_apple_id.strip(),
-    )
+    return clients.apple_verifier
 
 
-def get_google_play_client() -> GooglePlayClient:
-    settings = get_settings()
-    if not settings.google_play_ready:
+def get_google_play_client(clients: ExternalClients = Depends(get_clients)) -> GooglePlayClient:
+    """진입점이 만든 클라이언트(ADR-0035 X3). 설정이 없거나 서비스 계정이 틀리면 None 이다."""
+    if clients.google_play is None:
         raise IapNotConfigured("구글 인앱결제가 설정되지 않았습니다.")
-    try:
-        source = token_source_for(settings.google_play_service_account_json)
-    except IapNotConfigured as exc:
-        logger.error("google play service account is invalid: %s", exc.message)
-        raise
-    # 결제 건수가 적어 요청마다 연결을 연다. 포트원 풀은 빌리지 않는다(결제사와 묶이지 않게).
-    return GooglePlayClient(
-        package_name=settings.google_play_package_name.strip(),
-        token_source=source,
-    )
+    return clients.google_play
 
 
 async def require_iap_member(
@@ -256,6 +233,7 @@ async def apple_notifications(
 async def google_rtdn(
     request: Request,
     db: AsyncSession = Depends(get_db),
+    clients: ExternalClients = Depends(get_clients),
 ):
     """Play RTDN 의 Pub/Sub push. 구독 URL 에 `?token=<GOOGLE_RTDN_TOKEN>` 을 붙여 등록한다.
 
@@ -285,7 +263,7 @@ async def google_rtdn(
     )
     outcome = await run_callback(
         db,
-        lambda: _apply_rtdn(db, notification),
+        lambda: _apply_rtdn(db, notification, clients),
         source=SOURCE_GOOGLE_RTDN,
         external_id=message_id,
         event_type=event_type,
@@ -306,7 +284,7 @@ def _read_rtdn(raw: bytes) -> tuple[dict, str, dict] | None:
     return envelope, package_name, notification
 
 
-async def _apply_rtdn(db: AsyncSession, notification: dict) -> str:
+async def _apply_rtdn(db: AsyncSession, notification: dict, clients: ExternalClients) -> str:
     """RTDN 한 건을 반영하고 무슨 일을 했는지 한 단어로 낸다."""
     subscription = notification.get("subscriptionNotification")
     voided_data = notification.get("voidedPurchaseNotification")
@@ -316,7 +294,7 @@ async def _apply_rtdn(db: AsyncSession, notification: dict) -> str:
         from app.services.payment.iap.subscriptions import sync_subscription
 
         await sync_subscription(
-            db, get_google_play_client(), purchase_token=subscription["purchaseToken"]
+            db, get_google_play_client(clients), purchase_token=subscription["purchaseToken"]
         )
         return "subscription-synced"
     if isinstance(voided_data, dict) and voided_data.get("productType") == 1:
@@ -333,7 +311,7 @@ async def _apply_rtdn(db: AsyncSession, notification: dict) -> str:
                     order_id=voided_data["orderId"],
                 )
             await sync_subscription(
-                db, get_google_play_client(), purchase_token=voided_data["purchaseToken"]
+                db, get_google_play_client(clients), purchase_token=voided_data["purchaseToken"]
             )
         return "subscription-voided"
 

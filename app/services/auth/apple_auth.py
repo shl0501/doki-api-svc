@@ -1,4 +1,3 @@
-from functools import lru_cache
 from typing import Any, Dict
 
 import jwt
@@ -8,13 +7,7 @@ from app.config import get_settings
 from app.services.auth.auth_logging import jwt_payload_preview, logger
 from app.services.auth.errors import AUTH_FAILED_MESSAGE, AuthFailed
 
-APPLE_JWKS_URL = "https://appleid.apple.com/auth/keys"
 APPLE_ISSUER = "https://appleid.apple.com"
-
-
-@lru_cache
-def _get_jwks_client() -> PyJWKClient:
-    return PyJWKClient(APPLE_JWKS_URL, cache_keys=True)
 
 
 def _raise_auth_failed() -> None:
@@ -28,7 +21,8 @@ def _auth_failed_detail(reason: str) -> None:
     raise AuthFailed(detail)
 
 
-async def verify_apple_id_token(id_token: str) -> Dict[str, Any]:
+async def verify_apple_id_token(id_token: str, jwks: PyJWKClient) -> Dict[str, Any]:
+    """`jwks` 는 진입점이 만든 애플 키 클라이언트다(ADR-0035 X3, `app/clients.py`)."""
     settings = get_settings()
     preview = jwt_payload_preview(id_token)
     logger.info(
@@ -38,7 +32,7 @@ async def verify_apple_id_token(id_token: str) -> Dict[str, Any]:
     )
 
     try:
-        signing_key = _get_jwks_client().get_signing_key_from_jwt(id_token)
+        signing_key = jwks.get_signing_key_from_jwt(id_token)
         claims = jwt.decode(
             id_token,
             signing_key.key,

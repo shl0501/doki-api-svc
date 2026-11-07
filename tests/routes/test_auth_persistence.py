@@ -5,7 +5,7 @@ from app.models.member.member import Member
 
 @pytest.fixture
 def fake_google(monkeypatch):
-    async def _verify(_token):
+    async def _verify(_token, _client):
         return {"sub": "google-sub-1", "email": "u@ex.com", "name": "유저"}
     monkeypatch.setattr("app.api.routes.auth.verify_google_id_token", _verify)
 

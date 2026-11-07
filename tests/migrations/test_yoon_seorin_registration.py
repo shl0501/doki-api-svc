@@ -63,7 +63,7 @@ def test_profile_photo_and_registration_are_repeatable(migration_db, monkeypatch
     assert len(card["tmi_items"]) == 11
 
     uploads = []
-    monkeypatch.setattr(s3, "put_bytes", lambda **kw: uploads.append(kw))
+    monkeypatch.setattr(s3, "put_bytes", lambda _client, **kw: uploads.append(kw))
     for _ in range(2):
         assert load_character_media.main([]) == 0
     # 대표 사진 1장 + 단계 사진 3장 + 1·2·3단계 미리보기 영상 3편 + 성공·실패 영상 6편(영상은 각 original·standard).

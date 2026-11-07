@@ -1,5 +1,6 @@
 """Bounded scalar admission recovery; never a dialogue or settlement read."""
 
+from app.services.character.chat_svc_http import ChatSvcClients
 from typing import Annotated, Literal
 from urllib.parse import quote
 
@@ -56,8 +57,9 @@ class RunControl(StrictBody):
         )
 
 
-async def read_control(member_id, run_id, *, character_uid, chapter_uid):
+async def read_control(chat: ChatSvcClients, member_id, run_id, *, character_uid, chapter_uid):
     body = await _request(
+        chat,
         f"/internal/v2/runs/{quote(run_id, safe='')}/control",
         member_id=member_id, method="GET", max_bytes=limits.MAX_ITEM_BYTES,
     )

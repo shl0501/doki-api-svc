@@ -10,7 +10,8 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_optional_member_id
+from app.api.deps import get_clients, get_optional_member_id
+from app.clients import ExternalClients
 from app.config import Settings, get_settings
 from app.db.session import get_db
 from app.models.system.preregistration import Preregistration
@@ -65,6 +66,7 @@ async def create_preregistration(
     db: AsyncSession = Depends(get_db),
     member_id: int | None = Depends(get_optional_member_id),
     settings: Settings = Depends(get_settings),
+    clients: ExternalClients = Depends(get_clients),
 ) -> PreregistrationResponse:
     if not await app_settings.get(db, app_settings.PREREGISTER_OFFER_ENABLED):
         raise PreregistrationClosed()
@@ -119,6 +121,7 @@ async def create_preregistration(
         background.add_task(
             notify_preregistration,
             settings.preregister_notify_webhook_url,
+            http=clients.preregistration_http,
             registration_id=registration_id,
             contact=contact,
             marketing_agreed=marketing_agreed,

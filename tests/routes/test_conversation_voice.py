@@ -25,6 +25,7 @@ from app.models.chatting.chatting_room import ChattingRoom
 from app.models.member.member import Member
 from app.models.member.member_character import MemberCharacter
 from app.services.conversation_voice.voice_assets import VoiceDeliveryClient
+from tests.chat_clients import make_voice, stub_clients
 
 MEMBER_ID = 42
 OTHER_MEMBER_ID = 43
@@ -141,9 +142,7 @@ def _voice_app(monkeypatch, factory, responder, *, settings: Settings | None = N
     app.dependency_overrides[get_stream_member_id] = lambda: MEMBER_ID
     monkeypatch.setattr(conversation_voice, "AsyncSessionLocal", factory)
     client = httpx.AsyncClient(transport=httpx.MockTransport(handle))
-    app.state.voice_delivery_client = VoiceDeliveryClient(
-        client, settings or _settings()
-    )
+    app.state.clients = stub_clients(voice=VoiceDeliveryClient(client, settings or _settings()))
     return app, client, calls
 
 
@@ -350,7 +349,7 @@ async def test_without_credentials_the_route_is_unauthorized(monkeypatch, maker)
     await _seed(maker)
     monkeypatch.setattr(conversation_voice, "AsyncSessionLocal", maker)
     app = create_app()
-    app.state.voice_delivery_client = VoiceDeliveryClient(None, _settings())
+    app.state.clients = stub_clients(voice=make_voice(settings=_settings()))
 
     response = await _request(app, BASE)
 

@@ -2,6 +2,7 @@ from app.models import ChatStreamTurn
 from app.services.character.chat_svc_events import RunEventV1
 from app.services.conversation.run_event_application import apply_run_event
 from tests.test_run_event_application import maker, seed_event, signed
+from tests.chat_clients import make_chat
 
 
 async def test_exact_marker_backfill_is_bounded_restartable_and_idempotent(maker):
@@ -57,7 +58,9 @@ async def test_legacy_marker_recovery_uses_exact_batch_and_preserves_history(mak
         await db.commit()
         old_ids = list(await db.scalars(select(ChattingHistory.id).order_by(ChattingHistory.id)))
     calls = []
-    async def batch(refs, *, member_id, timeout):
+    async def batch(chat, refs, *, member_id, timeout=None, rest=None):
+        # 기동 복구의 batchGet 은 복구 시한의 클라이언트로 보낸다(ADR-0035 X3).
+        assert timeout is None and rest is chat.recovery
         calls.append(refs)
         ref = refs[0]
         body = dict(runId=ref.run_id, clientMessageId=ref.client_message_id,
@@ -72,9 +75,9 @@ async def test_legacy_marker_recovery_uses_exact_batch_and_preserves_history(mak
     wakes = []
     monkeypatch.setattr(worker, '_worker_for', lambda factory:
         SimpleNamespace(wake_completions=lambda: wakes.append(factory)) if factory is maker else None)
-    assert await recovery.recover_legacy_markers(maker, limit=1) == 1
+    assert await recovery.recover_legacy_markers(make_chat(), maker, limit=1) == 1
     assert wakes == [maker]
-    assert await recovery.recover_legacy_markers(maker, limit=1) == 0
+    assert await recovery.recover_legacy_markers(make_chat(), maker, limit=1) == 0
     assert len(calls) == 1
     async with maker() as db:
         assert (await db.get(ChatStreamTurn, turn_id)).committed_turn_no == 1

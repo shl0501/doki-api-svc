@@ -15,8 +15,6 @@ import httpx
 
 logger = logging.getLogger(__name__)
 
-TIMEOUT_SECONDS = 5.0
-
 
 def mask_contact(contact: str) -> str:
     """앞 두 글자만 남긴다. 이메일은 @ 앞뒤를 따로 가린다."""
@@ -61,6 +59,7 @@ def _payload(url: str, message: str) -> dict[str, str]:
 async def notify_preregistration(
     url: str,
     *,
+    http: httpx.AsyncClient,
     registration_id: int,
     contact: str,
     marketing_agreed: bool,
@@ -77,8 +76,8 @@ async def notify_preregistration(
         total=total,
     )
     try:
-        async with httpx.AsyncClient(timeout=TIMEOUT_SECONDS) as client:
-            response = await client.post(target, json=_payload(target, message))
+        # http 는 진입점이 시한을 실어 만든다(ADR-0035 X3).
+        response = await http.post(target, json=_payload(target, message))
         if response.status_code >= 400:
             # 주소에 토큰이 들어 있다. 로그에는 상태만 남긴다.
             logger.warning("preregistration notify failed: status=%s", response.status_code)

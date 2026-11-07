@@ -12,6 +12,7 @@ from app.services.common import worker_timing as timing
 from app.services.conversation import finalization as f
 from app.services.conversation.run_event_consumer import consume_once, flush_event_acks
 from tests.test_run_event_application import maker, seed_event
+from tests.chat_clients import make_chat
 
 
 async def test_receive_loop_never_flushes_ack_requests(maker, monkeypatch):
@@ -25,14 +26,14 @@ async def test_receive_loop_never_flushes_ack_requests(maker, monkeypatch):
         phases.append('ack')
         raise asyncio.CancelledError
 
-    async def claim(*, limit):
+    async def claim(chat, *, limit):
         phases.append('receive')
         raise asyncio.CancelledError
 
     monkeypatch.setattr(consumer, 'flush_event_acks', forbidden_ack)
     monkeypatch.setattr(transport, 'claim_events', claim)
     with pytest.raises(asyncio.CancelledError):
-        await consumer.consume_events(maker, poll_seconds=.01)
+        await consumer.consume_events(make_chat(), maker, poll_seconds=.01)
     assert phases == ['receive']
 
 
@@ -46,11 +47,11 @@ async def applied_claims(maker, monkeypatch):
     )]
     references = [claim.acknowledgement() for claim in claims]
 
-    async def receive(*, limit):
+    async def receive(chat, *, limit):
         return list(claims)
 
     monkeypatch.setattr(transport, 'claim_events', receive)
-    assert await consume_once(maker) == 2
+    assert await consume_once(make_chat(), maker) == 2
     return references
 
 
@@ -63,7 +64,7 @@ async def test_batch_ack_commits_only_proven_refs_in_one_transaction(maker, monk
     event.listen(engine, 'checkin', lambda *args: checkouts.pop())
     requests = []
 
-    async def request(path, body):
+    async def request(chat, path, body):
         assert not checkouts, 'ACK network request holds a DB connection'
         assert path == '/internal/run-events:ackBatch'
         assert body == {'acks': references}
@@ -75,7 +76,7 @@ async def test_batch_ack_commits_only_proven_refs_in_one_transaction(maker, monk
         return {'acknowledged': [references[0]['eventId']]}
 
     monkeypatch.setattr(transport, '_request', request)
-    assert await flush_event_acks(maker) == 1
+    assert await flush_event_acks(make_chat(), maker) == 1
     assert len(requests) == len(commits) == 1
     async with maker() as db:
         confirmed = await db.get(ChatRunEventReceipt, references[0]['eventId'])
@@ -91,7 +92,7 @@ async def test_batch_ack_commit_failure_keeps_entire_batch_retryable(maker, monk
 
     references = await applied_claims(maker, monkeypatch)
 
-    async def request(path, body):
+    async def request(chat, path, body):
         assert path == '/internal/run-events:ackBatch'
         return {'acknowledged': [reference['eventId'] for reference in references]}
 
@@ -102,12 +103,12 @@ async def test_batch_ack_commit_failure_keeps_entire_batch_retryable(maker, monk
     with monkeypatch.context() as patch:
         patch.setattr(AsyncSession, 'commit', failed_commit)
         with pytest.raises(RuntimeError, match='injected ACK commit failure'):
-            await flush_event_acks(maker)
+            await flush_event_acks(make_chat(), maker)
     async with maker() as db:
         rows = list(await db.scalars(select(ChatRunEventReceipt)))
         assert len(rows) == 2
         assert all(row.ack_pending and row.payload is not None for row in rows)
-    assert await flush_event_acks(maker) == 2
+    assert await flush_event_acks(make_chat(), maker) == 2
 
 
 async def test_blocked_ack_worker_allows_receive_and_drains_on_cancel(maker, monkeypatch):
@@ -125,12 +126,12 @@ async def test_blocked_ack_worker_allows_receive_and_drains_on_cancel(maker, mon
     entered, applied = asyncio.Event(), asyncio.Event()
     monkeypatch.setattr(get_settings(), 'chat_run_events_enabled', False)
 
-    async def request(path, body):
+    async def request(chat, path, body):
         assert path == '/internal/run-events:ackBatch'
         entered.set()
         await asyncio.Event().wait()
 
-    async def receive(*, limit):
+    async def receive(chat, *, limit):
         async with maker() as db:
             if await db.get(ChatRunEventReceipt, 'state:3') is not None:
                 applied.set()
@@ -139,11 +140,11 @@ async def test_blocked_ack_worker_allows_receive_and_drains_on_cancel(maker, mon
 
     monkeypatch.setattr(transport, '_request', request)
     monkeypatch.setattr(transport, 'claim_events', receive)
-    ack_task = asyncio.create_task(consumer.consume_event_acks(maker, poll_seconds=.01))
+    ack_task = asyncio.create_task(consumer.consume_event_acks(make_chat(), maker, poll_seconds=.01))
     receive_task = None
     try:
         await asyncio.wait_for(entered.wait(), 1)
-        receive_task = asyncio.create_task(consumer.consume_events(maker, poll_seconds=.01))
+        receive_task = asyncio.create_task(consumer.consume_events(make_chat(), maker, poll_seconds=.01))
         await asyncio.wait_for(applied.wait(), 1)
         assert not ack_task.done()
     finally:
@@ -162,27 +163,27 @@ async def test_commit_then_lost_ack_retries_only_ack_and_compacts_payload(maker,
     _, payload = await seed_event(maker)
     claim = transport.ClaimedRunEvent(transport.RunEventV1.parse(payload), str(uuid4()),
                                      datetime.now(UTC) + timedelta(seconds=120))
-    async def claims(*, limit):
+    async def claims(chat, *, limit):
         return [claim]
     monkeypatch.setattr(transport, 'claim_events', claims)
-    assert await consume_once(maker, limit=1) == 1
+    assert await consume_once(make_chat(), maker, limit=1) == 1
     acknowledgements = []
-    async def lost(references):
+    async def lost(chat, references):
         acknowledgements.extend(references)
         raise transport.RunEventTransportError('ack response lost')
     monkeypatch.setattr(transport, 'ack_events', lost)
-    assert await flush_event_acks(maker) == 0
+    assert await flush_event_acks(make_chat(), maker) == 0
     async with maker() as db:
         row = await db.get(ChatRunEventReceipt, payload['eventId'])
         assert row.ack_pending
         assert row.applied_at
         row.next_due = datetime(1970, 1, 1, tzinfo=UTC)
         await db.commit()
-    async def acknowledged(references):
+    async def acknowledged(chat, references):
         acknowledgements.extend(references)
         return tuple(reference['eventId'] for reference in references)
     monkeypatch.setattr(transport, 'ack_events', acknowledged)
-    assert await flush_event_acks(maker) == 1
+    assert await flush_event_acks(make_chat(), maker) == 1
     assert acknowledgements[0] == acknowledgements[1]
     async with maker() as db:
         row = await db.get(ChatRunEventReceipt, payload['eventId'])
@@ -195,13 +196,13 @@ async def test_reclaim_changes_token_without_repeating_effect(maker, monkeypatch
     _, payload = await seed_event(maker)
     deadline = datetime.now(UTC) + timedelta(seconds=120)
     claims = [transport.ClaimedRunEvent(transport.RunEventV1.parse(payload), str(uuid4()), deadline)]
-    async def claim_events(*, limit):
+    async def claim_events(chat, *, limit):
         return list(claims)
     monkeypatch.setattr(transport, 'claim_events', claim_events)
-    await consume_once(maker, limit=1)
+    await consume_once(make_chat(), maker, limit=1)
     newer = transport.ClaimedRunEvent(claims[0].event, str(uuid4()), deadline + timedelta(seconds=120))
     claims[:] = [newer]
-    await consume_once(maker, limit=1)
+    await consume_once(make_chat(), maker, limit=1)
     async with maker() as db:
         row = await db.get(ChatRunEventReceipt, payload['eventId'])
         assert row.claim_token == newer.claim_token
@@ -213,17 +214,17 @@ async def test_old_ack_response_cannot_clear_newer_claim(maker, monkeypatch):
     first = transport.ClaimedRunEvent(transport.RunEventV1.parse(payload), str(uuid4()),
                                      datetime.now(UTC) + timedelta(seconds=120))
     active = [first]
-    async def claim_events(*, limit):
+    async def claim_events(chat, *, limit):
         return list(active)
     monkeypatch.setattr(transport, 'claim_events', claim_events)
-    await consume_once(maker, limit=1)
+    await consume_once(make_chat(), maker, limit=1)
     newer = transport.ClaimedRunEvent(first.event, str(uuid4()), first.claim_deadline + timedelta(seconds=120))
-    async def old_ack(references):
+    async def old_ack(chat, references):
         active[:] = [newer]
-        await consume_once(maker, limit=1)
+        await consume_once(chat, maker, limit=1)
         return tuple(reference['eventId'] for reference in references)
     monkeypatch.setattr(transport, 'ack_events', old_ack)
-    assert await flush_event_acks(maker) == 0
+    assert await flush_event_acks(make_chat(), maker) == 0
     async with maker() as db:
         row = await db.get(ChatRunEventReceipt, payload['eventId'])
         assert row.ack_pending
@@ -240,10 +241,10 @@ async def test_defer_is_committed_before_remote_release(maker, monkeypatch):
     payload['committedAt'] = datetime.now(UTC).isoformat().replace('+00:00', 'Z')  # 방금 확정
     claim = transport.ClaimedRunEvent(transport.RunEventV1.parse(signed(payload)), str(uuid4()),
                                      datetime.now(UTC) + timedelta(seconds=120))
-    async def claims(*, limit):
+    async def claims(chat, *, limit):
         return [claim]
     released = []
-    async def release(reference, *, retry_after_seconds):
+    async def release(chat, reference, *, retry_after_seconds):
         async with maker() as db:
             row = await db.get(ChatRunEventReceipt, payload['eventId'])
             assert row.state == 'deferred'
@@ -256,7 +257,7 @@ async def test_defer_is_committed_before_remote_release(maker, monkeypatch):
         return True
     monkeypatch.setattr(transport, 'claim_events', claims)
     monkeypatch.setattr(transport, 'release_event', release)
-    assert await consume_once(maker, limit=1) == 0
+    assert await consume_once(make_chat(), maker, limit=1) == 0
     assert released == [claim.acknowledgement()]
 
 
@@ -269,15 +270,15 @@ async def test_a_long_deferred_receipt_backs_off_to_the_release_cap(maker, monke
     payload['committedAt'] = (datetime.now(UTC) - timedelta(hours=3)).isoformat().replace('+00:00', 'Z')
     claim = transport.ClaimedRunEvent(transport.RunEventV1.parse(signed(payload)), str(uuid4()),
                                      datetime.now(UTC) + timedelta(seconds=120))
-    async def claims(*, limit):
+    async def claims(chat, *, limit):
         return [claim]
     delays = []
-    async def release(reference, *, retry_after_seconds):
+    async def release(chat, reference, *, retry_after_seconds):
         delays.append(retry_after_seconds)
         return True
     monkeypatch.setattr(transport, 'claim_events', claims)
     monkeypatch.setattr(transport, 'release_event', release)
-    assert await consume_once(maker, limit=1) == 0
+    assert await consume_once(make_chat(), maker, limit=1) == 0
     assert delays == [timing.RECEIPT_RETRY_MAX_SECONDS]
     async with maker() as db:
         row = await db.get(ChatRunEventReceipt, payload['eventId'])

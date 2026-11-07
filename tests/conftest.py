@@ -25,11 +25,13 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.ext.compiler import compiles
 
 import app.models  # noqa: F401 — registers all models with Base
+from app.clients import open_clients
 from app.config import get_settings
 from app.db.base import Base
 from app.db.session import get_db
 from app.main import app
 from tests.app_settings_seed import seed_app_settings, set_app_setting
+from tests.chat_clients import make_chat
 
 TEST_DB_URL = "sqlite+aiosqlite:///:memory:"
 
@@ -175,9 +177,11 @@ async def client(db):
             event.remove(db.sync_session, "after_flush", _mark)
 
     app.dependency_overrides[get_db] = _override_db
-    async with AsyncClient(
+    async with open_clients(get_settings()) as clients, AsyncClient(
         transport=ASGITransport(app=app), base_url="http://localhost"
     ) as c:
+        # ASGITransport 는 lifespan 을 돌리지 않는다 — 진입점이 하던 일을 여기서 한다.
+        app.state.clients = clients
         yield c
     app.dependency_overrides.clear()
 
@@ -195,9 +199,11 @@ async def request_scoped_client(db_session_factory):
                 raise
 
     app.dependency_overrides[get_db] = _override_db
-    async with AsyncClient(
+    async with open_clients(get_settings()) as clients, AsyncClient(
         transport=ASGITransport(app=app), base_url="http://localhost"
     ) as c:
+        # ASGITransport 는 lifespan 을 돌리지 않는다 — 진입점이 하던 일을 여기서 한다.
+        app.state.clients = clients
         yield c
     app.dependency_overrides.clear()
 
@@ -272,7 +278,7 @@ async def finalization_runtime(db_session_factory, monkeypatch):
     stub_registered_run_reads(monkeypatch, db_session_factory)
 
     monkeypatch.setattr(get_settings(), "call_finalization_concurrency", 1)
-    runner = FinalizationWorker(db_session_factory, poll_seconds=0.01)
+    runner = FinalizationWorker(db_session_factory, make_chat(), poll_seconds=0.01)
     runner.start()
     try:
         yield runner

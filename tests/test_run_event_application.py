@@ -11,6 +11,7 @@ from app.models.chatting.chat_run_event_receipt import ChatRunEventReceipt
 from app.services.character.chat_svc_events import RunEventV1
 from app.services.conversation.run_event_application import apply_run_event, ApplyOutcome
 from tests.test_chat_stream_persistence import maker, _seed_turn, _bind_attempt
+from tests.chat_clients import make_chat
 
 
 def signed(payload):
@@ -214,7 +215,7 @@ async def test_dispatch_refresh_applies_committed_failure_before_retry(maker, mo
                     committedTurnNo=1, segments=[{'segmentId':'a','text':'one'},{'segmentId':'b','text':'two'}],
                     runEvent=payload)))
     monkeypatch.setattr(chat_svc, 'generation_result', result)
-    await refresh_for_dispatch(maker, turn_id=turn_id)
+    await refresh_for_dispatch(make_chat(), maker, turn_id=turn_id)
     async with maker() as db:
         turn = await db.get(ChatStreamTurn, turn_id)
         assert turn.committed_turn_no == 1

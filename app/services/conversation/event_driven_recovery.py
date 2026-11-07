@@ -1,4 +1,5 @@
 """Finite due leases recover exact accepted attempts independently of observers."""
+from app.services.character.chat_svc_http import ChatSvcClients
 import asyncio
 import logging
 from datetime import timedelta
@@ -80,7 +81,7 @@ async def _defer(session_factory, observed, code, *, quarantine=False):
         logger.warning('generation recovery quarantined', extra={'error_code': code})
 
 
-async def _legacy_recovery(session_factory, turn):
+async def _legacy_recovery(chat: ChatSvcClients, session_factory, turn):
     from app.services.chat_stream.errors import ChatStreamRejected
     from app.services.conversation.errors import CallFinalizationInProgress
     from app.services.chat_stream.retrieval import refresh_for_dispatch
@@ -94,7 +95,7 @@ async def _legacy_recovery(session_factory, turn):
         if closed:
             from app.services.chat_stream import retrieval
             from app.services.chat_stream.persistence import persist_terminal_attempt
-            code, body = (await retrieval._read_many([turn], cache={}))[turn.id]
+            code, body = (await retrieval._read_many(chat, [turn], cache={}))[turn.id]
             if code == 404:
                 if await retrieval._retire_unadmitted_closed_turn(lambda: _session(session_factory), turn):
                     wake_completion_consumers(session_factory)
@@ -120,10 +121,10 @@ async def _legacy_recovery(session_factory, turn):
         from app.services.chat_stream import retrieval
         # An open run's unacknowledged target attempt settles only by fence,
         # exactly as the reconcile sweep does; a finite read alone never can.
-        if await retrieval.fence_if_unacknowledged(lambda: _session(session_factory), turn):
+        if await retrieval.fence_if_unacknowledged(chat, lambda: _session(session_factory), turn):
             wake_completion_consumers(session_factory)
             return
-        await refresh_for_dispatch(session_factory, turn_id=turn.id)
+        await refresh_for_dispatch(chat, session_factory, turn_id=turn.id)
         wake_completion_consumers(session_factory)
     except ValueError:
         await _defer(session_factory, turn, 'LEGACY_RESULT_INVALID', quarantine=True)
@@ -143,7 +144,7 @@ def _reference(turn):
         clientMessageId=turn.client_message_id, executionMode=turn.execution_mode)
 
 
-async def recover_due_turns(session_factory, limit=timing.LOOP_BATCH_LIMIT, *, owned_only=False):
+async def recover_due_turns(chat: ChatSvcClients, session_factory, limit=timing.LOOP_BATCH_LIMIT, *, owned_only=False):
     from app.services.conversation.finalization_worker import _session
     if type(limit) is not int or not 1 <= limit <= timing.LOOP_BATCH_LIMIT:
         raise ValueError('recovery limit must be 1..20')
@@ -157,7 +158,7 @@ async def recover_due_turns(session_factory, limit=timing.LOOP_BATCH_LIMIT, *, o
         try:
             if known:
                 try:
-                    results = await transport.recover_generations([_reference(turn) for turn in known])
+                    results = await transport.recover_generations(chat, [_reference(turn) for turn in known])
                 except transport.RecoveryTransportError:
                     results = [(None, 'RECOVERY_UNAVAILABLE')] * len(known)
                 for turn, (event, error) in zip(known, results, strict=True):
@@ -175,20 +176,20 @@ async def recover_due_turns(session_factory, limit=timing.LOOP_BATCH_LIMIT, *, o
                         await _defer(session_factory, turn, 'RECEIPT_APPLY_' + outcome.value.upper(),
                             quarantine=outcome == ApplyOutcome.QUARANTINED)
                     elif error == 'GENERATION_RECEIPT_UNAVAILABLE':
-                        await _legacy_recovery(session_factory, turn)
+                        await _legacy_recovery(chat, session_factory, turn)
                     else:
                         await _defer(session_factory, turn, error or 'GENERATION_PENDING',
                             quarantine=error in {'GENERATION_NOT_FOUND', 'GENERATION_IDENTITY_CONFLICT'})
             for turn in turns:
                 if turn not in known:
-                    await _legacy_recovery(session_factory, turn)
+                    await _legacy_recovery(chat, session_factory, turn)
             return len(turns)
         finally:
             turns.clear()
             known.clear()
 
 
-async def consume_recovery(session_factory, *, poll_seconds):
+async def consume_recovery(chat: ChatSvcClients, session_factory, *, poll_seconds):
     adopt_role("background")
     from app.config import get_settings
     from app.services.conversation.run_marker_recovery import recover_legacy_markers
@@ -199,8 +200,8 @@ async def consume_recovery(session_factory, *, poll_seconds):
             # One fixed task runs both kinds in turn, so the sequence itself is
             # the bound; a permit around each kind added nothing. Each kind's
             # database stages still take the background DB permit.
-            count = await recover_due_turns(session_factory, owned_only=owned_only)
-            count += await recover_legacy_markers(session_factory, owned_only=owned_only)
+            count = await recover_due_turns(chat, session_factory, owned_only=owned_only)
+            count += await recover_legacy_markers(chat, session_factory, owned_only=owned_only)
         except asyncio.CancelledError:
             raise
         except Exception as exc:

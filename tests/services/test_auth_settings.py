@@ -73,7 +73,6 @@ def apple_claims(monkeypatch):
         seen.update(kwargs)
         return dict(claims)
 
-    monkeypatch.setattr(apple_auth, "_get_jwks_client", lambda: _Jwks())
     monkeypatch.setattr(apple_auth.jwt, "decode", decode)
     monkeypatch.setattr(apple_auth, "jwt_payload_preview", lambda token: {})
     return claims, seen
@@ -85,7 +84,7 @@ async def test_apple_accepts_any_configured_audience(monkeypatch, apple_claims):
     monkeypatch.setattr(settings, "apple_bundle_id", "com.example.app,com.example.web")
     monkeypatch.setattr(settings, "jwt_clock_skew_seconds", 45)
 
-    claims = await apple_auth.verify_apple_id_token("x" * 20)
+    claims = await apple_auth.verify_apple_id_token("x" * 20, _Jwks())
 
     assert claims["sub"] == "apple-user"
     assert seen["leeway"] == 45
@@ -95,7 +94,7 @@ async def test_apple_rejects_an_audience_outside_the_list(monkeypatch, apple_cla
     monkeypatch.setattr(get_settings(), "apple_bundle_id", "com.example.app")
 
     with pytest.raises(AuthFailed) as exc:
-        await apple_auth.verify_apple_id_token("x" * 20)
+        await apple_auth.verify_apple_id_token("x" * 20, _Jwks())
     assert exc.value.status_code == 401
 
 
@@ -105,7 +104,7 @@ async def test_apple_rejects_everything_when_no_audience_is_configured(
     monkeypatch.setattr(get_settings(), "apple_bundle_id", "")
 
     with pytest.raises(AuthFailed) as exc:
-        await apple_auth.verify_apple_id_token("x" * 20)
+        await apple_auth.verify_apple_id_token("x" * 20, _Jwks())
     assert exc.value.status_code == 401
 
 
@@ -116,13 +115,12 @@ async def test_kakao_refuses_a_redirect_uri_outside_the_allow_list(monkeypatch):
         settings, "kakao_allowed_redirect_uris", "https://app.example.com/auth/kakao"
     )
 
-    def no_network(*args, **kwargs):
-        raise AssertionError("카카오를 부르기 전에 거절해야 한다")
-
-    monkeypatch.setattr(kakao_auth.httpx, "AsyncClient", no_network)
+    class NoNetwork:
+        async def post(self, *args, **kwargs):
+            raise AssertionError("카카오를 부르기 전에 거절해야 한다")
 
     with pytest.raises(AuthFailed) as exc:
         await kakao_auth.exchange_kakao_authorization_code(
-            "code", "https://evil.example.com/steal"
+            "code", "https://evil.example.com/steal", NoNetwork()
         )
     assert exc.value.status_code == 401

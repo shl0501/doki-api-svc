@@ -27,6 +27,7 @@ from tests.test_conversation_stream_api import (
     _stream_app,
     maker,  # noqa: F401 -- shared pytest fixture
 )
+from tests.chat_clients import make_chat
 
 
 def terminal(*, ready=False, retryable=True, attempt=1, event_id=2):
@@ -81,7 +82,7 @@ class RetryUpstream:
 
 
 def source_failure(upstream, *, operation="messages", status="failed", retryable=True):
-    async def result(member_id, run_id, client_id):
+    async def result(chat, member_id, run_id, client_id):
         frame = terminal(retryable=retryable)
         turn_no = 0 if operation == "opening" else 1
         return 200, {
@@ -408,7 +409,7 @@ async def test_duplicate_retry_commands_and_delayed_receipt_keep_target_two(
     release_first_receipt = asyncio.Event()
     read_count = 0
 
-    async def source(member_id, run_id, client_id):
+    async def source(chat, member_id, run_id, client_id):
         nonlocal read_count
         read_count += 1
         number = read_count
@@ -520,10 +521,10 @@ async def test_preflight_cannot_spend_concurrent_new_failure_as_another_retry(
         turn_id = initial.headers["X-Chat-Turn-Id"]
         await persist(maker, turn_id, terminal())
 
-        async def source(member_id, run_id, client_id):
+        async def source(chat, member_id, run_id, client_id):
             # This request captured pending FAILED 1. A concurrent target 2
             # finishes before the finite response and pair-lock reload return.
-            old = await source_failure(upstream)(member_id, run_id, client_id)
+            old = await source_failure(upstream)(chat, member_id, run_id, client_id)
             await persist(maker, turn_id, terminal(attempt=2, event_id=4))
             return old
 
@@ -633,6 +634,7 @@ async def test_only_confirmed_closed_run_can_retire_exact_pending_retry(
             conversation_stream.chat_svc, "generation_result", source_failure(upstream)
         )
         result = await reconcile_turns_detailed(
+            make_chat(),
             maker, turn_ids=[turn_id], confirmed_closed=confirmed_closed
         )
         retired = confirmed_closed and barrier
@@ -681,8 +683,8 @@ async def test_closed_retry_retirement_cannot_erase_newer_accepted_claim_winner(
             (await db.get(ChatRunFinalization, "run-1")).force_finalize = True
             await db.commit()
 
-        async def source(member_id, run_id, client_id):
-            old = await source_failure(upstream)(member_id, run_id, client_id)
+        async def source(chat, member_id, run_id, client_id):
+            old = await source_failure(upstream)(chat, member_id, run_id, client_id)
             # An already-admitted target's delayed receipt wins after the
             # closure sweep took its claim and before that stale read returns.
             async with maker() as db:
@@ -699,6 +701,7 @@ async def test_closed_retry_retirement_cannot_erase_newer_accepted_claim_winner(
 
         monkeypatch.setattr(conversation_stream.chat_svc, "generation_result", source)
         result = await reconcile_turns_detailed(
+            make_chat(),
             maker, turn_ids=[turn_id], confirmed_closed=True
         )
         assert result.unfinished
@@ -741,8 +744,8 @@ async def test_historical_attempt_gap_is_not_invented_or_dispatched(
     try:
         await request(app, "messages")
 
-        async def source(member_id, run_id, client_id):
-            status, body = await source_failure(upstream)(member_id, run_id, client_id)
+        async def source(chat, member_id, run_id, client_id):
+            status, body = await source_failure(upstream)(chat, member_id, run_id, client_id)
             body["attempt"] = 2
             body["terminal"]["eventId"] = 4
             return status, body
@@ -822,7 +825,7 @@ async def test_barrier_allows_replay_after_finite_ready_refresh_of_stale_streami
             (await db.get(ChatRunFinalization, "run-1")).force_finalize = True
             await db.commit()
 
-        async def source(member_id, run_id, client_id):
+        async def source(chat, member_id, run_id, client_id):
             return 200, _finite_generation(
                 run_id=run_id, client_message_id=client_id, ready=True
             )

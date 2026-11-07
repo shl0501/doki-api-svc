@@ -27,6 +27,7 @@ from sqlalchemy.engine import URL
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.pool import NullPool
+from tests.chat_clients import current_chat, install_chat, same_chat, stub_clients
 
 ARTIFACT_ROOT = Path(__file__).resolve().parents[2]
 REPO_ROOT = (
@@ -408,8 +409,9 @@ async def dropped_client(dropped_runtime, monkeypatch):
             yield db
 
     app.dependency_overrides[get_db] = override_db
+    app.state.clients = stub_clients(google_jwks=None)
     # Only identity-provider verification is external. All auth/ORM/token work is real.
-    async def verified_token(token):
+    async def verified_token(token, _jwks):
         return {"sub": "stage-c-sub", "email": "stage-c@example.test", "name": "stage-c"}
 
     monkeypatch.setattr("app.api.routes.auth.verify_google_id_token", verified_token)
@@ -513,7 +515,7 @@ def _remote_sessions(monkeypatch, *, character_uid, stage_uid, lose_first_respon
                 "turn":{"used":0,"remaining":None},
             })
 
-    monkeypatch.setattr(chat_svc, "_rest", lambda: Remote())
+    install_chat(monkeypatch, same_chat(Remote()))
     return sent
 
 
@@ -526,7 +528,7 @@ async def test_post_drop_new_call_pins_derived_locale_and_matching_voice(dropped
     mid, cid, cuid, suid, call_id, _ = await _new_call(factory)
     sent = _remote_sessions(monkeypatch, character_uid=cuid, stage_uid=suid)
     assert await chat_svc._content_locale_for(mid) == "hi"
-    assert await chat_svc.ensure_run_for_call(mid, cid, cuid, call_id) == "stage-c-run"
+    assert await chat_svc.ensure_run_for_call(current_chat(), mid, cid, cuid, call_id) == "stage-c-run"
     assert len(sent) == 1
     assert sent[0][1]["json"] == {
         "locale":"hi", "voiceId":"33333333-3333-4333-8333-333333333333", "userDisplayName":"call-user",
@@ -554,7 +556,7 @@ async def test_post_drop_worker_recovers_fixed_request_after_account_and_voice_c
     # 세션 응답을 잃은 첫 시도는 아직 실행을 확인하지 못했다. 예전에는 None 이었고,
     # 이제는 같은 사실을 이유와 함께 던진다(LLD-C). 응답은 플래그가 꺼진 동안 기존 502 그대로다.
     with pytest.raises(RunOpenRejected) as rejected:
-        await chat_svc.ensure_run_for_call(mid, cid, cuid, call_id)
+        await chat_svc.ensure_run_for_call(current_chat(), mid, cid, cuid, call_id)
     assert rejected.value.reason is RunOpenReason.UPSTREAM_UNAVAILABLE
     assert len(sent) == 1
     original_path, original = sent[0]
@@ -573,7 +575,7 @@ async def test_post_drop_worker_recovers_fixed_request_after_account_and_voice_c
         await db.execute(text("UPDATE call_finalization_intent SET session_available_at=clock_timestamp()-interval '1 second' WHERE call_id=:id"), {"id":call_id})
         await db.commit()
     assert await chat_svc._content_locale_for(mid) == "en"
-    assert await worker.run_one_due(factory, call_id=call_id, prefer_session=True)
+    assert await worker.run_one_due(current_chat(), factory, call_id=call_id, prefer_session=True)
     assert sent == [(original_path, original), (original_path, original)]
     async with factory() as db:
         intent = await db.get(CallFinalizationIntent, call_id)

@@ -8,6 +8,7 @@
 - 국내(KR)는 그대로 포트원이다.
 """
 
+import httpx
 import pytest
 from sqlalchemy import select
 
@@ -231,7 +232,7 @@ async def test_amount_mismatch_refunds_and_does_not_grant(client, db, stub, fake
     assert payment.status == PAYMENT_CANCEL_REQUESTED
 
     worker = PaymentWorker(
-        db_session_factory, stub, get_settings(), None, paypal=paypal_module.PayPalClient(get_settings())
+        db_session_factory, stub, get_settings(), None, paypal=paypal_module.PayPalClient(get_settings(), httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(500))))
     )
     assert await worker.run_once() is True
     assert ("refund", "CAP-1", order_no) in fake_paypal.calls

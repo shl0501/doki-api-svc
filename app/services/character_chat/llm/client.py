@@ -7,11 +7,11 @@ gemini/grok/solar/openai 전부 base_url 스위칭으로 커버한다. 지금 �
 
 import logging
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from typing import Any
 
 import httpx
 import openai
-from openai import AsyncOpenAI
 
 from app.config import Settings
 from app.services.common.provider_capacity import get_provider_budget
@@ -47,32 +47,24 @@ def _to_messages(messages: list[ChatMessage]) -> list[dict[str, str]]:
 
 
 class AsyncOpenAICompatibleLLMClient:
+    """`sdk`(AsyncOpenAI)는 진입점이 키·주소·시한을 실어 만든다(ADR-0035 X3, `app/clients.py`)."""
+
     def __init__(
         self,
         *,
-        api_key: str | None,
+        sdk: Any,
         model: str,
-        base_url: str | None = None,
-        timeout_seconds: float = 60.0,
-        max_retries: int = 2,
         error_label: str = "OpenAI-compatible API",
         reasoning_effort: str | None = None,
         capacity_settings: Settings | None = None,
         provider: str | None = None,
     ) -> None:
-        if not api_key:
-            raise ValueError(f"API key is required for {error_label}.")
         self._capacity_settings = capacity_settings
         self.model = model
         self.provider = provider
         self._error_label = error_label
         self._reasoning_effort = reasoning_effort
-        self._client = AsyncOpenAI(
-            api_key=api_key,
-            base_url=base_url,
-            timeout=timeout_seconds,
-            max_retries=0 if capacity_settings is not None else max_retries,
-        )
+        self._client = sdk
 
     @asynccontextmanager
     async def _admit(self, kwargs):
@@ -129,29 +121,20 @@ class SystemOneChoiceClient:
     def __init__(
         self,
         *,
-        api_key: str | None,
+        http: httpx.AsyncClient,
         model: str,
         base_url: str,
-        timeout_seconds: float,
         error_label: str = "systemone API",
         capacity_settings: Settings | None = None,
         provider: str | None = None,
     ) -> None:
-        if not api_key:
-            raise ValueError(f"API key is required for {error_label}.")
+        # http 는 진입점이 키(Authorization)·시한·연결 유지를 실어 만든다(ADR-0035 X3).
         self.model = model
         self.provider = provider
         self._error_label = error_label
         self._capacity_settings = capacity_settings
         self._url = base_url.rstrip("/") + "/systemone"
-        # 턴마다 부르므로 연결을 이어 쓴다. 새 TLS 연결은 한국에서 0.25~0.3초쯤 더 든다.
-        # httpx 기본은 쉬는 연결을 5초 뒤 닫는데, 통화 턴 사이는 대개 10~30초라 매번 새로
-        # 맺고 있었다. 60초 쥐고 있는다 — 상대(Cloudflare)가 먼저 끊으면 httpx 가 다시 맺는다.
-        self._http = httpx.AsyncClient(
-            timeout=timeout_seconds,
-            headers={"Authorization": f"Bearer {api_key}"},
-            limits=httpx.Limits(keepalive_expiry=60.0),
-        )
+        self._http = http
 
     @asynccontextmanager
     async def _admit(self, body: dict[str, Any]):
@@ -222,9 +205,22 @@ def _accepts_reasoning_effort(provider: str, model: str) -> bool:
     return not (provider == "openai" and model.startswith(_OPENAI_NO_REASONING_PREFIXES))
 
 
-def build_clip_pick_llm_client(
-    settings: Settings,
-) -> AsyncOpenAICompatibleLLMClient | SystemOneChoiceClient | None:
+@dataclass(frozen=True)
+class ClipPickLLMConfig:
+    """통화 클립 선택 모델 설정. 진입점(`app/clients.py`)이 이것으로 클라이언트를 만든다."""
+
+    provider: str
+    api_key: str
+    model: str
+    base_url: str | None
+    timeout_seconds: float
+    reasoning_effort: str | None
+    error_label: str
+    #: OpenCode `/systemone`(jev) — 글이 아니라 선택지별 확률을 받는다.
+    choice_api: bool
+
+
+def clip_pick_llm_config(settings: Settings) -> ClipPickLLMConfig | None:
     """통화 클립 선택용. 후보 가운데 하나를 고르는 분류라 작은 모델을 붙인다.
 
     키가 없거나 꺼져 있으면 None 이고, 호출부는 무작위 선택으로 떨어진다.
@@ -245,25 +241,14 @@ def build_clip_pick_llm_client(
             provider,
         )
         return None
-    if provider == "opencode":
-        return SystemOneChoiceClient(
-            api_key=api_key,
-            model=model,
-            base_url=base_url or settings.opencode_base_url,
-            timeout_seconds=settings.clip_pick_timeout_seconds,
-            error_label=f"{provider} clip pick API",
-            capacity_settings=settings,
-            provider=provider,
-        )
-    return AsyncOpenAICompatibleLLMClient(
+    choice_api = provider == "opencode"
+    return ClipPickLLMConfig(
+        provider=provider,
         api_key=api_key,
         model=model,
-        base_url=base_url,
+        base_url=(base_url or settings.opencode_base_url) if choice_api else base_url,
         timeout_seconds=settings.clip_pick_timeout_seconds,
-        max_retries=0,
-        reasoning_effort=effort,
+        reasoning_effort=None if choice_api else effort,
         error_label=f"{provider} clip pick API",
-        capacity_settings=settings,
-        provider=provider,
+        choice_api=choice_api,
     )
-

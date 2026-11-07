@@ -97,7 +97,7 @@ async def test_social_login_failure_keeps_the_sentence_the_ios_app_compares(clie
     """iOS `AuthAPI.swift` 가 로그인 401 의 detail `"Authentication failed"` 를 문자열로 비교한다."""
     from app.api.routes import auth as auth_routes
 
-    async def _claims_without_sub(_token):
+    async def _claims_without_sub(_token, _jwks):
         return {"email": "x@example.com"}
 
     monkeypatch.setattr(auth_routes, "verify_apple_id_token", _claims_without_sub)

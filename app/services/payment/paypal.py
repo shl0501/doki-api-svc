@@ -134,9 +134,12 @@ def from_paypal_value(value: str, currency: str) -> int:
 
 
 class PayPalClient:
-    """`httpx.AsyncClient` 를 주입받고 소유하지 않는다(`PortOneClient` 와 같은 규약)."""
+    """`httpx.AsyncClient` 를 주입받고 소유하지 않는다(ADR-0035 X3, `PortOneClient` 와 같은 규약).
 
-    def __init__(self, settings: Settings, client: httpx.AsyncClient | None = None):
+    진입점(`app/clients.py`)이 시한(`paypal_timeout_seconds`)을 실어 만든 클라이언트를 넘긴다.
+    """
+
+    def __init__(self, settings: Settings, client: httpx.AsyncClient):
         self._settings = settings
         self._client = client
 
@@ -145,12 +148,8 @@ class PayPalClient:
         return self._settings.paypal_client_id.strip()
 
     async def _send(self, method: str, url: str, **kwargs: Any) -> httpx.Response:
-        timeout = self._settings.paypal_timeout_seconds
         try:
-            if self._client is not None:
-                return await self._client.request(method, url, timeout=timeout, **kwargs)
-            async with httpx.AsyncClient(timeout=timeout) as client:
-                return await client.request(method, url, **kwargs)
+            return await self._client.request(method, url, **kwargs)
         except httpx.HTTPError as exc:
             raise PayPalTransportError(f"paypal request failed: {url}: {exc}") from exc
 

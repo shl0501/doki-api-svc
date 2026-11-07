@@ -1,6 +1,4 @@
-import asyncio
 import json
-import logging
 from uuid import UUID
 
 import httpx
@@ -8,7 +6,8 @@ import pytest
 
 from app.config import Settings
 from app.services.character import chat_svc
-from app.services.character.chat_svc_http import ChatSvcRest
+from app.services.character.chat_svc_http import ChatSvcClients
+from tests.chat_clients import make_chat
 from app.services.character.run_open import RunOpenReason, RunOpenRejected
 
 
@@ -49,18 +48,18 @@ async def test_display_name_falls_back_to_none_when_nickname_is_blank(monkeypatc
 
 # ─────────────────── 전송 주입 기반 함수 테스트 ───────────────────
 #
-# `set_transport` 로 MockTransport 를 꽂아 공개 함수의 응답 해석을 실제 HTTP
+# MockTransport 위의 `ChatSvcClients` 를 넘겨 공개 함수의 응답 해석을 실제 HTTP
 # 왕복(가짜 전송) 위에서 고정한다 — 리팩터링 전에는 이 계층에 테스트가 없었다.
 
 
-def _injected(handler) -> tuple[httpx.AsyncClient, ChatSvcRest]:
-    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+def _injected(handler) -> tuple[httpx.AsyncClient, ChatSvcClients]:
     settings = Settings(
         _env_file=None,
         chat_svc_base_url="http://chat-svc.test",
         chat_svc_internal_token="internal-token",
     )
-    return client, ChatSvcRest(client, settings)
+    chat = make_chat(handler, settings=settings)
+    return chat.lookup._client, chat
 
 
 _UID = UUID("abcdefab-cdef-4abc-8def-abcdefabcdef")
@@ -93,9 +92,8 @@ async def test_finalize_run_maps_settlement_fields():
         )
 
     client, rest = _injected(handler)
-    chat_svc.set_transport(rest)
     try:
-        settled = await chat_svc.finalize_run(1, "run-1")
+        settled = await chat_svc.finalize_run(rest, 1, "run-1")
         assert settled is not None
         assert settled.passed is True
         # 4축은 080 에서 은퇴했다. 본문에 남아 있어도 점수로 해석하지 않는다.
@@ -104,7 +102,6 @@ async def test_finalize_run_maps_settlement_fields():
         assert not hasattr(settled, "next_stage_uid")
         assert settled.dialogue is None
     finally:
-        chat_svc.set_transport(None)
         await client.aclose()
 
 
@@ -118,13 +115,11 @@ async def test_finalize_run_reads_the_chapter_affinity():
         }
     )
     client, rest = _injected(lambda request: httpx.Response(200, json=body))
-    chat_svc.set_transport(rest)
     try:
-        settled = await chat_svc.finalize_run(1, "run-1")
+        settled = await chat_svc.finalize_run(rest, 1, "run-1")
         assert settled is not None
         assert settled.affinity_score == 42 and settled.affinity_target == 60
     finally:
-        chat_svc.set_transport(None)
         await client.aclose()
 
 
@@ -132,13 +127,11 @@ async def test_finalize_run_tolerates_a_settlement_that_predates_affinity():
     """축이 은퇴하기 전 모양의 정산에도 점수는 None 으로 통과한다."""
     body = _settled_body({"outcome": "PASS", "reasonCodes": ["MISSION_DONE"]})
     client, rest = _injected(lambda request: httpx.Response(200, json=body))
-    chat_svc.set_transport(rest)
     try:
-        settled = await chat_svc.finalize_run(1, "run-1")
+        settled = await chat_svc.finalize_run(rest, 1, "run-1")
         assert settled is not None
         assert settled.affinity_score is None and settled.affinity_target is None
     finally:
-        chat_svc.set_transport(None)
         await client.aclose()
 
 
@@ -161,11 +154,9 @@ async def test_finalize_rejects_a_malformed_affinity(affinity):
         {"outcome": "PASS", "reasonCodes": ["MISSION_DONE"], **affinity}
     )
     client, rest = _injected(lambda request: httpx.Response(200, json=body))
-    chat_svc.set_transport(rest)
     try:
-        assert await chat_svc.finalize_run(1, "run-1") is None
+        assert await chat_svc.finalize_run(rest, 1, "run-1") is None
     finally:
-        chat_svc.set_transport(None)
         await client.aclose()
 
 
@@ -182,11 +173,9 @@ async def test_finalize_settlement_requires_confirmed_completed_chapter(chapter)
     if chapter is not None:
         body["chapter"] = chapter
     client, rest = _injected(lambda request: httpx.Response(200, json=body))
-    chat_svc.set_transport(rest)
     try:
-        assert await chat_svc.finalize_run(1, "run-1") is None
+        assert await chat_svc.finalize_run(rest, 1, "run-1") is None
     finally:
-        chat_svc.set_transport(None)
         await client.aclose()
 
 
@@ -204,15 +193,13 @@ async def test_close_run_on_exit_abandons_a_gated_chapter():
         return httpx.Response(200, json={"chapter": {"status": "ABANDONED"}})
 
     client, rest = _injected(handler)
-    chat_svc.set_transport(rest)
     try:
-        assert await chat_svc.close_run_on_exit(1, "run-1") is True
+        assert await chat_svc.close_run_on_exit(rest, 1, "run-1") is True
         assert [(request.method, request.url.path) for request in requests] == [
             ("GET", "/v1/runs/run-1"),
             ("POST", "/v1/runs/run-1/abandon"),
         ]
     finally:
-        chat_svc.set_transport(None)
         await client.aclose()
 
 
@@ -231,15 +218,13 @@ async def test_close_run_on_exit_ends_free_chat():
         return httpx.Response(200, json={"chapter": {"status": "COMPLETED"}})
 
     client, rest = _injected(handler)
-    chat_svc.set_transport(rest)
     try:
-        assert await chat_svc.close_run_on_exit(1, "run-1") is True
+        assert await chat_svc.close_run_on_exit(rest, 1, "run-1") is True
         assert [(request.method, request.url.path) for request in requests] == [
             ("GET", "/v1/runs/run-1"),
             ("POST", "/v1/runs/run-1/end"),
         ]
     finally:
-        chat_svc.set_transport(None)
         await client.aclose()
 
 
@@ -273,11 +258,9 @@ async def test_free_chat_turn_count_reads_free_chat_card(value):
         )
 
     client, rest = _injected(handler)
-    chat_svc.set_transport(rest)
     try:
-        assert await chat_svc.free_chat_turn_count(1, _UID) == value
+        assert await chat_svc.free_chat_turn_count(rest, 1, _UID) == value
     finally:
-        chat_svc.set_transport(None)
         await client.aclose()
 
 
@@ -288,11 +271,9 @@ async def test_free_chat_turn_count_returns_none_when_journey_unreadable():
         return httpx.Response(503)
 
     client, rest = _injected(handler)
-    chat_svc.set_transport(rest)
     try:
-        assert await chat_svc.free_chat_turn_count(1, _UID) is None
+        assert await chat_svc.free_chat_turn_count(rest, 1, _UID) is None
     finally:
-        chat_svc.set_transport(None)
         await client.aclose()
 
 
@@ -306,26 +287,24 @@ async def test_is_usable_branches():
         return res
 
     client, rest = _injected(handler)
-    chat_svc.set_transport(rest)
     try:
         # 전송 실패는 미확정이므로 새 생성을 접수하지 않는다.
         responses["next"] = httpx.ConnectError("boom")
-        assert await chat_svc._is_usable(1, "run-1") is None
+        assert await chat_svc._is_usable(rest, 1, "run-1") is None
         # 조회는 됐는데 run 을 못 읽는다 → 못 쓴다.
         responses["next"] = httpx.Response(404)
-        assert await chat_svc._is_usable(1, "run-1") is False
+        assert await chat_svc._is_usable(rest, 1, "run-1") is False
         # ACTIVE 이고 턴이 남아 있다 → 쓴다.
         responses["next"] = httpx.Response(
             200, json={"chapter": {"status": "ACTIVE", "turnLimit": 10}, "turn": {"remaining": 3}}
         )
-        assert await chat_svc._is_usable(1, "run-1") is True
+        assert await chat_svc._is_usable(rest, 1, "run-1") is True
         # 챕터가 닫혔다 → 못 쓴다.
         responses["next"] = httpx.Response(
             200, json={"chapter": {"status": "RESOLVING", "turnLimit": 10}, "turn": {"remaining": 0}}
         )
-        assert await chat_svc._is_usable(1, "run-1") is False
+        assert await chat_svc._is_usable(rest, 1, "run-1") is False
     finally:
-        chat_svc.set_transport(None)
         await client.aclose()
 
 
@@ -358,9 +337,8 @@ async def test_run_not_found_requires_exact_http_envelope(response, gone, reader
         return response
 
     client, rest = _injected(handler)
-    monkeypatch.setattr(chat_svc, "_rest", lambda: rest)
     try:
-        result = await getattr(chat_svc, reader)(1, "run-1")
+        result = await getattr(chat_svc, reader)(rest, 1, "run-1")
         if reader == "run_is_gone":
             assert result is gone
         else:
@@ -390,11 +368,11 @@ async def test_open_recovery_get_failure_queues_check_without_forcing_judgment(
     monkeypatch.setattr("app.db.session.AsyncSessionLocal", db_session_factory)
     monkeypatch.setattr(chat_svc, "await_finalize", pending)
     client, rest = _injected(handler)
-    chat_svc.set_transport(rest)
     try:
         # 확인하지 못한 run 은 "턴을 다 씀"이 아니다 — 재시도 가능한 실패로 올린다.
         with pytest.raises(RunOpenRejected) as error:
             await chat_svc._open_run(
+                rest,
                 identity.member_id, identity.character_id, _UID, prefix="test"
             )
         assert error.value.reason is RunOpenReason.UPSTREAM_UNAVAILABLE
@@ -403,7 +381,6 @@ async def test_open_recovery_get_failure_queues_check_without_forcing_judgment(
             job = await db.get(ChatRunFinalization, identity.run_id)
             assert job.state == "pending" and not job.force_finalize
     finally:
-        chat_svc.set_transport(None)
         await client.aclose()
 
 
@@ -463,21 +440,19 @@ async def test_run_liveness_transport_branches():
         return res
 
     client, rest = _injected(handler)
-    chat_svc.set_transport(rest)
     try:
         responses["next"] = httpx.ConnectError("boom")
-        assert (await chat_svc.run_liveness(1, "run-1")).state == "unknown"
+        assert (await chat_svc.run_liveness(rest, 1, "run-1")).state == "unknown"
         responses["next"] = httpx.Response(500)
-        assert (await chat_svc.run_liveness(1, "run-1")).state == "unknown"
+        assert (await chat_svc.run_liveness(rest, 1, "run-1")).state == "unknown"
         responses["next"] = httpx.Response(
             404, json={"detail": {"error": {"code": "RUN_NOT_FOUND", "retryable": False}}}
         )
-        gone = await chat_svc.run_liveness(1, "run-1")
+        gone = await chat_svc.run_liveness(rest, 1, "run-1")
         assert gone.state == "terminal" and gone.body is None
         body = {"chapter": {"status": "ACTIVE", "turnLimit": 10}, "turn": {"used": 1, "remaining": 9}}
         responses["next"] = httpx.Response(200, json=body)
-        live = await chat_svc.run_liveness(1, "run-1")
+        live = await chat_svc.run_liveness(rest, 1, "run-1")
         assert live == chat_svc.liveness_of(body) and live.body == body
     finally:
-        chat_svc.set_transport(None)
         await client.aclose()

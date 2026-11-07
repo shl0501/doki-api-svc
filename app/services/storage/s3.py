@@ -66,14 +66,18 @@ def s3_enabled() -> bool:
     return bool(get_settings().aws_s3_bucket.strip())
 
 
-def _client():
+def s3_client_kwargs(settings) -> dict:
+    """S3 boto3 클라이언트 인자. 시한은 여기서 싣는다.
+
+    클라이언트는 진입점이 만든다(ADR-0035 X3, `app/clients.py` 의 `s3_client`). 아래 입출력
+    함수는 그 클라이언트를 첫 인자로 받는다.
+    """
     try:
-        import boto3
         from botocore.config import Config
     except ImportError as exc:  # pragma: no cover - 의존성 미설치 방어
         raise StorageError("boto3가 설치되어 있지 않습니다. `uv sync`를 실행하세요.") from exc
 
-    s = get_settings()
+    s = settings
     kwargs: dict = {
         "region_name": s.aws_s3_region,
         "config": Config(
@@ -91,8 +95,7 @@ def _client():
     # 전부 S3 API 그대로라 호출부는 바뀌지 않는다.
     if s.aws_s3_endpoint_url.strip():
         kwargs["endpoint_url"] = s.aws_s3_endpoint_url.strip().rstrip("/")
-    return boto3.client("s3", **kwargs)
-
+    return kwargs
 
 
 #: 서명 없이 열리는 접두사. 이 아래가 아닌 주소는 전부 서명한다(infra v3/009) — 기본이 서명이라
@@ -125,7 +128,7 @@ def media_url(key: str) -> str:
 
 
 
-def exists(key: str) -> bool:
+def exists(client, key: str) -> bool:
     """키가 이미 있는지. 캐시 적중 확인용이라 실패는 '없음'으로 본다."""
     if not s3_enabled():
         return False
@@ -133,13 +136,13 @@ def exists(key: str) -> bool:
     from botocore.exceptions import BotoCoreError, ClientError
 
     try:
-        _client().head_object(Bucket=get_settings().aws_s3_bucket, Key=key)
+        client.head_object(Bucket=get_settings().aws_s3_bucket, Key=key)
         return True
     except (ClientError, BotoCoreError):
         return False
 
 
-def get_bytes(key: str) -> bytes:
+def get_bytes(client, key: str) -> bytes:
     """객체를 통째로 읽는다. 썸네일처럼 작은 파일을 가공할 때만 쓴다."""
     if not s3_enabled():
         raise StorageError("S3가 설정되지 않았습니다(.env의 AWS_S3_BUCKET 확인).")
@@ -147,13 +150,13 @@ def get_bytes(key: str) -> bytes:
     from botocore.exceptions import BotoCoreError, ClientError
 
     try:
-        obj = _client().get_object(Bucket=get_settings().aws_s3_bucket, Key=key)
+        obj = client.get_object(Bucket=get_settings().aws_s3_bucket, Key=key)
         return obj["Body"].read()
     except (ClientError, BotoCoreError) as exc:
         raise StorageError(str(exc)) from exc
 
 
-def put_bytes(*, key: str, content: bytes, content_type: str) -> str:
+def put_bytes(client, *, key: str, content: bytes, content_type: str) -> str:
     """키를 직접 지정해 올린다. characters/... 규약 밖의 자산(TTS 음성 등)용.
 
     키는 `service_key()` 로 만든 우리 접두사 아래여야 한다. 캐시 헤더를 붙인다 — 이 자산들은
@@ -167,7 +170,7 @@ def put_bytes(*, key: str, content: bytes, content_type: str) -> str:
     from botocore.exceptions import BotoCoreError, ClientError
 
     try:
-        _client().put_object(
+        client.put_object(
             Bucket=get_settings().aws_s3_bucket,
             Key=key,
             Body=content,
@@ -180,7 +183,7 @@ def put_bytes(*, key: str, content: bytes, content_type: str) -> str:
     return media_url(key)
 
 
-def copy(source_key: str, target_key: str) -> None:
+def copy(client, source_key: str, target_key: str) -> None:
     """버킷 안에서 객체를 복사한다(서버 쪽 복사 — 바이트가 이 프로세스를 거치지 않는다).
 
     콘텐츠 타입·캐시 헤더는 원본 것을 그대로 가져간다. 원본은 지우지 않는다.
@@ -193,7 +196,7 @@ def copy(source_key: str, target_key: str) -> None:
 
     bucket = get_settings().aws_s3_bucket
     try:
-        _client().copy_object(
+        client.copy_object(
             Bucket=bucket,
             Key=target_key,
             CopySource={"Bucket": bucket, "Key": source_key},
@@ -203,7 +206,7 @@ def copy(source_key: str, target_key: str) -> None:
         raise StorageError(f"{source_key} -> {target_key}: {exc}") from exc
 
 
-def list_keys(prefix: str) -> list[str]:
+def list_keys(client, prefix: str) -> list[str]:
     """접두사 아래의 키 전부. 립싱크 세트처럼 DB 에 낱개로 없는 파일 묶음을 다룰 때만 쓴다."""
     if not s3_enabled():
         raise StorageError("S3가 설정되지 않았습니다(.env의 AWS_S3_BUCKET 확인).")
@@ -212,7 +215,7 @@ def list_keys(prefix: str) -> list[str]:
 
     out: list[str] = []
     try:
-        pages = _client().get_paginator("list_objects_v2").paginate(
+        pages = client.get_paginator("list_objects_v2").paginate(
             Bucket=get_settings().aws_s3_bucket, Prefix=prefix
         )
         for page in pages:

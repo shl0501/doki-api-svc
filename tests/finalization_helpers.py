@@ -6,7 +6,7 @@ from app.services.conversation.finalization_types import RunIdentity
 
 
 def stub_run_identity(monkeypatch):
-    async def resolve(member_id, character_id, run_id):
+    async def resolve(chat, member_id, character_id, run_id):
         return RunIdentity(
             run_id,
             member_id,
@@ -21,7 +21,7 @@ def stub_registered_run_reads(monkeypatch, session_factory):
     """Finite remote snapshots for tests which replace the finalize transport."""
     from sqlalchemy import select
     from app.models import Character, CharacterStage, ChatRunFinalization
-    async def read(member_id, run_id, **kwargs):
+    async def read(chat, member_id, run_id, **kwargs):
         async with session_factory() as db:
             run = await db.get(ChatRunFinalization, run_id)
             if run is None or run.member_id != member_id:

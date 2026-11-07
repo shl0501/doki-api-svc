@@ -7,24 +7,24 @@ from fastapi import FastAPI
 from app.api.routes import conversation_suggestions as routes
 from app.api.routes.conversation_stream import get_stream_member_id
 from app.db.session import get_db
-from app.services.character import chat_svc
 from app.services.observability.error_code import install_error_handlers
 from tests.test_conversation_suggestions_service import (
     _FakeRest, _generation_body, _internal_body, _ready_turn, _row_counts,
 )
+from tests.chat_clients import same_chat, stub_clients
 
 
 async def test_public_route_binds_owned_turn_and_never_admits_a_conversation(db, monkeypatch):
     member, character, turn_id = await _ready_turn(db)
     before = await _row_counts(db)
     fake = _FakeRest(generation=(200, _generation_body()), internal=(200, _internal_body()))
-    monkeypatch.setattr(chat_svc, "_rest", lambda: fake)
     monkeypatch.setattr(routes, "get_settings", lambda: SimpleNamespace(
         chat_reply_suggestions_enabled=True, chat_reply_suggestions_max_active=32
     ))
     app = FastAPI()
     install_error_handlers(app)
     app.include_router(routes.router)
+    app.state.clients = stub_clients(chat=same_chat(fake))
     app.dependency_overrides[get_db] = lambda: db
     app.dependency_overrides[get_stream_member_id] = lambda: member.id
     path = f"/api/v1/conversations/{character.handle}/turns/{turn_id}/reply-suggestions"

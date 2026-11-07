@@ -60,7 +60,6 @@ async def test_verify_google_preserves_security_options_without_sensitive_logs(m
             "email_verified": True,
         }
 
-    monkeypatch.setattr(google_auth, "_get_jwks_client", lambda: FakeJwks())
     monkeypatch.setattr(
         google_auth,
         "get_settings",
@@ -73,7 +72,7 @@ async def test_verify_google_preserves_security_options_without_sensitive_logs(m
     monkeypatch.setattr(google_auth.jwt, "decode", fake_decode)
 
     token = "token-canary-header.token-canary-payload.token-canary-signature"
-    claims = await google_auth.verify_google_id_token(token)
+    claims = await google_auth.verify_google_id_token(token, FakeJwks())
 
     assert claims["sub"] == "subject-canary-93af"
     assert seen["audience"] == ["ios-client", "web-client"]
@@ -95,7 +94,6 @@ async def test_verify_google_maps_wrong_audience_to_401_without_token_log(monkey
         def get_signing_key_from_jwt(self, _token):
             return SimpleNamespace(key=object())
 
-    monkeypatch.setattr(google_auth, "_get_jwks_client", lambda: FakeJwks())
     monkeypatch.setattr(
         google_auth,
         "get_settings",
@@ -114,6 +112,7 @@ async def test_verify_google_maps_wrong_audience_to_401_without_token_log(monkey
     with pytest.raises(AuthFailed) as raised:
         await google_auth.verify_google_id_token(
             "failure-token-canary.failure-payload-canary.failure-signature-canary",
+            FakeJwks(),
         )
 
     assert raised.value.status_code == 401
@@ -135,7 +134,6 @@ async def test_verify_google_fails_closed_without_configured_audience(monkeypatc
         decode_called = True
         return {}
 
-    monkeypatch.setattr(google_auth, "_get_jwks_client", lambda: FakeJwks())
     monkeypatch.setattr(
         google_auth,
         "get_settings",
@@ -144,7 +142,7 @@ async def test_verify_google_fails_closed_without_configured_audience(monkeypatc
     monkeypatch.setattr(google_auth.jwt, "decode", fake_decode)
 
     with pytest.raises(AuthFailed) as raised:
-        await google_auth.verify_google_id_token("token")
+        await google_auth.verify_google_id_token("token", FakeJwks())
 
     assert raised.value.status_code == 401
     assert raised.value.detail == "Authentication failed"

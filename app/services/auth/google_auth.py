@@ -1,4 +1,3 @@
-from functools import lru_cache
 from typing import Any, Dict
 
 import jwt
@@ -8,13 +7,7 @@ from app.config import get_settings
 from app.services.auth.auth_logging import logger
 from app.services.auth.errors import AUTH_FAILED_MESSAGE, AuthFailed
 
-GOOGLE_JWKS_URL = "https://www.googleapis.com/oauth2/v3/certs"
 GOOGLE_ISSUERS = ("accounts.google.com", "https://accounts.google.com")
-
-
-@lru_cache
-def _get_jwks_client() -> PyJWKClient:
-    return PyJWKClient(GOOGLE_JWKS_URL, cache_keys=True)
 
 
 def _raise_auth_failed(reason: str) -> None:
@@ -24,12 +17,13 @@ def _raise_auth_failed(reason: str) -> None:
     raise AuthFailed(detail)
 
 
-async def verify_google_id_token(id_token: str) -> Dict[str, Any]:
+async def verify_google_id_token(id_token: str, jwks: PyJWKClient) -> Dict[str, Any]:
+    """`jwks` 는 진입점이 만든 구글 키 클라이언트다(ADR-0035 X3, `app/clients.py`)."""
     settings = get_settings()
     logger.info("google verify start")
 
     try:
-        signing_key = _get_jwks_client().get_signing_key_from_jwt(id_token)
+        signing_key = jwks.get_signing_key_from_jwt(id_token)
         expected_audiences = list(settings.google_audiences)
         if not expected_audiences:
             _raise_auth_failed("Google audience configuration missing")

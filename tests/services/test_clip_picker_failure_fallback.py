@@ -18,7 +18,6 @@ def _settings():
 
 @pytest.mark.asyncio
 async def test_provider_failure_recovers_clear_anger_with_existing_candidate(monkeypatch):
-    monkeypatch.setattr(clip_picker, "_client", lambda: _BrokenClient())
     monkeypatch.setattr(clip_picker, "get_settings", _settings)
     candidates = [
         {"clip_key": "sad_good", "url": "sad.mp4"},
@@ -27,6 +26,7 @@ async def test_provider_failure_recovers_clear_anger_with_existing_candidate(mon
 
     picked = await clip_picker.pick_clip(
         candidates,
+        client=_BrokenClient(),
         role="followup",
         context=(
             "유저: 지랄하지마. 닥쳐 시발년아\n"
@@ -42,7 +42,6 @@ async def test_provider_failure_recovers_clear_anger_with_existing_candidate(mon
 
 @pytest.mark.asyncio
 async def test_provider_failure_keeps_neutral_line_still(monkeypatch):
-    monkeypatch.setattr(clip_picker, "_client", lambda: _BrokenClient())
     monkeypatch.setattr(clip_picker, "get_settings", _settings)
     candidates = [
         {"clip_key": "smile_good", "url": "smile.mp4"},
@@ -51,6 +50,7 @@ async def test_provider_failure_keeps_neutral_line_still(monkeypatch):
 
     picked = await clip_picker.pick_clip(
         candidates,
+        client=_BrokenClient(),
         role="followup",
         context="유저: 오늘 뭐 했어요?\n캐릭터가 방금 한 말: 그냥 집에 있었어요.",
         rng=random.Random(1),

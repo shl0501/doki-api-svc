@@ -70,7 +70,12 @@ def scoped_ref(source_ref: str, kind: str) -> str:
 
 
 def upload_asset(
-    character_id: int, kind: str, files: Sequence[SourceFile], *, dry_run: bool = False
+    character_id: int,
+    kind: str,
+    files: Sequence[SourceFile],
+    *,
+    s3_client,
+    dry_run: bool = False,
 ) -> list[dict]:
     """파일들을 새 자산 하나(한 폴더)에 올린다. 돌려주는 값은 `file_store` 에 넣을 열이다.
 
@@ -82,7 +87,7 @@ def upload_asset(
         key = asset.key(file.variant, file.ext)
         print(f"upload: {file.source_ref} -> {key} ({file.size // 1024}KB)")
         if not dry_run:
-            s3.put_bytes(key=key, content=file.read(), content_type=file.content_type)
+            s3.put_bytes(s3_client, key=key, content=file.read(), content_type=file.content_type)
         rows.append(
             {
                 "variant_type": file.variant,

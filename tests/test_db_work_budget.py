@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from app.config import Settings
 from app.services.common import db_work_budget as budgets
 from app.services.common.db_work_budget import DbWorkBudget, background_limit
+from tests.chat_clients import make_chat
 
 
 @pytest.fixture
@@ -273,7 +274,7 @@ async def test_a_hundred_requests_waiting_on_settlement_hold_no_permit_or_connec
     engine, held = counted_engine()
     factory = async_sessionmaker(engine, expire_on_commit=False)
     monkeypatch.setattr(db_session, "AsyncSessionLocal", factory)
-    runner = worker.FinalizationWorker(factory, observers_enabled=True)
+    runner = worker.FinalizationWorker(factory, make_chat(), observers_enabled=True)
 
     generators, sessions = [], []
     for _ in range(100):

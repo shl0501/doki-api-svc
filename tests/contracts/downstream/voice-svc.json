@@ -1,0 +1,149 @@
+{
+  "consumer": "api-svc",
+  "provider": "voice-svc",
+  "version": 1,
+  "about": "api-svc 가 이 서비스에 보내는 요청과 읽는 응답 칸의 정본(ADR-0035 X3). 상대 레포에는 복사본을 두고 DIGEST 로 같은지 본다. reads 의 'a.b' 는 칸 경로, '[]' 는 목록 원소, 끝의 '?' 는 없어도 되는 칸이다.",
+  "endpoints": [
+    {
+      "id": "tts.deliveries.list",
+      "method": "GET",
+      "path": "/api/v1/tts/deliveries",
+      "kind": "json",
+      "headers": {
+        "required": [
+          "Authorization"
+        ],
+        "optional": [
+          "X-Request-Id"
+        ]
+      },
+      "query": {
+        "run_id": "run_ba770eb2b0bf90d81acf64da",
+        "turn_ref": "3",
+        "limit": "100",
+        "seq": "0"
+      },
+      "request": null,
+      "statuses": [
+        200
+      ],
+      "response": {
+        "deliveries": [
+          {
+            "delivery_id": "u_1",
+            "kind": "utterance",
+            "status": "completed",
+            "combined_asset_id": "asset-2",
+            "trace": {
+              "run_id": "run_ba770eb2b0bf90d81acf64da",
+              "turn_ref": "3",
+              "seq": 0,
+              "character_uid": "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
+              "user_id": "7"
+            },
+            "assets": [
+              {
+                "asset_id": "asset-2",
+                "status": "stored"
+              }
+            ]
+          }
+        ]
+      },
+      "reads": [
+        "deliveries",
+        "deliveries[].kind",
+        "deliveries[].trace.seq",
+        "deliveries[].status",
+        "deliveries[].combined_asset_id",
+        "deliveries[].assets[].asset_id",
+        "deliveries[].assets[].status"
+      ],
+      "callers": [
+        "app/services/conversation_voice/voice_assets.py VoiceDeliveryClient.lookup"
+      ],
+      "note": "seq 는 있을 때만 싣는다."
+    },
+    {
+      "id": "voices.list",
+      "method": "GET",
+      "path": "/api/v1/voices",
+      "kind": "json",
+      "headers": {
+        "required": [
+          "Authorization"
+        ],
+        "optional": [
+          "X-Request-Id"
+        ]
+      },
+      "query": null,
+      "request": null,
+      "statuses": [
+        200
+      ],
+      "response": {
+        "voices": [
+          {
+            "id": "11111111-1111-4111-8111-111111111111",
+            "name": "1-ai",
+            "display_name": "서연",
+            "description": "차분한 목소리",
+            "language": "ko",
+            "current_version": {
+              "id": "22222222-2222-4222-8222-222222222222",
+              "version": 1,
+              "baseline": {
+                "provider_title": "서연-평소",
+                "provider_description": "차분함"
+              }
+            },
+            "emotions": []
+          }
+        ]
+      },
+      "reads": [
+        "voices",
+        "voices[].id",
+        "voices[].name",
+        "voices[].display_name",
+        "voices[].description",
+        "voices[].language",
+        "voices[].current_version.version",
+        "voices[].current_version.baseline.provider_title",
+        "voices[].current_version.baseline.provider_description"
+      ],
+      "callers": [
+        "app/services/conversation_voice/voice_assets.py VoiceDeliveryClient.list_voices",
+        "app/api/routes/admin_voices.py _item"
+      ]
+    },
+    {
+      "id": "tts.asset.content",
+      "method": "GET",
+      "path": "/api/v1/tts/assets/{assetId}/content",
+      "kind": "bytes",
+      "headers": {
+        "required": [
+          "Authorization"
+        ],
+        "optional": [
+          "X-Request-Id"
+        ]
+      },
+      "query": null,
+      "request": null,
+      "statuses": [
+        200,
+        404,
+        409
+      ],
+      "response": null,
+      "reads": [],
+      "callers": [
+        "app/services/conversation_voice/voice_assets.py VoiceDeliveryClient.read_asset"
+      ],
+      "note": "200 은 오디오 바이트. 404·409 는 api-svc 가 '아직 없음'(None)으로 읽는다."
+    }
+  ]
+}

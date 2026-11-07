@@ -24,14 +24,9 @@ from collections import deque
 import time
 from typing import Any, Sequence
 
-from functools import lru_cache
-
 from app.config import get_settings
 from app.services.character import clip_taxonomy
-from app.services.character_chat.llm.client import (
-    SystemOneChoiceClient,
-    build_clip_pick_llm_client,
-)
+from app.services.character_chat.llm.client import SystemOneChoiceClient
 from app.services.character_chat.llm.types import ChatCompletionRequest, ChatMessage
 
 logger = logging.getLogger(__name__)
@@ -136,11 +131,6 @@ def _note_outcome(role: str, *, failed: bool = False, fallback: bool = False) ->
         )
 
 
-@lru_cache
-def _client():
-    # 턴마다 두 번 부르므로 클라이언트를 매번 새로 만들지 않는다.
-    # Settings 는 해시가 안 되므로 인자로 받지 않는다(무인자 캐시 — 기존 관례와 동일).
-    return build_clip_pick_llm_client(get_settings())
 
 _ROLE_GUIDE = {
     "reaction": "캐릭터가 대답하기 직전에 보일 반응이다. 방금 들어온 유저의 말에 반응한다.",
@@ -379,6 +369,7 @@ def _parse_ranked(
 async def pick_clip(
     candidates: Sequence[dict[str, Any]],
     *,
+    client: Any,
     role: str,
     context: str,
     rng: random.Random,
@@ -414,7 +405,7 @@ async def pick_clip(
         return fallback
 
     settings = get_settings()
-    client = _client()
+    # client 는 진입점이 만든 클립 선택 모델이다(ADR-0035 X3). 키가 없으면 None.
     if client is None:
         decision.info("ai.clip_pick role=%s chose=%s(무작위 — 모델 미설정)", role, fb_key)
         return fallback

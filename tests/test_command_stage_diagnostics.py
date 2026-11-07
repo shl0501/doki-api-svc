@@ -14,6 +14,7 @@ from unittest import mock
 from uuid import uuid4
 
 import pytest
+from tests.chat_clients import make_chat
 
 
 def diag():
@@ -527,11 +528,11 @@ class _Harness:
         await gate.wait()
         self.busy -= 1
 
-    async def _run_session(self, factory, claim):
+    async def _run_session(self, chat, factory, claim):
         await self._hold(("session", claim.call_id))
         return True
 
-    async def _run_end(self, factory, claim):
+    async def _run_end(self, chat, factory, claim):
         from app.services.conversation.finalization_types import AttemptOutcome
 
         await self._hold(("end", claim.identity.run_id))
@@ -545,7 +546,7 @@ class _Harness:
             while True:
                 # The same call the real fixed consumer loop makes: no preference
                 # of its own, because the rotation is shared by all of them now.
-                if not await self.worker.run_one_due(None):
+                if not await self.worker.run_one_due(make_chat(), None):
                     return
 
         return [asyncio.create_task(consume()) for _ in range(CONSUMERS)]

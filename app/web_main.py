@@ -7,11 +7,11 @@
 
 from contextlib import asynccontextmanager
 
-import httpx
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from app.clients import open_clients
 from app.config import get_settings
 from app.db.session import AsyncSessionLocal, engine
 from app.logging_config import configure_logging
@@ -19,9 +19,6 @@ from app.middleware.request_logging import RequestLoggingMiddleware
 from app.middleware.security_headers import SecurityHeadersMiddleware
 from app.services.observability.error_code import install_error_handlers
 from app.web_router import web_api_router
-from app.services.payment.email import build_payment_email_sender
-from app.services.payment.paypal import PayPalClient
-from app.services.payment.portone.client import PortOneClient
 from app.services.payment.worker import PaymentWorker
 
 
@@ -29,35 +26,28 @@ from app.services.payment.worker import PaymentWorker
 async def lifespan(app: FastAPI):
     settings = get_settings()
     configure_logging(settings.debug)
-    portone_client: httpx.AsyncClient | None = None
-    if settings.portone_enabled:
-        portone_client = httpx.AsyncClient(
-            timeout=settings.portone_timeout_seconds,
-            limits=httpx.Limits(
-                max_connections=settings.portone_http_max_connections,
-                max_keepalive_connections=settings.portone_http_max_keepalive_connections,
-            ),
-        )
-    app.state.portone_http = portone_client
-    payment_worker = None
-    if settings.commerce_ready and settings.payment_worker_enabled:
-        payment_worker = PaymentWorker(
-            AsyncSessionLocal,
-            PortOneClient(settings, portone_client),
-            settings,
-            build_payment_email_sender(settings),
-            paypal=PayPalClient(settings, portone_client),
-        )
-        payment_worker.start()
-    app.state.payment_worker = payment_worker
-    try:
-        yield
-    finally:
-        if payment_worker is not None:
-            await payment_worker.stop()
-        if portone_client is not None:
-            await portone_client.aclose()
-        await engine.dispose()
+    # 외부 클라이언트는 진입점이 만들어 넘긴다(ADR-0035 X3). 이 프로세스는 대화 스트림을 받지 않는다.
+    async with open_clients(settings, chat_stream=False) as clients:
+        app.state.clients = clients
+        payment_worker = None
+        try:
+            if settings.commerce_ready and settings.payment_worker_enabled:
+                payment_worker = PaymentWorker(
+                    AsyncSessionLocal,
+                    clients.portone,
+                    settings,
+                    clients.payment_email,
+                    paypal=clients.paypal,
+                )
+                payment_worker.start()
+            app.state.payment_worker = payment_worker
+            yield
+        finally:
+            try:
+                if payment_worker is not None:
+                    await payment_worker.stop()
+            finally:
+                await engine.dispose()
 
 
 def create_web_app() -> FastAPI:

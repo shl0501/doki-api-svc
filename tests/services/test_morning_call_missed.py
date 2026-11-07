@@ -149,14 +149,9 @@ async def test_missed_payload_is_silent_alert_that_wakes_ios(monkeypatch):
         requests.append(json.loads(request.content))
         return httpx.Response(200, json={"name": "projects/test/messages/3"})
 
-    client_type = httpx.AsyncClient
-    monkeypatch.setattr(push_send, "_credentials", lambda: (object(), "test"))
     monkeypatch.setattr(push_send, "_access_token", token)
-    monkeypatch.setattr(
-        "app.services.morning_call.transport.httpx.AsyncClient",
-        lambda **kwargs: client_type(transport=httpx.MockTransport(handle), **kwargs),
-    )
-    sender = FCMSender(get_settings())
+    http = httpx.AsyncClient(transport=httpx.MockTransport(handle))
+    sender = FCMSender(get_settings(), push_send.FcmClient(object(), "test", http))
     result = await sender.send_missed(
         token="device-token",
         title="부재중 모닝콜 · 유나",
@@ -164,7 +159,7 @@ async def test_missed_payload_is_silent_alert_that_wakes_ios(monkeypatch):
         data={"type": "morning_call_missed", "occurrence_id": "7", "character_id": "3"},
         expires_at=datetime.now(UTC) + timedelta(hours=12),
     )
-    await sender.aclose()
+    await http.aclose()
     assert result.accepted
     message = requests[0]["message"]
     # Android 는 data message 로 받아 앱이 띄운다.

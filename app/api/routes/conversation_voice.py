@@ -10,6 +10,7 @@ voice-svc 배달 원장에 저장된 WAV 를 꺼내야 하는데, 그 자산은 
 
 from __future__ import annotations
 
+from app.api.deps import get_clients
 import logging
 
 from fastapi import APIRouter, Depends, Path, Request, Response, status
@@ -30,11 +31,8 @@ logger = logging.getLogger(__name__)
 
 
 def _voice_client(request: Request) -> VoiceDeliveryClient:
-    """lifespan 이 배선한 클라이언트. 없으면(lifespan 없는 테스트) 설정만 보는 일회용."""
-    client = getattr(request.app.state, "voice_delivery_client", None)
-    if client is None:
-        client = VoiceDeliveryClient(None, get_settings())
-    return client
+    """진입점이 만든 voice-svc 클라이언트(ADR-0035 X3)."""
+    return get_clients(request).voice
 
 
 async def _turn_voice(

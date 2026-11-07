@@ -39,6 +39,7 @@ from tests.test_conversation_stream_api import (
 from tests.test_conversation_stream_api import (
     maker as maker,  # noqa: PLC0414 -- pytest fixture registration
 )
+from tests.chat_clients import same_chat
 
 CHARACTER_UID = uuid.UUID("11111111-1111-4111-8111-111111111111")
 CHAPTER_UID = "22222222-2222-4222-8222-222222222222"
@@ -56,7 +57,6 @@ def _install(monkeypatch, handler):
         chat_svc_internal_token="test-token",
     )
     client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    monkeypatch.setattr(chat_svc, "_transport", ChatSvcRest(client, settings))
     monkeypatch.setattr(chat_svc, "_register_run", lambda *a: _value(True))
     monkeypatch.setattr(chat_svc, "_content_locale_for", lambda *a: _value("ko"))
     monkeypatch.setattr(chat_svc, "_voice_id_for", lambda *a, **k: _value(None))
@@ -65,6 +65,7 @@ def _install(monkeypatch, handler):
         chat_svc, "_next_chapter",
         lambda *a: _value(chat_svc._NextStage(CHAPTER_UID, None)),
     )
+    return same_chat(ChatSvcRest(client, settings))
 
 
 def _journey(active_run_id=None, session_status=201):
@@ -82,36 +83,36 @@ def _journey(active_run_id=None, session_status=201):
 
 
 async def test_unconfigured_chat_is_upstream_unavailable(monkeypatch):
-    monkeypatch.setattr(chat_svc, "_rest", lambda: SimpleNamespace(configured=False))
+    chat = same_chat(SimpleNamespace(configured=False))
     for open_run in (chat_svc.ensure_run, chat_svc.ensure_run_for_stream):
         with pytest.raises(RunOpenRejected) as error:
-            await open_run(1, 1, CHARACTER_UID)
+            await open_run(chat, 1, 1, CHARACTER_UID)
         assert error.value.reason is RunOpenReason.UPSTREAM_UNAVAILABLE
 
 
 async def test_previous_settlement_still_running_is_settlement_pending(monkeypatch):
-    monkeypatch.setattr(chat_svc, "_rest", lambda: SimpleNamespace(configured=True))
+    chat = same_chat(SimpleNamespace(configured=True))
     monkeypatch.setattr(chat_svc, "await_finalize", lambda *a: _value(False))
     for open_run in (chat_svc.ensure_run, chat_svc.ensure_run_for_stream):
         with pytest.raises(RunOpenRejected) as error:
-            await open_run(1, 1, CHARACTER_UID)
+            await open_run(chat, 1, 1, CHARACTER_UID)
         assert error.value.reason is RunOpenReason.SETTLEMENT_PENDING
 
 
 async def test_exhausted_run_whose_settlement_is_queued_is_chapter_ended(monkeypatch):
     queued = []
 
-    async def enqueue(member_id, character_id, run_id, **kwargs):
+    async def enqueue(chat, member_id, character_id, run_id, **kwargs):
         queued.append((run_id, kwargs))
         return True
 
-    _install(monkeypatch, _journey(active_run_id="run-old"))
+    chat = _install(monkeypatch, _journey(active_run_id="run-old"))
     monkeypatch.setattr(chat_svc, "_is_usable", lambda *a: _value(False))
     monkeypatch.setattr(chat_svc, "enqueue_run", enqueue)
     monkeypatch.setattr(chat_svc, "await_finalize", lambda *a: _value(False))
 
     with pytest.raises(RunOpenRejected) as error:
-        await chat_svc._open_run(1, 1, CHARACTER_UID, prefix="test")
+        await chat_svc._open_run(chat, 1, 1, CHARACTER_UID, prefix="test")
 
     assert error.value.reason is RunOpenReason.CHAPTER_ENDED
     assert error.value.run_id == "run-old"
@@ -123,16 +124,16 @@ async def test_unconfirmed_run_state_is_not_reported_as_chapter_ended(monkeypatc
     """_is_usable 의 None 은 조회 실패·계약 불일치다. 정상 종료로 숨기지 않는다."""
     queued = []
 
-    async def enqueue(member_id, character_id, run_id, **kwargs):
+    async def enqueue(chat, member_id, character_id, run_id, **kwargs):
         queued.append(run_id)
         return True
 
-    _install(monkeypatch, _journey(active_run_id="run-old"))
+    chat = _install(monkeypatch, _journey(active_run_id="run-old"))
     monkeypatch.setattr(chat_svc, "_is_usable", lambda *a: _value(None))
     monkeypatch.setattr(chat_svc, "enqueue_run", enqueue)
 
     with pytest.raises(RunOpenRejected) as error:
-        await chat_svc._open_run(1, 1, CHARACTER_UID, prefix="test")
+        await chat_svc._open_run(chat, 1, 1, CHARACTER_UID, prefix="test")
 
     assert error.value.reason is RunOpenReason.UPSTREAM_UNAVAILABLE
     assert error.value.run_id == "run-old"
@@ -150,10 +151,10 @@ async def test_unconfirmed_run_state_is_not_reported_as_chapter_ended(monkeypatc
     ],
 )
 async def test_session_rejection_is_classified_by_status(monkeypatch, status_code, reason):
-    _install(monkeypatch, _journey(session_status=status_code))
+    chat = _install(monkeypatch, _journey(session_status=status_code))
 
     with pytest.raises(RunOpenRejected) as error:
-        await chat_svc._open_run(1, 1, CHARACTER_UID, prefix="test")
+        await chat_svc._open_run(chat, 1, 1, CHARACTER_UID, prefix="test")
 
     assert error.value.reason is reason
     assert error.value.chapter_uid == CHAPTER_UID
@@ -161,7 +162,7 @@ async def test_session_rejection_is_classified_by_status(monkeypatch, status_cod
 
 
 async def test_no_openable_chapter_carries_its_cause(monkeypatch):
-    _install(monkeypatch, _journey())
+    chat = _install(monkeypatch, _journey())
 
     async def none_left(*args):
         raise RunOpenRejected(
@@ -170,7 +171,7 @@ async def test_no_openable_chapter_carries_its_cause(monkeypatch):
 
     monkeypatch.setattr(chat_svc, "_next_chapter", none_left)
     with pytest.raises(RunOpenRejected) as error:
-        await chat_svc._open_run(1, 1, CHARACTER_UID, prefix="test")
+        await chat_svc._open_run(chat, 1, 1, CHARACTER_UID, prefix="test")
     assert error.value.reason is RunOpenReason.NO_OPENABLE_CHAPTER
     assert error.value.cause is NoChapterCause.ALL_COMPLETED
 

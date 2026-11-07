@@ -13,6 +13,7 @@ from app.services.conversation import finalization as f, finalization_lifecycle 
 from app.services.conversation import finalization_worker as worker
 from app.services.conversation.finalization_lifecycle import CompletionProgress
 from tests.test_call_lifecycle_commands import NOW, completion_for, prepared
+from tests.chat_clients import make_chat
 
 pytestmark = pytest.mark.asyncio
 
@@ -25,7 +26,7 @@ async def applied_run(db, db_session_factory, monkeypatch):
     assert await lifecycle.receive_completion(db, event=event, now=NOW)
     await db.commit()
     assert (
-        await lifecycle._process_completion(db_session_factory, event)
+        await lifecycle._process_completion(make_chat(), db_session_factory, event)
         is CompletionProgress.ADVANCED
     )
     return identity, event
@@ -37,7 +38,7 @@ async def test_redelivered_applied_result_is_a_duplicate_not_progress(
     identity, event = await applied_run(db, db_session_factory, monkeypatch)
     again = event.model_copy(update={"claimToken": uuid4()})
 
-    progress = await lifecycle._process_completion(db_session_factory, again)
+    progress = await lifecycle._process_completion(make_chat(), db_session_factory, again)
 
     assert progress is CompletionProgress.DUPLICATE
     assert not progress
@@ -55,7 +56,7 @@ async def test_duplicate_only_redelivery_lets_the_consumer_rest(
     deliveries = 0
     slept = []
 
-    async def claim_completions(*, limit):
+    async def claim_completions(chat, *, limit):
         nonlocal deliveries
         deliveries += 1
         return (event.model_copy(update={"claimToken": uuid4()}),)
@@ -68,7 +69,7 @@ async def test_duplicate_only_redelivery_lets_the_consumer_rest(
     monkeypatch.setattr(transport, "claim_completions", claim_completions)
     monkeypatch.setattr(lifecycle.asyncio, "sleep", sleep)
     with pytest.raises(asyncio.CancelledError):
-        await lifecycle.consume_completions(db_session_factory, poll_seconds=0.25)
+        await lifecycle.consume_completions(make_chat(), db_session_factory, poll_seconds=0.25)
 
     # Every pass rested for the full poll interval instead of draining again.
     assert slept == [0.25, 0.25, 0.25]
@@ -85,7 +86,7 @@ async def test_a_missing_turn_defers_with_a_durable_due_and_no_remote_release(
     monkeypatch.setattr(worker, "now", lambda: NOW)
     monkeypatch.setattr(get_settings(), "chat_event_driven_recovery_enabled", False)
 
-    async def unfinished(session_factory, claim, **kwargs):
+    async def unfinished(chat, session_factory, claim, **kwargs):
         from app.services.chat_stream.reconcile_schedule import SweepResult
 
         return SweepResult(unfinished=True, next_due=NOW + timedelta(seconds=30))
@@ -98,7 +99,7 @@ async def test_a_missing_turn_defers_with_a_durable_due_and_no_remote_release(
     assert await lifecycle.receive_completion(db, event=event, now=NOW)
     await db.commit()
 
-    progress = await lifecycle._process_completion(db_session_factory, event)
+    progress = await lifecycle._process_completion(make_chat(), db_session_factory, event)
 
     assert progress is CompletionProgress.DEFERRED and not progress
     db.expire_all()
@@ -166,7 +167,7 @@ async def test_applied_and_future_due_rows_are_never_claimed(
 
 
 async def test_completion_wake_does_not_wake_the_dispatch_loop():
-    runner = worker.FinalizationWorker(None)
+    runner = worker.FinalizationWorker(None, make_chat())
     runner.wake_completions()
     assert runner.completion_revision == 1
     assert not runner._wake.is_set()
@@ -183,7 +184,7 @@ async def test_work_committed_elsewhere_is_found_without_any_notification(
     await db.commit()
     slept = []
 
-    async def claim_completions(*, limit):
+    async def claim_completions(chat, *, limit):
         pytest.fail("locally due work must not require a remote claim")
 
     async def sleep(seconds):
@@ -193,7 +194,7 @@ async def test_work_committed_elsewhere_is_found_without_any_notification(
     monkeypatch.setattr(transport, "claim_completions", claim_completions)
     monkeypatch.setattr(lifecycle.asyncio, "sleep", sleep)
     with pytest.raises(asyncio.CancelledError):
-        await lifecycle.consume_completions(db_session_factory, poll_seconds=0.25)
+        await lifecycle.consume_completions(make_chat(), db_session_factory, poll_seconds=0.25)
 
     # The pass advanced the run, so it drained again immediately.
     assert slept == [0]

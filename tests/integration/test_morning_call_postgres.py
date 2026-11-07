@@ -19,6 +19,7 @@ from app.models.morning_call import MorningCallSchedule as Schedule
 from app.services.morning_call import delivery, scheduler, service
 from tests.integration.test_call_finalization_postgres import pg_factory as pg_factory
 from tests.services.test_morning_call import seed
+from tests.chat_clients import make_chat
 
 
 async def test_concurrent_schedulers_create_one_occurrence(pg_factory):
@@ -77,6 +78,7 @@ async def test_simultaneous_accepts_bind_one_call(pg_factory):
         async with pg_factory() as db:
             await barrier.wait()
             call, _ = await service.accept(
+                make_chat(),
                 db, occurrence_id=occurrence_id, member_id=member_id
             )
             call_id = call.id
@@ -169,11 +171,13 @@ async def test_accept_rechecks_after_existing_call_releases_transaction(
         if cancel:
             with pytest.raises(DomainError) as exc:
                 await service.accept(
+                    make_chat(),
                     db, occurrence_id=occurrence_id, member_id=identity.member_id
                 )
             assert exc.value.status_code == 409
         else:
             accepted, resumed = await service.accept(
+                make_chat(),
                 db, occurrence_id=occurrence_id, member_id=identity.member_id
             )
             assert accepted.id == call_id

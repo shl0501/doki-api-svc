@@ -57,7 +57,7 @@ def _local_file(name: str) -> Path | None:
     return path if path.is_file() else None
 
 
-def _ensure_media(conn: Connection, name: str, *, dry_run: bool) -> int | None:
+def _ensure_media(conn: Connection, name: str, *, dry_run: bool, s3_client) -> int | None:
     """이 원천의 미디어. 없으면 그림을 공개 자산으로 올리고 만든다. dry-run 에서 아직 없으면 None."""
     from app.services.storage import s3
 
@@ -71,7 +71,7 @@ def _ensure_media(conn: Connection, name: str, *, dry_run: bool) -> int | None:
     if character_id is None or ext not in _CONTENT_TYPES:
         raise RuntimeError(f"story image name is not a character asset: {name}")
     local = _local_file(name)
-    if local is None and not s3.exists(name):
+    if local is None and not s3.exists(s3_client, name):
         raise RuntimeError(
             f"story image source missing: {name} "
             f"(neither data/stage_intro_uploads nor the bucket has it)"
@@ -79,11 +79,12 @@ def _ensure_media(conn: Connection, name: str, *, dry_run: bool) -> int | None:
     if dry_run:
         print(f"story image: 등록 예정 {name}")
         return None
-    body: Path | bytes = local if local is not None else s3.get_bytes(name)
+    body: Path | bytes = local if local is not None else s3.get_bytes(s3_client, name)
     rows = placement.upload_asset(
         character_id,
         KIND,
         [placement.SourceFile("original", ext, ref, _CONTENT_TYPES[ext], body)],
+        s3_client=s3_client,
     )
     media_id = conn.execute(
         insert(Media).values(media_type="image", status="ready").returning(Media.id)
@@ -92,7 +93,7 @@ def _ensure_media(conn: Connection, name: str, *, dry_run: bool) -> int | None:
     return media_id
 
 
-def link_story_images(conn: Connection, *, dry_run: bool = False) -> int:
+def link_story_images(conn: Connection, *, s3_client, dry_run: bool = False) -> int:
     """사진이 있는데 미디어에 연결되지 않은 이야기 행을 전부 연결한다. 연결한 행 수를 돌려준다."""
     linked = 0
     media_by_name: dict[str, int | None] = {}
@@ -105,7 +106,9 @@ def link_story_images(conn: Connection, *, dry_run: bool = False) -> int:
         for row_id, image in rows:
             name = source_name(image)
             if name not in media_by_name:
-                media_by_name[name] = _ensure_media(conn, name, dry_run=dry_run)
+                media_by_name[name] = _ensure_media(
+                    conn, name, dry_run=dry_run, s3_client=s3_client
+                )
             media_id = media_by_name[name]
             if media_id is None:
                 continue

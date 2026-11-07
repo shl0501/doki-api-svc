@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+from app.services.character.chat_svc_http import ChatSvcClients
 import asyncio
 import logging
 from dataclasses import dataclass
@@ -82,7 +83,7 @@ async def idle_candidates(db, *, now, age_seconds, limit):
     return [tuple(row) for row in rows]
 
 
-async def sweep_idle(session_factory, *, now=None, limit=DEFAULT_LIMIT, age_seconds=None, open_session=None):
+async def sweep_idle(chat: ChatSvcClients, session_factory, *, now=None, limit=DEFAULT_LIMIT, age_seconds=None, open_session=None):
     """한 번 훑는다. 행마다 무엇을 했는지 돌려준다."""
     from app.services.character import chat_svc
 
@@ -96,9 +97,7 @@ async def sweep_idle(session_factory, *, now=None, limit=DEFAULT_LIMIT, age_seco
     results = []
     for run_id, member_id, character_id, seen_updated_at in candidates:
         try:
-            body = await chat_svc._run_body(
-                member_id, run_id, timeout=settings.chat_svc_timeout_seconds
-            )
+            body = await chat_svc._run_body(chat, member_id, run_id)
         except Exception as exc:  # noqa: BLE001 — 한 행의 읽기 실패가 나머지를 막지 않는다.
             logger.warning("finalization.idle_read_failed run_id=%s error_type=%s", run_id, type(exc).__name__)
             body = None
@@ -140,11 +139,11 @@ async def sweep_idle(session_factory, *, now=None, limit=DEFAULT_LIMIT, age_seco
     return results
 
 
-async def run_idle_sweeps(session_factory, *, interval_seconds):
+async def run_idle_sweeps(chat: ChatSvcClients, session_factory, *, interval_seconds):
     """제어 프로세스의 주기 작업. 실패는 다음 주기로 넘긴다."""
     while True:
         try:
-            await sweep_idle(session_factory)
+            await sweep_idle(chat, session_factory)
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001

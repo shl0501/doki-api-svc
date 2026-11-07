@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.services.character import chat_svc
 from tests.services.test_call_finalization import seed
+from tests.chat_clients import make_chat
 
 pytestmark = pytest.mark.asyncio
 
@@ -51,14 +52,14 @@ async def test_sweep_deadline_drains_current_db_work_before_lease_recovery(db_se
             await db.flush()
             after_cancel.append("unexpected work after cancelled DB drain")
 
-    async def lookup(mid, rid, client_id):
+    async def lookup(chat, mid, rid, client_id):
         return ready(client_id) if slow_phase == "persist" else (404, None)
 
     monkeypatch.setattr(AsyncSession, "flush", slow_flush)
     monkeypatch.setattr(chat_svc, "generation_result", lookup)
     monkeypatch.setattr(retrieval if slow_phase == "persist" else schedule,
                         "persist_terminal_attempt" if slow_phase == "persist" else "defer", slow_operation)
-    old = asyncio.create_task(retrieval.reconcile_turns_detailed(db_session_factory, turn_ids=[turn_id], strict=False))
+    old = asyncio.create_task(retrieval.reconcile_turns_detailed(make_chat(), db_session_factory, turn_ids=[turn_id], strict=False))
     await asyncio.wait_for(entered.wait(), 5)
     filters = schedule.conditions(turn_ids=[turn_id])
     assert not await schedule.claim(db_session_factory, filters, targeted=True)
@@ -68,7 +69,7 @@ async def test_sweep_deadline_drains_current_db_work_before_lease_recovery(db_se
     monkeypatch.setattr(retrieval, "persist_terminal_attempt", original_persist)
     monkeypatch.setattr(schedule, "defer", original_defer)
 
-    async def completed(mid, rid, client_id):
+    async def completed(chat, mid, rid, client_id):
         return ready(client_id)
     monkeypatch.setattr(chat_svc, "generation_result", completed)
     assert result.next_due is None
@@ -84,7 +85,7 @@ async def test_sweep_deadline_drains_current_db_work_before_lease_recovery(db_se
         assert turn.reconcile_lease_until is not None
     async with asyncio.timeout(10):
         while (
-            await retrieval.reconcile_turns_detailed(db_session_factory, turn_ids=[turn_id])
+            await retrieval.reconcile_turns_detailed(make_chat(), db_session_factory, turn_ids=[turn_id])
         ).unfinished:
             await asyncio.sleep(0.02)
 
@@ -207,7 +208,7 @@ async def test_wrong_stage_settlement_cannot_retire_missing_references(db_sessio
 
     monkeypatch.setattr(chat_svc, "finalize_run", wrong_stage)
     monkeypatch.setattr(chat_svc, "generation_result", unexpected_lookup)
-    assert await w.run_one_due(db_session_factory)
+    assert await w.run_one_due(make_chat(), db_session_factory)
     async with db_session_factory() as db:
         assert (await db.scalar(select(ChatStreamTurn))).status == "pending"
         run = await db.get(ChatRunFinalization, identity.run_id)
@@ -234,7 +235,7 @@ async def test_stale_requested_turn_number_does_not_finalize_and_wait_uses_earli
 
     monkeypatch.setattr(chat_svc, "generation_result", missing)
     monkeypatch.setattr(chat_svc, "finalize_run", premature)
-    assert await w.run_one_due(db_session_factory)
+    assert await w.run_one_due(make_chat(), db_session_factory)
     async with db_session_factory() as db:
         run = await db.get(ChatRunFinalization, identity.run_id)
         turn = await db.scalar(select(ChatStreamTurn))
@@ -244,7 +245,7 @@ async def test_stale_requested_turn_number_does_not_finalize_and_wait_uses_earli
         # past the earliest unfinished reference.
         assert turn.reconcile_available_at <= run.available_at <= turn.reconcile_available_at + timedelta(seconds=1)
         assert run.failure_count == 0
-    assert not await w.run_one_due(db_session_factory)
+    assert not await w.run_one_due(make_chat(), db_session_factory)
 
 
 @pytest.mark.parametrize("explicit_end", [False, True])
@@ -279,7 +280,7 @@ async def test_finite_settlement_drains_missing_references_before_completion(db_
     monkeypatch.setattr(chat_svc, "_run_body", exhausted)
     monkeypatch.setattr(chat_svc, "finalize_run", finalize)
     monkeypatch.setattr(chat_svc, "generation_result", missing)
-    assert await w.run_one_due(db_session_factory)
+    assert await w.run_one_due(make_chat(), db_session_factory)
     async with db_session_factory() as db:
         run = await db.get(ChatRunFinalization, identity.run_id)
         assert run.state == "pending" and run.settlement is None
@@ -290,7 +291,7 @@ async def test_finite_settlement_drains_missing_references_before_completion(db_
         run = await db.get(ChatRunFinalization, identity.run_id)
         run.available_at = run.available_at - timedelta(seconds=2)
         await db.commit()
-    assert await w.run_one_due(db_session_factory)
+    assert await w.run_one_due(make_chat(), db_session_factory)
     async with db_session_factory() as db:
         assert (await db.get(ChatRunFinalization, identity.run_id)).state == "succeeded"
         assert not list(await db.scalars(select(ChatStreamTurn).where(ChatStreamTurn.status == "pending")))
@@ -332,7 +333,7 @@ async def test_worker_recovers_committed_request_without_wake(
         await db.commit()
         call_id = call.id
 
-    async def finalize(mid, rid):
+    async def finalize(chat, mid, rid):
         return chat_svc.Settlement(
             True,
             reason_codes=("PASS_REASON",),
@@ -341,7 +342,7 @@ async def test_worker_recovers_committed_request_without_wake(
         )
 
     monkeypatch.setattr(chat_svc, "finalize_run", finalize)
-    worker = FinalizationWorker(db_session_factory, poll_seconds=0.01)
+    worker = FinalizationWorker(db_session_factory, make_chat(), poll_seconds=0.01)
     worker.start()
     try:
         async with asyncio.timeout(3):
@@ -380,12 +381,12 @@ async def test_worker_starts_and_drains_fixed_completion_consumers(
             stopped[kind] += 1
 
     def fixed_loop(kind):
-        async def consume(_factory, *, poll_seconds):
+        async def consume(chat, _factory, *, poll_seconds):
             assert _factory is db_session_factory and poll_seconds == 0.01
             await block(kind)
         return consume
 
-    runner = worker_module.FinalizationWorker(db_session_factory, poll_seconds=0.01)
+    runner = worker_module.FinalizationWorker(db_session_factory, make_chat(), poll_seconds=0.01)
     monkeypatch.setattr(runner, "_consume", lambda: block("ordinary"))
     monkeypatch.setattr(runner, "_observe_changes", lambda: block("observer"))
     monkeypatch.setattr(lifecycle, "consume_completions", fixed_loop("completion"))
@@ -418,7 +419,7 @@ async def test_remote_success_local_commit_failure_stays_retryable(
         await db.commit()
     calls = []
 
-    async def finalize(mid, rid):
+    async def finalize(chat, mid, rid):
         calls.append(rid)
         return chat_svc.Settlement(True, run_id=rid, stage_uid=identity.stage_uid)
 
@@ -430,14 +431,14 @@ async def test_remote_success_local_commit_failure_stays_retryable(
         raise RuntimeError("injected precommit failure")
 
     monkeypatch.setattr(f, "ingest_settlement", broken)
-    assert await w.run_one_due(db_session_factory)
+    assert await w.run_one_due(make_chat(), db_session_factory)
     async with db_session_factory() as db:
         row = await db.get(ChatRunFinalization, identity.run_id)
         assert row.state == "pending" and row.settlement is None
         row.available_at = datetime.now(timezone.utc) - timedelta(seconds=1)
         await db.commit()
     monkeypatch.setattr(f, "ingest_settlement", real)
-    assert await w.run_one_due(db_session_factory)
+    assert await w.run_one_due(make_chat(), db_session_factory)
     async with db_session_factory() as db:
         assert (await db.get(ChatRunFinalization, identity.run_id)).state == "succeeded"
     assert calls == ["run-A", "run-A"]
@@ -452,7 +453,7 @@ async def test_malformed_200_never_fabricates_fail(monkeypatch):
         }
 
     monkeypatch.setattr(chat_svc, "_finalize_raw", raw)
-    assert await chat_svc.finalize_run(1, "run-A") is None
+    assert await chat_svc.finalize_run(make_chat(), 1, "run-A") is None
 
 
 async def test_worker_survives_iteration_failure(monkeypatch):
@@ -470,7 +471,7 @@ async def test_worker_survives_iteration_failure(monkeypatch):
         return False
 
     monkeypatch.setattr(w, "run_one_due", iteration)
-    worker = w.FinalizationWorker(None, poll_seconds=0.01)
+    worker = w.FinalizationWorker(None, make_chat(), poll_seconds=0.01)
     worker.start()
     try:
         await asyncio.wait_for(done.wait(), 1)
@@ -502,15 +503,18 @@ async def test_remote_identity_rejects_wrong_character_and_recovers_without_axes
     monkeypatch.setattr("app.db.session.AsyncSessionLocal", db_session_factory)
     assert (
         await chat_svc.resolve_run_identity(
+            make_chat(),
             identity.member_id, identity.character_id, identity.run_id
         )
         is None
     )
     body["characterUid"] = character_uid
     initial = await chat_svc.resolve_run_identity(
+        make_chat(),
         identity.member_id, identity.character_id, identity.run_id
     )
     recovered = await chat_svc.resolve_run_identity(
+        make_chat(),
         identity.member_id, identity.character_id, identity.run_id
     )
     # RunIdentity no longer carries a baseline; recovery must preserve its identity fields.
@@ -558,7 +562,7 @@ async def test_process_stop_after_cancelled_waiter_recovers_by_expired_lease(
 
     monkeypatch.setattr(chat_svc, "finalize_run", suspended)
     w.lifecycle_events.clear()
-    runner = w.FinalizationWorker(factory, poll_seconds=0.01)
+    runner = w.FinalizationWorker(factory, make_chat(), poll_seconds=0.01)
     runner.start()
     waiting = asyncio.create_task(
         w.wait_for_call_end(
@@ -593,11 +597,11 @@ async def test_process_stop_after_cancelled_waiter_recovers_by_expired_lease(
         job.lease_until = datetime.now(timezone.utc) - timedelta(seconds=1)
         await db.commit()
 
-    async def complete(mid, rid):
+    async def complete(chat, mid, rid):
         return chat_svc.Settlement(True, run_id=rid, stage_uid=identity.stage_uid)
 
     monkeypatch.setattr(chat_svc, "finalize_run", complete)
-    assert await w.run_one_due(factory)
+    assert await w.run_one_due(make_chat(), factory)
     async with factory() as db:
         assert (await db.get(VideoChatting, call_id)).status == "ended"
         assert (await db.get(CallFinalizationIntent, call_id)).completed_at is not None
@@ -632,13 +636,13 @@ async def test_late_binding_after_abandon_enqueues_pinned_cleanup(
             db_session_factory, identity, status="ABANDONED" if closed else "ACTIVE"
         )
 
-    async def close(mid, rid):
+    async def close(chat, mid, rid):
         closed.append(rid)
         return True
 
     monkeypatch.setattr(chat_svc, "_run_body", read)
     monkeypatch.setattr(chat_svc, "close_run_on_exit", close)
-    assert await w.run_one_due(db_session_factory)
+    assert await w.run_one_due(make_chat(), db_session_factory)
     assert closed == ["run-A"]
     async with db_session_factory() as db:
         job = await db.get(ChatRunFinalization, identity.run_id)
@@ -668,7 +672,7 @@ async def test_forced_reset_observing_abandon_does_not_retry_judgment_forever(
 
     monkeypatch.setattr(chat_svc, "finalize_run", finalize)
     monkeypatch.setattr(chat_svc, "_run_body", read)
-    assert await w.run_one_due(db_session_factory)
+    assert await w.run_one_due(make_chat(), db_session_factory)
     async with db_session_factory() as db:
         job = await db.get(ChatRunFinalization, identity.run_id)
         assert job.state == "idle" and job.settlement is None
@@ -710,7 +714,7 @@ async def test_confirmed_abandon_is_not_held_by_a_stale_active_projection(
 
     monkeypatch.setattr(chat_svc, "finalize_run", finalize)
     monkeypatch.setattr(chat_svc, "_run_body", read)
-    assert await w.run_one_due(db_session_factory)
+    assert await w.run_one_due(make_chat(), db_session_factory)
     async with db_session_factory() as db:
         job = await db.get(ChatRunFinalization, identity.run_id)
         assert job.state == "idle" and job.last_error_code != "GENERATION_PENDING"
@@ -743,7 +747,7 @@ async def test_receipts_enabled_still_settles_a_run_that_was_never_projected(
 
     monkeypatch.setattr(chat_svc, "finalize_run", finalize)
     monkeypatch.setattr(chat_svc, "_run_body", read)
-    assert await w.run_one_due(db_session_factory)
+    assert await w.run_one_due(make_chat(), db_session_factory)
     async with db_session_factory() as db:
         job = await db.get(ChatRunFinalization, identity.run_id)
         assert job.state == "idle" and job.last_error_code != "GENERATION_PENDING"
@@ -793,7 +797,7 @@ async def test_automatic_malformed_run_snapshot_never_forces_finalize(
 
     monkeypatch.setattr(chat_svc, "_run_body", read)
     monkeypatch.setattr(chat_svc, "finalize_run", finalize)
-    assert await w.run_one_due(db_session_factory)
+    assert await w.run_one_due(make_chat(), db_session_factory)
     assert finalized == []
     async with db_session_factory() as db:
         job = await db.get(ChatRunFinalization, identity.run_id)
@@ -855,7 +859,7 @@ async def test_cleanup_ingests_judgment_that_wins_remote_close_race(
 
     monkeypatch.setattr(chat_svc, "_run_body", read)
     monkeypatch.setattr(chat_svc, "close_run_on_exit", close)
-    assert await w.run_one_due(db_session_factory)
+    assert await w.run_one_due(make_chat(), db_session_factory)
     async with db_session_factory() as db:
         job = await db.get(ChatRunFinalization, identity.run_id)
         assert job.state == "succeeded" and job.settlement["passed"]
@@ -890,7 +894,7 @@ async def test_automatic_completed_free_chat_retires_without_judgment(
 
     monkeypatch.setattr(chat_svc, "_run_body", read)
     monkeypatch.setattr(chat_svc, "finalize_run", finalize)
-    assert await w.run_one_due(db_session_factory)
+    assert await w.run_one_due(make_chat(), db_session_factory)
     assert calls == []
     async with db_session_factory() as db:
         assert (await db.get(ChatRunFinalization, identity.run_id)).state == "idle"
@@ -918,7 +922,7 @@ async def test_cleanup_completed_gated_run_requires_valid_judgment(
 
     monkeypatch.setattr(chat_svc, "_run_body", read)
     monkeypatch.setattr(chat_svc, "close_run_on_exit", close)
-    assert await w.run_one_due(db_session_factory)
+    assert await w.run_one_due(make_chat(), db_session_factory)
     async with db_session_factory() as db:
         job = await db.get(ChatRunFinalization, identity.run_id)
         assert job.state == "pending" and job.settlement is None
@@ -971,7 +975,7 @@ async def test_bound_exit_recovers_after_request_loss_before_remote_close(
         if exit_kind == "free_reset":
             # 이어하기(ADR-0024) 이후 재진입은 살아 있는 run 을 접지 않는다. 정리 요청이
             # 고정되는 재진입은 chat-svc 가 이미 run 을 닫은 경우다.
-            async def closed_remotely(member_id, run_id):
+            async def closed_remotely(chat, member_id, run_id):
                 return chat_svc.liveness_of(
                     {"chapter": {"status": "COMPLETED", "turnLimit": None}, "turn": {"used": 1, "remaining": None}}
                 )
@@ -984,6 +988,7 @@ async def test_bound_exit_recovers_after_request_loss_before_remote_close(
                 )
             else:
                 await service.start_call(
+                    make_chat(),
                     db, member_id=identity.member_id, character_id=identity.character_id
                 )
         except asyncio.CancelledError:
@@ -994,7 +999,7 @@ async def test_bound_exit_recovers_after_request_loss_before_remote_close(
         assert job.state == "pending" and job.close_without_settlement
     closed = []
 
-    async def close(mid, rid):
+    async def close(chat, mid, rid):
         closed.append(rid)
         return True
 
@@ -1014,10 +1019,11 @@ async def test_bound_exit_recovers_after_request_loss_before_remote_close(
     monkeypatch.setattr(w, "wait_for_pair", original_wait)
     monkeypatch.setattr(chat_svc, "close_run_on_exit", close)
     monkeypatch.setattr(chat_svc, "_run_body", read)
-    assert await w.run_one_due(db_session_factory)
+    assert await w.run_one_due(make_chat(), db_session_factory)
     assert closed == [identity.run_id]
     async with db_session_factory() as db:
         later = await service.start_call(
+            make_chat(),
             db, member_id=identity.member_id, character_id=identity.character_id
         )
         assert later.id != old_call_id
@@ -1060,7 +1066,7 @@ async def test_unjudged_remote_terminal_cannot_complete_accepted_explicit_end(
 
     monkeypatch.setattr(chat_svc, "finalize_run", finalize)
     monkeypatch.setattr(chat_svc, "_run_body", read)
-    assert await w.run_one_due(db_session_factory)
+    assert await w.run_one_due(make_chat(), db_session_factory)
     async with db_session_factory() as db:
         job = await db.get(ChatRunFinalization, identity.run_id)
         intent = await db.get(CallFinalizationIntent, call_id)
@@ -1085,7 +1091,7 @@ async def test_lifecycle_metrics_record_due_age_claim_wait_and_execution_without
         )
         await db.commit()
 
-    async def finalized(member_id, run_id):  # noqa: ARG001
+    async def finalized(chat, member_id, run_id):  # noqa: ARG001
         return chat_svc.Settlement(
             True, run_id=run_id, stage_uid=identity.stage_uid
         )
@@ -1093,7 +1099,7 @@ async def test_lifecycle_metrics_record_due_age_claim_wait_and_execution_without
     w.lifecycle_events.clear()
     monkeypatch.setattr(chat_svc, "finalize_run", finalized)
 
-    assert await w.run_one_due(db_session_factory)
+    assert await w.run_one_due(make_chat(), db_session_factory)
 
     event = w.lifecycle_events[-1]
     assert event.purpose == "end"
@@ -1130,7 +1136,7 @@ async def test_same_run_waiters_do_not_execute_or_cancel_runner(db_session_facto
     release = asyncio.Event()
     calls = 0
     cancelled = False
-    async def finalize(mid, rid):
+    async def finalize(chat, mid, rid):
         nonlocal calls, cancelled
         calls += 1
         entered.set()
@@ -1141,7 +1147,7 @@ async def test_same_run_waiters_do_not_execute_or_cancel_runner(db_session_facto
             cancelled = True
             raise
     monkeypatch.setattr(chat_svc, "finalize_run", finalize)
-    runner = w.FinalizationWorker(db_session_factory, poll_seconds=0.01)
+    runner = w.FinalizationWorker(db_session_factory, make_chat(), poll_seconds=0.01)
     runner.start()
     # 시한은 상한일 뿐이다 — 보통 0.1초 안에 끝난다. 바쁜 CI 러너에서 1초로는 정산 시작을
     # 못 보고 TimeoutError 로 떨어진 적이 있다(2026-10-28 api-svc #212). 대기자 시한도 같이
@@ -1208,7 +1214,7 @@ async def test_mixed_runs_and_http_waiters_share_fixed_execution_max(db_session_
     entered = asyncio.Queue()
     release = asyncio.Event()
     active = maximum = 0
-    async def finalize(mid, rid):
+    async def finalize(chat, mid, rid):
         nonlocal active, maximum
         active += 1
         maximum = max(active, maximum)
@@ -1219,7 +1225,7 @@ async def test_mixed_runs_and_http_waiters_share_fixed_execution_max(db_session_
         finally:
             active -= 1
     monkeypatch.setattr(chat_svc, "finalize_run", finalize)
-    runner = w.FinalizationWorker(db_session_factory, poll_seconds=0.01)
+    runner = w.FinalizationWorker(db_session_factory, make_chat(), poll_seconds=0.01)
     runner.start()
     runner.start()  # Repeated start never constructs another pool.
     waiters = [asyncio.create_task(w.wait_for_call_end(db_session_factory,
@@ -1259,7 +1265,7 @@ async def test_attempt_deadline_records_retry_and_releases_slot(db_session_facto
         await asyncio.Event().wait()
     monkeypatch.setattr(chat_svc, "finalize_run", never)
     monkeypatch.setattr(w, "attempt_timeout_seconds", lambda settings: 0.01)
-    assert await w.run_one_due(db_session_factory)
+    assert await w.run_one_due(make_chat(), db_session_factory)
     async with db_session_factory() as db:
         job = await db.get(ChatRunFinalization, identity.run_id)
         assert job.state == "pending" and job.last_error_code == "ATTEMPT_TIMEOUT"
@@ -1313,7 +1319,7 @@ async def test_free_chat_explicit_end_recovers_close_loss_and_has_no_settlement(
         body["chapter"]["turnLimit"] = None
         body["turn"] = {"used": 12, "remaining": None}
         return body
-    async def close(mid, rid):
+    async def close(chat, mid, rid):
         closes.append(rid)
         return False  # Remote committed, but HTTP response was lost.
     async def forbidden(*args, **kwargs):
@@ -1321,16 +1327,16 @@ async def test_free_chat_explicit_end_recovers_close_loss_and_has_no_settlement(
     monkeypatch.setattr(chat_svc, "_run_body", read)
     monkeypatch.setattr(chat_svc, "close_run_on_exit", close)
     monkeypatch.setattr(chat_svc, "finalize_run", forbidden)
-    assert await w.run_one_due(db_session_factory)
+    assert await w.run_one_due(make_chat(), db_session_factory)
     async with db_session_factory() as db:
         row = await db.get(ChatRunFinalization, identity.run_id)
         row.available_at = w.now() - timedelta(seconds=1)
         await db.commit()
-    assert await w.run_one_due(db_session_factory)
+    assert await w.run_one_due(make_chat(), db_session_factory)
     async with db_session_factory() as db:
         intent = await db.get(CallFinalizationIntent, call.id)
         assert intent.completed_at is not None
-        result = await service.end_call(db, member_id=identity.member_id, call_id=call.id)
+        result = await service.end_call(make_chat(), db, member_id=identity.member_id, call_id=call.id)
         assert result.call.status == "ended" and result.call.mission_cleared is None
         assert await db.scalar(select(func.count()).select_from(MemberStageSettlement)) == 0
         assert await db.scalar(select(func.count()).select_from(ChattingHistory).where(ChattingHistory.message_type == "call_end")) == 1
@@ -1364,7 +1370,7 @@ async def test_confirmed_free_chat_close_retires_never_admitted_turn_without_his
     async def missing(*args): return 404, None
     monkeypatch.setattr(chat_svc, "_run_body", read)
     monkeypatch.setattr(chat_svc, "generation_result", missing)
-    assert await w.run_one_due(db_session_factory)
+    assert await w.run_one_due(make_chat(), db_session_factory)
     async with db_session_factory() as db:
         assert (await db.get(CallFinalizationIntent, call.id)).completed_at is not None
         turn = await db.get(ChatStreamTurn, turn_id)
@@ -1410,7 +1416,7 @@ async def test_end_waiter_reports_confirmed_missing_run_as_closed(db_session_fac
     async with db_session_factory() as db:
         with pytest.raises(DomainError) as exc:
             async with asyncio.timeout(3):
-                await service.end_call(db, member_id=identity.member_id, call_id=call_id)
+                await service.end_call(make_chat(), db, member_id=identity.member_id, call_id=call_id)
         assert exc.value.status_code == 409
         assert exc.value.detail["code"] == "CALL_RUN_CLOSED"
 
@@ -1450,10 +1456,10 @@ async def test_confirmed_gone_run_retires_unjudged_after_repeated_404(
     async def missing(*args, **kwargs):
         return None
 
-    async def gone(member_id, run_id):
+    async def gone(chat, member_id, run_id):
         return True
 
-    async def no_result(member_id, run_id):
+    async def no_result(chat, member_id, run_id):
         return None
 
     async def generation_pending(*args, **kwargs):
@@ -1469,7 +1475,7 @@ async def test_confirmed_gone_run_retires_unjudged_after_repeated_404(
 
     # 1·2회째: 아직 은퇴하지 않는다 — 배포 중 라우팅 오류·복제 지연일 수 있다.
     for expected in (1, 2):
-        assert await w.run_one_due(db_session_factory)
+        assert await w.run_one_due(make_chat(), db_session_factory)
         async with db_session_factory() as db:
             row = await db.get(ChatRunFinalization, identity.run_id)
             assert row.state == "pending"
@@ -1478,7 +1484,7 @@ async def test_confirmed_gone_run_retires_unjudged_after_repeated_404(
         await _due(db_session_factory, identity.run_id)
 
     # 3회째지만 최소 관찰 시간이 안 찼다 — 여전히 재시도.
-    assert await w.run_one_due(db_session_factory)
+    assert await w.run_one_due(make_chat(), db_session_factory)
     async with db_session_factory() as db:
         row = await db.get(ChatRunFinalization, identity.run_id)
         assert row.state == "pending" and row.last_error_code.startswith("RUN_GONE_3_")
@@ -1486,7 +1492,7 @@ async def test_confirmed_gone_run_retires_unjudged_after_repeated_404(
 
     # 관찰 시간이 찬 뒤의 404 — 은퇴.
     clock["now"] = clock["now"] + timedelta(seconds=f.RUN_GONE_MIN_SECONDS + 1)
-    assert await w.run_one_due(db_session_factory)
+    assert await w.run_one_due(make_chat(), db_session_factory)
     async with db_session_factory() as db:
         row = await db.get(ChatRunFinalization, identity.run_id)
         assert row.state == "idle" and row.close_without_settlement
@@ -1500,7 +1506,7 @@ async def test_confirmed_gone_run_retires_unjudged_after_repeated_404(
         assert intent.run_id == identity.run_id and intent.completed_at is None
         assert (intent.end_requested_at is not None) == (request_kind == "explicit_end")
         with pytest.raises(DomainError) as exc:
-            await service.end_call(db, member_id=identity.member_id, call_id=call.id)
+            await service.end_call(make_chat(), db, member_id=identity.member_id, call_id=call.id)
         assert exc.value.status_code == 409
         assert exc.value.detail["code"] == "CALL_RUN_CLOSED"
         stage_after = await relationship.get_stage(
@@ -1509,12 +1515,13 @@ async def test_confirmed_gone_run_retires_unjudged_after_repeated_404(
         assert stage_after == stage_before
         # 다음 통화 시작이 지난 판을 접고 새 판을 연다 — 사용자가 풀린다.
         later = await service.start_call(
+            make_chat(),
             db, member_id=identity.member_id, character_id=identity.character_id
         )
         assert later.id != call.id
         await db.commit()
     # 은퇴한 작업은 더 이상 due 가 아니다.
-    assert not await w.run_one_due(db_session_factory)
+    assert not await w.run_one_due(make_chat(), db_session_factory)
 
 
 @pytest.mark.parametrize("force", [True, False])
@@ -1534,19 +1541,19 @@ async def test_gone_streak_resets_when_run_reappears(db_session_factory, monkeyp
             return None
         return await snapshot(db_session_factory, identity)
 
-    async def gone(member_id, run_id):
+    async def gone(chat, member_id, run_id):
         return state["gone"]
 
-    async def no_result(member_id, run_id):
+    async def no_result(chat, member_id, run_id):
         return None
 
     monkeypatch.setattr(chat_svc, "_run_body", body)
     monkeypatch.setattr(chat_svc, "run_is_gone", gone)
     monkeypatch.setattr(chat_svc, "finalize_run", no_result)
-    assert await w.run_one_due(db_session_factory)
+    assert await w.run_one_due(make_chat(), db_session_factory)
     await _due(db_session_factory, identity.run_id)
     state["gone"] = False
-    assert await w.run_one_due(db_session_factory)
+    assert await w.run_one_due(make_chat(), db_session_factory)
     async with db_session_factory() as db:
         row = await db.get(ChatRunFinalization, identity.run_id)
         assert row.state == ("pending" if force else "idle")
@@ -1557,7 +1564,7 @@ async def test_gone_streak_resets_when_run_reappears(db_session_factory, monkeyp
         await db.commit()
     await _due(db_session_factory, identity.run_id)
     state["gone"] = True
-    assert await w.run_one_due(db_session_factory)
+    assert await w.run_one_due(make_chat(), db_session_factory)
     async with db_session_factory() as db:
         row = await db.get(ChatRunFinalization, identity.run_id)
         assert row.state == "pending" and row.last_error_code.startswith("RUN_GONE_1_")

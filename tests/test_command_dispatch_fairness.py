@@ -29,6 +29,7 @@ from app.services.conversation import finalization as f
 from app.services.conversation import finalization_worker as w
 from app.services.conversation.finalization_types import AttemptOutcome, RunIdentity
 from tests.services.test_call_session import unbound
+from tests.chat_clients import current_chat, install_chat, same_chat
 
 # Concurrent consumers need independent SQLite connections; the shared in-memory
 # connection would serialise the very overlap these tests are about.
@@ -102,11 +103,11 @@ def selection_only(monkeypatch):
     """
     picked = []
 
-    async def session(factory, claim):
+    async def session(chat, factory, claim):
         picked.append(("session", claim.call_id))
         return True
 
-    async def run(factory, claim):
+    async def run(chat, factory, claim):
         picked.append(
             (
                 "end" if claim.force_finalize or claim.close_without_settlement else "check",
@@ -155,11 +156,11 @@ class Pool:
         self._stop = asyncio.Event()
         real_session, real_claim = w.process_call_session, w.process_claim
 
-        async def session(factory_, claim):
+        async def session(chat, factory_, claim):
             self._record(("session", claim.call_id))
-            return await real_session(factory_, claim)
+            return await real_session(chat, factory_, claim)
 
-        async def run(factory_, claim):
+        async def run(chat, factory_, claim):
             self._record(
                 (
                     "end"
@@ -168,7 +169,7 @@ class Pool:
                     claim.identity.run_id,
                 )
             )
-            return await real_claim(factory_, claim)
+            return await real_claim(chat, factory_, claim)
 
         monkeypatch.setattr(w, "process_call_session", session)
         monkeypatch.setattr(w, "process_claim", run)
@@ -180,7 +181,7 @@ class Pool:
     def start(self):
         async def consume():
             while not self._stop.is_set():
-                if not await w.run_one_due(self.factory):
+                if not await w.run_one_due(current_chat(), self.factory):
                     # Nothing was due at this instant. The real loop waits on its
                     # wake event; here the only thing that matters is that an idle
                     # consumer comes back, so it yields and asks again.
@@ -226,12 +227,12 @@ def session_send(monkeypatch, identity, *, stall=None):
             bound.append(run_id)
             return Response(run_id)
 
-    async def resolve(member_id, character_id, run_id):
+    async def resolve(chat, member_id, character_id, run_id):
         return RunIdentity(
             run_id, identity.member_id, identity.character_id, identity.stage_uid,
         )
 
-    monkeypatch.setattr(chat_svc, "_rest", lambda: Rest())
+    install_chat(monkeypatch, same_chat(Rest()))
     monkeypatch.setattr(chat_svc, "resolve_run_identity", resolve)
     return bound
 
@@ -274,7 +275,7 @@ async def test_a_stalled_end_read_holds_every_consumer_and_the_freed_slot_takes_
     identity, call_id, request = await seeded(db_session_factory)
     stall = Stall()
 
-    async def run_body(member_id, run_id, *, timeout=None):
+    async def run_body(chat, member_id, run_id, *, rest=None):
         await stall.hold()
         return None
 
@@ -357,7 +358,7 @@ async def test_a_due_end_is_not_queued_behind_a_backlog_of_older_checks(
     )
     picked = selection_only(monkeypatch)
     for _ in range(3):
-        assert await w.run_one_due(db_session_factory)
+        assert await w.run_one_due(current_chat(), db_session_factory)
     kinds = [kind for kind, _ in picked]
     assert kinds.count("end") == 1
     assert kinds.index("end") == 0
@@ -373,9 +374,9 @@ async def test_one_waiting_kind_keeps_every_dispatch_slot(
         await run_due(db_session_factory, identity, f"check-{index}", end=False)
     picked = selection_only(monkeypatch)
     for _ in range(4):
-        assert await w.run_one_due(db_session_factory)
+        assert await w.run_one_due(current_chat(), db_session_factory)
     assert [kind for kind, _ in picked] == ["check"] * 4
-    assert not await w.run_one_due(db_session_factory)
+    assert not await w.run_one_due(current_chat(), db_session_factory)
 
 
 async def test_three_waiting_kinds_take_turns_instead_of_one_taking_every_slot(
@@ -389,7 +390,7 @@ async def test_three_waiting_kinds_take_turns_instead_of_one_taking_every_slot(
         await run_due(db_session_factory, identity, f"end-{index}", end=True)
     picked = selection_only(monkeypatch)
     for _ in range(6):
-        assert await w.run_one_due(db_session_factory)
+        assert await w.run_one_due(current_chat(), db_session_factory)
     kinds = [kind for kind, _ in picked]
     assert sorted(kinds) == ["check", "check", "end", "end", "session", "session"]
     # No kind takes two slots in a row while the others are still waiting.
@@ -403,9 +404,9 @@ async def test_a_run_targeted_call_still_takes_that_run_and_never_a_session(
     await session_due(db_session_factory, call_id, request)
     await run_due(db_session_factory, identity, "run-end", end=True)
     picked = selection_only(monkeypatch)
-    assert await w.run_one_due(db_session_factory, run_id="run-end")
+    assert await w.run_one_due(current_chat(), db_session_factory, run_id="run-end")
     assert picked == [("end", "run-end")]
-    assert not await w.run_one_due(db_session_factory, run_id="run-missing")
+    assert not await w.run_one_due(current_chat(), db_session_factory, run_id="run-missing")
     assert picked == [("end", "run-end")]
 
 
@@ -425,11 +426,11 @@ async def test_prefer_session_takes_a_due_session_out_of_rotation_order(
     picked = selection_only(monkeypatch)
 
     w.dispatch_rotation.assign("session")
-    assert await w.run_one_due(db_session_factory)
+    assert await w.run_one_due(current_chat(), db_session_factory)
     assert picked[0][0] == "end"
 
     w.dispatch_rotation.assign("session")
-    assert await w.run_one_due(db_session_factory, prefer_session=True)
+    assert await w.run_one_due(current_chat(), db_session_factory, prefer_session=True)
     assert picked[1][0] == "session"
 async def test_the_candidate_read_never_reports_work_the_claims_cannot_take(
     db_session_factory,
@@ -453,7 +454,7 @@ async def test_the_candidate_read_never_reports_work_the_claims_cannot_take(
         await db.commit()
     async with db_session_factory() as db:
         assert await w._due_kinds(db, now=await f.database_now(db, w.now())) == frozenset()
-    assert not await w.run_one_due(db_session_factory)
+    assert not await w.run_one_due(current_chat(), db_session_factory)
 
     async with db_session_factory() as db:
         now = await f.database_now(db, w.now())
@@ -479,7 +480,7 @@ async def test_a_command_already_dispatched_to_chat_is_not_a_dispatch_candidate(
         await db.commit()
     async with db_session_factory() as db:
         assert await w._due_kinds(db, now=await f.database_now(db, w.now())) == frozenset()
-    assert not await w.run_one_due(db_session_factory)
+    assert not await w.run_one_due(current_chat(), db_session_factory)
 
 
 async def test_the_candidate_read_takes_no_lease_and_leaves_the_row_claimable(
@@ -494,7 +495,7 @@ async def test_the_candidate_read_takes_no_lease_and_leaves_the_row_claimable(
         row = await db.get(ChatRunFinalization, "run-end")
         assert row.state == "pending" and row.lease_token is None
     picked = selection_only(monkeypatch)
-    assert await w.run_one_due(db_session_factory)
+    assert await w.run_one_due(current_chat(), db_session_factory)
     assert picked == [("end", "run-end")]
 
 
@@ -580,7 +581,7 @@ async def test_a_waiting_request_charges_a_stalled_session_send_to_chat_not_disp
     await session_due(db_session_factory, call_id, request)
     stall = Stall(count=1)
     session_send(monkeypatch, identity, stall=stall)
-    runner = w.FinalizationWorker(db_session_factory, poll_seconds=0.01)
+    runner = w.FinalizationWorker(db_session_factory, current_chat(), poll_seconds=0.01)
     runner.start()
     # The route binds the request's identity before it waits, which is also what
     # installs the accounting this request's binding wait accumulates into.
@@ -628,12 +629,12 @@ async def test_an_expired_lease_is_redelivered_to_the_next_consumer_once(
     monkeypatch.setattr(w, "lease_timeout_seconds", lambda settings: 90.0)
     stall = Stall(count=1)
 
-    async def run_body(member_id, run_id, *, timeout=None):
+    async def run_body(chat, member_id, run_id, *, rest=None):
         await stall.hold()
         return None
 
     monkeypatch.setattr(chat_svc, "_run_body", run_body)
-    attempt = asyncio.create_task(w.run_one_due(db_session_factory))
+    attempt = asyncio.create_task(w.run_one_due(current_chat(), db_session_factory))
     await asyncio.wait_for(stall.all_stalled.wait(), 10)
     attempt.cancel()
     with pytest.raises(asyncio.CancelledError):
@@ -648,7 +649,7 @@ async def test_an_expired_lease_is_redelivered_to_the_next_consumer_once(
         row.lease_until = datetime.now(timezone.utc) - timedelta(seconds=1)
         await db.commit()
     picked = selection_only(monkeypatch)
-    assert await w.run_one_due(db_session_factory)
+    assert await w.run_one_due(current_chat(), db_session_factory)
     assert picked == [("end", "run-end")]
     async with db_session_factory() as db:
         assert (await db.get(ChatRunFinalization, "run-end")).attempt_count == 2
@@ -663,7 +664,7 @@ async def test_a_request_arriving_while_a_check_runs_replays_it_as_a_due_end(
     claimed = asyncio.Event()
     release = asyncio.Event()
 
-    async def run(factory, claim):
+    async def run(chat, factory, claim):
         claimed.set()
         await release.wait()
         async with db_session_factory() as db:
@@ -672,7 +673,7 @@ async def test_a_request_arriving_while_a_check_runs_replays_it_as_a_due_end(
             return outcome
 
     monkeypatch.setattr(w, "process_claim", run)
-    attempt = asyncio.create_task(w.run_one_due(db_session_factory))
+    attempt = asyncio.create_task(w.run_one_due(current_chat(), db_session_factory))
     await asyncio.wait_for(claimed.wait(), 10)
     async with db_session_factory() as db:
         await f.request_run(db, run_id="run-A", force=True)

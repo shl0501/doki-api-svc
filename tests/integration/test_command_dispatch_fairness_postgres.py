@@ -21,6 +21,7 @@ from app.services.conversation import finalization_worker as w
 from app.services.conversation.finalization_types import AttemptOutcome, RunIdentity
 from tests.integration.test_call_finalization_postgres import pg_factory as _pg_factory
 from tests.services.test_call_session import unbound
+from tests.chat_clients import make_chat, same_chat
 
 pg_factory = _pg_factory
 pytestmark = pytest.mark.asyncio
@@ -61,11 +62,11 @@ async def run_due(factory, identity, run_id, *, end, at=None):
 def selection_only(monkeypatch):
     picked = []
 
-    async def session(factory, claim):
+    async def session(chat, factory, claim):
         picked.append(("session", claim.call_id))
         return True
 
-    async def run(factory, claim):
+    async def run(chat, factory, claim):
         picked.append(
             (
                 "end" if claim.force_finalize or claim.close_without_settlement else "check",
@@ -105,10 +106,10 @@ async def test_two_consumers_reading_one_due_call_leave_exactly_one_owner_execut
             sent.append(kwargs.get("extra_headers", {}).get("Idempotency-Key"))
             return Response()
 
-    async def resolve(member_id, character_id, run_id):
+    async def resolve(chat, member_id, character_id, run_id):
         return identity
 
-    monkeypatch.setattr(chat_svc, "_rest", lambda: Rest())
+    chat = same_chat(Rest())
     monkeypatch.setattr(chat_svc, "resolve_run_identity", resolve)
     monkeypatch.setattr(w, "_worker_for", lambda _: None)
 
@@ -124,7 +125,7 @@ async def test_two_consumers_reading_one_due_call_leave_exactly_one_owner_execut
     monkeypatch.setattr(w, "_due_kinds", due_kinds)
 
     results = await asyncio.wait_for(
-        asyncio.gather(w.run_one_due(pg_factory), w.run_one_due(pg_factory)), 20
+        asyncio.gather(w.run_one_due(chat, pg_factory), w.run_one_due(chat, pg_factory)), 20
     )
     assert sorted(results) == [False, True]
     assert len(sent) == 1
@@ -166,7 +167,7 @@ async def test_concurrent_passes_take_different_kinds_instead_of_one_kind_twice(
 
     monkeypatch.setattr(w, "_due_kinds", due_kinds)
     results = await asyncio.wait_for(
-        asyncio.gather(*(w.run_one_due(pg_factory) for _ in range(passes))), 20
+        asyncio.gather(*(w.run_one_due(make_chat(), pg_factory) for _ in range(passes))), 20
     )
     assert results == [True] * passes
     kinds = [kind for kind, _ in picked]
@@ -217,7 +218,7 @@ async def test_a_due_end_is_not_queued_behind_older_due_checks_on_postgres(
     picked = selection_only(monkeypatch)
     monkeypatch.setattr(w, "_worker_for", lambda _: None)
     for _ in range(3):
-        assert await w.run_one_due(pg_factory)
+        assert await w.run_one_due(make_chat(), pg_factory)
     kinds = [kind for kind, _ in picked]
     assert kinds.index("end") == 0
     assert [name for kind, name in picked if kind == "check"] == ["check-0", "check-1"]
@@ -267,4 +268,4 @@ async def test_an_end_requested_before_the_session_was_ever_sent_is_not_dispatch
         assert await w._due_kinds(db, now=await f.database_now(db, w.now())) == frozenset()
         assert await s.claim_due_call_session(db, now=w.now(), lease_seconds=90) is None
         await db.commit()
-    assert not await w.run_one_due(pg_factory)
+    assert not await w.run_one_due(make_chat(), pg_factory)

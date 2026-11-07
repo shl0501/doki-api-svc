@@ -24,6 +24,7 @@ from tests.test_conversation_stream_api import (
     _stream_app,
     maker,  # noqa: F401 -- shared SQLite fixture
 )
+from tests.chat_clients import make_chat
 
 
 @pytest.mark.parametrize("limit", [0, -1])
@@ -88,7 +89,7 @@ async def test_reference_cap_preserves_existing_work_and_releases_stream_slot(
                 member_id=42, character_ref="luna"
             )
             async with maker() as db:
-                identity = await conversation_stream.chat_svc.resolve_run_identity(
+                identity = await conversation_stream.chat_svc.resolve_run_identity(make_chat(), 
                     42, context.character_id, "run-1"
                 )
                 await conversation_stream.finalization.register_run(
@@ -286,7 +287,7 @@ async def test_rejected_historical_pending_reference_requeues_closed_cleanup(
                 member_id=42, character_ref="luna"
             )
             async with maker() as db:
-                identity = await conversation_stream.chat_svc.resolve_run_identity(
+                identity = await conversation_stream.chat_svc.resolve_run_identity(make_chat(), 
                     42, context.character_id, "run-1"
                 )
                 await conversation_stream.finalization.register_run(

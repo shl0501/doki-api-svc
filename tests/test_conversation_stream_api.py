@@ -33,6 +33,7 @@ from app.services.chat_stream.types import StreamTurnStatus
 from app.services.chat_stream.upstream import ManagedUpstream
 from app.api.routes import conversation_stream
 from app.main import create_app
+from tests.chat_clients import stub_clients
 
 
 @compiles(BigInteger, "sqlite")
@@ -271,7 +272,7 @@ def _finite_generation(
 
 
 def _stub_ready_result(monkeypatch, *, job_id="job-1", mode="inline", event_id=2):
-    async def result(member_id, run_id, client_message_id):
+    async def result(chat, member_id, run_id, client_message_id):
         body = _finite_generation(run_id=run_id, client_message_id=client_message_id,
                                   job_id=job_id, mode=mode, ready=True)
         body["terminal"]["eventId"] = event_id
@@ -481,7 +482,7 @@ def _stream_app(
 
     get_settings.cache_clear()
     app = create_app()
-    app.state.chat_stream_upstream = upstream
+    app.state.clients = stub_clients(chat_stream=upstream)
     app.state.chat_stream_capacity = capacity
     app.dependency_overrides[get_stream_member_id] = lambda: member_id
     if session_factory is not None:
@@ -554,6 +555,7 @@ async def test_message_http_validation_does_not_echo_invalid_user_text(monkeypat
 
     get_settings.cache_clear()
     app = create_app()
+    app.state.clients = stub_clients()
     app.dependency_overrides[get_stream_member_id] = lambda: 42
     try:
         for payload, field, secret in cases:
@@ -582,6 +584,7 @@ async def test_disabled_post_is_hidden_before_any_stream_resource_lookup(monkeyp
 
     get_settings.cache_clear()
     app = create_app()
+    app.state.clients = stub_clients()
     app.dependency_overrides[get_stream_member_id] = lambda: 42
 
     try:
@@ -673,7 +676,7 @@ async def test_post_stream_admits_and_relays_canonical_frames_with_trusted_argum
         "X-Request-Id": "request-1",
     })
 
-    async def fake_ensure_run(member_id, character_id, character_uid):
+    async def fake_ensure_run(chat, member_id, character_id, character_uid):
         assert (member_id, character_id, character_uid) == (
             42,
             character.id,
@@ -779,6 +782,7 @@ async def test_disconnect_before_accepted_closes_upstream_without_recovery(
     )
     task = asyncio.create_task(conversation_stream.stream_message(
         request,
+        clients=request.app.state.clients,
         character_ref="luna",
         body=ChatStreamRequest(
             message="hello",
@@ -853,6 +857,7 @@ async def test_disconnect_racing_with_accepted_closes_upstream_and_releases_capa
         with pytest.raises(ClientDisconnect):
             await conversation_stream.stream_message(
                 request,
+                clients=request.app.state.clients,
                 character_ref="luna",
                 body=ChatStreamRequest(
                     message="hello",
@@ -926,7 +931,7 @@ async def test_relay_terminal_reconciles_reference_metadata_from_finite_source(
     async def ensure_run(*args):  # noqa: ARG001
         return "run-source"
 
-    async def generation_result(member_id, run_id, client_message_id):
+    async def generation_result(chat, member_id, run_id, client_message_id):
         assert (member_id, run_id, client_message_id) == (
             42,
             "run-source",
@@ -1016,7 +1021,7 @@ async def test_retryable_failure_is_marked_pending_before_retry_dispatch_and_rec
     async def request_run(db, *, run_id, **kwargs):  # noqa: ARG001
         requested_runs.append(run_id)
 
-    async def generation_result(member_id, run_id, client_message_id):
+    async def generation_result(chat, member_id, run_id, client_message_id):
         assert (member_id, run_id, client_message_id) == (
             42,
             "run-seeded",
@@ -1103,7 +1108,7 @@ async def test_superseded_retry_restores_confirmed_previous_failure(
 
     generation_reads = 0
 
-    async def generation_result(member_id, run_id, client_message_id):  # noqa: ARG001
+    async def generation_result(chat, member_id, run_id, client_message_id):  # noqa: ARG001
         nonlocal generation_reads
         generation_reads += 1
         return 200, _finite_generation(run_id=run_id, client_message_id=client_message_id, mode="worker")
@@ -2033,6 +2038,7 @@ async def test_disconnect_before_terminal_frame_closes_upstream(monkeypatch, mak
     )
     response = await conversation_stream.stream_events(
         request,
+        clients=request.app.state.clients,
         character_ref="luna",
         turn_id=turn_id,
         member_id=42,
@@ -2065,6 +2071,7 @@ async def test_disconnect_after_terminal_frame_does_not_schedule_recovery(monkey
     )
     response = await conversation_stream.stream_events(
         request,
+        clients=request.app.state.clients,
         character_ref="luna",
         turn_id=turn_id,
         member_id=42,
@@ -2099,6 +2106,7 @@ async def test_asgi_send_failure_after_downstream_disconnect_closes_upstream(
     )
     response = await conversation_stream.stream_events(
         request,
+        clients=request.app.state.clients,
         character_ref="luna",
         turn_id=turn_id,
         member_id=42,
@@ -2150,6 +2158,7 @@ async def test_relay_drops_validated_stale_attempt_frames_without_writing(
     )
     response = await conversation_stream.stream_events(
         request,
+        clients=request.app.state.clients,
         character_ref="luna",
         turn_id=turn_id,
         member_id=42,
@@ -2180,7 +2189,7 @@ async def test_existing_client_message_id_is_found_before_ensure_run(monkeypatch
         _accepted("job-seeded", mode="worker"),
         _failed("job-seeded"),
     ])
-    async def result(member_id, run_id, client_message_id):
+    async def result(chat, member_id, run_id, client_message_id):
         return 200, _finite_generation(run_id=run_id, client_message_id=client_message_id,
                                       job_id="job-seeded", mode="worker", retryable=False,
                                       code="TEST_FAILURE")
@@ -2427,6 +2436,7 @@ async def test_stream_response_has_no_database_session_open_before_or_during_rel
 
     response = await conversation_stream.stream_message(
         request,
+        clients=request.app.state.clients,
         character_ref="luna",
         body=ChatStreamRequest(message="hello", client_message_id="client-1"),
         member_id=42,
@@ -2466,6 +2476,7 @@ async def test_reconnect_closes_ownership_session_before_relay(monkeypatch, make
 
     response = await conversation_stream.stream_events(
         request,
+        clients=request.app.state.clients,
         character_ref="luna",
         turn_id=turn_id,
         member_id=42,
@@ -2524,6 +2535,7 @@ async def test_pre_response_cleanup_releases_capacity_and_preserves_original_err
         with pytest.raises(HTTPException) as exc_info:
             await conversation_stream.stream_message(
                 request,
+                clients=request.app.state.clients,
                 character_ref="luna",
                 body=ChatStreamRequest(message="hello", client_message_id="client-1"),
                 member_id=42,

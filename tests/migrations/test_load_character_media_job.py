@@ -23,7 +23,7 @@ def test_explore_and_stage_preview_are_created_and_repeatable(migration_db, monk
     stored: dict[str, int] = {}
     monkeypatch.setattr(s3, "exists", _no_exists_check)
 
-    def put(*, key, content, content_type):
+    def put(_client, *, key, content, content_type):
         assert key not in stored, "같은 원천을 두 번 올리지 않는다"
         stored[key] = len(content)
         return key
@@ -86,7 +86,7 @@ def test_existing_explore_video_is_repointed_not_duplicated(migration_db, monkey
         c.execute("INSERT INTO media(id,media_type,status) VALUES (700,'video','ready')")
         c.execute("INSERT INTO file_store(media_id,variant_type,key,size_byte) VALUES (700,'original','api-svc/characters/2/profile/old/original.mp4',1)")
         c.execute("INSERT INTO character_media(character_id,media_id,usage_type,content_order) VALUES (2,700,'explore_video',0)")
-    monkeypatch.setattr(s3, "put_bytes", lambda *, key, content, content_type: key)
+    monkeypatch.setattr(s3, "put_bytes", lambda _client, *, key, content, content_type: key)
     assert job.main([]) == 0
     rows = _rows(migration_db,
         "SELECT f.source_ref, f.key FROM character_media cm JOIN file_store f ON f.media_id = cm.media_id AND f.variant_type='original' "
@@ -128,7 +128,7 @@ def test_stage_photo_uploads_an_image_and_makes_image_media(migration_db, monkey
                   "VALUES (101,10,1,gen_random_uuid(),'MISSION','STRANGER',10)")
     stored: dict[str, str] = {}
     monkeypatch.setattr(s3, "exists", _no_exists_check)
-    monkeypatch.setattr(s3, "put_bytes", lambda *, key, content, content_type: stored.setdefault(key, content_type) and key)
+    monkeypatch.setattr(s3, "put_bytes", lambda _client, *, key, content, content_type: stored.setdefault(key, content_type) and key)
 
     for _ in range(2):
         assert job.main([]) == 0
@@ -167,7 +167,7 @@ def test_handle_photos_use_real_ids_and_keep_profile_and_stages_separate(migrati
     stored: dict[str, bytes] = {}
     monkeypatch.setattr(s3, "exists", _no_exists_check)
 
-    def put(*, key, content, content_type):
+    def put(_client, *, key, content, content_type):
         assert content_type == "image/png"
         assert key not in stored
         stored[key] = content
@@ -237,7 +237,7 @@ def test_handle_outcomes_use_the_selected_stage_videos(migration_db, monkeypatch
     stored = {}
     digests = {}
     monkeypatch.setattr(s3, "exists", _no_exists_check)
-    def put(*, key, content, content_type):
+    def put(_client, *, key, content, content_type):
         assert content_type == "video/mp4"
         assert key not in stored
         digests[key] = hashlib.md5(content).hexdigest()

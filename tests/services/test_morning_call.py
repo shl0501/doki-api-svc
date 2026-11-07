@@ -19,6 +19,7 @@ from app.models.morning_call import MorningCallSchedule as Schedule
 from app.services.morning_call import delivery, scheduler, service
 from app.services.morning_call.timing import next_fire, utc
 from app.services.morning_call.transport import DeliveryResult
+from tests.chat_clients import make_chat
 
 UTC = timezone.utc
 
@@ -246,12 +247,14 @@ async def test_accept_retry_keeps_same_call_even_after_it_ends(db):
     await due(db)
     occurrence = await db.scalar(select(Occurrence))
     call, _ = await service.accept(
+        make_chat(),
         db, occurrence_id=occurrence.id, member_id=schedule.member_id
     )
     await db.commit()
     call.status = "ended"
     await db.commit()
     again, _ = await service.accept(
+        make_chat(),
         db, occurrence_id=occurrence.id, member_id=schedule.member_id
     )
     assert again.id == call.id
@@ -274,6 +277,7 @@ async def test_accept_cancel_race_rolls_back_new_call(db, monkeypatch):
     monkeypatch.setattr(service, "start_or_resume_call", cancelled_during_start)
     with pytest.raises(DomainError) as exc:
         await service.accept(
+            make_chat(),
             db, occurrence_id=occurrence.id, member_id=schedule.member_id
         )
     assert exc.value.status_code == 409
@@ -291,6 +295,7 @@ async def test_decline_is_idempotent_and_prevents_accept(db):
         await db.commit()
     with pytest.raises(DomainError):
         await service.accept(
+            make_chat(),
             db, occurrence_id=occurrence.id, member_id=schedule.member_id
         )
 

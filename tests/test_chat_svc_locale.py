@@ -18,6 +18,7 @@ from app.services.character import chat_svc
 from app.services.character.chat_svc_http import ChatSvcRest
 from app.services.character.run_open import RunOpenReason, RunOpenRejected
 from tests.services.test_voice_lookup import set_legacy_content_locale
+from tests.chat_clients import same_chat
 
 CHARACTER_UID = UUID('11111111-1111-4111-8111-111111111111')
 CHAPTER_UID = '22222222-2222-4222-8222-222222222222'
@@ -80,7 +81,8 @@ async def transport(monkeypatch, db_session_factory):
     )
     settings = Settings(_env_file=None, chat_svc_base_url='http://chat.test', chat_svc_internal_token='test-token')
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-        monkeypatch.setattr(chat_svc, '_transport', ChatSvcRest(client, settings))
+        # 테스트가 진입점처럼 넘길 chat-svc 묶음.
+        state.chat = same_chat(ChatSvcRest(client, settings))
         yield state
 
 
@@ -89,7 +91,7 @@ def auth(member_id=1):
 
 
 async def test_default_account_locale_is_forwarded_with_carryover(transport):
-    assert await chat_svc.ensure_run(1, 1, CHARACTER_UID) == 'run-1'
+    assert await chat_svc.ensure_run(transport.chat, 1, 1, CHARACTER_UID) == 'run-1'
     assert transport.posts == [{
         'locale': 'ko', 'voiceId': VOICES['ko'], 'userDisplayName': 'Tester',
         'carryoverFromRunId': 'previous-pass',
@@ -106,12 +108,12 @@ async def test_account_selection_drives_new_run_locale_and_voice(
         (await db.get(Member, 1)).preferred_locale = preferred_locale
         await db.commit()
 
-    assert await chat_svc.ensure_run_for_stream(1, 1, CHARACTER_UID) == 'run-1'
+    assert await chat_svc.ensure_run_for_stream(transport.chat, 1, 1, CHARACTER_UID) == 'run-1'
     assert transport.posts == [{
         'locale': locale, 'voiceId': VOICES[locale], 'userDisplayName': 'Tester',
         'carryoverFromRunId': 'previous-pass',
     }]
-    assert await chat_svc.ensure_run(2, 1, CHARACTER_UID) == 'run-2'
+    assert await chat_svc.ensure_run(transport.chat, 2, 1, CHARACTER_UID) == 'run-2'
     assert transport.posts[-1]['locale'] == 'ko'
     assert transport.posts[-1]['voiceId'] == VOICES['ko']
 
@@ -129,7 +131,7 @@ async def test_stage_b_new_run_ignores_real_legacy_content_column(
         await set_legacy_content_locale(db, member_id=1, locale=legacy_locale)
         await db.commit()
 
-    assert await chat_svc.ensure_run(1, 1, CHARACTER_UID) == 'run-1'
+    assert await chat_svc.ensure_run(transport.chat, 1, 1, CHARACTER_UID) == 'run-1'
     assert transport.posts == [{
         'locale': locale, 'voiceId': VOICES[locale], 'userDisplayName': 'Tester',
         'carryoverFromRunId': 'previous-pass',
@@ -148,7 +150,7 @@ async def test_ui_only_preference_request_applies_to_new_run(
         '/api/v1/members/me/preferences', headers=auth(), json={'preferred_locale': preferred_locale},
     )
     assert response.status_code == 200
-    assert await chat_svc.ensure_run(1, 1, CHARACTER_UID) == 'run-1'
+    assert await chat_svc.ensure_run(transport.chat, 1, 1, CHARACTER_UID) == 'run-1'
     assert transport.posts[-1]['locale'] == locale
     assert transport.posts[-1]['voiceId'] == VOICES[locale]
 
@@ -161,10 +163,10 @@ async def test_legacy_content_preference_is_used_by_new_stream_run_and_is_accoun
         '/api/v1/members/me/preferences', headers=auth(), json={'content_locale': locale},
     )
     assert response.status_code == 200
-    assert await chat_svc.ensure_run_for_stream(1, 1, CHARACTER_UID) == 'run-1'
+    assert await chat_svc.ensure_run_for_stream(transport.chat, 1, 1, CHARACTER_UID) == 'run-1'
     assert transport.posts[-1]['locale'] == locale
     assert transport.posts[-1]['voiceId'] == VOICES[locale]
-    assert await chat_svc.ensure_run(2, 1, CHARACTER_UID) == 'run-2'
+    assert await chat_svc.ensure_run(transport.chat, 2, 1, CHARACTER_UID) == 'run-2'
     assert transport.posts[-1]['locale'] == 'ko'
     assert transport.posts[-1]['voiceId'] == VOICES['ko']
 
@@ -174,29 +176,29 @@ async def test_preference_change_switches_the_active_run_in_place(
     transport, request_scoped_client, locale,
 ):
     """하던 판은 그대로(같은 run, 새 세션 없음) 잇고, 다음 진입부터 새 언어·Voice로 낸다."""
-    assert await chat_svc.ensure_run(1, 1, CHARACTER_UID) == 'run-1'
+    assert await chat_svc.ensure_run(transport.chat, 1, 1, CHARACTER_UID) == 'run-1'
     response = await request_scoped_client.patch(
         '/api/v1/members/me/preferences', headers=auth(), json={'preferred_locale': PREFERRED_LOCALES[locale]},
     )
     assert response.status_code == 200
     transport.active = 'run-1'
-    assert await chat_svc.ensure_run(1, 1, CHARACTER_UID) == 'run-1'
+    assert await chat_svc.ensure_run(transport.chat, 1, 1, CHARACTER_UID) == 'run-1'
     assert len(transport.posts) == 1
     assert transport.switches == [
         ('/v1/runs/run-1/locale', {'locale': locale, 'voiceId': VOICES[locale]}),
     ]
     # 이미 바뀐 run 은 다시 바꾸지 않는다.
-    assert await chat_svc.ensure_run(1, 1, CHARACTER_UID) == 'run-1'
+    assert await chat_svc.ensure_run(transport.chat, 1, 1, CHARACTER_UID) == 'run-1'
     assert len(transport.switches) == 1
     transport.active = None
-    assert await chat_svc.ensure_run(1, 1, CHARACTER_UID) == 'run-2'
+    assert await chat_svc.ensure_run(transport.chat, 1, 1, CHARACTER_UID) == 'run-2'
     assert [p['locale'] for p in transport.posts] == ['ko', locale]
 
 
 async def test_active_run_in_the_account_locale_is_reused_without_a_switch(transport):
     transport.active = 'pinned-run'
 
-    assert await chat_svc.ensure_run(1, 1, CHARACTER_UID) == 'pinned-run'
+    assert await chat_svc.ensure_run(transport.chat, 1, 1, CHARACTER_UID) == 'pinned-run'
     assert transport.posts == []
     assert transport.switches == []
 
@@ -211,7 +213,7 @@ async def test_busy_run_is_switched_after_its_work_finishes(
     transport.active = 'run-a'
     transport.switch_replies = [(409, 'RUN_LOCALE_SWITCH_BUSY'), (409, 'RUN_LOCALE_SWITCH_BUSY')]
 
-    assert await chat_svc.ensure_run(1, 1, CHARACTER_UID) == 'run-a'
+    assert await chat_svc.ensure_run(transport.chat, 1, 1, CHARACTER_UID) == 'run-a'
     assert len(transport.switches) == 3
     assert transport.run_locale == 'hi'
 
@@ -233,7 +235,7 @@ async def test_refused_switch_keeps_the_run_in_its_language(
     transport.active = 'run-a'
     transport.switch_replies = [reply]
 
-    assert await chat_svc.ensure_run(1, 1, CHARACTER_UID) == 'run-a'
+    assert await chat_svc.ensure_run(transport.chat, 1, 1, CHARACTER_UID) == 'run-a'
     assert len(transport.switches) == 1
     assert transport.run_locale == 'ko'
     assert transport.posts == []
@@ -248,13 +250,13 @@ async def test_switch_without_a_voice_in_the_new_language_keeps_the_run(
         await db.commit()
     transport.active = 'run-a'
 
-    assert await chat_svc.ensure_run(1, 1, CHARACTER_UID) == 'run-a'
+    assert await chat_svc.ensure_run(transport.chat, 1, 1, CHARACTER_UID) == 'run-a'
     assert transport.switches == []
 
 
 async def test_missing_member_does_not_create_a_default_language_run(transport):
     with pytest.raises(RunOpenRejected) as error:
-        await chat_svc.ensure_run(999, 1, CHARACTER_UID)
+        await chat_svc.ensure_run(transport.chat, 999, 1, CHARACTER_UID)
     assert error.value.reason is RunOpenReason.UPSTREAM_UNAVAILABLE
     assert transport.posts == []
 
@@ -267,7 +269,7 @@ async def test_preference_database_failure_does_not_create_a_default_language_ru
 
     monkeypatch.setattr('app.db.session.AsyncSessionLocal', broken_session)
     with pytest.raises(RunOpenRejected) as error:
-        await chat_svc.ensure_run(1, 1, CHARACTER_UID)
+        await chat_svc.ensure_run(transport.chat, 1, 1, CHARACTER_UID)
     assert error.value.reason is RunOpenReason.UPSTREAM_UNAVAILABLE
     assert transport.posts == []
 
@@ -283,7 +285,7 @@ async def test_account_select_failure_does_not_send_a_session_request(
     event.listen(engine, 'before_cursor_execute', fail_account_query)
     try:
         with pytest.raises(RunOpenRejected) as error:
-            await chat_svc.ensure_run(1, 1, CHARACTER_UID)
+            await chat_svc.ensure_run(transport.chat, 1, 1, CHARACTER_UID)
     finally:
         event.remove(engine, 'before_cursor_execute', fail_account_query)
     assert error.value.reason is RunOpenReason.UPSTREAM_UNAVAILABLE
@@ -300,7 +302,7 @@ async def test_selected_hindi_without_voice_is_409_without_korean_session(
         await db.execute(delete(CharacterVoiceLanguage).where(CharacterVoiceLanguage.language == 'hi'))
         await db.commit()
     with pytest.raises(VoiceLanguageUnavailable) as error:
-        await chat_svc.ensure_run(1, 1, CHARACTER_UID)
+        await chat_svc.ensure_run(transport.chat, 1, 1, CHARACTER_UID)
     assert error.value.detail == {
         'code': 'VOICE_LANGUAGE_NOT_AVAILABLE', 'retryable': False,
         'locale': 'hi', 'available': ['en', 'ja', 'ko'],
@@ -318,7 +320,7 @@ async def test_unavailable_locale_remains_409_without_a_korean_retry(
     assert response.status_code == 200
     transport.status = 409
     with pytest.raises(DomainError) as error:
-        await chat_svc.ensure_run(1, 1, CHARACTER_UID)
+        await chat_svc.ensure_run(transport.chat, 1, 1, CHARACTER_UID)
     assert error.value.status_code == 409
     assert error.value.detail == {'code': 'LOCALE_NOT_AVAILABLE', 'locale': locale}
     assert len(transport.posts) == 1
@@ -329,7 +331,7 @@ async def test_other_upstream_conflict_keeps_existing_failure_behavior(transport
     transport.status = 409
     transport.code = 'ANOTHER_CONFLICT'
     with pytest.raises(RunOpenRejected) as error:
-        await chat_svc.ensure_run(1, 1, CHARACTER_UID)
+        await chat_svc.ensure_run(transport.chat, 1, 1, CHARACTER_UID)
     assert error.value.reason is RunOpenReason.UPSTREAM_UNAVAILABLE
     assert error.value.upstream_status == 409
     assert len(transport.posts) == 1
@@ -378,8 +380,9 @@ async def test_call_creation_pins_locale_before_dispatch(db_session_factory, mon
     monkeypatch.setattr(chat_svc, 'resolve_next_chapter', next_stage)
     monkeypatch.setattr(worker, 'dispatch_inline', dispatch)
     monkeypatch.setattr(worker, 'wait_for_call_session', observe)
-    monkeypatch.setattr(chat_svc, '_rest', lambda: SimpleNamespace(configured=True))
+    chat = same_chat(SimpleNamespace(configured=True))
     assert await chat_svc.ensure_run_for_call(
+        chat,
         identity.member_id, identity.character_id, request['character_uid'], call.id
     ) == 'run-bound'
     async with db_session_factory() as db:
@@ -407,8 +410,8 @@ async def test_durable_call_locale_conflict_is_observable_409(db_session_factory
             assert kwargs['json']['locale'] == locale
             return httpx.Response(409, json={'detail': {'error': {'code': 'LOCALE_NOT_AVAILABLE'}}})
 
-    monkeypatch.setattr(chat_svc, '_rest', lambda: Rest())
-    await worker.process_call_session(db_session_factory, claim)
+    chat = same_chat(Rest())
+    await worker.process_call_session(chat, db_session_factory, claim)
     with pytest.raises(DomainError) as error:
         await worker.wait_for_call_session(db_session_factory, member_id=identity.member_id,
             character_id=identity.character_id, call_id=call.id, timeout_seconds=0.1)
@@ -468,9 +471,10 @@ async def test_resumed_call_switches_its_run_and_session_request(
     monkeypatch.setattr(chat_svc, 'get_settings', lambda: SimpleNamespace(
         chat_bound_run_admission_enabled=bound_admission))
     monkeypatch.setattr(chat_svc, '_is_usable', usable)
-    monkeypatch.setattr(chat_svc, '_rest', lambda: SimpleNamespace(configured=True, post=post))
+    chat = same_chat(SimpleNamespace(configured=True, post=post))
 
     run_id = await chat_svc.ensure_run_for_call(
+        chat,
         identity.member_id, identity.character_id, character_uid, call.id
     )
 
@@ -484,6 +488,7 @@ async def test_resumed_call_switches_its_run_and_session_request(
 
     # 다음 턴은 저장값이 계정 언어와 같아 chat-svc 를 다시 부르지 않는다.
     await chat_svc.ensure_run_for_call(
+        chat,
         identity.member_id, identity.character_id, character_uid, call.id
     )
     assert len(switches) == 1
@@ -498,8 +503,9 @@ async def test_call_in_the_account_locale_makes_no_remote_call(db_session_factor
     monkeypatch.setattr('app.db.session.AsyncSessionLocal', db_session_factory)
     monkeypatch.setattr(chat_svc, 'get_settings', lambda: SimpleNamespace(
         chat_bound_run_admission_enabled=True))
-    monkeypatch.setattr(chat_svc, '_rest', lambda: SimpleNamespace(configured=True, post=unexpected))
+    chat = same_chat(SimpleNamespace(configured=True, post=unexpected))
 
     assert await chat_svc.ensure_run_for_call(
+        chat,
         identity.member_id, identity.character_id, character_uid, call.id
     ) == identity.run_id

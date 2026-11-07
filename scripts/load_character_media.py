@@ -36,6 +36,7 @@ from pathlib import Path
 
 from sqlalchemy import create_engine, insert, select, update
 
+from app.clients import build_s3_client
 from app.config import get_settings
 from app.models.character.character import Character
 from app.models.character.character_media import CharacterMedia, ProfileUsage
@@ -203,7 +204,9 @@ def source_files(folder: str, *, character_id: int, kind: str) -> tuple[str, lis
     return ref("original.mp4"), files
 
 
-def ensure_media(conn, folder: str, *, character_id: int, kind: str, dry_run: bool) -> int | None:
+def ensure_media(
+    conn, folder: str, *, character_id: int, kind: str, dry_run: bool, s3_client
+) -> int | None:
     """폴더의 미디어를 찾거나, 없으면 올리고 만든다. dry-run 에서 아직 없는 미디어는 None."""
     original_ref, files = source_files(folder, character_id=character_id, kind=kind)
     found = conn.execute(placement.find(original_ref)).first()
@@ -212,7 +215,7 @@ def ensure_media(conn, folder: str, *, character_id: int, kind: str, dry_run: bo
     if not files or files[0].variant != "original":
         raise SystemExit(f"원본이 레포에도 DB 에도 없다: {UPLOAD_DIR / folder}")
     # 변형들은 한 미디어라 한 자산(폴더)에 함께 올린다.
-    stored = placement.upload_asset(character_id, kind, files, dry_run=dry_run)
+    stored = placement.upload_asset(character_id, kind, files, s3_client=s3_client, dry_run=dry_run)
     if dry_run:
         return None
     media_type = "image" if files[0].content_type.startswith("image/") else "video"
@@ -228,6 +231,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     engine = create_engine(get_settings().database_url_sync, pool_pre_ping=True)
+    # 진입점이 외부 클라이언트를 만든다(ADR-0035 X3).
+    s3_client = build_s3_client(get_settings())
     with engine.begin() as conn:
         for name, usage, stage_no, folder in ENTRIES:
             folder_owner = folder.rsplit("-", 1)[0]
@@ -246,7 +251,8 @@ def main(argv: list[str] | None = None) -> int:
                     continue
             # 같은 폴더를 여러 자리에 걸면 두 번째부터는 방금 넣은 행을 원천 이름으로 찾는다.
             media_id = ensure_media(conn, folder, character_id=character_id,
-                                    kind=KINDS.get(usage, "stage_video"), dry_run=args.dry_run)
+                                    kind=KINDS.get(usage, "stage_video"), dry_run=args.dry_run,
+                                    s3_client=s3_client)
             where = [CharacterMedia.character_id == character_id, CharacterMedia.usage_type == usage]
             where.append(CharacterMedia.character_stage_id == stage_id if stage_id is not None
                          else CharacterMedia.character_stage_id.is_(None))
@@ -266,7 +272,7 @@ def main(argv: list[str] | None = None) -> int:
     # 뒤에 따로 돈다 — 축소본이 실패해도 자리 연결은 남고, 배포도 막지 않는다(경고만).
     from scripts import build_profile_thumbs
 
-    build_profile_thumbs.build(engine, dry_run=args.dry_run)
+    build_profile_thumbs.build(engine, dry_run=args.dry_run, s3_client=s3_client)
     return 0
 
 

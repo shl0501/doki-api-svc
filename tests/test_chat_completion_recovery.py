@@ -10,6 +10,7 @@ from app.models.chatting.chat_run_finalization import ChatRunFinalization
 from app.services.chat_stream.ledger import ChatStreamLedger
 from app.services.conversation import finalization_worker as worker
 from tests.services.test_call_finalization import NOW, seed
+from tests.chat_clients import make_chat
 
 pytestmark = pytest.mark.asyncio
 
@@ -46,7 +47,7 @@ async def test_automatic_check_waits_for_source_completion(db_session_factory, m
 
     from app.services.chat_stream.reconcile_schedule import SweepResult
 
-    async def unfinished(_factory, _claim):
+    async def unfinished(chat, _factory, _claim):
         return SweepResult(True, NOW + timedelta(seconds=5))
 
     async def active_run(*_args):
@@ -58,7 +59,7 @@ async def test_automatic_check_waits_for_source_completion(db_session_factory, m
     monkeypatch.setattr(worker, "_read_run", active_run)
     monkeypatch.setattr(worker, "now", lambda: NOW + timedelta(seconds=2))
     with caplog.at_level("INFO"):
-        assert await worker.process_claim(db_session_factory, claim) == "deferred"
+        assert await worker.process_claim(make_chat(), db_session_factory, claim) == "deferred"
     assert any("outcome=deferred" in record.message and "finalization.attempt " in record.message for record in caplog.records)
     async with db_session_factory() as db:
         row = await db.get(ChatRunFinalization, identity.run_id)
@@ -90,7 +91,7 @@ async def test_lost_sse_recovers_references_and_settles_without_user_return(
         await db.commit()
         turn_id, call_id = admitted.turn.id, call.id
 
-    async def generation(mid, rid, client_message_id):
+    async def generation(chat, mid, rid, client_message_id):
         assert (mid, rid, client_message_id) == (
             identity.member_id, identity.run_id, "lost-final-turn"
         )
@@ -112,7 +113,7 @@ async def test_lost_sse_recovers_references_and_settles_without_user_return(
 
     finalized = []
 
-    async def finalize(mid, rid):
+    async def finalize(chat, mid, rid):
         finalized.append(rid)
         return chat_svc.Settlement(
             True, run_id=rid, stage_uid=identity.stage_uid
@@ -122,7 +123,7 @@ async def test_lost_sse_recovers_references_and_settles_without_user_return(
     monkeypatch.setattr(chat_svc, "_run_body", read)
     monkeypatch.setattr(chat_svc, "finalize_run", finalize)
     # No accepted/terminal SSE frame or subsequent user request is delivered.
-    assert await worker.run_one_due(db_session_factory)
+    assert await worker.run_one_due(make_chat(), db_session_factory)
     async with db_session_factory() as db:
         turn = await db.get(ChatStreamTurn, turn_id)
         assert turn.status == "completed" and turn.user_message == ""
@@ -164,6 +165,6 @@ async def test_automatic_lease_includes_bounded_source_lookup_budget(
         db_pool_size=5, db_max_overflow=10,
         call_finalization_db_timeout_seconds=15, db_cleanup_timeout_seconds=8,
     ))
-    assert not await worker.run_one_due(db_session_factory)
+    assert not await worker.run_one_due(make_chat(), db_session_factory)
     batches = (MAX_RECONCILE_TURNS + MAX_LOOKUP_CONCURRENCY - 1) // MAX_LOOKUP_CONCURRENCY
     assert captured[0] >= batches * 30 + 3 * 45 + 30

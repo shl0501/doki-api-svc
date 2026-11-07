@@ -21,7 +21,7 @@ def test_content_media_loader_inserts_shorts_and_gallery_atomically(
     uploaded: dict[str, str] = {}
     monkeypatch.setattr(
         s3, "put_bytes",
-        lambda *, key, content, content_type: uploaded.__setitem__(key, content_type),
+        lambda _client, *, key, content, content_type: uploaded.__setitem__(key, content_type),
     )
     entry = load_content_media.ENTRIES[0]
 

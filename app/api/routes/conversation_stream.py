@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from app.api.deps import get_clients
+from app.clients import ExternalClients
+from app.services.character.chat_svc_http import ChatSvcClients
 import asyncio
 import hashlib
 import logging
@@ -391,6 +394,7 @@ async def _admit_opening_tx(
 
 
 async def _bind_run(
+    chat: ChatSvcClients,
     binding: _TurnBinding, *, run_id: str, dispatch_claim: UUID | None = None
 ) -> _TurnBinding:
     from app.models.chatting.chat_stream_turn import ChatStreamTurn
@@ -407,7 +411,7 @@ async def _bind_run(
             db, member_id=member_id, character_id=character_id, run_id=run_id
         )
     if identity is None:
-        identity = await chat_svc.resolve_run_identity(member_id, character_id, run_id)
+        identity = await chat_svc.resolve_run_identity(chat, member_id, character_id, run_id)
     if identity is None:
         raise ChatStreamUnavailable("run identity unavailable")
     async with admission_phases.db_session(
@@ -447,13 +451,15 @@ def _target_attempt(binding: _TurnBinding) -> int:
 
 
 async def _prepare_dispatch(
+    chat: ChatSvcClients,
     binding: _TurnBinding, *, dispatch_claim: UUID | None = None
 ) -> _TurnBinding:
     with admission_phases.phase("admission_tx"):
-        return await _prepare_dispatch_tx(binding, dispatch_claim=dispatch_claim)
+        return await _prepare_dispatch_tx(chat, binding, dispatch_claim=dispatch_claim)
 
 
 async def _prepare_dispatch_tx(
+    chat: ChatSvcClients,
     binding: _TurnBinding, *, dispatch_claim: UUID | None = None
 ) -> _TurnBinding:
     from app.services.conversation.finalization_worker import _session
@@ -469,7 +475,7 @@ async def _prepare_dispatch_tx(
         ceiling += 1
     try:
         try:
-            await refresh_for_dispatch(AsyncSessionLocal, turn_id=binding.turn_id)
+            await refresh_for_dispatch(chat, AsyncSessionLocal, turn_id=binding.turn_id)
         except ChatStreamRejected:
             # Prefer an existing end barrier and wake its cleanup even when
             # source lookup is unavailable. A successful READY refresh below
@@ -558,6 +564,7 @@ async def _restore_immutable_retry_rejection(binding: _TurnBinding) -> None:
 
 
 async def _fence_unaccepted(
+    chat: ChatSvcClients,
     binding: _TurnBinding, dispatch_claim: UUID | None = None
 ) -> None:
     """이 요청이 고른 시도가 `accepted` 로 이어지지 않았다 — Chat 에서 그 시도를 확정한다.
@@ -574,6 +581,7 @@ async def _fence_unaccepted(
 
         try:
             await fence_unaccepted_attempt(
+                chat,
                 lambda: _session(AsyncSessionLocal),
                 turn_id=binding.turn_id,
                 target_attempt=_target_attempt(binding),
@@ -675,6 +683,7 @@ async def _drain_late_chip(
 
 
 async def _relay_frames(
+    chat: ChatSvcClients,
     frames: AsyncIterator[ParsedSSEFrame],
     *,
     turn_id: str,
@@ -700,6 +709,7 @@ async def _relay_frames(
                     run_id=relay_state.run_id,
                 )
             complete = await reconcile_turns(
+                chat,
                 AsyncSessionLocal,
                 member_id=relay_state.member_id,
                 run_id=relay_state.run_id,
@@ -893,6 +903,7 @@ async def _cleanup_pre_response(
 
 
 async def _relay_post_stream(
+    chat: ChatSvcClients,
     request: Request,
     *,
     context: StreamContext,
@@ -907,13 +918,13 @@ async def _relay_post_stream(
         if error.code in _IMMUTABLE_RETRY_REJECTIONS:
             await _restore_immutable_retry_rejection(binding)
         await lease.aclose()
-        await _fence_unaccepted(binding, dispatch_claim)
+        await _fence_unaccepted(chat, binding, dispatch_claim)
         if (
             get_settings().chat_bound_run_admission_enabled
             and binding.run_id
             and error.code in {"RUN_NOT_FOUND", "CHAPTER_NOT_ACTIVE"}
         ):
-            await chat_svc.enqueue_run(member_id, context.character_id, binding.run_id)
+            await chat_svc.enqueue_run(chat, member_id, context.character_id, binding.run_id)
         return public_error_response(error, turn_id=binding.turn_id)
     relay_state = _relay_state_for(
         binding,
@@ -940,7 +951,7 @@ async def _relay_post_stream(
         # 확정한다. 이미 접수됐으면 fence 는 그대로 돌려주고 sweep 이 종단을 묶는다.
         # 앱은 `/turns/{id}/events` 로 다시 붙을 수도 있다.
         await _cleanup_pre_response(managed, lease)
-        await _fence_unaccepted(binding, dispatch_claim)
+        await _fence_unaccepted(chat, binding, dispatch_claim)
         raise
     except UpstreamProtocolError as exc:
         # 응답 전이라 502 `{code: UPSTREAM_PROTOCOL_ERROR, retryable: true}` 로 나간다.
@@ -953,17 +964,18 @@ async def _relay_post_stream(
             exc_info=True,
         )
         await _cleanup_pre_response(managed, lease)
-        await _fence_unaccepted(binding, dispatch_claim)
+        await _fence_unaccepted(chat, binding, dispatch_claim)
         exc.headers["X-Chat-Turn-Id"] = binding.turn_id
         raise
     except Exception:
         await _cleanup_pre_response(managed, lease)
-        await _fence_unaccepted(binding, dispatch_claim)
+        await _fence_unaccepted(chat, binding, dispatch_claim)
         raise
     return _managed_response(
         managed,
         lease=lease,
         content=_relay_frames(
+            chat,
             frames,
             turn_id=binding.turn_id,
             relay_state=relay_state,
@@ -1013,6 +1025,7 @@ async def stream_message(
     character_ref: str,
     body: ChatStreamRequest,
     member_id: int = Depends(get_stream_member_id),
+    clients: ExternalClients = Depends(get_clients),
 ):
     if not get_settings().chat_stream_enabled:
         raise ChatStreamDisabled()
@@ -1080,10 +1093,12 @@ async def stream_message(
                     await _enter_binding_wait(request_lease)
                 if binding.video_chatting_id is not None:
                     run_id = await chat_svc.ensure_run_for_call(
+                        clients.chat,
                         member_id, context.character_id, context.character_uid, binding.video_chatting_id
                     )
                 else:
                     run_id = await chat_svc.ensure_run_for_stream(
+                        clients.chat,
                         member_id, context.character_id, context.character_uid
                     )
             except BaseException as exc:
@@ -1097,6 +1112,7 @@ async def stream_message(
                 raise ChatStreamUnavailable("run id missing")
             try:
                 binding = await _bind_run(
+                    clients.chat,
                     binding, run_id=run_id, dispatch_claim=dispatch_claim
                 )
             except BaseException:
@@ -1116,7 +1132,7 @@ async def stream_message(
             },
         )
 
-        binding = await _prepare_dispatch(binding, dispatch_claim=dispatch_claim)
+        binding = await _prepare_dispatch(clients.chat, binding, dispatch_claim=dispatch_claim)
         # 이 요청이 시도를 골랐다. 보내기 전후로 실패하면 그 시도를 확정한다.
         fence_owed = True
         admission_phases.rebind(attempt=_target_attempt(binding))
@@ -1133,7 +1149,7 @@ async def stream_message(
             await _assert_generation_allowed(binding, run_id=binding.run_id)
         stream_lease = await _promote_request_lease(request_lease)
         lease = stream_lease
-        upstream = request.app.state.chat_stream_upstream
+        upstream = clients.chat_stream
         try:
             with stream_lease.upstream_segment():
                 with admission_phases.phase("upstream_headers"):
@@ -1158,6 +1174,7 @@ async def stream_message(
             raise
         fence_owed = False  # 여기부터는 중계가 accepted 전 실패를 스스로 fence 한다.
         return await _relay_post_stream(
+            clients.chat,
             request,
             context=context,
             binding=binding,
@@ -1170,7 +1187,7 @@ async def stream_message(
         await _cleanup_pre_response(managed, lease)
         if binding is not None:
             if fence_owed and isinstance(exc, Exception):
-                await _fence_unaccepted(binding, dispatch_claim)
+                await _fence_unaccepted(clients.chat, binding, dispatch_claim)
             else:
                 # 취소·POST 전 실패도 claim 은 돌려준다. 못 돌려주면 lease 가 한도다.
                 await _release_dispatch(binding, dispatch_claim)
@@ -1183,6 +1200,7 @@ async def stream_opening(
     character_ref: str,
     body: OpeningStreamRequest,
     member_id: int = Depends(get_stream_member_id),
+    clients: ExternalClients = Depends(get_clients),
 ):
     # 오프닝 전용 롤아웃 게이트(CHAT_OPENING_STREAM_ENABLED)는 걷어냈다 — 롤아웃이
     # 끝난 뒤에도 영구 스위치로 남아 있었다. 킬스위치는 CHAT_STREAM_ENABLED 하나다.
@@ -1209,10 +1227,12 @@ async def stream_opening(
         try:
             if context.video_chatting_id is not None:
                 run_id = await chat_svc.ensure_run_for_call(
+                    clients.chat,
                     member_id, context.character_id, context.character_uid, context.video_chatting_id
                 )
             else:
                 run_id = await chat_svc.ensure_run(
+                    clients.chat,
                     member_id, context.character_id, context.character_uid
                 )
         except RunOpenRejected as exc:
@@ -1222,7 +1242,7 @@ async def stream_opening(
             raise ChatStreamUnavailable("run id missing")
 
         # 이어하기 재진입: 사용자 발화가 쌓인 run 은 오프닝(턴 0)을 다시 읽지 않는다.
-        liveness = await chat_svc.run_liveness(member_id, run_id)
+        liveness = await chat_svc.run_liveness(clients.chat, member_id, run_id)
         if isinstance(liveness.turns_used, int) and liveness.turns_used > 0:
             raise ChatStreamRejected(
                 status.HTTP_409_CONFLICT, "OPENING_ALREADY_PLAYED"
@@ -1235,6 +1255,7 @@ async def stream_opening(
         if binding.run_id is None:
             try:
                 binding = await _bind_run(
+                    clients.chat,
                     binding, run_id=run_id, dispatch_claim=dispatch_claim
                 )
             except BaseException:
@@ -1258,13 +1279,13 @@ async def stream_opening(
                 "admitted": binding.created,
             },
         )
-        binding = await _prepare_dispatch(binding, dispatch_claim=dispatch_claim)
+        binding = await _prepare_dispatch(clients.chat, binding, dispatch_claim=dispatch_claim)
         fence_owed = True
         command_stages.rebind(run_id=binding.run_id, attempt=_target_attempt(binding))
         await _assert_generation_allowed(binding, run_id=run_id)
         stream_lease = await _promote_request_lease(request_lease)
         lease = stream_lease
-        upstream = request.app.state.chat_stream_upstream
+        upstream = clients.chat_stream
         try:
             with stream_lease.upstream_segment():
                 managed = await upstream.open_opening(
@@ -1280,6 +1301,7 @@ async def stream_opening(
             raise
         fence_owed = False  # 여기부터는 중계가 accepted 전 실패를 스스로 fence 한다.
         return await _relay_post_stream(
+            clients.chat,
             request,
             context=context,
             binding=binding,
@@ -1292,7 +1314,7 @@ async def stream_opening(
         await _cleanup_pre_response(managed, lease)
         if binding is not None:
             if fence_owed and isinstance(exc, Exception):
-                await _fence_unaccepted(binding, dispatch_claim)
+                await _fence_unaccepted(clients.chat, binding, dispatch_claim)
             else:
                 # 취소·POST 전 실패도 claim 은 돌려준다. 못 돌려주면 lease 가 한도다.
                 await _release_dispatch(binding, dispatch_claim)
@@ -1342,6 +1364,7 @@ async def stream_events(
     turn_id: str,
     last_event_id: str | None = Header(default=None, alias="Last-Event-ID"),
     member_id: int = Depends(get_stream_member_id),
+    clients: ExternalClients = Depends(get_clients),
 ):
     cursor = _parse_cursor(last_event_id)
     lease = await _acquire_lease(request)
@@ -1351,7 +1374,7 @@ async def stream_events(
             member_id=member_id, character_ref=character_ref, turn_id=turn_id
         )
         assert binding.run_id is not None
-        upstream = request.app.state.chat_stream_upstream
+        upstream = clients.chat_stream
         try:
             managed = await upstream.open_events(
                 member_id=member_id,
@@ -1378,6 +1401,7 @@ async def stream_events(
             managed,
             lease=lease,
             content=_relay_frames(
+                clients.chat,
                 iter_sse_frames(
                     managed.response.aiter_raw(),
                     max_frame_bytes=get_settings().chat_stream_max_frame_bytes,

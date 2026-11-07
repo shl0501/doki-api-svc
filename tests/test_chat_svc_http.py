@@ -4,6 +4,7 @@ import httpx
 
 from app.config import Settings
 from app.services.character.chat_svc_http import ChatSvcRest
+from tests.chat_clients import make_chat
 
 
 def _settings(**overrides) -> Settings:
@@ -17,12 +18,16 @@ def _settings(**overrides) -> Settings:
     return Settings(_env_file=None, **values)
 
 
-def _capturing_client(captured: list[httpx.Request]) -> httpx.AsyncClient:
+def _capture(captured: list[httpx.Request]):
     def handler(request: httpx.Request) -> httpx.Response:
         captured.append(request)
         return httpx.Response(200, json={"ok": True})
 
-    return httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    return handler
+
+
+def _capturing_client(captured: list[httpx.Request]) -> httpx.AsyncClient:
+    return httpx.AsyncClient(transport=httpx.MockTransport(_capture(captured)))
 
 
 async def test_get_quotes_path_segments_and_signs_headers():
@@ -85,24 +90,17 @@ async def test_post_sends_json_content_type_and_extra_headers():
         await client.aclose()
 
 
-async def test_timeout_defaults_to_lookup_and_overrides_per_request():
+async def test_timeout_is_the_clients_and_a_budget_only_shortens_it():
+    """시한은 진입점이 클라이언트를 만들 때 싣는다(ADR-0035 X3). 호출 자리는 남은 예산만 넘긴다."""
     captured: list[httpx.Request] = []
-    client = _capturing_client(captured)
-    try:
-        rest = ChatSvcRest(client, _settings())
-        await rest.get(ChatSvcRest.journey_path("seo-jian"), member_id=1)
-        await rest.post(
-            ChatSvcRest.run_path("run-1", "finalize"),
-            member_id=1,
-            json={},
-            timeout=45.0,
-        )
-        lookup = captured[0].extensions["timeout"]
-        turn = captured[1].extensions["timeout"]
-        assert lookup["read"] == 3.0
-        assert turn["read"] == 45.0
-    finally:
-        await client.aclose()
+    chat = make_chat(_capture(captured), settings=_settings())
+    await chat.lookup.get(ChatSvcRest.journey_path("seo-jian"), member_id=1)
+    await chat.turn.post(ChatSvcRest.run_path("run-1", "finalize"), member_id=1, json={})
+    await chat.lookup.get(ChatSvcRest.run_path("run-1"), member_id=1, timeout=1.5)
+    lookup, turn, budget = (request.extensions["timeout"] for request in captured)
+    assert lookup["read"] == 3.0
+    assert turn["read"] == 45.0
+    assert budget["read"] == 1.5
 
 
 async def test_transport_error_returns_none():
@@ -117,12 +115,12 @@ async def test_transport_error_returns_none():
         await client.aclose()
 
 
-async def test_unconfigured_base_short_circuits_without_client(monkeypatch):
-    def forbid(*args, **kwargs):
-        raise AssertionError("base 미설정이면 클라이언트를 만들면 안 된다")
+async def test_unconfigured_base_short_circuits_without_request():
+    def forbid(request: httpx.Request) -> httpx.Response:
+        raise AssertionError("base 미설정이면 요청을 보내면 안 된다")
 
-    monkeypatch.setattr(httpx, "AsyncClient", forbid)
-    rest = ChatSvcRest(None, _settings(chat_svc_base_url=""))
+    client = httpx.AsyncClient(transport=httpx.MockTransport(forbid))
+    rest = ChatSvcRest(client, _settings(chat_svc_base_url=""))
     assert rest.configured is False
     assert await rest.get(ChatSvcRest.journey_path("seo-jian"), member_id=1) is None
     assert (
@@ -139,27 +137,3 @@ async def test_injected_client_is_not_owned():
         assert client.is_closed is False
     finally:
         await client.aclose()
-
-
-async def test_fallback_opens_single_use_client(monkeypatch):
-    captured: list[httpx.Request] = []
-    created: list[httpx.AsyncClient] = []
-    real_client = httpx.AsyncClient
-
-    def recording_client(*args, **kwargs):
-        client = real_client(
-            transport=httpx.MockTransport(
-                lambda request: (captured.append(request), httpx.Response(200, json={}))[1]
-            ),
-            timeout=kwargs.get("timeout"),
-        )
-        created.append(client)
-        return client
-
-    monkeypatch.setattr(httpx, "AsyncClient", recording_client)
-    rest = ChatSvcRest(None, _settings())
-    res = await rest.get(ChatSvcRest.journey_path("seo-jian"), member_id=1)
-    assert res is not None and res.status_code == 200
-    assert len(created) == 1
-    # 일회용은 요청이 끝나면 닫혀 있어야 한다 — 안 닫으면 테스트 컨텍스트에서 샌다.
-    assert created[0].is_closed is True

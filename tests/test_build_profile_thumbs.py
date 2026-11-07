@@ -92,7 +92,7 @@ def bucket(monkeypatch):
     objects = {ORIGINAL_10: _png(1024, 1536), ORIGINAL_11: _png(1536, 1536), OTHER_11: _png(10, 10)}
     stored: dict[str, tuple[bytes, str]] = {}
 
-    def put(*, key, content, content_type):
+    def put(_client, *, key, content, content_type):
         assert key not in stored, "같은 축소본을 두 번 올리지 않는다"
         stored[key] = (content, content_type)
         return key
@@ -101,7 +101,7 @@ def bucket(monkeypatch):
         raise AssertionError("S3 에서 읽히면 CDN 으로 가지 않는다")
 
     monkeypatch.setattr(s3, "s3_enabled", lambda: True)
-    monkeypatch.setattr(s3, "get_bytes", lambda key: objects[key])
+    monkeypatch.setattr(s3, "get_bytes", lambda _client, key: objects[key])
     monkeypatch.setattr(s3, "put_bytes", put)
     monkeypatch.setattr(job, "urlopen", urlopen)
     return objects, stored
@@ -118,10 +118,10 @@ def _thumbs(engine):
 def test_builds_missing_profile_thumbs_once_next_to_original(engine, bucket):
     _, stored = bucket
 
-    assert job.build(engine, dry_run=True) == (0, 0)
+    assert job.build(engine, s3_client=None, dry_run=True) == (0, 0)
     assert stored == {}
 
-    assert job.build(engine) == (2, 0)
+    assert job.build(engine, s3_client=None) == (2, 0)
     thumbs = _thumbs(engine)
     assert set(thumbs) == {100, 110, 111}  # 대표 사진이 아닌 자리(112)는 만들지 않는다
     for media_id, original in ((110, ORIGINAL_10), (111, ORIGINAL_11)):
@@ -135,7 +135,7 @@ def test_builds_missing_profile_thumbs_once_next_to_original(engine, bucket):
     assert (thumbs[110].width, thumbs[110].height) == (512, 768)
 
     # 다시 돌려도 올리지도 넣지도 않는다
-    assert job.build(engine) == (0, 0)
+    assert job.build(engine, s3_client=None) == (0, 0)
     assert len(stored) == 2 and set(_thumbs(engine)) == {100, 110, 111}
 
 
@@ -143,11 +143,11 @@ def test_one_failure_does_not_stop_the_rest(engine, bucket, monkeypatch):
     objects, stored = bucket
     objects[ORIGINAL_10] = b"not an image"
 
-    assert job.build(engine) == (1, 1)
+    assert job.build(engine, s3_client=None) == (1, 1)
     assert set(_thumbs(engine)) == {100, 111}
     # 실패한 것은 다음 배포가 다시 시도한다
     objects[ORIGINAL_10] = _png(800, 1200)
-    assert job.build(engine) == (1, 0)
+    assert job.build(engine, s3_client=None) == (1, 0)
     assert set(_thumbs(engine)) == {100, 110, 111}
 
 
@@ -157,7 +157,7 @@ def test_falls_back_to_cdn_when_s3_read_is_denied(engine, bucket, monkeypatch):
     objects, _ = bucket
     cdn_reads: list[str] = []
 
-    def denied(key):
+    def denied(_client, key):
         raise s3.StorageError("AccessDenied")
 
     class Res(io.BytesIO):
@@ -174,7 +174,7 @@ def test_falls_back_to_cdn_when_s3_read_is_denied(engine, bucket, monkeypatch):
 
     monkeypatch.setattr(s3, "get_bytes", denied)
     monkeypatch.setattr(job, "urlopen", urlopen)
-    assert job.build(engine) == (2, 0)
+    assert job.build(engine, s3_client=None) == (2, 0)
     assert len(cdn_reads) == 2
 
 
@@ -187,5 +187,5 @@ def test_without_s3_it_does_nothing(engine, monkeypatch):
     monkeypatch.setattr(s3, "s3_enabled", lambda: False)
     monkeypatch.setattr(s3, "get_bytes", unexpected)
     monkeypatch.setattr(s3, "put_bytes", unexpected)
-    assert job.build(engine) == (0, 2)
+    assert job.build(engine, s3_client=None) == (0, 2)
     assert set(_thumbs(engine)) == {100}

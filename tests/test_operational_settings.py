@@ -33,9 +33,10 @@ def test_payment_backoff_follows_the_settings(monkeypatch):
 def test_storage_client_is_built_with_bounded_timeouts(monkeypatch):
     import boto3
 
-    from app.services.storage import s3
+    from app.clients import build_s3_client
 
     settings = get_settings()
+    monkeypatch.setattr(settings, "aws_s3_bucket", "bucket")
     monkeypatch.setattr(settings, "s3_connect_timeout_seconds", 2.0)
     monkeypatch.setattr(settings, "s3_read_timeout_seconds", 7.0)
     monkeypatch.setattr(settings, "s3_max_attempts", 4)
@@ -48,7 +49,7 @@ def test_storage_client_is_built_with_bounded_timeouts(monkeypatch):
 
     monkeypatch.setattr(boto3, "client", client)
 
-    s3._client()
+    build_s3_client(settings)
 
     assert seen["service"] == "s3"
     assert seen["config"].connect_timeout == 2.0

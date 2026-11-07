@@ -7,6 +7,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
 from app.config import Settings
+from tests.chat_clients import make_chat
 
 
 def test_postgres_engine_has_finite_native_deadlines_without_more_connections(monkeypatch):
@@ -227,7 +228,7 @@ async def test_runner_stop_finishes_when_cancelled_claim_invalidation_times_out(
         await release_claim.wait()
 
     monkeypatch.setattr(w.f, "claim_due", claim_due)
-    runner = w.FinalizationWorker(StuckInvalidation, poll_seconds=0.01)
+    runner = w.FinalizationWorker(StuckInvalidation, make_chat(), poll_seconds=0.01)
     runner.start()
     await asyncio.wait_for(entered.wait(), 1)
     runner_task = runner._task

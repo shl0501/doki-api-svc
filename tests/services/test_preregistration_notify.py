@@ -1,7 +1,6 @@
 import httpx
 import pytest
 
-from app.services import preregistration_notify
 from app.services.preregistration_notify import (
     build_message,
     mask_contact,
@@ -60,13 +59,12 @@ def client(monkeypatch):
     _Client.sent = []
     _Client.status = 204
     _Client.error = None
-    monkeypatch.setattr(preregistration_notify.httpx, "AsyncClient", _Client)
     return _Client
 
 
 async def _notify(url):
     return await notify_preregistration(
-        url, registration_id=3, contact="010-1234-5678", marketing_agreed=False, total=3
+        url, http=_Client(), registration_id=3, contact="010-1234-5678", marketing_agreed=False, total=3
     )
 
 

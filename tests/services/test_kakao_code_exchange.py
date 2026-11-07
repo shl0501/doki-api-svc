@@ -6,6 +6,11 @@ from app.services.auth.errors import AuthFailed
 from app.services.auth import kakao_auth
 
 
+class _NoNetwork:
+    async def post(self, *_args, **_kwargs):
+        raise AssertionError("설정이 없으면 카카오를 부르기 전에 거절해야 한다")
+
+
 async def test_exchange_kakao_code_sends_server_credentials(monkeypatch):
     captured = {}
 
@@ -37,11 +42,11 @@ async def test_exchange_kakao_code_sends_server_credentials(monkeypatch):
             debug=False,
         ),
     )
-    monkeypatch.setattr(kakao_auth.httpx, "AsyncClient", lambda **_kwargs: Client())
 
     token = await kakao_auth.exchange_kakao_authorization_code(
         "authorization-code",
         "https://dev.dokilabs.com/login",
+        Client(),
     )
 
     assert token == "issued-access-token"
@@ -71,6 +76,7 @@ async def test_exchange_kakao_code_rejects_missing_rest_key(monkeypatch):
         await kakao_auth.exchange_kakao_authorization_code(
             "authorization-code",
             "https://dev.dokilabs.com/login",
+            _NoNetwork(),
         )
 
     assert caught.value.status_code == 401
@@ -121,12 +127,12 @@ async def test_exchange_kakao_code_exposes_only_safe_error_category(
             debug=False,
         ),
     )
-    monkeypatch.setattr(kakao_auth.httpx, "AsyncClient", lambda **_kwargs: Client())
 
     with pytest.raises(AuthFailed) as caught:
         await kakao_auth.exchange_kakao_authorization_code(
             "authorization-code",
             "https://dev.dokilabs.com/login",
+            Client(),
         )
 
     assert caught.value.status_code == 401
@@ -153,10 +159,9 @@ async def test_verify_kakao_token_exposes_only_profile_failure_stage(monkeypatch
         "get_settings",
         lambda: SimpleNamespace(debug=False),
     )
-    monkeypatch.setattr(kakao_auth.httpx, "AsyncClient", lambda **_kwargs: Client())
 
     with pytest.raises(AuthFailed) as caught:
-        await kakao_auth.verify_kakao_access_token("issued-access-token")
+        await kakao_auth.verify_kakao_access_token("issued-access-token", Client())
 
     assert caught.value.status_code == 401
     assert caught.value.detail == f"{kakao_auth.KAKAO_PROFILE_FAILURE_MESSAGE} (HTTP 403)"

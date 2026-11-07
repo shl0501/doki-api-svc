@@ -14,6 +14,7 @@ from app.services.character.chat_svc_events import RunEventV1
 from app.services.conversation import event_driven_recovery as recovery
 from tests.integration.test_call_finalization_postgres import pg_factory
 from tests.test_run_event_application import seed_event
+from tests.chat_clients import make_chat
 
 
 async def test_twenty_recovery_claimers_own_one_lease_and_stale_result_cannot_clear_successor(pg_factory):
@@ -41,7 +42,7 @@ async def test_apply_database_failure_retains_no_partial_history_and_recovers_af
     original = application._insert_output_ready_history
     monkeypatch.setattr(application, '_insert_output_ready_history', AsyncMock(side_effect=RuntimeError('apply failure')))
     with pytest.raises(RuntimeError, match='apply failure'):
-        await recovery.recover_due_turns(pg_factory)
+        await recovery.recover_due_turns(make_chat(), pg_factory)
     async with pg_factory() as db:
         assert not list(await db.scalars(select(ChattingHistory)))
         turn = await db.get(ChatStreamTurn, turn_id)
@@ -50,7 +51,7 @@ async def test_apply_database_failure_retains_no_partial_history_and_recovers_af
         turn.reconcile_lease_until = turn.reconcile_available_at
         await db.commit()
     monkeypatch.setattr(application, '_insert_output_ready_history', original)
-    assert await recovery.recover_due_turns(pg_factory, owned_only=True) == 1
+    assert await recovery.recover_due_turns(make_chat(), pg_factory, owned_only=True) == 1
     async with pg_factory() as db:
         assert len(list(await db.scalars(select(ChattingHistory)))) == 3
         assert (await db.get(ChatStreamTurn, turn_id)).status == 'completed'

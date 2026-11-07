@@ -22,7 +22,7 @@ def uploads(tmp_path, monkeypatch):
     (tmp_path / "x").write_bytes(b"0123456789")
     monkeypatch.setattr(load_call_clips, "ROOT", tmp_path)
     put: list[str] = []
-    monkeypatch.setattr(s3, "put_bytes", lambda *, key, content, content_type: put.append(key))
+    monkeypatch.setattr(s3, "put_bytes", lambda _client, *, key, content, content_type: put.append(key))
     return put
 
 
@@ -63,7 +63,7 @@ async def _by_generation(db):
 
 async def test_draft_registers_without_touching_the_live_set(db):
     await _seed(db)
-    line = await apply_set(db, _set("draft"), dry_run=False)
+    line = await apply_set(db, _set("draft"), dry_run=False, s3_client=None)
     assert "3편 draft" in line
     clips = await _by_generation(db)
     new = clips[("glad_good", "e51")]
@@ -89,7 +89,7 @@ async def _files(db, generation="e51"):
 
 async def test_new_clips_go_to_random_protected_places_and_rerun_uploads_nothing(db, uploads):
     await _seed(db)
-    await apply_set(db, _set("draft"), dry_run=False)
+    await apply_set(db, _set("draft"), dry_run=False, s3_client=None)
     files = await _files(db)
     assert len(files) == 3 and sorted(uploads) == sorted(key for key, _ in files.values())
     for clip_key, (key, source_ref) in files.items():
@@ -101,7 +101,7 @@ async def test_new_clips_go_to_random_protected_places_and_rerun_uploads_nothing
     assert len({key for key, _ in files.values()}) == 3
 
     uploads.clear()
-    await apply_set(db, _set("live"), dry_run=False)
+    await apply_set(db, _set("live"), dry_run=False, s3_client=None)
     assert uploads == []
     assert await _files(db) == files
     assert len((await db.scalars(select(FileStore))).all()) == 4 + 3
@@ -118,7 +118,7 @@ async def test_clip_loaded_before_the_key_change_is_recognised_by_its_source_ref
                             is_video=True, stage=3, generation="e51")
     (tmp_path / "x").unlink()  # 레포에서 파일을 지운 뒤에도 통과한다
 
-    await apply_set(db, _set("live"), dry_run=False)
+    await apply_set(db, _set("live"), dry_run=False, s3_client=None)
     assert uploads == []
     assert await _files(db) == old
 
@@ -128,33 +128,33 @@ async def test_missing_file_stops_the_set_before_anything_is_uploaded(db, upload
     clips = _set()["clips"]
     clips[2]["file"] = "gone"
     with pytest.raises(RuntimeError, match="file missing"):
-        await apply_set(db, _set("draft", clips), dry_run=False)
+        await apply_set(db, _set("draft", clips), dry_run=False, s3_client=None)
     assert uploads == []
     clips[2].update(file="x", size_byte=11)
     with pytest.raises(RuntimeError, match="size mismatch"):
-        await apply_set(db, _set("draft", clips), dry_run=False)
+        await apply_set(db, _set("draft", clips), dry_run=False, s3_client=None)
     assert uploads == []
 
 
 async def test_set_whose_files_were_removed_is_skipped_where_it_was_never_loaded(db, uploads, tmp_path):
     await _seed(db)
     (tmp_path / "x").unlink()
-    line = await apply_set(db, {**_set("live"), "files_removed": "2026-10-16"}, dry_run=False)
+    line = await apply_set(db, {**_set("live"), "files_removed": "2026-10-16"}, dry_run=False, s3_client=None)
     assert line.startswith("skip") and uploads == []
     assert ("glad_good", "e51") not in await _by_generation(db)
 
 
 async def test_set_whose_files_were_removed_still_passes_where_it_was_loaded(db, uploads, tmp_path):
     await _seed(db)
-    await apply_set(db, _set("live"), dry_run=False)
+    await apply_set(db, _set("live"), dry_run=False, s3_client=None)
     (tmp_path / "x").unlink()
-    line = await apply_set(db, {**_set("live"), "files_removed": "2026-10-16"}, dry_run=False)
+    line = await apply_set(db, {**_set("live"), "files_removed": "2026-10-16"}, dry_run=False, s3_client=None)
     assert not line.startswith("skip")
 
 
 async def test_dry_run_reports_pending_uploads_without_uploading(db, uploads):
     await _seed(db)
-    assert "올릴 영상 3" in await apply_set(db, _set("draft"), dry_run=True)
+    assert "올릴 영상 3" in await apply_set(db, _set("draft"), dry_run=True, s3_client=None)
     assert uploads == [] and "e51" not in {g for _, g in await _by_generation(db)}
 
 
@@ -163,7 +163,7 @@ async def test_handle_set_resolves_environment_character_id(db, uploads):
     item = _set("draft")
     item.pop("character_id")
     item["character_handle"] = "lee-haeun"
-    assert "character 5 stage 3" in await apply_set(db, item, dry_run=True)
+    assert "character 5 stage 3" in await apply_set(db, item, dry_run=True, s3_client=None)
     assert uploads == []
 
 
@@ -179,8 +179,8 @@ async def test_reregistering_metadata_keeps_the_source_ref(db):
 
 async def test_live_retires_old_idle_and_reactions_but_keeps_speaking_and_actions(db):
     await _seed(db)
-    await apply_set(db, _set("draft"), dry_run=False)
-    line = await apply_set(db, _set("live"), dry_run=False)
+    await apply_set(db, _set("draft"), dry_run=False, s3_client=None)
+    line = await apply_set(db, _set("live"), dry_run=False, s3_client=None)
     assert "내림 2" in line
     clips = await _by_generation(db)
     assert clips[("idle_good", "v1")].status == "retired"
@@ -196,17 +196,17 @@ async def test_live_retires_old_idle_and_reactions_but_keeps_speaking_and_action
     assert {"glad_good", "sorry_bad", "speak_good"} <= keys and "giggle_good" not in keys
 
     # 다시 돌려도 같다
-    assert "내림 0" in await apply_set(db, _set("live"), dry_run=False)
+    assert "내림 0" in await apply_set(db, _set("live"), dry_run=False, s3_client=None)
 
 
 async def test_retire_all_play_types_also_retires_speaking_and_actions(db):
     await _seed(db)
     item = {**_set("live"), "retire_all_play_types": True}
-    assert "내림 4" in await apply_set(db, item, dry_run=False)
+    assert "내림 4" in await apply_set(db, item, dry_run=False, s3_client=None)
     clips = await _by_generation(db)
     assert all(c.status == "retired" for (k, g), c in clips.items() if g == "v1")
     # draft 로 되돌리면 전부 되살린다
-    assert "되살림 4" in await apply_set(db, {**item, "status": "draft"}, dry_run=False)
+    assert "되살림 4" in await apply_set(db, {**item, "status": "draft"}, dry_run=False, s3_client=None)
 
 
 def _special_set():
@@ -226,9 +226,9 @@ def _special_set():
 
 async def test_special_set_keeps_its_tab_and_survives_emotion_set_redeploys(db):
     await _seed(db)
-    await apply_set(db, _special_set(), dry_run=False)
+    await apply_set(db, _special_set(), dry_run=False, s3_client=None)
     # 감정 세트는 배포마다 다시 돈다. 전부 내리기여도 특별행동은 남는다.
-    await apply_set(db, {**_set("live"), "retire_all_play_types": True}, dry_run=False)
+    await apply_set(db, {**_set("live"), "retire_all_play_types": True}, dry_run=False, s3_client=None)
     clips = await _by_generation(db)
     poke, bite = clips[("sa_touch_cheek_poke", "sa1")], clips[("sa_allure_lip_bite", "sa1")]
     assert poke.status == bite.status == "live"
@@ -238,10 +238,10 @@ async def test_special_set_keeps_its_tab_and_survives_emotion_set_redeploys(db):
 
 async def test_special_fix_generation_retires_only_the_same_keys_and_draft_restores_them(db, uploads):
     await _seed(db)
-    await apply_set(db, _special_set(), dry_run=False)
+    await apply_set(db, _special_set(), dry_run=False, s3_client=None)
     fixed = {**_special_set(), "generation": "sa2", "supersede_special_keys": True,
              "clips": [{**_special_set()["clips"][0], "title": "볼 콕(고침)"}]}
-    line = await apply_set(db, fixed, dry_run=False)
+    line = await apply_set(db, fixed, dry_run=False, s3_client=None)
     assert "내림 1" in line
     clips = await _by_generation(db)
     assert clips[("sa_touch_cheek_poke", "sa1")].status == "retired"
@@ -249,7 +249,7 @@ async def test_special_fix_generation_retires_only_the_same_keys_and_draft_resto
     assert clips[("sa_allure_lip_bite", "sa1")].status == "live"
     # 새 세대라 원천 이름이 달라 영상이 새로 올라간다
     assert len(uploads) == 3
-    await apply_set(db, {**fixed, "status": "draft"}, dry_run=False)
+    await apply_set(db, {**fixed, "status": "draft"}, dry_run=False, s3_client=None)
     clips = await _by_generation(db)
     assert clips[("sa_touch_cheek_poke", "sa1")].status == "live"
 
@@ -257,14 +257,14 @@ async def test_special_fix_generation_retires_only_the_same_keys_and_draft_resto
 async def test_fixed_emotion_keys_replace_only_those_clips_and_survive_redeploys(db, uploads):
     await _seed(db)
     emotion = {**_set("live"), "retire_all_play_types": True}
-    await apply_set(db, emotion, dry_run=False)
+    await apply_set(db, emotion, dry_run=False, s3_client=None)
     fixed = {"character_id": 5, "stage": 3, "generation": "e51i2", "status": "live", "supersede_keys": True,
              "clips": [{**_set()["clips"][0], "title": "기본 대기(고침)"}]}
-    line = await apply_set(db, fixed, dry_run=False)
+    line = await apply_set(db, fixed, dry_run=False, s3_client=None)
     assert "내림 1" in line
     # 배포마다 감정 세트가 먼저 돌고 고친 세대가 뒤에 돈다
-    await apply_set(db, emotion, dry_run=False)
-    await apply_set(db, fixed, dry_run=False)
+    await apply_set(db, emotion, dry_run=False, s3_client=None)
+    await apply_set(db, fixed, dry_run=False, s3_client=None)
     clips = await _by_generation(db)
     assert clips[("idle_good", "e51")].status == "retired"
     assert clips[("idle_good", "e51i2")].status == "live"
@@ -275,8 +275,8 @@ async def test_fixed_emotion_keys_replace_only_those_clips_and_survive_redeploys
 
 async def test_back_to_draft_restores_exactly_what_it_retired(db):
     await _seed(db)
-    await apply_set(db, _set("live"), dry_run=False)
-    line = await apply_set(db, _set("draft"), dry_run=False)
+    await apply_set(db, _set("live"), dry_run=False, s3_client=None)
+    line = await apply_set(db, _set("draft"), dry_run=False, s3_client=None)
     assert "되살림 2" in line
     clips = await _by_generation(db)
     assert all(c.status == "live" for (k, g), c in clips.items() if g == "v1")
@@ -285,7 +285,7 @@ async def test_back_to_draft_restores_exactly_what_it_retired(db):
 
 
 async def test_missing_stage_is_skipped(db):
-    line = await apply_set(db, _set("live"), dry_run=False)
+    line = await apply_set(db, _set("live"), dry_run=False, s3_client=None)
     assert line.startswith("skip")
 
 
@@ -315,7 +315,7 @@ async def test_set_specific_guide_text_and_role_reach_the_picker_pool(db):
     from app.services.character import clip_taxonomy
 
     await _seed(db)
-    await apply_set(db, _set("live"), dry_run=False)
+    await apply_set(db, _set("live"), dry_run=False, s3_client=None)
     clips = await _by_generation(db)
     glad = clips[("glad_good", "e51")]
     assert glad.use_when == "하은 3단계 — 오랜만에 연락이 와서 반가울 때"
@@ -362,7 +362,7 @@ async def test_retire_legacy_special_hides_old_special_clips_and_actions(db):
     db.add(CharacterAction(character_id=5, media_id=media.id, label="손하트", is_active=True))
     await db.flush()
 
-    line = await apply_set(db, {**_special_set(), "retire_legacy_special": True}, dry_run=False)
+    line = await apply_set(db, {**_special_set(), "retire_legacy_special": True}, dry_run=False, s3_client=None)
     assert "옛 행동 끔 1" in line
     clips = await _by_generation(db)
     assert clips[("aegyo_bbuing", "v1")].status == "retired"
@@ -371,5 +371,5 @@ async def test_retire_legacy_special_hides_old_special_clips_and_actions(db):
     assert clips[("sa_touch_cheek_poke", "sa1")].status == "live"
     assert not (await db.scalars(select(CharacterAction.is_active))).all()[0]
     # 매 배포 다시 돌아도 같은 결과(멱등)
-    line = await apply_set(db, {**_special_set(), "retire_legacy_special": True}, dry_run=False)
+    line = await apply_set(db, {**_special_set(), "retire_legacy_special": True}, dry_run=False, s3_client=None)
     assert "내림 0" in line

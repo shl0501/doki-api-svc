@@ -3,6 +3,7 @@ import json
 from contextlib import asynccontextmanager
 
 import pytest
+from tests.chat_clients import make_chat
 
 
 def diag():
@@ -34,7 +35,7 @@ async def test_a_rejection_before_the_work_starts_records_loop_and_actual_backof
     monkeypatch.setattr(consumer.asyncio, 'sleep', stop)
     before = d.snapshot()['counters'].get('permit.rejected', {}).get('events', 0)
     with pytest.raises(asyncio.CancelledError):
-        await consumer.consume_completions(None, poll_seconds=.25)
+        await consumer.consume_completions(make_chat(), None, poll_seconds=.25)
     snap = d.snapshot()
     assert snap['counters']['permit.rejected']['events'] == before + 1
     assert snap['counters']['loop.rejected']['events'] >= 1
@@ -84,10 +85,10 @@ async def test_independent_loop_failures_keep_phase_and_backoff(monkeypatch, whe
     d = diag(); calls = []
     monkeypatch.setattr(w, '_worker_for', lambda _: None)
     error = ValueError('private')
-    async def ack(_):
+    async def ack(chat, _):
         calls.append('ack_batch')
         if where == 'ack_batch': raise error
-    async def claim(**kw):
+    async def claim(chat, **kw):
         calls.append('remote_claim')
         assert kw == {'limit':20}
         raise error
@@ -111,7 +112,7 @@ async def test_independent_loop_failures_keep_phase_and_backoff(monkeypatch, whe
     monkeypatch.setattr(w, '_session', session)
     monkeypatch.setattr(c.asyncio, 'sleep', stop)
     consume = c.consume_completion_acks if where == 'ack_batch' else c.consume_completions
-    with pytest.raises(asyncio.CancelledError): await consume(None, poll_seconds=.25)
+    with pytest.raises(asyncio.CancelledError): await consume(make_chat(), None, poll_seconds=.25)
     assert calls == (['ack_batch','backoff'] if where == 'ack_batch' else ['pending_lookup','remote_claim','backoff'])
     assert w.completion_in_flight.active == 0 and w.completion_in_flight.waiting == 0
     rows = d.snapshot()['recent']

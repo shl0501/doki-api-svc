@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+from app.services.character.chat_svc_http import ChatSvcClients
 import base64
 import hashlib
 import hmac
@@ -48,8 +49,6 @@ MAX_TRIGGER_AGE_S = 3.0
 TOKEN_TTL_S = 600
 MAX_TOKENS_PER_TURN = 3
 MAX_ASIDE_CHARS = 200
-#: chat-svc 생성 대기. 통화 중 짧은 한마디라 턴 예산(45초)보다 짧게 둔다.
-ASIDE_TIMEOUT_S = 20.0
 
 
 class AsideRejected(DomainError):
@@ -169,6 +168,7 @@ async def _has_unfinished_turn(db: AsyncSession, call_id: int) -> bool:
 
 
 async def react(
+    chat: ChatSvcClients,
     db: AsyncSession,
     *,
     member_id: int,
@@ -200,7 +200,7 @@ async def react(
     if await _has_unfinished_turn(db, call_id):
         raise AsideRejected(409, "REACTION_NOT_NOW")
 
-    liveness = await chat_svc.run_liveness(member_id, intent.run_id)
+    liveness = await chat_svc.run_liveness(chat, member_id, intent.run_id)
     if liveness.state != "usable":
         raise AsideRejected(409, "CALL_NOT_ACTIVE")
     staged = liveness.turn_limit is not None
@@ -235,6 +235,7 @@ async def react(
 
     try:
         dialogue = await _generate(
+            chat,
             member_id=member_id,
             run_id=intent.run_id,
             trigger=trigger,
@@ -263,16 +264,17 @@ async def _refund(db: AsyncSession, *, call_id: int, previous_at: datetime | Non
 
 
 async def _generate(
+    chat: ChatSvcClients,
     *, member_id: int, run_id: str, trigger: dict[str, Any], tts_client_id: str | None
 ) -> str:
     payload: dict[str, Any] = {"observation": {"v": 1, "camera": "on", "items": [trigger]}}
     if tts_client_id:
         payload["ttsClientId"] = tts_client_id
-    res = await chat_svc._rest().post(
+    # 통화 중 짧은 한마디라 턴 예산보다 짧은 시한의 클라이언트(aside)로 보낸다.
+    res = await chat.aside.post(
         ChatSvcRest.run_path(run_id, "aside"),
         member_id=member_id,
         json=payload,
-        timeout=ASIDE_TIMEOUT_S,
     )
     if res is None:
         raise AsideRejected(502, "CHAT_STREAM_UNAVAILABLE")

@@ -42,16 +42,16 @@ def _s3(monkeypatch):
     stored: dict[str, tuple[bytes, str]] = {}
     read: list[str] = []
 
-    def put(*, key, content, content_type):
+    def put(_client, *, key, content, content_type):
         assert key not in stored, "같은 원천을 두 번 올리지 않는다"
         stored[key] = (content, content_type)
         return key
 
-    def get(key):
+    def get(_client, key):
         read.append(key)
         return b"stage-photo-bytes"
 
-    def no_exists(key):
+    def no_exists(_client, key):
         raise AssertionError("이미 올렸는지는 S3 가 아니라 file_store.source_ref 로 판별한다")
 
     monkeypatch.setattr(s3, "put_bytes", put)

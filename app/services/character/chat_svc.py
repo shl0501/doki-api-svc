@@ -14,7 +14,7 @@ from typing import Literal
 
 from app.config import get_settings
 from app.services.character import relationship
-from app.services.character.chat_svc_http import ChatSvcRest
+from app.services.character.chat_svc_http import ChatSvcClients, ChatSvcRest
 from app.services.character.chat_svc_batch import (
     CanonicalGenerationResult,
     GenerationReference,
@@ -40,25 +40,12 @@ logger = logging.getLogger(__name__)
 
 # ─────────────────────────── 전송 계층 ───────────────────────────
 #
-# HTTP 조립(URL·헤더·타임아웃·예외)은 전부 `ChatSvcRest` 가 한다. 운영에서는
-# lifespan 이 공유 클라이언트를 꽂아 주고, 안 꽂혀 있으면(테스트, lifespan 밖)
-# 요청마다 일회용 클라이언트로 돈다 — 예전의 매 호출 생성과 같은 수준이라
-# 어느 컨텍스트에서도 죽지 않는다.
-
-_transport: ChatSvcRest | None = None
-
-
-def set_transport(transport: ChatSvcRest | None) -> None:
-    """lifespan 이 기동 때 공유 전송을 꽂고, 종료 때 None 으로 뽑는다."""
-    global _transport
-    _transport = transport
-
-
-def _rest() -> ChatSvcRest:
-    return _transport if _transport is not None else ChatSvcRest(None, get_settings())
-
+# HTTP 조립(URL·헤더·예외)은 전부 `ChatSvcRest` 가 한다. 클라이언트는 진입점이 만들어
+# `chat: ChatSvcClients` 로 넘긴다(ADR-0035 X3). 시한은 클라이언트에 실려 있어, 호출마다
+# 시한이 맞는 쪽(lookup·turn·aside·recovery)을 고른다.
 
 async def _is_usable(
+    chat: ChatSvcClients,
     member_id: int, run_id: str, *, expected_identity=None, character_uid=None, observed=None
 ) -> bool | None:
     """Unknown contracts neither admit generation nor authorize early finalize.
@@ -66,7 +53,7 @@ async def _is_usable(
     `observed` 를 주면 같은 스냅샷의 run `locale` 을 거기 적는다 — 언어 비교에 run 을
     한 번 더 읽지 않게 한다.
     """
-    res = await _rest().get(ChatSvcRest.run_path(run_id), member_id=member_id)
+    res = await chat.lookup.get(ChatSvcRest.run_path(run_id), member_id=member_id)
     if res is None or res.status_code >= 500:
         return None
     if res.status_code != 200:
@@ -118,9 +105,9 @@ class Settlement:
     stage_uid: uuid.UUID | None = None
 
 
-async def finalize_run(member_id: int, run_id: str) -> Settlement | None:
+async def finalize_run(chat: ChatSvcClients, member_id: int, run_id: str) -> Settlement | None:
     """판을 닫고 성패를 받아 온다. 실패하면 None — 호출부가 판단을 대신해야 한다."""
-    body = await _finalize_raw(member_id, run_id)
+    body = await _finalize_raw(chat, member_id, run_id)
     if body is None:
         return None
     return normalize_settlement(body, run_id=run_id)
@@ -176,7 +163,7 @@ def normalize_settlement(body: dict, *, run_id: str) -> Settlement | None:
         return None
 
 
-async def _finalize_raw(member_id: int, run_id: str) -> dict | None:
+async def _finalize_raw(chat: ChatSvcClients, member_id: int, run_id: str) -> dict | None:
     """턴을 다 쓴 run 을 정산한다.
 
     chat-svc 는 여기서 챕터 공략도를 판정해 PASSED/FAILED 로 확정한다. 이걸 안 부르면
@@ -184,12 +171,11 @@ async def _finalize_raw(member_id: int, run_id: str) -> dict | None:
     미션 성공이 단계로 이어지는 지점이 바로 여기다.
     """
     try:
-        res = await _rest().post(
+        # 정산은 챕터 판정이라 수십 초가 걸린다 — 조회용 시한으로는 반드시 끊긴다(turn).
+        res = await chat.turn.post(
             ChatSvcRest.run_path(run_id, "finalize"),
             member_id=member_id,
             json={"clientActionId": uuid.uuid5(uuid.NAMESPACE_URL, "api-svc:finalize:" + run_id).hex},
-            # 정산은 챕터 판정이라 수십 초가 걸린다 — 조회용 3초로는 반드시 끊긴다.
-            timeout=get_settings().chat_svc_turn_timeout_seconds,
         )
         if res is None:
             return None
@@ -208,7 +194,7 @@ async def _finalize_raw(member_id: int, run_id: str) -> dict | None:
     return None
 
 
-async def close_run_on_exit(member_id: int, run_id: str) -> bool:
+async def close_run_on_exit(chat: ChatSvcClients, member_id: int, run_id: str) -> bool:
     """사용자 나가기를 run 종류에 맞는 무정산 종료 명령으로 보낸다.
 
     챕터 도전은 `/abandon`으로 `ABANDONED` 처리해 재도전을 열고, 관계 완주 뒤
@@ -218,7 +204,7 @@ async def close_run_on_exit(member_id: int, run_id: str) -> bool:
     실패해도 로컬 통화 종료 자체는 막지 않는다. 사용자는 이미 나가는 중이며,
     durable 작업은 실패를 기록하고 같은 run의 종료를 재시도한다.
     """
-    rest = _rest()
+    rest = chat.lookup
     if not rest.configured:
         return False
     try:
@@ -263,9 +249,9 @@ async def close_run_on_exit(member_id: int, run_id: str) -> bool:
     return False
 
 
-async def active_run(member_id: int, character_uid: uuid.UUID) -> str | None:
+async def active_run(chat: ChatSvcClients, member_id: int, character_uid: uuid.UUID) -> str | None:
     """이 사람의 진행 중인 판. 없으면 None."""
-    rest = _rest()
+    rest = chat.lookup
     if not rest.configured:
         return None
     try:
@@ -283,14 +269,14 @@ async def active_run(member_id: int, character_uid: uuid.UUID) -> str | None:
         return None
 
 
-async def free_chat_turn_count(member_id: int, character_uid: uuid.UUID) -> int | None:
+async def free_chat_turn_count(chat: ChatSvcClients, member_id: int, character_uid: uuid.UUID) -> int | None:
     """이 사람이 이 캐릭터 FREE_CHAT에서 누적한 턴 — 관계도 표시값.
 
     누적의 정본은 chat-svc run 원장이고, journey 의 FREE_CHAT 카드가 `turnCount`
     로 실어 준다. 여기서 다시 계산하지 않는다. FREE_CHAT 카드만 이 필드를 싣는다
     (게이트 카드는 없다). 못 읽으면 None — 표시가 화면을 깨면 안 된다.
     """
-    rest = _rest()
+    rest = chat.lookup
     if not rest.configured:
         return None
     try:
@@ -313,6 +299,7 @@ async def free_chat_turn_count(member_id: int, character_uid: uuid.UUID) -> int 
 
 
 async def content_locales(
+    chat: ChatSvcClients,
     character_uid: uuid.UUID | None, *, member_id: int | None
 ) -> list[str] | None:
     """이 캐릭터의 대화 콘텐츠가 발행된 언어들.
@@ -322,7 +309,7 @@ async def content_locales(
     (`content_cli/publish.py` `locale_membership_gaps`). 못 읽으면 None — 그때는
     세션 워커가 chat-svc 의 거절을 받아 통화를 닫는다. 비로그인(`member_id` None)도 묻지 않는다.
     """
-    rest = _rest()
+    rest = chat.lookup
     if character_uid is None or member_id is None or not rest.configured:
         return None
     try:
@@ -341,6 +328,7 @@ async def content_locales(
 
 
 async def call_languages(
+    chat: ChatSvcClients,
     db, *, character_id: int, character_uid: uuid.UUID | None, member_id: int | None
 ) -> list[str]:
     """이 캐릭터와 통화할 수 있는 언어 = Voice 가 있고 대화 콘텐츠도 발행된 언어.
@@ -349,11 +337,12 @@ async def call_languages(
     콘텐츠 언어를 못 읽으면 Voice 언어만 본다.
     """
     voiced = await voice_languages(db, character_id=character_id)
-    published = await content_locales(character_uid, member_id=member_id)
+    published = await content_locales(chat, character_uid, member_id=member_id)
     return voiced if published is None else [lang for lang in voiced if lang in published]
 
 
 async def resolve_call_start_voice(
+    chat: ChatSvcClients,
     db, *, member_id: int, character_id: int, character_uid: uuid.UUID | None
 ) -> CallVoice:
     """통화 시작의 언어 검사. 계정 언어가 `call_languages` 밖이면 `VoiceLanguageUnavailable`.
@@ -361,6 +350,7 @@ async def resolve_call_start_voice(
     `available` 은 통화할 수 있는 언어다 — 앱이 그중 하나로 바꿔 다시 걸게 한다.
     """
     languages = await call_languages(
+        chat,
         db, character_id=character_id, character_uid=character_uid, member_id=member_id
     )
     try:
@@ -383,6 +373,7 @@ async def resolve_call_start_voice(
 # 새 run을 열기 전에 그 작업이 끝났는지 확인하여 이전 run을 재사용하지 않는다.
 
 async def ensure_run(
+    chat: ChatSvcClients,
     member_id: int, ledger_character_id: int, character_uid: uuid.UUID
 ) -> str:
     """이 사람의 진행 중인 run. 없으면 journey 상태로 고른 챕터로 연다.
@@ -390,11 +381,12 @@ async def ensure_run(
     journey 의 `activeRunId` 를 먼저 본다 — 열린 run 이 있는데 새로 만들면 409 다.
     열지 못하면 이유를 담은 `RunOpenRejected` 를 던진다.
     """
-    if not _rest().configured:
+    if not chat.lookup.configured:
         raise RunOpenRejected(RunOpenReason.UPSTREAM_UNAVAILABLE)
     if not await await_finalize(member_id, ledger_character_id):
         raise RunOpenRejected(RunOpenReason.SETTLEMENT_PENDING)
     return await _open_run(
+        chat,
         member_id, ledger_character_id, character_uid, prefix="chat_svc"
     )
 
@@ -492,22 +484,24 @@ async def resolve_next_chapter(
 
 
 async def ensure_run_for_stream(
+    chat: ChatSvcClients,
     member_id: int, ledger_character_id: int, character_uid: uuid.UUID
 ) -> str:
     """대화 SSE 가 쓸 run. 접히는 중이거나 정산 중인 판이 있으면 기다린 뒤 연다.
 
     열지 못하면 이유를 담은 `RunOpenRejected` 를 던진다.
     """
-    if not _rest().configured:
+    if not chat.lookup.configured:
         raise RunOpenRejected(RunOpenReason.UPSTREAM_UNAVAILABLE)
     if not await await_finalize(member_id, ledger_character_id):
         raise RunOpenRejected(RunOpenReason.SETTLEMENT_PENDING)
     return await _open_run(
+        chat,
         member_id, ledger_character_id, character_uid, prefix="chat_stream"
     )
 
 
-async def ensure_run_for_call(member_id: int, ledger_character_id: int, character_uid: uuid.UUID, call_id: int) -> str:
+async def ensure_run_for_call(chat: ChatSvcClients, member_id: int, ledger_character_id: int, character_uid: uuid.UUID, call_id: int) -> str:
     """Pin one session per call; HTTP requests only observe the lifespan runner.
 
     열지 못하면 이유를 담은 `RunOpenRejected` 를 던진다. 이유를 확인하지 못한 실패는
@@ -562,6 +556,7 @@ async def ensure_run_for_call(member_id: int, ledger_character_id: int, characte
                 admitted_by_request = True
     if admitted_by_request:
         await align_run_locale(
+            chat,
             member_id, ledger_character_id, run_id,
             run_locale=_stored_session_locale(stored_request),
         )
@@ -573,6 +568,7 @@ async def ensure_run_for_call(member_id: int, ledger_character_id: int, characte
             from app.services.character.chat_svc_lifecycle import LifecycleTransportError
             try:
                 control = await read_control(
+                    chat,
                     member_id, run_id, character_uid=character_uid,
                     chapter_uid=expected_identity.stage_uid,
                 )
@@ -581,6 +577,7 @@ async def ensure_run_for_call(member_id: int, ledger_character_id: int, characte
                 usable = False
         else:
             usable = await _is_usable(
+                chat,
                 member_id, run_id, expected_identity=expected_identity,
                 character_uid=character_uid, observed=observed,
             )
@@ -588,14 +585,15 @@ async def ensure_run_for_call(member_id: int, ledger_character_id: int, characte
             run_locale = _stored_session_locale(stored_request) or observed.get("locale")
             if isinstance(run_locale, str):
                 await align_run_locale(
+                    chat,
                     member_id, ledger_character_id, run_id, run_locale=run_locale
                 )
             return run_id
         # Unknown contracts cannot admit generation; the pinned job performs a
         # validated finite read and settles only if exhaustion is confirmed.
-        await enqueue_run(member_id, ledger_character_id, run_id)
+        await enqueue_run(chat, member_id, ledger_character_id, run_id)
         raise RunOpenRejected(RunOpenReason.UPSTREAM_UNAVAILABLE, run_id=run_id)
-    if not _rest().configured:
+    if not chat.lookup.configured:
         raise RunOpenRejected(RunOpenReason.UPSTREAM_UNAVAILABLE)
     if not prepared:
         if not await await_finalize(member_id, ledger_character_id):
@@ -629,7 +627,7 @@ async def ensure_run_for_call(member_id: int, ledger_character_id: int, characte
                 raise RunOpenRejected(RunOpenReason.UPSTREAM_UNAVAILABLE)
         # The session request is durable; open it from this request rather than
         # from whichever fixed consumer reaches it next.
-        await w.dispatch_inline(AsyncSessionLocal, call_id=call_id)
+        await w.dispatch_inline(chat, AsyncSessionLocal, call_id=call_id)
     run_id = await w.wait_for_call_session(
         AsyncSessionLocal, member_id=member_id, character_id=ledger_character_id,
         call_id=call_id, timeout_seconds=get_settings().chat_svc_turn_timeout_seconds,
@@ -676,6 +674,7 @@ def _error_code(res) -> str | None:
 
 
 async def align_run_locale(
+    chat: ChatSvcClients,
     member_id: int,
     ledger_character_id: int,
     run_id: str,
@@ -690,6 +689,7 @@ async def align_run_locale(
     """
     try:
         return await _align_run_locale(
+            chat,
             member_id, ledger_character_id, run_id, run_locale=run_locale
         )
     except Exception:  # noqa: BLE001 — 전환 실패가 턴을 깨면 안 된다
@@ -698,6 +698,7 @@ async def align_run_locale(
 
 
 async def _align_run_locale(
+    chat: ChatSvcClients,
     member_id: int,
     ledger_character_id: int,
     run_id: str,
@@ -710,7 +711,7 @@ async def _align_run_locale(
         logger.warning("run_locale.account_unknown member=%s run=%s", member_id, run_id, exc_info=True)
         return None
     if run_locale is None:
-        body = await _run_body(member_id, run_id)
+        body = await _run_body(chat, member_id, run_id)
         run_locale = body.get("locale") if isinstance(body, dict) else None
         if not isinstance(run_locale, str):
             return None
@@ -732,7 +733,7 @@ async def _align_run_locale(
     loop = asyncio.get_running_loop()
     deadline = loop.time() + LOCALE_SWITCH_WAIT_SECONDS
     while True:
-        res = await _rest().post(
+        res = await chat.lookup.post(
             ChatSvcRest.run_path(run_id, "locale"),
             member_id=member_id,
             json={"locale": locale, "voiceId": voice_id},
@@ -853,6 +854,7 @@ async def _voice_id_for(ledger_character_id: int, *, language: str) -> str | Non
 
 
 async def _open_run(
+    chat: ChatSvcClients,
     member_id: int,
     ledger_character_id: int,
     character_uid: uuid.UUID,
@@ -870,7 +872,7 @@ async def _open_run(
     """
     from app.services.conversation.errors import ObserverCapacityExceeded
 
-    rest = _rest()
+    rest = chat.lookup
     if not rest.configured:
         logger.info("%s.skip base=%s", prefix, rest.configured)
         raise RunOpenRejected(RunOpenReason.UPSTREAM_UNAVAILABLE)
@@ -898,23 +900,23 @@ async def _open_run(
                 continue
             # 열려 있다고 다 쓸 수 있는 게 아니다. 턴을 다 쓴 run 은 RESOLVING 으로
             # 넘어가 대사를 더 못 받는다.
-            usable = await _is_usable(member_id, run_id)
+            usable = await _is_usable(chat, member_id, run_id)
             if usable is None:
                 # None 은 "다 썼다"가 아니라 "확인하지 못했다"다(조회 실패·5xx·계약 불일치).
                 # 고정 작업이 유한 조회로 소진을 확인한 뒤에만 정산하므로, 사용자에게도
                 # 정상 종료가 아니라 재시도 가능한 실패로 알린다.
-                await enqueue_run(member_id, ledger_character_id, run_id)
+                await enqueue_run(chat, member_id, ledger_character_id, run_id)
                 raise RunOpenRejected(RunOpenReason.UPSTREAM_UNAVAILABLE, run_id=run_id)
             if usable:
-                if not await _register_run(member_id, ledger_character_id, run_id):
+                if not await _register_run(chat, member_id, ledger_character_id, run_id):
                     raise RunOpenRejected(
                         RunOpenReason.UPSTREAM_UNAVAILABLE, run_id=run_id
                     )
                 # 하던 판은 그대로 잇되, 계정 언어가 바뀌었으면 다음 대사부터 새 언어로 낸다.
-                await align_run_locale(member_id, ledger_character_id, run_id)
+                await align_run_locale(chat, member_id, ledger_character_id, run_id)
                 return run_id
             logger.info("%s.run_exhausted run=%s → 정산", prefix, run_id)
-            if not await enqueue_run(member_id, ledger_character_id, run_id, force=True):
+            if not await enqueue_run(chat, member_id, ledger_character_id, run_id, force=True):
                 raise RunOpenRejected(RunOpenReason.UPSTREAM_UNAVAILABLE, run_id=run_id)
             if not await await_finalize(member_id, ledger_character_id):
                 # 턴을 다 쓴 판의 정산을 예약했다. 이번 이야기는 끝났다.
@@ -993,7 +995,7 @@ async def _open_run(
                 RunOpenReason.UPSTREAM_UNAVAILABLE,
                 chapter_uid=chapter, upstream_status=res.status_code,
             )
-        if not await _register_run(member_id, ledger_character_id, run_id):
+        if not await _register_run(chat, member_id, ledger_character_id, run_id):
             raise RunOpenRejected(
                 RunOpenReason.UPSTREAM_UNAVAILABLE, run_id=run_id, chapter_uid=chapter
             )
@@ -1010,7 +1012,7 @@ async def _open_run(
         ) from exc
 
 
-async def resolve_run_identity(member_id: int, character_id: int, run_id: str):
+async def resolve_run_identity(chat: ChatSvcClients, member_id: int, character_id: int, run_id: str):
     """Read the actual run identity from Chat."""
     from sqlalchemy import select
 
@@ -1021,7 +1023,7 @@ async def resolve_run_identity(member_id: int, character_id: int, run_id: str):
         character_uid = await db.scalar(
             select(Character.character_uid).where(Character.id == character_id)
         )
-    body = await _run_body(member_id, run_id)
+    body = await _run_body(chat, member_id, run_id)
     return _identity_from_run_body(
         body, member_id=member_id, character_id=character_id,
         character_uid=character_uid, run_id=run_id,
@@ -1046,11 +1048,11 @@ def _identity_from_run_body(body, *, member_id, character_id, character_uid, run
     return RunIdentity(run_id, member_id, character_id, stage_uid)
 
 
-async def _register_run(member_id: int, character_id: int, run_id: str) -> bool:
+async def _register_run(chat: ChatSvcClients, member_id: int, character_id: int, run_id: str) -> bool:
     from app.db.session import AsyncSessionLocal
     from app.services.conversation.finalization import register_run
 
-    identity = await resolve_run_identity(member_id, character_id, run_id)
+    identity = await resolve_run_identity(chat, member_id, character_id, run_id)
     if identity is None:
         return False
     async with db_work_session(session_factory=AsyncSessionLocal) as db:
@@ -1060,6 +1062,7 @@ async def _register_run(member_id: int, character_id: int, run_id: str) -> bool:
 
 
 async def enqueue_run(
+    chat: ChatSvcClients,
     member_id: int, character_id: int | None, run_id: str, *, force=False, turn_no=None
 ) -> bool:
     from app.db.session import AsyncSessionLocal
@@ -1083,7 +1086,7 @@ async def enqueue_run(
             await request_run(db, run_id=run_id, force=force, turn_no=turn_no)
             await db.commit()
             return True
-    identity = await resolve_run_identity(member_id, character_id, run_id)
+    identity = await resolve_run_identity(chat, member_id, character_id, run_id)
     if identity is None:
         return False
     async with db_work_session(session_factory=AsyncSessionLocal) as db:
@@ -1113,18 +1116,21 @@ async def await_finalize(member_id: int, character_id: int) -> bool:
 
 
 async def _run_body(
-    member_id: int, run_id: str, *, timeout: float | None = None
+    chat: ChatSvcClients,
+    member_id: int, run_id: str, *, rest: ChatSvcRest | None = None
 ) -> dict | None:
-    """run 스냅샷 한 번. 대사와 남은 턴을 같은 응답에서 읽으려고 한 곳으로 모았다."""
-    res = await _rest().get(
-        ChatSvcRest.run_path(run_id), member_id=member_id, timeout=timeout
-    )
+    """run 스냅샷 한 번. 대사와 남은 턴을 같은 응답에서 읽으려고 한 곳으로 모았다.
+
+    `rest` 는 시한이 다른 클라이언트로 읽을 때만 준다(정산 판정을 기다리는 재조회는 `chat.turn`).
+    """
+    res = await (rest or chat.lookup).get(ChatSvcRest.run_path(run_id), member_id=member_id)
     if res is None or res.status_code != 200:
         return None
     return res.json()
 
 
 async def generation_result(
+    chat: ChatSvcClients,
     member_id: int,
     run_id: str,
     client_message_id: str,
@@ -1133,9 +1139,9 @@ async def generation_result(
 ) -> tuple[int | None, dict | None]:
     """Read one finite, stored generation result without starting or waiting for work.
 
-    timeout 은 남은 deadline 을 넘기기 위한 선택 인자다. 생략하면 client 기본값을 쓴다.
+    timeout 은 남은 예산(deadline)을 넘기기 위한 선택 인자다. 생략하면 클라이언트 시한을 쓴다.
     """
-    res = await _rest().get(
+    res = await chat.lookup.get(
         ChatSvcRest.generation_path(run_id, client_message_id),
         member_id=member_id,
         timeout=timeout,
@@ -1152,13 +1158,18 @@ async def generation_result(
 
 
 async def batch_generation_results(
+    chat: ChatSvcClients,
     references: tuple[GenerationReference, ...],
     *,
     member_id: int,
-    timeout: float,
+    timeout: float | None = None,
+    rest: ChatSvcRest | None = None,
 ) -> tuple[CanonicalGenerationResult, ...]:
-    """Read exact READY generation results without point-read fallback."""
-    return await _rest().batch_generation_results(
+    """Read exact READY generation results without point-read fallback.
+
+    `timeout` 은 남은 예산이다. 생략하면 고른 클라이언트(`rest`, 기본 `chat.lookup`)의 시한을 쓴다.
+    """
+    return await (rest or chat.lookup).batch_generation_results(
         references, member_id=member_id, timeout=timeout
     )
 
@@ -1221,9 +1232,9 @@ def liveness_of(body: dict | None) -> RunLiveness:
     )
 
 
-async def run_liveness(member_id: int, run_id: str) -> RunLiveness:
+async def run_liveness(chat: ChatSvcClients, member_id: int, run_id: str) -> RunLiveness:
     """run 을 한 번 읽는다. 구조화된 RUN_NOT_FOUND 404 만 terminal, 나머지 실패는 unknown."""
-    res = await _rest().get(ChatSvcRest.run_path(run_id), member_id=member_id)
+    res = await chat.lookup.get(ChatSvcRest.run_path(run_id), member_id=member_id)
     if res is None:
         return RunLiveness("unknown")
     if _run_not_found(res):
@@ -1250,7 +1261,7 @@ def _run_not_found(res) -> bool:
     return isinstance(error, dict) and error.get("code") == "RUN_NOT_FOUND"
 
 
-async def run_is_gone(member_id: int, run_id: str) -> bool:
+async def run_is_gone(chat: ChatSvcClients, member_id: int, run_id: str) -> bool:
     """chat-svc 가 RUN_NOT_FOUND 404 로 확답했는가. 그 밖의 실패는 False(모른다)."""
-    res = await _rest().get(ChatSvcRest.run_path(run_id), member_id=member_id)
+    res = await chat.lookup.get(ChatSvcRest.run_path(run_id), member_id=member_id)
     return _run_not_found(res)

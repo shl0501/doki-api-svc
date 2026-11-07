@@ -2,6 +2,7 @@ from unittest.mock import AsyncMock
 import pytest
 from app.services.character import chat_svc_recovery as transport
 from tests.test_run_event_application import signed
+from tests.chat_clients import make_chat
 
 REF = dict(ownerId='1', runId='run', jobId='job', attempt=1, clientMessageId='client', executionMode='worker')
 
@@ -9,6 +10,7 @@ REF = dict(ownerId='1', runId='run', jobId='job', attempt=1, clientMessageId='cl
 @pytest.mark.asyncio
 @pytest.mark.parametrize('corrupt', [None, 'reference', 'count', 'unknown'])
 async def test_recovery_transport_validates_exact_ordered_envelope(monkeypatch, corrupt):
+    chat = make_chat()
     item = dict(reference=REF, runEvent=None, errorCode=None)
     if corrupt == 'reference':
         item['reference'] = REF | {'ownerId': 'other'}
@@ -18,11 +20,11 @@ async def test_recovery_transport_validates_exact_ordered_envelope(monkeypatch, 
     monkeypatch.setattr(transport, '_request', request)
     if corrupt:
         with pytest.raises(transport.RecoveryTransportError):
-            await transport.recover_generations([REF])
+            await transport.recover_generations(chat, [REF])
     else:
-        result = await transport.recover_generations([REF])
+        result = await transport.recover_generations(chat, [REF])
         assert result == [(None, None)]
-    request.assert_awaited_once_with('/internal/generations:recover', {'references': [REF]}, max_bytes=384*1024)
+    request.assert_awaited_once_with(chat, '/internal/generations:recover', {'references': [REF]}, max_bytes=384*1024)
 
 
 @pytest.mark.asyncio
@@ -31,7 +33,7 @@ async def test_invalid_recovery_request_does_no_io(monkeypatch, refs):
     request = AsyncMock()
     monkeypatch.setattr(transport, '_request', request)
     with pytest.raises(ValueError):
-        await transport.recover_generations(refs)
+        await transport.recover_generations(make_chat(), refs)
     request.assert_not_awaited()
 
 
@@ -52,9 +54,9 @@ async def test_compatibility_generation_point_stops_at_bounded_body(monkeypatch)
             self.closed = True
     body = Body()
     client, rest = _injected(lambda request: httpx.Response(200, stream=body))
-    monkeypatch.setattr(chat_svc, '_rest', lambda: rest)
+    chat = rest
     try:
-        assert await chat_svc.generation_result(1, 'run', 'client') == (None, None)
+        assert await chat_svc.generation_result(chat, 1, 'run', 'client') == (None, None)
         assert body.closed and body.read <= 65
     finally:
         await client.aclose()

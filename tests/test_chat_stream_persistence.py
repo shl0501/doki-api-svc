@@ -31,6 +31,7 @@ from app.services.chat_stream.persistence import (
 )
 from app.services.chat_stream.retrieval import hydrate_history, reconcile_turns
 from app.services.character import chat_svc
+from tests.chat_clients import make_chat
 
 
 @compiles(BigInteger, "sqlite")
@@ -235,7 +236,7 @@ async def test_reference_history_is_hydrated_without_mutating_stored_content(
     )
     await _persist(maker, turn_id, terminal)
 
-    async def lookup(member_id, run_id, client_message_id):
+    async def lookup(chat, member_id, run_id, client_message_id):
         return 200, {
             "runId": run_id,
             "clientMessageId": client_message_id,
@@ -255,7 +256,7 @@ async def test_reference_history_is_hydrated_without_mutating_stored_content(
 
     monkeypatch.setattr(chat_svc, "generation_result", lookup)
     rows = await _history(maker, room_id)
-    hydrated = await hydrate_history(maker, rows, member_id=1)
+    hydrated = await hydrate_history(make_chat(), maker, rows, member_id=1)
     assert [row.content for row in hydrated] == ["attempt user", "reply"]
     assert [row.content for row in await _history(maker, room_id)] == [None, None]
 
@@ -280,7 +281,7 @@ async def test_reference_history_accepts_chat_canonical_whitespace(maker, monkey
         ),
     )
 
-    async def lookup(member_id, run_id, client_message_id):  # noqa: ARG001
+    async def lookup(chat, member_id, run_id, client_message_id):  # noqa: ARG001
         return 200, {
             "runId": "run-whitespace",
             "clientMessageId": "client-1",
@@ -303,6 +304,7 @@ async def test_reference_history_accepts_chat_canonical_whitespace(maker, monkey
 
     monkeypatch.setattr(chat_svc, "generation_result", lookup)
     hydrated = await hydrate_history(
+        make_chat(),
         maker, await _history(maker, room_id), member_id=1
     )
     assert [row.content for row in hydrated] == ["hello wide world", "reply"]
@@ -321,7 +323,7 @@ async def test_legacy_unfinished_body_accepts_chat_canonical_whitespace(
         turn.chat_svc_run_id = "run-legacy"
         await db.commit()
 
-    async def lookup(member_id, run_id, client_message_id):  # noqa: ARG001
+    async def lookup(chat, member_id, run_id, client_message_id):  # noqa: ARG001
         return 200, {
             "runId": "run-legacy",
             "clientMessageId": "client-1",
@@ -343,9 +345,9 @@ async def test_legacy_unfinished_body_accepts_chat_canonical_whitespace(
         }
 
     monkeypatch.setattr(chat_svc, "generation_result", lookup)
-    assert await reconcile_turns(maker, turn_ids=[turn_id]) is True
+    assert await reconcile_turns(make_chat(), maker, turn_ids=[turn_id]) is True
     rows = await _history(maker, room_id)
-    hydrated = await hydrate_history(maker, rows, member_id=1)
+    hydrated = await hydrate_history(make_chat(), maker, rows, member_id=1)
     assert [row.content for row in hydrated] == [
         "hello wide world",
         "legacy reply",
@@ -359,7 +361,7 @@ async def test_reconcile_turns_materializes_terminal_references(maker, monkeypat
         turn.chat_svc_run_id = "run-1"
         await db.commit()
 
-    async def lookup(member_id, run_id, client_message_id):
+    async def lookup(chat, member_id, run_id, client_message_id):
         return 200, {
             "runId": "run-1",
             "clientMessageId": client_message_id,
@@ -378,7 +380,7 @@ async def test_reconcile_turns_materializes_terminal_references(maker, monkeypat
         }
 
     monkeypatch.setattr(chat_svc, "generation_result", lookup)
-    assert await reconcile_turns(maker, turn_ids=[turn_id]) is True
+    assert await reconcile_turns(make_chat(), maker, turn_ids=[turn_id]) is True
     assert [row.chat_segment_index for row in await _history(maker, room_id)] == [-1, 0]
 
 
@@ -427,11 +429,11 @@ async def test_reconcile_waits_past_old_failure_for_durably_submitted_retry(
         },
     }
 
-    async def lookup(member_id, run_id, client_message_id):  # noqa: ARG001
+    async def lookup(chat, member_id, run_id, client_message_id):  # noqa: ARG001
         return 200, source
 
     monkeypatch.setattr(chat_svc, "generation_result", lookup)
-    assert await reconcile_turns(maker, turn_ids=[turn_id]) is False
+    assert await reconcile_turns(make_chat(), maker, turn_ids=[turn_id]) is False
     async with maker() as db:
         turn = await db.get(ChatStreamTurn, turn_id)
         assert turn.status == StreamTurnStatus.PENDING
@@ -451,7 +453,7 @@ async def test_reconcile_waits_past_old_failure_for_durably_submitted_retry(
             },
         },
     )
-    assert await reconcile_turns(maker, turn_ids=[turn_id]) is True
+    assert await reconcile_turns(make_chat(), maker, turn_ids=[turn_id]) is True
     assert [row.chat_segment_index for row in await _history(maker, room_id)] == [-1, 0]
     async with maker() as db:
         turn = await db.get(ChatStreamTurn, turn_id)
@@ -574,7 +576,7 @@ async def test_opening_reconcile_accepts_null_source_user_message(maker, monkeyp
         turn.chat_svc_run_id = "run-opening"
         await db.commit()
 
-    async def lookup(member_id, run_id, client_message_id):  # noqa: ARG001
+    async def lookup(chat, member_id, run_id, client_message_id):  # noqa: ARG001
         return 200, {
             "runId": "run-opening",
             "clientMessageId": "client-1",
@@ -597,12 +599,12 @@ async def test_opening_reconcile_accepts_null_source_user_message(maker, monkeyp
         }
 
     monkeypatch.setattr(chat_svc, "generation_result", lookup)
-    assert await reconcile_turns(maker, turn_ids=[turn_id]) is True
+    assert await reconcile_turns(make_chat(), maker, turn_ids=[turn_id]) is True
     rows = await _history(maker, room_id)
     assert [(row.sender_type, row.content, row.chat_segment_index) for row in rows] == [
         ("character", None, 0)
     ]
-    assert [row.content for row in await hydrate_history(maker, rows, member_id=1)] == [
+    assert [row.content for row in await hydrate_history(make_chat(), maker, rows, member_id=1)] == [
         "opening"
     ]
 
@@ -632,7 +634,7 @@ async def test_strict_reconcile_preserves_history_with_backlog_beyond_bounded_sw
 
     calls = 0
 
-    async def lookup(member_id, run_id, client_message_id):  # noqa: ARG001
+    async def lookup(chat, member_id, run_id, client_message_id):  # noqa: ARG001
         nonlocal calls
         calls += 1
         return 200, {
@@ -648,7 +650,7 @@ async def test_strict_reconcile_preserves_history_with_backlog_beyond_bounded_sw
         }
 
     monkeypatch.setattr(chat_svc, "generation_result", lookup)
-    assert await reconcile_turns(maker, member_id=1, strict=True) is False
+    assert await reconcile_turns(make_chat(), maker, member_id=1, strict=True) is False
     assert calls == 32
 
 
@@ -661,12 +663,12 @@ async def test_missing_bound_generation_remains_incomplete_for_all_sweeps(
         turn.chat_svc_run_id = "missing-run"
         await db.commit()
 
-    async def missing(member_id, run_id, client_message_id):  # noqa: ARG001
+    async def missing(chat, member_id, run_id, client_message_id):  # noqa: ARG001
         return 404, None
 
     monkeypatch.setattr(chat_svc, "generation_result", missing)
-    assert await reconcile_turns(maker, turn_ids=[turn_id], strict=False) is False
-    assert await reconcile_turns(maker, turn_ids=[turn_id], strict=True) is False
+    assert await reconcile_turns(make_chat(), maker, turn_ids=[turn_id], strict=False) is False
+    assert await reconcile_turns(make_chat(), maker, turn_ids=[turn_id], strict=True) is False
 
 
 async def test_stale_terminal_attempt_is_rejected(maker):

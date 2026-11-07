@@ -11,6 +11,7 @@ from app.services.chat_stream import reconcile_schedule as schedule
 from app.services.chat_stream.ledger import ChatStreamLedger
 from app.services.chat_stream.types import GenerationExecutionMode
 from tests.test_chat_stream_persistence import _seed_turn, maker as maker
+from tests.chat_clients import make_chat
 
 
 async def test_due_schedule_moves_missing_prefix_aside_and_retains_unfinished(
@@ -38,14 +39,14 @@ async def test_due_schedule_moves_missing_prefix_aside_and_retains_unfinished(
         await db.commit()
     calls = []
 
-    async def missing(member_id, run_id, client_id):
+    async def missing(chat, member_id, run_id, client_id):
         calls.append(client_id)
         return 404, None
 
     monkeypatch.setattr(chat_svc, "generation_result", missing)
-    first = await reconcile_turns_detailed(maker, run_id="run")
-    second = await reconcile_turns_detailed(maker, run_id="run")
-    third = await reconcile_turns_detailed(maker, run_id="run")
+    first = await reconcile_turns_detailed(make_chat(), maker, run_id="run")
+    second = await reconcile_turns_detailed(make_chat(), maker, run_id="run")
+    third = await reconcile_turns_detailed(make_chat(), maker, run_id="run")
     assert first.checked == 32 and second.checked == 1
     assert len(calls) == len(set(calls)) == 33
     assert third.checked == 0 and third.unfinished and third.next_due is not None
@@ -104,13 +105,13 @@ async def test_lost_ready_beyond_missing_prefix_is_recovered(maker, monkeypatch)
         await db.commit()
     calls = []
 
-    async def lookup(mid, rid, client_id):
+    async def lookup(chat, mid, rid, client_id):
         calls.append(client_id)
         return ready(client_id) if client_id == "later-31" else (404, None)
 
     monkeypatch.setattr(chat_svc, "generation_result", lookup)
-    assert (await reconcile_turns_detailed(maker, run_id="run")).checked == 32
-    result = await reconcile_turns_detailed(maker, run_id="run")
+    assert (await reconcile_turns_detailed(make_chat(), maker, run_id="run")).checked == 32
+    result = await reconcile_turns_detailed(make_chat(), maker, run_id="run")
     assert result.checked == 1 and result.unfinished
     async with maker() as db:
         assert (await db.get(ChatStreamTurn, "later-31")).status == "completed"
@@ -121,18 +122,18 @@ async def test_explicit_recovery_bypasses_delay_but_not_live_claim(maker, monkey
     turn_id, _ = await bind_run(maker)
     calls = []
 
-    async def lookup(mid, rid, client_id):
+    async def lookup(chat, mid, rid, client_id):
         calls.append(client_id)
         return (404, None) if len(calls) == 1 else ready(client_id)
 
     monkeypatch.setattr(chat_svc, "generation_result", lookup)
-    await reconcile_turns_detailed(maker, turn_ids=[turn_id])
-    assert (await reconcile_turns_detailed(maker, run_id="run")).checked == 0
+    await reconcile_turns_detailed(make_chat(), maker, turn_ids=[turn_id])
+    assert (await reconcile_turns_detailed(make_chat(), maker, run_id="run")).checked == 0
     filters = schedule.conditions(turn_ids=[turn_id])
     claim = (await schedule.claim(maker, filters, targeted=True))[0]
-    assert (await reconcile_turns_detailed(maker, turn_ids=[turn_id])).checked == 0
+    assert (await reconcile_turns_detailed(make_chat(), maker, turn_ids=[turn_id])).checked == 0
     await schedule.defer(maker, claim)
-    result = await reconcile_turns_detailed(maker, turn_ids=[turn_id])
+    result = await reconcile_turns_detailed(make_chat(), maker, turn_ids=[turn_id])
     assert result.checked == 1 and not result.unfinished and len(calls) == 2
 
 
@@ -141,7 +142,7 @@ async def test_late_missing_result_cannot_redefer_accepted_or_ready(maker, monke
     entered, release = asyncio.Event(), asyncio.Event()
     calls = 0
 
-    async def lookup(mid, rid, client_id):
+    async def lookup(chat, mid, rid, client_id):
         nonlocal calls
         calls += 1
         if calls == 1:
@@ -151,7 +152,7 @@ async def test_late_missing_result_cannot_redefer_accepted_or_ready(maker, monke
         return ready(client_id)
 
     monkeypatch.setattr(chat_svc, "generation_result", lookup)
-    old = asyncio.create_task(reconcile_turns_detailed(maker, turn_ids=[turn_id]))
+    old = asyncio.create_task(reconcile_turns_detailed(make_chat(), maker, turn_ids=[turn_id]))
     await entered.wait()
     async with maker() as db:
         await ChatStreamLedger.record_accepted(
@@ -163,7 +164,7 @@ async def test_late_missing_result_cannot_redefer_accepted_or_ready(maker, monke
             execution_mode=GenerationExecutionMode.INLINE,
         )
         await db.commit()
-    assert not (await reconcile_turns_detailed(maker, turn_ids=[turn_id])).unfinished
+    assert not (await reconcile_turns_detailed(make_chat(), maker, turn_ids=[turn_id])).unfinished
     release.set()
     assert not (await old).unfinished
     async with maker() as db:
@@ -196,11 +197,12 @@ async def test_closed_cleanup_does_not_trust_preclosure_cached_missing(
 ):
     turn_id, _ = await bind_run(maker)
 
-    async def lookup(mid, rid, client_id):
+    async def lookup(chat, mid, rid, client_id):
         return ready(client_id)
 
     monkeypatch.setattr(chat_svc, "generation_result", lookup)
     result = await reconcile_turns_detailed(
+        make_chat(),
         maker, run_id="run", confirmed_closed=True, cache={turn_id: (404, None)}
     )
     assert not result.unfinished
@@ -223,7 +225,7 @@ async def test_negative_backoff_caps_at_thirty_seconds_without_fabricating_failu
     monkeypatch.setattr(schedule.f, "database_now", clock)
     monkeypatch.setattr(chat_svc, "generation_result", missing)
     for delay in (1, 2, 4, 8, 16, 30, 30):
-        result = await reconcile_turns_detailed(maker, turn_ids=[turn_id])
+        result = await reconcile_turns_detailed(make_chat(), maker, turn_ids=[turn_id])
         assert result.unfinished and result.next_due == fixed + timedelta(seconds=delay)
     async with maker() as db:
         turn = await db.get(ChatStreamTurn, turn_id)
@@ -269,6 +271,7 @@ async def test_existing_canonical_history_is_served_with_more_than_32_unfinished
     monkeypatch.setattr(chat_svc, "generation_result", missing)
     async with maker() as db:
         messages, _ = await list_messages(
+            make_chat(),
             db, member_id=member_id, character_id=character_id
         )
         assert any(item.content == "canonical history" for item in messages)

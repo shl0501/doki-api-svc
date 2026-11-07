@@ -15,6 +15,7 @@ from sqlalchemy import select
 
 from app.models.credit.subscription import GoogleSubscription
 from app.services.common.db_work_budget import db_work_session
+from app.services.payment.iap.errors import IapNotConfigured
 from app.services.payment.iap.subscriptions import recover_voided_orders, sync_subscription
 
 logger = logging.getLogger(__name__)
@@ -35,10 +36,17 @@ async def due_subscriptions(db, *, now, after="", limit=50):
 
 
 class SubscriptionReconcileWorker:
-    def __init__(self, session_factory, client_factory):
-        self.sessions, self.client_factory = session_factory, client_factory
+    def __init__(self, session_factory, client):
+        # client 는 진입점이 만든 GooglePlayClient 다(ADR-0035 X3). 설정이 없으면 None 이고,
+        # 그때 조회는 IapNotConfigured 로 실패해 한 바퀴의 경고만 남긴다.
+        self.sessions, self._client = session_factory, client
         self.task = None
         self.voided_due = 0.0
+
+    def client(self):
+        if self._client is None:
+            raise IapNotConfigured("구글 인앱결제가 설정되지 않았습니다.")
+        return self._client
 
     def start(self):
         self.task = asyncio.create_task(self.run(), name="subscription-reconcile")
@@ -52,7 +60,7 @@ class SubscriptionReconcileWorker:
 
     async def recover_voided(self):
         """잃은 구독 환불 RTDN 을 Google 환불 목록으로 회수한다. 조회는 DB 트랜잭션 밖에서 한다."""
-        voided = await self.client_factory().list_voided_purchases(start_time=datetime.now(timezone.utc) - VOIDED_WINDOW)
+        voided = await self.client().list_voided_purchases(start_time=datetime.now(timezone.utc) - VOIDED_WINDOW)
         if voided:
             async with db_work_session("background", session_factory=self.sessions) as db:
                 await recover_voided_orders(db, voided)
@@ -78,7 +86,7 @@ class SubscriptionReconcileWorker:
                         async with db_work_session("background", session_factory=self.sessions) as db:
                             row = await db.get(GoogleSubscription, key)
                             if row is not None:
-                                await sync_subscription(db, self.client_factory(), purchase_token=row.purchase_token)
+                                await sync_subscription(db, self.client(), purchase_token=row.purchase_token)
                     except Exception as exc:
                         # 토큰/주문 응답/개인 정보가 담길 수 있는 예외 원문을 로그에 남기지 않는다.
                         logger.warning("subscription.reconcile_failed key=%s type=%s", key, type(exc).__name__)

@@ -8,7 +8,6 @@ from app.services.auth.errors import AUTH_FAILED_MESSAGE, AuthFailed
 
 KAKAO_USER_ME_URL = "https://kapi.kakao.com/v2/user/me"
 KAKAO_TOKEN_URL = "https://kauth.kakao.com/oauth/token"
-KAKAO_HTTP_TIMEOUT_SECONDS = 10.0
 KAKAO_REDIRECT_MESSAGE = "허용되지 않은 로그인 경로입니다."
 KAKAO_CODE_EXPIRED_MESSAGE = "카카오 인증이 만료되었거나 이미 처리되었습니다. 다시 로그인해 주세요."
 KAKAO_CONFIGURATION_MESSAGE = "카카오 로그인 설정에 문제가 있습니다. 잠시 후 다시 시도해 주세요."
@@ -23,7 +22,9 @@ def _raise_auth_failed(reason: str, *, public_message: str | None = None) -> Non
     raise AuthFailed(detail)
 
 
-async def exchange_kakao_authorization_code(code: str, redirect_uri: str) -> str:
+async def exchange_kakao_authorization_code(
+    code: str, redirect_uri: str, http: httpx.AsyncClient
+) -> str:
     """Exchange the browser authorization code without exposing Kakao server credentials."""
     settings = get_settings()
     if not settings.kakao_rest_api_key:
@@ -46,12 +47,11 @@ async def exchange_kakao_authorization_code(code: str, redirect_uri: str) -> str
         form["client_secret"] = settings.kakao_client_secret
 
     try:
-        async with httpx.AsyncClient(timeout=KAKAO_HTTP_TIMEOUT_SECONDS) as http:
-            response = await http.post(
-                KAKAO_TOKEN_URL,
-                headers={"Content-Type": "application/x-www-form-urlencoded;charset=utf-8"},
-                data=form,
-            )
+        response = await http.post(
+            KAKAO_TOKEN_URL,
+            headers={"Content-Type": "application/x-www-form-urlencoded;charset=utf-8"},
+            data=form,
+        )
     except httpx.HTTPError as error:
         _raise_auth_failed(f"Kakao token endpoint unreachable: {type(error).__name__}: {error}")
 
@@ -89,7 +89,9 @@ async def exchange_kakao_authorization_code(code: str, redirect_uri: str) -> str
     return access_token
 
 
-async def verify_kakao_access_token(access_token: str) -> Dict[str, Any]:
+async def verify_kakao_access_token(
+    access_token: str, http: httpx.AsyncClient
+) -> Dict[str, Any]:
     """카카오 access token을 /v2/user/me로 검증하고 표준 claims를 반환한다.
 
     카카오는 JWT id_token이 아닌 OAuth access token을 사용하므로 google·apple과 달리
@@ -99,11 +101,10 @@ async def verify_kakao_access_token(access_token: str) -> Dict[str, Any]:
     logger.info("kakao verify start")
 
     try:
-        async with httpx.AsyncClient(timeout=KAKAO_HTTP_TIMEOUT_SECONDS) as http:
-            response = await http.get(
-                KAKAO_USER_ME_URL,
-                headers={"Authorization": f"Bearer {access_token}"},
-            )
+        response = await http.get(
+            KAKAO_USER_ME_URL,
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
     except httpx.HTTPError as error:
         _raise_auth_failed(f"Kakao API unreachable: {type(error).__name__}: {error}")
 

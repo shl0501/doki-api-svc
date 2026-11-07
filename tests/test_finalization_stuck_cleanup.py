@@ -10,6 +10,7 @@ from app.config import get_settings
 from app.services.character import chat_svc
 from tests.services.test_call_finalization import seed
 from tests.test_call_finalization_worker import snapshot as remote_body
+from tests.chat_clients import make_chat
 
 pytestmark = pytest.mark.asyncio
 
@@ -309,7 +310,7 @@ async def test_failed_finalize_switches_to_unjudged_close_only_when_blocked(
 
     monkeypatch.setattr(chat_svc, "finalize_run", finalize)
     _stub_remote(monkeypatch, db_session_factory, identity, status="RESOLVING", remaining=0, extra=extra)
-    assert await w.run_one_due(db_session_factory)
+    assert await w.run_one_due(make_chat(), db_session_factory)
     async with db_session_factory() as db:
         job = await db.get(ChatRunFinalization, identity.run_id)
         if switched:
@@ -341,15 +342,15 @@ async def test_blocked_run_is_abandoned_remotely_and_its_call_closed(db_session_
         body["assessment"] = {"blocked": True}
         return body
 
-    async def close(member_id, run_id):
+    async def close(chat, member_id, run_id):
         closed.append(run_id)
         return True
 
     monkeypatch.setattr(chat_svc, "finalize_run", finalize)
     monkeypatch.setattr(chat_svc, "_run_body", read)
     monkeypatch.setattr(chat_svc, "close_run_on_exit", close)
-    assert await w.run_one_due(db_session_factory)
-    assert await w.run_one_due(db_session_factory)
+    assert await w.run_one_due(make_chat(), db_session_factory)
+    assert await w.run_one_due(make_chat(), db_session_factory)
     assert closed == [identity.run_id]
     async with db_session_factory() as db:
         job = await db.get(ChatRunFinalization, identity.run_id)
@@ -357,7 +358,7 @@ async def test_blocked_run_is_abandoned_remotely_and_its_call_closed(db_session_
         assert job.last_error_code == "RUN_CLOSED_WITHOUT_SETTLEMENT"
         assert (await db.get(VideoChatting, call_id)).status == "ended"
         assert (await db.get(CallFinalizationIntent, call_id)).end_reason == "ABANDONED_REENTRY"
-    assert not await w.run_one_due(db_session_factory)
+    assert not await w.run_one_due(make_chat(), db_session_factory)
 
 
 # ── B-5 idle 원장 점검 ─────────────────────────────────────────────────────
@@ -386,7 +387,7 @@ async def test_idle_sweep_rescues_by_remote_state(db_session_factory, monkeypatc
         job.updated_at = stale
         await db.commit()
     _stub_remote(monkeypatch, db_session_factory, identity, status=status, remaining=remaining)
-    results = await sweep_idle(db_session_factory)
+    results = await sweep_idle(make_chat(), db_session_factory)
     assert [(item.run_id, item.action) for item in results] == [(identity.run_id, action)]
     async with db_session_factory() as db:
         job = await db.get(ChatRunFinalization, identity.run_id)
@@ -408,13 +409,13 @@ async def test_idle_sweep_ignores_recent_and_closed_rows(db_session_factory, mon
         f, identity, _ = await seed(db)
         await db.commit()
     _stub_remote(monkeypatch, db_session_factory, identity, status="RESOLVING", remaining=0)
-    assert await sweep_idle(db_session_factory) == []
+    assert await sweep_idle(make_chat(), db_session_factory) == []
     async with db_session_factory() as db:
         job = await db.get(ChatRunFinalization, identity.run_id)
         job.updated_at = _now() - timedelta(hours=1)
         job.close_without_settlement = True
         await db.commit()
-    assert await sweep_idle(db_session_factory) == []
+    assert await sweep_idle(make_chat(), db_session_factory) == []
 
 
 # ── B-6 오래된 통화 정리 ───────────────────────────────────────────────────
@@ -439,7 +440,7 @@ async def test_stale_call_with_live_run_is_abandoned_and_billing_kept(db_session
 
     f, identity, call_id, until = await _stale_call(db_session_factory)
     _stub_remote(monkeypatch, db_session_factory, identity, status="ACTIVE", remaining=4)
-    results = await sweep_stale_calls(db_session_factory)
+    results = await sweep_stale_calls(make_chat(), db_session_factory)
     assert [(item.call_id, item.action) for item in results] == [(call_id, "abandon")]
     async with db_session_factory() as db:
         call = await db.get(VideoChatting, call_id)
@@ -456,7 +457,7 @@ async def test_stale_call_with_exhausted_run_requests_settlement_first(db_sessio
 
     f, identity, call_id, _ = await _stale_call(db_session_factory)
     _stub_remote(monkeypatch, db_session_factory, identity, status="RESOLVING", remaining=0)
-    results = await sweep_stale_calls(db_session_factory)
+    results = await sweep_stale_calls(make_chat(), db_session_factory)
     assert [item.action for item in results] == ["finalize"]
     async with db_session_factory() as db:
         assert (await db.get(VideoChatting, call_id)).status == "active"
@@ -472,7 +473,7 @@ async def test_stale_call_with_exhausted_run_requests_settlement_first(db_sessio
         pytest.fail("a settled run needs no remote read")
 
     monkeypatch.setattr(chat_svc, "_run_body", unexpected)
-    assert [item.action for item in await sweep_stale_calls(db_session_factory)] == ["abandon"]
+    assert [item.action for item in await sweep_stale_calls(make_chat(), db_session_factory)] == ["abandon"]
     async with db_session_factory() as db:
         assert (await db.get(VideoChatting, call_id)).status == "ended"
         assert (await db.get(ChatRunFinalization, identity.run_id)).settlement == {"passed": True}
@@ -484,18 +485,18 @@ async def test_stale_call_sweep_skips_recent_unreadable_and_ending_calls(db_sess
 
     f, identity, call_id, _ = await _stale_call(db_session_factory, minutes=10)
     _stub_remote(monkeypatch, db_session_factory, identity, status="ACTIVE")
-    assert await sweep_stale_calls(db_session_factory) == []
+    assert await sweep_stale_calls(make_chat(), db_session_factory) == []
     async with db_session_factory() as db:
         call = await db.get(VideoChatting, call_id)
         call.started_at = _now() - timedelta(hours=3)
         call.billed_until = None
         await db.commit()
     _stub_remote(monkeypatch, db_session_factory, identity, status=None)
-    assert [item.action for item in await sweep_stale_calls(db_session_factory)] == ["skip_unreadable"]
+    assert [item.action for item in await sweep_stale_calls(make_chat(), db_session_factory)] == ["skip_unreadable"]
     async with db_session_factory() as db:
         await f.request_call_end(db, member_id=identity.member_id, call_id=call_id, now=_now())
         await db.commit()
-    assert [item.action for item in await sweep_stale_calls(db_session_factory)] == ["skip_end_in_progress"]
+    assert [item.action for item in await sweep_stale_calls(make_chat(), db_session_factory)] == ["skip_end_in_progress"]
     async with db_session_factory() as db:
         assert (await db.get(VideoChatting, call_id)).status == "active"
 
@@ -512,7 +513,7 @@ async def test_stale_call_sweep_skips_a_call_with_a_recent_turn(db_session_facto
                                      chatting_room_id=room_id, client_message_id="recent", user_message="hi")
         await db.commit()
     _stub_remote(monkeypatch, db_session_factory, identity, status="ACTIVE")
-    assert await sweep_stale_calls(db_session_factory) == []
+    assert await sweep_stale_calls(make_chat(), db_session_factory) == []
 
 
 # ── B-1 운영 명령 ──────────────────────────────────────────────────────────
@@ -548,6 +549,7 @@ async def test_ops_close_open_call_uses_abandon_call(db_session_factory, monkeyp
     _stub_remote(monkeypatch, db_session_factory, identity, status="RESOLVING", remaining=0,
                  extra={"assessment": {"blocked": True}})
     dry = await ops.close_without_settlement(
+        make_chat(),
         db_session_factory, run_id=identity.run_id, actor="ops", reason="run_b237", apply=False
     )
     assert dry["path"] == "abandon_call" and dry["remote"]["assessment_blocked"] is True
@@ -557,6 +559,7 @@ async def test_ops_close_open_call_uses_abandon_call(db_session_factory, monkeyp
         assert (await db.get(VideoChatting, call_id)).status == "active"
         assert not (await db.get(ChatRunFinalization, identity.run_id)).close_without_settlement
     await ops.close_without_settlement(
+        make_chat(),
         db_session_factory, run_id=identity.run_id, actor="ops", reason="run_b237", apply=True
     )
     async with db_session_factory() as db:
@@ -576,6 +579,7 @@ async def test_ops_close_with_pending_user_end_marks_the_ledger(db_session_facto
         await db.commit()
     _stub_remote(monkeypatch, db_session_factory, identity, status="RESOLVING", remaining=0)
     result = await ops.close_without_settlement(
+        make_chat(),
         db_session_factory, run_id=identity.run_id, actor="ops", reason="LLD-B", apply=True
     )
     assert result["path"] == "ledger" and result["after"]["call"]["status"] == "active"
@@ -596,6 +600,7 @@ async def test_ops_close_refuses_a_prepared_lifecycle_finalize(db_session_factor
     _stub_remote(monkeypatch, db_session_factory, identity, status="RESOLVING", remaining=0)
     with pytest.raises(ops.OpsRefused) as refused:
         await ops.close_without_settlement(
+            make_chat(),
             db_session_factory, run_id=identity.run_id, actor="ops", reason="LLD-B", apply=True
         )
     assert refused.value.code == "LIFECYCLE_FINALIZE_PENDING"
@@ -609,17 +614,17 @@ async def test_ops_inspect_and_dry_run_sweeps(db_session_factory, monkeypatch):
 
     f, identity, call_id, _ = await _stale_call(db_session_factory)
     _stub_remote(monkeypatch, db_session_factory, identity, status="ACTIVE", remaining=2)
-    report = await ops.inspect(db_session_factory, [identity.run_id, "run-missing"])
+    report = await ops.inspect(make_chat(), db_session_factory, [identity.run_id, "run-missing"])
     first, missing = report["runs"]
     assert first["local"]["run"]["state"] == "idle" and first["local"]["call"]["status"] == "active"
     assert first["remote"]["status"] == "ACTIVE" and first["remote"]["assessment_blocked"] is None
     assert missing["local"]["run"] is None and missing["remote"] is None
-    stale = await ops.sweep_stale_calls(db_session_factory, actor="ops", reason="LLD-B", apply=False,
+    stale = await ops.sweep_stale_calls(make_chat(), db_session_factory, actor="ops", reason="LLD-B", apply=False,
                                         limit=200, idle_minutes=30)
     assert [row["action"] for row in stale["results"]] == ["abandon"]
     async with db_session_factory() as db:
         assert (await db.get(VideoChatting, call_id)).status == "active"
-    idle = await ops.sweep_idle(db_session_factory, actor="ops", reason="LLD-B", apply=False, limit=50)
+    idle = await ops.sweep_idle(make_chat(), db_session_factory, actor="ops", reason="LLD-B", apply=False, limit=50)
     assert idle["results"] == []
 
 
@@ -645,14 +650,14 @@ async def test_control_worker_starts_sweeps_only_when_enabled(db_session_factory
     started = []
 
     def recorder(name):
-        async def loop(session_factory, *, interval_seconds):
+        async def loop(chat, session_factory, *, interval_seconds):
             started.append((name, interval_seconds))
             await asyncio.Event().wait()
         return loop
 
     monkeypatch.setattr(finalization_idle_sweep, "run_idle_sweeps", recorder("idle"))
     monkeypatch.setattr(stale_call_sweep, "run_stale_call_sweeps", recorder("stale"))
-    worker = FinalizationWorker(db_session_factory, poll_seconds=0.01)
+    worker = FinalizationWorker(db_session_factory, make_chat(), poll_seconds=0.01)
     worker.start()
     try:
         await asyncio.sleep(0.1)

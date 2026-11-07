@@ -1,3 +1,4 @@
+from app.services.character.chat_svc_http import ChatSvcClients
 import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -78,6 +79,7 @@ async def _ensure_room(db: AsyncSession, member_id: int, character_id: int) -> C
 
 
 async def list_conversations(
+    chat: ChatSvcClients,
     db: AsyncSession, member_id: int, *, adult: bool = False, locale: str = "ko"
 ) -> list[dict]:
     session_factory = async_sessionmaker(db.bind, expire_on_commit=False)
@@ -87,6 +89,7 @@ async def list_conversations(
     await db.commit()
     if not get_settings().chat_event_driven_recovery_enabled:
         await reconcile_turns(
+            chat,
             session_factory, member_id=member_id, strict=False, cache=retrieval_cache
         )
     rooms = list(
@@ -187,9 +190,10 @@ async def list_conversations(
     await db.commit()
     if latest_rows:
         if get_settings().chat_event_driven_recovery_enabled:
-            hydrated = await hydrate_history_page(session_factory, latest_rows, member_id=member_id)
+            hydrated = await hydrate_history_page(chat, session_factory, latest_rows, member_id=member_id)
         else:
             hydrated = await hydrate_history(
+                chat,
                 session_factory, latest_rows, member_id=member_id, cache=retrieval_cache,
             )
         previews = {row.id: row.content for row in hydrated}
@@ -226,6 +230,7 @@ _MAX_BIGINT = 2**63 - 1
 
 
 async def list_messages(
+    chat: ChatSvcClients,
     db: AsyncSession,
     *,
     member_id: int,
@@ -239,6 +244,7 @@ async def list_messages(
     await db.commit()
     if not get_settings().chat_event_driven_recovery_enabled:
         await reconcile_turns(
+            chat,
             session_factory,
             member_id=member_id,
             character_id=character_id,
@@ -288,12 +294,14 @@ async def list_messages(
     await db.commit()
     if get_settings().chat_history_batch_enabled or get_settings().chat_event_driven_recovery_enabled:
         hydrated = await hydrate_history_page(
+            chat,
             session_factory,
             rows,
             member_id=member_id,
         )
     else:
         hydrated = await hydrate_history(
+            chat,
             session_factory,
             rows,
             member_id=member_id,
@@ -403,14 +411,16 @@ class StartedCall:
 
 
 async def start_call(
+    chat: ChatSvcClients,
     db: AsyncSession, *, member_id: int, character_id: int
 ) -> VideoChatting:
     """`start_or_resume_call` 의 통화 행만. 기존 호출자·테스트 호환용."""
-    result = await start_or_resume_call(db, member_id=member_id, character_id=character_id)
+    result = await start_or_resume_call(chat, db, member_id=member_id, character_id=character_id)
     return result.call
 
 
 async def start_or_resume_call(
+    chat: ChatSvcClients,
     db: AsyncSession, *, member_id: int, character_id: int
 ) -> StartedCall:
     await finalization.begin_write(db)
@@ -457,7 +467,7 @@ async def start_or_resume_call(
         )
         if not ready:
             raise _settlement_unavailable()
-        return await start_or_resume_call(db, member_id=member_id, character_id=character_id)
+        return await start_or_resume_call(chat, db, member_id=member_id, character_id=character_id)
     if existing is not None:
         # 통화 화면에 다시 들어온 것은 **같은 판**이다(2026-09-22 이어하기 결정,
         # docs/superpowers/specs/2026-09-22-resumable-call-design.md). 정산(/end)이나
@@ -482,11 +492,12 @@ async def start_or_resume_call(
             # 통화·intent·run 을 재조회한다 — 그 사이 다른 요청이 접었거나 종료를 접수했을
             # 수 있다(잠금 순서: pair → call → intent → run).
             await db.commit()
-            remote = await chat_svc.run_liveness(member_id, intent.run_id)
+            remote = await chat_svc.run_liveness(chat, member_id, intent.run_id)
             await _lock_call_pair(db, member_id, character_id)
             existing = await finalization._call(db, existing_id)
             if existing is None or existing.status != VideoChattingStatus.ACTIVE:
                 return await start_or_resume_call(
+                    chat,
                     db, member_id=member_id, character_id=character_id
                 )
             intent = await finalization.check_lifecycle_conflict(db, existing_id)
@@ -520,6 +531,7 @@ async def start_or_resume_call(
             await finalization.request_exact_run_cleanup(db, run_id=old_run.run_id)
             await db.commit()
             return await start_or_resume_call(
+                chat,
                 db, member_id=member_id, character_id=character_id
             )
         if old_run.state != "succeeded" and not old_run.close_without_settlement:
@@ -539,6 +551,7 @@ async def start_or_resume_call(
             existing = await finalization._call(db, existing_id)
             if existing is None or existing.status != VideoChattingStatus.ACTIVE:
                 return await start_or_resume_call(
+                    chat,
                     db, member_id=member_id, character_id=character_id
                 )
             await finalization.check_lifecycle_conflict(db, existing_id)
@@ -678,6 +691,7 @@ def _session_view(liveness) -> CallSessionView | None:
 
 
 async def read_call_detail(
+    chat: ChatSvcClients,
     db: AsyncSession, *, member_id: int, call_id: int
 ) -> CallDetail:
     """소유자의 통화 하나를 run 세션과 함께 읽는다. 남의 통화·없는 통화는 404.
@@ -696,7 +710,7 @@ async def read_call_detail(
     await db.commit()
     session = None
     if state.run_id:
-        session = _session_view(await chat_svc.run_liveness(member_id, state.run_id))
+        session = _session_view(await chat_svc.run_liveness(chat, member_id, state.run_id))
     return CallDetail(
         call,
         session,
@@ -786,6 +800,7 @@ async def active_call_for(
 
 
 async def end_call(
+    chat: ChatSvcClients,
     db: AsyncSession,
     *,
     member_id: int,
@@ -799,7 +814,7 @@ async def end_call(
     # This is where the 45 second end contract starts counting, so a retry that
     # claims this call later can report its own deadline against this arrival.
     command_stages.note_first_request()
-    return await _end_call(db, member_id=member_id, call_id=call_id)
+    return await _end_call(chat, db, member_id=member_id, call_id=call_id)
 
 
 def _ended(call, state) -> EndedCall:
@@ -818,7 +833,7 @@ def _ended(call, state) -> EndedCall:
         )
 
 
-async def _end_call(db: AsyncSession, *, member_id: int, call_id: int) -> EndedCall:
+async def _end_call(chat: ChatSvcClients, db: AsyncSession, *, member_id: int, call_id: int) -> EndedCall:
     await finalization.begin_write(db)
     call = await db.get(VideoChatting, call_id)
     if call is None or call.member_id != member_id:
@@ -866,6 +881,7 @@ async def _end_call(db: AsyncSession, *, member_id: int, call_id: int) -> EndedC
         # settles the command at admission the observer wait below returns at
         # once, because the completion was applied on this same path.
         await finalization_worker.dispatch_inline(
+            chat,
             async_sessionmaker(db.bind, expire_on_commit=False), run_id=state.run_id
         )
     if not state.completed:

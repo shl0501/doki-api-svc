@@ -44,14 +44,12 @@ logger = logging.getLogger(__name__)
 
 
 class PortOneClient:
-    """`httpx.AsyncClient` 를 주입받고 소유하지 않는다.
+    """`httpx.AsyncClient` 를 주입받고 소유하지 않는다(ADR-0035 X3).
 
-    이 레포의 다른 외부 호출(`chat_svc_http.py`·`upstream.py`)과 같은 규약이다.
-    None 이면 호출마다 일회용 클라이언트를 연다 — lifespan 이 돌지 않는 테스트용
-    폴백이다.
+    진입점(`app/clients.py`)이 시한(`portone_timeout_seconds`)을 실어 만든 클라이언트를 넘긴다.
     """
 
-    def __init__(self, settings: Settings, client: httpx.AsyncClient | None = None):
+    def __init__(self, settings: Settings, client: httpx.AsyncClient):
         self._settings = settings
         self._client = client
 
@@ -107,22 +105,10 @@ class PortOneClient:
         """
         self._require_keys()
         url = f"{self._settings.portone_base_url.rstrip('/')}{path}"
-        timeout = self._settings.portone_timeout_seconds
         try:
-            if self._client is not None:
-                response = await self._client.request(
-                    method,
-                    url,
-                    params=params,
-                    json=json_body,
-                    headers=self._headers(),
-                    timeout=timeout,
-                )
-            else:
-                async with httpx.AsyncClient(timeout=timeout) as client:
-                    response = await client.request(
-                        method, url, params=params, json=json_body, headers=self._headers()
-                    )
+            response = await self._client.request(
+                method, url, params=params, json=json_body, headers=self._headers()
+            )
         except httpx.HTTPError as exc:
             # 여기서 끝내지 않는다 — 위쪽이 결제조회로 확인해야 한다.
             raise PortOneTransportError(f"portone request failed: {path}: {exc}") from exc

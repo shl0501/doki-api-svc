@@ -19,11 +19,11 @@ from __future__ import annotations
 
 import logging
 
-import httpx
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_required_member_id
+from app.api.deps import get_clients, get_required_member_id
+from app.clients import ExternalClients
 from app.api.schemas.identity import (
     IdentityConfigResponse,
     IdentityConfirmRequest,
@@ -47,12 +47,11 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/identity", tags=["identity"])
 
 
-def get_identity_client(request: Request) -> PortOneClient:
+def get_identity_client(clients: ExternalClients = Depends(get_clients)) -> PortOneClient:
     settings = get_settings()
     if not settings.portone_identity_enabled:
         raise IdentityNotConfigured()
-    client: httpx.AsyncClient | None = getattr(request.app.state, "portone_http", None)
-    return PortOneClient(settings, client)
+    return clients.portone
 
 
 def _status(identity: MemberIdentity | None) -> IdentityStatusResponse:

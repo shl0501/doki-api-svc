@@ -17,6 +17,7 @@ from app.models.chatting.chatting_room import ChattingRoom
 from app.models.member.member import Member
 from app.models.member.member_character import MemberCharacter
 from tests.app_settings_seed import seed_app_settings
+from tests.chat_clients import stub_clients
 
 
 async def _seed(db):
@@ -134,6 +135,7 @@ async def test_old_client_followup_context_reads_chat_reference_body(db, monkeyp
     monkeypatch.setattr(characters_route, "pick_clip", pick)
     await characters_route.pick_followup_clip(
         1, FollowupPickRequest(reply_text="방금 답변", stage=1), db=db, member_id=1,
+        clients=stub_clients(clip_pick_llm=None),
     )
     assert "캐릭터: Chat에만 있는 말" in contexts[0]
     await db.refresh(ref)
@@ -182,6 +184,7 @@ async def test_clip_provider_runs_after_actual_db_checkout_returned(tmp_path, mo
     try:
         async with factory() as db:
             await characters_route.pick_followup_clip(1, FollowupPickRequest(
-                reply_text="답", stage=1, user_message=user_message), db=db, member_id=1)
+                reply_text="답", stage=1, user_message=user_message), db=db, member_id=1,
+                clients=stub_clients(clip_pick_llm=None))
     finally:
         await engine.dispose()

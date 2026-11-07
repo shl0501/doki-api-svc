@@ -17,6 +17,7 @@ import argparse
 from sqlalchemy import create_engine, select
 from sqlalchemy.engine import Connection
 
+from app.clients import build_s3_client
 from app.config import get_settings
 from app.models.media.file_store import FileStore
 from app.models.media.media import Media
@@ -49,7 +50,7 @@ def pending_sources(conn: Connection) -> dict[int, str]:
     return sources
 
 
-def run(conn: Connection, *, dry_run: bool = False) -> int:
+def run(conn: Connection, *, s3_client, dry_run: bool = False) -> int:
     from app.services.storage import s3
 
     sources = pending_sources(conn)
@@ -60,8 +61,8 @@ def run(conn: Connection, *, dry_run: bool = False) -> int:
         if dry_run:
             continue
         try:
-            content, width, height = blur_image(s3.get_bytes(source))
-            s3.put_bytes(key=target, content=content, content_type="image/jpeg")
+            content, width, height = blur_image(s3.get_bytes(s3_client, source))
+            s3.put_bytes(s3_client, key=target, content=content, content_type="image/jpeg")
         except Exception as exc:  # 한 장이 깨져도 나머지는 만든다. 그 미디어는 미리보기 없이 나간다.
             print(f"  실패(건너뜀): {exc}")
             continue
@@ -87,7 +88,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     engine = create_engine(get_settings().database_url_sync, pool_pre_ping=True)
     with engine.begin() as conn:
-        run(conn, dry_run=args.dry_run)
+        # 진입점이 외부 클라이언트를 만든다(ADR-0035 X3).
+        run(conn, dry_run=args.dry_run, s3_client=build_s3_client(get_settings()))
     return 0
 
 

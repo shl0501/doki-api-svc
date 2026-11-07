@@ -1,3 +1,5 @@
+from app.api.deps import get_clients
+from app.clients import ExternalClients
 import logging
 import random
 
@@ -375,6 +377,7 @@ async def get_character(
     ),
     db: AsyncSession = Depends(get_db),
     member_id: int | None = Depends(get_optional_member_id),
+    clients: ExternalClients = Depends(get_clients),
 ):
     await require_character(db, character_id=character_id, member_id=member_id)
     # 신상과 만남 전 이야기는 캐릭터가 쓰는 언어를 따른다 — 통화·채팅과 같은 축이다.
@@ -454,6 +457,7 @@ async def get_character(
         ),
         call_locales=(
             await call_languages(
+                clients.chat,
                 db,
                 character_id=result.character.id,
                 character_uid=result.character.character_uid,
@@ -568,6 +572,7 @@ async def pick_followup_clip(
     body: FollowupPickRequest,
     db: AsyncSession = Depends(get_db),
     member_id: int = Depends(get_required_member_id),
+    clients: ExternalClients = Depends(get_clients),
 ) -> FollowupPickResponse:
     """캐릭터가 방금 한 말에 맞는 클립을 고른다.
 
@@ -641,6 +646,7 @@ async def pick_followup_clip(
                 session_factory = async_sessionmaker(db.bind, expire_on_commit=False)
                 await db.commit()
                 rows = await hydrate_history(
+                    clients.chat,
                     session_factory, rows, member_id=member_id
                 )
             for h in reversed(rows):
@@ -663,6 +669,7 @@ async def pick_followup_clip(
     clip_picker.last_trace.set(None)
     chosen = await pick_clip(
         pool,
+        client=clients.clip_pick_llm,
         role="followup",
         context="\n".join(lines),
         rng=random.Random(),

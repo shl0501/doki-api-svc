@@ -156,7 +156,8 @@ def test_deploy_loader_fills_story_and_card_on_postgres_and_is_repeatable(migrat
     # 현행 배포 번들은 신규 locale도 포함한다. 캐릭터 등록 후 실제 배포처럼
     # 현재 head까지 migrate한 다음 최신 loader를 실행한다.
     _upgrade("head")
-    monkeypatch.setattr(loader, "link_story_images", lambda conn, dry_run=False: 0)
+    monkeypatch.setattr(loader, "build_s3_client", lambda settings: object())
+    monkeypatch.setattr(loader, "link_story_images", lambda conn, *, s3_client, dry_run=False: 0)
     loaded_counts = []
     for _ in range(2):
         assert loader.main([]) == 0

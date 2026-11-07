@@ -40,6 +40,7 @@ from app.services.observability.request_context import (
     outbound_request_id,
     unbind_request_id,
 )
+from tests.chat_clients import same_chat
 
 
 @pytest.fixture
@@ -311,7 +312,6 @@ def test_chat_stream_upstream_sends_job_id_outside_requests():
 
 @pytest.mark.parametrize("enabled", [True, False])
 async def test_lifecycle_commands_carry_request_id(monkeypatch, enabled):
-    from app.services.character import chat_svc
     from app.services.character import chat_svc_lifecycle as transport
     from app.services.character.chat_svc_http import ChatSvcRest
     from app.services.common.capacity import CapacityBudgets, install_budgets
@@ -326,14 +326,14 @@ async def test_lifecycle_commands_carry_request_id(monkeypatch, enabled):
     try:
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
             rest = ChatSvcRest(http, _settings(chat_svc_job_request_id_enabled=enabled))
-            monkeypatch.setattr(chat_svc, "_rest", lambda: rest)
+            chat = same_chat(rest)
             token = bind_request_id("req-life-1")
             try:
-                await transport._request("/v1/runs/run_1/end", {}, member_id=7)
+                await transport._request(chat, "/v1/runs/run_1/end", {}, member_id=7)
             finally:
                 unbind_request_id(token)
             in_request = captured.pop("x-request-id", None)
-            await transport._request("/v1/runs/run_1/end", {}, member_id=7)
+            await transport._request(chat, "/v1/runs/run_1/end", {}, member_id=7)
             outside = captured.get("x-request-id")
     finally:
         install_budgets(None)
@@ -377,7 +377,6 @@ _CONTEXT = "유저: 닥쳐\n캐릭터가 방금 한 말: 거슬리네요."
 async def test_clip_pick_failure_logs_provider_model_status_and_message(monkeypatch, caplog):
     from app.services.character import clip_picker
 
-    monkeypatch.setattr(clip_picker, "_client", lambda: _BrokenChoiceClient())
     monkeypatch.setattr(
         clip_picker, "get_settings",
         lambda: _clip_settings(clip_pick_failure_detail_enabled=True,
@@ -386,7 +385,7 @@ async def test_clip_pick_failure_logs_provider_model_status_and_message(monkeypa
     monkeypatch.setattr(clip_picker, "_outcomes", clip_picker._OutcomeWindow())
     with caplog.at_level(logging.WARNING, logger=clip_picker.logger.name):
         await clip_picker.pick_clip(
-            _CANDIDATES, role="followup", context=_CONTEXT, rng=random.Random(1), allow_none=True
+            _CANDIDATES, client=_BrokenChoiceClient(), role="followup", context=_CONTEXT, rng=random.Random(1), allow_none=True
         )
 
     [record] = [r for r in caplog.records if r.getMessage().startswith("clip_pick.failed")]
@@ -404,12 +403,11 @@ async def test_clip_pick_failure_logs_provider_model_status_and_message(monkeypa
 async def test_clip_pick_failure_log_is_unchanged_when_off(monkeypatch, caplog):
     from app.services.character import clip_picker
 
-    monkeypatch.setattr(clip_picker, "_client", lambda: _BrokenChoiceClient())
     monkeypatch.setattr(clip_picker, "get_settings", lambda: _clip_settings())
     monkeypatch.setattr(clip_picker, "_outcomes", clip_picker._OutcomeWindow())
     with caplog.at_level(logging.WARNING, logger=clip_picker.logger.name):
         await clip_picker.pick_clip(
-            _CANDIDATES, role="followup", context=_CONTEXT, rng=random.Random(1), allow_none=True
+            _CANDIDATES, client=_BrokenChoiceClient(), role="followup", context=_CONTEXT, rng=random.Random(1), allow_none=True
         )
     messages = [r.getMessage() for r in caplog.records if r.getMessage().startswith("clip_pick.failed")]
     assert messages == ["clip_pick.failed role=followup error=OpenAICompatibleLLMError"]
@@ -441,14 +439,12 @@ async def test_systemone_error_carries_status_and_body():
     )
 
     client = SystemOneChoiceClient(
-        api_key="oc", model="jev-1", base_url="http://oc.test", timeout_seconds=1,
-        provider="opencode",
-    )
-    await client._http.aclose()
-    client._http = httpx.AsyncClient(
-        transport=httpx.MockTransport(
-            lambda request: httpx.Response(400, text='{"error":"ModelProtocolUnsupported"}')
-        )
+        http=httpx.AsyncClient(
+            transport=httpx.MockTransport(
+                lambda request: httpx.Response(400, text='{"error":"ModelProtocolUnsupported"}')
+            )
+        ),
+        model="jev-1", base_url="http://oc.test", provider="opencode",
     )
     with pytest.raises(OpenAICompatibleLLMError) as caught:
         await client.choose(state="s", instructions="i", criteria={"a": "b"})

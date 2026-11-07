@@ -25,6 +25,7 @@ from urllib.request import urlopen
 from sqlalchemy import Engine, create_engine, insert, select
 from sqlalchemy.orm import aliased
 
+from app.clients import build_s3_client
 from app.config import get_settings
 from app.models.character.character_media import CharacterMedia, ProfileUsage
 from app.models.media.file_store import FileStore
@@ -51,15 +52,15 @@ def missing(conn) -> list[tuple[int, str]]:
     return [(media_id, key) for media_id, key in rows]
 
 
-def _read_original(key: str) -> bytes:
+def _read_original(s3_client, key: str) -> bytes:
     try:
-        return s3.get_bytes(key)
+        return s3.get_bytes(s3_client, key)
     except Exception:  # noqa: BLE001 — 읽기 권한이 없으면 공개 CDN 으로 받는다
         with urlopen(s3.media_url(key), timeout=30) as res:  # noqa: S310 — 우리 CDN 주소다
             return res.read()
 
 
-def build(engine: Engine, *, dry_run: bool = False) -> tuple[int, int]:
+def build(engine: Engine, *, s3_client, dry_run: bool = False) -> tuple[int, int]:
     """축소본이 없는 대표 사진마다 하나씩 만든다. (만듦, 실패)."""
     with engine.connect() as conn:
         todo = missing(conn)
@@ -75,11 +76,11 @@ def build(engine: Engine, *, dry_run: bool = False) -> tuple[int, int]:
     made = failed = 0
     for media_id, key in todo:
         try:
-            raw = _read_original(key)
+            raw = _read_original(s3_client, key)
             body, width, height = shrink_image(raw)
             # 원본과 같은 자산 폴더에 둔다(공개 원본이면 축소본도 공개). 옛 구조 키면 새 자산.
             thumb_key = placement.variant_asset(key).key(THUMB, "jpg")
-            s3.put_bytes(key=thumb_key, content=body, content_type="image/jpeg")
+            s3.put_bytes(s3_client, key=thumb_key, content=body, content_type="image/jpeg")
         except Exception as exc:  # noqa: BLE001 — 한 장이 막혀도 나머지는 만든다
             print(f"warn: media {media_id} 축소본 실패 — {type(exc).__name__}: {str(exc)[:160]}")
             failed += 1
@@ -103,7 +104,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true", help="만들지 않고 대상만 출력한다")
     args = parser.parse_args(argv)
     engine = create_engine(get_settings().database_url_sync, pool_pre_ping=True)
-    build(engine, dry_run=args.dry_run)
+    # 진입점이 외부 클라이언트를 만든다(ADR-0035 X3).
+    build(engine, dry_run=args.dry_run, s3_client=build_s3_client(get_settings()))
     return 0
 
 

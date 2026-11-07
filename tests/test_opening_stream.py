@@ -42,6 +42,7 @@ from app.services.chat_stream.types import (
 )
 from app.services.chat_stream.upstream import ChatSvcUpstream, ManagedUpstream
 from tests.test_conversation_stream_api import BytesStream, _request
+from tests.chat_clients import stub_clients
 
 
 OPENING_PATH = "/api/v1/conversations/luna/opening:stream"
@@ -92,6 +93,7 @@ async def test_opening_http_validation_does_not_echo_forbidden_value(monkeypatch
 
     get_settings.cache_clear()
     app = create_app()
+    app.state.clients = stub_clients()
     app.dependency_overrides[get_stream_member_id] = lambda: 42
     try:
         for field, value, error_type in cases:
@@ -558,7 +560,7 @@ def _stub_opening_result(monkeypatch, upstream, *, mode="inline"):
     terminal = next(chunk for chunk in reversed(upstream.chunks) if b"event: output_ready" in chunk)
     data = json.loads(next(line[6:] for line in terminal.splitlines() if line.startswith(b"data: ")))
     event_id = int(next(line[4:] for line in terminal.splitlines() if line.startswith(b"id: ")))
-    async def result(member_id, run_id, client_message_id):
+    async def result(chat, member_id, run_id, client_message_id):
         return 200, dict(runId=run_id, clientMessageId=client_message_id,
             generationJobId=data['generationJobId'], attempt=data['attempt'], turnNo=0,
             executionMode=mode, status='ready', userMessage=None,
@@ -604,7 +606,7 @@ async def test_opening_route_commits_canonical_output_before_delivery(
     monkeypatch.setenv("CHAT_STREAM_ENABLED", "true")
     monkeypatch.setattr(conversation_stream, "AsyncSessionLocal", maker)
 
-    async def ensure_run(member_id, ledger_character_id, received_character_uid):
+    async def ensure_run(chat, member_id, ledger_character_id, received_character_uid):
         assert (member_id, ledger_character_id, received_character_uid) == (
             42,
             character_id,
@@ -617,7 +619,7 @@ async def test_opening_route_commits_canonical_output_before_delivery(
 
     get_settings.cache_clear()
     app = create_app()
-    app.state.chat_stream_upstream = upstream
+    app.state.clients = stub_clients(chat_stream=upstream)
     app.state.chat_stream_capacity = StreamCapacity(limit=1)
     app.dependency_overrides[get_stream_member_id] = lambda: 42
     try:
@@ -692,10 +694,10 @@ async def test_retryable_opening_advances_and_persists_one_character_reference(
         ]
     )
 
-    async def ensure_run(member_id, ledger_character_id, character_uid):  # noqa: ARG001
+    async def ensure_run(chat, member_id, ledger_character_id, character_uid):  # noqa: ARG001
         return run_id
 
-    async def generation_result(member_id, received_run_id, client_message_id):
+    async def generation_result(chat, member_id, received_run_id, client_message_id):
         return 200, {
             "runId": received_run_id,
             "clientMessageId": client_message_id,
@@ -729,7 +731,7 @@ async def test_retryable_opening_advances_and_persists_one_character_reference(
 
     get_settings.cache_clear()
     app = create_app()
-    app.state.chat_stream_upstream = upstream
+    app.state.clients = stub_clients(chat_stream=upstream)
     app.state.chat_stream_capacity = StreamCapacity(limit=1)
     app.dependency_overrides[get_stream_member_id] = lambda: 42
     try:
@@ -794,7 +796,7 @@ async def test_owned_opening_replay_seeds_identity_before_terminal_delivery(
 
     get_settings.cache_clear()
     app = create_app()
-    app.state.chat_stream_upstream = upstream
+    app.state.clients = stub_clients(chat_stream=upstream)
     app.state.chat_stream_capacity = StreamCapacity(limit=1)
     app.dependency_overrides[get_stream_member_id] = lambda: 42
     try:
@@ -851,7 +853,7 @@ async def test_owned_opening_replay_works_after_ledger_identity_is_bound(
 
     get_settings.cache_clear()
     app = create_app()
-    app.state.chat_stream_upstream = upstream
+    app.state.clients = stub_clients(chat_stream=upstream)
     app.state.chat_stream_capacity = StreamCapacity(limit=1)
     app.dependency_overrides[get_stream_member_id] = lambda: 42
     try:
@@ -881,7 +883,7 @@ async def test_opening_route_rejects_already_played_when_run_has_user_turns(
     monkeypatch.setenv("CHAT_STREAM_ENABLED", "true")
     monkeypatch.setattr(conversation_stream, "AsyncSessionLocal", maker)
 
-    async def ensure_run(member_id, ledger_character_id, received_character_uid):
+    async def ensure_run(chat, member_id, ledger_character_id, received_character_uid):
         assert (member_id, ledger_character_id, received_character_uid) == (
             42,
             character_id,
@@ -889,7 +891,7 @@ async def test_opening_route_rejects_already_played_when_run_has_user_turns(
         )
         return "run-1"
 
-    async def run_liveness(member_id, run_id):
+    async def run_liveness(chat, member_id, run_id):
         assert (member_id, run_id) == (42, "run-1")
         return RunLiveness(state="usable", turns_used=2, run_status="ACTIVE")
 
@@ -899,7 +901,7 @@ async def test_opening_route_rejects_already_played_when_run_has_user_turns(
 
     get_settings.cache_clear()
     app = create_app()
-    app.state.chat_stream_upstream = upstream
+    app.state.clients = stub_clients(chat_stream=upstream)
     app.state.chat_stream_capacity = StreamCapacity(limit=1)
     app.dependency_overrides[get_stream_member_id] = lambda: 42
     try:

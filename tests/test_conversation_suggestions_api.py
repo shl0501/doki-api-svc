@@ -9,6 +9,7 @@ from app.services.observability.error_code import install_error_handlers
 from app.api.routes import conversation_suggestions as routes
 from app.api.routes.conversation_stream import get_stream_member_id
 from app.db.session import get_db
+from tests.chat_clients import stub_clients
 
 PATH = "/api/v1/conversations/character/turns/turn/reply-suggestions"
 MAX_ACTIVE = 32
@@ -19,6 +20,7 @@ async def client(monkeypatch):
     app = FastAPI()
     install_error_handlers(app)
     app.include_router(routes.router)
+    app.state.clients = stub_clients()
     app.dependency_overrides[get_db] = lambda: None
     app.dependency_overrides[get_stream_member_id] = lambda: 7
     monkeypatch.setattr(
@@ -36,7 +38,7 @@ async def client(monkeypatch):
     monkeypatch.setattr(routes, "require_character_ref", allow_character)
     calls = []
 
-    async def suggestions_for_turn(db, **kwargs):
+    async def suggestions_for_turn(chat, db, **kwargs):
         calls.append(kwargs)
         return (202 if kwargs["method"] == "POST" else 200), {"status": "generating"}
 

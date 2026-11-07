@@ -24,6 +24,7 @@ from pathlib import Path
 
 from sqlalchemy import create_engine, delete, select, update
 
+from app.clients import build_s3_client
 from app.config import get_settings
 from app.models.character.character import Character
 from app.models.character.character_profile_card import CharacterProfileCard
@@ -136,7 +137,10 @@ def main(argv: list[str] | None = None) -> int:
 
         # 사진 행을 미디어에 연결한다. 위에서 행을 통째로 다시 썼으므로 매번 다시 잇는다 —
         # 시드·마이그레이션이 넣은 행(옛 넘김 장 포함)도 여기서 함께 이어진다.
-        link_story_images(conn, dry_run=args.dry_run)
+        # 진입점이 외부 클라이언트를 만든다(ADR-0035 X3).
+        link_story_images(
+            conn, dry_run=args.dry_run, s3_client=build_s3_client(get_settings())
+        )
 
         apply_profile_cards(conn, cards, dry_run=args.dry_run)
 

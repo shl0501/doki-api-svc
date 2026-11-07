@@ -21,6 +21,8 @@ from urllib.request import urlopen
 from PIL import Image
 from sqlalchemy import text
 
+from app.clients import build_s3_client
+from app.config import get_settings
 from app.db.session import AsyncSessionLocal
 from app.services.storage import placement, s3
 
@@ -75,6 +77,8 @@ async def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
+    # 진입점이 외부 클라이언트를 만든다(ADR-0035 X3).
+    s3_client = build_s3_client(get_settings())
 
     if not s3.s3_enabled():
         print("S3 설정이 없어 올릴 수 없다.", file=sys.stderr)
@@ -105,7 +109,7 @@ async def main() -> int:
                 # 원본과 같은 자산 폴더에 둔다. 지우거나 옮길 때 한 덩어리로 다뤄진다.
                 # 원본이 아직 옛 구조의 키면 보호 등급의 새 자산에 둔다.
                 thumb_key = placement.variant_asset(key).key("thumb", "jpg")
-                s3.put_bytes(key=thumb_key, content=body, content_type="image/jpeg")
+                s3.put_bytes(s3_client, key=thumb_key, content=body, content_type="image/jpeg")
             except Exception as exc:  # noqa: BLE001
                 print(f"  ✗ media {media_id} 업로드: {exc}")
                 failed += 1

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from app.services.character.chat_svc_http import ChatSvcClients
 import asyncio
 import logging
 import time
@@ -212,11 +213,11 @@ async def _drained_session(session_factory):
         )
 
 
-async def _run_unavailable(session_factory, claim, *, retry_code="RUN_UNAVAILABLE"):
+async def _run_unavailable(chat: ChatSvcClients, session_factory, claim, *, retry_code="RUN_UNAVAILABLE"):
     """RUN_UNAVAILABLE 자리에서 부른다. chat-svc 가 구조화된 RUN_NOT_FOUND 404 로 확답할 때만
     소실 관찰을 쌓고, 그 밖의 실패는 지금까지처럼 재시도한다. 연속·기간 조건을 채우면
     작업을 RUN_GONE 으로 은퇴시키고 통화를 닫는다(정산 없음, 행은 보존)."""
-    if not await chat_svc.run_is_gone(claim.identity.member_id, claim.identity.run_id):
+    if not await chat_svc.run_is_gone(chat, claim.identity.member_id, claim.identity.run_id):
         return await _retry(session_factory, claim, retry_code)
     async with _session(session_factory) as db:
         await f.begin_write(db)
@@ -247,11 +248,13 @@ async def _retry(session_factory, claim, code, *, next_due=None):
         return result
 
 
-async def _read_run(session_factory, claim):
+async def _read_run(chat: ChatSvcClients, session_factory, claim):
     body = await chat_svc._run_body(
+        chat,
         claim.identity.member_id,
         claim.identity.run_id,
-        timeout=get_settings().chat_svc_turn_timeout_seconds,
+        # 정산 판정을 기다리는 재조회라 조회용보다 긴 시한의 클라이언트로 읽는다.
+        rest=chat.turn,
     )
     if not isinstance(body, dict):
         return None
@@ -294,7 +297,7 @@ async def _read_run(session_factory, claim):
     return body
 
 
-async def _apply(session_factory, claim, remote):
+async def _apply(chat: ChatSvcClients, session_factory, claim, remote):
     if (
         remote.run_id != claim.identity.run_id
         or remote.stage_uid != claim.identity.stage_uid
@@ -305,7 +308,7 @@ async def _apply(session_factory, claim, remote):
         return AttemptOutcome.LEASE_LOST
     # A validated settlement confirms remote closure. Retire missing admissions
     # and materialize all committed terminals before completing the durable job.
-    sweep = await _completed_turns_available(session_factory, claim, confirmed_closed=True)
+    sweep = await _completed_turns_available(chat, session_factory, claim, confirmed_closed=True)
     if sweep.unfinished:
         return await _retry(session_factory, claim, "GENERATION_PENDING", next_due=sweep.next_due)
     async with _session(session_factory) as db:
@@ -315,10 +318,10 @@ async def _apply(session_factory, claim, remote):
         return outcome
 
 
-async def _retire_unjudged(session_factory, claim, *, body):
+async def _retire_unjudged(chat: ChatSvcClients, session_factory, claim, *, body):
     if not await _begin_closed_reconciliation(session_factory, claim, judged=False):
         return AttemptOutcome.LEASE_LOST
-    sweep = await _completed_turns_available(session_factory, claim, confirmed_closed=True)
+    sweep = await _completed_turns_available(chat, session_factory, claim, confirmed_closed=True)
     if sweep.unfinished:
         return await _retry(session_factory, claim, "GENERATION_PENDING", next_due=sweep.next_due)
     from app.services.conversation.run_state_projection import ConfirmedClosure
@@ -379,7 +382,7 @@ async def _close_blocked(session_factory, claim, body):
     return outcome
 
 
-async def _completed_turns_available(session_factory, claim, *, confirmed_closed=False):
+async def _completed_turns_available(chat: ChatSvcClients, session_factory, claim, *, confirmed_closed=False):
     if get_settings().chat_event_driven_recovery_enabled and confirmed_closed:
         from app.services.chat_stream.reconcile_schedule import SweepResult
         async with _session(session_factory) as db:
@@ -389,6 +392,7 @@ async def _completed_turns_available(session_factory, claim, *, confirmed_closed
     from app.services.chat_stream.retrieval import reconcile_turns_detailed
 
     return await reconcile_turns_detailed(
+        chat,
         session_factory,
         member_id=claim.identity.member_id,
         character_id=claim.identity.character_id,
@@ -398,7 +402,7 @@ async def _completed_turns_available(session_factory, claim, *, confirmed_closed
     )
 
 
-async def _process_claim(session_factory, claim):
+async def _process_claim(chat: ChatSvcClients, session_factory, claim):
     outcome = AttemptOutcome.RETRY
     try:
         if (get_settings().chat_event_driven_recovery_enabled
@@ -413,30 +417,30 @@ async def _process_claim(session_factory, claim):
                     await db.commit()
                     return result
         from app.services.conversation.finalization_lifecycle import process_if_enabled
-        lifecycle_outcome = await process_if_enabled(session_factory, claim)
+        lifecycle_outcome = await process_if_enabled(chat, session_factory, claim)
         if lifecycle_outcome is not None:
             return lifecycle_outcome
         if claim.force_finalize:
-            body = await _read_run(session_factory, claim)
+            body = await _read_run(chat, session_factory, claim)
             if body is None:
-                return await _run_unavailable(session_factory, claim)
+                return await _run_unavailable(chat, session_factory, claim)
             if body["chapter"]["turnLimit"] is None:
                 if body["chapter"]["status"] != "COMPLETED":
-                    if not await chat_svc.close_run_on_exit(claim.identity.member_id, claim.identity.run_id):
+                    if not await chat_svc.close_run_on_exit(chat, claim.identity.member_id, claim.identity.run_id):
                         return await _retry(session_factory, claim, "CLOSE_UNAVAILABLE")
-                    body = await _read_run(session_factory, claim)
+                    body = await _read_run(chat, session_factory, claim)
                 if body is None or body["chapter"]["turnLimit"] is not None or body["chapter"]["status"] != "COMPLETED":
                     return await _retry(session_factory, claim, "CLOSE_UNCONFIRMED")
-                outcome = await _retire_unjudged(session_factory, claim, body=body)
+                outcome = await _retire_unjudged(chat, session_factory, claim, body=body)
                 return outcome
         if claim.close_without_settlement:
-            body = await _read_run(session_factory, claim)
+            body = await _read_run(chat, session_factory, claim)
             if body is None:
-                outcome = await _run_unavailable(session_factory, claim)
+                outcome = await _run_unavailable(chat, session_factory, claim)
                 return outcome
             settled = chat_svc.normalize_settlement(body, run_id=claim.identity.run_id)
             if settled is not None:
-                outcome = await _apply(session_factory, claim, settled)
+                outcome = await _apply(chat, session_factory, claim, settled)
                 return outcome
             if not _terminal_without_judgment(body):
                 if body["chapter"]["status"] == "COMPLETED":
@@ -444,44 +448,45 @@ async def _process_claim(session_factory, claim):
                         session_factory, claim, "SETTLEMENT_UNAVAILABLE"
                     )
                 closed = await chat_svc.close_run_on_exit(
+                    chat,
                     claim.identity.member_id, claim.identity.run_id
                 )
                 if not closed:
                     return await _retry(session_factory, claim, "CLOSE_UNAVAILABLE")
                 # Finalize can win the remote close race. Read the confirmed result
                 # before retiring the job; never discard a committed judgment.
-                body = await _read_run(session_factory, claim)
+                body = await _read_run(chat, session_factory, claim)
                 if body is None:
-                    outcome = await _run_unavailable(session_factory, claim)
+                    outcome = await _run_unavailable(chat, session_factory, claim)
                     return outcome
                 settled = chat_svc.normalize_settlement(
                     body, run_id=claim.identity.run_id
                 )
                 if settled is not None:
-                    outcome = await _apply(session_factory, claim, settled)
+                    outcome = await _apply(chat, session_factory, claim, settled)
                     return outcome
                 if not _terminal_without_judgment(body):
                     return await _retry(session_factory, claim, "CLOSE_UNCONFIRMED")
-            outcome = await _retire_unjudged(session_factory, claim, body=body)
+            outcome = await _retire_unjudged(chat, session_factory, claim, body=body)
             return outcome
         if not claim.force_finalize:
-            body = await _read_run(session_factory, claim)
+            body = await _read_run(chat, session_factory, claim)
             if body is None:
-                outcome = await _run_unavailable(session_factory, claim)
+                outcome = await _run_unavailable(chat, session_factory, claim)
                 return outcome
             settled = chat_svc.normalize_settlement(body, run_id=claim.identity.run_id)
             if settled is not None:
-                outcome = await _apply(session_factory, claim, settled)
+                outcome = await _apply(chat, session_factory, claim, settled)
                 return outcome
             if _terminal_without_judgment(body):
-                outcome = await _retire_unjudged(session_factory, claim, body=body)
+                outcome = await _retire_unjudged(chat, session_factory, claim, body=body)
                 return outcome
             exhausted = (
                 body["turn"]["remaining"] == 0
                 or body["chapter"]["status"] != "ACTIVE"
             )
             if not exhausted:
-                sweep = await _completed_turns_available(session_factory, claim)
+                sweep = await _completed_turns_available(chat, session_factory, claim)
                 if sweep.unfinished:
                     return await _retry(session_factory, claim, "GENERATION_PENDING", next_due=sweep.next_due)
                 async with _session(session_factory) as db:
@@ -490,24 +495,25 @@ async def _process_claim(session_factory, claim):
                     await db.commit()
                 return outcome
         remote = await chat_svc.finalize_run(
+            chat,
             claim.identity.member_id, claim.identity.run_id
         )
         if remote is None:
-            body = await _read_run(session_factory, claim)
+            body = await _read_run(chat, session_factory, claim)
             settled = (
                 chat_svc.normalize_settlement(body, run_id=claim.identity.run_id)
                 if body
                 else None
             )
             if settled is not None:
-                outcome = await _apply(session_factory, claim, settled)
+                outcome = await _apply(chat, session_factory, claim, settled)
                 return outcome
             if body and _terminal_without_judgment(body):
-                outcome = await _retire_unjudged(session_factory, claim, body=body)
+                outcome = await _retire_unjudged(chat, session_factory, claim, body=body)
                 return outcome
             if body is None:
                 # finalize 도 스냅샷도 못 받았다 — 404 확답이면 은퇴 관찰을 잇는다.
-                outcome = await _run_unavailable(session_factory, claim)
+                outcome = await _run_unavailable(chat, session_factory, claim)
                 return outcome
             if _assessment_blocked(body):
                 # 정산이 평가 장벽(FINAL_BARRIER_TIMEOUT 등)에서 실패했고, chat-svc 가 빠진
@@ -516,7 +522,7 @@ async def _process_claim(session_factory, claim):
                 return outcome
             outcome = await _retry(session_factory, claim, "SETTLEMENT_UNAVAILABLE")
             return outcome
-        outcome = await _apply(session_factory, claim, remote)
+        outcome = await _apply(chat, session_factory, claim, remote)
         return outcome
     except asyncio.CancelledError:
         # The committed lease remains recoverable after request/process loss.
@@ -532,11 +538,11 @@ async def _process_claim(session_factory, claim):
         return outcome
 
 
-async def process_claim(session_factory, claim):
+async def process_claim(chat: ChatSvcClients, session_factory, claim):
     started = time.monotonic()
     outcome = "cancelled"
     try:
-        outcome = await _process_claim(session_factory, claim)
+        outcome = await _process_claim(chat, session_factory, claim)
         return outcome
     finally:
         logger.info(
@@ -606,11 +612,11 @@ def _chat_error(response):
     return error if isinstance(error, dict) else {}
 
 
-async def process_call_session(session_factory, claim):
+async def process_call_session(chat: ChatSvcClients, session_factory, claim):
     from app.services.conversation import call_session
     request = claim.request
     try:
-        rest = chat_svc._rest()
+        rest = chat.lookup
         # The remote send is a network wait, not database occupancy. It is its own
         # phase so the reduced report never charges it to a DB stage.
         # Each stage is also published to the waiters on this call, which is how a
@@ -636,7 +642,7 @@ async def process_call_session(session_factory, claim):
         run_id = body.get("runId") or (body.get("run") or {}).get("runId")
         with command_stages.phase("http_send", command_kind="session", reason="identity_lookup"):
             with command_stages.session_command_stage(claim.call_id, "identity_lookup"):
-                identity = await chat_svc.resolve_run_identity(request["member_id"], request["character_id"], run_id) if run_id else None
+                identity = await chat_svc.resolve_run_identity(chat, request["member_id"], request["character_id"], run_id) if run_id else None
         if identity is None:
             return await _session_retry(session_factory, claim, "SESSION_IDENTITY_UNAVAILABLE")
         with command_stages.phase("settlement_commit", command_kind="session"):
@@ -772,7 +778,7 @@ async def _claim_next_kind(db, *, lease_seconds, prefer_session):
     return None
 
 
-async def run_one_due(session_factory, *, run_id=None, call_id=None, prefer_session=False):
+async def run_one_due(chat: ChatSvcClients, session_factory, *, run_id=None, call_id=None, prefer_session=False):
     """Claim and run one due command from the shared fixed consumer set.
 
     Session creation, end and check all draw from these consumers, so which kind
@@ -900,9 +906,9 @@ async def run_one_due(session_factory, *, run_id=None, call_id=None, prefer_sess
                 with capacity_scope("finalization", purpose=purpose):
                     async with asyncio.timeout(deadline):
                         if is_session:
-                            result = await process_call_session(session_factory, claim)
+                            result = await process_call_session(chat, session_factory, claim)
                         else:
-                            result = await process_claim(session_factory, claim)
+                            result = await process_claim(chat, session_factory, claim)
                 outcome = getattr(
                     result, "value", "succeeded" if result else "retry"
                 )
@@ -956,7 +962,7 @@ async def run_one_due(session_factory, *, run_id=None, call_id=None, prefer_sess
 _workers = {}
 
 
-async def dispatch_inline(session_factory, *, run_id=None, call_id=None):
+async def dispatch_inline(chat: ChatSvcClients, session_factory, *, run_id=None, call_id=None):
     """Let the requester perform its own command's dispatch, right now.
 
     The command is already durable, so nothing here changes what happens if
@@ -975,7 +981,7 @@ async def dispatch_inline(session_factory, *, run_id=None, call_id=None):
     if not get_settings().chat_inline_dispatch_enabled:
         return False
     task = asyncio.create_task(
-        run_one_due(session_factory, run_id=run_id, call_id=call_id),
+        run_one_due(chat, session_factory, run_id=run_id, call_id=call_id),
         name=f"inline-dispatch:{run_id or call_id}",
     )
     try:
@@ -1098,8 +1104,10 @@ class _Observation:
 
 
 class FinalizationWorker:
-    def __init__(self, session_factory, *, poll_seconds=1.0,
+    def __init__(self, session_factory, chat: ChatSvcClients, *, poll_seconds=1.0,
                  control_enabled=True, observers_enabled=True):
+        # chat-svc 클라이언트는 진입점이 만들어 넘긴다(ADR-0035 X3).
+        self._chat = chat
         self.control_enabled = control_enabled
         self.observers_enabled = observers_enabled
         self.session_factory = session_factory
@@ -1216,19 +1224,20 @@ class FinalizationWorker:
                 return
             concurrency = get_settings().call_finalization_concurrency
             from app.services.conversation.event_driven_recovery import consume_recovery
-            group.create_task(consume_recovery(self.session_factory, poll_seconds=self.poll_seconds),
+            group.create_task(consume_recovery(self._chat, self.session_factory, poll_seconds=self.poll_seconds),
                               name="chat-generation-recovery")
-            group.create_task(consume_events(self.session_factory, poll_seconds=self.poll_seconds),
+            group.create_task(consume_events(self._chat, self.session_factory, poll_seconds=self.poll_seconds),
                               name="chat-run-event-consumer")
-            group.create_task(consume_event_acks(self.session_factory, poll_seconds=self.poll_seconds),
+            group.create_task(consume_event_acks(self._chat, self.session_factory, poll_seconds=self.poll_seconds),
                               name="chat-run-event-acks")
-            group.create_task(consume_completion_acks(self.session_factory, poll_seconds=self.poll_seconds),
+            group.create_task(consume_completion_acks(self._chat, self.session_factory, poll_seconds=self.poll_seconds),
                               name="call-lifecycle-completion-acks")
             for index in range(concurrency):
                 group.create_task(self._consume(), name=f"call-finalization-{index}")
             for index in range(concurrency):
                 group.create_task(
                     consume_completions(
+                        self._chat,
                         self.session_factory,
                         poll_seconds=self.poll_seconds,
                     ),
@@ -1238,11 +1247,13 @@ class FinalizationWorker:
             if settings.finalization_idle_sweep_enabled:
                 from app.services.conversation.finalization_idle_sweep import run_idle_sweeps
                 group.create_task(run_idle_sweeps(
+                    self._chat,
                     self.session_factory, interval_seconds=settings.finalization_idle_sweep_interval_seconds,
                 ), name="call-finalization-idle-sweep")
             if settings.stale_call_sweep_enabled:
                 from app.services.conversation.stale_call_sweep import run_stale_call_sweeps
                 group.create_task(run_stale_call_sweeps(
+                    self._chat,
                     self.session_factory, interval_seconds=settings.stale_call_sweep_interval_seconds,
                 ), name="call-stale-call-sweep")
 
@@ -1252,7 +1263,7 @@ class FinalizationWorker:
             try:
                 # No per-consumer preference any more: which kind a freed slot
                 # takes is the shared rotation's answer, not this task's turn.
-                if await run_one_due(self.session_factory):
+                if await run_one_due(self._chat, self.session_factory):
                     continue
             except asyncio.CancelledError:
                 raise

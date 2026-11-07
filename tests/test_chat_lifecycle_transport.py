@@ -7,11 +7,11 @@ import httpx
 import pytest
 
 from app.config import Settings
-from app.services.character import chat_svc
 from app.services.character import chat_svc_lifecycle as transport
 from app.services.character.chat_svc_http import ChatSvcRest
 from app.services.common.capacity import CapacityBudgets, install_budgets
 from tests.test_call_lifecycle_commands import prepared, completion_for
+from tests.chat_clients import same_chat
 
 pytestmark = pytest.mark.asyncio
 
@@ -33,7 +33,8 @@ async def connection(monkeypatch):
                 chat_svc_internal_token="unit-internal-token",
             ),
         )
-        monkeypatch.setattr(chat_svc, "_rest", lambda: rest)
+        # 테스트가 넘길 chat-svc 묶음. 진입점이 하던 일을 fixture 가 한다.
+        connect.chat = same_chat(rest)
         return budgets
 
     yield connect
@@ -57,7 +58,7 @@ async def test_claim_is_service_authenticated_without_member_impersonation(
         )
 
     connection(handler)
-    assert await transport.claim_completions(limit=1) == (event,)
+    assert await transport.claim_completions(connection.chat, limit=1) == (event,)
 
 
 async def test_release_uses_exact_bounded_reference_contract(db, connection):
@@ -73,7 +74,7 @@ async def test_release_uses_exact_bounded_reference_contract(db, connection):
         return httpx.Response(200, json={"released": [event.operationId]})
 
     connection(handler)
-    assert await transport.release_references((reference,)) == (event.operationId,)
+    assert await transport.release_references(connection.chat, (reference,)) == (event.operationId,)
 
 
 @pytest.mark.parametrize(
@@ -90,7 +91,7 @@ async def test_release_rejects_non_exact_responses(db, connection, response):
     event = await completion_for(db, identity, body)
     connection(lambda _: httpx.Response(200, json=response))
     with pytest.raises(transport.LifecycleTransportError):
-        await transport.release_references((event.acknowledgement(),))
+        await transport.release_references(connection.chat, (event.acknowledgement(),))
 
 
 async def test_release_rejects_unbounded_or_non_exact_references(db, connection):
@@ -100,11 +101,11 @@ async def test_release_rejects_unbounded_or_non_exact_references(db, connection)
     connection(lambda _: pytest.fail("invalid release must not reach transport"))
 
     with pytest.raises(transport.LifecycleTransportError):
-        await transport.release_references(tuple(reference for _ in range(21)))
+        await transport.release_references(connection.chat, tuple(reference for _ in range(21)))
     with pytest.raises(transport.LifecycleTransportError):
-        await transport.release_references(({**reference, "extra": True},))
+        await transport.release_references(connection.chat, ({**reference, "extra": True},))
     with pytest.raises(transport.LifecycleTransportError):
-        await transport.release_references(({**reference, "resultVersion": True},))
+        await transport.release_references(connection.chat, ({**reference, "resultVersion": True},))
 
 
 @pytest.mark.parametrize(
@@ -127,7 +128,7 @@ async def test_invalid_complete_batch_is_never_partially_returned(
         second["result"]["dialogue"] = "must not retain plaintext"
     connection(lambda _: httpx.Response(200, json={"completions": [first, second]}))
     with pytest.raises(transport.LifecycleTransportError):
-        await transport.claim_completions()
+        await transport.claim_completions(connection.chat)
 
 
 async def test_decoded_byte_limit_closes_stream_before_unbounded_body(connection):
@@ -149,7 +150,7 @@ async def test_decoded_byte_limit_closes_stream_before_unbounded_body(connection
         lambda _: httpx.Response(200, stream=stream, headers={"Content-Length": "1"})
     )
     with pytest.raises(transport.LifecycleTransportError):
-        await transport.claim_completions()
+        await transport.claim_completions(connection.chat)
     assert stream.sent == 4 and stream.closed
     assert budgets.lanes["finalization"].active == 0
 
@@ -167,7 +168,7 @@ async def test_cancelled_transport_returns_capacity_after_response_close(connect
             closed.set()
 
     budgets = connection(lambda _: httpx.Response(200, stream=Blocked()))
-    task = asyncio.create_task(transport.claim_completions())
+    task = asyncio.create_task(transport.claim_completions(connection.chat))
     await entered.wait()
     assert budgets.lanes["finalization"].active == 1
     task.cancel()
@@ -197,7 +198,7 @@ async def test_lifecycle_status_is_a_bounded_read_without_history(connection):
         return httpx.Response(200, json=value)
 
     connection(handler)
-    status = await transport.read_status(1, "run")
+    status = await transport.read_status(connection.chat, 1, "run")
     assert status.usedTurns == 10000 and status.turnLimit is None
 
 
@@ -215,11 +216,11 @@ async def test_lifecycle_status_cannot_smuggle_full_history_or_wrong_run(connect
     }
     connection(lambda _: httpx.Response(200, json=value))
     with pytest.raises(transport.LifecycleTransportError):
-        await transport.read_status(1, "expected")
+        await transport.read_status(connection.chat, 1, "expected")
     value["runId"] = "expected"
     value["messages"] = []
     with pytest.raises(transport.LifecycleTransportError):
-        await transport.read_status(1, "expected")
+        await transport.read_status(connection.chat, 1, "expected")
 
 
 async def test_lifecycle_transport_preserves_callers_purpose(connection):
@@ -227,7 +228,7 @@ async def test_lifecycle_transport_preserves_callers_purpose(connection):
 
     budgets = connection(lambda request: httpx.Response(200, json={"completions": []}))
     with capacity_scope("finalization", purpose="check"):
-        await transport.claim_completions(limit=1)
+        await transport.claim_completions(connection.chat, limit=1)
     assert budgets.lanes["finalization"].events[-1].purpose == "check"
 
 
@@ -254,14 +255,14 @@ async def test_send_command_reads_the_barrier_202_and_the_settled_200(db, connec
     connection(handler)
     barrier = _acceptance(body, "WAITING_ASSESSMENT") | {"runId": identity.run_id}
     responses.append(httpx.Response(202, json=barrier))
-    accepted = await transport.send_command(identity.member_id, identity.run_id, body)
+    accepted = await transport.send_command(connection.chat, identity.member_id, identity.run_id, body)
     assert accepted == transport.CommandAcceptance("WAITING_ASSESSMENT", None)
 
     settled = _acceptance(body, "SUCCEEDED", completion=event.model_dump(mode="json")) | {
         "runId": identity.run_id
     }
     responses.append(httpx.Response(200, json=settled))
-    accepted = await transport.send_command(identity.member_id, identity.run_id, body)
+    accepted = await transport.send_command(connection.chat, identity.member_id, identity.run_id, body)
     assert accepted.state == "SUCCEEDED"
     assert accepted.completion == event
 
@@ -296,4 +297,4 @@ async def test_send_command_rejects_a_settled_response_that_does_not_verify(
     payload["runId"] = identity.run_id
     connection(lambda request: httpx.Response(status, json=payload))
     with pytest.raises(transport.LifecycleTransportError):
-        await transport.send_command(identity.member_id, identity.run_id, body)
+        await transport.send_command(connection.chat, identity.member_id, identity.run_id, body)

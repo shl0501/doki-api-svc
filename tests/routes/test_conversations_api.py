@@ -21,6 +21,7 @@ from app.services.auth import create_access_token
 from app.services.character import chat_svc
 from app.services.character.chat_svc import Settlement
 from app.services.chat_stream.ledger import ChatStreamLedger
+from tests.chat_clients import same_chat
 
 
 def _auth(mid):
@@ -277,7 +278,7 @@ async def test_public_history_and_preview_hydrate_stream_references(
     )
     await db.commit()
 
-    async def lookup(member_id, run_id, client_message_id):
+    async def lookup(chat, member_id, run_id, client_message_id):
         assert (member_id, run_id, client_message_id) == (
             1,
             "run-1",
@@ -349,7 +350,7 @@ async def test_pending_turn_missing_in_chat_does_not_hide_legacy_history(
     admitted.turn.chat_svc_run_id = "run-not-dispatched"
     await db.commit()
 
-    async def missing(member_id, run_id, client_message_id):  # noqa: ARG001
+    async def missing(chat, member_id, run_id, client_message_id):  # noqa: ARG001
         return 404, None
 
     monkeypatch.setattr(chat_svc, "generation_result", missing)
@@ -425,7 +426,7 @@ async def test_unrelated_pending_reconciliation_cannot_hide_selected_history(
     unrelated.turn.chat_svc_run_id = "run-unrelated"
     await db.commit()
 
-    async def lookup(member_id, run_id, client_message_id):
+    async def lookup(chat, member_id, run_id, client_message_id):
         if client_message_id == "unrelated":
             return unrelated_result
         assert (member_id, run_id, client_message_id) == (
@@ -960,7 +961,7 @@ async def test_call_responses_carry_free_chat_turn_count(client, db, monkeypatch
     await _room(db)
     asked = []
 
-    async def turn_count(member_id, character_uid):
+    async def turn_count(chat, member_id, character_uid):
         asked.append((member_id, character_uid))
         return 7
 
@@ -998,10 +999,10 @@ async def test_abandon_call_persists_exact_run_cleanup_without_settlement(
     await db.flush()
     closed: list[tuple[int, str]] = []
 
-    async def active_run(member_id, character_uid):
+    async def active_run(chat, member_id, character_uid):
         return "run-1"
 
-    async def close_run_on_exit(member_id, run_id):
+    async def close_run_on_exit(chat, member_id, run_id):
         closed.append((member_id, run_id))
         return True
 
@@ -1290,7 +1291,7 @@ async def test_delegated_end_requires_server_settlement_and_can_retry(
 
     journey_calls = []
 
-    async def no_remote_result(member_id, character_uid):
+    async def no_remote_result(chat, member_id, character_uid):
         journey_calls.append((member_id, character_uid))
         return None
 
@@ -1323,7 +1324,7 @@ async def test_delegated_end_requires_server_settlement_and_can_retry(
     )
     assert call_end is None
 
-    async def active_run(member_id, character_uid):
+    async def active_run(chat, member_id, character_uid):
         assert (member_id, character_uid) == (1, character.character_uid)
         return "run-1"
 
@@ -1443,7 +1444,7 @@ async def test_start_call_marks_resumed_only_when_run_has_user_turns(
 
     snapshot = {"chapter": {"status": "ACTIVE", "turnLimit": 10}, "turn": {"used": 0, "remaining": 10}}
 
-    async def read(member_id, run_id):
+    async def read(chat, member_id, run_id):
         return chat_svc.liveness_of(snapshot)
 
     monkeypatch.setattr(chat_svc, "run_liveness", read)
@@ -1513,7 +1514,7 @@ async def test_get_call_returns_session_transcript_for_active_call(client, db, m
     await _bind_call(db, call_id)
     body = _run_snapshot()
 
-    async def read(member_id, run_id):
+    async def read(chat, member_id, run_id):
         assert (member_id, run_id) == (1, "run-1")
         return chat_svc.liveness_of(body)
 
@@ -1547,7 +1548,7 @@ async def test_get_call_carries_run_affinity_for_resume_gauge(client, db, monkey
         "lastTurn": {"turnNo": 6, "turnTotal": 5, "topCategory": "empathy", "gains": [], "penalty": 0},
     })
 
-    async def read(member_id, run_id):
+    async def read(chat, member_id, run_id):
         return chat_svc.liveness_of(body)
 
     monkeypatch.setattr(chat_svc, "run_liveness", read)
@@ -1586,7 +1587,7 @@ async def test_get_call_without_run_or_with_unreachable_chat_svc_has_null_sessio
 
     await _bind_call(db, call_id)
 
-    async def unreachable(member_id, run_id):
+    async def unreachable(chat, member_id, run_id):
         return chat_svc.liveness_of(None)
 
     monkeypatch.setattr(chat_svc, "run_liveness", unreachable)
@@ -1615,7 +1616,7 @@ async def test_get_call_after_end_returns_settlement_and_transcript(
 
     body = _run_snapshot(chapter={"status": "COMPLETED", "turnLimit": 10}, turn={"used": 10, "remaining": 0})
 
-    async def read(member_id, run_id):
+    async def read(chat, member_id, run_id):
         return chat_svc.liveness_of(body)
 
     monkeypatch.setattr(chat_svc, "run_liveness", read)
@@ -1702,7 +1703,9 @@ def _catalog(monkeypatch, response):
             seen.append(path)
             return None if response is None else httpx.Response(response[0], **response[1])
 
-    monkeypatch.setattr(chat_svc, "_rest", lambda: Rest())
+    from app.main import app
+
+    monkeypatch.setattr(app.state.clients, "chat", same_chat(Rest()))
     return seen
 
 

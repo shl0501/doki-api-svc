@@ -42,6 +42,7 @@ import sqlalchemy as sa
 from sqlalchemy.engine import Connection, Engine
 
 import app.models  # noqa: F401 - 메타데이터에 모든 표를 올린다(미디어를 참조하는 표를 찾는다)
+from app.clients import build_s3_client
 from app.config import get_settings
 from app.db.base import Base
 from app.models.character.character_media import CharacterMedia, ProfileUsage
@@ -148,20 +149,20 @@ def _copy(engine: Engine, old_key: str, make_new_key, *, copy_objects) -> str:
     return new_key
 
 
-def _copy_lipsync_folder(old_key: str, new_key: str) -> None:
+def _copy_lipsync_folder(s3_client, old_key: str, new_key: str) -> None:
     """매니페스트가 있는 폴더를 통째로 옮긴다. 폴더 안 상대 경로는 그대로 둔다."""
     from app.services.storage import s3
 
     old_dir = posixpath.dirname(old_key) + "/"
     new_dir = posixpath.dirname(new_key) + "/"
-    for key in s3.list_keys(old_dir):
-        s3.copy(key, new_dir + key[len(old_dir):])
+    for key in s3.list_keys(s3_client, old_dir):
+        s3.copy(s3_client, key, new_dir + key[len(old_dir):])
 
 
-def _copy_one(old_key: str, new_key: str) -> None:
+def _copy_one(s3_client, old_key: str, new_key: str) -> None:
     from app.services.storage import s3
 
-    s3.copy(old_key, new_key)
+    s3.copy(s3_client, old_key, new_key)
 
 
 def _switch(conn: Connection, row: Row, new_key: str, *, public: bool) -> None:
@@ -179,7 +180,7 @@ def _switch(conn: Connection, row: Row, new_key: str, *, public: bool) -> None:
     _mark(conn, row.key, SWITCHED)
 
 
-def relocate_media(engine: Engine, rows: list[Row], *, public: bool) -> int:
+def relocate_media(engine: Engine, rows: list[Row], *, public: bool, s3_client) -> int:
     """미디어 하나의 행들을 옮긴다. 옮긴 행 수를 돌려준다."""
     character_id = keys.character_id_of(rows[0].key)
     if character_id is None:
@@ -194,18 +195,21 @@ def relocate_media(engine: Engine, rows: list[Row], *, public: bool) -> int:
                 engine,
                 row.key,
                 lambda: keys.new_asset(character_id, "blur_preview").key("blur", "jpg"),
-                copy_objects=_copy_one,
+                copy_objects=lambda o, n: _copy_one(s3_client, o, n),
             )
         elif row.variant == LIPSYNC_MANIFEST:
             new_key = _copy(
                 engine,
                 row.key,
                 lambda name=name: keys.new_asset(character_id, LIPSYNC_MANIFEST).prefix + name,
-                copy_objects=_copy_lipsync_folder,
+                copy_objects=lambda o, n: _copy_lipsync_folder(s3_client, o, n),
             )
         else:
             # 이 미디어의 다른 변형이 이미 자리를 받았으면 그 자산을 따라간다(이어 하기).
-            new_key = _copy(engine, row.key, lambda name=name: main.prefix + name, copy_objects=_copy_one)
+            new_key = _copy(
+                engine, row.key, lambda name=name: main.prefix + name,
+                copy_objects=lambda o, n: _copy_one(s3_client, o, n),
+            )
             placed = keys.asset_of(new_key)
             if placed is not None:
                 main = placed
@@ -217,7 +221,7 @@ def relocate_media(engine: Engine, rows: list[Row], *, public: bool) -> int:
     return len(moves)
 
 
-def split_profile_photo(engine: Engine, media_id: int) -> bool:
+def split_profile_photo(engine: Engine, media_id: int, *, s3_client) -> bool:
     """다른 데도 쓰이는 미디어에서 프로필 사진용을 새 미디어·공개 자산으로 떼어 낸다.
 
     원래 미디어는 건드리지 않는다(protected 로 따로 옮겨진다). 프로필 연결만 새 미디어로 옮긴다.
@@ -243,7 +247,7 @@ def split_profile_photo(engine: Engine, media_id: int) -> bool:
     for fs in source:
         name = posixpath.basename(fs.key)
         ref = placement.scoped_ref(fs.source_ref or fs.key, "profile_photo")
-        new_key = _copy(engine, ref, lambda name=name: asset.prefix + name, copy_objects=lambda _o, n, k=fs.key: _copy_one(k, n))
+        new_key = _copy(engine, ref, lambda name=name: asset.prefix + name, copy_objects=lambda _o, n, k=fs.key: _copy_one(s3_client, k, n))
         placed = keys.asset_of(new_key)
         if placed is not None:
             asset = placed
@@ -285,6 +289,7 @@ def split_profile_photo(engine: Engine, media_id: int) -> bool:
 def run(
     engine: Engine,
     *,
+    s3_client,
     dry_run: bool = False,
     limit: int | None = None,
     max_seconds: float | None = None,
@@ -320,7 +325,7 @@ def run(
     # 분리가 먼저다 — 분리 뒤에는 원래 미디어가 프로필 쓰임을 잃어 protected 로 판정된다.
     for media_id in sorted(shared):
         try:
-            if split_profile_photo(engine, media_id):
+            if split_profile_photo(engine, media_id, s3_client=s3_client):
                 stats["split"] += 1
         except Exception as exc:  # 한 건이 막혀도 나머지는 옮긴다. 다음 실행이 이어 한다.
             print(f"  실패(분리, media {media_id}): {exc}")
@@ -331,7 +336,9 @@ def run(
             stats["left"] = len(todo) - done
             break
         try:
-            stats["files"] += relocate_media(engine, rows, public=media_id in profile_only)
+            stats["files"] += relocate_media(
+                engine, rows, public=media_id in profile_only, s3_client=s3_client
+            )
             stats["media"] += 1
         except Exception as exc:
             print(f"  실패(media {media_id}): {exc}")
@@ -350,7 +357,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--max-seconds", type=float, default=360.0, help="이 시간을 쓰면 남은 것을 두고 끝낸다")
     args = parser.parse_args(argv)
     engine = sa.create_engine(get_settings().database_url_sync, pool_pre_ping=True)
-    stats = run(engine, dry_run=args.dry_run, limit=args.limit, max_seconds=args.max_seconds)
+    # 진입점이 외부 클라이언트를 만든다(ADR-0035 X3).
+    stats = run(
+        engine, s3_client=build_s3_client(get_settings()), dry_run=args.dry_run,
+        limit=args.limit, max_seconds=args.max_seconds,
+    )
     # 실패가 있으면 잡을 실패로 끝낸다 — 배포가 "다 옮겼다"고 착각하지 않게. 다시 돌리면 이어 한다.
     return 1 if stats["failed"] else 0
 

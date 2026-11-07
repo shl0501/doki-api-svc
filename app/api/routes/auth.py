@@ -13,6 +13,8 @@ from app.api.schemas.auth import (
     MemberResponse,
     RefreshRequest,
 )
+from app.api.deps import get_clients
+from app.clients import ExternalClients
 from app.db.session import get_db
 from app.models.member.member import Member
 from app.services.auth.errors import AuthFailed
@@ -65,27 +67,45 @@ async def _login(db, *, social_type, claims) -> GoogleAuthResponse:
 
 
 @router.post("/apple", response_model=GoogleAuthResponse)
-async def apple_auth(body: AppleAuthRequest, db: AsyncSession = Depends(get_db)):
-    claims = await verify_apple_id_token(body.id_token)
+async def apple_auth(
+    body: AppleAuthRequest,
+    db: AsyncSession = Depends(get_db),
+    clients: ExternalClients = Depends(get_clients),
+):
+    claims = await verify_apple_id_token(body.id_token, clients.apple_jwks)
     return await _login(db, social_type="apple", claims=claims)
 
 
 @router.post("/google", response_model=GoogleAuthResponse)
-async def google_auth(body: GoogleAuthRequest, db: AsyncSession = Depends(get_db)):
-    claims = await verify_google_id_token(body.id_token)
+async def google_auth(
+    body: GoogleAuthRequest,
+    db: AsyncSession = Depends(get_db),
+    clients: ExternalClients = Depends(get_clients),
+):
+    claims = await verify_google_id_token(body.id_token, clients.google_jwks)
     return await _login(db, social_type="google", claims=claims)
 
 
 @router.post("/kakao", response_model=GoogleAuthResponse)
-async def kakao_auth(body: KakaoAuthRequest, db: AsyncSession = Depends(get_db)):
-    claims = await verify_kakao_access_token(body.access_token)
+async def kakao_auth(
+    body: KakaoAuthRequest,
+    db: AsyncSession = Depends(get_db),
+    clients: ExternalClients = Depends(get_clients),
+):
+    claims = await verify_kakao_access_token(body.access_token, clients.kakao_http)
     return await _login(db, social_type="kakao", claims=claims)
 
 
 @router.post("/kakao/code", response_model=GoogleAuthResponse)
-async def kakao_code_auth(body: KakaoCodeAuthRequest, db: AsyncSession = Depends(get_db)):
-    access_token = await exchange_kakao_authorization_code(body.code, body.redirect_uri)
-    claims = await verify_kakao_access_token(access_token)
+async def kakao_code_auth(
+    body: KakaoCodeAuthRequest,
+    db: AsyncSession = Depends(get_db),
+    clients: ExternalClients = Depends(get_clients),
+):
+    access_token = await exchange_kakao_authorization_code(
+        body.code, body.redirect_uri, clients.kakao_http
+    )
+    claims = await verify_kakao_access_token(access_token, clients.kakao_http)
     return await _login(db, social_type="kakao", claims=claims)
 
 

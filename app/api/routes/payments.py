@@ -24,14 +24,14 @@ import logging
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
-import httpx
 from fastapi import APIRouter, Depends, Header, Request, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.services.credit.offers import is_package_on_sale
 from app.services.payment.orders import CURRENCY_KRW
-from app.api.deps import get_required_member_id
+from app.api.deps import get_clients, get_required_member_id
+from app.clients import ExternalClients
 from app.api.schemas.payment import (
     BillingChargeRequest,
     BillingKeyItem,
@@ -102,8 +102,8 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/payments", tags=["payments"])
 
 
-def get_portone_client(request: Request) -> PortOneClient:
-    """lifespan 이 만들어 둔 공유 클라이언트를 쓴다. 없으면 일회용으로 연다.
+def get_portone_client(clients: ExternalClients = Depends(get_clients)) -> PortOneClient:
+    """진입점(lifespan)이 만들어 둔 클라이언트를 쓴다(ADR-0035 X3).
 
     시크릿이 없으면 여기서 503 으로 끊는다 — 결제는 "설정이 없으면 조용히 넘어가는"
     기능이 아니다.
@@ -111,14 +111,12 @@ def get_portone_client(request: Request) -> PortOneClient:
     settings = get_settings()
     if not settings.commerce_ready:
         raise PaymentNotReady()
-    client: httpx.AsyncClient | None = getattr(request.app.state, "portone_http", None)
-    return PortOneClient(settings, client)
+    return clients.portone
 
 
-def get_paypal_client(request: Request) -> PayPalClient:
+def get_paypal_client(clients: ExternalClients = Depends(get_clients)) -> PayPalClient:
     """PayPal 직접 연동 클라이언트. 키가 없어도 만든다 — 쓰는 자리에서 판정한다."""
-    client: httpx.AsyncClient | None = getattr(request.app.state, "portone_http", None)
-    return PayPalClient(get_settings(), client)
+    return clients.paypal
 
 
 async def require_adult_member(

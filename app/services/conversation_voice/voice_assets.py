@@ -105,7 +105,9 @@ def _combined_is_stored(assets: object, combined_asset_id: str) -> bool:
 
 
 class VoiceDeliveryClient:
-    def __init__(self, client: httpx.AsyncClient | None, settings: Settings):
+    def __init__(self, client: httpx.AsyncClient, settings: Settings):
+        # 진입점(`app/clients.py`)이 만든 클라이언트다. 시한(`voice_asset_timeout_seconds`)은
+        # 그 클라이언트에 실려 있다(ADR-0035 X3).
         self._client = client
         self._settings = settings
 
@@ -211,40 +213,30 @@ class VoiceDeliveryClient:
             headers[REQUEST_ID_HEADER] = request_id
         return headers
 
+    def _deadline(self) -> float | None:
+        """용량 대기까지 넣은 전체 상한 — 클라이언트 시한과 같다."""
+        t = self._client.timeout
+        values = [v for v in (t.connect, t.read, t.write, t.pool) if v is not None]
+        return max(values) if values else None
+
     async def _get(self, url: str, *, params: dict[str, str]) -> httpx.Response:
-        timeout = self._settings.voice_asset_timeout_seconds
         headers = self._headers()
         try:
             with capacity_scope("short"):
                 async with get_budgets().permit():
-                    async with asyncio.timeout(timeout):
-                        if self._client is not None:
-                            return await self._client.get(
-                                url, params=params, headers=headers, timeout=timeout
-                            )
-                        async with httpx.AsyncClient(timeout=timeout) as client:
-                            return await client.get(
-                                url, params=params, headers=headers, timeout=timeout
-                            )
+                    async with asyncio.timeout(self._deadline()):
+                        return await self._client.get(url, params=params, headers=headers)
         except (httpx.HTTPError, CapacityExceeded, TimeoutError) as exc:
             logger.warning("voice_replay.transport_failed", exc_info=True)
             raise VoiceUnavailable("voice-svc request failed") from exc
 
     async def _read(self, url: str) -> bytes | None:
-        timeout = self._settings.voice_asset_timeout_seconds
         headers = self._headers()
         try:
             with capacity_scope("short"):
                 async with get_budgets().permit():
-                    async with asyncio.timeout(timeout):
-                        if self._client is not None:
-                            return await self._read_bytes(
-                                self._client, url, headers=headers, timeout=timeout
-                            )
-                        async with httpx.AsyncClient(timeout=timeout) as client:
-                            return await self._read_bytes(
-                                client, url, headers=headers, timeout=timeout
-                            )
+                    async with asyncio.timeout(self._deadline()):
+                        return await self._read_bytes(self._client, url, headers=headers)
         except (httpx.HTTPError, CapacityExceeded, TimeoutError) as exc:
             logger.warning("voice_replay.transport_failed", exc_info=True)
             raise VoiceUnavailable("voice-svc request failed") from exc
@@ -255,12 +247,11 @@ class VoiceDeliveryClient:
         url: str,
         *,
         headers: dict[str, str],
-        timeout: float,
     ) -> bytes | None:
         # 통째로 받기 전에 끊는다. 상한을 넘는 응답은 프로세스 메모리에 들이지 않는다.
         limit = self._settings.voice_asset_max_bytes
         async with client.stream(
-            "GET", url, headers=headers, timeout=timeout
+            "GET", url, headers=headers
         ) as response:
             if response.status_code in (404, 409):
                 return None

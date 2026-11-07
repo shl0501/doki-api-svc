@@ -23,14 +23,14 @@ class FakeBucket:
         self.copies: list[tuple[str, str]] = []
         self.fail_on: str | None = None
 
-    def copy(self, source, target):
+    def copy(self, _client, source, target):
         if self.fail_on and self.fail_on in source:
             raise RuntimeError("boom")
         assert source in self.objects, source
         self.objects.add(target)
         self.copies.append((source, target))
 
-    def list_keys(self, prefix):
+    def list_keys(self, _client, prefix):
         return sorted(k for k in self.objects if k.startswith(prefix))
 
 
@@ -97,7 +97,7 @@ def test_short_moves_to_one_protected_asset_and_blur_goes_public_elsewhere(engin
     """제보된 모양: 축소본·흐린 사본이 shorts/, 영상이 gallery/ 의 같은 해시 폴더."""
     media_id = _media(engine, bucket, {"original": VIDEO, "thumb": THUMB, "thumb_blur": BLUR})
 
-    stats = job.run(engine)
+    stats = job.run(engine, s3_client=None)
 
     files = _files(engine, media_id)
     video, thumb, blur = files["original"][0], files["thumb"][0], files["thumb_blur"][0]
@@ -118,10 +118,10 @@ def test_short_moves_to_one_protected_asset_and_blur_goes_public_elsewhere(engin
 
 def test_second_run_does_nothing(engine, bucket):
     _media(engine, bucket, {"original": VIDEO, "thumb": THUMB})
-    job.run(engine)
+    job.run(engine, s3_client=None)
     copies = list(bucket.copies)
 
-    stats = job.run(engine)
+    stats = job.run(engine, s3_client=None)
 
     assert stats == {"media": 0, "files": 0, "split": 0, "failed": 0, "left": 0}
     assert bucket.copies == copies
@@ -130,13 +130,13 @@ def test_second_run_does_nothing(engine, bucket):
 def test_resumes_with_the_same_keys_after_a_failed_copy(engine, bucket):
     media_id = _media(engine, bucket, {"original": VIDEO, "thumb": THUMB})
     bucket.fail_on = "thumb.jpg"
-    assert job.run(engine)["failed"] == 1
+    assert job.run(engine, s3_client=None)["failed"] == 1
     # 원본은 복사됐지만 DB 는 아직 옛 키다 — 변형을 한꺼번에 바꾼다.
     assert _files(engine, media_id)["original"][0] == VIDEO
     first_target = bucket.copies[0][1]
 
     bucket.fail_on = None
-    assert job.run(engine)["failed"] == 0
+    assert job.run(engine, s3_client=None)["failed"] == 0
 
     files = _files(engine, media_id)
     assert files["original"][0] == first_target
@@ -159,7 +159,7 @@ def test_profile_only_media_goes_public_and_everything_else_protected(engine, bu
             [{"character_id": 6, "media_id": stage, "usage_type": ProfileUsage.EXPLORE_VIDEO, "content_order": 0}],
         )
 
-    job.run(engine)
+    job.run(engine, s3_client=None)
 
     public_key, public_ref = _files(engine, profile)["original"]
     assert keys.asset_of(public_key).access == keys.PUBLIC
@@ -181,7 +181,7 @@ def test_profile_photo_sharing_a_media_is_split_into_its_own_public_media(engine
         )
         conn.execute(sa.insert(Shorts), [{"character_id": 6, "media_id": shared}])
 
-    stats = job.run(engine)
+    stats = job.run(engine, s3_client=None)
     assert stats["split"] == 1 and stats["failed"] == 0
 
     with engine.connect() as conn:
@@ -196,7 +196,7 @@ def test_profile_photo_sharing_a_media_is_split_into_its_own_public_media(engine
     assert keys.asset_of(_files(engine, shared)["original"][0]).access == keys.PROTECTED
 
     # 다시 돌려도 또 떼어 내지 않는다.
-    assert job.run(engine) == {"media": 0, "files": 0, "split": 0, "failed": 0, "left": 0}
+    assert job.run(engine, s3_client=None) == {"media": 0, "files": 0, "split": 0, "failed": 0, "left": 0}
 
 
 def test_lipsync_folder_moves_whole(engine, bucket):
@@ -211,7 +211,7 @@ def test_lipsync_folder_moves_whole(engine, bucket):
         }
     )
 
-    job.run(engine)
+    job.run(engine, s3_client=None)
 
     new_manifest = _files(engine, media_id)["lipsync_manifest"][0]
     folder = new_manifest.rsplit("/", 1)[0]
@@ -228,10 +228,10 @@ def test_stops_when_the_time_budget_is_spent_and_the_next_run_continues(engine, 
     ]
     ticks = iter([0, 0, 100, 100, 100])
 
-    stats = job.run(engine, max_seconds=50, clock=lambda: next(ticks))
+    stats = job.run(engine, s3_client=None, max_seconds=50, clock=lambda: next(ticks))
 
     assert stats["media"] == 1 and stats["left"] == 2 and stats["failed"] == 0
-    assert job.run(engine)["media"] == 2
+    assert job.run(engine, s3_client=None)["media"] == 2
     assert all(keys.is_canonical(_files(engine, i)["original"][0]) for i in ids)
 
 
@@ -241,7 +241,7 @@ def test_seeded_rows_get_their_source_ref_filled(engine, bucket):
     with engine.begin() as conn:
         conn.execute(sa.update(FileStore).values(source_ref=None))
 
-    job.run(engine, limit=0)
+    job.run(engine, s3_client=None, limit=0)
 
     assert _files(engine, media_id)["original"] == (VIDEO, VIDEO)
 
@@ -249,7 +249,7 @@ def test_seeded_rows_get_their_source_ref_filled(engine, bucket):
 def test_dry_run_changes_nothing(engine, bucket):
     media_id = _media(engine, bucket, {"original": VIDEO})
 
-    job.run(engine, dry_run=True)
+    job.run(engine, s3_client=None, dry_run=True)
 
     assert _files(engine, media_id)["original"][0] == VIDEO
     assert bucket.copies == []

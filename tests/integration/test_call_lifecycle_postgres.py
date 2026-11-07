@@ -27,6 +27,7 @@ from app.services.conversation import finalization_lifecycle as lifecycle
 from tests.integration.test_call_finalization_postgres import pg_factory as _pg_factory
 from tests.services.test_call_finalization import seed
 from tests.test_call_lifecycle_commands import completion_for, prepared
+from tests.chat_clients import make_chat
 
 pytestmark = pytest.mark.asyncio
 pg_factory = _pg_factory
@@ -218,14 +219,14 @@ async def test_committed_completion_reclaims_expired_ack_without_reapplying_effe
     acknowledgements = []
     expired_ack_seen = asyncio.Event()
 
-    async def claim_completions(*, limit):
+    async def claim_completions(chat, *, limit):
         nonlocal claims
         assert limit == 20
         await expired_ack_seen.wait()
         claims += 1
         return (reclaimed,) if claims == 1 else ()
 
-    async def acknowledge_references(references):
+    async def acknowledge_references(chat, references):
         nonlocal ack_sent
         acknowledgements.append(tuple(references))
         reference = references[0]
@@ -238,8 +239,8 @@ async def test_committed_completion_reclaims_expired_ack_without_reapplying_effe
 
     original_flush = lifecycle.flush_acknowledgements
 
-    async def flush_acknowledgements(session_factory):
-        await original_flush(session_factory)
+    async def flush_acknowledgements(chat, session_factory):
+        await original_flush(chat, session_factory)
         if ack_sent:
             ack_committed.set()
 
@@ -247,9 +248,9 @@ async def test_committed_completion_reclaims_expired_ack_without_reapplying_effe
     monkeypatch.setattr(transport, "acknowledge_references", acknowledge_references)
     monkeypatch.setattr(lifecycle, "flush_acknowledgements", flush_acknowledgements)
     consumer = asyncio.create_task(
-        lifecycle.consume_completions(pg_factory, poll_seconds=0.01)
+        lifecycle.consume_completions(make_chat(), pg_factory, poll_seconds=0.01)
     )
-    ack_consumer = asyncio.create_task(lifecycle.consume_completion_acks(pg_factory, poll_seconds=0.01))
+    ack_consumer = asyncio.create_task(lifecycle.consume_completion_acks(make_chat(), pg_factory, poll_seconds=0.01))
     try:
         await asyncio.wait_for(ack_committed.wait(), 10)
     finally:
@@ -332,7 +333,7 @@ async def test_settled_completion_waits_for_local_generation_terminal_then_appli
 
     releases = []
 
-    async def release_references(references):
+    async def release_references(chat, references):
         releases.append(tuple(references))
         async with pg_factory() as db:
             row = await db.get(ChatRunFinalization, identity.run_id)
@@ -349,7 +350,7 @@ async def test_settled_completion_waits_for_local_generation_terminal_then_appli
 
     monkeypatch.setattr(worker, "_completed_turns_available", reconciled)
     monkeypatch.setattr(transport, "release_references", release_references)
-    assert not await lifecycle._process_completion(pg_factory, event)
+    assert not await lifecycle._process_completion(make_chat(), pg_factory, event)
     assert releases == []
     async with pg_factory() as db:
         row = await db.get(ChatRunFinalization, identity.run_id)
@@ -395,7 +396,7 @@ async def test_settled_completion_waits_for_local_generation_terminal_then_appli
         pending = await lifecycle.pending_completions(db, now=datetime.now(timezone.utc))
     assert pending == (event,)
     reclaimed = pending[0]  # Resume saved proof; no remote reclaim is necessary.
-    assert await lifecycle._process_completion(pg_factory, reclaimed, received=True)
+    assert await lifecycle._process_completion(make_chat(), pg_factory, reclaimed, received=True)
     assert releases == []
 
     async with pg_factory() as db:

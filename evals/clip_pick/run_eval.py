@@ -338,6 +338,8 @@ class TracingClient:
 
 
 _orig_apply_rules = clip_picker._apply_rules
+#: 평가할 모델 클라이언트. main_async 가 정한다(운영은 진입점이 주입한다).
+_EVAL_CLIENT = None
 
 
 def _tracing_apply_rules(ranked, *, recent=(), banned=()):
@@ -354,7 +356,7 @@ async def run_case(case: dict, pool: list[dict], sem: asyncio.Semaphore) -> dict
         # 무작위 폴백도 케이스마다 같은 값이 나오게 고정한다.
         rng = random.Random(case["id"])
         chosen = await clip_picker.pick_clip(
-            pool, role="followup", context=ctx, rng=rng, allow_none=True,
+            pool, client=_EVAL_CLIENT, role="followup", context=ctx, rng=rng, allow_none=True,
             recent=(), banned=(),
         )
         final = (chosen or {}).get("clip_key") or "none"
@@ -598,18 +600,20 @@ async def main_async(args) -> None:
                                 timeout_seconds=args.timeout, min_prob=args.min_prob)
     else:
         # 운영과 같은 클라이언트 클래스(재시도 0, reasoning_effort 처리 동일).
+        from openai import AsyncOpenAI
+
         inner = AsyncOpenAICompatibleLLMClient(
-            api_key=api_key,
+            sdk=AsyncOpenAI(
+                api_key=api_key, base_url=base_url, timeout=args.timeout, max_retries=0
+            ),
             model=args.model,
-            base_url=base_url,
-            timeout_seconds=args.timeout,
-            max_retries=0,
             reasoning_effort=args.reasoning_effort,
             error_label=f"{args.provider} clip eval",
         )
     client = TracingClient(inner)
     # 모델 클라이언트와 설정만 갈아 끼운다. 프롬프트·파싱·규칙은 운영 코드 그대로.
-    clip_picker._client = lambda: client
+    global _EVAL_CLIENT
+    _EVAL_CLIENT = client
     clip_picker.get_settings = lambda: SimpleNamespace(
         clip_pick_judgment=False, clip_pick_timeout_seconds=args.timeout
     )

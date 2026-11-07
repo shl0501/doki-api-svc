@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from app.api.deps import get_clients
+from app.clients import ExternalClients
+from app.services.character.chat_svc_http import ChatSvcClients
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.routing import APIRoute
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -41,6 +44,7 @@ _PATH = "/conversations/{character_ref}/turns/{turn_id}/reply-suggestions"
 
 
 async def _handle(
+    chat: ChatSvcClients,
     request: Request, character_ref: str, turn_id: str, member_id: int, db: AsyncSession
 ):
     global _active
@@ -59,6 +63,7 @@ async def _handle(
         from app.services.conversation.reply_suggestions import suggestions_for_turn
 
         status_code, payload = await suggestions_for_turn(
+            chat,
             db,
             member_id=member_id,
             character_ref=character_ref,
@@ -94,8 +99,9 @@ async def request_suggestions(
     turn_id: str,
     member_id: int = Depends(get_stream_member_id),
     db: AsyncSession = Depends(get_db),
+    clients: ExternalClients = Depends(get_clients),
 ):
-    return await _handle(request, character_ref, turn_id, member_id, db)
+    return await _handle(clients.chat, request, character_ref, turn_id, member_id, db)
 
 
 @router.get(_PATH, response_model=ReplySuggestionsResponse)
@@ -105,5 +111,6 @@ async def get_suggestions(
     turn_id: str,
     member_id: int = Depends(get_stream_member_id),
     db: AsyncSession = Depends(get_db),
+    clients: ExternalClients = Depends(get_clients),
 ):
-    return await _handle(request, character_ref, turn_id, member_id, db)
+    return await _handle(clients.chat, request, character_ref, turn_id, member_id, db)

@@ -55,9 +55,8 @@ def voice_svc(monkeypatch):
         return state["response"]
 
     client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    monkeypatch.setattr(
-        app.state, "voice_delivery_client", VoiceDeliveryClient(client, settings), raising=False
-    )
+    # `client` fixture 가 진입점처럼 넣은 묶음의 voice 자리를 가짜로 바꾼다.
+    monkeypatch.setattr(app.state.clients, "voice", VoiceDeliveryClient(client, settings))
     return seen, state
 
 
@@ -97,6 +96,5 @@ async def test_voice_service_failure_is_503(client, voice_svc):
 async def test_unconfigured_voice_service_is_503(client, monkeypatch):
     settings = get_settings()
     monkeypatch.setattr(settings, "voice_service_url", "", raising=False)
-    monkeypatch.setattr(app.state, "voice_delivery_client", None, raising=False)
     response = await client.get("/api/v1/admin/voices", headers=ADMIN)
     assert response.status_code == 503

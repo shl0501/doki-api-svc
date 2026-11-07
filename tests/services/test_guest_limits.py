@@ -14,6 +14,7 @@ from app.services.character import chat_svc
 from app.services.conversation.service import start_call, start_or_resume_call
 from app.services.member import guest_limits
 from tests.app_settings_seed import TEST_VALUES, set_app_setting
+from tests.chat_clients import make_chat
 
 #: 스위트가 넣는 `guest.call_limit` 행의 값.
 GUEST_CALL_LIMIT = int(TEST_VALUES["guest.call_limit"])
@@ -33,13 +34,13 @@ async def test_guest_is_blocked_after_three_calls(db):
     await _seed(db, status="guest")
 
     for _ in range(GUEST_CALL_LIMIT):
-        call = await start_call(db, member_id=1, character_id=1)
+        call = await start_call(make_chat(), db, member_id=1, character_id=1)
         await db.flush()
         call.status = "ended"
         await db.flush()
 
     with pytest.raises(DomainError) as exc:
-        await start_call(db, member_id=1, character_id=1)
+        await start_call(make_chat(), db, member_id=1, character_id=1)
 
     assert exc.value.status_code == 403
     # 앱이 무엇 때문에 막혔는지 알아야 가입 화면을 띄운다.
@@ -53,7 +54,7 @@ async def test_member_is_not_limited(db):
     await _seed(db, status="active")
 
     for _ in range(GUEST_CALL_LIMIT + 2):
-        call = await start_call(db, member_id=1, character_id=1)
+        call = await start_call(make_chat(), db, member_id=1, character_id=1)
         await db.flush()
         call.status = "ended"
         await db.flush()
@@ -71,17 +72,17 @@ async def test_anonymous_counts_as_guest(db):
 async def test_guest_can_resume_last_allowed_call(db):
     await _seed(db, status="guest")
     for _ in range(GUEST_CALL_LIMIT - 1):
-        previous = await start_call(db, member_id=1, character_id=1)
+        previous = await start_call(make_chat(), db, member_id=1, character_id=1)
         previous.status = "ended"
         await db.flush()
-    last = await start_call(db, member_id=1, character_id=1)
-    resumed = await start_or_resume_call(db, member_id=1, character_id=1)
+    last = await start_call(make_chat(), db, member_id=1, character_id=1)
+    resumed = await start_or_resume_call(make_chat(), db, member_id=1, character_id=1)
     assert resumed.call.id == last.id
     assert await guest_limits.calls_used(db, 1) == 3
     last.status = "ended"
     await db.flush()
     with pytest.raises(DomainError) as exc:
-        await start_call(db, member_id=1, character_id=1)
+        await start_call(make_chat(), db, member_id=1, character_id=1)
     assert exc.value.detail["code"] == "GUEST_CALL_LIMIT_REACHED"
 
 
@@ -99,21 +100,21 @@ async def test_reentering_after_talking_resumes_the_same_call(db, monkeypatch):
     from app.services.conversation.finalization_types import RunIdentity
 
     await _seed(db, status="active")
-    first = await start_call(db, member_id=1, character_id=1)
+    first = await start_call(make_chat(), db, member_id=1, character_id=1)
     await db.flush()
     identity = RunIdentity("run-A", 1, 1, uuid.uuid4())
     await finalization.create_call_intent(db, call_id=first.id)
     await finalization.bind_call_run(db, call_id=first.id, identity=identity)
     await db.commit()
 
-    async def read(member_id, run_id):
+    async def read(chat, member_id, run_id):
         assert (member_id, run_id) == (1, "run-A")
         return chat_svc.liveness_of(
             {"chapter": {"status": "ACTIVE", "turnLimit": 10}, "turn": {"used": 3, "remaining": 7}}
         )
 
     monkeypatch.setattr(chat_svc, "run_liveness", read)
-    second = await start_or_resume_call(db, member_id=1, character_id=1)
+    second = await start_or_resume_call(make_chat(), db, member_id=1, character_id=1)
     assert second.call.id == first.id
     assert second.resumed is True
     assert second.call.status == "active"
@@ -124,10 +125,10 @@ async def test_reentering_after_talking_resumes_the_same_call(db, monkeypatch):
 async def test_duplicate_request_before_talking_reuses_the_call(db):
     """아직 아무 말도 안 했으면 재시도로 본다 — 판을 둘 만들지 않는다."""
     await _seed(db, status="active")
-    first = await start_call(db, member_id=1, character_id=1)
+    first = await start_call(make_chat(), db, member_id=1, character_id=1)
     await db.flush()
 
-    second = await start_or_resume_call(db, member_id=1, character_id=1)
+    second = await start_or_resume_call(make_chat(), db, member_id=1, character_id=1)
     assert second.call.id == first.id
     # run 이 아직 안 묶였으면 이어하기가 아니라 같은 화면의 재시도다.
     assert second.resumed is False
@@ -139,13 +140,13 @@ async def test_guest_limit_follows_the_database_row(db):
     await _seed(db, status="guest")
     await set_app_setting(db, "guest.call_limit", "1")
 
-    call = await start_call(db, member_id=1, character_id=1)
+    call = await start_call(make_chat(), db, member_id=1, character_id=1)
     await db.flush()
     call.status = "ended"
     await db.flush()
 
     with pytest.raises(DomainError) as exc:
-        await start_call(db, member_id=1, character_id=1)
+        await start_call(make_chat(), db, member_id=1, character_id=1)
 
     assert exc.value.detail["code"] == "GUEST_CALL_LIMIT_REACHED"
     assert exc.value.detail["limit"] == 1

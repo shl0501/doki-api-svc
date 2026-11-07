@@ -27,6 +27,7 @@ from tests.services.test_call_finalization import NOW, seed
 from tests.services.test_call_session import unbound
 from tests.test_conversation_stream_api import _request, _stream_app
 from tests.test_opening_stream import _OpeningUpstream, _stub_opening_result
+from tests.chat_clients import make_chat, same_chat
 
 pytestmark = pytest.mark.asyncio
 
@@ -38,7 +39,7 @@ def remote_identity(monkeypatch):
 
 def observer_worker(monkeypatch, factory):
     # Exercise the real admission counter without starting an unrelated runner.
-    worker = w.FinalizationWorker(factory)
+    worker = w.FinalizationWorker(factory, make_chat())
     monkeypatch.setattr(w, "_worker_for", lambda _: worker)
     return worker
 
@@ -116,9 +117,9 @@ async def test_opening_request_admits_past_an_existing_observer_and_preserves_se
         session_factory=db_session_factory, member_id=identity.member_id,
     )
     monkeypatch.setattr("app.db.session.AsyncSessionLocal", db_session_factory)
-    monkeypatch.setattr(chat_svc, "_rest", lambda: SimpleNamespace(configured=True))
+    app.state.clients.chat = same_chat(SimpleNamespace(configured=True))
 
-    async def unknown_liveness(member_id, run_id):
+    async def unknown_liveness(chat, member_id, run_id):
         return chat_svc.RunLiveness("unknown")
 
     # 오프닝 재생 차단(OPENING_ALREADY_PLAYED)은 run 스냅샷을 한 번 읽는다. 이 테스트는

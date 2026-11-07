@@ -21,14 +21,14 @@ import json
 import sys
 import urllib.request
 
+from app.clients import build_s3_client
 from app.config import get_settings
 from app.services.storage import s3
 
 LEGACY_ROOT = "characters/"
 
 
-def _list_legacy_manifests() -> list[str]:
-    client = s3._client()  # noqa: SLF001 — 운영 스크립트라 내부 클라이언트를 그대로 쓴다
+def _list_legacy_manifests(client) -> list[str]:
     bucket = get_settings().aws_s3_bucket
     keys: list[str] = []
     token: str | None = None
@@ -71,12 +71,14 @@ def _rewrite(manifest: dict) -> tuple[dict, list[str]]:
 
 
 def main(apply: bool) -> int:
-    keys = _list_legacy_manifests()
+    # 진입점이 외부 클라이언트를 만든다(ADR-0035 X3).
+    s3_client = build_s3_client(get_settings())
+    keys = _list_legacy_manifests(s3_client)
     print(f"옛 접두사의 매니페스트 {len(keys)}개 발견\n")
     uploaded = skipped = 0
     for key in keys:
         new_key = _prefixed(key)
-        if s3.exists(new_key):
+        if s3.exists(s3_client, new_key):
             skipped += 1
             print(f"  = 이미 있음  {new_key}")
             continue
@@ -86,7 +88,7 @@ def main(apply: bool) -> int:
         print(f"  + {new_key}  ({len(changed)}개 필드: {', '.join(changed[:3])}{' …' if len(changed) > 3 else ''})")
         if apply:
             body = json.dumps(rewritten, ensure_ascii=False, indent=2).encode("utf-8")
-            s3.put_bytes(key=new_key, content=body, content_type="application/json")
+            s3.put_bytes(s3_client, key=new_key, content=body, content_type="application/json")
         uploaded += 1
     print(f"\n업로드 {uploaded} · 이미 있음 {skipped}")
     if not apply:

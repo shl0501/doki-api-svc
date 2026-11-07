@@ -25,6 +25,7 @@ from app.services.conversation import finalization as f
 from app.services.conversation import finalization_lifecycle as lifecycle
 from app.services.character.chat_svc_lifecycle import Completion
 from tests.services.test_call_finalization import NOW, seed
+from tests.chat_clients import make_chat
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.independent_transactions]
 
@@ -381,13 +382,13 @@ async def test_consumer_reclaims_expired_ack_without_reapplying_business_effects
     new_ack_sent = False
     acknowledged = asyncio.Event()
 
-    async def claim_completions(*, limit):
+    async def claim_completions(chat, *, limit):
         nonlocal claims
         assert limit == 20
         claims += 1
         return (reclaimed,) if claims == 1 else ()
 
-    async def acknowledge_references(references):
+    async def acknowledge_references(chat, references):
         nonlocal new_ack_sent
         assert len(references) == 1
         reference = references[0]
@@ -399,8 +400,8 @@ async def test_consumer_reclaims_expired_ack_without_reapplying_business_effects
 
     original_flush = lifecycle.flush_acknowledgements
 
-    async def flush_acknowledgements(session_factory):
-        await original_flush(session_factory)
+    async def flush_acknowledgements(chat, session_factory):
+        await original_flush(chat, session_factory)
         if new_ack_sent:
             acknowledged.set()  # The successful ACK is now committed locally too.
 
@@ -408,10 +409,10 @@ async def test_consumer_reclaims_expired_ack_without_reapplying_business_effects
     monkeypatch.setattr(transport, "acknowledge_references", acknowledge_references)
     monkeypatch.setattr(lifecycle, "flush_acknowledgements", flush_acknowledgements)
     consumer = asyncio.create_task(
-        lifecycle.consume_completions(db_session_factory, poll_seconds=0.01)
+        lifecycle.consume_completions(make_chat(), db_session_factory, poll_seconds=0.01)
     )
     ack_consumer = asyncio.create_task(
-        lifecycle.consume_completion_acks(db_session_factory, poll_seconds=0.01)
+        lifecycle.consume_completion_acks(make_chat(), db_session_factory, poll_seconds=0.01)
     )
     try:
         # ACK 순서를 검증하며 소요 시간은 계약이 아니다. 느린 CI PostgreSQL 러너에서
@@ -443,21 +444,21 @@ async def test_completion_consumer_metrics_measure_success_after_capacity_releas
     ack_committed = asyncio.Event()
     ack_sent = False
 
-    async def claim_completions(*, limit):
+    async def claim_completions(chat, *, limit):
         nonlocal claims
         assert limit == 20
         claims += 1
         return (event,) if claims == 1 else ()
 
-    async def acknowledge_references(references):
+    async def acknowledge_references(chat, references):
         nonlocal ack_sent
         ack_sent = True
         return tuple(reference["operationId"] for reference in references)
 
     original_flush = lifecycle.flush_acknowledgements
 
-    async def flush_acknowledgements(session_factory):
-        await original_flush(session_factory)
+    async def flush_acknowledgements(chat, session_factory):
+        await original_flush(chat, session_factory)
         if ack_sent:
             ack_committed.set()
 
@@ -465,10 +466,10 @@ async def test_completion_consumer_metrics_measure_success_after_capacity_releas
     monkeypatch.setattr(transport, "acknowledge_references", acknowledge_references)
     monkeypatch.setattr(lifecycle, "flush_acknowledgements", flush_acknowledgements)
     consumer = asyncio.create_task(
-        lifecycle.consume_completions(db_session_factory, poll_seconds=0.01)
+        lifecycle.consume_completions(make_chat(), db_session_factory, poll_seconds=0.01)
     )
     ack_consumer = asyncio.create_task(
-        lifecycle.consume_completion_acks(db_session_factory, poll_seconds=0.01)
+        lifecycle.consume_completion_acks(make_chat(), db_session_factory, poll_seconds=0.01)
     )
     try:
         await asyncio.wait_for(ack_committed.wait(), 5)
@@ -497,7 +498,7 @@ async def test_completion_consumer_cancellation_releases_capacity_and_records_ow
     event = await completion_for(db, identity, body)
     entered = asyncio.Event()
 
-    async def claim_completions(*, limit):
+    async def claim_completions(chat, *, limit):
         assert limit == 20
         return (event,)
 
@@ -508,7 +509,7 @@ async def test_completion_consumer_cancellation_releases_capacity_and_records_ow
     monkeypatch.setattr(transport, "claim_completions", claim_completions)
     monkeypatch.setattr(lifecycle, "apply_completion", blocked_apply)
     consumer = asyncio.create_task(
-        lifecycle.consume_completions(db_session_factory, poll_seconds=0.01)
+        lifecycle.consume_completions(make_chat(), db_session_factory, poll_seconds=0.01)
     )
     # 이 상한은 이벤트가 언젠가 기록된다는 안전망이다. 느린 CI PostgreSQL 러너에서
     # 세션 준비만으로 0.5초를 넘을 수 있으며, 아래 단언이 취소·용량 해제를 따로 검증한다.
@@ -535,7 +536,7 @@ async def test_completion_consumer_apply_error_releases_capacity_and_records_err
     event = await completion_for(db, identity, body)
     claims = 0
 
-    async def claim_completions(*, limit):
+    async def claim_completions(chat, *, limit):
         nonlocal claims
         assert limit == 20
         claims += 1
@@ -547,7 +548,7 @@ async def test_completion_consumer_apply_error_releases_capacity_and_records_err
     monkeypatch.setattr(transport, "claim_completions", claim_completions)
     monkeypatch.setattr(lifecycle, "apply_completion", failed_apply)
     consumer = asyncio.create_task(
-        lifecycle.consume_completions(db_session_factory, poll_seconds=0.01)
+        lifecycle.consume_completions(make_chat(), db_session_factory, poll_seconds=0.01)
     )
     try:
         # 기간이 아니라 error metric 기록 순서를 검증하는 테스트다. 2026-09-18 CI에서
@@ -583,7 +584,7 @@ async def test_generation_pending_keeps_durable_proof_without_remote_release(
 
     release_started = False
 
-    async def lost_release(references):
+    async def lost_release(chat, references):
         nonlocal release_started
         assert references == (event.acknowledgement(),)
         async with db_session_factory() as fresh:
@@ -598,7 +599,7 @@ async def test_generation_pending_keeps_durable_proof_without_remote_release(
 
     monkeypatch.setattr(worker, "_completed_turns_available", unfinished)
     monkeypatch.setattr(transport, "release_references", lost_release)
-    assert not await lifecycle._process_completion(db_session_factory, event)
+    assert not await lifecycle._process_completion(make_chat(), db_session_factory, event)
     assert not release_started
 
     async with db_session_factory() as db:
@@ -634,7 +635,7 @@ async def test_distinct_completion_consumers_share_fixed_budget_and_release_all_
     active = maximum = 0
     delivered = []
 
-    async def claim_completions(*, limit):
+    async def claim_completions(chat, *, limit):
         assert limit == 20
         if not remaining:
             return ()
@@ -650,7 +651,7 @@ async def test_distinct_completion_consumers_share_fixed_budget_and_release_all_
             for _ in range(min(limit, len(delivered)))
         )
 
-    async def process_completion(_factory, event, *, attempt, received=False, claim=None):
+    async def process_completion(chat, _factory, event, *, attempt, received=False, claim=None):
         nonlocal active, maximum
         attempt.purpose = "end"
         active += 1
@@ -662,7 +663,7 @@ async def test_distinct_completion_consumers_share_fixed_budget_and_release_all_
         finally:
             active -= 1
 
-    async def no_ack(_references):
+    async def no_ack(chat, _references):
         pytest.fail("unknown completions must not be acknowledged")
 
     monkeypatch.setattr(transport, "claim_completions", claim_completions)
@@ -671,7 +672,7 @@ async def test_distinct_completion_consumers_share_fixed_budget_and_release_all_
     monkeypatch.setattr(lifecycle, "_process_completion", process_completion)
     consumers = [
         asyncio.create_task(
-            lifecycle.consume_completions(db_session_factory, poll_seconds=0.01)
+            lifecycle.consume_completions(make_chat(), db_session_factory, poll_seconds=0.01)
         )
         for _ in range(4)
     ]
@@ -730,14 +731,14 @@ async def test_receivers_and_separate_ack_worker_all_run_at_once(
         finally:
             active -= 1
 
-    async def acknowledge_references(references):
+    async def acknowledge_references(chat, references):
         nonlocal ack_requests
         ack_requests += 1
         assert references == (event.acknowledgement(),)
         await hold_transport()
         return (event.operationId,)
 
-    async def claim_completions(*, limit):
+    async def claim_completions(chat, *, limit):
         assert limit == 20
         await hold_transport()
         return ()
@@ -746,8 +747,8 @@ async def test_receivers_and_separate_ack_worker_all_run_at_once(
     monkeypatch.setattr(transport, "claim_completions", claim_completions)
     original_flush = lifecycle.flush_acknowledgements
 
-    async def flush_acknowledgements(session_factory):
-        await original_flush(session_factory)
+    async def flush_acknowledgements(chat, session_factory):
+        await original_flush(chat, session_factory)
         if ack_requests:
             ack_committed.set()
 
@@ -755,6 +756,7 @@ async def test_receivers_and_separate_ack_worker_all_run_at_once(
     consumers = [
         asyncio.create_task(
             lifecycle.consume_completions(
+                make_chat(),
                 db_session_factory,
                 poll_seconds=0.01,
                 flush_acks=index == 0,
@@ -763,6 +765,7 @@ async def test_receivers_and_separate_ack_worker_all_run_at_once(
         for index in range(4)
     ]
     consumers.append(asyncio.create_task(lifecycle.consume_completion_acks(
+        make_chat(),
         db_session_factory, poll_seconds=0.01)))
     try:
         await asyncio.wait_for(all_transport_active.wait(), 1)
@@ -798,20 +801,21 @@ async def test_unknown_completion_event_is_released_from_consumer_memory(
     retained = weakref.ref(holder[0])
     claimed_empty = asyncio.Event()
 
-    async def claim_completions(*, limit):
+    async def claim_completions(chat, *, limit):
         assert limit == 20
         if holder:
             return (holder.pop(),)
         claimed_empty.set()
         return ()
 
-    async def no_ack(_references):
+    async def no_ack(chat, _references):
         pytest.fail("unknown completion must not be acknowledged")
 
     monkeypatch.setattr(transport, "claim_completions", claim_completions)
     monkeypatch.setattr(transport, "acknowledge_references", no_ack)
     consumer = asyncio.create_task(
         lifecycle.consume_completions(
+            make_chat(),
             db_session_factory, poll_seconds=0.01, flush_acks=False
         )
     )
@@ -976,7 +980,7 @@ async def test_pending_durable_command_uses_short_delivery_after_flag_rollback(
     monkeypatch.setattr(get_settings(), "chat_lifecycle_commands_enabled", False)
     sent = []
 
-    async def accept(member_id, run_id, request):
+    async def accept(chat, member_id, run_id, request):
         sent.append((member_id, run_id, request))
         return "WAITING_ASSESSMENT"
 
@@ -985,7 +989,7 @@ async def test_pending_durable_command_uses_short_delivery_after_flag_rollback(
 
     monkeypatch.setattr(transport, "send_command", accept)
     monkeypatch.setattr(chat_svc, "finalize_run", forbidden)
-    assert await worker.process_claim(db_session_factory, retry) == "deferred"
+    assert await worker.process_claim(make_chat(), db_session_factory, retry) == "deferred"
     assert sent == [(identity.member_id, identity.run_id, body)]
     await db.refresh(call)
     assert call.status == "active"
@@ -1002,7 +1006,7 @@ async def test_failed_remote_acceptance_stays_retryable_and_observable(
         return "FAILED"
 
     monkeypatch.setattr(transport, "send_command", failed)
-    assert await lifecycle.dispatch_claim(db_session_factory, claim) == "retry"
+    assert await lifecycle.dispatch_claim(make_chat(), db_session_factory, claim) == "retry"
     row = await db.get(ChatRunFinalization, identity.run_id, populate_existing=True)
     assert row.lifecycle_dispatched_at is None
     assert row.last_error_code == "LIFECYCLE_REMOTE_FAILED"
@@ -1024,7 +1028,7 @@ async def test_a_settled_acceptance_is_applied_through_the_receive_path_at_once(
     identity, call, claim, body = await prepared(db)
     event = await completion_for(db, identity, body)
 
-    async def settled(member_id, run_id, request):
+    async def settled(chat, member_id, run_id, request):
         assert (member_id, run_id, request) == (identity.member_id, identity.run_id, body)
         return transport.CommandAcceptance("SUCCEEDED", event)
 
@@ -1033,7 +1037,7 @@ async def test_a_settled_acceptance_is_applied_through_the_receive_path_at_once(
     # so both run in one transaction; the sweep path keeps its separate session.
     monkeypatch.setattr(get_settings(), "chat_event_driven_recovery_enabled", event_driven)
     with count_commits(db_session_factory) as commits:
-        assert await lifecycle.dispatch_claim(db_session_factory, claim) == "succeeded"
+        assert await lifecycle.dispatch_claim(make_chat(), db_session_factory, claim) == "succeeded"
     # Event-driven: one admission transaction (mark + receive + claim) and one
     # transaction for the closed-reconciliation barrier plus apply. Three before
     # this task on this path; the request read has none, and this event carries
@@ -1076,7 +1080,7 @@ async def test_a_settled_acceptance_applies_the_run_state_kept_from_an_earlier_p
         return transport.CommandAcceptance("SUCCEEDED", event)
 
     monkeypatch.setattr(transport, "send_command", settled)
-    assert await lifecycle.dispatch_claim(db_session_factory, claim) == "succeeded"
+    assert await lifecycle.dispatch_claim(make_chat(), db_session_factory, claim) == "succeeded"
 
     async with db_session_factory() as fresh:
         assert (await f.read_call_state(fresh, call_id=call.id)).completed
@@ -1102,7 +1106,7 @@ async def test_a_settled_acceptance_that_cannot_apply_yet_is_kept_as_durable_pro
 
     monkeypatch.setattr(transport, "send_command", settled)
     monkeypatch.setattr(worker, "_completed_turns_available", unfinished)
-    assert await lifecycle.dispatch_claim(db_session_factory, claim) == "deferred"
+    assert await lifecycle.dispatch_claim(make_chat(), db_session_factory, claim) == "deferred"
 
     async with db_session_factory() as fresh:
         assert not (await f.read_call_state(fresh, call_id=call.id)).completed
@@ -1132,7 +1136,7 @@ async def test_an_end_request_dispatches_its_own_command_and_returns_settled(
     monkeypatch.setattr(get_settings(), "chat_lifecycle_commands_enabled", True)
     monkeypatch.setattr(get_settings(), "chat_event_driven_recovery_enabled", False)
 
-    async def exhausted(member_id, run_id):
+    async def exhausted(chat, member_id, run_id):
         return transport.LifecycleStatus(
             runId=run_id, characterUid=character_uid, chapterUid=identity.stage_uid,
             status="ACTIVE", turnLimit=10, usedTurns=10, remainingTurns=0,
@@ -1140,7 +1144,7 @@ async def test_an_end_request_dispatches_its_own_command_and_returns_settled(
 
     sent = []
 
-    async def settled(member_id, run_id, request):
+    async def settled(chat, member_id, run_id, request):
         sent.append(request["operationId"])
         return transport.CommandAcceptance(
             "SUCCEEDED", await completion_for(db, identity, request)
@@ -1150,7 +1154,7 @@ async def test_an_end_request_dispatches_its_own_command_and_returns_settled(
     monkeypatch.setattr(transport, "send_command", settled)
 
     async with db_session_factory() as request_db:
-        ended = await service.end_call(request_db, member_id=identity.member_id, call_id=call.id)
+        ended = await service.end_call(make_chat(), request_db, member_id=identity.member_id, call_id=call.id)
 
     assert ended.call.status == "ended"
     assert ended.reason_codes == ("GOOD",)

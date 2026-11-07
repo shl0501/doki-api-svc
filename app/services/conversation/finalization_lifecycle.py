@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from app.services.character.chat_svc_http import ChatSvcClients
 import asyncio
 import logging
 import time
@@ -458,14 +459,14 @@ async def mark_acknowledged(db, *, acknowledgement, now):
         await db.flush()
 
 
-async def flush_acknowledgements(session_factory):
+async def flush_acknowledgements(chat: ChatSvcClients, session_factory):
     from app.services.conversation import finalization_worker as worker
 
     async with worker._session(session_factory) as db:
         references = await pending_acknowledgements(db)
     if not references:
         return 0
-    acknowledged = await transport.acknowledge_references(references)
+    acknowledged = await transport.acknowledge_references(chat, references)
     async with worker._session(session_factory) as db:
         for reference in references:
             if reference["operationId"] in acknowledged:
@@ -474,7 +475,7 @@ async def flush_acknowledgements(session_factory):
     return len(acknowledged)
 
 
-async def dispatch_claim(session_factory, claim):
+async def dispatch_claim(chat: ChatSvcClients, session_factory, claim):
     from app.services.conversation import finalization_worker as worker
     from app.services.common import command_stages
 
@@ -497,6 +498,7 @@ async def dispatch_claim(session_factory, claim):
         command_stages.link(operation_id=request["operationId"])
         with command_stages.phase("http_send", command_kind=kind):
             remote = await transport.send_command(
+                chat,
                 claim.identity.member_id, claim.identity.run_id, request
             )
         # A bare state is the 202 shape; a settled 200 also carries the result.
@@ -560,6 +562,7 @@ async def dispatch_claim(session_factory, claim):
         # every fence and the ACK lane are unchanged; only the wait for a
         # consumer and a poll to meet is gone.
         progress = await _process_completion(
+            chat,
             session_factory, completion, received=True, claim=local
         )
         return (
@@ -574,12 +577,12 @@ async def dispatch_claim(session_factory, claim):
         return await worker._retry(session_factory, claim, "LIFECYCLE_SEND_FAILED")
 
 
-async def process_if_enabled(session_factory, claim):
+async def process_if_enabled(chat: ChatSvcClients, session_factory, claim):
     """Return None only when the compatibility execution path owns this claim."""
     from app.services.conversation import finalization_worker as worker
 
     if claim.lifecycle_operation_id is not None:
-        return await dispatch_claim(session_factory, claim)
+        return await dispatch_claim(chat, session_factory, claim)
     if not get_settings().chat_lifecycle_commands_enabled:
         return None
     async with worker._session(session_factory) as db:
@@ -589,12 +592,12 @@ async def process_if_enabled(session_factory, claim):
     try:
         if get_settings().chat_event_driven_recovery_enabled:
             from app.services.character.chat_svc_control import read_control
-            status = await read_control(claim.identity.member_id, claim.identity.run_id,
+            status = await read_control(chat, claim.identity.member_id, claim.identity.run_id,
                 character_uid=character_uid, chapter_uid=claim.identity.stage_uid)
         else:
-            status = await transport.read_status(claim.identity.member_id, claim.identity.run_id)
+            status = await transport.read_status(chat, claim.identity.member_id, claim.identity.run_id)
     except transport.LifecycleTransportError:
-        return await worker._run_unavailable(session_factory, claim)
+        return await worker._run_unavailable(chat, session_factory, claim)
     if (
         str(status.chapterUid) != str(claim.identity.stage_uid)
         or str(status.characterUid) != str(character_uid)
@@ -609,7 +612,7 @@ async def process_if_enabled(session_factory, claim):
         and not closed
     ):
         if not get_settings().chat_event_driven_recovery_enabled:
-            sweep = await worker._completed_turns_available(session_factory, claim)
+            sweep = await worker._completed_turns_available(chat, session_factory, claim)
             if sweep.unfinished:
                 return await worker._retry(
                     session_factory, claim, "GENERATION_PENDING", next_due=sweep.next_due
@@ -634,10 +637,10 @@ async def process_if_enabled(session_factory, claim):
         await db.commit()
     if request is None:
         return AttemptOutcome.LEASE_LOST
-    return await dispatch_claim(session_factory, claim)
+    return await dispatch_claim(chat, session_factory, claim)
 
 
-async def _process_completion(session_factory, event, *, attempt=None, received=False, claim=None):
+async def _process_completion(chat: ChatSvcClients, session_factory, event, *, attempt=None, received=False, claim=None):
     from app.services.conversation import finalization_worker as worker
 
     from app.services.conversation import completion_diagnostics as diagnostics
@@ -725,6 +728,7 @@ async def _process_completion(session_factory, event, *, attempt=None, received=
                     attempt.reason = "completion_lease_lost"
                 return CompletionProgress.NO_WORK
             sweep = await phase_metrics.observe('readiness', worker._completed_turns_available(
+                chat,
                 session_factory, claim, confirmed_closed=True
             ))
             if sweep.unfinished:
@@ -785,7 +789,7 @@ async def _process_completion(session_factory, event, *, attempt=None, received=
         diagnostics.finish_trace(trace_token)
 
 
-async def consume_completion_acks(session_factory, *, poll_seconds):
+async def consume_completion_acks(chat: ChatSvcClients, session_factory, *, poll_seconds):
     """One fixed ACK loop, independent of result receipt and application."""
     adopt_role("background")
     from app.services.conversation import finalization_worker as worker
@@ -798,7 +802,7 @@ async def consume_completion_acks(session_factory, *, poll_seconds):
                 # stages still take the background DB permit.
                 async with asyncio.timeout(timing.LOOP_PASS_TIMEOUT_SECONDS):
                     with phase_metrics.phase('ack_batch') as batch:
-                        acknowledged = await flush_acknowledgements(session_factory)
+                        acknowledged = await flush_acknowledgements(chat, session_factory)
                         batch.count = acknowledged or 0
         except asyncio.CancelledError:
             raise
@@ -809,7 +813,7 @@ async def consume_completion_acks(session_factory, *, poll_seconds):
             await asyncio.sleep(0 if acknowledged else poll_seconds)
 
 
-async def consume_completions(session_factory, *, poll_seconds, flush_acks=False):
+async def consume_completions(chat: ChatSvcClients, session_factory, *, poll_seconds, flush_acks=False):
     """Drain durable local proof before claiming another finite remote batch.
 
     The deprecated flush_acks argument is accepted for caller compatibility;
@@ -859,7 +863,7 @@ async def consume_completions(session_factory, *, poll_seconds, flush_acks=False
                         claim_started = time.monotonic()
                         with command_stages.phase('completion_receive'):
                             events = await phase_metrics.observe('remote_claim',
-                                transport.claim_completions(limit=timing.LOOP_BATCH_LIMIT), result_count=True)
+                                transport.claim_completions(chat, limit=timing.LOOP_BATCH_LIMIT), result_count=True)
                         claim_ms = (time.monotonic() - claim_started) * 1000
                         # Store the entire received batch before executing any
                         # business work. Cancellation cannot discard later proof.
@@ -886,6 +890,7 @@ async def consume_completions(session_factory, *, poll_seconds, flush_acks=False
                             async with asyncio.timeout(timing.LOOP_PASS_TIMEOUT_SECONDS):
                                 with command_stages.phase('settlement_commit'):
                                     progress = await _process_completion(
+                                        chat,
                                         session_factory, item.event, attempt=attempt,
                                         received=True, claim=item.claim,
                                     )

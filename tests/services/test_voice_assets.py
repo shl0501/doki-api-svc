@@ -238,9 +238,10 @@ async def test_lookup_sorts_sentence_mode_parts_by_seq():
 
 
 def test_unconfigured_client_reports_not_configured():
-    assert VoiceDeliveryClient(None, _settings(voice_service_url="")).configured is False
+    client = httpx.AsyncClient(transport=httpx.MockTransport(lambda request: _deliveries()))
+    assert VoiceDeliveryClient(client, _settings(voice_service_url="")).configured is False
     assert (
-        VoiceDeliveryClient(None, _settings(voice_service_token=" ")).configured is False
+        VoiceDeliveryClient(client, _settings(voice_service_token=" ")).configured is False
     )
 
 
@@ -260,10 +261,12 @@ async def test_lookup_raises_on_timeout():
         await asyncio.sleep(1)
         return _deliveries()
 
-    async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
-        settings = _settings(voice_asset_timeout_seconds=0.01)
+    # 시한은 진입점이 클라이언트를 만들 때 싣는다(ADR-0035 X3).
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(handle), timeout=0.01
+    ) as client:
         with pytest.raises(VoiceUnavailable):
-            await VoiceDeliveryClient(client, settings).lookup(
+            await VoiceDeliveryClient(client, _settings()).lookup(
                 run_id=RUN_ID, turn_ref=TURN_REF
             )
 

@@ -1,7 +1,6 @@
 import logging
 from contextlib import asynccontextmanager
 
-import httpx
 from fastapi import FastAPI, Request, status
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
@@ -11,6 +10,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.api.router import api_router
 from app.api.routes.conversation_stream import stream_message, stream_opening
+from app.clients import open_clients
 from app.config import get_settings
 from app.db.session import engine, AsyncSessionLocal
 from app.services.conversation.finalization_worker import FinalizationWorker
@@ -22,8 +22,6 @@ from app.services.observability.gauges import GaugeEmitter
 from app.middleware.security_headers import SecurityHeadersMiddleware
 from app.services.client_platform import ClientPlatformMiddleware
 from app.services.viewer_region import ViewerRegionMiddleware
-from app.services.character import chat_svc
-from app.services.character.chat_svc_http import ChatSvcRest
 from app.services.chat_stream.capacity import StreamCapacity
 from app.services.chat_stream.relay_observer import RelayLimits
 from app.services.common.capacity import CapacityBudgets, install_budgets
@@ -31,14 +29,9 @@ from app.services.common import admission_phases
 from app.services.common import command_stages
 from app.services.common import db_work_budget
 from app.services.common.fleet_startup import validate_startup_fleet
-from app.services.conversation_voice.voice_assets import VoiceDeliveryClient
-from app.services.payment.email import build_payment_email_sender
-from app.services.payment.paypal import PayPalClient
-from app.services.payment.portone.client import PortOneClient
 from app.services.member.retention import RetentionPurgeWorker
 from app.services.payment.worker import PaymentWorker
 from app.services.payment.iap.subscription_reconcile import SubscriptionReconcileWorker
-from app.services.chat_stream.upstream import ChatSvcUpstream
 
 
 logger = logging.getLogger(__name__)
@@ -92,93 +85,48 @@ async def lifespan(app: FastAPI):
         db_work_budget.DbWorkBudget(background=db_work_budget.background_limit(settings))
     )
 
-    # chat-svc REST(journey 조회·run 열기·정산·턴). SSE 풀과 분리한다 — SSE 풀은
-    # `validate_security_settings` 가 스트림+복구 수만큼 커넥션을 보장하는 전용
-    # 풀이고, 기본 타임아웃도 read=None 이라 REST 에 그대로 쓰면 위험하다.
-    # 짧은 REST·원본 조회·정산 예약분의 합은 이 풀의 크기 이하다.
-    rest_client = None
-    client = None
+    # 외부 클라이언트는 여기서 한 번 만들어 라우트(`get_clients`)와 워커에 넘긴다(ADR-0035 X3).
+    # 대화 스트림을 받지 않는 역할(control)은 SSE 풀을 열지 않는다.
+    clients_scope = open_clients(settings, chat_stream=role != "control")
+    clients = await clients_scope.__aenter__()
+    app.state.clients = clients
     worker = None
-    # 포트원. 호출 한 번이 길어야 30초라 chat-svc 풀과 타임아웃 성격이 전혀 다르고,
-    # 결제가 느릴 때 대화용 커넥션을 잡아먹으면 안 되므로 풀을 따로 둔다.
-    portone_client: httpx.AsyncClient | None = None
     payment_worker: PaymentWorker | None = None
-    if settings.portone_enabled:
-        portone_client = httpx.AsyncClient(
-            timeout=settings.portone_timeout_seconds,
-            limits=httpx.Limits(
-                max_connections=settings.portone_http_max_connections,
-                max_keepalive_connections=settings.portone_http_max_keepalive_connections,
-            ),
-        )
-    app.state.portone_http = portone_client
-    if settings.commerce_ready and settings.payment_worker_enabled:
-        payment_worker = PaymentWorker(
-            AsyncSessionLocal,
-            PortOneClient(settings, portone_client),
-            settings,
-            build_payment_email_sender(settings),
-            paypal=PayPalClient(settings, portone_client),
-        )
-        payment_worker.start()
-    app.state.payment_worker = payment_worker
     subscription_worker = None
-    # 결제된 구독의 갱신·환불 누락 복구라 판매 입구 스위치를 보지 않는다.
-    if role != "http":
-        from app.api.routes.payments_iap import get_google_play_client
-        subscription_worker = SubscriptionReconcileWorker(AsyncSessionLocal, get_google_play_client)
-        subscription_worker.start()
-    app.state.subscription_worker = subscription_worker
-    # 거래 기록 파기는 하루 한 번이면 된다. 요청만 받는 프로세스에서는 돌리지 않는다.
-    purge_worker = RetentionPurgeWorker(AsyncSessionLocal) if role != "http" else None
-    if purge_worker is not None:
-        purge_worker.start()
+    purge_worker = None
     gauges: GaugeEmitter | None = None
     try:
+        if settings.commerce_ready and settings.payment_worker_enabled:
+            payment_worker = PaymentWorker(
+                AsyncSessionLocal,
+                clients.portone,
+                settings,
+                clients.payment_email,
+                paypal=clients.paypal,
+            )
+            payment_worker.start()
+        app.state.payment_worker = payment_worker
+        # 결제된 구독의 갱신·환불 누락 복구라 판매 입구 스위치를 보지 않는다.
+        if role != "http":
+            subscription_worker = SubscriptionReconcileWorker(
+                AsyncSessionLocal, clients.google_play
+            )
+            subscription_worker.start()
+        app.state.subscription_worker = subscription_worker
+        # 거래 기록 파기는 하루 한 번이면 된다. 요청만 받는 프로세스에서는 돌리지 않는다.
+        purge_worker = RetentionPurgeWorker(AsyncSessionLocal) if role != "http" else None
+        if purge_worker is not None:
+            purge_worker.start()
+
         app.state.capacity_budgets = CapacityBudgets.from_settings(settings)
         install_budgets(app.state.capacity_budgets)
-        # 내부 서비스(chat·voice)는 Cloud Map 주소다 — 롤링 교체 중 DNS 가 가리키는 태스크가 아직 듣지
-        # 않거나 막 사라졌을 수 있다(TTL 10s). 인프라 ADR v1/003 "호출자가 재시도한다"를 여기 한 곳에서
-        # 지킨다: 연결 수립 실패만 재시도하고(요청이 전송된 뒤의 실패는 재시도하지 않아 멱등성과 무관),
-        # 두 공용 풀이 같은 transport 설정을 쓴다.
-        def internal_transport() -> httpx.AsyncHTTPTransport:
-            return httpx.AsyncHTTPTransport(retries=settings.internal_http_connect_retries)
-
-        rest_client = httpx.AsyncClient(
-            transport=internal_transport(),
-            timeout=settings.chat_svc_timeout_seconds,
-            limits=httpx.Limits(max_connections=settings.chat_rest_http_max_connections, max_keepalive_connections=settings.chat_rest_http_max_keepalive_connections),
-        )
-        chat_svc.set_transport(ChatSvcRest(rest_client, settings))
-        # 커밋된 턴의 저장된 음성 재생은 같은 REST 풀(chat-svc 와 공유)로 voice-svc 를 부른다. 캐시하지
-        # 않는다 — 자산 본문은 바이트라 프로세스에 들고 있을 물건이 아니다. (저작 오프닝의 CDN 주소 해석은
-        # 2026-09-17 폐지 — 첫 마디도 회선으로 나간다.)
-        voice_delivery = VoiceDeliveryClient(rest_client, settings)
-        app.state.voice_delivery_client = voice_delivery
-        if not voice_delivery.configured:
-            logger.info(
-                "voice replay disabled — VOICE_SERVICE_URL/TOKEN unset; "
-                "turn voice endpoints answer 503"
-            )
         worker = FinalizationWorker(
-            AsyncSessionLocal, poll_seconds=settings.call_finalization_poll_seconds,
+            AsyncSessionLocal, clients.chat, poll_seconds=settings.call_finalization_poll_seconds,
             control_enabled=role != "http", observers_enabled=role != "control",
         )
         app.state.call_finalization_worker = worker
         worker.start()
         if role != "control":
-            client = httpx.AsyncClient(
-                transport=internal_transport(),
-                limits=httpx.Limits(
-                    max_connections=settings.chat_stream_http_max_connections,
-                    max_keepalive_connections=settings.chat_stream_http_max_keepalive_connections,
-                ),
-                timeout=httpx.Timeout(
-                    settings.chat_svc_turn_timeout_seconds,
-                    read=settings.chat_stream_idle_read_timeout_seconds,
-                ),
-            )
-            upstream = ChatSvcUpstream(client, settings)
             capacity = StreamCapacity(
                 settings.chat_stream_max_concurrent_streams,
                 preparing_limit=settings.chat_stream_max_preparing_requests,
@@ -191,7 +139,6 @@ async def lifespan(app: FastAPI):
                 ) if settings.chat_stream_bounded_relay_enabled else None),
                 relay_process_max_bytes=settings.chat_stream_relay_process_max_bytes,
             )
-            app.state.chat_stream_upstream = upstream
             app.state.chat_stream_capacity = capacity
 
         if settings.observability_gauges_enabled:
@@ -223,33 +170,26 @@ async def lifespan(app: FastAPI):
                     await worker.stop()
             finally:
                 try:
-                    if client is not None:
-                        await client.aclose()
+                    # 클라이언트를 쓰는 워커가 모두 멈춘 뒤에 닫는다.
+                    try:
+                        await clients_scope.__aexit__(None, None, None)
+                    finally:
+                        install_budgets(None)
                 finally:
                     try:
-                        chat_svc.set_transport(None)
-                        install_budgets(None)
-                        if rest_client is not None:
-                            await rest_client.aclose()
+                        await events.stop()
                     finally:
                         try:
-                            await events.stop()
+                            admission_phases.drain_on_shutdown()
                         finally:
                             try:
-                                if portone_client is not None:
-                                    await portone_client.aclose()
+                                # 수집기를 먼저 멈춰 마지막 배출의 기록자가
+                                # 하나만 남게 한다.
+                                # 멈춤이 취소로 끝나도 최종 표지는 남긴다.
+                                await command_stages.stop_and_drain()
                             finally:
-                                try:
-                                    admission_phases.drain_on_shutdown()
-                                finally:
-                                    try:
-                                        # 수집기를 먼저 멈춰 마지막 배출의 기록자가
-                                        # 하나만 남게 한다.
-                                        # 멈춤이 취소로 끝나도 최종 표지는 남긴다.
-                                        await command_stages.stop_and_drain()
-                                    finally:
-                                        db_work_budget.install(None)
-                                        await engine.dispose()
+                                db_work_budget.install(None)
+                                await engine.dispose()
 
 
 def create_app() -> FastAPI:

@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+from app.services.character.chat_svc_http import ChatSvcClients
 import asyncio
 import json
 import time
@@ -340,6 +341,7 @@ def _payload(
 
 
 async def _forward(
+    chat: ChatSvcClients,
     turn: ChatStreamTurn,
     *,
     member_id: int,
@@ -347,7 +349,7 @@ async def _forward(
     based_on_turn_no: int,
     budget: _Budget,
 ):
-    rest = chat_svc._rest()
+    rest = chat.lookup
     if method == "POST":
         return await rest.post(
             ChatSvcRest.reply_suggestions_path(turn.chat_svc_run_id),
@@ -363,6 +365,7 @@ async def _forward(
 
 
 async def _run(
+    chat: ChatSvcClients,
     db: AsyncSession,
     *,
     member_id: int,
@@ -390,6 +393,7 @@ async def _run(
         return 200, _payload(turn, status="disabled", based_on_turn_no=None)
 
     status_code, body = await chat_svc.generation_result(
+        chat,
         member_id,
         turn.chat_svc_run_id,
         turn.client_message_id,
@@ -398,6 +402,7 @@ async def _run(
     based_on_turn_no = _based_on_turn_no(turn, status_code, body)
 
     response = await _forward(
+        chat,
         turn,
         member_id=member_id,
         method=method,
@@ -434,6 +439,7 @@ async def _run(
 
 
 async def suggestions_for_turn(
+    chat: ChatSvcClients,
     db: AsyncSession,
     *,
     member_id: int,
@@ -453,6 +459,7 @@ async def suggestions_for_turn(
     try:
         async with asyncio.timeout(TOTAL_BUDGET_SECONDS):
             return await _run(
+                chat,
                 db,
                 member_id=member_id,
                 character_ref=character_ref,

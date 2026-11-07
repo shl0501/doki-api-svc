@@ -1,4 +1,6 @@
-from fastapi import Depends
+from typing import TYPE_CHECKING
+
+from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -8,6 +10,9 @@ from app.db.session import get_db
 from app.models.member.member import Member
 from app.services.auth import decode_access_token
 from app.services.auth.errors import AuthFailed, LoginRequired, MemberGone
+
+if TYPE_CHECKING:
+    from app.clients import ExternalClients
 
 security = HTTPBearer(auto_error=False)
 
@@ -80,3 +85,11 @@ async def get_member_id_allow_dev(
         db.add(member)
         await db.flush()
     return member.id
+
+
+def get_clients(request: Request) -> "ExternalClients":
+    """진입점(lifespan)이 만든 외부 클라이언트 묶음 (ADR-0035 X3).
+
+    테스트는 `app.state.clients` 에 가짜 묶음을 넣거나 이 의존성을 덮어쓴다.
+    """
+    return request.app.state.clients

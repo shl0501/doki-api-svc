@@ -5,7 +5,7 @@ from app.models.member.member import Member
 
 @pytest.fixture
 def fake_kakao(monkeypatch):
-    async def _verify(_token):
+    async def _verify(_token, _client):
         return {"sub": "kakao-1", "email": "k@ex.com", "name": "카카오유저"}
     monkeypatch.setattr("app.api.routes.auth.verify_kakao_access_token", _verify)
 
@@ -49,11 +49,11 @@ async def test_kakao_rejects_empty_access_token(client, db):
 async def test_kakao_web_code_is_exchanged_server_side(client, db, monkeypatch):
     seen = {}
 
-    async def _exchange(code, redirect_uri):
+    async def _exchange(code, redirect_uri, _client):
         seen.update(code=code, redirect_uri=redirect_uri)
         return "server-issued-access-token"
 
-    async def _verify(token):
+    async def _verify(token, _client):
         seen["token"] = token
         return {"sub": "kakao-web-1", "email": "web@ex.com", "name": "웹유저"}
 

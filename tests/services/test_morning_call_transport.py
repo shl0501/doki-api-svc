@@ -26,14 +26,9 @@ async def invoke(
             headers=headers,
         )
 
-    client_type = httpx.AsyncClient
-    monkeypatch.setattr(push_send, "_credentials", lambda: (object(), "test"))
     monkeypatch.setattr(push_send, "_access_token", token)
-    monkeypatch.setattr(
-        "app.services.morning_call.transport.httpx.AsyncClient",
-        lambda **kwargs: client_type(transport=httpx.MockTransport(handle), **kwargs),
-    )
-    sender = FCMSender(get_settings())
+    http = httpx.AsyncClient(transport=httpx.MockTransport(handle))
+    sender = FCMSender(get_settings(), push_send.FcmClient(object(), "test", http))
     result = await sender.send(
         token="device-token",
         title="유나",
@@ -42,7 +37,7 @@ async def invoke(
         expires_at=expires or datetime.now(timezone.utc) + timedelta(seconds=90),
         **extra,
     )
-    await sender.aclose()
+    await http.aclose()
     return result, requests
 
 
@@ -116,8 +111,7 @@ async def test_expired_notification_never_contacts_fcm(monkeypatch):
 
 
 async def test_missing_credentials_cannot_be_reported_as_success(monkeypatch):
-    monkeypatch.setattr(push_send, "_credentials", lambda: None)
-    result = await FCMSender(get_settings()).send(
+    result = await FCMSender(get_settings(), None).send(
         token="test",
         title="test",
         body="test",

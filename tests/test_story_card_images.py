@@ -30,13 +30,13 @@ class FakeBucket:
         self.objects: dict[str, bytes] = {}
         self.puts: list[str] = []
 
-    def exists(self, key):
+    def exists(self, _client, key):
         return key in self.objects
 
-    def get_bytes(self, key):
+    def get_bytes(self, _client, key):
         return self.objects[key]
 
-    def put_bytes(self, *, key, content, content_type):
+    def put_bytes(self, _client, *, key, content, content_type):
         assert keys.is_canonical(key), key
         self.objects[key] = content
         self.puts.append(key)
@@ -90,7 +90,7 @@ def test_image_already_in_the_bucket_becomes_a_public_media(conn, bucket):
     bucket.objects[NAME1] = b"png-bytes"
     _panel(conn, 1, URL1)
 
-    assert job.link_story_images(conn) == 1
+    assert job.link_story_images(conn, s3_client=None) == 1
 
     key, ref = _linked_key(conn, Panel, Panel.panel_no == 1)
     asset = keys.asset_of(key)
@@ -106,7 +106,7 @@ def test_new_cut_comes_from_the_repo_folder(conn, bucket, tmp_path):
     (tmp_path / f"2-{H2}.png").write_bytes(b"local")
     _panel(conn, 1, URL2)
 
-    job.link_story_images(conn)
+    job.link_story_images(conn, s3_client=None)
 
     key, _ = _linked_key(conn, Panel, Panel.panel_no == 1)
     assert bucket.objects[key] == b"local"
@@ -122,7 +122,7 @@ def test_same_image_is_uploaded_once_and_shared_across_rows_and_runs(conn, bucke
     )
     conn.execute(sa.insert(Page), [{"character_stage_id": 20, "page_no": 1, "title": "t", "image_url": URL1}])
 
-    assert job.link_story_images(conn) == 3
+    assert job.link_story_images(conn, s3_client=None) == 3
     assert len(bucket.puts) == 1
     media_ids = set(conn.execute(sa.select(Panel.image_media_id)).scalars()) | set(
         conn.execute(sa.select(Page.image_media_id)).scalars()
@@ -132,7 +132,7 @@ def test_same_image_is_uploaded_once_and_shared_across_rows_and_runs(conn, bucke
     # 배포 잡이 패널을 통째로 다시 쓴 상황.
     conn.execute(sa.delete(Panel))
     _panel(conn, 1, URL1)
-    assert job.link_story_images(conn) == 1
+    assert job.link_story_images(conn, s3_client=None) == 1
     assert len(bucket.puts) == 1
     assert set(conn.execute(sa.select(Panel.image_media_id)).scalars()) == media_ids
 
@@ -141,14 +141,14 @@ def test_missing_source_stops_instead_of_leaving_a_blank_photo(conn, bucket):
     _panel(conn, 1, URL1)
 
     with pytest.raises(RuntimeError, match="source missing"):
-        job.link_story_images(conn)
+        job.link_story_images(conn, s3_client=None)
 
 
 def test_dry_run_writes_nothing(conn, bucket):
     bucket.objects[NAME1] = b"x"
     _panel(conn, 1, URL1)
 
-    assert job.link_story_images(conn, dry_run=True) == 0
+    assert job.link_story_images(conn, s3_client=None, dry_run=True) == 0
 
     assert bucket.puts == []
     assert conn.execute(sa.select(Panel.image_media_id)).scalar_one() is None

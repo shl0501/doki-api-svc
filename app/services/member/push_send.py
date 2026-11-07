@@ -15,13 +15,13 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from functools import lru_cache
+from dataclasses import dataclass
 from pathlib import Path
 
 import httpx
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import get_settings
+from app.config import Settings
 from app.services.member import push_token
 
 logger = logging.getLogger(__name__)
@@ -57,10 +57,27 @@ def _fcm_error_code(response) -> str | None:
     return str(status) if status else None
 
 
-@lru_cache
-def _credentials() -> tuple[object, str] | None:
-    """서비스 계정 자격증명과 project_id. 키 파일이 없으면 None(=발송 비활성)."""
-    settings = get_settings()
+@dataclass(frozen=True)
+class FcmClient:
+    """FCM HTTP v1 발송 자격과 연결. 진입점(`app/clients.py`)이 만든다(ADR-0035 X3).
+
+    `http` 에는 시한(`fcm_timeout_seconds`)이 실려 있다. 키가 없으면 진입점이 None 을 넘긴다.
+    """
+
+    credentials: object
+    project_id: str
+    http: httpx.AsyncClient
+
+    @property
+    def url(self) -> str:
+        return FCM_ENDPOINT.format(project_id=self.project_id)
+
+
+def load_credentials(settings: Settings) -> tuple[object, str] | None:
+    """서비스 계정 자격증명과 project_id. 키 파일이 없으면 None(=발송 비활성).
+
+    진입점이 한 번 부른다(`app/clients.py`).
+    """
     path = settings.fcm_credentials_file.strip()
     raw = settings.fcm_credentials_json.get_secret_value().strip()
     if raw:
@@ -133,6 +150,7 @@ def _build_message(
 
 async def send_to_member(
     db: AsyncSession,
+    fcm: FcmClient | None,
     member_id: int,
     *,
     title: str,
@@ -147,11 +165,12 @@ async def send_to_member(
     tokens = await push_token.tokens_for(db, member_id)
     if not tokens:
         return 0
-    return await send_to_tokens(db, tokens, title=title, body=body, data=data)
+    return await send_to_tokens(db, fcm, tokens, title=title, body=body, data=data)
 
 
 async def send_to_tokens(
     db: AsyncSession | None,
+    fcm: FcmClient | None,
     tokens: list[str],
     *,
     title: str,
@@ -159,15 +178,12 @@ async def send_to_tokens(
     data: dict[str, str] | None = None,
 ) -> int:
     """토큰 목록으로 직접 보낸다. `db` 를 주면 죽은 토큰을 지운다."""
-    loaded = _credentials()
-    if loaded is None:
+    if fcm is None:
         logger.info("[push] FCM 키 없음 — 발송 건너뜀 (%d개 기기)", len(tokens))
         return 0
-    creds, project_id = loaded
 
-    settings = get_settings()
-    access_token = await _access_token(creds)
-    url = FCM_ENDPOINT.format(project_id=project_id)
+    access_token = await _access_token(fcm.credentials)
+    url = fcm.url
     headers = {
         "Authorization": f"Bearer {access_token}",
         "Content-Type": "application/json; charset=UTF-8",
@@ -175,16 +191,15 @@ async def send_to_tokens(
 
     dead: list[str] = []
     delivered = 0
-    async with httpx.AsyncClient(timeout=settings.fcm_timeout_seconds) as client:
-        results = await asyncio.gather(
-            *(
-                client.post(
-                    url, headers=headers, json=_build_message(t, title=title, body=body, data=data)
-                )
-                for t in tokens
-            ),
-            return_exceptions=True,
-        )
+    results = await asyncio.gather(
+        *(
+            fcm.http.post(
+                url, headers=headers, json=_build_message(t, title=title, body=body, data=data)
+            )
+            for t in tokens
+        ),
+        return_exceptions=True,
+    )
 
     invalid: list[str] = []
     for token, result in zip(tokens, results, strict=True):

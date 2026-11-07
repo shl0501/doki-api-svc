@@ -12,6 +12,7 @@ from app.models import ChatRunFinalization, ChattingRoom
 from app.services.character import chat_svc
 from app.services.chat_stream.ledger import ChatStreamLedger
 from tests.services.test_call_finalization import NOW, seed
+from tests.chat_clients import make_chat
 
 pytestmark = pytest.mark.asyncio
 
@@ -41,7 +42,7 @@ async def test_registered_binding_reuses_persisted_identity_without_remote_refet
         side_effect=AssertionError("registered identity was fetched again")
     )
     monkeypatch.setattr(chat_svc, "resolve_run_identity", resolve)
-    bound = await routes._bind_run(binding, run_id=identity.run_id)
+    bound = await routes._bind_run(make_chat(), binding, run_id=identity.run_id)
     assert bound.run_id == identity.run_id and bound.video_chatting_id == call.id
     resolve.assert_not_awaited()
     async with db_session_factory() as db:
@@ -61,7 +62,7 @@ async def test_registered_binding_keeps_end_barrier(db_session_factory, monkeypa
         chat_svc, "resolve_run_identity", AsyncMock(return_value=identity)
     )
     with pytest.raises(DomainError) as error:
-        await routes._bind_run(binding, run_id=identity.run_id)
+        await routes._bind_run(make_chat(), binding, run_id=identity.run_id)
     assert error.value.status_code == 409
 
 
@@ -83,13 +84,14 @@ async def test_registered_binding_rejects_wrong_owner_before_remote_read(
     resolver = AsyncMock(return_value=identity)
     monkeypatch.setattr(chat_svc, "resolve_run_identity", resolver)
     with pytest.raises(ValueError, match="RUN_IDENTITY_CONFLICT"):
-        await routes._bind_run(binding, run_id=identity.run_id)
+        await routes._bind_run(make_chat(), binding, run_id=identity.run_id)
     resolver.assert_not_awaited()
 
 
 async def test_unregistered_binding_still_validates_remote_identity(
     db_session_factory, monkeypatch
 ):
+    chat = make_chat()
     _, identity, call, binding = await admitted(db_session_factory)
     async with db_session_factory() as db:
         from app.models import CallFinalizationIntent
@@ -102,9 +104,10 @@ async def test_unregistered_binding_still_validates_remote_identity(
     monkeypatch.setattr(routes, "AsyncSessionLocal", db_session_factory)
     resolver = AsyncMock(return_value=identity)
     monkeypatch.setattr(chat_svc, "resolve_run_identity", resolver)
-    bound = await routes._bind_run(binding, run_id=identity.run_id)
+    bound = await routes._bind_run(chat, binding, run_id=identity.run_id)
     assert bound.run_id == identity.run_id
     resolver.assert_awaited_once_with(
+        chat,
         identity.member_id, identity.character_id, identity.run_id
     )
 
@@ -144,7 +147,6 @@ async def test_bound_call_single_live_read_keeps_identity_checks(
 
     client, rest = _injected(respond)
     monkeypatch.setattr("app.db.session.AsyncSessionLocal", db_session_factory)
-    chat_svc.set_transport(rest)
     try:
         from app.services.character.run_open import RunOpenReason, RunOpenRejected
 
@@ -152,18 +154,19 @@ async def test_bound_call_single_live_read_keeps_identity_checks(
             # 확인하지 못한 run 은 생성을 받지 않는다. 이유를 모르므로 재시도 가능한 실패다.
             with pytest.raises(RunOpenRejected) as error:
                 await chat_svc.ensure_run_for_call(
+                    rest,
                     identity.member_id, identity.character_id, character_uid, call.id
                 )
             assert error.value.reason is RunOpenReason.UPSTREAM_UNAVAILABLE
             assert error.value.run_id == identity.run_id
         else:
             result = await chat_svc.ensure_run_for_call(
+                rest,
                 identity.member_id, identity.character_id, character_uid, call.id
             )
             assert result == identity.run_id
         assert len(requests) == 1
     finally:
-        chat_svc.set_transport(None)
         await client.aclose()
 
 
@@ -191,13 +194,14 @@ async def test_pinned_call_admission_has_no_remote_read(db_session_factory, monk
     monkeypatch.setattr(chat_svc, "_is_usable", remote)
     if invalid:
         with pytest.raises(ValueError, match="RUN_IDENTITY_CONFLICT"):
-            await chat_svc.ensure_run_for_call(identity.member_id, identity.character_id, character_uid, call.id)
+            await chat_svc.ensure_run_for_call(make_chat(), identity.member_id, identity.character_id, character_uid, call.id)
     else:
-        assert await chat_svc.ensure_run_for_call(identity.member_id, identity.character_id, character_uid, call.id) == identity.run_id
+        assert await chat_svc.ensure_run_for_call(make_chat(), identity.member_id, identity.character_id, character_uid, call.id) == identity.run_id
     remote.assert_not_awaited()
 
 
 async def test_legacy_pin_uses_scalar_control_under_new_flag(db_session_factory, monkeypatch):
+    chat = make_chat()
     from types import SimpleNamespace
     from app.models import Character
     from app.services.character import chat_svc_control
@@ -211,13 +215,14 @@ async def test_legacy_pin_uses_scalar_control_under_new_flag(db_session_factory,
     scalar = AsyncMock(return_value=SimpleNamespace(admits_generation=True))
     monkeypatch.setattr(chat_svc, "_is_usable", full)
     monkeypatch.setattr(chat_svc_control, "read_control", scalar)
-    assert await chat_svc.ensure_run_for_call(identity.member_id, identity.character_id, uid, call.id) == identity.run_id
-    scalar.assert_awaited_once_with(identity.member_id, identity.run_id, character_uid=uid, chapter_uid=identity.stage_uid)
+    assert await chat_svc.ensure_run_for_call(chat, identity.member_id, identity.character_id, uid, call.id) == identity.run_id
+    scalar.assert_awaited_once_with(chat, identity.member_id, identity.run_id, character_uid=uid, chapter_uid=identity.stage_uid)
     full.assert_not_awaited()
 
 
 @pytest.mark.parametrize("code,expected", [("RUN_NOT_FOUND", 1), ("CHAPTER_NOT_ACTIVE", 1), ("GENERATION_IN_PROGRESS", 0)])
 async def test_authoritative_rejection_schedules_one_recovery(monkeypatch, code, expected):
+    chat = make_chat()
     from types import SimpleNamespace
     monkeypatch.setattr(routes, "get_settings", lambda: SimpleNamespace(chat_bound_run_admission_enabled=True))
     monkeypatch.setattr(routes, "normalize_upstream_error", AsyncMock(return_value=SimpleNamespace(code=code)))
@@ -229,6 +234,7 @@ async def test_authoritative_rejection_schedules_one_recovery(monkeypatch, code,
     lease = SimpleNamespace(aclose=AsyncMock())
     binding = SimpleNamespace(run_id="run", turn_id="turn")
     result = await routes._relay_post_stream(
+        chat,
         None, managed=SimpleNamespace(response=SimpleNamespace(status_code=409)),
         lease=lease, binding=binding,
         context=SimpleNamespace(character_id=2), member_id=1,
@@ -236,7 +242,7 @@ async def test_authoritative_rejection_schedules_one_recovery(monkeypatch, code,
     assert result == code and repair.await_count == expected
     lease.aclose.assert_awaited_once()
     # A rejected POST never reached `accepted`; its attempt is settled by fence.
-    fence.assert_awaited_once_with(binding, None)
+    fence.assert_awaited_once_with(chat, binding, None)
 
 
 @pytest.mark.parametrize("fence", ["end_requested_at", "completed_at", "run_closed"])
@@ -254,5 +260,5 @@ async def test_local_admission_keeps_completion_fences(db_session_factory, monke
     monkeypatch.setattr("app.db.session.AsyncSessionLocal", db_session_factory)
     monkeypatch.setattr(chat_svc, "get_settings", lambda: SimpleNamespace(chat_bound_run_admission_enabled=True))
     with pytest.raises(DomainError) as exc:
-        await chat_svc.ensure_run_for_call(identity.member_id, identity.character_id, uid, call.id)
+        await chat_svc.ensure_run_for_call(make_chat(), identity.member_id, identity.character_id, uid, call.id)
     assert exc.value.status_code == 409

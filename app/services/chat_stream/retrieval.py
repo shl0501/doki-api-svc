@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from app.services.character.chat_svc_http import ChatSvcClients
 import asyncio
 import time
 from collections import deque
@@ -96,6 +97,7 @@ def _matches_user_message(turn: ChatStreamTurn, body: Mapping[str, object]) -> b
 
 
 async def _read_many(
+    chat: ChatSvcClients,
     turns: Sequence[ChatStreamTurn],
     *,
     cache: GenerationCache,
@@ -127,6 +129,7 @@ async def _read_many(
                         raise TimeoutError
                     request_count += 1
                     result = await chat_svc.generation_result(
+                        chat,
                         turn.member_id, turn.chat_svc_run_id, turn.client_message_id
                     )
             # Adapters and injected transports can fail outside httpx's exception
@@ -294,10 +297,11 @@ def _fence_target(turn: ChatStreamTurn) -> int | None:
     return None
 
 
-async def _fence(turn: ChatStreamTurn, target_attempt: int) -> tuple[int | None, dict | None]:
+async def _fence(chat: ChatSvcClients, turn: ChatStreamTurn, target_attempt: int) -> tuple[int | None, dict | None]:
     assert turn.chat_svc_run_id is not None
     opening = turn.operation_kind == "opening"
     return await chat_svc_recovery.fence_generation(
+        chat,
         turn.member_id,
         turn.chat_svc_run_id,
         turn.client_message_id,
@@ -334,6 +338,7 @@ def _awaits_unacknowledged_attempt(
 
 
 async def fence_unaccepted_attempt(
+    chat: ChatSvcClients,
     session_factory, *, turn_id: str, target_attempt: int
 ) -> bool:
     """Settle the attempt one request dispatched but never saw `accepted` for.
@@ -347,23 +352,23 @@ async def fence_unaccepted_attempt(
         turn = await db.get(ChatStreamTurn, turn_id)
     if turn is None or turn.chat_svc_run_id is None or _fence_target(turn) != target_attempt:
         return False  # Another owner already moved this turn past the target.
-    return await _fence_and_bind(session_factory, turn, target_attempt)
+    return await _fence_and_bind(chat, session_factory, turn, target_attempt)
 
 
-async def fence_if_unacknowledged(session_factory, turn: ChatStreamTurn) -> bool:
+async def fence_if_unacknowledged(chat: ChatSvcClients, session_factory, turn: ChatStreamTurn) -> bool:
     """A recovery owner's check, the same rule the sweep applies inline.
 
     The caller holds this turn's recovery claim, so no dispatching request is
     sending the target attempt meanwhile (dispatch holds the claim itself).
     """
-    status_code, body = (await _read_many([turn], cache={})).get(turn.id, (None, None))
+    status_code, body = (await _read_many(chat, [turn], cache={})).get(turn.id, (None, None))
     if not _awaits_unacknowledged_attempt(turn, status_code, body):
         return False
-    return await _fence_and_bind(session_factory, turn, _fence_target(turn))
+    return await _fence_and_bind(chat, session_factory, turn, _fence_target(turn))
 
 
-async def _fence_and_bind(session_factory, turn: ChatStreamTurn, target_attempt: int) -> bool:
-    status_code, body = await _fence(turn, target_attempt)
+async def _fence_and_bind(chat: ChatSvcClients, session_factory, turn: ChatStreamTurn, target_attempt: int) -> bool:
+    status_code, body = await _fence(chat, turn, target_attempt)
     if status_code != 200 or not isinstance(body, dict):
         return False
     terminal = _terminal_frame(turn, body)
@@ -385,7 +390,7 @@ async def _fence_and_bind(session_factory, turn: ChatStreamTurn, target_attempt:
     return True
 
 
-async def refresh_for_dispatch(session_factory, *, turn_id: str) -> None:
+async def refresh_for_dispatch(chat: ChatSvcClients, session_factory, *, turn_id: str) -> None:
     """Read one finite result before repeating a generation command.
 
     Active or unavailable source state is not permission to start an attempt.
@@ -405,7 +410,7 @@ async def refresh_for_dispatch(session_factory, *, turn_id: str) -> None:
             turn.status == "failed" and (turn.failure_retryable is False or turn.committed_turn_no is not None)
         ):
             return
-    status_code, body = (await _read_many([turn], cache={})).get(turn_id, (None, None))
+    status_code, body = (await _read_many(chat, [turn], cache={})).get(turn_id, (None, None))
     if (
         status_code == 404
         and turn.generation_attempt == 0
@@ -449,12 +454,13 @@ async def refresh_for_dispatch(session_factory, *, turn_id: str) -> None:
         raise _unavailable("CHAT_HISTORY_INVALID_RESULT") from exc
 
 
-async def reconcile_turns(session_factory, **kwargs) -> bool:
+async def reconcile_turns(chat: ChatSvcClients, session_factory, **kwargs) -> bool:
     """Return completion, including unfinished rows deferred to a later sweep."""
-    return not (await reconcile_turns_detailed(session_factory, **kwargs)).unfinished
+    return not (await reconcile_turns_detailed(chat, session_factory, **kwargs)).unfinished
 
 
 async def reconcile_turns_detailed(
+    chat: ChatSvcClients,
     session_factory: async_sessionmaker[AsyncSession],
     *,
     member_id: int | None = None,
@@ -472,6 +478,7 @@ async def reconcile_turns_detailed(
     try:
         async with asyncio.timeout_at(deadline):
             return await _reconcile_turns_bounded(
+                chat,
                 lambda: _session(session_factory),
                 member_id=member_id,
                 character_id=character_id,
@@ -493,6 +500,7 @@ async def reconcile_turns_detailed(
 
 
 async def _reconcile_turns_bounded(
+    chat: ChatSvcClients,
     session_factory,
     *,
     member_id,
@@ -524,6 +532,7 @@ async def _reconcile_turns_bounded(
         for turn in turns:
             request_cache.pop(turn.id, None)
     results = await _read_many(
+        chat,
         turns,
         cache=request_cache,
         deadline=deadline,
@@ -541,7 +550,7 @@ async def _reconcile_turns_bounded(
             if not confirmed_closed and _awaits_unacknowledged_attempt(
                 turn, status_code, body
             ):
-                fenced = await _fence(turn, _fence_target(turn))
+                fenced = await _fence(chat, turn, _fence_target(turn))
                 if fenced[0] == 200 and isinstance(fenced[1], dict):
                     status_code, body = fenced
                     request_cache[turn.id] = fenced
@@ -802,6 +811,7 @@ async def _history_turns(
 
 
 async def hydrate_history(
+    chat: ChatSvcClients,
     session_factory: async_sessionmaker[AsyncSession],
     rows: Sequence[ChattingHistory],
     *,
@@ -817,6 +827,7 @@ async def hydrate_history(
     turns = [by_id[turn_id] for turn_id in turn_ids]
     request_cache: GenerationCache = cache if cache is not None else {}
     results = await _read_many(
+        chat,
         turns, cache=request_cache, metric_operation="hydration"
     )
     bodies: dict[str, Mapping[str, object]] = {}
@@ -830,6 +841,7 @@ async def hydrate_history(
 
 
 async def hydrate_history_page(
+    chat: ChatSvcClients,
     session_factory: async_sessionmaker[AsyncSession],
     rows: Sequence[ChattingHistory],
     *,
@@ -869,6 +881,7 @@ async def hydrate_history_page(
                     raise TimeoutError
                 request_count += 1
                 results = await chat_svc.batch_generation_results(
+                    chat,
                     chunk,
                     member_id=member_id,
                     timeout=min(3.0, remaining),

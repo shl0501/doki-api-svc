@@ -28,6 +28,7 @@ import sys
 
 from sqlalchemy import select
 
+from app.clients import build_s3_client
 from app.config import get_settings
 from app.db.session import AsyncSessionLocal
 from app.models.media.file_store import FileStore
@@ -37,9 +38,8 @@ from app.services.storage import s3
 LIPSYNC_MANIFEST = "lipsync_manifest"
 
 
-def _list_manifest_keys() -> list[str]:
+def _list_manifest_keys(client) -> list[str]:
     """버킷을 훑어 립싱크 매니페스트 key 를 모은다."""
-    client = s3._client()  # noqa: SLF001 — 운영 스크립트라 내부 클라이언트를 그대로 쓴다
     bucket = get_settings().aws_s3_bucket
     keys: list[str] = []
     token: str | None = None
@@ -58,18 +58,20 @@ def _list_manifest_keys() -> list[str]:
             return sorted(keys)
 
 
-def _read_manifest(key: str) -> dict:
-    return json.loads(s3.get_bytes(key))
+def _read_manifest(client, key: str) -> dict:
+    return json.loads(s3.get_bytes(client, key))
 
 
 async def main(apply: bool) -> int:
-    keys = _list_manifest_keys()
+    # 진입점이 외부 클라이언트를 만든다(ADR-0035 X3).
+    s3_client = build_s3_client(get_settings())
+    keys = _list_manifest_keys(s3_client)
     print(f"매니페스트 {len(keys)}개 발견\n")
 
     added = skipped = orphan = 0
     async with AsyncSessionLocal() as db:
         for key in keys:
-            manifest = _read_manifest(key)
+            manifest = _read_manifest(s3_client, key)
             call_key = manifest.get("call_clip_key")
 
             # 매니페스트가 가리키는 통화 클립을 찾는다. 그 클립의 media 에 매달아야

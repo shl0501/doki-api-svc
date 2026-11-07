@@ -6,6 +6,7 @@ from app.models import ChatRunFinalization
 from app.services.conversation import finalization as f
 from app.services.conversation import finalization_lifecycle as lifecycle
 from tests.test_call_lifecycle_commands import NOW, prepared, completion_for
+from tests.chat_clients import make_chat
 
 
 async def test_remote_one_second_redelivery_cannot_reclaim_five_second_local_due(db):
@@ -58,7 +59,7 @@ async def test_not_due_keeps_received_claim_without_reconcile_release_or_ack(db_
         before_attempts = (await db.get(ChatRunFinalization, identity.run_id)).attempt_count
     monkeypatch.setattr(worker, "now", lambda: NOW + timedelta(seconds=4))
     released = []
-    async def release(references):
+    async def release(chat, references):
         released.extend(references)
         return (event.operationId,)
     async def forbidden(*args, **kwargs):
@@ -68,7 +69,7 @@ async def test_not_due_keeps_received_claim_without_reconcile_release_or_ack(db_
     monkeypatch.setattr(worker, "_completed_turns_available", forbidden)
     before = diagnostics.snapshot()["local_due_future"]
     attempt = lifecycle._CompletionAttempt()
-    assert not await lifecycle._process_completion(db_session_factory, event, attempt=attempt)
+    assert not await lifecycle._process_completion(make_chat(), db_session_factory, event, attempt=attempt)
     assert released == []
     assert attempt.reason == "local_due_future" and attempt.outcome == "deferred"
     assert diagnostics.snapshot()["local_due_future"] == before + 1

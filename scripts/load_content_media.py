@@ -22,6 +22,7 @@ from pathlib import Path
 
 from sqlalchemy import create_engine
 
+from app.clients import build_s3_client
 from app.config import get_settings
 from app.models.gallery.gallery import Gallery
 from app.models.gallery.gallery_media import GalleryMedia
@@ -210,6 +211,8 @@ def main(argv: list[str] | None = None) -> int:
     sources = [_source_files(entry) for entry in ENTRIES]
 
     engine = create_engine(get_settings().database_url_sync, pool_pre_ping=True)
+    # 진입점이 외부 클라이언트를 만든다(ADR-0035 X3).
+    s3_client = build_s3_client(get_settings())
     with engine.begin() as conn:
         for entry, files in zip(ENTRIES, sources):
             existing = conn.execute(placement.find(entry["original_ref"])).first()
@@ -222,7 +225,8 @@ def main(argv: list[str] | None = None) -> int:
             )
             # 원본과 썸네일은 한 미디어라 한 자산(폴더)에 함께 올린다.
             stored = placement.upload_asset(
-                entry["character_id"], "content_media", files, dry_run=args.dry_run
+                entry["character_id"], "content_media", files,
+                s3_client=s3_client, dry_run=args.dry_run,
             )
             if args.dry_run:
                 continue
@@ -299,7 +303,7 @@ def main(argv: list[str] | None = None) -> int:
     from scripts.make_blurred_thumbs import run as make_blurred_thumbs
 
     with engine.begin() as conn:
-        make_blurred_thumbs(conn, dry_run=args.dry_run)
+        make_blurred_thumbs(conn, dry_run=args.dry_run, s3_client=s3_client)
     return 0
 
 

@@ -28,6 +28,7 @@ from app.services.conversation import (
 )
 from tests.integration.test_call_finalization_postgres import pg_factory as _pg_factory
 from tests.services.test_call_session import unbound
+from tests.chat_clients import make_chat, same_chat
 
 pg_factory = _pg_factory
 pytestmark = pytest.mark.asyncio
@@ -78,14 +79,15 @@ async def test_opening_and_message_observe_one_fixed_call_session(
     async def usable(*args, **kwargs):
         return True
 
-    monkeypatch.setattr(chat_svc, "_rest", lambda: Rest())
+    chat = same_chat(Rest())
     monkeypatch.setattr(chat_svc, "resolve_run_identity", resolve)
     monkeypatch.setattr(chat_svc, "_is_usable", usable)
-    runner = w.FinalizationWorker(pg_factory, poll_seconds=0.01)
+    runner = w.FinalizationWorker(pg_factory, chat, poll_seconds=0.01)
     runner.start()
     try:
         first = asyncio.create_task(
             chat_svc.ensure_run_for_call(
+                chat,
                 identity.member_id,
                 identity.character_id,
                 request["character_uid"],
@@ -95,6 +97,7 @@ async def test_opening_and_message_observe_one_fixed_call_session(
         await asyncio.wait_for(started.wait(), 2)
         second = asyncio.create_task(
             chat_svc.ensure_run_for_call(
+                chat,
                 identity.member_id,
                 identity.character_id,
                 request["character_uid"],
@@ -108,6 +111,7 @@ async def test_opening_and_message_observe_one_fixed_call_session(
         ]
         assert (
             await chat_svc.ensure_run_for_call(
+                chat,
                 identity.member_id,
                 identity.character_id,
                 request["character_uid"],
@@ -168,7 +172,7 @@ async def test_expired_prebind_attempt_replays_original_request_and_end_without_
     async def resolve(*args):
         return identity
 
-    async def close(mid, rid):
+    async def close(chat, mid, rid):
         closed.append(rid)
         return True
 
@@ -184,16 +188,16 @@ async def test_expired_prebind_attempt_replays_original_request_and_end_without_
             "turn": {"used": 12, "remaining": None},
         }
 
-    monkeypatch.setattr(chat_svc, "_rest", lambda: Rest())
+    chat = same_chat(Rest())
     monkeypatch.setattr(chat_svc, "resolve_run_identity", resolve)
     monkeypatch.setattr(chat_svc, "_run_body", read)
     monkeypatch.setattr(chat_svc, "close_run_on_exit", close)
-    assert await w.run_one_due(pg_factory)
+    assert await w.run_one_due(chat, pg_factory)
     async with pg_factory() as db:
         assert not await s.finish_call_session_bind(
             db, claim=claim, identity=identity, now=w.now()
         )
-    assert await w.run_one_due(pg_factory)
+    assert await w.run_one_due(chat, pg_factory)
     async with pg_factory() as db:
         intent = await db.get(CallFinalizationIntent, call.id)
         assert intent.completed_at and intent.run_id == identity.run_id
@@ -281,16 +285,17 @@ import app.models
 from app.config import Settings
 Settings.model_config["env_file"] = None
 from app.services.character import chat_svc
+from app.services.character.chat_svc_http import ChatSvcClients
 from app.services.conversation.finalization_worker import run_one_due
 class Rest:
     session_path = staticmethod(chat_svc.ChatSvcRest.session_path)
     async def post(self, path, **kwargs):
         Path(os.environ["TEST_SESSION_RECEIPT"]).write_text(json.dumps(kwargs))
         os._exit(17)
-chat_svc._rest = lambda: Rest()
+chat = ChatSvcClients(lookup=Rest(), turn=Rest(), aside=Rest(), recovery=Rest())
 async def main():
     engine = create_async_engine(os.environ["TEST_SESSION_URL"], connect_args={"server_settings": {"search_path": os.environ["TEST_SESSION_SCHEMA"]}})
-    await run_one_due(async_sessionmaker(engine, expire_on_commit=False))
+    await run_one_due(chat, async_sessionmaker(engine, expire_on_commit=False))
 asyncio.run(main())
 """
     env = dict(
@@ -342,9 +347,9 @@ asyncio.run(main())
     async def resolve(*args):
         return identity
 
-    monkeypatch.setattr(chat_svc, "_rest", lambda: Rest())
+    chat = same_chat(Rest())
     monkeypatch.setattr(chat_svc, "resolve_run_identity", resolve)
-    assert await w.run_one_due(pg_factory)
+    assert await w.run_one_due(chat, pg_factory)
     assert sent == [original]
     assert sent[0]["json"]["locale"] == locale
     assert sent[0]["json"]["voiceId"] == voice_id
@@ -416,7 +421,7 @@ async def test_free_chat_end_waits_for_committed_source_reference_before_marker(
 
     monkeypatch.setattr(chat_svc, "_run_body", read)
     monkeypatch.setattr(chat_svc, "generation_result", generation_result)
-    processing = asyncio.create_task(w.run_one_due(pg_factory))
+    processing = asyncio.create_task(w.run_one_due(make_chat(), pg_factory))
     await asyncio.wait_for(entered.wait(), 2)
     async with pg_factory() as db:
         assert (await db.get(CallFinalizationIntent, call.id)).completed_at is None

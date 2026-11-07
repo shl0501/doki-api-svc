@@ -1,6 +1,7 @@
 import pytest
 
 from app.services.character import chat_svc_events as transport
+from tests.chat_clients import make_chat
 
 
 def references(count=2):
@@ -13,12 +14,12 @@ async def test_batch_ack_accepts_only_explicit_proof(monkeypatch, acknowledged):
     assert callable(getattr(transport, 'ack_events', None))
     requests = []
 
-    async def request(path, body):
+    async def request(chat, path, body):
         requests.append((path, body))
         return {'acknowledged': acknowledged}
 
     monkeypatch.setattr(transport, '_request', request)
-    assert await transport.ack_events(references()) == tuple(acknowledged)
+    assert await transport.ack_events(make_chat(), references()) == tuple(acknowledged)
     assert requests == [('/internal/run-events:ackBatch', {'acks': references()})]
 
 
@@ -29,28 +30,28 @@ async def test_batch_ack_accepts_only_explicit_proof(monkeypatch, acknowledged):
 async def test_batch_ack_rejects_malformed_or_unrelated_proof(monkeypatch, body):
     assert callable(getattr(transport, 'ack_events', None))
 
-    async def request(path, request_body):
+    async def request(chat, path, request_body):
         return body
 
     monkeypatch.setattr(transport, '_request', request)
     with pytest.raises(transport.RunEventTransportError):
-        await transport.ack_events(references())
+        await transport.ack_events(make_chat(), references())
 
 
 async def test_batch_ack_enforces_existing_bound_and_unique_references(monkeypatch):
     assert callable(getattr(transport, 'ack_events', None))
     requests = []
 
-    async def request(path, body):
+    async def request(chat, path, body):
         requests.append(body)
         return {'acknowledged': []}
 
     monkeypatch.setattr(transport, '_request', request)
-    assert await transport.ack_events([]) == ()
+    assert await transport.ack_events(make_chat(), []) == ()
     with pytest.raises(ValueError):
-        await transport.ack_events(references(21))
+        await transport.ack_events(make_chat(), references(21))
     with pytest.raises(ValueError):
-        await transport.ack_events([references()[0], references()[0]])
+        await transport.ack_events(make_chat(), [references()[0], references()[0]])
     assert requests == []
-    assert await transport.ack_events(references(20)) == ()
+    assert await transport.ack_events(make_chat(), references(20)) == ()
     assert requests == [{'acks': references(20)}]

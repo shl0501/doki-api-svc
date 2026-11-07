@@ -1,3 +1,5 @@
+from app.api.deps import get_clients
+from app.clients import ExternalClients
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -103,8 +105,10 @@ async def accept(
     occurrence_id: int,
     db: AsyncSession = Depends(get_db),
     member_id: int = Depends(get_required_member_id),
+    clients: ExternalClients = Depends(get_clients),
 ):
     call, resumed = await service.accept(
+        clients.chat,
         db, occurrence_id=occurrence_id, member_id=member_id
     )
     response = CallResponse(

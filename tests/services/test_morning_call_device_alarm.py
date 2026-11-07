@@ -240,18 +240,13 @@ async def test_alarm_sync_payload_is_background_only(monkeypatch):
         requests.append(json.loads(request.content))
         return httpx.Response(200, json={"name": "projects/test/messages/2"})
 
-    client_type = httpx.AsyncClient
-    monkeypatch.setattr(push_send, "_credentials", lambda: (object(), "test"))
     monkeypatch.setattr(push_send, "_access_token", token)
-    monkeypatch.setattr(
-        "app.services.morning_call.transport.httpx.AsyncClient",
-        lambda **kwargs: client_type(transport=httpx.MockTransport(handle), **kwargs),
-    )
-    sender = FCMSender(get_settings())
+    http = httpx.AsyncClient(transport=httpx.MockTransport(handle))
+    sender = FCMSender(get_settings(), push_send.FcmClient(object(), "test", http))
     result = await sender.send_alarm_sync(
         token="device-token", expires_at=datetime.now(UTC) + timedelta(minutes=10)
     )
-    await sender.aclose()
+    await http.aclose()
     assert result.accepted
     message = requests[0]["message"]
     assert "notification" not in message

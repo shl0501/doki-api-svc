@@ -1,4 +1,5 @@
 """Restartable exact-receipt backfill; never infer dialogue order from history."""
+from app.services.character.chat_svc_http import ChatSvcClients
 from sqlalchemy import String, cast, select
 
 from app.services.common import worker_timing as timing
@@ -36,7 +37,7 @@ async def backfill_committed_markers(db, run_id, *, limit=100, after_id=None):
 from app.services.character import chat_svc
 
 
-async def recover_legacy_markers(session_factory, limit=timing.LOOP_BATCH_LIMIT, *, owned_only=False):
+async def recover_legacy_markers(chat: ChatSvcClients, session_factory, limit=timing.LOOP_BATCH_LIMIT, *, owned_only=False):
     """Bounded exact canonical batches for completed pre-receipt references."""
     import asyncio
     from collections import defaultdict
@@ -79,7 +80,9 @@ async def recover_legacy_markers(session_factory, limit=timing.LOOP_BATCH_LIMIT,
             for member_id, group in grouped.items():
                 refs = tuple(ref for _, ref in group)
                 try:
-                    results = await chat_svc.batch_generation_results(refs, member_id=member_id, timeout=5)
+                    results = await chat_svc.batch_generation_results(
+                        chat, refs, member_id=member_id, rest=chat.recovery
+                    )
                     if len(results) != len(refs) or any(result.reference != ref for ref, result in zip(refs, results, strict=True)):
                         raise ChatSvcBatchInvalid('legacy marker batch identity mismatch')
                 except (ChatSvcBatchInvalid, ChatSvcBatchTooLarge):

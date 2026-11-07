@@ -60,6 +60,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.orm import selectinload
 
+from app.clients import build_s3_client
 from app.config import get_settings
 from app.models.character.character_action import CharacterAction
 from app.models.character.character_clip import CharacterClip, ClipMood, ClipPlayType, ClipStatus
@@ -139,7 +140,7 @@ def _source_file(clip: dict, ref: str) -> placement.SourceFile:
     return placement.SourceFile("original", "mp4", ref, "video/mp4", path)
 
 
-async def apply_set(db, item: dict, *, dry_run: bool) -> str:
+async def apply_set(db, item: dict, *, dry_run: bool, s3_client) -> str:
     """세트 하나를 DB 에 반영한다. 돌려주는 값은 로그용 요약이다."""
     from app.services.character.clip import register_clip
 
@@ -177,7 +178,9 @@ async def apply_set(db, item: dict, *, dry_run: bool) -> str:
     for clip in item["clips"]:
         idle = clip["play_type"] == ClipPlayType.IDLE
         if clip["clip_key"] in pending:
-            placed[clip["clip_key"]] = placement.upload_asset(cid, "call_clip", [pending[clip["clip_key"]]])[0]["key"]
+            placed[clip["clip_key"]] = placement.upload_asset(
+                cid, "call_clip", [pending[clip["clip_key"]]], s3_client=s3_client
+            )[0]["key"]
         await register_clip(
             db,
             character_id=cid,
@@ -258,14 +261,16 @@ async def apply_set(db, item: dict, *, dry_run: bool) -> str:
             f" · 내림 {retired} · 되살림 {restored}" + (f" · 옛 행동 끔 {actions_off}" if actions_off else ""))
 
 
-async def run(sets: list[dict], *, dry_run: bool, database_url: str | None = None) -> list[str]:
+async def run(
+    sets: list[dict], *, dry_run: bool, s3_client, database_url: str | None = None
+) -> list[str]:
     engine = create_async_engine(database_url or get_settings().database_url, pool_pre_ping=True)
     try:
         session_factory = async_sessionmaker(engine, expire_on_commit=False)
         async with session_factory() as db:
             lines = []
             for item in sets:
-                lines.append(await apply_set(db, item, dry_run=dry_run))
+                lines.append(await apply_set(db, item, dry_run=dry_run, s3_client=s3_client))
                 if not dry_run:
                     await db.commit()
         return lines
@@ -282,7 +287,9 @@ def main(argv: list[str] | None = None) -> int:
     if not sets:
         print("call clips: 등록할 세트가 없다")
         return 0
-    for line in asyncio.run(run(sets, dry_run=args.dry_run)):
+    # 진입점이 외부 클라이언트를 만든다(ADR-0035 X3).
+    s3_client = build_s3_client(get_settings())
+    for line in asyncio.run(run(sets, dry_run=args.dry_run, s3_client=s3_client)):
         print(line)
     return 0
 

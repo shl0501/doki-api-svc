@@ -76,7 +76,7 @@ def test_malformed_manifest_is_rejected(raw):
 
 def test_lifespan_rejects_bad_fleet_before_starting_resources(monkeypatch):
     from fastapi.testclient import TestClient
-    from tests.test_chat_stream_lifespan import _install_lifecycle_doubles, RecordingClient
+    from tests.test_chat_stream_lifespan import OPENED, _install_lifecycle_doubles
     import app.main as main
     events = []
     settings = _install_lifecycle_doubles(monkeypatch, events)
@@ -84,5 +84,5 @@ def test_lifespan_rejects_bad_fleet_before_starting_resources(monkeypatch):
     with pytest.raises(ValueError, match='manifest'):
         with TestClient(main.create_app()):
             pass
-    assert not RecordingClient.instances
+    assert not OPENED
     assert not events

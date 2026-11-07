@@ -112,16 +112,9 @@ class _TokenSource:
             raise IapStoreUnavailable("구글 결제 서버와 통신하지 못했습니다.") from exc
 
 
-_token_sources: dict[str, _TokenSource] = {}
-
-
 def token_source_for(encoded: str) -> _TokenSource:
-    key = hashlib.sha256(encoded.encode()).hexdigest()
-    source = _token_sources.get(key)
-    if source is None:
-        source = _TokenSource(load_service_account_info(encoded))
-        _token_sources[key] = source
-    return source
+    """서비스 계정 토큰 원천. 진입점(`app/clients.py`)이 한 번 만들어 클라이언트에 싣는다."""
+    return _TokenSource(load_service_account_info(encoded))
 
 
 class GooglePlayClient:
@@ -130,13 +123,12 @@ class GooglePlayClient:
         *,
         package_name: str,
         token_source: Any,
-        http: httpx.AsyncClient | None = None,
-        timeout_seconds: float = 10.0,
+        http: httpx.AsyncClient,
     ) -> None:
+        # http 는 진입점이 시한을 실어 만든다(ADR-0035 X3).
         self.package_name = package_name
         self._token_source = token_source
         self._http = http
-        self._timeout = timeout_seconds
 
     def _app_url(self, path: str) -> str:
         return f"{API_BASE}/applications/{quote(self.package_name, safe='')}{path}"
@@ -144,11 +136,7 @@ class GooglePlayClient:
     async def _get(self, url: str, *, operation: str = "purchase_get") -> httpx.Response:
         headers = {"Authorization": f"Bearer {await self._token_source.token()}"}
         try:
-            if self._http is not None:
-                response = await self._http.get(url, headers=headers, timeout=self._timeout)
-            else:
-                async with httpx.AsyncClient(timeout=self._timeout) as http:
-                    response = await http.get(url, headers=headers)
+            response = await self._http.get(url, headers=headers)
         except httpx.HTTPError as exc:
             logger.warning("google play request failed operation=%s transport=%s", operation, type(exc).__name__)
             raise IapStoreUnavailable("구글 결제 서버와 통신하지 못했습니다.") from exc
@@ -210,15 +198,11 @@ class GooglePlayClient:
         headers = {"Authorization": f"Bearer {await self._token_source.token()}"}
         try:
             # 외부 요청마다 timeout을 새로 시작해 무한히 늘어나지 않도록 전체 복구도 제한한다.
-            async with asyncio.timeout(self._timeout * 2):
+            async with asyncio.timeout(self._http.timeout.read * 2):
                 for attempt in range(2):
                     status = None
                     try:
-                        if self._http is not None:
-                            response = await self._http.post(url, headers=headers, json={}, timeout=self._timeout)
-                        else:
-                            async with httpx.AsyncClient(timeout=self._timeout) as http:
-                                response = await http.post(url, headers=headers, json={})
+                        response = await self._http.post(url, headers=headers, json={})
                         status = response.status_code
                         if 200 <= status < 300:
                             return

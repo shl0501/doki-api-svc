@@ -6,10 +6,10 @@ import logging
 import signal
 import time
 
+from app.clients import open_clients
 from app.config import get_settings
 from app.db.session import AsyncSessionLocal, engine
 from app.services.common.db_work_budget import db_work_session
-from app.services.member.push_send import _credentials
 from app.services.morning_call.delivery import deliver_one
 from app.services.morning_call.scheduler import schedule_due
 from app.services.morning_call.transport import FCMSender
@@ -19,13 +19,22 @@ logger = logging.getLogger(__name__)
 
 async def run(role):
     settings = get_settings()
-    if role != "scheduler" and _credentials() is None:
+    # 외부 클라이언트는 진입점이 만들어 넘긴다(ADR-0035 X3).
+    try:
+        async with open_clients(settings, chat_stream=False) as clients:
+            await _run(role, settings, clients)
+    finally:
+        await engine.dispose()
+
+
+async def _run(role, settings, clients):
+    if role != "scheduler" and clients.fcm is None:
         raise RuntimeError("morning call delivery requires FCM credentials")
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):
         loop.add_signal_handler(sig, stop.set)
-    sender = FCMSender(settings)
+    sender = FCMSender(settings, clients.fcm)
 
     async def poll(name, step):
         heartbeat = 0.0
@@ -62,16 +71,12 @@ async def run(role):
     async def delivery_step():
         return await deliver_one(AsyncSessionLocal, settings, sender)
 
-    try:
-        async with asyncio.TaskGroup() as group:
-            if role != "delivery":
-                group.create_task(poll("scheduler", scheduler_step))
-            if role != "scheduler":
-                for _ in range(settings.morning_call_delivery_concurrency):
-                    group.create_task(poll("delivery", delivery_step))
-    finally:
-        await sender.aclose()
-        await engine.dispose()
+    async with asyncio.TaskGroup() as group:
+        if role != "delivery":
+            group.create_task(poll("scheduler", scheduler_step))
+        if role != "scheduler":
+            for _ in range(settings.morning_call_delivery_concurrency):
+                group.create_task(poll("delivery", delivery_step))
 
 
 def main():

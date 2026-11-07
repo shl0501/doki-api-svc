@@ -10,6 +10,7 @@ from sqlalchemy import func, select
 
 from app.models import ChattingHistory, ChattingRoom, MemberCharacter, VideoChatting
 from tests.services.test_apply_settlement import _CHAPTER, _pair
+from tests.chat_clients import make_chat
 
 pytestmark = pytest.mark.asyncio
 NOW = datetime(2035, 1, 1, tzinfo=timezone.utc)
@@ -266,6 +267,7 @@ async def test_accepted_end_blocks_conflicting_lifecycle(db, action):
     with pytest.raises(DomainError) as raised:
         if action == "start":
             await service.start_call(
+                make_chat(),
                 db, member_id=identity.member_id, character_id=identity.character_id
             )
         else:
@@ -286,7 +288,7 @@ async def test_abandon_commits_exact_run_cleanup_before_return(db, monkeypatch):
     await db.commit()
     seen = []
 
-    async def close(mid, rid):
+    async def close(chat, mid, rid):
         assert not db.in_transaction()
         seen.append(rid)
         return False
@@ -484,7 +486,7 @@ async def test_start_waits_for_pinned_prior_settlement_before_mission_stage(
     await db.commit()
     requested = []
 
-    async def complete(mid, rid):
+    async def complete(chat, mid, rid):
         assert not db.in_transaction()
         requested.append(rid)
         return Settlement(True, run_id=rid, stage_uid=identity.stage_uid)
@@ -496,6 +498,7 @@ async def test_start_waits_for_pinned_prior_settlement_before_mission_stage(
         _liveness({"chapter": {"status": "COMPLETED", "turnLimit": 10}, "turn": {"used": 10, "remaining": 0}}),
     )
     later = await service.start_call(
+        make_chat(),
         db, member_id=identity.member_id, character_id=identity.character_id
     )
     assert requested == ["run-A"] and later.id != call.id and later.mission_stage == 2
@@ -540,7 +543,7 @@ async def test_start_resets_free_chat_with_pinned_unjudged_close(db, monkeypatch
     await db.commit()
     requested = []
 
-    async def close(mid, rid):
+    async def close(chat, mid, rid):
         assert not db.in_transaction()
         requested.append(rid)
         return True
@@ -565,6 +568,7 @@ async def test_start_resets_free_chat_with_pinned_unjudged_close(db, monkeypatch
         _liveness({"chapter": {"status": "COMPLETED", "turnLimit": None}, "turn": {"used": 1, "remaining": None}}),
     )
     later = await service.start_call(
+        make_chat(),
         db, member_id=identity.member_id, character_id=identity.character_id
     )
     assert requested == ["run-A"] and later.id != call.id
@@ -619,6 +623,7 @@ async def test_start_supersedes_retired_unjudged_run_without_wait_recursion(db):
     await db.commit()
     async with asyncio.timeout(1):
         later = await service.start_call(
+            make_chat(),
             db, member_id=identity.member_id, character_id=identity.character_id
         )
     assert later.id != call.id
@@ -642,6 +647,7 @@ async def test_pending_cleanup_prevents_new_call_until_remote_confirmation(
     monkeypatch.setattr(finalization_worker, "wait_for_pair", unavailable)
     with pytest.raises(DomainError) as error:
         await service.start_call(
+            make_chat(),
             db, member_id=identity.member_id, character_id=identity.character_id
         )
     assert error.value.status_code == 503
@@ -751,7 +757,7 @@ async def test_registering_a_new_run_resets_the_pair_affinity_ledger(db):
 def _liveness(body):
     from app.services.character import chat_svc
 
-    async def read(member_id, run_id):
+    async def read(chat, member_id, run_id):
         return chat_svc.liveness_of(body)
 
     return read
@@ -825,7 +831,7 @@ async def test_start_resumes_live_free_chat_call(db, monkeypatch):
     f, identity, call, ChatRunFinalization = await _talked_free_chat_call(db)
     requested = []
 
-    async def close(mid, rid):
+    async def close(chat, mid, rid):
         requested.append(rid)
         return True
 
@@ -836,6 +842,7 @@ async def test_start_resumes_live_free_chat_call(db, monkeypatch):
         _liveness({"chapter": {"status": "ACTIVE", "turnLimit": None}, "turn": {"used": 1, "remaining": None}}),
     )
     later = await service.start_or_resume_call(
+        make_chat(),
         db, member_id=identity.member_id, character_id=identity.character_id
     )
     assert later.call.id == call.id and later.resumed is True
@@ -855,7 +862,7 @@ async def test_start_resumes_when_run_awaits_finalize(db, monkeypatch):
     await db.commit()
     requested = []
 
-    async def complete(mid, rid):
+    async def complete(chat, mid, rid):
         requested.append(rid)
 
     monkeypatch.setattr(chat_svc, "finalize_run", complete)
@@ -865,6 +872,7 @@ async def test_start_resumes_when_run_awaits_finalize(db, monkeypatch):
         _liveness({"chapter": {"status": "RESOLVING", "turnLimit": 10}, "turn": {"used": 10, "remaining": 0}}),
     )
     later = await service.start_or_resume_call(
+        make_chat(),
         db, member_id=identity.member_id, character_id=identity.character_id
     )
     assert later.call.id == call.id and later.resumed is True
@@ -882,6 +890,7 @@ async def test_start_resumes_optimistically_when_chat_svc_unreachable(db, monkey
     await db.commit()
     monkeypatch.setattr(chat_svc, "run_liveness", _liveness(None))
     later = await service.start_or_resume_call(
+        make_chat(),
         db, member_id=identity.member_id, character_id=identity.character_id
     )
     assert later.call.id == call.id
@@ -951,7 +960,7 @@ async def test_start_detects_end_accepted_during_remote_lookup_window(
     (await db.get(Character, identity.character_id)).chat_enabled = True
     await db.commit()
 
-    async def end_lands_meanwhile(member_id, run_id):
+    async def end_lands_meanwhile(chat, member_id, run_id):
         async with db_session_factory() as other:
             await f.request_call_end(
                 other, member_id=identity.member_id, call_id=call.id, now=NOW
@@ -964,6 +973,7 @@ async def test_start_detects_end_accepted_during_remote_lookup_window(
     monkeypatch.setattr(chat_svc, "run_liveness", end_lands_meanwhile)
     with pytest.raises(DomainError) as error:
         await service.start_or_resume_call(
+            make_chat(),
             db, member_id=identity.member_id, character_id=identity.character_id
         )
     assert error.value.status_code == 409
@@ -1004,11 +1014,12 @@ async def test_start_returns_auto_settled_call_for_end_without_remote_lookup(
     )
     await db.commit()
 
-    async def must_not_be_called(member_id, run_id):
+    async def must_not_be_called(chat, member_id, run_id):
         raise AssertionError("ledger already knows the run is settled")
 
     monkeypatch.setattr(chat_svc, "run_liveness", must_not_be_called)
     later = await service.start_or_resume_call(
+        make_chat(),
         db, member_id=identity.member_id, character_id=identity.character_id
     )
     assert later.call.id == call.id and later.resumed is True
@@ -1040,6 +1051,7 @@ async def test_start_uses_local_history_for_resumed_when_chat_svc_unreachable(
     await db.commit()
     monkeypatch.setattr(chat_svc, "run_liveness", _liveness(None))
     later = await service.start_or_resume_call(
+        make_chat(),
         db, member_id=identity.member_id, character_id=identity.character_id
     )
     assert later.call.id == call.id and later.resumed is True

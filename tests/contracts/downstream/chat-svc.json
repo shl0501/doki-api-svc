@@ -1,0 +1,1687 @@
+{
+  "consumer": "api-svc",
+  "provider": "chat-svc",
+  "version": 1,
+  "about": "api-svc 가 이 서비스에 보내는 요청과 읽는 응답 칸의 정본(ADR-0035 X3). 상대 레포에는 복사본을 두고 DIGEST 로 같은지 본다. reads 의 'a.b' 는 칸 경로, '[]' 는 목록 원소, 끝의 '?' 는 없어도 되는 칸이다.",
+  "endpoints": [
+    {
+      "id": "catalog.character",
+      "method": "GET",
+      "path": "/v1/characters/{characterUid}",
+      "kind": "json",
+      "headers": {
+        "required": [
+          "X-User-Id",
+          "X-RQC-Internal-Token"
+        ],
+        "optional": [
+          "X-Request-Id"
+        ]
+      },
+      "query": null,
+      "request": null,
+      "statuses": [
+        200
+      ],
+      "response": {
+        "characterUid": "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
+        "characterSlug": "lee-seoyeon",
+        "availableLocales": [
+          "en",
+          "ja",
+          "ko"
+        ]
+      },
+      "reads": [
+        "availableLocales"
+      ],
+      "callers": [
+        "app/services/character/chat_svc.py content_locales"
+      ]
+    },
+    {
+      "id": "journey.read",
+      "method": "GET",
+      "path": "/v1/me/characters/{characterUid}/journey",
+      "kind": "json",
+      "headers": {
+        "required": [
+          "X-User-Id",
+          "X-RQC-Internal-Token"
+        ],
+        "optional": [
+          "X-Request-Id"
+        ]
+      },
+      "query": null,
+      "request": null,
+      "statuses": [
+        200
+      ],
+      "response": {
+        "characterUid": "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
+        "characterSlug": "lee-seoyeon",
+        "chapters": [
+          {
+            "chapterUid": "74d2ca6b-83b0-4cc4-94c2-5d61e0962166",
+            "chapterSlug": "lee-seoyeon-first-meeting-cafe",
+            "status": "IN_PROGRESS",
+            "activeRunId": "run_ba770eb2b0bf90d81acf64da",
+            "latestOutcome": null,
+            "lastActivityAt": "2026-11-05T13:34:25.856790+00:00"
+          }
+        ]
+      },
+      "reads": [
+        "chapters",
+        "chapters[].activeRunId",
+        "chapters[].turnCount?"
+      ],
+      "callers": [
+        "app/services/character/chat_svc.py active_run, free_chat_turn_count, _open_run"
+      ]
+    },
+    {
+      "id": "session.open",
+      "method": "POST",
+      "path": "/v1/me/characters/{characterUid}/chapters/{chapterUid}/session",
+      "kind": "json",
+      "headers": {
+        "required": [
+          "X-User-Id",
+          "X-RQC-Internal-Token",
+          "Idempotency-Key"
+        ],
+        "optional": [
+          "X-Request-Id"
+        ]
+      },
+      "query": null,
+      "request": {
+        "locale": "ko",
+        "voiceId": "11111111-1111-4111-8111-111111111111",
+        "userDisplayName": "민수",
+        "carryoverFromRunId": "run_previous",
+        "background": "cafe"
+      },
+      "statuses": [
+        200,
+        201,
+        404,
+        409,
+        500
+      ],
+      "response": {
+        "runId": "run_ba770eb2b0bf90d81acf64da",
+        "characterUid": "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
+        "characterSlug": "lee-seoyeon",
+        "chapterUid": "74d2ca6b-83b0-4cc4-94c2-5d61e0962166",
+        "chapterSlug": "lee-seoyeon-first-meeting-cafe",
+        "locale": "ko",
+        "chapter": {
+          "status": "ACTIVE",
+          "title": "친해지기",
+          "goalSummary": "대화 속도와 취향을 확인하며 서로를 알아 간다",
+          "entryStage": "STRANGER",
+          "turnLimit": 10
+        },
+        "turn": {
+          "used": 0,
+          "remaining": 10,
+          "maximum": 10
+        },
+        "relationship": {
+          "stage": "STRANGER",
+          "blockers": []
+        },
+        "affinity": {
+          "score": 0,
+          "target": 50,
+          "rulesVersion": "affinity-rules-v2",
+          "categoryTotals": {
+            "INTEREST": 0,
+            "CARE": 0,
+            "CHARM": 0,
+            "SINCERITY": 0,
+            "CERTAINTY": 0
+          },
+          "lastTurn": null
+        },
+        "messages": [
+          {
+            "turnNo": 0,
+            "role": "character",
+            "text": "안녕하세요… 사진이랑 많이 다르죠?"
+          }
+        ],
+        "evaluation": {
+          "phase": "IN_PROGRESS",
+          "outcome": null,
+          "completionAction": null,
+          "summary": "관계 evidence 누적 중."
+        },
+        "settlement": null,
+        "unlockedChapterUid": null
+      },
+      "reads": [
+        "runId",
+        "run.runId?"
+      ],
+      "callers": [
+        "app/services/character/chat_svc.py _open_run",
+        "app/services/conversation/finalization_worker.py process_call_session"
+      ],
+      "errorCodes": [
+        "LOCALE_NOT_AVAILABLE"
+      ],
+      "note": "request 의 carryoverFromRunId·background 는 있을 때만 싣는다(통화 세션은 background 를 실을 수 있다)."
+    },
+    {
+      "id": "run.read",
+      "method": "GET",
+      "path": "/v1/runs/{runId}",
+      "kind": "json",
+      "headers": {
+        "required": [
+          "X-User-Id",
+          "X-RQC-Internal-Token"
+        ],
+        "optional": [
+          "X-Request-Id"
+        ]
+      },
+      "query": null,
+      "request": null,
+      "statuses": [
+        200,
+        404
+      ],
+      "response": {
+        "runId": "run_ba770eb2b0bf90d81acf64da",
+        "characterUid": "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
+        "characterSlug": "lee-seoyeon",
+        "chapterUid": "74d2ca6b-83b0-4cc4-94c2-5d61e0962166",
+        "chapterSlug": "lee-seoyeon-first-meeting-cafe",
+        "locale": "ko",
+        "chapter": {
+          "status": "ACTIVE",
+          "title": "친해지기",
+          "goalSummary": "대화 속도와 취향을 확인하며 서로를 알아 간다",
+          "entryStage": "STRANGER",
+          "turnLimit": 10
+        },
+        "turn": {
+          "used": 0,
+          "remaining": 10,
+          "maximum": 10
+        },
+        "relationship": {
+          "stage": "STRANGER",
+          "blockers": []
+        },
+        "affinity": {
+          "score": 0,
+          "target": 50,
+          "rulesVersion": "affinity-rules-v2",
+          "categoryTotals": {
+            "INTEREST": 0,
+            "CARE": 0,
+            "CHARM": 0,
+            "SINCERITY": 0,
+            "CERTAINTY": 0
+          },
+          "lastTurn": null
+        },
+        "messages": [
+          {
+            "turnNo": 0,
+            "role": "character",
+            "text": "안녕하세요… 사진이랑 많이 다르죠?"
+          }
+        ],
+        "evaluation": {
+          "phase": "IN_PROGRESS",
+          "outcome": null,
+          "completionAction": null,
+          "summary": "관계 evidence 누적 중."
+        },
+        "settlement": null,
+        "unlockedChapterUid": null
+      },
+      "reads": [
+        "runId",
+        "characterUid",
+        "chapterUid",
+        "locale",
+        "chapter.status",
+        "chapter.turnLimit",
+        "turn.used",
+        "turn.remaining",
+        "messages[].turnNo",
+        "messages[].role",
+        "messages[].text",
+        "affinity.score",
+        "affinity.target",
+        "affinity.lastTurn",
+        "affinity.lastTurn.turnNo?",
+        "affinity.lastTurn.turnTotal?",
+        "affinity.lastTurn.topCategory?",
+        "settlement",
+        "settlement.outcome?",
+        "assessment.blocked?",
+        "assessment.blockedSince?",
+        "userFinalMessage?"
+      ],
+      "callers": [
+        "app/services/character/chat_svc.py _is_usable, close_run_on_exit, _run_body, run_liveness, run_is_gone",
+        "app/services/conversation/service.py _session_view",
+        "app/services/conversation/finalization_worker.py _read_run",
+        "app/ops/finalization_ops.py inspect"
+      ],
+      "errorCodes": [
+        "RUN_NOT_FOUND"
+      ]
+    },
+    {
+      "id": "run.finalize",
+      "method": "POST",
+      "path": "/v1/runs/{runId}/finalize",
+      "kind": "json",
+      "headers": {
+        "required": [
+          "X-User-Id",
+          "X-RQC-Internal-Token"
+        ],
+        "optional": [
+          "X-Request-Id"
+        ]
+      },
+      "query": null,
+      "request": {
+        "clientActionId": "0f1e2d3c4b5a69788796a5b4c3d2e1f0"
+      },
+      "statuses": [
+        200
+      ],
+      "response": {
+        "runId": "run_ba770eb2b0bf90d81acf64da",
+        "characterUid": "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
+        "characterSlug": "lee-seoyeon",
+        "chapterUid": "74d2ca6b-83b0-4cc4-94c2-5d61e0962166",
+        "chapterSlug": "lee-seoyeon-first-meeting-cafe",
+        "locale": "ko",
+        "chapter": {
+          "status": "COMPLETED",
+          "title": "친해지기",
+          "goalSummary": "대화 속도와 취향을 확인하며 서로를 알아 간다",
+          "entryStage": "STRANGER",
+          "turnLimit": 10
+        },
+        "turn": {
+          "used": 10,
+          "remaining": 0,
+          "maximum": 10
+        },
+        "relationship": {
+          "stage": "STRANGER",
+          "blockers": []
+        },
+        "affinity": {
+          "score": 0,
+          "target": 50,
+          "rulesVersion": "affinity-rules-v2",
+          "categoryTotals": {
+            "INTEREST": 0,
+            "CARE": 0,
+            "CHARM": 0,
+            "SINCERITY": 0,
+            "CERTAINTY": 0
+          },
+          "lastTurn": null
+        },
+        "messages": [
+          {
+            "turnNo": 0,
+            "role": "character",
+            "text": "안녕하세요… 사진이랑 많이 다르죠?"
+          }
+        ],
+        "evaluation": {
+          "phase": "IN_PROGRESS",
+          "outcome": null,
+          "completionAction": null,
+          "summary": "관계 evidence 누적 중."
+        },
+        "settlement": {
+          "outcome": "PASS",
+          "affinityScore": 62,
+          "affinityTarget": 50,
+          "reasonCodes": [
+            "TARGET_REACHED"
+          ]
+        },
+        "unlockedChapterUid": null
+      },
+      "reads": [
+        "runId",
+        "chapterUid",
+        "chapter.status",
+        "relationship.stage",
+        "settlement.outcome",
+        "settlement.affinityScore",
+        "settlement.affinityTarget",
+        "settlement.reasonCodes",
+        "characterDialogue?"
+      ],
+      "callers": [
+        "app/services/character/chat_svc.py _finalize_raw, normalize_settlement"
+      ]
+    },
+    {
+      "id": "run.abandon",
+      "method": "POST",
+      "path": "/v1/runs/{runId}/abandon",
+      "kind": "json",
+      "headers": {
+        "required": [
+          "X-User-Id",
+          "X-RQC-Internal-Token"
+        ],
+        "optional": [
+          "X-Request-Id"
+        ]
+      },
+      "query": null,
+      "request": {},
+      "statuses": [
+        200
+      ],
+      "response": {
+        "runId": "run_ba770eb2b0bf90d81acf64da",
+        "characterUid": "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
+        "characterSlug": "lee-seoyeon",
+        "chapterUid": "74d2ca6b-83b0-4cc4-94c2-5d61e0962166",
+        "chapterSlug": "lee-seoyeon-first-meeting-cafe",
+        "locale": "ko",
+        "chapter": {
+          "status": "ACTIVE",
+          "title": "친해지기",
+          "goalSummary": "대화 속도와 취향을 확인하며 서로를 알아 간다",
+          "entryStage": "STRANGER",
+          "turnLimit": 10
+        },
+        "turn": {
+          "used": 0,
+          "remaining": 10,
+          "maximum": 10
+        },
+        "relationship": {
+          "stage": "STRANGER",
+          "blockers": []
+        },
+        "affinity": {
+          "score": 0,
+          "target": 50,
+          "rulesVersion": "affinity-rules-v2",
+          "categoryTotals": {
+            "INTEREST": 0,
+            "CARE": 0,
+            "CHARM": 0,
+            "SINCERITY": 0,
+            "CERTAINTY": 0
+          },
+          "lastTurn": null
+        },
+        "messages": [
+          {
+            "turnNo": 0,
+            "role": "character",
+            "text": "안녕하세요… 사진이랑 많이 다르죠?"
+          }
+        ],
+        "evaluation": {
+          "phase": "IN_PROGRESS",
+          "outcome": null,
+          "completionAction": null,
+          "summary": "관계 evidence 누적 중."
+        },
+        "settlement": null,
+        "unlockedChapterUid": null
+      },
+      "reads": [],
+      "callers": [
+        "app/services/character/chat_svc.py close_run_on_exit"
+      ]
+    },
+    {
+      "id": "run.end",
+      "method": "POST",
+      "path": "/v1/runs/{runId}/end",
+      "kind": "json",
+      "headers": {
+        "required": [
+          "X-User-Id",
+          "X-RQC-Internal-Token"
+        ],
+        "optional": [
+          "X-Request-Id"
+        ]
+      },
+      "query": null,
+      "request": {
+        "clientActionId": "0f1e2d3c4b5a69788796a5b4c3d2e1f0"
+      },
+      "statuses": [
+        200
+      ],
+      "response": {
+        "runId": "run_ba770eb2b0bf90d81acf64da",
+        "characterUid": "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
+        "characterSlug": "lee-seoyeon",
+        "chapterUid": "74d2ca6b-83b0-4cc4-94c2-5d61e0962166",
+        "chapterSlug": "lee-seoyeon-first-meeting-cafe",
+        "locale": "ko",
+        "chapter": {
+          "status": "ACTIVE",
+          "title": "친해지기",
+          "goalSummary": "대화 속도와 취향을 확인하며 서로를 알아 간다",
+          "entryStage": "STRANGER",
+          "turnLimit": 10
+        },
+        "turn": {
+          "used": 0,
+          "remaining": 10,
+          "maximum": 10
+        },
+        "relationship": {
+          "stage": "STRANGER",
+          "blockers": []
+        },
+        "affinity": {
+          "score": 0,
+          "target": 50,
+          "rulesVersion": "affinity-rules-v2",
+          "categoryTotals": {
+            "INTEREST": 0,
+            "CARE": 0,
+            "CHARM": 0,
+            "SINCERITY": 0,
+            "CERTAINTY": 0
+          },
+          "lastTurn": null
+        },
+        "messages": [
+          {
+            "turnNo": 0,
+            "role": "character",
+            "text": "안녕하세요… 사진이랑 많이 다르죠?"
+          }
+        ],
+        "evaluation": {
+          "phase": "IN_PROGRESS",
+          "outcome": null,
+          "completionAction": null,
+          "summary": "관계 evidence 누적 중."
+        },
+        "settlement": null,
+        "unlockedChapterUid": null
+      },
+      "reads": [],
+      "callers": [
+        "app/services/character/chat_svc.py close_run_on_exit"
+      ]
+    },
+    {
+      "id": "run.locale",
+      "method": "POST",
+      "path": "/v1/runs/{runId}/locale",
+      "kind": "json",
+      "headers": {
+        "required": [
+          "X-User-Id",
+          "X-RQC-Internal-Token"
+        ],
+        "optional": [
+          "X-Request-Id"
+        ]
+      },
+      "query": null,
+      "request": {
+        "locale": "en",
+        "voiceId": "11111111-1111-4111-8111-111111111111"
+      },
+      "statuses": [
+        200,
+        409
+      ],
+      "response": {
+        "runId": "run_ba770eb2b0bf90d81acf64da",
+        "characterUid": "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
+        "characterSlug": "lee-seoyeon",
+        "chapterUid": "74d2ca6b-83b0-4cc4-94c2-5d61e0962166",
+        "chapterSlug": "lee-seoyeon-first-meeting-cafe",
+        "locale": "ko",
+        "chapter": {
+          "status": "ACTIVE",
+          "title": "친해지기",
+          "goalSummary": "대화 속도와 취향을 확인하며 서로를 알아 간다",
+          "entryStage": "STRANGER",
+          "turnLimit": 10
+        },
+        "turn": {
+          "used": 0,
+          "remaining": 10,
+          "maximum": 10
+        },
+        "relationship": {
+          "stage": "STRANGER",
+          "blockers": []
+        },
+        "affinity": {
+          "score": 0,
+          "target": 50,
+          "rulesVersion": "affinity-rules-v2",
+          "categoryTotals": {
+            "INTEREST": 0,
+            "CARE": 0,
+            "CHARM": 0,
+            "SINCERITY": 0,
+            "CERTAINTY": 0
+          },
+          "lastTurn": null
+        },
+        "messages": [
+          {
+            "turnNo": 0,
+            "role": "character",
+            "text": "안녕하세요… 사진이랑 많이 다르죠?"
+          }
+        ],
+        "evaluation": {
+          "phase": "IN_PROGRESS",
+          "outcome": null,
+          "completionAction": null,
+          "summary": "관계 evidence 누적 중."
+        },
+        "settlement": null,
+        "unlockedChapterUid": null
+      },
+      "reads": [],
+      "callers": [
+        "app/services/character/chat_svc.py _align_run_locale"
+      ],
+      "errorCodes": [
+        "RUN_LOCALE_SWITCH_BUSY"
+      ]
+    },
+    {
+      "id": "run.generation",
+      "method": "GET",
+      "path": "/v1/runs/{runId}/generation",
+      "kind": "json",
+      "headers": {
+        "required": [
+          "X-User-Id",
+          "X-RQC-Internal-Token"
+        ],
+        "optional": [
+          "X-Request-Id"
+        ]
+      },
+      "query": {
+        "clientMessageId": "m-1"
+      },
+      "request": null,
+      "statuses": [
+        200,
+        404,
+        409
+      ],
+      "response": {
+        "runId": "run_ba770eb2b0bf90d81acf64da",
+        "clientMessageId": "m-1",
+        "generationJobId": "job-1",
+        "turnNo": 1,
+        "attempt": 1,
+        "executionMode": "inline",
+        "status": "ready",
+        "userMessage": "안녕",
+        "terminal": {
+          "eventId": 42,
+          "eventType": "output_ready",
+          "occurredAt": "2026-11-05T00:00:00+00:00",
+          "data": {
+            "segments": [
+              {
+                "segmentId": "s-1",
+                "text": "응, 안녕"
+              }
+            ]
+          }
+        }
+      },
+      "reads": [
+        "runId",
+        "clientMessageId",
+        "generationJobId",
+        "turnNo",
+        "attempt",
+        "executionMode",
+        "status",
+        "userMessage",
+        "userMessageFingerprint?",
+        "terminal.eventId",
+        "terminal.eventType",
+        "terminal.occurredAt",
+        "terminal.data",
+        "terminal.data.runEvent?"
+      ],
+      "callers": [
+        "app/services/character/chat_svc.py generation_result",
+        "app/services/chat_stream/retrieval.py",
+        "app/services/conversation/reply_suggestions.py"
+      ]
+    },
+    {
+      "id": "generation.batchGet",
+      "method": "POST",
+      "path": "/v1/generation-results:batchGet",
+      "kind": "json",
+      "headers": {
+        "required": [
+          "X-User-Id",
+          "X-RQC-Internal-Token"
+        ],
+        "optional": [
+          "X-Request-Id"
+        ]
+      },
+      "query": null,
+      "request": {
+        "references": [
+          {
+            "runId": "run_ba770eb2b0bf90d81acf64da",
+            "clientMessageId": "m-1",
+            "generationJobId": "job-1",
+            "attempt": 1,
+            "terminalEventId": 42,
+            "executionMode": "inline"
+          }
+        ]
+      },
+      "statuses": [
+        200
+      ],
+      "response": {
+        "results": [
+          {
+            "runId": "run_ba770eb2b0bf90d81acf64da",
+            "clientMessageId": "m-1",
+            "generationJobId": "job-1",
+            "turnNo": 1,
+            "attempt": 1,
+            "executionMode": "inline",
+            "status": "ready",
+            "userMessage": "안녕",
+            "terminal": {
+              "eventId": 42,
+              "eventType": "output_ready",
+              "occurredAt": "2026-11-05T00:00:00+00:00",
+              "data": {
+                "segments": [
+                  {
+                    "segmentId": "s-1",
+                    "text": "응, 안녕"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "reads": [
+        "results",
+        "results[].runId",
+        "results[].clientMessageId",
+        "results[].generationJobId",
+        "results[].turnNo",
+        "results[].attempt",
+        "results[].executionMode",
+        "results[].status",
+        "results[].userMessage",
+        "results[].terminal.eventId",
+        "results[].terminal.eventType",
+        "results[].terminal.occurredAt",
+        "results[].terminal.data"
+      ],
+      "callers": [
+        "app/services/character/chat_svc_http.py batch_generation_results",
+        "app/services/character/chat_svc_batch.py encode_batch_request, decode_batch_response"
+      ]
+    },
+    {
+      "id": "run.replySuggestions.create",
+      "method": "POST",
+      "path": "/v1/runs/{runId}/reply-suggestions",
+      "kind": "json",
+      "headers": {
+        "required": [
+          "X-User-Id",
+          "X-RQC-Internal-Token"
+        ],
+        "optional": [
+          "X-Request-Id"
+        ]
+      },
+      "query": null,
+      "request": {
+        "basedOnTurnNo": 1
+      },
+      "statuses": [
+        200,
+        202,
+        404,
+        409
+      ],
+      "response": {
+        "runId": "run_ba770eb2b0bf90d81acf64da",
+        "basedOnTurnNo": 1,
+        "status": "generating",
+        "suggestionSetId": null,
+        "suggestions": [],
+        "reasonCode": null,
+        "retryAfterMs": 800
+      },
+      "reads": [
+        "runId",
+        "basedOnTurnNo",
+        "status",
+        "reasonCode?",
+        "suggestionSetId?",
+        "retryAfterMs?",
+        "suggestions",
+        "suggestions[].id?",
+        "suggestions[].text?"
+      ],
+      "callers": [
+        "app/services/conversation/reply_suggestions.py _forward, _parse_upstream"
+      ]
+    },
+    {
+      "id": "run.replySuggestions.read",
+      "method": "GET",
+      "path": "/v1/runs/{runId}/reply-suggestions",
+      "kind": "json",
+      "headers": {
+        "required": [
+          "X-User-Id",
+          "X-RQC-Internal-Token"
+        ],
+        "optional": [
+          "X-Request-Id"
+        ]
+      },
+      "query": {
+        "basedOnTurnNo": "1"
+      },
+      "request": null,
+      "statuses": [
+        200,
+        404,
+        409
+      ],
+      "response": {
+        "runId": "run_ba770eb2b0bf90d81acf64da",
+        "basedOnTurnNo": 1,
+        "status": "generating",
+        "suggestionSetId": null,
+        "suggestions": [],
+        "reasonCode": null,
+        "retryAfterMs": 800
+      },
+      "reads": [
+        "runId",
+        "basedOnTurnNo",
+        "status",
+        "reasonCode?",
+        "suggestionSetId?",
+        "retryAfterMs?",
+        "suggestions",
+        "suggestions[].id?",
+        "suggestions[].text?"
+      ],
+      "callers": [
+        "app/services/conversation/reply_suggestions.py _forward, _parse_upstream"
+      ]
+    },
+    {
+      "id": "run.aside",
+      "method": "POST",
+      "path": "/v1/runs/{runId}/aside",
+      "kind": "json",
+      "headers": {
+        "required": [
+          "X-User-Id",
+          "X-RQC-Internal-Token"
+        ],
+        "optional": [
+          "X-Request-Id"
+        ]
+      },
+      "query": null,
+      "request": {
+        "observation": {
+          "v": 1,
+          "camera": "on",
+          "items": [
+            {
+              "key": "hand.finger_heart",
+              "ago_s": 0.5
+            }
+          ]
+        },
+        "ttsClientId": "tts-client-1"
+      },
+      "statuses": [
+        200,
+        409
+      ],
+      "response": {
+        "dialogue": "어, 하트 해 준 거야?"
+      },
+      "reads": [
+        "dialogue"
+      ],
+      "callers": [
+        "app/services/conversation/call_aside.py _generate"
+      ],
+      "note": "409 는 api-svc 가 REACTION_NOT_NOW 로 읽는다. 그 밖의 4xx·5xx 는 CHAT_STREAM_UNAVAILABLE."
+    },
+    {
+      "id": "run.lifecycle",
+      "method": "POST",
+      "path": "/v1/runs/{runId}/lifecycle",
+      "kind": "json",
+      "headers": {
+        "required": [
+          "X-User-Id",
+          "X-RQC-Internal-Token"
+        ],
+        "optional": [
+          "X-Request-Id"
+        ]
+      },
+      "query": null,
+      "request": {
+        "operationId": "op-1",
+        "clientActionId": "op-1",
+        "commandKind": "FINALIZE",
+        "characterUid": "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
+        "chapterUid": "74d2ca6b-83b0-4cc4-94c2-5d61e0962166"
+      },
+      "statuses": [
+        200,
+        202
+      ],
+      "response": {
+        "operationId": "op-1",
+        "runId": "run_ba770eb2b0bf90d81acf64da",
+        "commandKind": "FINALIZE",
+        "state": "PENDING"
+      },
+      "reads": [
+        "operationId",
+        "runId",
+        "commandKind",
+        "state",
+        "completion?"
+      ],
+      "callers": [
+        "app/services/character/chat_svc_lifecycle.py send_command",
+        "app/services/conversation/finalization_lifecycle.py"
+      ],
+      "note": "200 이면 completion 을 chat_svc_lifecycle.Completion 으로 검증한다."
+    },
+    {
+      "id": "run.lifecycleStatus",
+      "method": "GET",
+      "path": "/v1/runs/{runId}/lifecycle-status",
+      "kind": "json",
+      "headers": {
+        "required": [
+          "X-User-Id",
+          "X-RQC-Internal-Token"
+        ],
+        "optional": [
+          "X-Request-Id"
+        ]
+      },
+      "query": null,
+      "request": null,
+      "statuses": [
+        200
+      ],
+      "response": {
+        "runId": "run_ba770eb2b0bf90d81acf64da",
+        "characterUid": "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
+        "chapterUid": "74d2ca6b-83b0-4cc4-94c2-5d61e0962166",
+        "status": "ACTIVE",
+        "turnLimit": 10,
+        "usedTurns": 3,
+        "remainingTurns": 7
+      },
+      "reads": [
+        "runId",
+        "characterUid",
+        "chapterUid",
+        "status",
+        "turnLimit",
+        "usedTurns",
+        "remainingTurns"
+      ],
+      "callers": [
+        "app/services/character/chat_svc_lifecycle.py read_status (LifecycleStatus)"
+      ]
+    },
+    {
+      "id": "run.control",
+      "method": "GET",
+      "path": "/internal/v2/runs/{runId}/control",
+      "kind": "json",
+      "headers": {
+        "required": [
+          "X-User-Id",
+          "X-RQC-Internal-Token"
+        ],
+        "optional": [
+          "X-Request-Id"
+        ]
+      },
+      "query": null,
+      "request": null,
+      "statuses": [
+        200
+      ],
+      "response": {
+        "runId": "run_ba770eb2b0bf90d81acf64da",
+        "ownerId": "7",
+        "characterUid": "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
+        "chapterUid": "74d2ca6b-83b0-4cc4-94c2-5d61e0962166",
+        "stateVersion": 4,
+        "admissionClosed": false,
+        "status": "ACTIVE",
+        "turnLimit": 10,
+        "usedTurns": 3,
+        "assessedThroughTurn": 3,
+        "cutoffTurn": null,
+        "contentRef": {
+          "releaseId": "rel-1",
+          "characterVersionId": 1,
+          "chapterVersionId": 1,
+          "generationProfileVersionId": 1
+        }
+      },
+      "reads": [
+        "runId",
+        "ownerId",
+        "characterUid",
+        "chapterUid",
+        "stateVersion",
+        "admissionClosed",
+        "status",
+        "turnLimit",
+        "usedTurns",
+        "assessedThroughTurn",
+        "cutoffTurn",
+        "contentRef.releaseId",
+        "contentRef.characterVersionId",
+        "contentRef.chapterVersionId",
+        "contentRef.generationProfileVersionId"
+      ],
+      "callers": [
+        "app/services/character/chat_svc_control.py read_control (RunControl)"
+      ]
+    },
+    {
+      "id": "lifecycleCompletions.claim",
+      "method": "POST",
+      "path": "/internal/lifecycle-completions:claim",
+      "kind": "json",
+      "headers": {
+        "required": [
+          "X-RQC-Internal-Token"
+        ],
+        "optional": [
+          "X-Request-Id"
+        ]
+      },
+      "query": null,
+      "request": {
+        "limit": 20
+      },
+      "statuses": [
+        200
+      ],
+      "response": {
+        "completions": []
+      },
+      "reads": [
+        "completions"
+      ],
+      "callers": [
+        "app/services/character/chat_svc_lifecycle.py claim_completions (Completion)"
+      ]
+    },
+    {
+      "id": "lifecycleCompletions.ack",
+      "method": "POST",
+      "path": "/internal/lifecycle-completions:ack",
+      "kind": "json",
+      "headers": {
+        "required": [
+          "X-RQC-Internal-Token"
+        ],
+        "optional": [
+          "X-Request-Id"
+        ]
+      },
+      "query": null,
+      "request": {
+        "acks": [
+          {
+            "operationId": "op-1",
+            "claimToken": "5b6f8e0a-3c1d-4d8e-9f00-1a2b3c4d5e6f",
+            "resultVersion": 1,
+            "resultDigest": "0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        ]
+      },
+      "statuses": [
+        200
+      ],
+      "response": {
+        "acked": [
+          "op-1"
+        ]
+      },
+      "reads": [
+        "acked"
+      ],
+      "callers": [
+        "app/services/character/chat_svc_lifecycle.py acknowledge_references"
+      ]
+    },
+    {
+      "id": "lifecycleCompletions.release",
+      "method": "POST",
+      "path": "/internal/lifecycle-completions:release",
+      "kind": "json",
+      "headers": {
+        "required": [
+          "X-RQC-Internal-Token"
+        ],
+        "optional": [
+          "X-Request-Id"
+        ]
+      },
+      "query": null,
+      "request": {
+        "releases": [
+          {
+            "operationId": "op-1",
+            "claimToken": "5b6f8e0a-3c1d-4d8e-9f00-1a2b3c4d5e6f",
+            "resultVersion": 1,
+            "resultDigest": "0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        ]
+      },
+      "statuses": [
+        200
+      ],
+      "response": {
+        "released": [
+          "op-1"
+        ]
+      },
+      "reads": [
+        "released"
+      ],
+      "callers": [
+        "app/services/character/chat_svc_lifecycle.py release_references"
+      ]
+    },
+    {
+      "id": "runEvents.claim",
+      "method": "POST",
+      "path": "/internal/run-events:claim",
+      "kind": "json",
+      "headers": {
+        "required": [
+          "X-RQC-Internal-Token"
+        ],
+        "optional": [
+          "X-Request-Id"
+        ]
+      },
+      "query": null,
+      "request": {
+        "limit": 20
+      },
+      "statuses": [
+        200
+      ],
+      "response": {
+        "events": []
+      },
+      "reads": [
+        "events",
+        "events[].event",
+        "events[].claimToken",
+        "events[].claimDeadline"
+      ],
+      "callers": [
+        "app/services/character/chat_svc_events.py claim_events (RunEventV1)"
+      ]
+    },
+    {
+      "id": "runEvents.ack",
+      "method": "POST",
+      "path": "/internal/run-events:ack",
+      "kind": "json",
+      "headers": {
+        "required": [
+          "X-RQC-Internal-Token"
+        ],
+        "optional": [
+          "X-Request-Id"
+        ]
+      },
+      "query": null,
+      "request": {
+        "eventId": "1",
+        "claimToken": "5b6f8e0a-3c1d-4d8e-9f00-1a2b3c4d5e6f",
+        "schemaVersion": 1,
+        "digest": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "statuses": [
+        200
+      ],
+      "response": {
+        "acknowledged": true
+      },
+      "reads": [
+        "acknowledged"
+      ],
+      "callers": [
+        "app/services/character/chat_svc_events.py ack_event"
+      ]
+    },
+    {
+      "id": "runEvents.ackBatch",
+      "method": "POST",
+      "path": "/internal/run-events:ackBatch",
+      "kind": "json",
+      "headers": {
+        "required": [
+          "X-RQC-Internal-Token"
+        ],
+        "optional": [
+          "X-Request-Id"
+        ]
+      },
+      "query": null,
+      "request": {
+        "acks": [
+          {
+            "eventId": "1",
+            "claimToken": "5b6f8e0a-3c1d-4d8e-9f00-1a2b3c4d5e6f",
+            "schemaVersion": 1,
+            "digest": "0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        ]
+      },
+      "statuses": [
+        200
+      ],
+      "response": {
+        "acknowledged": [
+          "1"
+        ]
+      },
+      "reads": [
+        "acknowledged"
+      ],
+      "callers": [
+        "app/services/character/chat_svc_events.py ack_events"
+      ]
+    },
+    {
+      "id": "runEvents.release",
+      "method": "POST",
+      "path": "/internal/run-events:release",
+      "kind": "json",
+      "headers": {
+        "required": [
+          "X-RQC-Internal-Token"
+        ],
+        "optional": [
+          "X-Request-Id"
+        ]
+      },
+      "query": null,
+      "request": {
+        "eventId": "1",
+        "claimToken": "5b6f8e0a-3c1d-4d8e-9f00-1a2b3c4d5e6f",
+        "schemaVersion": 1,
+        "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+        "retryAfterSeconds": 5
+      },
+      "statuses": [
+        200
+      ],
+      "response": {
+        "released": true
+      },
+      "reads": [
+        "released"
+      ],
+      "callers": [
+        "app/services/character/chat_svc_events.py release_event"
+      ]
+    },
+    {
+      "id": "runEvents.resolve",
+      "method": "POST",
+      "path": "/internal/run-events:resolve",
+      "kind": "json",
+      "headers": {
+        "required": [
+          "X-RQC-Internal-Token"
+        ],
+        "optional": [
+          "X-Request-Id"
+        ]
+      },
+      "query": null,
+      "request": {
+        "references": [
+          {
+            "ownerId": "7",
+            "runId": "run_ba770eb2b0bf90d81acf64da",
+            "jobId": "job-1",
+            "attempt": 1,
+            "terminalEventId": "42"
+          }
+        ]
+      },
+      "statuses": [
+        200
+      ],
+      "response": {
+        "manifests": [
+          {
+            "ownerId": "7",
+            "runId": "run_ba770eb2b0bf90d81acf64da",
+            "jobId": "job-1",
+            "attempt": 1,
+            "terminalEventId": "42",
+            "clientMessageId": "m-1",
+            "turnNo": 1,
+            "executionMode": "inline",
+            "kind": "MESSAGE"
+          }
+        ]
+      },
+      "reads": [
+        "manifests",
+        "manifests[].ownerId",
+        "manifests[].runId",
+        "manifests[].jobId",
+        "manifests[].attempt",
+        "manifests[].terminalEventId",
+        "manifests[].clientMessageId",
+        "manifests[].turnNo",
+        "manifests[].executionMode",
+        "manifests[].kind"
+      ],
+      "callers": [
+        "app/services/character/chat_svc_events.py resolve_events, validate_manifest"
+      ]
+    },
+    {
+      "id": "generations.recover",
+      "method": "POST",
+      "path": "/internal/generations:recover",
+      "kind": "json",
+      "headers": {
+        "required": [
+          "X-RQC-Internal-Token"
+        ],
+        "optional": [
+          "X-Request-Id"
+        ]
+      },
+      "query": null,
+      "request": {
+        "references": [
+          {
+            "ownerId": "7",
+            "runId": "run_ba770eb2b0bf90d81acf64da",
+            "jobId": "job-1",
+            "attempt": 1,
+            "clientMessageId": "m-1",
+            "executionMode": "inline"
+          }
+        ]
+      },
+      "statuses": [
+        200
+      ],
+      "response": {
+        "results": [
+          {
+            "reference": {
+              "ownerId": "7",
+              "runId": "run_ba770eb2b0bf90d81acf64da",
+              "jobId": "job-1",
+              "attempt": 1,
+              "clientMessageId": "m-1",
+              "executionMode": "inline"
+            },
+            "runEvent": null,
+            "errorCode": "GENERATION_NOT_FOUND"
+          }
+        ]
+      },
+      "reads": [
+        "results",
+        "results[].reference",
+        "results[].runEvent",
+        "results[].errorCode"
+      ],
+      "callers": [
+        "app/services/character/chat_svc_recovery.py recover_generations"
+      ]
+    },
+    {
+      "id": "generations.fence",
+      "method": "POST",
+      "path": "/internal/generations:fence",
+      "kind": "json",
+      "headers": {
+        "required": [
+          "X-RQC-Internal-Token"
+        ],
+        "optional": [
+          "X-Request-Id"
+        ]
+      },
+      "query": null,
+      "request": {
+        "ownerId": "7",
+        "runId": "run_ba770eb2b0bf90d81acf64da",
+        "clientMessageId": "m-1",
+        "targetAttempt": 1,
+        "operationKind": "message",
+        "userMessageFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "statuses": [
+        200,
+        404,
+        409
+      ],
+      "response": {
+        "runId": "run_ba770eb2b0bf90d81acf64da",
+        "clientMessageId": "m-1",
+        "generationJobId": "job-1",
+        "turnNo": 1,
+        "attempt": 1,
+        "executionMode": "inline",
+        "status": "ready",
+        "userMessage": "안녕",
+        "terminal": {
+          "eventId": 42,
+          "eventType": "output_ready",
+          "occurredAt": "2026-11-05T00:00:00+00:00",
+          "data": {
+            "segments": [
+              {
+                "segmentId": "s-1",
+                "text": "응, 안녕"
+              }
+            ]
+          }
+        }
+      },
+      "reads": [
+        "runId",
+        "clientMessageId",
+        "generationJobId",
+        "turnNo",
+        "attempt",
+        "executionMode",
+        "status",
+        "userMessage",
+        "userMessageFingerprint?",
+        "terminal.eventId",
+        "terminal.eventType",
+        "terminal.occurredAt",
+        "terminal.data",
+        "terminal.data.runEvent?"
+      ],
+      "callers": [
+        "app/services/character/chat_svc_recovery.py fence_generation"
+      ],
+      "note": "opening 펜스는 userMessageFingerprint 를 싣지 않는다."
+    },
+    {
+      "id": "run.messages.stream",
+      "method": "POST",
+      "path": "/v1/runs/{runId}/messages:stream",
+      "kind": "sse",
+      "headers": {
+        "required": [
+          "X-User-Id",
+          "X-RQC-Internal-Token"
+        ],
+        "optional": [
+          "X-Request-Id"
+        ]
+      },
+      "query": null,
+      "request": {
+        "userMessage": "안녕",
+        "clientMessageId": "m-1",
+        "targetAttempt": 1,
+        "ttsClientId": "tts-client-1",
+        "observation": {
+          "v": 1,
+          "camera": "on",
+          "items": [
+            {
+              "key": "head.nod",
+              "ago_s": 1
+            }
+          ]
+        }
+      },
+      "statuses": [
+        200
+      ],
+      "response": null,
+      "reads": [],
+      "callers": [
+        "app/services/chat_stream/upstream.py open_message",
+        "app/services/chat_stream/sse.py"
+      ],
+      "events": {
+        "accepted": [
+          "generationJobId",
+          "turnNo",
+          "attempt",
+          "status",
+          "executionMode"
+        ],
+        "draft_delta": [
+          "generationJobId",
+          "turnNo",
+          "draftId",
+          "seq",
+          "text"
+        ],
+        "draft_reset": [
+          "generationJobId",
+          "turnNo",
+          "discardedDraftId",
+          "reasonCode"
+        ],
+        "sentence": [
+          "generationJobId",
+          "turnNo",
+          "attempt",
+          "seq",
+          "segmentId",
+          "text"
+        ],
+        "output_ready": [
+          "generationJobId",
+          "turnNo",
+          "attempt",
+          "segments"
+        ],
+        "failed": [
+          "generationJobId",
+          "turnNo",
+          "attempt",
+          "errorCode",
+          "retryable"
+        ],
+        "assessment_ready": [
+          "generationJobId",
+          "turnNo",
+          "affinity"
+        ]
+      },
+      "note": "targetAttempt·ttsClientId·observation 은 있을 때만 싣는다. Accept: text/event-stream."
+    },
+    {
+      "id": "run.opening.stream",
+      "method": "POST",
+      "path": "/v1/runs/{runId}/opening:stream",
+      "kind": "sse",
+      "headers": {
+        "required": [
+          "X-User-Id",
+          "X-RQC-Internal-Token"
+        ],
+        "optional": [
+          "X-Request-Id"
+        ]
+      },
+      "query": null,
+      "request": {
+        "clientMessageId": "m-0",
+        "targetAttempt": 1,
+        "ttsClientId": "tts-client-1"
+      },
+      "statuses": [
+        200
+      ],
+      "response": null,
+      "reads": [],
+      "callers": [
+        "app/services/chat_stream/upstream.py open_opening",
+        "app/services/chat_stream/sse.py"
+      ],
+      "events": {
+        "accepted": [
+          "generationJobId",
+          "turnNo",
+          "attempt",
+          "status",
+          "executionMode"
+        ],
+        "sentence": [
+          "generationJobId",
+          "turnNo",
+          "attempt",
+          "seq",
+          "segmentId",
+          "text"
+        ],
+        "output_ready": [
+          "generationJobId",
+          "turnNo",
+          "attempt",
+          "segments",
+          "source",
+          "executionMode?"
+        ],
+        "failed": [
+          "generationJobId",
+          "turnNo",
+          "attempt",
+          "errorCode",
+          "retryable"
+        ]
+      },
+      "note": "targetAttempt·ttsClientId 는 있을 때만 싣는다."
+    },
+    {
+      "id": "run.events",
+      "method": "GET",
+      "path": "/v1/runs/{runId}/events",
+      "kind": "sse",
+      "headers": {
+        "required": [
+          "X-User-Id",
+          "X-RQC-Internal-Token"
+        ],
+        "optional": [
+          "X-Request-Id"
+        ]
+      },
+      "query": null,
+      "request": null,
+      "statuses": [
+        200
+      ],
+      "response": null,
+      "reads": [],
+      "callers": [
+        "app/services/chat_stream/upstream.py open_events"
+      ],
+      "events": {
+        "accepted": [
+          "generationJobId",
+          "turnNo",
+          "attempt",
+          "status",
+          "executionMode"
+        ],
+        "sentence": [
+          "generationJobId",
+          "turnNo",
+          "attempt",
+          "seq",
+          "segmentId",
+          "text"
+        ],
+        "output_ready": [
+          "generationJobId",
+          "turnNo",
+          "attempt",
+          "segments"
+        ],
+        "failed": [
+          "generationJobId",
+          "turnNo",
+          "attempt",
+          "errorCode",
+          "retryable"
+        ]
+      },
+      "note": "재개 때 Last-Event-ID 헤더를 싣는다."
+    }
+  ]
+}

@@ -38,6 +38,7 @@ from pathlib import Path
 
 from sqlalchemy import create_engine, func, insert, select, update
 
+from app.clients import build_s3_client
 from app.config import get_settings
 from app.models.character.character import Character
 from app.models.character.character_media import CharacterMedia, ProfileUsage
@@ -93,7 +94,8 @@ def local_photos() -> dict[str, tuple[str, Path]]:
 
 
 def ensure_profile_media(conn, name: str, character_id: int, key_part: str,
-                         local: dict[str, tuple[str, Path]], *, dry_run: bool) -> int | None:
+                         local: dict[str, tuple[str, Path]], *, dry_run: bool,
+                         s3_client) -> int | None:
     """이 그림의 공개 사본 미디어를 찾거나, 없으면 올리고 만든다. dry-run 에서 아직 없으면 None."""
     from app.services.storage import s3
 
@@ -127,12 +129,13 @@ def ensure_profile_media(conn, name: str, character_id: int, key_part: str,
         ext = "." + source.key.rsplit(".", 1)[-1].lower()
         if ext not in CONTENT_TYPES:
             raise SystemExit(f"{name}: 그림 파일이 아니다 — {source.source_ref}")
-        body = b"" if dry_run else s3.get_bytes(source.key)
+        body = b"" if dry_run else s3.get_bytes(s3_client, source.key)
 
     print(f"{name}: 대표 사진용 공개 사본 등록 ← {base_ref}")
     stored = placement.upload_asset(
         character_id, KIND,
         [placement.SourceFile("original", ext, placement.scoped_ref(base_ref, KIND), CONTENT_TYPES[ext], body)],
+        s3_client=s3_client,
         dry_run=dry_run,
     )
     if dry_run:
@@ -152,6 +155,8 @@ def main(argv: list[str] | None = None) -> int:
     local = local_photos()
 
     engine = create_engine(get_settings().database_url_sync, pool_pre_ping=True)
+    # 진입점이 외부 클라이언트를 만든다(ADR-0035 X3).
+    s3_client = build_s3_client(get_settings())
     with engine.begin() as conn:
         for name, key_part in PROFILE_PHOTOS.items():
             character_id = conn.execute(
@@ -163,7 +168,8 @@ def main(argv: list[str] | None = None) -> int:
                 continue
 
             media_id = ensure_profile_media(
-                conn, name, character_id, key_part, local, dry_run=args.dry_run
+                conn, name, character_id, key_part, local, dry_run=args.dry_run,
+                s3_client=s3_client,
             )
 
             current = conn.execute(

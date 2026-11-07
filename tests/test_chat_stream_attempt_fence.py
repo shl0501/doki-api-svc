@@ -34,6 +34,7 @@ from tests.test_conversation_stream_api import (
     _stream_app,
     maker,  # noqa: F401 -- shared pytest fixture
 )
+from tests.chat_clients import make_chat
 
 FINGERPRINT = user_message_fingerprint("hello")
 
@@ -74,7 +75,7 @@ class Fence:
         self.body = body
         self.calls = []
 
-    async def __call__(self, member_id, run_id, client_message_id, *, target_attempt,
+    async def __call__(self, chat, member_id, run_id, client_message_id, *, target_attempt,
                        operation_kind, user_message_fingerprint=None):
         self.calls.append(dict(
             member_id=member_id, run_id=run_id, client_message_id=client_message_id,
@@ -137,13 +138,16 @@ async def post(app, operation="messages", client_id="fence-1"):
 
 
 async def test_fence_transport_sends_attempt_identity_and_reads_like_a_point_read(monkeypatch):
+    chat = make_chat()
     request = AsyncMock(return_value=({"runId": "run-1"}, 200))
     monkeypatch.setattr(chat_svc_recovery, "_request", request)
     assert await chat_svc_recovery.fence_generation(
+        chat,
         42, "run-1", "client-1", target_attempt=2, operation_kind="message",
         user_message_fingerprint=FINGERPRINT,
     ) == (200, {"runId": "run-1"})
     request.assert_awaited_once_with(
+        chat,
         "/internal/generations:fence",
         {"ownerId": "42", "runId": "run-1", "clientMessageId": "client-1",
          "targetAttempt": 2, "operationKind": "message",
@@ -154,13 +158,15 @@ async def test_fence_transport_sends_attempt_identity_and_reads_like_a_point_rea
     request = AsyncMock(return_value=({"detail": {}}, 409))
     monkeypatch.setattr(chat_svc_recovery, "_request", request)
     assert await chat_svc_recovery.fence_generation(
+        chat,
         42, "run-1", "opening:x", target_attempt=1, operation_kind="opening",
     ) == (409, None)
-    assert "userMessageFingerprint" not in request.await_args.args[1]
+    assert "userMessageFingerprint" not in request.await_args.args[2]
 
     monkeypatch.setattr(chat_svc_recovery, "_request", AsyncMock(
         side_effect=LifecycleTransportError("down")))
     assert await chat_svc_recovery.fence_generation(
+        chat,
         42, "run-1", "client-1", target_attempt=1, operation_kind="message",
         user_message_fingerprint=FINGERPRINT,
     ) == (None, None)
@@ -177,7 +183,7 @@ async def test_invalid_fence_request_does_no_io(monkeypatch, kwargs):
     request = AsyncMock()
     monkeypatch.setattr(chat_svc_recovery, "_request", request)
     with pytest.raises(ValueError):
-        await chat_svc_recovery.fence_generation(42, "run-1", "client-1", **kwargs)
+        await chat_svc_recovery.fence_generation(make_chat(), 42, "run-1", "client-1", **kwargs)
     request.assert_not_awaited()
 
 
@@ -289,7 +295,7 @@ async def test_disconnect_before_accepted_fences_after_closing_upstream(monkeypa
         receive=receive,
     )
     task = asyncio.create_task(conversation_stream.stream_message(
-        request, character_ref="luna",
+        request, clients=request.app.state.clients, character_ref="luna",
         body=ChatStreamRequest(message="hello", client_message_id="fence-1"),
         member_id=42,
     ))
@@ -396,7 +402,7 @@ async def test_retry_after_not_admitted_dispatches_the_next_attempt(monkeypatch,
     upstream = LostThenAccepted()
     install(monkeypatch, Fence())
 
-    async def stored(member_id, run_id, client_id):
+    async def stored(chat, member_id, run_id, client_id):
         return 200, fenced_body(run_id, client_id)
 
     monkeypatch.setattr(conversation_stream.chat_svc, "generation_result", stored)
@@ -443,6 +449,7 @@ async def test_k1_unadmitted_first_command_on_active_run_is_fenced_by_sweep(
     # Before: a finite read only ever says "no job yet"; the turn never settles.
     install(monkeypatch, Fence("missing"))
     assert (await retrieval.reconcile_turns_detailed(
+        make_chat(),
         maker, member_id=42, strict=False)).unfinished
     assert (await only_turn(maker)).status == "pending"
 
@@ -450,6 +457,7 @@ async def test_k1_unadmitted_first_command_on_active_run_is_fenced_by_sweep(
     # The miss backoff above delays the next background pass; a targeted
     # sweep (as a waiting call start runs) checks the row now.
     result = await retrieval.reconcile_turns_detailed(
+        make_chat(),
         maker, turn_ids=[turn.id], strict=False)
     assert not result.unfinished
     assert [call["target_attempt"] for call in fence.calls] == [1]
@@ -482,7 +490,7 @@ async def test_sweep_fences_a_pending_retry_still_showing_its_old_failure(
         conversation_stream.chat_svc, "generation_result", source_failure(None))
     fence = install(monkeypatch, Fence())
 
-    result = await retrieval.reconcile_turns_detailed(maker, turn_ids=[turn_id])
+    result = await retrieval.reconcile_turns_detailed(make_chat(), maker, turn_ids=[turn_id])
     assert not result.unfinished
     assert [call["target_attempt"] for call in fence.calls] == [2]
     turn = await only_turn(maker)
@@ -507,13 +515,14 @@ async def test_sweep_leaves_an_admitted_generating_attempt_to_its_terminal(
     async def missing(*args, **kwargs):
         return 404, None
 
-    async def generating(member_id, run_id, client_message_id, **kwargs):
+    async def generating(chat, member_id, run_id, client_message_id, **kwargs):
         body = fenced_body(run_id, client_message_id, user_message="hello")
         return 200, body | {"status": "generating", "terminal": None}
 
     monkeypatch.setattr(conversation_stream.chat_svc, "generation_result", missing)
     monkeypatch.setattr(chat_svc_recovery, "fence_generation", generating)
     assert (await retrieval.reconcile_turns_detailed(
+        make_chat(),
         maker, member_id=42, strict=False)).unfinished
     turn = await only_turn(maker)
     assert (turn.status, turn.generation_attempt) == ("pending", 0)
@@ -543,6 +552,7 @@ async def test_closed_run_404_keeps_existing_retirement_without_fence(monkeypatc
     monkeypatch.setattr(conversation_stream.chat_svc, "generation_result", missing)
     fence = install(monkeypatch, Fence())
     await retrieval.reconcile_turns_detailed(
+        make_chat(),
         maker, member_id=42, strict=False, confirmed_closed=True)
     assert fence.calls == []
     turn = await only_turn(maker)
@@ -598,10 +608,10 @@ async def test_sweep_skips_a_turn_whose_post_is_still_in_flight(monkeypatch, mak
         held = await only_turn(maker)
         assert held.reconcile_claim_token is not None
         for kwargs in (dict(member_id=42), dict(turn_ids=[held.id])):
-            result = await retrieval.reconcile_turns_detailed(maker, strict=False, **kwargs)
+            result = await retrieval.reconcile_turns_detailed(make_chat(), maker, strict=False, **kwargs)
             assert result.checked == 0
         from app.services.conversation.event_driven_recovery import recover_due_turns
-        assert await recover_due_turns(maker) == 0
+        assert await recover_due_turns(make_chat(), maker) == 0
         assert fence.calls == []
         turn = await only_turn(maker)
         assert (turn.status, turn.reconcile_claim_token) == ("pending", held.reconcile_claim_token)
@@ -655,7 +665,7 @@ async def test_unaccepted_post_hands_its_claim_back_to_the_sweep(monkeypatch, ma
 
         monkeypatch.setattr(conversation_stream.chat_svc, "generation_result", missing)
         fence = install(monkeypatch, Fence())
-        result = await retrieval.reconcile_turns_detailed(maker, member_id=42, strict=False)
+        result = await retrieval.reconcile_turns_detailed(make_chat(), maker, member_id=42, strict=False)
         assert result.checked == 1 and not result.unfinished
         assert [call["target_attempt"] for call in fence.calls] == [1]
 
@@ -679,6 +689,7 @@ async def test_a_dead_dispatcher_lease_expires_into_the_sweep_fence(monkeypatch,
     monkeypatch.setattr(conversation_stream.chat_svc, "generation_result", missing)
     fence = install(monkeypatch, Fence())
     assert (await retrieval.reconcile_turns_detailed(
+        make_chat(),
         maker, turn_ids=[turn.id], strict=False)).checked == 0
     assert fence.calls == []
     async with maker() as db:
@@ -686,7 +697,7 @@ async def test_a_dead_dispatcher_lease_expires_into_the_sweep_fence(monkeypatch,
         row.reconcile_lease_until = datetime.now(UTC) - timedelta(seconds=1)
         row.reconcile_available_at = row.reconcile_lease_until
         await db.commit()
-    result = await retrieval.reconcile_turns_detailed(maker, member_id=42, strict=False)
+    result = await retrieval.reconcile_turns_detailed(make_chat(), maker, member_id=42, strict=False)
     assert not result.unfinished
     assert (await only_turn(maker)).failure_code == "GENERATION_NOT_ADMITTED"
 
@@ -701,7 +712,7 @@ async def test_event_driven_recovery_fences_through_the_same_rule(monkeypatch, m
 
     monkeypatch.setattr(conversation_stream.chat_svc, "generation_result", missing)
     fence = install(monkeypatch, Fence())
-    assert await recover_due_turns(maker) == 1
+    assert await recover_due_turns(make_chat(), maker) == 1
     assert [call["target_attempt"] for call in fence.calls] == [1]
     turn = await only_turn(maker)
     assert (turn.status, turn.failure_code, turn.generation_attempt) == (

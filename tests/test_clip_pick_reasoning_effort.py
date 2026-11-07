@@ -8,7 +8,7 @@ reasoning_effort="none" 을 그대로 보내면 OpenAI 가 매 호출을 400 으
 import pytest
 
 from app.config import Settings
-from app.services.character_chat.llm.client import build_clip_pick_llm_client
+from app.services.character_chat.llm.client import clip_pick_llm_config
 
 
 def _settings(provider: str, model: str) -> Settings:
@@ -22,13 +22,13 @@ def _settings(provider: str, model: str) -> Settings:
 
 @pytest.mark.parametrize("model", ["gpt-4.1-nano", "gpt-4.1-mini", "gpt-4o-mini"])
 def test_non_reasoning_openai_models_get_no_reasoning_effort(model):
-    client = build_clip_pick_llm_client(_settings("openai", model))
-    assert client is not None
-    assert client._reasoning_effort is None
+    config = clip_pick_llm_config(_settings("openai", model))
+    assert config is not None
+    assert config.reasoning_effort is None
 
 
 @pytest.mark.parametrize("provider, model", [("openai", "gpt-5-mini"), ("openai", "o4-mini"), ("gemini", "gemini-3.5-flash")])
 def test_reasoning_models_keep_the_setting(provider, model):
-    client = build_clip_pick_llm_client(_settings(provider, model))
-    assert client is not None
-    assert client._reasoning_effort == "none"
+    config = clip_pick_llm_config(_settings(provider, model))
+    assert config is not None
+    assert config.reasoning_effort == "none"

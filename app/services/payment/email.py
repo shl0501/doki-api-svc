@@ -17,32 +17,16 @@ class PaymentEmailSender(Protocol):
 
 @dataclass(frozen=True)
 class SesPaymentEmailSender:
+    """SES v2 발송. boto3 클라이언트는 진입점(`app/clients.py`)이 만들어 넘긴다(ADR-0035 X3)."""
+
     settings: Settings
+    client: Any
 
     async def send_receipt(self, payload: dict[str, Any]) -> str:
         return await asyncio.to_thread(self._send, payload)
 
     def _send(self, payload: dict[str, Any]) -> str:
-        import boto3
-        from botocore.config import Config
-
-        client_kwargs: dict[str, Any] = {
-            "region_name": self.settings.payment_email_region,
-            # 기본 boto timeout은 worker lease보다 길 수 있다. lease가 먼저 풀리면
-            # 다른 worker가 같은 메일을 겹쳐 보낼 수 있으므로 호출 상한을 lease 안에 둔다.
-            "config": Config(
-                connect_timeout=self.settings.payment_email_connect_timeout_seconds,
-                read_timeout=self.settings.payment_email_read_timeout_seconds,
-                retries={
-                    "max_attempts": self.settings.payment_email_max_attempts,
-                    "mode": "standard",
-                },
-            ),
-        }
-        if self.settings.aws_access_key_id.strip() and self.settings.aws_secret_access_key.strip():
-            client_kwargs["aws_access_key_id"] = self.settings.aws_access_key_id.strip()
-            client_kwargs["aws_secret_access_key"] = self.settings.aws_secret_access_key.strip()
-        client = boto3.client("sesv2", **client_kwargs)
+        client = self.client
         paid = int(payload.get("paidCredit") or 0)
         bonus = int(payload.get("bonusCredit") or 0)
         amount = int(payload.get("amount") or 0)
@@ -74,7 +58,24 @@ class SesPaymentEmailSender:
         return str(response.get("MessageId") or "")
 
 
-def build_payment_email_sender(settings: Settings) -> PaymentEmailSender | None:
-    if not settings.payment_email_from.strip():
-        return None
-    return SesPaymentEmailSender(settings)
+def ses_client_kwargs(settings: Settings) -> dict[str, Any]:
+    """SES v2 boto3 클라이언트 인자. 시한은 여기서 싣는다."""
+    from botocore.config import Config
+
+    client_kwargs: dict[str, Any] = {
+        "region_name": settings.payment_email_region,
+        # 기본 boto timeout은 worker lease보다 길 수 있다. lease가 먼저 풀리면
+        # 다른 worker가 같은 메일을 겹쳐 보낼 수 있으므로 호출 상한을 lease 안에 둔다.
+        "config": Config(
+            connect_timeout=settings.payment_email_connect_timeout_seconds,
+            read_timeout=settings.payment_email_read_timeout_seconds,
+            retries={
+                "max_attempts": settings.payment_email_max_attempts,
+                "mode": "standard",
+            },
+        ),
+    }
+    if settings.aws_access_key_id.strip() and settings.aws_secret_access_key.strip():
+        client_kwargs["aws_access_key_id"] = settings.aws_access_key_id.strip()
+        client_kwargs["aws_secret_access_key"] = settings.aws_secret_access_key.strip()
+    return client_kwargs

@@ -124,7 +124,7 @@ async def _expire(db, call_id: int) -> None:
 
 @pytest.fixture
 def fake_google(monkeypatch):
-    async def _verify(_token):
+    async def _verify(_token, _client):
         return {"sub": "google-sub-bonus", "email": "b@ex.com", "name": "보너스"}
 
     monkeypatch.setattr("app.api.routes.auth.verify_google_id_token", _verify)

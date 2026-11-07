@@ -9,23 +9,23 @@ from app.services.member import push_send, push_token
 
 async def test_disabled_without_credentials(db, monkeypatch):
     """키 파일이 없으면 조용히 0을 돌려준다."""
-    monkeypatch.setattr(push_send, "_credentials", lambda: None)
-    sent = await push_send.send_to_tokens(None, ["tok-a"], title="T", body="B")
+    sent = await push_send.send_to_tokens(None, None, ["tok-a"], title="T", body="B")
     assert sent == 0
 
 
 async def test_send_to_member_without_devices_skips(db, monkeypatch):
-    """등록된 기기가 없으면 자격증명을 들여다보지도 않는다."""
-    called = False
+    """등록된 기기가 없으면 FCM 을 부르지도 않는다."""
 
-    def _boom():
-        nonlocal called
-        called = True
-        return None
+    class _Boom:
+        async def post(self, *args, **kwargs):
+            raise AssertionError("기기가 없는데 FCM 을 불렀다")
 
-    monkeypatch.setattr(push_send, "_credentials", _boom)
-    assert await push_send.send_to_member(db, 999, title="T", body="B") == 0
-    assert called is False
+    async def _no_token(creds):
+        raise AssertionError("기기가 없는데 토큰을 받았다")
+
+    monkeypatch.setattr(push_send, "_access_token", _no_token)
+    fcm = push_send.FcmClient(object(), "proj", _Boom())
+    assert await push_send.send_to_member(db, fcm, 999, title="T", body="B") == 0
 
 
 def test_build_message_stringifies_data():
@@ -45,9 +45,9 @@ async def test_dead_tokens_are_pruned(db, monkeypatch):
     await db.refresh(m)
     await push_token.register(db, member_id=m.id, token="tok-dead", device_type="ios")
 
-    _install_fcm(monkeypatch, {"tok-dead": _error(404, "UNREGISTERED")})
+    fcm = _install_fcm(monkeypatch, {"tok-dead": _error(404, "UNREGISTERED")})
 
-    assert await push_send.send_to_member(db, m.id, title="T", body="B") == 0
+    assert await push_send.send_to_member(db, fcm, m.id, title="T", body="B") == 0
     assert await push_token.tokens_for(db, m.id) == []
 
 
@@ -90,20 +90,14 @@ def _error(status_code: int, code: str) -> _Resp:
     )
 
 
-def _install_fcm(monkeypatch, responses: dict[str, _Resp]) -> None:
+def _install_fcm(monkeypatch, responses: dict[str, _Resp]) -> push_send.FcmClient:
     class _Client:
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, *exc):
-            return False
-
         async def post(self, url, *, headers, json):
+            assert url == push_send.FCM_ENDPOINT.format(project_id="proj")
             return responses[json["message"]["token"]]
 
-    monkeypatch.setattr(push_send, "_credentials", lambda: (object(), "proj"))
     monkeypatch.setattr(push_send, "_access_token", lambda creds: _noop())
-    monkeypatch.setattr(push_send.httpx, "AsyncClient", lambda **kw: _Client())
+    return push_send.FcmClient(object(), "proj", _Client())
 
 
 async def _member_with_tokens(db, *tokens: str) -> int:
@@ -121,7 +115,7 @@ async def _member_with_tokens(db, *tokens: str) -> int:
 async def test_bad_message_does_not_wipe_every_device(db, monkeypatch):
     """400 은 우리가 보낸 메시지가 틀렸을 때도 나온다. 그때 토큰을 지우면 안 된다."""
     member_id = await _member_with_tokens(db, "tok-a", "tok-b")
-    _install_fcm(
+    fcm = _install_fcm(
         monkeypatch,
         {
             "tok-a": _error(400, "INVALID_ARGUMENT"),
@@ -129,7 +123,7 @@ async def test_bad_message_does_not_wipe_every_device(db, monkeypatch):
         },
     )
 
-    assert await push_send.send_to_member(db, member_id, title="T", body="B") == 0
+    assert await push_send.send_to_member(db, fcm, member_id, title="T", body="B") == 0
     assert sorted(await push_token.tokens_for(db, member_id)) == ["tok-a", "tok-b"]
 
 
@@ -138,26 +132,26 @@ async def test_malformed_token_is_pruned_when_the_message_reached_another_device
 ):
     """같은 메시지가 다른 기기에 접수됐다면 메시지는 멀쩡하고 그 토큰이 틀린 것이다."""
     member_id = await _member_with_tokens(db, "tok-good", "tok-bad")
-    _install_fcm(
+    fcm = _install_fcm(
         monkeypatch,
         {"tok-good": _ok(), "tok-bad": _error(400, "INVALID_ARGUMENT")},
     )
 
-    assert await push_send.send_to_member(db, member_id, title="T", body="B") == 1
+    assert await push_send.send_to_member(db, fcm, member_id, title="T", body="B") == 1
     assert await push_token.tokens_for(db, member_id) == ["tok-good"]
 
 
 async def test_token_of_another_sender_is_pruned(db, monkeypatch):
     member_id = await _member_with_tokens(db, "tok-foreign")
-    _install_fcm(monkeypatch, {"tok-foreign": _error(403, "SENDER_ID_MISMATCH")})
+    fcm = _install_fcm(monkeypatch, {"tok-foreign": _error(403, "SENDER_ID_MISMATCH")})
 
-    assert await push_send.send_to_member(db, member_id, title="T", body="B") == 0
+    assert await push_send.send_to_member(db, fcm, member_id, title="T", body="B") == 0
     assert await push_token.tokens_for(db, member_id) == []
 
 
 async def test_quota_and_server_errors_keep_the_token(db, monkeypatch):
     member_id = await _member_with_tokens(db, "tok-a", "tok-b", "tok-c")
-    _install_fcm(
+    fcm = _install_fcm(
         monkeypatch,
         {
             "tok-a": _error(429, "QUOTA_EXCEEDED"),
@@ -166,5 +160,5 @@ async def test_quota_and_server_errors_keep_the_token(db, monkeypatch):
         },
     )
 
-    assert await push_send.send_to_member(db, member_id, title="T", body="B") == 0
+    assert await push_send.send_to_member(db, fcm, member_id, title="T", body="B") == 0
     assert sorted(await push_token.tokens_for(db, member_id)) == ["tok-a", "tok-b", "tok-c"]

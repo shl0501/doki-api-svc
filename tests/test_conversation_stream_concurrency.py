@@ -26,6 +26,7 @@ from app.config import get_settings
 from app.models.character.character import Character
 from app.models.character.character_stage import CharacterStage
 from app.models.member.member import Member
+from tests.chat_clients import stub_clients
 
 
 @compiles(BigInteger, "sqlite")
@@ -308,7 +309,7 @@ async def test_process_capacity_allows_100_rejects_101_reuses_slot_and_returns_t
     session_probe = _SessionProbe(maker)
     monkeypatch.setattr(conversation_stream, "AsyncSessionLocal", session_probe)
     app = create_app()
-    app.state.chat_stream_upstream = upstream
+    app.state.clients = stub_clients(chat_stream=upstream)
     app.state.chat_stream_capacity = StreamCapacity(limit=100)
 
     def member_from_test_header(request: Request):
@@ -416,7 +417,7 @@ async def test_distinct_concurrent_posts_reach_ensure_run_without_global_admissi
     upstream_requests: list[dict[str, object]] = []
     streams: list[_Chunks] = []
 
-    async def ensure_run(member_id: int, character_id: int, character_uid) -> str:
+    async def ensure_run(chat, member_id: int, character_id: int, character_uid) -> str:
         ensure_calls.append((member_id, character_id, character_uid))
         if len(ensure_calls) == len(targets):
             all_ensures_entered.set()
@@ -456,7 +457,7 @@ async def test_distinct_concurrent_posts_reach_ensure_run_without_global_admissi
     monkeypatch.setattr(conversation_stream, "AsyncSessionLocal", maker)
     monkeypatch.setattr(conversation_stream.chat_svc, "ensure_run_for_stream", ensure_run)
     app = create_app()
-    app.state.chat_stream_upstream = upstream
+    app.state.clients = stub_clients(chat_stream=upstream)
     app.state.chat_stream_capacity = StreamCapacity(limit=len(targets))
 
     def member_from_test_header(request: Request):

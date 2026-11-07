@@ -257,7 +257,7 @@ async def test_rtdn_purchase_then_full_refund_routes_to_subscription_ledger(clie
     db.add(SubscriptionAccount(party_id=1, account_id=account_id_for(1)))
     await db.commit()
     store = Store()
-    monkeypatch.setattr(payments_iap, "get_google_play_client", lambda: store)
+    monkeypatch.setattr(payments_iap, "get_google_play_client", lambda clients: store)
     monkeypatch.setattr(get_settings(), "google_rtdn_token", "subscription-test-secret")
     monkeypatch.setattr(get_settings(), "google_play_package_name", "com.dokilabs.android")
     path = "/api/v1/payments/iap/google/rtdn?token=subscription-test-secret"
@@ -281,7 +281,7 @@ async def test_sales_switch_off_still_collects_refund_and_closes_only_sale_entra
     (await db.get(SubscriptionPlan, "ping_daily")).sales_enabled = True
     await db.commit()
     store = Store()
-    monkeypatch.setattr(payments_iap, "get_google_play_client", lambda: store)
+    monkeypatch.setattr(payments_iap, "get_google_play_client", lambda clients: store)
     monkeypatch.setattr(get_settings(), "google_rtdn_token", "subscription-test-secret")
     monkeypatch.setattr(get_settings(), "google_play_package_name", "com.dokilabs.android")
     path = "/api/v1/payments/iap/google/rtdn?token=subscription-test-secret"
@@ -405,7 +405,7 @@ async def test_lost_refund_of_past_order_is_recovered_from_google_voided_list(db
     await sync(db, store)
     assert await balance(db) == 700
 
-    worker = SubscriptionReconcileWorker(db_session_factory, lambda: store)
+    worker = SubscriptionReconcileWorker(db_session_factory, store)
     await worker.recover_voided()
     db.expire_all()
     assert await balance(db) == 400
@@ -428,7 +428,7 @@ async def test_voided_list_refund_of_current_order_ends_the_allowance(db, db_ses
     from app.services.payment.iap.subscription_reconcile import SubscriptionReconcileWorker
     store = await _renewed(db)
     store.voided = [{"purchaseToken": "purchase-1", "orderId": "GPA.test..1"}]
-    await SubscriptionReconcileWorker(db_session_factory, lambda: store).recover_voided()
+    await SubscriptionReconcileWorker(db_session_factory, store).recover_voided()
     db.expire_all()
     assert await balance(db) == 400
     assert await _payment_status(db, "GPA.test..1") == PAYMENT_CANCELLED
@@ -445,7 +445,7 @@ async def test_voided_list_recovers_an_upgraded_away_token_and_skips_unknown_or_
         {"purchaseToken": "purchase-2", "orderId": "GPA.test..0"},     # 다른 구독의 주문
         {"purchaseToken": "purchase-1", "orderId": "GPA.test..0"},     # 교체된 옛 토큰의 주문
     ]
-    await SubscriptionReconcileWorker(db_session_factory, lambda: store).recover_voided()
+    await SubscriptionReconcileWorker(db_session_factory, store).recover_voided()
     db.expire_all()
     assert await balance(db) == 100 + 600
     assert await _payment_status(db, "GPA.test..0") == PAYMENT_CANCELLED
@@ -464,7 +464,7 @@ async def _rtdn_route(client, db, monkeypatch, store):
     await seed(db)
     db.add(SubscriptionAccount(party_id=1, account_id=account_id_for(1)))
     await db.commit()
-    monkeypatch.setattr(payments_iap, "get_google_play_client", lambda: store)
+    monkeypatch.setattr(payments_iap, "get_google_play_client", lambda clients: store)
     monkeypatch.setattr(get_settings(), "google_rtdn_token", "subscription-test-secret")
     monkeypatch.setattr(get_settings(), "google_play_package_name", "com.dokilabs.android")
     payload = {

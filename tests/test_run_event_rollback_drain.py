@@ -12,6 +12,7 @@ from app.services.conversation import run_event_consumer as consumer
 from app.services.conversation.run_event_application import apply_run_event
 from tests.test_run_event_application import maker, seed_event
 from tests.test_run_state_projection import state_event
+from tests.chat_clients import make_chat
 
 
 @pytest.mark.parametrize('enrolled', [False, True])
@@ -35,7 +36,7 @@ async def test_flag_off_still_discovers_unseen_state_after_every_receipt_acked(m
     monkeypatch.setattr(consumer, 'consume_once', consume)
     monkeypatch.setattr(consumer.asyncio, 'sleep', AsyncMock(side_effect=asyncio.CancelledError))
     with pytest.raises(asyncio.CancelledError):
-        await consumer.consume_events(maker, poll_seconds=.01)
+        await consumer.consume_events(make_chat(), maker, poll_seconds=.01)
     assert consume.await_count == int(enrolled)
     if enrolled:
         async with maker() as db:

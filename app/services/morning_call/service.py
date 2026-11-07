@@ -1,3 +1,4 @@
+from app.services.character.chat_svc_http import ChatSvcClients
 from sqlalchemy import select, update
 
 from app.api.content_access import require_character
@@ -209,7 +210,7 @@ def actionable(schedule, occurrence, now):
     )
 
 
-async def accept(db, *, occurrence_id, member_id):
+async def accept(chat: ChatSvcClients, db, *, occurrence_id, member_id):
     schedule, occurrence = await owned_occurrence(
         db, occurrence_id=occurrence_id, member_id=member_id
     )
@@ -225,6 +226,7 @@ async def accept(db, *, occurrence_id, member_id):
     # 기존 서비스는 원격 생존 확인 전에 commit하므로 그 전에 수락을 기록하지 않는다.
     # 새 통화는 flush만 한다. 반환 후 회차와 같은 transaction에서 확정한다.
     started = await start_or_resume_call(
+        chat,
         db, member_id=member_id, character_id=character_id
     )
     schedule, occurrence = await owned_occurrence(

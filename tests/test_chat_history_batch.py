@@ -34,6 +34,7 @@ from app.services.chat_stream.retrieval import hydrate_history_page
 from app.services.chat_stream import retrieval
 from app.services.conversation import service as conversation_service
 from app.services.common.capacity import CapacityBudgets, install_budgets
+from tests.chat_clients import make_chat
 
 
 @compiles(BigInteger, "sqlite")
@@ -137,7 +138,7 @@ async def test_page_hydration_deduplicates_refs_and_reads_five_sequential_chunks
     calls: list[tuple] = []
     active = 0
 
-    async def batch(references, *, member_id, timeout):
+    async def batch(chat, references, *, member_id, timeout):
         nonlocal active
         assert member_id == 1
         assert 0 < timeout <= 3.0
@@ -158,7 +159,7 @@ async def test_page_hydration_deduplicates_refs_and_reads_five_sequential_chunks
     monkeypatch.setattr(chat_svc, "batch_generation_results", batch)
     monkeypatch.setattr(chat_svc, "generation_result", point)
 
-    hydrated = await hydrate_history_page(maker, rows, member_id=1)
+    hydrated = await hydrate_history_page(make_chat(), maker, rows, member_id=1)
 
     assert [len(chunk) for chunk in calls] == [20, 20, 20, 20, 19]
     assert len({reference for chunk in calls for reference in chunk}) == 99
@@ -176,7 +177,7 @@ async def test_list_messages_uses_batch_only_when_rollout_flag_is_enabled(
     async def no_reconciliation(*args, **kwargs):  # noqa: ARG001
         return True
 
-    async def batch(references, **kwargs):  # noqa: ARG001
+    async def batch(chat, references, **kwargs):  # noqa: ARG001
         nonlocal calls
         calls += 1
         return tuple(
@@ -198,6 +199,7 @@ async def test_list_messages_uses_batch_only_when_rollout_flag_is_enabled(
 
     async with maker() as db:
         messages, cursor = await conversation_service.list_messages(
+            make_chat(),
             db, member_id=1, character_id=1, limit=100
         )
 
@@ -237,7 +239,7 @@ async def test_page_hydration_rejects_reordered_exact_results_without_point_fall
     """Accepting response order independent of request can cross-wire dialogue."""
     rows = await _seed_page(maker, turn_count=2)
 
-    async def reordered(references, **kwargs):  # noqa: ARG001
+    async def reordered(chat, references, **kwargs):  # noqa: ARG001
         return tuple(
             CanonicalGenerationResult(reference, _body(reference, int(reference.run_id[4:])))
             for reference in reversed(references)
@@ -250,7 +252,7 @@ async def test_page_hydration_rejects_reordered_exact_results_without_point_fall
     monkeypatch.setattr(chat_svc, "generation_result", point)
 
     with pytest.raises(Exception) as exc_info:
-        await hydrate_history_page(maker, rows, member_id=1)
+        await hydrate_history_page(make_chat(), maker, rows, member_id=1)
     assert getattr(exc_info.value, "status_code", None) == 503
 
 
@@ -261,13 +263,13 @@ async def test_cancelled_page_hydration_records_separate_bounded_metric(
     rows = await _seed_page(maker, turn_count=21)
     entered = asyncio.Event()
 
-    async def blocked(references, **kwargs):  # noqa: ARG001
+    async def blocked(chat, references, **kwargs):  # noqa: ARG001
         entered.set()
         await asyncio.Event().wait()
 
     retrieval.history_read_events.clear()
     monkeypatch.setattr(chat_svc, "batch_generation_results", blocked)
-    task = asyncio.create_task(hydrate_history_page(maker, rows, member_id=1))
+    task = asyncio.create_task(hydrate_history_page(make_chat(), maker, rows, member_id=1))
     await entered.wait()
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
@@ -385,7 +387,7 @@ async def test_failed_committed_history_requires_durable_marker(maker, monkeypat
         turn.failure_retryable = True
         turn.committed_turn_no = committed_marker
         await db.commit()
-    async def batch(references, **kwargs):
+    async def batch(chat, references, **kwargs):
         body = _body(references[0], 0)
         body['status'] = 'failed'
         body['terminal']['eventType'] = 'failed'
@@ -394,7 +396,7 @@ async def test_failed_committed_history_requires_durable_marker(maker, monkeypat
     monkeypatch.setattr(chat_svc, 'batch_generation_results', batch)
     if committed_marker is None:
         with pytest.raises(DomainError):
-            await hydrate_history_page(maker, rows, member_id=1)
+            await hydrate_history_page(make_chat(), maker, rows, member_id=1)
     else:
-        result = await hydrate_history_page(maker, rows, member_id=1)
+        result = await hydrate_history_page(make_chat(), maker, rows, member_id=1)
         assert [item.content for item in result] == ['user-0', 'reply-0']

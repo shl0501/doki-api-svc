@@ -1,3 +1,6 @@
+from app.api.deps import get_clients
+from app.clients import ExternalClients
+from app.services.character.chat_svc_http import ChatSvcClients
 from dataclasses import asdict
 from datetime import datetime, timezone
 from typing import Annotated
@@ -72,8 +75,10 @@ async def conversations(
     locale: ContentLocale | None = None,
     db: AsyncSession = Depends(get_db),
     member_id: int = Depends(get_required_member_id),
+    clients: ExternalClients = Depends(get_clients),
 ):
     rows = await list_conversations(
+        clients.chat,
         db, member_id, adult=await viewer_sees_adult(db, member_id),
         locale=await resolve_content_locale(db, locale, member_id),
     )
@@ -136,12 +141,14 @@ async def messages(
     limit: Annotated[int, Query(ge=1, le=100)] = 30,
     db: AsyncSession = Depends(get_db),
     member_id: int = Depends(get_required_member_id),
+    clients: ExternalClients = Depends(get_clients),
 ):
     await require_character(db, character_id=character_id, member_id=member_id)
     cursor_id, cursor_occurred_at = (
         decode_message_cursor(cursor) if cursor else (None, None)
     )
     rows, next_cursor = await list_messages(
+        clients.chat,
         db,
         member_id=member_id,
         character_id=character_id,
@@ -177,6 +184,7 @@ async def start(
     body: CallCreditOptions | None = None,
     db: AsyncSession = Depends(get_db),
     member_id: int = Depends(get_required_member_id),
+    clients: ExternalClients = Depends(get_clients),
 ):
     await require_character(db, character_id=character_id, member_id=member_id)
     # 앱만 막으면 우회된다. 준비 안 된 캐릭터는 여기서도 거절한다.
@@ -188,6 +196,7 @@ async def start(
     # 언어가 없으면 `VoiceLanguageUnavailable`(409)이 그대로 올라간다.
     if await db.scalar(select(Character.chat_enabled).where(Character.id == character_id)):
         await resolve_call_start_voice(
+            clients.chat,
             db,
             member_id=member_id,
             character_id=character_id,
@@ -196,7 +205,7 @@ async def start(
             ),
         )
     started = await start_or_resume_call(
-        db, member_id=member_id, character_id=character_id
+        clients.chat, db, member_id=member_id, character_id=character_id
     )
     call = started.call
     # 크레딧(2026-10-21). 새 통화의 스테이지 도전 값과 여자친구 통화의 첫 1분을 통화 행과 한
@@ -214,7 +223,7 @@ async def start(
         select(Character.character_uid).where(Character.id == character_id)
     )
     turn_count = (
-        await free_chat_turn_count(member_id, character_uid)
+        await free_chat_turn_count(clients.chat, member_id, character_uid)
         if character_uid is not None
         else None
     )
@@ -311,14 +320,16 @@ async def end(
     body: EndCallRequest | None = None,
     db: AsyncSession = Depends(get_db),
     member_id: int = Depends(get_required_member_id),
+    clients: ExternalClients = Depends(get_clients),
 ):
     ended = await end_call(
+        clients.chat,
         db,
         member_id=member_id,
         call_id=call_id,
         mission_cleared=body.mission_cleared if body else None,
     )
-    fields = await _call_outcome_fields(db, member_id=member_id, call=ended.call)
+    fields = await _call_outcome_fields(clients.chat, db, member_id=member_id, call=ended.call)
     await db.commit()
     return CallResponse(
         **fields,
@@ -327,7 +338,7 @@ async def end(
     )
 
 
-async def _call_outcome_fields(db: AsyncSession, *, member_id: int, call) -> dict:
+async def _call_outcome_fields(chat: ChatSvcClients, db: AsyncSession, *, member_id: int, call) -> dict:
     """종료·조회 응답이 공유하는 통화 필드. 정산 결과 필드는 호출부가 얹는다."""
     stage = await get_stage(db, member_id=member_id, character_id=call.character_id)
     # 판정이 났으면 그 결과를 보여 줄 영상을 함께 준다. 아직 안 만든 단계면 null 이고
@@ -341,7 +352,7 @@ async def _call_outcome_fields(db: AsyncSession, *, member_id: int, call) -> dic
         select(Character.character_uid).where(Character.id == call.character_id)
     )
     turn_count = (
-        await free_chat_turn_count(member_id, character_uid)
+        await free_chat_turn_count(chat, member_id, character_uid)
         if character_uid is not None
         else None
     )
@@ -363,11 +374,12 @@ async def call_detail(
     call_id: int,
     db: AsyncSession = Depends(get_db),
     member_id: int = Depends(get_required_member_id),
+    clients: ExternalClients = Depends(get_clients),
 ):
     """통화 하나와 그에 묶인 run 세션(전사·남은 턴). 이어하기 재진입 화면과 지난 통화
     열람이 이 경로다. 소유자가 아니면 404."""
-    detail = await read_call_detail(db, member_id=member_id, call_id=call_id)
-    fields = await _call_outcome_fields(db, member_id=member_id, call=detail.call)
+    detail = await read_call_detail(clients.chat, db, member_id=member_id, call_id=call_id)
+    fields = await _call_outcome_fields(clients.chat, db, member_id=member_id, call=detail.call)
     await db.commit()
     session = None
     if detail.session is not None:
@@ -400,6 +412,7 @@ async def call_reaction(
     body: CallReactionRequest,
     db: AsyncSession = Depends(get_db),
     member_id: int = Depends(get_required_member_id),
+    clients: ExternalClients = Depends(get_clients),
 ):
     """사용자 행동을 보고 캐릭터가 먼저 건네는 한마디. 턴을 쓰지 않는다.
 
@@ -417,6 +430,7 @@ async def call_reaction(
         await db.commit()
     # 거절은 `AsideRejected`(상태별 `{code}`)로 그대로 올라간다.
     result = await react(
+        clients.chat,
         db,
         member_id=member_id,
         call_id=call_id,

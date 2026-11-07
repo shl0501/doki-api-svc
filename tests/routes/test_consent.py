@@ -93,7 +93,7 @@ async def test_read_version_matches_documents_used_for_localized_acceptance(clie
 
 
 async def test_apple_signup_can_enter_explore_after_english_consent(client, db, monkeypatch):
-    async def apple_claims(_token):
+    async def apple_claims(_token, _jwks):
         return {"sub": "review-onboarding-user", "email": "review@example.test"}
 
     monkeypatch.setattr("app.api.routes.auth.verify_apple_id_token", apple_claims)

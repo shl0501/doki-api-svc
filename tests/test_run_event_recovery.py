@@ -9,6 +9,7 @@ from app.models.chatting.chat_run_event_receipt import ChatRunEventReceipt
 from app.services.character import chat_svc_events as transport
 from app.services.conversation.run_event_consumer import consume_once
 from tests.test_run_event_application import maker, seed_event
+from tests.chat_clients import make_chat
 
 
 async def lost_acceptance(maker):
@@ -30,9 +31,9 @@ async def test_lost_accepted_recovers_existing_turn_and_history_atomically(maker
     turn_id, payload, manifest = await lost_acceptance(maker)
     event = transport.RunEventV1.parse(payload)
     claim = transport.ClaimedRunEvent(event, str(uuid4()), datetime.now(UTC) + timedelta(seconds=120))
-    async def claims(**kwargs):
+    async def claims(chat, **kwargs):
         return [claim]
-    async def resolve(events):
+    async def resolve(chat, events):
         assert events == [event]
         async with maker() as db:
             receipt = await db.get(ChatRunEventReceipt, payload['eventId'])
@@ -44,7 +45,7 @@ async def test_lost_accepted_recovers_existing_turn_and_history_atomically(maker
     monkeypatch.setattr(transport, 'claim_events', claims)
     monkeypatch.setattr(transport, 'resolve_events', resolve, raising=False)
     monkeypatch.setattr(transport, 'release_event', release)
-    assert await consume_once(maker, limit=1) == 1
+    assert await consume_once(make_chat(), maker, limit=1) == 1
     async with maker() as db:
         turn = await db.get(ChatStreamTurn, turn_id)
         assert (turn.generation_job_id, turn.generation_attempt, turn.status) == ('job-1', 1, 'completed')
@@ -125,14 +126,14 @@ async def test_manifest_transport_rejects_mismatched_or_unbounded_reply(maker, m
         manifest['dialogue'] = 'private'
     elif mutation == 'boolean':
         manifest['attempt'] = True
-    async def request(path, body, *, max_bytes):
+    async def request(chat, path, body, *, max_bytes):
         assert path == '/internal/run-events:resolve'
         assert max_bytes == 64 * 1024
         assert 'clientMessageId' not in body['references'][0]
         return {'manifests': [] if mutation == 'count' else [manifest]}
     monkeypatch.setattr(transport, '_request', request)
     with pytest.raises(transport.RunEventTransportError):
-        await transport.resolve_events([event])
+        await transport.resolve_events(make_chat(), [event])
 
 async def test_failed_uncommitted_receipt_recovers_identity_without_history(maker):
     from tests.test_run_event_application import signed

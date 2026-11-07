@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from app.services.character.chat_svc_http import ChatSvcClients
 import asyncio
 import hashlib
 import json
@@ -189,6 +190,7 @@ class LifecycleStatus(StrictBody):
 
 
 async def _request(
+    chat: ChatSvcClients,
     path,
     body=None,
     *,
@@ -198,10 +200,10 @@ async def _request(
     max_bytes=MAX_RESPONSE_BYTES,
     with_status=False,
 ):
-    rest = chat_svc._rest()
+    rest = chat.lookup
     if not rest.configured:
         raise LifecycleTransportError("not configured")
-    settings = rest._settings
+    settings = rest.settings
     headers = {"X-RQC-Internal-Token": settings.chat_svc_internal_token}
     # 정산·종료 명령도 같은 상관관계 ID 를 싣는다. 예전에는 이 경로만 헤더가 없어
     # chat-svc 가 매번 새 ID 를 만들었다. 켜져 있을 때만 — 요청 밖이면 job-<uuid> 다.
@@ -210,12 +212,10 @@ async def _request(
     if member_id is not None:
         headers["X-User-Id"] = str(member_id)
     url = settings.chat_svc_base_url.rstrip("/") + path
-    timeout = settings.chat_svc_timeout_seconds
 
     async def receive(client):
-        async with client.stream(
-            method, url, headers=headers, json=body, timeout=timeout
-        ) as response:
+        # 시한은 클라이언트(chat.lookup)에 실려 있다.
+        async with client.stream(method, url, headers=headers, json=body) as response:
             accepted = (
                 expected_status if isinstance(expected_status, tuple) else (expected_status,)
             )
@@ -235,18 +235,16 @@ async def _request(
         with capacity_scope(
             "finalization", purpose=current_capacity_purpose() or "end"
         ):
-            async with asyncio.timeout(timeout):
+            async with asyncio.timeout(rest.deadline()):
                 async with get_budgets().permit():
-                    if rest._client is not None:
-                        return await receive(rest._client)
-                    async with httpx.AsyncClient(trust_env=False) as client:
-                        return await receive(client)
+                    return await receive(rest.client)
     except (httpx.HTTPError, CapacityExceeded, TimeoutError, ValueError) as exc:
         raise LifecycleTransportError("lifecycle transport unavailable") from exc
 
 
-async def read_status(member_id, run_id):
+async def read_status(chat: ChatSvcClients, member_id, run_id):
     body = await _request(
+        chat,
         chat_svc.ChatSvcRest.run_path(run_id, "lifecycle-status"),
         member_id=member_id,
         method="GET",
@@ -274,8 +272,9 @@ class CommandAcceptance(NamedTuple):
     completion: Completion | None = None
 
 
-async def send_command(member_id, run_id, body):
+async def send_command(chat: ChatSvcClients, member_id, run_id, body):
     response, status = await _request(
+        chat,
         chat_svc.ChatSvcRest.run_path(run_id, "lifecycle"),
         body,
         member_id=member_id,
@@ -312,8 +311,8 @@ async def send_command(member_id, run_id, body):
     return CommandAcceptance("SUCCEEDED", completion)
 
 
-async def claim_completions(*, limit=limits.MAX_BATCH_ITEMS):
-    body = await _request("/internal/lifecycle-completions:claim", {"limit": limit})
+async def claim_completions(chat: ChatSvcClients, *, limit=limits.MAX_BATCH_ITEMS):
+    body = await _request(chat, "/internal/lifecycle-completions:claim", {"limit": limit})
     values = body.get("completions")
     if (
         set(body) != {"completions"}
@@ -330,16 +329,17 @@ async def claim_completions(*, limit=limits.MAX_BATCH_ITEMS):
     return events
 
 
-async def acknowledge(events):
+async def acknowledge(chat: ChatSvcClients, events):
     if not events:
         return ()
-    return await acknowledge_references(tuple(e.acknowledgement() for e in events))
+    return await acknowledge_references(chat, tuple(e.acknowledgement() for e in events))
 
 
-async def acknowledge_references(references):
+async def acknowledge_references(chat: ChatSvcClients, references):
     if not references:
         return ()
     body = await _request(
+        chat,
         "/internal/lifecycle-completions:ack", {"acks": list(references)}
     )
     acknowledged = body.get("acked")
@@ -357,7 +357,7 @@ async def acknowledge_references(references):
     return tuple(acknowledged)
 
 
-async def release_references(references):
+async def release_references(chat: ChatSvcClients, references):
     if not references:
         return ()
     if len(references) > limits.MAX_BATCH_ITEMS:
@@ -370,6 +370,7 @@ async def release_references(references):
     except ValueError as exc:
         raise LifecycleTransportError("invalid completion release") from exc
     body = await _request(
+        chat,
         "/internal/lifecycle-completions:release",
         {"releases": releases},
         max_bytes=limits.MAX_ITEM_BYTES,

@@ -10,6 +10,7 @@ from app.models import (
     ChatRunFinalization,
 )
 from tests.services.test_call_finalization import NOW, seed
+from tests.chat_clients import make_chat, same_chat
 
 pytestmark = pytest.mark.asyncio
 
@@ -184,13 +185,13 @@ async def test_runner_recovers_fixed_session_after_response_loss_without_request
             sent.append((path, kwargs))
             return None if len(sent) == 1 else Response()
 
-    monkeypatch.setattr(chat_svc, "_rest", lambda: Rest())
+    chat = same_chat(Rest())
 
     async def resolve(*args):
         return identity
 
     monkeypatch.setattr(chat_svc, "resolve_run_identity", resolve)
-    assert await w.run_one_due(db_session_factory)
+    assert await w.run_one_due(chat, db_session_factory)
     async with db_session_factory() as db:
         intent = await db.get(CallFinalizationIntent, call.id)
         assert intent.run_id is None and intent.session_failure_count == 1
@@ -199,7 +200,7 @@ async def test_runner_recovers_fixed_session_after_response_loss_without_request
         (await db.get(CharacterVoiceLanguage, bundle.languages[0].id)).voice_id = uuid.uuid4()
         intent.session_available_at = NOW - timedelta(days=10000)
         await db.commit()
-    assert await w.run_one_due(db_session_factory)
+    assert await w.run_one_due(chat, db_session_factory)
     async with db_session_factory() as db:
         assert (await db.get(CallFinalizationIntent, call.id)).run_id == identity.run_id
     assert sent[0] == sent[1]
@@ -281,16 +282,16 @@ async def test_the_requester_dispatches_its_own_session_before_any_consumer(
         async def post(self, path, **kwargs):
             return Response()
 
-    monkeypatch.setattr(chat_svc, "_rest", lambda: Rest())
+    chat = same_chat(Rest())
 
     async def resolve(*args):
         return identity
 
     monkeypatch.setattr(chat_svc, "resolve_run_identity", resolve)
-    assert await w.dispatch_inline(db_session_factory, call_id=call.id)
+    assert await w.dispatch_inline(chat, db_session_factory, call_id=call.id)
     async with db_session_factory() as db:
         assert (await db.get(CallFinalizationIntent, call.id)).run_id == identity.run_id
-    assert not await w.run_one_due(db_session_factory)
+    assert not await w.run_one_due(chat, db_session_factory)
 
 
 async def test_inline_dispatch_can_be_switched_off(db_session_factory, monkeypatch):
@@ -303,7 +304,7 @@ async def test_inline_dispatch_can_be_switched_off(db_session_factory, monkeypat
         await s.prepare_call_session_request(db, call_id=call.id, request=request)
         await db.commit()
     monkeypatch.setattr(get_settings(), "chat_inline_dispatch_enabled", False)
-    assert not await w.dispatch_inline(db_session_factory, call_id=call.id)
+    assert not await w.dispatch_inline(make_chat(), db_session_factory, call_id=call.id)
     async with db_session_factory() as db:
         intent = await db.get(CallFinalizationIntent, call.id)
         assert intent.run_id is None and intent.session_claim_token is None
@@ -369,8 +370,8 @@ async def _send_session(db_session_factory, monkeypatch, *, claim, status, error
         async def post(self, path, **kwargs):
             return httpx.Response(status, json={"detail": {"error": error}})
 
-    monkeypatch.setattr(chat_svc, "_rest", lambda: Rest())
-    return await w.process_call_session(db_session_factory, claim)
+    chat = same_chat(Rest())
+    return await w.process_call_session(chat, db_session_factory, claim)
 
 
 @pytest.mark.parametrize("end_first", [False, True])

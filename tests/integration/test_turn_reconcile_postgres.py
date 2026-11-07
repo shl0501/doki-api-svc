@@ -15,6 +15,7 @@ from app.services.chat_stream.ledger import (
 )
 from tests.integration.test_call_finalization_postgres import pg_factory as pg_factory
 from tests.test_chat_stream_reconcile_schedule import bind_run
+from tests.chat_clients import make_chat
 
 
 async def test_sweep_deadline_drains_postgres_statement_before_reclaim(
@@ -44,13 +45,13 @@ async def test_sweep_deadline_drains_postgres_statement_before_reclaim(
                 drained.set()
             after_cancel.append("must not continue after DB drain")
 
-    async def lookup(mid, rid, client_id):
+    async def lookup(chat, mid, rid, client_id):
         return ready(client_id)
 
     monkeypatch.setattr(chat_svc, "generation_result", lookup)
     monkeypatch.setattr(retrieval, "persist_terminal_attempt", slow_persist)
     owner = asyncio.create_task(
-        retrieval.reconcile_turns_detailed(pg_factory, turn_ids=[turn_id], strict=False)
+        retrieval.reconcile_turns_detailed(make_chat(), pg_factory, turn_ids=[turn_id], strict=False)
     )
     await asyncio.wait_for(entered.wait(), 5)
     filters = schedule.conditions(turn_ids=[turn_id])
@@ -72,7 +73,7 @@ async def test_sweep_deadline_drains_postgres_statement_before_reclaim(
         assert turn.reconcile_lease_until is not None
     async with asyncio.timeout(10):
         while (
-            await retrieval.reconcile_turns_detailed(pg_factory, turn_ids=[turn_id])
+            await retrieval.reconcile_turns_detailed(make_chat(), pg_factory, turn_ids=[turn_id])
         ).unfinished:
             await asyncio.sleep(0.02)
 

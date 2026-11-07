@@ -27,6 +27,7 @@ from app.services.character.chat_svc_http import ChatSvcRest
 from app.services.chat_stream.ledger import ChatStreamLedger
 from app.services.chat_stream.types import StreamOperationKind
 from app.services.conversation import reply_suggestions as service
+from tests.chat_clients import current_chat, install_chat, same_chat
 
 PATH_SUFFIX = "/reply-suggestions"
 
@@ -81,7 +82,7 @@ class _FakeRest:
 def install_rest(monkeypatch):
     def _install(**kwargs) -> _FakeRest:
         fake = _FakeRest(**kwargs)
-        monkeypatch.setattr(chat_svc, "_rest", lambda: fake)
+        install_chat(monkeypatch, same_chat(fake))
         return fake
 
     return _install
@@ -201,6 +202,7 @@ def _internal_body(
 
 async def _call(db, *, member_id, character_ref, turn_id, method="POST", enabled=True):
     return await service.suggestions_for_turn(
+        current_chat(),
         db,
         member_id=member_id,
         character_ref=character_ref,
@@ -1121,7 +1123,7 @@ async def test_unexpected_transport_failure_folds_to_503(db, install_rest, monke
         async def get(self, path, *, member_id, timeout=None):
             raise RuntimeError("transport is on fire")
 
-    monkeypatch.setattr(chat_svc, "_rest", lambda: _ExplodingRest())
+    install_chat(monkeypatch, same_chat(_ExplodingRest()))
 
     code, retryable = await _error_code(
         db, member_id=member.id, character_ref=character.handle, turn_id=turn_id
@@ -1178,9 +1180,9 @@ async def test_generation_result_forwards_optional_timeout(monkeypatch):
             calls.append((path, member_id, timeout))
             return _StubResponse(200, {"ok": True})
 
-    monkeypatch.setattr(chat_svc, "_rest", lambda: _Rest())
+    chat = same_chat(_Rest())
 
-    assert await chat_svc.generation_result(7, "run-1", "client-1", timeout=0.75) == (
+    assert await chat_svc.generation_result(chat, 7, "run-1", "client-1", timeout=0.75) == (
         200,
         {"ok": True},
     )
@@ -1188,7 +1190,7 @@ async def test_generation_result_forwards_optional_timeout(monkeypatch):
         ("/v1/runs/run-1/generation?clientMessageId=client-1", 7, 0.75)
     ]
 
-    await chat_svc.generation_result(7, "run-1", "client-1")
+    await chat_svc.generation_result(chat, 7, "run-1", "client-1")
     assert calls[-1] == (
         "/v1/runs/run-1/generation?clientMessageId=client-1",
         7,

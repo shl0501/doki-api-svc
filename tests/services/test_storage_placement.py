@@ -12,7 +12,7 @@ def uploads(monkeypatch):
     put: dict[str, tuple[bytes, str]] = {}
     monkeypatch.setattr(
         s3, "put_bytes",
-        lambda *, key, content, content_type: put.__setitem__(key, (content, content_type)),
+        lambda _client, *, key, content, content_type: put.__setitem__(key, (content, content_type)),
     )
     return put
 
@@ -25,7 +25,7 @@ def test_files_of_one_media_share_one_random_asset(tmp_path, uploads):
         placement.SourceFile("thumb", ".JPG", "old/thumb.jpg", "image/jpeg", b"jpg"),
     ]
 
-    rows = placement.upload_asset(8, "content_media", files)
+    rows = placement.upload_asset(8, "content_media", files, s3_client=None)
 
     assert [(r["variant_type"], r["source_ref"], r["size_byte"]) for r in rows] == [
         ("original", "old/original.mp4", 5),
@@ -36,12 +36,13 @@ def test_files_of_one_media_share_one_random_asset(tmp_path, uploads):
     assert rows[0]["key"].endswith("/original.mp4") and rows[1]["key"].endswith("/thumb.jpg")
     assert uploads == {rows[0]["key"]: (b"video", "video/mp4"), rows[1]["key"]: (b"jpg", "image/jpeg")}
     # 같은 원천을 다시 올리면 새 자리다 — 그래서 올리기 전에 find 로 먼저 찾는다
-    assert placement.upload_asset(8, "content_media", files)[0]["key"] != rows[0]["key"]
+    assert placement.upload_asset(8, "content_media", files, s3_client=None)[0]["key"] != rows[0]["key"]
 
 
 def test_public_kind_goes_under_the_public_prefix(uploads):
     [row] = placement.upload_asset(
-        9, "profile_photo", [placement.SourceFile("original", "png", "ref", "image/png", b"x")]
+        9, "profile_photo", [placement.SourceFile("original", "png", "ref", "image/png", b"x")],
+        s3_client=None,
     )
     assert row["key"].startswith("api-svc/public/characters/9/")
 
@@ -50,7 +51,8 @@ def test_dry_run_uploads_nothing(tmp_path, uploads):
     missing = tmp_path / "big.mp4"
     missing.write_bytes(b"12345")
     rows = placement.upload_asset(
-        8, "call_clip", [placement.SourceFile("original", "mp4", "ref", "video/mp4", missing)], dry_run=True
+        8, "call_clip", [placement.SourceFile("original", "mp4", "ref", "video/mp4", missing)],
+        s3_client=None, dry_run=True,
     )
     assert uploads == {} and rows[0]["size_byte"] == 5
 

@@ -17,6 +17,7 @@
 
 from __future__ import annotations
 
+from app.services.character.chat_svc_http import ChatSvcClients
 import asyncio
 import logging
 from dataclasses import dataclass
@@ -106,7 +107,7 @@ async def _locked_stale_call(db, *, call_id, member_id, character_id, cutoff):
     return call, intent, None
 
 
-async def sweep_stale_calls(session_factory, *, now=None, idle_minutes=None, limit=DEFAULT_LIMIT, open_session=None):
+async def sweep_stale_calls(chat: ChatSvcClients, session_factory, *, now=None, idle_minutes=None, limit=DEFAULT_LIMIT, open_session=None):
     """한 번 훑는다. 통화마다 무엇을 했는지 돌려준다."""
     from app.services.character import chat_svc
     from app.services.conversation.service import abandon_call
@@ -141,7 +142,7 @@ async def sweep_stale_calls(session_factory, *, now=None, idle_minutes=None, lim
         if needs_remote:
             # 원격 조회 동안에는 잠금을 들고 있지 않는다.
             try:
-                body = await chat_svc._run_body(member_id, run_id, timeout=settings.chat_svc_timeout_seconds)
+                body = await chat_svc._run_body(chat, member_id, run_id)
             except Exception as exc:  # noqa: BLE001
                 logger.warning("stale_call.read_failed call_id=%s error_type=%s", call_id, type(exc).__name__)
                 body = None
@@ -176,11 +177,11 @@ async def sweep_stale_calls(session_factory, *, now=None, idle_minutes=None, lim
     return results
 
 
-async def run_stale_call_sweeps(session_factory, *, interval_seconds):
+async def run_stale_call_sweeps(chat: ChatSvcClients, session_factory, *, interval_seconds):
     """제어 프로세스의 주기 작업. 실패는 다음 주기로 넘긴다."""
     while True:
         try:
-            await sweep_stale_calls(session_factory)
+            await sweep_stale_calls(chat, session_factory)
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001

@@ -506,8 +506,8 @@ async def test_response_start_disconnect_closes_upstream_before_iteration(monkey
                 "type": "http",
                 "app": SimpleNamespace(
                     state=SimpleNamespace(
-                        chat_stream_upstream=ChatSvcUpstream(
-                            shared_client, get_settings()
+                        clients=SimpleNamespace(
+                            chat_stream=ChatSvcUpstream(shared_client, get_settings())
                         )
                     )
                 ),

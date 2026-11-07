@@ -24,6 +24,7 @@ chat-svc 쪽 실행을 닫는 일은 커밋 뒤 정산 워커가 한다.
 
 from __future__ import annotations
 
+from app.services.character.chat_svc_http import ChatSvcClients
 import argparse
 import asyncio
 import json
@@ -155,15 +156,12 @@ async def snapshot(db, run_id):
     }
 
 
-async def remote_summary(member_id, run_id):
+async def remote_summary(chat: ChatSvcClients, member_id, run_id):
     """chat-svc `GET /v1/runs/{id}` 요약. 대화와 대사는 싣지 않는다."""
-    from app.config import get_settings
     from app.services.character import chat_svc
 
     try:
-        body = await chat_svc._run_body(
-            member_id, run_id, timeout=get_settings().chat_svc_timeout_seconds
-        )
+        body = await chat_svc._run_body(chat, member_id, run_id)
     except Exception as exc:  # noqa: BLE001
         return {"readable": False, "error_type": type(exc).__name__}
     if not isinstance(body, dict):
@@ -204,14 +202,14 @@ async def _locked_snapshot(db, run_id):
     return await snapshot(db, run_id)
 
 
-async def inspect(session_factory, run_ids):
+async def inspect(chat: ChatSvcClients, session_factory, run_ids):
     reports = []
     for run_id in run_ids:
         async with session_factory() as db:
             local = await snapshot(db, run_id)
             await db.rollback()
         member_id = local["run"]["member_id"] if local["run"] else None
-        remote = await remote_summary(member_id, run_id) if member_id is not None else None
+        remote = await remote_summary(chat, member_id, run_id) if member_id is not None else None
         reports.append({"run_id": run_id, "local": local, "remote": remote})
     return {"command": "inspect", "runs": reports}
 
@@ -255,14 +253,14 @@ async def finalize(session_factory, *, run_id, actor, reason, apply):
             "before": before, "after": after, "notes": notes}
 
 
-async def close_without_settlement(session_factory, *, run_id, actor, reason, apply):
+async def close_without_settlement(chat: ChatSvcClients, session_factory, *, run_id, actor, reason, apply):
     from app.services.conversation.service import abandon_call
 
     member_id = await _member_of(session_factory, run_id)
     if member_id is None:
         raise OpsRefused("RUN_NOT_REGISTERED", "원장 행이 없습니다.")
     # 원격 읽기는 트랜잭션 밖에서 한다.
-    remote = await remote_summary(member_id, run_id)
+    remote = await remote_summary(chat, member_id, run_id)
     notes = []
     if remote.get("final_proposal_present"):
         notes.append(
@@ -305,10 +303,11 @@ async def close_without_settlement(session_factory, *, run_id, actor, reason, ap
             "path": path, "remote": remote, "before": before, "after": after, "notes": notes}
 
 
-async def sweep_idle(session_factory, *, actor, reason, apply, limit):
+async def sweep_idle(chat: ChatSvcClients, session_factory, *, actor, reason, apply, limit):
     from app.services.conversation.finalization_idle_sweep import sweep_idle as run_sweep
 
     results = await run_sweep(
+        chat,
         session_factory, limit=limit, open_session=scope_factory(session_factory, apply=apply)
     )
     rows = [{**_plain_result(item)} for item in results]
@@ -319,10 +318,11 @@ async def sweep_idle(session_factory, *, actor, reason, apply, limit):
     return {"command": "sweep-idle", "applied": apply, "results": rows}
 
 
-async def sweep_stale_calls(session_factory, *, actor, reason, apply, limit, idle_minutes):
+async def sweep_stale_calls(chat: ChatSvcClients, session_factory, *, actor, reason, apply, limit, idle_minutes):
     from app.services.conversation.stale_call_sweep import sweep_stale_calls as run_sweep
 
     results = await run_sweep(
+        chat,
         session_factory, limit=limit, idle_minutes=idle_minutes,
         open_session=scope_factory(session_factory, apply=apply),
     )
@@ -361,42 +361,38 @@ def build_parser():
     return parser
 
 
-async def execute(args, session_factory):
+async def execute(chat: ChatSvcClients, args, session_factory):
     if args.command == "inspect":
-        return await inspect(session_factory, args.run_id)
+        return await inspect(chat, session_factory, args.run_id)
     if args.command == "finalize":
         return await finalize(session_factory, run_id=args.run_id, actor=args.actor,
                               reason=args.reason, apply=args.apply)
     if args.command == "close-without-settlement":
-        return await close_without_settlement(session_factory, run_id=args.run_id, actor=args.actor,
+        return await close_without_settlement(chat, session_factory, run_id=args.run_id, actor=args.actor,
                                               reason=args.reason, apply=args.apply)
     if args.command == "sweep-idle":
-        return await sweep_idle(session_factory, actor=args.actor, reason=args.reason,
+        return await sweep_idle(chat, session_factory, actor=args.actor, reason=args.reason,
                                 apply=args.apply, limit=args.limit)
-    return await sweep_stale_calls(session_factory, actor=args.actor, reason=args.reason,
+    return await sweep_stale_calls(chat, session_factory, actor=args.actor, reason=args.reason,
                                    apply=args.apply, limit=args.limit, idle_minutes=args.idle_minutes)
 
 
 async def _main(argv):
-    import httpx
-
+    from app.clients import open_clients
     from app.config import get_settings
     from app.db.session import AsyncSessionLocal, engine
     from app.logging_config import configure_logging
-    from app.services.character import chat_svc
-    from app.services.character.chat_svc_http import ChatSvcRest
 
     args = build_parser().parse_args(argv)
     settings = get_settings()
     configure_logging(settings.debug)
-    async with httpx.AsyncClient(timeout=settings.chat_svc_timeout_seconds) as client:
-        chat_svc.set_transport(ChatSvcRest(client, settings))
+    # 진입점이 외부 클라이언트를 만들어 넘긴다(ADR-0035 X3). 운영 CLI 는 대화 스트림을 받지 않는다.
+    async with open_clients(settings, chat_stream=False) as clients:
         try:
-            result, code = await execute(args, AsyncSessionLocal), 0
+            result, code = await execute(clients.chat, args, AsyncSessionLocal), 0
         except OpsRefused as exc:
             result, code = {"command": args.command, "refused": exc.code, "detail": exc.detail}, 2
         finally:
-            chat_svc.set_transport(None)
             await engine.dispose()
     print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
     return code

@@ -1,3 +1,4 @@
+from app.api.deps import get_clients
 from fastapi import APIRouter, Depends, Header, Request
 
 from app.api.deps import get_member_id_allow_dev
@@ -25,7 +26,7 @@ router = APIRouter(
 
 
 def _shared_upstream(request: Request) -> ChatSvcUpstream:
-    return request.app.state.chat_stream_upstream
+    return get_clients(request).chat_stream
 
 
 @router.post("/runs/{run_id}/messages:stream")

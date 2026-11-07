@@ -29,6 +29,7 @@ from app.services.chat_stream.ledger import ChatStreamLedger
 from app.services.chat_stream.upstream import ChatSvcUpstream
 from app.services.chat_stream.types import GenerationExecutionMode, StreamTurnStatus
 from app.config import get_settings
+from tests.chat_clients import same_chat, stub_clients
 
 
 @compiles(BigInteger, "sqlite")
@@ -262,10 +263,11 @@ def _app_with_stream_resources(
     maker,
     upstream: ChatSvcUpstream,
     capacity: StreamCapacity | None = None,
+    chat=None,
 ):
     monkeypatch.setattr(conversation_stream, "AsyncSessionLocal", maker)
     app = create_app()
-    app.state.chat_stream_upstream = upstream
+    app.state.clients = stub_clients(chat_stream=upstream, **({"chat": chat} if chat else {}))
     app.state.chat_stream_capacity = capacity or StreamCapacity(limit=100)
     return app
 
@@ -363,16 +365,16 @@ async def test_production_stream_relays_fragmented_success_end_to_end(
         )
 
     client = httpx.AsyncClient(transport=httpx.MockTransport(chat_svc))
-    monkeypatch.setattr(conversation_stream.chat_svc, "_transport", ChatSvcRest(client, get_settings()))
     upstream = ChatSvcUpstream(client, get_settings())
     app = _app_with_stream_resources(
         monkeypatch,
         maker=maker,
         upstream=upstream,
+        chat=same_chat(ChatSvcRest(client, get_settings())),
     )
     ensure_run_calls = []
 
-    async def ensure_run(member_id: int, character_id: int, character_uid) -> str:
+    async def ensure_run(chat, member_id: int, character_id: int, character_uid) -> str:
         ensure_run_calls.append((member_id, character_id, character_uid))
         return "run-7"
 
@@ -486,12 +488,12 @@ async def test_flag_rollback_preserves_reconnect(
 
     _configure(monkeypatch, enabled=False)
     client = httpx.AsyncClient(transport=httpx.MockTransport(chat_svc))
-    monkeypatch.setattr(conversation_stream.chat_svc, "_transport", ChatSvcRest(client, get_settings()))
     upstream = ChatSvcUpstream(client, get_settings())
     app = _app_with_stream_resources(
         monkeypatch,
         maker=maker,
         upstream=upstream,
+        chat=same_chat(ChatSvcRest(client, get_settings())),
         capacity=StreamCapacity(limit=2),
     )
     token = create_access_token(42)

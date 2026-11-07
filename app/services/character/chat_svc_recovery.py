@@ -1,4 +1,5 @@
 """Bounded exact-attempt receipt recovery and attempt fencing over internal Chat routes."""
+from app.services.character.chat_svc_http import ChatSvcClients
 import json
 
 from app.services.character import chat_svc_limits as limits
@@ -25,7 +26,7 @@ def validate_reference(ref):
         raise ValueError('invalid recovery mode')
 
 
-async def recover_generations(references):
+async def recover_generations(chat: ChatSvcClients, references):
     if not 1 <= len(references) <= limits.MAX_BATCH_ITEMS:
         raise ValueError('recovery batch must contain 1..20 references')
     for ref in references:
@@ -37,7 +38,7 @@ async def recover_generations(references):
     if len(json.dumps(body, ensure_ascii=False).encode()) > limits.MAX_ITEM_BYTES:
         raise ValueError('recovery request too large')
     try:
-        response = await _request('/internal/generations:recover', body, max_bytes=limits.MAX_RESPONSE_BYTES)
+        response = await _request(chat, '/internal/generations:recover', body, max_bytes=limits.MAX_RESPONSE_BYTES)
         items = response.get('results')
         if set(response) != {'results'} or not isinstance(items, list) or len(items) != len(references):
             raise ValueError('invalid recovery envelope')
@@ -66,7 +67,7 @@ async def recover_generations(references):
         raise RecoveryTransportError('generation recovery unavailable') from exc
 
 
-async def fence_generation(member_id, run_id, client_message_id, *, target_attempt,
+async def fence_generation(chat: ChatSvcClients, member_id, run_id, client_message_id, *, target_attempt,
                            operation_kind, user_message_fingerprint=None):
     """Settle one attempt Chat never acknowledged; read it like `generation_result`.
 
@@ -85,7 +86,7 @@ async def fence_generation(member_id, run_id, client_message_id, *, target_attem
     if user_message_fingerprint is not None:
         body['userMessageFingerprint'] = user_message_fingerprint
     try:
-        result, status = await _request('/internal/generations:fence', body,
+        result, status = await _request(chat, '/internal/generations:fence', body,
             expected_status=(200, 404, 409), with_status=True, max_bytes=MAX_BATCH_RESPONSE_BYTES)
     except LifecycleTransportError:
         return None, None

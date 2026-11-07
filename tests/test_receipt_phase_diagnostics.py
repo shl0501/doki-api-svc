@@ -3,6 +3,7 @@ import json
 from contextlib import asynccontextmanager
 
 import pytest
+from tests.chat_clients import make_chat
 
 
 def diagnostics():
@@ -65,14 +66,14 @@ def test_fixed_bounded_records_counts_and_unknown_label_rejection():
 async def test_ack_worker_keeps_error_retry_and_cancellation_behavior(monkeypatch, failure):
     from app.services.conversation import run_event_consumer as consumer
     d = diagnostics()
-    async def broken_ack(_):
+    async def broken_ack(chat, _):
         raise failure
     async def stop(_):
         raise asyncio.CancelledError
     monkeypatch.setattr(consumer, 'flush_event_acks', broken_ack)
     monkeypatch.setattr(consumer.asyncio, 'sleep', stop)
     with pytest.raises(asyncio.CancelledError):
-        await consumer.consume_event_acks(None, poll_seconds=.25)
+        await consumer.consume_event_acks(make_chat(), None, poll_seconds=.25)
     record = d.snapshot()['recent'][-1]
     assert record['phase'] == 'loop'
     assert record['outcome'] == ('timeout' if isinstance(failure, TimeoutError) else 'error')
@@ -83,11 +84,11 @@ async def test_ack_worker_cancellation_releases_permit_and_propagates(monkeypatc
     from app.services.conversation import run_event_consumer as consumer
     d = diagnostics()
     error = asyncio.CancelledError()
-    async def cancelled(_):
+    async def cancelled(chat, _):
         raise error
     monkeypatch.setattr(consumer, 'flush_event_acks', cancelled)
     with pytest.raises(asyncio.CancelledError) as caught:
-        await consumer.consume_event_acks(None, poll_seconds=.25)
+        await consumer.consume_event_acks(make_chat(), None, poll_seconds=.25)
     assert caught.value is error
     assert d.snapshot()['recent'][-1]['outcome'] == 'cancelled'
 

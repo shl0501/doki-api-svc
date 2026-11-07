@@ -1,4 +1,5 @@
 """Fixed receipt and ACK loops with durable, token-fenced retries."""
+from app.services.character.chat_svc_http import ChatSvcClients
 import asyncio
 import logging
 from datetime import UTC, datetime, timedelta
@@ -24,9 +25,9 @@ from app.services.common.db_work_budget import adopt_role
 logger = logging.getLogger(__name__)
 
 
-async def consume_once(session_factory, limit=timing.LOOP_BATCH_LIMIT):
+async def consume_once(chat: ChatSvcClients, session_factory, limit=timing.LOOP_BATCH_LIMIT):
     from app.services.conversation.finalization_worker import _session, _worker_for
-    claims = await diagnostics.observe('claim', transport.claim_events(limit=limit), result_count=True)
+    claims = await diagnostics.observe('claim', transport.claim_events(chat, limit=limit), result_count=True)
     applied = 0
     claim = None
     try:
@@ -51,7 +52,7 @@ async def consume_once(session_factory, limit=timing.LOOP_BATCH_LIMIT):
             }:
                 from app.services.conversation.run_event_recovery import recover_event
                 try:
-                    manifests = await diagnostics.observe('resolve', transport.resolve_events([claim.event]))
+                    manifests = await diagnostics.observe('resolve', transport.resolve_events(chat, [claim.event]))
                     if await diagnostics.observe('apply', recover_event(session_factory, claim.event, manifests[0])):
                         outcome = ApplyOutcome.APPLIED
                 except transport.RunEventTransportError:
@@ -70,7 +71,7 @@ async def consume_once(session_factory, limit=timing.LOOP_BATCH_LIMIT):
                 # before releasing the exact remote lease.
                 # 간격 계산에는 DB 시각이 필요 없다 — release 마다 세션을 더 열지 않는다.
                 retry = receipt_retry_after(claim.event.to_wire(), datetime.now(UTC))
-                await diagnostics.observe('release', transport.release_event(claim.acknowledgement(), retry_after_seconds=retry))
+                await diagnostics.observe('release', transport.release_event(chat, claim.acknowledgement(), retry_after_seconds=retry))
             else:
                 logger.warning('run event quarantined')
     finally:
@@ -79,7 +80,7 @@ async def consume_once(session_factory, limit=timing.LOOP_BATCH_LIMIT):
     return applied
 
 
-async def flush_event_acks(session_factory, limit=timing.LOOP_BATCH_LIMIT):
+async def flush_event_acks(chat: ChatSvcClients, session_factory, limit=timing.LOOP_BATCH_LIMIT):
     from app.services.conversation.finalization_worker import _session
     if type(limit) is not int or not 1 <= limit <= timing.LOOP_BATCH_LIMIT:
         raise ValueError('ack batch must be 1..20')
@@ -99,7 +100,7 @@ async def flush_event_acks(session_factory, limit=timing.LOOP_BATCH_LIMIT):
     # The read session is closed before HTTP. Missing proof retains the exact
     # durable reference for retry; an old response cannot clear a newer lease.
     try:
-        proven = set(await diagnostics.observe('ack', transport.ack_events(references)))
+        proven = set(await diagnostics.observe('ack', transport.ack_events(chat, references)))
     except transport.RunEventTransportError:
         proven = set()
     acknowledged = 0
@@ -120,7 +121,7 @@ async def flush_event_acks(session_factory, limit=timing.LOOP_BATCH_LIMIT):
     return acknowledged
 
 
-async def consume_events(session_factory, *, poll_seconds):
+async def consume_events(chat: ChatSvcClients, session_factory, *, poll_seconds):
     adopt_role("background")
     from app.services.conversation import finalization_worker as worker
     while True:
@@ -146,7 +147,7 @@ async def consume_events(session_factory, *, poll_seconds):
                                     ChatStreamTurn.status.in_(['pending', 'streaming']),
                                 ).limit(1))
                     if get_settings().chat_run_events_enabled or pending is not None:
-                        had_work = bool(await consume_once(session_factory, limit=timing.LOOP_BATCH_LIMIT))
+                        had_work = bool(await consume_once(chat, session_factory, limit=timing.LOOP_BATCH_LIMIT))
         except asyncio.CancelledError:
             raise
         except Exception as exc:
@@ -155,7 +156,7 @@ async def consume_events(session_factory, *, poll_seconds):
             await asyncio.sleep(poll_seconds)
 
 
-async def consume_event_acks(session_factory, *, poll_seconds):
+async def consume_event_acks(chat: ChatSvcClients, session_factory, *, poll_seconds):
     """Drain ACKs in one fixed task; the task itself is the bound."""
     adopt_role("background")
     while True:
@@ -165,7 +166,7 @@ async def consume_event_acks(session_factory, *, poll_seconds):
                 async with asyncio.timeout(timing.LOOP_PASS_TIMEOUT_SECONDS):
                     # Already accepted receipts drain after rollout is disabled.
                     with diagnostics.phase('ack_batch') as batch:
-                        batch.count = acknowledged = await flush_event_acks(session_factory)
+                        batch.count = acknowledged = await flush_event_acks(chat, session_factory)
         except asyncio.CancelledError:
             raise
         except Exception as exc:

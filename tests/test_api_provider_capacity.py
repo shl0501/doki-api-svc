@@ -26,8 +26,8 @@ async def test_clients_share_concurrency_and_release_on_disconnect(monkeypatch):
         await entered.put(kwargs)
         await release.wait()
         return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="ok"))], model="fake", usage=None)
-    monkeypatch.setattr(llm, "AsyncOpenAI", lambda **kwargs: SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=call))))
-    clients = [llm.AsyncOpenAICompatibleLLMClient(api_key="fake", model="fake", capacity_settings=opts) for _ in range(2)]
+    sdk = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=call)))
+    clients = [llm.AsyncOpenAICompatibleLLMClient(sdk=sdk, model="fake", capacity_settings=opts) for _ in range(2)]
     request = ChatCompletionRequest([ChatMessage("user", "hi")])
     first = asyncio.create_task(clients[0].complete(request))
     await asyncio.wait_for(entered.get(), 1)
@@ -53,19 +53,40 @@ async def test_rate_and_tokens_are_charged_before_actual_provider_start(monkeypa
     async def call(**kwargs):
         calls.append(kwargs)
         return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="ok"))], model="fake", usage=None)
-    construction = []
-    def sdk(**kwargs):
-        construction.append(kwargs)
-        return SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=call)))
-    monkeypatch.setattr(llm, "AsyncOpenAI", sdk)
-    adapter = llm.AsyncOpenAICompatibleLLMClient(api_key="fake", model="fake", capacity_settings=opts)
+    sdk = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=call)))
+    adapter = llm.AsyncOpenAICompatibleLLMClient(sdk=sdk, model="fake", capacity_settings=opts)
     request = ChatCompletionRequest([ChatMessage("user", "hi")])
     assert (await adapter.complete(request)).content == "ok"
     from app.services.common.capacity import CapacityExceeded
     with pytest.raises(CapacityExceeded):
         await adapter.complete(request)
     assert len(calls) == 1 and calls[0]["max_completion_tokens"] == 100
+
+
+async def test_entry_point_builds_the_clip_pick_sdk_without_retries(monkeypatch):
+    """재시도 0 — 시한이 진짜 상한이어야 시간 안에 못 고르면 무작위로 떨어진다."""
+    import openai
+
+    from app.clients import open_clients
+    from app.config import Settings
+
+    construction = []
+
+    class _Sdk:
+        def __init__(self, **kwargs):
+            construction.append(kwargs)
+
+        async def close(self):
+            construction.append("closed")
+
+    monkeypatch.setattr(openai, "AsyncOpenAI", _Sdk)
+    opts = Settings(clip_pick_llm_provider="openai", openai_api_key="sk-test",
+                    clip_pick_timeout_seconds=7.5)
+    async with open_clients(opts, chat_stream=False) as clients:
+        assert isinstance(clients.clip_pick_llm, llm.AsyncOpenAICompatibleLLMClient)
     assert construction[0]["max_retries"] == 0
+    assert construction[0]["timeout"] == 7.5
+    assert construction[-1] == "closed"
 
 
 async def test_input_over_token_budget_never_reaches_provider(monkeypatch):
@@ -74,8 +95,8 @@ async def test_input_over_token_budget_never_reaches_provider(monkeypatch):
     calls = []
     async def call(**kwargs):
         calls.append(kwargs)
-    monkeypatch.setattr(llm, "AsyncOpenAI", lambda **kwargs: SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=call))))
-    adapter = llm.AsyncOpenAICompatibleLLMClient(api_key="fake", model="fake", capacity_settings=opts)
+    sdk = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=call)))
+    adapter = llm.AsyncOpenAICompatibleLLMClient(sdk=sdk, model="fake", capacity_settings=opts)
     from app.services.common.capacity import CapacityExceeded
     with pytest.raises(CapacityExceeded):
         await adapter.complete(ChatCompletionRequest([ChatMessage("user", "x" * 200)]))
