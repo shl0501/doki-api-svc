@@ -7,9 +7,12 @@ from app.services import app_settings
 from app.services.character.category import in_category
 from app.services.common.cursor import encode_cursor
 from app.services.content_access import audience_filter
+from app.services.content_segments import hidden_content
 
 
-async def listed_filter(db: AsyncSession, *, web: bool) -> ColumnElement[bool]:
+async def listed_filter(
+    db: AsyncSession, *, web: bool, member_id: int | None
+) -> ColumnElement[bool]:
     """목록·탐색·검색에 올릴 캐릭터 조건.
 
     앱: 켠 캐릭터(`is_active`) 중 `character.hidden_ids` 에 없는 것. 바뀌지 않았다.
@@ -17,12 +20,16 @@ async def listed_filter(db: AsyncSession, *, web: bool) -> ColumnElement[bool]:
     (2026-10-10 사용자). 일부러 내린 캐릭터는 `character.hidden_ids` 로 웹에서도 감춘다.
     노출만이다 — 통화는 `availability.call_enabled_for_client` 가 판정한다.
     성인 등급은 `audience_filter` 가 따로 정한다.
+    회원 무리별 노출(`content.segments`)은 `member_id` 로 가른다 — 로그인 전 요청은 None 이다.
     """
     condition: ColumnElement[bool] = true() if web else Character.is_active.is_(True)
     # 내렸거나 자산이 덜 준비된 캐릭터는 목록·검색에서 뺀다(`character.hidden_ids`).
     hidden = await app_settings.get(db, app_settings.HIDDEN_CHARACTER_IDS)
     if hidden:
         condition = and_(condition, Character.id.notin_(hidden))
+    segmented = (await hidden_content(db, member_id)).character_ids
+    if segmented:
+        condition = and_(condition, Character.id.notin_(segmented))
     return condition
 
 
@@ -37,9 +44,10 @@ async def list_characters(
     web: bool = False,
     category: str | None = None,
     newest_first: bool = False,
+    member_id: int | None,
 ) -> tuple[list[Character], str | None]:
     stmt = select(Character).where(
-        await listed_filter(db, web=web), audience_filter(adult=adult)
+        await listed_filter(db, web=web, member_id=member_id), audience_filter(adult=adult)
     )
     if query:
         like = f"%{query}%"

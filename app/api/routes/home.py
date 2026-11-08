@@ -91,7 +91,7 @@ async def home_banners(
                 link=BannerLink(type=row.link_type, value=row.link_value or None),
             )
         )
-    daily = await _daily_meet(db, content_locale)
+    daily = await _daily_meet(db, content_locale, member_id)
     if daily is not None:
         # 운영 배너 첫 장 다음 자리. 운영 배너가 없으면 맨 앞이다.
         items.insert(min(1, len(items)), daily)
@@ -104,7 +104,9 @@ DAILY_MEET_BADGE = {"ko": "오늘의 만남", "en": "Today's pick", "ja": "今�
 DAILY_MEET_BANNER_ID = -1
 
 
-async def _daily_meet(db: AsyncSession, locale: str) -> HomeBannerItem | None:
+async def _daily_meet(
+    db: AsyncSession, locale: str, member_id: int | None
+) -> HomeBannerItem | None:
     """`home.daily_meet_enabled` 가 켜져 있으면 오늘의 한 명을 배너 한 장으로. 꺼져 있거나 고를 사람이 없으면 None.
 
     후보는 지금 이 사람의 목록에 오르는 캐릭터(숨김·성인 노출 규칙 그대로) 중 `home.daily_meet_ids`
@@ -117,7 +119,9 @@ async def _daily_meet(db: AsyncSession, locale: str) -> HomeBannerItem | None:
     except app_settings.AppSettingError:
         return None
     stmt = select(Character.id).where(
-        await listed_filter(db, web=await client_lists_all_characters(db)),
+        await listed_filter(
+            db, web=await client_lists_all_characters(db), member_id=member_id
+        ),
         audience_filter(adult=await viewer_lists_adult_items(db)),
     )
     if pool:

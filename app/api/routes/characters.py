@@ -138,6 +138,7 @@ async def search_characters(
         limit=limit,
         adult=adult,
         web=await client_lists_all_characters(db),
+        member_id=member_id,
     )
     return CharacterListResponse(
         characters=await CharacterCard.from_models(
@@ -187,6 +188,7 @@ async def list_all_characters(
         rows, next_cursor = await list_characters(
             db, cursor_id=None, limit=RANKED_MAX, adult=adult,
             web=await client_lists_all_characters(db), category=category,
+            member_id=member_id,
         )
         rows = rows[:RANKED_MAX]
         next_cursor = None
@@ -200,6 +202,7 @@ async def list_all_characters(
             web=await client_lists_all_characters(db),
             category=category,
             newest_first=sort == "new",
+            member_id=member_id,
         )
         ranks = {}
     cards = await CharacterCard.from_models(

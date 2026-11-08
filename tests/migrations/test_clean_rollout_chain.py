@@ -473,7 +473,10 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     # 앱 문구 중 광둥어가 빠진 12개를 채우는 데이터 리비전이 head 를 이어 받는다.
     ui_copy_gaps = _migration("192_ui_copy_yue_gaps.py")
     assert ui_copy_gaps["down_revision"] == category_yue["revision"]
-    assert _heads() == [ui_copy_gaps["revision"]]
+    # 회원 무리별 콘텐츠 노출 설정 행(`content.segments`)이 head 를 이어 받는다.
+    content_segments = _migration("193_content_segments.py")
+    assert content_segments["down_revision"] == ui_copy_gaps["revision"]
+    assert _heads() == [content_segments["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

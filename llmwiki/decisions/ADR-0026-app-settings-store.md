@@ -92,6 +92,7 @@ updated_at: "2026-11-06"
 | `stage.min_clips` | 비공개 | 라이브 클립이 이 편수 미만인 단계는 통화할 수 없다 |
 | `photo.cooldown_turns` | 비공개 | 사진과 사진 사이에 쌓여야 하는 텍스트 턴 수 |
 | `character.hidden_ids` | 비공개 | 목록·탐색·검색에서 감출 캐릭터. 상세 조회와 통화는 막지 않는다 |
+| `content.segments` | 비공개 | 회원 무리별 노출(JSON). 캐릭터·쇼츠마다 `preview`(미리보기 회원만)·`new`(`new_member_since` 이후 가입자만)·`existing`(그 전 가입자만)을 정한다. 목록·탐색·검색·쇼츠 피드에서만 빼고 상세 조회·통화·산 편 재생은 막지 않는다. 로그인 전 요청은 신규로 본다. migration 193 이 `{}` 로 넣는다(`services.content_segments`) |
 | `credit.bonus_expire_days` | 비공개 | 충전 보너스 크레딧의 유효기간. 0 이면 무기한 |
 | `credit.paid_expire_months` | 공개 | 결제로 충전한 유상 크레딧의 유효기간(개월). 결제 시점부터 달력으로 센다. 0 이면 무기한. migration 103 이 12 로 넣는다 |
 | `payment.self_cancel_days` | 공개 | 결제 승인 뒤 회원이 직접 취소할 수 있는 기간 |

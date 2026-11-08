@@ -66,6 +66,7 @@ async def explore_feed(
         web=await client_lists_all_characters(db),
         adult_lock_reason=await adult_lock_reason(db, member_id) if adult else None,
         strip_locked_media=not client_is_web(),
+        member_id=member_id,
     )
     stages = await relationship.get_stages(
         db, member_id=member_id, character_ids=[c["id"] for c in cards]

@@ -80,6 +80,7 @@ async def list_explore(
     web: bool = False,
     adult_lock_reason: str | None = None,
     strip_locked_media: bool = False,
+    member_id: int | None,
 ) -> tuple[list[dict], str | None]:
     """탐색 피드: 캐릭터를 id 순으로, 신상·영상·태그와 함께 반환.
 
@@ -94,7 +95,7 @@ async def list_explore(
     반환: (카드 dict 목록, next_cursor)
     """
     stmt = select(Character).where(
-        await listed_filter(db, web=web),
+        await listed_filter(db, web=web, member_id=member_id),
         audience_filter(adult=adult),
     )
     if not web:

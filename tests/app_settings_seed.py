@@ -20,6 +20,7 @@ TEST_VALUES: dict[str, str] = {
     "stage.min_clips": "10",
     "photo.cooldown_turns": "0",
     "character.hidden_ids": "",
+    "content.segments": "{}",
     "android.home_enabled": "false",
     "home.new_character_ids": "",
     "android.home_member_ids": "",

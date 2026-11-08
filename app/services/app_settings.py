@@ -857,6 +857,26 @@ OFFERWALL_PROVIDERS = AppSetting(
     ),
 )
 
+
+def _content_segments(raw: str):
+    """회원 무리별 노출(JSON). 검사는 `services.content_segments.parse_segments`."""
+    from app.services.content_segments import parse_segments
+
+    return parse_segments(raw)
+
+
+# ---- 회원 무리별 콘텐츠 노출(2026-11-08, 마이그레이션 193). `services.content_segments`.
+CONTENT_SEGMENTS = AppSetting(
+    "content.segments",
+    _content_segments,
+    is_public=False,
+    description=(
+        '회원 무리별 노출(JSON). {"preview_member_ids": [회원 id], "new_member_since": "ISO 시각+시간대", '
+        '"characters": {"<id>": "preview|new|existing"}, "shorts": {"<id>": "preview|new|existing"}}. '
+        '목록·탐색·검색·피드에서만 뺀다. {} 이면 모두에게 보인다'
+    ),
+)
+
 ALL_SETTINGS: tuple[AppSetting, ...] = (
     SPECIAL_CLIP_PRICE,
     GUEST_CALL_LIMIT,
@@ -864,6 +884,7 @@ ALL_SETTINGS: tuple[AppSetting, ...] = (
     STAGE_MIN_CLIPS,
     PHOTO_COOLDOWN_TURNS,
     HIDDEN_CHARACTER_IDS,
+    CONTENT_SEGMENTS,
     CREDIT_BONUS_EXPIRE_DAYS,
     CREDIT_PAID_EXPIRE_MONTHS,
     PAYMENT_SELF_CANCEL_DAYS,

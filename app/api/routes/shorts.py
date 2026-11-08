@@ -13,6 +13,7 @@ from app.api.schemas.shorts import LikeResponse, ShortsItem, ShortsListResponse
 from app.db.session import get_db
 from app.models.media.access_tier import ContentAccessTier
 from app.services import moderation
+from app.services.content_segments import hidden_content
 from app.services.pricing import viewer_pays_nothing
 from app.services.media.blur import blurred_thumb_urls
 from app.services.member import guest_limits
@@ -72,6 +73,9 @@ async def list_shorts(
 ):
     decoded = decode_cursor(cursor) if cursor else None
     blocked = await moderation.blocked_character_ids(db, member_id)
+    # 회원 무리별 노출(`content.segments`). 캐릭터째 감춘 것은 차단처럼 쿼리에서, 편 단위는 아래에서 뺀다.
+    segmented = await hidden_content(db, member_id)
+    blocked |= segmented.character_ids
     # 게스트에게도 목록은 다 준다.
     #
     # 예전에는 여기서 세 편으로 잘랐다. 그런데 앱의 쇼츠 격자는 목록이 짧으면 같은 편을
@@ -120,6 +124,8 @@ async def list_shorts(
     hidden = await app_hidden_media_ids(db, [s.media_id for s in rows])
     if hidden:
         rows = [s for s in rows if s.media_id not in hidden]
+    if segmented.shorts_ids:
+        rows = [s for s in rows if s.id not in segmented.shorts_ids]
     liked = await liked_shorts_ids(db, member_id, [s.id for s in rows]) if member_id else set()
     media_ids = [s.media_id for s in rows]
     urls = await shorts_video_urls(db, media_ids)
