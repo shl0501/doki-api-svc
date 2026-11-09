@@ -5,6 +5,7 @@
 
     {
       "preview_member_ids": [12, 34],
+      "new_member_ids": [56],
       "new_member_since": "2026-11-10T00:00:00+09:00",
       "characters": {"8": "new"},
       "shorts": {"105": "preview"}
@@ -13,6 +14,7 @@
 - `preview`: `preview_member_ids` 회원(관리자·테스터)에게만 보인다.
 - `new`: `new_member_since` 이후 가입한 회원에게만 보인다. 기준이 없으면 아무도 신규가 아니다.
 - `existing`: 그 전에 가입한 회원에게만 보인다 — 신규에게서 감춘다.
+- `new_member_ids`: 가입 시각과 상관없이 신규로 보는 회원(심사·점검용 계정 등).
 
 적지 않은 콘텐츠는 모두에게 보인다. 미리보기 회원은 무엇이든 본다. 로그인하지 않은 요청은
 아직 가입 전이므로 신규로 본다.
@@ -41,6 +43,7 @@ AUDIENCES = (AUDIENCE_PREVIEW, AUDIENCE_NEW, AUDIENCE_EXISTING)
 @dataclass(frozen=True)
 class Segments:
     preview_member_ids: frozenset[int] = frozenset()
+    new_member_ids: frozenset[int] = frozenset()
     new_member_since: datetime | None = None
     characters: dict[int, str] = field(default_factory=dict)
     shorts: dict[int, str] = field(default_factory=dict)
@@ -70,20 +73,28 @@ def _audience_map(value: object, name: str) -> dict[int, str]:
     return result
 
 
+def _member_ids(value: dict, name: str) -> list[int]:
+    members = value.get(name) or []
+    if not isinstance(members, list) or any(
+        not isinstance(m, int) or isinstance(m, bool) or m <= 0 for m in members
+    ):
+        raise ValueError(f"{name} must be a list of positive member ids")
+    return members
+
+
 def parse_segments(raw: str) -> Segments:
     """`content.segments` 값. 빈 객체 `{}` 는 아무것도 가르지 않는다."""
     value = json.loads(raw)
     if not isinstance(value, dict):
         raise ValueError("must be a JSON object")
-    unknown = set(value) - {"preview_member_ids", "new_member_since", "characters", "shorts"}
+    unknown = set(value) - {
+        "preview_member_ids", "new_member_ids", "new_member_since", "characters", "shorts",
+    }
     if unknown:
         # 오타 난 키가 조용히 무시되면 감추려던 콘텐츠가 그대로 나간다.
         raise ValueError(f"unknown keys: {', '.join(sorted(unknown))}")
-    members = value.get("preview_member_ids") or []
-    if not isinstance(members, list) or any(
-        not isinstance(m, int) or isinstance(m, bool) or m <= 0 for m in members
-    ):
-        raise ValueError("preview_member_ids must be a list of positive member ids")
+    members = _member_ids(value, "preview_member_ids")
+    new_members = _member_ids(value, "new_member_ids")
     since_raw = value.get("new_member_since")
     since = None
     if since_raw is not None:
@@ -92,6 +103,7 @@ def parse_segments(raw: str) -> Segments:
             raise ValueError("new_member_since needs a timezone, e.g. 2026-11-10T00:00:00+09:00")
     return Segments(
         preview_member_ids=frozenset(members),
+        new_member_ids=frozenset(new_members),
         new_member_since=since,
         characters=_audience_map(value.get("characters"), "characters"),
         shorts=_audience_map(value.get("shorts"), "shorts"),
@@ -114,7 +126,7 @@ def hidden_for_viewer(
     if not segments.characters and not segments.shorts:
         return Hidden()
     preview = member_id is not None and member_id in segments.preview_member_ids
-    if member_id is None:
+    if member_id is None or member_id in segments.new_member_ids:
         is_new = True
     elif segments.new_member_since is None or joined_at is None:
         is_new = False
@@ -147,6 +159,10 @@ async def hidden_content(db: AsyncSession, member_id: int | None) -> Hidden:
     if not segments.characters and not segments.shorts:
         return Hidden()
     joined_at = None
-    if member_id is not None and segments.new_member_since is not None:
+    if (
+        member_id is not None
+        and segments.new_member_since is not None
+        and member_id not in segments.new_member_ids
+    ):
         joined_at = await db.scalar(select(Member.created_at).where(Member.id == member_id))
     return hidden_for_viewer(segments, member_id=member_id, joined_at=joined_at)

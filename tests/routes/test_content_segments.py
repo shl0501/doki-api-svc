@@ -94,6 +94,25 @@ async def test_detail_is_not_blocked(client, db):
     assert r.status_code == 200
 
 
+def test_listed_member_is_new_regardless_of_join_date():
+    segments = Segments(new_member_ids=frozenset({1}), characters={3: "new", 4: "existing"})
+
+    hidden = hidden_for_viewer(segments, member_id=1, joined_at=OLD)
+
+    assert hidden.character_ids == frozenset({4})
+
+
+async def test_new_member_ids_hide_existing_only_content(client, db):
+    await _seed(db)
+    await set_app_setting(db, "content.segments", json.dumps({
+        "new_member_ids": [1],
+        "new_member_since": SINCE,
+        "characters": {"4": "existing"},
+    }))
+
+    assert "ExistingOnly" not in await _names(client, _auth(1))
+
+
 def test_without_cutoff_nobody_is_new():
     segments = Segments(characters={3: "new", 4: "existing"})
 
@@ -108,6 +127,7 @@ def test_without_cutoff_nobody_is_new():
     '{"characters": {"1": "everyone"}}',
     '{"characters": {"0": "new"}}',
     '{"preview_member_ids": ["3"]}',
+    '{"new_member_ids": [true]}',
     '{"new_member_since": "2026-11-10T00:00:00"}',
 ])
 def test_rejects_bad_values(raw):
