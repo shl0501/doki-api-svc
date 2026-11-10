@@ -20,6 +20,7 @@ applies_to:
   - "app/services/character/voice_lookup.py"
   - "app/api/routes/admin_voices.py"
   - "alembic/versions/150_character_ko_base_voices.py"
+  - "alembic/versions/194_character_ko_voices_f12_f14.py"
   - "app/services/conversation_voice/voice_assets.py"
   - "app/services/character/chat_svc.py"
   - "app/services/conversation/call_session.py"
@@ -52,16 +53,17 @@ review_after: "2026-12-23"
 
 사용자가 캐릭터 7명에게 ko base Voice 를 하나씩 골랐다(그 전에는 한국어 캐릭터가 모두 1-ai 하나였다).
 `alembic/versions/150_character_ko_base_voices.py` 가 이름으로 캐릭터를 찾아 묶음의 ko 행을 바꾼다.
+2026-11-10 사용자가 세 캐릭터를 새 ko base(ko-F-12~14)로 바꿨다 — `alembic/versions/194_character_ko_voices_f12_f14.py` 가 같은 방식으로 ko 행을 바꾼다. 표는 지금 값이다.
 
 | 캐릭터 | Voice |
 |---|---|
 | 이서연 | `ko-F-2` |
 | 서지안 | `ko-F-4` |
 | 박세라 | `ko-F-5` |
-| 남규리 | `ko-F-10` |
+| 남규리 | `ko-F-14` |
 | 강하린 | `ko-F-8` |
-| 윤서린 | `ko-F-9` |
-| 정다온 | `ko-F-3` |
+| 윤서린 | `ko-F-13` |
+| 정다온 | `ko-F-12` |
 
 - 묶음이 없거나 다른 캐릭터와 같이 쓰면 그 캐릭터만의 새 묶음을 만든다. 다른 언어 행은 그대로 둔다.
 - 시드 `data/seed/content.json` 의 묶음 1·3·7 과 `data/characters/jung-daon.json` 도 같은 값으로 바꿨다.
