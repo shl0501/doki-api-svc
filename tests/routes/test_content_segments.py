@@ -121,12 +121,49 @@ def test_without_cutoff_nobody_is_new():
     assert hidden.character_ids == frozenset({3})
 
 
+async def test_pilot_members_see_pilot_content_only(client, db):
+    """파일럿 회원은 `pilot` 만 더 본다 — 테스터(`preview`) 콘텐츠는 여전히 못 본다."""
+    await _seed(db)
+    db.add(Member(id=4, status="active", created_at=OLD))  # 파일럿
+    db.add(Character(id=5, is_active=True, name="PilotOnly", handle="pilotonly"))
+    db.add(Media(id=5, media_type="video"))
+    db.add(Shorts(id=105, character_id=5, media_id=5, caption="PilotOnly"))
+    await db.flush()
+    await set_app_setting(db, "content.segments", json.dumps({
+        "preview_member_ids": [3],
+        "pilot_member_ids": [4],
+        "new_member_since": SINCE,
+        "characters": {"2": "preview", "3": "new", "4": "existing", "5": "pilot"},
+        "shorts": {"109": "preview"},
+    }))
+
+    assert await _names(client, _auth(4)) == {"Everyone", "ExistingOnly", "PilotOnly"}
+    assert await _shorts(client, _auth(4)) == {101, 104, 105}
+    assert "PilotOnly" not in await _names(client, _auth(1))
+    assert "PilotOnly" not in await _names(client, _auth(2))
+    assert "PilotOnly" not in await _names(client, {})
+    assert "PilotOnly" in await _names(client, _auth(3))
+
+
+def test_pilot_member_keeps_new_member_split():
+    segments = Segments(
+        pilot_member_ids=frozenset({2}),
+        new_member_since=datetime.fromisoformat(SINCE),
+        characters={3: "new", 4: "existing", 5: "pilot", 6: "preview"},
+    )
+
+    hidden = hidden_for_viewer(segments, member_id=2, joined_at=NEW)
+
+    assert hidden.character_ids == frozenset({4, 6})
+
+
 @pytest.mark.parametrize("raw", [
     "[]",
     '{"charcters": {"1": "new"}}',
     '{"characters": {"1": "everyone"}}',
     '{"characters": {"0": "new"}}',
     '{"preview_member_ids": ["3"]}',
+    '{"pilot_member_ids": [0]}',
     '{"new_member_ids": [true]}',
     '{"new_member_since": "2026-11-10T00:00:00"}',
 ])

@@ -871,8 +871,9 @@ CONTENT_SEGMENTS = AppSetting(
     _content_segments,
     is_public=False,
     description=(
-        '회원 무리별 노출(JSON). {"preview_member_ids": [회원 id], "new_member_ids": [회원 id], "new_member_since": "ISO 시각+시간대", '
-        '"characters": {"<id>": "preview|new|existing"}, "shorts": {"<id>": "preview|new|existing"}}. '
+        '회원 무리별 노출(JSON). {"preview_member_ids": [회원 id], "pilot_member_ids": [회원 id], "new_member_ids": [회원 id], '
+        '"new_member_since": "ISO 시각+시간대", '
+        '"characters": {"<id>": "preview|pilot|new|existing"}, "shorts": {"<id>": "preview|pilot|new|existing"}}. '
         '목록·탐색·검색·피드에서만 뺀다. {} 이면 모두에게 보인다'
     ),
 )

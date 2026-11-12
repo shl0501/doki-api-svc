@@ -5,13 +5,16 @@
 
     {
       "preview_member_ids": [12, 34],
+      "pilot_member_ids": [78],
       "new_member_ids": [56],
       "new_member_since": "2026-11-10T00:00:00+09:00",
-      "characters": {"8": "new"},
+      "characters": {"8": "new", "20": "pilot"},
       "shorts": {"105": "preview"}
     }
 
 - `preview`: `preview_member_ids` 회원(관리자·테스터)에게만 보인다.
+- `pilot`: `pilot_member_ids` 회원(파일럿 테스터)과 미리보기 회원에게만 보인다. 파일럿 회원은
+  이 콘텐츠만 더 볼 뿐 `preview` 콘텐츠는 보지 못하고, 신규·기존 구분도 가입 시각대로 따른다.
 - `new`: `new_member_since` 이후 가입한 회원에게만 보인다. 기준이 없으면 아무도 신규가 아니다.
 - `existing`: 그 전에 가입한 회원에게만 보인다 — 신규에게서 감춘다.
 - `new_member_ids`: 가입 시각과 상관없이 신규로 보는 회원(심사·점검용 계정 등).
@@ -35,14 +38,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.member.member import Member
 
 AUDIENCE_PREVIEW = "preview"
+AUDIENCE_PILOT = "pilot"
 AUDIENCE_NEW = "new"
 AUDIENCE_EXISTING = "existing"
-AUDIENCES = (AUDIENCE_PREVIEW, AUDIENCE_NEW, AUDIENCE_EXISTING)
+AUDIENCES = (AUDIENCE_PREVIEW, AUDIENCE_PILOT, AUDIENCE_NEW, AUDIENCE_EXISTING)
 
 
 @dataclass(frozen=True)
 class Segments:
     preview_member_ids: frozenset[int] = frozenset()
+    pilot_member_ids: frozenset[int] = frozenset()
     new_member_ids: frozenset[int] = frozenset()
     new_member_since: datetime | None = None
     characters: dict[int, str] = field(default_factory=dict)
@@ -88,12 +93,14 @@ def parse_segments(raw: str) -> Segments:
     if not isinstance(value, dict):
         raise ValueError("must be a JSON object")
     unknown = set(value) - {
-        "preview_member_ids", "new_member_ids", "new_member_since", "characters", "shorts",
+        "preview_member_ids", "pilot_member_ids", "new_member_ids", "new_member_since",
+        "characters", "shorts",
     }
     if unknown:
         # 오타 난 키가 조용히 무시되면 감추려던 콘텐츠가 그대로 나간다.
         raise ValueError(f"unknown keys: {', '.join(sorted(unknown))}")
     members = _member_ids(value, "preview_member_ids")
+    pilot_members = _member_ids(value, "pilot_member_ids")
     new_members = _member_ids(value, "new_member_ids")
     since_raw = value.get("new_member_since")
     since = None
@@ -103,6 +110,7 @@ def parse_segments(raw: str) -> Segments:
             raise ValueError("new_member_since needs a timezone, e.g. 2026-11-10T00:00:00+09:00")
     return Segments(
         preview_member_ids=frozenset(members),
+        pilot_member_ids=frozenset(pilot_members),
         new_member_ids=frozenset(new_members),
         new_member_since=since,
         characters=_audience_map(value.get("characters"), "characters"),
@@ -110,9 +118,11 @@ def parse_segments(raw: str) -> Segments:
     )
 
 
-def _visible(audience: str, *, preview: bool, is_new: bool) -> bool:
+def _visible(audience: str, *, preview: bool, pilot: bool, is_new: bool) -> bool:
     if preview:
         return True
+    if audience == AUDIENCE_PILOT:
+        return pilot
     if audience == AUDIENCE_PREVIEW:
         return False
     if audience == AUDIENCE_NEW:
@@ -126,6 +136,7 @@ def hidden_for_viewer(
     if not segments.characters and not segments.shorts:
         return Hidden()
     preview = member_id is not None and member_id in segments.preview_member_ids
+    pilot = member_id is not None and member_id in segments.pilot_member_ids
     if member_id is None or member_id in segments.new_member_ids:
         is_new = True
     elif segments.new_member_since is None or joined_at is None:
@@ -138,11 +149,11 @@ def hidden_for_viewer(
     return Hidden(
         character_ids=frozenset(
             cid for cid, aud in segments.characters.items()
-            if not _visible(aud, preview=preview, is_new=is_new)
+            if not _visible(aud, preview=preview, pilot=pilot, is_new=is_new)
         ),
         shorts_ids=frozenset(
             sid for sid, aud in segments.shorts.items()
-            if not _visible(aud, preview=preview, is_new=is_new)
+            if not _visible(aud, preview=preview, pilot=pilot, is_new=is_new)
         ),
     )
 
