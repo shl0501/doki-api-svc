@@ -427,6 +427,13 @@ async def start_or_resume_call(
     # React 개발 모드나 네트워크 재시도가 같은 요청을 동시에 보낼 수 있다. 조회부터
     # 생성까지 한 쌍씩 직렬화해야 둘 다 "active 없음"을 보고 두 행을 만들지 않는다.
     await _lock_call_pair(db, member_id, character_id)
+    from app.services.character import admin_calls
+
+    admin_stage = None
+    if await admin_calls.enabled(db, member_id):
+        admin_stage = await admin_calls.free_stage(db, character_id)
+        if admin_stage is None:
+            raise admin_calls.NormalCallNotReady()
     room = await _ensure_room(db, member_id, character_id)
     existing = await db.scalar(
         select(VideoChatting).where(
@@ -435,6 +442,11 @@ async def start_or_resume_call(
             VideoChatting.status == VideoChattingStatus.ACTIVE,
         )
     )
+    # 관리자가 예전에 시작한 미션 판을 일반 통화로 가장해 이어 받지 않는다.
+    # 기존 포기 경로가 정확한 run만 정리하며 관계 단계/성공 판정은 만들지 않는다.
+    if existing is not None and admin_stage is not None and existing.character_stage_id != admin_stage.id:
+        await abandon_call(db, member_id=member_id, call_id=existing.id)
+        return await start_or_resume_call(chat, db, member_id=member_id, character_id=character_id)
     intent = (
         await finalization.check_lifecycle_conflict(db, existing.id)
         if existing
@@ -578,6 +590,7 @@ async def start_or_resume_call(
         started_at=datetime.now(timezone.utc),
         status=VideoChattingStatus.ACTIVE,
         mission_stage=min(current + 1, relationship.GIRLFRIEND_STAGE),
+        character_stage_id=admin_stage.id if admin_stage is not None else None,
     )
     db.add(call)
     await db.flush()

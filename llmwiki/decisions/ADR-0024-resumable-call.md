@@ -18,13 +18,15 @@ applies_to:
   - "app/services/character/chat_svc.py"
 source_refs:
   - kind: "raw"
+    path: "llmwiki/raw/2026-11-13-admin-normal-calls.md"
+  - kind: "raw"
     path: "llmwiki/raw/2026-09-22-resumable-call.md"
 related_docs:
   - "ADR-0020-conversation-progression-ownership.md"
   - "../raw/2026-09-22-resumable-call.md"
 verification: "corroborated"
 created_at: "2026-09-22"
-updated_at: "2026-10-15"
+updated_at: "2026-11-13"
 ---
 # Context
 
@@ -48,3 +50,12 @@ updated_at: "2026-10-15"
 - chat-svc 의 "접속은 늘 새 run" 세션 규칙은 그대로다. api-svc 가 열린 통화 동안 intent 에 묶인 run 을 재사용하므로 새 세션이 열리지 않는다.
 - 클라이언트가 이탈 시 `/leave` 를 부르고 `resumed` 를 읽기 전까지는 사용자 동작이 바뀌지 않는다(안전한 선배포).
 - ADR-0020 §3 의 "`resume_or_create_session` 이 자기 원장으로 재입장을 막는다" 서술은 chat-svc 쪽 논의이며 이 결정과 무관하다.
+
+## Amendment 2026-11-13 — Admin Normal Calls
+
+인증된 활성 회원 중 지정 관리자 계정은 캐릭터의 `FREE_CHAT`·무제한 턴 챕터를 바로 연다. 캐릭터 ID 목록을 두지 않으므로 신규 등록 캐릭터에도 적용된다. 일반 회원의 미션 진입 및 관계 진행은 유지한다. 별도 시연의 서지안·일론은 이 API 통화 경로를 사용하지 않으며 이번 변경 대상이 아니다.
+
+- 일반 챕터를 `video_chatting.character_stage_id`에 시작 시 고정하고 실제 chat-svc 세션도 그 챕터로 연다. 관계 원장·문자 채팅의 챕터 선택·콘텐츠 잠금은 바꾸지 않는다.
+- 관리자에게 과거 미션 판이 있으면 기존 `abandon_call`로 접고 정확한 run의 정리가 끝난 후 일반 통화를 연다. 정리 중에는 기존 재시도 오류를 유지하며 미션 성공을 만들어 내지 않는다. 이미 일반 통화인 판의 이어하기는 유지한다.
+- 도전 요금은 받지 않고 일반 통화의 기존 분 과금·이용권 규칙을 따른다. 챕터가 없으면 `409 NORMAL_CALL_NOT_READY`이며 미션으로 대체하지 않는다. 기존 통화 활성화·언어/음성 준비 검사는 유지한다.
+- 검증 근거: `tests/services/test_admin_normal_calls.py`의 관리자·일반/게스트 분리, 신규 ID, 관계 비변경, 과거 미션 정리, 챕터 미비, 분 과금 사례.

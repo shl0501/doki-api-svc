@@ -21,9 +21,13 @@ source_refs:
     path: "llmwiki/raw/2026-07-09-backend2-reconstruction-and-phase-a.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-11-05"
+updated_at: "2026-11-13"
 ---
 # LLMWiki Maintenance Log
+
+## 2026-11-13 — Admin Normal Calls
+
+- [사용자 요청](raw/2026-11-13-admin-normal-calls.md)을 기록하고 [ADR-0024](decisions/ADR-0024-resumable-call.md)에 관리자 일반 통화 예외를 합성했다. 관계 단계는 유지하고 통화 챕터만 고정하며, 과거 미션은 기존 포기 경로로 정리한다. 별도 시연 서지안·일론과 일반 회원은 변경하지 않는다.
 
 ## 2026-11-05 — Unauthenticated Write Routes List (ADR-0035 X8)
 

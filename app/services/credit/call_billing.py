@@ -134,7 +134,10 @@ async def is_girlfriend_call(db: AsyncSession, call: VideoChatting) -> bool:
         db, member_id=call.member_id, character_id=call.character_id
     )
     if stage < relationship.GIRLFRIEND_STAGE:
-        return False
+        from app.services.character import admin_calls
+
+        if not await admin_calls.enabled(db, call.member_id):
+            return False
     if call.character_stage_id is not None:
         chapter = await db.get(CharacterStage, call.character_stage_id)
     else:
@@ -149,6 +152,10 @@ async def charge_call_start(
 
     모자라면 `InsufficientCredit` — 부른 쪽이 롤백해 통화 행도 남기지 않는다.
     """
+    if call.character_stage_id is not None:
+        chapter = await db.get(CharacterStage, call.character_stage_id)
+        if chapter is not None and chapter.turn_limit is None:
+            return
     if not await is_stage_challenge(db, member_id=member_id, character_id=call.character_id):
         return
     price = await _price(db, app_settings.CALL_CREDIT_COST)

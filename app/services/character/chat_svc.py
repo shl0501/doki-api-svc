@@ -501,6 +501,16 @@ async def ensure_run_for_stream(
     )
 
 
+async def resolve_call_chapter(db, call) -> _NextStage | None:
+    """통화 시작 시 고정한 일반 챕터를 음성 세션에도 그대로 사용한다."""
+    from app.models import CharacterStage
+
+    pinned = await db.get(CharacterStage, call.character_stage_id) if call.character_stage_id else None
+    if pinned is not None and pinned.turn_limit is None:
+        return _NextStage(str(pinned.stage_uid), None)
+    return await resolve_next_chapter(db, call.member_id, call.character_id)
+
+
 async def ensure_run_for_call(chat: ChatSvcClients, member_id: int, ledger_character_id: int, character_uid: uuid.UUID, call_id: int) -> str:
     """Pin one session per call; HTTP requests only observe the lifespan runner.
 
@@ -600,7 +610,8 @@ async def ensure_run_for_call(chat: ChatSvcClients, member_id: int, ledger_chara
             raise RunOpenRejected(RunOpenReason.SETTLEMENT_PENDING)
         async with w._session(AsyncSessionLocal) as db:
             await f.lock_pair(db, member_id, ledger_character_id)
-            chapter = await resolve_next_chapter(db, member_id, ledger_character_id)
+            call = await db.get(VideoChatting, call_id)
+            chapter = await resolve_call_chapter(db, call)
             if chapter is None:
                 raise await _no_chapter_rejection(db, member_id, ledger_character_id)
             member = await db.get(Member, member_id)
