@@ -481,7 +481,9 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     assert ko_voices["down_revision"] == content_segments["revision"]
     legacy_access = _migration("195_legacy_ui_content_access.py")
     assert legacy_access["down_revision"] == ko_voices["revision"]
-    assert _heads() == [legacy_access["revision"]]
+    android_access = _migration("196_android_only_content_access.py")
+    assert android_access["down_revision"] == legacy_access["revision"]
+    assert _heads() == [android_access["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

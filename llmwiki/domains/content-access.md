@@ -61,12 +61,15 @@ review_after: "2027-03-21"
 
 ## Viewer Policy
 
-`content.identity_verification_required`가 false이면 웹·성인 콘텐츠 스위치가 켜진 안드로이드의
+`android.content_identity_verification_required`가 false이면 성인 콘텐츠 스위치가 켜진 안드로이드의
 미인증 회원과 비로그인 방문자도 콘텐츠를 열 수 있다. 실제 인증 결과(`verified`, `is_adult`)를
 바꾸거나 인증 기록을 만들지 않는다. 콘텐츠 등급·유료 구매·관계 단계·지역 제한과 이미 본인인증으로
 확인된 미성년 제한은 유지한다. iOS의 플랫폼별 숨김은 별도 정책이다.
 
-2026-11-16 사용자 요청에 따라 migration 195가 이 설정을 false로 넣고 앱 본인인증 진입점을 끈다.
+2026-11-16 사용자가 적용 범위를 안드로이드로 한정했다. migration 196이 이 설정을 false로 넣고,
+195가 바꾼 웹·iOS 공통 설정을 백업에서 복구한다. 안드로이드 본인인증 진입점만 끈다.
+`android.content_cohorts_enabled=false`는 안드로이드 요청에서만 신규·기존 콘텐츠 분기를 무시한다.
+웹·iOS의 `content.segments`와 관리자 미리보기·파일럿 제한은 보존한다.
 값이 true이거나 누락·오류이면 아래 기존 인증 요구를 적용한다.
 
 아래 표는 인증 요구가 켜진 웹(그리고 스위치가 켜진 안드로이드)의 소비 판정이다. 앱 목록 제외는 Android Switch 절을 본다.

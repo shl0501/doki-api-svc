@@ -29,13 +29,14 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.member.member import Member
+from app.services.client_platform import client_is_android
 
 AUDIENCE_PREVIEW = "preview"
 AUDIENCE_PILOT = "pilot"
@@ -167,6 +168,20 @@ async def hidden_content(db: AsyncSession, member_id: int | None) -> Hidden:
     from app.services import app_settings
 
     segments = await app_settings.get(db, app_settings.CONTENT_SEGMENTS)
+    if client_is_android():
+        try:
+            cohorts_enabled = await app_settings.get(db, app_settings.ANDROID_CONTENT_COHORTS_ENABLED)
+        except app_settings.AppSettingError:
+            cohorts_enabled = True
+        if not cohorts_enabled:
+            # 웹·iOS의 운영 JSON은 그대로 두고 이 요청에서만 신규·기존 분기를 무시한다.
+            segments = replace(
+                segments,
+                characters={k: v for k, v in segments.characters.items() if v not in (AUDIENCE_NEW, AUDIENCE_EXISTING)},
+                shorts={k: v for k, v in segments.shorts.items() if v not in (AUDIENCE_NEW, AUDIENCE_EXISTING)},
+                new_member_since=None,
+                new_member_ids=frozenset(),
+            )
     if not segments.characters and not segments.shorts:
         return Hidden()
     joined_at = None

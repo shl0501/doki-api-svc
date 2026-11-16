@@ -1,6 +1,6 @@
 """회원 본인인증 결과와 캐릭터 이용 등급을 결합한 콘텐츠 접근 정책.
 
-`content.identity_verification_required=false`면 웹·활성화된 안드로이드에서는 본인인증 없이
+`android.content_identity_verification_required=false`면 활성화된 안드로이드에서만 본인인증 없이
 콘텐츠를 연다(2026-11-16). 콘텐츠 등급·인증 기록·구매·지역·확인된 미성년 제한은 보존한다.
 아래 인증 요구는 이 정책이 true이거나 누락·오류일 때 적용한다.
 
@@ -160,14 +160,16 @@ async def _adult_denial(
             ADULT_REQUIRED,
             "미성년 회원은 성인 콘텐츠를 이용할 수 없습니다.",
         )
-    try:
-        verification_required = await app_settings.get(
-            db, app_settings.CONTENT_IDENTITY_VERIFICATION_REQUIRED
-        )
-    except app_settings.AppSettingError:
-        verification_required = True
-    if not verification_required:
-        return None
+    android = client_is_android() if viewer is None else viewer.is_android
+    if android:
+        try:
+            verification_required = await app_settings.get(
+                db, app_settings.ANDROID_CONTENT_IDENTITY_VERIFICATION_REQUIRED
+            )
+        except app_settings.AppSettingError:
+            verification_required = True
+        if not verification_required:
+            return None
     if member_id is None:
         if region.is_domestic:
             return ContentAccessDenied(
