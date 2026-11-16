@@ -479,7 +479,9 @@ def test_main_migrations_follow_member_profile_without_resume_revision():
     # 정다온·윤서린·남규리의 한국어 목소리를 ko-F-12·13·14 로 바꾸는 데이터 리비전이 head 를 이어 받는다.
     ko_voices = _migration("194_character_ko_voices_f12_f14.py")
     assert ko_voices["down_revision"] == content_segments["revision"]
-    assert _heads() == [ko_voices["revision"]]
+    legacy_access = _migration("195_legacy_ui_content_access.py")
+    assert legacy_access["down_revision"] == ko_voices["revision"]
+    assert _heads() == [legacy_access["revision"]]
     assert not (VERSIONS / "043_resumable_video_call.py").exists()
 
 

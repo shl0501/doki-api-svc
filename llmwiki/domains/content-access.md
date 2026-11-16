@@ -25,6 +25,8 @@ applies_to:
   - "app/services/viewer.py"
 source_refs:
   - kind: "raw"
+    path: "llmwiki/raw/2026-11-16-legacy-ui-content-access.md"
+  - kind: "raw"
     path: "llmwiki/raw/2026-09-21-binary-content-audience.md"
   - kind: "raw"
     path: "llmwiki/raw/2026-09-25-special-clip-purchase-access.md"
@@ -38,7 +40,7 @@ related_docs:
   - "../decisions/ADR-0021-portone-payment-integration.md"
 verification: "corroborated"
 created_at: "2026-09-21"
-updated_at: "2026-11-04"
+updated_at: "2026-11-16"
 review_after: "2027-03-21"
 ---
 # Content Access Domain
@@ -59,7 +61,15 @@ review_after: "2027-03-21"
 
 ## Viewer Policy
 
-아래 표는 웹(그리고 스위치가 켜진 안드로이드)의 소비 판정이다. 앱 목록 제외는 Android Switch 절을 본다.
+`content.identity_verification_required`가 false이면 웹·성인 콘텐츠 스위치가 켜진 안드로이드의
+미인증 회원과 비로그인 방문자도 콘텐츠를 열 수 있다. 실제 인증 결과(`verified`, `is_adult`)를
+바꾸거나 인증 기록을 만들지 않는다. 콘텐츠 등급·유료 구매·관계 단계·지역 제한과 이미 본인인증으로
+확인된 미성년 제한은 유지한다. iOS의 플랫폼별 숨김은 별도 정책이다.
+
+2026-11-16 사용자 요청에 따라 migration 195가 이 설정을 false로 넣고 앱 본인인증 진입점을 끈다.
+값이 true이거나 누락·오류이면 아래 기존 인증 요구를 적용한다.
+
+아래 표는 인증 요구가 켜진 웹(그리고 스위치가 켜진 안드로이드)의 소비 판정이다. 앱 목록 제외는 Android Switch 절을 본다.
 
 | 회원 상태 | `ALL` | `ADULT` |
 |---|---|---|
@@ -118,6 +128,9 @@ api 규칙이 CloudFront만 아는 비밀 헤더 `X-Origin-Verify`를 요구하�
 
 ## Enforcement Boundary
 
+- `GET /api/v1/identity/me`는 익명에게도 개인정보 없이 현재 요청의 `adult_gate`를 준다.
+  웹은 게스트·로그아웃 상태에서도 이 값을 조회하므로 인증 요구 해제 후 모자이크를 남기지 않는다.
+  조회 실패·이전 계정의 늦은 응답으로 잠금을 풀지 않는다.
 - 목록·검색·탐색·쇼츠·팔로잉·좋아요·대화 목록은 허용되지 않은 `ADULT` 캐릭터를 쿼리에서 제외한다.
 - 프로필·갤러리·미디어·좋아요·채팅·스트림·통화는 직접 ID 또는 handle 호출도 403으로 거절한다.
 - 상품에 연결된 쇼츠 중 하나라도 `ADULT` 캐릭터 것이면 구매 전에 같은 성인 검사를 한다.

@@ -1,6 +1,10 @@
 """회원 본인인증 결과와 캐릭터 이용 등급을 결합한 콘텐츠 접근 정책.
 
-성인 등급(ADULT)을 보려면 두 가지가 **모두** 필요하다.
+`content.identity_verification_required=false`면 웹·활성화된 안드로이드에서는 본인인증 없이
+콘텐츠를 연다(2026-11-16). 콘텐츠 등급·인증 기록·구매·지역·확인된 미성년 제한은 보존한다.
+아래 인증 요구는 이 정책이 true이거나 누락·오류일 때 적용한다.
+
+기본 정책에서 성인 등급(ADULT)을 보려면 두 가지가 **모두** 필요하다.
 
 1. 본인인증을 마친 성인일 것 — 미성년 차단. `viewer_is_adult`.
 2. 웹 클라이언트일 것 — 앱 스토어 정책(1.1.4) 차단. `client_is_web`.
@@ -147,6 +151,23 @@ async def _adult_denial(
             REGION_RESTRICTED,
             "이 지역에서는 성인 콘텐츠를 볼 수 없습니다.",
         )
+    # 인증 기록을 만들어 내지 않는다. 콘텐츠 정책과 실제 본인인증 상태는 별개다.
+    identity = await get_identity(db, member_id) if member_id is not None else None
+    if identity is not None and identity.verified_at is not None:
+        if is_adult(identity):
+            return None
+        return ContentAccessDenied(
+            ADULT_REQUIRED,
+            "미성년 회원은 성인 콘텐츠를 이용할 수 없습니다.",
+        )
+    try:
+        verification_required = await app_settings.get(
+            db, app_settings.CONTENT_IDENTITY_VERIFICATION_REQUIRED
+        )
+    except app_settings.AppSettingError:
+        verification_required = True
+    if not verification_required:
+        return None
     if member_id is None:
         if region.is_domestic:
             return ContentAccessDenied(
@@ -158,15 +179,6 @@ async def _adult_denial(
             "성인 콘텐츠를 이용하려면 로그인 후 18세 이상임을 확인해 주세요.",
         )
     member = await db.get(Member, member_id)
-    identity = await get_identity(db, member_id)
-    if identity is not None and identity.verified_at is not None:
-        if is_adult(identity):
-            return None
-        # 본인인증으로 미성년이 확인됐다 — 해외 자기 신고로도 풀지 않는다.
-        return ContentAccessDenied(
-            ADULT_REQUIRED,
-            "미성년 회원은 성인 콘텐츠를 이용할 수 없습니다.",
-        )
     if region.is_domestic or not await overseas_self_declare_enabled(db):
         return ContentAccessDenied(
             IDENTITY_VERIFICATION_REQUIRED,
@@ -202,9 +214,9 @@ async def adult_gate(db: AsyncSession, member_id: int | None) -> str | None:
 
 
 async def viewer_is_adult(db: AsyncSession, member_id: int | None) -> bool:
-    """성인 콘텐츠를 볼 자격이 있으면 True. 국내는 본인인증 성인만, 해외는 위 규칙.
+    """성인 콘텐츠를 볼 자격이 있으면 True. 본인인증 요구 여부는 콘텐츠 정책을 따른다.
 
-    익명·미인증·생년월일 불명·미성년·차단 지역은 fail closed.
+    본인인증 요구가 꺼져 있으면 익명·미인증도 허용한다. 실제 인증 여부를 뜻하지 않는다.
     """
     return await _adult_denial(db, member_id) is None
 

@@ -9,7 +9,7 @@ source_refs:
     path: "llmwiki/raw/2026-07-09-backend2-reconstruction-and-phase-a.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-11-13"
+updated_at: "2026-11-16"
 ---
 # Raw Sources
 
@@ -19,6 +19,7 @@ updated_at: "2026-11-13"
 
 | Source | 설명 |
 |---|---|
+| [Legacy UI and Content Access Rollback](2026-11-16-legacy-ui-content-access.md) | 신규 회원 콘텐츠 분기·안드로이드 새 화면 원복과 콘텐츠 본인인증 요구 해제 요청 |
 | [Admin Normal Calls](2026-11-13-admin-normal-calls.md) | 관리자 일반 통화 직통과 별도 시연 캐릭터 보존 요청 |
 | [backend2 reconstruction and Phase A session](2026-07-09-backend2-reconstruction-and-phase-a.md) | backend2 재구축·ERD v2·로그인 영속화·Phase A CRUD API 결정의 원문 근거이며 ADR-0001~0004로 합성됨 |
 | [Chat v1.1 bubble split Task 1 intent](2026-07-15-chat-v1-1-bubble-split-task-1.md) | LLM 응답 세그먼트 저장과 `replies[]` 응답 계약 전환의 구현 의도 |

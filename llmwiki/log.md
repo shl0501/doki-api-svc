@@ -21,9 +21,15 @@ source_refs:
     path: "llmwiki/raw/2026-07-09-backend2-reconstruction-and-phase-a.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-11-13"
+updated_at: "2026-11-16"
 ---
 # LLMWiki Maintenance Log
+
+## 2026-11-16 — Legacy UI and Content Access Rollback
+
+- [사용자 요청](raw/2026-11-16-legacy-ui-content-access.md)을 기록하고 콘텐츠 접근·인증 도메인과 ADR-0026에 합성했다.
+  신규·기존 분기와 새 화면을 되돌리고 콘텐츠 본인인증 요구를 별도 정책으로 해제한다.
+  관리자·파일럿 노출, 인증 기록, 등급·구매·관계 단계·지역·확인된 미성년 제한을 보존한다.
 
 ## 2026-11-13 — Admin Normal Calls
 

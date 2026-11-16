@@ -866,6 +866,13 @@ def _content_segments(raw: str):
 
 
 # ---- 회원 무리별 콘텐츠 노출(2026-11-08, 마이그레이션 193). `services.content_segments`.
+CONTENT_IDENTITY_VERIFICATION_REQUIRED = AppSetting(
+    "content.identity_verification_required",
+    _flag,
+    is_public=True,
+    description="성인 등급 콘텐츠를 열 때 본인인증을 요구한다. false 면 미인증·비로그인도 열며 구매·지역·확인된 미성년 제한은 유지한다",
+)
+
 CONTENT_SEGMENTS = AppSetting(
     "content.segments",
     _content_segments,
@@ -879,6 +886,7 @@ CONTENT_SEGMENTS = AppSetting(
 )
 
 ALL_SETTINGS: tuple[AppSetting, ...] = (
+    CONTENT_IDENTITY_VERIFICATION_REQUIRED,
     SPECIAL_CLIP_PRICE,
     GUEST_CALL_LIMIT,
     GUEST_SHORTS_LIMIT,

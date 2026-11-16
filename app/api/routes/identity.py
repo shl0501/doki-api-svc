@@ -22,7 +22,7 @@ import logging
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_clients, get_required_member_id
+from app.api.deps import get_clients, get_optional_member_id, get_required_member_id
 from app.clients import ExternalClients
 from app.api.schemas.identity import (
     IdentityConfigResponse,
@@ -80,13 +80,13 @@ async def identity_config(
 @router.get("/me", response_model=IdentityStatusResponse)
 async def my_identity(
     db: AsyncSession = Depends(get_db),
-    member_id: int = Depends(get_required_member_id),
+    member_id: int | None = Depends(get_optional_member_id),
 ):
-    """인증하지 않은 회원도 200 을 받는다 — `verified: false` 가 답이다.
+    """익명·미인증도 200을 받는다. 익명에게는 회원 개인정보 없이 `verified: false`를 준다.
 
     `adult_gate` 는 접속 지역까지 본 성인 잠금 안내다(해외 자기 신고 2026-10-07).
     """
-    response = _status(await get_identity(db, member_id))
+    response = _status(await get_identity(db, member_id) if member_id is not None else None)
     response.adult_gate = await adult_gate(db, member_id)
     response.viewer_country = current_viewer_region().country
     return response

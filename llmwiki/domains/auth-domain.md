@@ -24,7 +24,7 @@ related_docs:
   - "../decisions/ADR-0002-hybrid-session-tokens.md"
 verification: "corroborated"
 created_at: "2026-07-09"
-updated_at: "2026-11-04"
+updated_at: "2026-11-16"
 review_after: "2027-01-09"
 ---
 # Auth Domain
@@ -51,6 +51,8 @@ review_after: "2027-01-09"
 
 ## Request Authorization
 
+- `GET /api/v1/identity/me`는 선택 인증을 사용한다. 익명 응답은 `verified=false`와 빈 개인정보,
+  요청 지역·콘텐츠 정책으로 판정한 `adult_gate`만 포함한다. 인증 실행·설정 조회는 필수 인증을 유지한다.
 - `get_optional_member_id` — 토큰이 없거나 만료·손상되면 익명(`None`)으로 강등한다. 공개 조회(shorts·gallery·characters)에서 `liked=false` 등으로 동작.
 - `get_required_member_id` — 토큰이 없으면 `401`. 쓰기·개인정보 엔드포인트에 사용.
 

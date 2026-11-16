@@ -21,6 +21,8 @@ applies_to:
   - "alembic/versions/099_app_config_settings_store.py"
 source_refs:
   - kind: "raw"
+    path: "llmwiki/raw/2026-11-16-legacy-ui-content-access.md"
+  - kind: "raw"
     path: "llmwiki/raw/2026-09-29-app-settings-store.md"
 related_docs:
   - "ADR-0022-credit-commerce.md"
@@ -28,7 +30,7 @@ related_docs:
   - "../raw/2026-09-29-app-settings-store.md"
 verification: "corroborated"
 created_at: "2026-09-29"
-updated_at: "2026-11-06"
+updated_at: "2026-11-16"
 ---
 # Context
 
@@ -86,6 +88,7 @@ updated_at: "2026-11-06"
 
 | 키 | 공개 | 뜻 |
 |---|---|---|
+| `content.identity_verification_required` | 공개 | 콘텐츠 본인인증 요구. false면 웹·활성화된 안드로이드에서 미인증·익명도 콘텐츠를 연다. 구매·지역·확인된 미성년 제한은 유지한다. migration 195가 false로 넣는다 |
 | `price.call_action_cost` | 공개 | 특별행동 영상 한 편의 크레딧 가격 |
 | `guest.call_limit` | 공개 | 게스트가 걸 수 있는 통화 수. 서버가 센다 |
 | `guest.shorts_limit` | 공개 | 게스트가 볼 수 있는 쇼츠 수. 앱이 센다 |
@@ -102,6 +105,10 @@ updated_at: "2026-11-06"
 | `offerwall.providers` | 비공개 | 오퍼월 공급자별 포스트백 설정(JSON: 켜기·파라미터 이름·서명 방식·허용 IP·보상 상한·띄울 주소). 서명 시크릿은 담지 않는다 — 환경 설정 `OFFERWALL_SECRET_<키 대문자>`. migration 183 이 `{}`(모두 꺼짐)로 넣는다 |
 
 # Behavior Changes
+
+- 2026-11-16 migration 195는 홈·인기순위·새 쇼츠·바로 재생 스위치를 끄고 세 테스터 목록을 비운다.
+  `content.segments`의 `new`·`existing` 항목과 신규 판정 기준만 제거하며 `preview`·`pilot`는 보존한다.
+  변경 전 설정은 비공개 `ops.195_legacy_ui_backup`에 보관한다. downgrade는 이후 운영자가 바꾼 값을 덮지 않는다.
 
 - 결제 자가 취소는 승인 시각부터 `payment.self_cancel_days` 일 안에서만 된다. 지나면 `409 SELF_CANCEL_WINDOW_EXPIRED` 이고 관리자 취소는 영향이 없다. 크레딧을 쓰지 않았어야 한다는 기존 조건은 그대로다.
 - 특별행동 가격 행이 없으면 구매는 `409 SPECIAL_CLIP_PRICE_UNAVAILABLE` 로 거절된다. 예전에는 코드가 10 을 대신 넣었다.
