@@ -103,7 +103,7 @@ api-svc/tts/{voice}/{digest}.mp3                      # 캐릭터 무관 TTS 캐
 
 - 스키마: `shorts.character_id`·`gallery.character_id`·`character_media.character_id`·`video_chatting.character_id` 직접 종속, `chatting_media`는 `chatting_room.character_id`로 간접 종속. `media`(논리)–`file_store`(변형) 분리와 `file_store.length`(재생시간) 필드.
 - 구성: CloudFront OAC + 버킷 Block Public Access, CDN 도메인으로만 공개 읽기(대화에서 200/403 확인). CloudFront는 signed URL 미설정 시 URL 보유자 모두에게 공개.
-- 버킷·CDN은 **환경별로 하나씩** 있고 terraform이 만든다 — 버킷 `dokilabs-influencer-<env>-media`(infra `modules/asset-store`, 10-data), CDN + `cdn.<domain>` 별칭(`modules/static-cdn`, 20-platform `media-cdn.tf`). 근거는 infra `docs/decisions/v3/005-media-layer-back-in-terraform.md`.
+- 버킷·CDN은 **환경별로 하나씩** 있고 terraform이 만든다 — 버킷 `dokilabs-ping-<env>-media`(infra `modules/asset-store`, 10-data), CDN + `cdn.<domain>` 별칭(`modules/static-cdn`, 20-platform `media-cdn.tf`). 근거는 infra `docs/decisions/v3/005-media-layer-back-in-terraform.md`.
   - 그전에는 dev·prod가 `dokilabs-media-prod` 한 벌을 공유했고 CDN이 terraform 밖이었다. 그래서 CORS 설정이 선언될 자리가 없어 브라우저의 `fetch()`가 조용히 막혀 있었다(웹의 통화 클립 캐시가 100% 미스).
   - `dokilabs-media-prod`는 레거시 backend2(`api.shl0501.store`, 출하된 iOS Release가 보는 스택)가 쓰는 버킷으로 코드 밖에 남는다. 이름에 `-prod`가 붙어 있지만 terraform의 prod 환경이 아니다.
 - CORS: 엣지가 전부 답한다 — CloudFront 응답 헤더 정책(ACAO `*`, `GET/HEAD/OPTIONS`, `origin_override = true`)이 실제 응답에 헤더를 얹고, viewer-request CloudFront Function이 프리플라이트(OPTIONS)에 204를 직접 돌려준다. 버킷에는 CORS 구성이 없다(의도 — S3는 엣지가 모르는 정보가 없고, 두면 권위가 둘이 되어 어긋날 때 프리플라이트만 조용히 403). `origin_override`가 필수다 — 캐시 정책(CachingOptimized)이 `Origin`을 캐시 키에 넣지 않으므로 엣지가 응답 시점에 덮어써야 캐시 히트에도 ACAO가 붙는다. 근거는 infra `docs/decisions/v3/005`.

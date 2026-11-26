@@ -19,7 +19,7 @@ jobs:
       TEST_RUN: '41711604312'
       AWS_REGION: ap-northeast-2
       ECR_PATH: influencer/api-svc
-      ECR_REPOSITORY: 000000000001.dkr.ecr.ap-northeast-2.amazonaws.com/influencer/api-svc
+      ECR_REPOSITORY: 000000000002.dkr.ecr.ap-northeast-2.amazonaws.com/influencer/api-svc
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -50,7 +50,7 @@ jobs:
       - name: AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: arn:aws:iam::000000000001:role/gha-publish-api-svc
+          role-to-assume: arn:aws:iam::000000000002:role/gha-publish-api-svc
           aws-region: ap-northeast-2
       - name: Publish code layer over existing image
         id: image
