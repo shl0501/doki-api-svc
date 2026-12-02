@@ -9,7 +9,7 @@ def test_inbox_upgrade_preserves_rows_and_downgrade_refuses_pending_proof(migrat
     seed_old(migration_db)
     _upgrade('075_payment_cancel_audit')
     before = _rows(migration_db, 'SELECT run_id,state,settlement FROM chat_run_finalization')
-    _upgrade('head')
+    _upgrade('076_lifecycle_completion_inbox')
     assert _rows(migration_db, 'SELECT run_id,state,settlement FROM chat_run_finalization') == before
     assert _rows(migration_db, 'SELECT lifecycle_completion_payload,lifecycle_received_at FROM chat_run_finalization') == [
         {'lifecycle_completion_payload': None, 'lifecycle_received_at': None}]

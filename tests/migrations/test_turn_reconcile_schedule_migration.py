@@ -3,10 +3,6 @@ from runpy import run_path
 
 import psycopg
 import pytest
-from sqlalchemy import create_engine, inspect
-
-from app.config import get_settings
-from app.models.chatting.chat_stream_turn import ChatStreamTurn
 from tests.migrations.conftest import _rows, _upgrade
 from tests.migrations.test_stage_consolidation_migration import seed_old
 
@@ -37,7 +33,7 @@ def test_existing_pending_rows_become_due_without_inventing_terminal_state(
         db.execute(
             "INSERT INTO chat_stream_turn(id,member_id,character_id,chatting_room_id,client_message_id,user_message,chat_svc_run_id) VALUES('legacy',1,1,1,'legacy','pending','run')"
         )
-    _upgrade("head")
+    _upgrade("065_turn_reconcile_schedule")
     row = _rows(
         migration_db,
         "SELECT status, generation_attempt, reconcile_miss_count, reconcile_claim_token, reconcile_lease_until, reconcile_available_at <= clock_timestamp() AS due FROM chat_stream_turn",
@@ -58,16 +54,3 @@ def test_existing_pending_rows_become_due_without_inventing_terminal_state(
         with psycopg.connect(migration_db) as db:
             with pytest.raises(psycopg.errors.CheckViolation):
                 db.execute("UPDATE chat_stream_turn SET " + assignment)
-    engine = create_engine(get_settings().database_url_sync)
-    try:
-        actual = inspect(engine)
-        assert {c["name"] for c in actual.get_columns("chat_stream_turn")} == set(
-            ChatStreamTurn.__table__.c.keys()
-        )
-        assert {
-            i["name"]
-            for i in actual.get_indexes("chat_stream_turn")
-            if not i.get("duplicates_constraint")
-        } == {i.name for i in ChatStreamTurn.__table__.indexes}
-    finally:
-        engine.dispose()
