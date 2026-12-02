@@ -16,6 +16,7 @@ from app.services.conversation import finalization as f
 from app.services.conversation.run_event_application import (
     ApplyOutcome,
     apply_run_event,
+    receipt_gave_up,
     receipt_retry_after,
 )
 
@@ -23,6 +24,33 @@ from app.services.conversation import receipt_diagnostics as diagnostics
 from app.services.common.db_work_budget import adopt_role
 
 logger = logging.getLogger(__name__)
+
+#: chat-svc 에 끝났다고 알리는 상태. 적용된 것과, 이 서비스가 쓸 수 없다고 판정한 것(격리).
+#: 격리된 사실의 사유는 영수증 행의 `error_code` 에 남는다.
+ENDED_STATES = ('applied', 'quarantined')
+
+
+async def _give_up(session_factory, claim) -> bool:
+    """기다릴 나이를 넘긴 미뤄진 영수증을 격리로 넘기고 끝났다고 알릴 대상으로 세운다.
+
+    사유(`error_code`)는 미뤄진 까닭 그대로 둔다. 이 claim 이 아직 그 행의 임대일 때만 바꾼다.
+    """
+    from app.services.conversation.finalization_worker import _session
+    wire = claim.event.to_wire()
+    async with _session(session_factory) as db:
+        await f.begin_write(db)
+        row = await db.scalar(select(Receipt).where(Receipt.event_id == wire['eventId'])
+                              .with_for_update().execution_options(populate_existing=True))
+        if (row is None or row.digest != wire['digest'] or row.state != 'deferred'
+                or row.claim_token != claim.claim_token):
+            return False
+        row.state = 'quarantined'
+        row.ack_pending = True
+        row.next_due = await f.database_now(db)
+        code = row.error_code
+        await db.commit()
+    logger.warning('run event gave up waiting', extra={'error_code': code})
+    return True
 
 
 async def consume_once(chat: ChatSvcClients, session_factory, limit=timing.LOOP_BATCH_LIMIT):
@@ -43,9 +71,12 @@ async def consume_once(chat: ChatSvcClients, session_factory, limit=timing.LOOP_
                         if row.claim_until is None or claim.claim_deadline > f._utc(row.claim_until):
                             row.claim_token = claim.claim_token
                             row.claim_until = claim.claim_deadline
-                            if outcome in (ApplyOutcome.APPLIED, ApplyOutcome.DUPLICATE):
+                            # 격리도 끝이다 — 알리지 않으면 임대가 풀릴 때마다 같은 이벤트가 다시 온다.
+                            if outcome in (ApplyOutcome.APPLIED, ApplyOutcome.DUPLICATE,
+                                           ApplyOutcome.QUARANTINED):
                                 row.ack_pending = True
                                 row.next_due = await f.database_now(db)
+                    quarantine_code = row.error_code if row is not None else None
                     await db.commit()
             if outcome == ApplyOutcome.DEFERRED and row is not None and row.error_code in {
                 'TURN_NOT_BOUND', 'ATTEMPT_NOT_BOUND',
@@ -67,13 +98,17 @@ async def consume_once(chat: ChatSvcClients, session_factory, limit=timing.LOOP_
             if outcome in (ApplyOutcome.APPLIED, ApplyOutcome.DUPLICATE):
                 applied += 1
             elif outcome == ApplyOutcome.DEFERRED:
+                wire = claim.event.to_wire()
+                if receipt_gave_up(wire, datetime.now(UTC)) and await diagnostics.observe(
+                        'apply', _give_up(session_factory, claim)):
+                    continue  # 임대는 쥔 채로 둔다 — ACK 루프가 이 토큰으로 끝났다고 알린다.
                 # next_due and the absence of a product effect are committed
                 # before releasing the exact remote lease.
                 # 간격 계산에는 DB 시각이 필요 없다 — release 마다 세션을 더 열지 않는다.
-                retry = receipt_retry_after(claim.event.to_wire(), datetime.now(UTC))
+                retry = receipt_retry_after(wire, datetime.now(UTC))
                 await diagnostics.observe('release', transport.release_event(chat, claim.acknowledgement(), retry_after_seconds=retry))
             else:
-                logger.warning('run event quarantined')
+                logger.warning('run event quarantined', extra={'error_code': quarantine_code})
     finally:
         claims.clear()
         claim = None
@@ -88,7 +123,7 @@ async def flush_event_acks(chat: ChatSvcClients, session_factory, limit=timing.L
         now = await f.database_now(db)
         rows = (await db.execute(select(
             Receipt.event_id, Receipt.claim_token, Receipt.schema_version, Receipt.digest,
-        ).where(Receipt.state == 'applied', Receipt.ack_pending.is_(True),
+        ).where(Receipt.state.in_(ENDED_STATES), Receipt.ack_pending.is_(True),
                 Receipt.claim_token.is_not(None), Receipt.next_due <= now)
           .order_by(Receipt.next_due, Receipt.event_id).limit(limit))).all()
     if not rows:
@@ -113,7 +148,7 @@ async def flush_event_acks(chat: ChatSvcClients, session_factory, limit=timing.L
             result = await db.execute(update(Receipt).where(
                 Receipt.event_id == event_id, Receipt.claim_token == token,
                 Receipt.schema_version == version, Receipt.digest == digest,
-                Receipt.state == 'applied', Receipt.ack_pending.is_(True),
+                Receipt.state.in_(ENDED_STATES), Receipt.ack_pending.is_(True),
             ).values(**values))
             if event_id in proven and result.rowcount:
                 acknowledged += 1

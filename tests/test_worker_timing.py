@@ -79,6 +79,15 @@ def test_pending_generation_is_polled_not_backed_off():
     )
 
 
+def test_a_deferred_receipt_waits_longer_than_any_late_binding(settings):
+    """묶임이 늦게 생기는 정상 경로(방치된 통화 정리·유휴 정산 정리)보다 오래 기다린 뒤에만 끝낸다."""
+    assert timing.RECEIPT_GIVE_UP_SECONDS == 3600
+    assert timing.RECEIPT_GIVE_UP_SECONDS >= 2 * settings.stale_call_idle_minutes * 60
+    assert timing.RECEIPT_GIVE_UP_SECONDS > settings.finalization_idle_sweep_age_seconds
+    # 끝내기 직전의 영수증은 재시도 상한 간격으로 돌고 있다.
+    assert timing.receipt_retry_seconds(timing.RECEIPT_GIVE_UP_SECONDS) == timing.RECEIPT_RETRY_MAX_SECONDS
+
+
 def test_a_loop_pass_never_claims_more_than_chat_svc_accepts():
     assert timing.LOOP_BATCH_LIMIT <= chat_svc_limits.MAX_BATCH_ITEMS
     assert chat_svc_batch.MAX_BATCH_REFERENCES <= chat_svc_limits.MAX_BATCH_ITEMS

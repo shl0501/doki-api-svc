@@ -14,7 +14,7 @@ class ChatRunEventReceipt(Base):
     __table_args__ = (
         UniqueConstraint('job_id', 'attempt', 'terminal_event_id', name='uq_run_event_generation'),
         CheckConstraint("state IN ('deferred','applied','quarantined')", name='ck_run_event_state'),
-        CheckConstraint("NOT ack_pending OR state = 'applied'", name='ck_run_event_ack_applied'),
+        CheckConstraint("NOT ack_pending OR state IN ('applied','quarantined')", name='ck_run_event_ack_ended'),
         CheckConstraint('(claim_token IS NULL) = (claim_until IS NULL)', name='ck_run_event_claim_pair'),
         Index('ix_run_event_ack_due', 'ack_pending', 'next_due'),
         Index('ix_run_event_apply_due', 'state', 'next_due'),

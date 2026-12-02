@@ -954,7 +954,7 @@ CREATE TABLE chat_run_event_receipt (
     error_code VARCHAR(64),
     CONSTRAINT uq_run_event_generation UNIQUE(job_id, attempt, terminal_event_id),
     CONSTRAINT ck_run_event_state CHECK (state IN ('deferred','applied','quarantined')),
-    CONSTRAINT ck_run_event_ack_applied CHECK (NOT ack_pending OR state = 'applied'),
+    CONSTRAINT ck_run_event_ack_ended CHECK (NOT ack_pending OR state IN ('applied','quarantined')),
     CONSTRAINT ck_run_event_claim_pair CHECK ((claim_token IS NULL) = (claim_until IS NULL))
 );
 CREATE INDEX ix_run_event_ack_due ON chat_run_event_receipt(ack_pending, next_due);

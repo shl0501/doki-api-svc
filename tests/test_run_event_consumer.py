@@ -267,7 +267,7 @@ async def test_a_long_deferred_receipt_backs_off_to_the_release_cap(maker, monke
     _, payload = await seed_event(maker)
     payload['attempt'] = 2
     payload['canonicalResultRef']['attempt'] = 2
-    payload['committedAt'] = (datetime.now(UTC) - timedelta(hours=3)).isoformat().replace('+00:00', 'Z')
+    payload['committedAt'] = (datetime.now(UTC) - timedelta(minutes=30)).isoformat().replace('+00:00', 'Z')
     claim = transport.ClaimedRunEvent(transport.RunEventV1.parse(signed(payload)), str(uuid4()),
                                      datetime.now(UTC) + timedelta(seconds=120))
     async def claims(chat, *, limit):
@@ -284,3 +284,82 @@ async def test_a_long_deferred_receipt_backs_off_to_the_release_cap(maker, monke
         row = await db.get(ChatRunEventReceipt, payload['eventId'])
         assert row.state == 'deferred'
         assert f._utc(row.next_due) - datetime.now(UTC) > timedelta(seconds=timing.RECEIPT_RETRY_SECONDS)
+
+
+def _claim_of(payload):
+    from tests.test_run_event_application import signed
+    return transport.ClaimedRunEvent(transport.RunEventV1.parse(signed(payload)), str(uuid4()),
+                                     datetime.now(UTC) + timedelta(seconds=120))
+
+
+async def _consume_and_ack(maker, monkeypatch, claim):
+    """claim 하나를 소비하고 ACK 루프를 한 번 돌린다. (release 호출, ACK 로 보낸 참조)를 돌려준다."""
+    async def claims(chat, *, limit):
+        return [claim]
+    released, acked = [], []
+    async def release(chat, reference, *, retry_after_seconds):
+        released.append(reference)
+        return True
+    async def ack(chat, references):
+        acked.extend(references)
+        return tuple(reference['eventId'] for reference in references)
+    monkeypatch.setattr(transport, 'claim_events', claims)
+    monkeypatch.setattr(transport, 'release_event', release)
+    monkeypatch.setattr(transport, 'ack_events', ack)
+    assert await consume_once(make_chat(), maker, limit=1) == 0
+    await flush_event_acks(make_chat(), maker)
+    return released, acked
+
+
+async def test_a_receipt_that_waited_past_the_limit_ends_with_an_ack(maker, monkeypatch):
+    """묶일 곳이 끝내 생기지 않는 영수증은 기다릴 나이를 넘기면 끝난다(dev 2026-12-02, 316건이 60초마다 돌았다)."""
+    _, payload = await seed_event(maker)
+    payload['attempt'] = 2
+    payload['canonicalResultRef']['attempt'] = 2
+    age = timedelta(seconds=timing.RECEIPT_GIVE_UP_SECONDS + 60)
+    payload['committedAt'] = (datetime.now(UTC) - age).isoformat().replace('+00:00', 'Z')
+    claim = _claim_of(payload)
+    released, acked = await _consume_and_ack(maker, monkeypatch, claim)
+    assert released == []
+    assert [reference['claimToken'] for reference in acked] == [claim.claim_token]
+    async with maker() as db:
+        row = await db.get(ChatRunEventReceipt, payload['eventId'])
+        assert (row.state, row.error_code) == ('quarantined', 'ATTEMPT_NOT_BOUND')
+        assert not row.ack_pending
+        assert row.payload is None
+        assert not list(await db.scalars(select(ChattingHistory)))
+
+
+async def test_a_quarantined_event_ends_with_an_ack(maker, monkeypatch):
+    """쓸 수 없다고 판정한 이벤트를 알리지 않으면 임대가 풀릴 때마다 다시 온다(dev 2026-12-02, 55건)."""
+    _, payload = await seed_event(maker)
+    payload['segmentCount'] = 0  # READY 인데 대사가 없다 — SEGMENT_COUNT_INVALID
+    payload['committedAt'] = datetime.now(UTC).isoformat().replace('+00:00', 'Z')
+    claim = _claim_of(payload)
+    released, acked = await _consume_and_ack(maker, monkeypatch, claim)
+    assert released == []
+    assert [reference['eventId'] for reference in acked] == [payload['eventId']]
+    async with maker() as db:
+        row = await db.get(ChatRunEventReceipt, payload['eventId'])
+        assert (row.state, row.error_code) == ('quarantined', 'SEGMENT_COUNT_INVALID')
+        assert not row.ack_pending
+        assert not list(await db.scalars(select(ChattingHistory)))
+
+
+async def test_a_quarantined_ack_that_is_not_proven_stays_pending(maker, monkeypatch):
+    _, payload = await seed_event(maker)
+    payload['segmentCount'] = 0
+    claim = _claim_of(payload)
+    async def claims(chat, *, limit):
+        return [claim]
+    async def unproven(chat, references):
+        return ()
+    monkeypatch.setattr(transport, 'claim_events', claims)
+    monkeypatch.setattr(transport, 'ack_events', unproven)
+    assert await consume_once(make_chat(), maker, limit=1) == 0
+    assert await flush_event_acks(make_chat(), maker) == 0
+    async with maker() as db:
+        row = await db.get(ChatRunEventReceipt, payload['eventId'])
+        assert row.state == 'quarantined'
+        assert row.ack_pending
+        assert row.payload is not None

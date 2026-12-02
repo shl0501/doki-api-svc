@@ -16,13 +16,27 @@ from app.services.chat_stream.types import StreamOperationKind, StreamTurnStatus
 from app.services.conversation import finalization as f
 
 
-def receipt_retry_after(data, now) -> int:
-    """미뤄진 영수증을 다시 볼 때까지의 초 — 이벤트가 확정된 뒤 지난 시간에 비례(상한 있음)."""
+def receipt_age_seconds(data, now) -> float | None:
+    """이벤트가 확정된 뒤 지난 초. 확정 시각을 읽을 수 없으면 None."""
     try:
         committed = datetime.fromisoformat(data['committedAt'].replace('Z', '+00:00'))
     except (KeyError, TypeError, ValueError):
+        return None
+    return (f._utc(now) - committed.astimezone(UTC)).total_seconds()
+
+
+def receipt_retry_after(data, now) -> int:
+    """미뤄진 영수증을 다시 볼 때까지의 초 — 이벤트가 확정된 뒤 지난 시간에 비례(상한 있음)."""
+    age = receipt_age_seconds(data, now)
+    if age is None:
         return timing.RECEIPT_RETRY_SECONDS
-    return timing.receipt_retry_seconds((f._utc(now) - committed.astimezone(UTC)).total_seconds())
+    return timing.receipt_retry_seconds(age)
+
+
+def receipt_gave_up(data, now) -> bool:
+    """미뤄진 영수증을 더 기다리지 않을 나이인가. 나이를 모르면 계속 기다린다."""
+    age = receipt_age_seconds(data, now)
+    return age is not None and age >= timing.RECEIPT_GIVE_UP_SECONDS
 
 
 class ApplyOutcome(StrEnum):

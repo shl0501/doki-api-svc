@@ -28,6 +28,11 @@ RECEIPT_RETRY_MAX_SECONDS = 60
 #: 기본값 그대로, 몇 분·몇 시간 묵은 것은 상한까지. 끝내 묶이지 않는 영수증(지운 run 등)이
 #: 5초마다 claim·release 를 되풀이해 DB 를 갉지 않게 한다(dev 2026-10-26, 369건·초당 약 20 release).
 RECEIPT_RETRY_AGE_DIVISOR = 10
+#: 미뤄진 영수증을 더 기다리지 않는 나이(이벤트 확정 뒤 경과). 이 나이를 넘기면 격리로 넘기고
+#: chat-svc 에 끝났다고 알린다. 묶임이 늦게 생기는 정상 경로 가운데 가장 긴 것이 방치된 통화
+#: 정리(`stale_call_idle_minutes`, 30분)이고 그 두 배로 잡았다. 끝이 없으면 묶일 곳이 사라진
+#: 영수증(탈퇴로 run 기록이 지워진 것 등)이 60초마다 영원히 돈다(dev 2026-12-02, 316건·초당 약 5 release).
+RECEIPT_GIVE_UP_SECONDS = 3600
 
 
 def receipt_retry_seconds(age_seconds: float) -> int:

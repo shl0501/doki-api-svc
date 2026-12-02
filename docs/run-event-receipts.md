@@ -61,6 +61,33 @@ claim token/schema/digest; delayed ACK responses cannot clear a newer claim.
 Local deferral commits before a five-second remote release. Turning the flag off
 continues previously recorded deferred and ACK work.
 
+## How A Receipt Ends
+
+Chat keeps an event, and the delivery reservation it holds, until it is
+acknowledged. Every claimed event therefore reaches an ACK:
+
+- **Applied or duplicate** — acknowledged once the effect is committed.
+- **Quarantined** — this service has decided it cannot use the event. The
+  reason stays in `chat_run_event_receipt.error_code`; the receipt is
+  acknowledged with the same exact claim token/schema/digest fencing.
+- **Deferred** — released and retried (5 to 60 seconds, growing with age)
+  until the event is `RECEIPT_GIVE_UP_SECONDS` (one hour) past its
+  `committedAt`. Then the consumer moves it to quarantined, keeping the
+  deferral reason as its `error_code`, and it is acknowledged.
+
+One hour is twice the longest path on which a binding can still appear late
+(the stale-call sweep, 30 minutes). A receipt whose age cannot be read keeps
+waiting. Giving up happens only in the feed consumer; the SSE, recovery and
+lifecycle callers of `apply_run_event` see the same outcomes as before.
+
+Without an end, an event whose binding can never appear circulates forever.
+Member withdrawal deletes `chat_run_finalization` and `chat_stream_turn`, so
+every unacknowledged event of a withdrawn member's run is in that position. On
+dev (2026-12-02) 316 deferred and 55 quarantined receipts, the newest a month
+old, produced about five releases per second against Chat. Migration
+`197_run_event_ack_ended` widens the `ack_pending` CHECK to quarantined rows
+and must precede this binary.
+
 ## Remaining Enablement Gates
 
 RUN_STATE uses Chat's dedicated monotonic control version, not its older run CAS
@@ -115,7 +142,7 @@ requires the already-submitted pending retry and the same job. A savepoint rolls
 back binding changes unless receipt application succeeds, so validation errors
 or history write failures cannot leave a partial binding. No new request, turn,
 or generation attempt is manufactured. Unknown runs and missing local requests
-remain deferred and unacknowledged.
+remain deferred until the give-up age above.
 
 Pinned opening streams contain a first `output_ready` without an `accepted`
 frame. Its validated execution mode and the existing opening request identity
