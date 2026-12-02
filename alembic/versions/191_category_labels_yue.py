@@ -48,6 +48,7 @@ def upgrade() -> None:
 def downgrade() -> None:
     conn = op.get_bind()
     for key, labels in _rows(conn):
-        if labels.get("yue") == YUE.get(key):
+        # YUE 에 없는 카테고리(운영자가 더한 것)는 None == None 이 되어 없는 yue 를 빼려다 KeyError 가 났다.
+        if key in YUE and labels.get("yue") == YUE[key]:
             labels.pop("yue")
             _write(conn, key, labels)

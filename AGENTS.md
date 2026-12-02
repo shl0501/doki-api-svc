@@ -26,3 +26,4 @@ After code or documentation changes, run:
 python scripts/llmwiki validate
 python scripts/sync-agent-skills --check
 ```
+- Migrations that add or remove per-language copy (`{language: text}` in `ui.copy`, category labels, tab titles): use `app/db/migration_copy.py` (`fill`/`unfill`/`add_copy`/`remove_copy`, `load_config`/`save_config`). Do not re-implement the merge rule in the migration.

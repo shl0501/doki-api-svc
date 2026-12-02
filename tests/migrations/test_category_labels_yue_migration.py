@@ -27,3 +27,17 @@ def test_adds_yue_without_overwriting(migration_db) -> None:
     _downgrade("190_subscription_banner")
     labels = _labels(migration_db)
     assert "yue" not in labels["male"] and labels["other"]["yue"] == "運營"
+
+
+def test_downgrade_leaves_a_category_it_did_not_label(migration_db) -> None:
+    """운영자가 더한 카테고리(yue 없음)가 있어도 downgrade 가 멈추지 않는다."""
+    _upgrade("191_category_labels_yue")
+    with psycopg.connect(migration_db) as conn:
+        conn.execute(
+            "INSERT INTO character_category (key, labels) VALUES ('custom', %s::jsonb)",
+            (json.dumps({"ko": "기타"}),),
+        )
+    _downgrade("190_subscription_banner")
+    labels = _labels(migration_db)
+    assert labels["custom"] == {"ko": "기타"}
+    assert "yue" not in labels["male"]
